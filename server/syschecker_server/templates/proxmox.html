@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Proxmox{% endblock %}
+{% block content %}
+<h1>Proxmox-Anbindung</h1>
+<p class="muted">syschecker klont für „Neuer Host → Proxmox-VM“ ein Cloud-Init-Template, setzt CPU, RAM, Festplatte, Netzwerk (inkl. VLAN-Tag, IP, DNS)
+und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und meldet sich an.</p>
+
+{% if info %}
+<div class="panel">
+  <h2 style="margin-top:0">Verbindungstest</h2>
+  {% if info.error %}<div class="flash error">{{ info.error }}</div>
+  {% else %}
+  <p><span class="badge ok">verbunden</span> Proxmox VE {{ pve_version }} · Nodes: {{ info.nodes|join(', ') or '–' }}</p>
+  <p>Templates: {% for t in info.templates %}<code>{{ t.vmid }} {{ t.name }}</code> {% else %}<span class="badge warn">keine</span> – siehe Schritt 3{% endfor %}<br>
+  Bridges: {{ info.bridges|join(', ') or '–' }} · Storages: {{ info.storages|join(', ') or '–' }}</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">1 · API-Token hinterlegen</h2>
+  <p class="muted">In Proxmox: <em>Datacenter → Permissions → API Tokens → Add</em> (z. B. Benutzer <code>root@pam</code>, Token-ID <code>syschecker</code>,
+  „Privilege Separation“ aus – oder an, dann dem Token die Rolle <code>PVEVMAdmin</code> + <code>PVEDatastoreUser</code> auf <code>/</code> geben).
+  Das Secret wird nur einmal angezeigt.</p>
+  <form method="post" action="/settings/proxmox">
+    <div class="fields">
+      <label class="field">Proxmox-URL<input name="url" value="{{ cfg.url }}" placeholder="https://pve.lan:8006"></label>
+      <label class="field">Token-ID<input name="token_id" value="{{ cfg.token_id }}" placeholder="root@pam!syschecker"></label>
+      <label class="field">Token-Secret {% if cfg.token_secret %}<span class="badge ok">gespeichert</span>{% endif %}
+        <input name="token_secret" type="password" autocomplete="off" placeholder="{{ 'leer = unverändert' if cfg.token_secret else 'xxxxxxxx-xxxx-…' }}"></label>
+      <label class="field">Zertifikatsprüfung
+        <select name="tls_mode">
+          <option value="fingerprint" {{ 'selected' if cfg.tls_mode == 'fingerprint' }}>Fingerprint pinnen (empfohlen bei selbst signiertem Zertifikat)</option>
+          <option value="ca" {{ 'selected' if cfg.tls_mode == 'ca' }}>gegen CA prüfen</option>
+          <option value="none" {{ 'selected' if cfg.tls_mode == 'none' }}>keine Prüfung (nicht empfohlen)</option>
+        </select></label>
+      <label class="field">SHA-256-Fingerprint<input name="fingerprint" value="{{ cfg.fingerprint }}" class="mono" placeholder="AB:CD:…"></label>
+      <label class="field">Standard-Node<input name="node" value="{{ cfg.node }}" placeholder="pve1"></label>
+      <label class="field">Standard-Bridge<input name="bridge" value="{{ cfg.bridge }}" placeholder="vmbr0"></label>
+      <label class="field">Standard-Storage (leer = wie Template)<input name="storage" value="{{ cfg.storage }}" placeholder="local-lvm"></label>
+      <label class="field">Snippet-Storage<input name="snippet_storage" value="{{ cfg.snippet_storage }}" placeholder="local"></label>
+      <label class="field">Snippet-Dateiname<input name="snippet_name" value="{{ cfg.snippet_name }}"></label>
+    </div>
+    <label class="field" style="margin-top:12px">CA-Zertifikat (PEM, nur bei „gegen CA prüfen“)<textarea name="ca_pem" style="min-height:70px">{{ cfg.ca_pem }}</textarea></label>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button type="submit">Speichern &amp; testen</button>
+      <button type="submit" class="secondary" name="fetch_fingerprint" value="1" onclick="return confirm('Fingerprint vom Server abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.')">Fingerprint übernehmen</button>
+      {% if cfg.url %}<a class="btn secondary" href="/settings/proxmox?test=1">Nur testen</a>{% endif %}
+    </div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">2 · Firstboot-Snippet auf Proxmox ablegen (einmalig)</h2>
+  <p class="muted">Proxmox erlaubt das Hochladen von Snippets nicht per API. Das Snippet ist für alle VMs gleich – es lädt den Agent und erkennt
+  den Bauplan an der MAC-Adresse. Einmalig auf <strong>jedem Node</strong> ausführen (Storage <code>{{ cfg.snippet_storage or 'local' }}</code> muss den Inhaltstyp „Snippets“ erlauben:
+  <em>Datacenter → Storage → {{ cfg.snippet_storage or 'local' }} → Content</em>). Nach einer Token-Rotation erneut ablegen.</p>
+  <pre>mkdir -p /var/lib/vz/snippets
+cat &gt; /var/lib/vz/snippets/{{ cfg.snippet_name or 'syschecker-firstboot.yaml' }} &lt;&lt;'SYSCHECKER'
+{{ snippet }}SYSCHECKER</pre>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">3 · Cloud-Image-Template</h2>
+  <p class="muted">Falls noch keins existiert, z. B. für Ubuntu 24.04 (auf dem Proxmox-Host):</p>
+  <pre>wget https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+qm create 9000 --name ubuntu-2404-template --memory 2048 --net0 virtio,bridge=vmbr0 --scsihw virtio-scsi-pci
+qm importdisk 9000 noble-server-cloudimg-amd64.img local-lvm
+qm set 9000 --scsi0 local-lvm:vm-9000-disk-0 --ide2 local-lvm:cloudinit --boot order=scsi0 --serial0 socket --vga serial0
+qm template 9000</pre>
+  <p class="muted">Debian (<code>debian-12-genericcloud-amd64.qcow2</code>), Rocky (<code>Rocky-9-GenericCloud.latest.x86_64.qcow2</code>) und Fedora Cloud funktionieren genauso.</p>
+</div>
+{% endblock %}

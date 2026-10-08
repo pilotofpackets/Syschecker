@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% import "_plan_macros.html" as pm %}
+{% block title %}{{ 'Bauplan bearbeiten' if plan_id else 'Neuer Host' }}{% endblock %}
+{% block content %}
+<h1>{% if plan_id %}Bauplan {{ plan.hostname }}{% elif host %}Soll-Zustand für {{ host.hostname }}{% else %}Neuer Host{% endif %}</h1>
+<form method="post" action="/plans">
+  <input type="hidden" name="plan_id" value="{{ plan_id or '' }}">
+  <input type="hidden" name="host_id" value="{{ host.id if host else '' }}">
+
+  <div class="panel">
+    <h2 style="margin-top:0">Grunddaten</h2>
+    <div class="fields">
+      <label class="field">Hostname<input name="hostname" value="{{ plan.hostname or '' }}" required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="web01"></label>
+      <label class="field">Profil (Basis)<select name="profile">{% for p in profiles %}<option {{ 'selected' if plan.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select></label>
+      {% if host %}<input type="hidden" name="method" value="agent">
+      {% else %}
+      <label class="field">Aufbau über
+        <select name="method" id="method" onchange="showMethod()">
+          {% for v, l in [('proxmox', 'Proxmox-VM (automatisch erstellen)'), ('pxe', 'PXE / Netzwerkboot'), ('iso', 'USB-Stick / ISO'), ('agent', 'bestehende Maschine (nur Soll-Zustand)')] %}
+          <option value="{{ v }}" {{ 'selected' if plan.method == v }}>{{ l }}</option>{% endfor %}
+        </select></label>
+      <label class="field m-pxe">MAC-Adresse der Maschine<input name="mac" value="{{ plan.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff"></label>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if not host %}
+  <div class="panel m-proxmox">
+    <h2 style="margin-top:0">Proxmox</h2>
+    {% if not px.configured %}<div class="flash error">Proxmox ist noch nicht eingerichtet. {% if can('admin') %}<a href="/settings/proxmox">Jetzt API-Token hinterlegen</a>{% else %}Ein Admin muss den API-Token hinterlegen.{% endif %}</div>
+    {% elif px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
+    {% set pp = plan.proxmox or {} %}
+    <div class="fields">
+      <label class="field">Node<select name="px_node">{% for n in px.nodes %}<option {{ 'selected' if (pp.node or px.cfg.node) == n }}>{{ n }}</option>{% else %}<option value="{{ pp.node or px.cfg.node }}">{{ pp.node or px.cfg.node or '–' }}</option>{% endfor %}</select></label>
+      <label class="field">Template (Cloud-Image)<select name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }}>{{ t.vmid }} – {{ t.name }}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select></label>
+      <label class="field">CPU-Kerne<input name="px_cores" type="number" min="1" max="128" value="{{ pp.cores or 2 }}"></label>
+      <label class="field">RAM (MB)<input name="px_memory" type="number" min="256" step="256" value="{{ pp.memory or 2048 }}"></label>
+      <label class="field">Festplatte<input name="px_disk" value="{{ pp.disk or '20G' }}" placeholder="20G"></label>
+      <label class="field">Bridge<select name="px_bridge">{% for b in px.bridges %}<option {{ 'selected' if (pp.bridge or px.cfg.bridge) == b }}>{{ b }}</option>{% else %}<option>{{ pp.bridge or px.cfg.bridge or 'vmbr0' }}</option>{% endfor %}</select></label>
+      <label class="field">Storage (leer = wie Template)<select name="px_storage"><option value="">–</option>{% for s in px.storages %}<option {{ 'selected' if (pp.storage or px.cfg.storage) == s }}>{{ s }}</option>{% endfor %}</select></label>
+    </div>
+    <p class="muted">VLAN wird als Tag an der virtuellen Netzwerkkarte gesetzt; die VM selbst braucht keine VLAN-Konfiguration.</p>
+  </div>
+  {% endif %}
+
+  <div class="panel">
+    <h2 style="margin-top:0">Netzwerk</h2>
+    {{ pm.network_fields(plan.network or {}) }}
+    <p class="muted m-pxe m-iso" style="margin-top:10px">Hinweis PXE/USB: Mit VLAN installiert die Maschine im ungetaggten Installationsnetz (per DHCP) –
+    die VLAN-Konfiguration stellt danach der Agent ein, mit automatischer Rückabwicklung falls der Server über das VLAN nicht erreichbar ist.</p>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin-top:0">Benutzer</h2>
+    <p class="muted">Zusätzlich zu den Benutzern aus dem Profil. Gleicher Name überschreibt das Profil.</p>
+    {{ pm.users_editor(plan.users or []) }}
+  </div>
+
+  <div class="panel">
+    <h2 style="margin-top:0">Pakete</h2>
+    <label class="field">Zusätzlich zum Profil (eins pro Zeile)<textarea name="packages">{{ (plan.packages or [])|join('\n') }}</textarea></label>
+  </div>
+
+  <button type="submit">{% if plan_id %}Speichern{% elif host %}Soll-Zustand speichern{% else %}Host erstellen{% endif %}</button>
+</form>
+<script>
+function showMethod() {
+  var el = document.getElementById('method');
+  var m = el ? el.value : 'agent';
+  ['proxmox', 'pxe', 'iso'].forEach(function (k) {
+    document.querySelectorAll('.m-' + k).forEach(function (e) {
+      var show = e.className.split(' ').some(function (c) { return c === 'm-' + m; });
+      e.style.display = show ? '' : 'none';
+    });
+  });
+}
+showMethod();
+</script>
+{% endblock %}

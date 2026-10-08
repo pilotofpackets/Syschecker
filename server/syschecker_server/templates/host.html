@@ -13,7 +13,7 @@
 
 {% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container', 'user', 'admin', 'service', 'dns', 'firewall_profile', 'min_version'])|list %}
 <div class="tabs">
-  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('jobs', 'Jobs')] %}
+  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('desired', 'Soll-Zustand'), ('jobs', 'Jobs')] %}
   <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
   {% endfor %}
 </div>
@@ -201,6 +201,52 @@
       <tr><th>Zeit</th><th>Kernel</th><th class="num">Pakete</th><th class="num">Updates</th><th class="num">Sicherheit</th></tr>
       {% for r in history %}<tr><td>{{ r.ts|dt }}</td><td class="mono">{{ r.kernel }}</td><td class="num">{{ r.package_count }}</td><td class="num">{{ r.update_count }}</td><td class="num">{{ r.security_count }}</td></tr>{% endfor %}
     </table>
+  </div>
+
+{% elif tab == 'desired' %}
+  {% set c = desired.cmp %}{% set pr = desired.plan_row %}
+  <div class="panel">
+    <div class="toolbar" style="margin:0">
+      <div>{% if pr %}Bauplan <a href="/plans/{{ pr.id }}">#{{ pr.id }}</a> + Profil <strong>{{ host.profile or pr.plan.profile or '–' }}</strong>
+        {% else %}Soll-Zustand aus Profil <strong>{{ host.profile or '–' }}</strong> – noch kein Bauplan für diesen Host{% endif %}
+        · {% if c.ok %}<span class="badge ok">entspricht dem Soll</span>{% else %}<span class="badge warn">Abweichungen</span>{% endif %}</div>
+      {% if can('operator') %}<a class="btn secondary" href="{{ ('/plans/' ~ pr.id ~ '/edit') if pr else ('/plans/new?host_id=' ~ host.id) }}">{{ 'Soll-Zustand bearbeiten' if pr else 'Netzwerk/Benutzer/Pakete festlegen' }}</a>{% endif %}
+    </div>
+    <p class="muted" style="margin-bottom:0">Abweichungen werden nur angezeigt. Angewendet wird ausschließlich per Knopfdruck – syschecker ändert nichts selbstständig.</p>
+  </div>
+
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Netzwerk</h2>
+      {% if can('operator') and pr and c.network and not (c.network|selectattr('ok')|list|length == c.network|length) %}
+      <form class="inline" method="post" action="/hosts/{{ host.id }}/apply/network" onsubmit="return confirm('Netzwerk-Konfiguration aus dem Bauplan anwenden?\n\nDer Agent schreibt die neue Konfiguration und prüft danach, ob der Server erreichbar ist. Ist er das nach 90 Sekunden nicht, wird die alte Konfiguration automatisch wiederhergestellt.\n\nBei geänderter IP ist der Host danach unter der neuen Adresse erreichbar.')"><button type="submit">Netzwerk anwenden</button></form>{% endif %}
+    </div>
+    <table>
+      {% for n in c.network %}<tr><td style="width:110px">{% if n.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge warn">abweichend</span>{% endif %}</td><td>{{ n.label }}</td><td class="mono muted">ist: {{ n.actual }}</td></tr>
+      {% else %}<tr><td class="muted">Kein Netzwerk im Soll-Zustand festgelegt.</td></tr>{% endfor %}
+    </table>
+  </div>
+
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Benutzer</h2>
+      {% if can('operator') and c.users|rejectattr('ok')|list %}
+      <form class="inline" method="post" action="/hosts/{{ host.id }}/apply/users" onsubmit="return confirm('Fehlende/abweichende Benutzer anlegen bzw. anpassen?')"><button type="submit">Benutzer anwenden</button></form>{% endif %}
+    </div>
+    <table>
+      <tr><th></th><th>Benutzer</th><th>Soll</th><th>Quelle</th><th>Abweichung</th></tr>
+      {% for u in c.users %}<tr><td style="width:110px">{% if u.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge warn">abweichend</span>{% endif %}</td>
+        <td><a href="/hosts/{{ host.id }}?tab=accounts">{{ u.user.name }}</a></td>
+        <td>{{ 'Admin · ' if u.user.sudo }}{{ 'Passwort' if u.user.password_hash else 'nur SSH-Key' }}{% if u.user.ssh_keys %} · {{ u.user.ssh_keys|length }} Key(s){% endif %}</td>
+        <td class="muted">{{ u.source }}</td><td>{{ u.problems|join(', ') }}</td></tr>
+      {% else %}<tr><td colspan="5" class="muted">Keine Benutzer im Soll-Zustand.</td></tr>{% endfor %}
+    </table>
+  </div>
+
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Pakete</h2>
+      {% if can('operator') and c.packages|rejectattr('ok')|list %}
+      <form class="inline" method="post" action="/hosts/{{ host.id }}/apply/packages" onsubmit="return confirm('Fehlende Pakete installieren?')"><button type="submit">Fehlende installieren</button></form>{% endif %}
+    </div>
+    <p>{% for p in c.packages %}<span class="badge {{ 'ok' if p.ok else 'warn' }}">{{ p.name }}{{ '' if p.ok else ' fehlt' }}</span> {% else %}<span class="muted">Keine Pakete im Soll-Zustand.</span>{% endfor %}</p>
   </div>
 
 {% elif tab == 'jobs' %}

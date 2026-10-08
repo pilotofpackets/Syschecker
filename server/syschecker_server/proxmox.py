@@ -1,0 +1,248 @@
+"""Proxmox-VE-Anbindung: VMs aus einem Cloud-Init-Template klonen, konfigurieren und starten.
+
+Authentifizierung per API-Token (Datacenter → Permissions → API Tokens). Benötigte Rechte auf dem Pfad
+/ (bzw. Pool/Storage): VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, Datastore.AllocateSpace,
+Datastore.Audit, SDN.Use (bei SDN), Sys.Audit.
+
+TLS: Proxmox nutzt meist ein selbst signiertes Zertifikat. Unterstützt werden: Prüfung gegen eine CA,
+Fingerprint-Pinning (SHA-256 des Server-Zertifikats) oder – nicht empfohlen – keine Prüfung.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import secrets
+import ssl
+import threading
+import time
+from urllib.parse import quote, urlencode, urlsplit
+
+from . import hostplan
+from .db import Database
+
+DEFAULT_CONFIG = {"url": "", "token_id": "", "token_secret": "", "tls_mode": "fingerprint", "fingerprint": "",
+                  "ca_pem": "", "node": "", "storage": "", "bridge": "vmbr0", "snippet_storage": "local",
+                  "snippet_name": "syschecker-firstboot.yaml"}
+
+
+class ProxmoxError(Exception):
+    pass
+
+
+def load_config(db: Database) -> dict:
+    cfg = dict(DEFAULT_CONFIG)
+    raw = db.get_setting("proxmox_config")
+    if raw:
+        cfg.update(json.loads(raw))
+    return cfg
+
+
+def save_config(db: Database, cfg: dict) -> None:
+    db.set_setting("proxmox_config", json.dumps(cfg))
+
+
+def configured(cfg: dict) -> bool:
+    return bool(cfg.get("url") and cfg.get("token_id") and cfg.get("token_secret"))
+
+
+def random_mac() -> str:
+    """Lokal administrierte Unicast-MAC (02:xx:...), damit syschecker die VM wiedererkennt."""
+    return "02:" + ":".join(f"{b:02x}" for b in secrets.token_bytes(5))
+
+
+class ProxmoxClient:
+    def __init__(self, cfg: dict, timeout: int = 30):
+        self.cfg = cfg
+        parts = urlsplit(cfg["url"].rstrip("/"))
+        if parts.scheme != "https":
+            raise ProxmoxError("Proxmox-URL muss mit https:// beginnen")
+        self.host = parts.hostname
+        self.port = parts.port or 8006
+        self.timeout = timeout
+
+    def _context(self) -> ssl.SSLContext:
+        mode = self.cfg.get("tls_mode") or "fingerprint"
+        if mode == "ca" and self.cfg.get("ca_pem"):
+            ctx = ssl.create_default_context(cadata=self.cfg["ca_pem"])
+            if hasattr(ssl, "VERIFY_X509_STRICT"):
+                ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+            return ctx
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE   # Fingerprint wird nach dem Handshake selbst geprüft
+        return ctx
+
+    def peer_fingerprint(self) -> str:
+        conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=self._context())
+        try:
+            conn.connect()
+            der = conn.sock.getpeercert(binary_form=True)
+        finally:
+            conn.close()
+        digest = hashlib.sha256(der).hexdigest().upper()
+        return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
+
+    def request(self, method: str, path: str, data: dict | None = None):
+        conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=self._context())
+        try:
+            conn.connect()
+            if (self.cfg.get("tls_mode") or "fingerprint") == "fingerprint":
+                der = conn.sock.getpeercert(binary_form=True)
+                fp = hashlib.sha256(der).hexdigest().upper()
+                want = (self.cfg.get("fingerprint") or "").replace(":", "").upper()
+                if not want:
+                    raise ProxmoxError("Kein Zertifikats-Fingerprint hinterlegt – bitte 'Fingerprint übernehmen'")
+                if fp != want:
+                    raise ProxmoxError("Zertifikats-Fingerprint von Proxmox stimmt nicht überein")
+            headers = {"Authorization": f"PVEAPIToken={self.cfg['token_id']}={self.cfg['token_secret']}",
+                       "Accept": "application/json"}
+            body = None
+            if data is not None:
+                body = urlencode({k: v for k, v in data.items() if v is not None})
+                headers["Content-Type"] = "application/x-www-form-urlencoded"
+            conn.request(method, "/api2/json" + path, body=body, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8", "replace")
+        except (OSError, ssl.SSLError, http.client.HTTPException) as e:
+            raise ProxmoxError(f"Proxmox nicht erreichbar: {e}")
+        finally:
+            conn.close()
+        if resp.status >= 400:
+            try:
+                detail = json.loads(raw).get("errors") or json.loads(raw).get("message") or raw
+            except ValueError:
+                detail = raw or resp.reason
+            raise ProxmoxError(f"Proxmox {method} {path}: HTTP {resp.status} {detail}")
+        try:
+            return json.loads(raw).get("data")
+        except ValueError:
+            raise ProxmoxError("Ungültige Antwort von Proxmox")
+
+    # -- Abfragen --------------------------------------------------------------
+
+    def version(self) -> dict:
+        return self.request("GET", "/version") or {}
+
+    def nodes(self) -> list[str]:
+        return sorted(n["node"] for n in self.request("GET", "/nodes") or [])
+
+    def templates(self, node: str) -> list[dict]:
+        vms = self.request("GET", f"/nodes/{quote(node)}/qemu") or []
+        return sorted(({"vmid": int(v["vmid"]), "name": v.get("name", "")} for v in vms if v.get("template")),
+                      key=lambda v: v["vmid"])
+
+    def bridges(self, node: str) -> list[str]:
+        nets = self.request("GET", f"/nodes/{quote(node)}/network?type=any_bridge") or []
+        return sorted(n["iface"] for n in nets)
+
+    def storages(self, node: str) -> list[str]:
+        st = self.request("GET", f"/nodes/{quote(node)}/storage?content=images&enabled=1") or []
+        return sorted(s["storage"] for s in st)
+
+    def next_vmid(self) -> int:
+        return int(self.request("GET", "/cluster/nextid"))
+
+    def wait_task(self, node: str, upid: str, timeout: int = 600) -> None:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            st = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/status") or {}
+            if st.get("status") == "stopped":
+                if st.get("exitstatus") != "OK":
+                    raise ProxmoxError(f"Proxmox-Aufgabe fehlgeschlagen: {st.get('exitstatus')}")
+                return
+            time.sleep(2)
+        raise ProxmoxError("Zeitüberschreitung bei Proxmox-Aufgabe")
+
+
+# --------------------------------------------------------------------------
+# VM erstellen
+# --------------------------------------------------------------------------
+
+def firstboot_snippet(public_url: str, token: str, ca_pem: str = "") -> str:
+    """Generisches Cloud-Init-Vendor-Snippet für alle von syschecker erstellten VMs."""
+    lines = ["#cloud-config", "# syschecker: installiert beim ersten Start den Agent passend zum Bauplan (per MAC)"]
+    if ca_pem:
+        lines += ["ca_certs:", "  trusted:", "    - |"] + ["      " + l for l in ca_pem.strip().splitlines()]
+    cmd = (f"IF=$(ip route show default | awk '{{print $5; exit}}'); MAC=$(cat /sys/class/net/$IF/address); "
+           f"curl -fsSL '{public_url}/install.sh?token={token}&mac='$MAC | sh")
+    lines += ["packages: [curl, qemu-guest-agent]", "runcmd:",
+              "  - [sh, -c, 'systemctl enable --now qemu-guest-agent || true']",
+              f"  - [sh, -c, {json.dumps(cmd)}]"]
+    return "\n".join(lines) + "\n"
+
+
+def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
+    px = plan["proxmox"]
+    net = plan["network"]
+    net0 = f"virtio={mac},bridge={px.get('bridge') or cfg.get('bridge') or 'vmbr0'}"
+    if net.get("vlan"):
+        net0 += f",tag={net['vlan']}"
+    if net.get("mtu"):
+        net0 += f",mtu={net['mtu']}"
+    params = {
+        "cores": px["cores"], "memory": px["memory"], "net0": net0,
+        "ipconfig0": hostplan.proxmox_ipconfig(net),
+        "nameserver": " ".join(net.get("dns") or []) or None,
+        "searchdomain": " ".join(net.get("search") or []) or None,
+        "cicustom": f"vendor={cfg.get('snippet_storage') or 'local'}:snippets/{cfg.get('snippet_name')}",
+        "agent": "enabled=1",
+        "onboot": 1,
+        "description": f"Erstellt von syschecker (Bauplan {plan['hostname']})",
+    }
+    first = (plan.get("users") or [None])[0]
+    if first:
+        params["ciuser"] = first["name"]
+        if first.get("ssh_keys"):
+            # Proxmox erwartet die Keys URL-kodiert
+            params["sshkeys"] = quote("\n".join(first["ssh_keys"]), safe="")
+        if first.get("password_hash"):
+            params["cipassword"] = first["password_hash"]
+    return params
+
+
+def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -> None:
+    """Klont, konfiguriert und startet die VM. Protokolliert in host_plans.log."""
+    row = db.get_plan(plan_id)
+    plan = row["plan"]
+    cfg = load_config(db)
+    client = client or ProxmoxClient(cfg)
+    px = plan["proxmox"]
+    node = px.get("node") or cfg.get("node")
+    try:
+        if not node:
+            raise ProxmoxError("Kein Proxmox-Node gewählt")
+        mac = plan.get("mac") or random_mac()
+        plan["mac"] = mac
+        db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
+        vmid = client.next_vmid()
+        db.plan_log(plan_id, f"Klone Template {px['template']} auf {node} als VM {vmid} ({plan['hostname']})",
+                    "wird erstellt")
+        clone = {"newid": vmid, "name": plan["hostname"], "full": 1}
+        storage = px.get("storage") or cfg.get("storage")
+        if storage:
+            clone["storage"] = storage
+        upid = client.request("POST", f"/nodes/{quote(node)}/qemu/{px['template']}/clone", clone)
+        client.wait_task(node, upid)
+        db.plan_log(plan_id, "Klon fertig – setze Hardware, Netzwerk und Cloud-Init")
+        client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/config", vm_config_params(plan, cfg, mac))
+        vmcfg = client.request("GET", f"/nodes/{quote(node)}/qemu/{vmid}/config") or {}
+        disk = next((d for d in ("scsi0", "virtio0", "sata0", "ide0") if d in vmcfg), None)
+        if disk and px.get("disk"):
+            try:
+                client.request("PUT", f"/nodes/{quote(node)}/qemu/{vmid}/resize", {"disk": disk, "size": px["disk"]})
+            except ProxmoxError as e:
+                db.plan_log(plan_id, f"Hinweis: Festplatte nicht vergrößert ({e})")
+        upid = client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/status/start", {})
+        client.wait_task(node, upid, timeout=120)
+        plan["proxmox"]["vmid"] = vmid
+        plan["proxmox"]["node"] = node
+        db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
+        db.plan_log(plan_id, f"VM {vmid} gestartet (MAC {mac}) – warte auf den Agent", "installiert")
+    except (ProxmoxError, ValueError, KeyError) as e:
+        db.plan_log(plan_id, f"Fehler: {e}", "fehlgeschlagen")
+
+
+def build_vm_async(db: Database, plan_id: int) -> None:
+    threading.Thread(target=build_vm, args=(db, plan_id), name=f"proxmox-build-{plan_id}", daemon=True).start()

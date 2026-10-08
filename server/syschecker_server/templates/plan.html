@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Bauplan {{ plan.hostname }}{% endblock %}
+{% block content %}
+{% if busy %}<meta http-equiv="refresh" content="5">{% endif %}
+{% set net = plan.network %}{% set px = plan.proxmox or {} %}
+<div class="toolbar">
+  <h1 style="margin:0">{{ plan.hostname }} <span style="font-size:14px;font-weight:400">{{ METHODS.get(plan.method, plan.method) }} · {{ plan_status(row.status) }}</span></h1>
+  <div>{% if can('operator') %}
+    <a class="btn secondary" href="/plans/{{ row.id }}/edit">Bearbeiten</a>
+    {% if plan.method == 'proxmox' and row.status in ('fehlgeschlagen', 'geplant') %}
+    <form class="inline" method="post" action="/plans/{{ row.id }}/rebuild" onsubmit="return confirm('VM in Proxmox (erneut) erstellen?')"><button type="submit">VM erstellen</button></form>{% endif %}
+    <form class="inline" method="post" action="/plans/{{ row.id }}/delete" onsubmit="return confirm('Bauplan löschen? Die Maschine selbst bleibt unverändert.')"><button class="danger" type="submit">Löschen</button></form>
+  {% endif %}</div>
+</div>
+{% if row.host_id %}<div class="flash">Verbunden mit Host <a href="/hosts/{{ row.host_id }}?tab=desired">{{ plan.hostname }}</a> – Soll/Ist-Vergleich im Tab „Soll-Zustand“.</div>{% endif %}
+
+<div class="cols">
+<div class="panel">
+  <h2 style="margin-top:0">Netzwerk</h2>
+  <table>
+    <tr><th>Anbindung</th><td>{{ ('VLAN ' ~ net.vlan) if net.vlan else 'direkt' }}{% if net.interface %} · {{ net.interface }}{% endif %}{% if net.mtu %} · MTU {{ net.mtu }}{% endif %}</td></tr>
+    <tr><th>IPv4</th><td class="mono">{% if net.ipv4.mode == 'static' %}{{ net.ipv4.address }}{% if net.ipv4.gateway %} via {{ net.ipv4.gateway }}{% endif %}{% else %}DHCP{% endif %}</td></tr>
+    <tr><th>IPv6</th><td class="mono">{{ {'off': 'deaktiviert', 'auto': 'automatisch (SLAAC)', 'dhcp': 'DHCPv6'}.get(net.ipv6.mode) or (net.ipv6.address ~ (' via ' ~ net.ipv6.gateway if net.ipv6.gateway else '')) }}</td></tr>
+    <tr><th>DNS</th><td class="mono">{{ net.dns|join(', ') or 'vom DHCP' }}{% if net.search %} · Suche: {{ net.search|join(', ') }}{% endif %}</td></tr>
+  </table>
+  {% if plan.method in ('pxe', 'iso') and net.vlan %}
+  <p class="muted">Installation läuft im ungetaggten Installationsnetz per DHCP. Danach stellt der Agent VLAN {{ net.vlan }} ein
+  (mit automatischer Rückabwicklung nach 90 s, falls der Server darüber nicht erreichbar ist).</p>{% endif %}
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Benutzer &amp; Pakete</h2>
+  <table>
+    {% for u in users %}<tr><td><strong>{{ u.name }}</strong></td>
+      <td>{% if u.sudo %}<span class="badge warn">Admin</span> {% endif %}{% if u.password_hash %}<span class="badge">Passwort</span>{% else %}<span class="badge ok">nur SSH-Key</span>{% endif %}
+        {% if u.ssh_keys %}<span class="muted">{{ u.ssh_keys|length }} Key(s)</span>{% endif %}{% if u.groups %} <span class="muted">{{ u.groups|join(', ') }}</span>{% endif %}</td></tr>
+    {% else %}<tr><td class="muted">keine zusätzlichen Benutzer</td></tr>{% endfor %}
+  </table>
+  <p><strong>Pakete:</strong> {% for p in packages %}<code>{{ p }}</code> {% else %}<span class="muted">keine</span>{% endfor %}</p>
+  <p class="muted">Profil: {% if plan.profile %}<a href="/profiles/{{ plan.profile }}">{{ plan.profile }}</a>{% else %}–{% endif %}</p>
+</div>
+</div>
+
+{% if plan.method == 'proxmox' %}
+<div class="panel">
+  <h2 style="margin-top:0">Proxmox</h2>
+  <p>Node <strong>{{ px.node or '–' }}</strong> · Template {{ px.template }} · {{ px.cores }} Kerne · {{ px.memory }} MB RAM · {{ px.disk }}
+  · Bridge {{ px.bridge or 'Standard' }}{% if px.vmid %} · <strong>VM {{ px.vmid }}</strong>{% endif %}{% if plan.mac %} · MAC <code>{{ plan.mac }}</code>{% endif %}</p>
+</div>
+{% elif plan.method == 'pxe' %}
+<div class="panel">
+  <h2 style="margin-top:0">PXE</h2>
+  <p>Maschine mit MAC <code>{{ plan.mac }}</code> ist vorgemerkt. Per Netzwerk booten – iPXE lädt Installer, Hostname und Netzwerk aus diesem Bauplan.
+  Bootadresse: <code>{{ prov }}/provision/{{ token }}/ipxe</code></p>
+</div>
+{% elif plan.method == 'iso' %}
+<div class="panel">
+  <h2 style="margin-top:0">USB-Stick / ISO</h2>
+  <p>ISO für genau diesen Host erstellen (Hostname, Netzwerk, Benutzer und Pakete aus dem Bauplan). Die Maschine installiert ohne Rückfrage und schaltet sich danach aus.</p>
+  <pre>./tools/build-autoinstall-iso.sh --iso &lt;original.iso&gt; \
+    --server {{ prov }} --token {{ token }} --profile {{ plan.profile }} --seed plan-{{ row.id }} --out {{ plan.hostname }}.iso
+sudo dd if={{ plan.hostname }}.iso of=/dev/sdX bs=4M status=progress oflag=sync</pre>
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">Protokoll</h2>
+  <pre style="max-height:320px;overflow:auto">{{ row.log or 'noch keine Einträge' }}</pre>
+  <p class="muted">Angelegt {{ row.created_at|dt }} von {{ row.created_by }} · geändert {{ row.updated_at|ago }}{% if busy %} · Seite aktualisiert sich automatisch{% endif %}</p>
+</div>
+{% endblock %}

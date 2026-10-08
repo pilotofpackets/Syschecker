@@ -1,0 +1,491 @@
+"""Host-Baupläne: Validierung, Installer-Ausgaben, Verknüpfung, Soll-Zustand und Proxmox (gegen Fake-API)."""
+
+import base64
+import json
+import shutil
+import ssl
+import struct
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from conftest import enroll, make_report
+from syschecker_server import hostplan, proxmox
+from test_installers import DEBIAN, ROCKY
+
+
+def ssh_key(seed: int = 1, comment: str = "ops@laptop") -> str:
+    def s(b):
+        return struct.pack(">I", len(b)) + b
+    blob = s(b"ssh-ed25519") + s(bytes([seed]) * 32)
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()} {comment}"
+
+
+KEY = ssh_key()
+
+STATIC = {"ipv4": {"mode": "static", "address": "10.0.10.25", "netmask": "255.255.255.0", "gateway": "10.0.10.1"},
+          "ipv6": {"mode": "off"}, "dns": "10.0.10.53\n10.0.10.54", "search": "lan"}
+
+
+# --------------------------------------------------------------------------
+# Validierung
+# --------------------------------------------------------------------------
+
+def test_normalize_network_static_and_vlan():
+    net = hostplan.normalize_network({**STATIC, "vlan": "20", "mtu": "9000", "interface": "ens18"})
+    assert net["ipv4"] == {"mode": "static", "address": "10.0.10.25/24", "gateway": "10.0.10.1"}
+    assert net["vlan"] == 20 and net["mtu"] == 9000 and net["dns"] == ["10.0.10.53", "10.0.10.54"]
+    # Maske als /24 oder Präfix im Adressfeld
+    assert hostplan.normalize_network({**STATIC, "ipv4": {**STATIC["ipv4"], "netmask": "/24"}})["ipv4"]["address"] \
+        == "10.0.10.25/24"
+    v6 = hostplan.normalize_network({"ipv6": {"mode": "static", "address": "2001:db8:10::25/64",
+                                              "gateway": "fe80::1"}})
+    assert v6["ipv4"]["mode"] == "dhcp" and v6["ipv6"]["address"] == "2001:db8:10::25/64"
+
+
+@pytest.mark.parametrize("net, msg", [
+    ({"ipv4": {"mode": "static", "address": "10.0.10.25"}, "dns": "1.1.1.1"}, "Subnetzmaske"),
+    ({"ipv4": {"mode": "static", "address": "10.0.10.25/24", "gateway": "10.0.11.1"}, "dns": "1.1.1.1"}, "Subnetz"),
+    ({"ipv4": {"mode": "static", "address": "10.0.10.0/24"}, "dns": "1.1.1.1"}, "Netz- oder Broadcast"),
+    ({"ipv4": {"mode": "static", "address": "10.0.10.5/24"}}, "DNS-Server"),
+    ({"vlan": 5000}, "VLAN-ID"),
+    ({"dns": "nicht-ip"}, "DNS-Server"),
+    ({"ipv6": {"mode": "static", "address": "2001:db8::5"}}, "Präfix"),
+    ({"interface": "eth0; rm -rf /"}, "Schnittstellenname"),
+])
+def test_normalize_network_errors(net, msg):
+    with pytest.raises(hostplan.PlanError, match=msg):
+        hostplan.normalize_network(net)
+
+
+def test_normalize_user_key_only_and_errors():
+    u = hostplan.normalize_user({"name": "ops", "ssh_keys": KEY, "sudo": True, "groups": "docker, adm"})
+    assert u["password_hash"] == "" and u["ssh_keys"] == [KEY] and u["groups"] == ["docker", "adm"]
+    pw = hostplan.normalize_user({"name": "anna", "password": "geheim-123"})
+    assert pw["password_hash"].startswith("$6$")
+    for bad, msg in (({"name": "Root!"}, "Benutzername"), ({"name": "root", "ssh_keys": KEY}, "Systemkonto"), ({"name": "ops"}, "Passwort oder einen SSH-Key"),
+                     ({"name": "ops", "password": "kurz"}, "zu kurz"),
+                     ({"name": "ops", "ssh_keys": "kein key"}, "SSH-Key"),
+                     ({"name": "ops", "ssh_keys": KEY, "shell": "/tmp/x"}, "Shell")):
+        with pytest.raises(hostplan.PlanError, match=msg):
+            hostplan.normalize_user(bad)
+
+
+def test_post_install_network_rules():
+    vlan = {"method": "pxe", "network": hostplan.normalize_network({"vlan": 20})}
+    plain = {"method": "pxe", "network": hostplan.normalize_network({})}
+    v6off = {"method": "iso", "network": hostplan.normalize_network({"ipv6": {"mode": "off"}})}
+    assert hostplan.installer_network(vlan) is None and hostplan.needs_post_install_network(vlan)
+    assert not hostplan.needs_post_install_network(plain, "debian")
+    assert hostplan.needs_post_install_network(v6off, "debian")
+    assert not hostplan.needs_post_install_network(v6off, "ubuntu")
+    assert hostplan.needs_post_install_network({**v6off, "method": "proxmox"})
+    assert not hostplan.needs_post_install_network({**vlan, "method": "proxmox"})   # VLAN = Tag an der VM-NIC
+
+
+# --------------------------------------------------------------------------
+# Web: Bauplan anlegen, Installer-Ausgaben
+# --------------------------------------------------------------------------
+
+def plan_form(**kw):
+    data = {"hostname": "web01", "profile": "ubuntu-24.04", "method": "iso", "mac": "", "net_mode": "direct",
+            "vlan": "", "iface": "", "mtu": "", "ipv4_mode": "static", "ipv4_address": "10.0.10.25",
+            "ipv4_netmask": "255.255.255.0", "ipv4_gateway": "10.0.10.1", "ipv6_mode": "off", "ipv6_address": "",
+            "ipv6_gateway": "", "dns": "10.0.10.53", "search": "lan",
+            "u0_name": "ops", "u0_password": "", "u0_keys": KEY, "u0_sudo": "1", "u0_groups": "", "u0_shell": "/bin/bash",
+            "packages": "htop\nnginx"}
+    data.update(kw)
+    return data
+
+
+def create_plan(web, **kw) -> int:
+    r = web.post("/plans", data=plan_form(**kw), follow_redirects=False)
+    assert r.status_code == 303, r.text
+    loc = r.headers["location"]
+    assert loc.startswith("/plans/"), loc
+    return int(loc.split("/")[2].split("?")[0])
+
+
+@pytest.fixture
+def profiles(api):
+    assert api.put("/api/v1/profiles/debian-13", json=DEBIAN).status_code == 200
+    assert api.put("/api/v1/profiles/rocky-9", json=ROCKY).status_code == 200
+    return api
+
+
+def test_plan_form_validation_keeps_input(web):
+    r = web.post("/plans", data=plan_form(ipv4_gateway="192.168.1.1"))
+    assert "liegt nicht im Subnetz" in r.text
+    assert 'value="10.0.10.25"' in r.text and KEY in r.text     # Eingaben bleiben erhalten
+    assert web.get("/plans/new").status_code == 200
+    assert "Proxmox ist noch nicht eingerichtet" in web.get("/plans/new").text
+    r = web.post("/plans", data=plan_form(method="proxmox", px_template="9000"))
+    assert "Proxmox ist noch nicht eingerichtet" in r.text
+
+
+def test_iso_plan_ubuntu_autoinstall_network(web, client, tmp_path):
+    pid = create_plan(web)
+    page = web.get(f"/plans/{pid}").text
+    assert f"--seed plan-{pid}" in page and "nur SSH-Key" in page and "10.0.10.25/24" in page
+    assert "web01" in web.get("/plans").text
+
+    info = client.get(f"/provision/enroll-123/installer/ubuntu-24.04?seed=plan-{pid}").json()
+    assert info["kernel_args"].startswith("ip=10.0.10.25::10.0.10.1:255.255.255.0:web01")
+
+    ud = yaml.safe_load(client.get(f"/provision/enroll-123/nocloud/ubuntu-24.04/plan-{pid}/user-data").text)
+    ai = ud["autoinstall"]
+    assert ai["identity"]["hostname"] == "web01"
+    assert "htop" in ai["packages"] and "nginx" in ai["packages"]
+    net = ai["network"]
+    eth = net["ethernets"]["uplink"]
+    assert eth["addresses"] == ["10.0.10.25/24"] and eth["routes"] == [{"to": "default", "via": "10.0.10.1"}]
+    assert eth["nameservers"] == {"addresses": ["10.0.10.53"], "search": ["lan"]} and eth["link-local"] == []
+    if shutil.which("netplan"):
+        root = tmp_path / "root"
+        (root / "etc/netplan").mkdir(parents=True)
+        f = root / "etc/netplan/50-installer.yaml"
+        f.write_text(yaml.safe_dump({"network": net}))
+        f.chmod(0o600)
+        r = subprocess.run(["netplan", "generate", "--root-dir", str(root)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        content = "".join(p.read_text() for p in (root / "run/systemd/network").glob("*.network"))
+        assert "Address=10.0.10.25/24" in content and "DNS=10.0.10.53" in content
+
+
+def test_iso_plan_debian_preseed(web, client, profiles, tmp_path):
+    pid = create_plan(web, profile="debian-13", hostname="deb01", ipv6_mode="auto")
+    text = client.get(f"/provision/enroll-123/preseed/debian-13/plan-{pid}").text
+    for line in ("d-i netcfg/get_hostname string deb01", "d-i netcfg/get_ipaddress string 10.0.10.25",
+                 "d-i netcfg/get_netmask string 255.255.255.0", "d-i netcfg/get_gateway string 10.0.10.1",
+                 "d-i netcfg/get_nameservers string 10.0.10.53", "d-i netcfg/disable_autoconfig boolean true",
+                 "d-i debian-installer/exit/poweroff boolean true"):
+        assert line in text, line
+    assert "nginx" in text
+    info = client.get(f"/provision/enroll-123/installer/debian-13?seed=plan-{pid}").json()
+    assert "netcfg/get_ipaddress=10.0.10.25" in info["kernel_args"]
+    if shutil.which("debconf-set-selections"):
+        f = tmp_path / "preseed.cfg"
+        f.write_text(text)
+        subprocess.run(["debconf-set-selections", "-c", str(f)], check=True)
+
+
+def test_pxe_plan_rocky_kickstart_and_ipxe(web, client, profiles, tmp_path):
+    mac = "52:54:00:aa:00:01"
+    pid = create_plan(web, profile="rocky-9", hostname="rocky01", method="pxe", mac=mac.upper(),
+                      ipv6_mode="static", ipv6_address="2001:db8:10::25/64", ipv6_gateway="2001:db8:10::1",
+                      mtu="9000", iface="ens18")
+    assert "PXE" in web.get(f"/plans/{pid}").text
+    machines = web.get("/provisioning").text
+    assert mac in machines and "rocky01" in machines
+    ks = client.get(f"/provision/enroll-123/kickstart/rocky-9/{mac}").text
+    netline = next(line for line in ks.splitlines() if line.startswith("network "))
+    for part in ("--device=ens18", "--bootproto=static", "--ip=10.0.10.25", "--netmask=255.255.255.0",
+                 "--gateway=10.0.10.1", "--nameserver=10.0.10.53", "--ipv6=2001:db8:10::25/64",
+                 "--ipv6gateway=2001:db8:10::1", "--mtu=9000", "--hostname=rocky01"):
+        assert part in netline, part
+    if shutil.which("ksvalidator"):
+        f = tmp_path / "ks.cfg"
+        f.write_text(ks)
+        r = subprocess.run(["ksvalidator", "-v", "RHEL9", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+    boot = client.get(f"/provision/enroll-123/ipxe?mac={mac}").text
+    assert "ip=10.0.10.25::10.0.10.1:255.255.255.0:rocky01:ens18:none" in boot
+
+
+def test_vlan_plan_installs_untagged_then_agent_applies(web, client, app):
+    mac = "52:54:00:aa:00:02"
+    pid = create_plan(web, method="pxe", mac=mac, net_mode="vlan", vlan="30", hostname="vlan01")
+    ud = yaml.safe_load(client.get(f"/provision/enroll-123/nocloud/ubuntu-24.04/{mac}/user-data").text)
+    assert "network" not in ud["autoinstall"]       # Installationsnetz: ungetaggt per DHCP
+    assert "VLAN 30" in web.get(f"/plans/{pid}").text
+
+    creds = enroll(client, "vlan01")
+    agent = TestClient(app)
+    agent.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("vlan01")
+    rep["network"][0]["mac"] = mac
+    assert agent.post("/api/v1/agent/report", json=rep).status_code == 200
+    row = app.state.db.get_plan(pid)
+    assert row["status"] == "verbunden" and row["host_id"] == creds["host_id"]
+    jobs = {j["type"]: j for j in app.state.db.list_jobs(creds["host_id"], 50)}
+    assert set(jobs) == {"install", "user_ensure", "network_apply"}
+    params = jobs["network_apply"]["params"]
+    params = json.loads(params) if isinstance(params, str) else params
+    assert params["network"]["vlan"] == 30
+    # zweiter Report legt nichts doppelt an
+    agent.post("/api/v1/agent/report", json=rep)
+    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 3
+
+
+# --------------------------------------------------------------------------
+# Bestehender Host: Soll-Zustand anzeigen, nur auf Knopfdruck anwenden
+# --------------------------------------------------------------------------
+
+def test_desired_state_for_existing_host(web, client, app):
+    from test_inventory import inv_report
+    creds = enroll(client, "web01")
+    hid = creds["host_id"]
+    agent = TestClient(app)
+    agent.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    agent.post("/api/v1/agent/report", json=inv_report())
+
+    page = web.get(f"/hosts/{hid}?tab=desired").text
+    assert "noch kein Bauplan" in page
+    assert web.get(f"/plans/new?host_id={hid}").status_code == 200
+    r = web.post("/plans", data=plan_form(method="agent", host_id=hid, packages="nginx\nhtop"), follow_redirects=False)
+    assert r.headers["location"].startswith(f"/hosts/{hid}?tab=desired")
+    # nichts wird automatisch angelegt
+    assert app.state.db.list_jobs(hid, 50) == []
+    page = web.get(f"/hosts/{hid}?tab=desired").text
+    assert "Abweichungen" in page and "htop fehlt" in page and "IPv4 10.0.10.25/24" in page
+    assert "Netzwerk anwenden" in page and "90 Sekunden" in page
+    # Bauplan existiert -> "neu" leitet auf Bearbeiten um
+    assert web.get(f"/plans/new?host_id={hid}", follow_redirects=False).status_code == 303
+
+    for what in ("packages", "users", "network"):
+        r = web.post(f"/hosts/{hid}/apply/{what}", follow_redirects=False)
+        assert r.status_code == 303
+    jobs = app.state.db.list_jobs(hid, 50)
+    by_type = {j["type"]: j for j in jobs}
+    assert set(by_type) == {"install", "user_ensure", "network_apply"}
+    p = by_type["install"]["params"]
+    p = json.loads(p) if isinstance(p, str) else p
+    assert "htop" in p["packages"] and "nginx" not in p["packages"]    # nginx ist schon installiert
+
+
+def test_viewer_cannot_apply_or_edit(app, web, client):
+    from test_users import login, make_user
+    make_user(web, "vera", "viewer")
+    creds = enroll(client, "web01")
+    v = login(app, "vera", "langes-passwort-1")
+    assert v.get(f"/hosts/{creds['host_id']}?tab=desired").status_code == 200
+    assert v.post(f"/hosts/{creds['host_id']}/apply/packages").status_code == 403
+    assert v.get("/plans/new").status_code == 403
+    assert v.post("/plans", data=plan_form()).status_code == 403
+    assert v.get("/settings/proxmox").status_code == 403
+
+
+def test_api_validates_new_job_types(api, client):
+    creds = enroll(client, "web01")
+    hid = creds["host_id"]
+    ok = api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "user_ensure", "params": {"name": "ops", "ssh_keys": [KEY]}})
+    assert ok.status_code in (200, 201), ok.text
+    bad = api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "user_ensure", "params": {"name": "ops"}})
+    assert bad.status_code in (400, 422)
+    bad = api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "network_apply",
+                                                      "params": {"network": {"vlan": 9999}}})
+    assert bad.status_code in (400, 422)
+    ok = api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "network_apply", "params": {"network": STATIC}})
+    assert ok.status_code in (200, 201), ok.text
+
+
+def test_profile_extra_users(web, api):
+    form = {"os_id": "ubuntu", "os_version": "24.04", "username": "admin", "storage_layout": "lvm",
+            "u0_name": "deploy", "u0_keys": KEY, "u0_shell": "/bin/bash", "u1_name": "anna",
+            "u1_password": "sehr-geheim-1", "u1_sudo": "1", "u1_shell": "/bin/bash"}
+    r = web.post("/profiles/ubuntu-24.04", data=form, follow_redirects=False)
+    assert "msg=" in r.headers["location"], r.headers["location"]
+    users = api.app.state.db.get_profile("ubuntu-24.04")["install"]["users"]
+    assert [u["name"] for u in users] == ["deploy", "anna"]
+    assert users[0]["password_hash"] == "" and users[1]["password_hash"].startswith("$6$") and users[1]["sudo"]
+    # Passwort bleibt beim erneuten Speichern ohne Eingabe erhalten
+    form2 = {**form, "u1_password": "", "keep_pw_anna": "1"}
+    web.post("/profiles/ubuntu-24.04", data=form2)
+    assert api.app.state.db.get_profile("ubuntu-24.04")["install"]["users"][1]["password_hash"] == \
+        users[1]["password_hash"]
+    page = web.get("/profiles/ubuntu-24.04").text
+    assert "deploy" in page and users[1]["password_hash"] not in page
+    r = web.post("/profiles/ubuntu-24.04", data={**form, "u0_keys": ""}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+
+
+# --------------------------------------------------------------------------
+# Proxmox gegen eine Fake-API (HTTPS, selbst signiert)
+# --------------------------------------------------------------------------
+
+class FakePve:
+    def __init__(self, tmp_path):
+        self.calls = []
+        self.vm_config = {}
+        cert, key = tmp_path / "pve.crt", tmp_path / "pve.key"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=pve",
+                        "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _reply(self, data, status=200):
+                body = json.dumps({"data": data}).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def handle_one(self, method):
+                if self.headers.get("Authorization") != "PVEAPIToken=root@pam!syschecker=geheim":
+                    return self._reply(None, 401)
+                length = int(self.headers.get("Content-Length") or 0)
+                form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()} if length else {}
+                path = urlsplit(self.path).path.removeprefix("/api2/json")
+                fake.calls.append((method, path, form))
+                routes = {
+                    ("GET", "/version"): {"version": "8.2.4"},
+                    ("GET", "/nodes"): [{"node": "pve1"}],
+                    ("GET", "/nodes/pve1/qemu"): [{"vmid": 9000, "name": "ubuntu-2404", "template": 1},
+                                                  {"vmid": 100, "name": "vm"}],
+                    ("GET", "/nodes/pve1/network"): [{"iface": "vmbr0"}, {"iface": "vmbr1"}],
+                    ("GET", "/nodes/pve1/storage"): [{"storage": "local-lvm"}],
+                    ("GET", "/cluster/nextid"): "123",
+                    ("POST", "/nodes/pve1/qemu/9000/clone"): "UPID:pve1:clone",
+                    ("GET", "/nodes/pve1/qemu/123/config"): {"scsi0": "local-lvm:vm-123-disk-0,size=3G"},
+                    ("PUT", "/nodes/pve1/qemu/123/resize"): None,
+                    ("POST", "/nodes/pve1/qemu/123/status/start"): "UPID:pve1:start",
+                }
+                if (method, path) == ("POST", "/nodes/pve1/qemu/123/config"):
+                    fake.vm_config = form
+                    return self._reply(None)
+                if path.startswith("/nodes/pve1/tasks/"):
+                    return self._reply({"status": "stopped", "exitstatus": "OK"})
+                if (method, path) in routes:
+                    return self._reply(routes[(method, path)])
+                return self._reply(None, 404)
+
+            def do_GET(self):
+                self.handle_one("GET")
+
+            def do_POST(self):
+                self.handle_one("POST")
+
+            def do_PUT(self):
+                self.handle_one("PUT")
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(str(cert), str(key))
+        self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
+        self.url = f"https://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+
+
+@pytest.fixture
+def pve(tmp_path):
+    if not shutil.which("openssl"):
+        pytest.skip("openssl fehlt")
+    f = FakePve(tmp_path)
+    yield f
+    f.close()
+
+
+def configure_pve(web, pve):
+    r = web.post("/settings/proxmox", data={"url": pve.url, "token_id": "root@pam!syschecker",
+                                           "token_secret": "geheim", "tls_mode": "fingerprint", "node": "pve1",
+                                           "bridge": "vmbr0", "fetch_fingerprint": "1"})
+    assert r.status_code == 200
+    return r.text
+
+
+def test_proxmox_settings_and_fingerprint_pinning(web, pve, app):
+    page = web.get("/settings/proxmox").text
+    assert "API-Token hinterlegen" in page and "#cloud-config" in page and "install.sh?token=enroll-123" in page
+    r = web.post("/settings/proxmox", data={"url": "http://pve:8006", "token_id": "x"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    page = configure_pve(web, pve)
+    assert "verbunden" in page and "8.2.4" in page and "9000 ubuntu-2404" in page and "vmbr1" in page
+    cfg = proxmox.load_config(app.state.db)
+    assert len(cfg["fingerprint"].split(":")) == 32
+    assert "geheim" not in web.get("/settings/proxmox").text      # Secret wird nie angezeigt
+    # Secret bleibt bei leerem Feld erhalten
+    web.post("/settings/proxmox", data={"url": pve.url, "token_id": "root@pam!syschecker", "token_secret": ""})
+    assert proxmox.load_config(app.state.db)["token_secret"] == "geheim"
+    # falscher Fingerprint -> Verbindung wird abgelehnt
+    bad = dict(cfg, fingerprint="AA:" * 31 + "AA")
+    with pytest.raises(proxmox.ProxmoxError, match="Fingerprint"):
+        proxmox.ProxmoxClient(bad).version()
+    # falsches Token
+    with pytest.raises(proxmox.ProxmoxError, match="401"):
+        proxmox.ProxmoxClient(dict(cfg, token_secret="falsch")).version()
+
+
+def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
+    configure_pve(web, pve)
+    form = plan_form(method="proxmox", hostname="app01", net_mode="vlan", vlan="20", ipv6_mode="auto",
+                     px_node="pve1", px_template="9000", px_cores="4", px_memory="4096", px_disk="40G",
+                     px_bridge="vmbr1", px_storage="local-lvm")
+    assert "9000 – ubuntu-2404" in web.get("/plans/new").text
+    r = web.post("/plans", data=form, follow_redirects=False)
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    for _ in range(100):
+        if app.state.db.get_plan(pid)["status"] in ("installiert", "fehlgeschlagen"):
+            break
+        time.sleep(0.1)
+    row = app.state.db.get_plan(pid)
+    assert row["status"] == "installiert", row["log"]
+    mac = row["plan"]["mac"]
+    assert mac.startswith("02:") and row["plan"]["proxmox"]["vmid"] == 123
+
+    seq = [(m, p) for m, p, _ in pve.calls if not p.startswith("/nodes/pve1/tasks/")]
+    assert seq[-6:] == [("GET", "/cluster/nextid"), ("POST", "/nodes/pve1/qemu/9000/clone"),
+                        ("POST", "/nodes/pve1/qemu/123/config"), ("GET", "/nodes/pve1/qemu/123/config"),
+                        ("PUT", "/nodes/pve1/qemu/123/resize"), ("POST", "/nodes/pve1/qemu/123/status/start")]
+    clone = next(f for m, p, f in pve.calls if p.endswith("/clone"))
+    assert clone == {"newid": "123", "name": "app01", "full": "1", "storage": "local-lvm"}
+    c = pve.vm_config
+    assert c["net0"] == f"virtio={mac},bridge=vmbr1,tag=20"
+    assert c["ipconfig0"] == "ip=10.0.10.25/24,gw=10.0.10.1,ip6=auto"
+    assert c["nameserver"] == "10.0.10.53" and c["searchdomain"] == "lan"
+    assert c["cores"] == "4" and c["memory"] == "4096" and c["ciuser"] == "ops"
+    assert unquote(c["sshkeys"]) == KEY and "cipassword" not in c
+    assert c["cicustom"] == "vendor=local:snippets/syschecker-firstboot.yaml"
+    resize = next(f for m, p, f in pve.calls if p.endswith("/resize"))
+    assert resize == {"disk": "scsi0", "size": "40G"}
+    page = web.get(f"/plans/{pid}").text
+    assert "VM 123" in page and "gestartet" in page
+
+    # VM meldet sich (install.sh mit mac=...) -> Bauplan verbunden, Pakete/Benutzer als Jobs, kein VLAN-Job
+    sh = client.get(f"/install.sh?token=enroll-123&mac={mac}").text
+    assert "ubuntu-24.04" in sh
+    creds = enroll(client, "app01")
+    agent = TestClient(app)
+    agent.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("app01")
+    rep["network"][0]["mac"] = mac
+    agent.post("/api/v1/agent/report", json=rep)
+    assert app.state.db.get_plan(pid)["status"] == "verbunden"
+    types = sorted(j["type"] for j in app.state.db.list_jobs(creds["host_id"], 50))
+    assert types == ["install", "user_ensure"]
+
+
+def test_proxmox_build_failure_is_logged(web, pve, app):
+    configure_pve(web, pve)
+    r = web.post("/plans", data=plan_form(method="proxmox", px_node="pve1", px_template="9999"),
+                 follow_redirects=False)
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    for _ in range(100):
+        if app.state.db.get_plan(pid)["status"] == "fehlgeschlagen":
+            break
+        time.sleep(0.1)
+    row = app.state.db.get_plan(pid)
+    assert row["status"] == "fehlgeschlagen" and "HTTP 404" in row["log"]
+    assert "VM erstellen" in web.get(f"/plans/{pid}").text
+
+
+def test_firstboot_snippet_is_valid_cloud_config():
+    text = proxmox.firstboot_snippet("https://checker.lan", "tok", "-----BEGIN CERTIFICATE-----\nABC\n"
+                                     "-----END CERTIFICATE-----")
+    assert text.startswith("#cloud-config\n")
+    data = yaml.safe_load(text)
+    assert "BEGIN CERTIFICATE" in data["ca_certs"]["trusted"][0]
+    cmd = data["runcmd"][1][2]
+    assert "https://checker.lan/install.sh?token=tok&mac=" in cmd and cmd.endswith("| sh")

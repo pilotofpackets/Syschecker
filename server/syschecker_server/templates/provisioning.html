@@ -63,6 +63,9 @@
 
 <div class="panel">
   <h2 style="margin-top:0">2 · VM auf Proxmox (cloud-init, schnellster Weg)</h2>
+  <p><strong>Empfohlen:</strong> <a href="/plans/new">Neuer Host → Proxmox-VM</a> erstellt die VM direkt über die Proxmox-API
+  inkl. IP/VLAN, Benutzern und Paketen{% if can('admin') %} (API-Token unter <a href="/settings/proxmox">Proxmox</a> hinterlegen){% endif %}.
+  Alternativ manuell:</p>
   <p>Cloud-Image als Template, Klone bekommen per <code>cicustom</code> unsere user-data – keine Installation, VM ist nach ~1 Minute fertig und registriert.</p>
   <pre># einmalig auf dem Proxmox-Host: Template erstellen
 ./tools/proxmox-create-template.sh --server {{ base }} --token {{ enroll_token }} --profile {{ default_profile or 'PROFIL' }} --vmid 9000 --storage local-lvm

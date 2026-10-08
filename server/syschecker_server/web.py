@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, drift, enrollment, installers, mfa, notify
+from . import __version__, drift, enrollment, hostplan, installers, mfa, notify
 from .api import PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
@@ -264,6 +264,9 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                                      (host_id,))
     from .web_inventory import host_inventory_context  # spät importieren (zirkulärer Import)
     ctx.update(host_inventory_context(db, host, tab))
+    if tab == "desired":
+        from .web_plans import desired_context  # spät importieren (zirkulärer Import)
+        ctx["desired"] = desired_context(db, host)
     if tab == "history":
         ctx["history"] = db.query("SELECT * FROM report_history WHERE host_id = ? ORDER BY ts DESC LIMIT 500",
                                   (host_id,))
@@ -452,7 +455,7 @@ def profile_edit(request: Request, name: str, user: str = Depends(require_web_us
 
 
 @router.post("/profiles/{name}")
-def profile_save(request: Request, name: str, new_name: str = Form(""), description: str = Form(""),
+async def profile_save(request: Request, name: str, new_name: str = Form(""), description: str = Form(""),
                  os_id: str = Form("ubuntu"), os_version: str = Form(""), kernel_pattern: str = Form(""),
                  required_packages: str = Form(""), forbidden_packages: str = Form(""),
                  required_containers: str = Form(""), required_users: str = Form(""),
@@ -491,6 +494,19 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
         "updates": updates if updates in ("security", "all") else "security",
         "mirror": mirror.strip(), "disk": disk.strip(),
     }
+    # weitere Benutzer (zusätzlich zum Hauptbenutzer), Passwort leer = nur SSH-Key
+    from .web_plans import users_from_form  # spät importieren (zirkulärer Import)
+    form = await request.form()
+    old_hashes = {u.get("name"): u.get("password_hash") for u in existing_install.get("users") or []}
+    extra_users = []
+    try:
+        for u in users_from_form(form):
+            if not u["password"] and not u["password_hash"] and form.get(f"keep_pw_{u['name']}") == "1":
+                u["password_hash"] = old_hashes.get(u["name"]) or ""
+            extra_users.append(hostplan.normalize_user(u))
+    except hostplan.PlanError as e:
+        return redirect(f"/profiles/{name}", err=f"Benutzer: {e}")
+    install["users"] = extra_users
     db.save_profile({"name": target, "description": description.strip(), "os_id": os_id.strip(),
                      "os_version": os_version.strip(), "kernel_pattern": kernel_pattern.strip(),
                      "required_packages": required_packages, "forbidden_packages": forbidden_packages,

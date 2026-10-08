@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_plan_macros.html" as pm %}
 {% block title %}Profil {{ profile.name or 'neu' }}{% endblock %}
 {% block content %}
 {% set inst = profile.install %}
@@ -60,6 +61,9 @@
     <label class="field">Zusätzliche Pakete – eins pro Zeile<textarea name="extra_packages">{{ (inst.extra_packages or [])|join('\n') }}</textarea></label>
     <label class="field">Zusätzliche Befehle nach der Installation – einer pro Zeile<textarea name="late_commands" placeholder="curtin in-target -- systemctl enable foo">{{ (inst.late_commands or [])|join('\n') }}</textarea></label>
   </div>
+  <h3 style="font-size:14px;margin:16px 0 8px">Weitere Benutzer</h3>
+  <p class="muted" style="margin-top:0">Werden nach der Installation bzw. auf Knopfdruck (Host → Soll-Zustand) vom Agent angelegt. Ohne Passwort = nur SSH-Key-Login.</p>
+  {{ pm.users_editor(inst.users or []) }}
   <details style="margin-top:12px"><summary>Erweitert (PXE / ISO / VM)</summary>
     <div class="fields" style="margin-top:12px">
       <label class="field">Netboot-Verzeichnis unter /boot/ (vmlinuz, initrd, live-server.iso)<input name="netboot_path" value="{{ inst.netboot_path }}" placeholder="ubuntu-24.04"></label>

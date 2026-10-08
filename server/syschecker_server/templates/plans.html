@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Baupläne{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Baupläne</h1>
+  {% if can('operator') %}<a class="btn" href="/plans/new">+ Neuer Host</a>{% endif %}
+</div>
+<p class="muted">Ein Bauplan beschreibt einen Host vollständig: Name, Netzwerk (IP, VLAN, DNS, IPv6), Benutzer, Pakete –
+für neue Maschinen (Proxmox, PXE, USB/ISO) oder als Soll-Zustand bestehender Hosts.</p>
+<div class="panel">
+  <table>
+    <tr><th>#</th><th>Hostname</th><th>Aufbau</th><th>Netzwerk</th><th>Profil</th><th>Status</th><th>Host</th><th>Geändert</th></tr>
+    {% for r in plans %}
+    <tr><td><a href="/plans/{{ r.id }}">{{ r.id }}</a></td><td><a href="/plans/{{ r.id }}">{{ r.hostname }}</a></td>
+      <td>{{ METHODS.get(r.method, r.method) }}</td><td class="mono">{{ summary(r.plan) }}</td><td>{{ r.plan.profile or '–' }}</td>
+      <td>{{ plan_status(r.status) }}</td>
+      <td>{% if r.host_id %}<a href="/hosts/{{ r.host_id }}?tab=desired">{{ r.linked_hostname or r.host_id }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td>{{ r.updated_at|ago }}</td></tr>
+    {% else %}<tr><td colspan="8" class="muted">Noch keine Baupläne.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

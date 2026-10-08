@@ -1,0 +1,75 @@
+{# Wiederverwendbare Formularteile: Netzwerk und Benutzer #}
+
+{% macro network_fields(net) -%}
+{% set v4 = net.ipv4 or {} %}{% set v6 = net.ipv6 or {} %}
+<div class="fields">
+  <label class="field">Anbindung
+    <select name="net_mode" onchange="document.getElementById('vlanbox').style.display = this.value == 'vlan' ? '' : 'none'">
+      <option value="direct" {{ 'selected' if not net.vlan }}>direkt (ohne VLAN)</option>
+      <option value="vlan" {{ 'selected' if net.vlan }}>VLAN (getaggt)</option>
+    </select></label>
+  <label class="field" id="vlanbox" style="{{ '' if net.vlan else 'display:none' }}">VLAN-ID (1–4094)<input name="vlan" type="number" min="1" max="4094" value="{{ net.vlan or '' }}"></label>
+  <label class="field">Netzwerkkarte (leer = automatisch)<input name="iface" value="{{ net.interface or '' }}" placeholder="z. B. ens18, eth0"></label>
+  <label class="field">MTU (leer = Standard)<input name="mtu" type="number" min="576" max="9216" value="{{ net.mtu or '' }}"></label>
+</div>
+<h3 style="font-size:14px;margin:16px 0 8px">IPv4</h3>
+<div class="fields">
+  <label class="field">Adressvergabe
+    <select name="ipv4_mode" onchange="document.querySelectorAll('.v4static').forEach(function(e){e.style.display = this.value == 'static' ? '' : 'none'}.bind(this))">
+      <option value="dhcp" {{ 'selected' if v4.mode != 'static' }}>DHCP</option>
+      <option value="static" {{ 'selected' if v4.mode == 'static' }}>statisch</option>
+    </select></label>
+  <label class="field v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">IP-Adresse<input name="ipv4_address" value="{{ (v4.address or '').split('/')[0] }}" placeholder="10.0.10.25"></label>
+  <label class="field v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Subnetzmaske<input name="ipv4_netmask" value="{{ ('/' ~ v4.address.split('/')[1]) if v4.address and '/' in v4.address else (v4.netmask or '') }}" placeholder="255.255.255.0 oder /24"></label>
+  <label class="field v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Gateway<input name="ipv4_gateway" value="{{ v4.gateway or '' }}" placeholder="10.0.10.1"></label>
+</div>
+<h3 style="font-size:14px;margin:16px 0 8px">IPv6</h3>
+<div class="fields">
+  <label class="field">IPv6
+    <select name="ipv6_mode" onchange="document.querySelectorAll('.v6static').forEach(function(e){e.style.display = this.value == 'static' ? '' : 'none'}.bind(this))">
+      {% for v, l in [('auto', 'aktiv – automatisch (SLAAC)'), ('dhcp', 'aktiv – DHCPv6'), ('static', 'aktiv – statisch'), ('off', 'deaktiviert')] %}
+      <option value="{{ v }}" {{ 'selected' if (v6.mode or 'auto') == v }}>{{ l }}</option>{% endfor %}
+    </select></label>
+  <label class="field v6static" style="{{ '' if v6.mode == 'static' else 'display:none' }}">IPv6-Adresse mit Präfix<input name="ipv6_address" value="{{ v6.address or '' }}" placeholder="2001:db8:10::25/64"></label>
+  <label class="field v6static" style="{{ '' if v6.mode == 'static' else 'display:none' }}">IPv6-Gateway<input name="ipv6_gateway" value="{{ v6.gateway or '' }}" placeholder="2001:db8:10::1 oder fe80::1"></label>
+</div>
+<h3 style="font-size:14px;margin:16px 0 8px">DNS</h3>
+<div class="fields">
+  <label class="field">DNS-Server (einer pro Zeile)<textarea name="dns" style="min-height:60px">{{ (net.dns or [])|join('\n') }}</textarea></label>
+  <label class="field">Suchdomänen<textarea name="search" style="min-height:60px">{{ (net.search or [])|join('\n') }}</textarea></label>
+</div>
+{%- endmacro %}
+
+{% macro user_fieldset(i, u, keep_pw=False) -%}
+<fieldset class="userbox" style="border:1px solid var(--border);border-radius:6px;padding:10px;margin:0 0 10px">
+  <div class="fields">
+    <label class="field">Benutzername<input name="u{{ i }}_name" value="{{ u.name or '' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" placeholder="ops"></label>
+    <label class="field">Passwort {% if u.password_hash %}<span class="badge ok">gesetzt</span>{% endif %}
+      <input name="u{{ i }}_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if u.password_hash else 'leer = nur SSH-Key (Konto gesperrt)' }}"></label>
+    <label class="field">Gruppen (kommagetrennt)<input name="u{{ i }}_groups" value="{{ (u.groups or [])|join(', ') }}" placeholder="docker, adm"></label>
+    <label class="field">Shell<select name="u{{ i }}_shell">{% for sh in ['/bin/bash', '/bin/sh', '/bin/zsh', '/usr/bin/fish', '/usr/sbin/nologin'] %}<option {{ 'selected' if (u.shell or '/bin/bash') == sh }}>{{ sh }}</option>{% endfor %}</select></label>
+  </div>
+  {% if u.password_hash %}<input type="hidden" name="keep_pw_{{ u.name }}" value="1">{% endif %}
+  <label class="field" style="margin-top:8px">SSH Public Keys (einer pro Zeile)<textarea name="u{{ i }}_keys" style="min-height:60px">{{ (u.ssh_keys or [])|join('\n') }}</textarea></label>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="u{{ i }}_sudo" value="1" {{ 'checked' if u.sudo }}> Admin-Rechte (sudo{{ ', ohne Passwort' if not u.password_hash }})</label>
+    <button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">Benutzer entfernen</button>
+  </div>
+</fieldset>
+{%- endmacro %}
+
+{% macro users_editor(users) -%}
+<div id="users">
+  {% for u in users %}{{ user_fieldset(loop.index0, u) }}{% endfor %}
+</div>
+<template id="user-template">{{ user_fieldset('__I__', {}) }}</template>
+<button type="button" class="secondary" onclick="addUser()">+ Benutzer</button>
+<p class="muted" style="font-size:12px">Ohne Passwort wird das Konto gesperrt – Anmeldung nur per SSH-Key, sudo dann ohne Passwort.</p>
+<script>
+var nextUser = {{ users|length }};
+function addUser() {
+  var html = document.getElementById('user-template').innerHTML.replace(/__I__/g, String(nextUser++));
+  document.getElementById('users').insertAdjacentHTML('beforeend', html);
+}
+</script>
+{%- endmacro %}
