@@ -1,0 +1,74 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from syschecker_server.config import Settings
+from syschecker_server.main import create_app
+
+
+@pytest.fixture
+def app(tmp_path):
+    settings = Settings(
+        db_path=str(tmp_path / "test.db"),
+        public_url="http://checker.test",
+        admin_user="admin",
+        admin_password="secret",
+        enroll_token="enroll-123",
+        api_token="api-456",
+        boot_dir=str(tmp_path / "boot"),
+    )
+    return create_app(settings)
+
+
+@pytest.fixture
+def client(app):
+    return TestClient(app)
+
+
+@pytest.fixture
+def api(client):
+    client.headers["Authorization"] = "Bearer api-456"
+    return client
+
+
+@pytest.fixture
+def web(app):
+    c = TestClient(app)
+    r = c.post("/login", data={"username": "admin", "password": "secret", "next": "/"}, follow_redirects=False)
+    assert r.status_code == 303
+    return c
+
+
+def make_report(hostname="web01", packages=None, updates=None, kernel="6.8.0-45-generic", reboot=False,
+                os_version="24.04"):
+    return {
+        "agent_version": "0.1.0",
+        "machine_id": hostname + "-mid",
+        "hostname": hostname,
+        "os": {"id": "ubuntu", "version_id": os_version, "pretty_name": f"Ubuntu {os_version} LTS"},
+        "kernel": {"release": kernel, "installed": [kernel]},
+        "arch": "x86_64",
+        "uptime_seconds": 3600,
+        "reboot_required": reboot,
+        "reboot_reasons": ["reboot-required"] if reboot else [],
+        "hardware": {"cpu": {"model": "Test CPU", "cores": 4}, "memory_kb": 8000000},
+        "disks": [{"device": "/dev/sda1", "mount": "/", "fstype": "ext4", "total": 100, "used": 50, "free": 50}],
+        "network": [{"iface": "eth0", "address": "10.0.0.5", "family": "inet", "mac": "52:54:00:aa:bb:cc"}],
+        "failed_units": [],
+        "package_manager": "apt",
+        "packages": packages if packages is not None else [
+            {"name": "openssl", "version": "3.0.13-0ubuntu3.1", "arch": "amd64"},
+            {"name": "curl", "version": "8.5.0-2ubuntu10.6", "arch": "amd64"},
+        ],
+        "updates": updates if updates is not None else [
+            {"name": "openssl", "current_version": "3.0.13-0ubuntu3.1", "new_version": "3.0.13-0ubuntu3.4",
+             "arch": "amd64", "source": "noble-security", "security": True},
+        ],
+        "held_packages": [],
+    }
+
+
+def enroll(client, hostname="web01", profile=""):
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": "enroll-123", "machine_id": hostname + "-mid",
+                                                   "hostname": hostname, "profile": profile})
+    assert r.status_code == 200, r.text
+    return r.json()

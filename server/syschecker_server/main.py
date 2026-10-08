@@ -1,0 +1,122 @@
+"""App-Factory und Einstiegspunkt."""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__, api, provisioning, web
+from .config import Settings
+from .db import Database
+from .deps import LoginRequired
+from .security import hash_password, new_token
+
+log = logging.getLogger("syschecker")
+
+DEFAULT_PROFILE = {
+    "name": "ubuntu-24.04",
+    "description": "Ubuntu 24.04 LTS Server – Standardprofil",
+    "os_id": "ubuntu",
+    "os_version": "24.04",
+    "kernel_pattern": "",
+    "required_packages": "openssh-server\ncurl\nchrony\nunattended-upgrades\n",
+    "forbidden_packages": "telnetd\nrsh-server\n",
+    "install": {
+        "locale": "de_DE.UTF-8",
+        "keyboard": "de",
+        "timezone": "Europe/Berlin",
+        "username": "admin",
+        "password_hash": "",
+        "ssh_keys": [],
+        "storage_layout": "lvm",
+        "hostname_prefix": "ubuntu",
+        "extra_packages": ["curl", "chrony", "unattended-upgrades"],
+        # leer = ISO wird vom syschecker-Server unter /boot/<netboot_path>/live-server.iso geladen
+        "iso_url": "",
+        "netboot_path": "ubuntu-24.04",
+        "late_commands": [],
+    },
+}
+
+
+def bootstrap(db: Database, settings: Settings) -> None:
+    """Initialisiert Secrets und Standarddaten beim ersten Start."""
+    if settings.enroll_token:
+        db.set_setting("enroll_token", settings.enroll_token)
+    elif not db.get_setting("enroll_token"):
+        db.set_setting("enroll_token", new_token(24))
+
+    if settings.api_token:
+        db.set_setting("api_token", settings.api_token)
+    elif not db.get_setting("api_token"):
+        db.set_setting("api_token", new_token(32))
+
+    if not db.get_setting("session_secret"):
+        db.set_setting("session_secret", new_token(32))
+
+    if settings.admin_password:
+        db.set_setting("admin_password_hash", hash_password(settings.admin_password))
+    elif not db.get_setting("admin_password_hash"):
+        password = new_token(12)
+        db.set_setting("admin_password_hash", hash_password(password))
+        log.warning("=" * 60)
+        log.warning("Kein SYSCHECKER_ADMIN_PASSWORD gesetzt. Generiertes Passwort für '%s': %s",
+                    settings.admin_user, password)
+        log.warning("=" * 60)
+
+    if not db.list_profiles():
+        db.save_profile(DEFAULT_PROFILE)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+    db = Database(settings.db_path)
+    bootstrap(db, settings)
+
+    app = FastAPI(title="syschecker", version=__version__, docs_url="/api/docs", redoc_url=None)
+    app.state.db = db
+    app.state.settings = settings
+    app.state.session_secret = db.get_setting("session_secret")
+    app.state.api_token = db.get_setting("api_token")
+
+    @app.middleware("http")
+    async def origin_check(request: Request, call_next):
+        # CSRF-Schutz für Formulare: Cross-Origin-POSTs mit Session-Cookie ablehnen.
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.cookies:
+            origin = request.headers.get("origin")
+            if origin and origin != "null" and urlsplit(origin).netloc != request.headers.get("host"):
+                return JSONResponse({"detail": "Cross-Origin-Anfrage abgelehnt"}, status_code=403)
+        return await call_next(request)
+
+    @app.exception_handler(LoginRequired)
+    async def login_redirect(request: Request, exc: LoginRequired):
+        return RedirectResponse(url=f"/login?next={request.url.path}", status_code=303)
+
+    app.include_router(api.router)
+    app.include_router(provisioning.router)
+    app.include_router(web.router)
+    app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
+    boot_dir = Path(settings.boot_dir)
+    boot_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/boot", StaticFiles(directory=str(boot_dir)), name="boot")
+    return app
+
+
+def run() -> None:
+    import uvicorn
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    uvicorn.run(create_app(), host=os.environ.get("SYSCHECKER_HOST", "0.0.0.0"),
+                port=int(os.environ.get("SYSCHECKER_PORT", "8000")), proxy_headers=True,
+                forwarded_allow_ips=os.environ.get("SYSCHECKER_TRUSTED_PROXIES", "127.0.0.1"))
+
+
+if __name__ == "__main__":
+    run()
