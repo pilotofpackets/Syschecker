@@ -298,6 +298,20 @@ CREATE TABLE IF NOT EXISTS enroll_tokens (
     used_by    TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS host_plans (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    hostname   TEXT NOT NULL,
+    method     TEXT NOT NULL,           -- agent | proxmox | pxe | iso
+    status     TEXT NOT NULL,           -- geplant | wird erstellt | installiert | verbunden | fehlgeschlagen
+    host_id    TEXT REFERENCES hosts(id) ON DELETE SET NULL,
+    plan_json  TEXT NOT NULL,
+    log        TEXT NOT NULL DEFAULT '',
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_host_plans_host ON host_plans(host_id);
+
 -- Vorab registrierte Maschinen (MAC -> Hostname/Profil) für Zero-Touch.
 CREATE TABLE IF NOT EXISTS machines (
     mac        TEXT PRIMARY KEY,
@@ -325,6 +339,8 @@ JOB_TYPES = {
     "container_restart": "Container neu starten",
     "compose_update": "Compose-Projekt aktualisieren (pull + up)",
     "image_prune": "Ungenutzte Images entfernen",
+    "user_ensure": "Benutzer anlegen/aktualisieren",
+    "network_apply": "Netzwerk anwenden (mit Rückabwicklung)",
 }
 
 
@@ -894,6 +910,57 @@ class Database:
 
     def list_audit(self, limit: int = 200) -> list[dict]:
         return self.query("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))
+
+    # -- Host-Baupläne -----------------------------------------------------
+
+    def save_plan(self, plan: dict, user: str, plan_id: int | None = None, status: str = "geplant",
+                  host_id: str | None = None) -> int:
+        if plan_id:
+            self.execute("UPDATE host_plans SET hostname = ?, method = ?, plan_json = ?, updated_at = ? WHERE id = ?",
+                         (plan["hostname"], plan["method"], json.dumps(plan), now(), plan_id))
+            return plan_id
+        cur = self.execute("INSERT INTO host_plans(hostname, method, status, host_id, plan_json, created_by, "
+                           "created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                           (plan["hostname"], plan["method"], status, host_id, json.dumps(plan), user, now(), now()))
+        return int(cur.lastrowid)
+
+    def get_plan(self, plan_id: int) -> dict | None:
+        row = self.one("SELECT * FROM host_plans WHERE id = ?", (plan_id,))
+        if row:
+            row["plan"] = json.loads(row.pop("plan_json"))
+        return row
+
+    def plan_for_host(self, host_id: str) -> dict | None:
+        row = self.one("SELECT id FROM host_plans WHERE host_id = ? ORDER BY id DESC LIMIT 1", (host_id,))
+        return self.get_plan(row["id"]) if row else None
+
+    def list_plans(self) -> list[dict]:
+        rows = self.query("SELECT p.*, h.hostname AS linked_hostname FROM host_plans p "
+                          "LEFT JOIN hosts h ON h.id = p.host_id ORDER BY p.id DESC LIMIT 500")
+        for r in rows:
+            r["plan"] = json.loads(r.pop("plan_json"))
+        return rows
+
+    def plan_log(self, plan_id: int, message: str, status: str | None = None) -> None:
+        line = time.strftime("%H:%M:%S") + " " + message + "\n"
+        if status:
+            self.execute("UPDATE host_plans SET log = log || ?, status = ?, updated_at = ? WHERE id = ?",
+                         (line, status, now(), plan_id))
+        else:
+            self.execute("UPDATE host_plans SET log = log || ?, updated_at = ? WHERE id = ?", (line, now(), plan_id))
+
+    def link_plan(self, host_id: str, hostname: str, macs: list[str]) -> int | None:
+        """Ordnet einen neu gemeldeten Host seinem Bauplan zu (per MAC, sonst per Hostname)."""
+        if self.one("SELECT id FROM host_plans WHERE host_id = ?", (host_id,)):
+            return None
+        for row in self.query("SELECT id, plan_json FROM host_plans WHERE host_id IS NULL ORDER BY id DESC"):
+            plan = json.loads(row["plan_json"])
+            if (plan.get("mac") and plan["mac"] in macs) or plan.get("hostname") == hostname:
+                self.execute("UPDATE host_plans SET host_id = ?, status = 'verbunden', updated_at = ? WHERE id = ?",
+                             (host_id, now(), row["id"]))
+                self.plan_log(row["id"], f"Agent hat sich gemeldet – mit Host {hostname} verbunden")
+                return row["id"]
+        return None
 
     # -- Vorregistrierte Maschinen ----------------------------------------
 

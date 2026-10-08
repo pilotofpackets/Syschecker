@@ -1,0 +1,538 @@
+"""Host-Baupläne: Netzwerk, Benutzer und Pakete pro Host (zusätzlich zum Profil).
+
+Ein Bauplan wird bei der Installation in die Installer-Konfiguration übernommen (Autoinstall, Kickstart,
+Preseed, Proxmox-Cloud-Init) oder später auf Knopfdruck per Agent angewendet.
+
+Datenformat (JSON):
+{
+  "hostname": "web01", "profile": "ubuntu-24.04", "method": "proxmox|pxe|iso|agent", "mac": "",
+  "network": {
+    "interface": "",                      # leer = erste physische Karte bzw. per MAC
+    "vlan": null,                         # null = direkt (untagged), sonst VLAN-ID 1-4094
+    "ipv4": {"mode": "dhcp|static", "address": "10.0.0.5/24", "gateway": "10.0.0.1"},
+    "ipv6": {"mode": "off|auto|dhcp|static", "address": "", "gateway": ""},
+    "dns": ["10.0.0.53"], "search": ["lan"], "mtu": null
+  },
+  "users": [{"name": "ops", "password_hash": "", "ssh_keys": [], "sudo": true, "groups": [], "shell": "/bin/bash"}],
+  "packages": ["htop"],
+  "proxmox": {"node": "", "template": 9000, "cores": 2, "memory": 2048, "disk": "20G", "bridge": "vmbr0",
+              "storage": ""}
+}
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+
+from .cryptutil import is_crypt_hash, sha512_crypt
+
+HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+RESERVED_USERS = {"root", "daemon", "bin", "sys", "sync", "nobody", "www-data", "sshd", "systemd-network",
+                  "messagebus", "syslog", "_apt", "polkitd", "syschecker"}
+USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+GROUP_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
+PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:~-]*$")
+SSH_KEY_RE = re.compile(r"^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)"
+                        r"@openssh\.com)\s+[A-Za-z0-9+/=]{20,}(\s+.{0,200})?$")
+SHELLS = ("/bin/bash", "/bin/sh", "/bin/zsh", "/usr/bin/zsh", "/bin/dash", "/usr/bin/fish", "/usr/sbin/nologin")
+METHODS = ("agent", "proxmox", "pxe", "iso")
+
+
+class PlanError(ValueError):
+    pass
+
+
+def _lines(value) -> list[str]:
+    if isinstance(value, str):
+        value = re.split(r"[\n,;]+", value)
+    return [v.strip() for v in value or [] if v and v.strip()]
+
+
+def parse_ipv4(address: str, netmask: str = "") -> ipaddress.IPv4Interface:
+    """'10.0.0.5/24' oder '10.0.0.5' + Maske '255.255.255.0' bzw. '24'."""
+    address = (address or "").strip()
+    netmask = (netmask or "").strip().lstrip("/")
+    if "/" not in address and netmask:
+        address = f"{address}/{netmask}"
+    if "/" not in address:
+        raise PlanError("IPv4-Adresse braucht eine Subnetzmaske (z. B. 10.0.0.5/24 oder Maske 255.255.255.0)")
+    try:
+        iface = ipaddress.IPv4Interface(address)
+    except ValueError:
+        raise PlanError(f"Ungültige IPv4-Adresse/Maske: {address}")
+    if iface.network.prefixlen < 31 and iface.ip in (iface.network.network_address, iface.network.broadcast_address):
+        raise PlanError(f"{iface.ip} ist Netz- oder Broadcast-Adresse von {iface.network}")
+    return iface
+
+
+def normalize_network(net: dict | None) -> dict:
+    net = dict(net or {})
+    out: dict = {"interface": (net.get("interface") or "").strip(), "vlan": None, "dns": [], "search": [], "mtu": None}
+    if out["interface"] and not IFACE_RE.match(out["interface"]):
+        raise PlanError("Ungültiger Schnittstellenname")
+    vlan = net.get("vlan")
+    if vlan not in (None, "", 0, "0"):
+        try:
+            vlan = int(vlan)
+        except (TypeError, ValueError):
+            raise PlanError("VLAN-ID muss eine Zahl sein")
+        if not 1 <= vlan <= 4094:
+            raise PlanError("VLAN-ID muss zwischen 1 und 4094 liegen")
+        out["vlan"] = vlan
+    mtu = net.get("mtu")
+    if mtu not in (None, "", 0, "0"):
+        mtu = int(mtu)
+        if not 576 <= mtu <= 9216:
+            raise PlanError("MTU muss zwischen 576 und 9216 liegen")
+        out["mtu"] = mtu
+
+    v4 = dict(net.get("ipv4") or {})
+    mode4 = v4.get("mode") or "dhcp"
+    if mode4 not in ("dhcp", "static"):
+        raise PlanError("IPv4: dhcp oder static")
+    out["ipv4"] = {"mode": mode4, "address": "", "gateway": ""}
+    if mode4 == "static":
+        iface = parse_ipv4(v4.get("address", ""), v4.get("netmask", ""))
+        out["ipv4"]["address"] = str(iface.with_prefixlen)
+        gw = (v4.get("gateway") or "").strip()
+        if gw:
+            try:
+                gw_ip = ipaddress.IPv4Address(gw)
+            except ValueError:
+                raise PlanError(f"Ungültiges IPv4-Gateway: {gw}")
+            if gw_ip not in iface.network:
+                raise PlanError(f"Gateway {gw} liegt nicht im Subnetz {iface.network}")
+            if gw_ip == iface.ip:
+                raise PlanError("Gateway darf nicht die eigene Adresse sein")
+            out["ipv4"]["gateway"] = gw
+
+    v6 = dict(net.get("ipv6") or {})
+    mode6 = v6.get("mode") or "auto"
+    if mode6 not in ("off", "auto", "dhcp", "static"):
+        raise PlanError("IPv6: off, auto, dhcp oder static")
+    out["ipv6"] = {"mode": mode6, "address": "", "gateway": ""}
+    if mode6 == "static":
+        try:
+            iface6 = ipaddress.IPv6Interface((v6.get("address") or "").strip())
+        except ValueError:
+            raise PlanError("Ungültige IPv6-Adresse (Format 2001:db8::5/64)")
+        if "/" not in (v6.get("address") or ""):
+            raise PlanError("IPv6-Adresse braucht ein Präfix (z. B. /64)")
+        out["ipv6"]["address"] = str(iface6.with_prefixlen)
+        gw6 = (v6.get("gateway") or "").strip()
+        if gw6:
+            try:
+                ipaddress.IPv6Address(gw6)
+            except ValueError:
+                raise PlanError(f"Ungültiges IPv6-Gateway: {gw6}")
+            out["ipv6"]["gateway"] = gw6
+
+    for d in _lines(net.get("dns")):
+        try:
+            out["dns"].append(str(ipaddress.ip_address(d)))
+        except ValueError:
+            raise PlanError(f"Ungültiger DNS-Server: {d}")
+    for s in _lines(net.get("search")):
+        if not re.match(r"^[A-Za-z0-9.-]{1,253}$", s):
+            raise PlanError(f"Ungültige Suchdomäne: {s}")
+        out["search"].append(s)
+    if mode4 == "static" and not out["dns"]:
+        raise PlanError("Bei statischer IPv4-Adresse bitte mindestens einen DNS-Server angeben")
+    return out
+
+
+def normalize_user(u: dict) -> dict:
+    name = (u.get("name") or "").strip()
+    if not USERNAME_RE.match(name):
+        raise PlanError(f"Ungültiger Benutzername: {name!r}")
+    if name in RESERVED_USERS:
+        raise PlanError(f"{name} ist ein Systemkonto und kann nicht verwaltet werden")
+    keys = _lines(u.get("ssh_keys")) if not isinstance(u.get("ssh_keys"), list) else \
+        [k.strip() for k in u.get("ssh_keys") or [] if k.strip()]
+    for k in keys:
+        if not SSH_KEY_RE.match(k):
+            raise PlanError(f"Ungültiger SSH-Key für {name}: {k[:40]}…")
+    pw_hash = (u.get("password_hash") or "").strip()
+    if u.get("password"):
+        pw = u["password"]
+        if len(pw) < 8:
+            raise PlanError(f"Passwort für {name} ist zu kurz (min. 8 Zeichen)")
+        pw_hash = sha512_crypt(pw)
+    if pw_hash and not is_crypt_hash(pw_hash):
+        raise PlanError(f"Passwort-Hash für {name} hat ein unbekanntes Format")
+    if not pw_hash and not keys:
+        raise PlanError(f"Benutzer {name} braucht ein Passwort oder einen SSH-Key")
+    groups = [g for g in _lines(u.get("groups")) if g]
+    for g in groups:
+        if not GROUP_RE.match(g):
+            raise PlanError(f"Ungültiger Gruppenname: {g}")
+    shell = (u.get("shell") or "/bin/bash").strip()
+    if shell not in SHELLS:
+        raise PlanError(f"Shell {shell} ist nicht erlaubt")
+    return {"name": name, "password_hash": pw_hash, "ssh_keys": keys, "sudo": bool(u.get("sudo")),
+            "groups": groups, "shell": shell}
+
+
+def normalize_packages(value) -> list[str]:
+    pkgs = []
+    for p in _lines(value) if not isinstance(value, list) else value:
+        p = p.strip()
+        if p and not PACKAGE_RE.match(p):
+            raise PlanError(f"Ungültiger Paketname: {p}")
+        if p:
+            pkgs.append(p)
+    return list(dict.fromkeys(pkgs))
+
+
+def normalize_plan(plan: dict) -> dict:
+    hostname = (plan.get("hostname") or "").strip().lower()
+    if not HOSTNAME_RE.match(hostname):
+        raise PlanError("Ungültiger Hostname (a-z, 0-9, -)")
+    method = plan.get("method") or "agent"
+    if method not in METHODS:
+        raise PlanError("Unbekannter Installationsweg")
+    out = {
+        "hostname": hostname,
+        "profile": (plan.get("profile") or "").strip(),
+        "method": method,
+        "mac": (plan.get("mac") or "").strip().lower(),
+        "network": normalize_network(plan.get("network")),
+        "users": [normalize_user(u) for u in plan.get("users") or [] if (u.get("name") or "").strip()],
+        "packages": normalize_packages(plan.get("packages")),
+    }
+    names = [u["name"] for u in out["users"]]
+    if len(names) != len(set(names)):
+        raise PlanError("Benutzernamen müssen eindeutig sein")
+    if method == "pxe" and not re.match(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", out["mac"]):
+        raise PlanError("Für PXE wird die MAC-Adresse benötigt (aa:bb:cc:dd:ee:ff)")
+    if method == "proxmox":
+        px = dict(plan.get("proxmox") or {})
+        out["proxmox"] = {
+            "node": (px.get("node") or "").strip(),
+            "template": int(px.get("template") or 0),
+            "cores": max(1, min(int(px.get("cores") or 2), 128)),
+            "memory": max(256, min(int(px.get("memory") or 2048), 1048576)),
+            "disk": (str(px.get("disk") or "20G")).strip().upper(),
+            "bridge": (px.get("bridge") or "vmbr0").strip(),
+            "storage": (px.get("storage") or "").strip(),
+        }
+        if not out["proxmox"]["template"]:
+            raise PlanError("Proxmox: Template (VMID) auswählen")
+        if not re.match(r"^\d+[GM]$", out["proxmox"]["disk"]):
+            raise PlanError("Proxmox: Festplattengröße wie 20G angeben")
+        if not re.match(r"^[A-Za-z0-9_.-]+$", out["proxmox"]["bridge"]):
+            raise PlanError("Proxmox: ungültige Bridge")
+    return out
+
+
+# --------------------------------------------------------------------------
+# Zusammenführen mit dem Profil
+# --------------------------------------------------------------------------
+
+def profile_users(profile: dict | None) -> list[dict]:
+    """Benutzer aus dem Profil: Hauptbenutzer (Installer-Identität) + weitere Benutzer."""
+    if not profile:
+        return []
+    inst = profile.get("install") or {}
+    users = []
+    main = inst.get("username") or "admin"
+    keys = [k for k in inst.get("ssh_keys") or [] if k.strip()]
+    if USERNAME_RE.match(main) and (inst.get("password_hash") or keys):   # ohne Zugangsdaten nicht prüfbar
+        users.append({"name": main, "password_hash": inst.get("password_hash") or "",
+                      "ssh_keys": keys, "sudo": True,
+                      "groups": [], "shell": "/bin/bash"})
+    for u in inst.get("users") or []:
+        try:
+            users.append(normalize_user(u))
+        except PlanError:
+            continue
+    return users
+
+
+def desired_users(profile: dict | None, plan: dict | None) -> list[dict]:
+    """Profil-Benutzer, überschrieben/ergänzt durch Bauplan-Benutzer (gleicher Name = Bauplan gewinnt)."""
+    merged = {u["name"]: u for u in profile_users(profile)}
+    for u in (plan or {}).get("users") or []:
+        merged[u["name"]] = u
+    return list(merged.values())
+
+
+def desired_packages(profile: dict | None, plan: dict | None) -> list[str]:
+    from .drift import parse_requirements
+    pkgs = []
+    if profile:
+        pkgs += [name for name, _, _ in parse_requirements(profile.get("required_packages", ""))]
+        pkgs += [p for p in (profile.get("install") or {}).get("extra_packages") or [] if p]
+    pkgs += (plan or {}).get("packages") or []
+    return list(dict.fromkeys(pkgs))
+
+
+# --------------------------------------------------------------------------
+# Installer-Darstellung des Netzwerks
+# --------------------------------------------------------------------------
+
+def installer_network(plan: dict | None) -> dict | None:
+    """Netzwerk, das schon der Installer verwenden soll. Mit VLAN: None – installiert wird im ungetaggten
+    Installationsnetz (PXE kann kein VLAN), die VLAN-Konfiguration setzt danach der Agent mit Rückabwicklung."""
+    net = (plan or {}).get("network")
+    if not net or net.get("vlan"):
+        return None
+    return net
+
+
+def needs_post_install_network(plan: dict | None, family: str = "") -> bool:
+    """Muss der Agent das Netzwerk nach der Installation noch umstellen? (mit Rückabwicklung)
+    - PXE/USB mit VLAN: installiert wird ungetaggt
+    - Debian-Installer: kann weder IPv6-Vorgaben noch MTU
+    - Proxmox-Cloud-Init: kennt kein „IPv6 aus“"""
+    plan = plan or {}
+    net = plan.get("network") or {}
+    method = plan.get("method")
+    if method in ("pxe", "iso"):
+        if net.get("vlan"):
+            return True
+        return family == "debian" and ((net.get("ipv6") or {}).get("mode", "auto") != "auto" or bool(net.get("mtu")))
+    if method == "proxmox":
+        return (net.get("ipv6") or {}).get("mode") == "off"
+    return False
+
+
+def netplan_config(net: dict, mac: str = "") -> dict:
+    """netplan v2 (Ubuntu Autoinstall, auch vom Agent genutzt)."""
+    eth_name = "uplink"
+    eth: dict = {}
+    if net.get("interface"):
+        eth["match"] = {"name": net["interface"]}
+        eth["set-name"] = net["interface"]
+        eth_name = net["interface"]
+    elif mac and re.match(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", mac):
+        eth["match"] = {"macaddress": mac}
+    else:
+        eth["match"] = {"name": "en*"}
+    if net.get("mtu"):
+        eth["mtu"] = net["mtu"]
+    target = eth
+    cfg: dict = {"version": 2, "ethernets": {eth_name: eth}}
+    if net.get("vlan"):
+        eth.update({"dhcp4": False, "dhcp6": False, "link-local": []})
+        vlan: dict = {"id": net["vlan"], "link": eth_name}
+        cfg["vlans"] = {f"vlan{net['vlan']}": vlan}
+        target = vlan
+    v4, v6 = net["ipv4"], net["ipv6"]
+    target["dhcp4"] = v4["mode"] == "dhcp"
+    target["dhcp6"] = v6["mode"] == "dhcp"
+    if v6["mode"] == "off":
+        target["link-local"] = []
+        target["accept-ra"] = False
+    elif v6["mode"] in ("auto", "dhcp"):
+        target["accept-ra"] = True
+    addresses = []
+    routes = []
+    if v4["mode"] == "static":
+        addresses.append(v4["address"])
+        if v4["gateway"]:
+            routes.append({"to": "default", "via": v4["gateway"]})
+    if v6["mode"] == "static":
+        addresses.append(v6["address"])
+        if v6["gateway"]:
+            routes.append({"to": "default", "via": v6["gateway"]})
+    if addresses:
+        target["addresses"] = addresses
+    if routes:
+        target["routes"] = routes
+    if net.get("dns") or net.get("search"):
+        target["nameservers"] = {k: v for k, v in (("addresses", net.get("dns")), ("search", net.get("search"))) if v}
+    return cfg
+
+
+def kickstart_network(net: dict, hostname: str) -> str:
+    parts = ["network", "--activate", "--onboot=yes", f"--hostname={hostname}"]
+    if net.get("interface"):
+        parts.append(f"--device={net['interface']}")
+    else:
+        parts.append("--device=link")
+    if net.get("vlan"):
+        parts.append(f"--vlanid={net['vlan']}")
+    v4, v6 = net["ipv4"], net["ipv6"]
+    if v4["mode"] == "static":
+        iface = ipaddress.IPv4Interface(v4["address"])
+        parts += ["--bootproto=static", f"--ip={iface.ip}", f"--netmask={iface.netmask}"]
+        if v4["gateway"]:
+            parts.append(f"--gateway={v4['gateway']}")
+    else:
+        parts.append("--bootproto=dhcp")
+    if net.get("dns"):
+        parts.append(f"--nameserver={','.join(net['dns'])}")
+    if v6["mode"] == "off":
+        parts.append("--noipv6")
+    elif v6["mode"] == "static":
+        parts.append(f"--ipv6={v6['address']}")
+        if v6["gateway"]:
+            parts.append(f"--ipv6gateway={v6['gateway']}")
+    elif v6["mode"] == "dhcp":
+        parts.append("--ipv6=dhcp")
+    else:
+        parts.append("--ipv6=auto")
+    if net.get("mtu"):
+        parts.append(f"--mtu={net['mtu']}")
+    return " ".join(parts)
+
+
+def preseed_network(net: dict) -> list[str]:
+    """debian-installer: statische IPv4 und VLAN. IPv6 konfiguriert der Agent bzw. late.sh danach."""
+    lines = []
+    if net.get("interface"):
+        lines.append(f"d-i netcfg/choose_interface select {net['interface']}")
+    if net.get("vlan"):
+        lines.append(f"d-i netcfg/vlan_id string {net['vlan']}")
+    v4 = net["ipv4"]
+    if v4["mode"] == "static":
+        iface = ipaddress.IPv4Interface(v4["address"])
+        lines += [
+            "d-i netcfg/disable_autoconfig boolean true",
+            f"d-i netcfg/get_ipaddress string {iface.ip}",
+            f"d-i netcfg/get_netmask string {iface.netmask}",
+            f"d-i netcfg/get_gateway string {v4['gateway'] or ''}",
+            f"d-i netcfg/get_nameservers string {' '.join(net.get('dns') or [])}",
+            "d-i netcfg/confirm_static boolean true",
+        ]
+    if net.get("search"):
+        lines.append(f"d-i netcfg/get_domain string {net['search'][0]}")
+    return lines
+
+
+def installer_ip_arg(net: dict, hostname: str, flavor: str) -> str:
+    """Kernel-Parameter für eine statische IP schon während der Installation (ohne VLAN, s. Hinweis)."""
+    v4 = net["ipv4"]
+    if v4["mode"] != "static" or net.get("vlan"):
+        return ""
+    iface = ipaddress.IPv4Interface(v4["address"])
+    dev = net.get("interface") or ""
+    if flavor == "debian":
+        return (f"netcfg/disable_autoconfig=true netcfg/get_ipaddress={iface.ip} netcfg/get_netmask={iface.netmask} "
+                f"netcfg/get_gateway={v4['gateway']} netcfg/get_nameservers={(net.get('dns') or [''])[0]} "
+                f"netcfg/confirm_static=true")
+    arg = f"ip={iface.ip}::{v4['gateway']}:{iface.netmask}:{hostname}:{dev}:none"
+    if net.get("dns"):
+        arg += " " + " ".join(f"nameserver={d}" for d in net["dns"][:2])
+    return arg
+
+
+def proxmox_ipconfig(net: dict) -> str:
+    v4, v6 = net["ipv4"], net["ipv6"]
+    parts = []
+    if v4["mode"] == "static":
+        parts.append(f"ip={v4['address']}")
+        if v4["gateway"]:
+            parts.append(f"gw={v4['gateway']}")
+    else:
+        parts.append("ip=dhcp")
+    if v6["mode"] == "static":
+        parts.append(f"ip6={v6['address']}")
+        if v6["gateway"]:
+            parts.append(f"gw6={v6['gateway']}")
+    elif v6["mode"] in ("auto", "dhcp"):
+        parts.append("ip6=" + ("auto" if v6["mode"] == "auto" else "dhcp"))
+    return ",".join(parts)
+
+
+def summary(plan: dict) -> str:
+    net = plan.get("network") or {}
+    v4 = (net.get("ipv4") or {})
+    s = v4.get("address") if v4.get("mode") == "static" else "DHCP"
+    if net.get("vlan"):
+        s += f" · VLAN {net['vlan']}"
+    return s
+
+
+# --------------------------------------------------------------------------
+# Soll/Ist-Vergleich für bestehende Hosts
+# --------------------------------------------------------------------------
+
+def ssh_fingerprint(key: str) -> str:
+    import base64
+    import hashlib
+    parts = key.split()
+    if len(parts) < 2:
+        return ""
+    try:
+        blob = base64.b64decode(parts[1].encode(), validate=True)
+    except ValueError:
+        return ""
+    return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+
+
+def compare(db, host: dict, profile: dict | None, plan: dict | None) -> dict:
+    """Vergleicht Soll (Profil + Bauplan) mit dem gemeldeten Ist-Zustand. Nur Anzeige – angewendet wird
+    ausschließlich auf Knopfdruck."""
+    import json
+    installed = {r["name"] for r in db.query("SELECT name FROM packages WHERE host_id = ?", (host["id"],))}
+    pkgs = desired_packages(profile, plan)
+    result: dict = {"packages": [{"name": p, "ok": p in installed} for p in pkgs]}
+
+    accounts = {r["name"]: r for r in db.query("SELECT * FROM host_users WHERE host_id = ?", (host["id"],))}
+    users = []
+    for u in desired_users(profile, plan):
+        acc = accounts.get(u["name"])
+        problems = []
+        if not acc:
+            problems.append("fehlt")
+        else:
+            if u["sudo"] and not acc["admin"]:
+                problems.append("keine Admin-Rechte")
+            if u["password_hash"] and acc["password"] != "set":
+                problems.append("kein Passwort gesetzt")
+            if not u["password_hash"] and acc["password"] == "set":
+                problems.append("hat ein Passwort (soll nur SSH-Key)")
+            have = {k["fingerprint"] for k in json.loads(acc["ssh_keys"] or "[]")}
+            missing_keys = [k for k in u["ssh_keys"] if ssh_fingerprint(k) not in have]
+            if missing_keys:
+                problems.append(f"{len(missing_keys)} SSH-Key(s) fehlen")
+        users.append({"user": u, "ok": not problems, "problems": problems,
+                      "source": "Bauplan" if any(x["name"] == u["name"] for x in (plan or {}).get("users") or [])
+                      else "Profil"})
+    result["users"] = users
+
+    net_checks = []
+    net = (plan or {}).get("network")
+    if net:
+        ips = db.query("SELECT iface, address, prefix FROM ip_addresses WHERE host_id = ? AND virtual = 0 "
+                       "AND scope != 'link'", (host["id"],))
+        facts = host.get("facts") or {}
+        netf = facts.get("net") or {}
+        v4 = net["ipv4"]
+        if v4["mode"] == "static":
+            want = v4["address"]
+            have = [f"{r['address']}/{r['prefix']}" for r in ips if ":" not in r["address"]]
+            net_checks.append({"label": f"IPv4 {want}", "ok": want in have, "actual": ", ".join(have) or "–"})
+            if v4["gateway"]:
+                gws = [r.get("gateway") for r in netf.get("routes") or [] if r.get("dst") == "default"
+                       and r.get("family") == "inet"]
+                net_checks.append({"label": f"Gateway {v4['gateway']}", "ok": v4["gateway"] in gws,
+                                   "actual": ", ".join(g for g in gws if g) or "–"})
+        else:
+            dyn = [f"{r['address']}/{r['prefix']}" for r in ips if ":" not in r["address"]]
+            net_checks.append({"label": "IPv4 per DHCP", "ok": bool(dyn), "actual": ", ".join(dyn) or "–"})
+        if net.get("vlan"):
+            names = {i.get("name") for i in netf.get("interfaces") or []}
+            vlan_ok = any(n and (n.endswith(f".{net['vlan']}") or n == f"vlan{net['vlan']}") for n in names) or \
+                any(i.get("kind") == "vlan" for i in netf.get("interfaces") or [])
+            net_checks.append({"label": f"VLAN {net['vlan']}", "ok": vlan_ok,
+                               "actual": ", ".join(sorted(n for n in names if n)) or "–"})
+        v6 = net["ipv6"]
+        has6 = [f"{r['address']}/{r['prefix']}" for r in ips if ":" in r["address"]]
+        if v6["mode"] == "static":
+            net_checks.append({"label": f"IPv6 {v6['address']}", "ok": v6["address"] in has6,
+                               "actual": ", ".join(has6) or "–"})
+        elif v6["mode"] == "off":
+            net_checks.append({"label": "IPv6 aus", "ok": not has6, "actual": ", ".join(has6) or "keine globale IPv6"})
+        if net.get("dns"):
+            dns = (netf.get("dns") or {}).get("servers") or []
+            net_checks.append({"label": "DNS " + ", ".join(net["dns"]), "ok": dns == net["dns"],
+                               "actual": ", ".join(dns) or "–"})
+    result["network"] = net_checks
+    result["ok"] = all(p["ok"] for p in result["packages"]) and all(u["ok"] for u in users) and \
+        all(c["ok"] for c in net_checks)
+    return result

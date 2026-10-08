@@ -6,14 +6,15 @@
 #
 #   ./build-autoinstall-iso.sh --iso <original.iso> \
 #       --server https://syschecker.example.lan --token <ENROLL_TOKEN> --profile <profil> \
-#       [--out syschecker-<profil>.iso] [--timeout 10]
+#       [--seed plan-<id>] [--out syschecker-<profil>.iso] [--timeout 10]
 #
+# --seed plan-<id>: Hostname, Netzwerk (z. B. statische IP), Benutzer und Pakete aus einem Bauplan.
 # Der Standard-Booteintrag startet nach --timeout Sekunden die Installation ohne Rückfrage.
 set -euo pipefail
 
 ISO="" SERVER="" TOKEN="" PROFILE="" OUT="" TIMEOUT=10
 
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -22,6 +23,7 @@ while [ $# -gt 0 ]; do
         --token) TOKEN="$2"; shift 2 ;;
         --profile) PROFILE="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
+        --seed) SEEDSEG="$2"; shift 2 ;;
         --timeout) TIMEOUT="$2"; shift 2 ;;
         -h|--help) usage ;;
         *) echo "Unbekannte Option: $1" >&2; usage ;;
@@ -32,12 +34,14 @@ done
 command -v curl >/dev/null || { echo "curl fehlt" >&2; exit 1; }
 OUT="${OUT:-syschecker-${PROFILE}.iso}"
 
-INFO="$(curl -fsS "$SERVER/provision/$TOKEN/installer/$PROFILE")" || {
+SEEDSEG="${SEEDSEG:-usb}"
+INFO="$(curl -fsS "$SERVER/provision/$TOKEN/installer/$PROFILE?seed=$SEEDSEG")" || {
     echo "!! Profil-Info nicht abrufbar – Server-URL, Token und Profil prüfen." >&2
     exit 1
 }
 INSTALLER="$(printf '%s' "$INFO" | sed -n 's/.*"installer": *"\([a-z]*\)".*/\1/p')"
-echo ">> Profil $PROFILE nutzt: $INSTALLER"
+KARGS="$(printf '%s' "$INFO" | sed -n 's/.*"kernel_args": *"\([^"]*\)".*/\1/p')"
+echo ">> Profil $PROFILE nutzt: $INSTALLER${KARGS:+ (Netzwerk: $KARGS)}"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -53,7 +57,7 @@ extract() {  # extract PFAD_IM_ISO ZIEL
 case "$INSTALLER" in
     autoinstall)
         need_xorriso
-        SEED="${SERVER}/provision/${TOKEN}/nocloud/${PROFILE}/usb/"
+        SEED="${SERVER}/provision/${TOKEN}/nocloud/${PROFILE}/${SEEDSEG}/"
         curl -fsS -o /dev/null "${SEED}user-data" || { echo "!! user-data nicht abrufbar" >&2; exit 1; }
         extract /boot/grub/grub.cfg "$TMP/grub.cfg.orig" || {
             echo "!! /boot/grub/grub.cfg fehlt – ist das ein Ubuntu-Live-Server-ISO (22.04+)?" >&2; exit 1; }
@@ -66,7 +70,7 @@ set menu_color_highlight=black/light-gray
 
 menuentry "syschecker Zero-Touch: ${PROFILE} (LOESCHT DIE FESTPLATTE)" {
     set gfxpayload=keep
-    linux   /casper/vmlinuz autoinstall ds=nocloud-net\;s=${SEED} ---
+    linux   /casper/vmlinuz autoinstall ${KARGS} ds=nocloud-net\;s=${SEED} ---
     initrd  /casper/initrd
 }
 menuentry "Ubuntu Server manuell installieren" {
@@ -84,9 +88,9 @@ GRUB
 
     preseed)
         need_xorriso
-        PRESEED="${SERVER}/provision/${TOKEN}/preseed/${PROFILE}/usb"
+        PRESEED="${SERVER}/provision/${TOKEN}/preseed/${PROFILE}/${SEEDSEG}"
         curl -fsS -o /dev/null "$PRESEED" || { echo "!! Preseed nicht abrufbar" >&2; exit 1; }
-        ARGS="auto=true priority=critical preseed/url=${PRESEED} netcfg/choose_interface=auto"
+        ARGS="auto=true priority=critical preseed/url=${PRESEED} ${KARGS:-netcfg/choose_interface=auto}"
         extract /boot/grub/grub.cfg "$TMP/grub.cfg.orig" || {
             echo "!! /boot/grub/grub.cfg fehlt – ist das ein Debian-netinst-ISO?" >&2; exit 1; }
         cat > "$TMP/grub.cfg" <<GRUB
@@ -122,10 +126,14 @@ ISOLINUX
             echo "  podman run --rm -v \$PWD:/w -w /w rockylinux:9 sh -c 'dnf -y -q install lorax && ./tools/build-autoinstall-iso.sh ...'" >&2
             exit 1
         }
-        curl -fsS -o "$TMP/ks.cfg" "${SERVER}/provision/${TOKEN}/kickstart/${PROFILE}/usb" || {
+        curl -fsS -o "$TMP/ks.cfg" "${SERVER}/provision/${TOKEN}/kickstart/${PROFILE}/${SEEDSEG}" || {
             echo "!! Kickstart nicht abrufbar" >&2; exit 1; }
         rm -f "$OUT"
-        mkksiso --ks "$TMP/ks.cfg" "$ISO" "$OUT"
+        if [ -n "$KARGS" ]; then
+            mkksiso --ks "$TMP/ks.cfg" -c "$KARGS" "$ISO" "$OUT"
+        else
+            mkksiso --ks "$TMP/ks.cfg" "$ISO" "$OUT"
+        fi
         ;;
 
     *)

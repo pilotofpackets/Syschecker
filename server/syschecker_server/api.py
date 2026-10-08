@@ -51,6 +51,19 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if not CONTAINER_RE.match(name):
             raise ValueError("Ungültiger oder fehlender Containername")
         clean["container"] = name
+    if jtype == "user_ensure":
+        from .hostplan import PlanError, normalize_user
+        try:
+            u = normalize_user(dict(params, password=None))
+        except PlanError as e:
+            raise ValueError(str(e))
+        clean.update(u)
+    if jtype == "network_apply":
+        from .hostplan import PlanError, normalize_network
+        try:
+            clean["network"] = normalize_network(params.get("network"))
+        except PlanError as e:
+            raise ValueError(str(e))
     if jtype == "compose_update":
         project = str(params.get("project") or "").strip()
         if not CONTAINER_RE.match(project):
@@ -109,6 +122,32 @@ def host_status(host: dict, offline_after: int) -> str:
     return "offline" if offline_reasons(host, offline_after) else "online"
 
 
+def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
+    """Nach der Neuinstallation: Pakete und Benutzer aus Profil + Bauplan einmalig per Agent herstellen."""
+    from . import hostplan
+    row = db.get_plan(plan_id)
+    if not row or row["plan"].get("method") == "agent":
+        return 0
+    plan = row["plan"]
+    profile = db.get_profile(plan.get("profile") or "")
+    n = 0
+    pkgs = hostplan.desired_packages(profile, plan)
+    if pkgs:
+        db.create_job(host_id, "install", {"packages": pkgs}, created_by="bauplan")
+        n += 1
+    for u in hostplan.desired_users(profile, plan):
+        if u.get("ssh_keys") or u.get("password_hash"):
+            db.create_job(host_id, "user_ensure", u, created_by="bauplan")
+            n += 1
+    from .installers import family
+    if hostplan.needs_post_install_network(plan, family(profile) if profile else ""):
+        db.create_job(host_id, "network_apply", {"network": plan["network"]}, created_by="bauplan")
+        n += 1
+        db.plan_log(plan_id, "Netzwerk wird per Agent auf den Bauplan umgestellt (mit Rückabwicklung)")
+    db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer und Netzwerk angelegt")
+    return n
+
+
 # --------------------------------------------------------------------------
 # Agent-Endpunkte
 # --------------------------------------------------------------------------
@@ -143,6 +182,12 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         raise HTTPException(status_code=422, detail="packages/updates müssen Listen sein")
     changes = db.store_report(host["id"], report)
     categories.recompute(db, host["id"])
+    macs = [str(n.get("mac") or "").lower() for n in report.get("network") or [] if isinstance(n, dict)]
+    macs += [str(i.get("mac") or "").lower() for i in ((report.get("net") or {}).get("interfaces") or [])
+             if isinstance(i, dict)]
+    plan_id = db.link_plan(host["id"], report.get("hostname") or host["hostname"], [m for m in macs if m])
+    if plan_id:
+        queue_initial_plan_jobs(db, plan_id, host["id"])
     minversions.notify_new(request.app.state.notifier, minversions.refresh_hits(db, host["id"]))
     if changes.get("events"):
         request.app.state.notifier.report_events({**host, "hostname": report.get("hostname") or host["hostname"]},

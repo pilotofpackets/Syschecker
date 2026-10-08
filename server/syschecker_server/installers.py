@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 import shlex
 
+from . import hostplan
+
 RHEL_IDS = ("rocky", "almalinux", "rhel", "centos", "ol", "fedora")
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 
@@ -97,7 +99,7 @@ def late_url(url: str, token: str, profile: dict, mac: str) -> str:
 # Debian Preseed
 # --------------------------------------------------------------------------
 
-def render_preseed(profile: dict, url: str, token: str, hostname: str, mac: str) -> str:
+def render_preseed(profile: dict, url: str, token: str, hostname: str, mac: str, plan: dict | None = None) -> str:
     inst = install_opts(profile)
     layout = inst.get("storage_layout") or "lvm"
     method = {"lvm": "lvm", "direct": "regular"}.get(layout, "lvm")
@@ -106,7 +108,7 @@ def render_preseed(profile: dict, url: str, token: str, hostname: str, mac: str)
     proto, mirror_host, mirror_dir = (m.group(1), m.group(2), m.group(3) or "/debian") if m else \
         ("http", "deb.debian.org", "/debian")
     packages = list(dict.fromkeys(["openssh-server", "sudo", "curl", "python3", "ca-certificates"]
-                                  + (inst.get("extra_packages") or [])))
+                                  + (inst.get("extra_packages") or []) + ((plan or {}).get("packages") or [])))
     locale = inst.get("locale") or "en_US.UTF-8"
     pw = password_hash_for(profile)
     user = username_for(profile)
@@ -121,7 +123,8 @@ def render_preseed(profile: dict, url: str, token: str, hostname: str, mac: str)
         f"d-i debian-installer/locale string {locale}",
         f"d-i localechooser/supported-locales multiselect {locale}",
         f"d-i keyboard-configuration/xkb-keymap select {inst.get('keyboard') or 'us'}",
-        "d-i netcfg/choose_interface select auto",
+        *(hostplan.preseed_network(hostplan.installer_network(plan)) if hostplan.installer_network(plan) else []),
+        *([] if (hostplan.installer_network(plan) or {}).get("interface") else ["d-i netcfg/choose_interface select auto"]),
         f"d-i netcfg/get_hostname string {hostname}",
         f"d-i netcfg/hostname string {hostname}",
         "d-i netcfg/get_domain string",
@@ -176,7 +179,7 @@ def render_preseed(profile: dict, url: str, token: str, hostname: str, mac: str)
 # Kickstart (Rocky, Alma, RHEL, Fedora)
 # --------------------------------------------------------------------------
 
-def render_kickstart(profile: dict, url: str, token: str, hostname: str, mac: str) -> str:
+def render_kickstart(profile: dict, url: str, token: str, hostname: str, mac: str, plan: dict | None = None) -> str:
     inst = install_opts(profile)
     user = username_for(profile)
     pw = password_hash_for(profile)
@@ -184,7 +187,7 @@ def render_kickstart(profile: dict, url: str, token: str, hostname: str, mac: st
     autopart = "plain" if layout == "direct" else "lvm"
     q = shlex.quote
     packages = ["@^minimal-environment", "curl", "python3", "openssh-server", "tar"] + \
-        [p for p in inst.get("extra_packages") or [] if p.strip()]
+        [p for p in inst.get("extra_packages") or [] if p.strip()] + list((plan or {}).get("packages") or [])
     lines = [
         "# syschecker kickstart – Profil " + profile["name"],
         "text",
@@ -192,7 +195,8 @@ def render_kickstart(profile: dict, url: str, token: str, hostname: str, mac: st
         f"lang {inst.get('locale') or 'en_US.UTF-8'}",
         f"keyboard --vckeymap={inst.get('keyboard') or 'us'} --xlayouts={inst.get('keyboard') or 'us'}",
         f"timezone {inst.get('timezone') or 'Etc/UTC'} --utc",
-        f"network --bootproto=dhcp --activate --onboot=yes --hostname={hostname}",
+        hostplan.kickstart_network(hostplan.installer_network(plan), hostname) if hostplan.installer_network(plan)
+        else f"network --bootproto=dhcp --activate --onboot=yes --hostname={hostname}",
         "firewall --enabled --service=ssh",
         "selinux --enforcing",
         "firstboot --disable",
@@ -231,15 +235,23 @@ def render_kickstart(profile: dict, url: str, token: str, hostname: str, mac: st
 # iPXE-Kernelzeilen
 # --------------------------------------------------------------------------
 
-def ipxe_kernel_args(profile: dict, url: str, token: str, mac: str, hostname: str, iso_url: str) -> str:
+def ipxe_kernel_args(profile: dict, url: str, token: str, mac: str, hostname: str, iso_url: str,
+                     plan: dict | None = None) -> str:
     fam = family(profile)
     name = profile["name"]
     seg = mac or "auto"
+    net = hostplan.installer_network(plan)
+    ip_arg = hostplan.installer_ip_arg(net, hostname, fam) if net else ""
+    return _ipxe_args(fam, name, url, token, seg, hostname, iso_url, profile, ip_arg)
+
+
+def _ipxe_args(fam, name, url, token, seg, hostname, iso_url, profile, ip_arg) -> str:
     if fam == "debian":
+        net = ip_arg or "netcfg/choose_interface=auto"
         return (f"auto=true priority=critical preseed/url={url}/provision/{token}/preseed/{name}/{seg} "
-                f"netcfg/choose_interface=auto hostname={hostname} domain= ---")
+                f"{net} hostname={hostname} domain= ---")
     if fam == "rhel":
         return (f"inst.repo={rhel_repo(profile)} inst.ks={url}/provision/{token}/kickstart/{name}/{seg} "
-                f"ip=dhcp")
-    return (f"ip=dhcp url={iso_url} autoinstall ds=nocloud-net;s={url}/provision/{token}/nocloud/{name}/{seg}/ "
+                f"{ip_arg or 'ip=dhcp'}")
+    return (f"{ip_arg or 'ip=dhcp'} url={iso_url} autoinstall ds=nocloud-net;s={url}/provision/{token}/nocloud/{name}/{seg}/ "
             f"cloud-config-url=/dev/null ---")

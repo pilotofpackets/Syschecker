@@ -22,7 +22,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from . import enrollment, installers
+from . import enrollment, hostplan, installers
 from .db import Database, normalize_mac
 from .deps import get_db, get_settings
 from .installers import admin_group, password_hash_for, username_for
@@ -103,11 +103,12 @@ def dump_cloud_config(data: dict) -> str:
 # Generatoren (auch für Tests und Web-UI nutzbar)
 # --------------------------------------------------------------------------
 
-def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: str) -> str:
+def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: str, plan: dict | None = None) -> str:
     """Ubuntu-Autoinstall user-data (Subiquity, Ubuntu 22.04+)."""
     inst = profile.get("install") or {}
     keys = [k.strip() for k in inst.get("ssh_keys") or [] if k.strip()]
-    packages = list(dict.fromkeys((inst.get("extra_packages") or []) + ["curl", "python3"]))
+    packages = list(dict.fromkeys((inst.get("extra_packages") or []) + ((plan or {}).get("packages") or [])
+                                  + ["curl", "python3"]))
     layout = inst.get("storage_layout") or "lvm"
     storage: dict = {"layout": {"name": layout}}
     if layout == "lvm" and inst.get("lvm_sizing_policy"):
@@ -145,6 +146,9 @@ def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: 
         # Bei USB/ISO ausschalten statt neu starten, sonst bootet der Stick erneut den Installer.
         "shutdown": "poweroff" if installers.powers_off(mac) else "reboot",
     }
+    if hostplan.installer_network(plan):
+        net_mac = mac if re.match(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", mac or "") else plan.get("mac", "")
+        autoinstall["network"] = hostplan.netplan_config(hostplan.installer_network(plan), net_mac)
     if inst.get("ubuntu_pro_token"):
         autoinstall["ubuntu-pro"] = {"token": inst["ubuntu_pro_token"]}
     return dump_cloud_config({"autoinstall": autoinstall})
@@ -189,11 +193,11 @@ def render_cloud_init(profile: dict, url: str, token: str, ca: str = "") -> str:
     return dump_cloud_config(data)
 
 
-def render_ipxe_boot(profile: dict, url: str, token: str, mac: str, hostname: str = "") -> str:
+def render_ipxe_boot(profile: dict, url: str, token: str, mac: str, hostname: str = "", plan: dict | None = None) -> str:
     inst = profile.get("install") or {}
     netboot = f"{url}/boot/{inst.get('netboot_path') or profile['name']}"
     args = installers.ipxe_kernel_args(profile, url, token, mac, hostname or profile["name"],
-                                       iso_url_for(profile, url))
+                                       iso_url_for(profile, url), plan)
     extra = inst.get("kernel_params") or ""
     return "\n".join([
         "#!ipxe",
@@ -480,22 +484,44 @@ def ca_certificate(request: Request):
 
 
 @router.get("/install.sh", response_class=PlainTextResponse, tags=["provisioning"])
-def install_sh(request: Request, token: str, profile: str = "", db: Database = Depends(get_db)):
+def install_sh(request: Request, token: str, profile: str = "", mac: str = "", db: Database = Depends(get_db)):
     if not enrollment.valid_for_install(db, token):
         raise HTTPException(status_code=403, detail="Ungültiges oder abgelaufenes Token")
+    if mac and not profile:
+        plan = find_plan(db, mac)
+        profile = (plan or {}).get("profile") or ""
     if profile:
         get_profile_or_404(db, profile)
     return PlainTextResponse(render_install_sh(base_url(request), token, profile, ca_pem(request)), media_type=TEXT)
 
 
-def _seed_target(db: Database, mac: str, profile: dict) -> tuple[str, str]:
-    """Normalisiert das MAC-Pfadsegment und ermittelt den Hostnamen."""
+def find_plan(db: Database, segment: str) -> dict | None:
+    """Bauplan zum Pfadsegment: 'plan-<id>' (USB/ISO) oder eine MAC-Adresse (PXE/Proxmox)."""
+    if segment.startswith("plan-") and segment[5:].isdigit():
+        row = db.get_plan(int(segment[5:]))
+        return row["plan"] if row else None
+    mac = normalize_mac(segment)
+    if not mac:
+        return None
+    for row in db.list_plans():
+        if row["plan"].get("mac") == mac:   # neuester zuerst; gilt auch bei Neuinstallation
+            return row["plan"]
+    return None
+
+
+def _seed_target(db: Database, mac: str, profile: dict) -> tuple[str, str, dict | None]:
+    """Normalisiert das MAC-Pfadsegment, ermittelt Bauplan und Hostnamen."""
+    plan = find_plan(db, mac)
+    if mac.startswith("plan-"):
+        # USB/ISO mit Bauplan: nach der Installation ausschalten (wie "usb")
+        return "usb", (plan or {}).get("hostname") or resolve_hostname(db, "", profile), plan
     if mac in ("auto", "usb", "iso"):
-        return mac, resolve_hostname(db, "", profile)
+        return mac, resolve_hostname(db, "", profile), None
     mac = normalize_mac(mac) or "auto"
     if mac != "auto":
         db.mark_machine_boot(mac)
-    return mac, resolve_hostname(db, "" if mac == "auto" else mac, profile)
+    hostname = (plan or {}).get("hostname") or resolve_hostname(db, "" if mac == "auto" else mac, profile)
+    return mac, hostname, plan
 
 
 def _profile_for(db: Database, name: str, expected: str) -> dict:
@@ -506,20 +532,26 @@ def _profile_for(db: Database, name: str, expected: str) -> dict:
 
 
 @router.get("/provision/{token}/installer/{profile}", tags=["provisioning"])
-def installer_info(token: str, profile: str, db: Database = Depends(get_db)):
-    """Installer-Typ eines Profils (für tools/build-autoinstall-iso.sh)."""
+def installer_info(token: str, profile: str, seed: str = "", db: Database = Depends(get_db)):
+    """Installer-Typ eines Profils (für tools/build-autoinstall-iso.sh). Mit seed=plan-<id> zusätzlich die
+    Kernel-Parameter für eine statische IP aus dem Bauplan (damit der Installer die Konfiguration laden kann)."""
     check_token(db, token)
     prof = get_profile_or_404(db, profile)
+    kernel_args = ""
+    plan = find_plan(db, seed) if seed else None
+    if plan:
+        net = hostplan.installer_network(plan)
+        kernel_args = hostplan.installer_ip_arg(net, plan["hostname"], installers.family(prof)) if net else ""
     return {"profile": profile, "family": installers.family(prof), "installer": installers.installer(prof),
-            "os_id": prof.get("os_id"), "os_version": prof.get("os_version")}
+            "os_id": prof.get("os_id"), "os_version": prof.get("os_version"), "kernel_args": kernel_args}
 
 
 @router.get("/provision/{token}/nocloud/{profile}/{mac}/user-data", tags=["provisioning"])
 def nocloud_user_data(token: str, profile: str, mac: str, request: Request, db: Database = Depends(get_db)):
     check_token(db, token)
     prof = _profile_for(db, profile, "autoinstall")
-    mac, hostname = _seed_target(db, mac, prof)
-    return PlainTextResponse(render_autoinstall(prof, prov_url(request), token, hostname, mac), media_type=TEXT)
+    mac, hostname, plan = _seed_target(db, mac, prof)
+    return PlainTextResponse(render_autoinstall(prof, prov_url(request), token, hostname, mac, plan), media_type=TEXT)
 
 
 @router.get("/provision/{token}/preseed/{profile}/{mac}", tags=["provisioning"])
@@ -527,8 +559,8 @@ def preseed(token: str, profile: str, mac: str, request: Request, db: Database =
     """Debian-Preseed (preseed/url=...)."""
     check_token(db, token)
     prof = _profile_for(db, profile, "preseed")
-    mac, hostname = _seed_target(db, mac, prof)
-    return PlainTextResponse(installers.render_preseed(prof, prov_url(request), token, hostname, mac),
+    mac, hostname, plan = _seed_target(db, mac, prof)
+    return PlainTextResponse(installers.render_preseed(prof, prov_url(request), token, hostname, mac, plan),
                              media_type=TEXT)
 
 
@@ -537,8 +569,8 @@ def kickstart(token: str, profile: str, mac: str, request: Request, db: Database
     """Kickstart für Rocky/Alma/RHEL/Fedora (inst.ks=...)."""
     check_token(db, token)
     prof = _profile_for(db, profile, "kickstart")
-    mac, hostname = _seed_target(db, mac, prof)
-    return PlainTextResponse(installers.render_kickstart(prof, prov_url(request), token, hostname, mac),
+    mac, hostname, plan = _seed_target(db, mac, prof)
+    return PlainTextResponse(installers.render_kickstart(prof, prov_url(request), token, hostname, mac, plan),
                              media_type=TEXT)
 
 
@@ -600,10 +632,12 @@ def ipxe_entry(token: str, request: Request, mac: str = "", db: Database = Depen
         if machine["installed_at"] and not machine["reinstall"]:
             return PlainTextResponse("#!ipxe\necho syschecker: bereits installiert, boote lokal\nexit\n",
                                      media_type=TEXT)
-        profile = db.get_profile(machine["profile"] or "") or db.get_profile(default_profile_name(db) or "")
+        plan = find_plan(db, mac)
+        profile = db.get_profile((plan or {}).get("profile") or machine["profile"] or "") or \
+            db.get_profile(default_profile_name(db) or "")
         if profile:
-            return PlainTextResponse(render_ipxe_boot(profile, url, token, mac, resolve_hostname(db, mac, profile)),
-                                     media_type=TEXT)
+            hostname = (plan or {}).get("hostname") or resolve_hostname(db, mac, profile)
+            return PlainTextResponse(render_ipxe_boot(profile, url, token, mac, hostname, plan), media_type=TEXT)
     elif db.get_setting("pxe_unknown_action") == "install":
         profile = db.get_profile(default_profile_name(db) or "")
         if profile:
