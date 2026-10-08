@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Profile{% endblock %}
+{% block content %}
+<div class="toolbar"><h1 style="margin:0">Profile</h1><a class="btn" href="/profiles/_new">Neues Profil</a></div>
+<p class="muted">Ein Profil beschreibt den <strong>Soll-Zustand</strong> (OS, Pflicht- und verbotene Pakete, Kernel)
+und gleichzeitig die <strong>Installationsvorgaben</strong> für Zero-Touch (Sprache, Benutzer, SSH-Keys, Partitionierung, Pakete).</p>
+<div class="panel">
+  <table>
+    <tr><th>Name</th><th>Beschreibung</th><th>OS</th><th class="num">Hosts</th></tr>
+    {% for p in profiles %}
+    <tr><td><a href="/profiles/{{ p.name }}"><strong>{{ p.name }}</strong></a></td><td>{{ p.description }}</td>
+      <td>{{ p.os_id }} {{ p.os_version }}</td><td class="num">{{ counts.get(p.name, 0) }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Noch keine Profile.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

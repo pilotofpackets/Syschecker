@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Job {{ job.id }}{% endblock %}
+{% block content %}
+<h1>Job #{{ job.id }} – {{ JOB_TYPES.get(job.type, job.type) }}</h1>
+<div class="panel">
+  <dl class="facts">
+    <dt>Host</dt><dd><a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a></dd>
+    <dt>Status</dt><dd>{{ m.jobstatus(job.status) }}</dd>
+    <dt>Parameter</dt><dd>{{ m.params(job.params) or '–' }}</dd>
+    <dt>Angelegt</dt><dd>{{ job.created_at|dt }} von {{ job.created_by or '?' }}</dd>
+    <dt>Gestartet</dt><dd>{{ job.started_at|dt }}</dd>
+    <dt>Beendet</dt><dd>{{ job.finished_at|dt }}</dd>
+    <dt>Exit-Code</dt><dd>{{ job.exit_code if job.exit_code is not none else '–' }}</dd>
+  </dl>
+  {% if job.status == 'pending' %}
+  <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin-top:12px"><button class="danger small" type="submit">Abbrechen</button></form>
+  {% endif %}
+</div>
+{% if job.output %}<div class="panel"><h2 style="margin-top:0">Ausgabe</h2><pre>{{ job.output }}</pre></div>{% endif %}
+{% if job.status in ('pending', 'running') %}<meta http-equiv="refresh" content="10">{% endif %}
+{% endblock %}

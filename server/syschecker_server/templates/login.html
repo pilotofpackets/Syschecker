@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Anmelden{% endblock %}
+{% block content %}
+<div class="login panel">
+  <h1>syschecker</h1>
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{ next }}">
+    <p><label class="field">Benutzer<input name="username" autocomplete="username" autofocus required></label></p>
+    <p><label class="field">Passwort<input name="password" type="password" autocomplete="current-password" required></label></p>
+    <button type="submit">Anmelden</button>
+  </form>
+</div>
+{% endblock %}

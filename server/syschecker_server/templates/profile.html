@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Profil {{ profile.name or 'neu' }}{% endblock %}
+{% block content %}
+{% set inst = profile.install %}
+<h1>{% if is_new %}Neues Profil{% else %}Profil {{ profile.name }}{% endif %}</h1>
+<form method="post" action="/profiles/{{ '_new' if is_new else profile.name }}">
+<div class="panel">
+  <h2 style="margin-top:0">Allgemein</h2>
+  <div class="fields">
+    {% if is_new %}<label class="field">Name<input name="new_name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="ubuntu-24.04-web"></label>{% endif %}
+    <label class="field">Beschreibung<input name="description" value="{{ profile.description }}"></label>
+    <label class="field">OS-ID (aus /etc/os-release)<input name="os_id" value="{{ profile.os_id }}" placeholder="ubuntu, debian, rocky …"></label>
+    <label class="field">OS-Version<input name="os_version" value="{{ profile.os_version }}" placeholder="24.04"></label>
+  </div>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Soll-Zustand (Abweichungsprüfung)</h2>
+  <div class="fields">
+    <label class="field">Pflichtpakete – eins pro Zeile, optional mit Version (<code>nginx</code>, <code>openssl&gt;=3.0.13</code>, <code>curl=8.5.0-2ubuntu10.6</code>)
+      <textarea name="required_packages">{{ profile.required_packages }}</textarea></label>
+    <label class="field">Verbotene Pakete – eins pro Zeile
+      <textarea name="forbidden_packages">{{ profile.forbidden_packages }}</textarea></label>
+    <label class="field">Kernel-Muster (Wildcard, z. B. <code>6.8.0-*</code>)<input name="kernel_pattern" value="{{ profile.kernel_pattern }}"></label>
+  </div>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Installation (Zero-Touch)</h2>
+  <div class="fields">
+    <label class="field">Sprache/Locale<input name="locale" value="{{ inst.locale }}" placeholder="de_DE.UTF-8"></label>
+    <label class="field">Tastatur<input name="keyboard" value="{{ inst.keyboard }}" placeholder="de"></label>
+    <label class="field">Zeitzone<input name="timezone" value="{{ inst.timezone }}" placeholder="Europe/Berlin"></label>
+    <label class="field">Hostname-Präfix (für unbekannte Maschinen: präfix-&lt;MAC&gt;)<input name="hostname_prefix" value="{{ inst.hostname_prefix }}"></label>
+    <label class="field">Benutzer<input name="username" value="{{ inst.username }}"></label>
+    <label class="field">Passwort {% if inst.password_hash %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge warn">keins – nur SSH-Key-Login</span>{% endif %}
+      <input name="password" type="password" autocomplete="new-password" placeholder="leer lassen = unverändert; Klartext oder $6$-Hash"></label>
+    <label class="field">Partitionierung
+      <select name="storage_layout">{% for v, l in [('lvm', 'LVM (empfohlen)'), ('direct', 'Direkt (ext4, ohne LVM)'), ('zfs', 'ZFS')] %}<option value="{{ v }}" {{ 'selected' if inst.storage_layout == v }}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="field">Updates während der Installation
+      <select name="updates"><option value="security" {{ 'selected' if inst.updates != 'all' }}>nur Sicherheit</option><option value="all" {{ 'selected' if inst.updates == 'all' }}>alle</option></select></label>
+  </div>
+  <div class="fields" style="margin-top:12px">
+    <label class="field">SSH Public Keys – einer pro Zeile<textarea name="ssh_keys">{{ (inst.ssh_keys or [])|join('\n') }}</textarea></label>
+    <label class="field">Zusätzliche Pakete – eins pro Zeile<textarea name="extra_packages">{{ (inst.extra_packages or [])|join('\n') }}</textarea></label>
+    <label class="field">Zusätzliche Befehle nach der Installation – einer pro Zeile<textarea name="late_commands" placeholder="curtin in-target -- systemctl enable foo">{{ (inst.late_commands or [])|join('\n') }}</textarea></label>
+  </div>
+  <details style="margin-top:12px"><summary>Erweitert (PXE / ISO / VM)</summary>
+    <div class="fields" style="margin-top:12px">
+      <label class="field">Netboot-Verzeichnis unter /boot/ (vmlinuz, initrd, live-server.iso)<input name="netboot_path" value="{{ inst.netboot_path }}" placeholder="ubuntu-24.04"></label>
+      <label class="field">ISO-URL für PXE (leer = vom syschecker-Server)<input name="iso_url" value="{{ inst.iso_url }}"></label>
+      <label class="field">Zusätzliche Kernel-Parameter<input name="kernel_params" value="{{ inst.kernel_params }}" placeholder="console=ttyS0"></label>
+      <label class="field">Zusätzliche VM-Pakete (cloud-init)<input name="vm_packages" value="{{ (inst.vm_packages or ['qemu-guest-agent'])|join(', ') }}"></label>
+    </div>
+  </details>
+</div>
+<button type="submit">Speichern</button>
+</form>
+
+{% if not is_new %}
+<div class="panel" style="margin-top:16px">
+  <h2 style="margin-top:0">Provisionierungs-URLs für dieses Profil</h2>
+  <dl class="facts">
+    <dt>Agent auf bestehender Maschine</dt><dd><code>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ profile.name }}' | sudo sh</code></dd>
+    <dt>Autoinstall (ISO/USB)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/nocloud/{{ profile.name }}/usb/</code></dd>
+    <dt>iPXE</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/ipxe/{{ profile.name }}</code></dd>
+    <dt>cloud-init (Proxmox/VM)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}</code></dd>
+  </dl>
+  <p><a href="/provision/{{ enroll_token }}/nocloud/{{ profile.name }}/usb/user-data" target="_blank">Autoinstall-Vorschau</a> ·
+     <a href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank">cloud-init-Vorschau</a></p>
+  <div class="form-row">
+    {% if inst.password_hash %}<form method="post" action="/profiles/{{ profile.name }}/clear-password"><button class="secondary small" type="submit">Passwort entfernen</button></form>{% endif %}
+    <form method="post" action="/profiles/{{ profile.name }}/delete" onsubmit="return confirm('Profil löschen?')"><button class="danger small" type="submit">Profil löschen</button></form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

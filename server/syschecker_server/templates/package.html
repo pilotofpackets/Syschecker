@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+<h1>Paket <code>{{ name }}</code></h1>
+<div class="panel">
+  <h2 style="margin-top:0">Installierte Versionen</h2>
+  <table>
+    <tr><th>Version</th><th class="num">Hosts</th><th>Hosts</th></tr>
+    {% for version, hosts in by_version.items() %}
+    <tr><td class="mono">{{ version }}</td><td class="num">{{ hosts|length }}</td>
+      <td>{% for h in hosts %}<a href="/hosts/{{ h.host_id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Pro Host</h2>
+  <table>
+    <tr><th>Host</th><th>OS</th><th>Installiert</th><th>Verfügbar</th><th></th></tr>
+    {% for r in rows %}
+    <tr><td><a href="/hosts/{{ r.host_id }}">{{ r.hostname }}</a></td><td>{{ r.os_pretty }}</td><td class="mono">{{ r.version }}</td>
+      <td class="mono">{{ r.new_version or '' }}</td>
+      <td>{% if r.security %}<span class="badge crit">Sicherheit</span>{% elif r.new_version %}<span class="badge warn">veraltet</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% if missing %}
+<div class="panel">
+  <h2 style="margin-top:0">Nicht installiert auf</h2>
+  {% for h in missing %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

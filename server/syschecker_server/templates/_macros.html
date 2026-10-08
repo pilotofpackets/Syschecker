@@ -1,0 +1,17 @@
+{% macro status(h) -%}
+<span class="status-dot {{ h.status }}"></span>{{ {'online': 'online', 'offline': 'offline', 'new': 'neu'}[h.status] }}
+{%- endmacro %}
+
+{% macro severity(s) -%}
+<span class="badge {{ 'crit' if s == 'critical' else 'warn' if s == 'warning' else '' }}">{{ {'critical': 'kritisch', 'warning': 'Warnung'}.get(s, s) }}</span>
+{%- endmacro %}
+
+{% macro jobstatus(s) -%}
+<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}">{{ {'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen'}.get(s, s) }}</span>
+{%- endmacro %}
+
+{% macro params(p) -%}
+{% if p.packages %}<code>{{ p.packages|join(' ') }}</code>{% endif %}
+{% if p.security_only %}<span class="badge">nur Sicherheit</span>{% endif %}
+{% if p.delay_minutes is defined %}<span class="muted">in {{ p.delay_minutes }} min</span>{% endif %}
+{%- endmacro %}

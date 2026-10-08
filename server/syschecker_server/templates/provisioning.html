@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Provisionierung{% endblock %}
+{% block content %}
+<h1>Provisionierung</h1>
+{% if not public_url_set %}
+<div class="flash error">SYSCHECKER_PUBLIC_URL ist nicht gesetzt – URLs unten basieren auf der aktuellen Browser-Adresse
+({{ base }}). Für Installer und Agents sollte die Adresse aus dem Server-Netz erreichbar sein.</div>
+{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">Zugangsdaten</h2>
+  <dl class="facts">
+    <dt>Server-URL</dt><dd><code>{{ base }}</code></dd>
+    <dt>Registrierungs-Token</dt><dd><code>{{ enroll_token }}</code></dd>
+    <dt>API-Token</dt><dd><details><summary>anzeigen</summary><code>{{ api_token }}</code></details>
+      <span class="muted">für <code>Authorization: Bearer …</code> auf <a href="/api/docs">/api/v1</a> und Prometheus <code>/api/v1/metrics</code></span></dd>
+  </dl>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">1 · Bestehende Maschine (Agent nachinstallieren)</h2>
+  {% for p in profiles %}
+  <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ p.name }}' | sudo sh</pre>
+  {% endfor %}
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">2 · VM auf Proxmox (cloud-init, schnellster Weg)</h2>
+  <p>Cloud-Image als Template, Klone bekommen per <code>cicustom</code> unsere user-data – keine Installation, VM ist nach ~1 Minute fertig und registriert.</p>
+  <pre># einmalig auf dem Proxmox-Host: Template erstellen
+./tools/proxmox-create-template.sh --server {{ base }} --token {{ enroll_token }} --profile {{ default_profile or 'PROFIL' }} --vmid 9000 --storage local-lvm
+
+# neue VM klonen und starten
+qm clone 9000 123 --name web01 --full &amp;&amp; qm start 123</pre>
+  {% for p in profiles %}<a href="/provision/{{ enroll_token }}/cloud-init/{{ p.name }}" target="_blank">cloud-init {{ p.name }}</a>{{ ' · ' if not loop.last }}{% endfor %}
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">3 · Bare-Metal per USB-Stick / ISO (Ubuntu Autoinstall)</h2>
+  <p>Original-Ubuntu-ISO wird um einen Boot-Eintrag ergänzt, der die Konfiguration vom Server lädt. Die Maschine
+  installiert ohne Rückfrage, registriert sich und <strong>schaltet sich danach aus</strong> (Stick abziehen, einschalten).</p>
+  <pre>./tools/build-autoinstall-iso.sh --iso ubuntu-24.04-live-server-amd64.iso \
+    --server {{ base }} --token {{ enroll_token }} --profile {{ default_profile or 'PROFIL' }} --out syschecker-autoinstall.iso
+sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sync</pre>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">4 · Bare-Metal per PXE (iPXE)</h2>
+  <p>Netboot-Dateien: {% if boot_trees %}{% for b in boot_trees %}<code>/boot/{{ b }}</code> {% endfor %}{% else %}<span class="badge warn">noch keine</span> – <code>./tools/prepare-netboot.sh</code> ausführen{% endif %}</p>
+  <p>DHCP/dnsmasq so konfigurieren, dass iPXE-Clients diese URL laden (Beispiel in <code>deploy/pxe/dnsmasq.conf</code>):</p>
+  <pre>{{ base }}/provision/{{ enroll_token }}/ipxe?mac=${net0/mac}</pre>
+  <form method="post" action="/provisioning/settings" class="form-row">
+    <label>Standard-Profil<select name="default_profile">{% for p in profiles %}<option {{ 'selected' if p.name == default_profile }}>{{ p.name }}</option>{% endfor %}</select></label>
+    <label>Unbekannte MAC-Adressen
+      <select name="pxe_unknown_action">
+        <option value="menu" {{ 'selected' if pxe_unknown_action != 'install' }}>Menü zeigen (Standard: lokal booten)</option>
+        <option value="install" {{ 'selected' if pxe_unknown_action == 'install' }}>sofort mit Standard-Profil installieren ⚠</option>
+      </select></label>
+    <button type="submit">Speichern</button>
+  </form>
+  <p class="muted">Bereits installierte Maschinen booten per PXE automatisch von der lokalen Platte – keine Installationsschleife.
+  Neuinstallation über „Neu installieren“ unten anstoßen.</p>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Maschinen (MAC → Hostname/Profil)</h2>
+  <form method="post" action="/provisioning/machines" class="form-row">
+    <label>MAC<input name="mac" required placeholder="52:54:00:12:34:56"></label>
+    <label>Hostname<input name="hostname" required placeholder="web01"></label>
+    <label>Profil<select name="profile"><option value="">Standard</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
+    <label>Notiz<input name="notes"></label>
+    <button type="submit">Hinzufügen / Ändern</button>
+  </form>
+  <table>
+    <tr><th>MAC</th><th>Hostname</th><th>Profil</th><th>Notiz</th><th>Letzter PXE-Boot</th><th>Installiert</th><th></th></tr>
+    {% for mch in machines %}
+    <tr><td class="mono">{{ mch.mac }}</td><td>{{ mch.hostname }}</td><td>{{ mch.profile or 'Standard' }}</td><td>{{ mch.notes }}</td>
+      <td>{{ mch.last_boot|dt }}</td>
+      <td>{% if mch.reinstall %}<span class="badge warn">Neuinstallation vorgemerkt</span>{% elif mch.installed_at %}{{ mch.installed_at|dt }}{% else %}<span class="muted">nein</span>{% endif %}</td>
+      <td style="white-space:nowrap">
+        <form class="inline" method="post" action="/provisioning/machines/{{ mch.mac }}/reinstall"{% if not mch.reinstall %} onsubmit="return confirm('Beim nächsten PXE-Boot wird die Festplatte gelöscht und neu installiert. Fortfahren?')"{% endif %}>
+          <input type="hidden" name="enable" value="{{ '0' if mch.reinstall else '1' }}">
+          <button class="small secondary" type="submit">{{ 'Vormerkung aufheben' if mch.reinstall else 'Neu installieren' }}</button></form>
+        <form class="inline" method="post" action="/provisioning/machines/{{ mch.mac }}/delete"><button class="small danger" type="submit">×</button></form>
+      </td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Noch keine Maschinen. Installierte Maschinen tauchen hier automatisch auf.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

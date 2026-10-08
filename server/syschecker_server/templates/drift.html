@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Abweichungen{% endblock %}
+{% block content %}
+<h1>Abweichungen</h1>
+<div class="panel">
+  <h2 style="margin-top:0">Abweichungen vom Profil / Zustand</h2>
+  {% if host_issues %}
+  <table>
+    <tr><th>Host</th><th>Profil</th><th>Abweichungen</th></tr>
+    {% for h, issues in host_issues %}
+    <tr><td><a href="/hosts/{{ h.id }}?tab=drift">{{ h.hostname }}</a></td><td>{{ h.profile or '–' }}</td>
+      <td>{% for i in issues %}<div>{{ m.severity(i.severity) }} {{ i.message }}</div>{% endfor %}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Alle Hosts entsprechen ihrem Profil.</p>{% endif %}
+</div>
+<div class="panel">
+  <div class="toolbar">
+    <h2 style="margin:0">Versions-Streuung in der Flotte</h2>
+    <form method="get" class="form-row" style="margin:0">
+      <select name="os" onchange="this.form.submit()"><option value="">alle OS-Versionen</option>
+        {% for o in os_list %}<option {{ 'selected' if o == os }}>{{ o }}</option>{% endfor %}</select>
+    </form>
+  </div>
+  <p class="muted">Pakete, die auf Hosts mit derselben OS-Version in unterschiedlichen Versionen installiert sind ({{ spread_total }}).</p>
+  <table>
+    <tr><th>OS</th><th>Paket</th><th>Neueste</th><th class="num">Hosts dahinter</th><th>Versionen</th></tr>
+    {% for s in spread %}
+    <tr><td>{{ s.os }}</td><td><a href="/packages/{{ s.name|urlq }}">{{ s.name }}</a></td><td class="mono">{{ s.newest }}</td>
+      <td class="num"><span class="badge warn">{{ s.behind }}</span></td>
+      <td><details><summary>{{ s.versions|length }} Versionen</summary>
+        {% for v in s.versions %}<div><code>{{ v.version }}</code>: {% for h in v.hosts %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endfor %}
+      </details></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Keine Abweichungen.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

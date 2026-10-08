@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Hosts{% endblock %}
+{% block content %}
+<h1>Übersicht</h1>
+<div class="grid">
+  <div class="tile"><div class="num">{{ stats.total }}</div><div class="label">Hosts gesamt</div></div>
+  <div class="tile ok"><div class="num">{{ stats.online }}</div><div class="label">online</div></div>
+  <div class="tile {{ 'crit' if stats.offline }}"><div class="num">{{ stats.offline }}</div><div class="label">offline</div></div>
+  <div class="tile {{ 'warn' if stats.updates }}"><div class="num">{{ stats.updates }}</div><div class="label">mit Updates</div></div>
+  <div class="tile {{ 'crit' if stats.security }}"><div class="num">{{ stats.security }}</div><div class="label">mit Sicherheitsupdates</div></div>
+  <div class="tile {{ 'warn' if stats.reboot }}"><div class="num">{{ stats.reboot }}</div><div class="label">Neustart nötig</div></div>
+  <div class="tile {{ 'warn' if stats.drift }}"><div class="num">{{ stats.drift }}</div><div class="label">weichen vom Profil ab</div></div>
+  <div class="tile"><div class="num">{{ stats.pending_jobs }}</div><div class="label">offene Jobs</div></div>
+</div>
+
+{% if not hosts %}
+<div class="panel">
+  <h2 style="margin-top:0">Noch keine Hosts</h2>
+  <p>Unter <a href="/provisioning">Provisionierung</a> findest du den Einzeiler zum Installieren des Agents
+  auf bestehenden Maschinen sowie die Zero-Touch-Varianten (ISO/USB, PXE, cloud-init für Proxmox).</p>
+</div>
+{% else %}
+<div class="panel">
+  <div class="toolbar">
+    <strong>Hosts</strong>
+    <input type="search" placeholder="Filtern …" oninput="filterRows(this.value)" style="max-width:260px">
+  </div>
+  <table id="hosts">
+    <thead><tr>
+      <th>Host</th><th>Status</th><th>OS</th><th>Kernel</th><th>Profil</th>
+      <th class="num">Pakete</th><th class="num">Updates</th><th class="num">Sicherheit</th><th>Neustart</th>
+      <th>Abweichungen</th><th>Zuletzt gesehen</th>
+    </tr></thead>
+    <tbody>
+    {% for h in hosts %}
+      <tr>
+        <td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a><br><span class="muted mono">{{ h.primary_ip or '' }}</span>
+          {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</td>
+        <td>{{ m.status(h) }}</td>
+        <td>{{ h.os_pretty or '–' }}</td>
+        <td class="mono">{{ h.kernel or '–' }}</td>
+        <td>{% if h.profile %}<a href="/profiles/{{ h.profile }}">{{ h.profile }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td class="num">{{ h.package_count }}</td>
+        <td class="num">{% if h.update_count %}<span class="badge warn">{{ h.update_count }}</span>{% else %}<span class="badge ok">0</span>{% endif %}</td>
+        <td class="num">{% if h.security_count %}<span class="badge crit">{{ h.security_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+        <td>{% if h.reboot_required %}<span class="badge warn">ja</span>{% else %}<span class="muted">nein</span>{% endif %}</td>
+        <td>{% if h.drift_count %}<a href="/hosts/{{ h.id }}?tab=drift"><span class="badge crit">{{ h.drift_count }}</span></a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td title="{{ h.last_seen|dt }}">{{ h.last_seen|ago }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="cols">
+  <div class="panel">
+    <h2 style="margin-top:0">Massenaktion</h2>
+    <form method="post" action="/bulk" onsubmit="return confirm('Job für alle ausgewählten Hosts anlegen?')">
+      <div class="form-row">
+        <label>Hosts
+          <select name="target">
+            <option value="security">mit Sicherheitsupdates</option>
+            <option value="updates">mit Updates</option>
+            <option value="reboot">mit ausstehendem Neustart</option>
+            <option value="profile">mit Profil …</option>
+            <option value="all">alle</option>
+          </select>
+        </label>
+        <label>Profil
+          <select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select>
+        </label>
+        <label>Aktion
+          <select name="type">{% for k, v in JOB_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ v }}</option>{% endfor %}</select>
+        </label>
+      </div>
+      <div class="form-row">
+        <label>Pakete (optional)<input name="packages" placeholder="z. B. openssl nginx"></label>
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
+        <button type="submit">Ausführen</button>
+      </div>
+    </form>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Betriebssysteme</h2>
+    <table>
+      {% for name, n in os_dist %}<tr><td>{{ name }}</td><td class="num">{{ n }}</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+{% endif %}
+<script>
+function filterRows(q) {
+  q = q.toLowerCase();
+  document.querySelectorAll('#hosts tbody tr').forEach(function (tr) {
+    tr.style.display = tr.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
+  });
+}
+</script>
+{% endblock %}

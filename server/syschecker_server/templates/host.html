@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ host.hostname }}{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">{{ host.hostname }} <span style="font-size:14px;font-weight:400">{{ m.status(host) }}</span></h1>
+  <div>
+    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
+    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Alle Updates auf diesem Host installieren?')"><input type="hidden" name="type" value="upgrade"><button type="submit">Updates installieren</button></form>
+  </div>
+</div>
+
+{% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile'])|list %}
+<div class="tabs">
+  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('jobs', 'Jobs')] %}
+  <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+{% if tab == 'overview' %}
+  {% if issues %}
+  <div class="panel">
+    <table>{% for i in issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td></tr>{% endfor %}</table>
+  </div>
+  {% endif %}
+  <div class="cols">
+    <div class="panel">
+      <h2 style="margin-top:0">System</h2>
+      <dl class="facts">
+        <dt>Betriebssystem</dt><dd>{{ host.os_pretty or '–' }}</dd>
+        <dt>Kernel (läuft)</dt><dd class="mono">{{ host.kernel or '–' }}</dd>
+        <dt>Kernel (installiert)</dt><dd class="mono">{{ (host.facts.kernel or {}).get('installed', [])|join(', ') or '–' }}</dd>
+        <dt>Architektur</dt><dd>{{ host.arch or '–' }}</dd>
+        <dt>Paketmanager</dt><dd>{{ host.pkg_manager or '–' }}</dd>
+        <dt>Uptime</dt><dd>{{ host.uptime_seconds|duration }}</dd>
+        <dt>Neustart nötig</dt><dd>{% if host.reboot_required %}<span class="badge warn">ja</span> <span class="muted">{{ (host.facts.reboot_reasons or [])|join('; ') }}</span>{% else %}nein{% endif %}</dd>
+        <dt>Gehaltene Pakete</dt><dd>{{ (host.facts.held_packages or [])|join(', ') or '–' }}</dd>
+        <dt>Fehlgeschlagene Units</dt><dd>{% for u in host.facts.failed_units or [] %}<span class="badge crit">{{ u }}</span> {% else %}–{% endfor %}</dd>
+        <dt>Agent</dt><dd>{{ host.agent_version or '–' }}</dd>
+        <dt>Erstmals gesehen</dt><dd>{{ host.first_seen|dt }}</dd>
+        <dt>Letzte Meldung</dt><dd>{{ host.last_report|dt }} ({{ host.last_seen|ago }})</dd>
+        <dt>Machine-ID</dt><dd class="mono">{{ host.machine_id }}</dd>
+      </dl>
+    </div>
+    <div class="panel">
+      <h2 style="margin-top:0">Hardware &amp; Netzwerk</h2>
+      {% set hw = host.facts.hardware or {} %}
+      <dl class="facts">
+        <dt>Hersteller / Modell</dt><dd>{{ hw.vendor or '–' }} {{ hw.product or '' }}</dd>
+        <dt>Virtualisierung</dt><dd>{{ hw.virtualization or '–' }}</dd>
+        <dt>CPU</dt><dd>{{ (hw.cpu or {}).model or '–' }} ({{ (hw.cpu or {}).cores or '?' }} Kerne)</dd>
+        <dt>RAM</dt><dd>{{ ((hw.memory_kb or 0) * 1024)|bytes }}</dd>
+        {% for n in host.facts.network or [] %}
+        <dt>{{ n.iface }}</dt><dd class="mono">{{ n.address }} <span class="muted">{{ n.mac }}</span></dd>
+        {% endfor %}
+      </dl>
+      <h2>Datenträger</h2>
+      <table>
+        <tr><th>Mount</th><th>Gerät</th><th class="num">Belegt</th><th class="num">Frei</th></tr>
+        {% for d in host.facts.disks or [] %}
+        {% set pct = (100 * d.used / d.total)|round|int if d.total else 0 %}
+        <tr><td>{{ d.mount }}</td><td class="mono">{{ d.device }}</td>
+          <td class="num"><span class="badge {{ 'crit' if pct >= 90 else 'warn' if pct >= 80 else 'ok' }}">{{ pct }} %</span></td>
+          <td class="num">{{ d.free|bytes }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Zuordnung</h2>
+    <form method="post" action="/hosts/{{ host.id }}/meta" class="form-row">
+      <label>Profil (Soll-Zustand)
+        <select name="profile"><option value="">– keins –</option>
+          {% for p in profiles %}<option {{ 'selected' if p.name == host.profile }}>{{ p.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Tags (kommagetrennt)<input name="tags" value="{{ host.tags }}"></label>
+      <button type="submit">Speichern</button>
+    </form>
+    <form method="post" action="/hosts/{{ host.id }}/delete" onsubmit="return confirm('Host aus syschecker entfernen? (Der Agent registriert sich bei laufender Maschine neu.)')">
+      <button class="danger small" type="submit">Host entfernen</button>
+    </form>
+  </div>
+
+{% elif tab == 'updates' %}
+  <div class="panel">
+    {% if updates %}
+    <form method="post" action="/hosts/{{ host.id }}/jobs" class="form-row">
+      <input type="hidden" name="type" value="upgrade">
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
+      <button type="submit">Updates installieren</button>
+    </form>
+    <table>
+      <tr><th>Paket</th><th>Installiert</th><th>Verfügbar</th><th>Quelle</th><th></th></tr>
+      {% for u in updates %}
+      <tr><td><a href="/packages/{{ u.name|urlq }}">{{ u.name }}</a> <span class="muted">{{ u.arch }}</span></td>
+        <td class="mono">{{ u.current_version }}</td><td class="mono">{{ u.new_version }}</td>
+        <td class="muted">{{ u.source }}</td>
+        <td>{% if u.security %}<span class="badge crit">Sicherheit</span>{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">Keine ausstehenden Updates. 🎉</p>{% endif %}
+  </div>
+
+{% elif tab == 'drift' %}
+  <div class="panel">
+    {% if not host.profile %}<p class="muted">Diesem Host ist kein Profil zugeordnet – ohne Soll-Zustand gibt es keine Abweichungsprüfung.</p>
+    {% elif drift_issues %}
+    <table>{% for i in drift_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td>
+      <td>{% if i.kind == 'missing' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="install"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small" type="submit">installieren</button></form>
+      {% elif i.kind == 'forbidden' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Paket entfernen?')"><input type="hidden" name="type" value="remove"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small danger" type="submit">entfernen</button></form>{% endif %}</td></tr>{% endfor %}</table>
+    {% else %}<p>Entspricht dem Profil <a href="/profiles/{{ host.profile }}">{{ host.profile }}</a>.</p>{% endif %}
+  </div>
+
+{% elif tab == 'packages' %}
+  <div class="panel">
+    <form method="get" class="form-row"><input type="hidden" name="tab" value="packages"><input name="q" value="{{ q }}" placeholder="Paket suchen …"><button type="submit">Suchen</button></form>
+    <table>
+      <tr><th>Paket</th><th>Version</th><th>Arch</th></tr>
+      {% for p in packages %}<tr><td><a href="/packages/{{ p.name|urlq }}">{{ p.name }}</a></td><td class="mono">{{ p.version }}</td><td class="muted">{{ p.arch }}</td></tr>{% endfor %}
+    </table>
+  </div>
+
+{% elif tab == 'changes' %}
+  <div class="panel">
+    {% if events %}
+    <table>
+      <tr><th>Zeit</th><th>Aktion</th><th>Paket</th><th>Alt</th><th>Neu</th></tr>
+      {% for e in events %}
+      <tr><td>{{ e.ts|dt }}</td>
+        <td><span class="badge {{ 'ok' if e.action == 'installed' else 'crit' if e.action == 'removed' else 'warn' }}">{{ {'installed': 'installiert', 'removed': 'entfernt', 'changed': 'geändert'}.get(e.action, e.action) }}</span></td>
+        <td><a href="/packages/{{ e.name|urlq }}">{{ e.name }}</a></td><td class="mono">{{ e.old_version or '' }}</td><td class="mono">{{ e.new_version or '' }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">Noch keine Paketänderungen seit der ersten Meldung.</p>{% endif %}
+  </div>
+
+{% elif tab == 'history' %}
+  <div class="panel">
+    <table>
+      <tr><th>Zeit</th><th>Kernel</th><th class="num">Pakete</th><th class="num">Updates</th><th class="num">Sicherheit</th></tr>
+      {% for r in history %}<tr><td>{{ r.ts|dt }}</td><td class="mono">{{ r.kernel }}</td><td class="num">{{ r.package_count }}</td><td class="num">{{ r.update_count }}</td><td class="num">{{ r.security_count }}</td></tr>{% endfor %}
+    </table>
+  </div>
+
+{% elif tab == 'jobs' %}
+  <div class="panel">
+    <h2 style="margin-top:0">Neuer Job</h2>
+    <form method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Job auf diesem Host ausführen?')">
+      <div class="form-row">
+        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+        <label>Pakete (für install/remove/upgrade)<input name="packages" placeholder="nginx curl"></label>
+        <label>Reboot-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440" style="width:90px"></label>
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
+        <button type="submit">Anlegen</button>
+      </div>
+    </form>
+  </div>
+  <div class="panel">
+    <table>
+      <tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
+      {% for j in jobs %}
+      <tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
+        <td>{{ m.jobstatus(j.status) }}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
+      {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}
+    </table>
+  </div>
+{% endif %}
+{% endblock %}

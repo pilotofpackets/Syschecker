@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Jobs{% endblock %}
+{% block content %}
+<h1>Jobs</h1>
+<div class="panel">
+  <table>
+    <tr><th>#</th><th>Host</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th><th class="num">Exit</th></tr>
+    {% for j in jobs %}
+    <tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td><a href="/hosts/{{ j.host_id }}">{{ j.hostname }}</a></td>
+      <td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td><td>{{ m.jobstatus(j.status) }}</td>
+      <td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td>
+      <td class="num">{{ j.exit_code if j.exit_code is not none else '' }}</td></tr>
+    {% else %}<tr><td colspan="8" class="muted">Noch keine Jobs.</td></tr>{% endfor %}
+  </table>
+</div>
+{% if jobs|selectattr('status', 'in', ['pending', 'running'])|list %}<meta http-equiv="refresh" content="15">{% endif %}
+{% endblock %}

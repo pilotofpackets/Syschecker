@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Pakete{% endblock %}
+{% block content %}
+<h1>Pakete</h1>
+<div class="panel">
+  <form method="get" class="form-row">
+    <label>Suche<input name="q" value="{{ q }}" placeholder="z. B. openssl" autofocus></label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="only_updates" value="1" {{ 'checked' if only_updates }}> nur Pakete mit ausstehenden Updates</label>
+    <button type="submit">Suchen</button>
+  </form>
+  <table>
+    {% if only_updates %}
+    <tr><th>Paket</th><th class="num">Hosts mit Update</th><th class="num">Zielversionen</th><th></th></tr>
+    {% for r in rows %}<tr><td><a href="/packages/{{ r.name|urlq }}">{{ r.name }}</a></td><td class="num">{{ r.hosts }}</td><td class="num">{{ r.versions }}</td>
+      <td>{% if r.security %}<span class="badge crit">Sicherheit</span>{% endif %}</td></tr>{% endfor %}
+    {% else %}
+    <tr><th>Paket</th><th class="num">Hosts</th><th class="num">Versionen</th><th class="num">veraltet auf</th><th></th></tr>
+    {% for r in rows %}<tr><td><a href="/packages/{{ r.name|urlq }}">{{ r.name }}</a></td><td class="num">{{ r.hosts }}</td>
+      <td class="num">{% if r.versions > 1 %}<span class="badge warn">{{ r.versions }}</span>{% else %}{{ r.versions }}{% endif %}</td>
+      <td class="num">{% if r.outdated %}<span class="badge warn">{{ r.outdated }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+      <td>{% if r.security %}<span class="badge crit">Sicherheit</span>{% endif %}</td></tr>{% endfor %}
+    {% endif %}
+    {% if not rows %}<tr><td colspan="5" class="muted">Keine Treffer.</td></tr>{% endif %}
+  </table>
+  {% if rows|length >= 1000 %}<p class="muted">Nur die ersten 1000 Treffer – Suche verfeinern.</p>{% endif %}
+</div>
+{% endblock %}

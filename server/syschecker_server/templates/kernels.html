@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Kernel{% endblock %}
+{% block content %}
+<h1>Kernel</h1>
+<div class="panel">
+  <h2 style="margin-top:0">Laufende Kernel</h2>
+  <table>
+    <tr><th>Kernel</th><th class="num">Hosts</th><th>Hosts</th></tr>
+    {% for kernel, hosts in by_kernel %}
+    <tr><td class="mono">{{ kernel }}</td><td class="num">{{ hosts|length }}</td>
+      <td>{% for h in hosts %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+<div class="cols">
+  <div class="panel">
+    <h2 style="margin-top:0">Ausstehende Kernel-Updates</h2>
+    <table>
+      <tr><th>Host</th><th>Läuft</th><th>Paket</th><th>Neu</th></tr>
+      {% for p in pending %}<tr><td><a href="/hosts/{{ p.id }}">{{ p.hostname }}</a></td><td class="mono">{{ p.kernel }}</td><td>{{ p.name }}</td><td class="mono">{{ p.new_version }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Keine.</td></tr>{% endfor %}
+    </table>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Neustart erforderlich</h2>
+    {% if reboot_hosts %}
+    <table>{% for h in reboot_hosts %}<tr><td><a href="/hosts/{{ h.id }}">{{ h.hostname }}</a></td><td class="mono">{{ h.kernel }}</td></tr>{% endfor %}</table>
+    <form method="post" action="/bulk" onsubmit="return confirm('Alle diese Hosts neu starten?')" style="margin-top:12px">
+      <input type="hidden" name="target" value="reboot"><input type="hidden" name="type" value="reboot">
+      <button class="danger" type="submit">Alle neu starten</button>
+    </form>
+    {% else %}<p class="muted">Kein Host wartet auf einen Neustart.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}
