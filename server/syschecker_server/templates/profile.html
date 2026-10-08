@@ -9,8 +9,12 @@
   <div class="fields">
     {% if is_new %}<label class="field">Name<input name="new_name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="ubuntu-24.04-web"></label>{% endif %}
     <label class="field">Beschreibung<input name="description" value="{{ profile.description }}"></label>
-    <label class="field">OS-ID (aus /etc/os-release)<input name="os_id" value="{{ profile.os_id }}" placeholder="ubuntu, debian, rocky …"></label>
-    <label class="field">OS-Version<input name="os_version" value="{{ profile.os_version }}" placeholder="24.04"></label>
+    <label class="field">Distribution
+      <select name="os_id">
+        {% for v, l in [('ubuntu', 'Ubuntu'), ('debian', 'Debian'), ('rocky', 'Rocky Linux'), ('almalinux', 'AlmaLinux'), ('rhel', 'RHEL'), ('fedora', 'Fedora')] %}
+        <option value="{{ v }}" {{ 'selected' if profile.os_id == v }}>{{ l }}</option>{% endfor %}
+      </select></label>
+    <label class="field">OS-Version<input name="os_version" value="{{ profile.os_version }}" placeholder="24.04, 13, 9 …"></label>
   </div>
 </div>
 
@@ -50,6 +54,8 @@
       <label class="field">Netboot-Verzeichnis unter /boot/ (vmlinuz, initrd, live-server.iso)<input name="netboot_path" value="{{ inst.netboot_path }}" placeholder="ubuntu-24.04"></label>
       <label class="field">ISO-URL für PXE (leer = vom syschecker-Server)<input name="iso_url" value="{{ inst.iso_url }}"></label>
       <label class="field">Zusätzliche Kernel-Parameter<input name="kernel_params" value="{{ inst.kernel_params }}" placeholder="console=ttyS0"></label>
+      <label class="field">Installationsquelle / Mirror (Debian: http://deb.debian.org/debian, Rocky: …/BaseOS/x86_64/os/)<input name="mirror" value="{{ inst.mirror or '' }}" placeholder="leer = offizieller Mirror"></label>
+      <label class="field">Ziel-Festplatte (leer = automatisch)<input name="disk" value="{{ inst.disk or '' }}" placeholder="/dev/sda"></label>
       <label class="field">Zusätzliche VM-Pakete (cloud-init)<input name="vm_packages" value="{{ (inst.vm_packages or ['qemu-guest-agent'])|join(', ') }}"></label>
     </div>
   </details>
@@ -62,11 +68,15 @@
   <h2 style="margin-top:0">Provisionierungs-URLs für dieses Profil</h2>
   <dl class="facts">
     <dt>Agent auf bestehender Maschine</dt><dd><code>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ profile.name }}' | sudo sh</code></dd>
-    <dt>Autoinstall (ISO/USB)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/nocloud/{{ profile.name }}/usb/</code></dd>
+    <dt>Installer</dt><dd><span class="badge">{{ {'autoinstall': 'Ubuntu Autoinstall', 'preseed': 'Debian Preseed', 'kickstart': 'Kickstart'}[installer] }}</span></dd>
+    {% if installer == 'autoinstall' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/nocloud/' ~ profile.name ~ '/usb/user-data' %}
+    {% elif installer == 'preseed' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/preseed/' ~ profile.name ~ '/usb' %}
+    {% else %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/kickstart/' ~ profile.name ~ '/usb' %}{% endif %}
+    <dt>Installer-Konfiguration</dt><dd><code>{{ seed }}</code></dd>
     <dt>iPXE</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/ipxe/{{ profile.name }}</code></dd>
     <dt>cloud-init (Proxmox/VM)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}</code></dd>
   </dl>
-  <p><a href="/provision/{{ enroll_token }}/nocloud/{{ profile.name }}/usb/user-data" target="_blank">Autoinstall-Vorschau</a> ·
+  <p><a href="{{ seed }}" target="_blank">Installer-Vorschau</a> ·
      <a href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank">cloud-init-Vorschau</a></p>
   <div class="form-row">
     {% if inst.password_hash %}<form method="post" action="/profiles/{{ profile.name }}/clear-password"><button class="secondary small" type="submit">Passwort entfernen</button></form>{% endif %}

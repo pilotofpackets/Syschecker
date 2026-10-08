@@ -2,8 +2,8 @@
 
 Drei Wege, alle an ein Profil gebunden und mit automatischer Agent-Registrierung:
 
-* Ubuntu Autoinstall (Subiquity) per NoCloud-Datasource über HTTP – genutzt von
-  ISO/USB (GRUB-Parameter) und PXE (iPXE-Skript)
+* Installer-Konfiguration je Distribution (installers.py): Ubuntu Autoinstall,
+  Debian Preseed, Kickstart für Rocky/Alma/RHEL/Fedora – genutzt von ISO/USB und PXE
 * iPXE-Bootskripte inkl. Schutz vor Installationsschleifen
 * cloud-init user-data für VMs aus Cloud-Images (z. B. Proxmox `cicustom`)
 * install.sh für bereits laufende Maschinen
@@ -22,13 +22,14 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 
+from . import installers
 from .db import Database, normalize_mac
 from .deps import get_db, get_settings
+from .installers import admin_group, password_hash_for, username_for
 
 router = APIRouter()
 
 HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
-USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 TEXT = "text/plain; charset=utf-8"
 
 
@@ -83,18 +84,6 @@ def iso_url_for(profile: dict, url: str) -> str:
     return f"{url}/boot/{inst.get('netboot_path') or profile['name']}/live-server.iso"
 
 
-def password_hash_for(profile: dict) -> str:
-    inst = profile.get("install") or {}
-    if inst.get("password_hash"):
-        return inst["password_hash"]
-    # Kein Passwort hinterlegt: gesperrtes Passwort, Login nur per SSH-Key.
-    return "!"
-
-
-def admin_group(profile: dict) -> str:
-    return "wheel" if profile.get("os_id") in ("rhel", "rocky", "almalinux", "centos", "fedora", "ol") else "sudo"
-
-
 def dump_cloud_config(data: dict) -> str:
     return "#cloud-config\n" + yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True,
                                               width=1000)
@@ -114,17 +103,12 @@ def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: 
     if layout == "lvm" and inst.get("lvm_sizing_policy"):
         storage["layout"]["sizing-policy"] = inst["lvm_sizing_policy"]
 
-    late_url = f"{url}/provision/{token}/late.sh?profile={profile['name']}&mac={mac}"
     late = [
-        f"curl -fsSL -o /tmp/syschecker-late.sh {shlex.quote(late_url)}",
-        "sh /tmp/syschecker-late.sh",
+        f"curl -fsSL -o /tmp/syschecker-late.sh {shlex.quote(installers.late_url(url, token, profile, mac))}",
+        "TARGET=/target sh /tmp/syschecker-late.sh",
     ]
-    username = inst.get("username") if USERNAME_RE.match(inst.get("username") or "") else "admin"
-    if password_hash_for(profile) == "!" or inst.get("passwordless_sudo"):
-        # Ohne Passwort könnte der Benutzer sonst kein sudo verwenden.
-        late.append(f"sh -c 'echo \"{username} ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/90-syschecker "
-                    f"&& chmod 0440 /target/etc/sudoers.d/90-syschecker'")
     late += [c for c in inst.get("late_commands") or [] if c.strip()]
+    username = username_for(profile)
 
     autoinstall: dict = {
         "version": 1,
@@ -149,7 +133,7 @@ def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: 
         "updates": inst.get("updates") or "security",
         "late-commands": late,
         # Bei USB/ISO ausschalten statt neu starten, sonst bootet der Stick erneut den Installer.
-        "shutdown": "poweroff" if mac in ("usb", "iso") else "reboot",
+        "shutdown": "poweroff" if installers.powers_off(mac) else "reboot",
     }
     if inst.get("ubuntu_pro_token"):
         autoinstall["ubuntu-pro"] = {"token": inst["ubuntu_pro_token"]}
@@ -162,7 +146,7 @@ def render_cloud_init(profile: dict, url: str, token: str) -> str:
     keys = [k.strip() for k in inst.get("ssh_keys") or [] if k.strip()]
     pw = password_hash_for(profile)
     user = {
-        "name": inst.get("username") if USERNAME_RE.match(inst.get("username") or "") else "admin",
+        "name": username_for(profile),
         "groups": [admin_group(profile)],
         "shell": "/bin/bash",
         "sudo": "ALL=(ALL) NOPASSWD:ALL" if inst.get("passwordless_sudo", True) else "ALL=(ALL) ALL",
@@ -192,17 +176,17 @@ def render_cloud_init(profile: dict, url: str, token: str) -> str:
     return dump_cloud_config(data)
 
 
-def render_ipxe_boot(profile: dict, url: str, token: str, mac: str) -> str:
+def render_ipxe_boot(profile: dict, url: str, token: str, mac: str, hostname: str = "") -> str:
     inst = profile.get("install") or {}
     netboot = f"{url}/boot/{inst.get('netboot_path') or profile['name']}"
-    seed = f"{url}/provision/{token}/nocloud/{profile['name']}/{mac or 'auto'}/"
+    args = installers.ipxe_kernel_args(profile, url, token, mac, hostname or profile["name"],
+                                       iso_url_for(profile, url))
     extra = inst.get("kernel_params") or ""
     return "\n".join([
         "#!ipxe",
-        f"# syschecker: Autoinstall mit Profil {profile['name']}",
+        f"# syschecker: {installers.installer(profile)} mit Profil {profile['name']}",
         f"echo syschecker: installiere Profil {profile['name']} ...",
-        f"kernel {netboot}/vmlinuz initrd=initrd ip=dhcp url={iso_url_for(profile, url)} autoinstall "
-        f"ds=nocloud-net;s={seed} cloud-config-url=/dev/null {extra} ---".replace("  ", " "),
+        f"kernel {netboot}/vmlinuz initrd=initrd {args} {extra}".rstrip(),
         f"initrd --name initrd {netboot}/initrd",
         "boot",
         "",
@@ -230,58 +214,120 @@ def render_ipxe_menu(db: Database, url: str, token: str, mac: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_late_script(url: str, token: str, profile_name: str, mac: str) -> str:
-    """Wird vom Installer (Subiquity) am Ende ausgeführt: Hostname setzen, Agent in /target installieren."""
-    q = shlex.quote
-    return f"""#!/bin/sh
-# syschecker late-command: läuft in der Installer-Umgebung, Zielsystem ist unter /target gemountet.
+LATE_TEMPLATE = r"""#!/bin/sh
+# syschecker late-command (@INSTALLER@, Profil @PROFILE_NAME@)
 set -u
-SERVER={q(url)}
-TOKEN={q(token)}
-PROFILE={q(profile_name)}
-MAC={q(mac)}
-TARGET="${{TARGET:-/target}}"
+SERVER=@SERVER@
+TOKEN=@TOKEN@
+PROFILE=@PROFILE@
+MAC=@MAC@
+TARGET="${TARGET:-/target}"
+
+fetch() {  # fetch URL DATEI
+    if command -v curl >/dev/null 2>&1; then curl -fsSL -o "$2" "$1"; else wget -q -O "$2" "$1"; fi
+}
+get() {
+    if command -v curl >/dev/null 2>&1; then curl -fsS "$1"; else wget -q -O - "$1"; fi
+}
+post() {
+    if command -v curl >/dev/null 2>&1; then curl -fsS -X POST "$1"; else wget -q -O - --post-data= "$1"; fi
+}
 
 if [ -z "$MAC" ] || [ "$MAC" = "auto" ] || [ "$MAC" = "usb" ] || [ "$MAC" = "iso" ]; then
-    IFACE=$(ip route show default 2>/dev/null | awk '{{print $5; exit}}')
+    IFACE=$(ip route show default 2>/dev/null | awk '{print $5; exit}')
+    if [ -z "$IFACE" ]; then
+        for d in /sys/class/net/*; do
+            n=$(basename "$d"); [ "$n" = "lo" ] && continue; IFACE=$n; break
+        done
+    fi
     [ -n "$IFACE" ] && MAC=$(cat "/sys/class/net/$IFACE/address" 2>/dev/null)
 fi
 
-HOST=$(curl -fsS "$SERVER/provision/$TOKEN/hostname?profile=$PROFILE&mac=$MAC" || true)
+HOST=$(get "$SERVER/provision/$TOKEN/hostname?profile=$PROFILE&mac=$MAC" || true)
 case "$HOST" in
     ''|*[!a-z0-9-]*) echo "syschecker: kein gültiger Hostname erhalten, behalte Installer-Hostname" ;;
     *)
         echo "$HOST" > "$TARGET/etc/hostname"
         if grep -q '^127.0.1.1' "$TARGET/etc/hosts"; then
-            sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 $HOST/" "$TARGET/etc/hosts"
+            sed -i "s/^127\.0\.1\.1.*/127.0.1.1 $HOST/" "$TARGET/etc/hosts"
         else
             echo "127.0.1.1 $HOST" >> "$TARGET/etc/hosts"
         fi
-        mkdir -p "$TARGET/etc/cloud/cloud.cfg.d"
-        echo "preserve_hostname: true" > "$TARGET/etc/cloud/cloud.cfg.d/99-syschecker-hostname.cfg"
+        if [ -d "$TARGET/etc/cloud" ]; then
+            mkdir -p "$TARGET/etc/cloud/cloud.cfg.d"
+            echo "preserve_hostname: true" > "$TARGET/etc/cloud/cloud.cfg.d/99-syschecker-hostname.cfg"
+        fi
         ;;
 esac
 
 # Agent installieren
-curl -fsSL -o "$TARGET/usr/local/bin/syschecker-agent" "$SERVER/agent/syschecker_agent.py"
+mkdir -p "$TARGET/usr/local/bin" "$TARGET/etc/syschecker" "$TARGET/var/lib/syschecker"
+fetch "$SERVER/agent/syschecker_agent.py" "$TARGET/usr/local/bin/syschecker-agent"
 chmod 0755 "$TARGET/usr/local/bin/syschecker-agent"
-curl -fsSL -o "$TARGET/etc/systemd/system/syschecker-agent.service" "$SERVER/agent/syschecker-agent.service"
-mkdir -p "$TARGET/etc/syschecker" "$TARGET/var/lib/syschecker"
+fetch "$SERVER/agent/syschecker-agent.service" "$TARGET/etc/systemd/system/syschecker-agent.service"
 umask 077
-cat > "$TARGET/etc/syschecker/agent.conf" <<EOF
+cat > "$TARGET/etc/syschecker/agent.conf" <<CONF
 [agent]
 server_url = $SERVER
 enroll_token = $TOKEN
 profile = $PROFILE
-EOF
+CONF
 umask 022
 mkdir -p "$TARGET/etc/systemd/system/multi-user.target.wants"
 ln -sf ../syschecker-agent.service "$TARGET/etc/systemd/system/multi-user.target.wants/syschecker-agent.service"
+@EXTRA@
+# SELinux (Rocky/Alma/RHEL/Fedora): Dateikontexte korrigieren
+if [ -x "$TARGET/usr/sbin/restorecon" ]; then
+    chroot "$TARGET" /usr/sbin/restorecon -R /usr/local/bin /etc/syschecker /var/lib/syschecker \
+        /etc/systemd/system /etc/sudoers.d /etc/hostname /etc/hosts 2>/dev/null || true
+fi
 
 # Installation melden (verhindert PXE-Installationsschleifen)
-curl -fsS -X POST "$SERVER/provision/$TOKEN/done?profile=$PROFILE&mac=$MAC&hostname=$HOST" >/dev/null || true
+post "$SERVER/provision/$TOKEN/done?profile=$PROFILE&mac=$MAC&hostname=$HOST" >/dev/null || true
 echo "syschecker: late-command abgeschlossen ($HOST, $MAC)"
 """
+
+
+def render_late_script(url: str, token: str, profile: dict, mac: str) -> str:
+    """Läuft am Ende jeder Installation: Hostname setzen, Agent im Zielsystem installieren.
+
+    Aufruf mit TARGET=/target (Subiquity, debian-installer: Zielsystem gemountet) oder
+    TARGET=/ (Kickstart-%post im chroot). Nutzt curl oder, im debian-installer, wget.
+    """
+    q = shlex.quote
+    user = username_for(profile)
+    extra = ""
+    if installers.needs_nopasswd_sudo(profile):
+        extra += (
+            "\n# Ohne Passwort wäre sudo sonst nicht nutzbar\n"
+            'mkdir -p "$TARGET/etc/sudoers.d"\n'
+            f'echo {q(user + " ALL=(ALL) NOPASSWD:ALL")} > "$TARGET/etc/sudoers.d/90-syschecker"\n'
+            'chmod 0440 "$TARGET/etc/sudoers.d/90-syschecker"\n'
+        )
+    keys = installers.ssh_keys_for(profile)
+    if installers.family(profile) == "debian" and keys:
+        # debian-installer kann keine SSH-Keys setzen
+        extra += (
+            "\n# SSH-Keys (debian-installer unterstützt sie nicht direkt)\n"
+            f'mkdir -p "$TARGET/home/{user}/.ssh"\n'
+            f'printf \'%s\\n\' {" ".join(q(k) for k in keys)} > "$TARGET/home/{user}/.ssh/authorized_keys"\n'
+            f'chmod 0700 "$TARGET/home/{user}/.ssh"\n'
+            f'chmod 0600 "$TARGET/home/{user}/.ssh/authorized_keys"\n'
+            f'chroot "$TARGET" chown -R {user}: /home/{user}/.ssh\n'
+        )
+    values = {
+        "@INSTALLER@": installers.installer(profile),
+        "@PROFILE_NAME@": profile["name"],
+        "@SERVER@": q(url),
+        "@TOKEN@": q(token),
+        "@PROFILE@": q(profile["name"]),
+        "@MAC@": q(mac),
+        "@EXTRA@": extra,
+    }
+    script = LATE_TEMPLATE
+    for key, value in values.items():
+        script = script.replace(key, value)
+    return script
 
 
 def render_install_sh(url: str, token: str, profile: str) -> str:
@@ -376,15 +422,58 @@ def install_sh(request: Request, token: str, profile: str = "", db: Database = D
     return PlainTextResponse(render_install_sh(base_url(request), token, profile), media_type=TEXT)
 
 
+def _seed_target(db: Database, mac: str, profile: dict) -> tuple[str, str]:
+    """Normalisiert das MAC-Pfadsegment und ermittelt den Hostnamen."""
+    if mac in ("auto", "usb", "iso"):
+        return mac, resolve_hostname(db, "", profile)
+    mac = normalize_mac(mac) or "auto"
+    if mac != "auto":
+        db.mark_machine_boot(mac)
+    return mac, resolve_hostname(db, "" if mac == "auto" else mac, profile)
+
+
+def _profile_for(db: Database, name: str, expected: str) -> dict:
+    prof = get_profile_or_404(db, name)
+    if installers.installer(prof) != expected:
+        raise HTTPException(status_code=409, detail=f"Profil '{name}' nutzt {installers.installer(prof)}, nicht {expected}")
+    return prof
+
+
+@router.get("/provision/{token}/installer/{profile}", tags=["provisioning"])
+def installer_info(token: str, profile: str, db: Database = Depends(get_db)):
+    """Installer-Typ eines Profils (für tools/build-autoinstall-iso.sh)."""
+    check_token(db, token)
+    prof = get_profile_or_404(db, profile)
+    return {"profile": profile, "family": installers.family(prof), "installer": installers.installer(prof),
+            "os_id": prof.get("os_id"), "os_version": prof.get("os_version")}
+
+
 @router.get("/provision/{token}/nocloud/{profile}/{mac}/user-data", tags=["provisioning"])
 def nocloud_user_data(token: str, profile: str, mac: str, request: Request, db: Database = Depends(get_db)):
     check_token(db, token)
-    prof = get_profile_or_404(db, profile)
-    if mac not in ("auto", "usb", "iso"):
-        mac = normalize_mac(mac) or "auto"
-        db.mark_machine_boot(mac)
-    hostname = resolve_hostname(db, "" if mac in ("auto", "usb", "iso") else mac, prof)
+    prof = _profile_for(db, profile, "autoinstall")
+    mac, hostname = _seed_target(db, mac, prof)
     return PlainTextResponse(render_autoinstall(prof, base_url(request), token, hostname, mac), media_type=TEXT)
+
+
+@router.get("/provision/{token}/preseed/{profile}/{mac}", tags=["provisioning"])
+def preseed(token: str, profile: str, mac: str, request: Request, db: Database = Depends(get_db)):
+    """Debian-Preseed (preseed/url=...)."""
+    check_token(db, token)
+    prof = _profile_for(db, profile, "preseed")
+    mac, hostname = _seed_target(db, mac, prof)
+    return PlainTextResponse(installers.render_preseed(prof, base_url(request), token, hostname, mac),
+                             media_type=TEXT)
+
+
+@router.get("/provision/{token}/kickstart/{profile}/{mac}", tags=["provisioning"])
+def kickstart(token: str, profile: str, mac: str, request: Request, db: Database = Depends(get_db)):
+    """Kickstart für Rocky/Alma/RHEL/Fedora (inst.ks=...)."""
+    check_token(db, token)
+    prof = _profile_for(db, profile, "kickstart")
+    mac, hostname = _seed_target(db, mac, prof)
+    return PlainTextResponse(installers.render_kickstart(prof, base_url(request), token, hostname, mac),
+                             media_type=TEXT)
 
 
 @router.get("/provision/{token}/nocloud/{profile}/{mac}/meta-data", tags=["provisioning"])
@@ -410,8 +499,8 @@ def cloud_init(token: str, profile: str, request: Request, db: Database = Depend
 @router.get("/provision/{token}/late.sh", tags=["provisioning"])
 def late_sh(token: str, request: Request, profile: str, mac: str = "", db: Database = Depends(get_db)):
     check_token(db, token)
-    get_profile_or_404(db, profile)
-    return PlainTextResponse(render_late_script(base_url(request), token, profile, mac), media_type=TEXT)
+    prof = get_profile_or_404(db, profile)
+    return PlainTextResponse(render_late_script(base_url(request), token, prof, mac), media_type=TEXT)
 
 
 @router.get("/provision/{token}/hostname", tags=["provisioning"])
@@ -445,11 +534,13 @@ def ipxe_entry(token: str, request: Request, mac: str = "", db: Database = Depen
                                      media_type=TEXT)
         profile = db.get_profile(machine["profile"] or "") or db.get_profile(default_profile_name(db) or "")
         if profile:
-            return PlainTextResponse(render_ipxe_boot(profile, url, token, mac), media_type=TEXT)
+            return PlainTextResponse(render_ipxe_boot(profile, url, token, mac, resolve_hostname(db, mac, profile)),
+                                     media_type=TEXT)
     elif db.get_setting("pxe_unknown_action") == "install":
         profile = db.get_profile(default_profile_name(db) or "")
         if profile:
-            return PlainTextResponse(render_ipxe_boot(profile, url, token, mac), media_type=TEXT)
+            return PlainTextResponse(render_ipxe_boot(profile, url, token, mac, resolve_hostname(db, mac, profile)),
+                                     media_type=TEXT)
     return PlainTextResponse(render_ipxe_menu(db, url, token, mac), media_type=TEXT)
 
 
@@ -459,5 +550,6 @@ def ipxe_profile(token: str, profile: str, request: Request, mac: str = "", db: 
     mac = normalize_mac(mac)
     if mac:
         db.mark_machine_boot(mac)
-    return PlainTextResponse(render_ipxe_boot(get_profile_or_404(db, profile), base_url(request), token, mac),
+    prof = get_profile_or_404(db, profile)
+    return PlainTextResponse(render_ipxe_boot(prof, base_url(request), token, mac, resolve_hostname(db, mac, prof)),
                              media_type=TEXT)

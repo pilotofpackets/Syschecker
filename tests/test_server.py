@@ -194,9 +194,10 @@ def test_autoinstall_user_data(client):
     assert data["identity"]["hostname"] == "ubuntu"
     assert data["keyboard"]["layout"] == "de"
     assert any("late.sh" in c for c in data["late-commands"])
-    # ohne Passwort: Konto gesperrt, aber sudo ohne Passwort
+    # ohne Passwort: Konto gesperrt, sudo ohne Passwort richtet late.sh ein
     assert data["identity"]["password"] == "!"
-    assert any("NOPASSWD" in c for c in data["late-commands"])
+    late = client.get("/provision/enroll-123/late.sh?profile=ubuntu-24.04&mac=usb").text
+    assert "NOPASSWD" in late
     assert client.get("/provision/enroll-123/nocloud/ubuntu-24.04/usb/meta-data").status_code == 200
 
 

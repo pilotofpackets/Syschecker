@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, drift
+from . import __version__, drift, installers
 from .api import PROFILE_NAME_RE, host_status, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .db import JOB_TYPES, Database, normalize_mac
@@ -339,6 +339,7 @@ def profile_edit(request: Request, name: str, user: str = Depends(require_web_us
             raise HTTPException(status_code=404, detail="Profil nicht gefunden")
         is_new = False
     return render(request, "profile.html", profile=profile, is_new=is_new,
+                  installer=installers.installer(profile), family=installers.family(profile),
                   enroll_token=db.get_setting("enroll_token"), base=base_url(request))
 
 
@@ -350,7 +351,8 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
                  password: str = Form(""), ssh_keys: str = Form(""), storage_layout: str = Form("lvm"),
                  hostname_prefix: str = Form(""), extra_packages: str = Form(""), iso_url: str = Form(""),
                  netboot_path: str = Form(""), kernel_params: str = Form(""), late_commands: str = Form(""),
-                 vm_packages: str = Form(""), updates: str = Form("security"),
+                 vm_packages: str = Form(""), updates: str = Form("security"), mirror: str = Form(""),
+                 disk: str = Form(""),
                  user: str = Depends(require_web_user), db: Database = Depends(get_db)):
     target = (new_name or name).strip()
     if name == "_new" or not db.get_profile(name):
@@ -375,6 +377,7 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
         "iso_url": iso_url.strip(), "netboot_path": netboot_path.strip(), "kernel_params": kernel_params.strip(),
         "late_commands": _lines(late_commands), "vm_packages": _lines(vm_packages.replace(",", "\n")),
         "updates": updates if updates in ("security", "all") else "security",
+        "mirror": mirror.strip(), "disk": disk.strip(),
     }
     db.save_profile({"name": target, "description": description.strip(), "os_id": os_id.strip(),
                      "os_version": os_version.strip(), "kernel_pattern": kernel_pattern.strip(),

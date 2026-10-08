@@ -36,10 +36,11 @@ qm clone 9000 123 --name web01 --full &amp;&amp; qm start 123</pre>
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">3 · Bare-Metal per USB-Stick / ISO (Ubuntu Autoinstall)</h2>
-  <p>Original-Ubuntu-ISO wird um einen Boot-Eintrag ergänzt, der die Konfiguration vom Server lädt. Die Maschine
+  <h2 style="margin-top:0">3 · Bare-Metal per USB-Stick / ISO</h2>
+  <p>Original-ISO (Ubuntu Server, Debian netinst, Rocky/Alma/Fedora) wird um einen Boot-Eintrag ergänzt, der die
+  Konfiguration (Autoinstall, Preseed bzw. Kickstart) vom Server lädt. Der Installer-Typ wird am Profil erkannt. Die Maschine
   installiert ohne Rückfrage, registriert sich und <strong>schaltet sich danach aus</strong> (Stick abziehen, einschalten).</p>
-  <pre>./tools/build-autoinstall-iso.sh --iso ubuntu-24.04-live-server-amd64.iso \
+  <pre>./tools/build-autoinstall-iso.sh --iso &lt;original.iso&gt; \
     --server {{ base }} --token {{ enroll_token }} --profile {{ default_profile or 'PROFIL' }} --out syschecker-autoinstall.iso
 sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sync</pre>
 </div>
