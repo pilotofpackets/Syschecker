@@ -113,3 +113,19 @@ def test_collect_runs_locally():
     assert inv["machine_id"]
     assert inv["kernel"]["release"]
     assert inv["package_manager"] == "fake"
+
+
+def test_reboot_required_newer_kernel(tmp_path):
+    for name in ("vmlinuz-6.1.0-25-amd64", "vmlinuz-6.1.0-26-amd64", "vmlinuz-0-rescue-abc"):
+        (tmp_path / name).write_text("")
+    assert agent.newest_boot_kernel(str(tmp_path)) == "6.1.0-26-amd64"
+    needed, reasons = agent.reboot_required(agent.PackageBackend(), "6.1.0-25-amd64", str(tmp_path))
+    assert needed and "6.1.0-26-amd64" in reasons[0]
+    needed, _ = agent.reboot_required(agent.PackageBackend(), "6.1.0-26-amd64", str(tmp_path))
+    assert not needed
+
+
+def test_natural_sort_rhel_kernels(tmp_path):
+    for name in ("vmlinuz-5.14.0-70.el9.x86_64", "vmlinuz-5.14.0-427.el9.x86_64"):
+        (tmp_path / name).write_text("")
+    assert agent.newest_boot_kernel(str(tmp_path)) == "5.14.0-427.el9.x86_64"

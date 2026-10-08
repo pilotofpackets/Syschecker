@@ -431,8 +431,27 @@ def get_virtualization() -> str:
     return out.strip() if out.strip() else "unknown"
 
 
-def reboot_required(backend: PackageBackend) -> tuple:
+def _natural_key(value: str) -> list:
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in re.split(r"(\d+)", value) if part]
+
+
+def newest_boot_kernel(boot_dir: str = "/boot") -> str:
+    """Neuester Kernel unter /boot (vmlinuz-<release>), ohne Rescue-Images."""
+    try:
+        names = os.listdir(boot_dir)
+    except OSError:
+        return ""
+    releases = [n[len("vmlinuz-"):] for n in names
+                if n.startswith("vmlinuz-") and "rescue" not in n and not n.endswith((".old", ".bak"))]
+    return max(releases, key=_natural_key) if releases else ""
+
+
+def reboot_required(backend: PackageBackend, running_kernel: str = "", boot_dir: str = "/boot") -> tuple:
     reasons = []
+    newest = newest_boot_kernel(boot_dir)
+    if running_kernel and newest and newest != running_kernel and \
+            _natural_key(newest) > _natural_key(running_kernel):
+        reasons.append("neuerer Kernel installiert: %s (läuft: %s)" % (newest, running_kernel))
     if os.path.exists("/var/run/reboot-required"):
         pkgs = read_file("/var/run/reboot-required.pkgs").split()
         reasons.append("reboot-required" + (": " + ", ".join(sorted(set(pkgs))) if pkgs else ""))
@@ -454,7 +473,7 @@ def collect(backend: PackageBackend = None, config: dict = None) -> dict:
         uptime = 0.0
     packages = backend.installed()
     updates = backend.upgradable()
-    reboot, reboot_reasons = reboot_required(backend)
+    reboot, reboot_reasons = reboot_required(backend, uname.release)
     kernels = backend.installed_kernels()
     return {
         "agent_version": AGENT_VERSION,
