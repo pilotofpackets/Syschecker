@@ -1280,7 +1280,12 @@ def ensure_user(params: dict, root: str = "/") -> tuple:
     name = u["name"]
     log_lines = []
     test_mode = root != "/"
-    exists = any(line.split(":", 1)[0] == name for line in read_file(os.path.join(root, "etc/passwd")).splitlines())
+    entry = next((line.split(":") for line in read_file(os.path.join(root, "etc/passwd")).splitlines()
+                  if line.split(":", 1)[0] == name), None)
+    exists = entry is not None
+    # root und Systemkonten werden nie angefasst
+    if name == "root" or (entry and len(entry) > 2 and entry[2].isdigit() and int(entry[2]) < 1000):
+        return 2, "", "Konto %s ist root bzw. ein Systemkonto (UID < 1000) und wird nicht verändert" % name
     admin_group = "wheel" if any(l.startswith("wheel:") for l in read_file(os.path.join(root, "etc/group")).splitlines()) \
         else "sudo"
     groups = [g for g in u["groups"] if any(l.startswith(g + ":")

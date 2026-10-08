@@ -418,6 +418,12 @@ def test_ensure_user_files_in_fake_root(tmp_path):
     rc, _, _ = agent.ensure_user({"name": "ops", "ssh_keys": [KEY], "password_hash": "$6$abc$def", "sudo": False},
                                  root=str(tmp_path))
     assert rc == 0 and not (etc / "sudoers.d" / "90-syschecker-ops").exists()
+    # root und Systemkonten bleiben unangetastet
+    (etc / "passwd").write_text((etc / "passwd").read_text() + "www-data:x:33:33::/var/www:/usr/sbin/nologin\n")
+    for name in ("root", "www-data"):
+        rc, _, err = agent.ensure_user({"name": name, "ssh_keys": [KEY], "sudo": True}, root=str(tmp_path))
+        assert rc != 0 and "Systemkonto" in err
+    assert not (etc / "sudoers.d" / "90-syschecker-root").exists()
     import pytest
     for bad in ({"name": "Root!", "ssh_keys": [KEY]}, {"name": "x", "ssh_keys": ["ssh-rsa kurz"]},
                 {"name": "x"}, {"name": "x", "password_hash": "klartext"}):
