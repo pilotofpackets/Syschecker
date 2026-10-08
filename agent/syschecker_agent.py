@@ -30,7 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-AGENT_VERSION = "0.3.0"
+AGENT_VERSION = "0.3.1"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -974,6 +974,209 @@ def get_listening_ports() -> list:
     return sorted(ports, key=lambda x: (x["port"], x["proto"]))
 
 
+# -- Firewall (ufw / firewalld) -------------------------------------------------
+
+_PORT_SPEC_RE = re.compile(r"^(\d+(?::\d+)?(?:,\d+(?::\d+)?)*)(?:/(tcp|udp))?$")
+
+
+def parse_port_spec(spec: str):
+    """'22/tcp' -> ([[22, 22]], 'tcp'); '60000:61000/udp' -> ([[60000, 61000]], 'udp'); sonst None."""
+    m = _PORT_SPEC_RE.match(spec.strip())
+    if not m:
+        return None
+    ranges = []
+    for part in m.group(1).split(","):
+        a, _, b = part.partition(":")
+        ranges.append([int(a), int(b or a)])
+    return ranges, m.group(2) or ""
+
+
+def parse_ufw_app_ports(text: str) -> list:
+    """`ufw app info <name>` -> [(ranges, proto), ...]"""
+    result, in_ports = [], False
+    for line in text.splitlines():
+        if line.strip() == "Ports:":
+            in_ports = True
+            continue
+        if in_ports and line.strip():
+            for spec in line.split("|"):
+                parsed = parse_port_spec(spec)
+                if parsed:
+                    result.append(parsed)
+    return result
+
+
+def parse_ufw_status(text: str, app_ports=None) -> dict:
+    """Parst `ufw status verbose`. app_ports: Funktion name -> [(ranges, proto)] für App-Profile."""
+    fw = {"type": "ufw", "active": False, "default_incoming": "", "default_outgoing": "", "default_routed": "",
+          "logging": "", "rules": []}
+    in_rules = False
+    for line in text.splitlines():
+        if line.startswith("Status:"):
+            fw["active"] = line.split(":", 1)[1].strip() == "active"
+        elif line.startswith("Logging:"):
+            fw["logging"] = line.split(":", 1)[1].strip()
+        elif line.startswith("Default:"):
+            for part in line.split(":", 1)[1].split(","):
+                m = re.match(r"\s*(\S+) \((\w+)\)", part)
+                if m:
+                    fw["default_" + m.group(2)] = m.group(1)
+        elif line.startswith("--"):
+            in_rules = True
+        elif in_rules and line.strip():
+            cols = re.split(r"\s{2,}", line.strip())
+            if len(cols) < 3:
+                continue
+            to, action, src = cols[0], cols[1], "  ".join(cols[2:])
+            comment = ""
+            if " # " in " " + src:
+                src, _, comment = (" " + src).partition(" # ")
+                src = src.strip()
+            v6 = "(v6)" in to or "(v6)" in src
+            to = to.replace("(v6)", "").strip()
+            src = src.replace("(v6)", "").strip()
+            iface = ""
+            if " on " in to:
+                to, _, iface = to.partition(" on ")
+            act = action.split()
+            rule = {"action": act[0].lower(), "direction": (act[1].lower() if len(act) > 1 else "in"),
+                    "source": src, "v6": v6, "iface": iface.strip(), "comment": comment.strip(), "raw": to,
+                    "app": "", "dest": "", "ports": None, "proto": ""}
+            # "Anywhere", "22/tcp", "10.0.0.5 22/tcp", "OpenSSH", "Nginx Full", "3000,3001/tcp (MyApp)"
+            m_app = re.match(r"^(.*\S)\s+\(([^()]+)\)$", to)
+            if m_app and parse_port_spec(m_app.group(1).split()[-1]):
+                rule["app"] = m_app.group(2)
+                to = m_app.group(1)
+            tokens = to.split()
+            spec = parse_port_spec(tokens[-1]) if tokens else None
+            if spec:
+                rule["ports"], rule["proto"] = spec
+                if len(tokens) > 1:
+                    rule["dest"] = " ".join(tokens[:-1])
+            elif to not in ("Anywhere", ""):
+                if re.match(r"^[0-9a-fA-F:.]+(/\d+)?$", to):
+                    rule["dest"] = to
+                else:
+                    rule["app"] = to
+                    apps = app_ports(to) if app_ports else []
+                    if apps:
+                        rule["ports"] = [r for ranges, _ in apps for r in ranges]
+                        protos = {p for _, p in apps}
+                        rule["proto"] = protos.pop() if len(protos) == 1 else ""
+            fw["rules"].append(rule)
+    return fw
+
+
+def parse_firewalld_zone(text: str) -> dict:
+    """`firewall-cmd --zone=X --list-all`"""
+    zone, key = {"name": "", "rich_rules": []}, None
+    lines = text.splitlines()
+    if lines and lines[0].strip():
+        zone["name"] = lines[0].split()[0]
+    for line in lines[1:]:
+        m = re.match(r"^  ([a-z][a-z -]*):(.*)$", line)
+        if m:
+            key = m.group(1).strip()
+            zone[key] = m.group(2).strip()
+        elif key == "rich rules" and line.strip():
+            zone["rich_rules"].append(line.strip())
+    return zone
+
+
+def firewalld_rules(zone: dict, service_ports) -> list:
+    rules = []
+    sources = zone.get("sources", "").split() or ["Anywhere"]
+    iface = zone.get("interfaces", "")
+    target = zone.get("target", "default")
+    for svc in zone.get("services", "").split():
+        ports = service_ports(svc) if service_ports else []
+        for src in sources:
+            rules.append({"action": "allow", "direction": "in", "source": src, "v6": False, "iface": iface,
+                          "comment": "Zone %s, Dienst %s" % (zone["name"], svc), "raw": svc, "app": svc,
+                          "dest": "", "ports": [r for ranges, _ in ports for r in ranges] or None,
+                          "proto": ports[0][1] if len({p for _, p in ports}) == 1 and ports else ""})
+    for spec in zone.get("ports", "").split():
+        parsed = parse_port_spec(spec.replace("-", ":"))
+        if parsed:
+            for src in sources:
+                rules.append({"action": "allow", "direction": "in", "source": src, "v6": False, "iface": iface,
+                              "comment": "Zone %s" % zone["name"], "raw": spec, "app": "", "dest": "",
+                              "ports": parsed[0], "proto": parsed[1]})
+    for rich in zone.get("rich_rules", []):
+        m_port = re.search(r'port port="?(\d+(?:-\d+)?)"? protocol="?(\w+)"?', rich)
+        m_src = re.search(r'source address="?([^"\s]+)"?', rich)
+        m_act = re.search(r"\b(accept|reject|drop)\b", rich)
+        ports = None
+        if m_port:
+            a, _, b = m_port.group(1).partition("-")
+            ports = [[int(a), int(b or a)]]
+        rules.append({"action": {"accept": "allow", "reject": "reject", "drop": "deny"}.get(
+                          m_act.group(1) if m_act else "", "allow"),
+                      "direction": "in", "source": m_src.group(1) if m_src else "Anywhere", "v6": "ipv6" in rich,
+                      "iface": iface, "comment": "Zone %s (rich rule)" % zone["name"], "raw": rich, "app": "",
+                      "dest": "", "ports": ports, "proto": m_port.group(2) if m_port else ""})
+    if target in ("ACCEPT",):
+        rules.append({"action": "allow", "direction": "in", "source": " ".join(sources), "v6": False, "iface": iface,
+                      "comment": "Zone %s: target ACCEPT (alles erlaubt)" % zone["name"], "raw": "ACCEPT",
+                      "app": "", "dest": "", "ports": None, "proto": ""})
+    return rules
+
+
+def get_firewall() -> dict:
+    if shutil.which("ufw"):
+        rc, out, _ = run(["ufw", "status", "verbose"], timeout=30)
+        if rc == 0 and out.startswith("Status:"):
+            cache = {}
+
+            def app_ports(name):
+                if name not in cache:
+                    rc2, info, _ = run(["ufw", "app", "info", name], timeout=30)
+                    cache[name] = parse_ufw_app_ports(info) if rc2 == 0 else []
+                return cache[name]
+
+            fw = parse_ufw_status(out, app_ports)
+            if fw["active"] or not shutil.which("firewall-cmd"):
+                return fw
+    if shutil.which("firewall-cmd"):
+        rc, state, _ = run(["firewall-cmd", "--state"], timeout=30)
+        fw = {"type": "firewalld", "active": rc == 0 and state.strip() == "running", "default_incoming": "",
+              "default_outgoing": "allow", "default_routed": "", "logging": "", "rules": [], "zones": []}
+        if not fw["active"]:
+            return fw
+        _, zones_out, _ = run(["firewall-cmd", "--get-active-zones"], timeout=30)
+        _, default_zone, _ = run(["firewall-cmd", "--get-default-zone"], timeout=30)
+        zones = [l.strip() for l in zones_out.splitlines() if l.strip() and not l.startswith((" ", "\t"))]
+        if default_zone.strip() and default_zone.strip() not in zones:
+            zones.append(default_zone.strip())
+        cache = {}
+
+        def service_ports(svc):
+            if svc not in cache:
+                rc2, info, _ = run(["firewall-cmd", "--info-service=" + svc], timeout=30)
+                ports = []
+                for line in info.splitlines():
+                    if line.strip().startswith("ports:"):
+                        ports = [p for p in (parse_port_spec(s.replace("-", ":"))
+                                             for s in line.split(":", 1)[1].split()) if p]
+                cache[svc] = ports
+            return cache[svc]
+
+        for z in zones:
+            rc2, out, _ = run(["firewall-cmd", "--zone=" + z, "--list-all"], timeout=30)
+            if rc2 != 0:
+                continue
+            zone = parse_firewalld_zone(out)
+            fw["zones"].append({k: zone.get(k, "") for k in ("name", "target", "interfaces", "sources",
+                                                             "services", "ports")})
+            fw["rules"] += firewalld_rules(zone, service_ports)
+            if z == default_zone.strip():
+                target = zone.get("target", "default")
+                fw["default_incoming"] = "allow" if target == "ACCEPT" else "deny" if target in (
+                    "default", "DROP", "%%REJECT%%", "REJECT") else target.lower()
+        return fw
+    return {"type": "none", "active": False, "rules": []}
+
+
 def get_network() -> dict:
     interfaces = []
     rc1, link_out, _ = run(["ip", "-j", "-d", "link", "show"])
@@ -1010,7 +1213,8 @@ def get_network() -> dict:
         routes = []
     if rc4 != 0:
         routes += parse_proc_routes(read_file("/proc/net/route"))
-    return {"interfaces": interfaces, "routes": routes, "dns": get_dns(), "listening": get_listening_ports()}
+    return {"interfaces": interfaces, "routes": routes, "dns": get_dns(), "listening": get_listening_ports(),
+            "firewall": get_firewall()}
 
 
 # --------------------------------------------------------------------------

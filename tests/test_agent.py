@@ -295,3 +295,81 @@ def test_allowed_jobs_restricts_remote_actions():
     assert status == "success"
     status, _, _, _ = agent.execute_job({"type": "reboot", "params": {}}, b, {"allowed_jobs": "update_cache,upgrade"})
     assert status == "failed"
+
+
+# -- Firewall -------------------------------------------------------------------
+
+UFW_VERBOSE = """Status: active
+Logging: on (low)
+Default: deny (incoming), allow (outgoing), disabled (routed)
+New profiles: skip
+
+To                         Action      From
+--                         ------      ----
+22/tcp                     ALLOW IN    Anywhere                   # SSH
+80,443/tcp                 ALLOW IN    Anywhere
+8080 on eth0               ALLOW IN    10.0.0.0/8
+60000:61000/udp            ALLOW IN    Anywhere
+23                         DENY IN     Anywhere
+OpenSSH                    ALLOW IN    Anywhere
+3000,3001/tcp (MyApp)      ALLOW IN    Anywhere
+10.0.0.5 9100/tcp          ALLOW IN    192.168.1.0/24
+22/tcp (v6)                ALLOW IN    Anywhere (v6)              # SSH
+25/tcp                     REJECT OUT  Anywhere
+"""
+
+
+def test_parse_ufw_status():
+    fw = agent.parse_ufw_status(UFW_VERBOSE, lambda name: [([[22, 22]], "tcp")] if name == "OpenSSH" else [])
+    assert fw["active"] and fw["default_incoming"] == "deny" and fw["default_routed"] == "disabled"
+    r = fw["rules"]
+    assert r[0]["ports"] == [[22, 22]] and r[0]["proto"] == "tcp" and r[0]["comment"] == "SSH"
+    assert r[1]["ports"] == [[80, 80], [443, 443]]
+    assert r[2]["iface"] == "eth0" and r[2]["source"] == "10.0.0.0/8" and r[2]["proto"] == ""
+    assert r[3]["ports"] == [[60000, 61000]] and r[3]["proto"] == "udp"
+    assert r[4]["action"] == "deny"
+    assert r[5]["app"] == "OpenSSH" and r[5]["ports"] == [[22, 22]]
+    assert r[6]["app"] == "MyApp" and r[6]["ports"] == [[3000, 3000], [3001, 3001]]
+    assert r[7]["dest"] == "10.0.0.5" and r[7]["ports"] == [[9100, 9100]]
+    assert r[8]["v6"] and r[8]["source"] == "Anywhere"
+    assert r[9]["direction"] == "out" and r[9]["action"] == "reject"
+    inactive = agent.parse_ufw_status("Status: inactive\n")
+    assert not inactive["active"] and inactive["rules"] == []
+
+
+def test_parse_ufw_app_ports():
+    info = "Profile: Nginx Full\nTitle: Web Server\n\nPorts:\n  80,443/tcp\n"
+    assert agent.parse_ufw_app_ports(info) == [([[80, 80], [443, 443]], "tcp")]
+
+
+FIREWALLD_ZONE = """public (active)
+  target: default
+  icmp-block-inversion: no
+  interfaces: eth0
+  sources: 
+  services: cockpit dhcpv6-client ssh
+  ports: 9100/tcp 60000-61000/udp
+  protocols: 
+  forward: yes
+  masquerade: no
+  forward-ports: 
+  source-ports: 
+  icmp-blocks: 
+  rich rules: 
+\trule family="ipv4" source address="10.0.0.0/8" port port="5432" protocol="tcp" accept
+\trule family="ipv6" source address="fd00::/8" port port="6379" protocol="tcp" reject
+"""
+
+
+def test_parse_firewalld_zone():
+    zone = agent.parse_firewalld_zone(FIREWALLD_ZONE)
+    assert zone["name"] == "public" and zone["services"] == "cockpit dhcpv6-client ssh"
+    assert len(zone["rich_rules"]) == 2
+    svc = {"ssh": [([[22, 22]], "tcp")], "cockpit": [([[9090, 9090]], "tcp")]}
+    rules = agent.firewalld_rules(zone, lambda s: svc.get(s, []))
+    by_raw = {r["raw"]: r for r in rules}
+    assert by_raw["ssh"]["ports"] == [[22, 22]] and by_raw["ssh"]["source"] == "Anywhere"
+    assert by_raw["60000-61000/udp"]["ports"] == [[60000, 61000]]
+    rich = [r for r in rules if "rich" in r["comment"]]
+    assert rich[0]["source"] == "10.0.0.0/8" and rich[0]["ports"] == [[5432, 5432]] and rich[0]["action"] == "allow"
+    assert rich[1]["action"] == "reject" and rich[1]["v6"] and rich[1]["source"] == "fd00::/8"
