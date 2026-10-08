@@ -28,6 +28,7 @@ from .deps import get_db, get_settings
 router = APIRouter()
 
 HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 TEXT = "text/plain; charset=utf-8"
 
 
@@ -118,6 +119,11 @@ def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: 
         f"curl -fsSL -o /tmp/syschecker-late.sh {shlex.quote(late_url)}",
         "sh /tmp/syschecker-late.sh",
     ]
+    username = inst.get("username") if USERNAME_RE.match(inst.get("username") or "") else "admin"
+    if password_hash_for(profile) == "!" or inst.get("passwordless_sudo"):
+        # Ohne Passwort könnte der Benutzer sonst kein sudo verwenden.
+        late.append(f"sh -c 'echo \"{username} ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/90-syschecker "
+                    f"&& chmod 0440 /target/etc/sudoers.d/90-syschecker'")
     late += [c for c in inst.get("late_commands") or [] if c.strip()]
 
     autoinstall: dict = {
@@ -130,8 +136,8 @@ def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: 
         "storage": storage,
         "identity": {
             "hostname": hostname,
-            "realname": inst.get("username") or "admin",
-            "username": inst.get("username") or "admin",
+            "realname": username,
+            "username": username,
             "password": password_hash_for(profile),
         },
         "ssh": {
@@ -156,7 +162,7 @@ def render_cloud_init(profile: dict, url: str, token: str) -> str:
     keys = [k.strip() for k in inst.get("ssh_keys") or [] if k.strip()]
     pw = password_hash_for(profile)
     user = {
-        "name": inst.get("username") or "admin",
+        "name": inst.get("username") if USERNAME_RE.match(inst.get("username") or "") else "admin",
         "groups": [admin_group(profile)],
         "shell": "/bin/bash",
         "sudo": "ALL=(ALL) NOPASSWD:ALL" if inst.get("passwordless_sudo", True) else "ALL=(ALL) ALL",
