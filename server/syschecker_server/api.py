@@ -1,0 +1,343 @@
+"""REST-API: Agent-Endpunkte und Admin-API (JSON)."""
+
+from __future__ import annotations
+
+import hmac
+import re
+import time
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+
+from . import drift
+from .db import JOB_TYPES, Database
+from .deps import get_db, get_settings, require_admin, require_agent
+from .security import hash_token, new_token
+
+router = APIRouter(prefix="/api/v1")
+
+PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:~-]*(=[A-Za-z0-9+._:~-]+)?$")
+
+
+# --------------------------------------------------------------------------
+# Gemeinsame Logik (wird auch von der Web-UI genutzt)
+# --------------------------------------------------------------------------
+
+def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
+    if jtype not in JOB_TYPES:
+        raise ValueError(f"Unbekannter Job-Typ: {jtype}")
+    params = dict(params or {})
+    clean: dict[str, Any] = {}
+    pkgs = params.get("packages")
+    if isinstance(pkgs, str):
+        pkgs = pkgs.replace(",", " ").split()
+    if jtype in ("install", "remove") and not pkgs:
+        raise ValueError("Für diesen Job müssen Pakete angegeben werden")
+    if pkgs:
+        bad = [p for p in pkgs if not isinstance(p, str) or not PACKAGE_RE.match(p)]
+        if bad:
+            raise ValueError(f"Ungültige Paketnamen: {', '.join(map(str, bad))}")
+        clean["packages"] = list(pkgs)
+    if jtype == "upgrade" and params.get("security_only"):
+        clean["security_only"] = True
+    if jtype == "reboot":
+        delay = int(params.get("delay_minutes", 1) or 0)
+        clean["delay_minutes"] = max(0, min(delay, 1440))
+    return clean
+
+
+def select_hosts(db: Database, target: str, profile: str | None = None) -> list[dict]:
+    """Hostauswahl für Massen-Jobs: all | updates | security | reboot | profile."""
+    hosts = db.list_hosts()
+    if target == "all":
+        return hosts
+    if target == "updates":
+        return [h for h in hosts if h["update_count"]]
+    if target == "security":
+        return [h for h in hosts if h["security_count"]]
+    if target == "reboot":
+        return [h for h in hosts if h["reboot_required"]]
+    if target == "profile":
+        return [h for h in hosts if profile and h["profile"] == profile]
+    raise ValueError(f"Unbekannte Auswahl: {target}")
+
+
+def host_status(host: dict, offline_after: int) -> str:
+    if not host.get("last_report"):
+        return "new"
+    if time.time() - (host.get("last_seen") or 0) > offline_after:
+        return "offline"
+    return "online"
+
+
+# --------------------------------------------------------------------------
+# Agent-Endpunkte
+# --------------------------------------------------------------------------
+
+class EnrollRequest(BaseModel):
+    enroll_token: str
+    machine_id: str = Field(min_length=1, max_length=128)
+    hostname: str = Field(min_length=1, max_length=255)
+    profile: str | None = None
+
+
+@router.post("/agent/enroll", tags=["agent"])
+def agent_enroll(req: EnrollRequest, db: Database = Depends(get_db)):
+    expected = db.get_setting("enroll_token") or ""
+    if not hmac.compare_digest(req.enroll_token, expected):
+        raise HTTPException(status_code=403, detail="Ungültiges Registrierungs-Token")
+    profile = req.profile if req.profile and db.get_profile(req.profile) else None
+    token = new_token()
+    host_id = db.enroll_host(req.machine_id, req.hostname, hash_token(token), profile)
+    return {"host_id": host_id, "agent_token": token}
+
+
+@router.post("/agent/report", tags=["agent"])
+def agent_report(report: dict[str, Any] = Body(...), host: dict = Depends(require_agent),
+                 db: Database = Depends(get_db), settings=Depends(get_settings)):
+    if not isinstance(report.get("packages", []), list) or not isinstance(report.get("updates", []), list):
+        raise HTTPException(status_code=422, detail="packages/updates müssen Listen sein")
+    changes = db.store_report(host["id"], report)
+    pending = db.one("SELECT COUNT(*) AS n FROM jobs WHERE host_id = ? AND status = 'pending'", (host["id"],))["n"]
+    return {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval}
+
+
+@router.get("/agent/jobs", tags=["agent"])
+def agent_jobs(host: dict = Depends(require_agent), db: Database = Depends(get_db)):
+    db.touch_host(host["id"])
+    return {"jobs": db.claim_jobs(host["id"])}
+
+
+class JobResult(BaseModel):
+    status: str
+    exit_code: int | None = None
+    output: str = ""
+
+
+@router.post("/agent/jobs/{job_id}", tags=["agent"])
+def agent_job_result(job_id: int, result: JobResult, host: dict = Depends(require_agent),
+                     db: Database = Depends(get_db)):
+    if not db.finish_job(host["id"], job_id, result.status, result.exit_code, result.output):
+        raise HTTPException(status_code=404, detail="Job nicht gefunden oder nicht in Ausführung")
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------
+# Admin-API
+# --------------------------------------------------------------------------
+
+admin = [Depends(require_admin)]
+
+
+@router.get("/hosts", tags=["admin"], dependencies=admin)
+def list_hosts(db: Database = Depends(get_db), settings=Depends(get_settings)):
+    hosts = db.list_hosts()
+    for h in hosts:
+        h["status"] = host_status(h, settings.offline_after)
+    return hosts
+
+
+def _host_or_404(db: Database, host_id: str) -> dict:
+    host = db.get_host(host_id)
+    if not host:
+        raise HTTPException(status_code=404, detail="Host nicht gefunden")
+    return host
+
+
+@router.get("/hosts/{host_id}", tags=["admin"], dependencies=admin)
+def get_host(host_id: str, db: Database = Depends(get_db), settings=Depends(get_settings)):
+    host = _host_or_404(db, host_id)
+    host.pop("token_hash", None)
+    host["status"] = host_status(host, settings.offline_after)
+    host["updates"] = db.query("SELECT name, arch, current_version, new_version, source, security FROM updates "
+                               "WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
+    host["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
+    return host
+
+
+@router.get("/hosts/{host_id}/packages", tags=["admin"], dependencies=admin)
+def get_host_packages(host_id: str, db: Database = Depends(get_db)):
+    _host_or_404(db, host_id)
+    return db.query("SELECT name, arch, version FROM packages WHERE host_id = ? ORDER BY name", (host_id,))
+
+
+@router.get("/hosts/{host_id}/events", tags=["admin"], dependencies=admin)
+def get_host_events(host_id: str, limit: int = 500, db: Database = Depends(get_db)):
+    _host_or_404(db, host_id)
+    return db.query("SELECT ts, name, arch, action, old_version, new_version FROM package_events "
+                    "WHERE host_id = ? ORDER BY id DESC LIMIT ?", (host_id, min(limit, 5000)))
+
+
+class HostPatch(BaseModel):
+    profile: str | None = None
+    tags: str | None = None
+
+
+@router.patch("/hosts/{host_id}", tags=["admin"], dependencies=admin)
+def patch_host(host_id: str, patch: HostPatch, db: Database = Depends(get_db)):
+    _host_or_404(db, host_id)
+    if patch.profile and not db.get_profile(patch.profile):
+        raise HTTPException(status_code=400, detail="Profil existiert nicht")
+    db.update_host_meta(host_id, profile=patch.profile, tags=patch.tags)
+    return {"ok": True}
+
+
+@router.delete("/hosts/{host_id}", tags=["admin"], dependencies=admin)
+def delete_host(host_id: str, db: Database = Depends(get_db)):
+    _host_or_404(db, host_id)
+    db.delete_host(host_id)
+    return {"ok": True}
+
+
+class JobRequest(BaseModel):
+    type: str
+    params: dict[str, Any] = {}
+
+
+@router.post("/hosts/{host_id}/jobs", tags=["admin"])
+def create_job(host_id: str, req: JobRequest, user: str = Depends(require_admin), db: Database = Depends(get_db)):
+    _host_or_404(db, host_id)
+    try:
+        params = validate_job(req.type, req.params)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"job_id": db.create_job(host_id, req.type, params, created_by=user)}
+
+
+class BulkJobRequest(BaseModel):
+    type: str
+    params: dict[str, Any] = {}
+    host_ids: list[str] | None = None
+    target: str | None = None  # all | updates | security | reboot | profile
+    profile: str | None = None
+
+
+@router.post("/jobs/bulk", tags=["admin"])
+def create_bulk_jobs(req: BulkJobRequest, user: str = Depends(require_admin), db: Database = Depends(get_db)):
+    try:
+        params = validate_job(req.type, req.params)
+        if req.host_ids:
+            hosts = [h for h in (db.get_host(i) for i in req.host_ids) if h]
+        elif req.target:
+            hosts = select_hosts(db, req.target, req.profile)
+        else:
+            raise ValueError("host_ids oder target angeben")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    ids = [db.create_job(h["id"], req.type, params, created_by=user) for h in hosts]
+    return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts]}
+
+
+@router.get("/jobs", tags=["admin"], dependencies=admin)
+def list_jobs(host_id: str | None = None, limit: int = 200, db: Database = Depends(get_db)):
+    return db.list_jobs(host_id, min(limit, 1000))
+
+
+@router.get("/jobs/{job_id}", tags=["admin"], dependencies=admin)
+def get_job(job_id: int, db: Database = Depends(get_db)):
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    return job
+
+
+@router.post("/jobs/{job_id}/cancel", tags=["admin"], dependencies=admin)
+def cancel_job(job_id: int, db: Database = Depends(get_db)):
+    if not db.cancel_job(job_id):
+        raise HTTPException(status_code=409, detail="Job ist nicht mehr ausstehend")
+    return {"ok": True}
+
+
+@router.get("/packages", tags=["admin"], dependencies=admin)
+def search_packages(q: str = "", limit: int = 200, db: Database = Depends(get_db)):
+    return db.query(
+        "SELECT name, COUNT(DISTINCT host_id) AS hosts, COUNT(DISTINCT version) AS versions FROM packages "
+        "WHERE name LIKE ? GROUP BY name ORDER BY name LIMIT ?", (f"%{q}%", min(limit, 2000)))
+
+
+@router.get("/packages/{name}", tags=["admin"], dependencies=admin)
+def package_detail(name: str, db: Database = Depends(get_db)):
+    return {
+        "name": name,
+        "installed": db.query(
+            "SELECT h.id AS host_id, h.hostname, h.os_id, h.os_version, p.version, p.arch, "
+            "u.new_version, u.security FROM packages p JOIN hosts h ON h.id = p.host_id "
+            "LEFT JOIN updates u ON u.host_id = p.host_id AND u.name = p.name AND u.arch = p.arch "
+            "WHERE p.name = ? ORDER BY h.hostname", (name,)),
+    }
+
+
+@router.get("/drift", tags=["admin"], dependencies=admin)
+def fleet_drift(os: str | None = None, db: Database = Depends(get_db), settings=Depends(get_settings)):
+    now = int(time.time())
+    hosts = {h["id"]: h for h in db.list_hosts()}
+    return {
+        "hosts": {hid: drift.host_issues(db, h, settings.offline_after, now) for hid, h in hosts.items()},
+        "version_spread": drift.fleet_version_spread(db, only_os=os),
+    }
+
+
+@router.get("/profiles", tags=["admin"], dependencies=admin)
+def list_profiles(db: Database = Depends(get_db)):
+    return db.list_profiles()
+
+
+@router.get("/profiles/{name}", tags=["admin"], dependencies=admin)
+def get_profile(name: str, db: Database = Depends(get_db)):
+    profile = db.get_profile(name)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Profil nicht gefunden")
+    return profile
+
+
+PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+@router.put("/profiles/{name}", tags=["admin"], dependencies=admin)
+def put_profile(name: str, profile: dict[str, Any] = Body(...), db: Database = Depends(get_db)):
+    if not PROFILE_NAME_RE.match(name):
+        raise HTTPException(status_code=400, detail="Ungültiger Profilname")
+    profile["name"] = name
+    db.save_profile(profile)
+    return {"ok": True}
+
+
+@router.delete("/profiles/{name}", tags=["admin"], dependencies=admin)
+def delete_profile(name: str, db: Database = Depends(get_db)):
+    db.delete_profile(name)
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------
+# Prometheus-Metriken
+# --------------------------------------------------------------------------
+
+def _label(v: Any) -> str:
+    return str(v or "").replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+
+
+@router.get("/metrics", tags=["admin"], dependencies=admin, response_class=PlainTextResponse)
+def metrics(request: Request, db: Database = Depends(get_db), settings=Depends(get_settings)):
+    lines = [
+        "# HELP syschecker_host_updates Ausstehende Paketupdates",
+        "# TYPE syschecker_host_updates gauge",
+        "# HELP syschecker_host_security_updates Ausstehende Sicherheitsupdates",
+        "# TYPE syschecker_host_security_updates gauge",
+        "# HELP syschecker_host_reboot_required Neustart erforderlich (1/0)",
+        "# TYPE syschecker_host_reboot_required gauge",
+        "# HELP syschecker_host_last_seen_seconds Unix-Zeit der letzten Meldung",
+        "# TYPE syschecker_host_last_seen_seconds gauge",
+        "# HELP syschecker_host_info Host-Informationen",
+        "# TYPE syschecker_host_info gauge",
+    ]
+    for h in db.list_hosts():
+        base = f'host="{_label(h["hostname"])}",id="{h["id"]}"'
+        lines.append(f'syschecker_host_info{{{base},os="{_label(h["os_pretty"])}",kernel="{_label(h["kernel"])}",'
+                     f'profile="{_label(h["profile"])}"}} 1')
+        lines.append(f"syschecker_host_updates{{{base}}} {h['update_count']}")
+        lines.append(f"syschecker_host_security_updates{{{base}}} {h['security_count']}")
+        lines.append(f"syschecker_host_reboot_required{{{base}}} {h['reboot_required']}")
+        lines.append(f"syschecker_host_last_seen_seconds{{{base}}} {h['last_seen'] or 0}")
+    return "\n".join(lines) + "\n"
