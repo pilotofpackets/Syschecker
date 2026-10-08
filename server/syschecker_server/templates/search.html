@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Suche{% endblock %}
+{% block content %}
+<h1>Suche{% if q %}: <code>{{ q }}</code>{% endif %}</h1>
+{% if q|length < 2 %}<p class="muted">Mindestens 2 Zeichen eingeben (Hostname, IP, MAC, Paket, Konto, Container, Dienst).</p>{% endif %}
+{% for key, label in [('hosts', 'Hosts'), ('ips', 'IP-/MAC-Adressen'), ('packages', 'Pakete'), ('accounts', 'Konten'), ('containers', 'Container'), ('services', 'Dienste')] if res.get(key) %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ label }} ({{ res[key]|length }})</h2>
+  <table>
+  {% for r in res[key] %}
+    {% if key == 'hosts' %}<tr><td><a href="/hosts/{{ r.id }}">{{ r.hostname }}</a></td><td>{{ r.os_pretty or '' }}</td><td class="mono">{{ r.primary_ip or '' }}</td></tr>
+    {% elif key == 'ips' %}<tr><td class="mono">{{ r.address }}/{{ r.prefix }}</td><td><a href="/hosts/{{ r.host_id }}?tab=network">{{ r.hostname }}</a></td><td>{{ r.iface }}</td><td class="mono">{{ r.mac }}</td></tr>
+    {% elif key == 'packages' %}<tr><td><a href="/packages/{{ r.name|urlq }}">{{ r.name }}</a></td><td>{{ r.hosts }} Host(s)</td></tr>
+    {% elif key == 'accounts' %}<tr><td><a href="/accounts?q={{ r.name|urlq }}&filter=all">{{ r.name }}</a></td><td>{{ r.hosts }} Host(s){% if r.admin %} <span class="badge crit">Admin</span>{% endif %}</td></tr>
+    {% elif key == 'containers' %}<tr><td>{{ r.name }}</td><td class="mono">{{ r.image }}</td><td><a href="/hosts/{{ r.host_id }}?tab=containers">{{ r.hostname }}</a></td></tr>
+    {% elif key == 'services' %}<tr><td><a href="/services/{{ r.name|urlq }}">{{ r.name }}</a></td><td>{{ r.hosts }} Host(s)</td></tr>{% endif %}
+  {% endfor %}
+  </table>
+</div>
+{% endfor %}
+{% if q|length >= 2 and not (res.values()|select|list) %}<p class="muted">Nichts gefunden.</p>{% endif %}
+{% endblock %}

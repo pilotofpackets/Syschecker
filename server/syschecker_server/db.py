@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -174,6 +176,88 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications(status);
 
+CREATE TABLE IF NOT EXISTS services (
+    host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    enabled     TEXT,      -- enabled | disabled | static | masked | indirect | ...
+    preset      TEXT,
+    active      TEXT,      -- active | inactive | failed | activating
+    sub         TEXT,      -- running | exited | dead | failed
+    description TEXT,
+    PRIMARY KEY (host_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS host_users (
+    host_id   TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    name      TEXT NOT NULL,
+    uid       INTEGER,
+    gid       INTEGER,
+    home      TEXT,
+    shell     TEXT,
+    groups    TEXT NOT NULL DEFAULT '',
+    system    INTEGER NOT NULL DEFAULT 0,
+    login     INTEGER NOT NULL DEFAULT 0,
+    admin     INTEGER NOT NULL DEFAULT 0,
+    password  TEXT,        -- set | locked | empty | unknown (nie der Hash)
+    ssh_keys  TEXT NOT NULL DEFAULT '[]',
+    key_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (host_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_host_users_name ON host_users(name);
+
+CREATE TABLE IF NOT EXISTS ip_addresses (
+    host_id  TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    iface    TEXT NOT NULL,
+    family   TEXT NOT NULL,
+    address  TEXT NOT NULL,
+    prefix   INTEGER,
+    network  TEXT,         -- Subnetz in CIDR-Schreibweise
+    mac      TEXT,
+    scope    TEXT,
+    dynamic  INTEGER NOT NULL DEFAULT 0,
+    virtual  INTEGER NOT NULL DEFAULT 0,  -- Docker-/libvirt-Bridges u. ä. (nicht für Duplikatprüfung)
+    PRIMARY KEY (host_id, iface, address)
+);
+CREATE INDEX IF NOT EXISTS idx_ip_address ON ip_addresses(address);
+
+CREATE TABLE IF NOT EXISTS listening_ports (
+    host_id  TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    proto    TEXT NOT NULL,
+    address  TEXT NOT NULL,
+    port     INTEGER NOT NULL,
+    process  TEXT,
+    loopback INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (host_id, proto, address, port)
+);
+
+CREATE TABLE IF NOT EXISTS inventory_events (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id   TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    ts        INTEGER NOT NULL,
+    kind      TEXT NOT NULL,   -- user | admin | service | ip | port
+    name      TEXT NOT NULL,
+    action    TEXT NOT NULL,   -- added | removed | changed
+    old_value TEXT,
+    new_value TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_inv_events_host ON inventory_events(host_id, ts);
+
+CREATE TABLE IF NOT EXISTS categories (
+    name       TEXT PRIMARY KEY,
+    description TEXT NOT NULL DEFAULT '',
+    patterns   TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 100
+);
+
+CREATE TABLE IF NOT EXISTS host_software (
+    host_id  TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    version  TEXT,
+    source   TEXT NOT NULL,   -- package | container:<name>
+    PRIMARY KEY (host_id, category, name, source)
+);
+
 -- Vorab registrierte Maschinen (MAC -> Hostname/Profil) für Zero-Touch.
 CREATE TABLE IF NOT EXISTS machines (
     mac        TEXT PRIMARY KEY,
@@ -210,6 +294,22 @@ ROLE_LEVEL = {"viewer": 1, "operator": 2, "admin": 3}
 
 def has_role(role: str | None, required: str) -> bool:
     return ROLE_LEVEL.get(role or "", 0) >= ROLE_LEVEL[required]
+
+
+# Schnittstellen, deren Adressen auf vielen Hosts gleich sind (Docker, libvirt, …)
+VIRTUAL_IFACE_RE = re.compile(r"^(docker\d*|br-[0-9a-f]+|veth.*|virbr\d*|cni\d*|flannel.*|cali.*|podman\d*|"
+                              r"lxcbr\d*|lxdbr\d*|incusbr\d*|vnet\d*|kube-.*|tailscale\d*|zt.*)$")
+
+PROFILE_TEXT_FIELDS = ("description", "os_id", "os_version", "kernel_pattern", "required_packages",
+                       "forbidden_packages", "required_containers", "required_users", "forbidden_users",
+                       "allowed_admins", "required_services", "forbidden_services", "expected_dns")
+
+
+def subnet_of(address: str, prefix) -> str:
+    try:
+        return str(ipaddress.ip_interface(f"{address}/{int(prefix)}").network)
+    except (ValueError, TypeError):
+        return ""
 
 
 def container_problem(c: dict) -> str:
@@ -249,6 +349,18 @@ class Database:
         ("hosts", "container_updates", "INTEGER NOT NULL DEFAULT 0"),
         ("profiles", "required_containers", "TEXT NOT NULL DEFAULT ''"),
         ("hosts", "offline_notified", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "added_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "user_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "admin_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "service_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("packages", "manual", "INTEGER"),
+        ("packages", "added", "INTEGER NOT NULL DEFAULT 0"),
+        ("profiles", "required_users", "TEXT NOT NULL DEFAULT ''"),
+        ("profiles", "forbidden_users", "TEXT NOT NULL DEFAULT ''"),
+        ("profiles", "allowed_admins", "TEXT NOT NULL DEFAULT ''"),
+        ("profiles", "required_services", "TEXT NOT NULL DEFAULT ''"),
+        ("profiles", "forbidden_services", "TEXT NOT NULL DEFAULT ''"),
+        ("profiles", "expected_dns", "TEXT NOT NULL DEFAULT ''"),
     ]
 
     def _migrate(self) -> None:
@@ -321,6 +433,7 @@ class Database:
         return self.query("SELECT id, hostname, fqdn, profile, tags, os_id, os_version, os_pretty, kernel, arch, "
                           "pkg_manager, agent_version, primary_ip, uptime_seconds, reboot_required, package_count, "
                           "update_count, security_count, container_count, container_problems, container_updates, "
+                          "added_count, user_count, admin_count, service_count, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
@@ -351,6 +464,10 @@ class Database:
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
             "held_packages", "boot_time", "collected_at")}
         facts["os"] = os_info
+        net = report.get("net") if isinstance(report.get("net"), dict) else None
+        if net:
+            facts["net"] = {"interfaces": net.get("interfaces") or [], "routes": net.get("routes") or [],
+                            "dns": net.get("dns") or {}}
         docker = report.get("docker")
         containers = []
         if isinstance(docker, dict):
@@ -372,6 +489,8 @@ class Database:
             old = {(r["name"], r["arch"]): r["version"] for r in
                    c.execute("SELECT name, arch, version FROM packages WHERE host_id = ?", (host_id,))}
             new = {(p["name"], p.get("arch", "")): p["version"] for p in packages if p.get("name")}
+            pkg_flags = {(p["name"], p.get("arch", "")): (p.get("manual"), 1 if p.get("added") else 0)
+                         for p in packages if p.get("name")}
             had_inventory = c.execute("SELECT last_report FROM hosts WHERE id = ?",
                                       (host_id,)).fetchone()["last_report"] is not None
 
@@ -392,8 +511,14 @@ class Database:
                               "VALUES(?, ?, ?, ?, ?, ?, ?)", events)
 
             c.execute("DELETE FROM packages WHERE host_id = ?", (host_id,))
-            c.executemany("INSERT OR REPLACE INTO packages(host_id, name, arch, version) VALUES(?, ?, ?, ?)",
-                          [(host_id, k[0], k[1], v) for k, v in new.items()])
+            c.executemany("INSERT OR REPLACE INTO packages(host_id, name, arch, version, manual, added) "
+                          "VALUES(?, ?, ?, ?, ?, ?)",
+                          [(host_id, k[0], k[1], v,
+                            None if pkg_flags[k][0] is None else (1 if pkg_flags[k][0] else 0), pkg_flags[k][1])
+                           for k, v in new.items()])
+            c.execute("UPDATE hosts SET added_count = ? WHERE id = ?",
+                      (sum(1 for f in pkg_flags.values() if f[1]), host_id))
+            self._store_inventory(c, host_id, report, ts, prev["last_report"] is not None, changes)
             c.execute("DELETE FROM updates WHERE host_id = ?", (host_id,))
             c.executemany(
                 "INSERT OR REPLACE INTO updates(host_id, name, arch, current_version, new_version, source, security) "
@@ -451,6 +576,110 @@ class Database:
             # Historie auf ~90 Tage begrenzen
             c.execute("DELETE FROM report_history WHERE host_id = ? AND ts < ?", (host_id, ts - 90 * 86400))
         return changes
+
+    def _store_inventory(self, c: sqlite3.Connection, host_id: str, report: dict, ts: int, track: bool,
+                         changes: dict) -> None:
+        """Dienste, Konten, IP-Adressen und offene Ports speichern und Änderungen protokollieren."""
+        events: list[tuple] = []
+
+        def diff(kind: str, old: dict, new: dict, describe=lambda v: v):
+            for key in new.keys() - old.keys():
+                events.append((host_id, ts, kind, key, "added", None, describe(new[key])))
+            for key in old.keys() - new.keys():
+                events.append((host_id, ts, kind, key, "removed", describe(old[key]), None))
+            for key in new.keys() & old.keys():
+                if old[key] != new[key]:
+                    events.append((host_id, ts, kind, key, "changed", describe(old[key]), describe(new[key])))
+
+        if isinstance(report.get("services"), list):
+            svcs = [x for x in report["services"] if isinstance(x, dict) and x.get("name")]
+            old = {r["name"]: r["enabled"] for r in c.execute(
+                "SELECT name, enabled FROM services WHERE host_id = ?", (host_id,))}
+            c.execute("DELETE FROM services WHERE host_id = ?", (host_id,))
+            c.executemany("INSERT OR REPLACE INTO services(host_id, name, enabled, preset, active, sub, description) "
+                          "VALUES(?, ?, ?, ?, ?, ?, ?)",
+                          [(host_id, x["name"], x.get("enabled"), x.get("preset"), x.get("active"), x.get("sub"),
+                            (x.get("description") or "")[:300]) for x in svcs])
+            c.execute("UPDATE hosts SET service_count = ? WHERE id = ?", (len(svcs), host_id))
+            # nur Aktivierung protokollieren (Laufzustand schwankt zu stark)
+            if track:
+                diff("service", {k: v for k, v in old.items() if v in ("enabled", "masked")},
+                     {x["name"]: x.get("enabled") for x in svcs if x.get("enabled") in ("enabled", "masked")})
+
+        if isinstance(report.get("users"), list):
+            users = [u for u in report["users"] if isinstance(u, dict) and u.get("name")]
+            old_rows = {r["name"]: dict(r) for r in c.execute(
+                "SELECT name, uid, admin, password, ssh_keys FROM host_users WHERE host_id = ?", (host_id,))}
+            c.execute("DELETE FROM host_users WHERE host_id = ?", (host_id,))
+            c.executemany(
+                "INSERT OR REPLACE INTO host_users(host_id, name, uid, gid, home, shell, groups, system, login, admin, "
+                "password, ssh_keys, key_count) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(host_id, u["name"], u.get("uid"), u.get("gid"), u.get("home"), u.get("shell"),
+                  ",".join(u.get("groups") or []), 1 if u.get("system") else 0, 1 if u.get("login") else 0,
+                  1 if u.get("admin") else 0, u.get("password") or "unknown", json.dumps(u.get("ssh_keys") or []),
+                  len(u.get("ssh_keys") or [])) for u in users])
+            c.execute("UPDATE hosts SET user_count = ?, admin_count = ? WHERE id = ?",
+                      (sum(1 for u in users if u.get("login") and not u.get("system")),
+                       sum(1 for u in users if u.get("admin")), host_id))
+            if track:
+                diff("user", {k: f"uid {v['uid']}" for k, v in old_rows.items()},
+                     {u["name"]: f"uid {u.get('uid')}" for u in users})
+                diff("admin", {k: "admin" for k, v in old_rows.items() if v["admin"]},
+                     {u["name"]: "admin" for u in users if u.get("admin")})
+                diff("ssh_key", {f"{k}:{key['fingerprint']}": key.get("comment", "") for k, v in old_rows.items()
+                                 for key in json.loads(v["ssh_keys"] or "[]")},
+                     {f"{u['name']}:{key['fingerprint']}": key.get("comment", "") for u in users
+                      for key in u.get("ssh_keys") or []})
+                for name, ev in ((e[3], e) for e in list(events) if e[2] == "admin" and e[4] == "added"):
+                    changes["events"].append({"kind": "admin_added", "user": name})
+                for e in events:
+                    if e[2] == "user" and e[4] in ("added", "removed"):
+                        changes["events"].append({"kind": "user_" + e[4], "user": e[3]})
+                    if e[2] == "ssh_key" and e[4] == "added":
+                        changes["events"].append({"kind": "ssh_key_added", "user": e[3].split(":", 1)[0],
+                                                  "comment": e[6] or ""})
+
+        net = report.get("net") if isinstance(report.get("net"), dict) else None
+        if net is not None:
+            old_ips = {f"{r['iface']} {r['address']}": f"/{r['prefix']}" for r in c.execute(
+                "SELECT iface, address, prefix FROM ip_addresses WHERE host_id = ?", (host_id,))}
+            rows = []
+            for iface in net.get("interfaces") or []:
+                if not isinstance(iface, dict) or iface.get("name") == "lo":
+                    continue
+                for a in iface.get("addresses") or []:
+                    if not a.get("address") or a.get("scope") == "host":
+                        continue
+                    rows.append((host_id, iface["name"], a.get("family") or "", a["address"], a.get("prefix"),
+                                 subnet_of(a["address"], a.get("prefix")), iface.get("mac") or "",
+                                 a.get("scope") or "", 1 if a.get("dynamic") else 0,
+                                 1 if VIRTUAL_IFACE_RE.match(iface["name"]) else 0))
+            c.execute("DELETE FROM ip_addresses WHERE host_id = ?", (host_id,))
+            c.executemany("INSERT OR REPLACE INTO ip_addresses(host_id, iface, family, address, prefix, network, mac, "
+                          "scope, dynamic, virtual) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            ports = [p for p in net.get("listening") or [] if isinstance(p, dict) and p.get("port") is not None]
+            old_ports = {f"{r['proto']} {r['address']}:{r['port']}": r["process"] or "" for r in c.execute(
+                "SELECT proto, address, port, process FROM listening_ports WHERE host_id = ? AND loopback = 0",
+                (host_id,))}
+            c.execute("DELETE FROM listening_ports WHERE host_id = ?", (host_id,))
+            c.executemany("INSERT OR REPLACE INTO listening_ports(host_id, proto, address, port, process, loopback) "
+                          "VALUES(?, ?, ?, ?, ?, ?)",
+                          [(host_id, p.get("proto"), p.get("address"), int(p["port"]), p.get("process") or "",
+                            1 if p.get("loopback") else 0) for p in ports])
+            if track:
+                diff("ip", old_ips, {f"{r[1]} {r[3]}": f"/{r[4]}" for r in rows if not r[9]})
+                new_ports = {f"{p.get('proto')} {p.get('address')}:{p['port']}": p.get("process") or ""
+                             for p in ports if not p.get("loopback")}
+                before = len(events)
+                diff("port", {k: "" for k in old_ports}, {k: "" for k in new_ports})
+                for e in events[before:]:
+                    if e[4] == "added":
+                        changes["events"].append({"kind": "port_opened", "port": e[3],
+                                                  "process": new_ports.get(e[3], "")})
+
+        if events:
+            c.executemany("INSERT INTO inventory_events(host_id, ts, kind, name, action, old_value, new_value) "
+                          "VALUES(?, ?, ?, ?, ?, ?, ?)", events)
 
     # -- Jobs --------------------------------------------------------------
 
@@ -518,28 +747,13 @@ class Database:
         return row
 
     def save_profile(self, profile: dict) -> None:
-        self.execute(
-            "INSERT INTO profiles(name, description, os_id, os_version, kernel_pattern, required_packages, "
-            "forbidden_packages, required_containers, install_json, updated_at) VALUES(:name, :description, :os_id, "
-            ":os_version, :kernel_pattern, :required_packages, :forbidden_packages, :required_containers, "
-            ":install_json, :updated_at) "
-            "ON CONFLICT(name) DO UPDATE SET description = excluded.description, os_id = excluded.os_id, "
-            "os_version = excluded.os_version, kernel_pattern = excluded.kernel_pattern, "
-            "required_packages = excluded.required_packages, forbidden_packages = excluded.forbidden_packages, "
-            "required_containers = excluded.required_containers, "
-            "install_json = excluded.install_json, updated_at = excluded.updated_at",
-            {
-                "name": profile["name"],
-                "description": profile.get("description", ""),
-                "os_id": profile.get("os_id", "ubuntu"),
-                "os_version": profile.get("os_version", ""),
-                "kernel_pattern": profile.get("kernel_pattern", ""),
-                "required_packages": profile.get("required_packages", ""),
-                "forbidden_packages": profile.get("forbidden_packages", ""),
-                "required_containers": profile.get("required_containers", ""),
-                "install_json": json.dumps(profile.get("install") or {}),
-                "updated_at": now(),
-            })
+        fields = ["name", *PROFILE_TEXT_FIELDS, "install_json", "updated_at"]
+        values = {f: (profile.get(f) or ("ubuntu" if f == "os_id" else "")) for f in PROFILE_TEXT_FIELDS}
+        values.update(name=profile["name"], install_json=json.dumps(profile.get("install") or {}),
+                      updated_at=now())
+        updates = ", ".join(f"{f} = excluded.{f}" for f in fields if f != "name")
+        self.execute(f"INSERT INTO profiles({', '.join(fields)}) VALUES({', '.join(':' + f for f in fields)}) "
+                     f"ON CONFLICT(name) DO UPDATE SET {updates}", values)
 
     def delete_profile(self, name: str) -> None:
         self.execute("DELETE FROM profiles WHERE name = ?", (name,))

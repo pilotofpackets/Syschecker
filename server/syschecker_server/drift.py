@@ -10,7 +10,12 @@ from . import versions
 from .db import Database
 
 # Abweichungen vom Profil (im Gegensatz zu Betriebszuständen wie Updates/Neustart)
-DRIFT_KINDS = ("missing", "forbidden", "version", "os", "kernel", "profile", "container")
+DRIFT_KINDS = ("missing", "forbidden", "version", "os", "kernel", "profile", "container", "user", "admin",
+               "service", "dns")
+
+
+def lines_of(text: str | None) -> list[str]:
+    return [x for x in (line.split("#", 1)[0].strip() for line in (text or "").splitlines()) if x]
 
 REQ_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9+._:-]*)\s*(?:(==|=|>=|<=|>|<|!=)\s*(\S+))?\s*$")
 
@@ -85,6 +90,53 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
                 issues.append({"kind": "container", "severity": "critical", "container": name,
                                "message": f"Container {name} läuft nicht ({ct['state']})"})
 
+    accounts = None
+    if profile.get("required_users") or profile.get("forbidden_users") or profile.get("allowed_admins"):
+        accounts = {r["name"]: r for r in db.query("SELECT name, admin, system FROM host_users WHERE host_id = ?",
+                                                   (host["id"],))}
+    if accounts:
+        for name in lines_of(profile.get("required_users")):
+            if name not in accounts:
+                issues.append({"kind": "user", "severity": "critical", "message": f"Benutzerkonto {name} fehlt"})
+        for name in lines_of(profile.get("forbidden_users")):
+            if name in accounts:
+                issues.append({"kind": "user", "severity": "critical",
+                               "message": f"Unerwünschtes Benutzerkonto {name} vorhanden"})
+        allowed = set(lines_of(profile.get("allowed_admins")))
+        if allowed:
+            for name, row in sorted(accounts.items()):
+                if row["admin"] and name != "root" and name not in allowed:
+                    issues.append({"kind": "admin", "severity": "critical",
+                                   "message": f"{name} hat Admin-Rechte, ist aber nicht freigegeben"})
+
+    if profile.get("required_services") or profile.get("forbidden_services"):
+        svcs = {r["name"]: r for r in db.query("SELECT name, enabled, active FROM services WHERE host_id = ?",
+                                               (host["id"],))}
+        if svcs:  # nur prüfen, wenn der Agent Dienste meldet
+            for name in lines_of(profile.get("required_services")):
+                sv = svcs.get(name)
+                if not sv:
+                    issues.append({"kind": "service", "severity": "critical", "message": f"Dienst {name} fehlt"})
+                elif sv["active"] != "active":
+                    issues.append({"kind": "service", "severity": "critical",
+                                   "message": f"Dienst {name} läuft nicht ({sv['active']})"})
+                elif sv["enabled"] not in ("enabled", "static", "alias", "indirect", "generated"):
+                    issues.append({"kind": "service", "severity": "warning",
+                                   "message": f"Dienst {name} startet nicht automatisch ({sv['enabled']})"})
+            for name in lines_of(profile.get("forbidden_services")):
+                sv = svcs.get(name)
+                if sv and (sv["active"] == "active" or sv["enabled"] == "enabled"):
+                    issues.append({"kind": "service", "severity": "critical",
+                                   "message": f"Unerwünschter Dienst {name} ist aktiv/aktiviert"})
+
+    expected_dns = lines_of(profile.get("expected_dns"))
+    facts = host["facts"] if "facts" in host else ((db.get_host(host["id"]) or {}).get("facts") or {}) \
+        if expected_dns else {}
+    dns = (facts.get("net") or {}).get("dns") or {}
+    if expected_dns and dns.get("servers") is not None and dns.get("servers") != expected_dns:
+        issues.append({"kind": "dns", "severity": "warning",
+                       "message": f"DNS-Server {', '.join(dns.get('servers') or ['–'])} statt {', '.join(expected_dns)}"})
+
     for name, _, _ in parse_requirements(profile.get("forbidden_packages", "")):
         if name in installed:
             issues.append({"kind": "forbidden", "severity": "critical", "package": name,
@@ -99,6 +151,25 @@ def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[
         issues.append({"kind": "offline", "severity": "critical", "message": "Host meldet sich nicht"})
     if host.get("reboot_required"):
         issues.append({"kind": "reboot", "severity": "warning", "message": "Neustart erforderlich"})
+    for u in db.query("SELECT name, password, login, system, key_count FROM host_users WHERE host_id = ?",
+                      (host["id"],)):
+        if u["password"] == "empty" and u["login"]:
+            issues.append({"kind": "account", "severity": "critical",
+                           "message": f"Konto {u['name']} hat ein leeres Passwort"})
+        if u["system"] and u["key_count"] and u["name"] != "root":
+            issues.append({"kind": "account", "severity": "warning",
+                           "message": f"Systemkonto {u['name']} hat {u['key_count']} SSH-Key(s)"})
+    for d in db.query(
+            "SELECT a.address, GROUP_CONCAT(h.hostname, ', ') AS others FROM ip_addresses a "
+            "JOIN ip_addresses b ON b.address = a.address AND b.host_id != a.host_id AND b.virtual = 0 "
+            "AND b.scope = 'global' JOIN hosts h ON h.id = b.host_id "
+            "WHERE a.host_id = ? AND a.virtual = 0 AND a.scope = 'global' GROUP BY a.address", (host["id"],)):
+        issues.append({"kind": "duplicate_ip", "severity": "critical",
+                       "message": f"IP-Adresse {d['address']} wird auch von {d['others']} verwendet"})
+    failed = db.one("SELECT COUNT(*) AS n FROM services WHERE host_id = ? AND active = 'failed'", (host["id"],))["n"]
+    if failed:
+        issues.append({"kind": "service_failed", "severity": "warning",
+                       "message": f"{failed} fehlgeschlagene(r) Dienst(e)"})
     if host.get("container_problems"):
         issues.append({"kind": "container_problem", "severity": "critical",
                        "message": f"{host['container_problems']} Container mit Problemen"})

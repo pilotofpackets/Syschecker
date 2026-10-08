@@ -10,9 +10,9 @@
   {% endif %}</div>
 </div>
 
-{% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container'])|list %}
+{% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container', 'user', 'admin', 'service', 'dns'])|list %}
 <div class="tabs">
-  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('jobs', 'Jobs')] %}
+  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('jobs', 'Jobs')] %}
   <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
   {% endfor %}
 </div>
@@ -154,6 +154,9 @@
     {% endif %}
   </div>
 
+{% elif tab in ('software', 'services', 'accounts', 'network') %}
+  {% include "_host_inventory.html" %}
+
 {% elif tab == 'packages' %}
   <div class="panel">
     <form method="get" class="form-row"><input type="hidden" name="tab" value="packages"><input name="q" value="{{ q }}" placeholder="Paket suchen …"><button type="submit">Suchen</button></form>
@@ -175,6 +178,20 @@
       {% endfor %}
     </table>
     {% else %}<p class="muted">Noch keine Paketänderungen seit der ersten Meldung.</p>{% endif %}
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Konten, Dienste, Netzwerk</h2>
+    {% if inv_events %}
+    <table>
+      <tr><th>Zeit</th><th>Bereich</th><th>Aktion</th><th>Name</th><th>Alt</th><th>Neu</th></tr>
+      {% for e in inv_events %}
+      <tr><td>{{ e.ts|dt }}</td>
+        <td>{{ {'user': 'Konto', 'admin': 'Admin-Rechte', 'ssh_key': 'SSH-Key', 'service': 'Dienst', 'ip': 'IP-Adresse', 'port': 'Port'}.get(e.kind, e.kind) }}</td>
+        <td><span class="badge {{ 'ok' if e.action == 'added' else 'crit' if e.action == 'removed' else 'warn' }}">{{ {'added': 'neu', 'removed': 'entfernt', 'changed': 'geändert'}.get(e.action, e.action) }}</span></td>
+        <td class="mono">{{ e.name }}</td><td class="mono">{{ e.old_value or '' }}</td><td class="mono">{{ e.new_value or '' }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">Noch keine Änderungen erfasst (ab Agent 0.3.0).</p>{% endif %}
   </div>
 
 {% elif tab == 'history' %}

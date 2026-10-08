@@ -201,6 +201,10 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if tab == "changes":
         ctx["events"] = db.query("SELECT * FROM package_events WHERE host_id = ? ORDER BY id DESC LIMIT 1000",
                                  (host_id,))
+        ctx["inv_events"] = db.query("SELECT * FROM inventory_events WHERE host_id = ? ORDER BY id DESC LIMIT 1000",
+                                     (host_id,))
+    from .web_inventory import host_inventory_context  # spät importieren (zirkulärer Import)
+    ctx.update(host_inventory_context(db, host, tab))
     if tab == "history":
         ctx["history"] = db.query("SELECT * FROM report_history WHERE host_id = ? ORDER BY ts DESC LIMIT 500",
                                   (host_id,))
@@ -326,8 +330,9 @@ def drift_view(request: Request, os: str = "", user: str = Depends(require_web_u
             host_issues.append((h, issues))
     os_list = sorted({f"{h['os_id']} {h['os_version']}" for h in hosts if h["os_id"]})
     spread = drift.fleet_version_spread(db, only_os=os or None)
+    from .web_inventory import fleet_service_deviations
     return render(request, "drift.html", host_issues=host_issues, spread=spread[:500], spread_total=len(spread),
-                  os_list=os_list, os=os)
+                  os_list=os_list, os=os, service_dev=fleet_service_deviations(db))
 
 
 # --------------------------------------------------------------------------
@@ -391,7 +396,9 @@ def profile_edit(request: Request, name: str, user: str = Depends(require_web_us
 def profile_save(request: Request, name: str, new_name: str = Form(""), description: str = Form(""),
                  os_id: str = Form("ubuntu"), os_version: str = Form(""), kernel_pattern: str = Form(""),
                  required_packages: str = Form(""), forbidden_packages: str = Form(""),
-                 required_containers: str = Form(""), locale: str = Form(""),
+                 required_containers: str = Form(""), required_users: str = Form(""),
+                 forbidden_users: str = Form(""), allowed_admins: str = Form(""), required_services: str = Form(""),
+                 forbidden_services: str = Form(""), expected_dns: str = Form(""), locale: str = Form(""),
                  keyboard: str = Form(""), timezone: str = Form(""), username: str = Form(""),
                  password: str = Form(""), ssh_keys: str = Form(""), storage_layout: str = Form("lvm"),
                  hostname_prefix: str = Form(""), extra_packages: str = Form(""), iso_url: str = Form(""),
@@ -427,7 +434,10 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
     db.save_profile({"name": target, "description": description.strip(), "os_id": os_id.strip(),
                      "os_version": os_version.strip(), "kernel_pattern": kernel_pattern.strip(),
                      "required_packages": required_packages, "forbidden_packages": forbidden_packages,
-                     "required_containers": required_containers, "install": install})
+                     "required_containers": required_containers, "required_users": required_users,
+                     "forbidden_users": forbidden_users, "allowed_admins": allowed_admins,
+                     "required_services": required_services, "forbidden_services": forbidden_services,
+                     "expected_dns": expected_dns, "install": install})
     db.audit(user, "profile.save", target)
     return redirect(f"/profiles/{target}", msg="Profil gespeichert")
 

@@ -13,8 +13,11 @@
   {% set path = request.url.path %}
   <nav>
     <a href="/" class="{{ 'active' if path == '/' or path.startswith('/hosts') }}">Hosts</a>
+    <a href="/software" class="{{ 'active' if path.startswith('/software') }}">Software</a>
     <a href="/packages" class="{{ 'active' if path.startswith('/packages') }}">Pakete</a>
     <a href="/containers" class="{{ 'active' if path.startswith('/containers') }}">Container</a>
+    <a href="/accounts" class="{{ 'active' if path.startswith('/accounts') }}">Konten</a>
+    <a href="/network" class="{{ 'active' if path.startswith('/network') }}">Netzwerk</a>
     <a href="/kernels" class="{{ 'active' if path.startswith('/kernels') }}">Kernel</a>
     <a href="/drift" class="{{ 'active' if path.startswith('/drift') }}">Abweichungen</a>
     <a href="/jobs" class="{{ 'active' if path.startswith('/jobs') }}">Jobs</a>
@@ -23,6 +26,7 @@
     {% if can('admin') %}<a href="/users" class="{{ 'active' if path.startswith('/users') }}">Benutzer</a>
     <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}">Benachrichtigungen</a>{% endif %}
   </nav>
+  <form method="get" action="/search" style="margin:0"><input type="search" name="q" placeholder="Suche: Host, IP, MAC, Paket, Konto …" style="width:220px" value="{{ request.query_params.get('q', '') if path == '/search' else '' }}"></form>
   <a href="/account" class="muted" style="font-size:13px">{{ user.username }} · {{ ROLES[user.role] }}</a>
   <form method="post" action="/logout"><button class="secondary small" type="submit">Abmelden</button></form>
 </header>

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Netzwerk{% endblock %}
+{% block content %}
+<h1>Netzwerk</h1>
+{% if duplicates %}<div class="flash error">Doppelt vergebene IP-Adressen: {{ duplicates|join(', ') }}</div>{% endif %}
+<div class="panel">
+  <form method="get" class="form-row">
+    <label>Suche (IP, MAC, Host, Subnetz)<input name="q" value="{{ q }}" placeholder="10.0.0."></label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="show_virtual" value="1" {{ 'checked' if show_virtual }}> auch Docker-/VM-Bridges und Link-Local</label>
+    <button type="submit">Anzeigen</button>
+  </form>
+</div>
+{% for s in subnets %}
+<div class="panel">
+  <div class="toolbar"><h2 style="margin:0" class="mono">{{ s.network }}</h2>
+    <span class="muted">{{ s.used }} Adresse(n) belegt{% if s.size %} von {{ s.size }}{% endif %}</span></div>
+  <table>
+    <tr><th>Adresse</th><th>Host</th><th>Schnittstelle</th><th>MAC</th><th></th></tr>
+    {% for a in s.members %}
+    <tr><td class="mono"><strong>{{ a.address }}</strong>/{{ a.prefix }}</td><td><a href="/hosts/{{ a.host_id }}?tab=network">{{ a.hostname }}</a></td>
+      <td>{{ a.iface }}</td><td class="mono">{{ a.mac }}</td>
+      <td>{% if a.duplicate %}<span class="badge crit">doppelt</span>{% endif %}{% if a.dynamic %}<span class="badge">DHCP</span>{% endif %}{% if a.virtual %}<span class="badge">virtuell</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}<div class="panel muted">Keine Adressen gefunden (Agent ab 0.3.0).</div>{% endfor %}
+<div class="cols">
+  <div class="panel">
+    <h2 style="margin-top:0">DNS-Konfiguration</h2>
+    <table>{% for key, hosts in dns_groups %}<tr><td class="mono">{{ key }}</td><td>{% for h in hosts %}<a href="/hosts/{{ h.id }}?tab=network">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endfor %}</table>
+    <h2>Default-Gateways</h2>
+    <table>{% for key, hosts in gateways %}<tr><td class="mono">{{ key }}</td><td>{% for h in hosts %}<a href="/hosts/{{ h.id }}?tab=network">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endfor %}</table>
+    <h2>Schnittstellentypen</h2>
+    <p>{% for k, n in nic_types.most_common() %}<span class="badge">{{ k }} × {{ n }}</span> {% endfor %}</p>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Offene Ports (ohne nur-lokal)</h2>
+    <table>
+      <tr><th class="num">Port</th><th>Protokoll</th><th class="num">Hosts</th><th>Prozesse</th></tr>
+      {% for p in ports %}<tr><td class="num"><strong>{{ p.port }}</strong></td><td>{{ p.proto }}</td><td class="num">{{ p.hosts }}</td><td class="muted">{{ (p.processes or '').replace(',', ', ') }}</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}

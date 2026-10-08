@@ -29,10 +29,15 @@ EVENTS = {
     "container_recovered": ("Container wieder in Ordnung", True),
     "container_update": ("Container-Image-Update verfügbar", False),
     "new_host": ("Neuer Host registriert", True),
+    "admin_added": ("Konto erhält Admin-Rechte", True),
+    "user_change": ("Benutzerkonto angelegt/gelöscht", True),
+    "ssh_key": ("Neuer SSH-Key hinterlegt", True),
+    "port_opened": ("Neuer offener Netzwerk-Port", False),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
-            "new_host": "info"}
+            "new_host": "info", "admin_added": "critical", "user_change": "warning", "ssh_key": "warning",
+            "port_opened": "warning"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
@@ -151,6 +156,16 @@ class Notifier:
                           f"Image: {e.get('image') or '?'}", host)
             elif kind == "container_recovered":
                 self.emit("container_recovered", f"{name}: Container {e['container']} läuft wieder", "", host)
+            elif kind == "admin_added":
+                self.emit("admin_added", f"{name}: Konto {e['user']} hat jetzt Admin-Rechte", "", host)
+            elif kind in ("user_added", "user_removed"):
+                verb = "angelegt" if kind == "user_added" else "gelöscht"
+                self.emit("user_change", f"{name}: Benutzerkonto {e['user']} {verb}", "", host)
+            elif kind == "ssh_key_added":
+                self.emit("ssh_key", f"{name}: neuer SSH-Key für {e['user']}", e.get("comment") or "", host)
+            elif kind == "port_opened":
+                self.emit("port_opened", f"{name}: neuer offener Port {e['port']}",
+                          f"Prozess: {e.get('process') or '?'}", host)
             elif kind == "container_update":
                 self.emit("container_update", f"{name}: Update für Container {e['container']} verfügbar",
                           f"Image: {e.get('image') or '?'}", host)

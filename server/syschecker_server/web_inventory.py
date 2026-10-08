@@ -1,0 +1,293 @@
+"""Web-Oberfläche für das erweiterte Inventar: Software-Kategorien, Konten, Netzwerk, Dienste, Suche."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+from collections import Counter, defaultdict
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+from . import categories as cats
+from .db import Database
+from .deps import get_db, require_web_user, web_role
+from .web import redirect, render
+
+router = APIRouter(include_in_schema=False)
+
+
+# --------------------------------------------------------------------------
+# Hilfsfunktionen (auch von web.host_detail genutzt)
+# --------------------------------------------------------------------------
+
+def peer_hosts(db: Database, host: dict) -> list[str]:
+    """Vergleichsgruppe: Hosts mit gleichem Profil, sonst gleicher OS-Version."""
+    if host.get("profile"):
+        rows = db.query("SELECT id FROM hosts WHERE profile = ? AND id != ?", (host["profile"], host["id"]))
+    else:
+        rows = db.query("SELECT id FROM hosts WHERE os_id IS ? AND os_version IS ? AND id != ?",
+                        (host.get("os_id"), host.get("os_version"), host["id"]))
+    return [r["id"] for r in rows]
+
+
+def service_comparison(db: Database, host: dict) -> dict:
+    """Aktivierte Dienste dieses Hosts im Vergleich zur Vergleichsgruppe."""
+    peers = peer_hosts(db, host)
+    mine = {r["name"] for r in db.query("SELECT name FROM services WHERE host_id = ? AND enabled = 'enabled'",
+                                        (host["id"],))}
+    if len(peers) < 2:
+        return {"peers": len(peers), "only_here": [], "missing_here": []}
+    marks = ",".join("?" * len(peers))
+    counts = Counter(r["name"] for r in db.query(
+        f"SELECT name FROM services WHERE enabled = 'enabled' AND host_id IN ({marks})", tuple(peers)))
+    half = len(peers) / 2
+    return {
+        "peers": len(peers),
+        "only_here": sorted(n for n in mine if counts.get(n, 0) < half),
+        "missing_here": sorted(n for n, c in counts.items() if c > half and n not in mine),
+    }
+
+
+def fleet_service_deviations(db: Database) -> list[dict]:
+    """Dienste, die innerhalb einer Vergleichsgruppe nur auf einer Minderheit aktiviert sind."""
+    hosts = db.query("SELECT id, hostname, profile, os_id, os_version FROM hosts")
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for h in hosts:
+        key = f"Profil {h['profile']}" if h["profile"] else f"{h['os_id'] or '?'} {h['os_version'] or ''}"
+        groups[key].append(h)
+    enabled: dict[str, set] = defaultdict(set)
+    for r in db.query("SELECT host_id, name FROM services WHERE enabled = 'enabled'"):
+        enabled[r["host_id"]].add(r["name"])
+    result = []
+    for group, members in sorted(groups.items()):
+        reporting = [m for m in members if enabled.get(m["id"])]
+        if len(reporting) < 3:
+            continue
+        counts = Counter(n for m in reporting for n in enabled[m["id"]])
+        for name, c in sorted(counts.items()):
+            if c < len(reporting) / 2:
+                result.append({"group": group, "service": name, "kind": "nur auf wenigen aktiviert",
+                               "hosts": [m for m in reporting if name in enabled[m["id"]]], "of": len(reporting)})
+            elif c < len(reporting):
+                result.append({"group": group, "service": name, "kind": "fehlt auf einigen",
+                               "hosts": [m for m in reporting if name not in enabled[m["id"]]], "of": len(reporting)})
+    return result
+
+
+def host_inventory_context(db: Database, host: dict, tab: str) -> dict:
+    hid = host["id"]
+    ctx: dict = {}
+    if tab == "software":
+        ctx["software"] = db.query("SELECT * FROM host_software WHERE host_id = ? ORDER BY category, name", (hid,))
+        ctx["added"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND added = 1 "
+                                "ORDER BY name", (hid,))
+    elif tab == "services":
+        ctx["services"] = db.query("SELECT * FROM services WHERE host_id = ? ORDER BY name", (hid,))
+        ctx["service_cmp"] = service_comparison(db, host)
+    elif tab == "accounts":
+        rows = db.query("SELECT * FROM host_users WHERE host_id = ? ORDER BY system, uid", (hid,))
+        for r in rows:
+            r["keys"] = json.loads(r.pop("ssh_keys") or "[]")
+        ctx["accounts"] = rows
+    elif tab == "network":
+        ctx["ports"] = db.query("SELECT * FROM listening_ports WHERE host_id = ? ORDER BY loopback, port", (hid,))
+    return ctx
+
+
+# --------------------------------------------------------------------------
+# Software / Kategorien
+# --------------------------------------------------------------------------
+
+@router.get("/software", response_class=HTMLResponse)
+def software(request: Request, view: str = "categories", category: str = "", q: str = "",
+             user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    categories = db.query("SELECT * FROM categories ORDER BY sort_order, name")
+    hosts = db.query("SELECT id, hostname, profile FROM hosts ORDER BY hostname COLLATE NOCASE")
+    ctx: dict = {"view": view, "categories": categories, "category": category, "q": q, "hosts": hosts}
+    if view == "categories":
+        matrix: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+        for r in db.query("SELECT * FROM host_software ORDER BY name"):
+            matrix[r["host_id"]][r["category"]].append(r)
+        ctx["matrix"] = matrix
+        # Pro Kategorie: welche Software in welchen Versionen auf wie vielen Hosts
+        summary: dict[str, dict[str, Counter]] = defaultdict(lambda: defaultdict(Counter))
+        for r in db.query("SELECT category, name, version, host_id FROM host_software"):
+            summary[r["category"]][r["name"]][r["version"] or "?"] += 1
+        ctx["summary"] = summary
+    elif view == "added":
+        ctx["added"] = db.query(
+            "SELECT p.name, COUNT(DISTINCT p.host_id) AS hosts, COUNT(DISTINCT p.version) AS versions, "
+            "GROUP_CONCAT(DISTINCT h.hostname) AS hostnames FROM packages p JOIN hosts h ON h.id = p.host_id "
+            "WHERE p.added = 1 AND p.name LIKE ? GROUP BY p.name ORDER BY hosts DESC, p.name LIMIT 2000", (f"%{q}%",))
+    return render(request, "software.html", **ctx)
+
+
+@router.post("/software/categories")
+def category_save(name: str = Form(...), patterns: str = Form(""), description: str = Form(""),
+                  sort_order: int = Form(100), original: str = Form(""),
+                  user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    name = name.strip()
+    if not name or len(name) > 80:
+        return redirect("/software?view=edit", err="Ungültiger Kategoriename")
+    try:
+        cats.parse_patterns(patterns)
+    except Exception as e:  # noqa: BLE001 - ungültiges Muster melden
+        return redirect("/software?view=edit", err=f"Ungültiges Muster: {e}")
+    if original and original != name:
+        db.execute("DELETE FROM categories WHERE name = ?", (original,))
+    db.execute("INSERT INTO categories(name, description, patterns, sort_order) VALUES(?, ?, ?, ?) "
+               "ON CONFLICT(name) DO UPDATE SET description = excluded.description, patterns = excluded.patterns, "
+               "sort_order = excluded.sort_order", (name, description.strip(), patterns, sort_order))
+    cats.recompute(db)
+    db.audit(user, "category.save", name)
+    return redirect("/software?view=edit", msg=f"Kategorie {name} gespeichert")
+
+
+@router.post("/software/categories/delete")
+def category_delete(name: str = Form(...), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    db.execute("DELETE FROM categories WHERE name = ?", (name,))
+    db.execute("DELETE FROM host_software WHERE category = ?", (name,))
+    db.audit(user, "category.delete", name)
+    return redirect("/software?view=edit", msg=f"Kategorie {name} gelöscht")
+
+
+# --------------------------------------------------------------------------
+# Konten
+# --------------------------------------------------------------------------
+
+@router.get("/accounts", response_class=HTMLResponse)
+def accounts(request: Request, filter: str = "login", q: str = "", user: str = Depends(require_web_user),
+             db: Database = Depends(get_db)):
+    sql = ("SELECT u.*, h.hostname FROM host_users u JOIN hosts h ON h.id = u.host_id WHERE u.name LIKE ? ")
+    if filter == "login":
+        sql += "AND u.login = 1 "
+    elif filter == "admin":
+        sql += "AND u.admin = 1 "
+    elif filter == "human":
+        sql += "AND u.system = 0 "
+    elif filter == "keys":
+        sql += "AND u.key_count > 0 "
+    elif filter == "risky":
+        sql += "AND ((u.password = 'empty' AND u.login = 1) OR (u.system = 1 AND u.key_count > 0 AND u.name != 'root')) "
+    rows = db.query(sql + "ORDER BY u.name, h.hostname", (f"%{q}%",))
+    by_name: dict[str, list] = defaultdict(list)
+    for r in rows:
+        r["keys"] = json.loads(r.pop("ssh_keys") or "[]")
+        by_name[r["name"]].append(r)
+    host_total = db.one("SELECT COUNT(*) AS n FROM hosts WHERE user_count > 0 OR admin_count > 0")["n"]
+    # SSH-Keys: welcher Key ist wo hinterlegt?
+    keys: dict[str, dict] = {}
+    for r in db.query("SELECT u.name, u.ssh_keys, h.hostname, h.id FROM host_users u "
+                      "JOIN hosts h ON h.id = u.host_id WHERE u.key_count > 0"):
+        for k in json.loads(r["ssh_keys"] or "[]"):
+            e = keys.setdefault(k["fingerprint"], {"fingerprint": k["fingerprint"], "type": k.get("type"),
+                                                   "comments": set(), "where": []})
+            if k.get("comment"):
+                e["comments"].add(k["comment"])
+            e["where"].append({"user": r["name"], "hostname": r["hostname"], "host_id": r["id"]})
+    return render(request, "accounts.html", by_name=sorted(by_name.items()), filter=filter, q=q,
+                  host_total=host_total, keys=sorted(keys.values(), key=lambda k: -len(k["where"])))
+
+
+# --------------------------------------------------------------------------
+# Netzwerk
+# --------------------------------------------------------------------------
+
+def _sort_key(addr: str):
+    try:
+        ip = ipaddress.ip_address(addr)
+        return (ip.version, int(ip))
+    except ValueError:
+        return (9, 0)
+
+
+@router.get("/network", response_class=HTMLResponse)
+def network(request: Request, q: str = "", show_virtual: str = "", user: str = Depends(require_web_user),
+            db: Database = Depends(get_db)):
+    sql = ("SELECT a.*, h.hostname FROM ip_addresses a JOIN hosts h ON h.id = a.host_id "
+           "WHERE (a.address LIKE ? OR a.mac LIKE ? OR h.hostname LIKE ? OR a.network LIKE ?) ")
+    if not show_virtual:
+        sql += "AND a.virtual = 0 AND a.scope = 'global' "
+    like = f"%{q}%"
+    rows = db.query(sql, (like, like, like, like))
+    subnets: dict[str, list] = defaultdict(list)
+    counts = Counter((r["address"]) for r in rows if not r["virtual"] and r["scope"] == "global")
+    for r in rows:
+        r["duplicate"] = counts[r["address"]] > 1
+        subnets[r["network"] or "?"].append(r)
+    subnet_list = []
+    for net, members in subnets.items():
+        members.sort(key=lambda r: _sort_key(r["address"]))
+        try:
+            n = ipaddress.ip_network(net)
+            size = n.num_addresses - (2 if n.version == 4 and n.prefixlen < 31 else 0)
+        except ValueError:
+            size = None
+        subnet_list.append({"network": net, "members": members, "size": size,
+                            "used": len({m["address"] for m in members})})
+    subnet_list.sort(key=lambda s: _sort_key(s["network"].split("/")[0]))
+
+    # DNS, Gateways und Schnittstellen aus den Fakten
+    dns_groups: dict[str, list] = defaultdict(list)
+    gateways: dict[str, list] = defaultdict(list)
+    nic_types = Counter()
+    for h in db.query("SELECT id, hostname, facts_json FROM hosts ORDER BY hostname"):
+        net = (json.loads(h["facts_json"] or "{}").get("net") or {})
+        if not net:
+            continue
+        dns = net.get("dns") or {}
+        key = ", ".join(dns.get("servers") or ["–"]) + (f"  (search: {' '.join(dns['search'])})"
+                                                        if dns.get("search") else "")
+        dns_groups[key].append(h)
+        for r in net.get("routes") or []:
+            if r.get("dst") == "default" and r.get("gateway"):
+                gateways[f"{r['gateway']} ({r.get('family')})"].append(h)
+        for i in net.get("interfaces") or []:
+            if i.get("name") != "lo":
+                nic_types[i.get("kind") or "?"] += 1
+    ports = db.query("SELECT p.port, p.proto, COUNT(DISTINCT p.host_id) AS hosts, "
+                     "GROUP_CONCAT(DISTINCT p.process) AS processes FROM listening_ports p WHERE p.loopback = 0 "
+                     "GROUP BY p.port, p.proto ORDER BY p.port")
+    duplicates = sorted({r["address"] for r in rows if r["duplicate"]}, key=_sort_key)
+    return render(request, "network.html", subnets=subnet_list, q=q, show_virtual=show_virtual,
+                  dns_groups=sorted(dns_groups.items(), key=lambda kv: -len(kv[1])),
+                  gateways=sorted(gateways.items(), key=lambda kv: -len(kv[1])), nic_types=nic_types,
+                  ports=ports, duplicates=duplicates)
+
+
+# --------------------------------------------------------------------------
+# Suche
+# --------------------------------------------------------------------------
+
+@router.get("/search", response_class=HTMLResponse)
+def search(request: Request, q: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    q = q.strip()
+    res: dict = {}
+    if len(q) >= 2:
+        like = f"%{q}%"
+        res["hosts"] = db.query("SELECT id, hostname, os_pretty, primary_ip FROM hosts WHERE hostname LIKE ? "
+                                "OR fqdn LIKE ? OR primary_ip LIKE ? OR machine_id LIKE ? ORDER BY hostname LIMIT 50",
+                                (like, like, like, like))
+        res["ips"] = db.query("SELECT a.*, h.hostname FROM ip_addresses a JOIN hosts h ON h.id = a.host_id "
+                              "WHERE a.address LIKE ? OR a.mac LIKE ? ORDER BY a.address LIMIT 100", (like, like))
+        res["packages"] = db.query("SELECT name, COUNT(DISTINCT host_id) AS hosts FROM packages WHERE name LIKE ? "
+                                   "GROUP BY name ORDER BY name LIMIT 50", (like,))
+        res["accounts"] = db.query("SELECT name, COUNT(*) AS hosts, MAX(admin) AS admin FROM host_users "
+                                   "WHERE name LIKE ? GROUP BY name ORDER BY name LIMIT 50", (like,))
+        res["containers"] = db.query("SELECT c.name, c.image, c.host_id, h.hostname FROM containers c "
+                                     "JOIN hosts h ON h.id = c.host_id WHERE c.name LIKE ? OR c.image LIKE ? "
+                                     "ORDER BY c.name LIMIT 50", (like, like))
+        res["services"] = db.query("SELECT name, COUNT(*) AS hosts FROM services WHERE name LIKE ? "
+                                   "GROUP BY name ORDER BY name LIMIT 50", (like,))
+    return render(request, "search.html", q=q, res=res)
+
+
+@router.get("/services/{name}", response_class=HTMLResponse)
+def service_detail(request: Request, name: str, user: str = Depends(require_web_user),
+                   db: Database = Depends(get_db)):
+    rows = db.query("SELECT s.*, h.hostname FROM services s JOIN hosts h ON h.id = s.host_id WHERE s.name = ? "
+                    "ORDER BY h.hostname", (name,))
+    if not rows:
+        raise HTTPException(status_code=404, detail="Dienst nicht gefunden")
+    return render(request, "service.html", name=name, rows=rows)

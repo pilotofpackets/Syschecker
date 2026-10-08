@@ -1,6 +1,19 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
-{% block title %}Abweichungen{% endblock %}
+{% block title %}Abweichungen<div class="panel">
+  <details>
+    <summary><strong>Dienste-Abgleich</strong> – {{ service_dev|length }} Abweichung(en) innerhalb von Profil- bzw. OS-Gruppen</summary>
+    <p class="muted">Vergleicht aktivierte systemd-Dienste von Hosts derselben Gruppe (ab 3 Hosts).</p>
+    <table>
+      <tr><th>Gruppe</th><th>Dienst</th><th>Abweichung</th><th>betrifft</th></tr>
+      {% for d in service_dev %}
+      <tr><td>{{ d.group }}</td><td><a href="/services/{{ d.service|urlq }}">{{ d.service }}</a></td><td>{{ d.kind }}</td>
+        <td>{% for h in d.hosts %}<a href="/hosts/{{ h.id }}?tab=services">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted">({{ d.hosts|length }}/{{ d.of }})</span></td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Keine Abweichungen.</td></tr>{% endfor %}
+    </table>
+  </details>
+</div>
+{% endblock %}
 {% block content %}
 <h1>Abweichungen</h1>
 <div class="panel">
@@ -34,5 +47,18 @@
       </details></td></tr>
     {% else %}<tr><td colspan="5" class="muted">Keine Abweichungen.</td></tr>{% endfor %}
   </table>
+</div>
+<div class="panel">
+  <details>
+    <summary><strong>Dienste-Abgleich</strong> – {{ service_dev|length }} Abweichung(en) innerhalb von Profil- bzw. OS-Gruppen</summary>
+    <p class="muted">Vergleicht aktivierte systemd-Dienste von Hosts derselben Gruppe (ab 3 Hosts).</p>
+    <table>
+      <tr><th>Gruppe</th><th>Dienst</th><th>Abweichung</th><th>betrifft</th></tr>
+      {% for d in service_dev %}
+      <tr><td>{{ d.group }}</td><td><a href="/services/{{ d.service|urlq }}">{{ d.service }}</a></td><td>{{ d.kind }}</td>
+        <td>{% for h in d.hosts %}<a href="/hosts/{{ h.id }}?tab=services">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted">({{ d.hosts|length }}/{{ d.of }})</span></td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Keine Abweichungen.</td></tr>{% endfor %}
+    </table>
+  </details>
 </div>
 {% endblock %}

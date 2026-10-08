@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import drift
+from . import categories, drift
 from .db import JOB_TYPES, Database
 from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
 from .security import hash_token, new_token
@@ -115,6 +115,7 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     if not isinstance(report.get("packages", []), list) or not isinstance(report.get("updates", []), list):
         raise HTTPException(status_code=422, detail="packages/updates müssen Listen sein")
     changes = db.store_report(host["id"], report)
+    categories.recompute(db, host["id"])
     if changes.get("events"):
         request.app.state.notifier.report_events({**host, "hostname": report.get("hostname") or host["hostname"]},
                                                  changes["events"])

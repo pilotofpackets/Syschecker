@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Software{% endblock %}
+{% block content %}
+<h1>Software</h1>
+<div class="tabs">
+  <a href="/software" class="{{ 'active' if view == 'categories' }}">Kategorien-Abgleich</a>
+  <a href="/software?view=added" class="{{ 'active' if view == 'added' }}">Zusätzlich installiert</a>
+  <a href="/software?view=edit" class="{{ 'active' if view == 'edit' }}">Kategorien verwalten</a>
+</div>
+
+{% if view == 'categories' %}
+  <div class="panel">
+    <p class="muted">Welche Software einer Kategorie läuft auf welchem Host – Pakete und Container-Images (🐳).</p>
+    <table>
+      <tr><th>Host</th>{% for c in categories %}<th>{{ c.name }}</th>{% endfor %}</tr>
+      {% for h in hosts %}
+      <tr><td><a href="/hosts/{{ h.id }}?tab=software"><strong>{{ h.hostname }}</strong></a>{% if h.profile %}<br><span class="muted">{{ h.profile }}</span>{% endif %}</td>
+        {% for c in categories %}<td>{% for s in matrix[h.id][c.name] %}<div style="white-space:nowrap">{{ '🐳 ' if s.source != 'package' }}{{ s.name }} <span class="muted mono">{{ s.version[:24] }}</span></div>{% else %}<span class="muted">–</span>{% endfor %}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Versionen je Kategorie</h2>
+    <table>
+      <tr><th>Kategorie</th><th>Software</th><th>Versionen (Anzahl Hosts/Container)</th></tr>
+      {% for c in categories if summary[c.name] %}
+        {% for name, versions in summary[c.name].items() %}
+        <tr><td>{% if loop.first %}<strong>{{ c.name }}</strong>{% endif %}</td><td>{{ name }}</td>
+          <td>{% for v, n in versions.most_common() %}<span class="badge {{ 'warn' if versions|length > 1 }}">{{ v[:30] }} × {{ n }}</span> {% endfor %}</td></tr>
+        {% endfor %}
+      {% endfor %}
+    </table>
+  </div>
+
+{% elif view == 'added' %}
+  <div class="panel">
+    <form method="get" class="form-row"><input type="hidden" name="view" value="added">
+      <label>Suche<input name="q" value="{{ q }}"></label><button type="submit">Suchen</button></form>
+    <table>
+      <tr><th>Paket</th><th class="num">Hosts</th><th class="num">Versionen</th><th>Hosts</th></tr>
+      {% for p in added %}<tr><td><a href="/packages/{{ p.name|urlq }}">{{ p.name }}</a></td><td class="num">{{ p.hosts }}</td>
+        <td class="num">{% if p.versions > 1 %}<span class="badge warn">{{ p.versions }}</span>{% else %}1{% endif %}</td><td class="muted">{{ p.hostnames.replace(',', ', ') }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Keine zusätzlich installierte Software gemeldet.</td></tr>{% endfor %}
+    </table>
+  </div>
+
+{% else %}
+  <p class="muted">Muster: eins pro Zeile, Wildcards erlaubt (<code>postgresql-[0-9]*</code>). Container-Images mit <code>image:</code>-Präfix (<code>image:*frigate*</code>).</p>
+  {% for c in categories + [{'name': '', 'patterns': '', 'description': '', 'sort_order': 500}] %}
+  <div class="panel">
+    <form method="post" action="/software/categories">
+      <input type="hidden" name="original" value="{{ c.name }}">
+      <div class="form-row">
+        <label>{{ 'Neue Kategorie' if not c.name else 'Name' }}<input name="name" value="{{ c.name }}" required {{ 'disabled' if not can('admin') }}></label>
+        <label>Reihenfolge<input name="sort_order" type="number" value="{{ c.sort_order }}" style="width:90px" {{ 'disabled' if not can('admin') }}></label>
+      </div>
+      <textarea name="patterns" {{ 'disabled' if not can('admin') }}>{{ c.patterns }}</textarea>
+      {% if can('admin') %}<button type="submit" style="margin-top:8px">{{ 'Anlegen' if not c.name else 'Speichern' }}</button>{% endif %}
+    </form>
+    {% if c.name and can('admin') %}<form method="post" action="/software/categories/delete" onsubmit="return confirm('Kategorie löschen?')" style="margin-top:6px"><input type="hidden" name="name" value="{{ c.name }}"><button class="small danger" type="submit">Löschen</button></form>{% endif %}
+  </div>
+  {% endfor %}
+{% endif %}
+{% endblock %}

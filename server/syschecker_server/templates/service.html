@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Dienst {{ name }}{% endblock %}
+{% block content %}
+<h1>Dienst <code>{{ name }}</code></h1>
+<div class="panel">
+  <table>
+    <tr><th>Host</th><th>Autostart</th><th>Status</th><th>Beschreibung</th></tr>
+    {% for s in rows %}<tr><td><a href="/hosts/{{ s.host_id }}?tab=services">{{ s.hostname }}</a></td>
+      <td><span class="badge {{ 'ok' if s.enabled == 'enabled' else '' }}">{{ s.enabled }}</span></td>
+      <td><span class="badge {{ 'ok' if s.active == 'active' else 'crit' if s.active == 'failed' else '' }}">{{ s.active }}</span> <span class="muted">{{ s.sub }}</span></td>
+      <td class="muted">{{ s.description }}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}
