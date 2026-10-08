@@ -30,7 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-AGENT_VERSION = "0.2.0"
+AGENT_VERSION = "0.3.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -141,7 +141,10 @@ def parse_dpkg_query(text: str) -> list:
         name, version, arch, status = parts[0], parts[1], parts[2], parts[3].strip()
         # "ii" = installiert, "hi" = gehalten+installiert
         if len(status) >= 2 and status[1] == "i":
-            pkgs.append({"name": name, "version": version, "arch": arch})
+            pkg = {"name": name, "version": version, "arch": arch}
+            if len(parts) >= 5:
+                pkg["priority"] = parts[4].strip()
+            pkgs.append(pkg)
     return pkgs
 
 
@@ -169,6 +172,64 @@ def parse_apt_upgradable(text: str) -> list:
     return updates
 
 
+BASE_PRIORITIES = ("required", "important", "standard")
+
+
+def installer_package_set(path: str = "/var/log/installer/initial-status.gz") -> set:
+    """Pakete, die der Installer (Subiquity/debian-installer) installiert hat, falls protokolliert."""
+    import gzip
+    try:
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as fh:
+            return {line[9:].strip() for line in fh if line.startswith("Package: ")}
+    except OSError:
+        return set()
+
+
+def parse_apt_history(text: str) -> set:
+    """Explizit (nicht automatisch) installierte Pakete aus /var/log/apt/history.log."""
+    names = set()
+    for line in text.splitlines():
+        if not line.startswith("Install: "):
+            continue
+        # "Install: nginx:amd64 (1.24.0-2), libfoo:amd64 (1.0, automatic)"
+        for m in re.finditer(r"([A-Za-z0-9][A-Za-z0-9+._-]*)(?::[a-z0-9]+)? \(([^)]*)\)", line[9:]):
+            if "automatic" not in m.group(2):
+                names.add(m.group(1))
+    return names
+
+
+def apt_history_explicit(log_dir: str = "/var/log/apt") -> set:
+    import glob
+    import gzip
+    names = set()
+    for path in glob.glob(os.path.join(log_dir, "history.log*")):
+        try:
+            if path.endswith(".gz"):
+                with gzip.open(path, "rt", encoding="utf-8", errors="replace") as fh:
+                    names |= parse_apt_history(fh.read())
+            else:
+                names |= parse_apt_history(read_file(path))
+        except OSError:
+            continue
+    return names
+
+
+def is_added_deb(pkg: dict, manual: set, initial: set, history: set = None) -> bool:
+    """Nachträglich installiert: manuell markiert, kein Basispaket, nicht vom Installer.
+
+    Ohne Installer-Protokoll (Cloud-Images, Container) entscheidet die apt-Historie.
+    """
+    if pkg["name"] not in manual:
+        return False
+    if pkg.get("priority") in BASE_PRIORITIES:
+        return False
+    if initial:
+        return pkg["name"] not in initial
+    if history is not None:
+        return pkg["name"] in history
+    return True
+
+
 class AptBackend(PackageBackend):
     name = "apt"
     ENV = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"}
@@ -181,11 +242,19 @@ class AptBackend(PackageBackend):
 
     def installed(self):
         rc, out, err = run(["dpkg-query", "-W", "-f",
-                            "${Package}\t${Version}\t${Architecture}\t${db:Status-Abbrev}\n"])
+                            "${Package}\t${Version}\t${Architecture}\t${db:Status-Abbrev}\t${Priority}\n"])
         if rc != 0:
             log("dpkg-query fehlgeschlagen: %s" % err.strip())
             return []
-        return parse_dpkg_query(out)
+        pkgs = parse_dpkg_query(out)
+        rc, manual_out, _ = run(["apt-mark", "showmanual"])
+        manual = set(manual_out.split()) if rc == 0 else set()
+        initial = installer_package_set()
+        history = None if initial else apt_history_explicit()
+        for p in pkgs:
+            p["manual"] = p["name"] in manual
+            p["added"] = is_added_deb(p, manual, initial, history)
+        return pkgs
 
     def upgradable(self):
         rc, out, _ = run(["apt", "list", "--upgradable"], timeout=300)
@@ -239,13 +308,29 @@ def parse_rpm_qa(text: str) -> list:
     pkgs = []
     for line in text.splitlines():
         parts = line.split("\t")
-        if len(parts) != 3:
+        if len(parts) not in (3, 4):
             continue
-        name, version, arch = parts
+        name, version, arch = parts[:3]
         if version.startswith("0:"):
             version = version[2:]
-        pkgs.append({"name": name, "version": version, "arch": arch})
+        pkg = {"name": name, "version": version, "arch": arch}
+        if len(parts) >= 4 and parts[3].isdigit():
+            pkg["installtime"] = int(parts[3])
+        pkgs.append(pkg)
+    mark_added_rpm(pkgs)
     return pkgs
+
+
+def mark_added_rpm(pkgs: list, grace: int = 3600) -> None:
+    """Nachträglich installiert = mehr als `grace` Sekunden nach dem Basissystem installiert."""
+    base = [p["installtime"] for p in pkgs if p["name"] in ("basesystem", "filesystem", "setup")
+            and p.get("installtime")]
+    if not base:
+        return
+    t0 = min(base)
+    for p in pkgs:
+        if p.get("installtime"):
+            p["added"] = p["installtime"] > t0 + grace
 
 
 def parse_dnf_check_update(text: str, installed: dict) -> list:
@@ -294,7 +379,7 @@ class DnfBackend(PackageBackend):
         self.cmd = "dnf" if shutil.which("dnf") else "yum"
 
     def installed(self):
-        rc, out, err = run(["rpm", "-qa", "--qf", "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\n"])
+        rc, out, err = run(["rpm", "-qa", "--qf", "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{INSTALLTIME}\n"])
         if rc != 0:
             log("rpm -qa fehlgeschlagen: %s" % err.strip())
             return []
@@ -476,6 +561,11 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
     packages = backend.installed()
     updates = backend.upgradable()
     reboot, reboot_reasons = reboot_required(backend, uname.release)
+    net = get_network()
+    network = [{"iface": i["name"], "address": a["address"], "prefix": a.get("prefix"), "family": a["family"],
+                "mac": i.get("mac", "")}
+               for i in net["interfaces"] if i["name"] != "lo"
+               for a in i["addresses"] if a.get("scope") == "global"]
     kernels = backend.installed_kernels()
     return {
         "agent_version": AGENT_VERSION,
@@ -509,7 +599,10 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
             "product": read_file("/sys/class/dmi/id/product_name").strip(),
         },
         "disks": get_disks(),
-        "network": get_ips(),
+        "network": network,
+        "net": net,
+        "services": get_services(),
+        "users": get_users(),
         "failed_units": get_failed_units(),
         "package_manager": backend.name,
         "packages": packages,
@@ -517,6 +610,407 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "held_packages": backend.held(),
         "docker": collect_docker(config, state),
     }
+
+
+# --------------------------------------------------------------------------
+# Erweitertes Inventar: Dienste, Benutzer, Netzwerk, offene Ports
+# --------------------------------------------------------------------------
+
+def parse_systemctl_units(text: str) -> dict:
+    """`systemctl list-units --type=service --all --no-legend --plain`"""
+    units = {}
+    for line in text.splitlines():
+        parts = line.strip().lstrip("●* ").split(None, 4)
+        if len(parts) < 4 or not parts[0].endswith(".service"):
+            continue
+        units[parts[0][:-len(".service")]] = {
+            "load": parts[1], "active": parts[2], "sub": parts[3],
+            "description": parts[4].strip() if len(parts) > 4 else "",
+        }
+    return units
+
+
+def parse_systemctl_unit_files(text: str) -> dict:
+    """`systemctl list-unit-files --type=service --no-legend` -> {name: (state, preset)}"""
+    files = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or not parts[0].endswith(".service"):
+            continue
+        files[parts[0][:-len(".service")]] = (parts[1], parts[2] if len(parts) > 2 else "")
+    return files
+
+
+def get_services() -> list:
+    rc1, units_out, _ = run(["systemctl", "list-units", "--type=service", "--all", "--no-legend", "--plain",
+                             "--no-pager"], timeout=60)
+    rc2, files_out, _ = run(["systemctl", "list-unit-files", "--type=service", "--no-legend", "--no-pager"],
+                            timeout=60)
+    if rc1 != 0 and rc2 != 0:
+        return []
+    units = parse_systemctl_units(units_out)
+    files = parse_systemctl_unit_files(files_out)
+    services = []
+    for name in sorted(set(units) | set(files)):
+        if name.endswith("@"):  # Template-Units, nur Instanzen sind interessant
+            continue
+        u = units.get(name, {})
+        state, preset = files.get(name, ("", ""))
+        if not state and "@" in name:
+            state, preset = files.get(name.split("@", 1)[0] + "@", ("", ""))
+        if u.get("load") == "not-found" and not state:
+            continue
+        services.append({
+            "name": name,
+            "enabled": state or "",
+            "preset": preset or "",
+            "active": u.get("active", "inactive"),
+            "sub": u.get("sub", "dead"),
+            "description": u.get("description", ""),
+        })
+    return services
+
+
+# -- Benutzer -----------------------------------------------------------------
+
+ADMIN_GROUPS = ("sudo", "wheel", "admin")
+
+
+def ssh_key_fingerprint(key_b64: str) -> str:
+    """SHA256-Fingerprint wie `ssh-keygen -lf` (ohne Padding)."""
+    import base64
+    import hashlib
+    try:
+        blob = base64.b64decode(key_b64.encode(), validate=True)
+    except (ValueError, TypeError):
+        return ""
+    return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+
+
+def parse_authorized_keys(text: str) -> list:
+    keys = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        # Optionen vor dem Schlüsseltyp überspringen (command="...",no-pty ssh-ed25519 AAAA...)
+        for i, p in enumerate(parts):
+            if p.startswith(("ssh-", "ecdsa-", "sk-")) and i + 1 < len(parts):
+                fp = ssh_key_fingerprint(parts[i + 1])
+                if fp:
+                    keys.append({"type": p, "fingerprint": fp, "comment": " ".join(parts[i + 2:])[:200]})
+                break
+    return keys
+
+
+def parse_sudoers_principals(text: str) -> tuple:
+    """Benutzer und %Gruppen, die in sudoers Regeln haben."""
+    users, groups = set(), set()
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip() if not line.strip().startswith("#include") else ""
+        if not line or line.startswith(("Defaults", "Cmnd_Alias", "Host_Alias", "User_Alias", "Runas_Alias", "@")):
+            continue
+        who = line.split()[0]
+        if who.startswith("%"):
+            groups.add(who[1:])
+        elif "=" not in who:
+            users.add(who)
+    return users, groups
+
+
+def _login_uid_min() -> int:
+    for line in read_file("/etc/login.defs").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "UID_MIN" and parts[1].isdigit():
+            return int(parts[1])
+    return 1000
+
+
+def get_users(root: str = "/") -> list:
+    def path(p):
+        return os.path.join(root, p.lstrip("/"))
+
+    uid_min = _login_uid_min() if root == "/" else 1000
+    groups_of = {}
+    for line in read_file(path("/etc/group")).splitlines():
+        parts = line.split(":")
+        if len(parts) >= 4:
+            for member in filter(None, parts[3].split(",")):
+                groups_of.setdefault(member, set()).add(parts[0])
+    gid_name = {}
+    for line in read_file(path("/etc/group")).splitlines():
+        parts = line.split(":")
+        if len(parts) >= 3 and parts[2].isdigit():
+            gid_name[int(parts[2])] = parts[0]
+    shadow = {}
+    for line in read_file(path("/etc/shadow")).splitlines():
+        parts = line.split(":")
+        if len(parts) >= 2:
+            pw = parts[1]
+            shadow[parts[0]] = "empty" if pw == "" else "locked" if pw.startswith(("!", "*")) else "set"
+    sudo_users, sudo_groups = parse_sudoers_principals(read_file(path("/etc/sudoers")))
+    try:
+        for name in sorted(os.listdir(path("/etc/sudoers.d"))):
+            u, g = parse_sudoers_principals(read_file(os.path.join(path("/etc/sudoers.d"), name)))
+            sudo_users |= u
+            sudo_groups |= g
+    except OSError:
+        pass
+    admin_groups = set(ADMIN_GROUPS) | sudo_groups
+
+    users = []
+    for line in read_file(path("/etc/passwd")).splitlines():
+        parts = line.split(":")
+        if len(parts) < 7 or not parts[2].isdigit():
+            continue
+        name, uid, gid, home, shell = parts[0], int(parts[2]), int(parts[3] or 0), parts[5], parts[6]
+        groups = set(groups_of.get(name, set()))
+        if gid in gid_name:
+            groups.add(gid_name[gid])
+        system = not (uid == 0 or (uid >= uid_min and uid != 65534))
+        login_shell = not shell.endswith(("nologin", "/false", "/sync", "/halt", "/shutdown"))
+        # SSH-Keys bei allen Konten prüfen – ein Key bei einem Systemkonto wäre auffällig
+        keys = []
+        if home and home not in ("/", "/nonexistent"):
+            for fname in (".ssh/authorized_keys", ".ssh/authorized_keys2"):
+                keys += parse_authorized_keys(read_file(path(os.path.join(home, fname))))
+        users.append({
+            "name": name, "uid": uid, "gid": gid, "home": home, "shell": shell,
+            "groups": sorted(groups),
+            "system": system,
+            "login": login_shell,
+            "admin": uid == 0 or name in sudo_users or bool(groups & admin_groups),
+            "password": shadow.get(name, "unknown"),
+            "ssh_keys": keys,
+        })
+    return users
+
+
+# -- Netzwerk -----------------------------------------------------------------
+
+def _iface_details(name: str) -> dict:
+    base = "/sys/class/net/%s" % name
+    info = {"physical": os.path.exists(base + "/device")}
+    try:
+        info["driver"] = os.path.basename(os.readlink(base + "/device/driver"))
+    except OSError:
+        info["driver"] = ""
+    speed = read_file(base + "/speed").strip()
+    info["speed_mbps"] = int(speed) if speed.lstrip("-").isdigit() and int(speed) > 0 else None
+    return info
+
+
+def _hex_ip4(h: str) -> str:
+    return socket.inet_ntoa(bytes.fromhex(h)[::-1])
+
+
+def _proc_ipv4_addrs() -> dict:
+    """IPv4-Adressen ohne `ip`: über ioctl (SIOCGIFADDR/SIOCGIFNETMASK)."""
+    import fcntl
+    import struct
+    result = {}
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for _, name in socket.if_nameindex():
+            req = struct.pack("256s", name.encode()[:15])
+            try:
+                addr = socket.inet_ntoa(fcntl.ioctl(s.fileno(), 0x8915, req)[20:24])
+                mask = socket.inet_ntoa(fcntl.ioctl(s.fileno(), 0x891B, req)[20:24])
+            except OSError:
+                continue
+            prefix = bin(struct.unpack("!I", socket.inet_aton(mask))[0]).count("1")
+            result.setdefault(name, []).append({"family": "inet", "address": addr, "prefix": prefix,
+                                                "scope": "host" if addr.startswith("127.") else "global"})
+    finally:
+        s.close()
+    for line in read_file("/proc/net/if_inet6").splitlines():
+        parts = line.split()
+        if len(parts) == 6:
+            raw = parts[0]
+            addr = ":".join(raw[i:i + 4] for i in range(0, 32, 4))
+            try:
+                addr = socket.inet_ntop(socket.AF_INET6, socket.inet_pton(socket.AF_INET6, addr))
+            except OSError:
+                pass
+            scope = {"00": "global", "20": "link", "10": "host"}.get(parts[3], parts[3])
+            result.setdefault(parts[5], []).append({"family": "inet6", "address": addr,
+                                                    "prefix": int(parts[2], 16), "scope": scope})
+    return result
+
+
+def parse_ip_link_addr(link_json: str, addr_json: str) -> list:
+    links = {l.get("ifname"): l for l in json.loads(link_json or "[]")}
+    addrs = {a.get("ifname"): a for a in json.loads(addr_json or "[]")}
+    result = []
+    for name, l in links.items():
+        info = l.get("linkinfo") or {}
+        a = addrs.get(name) or {}
+        result.append({
+            "name": name,
+            "mac": l.get("address", ""),
+            "state": (l.get("operstate") or "").lower(),
+            "mtu": l.get("mtu"),
+            "kind": info.get("info_kind") or ("loopback" if l.get("link_type") == "loopback" else ""),
+            "master": l.get("master", ""),
+            "addresses": [{"family": ai.get("family"), "address": ai.get("local"), "prefix": ai.get("prefixlen"),
+                           "scope": ai.get("scope"), "dynamic": bool(ai.get("dynamic"))}
+                          for ai in a.get("addr_info", []) if ai.get("local")],
+        })
+    return result
+
+
+def parse_proc_routes(text: str) -> list:
+    """/proc/net/route (IPv4)"""
+    routes = []
+    for line in text.splitlines()[1:]:
+        p = line.split()
+        if len(p) < 11:
+            continue
+        dst, gw, mask = _hex_ip4(p[1]), _hex_ip4(p[2]), _hex_ip4(p[7])
+        prefix = bin(int.from_bytes(socket.inet_aton(mask), "big")).count("1")
+        routes.append({"dst": "default" if dst == "0.0.0.0" and prefix == 0 else "%s/%d" % (dst, prefix),
+                       "gateway": gw if gw != "0.0.0.0" else "", "dev": p[0], "metric": int(p[6]),
+                       "family": "inet"})
+    return routes
+
+
+def parse_ip_routes(text: str, family: str) -> list:
+    routes = []
+    for r in json.loads(text or "[]"):
+        if r.get("type", "unicast") not in ("unicast", ""):
+            continue
+        routes.append({"dst": r.get("dst", ""), "gateway": r.get("gateway", ""), "dev": r.get("dev", ""),
+                       "metric": r.get("metric", 0), "protocol": r.get("protocol", ""),
+                       "src": r.get("prefsrc", ""), "family": family})
+    return routes
+
+
+def parse_resolv_conf(text: str) -> dict:
+    servers, search = [], []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == "nameserver":
+            servers.append(parts[1])
+        elif parts and parts[0] in ("search", "domain"):
+            search.extend(parts[1:])
+    return {"servers": servers, "search": search}
+
+
+def get_dns() -> dict:
+    main = parse_resolv_conf(read_file("/etc/resolv.conf"))
+    dns = {"servers": main["servers"], "search": main["search"], "resolver": "resolv.conf"}
+    if main["servers"] in (["127.0.0.53"], ["127.0.0.54"]):
+        upstream = parse_resolv_conf(read_file("/run/systemd/resolve/resolv.conf"))
+        if upstream["servers"]:
+            dns = {"servers": upstream["servers"], "search": upstream["search"] or main["search"],
+                   "resolver": "systemd-resolved"}
+    return dns
+
+
+TCP_STATES_LISTEN = "0A"
+
+
+def _socket_owners() -> dict:
+    """Socket-Inode -> Prozessname (best effort, braucht root)."""
+    owners = {}
+    try:
+        pids = [p for p in os.listdir("/proc") if p.isdigit()]
+    except OSError:
+        return owners
+    for pid in pids:
+        try:
+            fds = os.listdir("/proc/%s/fd" % pid)
+        except OSError:
+            continue
+        name = read_file("/proc/%s/comm" % pid).strip()
+        for fd in fds:
+            try:
+                target = os.readlink("/proc/%s/fd/%s" % (pid, fd))
+            except OSError:
+                continue
+            if target.startswith("socket:["):
+                owners.setdefault(target[8:-1], name)
+    return owners
+
+
+def parse_proc_net(text: str, proto: str, v6: bool) -> list:
+    ports = []
+    for line in text.splitlines()[1:]:
+        p = line.split()
+        if len(p) < 10:
+            continue
+        local, state, inode = p[1], p[3], p[9]
+        if proto == "tcp" and state != TCP_STATES_LISTEN:
+            continue
+        if proto == "udp" and state != "07":  # UNCONN
+            continue
+        addr_hex, port_hex = local.split(":")
+        if v6:
+            raw = bytes.fromhex(addr_hex)
+            raw = b"".join(raw[i:i + 4][::-1] for i in range(0, 16, 4))
+            addr = socket.inet_ntop(socket.AF_INET6, raw)
+        else:
+            addr = _hex_ip4(addr_hex)
+        ports.append({"proto": proto + ("6" if v6 else ""), "address": addr, "port": int(port_hex, 16),
+                      "inode": inode})
+    return ports
+
+
+def get_listening_ports() -> list:
+    owners = _socket_owners()
+    ports, seen = [], set()
+    for proto in ("tcp", "udp"):
+        for v6 in (False, True):
+            fname = "/proc/net/%s%s" % (proto, "6" if v6 else "")
+            for p in parse_proc_net(read_file(fname), proto, v6):
+                key = (p["proto"], p["address"], p["port"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                p["process"] = owners.get(p.pop("inode"), "")
+                p["loopback"] = p["address"].startswith("127.") or p["address"] == "::1"
+                ports.append(p)
+    return sorted(ports, key=lambda x: (x["port"], x["proto"]))
+
+
+def get_network() -> dict:
+    interfaces = []
+    rc1, link_out, _ = run(["ip", "-j", "-d", "link", "show"])
+    rc2, addr_out, _ = run(["ip", "-j", "addr", "show"])
+    if rc1 == 0 and rc2 == 0:
+        try:
+            interfaces = parse_ip_link_addr(link_out, addr_out)
+        except ValueError:
+            interfaces = []
+    if not interfaces:  # Fallback ohne iproute2
+        addrs = _proc_ipv4_addrs()
+        for _, name in socket.if_nameindex():
+            base = "/sys/class/net/%s" % name
+            interfaces.append({
+                "name": name, "mac": read_file(base + "/address").strip(),
+                "state": read_file(base + "/operstate").strip(), "mtu": int(read_file(base + "/mtu", "0") or 0),
+                "kind": "loopback" if name == "lo" else "", "master": "",
+                "addresses": addrs.get(name, []),
+            })
+    for iface in interfaces:
+        iface.update(_iface_details(iface["name"]))
+        if not iface["kind"]:
+            iface["kind"] = "physical" if iface["physical"] else "virtual"
+
+    routes = []
+    rc4, r4, _ = run(["ip", "-j", "route", "show", "table", "main"])
+    rc6, r6, _ = run(["ip", "-j", "-6", "route", "show", "table", "main"])
+    try:
+        if rc4 == 0:
+            routes += parse_ip_routes(r4, "inet")
+        if rc6 == 0:
+            routes += parse_ip_routes(r6, "inet6")
+    except ValueError:
+        routes = []
+    if rc4 != 0:
+        routes += parse_proc_routes(read_file("/proc/net/route"))
+    return {"interfaces": interfaces, "routes": routes, "dns": get_dns(), "listening": get_listening_ports()}
 
 
 # --------------------------------------------------------------------------

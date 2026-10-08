@@ -172,3 +172,113 @@ def test_docker_disabled_or_missing():
     assert agent.ref_repo("ghcr.io/x/y:1.2@sha256:abc") == "ghcr.io/x/y"
     assert agent.ref_repo("localhost:5000/app:v1") == "localhost:5000/app"
     assert agent.short_ref("docker.io/library/nginx:latest") == "nginx:latest"
+
+
+# -- Erweitertes Inventar -------------------------------------------------------
+
+def test_systemctl_parsers():
+    units = agent.parse_systemctl_units(
+        "ssh.service loaded active running OpenBSD Secure Shell server\n"
+        "nginx.service loaded failed failed A high performance web server\n"
+        "foo.service not-found inactive dead foo.service\n"
+        "something.socket loaded active listening Socket\n")
+    assert units["ssh"]["sub"] == "running" and units["nginx"]["active"] == "failed"
+    assert "something" not in units
+    files = agent.parse_systemctl_unit_files(
+        "ssh.service enabled enabled\ngetty@.service enabled enabled\ncups.service disabled enabled\n")
+    assert files["cups"] == ("disabled", "enabled")
+
+
+def test_users_from_fake_root(tmp_path):
+    etc = tmp_path / "etc"
+    (etc / "sudoers.d").mkdir(parents=True)
+    (etc / "passwd").write_text(
+        "root:x:0:0:root:/root:/bin/bash\n"
+        "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
+        "alice:x:1000:1000:Alice:/home/alice:/bin/bash\n"
+        "bob:x:1001:1001::/home/bob:/bin/bash\n"
+        "carol:x:1002:1002::/home/carol:/bin/zsh\n"
+        "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")
+    (etc / "group").write_text("root:x:0:\nsudo:x:27:alice\nalice:x:1000:\nbob:x:1001:\ncarol:x:1002:\nops:x:2000:carol\n")
+    (etc / "shadow").write_text("root:!:1::::::\nalice:$6$abc$def:1::::::\nbob::1::::::\ncarol:*:1::::::\n")
+    (etc / "sudoers").write_text("Defaults env_reset\nroot ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL:ALL) ALL\n#includedir /etc/sudoers.d\n")
+    (etc / "sudoers.d" / "ops").write_text("%ops ALL=(ALL) NOPASSWD: ALL\n")
+    ssh = tmp_path / "home" / "alice" / ".ssh"
+    ssh.mkdir(parents=True)
+    key = "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+    (ssh / "authorized_keys").write_text(f'# kommentar\nno-pty ssh-ed25519 {key} alice@laptop\n')
+    users = {u["name"]: u for u in agent.get_users(str(tmp_path))}
+    assert users["root"]["admin"] and not users["root"]["system"]
+    assert users["daemon"]["system"] and not users["daemon"]["login"]
+    assert users["alice"]["admin"] and users["alice"]["password"] == "set"
+    assert users["bob"]["password"] == "empty" and not users["bob"]["admin"]
+    assert users["carol"]["admin"]                      # über %ops in sudoers.d
+    assert users["nobody"]["system"]
+    k = users["alice"]["ssh_keys"][0]
+    assert k["type"] == "ssh-ed25519" and k["comment"] == "alice@laptop"
+    assert k["fingerprint"] == agent.ssh_key_fingerprint(key)
+
+
+def test_ssh_fingerprint_matches_ssh_keygen(tmp_path):
+    import shutil
+    import subprocess
+    if not shutil.which("ssh-keygen"):
+        return
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / "k")], check=True)
+    pub = (tmp_path / "k.pub").read_text().split()
+    ref = subprocess.run(["ssh-keygen", "-lf", str(tmp_path / "k.pub")], capture_output=True, text=True).stdout.split()[1]
+    assert agent.ssh_key_fingerprint(pub[1]) == ref
+
+
+def test_network_parsers():
+    routes = agent.parse_proc_routes(
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+        "eth0\t00000000\t0100A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+        "eth0\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n")
+    assert routes[0] == {"dst": "default", "gateway": "192.168.0.1", "dev": "eth0", "metric": 100, "family": "inet"}
+    assert routes[1]["dst"] == "192.168.0.0/24"
+    tcp = agent.parse_proc_net(
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+        "   0: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1234 1\n"
+        "   1: 0100007F:1F90 0100007F:9C40 01 00000000:00000000 00:00000000 00000000     0        0 999 1\n",
+        "tcp", False)
+    assert tcp == [{"proto": "tcp", "address": "0.0.0.0", "port": 22, "inode": "1234"}]
+    tcp6 = agent.parse_proc_net(
+        "header\n   0: 00000000000000000000000001000000:0050 00000000000000000000000000000000:0000 0A "
+        "00000000:00000000 00:00000000 00000000 0 0 77 1\n", "tcp", True)
+    assert tcp6[0]["address"] == "::1" and tcp6[0]["port"] == 80
+    assert agent.parse_resolv_conf("# x\nnameserver 10.0.0.1\nnameserver 10.0.0.2\nsearch lan corp.lan\n") == \
+        {"servers": ["10.0.0.1", "10.0.0.2"], "search": ["lan", "corp.lan"]}
+    links = '[{"ifname":"br0","address":"aa:bb:cc:dd:ee:ff","operstate":"UP","mtu":1500,"linkinfo":{"info_kind":"bridge"}}]'
+    addrs = '[{"ifname":"br0","addr_info":[{"family":"inet","local":"10.0.0.5","prefixlen":24,"scope":"global","dynamic":true}]}]'
+    ifs = agent.parse_ip_link_addr(links, addrs)
+    assert ifs[0]["kind"] == "bridge" and ifs[0]["addresses"][0]["prefix"] == 24 and ifs[0]["addresses"][0]["dynamic"]
+
+
+def test_added_package_detection():
+    hist = agent.parse_apt_history(
+        "Start-Date: 2026-01-01\nCommandline: apt install nginx\n"
+        "Install: nginx:amd64 (1.24.0-2ubuntu7), libnginx-mod-http:amd64 (1.24.0, automatic), htop:amd64 (3.3.0-4)\n")
+    assert hist == {"nginx", "htop"}
+    manual = {"nginx", "openssh-server", "vim"}
+    assert agent.is_added_deb({"name": "nginx", "priority": "optional"}, manual, set(), hist)
+    assert not agent.is_added_deb({"name": "vim", "priority": "optional"}, manual, set(), hist)
+    assert not agent.is_added_deb({"name": "openssh-server", "priority": "standard"}, manual, set(), None)
+    assert agent.is_added_deb({"name": "vim", "priority": "optional"}, manual, {"openssh-server"}, None)
+    pkgs = agent.parse_rpm_qa("basesystem\t11-13.el9\tnoarch\t1700000000\n"
+                              "bash\t5.1.8-9.el9\tx86_64\t1700000100\n"
+                              "nginx\t1:1.20.1-14.el9\tx86_64\t1700500000\n")
+    assert [p["name"] for p in pkgs if p.get("added")] == ["nginx"]
+
+
+def test_ssh_keys_checked_for_system_accounts(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "passwd").write_text("www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\n")
+    (etc / "group").write_text("www-data:x:33:\n")
+    ssh = tmp_path / "var" / "www" / ".ssh"
+    ssh.mkdir(parents=True)
+    (ssh / "authorized_keys").write_text(
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl evil\n")
+    u = agent.get_users(str(tmp_path))[0]
+    assert u["system"] and len(u["ssh_keys"]) == 1
