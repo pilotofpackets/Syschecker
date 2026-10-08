@@ -1,0 +1,16 @@
+# /etc/syschecker/agent.conf
+[agent]
+# URL des syschecker-Servers
+server_url = https://syschecker.example.lan
+# Registrierungs-Token (steht in der Web-UI unter "Provisionierung")
+enroll_token = CHANGE_ME
+# Optional: Profil (Soll-Zustand) dem die Maschine zugeordnet wird
+profile =
+# TLS-Prüfung; bei eigener CA besser ca_file setzen statt verify_tls = false
+verify_tls = true
+ca_file =
+# Intervalle in Sekunden
+report_interval = 900
+job_poll_interval = 60
+# Wie oft die Paketquellen aktualisiert werden (apt update / dnf makecache)
+refresh_interval = 21600

@@ -1,0 +1,18 @@
+[Unit]
+Description=syschecker Agent (Inventar, Updates, Jobs)
+Documentation=https://github.com/pilotofpackets/System-Checker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/syschecker-agent daemon
+Restart=always
+RestartSec=30
+# Der Agent braucht root für Paketverwaltung und Reboot-Jobs.
+User=root
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target
