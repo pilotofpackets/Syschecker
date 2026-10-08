@@ -220,7 +220,7 @@ def render_ipxe_menu(db: Database, url: str, token: str, mac: str) -> str:
         "exit",
     ]
     for i, p in enumerate(profiles):
-        lines += [f":p{i}", f"chain {url}/provision/{token}/ipxe/{p['name']}?mac=${{mac}}"]
+        lines += [f":p{i}", f"chain {url}/provision/{token}/ipxe/{p['name']}?mac=${{netX/mac}}"]
     return "\n".join(lines) + "\n"
 
 
@@ -427,6 +427,9 @@ def ipxe_entry(token: str, request: Request, mac: str = "", db: Database = Depen
     """Einstiegspunkt für PXE: entscheidet anhand der MAC, ob installiert oder lokal gebootet wird."""
     check_token(db, token)
     url = base_url(request)
+    if not mac:
+        # iPXE expandiert keine Variablen im DHCP-Dateinamen: mit MAC erneut laden.
+        return PlainTextResponse(f"#!ipxe\nchain {url}/provision/{token}/ipxe?mac=${{netX/mac}}\n", media_type=TEXT)
     mac = normalize_mac(mac)
     machine = db.get_machine(mac) if mac else None
     if machine:

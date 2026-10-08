@@ -219,6 +219,11 @@ def test_pxe_flow_with_registered_machine(client, web):
     assert "autoinstall" in client.get("/provision/enroll-123/ipxe?mac=52:54:00:aa:bb:cc").text
 
 
+def test_pxe_entry_without_mac_chains_with_mac(client):
+    r = client.get("/provision/enroll-123/ipxe")
+    assert r.text.startswith("#!ipxe") and "ipxe?mac=${netX/mac}" in r.text
+
+
 def test_pxe_unknown_mac_shows_menu(client, web):
     r = client.get("/provision/enroll-123/ipxe?mac=11:22:33:44:55:66")
     assert "menu" in r.text and "--default local" in r.text

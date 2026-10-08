@@ -47,8 +47,9 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
 <div class="panel">
   <h2 style="margin-top:0">4 · Bare-Metal per PXE (iPXE)</h2>
   <p>Netboot-Dateien: {% if boot_trees %}{% for b in boot_trees %}<code>/boot/{{ b }}</code> {% endfor %}{% else %}<span class="badge warn">noch keine</span> – <code>./tools/prepare-netboot.sh</code> ausführen{% endif %}</p>
-  <p>DHCP/dnsmasq so konfigurieren, dass iPXE-Clients diese URL laden (Beispiel in <code>deploy/pxe/dnsmasq.conf</code>):</p>
-  <pre>{{ base }}/provision/{{ enroll_token }}/ipxe?mac=${net0/mac}</pre>
+  <p>DHCP so konfigurieren, dass iPXE-Clients diese URL als Bootdatei laden – oder ein iPXE mit eingebettetem Skript bauen
+  (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Beispiele: <code>deploy/pxe/dnsmasq.conf</code>, <code>docs/pxe.md</code>.</p>
+  <pre>{{ base }}/provision/{{ enroll_token }}/ipxe</pre>
   <form method="post" action="/provisioning/settings" class="form-row">
     <label>Standard-Profil<select name="default_profile">{% for p in profiles %}<option {{ 'selected' if p.name == default_profile }}>{{ p.name }}</option>{% endfor %}</select></label>
     <label>Unbekannte MAC-Adressen
