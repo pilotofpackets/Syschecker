@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import http.client
 import json
 import os
 import platform
@@ -26,9 +27,10 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
-AGENT_VERSION = "0.1.0"
+AGENT_VERSION = "0.2.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -462,7 +464,7 @@ def reboot_required(backend: PackageBackend, running_kernel: str = "", boot_dir:
     return bool(reasons), reasons
 
 
-def collect(backend: PackageBackend = None, config: dict = None) -> dict:
+def collect(backend: PackageBackend = None, config: dict = None, state: dict = None) -> dict:
     backend = backend or detect_backend()
     config = config or {}
     osr = parse_os_release(read_file("/etc/os-release") or read_file("/usr/lib/os-release"))
@@ -513,7 +515,260 @@ def collect(backend: PackageBackend = None, config: dict = None) -> dict:
         "packages": packages,
         "updates": updates,
         "held_packages": backend.held(),
+        "docker": collect_docker(config, state),
     }
+
+
+# --------------------------------------------------------------------------
+# Docker / Podman (Engine-API über Unix-Socket)
+# --------------------------------------------------------------------------
+
+CONTAINER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock", "/run/podman/podman.sock")
+
+
+class _UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path, timeout=30):
+        http.client.HTTPConnection.__init__(self, "localhost", timeout=timeout)
+        self.unix_path = path
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(self.unix_path)
+        self.sock = sock
+
+
+class DockerClient:
+    def __init__(self, path: str, timeout: int = 30):
+        self.path = path
+        self.timeout = timeout
+
+    def request(self, method: str, url: str, timeout: int = None):
+        conn = _UnixHTTPConnection(self.path, timeout or self.timeout)
+        try:
+            conn.request(method, url, headers={"Host": "docker"})
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8", "replace")
+            data = None
+            if body:
+                try:
+                    data = json.loads(body)
+                except ValueError:
+                    data = body
+            return resp.status, data
+        finally:
+            conn.close()
+
+    def get(self, url: str, timeout: int = None):
+        status, data = self.request("GET", url, timeout)
+        if status != 200:
+            raise RuntimeError("Docker-API %s: HTTP %s %s" % (url, status, data))
+        return data
+
+
+def find_docker_socket(config: dict):
+    setting = (config.get("docker") or "auto").strip().lower()
+    if setting in ("false", "no", "0", "off"):
+        return None
+    candidates = [config["docker_socket"]] if config.get("docker_socket") else list(DOCKER_SOCKETS)
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def short_ref(ref: str) -> str:
+    """docker.io/library/nginx:latest -> nginx:latest"""
+    for prefix in ("docker.io/library/", "docker.io/", "index.docker.io/library/", "index.docker.io/"):
+        if ref.startswith(prefix):
+            return ref[len(prefix):]
+    return ref
+
+
+def ref_repo(ref: str) -> str:
+    """Repository-Teil einer Image-Referenz ohne Tag/Digest."""
+    ref = ref.split("@", 1)[0]
+    last = ref.rsplit("/", 1)[-1]
+    if ":" in last:
+        ref = ref[: len(ref) - len(last)] + last.split(":", 1)[0]
+    return short_ref(ref)
+
+
+def summarize_container(c: dict, inspect: dict, images_by_id: dict, tag_to_id: dict) -> dict:
+    labels = c.get("Labels") or {}
+    st = (inspect or {}).get("State") or {}
+    cfg = (inspect or {}).get("Config") or {}
+    image_ref = short_ref(cfg.get("Image") or c.get("Image") or "")
+    image_id = c.get("ImageID") or (inspect or {}).get("Image") or ""
+    img = images_by_id.get(image_id) or {}
+    repo_digests = img.get("RepoDigests") or []
+    digest = ""
+    for rd in repo_digests:
+        if ref_repo(rd) == ref_repo(image_ref):
+            digest = rd.split("@", 1)[1]
+            break
+    if not digest and repo_digests:
+        digest = repo_digests[0].split("@", 1)[-1]
+    tag_id = tag_to_id.get(image_ref)
+    names = c.get("Names") or []
+    ports = []
+    for p in c.get("Ports") or []:
+        if p.get("PublicPort"):
+            ports.append("%s:%s->%s/%s" % (p.get("IP", ""), p["PublicPort"], p.get("PrivatePort"), p.get("Type")))
+    return {
+        "id": (c.get("Id") or "")[:12],
+        "name": (names[0] if names else "").lstrip("/"),
+        "image": image_ref,
+        "image_id": image_id,
+        "image_digest": digest,
+        "image_created": img.get("Created"),
+        # Tag zeigt lokal bereits auf ein anderes (neueres) Image -> Container neu erstellen
+        "recreate_needed": bool(tag_id and image_id and tag_id != image_id),
+        "state": c.get("State") or st.get("Status") or "",
+        "status": c.get("Status") or "",
+        "health": ((st.get("Health") or {}).get("Status")) or "",
+        "exit_code": st.get("ExitCode"),
+        "restart_count": (inspect or {}).get("RestartCount", 0),
+        "restart_policy": (((inspect or {}).get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name", ""),
+        "created": c.get("Created"),
+        "started_at": st.get("StartedAt", ""),
+        "compose_project": labels.get("com.docker.compose.project", ""),
+        "compose_service": labels.get("com.docker.compose.service", ""),
+        "ports": ports,
+    }
+
+
+def check_image_updates(client: DockerClient, containers: list, images_by_id: dict, config: dict,
+                        state: dict) -> None:
+    """Fragt über den Docker-Daemon den aktuellen Registry-Digest je Image-Tag ab (gecacht)."""
+    interval = int(config.get("image_check_interval", "21600") or 0)
+    if interval <= 0:
+        return
+    cache = state.setdefault("image_checks", {})
+    now = time.time()
+    for c in containers:
+        ref = c["image"]
+        if not ref or "@" in ref or ref.startswith("sha256:"):
+            continue
+        entry = cache.get(ref)
+        if not entry or now - entry.get("ts", 0) >= interval:
+            try:
+                status, data = client.request("GET", "/distribution/%s/json" % ref, timeout=60)
+                remote = ((data or {}).get("Descriptor") or {}).get("digest", "") if status == 200 else ""
+                entry = {"ts": now, "digest": remote, "error": "" if status == 200 else "HTTP %s" % status}
+            except (OSError, ValueError, http.client.HTTPException) as e:
+                entry = {"ts": now, "digest": "", "error": str(e)[:200]}
+            cache[ref] = entry
+        remote = entry.get("digest", "")
+        c["remote_digest"] = remote
+        img = images_by_id.get(c["image_id"]) or {}
+        local_digests = [rd.split("@", 1)[1] for rd in img.get("RepoDigests") or [] if "@" in rd]
+        # Nur vergleichen, wenn das Image aus einer Registry stammt (sonst lokal gebaut)
+        c["update_available"] = bool(remote and local_digests and remote not in local_digests)
+    # Cache klein halten
+    refs = {c["image"] for c in containers}
+    for ref in list(cache):
+        if ref not in refs:
+            del cache[ref]
+
+
+def collect_docker(config: dict = None, state: dict = None):
+    config = config or {}
+    path = find_docker_socket(config)
+    if not path:
+        return None
+    client = DockerClient(path)
+    try:
+        version = client.get("/version")
+        raw = client.get("/containers/json?all=1")
+        images = client.get("/images/json")
+    except (OSError, RuntimeError, http.client.HTTPException) as e:
+        return {"available": False, "socket": path, "error": str(e)[:300], "containers": []}
+    images_by_id = {i.get("Id"): i for i in images or []}
+    tag_to_id = {}
+    for i in images or []:
+        for tag in i.get("RepoTags") or []:
+            tag_to_id[short_ref(tag)] = i.get("Id")
+    containers = []
+    for c in raw or []:
+        try:
+            inspect = client.get("/containers/%s/json" % c["Id"])
+        except (OSError, RuntimeError, http.client.HTTPException):
+            inspect = {}
+        containers.append(summarize_container(c, inspect, images_by_id, tag_to_id))
+    if state is not None:
+        check_image_updates(client, containers, images_by_id, config, state)
+    return {
+        "available": True,
+        "socket": path,
+        "engine": "podman" if "podman" in path or any(
+            "podman" in (comp.get("Name", "").lower()) for comp in (version or {}).get("Components") or []) else "docker",
+        "version": (version or {}).get("Version", ""),
+        "api_version": (version or {}).get("ApiVersion", ""),
+        "images": len(images or []),
+        "containers": containers,
+    }
+
+
+def compose_command():
+    if shutil.which("docker"):
+        rc, _, _ = run(["docker", "compose", "version"], timeout=30)
+        if rc == 0:
+            return ["docker", "compose"]
+    if shutil.which("docker-compose"):
+        return ["docker-compose"]
+    if shutil.which("podman-compose"):
+        return ["podman-compose"]
+    return None
+
+
+def docker_job(jtype: str, params: dict, config: dict) -> tuple:
+    path = find_docker_socket(config)
+    if not path:
+        return 2, "", "Kein Docker/Podman-Socket gefunden"
+    client = DockerClient(path, timeout=120)
+    if jtype in ("container_start", "container_stop", "container_restart"):
+        name = params.get("container", "")
+        if not CONTAINER_RE.match(name or ""):
+            raise ValueError("Ungültiger Containername: %r" % (name,))
+        action = jtype.split("_", 1)[1]
+        status, data = client.request("POST", "/containers/%s/%s" % (name, action), timeout=120)
+        if status in (204, 304):
+            return 0, "Container %s: %s ok%s\n" % (name, action, " (keine Änderung)" if status == 304 else ""), ""
+        return 1, "", "HTTP %s: %s" % (status, data)
+    if jtype == "image_prune":
+        status, data = client.request("POST", "/images/prune", timeout=600)
+        if status == 200:
+            freed = (data or {}).get("SpaceReclaimed", 0)
+            return 0, "%d Image(s) entfernt, %d MB frei\n" % (
+                len((data or {}).get("ImagesDeleted") or []), freed // 1048576), ""
+        return 1, "", "HTTP %s: %s" % (status, data)
+    if jtype == "compose_update":
+        project = params.get("project", "")
+        if not CONTAINER_RE.match(project or ""):
+            raise ValueError("Ungültiger Projektname: %r" % (project,))
+        flt = json.dumps({"label": ["com.docker.compose.project=%s" % project]})
+        containers = client.get("/containers/json?all=1&filters=" + urllib.parse.quote(flt))
+        if not containers:
+            return 1, "", "Kein Compose-Projekt %s gefunden" % project
+        labels = containers[0].get("Labels") or {}
+        workdir = labels.get("com.docker.compose.project.working_dir", "")
+        files = [f for f in labels.get("com.docker.compose.project.config_files", "").split(",") if f]
+        if not workdir or not os.path.isdir(workdir):
+            return 1, "", "Arbeitsverzeichnis des Projekts nicht gefunden: %s" % workdir
+        cmd = compose_command()
+        if not cmd:
+            return 1, "", "docker compose / docker-compose nicht installiert"
+        base = cmd + ["-p", project, "--project-directory", workdir]
+        for f in files:
+            base += ["-f", f]
+        rc1, out1, err1 = run(base + ["pull"], timeout=3600)
+        if rc1 != 0:
+            return rc1, out1, err1
+        rc2, out2, err2 = run(base + ["up", "-d", "--remove-orphans"], timeout=3600)
+        return rc2, out1 + out2, err1 + err2
+    raise ValueError("Unbekannter Docker-Job: %s" % jtype)
 
 
 # --------------------------------------------------------------------------
@@ -535,6 +790,9 @@ def load_config(path: str) -> dict:
     cfg.setdefault("job_poll_interval", "60")
     cfg.setdefault("refresh_interval", "21600")
     cfg.setdefault("state_file", DEFAULT_STATE)
+    cfg.setdefault("docker", "auto")
+    cfg.setdefault("docker_socket", "")
+    cfg.setdefault("image_check_interval", "21600")
     cfg["server_url"] = cfg["server_url"].rstrip("/")
     return cfg
 
@@ -593,7 +851,7 @@ class Client:
 def enroll(cfg: dict, state: dict, inventory: dict = None) -> dict:
     if not cfg["server_url"] or not cfg["enroll_token"]:
         raise SystemExit("server_url und enroll_token müssen in %s gesetzt sein" % cfg.get("_path", DEFAULT_CONFIG))
-    inventory = inventory or collect(config=cfg)
+    inventory = inventory or {"machine_id": get_machine_id(), "hostname": socket.gethostname()}
     client = Client(cfg, state)
     resp = client.request("POST", "/api/v1/agent/enroll", {
         "enroll_token": cfg["enroll_token"],
@@ -609,7 +867,12 @@ def enroll(cfg: dict, state: dict, inventory: dict = None) -> dict:
 
 
 def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
-    inventory = inventory or collect(config=cfg)
+    if inventory is None:
+        inventory = collect(config=cfg, state=state)
+        try:
+            save_state(cfg["state_file"], state)  # Cache der Image-Prüfungen
+        except OSError:
+            pass
     client = Client(cfg, state)
     try:
         return client.request("POST", "/api/v1/agent/report", inventory)
@@ -636,7 +899,10 @@ def validate_packages(pkgs) -> list:
     return pkgs
 
 
-def execute_job(job: dict, backend: PackageBackend) -> tuple:
+DOCKER_JOBS = ("container_start", "container_stop", "container_restart", "compose_update", "image_prune")
+
+
+def execute_job(job: dict, backend: PackageBackend, config: dict = None) -> tuple:
     """Führt einen Job aus. Liefert (status, exit_code, output, after_action)."""
     jtype = job.get("type")
     params = job.get("params") or {}
@@ -664,9 +930,11 @@ def execute_job(job: dict, backend: PackageBackend) -> tuple:
             delay = int(params.get("delay_minutes", 1))
             rc, out, err = 0, "Reboot in %d Minute(n) geplant.\n" % delay, ""
             after = ("reboot", delay)
+        elif jtype in DOCKER_JOBS:
+            rc, out, err = docker_job(jtype, params, config or {})
         else:
             return "failed", 2, "Unbekannter Job-Typ: %s" % jtype, None
-    except (ValueError, KeyError, NotImplementedError) as e:
+    except (ValueError, KeyError, NotImplementedError, RuntimeError, OSError, http.client.HTTPException) as e:
         return "failed", 2, "Fehler: %s" % e, None
     output = (out or "") + (("\n--- stderr ---\n" + err) if err and err.strip() else "")
     # Ausgabe begrenzen (Ende ist meist interessanter)
@@ -681,7 +949,7 @@ def process_jobs(cfg: dict, state: dict, backend: PackageBackend) -> int:
     did_work = 0
     for job in jobs:
         log("Job %s: %s" % (job["id"], job["type"]))
-        status, rc, output, after = execute_job(job, backend)
+        status, rc, output, after = execute_job(job, backend, cfg)
         client.request("POST", "/api/v1/agent/jobs/%s" % job["id"],
                        {"status": status, "exit_code": rc, "output": output})
         did_work += 1

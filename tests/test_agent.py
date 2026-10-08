@@ -129,3 +129,46 @@ def test_natural_sort_rhel_kernels(tmp_path):
     for name in ("vmlinuz-5.14.0-70.el9.x86_64", "vmlinuz-5.14.0-427.el9.x86_64"):
         (tmp_path / name).write_text("")
     assert agent.newest_boot_kernel(str(tmp_path)) == "5.14.0-427.el9.x86_64"
+
+
+# -- Docker -------------------------------------------------------------------
+
+def test_collect_docker_with_fake_api(tmp_path):
+    import fake_docker
+    sock = str(tmp_path / "docker.sock")
+    srv = fake_docker.start(sock)
+    try:
+        cfg = {"docker_socket": sock, "image_check_interval": "3600"}
+        state = {}
+        info = agent.collect_docker(cfg, state)
+        assert info["available"] and info["version"] == "27.3.1"
+        by_name = {c["name"]: c for c in info["containers"]}
+        fr = by_name["frigate"]
+        assert fr["image"] == "ghcr.io/blakeblackshear/frigate:stable"
+        assert fr["health"] == "healthy" and fr["compose_project"] == "nvr"
+        assert fr["recreate_needed"] is True          # Tag zeigt lokal schon auf neueres Image
+        assert fr["update_available"] is True         # Registry hat anderen Digest als laufendes Image
+        mq = by_name["mosquitto"]
+        assert mq["state"] == "exited" and mq["exit_code"] == 1 and mq["restart_count"] == 7
+        assert mq["update_available"] is False and mq["recreate_needed"] is False
+        # zweiter Lauf nutzt den Cache (keine erneute Registry-Abfrage)
+        n = len([c for c in fake_docker.Handler.calls if c[1].startswith("/distribution/")])
+        agent.collect_docker(cfg, state)
+        assert len([c for c in fake_docker.Handler.calls if c[1].startswith("/distribution/")]) == n
+
+        status, rc, out, _ = agent.execute_job(
+            {"type": "container_restart", "params": {"container": "mosquitto"}}, FakeBackend(), cfg)
+        assert status == "success", out
+        status, _, out, _ = agent.execute_job(
+            {"type": "container_restart", "params": {"container": "../etc"}}, FakeBackend(), cfg)
+        assert status == "failed" and "Ungültiger Containername" in out
+    finally:
+        srv.shutdown()
+
+
+def test_docker_disabled_or_missing():
+    assert agent.collect_docker({"docker": "false"}) is None
+    assert agent.collect_docker({"docker_socket": "/nonexistent.sock"}) is None
+    assert agent.ref_repo("ghcr.io/x/y:1.2@sha256:abc") == "ghcr.io/x/y"
+    assert agent.ref_repo("localhost:5000/app:v1") == "localhost:5000/app"
+    assert agent.short_ref("docker.io/library/nginx:latest") == "nginx:latest"
