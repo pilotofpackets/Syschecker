@@ -1,5 +1,48 @@
 # Proxmox: VMs per cloud-init
 
+Zwei Wege:
+
+1. **Direkt aus syschecker (empfohlen):** „Neuer Host → Proxmox-VM“. syschecker klont das Template über die Proxmox-API, setzt CPU/RAM/Platte, Netzwerk (VLAN-Tag, IP, Gateway, DNS) und Benutzer und startet die VM.
+2. **Manuell** mit `qm clone` (weiter unten) – ohne API-Zugang.
+
+## Direkt aus syschecker
+
+### 1. API-Token anlegen
+
+In Proxmox unter *Datacenter → Permissions → API Tokens → Add*:
+
+- Benutzer z. B. `root@pam`, Token-ID `syschecker`
+- **Privilege Separation** an (empfohlen) und dem Token unter *Permissions → Add → API Token Permission* auf Pfad `/` die Rollen `PVEVMAdmin` und `PVEDatastoreUser` geben – oder Privilege Separation aus (Token hat dann alle Rechte des Benutzers)
+- Das Secret wird nur einmal angezeigt
+
+Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, Datastore.AllocateSpace, Datastore.Audit, Sys.Audit (Node-/Netzwerkliste), bei SDN zusätzlich SDN.Use.
+
+### 2. In syschecker hinterlegen
+
+Menü **Proxmox** (nur Admins): URL (`https://pve.lan:8006`), Token-ID (`root@pam!syschecker`), Secret. Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
+
+Das Secret wird nie wieder angezeigt; leer lassen = unverändert.
+
+### 3. Firstboot-Snippet ablegen (einmalig pro Node)
+
+Proxmox erlaubt das Hochladen von Snippets nicht per API. Die Proxmox-Seite in syschecker zeigt den fertigen Befehl. Das Snippet ist für alle VMs gleich: Es installiert beim ersten Start `curl` und `qemu-guest-agent` und lädt den Agent; der Server erkennt den Bauplan an der MAC-Adresse, die syschecker der VM gibt (`02:…`). Nach einer Rotation des Registrierungs-Tokens das Snippet erneut ablegen.
+
+### 4. Template
+
+Ein Cloud-Image als Template mit Cloud-Init-Laufwerk (Befehle auf der Proxmox-Seite in syschecker oder unten unter „Template erstellen“).
+
+### 5. Neuer Host → Proxmox-VM
+
+Node, Template, Kerne, RAM, Platte, Bridge, Storage wählen; Netzwerk und Benutzer wie bei jedem Bauplan. Ablauf:
+
+`nextid` → Klon (voll) → Konfiguration (`net0` mit MAC/Bridge/VLAN-Tag, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`/`sshkeys`/`cipassword` für den ersten Benutzer, `cicustom vendor=…`) → Platte vergrößern → Start. Der Fortschritt steht im Protokoll des Bauplans. Meldet sich der Agent, wird der Host verbunden; weitere Benutzer und Pakete legt der Agent danach einmalig an.
+
+**VLAN:** wird als Tag an der virtuellen Netzwerkkarte gesetzt – die VM selbst sieht ein ungetaggtes Netz.
+
+---
+
+## Manuell (ohne API)
+
 ## Einmalig: Snippets erlauben
 
 Die user-data liegt als „Snippet“ auf einem Storage, der Snippets erlaubt:

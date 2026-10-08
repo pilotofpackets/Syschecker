@@ -91,6 +91,8 @@ Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenke
 
 `dpkg-query`, `apt`, `apt-get`, `apt-mark`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `systemctl`, `systemd-detect-virt`, `ip`, `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
 
+Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visudo` (prüft die sudoers-Datei vor dem Aktivieren), `chown`, `restorecon` (SELinux), `netplan`, `nmcli`, `systemctl restart networking`.
+
 ### Was der Server auslösen kann (Jobs)
 
 | Job | Wirkung | Einschränkung |
@@ -102,8 +104,12 @@ Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenke
 | `reboot` | `shutdown -r +N` | – |
 | `container_start/stop/restart`, `image_prune` | Docker-API | Containername gegen striktes Muster geprüft |
 | `compose_update` | `docker compose pull && up -d` im Projektverzeichnis | Verzeichnis aus den Container-Labels; die setzt nur, wer ohnehin Docker-Rechte hat |
+| `user_ensure` | Benutzer anlegen/anpassen: Gruppen, Shell, sudo (`/etc/sudoers.d/90-syschecker-<name>`), Passwort-Hash, SSH-Keys | Nur auf Knopfdruck (Host → Soll-Zustand) oder einmalig nach einer Bauplan-Installation. Name, Gruppen und Shell gegen feste Muster/Liste geprüft; nur SHA-512-/yescrypt-Hashes, nie Klartext; SSH-Keys werden in einem markierten Block in `authorized_keys` verwaltet, eigene Keys bleiben erhalten; `root` und Systemkonten (UID < 1000) sind tabu |
+| `network_apply` | Netzwerk nach Bauplan (IP, Maske, Gateway, VLAN, IPv6 an/aus, DNS, MTU) über netplan, NetworkManager oder ifupdown | Alte Konfiguration wird gesichert. Erreicht der Agent den Server danach nicht innerhalb von **90 s**, stellt er die alte Konfiguration automatisch wieder her (auch nach einem Absturz/Neustart des Agents) |
 
-**Nicht möglich:** beliebige Befehle, Dateien lesen oder schreiben, Pakete aus fremden Quellen, Konfiguration ändern, Benutzer anlegen.
+**Nicht möglich:** beliebige Befehle, beliebige Dateien lesen oder schreiben, Pakete aus fremden Quellen, sonstige Konfiguration ändern.
+
+Wer `user_ensure`/`network_apply` auf einem Host nicht möchte, schließt sie per `allowed_jobs` aus (z. B. `allowed_jobs = refresh,update_cache,upgrade,install`).
 
 **Trotzdem mächtig:** Wer den Server kontrolliert, kann z. B. `openssh-server` entfernen, Hosts neu starten oder ein Paket aus deinen Quellen installieren, das einen Dienst öffnet. Neu installierte Hosts laden außerdem den Agent vom Server. Ein kompromittierter Server könnte dort also manipulierten Code ausliefern. Bestehende Agents aktualisieren sich **nicht** selbst.
 
@@ -134,6 +140,7 @@ Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenke
 | `hooks.slack.com` | 443 | Slack-Benachrichtigungen |
 | `acme-v02.api.letsencrypt.org` | 443 | Zertifikate (nur Caddy mit öffentlicher Domain) |
 | DNS | 53 | Namensauflösung |
+| Proxmox-API | 8006 | nur wenn „Neuer Host → Proxmox-VM“ genutzt wird |
 
 ### Auf jedem überwachten Host
 
@@ -177,6 +184,8 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 | Web-Passwörter | Server-DB, PBKDF2-SHA256 (200 000 Runden) | mind. 10 Zeichen |
 | Passwort-Hash im Profil | Server-DB, ausgeliefert in Autoinstall/Kickstart/Preseed/cloud-init | SHA-512-crypt; besser leer lassen und SSH-Keys verwenden |
 | SMTP-Passwort, Slack-Webhook | Server-DB im Klartext | DB-Datei und Backups schützen |
+| Proxmox-API-Token | Server-DB im Klartext, in der UI nie angezeigt | Token mit Privilege Separation und nur den nötigen Rollen (`PVEVMAdmin`, `PVEDatastoreUser`) anlegen; TLS per Fingerprint-Pinning |
+| Passwort-Hashes in Bauplänen | Server-DB, ausgeliefert an den Agent (`user_ensure`) bzw. Proxmox (`cipassword`) | SHA-512-crypt; Benutzer ohne Passwort (nur SSH-Key) bevorzugen |
 | Session-Secret | Server-DB | signiert die Login-Cookies |
 
 **Die Datenbank (`/data/syschecker.db`) ist das wertvollste Ziel.** Neben den Geheimnissen enthält sie eine vollständige Landkarte deiner Infrastruktur: Konten, offene Ports, Versionen mit bekannten Lücken.

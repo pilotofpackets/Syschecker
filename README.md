@@ -17,6 +17,8 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Globale Suche** nach Host, IP, MAC, Paket, Konto, Container oder Dienst
 - **Docker/Podman**: Container mit Status, Health, Restarts und Compose-Projekt; welche Image-Version wo läuft; ob es neuere Images gibt; Pflicht-Container (z. B. „frigate muss laufen“)
 - **Aktionen per Job-Queue**: Updates (alle / nur Sicherheit), dist-upgrade, Pakete installieren/entfernen, autoremove, Neustart, Container starten/stoppen/neu starten, Compose-Projekt aktualisieren – einzeln oder als Massenaktion
+- **Neuer Host per Bauplan**: Hostname, Netzwerk (direkt oder VLAN, DHCP oder statische IP mit Maske/Gateway, IPv6 an/aus, DNS), Benutzer (auch nur mit SSH-Key, ohne Passwort) und Pakete festlegen – syschecker erstellt die VM direkt in **Proxmox** (API-Token in der Weboberfläche hinterlegen) oder liefert alles an PXE bzw. USB-Stick aus
+- **Soll-Zustand je Host**: Profil + hostspezifische Ergänzungen; Abweichungen bei Netzwerk, Benutzern und Paketen werden nur angezeigt und **erst auf Knopfdruck** angewendet (Netzwerk mit automatischer Rückabwicklung)
 - **Zero-Touch**: USB/ISO und PXE für Ubuntu, Debian, Rocky, AlmaLinux und Fedora, cloud-init für VMs (Proxmox), Einzeiler für bestehende Maschinen. Der Agent registriert sich jeweils automatisch
 - **Benutzer & Rollen**: Betrachter, Operator, Admin, mit Audit-Log
 - **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen …
@@ -77,6 +79,8 @@ Der Befehl installiert Python3 und curl (falls nötig), den Agent als systemd-Di
 | **cloud-init (Proxmox)** | VMs | Template aus einem Cloud-Image, Klone werden beim ersten Boot eingerichtet. Ohne Installer, fertig in ca. 1 Minute |
 | **USB-Stick / ISO** | einzelne physische Maschinen | Original-ISO mit zusätzlichem Booteintrag. Installiert ohne Rückfrage und schaltet sich danach aus |
 | **PXE (iPXE)** | viele physische Maschinen im LAN | Netzwerkboot. MAC-Adresse vorab einem Hostnamen und Profil zuordnen, Maschine einschalten, fertig |
+
+Am einfachsten geht es über **Neuer Host** in der Weboberfläche: Bauplan ausfüllen (Name, Netzwerk, Benutzer, Pakete, Installationsweg) – bei Proxmox wird die VM sofort erstellt und gestartet, bei PXE die MAC vorgemerkt, bei USB/ISO der passende Befehl für genau diesen Host angezeigt. Sobald sich der Agent meldet, wird der Host mit dem Bauplan verbunden. Details: [docs/bauplan.md](docs/bauplan.md).
 
 Alle drei Wege nutzen dasselbe **Profil**. Das Profil legt Sprache, Benutzer, SSH-Keys, Partitionierung und Pakete fest und dient später auch als Soll-Zustand für die Abweichungsprüfung. Wann welcher Weg passt, steht in [docs/zero-touch.md](docs/zero-touch.md). Details zu PXE: [docs/pxe.md](docs/pxe.md), zu Proxmox: [docs/proxmox.md](docs/proxmox.md).
 

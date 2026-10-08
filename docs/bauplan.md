@@ -1,0 +1,83 @@
+# Neuer Host per Bauplan
+
+Ein **Bauplan** beschreibt einen Host vollständig – zusätzlich zum Profil:
+
+| Bereich | Inhalt |
+|---|---|
+| Grunddaten | Hostname, Profil (Basis), Installationsweg: Proxmox-VM, PXE, USB/ISO oder bestehende Maschine |
+| Netzwerk | direkt oder **VLAN** (ID), Netzwerkkarte (optional), MTU, **IPv4** DHCP oder statisch (IP, Subnetzmaske als `255.255.255.0` oder `/24`, Gateway), **IPv6** automatisch (SLAAC) / DHCPv6 / statisch / **aus**, **DNS-Server**, Suchdomänen |
+| Benutzer | Name, Passwort **oder nur SSH-Key**, Admin-Rechte (sudo), Gruppen, Shell – beliebig viele |
+| Pakete | zusätzlich zu den Paketen des Profils |
+| Proxmox | Node, Template, Kerne, RAM, Platte, Bridge, Storage |
+
+Das Formular prüft alles vor dem Speichern: Gateway muss im Subnetz liegen, IP darf nicht Netz-/Broadcast-Adresse sein, bei statischer IP ist ein DNS-Server Pflicht, SSH-Keys müssen gültig sein, ein Benutzer braucht Passwort oder Key. `root` und Systemkonten können nicht verwaltet werden.
+
+## Benutzer ohne Passwort
+
+Passwortfeld leer lassen und mindestens einen SSH-Key eintragen. Das Konto wird **gesperrt** (`usermod -L`), Anmeldung nur per SSH-Key. Mit Admin-Rechten bekommt der Benutzer `sudo` **ohne Passwort** (`/etc/sudoers.d/90-syschecker-<name>`, vorher mit `visudo -c` geprüft). Mit Passwort verlangt sudo das Passwort.
+
+Passwörter werden sofort als SHA-512-crypt gespeichert, nie im Klartext. Beim Bearbeiten bleibt ein gesetztes Passwort erhalten, wenn das Feld leer bleibt.
+
+## Was wann passiert
+
+| Weg | Während der Installation | Nach der ersten Meldung des Agents |
+|---|---|---|
+| **Proxmox-VM** | Netzwerk über Proxmox-Cloud-Init (`ipconfig0`, DNS), VLAN als Tag an der VM-NIC, erster Benutzer per `ciuser`/`sshkeys` | Pakete und alle Benutzer einmalig per Agent; bei „IPv6 aus“ zusätzlich das Netzwerk |
+| **PXE** | Hostname und Netzwerk im Installer (Autoinstall/Kickstart/Preseed), statische IP schon beim Booten (`ip=` bzw. `netcfg/…`), Pakete im Image | Benutzer per Agent; bei VLAN das Netzwerk (s. u.) |
+| **USB/ISO** | wie PXE – ISO pro Host mit `--seed plan-<id>` | wie PXE |
+| **bestehende Maschine** | – | **nichts automatisch** – nur Anzeige unter Host → Soll-Zustand |
+
+Der Agent meldet sich, der Server erkennt den Bauplan an der **MAC-Adresse** (sonst am Hostnamen) und verbindet ihn mit dem Host. Die einmaligen Jobs stehen danach unter *Jobs* des Hosts.
+
+### VLAN bei PXE und USB
+
+PXE funktioniert nicht über getaggte VLANs. Die Maschine installiert deshalb im **ungetaggten Installationsnetz per DHCP**. Danach stellt der Agent das Netzwerk auf das VLAN um.
+
+### Netzwerk ändern ohne Aussperren
+
+`network_apply` (Bauplan-Installation oder Knopf „Netzwerk anwenden“):
+
+1. Der Agent sichert die bisherige Konfiguration und schreibt die neue (netplan, NetworkManager oder ifupdown – je nachdem, was das System nutzt).
+2. Er wendet sie an und versucht, den Server zu erreichen.
+3. Klappt das nicht innerhalb von **90 Sekunden**, wird die alte Konfiguration wiederhergestellt. Das funktioniert auch, wenn der Agent dabei neu startet.
+
+Wichtig: Der Server muss über die neue Adresse/das VLAN erreichbar sein (Routing, Firewall). Sonst bleibt der Host auf der alten Konfiguration, und der Job zeigt den Fehler.
+
+## Soll-Zustand bestehender Hosts
+
+Host → Tab **Soll-Zustand**. Soll ist Profil + Bauplan (gleiche Benutzernamen: Bauplan gewinnt). Angezeigt werden:
+
+- **Netzwerk**: IPv4-Adresse, Gateway, VLAN, IPv6 (an/aus/statisch), DNS – jeweils mit Ist-Wert
+- **Benutzer**: fehlt, keine Admin-Rechte, Passwort fehlt bzw. sollte nicht gesetzt sein, fehlende SSH-Keys
+- **Pakete**: fehlende
+
+Je Bereich gibt es einen Knopf (ab Rolle Operator). **Ohne Knopfdruck ändert syschecker nichts.** Ein Bauplan für einen bestehenden Host wird über „Netzwerk/Benutzer/Pakete festlegen“ angelegt.
+
+Weitere Benutzer für **alle** Hosts eines Profils legst du im Profil unter „Weitere Benutzer“ an.
+
+## USB-Stick für genau einen Host
+
+Die Bauplan-Seite zeigt den Befehl:
+
+```bash
+./tools/build-autoinstall-iso.sh --iso ubuntu-24.04.3-live-server-amd64.iso \
+    --server https://syschecker.lan --token <TOKEN> --profile ubuntu-24.04 --seed plan-7 --out web01.iso
+```
+
+`--seed plan-<id>` übernimmt Hostname, Netzwerk und Pakete. Bei statischer IP setzt das Skript die passenden Kernel-Parameter, damit der Installer den Server schon vor der Installation erreicht.
+
+## API
+
+Baupläne werden in der Weboberfläche gepflegt. Die Jobs gibt es auch per API:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"type": "user_ensure", "params": {"name": "ops", "ssh_keys": ["ssh-ed25519 AAAA… ops@pc"], "sudo": true}}' \
+  https://syschecker.lan/api/v1/hosts/<host-id>/jobs
+
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"type": "network_apply", "params": {"network": {"vlan": 20,
+       "ipv4": {"mode": "static", "address": "10.0.20.5/24", "gateway": "10.0.20.1"},
+       "ipv6": {"mode": "off"}, "dns": ["10.0.20.53"]}}}' \
+  https://syschecker.lan/api/v1/hosts/<host-id>/jobs
+```

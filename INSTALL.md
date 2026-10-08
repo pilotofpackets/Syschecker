@@ -90,9 +90,11 @@ Häufigste Ursache: `SYSCHECKER_PUBLIC_URL` ist von der Maschine aus nicht errei
 
 ## 4. Neue Maschinen automatisch installieren
 
+**Empfohlen: „Neuer Host“** in der Weboberfläche. Dort legst du Name, Netzwerk (VLAN, IP, Maske, Gateway, IPv6, DNS), Benutzer und Pakete fest und wählst den Weg (Proxmox, PXE, USB/ISO). → [docs/bauplan.md](docs/bauplan.md)
+
 | Du hast … | Dann … | Anleitung |
 |---|---|---|
-| Proxmox-VMs | einmal Template bauen, danach nur noch `qm clone` | [docs/proxmox.md](docs/proxmox.md) |
+| Proxmox-VMs | API-Token unter **Proxmox** hinterlegen, Template + Snippet einmalig anlegen, danach „Neuer Host → Proxmox-VM“ | [docs/proxmox.md](docs/proxmox.md) |
 | einzelne physische Rechner | Zero-Touch-USB-Stick bauen | unten |
 | viele physische Rechner im LAN | PXE-Netzwerkboot | [docs/pxe.md](docs/pxe.md) |
 
@@ -111,7 +113,9 @@ Für Debian nimmst du das *netinst*-ISO und ein Profil mit Distribution „Debia
 
 ### Proxmox in Kurzform
 
-Auf dem Proxmox-Host:
+**Mit API (empfohlen):** In syschecker unter **Proxmox** URL und API-Token eintragen, „Fingerprint übernehmen“, „Speichern & testen“. Die Seite zeigt das Firstboot-Snippet, das du einmalig auf den Proxmox-Node kopierst. Danach: **Neuer Host → Proxmox-VM**.
+
+**Ohne API**, auf dem Proxmox-Host:
 
 ```bash
 pvesm set local --content iso,vztmpl,backup,snippets       # einmalig
@@ -127,6 +131,7 @@ qm clone 9000 123 --name web01 --full && qm start 123
 - **Pakete / Kernel / Container**: wo welche Version läuft
 - **Abweichungen**: was nicht dem Profil entspricht (fehlende/verbotene Pakete, Pflicht-Container)
 - **Jobs**: Ausgabe jeder Aktion
+- **Host → Soll-Zustand**: Netzwerk, Benutzer und Pakete gegen Profil + Bauplan; anwenden nur per Knopfdruck
 
 ## Update von syschecker
 
