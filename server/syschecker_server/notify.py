@@ -33,11 +33,12 @@ EVENTS = {
     "user_change": ("Benutzerkonto angelegt/gelöscht", True),
     "ssh_key": ("Neuer SSH-Key hinterlegt", True),
     "port_opened": ("Neuer offener Netzwerk-Port", False),
+    "firewall": ("Firewall deaktiviert / Regeln geändert", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
             "new_host": "info", "admin_added": "critical", "user_change": "warning", "ssh_key": "warning",
-            "port_opened": "warning"}
+            "port_opened": "warning", "firewall": "critical"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
@@ -163,6 +164,13 @@ class Notifier:
                 self.emit("user_change", f"{name}: Benutzerkonto {e['user']} {verb}", "", host)
             elif kind == "ssh_key_added":
                 self.emit("ssh_key", f"{name}: neuer SSH-Key für {e['user']}", e.get("comment") or "", host)
+            elif kind == "firewall_status":
+                self.emit("firewall", f"{name}: Firewall {e['old']} → {e['new']}",
+                          "Achtung: Firewall wurde deaktiviert!" if e.get("disabled") else "", host)
+            elif kind == "firewall_rules":
+                lines = [f"+ {r}" for r in e.get("added") or []] + [f"- {r}" for r in e.get("removed") or []]
+                self.emit("firewall", f"{name}: Firewall-Regeln geändert ({len(lines)})",
+                          "\n    ".join(lines[:20]), host)
             elif kind == "port_opened":
                 self.emit("port_opened", f"{name}: neuer offener Port {e['port']}",
                           f"Prozess: {e.get('process') or '?'}", host)

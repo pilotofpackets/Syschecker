@@ -4,6 +4,19 @@
 <h1>Netzwerk</h1>
 {% if duplicates %}<div class="flash error">Doppelt vergebene IP-Adressen: {{ duplicates|join(', ') }}</div>{% endif %}
 <div class="panel">
+  <h2 style="margin-top:0">Firewalls</h2>
+  <table>
+    <tr><th>Host</th><th>Firewall</th><th>Status</th><th>Standard eingehend</th><th class="num">Regeln</th><th class="num">von außen erreichbare Ports</th></tr>
+    {% for f in firewalls %}
+    <tr><td><a href="/hosts/{{ f.id }}?tab=network">{{ f.hostname }}</a></td>
+      <td>{{ f.fw_type or '–' }}</td>
+      <td>{% if f.fw_type is none %}<span class="muted">unbekannt</span>{% elif f.fw_type == 'none' %}<span class="badge warn">keine</span>{% elif f.fw_active %}<span class="badge ok">aktiv</span>{% else %}<span class="badge crit">inaktiv</span>{% endif %}</td>
+      <td>{{ f.fw_default_in or '–' }}</td><td class="num">{{ f.fw_rule_count }}</td>
+      <td class="num">{% if f.exposed_ports %}<span class="badge warn">{{ f.exposed_ports }}</span>{% else %}0{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+<div class="panel">
   <form method="get" class="form-row">
     <label>Suche (IP, MAC, Host, Subnetz)<input name="q" value="{{ q }}" placeholder="10.0.0."></label>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="show_virtual" value="1" {{ 'checked' if show_virtual }}> auch Docker-/VM-Bridges und Link-Local</label>

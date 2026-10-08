@@ -398,7 +398,8 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
                  required_packages: str = Form(""), forbidden_packages: str = Form(""),
                  required_containers: str = Form(""), required_users: str = Form(""),
                  forbidden_users: str = Form(""), allowed_admins: str = Form(""), required_services: str = Form(""),
-                 forbidden_services: str = Form(""), expected_dns: str = Form(""), locale: str = Form(""),
+                 forbidden_services: str = Form(""), expected_dns: str = Form(""), firewall_required: str = Form(""),
+                 allowed_ports: str = Form(""), locale: str = Form(""),
                  keyboard: str = Form(""), timezone: str = Form(""), username: str = Form(""),
                  password: str = Form(""), ssh_keys: str = Form(""), storage_layout: str = Form("lvm"),
                  hostname_prefix: str = Form(""), extra_packages: str = Form(""), iso_url: str = Form(""),
@@ -437,7 +438,8 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
                      "required_containers": required_containers, "required_users": required_users,
                      "forbidden_users": forbidden_users, "allowed_admins": allowed_admins,
                      "required_services": required_services, "forbidden_services": forbidden_services,
-                     "expected_dns": expected_dns, "install": install})
+                     "expected_dns": expected_dns, "firewall_required": "1" if firewall_required else "",
+                     "allowed_ports": allowed_ports, "install": install})
     db.audit(user, "profile.save", target)
     return redirect(f"/profiles/{target}", msg="Profil gespeichert")
 

@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from . import firewall
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
@@ -302,7 +304,8 @@ VIRTUAL_IFACE_RE = re.compile(r"^(docker\d*|br-[0-9a-f]+|veth.*|virbr\d*|cni\d*|
 
 PROFILE_TEXT_FIELDS = ("description", "os_id", "os_version", "kernel_pattern", "required_packages",
                        "forbidden_packages", "required_containers", "required_users", "forbidden_users",
-                       "allowed_admins", "required_services", "forbidden_services", "expected_dns")
+                       "allowed_admins", "required_services", "forbidden_services", "expected_dns",
+                       "firewall_required", "allowed_ports")
 
 
 def subnet_of(address: str, prefix) -> str:
@@ -361,6 +364,16 @@ class Database:
         ("profiles", "required_services", "TEXT NOT NULL DEFAULT ''"),
         ("profiles", "forbidden_services", "TEXT NOT NULL DEFAULT ''"),
         ("profiles", "expected_dns", "TEXT NOT NULL DEFAULT ''"),
+        ("profiles", "firewall_required", "TEXT NOT NULL DEFAULT ''"),
+        ("profiles", "allowed_ports", "TEXT NOT NULL DEFAULT ''"),
+        ("hosts", "fw_type", "TEXT"),
+        ("hosts", "fw_active", "INTEGER"),
+        ("hosts", "fw_default_in", "TEXT"),
+        ("hosts", "fw_rule_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "exposed_ports", "INTEGER NOT NULL DEFAULT 0"),
+        ("listening_ports", "exposure", "TEXT NOT NULL DEFAULT ''"),
+        ("listening_ports", "exposure_detail", "TEXT NOT NULL DEFAULT ''"),
+        ("listening_ports", "container", "TEXT NOT NULL DEFAULT ''"),
     ]
 
     def _migrate(self) -> None:
@@ -433,7 +446,8 @@ class Database:
         return self.query("SELECT id, hostname, fqdn, profile, tags, os_id, os_version, os_pretty, kernel, arch, "
                           "pkg_manager, agent_version, primary_ip, uptime_seconds, reboot_required, package_count, "
                           "update_count, security_count, container_count, container_problems, container_updates, "
-                          "added_count, user_count, admin_count, service_count, "
+                          "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
+                          "fw_rule_count, exposed_ports, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
@@ -467,7 +481,7 @@ class Database:
         net = report.get("net") if isinstance(report.get("net"), dict) else None
         if net:
             facts["net"] = {"interfaces": net.get("interfaces") or [], "routes": net.get("routes") or [],
-                            "dns": net.get("dns") or {}}
+                            "dns": net.get("dns") or {}, "firewall": net.get("firewall")}
         docker = report.get("docker")
         containers = []
         if isinstance(docker, dict):
@@ -661,11 +675,39 @@ class Database:
             old_ports = {f"{r['proto']} {r['address']}:{r['port']}": r["process"] or "" for r in c.execute(
                 "SELECT proto, address, port, process FROM listening_ports WHERE host_id = ? AND loopback = 0",
                 (host_id,))}
+            fw = net.get("firewall") if isinstance(net.get("firewall"), dict) else None
+            docker = report.get("docker") if isinstance(report.get("docker"), dict) else {}
+            exposure = firewall.analyze(fw, ports, docker.get("containers") or [])
             c.execute("DELETE FROM listening_ports WHERE host_id = ?", (host_id,))
-            c.executemany("INSERT OR REPLACE INTO listening_ports(host_id, proto, address, port, process, loopback) "
-                          "VALUES(?, ?, ?, ?, ?, ?)",
+            c.executemany("INSERT OR REPLACE INTO listening_ports(host_id, proto, address, port, process, loopback, "
+                          "exposure, exposure_detail, container) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
                           [(host_id, p.get("proto"), p.get("address"), int(p["port"]), p.get("process") or "",
-                            1 if p.get("loopback") else 0) for p in ports])
+                            1 if p.get("loopback") else 0, p["exposure"], p["exposure_detail"], p["container"])
+                           for p in exposure])
+            c.execute("UPDATE hosts SET fw_type = ?, fw_active = ?, fw_default_in = ?, fw_rule_count = ?, "
+                      "exposed_ports = ? WHERE id = ?",
+                      ((fw or {}).get("type") if fw else None, (1 if fw.get("active") else 0) if fw else None,
+                       (fw or {}).get("default_incoming") if fw else None, len((fw or {}).get("rules") or []),
+                       sum(1 for e in exposure if e["exposure"] in (firewall.OPEN, firewall.NO_FIREWALL,
+                                                                   firewall.DOCKER)), host_id))
+            if track and fw is not None:
+                prev_facts = json.loads(c.execute("SELECT facts_json FROM hosts WHERE id = ?",
+                                                  (host_id,)).fetchone()["facts_json"] or "{}")
+                prev_fw = (prev_facts.get("net") or {}).get("firewall")
+                if isinstance(prev_fw, dict):
+                    before = len(events)
+                    diff("firewall", {firewall.rule_key(r): "" for r in prev_fw.get("rules") or []},
+                         {firewall.rule_key(r): "" for r in fw.get("rules") or []})
+                    rule_changes = events[before:]
+                    if bool(prev_fw.get("active")) != bool(fw.get("active")) or prev_fw.get("type") != fw.get("type"):
+                        state = lambda f: f"{f.get('type')} {'aktiv' if f.get('active') else 'inaktiv'}"
+                        events.append((host_id, ts, "firewall", "Status", "changed", state(prev_fw), state(fw)))
+                        changes["events"].append({"kind": "firewall_status", "old": state(prev_fw),
+                                                  "new": state(fw), "disabled": not fw.get("active")})
+                    if rule_changes:
+                        changes["events"].append({"kind": "firewall_rules",
+                                                  "added": [e[3] for e in rule_changes if e[4] == "added"],
+                                                  "removed": [e[3] for e in rule_changes if e[4] == "removed"]})
             if track:
                 diff("ip", old_ips, {f"{r[1]} {r[3]}": f"/{r[4]}" for r in rows if not r[9]})
                 new_ports = {f"{p.get('proto')} {p.get('address')}:{p['port']}": p.get("process") or ""

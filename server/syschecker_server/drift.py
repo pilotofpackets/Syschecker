@@ -6,12 +6,22 @@ import fnmatch
 import re
 from collections import defaultdict
 
-from . import versions
+from . import firewall, versions
 from .db import Database
 
 # Abweichungen vom Profil (im Gegensatz zu Betriebszuständen wie Updates/Neustart)
 DRIFT_KINDS = ("missing", "forbidden", "version", "os", "kernel", "profile", "container", "user", "admin",
-               "service", "dns")
+               "service", "dns", "firewall_profile")
+
+
+def firewall_state(db: Database, host: dict) -> tuple[dict | None, list[dict]]:
+    """Firewall-Zusammenfassung des Hosts und Erreichbarkeit seiner Ports (aus der DB)."""
+    row = db.one("SELECT fw_type, fw_active, fw_default_in FROM hosts WHERE id = ?", (host["id"],)) or {}
+    fw = None if row.get("fw_type") is None else {
+        "type": row["fw_type"], "active": bool(row["fw_active"]), "default_incoming": row["fw_default_in"]}
+    exposure = db.query("SELECT proto, address, port, process, exposure, exposure_detail FROM listening_ports "
+                        "WHERE host_id = ? AND exposure != ''", (host["id"],))
+    return fw, exposure
 
 
 def lines_of(text: str | None) -> list[str]:
@@ -137,6 +147,13 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
         issues.append({"kind": "dns", "severity": "warning",
                        "message": f"DNS-Server {', '.join(dns.get('servers') or ['–'])} statt {', '.join(expected_dns)}"})
 
+    if (profile.get("firewall_required") or "").strip() or (profile.get("allowed_ports") or "").strip():
+        fw, exposure = firewall_state(db, host)
+        if fw is not None or exposure:
+            for i in firewall.profile_issues(profile, fw, exposure):
+                i["kind"] = "firewall_profile"
+                issues.append(i)
+
     for name, _, _ in parse_requirements(profile.get("forbidden_packages", "")):
         if name in installed:
             issues.append({"kind": "forbidden", "severity": "critical", "package": name,
@@ -166,6 +183,9 @@ def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[
             "WHERE a.host_id = ? AND a.virtual = 0 AND a.scope = 'global' GROUP BY a.address", (host["id"],)):
         issues.append({"kind": "duplicate_ip", "severity": "critical",
                        "message": f"IP-Adresse {d['address']} wird auch von {d['others']} verwendet"})
+    fw, exposure = firewall_state(db, host)
+    if fw is not None:
+        issues += firewall.issues(fw, exposure)
     failed = db.one("SELECT COUNT(*) AS n FROM services WHERE host_id = ? AND active = 'failed'", (host["id"],))["n"]
     if failed:
         issues.append({"kind": "service_failed", "severity": "warning",

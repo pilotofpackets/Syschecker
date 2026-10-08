@@ -250,10 +250,12 @@ def network(request: Request, q: str = "", show_virtual: str = "", user: str = D
                      "GROUP_CONCAT(DISTINCT p.process) AS processes FROM listening_ports p WHERE p.loopback = 0 "
                      "GROUP BY p.port, p.proto ORDER BY p.port")
     duplicates = sorted({r["address"] for r in rows if r["duplicate"]}, key=_sort_key)
+    firewalls = db.query("SELECT id, hostname, fw_type, fw_active, fw_default_in, fw_rule_count, exposed_ports "
+                         "FROM hosts ORDER BY (fw_active IS 1), hostname COLLATE NOCASE")
     return render(request, "network.html", subnets=subnet_list, q=q, show_virtual=show_virtual,
                   dns_groups=sorted(dns_groups.items(), key=lambda kv: -len(kv[1])),
                   gateways=sorted(gateways.items(), key=lambda kv: -len(kv[1])), nic_types=nic_types,
-                  ports=ports, duplicates=duplicates)
+                  ports=ports, duplicates=duplicates, firewalls=firewalls)
 
 
 # --------------------------------------------------------------------------

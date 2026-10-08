@@ -32,6 +32,9 @@
     <label class="field">Erlaubte Admins (leer = keine Prüfung; root ist immer erlaubt)<textarea name="allowed_admins">{{ profile.allowed_admins or '' }}</textarea></label>
     <label class="field">Pflicht-Dienste (müssen laufen), z. B. <code>ssh</code>, <code>chrony</code><textarea name="required_services">{{ profile.required_services or '' }}</textarea></label>
     <label class="field">Verbotene Dienste, z. B. <code>telnet</code>, <code>rpcbind</code><textarea name="forbidden_services">{{ profile.forbidden_services or '' }}</textarea></label>
+    <label class="field">Von außen erlaubte Ports (z. B. <code>22/tcp</code>, <code>443/tcp</code>) – andere erreichbare Ports werden gemeldet
+      <textarea name="allowed_ports">{{ profile.allowed_ports or '' }}</textarea>
+      <span style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="firewall_required" value="1" {{ 'checked' if profile.firewall_required }}> Firewall (ufw/firewalld) muss aktiv sein</span></label>
     <label class="field">Erwartete DNS-Server (Reihenfolge zählt)<textarea name="expected_dns">{{ profile.expected_dns or '' }}</textarea></label>
     <label class="field">Kernel-Muster (Wildcard, z. B. <code>6.8.0-*</code>)<input name="kernel_pattern" value="{{ profile.kernel_pattern }}"></label>
   </div>

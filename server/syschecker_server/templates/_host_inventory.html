@@ -101,13 +101,40 @@
       </dl>
     </div>
   </div>
+  {% set fw = net.firewall %}
   <div class="panel">
-    <h2 style="margin-top:0">Offene Ports</h2>
+    <h2 style="margin-top:0">Firewall</h2>
+    {% if not fw %}<p class="muted">Keine Firewall-Daten (Agent ab 0.3.1).</p>
+    {% elif fw.type == 'none' %}<p><span class="badge warn">keine</span> Weder ufw noch firewalld installiert.</p>
+    {% else %}
+    <dl class="facts">
+      <dt>Firewall</dt><dd><strong>{{ fw.type }}</strong> <span class="badge {{ 'ok' if fw.active else 'crit' }}">{{ 'aktiv' if fw.active else 'inaktiv' }}</span></dd>
+      <dt>Standard eingehend</dt><dd><span class="badge {{ 'crit' if fw.default_incoming == 'allow' else 'ok' if fw.default_incoming in ('deny', 'reject') else '' }}">{{ fw.default_incoming or '–' }}</span></dd>
+      <dt>Standard ausgehend</dt><dd>{{ fw.default_outgoing or '–' }}</dd>
+      {% if fw.type == 'ufw' %}<dt>Weitergeleitet</dt><dd>{{ fw.default_routed or '–' }}</dd><dt>Logging</dt><dd>{{ fw.logging or '–' }}</dd>{% endif %}
+      {% if fw.zones %}<dt>Zonen</dt><dd>{% for z in fw.zones %}<div><strong>{{ z.name }}</strong> <span class="muted">target {{ z.target }} · {{ z.interfaces or 'keine Schnittstelle' }}{% if z.sources %} · Quellen {{ z.sources }}{% endif %}</span></div>{% endfor %}</dd>{% endif %}
+    </dl>
+    <table style="margin-top:12px">
+      <tr><th>#</th><th>Aktion</th><th>Richtung</th><th>Ziel / Port</th><th>Quelle</th><th>Schnittstelle</th><th>Kommentar</th></tr>
+      {% for r in fw.rules %}
+      <tr><td class="muted">{{ loop.index }}</td>
+        <td><span class="badge {{ 'ok' if r.action in ('allow', 'limit') else 'crit' }}">{{ r.action|upper }}</span></td>
+        <td>{{ r.direction|upper }}</td>
+        <td class="mono">{{ r.raw }}{% if r.dest %} <span class="muted">→ {{ r.dest }}</span>{% endif %}{% if r.app and r.ports %} <span class="muted">({{ r.ports|map('join', '-')|join(', ') }})</span>{% endif %}{% if r.v6 %} <span class="badge">IPv6</span>{% endif %}</td>
+        <td class="mono">{{ r.source }}</td><td>{{ r.iface or '' }}</td><td class="muted">{{ r.comment }}</td></tr>
+      {% else %}<tr><td colspan="7" class="muted">Keine Regeln.</td></tr>{% endfor %}
+    </table>
+    {% endif %}
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Offene Ports und Erreichbarkeit</h2>
     <table>
-      <tr><th class="num">Port</th><th>Protokoll</th><th>Adresse</th><th>Prozess</th></tr>
+      <tr><th class="num">Port</th><th>Protokoll</th><th>Adresse</th><th>Prozess</th><th>Von außen</th></tr>
       {% for p in ports %}<tr style="{{ 'opacity:.6' if p.loopback }}"><td class="num"><strong>{{ p.port }}</strong></td><td>{{ p.proto }}</td>
-        <td class="mono">{{ p.address }}{% if p.loopback %} <span class="muted">(nur lokal)</span>{% endif %}</td><td>{{ p.process or '–' }}</td></tr>
-      {% else %}<tr><td colspan="4" class="muted">Keine offenen Ports gemeldet.</td></tr>{% endfor %}
+        <td class="mono">{{ p.address }}</td><td>{{ p.process or '–' }}{% if p.container %} <span class="badge">🐳 {{ p.container }}</span>{% endif %}</td>
+        <td>{% if p.exposure %}<span class="badge {{ 'ok' if p.exposure in ('blockiert', 'nur lokal') else 'warn' if p.exposure == 'eingeschränkt' else 'crit' }}">{{ p.exposure }}</span>
+          <span class="muted">{{ p.exposure_detail }}</span>{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5" class="muted">Keine offenen Ports gemeldet.</td></tr>{% endfor %}
     </table>
   </div>
 {% endif %}
