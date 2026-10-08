@@ -121,7 +121,9 @@ CREATE TABLE IF NOT EXISTS machines (
     profile    TEXT,
     notes      TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
-    last_boot  INTEGER
+    last_boot  INTEGER,
+    installed_at INTEGER,          -- gesetzt, sobald eine Installation abgeschlossen wurde
+    reinstall  INTEGER NOT NULL DEFAULT 0  -- 1 = beim nächsten PXE-Boot neu installieren
 );
 """
 
@@ -406,6 +408,18 @@ class Database:
 
     def mark_machine_boot(self, mac: str) -> None:
         self.execute("UPDATE machines SET last_boot = ? WHERE mac = ?", (now(), normalize_mac(mac)))
+
+    def mark_machine_installed(self, mac: str, hostname: str, profile: str | None) -> None:
+        """Wird am Ende einer Installation aufgerufen; legt unbekannte Maschinen automatisch an."""
+        mac = normalize_mac(mac)
+        if not mac:
+            return
+        self.execute("INSERT INTO machines(mac, hostname, profile, created_at, installed_at, reinstall) "
+                     "VALUES(?, ?, ?, ?, ?, 0) ON CONFLICT(mac) DO UPDATE SET installed_at = excluded.installed_at, "
+                     "reinstall = 0", (mac, hostname, profile or None, now(), now()))
+
+    def set_machine_reinstall(self, mac: str, reinstall: bool) -> None:
+        self.execute("UPDATE machines SET reinstall = ? WHERE mac = ?", (1 if reinstall else 0, normalize_mac(mac)))
 
 
 def normalize_mac(mac: str) -> str:
