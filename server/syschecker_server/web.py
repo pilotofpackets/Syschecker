@@ -124,8 +124,7 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
     for h in hosts:
         h["status"] = host_status(h, settings.offline_after)
         h["issues"] = drift.host_issues(db, h, settings.offline_after, now)
-        h["drift_count"] = sum(1 for i in h["issues"] if i["kind"] in ("missing", "forbidden", "version", "os",
-                                                                       "kernel", "profile"))
+        h["drift_count"] = sum(1 for i in h["issues"] if i["kind"] in drift.DRIFT_KINDS)
     stats = {
         "total": len(hosts),
         "online": sum(1 for h in hosts if h["status"] == "online"),
@@ -135,6 +134,9 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "reboot": sum(1 for h in hosts if h["reboot_required"]),
         "drift": sum(1 for h in hosts if h["drift_count"]),
         "pending_jobs": db.one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')")["n"],
+        "containers": sum(h["container_count"] or 0 for h in hosts),
+        "container_problems": sum(h["container_problems"] or 0 for h in hosts),
+        "container_updates": sum(h["container_updates"] or 0 for h in hosts),
     }
     os_dist = Counter(h["os_pretty"] or "unbekannt" for h in hosts)
     return render(request, "dashboard.html", hosts=hosts, stats=stats, os_dist=os_dist.most_common(),
@@ -176,6 +178,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     ctx["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
     ctx["updates"] = db.query("SELECT * FROM updates WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
     ctx["jobs"] = db.list_jobs(host_id, 50)
+    ctx["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY compose_project, name",
+                                 (host_id,))
     if tab == "packages":
         ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
                                    "ORDER BY name", (host_id, f"%{q}%"))
@@ -190,16 +194,19 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 
 @router.post("/hosts/{host_id}/jobs")
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), security_only: str = Form(""),
-                    delay_minutes: int = Form(1), user: str = Depends(require_web_user),
+                    delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
+                    back: str = Form("jobs"), user: str = Depends(require_web_user),
                     db: Database = Depends(get_db)):
     _host(db, host_id)
+    tab = back if back in ("jobs", "containers", "drift", "updates", "overview") else "jobs"
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only),
-                                     "delay_minutes": delay_minutes})
+                                     "delay_minutes": delay_minutes, "container": container,
+                                     "project": project or container})
     except ValueError as e:
-        return redirect(f"/hosts/{host_id}?tab=jobs", err=str(e))
+        return redirect(f"/hosts/{host_id}?tab={tab}", err=str(e))
     db.create_job(host_id, type, params, created_by=user)
-    return redirect(f"/hosts/{host_id}?tab=jobs", msg=f"Job angelegt: {JOB_TYPES[type]}")
+    return redirect(f"/hosts/{host_id}?tab={tab}", msg=f"Job angelegt: {JOB_TYPES[type]}")
 
 
 @router.post("/hosts/{host_id}/meta")
@@ -254,6 +261,26 @@ def package_detail(request: Request, name: str, user: str = Depends(require_web_
     missing = db.query("SELECT id, hostname FROM hosts WHERE id NOT IN (SELECT host_id FROM packages WHERE name = ?) "
                        "ORDER BY hostname", (name,))
     return render(request, "package.html", name=name, rows=rows, by_version=by_version, missing=missing)
+
+
+@router.get("/containers", response_class=HTMLResponse)
+def containers_view(request: Request, q: str = "", filter: str = "", user: str = Depends(require_web_user),
+                    db: Database = Depends(get_db)):
+    sql = "SELECT c.*, h.hostname FROM containers c JOIN hosts h ON h.id = c.host_id WHERE (c.name LIKE ? OR c.image LIKE ?) "
+    if filter == "problems":
+        sql += "AND c.problem != '' "
+    elif filter == "updates":
+        sql += "AND (c.update_available = 1 OR c.recreate_needed = 1) "
+    elif filter == "stopped":
+        sql += "AND c.state != 'running' "
+    rows = db.query(sql + "ORDER BY h.hostname, c.compose_project, c.name", (f"%{q}%", f"%{q}%"))
+    # Images: welche Version (Digest) läuft wo?
+    images: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for r in db.query("SELECT c.image, c.image_digest, c.name, c.host_id, h.hostname FROM containers c "
+                      "JOIN hosts h ON h.id = c.host_id ORDER BY c.image"):
+        images[r["image"] or "?"][r["image_digest"] or "lokal gebaut"].append(r)
+    return render(request, "containers.html", rows=rows, q=q, filter=filter,
+                  images=sorted(images.items()))
 
 
 @router.get("/kernels", response_class=HTMLResponse)
@@ -346,7 +373,8 @@ def profile_edit(request: Request, name: str, user: str = Depends(require_web_us
 @router.post("/profiles/{name}")
 def profile_save(request: Request, name: str, new_name: str = Form(""), description: str = Form(""),
                  os_id: str = Form("ubuntu"), os_version: str = Form(""), kernel_pattern: str = Form(""),
-                 required_packages: str = Form(""), forbidden_packages: str = Form(""), locale: str = Form(""),
+                 required_packages: str = Form(""), forbidden_packages: str = Form(""),
+                 required_containers: str = Form(""), locale: str = Form(""),
                  keyboard: str = Form(""), timezone: str = Form(""), username: str = Form(""),
                  password: str = Form(""), ssh_keys: str = Form(""), storage_layout: str = Form("lvm"),
                  hostname_prefix: str = Form(""), extra_packages: str = Form(""), iso_url: str = Form(""),
@@ -382,7 +410,7 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
     db.save_profile({"name": target, "description": description.strip(), "os_id": os_id.strip(),
                      "os_version": os_version.strip(), "kernel_pattern": kernel_pattern.strip(),
                      "required_packages": required_packages, "forbidden_packages": forbidden_packages,
-                     "install": install})
+                     "required_containers": required_containers, "install": install})
     return redirect(f"/profiles/{target}", msg="Profil gespeichert")
 
 

@@ -10,9 +10,9 @@
   </div>
 </div>
 
-{% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile'])|list %}
+{% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container'])|list %}
 <div class="tabs">
-  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('jobs', 'Jobs')] %}
+  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('jobs', 'Jobs')] %}
   <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
   {% endfor %}
 </div>
@@ -112,6 +112,46 @@
     {% else %}<p>Entspricht dem Profil <a href="/profiles/{{ host.profile }}">{{ host.profile }}</a>.</p>{% endif %}
   </div>
 
+{% elif tab == 'containers' %}
+  {% set dk = host.facts.docker or {} %}
+  <div class="panel">
+    {% if not dk %}<p class="muted">Kein Docker/Podman gefunden (oder Agent älter als 0.2.0).</p>
+    {% elif dk.error %}<div class="flash error">Docker-API nicht erreichbar: {{ dk.error }}</div>
+    {% else %}
+    <div class="toolbar">
+      <span class="muted">{{ dk.engine|capitalize }} {{ dk.version }} · API {{ dk.api_version }} · {{ dk.images }} Images</span>
+      <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Ungenutzte Images entfernen?')">
+        <input type="hidden" name="type" value="image_prune"><input type="hidden" name="back" value="containers">
+        <button class="small secondary" type="submit">Ungenutzte Images entfernen</button></form>
+    </div>
+    <table>
+      <tr><th>Container</th><th>Image</th><th>Status</th><th>Health</th><th class="num">Restarts</th><th>Update</th><th>Aktionen</th></tr>
+      {% for c in containers %}
+      <tr>
+        <td><strong>{{ c.name }}</strong>{% if c.compose_project %}<br><span class="muted">{{ c.compose_project }}/{{ c.compose_service }}</span>{% endif %}</td>
+        <td class="mono">{{ c.image }}<br><span class="muted" title="{{ c.image_digest }}">{{ (c.image_digest or '')[7:19] }}</span></td>
+        <td><span class="badge {{ 'ok' if c.state == 'running' else 'crit' if c.problem else '' }}">{{ c.state }}</span><br><span class="muted">{{ c.status }}</span>
+          {% if c.problem %}<br><span class="badge crit">{{ c.problem }}</span>{% endif %}</td>
+        <td>{% if c.health %}<span class="badge {{ 'ok' if c.health == 'healthy' else 'crit' if c.health == 'unhealthy' else 'warn' }}">{{ c.health }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td class="num">{{ c.restart_count or 0 }}</td>
+        <td>{% if c.recreate_needed %}<span class="badge warn">neues Image lokal – neu erstellen</span>
+            {% elif c.update_available %}<span class="badge warn">Update verfügbar</span>
+            {% else %}<span class="muted">aktuell</span>{% endif %}</td>
+        <td style="white-space:nowrap">
+          {% for act, label in [('container_restart', 'Neustart'), ('container_stop', 'Stopp'), ('container_start', 'Start')] %}
+          {% if (act == 'container_start') == (c.state != 'running') %}
+          <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="{{ act }}"><input type="hidden" name="container" value="{{ c.name }}"><input type="hidden" name="back" value="containers"><button class="small secondary" type="submit">{{ label }}</button></form>
+          {% endif %}{% endfor %}
+          {% if c.compose_project and (c.update_available or c.recreate_needed) %}
+          <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Compose-Projekt aktualisieren (pull + up -d)?')"><input type="hidden" name="type" value="compose_update"><input type="hidden" name="project" value="{{ c.compose_project }}"><input type="hidden" name="back" value="containers"><button class="small" type="submit">Projekt aktualisieren</button></form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}<tr><td colspan="7" class="muted">Keine Container.</td></tr>{% endfor %}
+    </table>
+    {% endif %}
+  </div>
+
 {% elif tab == 'packages' %}
   <div class="panel">
     <form method="get" class="form-row"><input type="hidden" name="tab" value="packages"><input name="q" value="{{ q }}" placeholder="Paket suchen …"><button type="submit">Suchen</button></form>
@@ -149,6 +189,7 @@
     <form method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Job auf diesem Host ausführen?')">
       <div class="form-row">
         <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+        <label>Container / Compose-Projekt<input name="container" placeholder="frigate" style="width:140px"></label>
         <label>Pakete (für install/remove/upgrade)<input name="packages" placeholder="nginx curl"></label>
         <label>Reboot-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440" style="width:90px"></label>
         <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>

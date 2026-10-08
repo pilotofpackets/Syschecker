@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Container{% endblock %}
+{% block content %}
+<h1>Container</h1>
+<div class="panel">
+  <form method="get" class="form-row">
+    <label>Suche (Name oder Image)<input name="q" value="{{ q }}" placeholder="z. B. frigate"></label>
+    <label>Filter
+      <select name="filter">
+        {% for v, l in [('', 'alle'), ('problems', 'mit Problemen'), ('updates', 'mit Updates'), ('stopped', 'nicht laufend')] %}
+        <option value="{{ v }}" {{ 'selected' if filter == v }}>{{ l }}</option>{% endfor %}
+      </select></label>
+    <button type="submit">Anzeigen</button>
+  </form>
+  <table>
+    <tr><th>Host</th><th>Container</th><th>Image</th><th>Status</th><th>Health</th><th class="num">Restarts</th><th>Update</th></tr>
+    {% for c in rows %}
+    <tr>
+      <td><a href="/hosts/{{ c.host_id }}?tab=containers">{{ c.hostname }}</a></td>
+      <td><strong>{{ c.name }}</strong>{% if c.compose_project %}<br><span class="muted">{{ c.compose_project }}</span>{% endif %}</td>
+      <td class="mono">{{ c.image }}</td>
+      <td><span class="badge {{ 'ok' if c.state == 'running' else 'crit' if c.problem else '' }}">{{ c.state }}</span>
+        {% if c.problem %}<span class="badge crit">{{ c.problem }}</span>{% endif %}</td>
+      <td>{% if c.health %}<span class="badge {{ 'ok' if c.health == 'healthy' else 'crit' if c.health == 'unhealthy' else 'warn' }}">{{ c.health }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td class="num">{{ c.restart_count or 0 }}</td>
+      <td>{% if c.recreate_needed %}<span class="badge warn">neu erstellen</span>{% elif c.update_available %}<span class="badge warn">Update verfügbar</span>{% else %}<span class="muted">aktuell</span>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="7" class="muted">Keine Container gefunden. Der Agent ab Version 0.2.0 erkennt Docker/Podman automatisch.</td></tr>{% endfor %}
+  </table>
+</div>
+
+{% if images %}
+<div class="panel">
+  <h2 style="margin-top:0">Images – welche Version läuft wo?</h2>
+  <table>
+    <tr><th>Image</th><th class="num">Versionen</th><th>Digest → Container</th></tr>
+    {% for image, by_digest in images %}
+    <tr><td class="mono">{{ image }}</td>
+      <td class="num">{% if by_digest|length > 1 %}<span class="badge warn">{{ by_digest|length }}</span>{% else %}1{% endif %}</td>
+      <td>{% for digest, cs in by_digest.items() %}<div><code title="{{ digest }}">{{ digest[7:19] if digest.startswith('sha256:') else digest }}</code>:
+        {% for c in cs %}<a href="/hosts/{{ c.host_id }}?tab=containers">{{ c.hostname }}/{{ c.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endfor %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

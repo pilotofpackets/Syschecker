@@ -13,5 +13,7 @@
 {% macro params(p) -%}
 {% if p.packages %}<code>{{ p.packages|join(' ') }}</code>{% endif %}
 {% if p.security_only %}<span class="badge">nur Sicherheit</span>{% endif %}
+{% if p.container %}<code>{{ p.container }}</code>{% endif %}
+{% if p.project %}<code>{{ p.project }}</code>{% endif %}
 {% if p.delay_minutes is defined %}<span class="muted">in {{ p.delay_minutes }} min</span>{% endif %}
 {%- endmacro %}

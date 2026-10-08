@@ -9,6 +9,9 @@ from collections import defaultdict
 from . import versions
 from .db import Database
 
+# Abweichungen vom Profil (im Gegensatz zu Betriebszuständen wie Updates/Neustart)
+DRIFT_KINDS = ("missing", "forbidden", "version", "os", "kernel", "profile", "container")
+
 REQ_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9+._:-]*)\s*(?:(==|=|>=|<=|>|<|!=)\s*(\S+))?\s*$")
 
 
@@ -67,6 +70,21 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
             issues.append({"kind": "version", "severity": "warning", "package": name,
                            "message": f"{name} {have} erfüllt nicht {op} {wanted}"})
 
+    required_containers = [line.split("#", 1)[0].strip() for line in
+                           (profile.get("required_containers") or "").splitlines()]
+    required_containers = [n for n in required_containers if n]
+    if required_containers:
+        running = {r["name"]: r for r in db.query(
+            "SELECT name, state, problem FROM containers WHERE host_id = ?", (host["id"],))}
+        for name in required_containers:
+            ct = running.get(name)
+            if not ct:
+                issues.append({"kind": "container", "severity": "critical", "container": name,
+                               "message": f"Container {name} fehlt"})
+            elif ct["state"] != "running":
+                issues.append({"kind": "container", "severity": "critical", "container": name,
+                               "message": f"Container {name} läuft nicht ({ct['state']})"})
+
     for name, _, _ in parse_requirements(profile.get("forbidden_packages", "")):
         if name in installed:
             issues.append({"kind": "forbidden", "severity": "critical", "package": name,
@@ -81,6 +99,9 @@ def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[
         issues.append({"kind": "offline", "severity": "critical", "message": "Host meldet sich nicht"})
     if host.get("reboot_required"):
         issues.append({"kind": "reboot", "severity": "warning", "message": "Neustart erforderlich"})
+    if host.get("container_problems"):
+        issues.append({"kind": "container_problem", "severity": "critical",
+                       "message": f"{host['container_problems']} Container mit Problemen"})
     if host.get("security_count"):
         issues.append({"kind": "security", "severity": "critical",
                        "message": f"{host['security_count']} Sicherheitsupdate(s) ausstehend"})

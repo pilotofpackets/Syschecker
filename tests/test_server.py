@@ -56,7 +56,8 @@ def test_package_events(app, client, api):
         {"name": "nginx", "version": "1.24.0-2ubuntu7", "arch": "amd64"},
     ]
     r = agent.post("/api/v1/agent/report", json=make_report(packages=new_pkgs, updates=[]))
-    assert r.json()["changes"] == {"installed": 1, "removed": 1, "changed": 1}
+    ch = r.json()["changes"]
+    assert (ch["installed"], ch["removed"], ch["changed"]) == (1, 1, 1)
     events = api.get(f"/api/v1/hosts/{creds['host_id']}/events").json()
     assert {e["action"] for e in events} == {"installed", "removed", "changed"}
 

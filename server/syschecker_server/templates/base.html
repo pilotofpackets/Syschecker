@@ -14,6 +14,7 @@
   <nav>
     <a href="/" class="{{ 'active' if path == '/' or path.startswith('/hosts') }}">Hosts</a>
     <a href="/packages" class="{{ 'active' if path.startswith('/packages') }}">Pakete</a>
+    <a href="/containers" class="{{ 'active' if path.startswith('/containers') }}">Container</a>
     <a href="/kernels" class="{{ 'active' if path.startswith('/kernels') }}">Kernel</a>
     <a href="/drift" class="{{ 'active' if path.startswith('/drift') }}">Abweichungen</a>
     <a href="/jobs" class="{{ 'active' if path.startswith('/jobs') }}">Jobs</a>

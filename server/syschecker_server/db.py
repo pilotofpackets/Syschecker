@@ -87,6 +87,31 @@ CREATE TABLE IF NOT EXISTS report_history (
 );
 CREATE INDEX IF NOT EXISTS idx_history_host ON report_history(host_id, ts);
 
+CREATE TABLE IF NOT EXISTS containers (
+    host_id          TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    name             TEXT NOT NULL,
+    container_id     TEXT,
+    image            TEXT,
+    image_id         TEXT,
+    image_digest     TEXT,
+    remote_digest    TEXT,
+    update_available INTEGER NOT NULL DEFAULT 0,
+    recreate_needed  INTEGER NOT NULL DEFAULT 0,
+    state            TEXT,
+    status           TEXT,
+    health           TEXT,
+    exit_code        INTEGER,
+    restart_count    INTEGER,
+    restart_policy   TEXT,
+    started_at       TEXT,
+    compose_project  TEXT,
+    compose_service  TEXT,
+    ports            TEXT,
+    problem          TEXT,
+    PRIMARY KEY (host_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_containers_image ON containers(image);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
@@ -136,7 +161,24 @@ JOB_TYPES = {
     "remove": "Pakete entfernen",
     "autoremove": "Unbenutzte Pakete entfernen",
     "reboot": "Neustart",
+    "container_start": "Container starten",
+    "container_stop": "Container stoppen",
+    "container_restart": "Container neu starten",
+    "compose_update": "Compose-Projekt aktualisieren (pull + up)",
+    "image_prune": "Ungenutzte Images entfernen",
 }
+
+
+def container_problem(c: dict) -> str:
+    """Leerer String, wenn der Container in Ordnung ist, sonst eine Beschreibung."""
+    state = (c.get("state") or "").lower()
+    if (c.get("health") or "").lower() == "unhealthy":
+        return "unhealthy"
+    if state == "restarting":
+        return "startet ständig neu"
+    if state in ("exited", "dead") and c.get("exit_code") not in (0, None):
+        return f"beendet mit Exit-Code {c.get('exit_code')}"
+    return ""
 
 
 def now() -> int:
@@ -155,6 +197,21 @@ class Database:
             if path != ":memory:":
                 self.conn.execute("PRAGMA journal_mode = WAL")
             self.conn.executescript(SCHEMA)
+            self._migrate()
+
+    # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
+    MIGRATIONS = [
+        ("hosts", "container_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "container_problems", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "container_updates", "INTEGER NOT NULL DEFAULT 0"),
+        ("profiles", "required_containers", "TEXT NOT NULL DEFAULT ''"),
+    ]
+
+    def _migrate(self) -> None:
+        for table, column, decl in self.MIGRATIONS:
+            cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
     # -- Grundfunktionen ---------------------------------------------------
 
@@ -219,8 +276,8 @@ class Database:
     def list_hosts(self) -> list[dict]:
         return self.query("SELECT id, hostname, fqdn, profile, tags, os_id, os_version, os_pretty, kernel, arch, "
                           "pkg_manager, agent_version, primary_ip, uptime_seconds, reboot_required, package_count, "
-                          "update_count, security_count, first_seen, last_seen, last_report "
-                          "FROM hosts ORDER BY hostname COLLATE NOCASE")
+                          "update_count, security_count, container_count, container_problems, container_updates, "
+                          "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
         self.execute("DELETE FROM hosts WHERE id = ?", (host_id,))
@@ -234,8 +291,9 @@ class Database:
     def touch_host(self, host_id: str) -> None:
         self.execute("UPDATE hosts SET last_seen = ? WHERE id = ?", (now(), host_id))
 
-    def store_report(self, host_id: str, report: dict[str, Any]) -> dict[str, int]:
-        """Speichert einen Agent-Report und protokolliert Paketänderungen."""
+    def store_report(self, host_id: str, report: dict[str, Any]) -> dict[str, Any]:
+        """Speichert einen Agent-Report, protokolliert Paketänderungen und liefert Zustandswechsel
+        (neue Sicherheitsupdates, Neustart nötig, Container-Probleme) für Benachrichtigungen."""
         ts = now()
         packages = report.get("packages") or []
         updates = report.get("updates") or []
@@ -249,11 +307,24 @@ class Database:
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
             "held_packages", "boot_time", "collected_at")}
         facts["os"] = os_info
+        docker = report.get("docker")
+        containers = []
+        if isinstance(docker, dict):
+            containers = [c for c in docker.get("containers") or [] if isinstance(c, dict) and c.get("name")]
+            facts["docker"] = {k: docker.get(k) for k in ("available", "engine", "version", "api_version", "images",
+                                                         "socket", "error")}
+        for ct in containers:
+            ct["problem"] = container_problem(ct)
 
         security_count = sum(1 for u in updates if u.get("security"))
-        changes = {"installed": 0, "removed": 0, "changed": 0}
+        changes: dict[str, Any] = {"installed": 0, "removed": 0, "changed": 0, "events": []}
 
         with self.tx() as c:
+            prev = c.execute("SELECT reboot_required, last_report FROM hosts WHERE id = ?", (host_id,)).fetchone()
+            old_security = {r["name"] for r in c.execute(
+                "SELECT name FROM updates WHERE host_id = ? AND security = 1", (host_id,))}
+            old_containers = {r["name"]: dict(r) for r in c.execute(
+                "SELECT name, problem, update_available FROM containers WHERE host_id = ?", (host_id,))}
             old = {(r["name"], r["arch"]): r["version"] for r in
                    c.execute("SELECT name, arch, version FROM packages WHERE host_id = ?", (host_id,))}
             new = {(p["name"], p.get("arch", "")): p["version"] for p in packages if p.get("name")}
@@ -295,6 +366,42 @@ class Database:
                  report.get("package_manager"), report.get("agent_version"), primary_ip,
                  report.get("uptime_seconds"), 1 if report.get("reboot_required") else 0, len(new), len(updates),
                  security_count, json.dumps(facts), ts, ts, report.get("profile") or "", host_id))
+            if "docker" in report:  # ältere Agents senden das Feld nicht
+                c.execute("DELETE FROM containers WHERE host_id = ?", (host_id,))
+                c.executemany(
+                    "INSERT OR REPLACE INTO containers(host_id, name, container_id, image, image_id, image_digest, "
+                    "remote_digest, update_available, recreate_needed, state, status, health, exit_code, "
+                    "restart_count, restart_policy, started_at, compose_project, compose_service, ports, problem) "
+                    "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(host_id, ct["name"], ct.get("id"), ct.get("image"), ct.get("image_id"), ct.get("image_digest"),
+                      ct.get("remote_digest"), 1 if ct.get("update_available") else 0,
+                      1 if ct.get("recreate_needed") else 0, ct.get("state"), ct.get("status"), ct.get("health"),
+                      ct.get("exit_code"), ct.get("restart_count"), ct.get("restart_policy"), ct.get("started_at"),
+                      ct.get("compose_project"), ct.get("compose_service"), json.dumps(ct.get("ports") or []),
+                      ct["problem"]) for ct in containers])
+                c.execute("UPDATE hosts SET container_count = ?, container_problems = ?, container_updates = ? "
+                          "WHERE id = ?", (len(containers), sum(1 for ct in containers if ct["problem"]),
+                                           sum(1 for ct in containers if ct.get("update_available")
+                                               or ct.get("recreate_needed")), host_id))
+
+            # Zustandswechsel für Benachrichtigungen (nicht beim allerersten Report)
+            if prev["last_report"] is not None:
+                new_sec = sorted({u["name"] for u in updates if u.get("security")} - old_security)
+                if new_sec:
+                    changes["events"].append({"kind": "security", "packages": new_sec})
+                if report.get("reboot_required") and not prev["reboot_required"]:
+                    changes["events"].append({"kind": "reboot", "reasons": report.get("reboot_reasons") or []})
+                for ct in containers:
+                    before = old_containers.get(ct["name"]) or {}
+                    if ct["problem"] and not before.get("problem"):
+                        changes["events"].append({"kind": "container_problem", "container": ct["name"],
+                                                  "problem": ct["problem"], "image": ct.get("image")})
+                    elif not ct["problem"] and before.get("problem"):
+                        changes["events"].append({"kind": "container_recovered", "container": ct["name"]})
+                    if ct.get("update_available") and not before.get("update_available"):
+                        changes["events"].append({"kind": "container_update", "container": ct["name"],
+                                                  "image": ct.get("image")})
+
             c.execute("INSERT INTO report_history(host_id, ts, kernel, package_count, update_count, security_count) "
                       "VALUES(?, ?, ?, ?, ?, ?)", (host_id, ts, kernel, len(new), len(updates), security_count))
             # Historie auf ~90 Tage begrenzen
@@ -369,11 +476,13 @@ class Database:
     def save_profile(self, profile: dict) -> None:
         self.execute(
             "INSERT INTO profiles(name, description, os_id, os_version, kernel_pattern, required_packages, "
-            "forbidden_packages, install_json, updated_at) VALUES(:name, :description, :os_id, :os_version, "
-            ":kernel_pattern, :required_packages, :forbidden_packages, :install_json, :updated_at) "
+            "forbidden_packages, required_containers, install_json, updated_at) VALUES(:name, :description, :os_id, "
+            ":os_version, :kernel_pattern, :required_packages, :forbidden_packages, :required_containers, "
+            ":install_json, :updated_at) "
             "ON CONFLICT(name) DO UPDATE SET description = excluded.description, os_id = excluded.os_id, "
             "os_version = excluded.os_version, kernel_pattern = excluded.kernel_pattern, "
             "required_packages = excluded.required_packages, forbidden_packages = excluded.forbidden_packages, "
+            "required_containers = excluded.required_containers, "
             "install_json = excluded.install_json, updated_at = excluded.updated_at",
             {
                 "name": profile["name"],
@@ -383,6 +492,7 @@ class Database:
                 "kernel_pattern": profile.get("kernel_pattern", ""),
                 "required_packages": profile.get("required_packages", ""),
                 "forbidden_packages": profile.get("forbidden_packages", ""),
+                "required_containers": profile.get("required_containers", ""),
                 "install_json": json.dumps(profile.get("install") or {}),
                 "updated_at": now(),
             })

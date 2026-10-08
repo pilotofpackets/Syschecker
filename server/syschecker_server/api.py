@@ -19,6 +19,7 @@ from .security import hash_token, new_token
 router = APIRouter(prefix="/api/v1")
 
 PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:~-]*(=[A-Za-z0-9+._:~-]+)?$")
+CONTAINER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
 
 # --------------------------------------------------------------------------
@@ -45,6 +46,16 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
     if jtype == "reboot":
         delay = int(params.get("delay_minutes", 1) or 0)
         clean["delay_minutes"] = max(0, min(delay, 1440))
+    if jtype in ("container_start", "container_stop", "container_restart"):
+        name = str(params.get("container") or "").strip()
+        if not CONTAINER_RE.match(name):
+            raise ValueError("Ungültiger oder fehlender Containername")
+        clean["container"] = name
+    if jtype == "compose_update":
+        project = str(params.get("project") or "").strip()
+        if not CONTAINER_RE.match(project):
+            raise ValueError("Ungültiges oder fehlendes Compose-Projekt")
+        clean["project"] = project
     return clean
 
 
@@ -153,6 +164,7 @@ def get_host(host_id: str, db: Database = Depends(get_db), settings=Depends(get_
     host["status"] = host_status(host, settings.offline_after)
     host["updates"] = db.query("SELECT name, arch, current_version, new_version, source, security FROM updates "
                                "WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
+    host["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY name", (host_id,))
     host["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
     return host
 
@@ -269,6 +281,16 @@ def package_detail(name: str, db: Database = Depends(get_db)):
     }
 
 
+@router.get("/containers", tags=["admin"], dependencies=admin)
+def list_containers(problems_only: bool = False, updates_only: bool = False, db: Database = Depends(get_db)):
+    sql = ("SELECT c.*, h.hostname FROM containers c JOIN hosts h ON h.id = c.host_id WHERE 1=1 ")
+    if problems_only:
+        sql += "AND c.problem != '' "
+    if updates_only:
+        sql += "AND (c.update_available = 1 OR c.recreate_needed = 1) "
+    return db.query(sql + "ORDER BY h.hostname, c.name")
+
+
 @router.get("/drift", tags=["admin"], dependencies=admin)
 def fleet_drift(os: str | None = None, db: Database = Depends(get_db), settings=Depends(get_settings)):
     now = int(time.time())
@@ -340,4 +362,18 @@ def metrics(request: Request, db: Database = Depends(get_db), settings=Depends(g
         lines.append(f"syschecker_host_security_updates{{{base}}} {h['security_count']}")
         lines.append(f"syschecker_host_reboot_required{{{base}}} {h['reboot_required']}")
         lines.append(f"syschecker_host_last_seen_seconds{{{base}}} {h['last_seen'] or 0}")
+    lines += [
+        "# HELP syschecker_container_running Container läuft (1/0)",
+        "# TYPE syschecker_container_running gauge",
+        "# HELP syschecker_container_problem Container hat ein Problem (1/0)",
+        "# TYPE syschecker_container_problem gauge",
+        "# HELP syschecker_container_update_available Neueres Image verfügbar (1/0)",
+        "# TYPE syschecker_container_update_available gauge",
+    ]
+    for c in db.query("SELECT c.*, h.hostname FROM containers c JOIN hosts h ON h.id = c.host_id"):
+        base = f'host="{_label(c["hostname"])}",container="{_label(c["name"])}",image="{_label(c["image"])}"'
+        lines.append(f"syschecker_container_running{{{base}}} {1 if c['state'] == 'running' else 0}")
+        lines.append(f"syschecker_container_problem{{{base}}} {1 if c['problem'] else 0}")
+        lines.append(f"syschecker_container_update_available{{{base}}} "
+                     f"{1 if c['update_available'] or c['recreate_needed'] else 0}")
     return "\n".join(lines) + "\n"
