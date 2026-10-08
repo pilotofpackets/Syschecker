@@ -1,0 +1,123 @@
+"""Abweichungserkennung: Soll-Zustand (Profil) vs. Ist-Zustand und Versions-Streuung in der Flotte."""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from collections import defaultdict
+
+from . import versions
+from .db import Database
+
+REQ_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9+._:-]*)\s*(?:(==|=|>=|<=|>|<|!=)\s*(\S+))?\s*$")
+
+
+def parse_requirements(text: str) -> list[tuple[str, str | None, str | None]]:
+    """Eine Anforderung pro Zeile: `nginx`, `nginx>=1.24`, `openssl=3.0.13-0ubuntu3.4`. `#` = Kommentar."""
+    reqs = []
+    for line in (text or "").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = REQ_RE.match(line)
+        if m:
+            reqs.append((m.group(1), m.group(2), m.group(3)))
+    return reqs
+
+
+def flavor_for(host: dict) -> str:
+    return "rpm" if host.get("pkg_manager") in ("dnf", "yum") else "deb"
+
+
+def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list[dict]:
+    """Abweichungen eines Hosts gegenüber seinem Profil."""
+    if profile is None:
+        if not host.get("profile"):
+            return []
+        profile = db.get_profile(host["profile"])
+        if not profile:
+            return [{"kind": "profile", "severity": "warning",
+                     "message": f"Profil '{host['profile']}' existiert nicht"}]
+    if not host.get("last_report"):
+        return []
+
+    issues: list[dict] = []
+    flavor = flavor_for(host)
+    installed: dict[str, str] = {}
+    for p in db.query("SELECT name, version FROM packages WHERE host_id = ?", (host["id"],)):
+        installed.setdefault(p["name"], p["version"])
+
+    if profile.get("os_id") and host.get("os_id") and profile["os_id"] != host["os_id"]:
+        issues.append({"kind": "os", "severity": "critical",
+                       "message": f"Betriebssystem {host['os_id']} statt {profile['os_id']}"})
+    if profile.get("os_version") and host.get("os_version") != profile["os_version"]:
+        issues.append({"kind": "os", "severity": "warning",
+                       "message": f"OS-Version {host.get('os_version')} statt {profile['os_version']}"})
+    if profile.get("kernel_pattern") and host.get("kernel") and \
+            not fnmatch.fnmatch(host["kernel"], profile["kernel_pattern"]):
+        issues.append({"kind": "kernel", "severity": "warning",
+                       "message": f"Kernel {host['kernel']} passt nicht zu {profile['kernel_pattern']}"})
+
+    for name, op, wanted in parse_requirements(profile.get("required_packages", "")):
+        have = installed.get(name)
+        if have is None:
+            issues.append({"kind": "missing", "severity": "critical", "package": name,
+                           "message": f"Paket {name} fehlt"})
+        elif op and wanted and not versions.satisfies(have, op, wanted, flavor):
+            issues.append({"kind": "version", "severity": "warning", "package": name,
+                           "message": f"{name} {have} erfüllt nicht {op} {wanted}"})
+
+    for name, _, _ in parse_requirements(profile.get("forbidden_packages", "")):
+        if name in installed:
+            issues.append({"kind": "forbidden", "severity": "critical", "package": name,
+                           "message": f"Unerwünschtes Paket {name} ({installed[name]}) installiert"})
+    return issues
+
+
+def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[dict]:
+    """Alle Auffälligkeiten eines Hosts (Profil-Drift + Betriebszustand)."""
+    issues = profile_drift(db, host)
+    if host.get("last_seen") and now - host["last_seen"] > offline_after:
+        issues.append({"kind": "offline", "severity": "critical", "message": "Host meldet sich nicht"})
+    if host.get("reboot_required"):
+        issues.append({"kind": "reboot", "severity": "warning", "message": "Neustart erforderlich"})
+    if host.get("security_count"):
+        issues.append({"kind": "security", "severity": "critical",
+                       "message": f"{host['security_count']} Sicherheitsupdate(s) ausstehend"})
+    return issues
+
+
+def fleet_version_spread(db: Database, min_hosts: int = 2, only_os: str | None = None) -> list[dict]:
+    """Pakete, die innerhalb derselben OS-Version auf verschiedenen Hosts in unterschiedlichen Versionen
+    installiert sind. Liefert pro Paket/OS die Versionen mit Hostliste und die neueste Version."""
+    rows = db.query(
+        "SELECT p.name, p.version, h.id AS host_id, h.hostname, h.os_id, h.os_version, h.pkg_manager "
+        "FROM packages p JOIN hosts h ON h.id = p.host_id")
+    groups: dict[tuple[str, str, str], dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    flavors: dict[tuple[str, str, str], str] = {}
+    for r in rows:
+        os_key = f"{r['os_id']} {r['os_version']}"
+        if only_os and os_key != only_os:
+            continue
+        key = (os_key, r["name"], r["pkg_manager"] or "")
+        groups[key][r["version"]].append({"id": r["host_id"], "hostname": r["hostname"]})
+        flavors[key] = "rpm" if r["pkg_manager"] in ("dnf", "yum") else "deb"
+
+    result = []
+    for key, by_version in groups.items():
+        if len(by_version) < 2:
+            continue
+        host_total = sum(len(h) for h in by_version.values())
+        if host_total < min_hosts:
+            continue
+        ordered = versions.sort_versions(by_version.keys(), flavors[key], reverse=True)
+        result.append({
+            "os": key[0],
+            "name": key[1],
+            "newest": ordered[0],
+            "versions": [{"version": v, "hosts": sorted(by_version[v], key=lambda h: h["hostname"])}
+                         for v in ordered],
+            "behind": sum(len(by_version[v]) for v in ordered[1:]),
+        })
+    result.sort(key=lambda r: (-r["behind"], r["os"], r["name"]))
+    return result
