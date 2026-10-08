@@ -279,6 +279,12 @@ CREATE TABLE IF NOT EXISTS min_version_hits (
     PRIMARY KEY (host_id, rule_id)
 );
 
+CREATE TABLE IF NOT EXISTS mfa_recovery (
+    username  TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    PRIMARY KEY (username, code_hash)
+);
+
 -- Vorab registrierte Maschinen (MAC -> Hostname/Profil) für Zero-Touch.
 CREATE TABLE IF NOT EXISTS machines (
     mac        TEXT PRIMARY KEY,
@@ -385,6 +391,13 @@ class Database:
         ("profiles", "expected_dns", "TEXT NOT NULL DEFAULT ''"),
         ("profiles", "firewall_required", "TEXT NOT NULL DEFAULT ''"),
         ("profiles", "allowed_ports", "TEXT NOT NULL DEFAULT ''"),
+        ("users", "mfa_method", "TEXT NOT NULL DEFAULT ''"),  # '' | totp | email
+        ("users", "totp_secret", "TEXT"),
+        ("users", "totp_pending", "TEXT"),
+        ("users", "totp_last_counter", "INTEGER"),
+        ("users", "mfa_email_code", "TEXT"),
+        ("users", "mfa_email_expires", "INTEGER"),
+        ("users", "mfa_attempts", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "fw_type", "TEXT"),
         ("hosts", "fw_active", "INTEGER"),
         ("hosts", "fw_default_in", "TEXT"),
@@ -822,7 +835,7 @@ class Database:
     # -- Benutzer und Audit-Log --------------------------------------------
 
     def list_users(self) -> list[dict]:
-        return self.query("SELECT username, role, email, disabled, created_at, last_login FROM users "
+        return self.query("SELECT username, role, email, disabled, created_at, last_login, mfa_method FROM users "
                           "ORDER BY username")
 
     def get_user(self, username: str) -> dict | None:

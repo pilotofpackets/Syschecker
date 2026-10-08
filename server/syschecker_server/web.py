@@ -13,13 +13,13 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, drift, installers, notify
+from . import __version__, drift, installers, mfa, notify
 from .api import PROFILE_NAME_RE, host_status, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
-from .deps import SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
+from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
 from .provisioning import HOSTNAME_RE, base_url, default_profile_name
-from .security import hash_password, sign_session, verify_password
+from .security import hash_password, sign_session, verify_password, verify_session
 
 router = APIRouter(include_in_schema=False)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -101,6 +101,35 @@ def login_form(request: Request, next: str = "/"):
     return render(request, "login.html", next=next, user=None)
 
 
+def _start_session(request: Request, row: dict, target: str, settings) -> RedirectResponse:
+    request.app.state.db.touch_login(row["username"])
+    request.app.state.db.audit(row["username"], "login", request.client.host if request.client else "")
+    resp = RedirectResponse(target, status_code=303)
+    resp.set_cookie(SESSION_COOKIE, sign_session(f"{row['username']}:{row['session_gen']}",
+                                                 request.app.state.session_secret),
+                    httponly=True, samesite="strict", secure=settings.secure_cookies, max_age=12 * 3600)
+    resp.delete_cookie(MFA_COOKIE)
+    return resp
+
+
+def _send_mfa_mail(request: Request, row: dict) -> str | None:
+    """Schickt einen Anmeldecode per E-Mail. Liefert eine Fehlermeldung oder None."""
+    cfg = notify.load_config(request.app.state.db)
+    if not cfg["email"]["enabled"] or not cfg["email"]["host"]:
+        return "E-Mail-Versand ist nicht eingerichtet (Benachrichtigungen → E-Mail)"
+    if not row["email"]:
+        return "Für dieses Konto ist keine E-Mail-Adresse hinterlegt"
+    code = mfa.issue_email_code(request.app.state.db, row["username"])
+    try:
+        request.app.state.notifier.email_transport(
+            cfg["email"], [row["email"]], "[syschecker] Dein Anmeldecode",
+            f"Dein Anmeldecode für syschecker: {code}\n\nGültig für 10 Minuten. Falls du dich nicht anmelden "
+            f"wolltest, ändere bitte dein Passwort.")
+    except Exception as e:  # noqa: BLE001 - Versandfehler anzeigen
+        return f"E-Mail konnte nicht gesendet werden: {e}"
+    return None
+
+
 @router.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/"),
           db: Database = Depends(get_db), settings=Depends(get_settings)):
@@ -109,20 +138,45 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         time.sleep(1)
         db.audit(username.strip()[:64], "login.failed", request.client.host if request.client else "")
         return render(request, "login.html", next=next, user=None, error="Benutzername oder Passwort falsch")
-    db.touch_login(row["username"])
-    db.audit(row["username"], "login", request.client.host if request.client else "")
     target = next if next.startswith("/") and not next.startswith("//") else "/"
-    resp = RedirectResponse(target, status_code=303)
-    resp.set_cookie(SESSION_COOKIE, sign_session(f"{row['username']}:{row['session_gen']}",
-                                                 request.app.state.session_secret),
-                    httponly=True, samesite="strict", secure=settings.secure_cookies, max_age=12 * 3600)
+    if not row["mfa_method"]:
+        return _start_session(request, row, target, settings)
+    # Passwort korrekt, zweiter Faktor fehlt noch: kurzlebiges, signiertes Zwischen-Cookie
+    if row["mfa_method"] == "email":
+        problem = _send_mfa_mail(request, row)
+        if problem:
+            return render(request, "login.html", next=next, user=None,
+                          error=f"{problem}. Nutze einen Wiederherstellungscode oder wende dich an einen Admin.",
+                          mfa_step=True, mfa_method="email")
+    resp = render(request, "login.html", next=target, user=None, mfa_step=True, mfa_method=row["mfa_method"])
+    resp.set_cookie(MFA_COOKIE, sign_session(f"{row['username']}:{row['session_gen']}:mfa",
+                                             request.app.state.session_secret, ttl=300),
+                    httponly=True, samesite="strict", secure=settings.secure_cookies, max_age=300)
     return resp
+
+
+@router.post("/login/2fa")
+def login_2fa(request: Request, code: str = Form(...), next: str = Form("/"), db: Database = Depends(get_db),
+              settings=Depends(get_settings)):
+    payload = verify_session(request.cookies.get(MFA_COOKIE, ""), request.app.state.session_secret)
+    parts = (payload or "").rsplit(":", 2)
+    row = db.get_user(parts[0]) if len(parts) == 3 and parts[2] == "mfa" else None
+    if not row or row["disabled"] or str(row["session_gen"]) != parts[1]:
+        return render(request, "login.html", next="/", user=None, error="Anmeldung abgelaufen, bitte erneut anmelden")
+    target = next if next.startswith("/") and not next.startswith("//") else "/"
+    if not mfa.verify_second_factor(db, row["username"], code):
+        time.sleep(1)
+        db.audit(row["username"], "login.mfa_failed", request.client.host if request.client else "")
+        return render(request, "login.html", next=target, user=None, mfa_step=True, mfa_method=row["mfa_method"],
+                      error="Code ungültig")
+    return _start_session(request, row, target, settings)
 
 
 @router.post("/logout")
 def logout():
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie(SESSION_COOKIE)
+    resp.delete_cookie(MFA_COOKIE)
     return resp
 
 
@@ -529,7 +583,8 @@ def _check_password(password: str) -> str | None:
 
 @router.get("/users", response_class=HTMLResponse)
 def users(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300))
+    return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300),
+                  mfa_required_role=db.get_setting("mfa_required_role") or "")
 
 
 @router.post("/users")
@@ -592,8 +647,108 @@ def user_delete(username: str, user: str = Depends(web_role("admin")), db: Datab
 
 
 @router.get("/account", response_class=HTMLResponse)
-def account(request: Request, user: str = Depends(require_web_user)):
-    return render(request, "account.html")
+def account(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    row = db.get_user(user)
+    ctx = {"mfa_method": row["mfa_method"], "recovery_left": mfa.recovery_codes_left(db, user),
+           "mfa_required": mfa.required_for(db, row["role"]),
+           "email_ready": bool(notify.load_config(db)["email"]["enabled"])}
+    if row["totp_pending"]:
+        uri = mfa.otpauth_uri(row["totp_pending"], user)
+        ctx.update(totp_pending=row["totp_pending"], totp_uri=uri, totp_qr=mfa.qr_svg(uri))
+    return render(request, "account.html", **ctx)
+
+
+@router.post("/account/2fa/totp/start")
+def account_totp_start(user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    db.execute("UPDATE users SET totp_pending = ? WHERE username = ?", (mfa.new_totp_secret(), user))
+    return redirect("/account", msg="QR-Code mit der Authenticator-App scannen und Code bestätigen")
+
+
+@router.post("/account/2fa/totp/confirm", response_class=HTMLResponse)
+def account_totp_confirm(request: Request, code: str = Form(...), user: str = Depends(require_web_user),
+                         db: Database = Depends(get_db)):
+    row = db.get_user(user)
+    counter = mfa.verify_totp(row["totp_pending"] or "", code) if row["totp_pending"] else None
+    if counter is None:
+        return redirect("/account", err="Code passt nicht – Uhrzeit von Server und Handy prüfen")
+    db.execute("UPDATE users SET mfa_method = 'totp', totp_secret = totp_pending, totp_pending = NULL, "
+               "totp_last_counter = ?, mfa_attempts = 0 WHERE username = ?", (counter, user))
+    return _finish_mfa_setup(request, db, user, "totp")
+
+
+@router.post("/account/2fa/email/start")
+def account_email_start(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    problem = _send_mfa_mail(request, db.get_user(user))
+    if problem:
+        return redirect("/account", err=problem)
+    return redirect("/account?email_sent=1", msg="Code wurde per E-Mail verschickt")
+
+
+@router.post("/account/2fa/email/confirm", response_class=HTMLResponse)
+def account_email_confirm(request: Request, code: str = Form(...), user: str = Depends(require_web_user),
+                          db: Database = Depends(get_db)):
+    if not mfa.verify_email_code(db, user, code):
+        return redirect("/account?email_sent=1", err="Code ungültig oder abgelaufen")
+    db.execute("UPDATE users SET mfa_method = 'email', totp_secret = NULL, mfa_attempts = 0 WHERE username = ?",
+               (user,))
+    return _finish_mfa_setup(request, db, user, "email")
+
+
+def _finish_mfa_setup(request: Request, db: Database, user: str, method: str) -> HTMLResponse:
+    codes = mfa.new_recovery_codes()
+    mfa.store_recovery_codes(db, user, codes)
+    db.audit(user, "mfa.enable", method)
+    request.state.__dict__.pop("user", None)
+    return render(request, "account.html", mfa_method=method, recovery_codes=codes,
+                  recovery_left=len(codes), mfa_required=False, email_ready=True,
+                  flash="Zwei-Faktor-Anmeldung aktiviert – Wiederherstellungscodes jetzt sicher aufbewahren!")
+
+
+@router.post("/account/2fa/recovery")
+def account_recovery_new(request: Request, password: str = Form(...), user: str = Depends(require_web_user),
+                         db: Database = Depends(get_db)):
+    if not verify_password(password, db.get_user(user)["password_hash"]):
+        return redirect("/account", err="Passwort falsch")
+    codes = mfa.new_recovery_codes()
+    mfa.store_recovery_codes(db, user, codes)
+    db.audit(user, "mfa.recovery_regenerated")
+    return render(request, "account.html", mfa_method=db.get_user(user)["mfa_method"], recovery_codes=codes,
+                  recovery_left=len(codes), mfa_required=False, email_ready=True)
+
+
+@router.post("/account/2fa/disable")
+def account_mfa_disable(password: str = Form(...), user: str = Depends(require_web_user),
+                        db: Database = Depends(get_db)):
+    row = db.get_user(user)
+    if not verify_password(password, row["password_hash"]):
+        return redirect("/account", err="Passwort falsch")
+    if mfa.required_for(db, row["role"]):
+        return redirect("/account", err="Zwei-Faktor-Anmeldung ist für deine Rolle Pflicht")
+    db.execute("UPDATE users SET mfa_method = '', totp_secret = NULL, totp_pending = NULL WHERE username = ?", (user,))
+    mfa.store_recovery_codes(db, user, [])
+    db.audit(user, "mfa.disable")
+    return redirect("/account", msg="Zwei-Faktor-Anmeldung deaktiviert")
+
+
+@router.post("/users/{username}/reset-2fa")
+def user_reset_2fa(username: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    if not db.get_user(username):
+        raise HTTPException(status_code=404)
+    db.execute("UPDATE users SET mfa_method = '', totp_secret = NULL, totp_pending = NULL, mfa_attempts = 0, "
+               "session_gen = session_gen + 1 WHERE username = ?", (username,))
+    mfa.store_recovery_codes(db, username, [])
+    db.audit(user, "mfa.reset", username)
+    return redirect("/users", msg=f"2FA für {username} zurückgesetzt")
+
+
+@router.post("/users/settings/mfa")
+def users_mfa_policy(required_role: str = Form(""), user: str = Depends(web_role("admin")),
+                     db: Database = Depends(get_db)):
+    if required_role not in ("", *ROLES):
+        return redirect("/users", err="Unbekannte Rolle")
+    db.set_setting("mfa_required_role", required_role)
+    db.audit(user, "mfa.policy", required_role or "keine Pflicht")
+    return redirect("/users", msg="2FA-Richtlinie gespeichert")
 
 
 @router.post("/account")

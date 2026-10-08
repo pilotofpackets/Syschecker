@@ -2,13 +2,63 @@
 {% block title %}Mein Konto{% endblock %}
 {% block content %}
 <h1>Mein Konto</h1>
-<div class="panel" style="max-width:520px">
+<div class="cols">
+<div class="panel">
   <dl class="facts"><dt>Benutzer</dt><dd>{{ user.username }}</dd><dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd></dl>
   <form method="post" action="/account" style="margin-top:16px">
-    <p><label class="field">E-Mail (für Benachrichtigungen)<input name="email" type="email" value="{{ user.email }}"></label></p>
+    <p><label class="field">E-Mail (für Benachrichtigungen und 2FA-Codes)<input name="email" type="email" value="{{ user.email }}"></label></p>
     <p><label class="field">Neues Passwort (leer = unverändert, min. 10 Zeichen)<input name="new_password" type="password" minlength="10" autocomplete="new-password"></label></p>
     <p><label class="field">Aktuelles Passwort (zur Bestätigung)<input name="current_password" type="password" required autocomplete="current-password"></label></p>
     <button type="submit">Speichern</button>
   </form>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Zwei-Faktor-Anmeldung</h2>
+  {% if mfa_required and not mfa_method %}<div class="flash error">Für deine Rolle ist die Zwei-Faktor-Anmeldung Pflicht. Bitte jetzt einrichten.</div>{% endif %}
+
+  {% if recovery_codes %}
+  <div class="flash">Wiederherstellungscodes – <strong>jetzt notieren oder ausdrucken</strong>, sie werden nur einmal angezeigt. Jeder Code funktioniert genau einmal.</div>
+  <pre>{{ recovery_codes|join('\n') }}</pre>
+  {% endif %}
+
+  {% if mfa_method %}
+  <p><span class="badge ok">aktiv</span> {{ 'Authenticator-App (TOTP)' if mfa_method == 'totp' else 'Code per E-Mail' }} · {{ recovery_left }} Wiederherstellungscode(s) übrig</p>
+  <form method="post" action="/account/2fa/recovery" class="form-row">
+    <label>Passwort<input name="password" type="password" required autocomplete="current-password"></label>
+    <button class="secondary" type="submit">Neue Wiederherstellungscodes</button>
+  </form>
+  {% if not mfa_required %}
+  <form method="post" action="/account/2fa/disable" class="form-row" onsubmit="return confirm('Zwei-Faktor-Anmeldung deaktivieren?')">
+    <label>Passwort<input name="password" type="password" required autocomplete="current-password"></label>
+    <button class="danger" type="submit">Deaktivieren</button>
+  </form>
+  {% endif %}
+  <details style="margin-top:12px"><summary>Methode wechseln</summary><div style="margin-top:8px">{% set show_setup = true %}{% endif %}
+
+  {% if not mfa_method or show_setup %}
+  {% if totp_pending %}
+    <p>1. QR-Code mit einer Authenticator-App scannen (z. B. Aegis, Google Authenticator, Microsoft Authenticator, 1Password):</p>
+    {% if totp_qr %}<div style="background:#fff;display:inline-block;padding:8px;border-radius:6px">{{ totp_qr|safe }}</div>{% endif %}
+    <p class="muted">oder manuell: <code>{{ totp_pending }}</code></p>
+    <form method="post" action="/account/2fa/totp/confirm" class="form-row">
+      <label>2. Angezeigten Code eingeben<input name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
+      <button type="submit">Aktivieren</button>
+    </form>
+  {% elif request.query_params.get('email_sent') %}
+    <form method="post" action="/account/2fa/email/confirm" class="form-row">
+      <label>Code aus der E-Mail<input name="code" inputmode="numeric" required></label>
+      <button type="submit">Aktivieren</button>
+    </form>
+  {% else %}
+    <div class="form-row">
+      <form method="post" action="/account/2fa/totp/start"><button type="submit">Authenticator-App (TOTP) einrichten</button></form>
+      <form method="post" action="/account/2fa/email/start"><button class="secondary" type="submit" {{ 'disabled title="E-Mail-Versand ist nicht eingerichtet"' if not email_ready }}>Code per E-Mail verwenden</button></form>
+    </div>
+    {% if not email_ready %}<p class="muted">Code per E-Mail ist erst möglich, wenn ein Admin unter „Benachrichtigungen“ den E-Mail-Versand eingerichtet hat und hier eine E-Mail-Adresse hinterlegt ist.</p>{% endif %}
+  {% endif %}
+  {% endif %}
+  {% if mfa_method %}</div></details>{% endif %}
+</div>
 </div>
 {% endblock %}

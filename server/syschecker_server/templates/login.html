@@ -3,11 +3,21 @@
 {% block content %}
 <div class="login panel">
   <h1>syschecker</h1>
+  {% if mfa_step %}
+  <form method="post" action="/login/2fa">
+    <input type="hidden" name="next" value="{{ next }}">
+    <p>{% if mfa_method == 'email' %}Wir haben dir einen 6-stelligen Code per E-Mail geschickt.{% else %}Code aus deiner Authenticator-App eingeben.{% endif %}</p>
+    <p><label class="field">Code<input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus required></label></p>
+    <p class="muted" style="font-size:12px">Kein Zugriff? Einen Wiederherstellungscode (xxxx-xxxx-xxxx) eingeben.</p>
+    <button type="submit">Bestätigen</button>
+  </form>
+  {% else %}
   <form method="post" action="/login">
     <input type="hidden" name="next" value="{{ next }}">
     <p><label class="field">Benutzer<input name="username" autocomplete="username" autofocus required></label></p>
     <p><label class="field">Passwort<input name="password" type="password" autocomplete="current-password" required></label></p>
     <button type="submit">Anmelden</button>
   </form>
+  {% endif %}
 </div>
 {% endblock %}

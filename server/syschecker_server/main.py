@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, api, categories, provisioning, web, web_inventory
 from .config import Settings
 from .db import Database
-from .deps import LoginRequired
+from .deps import LoginRequired, MfaSetupRequired
 from .notify import Notifier
 from .security import hash_password, new_token
 
@@ -113,6 +113,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if origin and origin != "null" and urlsplit(origin).netloc != request.headers.get("host"):
                 return JSONResponse({"detail": "Cross-Origin-Anfrage abgelehnt"}, status_code=403)
         return await call_next(request)
+
+    @app.exception_handler(MfaSetupRequired)
+    async def mfa_setup_redirect(request: Request, exc: MfaSetupRequired):
+        return RedirectResponse(url="/account?err=Bitte%20zuerst%20die%20Zwei-Faktor-Anmeldung%20einrichten",
+                                status_code=303)
 
     @app.exception_handler(LoginRequired)
     async def login_redirect(request: Request, exc: LoginRequired):

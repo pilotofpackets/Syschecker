@@ -11,6 +11,11 @@ from .db import Database, has_role
 from .security import hash_token, verify_session
 
 SESSION_COOKIE = "syschecker_session"
+MFA_COOKIE = "syschecker_mfa"
+
+
+class MfaSetupRequired(Exception):
+    """2FA ist für die Rolle Pflicht, aber noch nicht eingerichtet (-> Redirect zum Konto)."""
 
 
 class LoginRequired(Exception):
@@ -43,7 +48,10 @@ def current_user(request: Request) -> dict | None:
         username, _, gen = payload.rpartition(":")
         row = request.app.state.db.get_user(username)
         if row and not row["disabled"] and str(row["session_gen"]) == gen:
-            user = {"username": row["username"], "role": row["role"], "email": row["email"]}
+            user = {"username": row["username"], "role": row["role"], "email": row["email"],
+                    "mfa_method": row["mfa_method"]}
+            req = request.app.state.db.get_setting("mfa_required_role") or ""
+            user["mfa_setup_required"] = bool(req) and has_role(row["role"], req) and not row["mfa_method"]
     request.state.user = user
     return user
 
@@ -59,6 +67,8 @@ def api_user(request: Request) -> dict:
     if token and hmac.compare_digest(token, request.app.state.api_token):
         return {"username": "api", "role": "admin"}
     user = current_user(request)
+    if user and user.get("mfa_setup_required"):
+        raise HTTPException(status_code=403, detail="Zwei-Faktor-Anmeldung muss zuerst eingerichtet werden")
     if user:
         return user
     raise HTTPException(status_code=401, detail="Nicht angemeldet", headers={"WWW-Authenticate": "Bearer"})
@@ -83,6 +93,8 @@ def web_role(role: str):
         user = current_user(request)
         if not user:
             raise LoginRequired()
+        if user.get("mfa_setup_required") and not request.url.path.startswith("/account"):
+            raise MfaSetupRequired()
         if not has_role(user["role"], role):
             raise HTTPException(status_code=403, detail=f"Dafür ist die Rolle '{role}' nötig")
         return user["username"]

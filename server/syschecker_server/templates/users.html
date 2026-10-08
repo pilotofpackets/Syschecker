@@ -11,6 +11,18 @@
   </table>
 </div>
 <div class="panel">
+  <h2 style="margin-top:0">Zwei-Faktor-Anmeldung</h2>
+  <form method="post" action="/users/settings/mfa" class="form-row">
+    <label>Pflicht für
+      <select name="required_role">
+        {% for v, l in [('', 'niemanden (freiwillig)'), ('admin', 'Admins'), ('operator', 'Operatoren und Admins'), ('viewer', 'alle Benutzer')] %}
+        <option value="{{ v }}" {{ 'selected' if mfa_required_role == v }}>{{ l }}</option>{% endfor %}
+      </select></label>
+    <button type="submit">Speichern</button>
+  </form>
+  <p class="muted">Betroffene Benutzer werden nach dem nächsten Login zur Einrichtung (Authenticator-App oder E-Mail-Code) geführt.</p>
+</div>
+<div class="panel">
   <h2 style="margin-top:0">Neuer Benutzer</h2>
   <form method="post" action="/users" class="form-row">
     <label>Benutzername<input name="username" required pattern="[a-z0-9][a-z0-9._\-]{1,31}"></label>
@@ -22,7 +34,7 @@
 </div>
 <div class="panel">
   <table>
-    <tr><th>Benutzer</th><th>Rolle</th><th>E-Mail</th><th>Neues Passwort</th><th>Status</th><th>Letzter Login</th><th></th></tr>
+    <tr><th>Benutzer</th><th>Rolle</th><th>E-Mail</th><th>Neues Passwort</th><th>Status</th><th>2FA</th><th>Letzter Login</th><th></th></tr>
     {% for u in users %}
     <tr>
       <td><strong>{{ u.username }}</strong>{% if u.username == user.username %} <span class="muted">(du)</span>{% endif %}</td>
@@ -30,6 +42,9 @@
       <td><input name="email" type="email" value="{{ u.email }}" form="u-{{ loop.index }}"></td>
       <td><input name="password" type="password" minlength="10" form="u-{{ loop.index }}" placeholder="unverändert" autocomplete="new-password"></td>
       <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="disabled" value="1" form="u-{{ loop.index }}" {{ 'checked' if u.disabled }}> deaktiviert</label></td>
+      <td>{% if u.mfa_method %}<span class="badge ok">{{ 'TOTP' if u.mfa_method == 'totp' else 'E-Mail' }}</span>
+        <form class="inline" method="post" action="/users/{{ u.username }}/reset-2fa" onsubmit="return confirm('2FA zurücksetzen? Der Benutzer muss sie neu einrichten.')"><button class="small secondary" type="submit">zurücksetzen</button></form>
+        {% else %}<span class="muted">–</span>{% endif %}</td>
       <td>{{ u.last_login|dt }}</td>
       <td style="white-space:nowrap"><form id="u-{{ loop.index }}" class="inline" method="post" action="/users/{{ u.username }}"><button class="small" type="submit">Speichern</button></form>
       {% if u.username != user.username %}
