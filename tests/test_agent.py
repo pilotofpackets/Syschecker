@@ -282,3 +282,16 @@ def test_ssh_keys_checked_for_system_accounts(tmp_path):
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl evil\n")
     u = agent.get_users(str(tmp_path))[0]
     assert u["system"] and len(u["ssh_keys"]) == 1
+
+
+def test_allowed_jobs_restricts_remote_actions():
+    b = FakeBackend()
+    status, rc, out, _ = agent.execute_job({"type": "install", "params": {"packages": ["nginx"]}}, b,
+                                           {"allowed_jobs": "none"})
+    assert status == "failed" and rc == 3 and "deaktiviert" in out and not b.calls
+    status, _, _, _ = agent.execute_job({"type": "refresh"}, b, {"allowed_jobs": "none"})
+    assert status == "success"
+    status, _, _, _ = agent.execute_job({"type": "upgrade", "params": {}}, b, {"allowed_jobs": "update_cache,upgrade"})
+    assert status == "success"
+    status, _, _, _ = agent.execute_job({"type": "reboot", "params": {}}, b, {"allowed_jobs": "update_cache,upgrade"})
+    assert status == "failed"

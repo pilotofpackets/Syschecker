@@ -1284,6 +1284,7 @@ def load_config(path: str) -> dict:
     cfg.setdefault("job_poll_interval", "60")
     cfg.setdefault("refresh_interval", "21600")
     cfg.setdefault("state_file", DEFAULT_STATE)
+    cfg.setdefault("allowed_jobs", "all")
     cfg.setdefault("docker", "auto")
     cfg.setdefault("docker_socket", "")
     cfg.setdefault("image_check_interval", "21600")
@@ -1401,6 +1402,9 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None) -> tupl
     jtype = job.get("type")
     params = job.get("params") or {}
     after = None
+    allowed = [j.strip() for j in ((config or {}).get("allowed_jobs") or "all").split(",") if j.strip()]
+    if "all" not in allowed and jtype not in allowed and jtype != "refresh":
+        return "failed", 3, "Job-Typ '%s' ist auf diesem Host per allowed_jobs deaktiviert" % jtype, None
     try:
         if jtype == "refresh":
             rc, out, err = 0, "Inventar wird neu gemeldet.\n", ""

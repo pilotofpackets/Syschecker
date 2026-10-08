@@ -21,3 +21,9 @@ docker = auto
 docker_socket =
 # Wie oft (Sekunden) die Registry nach neueren Image-Versionen gefragt wird; 0 = nie
 image_check_interval = 21600
+
+# Welche Fernaktionen der Server auslösen darf (kommagetrennt):
+#   all   = alle (Standard)
+#   none  = nur Überwachung, keine Aktionen (Inventar aktualisieren geht immer)
+#   z. B. update_cache,upgrade,container_restart
+allowed_jobs = all
