@@ -388,3 +388,115 @@ def test_http_refused_and_enroll_token_forgotten(tmp_path):
     assert "geheim123" not in text and "profile = web" in text
     assert agent.load_config(str(conf))["enroll_token"] == ""
     assert not agent.forget_enroll_token(str(conf))
+
+
+# -- Benutzer & Netzwerk (Host-Bauplan) ----------------------------------------
+
+KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ops@laptop"
+
+
+def test_merge_authorized_keys_keeps_manual_keys():
+    existing = "ssh-rsa AAAAB3Nza manual@pc\n"
+    merged = agent.merge_authorized_keys(existing, [KEY])
+    assert "manual@pc" in merged and KEY in merged and agent.KEYS_BEGIN in merged
+    again = agent.merge_authorized_keys(merged, [])
+    assert again == existing                       # Block entfernt, Rest unverändert
+
+
+def test_ensure_user_files_in_fake_root(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "passwd").write_text("root:x:0:0::/root:/bin/bash\nops:x:1000:1000::/home/ops:/bin/bash\n")
+    (etc / "group").write_text("root:x:0:\nsudo:x:27:\ndocker:x:999:\n")
+    rc, out, err = agent.ensure_user({"name": "ops", "ssh_keys": [KEY], "sudo": True, "groups": ["docker", "nope"],
+                                      "shell": "/bin/sh"}, root=str(tmp_path))
+    assert rc == 0, err
+    assert "nope" in out                                       # unbekannte Gruppe gemeldet
+    sudo = (etc / "sudoers.d" / "90-syschecker-ops").read_text()
+    assert sudo == "ops ALL=(ALL) NOPASSWD: ALL\n"            # ohne Passwort -> NOPASSWD
+    assert KEY in (tmp_path / "home/ops/.ssh/authorized_keys").read_text()
+    rc, _, _ = agent.ensure_user({"name": "ops", "ssh_keys": [KEY], "password_hash": "$6$abc$def", "sudo": False},
+                                 root=str(tmp_path))
+    assert rc == 0 and not (etc / "sudoers.d" / "90-syschecker-ops").exists()
+    import pytest
+    for bad in ({"name": "Root!", "ssh_keys": [KEY]}, {"name": "x", "ssh_keys": ["ssh-rsa kurz"]},
+                {"name": "x"}, {"name": "x", "password_hash": "klartext"}):
+        with pytest.raises(ValueError):
+            agent.validate_user_params(bad)
+
+
+NET_STATIC_VLAN = {"vlan": 20, "mtu": 1500,
+                   "ipv4": {"mode": "static", "address": "10.20.0.5/24", "gateway": "10.20.0.1"},
+                   "ipv6": {"mode": "static", "address": "2001:db8:20::5/64", "gateway": "2001:db8:20::1"},
+                   "dns": ["10.20.0.53", "2001:db8::53"], "search": ["lan"]}
+NET_DHCP = {"ipv4": {"mode": "dhcp"}, "ipv6": {"mode": "off"}, "dns": [], "search": []}
+
+
+def test_netplan_validated_by_netplan_generate(tmp_path):
+    import shutil
+    import subprocess
+    for i, net in enumerate((NET_STATIC_VLAN, NET_DHCP)):
+        text = agent.render_netplan(net, "eth0")
+        if not shutil.which("netplan"):
+            continue
+        root = tmp_path / f"r{i}"
+        (root / "etc/netplan").mkdir(parents=True)
+        (root / "etc/netplan/60-syschecker.yaml").write_text(text)
+        (root / "etc/netplan/60-syschecker.yaml").chmod(0o600)
+        r = subprocess.run(["netplan", "generate", "--root-dir", str(root)], capture_output=True, text=True)
+        assert r.returncode == 0, text + r.stderr
+        units = list((root / "run/systemd/network").glob("*.network"))
+        content = "".join(u.read_text() for u in units)
+        if net is NET_STATIC_VLAN:
+            assert "Address=10.20.0.5/24" in content and "Gateway=10.20.0.1" in content and "VLAN=eth0.20" in content
+            assert "DNS=10.20.0.53" in content and "Domains=lan" in content
+        else:
+            assert "DHCP=ipv4" in content and "LinkLocalAddressing=no" in content
+
+
+def test_ifupdown_validated_by_ifquery(tmp_path):
+    import shutil
+    import subprocess
+    text = agent.render_ifupdown(NET_STATIC_VLAN, "eth0")
+    assert "iface eth0.20 inet static" in text and "vlan-raw-device eth0" in text
+    if not shutil.which("ifquery"):
+        return
+    f = tmp_path / "interfaces"
+    f.write_text(text.replace("source /etc/network/interfaces.d/*\n", ""))
+    r = subprocess.run(["ifquery", "-i", str(f), "eth0.20"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "address: 10.20.0.5" in r.stdout and "netmask: 255.255.255.0" in r.stdout and "gateway: 10.20.0.1" in r.stdout
+
+
+def test_nm_keyfiles():
+    files = agent.render_nm_keyfiles(NET_STATIC_VLAN, "ens18")
+    vlan = files["syschecker-ens18.20.nmconnection"]
+    assert "type=vlan" in vlan and "id=20" in vlan and "parent=ens18" in vlan
+    assert "address1=10.20.0.5/24,10.20.0.1" in vlan and "dns=10.20.0.53;" in vlan and "dns=2001:db8::53;" in vlan
+    eth = agent.render_nm_keyfiles(NET_DHCP, "ens18")["syschecker-ens18.nmconnection"]
+    assert "method=auto" in eth and "[ipv6]\nmethod=disabled" in eth
+
+
+def test_apply_network_rolls_back(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(agent, "NET_PENDING", str(tmp_path / "pending.json"))
+    monkeypatch.setattr(agent, "_backup_net", lambda b: {"files": {}, "nm_active": ""})
+    monkeypatch.setattr(agent, "write_net_config", lambda b, n, i: calls.append(("write", i)) or ["/x"])
+    monkeypatch.setattr(agent, "_apply", lambda b: calls.append("apply") or (0, "", ""))
+    monkeypatch.setattr(agent, "restore_net", lambda p: calls.append(("restore", p["iface"])) or (0, "", ""))
+    rc, out, err = agent.apply_network(dict(NET_DHCP, interface="eth0"), {}, {}, backend="netplan",
+                                       confirm=lambda: False)
+    assert rc == 1 and "zurückgerollt" in err and ("restore", "eth0") in calls
+    assert not (tmp_path / "pending.json").exists()
+    calls.clear()
+    rc, out, err = agent.apply_network(dict(NET_DHCP, interface="eth0"), {}, {}, backend="netplan",
+                                       confirm=lambda: True)
+    assert rc == 0 and not any(isinstance(c, tuple) and c[0] == "restore" for c in calls)
+
+
+def test_to_yaml_roundtrip():
+    import yaml
+    data = {"network": {"version": 2, "ethernets": {"eth0": {"dhcp4": True, "addresses": ["10.0.0.5/24"],
+                                                             "routes": [{"to": "default", "via": "10.0.0.1"}],
+                                                             "link-local": []}}}}
+    assert yaml.safe_load(agent.to_yaml(data)) == data

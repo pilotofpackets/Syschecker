@@ -152,6 +152,13 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
             "heartbeat_interval": settings.heartbeat_interval}
 
 
+@router.get("/agent/ping", tags=["agent"])
+def agent_ping(host: dict = Depends(require_agent), db: Database = Depends(get_db)):
+    """Verbindungstest des Agents (z. B. nach einer Netzwerkänderung); zählt als Lebenszeichen."""
+    db.touch_host(host["id"])
+    return {"ok": True}
+
+
 @router.get("/agent/jobs", tags=["agent"])
 def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Database = Depends(get_db)):
     db.touch_host(host["id"])

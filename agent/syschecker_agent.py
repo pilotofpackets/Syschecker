@@ -30,7 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-AGENT_VERSION = "0.4.0"
+AGENT_VERSION = "0.5.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1218,6 +1218,485 @@ def get_network() -> dict:
 
 
 # --------------------------------------------------------------------------
+# Benutzer anlegen/aktualisieren (Job user_ensure)
+# --------------------------------------------------------------------------
+
+USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+SSH_KEY_RE = re.compile(r"^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)"
+                        r"@openssh\.com)\s+[A-Za-z0-9+/=]{20,}(\s+[^\n]{0,200})?$")
+CRYPT_RE = re.compile(r"^\$(1|5|6|y|2b|7)\$[^\s:]+$")
+KEYS_BEGIN = "# >>> syschecker verwaltet (nicht von Hand ändern) >>>"
+KEYS_END = "# <<< syschecker <<<"
+
+
+def merge_authorized_keys(existing: str, keys: list) -> str:
+    """Ersetzt nur den von syschecker verwalteten Block; andere Keys bleiben erhalten."""
+    out, skip = [], False
+    for line in existing.splitlines():
+        if line.strip() == KEYS_BEGIN:
+            skip = True
+            continue
+        if line.strip() == KEYS_END:
+            skip = False
+            continue
+        if not skip:
+            out.append(line)
+    while out and not out[-1].strip():
+        out.pop()
+    if keys:
+        if out:
+            out.append("")
+        out += [KEYS_BEGIN] + list(keys) + [KEYS_END]
+    return "\n".join(out) + ("\n" if out else "")
+
+
+def validate_user_params(p: dict) -> dict:
+    name = p.get("name") or ""
+    if not USERNAME_RE.match(name):
+        raise ValueError("Ungültiger Benutzername: %r" % name)
+    groups = p.get("groups") or []
+    for g in groups:
+        if not USERNAME_RE.match(g):
+            raise ValueError("Ungültiger Gruppenname: %r" % g)
+    keys = [k.strip() for k in p.get("ssh_keys") or [] if k.strip()]
+    for k in keys:
+        if not SSH_KEY_RE.match(k):
+            raise ValueError("Ungültiger SSH-Key: %s…" % k[:30])
+    pw = p.get("password_hash") or ""
+    if pw and not CRYPT_RE.match(pw):
+        raise ValueError("Ungültiger Passwort-Hash")
+    shell = p.get("shell") or "/bin/bash"
+    if not os.path.isfile(shell) and shell != "/usr/sbin/nologin":
+        raise ValueError("Shell %s ist nicht installiert" % shell)
+    if not pw and not keys:
+        raise ValueError("Passwort-Hash oder SSH-Key erforderlich")
+    return {"name": name, "groups": groups, "ssh_keys": keys, "password_hash": pw, "shell": shell,
+            "sudo": bool(p.get("sudo"))}
+
+
+def ensure_user(params: dict, root: str = "/") -> tuple:
+    """Legt einen Benutzer an bzw. passt ihn an. root != '/' nur für Tests (keine Systembefehle)."""
+    u = validate_user_params(params)
+    name = u["name"]
+    log_lines = []
+    test_mode = root != "/"
+    exists = any(line.split(":", 1)[0] == name for line in read_file(os.path.join(root, "etc/passwd")).splitlines())
+    admin_group = "wheel" if any(l.startswith("wheel:") for l in read_file(os.path.join(root, "etc/group")).splitlines()) \
+        else "sudo"
+    groups = [g for g in u["groups"] if any(l.startswith(g + ":")
+                                            for l in read_file(os.path.join(root, "etc/group")).splitlines())]
+    missing_groups = set(u["groups"]) - set(groups)
+    if missing_groups:
+        log_lines.append("Gruppen existieren nicht und werden übersprungen: %s" % ", ".join(sorted(missing_groups)))
+    if u["sudo"] and admin_group not in groups:
+        groups.append(admin_group)
+    if not test_mode:
+        if not exists:
+            cmd = ["useradd", "-m", "-s", u["shell"]]
+            if groups:
+                cmd += ["-G", ",".join(groups)]
+            rc, out, err = run(cmd + [name])
+            if rc != 0:
+                return rc, "\n".join(log_lines), err
+            log_lines.append("Benutzer %s angelegt" % name)
+        else:
+            cmd = ["usermod", "-s", u["shell"]]
+            if groups:
+                cmd += ["-a", "-G", ",".join(groups)]
+            rc, out, err = run(cmd + [name])
+            if rc != 0:
+                return rc, "\n".join(log_lines), err
+            log_lines.append("Benutzer %s aktualisiert" % name)
+        if u["password_hash"]:
+            rc, _, err = run(["usermod", "-p", u["password_hash"], name])
+            log_lines.append("Passwort gesetzt" if rc == 0 else "Passwort setzen fehlgeschlagen: %s" % err)
+        else:
+            run(["usermod", "-L", name])
+            log_lines.append("Passwort gesperrt – Anmeldung nur per SSH-Key")
+    # sudo-Regel: ohne Passwort NOPASSWD, sonst mit Passwort
+    sudo_file = os.path.join(root, "etc/sudoers.d", "90-syschecker-%s" % name)
+    if u["sudo"]:
+        rule = "%s ALL=(ALL) %sALL\n" % (name, "" if u["password_hash"] else "NOPASSWD: ")
+        os.makedirs(os.path.dirname(sudo_file), exist_ok=True)
+        fd = os.open(sudo_file + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o440)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(rule)
+        if not test_mode and shutil.which("visudo"):
+            rc, _, err = run(["visudo", "-cf", sudo_file + ".tmp"])
+            if rc != 0:
+                os.unlink(sudo_file + ".tmp")
+                return rc, "\n".join(log_lines), "sudoers-Prüfung fehlgeschlagen: %s" % err
+        os.replace(sudo_file + ".tmp", sudo_file)
+        log_lines.append("sudo-Regel gesetzt")
+    elif os.path.exists(sudo_file):
+        os.unlink(sudo_file)
+        log_lines.append("sudo-Regel entfernt")
+    # SSH-Keys
+    home = None
+    for line in read_file(os.path.join(root, "etc/passwd")).splitlines():
+        parts = line.split(":")
+        if parts[0] == name and len(parts) >= 6:
+            home = parts[5]
+    if home is None and test_mode:
+        home = "/home/" + name
+    if home:
+        ssh_dir = os.path.join(root, home.lstrip("/"), ".ssh")
+        os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
+        ak = os.path.join(ssh_dir, "authorized_keys")
+        content = merge_authorized_keys(read_file(ak), u["ssh_keys"])
+        fd = os.open(ak + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(content)
+        os.replace(ak + ".tmp", ak)
+        if not test_mode:
+            run(["chown", "-R", "%s:" % name, ssh_dir])
+            if os.path.exists("/usr/sbin/restorecon"):
+                run(["restorecon", "-R", ssh_dir])
+        log_lines.append("%d SSH-Key(s) hinterlegt" % len(u["ssh_keys"]))
+    return 0, "\n".join(log_lines) + "\n", ""
+
+
+# --------------------------------------------------------------------------
+# Netzwerk anwenden mit automatischer Rückabwicklung (Job network_apply)
+# --------------------------------------------------------------------------
+
+NET_BACKUP_DIR = "/var/lib/syschecker/net-backup"
+NET_PENDING = "/var/lib/syschecker/net-pending.json"
+NET_CONFIRM_TIMEOUT = 90
+
+
+def default_interface() -> str:
+    for r in parse_proc_routes(read_file("/proc/net/route")):
+        if r["dst"] == "default":
+            return r["dev"]
+    for _, name in socket.if_nameindex():
+        if name != "lo" and os.path.exists("/sys/class/net/%s/device" % name):
+            return name
+    return ""
+
+
+def detect_net_backend() -> str:
+    if os.path.isdir("/etc/netplan") and shutil.which("netplan"):
+        return "netplan"
+    if shutil.which("nmcli"):
+        rc, out, _ = run(["nmcli", "-t", "-f", "RUNNING", "general"], timeout=15)
+        if rc == 0 and out.strip() == "running":
+            return "networkmanager"
+    if os.path.isfile("/etc/network/interfaces") and shutil.which("ifup"):
+        return "ifupdown"
+    return ""
+
+
+def _yaml_scalar(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    s = str(v)
+    return '"%s"' % s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def to_yaml(data, indent: int = 0) -> str:
+    """Minimaler YAML-Emitter (nur dict/list/Skalare) – der Agent hat keine Abhängigkeiten."""
+    pad = "  " * indent
+    out = []
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if isinstance(v, (dict, list)) and v:
+                out.append("%s%s:" % (pad, k))
+                out.append(to_yaml(v, indent + 1))
+            elif isinstance(v, list):
+                out.append("%s%s: []" % (pad, k))
+            elif isinstance(v, dict):
+                out.append("%s%s: {}" % (pad, k))
+            else:
+                out.append("%s%s: %s" % (pad, k, _yaml_scalar(v)))
+    elif isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict):
+                first = True
+                for k, v in item.items():
+                    prefix = pad + ("- " if first else "  ")
+                    first = False
+                    if isinstance(v, (dict, list)) and v:
+                        out.append("%s%s:" % (prefix, k))
+                        out.append(to_yaml(v, indent + 2))
+                    else:
+                        out.append("%s%s: %s" % (prefix, k, _yaml_scalar(v) if not isinstance(v, list) else "[]"))
+            else:
+                out.append("%s- %s" % (pad, _yaml_scalar(item)))
+    return "\n".join(out)
+
+
+def render_netplan(net: dict, iface: str, renderer: str = "networkd") -> str:
+    eth = {}
+    if net.get("mtu"):
+        eth["mtu"] = net["mtu"]
+    cfg = {"network": {"version": 2, "renderer": renderer, "ethernets": {iface: eth}}}
+    target = eth
+    if net.get("vlan"):
+        eth.update({"dhcp4": False, "dhcp6": False, "link-local": []})
+        vlan = {"id": net["vlan"], "link": iface}
+        cfg["network"]["vlans"] = {"%s.%d" % (iface, net["vlan"]): vlan}
+        target = vlan
+    v4, v6 = net["ipv4"], net["ipv6"]
+    target["dhcp4"] = v4["mode"] == "dhcp"
+    target["dhcp6"] = v6["mode"] == "dhcp"
+    if v6["mode"] == "off":
+        target["link-local"] = []
+        target["accept-ra"] = False
+    else:
+        target["accept-ra"] = True
+    addresses, routes = [], []
+    if v4["mode"] == "static":
+        addresses.append(v4["address"])
+        if v4.get("gateway"):
+            routes.append({"to": "default", "via": v4["gateway"]})
+    if v6["mode"] == "static":
+        addresses.append(v6["address"])
+        if v6.get("gateway"):
+            routes.append({"to": "default", "via": v6["gateway"]})
+    if addresses:
+        target["addresses"] = addresses
+    if routes:
+        target["routes"] = routes
+    ns = {}
+    if net.get("dns"):
+        ns["addresses"] = net["dns"]
+    if net.get("search"):
+        ns["search"] = net["search"]
+    if ns:
+        target["nameservers"] = ns
+    return "# von syschecker erzeugt\n" + to_yaml(cfg) + "\n"
+
+
+def render_nm_keyfiles(net: dict, iface: str) -> dict:
+    """NetworkManager-Keyfiles: {Dateiname: Inhalt}."""
+    files = {}
+    v4, v6 = net["ipv4"], net["ipv6"]
+
+    def ip_sections():
+        s = "[ipv4]\n"
+        if v4["mode"] == "static":
+            s += "method=manual\naddress1=%s%s\n" % (v4["address"], ("," + v4["gateway"]) if v4.get("gateway") else "")
+        else:
+            s += "method=auto\n"
+        if net.get("dns"):
+            s += "dns=%s;\nignore-auto-dns=true\n" % ";".join(d for d in net["dns"] if ":" not in d)
+        if net.get("search"):
+            s += "dns-search=%s;\n" % ";".join(net["search"])
+        s += "\n[ipv6]\n"
+        s += {"off": "method=disabled\n", "auto": "method=auto\n", "dhcp": "method=dhcp\n"}.get(v6["mode"], "")
+        if v6["mode"] == "static":
+            s += "method=manual\naddress1=%s%s\n" % (v6["address"], ("," + v6["gateway"]) if v6.get("gateway") else "")
+        dns6 = [d for d in net.get("dns") or [] if ":" in d]
+        if dns6:
+            s += "dns=%s;\n" % ";".join(dns6)
+        return s
+
+    mtu = "mtu=%d\n" % net["mtu"] if net.get("mtu") else ""
+    if net.get("vlan"):
+        files["syschecker-%s.nmconnection" % iface] = (
+            "[connection]\nid=syschecker-%s\ntype=ethernet\ninterface-name=%s\nautoconnect=true\n"
+            "autoconnect-priority=100\n\n[ethernet]\n%s\n[ipv4]\nmethod=disabled\n\n[ipv6]\nmethod=disabled\n"
+            % (iface, iface, mtu))
+        vname = "%s.%d" % (iface, net["vlan"])
+        files["syschecker-%s.nmconnection" % vname] = (
+            "[connection]\nid=syschecker-%s\ntype=vlan\ninterface-name=%s\nautoconnect=true\n"
+            "autoconnect-priority=100\n\n[vlan]\nid=%d\nparent=%s\n\n%s"
+            % (vname, vname, net["vlan"], iface, ip_sections()))
+    else:
+        files["syschecker-%s.nmconnection" % iface] = (
+            "[connection]\nid=syschecker-%s\ntype=ethernet\ninterface-name=%s\nautoconnect=true\n"
+            "autoconnect-priority=100\n\n[ethernet]\n%s\n%s" % (iface, iface, mtu, ip_sections()))
+    return files
+
+
+def render_ifupdown(net: dict, iface: str) -> str:
+    v4, v6 = net["ipv4"], net["ipv6"]
+    name = "%s.%d" % (iface, net["vlan"]) if net.get("vlan") else iface
+    lines = ["# von syschecker erzeugt", "source /etc/network/interfaces.d/*", "", "auto lo", "iface lo inet loopback", ""]
+    if net.get("vlan"):
+        lines += ["auto %s" % iface, "iface %s inet manual" % iface, ""]
+    lines.append("auto %s" % name)
+    if v4["mode"] == "static":
+        lines.append("iface %s inet static" % name)
+        lines.append("    address %s" % v4["address"])
+        if v4.get("gateway"):
+            lines.append("    gateway %s" % v4["gateway"])
+    else:
+        lines.append("iface %s inet dhcp" % name)
+    if net.get("vlan"):
+        lines.append("    vlan-raw-device %s" % iface)
+    if net.get("mtu"):
+        lines.append("    mtu %d" % net["mtu"])
+    if net.get("dns"):
+        lines.append("    dns-nameservers %s" % " ".join(net["dns"]))
+    if net.get("search"):
+        lines.append("    dns-search %s" % " ".join(net["search"]))
+    if v6["mode"] == "static":
+        lines += ["", "iface %s inet6 static" % name, "    address %s" % v6["address"]]
+        if v6.get("gateway"):
+            lines.append("    gateway %s" % v6["gateway"])
+    elif v6["mode"] == "dhcp":
+        lines += ["", "iface %s inet6 dhcp" % name]
+    elif v6["mode"] == "auto":
+        lines += ["", "iface %s inet6 auto" % name]
+    return "\n".join(lines) + "\n"
+
+
+def _net_files(backend: str) -> list:
+    if backend == "netplan":
+        return [os.path.join("/etc/netplan", f) for f in sorted(os.listdir("/etc/netplan")) if f.endswith(".yaml")]
+    if backend == "ifupdown":
+        return ["/etc/network/interfaces"]
+    if backend == "networkmanager":
+        d = "/etc/NetworkManager/system-connections"
+        return [os.path.join(d, f) for f in sorted(os.listdir(d))] if os.path.isdir(d) else []
+    return []
+
+
+def _backup_net(backend: str) -> dict:
+    if os.path.isdir(NET_BACKUP_DIR):
+        shutil.rmtree(NET_BACKUP_DIR)
+    os.makedirs(NET_BACKUP_DIR, mode=0o700)
+    saved = {}
+    for path in _net_files(backend):
+        dest = os.path.join(NET_BACKUP_DIR, path.strip("/").replace("/", "__"))
+        shutil.copy2(path, dest)
+        saved[path] = dest
+    active = ""
+    if backend == "networkmanager":
+        rc, out, _ = run(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"], timeout=15)
+        active = out.split("\n")[0].strip() if rc == 0 else ""
+    return {"files": saved, "nm_active": active}
+
+
+def _apply(backend: str) -> tuple:
+    if backend == "netplan":
+        return run(["netplan", "apply"], timeout=120)
+    if backend == "networkmanager":
+        run(["nmcli", "connection", "reload"], timeout=60)
+        rc, out, err = run(["nmcli", "-t", "-f", "NAME", "connection", "show"], timeout=30)
+        names = [n for n in out.split("\n") if n.startswith("syschecker-")]
+        result = (0, "", "")
+        for n in sorted(names, key=len):  # erst Ethernet, dann VLAN
+            result = run(["nmcli", "connection", "up", n], timeout=90)
+        return result
+    if backend == "ifupdown":
+        return run(["systemctl", "restart", "networking"], timeout=120)
+    return 1, "", "kein unterstütztes Netzwerk-Backend"
+
+
+def write_net_config(backend: str, net: dict, iface: str) -> list:
+    written = []
+    if backend == "netplan":
+        for path in _net_files("netplan"):
+            os.rename(path, path + ".syschecker-disabled")
+        path = "/etc/netplan/60-syschecker.yaml"
+        nm = shutil.which("nmcli") and run(["systemctl", "is-active", "NetworkManager"], timeout=15)[0] == 0
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(render_netplan(net, iface, "NetworkManager" if nm else "networkd"))
+        written.append(path)
+        cloud = "/etc/cloud/cloud.cfg.d"
+        if os.path.isdir(cloud):
+            with open(os.path.join(cloud, "99-syschecker-network.cfg"), "w") as fh:
+                fh.write("network: {config: disabled}\n")
+    elif backend == "networkmanager":
+        d = "/etc/NetworkManager/system-connections"
+        os.makedirs(d, exist_ok=True)
+        for name, content in render_nm_keyfiles(net, iface).items():
+            path = os.path.join(d, name)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                fh.write(content)
+            written.append(path)
+    elif backend == "ifupdown":
+        with open("/etc/network/interfaces", "w") as fh:
+            fh.write(render_ifupdown(net, iface))
+        written.append("/etc/network/interfaces")
+    return written
+
+
+def restore_net(pending: dict) -> tuple:
+    backend = pending["backend"]
+    for path in pending.get("written") or []:
+        if os.path.exists(path):
+            os.unlink(path)
+    if backend == "netplan":
+        for path in os.listdir("/etc/netplan"):
+            if path.endswith(".syschecker-disabled"):
+                full = os.path.join("/etc/netplan", path)
+                os.rename(full, full[:-len(".syschecker-disabled")])
+        if os.path.exists("/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg"):
+            os.unlink("/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg")
+    for orig, backup in (pending.get("files") or {}).items():
+        if os.path.exists(backup):
+            shutil.copy2(backup, orig)
+    rc = _apply(backend)
+    if backend == "networkmanager" and pending.get("nm_active"):
+        rc = run(["nmcli", "connection", "up", pending["nm_active"]], timeout=90)
+    return rc
+
+
+def wait_for_server(cfg: dict, state: dict, timeout: int = NET_CONFIRM_TIMEOUT) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            Client(cfg, state).request("GET", "/api/v1/agent/ping")
+            return True
+        except (ApiError, urllib.error.URLError, OSError):
+            time.sleep(5)
+    return False
+
+
+def apply_network(net: dict, cfg: dict, state: dict, backend: str = None, confirm=None) -> tuple:
+    """Schreibt die Netzwerkkonfiguration, wendet sie an und rollt zurück, wenn der Server danach nicht
+    innerhalb von 90 s erreichbar ist. Liefert (rc, ausgabe, fehler)."""
+    backend = backend or detect_net_backend()
+    if not backend:
+        return 1, "", "Kein unterstütztes Netzwerk-Backend gefunden (netplan, NetworkManager, ifupdown)"
+    iface = net.get("interface") or default_interface()
+    if not iface or not IFACE_RE.match(iface):
+        return 1, "", "Netzwerkkarte konnte nicht bestimmt werden"
+    pending = _backup_net(backend)
+    pending.update({"backend": backend, "deadline": time.time() + NET_CONFIRM_TIMEOUT + 60, "iface": iface})
+    pending["written"] = write_net_config(backend, net, iface)
+    save_state(NET_PENDING, pending)  # falls der Agent abstürzt/neu startet: Rückabwicklung beim Start
+    rc, out, err = _apply(backend)
+    log = ["Backend: %s, Schnittstelle: %s" % (backend, iface), "Konfiguration angewendet (rc=%s)" % rc]
+    ok = (confirm or (lambda: wait_for_server(cfg, state)))()
+    if ok:
+        os.unlink(NET_PENDING)
+        log.append("Server nach Änderung erreichbar – Konfiguration bleibt aktiv")
+        return 0, "\n".join(log) + "\n" + out, err
+    log.append("Server nach %d s nicht erreichbar – stelle vorherige Konfiguration wieder her" % NET_CONFIRM_TIMEOUT)
+    restore_net(pending)
+    os.unlink(NET_PENDING)
+    return 1, "\n".join(log) + "\n", "Netzwerkänderung zurückgerollt"
+
+
+def recover_pending_network(cfg: dict, state: dict) -> None:
+    """Beim Agent-Start: unbestätigte Netzwerkänderung prüfen und ggf. zurückrollen."""
+    pending = load_state(NET_PENDING)
+    if not pending:
+        return
+    if wait_for_server(cfg, state, timeout=60):
+        log("Netzwerkänderung nach Neustart bestätigt")
+    else:
+        log("Netzwerkänderung nicht bestätigt – rolle zurück")
+        restore_net(pending)
+    try:
+        os.unlink(NET_PENDING)
+    except OSError:
+        pass
+
+
+IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
+
+
+# --------------------------------------------------------------------------
 # Docker / Podman (Engine-API über Unix-Socket)
 # --------------------------------------------------------------------------
 
@@ -1642,7 +2121,7 @@ def validate_packages(pkgs) -> list:
 DOCKER_JOBS = ("container_start", "container_stop", "container_restart", "compose_update", "image_prune")
 
 
-def execute_job(job: dict, backend: PackageBackend, config: dict = None) -> tuple:
+def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: dict = None) -> tuple:
     """Führt einen Job aus. Liefert (status, exit_code, output, after_action)."""
     jtype = job.get("type")
     params = job.get("params") or {}
@@ -1673,6 +2152,10 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None) -> tupl
             delay = int(params.get("delay_minutes", 1))
             rc, out, err = 0, "Reboot in %d Minute(n) geplant.\n" % delay, ""
             after = ("reboot", delay)
+        elif jtype == "user_ensure":
+            rc, out, err = ensure_user(params)
+        elif jtype == "network_apply":
+            rc, out, err = apply_network(params.get("network") or {}, config or {}, state or {})
         elif jtype in DOCKER_JOBS:
             rc, out, err = docker_job(jtype, params, config or {})
         else:
@@ -1695,7 +2178,7 @@ def process_jobs(cfg: dict, state: dict, backend: PackageBackend) -> int:
     did_work = 0
     for job in jobs:
         log("Job %s: %s" % (job["id"], job["type"]))
-        status, rc, output, after = execute_job(job, backend, cfg)
+        status, rc, output, after = execute_job(job, backend, cfg, state)
         client.request("POST", "/api/v1/agent/jobs/%s" % job["id"],
                        {"status": status, "exit_code": rc, "output": output})
         did_work += 1
@@ -1725,6 +2208,10 @@ def cmd_daemon(cfg, state):
     last_report = 0.0
     last_refresh = float(state.get("last_refresh", 0))
     log("Daemon gestartet (Report alle %ss, Job-Abfrage alle %ss)" % (report_iv, poll_iv))
+    try:
+        recover_pending_network(cfg, state)
+    except Exception as e:  # noqa: BLE001 - Start darf daran nicht scheitern
+        log("Prüfung ausstehender Netzwerkänderung fehlgeschlagen: %s" % e)
     while True:
         now = time.time()
         try:
