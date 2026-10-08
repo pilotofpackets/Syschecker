@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Mein Konto{% endblock %}
+{% block content %}
+<h1>Mein Konto</h1>
+<div class="panel" style="max-width:520px">
+  <dl class="facts"><dt>Benutzer</dt><dd>{{ user.username }}</dd><dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd></dl>
+  <form method="post" action="/account" style="margin-top:16px">
+    <p><label class="field">E-Mail (für Benachrichtigungen)<input name="email" type="email" value="{{ user.email }}"></label></p>
+    <p><label class="field">Neues Passwort (leer = unverändert, min. 10 Zeichen)<input name="new_password" type="password" minlength="10" autocomplete="new-password"></label></p>
+    <p><label class="field">Aktuelles Passwort (zur Bestätigung)<input name="current_password" type="password" required autocomplete="current-password"></label></p>
+    <button type="submit">Speichern</button>
+  </form>
+</div>
+{% endblock %}

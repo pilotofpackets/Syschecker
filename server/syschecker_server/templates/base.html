@@ -19,8 +19,11 @@
     <a href="/drift" class="{{ 'active' if path.startswith('/drift') }}">Abweichungen</a>
     <a href="/jobs" class="{{ 'active' if path.startswith('/jobs') }}">Jobs</a>
     <a href="/profiles" class="{{ 'active' if path.startswith('/profiles') }}">Profile</a>
-    <a href="/provisioning" class="{{ 'active' if path.startswith('/provisioning') }}">Provisionierung</a>
+    {% if can('operator') %}<a href="/provisioning" class="{{ 'active' if path.startswith('/provisioning') }}">Provisionierung</a>{% endif %}
+    {% if can('admin') %}<a href="/users" class="{{ 'active' if path.startswith('/users') }}">Benutzer</a>
+    <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}">Benachrichtigungen</a>{% endif %}
   </nav>
+  <a href="/account" class="muted" style="font-size:13px">{{ user.username }} · {{ ROLES[user.role] }}</a>
   <form method="post" action="/logout"><button class="secondary small" type="submit">Abmelden</button></form>
 </header>
 {% endif %}

@@ -7,7 +7,7 @@ import hmac
 from fastapi import Depends, HTTPException, Request
 
 from .config import Settings
-from .db import Database
+from .db import Database, has_role
 from .security import hash_token, verify_session
 
 SESSION_COOKIE = "syschecker_session"
@@ -32,29 +32,64 @@ def _bearer(request: Request) -> str | None:
     return None
 
 
-def session_user(request: Request) -> str | None:
+def current_user(request: Request) -> dict | None:
+    """Angemeldeter Benutzer aus dem Session-Cookie (None, wenn ungültig/abgelaufen/deaktiviert)."""
+    if hasattr(request.state, "user"):
+        return request.state.user
+    user = None
     cookie = request.cookies.get(SESSION_COOKIE)
-    if not cookie:
-        return None
-    return verify_session(cookie, request.app.state.session_secret)
+    payload = verify_session(cookie, request.app.state.session_secret) if cookie else None
+    if payload and ":" in payload:
+        username, _, gen = payload.rpartition(":")
+        row = request.app.state.db.get_user(username)
+        if row and not row["disabled"] and str(row["session_gen"]) == gen:
+            user = {"username": row["username"], "role": row["role"], "email": row["email"]}
+    request.state.user = user
+    return user
 
 
-def require_admin(request: Request) -> str:
-    """Admin-API: Session-Cookie oder `Authorization: Bearer <API-Token>`."""
+def session_user(request: Request) -> str | None:
+    user = current_user(request)
+    return user["username"] if user else None
+
+
+def api_user(request: Request) -> dict:
+    """Admin-API: `Authorization: Bearer <API-Token>` (Rolle admin) oder Session-Cookie."""
     token = _bearer(request)
     if token and hmac.compare_digest(token, request.app.state.api_token):
-        return "api"
-    user = session_user(request)
+        return {"username": "api", "role": "admin"}
+    user = current_user(request)
     if user:
         return user
     raise HTTPException(status_code=401, detail="Nicht angemeldet", headers={"WWW-Authenticate": "Bearer"})
 
 
-def require_web_user(request: Request) -> str:
-    user = session_user(request)
-    if not user:
-        raise LoginRequired()
-    return user
+def api_role(role: str):
+    """Abhängigkeit für die Admin-API: liefert den Benutzernamen, wenn die Rolle reicht."""
+    def dep(request: Request) -> str:
+        user = api_user(request)
+        if not has_role(user["role"], role):
+            raise HTTPException(status_code=403, detail=f"Rolle '{role}' erforderlich")
+        return user["username"]
+    return dep
+
+
+require_admin = api_role("viewer")  # Lesezugriff auf die API (Name aus Kompatibilitätsgründen)
+
+
+def web_role(role: str):
+    """Abhängigkeit für Web-Routen: Login erzwingen und Rolle prüfen; liefert den Benutzernamen."""
+    def dep(request: Request) -> str:
+        user = current_user(request)
+        if not user:
+            raise LoginRequired()
+        if not has_role(user["role"], role):
+            raise HTTPException(status_code=403, detail=f"Dafür ist die Rolle '{role}' nötig")
+        return user["username"]
+    return dep
+
+
+require_web_user = web_role("viewer")
 
 
 def require_agent(request: Request, db: Database = Depends(get_db)) -> dict:

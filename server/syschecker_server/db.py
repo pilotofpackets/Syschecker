@@ -139,6 +139,25 @@ CREATE TABLE IF NOT EXISTS profiles (
     updated_at         INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    username      TEXT PRIMARY KEY,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'viewer',   -- viewer | operator | admin
+    email         TEXT NOT NULL DEFAULT '',
+    disabled      INTEGER NOT NULL DEFAULT 0,
+    session_gen   INTEGER NOT NULL DEFAULT 0,       -- erhöhen = alle Sessions ungültig
+    created_at    INTEGER NOT NULL,
+    last_login    INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts       INTEGER NOT NULL,
+    username TEXT,
+    action   TEXT NOT NULL,
+    detail   TEXT NOT NULL DEFAULT ''
+);
+
 -- Vorab registrierte Maschinen (MAC -> Hostname/Profil) für Zero-Touch.
 CREATE TABLE IF NOT EXISTS machines (
     mac        TEXT PRIMARY KEY,
@@ -167,6 +186,14 @@ JOB_TYPES = {
     "compose_update": "Compose-Projekt aktualisieren (pull + up)",
     "image_prune": "Ungenutzte Images entfernen",
 }
+
+
+ROLES = {"viewer": "Betrachter", "operator": "Operator", "admin": "Admin"}
+ROLE_LEVEL = {"viewer": 1, "operator": 2, "admin": 3}
+
+
+def has_role(role: str | None, required: str) -> bool:
+    return ROLE_LEVEL.get(role or "", 0) >= ROLE_LEVEL[required]
 
 
 def container_problem(c: dict) -> str:
@@ -499,6 +526,53 @@ class Database:
 
     def delete_profile(self, name: str) -> None:
         self.execute("DELETE FROM profiles WHERE name = ?", (name,))
+
+    # -- Benutzer und Audit-Log --------------------------------------------
+
+    def list_users(self) -> list[dict]:
+        return self.query("SELECT username, role, email, disabled, created_at, last_login FROM users "
+                          "ORDER BY username")
+
+    def get_user(self, username: str) -> dict | None:
+        return self.one("SELECT * FROM users WHERE username = ?", (username,))
+
+    def create_user(self, username: str, password_hash: str, role: str, email: str = "") -> None:
+        if role not in ROLES:
+            raise ValueError(f"Unbekannte Rolle: {role}")
+        self.execute("INSERT INTO users(username, password_hash, role, email, created_at) VALUES(?, ?, ?, ?, ?)",
+                     (username, password_hash, role, email, now()))
+
+    def update_user(self, username: str, *, role: str | None = None, email: str | None = None,
+                    disabled: bool | None = None, password_hash: str | None = None) -> None:
+        if role is not None:
+            if role not in ROLES:
+                raise ValueError(f"Unbekannte Rolle: {role}")
+            self.execute("UPDATE users SET role = ? WHERE username = ?", (role, username))
+        if email is not None:
+            self.execute("UPDATE users SET email = ? WHERE username = ?", (email, username))
+        if disabled is not None:
+            self.execute("UPDATE users SET disabled = ?, session_gen = session_gen + ? WHERE username = ?",
+                         (1 if disabled else 0, 1 if disabled else 0, username))
+        if password_hash is not None:
+            # Neues Passwort beendet alle bestehenden Sessions
+            self.execute("UPDATE users SET password_hash = ?, session_gen = session_gen + 1 WHERE username = ?",
+                         (password_hash, username))
+
+    def delete_user(self, username: str) -> None:
+        self.execute("DELETE FROM users WHERE username = ?", (username,))
+
+    def active_admin_count(self) -> int:
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0")["n"]
+
+    def touch_login(self, username: str) -> None:
+        self.execute("UPDATE users SET last_login = ? WHERE username = ?", (now(), username))
+
+    def audit(self, username: str | None, action: str, detail: str = "") -> None:
+        self.execute("INSERT INTO audit_log(ts, username, action, detail) VALUES(?, ?, ?, ?)",
+                     (now(), username, action, detail[:1000]))
+
+    def list_audit(self, limit: int = 200) -> list[dict]:
+        return self.query("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))
 
     # -- Vorregistrierte Maschinen ----------------------------------------
 

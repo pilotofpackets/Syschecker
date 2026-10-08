@@ -60,15 +60,22 @@ def bootstrap(db: Database, settings: Settings) -> None:
     if not db.get_setting("session_secret"):
         db.set_setting("session_secret", new_token(32))
 
-    if settings.admin_password:
-        db.set_setting("admin_password_hash", hash_password(settings.admin_password))
-    elif not db.get_setting("admin_password_hash"):
-        password = new_token(12)
-        db.set_setting("admin_password_hash", hash_password(password))
-        log.warning("=" * 60)
-        log.warning("Kein SYSCHECKER_ADMIN_PASSWORD gesetzt. Generiertes Passwort für '%s': %s",
-                    settings.admin_user, password)
-        log.warning("=" * 60)
+    if not db.list_users():
+        # Erster Start (oder Upgrade von einer Version ohne Benutzerverwaltung): ersten Admin anlegen.
+        legacy = db.get_setting("admin_password_hash")
+        if settings.admin_password:
+            pw_hash = hash_password(settings.admin_password)
+        elif legacy:
+            pw_hash = legacy
+        else:
+            password = new_token(12)
+            pw_hash = hash_password(password)
+            log.warning("=" * 60)
+            log.warning("Kein SYSCHECKER_ADMIN_PASSWORD gesetzt. Generiertes Passwort für '%s': %s",
+                        settings.admin_user, password)
+            log.warning("=" * 60)
+        db.create_user(settings.admin_user, pw_hash, "admin")
+        db.audit(None, "user.bootstrap", settings.admin_user)
 
     if not db.list_profiles():
         db.save_profile(DEFAULT_PROFILE)
@@ -109,9 +116,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
+def cli(argv: list[str]) -> int:
+    """Verwaltungsbefehle: reset-password <benutzer> | create-admin <benutzer>"""
+    settings = Settings()
+    db = Database(settings.db_path)
+    if len(argv) == 2 and argv[0] in ("reset-password", "create-admin"):
+        username = argv[1]
+        password = new_token(12)
+        if argv[0] == "reset-password":
+            if not db.get_user(username):
+                print(f"Benutzer {username} existiert nicht")
+                return 1
+            db.update_user(username, password_hash=hash_password(password), disabled=False)
+        else:
+            if db.get_user(username):
+                print(f"Benutzer {username} existiert bereits")
+                return 1
+            db.create_user(username, hash_password(password), "admin")
+        db.audit("cli", f"user.{argv[0]}", username)
+        print(f"Neues Passwort für {username}: {password}")
+        return 0
+    print("Verwendung: syschecker-server [reset-password <benutzer> | create-admin <benutzer>]")
+    return 2
+
+
 def run() -> None:
+    import sys
+
     import uvicorn
 
+    if len(sys.argv) > 1:
+        raise SystemExit(cli(sys.argv[1:]))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     uvicorn.run(create_app(), host=os.environ.get("SYSCHECKER_HOST", "0.0.0.0"),
                 port=int(os.environ.get("SYSCHECKER_PORT", "8000")), proxy_headers=True,

@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import drift
 from .db import JOB_TYPES, Database
-from .deps import get_db, get_settings, require_admin, require_agent
+from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
 from .security import hash_token, new_token
 
 router = APIRouter(prefix="/api/v1")
@@ -139,7 +139,9 @@ def agent_job_result(job_id: int, result: JobResult, host: dict = Depends(requir
 # Admin-API
 # --------------------------------------------------------------------------
 
-admin = [Depends(require_admin)]
+admin = [Depends(require_admin)]           # Lesen: ab Rolle viewer
+operator = [Depends(api_role("operator"))]  # Jobs auslösen, Hosts zuordnen
+admin_only = [Depends(api_role("admin"))]   # Profile, Hosts löschen
 
 
 @router.get("/hosts", tags=["admin"], dependencies=admin)
@@ -187,7 +189,7 @@ class HostPatch(BaseModel):
     tags: str | None = None
 
 
-@router.patch("/hosts/{host_id}", tags=["admin"], dependencies=admin)
+@router.patch("/hosts/{host_id}", tags=["admin"], dependencies=operator)
 def patch_host(host_id: str, patch: HostPatch, db: Database = Depends(get_db)):
     _host_or_404(db, host_id)
     if patch.profile and not db.get_profile(patch.profile):
@@ -196,7 +198,7 @@ def patch_host(host_id: str, patch: HostPatch, db: Database = Depends(get_db)):
     return {"ok": True}
 
 
-@router.delete("/hosts/{host_id}", tags=["admin"], dependencies=admin)
+@router.delete("/hosts/{host_id}", tags=["admin"], dependencies=admin_only)
 def delete_host(host_id: str, db: Database = Depends(get_db)):
     _host_or_404(db, host_id)
     db.delete_host(host_id)
@@ -209,7 +211,7 @@ class JobRequest(BaseModel):
 
 
 @router.post("/hosts/{host_id}/jobs", tags=["admin"])
-def create_job(host_id: str, req: JobRequest, user: str = Depends(require_admin), db: Database = Depends(get_db)):
+def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     _host_or_404(db, host_id)
     try:
         params = validate_job(req.type, req.params)
@@ -227,7 +229,7 @@ class BulkJobRequest(BaseModel):
 
 
 @router.post("/jobs/bulk", tags=["admin"])
-def create_bulk_jobs(req: BulkJobRequest, user: str = Depends(require_admin), db: Database = Depends(get_db)):
+def create_bulk_jobs(req: BulkJobRequest, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     try:
         params = validate_job(req.type, req.params)
         if req.host_ids:
@@ -255,7 +257,7 @@ def get_job(job_id: int, db: Database = Depends(get_db)):
     return job
 
 
-@router.post("/jobs/{job_id}/cancel", tags=["admin"], dependencies=admin)
+@router.post("/jobs/{job_id}/cancel", tags=["admin"], dependencies=operator)
 def cancel_job(job_id: int, db: Database = Depends(get_db)):
     if not db.cancel_job(job_id):
         raise HTTPException(status_code=409, detail="Job ist nicht mehr ausstehend")
@@ -301,23 +303,31 @@ def fleet_drift(os: str | None = None, db: Database = Depends(get_db), settings=
     }
 
 
-@router.get("/profiles", tags=["admin"], dependencies=admin)
-def list_profiles(db: Database = Depends(get_db)):
-    return db.list_profiles()
+def _mask_profile(profile: dict, user: dict) -> dict:
+    if user["role"] != "admin":
+        inst = profile.get("install") or {}
+        inst["password_set"] = bool(inst.pop("password_hash", ""))
+        inst.pop("ubuntu_pro_token", None)
+    return profile
 
 
-@router.get("/profiles/{name}", tags=["admin"], dependencies=admin)
-def get_profile(name: str, db: Database = Depends(get_db)):
+@router.get("/profiles", tags=["admin"])
+def list_profiles(db: Database = Depends(get_db), user: dict = Depends(api_user)):
+    return [_mask_profile(p, user) for p in db.list_profiles()]
+
+
+@router.get("/profiles/{name}", tags=["admin"])
+def get_profile(name: str, db: Database = Depends(get_db), user: dict = Depends(api_user)):
     profile = db.get_profile(name)
     if not profile:
         raise HTTPException(status_code=404, detail="Profil nicht gefunden")
-    return profile
+    return _mask_profile(profile, user)
 
 
 PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
-@router.put("/profiles/{name}", tags=["admin"], dependencies=admin)
+@router.put("/profiles/{name}", tags=["admin"], dependencies=admin_only)
 def put_profile(name: str, profile: dict[str, Any] = Body(...), db: Database = Depends(get_db)):
     if not PROFILE_NAME_RE.match(name):
         raise HTTPException(status_code=400, detail="Ungültiger Profilname")
@@ -326,7 +336,7 @@ def put_profile(name: str, profile: dict[str, Any] = Body(...), db: Database = D
     return {"ok": True}
 
 
-@router.delete("/profiles/{name}", tags=["admin"], dependencies=admin)
+@router.delete("/profiles/{name}", tags=["admin"], dependencies=admin_only)
 def delete_profile(name: str, db: Database = Depends(get_db)):
     db.delete_profile(name)
     return {"ok": True}

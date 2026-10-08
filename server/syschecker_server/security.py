@@ -32,6 +32,7 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def sign_session(user: str, secret: str, ttl: int = 12 * 3600) -> str:
+    """Signiert `user` (bei syschecker: "<benutzer>:<session_gen>") mit Ablaufzeit."""
     expires = int(time.time()) + ttl
     payload = f"{user}|{expires}"
     sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()

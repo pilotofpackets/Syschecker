@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import hmac
+import re
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -16,10 +16,10 @@ from fastapi.templating import Jinja2Templates
 from . import __version__, drift, installers
 from .api import PROFILE_NAME_RE, host_status, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
-from .db import JOB_TYPES, Database, normalize_mac
-from .deps import SESSION_COOKIE, get_db, get_settings, require_web_user, session_user
+from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
+from .deps import SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
 from .provisioning import HOSTNAME_RE, base_url, default_profile_name
-from .security import sign_session, verify_password
+from .security import hash_password, sign_session, verify_password
 
 router = APIRouter(include_in_schema=False)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -67,10 +67,20 @@ templates.env.globals.update(JOB_TYPES=JOB_TYPES, version=__version__)
 
 
 def render(request: Request, template: str, **ctx) -> HTMLResponse:
-    ctx.setdefault("user", session_user(request))
+    if "user" not in ctx:
+        ctx["user"] = current_user(request)
+    role = (ctx["user"] or {}).get("role")
+    ctx["can"] = lambda required: has_role(role, required)
+    ctx["ROLES"] = ROLES
     ctx.setdefault("flash", request.query_params.get("msg"))
     ctx.setdefault("error", request.query_params.get("err"))
     return templates.TemplateResponse(request, template, ctx)
+
+
+def _visible_token(request: Request, token: str | None) -> str:
+    """Tokens sind Geheimnisse: nur Admins sehen sie im Klartext."""
+    user = current_user(request) or {}
+    return (token or "") if has_role(user.get("role"), "admin") else "<TOKEN>"
 
 
 def redirect(url: str, msg: str | None = None, err: str | None = None) -> RedirectResponse:
@@ -94,14 +104,18 @@ def login_form(request: Request, next: str = "/"):
 @router.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/"),
           db: Database = Depends(get_db), settings=Depends(get_settings)):
-    stored = db.get_setting("admin_password_hash") or ""
-    if not (hmac.compare_digest(username, settings.admin_user) and verify_password(password, stored)):
+    row = db.get_user(username.strip())
+    if not row or row["disabled"] or not verify_password(password, row["password_hash"]):
         time.sleep(1)
+        db.audit(username.strip()[:64], "login.failed", request.client.host if request.client else "")
         return render(request, "login.html", next=next, user=None, error="Benutzername oder Passwort falsch")
+    db.touch_login(row["username"])
+    db.audit(row["username"], "login", request.client.host if request.client else "")
     target = next if next.startswith("/") and not next.startswith("//") else "/"
     resp = RedirectResponse(target, status_code=303)
-    resp.set_cookie(SESSION_COOKIE, sign_session(username, request.app.state.session_secret), httponly=True,
-                    samesite="strict", secure=settings.secure_cookies, max_age=12 * 3600)
+    resp.set_cookie(SESSION_COOKIE, sign_session(f"{row['username']}:{row['session_gen']}",
+                                                 request.app.state.session_secret),
+                    httponly=True, samesite="strict", secure=settings.secure_cookies, max_age=12 * 3600)
     return resp
 
 
@@ -145,7 +159,7 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
 
 @router.post("/bulk")
 def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), profile: str = Form(""),
-             packages: str = Form(""), security_only: str = Form(""), user: str = Depends(require_web_user),
+             packages: str = Form(""), security_only: str = Form(""), user: str = Depends(web_role("operator")),
              db: Database = Depends(get_db)):
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only)})
@@ -154,6 +168,7 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
         return redirect("/", err=str(e))
     for h in hosts:
         db.create_job(h["id"], type, params, created_by=user)
+    db.audit(user, "job.bulk", f"{type} auf {len(hosts)} Host(s), Auswahl {target}")
     return redirect("/jobs", msg=f"{len(hosts)} Job(s) angelegt: {JOB_TYPES[type]}")
 
 
@@ -195,7 +210,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 @router.post("/hosts/{host_id}/jobs")
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), security_only: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
-                    back: str = Form("jobs"), user: str = Depends(require_web_user),
+                    back: str = Form("jobs"), user: str = Depends(web_role("operator")),
                     db: Database = Depends(get_db)):
     _host(db, host_id)
     tab = back if back in ("jobs", "containers", "drift", "updates", "overview") else "jobs"
@@ -205,12 +220,13 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
                                      "project": project or container})
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=str(e))
-    db.create_job(host_id, type, params, created_by=user)
+    job_id = db.create_job(host_id, type, params, created_by=user)
+    db.audit(user, "job.create", f"#{job_id} {type} auf {host_id}")
     return redirect(f"/hosts/{host_id}?tab={tab}", msg=f"Job angelegt: {JOB_TYPES[type]}")
 
 
 @router.post("/hosts/{host_id}/meta")
-def host_meta(host_id: str, profile: str = Form(""), tags: str = Form(""), user: str = Depends(require_web_user),
+def host_meta(host_id: str, profile: str = Form(""), tags: str = Form(""), user: str = Depends(web_role("operator")),
               db: Database = Depends(get_db)):
     _host(db, host_id)
     if profile and not db.get_profile(profile):
@@ -220,9 +236,10 @@ def host_meta(host_id: str, profile: str = Form(""), tags: str = Form(""), user:
 
 
 @router.post("/hosts/{host_id}/delete")
-def host_delete(host_id: str, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def host_delete(host_id: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     host = _host(db, host_id)
     db.delete_host(host_id)
+    db.audit(user, "host.delete", host["hostname"])
     return redirect("/", msg=f"Host {host['hostname']} gelöscht")
 
 
@@ -331,7 +348,7 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
 
 
 @router.post("/jobs/{job_id}/cancel")
-def job_cancel(job_id: int, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def job_cancel(job_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     if db.cancel_job(job_id):
         return redirect(f"/jobs/{job_id}", msg="Job abgebrochen")
     return redirect(f"/jobs/{job_id}", err="Job läuft bereits oder ist abgeschlossen")
@@ -367,7 +384,7 @@ def profile_edit(request: Request, name: str, user: str = Depends(require_web_us
         is_new = False
     return render(request, "profile.html", profile=profile, is_new=is_new,
                   installer=installers.installer(profile), family=installers.family(profile),
-                  enroll_token=db.get_setting("enroll_token"), base=base_url(request))
+                  enroll_token=_visible_token(request, db.get_setting("enroll_token")), base=base_url(request))
 
 
 @router.post("/profiles/{name}")
@@ -381,7 +398,7 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
                  netboot_path: str = Form(""), kernel_params: str = Form(""), late_commands: str = Form(""),
                  vm_packages: str = Form(""), updates: str = Form("security"), mirror: str = Form(""),
                  disk: str = Form(""),
-                 user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+                 user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     target = (new_name or name).strip()
     if name == "_new" or not db.get_profile(name):
         if not PROFILE_NAME_RE.match(target) or target == "_new":
@@ -411,11 +428,12 @@ def profile_save(request: Request, name: str, new_name: str = Form(""), descript
                      "os_version": os_version.strip(), "kernel_pattern": kernel_pattern.strip(),
                      "required_packages": required_packages, "forbidden_packages": forbidden_packages,
                      "required_containers": required_containers, "install": install})
+    db.audit(user, "profile.save", target)
     return redirect(f"/profiles/{target}", msg="Profil gespeichert")
 
 
 @router.post("/profiles/{name}/clear-password")
-def profile_clear_password(name: str, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def profile_clear_password(name: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     profile = db.get_profile(name)
     if not profile:
         raise HTTPException(status_code=404)
@@ -425,8 +443,9 @@ def profile_clear_password(name: str, user: str = Depends(require_web_user), db:
 
 
 @router.post("/profiles/{name}/delete")
-def profile_delete(name: str, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def profile_delete(name: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     db.delete_profile(name)
+    db.audit(user, "profile.delete", name)
     return redirect("/profiles", msg=f"Profil {name} gelöscht")
 
 
@@ -435,12 +454,13 @@ def profile_delete(name: str, user: str = Depends(require_web_user), db: Databas
 # --------------------------------------------------------------------------
 
 @router.get("/provisioning", response_class=HTMLResponse)
-def provisioning_view(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db),
+def provisioning_view(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db),
                       settings=Depends(get_settings)):
     boot_dir = Path(settings.boot_dir)
     boot_trees = sorted(p.name for p in boot_dir.iterdir() if p.is_dir()) if boot_dir.is_dir() else []
-    return render(request, "provisioning.html", enroll_token=db.get_setting("enroll_token"),
-                  api_token=request.app.state.api_token, base=base_url(request), profiles=db.list_profiles(),
+    return render(request, "provisioning.html",
+                  enroll_token=_visible_token(request, db.get_setting("enroll_token")),
+                  api_token=_visible_token(request, request.app.state.api_token), base=base_url(request), profiles=db.list_profiles(),
                   machines=db.list_machines(), default_profile=default_profile_name(db),
                   pxe_unknown_action=db.get_setting("pxe_unknown_action") or "menu", boot_trees=boot_trees,
                   public_url_set=bool(settings.public_url))
@@ -448,7 +468,7 @@ def provisioning_view(request: Request, user: str = Depends(require_web_user), d
 
 @router.post("/provisioning/settings")
 def provisioning_settings(default_profile: str = Form(""), pxe_unknown_action: str = Form("menu"),
-                          user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+                          user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     if default_profile and db.get_profile(default_profile):
         db.set_setting("default_profile", default_profile)
     db.set_setting("pxe_unknown_action", "install" if pxe_unknown_action == "install" else "menu")
@@ -457,7 +477,7 @@ def provisioning_settings(default_profile: str = Form(""), pxe_unknown_action: s
 
 @router.post("/provisioning/machines")
 def machine_save(mac: str = Form(...), hostname: str = Form(...), profile: str = Form(""), notes: str = Form(""),
-                 user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+                 user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     if not normalize_mac(mac):
         return redirect("/provisioning", err="Ungültige MAC-Adresse")
     hostname = hostname.strip().lower()
@@ -468,13 +488,119 @@ def machine_save(mac: str = Form(...), hostname: str = Form(...), profile: str =
 
 
 @router.post("/provisioning/machines/{mac}/reinstall")
-def machine_reinstall(mac: str, enable: str = Form("1"), user: str = Depends(require_web_user),
+def machine_reinstall(mac: str, enable: str = Form("1"), user: str = Depends(web_role("operator")),
                       db: Database = Depends(get_db)):
     db.set_machine_reinstall(mac, enable == "1")
     return redirect("/provisioning", msg="Neuinstallation vorgemerkt" if enable == "1" else "Neuinstallation aufgehoben")
 
 
 @router.post("/provisioning/machines/{mac}/delete")
-def machine_delete(mac: str, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def machine_delete(mac: str, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     db.delete_machine(mac)
     return redirect("/provisioning", msg="Maschine entfernt")
+
+
+# --------------------------------------------------------------------------
+# Benutzer
+# --------------------------------------------------------------------------
+
+USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
+MIN_PASSWORD = 10
+
+
+def _check_password(password: str) -> str | None:
+    if len(password) < MIN_PASSWORD:
+        return f"Passwort muss mindestens {MIN_PASSWORD} Zeichen lang sein"
+    return None
+
+
+@router.get("/users", response_class=HTMLResponse)
+def users(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300))
+
+
+@router.post("/users")
+def user_create(username: str = Form(...), password: str = Form(...), role: str = Form("viewer"),
+                email: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    username = username.strip().lower()
+    if not USERNAME_RE.match(username):
+        return redirect("/users", err="Ungültiger Benutzername (a-z, 0-9, . _ -, 2–32 Zeichen)")
+    if db.get_user(username):
+        return redirect("/users", err="Benutzer existiert bereits")
+    if role not in ROLES:
+        return redirect("/users", err="Unbekannte Rolle")
+    problem = _check_password(password)
+    if problem:
+        return redirect("/users", err=problem)
+    db.create_user(username, hash_password(password), role, email.strip())
+    db.audit(user, "user.create", f"{username} ({role})")
+    return redirect("/users", msg=f"Benutzer {username} angelegt")
+
+
+def _guard_last_admin(db: Database, target: str, new_role: str | None = None, disabling: bool = False) -> str | None:
+    row = db.get_user(target)
+    if row and row["role"] == "admin" and not row["disabled"] and db.active_admin_count() <= 1:
+        if disabling or (new_role is not None and new_role != "admin"):
+            return "Der letzte aktive Admin kann nicht herabgestuft, deaktiviert oder gelöscht werden"
+    return None
+
+
+@router.post("/users/{username}")
+def user_update(username: str, role: str = Form(...), email: str = Form(""), disabled: str = Form(""),
+                password: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    if not db.get_user(username):
+        raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
+    if role not in ROLES:
+        return redirect("/users", err="Unbekannte Rolle")
+    problem = _guard_last_admin(db, username, new_role=role, disabling=bool(disabled))
+    if problem:
+        return redirect("/users", err=problem)
+    if password:
+        problem = _check_password(password)
+        if problem:
+            return redirect("/users", err=problem)
+    db.update_user(username, role=role, email=email.strip(), disabled=bool(disabled),
+                   password_hash=hash_password(password) if password else None)
+    db.audit(user, "user.update", f"{username}: Rolle {role}{', deaktiviert' if disabled else ''}"
+                                  f"{', Passwort gesetzt' if password else ''}")
+    return redirect("/users", msg=f"Benutzer {username} gespeichert")
+
+
+@router.post("/users/{username}/delete")
+def user_delete(username: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    if username == user:
+        return redirect("/users", err="Du kannst dich nicht selbst löschen")
+    problem = _guard_last_admin(db, username, disabling=True)
+    if problem:
+        return redirect("/users", err=problem)
+    db.delete_user(username)
+    db.audit(user, "user.delete", username)
+    return redirect("/users", msg=f"Benutzer {username} gelöscht")
+
+
+@router.get("/account", response_class=HTMLResponse)
+def account(request: Request, user: str = Depends(require_web_user)):
+    return render(request, "account.html")
+
+
+@router.post("/account")
+def account_update(request: Request, current_password: str = Form(...), new_password: str = Form(""),
+                   email: str = Form(""), user: str = Depends(require_web_user), db: Database = Depends(get_db),
+                   settings=Depends(get_settings)):
+    row = db.get_user(user)
+    if not verify_password(current_password, row["password_hash"]):
+        return redirect("/account", err="Aktuelles Passwort ist falsch")
+    db.update_user(user, email=email.strip())
+    if not new_password:
+        return redirect("/account", msg="Gespeichert")
+    problem = _check_password(new_password)
+    if problem:
+        return redirect("/account", err=problem)
+    db.update_user(user, password_hash=hash_password(new_password))
+    db.audit(user, "user.password", "eigenes Passwort geändert")
+    # Neue Session ausstellen (alte sind durch session_gen ungültig)
+    row = db.get_user(user)
+    resp = redirect("/account", msg="Passwort geändert")
+    resp.set_cookie(SESSION_COOKIE, sign_session(f"{user}:{row['session_gen']}", request.app.state.session_secret),
+                    httponly=True, samesite="strict", secure=settings.secure_cookies, max_age=12 * 3600)
+    return resp

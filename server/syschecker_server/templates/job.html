@@ -13,7 +13,7 @@
     <dt>Beendet</dt><dd>{{ job.finished_at|dt }}</dd>
     <dt>Exit-Code</dt><dd>{{ job.exit_code if job.exit_code is not none else '–' }}</dd>
   </dl>
-  {% if job.status == 'pending' %}
+  {% if job.status == 'pending' and can('operator') %}
   <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin-top:12px"><button class="danger small" type="submit">Abbrechen</button></form>
   {% endif %}
 </div>

@@ -62,7 +62,7 @@
     </div>
   </details>
 </div>
-<button type="submit">Speichern</button>
+{% if can('admin') %}<button type="submit">Speichern</button>{% else %}<p class="muted">Nur Admins können Profile ändern.</p>{% endif %}
 </form>
 
 {% if not is_new %}
@@ -80,10 +80,10 @@
   </dl>
   <p><a href="{{ seed }}" target="_blank">Installer-Vorschau</a> ·
      <a href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank">cloud-init-Vorschau</a></p>
-  <div class="form-row">
+  {% if can('admin') %}<div class="form-row">
     {% if inst.password_hash %}<form method="post" action="/profiles/{{ profile.name }}/clear-password"><button class="secondary small" type="submit">Passwort entfernen</button></form>{% endif %}
     <form method="post" action="/profiles/{{ profile.name }}/delete" onsubmit="return confirm('Profil löschen?')"><button class="danger small" type="submit">Profil löschen</button></form>
-  </div>
+  </div>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Profile{% endblock %}
 {% block content %}
-<div class="toolbar"><h1 style="margin:0">Profile</h1><a class="btn" href="/profiles/_new">Neues Profil</a></div>
+<div class="toolbar"><h1 style="margin:0">Profile</h1>{% if can('admin') %}<a class="btn" href="/profiles/_new">Neues Profil</a>{% endif %}</div>
 <p class="muted">Ein Profil beschreibt den <strong>Soll-Zustand</strong> (OS, Pflicht- und verbotene Pakete, Kernel)
 und gleichzeitig die <strong>Installationsvorgaben</strong> für Zero-Touch (Sprache, Benutzer, SSH-Keys, Partitionierung, Pakete).</p>
 <div class="panel">

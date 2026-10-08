@@ -63,6 +63,7 @@
 </div>
 
 <div class="cols">
+  {% if can('operator') %}
   <div class="panel">
     <h2 style="margin-top:0">Massenaktion</h2>
     <form method="post" action="/bulk" onsubmit="return confirm('Job für alle ausgewählten Hosts anlegen?')">
@@ -90,6 +91,7 @@
       </div>
     </form>
   </div>
+  {% endif %}
   <div class="panel">
     <h2 style="margin-top:0">Betriebssysteme</h2>
     <table>

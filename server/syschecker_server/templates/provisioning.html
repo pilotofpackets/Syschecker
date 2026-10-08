@@ -2,6 +2,7 @@
 {% block title %}Provisionierung{% endblock %}
 {% block content %}
 <h1>Provisionierung</h1>
+{% if not can('admin') %}<div class="flash">Tokens sind nur für Admins sichtbar und hier als &lt;TOKEN&gt; dargestellt.</div>{% endif %}
 {% if not public_url_set %}
 <div class="flash error">SYSCHECKER_PUBLIC_URL ist nicht gesetzt – URLs unten basieren auf der aktuellen Browser-Adresse
 ({{ base }}). Für Installer und Agents sollte die Adresse aus dem Server-Netz erreichbar sein.</div>
@@ -51,7 +52,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   <p>DHCP so konfigurieren, dass iPXE-Clients diese URL als Bootdatei laden – oder ein iPXE mit eingebettetem Skript bauen
   (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Beispiele: <code>deploy/pxe/dnsmasq.conf</code>, <code>docs/pxe.md</code>.</p>
   <pre>{{ base }}/provision/{{ enroll_token }}/ipxe</pre>
-  <form method="post" action="/provisioning/settings" class="form-row">
+  {% if can('admin') %}<form method="post" action="/provisioning/settings" class="form-row">
     <label>Standard-Profil<select name="default_profile">{% for p in profiles %}<option {{ 'selected' if p.name == default_profile }}>{{ p.name }}</option>{% endfor %}</select></label>
     <label>Unbekannte MAC-Adressen
       <select name="pxe_unknown_action">
@@ -59,7 +60,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
         <option value="install" {{ 'selected' if pxe_unknown_action == 'install' }}>sofort mit Standard-Profil installieren ⚠</option>
       </select></label>
     <button type="submit">Speichern</button>
-  </form>
+  </form>{% endif %}
   <p class="muted">Bereits installierte Maschinen booten per PXE automatisch von der lokalen Platte – keine Installationsschleife.
   Neuinstallation über „Neu installieren“ unten anstoßen.</p>
 </div>
