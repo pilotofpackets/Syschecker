@@ -23,6 +23,8 @@ class Settings:
     # Nach wie vielen Sekunden ohne Meldung gilt ein Host als offline.
     offline_after: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_OFFLINE_AFTER", "1800")))
     report_interval: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_REPORT_INTERVAL", "900")))
+    # Hintergrund-Thread für Benachrichtigungen und Offline-Erkennung (in Tests aus)
+    background_tasks: bool = True
     # Cookies nur über HTTPS senden (hinter TLS-Proxy auf true setzen).
     secure_cookies: bool = field(
         default_factory=lambda: os.environ.get("SYSCHECKER_SECURE_COOKIES", "false").lower() in ("1", "true", "yes"))

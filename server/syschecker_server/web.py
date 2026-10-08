@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, drift, installers
+from . import __version__, drift, installers, notify
 from .api import PROFILE_NAME_RE, host_status, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
@@ -604,3 +604,61 @@ def account_update(request: Request, current_password: str = Form(...), new_pass
     resp.set_cookie(SESSION_COOKIE, sign_session(f"{user}:{row['session_gen']}", request.app.state.session_secret),
                     httponly=True, samesite="strict", secure=settings.secure_cookies, max_age=12 * 3600)
     return resp
+
+
+# --------------------------------------------------------------------------
+# Benachrichtigungen
+# --------------------------------------------------------------------------
+
+@router.get("/settings", response_class=HTMLResponse)
+def notify_settings(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    cfg = notify.load_config(db)
+    return render(request, "settings.html", cfg=cfg, events=notify.EVENTS,
+                  log=db.query("SELECT * FROM notifications ORDER BY id DESC LIMIT 100"))
+
+
+@router.post("/settings")
+async def notify_settings_save(request: Request, user: str = Depends(web_role("admin")),
+                               db: Database = Depends(get_db)):
+    form = await request.form()
+    cfg = notify.load_config(db)
+    email = cfg["email"]
+    email["enabled"] = form.get("email_enabled") == "1"
+    email["host"] = str(form.get("smtp_host", "")).strip()
+    try:
+        email["port"] = int(form.get("smtp_port") or 587)
+    except ValueError:
+        return redirect("/settings", err="Ungültiger SMTP-Port")
+    email["security"] = form.get("smtp_security") if form.get("smtp_security") in ("starttls", "ssl", "none") \
+        else "starttls"
+    email["username"] = str(form.get("smtp_username", "")).strip()
+    if form.get("smtp_password"):
+        email["password"] = str(form.get("smtp_password"))
+    if form.get("smtp_password_clear") == "1":
+        email["password"] = ""
+    email["sender"] = str(form.get("smtp_sender", "")).strip()
+    email["recipients"] = [r.strip() for r in str(form.get("recipients", "")).replace(",", "\n").splitlines()
+                           if r.strip()]
+    email["to_admins"] = form.get("to_admins") == "1"
+    slack = cfg["slack"]
+    slack["enabled"] = form.get("slack_enabled") == "1"
+    webhook = str(form.get("slack_webhook", "")).strip()
+    if webhook:
+        if not webhook.startswith("https://"):
+            return redirect("/settings", err="Slack-Webhook muss mit https:// beginnen")
+        slack["webhook_url"] = webhook
+    cfg["events"] = {k: form.get(f"event_{k}") == "1" for k in notify.EVENTS}
+    cfg["public_url"] = base_url(request)
+    notify.save_config(db, cfg)
+    db.audit(user, "settings.notify", f"E-Mail {'an' if email['enabled'] else 'aus'}, "
+                                      f"Slack {'an' if slack['enabled'] else 'aus'}")
+    return redirect("/settings", msg="Gespeichert")
+
+
+@router.post("/settings/test/{channel}")
+def notify_test(request: Request, channel: str, user: str = Depends(web_role("admin"))):
+    try:
+        request.app.state.notifier.send_test(channel)
+    except Exception as e:  # noqa: BLE001 - Fehler dem Admin anzeigen
+        return redirect("/settings", err=f"Test fehlgeschlagen: {e}")
+    return redirect("/settings", msg=f"Testnachricht über {channel} verschickt")

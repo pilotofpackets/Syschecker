@@ -95,22 +95,29 @@ class EnrollRequest(BaseModel):
 
 
 @router.post("/agent/enroll", tags=["agent"])
-def agent_enroll(req: EnrollRequest, db: Database = Depends(get_db)):
+def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(get_db)):
     expected = db.get_setting("enroll_token") or ""
     if not hmac.compare_digest(req.enroll_token, expected):
         raise HTTPException(status_code=403, detail="Ungültiges Registrierungs-Token")
     profile = req.profile if req.profile and db.get_profile(req.profile) else None
     token = new_token()
+    is_new = db.one("SELECT id FROM hosts WHERE machine_id = ?", (req.machine_id,)) is None
     host_id = db.enroll_host(req.machine_id, req.hostname, hash_token(token), profile)
+    if is_new:
+        request.app.state.notifier.emit("new_host", f"Neuer Host registriert: {req.hostname}",
+                                        f"Profil: {profile or '–'}", {"id": host_id, "hostname": req.hostname})
     return {"host_id": host_id, "agent_token": token}
 
 
 @router.post("/agent/report", tags=["agent"])
-def agent_report(report: dict[str, Any] = Body(...), host: dict = Depends(require_agent),
+def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dict = Depends(require_agent),
                  db: Database = Depends(get_db), settings=Depends(get_settings)):
     if not isinstance(report.get("packages", []), list) or not isinstance(report.get("updates", []), list):
         raise HTTPException(status_code=422, detail="packages/updates müssen Listen sein")
     changes = db.store_report(host["id"], report)
+    if changes.get("events"):
+        request.app.state.notifier.report_events({**host, "hostname": report.get("hostname") or host["hostname"]},
+                                                 changes["events"])
     pending = db.one("SELECT COUNT(*) AS n FROM jobs WHERE host_id = ? AND status = 'pending'", (host["id"],))["n"]
     return {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval}
 
@@ -128,10 +135,16 @@ class JobResult(BaseModel):
 
 
 @router.post("/agent/jobs/{job_id}", tags=["agent"])
-def agent_job_result(job_id: int, result: JobResult, host: dict = Depends(require_agent),
+def agent_job_result(job_id: int, result: JobResult, request: Request, host: dict = Depends(require_agent),
                      db: Database = Depends(get_db)):
     if not db.finish_job(host["id"], job_id, result.status, result.exit_code, result.output):
         raise HTTPException(status_code=404, detail="Job nicht gefunden oder nicht in Ausführung")
+    if result.status != "success":
+        job = db.get_job(job_id) or {}
+        tail = (result.output or "").strip().splitlines()[-5:]
+        request.app.state.notifier.emit(
+            "job_failed", f"{host['hostname']}: Job #{job_id} ({JOB_TYPES.get(job.get('type'), job.get('type'))}) "
+                          f"fehlgeschlagen", "\n    ".join(tail), host)
     return {"ok": True}
 
 

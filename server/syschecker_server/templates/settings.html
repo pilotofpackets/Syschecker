@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Benachrichtigungen{% endblock %}
+{% block content %}
+<h1>Benachrichtigungen</h1>
+<form method="post" action="/settings">
+<div class="cols">
+  <div class="panel">
+    <h2 style="margin-top:0">E-Mail (SMTP)</h2>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="email_enabled" value="1" {{ 'checked' if cfg.email.enabled }}> E-Mail aktiv</label></p>
+    <div class="fields">
+      <label class="field">SMTP-Server<input name="smtp_host" value="{{ cfg.email.host }}" placeholder="smtp.example.com"></label>
+      <label class="field">Port<input name="smtp_port" type="number" value="{{ cfg.email.port }}"></label>
+      <label class="field">Verschlüsselung
+        <select name="smtp_security">{% for v, l in [('starttls', 'STARTTLS (587)'), ('ssl', 'SSL/TLS (465)'), ('none', 'keine (25, nur intern)')] %}
+          <option value="{{ v }}" {{ 'selected' if cfg.email.security == v }}>{{ l }}</option>{% endfor %}</select></label>
+      <label class="field">Benutzer<input name="smtp_username" value="{{ cfg.email.username }}" autocomplete="off"></label>
+      <label class="field">Passwort {% if cfg.email.password %}<span class="badge ok">gesetzt</span>{% endif %}
+        <input name="smtp_password" type="password" placeholder="leer = unverändert" autocomplete="new-password"></label>
+      <label class="field">Absender<input name="smtp_sender" value="{{ cfg.email.sender }}" placeholder="syschecker@example.com"></label>
+    </div>
+    <p><label class="field">Empfänger (einer pro Zeile)<textarea name="recipients">{{ cfg.email.recipients|join('\n') }}</textarea></label></p>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="to_admins" value="1" {{ 'checked' if cfg.email.to_admins }}> zusätzlich an alle Admins mit hinterlegter E-Mail-Adresse</label></p>
+    {% if cfg.email.password %}<p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="smtp_password_clear" value="1"> gespeichertes Passwort löschen</label></p>{% endif %}
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Slack</h2>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="slack_enabled" value="1" {{ 'checked' if cfg.slack.enabled }}> Slack aktiv</label></p>
+    <p><label class="field">Incoming-Webhook-URL {% if cfg.slack.webhook_url %}<span class="badge ok">gesetzt</span>{% endif %}
+      <input name="slack_webhook" placeholder="{{ 'leer = unverändert' if cfg.slack.webhook_url else 'https://hooks.slack.com/services/…' }}" autocomplete="off"></label></p>
+    <p class="muted">In Slack: <em>Apps → Incoming Webhooks → Add to Slack</em>, Kanal wählen, URL hier eintragen.</p>
+    <h2>Ereignisse</h2>
+    {% for key, (label, default) in events.items() %}
+    <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="event_{{ key }}" value="1" {{ 'checked' if cfg.events.get(key) }}> {{ label }}</label></div>
+    {% endfor %}
+  </div>
+</div>
+<button type="submit">Speichern</button>
+</form>
+<div class="form-row" style="margin-top:12px">
+  <form method="post" action="/settings/test/email"><button class="secondary" type="submit">Test-E-Mail senden</button></form>
+  <form method="post" action="/settings/test/slack"><button class="secondary" type="submit">Slack-Test senden</button></form>
+</div>
+
+<div class="panel" style="margin-top:16px">
+  <h2 style="margin-top:0">Versandprotokoll</h2>
+  <table>
+    <tr><th>Zeit</th><th>Ereignis</th><th>Status</th><th>Fehler</th></tr>
+    {% for n in log %}
+    <tr><td>{{ n.ts|dt }}</td><td>{{ n.title }}</td>
+      <td><span class="badge {{ 'ok' if n.status == 'sent' else 'crit' if n.status == 'failed' else 'warn' if n.status == 'pending' else '' }}">{{ {'sent': 'gesendet', 'failed': 'fehlgeschlagen', 'pending': 'wartend', 'skipped': 'übersprungen'}.get(n.status, n.status) }}</span></td>
+      <td class="muted">{{ n.last_error or '' }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Noch keine Benachrichtigungen.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

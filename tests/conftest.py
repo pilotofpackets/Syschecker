@@ -15,6 +15,7 @@ def app(tmp_path):
         enroll_token="enroll-123",
         api_token="api-456",
         boot_dir=str(tmp_path / "boot"),
+        background_tasks=False,
     )
     return create_app(settings)
 

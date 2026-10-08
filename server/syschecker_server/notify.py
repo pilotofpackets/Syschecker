@@ -1,0 +1,272 @@
+"""Benachrichtigungen per E-Mail (SMTP) und Slack (Incoming Webhook).
+
+Ereignisse werden in der Tabelle `notifications` gesammelt und von einem Hintergrund-Thread
+gebündelt verschickt (eine Nachricht je Kanal und Durchlauf), mit Wiederholung bei Fehlern.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import smtplib
+import ssl
+import threading
+import urllib.request
+from email.message import EmailMessage
+from typing import Any
+
+from .db import Database, now
+
+log = logging.getLogger("syschecker.notify")
+
+EVENTS = {
+    "security": ("Neue Sicherheitsupdates", True),
+    "offline": ("Host meldet sich nicht mehr", True),
+    "online": ("Host wieder erreichbar", True),
+    "reboot": ("Neustart erforderlich", False),
+    "job_failed": ("Job fehlgeschlagen", True),
+    "container_problem": ("Container-Problem", True),
+    "container_recovered": ("Container wieder in Ordnung", True),
+    "container_update": ("Container-Image-Update verfügbar", False),
+    "new_host": ("Neuer Host registriert", True),
+}
+SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
+            "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
+            "new_host": "info"}
+ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
+MAX_ATTEMPTS = 5
+BATCH = 50
+
+DEFAULT_CONFIG: dict[str, Any] = {
+    "email": {"enabled": False, "host": "", "port": 587, "security": "starttls", "username": "", "password": "",
+              "sender": "", "recipients": [], "to_admins": False},
+    "slack": {"enabled": False, "webhook_url": ""},
+    "events": {k: v[1] for k, v in EVENTS.items()},
+    "public_url": "",
+}
+
+
+def load_config(db: Database) -> dict:
+    raw = db.get_setting("notify_config")
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    if raw:
+        stored = json.loads(raw)
+        for key, value in stored.items():
+            if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+                cfg[key].update(value)
+            else:
+                cfg[key] = value
+    return cfg
+
+
+def save_config(db: Database, cfg: dict) -> None:
+    db.set_setting("notify_config", json.dumps(cfg))
+
+
+# --------------------------------------------------------------------------
+# Transporte
+# --------------------------------------------------------------------------
+
+def send_email(cfg: dict, recipients: list[str], subject: str, body: str) -> None:
+    if not recipients:
+        raise ValueError("Keine Empfänger konfiguriert")
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = cfg.get("sender") or cfg.get("username") or "syschecker@localhost"
+    msg["To"] = ", ".join(recipients)
+    msg.set_content(body)
+    host, port = cfg.get("host"), int(cfg.get("port") or 25)
+    security = cfg.get("security") or "starttls"
+    context = ssl.create_default_context()
+    if security == "ssl":
+        server: smtplib.SMTP = smtplib.SMTP_SSL(host, port, timeout=30, context=context)
+    else:
+        server = smtplib.SMTP(host, port, timeout=30)
+    try:
+        if security == "starttls":
+            server.starttls(context=context)
+        if cfg.get("username"):
+            server.login(cfg["username"], cfg.get("password") or "")
+        server.send_message(msg)
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            pass
+
+
+def send_slack(webhook_url: str, text: str) -> None:
+    if not webhook_url.startswith("https://") and not webhook_url.startswith("http://"):
+        raise ValueError("Ungültige Webhook-URL")
+    req = urllib.request.Request(webhook_url, data=json.dumps({"text": text}).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        if resp.status >= 300:
+            raise RuntimeError(f"Slack antwortet mit HTTP {resp.status}")
+
+
+# --------------------------------------------------------------------------
+# Notifier
+# --------------------------------------------------------------------------
+
+class Notifier:
+    def __init__(self, db: Database, offline_after: int = 1800):
+        self.db = db
+        self.offline_after = offline_after
+        self.lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        # austauschbar für Tests
+        self.email_transport = send_email
+        self.slack_transport = send_slack
+
+    # -- Ereignisse erfassen -------------------------------------------------
+
+    def emit(self, kind: str, title: str, body: str = "", host: dict | None = None) -> bool:
+        cfg = load_config(self.db)
+        if not cfg["events"].get(kind, False):
+            return False
+        if not (cfg["email"]["enabled"] or cfg["slack"]["enabled"]):
+            return False
+        self.db.execute(
+            "INSERT INTO notifications(ts, kind, severity, host_id, hostname, title, body, status, attempts) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, 'pending', 0)",
+            (now(), kind, SEVERITY.get(kind, "info"), (host or {}).get("id"), (host or {}).get("hostname"),
+             title, body))
+        return True
+
+    def report_events(self, host: dict, events: list[dict]) -> None:
+        """Übersetzt die Zustandswechsel aus Database.store_report in Benachrichtigungen."""
+        name = host.get("hostname") or host.get("id")
+        for e in events:
+            kind = e.get("kind")
+            if kind == "security":
+                pkgs = e.get("packages") or []
+                self.emit("security", f"{name}: {len(pkgs)} neue Sicherheitsupdate(s)",
+                          ", ".join(pkgs[:30]) + (" …" if len(pkgs) > 30 else ""), host)
+            elif kind == "reboot":
+                self.emit("reboot", f"{name}: Neustart erforderlich", "; ".join(e.get("reasons") or []), host)
+            elif kind == "container_problem":
+                self.emit("container_problem", f"{name}: Container {e['container']} – {e['problem']}",
+                          f"Image: {e.get('image') or '?'}", host)
+            elif kind == "container_recovered":
+                self.emit("container_recovered", f"{name}: Container {e['container']} läuft wieder", "", host)
+            elif kind == "container_update":
+                self.emit("container_update", f"{name}: Update für Container {e['container']} verfügbar",
+                          f"Image: {e.get('image') or '?'}", host)
+
+    def check_offline(self) -> None:
+        """Erkennt Hosts, die offline gegangen bzw. wieder online sind."""
+        limit = now() - self.offline_after
+        for h in self.db.query("SELECT id, hostname, last_seen, offline_notified FROM hosts "
+                               "WHERE last_report IS NOT NULL"):
+            offline = (h["last_seen"] or 0) < limit
+            if offline and not h["offline_notified"]:
+                self.db.execute("UPDATE hosts SET offline_notified = 1 WHERE id = ?", (h["id"],))
+                minutes = (now() - (h["last_seen"] or 0)) // 60
+                self.emit("offline", f"{h['hostname']}: meldet sich seit {minutes} min nicht", "", h)
+            elif not offline and h["offline_notified"]:
+                self.db.execute("UPDATE hosts SET offline_notified = 0 WHERE id = ?", (h["id"],))
+                self.emit("online", f"{h['hostname']}: wieder erreichbar", "", h)
+
+    # -- Versand -------------------------------------------------------------
+
+    def _recipients(self, cfg: dict) -> list[str]:
+        rcpts = [r.strip() for r in cfg["email"].get("recipients") or [] if r.strip()]
+        if cfg["email"].get("to_admins"):
+            rcpts += [u["email"] for u in self.db.query(
+                "SELECT email FROM users WHERE role = 'admin' AND disabled = 0 AND email != ''")]
+        return list(dict.fromkeys(rcpts))
+
+    @staticmethod
+    def format(items: list[dict], public_url: str = "") -> tuple[str, str]:
+        if len(items) == 1:
+            subject = items[0]["title"]
+        else:
+            worst = min(items, key=lambda i: ["critical", "warning", "info", "ok"].index(i["severity"]))
+            subject = f"{len(items)} Ereignisse – u. a. {worst['title']}"
+        lines = []
+        for i in items:
+            lines.append(f"{ICON.get(i['severity'], '•')} {i['title']}")
+            if i.get("body"):
+                lines.append(f"    {i['body']}")
+            if public_url and i.get("host_id"):
+                lines.append(f"    {public_url}/hosts/{i['host_id']}")
+        return f"[syschecker] {subject}", "\n".join(lines)
+
+    def deliver_pending(self) -> int:
+        """Verschickt alle offenen Benachrichtigungen gebündelt. Liefert die Anzahl versendeter Einträge."""
+        with self.lock:
+            items = self.db.query("SELECT * FROM notifications WHERE status = 'pending' ORDER BY id LIMIT ?",
+                                  (BATCH,))
+            if not items:
+                return 0
+            cfg = load_config(self.db)
+            subject, body = self.format(items, cfg.get("public_url") or "")
+            errors = []
+            sent_any = False
+            if cfg["email"]["enabled"]:
+                try:
+                    self.email_transport(cfg["email"], self._recipients(cfg), subject, body)
+                    sent_any = True
+                except Exception as e:  # noqa: BLE001 - Fehler werden protokolliert und erneut versucht
+                    errors.append(f"E-Mail: {e}")
+            if cfg["slack"]["enabled"]:
+                try:
+                    self.slack_transport(cfg["slack"]["webhook_url"], f"*{subject}*\n{body}")
+                    sent_any = True
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"Slack: {e}")
+            ids = [i["id"] for i in items]
+            marks = ",".join("?" * len(ids))
+            error = "; ".join(errors)[:1000]
+            if sent_any or not errors:
+                status = "sent" if sent_any else "skipped"
+                self.db.execute(f"UPDATE notifications SET status = ?, sent_at = ?, last_error = ?, "
+                                f"attempts = attempts + 1 WHERE id IN ({marks})", (status, now(), error, *ids))
+            else:
+                self.db.execute(f"UPDATE notifications SET attempts = attempts + 1, last_error = ?, "
+                                f"status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE 'pending' END "
+                                f"WHERE id IN ({marks})", (error, MAX_ATTEMPTS, *ids))
+            if errors:
+                log.warning("Benachrichtigung teilweise fehlgeschlagen: %s", error)
+            return len(items) if sent_any else 0
+
+    def send_test(self, channel: str) -> None:
+        cfg = load_config(self.db)
+        subject, body = "[syschecker] Testnachricht", "Wenn du das liest, funktionieren die Benachrichtigungen. 🎉"
+        if channel == "email":
+            self.email_transport(cfg["email"], self._recipients(cfg), subject, body)
+        elif channel == "slack":
+            self.slack_transport(cfg["slack"]["webhook_url"], f"*{subject}*\n{body}")
+        else:
+            raise ValueError("Unbekannter Kanal")
+
+    # -- Hintergrund-Thread ----------------------------------------------------
+
+    def run_once(self) -> None:
+        try:
+            self.check_offline()
+            self.deliver_pending()
+            # alte Einträge aufräumen
+            self.db.execute("DELETE FROM notifications WHERE ts < ? AND status != 'pending'",
+                            (now() - 30 * 86400,))
+        except Exception:  # noqa: BLE001 - Thread darf nicht sterben
+            log.exception("Fehler im Benachrichtigungs-Thread")
+
+    def start(self, interval: int = 30) -> None:
+        if self._thread:
+            return
+
+        def loop():
+            while not self._stop.wait(interval):
+                self.run_once()
+
+        self._thread = threading.Thread(target=loop, name="syschecker-notify", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=5)
+            self._thread = None

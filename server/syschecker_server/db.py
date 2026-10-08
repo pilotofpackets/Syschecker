@@ -158,6 +158,22 @@ CREATE TABLE IF NOT EXISTS audit_log (
     detail   TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS notifications (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts         INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    severity   TEXT NOT NULL,
+    host_id    TEXT,
+    hostname   TEXT,
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'pending',  -- pending | sent | failed | skipped
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    sent_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications(status);
+
 -- Vorab registrierte Maschinen (MAC -> Hostname/Profil) für Zero-Touch.
 CREATE TABLE IF NOT EXISTS machines (
     mac        TEXT PRIMARY KEY,
@@ -232,6 +248,7 @@ class Database:
         ("hosts", "container_problems", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "container_updates", "INTEGER NOT NULL DEFAULT 0"),
         ("profiles", "required_containers", "TEXT NOT NULL DEFAULT ''"),
+        ("hosts", "offline_notified", "INTEGER NOT NULL DEFAULT 0"),
     ]
 
     def _migrate(self) -> None:
