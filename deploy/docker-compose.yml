@@ -1,0 +1,32 @@
+# Start: cp deploy/.env.example deploy/.env && $EDITOR deploy/.env && docker compose -f deploy/docker-compose.yml up -d
+services:
+  syschecker:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SYSCHECKER_TRUSTED_PROXIES: "*"
+    volumes:
+      - syschecker-data:/data
+    ports:
+      # Direkt erreichbar (HTTP) – z. B. für PXE/Installer im LAN. Ohne Caddy diese Zeile behalten.
+      - "8000:8000"
+
+  # TLS-Reverse-Proxy mit automatischen Zertifikaten (öffentlich) oder interner CA (LAN).
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    environment:
+      SYSCHECKER_DOMAIN: ${SYSCHECKER_DOMAIN:-syschecker.localhost}
+    depends_on:
+      - syschecker
+
+volumes:
+  syschecker-data:
+  caddy-data:

@@ -1,0 +1,27 @@
+# Installation ohne Docker:
+#   python3 -m venv /opt/syschecker && /opt/syschecker/bin/pip install /pfad/zum/repo
+#   cp -r agent /opt/syschecker/agent
+#   useradd -r -d /var/lib/syschecker syschecker && mkdir -p /var/lib/syschecker && chown syschecker /var/lib/syschecker
+#   cp deploy/syschecker-server.service /etc/systemd/system/ && systemctl enable --now syschecker-server
+[Unit]
+Description=syschecker Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=syschecker
+Environment=SYSCHECKER_DB=/var/lib/syschecker/syschecker.db
+Environment=SYSCHECKER_BOOT_DIR=/var/lib/syschecker/boot
+Environment=SYSCHECKER_AGENT_DIR=/opt/syschecker/agent
+Environment=SYSCHECKER_PORT=8000
+EnvironmentFile=-/etc/syschecker/server.env
+ExecStart=/opt/syschecker/bin/syschecker-server
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/syschecker
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

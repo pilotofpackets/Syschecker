@@ -1,0 +1,7 @@
+# Für interne Domains ohne öffentliches DNS: "tls internal" aktivieren und die Caddy-Root-CA
+# (/data/caddy/pki/authorities/local/root.crt) auf den Clients als ca_file hinterlegen.
+{$SYSCHECKER_DOMAIN} {
+	# tls internal
+	encode gzip
+	reverse_proxy syschecker:8000
+}
