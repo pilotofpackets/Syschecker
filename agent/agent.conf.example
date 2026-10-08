@@ -27,3 +27,9 @@ image_check_interval = 21600
 #   none  = nur Überwachung, keine Aktionen (Inventar aktualisieren geht immer)
 #   z. B. update_cache,upgrade,container_restart
 allowed_jobs = all
+
+# Unverschlüsselte Verbindungen (http://) werden abgelehnt, außer dies ist gesetzt
+allow_http = false
+# Das Registrierungs-Token wird nach dem ersten Anmelden aus dieser Datei entfernt;
+# true behält es (dann meldet sich ein gelöschter Host automatisch neu an)
+keep_enroll_token = false

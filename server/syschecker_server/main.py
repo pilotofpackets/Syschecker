@@ -50,8 +50,12 @@ DEFAULT_PROFILE = {
 def bootstrap(db: Database, settings: Settings) -> None:
     """Initialisiert Secrets und Standarddaten beim ersten Start."""
     if settings.enroll_token:
+        # per Umgebungsvariable festgelegt -> maßgeblich, Rotation dann über die Variable
         db.set_setting("enroll_token", settings.enroll_token)
-    elif not db.get_setting("enroll_token"):
+        db.set_setting("enroll_token_from_env", "1")
+    else:
+        db.set_setting("enroll_token_from_env", "")
+    if not db.get_setting("enroll_token"):
         db.set_setting("enroll_token", new_token(24))
 
     if settings.api_token:
@@ -104,6 +108,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.session_secret = db.get_setting("session_secret")
     app.state.api_token = db.get_setting("api_token")
+
+    @app.middleware("http")
+    async def https_only(request: Request, call_next):
+        path = request.url.path
+        if settings.require_https and request.url.scheme != "https":
+            provisioning = path.startswith(("/boot/", "/provision/")) and bool(settings.provisioning_url)
+            if not provisioning and path != "/ca.crt":
+                if request.method in ("GET", "HEAD") and settings.public_url.startswith("https://") \
+                        and not path.startswith("/api/"):
+                    query = f"?{request.url.query}" if request.url.query else ""
+                    return RedirectResponse(settings.public_url + path + query, status_code=307)
+                return JSONResponse({"detail": "HTTPS erforderlich"}, status_code=403)
+        response = await call_next(request)
+        if request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
 
     @app.middleware("http")
     async def origin_check(request: Request, call_next):
@@ -167,9 +187,12 @@ def run() -> None:
     if len(sys.argv) > 1:
         raise SystemExit(cli(sys.argv[1:]))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    uvicorn.run(create_app(), host=os.environ.get("SYSCHECKER_HOST", "0.0.0.0"),
+    settings = Settings()
+    tls = {"ssl_certfile": settings.tls_cert, "ssl_keyfile": settings.tls_key} \
+        if settings.tls_cert and settings.tls_key else {}
+    uvicorn.run(create_app(settings), host=os.environ.get("SYSCHECKER_HOST", "0.0.0.0"),
                 port=int(os.environ.get("SYSCHECKER_PORT", "8000")), proxy_headers=True,
-                forwarded_allow_ips=os.environ.get("SYSCHECKER_TRUSTED_PROXIES", "127.0.0.1"))
+                forwarded_allow_ips=os.environ.get("SYSCHECKER_TRUSTED_PROXIES", "127.0.0.1"), **tls)
 
 
 if __name__ == "__main__":

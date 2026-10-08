@@ -25,6 +25,26 @@ class Settings:
     report_interval: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_REPORT_INTERVAL", "900")))
     # Hintergrund-Thread für Benachrichtigungen und Offline-Erkennung (in Tests aus)
     background_tasks: bool = True
-    # Cookies nur über HTTPS senden (hinter TLS-Proxy auf true setzen).
-    secure_cookies: bool = field(
-        default_factory=lambda: os.environ.get("SYSCHECKER_SECURE_COOKIES", "false").lower() in ("1", "true", "yes"))
+    # HTTPS erzwingen: Web, API und Agent nur über HTTPS (Standard). Für lokale Tests abschaltbar.
+    require_https: bool = field(
+        default_factory=lambda: os.environ.get("SYSCHECKER_REQUIRE_HTTPS", "true").lower() in ("1", "true", "yes"))
+    # Optionale HTTP-Adresse NUR für Boot-Dateien und Installer-Konfiguration (PXE/iPXE können oft kein HTTPS).
+    # Agent-Code und Agent-Verbindungen laufen trotzdem über SYSCHECKER_PUBLIC_URL (HTTPS).
+    provisioning_url: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_PROVISIONING_URL", "").rstrip("/"))
+    # Eigenes Zertifikat direkt im Server (ohne Reverse-Proxy)
+    tls_cert: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_TLS_CERT", ""))
+    tls_key: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_TLS_KEY", ""))
+    # CA-Zertifikat (PEM), das neuen Maschinen mitgegeben wird (interne CA)
+    ca_file: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_CA_FILE", ""))
+    # Cookies nur über HTTPS senden (Standard: wie require_https)
+    secure_cookies: bool = field(default_factory=lambda: os.environ.get(
+        "SYSCHECKER_SECURE_COOKIES", os.environ.get("SYSCHECKER_REQUIRE_HTTPS", "true")).lower() in ("1", "true", "yes"))
+
+    def ca_pem(self) -> str:
+        if not self.ca_file:
+            return ""
+        try:
+            pem = Path(self.ca_file).read_text()
+        except OSError:
+            return ""
+        return pem if "BEGIN CERTIFICATE" in pem else ""

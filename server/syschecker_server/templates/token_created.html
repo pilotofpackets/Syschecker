@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Einmal-Token{% endblock %}
+{% block content %}
+<h1>Einmal-Token erstellt</h1>
+<div class="panel">
+  <div class="flash">Das Token wird <strong>nur jetzt</strong> angezeigt. Gültig für {{ uses }} Registrierung(en), {{ hours }} Stunde(n){% if label %} – „{{ label }}“{% endif %}.</div>
+  <p>Auf der neuen Maschine ausführen:</p>
+  <pre>{{ command }}</pre>
+  {% if ca %}<p class="muted">Interne CA: Falls die Maschine dem Server-Zertifikat noch nicht vertraut, zuerst die CA holen und prüfen
+  (Fingerprint siehe Provisionierung) und dann mit <code>--cacert</code> laden:</p>
+  <pre>curl -fsSL --insecure -o /tmp/syschecker-ca.crt {{ base }}/ca.crt
+openssl x509 -in /tmp/syschecker-ca.crt -noout -fingerprint -sha256
+curl -fsSL --cacert /tmp/syschecker-ca.crt '{{ command.split("'")[1] }}' | sudo sh</pre>{% endif %}
+  <p><code>{{ token }}</code></p>
+  <a class="btn" href="/provisioning">Zurück</a>
+</div>
+{% endblock %}

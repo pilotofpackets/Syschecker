@@ -16,6 +16,8 @@ def app(tmp_path):
         api_token="api-456",
         boot_dir=str(tmp_path / "boot"),
         background_tasks=False,
+        require_https=False,
+        secure_cookies=False,
     )
     return create_app(settings)
 

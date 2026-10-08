@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import categories, drift, minversions
+from . import categories, drift, enrollment, minversions
 from .db import JOB_TYPES, Database
 from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
 from .security import hash_token, new_token
@@ -96,10 +96,11 @@ class EnrollRequest(BaseModel):
 
 @router.post("/agent/enroll", tags=["agent"])
 def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(get_db)):
-    expected = db.get_setting("enroll_token") or ""
-    if not hmac.compare_digest(req.enroll_token, expected):
-        raise HTTPException(status_code=403, detail="Ungültiges Registrierungs-Token")
-    profile = req.profile if req.profile and db.get_profile(req.profile) else None
+    ok, token_profile = enrollment.accept(db, req.enroll_token, req.hostname)
+    if not ok:
+        raise HTTPException(status_code=403, detail="Ungültiges, abgelaufenes oder verbrauchtes Registrierungs-Token")
+    wanted = token_profile or req.profile
+    profile = wanted if wanted and db.get_profile(wanted) else None
     token = new_token()
     is_new = db.one("SELECT id FROM hosts WHERE machine_id = ?", (req.machine_id,)) is None
     host_id = db.enroll_host(req.machine_id, req.hostname, hash_token(token), profile)

@@ -285,6 +285,19 @@ CREATE TABLE IF NOT EXISTS mfa_recovery (
     PRIMARY KEY (username, code_hash)
 );
 
+CREATE TABLE IF NOT EXISTS enroll_tokens (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    label      TEXT NOT NULL DEFAULT '',
+    profile    TEXT,
+    uses_left  INTEGER NOT NULL DEFAULT 1,
+    expires_at INTEGER NOT NULL,
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    last_used  INTEGER,
+    used_by    TEXT NOT NULL DEFAULT ''
+);
+
 -- Vorab registrierte Maschinen (MAC -> Hostname/Profil) für Zero-Touch.
 CREATE TABLE IF NOT EXISTS machines (
     mac        TEXT PRIMARY KEY,

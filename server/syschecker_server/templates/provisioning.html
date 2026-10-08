@@ -19,6 +19,42 @@
 </div>
 
 <div class="panel">
+  <h2 style="margin-top:0">Registrierung &amp; Verbindung</h2>
+  <p class="muted">Bei der ersten Anmeldung tauscht jeder Agent das Registrierungs-Token gegen ein <strong>eigenes Host-Token</strong>
+  und entfernt das Registrierungs-Token aus seiner Konfiguration. Ein neues Registrierungs-Token betrifft daher nur zukünftige Installationen.</p>
+  <dl class="facts">
+    <dt>HTTPS</dt><dd>{% if require_https %}<span class="badge ok">erzwungen</span>{% else %}<span class="badge crit">nicht erzwungen</span> <span class="muted">(SYSCHECKER_REQUIRE_HTTPS)</span>{% endif %}</dd>
+    <dt>Provisionierungs-URL</dt><dd>{% if provisioning_url %}<code>{{ provisioning_url }}</code> <span class="muted">nur Boot-Dateien und Installer-Konfiguration; Agent immer über {{ base }}</span>{% else %}<span class="muted">wie Server-URL</span>{% endif %}</dd>
+    <dt>Interne CA</dt><dd>{% if ca_fingerprint %}<span class="badge ok">wird mitgegeben</span> <a href="/ca.crt">ca.crt</a><br><span class="mono" style="font-size:11px">SHA256 {{ ca_fingerprint }}</span>{% else %}<span class="muted">keine (öffentliches Zertifikat oder SYSCHECKER_CA_FILE setzen)</span>{% endif %}</dd>
+    <dt>Globales Token</dt><dd>{% if token_from_env %}<span class="badge">per Umgebungsvariable</span>{% else %}<span class="badge">rotierbar</span>{% endif %}
+      {% if global_enroll %}<span class="badge ok">für Agent-Registrierung erlaubt</span>{% else %}<span class="badge warn">nur noch Einmal-Tokens</span>{% endif %}</dd>
+  </dl>
+  {% if can('admin') %}
+  <div class="form-row" style="margin-top:12px">
+    {% if not token_from_env %}<form method="post" action="/provisioning/tokens/rotate" onsubmit="return confirm('Neues Registrierungs-Token erzeugen? Bestehende Hosts laufen weiter, aber ISOs, Proxmox-Snippets und PXE-Konfiguration mit dem alten Token funktionieren nicht mehr.')"><button class="secondary" type="submit">Globales Token neu erzeugen</button></form>{% endif %}
+    <form method="post" action="/provisioning/tokens/global">{% if global_enroll %}<button class="secondary" type="submit">Globales Token für Agent-Registrierung sperren</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Globales Token wieder erlauben</button>{% endif %}</form>
+  </div>
+  <h2>Einmal-Tokens</h2>
+  <form method="post" action="/provisioning/tokens" class="form-row">
+    <label>Bezeichnung<input name="label" placeholder="z. B. db02 einrichten"></label>
+    <label>Profil<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
+    <label>Anzahl Registrierungen<input name="uses" type="number" value="1" min="1" max="1000" style="width:90px"></label>
+    <label>gültig (Stunden)<input name="hours" type="number" value="24" min="1" max="2160" style="width:90px"></label>
+    <button type="submit">Token erzeugen</button>
+  </form>
+  {% endif %}
+  <table>
+    <tr><th>Bezeichnung</th><th>Profil</th><th class="num">übrig</th><th>gültig bis</th><th>benutzt von</th><th></th></tr>
+    {% for t in one_time %}
+    {% set active = t.uses_left > 0 and t.expires_at > now %}
+    <tr style="{{ '' if active else 'opacity:.55' }}"><td>{{ t.label or '–' }} <span class="muted">({{ t.created_by }})</span></td><td>{{ t.profile or '–' }}</td>
+      <td class="num">{{ t.uses_left }}</td><td>{{ t.expires_at|dt }}</td><td class="muted">{{ t.used_by }}</td>
+      <td>{% if active and can('admin') %}<form class="inline" method="post" action="/provisioning/tokens/{{ t.id }}/revoke"><button class="small danger" type="submit">widerrufen</button></form>{% elif not active %}<span class="muted">abgelaufen/verbraucht</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Keine Einmal-Tokens.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="panel">
   <h2 style="margin-top:0">1 · Bestehende Maschine (Agent nachinstallieren)</h2>
   {% for p in profiles %}
   <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ p.name }}' | sudo sh</pre>

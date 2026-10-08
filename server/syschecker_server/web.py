@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, drift, installers, mfa, notify
+from . import __version__, drift, enrollment, installers, mfa, notify
 from .api import PROFILE_NAME_RE, host_status, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
@@ -530,7 +530,11 @@ def provisioning_view(request: Request, user: str = Depends(web_role("operator")
                   api_token=_visible_token(request, request.app.state.api_token), base=base_url(request), profiles=db.list_profiles(),
                   machines=db.list_machines(), default_profile=default_profile_name(db),
                   pxe_unknown_action=db.get_setting("pxe_unknown_action") or "menu", boot_trees=boot_trees,
-                  public_url_set=bool(settings.public_url))
+                  public_url_set=bool(settings.public_url), one_time=enrollment.list_tokens(db),
+                  token_from_env=bool(db.get_setting("enroll_token_from_env")),
+                  global_enroll=enrollment.global_enroll_enabled(db), now=int(time.time()),
+                  ca_fingerprint=_ca_fingerprint(settings), require_https=settings.require_https,
+                  provisioning_url=settings.provisioning_url)
 
 
 @router.post("/provisioning/settings")
@@ -830,3 +834,56 @@ def notify_test(request: Request, channel: str, user: str = Depends(web_role("ad
     except Exception as e:  # noqa: BLE001 - Fehler dem Admin anzeigen
         return redirect("/settings", err=f"Test fehlgeschlagen: {e}")
     return redirect("/settings", msg=f"Testnachricht über {channel} verschickt")
+
+
+# --------------------------------------------------------------------------
+# Registrierungs-Tokens
+# --------------------------------------------------------------------------
+
+def _ca_fingerprint(settings) -> str:
+    import base64
+    import hashlib
+    pem = settings.ca_pem()
+    if not pem:
+        return ""
+    body = "".join(line for line in pem.splitlines() if line and "CERTIFICATE" not in line)
+    try:
+        der = base64.b64decode(body)
+    except ValueError:
+        return ""
+    digest = hashlib.sha256(der).hexdigest().upper()
+    return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
+
+
+@router.post("/provisioning/tokens/rotate")
+def token_rotate(user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    if db.get_setting("enroll_token_from_env"):
+        return redirect("/provisioning", err="Token ist per SYSCHECKER_ENROLL_TOKEN festgelegt – dort ändern")
+    enrollment.rotate_global(db, user)
+    return redirect("/provisioning", msg="Neues Registrierungs-Token erzeugt. Bereits angebundene Hosts laufen "
+                                         "weiter; ISOs, Proxmox-Snippets und PXE-Konfiguration neu erzeugen.")
+
+
+@router.post("/provisioning/tokens/global")
+def token_global(enabled: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    db.set_setting("global_enroll_enabled", "1" if enabled else "0")
+    db.audit(user, "enroll_token.global", "an" if enabled else "aus")
+    return redirect("/provisioning", msg="Gespeichert")
+
+
+@router.post("/provisioning/tokens", response_class=HTMLResponse)
+def token_create(request: Request, label: str = Form(""), profile: str = Form(""), uses: int = Form(1),
+                 hours: int = Form(24), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    if profile and not db.get_profile(profile):
+        return redirect("/provisioning", err="Profil existiert nicht")
+    token = enrollment.create(db, label.strip(), profile or None, uses, hours, user)
+    url = base_url(request)
+    command = f"curl -fsSL '{url}/install.sh?token={token}" + (f"&profile={profile}" if profile else "") + "' | sudo sh"
+    return render(request, "token_created.html", token=token, command=command, uses=uses, hours=hours,
+                  label=label, ca=bool(request.app.state.settings.ca_pem()), base=url)
+
+
+@router.post("/provisioning/tokens/{token_id}/revoke")
+def token_revoke(token_id: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    enrollment.revoke(db, token_id, user)
+    return redirect("/provisioning", msg="Token widerrufen")

@@ -30,7 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-AGENT_VERSION = "0.3.1"
+AGENT_VERSION = "0.4.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1489,6 +1489,8 @@ def load_config(path: str) -> dict:
     cfg.setdefault("refresh_interval", "21600")
     cfg.setdefault("state_file", DEFAULT_STATE)
     cfg.setdefault("allowed_jobs", "all")
+    cfg.setdefault("allow_http", "false")
+    cfg.setdefault("keep_enroll_token", "false")
     cfg.setdefault("docker", "auto")
     cfg.setdefault("docker_socket", "")
     cfg.setdefault("image_check_interval", "21600")
@@ -1523,11 +1525,19 @@ class Client:
     def __init__(self, cfg: dict, state: dict):
         self.cfg = cfg
         self.state = state
+        if cfg["server_url"].startswith("http://") and \
+                cfg.get("allow_http", "false").lower() not in ("1", "true", "yes"):
+            raise SystemExit("Unverschlüsselte Server-URL %s abgelehnt – https:// verwenden oder bewusst "
+                             "allow_http = true in %s setzen" % (cfg["server_url"], cfg.get("_path", DEFAULT_CONFIG)))
         if cfg["server_url"].startswith("https://"):
             if cfg["verify_tls"].lower() in ("0", "false", "no"):
                 self.ctx = ssl._create_unverified_context()
             else:
                 self.ctx = ssl.create_default_context(cafile=cfg["ca_file"] or None)
+                if cfg["ca_file"] and hasattr(ssl, "VERIFY_X509_STRICT"):
+                    # Eigene (interne) CAs haben oft keine Key-Usage-Erweiterung; Python 3.13 lehnt sie sonst ab.
+                    # Die Prüfung der Zertifikatskette gegen genau diese CA bleibt bestehen.
+                    self.ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
         else:
             self.ctx = None
 
@@ -1562,7 +1572,35 @@ def enroll(cfg: dict, state: dict, inventory: dict = None) -> dict:
     state["agent_token"] = resp["agent_token"]
     save_state(cfg["state_file"], state)
     log("Registriert als %s" % resp["host_id"])
+    if cfg.get("keep_enroll_token", "false").lower() not in ("1", "true", "yes"):
+        forget_enroll_token(cfg.get("_path", ""))
     return state
+
+
+def forget_enroll_token(path: str) -> bool:
+    """Entfernt das Registrierungs-Token aus der Konfiguration – nach dem Onboarding nutzt der Host
+    nur noch sein eigenes Token. So bleibt das gemeinsame Token nicht auf jedem Host liegen."""
+    try:
+        with open(path, "r") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return False
+    changed = False
+    out = []
+    for line in lines:
+        if re.match(r"^\s*enroll_token\s*=\s*\S", line):
+            out.append("# Registrierungs-Token nach erfolgreicher Anmeldung entfernt (keep_enroll_token = true "
+                       "behält es)\nenroll_token =\n")
+            changed = True
+        else:
+            out.append(line)
+    if changed:
+        tmp = path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.writelines(out)
+        os.replace(tmp, path)
+    return changed
 
 
 def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
@@ -1577,6 +1615,9 @@ def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
         return client.request("POST", "/api/v1/agent/report", inventory)
     except ApiError as e:
         if e.status == 401:
+            if not cfg.get("enroll_token"):
+                raise SystemExit("Host-Token wurde vom Server abgelehnt (Host gelöscht?). Zum erneuten Anbinden "
+                                 "ein Registrierungs-Token in %s eintragen." % cfg.get("_path", DEFAULT_CONFIG))
             log("Token abgelehnt – registriere neu")
             enroll(cfg, state, inventory)
             return Client(cfg, state).request("POST", "/api/v1/agent/report", inventory)
@@ -1713,7 +1754,16 @@ def main(argv=None):
 
     cfg = load_config(args.config)
     state = load_state(cfg["state_file"])
+    try:
+        return _run_command(args, cfg, state)
+    except ApiError as e:
+        log("Server lehnt ab: %s" % e)
+    except urllib.error.URLError as e:
+        log("Server %s nicht erreichbar: %s" % (cfg.get("server_url"), getattr(e, "reason", e)))
+    return 2
 
+
+def _run_command(args, cfg, state):
     if args.command == "collect":
         json.dump(collect(config=cfg), sys.stdout, indent=2)
         sys.stdout.write("\n")

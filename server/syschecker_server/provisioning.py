@@ -22,7 +22,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from . import installers
+from . import enrollment, installers
 from .db import Database, normalize_mac
 from .deps import get_db, get_settings
 from .installers import admin_group, password_hash_for, username_for
@@ -44,8 +44,18 @@ def check_token(db: Database, token: str) -> None:
 
 
 def base_url(request: Request) -> str:
+    """Öffentliche (HTTPS-)Adresse für Agents, Agent-Code und Web."""
     configured = request.app.state.settings.public_url
     return configured or str(request.base_url).rstrip("/")
+
+
+def prov_url(request: Request) -> str:
+    """Adresse für Boot-Dateien und Installer-Konfiguration (darf HTTP im Installationsnetz sein)."""
+    return request.app.state.settings.provisioning_url or base_url(request)
+
+
+def ca_pem(request: Request) -> str:
+    return request.app.state.settings.ca_pem()
 
 
 def get_profile_or_404(db: Database, name: str) -> dict:
@@ -140,7 +150,7 @@ def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: 
     return dump_cloud_config({"autoinstall": autoinstall})
 
 
-def render_cloud_init(profile: dict, url: str, token: str) -> str:
+def render_cloud_init(profile: dict, url: str, token: str, ca: str = "") -> str:
     """cloud-init user-data für VMs aus Cloud-Images (Proxmox, KVM, OpenStack, Hetzner, ...)."""
     inst = profile.get("install") or {}
     keys = [k.strip() for k in inst.get("ssh_keys") or [] if k.strip()]
@@ -173,6 +183,9 @@ def render_cloud_init(profile: dict, url: str, token: str) -> str:
         ] + [["sh", "-c", c] for c in inst.get("late_commands") or [] if c.strip()],
         "final_message": "syschecker: Provisionierung abgeschlossen nach $UPTIME Sekunden",
     }
+    if ca:
+        # interne CA im System hinterlegen, damit install.sh und der Agent dem Server vertrauen
+        data["ca_certs"] = {"trusted": [ca]}
     return dump_cloud_config(data)
 
 
@@ -218,13 +231,19 @@ LATE_TEMPLATE = r"""#!/bin/sh
 # syschecker late-command (@INSTALLER@, Profil @PROFILE_NAME@)
 set -u
 SERVER=@SERVER@
+PUBLIC=@PUBLIC@
 TOKEN=@TOKEN@
 PROFILE=@PROFILE@
 MAC=@MAC@
 TARGET="${TARGET:-/target}"
 
+CA_OPT=""
+@CA@
+if [ -s /tmp/syschecker-ca.crt ]; then CA_OPT="--cacert /tmp/syschecker-ca.crt"; fi
+
 fetch() {  # fetch URL DATEI
-    if command -v curl >/dev/null 2>&1; then curl -fsSL -o "$2" "$1"; else wget -q -O "$2" "$1"; fi
+    # shellcheck disable=SC2086
+    if command -v curl >/dev/null 2>&1; then curl -fsSL $CA_OPT -o "$2" "$1"; else wget -q -O "$2" "$1"; fi
 }
 get() {
     if command -v curl >/dev/null 2>&1; then curl -fsS "$1"; else wget -q -O - "$1"; fi
@@ -262,15 +281,22 @@ esac
 
 # Agent installieren
 mkdir -p "$TARGET/usr/local/bin" "$TARGET/etc/syschecker" "$TARGET/var/lib/syschecker"
-fetch "$SERVER/agent/syschecker_agent.py" "$TARGET/usr/local/bin/syschecker-agent"
+fetch "$PUBLIC/agent/syschecker_agent.py" "$TARGET/usr/local/bin/syschecker-agent"
 chmod 0755 "$TARGET/usr/local/bin/syschecker-agent"
-fetch "$SERVER/agent/syschecker-agent.service" "$TARGET/etc/systemd/system/syschecker-agent.service"
+fetch "$PUBLIC/agent/syschecker-agent.service" "$TARGET/etc/systemd/system/syschecker-agent.service"
 umask 077
+CA_LINE=""
+if [ -s /tmp/syschecker-ca.crt ]; then
+    cp /tmp/syschecker-ca.crt "$TARGET/etc/syschecker/ca.crt"
+    CA_LINE="ca_file = /etc/syschecker/ca.crt"
+fi
 cat > "$TARGET/etc/syschecker/agent.conf" <<CONF
 [agent]
-server_url = $SERVER
+server_url = $PUBLIC
 enroll_token = $TOKEN
 profile = $PROFILE
+allow_http = @ALLOW_HTTP@
+$CA_LINE
 CONF
 umask 022
 mkdir -p "$TARGET/etc/systemd/system/multi-user.target.wants"
@@ -288,7 +314,7 @@ echo "syschecker: late-command abgeschlossen ($HOST, $MAC)"
 """
 
 
-def render_late_script(url: str, token: str, profile: dict, mac: str) -> str:
+def render_late_script(url: str, token: str, profile: dict, mac: str, public: str = "", ca: str = "") -> str:
     """Läuft am Ende jeder Installation: Hostname setzen, Agent im Zielsystem installieren.
 
     Aufruf mit TARGET=/target (Subiquity, debian-installer: Zielsystem gemountet) oder
@@ -319,6 +345,9 @@ def render_late_script(url: str, token: str, profile: dict, mac: str) -> str:
         "@INSTALLER@": installers.installer(profile),
         "@PROFILE_NAME@": profile["name"],
         "@SERVER@": q(url),
+        "@PUBLIC@": q(public or url),
+        "@ALLOW_HTTP@": "true" if (public or url).startswith("http://") else "false",
+        "@CA@": _ca_block(ca, "/tmp/syschecker-ca.crt", ""),
         "@TOKEN@": q(token),
         "@PROFILE@": q(profile["name"]),
         "@MAC@": q(mac),
@@ -330,15 +359,20 @@ def render_late_script(url: str, token: str, profile: dict, mac: str) -> str:
     return script
 
 
-def render_install_sh(url: str, token: str, profile: str) -> str:
-    """Installer für bestehende Maschinen: curl -fsSL URL/install.sh?token=...&profile=... | sudo sh"""
+def render_install_sh(url: str, token: str, profile: str, ca: str = "") -> str:
+    """Installer für bestehende Maschinen: curl -fsSL URL/install.sh?token=...&profile=... | sudo sh
+
+    Erneutes Ausführen bindet den Host neu an (gleiche Machine-ID = gleicher Host), eigene Einstellungen
+    in agent.conf bleiben erhalten."""
     q = shlex.quote
+    allow_http = "true" if url.startswith("http://") else "false"
     return f"""#!/bin/sh
 # syschecker-agent Installer
 set -eu
 SERVER={q(url)}
 ENROLL_TOKEN={q(token)}
 PROFILE={q(profile)}
+CONF=/etc/syschecker/agent.conf
 NO_START=0
 for arg in "$@"; do
     case "$arg" in
@@ -370,22 +404,35 @@ need_pkg() {{
 command -v python3 >/dev/null 2>&1 || need_pkg python3
 command -v curl >/dev/null 2>&1 || need_pkg curl
 
-curl -fsSL -o /usr/local/bin/syschecker-agent.new "$SERVER/agent/syschecker_agent.py"
+mkdir -p /etc/syschecker /var/lib/syschecker
+CURL_CA=""
+{_ca_block(ca, "/etc/syschecker/ca.crt", "")}
+if [ -s /etc/syschecker/ca.crt ]; then CURL_CA="--cacert /etc/syschecker/ca.crt"; fi
+
+# shellcheck disable=SC2086
+curl -fsSL $CURL_CA -o /usr/local/bin/syschecker-agent.new "$SERVER/agent/syschecker_agent.py"
 chmod 0755 /usr/local/bin/syschecker-agent.new
 mv /usr/local/bin/syschecker-agent.new /usr/local/bin/syschecker-agent
-curl -fsSL -o /etc/systemd/system/syschecker-agent.service "$SERVER/agent/syschecker-agent.service"
+# shellcheck disable=SC2086
+curl -fsSL $CURL_CA -o /etc/systemd/system/syschecker-agent.service "$SERVER/agent/syschecker-agent.service"
 
-mkdir -p /etc/syschecker /var/lib/syschecker
-if [ ! -f /etc/syschecker/agent.conf ]; then
-    umask 077
-    cat > /etc/syschecker/agent.conf <<EOF
-[agent]
-server_url = $SERVER
-enroll_token = $ENROLL_TOKEN
-profile = $PROFILE
-EOF
-    umask 022
-fi
+set_conf() {{  # set_conf SCHLÜSSEL WERT – setzt nur diesen Wert, eigene Einstellungen bleiben erhalten
+    if grep -q "^$1 *=" "$CONF"; then
+        sed -i "s|^$1 *=.*|$1 = $2|" "$CONF"
+    else
+        echo "$1 = $2" >> "$CONF"
+    fi
+}}
+umask 077
+[ -f "$CONF" ] || printf '[agent]\\n' > "$CONF"
+set_conf server_url "$SERVER"
+set_conf enroll_token "$ENROLL_TOKEN"
+set_conf profile "$PROFILE"
+set_conf allow_http {allow_http}
+if [ -s /etc/syschecker/ca.crt ]; then set_conf ca_file /etc/syschecker/ca.crt; fi
+umask 022
+# neu anmelden (gleiche Machine-ID -> gleicher Host, neues Host-Token)
+rm -f /var/lib/syschecker/state.json
 
 if [ "$NO_START" = "1" ] || [ ! -d /run/systemd/system ]; then
     systemctl enable syschecker-agent.service >/dev/null 2>&1 || \\
@@ -398,6 +445,15 @@ else
     echo "syschecker-agent installiert und gestartet."
 fi
 """
+
+
+def _ca_block(ca: str, path: str, prefix: str) -> str:
+    """Shell-Schnipsel, das die CA nach prefix+path schreibt (leer, wenn keine CA konfiguriert ist)."""
+    if not ca:
+        return ""
+    return f"cat > \"{prefix}{path}\" <<'SYSCHECKER_CA'\n{ca.strip()}\nSYSCHECKER_CA"
+
+
 
 
 # --------------------------------------------------------------------------
@@ -414,12 +470,22 @@ def agent_file(filename: str, settings=Depends(get_settings)):
     return FileResponse(path, media_type="text/plain")
 
 
+@router.get("/ca.crt", tags=["provisioning"])
+def ca_certificate(request: Request):
+    """Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist)."""
+    pem = ca_pem(request)
+    if not pem:
+        raise HTTPException(status_code=404, detail="Keine CA konfiguriert")
+    return PlainTextResponse(pem, media_type="application/x-pem-file")
+
+
 @router.get("/install.sh", response_class=PlainTextResponse, tags=["provisioning"])
 def install_sh(request: Request, token: str, profile: str = "", db: Database = Depends(get_db)):
-    check_token(db, token)
+    if not enrollment.valid_for_install(db, token):
+        raise HTTPException(status_code=403, detail="Ungültiges oder abgelaufenes Token")
     if profile:
         get_profile_or_404(db, profile)
-    return PlainTextResponse(render_install_sh(base_url(request), token, profile), media_type=TEXT)
+    return PlainTextResponse(render_install_sh(base_url(request), token, profile, ca_pem(request)), media_type=TEXT)
 
 
 def _seed_target(db: Database, mac: str, profile: dict) -> tuple[str, str]:
@@ -453,7 +519,7 @@ def nocloud_user_data(token: str, profile: str, mac: str, request: Request, db: 
     check_token(db, token)
     prof = _profile_for(db, profile, "autoinstall")
     mac, hostname = _seed_target(db, mac, prof)
-    return PlainTextResponse(render_autoinstall(prof, base_url(request), token, hostname, mac), media_type=TEXT)
+    return PlainTextResponse(render_autoinstall(prof, prov_url(request), token, hostname, mac), media_type=TEXT)
 
 
 @router.get("/provision/{token}/preseed/{profile}/{mac}", tags=["provisioning"])
@@ -462,7 +528,7 @@ def preseed(token: str, profile: str, mac: str, request: Request, db: Database =
     check_token(db, token)
     prof = _profile_for(db, profile, "preseed")
     mac, hostname = _seed_target(db, mac, prof)
-    return PlainTextResponse(installers.render_preseed(prof, base_url(request), token, hostname, mac),
+    return PlainTextResponse(installers.render_preseed(prof, prov_url(request), token, hostname, mac),
                              media_type=TEXT)
 
 
@@ -472,7 +538,7 @@ def kickstart(token: str, profile: str, mac: str, request: Request, db: Database
     check_token(db, token)
     prof = _profile_for(db, profile, "kickstart")
     mac, hostname = _seed_target(db, mac, prof)
-    return PlainTextResponse(installers.render_kickstart(prof, base_url(request), token, hostname, mac),
+    return PlainTextResponse(installers.render_kickstart(prof, prov_url(request), token, hostname, mac),
                              media_type=TEXT)
 
 
@@ -492,7 +558,8 @@ def nocloud_vendor_data(token: str, db: Database = Depends(get_db)):
 @router.get("/provision/{token}/cloud-init/{profile}", tags=["provisioning"])
 def cloud_init(token: str, profile: str, request: Request, db: Database = Depends(get_db)):
     check_token(db, token)
-    return PlainTextResponse(render_cloud_init(get_profile_or_404(db, profile), base_url(request), token),
+    return PlainTextResponse(render_cloud_init(get_profile_or_404(db, profile), base_url(request), token,
+                                               ca_pem(request)),
                              media_type=TEXT)
 
 
@@ -500,7 +567,8 @@ def cloud_init(token: str, profile: str, request: Request, db: Database = Depend
 def late_sh(token: str, request: Request, profile: str, mac: str = "", db: Database = Depends(get_db)):
     check_token(db, token)
     prof = get_profile_or_404(db, profile)
-    return PlainTextResponse(render_late_script(base_url(request), token, prof, mac), media_type=TEXT)
+    return PlainTextResponse(render_late_script(prov_url(request), token, prof, mac, base_url(request),
+                                                ca_pem(request)), media_type=TEXT)
 
 
 @router.get("/provision/{token}/hostname", tags=["provisioning"])
@@ -521,7 +589,7 @@ def install_done(token: str, profile: str = "", mac: str = "", hostname: str = "
 def ipxe_entry(token: str, request: Request, mac: str = "", db: Database = Depends(get_db)):
     """Einstiegspunkt für PXE: entscheidet anhand der MAC, ob installiert oder lokal gebootet wird."""
     check_token(db, token)
-    url = base_url(request)
+    url = prov_url(request)
     if not mac:
         # iPXE expandiert keine Variablen im DHCP-Dateinamen: mit MAC erneut laden.
         return PlainTextResponse(f"#!ipxe\nchain {url}/provision/{token}/ipxe?mac=${{netX/mac}}\n", media_type=TEXT)
@@ -551,5 +619,5 @@ def ipxe_profile(token: str, profile: str, request: Request, mac: str = "", db: 
     if mac:
         db.mark_machine_boot(mac)
     prof = get_profile_or_404(db, profile)
-    return PlainTextResponse(render_ipxe_boot(prof, base_url(request), token, mac, resolve_hostname(db, mac, prof)),
+    return PlainTextResponse(render_ipxe_boot(prof, prov_url(request), token, mac, resolve_hostname(db, mac, prof)),
                              media_type=TEXT)

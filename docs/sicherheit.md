@@ -124,7 +124,7 @@ Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenke
 |---|---|---|---|
 | **443/tcp** | allen Agents und Admins | Web-UI, API, Agent-Verbindungen (Caddy) | ja |
 | 80/tcp | Internet / LAN | Caddy: Let's-Encrypt-Validierung und Weiterleitung auf HTTPS | nur mit öffentlichem Zertifikat |
-| 8000/tcp | Installationsnetz | direktes HTTP für PXE/iPXE und Installer, die kein HTTPS können | nur für PXE/ISO-Installationen, sonst sperren |
+| 8000/tcp | Installationsnetz | `SYSCHECKER_PROVISIONING_URL`: HTTP nur für Boot-Dateien und Installer-Konfiguration (PXE/iPXE) | nur für PXE, sonst sperren. Alles andere wird über HTTP abgelehnt |
 
 ### Auf dem syschecker-Server: ausgehend
 
@@ -195,11 +195,10 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 | Risiko | Bewertung | Gegenmaßnahme |
 |---|---|---|
 | **Übernahme des Servers oder eines Admin-/Operator-Kontos** | hoch: Pakete installieren/entfernen und Neustarts auf allen Hosts | Server isolieren, Web-UI nur über VPN/Management-Netz, wenige Operatoren/Admins, Audit-Log prüfen; `allowed_jobs` auf sensiblen Hosts |
-| **Registrierungs-Token bekannt** | mittel: Ein Angreifer kann Fantasie-Hosts anmelden und mit der (lokal lesbaren) Machine-ID eines echten Hosts dessen Identität übernehmen, also falsche Inventardaten senden und dessen Jobs abholen | Token nach größeren Rollouts rotieren (`SYSCHECKER_ENROLL_TOKEN` neu setzen); Provisionierung nur im vertrauenswürdigen Netz |
-| **HTTP statt HTTPS** (Port 8000, PXE) | mittel bis hoch im fremden Netz: Token und Agent-Code können mitgelesen bzw. ausgetauscht werden | Agents immer mit `https://` anbinden; Port 8000 nur im Installations-VLAN freigeben |
+| **Registrierungs-Token bekannt** | mittel: Ein Angreifer kann Fantasie-Hosts anmelden und mit der (lokal lesbaren) Machine-ID eines echten Hosts dessen Identität übernehmen, also falsche Inventardaten senden und dessen Jobs abholen | **Einmal-Tokens** für das Onboarding nutzen und das globale Token für Agent-Registrierungen sperren; globales Token in der UI rotieren. Agents löschen das Token nach dem Onboarding aus ihrer Konfiguration |
+| **HTTP** (nur Provisionierungs-URL für PXE) | gering bis mittel im Installationsnetz: Installer-Konfiguration kann mitgelesen werden | HTTPS ist erzwungen; der Agent-Code und alle Agent-Verbindungen laufen immer über HTTPS mit eingebetteter CA. Die Provisionierungs-URL nur im Installations-VLAN anbieten |
 | `curl … \| sh` | Vertrauen in Server und Transport | nur über HTTPS; alternativ Skript erst herunterladen und prüfen |
-| Kein Brute-Force-Schutz außer 1 s Verzögerung pro Fehlversuch | mittel bei Erreichbarkeit aus dem Internet | Web-UI nicht ins Internet stellen oder Rate-Limit/fail2ban am Reverse-Proxy |
-| Keine Zwei-Faktor-Anmeldung | mittel | vorgeschalteter SSO/VPN (z. B. Authelia, oauth2-proxy, WireGuard) |
+| Kein Brute-Force-Schutz außer 1 s Verzögerung pro Fehlversuch | gering bei 2FA | **2FA** (TOTP oder E-Mail) für Admins/Operatoren zur Pflicht machen; 2FA-Codes sind nach 5–10 Fehlversuchen gesperrt |
 | Agent als root | inhärent | Code ist eine Datei ohne Abhängigkeiten und prüfbar; `allowed_jobs`, `docker = false` |
 | Docker-Daemon fragt Registries ab | gering: Metadaten-Anfragen, kein Pull | `image_check_interval = 0` |
 
@@ -216,8 +215,7 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 
 ## 8. Mögliche Härtungen für spätere Versionen
 
-- Freigabe neuer bzw. neu registrierter Hosts durch einen Admin (gegen Missbrauch des Registrierungs-Tokens)
-- Einmal-Tokens pro Installation statt eines gemeinsamen Registrierungs-Tokens
+- Freigabe neuer bzw. neu registrierter Hosts durch einen Admin
 - Signierte Agent-Dateien (Prüfung gegen einen öffentlichen Schlüssel, bevor installiert wird)
-- Login-Sperre nach Fehlversuchen, TOTP-Zwei-Faktor
+- Konto-Sperre nach Passwort-Fehlversuchen
 - Eigene API-Tokens pro Benutzer mit Rolle und Ablaufdatum

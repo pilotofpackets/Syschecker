@@ -373,3 +373,18 @@ def test_parse_firewalld_zone():
     rich = [r for r in rules if "rich" in r["comment"]]
     assert rich[0]["source"] == "10.0.0.0/8" and rich[0]["ports"] == [[5432, 5432]] and rich[0]["action"] == "allow"
     assert rich[1]["action"] == "reject" and rich[1]["v6"] and rich[1]["source"] == "fd00::/8"
+
+
+def test_http_refused_and_enroll_token_forgotten(tmp_path):
+    import pytest
+    cfg = {"server_url": "http://srv:8000", "verify_tls": "true", "ca_file": "", "_path": "x"}
+    with pytest.raises(SystemExit):
+        agent.Client(cfg, {})
+    agent.Client(dict(cfg, allow_http="true"), {})        # bewusst erlaubt
+    conf = tmp_path / "agent.conf"
+    conf.write_text("[agent]\nserver_url = https://srv\nenroll_token = geheim123\nprofile = web\n")
+    assert agent.forget_enroll_token(str(conf))
+    text = conf.read_text()
+    assert "geheim123" not in text and "profile = web" in text
+    assert agent.load_config(str(conf))["enroll_token"] == ""
+    assert not agent.forget_enroll_token(str(conf))

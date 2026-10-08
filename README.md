@@ -178,7 +178,11 @@ Prometheus-Scrape-Config:
 | `SYSCHECKER_BOOT_DIR` | `data/boot` | Netboot-Dateien, ausgeliefert unter `/boot/` |
 | `SYSCHECKER_OFFLINE_AFTER` | `1800` | Sekunden ohne Meldung bis „offline“ |
 | `SYSCHECKER_REPORT_INTERVAL` | `900` | Meldeintervall der Agents |
-| `SYSCHECKER_SECURE_COOKIES` | `false` | hinter HTTPS auf `true` setzen |
+| `SYSCHECKER_REQUIRE_HTTPS` | `true` | Web, API und Agent nur über HTTPS (HTTP → Weiterleitung bzw. 403) |
+| `SYSCHECKER_TLS_CERT` / `_KEY` | – | Zertifikat direkt im Server (ohne Reverse-Proxy) |
+| `SYSCHECKER_CA_FILE` | – | interne CA (PEM); wird neuen Maschinen eingebettet und unter `/ca.crt` angeboten |
+| `SYSCHECKER_PROVISIONING_URL` | – | optionale HTTP-Adresse **nur** für Boot-Dateien/Installer-Konfiguration (PXE) |
+| `SYSCHECKER_SECURE_COOKIES` | wie `REQUIRE_HTTPS` | Cookies nur über HTTPS |
 
 Agent-Konfiguration: `/etc/syschecker/agent.conf` (siehe `agent/agent.conf.example`).
 
