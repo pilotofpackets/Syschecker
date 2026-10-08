@@ -174,6 +174,7 @@ class AptBackend(PackageBackend):
         "-y", "-q",
         "-o", "Dpkg::Options::=--force-confdef",
         "-o", "Dpkg::Options::=--force-confold",
+        "-o", "Dpkg::Use-Pty=0",
     ]
 
     def installed(self):
@@ -502,8 +503,10 @@ def collect(backend: PackageBackend = None, config: dict = None) -> dict:
 
 def load_config(path: str) -> dict:
     cp = configparser.ConfigParser()
-    cp.read(path)
+    if not cp.read(path):
+        log("Konfigurationsdatei %s nicht gefunden" % path)
     cfg = dict(cp["agent"]) if cp.has_section("agent") else {}
+    cfg["_path"] = path
     cfg.setdefault("server_url", "")
     cfg.setdefault("enroll_token", "")
     cfg.setdefault("profile", "")
@@ -570,7 +573,7 @@ class Client:
 
 def enroll(cfg: dict, state: dict, inventory: dict = None) -> dict:
     if not cfg["server_url"] or not cfg["enroll_token"]:
-        raise SystemExit("server_url und enroll_token müssen in %s gesetzt sein" % DEFAULT_CONFIG)
+        raise SystemExit("server_url und enroll_token müssen in %s gesetzt sein" % cfg.get("_path", DEFAULT_CONFIG))
     inventory = inventory or collect(config=cfg)
     client = Client(cfg, state)
     resp = client.request("POST", "/api/v1/agent/enroll", {
