@@ -3,12 +3,18 @@
 Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Installation.
 
 > **Neu hier?** Die Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md).
+> **Sicherheit:** Rechte des Agents, Firewall-Ports und Kommunikationswege stehen in [docs/sicherheit.md](docs/sicherheit.md).
 
 - **Inventar**: installierte Pakete inkl. Version, Kernel (laufend und installiert), OS, Hardware, Datenträger, Netzwerk, fehlgeschlagene systemd-Units
 - **Updates**: welche Pakete veraltet sind, welche davon Sicherheitsupdates sind, wo ein Neustart nötig ist
 - **„Welche Version ist wo?“**: Paket-Matrix über alle Hosts, Kernel-Übersicht, Versions-Streuung innerhalb gleicher OS-Versionen
 - **Abweichungen (Drift)**: Hosts gegen ein Profil (Soll-Zustand) prüfen – fehlende/verbotene Pakete, Versionsvorgaben, OS-Version, Kernel-Muster
 - **Änderungshistorie**: was wann auf welchem Host installiert, entfernt oder aktualisiert wurde
+- **Software-Kategorien**: Welche Software einer Kategorie (Webserver, Datenbank, Backup, VPN, Monitoring, NVR …) läuft wo in welcher Version; zusätzlich installierte Software getrennt vom Basissystem
+- **Konten**: alle Benutzerkonten jedes Hosts (auch Systemkonten) mit Admin-Rechten, Passwortstatus und SSH-Keys (Fingerprint), dazu „welcher Key ist wo hinterlegt“
+- **Netzwerk**: Netzwerkkarten, IPs, Subnetze, Routing, DNS, offene Ports; IP-Übersicht je Subnetz mit Erkennung doppelter IPs
+- **Dienste**: alle systemd-Dienste, abgeglichen mit vergleichbaren Hosts
+- **Globale Suche** nach Host, IP, MAC, Paket, Konto, Container oder Dienst
 - **Docker/Podman**: Container mit Status, Health, Restarts und Compose-Projekt; welche Image-Version wo läuft; ob es neuere Images gibt; Pflicht-Container (z. B. „frigate muss laufen“)
 - **Aktionen per Job-Queue**: Updates (alle / nur Sicherheit), dist-upgrade, Pakete installieren/entfernen, autoremove, Neustart, Container starten/stoppen/neu starten, Compose-Projekt aktualisieren – einzeln oder als Massenaktion
 - **Zero-Touch**: USB/ISO und PXE für Ubuntu, Debian, Rocky, AlmaLinux und Fedora, cloud-init für VMs (Proxmox), Einzeiler für bestehende Maschinen. Der Agent registriert sich jeweils automatisch

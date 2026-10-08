@@ -1,0 +1,223 @@
+# Sicherheitsanalyse
+
+Stand: Version 0.3 (Agent 0.3.0). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
+
+**Kurzfassung:**
+- Der **Agent läuft als root** und baut nur **ausgehende** Verbindungen auf.
+- Auf überwachten Hosts sind **keine eingehenden Ports** nötig.
+- Der **syschecker-Server ist ein besonders schützenswertes System**: Wer ihn oder ein Admin-/Operator-Konto übernimmt, kann auf allen Hosts Pakete installieren und entfernen, Container steuern und Neustarts auslösen.
+- **Beliebige Shell-Befehle kann der Server nicht ausführen lassen.**
+
+---
+
+## 1. Was passiert bei der Agent-Installation?
+
+`curl -fsSL 'https://SERVER/install.sh?token=…&profile=…' | sudo sh` macht genau Folgendes:
+
+| Schritt | Wirkung |
+|---|---|
+| prüft `python3` und `curl` | fehlen sie, werden sie über den Paketmanager installiert (`apt-get update` + `install` bzw. `dnf install`) |
+| lädt `/usr/local/bin/syschecker-agent` | eine Python-Datei, ohne weitere Abhängigkeiten |
+| lädt `/etc/systemd/system/syschecker-agent.service` | systemd-Dienst als `root`, `Nice=10`, I/O-Klasse `idle` |
+| schreibt `/etc/syschecker/agent.conf` (Rechte `0600`) | enthält Server-URL, **Registrierungs-Token** und Profil (nur angelegt, wenn die Datei noch nicht existiert) |
+| aktiviert und startet den Dienst | `systemctl enable --now syschecker-agent` |
+
+Beim ersten Start:
+1. **Registrierung** beim Server (`POST /api/v1/agent/enroll`) mit Machine-ID und Hostname. Der Server antwortet mit einem **eigenen Token für diesen Host**, gespeichert in `/var/lib/syschecker/state.json` (`0600`).
+2. `apt-get update` bzw. `dnf makecache` aktualisiert die Paketquellen, danach alle 6 h (`refresh_interval`). Das ist die einzige Änderung am System im Normalbetrieb.
+3. Inventar senden (alle 15 min) und jede Minute nach Jobs fragen.
+
+**Deinstallation:**
+
+```bash
+sudo systemctl disable --now syschecker-agent
+sudo rm -rf /usr/local/bin/syschecker-agent /etc/systemd/system/syschecker-agent.service /etc/syschecker /var/lib/syschecker
+sudo systemctl daemon-reload
+```
+
+Danach den Host in der Web-UI löschen. Das macht auch sein Token ungültig.
+
+Bei Zero-Touch-Installationen (ISO/PXE) legt `late.sh` dieselben Dateien direkt im Zielsystem ab. Bei Profilen ohne Passwort kommt `/etc/sudoers.d/90-syschecker` (NOPASSWD für den Profil-Benutzer) dazu, bei Debian `authorized_keys`, bei SELinux-Systemen ein `restorecon`.
+
+## 2. Welche Rechte hat der Agent und wofür?
+
+Der Agent läuft als **root**. Das ist nötig für:
+
+| Zweck | braucht root, weil … |
+|---|---|
+| Updates/Pakete installieren (Jobs) | Paketmanager |
+| Passwortstatus der Konten | `/etc/shadow` ist nur für root lesbar |
+| Prozess hinter offenen Ports | `/proc/<pid>/fd` fremder Prozesse |
+| Docker/Podman | Zugriff auf den Socket ist root-äquivalent |
+| Neustart-Jobs | `shutdown -r` |
+
+Wer nur überwachen will, schaltet die Fernaktionen ab. Der Agent läuft dann weiter als root, führt aber keine verändernden Aktionen aus:
+
+```ini
+# /etc/syschecker/agent.conf
+allowed_jobs = none                         # nur Überwachung
+# allowed_jobs = update_cache,upgrade       # nur Updates erlauben
+docker = false                              # Docker-Socket nicht anfassen
+```
+
+### Gelesen wird (nur lesend)
+
+| Bereich | Quelle |
+|---|---|
+| System | `/etc/os-release`, `/etc/machine-id`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mounts`, `/proc/uptime`, `/sys/class/dmi/id/{sys_vendor,product_name}`, `/boot` (Kernel-Dateinamen) |
+| Pakete | `dpkg-query`, `apt list --upgradable`, `apt-mark`, `/var/log/apt/history.log*`, `/var/log/installer/initial-status.gz` bzw. `rpm -qa`, `dnf check-update`, `dnf updateinfo` |
+| Konten | `/etc/passwd`, `/etc/group`, `/etc/shadow`, `/etc/sudoers`, `/etc/sudoers.d/*`, `~/.ssh/authorized_keys` aller Konten |
+| Dienste | `systemctl list-units`, `systemctl list-unit-files`, `systemctl --failed` |
+| Netzwerk | `ip -j addr/link/route`, ersatzweise `/proc/net/*`, `/sys/class/net/*`, `/etc/resolv.conf`, `/run/systemd/resolve/resolv.conf`, `/proc/<pid>/comm` |
+| Container | Docker-/Podman-API über `/var/run/docker.sock` bzw. `/run/podman/podman.sock` |
+
+### Was an den Server geht und was nicht
+
+| wird gesendet | wird **nicht** gesendet |
+|---|---|
+| Paketnamen und -versionen, verfügbare Updates | Dateiinhalte, Konfigurationsdateien |
+| Kontoname, UID, Gruppen, Shell, Home, Admin ja/nein | **Passwort-Hashes**: nur der Status *gesetzt / gesperrt / leer* |
+| SSH-Key-Typ, **SHA256-Fingerprint** und Kommentar | der öffentliche Schlüssel selbst |
+| Dienstnamen und Zustand | Logs, Prozessargumente |
+| IPs, MACs, Routen, DNS-Server, offene Ports mit Prozessnamen | Netzwerkverkehr |
+| Containername, Image, Status, Health, Compose-Projekt | **Umgebungsvariablen** und Volumes der Container (enthalten oft Passwörter) |
+| Hardware, Datenträger-Belegung, Kernel | |
+
+Hinweis: Der Kommentar eines SSH-Keys ist oft eine E-Mail-Adresse oder ein Gerätename.
+
+### Ausgeführt wird
+
+Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenketten-Kommandos):
+
+`dpkg-query`, `apt`, `apt-get`, `apt-mark`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `systemctl`, `systemd-detect-virt`, `ip`, `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
+
+### Was der Server auslösen kann (Jobs)
+
+| Job | Wirkung | Einschränkung |
+|---|---|---|
+| `refresh` | Inventar sofort senden | – |
+| `update_cache` | `apt-get update` / `dnf makecache` | – |
+| `upgrade`, `full_upgrade` | Updates einspielen (`dist-upgrade` / `distro-sync`) | Konfig-Dateien bleiben erhalten (`--force-confold`) |
+| `install`, `remove`, `autoremove` | Pakete aus den **konfigurierten Paketquellen** | Paketnamen werden auf Server **und** Agent gegen `^[A-Za-z0-9][A-Za-z0-9+._:~-]*(=…)?$` geprüft, damit sind keine Optionen und keine Shell-Zeichen möglich |
+| `reboot` | `shutdown -r +N` | – |
+| `container_start/stop/restart`, `image_prune` | Docker-API | Containername gegen striktes Muster geprüft |
+| `compose_update` | `docker compose pull && up -d` im Projektverzeichnis | Verzeichnis aus den Container-Labels; die setzt nur, wer ohnehin Docker-Rechte hat |
+
+**Nicht möglich:** beliebige Befehle, Dateien lesen oder schreiben, Pakete aus fremden Quellen, Konfiguration ändern, Benutzer anlegen.
+
+**Trotzdem mächtig:** Wer den Server kontrolliert, kann z. B. `openssh-server` entfernen, Hosts neu starten oder ein Paket aus deinen Quellen installieren, das einen Dienst öffnet. Neu installierte Hosts laden außerdem den Agent vom Server. Ein kompromittierter Server könnte dort also manipulierten Code ausliefern. Bestehende Agents aktualisieren sich **nicht** selbst.
+
+## 3. Firewall und Kommunikation
+
+**Grundsatz:** Agents verbinden sich zum Server, nie umgekehrt.
+
+```
+ Hosts (Agent) ──HTTPS 443──►  syschecker-Server  ◄──HTTPS 443── Admin-Browser
+                                   │
+                                   ├──► SMTP (587/465/25)  Mailserver
+                                   └──► HTTPS 443          hooks.slack.com
+```
+
+### Auf dem syschecker-Server: eingehend
+
+| Port | von | wofür | nötig? |
+|---|---|---|---|
+| **443/tcp** | allen Agents und Admins | Web-UI, API, Agent-Verbindungen (Caddy) | ja |
+| 80/tcp | Internet / LAN | Caddy: Let's-Encrypt-Validierung und Weiterleitung auf HTTPS | nur mit öffentlichem Zertifikat |
+| 8000/tcp | Installationsnetz | direktes HTTP für PXE/iPXE und Installer, die kein HTTPS können | nur für PXE/ISO-Installationen, sonst sperren |
+
+### Auf dem syschecker-Server: ausgehend
+
+| Ziel | Port | wofür |
+|---|---|---|
+| Mailserver | 587 (STARTTLS) / 465 (SSL) / 25 | E-Mail-Benachrichtigungen |
+| `hooks.slack.com` | 443 | Slack-Benachrichtigungen |
+| `acme-v02.api.letsencrypt.org` | 443 | Zertifikate (nur Caddy mit öffentlicher Domain) |
+| DNS | 53 | Namensauflösung |
+
+### Auf jedem überwachten Host
+
+| Richtung | Ziel | Port | wofür |
+|---|---|---|---|
+| ausgehend | syschecker-Server | 443 (bzw. 8000) | Agent. **Die einzige neue Verbindung.** |
+| ausgehend | Paketquellen (archive.ubuntu.com, security.ubuntu.com, deb.debian.org, Rocky-/Alma-Mirror oder eigener Mirror) | 80/443 | gab es schon vorher; der Agent löst `apt-get update` aus |
+| ausgehend | Container-Registries (registry-1.docker.io, ghcr.io, …) | 443 | nur mit Docker: der **Docker-Daemon** fragt alle 6 h nach neuen Image-Digests (`image_check_interval = 0` schaltet das ab) |
+| eingehend | – | – | **keine** |
+
+Proxy: Der Agent beachtet `HTTPS_PROXY`/`NO_PROXY`. Als systemd-Override setzen:
+
+```bash
+sudo systemctl edit syschecker-agent
+# [Service]
+# Environment=HTTPS_PROXY=http://proxy.lan:3128
+```
+
+### Während einer Zero-Touch-Installation
+
+| Wer | Ziel | Port | wofür |
+|---|---|---|---|
+| Installer | syschecker-Server | 8000 bzw. 443 | Konfiguration (Autoinstall/Preseed/Kickstart), `late.sh`, Agent |
+| Installer (Ubuntu PXE) | syschecker-Server | 8000 | ISO-Download (~3 GB) aus `/boot/` |
+| Installer | Paketquellen | 80/443 | Pakete (Debian, Rocky, Ubuntu-Updates) |
+| PXE-Client | DHCP/Proxy-DHCP | 67/udp, 4011/udp | Netzwerkboot |
+| PXE-Client | TFTP-Server | 69/udp | iPXE-Binary |
+| Proxmox-Host | syschecker-Server | 443 | cloud-init-Snippet laden |
+| Proxmox-Host | cloud-images.ubuntu.com | 443 | Cloud-Image (einmalig) |
+
+Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von releases.ubuntu.com, deb.debian.org, dl.rockylinux.org, repo.almalinux.org, dl.fedoraproject.org und github.com (iPXE-Quellcode).
+
+## 4. Geheimnisse und wo sie liegen
+
+| Geheimnis | Ort | Schutz |
+|---|---|---|
+| Agent-Token (pro Host) | Host: `/var/lib/syschecker/state.json` (0600) · Server: nur **SHA-256-Hash** | Host im UI löschen = Token ungültig |
+| Registrierungs-Token | Server-DB, `agent.conf` (0600), **in Installer-URLs, PXE-Konfiguration, Proxmox-Snippets** | gemeinsames Geheimnis, siehe Risiken |
+| API-Token (Admin-Rechte) | Server-DB, nur Admins sehen ihn | als Admin-Passwort behandeln |
+| Web-Passwörter | Server-DB, PBKDF2-SHA256 (200 000 Runden) | mind. 10 Zeichen |
+| Passwort-Hash im Profil | Server-DB, ausgeliefert in Autoinstall/Kickstart/Preseed/cloud-init | SHA-512-crypt; besser leer lassen und SSH-Keys verwenden |
+| SMTP-Passwort, Slack-Webhook | Server-DB im Klartext | DB-Datei und Backups schützen |
+| Session-Secret | Server-DB | signiert die Login-Cookies |
+
+**Die Datenbank (`/data/syschecker.db`) ist das wertvollste Ziel.** Neben den Geheimnissen enthält sie eine vollständige Landkarte deiner Infrastruktur: Konten, offene Ports, Versionen mit bekannten Lücken.
+
+## 5. Schutzmechanismen im Server
+
+- Jeder Host hat ein eigenes Token und sieht und beendet **nur seine eigenen** Jobs.
+- Rollen: Betrachter, Operator, Admin, serverseitig für Web und API geprüft. Tokens und Passwort-Hashes sehen nur Admins.
+- Sessions: signiertes Cookie, `HttpOnly`, `SameSite=Strict`, gebunden an eine Sitzungsgeneration. Passwortwechsel oder Deaktivierung beendet alle Sitzungen sofort.
+- CSRF: POST-Anfragen mit fremdem `Origin` werden abgelehnt.
+- Ausgaben werden HTML-escaped (Jinja-Autoescape). Daten von Agents (Hostnamen, Paketnamen) landen nie in JavaScript.
+- Audit-Log für Logins (auch fehlgeschlagene), Jobs, Profil- und Benutzeränderungen.
+- Provisionierungs-Endpunkte verlangen das Registrierungs-Token. Unbekannte MACs installieren per PXE standardmäßig **nicht** automatisch.
+
+## 6. Bekannte Risiken und Grenzen
+
+| Risiko | Bewertung | Gegenmaßnahme |
+|---|---|---|
+| **Übernahme des Servers oder eines Admin-/Operator-Kontos** | hoch: Pakete installieren/entfernen und Neustarts auf allen Hosts | Server isolieren, Web-UI nur über VPN/Management-Netz, wenige Operatoren/Admins, Audit-Log prüfen; `allowed_jobs` auf sensiblen Hosts |
+| **Registrierungs-Token bekannt** | mittel: Ein Angreifer kann Fantasie-Hosts anmelden und mit der (lokal lesbaren) Machine-ID eines echten Hosts dessen Identität übernehmen, also falsche Inventardaten senden und dessen Jobs abholen | Token nach größeren Rollouts rotieren (`SYSCHECKER_ENROLL_TOKEN` neu setzen); Provisionierung nur im vertrauenswürdigen Netz |
+| **HTTP statt HTTPS** (Port 8000, PXE) | mittel bis hoch im fremden Netz: Token und Agent-Code können mitgelesen bzw. ausgetauscht werden | Agents immer mit `https://` anbinden; Port 8000 nur im Installations-VLAN freigeben |
+| `curl … \| sh` | Vertrauen in Server und Transport | nur über HTTPS; alternativ Skript erst herunterladen und prüfen |
+| Kein Brute-Force-Schutz außer 1 s Verzögerung pro Fehlversuch | mittel bei Erreichbarkeit aus dem Internet | Web-UI nicht ins Internet stellen oder Rate-Limit/fail2ban am Reverse-Proxy |
+| Keine Zwei-Faktor-Anmeldung | mittel | vorgeschalteter SSO/VPN (z. B. Authelia, oauth2-proxy, WireGuard) |
+| Agent als root | inhärent | Code ist eine Datei ohne Abhängigkeiten und prüfbar; `allowed_jobs`, `docker = false` |
+| Docker-Daemon fragt Registries ab | gering: Metadaten-Anfragen, kein Pull | `image_check_interval = 0` |
+
+## 7. Empfehlungen (Reihenfolge = Priorität)
+
+1. **HTTPS überall**: Caddy aus `deploy/docker-compose.yml` nutzen, `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_SECURE_COOKIES=true`. Bei eigener CA den CA-Pfad in `agent.conf` als `ca_file` eintragen.
+2. **Port 8000 nur im Installationsnetz** freigeben bzw. ganz schließen, wenn du kein PXE/ISO nutzt.
+3. **Web-UI nicht öffentlich**, sondern nur über VPN oder Management-Netz erreichbar machen.
+4. **Wenige Admins und Operatoren**; alle anderen bekommen die Rolle Betrachter. Benachrichtigung „Konto erhält Admin-Rechte“ und „Neuer SSH-Key“ aktiv lassen.
+5. **Profile mit SSH-Keys statt Passwort.**
+6. **Registrierungs-Token rotieren**, wenn ISOs, Snippets oder PXE-Konfigurationen nicht mehr gebraucht werden oder in falsche Hände geraten sein könnten.
+7. **Datenbank-Backups verschlüsseln** (Volume `syschecker-data`).
+8. Auf besonders sensiblen Hosts `allowed_jobs = none` oder nur `update_cache,upgrade`.
+
+## 8. Mögliche Härtungen für spätere Versionen
+
+- Freigabe neuer bzw. neu registrierter Hosts durch einen Admin (gegen Missbrauch des Registrierungs-Tokens)
+- Einmal-Tokens pro Installation statt eines gemeinsamen Registrierungs-Tokens
+- Signierte Agent-Dateien (Prüfung gegen einen öffentlichen Schlüssel, bevor installiert wird)
+- Login-Sperre nach Fehlversuchen, TOTP-Zwei-Faktor
+- Eigene API-Tokens pro Benutzer mit Rolle und Ablaufdatum

@@ -1,6 +1,6 @@
 # Installation – Schritt für Schritt
 
-Diese Anleitung bringt dich von null zu einer ersten überwachten Maschine. Details zu allen Funktionen stehen in der [README](README.md).
+Diese Anleitung bringt dich von null zu einer ersten überwachten Maschine. Details zu allen Funktionen stehen in der [README](README.md). Bitte vorher kurz [docs/sicherheit.md](docs/sicherheit.md) lesen: Was der Agent darf, welche Firewall-Ports nötig sind und wohin kommuniziert wird.
 
 **Du brauchst:**
 - einen Linux-Server (oder eine VM) für syschecker, z. B. Ubuntu 24.04 mit Docker
