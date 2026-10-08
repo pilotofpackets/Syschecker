@@ -34,7 +34,7 @@
   </div>
   <table id="hosts">
     <thead><tr>
-      <th>Host</th><th>Status</th><th>OS</th><th>Kernel</th><th>Profil</th>
+      <th>Host</th><th>Status</th><th>Ping</th><th>OS</th><th>Kernel</th><th>Profil</th>
       <th class="num">Pakete</th><th class="num">Updates</th><th class="num">Sicherheit</th><th>Neustart</th>
       <th>Container</th><th>Abweichungen</th><th>Zuletzt gesehen</th>
     </tr></thead>
@@ -43,7 +43,8 @@
       <tr>
         <td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a><br><span class="muted mono">{{ h.primary_ip or '' }}</span>
           {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</td>
-        <td>{{ m.status(h) }}</td>
+        <td>{{ m.status(h) }}{% for r in h.offline_reasons %}<div class="muted" style="font-size:12px">{{ r }}</div>{% endfor %}</td>
+        <td>{{ m.ping(h) }}</td>
         <td>{{ h.os_pretty or '–' }}</td>
         <td class="mono">{{ h.kernel or '–' }}</td>
         <td>{% if h.profile %}<a href="/profiles/{{ h.profile }}">{{ h.profile }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
@@ -102,6 +103,12 @@
 </div>
 {% endif %}
 <script>
+// Übersicht alle 15 s aktualisieren, solange nicht gefiltert/getippt wird
+setInterval(function () {
+  var f = document.querySelector('input[type=search][oninput]');
+  if (!document.hidden && (!f || !f.value) && document.activeElement.tagName !== 'INPUT' &&
+      document.activeElement.tagName !== 'SELECT') { location.reload(); }
+}, 15000);
 function filterRows(q) {
   q = q.toLowerCase();
   document.querySelectorAll('#hosts tbody tr').forEach(function (tr) {

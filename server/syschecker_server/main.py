@@ -17,6 +17,7 @@ from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
 from .notify import Notifier
+from .pinger import Pinger
 from .security import hash_password, new_token
 
 log = logging.getLogger("syschecker")
@@ -94,17 +95,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     bootstrap(db, settings)
 
     notifier = Notifier(db, settings.offline_after)
+    pinger = Pinger(db, settings.ping_interval)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if settings.background_tasks:
-            notifier.start()
+            notifier.start(interval=min(30, max(5, settings.heartbeat_interval)))
+            pinger.start()
         yield
         notifier.stop()
+        pinger.stop()
 
     app = FastAPI(title="syschecker", version=__version__, docs_url="/api/docs", redoc_url=None, lifespan=lifespan)
     app.state.db = db
     app.state.notifier = notifier
+    app.state.pinger = pinger
     app.state.settings = settings
     app.state.session_secret = db.get_setting("session_secret")
     app.state.api_token = db.get_setting("api_token")

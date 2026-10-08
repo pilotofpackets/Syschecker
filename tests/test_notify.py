@@ -135,7 +135,7 @@ def test_offline_and_online_detection(app, client, channels):
     agent(app, creds["agent_token"]).get("/api/v1/agent/jobs")   # meldet sich wieder
     app.state.notifier.run_once()
     texts = "".join(m["data"] for m in smtp.mails)
-    assert texts.count("meldet sich seit") == 1 and "wieder erreichbar" in texts
+    assert texts.count("kein Lebenszeichen per HTTPS") == 1 and "wieder erreichbar" in texts
 
 
 def test_failed_delivery_is_retried_then_marked_failed(app, client):

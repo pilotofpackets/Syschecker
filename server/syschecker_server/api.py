@@ -75,12 +75,38 @@ def select_hosts(db: Database, target: str, profile: str | None = None) -> list[
     raise ValueError(f"Unbekannte Auswahl: {target}")
 
 
+def offline_reasons(host: dict, offline_after: int, now: float | None = None) -> list[str]:
+    """Gründe, warum ein Host als offline gilt (leer = online).
+
+    Offline, wenn seit `offline_after` Sekunden kein HTTPS-Lebenszeichen des Agents kam ODER der Host nicht
+    mehr auf Ping antwortet. Hosts, die noch nie auf Ping geantwortet haben (ICMP gesperrt), werden nur
+    am Lebenszeichen gemessen."""
+    now = now or time.time()
+    reasons = []
+    silent = now - (host.get("last_seen") or 0)
+    if silent > offline_after:
+        reasons.append(f"kein Lebenszeichen per HTTPS seit {_human(silent)}")
+    if host.get("ping_ok_at") and host.get("ping_checked_at") and \
+            host["ping_checked_at"] - host["ping_ok_at"] > offline_after:
+        reasons.append(f"keine Ping-Antwort seit {_human(now - host['ping_ok_at'])}")
+    return reasons
+
+
+def _human(seconds: float) -> str:
+    s = int(seconds)
+    if s < 120:
+        return f"{s} s"
+    if s < 7200:
+        return f"{s // 60} min"
+    if s < 172800:
+        return f"{s // 3600} h"
+    return f"{s // 86400} d"
+
+
 def host_status(host: dict, offline_after: int) -> str:
     if not host.get("last_report"):
         return "new"
-    if time.time() - (host.get("last_seen") or 0) > offline_after:
-        return "offline"
-    return "online"
+    return "offline" if offline_reasons(host, offline_after) else "online"
 
 
 # --------------------------------------------------------------------------
@@ -122,13 +148,16 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         request.app.state.notifier.report_events({**host, "hostname": report.get("hostname") or host["hostname"]},
                                                  changes["events"])
     pending = db.one("SELECT COUNT(*) AS n FROM jobs WHERE host_id = ? AND status = 'pending'", (host["id"],))["n"]
-    return {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval}
+    return {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval,
+            "heartbeat_interval": settings.heartbeat_interval}
 
 
 @router.get("/agent/jobs", tags=["agent"])
-def agent_jobs(host: dict = Depends(require_agent), db: Database = Depends(get_db)):
+def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Database = Depends(get_db)):
     db.touch_host(host["id"])
-    return {"jobs": db.claim_jobs(host["id"])}
+    settings = request.app.state.settings
+    return {"jobs": db.claim_jobs(host["id"]), "heartbeat_interval": settings.heartbeat_interval,
+            "report_interval": settings.report_interval}
 
 
 class JobResult(BaseModel):
@@ -165,6 +194,7 @@ def list_hosts(db: Database = Depends(get_db), settings=Depends(get_settings)):
     hosts = db.list_hosts()
     for h in hosts:
         h["status"] = host_status(h, settings.offline_after)
+        h["offline_reasons"] = offline_reasons(h, settings.offline_after) if h["status"] == "offline" else []
     return hosts
 
 

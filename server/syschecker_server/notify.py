@@ -181,14 +181,14 @@ class Notifier:
 
     def check_offline(self) -> None:
         """Erkennt Hosts, die offline gegangen bzw. wieder online sind."""
-        limit = now() - self.offline_after
-        for h in self.db.query("SELECT id, hostname, last_seen, offline_notified FROM hosts "
-                               "WHERE last_report IS NOT NULL"):
-            offline = (h["last_seen"] or 0) < limit
+        from .api import offline_reasons
+        for h in self.db.query("SELECT id, hostname, last_seen, offline_notified, ping_ok_at, ping_checked_at "
+                               "FROM hosts WHERE last_report IS NOT NULL"):
+            reasons = offline_reasons(h, self.offline_after)
+            offline = bool(reasons)
             if offline and not h["offline_notified"]:
                 self.db.execute("UPDATE hosts SET offline_notified = 1 WHERE id = ?", (h["id"],))
-                minutes = (now() - (h["last_seen"] or 0)) // 60
-                self.emit("offline", f"{h['hostname']}: meldet sich seit {minutes} min nicht", "", h)
+                self.emit("offline", f"{h['hostname']}: offline", "; ".join(reasons), h)
             elif not offline and h["offline_notified"]:
                 self.db.execute("UPDATE hosts SET offline_notified = 0 WHERE id = ?", (h["id"],))
                 self.emit("online", f"{h['hostname']}: wieder erreichbar", "", h)

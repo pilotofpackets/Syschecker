@@ -1,5 +1,9 @@
 {% macro status(h) -%}
-<span class="status-dot {{ h.status }}"></span>{{ {'online': 'online', 'offline': 'offline', 'new': 'neu'}[h.status] }}
+<span class="status-dot {{ h.status }}" title="{{ (h.offline_reasons or [])|join('; ') }}"></span>{{ {'online': 'online', 'offline': 'offline', 'new': 'neu'}[h.status] }}
+{%- endmacro %}
+
+{% macro ping(h) -%}
+{% if h.ping_ms is not none %}<span class="mono">{{ '%.1f'|format(h.ping_ms) }} ms</span>{% elif h.ping_ok_at %}<span class="badge crit">keine Antwort</span>{% elif h.ping_checked_at %}<span class="muted" title="Host hat noch nie auf Ping geantwortet (ICMP gesperrt?) – Status nur über HTTPS-Lebenszeichen">–</span>{% else %}<span class="muted">–</span>{% endif %}
 {%- endmacro %}
 
 {% macro severity(s) -%}

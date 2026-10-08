@@ -30,8 +30,8 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 | Fedora | dnf | Kickstart (ungetestet) | ✓ |
 
 ```
-┌──────────────┐  HTTPS: Inventar alle 15 min,      ┌───────────────────────────┐
-│ syschecker-  │  Jobs abholen jede Minute           │  syschecker-Server        │
+┌──────────────┐  HTTPS: Inventar alle 5 min,       ┌───────────────────────────┐
+│ syschecker-  │  Lebenszeichen/Jobs alle 10 s       │  syschecker-Server        │
 │ agent (root) │ ──────────────────────────────────► │  FastAPI + SQLite         │◄── Browser / API
 │ Python, ohne │ ◄────────────────────────────────── │  Web-UI, REST, Metriken   │
 │ Abhängigk.   │  Jobs (nur fest definierte Typen)   │  Provisionierung          │◄── Installer / PXE
@@ -176,8 +176,10 @@ Prometheus-Scrape-Config:
 | `SYSCHECKER_API_TOKEN` | generiert | Bearer-Token für die Admin-API |
 | `SYSCHECKER_DB` | `data/syschecker.db` | SQLite-Datenbank |
 | `SYSCHECKER_BOOT_DIR` | `data/boot` | Netboot-Dateien, ausgeliefert unter `/boot/` |
-| `SYSCHECKER_OFFLINE_AFTER` | `1800` | Sekunden ohne Meldung bis „offline“ |
-| `SYSCHECKER_REPORT_INTERVAL` | `900` | Meldeintervall der Agents |
+| `SYSCHECKER_OFFLINE_AFTER` | `30` | Sekunden ohne HTTPS-Lebenszeichen **oder** ohne Ping-Antwort bis „offline“ |
+| `SYSCHECKER_REPORT_INTERVAL` | `300` | vollständiges Inventar (Sekunden) |
+| `SYSCHECKER_HEARTBEAT_INTERVAL` | `10` | Lebenszeichen des Agents (Sekunden) |
+| `SYSCHECKER_PING_INTERVAL` | `10` | ICMP-Ping vom Server zu jedem Host (Sekunden) |
 | `SYSCHECKER_REQUIRE_HTTPS` | `true` | Web, API und Agent nur über HTTPS (HTTP → Weiterleitung bzw. 403) |
 | `SYSCHECKER_TLS_CERT` / `_KEY` | – | Zertifikat direkt im Server (ohne Reverse-Proxy) |
 | `SYSCHECKER_CA_FILE` | – | interne CA (PEM); wird neuen Maschinen eingebettet und unter `/ca.crt` angeboten |

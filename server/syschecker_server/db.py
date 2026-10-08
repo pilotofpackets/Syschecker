@@ -411,6 +411,9 @@ class Database:
         ("users", "mfa_email_code", "TEXT"),
         ("users", "mfa_email_expires", "INTEGER"),
         ("users", "mfa_attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "ping_ms", "REAL"),
+        ("hosts", "ping_ok_at", "INTEGER"),
+        ("hosts", "ping_checked_at", "INTEGER"),
         ("hosts", "fw_type", "TEXT"),
         ("hosts", "fw_active", "INTEGER"),
         ("hosts", "fw_default_in", "TEXT"),
@@ -492,7 +495,7 @@ class Database:
                           "pkg_manager, agent_version, primary_ip, uptime_seconds, reboot_required, package_count, "
                           "update_count, security_count, container_count, container_problems, container_updates, "
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
-                          "fw_rule_count, exposed_ports, "
+                          "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:

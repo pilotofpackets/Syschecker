@@ -1484,8 +1484,8 @@ def load_config(path: str) -> dict:
     cfg.setdefault("profile", "")
     cfg.setdefault("verify_tls", "true")
     cfg.setdefault("ca_file", "")
-    cfg.setdefault("report_interval", "900")
-    cfg.setdefault("job_poll_interval", "60")
+    cfg.setdefault("report_interval", "300")
+    cfg.setdefault("job_poll_interval", "10")
     cfg.setdefault("refresh_interval", "21600")
     cfg.setdefault("state_file", DEFAULT_STATE)
     cfg.setdefault("allowed_jobs", "all")
@@ -1688,7 +1688,10 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None) -> tupl
 
 def process_jobs(cfg: dict, state: dict, backend: PackageBackend) -> int:
     client = Client(cfg, state)
-    jobs = client.request("GET", "/api/v1/agent/jobs").get("jobs", [])
+    resp = client.request("GET", "/api/v1/agent/jobs")
+    if resp.get("heartbeat_interval"):
+        state["heartbeat_interval"] = int(resp["heartbeat_interval"])
+    jobs = resp.get("jobs", [])
     did_work = 0
     for job in jobs:
         log("Job %s: %s" % (job["id"], job["type"]))
@@ -1736,7 +1739,11 @@ def cmd_daemon(cfg, state):
                 last_report = now
                 if resp.get("report_interval"):
                     report_iv = int(resp["report_interval"])
+                if resp.get("heartbeat_interval"):
+                    poll_iv = max(5, int(resp["heartbeat_interval"]))
             process_jobs(cfg, state, backend)
+            if state.get("heartbeat_interval"):
+                poll_iv = max(5, int(state["heartbeat_interval"]))
         except ApiError as e:
             log("Serverfehler: %s" % e)
         except (urllib.error.URLError, OSError, ValueError) as e:

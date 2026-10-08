@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import __version__, drift, enrollment, installers, mfa, notify
-from .api import PROFILE_NAME_RE, host_status, select_hosts, validate_job
+from .api import PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
 from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
@@ -33,8 +33,10 @@ def _ago(ts: int | None) -> str:
     if not ts:
         return "nie"
     diff = int(time.time() - ts)
-    if diff < 60:
+    if diff < 5:
         return "gerade eben"
+    if diff < 60:
+        return f"vor {diff} s"
     if diff < 3600:
         return f"vor {diff // 60} min"
     if diff < 86400:
@@ -191,6 +193,7 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
     hosts = db.list_hosts()
     for h in hosts:
         h["status"] = host_status(h, settings.offline_after)
+        h["offline_reasons"] = offline_reasons(h, settings.offline_after) if h["status"] == "offline" else []
         h["issues"] = drift.host_issues(db, h, settings.offline_after, now)
         h["drift_count"] = sum(1 for i in h["issues"] if i["kind"] in drift.DRIFT_KINDS)
     stats = {
@@ -244,6 +247,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                 settings=Depends(get_settings)):
     host = _host(db, host_id)
     host["status"] = host_status(host, settings.offline_after)
+    host["offline_reasons"] = offline_reasons(host, settings.offline_after) if host["status"] == "offline" else []
     ctx: dict = {"host": host, "tab": tab, "q": q, "profiles": db.list_profiles()}
     ctx["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
     ctx["updates"] = db.query("SELECT * FROM updates WHERE host_id = ? ORDER BY security DESC, name", (host_id,))

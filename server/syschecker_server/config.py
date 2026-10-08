@@ -21,8 +21,12 @@ class Settings:
     agent_dir: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_AGENT_DIR", str(REPO_ROOT / "agent")))
     boot_dir: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_BOOT_DIR", "data/boot"))
     # Nach wie vielen Sekunden ohne Meldung gilt ein Host als offline.
-    offline_after: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_OFFLINE_AFTER", "1800")))
-    report_interval: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_REPORT_INTERVAL", "900")))
+    offline_after: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_OFFLINE_AFTER", "30")))
+    # Vollständiges Inventar (Sekunden)
+    report_interval: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_REPORT_INTERVAL", "300")))
+    # Lebenszeichen der Agents (Job-Abfrage) und ICMP-Ping vom Server (Sekunden)
+    heartbeat_interval: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_HEARTBEAT_INTERVAL", "10")))
+    ping_interval: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_PING_INTERVAL", "10")))
     # Hintergrund-Thread für Benachrichtigungen und Offline-Erkennung (in Tests aus)
     background_tasks: bool = True
     # HTTPS erzwingen: Web, API und Agent nur über HTTPS (Standard). Für lokale Tests abschaltbar.

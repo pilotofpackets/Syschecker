@@ -25,7 +25,7 @@ Stand: Version 0.3 (Agent 0.3.0). Die Angaben sind aus dem Quellcode abgeleitet:
 Beim ersten Start:
 1. **Registrierung** beim Server (`POST /api/v1/agent/enroll`) mit Machine-ID und Hostname. Der Server antwortet mit einem **eigenen Token für diesen Host**, gespeichert in `/var/lib/syschecker/state.json` (`0600`).
 2. `apt-get update` bzw. `dnf makecache` aktualisiert die Paketquellen, danach alle 6 h (`refresh_interval`). Das ist die einzige Änderung am System im Normalbetrieb.
-3. Inventar senden (alle 15 min) und jede Minute nach Jobs fragen.
+3. Inventar senden (alle 5 min) und alle 10 s ein Lebenszeichen schicken, das gleichzeitig nach Jobs fragt.
 
 **Deinstallation:**
 
@@ -142,7 +142,8 @@ Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenke
 | ausgehend | syschecker-Server | 443 (bzw. 8000) | Agent. **Die einzige neue Verbindung.** |
 | ausgehend | Paketquellen (archive.ubuntu.com, security.ubuntu.com, deb.debian.org, Rocky-/Alma-Mirror oder eigener Mirror) | 80/443 | gab es schon vorher; der Agent löst `apt-get update` aus |
 | ausgehend | Container-Registries (registry-1.docker.io, ghcr.io, …) | 443 | nur mit Docker: der **Docker-Daemon** fragt alle 6 h nach neuen Image-Digests (`image_check_interval = 0` schaltet das ab) |
-| eingehend | – | – | **keine** |
+| eingehend | syschecker-Server | ICMP Echo (Ping) | optional: Ping-Anzeige und Offline-Erkennung. Ohne ICMP zählt nur das HTTPS-Lebenszeichen |
+| eingehend | sonst | – | **keine** |
 
 Proxy: Der Agent beachtet `HTTPS_PROXY`/`NO_PROXY`. Als systemd-Override setzen:
 
