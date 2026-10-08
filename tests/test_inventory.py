@@ -160,3 +160,18 @@ def test_old_agent_without_inventory_still_works(app, client, web):
     for tab in ("software", "services", "accounts", "network"):
         assert web.get(f"/hosts/{creds['host_id']}?tab={tab}").status_code == 200
     assert web.get("/network").status_code == 200 and web.get("/accounts").status_code == 200
+
+
+def test_stats_dashboard(app, client, web):
+    for i, (ver, kernel) in enumerate((("24.04", "6.8.0-45-generic"), ("24.04", "6.8.0-48-generic"),
+                                       ("22.04", "5.15.0-122-generic"))):
+        creds = enroll(client, f"h{i}")
+        r = inv_report(f"h{i}", ip=f"10.0.0.{20 + i}")
+        r["os"]["version_id"] = ver
+        r["os"]["pretty_name"] = f"Ubuntu {ver} LTS"
+        r["kernel"]["release"] = kernel
+        agent(app, creds["agent_token"]).post("/api/v1/agent/report", json=r)
+    page = web.get("/dashboard").text
+    assert "verschiedene Kernel" in page and "Ubuntu 24.04 LTS" in page and "6.8.0-48-generic" in page
+    assert ">3</div><div class=\"label\">Hosts" in page.replace("\n", "").replace("  ", "")
+    assert "Software-Kategorien" in page and "Webserver / Proxy" in page

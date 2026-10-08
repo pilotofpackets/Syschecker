@@ -336,3 +336,84 @@ def service_detail(request: Request, name: str, user: str = Depends(require_web_
     if not rows:
         raise HTTPException(status_code=404, detail="Dienst nicht gefunden")
     return render(request, "service.html", name=name, rows=rows)
+
+
+# --------------------------------------------------------------------------
+# Dashboard
+# --------------------------------------------------------------------------
+
+def _dist(rows: list[dict], key: str, label=None, link=None, limit: int = 12) -> dict:
+    """Verteilung als sortierte Balkenliste; der Rest wird zu 'Weitere' zusammengefasst."""
+    counts = Counter((r.get(key) or "unbekannt") for r in rows)
+    items = counts.most_common()
+    head, tail = items[:limit], items[limit:]
+    out = [{"label": label(k) if label else k, "value": v, "link": link(k) if link else None} for k, v in head]
+    if tail:
+        out.append({"label": f"{len(tail)} weitere", "value": sum(v for _, v in tail), "link": None})
+    return {"items": out, "max": max([i["value"] for i in out] or [1]), "distinct": len(items)}
+
+
+@router.get("/dashboard", response_class=HTMLResponse)
+def dashboard_stats(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    from urllib.parse import quote
+
+    from .api import host_status
+    settings = request.app.state.settings
+    hosts = db.query("SELECT id, hostname, os_id, os_version, os_pretty, kernel, profile, pkg_manager, agent_version, "
+                     "facts_json, last_seen, last_report, ping_ok_at, ping_checked_at, update_count, security_count, "
+                     "reboot_required, container_count, fw_type, fw_active, admin_count FROM hosts")
+    for h in hosts:
+        h["status"] = host_status(h, settings.offline_after)
+        facts = json.loads(h.pop("facts_json") or "{}")
+        hw = facts.get("hardware") or {}
+        h["virt"] = (hw.get("virtualization") or "unbekannt").replace("none", "Bare Metal")
+        h["fw"] = ("keine" if h["fw_type"] == "none" else f"{h['fw_type']} {'aktiv' if h['fw_active'] else 'inaktiv'}") \
+            if h["fw_type"] else "unbekannt"
+        h["agent"] = h["agent_version"] or "unbekannt"
+        h["os"] = h["os_pretty"] or f"{h['os_id'] or '?'} {h['os_version'] or ''}"
+    status = Counter(h["status"] for h in hosts)
+    containers = db.query("SELECT image, state, problem FROM containers")
+    one = lambda sql, params=(): db.one(sql, params)["n"]
+    kpi = {
+        "hosts": len(hosts),
+        "online": status.get("online", 0), "offline": status.get("offline", 0), "new": status.get("new", 0),
+        "kernels": len({h["kernel"] for h in hosts if h["kernel"]}),
+        "os_versions": len({h["os"] for h in hosts}),
+        "packages": one("SELECT COUNT(DISTINCT name) AS n FROM packages"),
+        "package_installs": one("SELECT COUNT(*) AS n FROM packages"),
+        "containers": len(containers),
+        "containers_running": sum(1 for c in containers if c["state"] == "running"),
+        "images": len({c["image"] for c in containers if c["image"]}),
+        "security_hosts": sum(1 for h in hosts if h["security_count"]),
+        "update_hosts": sum(1 for h in hosts if h["update_count"]),
+        "reboot": sum(1 for h in hosts if h["reboot_required"]),
+        "below_min": one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits"),
+        "fw_missing": sum(1 for h in hosts if h["fw_type"] is not None and not h["fw_active"]),
+        "accounts": one("SELECT COUNT(DISTINCT name) AS n FROM host_users WHERE system = 0"),
+        "admins": one("SELECT COUNT(*) AS n FROM host_users WHERE admin = 1"),
+        "subnets": one("SELECT COUNT(DISTINCT network) AS n FROM ip_addresses WHERE virtual = 0 AND scope = 'global'"),
+        "ips": one("SELECT COUNT(*) AS n FROM ip_addresses WHERE virtual = 0 AND scope = 'global'"),
+        "profiles": len({h["profile"] for h in hosts if h["profile"]}),
+    }
+    q = lambda v: quote(str(v), safe="")
+    dists = [
+        ("Betriebssysteme", _dist(hosts, "os", link=lambda k: f"/search?q={q(k.split(' ')[0])}")),
+        ("Kernel", _dist(hosts, "kernel", link=lambda k: "/kernels")),
+        ("Profile", _dist([dict(h, profile=h["profile"] or "ohne Profil") for h in hosts], "profile",
+                          link=lambda k: f"/profiles/{q(k)}" if k != "ohne Profil" else None)),
+        ("Virtualisierung", _dist(hosts, "virt")),
+        ("Firewall", _dist(hosts, "fw", link=lambda k: "/network")),
+        ("Agent-Versionen", _dist(hosts, "agent")),
+        ("Container-Images", _dist(containers, "image", link=lambda k: f"/containers?q={q(k)}", limit=10)),
+    ]
+    pending = db.query("SELECT name, COUNT(DISTINCT host_id) AS n, MAX(security) AS sec FROM updates "
+                       "GROUP BY name ORDER BY sec DESC, n DESC, name LIMIT 10")
+    dists.append(("Häufigste ausstehende Updates", {
+        "items": [{"label": p["name"] + (" (Sicherheit)" if p["sec"] else ""), "value": p["n"],
+                   "link": f"/packages/{q(p['name'])}"} for p in pending],
+        "max": max([p["n"] for p in pending] or [1]), "distinct": len(pending), "unit": "Hosts"}))
+    sw = db.query("SELECT category, COUNT(DISTINCT host_id) AS n FROM host_software GROUP BY category ORDER BY n DESC")
+    dists.append(("Software-Kategorien (Hosts)", {
+        "items": [{"label": s["category"], "value": s["n"], "link": "/software"} for s in sw],
+        "max": max([s["n"] for s in sw] or [1]), "distinct": len(sw)}))
+    return render(request, "stats.html", kpi=kpi, dists=dists)

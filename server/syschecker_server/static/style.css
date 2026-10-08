@@ -68,3 +68,23 @@ dl.facts dt { color: var(--muted); } dl.facts dd { margin: 0; word-break: break-
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 details summary { cursor: pointer; color: var(--accent); }
 @media (max-width: 640px) { .cols { grid-template-columns: 1fr; } header nav a { padding: 8px 6px; } }
+
+/* Dashboard: Balkenlisten (eine Farbe, Länge = Anzahl) und Status-Leiste */
+.bars { display: flex; flex-direction: column; gap: 6px; }
+.bar-row { display: grid; grid-template-columns: minmax(120px, 38%) 1fr 48px; align-items: center; gap: 10px;
+  color: var(--text); text-decoration: none; padding: 3px 4px; border-radius: 4px; }
+.bar-row:hover { background: var(--code-bg); text-decoration: none; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.bar-track { display: block; height: 14px; }
+.bar-fill { display: block; height: 14px; min-width: 2px; background: var(--accent); border-radius: 0 4px 4px 0; }
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.statusbar { display: flex; gap: 2px; height: 16px; border-radius: 4px; overflow: hidden; background: var(--code-bg); }
+.statusbar .seg.ok { background: var(--ok); } .statusbar .seg.crit { background: var(--crit); } .statusbar .seg.warn { background: var(--warn); }
+.legend { display: flex; gap: 18px; margin-top: 8px; font-size: 13px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  header { gap: 8px; padding-bottom: 8px; }
+  header nav { flex-wrap: nowrap; overflow-x: auto; width: 100%; order: 3; -webkit-overflow-scrolling: touch; }
+  header nav a { white-space: nowrap; }
+  header form input[type=search] { width: 150px !important; }
+  .bar-row { grid-template-columns: minmax(90px, 40%) 1fr 36px; }
+}
