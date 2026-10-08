@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import categories, drift
+from . import categories, drift, minversions
 from .db import JOB_TYPES, Database
 from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
 from .security import hash_token, new_token
@@ -116,6 +116,7 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         raise HTTPException(status_code=422, detail="packages/updates müssen Listen sein")
     changes = db.store_report(host["id"], report)
     categories.recompute(db, host["id"])
+    minversions.notify_new(request.app.state.notifier, minversions.refresh_hits(db, host["id"]))
     if changes.get("events"):
         request.app.state.notifier.report_events({**host, "hostname": report.get("hostname") or host["hostname"]},
                                                  changes["events"])
@@ -305,6 +306,54 @@ def list_containers(problems_only: bool = False, updates_only: bool = False, db:
     if updates_only:
         sql += "AND (c.update_available = 1 OR c.recreate_needed = 1) "
     return db.query(sql + "ORDER BY h.hostname, c.name")
+
+
+class MinVersion(BaseModel):
+    package: str = Field(min_length=1, max_length=200)
+    min_version: str = Field(min_length=1, max_length=200)
+    os_filter: str = ""
+    reason: str = ""
+    severity: str = "critical"
+
+
+@router.get("/min-versions", tags=["admin"], dependencies=admin)
+def list_min_versions(db: Database = Depends(get_db)):
+    rules = db.query("SELECT * FROM min_versions ORDER BY package")
+    hits = minversions.violations(db)
+    for r in rules:
+        r["affected"] = [{"host_id": v["host_id"], "hostname": v["hostname"], "installed": v["installed"]}
+                         for v in hits if v["rule_id"] == r["id"]]
+    return rules
+
+
+@router.post("/min-versions", tags=["admin"])
+def add_min_version(req: MinVersion, request: Request, user: str = Depends(api_role("admin")),
+                    db: Database = Depends(get_db)):
+    rule_id = create_min_version(db, req.model_dump(), user)
+    minversions.notify_new(request.app.state.notifier, minversions.refresh_hits(db))
+    return {"id": rule_id, "affected": len(minversions.violations(db, rule_id=rule_id))}
+
+
+@router.delete("/min-versions/{rule_id}", tags=["admin"], dependencies=admin_only)
+def delete_min_version(rule_id: int, db: Database = Depends(get_db)):
+    db.execute("DELETE FROM min_versions WHERE id = ?", (rule_id,))
+    return {"ok": True}
+
+
+def create_min_version(db: Database, data: dict, user: str) -> int:
+    pkg = (data.get("package") or "").strip()
+    ver = (data.get("min_version") or "").strip()
+    if not PACKAGE_RE.match(pkg) or "=" in pkg:
+        raise HTTPException(status_code=400, detail="Ungültiger Paketname")
+    if not ver or any(ch.isspace() for ch in ver):
+        raise HTTPException(status_code=400, detail="Ungültige Version")
+    severity = data.get("severity") if data.get("severity") in ("critical", "warning") else "critical"
+    cur = db.execute("INSERT INTO min_versions(package, min_version, os_filter, reason, severity, created_by, "
+                     "created_at) VALUES(?, ?, ?, ?, ?, ?, strftime('%s','now'))",
+                     (pkg, ver, (data.get("os_filter") or "").strip().lower(), (data.get("reason") or "").strip(),
+                      severity, user))
+    db.audit(user, "min_version.create", f"{pkg} >= {ver} ({data.get('os_filter') or 'alle'})")
+    return int(cur.lastrowid)
 
 
 @router.get("/drift", tags=["admin"], dependencies=admin)

@@ -260,6 +260,25 @@ CREATE TABLE IF NOT EXISTS host_software (
     PRIMARY KEY (host_id, category, name, source)
 );
 
+CREATE TABLE IF NOT EXISTS min_versions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    package     TEXT NOT NULL,
+    min_version TEXT NOT NULL,
+    os_filter   TEXT NOT NULL DEFAULT '',   -- leer = alle; "ubuntu 24.04, debian 13"
+    reason      TEXT NOT NULL DEFAULT '',   -- z. B. CVE-Nummer oder Link
+    severity    TEXT NOT NULL DEFAULT 'critical',
+    created_by  TEXT,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_min_versions_pkg ON min_versions(package);
+
+CREATE TABLE IF NOT EXISTS min_version_hits (
+    host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    rule_id INTEGER NOT NULL REFERENCES min_versions(id) ON DELETE CASCADE,
+    since   INTEGER NOT NULL,
+    PRIMARY KEY (host_id, rule_id)
+);
+
 -- Vorab registrierte Maschinen (MAC -> Hostname/Profil) für Zero-Touch.
 CREATE TABLE IF NOT EXISTS machines (
     mac        TEXT PRIMARY KEY,

@@ -34,11 +34,12 @@ EVENTS = {
     "ssh_key": ("Neuer SSH-Key hinterlegt", True),
     "port_opened": ("Neuer offener Netzwerk-Port", False),
     "firewall": ("Firewall deaktiviert / Regeln geändert", True),
+    "min_version": ("Paket unter Mindestversion", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
             "new_host": "info", "admin_added": "critical", "user_change": "warning", "ssh_key": "warning",
-            "port_opened": "warning", "firewall": "critical"}
+            "port_opened": "warning", "firewall": "critical", "min_version": "critical"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

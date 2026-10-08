@@ -12,6 +12,7 @@
   <div class="tile {{ 'warn' if stats.reboot }}"><div class="num">{{ stats.reboot }}</div><div class="label">Neustart nötig</div></div>
   <div class="tile {{ 'warn' if stats.drift }}"><div class="num">{{ stats.drift }}</div><div class="label">weichen vom Profil ab</div></div>
   <div class="tile"><div class="num">{{ stats.pending_jobs }}</div><div class="label">offene Jobs</div></div>
+  <a class="tile {{ 'crit' if stats.below_min }}" href="/min-versions" style="color:inherit"><div class="num">{{ stats.below_min }}</div><div class="label">unter Mindestversion</div></a>
   {% if stats.containers %}
   <a class="tile" href="/containers" style="color:inherit"><div class="num">{{ stats.containers }}</div><div class="label">Container</div></a>
   <a class="tile {{ 'crit' if stats.container_problems }}" href="/containers?filter=problems" style="color:inherit"><div class="num">{{ stats.container_problems }}</div><div class="label">Container mit Problemen</div></a>

@@ -6,7 +6,7 @@ import fnmatch
 import re
 from collections import defaultdict
 
-from . import firewall, versions
+from . import firewall, minversions, versions
 from .db import Database
 
 # Abweichungen vom Profil (im Gegensatz zu Betriebszuständen wie Updates/Neustart)
@@ -183,6 +183,7 @@ def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[
             "WHERE a.host_id = ? AND a.virtual = 0 AND a.scope = 'global' GROUP BY a.address", (host["id"],)):
         issues.append({"kind": "duplicate_ip", "severity": "critical",
                        "message": f"IP-Adresse {d['address']} wird auch von {d['others']} verwendet"})
+    issues += minversions.host_issues(db, host)
     fw, exposure = firewall_state(db, host)
     if fw is not None:
         issues += firewall.issues(fw, exposure)

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from . import categories as cats
+from . import minversions
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -283,6 +284,48 @@ def search(request: Request, q: str = "", user: str = Depends(require_web_user),
         res["services"] = db.query("SELECT name, COUNT(*) AS hosts FROM services WHERE name LIKE ? "
                                    "GROUP BY name ORDER BY name LIMIT 50", (like,))
     return render(request, "search.html", q=q, res=res)
+
+
+@router.get("/min-versions", response_class=HTMLResponse)
+def min_versions(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    rules = db.query("SELECT * FROM min_versions ORDER BY package, os_filter")
+    hits = minversions.violations(db)
+    for r in rules:
+        r["affected"] = [v for v in hits if v["rule_id"] == r["id"]]
+    os_list = [f"{r['os_id']} {r['os_version']}" for r in db.query(
+        "SELECT DISTINCT os_id, os_version FROM hosts WHERE os_id IS NOT NULL ORDER BY os_id, os_version")]
+    return render(request, "min_versions.html", rules=rules, os_list=os_list)
+
+
+@router.post("/min-versions")
+def min_version_add(request: Request, package: str = Form(...), min_version: str = Form(...),
+                    os_filter: str = Form(""), reason: str = Form(""), severity: str = Form("critical"),
+                    user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    from .api import create_min_version
+    try:
+        rule_id = create_min_version(db, {"package": package, "min_version": min_version, "os_filter": os_filter,
+                                          "reason": reason, "severity": severity}, user)
+    except HTTPException as e:
+        return redirect("/min-versions", err=str(e.detail))
+    minversions.notify_new(request.app.state.notifier, minversions.refresh_hits(db))
+    n = len(minversions.violations(db, rule_id=rule_id))
+    return redirect("/min-versions", msg=f"Mindestversion angelegt – {n} Host(s) betroffen")
+
+
+@router.post("/min-versions/{rule_id}/delete")
+def min_version_delete(rule_id: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    db.execute("DELETE FROM min_versions WHERE id = ?", (rule_id,))
+    db.audit(user, "min_version.delete", str(rule_id))
+    return redirect("/min-versions", msg="Mindestversion gelöscht")
+
+
+@router.post("/min-versions/{rule_id}/upgrade")
+def min_version_upgrade(rule_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    hits = minversions.violations(db, rule_id=rule_id)
+    for v in hits:
+        db.create_job(v["host_id"], "upgrade", {"packages": [v["package"]]}, created_by=user)
+    db.audit(user, "min_version.upgrade", f"Regel {rule_id}: {len(hits)} Host(s)")
+    return redirect("/jobs", msg=f"{len(hits)} Update-Job(s) angelegt")
 
 
 @router.get("/services/{name}", response_class=HTMLResponse)
