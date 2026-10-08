@@ -7,11 +7,19 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **„Welche Version ist wo?“**: Paket-Matrix über alle Hosts, Kernel-Übersicht, Versions-Streuung innerhalb gleicher OS-Versionen
 - **Abweichungen (Drift)**: Hosts gegen ein Profil (Soll-Zustand) prüfen – fehlende/verbotene Pakete, Versionsvorgaben, OS-Version, Kernel-Muster
 - **Änderungshistorie**: was wann auf welchem Host installiert, entfernt oder aktualisiert wurde
-- **Aktionen per Job-Queue**: Updates (alle / nur Sicherheit), dist-upgrade, Pakete installieren/entfernen, autoremove, Neustart – einzeln oder als Massenaktion
-- **Zero-Touch**: Ubuntu-Autoinstall per USB/ISO und PXE, cloud-init für VMs (Proxmox), Einzeiler für bestehende Maschinen – der Agent registriert sich jeweils automatisch
+- **Docker/Podman**: Container mit Status, Health, Restarts und Compose-Projekt; welche Image-Version wo läuft; ob es neuere Images gibt; Pflicht-Container (z. B. „frigate muss laufen“)
+- **Aktionen per Job-Queue**: Updates (alle / nur Sicherheit), dist-upgrade, Pakete installieren/entfernen, autoremove, Neustart, Container starten/stoppen/neu starten, Compose-Projekt aktualisieren – einzeln oder als Massenaktion
+- **Zero-Touch**: USB/ISO und PXE für Ubuntu, Debian, Rocky, AlmaLinux und Fedora, cloud-init für VMs (Proxmox), Einzeiler für bestehende Maschinen. Der Agent registriert sich jeweils automatisch
+- **Benutzer & Rollen**: Betrachter, Operator, Admin, mit Audit-Log
+- **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen …
 - **Schnittstellen**: REST-API (`/api/docs`) und Prometheus-Metriken (`/api/v1/metrics`)
 
-Unterstützt: Ubuntu/Debian (apt) und RHEL/Rocky/Alma/Fedora (dnf/yum) für das Monitoring. Die Zero-Touch-Installation per Autoinstall ist Ubuntu-spezifisch; cloud-init funktioniert mit jedem Cloud-Image.
+| Distribution | Monitoring | Zero-Touch (ISO/PXE) | cloud-init (VM) |
+|---|---|---|---|
+| Ubuntu 22.04+ | apt | Autoinstall | ✓ |
+| Debian 12/13 | apt | Preseed | ✓ |
+| Rocky / AlmaLinux / RHEL 8–10 | dnf | Kickstart | ✓ |
+| Fedora | dnf | Kickstart (ungetestet) | ✓ |
 
 ```
 ┌──────────────┐  HTTPS: Inventar alle 15 min,      ┌───────────────────────────┐
@@ -58,7 +66,7 @@ Der Befehl installiert Python3 und curl (falls nötig), den Agent als systemd-Di
 
 | Weg | Wofür | Was passiert |
 |---|---|---|
-| **cloud-init (Proxmox)** | VMs | Template aus Ubuntu-Cloud-Image, Klone werden beim ersten Boot eingerichtet. Ohne Installer, fertig in ca. 1 Minute |
+| **cloud-init (Proxmox)** | VMs | Template aus einem Cloud-Image, Klone werden beim ersten Boot eingerichtet. Ohne Installer, fertig in ca. 1 Minute |
 | **USB-Stick / ISO** | einzelne physische Maschinen | Original-ISO mit zusätzlichem Booteintrag. Installiert ohne Rückfrage und schaltet sich danach aus |
 | **PXE (iPXE)** | viele physische Maschinen im LAN | Netzwerkboot. MAC-Adresse vorab einem Hostnamen und Profil zuordnen, Maschine einschalten, fertig |
 
@@ -77,6 +85,36 @@ OS:                ubuntu 24.04
 
 Hosts mit Profil werden laufend dagegen geprüft. Fehlende Pakete lassen sich in der UI direkt per Klick installieren, verbotene direkt entfernen.
 
+## Docker / Podman
+
+Der Agent erkennt `/var/run/docker.sock` bzw. `/run/podman/podman.sock` automatisch. Er braucht dafür keine Docker-CLI und keine Registry-Zugangsdaten. Das ist alles: Agent installieren, und die Container erscheinen unter **Container** und im Container-Tab des Hosts.
+
+- **Problem** = Container ist `unhealthy`, startet ständig neu oder hat sich mit einem Exit-Code ≠ 0 beendet. Einmal-Container mit Exit-Code 0 gelten nicht als Problem.
+- **Update verfügbar** = die Registry liefert für den Tag (z. B. `frigate:stable`) einen anderen Digest als das laufende Image. Der Docker-Daemon fragt das selbst ab, standardmäßig alle 6 h (`image_check_interval`).
+- **Neu erstellen** = das neuere Image ist schon gepullt, aber der Container läuft noch mit dem alten.
+- **Projekt aktualisieren** führt für Compose-Projekte `docker compose pull && docker compose up -d` im Projektverzeichnis aus.
+- **Pflicht-Container** im Profil (eine Zeile pro Name) erscheinen als Abweichung, wenn sie fehlen oder nicht laufen.
+
+## Benutzer & Rollen
+
+| Rolle | darf |
+|---|---|
+| Betrachter | alles ansehen (ohne Tokens und Passwort-Hashes) |
+| Operator | zusätzlich Jobs auslösen, Hosts Profilen zuordnen, PXE-Maschinen pflegen |
+| Admin | zusätzlich Profile, Benutzer, Benachrichtigungen, Tokens, Hosts löschen |
+
+Benutzer verwaltest du unter **Benutzer**. Dort steht auch das Audit-Log (Logins, Jobs, Profil- und Benutzeränderungen). Rollenwechsel, Deaktivierung und Passwortänderungen wirken sofort, auch auf bereits angemeldete Sitzungen. Der letzte aktive Admin lässt sich nicht herabstufen oder löschen.
+
+Passwort vergessen:
+
+```bash
+syschecker-server reset-password admin        # Docker: docker compose exec syschecker syschecker-server reset-password admin
+```
+
+## Benachrichtigungen
+
+Unter **Benachrichtigungen** (nur Admins) richtest du SMTP und/oder einen Slack-Incoming-Webhook ein und legst fest, welche Ereignisse gemeldet werden. Ereignisse eines Durchlaufs (alle 30 s) werden zu einer Nachricht gebündelt. Fehlgeschlagene Zustellungen werden bis zu 5-mal wiederholt und im Versandprotokoll angezeigt.
+
 ## Jobs
 
 Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehle sind bewusst nicht vorgesehen:
@@ -90,6 +128,9 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `install` / `remove` | `apt-get install/remove` | `dnf install/remove` |
 | `autoremove` | `apt-get autoremove --purge` | `dnf autoremove` |
 | `reboot` | `shutdown -r +N` | |
+| `container_start` / `_stop` / `_restart` | Docker-/Podman-API | |
+| `compose_update` | `docker compose pull && up -d` | |
+| `image_prune` | ungenutzte (dangling) Images entfernen | |
 
 Paketnamen werden auf Server und Agent gegen ein striktes Muster geprüft. Die Konfigurationsdateien bleiben bei Updates erhalten (`--force-confold`).
 
@@ -122,7 +163,7 @@ Prometheus-Scrape-Config:
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `SYSCHECKER_PUBLIC_URL` | aus Request | URL, unter der Agents und Installer den Server erreichen |
-| `SYSCHECKER_ADMIN_USER` / `_PASSWORD` | `admin` / generiert | Login der Web-UI. Ein generiertes Passwort steht im Log |
+| `SYSCHECKER_ADMIN_USER` / `_PASSWORD` | `admin` / generiert | Erster Admin, wird **nur beim ersten Start** angelegt. Ein generiertes Passwort steht im Log |
 | `SYSCHECKER_ENROLL_TOKEN` | generiert | Registrierungs-Token für Agents und Provisionierung |
 | `SYSCHECKER_API_TOKEN` | generiert | Bearer-Token für die Admin-API |
 | `SYSCHECKER_DB` | `data/syschecker.db` | SQLite-Datenbank |
@@ -136,7 +177,8 @@ Agent-Konfiguration: `/etc/syschecker/agent.conf` (siehe `agent/agent.conf.examp
 ## Sicherheit
 
 - Jeder Host bekommt ein eigenes Token. Der Server speichert davon nur den SHA-256-Hash. Ein Host sieht und beendet ausschließlich seine eigenen Jobs.
-- Die Admin-Session ist ein signiertes Cookie (HttpOnly, SameSite=Strict). Zusätzlich lehnt der Server POST-Anfragen von fremden Origins ab.
+- Die Session ist ein signiertes Cookie (HttpOnly, SameSite=Strict) und ist an eine Sitzungsgeneration des Benutzers gebunden. Zusätzlich lehnt der Server POST-Anfragen von fremden Origins ab.
+- Der API-Token hat Admin-Rechte. SMTP-Passwort und Slack-Webhook liegen in der Datenbank, sichere sie also wie ein Geheimnis.
 - Das **Registrierungs-Token** ist ein Gemeinschafts-Geheimnis. Es steckt in Installer-URLs, PXE-Konfiguration und Cloud-init-Snippets. Wer es kennt, kann Maschinen registrieren und die Provisionierungsdaten lesen (dazu gehört auch der Passwort-Hash aus dem Profil). Daher: Provisionierung nur im vertrauenswürdigen Netz betreiben, SSH-Keys statt Passwörtern verwenden, das Token bei Bedarf über `SYSCHECKER_ENROLL_TOKEN` rotieren.
 - Den Server im Produktivbetrieb hinter TLS betreiben (Caddy liegt bei). Bei einer eigenen CA trägst du sie im Agent unter `ca_file` ein.
 
@@ -153,7 +195,8 @@ Aufbau:
 
 ```
 agent/                      Agent (eine Datei, nur Standardbibliothek) + systemd-Unit
-server/syschecker_server/   FastAPI-Server: api.py, web.py, provisioning.py, drift.py, db.py
+server/syschecker_server/   FastAPI-Server: api.py, web.py, provisioning.py, installers.py,
+                            drift.py, notify.py, db.py
 tools/                      ISO-Builder, Netboot-Vorbereitung, Proxmox-Template, iPXE-Build
 deploy/                     Docker Compose, Caddy, systemd, dnsmasq
 docs/                       Zero-Touch, PXE, Proxmox
@@ -161,8 +204,7 @@ docs/                       Zero-Touch, PXE, Proxmox
 
 ## Roadmap-Ideen
 
-- Kickstart (RHEL/Rocky) und Preseed (Debian) als weitere Zero-Touch-Varianten
 - zypper (SUSE) und pacman (Arch) als Agent-Backends
-- Benachrichtigungen (E-Mail/Matrix/Slack) bei neuen Sicherheitsupdates oder Offline-Hosts
-- Mehrere Benutzer und Rollen
 - Geplante Wartungsfenster für Jobs
+- Eigene API-Tokens pro Benutzer (statt eines globalen Admin-Tokens)
+- Weitere Benachrichtigungskanäle (Matrix, Teams, Telegram)

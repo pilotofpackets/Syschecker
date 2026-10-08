@@ -14,3 +14,10 @@ report_interval = 900
 job_poll_interval = 60
 # Wie oft die Paketquellen aktualisiert werden (apt update / dnf makecache)
 refresh_interval = 21600
+
+# Docker/Podman-Überwachung: auto (Socket automatisch suchen) oder false
+docker = auto
+# Eigener Socket-Pfad, z. B. rootless Podman: /run/user/1000/podman/podman.sock
+docker_socket =
+# Wie oft (Sekunden) die Registry nach neueren Image-Versionen gefragt wird; 0 = nie
+image_check_interval = 21600

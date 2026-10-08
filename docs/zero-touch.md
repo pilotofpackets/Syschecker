@@ -1,5 +1,8 @@
 # Zero-Touch: welcher Weg wofür?
 
+Unterstützt: **Ubuntu** (Autoinstall), **Debian** (Preseed), **Rocky / AlmaLinux / RHEL / Fedora** (Kickstart).
+Die Distribution wählst du im Profil. Der passende Installer ergibt sich daraus automatisch.
+
 Alle drei Wege enden gleich: Die Maschine ist installiert, hat ihren Hostnamen, die Benutzer und SSH-Keys aus dem Profil, und der Agent hat sich beim Server gemeldet. Sie unterscheiden sich darin, **wie das Betriebssystem auf die Platte kommt**.
 
 ## Vergleich
@@ -40,7 +43,10 @@ Die Maschine bootet über das Netzwerk und holt sich iPXE, iPXE fragt dann den s
 
 ## Was im Installer passiert (ISO und PXE)
 
-1. Subiquity lädt `user-data` von `/provision/<token>/nocloud/<profil>/<mac>/`
+1. Der Installer lädt seine Konfiguration vom Server:
+   - Ubuntu (Subiquity): `/provision/<token>/nocloud/<profil>/<mac>/user-data`
+   - Debian (debian-installer): `/provision/<token>/preseed/<profil>/<mac>`
+   - Rocky/Alma/Fedora (Anaconda): `/provision/<token>/kickstart/<profil>/<mac>`
 2. Partitionieren, Basis installieren, Benutzer und SSH-Keys anlegen, Pakete aus dem Profil installieren
 3. *late-commands*: `late.sh` vom Server holen. Das Skript
    - ermittelt die MAC und erfragt den Hostnamen beim Server,
@@ -50,6 +56,12 @@ Die Maschine bootet über das Netzwerk und holt sich iPXE, iPXE fragt dann den s
 
 Die erzeugte Konfiguration lässt sich in der UI unter *Profile → Autoinstall-Vorschau* ansehen.
 
+## Hinweise je Distribution
+
+- **Debian**: Der debian-installer lädt die Preseed-Datei erst nach der Netzwerkkonfiguration per DHCP. Er kann keine SSH-Keys setzen, das übernimmt `late.sh`. Mit mehreren Festplatten im Profil `Ziel-Festplatte` setzen (z. B. `/dev/sda`), sonst fragt der Installer nach. HTTPS für die Provisionierung kann der Installer nur eingeschränkt, nutze im LAN daher HTTP.
+- **Rocky/Alma/RHEL/Fedora**: Die Installationsquelle ist standardmäßig der offizielle Mirror (Profilfeld `Mirror` für einen lokalen Spiegel). ISOs für USB baut `tools/build-autoinstall-iso.sh` mit dem offiziellen `mkksiso` (Paket `lorax`). SELinux bleibt aktiv, die Dateikontexte des Agents werden gesetzt.
+- **Rocky 10** setzt eine x86-64-v3-CPU voraus (ab ca. Intel Haswell / AMD Zen). Ältere Hardware braucht Rocky 9.
+
 ## Passwort oder SSH-Key?
 
-Ohne Passwort im Profil wird das Konto gesperrt, und der Login klappt nur per SSH-Key. Das ist die empfohlene Variante. Hinterlegst du ein Passwort, speichert der Server es als SHA-512-crypt-Hash. Der Hash ist über die Provisionierungs-URLs für jeden mit Registrierungs-Token lesbar.
+Ohne Passwort im Profil wird das Konto gesperrt, und der Login klappt nur per SSH-Key. `sudo` funktioniert dann ohne Passwort. Das ist die empfohlene Variante. Hinterlegst du ein Passwort, speichert der Server es als SHA-512-crypt-Hash. Der Hash ist über die Provisionierungs-URLs für jeden mit Registrierungs-Token lesbar.

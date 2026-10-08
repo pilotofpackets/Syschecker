@@ -5,13 +5,15 @@
 Auf dem syschecker-Server (bzw. im Docker-Volume, Pfad `SYSCHECKER_BOOT_DIR`):
 
 ```bash
-./tools/prepare-netboot.sh --release 24.04 --dir /var/lib/syschecker/boot
+./tools/prepare-netboot.sh --distro ubuntu    --release 24.04 --dir /var/lib/syschecker/boot
+./tools/prepare-netboot.sh --distro debian    --release 13    --dir /var/lib/syschecker/boot
+./tools/prepare-netboot.sh --distro rocky     --release 9     --dir /var/lib/syschecker/boot
 # Docker: --dir in ein gemountetes Verzeichnis legen oder ins Volume kopieren
 ```
 
-Das Skript lädt das aktuelle Ubuntu-Server-ISO, prüft die SHA256-Summe und legt `vmlinuz`, `initrd` und `live-server.iso` unter `boot/ubuntu-24.04/` ab. Der Server liefert sie unter `/boot/ubuntu-24.04/` aus. Im Profil steht das Netboot-Verzeichnis `ubuntu-24.04`, so ist es voreingestellt.
+Das Skript legt `vmlinuz` und `initrd` unter `boot/<distro>-<release>/` ab, bei Ubuntu zusätzlich das ISO. Der Server liefert sie unter `/boot/...` aus. Im Profil das passende Netboot-Verzeichnis eintragen (z. B. `debian-13`).
 
-> Der Installer lädt das ISO komplett in den RAM. Zielmaschinen brauchen daher **mindestens ca. 4 GB RAM**.
+> Ubuntu lädt das ISO komplett in den RAM, Zielmaschinen brauchen daher **mindestens ca. 4 GB RAM**. Debian und Rocky laden die Pakete direkt vom Mirror.
 
 ## 2. DHCP / TFTP
 
