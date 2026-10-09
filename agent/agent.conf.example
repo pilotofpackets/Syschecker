@@ -41,3 +41,11 @@ update_pubkey =
 # Befehle von Cronjobs aus der Weboberfläche ändern erlauben (Zeitplan ändern und
 # (de)aktivieren geht immer). Achtung: entspricht beliebigem Code als root.
 allow_cron_command_edit = false
+
+# TLS-Zertifikate: zusätzliche Dateien (Glob-Muster, kommagetrennt) zu den üblichen Orten
+# (Let's Encrypt, nginx, Apache, HAProxy, Postfix, Dovecot, /etc/pki, /etc/ssl)
+cert_paths =
+# Lokale Ports, an denen der Agent das ausgelieferte Zertifikat abfragt (nur wenn dort etwas lauscht)
+cert_ports = 443,465,636,993,995,5986,6443,8006,8443,9443
+# Wie oft (Sekunden) Zertifikate neu gesucht werden; 0 = gar nicht
+cert_check_interval = 3600

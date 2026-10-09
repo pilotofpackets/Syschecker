@@ -15,6 +15,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Konten**: alle Benutzerkonten jedes Hosts (auch Systemkonten) mit Admin-Rechten, Passwortstatus und SSH-Keys (Fingerprint), dazu „welcher Key ist wo hinterlegt“
 - **Netzwerk**: Netzwerkkarten, IPs, Subnetze, Routing, DNS, offene Ports; IP-Übersicht je Subnetz mit Erkennung doppelter IPs
 - **Dienste**: alle systemd-Dienste, abgeglichen mit vergleichbaren Hosts
+- **Zustand**: Festplatte fast voll (auch Inodes), fehlgeschlagene systemd-Dienste, ablaufende TLS-Zertifikate (in Dateien und an lokalen TLS-Ports gefunden), anhaltend knapper RAM oder hohe Last – mit einstellbaren Grenzwerten, Benachrichtigung und „ignorieren“ pro Host, siehe [docs/zustand.md](docs/zustand.md)
 - **Cronjobs & Timer**: alle crontabs (System, `/etc/cron.d`, Benutzer), `cron.daily`-Skripte und systemd-Timer – deaktivieren/aktivieren und Zeitplan ändern per Klick, neue Cronjobs als Änderung erfasst
 - **Globale Suche** nach Host, IP, MAC, Paket, Konto, Container oder Dienst
 - **Docker/Podman**: Container mit Status, Health, Restarts und Compose-Projekt; welche Image-Version wo läuft; ob es neuere Images gibt; Pflicht-Container (z. B. „frigate muss laufen“)

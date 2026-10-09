@@ -1,0 +1,70 @@
+{# Tab „Zustand“: Speicherplatz, Dienste, Zertifikate, Last/RAM; erwartet host, health_issues, health_cfg #}
+{% import "_macros.html" as m %}
+{% set c = health_cfg %}
+<div class="panel">
+  <h2 style="margin-top:0">Aktive Probleme</h2>
+  <table>
+    {% for i in health_issues %}
+    <tr style="{{ 'opacity:.55' if i.ignored }}"><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}
+        {% if i.ignored %}<span class="badge">ignoriert ({{ i.ignored_by }})</span>{% endif %}</td>
+      <td class="muted" style="white-space:nowrap">seit {{ i.since|ago }}</td>
+      <td style="width:1%">{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/health/ignore">
+        <input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="ignored" value="{{ '' if i.ignored else '1' }}">
+        <button class="small secondary" type="submit" title="{{ 'wieder melden' if i.ignored else 'auf diesem Host nicht mehr melden' }}">{{ 'beachten' if i.ignored else 'ignorieren' }}</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td class="muted">Keine – alles im grünen Bereich.</td></tr>{% endfor %}
+  </table>
+  <p class="muted" style="font-size:12px;margin-bottom:0">Grenzwerte: Platte ab {{ c.disk_warn }} % Warnung, ab {{ c.disk_crit }} % kritisch · Zertifikate {{ c.cert_warn }}/{{ c.cert_crit }} Tage vorher
+    {% if c.mem_warn %}· RAM ab {{ c.mem_warn }} %{% endif %}{% if c.load_warn %} · Last ab {{ c.load_warn }} je Kern{% endif %}
+    {% if can('admin') %}· <a href="/settings/health">ändern</a>{% endif %}</p>
+</div>
+
+<div class="cols">
+<div class="panel">
+  <h2 style="margin-top:0">Datenträger</h2>
+  <table>
+    <tr><th>Mount</th><th style="width:45%">Belegt</th><th class="num">Frei</th><th class="num">Inodes</th></tr>
+    {% for d in host.facts.disks or [] %}
+    {% set pct = (100 * d.used / (d.used + d.free))|round|int if (d.used + d.free) else 0 %}
+    {% set ipct = (100 * (d.inodes_total - d.inodes_free) / d.inodes_total)|round|int if d.inodes_total else none %}
+    <tr><td>{{ d.mount }}<div class="muted mono" style="font-size:11px">{{ d.device }} · {{ d.fstype }}</div></td>
+      <td><div class="statusbar" title="{{ pct }} %"><div class="seg {{ 'crit' if pct >= c.disk_crit else 'warn' if pct >= c.disk_warn else 'ok' }}" style="width:{{ pct }}%"></div></div>
+        <span class="muted" style="font-size:12px">{{ pct }} % von {{ d.total|bytes }}</span></td>
+      <td class="num">{{ d.free|bytes }}</td>
+      <td class="num">{% if ipct is not none %}<span class="badge {{ 'crit' if ipct >= c.inode_crit else 'warn' if ipct >= c.inode_warn else '' }}">{{ ipct }} %</span>{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Last &amp; Speicher</h2>
+  {% set r = host.facts.resources or {} %}
+  {% if r %}
+  <dl class="facts">
+    <dt>Last (1/5/15 min)</dt><dd>{{ (r.load or [])|join(' / ') or '–' }} <span class="muted">bei {{ r.cores }} Kernen</span></dd>
+    {% if r.mem_total_kb and r.mem_available_kb is not none %}
+    {% set mp = (100 * (1 - r.mem_available_kb / r.mem_total_kb))|round|int %}
+    <dt>Arbeitsspeicher</dt><dd><span class="badge {{ 'warn' if c.mem_warn and mp >= c.mem_warn else 'ok' }}">{{ mp }} %</span> belegt, {{ (r.mem_available_kb * 1024)|bytes }} von {{ (r.mem_total_kb * 1024)|bytes }} verfügbar</dd>
+    {% endif %}
+    <dt>Swap</dt><dd>{% if r.swap_total_kb %}{{ ((r.swap_total_kb - r.swap_free_kb) * 1024)|bytes }} von {{ (r.swap_total_kb * 1024)|bytes }} belegt{% else %}<span class="muted">keiner</span>{% endif %}</dd>
+  </dl>
+  {% else %}<p class="muted">Der Agent meldet diese Werte ab Version 0.8.</p>{% endif %}
+  <h2>Fehlgeschlagene Dienste</h2>
+  {% for u in host.facts.failed_units or [] %}<a class="badge crit" href="/services/{{ u|replace('.service', '') }}">{{ u }}</a> {% else %}<p class="muted">keine</p>{% endfor %}
+</div>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">TLS-Zertifikate</h2>
+  {% set certs = (host.facts.certs or [])|sort(attribute='not_after') %}
+  {% if certs %}
+  <table>
+    <tr><th>Gültig bis</th><th>Name</th><th>Weitere Namen</th><th>Aussteller</th><th>Fundort</th></tr>
+    {% for x in certs %}
+    {% set days = ((x.not_after - now_ts) / 86400)|round(0, 'floor')|int %}
+    <tr><td style="white-space:nowrap">{{ x.not_after|dt }}<br><span class="badge {{ 'crit' if days <= c.cert_crit else 'warn' if days <= c.cert_warn else 'ok' }}">{{ ('abgelaufen' if days < 0 else 'noch ' ~ days ~ ' Tage') }}</span></td>
+      <td>{{ x.subject or '–' }}</td><td class="mono" style="font-size:12px">{{ (x.names or [])[:6]|join(', ') }}{% if (x.names or [])|length > 6 %} …{% endif %}</td>
+      <td>{{ x.issuer }}{% if x.issuer == x.subject %} <span class="muted">(selbst signiert)</span>{% endif %}</td><td class="mono" style="font-size:12px">{{ x.source }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Keine gefunden. Der Agent durchsucht übliche Orte (Let's Encrypt, nginx, Apache, HAProxy, Postfix, Dovecot, /etc/pki, /etc/ssl) und fragt lokale TLS-Ports ab (443, 8443, 636, 993 …).
+    Weitere Pfade: <code>cert_paths</code> in <code>/etc/syschecker/agent.conf</code>.</p>{% endif %}
+</div>

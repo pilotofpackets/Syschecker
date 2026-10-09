@@ -39,12 +39,19 @@ EVENTS = {
     "vulnerability": ("Neue bekannte Sicherheitslücke (Distributionsmeldung)", True),
     "cron_added": ("Neuer Cronjob / systemd-Timer", False),
     "update_report": ("Update-Bericht (per Zeitplan)", True),
+    "disk_full": ("Festplatte fast voll", True),
+    "unit_failed": ("Dienst (systemd) fehlgeschlagen", True),
+    "cert_expiring": ("TLS-Zertifikat läuft ab", True),
+    "resources": ("Arbeitsspeicher knapp / hohe Last (anhaltend)", True),
+    "health_recovered": ("Zustandsproblem behoben", False),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
             "new_host": "info", "admin_added": "critical", "user_change": "warning", "ssh_key": "warning",
             "port_opened": "warning", "firewall": "critical", "min_version": "critical",
-            "account_locked": "warning", "vulnerability": "critical", "cron_added": "warning", "update_report": "info"}
+            "account_locked": "warning", "vulnerability": "critical", "cron_added": "warning", "update_report": "info",
+            "disk_full": "critical", "unit_failed": "critical", "cert_expiring": "warning", "resources": "warning",
+            "health_recovered": "ok"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

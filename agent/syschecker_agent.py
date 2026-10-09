@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.7.0"
+AGENT_VERSION = "0.8.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -775,9 +775,214 @@ def get_disks() -> list:
             usage = shutil.disk_usage(mnt)
         except OSError:
             continue
-        disks.append({"device": dev, "mount": mnt, "fstype": fstype,
-                      "total": usage.total, "used": usage.used, "free": usage.free})
+        disk = {"device": dev, "mount": mnt, "fstype": fstype,
+                "total": usage.total, "used": usage.used, "free": usage.free}
+        try:
+            st = os.statvfs(mnt)
+            if st.f_files:                    # btrfs/zfs melden 0 – dort gibt es keine feste Inode-Grenze
+                disk["inodes_total"], disk["inodes_free"] = st.f_files, st.f_ffree
+        except OSError:
+            pass
+        disks.append(disk)
     return disks
+
+
+def get_resources() -> dict:
+    mem = {}
+    for line in read_file("/proc/meminfo").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].rstrip(":") in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+            try:
+                mem[parts[0].rstrip(":")] = int(parts[1])
+            except ValueError:
+                pass
+    try:
+        load = [round(x, 2) for x in os.getloadavg()]
+    except OSError:
+        load = []
+    return {"load": load, "cores": os.cpu_count() or 1, "mem_total_kb": mem.get("MemTotal", 0),
+            "mem_available_kb": mem.get("MemAvailable"), "swap_total_kb": mem.get("SwapTotal", 0),
+            "swap_free_kb": mem.get("SwapFree", 0)}
+
+
+# -- TLS-Zertifikate ------------------------------------------------------------
+
+CERT_GLOBS = ["/etc/letsencrypt/live/*/cert.pem", "/etc/nginx/**/*.crt", "/etc/nginx/**/*.pem",
+              "/etc/apache2/**/*.crt", "/etc/apache2/**/*.pem", "/etc/httpd/**/*.crt", "/etc/httpd/**/*.pem",
+              "/etc/haproxy/**/*.pem", "/etc/haproxy/**/*.crt", "/etc/pki/tls/certs/*.crt", "/etc/ssl/*.crt",
+              "/etc/ssl/*.pem", "/etc/ssl/private/*.crt", "/etc/ssl/private/*.pem", "/etc/postfix/**/*.pem",
+              "/etc/postfix/**/*.crt", "/etc/dovecot/**/*.pem", "/etc/dovecot/**/*.crt", "/etc/pve/local/*.pem",
+              "/etc/syschecker/*.crt", "/etc/traefik/**/*.crt", "/etc/caddy/**/*.crt"]
+CERT_SKIP_RE = re.compile(r"(chain|ca-bundle|ca-certificates|dhparam|options-ssl|(^|[._-])ca([._-]|$)|\.key$)",
+                          re.IGNORECASE)
+CERT_PORTS = "443,465,636,993,995,5986,6443,8006,8443,9443"
+PEM_CERT_RE = re.compile(r"-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+?)-----END CERTIFICATE-----")
+
+
+def _der(data: bytes, pos: int):
+    """Ein DER-Element lesen: (tag, Beginn des Inhalts, Ende)."""
+    tag = data[pos]
+    length = data[pos + 1]
+    pos += 2
+    if length & 0x80:
+        n = length & 0x7F
+        if not 0 < n <= 4:
+            raise ValueError("DER-Länge")
+        length = int.from_bytes(data[pos:pos + n], "big")
+        pos += n
+    if pos + length > len(data):
+        raise ValueError("DER abgeschnitten")
+    return tag, pos, pos + length
+
+
+def _der_children(data: bytes, start: int, end: int) -> list:
+    out, pos = [], start
+    while pos < end:
+        el = _der(data, pos)
+        out.append(el)
+        pos = el[2]
+    return out
+
+
+def _der_time(data: bytes, el) -> int:
+    import calendar
+    raw = data[el[1]:el[2]].decode("ascii").rstrip("Z")
+    if el[0] == 0x17:                         # UTCTime JJMMTT…
+        year = int(raw[:2])
+        raw = ("19" if year >= 50 else "20") + raw
+    return calendar.timegm(time.strptime(raw[:14], "%Y%m%d%H%M%S"))
+
+
+def _der_name(data: bytes, el) -> str:
+    """Common Name, sonst Organisation."""
+    found = {}
+    for rdn in _der_children(data, el[1], el[2]):
+        for attr in _der_children(data, rdn[1], rdn[2]):
+            kids = _der_children(data, attr[1], attr[2])
+            if len(kids) == 2:
+                found.setdefault(data[kids[0][1]:kids[0][2]], data[kids[1][1]:kids[1][2]].decode("utf-8", "replace"))
+    return found.get(b"\x55\x04\x03") or found.get(b"\x55\x04\x0a") or ""
+
+
+def parse_x509(der: bytes) -> dict:
+    """Die nötigen Felder eines X.509-Zertifikats (DER) ohne externe Bibliothek."""
+    _, start, end = _der(der, 0)
+    _, ts, te = _der(der, start)              # tbsCertificate
+    kids = _der_children(der, ts, te)
+    i = 1 if kids[0][0] == 0xA0 else 0        # [0] Version
+    serial, issuer, validity, subject = kids[i], kids[i + 2], kids[i + 3], kids[i + 4]
+    times = _der_children(der, validity[1], validity[2])
+    cert = {"serial": der[serial[1]:serial[2]].hex(), "issuer": _der_name(der, issuer),
+            "subject": _der_name(der, subject), "not_before": _der_time(der, times[0]),
+            "not_after": _der_time(der, times[1]), "names": [], "ca": False}
+    bc_ca = cert_sign = False
+    for el in kids[i + 5:]:
+        if el[0] != 0xA3:                     # [3] Erweiterungen
+            continue
+        seq = _der(der, el[1])
+        for ext in _der_children(der, seq[1], seq[2]):
+            parts = _der_children(der, ext[1], ext[2])
+            oid, value = der[parts[0][1]:parts[0][2]], parts[-1]
+            if oid == b"\x55\x1d\x11":           # subjectAltName
+                inner = _der(der, value[1])
+                for gn in _der_children(der, inner[1], inner[2]):
+                    if gn[0] == 0x82:
+                        cert["names"].append(der[gn[1]:gn[2]].decode("ascii", "replace"))
+                    elif gn[0] == 0x87 and gn[2] - gn[1] in (4, 16):
+                        import ipaddress
+                        cert["names"].append(str(ipaddress.ip_address(der[gn[1]:gn[2]])))
+            elif oid == b"\x55\x1d\x13":         # basicConstraints
+                inner = _der(der, value[1])
+                bc = _der_children(der, inner[1], inner[2])
+                bc_ca = bool(bc and bc[0][0] == 0x01 and der[bc[0][1]] != 0)
+            elif oid == b"\x55\x1d\x0f":         # keyUsage: keyCertSign
+                bits = _der(der, value[1])
+                cert_sign = bits[2] - bits[1] >= 2 and bool(der[bits[1] + 1] & 0x04)
+    # Zertifizierungsstelle (wird nicht überwacht): darf Zertifikate signieren oder ist eine Zwischen-CA.
+    # Selbst signierte Serverzertifikate aus „openssl req -x509“ tragen zwar CA:TRUE, aber kein keyCertSign.
+    cert["ca"] = bc_ca and (cert_sign or cert["subject"] != cert["issuer"])
+    return cert
+
+
+def cert_files(extra: str = "") -> list:
+    import glob
+    patterns = CERT_GLOBS + [g.strip() for g in (extra or "").split(",") if g.strip()]
+    seen, out = set(), []
+    for pattern in patterns:
+        for path in sorted(glob.glob(pattern, recursive=True)):
+            real = os.path.realpath(path)
+            if real in seen or (CERT_SKIP_RE.search(os.path.basename(path)) and pattern in CERT_GLOBS) \
+                    or real.startswith("/etc/ssl/certs/") or not os.path.isfile(real):
+                continue
+            seen.add(real)
+            out.append(path)
+            if len(out) >= 300:
+                return out
+    return out
+
+
+def cert_from_file(path: str):
+    try:
+        if os.path.getsize(path) > 256 * 1024:
+            return None
+        with open(path, "r", errors="replace") as fh:
+            m = PEM_CERT_RE.search(fh.read())
+        return parse_x509(base64.b64decode("".join(m.group(1).split()))) if m else None
+    except (OSError, ValueError, IndexError, UnicodeError):
+        return None
+
+
+def cert_from_port(address: str, port: int, server_name: str, timeout: float = 3.0):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT) if hasattr(ssl, "PROTOCOL_TLS_CLIENT") \
+        else ssl.SSLContext(ssl.PROTOCOL_SSLv23)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    try:
+        with socket.create_connection((address, port), timeout=timeout) as sock:
+            with ctx.wrap_socket(sock, server_hostname=server_name or None) as tls:
+                der = tls.getpeercert(binary_form=True)
+        return parse_x509(der) if der else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def get_certs(config: dict = None, state: dict = None, listening: list = None) -> list:
+    """TLS-Zertifikate aus bekannten Verzeichnissen und von lokalen TLS-Ports (Ergebnis 1 h zwischengespeichert)."""
+    config = config or {}
+    cache = (state or {}).get("cert_cache") or {}
+    try:
+        interval = int(config.get("cert_check_interval", "3600"))
+    except ValueError:
+        interval = 3600
+    if interval <= 0:
+        return []
+    if cache.get("at", 0) > time.time() - interval and isinstance(cache.get("certs"), list):
+        return cache["certs"]
+    certs = []
+    for path in cert_files(config.get("cert_paths", "")):
+        c = cert_from_file(path)
+        if c and not c["ca"]:
+            c["source"] = path
+            certs.append(c)
+    try:
+        ports = {int(p) for p in str(config.get("cert_ports", CERT_PORTS)).split(",") if p.strip()}
+    except ValueError:
+        ports = set()
+    fqdn = socket.getfqdn()
+    done = set()
+    for lp in listening if listening is not None else get_listening_ports():
+        if lp.get("proto") != "tcp" or lp.get("port") not in ports or lp["port"] in done:
+            continue
+        addr = lp.get("address") or ""
+        target = "127.0.0.1" if addr in ("0.0.0.0", "*", "") else "::1" if addr == "::" else addr
+        c = cert_from_port(target, lp["port"], fqdn)
+        if c:
+            done.add(lp["port"])
+            c["source"] = "Port %d" % lp["port"] + (" (%s)" % lp["process"] if lp.get("process") else "")
+            certs.append(c)
+    if state is not None:
+        state["cert_cache"] = {"at": int(time.time()), "certs": certs}
+    return certs
 
 
 def get_failed_units() -> list:
@@ -894,6 +1099,8 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "cron_command_edit": str(config.get("allow_cron_command_edit", "false")).lower() in ("1", "true", "yes"),
         "users": get_users(),
         "failed_units": get_failed_units(),
+        "resources": get_resources(),
+        "certs": get_certs(config, state, (net or {}).get("listening")),
         "package_manager": backend.name,
         "packages": packages,
         "updates": updates,
@@ -2632,6 +2839,9 @@ def load_config(path: str) -> dict:
     cfg.setdefault("image_check_interval", "21600")
     cfg.setdefault("update_pubkey", "")
     cfg.setdefault("allow_cron_command_edit", "false")
+    cfg.setdefault("cert_paths", "")
+    cfg.setdefault("cert_ports", CERT_PORTS)
+    cfg.setdefault("cert_check_interval", "3600")
     cfg["server_url"] = cfg["server_url"].rstrip("/")
     return cfg
 

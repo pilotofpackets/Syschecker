@@ -164,6 +164,9 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
 def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[dict]:
     """Alle Auffälligkeiten eines Hosts (Profil-Drift + Betriebszustand)."""
     issues = profile_drift(db, host)
+    from .health import host_issues as health_issues
+    issues += [{"kind": i["kind"], "severity": i["severity"], "message": i["message"]}
+               for i in health_issues(db, host["id"])]
     if host.get("last_seen") and now - host["last_seen"] > offline_after:
         issues.append({"kind": "offline", "severity": "critical", "message": "Host meldet sich nicht"})
     if host.get("reboot_required"):

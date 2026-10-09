@@ -233,6 +233,9 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "reboot": sum(1 for h in hosts if h["reboot_required"]),
         "vulns": sum(1 for h in hosts if h["vuln_count"]),
         "drift": sum(1 for h in hosts if h["drift_count"]),
+        "health_hosts": sum(1 for h in hosts if h["health_crit"] or h["health_warn"]),
+        "health_crit": sum(h["health_crit"] or 0 for h in hosts),
+        "health_warn": sum(h["health_warn"] or 0 for h in hosts),
         "pending_jobs": db.one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')")["n"],
         "below_min": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits")["n"],
         "containers": sum(h["container_count"] or 0 for h in hosts),
@@ -302,6 +305,11 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                                      (host_id,))
     from .web_inventory import host_inventory_context  # spät importieren (zirkulärer Import)
     ctx.update(host_inventory_context(db, host, tab))
+    if tab == "health":
+        from . import health
+        ctx["health_issues"] = health.host_issues(db, host_id, include_ignored=True)
+        ctx["health_cfg"] = health.config(db)
+        ctx["now_ts"] = int(time.time())
     if tab == "cron":
         ctx["crons"] = db.query("SELECT * FROM host_cron WHERE host_id = ? ORDER BY kind, source, line", (host_id,))
     if tab == "vulns":

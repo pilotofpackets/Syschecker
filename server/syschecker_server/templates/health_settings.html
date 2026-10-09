@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Grenzwerte{% endblock %}
+{% block content %}
+<h1>Grenzwerte</h1>
+<p class="muted">Ab wann syschecker ein Zustandsproblem meldet. Benachrichtigt wird beim Auftreten und wenn es schlimmer wird (Warnung → kritisch) – welche Arten per E-Mail/Slack gehen, steht unter
+<a href="/settings">Benachrichtigungen</a>. Nach dem Speichern werden alle Hosts sofort neu bewertet (ohne Benachrichtigung).</p>
+<form method="post" action="/settings/health">
+<div class="panel">
+  <h2 style="margin-top:0">Speicherplatz</h2>
+  <div class="fields">
+    <label class="field">Warnung ab % belegt<input type="number" name="disk_warn" min="1" max="100" value="{{ cfg.disk_warn }}"></label>
+    <label class="field">Kritisch ab % belegt<input type="number" name="disk_crit" min="1" max="100" value="{{ cfg.disk_crit }}"></label>
+    <label class="field">Inodes: Warnung ab %<input type="number" name="inode_warn" min="1" max="100" value="{{ cfg.inode_warn }}"></label>
+    <label class="field">Inodes: kritisch ab %<input type="number" name="inode_crit" min="1" max="100" value="{{ cfg.inode_crit }}"></label>
+  </div>
+  <label class="field" style="margin-top:10px">Mounts nicht prüfen (Muster, kommagetrennt)<input name="ignore_mounts" value="{{ cfg.ignore_mounts }}" placeholder="/snap/*, /boot/efi"></label>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Dienste</h2>
+  <label><input type="checkbox" name="units" value="1" {{ 'checked' if cfg.units }}> Fehlgeschlagene systemd-Units melden (<code>systemctl --failed</code>) – auf allen Hosts, unabhängig vom Profil</label>
+  <label class="field" style="margin-top:10px">Units nicht melden (Muster, kommagetrennt)<input name="ignore_units" value="{{ cfg.ignore_units }}" placeholder="e2scrub_*, systemd-networkd-wait-online.service"></label>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">TLS-Zertifikate</h2>
+  <div class="fields">
+    <label class="field">Warnung … Tage vor Ablauf<input type="number" name="cert_warn" min="0" max="365" value="{{ cfg.cert_warn }}"></label>
+    <label class="field">Kritisch … Tage vor Ablauf<input type="number" name="cert_crit" min="0" max="365" value="{{ cfg.cert_crit }}"></label>
+  </div>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Arbeitsspeicher und Last</h2>
+  <div class="fields">
+    <label class="field">RAM: Warnung ab % belegt (0 = aus)<input type="number" name="mem_warn" min="0" max="100" value="{{ cfg.mem_warn }}"></label>
+    <label class="field">Last je CPU-Kern (5-min-Mittel, 0 = aus)<input type="number" name="load_warn" min="0" max="100" step="0.1" value="{{ cfg.load_warn }}"></label>
+    <label class="field">… erst melden nach Minuten<input type="number" name="sustain" min="0" max="1440" value="{{ cfg.sustain }}"></label>
+  </div>
+  <p class="muted" style="font-size:13px">RAM zählt wie <code>free</code> die Spalte „available“ – Cache gilt als frei. Kurze Spitzen lösen keine Meldung aus, nur Zustände, die länger als die angegebene Zeit bestehen.</p>
+</div>
+<button type="submit">Speichern</button>
+</form>
+
+<div class="panel" style="margin-top:20px">
+  <h2 style="margin-top:0">Pro Host ignoriert</h2>
+  <table>
+    <tr><th>Host</th><th>Problem</th><th>von</th><th></th></tr>
+    {% for i in ignores %}<tr><td><a href="/hosts/{{ i.host_id }}?tab=health">{{ i.hostname }}</a></td><td class="mono">{{ i.key }}</td><td>{{ i.created_by }} · {{ i.created_at|dt }}</td>
+      <td><form class="inline" method="post" action="/hosts/{{ i.host_id }}/health/ignore"><input type="hidden" name="key" value="{{ i.key }}"><button class="small secondary" type="submit">wieder melden</button></form></td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Nichts ignoriert.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Zustand{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Zustand</h1>
+  {% if can('admin') %}<a class="btn secondary" href="/settings/health">Grenzwerte</a>{% endif %}
+</div>
+<p class="muted">Speicherplatz, fehlgeschlagene Dienste, ablaufende TLS-Zertifikate sowie anhaltend knapper Arbeitsspeicher oder hohe Last – aus den Meldungen der Agents (alle 5 Minuten).
+Einzelne Probleme lassen sich am Host ignorieren.</p>
+<div class="tabs">
+  <a href="/health" class="{{ 'active' if not kind }}">Alle ({{ counts.values()|sum }})</a>
+  {% for k, label in KINDS.items() %}<a href="/health?kind={{ k }}" class="{{ 'active' if kind == k }}">{{ label }} ({{ counts[k] }})</a>{% endfor %}
+</div>
+<div class="panel">
+  <table>
+    <tr><th>Schwere</th><th>Host</th><th>Problem</th><th>seit</th></tr>
+    {% for r in rows %}
+    <tr><td style="width:110px">{{ m.severity(r.severity) }}</td><td><a href="/hosts/{{ r.host_id }}?tab=health">{{ r.hostname }}</a></td>
+      <td>{{ r.message }}</td><td class="muted" style="white-space:nowrap" title="{{ r.since|dt }}">{{ r.since|ago }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Keine Probleme.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

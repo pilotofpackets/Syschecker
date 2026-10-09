@@ -1,0 +1,224 @@
+"""Betriebszustand der Hosts: Speicherplatz, fehlgeschlagene Dienste, TLS-Zertifikate, Last und RAM.
+
+Bei jedem Report bewertet der Server die Werte des Agents gegen die Grenzwerte (Verwaltung → Grenzwerte) und
+merkt sich die aktiven Probleme in ``host_health``. Benachrichtigt wird beim Auftreten und wenn ein Problem
+schlimmer wird (Warnung → kritisch); Last und RAM erst, wenn der Zustand eine Weile anhält. Einzelne Probleme
+lassen sich pro Host ignorieren (z. B. ein bekannter, harmloser fehlgeschlagener Dienst).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import time
+
+from .db import Database, now
+
+DEFAULTS = {"disk_warn": 85, "disk_crit": 95, "inode_warn": 85, "inode_crit": 95, "cert_warn": 21, "cert_crit": 7,
+            "mem_warn": 90, "load_warn": 0.0, "sustain": 15, "units": True,
+            "ignore_units": "", "ignore_mounts": "/snap/*, /boot/efi"}
+KINDS = {"disk": "Speicherplatz", "unit": "Dienst", "cert": "Zertifikat", "resource": "Last/RAM"}
+EVENT = {"disk": "disk_full", "unit": "unit_failed", "cert": "cert_expiring", "resource": "resources"}
+SUSTAINED = ("resource",)
+RANK = {"warning": 1, "critical": 2}
+
+
+# --------------------------------------------------------------------------
+# Grenzwerte
+# --------------------------------------------------------------------------
+
+def config(db: Database) -> dict:
+    cfg = dict(DEFAULTS)
+    try:
+        cfg.update(json.loads(db.get_setting("health") or "{}"))
+    except ValueError:
+        pass
+    return cfg
+
+
+def save_config(db: Database, form: dict) -> dict:
+    def num(key, low, high, cast=int):
+        raw = str(form.get(key, "")).strip().replace(",", ".")
+        try:
+            return max(low, min(high, cast(raw))) if raw else DEFAULTS[key]
+        except ValueError:
+            raise ValueError(f"Ungültiger Wert für {key}: {raw}")
+    cfg = {"disk_warn": num("disk_warn", 1, 100), "disk_crit": num("disk_crit", 1, 100),
+           "inode_warn": num("inode_warn", 1, 100), "inode_crit": num("inode_crit", 1, 100),
+           "cert_warn": num("cert_warn", 0, 365), "cert_crit": num("cert_crit", 0, 365),
+           "mem_warn": num("mem_warn", 0, 100), "load_warn": num("load_warn", 0, 100, float),
+           "sustain": num("sustain", 0, 1440), "units": bool(form.get("units")),
+           "ignore_units": str(form.get("ignore_units") or "").strip()[:1000],
+           "ignore_mounts": str(form.get("ignore_mounts") or "").strip()[:1000]}
+    for a, b in (("disk_warn", "disk_crit"), ("inode_warn", "inode_crit")):
+        if cfg[a] > cfg[b]:
+            raise ValueError("Die Warnschwelle darf nicht über der kritischen Schwelle liegen")
+    if cfg["cert_crit"] > cfg["cert_warn"]:
+        raise ValueError("Zertifikate: „kritisch“ muss weniger Tage haben als „Warnung“")
+    db.set_setting("health", json.dumps(cfg))
+    return cfg
+
+
+def _patterns(text: str) -> list[str]:
+    return [p.strip() for p in (text or "").replace("\n", ",").split(",") if p.strip()]
+
+
+# --------------------------------------------------------------------------
+# Bewertung
+# --------------------------------------------------------------------------
+
+def _gib(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1024
+    return str(n)
+
+
+def days_left(not_after: float, at: float | None = None) -> float:
+    return (not_after - (at or time.time())) / 86400
+
+
+def evaluate(facts: dict, cfg: dict, at: float | None = None) -> list[dict]:
+    """Aktuelle Probleme aus den Fakten eines Reports: [{key, kind, severity, message}]."""
+    at = at or time.time()
+    out = []
+    mounts = _patterns(cfg["ignore_mounts"])
+    for d in facts.get("disks") or []:
+        if not isinstance(d, dict) or any(fnmatch.fnmatch(str(d.get("mount")), p) for p in mounts):
+            continue
+        used, free = d.get("used") or 0, d.get("free") or 0
+        if used + free > 0:
+            pct = 100 * used / (used + free)          # wie df: reservierte Blöcke zählen nicht als frei
+            sev = "critical" if pct >= cfg["disk_crit"] else "warning" if pct >= cfg["disk_warn"] else None
+            if sev:
+                out.append({"key": f"disk:{d['mount']}", "kind": "disk", "severity": sev,
+                            "message": f"{d['mount']} zu {pct:.0f} % voll (noch {_gib(free)} frei)"})
+        total, ifree = d.get("inodes_total") or 0, d.get("inodes_free")
+        if total and ifree is not None:
+            pct = 100 * (total - ifree) / total
+            sev = "critical" if pct >= cfg["inode_crit"] else "warning" if pct >= cfg["inode_warn"] else None
+            if sev:
+                out.append({"key": f"inode:{d['mount']}", "kind": "disk", "severity": sev,
+                            "message": f"{d['mount']}: {pct:.0f} % der Inodes belegt (viele kleine Dateien)"})
+    if cfg["units"]:
+        ignore = _patterns(cfg["ignore_units"])
+        for unit in facts.get("failed_units") or []:
+            unit = str(unit)
+            if not any(fnmatch.fnmatch(unit, p) for p in ignore):
+                out.append({"key": f"unit:{unit}", "kind": "unit", "severity": "critical",
+                            "message": f"Dienst {unit} ist fehlgeschlagen"})
+    certs: dict = {}                          # gleiches Zertifikat in Datei und an Port = ein Problem
+    for c in facts.get("certs") or []:
+        if isinstance(c, dict) and c.get("not_after"):
+            certs.setdefault(c.get("serial") or c.get("source"), []).append(c)
+    for ident, group in certs.items():
+        c = group[0]
+        left = days_left(c["not_after"], at)
+        sev = "critical" if left <= cfg["cert_crit"] else "warning" if left <= cfg["cert_warn"] else None
+        if not sev:
+            continue
+        name = c.get("subject") or ", ".join((c.get("names") or [])[:2]) or "?"
+        when = time.strftime("%d.%m.%Y", time.localtime(c["not_after"]))
+        msg = (f"Zertifikat {name} ist seit {int(-left) + 1} Tag(en) abgelaufen" if left < 0 else
+               f"Zertifikat {name} läuft in {int(left)} Tag(en) ab ({when})")
+        out.append({"key": f"cert:{ident}", "kind": "cert", "severity": sev,
+                    "message": f"{msg} – {', '.join(str(g.get('source')) for g in group)}"})
+    res = facts.get("resources") or {}
+    if cfg["mem_warn"] and res.get("mem_total_kb") and res.get("mem_available_kb") is not None:
+        pct = 100 * (1 - res["mem_available_kb"] / res["mem_total_kb"])
+        if pct >= cfg["mem_warn"]:
+            out.append({"key": "mem", "kind": "resource", "severity": "warning",
+                        "message": f"Arbeitsspeicher zu {pct:.0f} % belegt "
+                                   f"(noch {_gib(res['mem_available_kb'] * 1024)} verfügbar)"})
+    load = res.get("load") or []
+    if cfg["load_warn"] and len(load) >= 2 and res.get("cores"):
+        per_core = load[1] / res["cores"]
+        if per_core >= cfg["load_warn"]:
+            out.append({"key": "load", "kind": "resource", "severity": "warning",
+                        "message": f"Hohe Last: {load[1]:.1f} (5 min) bei {res['cores']} Kernen"})
+    return out
+
+
+def update(db: Database, host: dict, facts: dict, notifier=None, at: float | None = None) -> list[dict]:
+    """Probleme eines Hosts abgleichen, Benachrichtigungen auslösen; gibt die aktiven Probleme zurück."""
+    cfg = config(db)
+    ts = int(at or now())
+    current = {i["key"]: i for i in evaluate(facts, cfg, at)}
+    ignored = {r["key"] for r in db.query("SELECT key FROM health_ignores WHERE host_id = ?", (host["id"],))}
+    old = {r["key"]: r for r in db.query("SELECT * FROM host_health WHERE host_id = ?", (host["id"],))}
+    name = host.get("hostname") or host["id"]
+    for key, row in old.items():
+        if key not in current:
+            db.execute("DELETE FROM host_health WHERE host_id = ? AND key = ?", (host["id"], key))
+            if row["notified"] and notifier and key not in ignored:
+                notifier.emit("health_recovered", f"{name}: behoben – {row['message']}", "", host)
+    for key, issue in current.items():
+        row = old.get(key)
+        since = row["since"] if row else ts
+        notified = row["notified"] if row else 0
+        due = issue["kind"] not in SUSTAINED or ts - since >= cfg["sustain"] * 60
+        if key not in ignored and due and RANK[issue["severity"]] > notified:
+            if notifier:
+                notifier.emit(EVENT[issue["kind"]], f"{name}: {issue['message']}",
+                              "kritisch" if issue["severity"] == "critical" else "Warnung", host)
+            notified = RANK[issue["severity"]]
+        elif RANK[issue["severity"]] < notified:
+            notified = RANK[issue["severity"]]     # wieder schlimmer werden löst erneut aus
+        db.execute("INSERT INTO host_health(host_id, key, kind, severity, message, since, notified, updated_at) "
+                   "VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(host_id, key) DO UPDATE SET "
+                   "severity = excluded.severity, message = excluded.message, notified = excluded.notified, "
+                   "updated_at = excluded.updated_at",
+                   (host["id"], key, issue["kind"], issue["severity"], issue["message"], since, notified, ts))
+    recount(db, host["id"])
+    return list(current.values())
+
+
+def recount(db: Database, host_id: str) -> None:
+    row = db.one("SELECT SUM(severity = 'critical') AS crit, SUM(severity = 'warning') AS warn FROM host_health h "
+                 "WHERE host_id = ? AND NOT EXISTS (SELECT 1 FROM health_ignores i WHERE i.host_id = h.host_id "
+                 "AND i.key = h.key)", (host_id,))
+    db.execute("UPDATE hosts SET health_crit = ?, health_warn = ? WHERE id = ?",
+               (row["crit"] or 0, row["warn"] or 0, host_id))
+
+
+def reevaluate_all(db: Database) -> None:
+    """Nach geänderten Grenzwerten: alle Hosts mit ihren letzten Fakten neu bewerten (ohne Benachrichtigung)."""
+    for h in db.query("SELECT id, hostname, facts_json FROM hosts WHERE last_report IS NOT NULL"):
+        facts = json.loads(h["facts_json"] or "{}")
+        update(db, {"id": h["id"], "hostname": h["hostname"]}, facts)
+
+
+# --------------------------------------------------------------------------
+# Abfragen
+# --------------------------------------------------------------------------
+
+def host_issues(db: Database, host_id: str, include_ignored: bool = False) -> list[dict]:
+    rows = db.query("SELECT h.*, i.created_by AS ignored_by FROM host_health h LEFT JOIN health_ignores i "
+                    "ON i.host_id = h.host_id AND i.key = h.key WHERE h.host_id = ? "
+                    "ORDER BY h.severity = 'critical' DESC, h.kind, h.key", (host_id,))
+    return [dict(r, ignored=r["ignored_by"] is not None) for r in rows if include_ignored or r["ignored_by"] is None]
+
+
+def fleet_issues(db: Database) -> list[dict]:
+    return db.query("SELECT h.*, o.hostname FROM host_health h JOIN hosts o ON o.id = h.host_id "
+                    "WHERE NOT EXISTS (SELECT 1 FROM health_ignores i WHERE i.host_id = h.host_id AND i.key = h.key) "
+                    "ORDER BY h.severity = 'critical' DESC, h.since, o.hostname COLLATE NOCASE")
+
+
+def fleet_certs(db: Database) -> list[dict]:
+    out = []
+    for h in db.query("SELECT id, hostname, facts_json FROM hosts"):
+        for c in (json.loads(h["facts_json"] or "{}").get("certs") or []):
+            if isinstance(c, dict) and c.get("not_after"):
+                out.append(dict(c, host_id=h["id"], hostname=h["hostname"], days=days_left(c["not_after"])))
+    return sorted(out, key=lambda c: c["not_after"])
+
+
+def set_ignored(db: Database, host_id: str, key: str, ignored: bool, user: str) -> None:
+    if ignored:
+        db.execute("INSERT OR IGNORE INTO health_ignores(host_id, key, created_by, created_at) VALUES(?, ?, ?, ?)",
+                   (host_id, key, user, now()))
+    else:
+        db.execute("DELETE FROM health_ignores WHERE host_id = ? AND key = ?", (host_id, key))
+    recount(db, host_id)

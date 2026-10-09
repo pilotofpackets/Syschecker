@@ -45,6 +45,7 @@ Proxy: Für osv.dev und Slack beachtet der Server `HTTPS_PROXY`/`NO_PROXY`. Prox
 | ausgehend | **syschecker-Server** | **443/tcp** | Lebenszeichen/Jobs alle 10 s, Inventar alle 5 min, Agent-Updates. **Die einzige neue Verbindung.** |
 | ausgehend | Paketquellen (archive/security.ubuntu.com, deb.debian.org, Rocky-/Alma-/SUSE-/Arch-Mirror oder eigener Mirror) | 80/443 | gab es schon vorher; der Agent löst `apt-get update` usw. aus |
 | ausgehend | Container-Registries (registry-1.docker.io, ghcr.io, …) | 443 | nur mit Docker: der **Docker-Daemon** prüft alle 6 h auf neue Images (`image_check_interval = 0` schaltet ab) |
+| lokal | eigene TLS-Ports (443, 8443, 636, 993 …) | – | stündlich ein TLS-Handshake über die eigene Adresse, um das ausgelieferte Zertifikat zu lesen (nur Ports, an denen etwas lauscht; abschaltbar mit `cert_ports =`) |
 | eingehend | syschecker-Server | ICMP Echo | optional, für Ping/Offline-Erkennung |
 | eingehend | sonst | – | **nichts** |
 

@@ -29,6 +29,7 @@
   <div class="tile {{ 'crit' if stats.security }}"><div class="num">{{ stats.security }}</div><div class="label">mit Sicherheitsupdates</div></div>
   <div class="tile {{ 'warn' if stats.reboot }}"><div class="num">{{ stats.reboot }}</div><div class="label">Neustart nötig</div></div>
   <a class="tile {{ 'crit' if stats.vulns }}" href="/vulns" style="text-decoration:none;color:inherit"><div class="num">{{ stats.vulns }}</div><div class="label">mit bekannten Lücken</div></a>
+  <a class="tile {{ 'crit' if stats.health_crit else 'warn' if stats.health_warn }}" href="/health" style="color:inherit"><div class="num">{{ stats.health_hosts }}</div><div class="label">mit Zustandsproblemen{% if stats.health_crit %} ({{ stats.health_crit }} kritisch){% endif %}</div></a>
   <div class="tile {{ 'warn' if stats.drift }}"><div class="num">{{ stats.drift }}</div><div class="label">weichen vom Profil ab</div></div>
   <div class="tile"><div class="num">{{ stats.pending_jobs }}</div><div class="label">offene Jobs</div></div>
   <a class="tile {{ 'crit' if stats.below_min }}" href="/min-versions" style="color:inherit"><div class="num">{{ stats.below_min }}</div><div class="label">unter Mindestversion</div></a>
@@ -55,7 +56,7 @@
     <thead><tr>
       <th>Host</th><th>Status</th><th>Ping</th><th>OS</th><th>Kernel</th><th>Profil</th>
       <th class="num">Pakete</th><th class="num">Updates</th><th class="num">Sicherheit</th><th>Neustart</th>
-      <th>Container</th><th>Abweichungen</th><th>Zuletzt gesehen</th>
+      <th>Container</th><th>Zustand</th><th>Abweichungen</th><th>Zuletzt gesehen</th>
     </tr></thead>
     <tbody>
     {% for h in hosts %}
@@ -75,6 +76,7 @@
           {% if h.container_problems %}<span class="badge crit">{{ h.container_problems }}</span>{% endif %}
           {% if h.container_updates %}<span class="badge warn">{{ h.container_updates }} ↑</span>{% endif %}
           {% else %}<span class="muted">–</span>{% endif %}</td>
+        <td>{% if h.health_crit or h.health_warn %}<a href="/hosts/{{ h.id }}?tab=health">{% if h.health_crit %}<span class="badge crit">{{ h.health_crit }}</span>{% endif %}{% if h.health_warn %} <span class="badge warn">{{ h.health_warn }}</span>{% endif %}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{% if h.drift_count %}<a href="/hosts/{{ h.id }}?tab=drift"><span class="badge crit">{{ h.drift_count }}</span></a>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td title="{{ h.last_seen|dt }}">{{ h.last_seen|ago }}</td>
       </tr>

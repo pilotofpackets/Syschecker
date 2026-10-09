@@ -369,6 +369,26 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     last_ip     TEXT
 );
 
+-- Betriebszustand: aktive Probleme (Speicherplatz, Dienste, Zertifikate, Last/RAM) je Host
+CREATE TABLE IF NOT EXISTS host_health (
+    host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    key        TEXT NOT NULL,              -- disk:/var, inode:/var, unit:nginx.service, cert:<serial>, mem, load
+    kind       TEXT NOT NULL,              -- disk | unit | cert | resource
+    severity   TEXT NOT NULL,
+    message    TEXT NOT NULL,
+    since      INTEGER NOT NULL,
+    notified   INTEGER NOT NULL DEFAULT 0, -- 0 = nein, 1 = als Warnung, 2 = als kritisch gemeldet
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (host_id, key)
+);
+CREATE TABLE IF NOT EXISTS health_ignores (
+    host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    key        TEXT NOT NULL,
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (host_id, key)
+);
+
 -- Cronjobs, Skripte in cron.daily usw. und systemd-Timer je Host
 CREATE TABLE IF NOT EXISTS host_cron (
     host_id  TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
@@ -624,6 +644,8 @@ class Database:
         ("users", "locked_until", "INTEGER"),
         ("jobs", "pre_snapshot", "TEXT NOT NULL DEFAULT ''"),   # Proxmox-Snapshot vor Updates: pending|ok:…|reused:…|failed:…
         ("jobs", "pre_snapshot_at", "INTEGER"),
+        ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]
 
     def _migrate(self) -> None:
@@ -750,7 +772,7 @@ class Database:
                           "update_count, security_count, container_count, container_problems, container_updates, "
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
                           "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
-                          "update_lock, update_lock_reason, autoupdate_tool, autoupdate_enabled, "
+                          "health_crit, health_warn, update_lock, update_lock_reason, autoupdate_tool, autoupdate_enabled, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
@@ -779,7 +801,7 @@ class Database:
 
         facts = {k: report.get(k) for k in (
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
-            "held_packages", "boot_time", "collected_at", "agent_update_key")}
+            "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs")}
         facts["os"] = os_info
         net = report.get("net") if isinstance(report.get("net"), dict) else None
         if net:

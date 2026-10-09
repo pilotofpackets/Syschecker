@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Zertifikate{% endblock %}
+{% block content %}
+<h1>TLS-Zertifikate</h1>
+<p class="muted">Alle Zertifikate, die die Agents auf ihren Hosts finden – in Dateien (Let's Encrypt, nginx, Apache, HAProxy, Postfix, Dovecot, /etc/pki, /etc/ssl, eigene Pfade)
+und an lokalen TLS-Ports. Zuerst die, die am frühesten ablaufen. Zertifizierungsstellen (CA) werden nicht aufgeführt. Warnung {{ cfg.cert_warn }} Tage, kritisch {{ cfg.cert_crit }} Tage vor Ablauf.</p>
+<form method="get" class="form-row"><label>Suche<input name="q" value="{{ q }}" placeholder="Name, Host, Aussteller"></label><button class="secondary" type="submit">Filtern</button></form>
+<div class="panel">
+  <table>
+    <tr><th>Gültig bis</th><th>Host</th><th>Name</th><th>Weitere Namen</th><th>Aussteller</th><th>Fundort</th></tr>
+    {% for c in certs %}
+    {% set days = c.days|round(0, 'floor')|int %}
+    <tr><td style="white-space:nowrap">{{ c.not_after|dt }}<br><span class="badge {{ 'crit' if days <= cfg.cert_crit else 'warn' if days <= cfg.cert_warn else 'ok' }}">{{ 'abgelaufen' if days < 0 else 'noch ' ~ days ~ ' Tage' }}</span></td>
+      <td><a href="/hosts/{{ c.host_id }}?tab=health">{{ c.hostname }}</a></td><td>{{ c.subject or '–' }}</td>
+      <td class="mono" style="font-size:12px">{{ (c.names or [])[:6]|join(', ') }}{% if (c.names or [])|length > 6 %} …{% endif %}</td>
+      <td>{{ c.issuer }}{% if c.issuer == c.subject %} <span class="muted">(selbst signiert)</span>{% endif %}</td>
+      <td class="mono" style="font-size:12px">{{ c.source }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Keine Zertifikate gefunden{{ ' für „' ~ q ~ '“' if q }}.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}
