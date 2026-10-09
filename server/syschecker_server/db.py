@@ -314,6 +314,20 @@ CREATE TABLE IF NOT EXISTS host_plans (
 );
 CREATE INDEX IF NOT EXISTS idx_host_plans_host ON host_plans(host_id);
 
+-- Registrierungen, die auf Freigabe durch einen Admin warten (nur bei aktivierter Host-Freigabe)
+CREATE TABLE IF NOT EXISTS pending_hosts (
+    id               TEXT PRIMARY KEY,
+    machine_id       TEXT NOT NULL,
+    hostname         TEXT NOT NULL,
+    token_hash       TEXT NOT NULL UNIQUE,
+    profile          TEXT,
+    existing_host_id TEXT,                  -- gesetzt = bekannter Host meldet sich neu an
+    remote_addr      TEXT,
+    info_json        TEXT NOT NULL DEFAULT '{}',
+    first_seen       INTEGER NOT NULL,
+    last_seen        INTEGER NOT NULL
+);
+
 -- Zeitpläne: legen zu festen Zeiten Jobs an (z. B. Sicherheitsupdates jede Nacht 03:00)
 CREATE TABLE IF NOT EXISTS schedules (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -532,6 +546,58 @@ class Database:
                      "VALUES(?, ?, ?, ?, ?, ?, ?)",
                      (host_id, machine_id, hostname, token_hash, profile or None, now(), now()))
         return host_id
+
+    # -- Freigabe neuer Hosts ----------------------------------------------
+
+    def add_pending(self, machine_id: str, hostname: str, token_hash: str, profile: str | None,
+                    remote_addr: str = "") -> dict:
+        existing = self.one("SELECT id FROM hosts WHERE machine_id = ?", (machine_id,))
+        self.execute("DELETE FROM pending_hosts WHERE machine_id = ?", (machine_id,))
+        pid = existing["id"] if existing else str(uuid.uuid4())
+        self.execute("INSERT INTO pending_hosts(id, machine_id, hostname, token_hash, profile, existing_host_id, "
+                     "remote_addr, first_seen, last_seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (pid, machine_id, hostname, token_hash, profile, existing["id"] if existing else None,
+                      remote_addr, now(), now()))
+        return {"id": pid, "existing": bool(existing)}
+
+    def pending_by_token(self, token_hash: str) -> dict | None:
+        return self.one("SELECT * FROM pending_hosts WHERE token_hash = ?", (token_hash,))
+
+    def touch_pending(self, pid: str, info: dict | None = None) -> None:
+        if info is None:
+            self.execute("UPDATE pending_hosts SET last_seen = ? WHERE id = ?", (now(), pid))
+        else:
+            self.execute("UPDATE pending_hosts SET last_seen = ?, info_json = ? WHERE id = ?",
+                         (now(), json.dumps(info), pid))
+
+    def list_pending(self) -> list[dict]:
+        rows = self.query("SELECT * FROM pending_hosts ORDER BY first_seen DESC")
+        for r in rows:
+            r["info"] = json.loads(r.pop("info_json") or "{}")
+        return rows
+
+    def approve_pending(self, pid: str) -> str | None:
+        """Übernimmt eine Registrierung in die Hostliste. Bekannte Hosts bekommen nur das neue Token."""
+        p = self.one("SELECT * FROM pending_hosts WHERE id = ?", (pid,))
+        if not p:
+            return None
+        with self.tx() as c:
+            if p["existing_host_id"] and c.execute("SELECT 1 FROM hosts WHERE id = ?",
+                                                   (p["existing_host_id"],)).fetchone():
+                c.execute("UPDATE hosts SET token_hash = ?, hostname = ?, profile = COALESCE(?, profile), "
+                          "last_seen = ? WHERE id = ?",
+                          (p["token_hash"], p["hostname"], p["profile"], now(), p["existing_host_id"]))
+                host_id = p["existing_host_id"]
+            else:
+                host_id = p["id"]
+                c.execute("INSERT INTO hosts(id, machine_id, hostname, token_hash, profile, first_seen, last_seen) "
+                          "VALUES(?, ?, ?, ?, ?, ?, ?)", (host_id, p["machine_id"], p["hostname"], p["token_hash"],
+                                                          p["profile"], p["first_seen"], now()))
+            c.execute("DELETE FROM pending_hosts WHERE id = ?", (pid,))
+        return host_id
+
+    def reject_pending(self, pid: str) -> bool:
+        return self.execute("DELETE FROM pending_hosts WHERE id = ?", (pid,)).rowcount > 0
 
     def host_by_token(self, token_hash: str) -> dict | None:
         return self.one("SELECT * FROM hosts WHERE token_hash = ?", (token_hash,))

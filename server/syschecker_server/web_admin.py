@@ -1,4 +1,4 @@
-"""Web-Oberfläche: Verwaltung (Backups)."""
+"""Web-Oberfläche: Verwaltung (Backups, Freigabe neuer Hosts)."""
 
 from __future__ import annotations
 
@@ -68,3 +68,29 @@ def backup_delete(name: str, user: str = Depends(web_role("admin")), db: Databas
     path.unlink()
     db.audit(user, "backup.delete", name)
     return redirect("/settings/backup", msg=f"{name} gelöscht")
+
+
+# --------------------------------------------------------------------------
+# Freigabe neuer Hosts
+# --------------------------------------------------------------------------
+
+@router.post("/provisioning/approval")
+def approval_setting(enabled: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    db.set_setting("host_approval", "1" if enabled else "0")
+    db.audit(user, "host_approval", "an" if enabled else "aus")
+    return redirect("/provisioning", msg="Freigabe neuer Hosts " + ("eingeschaltet" if enabled else "ausgeschaltet"))
+
+
+@router.post("/pending/{pid}/{action}")
+def pending_action(pid: str, action: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    p = next((x for x in db.list_pending() if x["id"] == pid), None)
+    if not p or action not in ("approve", "reject"):
+        raise HTTPException(status_code=404)
+    if action == "approve":
+        host_id = db.approve_pending(pid)
+        db.create_job(host_id, "refresh", {}, created_by=user)    # Inventar sofort statt erst in 5 min
+        db.audit(user, "host.approve", p["hostname"])
+        return redirect(f"/hosts/{host_id}", msg=f"{p['hostname']} freigegeben – Inventar folgt in wenigen Sekunden")
+    db.reject_pending(pid)
+    db.audit(user, "host.reject", p["hostname"])
+    return redirect("/", msg=f"Registrierung von {p['hostname']} abgelehnt")

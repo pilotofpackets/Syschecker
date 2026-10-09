@@ -116,6 +116,10 @@ Menü **Zeitpläne**:
 
 Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 
+## Freigabe neuer Hosts
+
+Unter **Provisionierung → Freigabe neuer Hosts einschalten** (Admin): Hosts, die sich mit dem globalen Registrierungs-Token anmelden, erscheinen zunächst nur oben auf der Hosts-Seite unter „warten auf Freigabe“ – mit Hostname, IP, MAC, System und Absender-IP. Bis zur Freigabe speichert der Server kein Inventar und liefert keine Jobs aus. Meldet sich ein **bekannter** Host neu an (gleiche Machine-ID, z. B. nach Neuinstallation), muss das ebenfalls bestätigt werden. Bauplan- und Einmal-Tokens gelten als freigegeben, weil sie bewusst erzeugt wurden.
+
 ## Backup
 
 Menü **Backup** (Admin): tägliches Backup (Standard 02:30, 14 Tage Aufbewahrung, die letzten drei bleiben immer), „Jetzt sichern“, Download. Gesichert werden Datenbank und Signaturschlüssel als `.tar.gz` (0600) unter `SYSCHECKER_BACKUP_DIR` (Standard: `backups/` neben der Datenbank, im Docker-Volume `/data/backups`). Am besten zusätzlich auf ein anderes System kopieren.

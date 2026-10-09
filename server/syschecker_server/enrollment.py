@@ -16,6 +16,11 @@ def global_enroll_enabled(db: Database) -> bool:
     return (db.get_setting("global_enroll_enabled") or "1") == "1"
 
 
+def approval_required(db: Database) -> bool:
+    """Neue Hosts (globales Token) erst nach Freigabe durch einen Admin aufnehmen."""
+    return db.get_setting("host_approval") == "1"
+
+
 def is_global(db: Database, token: str) -> bool:
     expected = db.get_setting("enroll_token") or ""
     return bool(token) and hmac.compare_digest(token, expected)

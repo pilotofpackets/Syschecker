@@ -175,6 +175,17 @@ def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(ge
     wanted = token_profile or req.profile
     profile = wanted if wanted and db.get_profile(wanted) else None
     token = new_token()
+    if not plan_row and enrollment.approval_required(db) and enrollment.is_global(db, req.enroll_token):
+        # Freigabe aktiv: per globalem Token registrierte Hosts (auch bekannte!) warten auf einen Admin.
+        # Bauplan- und Einmal-Tokens hat ein Operator bewusst erzeugt – die gelten als freigegeben.
+        pending = db.add_pending(req.machine_id, req.hostname, hash_token(token), profile,
+                                 request.client.host if request.client else "")
+        request.app.state.notifier.emit(
+            "new_host", f"Host wartet auf Freigabe: {req.hostname}",
+            "erneute Registrierung eines bekannten Hosts" if pending["existing"] else f"Profil: {profile or '–'}",
+            {"id": pending["id"], "hostname": req.hostname})
+        db.audit("agent", "host.pending", req.hostname)
+        return {"host_id": pending["id"], "agent_token": token, "pending": True}
     is_new = db.one("SELECT id FROM hosts WHERE machine_id = ?", (req.machine_id,)) is None
     host_id = db.enroll_host(req.machine_id, req.hostname, hash_token(token), profile)
     if plan_row:
@@ -190,6 +201,17 @@ def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(ge
 @router.post("/agent/report", tags=["agent"])
 def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dict = Depends(require_agent),
                  db: Database = Depends(get_db), settings=Depends(get_settings)):
+    if host.get("pending"):
+        # bis zur Freigabe nur Eckdaten für die Entscheidung speichern, kein Inventar
+        net = [n for n in report.get("network") or [] if isinstance(n, dict)]
+        db.touch_pending(host["id"], {
+            "os": str((report.get("os") or {}).get("pretty_name") or "")[:100],
+            "kernel": str((report.get("kernel") or {}).get("release") or "")[:100],
+            "ips": [str(n.get("address"))[:50] for n in net if n.get("family") == "inet"][:5],
+            "macs": sorted({str(n.get("mac"))[:20] for n in net if n.get("mac")})[:5],
+            "agent_version": str(report.get("agent_version") or "")[:20]})
+        return {"ok": True, "pending": True, "report_interval": settings.report_interval,
+                "heartbeat_interval": settings.heartbeat_interval}
     if not isinstance(report.get("packages", []), list) or not isinstance(report.get("updates", []), list):
         raise HTTPException(status_code=422, detail="packages/updates müssen Listen sein")
     changes = db.store_report(host["id"], report)
@@ -212,14 +234,21 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
 @router.get("/agent/ping", tags=["agent"])
 def agent_ping(host: dict = Depends(require_agent), db: Database = Depends(get_db)):
     """Verbindungstest des Agents (z. B. nach einer Netzwerkänderung); zählt als Lebenszeichen."""
+    if host.get("pending"):
+        db.touch_pending(host["id"])
+        return {"ok": True, "pending": True}
     db.touch_host(host["id"])
     return {"ok": True}
 
 
 @router.get("/agent/jobs", tags=["agent"])
 def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Database = Depends(get_db)):
-    db.touch_host(host["id"])
     settings = request.app.state.settings
+    if host.get("pending"):
+        db.touch_pending(host["id"])
+        return {"jobs": [], "pending": True, "heartbeat_interval": settings.heartbeat_interval,
+                "report_interval": settings.report_interval}
+    db.touch_host(host["id"])
     from .scheduling import deliver_filter
     jobs = db.claim_jobs(host["id"], deliver_filter(db, host))
     return {"jobs": jobs, "heartbeat_interval": settings.heartbeat_interval,
@@ -235,7 +264,7 @@ class JobResult(BaseModel):
 @router.post("/agent/jobs/{job_id}", tags=["agent"])
 def agent_job_result(job_id: int, result: JobResult, request: Request, host: dict = Depends(require_agent),
                      db: Database = Depends(get_db)):
-    if not db.finish_job(host["id"], job_id, result.status, result.exit_code, result.output):
+    if host.get("pending") or not db.finish_job(host["id"], job_id, result.status, result.exit_code, result.output):
         raise HTTPException(status_code=404, detail="Job nicht gefunden oder nicht in Ausführung")
     if result.status != "success":
         job = db.get_job(job_id) or {}

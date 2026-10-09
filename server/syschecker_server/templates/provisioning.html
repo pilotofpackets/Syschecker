@@ -28,10 +28,12 @@
     <dt>Interne CA</dt><dd>{% if ca_fingerprint %}<span class="badge ok">wird mitgegeben</span> <a href="/ca.crt">ca.crt</a><br><span class="mono" style="font-size:11px">SHA256 {{ ca_fingerprint }}</span>{% else %}<span class="muted">keine (öffentliches Zertifikat oder SYSCHECKER_CA_FILE setzen)</span>{% endif %}</dd>
     <dt>Globales Token</dt><dd>{% if token_from_env %}<span class="badge">per Umgebungsvariable</span>{% else %}<span class="badge">rotierbar</span>{% endif %}
       {% if global_enroll %}<span class="badge ok">für Agent-Registrierung erlaubt</span>{% else %}<span class="badge warn">nur noch Einmal-Tokens</span>{% endif %}</dd>
+    <dt>Freigabe neuer Hosts</dt><dd>{% if host_approval %}<span class="badge ok">aktiv</span> <span class="muted">per globalem Token registrierte Hosts erscheinen erst nach Freigabe durch einen Admin (Bauplan- und Einmal-Tokens gelten als freigegeben)</span>{% else %}<span class="badge">aus</span> <span class="muted">jeder Host mit gültigem Token wird sofort aufgenommen</span>{% endif %}</dd>
   </dl>
   {% if can('admin') %}
   <div class="form-row" style="margin-top:12px">
     {% if not token_from_env %}<form method="post" action="/provisioning/tokens/rotate" onsubmit="return confirm('Neues Registrierungs-Token erzeugen? Bestehende Hosts laufen weiter, aber ISOs, Proxmox-Snippets und PXE-Konfiguration mit dem alten Token funktionieren nicht mehr.')"><button class="secondary" type="submit">Globales Token neu erzeugen</button></form>{% endif %}
+    <form method="post" action="/provisioning/approval">{% if host_approval %}<button class="secondary" type="submit">Freigabe neuer Hosts ausschalten</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Freigabe neuer Hosts einschalten</button>{% endif %}</form>
     <form method="post" action="/provisioning/tokens/global">{% if global_enroll %}<button class="secondary" type="submit">Globales Token für Agent-Registrierung sperren</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Globales Token wieder erlauben</button>{% endif %}</form>
   </div>
   <h2>Einmal-Tokens</h2>

@@ -3,6 +3,24 @@
 {% block title %}Hosts{% endblock %}
 {% block content %}
 <h1>Übersicht</h1>
+{% if pending %}
+<div class="panel" style="border-color:var(--warn)">
+  <h2 style="margin-top:0">{{ pending|length }} Host(s) warten auf Freigabe</h2>
+  <table>
+    <tr><th>Hostname</th><th>IP / MAC</th><th>System</th><th>Registriert von</th><th>Zuletzt</th><th></th></tr>
+    {% for p in pending %}
+    <tr><td><strong>{{ p.hostname }}</strong>{% if p.existing_host_id %} <span class="badge warn">bekannter Host meldet sich neu an</span>{% endif %}
+        <div class="mono muted" style="font-size:11px">Machine-ID {{ p.machine_id[:16] }}…</div></td>
+      <td class="mono">{{ (p.info.ips or [])|join(', ') or '–' }}<div class="muted" style="font-size:11px">{{ (p.info.macs or [])|join(', ') }}</div></td>
+      <td>{{ p.info.os or '–' }}<div class="muted" style="font-size:11px">{{ p.info.kernel or '' }}{% if p.info.agent_version %} · Agent {{ p.info.agent_version }}{% endif %}</div></td>
+      <td class="mono">{{ p.remote_addr or '–' }}</td><td>{{ p.last_seen|ago }}</td>
+      <td>{% if can('admin') %}<form class="inline" method="post" action="/pending/{{ p.id }}/approve"><button class="small" type="submit">Freigeben</button></form>
+        <form class="inline" method="post" action="/pending/{{ p.id }}/reject" onsubmit="return confirm('Registrierung ablehnen? Der Agent bekommt danach keinen Zugang.')"><button class="small danger" type="submit">Ablehnen</button></form>{% else %}<span class="muted">Freigabe durch Admin</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  {% if pending|selectattr('existing_host_id')|list %}<p class="muted">„Bekannter Host“: gleiche Machine-ID wie ein vorhandener Host – normal nach einer Neuinstallation oder erneutem install.sh. Ist das nicht geplant, ablehnen: das kann ein Versuch sein, die Identität des Hosts zu übernehmen.</p>{% endif %}
+</div>
+{% endif %}
 <div class="grid">
   <div class="tile"><div class="num">{{ stats.total }}</div><div class="label">Hosts gesamt</div></div>
   <div class="tile ok"><div class="num">{{ stats.online }}</div><div class="label">online</div></div>

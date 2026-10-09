@@ -212,7 +212,7 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
     }
     os_dist = Counter(h["os_pretty"] or "unbekannt" for h in hosts)
     return render(request, "dashboard.html", hosts=hosts, stats=stats, os_dist=os_dist.most_common(),
-                  profiles=db.list_profiles())
+                  profiles=db.list_profiles(), pending=db.list_pending())
 
 
 @router.post("/bulk")
@@ -563,6 +563,7 @@ def provisioning_view(request: Request, user: str = Depends(web_role("operator")
                   public_url_set=bool(settings.public_url), one_time=enrollment.list_tokens(db),
                   token_from_env=bool(db.get_setting("enroll_token_from_env")),
                   global_enroll=enrollment.global_enroll_enabled(db), now=int(time.time()),
+                  host_approval=enrollment.approval_required(db),
                   ca_fingerprint=_ca_fingerprint(settings), require_https=settings.require_https,
                   provisioning_url=settings.provisioning_url)
 

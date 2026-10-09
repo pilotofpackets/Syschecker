@@ -110,5 +110,8 @@ def require_agent(request: Request, db: Database = Depends(get_db)) -> dict:
         raise HTTPException(status_code=401, detail="Agent-Token fehlt")
     host = db.host_by_token(hash_token(token))
     if not host:
+        pending = db.pending_by_token(hash_token(token))
+        if pending:
+            return {"id": pending["id"], "hostname": pending["hostname"], "pending": True}
         raise HTTPException(status_code=401, detail="Unbekannter Agent-Token")
     return host
