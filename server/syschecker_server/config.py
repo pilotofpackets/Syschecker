@@ -48,6 +48,9 @@ class Settings:
     # öffentliche Schlüssel eines offline verwahrten Schlüssels (dann signiert der Admin, nicht der Server)
     agent_signing_key: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_AGENT_SIGNING_KEY", ""))
     agent_pubkey: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_AGENT_PUBKEY", "").strip())
+    # Kontosperre: nach so vielen Fehlversuchen (Passwort oder 2FA-Code) für so viele Minuten (0 = aus)
+    lock_after: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_LOCK_AFTER", "5")))
+    lock_minutes: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_LOCK_MINUTES", "15")))
     # Backups (Standard: Unterordner neben der Datenbank)
     backup_dir: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_BACKUP_DIR", ""))
 

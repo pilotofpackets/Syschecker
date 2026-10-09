@@ -232,7 +232,7 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 | **Registrierungs-Token bekannt** | mittel: Ein Angreifer kann Fantasie-Hosts anmelden und mit der (lokal lesbaren) Machine-ID eines echten Hosts dessen Identität übernehmen, also falsche Inventardaten senden und dessen Jobs abholen | **Freigabe neuer Hosts** einschalten (Provisionierung): per globalem Token registrierte Hosts – auch eine Neuanmeldung mit der Machine-ID eines bekannten Hosts – landen erst in einer Freigabeliste und bekommen bis dahin weder Jobs noch Einblick; das alte Token des bekannten Hosts bleibt so lange gültig. Zusätzlich **Einmal-Tokens** für das Onboarding nutzen und das globale Token für Agent-Registrierungen sperren – Baupläne (Proxmox, PXE, USB/ISO) bringen automatisch ihr eigenes Einmal-Token mit und funktionieren weiter; globales Token in der UI rotieren. Agents löschen das Token nach dem Onboarding aus ihrer Konfiguration |
 | **HTTP** (nur Provisionierungs-URL für PXE) | gering bis mittel im Installationsnetz: Installer-Konfiguration kann mitgelesen werden | HTTPS ist erzwungen; der Agent-Code und alle Agent-Verbindungen laufen immer über HTTPS mit eingebetteter CA. Die Provisionierungs-URL nur im Installations-VLAN anbieten |
 | `curl … \| sh` | Vertrauen in Server und Transport | nur über HTTPS; alternativ Skript erst herunterladen und prüfen |
-| Kein Brute-Force-Schutz außer 1 s Verzögerung pro Fehlversuch | gering bei 2FA | **2FA** (TOTP oder E-Mail) für Admins/Operatoren zur Pflicht machen; 2FA-Codes sind nach 5–10 Fehlversuchen gesperrt |
+| Passwort-Raten | gering: 1 s Verzögerung pro Fehlversuch, **Kontosperre** nach 5 Fehlversuchen (Passwort oder 2FA-Code) für 15 min, danach sperrt jeder weitere Fehlversuch sofort erneut; Benachrichtigung „Web-Konto gesperrt“ | zusätzlich **2FA** für Admins/Operatoren zur Pflicht machen. Admins entsperren unter Benutzer; `SYSCHECKER_LOCK_AFTER` / `SYSCHECKER_LOCK_MINUTES` |
 | Agent als root | inhärent | Code ist eine Datei ohne Abhängigkeiten und prüfbar; `allowed_jobs`, `docker = false` |
 | Docker-Daemon fragt Registries ab | gering: Metadaten-Anfragen, kein Pull | `image_check_interval = 0` |
 
@@ -249,7 +249,4 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 
 ## 8. Mögliche Härtungen für spätere Versionen
 
-- Freigabe neuer bzw. neu registrierter Hosts durch einen Admin
-- Signierte Agent-Dateien (Prüfung gegen einen öffentlichen Schlüssel, bevor installiert wird)
-- Konto-Sperre nach Passwort-Fehlversuchen
 - Eigene API-Tokens pro Benutzer mit Rolle und Ablaufdatum

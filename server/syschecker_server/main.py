@@ -196,6 +196,7 @@ def cli(argv: list[str]) -> int:
                 print(f"Benutzer {username} existiert nicht")
                 return 1
             db.update_user(username, password_hash=hash_password(password), disabled=False)
+            db.unlock_user(username)
         else:
             if db.get_user(username):
                 print(f"Benutzer {username} existiert bereits")

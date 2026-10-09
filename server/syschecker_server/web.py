@@ -136,9 +136,16 @@ def _send_mfa_mail(request: Request, row: dict) -> str | None:
 def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/"),
           db: Database = Depends(get_db), settings=Depends(get_settings)):
     row = db.get_user(username.strip())
+    ip = request.client.host if request.client else ""
+    if row and (row.get("locked_until") or 0) > time.time():
+        time.sleep(1)
+        db.audit(row["username"], "login.locked", ip)
+        return render(request, "login.html", next=next, user=None, error=_locked_message(row["locked_until"]))
     if not row or row["disabled"] or not verify_password(password, row["password_hash"]):
         time.sleep(1)
-        db.audit(username.strip()[:64], "login.failed", request.client.host if request.client else "")
+        db.audit(username.strip()[:64], "login.failed", ip)
+        if row:
+            _count_failure(request, db, row, settings, ip)
         return render(request, "login.html", next=next, user=None, error="Benutzername oder Passwort falsch")
     target = next if next.startswith("/") and not next.startswith("//") else "/"
     if not row["mfa_method"]:
@@ -157,6 +164,20 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     return resp
 
 
+def _locked_message(until: int) -> str:
+    minutes = max(1, int((until - time.time() + 59) // 60))
+    return f"Konto nach zu vielen Fehlversuchen vorübergehend gesperrt – noch {minutes} min oder ein Admin entsperrt es"
+
+
+def _count_failure(request: Request, db: Database, row: dict, settings, ip: str) -> None:
+    until = db.login_failed(row["username"], settings.lock_after, settings.lock_minutes)
+    if until:
+        db.audit(row["username"], "login.lock", f"{ip}, bis {datetime.fromtimestamp(until):%H:%M}")
+        request.app.state.notifier.emit("account_locked", f"Web-Konto {row['username']} gesperrt",
+                                        f"Zu viele Fehlversuche, zuletzt von {ip or 'unbekannt'}. "
+                                        f"Gesperrt für {settings.lock_minutes} min.")
+
+
 @router.post("/login/2fa")
 def login_2fa(request: Request, code: str = Form(...), next: str = Form("/"), db: Database = Depends(get_db),
               settings=Depends(get_settings)):
@@ -166,9 +187,13 @@ def login_2fa(request: Request, code: str = Form(...), next: str = Form("/"), db
     if not row or row["disabled"] or str(row["session_gen"]) != parts[1]:
         return render(request, "login.html", next="/", user=None, error="Anmeldung abgelaufen, bitte erneut anmelden")
     target = next if next.startswith("/") and not next.startswith("//") else "/"
+    if (row.get("locked_until") or 0) > time.time():
+        return render(request, "login.html", next="/", user=None, error=_locked_message(row["locked_until"]))
     if not mfa.verify_second_factor(db, row["username"], code):
         time.sleep(1)
-        db.audit(row["username"], "login.mfa_failed", request.client.host if request.client else "")
+        ip = request.client.host if request.client else ""
+        db.audit(row["username"], "login.mfa_failed", ip)
+        _count_failure(request, db, row, settings, ip)
         return render(request, "login.html", next=target, user=None, mfa_step=True, mfa_method=row["mfa_method"],
                       error="Code ungültig")
     return _start_session(request, row, target, settings)
@@ -619,7 +644,7 @@ def _check_password(password: str) -> str | None:
 @router.get("/users", response_class=HTMLResponse)
 def users(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300),
-                  mfa_required_role=db.get_setting("mfa_required_role") or "")
+                  mfa_required_role=db.get_setting("mfa_required_role") or "", now=int(time.time()))
 
 
 @router.post("/users")
@@ -774,6 +799,15 @@ def user_reset_2fa(username: str, user: str = Depends(web_role("admin")), db: Da
     mfa.store_recovery_codes(db, username, [])
     db.audit(user, "mfa.reset", username)
     return redirect("/users", msg=f"2FA für {username} zurückgesetzt")
+
+
+@router.post("/users/{username}/unlock")
+def user_unlock(username: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    if not db.get_user(username):
+        raise HTTPException(status_code=404)
+    db.unlock_user(username)
+    db.audit(user, "user.unlock", username)
+    return redirect("/users", msg=f"{username} entsperrt")
 
 
 @router.post("/users/settings/mfa")

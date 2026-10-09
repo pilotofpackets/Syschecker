@@ -488,6 +488,8 @@ class Database:
         ("listening_ports", "container", "TEXT NOT NULL DEFAULT ''"),
         ("host_plans", "enroll_token", "TEXT NOT NULL DEFAULT ''"),  # Einmal-Token, leer = verbraucht
         ("jobs", "immediate", "INTEGER NOT NULL DEFAULT 0"),  # 1 = Wartungsfenster ignorieren
+        ("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0"),
+        ("users", "locked_until", "INTEGER"),
     ]
 
     def _migrate(self) -> None:
@@ -973,8 +975,8 @@ class Database:
     # -- Benutzer und Audit-Log --------------------------------------------
 
     def list_users(self) -> list[dict]:
-        return self.query("SELECT username, role, email, disabled, created_at, last_login, mfa_method FROM users "
-                          "ORDER BY username")
+        return self.query("SELECT username, role, email, disabled, created_at, last_login, mfa_method, failed_logins, "
+                          "locked_until FROM users ORDER BY username")
 
     def get_user(self, username: str) -> dict | None:
         return self.one("SELECT * FROM users WHERE username = ?", (username,))
@@ -1008,7 +1010,22 @@ class Database:
         return self.one("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0")["n"]
 
     def touch_login(self, username: str) -> None:
-        self.execute("UPDATE users SET last_login = ? WHERE username = ?", (now(), username))
+        self.execute("UPDATE users SET last_login = ?, failed_logins = 0, locked_until = NULL WHERE username = ?",
+                     (now(), username))
+
+    def login_failed(self, username: str, lock_after: int, lock_minutes: int) -> int | None:
+        """Zählt einen Fehlversuch. Ab `lock_after` Fehlversuchen wird das Konto `lock_minutes` gesperrt – nach
+        Ablauf führt jeder weitere Fehlversuch sofort zur nächsten Sperre. Liefert das Sperrende oder None."""
+        self.execute("UPDATE users SET failed_logins = failed_logins + 1 WHERE username = ?", (username,))
+        row = self.one("SELECT failed_logins FROM users WHERE username = ?", (username,))
+        if row and lock_after > 0 and row["failed_logins"] >= lock_after:
+            until = now() + lock_minutes * 60
+            self.execute("UPDATE users SET locked_until = ? WHERE username = ?", (until, username))
+            return until
+        return None
+
+    def unlock_user(self, username: str) -> None:
+        self.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE username = ?", (username,))
 
     def audit(self, username: str | None, action: str, detail: str = "") -> None:
         self.execute("INSERT INTO audit_log(ts, username, action, detail) VALUES(?, ?, ?, ?)",

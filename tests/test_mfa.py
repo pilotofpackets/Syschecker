@@ -80,6 +80,9 @@ def test_email_mfa_flow(app, web):
         c.post("/login/2fa", data={"code": "999999"})
     # nach zu vielen Fehlversuchen ist auch der richtige Code gesperrt
     assert c.post("/login/2fa", data={"code": code}, follow_redirects=False).status_code == 200
+    # die Fehlversuche haben außerdem das Konto gesperrt (Kontosperre zählt auch 2FA-Codes)
+    assert (db.get_user("admin")["locked_until"] or 0) > 0
+    db.unlock_user("admin")
     c, _ = login(app)
     code = re.search(r"\b(\d{6})\b", mails[-1][1]).group(1)
     assert c.post("/login/2fa", data={"code": code}, follow_redirects=False).status_code == 303
