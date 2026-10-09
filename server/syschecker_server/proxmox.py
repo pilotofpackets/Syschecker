@@ -10,6 +10,7 @@ Fingerprint-Pinning (SHA-256 des Server-Zertifikats) oder – nicht empfohlen �
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import http.client
 import json
@@ -160,17 +161,26 @@ class ProxmoxClient:
 # VM erstellen
 # --------------------------------------------------------------------------
 
-def firstboot_snippet(public_url: str, token: str, ca_pem: str = "") -> str:
-    """Generisches Cloud-Init-Vendor-Snippet für alle von syschecker erstellten VMs."""
-    lines = ["#cloud-config", "# syschecker: installiert beim ersten Start den Agent passend zum Bauplan (per MAC)"]
+def firstboot_snippet(public_url: str, ca_pem: str = "") -> str:
+    """Generisches Cloud-Init-Vendor-Snippet für alle von syschecker erstellten VMs. Enthält kein Geheimnis:
+    Das Einmal-Token des Bauplans steht in der SMBIOS-Seriennummer der VM (nur für root lesbar)."""
+    lines = ["#cloud-config", "# syschecker: installiert beim ersten Start den Agent mit dem Einmal-Token des Bauplans"]
     if ca_pem:
         lines += ["ca_certs:", "  trusted:", "    - |"] + ["      " + l for l in ca_pem.strip().splitlines()]
-    cmd = (f"IF=$(ip route show default | awk '{{print $5; exit}}'); MAC=$(cat /sys/class/net/$IF/address); "
-           f"curl -fsSL '{public_url}/install.sh?token={token}&mac='$MAC | sh")
+    cmd = ("T=$(cat /sys/class/dmi/id/product_serial); "
+           "IF=$(ip route show default | awk '{print $5; exit}'); MAC=$(cat /sys/class/net/$IF/address); "
+           f"curl -fsSL \"{public_url}/install.sh?token=$T&mac=$MAC\" | sh")
     lines += ["packages: [curl, qemu-guest-agent]", "runcmd:",
               "  - [sh, -c, 'systemctl enable --now qemu-guest-agent || true']",
               f"  - [sh, -c, {json.dumps(cmd)}]"]
     return "\n".join(lines) + "\n"
+
+
+def smbios1(existing: str, token: str) -> str:
+    """SMBIOS-Typ-1 mit dem Bauplan-Token als Seriennummer; die UUID des Klons bleibt erhalten."""
+    uuid = next((p.split("=", 1)[1] for p in (existing or "").split(",") if p.startswith("uuid=")), "")
+    serial = base64.b64encode(token.encode()).decode()
+    return ",".join(([f"uuid={uuid}"] if uuid else []) + [f"serial={serial}", "base64=1"])
 
 
 def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
@@ -226,8 +236,13 @@ def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) ->
         upid = client.request("POST", f"/nodes/{quote(node)}/qemu/{px['template']}/clone", clone)
         client.wait_task(node, upid)
         db.plan_log(plan_id, "Klon fertig – setze Hardware, Netzwerk und Cloud-Init")
-        client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/config", vm_config_params(plan, cfg, mac))
         vmcfg = client.request("GET", f"/nodes/{quote(node)}/qemu/{vmid}/config") or {}
+        params = vm_config_params(plan, cfg, mac)
+        token = (db.get_plan(plan_id) or {}).get("enroll_token") or ""
+        if not token:
+            raise ProxmoxError("Bauplan hat kein gültiges Einmal-Token (bereits verbunden?)")
+        params["smbios1"] = smbios1(vmcfg.get("smbios1", ""), token)
+        client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/config", params)
         disk = next((d for d in ("scsi0", "virtio0", "sata0", "ide0") if d in vmcfg), None)
         if disk and px.get("disk"):
             try:

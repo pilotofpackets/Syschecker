@@ -25,7 +25,7 @@ Das Secret wird nie wieder angezeigt; leer lassen = unverändert.
 
 ### 3. Firstboot-Snippet ablegen (einmalig pro Node)
 
-Proxmox erlaubt das Hochladen von Snippets nicht per API. Die Proxmox-Seite in syschecker zeigt den fertigen Befehl. Das Snippet ist für alle VMs gleich: Es installiert beim ersten Start `curl` und `qemu-guest-agent` und lädt den Agent; der Server erkennt den Bauplan an der MAC-Adresse, die syschecker der VM gibt (`02:…`). Nach einer Rotation des Registrierungs-Tokens das Snippet erneut ablegen.
+Proxmox erlaubt das Hochladen von Snippets nicht per API. Die Proxmox-Seite in syschecker zeigt den fertigen Befehl. Das Snippet ist für alle VMs gleich: Es installiert beim ersten Start `curl` und `qemu-guest-agent` und lädt den Agent. Das Snippet enthält **kein Geheimnis**: syschecker setzt das Einmal-Token des Bauplans als SMBIOS-Seriennummer der VM (`smbios1`, in der VM nur für root unter `/sys/class/dmi/id/product_serial` lesbar). Das Token gilt nur für diesen Bauplan und verfällt bei der Registrierung. Eine Rotation des globalen Registrierungs-Tokens betrifft das Snippet nicht.
 
 ### 4. Template
 

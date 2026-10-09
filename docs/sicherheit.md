@@ -179,7 +179,8 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 | Geheimnis | Ort | Schutz |
 |---|---|---|
 | Agent-Token (pro Host) | Host: `/var/lib/syschecker/state.json` (0600) · Server: nur **SHA-256-Hash** | Host im UI löschen = Token ungültig |
-| Registrierungs-Token | Server-DB, `agent.conf` (0600), **in Installer-URLs, PXE-Konfiguration, Proxmox-Snippets** | gemeinsames Geheimnis, siehe Risiken |
+| Registrierungs-Token (global) | Server-DB, `agent.conf` (0600), **in Installer-URLs und PXE-Konfiguration** | gemeinsames Geheimnis, siehe Risiken |
+| Bauplan-Token (`pl_…`) | Server-DB, Installer-URLs/ISO dieses einen Hosts, SMBIOS-Seriennummer der Proxmox-VM | gilt nur für einen Bauplan, öffnet nur dessen Installer-Daten, verfällt bei der Registrierung |
 | API-Token (Admin-Rechte) | Server-DB, nur Admins sehen ihn | als Admin-Passwort behandeln |
 | Web-Passwörter | Server-DB, PBKDF2-SHA256 (200 000 Runden) | mind. 10 Zeichen |
 | Passwort-Hash im Profil | Server-DB, ausgeliefert in Autoinstall/Kickstart/Preseed/cloud-init | SHA-512-crypt; besser leer lassen und SSH-Keys verwenden |
@@ -205,7 +206,7 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 | Risiko | Bewertung | Gegenmaßnahme |
 |---|---|---|
 | **Übernahme des Servers oder eines Admin-/Operator-Kontos** | hoch: Pakete installieren/entfernen und Neustarts auf allen Hosts | Server isolieren, Web-UI nur über VPN/Management-Netz, wenige Operatoren/Admins, Audit-Log prüfen; `allowed_jobs` auf sensiblen Hosts |
-| **Registrierungs-Token bekannt** | mittel: Ein Angreifer kann Fantasie-Hosts anmelden und mit der (lokal lesbaren) Machine-ID eines echten Hosts dessen Identität übernehmen, also falsche Inventardaten senden und dessen Jobs abholen | **Einmal-Tokens** für das Onboarding nutzen und das globale Token für Agent-Registrierungen sperren; globales Token in der UI rotieren. Agents löschen das Token nach dem Onboarding aus ihrer Konfiguration |
+| **Registrierungs-Token bekannt** | mittel: Ein Angreifer kann Fantasie-Hosts anmelden und mit der (lokal lesbaren) Machine-ID eines echten Hosts dessen Identität übernehmen, also falsche Inventardaten senden und dessen Jobs abholen | **Einmal-Tokens** für das Onboarding nutzen und das globale Token für Agent-Registrierungen sperren – Baupläne (Proxmox, PXE, USB/ISO) bringen automatisch ihr eigenes Einmal-Token mit und funktionieren weiter; globales Token in der UI rotieren. Agents löschen das Token nach dem Onboarding aus ihrer Konfiguration |
 | **HTTP** (nur Provisionierungs-URL für PXE) | gering bis mittel im Installationsnetz: Installer-Konfiguration kann mitgelesen werden | HTTPS ist erzwungen; der Agent-Code und alle Agent-Verbindungen laufen immer über HTTPS mit eingebetteter CA. Die Provisionierungs-URL nur im Installations-VLAN anbieten |
 | `curl … \| sh` | Vertrauen in Server und Transport | nur über HTTPS; alternativ Skript erst herunterladen und prüfen |
 | Kein Brute-Force-Schutz außer 1 s Verzögerung pro Fehlversuch | gering bei 2FA | **2FA** (TOTP oder E-Mail) für Admins/Operatoren zur Pflicht machen; 2FA-Codes sind nach 5–10 Fehlversuchen gesperrt |

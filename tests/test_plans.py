@@ -140,6 +140,15 @@ def test_iso_plan_ubuntu_autoinstall_network(web, client, tmp_path):
 
     ud = yaml.safe_load(client.get(f"/provision/enroll-123/nocloud/ubuntu-24.04/plan-{pid}/user-data").text)
     ai = ud["autoinstall"]
+    plan_token = web.app.state.db.get_plan(pid)["enroll_token"]
+    assert plan_token in page                                        # ISO-Befehl nutzt das Einmal-Token
+    late = " ".join(str(c) for c in ai["late-commands"])
+    assert f"/provision/{plan_token}/late.sh" in late and "enroll-123" not in late
+    # mit dem Einmal-Token gibt es nur den eigenen Bauplan, egal welches Segment angefragt wird
+    other = create_plan(web, hostname="web02", ipv4_address="10.0.10.26")
+    own = yaml.safe_load(client.get(f"/provision/{plan_token}/nocloud/ubuntu-24.04/plan-{other}/user-data").text)
+    assert own["autoinstall"]["identity"]["hostname"] == "web01"
+    assert client.get("/provision/pl_falsch/nocloud/ubuntu-24.04/usb/user-data").status_code == 403
     assert ai["identity"]["hostname"] == "web01"
     assert "htop" in ai["packages"] and "nginx" in ai["packages"]
     net = ai["network"]
@@ -346,7 +355,8 @@ class FakePve:
                     ("GET", "/nodes/pve1/storage"): [{"storage": "local-lvm"}],
                     ("GET", "/cluster/nextid"): "123",
                     ("POST", "/nodes/pve1/qemu/9000/clone"): "UPID:pve1:clone",
-                    ("GET", "/nodes/pve1/qemu/123/config"): {"scsi0": "local-lvm:vm-123-disk-0,size=3G"},
+                    ("GET", "/nodes/pve1/qemu/123/config"): {"scsi0": "local-lvm:vm-123-disk-0,size=3G",
+                                                              "smbios1": "uuid=6f1c0f6e-8a7b-4c3d-9e2f-0a1b2c3d4e5f"},
                     ("PUT", "/nodes/pve1/qemu/123/resize"): None,
                     ("POST", "/nodes/pve1/qemu/123/status/start"): "UPID:pve1:start",
                 }
@@ -398,7 +408,8 @@ def configure_pve(web, pve):
 
 def test_proxmox_settings_and_fingerprint_pinning(web, pve, app):
     page = web.get("/settings/proxmox").text
-    assert "API-Token hinterlegen" in page and "#cloud-config" in page and "install.sh?token=enroll-123" in page
+    assert "API-Token hinterlegen" in page and "#cloud-config" in page and "product_serial" in page
+    assert "enroll-123" not in page                                  # Snippet enthält kein Geheimnis
     r = web.post("/settings/proxmox", data={"url": "http://pve:8006", "token_id": "x"}, follow_redirects=False)
     assert "err=" in r.headers["location"]
     page = configure_pve(web, pve)
@@ -420,6 +431,7 @@ def test_proxmox_settings_and_fingerprint_pinning(web, pve, app):
 
 def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     configure_pve(web, pve)
+    app.state.db.set_setting("global_enroll_enabled", "0")    # nur noch Einmal-Tokens
     form = plan_form(method="proxmox", hostname="app01", net_mode="vlan", vlan="20", ipv6_mode="auto",
                      px_node="pve1", px_template="9000", px_cores="4", px_memory="4096", px_disk="40G",
                      px_bridge="vmbr1", px_storage="local-lvm")
@@ -437,7 +449,7 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
 
     seq = [(m, p) for m, p, _ in pve.calls if not p.startswith("/nodes/pve1/tasks/")]
     assert seq[-6:] == [("GET", "/cluster/nextid"), ("POST", "/nodes/pve1/qemu/9000/clone"),
-                        ("POST", "/nodes/pve1/qemu/123/config"), ("GET", "/nodes/pve1/qemu/123/config"),
+                        ("GET", "/nodes/pve1/qemu/123/config"), ("POST", "/nodes/pve1/qemu/123/config"),
                         ("PUT", "/nodes/pve1/qemu/123/resize"), ("POST", "/nodes/pve1/qemu/123/status/start")]
     clone = next(f for m, p, f in pve.calls if p.endswith("/clone"))
     assert clone == {"newid": "123", "name": "app01", "full": "1", "storage": "local-lvm"}
@@ -448,23 +460,42 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     assert c["cores"] == "4" and c["memory"] == "4096" and c["ciuser"] == "ops"
     assert unquote(c["sshkeys"]) == KEY and "cipassword" not in c
     assert c["cicustom"] == "vendor=local:snippets/syschecker-firstboot.yaml"
+    # Einmal-Token als SMBIOS-Seriennummer, UUID des Klons bleibt
+    plan_token = row["enroll_token"]
+    assert plan_token.startswith("pl_")
+    assert c["smbios1"] == ("uuid=6f1c0f6e-8a7b-4c3d-9e2f-0a1b2c3d4e5f,serial="
+                            + base64.b64encode(plan_token.encode()).decode() + ",base64=1")
     resize = next(f for m, p, f in pve.calls if p.endswith("/resize"))
     assert resize == {"disk": "scsi0", "size": "40G"}
     page = web.get(f"/plans/{pid}").text
     assert "VM 123" in page and "gestartet" in page
 
-    # VM meldet sich (install.sh mit mac=...) -> Bauplan verbunden, Pakete/Benutzer als Jobs, kein VLAN-Job
-    sh = client.get(f"/install.sh?token=enroll-123&mac={mac}").text
-    assert "ubuntu-24.04" in sh
-    creds = enroll(client, "app01")
+    # VM meldet sich mit dem Token aus der Seriennummer -> Bauplan verbunden, Pakete/Benutzer als Jobs
+    assert client.get(f"/install.sh?token=enroll-123&mac={mac}").status_code == 403   # global gesperrt
+    sh = client.get(f"/install.sh?token={plan_token}&mac={mac}").text
+    assert "ubuntu-24.04" in sh and plan_token in sh
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": plan_token, "machine_id": "app01-mid",
+                                                  "hostname": "app01"})
+    assert r.status_code == 200, r.text
+    creds = r.json()
+    row = app.state.db.get_plan(pid)
+    assert row["status"] == "verbunden" and row["host_id"] == creds["host_id"] and row["enroll_token"] == ""
+    types = sorted(j["type"] for j in app.state.db.list_jobs(creds["host_id"], 50))
+    assert types == ["install", "user_ensure"]
+    # Token ist verbraucht: weder Registrierung noch Installer-Daten
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": plan_token, "machine_id": "evil", "hostname": "x"})
+    assert r.status_code == 403
+    assert client.get(f"/install.sh?token={plan_token}").status_code == 403
+    # erster Report legt keine Jobs doppelt an
     agent = TestClient(app)
     agent.headers["Authorization"] = f"Bearer {creds['agent_token']}"
     rep = make_report("app01")
     rep["network"][0]["mac"] = mac
     agent.post("/api/v1/agent/report", json=rep)
-    assert app.state.db.get_plan(pid)["status"] == "verbunden"
-    types = sorted(j["type"] for j in app.state.db.list_jobs(creds["host_id"], 50))
-    assert types == ["install", "user_ensure"]
+    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 2
+    # Neu installieren: neue VM mit neuer MAC und neuem Token
+    page = web.get(f"/plans/{pid}").text
+    assert "Neu installieren" in page and "verbraucht" in page
 
 
 def test_proxmox_build_failure_is_logged(web, pve, app):
@@ -482,10 +513,37 @@ def test_proxmox_build_failure_is_logged(web, pve, app):
 
 
 def test_firstboot_snippet_is_valid_cloud_config():
-    text = proxmox.firstboot_snippet("https://checker.lan", "tok", "-----BEGIN CERTIFICATE-----\nABC\n"
+    text = proxmox.firstboot_snippet("https://checker.lan", "-----BEGIN CERTIFICATE-----\nABC\n"
                                      "-----END CERTIFICATE-----")
     assert text.startswith("#cloud-config\n")
     data = yaml.safe_load(text)
     assert "BEGIN CERTIFICATE" in data["ca_certs"]["trusted"][0]
     cmd = data["runcmd"][1][2]
-    assert "https://checker.lan/install.sh?token=tok&mac=" in cmd and cmd.endswith("| sh")
+    assert cmd.startswith("T=$(cat /sys/class/dmi/id/product_serial)")
+    assert '"https://checker.lan/install.sh?token=$T&mac=$MAC"' in cmd and cmd.endswith("| sh")
+
+
+def test_pxe_uses_plan_token_when_global_enrollment_is_disabled(web, client, app, profiles):
+    db = app.state.db
+    db.set_setting("global_enroll_enabled", "0")
+    mac = "52:54:00:aa:00:09"
+    pid = create_plan(web, profile="rocky-9", hostname="rk09", method="pxe", mac=mac)
+    token = db.get_plan(pid)["enroll_token"]
+    boot = client.get(f"/provision/enroll-123/ipxe?mac={mac}").text       # DHCP-URL mit globalem Token
+    assert f"/provision/{token}/kickstart/rocky-9/{mac}" in boot and "enroll-123" not in boot
+    ks = client.get(f"/provision/{token}/kickstart/rocky-9/{mac}").text
+    assert f"/provision/{token}/late.sh" in ks
+    late = client.get(f"/provision/{token}/late.sh?profile=rocky-9&mac={mac}").text
+    assert token in late and "enroll-123" not in late
+    # globales Token darf keine Agents mehr registrieren, das Bauplan-Token schon (genau einmal)
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": "enroll-123", "machine_id": "m", "hostname": "x"})
+    assert r.status_code == 403
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": token, "machine_id": "rk09-mid", "hostname": "rk09"})
+    assert r.status_code == 200 and db.get_plan(pid)["status"] == "verbunden"
+    # Neu installieren: neues Token, Maschine für PXE vorgemerkt, altes Token bleibt ungültig
+    web.post(f"/plans/{pid}/reinstall")
+    row = db.get_plan(pid)
+    assert row["enroll_token"] and row["enroll_token"] != token and row["host_id"] is None
+    assert db.get_machine(mac)["reinstall"]
+    assert client.get(f"/provision/{token}/kickstart/rocky-9/{mac}").status_code == 403
+    assert row["enroll_token"] in client.get(f"/provision/enroll-123/ipxe?mac={mac}").text

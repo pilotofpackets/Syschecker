@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import json
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -438,6 +440,7 @@ class Database:
         ("listening_ports", "exposure", "TEXT NOT NULL DEFAULT ''"),
         ("listening_ports", "exposure_detail", "TEXT NOT NULL DEFAULT ''"),
         ("listening_ports", "container", "TEXT NOT NULL DEFAULT ''"),
+        ("host_plans", "enroll_token", "TEXT NOT NULL DEFAULT ''"),  # Einmal-Token, leer = verbraucht
     ]
 
     def _migrate(self) -> None:
@@ -919,10 +922,44 @@ class Database:
             self.execute("UPDATE host_plans SET hostname = ?, method = ?, plan_json = ?, updated_at = ? WHERE id = ?",
                          (plan["hostname"], plan["method"], json.dumps(plan), now(), plan_id))
             return plan_id
+        token = "" if host_id else self.new_plan_token()
         cur = self.execute("INSERT INTO host_plans(hostname, method, status, host_id, plan_json, created_by, "
-                           "created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-                           (plan["hostname"], plan["method"], status, host_id, json.dumps(plan), user, now(), now()))
+                           "created_at, updated_at, enroll_token) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (plan["hostname"], plan["method"], status, host_id, json.dumps(plan), user, now(), now(),
+                            token))
         return int(cur.lastrowid)
+
+    @staticmethod
+    def new_plan_token() -> str:
+        return "pl_" + secrets.token_urlsafe(24)
+
+    def plan_by_token(self, token: str) -> dict | None:
+        """Bauplan zu einem noch nicht verbrauchten Bauplan-Token."""
+        if not token or not token.startswith("pl_"):
+            return None
+        for row in self.query("SELECT id, enroll_token FROM host_plans WHERE enroll_token != ''"):
+            if hmac.compare_digest(row["enroll_token"], token):
+                return self.get_plan(row["id"])
+        return None
+
+    def rearm_plan(self, plan_id: int) -> str:
+        """Neues Einmal-Token, Verknüpfung lösen – für eine Neuinstallation."""
+        token = self.new_plan_token()
+        self.execute("UPDATE host_plans SET enroll_token = ?, host_id = NULL, status = 'geplant', updated_at = ? "
+                     "WHERE id = ?", (token, now(), plan_id))
+        return token
+
+    def consume_plan_token(self, plan_id: int, token: str) -> bool:
+        cur = self.execute("UPDATE host_plans SET enroll_token = '' WHERE id = ? AND enroll_token = ? "
+                           "AND enroll_token != ''", (plan_id, token))
+        return cur.rowcount == 1
+
+    def link_plan_id(self, plan_id: int, host_id: str, hostname: str) -> None:
+        """Registrierung mit Bauplan-Token: Token verbrauchen und Host verbinden."""
+        self.execute("UPDATE host_plans SET host_id = NULL WHERE host_id = ? AND id != ?", (host_id, plan_id))
+        self.execute("UPDATE host_plans SET host_id = ?, status = 'verbunden', enroll_token = '', updated_at = ? "
+                     "WHERE id = ?", (host_id, now(), plan_id))
+        self.plan_log(plan_id, f"Agent hat sich mit dem Bauplan-Token registriert – mit Host {hostname} verbunden")
 
     def get_plan(self, plan_id: int) -> dict | None:
         row = self.one("SELECT * FROM host_plans WHERE id = ?", (plan_id,))
@@ -956,8 +993,8 @@ class Database:
         for row in self.query("SELECT id, plan_json FROM host_plans WHERE host_id IS NULL ORDER BY id DESC"):
             plan = json.loads(row["plan_json"])
             if (plan.get("mac") and plan["mac"] in macs) or plan.get("hostname") == hostname:
-                self.execute("UPDATE host_plans SET host_id = ?, status = 'verbunden', updated_at = ? WHERE id = ?",
-                             (host_id, now(), row["id"]))
+                self.execute("UPDATE host_plans SET host_id = ?, status = 'verbunden', enroll_token = '', "
+                             "updated_at = ? WHERE id = ?", (host_id, now(), row["id"]))
                 self.plan_log(row["id"], f"Agent hat sich gemeldet – mit Host {hostname} verbunden")
                 return row["id"]
         return None

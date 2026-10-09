@@ -52,9 +52,9 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
 
 <div class="panel">
   <h2 style="margin-top:0">2 · Firstboot-Snippet auf Proxmox ablegen (einmalig)</h2>
-  <p class="muted">Proxmox erlaubt das Hochladen von Snippets nicht per API. Das Snippet ist für alle VMs gleich – es lädt den Agent und erkennt
-  den Bauplan an der MAC-Adresse. Einmalig auf <strong>jedem Node</strong> ausführen (Storage <code>{{ cfg.snippet_storage or 'local' }}</code> muss den Inhaltstyp „Snippets“ erlauben:
-  <em>Datacenter → Storage → {{ cfg.snippet_storage or 'local' }} → Content</em>). Nach einer Token-Rotation erneut ablegen.</p>
+  <p class="muted">Proxmox erlaubt das Hochladen von Snippets nicht per API. Das Snippet ist für alle VMs gleich und enthält <strong>kein Geheimnis</strong>:
+  syschecker gibt jeder VM das Einmal-Token ihres Bauplans als SMBIOS-Seriennummer mit (in der VM nur für root lesbar), damit lädt sie den Agent und registriert sich. Einmalig auf <strong>jedem Node</strong> ausführen (Storage <code>{{ cfg.snippet_storage or 'local' }}</code> muss den Inhaltstyp „Snippets“ erlauben:
+  <em>Datacenter → Storage → {{ cfg.snippet_storage or 'local' }} → Content</em>).</p>
   <pre>mkdir -p /var/lib/vz/snippets
 cat &gt; /var/lib/vz/snippets/{{ cfg.snippet_name or 'syschecker-firstboot.yaml' }} &lt;&lt;'SYSCHECKER'
 {{ snippet }}SYSCHECKER</pre>

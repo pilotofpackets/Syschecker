@@ -8,10 +8,13 @@
   <div>{% if can('operator') %}
     <a class="btn secondary" href="/plans/{{ row.id }}/edit">Bearbeiten</a>
     {% if plan.method == 'proxmox' and row.status in ('fehlgeschlagen', 'geplant') %}
-    <form class="inline" method="post" action="/plans/{{ row.id }}/rebuild" onsubmit="return confirm('VM in Proxmox (erneut) erstellen?')"><button type="submit">VM erstellen</button></form>{% endif %}
+    <form class="inline" method="post" action="/plans/{{ row.id }}/rebuild" onsubmit="return confirm('VM in Proxmox (erneut) erstellen?')"><button type="submit">VM erstellen</button></form>
+    {% elif plan.method != 'agent' and (row.host_id or not row.enroll_token) %}
+    <form class="inline" method="post" action="/plans/{{ row.id }}/reinstall" onsubmit="return confirm('{{ 'Neue VM nach diesem Bauplan erstellen? Die bisherige VM bleibt unverändert.' if plan.method == 'proxmox' else 'Neues Einmal-Token erzeugen und die Maschine neu installieren?' }}')"><button class="secondary" type="submit">Neu installieren</button></form>{% endif %}
     <form class="inline" method="post" action="/plans/{{ row.id }}/delete" onsubmit="return confirm('Bauplan löschen? Die Maschine selbst bleibt unverändert.')"><button class="danger" type="submit">Löschen</button></form>
   {% endif %}</div>
 </div>
+{% if plan.method != 'agent' %}<p class="muted">Einmal-Token: {% if row.enroll_token %}<span class="badge ok">gültig</span> – nur für diesen Bauplan, verfällt bei der Registrierung{% else %}<span class="badge">verbraucht</span>{% endif %}</p>{% endif %}
 {% if row.host_id %}<div class="flash">Verbunden mit Host <a href="/hosts/{{ row.host_id }}?tab=desired">{{ plan.hostname }}</a> – Soll/Ist-Vergleich im Tab „Soll-Zustand“.</div>{% endif %}
 
 <div class="cols">
@@ -50,7 +53,8 @@
 <div class="panel">
   <h2 style="margin-top:0">PXE</h2>
   <p>Maschine mit MAC <code>{{ plan.mac }}</code> ist vorgemerkt. Per Netzwerk booten – iPXE lädt Installer, Hostname und Netzwerk aus diesem Bauplan.
-  Bootadresse: <code>{{ prov }}/provision/{{ token }}/ipxe</code></p>
+  Bootadresse (DHCP/iPXE, für alle Maschinen gleich): <code>{{ prov }}/provision/{{ global_token }}/ipxe</code>.
+  Die Maschine bekommt automatisch das Einmal-Token dieses Bauplans.</p>
 </div>
 {% elif plan.method == 'iso' %}
 <div class="panel">

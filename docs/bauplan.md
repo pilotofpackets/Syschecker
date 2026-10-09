@@ -12,6 +12,16 @@ Ein **Bauplan** beschreibt einen Host vollständig – zusätzlich zum Profil:
 
 Das Formular prüft alles vor dem Speichern: Gateway muss im Subnetz liegen, IP darf nicht Netz-/Broadcast-Adresse sein, bei statischer IP ist ein DNS-Server Pflicht, SSH-Keys müssen gültig sein, ein Benutzer braucht Passwort oder Key. `root` und Systemkonten können nicht verwaltet werden.
 
+## Einmal-Token pro Bauplan
+
+Jeder Bauplan bekommt ein eigenes Token (`pl_…`). Es
+
+- öffnet nur die Installer-Daten **dieses** Bauplans,
+- registriert genau **einen** Agent und verfällt dabei,
+- funktioniert auch, wenn das globale Registrierungs-Token für Agents gesperrt ist (empfohlen).
+
+Wo es landet: im ISO-Befehl (USB), in der iPXE-Antwort für die MAC des Bauplans (die DHCP-Bootadresse bleibt global), bei Proxmox als SMBIOS-Seriennummer der VM. **Neu installieren** auf der Bauplan-Seite erzeugt ein neues Token (bei PXE wird die Maschine zur Neuinstallation vorgemerkt, bei Proxmox eine neue VM erstellt; die alte bleibt unangetastet).
+
 ## Benutzer ohne Passwort
 
 Passwortfeld leer lassen und mindestens einen SSH-Key eintragen. Das Konto wird **gesperrt** (`usermod -L`), Anmeldung nur per SSH-Key. Mit Admin-Rechten bekommt der Benutzer `sudo` **ohne Passwort** (`/etc/sudoers.d/90-syschecker-<name>`, vorher mit `visudo -c` geprüft). Mit Passwort verlangt sudo das Passwort.

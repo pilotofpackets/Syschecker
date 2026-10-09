@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from . import hostplan, proxmox
-from .db import Database, normalize_mac
-from .deps import get_db, require_web_user, web_role
+from .db import Database, has_role, normalize_mac
+from .deps import current_user, get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem, prov_url
 from markupsafe import Markup
 
@@ -193,12 +194,16 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
     if not row:
         raise HTTPException(status_code=404)
     plan = row["plan"]
+    if not row["host_id"] and not row["enroll_token"] and plan["method"] != "agent":
+        row["enroll_token"] = db.rearm_plan(plan_id)   # Baupläne aus älteren Versionen
     profile = db.get_profile(plan.get("profile") or "")
+    can_operate = has_role((current_user(request) or {}).get("role"), "operator")
     return render(request, "plan.html", row=row, plan=plan, summary=hostplan.summary,
                   installer_net=hostplan.installer_network(plan),
                   users=hostplan.desired_users(profile, plan), packages=hostplan.desired_packages(profile, plan),
                   base=base_url(request), prov=prov_url(request),
-                  token=_visible_token(request, db.get_setting("enroll_token")),
+                  token=(row["enroll_token"] if can_operate else "<TOKEN>") or "<verbraucht>",
+                  global_token=_visible_token(request, db.get_setting("enroll_token")),
                   busy=row["status"] in ("wird erstellt", "geplant") and plan["method"] == "proxmox")
 
 
@@ -207,9 +212,44 @@ def plan_rebuild(plan_id: int, user: str = Depends(web_role("operator")), db: Da
     row = db.get_plan(plan_id)
     if not row or row["plan"]["method"] != "proxmox":
         raise HTTPException(status_code=404)
+    if row["status"] in ("wird erstellt",):
+        return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
+    if not row["enroll_token"] or row["host_id"]:
+        _reset_for_reinstall(db, row)
     db.plan_log(plan_id, f"Neuer Versuch durch {user}", "geplant")
     proxmox.build_vm_async(db, plan_id)
     return redirect(f"/plans/{plan_id}", msg="VM wird erstellt …")
+
+
+def _reset_for_reinstall(db: Database, row: dict) -> None:
+    """Neues Einmal-Token; bei Proxmox zusätzlich neue MAC/VM (die alte VM bleibt unangetastet)."""
+    db.rearm_plan(row["id"])
+    plan = row["plan"]
+    if plan["method"] == "proxmox":
+        plan["mac"] = ""
+        plan.get("proxmox", {}).pop("vmid", None)
+        db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), row["id"]))
+
+
+@router.post("/plans/{plan_id}/reinstall")
+def plan_reinstall(plan_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Bauplan erneut verwenden: neues Einmal-Token, Host-Verknüpfung lösen, bei PXE Neuinstallation vormerken."""
+    row = db.get_plan(plan_id)
+    if not row or row["plan"]["method"] == "agent":
+        raise HTTPException(status_code=404)
+    if row["plan"]["method"] == "proxmox":
+        return plan_rebuild(plan_id, user, db)
+    _reset_for_reinstall(db, row)
+    msg = "Neues Einmal-Token erzeugt"
+    if row["plan"]["method"] == "pxe":
+        db.save_machine(row["plan"]["mac"], row["plan"]["hostname"], row["plan"]["profile"] or None, "Bauplan")
+        db.set_machine_reinstall(row["plan"]["mac"], True)
+        msg += " – Maschine für PXE-Neuinstallation vorgemerkt"
+    else:
+        msg += " – USB-Stick/ISO mit dem neuen Befehl neu erstellen"
+    db.plan_log(plan_id, f"{msg} ({user})")
+    db.audit(user, "plan.reinstall", row["hostname"])
+    return redirect(f"/plans/{plan_id}", msg=msg)
 
 
 @router.post("/plans/{plan_id}/delete")
@@ -274,7 +314,7 @@ def proxmox_settings(request: Request, test: str = "", user: str = Depends(web_r
             version = proxmox.ProxmoxClient(cfg, timeout=10).version().get("version", "")
         except proxmox.ProxmoxError as e:
             info["error"] = str(e)
-    snippet = proxmox.firstboot_snippet(base_url(request), db.get_setting("enroll_token") or "", ca_pem(request))
+    snippet = proxmox.firstboot_snippet(base_url(request), ca_pem(request))
     return render(request, "proxmox.html", cfg=cfg, info=info, pve_version=version, snippet=snippet)
 
 

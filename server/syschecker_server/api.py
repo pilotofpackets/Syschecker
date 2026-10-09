@@ -161,7 +161,12 @@ class EnrollRequest(BaseModel):
 
 @router.post("/agent/enroll", tags=["agent"])
 def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(get_db)):
-    ok, token_profile = enrollment.accept(db, req.enroll_token, req.hostname)
+    plan_row = db.plan_by_token(req.enroll_token)
+    if plan_row:
+        ok = db.consume_plan_token(plan_row["id"], req.enroll_token)   # atomar: nur eine Registrierung
+        token_profile = plan_row["plan"].get("profile") or None
+    else:
+        ok, token_profile = enrollment.accept(db, req.enroll_token, req.hostname)
     if not ok:
         raise HTTPException(status_code=403, detail="Ungültiges, abgelaufenes oder verbrauchtes Registrierungs-Token")
     wanted = token_profile or req.profile
@@ -169,6 +174,10 @@ def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(ge
     token = new_token()
     is_new = db.one("SELECT id FROM hosts WHERE machine_id = ?", (req.machine_id,)) is None
     host_id = db.enroll_host(req.machine_id, req.hostname, hash_token(token), profile)
+    if plan_row:
+        # Bauplan-Token: einmalig, verbindet den Host direkt mit seinem Bauplan
+        db.link_plan_id(plan_row["id"], host_id, req.hostname)
+        queue_initial_plan_jobs(db, plan_row["id"], host_id)
     if is_new:
         request.app.state.notifier.emit("new_host", f"Neuer Host registriert: {req.hostname}",
                                         f"Profil: {profile or '–'}", {"id": host_id, "hostname": req.hostname})
