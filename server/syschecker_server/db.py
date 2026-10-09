@@ -385,6 +385,14 @@ CREATE TABLE IF NOT EXISTS host_cron (
     PRIMARY KEY (host_id, id)
 );
 
+-- Proxmox-Umgebungen (Cluster oder Einzel-Node), Zugangsdaten als JSON
+CREATE TABLE IF NOT EXISTS proxmox_clusters (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    config_json TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+
 -- Registrierungen, die auf Freigabe durch einen Admin warten (nur bei aktivierter Host-Freigabe)
 CREATE TABLE IF NOT EXISTS pending_hosts (
     id               TEXT PRIMARY KEY,

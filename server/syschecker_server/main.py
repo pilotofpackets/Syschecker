@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, api, backup, categories, provisioning, vulns, web, web_admin, web_cron, web_inventory,
-               web_plans, web_schedules, web_vulns)
+               web_plans, web_proxmox, web_schedules, web_vulns)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -165,6 +165,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_admin.router)
     app.include_router(web_vulns.router)
     app.include_router(web_cron.router)
+    app.include_router(web_proxmox.router)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     boot_dir = Path(settings.boot_dir)

@@ -3,19 +3,17 @@
 import base64
 import json
 import shutil
-import ssl
 import struct
 import subprocess
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import unquote
 
 import pytest
 import yaml
 from fastapi.testclient import TestClient
 
 from conftest import enroll, make_report
+from fake_pve import FakePve
 from syschecker_server import hostplan, proxmox
 from test_installers import DEBIAN, ROCKY
 
@@ -318,77 +316,6 @@ def test_profile_extra_users(web, api):
 # Proxmox gegen eine Fake-API (HTTPS, selbst signiert)
 # --------------------------------------------------------------------------
 
-class FakePve:
-    def __init__(self, tmp_path):
-        self.calls = []
-        self.vm_config = {}
-        cert, key = tmp_path / "pve.crt", tmp_path / "pve.key"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=pve",
-                        "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def _reply(self, data, status=200):
-                body = json.dumps({"data": data}).encode()
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def handle_one(self, method):
-                if self.headers.get("Authorization") != "PVEAPIToken=root@pam!syschecker=geheim":
-                    return self._reply(None, 401)
-                length = int(self.headers.get("Content-Length") or 0)
-                form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()} if length else {}
-                path = urlsplit(self.path).path.removeprefix("/api2/json")
-                fake.calls.append((method, path, form))
-                routes = {
-                    ("GET", "/version"): {"version": "8.2.4"},
-                    ("GET", "/nodes"): [{"node": "pve1"}],
-                    ("GET", "/nodes/pve1/qemu"): [{"vmid": 9000, "name": "ubuntu-2404", "template": 1},
-                                                  {"vmid": 100, "name": "vm"}],
-                    ("GET", "/nodes/pve1/network"): [{"iface": "vmbr0"}, {"iface": "vmbr1"}],
-                    ("GET", "/nodes/pve1/storage"): [{"storage": "local-lvm"}],
-                    ("GET", "/cluster/nextid"): "123",
-                    ("POST", "/nodes/pve1/qemu/9000/clone"): "UPID:pve1:clone",
-                    ("GET", "/nodes/pve1/qemu/123/config"): {"scsi0": "local-lvm:vm-123-disk-0,size=3G",
-                                                              "smbios1": "uuid=6f1c0f6e-8a7b-4c3d-9e2f-0a1b2c3d4e5f"},
-                    ("PUT", "/nodes/pve1/qemu/123/resize"): None,
-                    ("POST", "/nodes/pve1/qemu/123/status/start"): "UPID:pve1:start",
-                }
-                if (method, path) == ("POST", "/nodes/pve1/qemu/123/config"):
-                    fake.vm_config = form
-                    return self._reply(None)
-                if path.startswith("/nodes/pve1/tasks/"):
-                    return self._reply({"status": "stopped", "exitstatus": "OK"})
-                if (method, path) in routes:
-                    return self._reply(routes[(method, path)])
-                return self._reply(None, 404)
-
-            def do_GET(self):
-                self.handle_one("GET")
-
-            def do_POST(self):
-                self.handle_one("POST")
-
-            def do_PUT(self):
-                self.handle_one("PUT")
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(str(cert), str(key))
-        self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
-        self.url = f"https://127.0.0.1:{self.server.server_address[1]}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-
-    def close(self):
-        self.server.shutdown()
-
-
 @pytest.fixture
 def pve(tmp_path):
     if not shutil.which("openssl"):
@@ -398,8 +325,9 @@ def pve(tmp_path):
     f.close()
 
 
-def configure_pve(web, pve):
-    r = web.post("/settings/proxmox", data={"url": pve.url, "token_id": "root@pam!syschecker",
+def configure_pve(web, pve, name="Standort A", cluster_id=""):
+    r = web.post("/settings/proxmox", data={"name": name, "cluster_id": cluster_id, "url": pve.url,
+                                           "token_id": "root@pam!syschecker",
                                            "token_secret": "geheim", "tls_mode": "fingerprint", "node": "pve1",
                                            "bridge": "vmbr0", "fetch_fingerprint": "1"})
     assert r.status_code == 200
@@ -410,7 +338,8 @@ def test_proxmox_settings_and_fingerprint_pinning(web, pve, app):
     page = web.get("/settings/proxmox").text
     assert "API-Token hinterlegen" in page and "#cloud-config" in page and "product_serial" in page
     assert "enroll-123" not in page                                  # Snippet enthält kein Geheimnis
-    r = web.post("/settings/proxmox", data={"url": "http://pve:8006", "token_id": "x"}, follow_redirects=False)
+    r = web.post("/settings/proxmox", data={"name": "X", "url": "http://pve:8006", "token_id": "x"},
+                 follow_redirects=False)
     assert "err=" in r.headers["location"]
     page = configure_pve(web, pve)
     assert "verbunden" in page and "8.2.4" in page and "9000 ubuntu-2404" in page and "vmbr1" in page
@@ -418,8 +347,10 @@ def test_proxmox_settings_and_fingerprint_pinning(web, pve, app):
     assert len(cfg["fingerprint"].split(":")) == 32
     assert "geheim" not in web.get("/settings/proxmox").text      # Secret wird nie angezeigt
     # Secret bleibt bei leerem Feld erhalten
-    web.post("/settings/proxmox", data={"url": pve.url, "token_id": "root@pam!syschecker", "token_secret": ""})
+    web.post("/settings/proxmox", data={"name": "Standort A", "cluster_id": str(cfg["id"]), "url": pve.url,
+                                        "token_id": "root@pam!syschecker", "token_secret": ""})
     assert proxmox.load_config(app.state.db)["token_secret"] == "geheim"
+    assert len(proxmox.list_clusters(app.state.db)) == 1
     # falscher Fingerprint -> Verbindung wird abgelehnt
     bad = dict(cfg, fingerprint="AA:" * 31 + "AA")
     with pytest.raises(proxmox.ProxmoxError, match="Fingerprint"):

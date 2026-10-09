@@ -32,20 +32,83 @@ class ProxmoxError(Exception):
     pass
 
 
-def load_config(db: Database) -> dict:
-    cfg = dict(DEFAULT_CONFIG)
+# --------------------------------------------------------------------------
+# Proxmox-Umgebungen (mehrere Cluster/Standorte)
+# --------------------------------------------------------------------------
+
+def _migrate(db: Database) -> None:
+    """Einzelne Konfiguration aus Version 0.5/0.6 als Umgebung „Standard“ übernehmen."""
     raw = db.get_setting("proxmox_config")
+    if raw and not db.one("SELECT id FROM proxmox_clusters LIMIT 1"):
+        db.execute("INSERT INTO proxmox_clusters(name, config_json, created_at) VALUES('Standard', ?, ?)",
+                   (raw, int(time.time())))
     if raw:
-        cfg.update(json.loads(raw))
+        db.execute("DELETE FROM settings WHERE key = 'proxmox_config'")
+
+
+def _row(r: dict) -> dict:
+    cfg = dict(DEFAULT_CONFIG)
+    cfg.update(json.loads(r["config_json"] or "{}"))
+    cfg.update(id=r["id"], name=r["name"])
     return cfg
 
 
-def save_config(db: Database, cfg: dict) -> None:
-    db.set_setting("proxmox_config", json.dumps(cfg))
+def list_clusters(db: Database) -> list[dict]:
+    _migrate(db)
+    return [_row(r) for r in db.query("SELECT * FROM proxmox_clusters ORDER BY name")]
+
+
+def get_cluster(db: Database, cluster_id: int | None = None) -> dict | None:
+    """Umgebung nach ID; ohne ID die erste (Standard)."""
+    clusters = list_clusters(db)
+    if cluster_id:
+        return next((c for c in clusters if c["id"] == int(cluster_id)), None)
+    return clusters[0] if clusters else None
+
+
+def save_cluster(db: Database, cfg: dict, cluster_id: int | None = None) -> int:
+    data = {k: cfg.get(k, v) for k, v in DEFAULT_CONFIG.items()}
+    name = (cfg.get("name") or "").strip()[:60] or "Standard"
+    if cluster_id:
+        db.execute("UPDATE proxmox_clusters SET name = ?, config_json = ? WHERE id = ?",
+                   (name, json.dumps(data), cluster_id))
+        return int(cluster_id)
+    cur = db.execute("INSERT INTO proxmox_clusters(name, config_json, created_at) VALUES(?, ?, ?)",
+                     (name, json.dumps(data), int(time.time())))
+    return int(cur.lastrowid)
+
+
+def delete_cluster(db: Database, cluster_id: int) -> None:
+    db.execute("DELETE FROM proxmox_clusters WHERE id = ?", (cluster_id,))
+
+
+def load_config(db: Database, cluster_id: int | None = None) -> dict:
+    """Konfiguration einer Umgebung (Standard: erste); leere Vorgabe, wenn noch keine existiert."""
+    return get_cluster(db, cluster_id) or dict(DEFAULT_CONFIG, id=None, name="")
 
 
 def configured(cfg: dict) -> bool:
     return bool(cfg.get("url") and cfg.get("token_id") and cfg.get("token_secret"))
+
+
+def choices(db: Database, cluster_id: int | None = None) -> dict:
+    """Auswahllisten (Nodes, Templates, Bridges, Storages) einer Umgebung für Formulare."""
+    cfg = load_config(db, cluster_id)
+    out = {"configured": configured(cfg), "nodes": [], "templates": [], "bridges": [], "storages": [],
+           "error": "", "cfg": cfg, "clusters": [{"id": c["id"], "name": c["name"]} for c in list_clusters(db)]}
+    if not out["configured"]:
+        return out
+    try:
+        client = ProxmoxClient(cfg, timeout=10)
+        out["nodes"] = client.nodes()
+        node = cfg.get("node") or (out["nodes"][0] if out["nodes"] else "")
+        if node:
+            out["templates"] = client.templates(node)
+            out["bridges"] = client.bridges(node)
+            out["storages"] = client.storages(node)
+    except ProxmoxError as e:
+        out["error"] = str(e)
+    return out
 
 
 def random_mac() -> str:
@@ -216,11 +279,13 @@ def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) ->
     """Klont, konfiguriert und startet die VM. Protokolliert in host_plans.log."""
     row = db.get_plan(plan_id)
     plan = row["plan"]
-    cfg = load_config(db)
-    client = client or ProxmoxClient(cfg)
     px = plan["proxmox"]
+    cfg = load_config(db, px.get("cluster"))
     node = px.get("node") or cfg.get("node")
     try:
+        if not configured(cfg):
+            raise ProxmoxError("Proxmox-Umgebung nicht gefunden oder nicht eingerichtet")
+        client = client or ProxmoxClient(cfg)
         if not node:
             raise ProxmoxError("Kein Proxmox-Node gewählt")
         mac = plan.get("mac") or random_mac()
@@ -253,6 +318,7 @@ def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) ->
         client.wait_task(node, upid, timeout=120)
         plan["proxmox"]["vmid"] = vmid
         plan["proxmox"]["node"] = node
+        plan["proxmox"]["cluster"] = cfg["id"]
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
         db.plan_log(plan_id, f"VM {vmid} gestartet (MAC {mac}) – warte auf den Agent", "installiert")
     except (ProxmoxError, ValueError, KeyError) as e:

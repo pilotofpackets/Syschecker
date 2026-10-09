@@ -7,12 +7,12 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from markupsafe import Markup
 
 from . import hostplan, installers, proxmox
 from .db import Database, has_role, normalize_mac
 from .deps import current_user, get_db, require_web_user, web_role
-from .provisioning import base_url, ca_pem, prov_url
-from markupsafe import Markup
+from .provisioning import base_url, prov_url
 
 from .web import _visible_token, redirect, render, templates
 
@@ -66,27 +66,15 @@ def plan_from_form(form) -> dict:
         "proxmox": {"node": form.get("px_node"), "template": form.get("px_template") or 0,
                     "cores": form.get("px_cores") or 2, "memory": form.get("px_memory") or 2048,
                     "disk": form.get("px_disk") or "20G", "bridge": form.get("px_bridge") or "",
-                    "storage": form.get("px_storage") or ""},
+                    "storage": form.get("px_storage") or "", "cluster": form.get("px_cluster") or None},
     }
 
 
-def _proxmox_choices(db: Database) -> dict:
-    cfg = proxmox.load_config(db)
-    out = {"configured": proxmox.configured(cfg), "nodes": [], "templates": [], "bridges": [], "storages": [],
-           "error": "", "cfg": cfg}
-    if not out["configured"]:
-        return out
+def _cluster_of(request: Request) -> int | None:
     try:
-        client = proxmox.ProxmoxClient(cfg, timeout=10)
-        out["nodes"] = client.nodes()
-        node = cfg.get("node") or (out["nodes"][0] if out["nodes"] else "")
-        if node:
-            out["templates"] = client.templates(node)
-            out["bridges"] = client.bridges(node)
-            out["storages"] = client.storages(node)
-    except proxmox.ProxmoxError as e:
-        out["error"] = str(e)
-    return out
+        return int(request.query_params.get("cluster") or 0) or None
+    except ValueError:
+        return None
 
 
 def _empty_plan(db: Database, host: dict | None) -> dict:
@@ -115,7 +103,7 @@ def plan_new(request: Request, host_id: str = "", user: str = Depends(web_role("
     if existing:
         return redirect(f"/plans/{existing['id']}/edit")
     return render(request, "plan_form.html", plan=_empty_plan(db, host), plan_id=None, host=host,
-                  profiles=db.list_profiles(), px=_proxmox_choices(db))
+                  profiles=db.list_profiles(), px=proxmox.choices(db, _cluster_of(request)))
 
 
 @router.get("/plans/{plan_id}/edit", response_class=HTMLResponse)
@@ -126,7 +114,7 @@ def plan_edit(request: Request, plan_id: int, user: str = Depends(web_role("oper
         raise HTTPException(status_code=404)
     host = db.get_host(row["host_id"]) if row["host_id"] else None
     return render(request, "plan_form.html", plan=row["plan"], plan_id=plan_id, host=host,
-                  profiles=db.list_profiles(), px=_proxmox_choices(db))
+                  profiles=db.list_profiles(), px=proxmox.choices(db, _cluster_of(request) or (row["plan"].get("proxmox") or {}).get("cluster")))
 
 
 @router.post("/plans", response_class=HTMLResponse)
@@ -150,12 +138,12 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         if prof and plan["method"] in ("pxe", "iso") and installers.installer(prof) == "cloud-init":
             raise hostplan.PlanError(f"{prof.get('os_id')}: Installation per PXE/USB wird nicht unterstützt – "
                                      "Proxmox-VM (Cloud-Image) oder bestehende Maschine wählen")
-        if plan["method"] == "proxmox" and not proxmox.configured(proxmox.load_config(db)):
+        if plan["method"] == "proxmox" and not proxmox.configured(proxmox.load_config(db, plan["proxmox"]["cluster"])):
             raise hostplan.PlanError("Proxmox ist noch nicht eingerichtet (Provisionierung → Proxmox)")
     except (hostplan.PlanError, ValueError) as e:
         return render(request, "plan_form.html", plan=_rehydrate(raw), plan_id=plan_id,
                       host=db.get_host(host_id) if host_id else None, profiles=db.list_profiles(),
-                      px=_proxmox_choices(db), error=str(e))
+                      px=proxmox.choices(db, int(form.get("px_cluster") or 0) or None), error=str(e))
     if old and old["plan"].get("proxmox", {}).get("vmid") and plan.get("proxmox"):
         plan["proxmox"]["vmid"] = old["plan"]["proxmox"]["vmid"]
     plan_id = db.save_plan(plan, user, plan_id, host_id=host_id)
@@ -304,51 +292,3 @@ def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")
         raise HTTPException(status_code=404)
     db.audit(user, f"desired.apply.{what}", host["hostname"])
     return redirect(f"/hosts/{host_id}?tab=jobs", msg=msg)
-
-
-# --------------------------------------------------------------------------
-# Proxmox-Einstellungen
-# --------------------------------------------------------------------------
-
-@router.get("/settings/proxmox", response_class=HTMLResponse)
-def proxmox_settings(request: Request, test: str = "", user: str = Depends(web_role("admin")),
-                     db: Database = Depends(get_db)):
-    cfg = proxmox.load_config(db)
-    info = _proxmox_choices(db) if test and proxmox.configured(cfg) else None
-    version = ""
-    if info and not info["error"]:
-        try:
-            version = proxmox.ProxmoxClient(cfg, timeout=10).version().get("version", "")
-        except proxmox.ProxmoxError as e:
-            info["error"] = str(e)
-    snippet = proxmox.firstboot_snippet(base_url(request), ca_pem(request))
-    return render(request, "proxmox.html", cfg=cfg, info=info, pve_version=version, snippet=snippet)
-
-
-@router.post("/settings/proxmox")
-async def proxmox_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    form = await request.form()
-    cfg = proxmox.load_config(db)
-    for key in ("url", "token_id", "tls_mode", "node", "storage", "bridge", "snippet_storage", "snippet_name"):
-        if key in form:
-            cfg[key] = str(form.get(key) or "").strip()
-    if form.get("token_secret"):
-        cfg["token_secret"] = str(form.get("token_secret")).strip()
-    if "fingerprint" in form:
-        cfg["fingerprint"] = str(form.get("fingerprint") or "").strip().upper()
-    if "ca_pem" in form:
-        cfg["ca_pem"] = str(form.get("ca_pem") or "").strip()
-    if cfg["url"] and not cfg["url"].startswith("https://"):
-        return redirect("/settings/proxmox", err="URL muss mit https:// beginnen, z. B. https://pve.lan:8006")
-    if cfg["token_id"] and not re.match(r"^[^@\s]+@[^!\s]+![A-Za-z0-9_.-]+$", cfg["token_id"]):
-        return redirect("/settings/proxmox", err="Token-ID im Format benutzer@realm!tokenname (z. B. root@pam!syschecker)")
-    if cfg["tls_mode"] not in ("fingerprint", "ca", "none"):
-        cfg["tls_mode"] = "fingerprint"
-    if form.get("fetch_fingerprint") == "1" and cfg["url"]:
-        try:
-            cfg["fingerprint"] = proxmox.ProxmoxClient(cfg, timeout=10).peer_fingerprint()
-        except (proxmox.ProxmoxError, OSError) as e:
-            return redirect("/settings/proxmox", err=f"Fingerprint nicht abrufbar: {e}")
-    proxmox.save_config(db, cfg)
-    db.audit(user, "proxmox.config", cfg["url"])
-    return redirect("/settings/proxmox?test=1", msg="Gespeichert – Verbindung wird getestet")

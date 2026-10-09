@@ -217,6 +217,7 @@ def normalize_plan(plan: dict) -> dict:
             "disk": (str(px.get("disk") or "20G")).strip().upper(),
             "bridge": (px.get("bridge") or "vmbr0").strip(),
             "storage": (px.get("storage") or "").strip(),
+            "cluster": int(px.get("cluster") or 0) or None,
         }
         if not out["proxmox"]["template"]:
             raise PlanError("Proxmox: Template (VMID) auswählen")

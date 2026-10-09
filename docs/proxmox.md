@@ -19,7 +19,7 @@ Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, Da
 
 ### 2. In syschecker hinterlegen
 
-Menü **Proxmox** (nur Admins): URL (`https://pve.lan:8006`), Token-ID (`root@pam!syschecker`), Secret. Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
+Menü **Proxmox** (nur Admins). Mehrere **Umgebungen** sind möglich (z. B. „Standort A“, „Standort B“ oder getrennte Cluster) – jede mit eigenem Token, Fingerprint und Standard-Node/-Bridge/-Storage. Im Bauplan wird die Umgebung ausgewählt; Nodes, Templates, Bridges und Storages laden dann aus genau dieser Umgebung. Pro Umgebung: URL (`https://pve.lan:8006`), Token-ID (`root@pam!syschecker`), Secret. Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
 
 Das Secret wird nie wieder angezeigt; leer lassen = unverändert.
 
