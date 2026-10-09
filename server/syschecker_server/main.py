@@ -12,12 +12,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, api, categories, provisioning, web, web_inventory, web_plans
+from . import __version__, api, categories, provisioning, web, web_inventory, web_plans, web_schedules
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
 from .notify import Notifier
 from .pinger import Pinger
+from .scheduling import Scheduler
 from .security import hash_password, new_token
 
 log = logging.getLogger("syschecker")
@@ -96,20 +97,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     notifier = Notifier(db, settings.offline_after)
     pinger = Pinger(db, settings.ping_interval)
+    scheduler = Scheduler(db, settings)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if settings.background_tasks:
             notifier.start(interval=min(30, max(5, settings.heartbeat_interval)))
             pinger.start()
+            scheduler.start()
         yield
         notifier.stop()
         pinger.stop()
+        scheduler.stop()
 
     app = FastAPI(title="syschecker", version=__version__, docs_url="/api/docs", redoc_url=None, lifespan=lifespan)
     app.state.db = db
     app.state.notifier = notifier
     app.state.pinger = pinger
+    app.state.scheduler = scheduler
     app.state.settings = settings
     app.state.session_secret = db.get_setting("session_secret")
     app.state.api_token = db.get_setting("api_token")
@@ -153,6 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web.router)
     app.include_router(web_inventory.router)
     app.include_router(web_plans.router)
+    app.include_router(web_schedules.router)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     boot_dir = Path(settings.boot_dir)

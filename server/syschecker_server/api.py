@@ -220,7 +220,9 @@ def agent_ping(host: dict = Depends(require_agent), db: Database = Depends(get_d
 def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Database = Depends(get_db)):
     db.touch_host(host["id"])
     settings = request.app.state.settings
-    return {"jobs": db.claim_jobs(host["id"]), "heartbeat_interval": settings.heartbeat_interval,
+    from .scheduling import deliver_filter
+    jobs = db.claim_jobs(host["id"], deliver_filter(db, host))
+    return {"jobs": jobs, "heartbeat_interval": settings.heartbeat_interval,
             "report_interval": settings.report_interval}
 
 
@@ -318,6 +320,7 @@ def delete_host(host_id: str, db: Database = Depends(get_db)):
 class JobRequest(BaseModel):
     type: str
     params: dict[str, Any] = {}
+    immediate: bool = False     # Wartungsfenster ignorieren
 
 
 @router.post("/hosts/{host_id}/jobs", tags=["admin"])
@@ -327,7 +330,7 @@ def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("oper
         params = validate_job(req.type, req.params)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"job_id": db.create_job(host_id, req.type, params, created_by=user)}
+    return {"job_id": db.create_job(host_id, req.type, params, created_by=user, immediate=req.immediate)}
 
 
 class BulkJobRequest(BaseModel):
@@ -336,6 +339,7 @@ class BulkJobRequest(BaseModel):
     host_ids: list[str] | None = None
     target: str | None = None  # all | updates | security | reboot | profile
     profile: str | None = None
+    immediate: bool = False
 
 
 @router.post("/jobs/bulk", tags=["admin"])
@@ -351,7 +355,7 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
             raise ValueError("host_ids oder target angeben")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    ids = [db.create_job(h["id"], req.type, params, created_by=user) for h in hosts]
+    ids = [db.create_job(h["id"], req.type, params, created_by=user, immediate=req.immediate) for h in hosts]
     return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts]}
 
 

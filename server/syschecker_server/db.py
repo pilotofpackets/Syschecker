@@ -314,6 +314,37 @@ CREATE TABLE IF NOT EXISTS host_plans (
 );
 CREATE INDEX IF NOT EXISTS idx_host_plans_host ON host_plans(host_id);
 
+-- Zeitpläne: legen zu festen Zeiten Jobs an (z. B. Sicherheitsupdates jede Nacht 03:00)
+CREATE TABLE IF NOT EXISTS schedules (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    job_type    TEXT NOT NULL,
+    params_json TEXT NOT NULL DEFAULT '{}',
+    target      TEXT NOT NULL,              -- wie Massenaktion: all | security | updates | reboot | profile | ...
+    profile     TEXT NOT NULL DEFAULT '',
+    days        TEXT NOT NULL,              -- Wochentage 0=Mo … 6=So, kommagetrennt
+    time        TEXT NOT NULL,              -- HH:MM in der eingestellten Zeitzone
+    last_run    INTEGER,
+    last_result TEXT NOT NULL DEFAULT '',
+    created_by  TEXT,
+    created_at  INTEGER NOT NULL
+);
+
+-- Wartungsfenster: bestimmte Jobarten werden nur innerhalb des Fensters ausgeliefert
+CREATE TABLE IF NOT EXISTS maintenance_windows (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    profile     TEXT NOT NULL DEFAULT '',   -- leer = alle Hosts
+    days        TEXT NOT NULL,
+    start       TEXT NOT NULL,              -- HH:MM
+    duration    INTEGER NOT NULL,           -- Minuten
+    job_types   TEXT NOT NULL,              -- kommagetrennt, z. B. reboot,upgrade
+    created_by  TEXT,
+    created_at  INTEGER NOT NULL
+);
+
 -- Vorab registrierte Maschinen (MAC -> Hostname/Profil) für Zero-Touch.
 CREATE TABLE IF NOT EXISTS machines (
     mac        TEXT PRIMARY KEY,
@@ -442,6 +473,7 @@ class Database:
         ("listening_ports", "exposure_detail", "TEXT NOT NULL DEFAULT ''"),
         ("listening_ports", "container", "TEXT NOT NULL DEFAULT ''"),
         ("host_plans", "enroll_token", "TEXT NOT NULL DEFAULT ''"),  # Einmal-Token, leer = verbraucht
+        ("jobs", "immediate", "INTEGER NOT NULL DEFAULT 0"),  # 1 = Wartungsfenster ignorieren
     ]
 
     def _migrate(self) -> None:
@@ -793,18 +825,22 @@ class Database:
 
     # -- Jobs --------------------------------------------------------------
 
-    def create_job(self, host_id: str, jtype: str, params: dict | None = None, created_by: str = "") -> int:
+    def create_job(self, host_id: str, jtype: str, params: dict | None = None, created_by: str = "",
+                   immediate: bool = False) -> int:
         if jtype not in JOB_TYPES:
             raise ValueError(f"Unbekannter Job-Typ: {jtype}")
-        cur = self.execute("INSERT INTO jobs(host_id, type, params_json, created_at, created_by) VALUES(?, ?, ?, ?, ?)",
-                           (host_id, jtype, json.dumps(params or {}), now(), created_by))
+        cur = self.execute("INSERT INTO jobs(host_id, type, params_json, created_at, created_by, immediate) "
+                           "VALUES(?, ?, ?, ?, ?, ?)",
+                           (host_id, jtype, json.dumps(params or {}), now(), created_by, 1 if immediate else 0))
         return int(cur.lastrowid)
 
-    def claim_jobs(self, host_id: str) -> list[dict]:
+    def claim_jobs(self, host_id: str, deliver=None) -> list[dict]:
+        """Ausstehende Jobs übernehmen. deliver(job) -> False hält einen Job zurück (Wartungsfenster)."""
         with self.tx() as c:
             rows = [dict(r) for r in c.execute(
-                "SELECT id, type, params_json FROM jobs WHERE host_id = ? AND status = 'pending' ORDER BY id",
-                (host_id,))]
+                "SELECT id, type, params_json, immediate FROM jobs WHERE host_id = ? AND status = 'pending' "
+                "ORDER BY id", (host_id,))]
+            rows = [r for r in rows if deliver is None or deliver(r)]
             for r in rows:
                 c.execute("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", (now(), r["id"]))
         return [{"id": r["id"], "type": r["type"], "params": json.loads(r["params_json"])} for r in rows]
@@ -824,7 +860,7 @@ class Database:
 
     def list_jobs(self, host_id: str | None = None, limit: int = 200) -> list[dict]:
         sql = ("SELECT j.id, j.host_id, h.hostname, j.type, j.params_json, j.status, j.created_at, j.created_by, "
-               "j.started_at, j.finished_at, j.exit_code FROM jobs j JOIN hosts h ON h.id = j.host_id ")
+               "j.started_at, j.finished_at, j.exit_code, j.immediate FROM jobs j JOIN hosts h ON h.id = j.host_id ")
         params: tuple = ()
         if host_id:
             sql += "WHERE j.host_id = ? "

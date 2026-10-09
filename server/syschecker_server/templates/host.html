@@ -264,6 +264,7 @@
         <label>Pakete (für install/remove/upgrade)<input name="packages" placeholder="nginx curl"></label>
         <label>Reboot-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440" style="width:90px"></label>
         <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
+        <label style="flex-direction:row;align-items:center;gap:6px" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
         <button type="submit">Anlegen</button>
       </div>
     </form>
@@ -274,7 +275,7 @@
       <tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
       {% for j in jobs %}
       <tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
-        <td>{{ m.jobstatus(j.status) }}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
+        <td>{{ m.jobstatus(j.status) }}{% if j.held_until %} <span class="badge">wartet auf Wartungsfenster {{ j.held_until }}</span>{% endif %}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
       {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}
     </table>
   </div>

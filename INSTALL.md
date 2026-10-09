@@ -131,6 +131,7 @@ qm clone 9000 123 --name web01 --full && qm start 123
 - **Pakete / Kernel / Container**: wo welche Version läuft
 - **Abweichungen**: was nicht dem Profil entspricht (fehlende/verbotene Pakete, Pflicht-Container)
 - **Jobs**: Ausgabe jeder Aktion
+- **Zeitpläne**: z. B. Sicherheitsupdates jede Nacht, Neustarts nur sonntags im Wartungsfenster
 - **Host → Soll-Zustand**: Netzwerk, Benutzer und Pakete gegen Profil + Bauplan; anwenden nur per Knopfdruck
 
 ## Update von syschecker

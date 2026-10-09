@@ -217,15 +217,15 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
 
 @router.post("/bulk")
 def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), profile: str = Form(""),
-             packages: str = Form(""), security_only: str = Form(""), user: str = Depends(web_role("operator")),
-             db: Database = Depends(get_db)):
+             packages: str = Form(""), security_only: str = Form(""), immediate: str = Form(""),
+             user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only)})
         hosts = select_hosts(db, target, profile or None, signing.agent_release(request.app.state.settings))
     except ValueError as e:
         return redirect("/", err=str(e))
     for h in hosts:
-        db.create_job(h["id"], type, params, created_by=user)
+        db.create_job(h["id"], type, params, created_by=user, immediate=bool(immediate))
     db.audit(user, "job.bulk", f"{type} auf {len(hosts)} Host(s), Auswahl {target}")
     return redirect("/jobs", msg=f"{len(hosts)} Job(s) angelegt: {JOB_TYPES[type]}")
 
@@ -253,7 +253,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     ctx["agent_release"] = signing.agent_release(settings)
     ctx["agent_state"] = signing.update_state(host, ctx["agent_release"])
     ctx["updates"] = db.query("SELECT * FROM updates WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
-    ctx["jobs"] = db.list_jobs(host_id, 50)
+    from .scheduling import annotate_jobs
+    ctx["jobs"] = annotate_jobs(db, db.list_jobs(host_id, 50))
     ctx["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY compose_project, name",
                                  (host_id,))
     if tab == "packages":
@@ -278,7 +279,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 @router.post("/hosts/{host_id}/jobs")
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), security_only: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
-                    back: str = Form("jobs"), user: str = Depends(web_role("operator")),
+                    back: str = Form("jobs"), immediate: str = Form(""), user: str = Depends(web_role("operator")),
                     db: Database = Depends(get_db)):
     _host(db, host_id)
     tab = back if back in ("jobs", "containers", "drift", "updates", "overview") else "jobs"
@@ -288,8 +289,8 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
                                      "project": project or container})
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=str(e))
-    job_id = db.create_job(host_id, type, params, created_by=user)
-    db.audit(user, "job.create", f"#{job_id} {type} auf {host_id}")
+    job_id = db.create_job(host_id, type, params, created_by=user, immediate=bool(immediate))
+    db.audit(user, "job.create", f"#{job_id} {type} auf {host_id}{' (sofort)' if immediate else ''}")
     return redirect(f"/hosts/{host_id}?tab={tab}", msg=f"Job angelegt: {JOB_TYPES[type]}")
 
 
@@ -405,7 +406,8 @@ def drift_view(request: Request, os: str = "", user: str = Depends(require_web_u
 
 @router.get("/jobs", response_class=HTMLResponse)
 def jobs(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
-    return render(request, "jobs.html", jobs=db.list_jobs(limit=300))
+    from .scheduling import annotate_jobs
+    return render(request, "jobs.html", jobs=annotate_jobs(db, db.list_jobs(limit=300)))
 
 
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)

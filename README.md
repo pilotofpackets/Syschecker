@@ -107,6 +107,15 @@ Der Agent erkennt `/var/run/docker.sock` bzw. `/run/podman/podman.sock` automati
 - **Projekt aktualisieren** führt für Compose-Projekte `docker compose pull && docker compose up -d` im Projektverzeichnis aus.
 - **Pflicht-Container** im Profil (eine Zeile pro Name) erscheinen als Abweichung, wenn sie fehlen oder nicht laufen.
 
+## Zeitpläne & Wartungsfenster
+
+Menü **Zeitpläne**:
+
+- **Zeitplan**: legt zu festen Zeiten Jobs an, z. B. *Updates installieren (nur Sicherheit) · Hosts mit Sicherheitsupdates · täglich 03:00* oder *Neustart · Hosts mit ausstehendem Neustart · So 04:30*. Verpasste Termine (Server aus) werden bis zu 6 h nachgeholt.
+- **Wartungsfenster**: Jobarten wie Neustart oder Updates werden nur innerhalb des Fensters an den Agent ausgeliefert (für alle Hosts oder ein Profil). Außerhalb warten sie – auch manuell angelegte, außer „sofort (Wartungsfenster ignorieren)“ ist angehakt. Wartende Jobs zeigen, wann ihr Fenster öffnet.
+
+Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
+
 ## Benutzer & Rollen
 
 | Rolle | darf |

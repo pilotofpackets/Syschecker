@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Zeitpläne{% endblock %}
+{% block content %}
+<h1>Zeitpläne &amp; Wartungsfenster</h1>
+<p class="muted">Zeitzone <strong>{{ tz }}</strong> · jetzt {{ now_local }}.
+Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Jobarten (z. B. Neustarts) zurück, bis das Fenster offen ist – auch manuell angelegte, außer „sofort“ ist angehakt.</p>
+
+{% macro day_boxes() -%}
+<div style="display:flex;gap:10px;flex-wrap:wrap">{% for d in weekdays %}<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" name="days" value="{{ loop.index0 }}" checked> {{ d }}</label>{% endfor %}</div>
+{%- endmacro %}
+
+<div class="panel">
+  <h2 style="margin-top:0">Wartungsfenster</h2>
+  <table>
+    <tr><th>Name</th><th>Gilt für</th><th>Wann</th><th>Hält zurück</th><th>Status</th><th>Nächstes</th><th></th></tr>
+    {% for w in windows %}
+    <tr><td><strong>{{ w.name }}</strong></td><td>{{ ('Profil ' ~ w.profile) if w.profile else 'alle Hosts' }}</td><td>{{ w.when }}</td>
+      <td>{% for t in w.job_types.split(',') %}<span class="badge">{{ JOB_TYPES.get(t, t) }}</span> {% endfor %}</td>
+      <td>{% if not w.enabled %}<span class="badge">aus</span>{% elif w.open %}<span class="badge ok">offen</span>{% else %}<span class="badge warn">geschlossen</span>{% endif %}</td>
+      <td>{{ w.next }}</td>
+      <td>{% if can('operator') %}<form class="inline" method="post" action="/windows/{{ w.id }}/toggle"><button class="small secondary" type="submit">{{ 'deaktivieren' if w.enabled else 'aktivieren' }}</button></form>
+        <form class="inline" method="post" action="/windows/{{ w.id }}/delete" onsubmit="return confirm('Wartungsfenster löschen? Zurückgehaltene Jobs laufen dann sofort.')"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Keine Wartungsfenster – alle Jobs laufen sofort.</td></tr>{% endfor %}
+  </table>
+  {% if can('operator') %}
+  <details style="margin-top:12px"><summary>Neues Wartungsfenster</summary>
+  <form method="post" action="/windows" style="margin-top:12px">
+    <div class="fields">
+      <label class="field">Name<input name="name" required placeholder="Sonntag früh"></label>
+      <label class="field">Gilt für<select name="profile"><option value="">alle Hosts</option>{% for p in profiles %}<option value="{{ p.name }}">Profil {{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Beginn<input name="start" type="time" value="04:00" required></label>
+      <label class="field">Dauer (Stunden)<input name="duration_hours" value="2" required></label>
+    </div>
+    <p style="margin:12px 0 6px">Tage</p>{{ day_boxes() }}
+    <p style="margin:12px 0 6px">Diese Jobarten nur im Fenster ausführen</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">{% for t in gateable %}<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" name="job_types" value="{{ t }}" {{ 'checked' if t == 'reboot' }}> {{ JOB_TYPES[t] }}</label>{% endfor %}</div>
+    <button type="submit" style="margin-top:12px">Anlegen</button>
+  </form></details>{% endif %}
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Zeitpläne</h2>
+  <table>
+    <tr><th>Name</th><th>Aktion</th><th>Hosts</th><th>Wann</th><th>Nächster Lauf</th><th>Letzter Lauf</th><th></th></tr>
+    {% for s in schedules %}
+    <tr><td><strong>{{ s.name }}</strong>{% if not s.enabled %} <span class="badge">pausiert</span>{% endif %}</td>
+      <td>{{ JOB_TYPES.get(s.job_type, s.job_type) }}{% if '"security_only": true' in s.params_json %} (nur Sicherheit){% endif %}</td>
+      <td>{{ targets.get(s.target, s.target) }}{% if s.profile %} {{ s.profile }}{% endif %}</td>
+      <td>{{ s.when }}</td><td>{{ s.next }}</td>
+      <td>{{ s.last_run|dt }} <span class="muted">{{ s.last_result }}</span></td>
+      <td>{% if can('operator') %}<form class="inline" method="post" action="/schedules/{{ s.id }}/run" onsubmit="return confirm('Jetzt ausführen?')"><button class="small secondary" type="submit">jetzt</button></form>
+        <form class="inline" method="post" action="/schedules/{{ s.id }}/toggle"><button class="small secondary" type="submit">{{ 'pausieren' if s.enabled else 'aktivieren' }}</button></form>
+        <form class="inline" method="post" action="/schedules/{{ s.id }}/delete" onsubmit="return confirm('Zeitplan löschen?')"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Noch keine Zeitpläne.</td></tr>{% endfor %}
+  </table>
+  {% if can('operator') %}
+  <details style="margin-top:12px"><summary>Neuer Zeitplan</summary>
+  <form method="post" action="/schedules" style="margin-top:12px">
+    <div class="fields">
+      <label class="field">Name<input name="name" required placeholder="Sicherheitsupdates nachts"></label>
+      <label class="field">Aktion<select name="job_type">{% for k, v in JOB_TYPES.items() %}{% if k not in ('user_ensure', 'network_apply', 'container_start', 'container_stop', 'container_restart', 'compose_update') %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ v }}</option>{% endif %}{% endfor %}</select></label>
+      <label class="field">Hosts<select name="target">{% for k, v in targets.items() %}<option value="{{ k }}" {{ 'selected' if k == 'security' }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Profil (bei „mit Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Uhrzeit<input name="time" type="time" value="03:00" required></label>
+      <label class="field">Pakete (für Installieren/Entfernen)<input name="packages" placeholder="z. B. openssl"></label>
+      <label class="field">Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
+    </div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" name="security_only" value="1" checked> nur Sicherheitsupdates</label>
+    <p style="margin:12px 0 6px">Tage</p>{{ day_boxes() }}
+    <button type="submit" style="margin-top:12px">Anlegen</button>
+  </form></details>
+  <p class="muted" style="margin-top:12px">Beispiele: „Updates installieren · mit Sicherheitsupdates · täglich 03:00, nur Sicherheit“ und
+  „Neustart · mit ausstehendem Neustart · So 04:00“. Verpasste Termine (Server war aus) werden bis zu 6 Stunden nachgeholt.</p>
+  {% endif %}
+</div>
+
+{% if can('admin') %}
+<div class="panel">
+  <form method="post" action="/schedules-timezone" class="form-row">
+    <label>Zeitzone für Zeitpläne und Wartungsfenster<input name="timezone" value="{{ tz }}" placeholder="Europe/Berlin"></label>
+    <button type="submit" class="secondary">Speichern</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
