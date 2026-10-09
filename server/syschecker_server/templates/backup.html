@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Backup{% endblock %}
+{% block content %}
+<h1>Backup</h1>
+<p class="muted">Gesichert werden die komplette Datenbank (Hosts, Baupläne, Benutzer, Einstellungen, Tokens, Passwort-Hashes) und der
+Signaturschlüssel für Agent-Updates. <strong>Die Dateien enthalten Geheimnisse</strong> – Ablage nur an einem geschützten Ort.
+Verzeichnis: <code>{{ directory }}</code></p>
+
+<div class="panel">
+  <h2 style="margin-top:0">Automatisch</h2>
+  <form method="post" action="/settings/backup" class="form-row">
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled == '1' }}> täglich sichern</label>
+    <label>Uhrzeit<input name="time" type="time" value="{{ cfg.time }}"></label>
+    <label>Aufbewahren (Tage)<input name="keep_days" type="number" min="1" max="3650" value="{{ cfg.keep_days }}" style="width:90px"></label>
+    <button type="submit" class="secondary">Speichern</button>
+  </form>
+  <p>Letztes Backup: {{ last|dt }} {% if last_result.startswith('Fehler') %}<span class="badge crit">{{ last_result }}</span>{% elif last_result %}<span class="badge ok">ok</span>{% endif %}
+  <form class="inline" method="post" action="/settings/backup/now"><button type="submit">Jetzt sichern</button></form></p>
+  <p class="muted">Die letzten drei Backups bleiben unabhängig vom Alter erhalten. Vor dem Packen wird die Kopie per <code>PRAGMA integrity_check</code> geprüft.</p>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Vorhandene Backups</h2>
+  <table>
+    <tr><th>Datei</th><th>Erstellt</th><th class="num">Größe</th><th></th></tr>
+    {% for b in backups %}
+    <tr><td class="mono">{{ b.name }}</td><td>{{ b.mtime|dt }}</td><td class="num">{{ b.size|bytes }}</td>
+      <td><a class="btn secondary small" href="/settings/backup/file/{{ b.name }}">herunterladen</a>
+        <form class="inline" method="post" action="/settings/backup/file/{{ b.name }}/delete" onsubmit="return confirm('Backup löschen?')"><button class="small danger" type="submit">löschen</button></form></td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Noch keine Backups.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Wiederherstellen</h2>
+  <pre># Server stoppen, dann:
+syschecker-server restore {{ directory }}/{{ backups[0].name if backups else 'syschecker-JJJJMMTT-HHMMSS.tar.gz' }} --force
+# Docker: docker compose -f deploy/docker-compose.yml stop syschecker
+#         docker compose -f deploy/docker-compose.yml run --rm syschecker syschecker-server restore /data/backups/&lt;datei&gt; --force
+# Server starten</pre>
+  <p class="muted">Die bisherige Datenbank wird dabei nicht gelöscht, sondern in <code>….vor-restore-&lt;zeit&gt;</code> umbenannt.</p>
+</div>
+{% endblock %}

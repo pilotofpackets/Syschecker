@@ -48,10 +48,15 @@ class Settings:
     # öffentliche Schlüssel eines offline verwahrten Schlüssels (dann signiert der Admin, nicht der Server)
     agent_signing_key: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_AGENT_SIGNING_KEY", ""))
     agent_pubkey: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_AGENT_PUBKEY", "").strip())
+    # Backups (Standard: Unterordner neben der Datenbank)
+    backup_dir: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_BACKUP_DIR", ""))
 
     def __post_init__(self) -> None:
+        data = Path(self.db_path).resolve().parent
         if not self.agent_signing_key:
-            self.agent_signing_key = str(Path(self.db_path).resolve().parent / "agent-signing.key")
+            self.agent_signing_key = str(data / "agent-signing.key")
+        if not self.backup_dir:
+            self.backup_dir = str(data / "backups")
 
     def ca_pem(self) -> str:
         if not self.ca_file:

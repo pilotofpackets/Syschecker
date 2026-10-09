@@ -1,0 +1,166 @@
+"""Backups der Datenbank (online, konsistent über die SQLite-Backup-API) samt Signaturschlüssel.
+
+Ein Backup ist ein .tar.gz mit `syschecker.db` und – falls vorhanden – `agent-signing.key` (ohne den Schlüssel
+würden die Hosts nach einer Wiederherstellung keine Agent-Updates mehr annehmen). Dateien sind 0600, denn sie
+enthalten alle Geheimnisse der Datenbank.
+
+Wiederherstellen (Server vorher stoppen):  syschecker-server restore <backup.tar.gz>
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import os
+import re
+import shutil
+import sqlite3
+import tarfile
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+from .db import Database
+
+log = logging.getLogger("syschecker.backup")
+NAME_RE = re.compile(r"^syschecker-\d{8}-\d{6}\.tar\.gz$")
+DEFAULTS = {"enabled": "1", "time": "02:30", "keep_days": "14"}
+KEEP_MIN = 3   # die letzten drei Backups bleiben immer erhalten
+
+
+def backup_dir(settings) -> Path:
+    return Path(settings.backup_dir)
+
+
+def config(db: Database) -> dict:
+    return {k: db.get_setting(f"backup_{k}") or v for k, v in DEFAULTS.items()}
+
+
+def list_backups(settings) -> list[dict]:
+    d = backup_dir(settings)
+    if not d.is_dir():
+        return []
+    out = []
+    for p in sorted(d.iterdir(), reverse=True):
+        if NAME_RE.match(p.name):
+            st = p.stat()
+            out.append({"name": p.name, "size": st.st_size, "mtime": int(st.st_mtime)})
+    return out
+
+
+def create_backup(db: Database, settings, reason: str = "manuell") -> dict:
+    """Konsistente Kopie der laufenden Datenbank, Integritätsprüfung, dann packen."""
+    d = backup_dir(settings)
+    d.mkdir(parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = d / f"syschecker-{stamp}.tar.gz"
+    with tempfile.TemporaryDirectory(dir=d) as tmp:
+        copy = Path(tmp) / "syschecker.db"
+        dst = sqlite3.connect(str(copy))
+        try:
+            with db.lock:
+                db.conn.backup(dst)
+            check = dst.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            dst.close()
+        if check != "ok":
+            raise RuntimeError(f"Integritätsprüfung der Kopie fehlgeschlagen: {check}")
+        partial = target.with_suffix(".partial")
+        fd = os.open(str(partial), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh, tarfile.open(fileobj=fh, mode="w:gz") as tar:
+            tar.add(str(copy), arcname="syschecker.db")
+            key = Path(settings.agent_signing_key)
+            if key.is_file():
+                tar.add(str(key), arcname="agent-signing.key")
+            info = tarfile.TarInfo("BACKUP-INFO.txt")
+            text = (f"syschecker-Backup {stamp} ({reason})\nDatenbank: {settings.db_path}\n"
+                    f"Wiederherstellen: syschecker-server restore {target.name}\n").encode()
+            info.size, info.mtime, info.mode = len(text), int(time.time()), 0o600
+            tar.addfile(info, io.BytesIO(text))
+        os.replace(partial, target)
+    db.set_setting("backup_last", str(int(time.time())))
+    db.set_setting("backup_last_result", f"ok: {target.name}")
+    prune(settings, int(config(db)["keep_days"]))
+    log.info("Backup erstellt: %s", target)
+    return {"name": target.name, "size": target.stat().st_size}
+
+
+def prune(settings, keep_days: int) -> list[str]:
+    backups = list_backups(settings)
+    cutoff = time.time() - keep_days * 86400
+    removed = []
+    for b in backups[KEEP_MIN:]:
+        if b["mtime"] < cutoff:
+            (backup_dir(settings) / b["name"]).unlink(missing_ok=True)
+            removed.append(b["name"])
+    return removed
+
+
+def path_for(settings, name: str) -> Path | None:
+    if not NAME_RE.match(name or ""):
+        return None
+    p = backup_dir(settings) / name
+    return p if p.is_file() else None
+
+
+def due(db: Database, now: float) -> bool:
+    """Täglich zur eingestellten Uhrzeit (Zeitzone der Zeitpläne), einmal pro Tag, bis 6 h nachholen."""
+    from .scheduling import CATCH_UP, parse_time, timezone
+    cfg = config(db)
+    if cfg["enabled"] != "1":
+        return False
+    h, m = parse_time(cfg["time"])
+    local = datetime.fromtimestamp(now, timezone(db))
+    slot = local.replace(hour=h, minute=m, second=0, microsecond=0)
+    if slot > local:
+        return False
+    last = int(db.get_setting("backup_last") or 0)
+    return last < slot.timestamp() and now - slot.timestamp() <= CATCH_UP
+
+
+def scheduled_task(db: Database, settings):
+    def backup_if_due(now: float) -> None:
+        if not due(db, now):
+            return
+        try:
+            create_backup(db, settings, "geplant")
+        except (OSError, RuntimeError, sqlite3.Error) as e:
+            db.set_setting("backup_last", str(int(now)))     # nicht im 30-s-Takt wiederholen
+            db.set_setting("backup_last_result", f"Fehler: {e}")
+            log.error("Backup fehlgeschlagen: %s", e)
+    return backup_if_due
+
+
+def restore(archive: str, settings, force: bool = False) -> str:
+    """Stellt Datenbank und Signaturschlüssel aus einem Backup wieder her (Server muss gestoppt sein)."""
+    db_path = Path(settings.db_path)
+    key_path = Path(settings.agent_signing_key)
+    with tarfile.open(archive, "r:gz") as tar:
+        names = tar.getnames()
+        if "syschecker.db" not in names:
+            raise RuntimeError("Kein syschecker-Backup (syschecker.db fehlt)")
+        if db_path.exists() and not force:
+            raise RuntimeError(f"{db_path} existiert – mit --force überschreiben (die alte Datei wird umbenannt)")
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        for p in (db_path, Path(str(db_path) + "-wal"), Path(str(db_path) + "-shm"), key_path):
+            if p.exists():
+                p.rename(p.with_name(p.name + f".vor-restore-{stamp}"))
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with tar.extractfile("syschecker.db") as src, open(db_path, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        os.chmod(db_path, 0o600)
+        if "agent-signing.key" in names:
+            key_path.parent.mkdir(parents=True, exist_ok=True)
+            with tar.extractfile("agent-signing.key") as src:
+                data = src.read()
+            fd = os.open(str(key_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        check = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        conn.close()
+    return f"Wiederhergestellt nach {db_path} (Integrität: {check})"

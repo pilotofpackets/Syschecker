@@ -12,7 +12,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, api, categories, provisioning, web, web_inventory, web_plans, web_schedules
+from . import (__version__, api, backup, categories, provisioning, web, web_admin, web_inventory, web_plans,
+               web_schedules)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -98,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     notifier = Notifier(db, settings.offline_after)
     pinger = Pinger(db, settings.ping_interval)
     scheduler = Scheduler(db, settings)
+    scheduler.tasks.append(backup.scheduled_task(db, settings))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -159,6 +161,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_inventory.router)
     app.include_router(web_plans.router)
     app.include_router(web_schedules.router)
+    app.include_router(web_admin.router)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     boot_dir = Path(settings.boot_dir)
@@ -169,8 +172,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 def cli(argv: list[str]) -> int:
     """Verwaltungsbefehle: reset-password <benutzer> | create-admin <benutzer> |
-    agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei]"""
+    agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei] | restore <backup> [--force]"""
     from . import signing
+    if len(argv) in (2, 3) and argv[0] == "restore":
+        try:
+            print(backup.restore(argv[1], Settings(), force="--force" in argv[2:]))
+        except (OSError, RuntimeError) as e:
+            print(f"Wiederherstellung fehlgeschlagen: {e}")
+            return 1
+        return 0
     if len(argv) == 2 and argv[0] == "agent-keygen":
         return signing.cli_keygen(argv[1])
     if len(argv) in (2, 3) and argv[0] == "sign-agent":
@@ -195,7 +205,8 @@ def cli(argv: list[str]) -> int:
         print(f"Neues Passwort für {username}: {password}")
         return 0
     print("Verwendung: syschecker-server [reset-password <benutzer> | create-admin <benutzer> | "
-          "agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei]]")
+          "agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei] | "
+          "restore <backup.tar.gz> [--force]]")
     return 2
 
 

@@ -53,7 +53,7 @@ textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.
 button, .btn { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text); cursor: pointer; display: inline-block; }
 button.secondary, .btn.secondary { background: transparent; color: var(--accent); }
 button.danger { background: var(--crit); border-color: var(--crit); }
-button.small { padding: 2px 8px; font-size: 12px; }
+button.small, .btn.small { padding: 2px 8px; font-size: 12px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
 .tabs a { padding: 8px 12px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs a.active { color: var(--text); border-bottom-color: var(--accent); }

@@ -212,7 +212,7 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 | Passwort-Hashes in Bauplänen | Server-DB, ausgeliefert an den Agent (`user_ensure`) bzw. Proxmox (`cipassword`) | SHA-512-crypt; Benutzer ohne Passwort (nur SSH-Key) bevorzugen |
 | Session-Secret | Server-DB | signiert die Login-Cookies |
 
-**Die Datenbank (`/data/syschecker.db`) ist das wertvollste Ziel.** Neben den Geheimnissen enthält sie eine vollständige Landkarte deiner Infrastruktur: Konten, offene Ports, Versionen mit bekannten Lücken.
+**Die Datenbank (`/data/syschecker.db`) ist das wertvollste Ziel** – und damit auch jedes Backup (`/data/backups/*.tar.gz`, enthält zusätzlich den Signaturschlüssel). Backups sind 0600; wer sie woanders ablegt, muss sie dort genauso schützen. Neben den Geheimnissen enthält sie eine vollständige Landkarte deiner Infrastruktur: Konten, offene Ports, Versionen mit bekannten Lücken.
 
 ## 5. Schutzmechanismen im Server
 

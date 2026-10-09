@@ -116,6 +116,12 @@ Menü **Zeitpläne**:
 
 Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 
+## Backup
+
+Menü **Backup** (Admin): tägliches Backup (Standard 02:30, 14 Tage Aufbewahrung, die letzten drei bleiben immer), „Jetzt sichern“, Download. Gesichert werden Datenbank und Signaturschlüssel als `.tar.gz` (0600) unter `SYSCHECKER_BACKUP_DIR` (Standard: `backups/` neben der Datenbank, im Docker-Volume `/data/backups`). Am besten zusätzlich auf ein anderes System kopieren.
+
+Wiederherstellen bei gestopptem Server: `syschecker-server restore <backup.tar.gz> --force` (die alte Datenbank wird umbenannt, nicht gelöscht).
+
 ## Benutzer & Rollen
 
 | Rolle | darf |
@@ -196,6 +202,7 @@ Prometheus-Scrape-Config:
 | `SYSCHECKER_REQUIRE_HTTPS` | `true` | Web, API und Agent nur über HTTPS (HTTP → Weiterleitung bzw. 403) |
 | `SYSCHECKER_TLS_CERT` / `_KEY` | – | Zertifikat direkt im Server (ohne Reverse-Proxy) |
 | `SYSCHECKER_CA_FILE` | – | interne CA (PEM); wird neuen Maschinen eingebettet und unter `/ca.crt` angeboten |
+| `SYSCHECKER_BACKUP_DIR` | `backups/` neben der DB | Ziel der Backups |
 | `SYSCHECKER_AGENT_SIGNING_KEY` | `agent-signing.key` neben der DB | Schlüssel, mit dem der Server Agent-Updates signiert (wird erzeugt) |
 | `SYSCHECKER_AGENT_PUBKEY` | – | öffentlicher Schlüssel eines **offline** verwahrten Signaturschlüssels; dann signiert der Server nicht selbst (siehe `docs/sicherheit.md`) |
 | `SYSCHECKER_PROVISIONING_URL` | – | optionale HTTP-Adresse **nur** für Boot-Dateien/Installer-Konfiguration (PXE) |
