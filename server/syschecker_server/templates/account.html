@@ -61,4 +61,26 @@
   {% if mfa_method %}</div></details>{% endif %}
 </div>
 </div>
+
+<div class="panel">
+  <h2 style="margin-top:0">API-Tokens</h2>
+  <p class="muted">Persönliche Tokens für Skripte und Automatisierung (<code>Authorization: Bearer sc_…</code>). Ein Token hat höchstens deine Rolle,
+  läuft ab und gilt nur, solange dein Konto aktiv ist. Ändert sich deine Rolle nach unten, gilt die niedrigere.</p>
+  {% if created_token %}<div class="flash">Neues Token – <strong>wird nur jetzt angezeigt</strong>:<pre style="margin:8px 0 0">{{ created_token }}</pre></div>{% endif %}
+  <table>
+    <tr><th>Bezeichnung</th><th>Token</th><th>Rolle</th><th>Läuft ab</th><th>Zuletzt benutzt</th><th></th></tr>
+    {% for t in api_tokens %}
+    <tr><td>{{ t.name }}</td><td class="mono">{{ t.prefix }}…</td><td>{{ ROLES[t.role] }}</td>
+      <td>{% if t.expires_at < now %}<span class="badge crit">abgelaufen</span>{% else %}{{ t.expires_at|dt }}{% endif %}</td>
+      <td>{{ t.last_used|dt }} <span class="muted">{{ t.last_ip or '' }}</span></td>
+      <td><form class="inline" method="post" action="/account/tokens/{{ t.id }}/revoke" onsubmit="return confirm('Token widerrufen?')"><button class="small danger" type="submit">widerrufen</button></form></td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Keine Tokens.</td></tr>{% endfor %}
+  </table>
+  <form method="post" action="/account/tokens" class="form-row" style="margin-top:12px">
+    <label>Bezeichnung<input name="name" required placeholder="z. B. Ansible, Monitoring"></label>
+    <label>Rolle<select name="role">{% for k, v in ROLES.items() %}{% if can(k) %}<option value="{{ k }}">{{ v }}</option>{% endif %}{% endfor %}</select></label>
+    <label>gültig (Tage)<input name="days" type="number" min="1" max="365" value="90" style="width:90px"></label>
+    <button type="submit">Token erzeugen</button>
+  </form>
+</div>
 {% endblock %}

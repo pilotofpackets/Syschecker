@@ -644,7 +644,9 @@ def _check_password(password: str) -> str | None:
 @router.get("/users", response_class=HTMLResponse)
 def users(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300),
-                  mfa_required_role=db.get_setting("mfa_required_role") or "", now=int(time.time()))
+                  mfa_required_role=db.get_setting("mfa_required_role") or "", now=int(time.time()),
+                  api_tokens=db.list_api_tokens(),
+                  global_api_token=db.get_setting("global_api_token_disabled") != "1")
 
 
 @router.post("/users")
@@ -707,15 +709,58 @@ def user_delete(username: str, user: str = Depends(web_role("admin")), db: Datab
 
 
 @router.get("/account", response_class=HTMLResponse)
-def account(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def account(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db),
+            new_token: str = ""):
     row = db.get_user(user)
     ctx = {"mfa_method": row["mfa_method"], "recovery_left": mfa.recovery_codes_left(db, user),
            "mfa_required": mfa.required_for(db, row["role"]),
-           "email_ready": bool(notify.load_config(db)["email"]["enabled"])}
+           "email_ready": bool(notify.load_config(db)["email"]["enabled"]),
+           "api_tokens": db.list_api_tokens(user), "my_role": row["role"], "now": int(time.time()),
+           "created_token": new_token}
     if row["totp_pending"]:
         uri = mfa.otpauth_uri(row["totp_pending"], user)
         ctx.update(totp_pending=row["totp_pending"], totp_uri=uri, totp_qr=mfa.qr_svg(uri))
     return render(request, "account.html", **ctx)
+
+
+@router.post("/account/tokens", response_class=HTMLResponse)
+def account_token_create(request: Request, name: str = Form(...), role: str = Form("viewer"), days: int = Form(90),
+                         user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    row = db.get_user(user)
+    name = name.strip()[:60]
+    if not name:
+        return redirect("/account", err="Bezeichnung fehlt")
+    if role not in ROLES or not has_role(row["role"], role):
+        return redirect("/account", err="Ein Token kann höchstens die eigene Rolle haben")
+    days = max(1, min(days, 365))
+    token = db.create_api_token(user, name, role, int(time.time()) + days * 86400)
+    db.audit(user, "api_token.create", f"{name} ({role}, {days} Tage)")
+    # Token nur dieses eine Mal anzeigen (nicht in die URL)
+    return account(request, user, db, new_token=token)
+
+
+@router.post("/account/tokens/{token_id}/revoke")
+def account_token_revoke(token_id: int, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    if not db.revoke_api_token(token_id, user):
+        raise HTTPException(status_code=404)
+    db.audit(user, "api_token.revoke", str(token_id))
+    return redirect("/account", msg="Token widerrufen")
+
+
+@router.post("/users/tokens/{token_id}/revoke")
+def admin_token_revoke(token_id: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    if not db.revoke_api_token(token_id):
+        raise HTTPException(status_code=404)
+    db.audit(user, "api_token.revoke", f"#{token_id} (Admin)")
+    return redirect("/users", msg="Token widerrufen")
+
+
+@router.post("/users/settings/api-token")
+def global_api_token_setting(enabled: str = Form(""), user: str = Depends(web_role("admin")),
+                             db: Database = Depends(get_db)):
+    db.set_setting("global_api_token_disabled", "0" if enabled else "1")
+    db.audit(user, "api_token.global", "an" if enabled else "aus")
+    return redirect("/users", msg="Globales API-Token " + ("aktiv" if enabled else "deaktiviert"))
 
 
 @router.post("/account/2fa/totp/start")

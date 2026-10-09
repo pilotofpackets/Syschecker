@@ -167,7 +167,10 @@ Paketnamen werden auf Server und Agent gegen ein striktes Muster geprüft. Die K
 
 ## API
 
-Swagger-Dokumentation unter `/api/docs`. Authentifizierung mit `Authorization: Bearer <API-Token>` (Token steht in der UI unter Provisionierung).
+Swagger-Dokumentation unter `/api/docs`. Authentifizierung mit `Authorization: Bearer <API-Token>`:
+
+- **Persönliche Tokens** (empfohlen): unter **Mein Konto → API-Tokens** mit Rolle (höchstens die eigene) und Ablaufdatum erzeugen. Admins sehen und widerrufen alle Tokens unter Benutzer.
+- **Globales Token** (Admin-Rechte, unter Provisionierung): für ältere Skripte; unter Benutzer deaktivierbar.
 
 ```bash
 # Alle Hosts mit Sicherheitsupdates patchen
@@ -247,5 +250,4 @@ docs/                       Zero-Touch, PXE, Proxmox
 
 - zypper (SUSE) und pacman (Arch) als Agent-Backends
 - Geplante Wartungsfenster für Jobs
-- Eigene API-Tokens pro Benutzer (statt eines globalen Admin-Tokens)
 - Weitere Benachrichtigungskanäle (Matrix, Teams, Telegram)

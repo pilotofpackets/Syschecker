@@ -204,7 +204,8 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 | Agent-Token (pro Host) | Host: `/var/lib/syschecker/state.json` (0600) · Server: nur **SHA-256-Hash** | Host im UI löschen = Token ungültig |
 | Registrierungs-Token (global) | Server-DB, `agent.conf` (0600), **in Installer-URLs und PXE-Konfiguration** | gemeinsames Geheimnis, siehe Risiken |
 | Bauplan-Token (`pl_…`) | Server-DB, Installer-URLs/ISO dieses einen Hosts, SMBIOS-Seriennummer der Proxmox-VM | gilt nur für einen Bauplan, öffnet nur dessen Installer-Daten, verfällt bei der Registrierung |
-| API-Token (Admin-Rechte) | Server-DB, nur Admins sehen ihn | als Admin-Passwort behandeln |
+| API-Token, global (Admin-Rechte) | Server-DB, nur Admins sehen ihn | als Admin-Passwort behandeln; besser deaktivieren (Benutzer → API-Tokens) |
+| Persönliche API-Tokens (`sc_…`) | Server-DB nur als **SHA-256-Hash**, einmalig angezeigt | Rolle höchstens die des Benutzers, Ablaufdatum (max. 365 Tage), ungültig bei deaktiviertem Konto, widerrufbar; Audit zeigt den Benutzer |
 | Web-Passwörter | Server-DB, PBKDF2-SHA256 (200 000 Runden) | mind. 10 Zeichen |
 | Passwort-Hash im Profil | Server-DB, ausgeliefert in Autoinstall/Kickstart/Preseed/cloud-init | SHA-512-crypt; besser leer lassen und SSH-Keys verwenden |
 | SMTP-Passwort, Slack-Webhook | Server-DB im Klartext | DB-Datei und Backups schützen |
@@ -249,4 +250,3 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 
 ## 8. Mögliche Härtungen für spätere Versionen
 
-- Eigene API-Tokens pro Benutzer mit Rolle und Ablaufdatum

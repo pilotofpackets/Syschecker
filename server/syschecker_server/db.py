@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -313,6 +314,20 @@ CREATE TABLE IF NOT EXISTS host_plans (
     updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_host_plans_host ON host_plans(host_id);
+
+-- Persönliche API-Tokens (gehasht); Rolle höchstens die des Benutzers
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    username    TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    token_hash  TEXT NOT NULL UNIQUE,
+    prefix      TEXT NOT NULL,
+    role        TEXT NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    created_at  INTEGER NOT NULL,
+    last_used   INTEGER,
+    last_ip     TEXT
+);
 
 -- Registrierungen, die auf Freigabe durch einen Admin warten (nur bei aktivierter Host-Freigabe)
 CREATE TABLE IF NOT EXISTS pending_hosts (
@@ -1008,6 +1023,39 @@ class Database:
 
     def active_admin_count(self) -> int:
         return self.one("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0")["n"]
+
+    # -- Persönliche API-Tokens --------------------------------------------
+
+    def create_api_token(self, username: str, name: str, role: str, expires_at: int) -> str:
+        token = "sc_" + secrets.token_urlsafe(32)
+        self.execute("INSERT INTO api_tokens(username, name, token_hash, prefix, role, expires_at, created_at) "
+                     "VALUES(?, ?, ?, ?, ?, ?, ?)", (username, name, hashlib.sha256(token.encode()).hexdigest(),
+                                                     token[:10], role, expires_at, now()))
+        return token
+
+    def api_token_identity(self, token: str, ip: str = "") -> dict | None:
+        """Benutzer und wirksame Rolle zu einem persönlichen Token (None = ungültig/abgelaufen/gesperrt)."""
+        row = self.one("SELECT t.id, t.role AS token_role, t.expires_at, t.last_used, u.username, u.role, u.disabled "
+                       "FROM api_tokens t JOIN users u ON u.username = t.username WHERE t.token_hash = ?",
+                       (hashlib.sha256(token.encode()).hexdigest(),))
+        if not row or row["disabled"] or row["expires_at"] < now():
+            return None
+        if not row["last_used"] or now() - row["last_used"] > 60:
+            self.execute("UPDATE api_tokens SET last_used = ?, last_ip = ? WHERE id = ?", (now(), ip, row["id"]))
+        role = row["token_role"] if ROLE_LEVEL[row["token_role"]] <= ROLE_LEVEL[row["role"]] else row["role"]
+        return {"username": row["username"], "role": role, "token_id": row["id"]}
+
+    def list_api_tokens(self, username: str | None = None) -> list[dict]:
+        sql = "SELECT id, username, name, prefix, role, expires_at, created_at, last_used, last_ip FROM api_tokens "
+        if username:
+            return self.query(sql + "WHERE username = ? ORDER BY id DESC", (username,))
+        return self.query(sql + "ORDER BY username, id DESC")
+
+    def revoke_api_token(self, token_id: int, username: str | None = None) -> bool:
+        if username:
+            return self.execute("DELETE FROM api_tokens WHERE id = ? AND username = ?",
+                                (token_id, username)).rowcount > 0
+        return self.execute("DELETE FROM api_tokens WHERE id = ?", (token_id,)).rowcount > 0
 
     def touch_login(self, username: str) -> None:
         self.execute("UPDATE users SET last_login = ?, failed_logins = 0, locked_until = NULL WHERE username = ?",

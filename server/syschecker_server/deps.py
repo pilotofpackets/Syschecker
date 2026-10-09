@@ -64,7 +64,15 @@ def session_user(request: Request) -> str | None:
 def api_user(request: Request) -> dict:
     """Admin-API: `Authorization: Bearer <API-Token>` (Rolle admin) oder Session-Cookie."""
     token = _bearer(request)
+    if token and token.startswith("sc_"):
+        ident = request.app.state.db.api_token_identity(token, request.client.host if request.client else "")
+        if not ident:
+            raise HTTPException(status_code=401, detail="API-Token ungültig, abgelaufen oder widerrufen",
+                                headers={"WWW-Authenticate": "Bearer"})
+        return ident
     if token and hmac.compare_digest(token, request.app.state.api_token):
+        if request.app.state.db.get_setting("global_api_token_disabled") == "1":
+            raise HTTPException(status_code=401, detail="Globales API-Token ist deaktiviert – persönliches Token nutzen")
         return {"username": "api", "role": "admin"}
     user = current_user(request)
     if user and user.get("mfa_setup_required"):

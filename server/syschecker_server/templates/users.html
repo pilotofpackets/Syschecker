@@ -58,6 +58,22 @@
   </table>
 </div>
 <div class="panel">
+  <h2 style="margin-top:0">API-Tokens aller Benutzer</h2>
+  <table>
+    <tr><th>Benutzer</th><th>Bezeichnung</th><th>Token</th><th>Rolle</th><th>Läuft ab</th><th>Zuletzt benutzt</th><th></th></tr>
+    {% for t in api_tokens %}
+    <tr><td>{{ t.username }}</td><td>{{ t.name }}</td><td class="mono">{{ t.prefix }}…</td><td>{{ ROLES[t.role] }}</td>
+      <td>{% if t.expires_at < now %}<span class="badge crit">abgelaufen</span>{% else %}{{ t.expires_at|dt }}{% endif %}</td>
+      <td>{{ t.last_used|dt }} <span class="muted">{{ t.last_ip or '' }}</span></td>
+      <td><form class="inline" method="post" action="/users/tokens/{{ t.id }}/revoke" onsubmit="return confirm('Token widerrufen?')"><button class="small danger" type="submit">widerrufen</button></form></td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Keine persönlichen Tokens.</td></tr>{% endfor %}
+  </table>
+  <p>Globales API-Token (Admin-Rechte, unter Provisionierung): {% if global_api_token %}<span class="badge warn">aktiv</span>{% else %}<span class="badge ok">deaktiviert</span>{% endif %}
+  <form class="inline" method="post" action="/users/settings/api-token">{% if global_api_token %}<button class="small secondary" type="submit">deaktivieren</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="small secondary" type="submit">wieder aktivieren</button>{% endif %}</form></p>
+  <p class="muted">Empfehlung: persönliche Tokens mit passender Rolle und Ablaufdatum nutzen und das globale Token deaktivieren – dann ist im Audit-Log sichtbar, wer per API was ausgelöst hat.</p>
+</div>
+
+<div class="panel">
   <h2 style="margin-top:0">Audit-Log</h2>
   <table>
     <tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th>Details</th></tr>
