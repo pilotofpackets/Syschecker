@@ -140,4 +140,4 @@ cd System-Checker && git pull
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Die Datenbank wird beim Start automatisch migriert. Agents musst du nicht aktualisieren. Neue Agent-Versionen holst du, indem du den `install.sh`-Befehl erneut ausführst.
+Die Datenbank wird beim Start automatisch migriert. Neue Agent-Versionen verteilst du danach unter **Provisionierung → Agent-Updates → Alle aktualisieren** (oder einzeln am Host). Der Agent installiert die neue Version nur mit gültiger Signatur. Agents älter als 0.6.0 kennen den Update-Schlüssel noch nicht und brauchen einmalig den `install.sh`-Befehl.

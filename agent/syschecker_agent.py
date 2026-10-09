@@ -14,7 +14,9 @@ Befehle:
 from __future__ import annotations
 
 import argparse
+import base64
 import configparser
+import hashlib
 import http.client
 import json
 import os
@@ -30,7 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-AGENT_VERSION = "0.5.0"
+AGENT_VERSION = "0.6.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -569,6 +571,9 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
     kernels = backend.installed_kernels()
     return {
         "agent_version": AGENT_VERSION,
+        # Fingerprint des Schlüssels für Selbstupdates (leer = Updates nur per install.sh)
+        "agent_update_key": hashlib.sha256((config.get("update_pubkey") or "").strip().encode()).hexdigest()[:16]
+        if (config.get("update_pubkey") or "").strip() else "",
         "collected_at": int(time.time()),
         "machine_id": get_machine_id(),
         "hostname": socket.gethostname(),
@@ -1978,6 +1983,7 @@ def load_config(path: str) -> dict:
     cfg.setdefault("docker", "auto")
     cfg.setdefault("docker_socket", "")
     cfg.setdefault("image_check_interval", "21600")
+    cfg.setdefault("update_pubkey", "")
     cfg["server_url"] = cfg["server_url"].rstrip("/")
     return cfg
 
@@ -2039,6 +2045,18 @@ class Client:
                 return json.loads(body) if body else {}
         except urllib.error.HTTPError as e:
             raise ApiError(e.code, e.read().decode("utf-8", "replace")[:500])
+
+    def fetch(self, path: str, limit: int = 10 * 1024 * 1024) -> bytes:
+        req = urllib.request.Request(self.cfg["server_url"] + path)
+        req.add_header("User-Agent", "syschecker-agent/%s" % AGENT_VERSION)
+        try:
+            with urllib.request.urlopen(req, timeout=60, context=self.ctx) as resp:
+                data = resp.read(limit + 1)
+        except urllib.error.HTTPError as e:
+            raise ApiError(e.code, e.read().decode("utf-8", "replace")[:500])
+        if len(data) > limit:
+            raise ValueError("Datei zu groß")
+        return data
 
 
 def enroll(cfg: dict, state: dict, inventory: dict = None) -> dict:
@@ -2109,6 +2127,114 @@ def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
 
 
 # --------------------------------------------------------------------------
+# Selbstupdate: nur mit gültiger Ed25519-Signatur (RFC 8032, reines Python)
+# --------------------------------------------------------------------------
+
+_EP = 2 ** 255 - 19
+_EL = 2 ** 252 + 27742317777372353535851937790883648493
+_ED = -121665 * pow(121666, _EP - 2, _EP) % _EP
+_ESQRT = pow(2, (_EP - 1) // 4, _EP)
+
+
+def _ed_add(p, q):
+    a = (p[1] - p[0]) * (q[1] - q[0]) % _EP
+    b = (p[1] + p[0]) * (q[1] + q[0]) % _EP
+    c = 2 * p[3] * q[3] * _ED % _EP
+    d = 2 * p[2] * q[2] % _EP
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return (e * f % _EP, g * h % _EP, f * g % _EP, e * h % _EP)
+
+
+def _ed_mul(s, p):
+    q = (0, 1, 1, 0)
+    while s > 0:
+        if s & 1:
+            q = _ed_add(q, p)
+        p = _ed_add(p, p)
+        s >>= 1
+    return q
+
+
+def _ed_point(raw: bytes):
+    if len(raw) != 32:
+        return None
+    y = int.from_bytes(raw, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    if y >= _EP:
+        return None
+    x2 = (y * y - 1) * pow(_ED * y * y + 1, _EP - 2, _EP)
+    if x2 % _EP == 0:
+        if sign:
+            return None
+        x = 0
+    else:
+        x = pow(x2, (_EP + 3) // 8, _EP)
+        if (x * x - x2) % _EP != 0:
+            x = x * _ESQRT % _EP
+        if (x * x - x2) % _EP != 0:
+            return None
+        if (x & 1) != sign:
+            x = _EP - x
+    return (x, y, 1, x * y % _EP)
+
+
+_EG = _ed_point(int.to_bytes(4 * pow(5, _EP - 2, _EP) % _EP, 32, "little"))
+
+
+def ed25519_verify(pub: bytes, msg: bytes, sig: bytes) -> bool:
+    if len(pub) != 32 or len(sig) != 64:
+        return False
+    a, r = _ed_point(pub), _ed_point(sig[:32])
+    if a is None or r is None:
+        return False
+    s = int.from_bytes(sig[32:], "little")
+    if s >= _EL:
+        return False
+    h = int.from_bytes(hashlib.sha512(sig[:32] + pub + msg).digest(), "little") % _EL
+    left, right = _ed_mul(s, _EG), _ed_add(r, _ed_mul(h, a))
+    return (left[0] * right[2] - right[0] * left[2]) % _EP == 0 and \
+        (left[1] * right[2] - right[1] * left[2]) % _EP == 0
+
+
+def _version_tuple(v: str) -> tuple:
+    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-+]", v or "0"))
+
+
+def self_update(cfg: dict, state: dict, params: dict, target: str = None, fetch=None) -> tuple:
+    """Lädt die Agent-Datei samt Signatur vom Server, prüft sie gegen den bei der Installation hinterlegten
+    öffentlichen Schlüssel (update_pubkey) und ersetzt die eigene Datei. Liefert (rc, out, err, neu_geladen)."""
+    pub_b64 = (cfg.get("update_pubkey") or "").strip()
+    if not pub_b64:
+        raise RuntimeError("Kein update_pubkey in agent.conf – Agent einmal per install.sh neu installieren, "
+                           "danach sind Updates per Knopfdruck möglich")
+    fetch = fetch or Client(cfg, state).fetch
+    code = fetch("/agent/syschecker_agent.py")
+    sig = base64.b64decode(fetch("/agent/syschecker_agent.py.sig").strip())
+    if not ed25519_verify(base64.b64decode(pub_b64), code, sig):
+        raise RuntimeError("Signatur ungültig – Update abgelehnt")
+    m = re.search(rb'^AGENT_VERSION = "([^"]+)"', code, re.M)
+    new = m.group(1).decode() if m else ""
+    if not new:
+        raise RuntimeError("Agent-Datei ohne Versionsangabe – Update abgelehnt")
+    if _version_tuple(new) < _version_tuple(AGENT_VERSION) and not params.get("allow_downgrade"):
+        raise RuntimeError("Server bietet %s an, installiert ist %s – kein Downgrade" % (new, AGENT_VERSION))
+    if new == AGENT_VERSION and not params.get("force"):
+        return 0, "Agent %s ist bereits aktuell.\n" % AGENT_VERSION, "", False
+    compile(code, "syschecker_agent.py", "exec")   # Syntaxprüfung vor dem Austausch
+    target = target or os.path.realpath(__file__)
+    tmp = target + ".new"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o755)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(code)
+    if os.path.exists(target):
+        shutil.copy2(target, target + ".bak")
+    os.replace(tmp, target)
+    return 0, "Agent %s -> %s aktualisiert (Signatur geprüft, sha256 %s). Vorherige Version: %s.bak\n" % (
+        AGENT_VERSION, new, hashlib.sha256(code).hexdigest()[:16], target), "", True
+
+
+# --------------------------------------------------------------------------
 # Jobs
 # --------------------------------------------------------------------------
 
@@ -2122,6 +2248,8 @@ def validate_packages(pkgs) -> list:
             raise ValueError("Ungültiger Paketname: %r" % (p,))
     return pkgs
 
+
+RUNNING_AS_DAEMON = False
 
 DOCKER_JOBS = ("container_start", "container_stop", "container_restart", "compose_update", "image_prune")
 
@@ -2163,9 +2291,14 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = apply_network(params.get("network") or {}, config or {}, state or {})
         elif jtype in DOCKER_JOBS:
             rc, out, err = docker_job(jtype, params, config or {})
+        elif jtype == "agent_update":
+            rc, out, err, reloaded = self_update(config or {}, state or {}, params)
+            if reloaded:
+                after = ("restart",)
         else:
             return "failed", 2, "Unbekannter Job-Typ: %s" % jtype, None
-    except (ValueError, KeyError, NotImplementedError, RuntimeError, OSError, http.client.HTTPException) as e:
+    except (ValueError, KeyError, NotImplementedError, RuntimeError, OSError, http.client.HTTPException,
+            ApiError) as e:
         return "failed", 2, "Fehler: %s" % e, None
     output = (out or "") + (("\n--- stderr ---\n" + err) if err and err.strip() else "")
     # Ausgabe begrenzen (Ende ist meist interessanter)
@@ -2189,6 +2322,11 @@ def process_jobs(cfg: dict, state: dict, backend: PackageBackend) -> int:
         did_work += 1
         if after and after[0] == "reboot":
             run(["shutdown", "-r", "+%d" % after[1], "syschecker: geplanter Neustart"])
+        if after and after[0] == "restart" and RUNNING_AS_DAEMON:
+            # neue Version laden (gleiche PID, systemd merkt nichts)
+            log("Starte neue Agent-Version")
+            report(cfg, state)
+            os.execv(sys.executable, [sys.executable, os.path.realpath(__file__)] + sys.argv[1:])
     if did_work:
         report(cfg, state)
     return did_work
@@ -2212,6 +2350,8 @@ def cmd_daemon(cfg, state):
     refresh_iv = int(cfg["refresh_interval"])
     last_report = 0.0
     last_refresh = float(state.get("last_refresh", 0))
+    global RUNNING_AS_DAEMON
+    RUNNING_AS_DAEMON = True
     log("Daemon gestartet (Report alle %ss, Job-Abfrage alle %ss)" % (report_iv, poll_iv))
     try:
         recover_pending_network(cfg, state)

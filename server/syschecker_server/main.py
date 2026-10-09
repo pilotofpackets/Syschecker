@@ -162,7 +162,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 def cli(argv: list[str]) -> int:
-    """Verwaltungsbefehle: reset-password <benutzer> | create-admin <benutzer>"""
+    """Verwaltungsbefehle: reset-password <benutzer> | create-admin <benutzer> |
+    agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei]"""
+    from . import signing
+    if len(argv) == 2 and argv[0] == "agent-keygen":
+        return signing.cli_keygen(argv[1])
+    if len(argv) in (2, 3) and argv[0] == "sign-agent":
+        agent = argv[2] if len(argv) == 3 else str(Path(Settings().agent_dir) / signing.AGENT_FILE)
+        return signing.cli_sign(argv[1], agent)
     settings = Settings()
     db = Database(settings.db_path)
     if len(argv) == 2 and argv[0] in ("reset-password", "create-admin"):
@@ -181,7 +188,8 @@ def cli(argv: list[str]) -> int:
         db.audit("cli", f"user.{argv[0]}", username)
         print(f"Neues Passwort für {username}: {password}")
         return 0
-    print("Verwendung: syschecker-server [reset-password <benutzer> | create-admin <benutzer>]")
+    print("Verwendung: syschecker-server [reset-password <benutzer> | create-admin <benutzer> | "
+          "agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei]]")
     return 2
 
 

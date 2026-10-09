@@ -33,3 +33,7 @@ allow_http = false
 # Das Registrierungs-Token wird nach dem ersten Anmelden aus dieser Datei entfernt;
 # true behält es (dann meldet sich ein gelöschter Host automatisch neu an)
 keep_enroll_token = false
+
+# Öffentlicher Schlüssel (Ed25519, Base64) für signierte Selbstupdates; setzt install.sh.
+# Leer = keine Updates per Knopfdruck.
+update_pubkey =

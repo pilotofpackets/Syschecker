@@ -22,7 +22,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from . import enrollment, hostplan, installers
+from . import enrollment, hostplan, installers, signing
 from .db import Database, normalize_mac
 from .deps import get_db, get_settings
 from .installers import admin_group, password_hash_for, username_for
@@ -311,6 +311,7 @@ server_url = $PUBLIC
 enroll_token = $TOKEN
 profile = $PROFILE
 allow_http = @ALLOW_HTTP@
+update_pubkey = @PUBKEY@
 $CA_LINE
 CONF
 umask 022
@@ -329,7 +330,8 @@ echo "syschecker: late-command abgeschlossen ($HOST, $MAC)"
 """
 
 
-def render_late_script(url: str, token: str, profile: dict, mac: str, public: str = "", ca: str = "") -> str:
+def render_late_script(url: str, token: str, profile: dict, mac: str, public: str = "", ca: str = "",
+                       pubkey: str = "") -> str:
     """Läuft am Ende jeder Installation: Hostname setzen, Agent im Zielsystem installieren.
 
     Aufruf mit TARGET=/target (Subiquity, debian-installer: Zielsystem gemountet) oder
@@ -367,6 +369,7 @@ def render_late_script(url: str, token: str, profile: dict, mac: str, public: st
         "@PROFILE@": q(profile["name"]),
         "@MAC@": q(mac),
         "@EXTRA@": extra,
+        "@PUBKEY@": pubkey if re.match(r"^[A-Za-z0-9+/=]*$", pubkey) else "",
     }
     script = LATE_TEMPLATE
     for key, value in values.items():
@@ -374,7 +377,7 @@ def render_late_script(url: str, token: str, profile: dict, mac: str, public: st
     return script
 
 
-def render_install_sh(url: str, token: str, profile: str, ca: str = "") -> str:
+def render_install_sh(url: str, token: str, profile: str, ca: str = "", pubkey: str = "") -> str:
     """Installer für bestehende Maschinen: curl -fsSL URL/install.sh?token=...&profile=... | sudo sh
 
     Erneutes Ausführen bindet den Host neu an (gleiche Machine-ID = gleicher Host), eigene Einstellungen
@@ -445,6 +448,7 @@ set_conf enroll_token "$ENROLL_TOKEN"
 set_conf profile "$PROFILE"
 set_conf allow_http {allow_http}
 if [ -s /etc/syschecker/ca.crt ]; then set_conf ca_file /etc/syschecker/ca.crt; fi
+{f"set_conf update_pubkey {q(pubkey)}" if pubkey else "# keine Agent-Signatur verfügbar: Selbstupdate bleibt aus"}
 umask 022
 # neu anmelden (gleiche Machine-ID -> gleicher Host, neues Host-Token)
 rm -f /var/lib/syschecker/state.json
@@ -474,6 +478,15 @@ def _ca_block(ca: str, path: str, prefix: str) -> str:
 # --------------------------------------------------------------------------
 # Endpunkte
 # --------------------------------------------------------------------------
+
+@router.get("/agent/syschecker_agent.py.sig", include_in_schema=False)
+def agent_signature(settings=Depends(get_settings)):
+    """Ed25519-Signatur der aktuellen Agent-Datei (Base64) für das Selbstupdate."""
+    rel = signing.agent_release(settings)
+    if not rel["sig"]:
+        raise HTTPException(status_code=404, detail=rel["error"] or "keine Signatur")
+    return PlainTextResponse(rel["sig"] + "\n", media_type=TEXT)
+
 
 @router.get("/agent/{filename}", include_in_schema=False)
 def agent_file(filename: str, settings=Depends(get_settings)):
@@ -506,7 +519,9 @@ def install_sh(request: Request, token: str, profile: str = "", mac: str = "", d
         profile = (plan or {}).get("profile") or ""
     if profile:
         get_profile_or_404(db, profile)
-    return PlainTextResponse(render_install_sh(base_url(request), token, profile, ca_pem(request)), media_type=TEXT)
+    pubkey = signing.agent_release(request.app.state.settings)["pubkey"]
+    return PlainTextResponse(render_install_sh(base_url(request), token, profile, ca_pem(request), pubkey),
+                             media_type=TEXT)
 
 
 def find_plan_row(db: Database, segment: str) -> dict | None:
@@ -623,8 +638,9 @@ def cloud_init(token: str, profile: str, request: Request, db: Database = Depend
 def late_sh(token: str, request: Request, profile: str, mac: str = "", db: Database = Depends(get_db)):
     check_token(db, token)
     prof = get_profile_or_404(db, profile)
+    pubkey = signing.agent_release(request.app.state.settings)["pubkey"]
     return PlainTextResponse(render_late_script(prov_url(request), token, prof, mac, base_url(request),
-                                                ca_pem(request)), media_type=TEXT)
+                                                ca_pem(request), pubkey), media_type=TEXT)
 
 
 @router.get("/provision/{token}/hostname", tags=["provisioning"])

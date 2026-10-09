@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import categories, drift, enrollment, minversions
+from . import categories, drift, enrollment, minversions, signing
 from .db import JOB_TYPES, Database
 from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
 from .security import hash_token, new_token
@@ -72,9 +72,12 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
     return clean
 
 
-def select_hosts(db: Database, target: str, profile: str | None = None) -> list[dict]:
-    """Hostauswahl für Massen-Jobs: all | updates | security | reboot | profile."""
+def select_hosts(db: Database, target: str, profile: str | None = None, release: dict | None = None) -> list[dict]:
+    """Hostauswahl für Massen-Jobs: all | updates | security | reboot | profile | agent_outdated
+    (= Agent veraltet und per Knopfdruck aktualisierbar)."""
     hosts = db.list_hosts()
+    if target == "agent_outdated":
+        return [h for h in hosts if signing.update_state(db.get_host(h["id"]) or h, release or {}) == "outdated"]
     if target == "all":
         return hosts
     if target == "updates":
@@ -336,13 +339,14 @@ class BulkJobRequest(BaseModel):
 
 
 @router.post("/jobs/bulk", tags=["admin"])
-def create_bulk_jobs(req: BulkJobRequest, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(api_role("operator")),
+                     db: Database = Depends(get_db)):
     try:
         params = validate_job(req.type, req.params)
         if req.host_ids:
             hosts = [h for h in (db.get_host(i) for i in req.host_ids) if h]
         elif req.target:
-            hosts = select_hosts(db, req.target, req.profile)
+            hosts = select_hosts(db, req.target, req.profile, signing.agent_release(request.app.state.settings))
         else:
             raise ValueError("host_ids oder target angeben")
     except ValueError as e:

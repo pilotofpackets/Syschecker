@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, drift, enrollment, hostplan, installers, mfa, notify
+from . import __version__, drift, enrollment, hostplan, installers, mfa, notify, signing
 from .api import PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
@@ -221,7 +221,7 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
              db: Database = Depends(get_db)):
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only)})
-        hosts = select_hosts(db, target, profile or None)
+        hosts = select_hosts(db, target, profile or None, signing.agent_release(request.app.state.settings))
     except ValueError as e:
         return redirect("/", err=str(e))
     for h in hosts:
@@ -250,6 +250,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     host["offline_reasons"] = offline_reasons(host, settings.offline_after) if host["status"] == "offline" else []
     ctx: dict = {"host": host, "tab": tab, "q": q, "profiles": db.list_profiles()}
     ctx["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
+    ctx["agent_release"] = signing.agent_release(settings)
+    ctx["agent_state"] = signing.update_state(host, ctx["agent_release"])
     ctx["updates"] = db.query("SELECT * FROM updates WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
     ctx["jobs"] = db.list_jobs(host_id, 50)
     ctx["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY compose_project, name",
@@ -545,7 +547,13 @@ def provisioning_view(request: Request, user: str = Depends(web_role("operator")
                       settings=Depends(get_settings)):
     boot_dir = Path(settings.boot_dir)
     boot_trees = sorted(p.name for p in boot_dir.iterdir() if p.is_dir()) if boot_dir.is_dir() else []
-    return render(request, "provisioning.html",
+    release = signing.agent_release(settings)
+    agent_states: dict = {}
+    for h in db.list_hosts():
+        h["facts"] = (db.get_host(h["id"]) or {}).get("facts") or {}
+        agent_states.setdefault(signing.update_state(h, release), []).append(h)
+    return render(request, "provisioning.html", release=release, agent_states=agent_states,
+                  key_fp=signing.key_fingerprint(release.get("pubkey", "")),
                   enroll_token=_visible_token(request, db.get_setting("enroll_token")),
                   api_token=_visible_token(request, request.app.state.api_token), base=base_url(request), profiles=db.list_profiles(),
                   machines=db.list_machines(), default_profile=default_profile_name(db),

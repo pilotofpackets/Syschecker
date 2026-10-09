@@ -106,12 +106,35 @@ Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visu
 | `compose_update` | `docker compose pull && up -d` im Projektverzeichnis | Verzeichnis aus den Container-Labels; die setzt nur, wer ohnehin Docker-Rechte hat |
 | `user_ensure` | Benutzer anlegen/anpassen: Gruppen, Shell, sudo (`/etc/sudoers.d/90-syschecker-<name>`), Passwort-Hash, SSH-Keys | Nur auf Knopfdruck (Host → Soll-Zustand) oder einmalig nach einer Bauplan-Installation. Name, Gruppen und Shell gegen feste Muster/Liste geprüft; nur SHA-512-/yescrypt-Hashes, nie Klartext; SSH-Keys werden in einem markierten Block in `authorized_keys` verwaltet, eigene Keys bleiben erhalten; `root` und Systemkonten (UID < 1000) sind tabu |
 | `network_apply` | Netzwerk nach Bauplan (IP, Maske, Gateway, VLAN, IPv6 an/aus, DNS, MTU) über netplan, NetworkManager oder ifupdown | Alte Konfiguration wird gesichert. Erreicht der Agent den Server danach nicht innerhalb von **90 s**, stellt er die alte Konfiguration automatisch wieder her (auch nach einem Absturz/Neustart des Agents) |
+| `agent_update` | eigene Agent-Datei durch die Version vom Server ersetzen und neu laden | nur mit gültiger Ed25519-Signatur zum bei der Installation hinterlegten Schlüssel, nie ein Downgrade (siehe unten) |
 
 **Nicht möglich:** beliebige Befehle, beliebige Dateien lesen oder schreiben, Pakete aus fremden Quellen, sonstige Konfiguration ändern.
 
 Wer `user_ensure`/`network_apply` auf einem Host nicht möchte, schließt sie per `allowed_jobs` aus (z. B. `allowed_jobs = refresh,update_cache,upgrade,install`).
 
-**Trotzdem mächtig:** Wer den Server kontrolliert, kann z. B. `openssh-server` entfernen, Hosts neu starten oder ein Paket aus deinen Quellen installieren, das einen Dienst öffnet. Neu installierte Hosts laden außerdem den Agent vom Server. Ein kompromittierter Server könnte dort also manipulierten Code ausliefern. Bestehende Agents aktualisieren sich **nicht** selbst.
+**Trotzdem mächtig:** Wer den Server kontrolliert, kann z. B. `openssh-server` entfernen, Hosts neu starten oder ein Paket aus deinen Quellen installieren, das einen Dienst öffnet. Neu installierte Hosts laden außerdem den Agent vom Server. Ein kompromittierter Server könnte dort also manipulierten Code ausliefern.
+
+### Agent-Updates (`agent_update`)
+
+Agents aktualisieren sich **nur auf Knopfdruck** (Host-Seite oder Provisionierung → Agent-Updates) und nur, wenn die neue Datei eine gültige **Ed25519-Signatur** trägt. Den öffentlichen Schlüssel bekommt der Agent bei der Installation (`update_pubkey` in agent.conf); ändern kann ihn nur root auf dem Host. Ältere Versionen werden nie installiert (kein Downgrade auf eine verwundbare, aber gültig signierte Version). Vor dem Austausch prüft der Agent die Syntax, die alte Datei bleibt als `.bak` liegen.
+
+| Betriebsart | Wer signiert | Schutz |
+|---|---|---|
+| **Server-Schlüssel** (Standard) | der Server, Schlüssel `agent-signing.key` neben der Datenbank (0600) | gegen manipulierte Dateien und Übertragungsfehler – **nicht** gegen einen übernommenen Server |
+| **Offline-Schlüssel** (`SYSCHECKER_AGENT_PUBKEY`) | du, auf einem anderen Rechner | ein übernommener Server kann keinen eigenen Code an die Hosts verteilen |
+
+Offline-Schlüssel einrichten:
+
+```bash
+# auf deinem Admin-Rechner (nicht dem Server):
+syschecker-server agent-keygen ~/syschecker-agent.key      # gibt SYSCHECKER_AGENT_PUBKEY=… aus
+# bei jeder neuen Agent-Version:
+syschecker-server sign-agent ~/syschecker-agent.key agent/syschecker_agent.py   # erzeugt …py.sig
+```
+
+`SYSCHECKER_AGENT_PUBKEY` in der Server-Konfiguration setzen, `syschecker_agent.py.sig` neben die Agent-Datei legen, Hosts einmal per `install.sh` neu installieren (neuer Schlüssel). Ohne gültige `.sig` bietet der Server kein Update an.
+
+Wer Selbstupdates auf einem Host gar nicht möchte: `agent_update` nicht in `allowed_jobs` aufnehmen.
 
 ## 3. Firewall und Kommunikation
 

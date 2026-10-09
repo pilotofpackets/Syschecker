@@ -343,6 +343,7 @@ JOB_TYPES = {
     "image_prune": "Ungenutzte Images entfernen",
     "user_ensure": "Benutzer anlegen/aktualisieren",
     "network_apply": "Netzwerk anwenden (mit Rückabwicklung)",
+    "agent_update": "Agent aktualisieren (signiert)",
 }
 
 
@@ -543,7 +544,7 @@ class Database:
 
         facts = {k: report.get(k) for k in (
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
-            "held_packages", "boot_time", "collected_at")}
+            "held_packages", "boot_time", "collected_at", "agent_update_key")}
         facts["os"] = os_info
         net = report.get("net") if isinstance(report.get("net"), dict) else None
         if net:

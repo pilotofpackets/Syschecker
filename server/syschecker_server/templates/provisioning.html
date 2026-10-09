@@ -105,6 +105,26 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
 </div>
 
 <div class="panel">
+  <h2 style="margin-top:0">Agent-Updates</h2>
+  <p>Aktuelle Agent-Version: <strong>{{ release.version or '–' }}</strong> ·
+  Signatur: {% if release.sig %}<span class="badge ok">gültig</span>{% else %}<span class="badge crit">fehlt</span> {{ release.error }}{% endif %} ·
+  Schlüssel: {% if release.mode == 'offline' %}<span class="badge ok">offline</span> (privater Schlüssel nicht auf dem Server){% else %}<span class="badge">Server-Schlüssel</span>{% endif %}
+  · Fingerprint <code>{{ key_fp or '–' }}</code></p>
+  <table>
+    <tr><td style="width:220px"><span class="badge ok">aktuell</span></td><td>{{ (agent_states.ok or [])|length }} Host(s)</td></tr>
+    <tr><td><span class="badge warn">per Knopfdruck aktualisierbar</span></td><td>{{ (agent_states.outdated or [])|length }} Host(s)
+      {% if agent_states.outdated %}<form class="inline" method="post" action="/bulk" onsubmit="return confirm('Agent auf allen {{ agent_states.outdated|length }} Hosts aktualisieren?')">
+        <input type="hidden" name="target" value="agent_outdated"><input type="hidden" name="type" value="agent_update">
+        <button class="small" type="submit">Alle aktualisieren</button></form>{% endif %}</td></tr>
+    <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ (agent_states.reinstall or [])|length }} Host(s)
+      {% for h in agent_states.reinstall or [] %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a> ({{ h.agent_version }}){{ ', ' if not loop.last }}{% endfor %}
+      <div class="muted" style="font-size:12px">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler oben ausführen, danach geht es per Knopf.</div></td></tr>
+  </table>
+  <p class="muted">Der Agent installiert eine neue Version nur, wenn die Ed25519-Signatur zum Schlüssel passt, den er bei der Installation erhalten hat,
+  und nie eine ältere Version. Mehr Sicherheit: Offline-Schlüssel, siehe <code>docs/sicherheit.md</code>.</p>
+</div>
+
+<div class="panel">
   <h2 style="margin-top:0">Maschinen (MAC → Hostname/Profil)</h2>
   <form method="post" action="/provisioning/machines" class="form-row">
     <label>MAC<input name="mac" required placeholder="52:54:00:12:34:56"></label>

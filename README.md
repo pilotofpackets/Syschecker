@@ -187,6 +187,8 @@ Prometheus-Scrape-Config:
 | `SYSCHECKER_REQUIRE_HTTPS` | `true` | Web, API und Agent nur über HTTPS (HTTP → Weiterleitung bzw. 403) |
 | `SYSCHECKER_TLS_CERT` / `_KEY` | – | Zertifikat direkt im Server (ohne Reverse-Proxy) |
 | `SYSCHECKER_CA_FILE` | – | interne CA (PEM); wird neuen Maschinen eingebettet und unter `/ca.crt` angeboten |
+| `SYSCHECKER_AGENT_SIGNING_KEY` | `agent-signing.key` neben der DB | Schlüssel, mit dem der Server Agent-Updates signiert (wird erzeugt) |
+| `SYSCHECKER_AGENT_PUBKEY` | – | öffentlicher Schlüssel eines **offline** verwahrten Signaturschlüssels; dann signiert der Server nicht selbst (siehe `docs/sicherheit.md`) |
 | `SYSCHECKER_PROVISIONING_URL` | – | optionale HTTP-Adresse **nur** für Boot-Dateien/Installer-Konfiguration (PXE) |
 | `SYSCHECKER_SECURE_COOKIES` | wie `REQUIRE_HTTPS` | Cookies nur über HTTPS |
 

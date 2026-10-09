@@ -44,6 +44,15 @@ class Settings:
     secure_cookies: bool = field(default_factory=lambda: os.environ.get(
         "SYSCHECKER_SECURE_COOKIES", os.environ.get("SYSCHECKER_REQUIRE_HTTPS", "true")).lower() in ("1", "true", "yes"))
 
+    # Agent-Updates: Signaturschlüssel des Servers (Standard: neben der Datenbank) oder – sicherer – nur der
+    # öffentliche Schlüssel eines offline verwahrten Schlüssels (dann signiert der Admin, nicht der Server)
+    agent_signing_key: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_AGENT_SIGNING_KEY", ""))
+    agent_pubkey: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_AGENT_PUBKEY", "").strip())
+
+    def __post_init__(self) -> None:
+        if not self.agent_signing_key:
+            self.agent_signing_key = str(Path(self.db_path).resolve().parent / "agent-signing.key")
+
     def ca_pem(self) -> str:
         if not self.ca_file:
             return ""

@@ -37,7 +37,11 @@
         <dt>Neustart nötig</dt><dd>{% if host.reboot_required %}<span class="badge warn">ja</span> <span class="muted">{{ (host.facts.reboot_reasons or [])|join('; ') }}</span>{% else %}nein{% endif %}</dd>
         <dt>Gehaltene Pakete</dt><dd>{{ (host.facts.held_packages or [])|join(', ') or '–' }}</dd>
         <dt>Fehlgeschlagene Units</dt><dd>{% for u in host.facts.failed_units or [] %}<span class="badge crit">{{ u }}</span> {% else %}–{% endfor %}</dd>
-        <dt>Agent</dt><dd>{{ host.agent_version or '–' }}</dd>
+        <dt>Agent</dt><dd>{{ host.agent_version or '–' }}
+          {% if agent_state == 'ok' %}<span class="badge ok">aktuell</span>
+          {% elif agent_state == 'outdated' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span>
+            {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Agent auf {{ agent_release.version }} aktualisieren? Die Datei wird nur mit gültiger Signatur installiert.')"><input type="hidden" name="type" value="agent_update"><input type="hidden" name="back" value="overview"><button class="small" type="submit">Agent aktualisieren</button></form>{% endif %}
+          {% elif agent_state == 'reinstall' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span> <span class="muted">– einmal per install.sh neu installieren (Agent kennt noch keinen Update-Schlüssel)</span>{% endif %}</dd>
         <dt>Erstmals gesehen</dt><dd>{{ host.first_seen|dt }}</dd>
         <dt>Letzte Meldung</dt><dd>{{ host.last_report|dt }} ({{ host.last_seen|ago }})</dd>
         <dt>Machine-ID</dt><dd class="mono">{{ host.machine_id }}</dd>
