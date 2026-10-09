@@ -140,6 +140,8 @@ Wer Selbstupdates auf einem Host gar nicht möchte: `agent_update` nicht in `all
 
 ## 3. Firewall und Kommunikation
 
+Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, PXE, API-Nutzer): **[netzwerk.md](netzwerk.md)**.
+
 **Grundsatz:** Agents verbinden sich zum Server, nie umgekehrt.
 
 ```
@@ -165,7 +167,7 @@ Wer Selbstupdates auf einem Host gar nicht möchte: `agent_update` nicht in `all
 | `hooks.slack.com` | 443 | Slack-Benachrichtigungen |
 | `acme-v02.api.letsencrypt.org` | 443 | Zertifikate (nur Caddy mit öffentlicher Domain) |
 | DNS | 53 | Namensauflösung |
-| Proxmox-API | 8006 | nur wenn „Neuer Host → Proxmox-VM“ genutzt wird |
+| Proxmox-API (jede Umgebung) | 8006 | VMs erstellen, Inventar jede Minute, Aktionen – nur mit Proxmox |
 | `osv-vulnerabilities.storage.googleapis.com` | 443 | Sicherheitsmeldungen (täglich, nur Download; abschaltbar oder interner Spiegel) |
 
 ### Auf jedem überwachten Host

@@ -3,7 +3,7 @@
 Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Installation.
 
 > **Neu hier?** Die Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md).
-> **Sicherheit:** Rechte des Agents, Firewall-Ports und Kommunikationswege stehen in [docs/sicherheit.md](docs/sicherheit.md).
+> **Sicherheit:** Rechte des Agents, Firewall-Ports und Kommunikationswege stehen in [docs/sicherheit.md](docs/sicherheit.md), alle Netzwerkzugriffe kompakt in [docs/netzwerk.md](docs/netzwerk.md).
 
 - **Inventar**: installierte Pakete inkl. Version, Kernel (laufend und installiert), OS, Hardware, Datenträger, Netzwerk, fehlgeschlagene systemd-Units
 - **Updates**: welche Pakete veraltet sind, welche davon Sicherheitsupdates sind, wo ein Neustart nötig ist

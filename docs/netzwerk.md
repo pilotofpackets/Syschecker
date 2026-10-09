@@ -1,0 +1,96 @@
+# Netzwerkzugriffe: was Server und Agent brauchen
+
+Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den überwachten Hosts muss kein Port eingehend geöffnet werden. Alles läuft über HTTPS; HTTP nur, wenn du für PXE ausdrücklich eine Provisionierungs-URL einrichtest.
+
+```
+                        ┌────────── eingehend 443 ──────────┐
+ Admin-Browser ─────────┤                                   │
+ Bestellportal (API) ───┤        syschecker-Server          ├──► Proxmox-API :8006
+ Agents (Hosts) ────────┤   (Web, REST-API, Agent-API)      ├──► Mailserver :587/465/25
+ VMs/Installer ─────────┘                                   ├──► hooks.slack.com :443
+                        └──── ICMP-Ping zu den Hosts ───────┼──► osv-vulnerabilities.storage.googleapis.com :443
+                                                            └──► DNS :53
+```
+
+## 1. syschecker-Server
+
+### Eingehend
+
+| Port | von | wofür | Pflicht? |
+|---|---|---|---|
+| **443/tcp** | Admins, Agents, Installer, neue VMs, Bestellportal | Weboberfläche, REST-API, Agent-API, `install.sh`, Agent-Datei | **ja** |
+| 80/tcp | – | nur mit Caddy + öffentlichem Zertifikat (Let's Encrypt, Weiterleitung) | nein |
+| 8000/tcp | Installationsnetz | nur wenn `SYSCHECKER_PROVISIONING_URL` gesetzt ist: Boot-Dateien und Installer-Konfiguration für PXE per HTTP | nur für PXE |
+
+### Ausgehend
+
+| Ziel | Port | wofür | abschaltbar |
+|---|---|---|---|
+| **Proxmox-API** jeder Umgebung (`https://pve…:8006`) | 8006/tcp | VMs erstellen; Inventar jede Minute (Status), alle 30 min Snapshots/Backups; Start/Stopp/Löschen | nur nötig mit Proxmox |
+| **osv-vulnerabilities.storage.googleapis.com** | 443/tcp | Sicherheitsmeldungen der Distributionen, 1× täglich, nur Download (erster Abgleich einige tausend kleine Dateien, danach nur Änderungen) | Sicherheitslücken → Datenquelle → „täglich abgleichen“ aus, oder interner Spiegel (`https://…` / `file:///…`) |
+| Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
+| `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |
+| `acme-v02.api.letsencrypt.org` | 443/tcp | Zertifikat (nur Caddy mit öffentlicher Domain) | interne CA verwenden |
+| DNS-Server | 53 | Namensauflösung | – |
+| **ICMP Echo** zu allen Hosts | – | Ping-Anzeige und Offline-Erkennung | Host ohne Ping wird nur am HTTPS-Lebenszeichen gemessen |
+
+Nicht nötig: Verbindungen vom Server zu den Hosts per SSH oder auf irgendeinen Agent-Port – den gibt es nicht.
+
+Proxy: Für osv.dev und Slack beachtet der Server `HTTPS_PROXY`/`NO_PROXY`. Proxmox wird immer **direkt** angesprochen (kein Proxy).
+
+## 2. Überwachte Hosts (Agent)
+
+| Richtung | Ziel | Port | wofür |
+|---|---|---|---|
+| ausgehend | **syschecker-Server** | **443/tcp** | Lebenszeichen/Jobs alle 10 s, Inventar alle 5 min, Agent-Updates. **Die einzige neue Verbindung.** |
+| ausgehend | Paketquellen (archive/security.ubuntu.com, deb.debian.org, Rocky-/Alma-/SUSE-/Arch-Mirror oder eigener Mirror) | 80/443 | gab es schon vorher; der Agent löst `apt-get update` usw. aus |
+| ausgehend | Container-Registries (registry-1.docker.io, ghcr.io, …) | 443 | nur mit Docker: der **Docker-Daemon** prüft alle 6 h auf neue Images (`image_check_interval = 0` schaltet ab) |
+| eingehend | syschecker-Server | ICMP Echo | optional, für Ping/Offline-Erkennung |
+| eingehend | sonst | – | **nichts** |
+
+Hinter einem Proxy: `sudo systemctl edit syschecker-agent` → `Environment=HTTPS_PROXY=http://proxy.lan:3128`.
+
+## 3. Proxmox
+
+| Wer | Ziel | Port | wofür |
+|---|---|---|---|
+| syschecker-Server | Proxmox-API | 8006/tcp | siehe oben (API-Token, Fingerprint gepinnt) |
+| neue VM (cloud-init) | syschecker-Server | 443/tcp | Firstboot: `install.sh` mit Einmal-Token aus der SMBIOS-Seriennummer, danach Agent bzw. Grundinstallation |
+| neue VM | Paketquellen | 80/443 | `curl`, `qemu-guest-agent`, Pakete aus dem Bauplan |
+| Proxmox-Host (einmalig) | cloud-images.ubuntu.com usw. | 443 | Cloud-Image für das Template |
+
+Proxmox selbst braucht **keine** Verbindung zu syschecker – das Snippet liegt lokal auf dem Node.
+
+## 4. Fremde Maschinen ohne Agent
+
+| Wer | Ziel | Port | wann |
+|---|---|---|---|
+| VM | syschecker-Server | 443/tcp | **nur beim ersten Start**: Skript laden und Ergebnis melden; das Token verfällt danach |
+| syschecker-Server | Proxmox-API | 8006/tcp | Status und Aktionen, dauerhaft |
+
+Danach gibt es keine Verbindung mehr zwischen Maschine und syschecker.
+
+## 5. Zero-Touch per PXE/USB
+
+| Wer | Ziel | Port | wofür |
+|---|---|---|---|
+| Installer | syschecker-Server | 443 (bzw. 8000) | Konfiguration (Autoinstall/Preseed/Kickstart), `late.sh`, Agent |
+| Installer (Ubuntu PXE) | syschecker-Server | 8000 bzw. 443 | ISO (~3 GB) aus `/boot/` |
+| Installer | Paketquellen | 80/443 | Pakete |
+| PXE-Client | DHCP / Proxy-DHCP | 67/udp, 4011/udp | Netzwerkboot |
+| PXE-Client | TFTP | 69/udp | iPXE-Binary |
+
+Vorbereitungs-Tools (`prepare-netboot.sh`, `build-ipxe.sh`) laden einmalig von releases.ubuntu.com, deb.debian.org, dl.rockylinux.org, repo.almalinux.org, dl.fedoraproject.org und github.com.
+
+## 6. Andere Systeme, die syschecker nutzen
+
+| Wer | Ziel | Port | wofür |
+|---|---|---|---|
+| Bestellportal / Skripte | syschecker-Server | 443/tcp | REST-API mit persönlichem API-Token |
+| Prometheus | syschecker-Server | 443/tcp | `/api/v1/metrics` |
+
+## Firewall-Kurzfassung
+
+**syschecker-Server:** eingehend 443 (+ 8000 nur für PXE); ausgehend 8006 zu den Proxmox-Nodes, 443 zu osv-vulnerabilities.storage.googleapis.com (+ hooks.slack.com), 587/465/25 zum Mailserver, 53 DNS, ICMP zu den Hosts.
+
+**Jeder Host:** ausgehend 443 zum syschecker-Server (+ wie bisher zu den Paketquellen); eingehend nichts (ICMP vom Server optional).
