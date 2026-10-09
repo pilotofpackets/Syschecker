@@ -28,6 +28,7 @@
   <div class="tile {{ 'warn' if stats.updates }}"><div class="num">{{ stats.updates }}</div><div class="label">mit Updates</div></div>
   <div class="tile {{ 'crit' if stats.security }}"><div class="num">{{ stats.security }}</div><div class="label">mit Sicherheitsupdates</div></div>
   <div class="tile {{ 'warn' if stats.reboot }}"><div class="num">{{ stats.reboot }}</div><div class="label">Neustart nötig</div></div>
+  <a class="tile {{ 'crit' if stats.vulns }}" href="/vulns" style="text-decoration:none;color:inherit"><div class="num">{{ stats.vulns }}</div><div class="label">mit bekannten Lücken</div></a>
   <div class="tile {{ 'warn' if stats.drift }}"><div class="num">{{ stats.drift }}</div><div class="label">weichen vom Profil ab</div></div>
   <div class="tile"><div class="num">{{ stats.pending_jobs }}</div><div class="label">offene Jobs</div></div>
   <a class="tile {{ 'crit' if stats.below_min }}" href="/min-versions" style="color:inherit"><div class="num">{{ stats.below_min }}</div><div class="label">unter Mindestversion</div></a>

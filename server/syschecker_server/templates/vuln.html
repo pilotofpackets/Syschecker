@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ advisory_id }}{% endblock %}
+{% block content %}
+<h1>{{ advisory_id }}</h1>
+{% if adv %}
+<div class="panel">
+  <p><strong>{{ adv.summary }}</strong></p>
+  <p>{% if adv.severity %}<span class="badge {{ 'crit' if adv.severity in ('critical', 'high', 'important') else 'warn' }}">{{ adv.severity }}</span> {% endif %}
+  veröffentlicht {{ adv.published[:10] or '–' }} · <a href="{{ adv.url }}" target="_blank" rel="noopener">Meldung</a> · <a href="https://osv.dev/vulnerability/{{ adv.id }}" target="_blank" rel="noopener">osv.dev</a></p>
+  {% if adv.cves %}<p>{% for c in adv.cves.split(',') %}<a href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a> {% endfor %}</p>{% endif %}
+</div>
+{% endif %}
+<div class="panel">
+  <h2 style="margin-top:0">Betroffene Hosts</h2>
+  <table>
+    <tr><th>Host</th><th>Paket</th><th>Quellpaket</th><th>installiert</th><th>behoben in</th><th>bekannt seit</th></tr>
+    {% for h in hits %}<tr><td><a href="/hosts/{{ h.host_id }}?tab=vulns">{{ h.hostname }}</a></td><td class="mono">{{ h.package }}</td><td class="mono">{{ h.source }}</td>
+      <td class="mono">{{ h.installed }}</td><td class="mono">{{ h.fixed }}</td><td>{{ h.first_seen|dt }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Kein Host betroffen.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

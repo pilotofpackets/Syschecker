@@ -13,7 +13,7 @@
 
 {% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container', 'user', 'admin', 'service', 'dns', 'firewall_profile', 'min_version'])|list %}
 <div class="tabs">
-  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('desired', 'Soll-Zustand'), ('jobs', 'Jobs')] %}
+  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('vulns', 'Lücken (' ~ (host.vuln_count or 0) ~ ')'), ('desired', 'Soll-Zustand'), ('jobs', 'Jobs')] %}
   <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
   {% endfor %}
 </div>
@@ -205,6 +205,22 @@
       <tr><th>Zeit</th><th>Kernel</th><th class="num">Pakete</th><th class="num">Updates</th><th class="num">Sicherheit</th></tr>
       {% for r in history %}<tr><td>{{ r.ts|dt }}</td><td class="mono">{{ r.kernel }}</td><td class="num">{{ r.package_count }}</td><td class="num">{{ r.update_count }}</td><td class="num">{{ r.security_count }}</td></tr>{% endfor %}
     </table>
+  </div>
+
+{% elif tab == 'vulns' %}
+  <div class="panel">
+    {% if vuln_hits %}
+    <div class="toolbar" style="margin:0"><p style="margin:0">{{ host.vuln_count }} Sicherheitsmeldung(en) betreffen installierte Pakete.</p>
+      {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Sicherheitsupdates installieren?')"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="vulns"><button type="submit">Sicherheitsupdates installieren</button></form>{% endif %}</div>
+    <table>
+      <tr><th>Meldung</th><th>Schwere</th><th>Paket</th><th>installiert</th><th>behoben in</th><th>CVEs</th></tr>
+      {% for v in vuln_hits %}<tr><td><a href="/vulns/{{ v.advisory_id }}">{{ v.advisory_id }}</a><div class="muted" style="font-size:12px">{{ (v.summary or '')[:90] }}</div></td>
+        <td>{% if v.severity %}<span class="badge {{ 'crit' if v.severity in ('critical', 'high', 'important') else 'warn' }}">{{ v.severity }}</span>{% endif %}</td>
+        <td class="mono">{{ v.package }}</td><td class="mono">{{ v.installed }}</td><td class="mono">{{ v.fixed }}</td>
+        <td style="font-size:12px">{{ (v.cves or '').replace(',', ', ')[:120] }}</td></tr>{% endfor %}
+    </table>
+    {% elif vuln_covered %}<p class="muted">Keine bekannten Lücken in den installierten Paketen (Stand des letzten Abgleichs).</p>
+    {% else %}<p class="muted">Für dieses System gibt es keine Sicherheitsmeldungen im OSV-Format (z. B. Fedora, Arch, RHEL).</p>{% endif %}
   </div>
 
 {% elif tab == 'desired' %}

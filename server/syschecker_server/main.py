@@ -12,8 +12,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, backup, categories, provisioning, web, web_admin, web_inventory, web_plans,
-               web_schedules)
+from . import (__version__, api, backup, categories, provisioning, vulns, web, web_admin, web_inventory,
+               web_plans, web_schedules, web_vulns)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -100,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     pinger = Pinger(db, settings.ping_interval)
     scheduler = Scheduler(db, settings)
     scheduler.tasks.append(backup.scheduled_task(db, settings))
+    scheduler.tasks.append(vulns.scheduled_task(db, settings, notifier))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -162,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_plans.router)
     app.include_router(web_schedules.router)
     app.include_router(web_admin.router)
+    app.include_router(web_vulns.router)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     boot_dir = Path(settings.boot_dir)

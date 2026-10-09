@@ -146,6 +146,13 @@ def parse_dpkg_query(text: str) -> list:
             pkg = {"name": name, "version": version, "arch": arch}
             if len(parts) >= 5:
                 pkg["priority"] = parts[4].strip()
+            # Quellpaket (für den Abgleich mit Sicherheitsmeldungen), nur wenn abweichend
+            if len(parts) >= 7:
+                src, src_ver = parts[5].strip(), parts[6].strip()
+                if src and src != name:
+                    pkg["source"] = src
+                if src_ver and src_ver != version:
+                    pkg["source_version"] = src_ver
             pkgs.append(pkg)
     return pkgs
 
@@ -244,7 +251,8 @@ class AptBackend(PackageBackend):
 
     def installed(self):
         rc, out, err = run(["dpkg-query", "-W", "-f",
-                            "${Package}\t${Version}\t${Architecture}\t${db:Status-Abbrev}\t${Priority}\n"])
+                            "${Package}\t${Version}\t${Architecture}\t${db:Status-Abbrev}\t${Priority}\t"
+                            "${source:Package}\t${source:Version}\n"])
         if rc != 0:
             log("dpkg-query fehlgeschlagen: %s" % err.strip())
             return []
@@ -306,11 +314,19 @@ class AptBackend(PackageBackend):
         return kernels
 
 
+def rpm_source_name(srpm: str) -> str:
+    """openssl-3.0.7-27.el9.src.rpm -> openssl"""
+    if not srpm.endswith(".src.rpm") and not srpm.endswith(".nosrc.rpm"):
+        return ""
+    parts = srpm.rsplit("-", 2)
+    return parts[0] if len(parts) == 3 else ""
+
+
 def parse_rpm_qa(text: str) -> list:
     pkgs = []
     for line in text.splitlines():
         parts = line.split("\t")
-        if len(parts) not in (3, 4):
+        if len(parts) not in (3, 4, 5):
             continue
         name, version, arch = parts[:3]
         if version.startswith("0:"):
@@ -318,6 +334,10 @@ def parse_rpm_qa(text: str) -> list:
         pkg = {"name": name, "version": version, "arch": arch}
         if len(parts) >= 4 and parts[3].isdigit():
             pkg["installtime"] = int(parts[3])
+        if len(parts) >= 5:
+            src = rpm_source_name(parts[4].strip())
+            if src and src != name:
+                pkg["source"] = src
         pkgs.append(pkg)
     mark_added_rpm(pkgs)
     return pkgs
@@ -381,7 +401,8 @@ class DnfBackend(PackageBackend):
         self.cmd = "dnf" if shutil.which("dnf") else "yum"
 
     def installed(self):
-        rc, out, err = run(["rpm", "-qa", "--qf", "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{INSTALLTIME}\n"])
+        rc, out, err = run(["rpm", "-qa", "--qf",
+                            "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{INSTALLTIME}\t%{SOURCERPM}\n"])
         if rc != 0:
             log("rpm -qa fehlgeschlagen: %s" % err.strip())
             return []

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import categories, drift, enrollment, minversions, signing
+from . import categories, drift, enrollment, minversions, signing, vulns
 from .db import JOB_TYPES, Database
 from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
 from .security import hash_token, new_token
@@ -223,6 +223,10 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     if plan_id:
         queue_initial_plan_jobs(db, plan_id, host["id"])
     minversions.notify_new(request.app.state.notifier, minversions.refresh_hits(db, host["id"]))
+    if host.get("last_report") is None or changes["installed"] + changes["removed"] + changes["changed"]:
+        new_vulns = vulns.match_host(db, db.get_host(host["id"]))
+        if host.get("last_report") is not None:      # beim ersten Inventar nicht mit Altlasten fluten
+            vulns.notify_new(request.app.state.notifier, db, new_vulns)
     if changes.get("events"):
         request.app.state.notifier.report_events({**host, "hostname": report.get("hostname") or host["hostname"]},
                                                  changes["events"])

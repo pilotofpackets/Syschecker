@@ -8,6 +8,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Inventar**: installierte Pakete inkl. Version, Kernel (laufend und installiert), OS, Hardware, Datenträger, Netzwerk, fehlgeschlagene systemd-Units
 - **Updates**: welche Pakete veraltet sind, welche davon Sicherheitsupdates sind, wo ein Neustart nötig ist
 - **„Welche Version ist wo?“**: Paket-Matrix über alle Hosts, Kernel-Übersicht, Versions-Streuung innerhalb gleicher OS-Versionen
+- **Bekannte Sicherheitslücken**: täglicher Abgleich der installierten Pakete mit den Sicherheitsmeldungen der Distributionen (Ubuntu USN, Debian DSA/DLA, Rocky, Alma, SUSE/openSUSE; Daten von osv.dev oder einem internen Spiegel) – mit CVE-Nummern, betroffenen Hosts und Benachrichtigung
 - **Abweichungen (Drift)**: Hosts gegen ein Profil (Soll-Zustand) prüfen – fehlende/verbotene Pakete, Versionsvorgaben, OS-Version, Kernel-Muster
 - **Änderungshistorie**: was wann auf welchem Host installiert, entfernt oder aktualisiert wurde
 - **Software-Kategorien**: Welche Software einer Kategorie (Webserver, Datenbank, Backup, VPN, Monitoring, NVR …) läuft wo in welcher Version; zusätzlich installierte Software getrennt vom Basissystem
@@ -210,6 +211,7 @@ Prometheus-Scrape-Config:
 | `SYSCHECKER_TLS_CERT` / `_KEY` | – | Zertifikat direkt im Server (ohne Reverse-Proxy) |
 | `SYSCHECKER_CA_FILE` | – | interne CA (PEM); wird neuen Maschinen eingebettet und unter `/ca.crt` angeboten |
 | `SYSCHECKER_LOCK_AFTER` / `SYSCHECKER_LOCK_MINUTES` | 5 / 15 | Kontosperre nach Fehlversuchen (0 = aus) |
+| `SYSCHECKER_OSV_URL` | osv.dev | Quelle der Sicherheitsmeldungen (interner Spiegel: `https://…` oder `file:///…`, gleiche Struktur wie der OSV-Bucket) |
 | `SYSCHECKER_BACKUP_DIR` | `backups/` neben der DB | Ziel der Backups |
 | `SYSCHECKER_AGENT_SIGNING_KEY` | `agent-signing.key` neben der DB | Schlüssel, mit dem der Server Agent-Updates signiert (wird erzeugt) |
 | `SYSCHECKER_AGENT_PUBKEY` | – | öffentlicher Schlüssel eines **offline** verwahrten Signaturschlüssels; dann signiert der Server nicht selbst (siehe `docs/sicherheit.md`) |

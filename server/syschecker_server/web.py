@@ -228,6 +228,7 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "updates": sum(1 for h in hosts if h["update_count"]),
         "security": sum(1 for h in hosts if h["security_count"]),
         "reboot": sum(1 for h in hosts if h["reboot_required"]),
+        "vulns": sum(1 for h in hosts if h["vuln_count"]),
         "drift": sum(1 for h in hosts if h["drift_count"]),
         "pending_jobs": db.one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')")["n"],
         "below_min": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits")["n"],
@@ -292,6 +293,12 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                                      (host_id,))
     from .web_inventory import host_inventory_context  # spät importieren (zirkulärer Import)
     ctx.update(host_inventory_context(db, host, tab))
+    if tab == "vulns":
+        from . import vulns
+        ctx["vuln_covered"] = vulns.ecosystems_for(host) is not None
+        ctx["vuln_hits"] = db.query(
+            "SELECT v.*, a.summary, a.severity, a.cves FROM vuln_hits v JOIN vuln_advisories a ON a.id = v.advisory_id "
+            "WHERE v.host_id = ? ORDER BY a.published DESC, v.package", (host_id,))
     if tab == "desired":
         from .web_plans import desired_context  # spät importieren (zirkulärer Import)
         ctx["desired"] = desired_context(db, host)
@@ -307,7 +314,7 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
                     back: str = Form("jobs"), immediate: str = Form(""), user: str = Depends(web_role("operator")),
                     db: Database = Depends(get_db)):
     _host(db, host_id)
-    tab = back if back in ("jobs", "containers", "drift", "updates", "overview") else "jobs"
+    tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns") else "jobs"
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only),
                                      "delay_minutes": delay_minutes, "container": container,

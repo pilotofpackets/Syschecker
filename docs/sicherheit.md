@@ -164,6 +164,7 @@ Wer Selbstupdates auf einem Host gar nicht möchte: `agent_update` nicht in `all
 | `acme-v02.api.letsencrypt.org` | 443 | Zertifikate (nur Caddy mit öffentlicher Domain) |
 | DNS | 53 | Namensauflösung |
 | Proxmox-API | 8006 | nur wenn „Neuer Host → Proxmox-VM“ genutzt wird |
+| `osv-vulnerabilities.storage.googleapis.com` | 443 | Sicherheitsmeldungen (täglich, nur Download; abschaltbar oder interner Spiegel) |
 
 ### Auf jedem überwachten Host
 

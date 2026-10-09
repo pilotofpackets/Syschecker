@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Sicherheitslücken{% endblock %}
+{% block content %}
+{% if running %}<meta http-equiv="refresh" content="10">{% endif %}
+<div class="toolbar">
+  <h1 style="margin:0">Bekannte Sicherheitslücken</h1>
+  {% if can('operator') %}<form class="inline" method="post" action="/vulns/sync"><button type="submit" {{ 'disabled' if running }}>{{ 'Abgleich läuft …' if running else 'Jetzt abgleichen' }}</button></form>{% endif %}
+</div>
+<p class="muted">Installierte Pakete im Vergleich mit den Sicherheitsmeldungen der Distributionen (Ubuntu USN, Debian DSA/DLA, Rocky RLSA,
+Alma ALSA, SUSE/openSUSE) aus <a href="https://osv.dev" target="_blank" rel="noopener">OSV</a>. Treffer = installierte Version ist älter als die korrigierte.
+Täglicher Abgleich; {{ known }} Meldungen geladen.</p>
+
+<div class="panel">
+  <form method="get" class="form-row">
+    <label>Host<select name="host"><option value="">alle</option>{% for h in hosts %}<option value="{{ h.id }}" {{ 'selected' if h.id == host_filter }}>{{ h.hostname }}{% if h.vuln_count %} ({{ h.vuln_count }}){% endif %}</option>{% endfor %}</select></label>
+    <label>Mindestens<select name="severity"><option value="">alle</option>{% for s in ['low', 'moderate', 'important', 'critical'] %}<option value="{{ s }}" {{ 'selected' if s == severity }}>{{ s }}</option>{% endfor %}</select></label>
+    <button type="submit" class="secondary">Filtern</button>
+  </form>
+  <table>
+    <tr><th>Meldung</th><th>Schwere</th><th>CVEs</th><th>Pakete</th><th class="num">Hosts</th><th>Bekannt seit</th></tr>
+    {% for a in advisories %}
+    <tr><td><a href="/vulns/{{ a.id }}">{{ a.id }}</a><div class="muted" style="font-size:12px">{{ a.summary[:120] }}</div></td>
+      <td>{% if a.severity in ('critical', 'high', 'important') %}<span class="badge crit">{{ a.severity }}</span>{% elif a.severity %}<span class="badge warn">{{ a.severity }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td style="font-size:12px">{% for c in (a.cves or '').split(',')[:4] if c %}<a href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a> {% endfor %}{% if (a.cves or '').split(',')|length > 4 %}…{% endif %}</td>
+      <td class="mono">{{ a.sources }}</td><td class="num">{{ a.hosts }}</td><td>{{ a.first_seen|dt }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">{% if known %}Keine bekannten Lücken auf den Hosts – sehr gut.{% else %}Noch keine Meldungen geladen.{% endif %}</td></tr>{% endfor %}
+  </table>
+  <p class="muted">Behebung: meist reicht „Updates installieren“ (nur Sicherheit). Bleibt ein Treffer danach stehen, fehlt die Paketquelle oder das Paket ist gehalten.</p>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Datenquelle</h2>
+  <table>
+    <tr><th>Distribution</th><th>Letzter Abgleich</th><th class="num">zuletzt geladen</th><th>Stand</th><th>Hinweis</th></tr>
+    {% for s in sync %}<tr><td>{{ s.bucket }}</td><td>{{ s.last_sync|dt }}</td><td class="num">{{ s.fetched }}</td><td class="mono" style="font-size:12px">{{ (s.last_modified or '–')[:19] }}</td>
+      <td>{% if s.error %}<span class="badge warn">{{ s.error }}</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Noch kein Abgleich. Benötigt: {{ needed|join(', ') or 'keine (noch keine passenden Hosts)' }}</td></tr>{% endfor %}
+  </table>
+  {% if uncovered %}<p class="muted">Ohne Daten (Fedora, Arch, RHEL u. a.): {% for h in uncovered %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} – dort helfen Mindestversionen und die Update-Anzeige.</p>{% endif %}
+  {% if can('admin') %}
+  <form method="post" action="/vulns/settings" class="form-row" style="margin-top:12px">
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled == '1' }}> täglich abgleichen</label>
+    <label>Quelle (leer = osv.dev; interner Spiegel: https://… oder file:///…)<input name="url" value="{{ cfg.url if cfg.url != 'https://osv-vulnerabilities.storage.googleapis.com' else '' }}" placeholder="https://osv-vulnerabilities.storage.googleapis.com" style="width:380px"></label>
+    <button type="submit" class="secondary">Speichern</button>
+  </form>
+  <p class="muted" style="font-size:12px">Der Server braucht dafür HTTPS-Zugriff auf <code>osv-vulnerabilities.storage.googleapis.com</code> (oder den Spiegel). Erster Abgleich: einige tausend kleine Dateien, danach nur Änderungen.</p>
+  {% endif %}
+</div>
+{% endblock %}

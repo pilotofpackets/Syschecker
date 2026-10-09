@@ -315,6 +315,46 @@ CREATE TABLE IF NOT EXISTS host_plans (
 );
 CREATE INDEX IF NOT EXISTS idx_host_plans_host ON host_plans(host_id);
 
+-- Sicherheitsmeldungen der Distributionen (OSV) und Treffer je Host
+CREATE TABLE IF NOT EXISTS vuln_advisories (
+    id        TEXT PRIMARY KEY,
+    bucket    TEXT NOT NULL,
+    summary   TEXT NOT NULL DEFAULT '',
+    cves      TEXT NOT NULL DEFAULT '',
+    severity  TEXT NOT NULL DEFAULT '',
+    published TEXT NOT NULL DEFAULT '',
+    modified  TEXT NOT NULL DEFAULT '',
+    url       TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS vuln_packages (
+    advisory_id TEXT NOT NULL REFERENCES vuln_advisories(id) ON DELETE CASCADE,
+    ecosystem   TEXT NOT NULL,
+    package     TEXT NOT NULL,           -- Quellpaket
+    introduced  TEXT NOT NULL DEFAULT '0',
+    fixed       TEXT NOT NULL,
+    PRIMARY KEY (advisory_id, ecosystem, package, introduced, fixed)
+);
+CREATE INDEX IF NOT EXISTS idx_vuln_packages_eco ON vuln_packages(ecosystem, package);
+CREATE TABLE IF NOT EXISTS vuln_hits (
+    host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    advisory_id TEXT NOT NULL,
+    package     TEXT NOT NULL,           -- installiertes (Binär-)Paket
+    source      TEXT NOT NULL,
+    installed   TEXT NOT NULL,
+    fixed       TEXT NOT NULL,
+    first_seen  INTEGER NOT NULL,
+    PRIMARY KEY (host_id, advisory_id, package)
+);
+CREATE INDEX IF NOT EXISTS idx_vuln_hits_adv ON vuln_hits(advisory_id);
+CREATE TABLE IF NOT EXISTS vuln_sync (
+    bucket        TEXT PRIMARY KEY,
+    last_modified TEXT,
+    last_sync     INTEGER,
+    fetched       INTEGER NOT NULL DEFAULT 0,
+    error         TEXT NOT NULL DEFAULT '',
+    retry         TEXT NOT NULL DEFAULT '[]'    -- beim letzten Mal nicht ladbare Meldungen
+);
+
 -- Persönliche API-Tokens (gehasht); Rolle höchstens die des Benutzers
 CREATE TABLE IF NOT EXISTS api_tokens (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -504,6 +544,9 @@ class Database:
         ("host_plans", "enroll_token", "TEXT NOT NULL DEFAULT ''"),  # Einmal-Token, leer = verbraucht
         ("jobs", "immediate", "INTEGER NOT NULL DEFAULT 0"),  # 1 = Wartungsfenster ignorieren
         ("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0"),
+        ("packages", "source", "TEXT"),            # Quellpaket, falls abweichend vom Paketnamen
+        ("hosts", "vuln_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("packages", "source_version", "TEXT"),
         ("users", "locked_until", "INTEGER"),
     ]
 
@@ -630,7 +673,7 @@ class Database:
                           "pkg_manager, agent_version, primary_ip, uptime_seconds, reboot_required, package_count, "
                           "update_count, security_count, container_count, container_problems, container_updates, "
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
-                          "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, "
+                          "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
@@ -686,7 +729,9 @@ class Database:
             old = {(r["name"], r["arch"]): r["version"] for r in
                    c.execute("SELECT name, arch, version FROM packages WHERE host_id = ?", (host_id,))}
             new = {(p["name"], p.get("arch", "")): p["version"] for p in packages if p.get("name")}
-            pkg_flags = {(p["name"], p.get("arch", "")): (p.get("manual"), 1 if p.get("added") else 0)
+            pkg_flags = {(p["name"], p.get("arch", "")): (p.get("manual"), 1 if p.get("added") else 0,
+                                                           str(p.get("source") or "")[:128] or None,
+                                                           str(p.get("source_version") or "")[:128] or None)
                          for p in packages if p.get("name")}
             had_inventory = c.execute("SELECT last_report FROM hosts WHERE id = ?",
                                       (host_id,)).fetchone()["last_report"] is not None
@@ -708,10 +753,11 @@ class Database:
                               "VALUES(?, ?, ?, ?, ?, ?, ?)", events)
 
             c.execute("DELETE FROM packages WHERE host_id = ?", (host_id,))
-            c.executemany("INSERT OR REPLACE INTO packages(host_id, name, arch, version, manual, added) "
-                          "VALUES(?, ?, ?, ?, ?, ?)",
+            c.executemany("INSERT OR REPLACE INTO packages(host_id, name, arch, version, manual, added, source, "
+                          "source_version) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                           [(host_id, k[0], k[1], v,
-                            None if pkg_flags[k][0] is None else (1 if pkg_flags[k][0] else 0), pkg_flags[k][1])
+                            None if pkg_flags[k][0] is None else (1 if pkg_flags[k][0] else 0), pkg_flags[k][1],
+                            pkg_flags[k][2], pkg_flags[k][3])
                            for k, v in new.items()])
             c.execute("UPDATE hosts SET added_count = ? WHERE id = ?",
                       (sum(1 for f in pkg_flags.values() if f[1]), host_id))

@@ -36,12 +36,13 @@ EVENTS = {
     "firewall": ("Firewall deaktiviert / Regeln geändert", True),
     "min_version": ("Paket unter Mindestversion", True),
     "account_locked": ("Web-Konto nach Fehlversuchen gesperrt", True),
+    "vulnerability": ("Neue bekannte Sicherheitslücke (Distributionsmeldung)", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
             "new_host": "info", "admin_added": "critical", "user_change": "warning", "ssh_key": "warning",
             "port_opened": "warning", "firewall": "critical", "min_version": "critical",
-            "account_locked": "warning"}
+            "account_locked": "warning", "vulnerability": "critical"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

@@ -51,6 +51,8 @@ class Settings:
     # Kontosperre: nach so vielen Fehlversuchen (Passwort oder 2FA-Code) für so viele Minuten (0 = aus)
     lock_after: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_LOCK_AFTER", "5")))
     lock_minutes: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_LOCK_MINUTES", "15")))
+    # Quelle der Sicherheitsmeldungen (OSV-Bucket oder interner Spiegel, auch file:///…)
+    osv_url: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_OSV_URL", "").rstrip("/"))
     # Backups (Standard: Unterordner neben der Datenbank)
     backup_dir: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_BACKUP_DIR", ""))
 

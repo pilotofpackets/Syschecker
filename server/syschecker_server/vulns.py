@@ -1,0 +1,336 @@
+"""Abgleich installierter Pakete mit Sicherheitsmeldungen der Distributionen (OSV-Format).
+
+Quelle: https://osv.dev – deren Daten-Bucket enthält pro Ökosystem alle Meldungen als JSON plus eine
+`modified_id.csv` (neueste zuerst). syschecker lädt nur **Fix-Meldungen** der Distributionen (USN, DSA/DLA,
+RLSA, ALSA, SUSE-SU/openSUSE-SU), beim ersten Mal alle, danach nur geänderte. Ohne Internet: einen internen
+Spiegel mit derselben Struktur angeben (https://… oder file:///…).
+
+Abgeglichen wird über das **Quellpaket** und dessen Version (so wie die Distributionen ihre Meldungen
+schreiben). Treffer = installierte Version ist älter als die in der Meldung genannte korrigierte Version.
+
+Nicht abgedeckt (keine OSV-Daten): Fedora, Arch Linux, Red Hat Enterprise Linux (RHEL-Daten haben ein
+anderes Schema; Rocky/Alma decken dieselben Pakete ab).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
+
+from . import versions
+from .db import Database, now
+
+log = logging.getLogger("syschecker.vulns")
+
+DEFAULT_URL = "https://osv-vulnerabilities.storage.googleapis.com"
+# OSV-Bucket -> berücksichtigte Meldungen (nur Fix-Meldungen, keine offenen CVE-Einträge)
+BUCKETS = {
+    "Ubuntu": ("USN-",),
+    "Debian": ("DSA-", "DLA-", "DTSA-"),
+    "Rocky Linux": ("RLSA-",),
+    "AlmaLinux": ("ALSA-",),
+    "SUSE": ("SUSE-SU-", "openSUSE-SU-"),
+    "openSUSE": ("openSUSE-SU-", "SUSE-SU-"),
+}
+ID_RE = re.compile(r"^[A-Za-z]+-[A-Za-z0-9:._-]+$")
+SEVERITY_RE = re.compile(r"^(Critical|Important|Moderate|Low)\b", re.I)
+SEVERITY_ORDER = {"critical": 4, "important": 3, "high": 3, "moderate": 2, "medium": 2, "low": 1, "": 0}
+
+
+# --------------------------------------------------------------------------
+# Hosts -> Ökosysteme
+# --------------------------------------------------------------------------
+
+def ecosystems_for(host: dict) -> tuple[list[str], list[str], str] | None:
+    """(SQL-LIKE-Muster für Ökosysteme, OSV-Buckets, Versionsvergleich deb|rpm) oder None (keine Daten)."""
+    os_id = (host.get("os_id") or "").lower()
+    ver = (host.get("os_version") or "").strip()
+    major = ver.split(".")[0]
+    if os_id == "ubuntu" and re.match(r"^\d+\.\d+$", ver):
+        lts = ver.endswith(".04") and int(major) % 2 == 0
+        return [f"Ubuntu:{ver}:LTS" if lts else f"Ubuntu:{ver}"], ["Ubuntu"], "deb"
+    if os_id == "debian" and major.isdigit():
+        return [f"Debian:{major}"], ["Debian"], "deb"
+    if os_id == "rocky" and major.isdigit():
+        return [f"Rocky Linux:{major}"], ["Rocky Linux"], "rpm"
+    if os_id == "almalinux" and major.isdigit():
+        return [f"AlmaLinux:{major}"], ["AlmaLinux"], "rpm"
+    if os_id in ("sles", "sled", "sles_sap") and major.isdigit():
+        sp = ver.split(".")[1] if "." in ver else "0"
+        suffix = f"{major} SP{sp}" if sp != "0" else major
+        return [f"SUSE:Linux Enterprise % {suffix}", f"SUSE:Linux Enterprise {suffix}"], ["SUSE"], "rpm"
+    if os_id == "opensuse-leap" and ver:
+        return [f"openSUSE:Leap {ver}"], ["SUSE", "openSUSE"], "rpm"
+    if os_id in ("opensuse-tumbleweed", "opensuse-slowroll"):
+        return ["openSUSE:Tumbleweed"], ["openSUSE"], "rpm"
+    return None
+
+
+# --------------------------------------------------------------------------
+# Einlesen
+# --------------------------------------------------------------------------
+
+def _cves(doc: dict) -> list[str]:
+    ids = list(doc.get("aliases") or []) + list(doc.get("upstream") or []) + list(doc.get("related") or [])
+    return sorted({i for i in ids if isinstance(i, str) and i.startswith("CVE-")})
+
+
+def _severity(doc: dict) -> str:
+    m = SEVERITY_RE.match(doc.get("summary") or "")
+    if m:
+        return m.group(1).lower()
+    for s in doc.get("severity") or []:
+        if s.get("type") in ("Ubuntu", "Debian") and isinstance(s.get("score"), str):
+            return s["score"].lower()
+    return ""
+
+
+def parse_advisory(doc: dict, bucket: str) -> tuple[dict, list[tuple]]:
+    """OSV-Dokument -> (Meldung, [(ökosystem, quellpaket, introduced, fixed)])."""
+    url = next((r.get("url") for r in doc.get("references") or [] if r.get("type") == "ADVISORY"), "") or \
+        next((r.get("url") for r in doc.get("references") or []), "")
+    adv = {"id": doc["id"], "bucket": bucket, "summary": (doc.get("summary") or doc.get("details") or "")[:300],
+           "cves": ",".join(_cves(doc)), "severity": _severity(doc), "published": doc.get("published") or "",
+           "modified": doc.get("modified") or "", "url": url or f"https://osv.dev/vulnerability/{doc['id']}"}
+    rows = []
+    for a in doc.get("affected") or []:
+        pkg = a.get("package") or {}
+        eco, name = pkg.get("ecosystem"), pkg.get("name")
+        if not eco or not name:
+            continue
+        for r in a.get("ranges") or []:
+            if r.get("type") != "ECOSYSTEM":
+                continue
+            introduced = "0"
+            for ev in r.get("events") or []:
+                if "introduced" in ev:
+                    introduced = ev["introduced"]
+                elif "fixed" in ev:
+                    rows.append((eco, name, introduced, ev["fixed"]))
+    return adv, rows
+
+
+def store_advisory(db: Database, adv: dict, rows: list[tuple]) -> None:
+    with db.tx() as c:
+        c.execute("INSERT OR REPLACE INTO vuln_advisories(id, bucket, summary, cves, severity, published, modified, "
+                  "url) VALUES(:id, :bucket, :summary, :cves, :severity, :published, :modified, :url)", adv)
+        c.execute("DELETE FROM vuln_packages WHERE advisory_id = ?", (adv["id"],))
+        c.executemany("INSERT OR IGNORE INTO vuln_packages(advisory_id, ecosystem, package, introduced, fixed) "
+                      "VALUES(?, ?, ?, ?, ?)", [(adv["id"],) + r for r in rows])
+
+
+# --------------------------------------------------------------------------
+# Synchronisation
+# --------------------------------------------------------------------------
+
+def config(db: Database, settings=None) -> dict:
+    return {"enabled": db.get_setting("vuln_enabled") or "1",
+            "url": (db.get_setting("vuln_url") or getattr(settings, "osv_url", "") or DEFAULT_URL).rstrip("/")}
+
+
+def _http_get(url: str, timeout: int = 60) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "syschecker"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def needed_buckets(db: Database) -> list[str]:
+    out = []
+    for h in db.list_hosts():
+        eco = ecosystems_for(h)
+        for b in (eco[1] if eco else []):
+            if b not in out:
+                out.append(b)
+    return out
+
+
+_lock = threading.Lock()
+_state = {"running": False}
+
+
+def sync(db: Database, settings=None, buckets: list[str] | None = None, fetch=None, workers: int = 16) -> dict:
+    """Lädt neue/geänderte Meldungen. Liefert {bucket: anzahl} bzw. Fehlertext."""
+    fetch = fetch or _http_get
+    base = config(db, settings)["url"]
+    result: dict = {}
+    for bucket in buckets if buckets is not None else needed_buckets(db):
+        prefixes = BUCKETS[bucket]
+        row = db.one("SELECT last_modified, retry FROM vuln_sync WHERE bucket = ?", (bucket,))
+        last = (row or {}).get("last_modified") or ""
+        retry = [i for i in json.loads((row or {}).get("retry") or "[]") if isinstance(i, str) and ID_RE.match(i)]
+        try:
+            index = fetch(f"{base}/{quote(bucket)}/modified_id.csv").decode("utf-8", "replace")
+        except (OSError, urllib.error.URLError, ValueError) as e:
+            _record(db, bucket, None, 0, f"Index nicht ladbar: {e}")
+            result[bucket] = f"Fehler: {e}"
+            continue
+        todo, newest = [], ""
+        for line in index.splitlines():
+            ts, _, aid = line.partition(",")
+            ts, aid = ts.strip(), aid.strip()
+            if not ts or not aid:
+                continue
+            newest = newest or ts
+            if last and ts <= last:
+                break          # Datei ist absteigend nach Änderung sortiert
+            if aid.startswith(prefixes) and ID_RE.match(aid):
+                todo.append(aid)
+        todo += [i for i in retry if i not in todo]
+
+        def load(aid: str):
+            url = f"{base}/{quote(bucket)}/{quote(aid)}.json"
+            for attempt in range(3):
+                try:
+                    return aid, json.loads(fetch(url))
+                except urllib.error.HTTPError as e:
+                    if e.code == 404:
+                        return aid, None          # zurückgezogen: überspringen
+                    err = e
+                except (OSError, urllib.error.URLError, ValueError) as e:
+                    err = e
+                time.sleep(attempt + 1)
+            return aid, err
+
+        failed: list[str] = []
+        stored = 0
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for aid, doc in pool.map(load, todo):
+                if doc is None:
+                    continue
+                if isinstance(doc, Exception) or not isinstance(doc, dict) or "id" not in doc:
+                    failed.append(aid)
+                    continue
+                adv, rows = parse_advisory(doc, bucket)
+                store_advisory(db, adv, rows)
+                stored += 1
+        # Stand fortschreiben; Fehlgeschlagene werden beim nächsten Abgleich erneut geladen
+        _record(db, bucket, newest or None, stored,
+                f"{len(failed)} Meldung(en) nicht ladbar – werden beim nächsten Abgleich erneut versucht"
+                if failed else "", failed)
+        result[bucket] = stored
+    db.set_setting("vuln_last_sync", str(now()))
+    return result
+
+
+def _record(db: Database, bucket: str, last_modified: str | None, count: int, error: str,
+            retry: list[str] | None = None) -> None:
+    db.execute("INSERT INTO vuln_sync(bucket, last_modified, last_sync, fetched, error, retry) VALUES(?, ?, ?, ?, ?, ?) "
+               "ON CONFLICT(bucket) DO UPDATE SET last_modified = COALESCE(excluded.last_modified, last_modified), "
+               "last_sync = excluded.last_sync, fetched = excluded.fetched, error = excluded.error, "
+               "retry = CASE WHEN excluded.last_modified IS NULL THEN retry ELSE excluded.retry END",
+               (bucket, last_modified, now(), count, error, json.dumps(retry or [])))
+
+
+def sync_and_match(db: Database, settings, notifier=None) -> None:
+    if not _lock.acquire(blocking=False):
+        return
+    _state["running"] = True
+    try:
+        sync(db, settings)
+        new = match_all(db)
+        if notifier is not None:
+            notify_new(notifier, db, new)
+    except Exception:  # noqa: BLE001 - Hintergrund-Thread
+        log.exception("Abgleich der Sicherheitsmeldungen")
+    finally:
+        _state["running"] = False
+        _lock.release()
+
+
+def start_background(db: Database, settings, notifier=None) -> bool:
+    if _state["running"]:
+        return False
+    threading.Thread(target=sync_and_match, args=(db, settings, notifier), name="vuln-sync", daemon=True).start()
+    return True
+
+
+def running() -> bool:
+    return _state["running"]
+
+
+def scheduled_task(db: Database, settings, notifier=None):
+    def vuln_sync_if_due(now_ts: float) -> None:
+        if config(db, settings)["enabled"] != "1" or running():
+            return
+        last = int(db.get_setting("vuln_last_sync") or 0)
+        if now_ts - last >= 24 * 3600 and needed_buckets(db):
+            start_background(db, settings, notifier)
+    return vuln_sync_if_due
+
+
+# --------------------------------------------------------------------------
+# Abgleich
+# --------------------------------------------------------------------------
+
+def match_host(db: Database, host: dict) -> list[dict]:
+    """Treffer für einen Host neu berechnen und speichern. Liefert neu hinzugekommene Treffer."""
+    eco = ecosystems_for(host)
+    old = {(r["advisory_id"], r["package"]): r for r in
+           db.query("SELECT * FROM vuln_hits WHERE host_id = ?", (host["id"],))}
+    hits: dict = {}
+    if eco:
+        patterns, _, flavor = eco
+        where = " OR ".join("ecosystem LIKE ?" for _ in patterns)
+        candidates: dict = {}
+        for r in db.query(f"SELECT advisory_id, package, introduced, fixed FROM vuln_packages WHERE {where}",
+                          tuple(patterns)):
+            candidates.setdefault(r["package"], []).append(r)
+        if candidates:
+            for p in db.query("SELECT name, version, source, source_version FROM packages WHERE host_id = ?",
+                              (host["id"],)):
+                src = p["source"] or p["name"]
+                ver = p["source_version"] or p["version"]
+                for c in candidates.get(src, ()):
+                    try:
+                        if c["introduced"] not in ("0", "") and versions.compare(ver, c["introduced"], flavor) < 0:
+                            continue
+                        if versions.compare(ver, c["fixed"], flavor) >= 0:
+                            continue
+                    except (ValueError, TypeError):
+                        continue
+                    key = (c["advisory_id"], p["name"])
+                    if key not in hits or versions.compare(c["fixed"], hits[key]["fixed"], flavor) > 0:
+                        hits[key] = {"advisory_id": c["advisory_id"], "package": p["name"], "source": src,
+                                     "installed": p["version"], "fixed": c["fixed"]}
+    with db.tx() as c:
+        c.execute("DELETE FROM vuln_hits WHERE host_id = ?", (host["id"],))
+        c.executemany("INSERT INTO vuln_hits(host_id, advisory_id, package, source, installed, fixed, first_seen) "
+                      "VALUES(?, ?, ?, ?, ?, ?, ?)",
+                      [(host["id"], h["advisory_id"], h["package"], h["source"], h["installed"], h["fixed"],
+                        old[k]["first_seen"] if k in old else now()) for k, h in hits.items()])
+        c.execute("UPDATE hosts SET vuln_count = ? WHERE id = ?",
+                  (len({h["advisory_id"] for h in hits.values()}), host["id"]))
+    return [dict(h, host_id=host["id"], hostname=host.get("hostname")) for k, h in hits.items() if k not in old]
+
+
+def match_all(db: Database) -> list[dict]:
+    new = []
+    for h in db.list_hosts():
+        new += match_host(db, h)
+    return new
+
+
+def notify_new(notifier, db: Database, new: list[dict]) -> None:
+    by_host: dict = {}
+    for h in new:
+        by_host.setdefault((h["host_id"], h["hostname"]), set()).add(h["advisory_id"])
+    for (host_id, hostname), ids in by_host.items():
+        ids = sorted(ids)
+        rows = db.query(f"SELECT id, cves, summary FROM vuln_advisories WHERE id IN ({','.join('?' * len(ids))})",
+                        tuple(ids))
+        lines = [f"{r['id']} {('(' + r['cves'].replace(',', ', ') + ')') if r['cves'] else ''} {r['summary'][:80]}"
+                 for r in rows[:15]]
+        notifier.emit("vulnerability", f"{hostname}: {len(ids)} neue bekannte Sicherheitslücke(n)",
+                      "\n    ".join(lines) + ("\n    …" if len(rows) > 15 else ""),
+                      {"id": host_id, "hostname": hostname})
+
+
+def severity_rank(s: str) -> int:
+    return SEVERITY_ORDER.get((s or "").lower(), 0)
