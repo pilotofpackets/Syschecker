@@ -44,7 +44,7 @@ def parse_requirements(text: str) -> list[tuple[str, str | None, str | None]]:
 
 
 def flavor_for(host: dict) -> str:
-    return "rpm" if host.get("pkg_manager") in ("dnf", "yum") else "deb"
+    return versions.flavor_for(host.get("pkg_manager"))
 
 
 def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list[dict]:
@@ -214,7 +214,7 @@ def fleet_version_spread(db: Database, min_hosts: int = 2, only_os: str | None =
             continue
         key = (os_key, r["name"], r["pkg_manager"] or "")
         groups[key][r["version"]].append({"id": r["host_id"], "hostname": r["hostname"]})
-        flavors[key] = "rpm" if r["pkg_manager"] in ("dnf", "yum") else "deb"
+        flavors[key] = versions.flavor_for(r["pkg_manager"])
 
     result = []
     for key, by_version in groups.items():

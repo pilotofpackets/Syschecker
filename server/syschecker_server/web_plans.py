@@ -8,7 +8,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import hostplan, proxmox
+from . import hostplan, installers, proxmox
 from .db import Database, has_role, normalize_mac
 from .deps import current_user, get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem, prov_url
@@ -146,6 +146,10 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         plan = hostplan.normalize_plan(raw)
         if plan["profile"] and not db.get_profile(plan["profile"]):
             raise hostplan.PlanError("Profil existiert nicht")
+        prof = db.get_profile(plan["profile"]) if plan["profile"] else None
+        if prof and plan["method"] in ("pxe", "iso") and installers.installer(prof) == "cloud-init":
+            raise hostplan.PlanError(f"{prof.get('os_id')}: Installation per PXE/USB wird nicht unterstützt – "
+                                     "Proxmox-VM (Cloud-Image) oder bestehende Maschine wählen")
         if plan["method"] == "proxmox" and not proxmox.configured(proxmox.load_config(db)):
             raise hostplan.PlanError("Proxmox ist noch nicht eingerichtet (Provisionierung → Proxmox)")
     except (hostplan.PlanError, ValueError) as e:

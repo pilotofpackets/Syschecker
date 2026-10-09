@@ -89,9 +89,9 @@ Hinweis: Der Kommentar eines SSH-Keys ist oft eine E-Mail-Adresse oder ein Gerä
 
 Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenketten-Kommandos):
 
-`dpkg-query`, `apt`, `apt-get`, `apt-mark`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `systemctl`, `systemd-detect-virt`, `ip`, `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
+`dpkg-query`, `apt`, `apt-get`, `apt-mark`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `zypper`, `pacman`, `checkupdates`, `arch-audit`, `systemctl`, `systemd-detect-virt`, `ip`, `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
 
-Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visudo` (prüft die sudoers-Datei vor dem Aktivieren), `chown`, `restorecon` (SELinux), `netplan`, `nmcli`, `systemctl restart networking`.
+Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visudo` (prüft die sudoers-Datei vor dem Aktivieren), `chown`, `restorecon` (SELinux), `netplan`, `nmcli`, `systemctl restart networking`, `systemctl restart systemd-networkd`.
 
 ### Was der Server auslösen kann (Jobs)
 

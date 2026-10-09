@@ -133,8 +133,85 @@ def compare_rpm(a: str, b: str) -> int:
 
 # -- Allgemein --------------------------------------------------------------
 
+# -- Arch Linux (libalpm vercmp.c) -----------------------------------------
+# Wie rpmvercmp, aber: unterschiedlich lange Trennzeichen entscheiden, und ein übrig bleibender
+# Buchstabenteil ist ÄLTER ("1.0a" < "1.0", Vorabversionen).
+
+def _alpm_rpmvercmp(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    i = j = 0          # aktuelle Position
+    pi = pj = 0        # Ende des vorigen Segments
+    while i < len(a) and j < len(b):
+        while i < len(a) and not a[i].isalnum():
+            i += 1
+        while j < len(b) and not b[j].isalnum():
+            j += 1
+        if i >= len(a) or j >= len(b):
+            break
+        if (i - pi) != (j - pj):
+            return -1 if (i - pi) < (j - pj) else 1
+        pi, pj = i, j
+        isnum = a[pi].isdigit()
+        test = str.isdigit if isnum else str.isalpha
+        while pi < len(a) and test(a[pi]):
+            pi += 1
+        while pj < len(b) and test(b[pj]):
+            pj += 1
+        seg_a, seg_b = a[i:pi], b[j:pj]
+        if not seg_a:
+            return -1
+        if not seg_b:
+            return 1 if isnum else -1
+        if isnum:
+            seg_a, seg_b = seg_a.lstrip("0"), seg_b.lstrip("0")
+            if len(seg_a) != len(seg_b):
+                return 1 if len(seg_a) > len(seg_b) else -1
+        if seg_a != seg_b:
+            return -1 if seg_a < seg_b else 1
+        i, j = pi, pj
+    if i >= len(a) and j >= len(b):
+        return 0
+    if (i >= len(a) and not (j < len(b) and b[j].isalpha())) or (i < len(a) and a[i].isalpha()):
+        return -1
+    return 1
+
+
+def _alpm_split(v: str) -> tuple[str, str, str | None]:
+    epoch, rest = "0", v
+    m = re.match(r"^(\d+):(.*)$", v)
+    if m:
+        epoch, rest = m.group(1), m.group(2)
+    if "-" in rest:
+        ver, rel = rest.rsplit("-", 1)
+        return epoch, ver, rel
+    return epoch, rest, None
+
+
+def compare_alpm(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    ea, va, ra = _alpm_split(a)
+    eb, vb, rb = _alpm_split(b)
+    r = _alpm_rpmvercmp(ea, eb) or _alpm_rpmvercmp(va, vb)
+    if r == 0 and ra is not None and rb is not None:
+        r = _alpm_rpmvercmp(ra, rb)
+    return r
+
+
+RPM_LIKE = ("rpm", "dnf", "yum", "zypper")
+
+
+def flavor_for(pkg_manager: str | None) -> str:
+    if pkg_manager == "pacman":
+        return "pacman"
+    return "rpm" if (pkg_manager or "") in RPM_LIKE else "deb"
+
+
 def compare(a: str, b: str, flavor: str = "deb") -> int:
-    return compare_rpm(a, b) if flavor in ("rpm", "dnf", "yum") else compare_deb(a, b)
+    if flavor == "pacman":
+        return compare_alpm(a, b)
+    return compare_rpm(a, b) if flavor in RPM_LIKE else compare_deb(a, b)
 
 
 def sort_versions(versions, flavor: str = "deb", reverse: bool = False) -> list[str]:

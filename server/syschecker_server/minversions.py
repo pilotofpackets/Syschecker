@@ -41,7 +41,7 @@ def violations(db: Database, host_id: str | None = None, rule_id: int | None = N
     for r in db.query(sql + "ORDER BY r.package, h.hostname", tuple(params)):
         if not os_matches(r["os_filter"], r):
             continue
-        flavor = "rpm" if r["pkg_manager"] in ("dnf", "yum") else "deb"
+        flavor = versions.flavor_for(r["pkg_manager"])
         if versions.compare(r["installed"], r["min_version"], flavor) < 0:
             result.append(r)
     return result

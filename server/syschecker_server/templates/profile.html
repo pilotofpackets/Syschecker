@@ -12,7 +12,7 @@
     <label class="field">Beschreibung<input name="description" value="{{ profile.description }}"></label>
     <label class="field">Distribution
       <select name="os_id">
-        {% for v, l in [('ubuntu', 'Ubuntu'), ('debian', 'Debian'), ('rocky', 'Rocky Linux'), ('almalinux', 'AlmaLinux'), ('rhel', 'RHEL'), ('fedora', 'Fedora')] %}
+        {% for v, l in [('ubuntu', 'Ubuntu'), ('debian', 'Debian'), ('rocky', 'Rocky Linux'), ('almalinux', 'AlmaLinux'), ('rhel', 'RHEL'), ('fedora', 'Fedora'), ('opensuse-leap', 'openSUSE Leap'), ('opensuse-tumbleweed', 'openSUSE Tumbleweed'), ('sles', 'SUSE Linux Enterprise'), ('arch', 'Arch Linux')] %}
         <option value="{{ v }}" {{ 'selected' if profile.os_id == v }}>{{ l }}</option>{% endfor %}
       </select></label>
     <label class="field">OS-Version<input name="os_version" value="{{ profile.os_version }}" placeholder="24.04, 13, 9 …"></label>
@@ -83,12 +83,14 @@
   <h2 style="margin-top:0">Provisionierungs-URLs für dieses Profil</h2>
   <dl class="facts">
     <dt>Agent auf bestehender Maschine</dt><dd><code>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ profile.name }}' | sudo sh</code></dd>
-    <dt>Installer</dt><dd><span class="badge">{{ {'autoinstall': 'Ubuntu Autoinstall', 'preseed': 'Debian Preseed', 'kickstart': 'Kickstart'}[installer] }}</span></dd>
-    {% if installer == 'autoinstall' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/nocloud/' ~ profile.name ~ '/usb/user-data' %}
+    <dt>Installer</dt><dd><span class="badge">{{ {'autoinstall': 'Ubuntu Autoinstall', 'preseed': 'Debian Preseed', 'kickstart': 'Kickstart', 'cloud-init': 'nur Cloud-Image / bestehende Maschine'}[installer] }}</span>
+      {% if installer == 'cloud-init' %}<span class="muted">USB/ISO und PXE gibt es für diese Distribution nicht – Proxmox-VM aus einem Cloud-Image oder den Einzeiler oben verwenden.</span>{% endif %}</dd>
+    {% if installer == 'cloud-init' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/cloud-init/' ~ profile.name %}
+    {% elif installer == 'autoinstall' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/nocloud/' ~ profile.name ~ '/usb/user-data' %}
     {% elif installer == 'preseed' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/preseed/' ~ profile.name ~ '/usb' %}
     {% else %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/kickstart/' ~ profile.name ~ '/usb' %}{% endif %}
     <dt>Installer-Konfiguration</dt><dd><code>{{ seed }}</code></dd>
-    <dt>iPXE</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/ipxe/{{ profile.name }}</code></dd>
+    {% if installer != 'cloud-init' %}<dt>iPXE</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/ipxe/{{ profile.name }}</code></dd>{% endif %}
     <dt>cloud-init (Proxmox/VM)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}</code></dd>
   </dl>
   <p><a href="{{ seed }}" target="_blank">Installer-Vorschau</a> ·

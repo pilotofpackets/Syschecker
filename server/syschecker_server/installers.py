@@ -18,11 +18,14 @@ import shlex
 from . import hostplan
 
 RHEL_IDS = ("rocky", "almalinux", "rhel", "centos", "ol", "fedora")
+SUSE_IDS = ("opensuse-leap", "opensuse-tumbleweed", "sles")
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 
 DEBIAN_SUITES = {"11": "bullseye", "12": "bookworm", "13": "trixie", "14": "forky"}
 
-INSTALLERS = {"ubuntu": "autoinstall", "debian": "preseed", "rhel": "kickstart"}
+# SUSE und Arch: Überwachung, bestehende Maschinen und Cloud-Images (Proxmox) – keine PXE/ISO-Installation
+INSTALLERS = {"ubuntu": "autoinstall", "debian": "preseed", "rhel": "kickstart", "suse": "cloud-init",
+              "arch": "cloud-init"}
 
 
 def family(profile: dict) -> str:
@@ -31,6 +34,10 @@ def family(profile: dict) -> str:
         return "rhel"
     if os_id == "debian":
         return "debian"
+    if os_id in SUSE_IDS:
+        return "suse"
+    if os_id == "arch":
+        return "arch"
     return "ubuntu"
 
 
@@ -57,7 +64,7 @@ def ssh_keys_for(profile: dict) -> list[str]:
 
 
 def admin_group(profile: dict) -> str:
-    return "wheel" if family(profile) == "rhel" else "sudo"
+    return "wheel" if family(profile) in ("rhel", "suse", "arch") else "sudo"
 
 
 def needs_nopasswd_sudo(profile: dict) -> bool:

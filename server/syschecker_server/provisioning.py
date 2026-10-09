@@ -205,6 +205,9 @@ def render_cloud_init(profile: dict, url: str, token: str, ca: str = "") -> str:
 
 
 def render_ipxe_boot(profile: dict, url: str, token: str, mac: str, hostname: str = "", plan: dict | None = None) -> str:
+    if installers.installer(profile) == "cloud-init":
+        return (f"#!ipxe\necho syschecker: Profil {profile['name']} ({profile.get('os_id')}) unterstützt keine "
+                "Installation per PXE - boote lokal\nsleep 5\nexit\n")
     inst = profile.get("install") or {}
     netboot = f"{url}/boot/{inst.get('netboot_path') or profile['name']}"
     args = installers.ipxe_kernel_args(profile, url, token, mac, hostname or profile["name"],
@@ -413,6 +416,9 @@ need_pkg() {{
         yum -q -y install "$@"
     elif command -v zypper >/dev/null 2>&1; then
         zypper -q -n install "$@"
+    elif command -v pacman >/dev/null 2>&1; then
+        # Arch: python3 heißt "python"; immer mit Systemupdate (-Syu), keine Teil-Updates
+        pacman -Syu --noconfirm --needed $(echo "$@" | sed 's/\\bpython3\\b/python/')
     else
         echo "Kein unterstützter Paketmanager gefunden; bitte $* manuell installieren." >&2
         exit 1

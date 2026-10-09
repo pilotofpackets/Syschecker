@@ -2,7 +2,8 @@
 """syschecker-agent – sammelt Inventar einer Linux-Maschine und meldet es an den
 syschecker-Server. Führt außerdem freigegebene Jobs (Updates, Reboot, ...) aus.
 
-Nur Python-Standardbibliothek, lauffähig ab Python 3.7 (Ubuntu 20.04+, Debian 10+, RHEL 8+).
+Nur Python-Standardbibliothek, lauffähig ab Python 3.6 (Ubuntu 20.04+, Debian 10+, RHEL/Rocky/Alma 8+,
+SLES 15, openSUSE Leap 15+ und Tumbleweed, Arch Linux).
 
 Befehle:
   syschecker-agent collect      Inventar als JSON ausgeben (nichts senden)
@@ -10,8 +11,6 @@ Befehle:
   syschecker-agent run          Einmal melden und anstehende Jobs ausführen
   syschecker-agent daemon       Dauerbetrieb (für systemd)
 """
-
-from __future__ import annotations
 
 import argparse
 import base64
@@ -31,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ElementTree
 
 AGENT_VERSION = "0.6.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
@@ -453,11 +453,262 @@ class DnfBackend(PackageBackend):
                        for p in self.installed() if p["name"] in ("kernel", "kernel-core")})
 
 
+# -- SUSE (zypper) -------------------------------------------------------------
+
+def _xml_root(text: str):
+    """zypper --xmlout: XML ab dem ersten '<' parsen (davor können Fortschrittszeilen stehen)."""
+    start = text.find("<")
+    if start < 0:
+        return None
+    try:
+        return ElementTree.fromstring(text[start:])
+    except ElementTree.ParseError:
+        return None
+
+
+def parse_zypper_updates(text: str) -> list:
+    """`zypper --xmlout list-updates`: <update kind="package" name= edition= edition-old= arch=>"""
+    root = _xml_root(text)
+    if root is None:
+        return []
+    out = []
+    for u in root.iter("update"):
+        if u.get("kind", "package") != "package" or not u.get("name"):
+            continue
+        src = u.find("source")
+        out.append({"name": u.get("name"), "current_version": u.get("edition-old", ""),
+                    "new_version": u.get("edition", ""), "arch": u.get("arch", ""),
+                    "source": src.get("alias", "") if src is not None else "", "security": False})
+    return out
+
+
+def parse_zypper_patch_dryrun(text: str) -> set:
+    """Pakete, die `zypper patch --category security --dry-run` aktualisieren würde (XML oder Text)."""
+    root = _xml_root(text)
+    names = set()
+    if root is not None:
+        for s in root.iter("solvable"):
+            if s.get("type", "package") == "package" and s.get("name"):
+                names.add(s.get("name"))
+        if names:
+            return names
+    collecting = False
+    for line in text.splitlines():
+        if re.match(r"^The following (\d+ )?(NEW )?packages? (is|are) going to be (upgraded|installed)", line):
+            collecting = True
+        elif collecting and line.startswith(" ") and line.strip():
+            names.update(line.split())
+        else:
+            collecting = False
+    return names
+
+
+def parse_zypper_table(text: str, name_col: str = "Name") -> list:
+    """Tabellen von zypper (`zypper packages --unneeded`, `zypper locks`): Spalte `name_col`."""
+    rows, header = [], None
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.split("|")]
+        if len(cells) < 2:
+            continue
+        if header is None:
+            if name_col in cells:
+                header = cells
+            continue
+        if set(line.strip()) <= set("-+"):
+            continue
+        row = dict(zip(header, cells))
+        if row.get(name_col):
+            rows.append(row[name_col])
+    return rows
+
+
+class ZypperBackend(PackageBackend):
+    name = "zypper"
+    BASE = ["zypper", "--non-interactive", "--no-color"]
+    ENV = {"ZYPP_LOCK_TIMEOUT": "120"}
+
+    def _run(self, args, timeout=3600):
+        rc, out, err = run(self.BASE + args, timeout=timeout, env=self.ENV)
+        if rc == 103:   # zypper hat sich selbst aktualisiert -> erneut ausführen
+            rc, out2, err2 = run(self.BASE + args, timeout=timeout, env=self.ENV)
+            out, err = out + out2, err + err2
+        # 100-106 sind Hinweise (Neustart empfohlen, Patches installiert …), keine Fehler
+        return (0 if 100 <= rc <= 106 else rc), out, err
+
+    def installed(self):
+        return DnfBackend.installed(self)
+
+    def upgradable(self):
+        rc, out, _ = run(self.BASE + ["--xmlout", "list-updates"], timeout=600, env=self.ENV)
+        if rc not in (0, 100, 101):
+            return []
+        updates = parse_zypper_updates(out)
+        rc, out, _ = run(self.BASE + ["--xmlout", "patch", "--category", "security", "--dry-run"],
+                         timeout=600, env=self.ENV)
+        sec = parse_zypper_patch_dryrun(out) if rc in (0, 100, 101, 102, 103) else set()
+        for u in updates:
+            u["security"] = u["name"] in sec
+        return updates
+
+    def held(self):
+        rc, out, _ = run(self.BASE + ["locks"], env=self.ENV)
+        return parse_zypper_table(out) if rc == 0 else []
+
+    def refresh(self):
+        return self._run(["--quiet", "refresh"], timeout=900)
+
+    def upgrade(self, security_only=False, packages=None):
+        if security_only:
+            return self._run(["patch", "--category", "security", "--auto-agree-with-licenses"])
+        return self._run(["update", "--auto-agree-with-licenses"] + (packages or []))
+
+    def full_upgrade(self):
+        return self._run(["dist-upgrade", "--auto-agree-with-licenses", "--no-allow-vendor-change"])
+
+    def install(self, packages):
+        return self._run(["install", "--auto-agree-with-licenses"] + packages)
+
+    def remove(self, packages):
+        return self._run(["remove"] + packages)
+
+    def autoremove(self):
+        rc, out, err = run(self.BASE + ["packages", "--unneeded"], env=self.ENV)
+        unneeded = sorted(set(parse_zypper_table(out))) if rc == 0 else []
+        if not unneeded:
+            return 0, "Keine unbenötigten Pakete.\n", ""
+        return self._run(["remove", "--clean-deps"] + unneeded)
+
+    def installed_kernels(self):
+        return sorted({"%s-%s" % (p["version"].split(":", 1)[-1], p["name"].split("kernel-", 1)[1])
+                       for p in self.installed() if p["name"] in ("kernel-default", "kernel-preempt")})
+
+
+# -- Arch Linux (pacman) -------------------------------------------------------
+
+PACMAN_DB = "/var/lib/pacman/local"
+ARCH_KERNELS = ("linux", "linux-lts", "linux-zen", "linux-hardened", "linux-rt")
+
+
+def parse_pacman_desc(text: str) -> dict:
+    """Eintrag aus /var/lib/pacman/local/<paket>/desc."""
+    out, key = {}, None
+    for line in text.splitlines():
+        if line.startswith("%") and line.endswith("%"):
+            key = line.strip("%")
+            out[key] = []
+        elif key and line:
+            out[key].append(line)
+    return {k: v[0] if len(v) == 1 else v for k, v in out.items()}
+
+
+def pacman_installed(db_dir: str = PACMAN_DB) -> list:
+    try:
+        entries = sorted(os.listdir(db_dir))
+    except OSError:
+        return []
+    pkgs = []
+    for e in entries:
+        d = parse_pacman_desc(read_file(os.path.join(db_dir, e, "desc")))
+        if not d.get("NAME") or not d.get("VERSION"):
+            continue
+        pkg = {"name": d["NAME"], "version": d["VERSION"], "arch": d.get("ARCH", ""),
+               "manual": d.get("REASON", "0") != "1"}
+        if d.get("BASE") and d["BASE"] != d["NAME"]:
+            pkg["source"] = d["BASE"]
+        if str(d.get("INSTALLDATE", "")).isdigit():
+            pkg["installtime"] = int(d["INSTALLDATE"])
+        pkgs.append(pkg)
+    # nachträglich = explizit installiert und deutlich nach dem Basissystem
+    base = [p["installtime"] for p in pkgs if p["name"] in ("filesystem", "base") and p.get("installtime")]
+    for p in pkgs:
+        p["added"] = bool(base and p["manual"] and p.get("installtime", 0) > min(base) + 3600)
+    return pkgs
+
+
+def parse_pacman_updates(text: str) -> list:
+    """`checkupdates` / `pacman -Qu`: "name alt -> neu" (ggf. "[ignoriert]")."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^(\S+)\s+(\S+)\s+->\s+(\S+)", line.strip())
+        if m:
+            out.append({"name": m.group(1), "current_version": m.group(2), "new_version": m.group(3),
+                        "arch": "", "source": "", "security": False})
+    return out
+
+
+def parse_pacman_ignored(conf: str) -> list:
+    held = []
+    for line in conf.splitlines():
+        m = re.match(r"^\s*IgnorePkg\s*=\s*(.+)$", line)
+        if m:
+            held += m.group(1).split()
+    return held
+
+
+class PacmanBackend(PackageBackend):
+    name = "pacman"
+
+    def installed(self):
+        return pacman_installed()
+
+    def upgradable(self):
+        if shutil.which("checkupdates"):          # nutzt eine Kopie der Datenbank, kein Teil-Update-Risiko
+            rc, out, _ = run(["checkupdates"], timeout=900)
+            updates = parse_pacman_updates(out) if rc in (0, 2) else []
+        else:
+            rc, out, _ = run(["pacman", "-Qu"])
+            updates = parse_pacman_updates(out) if rc in (0, 1) else []
+        if updates and shutil.which("arch-audit"):
+            rc, out, _ = run(["arch-audit", "-u", "-f", "%n"], timeout=300)
+            sec = set(out.split()) if rc in (0, 1) else set()
+            for u in updates:
+                u["security"] = u["name"] in sec
+        return updates
+
+    def held(self):
+        return parse_pacman_ignored(read_file("/etc/pacman.conf"))
+
+    def refresh(self):
+        if shutil.which("checkupdates"):
+            return 0, "Paketlisten werden von checkupdates separat geladen.\n", ""
+        return run(["pacman", "-Sy", "--noconfirm"], timeout=900)
+
+    def upgrade(self, security_only=False, packages=None):
+        # Arch kennt keine Teil-Updates: immer das ganze System aktualisieren
+        rc, out, err = run(["pacman", "-Syu", "--noconfirm"], timeout=3600)
+        if security_only:
+            out = "Hinweis: Arch unterstützt keine reinen Sicherheitsupdates – es wurde alles aktualisiert.\n" + out
+        return rc, out, err
+
+    def full_upgrade(self):
+        return run(["pacman", "-Syu", "--noconfirm"], timeout=3600)
+
+    def install(self, packages):
+        return run(["pacman", "-Syu", "--noconfirm", "--needed"] + packages, timeout=3600)
+
+    def remove(self, packages):
+        return run(["pacman", "-Rns", "--noconfirm"] + packages, timeout=3600)
+
+    def autoremove(self):
+        rc, out, _ = run(["pacman", "-Qdtq"])
+        orphans = out.split() if rc == 0 else []
+        if not orphans:
+            return 0, "Keine verwaisten Pakete.\n", ""
+        return run(["pacman", "-Rns", "--noconfirm"] + orphans, timeout=3600)
+
+    def installed_kernels(self):
+        return sorted("%s (%s)" % (p["version"], p["name"]) for p in self.installed() if p["name"] in ARCH_KERNELS)
+
+
 def detect_backend() -> PackageBackend:
     if shutil.which("dpkg-query") and shutil.which("apt-get"):
         return AptBackend()
+    if shutil.which("rpm") and shutil.which("zypper"):
+        return ZypperBackend()
     if shutil.which("rpm") and (shutil.which("dnf") or shutil.which("yum")):
         return DnfBackend()
+    if shutil.which("pacman") and os.path.isdir(PACMAN_DB):
+        return PacmanBackend()
     return PackageBackend()
 
 
@@ -551,8 +802,10 @@ def newest_boot_kernel(boot_dir: str = "/boot") -> str:
         names = os.listdir(boot_dir)
     except OSError:
         return ""
+    # nur versionierte Images (Arch: vmlinuz-linux trägt keine Version -> eigene Prüfung)
     releases = [n[len("vmlinuz-"):] for n in names
-                if n.startswith("vmlinuz-") and "rescue" not in n and not n.endswith((".old", ".bak"))]
+                if n.startswith("vmlinuz-") and n[len("vmlinuz-"):][:1].isdigit() and "rescue" not in n
+                and not n.endswith((".old", ".bak"))]
     return max(releases, key=_natural_key) if releases else ""
 
 
@@ -569,6 +822,14 @@ def reboot_required(backend: PackageBackend, running_kernel: str = "", boot_dir:
         rc, _, _ = run(["needs-restarting", "-r"])
         if rc == 1:
             reasons.append("needs-restarting -r")
+    if backend.name == "zypper":
+        rc, _, _ = run(["zypper", "--non-interactive", "needs-rebooting"])
+        if rc == 102:
+            reasons.append("zypper needs-rebooting")
+    if backend.name == "pacman" and running_kernel and os.path.isdir("/usr/lib/modules") and \
+            not os.path.isdir(os.path.join("/usr/lib/modules", running_kernel)):
+        # Arch entfernt die Module des laufenden Kernels beim Update
+        reasons.append("Kernel aktualisiert (Module für %s fehlen)" % running_kernel)
     return bool(reasons), reasons
 
 
@@ -1415,7 +1676,49 @@ def detect_net_backend() -> str:
             return "networkmanager"
     if os.path.isfile("/etc/network/interfaces") and shutil.which("ifup"):
         return "ifupdown"
+    if os.path.isdir("/etc/systemd/network") and shutil.which("networkctl") and \
+            run(["systemctl", "is-active", "systemd-networkd"], timeout=15)[0] == 0:
+        return "networkd"
     return ""
+
+
+def render_networkd(net: dict, iface: str) -> dict:
+    """systemd-networkd: .network/.netdev-Dateien (Arch Linux u. a.)."""
+    v4, v6 = net["ipv4"], net["ipv6"]
+    files = {}
+    target = iface
+    if net.get("vlan"):
+        target = "%s.%d" % (iface, net["vlan"])
+        files["60-syschecker-%s.netdev" % target] = (
+            "# von syschecker erzeugt\n[NetDev]\nName=%s\nKind=vlan\n\n[VLAN]\nId=%d\n" % (target, net["vlan"]))
+        base = ["# von syschecker erzeugt", "[Match]", "Name=%s" % iface, "", "[Network]", "VLAN=%s" % target,
+                "LinkLocalAddressing=no", "IPv6AcceptRA=no"]
+        if net.get("mtu"):
+            base += ["", "[Link]", "MTUBytes=%d" % net["mtu"]]
+        files["60-syschecker-%s.network" % iface] = "\n".join(base) + "\n"
+    dhcp = {(True, True): "yes", (True, False): "ipv4", (False, True): "ipv6"}.get(
+        (v4["mode"] == "dhcp", v6["mode"] == "dhcp"), "no")
+    lines = ["# von syschecker erzeugt", "[Match]", "Name=%s" % target, "", "[Network]", "DHCP=%s" % dhcp]
+    if v6["mode"] == "off":
+        lines += ["LinkLocalAddressing=no", "IPv6AcceptRA=no"]
+    else:
+        lines.append("IPv6AcceptRA=yes")
+    if v4["mode"] == "static":
+        lines.append("Address=%s" % v4["address"])
+        if v4.get("gateway"):
+            lines.append("Gateway=%s" % v4["gateway"])
+    if v6["mode"] == "static":
+        lines.append("Address=%s" % v6["address"])
+        if v6.get("gateway"):
+            lines.append("Gateway=%s" % v6["gateway"])
+    for d in net.get("dns") or []:
+        lines.append("DNS=%s" % d)
+    if net.get("search"):
+        lines.append("Domains=%s" % " ".join(net["search"]))
+    if net.get("mtu") and not net.get("vlan"):
+        lines += ["", "[Link]", "MTUBytes=%d" % net["mtu"]]
+    files["61-syschecker-%s.network" % target] = "\n".join(lines) + "\n"
+    return files
 
 
 def _yaml_scalar(v) -> str:
@@ -1584,6 +1887,9 @@ def _net_files(backend: str) -> list:
     if backend == "networkmanager":
         d = "/etc/NetworkManager/system-connections"
         return [os.path.join(d, f) for f in sorted(os.listdir(d))] if os.path.isdir(d) else []
+    if backend == "networkd":
+        d = "/etc/systemd/network"
+        return [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith((".network", ".netdev"))]
     return []
 
 
@@ -1616,6 +1922,9 @@ def _apply(backend: str) -> tuple:
         return result
     if backend == "ifupdown":
         return run(["systemctl", "restart", "networking"], timeout=120)
+    if backend == "networkd":
+        # Neustart statt reload: entfernt auch nicht mehr konfigurierte VLAN-Geräte zuverlässig
+        return run(["systemctl", "restart", "systemd-networkd"], timeout=120)
     return 1, "", "kein unterstütztes Netzwerk-Backend"
 
 
@@ -1647,6 +1956,14 @@ def write_net_config(backend: str, net: dict, iface: str) -> list:
         with open("/etc/network/interfaces", "w") as fh:
             fh.write(render_ifupdown(net, iface))
         written.append("/etc/network/interfaces")
+    elif backend == "networkd":
+        for path in _net_files("networkd"):
+            os.rename(path, path + ".syschecker-disabled")
+        for name, content in render_networkd(net, iface).items():
+            path = os.path.join("/etc/systemd/network", name)
+            with open(path, "w") as fh:
+                fh.write(content)
+            written.append(path)
     return written
 
 
@@ -1662,6 +1979,11 @@ def restore_net(pending: dict) -> tuple:
                 os.rename(full, full[:-len(".syschecker-disabled")])
         if os.path.exists("/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg"):
             os.unlink("/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg")
+    if backend == "networkd":
+        for path in os.listdir("/etc/systemd/network"):
+            if path.endswith(".syschecker-disabled"):
+                full = os.path.join("/etc/systemd/network", path)
+                os.rename(full, full[:-len(".syschecker-disabled")])
     for orig, backup in (pending.get("files") or {}).items():
         if os.path.exists(backup):
             shutil.copy2(backup, orig)
@@ -1687,7 +2009,10 @@ def apply_network(net: dict, cfg: dict, state: dict, backend: str = None, confir
     innerhalb von 90 s erreichbar ist. Liefert (rc, ausgabe, fehler)."""
     backend = backend or detect_net_backend()
     if not backend:
-        return 1, "", "Kein unterstütztes Netzwerk-Backend gefunden (netplan, NetworkManager, ifupdown)"
+        if run(["systemctl", "is-active", "wicked"], timeout=15)[0] == 0:
+            return 1, "", ("wicked (SLES/openSUSE Leap 15) wird nicht unterstützt – NetworkManager verwenden "
+                           "oder das Netzwerk dort manuell setzen")
+        return 1, "", "Kein unterstütztes Netzwerk-Backend gefunden (netplan, NetworkManager, ifupdown, networkd)"
     iface = net.get("interface") or default_interface()
     if not iface or not IFACE_RE.match(iface):
         return 1, "", "Netzwerkkarte konnte nicht bestimmt werden"

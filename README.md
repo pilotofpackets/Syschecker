@@ -31,6 +31,10 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 | Debian 12/13 | apt | Preseed | ✓ |
 | Rocky / AlmaLinux / RHEL 8–10 | dnf | Kickstart | ✓ |
 | Fedora | dnf | Kickstart (ungetestet) | ✓ |
+| openSUSE Leap / Tumbleweed, SLES 15 | zypper (Sicherheitsupdates über Patches) | – | ✓ |
+| Arch Linux | pacman (Sicherheit über `arch-audit`, falls installiert) | – | ✓ |
+
+Der Agent läuft ab Python 3.6 (auch auf SLES 15 und Rocky/Alma 8 mit dem System-Python). Netzwerk per Bauplan: netplan, NetworkManager, ifupdown und systemd-networkd; *wicked* (SLES/Leap 15 Standard) wird nicht verändert.
 
 ```
 ┌──────────────┐  HTTPS: Inventar alle 5 min,       ┌───────────────────────────┐
