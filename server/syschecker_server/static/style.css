@@ -17,8 +17,16 @@ a:hover { text-decoration: underline; }
 header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 0 16px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 header .brand { font-weight: 700; font-size: 16px; padding: 12px 0; color: var(--text); }
 header nav { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
-header nav a { padding: 14px 10px; color: var(--muted); border-bottom: 2px solid transparent; }
-header nav a.active, header nav a:hover { color: var(--text); border-bottom-color: var(--accent); text-decoration: none; }
+header nav > a, header nav summary { padding: 14px 10px; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: block; }
+header nav > a.active, header nav > a:hover, header nav summary.active, header nav summary:hover, header nav details[open] > summary { color: var(--text); border-bottom-color: var(--accent); text-decoration: none; }
+header nav summary { list-style: none; user-select: none; }
+header nav summary::-webkit-details-marker { display: none; }
+header nav summary::after { content: "▾"; font-size: 10px; margin-left: 4px; opacity: .7; }
+header nav details { position: relative; }
+header nav .menu-items { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 210px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.15); padding: 4px 0; display: flex; flex-direction: column; }
+header nav .menu-items a { padding: 7px 14px; color: var(--text); white-space: nowrap; }
+header nav .menu-items a:hover { background: var(--code-bg); text-decoration: none; }
+header nav .menu-items a.active { color: var(--accent); font-weight: 600; }
 header form { margin: 0; }
 main { max-width: 1400px; margin: 0 auto; padding: 20px 16px 48px; }
 h1 { font-size: 22px; margin: 0 0 16px; }
@@ -67,7 +75,7 @@ dl.facts dt { color: var(--muted); } dl.facts dd { margin: 0; word-break: break-
 .status-dot.online { background: var(--ok); } .status-dot.offline { background: var(--crit); } .status-dot.new { background: var(--warn); }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 details summary { cursor: pointer; color: var(--accent); }
-@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } header nav a { padding: 8px 6px; } }
+@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } header nav > a, header nav summary { padding: 8px 6px; } }
 
 /* Dashboard: Balkenlisten (eine Farbe, Länge = Anzahl) und Status-Leiste */
 .bars { display: flex; flex-direction: column; gap: 6px; }
@@ -83,8 +91,10 @@ details summary { cursor: pointer; color: var(--accent); }
 .legend { display: flex; gap: 18px; margin-top: 8px; font-size: 13px; flex-wrap: wrap; }
 @media (max-width: 640px) {
   header { gap: 8px; padding-bottom: 8px; }
-  header nav { flex-wrap: nowrap; overflow-x: auto; width: 100%; order: 3; -webkit-overflow-scrolling: touch; }
-  header nav a { white-space: nowrap; }
+  header nav { width: 100%; order: 3; }
+  header nav > a, header nav summary { white-space: nowrap; }
+  header nav details { position: static; }
+  header nav .menu-items { position: fixed; top: auto; left: 8px; right: 8px; min-width: 0; }
   header form input[type=search] { width: 150px !important; }
   .bar-row { grid-template-columns: minmax(90px, 40%) 1fr 36px; }
 }

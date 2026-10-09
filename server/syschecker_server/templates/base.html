@@ -11,29 +11,38 @@
 <header>
   <a class="brand" href="/">syschecker</a>
   {% set path = request.url.path %}
+  {# Menü in Gruppen: (Titel, Mindestrolle, [(Text, Pfad, Mindestrolle)]) #}
+  {% set nav_groups = [
+    ("Hosts", "viewer", [("Alle Hosts", "/", "viewer"), ("Neuer Host", "/plans", "operator"),
+                         ("Provisionierung", "/provisioning", "operator"), ("Profile", "/profiles", "viewer"),
+                         ("Abweichungen", "/drift", "viewer"), ("Netzwerk", "/network", "viewer")]),
+    ("Software", "viewer", [("Software", "/software", "viewer"), ("Pakete", "/packages", "viewer"),
+                            ("Container", "/containers", "viewer"), ("Kernel", "/kernels", "viewer"),
+                            ("Cronjobs", "/cron", "viewer")]),
+    ("Sicherheit", "viewer", [("Sicherheitslücken", "/vulns", "viewer"), ("Mindestversionen", "/min-versions", "viewer"),
+                              ("Konten", "/accounts", "viewer")]),
+    ("Aufgaben", "viewer", [("Jobs", "/jobs", "viewer"), ("Zeitpläne & Wartungsfenster", "/schedules", "viewer")]),
+    ("Proxmox", "viewer", [("VMs", "/vms", "viewer"), ("VM-Vorlagen", "/vm-templates", "operator"),
+                           ("Umgebungen", "/settings/proxmox", "admin")]),
+    ("Verwaltung", "admin", [("Benutzer", "/users", "admin"), ("Benachrichtigungen", "/settings", "admin"),
+                             ("Backup", "/settings/backup", "admin")]),
+  ] %}
+  {% macro is_active(href) -%}
+    {{- 'active' if (href == '/' and (path == '/' or path.startswith('/hosts'))) or (href == '/settings' and path == '/settings')
+        or (href not in ('/', '/settings') and path.startswith(href)) -}}
+  {%- endmacro %}
   <nav>
-    <a href="/dashboard" class="{{ 'active' if path.startswith('/dashboard') }}">Dashboard</a>
-    <a href="/" class="{{ 'active' if path == '/' or path.startswith('/hosts') }}">Hosts</a>
-    <a href="/vms" class="{{ 'active' if path.startswith('/vms') }}">VMs</a>
-    <a href="/software" class="{{ 'active' if path.startswith('/software') }}">Software</a>
-    <a href="/packages" class="{{ 'active' if path.startswith('/packages') }}">Pakete</a>
-    <a href="/containers" class="{{ 'active' if path.startswith('/containers') }}">Container</a>
-    <a href="/accounts" class="{{ 'active' if path.startswith('/accounts') }}">Konten</a>
-    <a href="/network" class="{{ 'active' if path.startswith('/network') }}">Netzwerk</a>
-    <a href="/kernels" class="{{ 'active' if path.startswith('/kernels') }}">Kernel</a>
-    <a href="/vulns" class="{{ 'active' if path.startswith('/vulns') }}">Sicherheitslücken</a>
-    <a href="/min-versions" class="{{ 'active' if path.startswith('/min-versions') }}">Mindestversionen</a>
-    <a href="/drift" class="{{ 'active' if path.startswith('/drift') }}">Abweichungen</a>
-    <a href="/cron" class="{{ 'active' if path.startswith('/cron') }}">Cronjobs</a>
-    <a href="/jobs" class="{{ 'active' if path.startswith('/jobs') }}">Jobs</a>
-    <a href="/schedules" class="{{ 'active' if path.startswith('/schedules') }}">Zeitpläne</a>
-    <a href="/profiles" class="{{ 'active' if path.startswith('/profiles') }}">Profile</a>
-    {% if can('operator') %}<a href="/plans" class="{{ 'active' if path.startswith('/plans') }}">Neuer Host</a>
-    <a href="/provisioning" class="{{ 'active' if path.startswith('/provisioning') }}">Provisionierung</a>{% endif %}
-    {% if can('admin') %}<a href="/users" class="{{ 'active' if path.startswith('/users') }}">Benutzer</a>
-    <a href="/settings" class="{{ 'active' if path == '/settings' }}">Benachrichtigungen</a>
-    <a href="/settings/proxmox" class="{{ 'active' if path.startswith('/settings/proxmox') }}">Proxmox</a>
-    <a href="/settings/backup" class="{{ 'active' if path.startswith('/settings/backup') }}">Backup</a>{% endif %}
+    <a href="/dashboard" class="{{ is_active('/dashboard') }}">Dashboard</a>
+    {% for title, role, items in nav_groups if can(role) %}
+    <details class="menu">
+      {% set nav_ns = namespace(active=false) %}
+      {% for text, href, r in items if can(r) and is_active(href) %}{% set nav_ns.active = true %}{% endfor %}
+      <summary class="{{ 'active' if nav_ns.active }}">{{ title }}</summary>
+      <div class="menu-items">
+        {% for text, href, r in items if can(r) %}<a href="{{ href }}" class="{{ is_active(href) }}">{{ text }}</a>{% endfor %}
+      </div>
+    </details>
+    {% endfor %}
   </nav>
   <form method="get" action="/search" style="margin:0"><input type="search" name="q" placeholder="Suche: Host, IP, MAC, Paket, Konto …" style="width:220px" value="{{ request.query_params.get('q', '') if path == '/search' else '' }}"></form>
   <a href="/account" class="muted" style="font-size:13px">{{ user.username }} · {{ ROLES[user.role] }}</a>
@@ -46,5 +55,10 @@
   {% block content %}{% endblock %}
   <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }} · <a href="/api/docs">API</a></p>
 </main>
+<script>
+// Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
+document.addEventListener("click", e => document.querySelectorAll("details.menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => d.open = false); });
+</script>
 </body>
 </html>
