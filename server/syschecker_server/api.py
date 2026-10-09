@@ -64,6 +64,8 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
             clean["network"] = normalize_network(params.get("network"))
         except PlanError as e:
             raise ValueError(str(e))
+    if jtype == "autoupdate_set":
+        clean["enabled"] = bool(params.get("enabled")) and str(params.get("enabled")).lower() not in ("0", "false", "no")
     if jtype == "cron_set":
         action = params.get("action")
         if action not in ("disable", "enable", "schedule", "command"):
@@ -383,6 +385,10 @@ def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("oper
         params = validate_job(req.type, req.params)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    from .scheduling import update_lock_reason
+    reason = update_lock_reason(db.get_host(host_id), req.type)
+    if reason:
+        raise HTTPException(status_code=409, detail=f"Paketänderungen gesperrt: {reason}")
     return {"job_id": db.create_job(host_id, req.type, params, created_by=user, immediate=req.immediate)}
 
 
@@ -408,8 +414,11 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
             raise ValueError("host_ids oder target angeben")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    from .scheduling import update_lock_reason
+    skipped = [h["hostname"] for h in hosts if update_lock_reason(h, req.type)]
+    hosts = [h for h in hosts if not update_lock_reason(h, req.type)]
     ids = [db.create_job(h["id"], req.type, params, created_by=user, immediate=req.immediate) for h in hosts]
-    return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts]}
+    return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts], "skipped_locked": skipped}
 
 
 @router.get("/jobs", tags=["admin"], dependencies=admin)

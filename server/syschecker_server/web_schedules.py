@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from . import scheduling
@@ -37,7 +37,13 @@ def schedules(request: Request, user: str = Depends(require_web_user), db: Datab
         w["open"] = bool(w["enabled"]) and scheduling.window_open(w, local)
         nxt = scheduling.window_next(w, local)
         w["next"] = f"{scheduling.WEEKDAYS[nxt.weekday()]} {nxt:%d.%m. %H:%M}" if nxt else "–"
+    hosts = db.list_hosts()
+    auto = {"on": [h for h in hosts if h.get("autoupdate_enabled") == 1],
+            "off": [h for h in hosts if h.get("autoupdate_enabled") == 0],
+            "unknown": [h for h in hosts if h.get("autoupdate_enabled") is None]}
     return render(request, "schedules.html", schedules=rows, windows=wins, profiles=db.list_profiles(),
+                  locked=scheduling.updates_locked_globally(db), auto=auto,
+                  host_locks=[h for h in hosts if h.get("update_lock")], SERVER_ACTIONS=scheduling.SERVER_ACTIONS,
                   targets=scheduling.TARGETS, weekdays=scheduling.WEEKDAYS, gateable=scheduling.GATEABLE,
                   tz=str(tz.key), now_local=f"{local:%d.%m.%Y %H:%M}", JOB_TYPES=JOB_TYPES)
 
@@ -66,8 +72,8 @@ def schedule_action(sid: int, action: str, request: Request, user: str = Depends
         db.execute("UPDATE schedules SET enabled = 1 - enabled WHERE id = ?", (sid,))
         msg = "Zeitplan " + ("pausiert" if s["enabled"] else "aktiviert")
     elif action == "run":
-        n = scheduling.run_schedule(db, s, settings)
-        msg = f"„{s['name']}“ ausgeführt: {n} Job(s)"
+        scheduling.run_schedule(db, s, settings, notifier=request.app.state.notifier)
+        msg = f"„{s['name']}“ ausgeführt: " + db.one("SELECT last_result FROM schedules WHERE id = ?", (sid,))["last_result"]
     elif action == "delete":
         db.execute("DELETE FROM schedules WHERE id = ?", (sid,))
         msg = "Zeitplan gelöscht"
@@ -117,3 +123,22 @@ async def set_timezone(request: Request, user: str = Depends(web_role("admin")),
     db.set_setting("timezone", name)
     db.audit(user, "timezone", name)
     return redirect("/schedules", msg=f"Zeitzone: {name}")
+
+
+@router.post("/updates/lock")
+def updates_lock(lock: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    db.set_setting("updates_locked", "1" if lock else "0")
+    db.audit(user, "updates.lock" if lock else "updates.unlock", "global")
+    return redirect("/schedules", msg="Automatische Updates gesperrt – Zeitpläne mit Paketänderungen werden übersprungen"
+                    if lock else "Automatische Updates wieder erlaubt")
+
+
+@router.post("/updates/os-autoupdate")
+def os_autoupdate_all(enabled: str = Form(""), user: str = Depends(web_role("operator")),
+                      db: Database = Depends(get_db)):
+    want = 1 if enabled else 0
+    hosts = [h for h in db.list_hosts() if h.get("pkg_manager") in ("apt", "dnf") and h.get("autoupdate_enabled") != want]
+    for h in hosts:
+        db.create_job(h["id"], "autoupdate_set", {"enabled": bool(want)}, created_by=user, immediate=True)
+    db.audit(user, "updates.os_autoupdate", f"{'an' if want else 'aus'} auf {len(hosts)} Host(s)")
+    return redirect("/jobs", msg=f"Automatische OS-Updates werden auf {len(hosts)} Host(s) {'ein' if want else 'aus'}geschaltet")

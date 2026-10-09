@@ -890,6 +890,7 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "net": net,
         "services": get_services(),
         "cron": get_cron(),
+        "autoupdate": get_autoupdate(backend),
         "cron_command_edit": str(config.get("allow_cron_command_edit", "false")).lower() in ("1", "true", "yes"),
         "users": get_users(),
         "failed_units": get_failed_units(),
@@ -2307,6 +2308,68 @@ def docker_job(jtype: str, params: dict, config: dict) -> tuple:
 
 
 # --------------------------------------------------------------------------
+# Automatische Updates des Betriebssystems (unattended-upgrades, dnf-automatic)
+# --------------------------------------------------------------------------
+
+APT_AUTO_FILE = "/etc/apt/apt.conf.d/52syschecker-auto-upgrades"
+DNF_TIMERS = ("dnf-automatic.timer", "dnf-automatic-install.timer", "dnf5-automatic.timer")
+
+
+def get_autoupdate(backend: PackageBackend) -> dict:
+    """{"tool": "unattended-upgrades"|"dnf-automatic"|"", "enabled": bool|None, "detail": str}"""
+    if backend.name == "apt":
+        if not os.path.exists("/usr/bin/unattended-upgrade"):
+            return {"tool": "", "enabled": False, "detail": "unattended-upgrades nicht installiert"}
+        rc, out, _ = run(["apt-config", "dump", "APT::Periodic::Unattended-Upgrade"], timeout=30)
+        m = re.search(r'APT::Periodic::Unattended-Upgrade\s+"(\d+)"', out)
+        enabled = bool(m and m.group(1) != "0")
+        return {"tool": "unattended-upgrades", "enabled": enabled,
+                "detail": "APT::Periodic::Unattended-Upgrade = %s" % (m.group(1) if m else "nicht gesetzt")}
+    if backend.name == "dnf":
+        units = [t for t in DNF_TIMERS if run(["systemctl", "cat", t], timeout=15)[0] == 0]
+        if not units:
+            return {"tool": "", "enabled": False, "detail": "dnf-automatic nicht installiert"}
+        active = [t for t in units if run(["systemctl", "is-enabled", t], timeout=15)[1].strip() == "enabled"]
+        apply_conf = re.search(r"^\s*apply_updates\s*=\s*(\S+)", read_file("/etc/dnf/automatic.conf"), re.M)
+        installs = "dnf-automatic-install.timer" in active or (apply_conf and apply_conf.group(1).lower() in
+                                                                ("yes", "true", "1"))
+        return {"tool": "dnf-automatic", "enabled": bool(active) and bool(installs),
+                "detail": ("aktiv: %s" % ", ".join(active)) if active else "Timer deaktiviert"}
+    return {"tool": "", "enabled": None, "detail": "keine bekannte automatische Aktualisierung"}
+
+
+def autoupdate_set(params: dict, backend: PackageBackend) -> tuple:
+    enabled = bool(params.get("enabled"))
+    if backend.name == "apt":
+        if not os.path.exists("/usr/bin/unattended-upgrade"):
+            if not enabled:
+                return 0, "unattended-upgrades ist nicht installiert – nichts zu tun\n", ""
+            rc, out, err = backend.install(["unattended-upgrades"])
+            if rc != 0:
+                return rc, out, err
+        # eigene Datei mit höherer Nummer überstimmt 20auto-upgrades, ohne Paketdateien zu ändern
+        with open(APT_AUTO_FILE, "w") as fh:
+            fh.write("// von syschecker gesetzt\nAPT::Periodic::Update-Package-Lists \"1\";\n"
+                     "APT::Periodic::Unattended-Upgrade \"%d\";\n" % (1 if enabled else 0))
+        return 0, "unattended-upgrades %s (%s)\n" % ("eingeschaltet" if enabled else "ausgeschaltet",
+                                                     APT_AUTO_FILE), ""
+    if backend.name == "dnf":
+        if enabled:
+            if run(["systemctl", "cat", "dnf-automatic-install.timer"], timeout=15)[0] != 0:
+                rc, out, err = backend.install(["dnf-automatic"])
+                if rc != 0:
+                    return rc, out, err
+            return run(["systemctl", "enable", "--now", "dnf-automatic-install.timer"], timeout=60)
+        out = []
+        for t in DNF_TIMERS:
+            if run(["systemctl", "cat", t], timeout=15)[0] == 0:
+                run(["systemctl", "disable", "--now", t], timeout=60)
+                out.append(t)
+        return 0, "deaktiviert: %s\n" % (", ".join(out) or "nichts (nicht installiert)"), ""
+    raise RuntimeError("Für %s wird das Ein-/Ausschalten automatischer Updates nicht unterstützt" % backend.name)
+
+
+# --------------------------------------------------------------------------
 # Cronjobs und systemd-Timer
 # --------------------------------------------------------------------------
 
@@ -2876,6 +2939,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = apply_network(params.get("network") or {}, config or {}, state or {})
         elif jtype in DOCKER_JOBS:
             rc, out, err = docker_job(jtype, params, config or {})
+        elif jtype == "autoupdate_set":
+            rc, out, err = autoupdate_set(params, backend)
         elif jtype == "cron_set":
             rc, out, err = cron_set(params, config or {})
         elif jtype == "agent_update":

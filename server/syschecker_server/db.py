@@ -461,8 +461,12 @@ JOB_TYPES = {
     "network_apply": "Netzwerk anwenden (mit Rückabwicklung)",
     "agent_update": "Agent aktualisieren (signiert)",
     "cron_set": "Cronjob ändern",
+    "autoupdate_set": "Automatische OS-Updates ein/aus",
 }
 
+
+# Jobs, die Pakete verändern – betroffen von der Update-Sperre
+UPDATE_JOB_TYPES = ("upgrade", "full_upgrade", "install", "remove", "autoremove")
 
 ROLES = {"viewer": "Betrachter", "operator": "Operator", "admin": "Admin"}
 ROLE_LEVEL = {"viewer": 1, "operator": 2, "admin": 3}
@@ -564,6 +568,11 @@ class Database:
         ("packages", "source", "TEXT"),            # Quellpaket, falls abweichend vom Paketnamen
         ("hosts", "vuln_count", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "cron_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "autoupdate_tool", "TEXT"),
+        ("hosts", "autoupdate_enabled", "INTEGER"),          # NULL = unbekannt
+        ("hosts", "autoupdate_detail", "TEXT"),
+        ("hosts", "update_lock", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "update_lock_reason", "TEXT"),
         ("hosts", "cron_edit", "INTEGER NOT NULL DEFAULT 0"),   # Agent erlaubt das Ändern von Cron-Befehlen
         ("packages", "source_version", "TEXT"),
         ("users", "locked_until", "INTEGER"),
@@ -693,6 +702,7 @@ class Database:
                           "update_count, security_count, container_count, container_problems, container_updates, "
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
                           "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
+                          "update_lock, update_lock_reason, autoupdate_tool, autoupdate_enabled, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
@@ -781,6 +791,12 @@ class Database:
             c.execute("UPDATE hosts SET added_count = ? WHERE id = ?",
                       (sum(1 for f in pkg_flags.values() if f[1]), host_id))
             self._store_inventory(c, host_id, report, ts, prev["last_report"] is not None, changes)
+            au = report.get("autoupdate") if isinstance(report.get("autoupdate"), dict) else None
+            if au is not None:
+                c.execute("UPDATE hosts SET autoupdate_tool = ?, autoupdate_enabled = ?, autoupdate_detail = ? "
+                          "WHERE id = ?", (str(au.get("tool") or "")[:40],
+                                           None if au.get("enabled") is None else (1 if au.get("enabled") else 0),
+                                           str(au.get("detail") or "")[:200], host_id))
             c.execute("DELETE FROM updates WHERE host_id = ?", (host_id,))
             c.executemany(
                 "INSERT OR REPLACE INTO updates(host_id, name, arch, current_version, new_version, source, security) "

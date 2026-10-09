@@ -3,7 +3,7 @@
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
 <div class="toolbar">
-  <h1 style="margin:0">{{ host.hostname }} <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
+  <h1 style="margin:0">{{ host.hostname }}{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %} <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
   {% for r in host.offline_reasons %}<div class="flash error" style="width:100%">{{ r }}</div>{% endfor %}
   <div>{% if can('operator') %}
     <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
@@ -90,6 +90,21 @@
   {% endif %}
 
 {% elif tab == 'updates' %}
+  <div class="panel">
+    <h2 style="margin-top:0">Update-Steuerung</h2>
+    <dl class="facts">
+      <dt>syschecker-Sperre</dt><dd>{% if host.update_lock %}<span class="badge crit">gesperrt</span> {{ host.update_lock_reason or '' }} – keine Paketänderungen, auch nicht manuell oder per Zeitplan
+        {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/update-lock"><button class="small secondary" type="submit">entsperren</button></form>{% endif %}
+        {% else %}<span class="badge ok">frei</span>
+        {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/update-lock" onsubmit="return confirm('Paketänderungen auf diesem Host sperren?')"><input type="hidden" name="lock" value="1"><input name="reason" placeholder="Grund, z. B. Produktivsystem – nur nach Freigabe" style="width:300px"> <button class="small secondary" type="submit">sperren</button></form>{% endif %}{% endif %}</dd>
+      <dt>Automatische OS-Updates</dt><dd>{% if host.autoupdate_enabled is none %}<span class="muted">unbekannt (ab Agent 0.7.0)</span>
+        {% elif host.autoupdate_enabled %}<span class="badge warn">an</span> {{ host.autoupdate_tool }} <span class="muted">{{ host.autoupdate_detail }}</span>
+        {% else %}<span class="badge">aus</span> <span class="muted">{{ host.autoupdate_tool or '' }} {{ host.autoupdate_detail or '' }}</span>{% endif %}
+        {% if can('operator') and host.pkg_manager in ('apt', 'dnf') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" onsubmit="return confirm('Automatische Updates des Betriebssystems {{ 'aus' if host.autoupdate_enabled else 'ein' }}schalten?')">
+          <input type="hidden" name="type" value="autoupdate_set"><input type="hidden" name="back" value="updates">{% if not host.autoupdate_enabled %}<input type="hidden" name="enabled" value="1">{% endif %}
+          <button class="small secondary" type="submit">{{ 'ausschalten' if host.autoupdate_enabled else 'einschalten' }}</button></form>{% endif %}</dd>
+    </dl>
+  </div>
   <div class="panel">
     {% if updates %}
     {% if can('operator') %}<form method="post" action="/hosts/{{ host.id }}/jobs" class="form-row">

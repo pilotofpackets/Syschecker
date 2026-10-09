@@ -122,6 +122,13 @@ Menü **Zeitpläne**:
 
 Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 
+**Update-Steuerung** (gleiche Seite):
+
+- **Update-Bericht senden**: Aktion für Zeitpläne – schickt per E-Mail/Slack, welche Hosts veraltete Pakete und Sicherheitsupdates haben (optional auch, wenn alles aktuell ist). Typisch: nachts „Paketquellen aktualisieren“, morgens „Update-Bericht senden“, installiert wird nach eigenem Zeitplan oder von Hand.
+- **Automatische Updates komplett sperren** (Admin): Zeitpläne, die Pakete ändern, werden übersprungen; Bericht und Paketquellen laufen weiter.
+- **Sperre je Host** (Host → Updates): keinerlei Paketänderungen, auch nicht manuell, per Massenaktion, API oder Zeitplan – bereits angelegte Jobs werden zurückgehalten.
+- **Automatische OS-Updates** (unattended-upgrades, dnf-automatic): Status je Host, ein-/ausschalten pro Host oder überall.
+
 ## Freigabe neuer Hosts
 
 Unter **Provisionierung → Freigabe neuer Hosts einschalten** (Admin): Hosts, die sich mit dem globalen Registrierungs-Token anmelden, erscheinen zunächst nur oben auf der Hosts-Seite unter „warten auf Freigabe“ – mit Hostname, IP, MAC, System und Absender-IP. Bis zur Freigabe speichert der Server kein Inventar und liefert keine Jobs aus. Meldet sich ein **bekannter** Host neu an (gleiche Machine-ID, z. B. nach Neuinstallation), muss das ebenfalls bestätigt werden. Bauplan- und Einmal-Tokens gelten als freigegeben, weil sie bewusst erzeugt wurden.

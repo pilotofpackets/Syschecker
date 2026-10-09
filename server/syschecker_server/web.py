@@ -250,10 +250,14 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
         hosts = select_hosts(db, target, profile or None, signing.agent_release(request.app.state.settings))
     except ValueError as e:
         return redirect("/", err=str(e))
+    from .scheduling import update_lock_reason
+    locked = [h for h in hosts if update_lock_reason(h, type)]
+    hosts = [h for h in hosts if not update_lock_reason(h, type)]
     for h in hosts:
         db.create_job(h["id"], type, params, created_by=user, immediate=bool(immediate))
     db.audit(user, "job.bulk", f"{type} auf {len(hosts)} Host(s), Auswahl {target}")
-    return redirect("/jobs", msg=f"{len(hosts)} Job(s) angelegt: {JOB_TYPES[type]}")
+    return redirect("/jobs", msg=f"{len(hosts)} Job(s) angelegt: {JOB_TYPES[type]}"
+                    + (f" – {len(locked)} gesperrte(r) Host(s) ausgelassen" if locked else ""))
 
 
 # --------------------------------------------------------------------------
@@ -313,19 +317,34 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 @router.post("/hosts/{host_id}/jobs")
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), security_only: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
-                    back: str = Form("jobs"), immediate: str = Form(""), user: str = Depends(web_role("operator")),
+                    back: str = Form("jobs"), immediate: str = Form(""), enabled: str = Form(""),
+                    user: str = Depends(web_role("operator")),
                     db: Database = Depends(get_db)):
     _host(db, host_id)
-    tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns") else "jobs"
+    tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron") else "jobs"
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only),
                                      "delay_minutes": delay_minutes, "container": container,
-                                     "project": project or container})
+                                     "project": project or container, "enabled": enabled})
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=str(e))
+    from .scheduling import update_lock_reason
+    reason = update_lock_reason(db.get_host(host_id), type)
+    if reason:
+        return redirect(f"/hosts/{host_id}?tab={tab}", err=f"Paketänderungen gesperrt: {reason}")
     job_id = db.create_job(host_id, type, params, created_by=user, immediate=bool(immediate))
     db.audit(user, "job.create", f"#{job_id} {type} auf {host_id}{' (sofort)' if immediate else ''}")
     return redirect(f"/hosts/{host_id}?tab={tab}", msg=f"Job angelegt: {JOB_TYPES[type]}")
+
+
+@router.post("/hosts/{host_id}/update-lock")
+def host_update_lock(host_id: str, lock: str = Form(""), reason: str = Form(""),
+                     user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    host = _host(db, host_id)
+    db.execute("UPDATE hosts SET update_lock = ?, update_lock_reason = ? WHERE id = ?",
+               (1 if lock else 0, reason.strip()[:200] or None, host_id))
+    db.audit(user, "host.update_lock" if lock else "host.update_unlock", f"{host['hostname']} {reason.strip()[:200]}")
+    return redirect(f"/hosts/{host_id}?tab=updates", msg="Paketänderungen gesperrt" if lock else "Sperre aufgehoben")
 
 
 @router.post("/hosts/{host_id}/meta")

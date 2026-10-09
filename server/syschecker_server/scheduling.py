@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .db import JOB_TYPES, Database
+from .db import JOB_TYPES, UPDATE_JOB_TYPES, Database
 
 log = logging.getLogger("syschecker.scheduler")
 
@@ -29,6 +29,24 @@ GATEABLE = ("reboot", "upgrade", "full_upgrade", "install", "remove", "autoremov
 TARGETS = {"all": "alle Hosts", "security": "mit Sicherheitsupdates", "updates": "mit Updates",
            "reboot": "mit ausstehendem Neustart", "profile": "mit Profil", "agent_outdated": "mit veraltetem Agent"}
 CATCH_UP = 6 * 3600   # verpasste Termine (Server war aus) werden bis zu 6 h nachgeholt
+# Aktionen, die der Server selbst ausführt (kein Job auf den Hosts)
+SERVER_ACTIONS = {"update_report": "Update-Bericht senden (E-Mail/Slack)"}
+
+
+# --------------------------------------------------------------------------
+# Update-Sperre
+# --------------------------------------------------------------------------
+
+def updates_locked_globally(db: Database) -> bool:
+    """Automatische (zeitgesteuerte) Paketänderungen sind global gesperrt."""
+    return db.get_setting("updates_locked") == "1"
+
+
+def update_lock_reason(host: dict, jtype: str) -> str | None:
+    """Sperre eines Hosts für Paketänderungen (gilt auch für manuell angelegte Jobs)."""
+    if jtype in UPDATE_JOB_TYPES and host.get("update_lock"):
+        return host.get("update_lock_reason") or "Updates für diesen Host gesperrt"
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -123,6 +141,8 @@ def hold(db: Database, host: dict, jtype: str, now: float | None = None) -> date
 def deliver_filter(db: Database, host: dict, now: float | None = None):
     """Für Database.claim_jobs: hält Jobs außerhalb ihres Wartungsfensters zurück."""
     def deliver(job: dict) -> bool:
+        if update_lock_reason(host, job["type"]):
+            return False                      # Sperre gilt auch für "sofort"
         return bool(job.get("immediate")) or hold(db, host, job["type"], now) is None
     return deliver
 
@@ -131,12 +151,18 @@ def annotate_jobs(db: Database, jobs: list[dict]) -> list[dict]:
     """Wartende Jobs mit dem Beginn ihres Wartungsfensters versehen (für die Anzeige)."""
     hosts: dict = {}
     for j in jobs:
-        if j.get("status") != "pending" or j.get("immediate"):
+        if j.get("status") != "pending":
             continue
         host = hosts.setdefault(j["host_id"], db.get_host(j["host_id"]) or {})
+        reason = update_lock_reason(host, j["type"])
+        if reason:
+            j["held_until"] = f"Host gesperrt: {reason}"
+            continue
+        if j.get("immediate"):
+            continue
         when = hold(db, host, j["type"])
         if when:
-            j["held_until"] = f"{WEEKDAYS[when.weekday()]} {when:%d.%m. %H:%M}"
+            j["held_until"] = f"Wartungsfenster {WEEKDAYS[when.weekday()]} {when:%d.%m. %H:%M}"
     return jobs
 
 
@@ -164,33 +190,73 @@ def due(sched: dict, db: Database, now: float) -> datetime | None:
     return last
 
 
-def run_schedule(db: Database, sched: dict, settings, now: float | None = None) -> int:
+def update_report(db: Database, hosts: list[dict], always: bool = False) -> tuple[str, str] | None:
+    """Bericht über veraltete Pakete: (Titel, Text) oder None, wenn nichts zu berichten ist."""
+    rows = []
+    for h in sorted(hosts, key=lambda x: (-(x.get("security_count") or 0), -(x.get("update_count") or 0))):
+        if not h.get("update_count"):
+            continue
+        sec = [r["name"] for r in db.query("SELECT name FROM updates WHERE host_id = ? AND security = 1 ORDER BY name",
+                                           (h["id"],))]
+        line = f"{h['hostname']}: {h['update_count']} Update(s), davon {len(sec)} Sicherheit"
+        if sec:
+            line += " (" + ", ".join(sec[:8]) + (" …" if len(sec) > 8 else "") + ")"
+        if h.get("update_lock"):
+            line += " [Updates gesperrt]"
+        rows.append(line)
+    if not rows and not always:
+        return None
+    sec_hosts = sum(1 for h in hosts if h.get("security_count"))
+    title = (f"Update-Bericht: {len(rows)} von {len(hosts)} Host(s) mit Updates, {sec_hosts} mit Sicherheitsupdates"
+             if rows else f"Update-Bericht: alle {len(hosts)} Host(s) aktuell")
+    return title, "\n    ".join(rows[:100]) + ("\n    …" if len(rows) > 100 else "")
+
+
+def run_schedule(db: Database, sched: dict, settings, now: float | None = None, notifier=None) -> int:
     from . import signing
     from .api import select_hosts, validate_job
     now = now or time.time()
+    jtype = sched["job_type"]
+    raw = json.loads(sched["params_json"] or "{}")
     try:
-        params = validate_job(sched["job_type"], json.loads(sched["params_json"] or "{}"))
+        params = raw if jtype in SERVER_ACTIONS else validate_job(jtype, raw)
         release = signing.agent_release(settings) if sched["target"] == "agent_outdated" else None
         hosts = select_hosts(db, sched["target"], sched["profile"] or None, release)
     except ValueError as e:
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), f"Fehler: {e}",
                                                                                       sched["id"]))
         return 0
+    if jtype == "update_report":
+        report = update_report(db, hosts, bool(params.get("always")))
+        if report is None:
+            result = "nichts zu berichten – alle Hosts aktuell"
+        elif notifier is None or not notifier.emit("update_report", *report):
+            result = "Bericht nicht versendet – Benachrichtigungen (E-Mail/Slack) nicht eingerichtet oder abgeschaltet"
+        else:
+            result = "Bericht versendet: " + report[0]
+        db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
+        return 0
+    if jtype in UPDATE_JOB_TYPES and updates_locked_globally(db):
+        db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?",
+                   (int(now), "übersprungen – automatische Updates sind global gesperrt", sched["id"]))
+        return 0
+    skipped = [h for h in hosts if update_lock_reason(h, jtype)]
+    hosts = [h for h in hosts if not update_lock_reason(h, jtype)]
     for h in hosts:
-        db.create_job(h["id"], sched["job_type"], params, created_by=f"Zeitplan: {sched['name']}")
-    result = f"{len(hosts)} Job(s) angelegt"
+        db.create_job(h["id"], jtype, params, created_by=f"Zeitplan: {sched['name']}")
+    result = f"{len(hosts)} Job(s) angelegt" + (f", {len(skipped)} gesperrte(r) Host(s) übersprungen" if skipped else "")
     db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
     db.audit("zeitplan", "schedule.run", f"{sched['name']}: {result}")
     return len(hosts)
 
 
-def tick(db: Database, settings, now: float | None = None) -> int:
+def tick(db: Database, settings, now: float | None = None, notifier=None) -> int:
     now = now or time.time()
     n = 0
     for sched in db.query("SELECT * FROM schedules WHERE enabled = 1"):
         try:
             if due(sched, db, now):
-                n += run_schedule(db, sched, settings, now)
+                n += run_schedule(db, sched, settings, now, notifier)
         except ValueError as e:   # kaputter Datensatz darf die anderen nicht aufhalten
             log.warning("Zeitplan %s: %s", sched["name"], e)
     return n
@@ -205,7 +271,7 @@ def clean_schedule(form: dict) -> dict:
     if not name:
         raise ValueError("Name fehlt")
     jtype = form.get("job_type") or ""
-    if jtype not in JOB_TYPES:
+    if jtype not in JOB_TYPES and jtype not in SERVER_ACTIONS:
         raise ValueError("Unbekannte Aktion")
     target = form.get("target") or ""
     if target not in TARGETS:
@@ -215,9 +281,13 @@ def clean_schedule(form: dict) -> dict:
     days = ",".join(str(d) for d in parse_days(form.get("days") or []))
     h, m = parse_time(form.get("time") or "")
     from .api import validate_job
-    params = validate_job(jtype, {"packages": form.get("packages") or "",
-                                  "security_only": bool(form.get("security_only")),
-                                  "delay_minutes": form.get("delay_minutes") or 1})
+    if jtype in SERVER_ACTIONS:
+        params = {"always": bool(form.get("always"))}
+    else:
+        params = validate_job(jtype, {"packages": form.get("packages") or "",
+                                      "security_only": bool(form.get("security_only")),
+                                      "delay_minutes": form.get("delay_minutes") or 1,
+                                      "enabled": form.get("enabled") or ""})
     return {"name": name, "job_type": jtype, "params_json": json.dumps(params), "target": target,
             "profile": form.get("profile") or "" if target == "profile" else "", "days": days,
             "time": f"{h:02d}:{m:02d}"}
@@ -249,9 +319,10 @@ def clean_window(form: dict) -> dict:
 class Scheduler:
     """Prüft alle 30 s fällige Zeitpläne; weitere periodische Aufgaben (z. B. Backup) hängen sich an."""
 
-    def __init__(self, db: Database, settings, interval: int = 30):
+    def __init__(self, db: Database, settings, interval: int = 30, notifier=None):
         self.db = db
         self.settings = settings
+        self.notifier = notifier
         self.interval = interval
         self.tasks: list = []     # weitere Funktionen fn(now)
         self._stop = threading.Event()
@@ -267,7 +338,7 @@ class Scheduler:
     def run_once(self, now: float | None = None) -> None:
         now = now or time.time()
         try:
-            tick(self.db, self.settings, now)
+            tick(self.db, self.settings, now, self.notifier)
         except Exception:  # noqa: BLE001 - Thread darf nicht sterben
             log.exception("Zeitpläne")
         for fn in self.tasks:

@@ -282,6 +282,9 @@ def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")
     ctx = desired_context(db, host)
     cmp, row = ctx["cmp"], ctx["plan_row"]
     if what == "packages":
+        from .scheduling import update_lock_reason
+        if update_lock_reason(host, "install"):
+            return redirect(f"/hosts/{host_id}?tab=desired", err=f"Paketänderungen gesperrt: {update_lock_reason(host, 'install')}")
         missing = [p["name"] for p in cmp["packages"] if not p["ok"]]
         if not missing:
             return redirect(f"/hosts/{host_id}?tab=desired", msg="Alle Pakete vorhanden")
