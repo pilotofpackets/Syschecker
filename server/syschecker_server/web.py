@@ -17,6 +17,7 @@ from . import __version__, drift, enrollment, hostplan, installers, mfa, notify,
 from .api import PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
+from .vms import ACTIONS as VM_ACTIONS
 from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
 from .provisioning import HOSTNAME_RE, base_url, default_profile_name
 from .security import hash_password, sign_session, verify_password, verify_session
@@ -76,6 +77,8 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     ctx["ROLES"] = ROLES
     ctx.setdefault("flash", request.query_params.get("msg"))
     ctx.setdefault("error", request.query_params.get("err"))
+    ctx.setdefault("now_ts", int(time.time()))
+    ctx.setdefault("ACTIONS", VM_ACTIONS)
     return templates.TemplateResponse(request, template, ctx)
 
 
@@ -281,6 +284,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     ctx: dict = {"host": host, "tab": tab, "q": q, "profiles": db.list_profiles()}
     ctx["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
     ctx["agent_release"] = signing.agent_release(settings)
+    from .vms import vm_for_host
+    ctx["vm"] = vm_for_host(db, host_id)
     ctx["agent_state"] = signing.update_state(host, ctx["agent_release"])
     ctx["updates"] = db.query("SELECT * FROM updates WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
     from .scheduling import annotate_jobs

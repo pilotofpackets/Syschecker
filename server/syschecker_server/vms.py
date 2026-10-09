@@ -1,0 +1,236 @@
+"""Proxmox-VM-Inventar: Status aller VMs/Container aller Umgebungen, Zuordnung zu Hosts, Aktionen.
+
+- Status (an/aus, CPU, RAM, Disk, Node, Laufzeit) jede Minute über einen Aufruf je Umgebung
+  (/cluster/resources) – unabhängig davon, ob der Agent erreichbar ist.
+- Details (MAC-Adressen, Snapshots, Backups) alle 30 Minuten bzw. bei neuen VMs.
+- Zuordnung zu Hosts über die MAC-Adressen der VM; zu Bauplänen über Umgebung + VMID.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+
+from . import proxmox
+from .db import Database, now
+
+log = logging.getLogger("syschecker.vms")
+
+STATUS_EVERY = 60
+DETAILS_EVERY = 30 * 60
+MAC_RE = re.compile(r"(?:^|,)(?:virtio|e1000e?|rtl8139|vmxnet3|hwaddr)=([0-9A-Fa-f:]{17})")
+ACTIONS = {"start": "starten", "shutdown": "herunterfahren", "reboot": "neu starten", "stop": "hart ausschalten"}
+
+
+def macs_from_config(cfg: dict) -> list[str]:
+    out = []
+    for key, value in cfg.items():
+        if re.match(r"^net\d+$", key) and isinstance(value, str):
+            m = MAC_RE.search(value)
+            if m:
+                out.append(m.group(1).lower())
+    return out
+
+
+# --------------------------------------------------------------------------
+# Abgleich
+# --------------------------------------------------------------------------
+
+def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None) -> int:
+    client = client or proxmox.ProxmoxClient(cluster, timeout=15)
+    resources = client.resources()
+    known = {r["vmid"]: r for r in db.query("SELECT * FROM proxmox_vms WHERE cluster_id = ?", (cluster["id"],))}
+    backups: dict = {}
+    if details:
+        for node in sorted({r.get("node") for r in resources if r.get("node") and r.get("status") != "unknown"}):
+            try:
+                for b in client.backups(node):
+                    backups.setdefault(b["vmid"], []).append(b)
+            except proxmox.ProxmoxError as e:
+                log.info("Backups auf %s/%s nicht lesbar: %s", cluster["name"], node, e)
+    seen = set()
+    for r in resources:
+        vmid = int(r["vmid"])
+        seen.add(vmid)
+        kind = r.get("type") or "qemu"
+        old = known.get(vmid) or {}
+        row = {"cluster_id": cluster["id"], "vmid": vmid, "kind": kind, "node": r.get("node") or "",
+               "name": r.get("name") or "", "status": r.get("status") or "", "template": 1 if r.get("template") else 0,
+               "cpu": float(r.get("cpu") or 0), "maxcpu": int(r.get("maxcpu") or 0), "mem": int(r.get("mem") or 0),
+               "maxmem": int(r.get("maxmem") or 0), "disk": int(r.get("disk") or 0),
+               "maxdisk": int(r.get("maxdisk") or 0), "uptime": int(r.get("uptime") or 0),
+               "tags": r.get("tags") or "", "macs": old.get("macs") or "", "snapshots_json": old.get("snapshots_json")
+               or "[]", "backups_json": old.get("backups_json") or "[]", "details_at": old.get("details_at")}
+        if (details or not old) and not row["template"]:
+            try:
+                row["macs"] = ",".join(macs_from_config(client.vm_config(row["node"], vmid, kind)))
+                row["snapshots_json"] = json.dumps(client.snapshots(row["node"], vmid, kind))
+                row["details_at"] = now()
+            except proxmox.ProxmoxError as e:
+                log.info("Details zu VM %s nicht lesbar: %s", vmid, e)
+        if details:
+            row["backups_json"] = json.dumps(sorted(backups.get(vmid, []), key=lambda b: b["time"]))
+        db.execute(
+            "INSERT INTO proxmox_vms(cluster_id, vmid, kind, node, name, status, template, cpu, maxcpu, mem, maxmem, "
+            "disk, maxdisk, uptime, tags, macs, snapshots_json, backups_json, details_at, updated_at) "
+            "VALUES(:cluster_id, :vmid, :kind, :node, :name, :status, :template, :cpu, :maxcpu, :mem, :maxmem, "
+            ":disk, :maxdisk, :uptime, :tags, :macs, :snapshots_json, :backups_json, :details_at, :updated_at) "
+            "ON CONFLICT(cluster_id, vmid) DO UPDATE SET kind = excluded.kind, node = excluded.node, "
+            "name = excluded.name, status = excluded.status, template = excluded.template, cpu = excluded.cpu, "
+            "maxcpu = excluded.maxcpu, mem = excluded.mem, maxmem = excluded.maxmem, disk = excluded.disk, "
+            "maxdisk = excluded.maxdisk, uptime = excluded.uptime, tags = excluded.tags, macs = excluded.macs, "
+            "snapshots_json = excluded.snapshots_json, backups_json = excluded.backups_json, "
+            "details_at = excluded.details_at, updated_at = excluded.updated_at", dict(row, updated_at=now()))
+    gone = set(known) - seen
+    for vmid in gone:
+        db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster["id"], vmid))
+    link(db)
+    return len(seen)
+
+
+def link(db: Database) -> None:
+    """VMs mit Hosts (über MAC-Adressen) und Bauplänen (über Umgebung + VMID) verbinden."""
+    host_by_mac: dict = {}
+    for h in db.query("SELECT id, facts_json FROM hosts"):
+        facts = json.loads(h["facts_json"] or "{}")
+        for n in facts.get("network") or []:
+            if isinstance(n, dict) and n.get("mac"):
+                host_by_mac[str(n["mac"]).lower()] = h["id"]
+        for i in (facts.get("net") or {}).get("interfaces") or []:
+            if isinstance(i, dict) and i.get("mac") and i.get("kind") in (None, "physical", "ethernet"):
+                host_by_mac.setdefault(str(i["mac"]).lower(), h["id"])
+    plans = {}
+    for p in db.query("SELECT id, host_id, plan_json FROM host_plans WHERE method = 'proxmox'"):
+        px = json.loads(p["plan_json"]).get("proxmox") or {}
+        if px.get("vmid"):
+            plans[(px.get("cluster"), int(px["vmid"]))] = p
+    for vm in db.query("SELECT cluster_id, vmid, macs FROM proxmox_vms"):
+        host_id = next((host_by_mac[m] for m in (vm["macs"] or "").split(",") if m in host_by_mac), None)
+        plan = plans.get((vm["cluster_id"], vm["vmid"]))
+        if not host_id and plan and plan["host_id"]:
+            host_id = plan["host_id"]
+        db.execute("UPDATE proxmox_vms SET host_id = ?, plan_id = ? WHERE cluster_id = ? AND vmid = ?",
+                   (host_id, plan["id"] if plan else None, vm["cluster_id"], vm["vmid"]))
+
+
+_lock = threading.Lock()
+_last = {"status": 0.0, "details": 0.0}
+
+
+def sync_all(db: Database, details: bool = False) -> dict:
+    result = {}
+    for cluster in proxmox.list_clusters(db):
+        if not proxmox.configured(cluster):
+            continue
+        try:
+            result[cluster["name"]] = sync_cluster(db, cluster, details)
+            db.set_setting(f"pve_sync_error_{cluster['id']}", "")
+        except (proxmox.ProxmoxError, OSError, ValueError) as e:
+            db.set_setting(f"pve_sync_error_{cluster['id']}", str(e)[:300])
+            result[cluster["name"]] = f"Fehler: {e}"
+    db.set_setting("pve_last_sync", str(now()))
+    return result
+
+
+def scheduled_task(db: Database):
+    def proxmox_sync_if_due(now_ts: float) -> None:
+        if now_ts - _last["status"] < STATUS_EVERY or not proxmox.list_clusters(db):
+            return
+        details = now_ts - _last["details"] >= DETAILS_EVERY
+        _last["status"] = now_ts
+        if details:
+            _last["details"] = now_ts
+
+        def run():
+            if not _lock.acquire(blocking=False):
+                return
+            try:
+                sync_all(db, details)
+            finally:
+                _lock.release()
+        threading.Thread(target=run, name="proxmox-sync", daemon=True).start()
+    return proxmox_sync_if_due
+
+
+# --------------------------------------------------------------------------
+# Abfragen für die Oberfläche
+# --------------------------------------------------------------------------
+
+def _decorate(vm: dict) -> dict:
+    vm["snapshots"] = json.loads(vm.pop("snapshots_json", None) or "[]")
+    vm["backups"] = json.loads(vm.pop("backups_json", None) or "[]")
+    vm["cpu_pct"] = round(vm["cpu"] * 100, 1) if vm.get("cpu") is not None else None
+    vm["mem_pct"] = round(100 * vm["mem"] / vm["maxmem"]) if vm.get("maxmem") else None
+    return vm
+
+
+def list_vms(db: Database) -> list[dict]:
+    rows = db.query("SELECT v.*, c.name AS cluster, h.hostname, h.last_seen AS host_last_seen, p.hostname AS plan_name, "
+                    "p.plan_json FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
+                    "LEFT JOIN hosts h ON h.id = v.host_id LEFT JOIN host_plans p ON p.id = v.plan_id "
+                    "ORDER BY c.name, v.template, v.name COLLATE NOCASE")
+    for r in rows:
+        r["managed"] = json.loads(r.pop("plan_json"))["managed"] if r.get("plan_json") and \
+            "managed" in json.loads(r["plan_json"]) else None
+        _decorate(r)
+    return rows
+
+
+def vm_for_host(db: Database, host_id: str) -> dict | None:
+    row = db.one("SELECT v.*, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
+                 "WHERE v.host_id = ? ORDER BY v.updated_at DESC LIMIT 1", (host_id,))
+    return _decorate(row) if row else None
+
+
+def get_vm(db: Database, cluster_id: int, vmid: int) -> dict | None:
+    row = db.one("SELECT v.*, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
+                 "WHERE v.cluster_id = ? AND v.vmid = ?", (cluster_id, vmid))
+    return _decorate(row) if row else None
+
+
+# --------------------------------------------------------------------------
+# Aktionen
+# --------------------------------------------------------------------------
+
+def action(db: Database, cluster_id: int, vmid: int, what: str, client=None) -> str:
+    vm = get_vm(db, cluster_id, vmid)
+    if not vm:
+        raise proxmox.ProxmoxError("VM nicht (mehr) im Inventar")
+    if vm["template"]:
+        raise proxmox.ProxmoxError("Templates werden nicht gesteuert")
+    cluster = proxmox.get_cluster(db, cluster_id)
+    client = client or proxmox.ProxmoxClient(cluster, timeout=30)
+    upid = client.vm_action(vm["node"], vmid, what, vm["kind"])
+    expected = {"start": "running", "stop": "stopped", "shutdown": "stopped"}.get(what)
+    if expected:
+        db.execute("UPDATE proxmox_vms SET status = ? WHERE cluster_id = ? AND vmid = ?",
+                   (expected if what != "shutdown" else "wird heruntergefahren", cluster_id, vmid))
+    return upid
+
+
+def delete(db: Database, cluster_id: int, vmid: int, client=None, wait: bool = True) -> None:
+    """VM stoppen (falls nötig) und samt Disks löschen."""
+    vm = get_vm(db, cluster_id, vmid)
+    if not vm:
+        raise proxmox.ProxmoxError("VM nicht (mehr) im Inventar")
+    if vm["template"]:
+        raise proxmox.ProxmoxError("Templates werden nicht gelöscht")
+    cluster = proxmox.get_cluster(db, cluster_id)
+    client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    if vm["status"] == "running":
+        upid = client.vm_action(vm["node"], vmid, "stop", vm["kind"])
+        if wait:
+            client.wait_task(vm["node"], upid, timeout=180)
+    upid = client.vm_delete(vm["node"], vmid, vm["kind"])
+    if wait:
+        client.wait_task(vm["node"], upid, timeout=600)
+    db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster_id, vmid))
+    if vm.get("plan_id"):
+        db.plan_log(vm["plan_id"], f"VM {vmid} in Proxmox gelöscht", "gelöscht")
+
+
+def refresh_soon() -> None:
+    """Nach einer Aktion: Status beim nächsten Durchlauf sofort abgleichen."""
+    _last["status"] = 0.0

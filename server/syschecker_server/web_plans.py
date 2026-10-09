@@ -207,13 +207,13 @@ def plan_rebuild(plan_id: int, user: str = Depends(web_role("operator")), db: Da
     if row["status"] in ("wird erstellt",):
         return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
     if not row["enroll_token"] or row["host_id"]:
-        _reset_for_reinstall(db, row)
+        reset_for_reinstall(db, row)
     db.plan_log(plan_id, f"Neuer Versuch durch {user}", "geplant")
     proxmox.build_vm_async(db, plan_id)
     return redirect(f"/plans/{plan_id}", msg="VM wird erstellt …")
 
 
-def _reset_for_reinstall(db: Database, row: dict) -> None:
+def reset_for_reinstall(db: Database, row: dict) -> None:
     """Neues Einmal-Token; bei Proxmox zusätzlich neue MAC/VM (die alte VM bleibt unangetastet)."""
     db.rearm_plan(row["id"])
     plan = row["plan"]
@@ -231,7 +231,7 @@ def plan_reinstall(plan_id: int, user: str = Depends(web_role("operator")), db: 
         raise HTTPException(status_code=404)
     if row["plan"]["method"] == "proxmox":
         return plan_rebuild(plan_id, user, db)
-    _reset_for_reinstall(db, row)
+    reset_for_reinstall(db, row)
     msg = "Neues Einmal-Token erzeugt"
     if row["plan"]["method"] == "pxe":
         db.save_machine(row["plan"]["mac"], row["plan"]["hostname"], row["plan"]["profile"] or None, "Bauplan")

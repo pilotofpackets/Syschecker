@@ -19,6 +19,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Globale Suche** nach Host, IP, MAC, Paket, Konto, Container oder Dienst
 - **Docker/Podman**: Container mit Status, Health, Restarts und Compose-Projekt; welche Image-Version wo läuft; ob es neuere Images gibt; Pflicht-Container (z. B. „frigate muss laufen“)
 - **Aktionen per Job-Queue**: Updates (alle / nur Sicherheit), dist-upgrade, Pakete installieren/entfernen, autoremove, Neustart, Container starten/stoppen/neu starten, Compose-Projekt aktualisieren – einzeln oder als Massenaktion
+- **Proxmox**: mehrere Umgebungen (Cluster/Standorte); alle VMs mit Status, CPU, RAM, Disk, Node, Snapshots und Backups – auch ohne Agent; starten, herunterfahren, neu starten, löschen, nach Bauplan neu aufsetzen
 - **Neuer Host per Bauplan**: Hostname, Netzwerk (direkt oder VLAN, DHCP oder statische IP mit Maske/Gateway, IPv6 an/aus, DNS), Benutzer (auch nur mit SSH-Key, ohne Passwort) und Pakete festlegen – syschecker erstellt die VM direkt in **Proxmox** (API-Token in der Weboberfläche hinterlegen) oder liefert alles an PXE bzw. USB-Stick aus
 - **Soll-Zustand je Host**: Profil + hostspezifische Ergänzungen; Abweichungen bei Netzwerk, Benutzern und Paketen werden nur angezeigt und **erst auf Knopfdruck** angewendet (Netzwerk mit automatischer Rückabwicklung)
 - **Zero-Touch**: USB/ISO und PXE für Ubuntu, Debian, Rocky, AlmaLinux und Fedora, cloud-init für VMs (Proxmox), Einzeiler für bestehende Maschinen. Der Agent registriert sich jeweils automatisch

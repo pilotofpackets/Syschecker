@@ -39,6 +39,14 @@ Node, Template, Kerne, RAM, Platte, Bridge, Storage wählen; Netzwerk und Benutz
 
 **VLAN:** wird als Tag an der virtuellen Netzwerkkarte gesetzt – die VM selbst sieht ein ungetaggtes Netz.
 
+### 6. VMs im Blick und steuern
+
+Menü **VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), Snapshots und Backups (vzdump/PBS, alle 30 Minuten). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.
+
+Aktionen: starten, herunterfahren, neu starten, hart ausschalten (Operator); löschen und – bei VMs mit Bauplan – komplett neu aufsetzen (Admin, Name der VM muss eingetippt werden). Templates werden nie gesteuert oder gelöscht.
+
+Zusätzlich nötige Rechte für das Token: `VM.Audit` (Status), `VM.Snapshot.Rollback` ist **nicht** nötig; für Backups `Datastore.Audit` auf den Backup-Storages; zum Löschen `VM.Allocate`.
+
 ---
 
 ## Manuell (ohne API)

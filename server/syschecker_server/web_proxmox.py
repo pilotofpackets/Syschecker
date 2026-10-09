@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
+import threading
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import proxmox
+from . import proxmox, vms
 from .db import Database
-from .deps import get_db, web_role
+from .deps import get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem
 from .web import redirect, render
 
@@ -92,3 +93,102 @@ def proxmox_delete(cluster_id: int, user: str = Depends(web_role("admin")), db: 
     proxmox.delete_cluster(db, cluster_id)
     db.audit(user, "proxmox.delete", c["name"])
     return redirect("/settings/proxmox", msg=f"Umgebung „{c['name']}“ entfernt (VMs in Proxmox bleiben unverändert)")
+
+
+# --------------------------------------------------------------------------
+# VMs: Übersicht und Lebenszyklus
+# --------------------------------------------------------------------------
+
+def _back(back: str, cluster_id: int, vmid: int) -> str:
+    return back if back.startswith("/") and not back.startswith("//") else f"/vms/{cluster_id}/{vmid}"
+
+
+@router.get("/vms", response_class=HTMLResponse)
+def vms_page(request: Request, q: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    rows = vms.list_vms(db)
+    if q:
+        ql = q.lower()
+        rows = [r for r in rows if ql in (r["name"] or "").lower() or ql in (r["hostname"] or "").lower()
+                or ql == str(r["vmid"]) or ql in (r["node"] or "").lower()]
+    errors = {c["name"]: db.get_setting(f"pve_sync_error_{c['id']}") for c in proxmox.list_clusters(db)}
+    return render(request, "vms.html", vms=rows, q=q, errors={k: v for k, v in errors.items() if v},
+                  last_sync=int(db.get_setting("pve_last_sync") or 0), ACTIONS=vms.ACTIONS)
+
+
+@router.get("/vms/{cluster_id}/{vmid}", response_class=HTMLResponse)
+def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(require_web_user),
+            db: Database = Depends(get_db)):
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm:
+        raise HTTPException(status_code=404)
+    host = db.get_host(vm["host_id"]) if vm.get("host_id") else None
+    plan = db.get_plan(vm["plan_id"]) if vm.get("plan_id") else None
+    return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS)
+
+
+@router.post("/vms/sync")
+def vms_sync(user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    result = vms.sync_all(db, details=True)
+    db.audit(user, "vms.sync", str(result)[:200])
+    return redirect("/vms", msg="Abgleich: " + ", ".join(f"{k}: {v}" for k, v in result.items()) if result
+                    else "Keine Proxmox-Umgebung eingerichtet")
+
+
+@router.post("/vms/{cluster_id}/{vmid}/action")
+def vm_action(cluster_id: int, vmid: int, what: str = Form(...), back: str = Form(""),
+              user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    if what not in vms.ACTIONS:
+        raise HTTPException(status_code=404)
+    try:
+        vms.action(db, cluster_id, vmid, what)
+    except proxmox.ProxmoxError as e:
+        return redirect(_back(back, cluster_id, vmid), err=str(e))
+    vms.refresh_soon()
+    db.audit(user, f"vm.{what}", f"{cluster_id}/{vmid}")
+    return redirect(_back(back, cluster_id, vmid), msg=f"VM {vmid}: {vms.ACTIONS[what]} ausgelöst")
+
+
+@router.post("/vms/{cluster_id}/{vmid}/delete")
+def vm_delete(cluster_id: int, vmid: int, confirm_name: str = Form(""), delete_host: str = Form(""),
+              user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm:
+        raise HTTPException(status_code=404)
+    if confirm_name.strip() != (vm["name"] or str(vmid)):
+        return redirect(f"/vms/{cluster_id}/{vmid}", err="Zum Löschen den Namen der VM exakt eingeben")
+    try:
+        vms.delete(db, cluster_id, vmid)
+    except proxmox.ProxmoxError as e:
+        return redirect(f"/vms/{cluster_id}/{vmid}", err=f"Löschen fehlgeschlagen: {e}")
+    if delete_host and vm.get("host_id"):
+        db.delete_host(vm["host_id"])
+    db.audit(user, "vm.delete", f"{vm['cluster']}/{vmid} {vm['name']}")
+    return redirect("/vms", msg=f"VM {vmid} ({vm['name']}) gelöscht")
+
+
+@router.post("/vms/{cluster_id}/{vmid}/rebuild")
+def vm_rebuild(cluster_id: int, vmid: int, confirm_name: str = Form(""), user: str = Depends(web_role("admin")),
+               db: Database = Depends(get_db)):
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm or not vm.get("plan_id"):
+        return redirect(f"/vms/{cluster_id}/{vmid}", err="Neu aufsetzen geht nur für VMs mit Bauplan")
+    if confirm_name.strip() != (vm["name"] or str(vmid)):
+        return redirect(f"/vms/{cluster_id}/{vmid}", err="Zum Neu-Aufsetzen den Namen der VM exakt eingeben")
+    plan_id = vm["plan_id"]
+    host_id = vm.get("host_id")
+
+    def run():
+        try:
+            vms.delete(db, cluster_id, vmid)
+        except proxmox.ProxmoxError as e:
+            db.plan_log(plan_id, f"Neu aufsetzen: Löschen fehlgeschlagen ({e})", "fehlgeschlagen")
+            return
+        if host_id:
+            db.delete_host(host_id)          # neue Installation meldet sich als neuer Host
+        from .web_plans import reset_for_reinstall
+        reset_for_reinstall(db, db.get_plan(plan_id))
+        db.plan_log(plan_id, f"Neu aufsetzen durch {user}", "geplant")
+        proxmox.build_vm(db, plan_id)
+    threading.Thread(target=run, name=f"vm-rebuild-{plan_id}", daemon=True).start()
+    db.audit(user, "vm.rebuild", f"{vm['cluster']}/{vmid} {vm['name']}")
+    return redirect(f"/plans/{plan_id}", msg="VM wird gelöscht und nach dem Bauplan neu erstellt …")

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}VM {{ vm.vmid }}{% endblock %}
+{% block content %}
+<h1>VM {{ vm.vmid }} {{ vm.name }}</h1>
+{% set back = '/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid %}
+{% include "_vm_panel.html" %}
+<div class="panel">
+  <h2 style="margin-top:0">Zuordnung</h2>
+  <dl class="facts">
+    <dt>Host (Agent)</dt><dd>{% if host %}<a href="/hosts/{{ host.id }}">{{ host.hostname }}</a> – Agent zuletzt {{ host.last_seen|ago }}{% else %}<span class="muted">kein Agent zugeordnet</span>{% endif %}</dd>
+    <dt>Bauplan</dt><dd>{% if plan_row %}<a href="/plans/{{ plan_row.id }}">#{{ plan_row.id }} {{ plan_row.hostname }}</a>{% if plan_row.plan.managed == false %} <span class="badge">ohne Agent</span>{% endif %}{% else %}<span class="muted">nicht von syschecker erstellt</span>{% endif %}</dd>
+  </dl>
+</div>
+{% if can('admin') and not vm.template %}
+<div class="panel" style="border-color:var(--crit)">
+  <h2 style="margin-top:0">Gefährlicher Bereich</h2>
+  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/delete" class="form-row" onsubmit="return confirm('VM {{ vm.vmid }} samt Festplatten unwiderruflich löschen?')">
+    <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
+    {% if host %}<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="delete_host" value="1" checked> Host auch aus syschecker entfernen</label>{% endif %}
+    <button class="danger" type="submit">VM löschen</button>
+  </form>
+  {% if plan_row %}
+  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/rebuild" class="form-row" onsubmit="return confirm('VM löschen und nach Bauplan #{{ plan_row.id }} komplett neu aufsetzen?')">
+    <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
+    <button class="danger" type="submit">Komplett neu aufsetzen</button>
+  </form>
+  <p class="muted">Neu aufsetzen: VM wird gestoppt und gelöscht, dann nach dem Bauplan neu erstellt (neue MAC, neues Einmal-Token). Daten auf der VM gehen verloren.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -205,6 +205,38 @@ class ProxmoxClient:
         st = self.request("GET", f"/nodes/{quote(node)}/storage?content=images&enabled=1") or []
         return sorted(s["storage"] for s in st)
 
+    def resources(self) -> list[dict]:
+        """Alle VMs und Container des Clusters mit Status, CPU, RAM, Disk (ein Aufruf)."""
+        return [r for r in self.request("GET", "/cluster/resources?type=vm") or [] if r.get("vmid") is not None]
+
+    def vm_config(self, node: str, vmid: int, kind: str = "qemu") -> dict:
+        return self.request("GET", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/config") or {}
+
+    def snapshots(self, node: str, vmid: int, kind: str = "qemu") -> list[dict]:
+        snaps = self.request("GET", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot") or []
+        return sorted(({"name": s.get("name"), "time": s.get("snaptime") or 0, "description": s.get("description", "")}
+                       for s in snaps if s.get("name") != "current"), key=lambda s: s["time"])
+
+    def backups(self, node: str) -> list[dict]:
+        """Sicherungen (vzdump/PBS) auf allen Backup-Storages eines Nodes."""
+        out = []
+        for st in self.request("GET", f"/nodes/{quote(node)}/storage?content=backup&enabled=1") or []:
+            for b in self.request("GET", f"/nodes/{quote(node)}/storage/{quote(st['storage'])}/content"
+                                         f"?content=backup") or []:
+                if b.get("vmid") is not None:
+                    out.append({"vmid": int(b["vmid"]), "time": b.get("ctime") or 0, "size": b.get("size") or 0,
+                                "storage": st["storage"], "volid": b.get("volid", "")})
+        return out
+
+    def vm_action(self, node: str, vmid: int, action: str, kind: str = "qemu") -> str:
+        if action not in ("start", "shutdown", "stop", "reboot"):
+            raise ProxmoxError(f"Unbekannte Aktion {action}")
+        return self.request("POST", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/status/{action}", {})
+
+    def vm_delete(self, node: str, vmid: int, kind: str = "qemu") -> str:
+        q = "?purge=1&destroy-unreferenced-disks=1" if kind == "qemu" else "?purge=1"
+        return self.request("DELETE", f"/nodes/{quote(node)}/{kind}/{int(vmid)}{q}")
+
     def next_vmid(self) -> int:
         return int(self.request("GET", "/cluster/nextid"))
 

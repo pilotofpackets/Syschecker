@@ -71,6 +71,7 @@
       </table>
     </div>
   </div>
+  {% if vm %}{% set back = '/hosts/' ~ host.id %}{% include "_vm_panel.html" %}{% endif %}
   {% if can('operator') %}
   <div class="panel">
     <h2 style="margin-top:0">Zuordnung</h2>

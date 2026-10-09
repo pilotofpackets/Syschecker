@@ -1,0 +1,116 @@
+"""Proxmox-VM-Inventar, VM-Sicht am Host, Lebenszyklus (gegen nachgebaute Proxmox-API)."""
+
+import shutil
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import enroll, make_report
+from fake_pve import FakePve
+from syschecker_server import vms
+from test_plans import configure_pve, plan_form
+
+
+@pytest.fixture
+def pve(tmp_path, web):
+    if not shutil.which("openssl"):
+        pytest.skip("openssl fehlt")
+    f = FakePve(tmp_path)
+    configure_pve(web, f)
+    yield f
+    f.close()
+
+
+def host_with_mac(app, client, name, mac):
+    creds = enroll(client, name)
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report(name)
+    rep["network"][0]["mac"] = mac
+    a.post("/api/v1/agent/report", json=rep)
+    return creds["host_id"]
+
+
+def test_inventory_and_host_view(app, client, web, pve):
+    db = app.state.db
+    hid = host_with_mac(app, client, "fremd01", "bc:24:11:aa:00:64")
+    result = vms.sync_all(db, details=True)
+    assert result == {"Standort A": 2}
+    vm = vms.get_vm(db, vms.proxmox.list_clusters(db)[0]["id"], 100)
+    assert vm["status"] == "running" and vm["macs"] == "bc:24:11:aa:00:64" and vm["host_id"] == hid
+    assert vm["snapshots"][0]["name"] == "vor-update" and vm["backups"][0]["storage"] == "pbs"
+    page = web.get(f"/hosts/{hid}").text
+    assert "Proxmox-VM" in page and "läuft" in page and "vor-update" in page and "pbs" in page
+    assert "unabhängig vom Agent" in page
+    # Agent ist weg -> Proxmox-Sicht bleibt
+    db.execute("UPDATE hosts SET last_seen = 0 WHERE id = ?", (hid,))
+    assert "Proxmox-VM" in web.get(f"/hosts/{hid}").text
+    listing = web.get("/vms").text
+    assert "fremd01" in listing and "Templates:" in listing and "9000 ubuntu-2404" in listing
+
+
+def test_lifecycle_actions(app, client, web, pve):
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    cid = vms.proxmox.list_clusters(db)[0]["id"]
+    r = web.post(f"/vms/{cid}/100/action", data={"what": "shutdown", "back": "/vms"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/vms") and "msg=" in r.headers["location"]
+    assert pve.vms[100]["status"] == "stopped"
+    web.post(f"/vms/{cid}/100/action", data={"what": "start"})
+    assert pve.vms[100]["status"] == "running"
+    assert web.post(f"/vms/{cid}/9000/action", data={"what": "start"}, follow_redirects=False).headers["location"] \
+        .count("err=") == 1                                           # Templates werden nicht gesteuert
+    from test_users import login, make_user
+    make_user(web, "otto", "operator")
+    make_user(web, "vera", "viewer")
+    o = login(app, "otto", "langes-passwort-1")
+    v = login(app, "vera", "langes-passwort-1")
+    assert v.post(f"/vms/{cid}/100/action", data={"what": "stop"}).status_code == 403
+    assert o.post(f"/vms/{cid}/100/delete", data={"confirm_name": "fremd01"}).status_code == 403
+    # Löschen nur mit Namen; laufende VM wird erst gestoppt
+    r = web.post(f"/vms/{cid}/100/delete", data={"confirm_name": "falsch"}, follow_redirects=False)
+    assert "err=" in r.headers["location"] and 100 in pve.vms
+    web.post(f"/vms/{cid}/100/delete", data={"confirm_name": "fremd01"})
+    assert 100 not in pve.vms and vms.get_vm(db, cid, 100) is None
+    assert ("POST", "/nodes/pve1/qemu/100/status/stop", {}) in pve.calls
+
+
+def test_rebuild_from_plan(app, client, web, pve):
+    db = app.state.db
+    r = web.post("/plans", data=plan_form(method="proxmox", hostname="app01", px_node="pve1", px_template="9000"),
+                 follow_redirects=False)
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    for _ in range(100):
+        if db.get_plan(pid)["status"] == "installiert":
+            break
+        time.sleep(0.1)
+    assert 123 in pve.vms and pve.vms[123]["status"] == "running"
+    vms.sync_all(db, details=True)
+    cid = vms.proxmox.list_clusters(db)[0]["id"]
+    vm = vms.get_vm(db, cid, 123)
+    assert vm["plan_id"] == pid
+    assert "Komplett neu aufsetzen" in web.get(f"/vms/{cid}/123").text
+    old_token = db.get_plan(pid)["enroll_token"]
+    web.post(f"/vms/{cid}/123/rebuild", data={"confirm_name": "app01"})
+    for _ in range(150):
+        row = db.get_plan(pid)
+        if row["status"] == "installiert" and row["plan"]["proxmox"].get("vmid") == 124:
+            break
+        time.sleep(0.1)
+    row = db.get_plan(pid)
+    assert 123 not in pve.vms and 124 in pve.vms, row["log"]
+    assert row["enroll_token"] and row["enroll_token"] != old_token
+    assert "neu aufsetzen" in row["log"].lower()
+
+
+def test_scheduled_sync_runs_in_background(app, pve):
+    db = app.state.db
+    task = vms.scheduled_task(db)
+    vms._last.update(status=0.0, details=0.0)
+    task(time.time())
+    for _ in range(50):
+        if db.one("SELECT COUNT(*) AS n FROM proxmox_vms")["n"]:
+            break
+        time.sleep(0.1)
+    assert db.one("SELECT COUNT(*) AS n FROM proxmox_vms")["n"] == 2

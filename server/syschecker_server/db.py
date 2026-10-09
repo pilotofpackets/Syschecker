@@ -393,6 +393,33 @@ CREATE TABLE IF NOT EXISTS proxmox_clusters (
     created_at  INTEGER NOT NULL
 );
 
+-- VMs/Container aller Proxmox-Umgebungen (Abgleich jede Minute)
+CREATE TABLE IF NOT EXISTS proxmox_vms (
+    cluster_id     INTEGER NOT NULL REFERENCES proxmox_clusters(id) ON DELETE CASCADE,
+    vmid           INTEGER NOT NULL,
+    kind           TEXT NOT NULL DEFAULT 'qemu',    -- qemu | lxc
+    node           TEXT NOT NULL DEFAULT '',
+    name           TEXT NOT NULL DEFAULT '',
+    status         TEXT NOT NULL DEFAULT '',
+    template       INTEGER NOT NULL DEFAULT 0,
+    cpu            REAL,
+    maxcpu         INTEGER,
+    mem            INTEGER,
+    maxmem         INTEGER,
+    disk           INTEGER,
+    maxdisk        INTEGER,
+    uptime         INTEGER,
+    tags           TEXT NOT NULL DEFAULT '',
+    macs           TEXT NOT NULL DEFAULT '',
+    snapshots_json TEXT NOT NULL DEFAULT '[]',
+    backups_json   TEXT NOT NULL DEFAULT '[]',
+    host_id        TEXT REFERENCES hosts(id) ON DELETE SET NULL,
+    plan_id        INTEGER REFERENCES host_plans(id) ON DELETE SET NULL,
+    details_at     INTEGER,
+    updated_at     INTEGER NOT NULL,
+    PRIMARY KEY (cluster_id, vmid)
+);
+
 -- Registrierungen, die auf Freigabe durch einen Admin warten (nur bei aktivierter Host-Freigabe)
 CREATE TABLE IF NOT EXISTS pending_hosts (
     id               TEXT PRIMARY KEY,

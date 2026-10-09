@@ -1,4 +1,4 @@
-"""Nachgebaute Proxmox-API (HTTPS, selbst signiert) für Tests."""
+"""Nachgebaute Proxmox-API (HTTPS, selbst signiert) mit VM-Zustand für Tests."""
 
 import json
 import ssl
@@ -7,11 +7,23 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+UUID = "uuid=6f1c0f6e-8a7b-4c3d-9e2f-0a1b2c3d4e5f"
+
 
 class FakePve:
     def __init__(self, tmp_path):
         self.calls = []
         self.vm_config = {}
+        self.next_id = 123
+        self.vms = {
+            9000: {"name": "ubuntu-2404", "template": 1, "status": "stopped", "config": {"scsi0": "local-lvm:base"}},
+            100: {"name": "fremd01", "template": 0, "status": "running", "uptime": 3600, "cpu": 0.25, "maxcpu": 2,
+                  "mem": 1 << 30, "maxmem": 2 << 30, "maxdisk": 20 << 30,
+                  "config": {"net0": "virtio=BC:24:11:AA:00:64,bridge=vmbr0", "scsi0": "local-lvm:vm-100-disk-0"},
+                  "snapshots": [{"name": "vor-update", "snaptime": 1760000000}]},
+        }
+        self.backups = [{"volid": "pbs:backup/vm/100/2026-10-08T02:00:00Z", "vmid": 100, "ctime": 1759888800,
+                         "size": 5 << 30}]
         cert, key = tmp_path / "pve.crt", tmp_path / "pve.key"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=pve",
                         "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
@@ -22,7 +34,7 @@ class FakePve:
                 pass
 
             def _reply(self, data, status=200):
-                body = json.dumps({"data": data}).encode()
+                body = json.dumps({"data": data} if status < 400 else {"data": None, "errors": data}).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -34,29 +46,75 @@ class FakePve:
                     return self._reply(None, 401)
                 length = int(self.headers.get("Content-Length") or 0)
                 form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()} if length else {}
-                path = urlsplit(self.path).path.removeprefix("/api2/json")
+                url = urlsplit(self.path)
+                path = url.path.removeprefix("/api2/json")
+                query = {k: v[0] for k, v in parse_qs(url.query).items()}
                 fake.calls.append((method, path, form))
-                routes = {
-                    ("GET", "/version"): {"version": "8.2.4"},
-                    ("GET", "/nodes"): [{"node": "pve1"}],
-                    ("GET", "/nodes/pve1/qemu"): [{"vmid": 9000, "name": "ubuntu-2404", "template": 1},
-                                                  {"vmid": 100, "name": "vm"}],
-                    ("GET", "/nodes/pve1/network"): [{"iface": "vmbr0"}, {"iface": "vmbr1"}],
-                    ("GET", "/nodes/pve1/storage"): [{"storage": "local-lvm"}],
-                    ("GET", "/cluster/nextid"): "123",
-                    ("POST", "/nodes/pve1/qemu/9000/clone"): "UPID:pve1:clone",
-                    ("GET", "/nodes/pve1/qemu/123/config"): {"scsi0": "local-lvm:vm-123-disk-0,size=3G",
-                                                              "smbios1": "uuid=6f1c0f6e-8a7b-4c3d-9e2f-0a1b2c3d4e5f"},
-                    ("PUT", "/nodes/pve1/qemu/123/resize"): None,
-                    ("POST", "/nodes/pve1/qemu/123/status/start"): "UPID:pve1:start",
-                }
-                if (method, path) == ("POST", "/nodes/pve1/qemu/123/config"):
-                    fake.vm_config = form
-                    return self._reply(None)
+                parts = path.strip("/").split("/")
+                with fake_lock:
+                    return self._route(method, path, parts, query, form)
+
+            def _route(self, method, path, parts, query, form):
+                vms = fake.vms
                 if path.startswith("/nodes/pve1/tasks/"):
                     return self._reply({"status": "stopped", "exitstatus": "OK"})
-                if (method, path) in routes:
-                    return self._reply(routes[(method, path)])
+                if (method, path) == ("GET", "/version"):
+                    return self._reply({"version": "8.2.4"})
+                if (method, path) == ("GET", "/nodes"):
+                    return self._reply([{"node": "pve1", "status": "online"}])
+                if (method, path) == ("GET", "/nodes/pve1/network"):
+                    return self._reply([{"iface": "vmbr0"}, {"iface": "vmbr1"}])
+                if (method, path) == ("GET", "/nodes/pve1/storage"):
+                    if query.get("content") == "backup":
+                        return self._reply([{"storage": "pbs"}])
+                    return self._reply([{"storage": "local-lvm"}])
+                if (method, path) == ("GET", "/nodes/pve1/storage/pbs/content"):
+                    return self._reply(fake.backups)
+                if (method, path) == ("GET", "/cluster/nextid"):
+                    return self._reply(str(fake.next_id))
+                if (method, path) == ("GET", "/cluster/resources"):
+                    return self._reply([{"vmid": i, "type": "qemu", "node": "pve1", "name": v["name"],
+                                         "status": v["status"], "template": v.get("template", 0),
+                                         "cpu": v.get("cpu", 0) if v["status"] == "running" else 0,
+                                         "maxcpu": v.get("maxcpu", 1), "mem": v.get("mem", 0) if v["status"] == "running"
+                                         else 0, "maxmem": v.get("maxmem", 1 << 30), "disk": 0,
+                                         "maxdisk": v.get("maxdisk", 10 << 30),
+                                         "uptime": v.get("uptime", 0) if v["status"] == "running" else 0}
+                                        for i, v in sorted(vms.items())])
+                if (method, path) == ("GET", "/nodes/pve1/qemu"):
+                    return self._reply([{"vmid": i, "name": v["name"], "template": v.get("template", 0),
+                                         "status": v["status"]} for i, v in sorted(vms.items())])
+                if len(parts) >= 4 and parts[:3] == ["nodes", "pve1", "qemu"] and parts[3].isdigit():
+                    vmid = int(parts[3])
+                    rest = parts[4:]
+                    if vmid not in vms:
+                        return self._reply(f"VM {vmid} existiert nicht", 404)
+                    vm = vms[vmid]
+                    if method == "POST" and rest == ["clone"]:
+                        new = int(form["newid"])
+                        vms[new] = {"name": form.get("name", ""), "template": 0, "status": "stopped",
+                                    "config": {"scsi0": f"local-lvm:vm-{new}-disk-0,size=3G", "smbios1": UUID}}
+                        fake.next_id = new + 1
+                        return self._reply(f"UPID:pve1:clone{new}")
+                    if rest == ["config"] and method == "GET":
+                        return self._reply(vm["config"])
+                    if rest == ["config"] and method == "POST":
+                        fake.vm_config = form
+                        vm["config"].update(form)
+                        return self._reply(None)
+                    if rest == ["resize"] and method == "PUT":
+                        return self._reply(None)
+                    if rest == ["snapshot"] and method == "GET":
+                        return self._reply([{"name": "current"}] + vm.get("snapshots", []))
+                    if len(rest) == 2 and rest[0] == "status" and method == "POST":
+                        vm["status"] = {"start": "running", "stop": "stopped", "shutdown": "stopped",
+                                        "reboot": "running"}[rest[1]]
+                        return self._reply(f"UPID:pve1:{rest[1]}{vmid}")
+                    if not rest and method == "DELETE":
+                        if vm["status"] == "running":
+                            return self._reply("VM is running - destroy failed", 500)
+                        del vms[vmid]
+                        return self._reply(f"UPID:pve1:destroy{vmid}")
                 return self._reply(None, 404)
 
             def do_GET(self):
@@ -68,6 +126,10 @@ class FakePve:
             def do_PUT(self):
                 self.handle_one("PUT")
 
+            def do_DELETE(self):
+                self.handle_one("DELETE")
+
+        fake_lock = threading.Lock()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(str(cert), str(key))
@@ -77,5 +139,3 @@ class FakePve:
 
     def close(self):
         self.server.shutdown()
-
-
