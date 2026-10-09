@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.6.0"
+AGENT_VERSION = "0.7.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -889,6 +889,8 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "network": network,
         "net": net,
         "services": get_services(),
+        "cron": get_cron(),
+        "cron_command_edit": str(config.get("allow_cron_command_edit", "false")).lower() in ("1", "true", "yes"),
         "users": get_users(),
         "failed_units": get_failed_units(),
         "package_manager": backend.name,
@@ -2305,6 +2307,242 @@ def docker_job(jtype: str, params: dict, config: dict) -> tuple:
 
 
 # --------------------------------------------------------------------------
+# Cronjobs und systemd-Timer
+# --------------------------------------------------------------------------
+
+CRON_OFF = "#syschecker-off# "
+CRON_SPECIAL = ("@reboot", "@yearly", "@annually", "@monthly", "@weekly", "@daily", "@midnight", "@hourly")
+CRON_FIELD_RE = re.compile(r"^[0-9A-Za-z*/,\-]+$")
+CRON_USER_DIRS = ("/var/spool/cron/crontabs", "/var/spool/cron/tabs", "/var/spool/cron")
+CRON_PERIODIC = (("/etc/cron.hourly", "@hourly"), ("/etc/cron.daily", "@daily"), ("/etc/cron.weekly", "@weekly"),
+                 ("/etc/cron.monthly", "@monthly"))
+CRON_ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\s*=")
+
+
+def cron_id(source: str, raw: str) -> str:
+    return hashlib.sha1((source + "\n" + raw).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def valid_cron_schedule(schedule: str) -> bool:
+    schedule = (schedule or "").strip()
+    if schedule in CRON_SPECIAL:
+        return True
+    parts = schedule.split()
+    return len(parts) == 5 and all(CRON_FIELD_RE.match(p) for p in parts)
+
+
+def parse_cron_line(raw: str, with_user: bool):
+    """Eine crontab-Zeile -> (schedule, user, command, enabled) oder None (Kommentar/Variable)."""
+    enabled = True
+    line = raw.strip()
+    if line.startswith(CRON_OFF.strip()):
+        enabled = False
+        line = line[len(CRON_OFF.strip()):].strip()
+    if not line or line.startswith("#") or CRON_ENV_RE.match(line):
+        return None
+    parts = line.split()
+    if parts[0].startswith("@"):
+        if parts[0] not in CRON_SPECIAL:
+            return None
+        n = 1
+    else:
+        n = 5
+    need = n + (2 if with_user else 1)
+    if len(parts) < need or not valid_cron_schedule(" ".join(parts[:n])):
+        return None
+    user = parts[n] if with_user else ""
+    # Befehl unverändert übernehmen (inkl. Leerzeichen)
+    rest = line
+    for _ in range(n + (1 if with_user else 0)):
+        rest = rest.split(None, 1)[1] if len(rest.split(None, 1)) > 1 else ""
+    return " ".join(parts[:n]), user, rest, enabled
+
+
+def _cron_files(root: str = "/") -> list:
+    """(pfad, mit_benutzerspalte, besitzer) aller crontabs."""
+    def p(x):
+        return os.path.join(root, x.lstrip("/"))
+    files = []
+    if os.path.isfile(p("/etc/crontab")):
+        files.append(("/etc/crontab", True, ""))
+    if os.path.isdir(p("/etc/cron.d")):
+        for name in sorted(os.listdir(p("/etc/cron.d"))):
+            if name.startswith(".") or name.endswith(("~", ".dpkg-old", ".dpkg-dist", ".rpmsave", ".rpmnew")):
+                continue
+            if os.path.isfile(p("/etc/cron.d/" + name)):
+                files.append(("/etc/cron.d/" + name, True, ""))
+    seen = set()
+    for d in CRON_USER_DIRS:
+        if not os.path.isdir(p(d)):
+            continue
+        for name in sorted(os.listdir(p(d))):
+            full = d + "/" + name
+            if name.startswith(".") or not os.path.isfile(p(full)) or name in seen:
+                continue
+            seen.add(name)
+            files.append((full, False, name))
+    return files
+
+
+def get_cron(root: str = "/") -> list:
+    entries = []
+    for path, with_user, owner in _cron_files(root):
+        text = read_file(os.path.join(root, path.lstrip("/")))
+        for no, raw in enumerate(text.splitlines(), 1):
+            parsed = parse_cron_line(raw, with_user)
+            if not parsed:
+                continue
+            schedule, user, command, enabled = parsed
+            entries.append({"id": cron_id(path, raw), "kind": "crontab", "source": path, "line": no,
+                            "user": user or owner, "schedule": schedule, "command": command[:500],
+                            "enabled": enabled})
+    for d, schedule in CRON_PERIODIC:
+        full = os.path.join(root, d.lstrip("/"))
+        if not os.path.isdir(full):
+            continue
+        for name in sorted(os.listdir(full)):
+            path = os.path.join(full, name)
+            if name.startswith(".") or name == "0anacron" or not os.path.isfile(path):
+                continue
+            entries.append({"id": cron_id(d + "/" + name, "script"), "kind": "script", "source": d + "/" + name,
+                            "line": 0, "user": "root", "schedule": schedule, "command": d + "/" + name,
+                            "enabled": os.access(path, os.X_OK)})
+    if root == "/" and shutil.which("systemctl"):
+        entries += get_timers()
+    return entries
+
+
+def parse_list_timers(text: str) -> list:
+    """`systemctl list-timers --all --no-legend --no-pager --output=json` (neu) oder Text (alt)."""
+    out = []
+    try:
+        data = json.loads(text)
+        for t in data:
+            out.append({"unit": t.get("unit", ""), "activates": t.get("activates", ""),
+                        "next": int(t["next"]) // 1000000 if t.get("next") else 0,
+                        "last": int(t["last"]) // 1000000 if t.get("last") else 0})
+        return out
+    except (ValueError, TypeError, KeyError):
+        pass
+    for line in text.splitlines():
+        m = re.search(r"(\S+\.timer)\s+(\S+\.service)\s*$", line.strip())
+        if m:
+            out.append({"unit": m.group(1), "activates": m.group(2), "next": 0, "last": 0})
+    return out
+
+
+def get_timers() -> list:
+    rc, out, _ = run(["systemctl", "list-timers", "--all", "--no-legend", "--no-pager", "--output=json"], timeout=30)
+    if rc != 0 or not out.strip().startswith("["):
+        rc, out, _ = run(["systemctl", "list-timers", "--all", "--no-legend", "--no-pager"], timeout=30)
+    timers = parse_list_timers(out) if rc == 0 else []
+    rc, files, _ = run(["systemctl", "list-unit-files", "--type=timer", "--no-legend", "--no-pager"], timeout=30)
+    state = {}
+    for line in files.splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            state[parts[0]] = parts[1]
+    entries = []
+    for t in timers:
+        unit = t["unit"]
+        entries.append({"id": cron_id("timer", unit), "kind": "timer", "source": unit, "line": 0, "user": "root",
+                        "schedule": "", "command": t["activates"], "next_run": t["next"], "last_run": t["last"],
+                        "enabled": state.get(unit, "enabled") not in ("disabled", "masked"),
+                        "unit_state": state.get(unit, "")})
+    return entries
+
+
+def _write_crontab(path: str, lines: list, root: str = "/") -> None:
+    content = "\n".join(lines) + "\n"
+    full = os.path.join(root, path.lstrip("/"))
+    if root == "/" and any(path.startswith(d + "/") for d in CRON_USER_DIRS) and shutil.which("crontab"):
+        # Benutzer-crontabs über das crontab-Programm setzen, damit cron die Änderung sicher bemerkt
+        user = os.path.basename(path)
+        # Kopfzeilen, die Debians crontab beim Installieren selbst voranstellt, nicht verdoppeln
+        while lines and re.match(r"^# (DO NOT EDIT THIS FILE|\(.* installed on |\(Cron version)", lines[0]):
+            lines = lines[1:]
+        content = "\n".join(lines) + "\n"
+        tmp = "/run/syschecker-crontab.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(content)
+        try:
+            rc, _, err = run(["crontab", "-u", user, tmp])
+        finally:
+            os.unlink(tmp)
+        if rc != 0:
+            raise RuntimeError("crontab -u %s fehlgeschlagen: %s" % (user, err.strip()))
+        return
+    st = os.stat(full)
+    tmp = full + ".syschecker-tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, st.st_mode & 0o7777)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(content)
+    os.chown(tmp, st.st_uid, st.st_gid)
+    os.replace(tmp, full)
+    try:
+        os.utime(os.path.dirname(full))   # manche cron-Varianten prüfen die Verzeichniszeit
+    except OSError:
+        pass
+
+
+def cron_set(params: dict, config: dict = None, root: str = "/") -> tuple:
+    """Cronjob/Timer ändern: action = disable | enable | schedule | command."""
+    action = params.get("action")
+    source = params.get("source") or ""
+    entry_id = params.get("id") or ""
+    if action not in ("disable", "enable", "schedule", "command"):
+        raise ValueError("Unbekannte Aktion")
+    entry = {e["id"]: e for e in get_cron(root)}.get(entry_id)
+    if not entry or entry["source"] != source:
+        raise RuntimeError("Eintrag wurde seit der letzten Meldung verändert oder entfernt – bitte Inventar "
+                           "aktualisieren und erneut versuchen")
+    if entry["kind"] == "timer":
+        if action not in ("disable", "enable"):
+            raise ValueError("systemd-Timer können nur aktiviert oder deaktiviert werden")
+        return run(["systemctl", "disable" if action == "disable" else "enable", "--now", source], timeout=60)
+    if entry["kind"] == "script":
+        if action not in ("disable", "enable"):
+            raise ValueError("Skripte in cron.daily usw. können nur aktiviert oder deaktiviert werden")
+        full = os.path.join(root, source.lstrip("/"))
+        mode = os.stat(full).st_mode
+        os.chmod(full, (mode & ~0o111) if action == "disable" else (mode | ((mode & 0o444) >> 2) | 0o100))
+        return 0, "%s %s\n" % (source, "deaktiviert (nicht mehr ausführbar)" if action == "disable" else "aktiviert"), ""
+    full = os.path.join(root, source.lstrip("/"))
+    lines = read_file(full).splitlines()
+    idx = entry["line"] - 1
+    raw = lines[idx]
+    with_user = not any(source.startswith(d + "/") for d in CRON_USER_DIRS)
+    schedule, user, command, enabled = parse_cron_line(raw, with_user)
+    if action == "disable":
+        if not enabled:
+            return 0, "bereits deaktiviert\n", ""
+        lines[idx] = CRON_OFF + raw
+    elif action == "enable":
+        if enabled:
+            return 0, "bereits aktiv\n", ""
+        lines[idx] = raw.strip()[len(CRON_OFF.strip()):].strip()
+    else:
+        if action == "schedule":
+            schedule = (params.get("schedule") or "").strip()
+            if not valid_cron_schedule(schedule):
+                raise ValueError("Ungültiger Zeitplan (5 Felder wie '0 3 * * *' oder @daily)")
+        else:
+            if str((config or {}).get("allow_cron_command_edit", "false")).lower() not in ("1", "true", "yes"):
+                raise RuntimeError("Befehle ändern ist auf diesem Host nicht erlaubt (allow_cron_command_edit = true "
+                                   "in agent.conf setzen)")
+            command = (params.get("command") or "").strip()
+            if not command or "\n" in command or "\r" in command or len(command) > 1000:
+                raise ValueError("Ungültiger Befehl (eine Zeile, max. 1000 Zeichen)")
+        new = " ".join([schedule] + ([user] if with_user else []) + [command])
+        lines[idx] = (CRON_OFF + new) if not enabled else new
+    _write_crontab(source, lines, root)
+    return 0, "%s, Zeile %d: %s\n" % (source, entry["line"], {"disable": "deaktiviert", "enable": "aktiviert",
+                                                              "schedule": "Zeitplan geändert",
+                                                              "command": "Befehl geändert"}[action]), ""
+
+
+# --------------------------------------------------------------------------
 # Konfiguration, Zustand und Server-Kommunikation
 # --------------------------------------------------------------------------
 
@@ -2330,6 +2568,7 @@ def load_config(path: str) -> dict:
     cfg.setdefault("docker_socket", "")
     cfg.setdefault("image_check_interval", "21600")
     cfg.setdefault("update_pubkey", "")
+    cfg.setdefault("allow_cron_command_edit", "false")
     cfg["server_url"] = cfg["server_url"].rstrip("/")
     return cfg
 
@@ -2637,6 +2876,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = apply_network(params.get("network") or {}, config or {}, state or {})
         elif jtype in DOCKER_JOBS:
             rc, out, err = docker_job(jtype, params, config or {})
+        elif jtype == "cron_set":
+            rc, out, err = cron_set(params, config or {})
         elif jtype == "agent_update":
             rc, out, err, reloaded = self_update(config or {}, state or {}, params)
             if reloaded:

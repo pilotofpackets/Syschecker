@@ -37,12 +37,13 @@ EVENTS = {
     "min_version": ("Paket unter Mindestversion", True),
     "account_locked": ("Web-Konto nach Fehlversuchen gesperrt", True),
     "vulnerability": ("Neue bekannte Sicherheitslücke (Distributionsmeldung)", True),
+    "cron_added": ("Neuer Cronjob / systemd-Timer", False),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
             "new_host": "info", "admin_added": "critical", "user_change": "warning", "ssh_key": "warning",
             "port_opened": "warning", "firewall": "critical", "min_version": "critical",
-            "account_locked": "warning", "vulnerability": "critical"}
+            "account_locked": "warning", "vulnerability": "critical", "cron_added": "warning"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
@@ -178,6 +179,8 @@ class Notifier:
             elif kind == "port_opened":
                 self.emit("port_opened", f"{name}: neuer offener Port {e['port']}",
                           f"Prozess: {e.get('process') or '?'}", host)
+            elif kind == "cron_added":
+                self.emit("cron_added", f"{name}: neuer Cronjob/Timer", f"{e['schedule']}  {e['entry']}", host)
             elif kind == "container_update":
                 self.emit("container_update", f"{name}: Update für Container {e['container']} verfügbar",
                           f"Image: {e.get('image') or '?'}", host)

@@ -64,6 +64,26 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
             clean["network"] = normalize_network(params.get("network"))
         except PlanError as e:
             raise ValueError(str(e))
+    if jtype == "cron_set":
+        action = params.get("action")
+        if action not in ("disable", "enable", "schedule", "command"):
+            raise ValueError("Unbekannte Cron-Aktion")
+        if not re.match(r"^[0-9a-f]{12}$", str(params.get("id") or "")):
+            raise ValueError("Ungültige Cron-ID")
+        source = str(params.get("source") or "")
+        if not re.match(r"^(/[A-Za-z0-9._@:+-]+)+$|^[A-Za-z0-9._@:-]+\.timer$", source):
+            raise ValueError("Ungültige Quelle")
+        clean.update(id=params["id"], source=source, action=action)
+        if action == "schedule":
+            from .crontab import valid_schedule
+            if not valid_schedule(str(params.get("schedule") or "")):
+                raise ValueError("Ungültiger Zeitplan (5 Felder wie '0 3 * * *' oder @daily)")
+            clean["schedule"] = " ".join(str(params["schedule"]).split())
+        if action == "command":
+            cmd = str(params.get("command") or "").strip()
+            if not cmd or "\n" in cmd or "\r" in cmd or len(cmd) > 1000:
+                raise ValueError("Ungültiger Befehl (eine Zeile, max. 1000 Zeichen)")
+            clean["command"] = cmd
     if jtype == "compose_update":
         project = str(params.get("project") or "").strip()
         if not CONTAINER_RE.match(project):

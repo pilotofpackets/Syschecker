@@ -37,3 +37,7 @@ keep_enroll_token = false
 # Öffentlicher Schlüssel (Ed25519, Base64) für signierte Selbstupdates; setzt install.sh.
 # Leer = keine Updates per Knopfdruck.
 update_pubkey =
+
+# Befehle von Cronjobs aus der Weboberfläche ändern erlauben (Zeitplan ändern und
+# (de)aktivieren geht immer). Achtung: entspricht beliebigem Code als root.
+allow_cron_command_edit = false

@@ -369,6 +369,22 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     last_ip     TEXT
 );
 
+-- Cronjobs, Skripte in cron.daily usw. und systemd-Timer je Host
+CREATE TABLE IF NOT EXISTS host_cron (
+    host_id  TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    id       TEXT NOT NULL,             -- vom Agent: Hash aus Datei und Zeile
+    kind     TEXT NOT NULL,             -- crontab | script | timer
+    source   TEXT NOT NULL,
+    line     INTEGER NOT NULL DEFAULT 0,
+    user     TEXT NOT NULL DEFAULT '',
+    schedule TEXT NOT NULL DEFAULT '',
+    command  TEXT NOT NULL DEFAULT '',
+    enabled  INTEGER NOT NULL DEFAULT 1,
+    next_run INTEGER,
+    last_run INTEGER,
+    PRIMARY KEY (host_id, id)
+);
+
 -- Registrierungen, die auf Freigabe durch einen Admin warten (nur bei aktivierter Host-Freigabe)
 CREATE TABLE IF NOT EXISTS pending_hosts (
     id               TEXT PRIMARY KEY,
@@ -444,6 +460,7 @@ JOB_TYPES = {
     "user_ensure": "Benutzer anlegen/aktualisieren",
     "network_apply": "Netzwerk anwenden (mit Rückabwicklung)",
     "agent_update": "Agent aktualisieren (signiert)",
+    "cron_set": "Cronjob ändern",
 }
 
 
@@ -546,6 +563,8 @@ class Database:
         ("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0"),
         ("packages", "source", "TEXT"),            # Quellpaket, falls abweichend vom Paketnamen
         ("hosts", "vuln_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "cron_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "cron_edit", "INTEGER NOT NULL DEFAULT 0"),   # Agent erlaubt das Ändern von Cron-Befehlen
         ("packages", "source_version", "TEXT"),
         ("users", "locked_until", "INTEGER"),
     ]
@@ -881,6 +900,29 @@ class Database:
                     if e[2] == "ssh_key" and e[4] == "added":
                         changes["events"].append({"kind": "ssh_key_added", "user": e[3].split(":", 1)[0],
                                                   "comment": e[6] or ""})
+
+        if isinstance(report.get("cron"), list):
+            crons = [x for x in report["cron"] if isinstance(x, dict) and x.get("id") and x.get("source")][:2000]
+            old_cron = {f"{r['source']} {r['command'][:120]}": f"{r['schedule']}{'' if r['enabled'] else ' (aus)'}"
+                        for r in c.execute("SELECT source, command, schedule, enabled FROM host_cron WHERE host_id = ?",
+                                           (host_id,))}
+            c.execute("DELETE FROM host_cron WHERE host_id = ?", (host_id,))
+            c.executemany("INSERT OR REPLACE INTO host_cron(host_id, id, kind, source, line, user, schedule, command, "
+                          "enabled, next_run, last_run) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          [(host_id, str(x["id"])[:16], str(x.get("kind") or "crontab")[:10], str(x["source"])[:300],
+                            int(x.get("line") or 0), str(x.get("user") or "")[:64], str(x.get("schedule") or "")[:100],
+                            str(x.get("command") or "")[:1000], 1 if x.get("enabled") else 0,
+                            x.get("next_run") or None, x.get("last_run") or None) for x in crons])
+            c.execute("UPDATE hosts SET cron_count = ?, cron_edit = ? WHERE id = ?",
+                      (sum(1 for x in crons if x.get("enabled")), 1 if report.get("cron_command_edit") else 0, host_id))
+            if track:
+                new_cron = {f"{x['source']} {str(x.get('command') or '')[:120]}":
+                            f"{x.get('schedule')}{'' if x.get('enabled') else ' (aus)'}" for x in crons}
+                before = len(events)
+                diff("cron", old_cron, new_cron)
+                for e in events[before:]:
+                    if e[4] == "added":
+                        changes["events"].append({"kind": "cron_added", "entry": e[3], "schedule": e[6]})
 
         net = report.get("net") if isinstance(report.get("net"), dict) else None
         if net is not None:

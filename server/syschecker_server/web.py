@@ -293,6 +293,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                                      (host_id,))
     from .web_inventory import host_inventory_context  # spät importieren (zirkulärer Import)
     ctx.update(host_inventory_context(db, host, tab))
+    if tab == "cron":
+        ctx["crons"] = db.query("SELECT * FROM host_cron WHERE host_id = ? ORDER BY kind, source, line", (host_id,))
     if tab == "vulns":
         from . import vulns
         ctx["vuln_covered"] = vulns.ecosystems_for(host) is not None

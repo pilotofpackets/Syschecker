@@ -91,7 +91,7 @@ Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenke
 
 `dpkg-query`, `apt`, `apt-get`, `apt-mark`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `zypper`, `pacman`, `checkupdates`, `arch-audit`, `systemctl`, `systemd-detect-virt`, `ip`, `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
 
-Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visudo` (prüft die sudoers-Datei vor dem Aktivieren), `chown`, `restorecon` (SELinux), `netplan`, `nmcli`, `systemctl restart networking`, `systemctl restart systemd-networkd`.
+Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visudo` (prüft die sudoers-Datei vor dem Aktivieren), `chown`, `restorecon` (SELinux), `netplan`, `nmcli`, `systemctl restart networking`, `systemctl restart systemd-networkd`. Für `cron_set`: `crontab -u <benutzer>`, `systemctl enable/disable --now <timer>`.
 
 ### Was der Server auslösen kann (Jobs)
 
@@ -106,6 +106,7 @@ Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visu
 | `compose_update` | `docker compose pull && up -d` im Projektverzeichnis | Verzeichnis aus den Container-Labels; die setzt nur, wer ohnehin Docker-Rechte hat |
 | `user_ensure` | Benutzer anlegen/anpassen: Gruppen, Shell, sudo (`/etc/sudoers.d/90-syschecker-<name>`), Passwort-Hash, SSH-Keys | Nur auf Knopfdruck (Host → Soll-Zustand) oder einmalig nach einer Bauplan-Installation. Name, Gruppen und Shell gegen feste Muster/Liste geprüft; nur SHA-512-/yescrypt-Hashes, nie Klartext; SSH-Keys werden in einem markierten Block in `authorized_keys` verwaltet, eigene Keys bleiben erhalten; `root` und Systemkonten (UID < 1000) sind tabu |
 | `network_apply` | Netzwerk nach Bauplan (IP, Maske, Gateway, VLAN, IPv6 an/aus, DNS, MTU) über netplan, NetworkManager oder ifupdown | Alte Konfiguration wird gesichert. Erreicht der Agent den Server danach nicht innerhalb von **90 s**, stellt er die alte Konfiguration automatisch wieder her (auch nach einem Absturz/Neustart des Agents) |
+| `cron_set` | Cronjob deaktivieren/aktivieren (Zeile wird mit `#syschecker-off#` auskommentiert), Zeitplan ändern; cron.daily-Skripte per Ausführungsrecht, systemd-Timer per `systemctl enable/disable` | Nur der Zeitplan ist frei änderbar. **Befehle ändern** entspricht beliebigem Code als root und ist deshalb nur mit `allow_cron_command_edit = true` in agent.conf möglich (Standard: aus). Änderung nur, wenn die Zeile noch exakt so aussieht wie gemeldet |
 | `agent_update` | eigene Agent-Datei durch die Version vom Server ersetzen und neu laden | nur mit gültiger Ed25519-Signatur zum bei der Installation hinterlegten Schlüssel, nie ein Downgrade (siehe unten) |
 
 **Nicht möglich:** beliebige Befehle, beliebige Dateien lesen oder schreiben, Pakete aus fremden Quellen, sonstige Konfiguration ändern.
