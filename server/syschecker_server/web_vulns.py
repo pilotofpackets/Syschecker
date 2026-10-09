@@ -27,7 +27,8 @@ def vulns_page(request: Request, host: str = "", severity: str = "", user: str =
         "GROUP BY a.id", tuple(params))
     if severity:
         rows = [r for r in rows if vulns.severity_rank(r["severity"]) >= vulns.severity_rank(severity)]
-    rows.sort(key=lambda r: (-vulns.severity_rank(r["severity"]), -r["hosts"], r["published"]), reverse=False)
+    rows.sort(key=lambda r: r["published"], reverse=True)                       # neueste zuerst …
+    rows.sort(key=lambda r: (-vulns.severity_rank(r["severity"]), -r["hosts"]))  # … innerhalb von Schwere/Hosts
     hosts = db.list_hosts()
     uncovered = [h for h in hosts if not vulns.ecosystems_for(h)]
     return render(request, "vulns.html", advisories=rows, hosts=hosts, uncovered=uncovered, host_filter=host,
