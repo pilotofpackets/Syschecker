@@ -420,6 +420,17 @@ CREATE TABLE IF NOT EXISTS proxmox_vms (
     PRIMARY KEY (cluster_id, vmid)
 );
 
+-- VM-Vorlagen (Katalog) für Bestellungen per Weboberfläche oder API
+CREATE TABLE IF NOT EXISTS vm_templates (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,          -- Kennung für die API, z. B. ubuntu-24.04-klein
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    config_json TEXT NOT NULL,                 -- Umgebung, Node, Template, Größen, Grenzen, Profil, Verwaltung
+    created_at  INTEGER NOT NULL
+);
+
 -- Registrierungen, die auf Freigabe durch einen Admin warten (nur bei aktivierter Host-Freigabe)
 CREATE TABLE IF NOT EXISTS pending_hosts (
     id               TEXT PRIMARY KEY,
@@ -1239,6 +1250,15 @@ class Database:
     @staticmethod
     def new_plan_token() -> str:
         return "pl_" + secrets.token_urlsafe(24)
+
+    def set_plan_meta(self, plan_id: int, **fields) -> None:
+        """Zusatzfelder eines Bauplans (z. B. Bestellreferenz) im JSON speichern."""
+        row = self.get_plan(plan_id)
+        if row:
+            plan = row["plan"]
+            plan.update(fields)
+            self.execute("UPDATE host_plans SET plan_json = ?, updated_at = ? WHERE id = ?",
+                         (json.dumps(plan), now(), plan_id))
 
     def plan_by_token(self, token: str) -> dict | None:
         """Bauplan zu einem noch nicht verbrauchten Bauplan-Token."""

@@ -4,7 +4,8 @@
 {% block content %}
 <div class="toolbar">
   <h1 style="margin:0">Virtuelle Maschinen</h1>
-  {% if can('operator') %}<form class="inline" method="post" action="/vms/sync"><button type="submit" class="secondary">Jetzt abgleichen</button></form>{% endif %}
+  <div>{% if can('operator') %}<a class="btn secondary" href="/vm-templates">VM-Vorlagen</a>
+  <form class="inline" method="post" action="/vms/sync"><button type="submit" class="secondary">Jetzt abgleichen</button></form>{% endif %}</div>
 </div>
 <p class="muted">Alle VMs und Container der Proxmox-Umgebungen – Status direkt von Proxmox (jede Minute), Snapshots und Backups alle 30 Minuten.
 Zuordnung zum Host über die MAC-Adresse. Letzter Abgleich {{ last_sync|ago }}.</p>

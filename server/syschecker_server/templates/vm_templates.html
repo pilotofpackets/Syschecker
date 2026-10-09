@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}VM-Vorlagen{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">VM-Vorlagen</h1>
+  {% if can('admin') %}<a class="btn" href="/vm-templates?edit=new">+ Vorlage</a>{% endif %}
+</div>
+<p class="muted">Katalog für Bestellungen – z. B. aus einem Bestellportal über die API (<code>POST /api/v1/vms</code>, siehe <code>docs/api-vms.md</code>).
+Eine Vorlage legt Umgebung, Template und Größe fest; Bestellungen dürfen die Größe bis zu den Grenzen ändern.</p>
+<div class="panel">
+  <table>
+    <tr><th>Kennung</th><th>Titel</th><th>Umgebung / Template</th><th>Standard</th><th>Grenzen</th><th>Agent</th><th></th></tr>
+    {% for t in templates_ %}
+    <tr style="{{ '' if t.enabled else 'opacity:.5' }}"><td class="mono">{{ t.name }}</td><td>{{ t.title }}<div class="muted" style="font-size:12px">{{ t.description }}</div></td>
+      <td>{% for c in clusters if c.id == t.cluster %}{{ c.name }}{% endfor %} / {{ t.node or 'Standard-Node' }} / {{ t.template }}</td>
+      <td>{{ t.cores }} vCPU · {{ t.memory }} MB · {{ t.disk }}{% if t.profile %}<div class="muted" style="font-size:12px">Profil {{ t.profile }}</div>{% endif %}</td>
+      <td class="muted">≤ {{ t.max_cores }} vCPU · {{ t.max_memory }} MB · {{ t.max_disk }} GB</td>
+      <td>{{ MANAGED_MODES[t.managed] }}</td>
+      <td>{% if can('admin') %}<a class="btn secondary small" href="/vm-templates?edit={{ t.id }}">bearbeiten</a>
+        <form class="inline" method="post" action="/vm-templates/{{ t.id }}/delete" onsubmit="return confirm('Vorlage löschen? Bestehende VMs bleiben.')"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Noch keine Vorlagen.</td></tr>{% endfor %}
+  </table>
+</div>
+{% if editing and can('admin') %}{% set t = tpl or defaults %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ 'Vorlage bearbeiten' if tpl else 'Neue Vorlage' }}</h2>
+  {% if px and px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
+  <form method="post" action="/vm-templates">
+    <input type="hidden" name="id" value="{{ tpl.id if tpl else '' }}">
+    <div class="fields">
+      <label class="field">Kennung (für die API)<input name="name" value="{{ tpl.name if tpl else '' }}" required pattern="[a-z0-9][a-z0-9._\-]{1,62}" placeholder="ubuntu-24.04-klein"></label>
+      <label class="field">Titel<input name="title" value="{{ tpl.title if tpl else '' }}" placeholder="Ubuntu 24.04 – klein"></label>
+      <label class="field">Beschreibung<input name="description" value="{{ tpl.description if tpl else '' }}"></label>
+      <label class="field">Aktiv<select name="enabled"><option value="1">ja</option><option value="0" {{ 'selected' if tpl and not tpl.enabled }}>nein</option></select></label>
+      <label class="field">Proxmox-Umgebung<select name="cluster">{% for c in clusters %}<option value="{{ c.id }}" {{ 'selected' if t.cluster == c.id }}>{{ c.name }}</option>{% endfor %}</select></label>
+      <label class="field">Node (leer = Standard)<input name="node" value="{{ t.node }}" list="nodes"><datalist id="nodes">{% for n in (px.nodes if px else []) %}<option>{{ n }}</option>{% endfor %}</datalist></label>
+      <label class="field">Template (VMID)<select name="template">{% for x in (px.templates if px else []) %}<option value="{{ x.vmid }}" {{ 'selected' if t.template == x.vmid }}>{{ x.vmid }} – {{ x.name }}</option>{% else %}<option value="{{ t.template or '' }}">{{ t.template or 'keine Templates gefunden' }}</option>{% endfor %}</select></label>
+      <label class="field">Profil (Pakete/Benutzer/Soll-Zustand)<select name="profile"><option value="">–</option>{% for p in profiles %}<option {{ 'selected' if t.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Agent<select name="managed">{% for k, v in MANAGED_MODES.items() %}<option value="{{ k }}" {{ 'selected' if t.managed == k }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">vCPU (Standard / max.)<span style="display:flex;gap:6px"><input name="cores" type="number" min="1" value="{{ t.cores }}"><input name="max_cores" type="number" min="1" value="{{ t.max_cores }}"></span></label>
+      <label class="field">RAM MB (Standard / max.)<span style="display:flex;gap:6px"><input name="memory" type="number" min="256" step="256" value="{{ t.memory }}"><input name="max_memory" type="number" min="256" step="256" value="{{ t.max_memory }}"></span></label>
+      <label class="field">Platte (Standard, z. B. 20G / max. GB)<span style="display:flex;gap:6px"><input name="disk" value="{{ t.disk }}"><input name="max_disk" type="number" min="1" value="{{ t.max_disk }}"></span></label>
+      <label class="field">Bridge (leer = Standard)<input name="bridge" value="{{ t.bridge }}"></label>
+      <label class="field">Storage (leer = wie Template)<input name="storage" value="{{ t.storage }}"></label>
+    </div>
+    <button type="submit" style="margin-top:12px">Speichern</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

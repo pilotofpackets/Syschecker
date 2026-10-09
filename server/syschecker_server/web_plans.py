@@ -19,7 +19,8 @@ from .web import _visible_token, redirect, render, templates
 router = APIRouter(include_in_schema=False)
 
 METHODS = {"proxmox": "Proxmox-VM", "pxe": "PXE", "iso": "USB/ISO", "agent": "bestehender Host"}
-_STATUS_CLASS = {"verbunden": "ok", "installiert": "warn", "wird erstellt": "warn", "fehlgeschlagen": "crit"}
+_STATUS_CLASS = {"verbunden": "ok", "fertig": "ok", "installiert": "warn", "wird erstellt": "warn",
+                 "fehlgeschlagen": "crit", "gelöscht": ""}
 
 
 def plan_status(status: str) -> Markup:
@@ -63,6 +64,7 @@ def plan_from_form(form) -> dict:
         },
         "users": users_from_form(form),
         "packages": form.get("packages") or "",
+        "managed": form.get("managed", "1") != "0" or form.get("method") != "proxmox",
         "proxmox": {"node": form.get("px_node"), "template": form.get("px_template") or 0,
                     "cores": form.get("px_cores") or 2, "memory": form.get("px_memory") or 2048,
                     "disk": form.get("px_disk") or "20G", "bridge": form.get("px_bridge") or "",

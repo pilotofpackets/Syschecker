@@ -200,6 +200,10 @@ sudo systemctl edit syschecker-agent
 
 Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von releases.ubuntu.com, deb.debian.org, dl.rockylinux.org, repo.almalinux.org, dl.fedoraproject.org und github.com (iPXE-Quellcode).
 
+### Maschinen ohne Agent (fremde VMs)
+
+Für Proxmox-VMs mit `managed: false` installiert syschecker **keinen** Agent. Die VM lädt beim ersten Start mit ihrem Einmal-Token ein Skript (Hostname, Pakete aus den eigenen Quellen, Benutzer mit SSH-Keys/Passwort-Hash/sudo), schickt die letzten Zeilen des Protokolls zurück (`/var/log/syschecker-grundinstallation.log`) und hat danach keine Verbindung mehr; das Token verfällt dabei. syschecker sieht und steuert die Maschine anschließend nur noch über die Proxmox-API.
+
 ## 4. Geheimnisse und wo sie liegen
 
 | Geheimnis | Ort | Schutz |

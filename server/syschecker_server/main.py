@@ -12,8 +12,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, backup, categories, provisioning, vms, vulns, web, web_admin, web_cron, web_inventory,
-               web_plans, web_proxmox, web_schedules, web_vulns)
+from . import (__version__, api, api_vms, backup, categories, provisioning, vms, vulns, web, web_admin, web_cron,
+               web_inventory, web_plans, web_proxmox, web_schedules, web_vulns)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -158,6 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return RedirectResponse(url=f"/login?next={request.url.path}", status_code=303)
 
     app.include_router(api.router)
+    app.include_router(api_vms.router)
     app.include_router(provisioning.router)
     app.include_router(web.router)
     app.include_router(web_inventory.router)

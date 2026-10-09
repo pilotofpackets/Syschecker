@@ -8,7 +8,7 @@ import threading
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import proxmox, vms
+from . import catalog, proxmox, vms
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem
@@ -192,3 +192,40 @@ def vm_rebuild(cluster_id: int, vmid: int, confirm_name: str = Form(""), user: s
     threading.Thread(target=run, name=f"vm-rebuild-{plan_id}", daemon=True).start()
     db.audit(user, "vm.rebuild", f"{vm['cluster']}/{vmid} {vm['name']}")
     return redirect(f"/plans/{plan_id}", msg="VM wird gelöscht und nach dem Bauplan neu erstellt …")
+
+
+# --------------------------------------------------------------------------
+# VM-Vorlagen (Katalog für Bestellungen)
+# --------------------------------------------------------------------------
+
+@router.get("/vm-templates", response_class=HTMLResponse)
+def vm_templates(request: Request, edit: str = "", user: str = Depends(web_role("operator")),
+                 db: Database = Depends(get_db)):
+    tpl = catalog.get_template(db, edit) if edit and edit != "new" else None
+    cid = (tpl or {}).get("cluster") or (proxmox.get_cluster(db) or {}).get("id")
+    return render(request, "vm_templates.html", templates_=catalog.list_templates(db), tpl=tpl, editing=bool(edit),
+                  clusters=proxmox.list_clusters(db), profiles=db.list_profiles(), MANAGED_MODES=catalog.MANAGED_MODES,
+                  px=proxmox.choices(db, cid) if edit else None, defaults=catalog.DEFAULTS)
+
+
+@router.post("/vm-templates")
+async def vm_template_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    form = await request.form()
+    tid = int(form.get("id") or 0) or None
+    try:
+        data = catalog.clean(db, dict(form))
+    except ValueError as e:
+        return redirect(f"/vm-templates?edit={tid or 'new'}", err=str(e))
+    other = catalog.get_template(db, data["name"])
+    if other and other["id"] != tid:
+        return redirect(f"/vm-templates?edit={tid or 'new'}", err="Kennung bereits vergeben")
+    catalog.save(db, data, tid)
+    db.audit(user, "vm_template.save", data["name"])
+    return redirect("/vm-templates", msg=f"Vorlage „{data['title']}“ gespeichert")
+
+
+@router.post("/vm-templates/{tid}/delete")
+def vm_template_delete(tid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    db.execute("DELETE FROM vm_templates WHERE id = ?", (tid,))
+    db.audit(user, "vm_template.delete", str(tid))
+    return redirect("/vm-templates", msg="Vorlage gelöscht")

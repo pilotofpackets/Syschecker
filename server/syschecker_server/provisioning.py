@@ -518,6 +518,11 @@ def install_sh(request: Request, token: str, profile: str = "", mac: str = "", d
     tplan = db.plan_by_token(token)
     if not tplan and not enrollment.valid_for_install(db, token):
         raise HTTPException(status_code=403, detail="Ungültiges oder abgelaufenes Token")
+    if tplan and tplan["plan"].get("managed") is False:
+        # fremde Maschine: Grundinstallation ohne Agent
+        from . import baseinstall
+        prof = db.get_profile(tplan["plan"].get("profile") or "")
+        return PlainTextResponse(baseinstall.render(base_url(request), token, tplan["plan"], prof), media_type=TEXT)
     if tplan:
         profile = tplan["plan"].get("profile") or ""
     elif mac and not profile:
@@ -660,6 +665,22 @@ def hostname(token: str, profile: str = "", mac: str = "", db: Database = Depend
 def install_done(token: str, profile: str = "", mac: str = "", hostname: str = "", db: Database = Depends(get_db)):
     check_token(db, token)
     db.mark_machine_installed(mac, sanitize_hostname(hostname) or "unbekannt", profile if db.get_profile(profile) else None)
+    return {"ok": True}
+
+
+@router.post("/provision/{token}/base-done", tags=["provisioning"])
+async def base_done(token: str, request: Request, status: str = "ok", db: Database = Depends(get_db)):
+    """Ergebnis der Grundinstallation einer Maschine ohne Agent; verbraucht das Einmal-Token."""
+    row = db.plan_by_token(token)
+    if not row or row["plan"].get("managed") is not False:
+        raise HTTPException(status_code=403, detail="Ungültiges Token")
+    if not db.consume_plan_token(row["id"], token):
+        raise HTTPException(status_code=403, detail="Token bereits verbraucht")
+    body = (await request.body())[:8000].decode("utf-8", "replace")
+    ok = status == "ok"
+    db.plan_log(row["id"], "Grundinstallation " + ("abgeschlossen" if ok else "mit Fehlern beendet") +
+                " (ohne Agent):\n" + "\n".join("    " + line for line in body.strip().splitlines()[-60:]),
+                "fertig" if ok else "fehlgeschlagen")
     return {"ok": True}
 
 

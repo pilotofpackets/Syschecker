@@ -31,6 +31,9 @@
     {% elif px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
     {% set pp = plan.proxmox or {} %}
     <div class="fields">
+      <label class="field">Verwaltung<select name="managed">
+        <option value="1" {{ 'selected' if plan.managed != false }}>mit Agent (überwacht und steuerbar)</option>
+        <option value="0" {{ 'selected' if plan.managed == false }}>ohne Agent – fremde Maschine (nur VM + Grundinstallation)</option></select></label>
       <label class="field">Proxmox-Umgebung<select name="px_cluster" id="px_cluster" onchange="loadPx(this.value)">{% for c in px.clusters %}<option value="{{ c.id }}" {{ 'selected' if c.id == px.cfg.id }}>{{ c.name }}</option>{% endfor %}</select></label>
       <label class="field">Node<select name="px_node">{% for n in px.nodes %}<option {{ 'selected' if (pp.node or px.cfg.node) == n }}>{{ n }}</option>{% else %}<option value="{{ pp.node or px.cfg.node }}">{{ pp.node or px.cfg.node or '–' }}</option>{% endfor %}</select></label>
       <label class="field">Template (Cloud-Image)<select name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }}>{{ t.vmid }} – {{ t.name }}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select></label>

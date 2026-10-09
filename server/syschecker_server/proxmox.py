@@ -352,7 +352,8 @@ def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) ->
         plan["proxmox"]["node"] = node
         plan["proxmox"]["cluster"] = cfg["id"]
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
-        db.plan_log(plan_id, f"VM {vmid} gestartet (MAC {mac}) – warte auf den Agent", "installiert")
+        waiting = "warte auf die Grundinstallation (ohne Agent)" if plan.get("managed") is False else "warte auf den Agent"
+        db.plan_log(plan_id, f"VM {vmid} gestartet (MAC {mac}) – {waiting}", "installiert")
     except (ProxmoxError, ValueError, KeyError) as e:
         db.plan_log(plan_id, f"Fehler: {e}", "fehlgeschlagen")
 

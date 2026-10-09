@@ -201,7 +201,11 @@ def normalize_plan(plan: dict) -> dict:
         "network": normalize_network(plan.get("network")),
         "users": [normalize_user(u) for u in plan.get("users") or [] if (u.get("name") or "").strip()],
         "packages": normalize_packages(plan.get("packages")),
+        # False = fremde Maschine: nur Proxmox + Grundinstallation, kein Agent
+        "managed": plan.get("managed", True) not in (False, "0", "false", "no", ""),
     }
+    if not out["managed"] and method != "proxmox":
+        raise PlanError("Maschinen ohne Agent gibt es nur als Proxmox-VM")
     names = [u["name"] for u in out["users"]]
     if len(names) != len(set(names)):
         raise PlanError("Benutzernamen müssen eindeutig sein")
@@ -215,7 +219,7 @@ def normalize_plan(plan: dict) -> dict:
             "cores": max(1, min(int(px.get("cores") or 2), 128)),
             "memory": max(256, min(int(px.get("memory") or 2048), 1048576)),
             "disk": (str(px.get("disk") or "20G")).strip().upper(),
-            "bridge": (px.get("bridge") or "vmbr0").strip(),
+            "bridge": (px.get("bridge") or "").strip(),     # leer = Standard der Umgebung
             "storage": (px.get("storage") or "").strip(),
             "cluster": int(px.get("cluster") or 0) or None,
         }
@@ -223,7 +227,7 @@ def normalize_plan(plan: dict) -> dict:
             raise PlanError("Proxmox: Template (VMID) auswählen")
         if not re.match(r"^\d+[GM]$", out["proxmox"]["disk"]):
             raise PlanError("Proxmox: Festplattengröße wie 20G angeben")
-        if not re.match(r"^[A-Za-z0-9_.-]+$", out["proxmox"]["bridge"]):
+        if out["proxmox"]["bridge"] and not re.match(r"^[A-Za-z0-9_.-]+$", out["proxmox"]["bridge"]):
             raise PlanError("Proxmox: ungültige Bridge")
     return out
 

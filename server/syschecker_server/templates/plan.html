@@ -4,7 +4,7 @@
 {% if busy %}<meta http-equiv="refresh" content="5">{% endif %}
 {% set net = plan.network %}{% set px = plan.proxmox or {} %}
 <div class="toolbar">
-  <h1 style="margin:0">{{ plan.hostname }} <span style="font-size:14px;font-weight:400">{{ METHODS.get(plan.method, plan.method) }} · {{ plan_status(row.status) }}</span></h1>
+  <h1 style="margin:0">{{ plan.hostname }} <span style="font-size:14px;font-weight:400">{{ METHODS.get(plan.method, plan.method) }} · {{ plan_status(row.status) }}{% if plan.managed == false %} · <span class="badge">ohne Agent</span>{% endif %}</span></h1>
   <div>{% if can('operator') %}
     <a class="btn secondary" href="/plans/{{ row.id }}/edit">Bearbeiten</a>
     {% if plan.method == 'proxmox' and row.status in ('fehlgeschlagen', 'geplant') %}
@@ -14,6 +14,7 @@
     <form class="inline" method="post" action="/plans/{{ row.id }}/delete" onsubmit="return confirm('Bauplan löschen? Die Maschine selbst bleibt unverändert.')"><button class="danger" type="submit">Löschen</button></form>
   {% endif %}</div>
 </div>
+{% if plan.managed == false %}<div class="flash">Fremde Maschine: syschecker legt nur die VM an und richtet beim ersten Start Hostname, Pakete und Benutzer ein (Protokoll unten). Es wird kein Agent installiert – danach nur noch Proxmox-Sicht und -Aktionen (Menü VMs).</div>{% endif %}
 {% if plan.method != 'agent' %}<p class="muted">Einmal-Token: {% if row.enroll_token %}<span class="badge ok">gültig</span> – nur für diesen Bauplan, verfällt bei der Registrierung{% else %}<span class="badge">verbraucht</span>{% endif %}</p>{% endif %}
 {% if row.host_id %}<div class="flash">Verbunden mit Host <a href="/hosts/{{ row.host_id }}?tab=desired">{{ plan.hostname }}</a> – Soll/Ist-Vergleich im Tab „Soll-Zustand“.</div>{% endif %}
 
