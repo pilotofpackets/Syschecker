@@ -41,11 +41,33 @@ Node, Template, Kerne, RAM, Platte, Bridge, Storage wählen; Netzwerk und Benutz
 
 ### 6. VMs im Blick und steuern
 
-Menü **VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), vorhandene Snapshots und Backups (vzdump/PBS; die Liste wird alle 30 Minuten gelesen – angelegt werden sie weiter von Proxmox bzw. PBS, nicht von syschecker). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.
+Menü **VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), vorhandene Snapshots und Backups (vzdump/PBS; die Liste wird alle 30 Minuten gelesen – die regelmäßigen Backups macht weiter Proxmox bzw. PBS; syschecker legt nur die Sicherheitsnetz-Snapshots und -Backups aus Abschnitt 7 an). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.
 
 Aktionen: starten, herunterfahren, neu starten, hart ausschalten (Operator); löschen und – bei VMs mit Bauplan – komplett neu aufsetzen (Admin, Name der VM muss eingetippt werden). Templates werden nie gesteuert oder gelöscht.
 
 Zusätzlich nötige Rechte für das Token: `VM.Audit` (Status), `VM.Snapshot.Rollback` ist **nicht** nötig; für Backups `Datastore.Audit` auf den Backup-Storages; zum Löschen `VM.Allocate`.
+
+### 7. Sicherheitsnetz: Snapshot vor Updates, Backup vor dem Neu-Aufsetzen
+
+Einstellung unter *Proxmox → Sicherheitsnetz* (gilt für alle Umgebungen, Standard: beides an).
+
+**Snapshot vor Updates.** Ist ein Host eine Proxmox-VM (Zuordnung über die MAC) und steht für ihn ein Update-Job an – Updates, Komplett-Upgrade, Pakete installieren/entfernen, Aufräumen; egal ob von Hand, per Zeitplan oder API –, dann:
+
+1. hält syschecker den Job zurück (Anzeige „Snapshot wird erstellt …“),
+2. legt in Proxmox den Snapshot `sc-auto-JJJJMMTT-HHMMSS` an (Beschreibung: Job-Nummer und Art, ohne RAM-Inhalt; mit QEMU-Guest-Agent friert Proxmox das Dateisystem kurz ein),
+3. liefert den Job erst danach an den Agent aus. Der Snapshot steht im Job („Snapshot vorher: …“).
+
+Weitere Update-Jobs desselben Hosts innerhalb von 30 Minuten nutzen denselben Snapshot. Wartungsfenster und Update-Sperren gelten wie bisher – der Snapshot entsteht erst, wenn der Job wirklich laufen darf.
+
+Aufbewahrung: je VM höchstens *n* automatische Snapshots (Standard 3) und höchstens *x* Tage (Standard 14, wird beim Abgleich alle 30 Minuten geprüft). Aufgeräumt werden **nur** Snapshots, deren Name mit `sc-auto-` beginnt.
+
+Schlägt der Snapshot fehl (z. B. Storage ohne Snapshot-Fähigkeit wie LVM-thick oder raw auf Verzeichnis-Storage, zu wenig Platz), wird das Update standardmäßig **nicht** ausgeführt: Der Job schlägt mit Begründung fehl, es gibt eine Benachrichtigung „Job fehlgeschlagen“. Alternativ „Update trotzdem ausführen“.
+
+Zurückrollen geht in Proxmox: *VM → Snapshots → sc-auto-… → Rollback*.
+
+**Backup vor dem Neu-Aufsetzen.** Ein Snapshot würde beim Löschen der VM mit verschwinden. Deshalb sichert syschecker die VM vor „Komplett neu aufsetzen“ (Oberfläche und `POST /api/v1/vms/{id}/rebuild`) einmalig per vzdump (Modus Snapshot, VM läuft weiter) auf den Backup-Storage der Umgebung – Feld „Backup-Storage vor Neu-Aufsetzen“, leer = der erste Storage des Nodes mit Backup-Inhalt (auch PBS). `prune-backups=keep-all` sorgt dafür, dass dabei keine anderen Backups weggeräumt werden. Schlägt das Backup fehl, wird die alte VM **nicht** gelöscht (steht im Protokoll des Bauplans). Abwählbar pro Vorgang (Häkchen bzw. `{"backup": false}`).
+
+Rechte: `VM.Snapshot` (Snapshots anlegen/löschen), `VM.Backup` und `Datastore.AllocateSpace` auf dem Backup-Storage – in den Rollen `PVEVMAdmin` + `PVEDatastoreUser` enthalten.
 
 ---
 

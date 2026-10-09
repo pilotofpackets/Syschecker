@@ -11,6 +11,7 @@
     <dt>Angelegt</dt><dd>{{ job.created_at|dt }} von {{ job.created_by or '?' }}</dd>
     <dt>Gestartet</dt><dd>{{ job.started_at|dt }}</dd>
     <dt>Beendet</dt><dd>{{ job.finished_at|dt }}</dd>
+    {% if snapshot_note %}<dt>Proxmox-Snapshot</dt><dd>{{ snapshot_note }}</dd>{% endif %}
     <dt>Exit-Code</dt><dd>{{ job.exit_code if job.exit_code is not none else '–' }}</dd>
   </dl>
   {% if job.status == 'pending' and can('operator') %}

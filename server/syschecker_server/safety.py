@@ -1,0 +1,220 @@
+"""Sicherheitsnetz für Proxmox-VMs.
+
+- **Snapshot vor Updates**: Bevor ein Update-Job (upgrade, full_upgrade, install, remove, autoremove) an den
+  Agent eines Hosts geht, der eine Proxmox-VM ist, legt syschecker einen Snapshot ``sc-auto-JJJJMMTT-HHMMSS`` an
+  und liefert den Job erst danach aus. Mehrere Update-Jobs innerhalb von 30 Minuten teilen sich einen Snapshot.
+  Alte automatische Snapshots werden aufgeräumt (Anzahl und Höchstalter); andere Snapshots bleiben unberührt.
+  Schlägt der Snapshot fehl, wird das Update standardmäßig nicht ausgeführt.
+- **Backup vor dem Neu-Aufsetzen**: Ein Snapshot würde beim Löschen der VM mit verschwinden, deshalb sichert
+  syschecker die VM vorher einmalig per vzdump auf einen Backup-Storage (auch PBS). Schlägt das fehl, bleibt die
+  alte VM unangetastet.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+
+from . import proxmox
+from .db import JOB_TYPES, UPDATE_JOB_TYPES, Database, now
+
+log = logging.getLogger("syschecker.safety")
+
+SNAP_PREFIX = "sc-auto-"
+SNAPSHOT_JOB_TYPES = UPDATE_JOB_TYPES
+REUSE = 30 * 60
+SNAPSHOT_TIMEOUT = 15 * 60
+BACKUP_TIMEOUT = 4 * 3600
+DEFAULTS = {"snapshot": True, "keep": 3, "max_days": 14, "on_error": "block", "backup_rebuild": True}
+ON_ERROR = {"block": "Update nicht ausführen (Job schlägt fehl)", "continue": "Update trotzdem ausführen"}
+
+notifier = None            # wird in main.py gesetzt
+_running: dict[int, str] = {}   # Job-ID -> Host-ID, Snapshot läuft gerade
+_lock = threading.Lock()
+
+
+# --------------------------------------------------------------------------
+# Einstellungen
+# --------------------------------------------------------------------------
+
+def config(db: Database) -> dict:
+    cfg = dict(DEFAULTS)
+    try:
+        cfg.update(json.loads(db.get_setting("pve_safety") or "{}"))
+    except ValueError:
+        pass
+    return cfg
+
+
+def save_config(db: Database, form: dict) -> dict:
+    def number(key, low, high):
+        try:
+            return max(low, min(high, int(str(form.get(key) or DEFAULTS[key]).strip())))
+        except ValueError:
+            raise ValueError(f"{key}: Zahl erwartet")
+    cfg = {"snapshot": bool(form.get("snapshot")), "keep": number("keep", 1, 20),
+           "max_days": number("max_days", 0, 365),
+           "on_error": form.get("on_error") if form.get("on_error") in ON_ERROR else "block",
+           "backup_rebuild": bool(form.get("backup_rebuild"))}
+    db.set_setting("pve_safety", json.dumps(cfg))
+    return cfg
+
+
+# --------------------------------------------------------------------------
+# Snapshot vor Updates
+# --------------------------------------------------------------------------
+
+def gate(db: Database, host: dict, job: dict) -> bool:
+    """Für deliver_filter: False hält einen Update-Job zurück, bis der Snapshot fertig ist."""
+    if job["type"] not in SNAPSHOT_JOB_TYPES:
+        return True
+    state = job.get("pre_snapshot") or ""
+    if state.startswith(("ok:", "reused:", "failed:")):
+        return True                       # failed: nur bei „trotzdem ausführen“, sonst ist der Job schon beendet
+    cfg = config(db)
+    if not cfg["snapshot"]:
+        return True
+    from . import vms
+    vm = vms.vm_for_host(db, host["id"])
+    if not vm or vm["template"]:
+        return True
+    with _lock:
+        if job["id"] in _running or host["id"] in _running.values():
+            return False                  # läuft schon (für diesen oder einen anderen Job des Hosts)
+        recent = db.one("SELECT pre_snapshot FROM jobs WHERE host_id = ? AND pre_snapshot LIKE 'ok:%' "
+                        "AND pre_snapshot_at >= ? ORDER BY pre_snapshot_at DESC LIMIT 1",
+                        (host["id"], now() - REUSE))
+        if recent:
+            db.execute("UPDATE jobs SET pre_snapshot = ?, pre_snapshot_at = ? WHERE id = ?",
+                       ("reused:" + recent["pre_snapshot"][3:], now(), job["id"]))
+            return True
+        _running[job["id"]] = host["id"]
+    db.execute("UPDATE jobs SET pre_snapshot = 'pending' WHERE id = ?", (job["id"],))
+    threading.Thread(target=_take, args=(db, dict(job), dict(host), vm, cfg), name=f"snapshot-{job['id']}",
+                     daemon=True).start()
+    return False
+
+
+def snapshot_name(ts: float | None = None) -> str:
+    return SNAP_PREFIX + time.strftime("%Y%m%d-%H%M%S", time.localtime(ts or time.time()))
+
+
+def take_snapshot(db: Database, vm: dict, description: str, client=None) -> str:
+    cluster = proxmox.get_cluster(db, vm["cluster_id"])
+    if not cluster:
+        raise proxmox.ProxmoxError("Proxmox-Umgebung der VM existiert nicht mehr")
+    client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    name = snapshot_name()
+    upid = client.snapshot_create(vm["node"], vm["vmid"], name, description, vm["kind"])
+    client.wait_task(vm["node"], upid, timeout=SNAPSHOT_TIMEOUT)
+    return name
+
+
+def _take(db: Database, job: dict, host: dict, vm: dict, cfg: dict) -> None:
+    jtype = JOB_TYPES.get(job["type"], job["type"])
+    try:
+        cluster = proxmox.get_cluster(db, vm["cluster_id"])
+        client = proxmox.ProxmoxClient(cluster, timeout=60) if cluster else None
+        name = take_snapshot(db, vm, f"syschecker: vor {jtype} (Job #{job['id']})", client)
+        db.execute("UPDATE jobs SET pre_snapshot = ?, pre_snapshot_at = ? WHERE id = ?",
+                   (f"ok:{name}", now(), job["id"]))
+        log.info("Snapshot %s für %s (VM %s) vor Job %s", name, host.get("hostname"), vm["vmid"], job["id"])
+        with _lock:
+            _running.pop(job["id"], None)  # weitere Update-Jobs dürfen schon los, Aufräumen läuft nebenher
+        try:
+            prune(db, vm, cfg, client)
+        except proxmox.ProxmoxError as e:
+            log.info("Alte Snapshots von VM %s nicht aufgeräumt: %s", vm["vmid"], e)
+    except (proxmox.ProxmoxError, OSError) as e:
+        msg = str(e)[:300]
+        if cfg["on_error"] == "continue":
+            db.execute("UPDATE jobs SET pre_snapshot = ? WHERE id = ?", (f"failed:{msg}", job["id"]))
+        else:
+            db.execute("UPDATE jobs SET status = 'failed', pre_snapshot = ?, finished_at = ?, output = ? "
+                       "WHERE id = ? AND status = 'pending'",
+                       (f"failed:{msg}", now(), f"Snapshot vor dem Update fehlgeschlagen – das Update wurde NICHT "
+                                                f"ausgeführt.\n\n{msg}\n\nAbschalten oder „trotzdem ausführen“: "
+                                                f"Proxmox → Sicherheitsnetz.", job["id"]))
+        if notifier:
+            notifier.emit("job_failed", f"{host.get('hostname')}: Snapshot vor {jtype} fehlgeschlagen",
+                          msg + ("" if cfg["on_error"] == "continue" else "\nDas Update wurde nicht ausgeführt."),
+                          host=host)
+    finally:
+        with _lock:
+            _running.pop(job["id"], None)
+
+
+def prune(db: Database, vm: dict, cfg: dict, client=None) -> list[str]:
+    """Automatische Snapshots über der Anzahl bzw. älter als max_days löschen (nur sc-auto-…)."""
+    cluster = proxmox.get_cluster(db, vm["cluster_id"])
+    client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    snaps = client.snapshots(vm["node"], vm["vmid"], vm["kind"])
+    auto = [s for s in snaps if (s["name"] or "").startswith(SNAP_PREFIX)]
+    doomed = auto[:-cfg["keep"]] if len(auto) > cfg["keep"] else []
+    if cfg["max_days"]:
+        limit = time.time() - cfg["max_days"] * 86400
+        doomed += [s for s in auto[-cfg["keep"]:] if s["time"] and s["time"] < limit]
+    deleted = []
+    for s in doomed:
+        upid = client.snapshot_delete(vm["node"], vm["vmid"], s["name"], vm["kind"])
+        client.wait_task(vm["node"], upid, timeout=SNAPSHOT_TIMEOUT)
+        deleted.append(s["name"])
+    snaps = client.snapshots(vm["node"], vm["vmid"], vm["kind"])
+    db.execute("UPDATE proxmox_vms SET snapshots_json = ? WHERE cluster_id = ? AND vmid = ?",
+               (json.dumps(snaps), vm["cluster_id"], vm["vmid"]))
+    return deleted
+
+
+def prune_expired(db: Database) -> int:
+    """Regelmäßig (beim Detail-Abgleich): abgelaufene automatische Snapshots aller VMs löschen."""
+    cfg = config(db)
+    if not cfg["max_days"]:
+        return 0
+    from . import vms
+    limit = time.time() - cfg["max_days"] * 86400
+    count = 0
+    for vm in vms.list_vms(db):
+        if any((s["name"] or "").startswith(SNAP_PREFIX) and s["time"] and s["time"] < limit for s in vm["snapshots"]):
+            try:
+                count += len(prune(db, vm, cfg))
+            except (proxmox.ProxmoxError, OSError) as e:
+                log.info("Abgelaufene Snapshots von VM %s nicht gelöscht: %s", vm["vmid"], e)
+    return count
+
+
+def job_note(job: dict) -> str | None:
+    """Kurztext für die Jobanzeige."""
+    state = job.get("pre_snapshot") or ""
+    if state == "pending":
+        return "Snapshot wird erstellt …"
+    if state.startswith("ok:"):
+        return f"Snapshot vorher: {state[3:]}"
+    if state.startswith("reused:"):
+        return f"Snapshot vorher: {state[7:]} (gemeinsam mit vorherigem Update)"
+    if state.startswith("failed:"):
+        return f"Snapshot fehlgeschlagen: {state[7:]}"
+    return None
+
+
+# --------------------------------------------------------------------------
+# Backup vor dem Neu-Aufsetzen
+# --------------------------------------------------------------------------
+
+def backup_vm(db: Database, vm: dict, notes: str, client=None) -> str:
+    """VM einmalig per vzdump sichern; gibt den Storage zurück."""
+    cluster = proxmox.get_cluster(db, vm["cluster_id"])
+    if not cluster:
+        raise proxmox.ProxmoxError("Proxmox-Umgebung der VM existiert nicht mehr")
+    client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    storages = client.backup_storages(vm["node"])
+    want = (cluster.get("backup_storage") or "").strip()
+    st = next((s for s in storages if s["storage"] == want), None) if want else (storages[0] if storages else None)
+    if not st:
+        raise proxmox.ProxmoxError(
+            f"Backup-Storage „{want}“ auf Node {vm['node']} nicht gefunden" if want else
+            f"Kein Backup-Storage auf Node {vm['node']} (Inhaltstyp „VZDump backup file“ oder PBS)")
+    upid = client.vzdump(vm["node"], vm["vmid"], st["storage"], notes, pbs=st["type"] == "pbs")
+    client.wait_task(vm["node"], upid, timeout=BACKUP_TIMEOUT)
+    return st["storage"]

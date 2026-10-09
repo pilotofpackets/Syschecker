@@ -473,7 +473,8 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job nicht gefunden")
-    return render(request, "job.html", job=job)
+    from .safety import job_note
+    return render(request, "job.html", job=job, snapshot_note=job_note(job))
 
 
 @router.post("/jobs/{job_id}/cancel")

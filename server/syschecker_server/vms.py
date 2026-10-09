@@ -148,6 +148,9 @@ def scheduled_task(db: Database):
                 return
             try:
                 sync_all(db, details)
+                if details:
+                    from . import safety
+                    safety.prune_expired(db)
             finally:
                 _lock.release()
         threading.Thread(target=run, name="proxmox-sync", daemon=True).start()
@@ -229,6 +232,34 @@ def delete(db: Database, cluster_id: int, vmid: int, client=None, wait: bool = T
     db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster_id, vmid))
     if vm.get("plan_id"):
         db.plan_log(vm["plan_id"], f"VM {vmid} in Proxmox gelöscht", "gelöscht")
+
+
+def rebuild(db: Database, vm: dict | None, plan_id: int, host_id: str | None, who: str, backup: bool) -> None:
+    """VM (optional nach einem Backup) löschen und nach dem Bauplan neu erstellen. Läuft im Hintergrund."""
+    from . import safety
+    from .web_plans import reset_for_reinstall
+
+    def run():
+        if vm:
+            if backup:
+                db.plan_log(plan_id, f"Sichere VM {vm['vmid']} vor dem Neu-Aufsetzen (vzdump) …")
+                try:
+                    storage = safety.backup_vm(db, vm, f"syschecker: vor Neu-Aufsetzen von {{{{guestname}}}} ({who})")
+                except (proxmox.ProxmoxError, OSError) as e:
+                    db.plan_log(plan_id, f"Backup fehlgeschlagen – VM {vm['vmid']} wurde NICHT gelöscht: {e}")
+                    return
+                db.plan_log(plan_id, f"Backup von VM {vm['vmid']} auf {storage} fertig")
+            try:
+                delete(db, vm["cluster_id"], vm["vmid"])
+            except proxmox.ProxmoxError as e:
+                db.plan_log(plan_id, f"Neu aufsetzen: Löschen fehlgeschlagen ({e})", "fehlgeschlagen")
+                return
+        if host_id:
+            db.delete_host(host_id)          # neue Installation meldet sich als neuer Host
+        reset_for_reinstall(db, db.get_plan(plan_id))
+        db.plan_log(plan_id, f"Neu aufsetzen durch {who}", "geplant")
+        proxmox.build_vm(db, plan_id)
+    threading.Thread(target=run, name=f"vm-rebuild-{plan_id}", daemon=True).start()
 
 
 def refresh_soon() -> None:

@@ -52,6 +52,7 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
       <label class="field">Standard-Node<input name="node" value="{{ cfg.node }}" placeholder="pve1"></label>
       <label class="field">Standard-Bridge<input name="bridge" value="{{ cfg.bridge }}" placeholder="vmbr0"></label>
       <label class="field">Standard-Storage (leer = wie Template)<input name="storage" value="{{ cfg.storage }}" placeholder="local-lvm"></label>
+      <label class="field">Backup-Storage vor Neu-Aufsetzen (leer = erster passende)<input name="backup_storage" value="{{ cfg.backup_storage }}" placeholder="pbs"></label>
       <label class="field">Snippet-Storage<input name="snippet_storage" value="{{ cfg.snippet_storage }}" placeholder="local"></label>
       <label class="field">Snippet-Dateiname<input name="snippet_name" value="{{ cfg.snippet_name }}"></label>
     </div>
@@ -61,6 +62,29 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
       <button type="submit" class="secondary" name="fetch_fingerprint" value="1" onclick="return confirm('Fingerprint vom Server abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.')">Fingerprint übernehmen</button>
       {% if cfg.id and cfg.url %}<a class="btn secondary" href="/settings/proxmox?cluster={{ cfg.id }}&amp;test=1">Nur testen</a>{% endif %}
     </div>
+  </form>
+</div>
+
+<div class="panel" id="safety">
+  <h2 style="margin-top:0">Sicherheitsnetz (alle Umgebungen)</h2>
+  <form method="post" action="/settings/proxmox/safety">
+    <label><input type="checkbox" name="snapshot" value="1" {{ 'checked' if safety.snapshot }}>
+      <strong>Snapshot vor Updates</strong> – bevor ein Update-Job (Updates, Installieren, Entfernen, Aufräumen) an einen Host geht,
+      der eine Proxmox-VM ist, legt syschecker einen Snapshot <code>sc-auto-…</code> an. Erst danach startet das Update.
+      Mehrere Updates innerhalb von 30 Minuten teilen sich einen Snapshot.</label>
+    <div class="fields" style="margin-top:10px">
+      <label class="field">Automatische Snapshots je VM behalten<input type="number" name="keep" min="1" max="20" value="{{ safety.keep }}"></label>
+      <label class="field">… höchstens Tage (0 = unbegrenzt)<input type="number" name="max_days" min="0" max="365" value="{{ safety.max_days }}"></label>
+      <label class="field">Wenn der Snapshot fehlschlägt
+        <select name="on_error">{% for k, v in ON_ERROR.items() %}<option value="{{ k }}" {{ 'selected' if safety.on_error == k }}>{{ v }}</option>{% endfor %}</select></label>
+    </div>
+    <p class="muted" style="font-size:13px">Aufgeräumt werden nur Snapshots, deren Name mit <code>sc-auto-</code> beginnt – eigene Snapshots bleiben unberührt.
+      Snapshots brauchen einen Storage, der sie kann (LVM-thin, ZFS, Ceph, qcow2); bei LVM (thick) oder raw auf Verzeichnis schlägt er fehl.
+      Lange aufbewahrte Snapshots kosten Platz und etwas Leistung – deshalb die Höchstdauer.</p>
+    <label style="display:block;margin-top:10px"><input type="checkbox" name="backup_rebuild" value="1" {{ 'checked' if safety.backup_rebuild }}>
+      <strong>Backup vor dem Neu-Aufsetzen</strong> – ein Snapshot würde mit der VM gelöscht, deshalb sichert syschecker die VM vorher einmalig per vzdump
+      (Storage je Umgebung oben, z. B. PBS). Schlägt das Backup fehl, bleibt die alte VM unangetastet. Die Aufbewahrungsregeln des Storages löschen dabei nichts.</label>
+    <div style="margin-top:12px"><button type="submit">Speichern</button></div>
   </form>
 </div>
 

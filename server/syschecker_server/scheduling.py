@@ -139,30 +139,37 @@ def hold(db: Database, host: dict, jtype: str, now: float | None = None) -> date
 
 
 def deliver_filter(db: Database, host: dict, now: float | None = None):
-    """Für Database.claim_jobs: hält Jobs außerhalb ihres Wartungsfensters zurück."""
+    """Für Database.claim_jobs: hält Jobs außerhalb ihres Wartungsfensters zurück und – bei Proxmox-VMs –
+    Update-Jobs, bis der Snapshot davor fertig ist."""
+    from . import safety
+
     def deliver(job: dict) -> bool:
         if update_lock_reason(host, job["type"]):
             return False                      # Sperre gilt auch für "sofort"
-        return bool(job.get("immediate")) or hold(db, host, job["type"], now) is None
+        if not job.get("immediate") and hold(db, host, job["type"], now) is not None:
+            return False
+        return safety.gate(db, host, job)
     return deliver
 
 
 def annotate_jobs(db: Database, jobs: list[dict]) -> list[dict]:
     """Wartende Jobs mit dem Beginn ihres Wartungsfensters versehen (für die Anzeige)."""
+    from .safety import job_note
     hosts: dict = {}
     for j in jobs:
+        j["snapshot_note"] = job_note(j)
         if j.get("status") != "pending":
             continue
         host = hosts.setdefault(j["host_id"], db.get_host(j["host_id"]) or {})
         reason = update_lock_reason(host, j["type"])
         if reason:
-            j["held_until"] = f"Host gesperrt: {reason}"
+            j["held_until"] = f"– Host gesperrt: {reason}"
             continue
         if j.get("immediate"):
             continue
         when = hold(db, host, j["type"])
         if when:
-            j["held_until"] = f"Wartungsfenster {WEEKDAYS[when.weekday()]} {when:%d.%m. %H:%M}"
+            j["held_until"] = f"auf Wartungsfenster {WEEKDAYS[when.weekday()]} {when:%d.%m. %H:%M}"
     return jobs
 
 

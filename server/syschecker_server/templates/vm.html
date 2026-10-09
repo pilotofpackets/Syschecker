@@ -22,9 +22,10 @@
   {% if plan_row %}
   <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/rebuild" class="form-row" onsubmit="return confirm('VM löschen und nach Bauplan #{{ plan_row.id }} komplett neu aufsetzen?')">
     <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="backup" value="1" {{ 'checked' if safety.backup_rebuild }}> vorher Backup (vzdump)</label>
     <button class="danger" type="submit">Komplett neu aufsetzen</button>
   </form>
-  <p class="muted">Neu aufsetzen: VM wird gestoppt und gelöscht, dann nach dem Bauplan neu erstellt (neue MAC, neues Einmal-Token). Daten auf der VM gehen verloren.</p>
+  <p class="muted">Neu aufsetzen: VM wird {{ 'gesichert, ' if safety.backup_rebuild }}gestoppt und gelöscht, dann nach dem Bauplan neu erstellt (neue MAC, neues Einmal-Token). Daten auf der VM gehen verloren{{ ' – bis auf das Backup' if safety.backup_rebuild }}. Snapshots werden mit der VM gelöscht.</p>
   {% endif %}
 </div>
 {% endif %}

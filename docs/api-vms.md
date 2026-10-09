@@ -30,7 +30,7 @@ Basis: `https://syschecker.lan/api/v1`. Interaktive Doku: `/api/docs` (Abschnitt
 | GET | `/vms` (`?reference=…`, `?mine=true`) | Betrachter | alle Bestellungen |
 | GET | `/vms/{id}` | Betrachter | Status |
 | POST | `/vms/{id}/actions` | Operator | `{"action": "start\|shutdown\|reboot\|stop"}` |
-| POST | `/vms/{id}/rebuild` | Admin oder Besteller | löschen und nach gleicher Bestellung neu aufsetzen |
+| POST | `/vms/{id}/rebuild` | Admin oder Besteller | sichern (vzdump), löschen und nach gleicher Bestellung neu aufsetzen; `{"backup": false}` ohne Sicherung |
 | DELETE | `/vms/{id}` | Admin oder Besteller | VM samt Disks löschen |
 
 ### Bestellen

@@ -622,6 +622,8 @@ class Database:
         ("hosts", "cron_edit", "INTEGER NOT NULL DEFAULT 0"),   # Agent erlaubt das Ändern von Cron-Befehlen
         ("packages", "source_version", "TEXT"),
         ("users", "locked_until", "INTEGER"),
+        ("jobs", "pre_snapshot", "TEXT NOT NULL DEFAULT ''"),   # Proxmox-Snapshot vor Updates: pending|ok:…|reused:…|failed:…
+        ("jobs", "pre_snapshot_at", "INTEGER"),
     ]
 
     def _migrate(self) -> None:
@@ -1071,7 +1073,7 @@ class Database:
         """Ausstehende Jobs übernehmen. deliver(job) -> False hält einen Job zurück (Wartungsfenster)."""
         with self.tx() as c:
             rows = [dict(r) for r in c.execute(
-                "SELECT id, type, params_json, immediate FROM jobs WHERE host_id = ? AND status = 'pending' "
+                "SELECT id, type, params_json, immediate, pre_snapshot FROM jobs WHERE host_id = ? AND status = 'pending' "
                 "ORDER BY id", (host_id,))]
             rows = [r for r in rows if deliver is None or deliver(r)]
             for r in rows:
@@ -1093,7 +1095,7 @@ class Database:
 
     def list_jobs(self, host_id: str | None = None, limit: int = 200) -> list[dict]:
         sql = ("SELECT j.id, j.host_id, h.hostname, j.type, j.params_json, j.status, j.created_at, j.created_by, "
-               "j.started_at, j.finished_at, j.exit_code, j.immediate FROM jobs j JOIN hosts h ON h.id = j.host_id ")
+               "j.started_at, j.finished_at, j.exit_code, j.immediate, j.pre_snapshot FROM jobs j JOIN hosts h ON h.id = j.host_id ")
         params: tuple = ()
         if host_id:
             sql += "WHERE j.host_id = ? "

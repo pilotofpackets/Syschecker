@@ -26,7 +26,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 
 | Ziel | Port | wofür | abschaltbar |
 |---|---|---|---|
-| **Proxmox-API** jeder Umgebung (`https://pve…:8006`) | 8006/tcp | VMs erstellen; Inventar: Status jede Minute, alle 30 min die **Liste** vorhandener Snapshots/Backups (nur lesen – syschecker legt selbst keine an); Start/Stopp/Löschen | nur nötig mit Proxmox |
+| **Proxmox-API** jeder Umgebung (`https://pve…:8006`) | 8006/tcp | VMs erstellen; Inventar: Status jede Minute, alle 30 min die **Liste** vorhandener Snapshots/Backups; Snapshot vor Updates und Backup vor dem Neu-Aufsetzen (Sicherheitsnetz); Start/Stopp/Löschen | nur nötig mit Proxmox |
 | **osv-vulnerabilities.storage.googleapis.com** | 443/tcp | Sicherheitsmeldungen der Distributionen, 1× täglich, nur Download (erster Abgleich einige tausend kleine Dateien, danach nur Änderungen) | Sicherheitslücken → Datenquelle → „täglich abgleichen“ aus, oder interner Spiegel (`https://…` / `file:///…`) |
 | Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
 | `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |

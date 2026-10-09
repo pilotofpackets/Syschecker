@@ -25,7 +25,8 @@ from .db import Database
 
 DEFAULT_CONFIG = {"url": "", "token_id": "", "token_secret": "", "tls_mode": "fingerprint", "fingerprint": "",
                   "ca_pem": "", "node": "", "storage": "", "bridge": "vmbr0", "snippet_storage": "local",
-                  "snippet_name": "syschecker-firstboot.yaml"}
+                  "snippet_name": "syschecker-firstboot.yaml",
+                  "backup_storage": ""}   # leer = erster Backup-Storage des Nodes
 
 
 class ProxmoxError(Exception):
@@ -227,6 +228,26 @@ class ProxmoxClient:
                     out.append({"vmid": int(b["vmid"]), "time": b.get("ctime") or 0, "size": b.get("size") or 0,
                                 "storage": st["storage"], "volid": b.get("volid", "")})
         return out
+
+    def backup_storages(self, node: str) -> list[dict]:
+        return [{"storage": st["storage"], "type": st.get("type", "")}
+                for st in self.request("GET", f"/nodes/{quote(node)}/storage?content=backup&enabled=1") or []]
+
+    def snapshot_create(self, node: str, vmid: int, name: str, description: str = "", kind: str = "qemu") -> str:
+        return self.request("POST", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot",
+                            {"snapname": name, "description": description})
+
+    def snapshot_delete(self, node: str, vmid: int, name: str, kind: str = "qemu") -> str:
+        return self.request("DELETE", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot/{quote(name)}")
+
+    def vzdump(self, node: str, vmid: int, storage: str, notes: str = "", pbs: bool = False) -> str:
+        """Einmalige Sicherung; prune-backups=keep-all, damit die Aufbewahrung des Storages nichts löscht."""
+        data = {"vmid": str(int(vmid)), "storage": storage, "mode": "snapshot", "prune-backups": "keep-all=1"}
+        if not pbs:
+            data["compress"] = "zstd"
+        if notes:
+            data["notes-template"] = notes
+        return self.request("POST", f"/nodes/{quote(node)}/vzdump", data)
 
     def vm_action(self, node: str, vmid: int, action: str, kind: str = "qemu") -> str:
         if action not in ("start", "shutdown", "stop", "reboot"):

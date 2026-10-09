@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
-import threading
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import catalog, proxmox, vms
+from . import catalog, proxmox, safety, vms
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem
@@ -45,7 +45,19 @@ def proxmox_settings(request: Request, cluster: str = "", test: str = "", user: 
                 info["error"] = str(e)
     snippet = proxmox.firstboot_snippet(base_url(request), ca_pem(request))
     return render(request, "proxmox.html", cfg=cfg, clusters=clusters, info=info, pve_version=version,
-                  snippet=snippet)
+                  snippet=snippet, safety=safety.config(db), ON_ERROR=safety.ON_ERROR)
+
+
+@router.post("/settings/proxmox/safety")
+async def proxmox_safety_save(request: Request, user: str = Depends(web_role("admin")),
+                              db: Database = Depends(get_db)):
+    form = dict(await request.form())
+    try:
+        cfg = safety.save_config(db, form)
+    except ValueError as e:
+        return redirect("/settings/proxmox#safety", err=str(e))
+    db.audit(user, "proxmox.safety", json.dumps(cfg))
+    return redirect("/settings/proxmox#safety", msg="Sicherheitsnetz gespeichert")
 
 
 @router.post("/settings/proxmox")
@@ -60,7 +72,8 @@ async def proxmox_save(request: Request, user: str = Depends(web_role("admin")),
     if any(c["name"] == name and c["id"] != cid for c in proxmox.list_clusters(db)):
         return redirect(back, err="Name ist bereits vergeben")
     cfg["name"] = name
-    for key in ("url", "token_id", "tls_mode", "node", "storage", "bridge", "snippet_storage", "snippet_name"):
+    for key in ("url", "token_id", "tls_mode", "node", "storage", "bridge", "snippet_storage", "snippet_name",
+                "backup_storage"):
         if key in form:
             cfg[key] = str(form.get(key) or "").strip()
     if form.get("token_secret"):
@@ -123,7 +136,8 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
         raise HTTPException(status_code=404)
     host = db.get_host(vm["host_id"]) if vm.get("host_id") else None
     plan = db.get_plan(vm["plan_id"]) if vm.get("plan_id") else None
-    return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS)
+    return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS,
+                  safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX)
 
 
 @router.post("/vms/sync")
@@ -167,31 +181,17 @@ def vm_delete(cluster_id: int, vmid: int, confirm_name: str = Form(""), delete_h
 
 
 @router.post("/vms/{cluster_id}/{vmid}/rebuild")
-def vm_rebuild(cluster_id: int, vmid: int, confirm_name: str = Form(""), user: str = Depends(web_role("admin")),
-               db: Database = Depends(get_db)):
+def vm_rebuild(cluster_id: int, vmid: int, confirm_name: str = Form(""), backup: str = Form(""),
+               user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     vm = vms.get_vm(db, cluster_id, vmid)
     if not vm or not vm.get("plan_id"):
         return redirect(f"/vms/{cluster_id}/{vmid}", err="Neu aufsetzen geht nur für VMs mit Bauplan")
     if confirm_name.strip() != (vm["name"] or str(vmid)):
         return redirect(f"/vms/{cluster_id}/{vmid}", err="Zum Neu-Aufsetzen den Namen der VM exakt eingeben")
-    plan_id = vm["plan_id"]
-    host_id = vm.get("host_id")
-
-    def run():
-        try:
-            vms.delete(db, cluster_id, vmid)
-        except proxmox.ProxmoxError as e:
-            db.plan_log(plan_id, f"Neu aufsetzen: Löschen fehlgeschlagen ({e})", "fehlgeschlagen")
-            return
-        if host_id:
-            db.delete_host(host_id)          # neue Installation meldet sich als neuer Host
-        from .web_plans import reset_for_reinstall
-        reset_for_reinstall(db, db.get_plan(plan_id))
-        db.plan_log(plan_id, f"Neu aufsetzen durch {user}", "geplant")
-        proxmox.build_vm(db, plan_id)
-    threading.Thread(target=run, name=f"vm-rebuild-{plan_id}", daemon=True).start()
-    db.audit(user, "vm.rebuild", f"{vm['cluster']}/{vmid} {vm['name']}")
-    return redirect(f"/plans/{plan_id}", msg="VM wird gelöscht und nach dem Bauplan neu erstellt …")
+    vms.rebuild(db, vm, vm["plan_id"], vm.get("host_id"), user, backup=bool(backup))
+    db.audit(user, "vm.rebuild", f"{vm['cluster']}/{vmid} {vm['name']}{'' if backup else ' (ohne Backup)'}")
+    return redirect(f"/plans/{vm['plan_id']}", msg=("VM wird gesichert, gelöscht und nach dem Bauplan neu erstellt …"
+                                                   if backup else "VM wird gelöscht und nach dem Bauplan neu erstellt …"))
 
 
 # --------------------------------------------------------------------------

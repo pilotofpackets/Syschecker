@@ -12,8 +12,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, api_vms, backup, categories, provisioning, vms, vulns, web, web_admin, web_cron,
-               web_inventory, web_plans, web_proxmox, web_schedules, web_vulns)
+from . import (__version__, api, api_vms, backup, categories, provisioning, safety, vms, vulns, web, web_admin,
+               web_cron, web_inventory, web_plans, web_proxmox, web_schedules, web_vulns)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -97,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     bootstrap(db, settings)
 
     notifier = Notifier(db, settings.offline_after)
+    safety.notifier = notifier
     pinger = Pinger(db, settings.ping_interval)
     scheduler = Scheduler(db, settings, notifier=notifier)
     scheduler.tasks.append(backup.scheduled_task(db, settings))

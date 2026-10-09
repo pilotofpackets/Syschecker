@@ -5,7 +5,7 @@ import ssl
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 UUID = "uuid=6f1c0f6e-8a7b-4c3d-9e2f-0a1b2c3d4e5f"
 
@@ -13,8 +13,11 @@ UUID = "uuid=6f1c0f6e-8a7b-4c3d-9e2f-0a1b2c3d4e5f"
 class FakePve:
     def __init__(self, tmp_path):
         self.calls = []
+        self.fail = set()        # z. B. {"snapshot", "vzdump"}: Aufgabe schlägt fehl
+        self.tasks = {}          # UPID -> exitstatus
         self.vm_config = {}
         self.next_id = 123
+        self.clock = 1760000000 + 86400 * 365   # Zeitstempel neuer Snapshots
         self.vms = {
             9000: {"name": "ubuntu-2404", "template": 1, "status": "stopped", "config": {"scsi0": "local-lvm:base"}},
             100: {"name": "fremd01", "template": 0, "status": "running", "uptime": 3600, "cpu": 0.25, "maxcpu": 2,
@@ -57,7 +60,18 @@ class FakePve:
             def _route(self, method, path, parts, query, form):
                 vms = fake.vms
                 if path.startswith("/nodes/pve1/tasks/"):
-                    return self._reply({"status": "stopped", "exitstatus": "OK"})
+                    upid = unquote(parts[3])
+                    return self._reply({"status": "stopped", "exitstatus": fake.tasks.get(upid, "OK")})
+                if (method, path) == ("POST", "/nodes/pve1/vzdump"):
+                    vmid = int(form["vmid"])
+                    upid = f"UPID:pve1:vzdump{vmid}"
+                    if "vzdump" in fake.fail:
+                        fake.tasks[upid] = "job errors"
+                    else:
+                        fake.tasks[upid] = "OK"
+                        fake.backups.append({"volid": f"{form['storage']}:backup/vm/{vmid}/new", "vmid": vmid,
+                                             "ctime": 1760000000, "size": 1 << 30})
+                    return self._reply(upid)
                 if (method, path) == ("GET", "/version"):
                     return self._reply({"version": "8.2.4"})
                 if (method, path) == ("GET", "/nodes"):
@@ -66,7 +80,7 @@ class FakePve:
                     return self._reply([{"iface": "vmbr0"}, {"iface": "vmbr1"}])
                 if (method, path) == ("GET", "/nodes/pve1/storage"):
                     if query.get("content") == "backup":
-                        return self._reply([{"storage": "pbs"}])
+                        return self._reply([{"storage": "pbs", "type": "pbs"}])
                     return self._reply([{"storage": "local-lvm"}])
                 if (method, path) == ("GET", "/nodes/pve1/storage/pbs/content"):
                     return self._reply(fake.backups)
@@ -106,6 +120,19 @@ class FakePve:
                         return self._reply(None)
                     if rest == ["snapshot"] and method == "GET":
                         return self._reply([{"name": "current"}] + vm.get("snapshots", []))
+                    if rest == ["snapshot"] and method == "POST":
+                        upid = f"UPID:pve1:snap{vmid}{form['snapname']}"
+                        if "snapshot" in fake.fail:
+                            fake.tasks[upid] = "snapshot feature is not available"
+                        else:
+                            fake.tasks[upid] = "OK"
+                            vm.setdefault("snapshots", []).append({"name": form["snapname"], "snaptime": fake.clock,
+                                                                   "description": form.get("description", "")})
+                            fake.clock += 60
+                        return self._reply(upid)
+                    if len(rest) == 2 and rest[0] == "snapshot" and method == "DELETE":
+                        vm["snapshots"] = [s for s in vm.get("snapshots", []) if s["name"] != rest[1]]
+                        return self._reply(f"UPID:pve1:delsnap{vmid}")
                     if len(rest) == 2 and rest[0] == "status" and method == "POST":
                         vm["status"] = {"start": "running", "stop": "stopped", "shutdown": "stopped",
                                         "reboot": "running"}[rest[1]]

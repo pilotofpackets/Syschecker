@@ -12,13 +12,12 @@ und der Benutzer, der die VM bestellt hat (z. B. der technische Benutzer des Bes
 
 from __future__ import annotations
 
-import threading
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import catalog, hostplan, proxmox, vms
+from . import catalog, hostplan, proxmox, safety, vms
 from .api import offline_reasons
 from .db import Database, has_role
 from .deps import api_role, api_user, get_db, get_settings
@@ -41,6 +40,10 @@ class VmOrder(BaseModel):
                                         description="name, ssh_keys, password oder password_hash, sudo, groups, shell")
     packages: list[str] = Field(default_factory=list)
     reference: str | None = Field(None, max_length=100, description="eigene Bestellnummer des Bestellsystems")
+
+
+class VmRebuild(BaseModel):
+    backup: bool | None = Field(None, description="vorher per vzdump sichern; Standard aus Proxmox → Sicherheitsnetz")
 
 
 class VmAction(BaseModel):
@@ -209,26 +212,13 @@ def delete_vm_order(plan_id: int, request: Request, db: Database = Depends(get_d
 
 
 @router.post("/vms/{plan_id}/rebuild")
-def rebuild_vm_order(plan_id: int, request: Request, db: Database = Depends(get_db), settings=Depends(get_settings)):
+def rebuild_vm_order(plan_id: int, request: Request, body: VmRebuild | None = None, db: Database = Depends(get_db),
+                     settings=Depends(get_settings)):
     row = _plan_or_404(db, plan_id)
     user = _may_destroy(request, row)
     px = row["plan"].get("proxmox") or {}
     vm = _ensure_inventory(db, row) if px.get("vmid") and row["status"] != "gelöscht" else None
-    host_id = row.get("host_id")
-
-    def run():
-        if vm:
-            try:
-                vms.delete(db, vm["cluster_id"], vm["vmid"])
-            except proxmox.ProxmoxError as e:
-                db.plan_log(plan_id, f"Neu aufsetzen: Löschen fehlgeschlagen ({e})", "fehlgeschlagen")
-                return
-        if host_id:
-            db.delete_host(host_id)
-        from .web_plans import reset_for_reinstall
-        reset_for_reinstall(db, db.get_plan(plan_id))
-        db.plan_log(plan_id, f"Neu aufsetzen über API von {user}", "geplant")
-        proxmox.build_vm(db, plan_id)
-    threading.Thread(target=run, name=f"vm-rebuild-{plan_id}", daemon=True).start()
-    db.audit(user, "vm.rebuild", f"API {row['hostname']}")
-    return {"id": plan_id, "state": "creating"}
+    backup = safety.config(db)["backup_rebuild"] if body is None or body.backup is None else body.backup
+    vms.rebuild(db, vm, plan_id, row.get("host_id"), f"API {user}", backup=backup)
+    db.audit(user, "vm.rebuild", f"API {row['hostname']}{'' if backup else ' (ohne Backup)'}")
+    return {"id": plan_id, "state": "creating", "backup": bool(vm) and backup}
