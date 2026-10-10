@@ -53,7 +53,50 @@ def health_ignore(host_id: str, key: str = Form(...), ignored: str = Form(""),
 def health_settings(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     ignores = db.query("SELECT i.*, h.hostname FROM health_ignores i JOIN hosts h ON h.id = i.host_id "
                        "ORDER BY h.hostname COLLATE NOCASE, i.key")
-    return render(request, "health_settings.html", cfg=health.config(db), ignores=ignores)
+    from . import eol
+    rows = {}
+    for h in db.query("SELECT os_id, os_version, os_pretty FROM hosts WHERE os_id IS NOT NULL AND os_id != ''"):
+        k = eol.key_for(h["os_id"], h["os_version"])
+        rows.setdefault(k, {"name": h["os_pretty"] or k, "hosts": 0, "os_id": h["os_id"], "ver": h["os_version"]})
+        rows[k]["hosts"] += 1
+    for r in rows.values():
+        found = eol.eol_for(db, r["os_id"], r["ver"])
+        r["eol"], r["source"] = found if found else (None, None)
+        if r["eol"]:
+            r["left"] = eol.days_left(r["eol"])
+            r["eol_de"] = "{2}.{1}.{0}".format(*r["eol"].split("-"))
+    return render(request, "health_settings.html", cfg=health.config(db), ignores=ignores,
+                  eol_rows=sorted(rows.values(), key=lambda r: r["name"]),
+                  eol_sync=(db.get_setting("eol_sync") or "1") == "1", eol_last=int(db.get_setting("eol_last_sync") or 0),
+                  eol_error=db.get_setting("eol_sync_error") or "",
+                  eol_overrides=json.loads(db.get_setting("eol_overrides") or "{}"))
+
+
+@router.post("/settings/eol")
+async def eol_settings_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    import re
+    from . import eol
+    form = await request.form()
+    overrides = {}
+    for line in str(form.get("overrides") or "").splitlines():
+        if not line.strip():
+            continue
+        m = re.match(r"^\s*([a-z0-9._-]+)\s+([0-9.]+)\s*=\s*(\d{4}-\d{2}-\d{2})\s*$", line.strip().lower())
+        if not m:
+            return redirect("/settings/health#eol", err=f"Zeile nicht verstanden: {line.strip()[:60]} "
+                                                        "(Format: ubuntu 20.04 = 2030-04-30)")
+        overrides[eol.key_for(m.group(1), m.group(2))] = m.group(3)
+    db.set_setting("eol_overrides", json.dumps(overrides))
+    db.set_setting("eol_sync", "1" if form.get("eol_sync") else "0")
+    msg = "Gespeichert"
+    if form.get("sync_now"):
+        try:
+            msg += f" – {await run_in_threadpool(eol.sync, db)} Einträge von endoflife.date"
+        except Exception as e:  # noqa: BLE001
+            return redirect("/settings/health#eol", err=f"Abgleich fehlgeschlagen: {e}")
+    await run_in_threadpool(health.reevaluate_all, db)
+    db.audit(user, "eol.settings", json.dumps(overrides)[:300])
+    return redirect("/settings/health#eol", msg=msg)
 
 
 @router.post("/settings/health")

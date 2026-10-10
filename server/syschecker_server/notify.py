@@ -45,6 +45,8 @@ EVENTS = {
     "resources": ("Arbeitsspeicher knapp / hohe Last (anhaltend)", True),
     "health_recovered": ("Zustandsproblem behoben", False),
     "rollout_failed": ("Rollout (Wellen) wegen Fehler angehalten", True),
+    "security_overdue": ("Sicherheitsupdates zu lange offen", True),
+    "os_eol": ("Betriebssystem erhält bald keine Sicherheitsupdates mehr", True),
     "rollout_done": ("Rollout (Wellen) fertig", False),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
@@ -53,7 +55,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "port_opened": "warning", "firewall": "critical", "min_version": "critical",
             "account_locked": "warning", "vulnerability": "critical", "cron_added": "warning", "update_report": "info",
             "disk_full": "critical", "unit_failed": "critical", "cert_expiring": "warning", "resources": "warning",
-            "health_recovered": "ok", "rollout_failed": "critical", "rollout_done": "ok"}
+            "health_recovered": "ok", "rollout_failed": "critical", "rollout_done": "ok",
+            "security_overdue": "warning", "os_eol": "warning"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

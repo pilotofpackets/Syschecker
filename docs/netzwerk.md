@@ -28,6 +28,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 |---|---|---|---|
 | **Proxmox-API** jeder Umgebung (`https://pve…:8006`) | 8006/tcp | VMs erstellen; Inventar: Status jede Minute, alle 30 min die **Liste** vorhandener Snapshots/Backups; Snapshot vor Updates und Backup vor dem Neu-Aufsetzen (Sicherheitsnetz); Start/Stopp/Löschen | nur nötig mit Proxmox |
 | **osv-vulnerabilities.storage.googleapis.com** | 443/tcp | Sicherheitsmeldungen der Distributionen, 1× täglich, nur Download (erster Abgleich einige tausend kleine Dateien, danach nur Änderungen) | Sicherheitslücken → Datenquelle → „täglich abgleichen“ aus, oder interner Spiegel (`https://…` / `file:///…`) |
+| `endoflife.date` | 443/tcp | Support-Ende der Betriebssysteme, 1× täglich, nur Download | Verwaltung → Grenzwerte → „täglich abgleichen“ aus (dann eingebaute Tabelle) |
 | Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
 | `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |
 | `acme-v02.api.letsencrypt.org` | 443/tcp | **nur** bei Let's Encrypt über Caddy (`SYSCHECKER_TLS_MODE=auto`) – mit interner CA (empfohlen, [tls.md](tls.md)) **nicht nötig** | ja: interne CA |

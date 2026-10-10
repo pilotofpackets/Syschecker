@@ -30,6 +30,8 @@
   <div class="tile {{ 'warn' if stats.reboot }}"><div class="num">{{ stats.reboot }}</div><div class="label">Neustart nötig</div></div>
   <a class="tile {{ 'crit' if stats.vulns }}" href="/vulns" style="text-decoration:none;color:inherit"><div class="num">{{ stats.vulns }}</div><div class="label">mit bekannten Lücken</div></a>
   <a class="tile {{ 'crit' if stats.health_crit else 'warn' if stats.health_warn }}" href="/health" style="color:inherit"><div class="num">{{ stats.health_hosts }}</div><div class="label">mit Zustandsproblemen{% if stats.health_crit %} ({{ stats.health_crit }} kritisch){% endif %}</div></a>
+  <a class="tile {{ 'crit' if stats.patch_overdue }}" href="/health?kind=patch" style="color:inherit"><div class="num">{{ stats.patch_overdue }}</div><div class="label">Sicherheitsupdates zu lange offen</div></a>
+  <a class="tile {{ 'warn' if stats.eol_soon }}" href="/health?kind=eol" style="color:inherit"><div class="num">{{ stats.eol_soon }}</div><div class="label">Betriebssystem bald ohne Updates</div></a>
   <div class="tile {{ 'warn' if stats.drift }}"><div class="num">{{ stats.drift }}</div><div class="label">weichen vom Profil ab</div></div>
   <div class="tile"><div class="num">{{ stats.pending_jobs }}</div><div class="label">offene Jobs</div></div>
   <a class="tile {{ 'crit' if stats.below_min }}" href="/min-versions" style="color:inherit"><div class="num">{{ stats.below_min }}</div><div class="label">unter Mindestversion</div></a>

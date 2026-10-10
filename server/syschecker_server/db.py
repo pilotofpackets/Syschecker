@@ -702,6 +702,7 @@ class Database:
         ("jobs", "pre_snapshot", "TEXT NOT NULL DEFAULT ''"),   # Proxmox-Snapshot vor Updates: pending|ok:…|reused:…|failed:…
         ("jobs", "pre_snapshot_at", "INTEGER"),
         ("proxmox_vms", "smbios_uuid", "TEXT NOT NULL DEFAULT ''"),
+        ("updates", "first_seen", "INTEGER"),                         # seit wann das Update ansteht
         ("notifications", "done_channels", "TEXT NOT NULL DEFAULT ''"),   # erfolgreich zugestellt über …
         ("schedules", "group_name", "TEXT NOT NULL DEFAULT ''"),
         ("schedules", "waves_json", "TEXT NOT NULL DEFAULT ''"),     # leer = alle auf einmal
@@ -951,13 +952,17 @@ class Database:
                           "WHERE id = ?", (str(au.get("tool") or "")[:40],
                                            None if au.get("enabled") is None else (1 if au.get("enabled") else 0),
                                            str(au.get("detail") or "")[:200], host_id))
+            # seit wann ist ein Update offen? (bleibt erhalten, solange für das Paket ein Update ansteht)
+            first_seen = {(r["name"], r["arch"]): r["first_seen"] for r in c.execute(
+                "SELECT name, arch, first_seen FROM updates WHERE host_id = ?", (host_id,))}
             if not keep_packages:
                 c.execute("DELETE FROM updates WHERE host_id = ?", (host_id,))
             c.executemany(
-                "INSERT OR REPLACE INTO updates(host_id, name, arch, current_version, new_version, source, security) "
-                "VALUES(?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO updates(host_id, name, arch, current_version, new_version, source, security, "
+                "first_seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                 [(host_id, u["name"], u.get("arch", ""), u.get("current_version"), u.get("new_version", ""),
-                  u.get("source"), 1 if u.get("security") else 0) for u in updates if u.get("name")]
+                  u.get("source"), 1 if u.get("security") else 0,
+                  first_seen.get((u["name"], u.get("arch", ""))) or ts) for u in updates if u.get("name")]
                 if not keep_packages else [])
             c.execute(
                 "UPDATE hosts SET hostname = ?, fqdn = ?, os_id = ?, os_version = ?, os_pretty = ?, kernel = ?, "

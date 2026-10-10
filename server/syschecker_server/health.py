@@ -16,9 +16,11 @@ from .db import Database, now
 
 DEFAULTS = {"disk_warn": 85, "disk_crit": 95, "inode_warn": 85, "inode_crit": 95, "cert_warn": 21, "cert_crit": 7,
             "mem_warn": 90, "load_warn": 0.0, "sustain": 15, "units": True,
-            "ignore_units": "", "ignore_mounts": "/snap/*, /boot/efi"}
-KINDS = {"disk": "Speicherplatz", "unit": "Dienst", "cert": "Zertifikat", "resource": "Last/RAM"}
-EVENT = {"disk": "disk_full", "unit": "unit_failed", "cert": "cert_expiring", "resource": "resources"}
+            "ignore_units": "", "ignore_mounts": "/snap/*, /boot/efi", "patch_days": 7, "eol_days": 180}
+KINDS = {"disk": "Speicherplatz", "unit": "Dienst", "cert": "Zertifikat", "resource": "Last/RAM",
+         "patch": "Sicherheitsupdates offen", "eol": "Betriebssystem-Ende"}
+EVENT = {"disk": "disk_full", "unit": "unit_failed", "cert": "cert_expiring", "resource": "resources",
+         "patch": "security_overdue", "eol": "os_eol"}
 SUSTAINED = ("resource",)
 RANK = {"warning": 1, "critical": 2}
 
@@ -48,6 +50,7 @@ def save_config(db: Database, form: dict) -> dict:
            "cert_warn": num("cert_warn", 0, 365), "cert_crit": num("cert_crit", 0, 365),
            "mem_warn": num("mem_warn", 0, 100), "load_warn": num("load_warn", 0, 100, float),
            "sustain": num("sustain", 0, 1440), "units": bool(form.get("units")),
+           "patch_days": num("patch_days", 0, 365), "eol_days": num("eol_days", 0, 1095),
            "ignore_units": str(form.get("ignore_units") or "").strip()[:1000],
            "ignore_mounts": str(form.get("ignore_mounts") or "").strip()[:1000]}
     for a, b in (("disk_warn", "disk_crit"), ("inode_warn", "inode_crit")):
@@ -140,11 +143,41 @@ def evaluate(facts: dict, cfg: dict, at: float | None = None) -> list[dict]:
     return out
 
 
+def host_level_issues(db: Database, host_id: str, cfg: dict, at: float | None = None) -> list[dict]:
+    """Probleme aus den gespeicherten Daten (nicht aus den Fakten): offene Sicherheitsupdates, OS-Support-Ende."""
+    at = at or time.time()
+    out = []
+    if cfg.get("patch_days"):
+        row = db.one("SELECT MIN(first_seen) AS oldest, COUNT(*) AS n FROM updates WHERE host_id = ? AND security = 1",
+                     (host_id,))
+        if row and row["oldest"]:
+            age = int((at - row["oldest"]) // 86400)
+            if age >= cfg["patch_days"]:
+                out.append({"key": "patch", "kind": "patch",
+                            "severity": "critical" if age >= 2 * cfg["patch_days"] else "warning",
+                            "message": f"{row['n']} Sicherheitsupdate(s) offen, ältestes seit {age} Tagen"})
+    if cfg.get("eol_days"):
+        from . import eol
+        h = db.one("SELECT os_id, os_version, os_pretty FROM hosts WHERE id = ?", (host_id,))
+        found = eol.eol_for(db, h["os_id"], h["os_version"]) if h and h["os_id"] else None
+        if found:
+            left = eol.days_left(found[0])
+            name = h["os_pretty"] or f"{h['os_id']} {h['os_version']}"
+            when = time.strftime("%d.%m.%Y", time.strptime(found[0], "%Y-%m-%d"))
+            if left < 0:
+                out.append({"key": "eol", "kind": "eol", "severity": "critical",
+                            "message": f"{name}: keine Sicherheitsupdates mehr seit {when}"})
+            elif left <= cfg["eol_days"]:
+                out.append({"key": "eol", "kind": "eol", "severity": "warning",
+                            "message": f"{name}: Sicherheitsupdates enden am {when} (in {left} Tagen)"})
+    return out
+
+
 def update(db: Database, host: dict, facts: dict, notifier=None, at: float | None = None) -> list[dict]:
     """Probleme eines Hosts abgleichen, Benachrichtigungen auslösen; gibt die aktiven Probleme zurück."""
     cfg = config(db)
     ts = int(at or now())
-    current = {i["key"]: i for i in evaluate(facts, cfg, at)}
+    current = {i["key"]: i for i in evaluate(facts, cfg, at) + host_level_issues(db, host["id"], cfg, at)}
     ignored = {r["key"] for r in db.query("SELECT key FROM health_ignores WHERE host_id = ?", (host["id"],))}
     old = {r["key"]: r for r in db.query("SELECT * FROM host_health WHERE host_id = ?", (host["id"],))}
     name = host.get("hostname") or host["id"]

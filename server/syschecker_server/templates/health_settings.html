@@ -28,6 +28,13 @@
   </div>
 </div>
 <div class="panel">
+  <h2 style="margin-top:0">Patch-Stand und Betriebssystem-Ende</h2>
+  <div class="fields">
+    <label class="field">Sicherheitsupdates offen: Warnung ab Tagen (doppelt = kritisch, 0 = aus)<input type="number" name="patch_days" min="0" max="365" value="{{ cfg.patch_days }}"></label>
+    <label class="field">Betriebssystem-Ende: Warnung … Tage vorher (0 = aus)<input type="number" name="eol_days" min="0" max="1095" value="{{ cfg.eol_days }}"></label>
+  </div>
+</div>
+<div class="panel">
   <h2 style="margin-top:0">Arbeitsspeicher und Last</h2>
   <div class="fields">
     <label class="field">RAM: Warnung ab % belegt (0 = aus)<input type="number" name="mem_warn" min="0" max="100" value="{{ cfg.mem_warn }}"></label>
@@ -38,6 +45,27 @@
 </div>
 <button type="submit">Speichern</button>
 </form>
+
+<div class="panel" style="margin-top:20px" id="eol">
+  <h2 style="margin-top:0">Support-Ende der Betriebssysteme</h2>
+  <p class="muted">Ende der kostenlosen Sicherheitsupdates (Ubuntu: Standard-Support ohne Ubuntu Pro, Debian: Debian-LTS, RHEL/Rocky/Alma: Wartungsende).
+    Quelle: eingebaute Tabelle{% if eol_sync %} und täglicher Abgleich mit <code>endoflife.date</code>{% endif %}{% if eol_last %} (zuletzt {{ eol_last|dt }}){% endif %}.
+    {% if eol_error %}<span class="badge warn">Abgleich: {{ eol_error }}</span>{% endif %} Eigene Einträge haben Vorrang.</p>
+  <table>
+    <tr><th>System im Bestand</th><th class="num">Hosts</th><th>Sicherheitsupdates bis</th><th>Quelle</th></tr>
+    {% for e in eol_rows %}<tr><td>{{ e.name }}</td><td class="num">{{ e.hosts }}</td>
+      <td>{% if e.eol %}{{ e.eol_de }} <span class="badge {{ 'crit' if e.left < 0 else 'warn' if e.left <= cfg.eol_days else 'ok' }}">{{ 'abgelaufen' if e.left < 0 else 'noch ' ~ e.left ~ ' Tage' }}</span>{% else %}<span class="muted">unbekannt</span>{% endif %}</td>
+      <td class="muted">{{ e.source or '–' }}</td></tr>{% else %}<tr><td colspan="4" class="muted">Noch keine Hosts.</td></tr>{% endfor %}
+  </table>
+  <form method="post" action="/settings/eol" style="margin-top:12px">
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="eol_sync" value="1" {{ 'checked' if eol_sync }}> täglich mit endoflife.date abgleichen (HTTPS zu endoflife.date)</label>
+    <label class="field" style="margin-top:8px">Eigene Einträge, je Zeile <code>os version = JJJJ-MM-TT</code> (z. B. <code>ubuntu 20.04 = 2030-04-30</code> mit Ubuntu Pro)
+      <textarea name="overrides" rows="3">{% for k, v in eol_overrides.items() %}{{ k }} = {{ v }}
+{% endfor %}</textarea></label>
+    <div style="display:flex;gap:8px;margin-top:8px"><button type="submit" class="secondary">Speichern</button>
+      <button type="submit" class="secondary" name="sync_now" value="1">Speichern und jetzt abgleichen</button></div>
+  </form>
+</div>
 
 <div class="panel" style="margin-top:20px">
   <h2 style="margin-top:0">Pro Host ignoriert</h2>

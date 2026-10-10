@@ -271,6 +271,8 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "vulns": sum(1 for h in hosts if h["vuln_count"]),
         "drift": sum(1 for h in hosts if h["drift_count"]),
         "health_hosts": sum(1 for h in hosts if h["health_crit"] or h["health_warn"]),
+        "patch_overdue": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'patch'")["n"],
+        "eol_soon": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'eol'")["n"],
         "health_crit": sum(h["health_crit"] or 0 for h in hosts),
         "health_warn": sum(h["health_warn"] or 0 for h in hosts),
         "pending_jobs": db.one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')")["n"],
