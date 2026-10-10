@@ -32,6 +32,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | `endoflife.date` | 443/tcp | Support-Ende der Betriebssysteme, 1× täglich, nur Download | Verwaltung → Grenzwerte → „täglich abgleichen“ aus (dann eingebaute Tabelle) |
 | LDAP-/AD-Server (optional) | 636/tcp (ldaps) bzw. 389 mit StartTLS | Anmeldung mit Firmenkonto, siehe [anmeldung.md](anmeldung.md) | nur wenn LDAP eingeschaltet |
 | Identity Provider (optional) | 443/tcp | SSO (OpenID Connect): Discovery, Token, Userinfo | nur wenn SSO eingeschaltet |
+| Syslog / Splunk / SIEM (optional) | 514/udp, 514/tcp, 6514/tcp (TLS), 8088/tcp (Splunk HEC), 443/tcp | Weiterleitung von Audit-Log und Ereignissen, siehe [log-weiterleitung.md](log-weiterleitung.md) | nur wenn eingeschaltet |
 | Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
 | `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |
 | `acme-v02.api.letsencrypt.org` | 443/tcp | **nur** bei Let's Encrypt über Caddy (`SYSCHECKER_TLS_MODE=auto`) – mit interner CA (empfohlen, [tls.md](tls.md)) **nicht nötig** | ja: interne CA |

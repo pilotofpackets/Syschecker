@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -432,6 +433,13 @@ CREATE TABLE IF NOT EXISTS file_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_file_changes_host ON file_changes(host_id, ts);
 CREATE INDEX IF NOT EXISTS idx_file_changes_ts ON file_changes(ts);
+
+-- Warteschlange für Syslog/Splunk/SIEM (siehe forward.py)
+CREATE TABLE IF NOT EXISTS log_outbox (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts      INTEGER NOT NULL,
+    payload TEXT NOT NULL
+);
 
 -- Teams: Verantwortliche und Empfänger für Meldungen (siehe teams.py)
 CREATE TABLE IF NOT EXISTS teams (
@@ -1482,6 +1490,11 @@ class Database:
     def audit(self, username: str | None, action: str, detail: str = "") -> None:
         self.execute("INSERT INTO audit_log(ts, username, action, detail) VALUES(?, ?, ?, ?)",
                      (now(), username, action, detail[:1000]))
+        for hook in getattr(self, "audit_hooks", ()):
+            try:
+                hook(username, action, detail[:1000])
+            except Exception:  # noqa: BLE001 – Weiterleitung darf das Protokollieren nie verhindern
+                logging.getLogger("syschecker.db").exception("Audit-Weiterleitung")
 
     def list_audit(self, limit: int = 200) -> list[dict]:
         return self.query("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))

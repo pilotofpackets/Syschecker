@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, api, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety, vmbackup,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
-               web_baseline, web_files, web_proxmox, web_reports, web_rollouts, web_schedules, web_teams, web_vulns)
+               web_baseline, web_files, web_forward, web_proxmox, web_reports, web_rollouts, web_schedules, web_teams, web_vulns)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -98,6 +98,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     db = Database(settings.db_path)
     bootstrap(db, settings)
 
+    from . import forward
+    db.audit_hooks = [forward.audit_hook(db)]
+    forwarder = forward.Forwarder(db)
     notifier = Notifier(db, settings.offline_after)
     safety.notifier = notifier
     rollouts.notifier = notifier
@@ -119,7 +122,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notifier.start(interval=min(30, max(5, settings.heartbeat_interval)))
             pinger.start()
             scheduler.start()
+            forwarder.start()
         yield
+        forwarder.stop()
         notifier.stop()
         pinger.stop()
         scheduler.stop()
@@ -190,6 +195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_files.router)
     app.include_router(web_baseline.router)
     app.include_router(web_teams.router)
+    app.include_router(web_forward.router)
     app.include_router(web_cron.router)
     app.include_router(web_proxmox.router)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")

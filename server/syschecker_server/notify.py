@@ -158,6 +158,11 @@ class Notifier:
     # -- Ereignisse erfassen -------------------------------------------------
 
     def emit(self, kind: str, title: str, body: str = "", host: dict | None = None) -> bool:
+        try:                                   # Syslog/SIEM bekommen jedes Ereignis (auch abgeschaltete, Wartung)
+            from . import forward
+            forward.event(self.db, kind, SEVERITY.get(kind, "info"), title, body, host)
+        except Exception:  # noqa: BLE001
+            log.exception("Weiterleitung des Ereignisses")
         cfg = load_config(self.db)
         if not cfg["events"].get(kind, False):
             return False

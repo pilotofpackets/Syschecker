@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Log-Weiterleitung{% endblock %}
+{% block content %}
+<h1>Log-Weiterleitung: Syslog, Splunk, SIEM</h1>
+<p class="muted">Weitergeleitet werden <strong>das Audit-Log</strong> (Anmeldungen, Fehlversuche, Jobs, Änderungen an Einstellungen, Benutzern, Hosts …) und <strong>alle Ereignisse</strong>
+(Sicherheitsupdates, offline, Zustand, Dateiänderungen, Grundschutz …) – auch solche, die für E-Mail/Slack abgeschaltet sind oder aus dem Wartungsmodus stammen.
+Einträge warten in einer Warteschlange, bis das Ziel sie angenommen hat (bis zu 7 Tage). Absendername: <code>{{ server }}</code>.</p>
+
+{% macro state(t) %}{% set st = status.get(t) or {} %}
+  <p style="font-size:13px;margin:6px 0">{% if cfg[t ~ '_enabled'] %}{% if st.error %}<span class="badge crit">Fehler</span> {{ st.error }} <span class="muted">({{ st.error_at|dt }})</span>{% elif st.ok_at %}<span class="badge ok">läuft</span> zuletzt {{ st.ok_at|dt }}, {{ st.sent or 0 }} gesendet{% else %}<span class="badge">noch nichts gesendet</span>{% endif %}
+  · {{ pending.get(t, 0) }} wartend{% else %}<span class="muted">aus</span>{% endif %}</p>
+{% endmacro %}
+{% macro tls(t) %}
+  <label class="field">Zertifikat prüfen gegen eigene CA (PEM, optional – System-CAs und interne CA gelten immer)<textarea name="{{ t }}_ca" rows="2" class="mono" placeholder="-----BEGIN CERTIFICATE-----">{{ cfg[t ~ '_ca'] }}</textarea></label>
+  <label class="field">… oder Zertifikat-Fingerprint pinnen (SHA-256; z. B. selbst signiertes Splunk-Zertifikat)<input name="{{ t }}_fingerprint" value="{{ cfg[t ~ '_fingerprint'] }}" class="mono" placeholder="AB:CD:…"></label>
+{% endmacro %}
+
+<form method="post" action="/settings/forward">
+<div class="panel">
+  <h2 style="margin-top:0">Syslog</h2>
+  {{ state('syslog') }}
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="syslog_enabled" value="1" {{ 'checked' if cfg.syslog_enabled }}> einschalten</label>
+  <div class="fields" style="margin-top:8px">
+    <label class="field">Server<input name="syslog_host" value="{{ cfg.syslog_host }}" placeholder="syslog.firma.lan"></label>
+    <label class="field">Port<input name="syslog_port" type="number" value="{{ cfg.syslog_port }}" min="1" max="65535"></label>
+    <label class="field">Protokoll<select name="syslog_protocol">{% for p, l in [('udp', 'UDP (514)'), ('tcp', 'TCP (514/601)'), ('tls', 'TLS (6514, empfohlen)')] %}<option value="{{ p }}" {{ 'selected' if cfg.syslog_protocol == p }}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="field">Format<select name="syslog_format"><option value="json" {{ 'selected' if cfg.syslog_format == 'json' }}>RFC 5424 mit JSON</option><option value="cef" {{ 'selected' if cfg.syslog_format == 'cef' }}>RFC 5424 mit CEF (ArcSight, QRadar, Sentinel …)</option></select></label>
+    <label class="field">Facility<select name="syslog_facility">{% for k, v in FACILITIES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.syslog_facility == k }}>{{ v }} ({{ k }})</option>{% endfor %}</select></label>
+    <label class="field">Trennung bei TCP/TLS<select name="syslog_framing"><option value="lf" {{ 'selected' if cfg.syslog_framing == 'lf' }}>Zeilenumbruch (rsyslog, syslog-ng, Graylog, Splunk)</option><option value="octet" {{ 'selected' if cfg.syslog_framing == 'octet' }}>Längenpräfix (RFC 6587/5425)</option></select></label>
+  </div>
+  {{ tls('syslog') }}
+  <div style="display:flex;gap:8px;margin-top:8px"><button type="submit" name="action" value="test_syslog" class="secondary">Speichern &amp; Test senden</button><button type="submit" name="action" value="fingerprint_syslog" class="secondary">Fingerprint vom Server übernehmen</button></div>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Splunk (HTTP Event Collector)</h2>
+  {{ state('splunk') }}
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="splunk_enabled" value="1" {{ 'checked' if cfg.splunk_enabled }}> einschalten</label>
+  <div class="fields" style="margin-top:8px">
+    <label class="field">HEC-Adresse<input name="splunk_url" value="{{ cfg.splunk_url }}" placeholder="https://splunk.firma.lan:8088"></label>
+    <label class="field">HEC-Token {% if cfg.splunk_token %}<span class="badge ok">gespeichert</span>{% endif %}<input name="splunk_token" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if cfg.splunk_token else '' }}"></label>
+    <label class="field">Index (leer = Standard des Tokens)<input name="splunk_index" value="{{ cfg.splunk_index }}"></label>
+    <label class="field">Sourcetype<input name="splunk_sourcetype" value="{{ cfg.splunk_sourcetype }}"></label>
+    <label class="field">Source<input name="splunk_source" value="{{ cfg.splunk_source }}"></label>
+  </div>
+  {{ tls('splunk') }}
+  <div style="display:flex;gap:8px;margin-top:8px"><button type="submit" name="action" value="test_splunk" class="secondary">Speichern &amp; Test senden</button><button type="submit" name="action" value="fingerprint_splunk" class="secondary">Fingerprint vom Server übernehmen</button></div>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">SIEM / HTTP (JSON)</h2>
+  <p class="muted" style="margin-top:0">Für Elastic/Logstash, Graylog, Wazuh, eine Microsoft-Sentinel-Logic-App oder eigene Annahmen: JSON-Array per POST.</p>
+  {{ state('http') }}
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="http_enabled" value="1" {{ 'checked' if cfg.http_enabled }}> einschalten</label>
+  <div class="fields" style="margin-top:8px">
+    <label class="field">Adresse<input name="http_url" value="{{ cfg.http_url }}" placeholder="https://siem.firma.lan/ingest/syschecker"></label>
+    <label class="field">Header-Name (optional)<input name="http_header_name" value="{{ cfg.http_header_name }}" placeholder="Authorization"></label>
+    <label class="field">Header-Wert {% if cfg.http_header_value %}<span class="badge ok">gespeichert</span>{% endif %}<input name="http_header_value" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if cfg.http_header_value else 'Bearer …' }}"></label>
+  </div>
+  {{ tls('http') }}
+  <div style="display:flex;gap:8px;margin-top:8px"><button type="submit" name="action" value="test_http" class="secondary">Speichern &amp; Test senden</button><button type="submit" name="action" value="fingerprint_http" class="secondary">Fingerprint vom Server übernehmen</button></div>
+</div>
+<button type="submit" name="action" value="save">Speichern</button>
+</form>
+
+<div class="panel" style="margin-top:16px">
+  <h2 style="margin-top:0">Aufbau eines Eintrags (JSON)</h2>
+  <pre>{"time": "2026-10-10T07:12:03Z", "app": "syschecker", "server": "{{ server }}", "type": "audit",
+ "action": "login.failed", "severity": "warning", "user": "anna", "host": null, "host_id": null,
+ "message": "anna: login.failed", "detail": "10.0.0.15"}</pre>
+  <p class="muted" style="font-size:12px">type = <code>audit</code> (wer hat was getan) oder <code>event</code> (Ereignis an einem Host, action = Ereignisart wie <code>security</code>, <code>offline</code>, <code>config_changed</code>, <code>baseline</code>); severity = info, notice, warning, critical, ok.</p>
+</div>
+{% endblock %}

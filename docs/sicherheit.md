@@ -229,6 +229,7 @@ Für Proxmox-VMs mit `managed: false` installiert syschecker **keinen** Agent. D
 | SMTP-Passwort, Slack-Webhook | Server-DB im Klartext | DB-Datei und Backups schützen |
 | Proxmox-API-Token | Server-DB im Klartext, in der UI nie angezeigt | Token mit Privilege Separation und nur den nötigen Rollen (`PVEVMAdmin`, `PVEDatastoreUser`) anlegen; TLS per Fingerprint-Pinning |
 | LDAP-Dienstkonto, SSO-Client-Secret | Server-DB im Klartext, in der UI nie angezeigt | Dienstkonto nur mit Leserechten; Benutzerpasswörter prüft der Verzeichnisserver (Bind), syschecker speichert sie nie – siehe [anmeldung.md](anmeldung.md) |
+| Splunk-HEC-Token, SIEM-Header | Server-DB im Klartext, in der UI nie angezeigt | Token nur mit Schreibrecht auf den Ziel-Index; Audit-Log zusätzlich extern ablegen (Syslog/SIEM), damit es auch bei kompromittiertem Server erhalten bleibt |
 | Passwort-Hashes in Bauplänen | Server-DB, ausgeliefert an den Agent (`user_ensure`) bzw. Proxmox (`cipassword`) | SHA-512-crypt; Benutzer ohne Passwort (nur SSH-Key) bevorzugen |
 | Session-Secret | Server-DB | signiert die Login-Cookies |
 

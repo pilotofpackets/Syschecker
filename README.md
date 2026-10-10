@@ -33,6 +33,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Berichte & Export**: CSV (Hosts, Updates, Pakete, Lücken, Zustand) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
 - **Backup** der Datenbank, täglich, mit Kopie an einen zweiten Ort (Verzeichnis/NFS, SFTP, SMB, S3)
 - **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen … – gezielt an das **verantwortliche Team** des Hosts (Teams mit eigenen Adressen/Slack-Kanal, Ansprechpartner und Standort je Host)
+- **Log-Weiterleitung**: Audit-Log und alle Ereignisse an **Syslog** (UDP/TCP/TLS, JSON oder CEF), **Splunk HEC** und SIEM per HTTP/JSON – mit Warteschlange, die bei Ausfällen nachholt, siehe [docs/log-weiterleitung.md](docs/log-weiterleitung.md)
 - **Schnittstellen**: REST-API (`/api/docs`) und Prometheus-Metriken (`/api/v1/metrics`)
 
 | Distribution | Monitoring | Zero-Touch (ISO/PXE) | cloud-init (VM) |
