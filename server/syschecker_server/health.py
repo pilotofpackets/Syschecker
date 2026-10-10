@@ -16,7 +16,8 @@ from .db import Database, now
 
 DEFAULTS = {"disk_warn": 85, "disk_crit": 95, "inode_warn": 85, "inode_crit": 95, "cert_warn": 21, "cert_crit": 7,
             "mem_warn": 90, "load_warn": 0.0, "sustain": 15, "units": True,
-            "ignore_units": "", "ignore_mounts": "/snap/*, /boot/efi", "patch_days": 7, "eol_days": 180}
+            "ignore_units": "", "ignore_mounts": "/snap/*, /boot/efi", "patch_days": 7, "eol_days": 180,
+            "forecast_warn": 14, "forecast_crit": 3}
 KINDS = {"disk": "Speicherplatz", "unit": "Dienst", "cert": "Zertifikat", "resource": "Last/RAM",
          "patch": "Sicherheitsupdates offen", "eol": "Betriebssystem-Ende"}
 EVENT = {"disk": "disk_full", "unit": "unit_failed", "cert": "cert_expiring", "resource": "resources",
@@ -51,6 +52,7 @@ def save_config(db: Database, form: dict) -> dict:
            "mem_warn": num("mem_warn", 0, 100), "load_warn": num("load_warn", 0, 100, float),
            "sustain": num("sustain", 0, 1440), "units": bool(form.get("units")),
            "patch_days": num("patch_days", 0, 365), "eol_days": num("eol_days", 0, 1095),
+           "forecast_warn": num("forecast_warn", 0, 365), "forecast_crit": num("forecast_crit", 0, 365),
            "ignore_units": str(form.get("ignore_units") or "").strip()[:1000],
            "ignore_mounts": str(form.get("ignore_mounts") or "").strip()[:1000]}
     for a, b in (("disk_warn", "disk_crit"), ("inode_warn", "inode_crit")):
@@ -156,6 +158,18 @@ def host_level_issues(db: Database, host_id: str, cfg: dict, at: float | None = 
                 out.append({"key": "patch", "kind": "patch",
                             "severity": "critical" if age >= 2 * cfg["patch_days"] else "warning",
                             "message": f"{row['n']} Sicherheitsupdate(s) offen, ältestes seit {age} Tagen"})
+    if cfg.get("forecast_warn"):
+        from . import forecast
+        mounts = _patterns(cfg["ignore_mounts"])
+        for mount, f in forecast.for_host(db, host_id, at).items():
+            if f.get("days") is None or any(fnmatch.fnmatch(mount, p) for p in mounts):
+                continue
+            days = f["days"]
+            if days <= cfg["forecast_warn"]:
+                span = f" (zwischen {f['low']:.0f} und {f['high']:.0f})" if f.get("low") and f.get("high") else ""
+                out.append({"key": f"forecast:{mount}", "kind": "disk",
+                            "severity": "critical" if days <= cfg["forecast_crit"] else "warning",
+                            "message": f"{mount} ist bei gleichem Wachstum in etwa {days:.0f} Tag(en) voll{span}"})
     if cfg.get("eol_days"):
         from . import eol
         h = db.one("SELECT os_id, os_version, os_pretty FROM hosts WHERE id = ?", (host_id,))

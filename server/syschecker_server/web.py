@@ -357,7 +357,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     from .web_inventory import host_inventory_context  # spät importieren (zirkulärer Import)
     ctx.update(host_inventory_context(db, host, tab))
     if tab == "health":
-        from . import health
+        from . import forecast, health
+        ctx["forecasts"] = forecast.for_host(db, host_id)
         ctx["health_issues"] = health.host_issues(db, host_id, include_ignored=True)
         ctx["health_cfg"] = health.config(db)
         ctx["now_ts"] = int(time.time())

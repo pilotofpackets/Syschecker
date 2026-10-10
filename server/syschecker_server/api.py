@@ -276,6 +276,11 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     if changes.get("events"):
         step("events", lambda: notifier.report_events(named, changes["events"]))
     step("categories", lambda: categories.recompute(db, host["id"]))
+
+    def disk_history():
+        from . import forecast
+        forecast.record(db, host["id"], ((db.get_host(host["id"]) or {}).get("facts") or {}).get("disks") or [])
+    step("disks", disk_history)
     step("health", lambda: health.update(db, named, (db.get_host(host["id"]) or {}).get("facts") or {}, notifier))
 
     def link_plan():

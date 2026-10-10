@@ -47,6 +47,8 @@ def cleanup(db: Database, at: int | None = None) -> dict:
     db.execute("UPDATE jobs SET output = '[… gekürzt …]' || substr(output, -4000) "
                "WHERE finished_at < ? AND length(output) > 8000", (at - JOB_OUTPUT_DAYS * DAY,))
     result["stuck_jobs"] = reap_stuck_jobs(db, at)
+    from .forecast import prune as prune_disks
+    result["disk_samples"] = prune_disks(db, at)
     return result
 
 

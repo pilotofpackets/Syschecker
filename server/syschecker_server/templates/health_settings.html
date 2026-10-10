@@ -12,6 +12,8 @@
     <label class="field">Kritisch ab % belegt<input type="number" name="disk_crit" min="1" max="100" value="{{ cfg.disk_crit }}"></label>
     <label class="field">Inodes: Warnung ab %<input type="number" name="inode_warn" min="1" max="100" value="{{ cfg.inode_warn }}"></label>
     <label class="field">Inodes: kritisch ab %<input type="number" name="inode_crit" min="1" max="100" value="{{ cfg.inode_crit }}"></label>
+    <label class="field">Prognose: Warnung, wenn voll in ≤ Tagen (0 = aus)<input type="number" name="forecast_warn" min="0" max="365" value="{{ cfg.forecast_warn }}"></label>
+    <label class="field">Prognose: kritisch, wenn voll in ≤ Tagen<input type="number" name="forecast_crit" min="0" max="365" value="{{ cfg.forecast_crit }}"></label>
   </div>
   <label class="field" style="margin-top:10px">Mounts nicht prüfen (Muster, kommagetrennt)<input name="ignore_mounts" value="{{ cfg.ignore_mounts }}" placeholder="/snap/*, /boot/efi"></label>
 </div>

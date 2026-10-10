@@ -407,6 +407,16 @@ CREATE TABLE IF NOT EXISTS rollout_hosts (
     PRIMARY KEY (rollout_id, host_id)
 );
 
+-- Festplattenbelegung über die Zeit (Prognose, siehe forecast.py)
+CREATE TABLE IF NOT EXISTS disk_samples (
+    host_id  TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    mount    TEXT NOT NULL,
+    ts       INTEGER NOT NULL,
+    used     INTEGER NOT NULL,
+    capacity INTEGER NOT NULL,
+    PRIMARY KEY (host_id, mount, ts)
+);
+
 -- Anmeldeschutz pro Adresse und bekannte Adressen je Benutzer (Kontosperre gilt dort nicht)
 CREATE TABLE IF NOT EXISTS login_ip_failures (
     ip           TEXT PRIMARY KEY,

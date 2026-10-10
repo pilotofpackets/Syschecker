@@ -22,7 +22,7 @@
 <div class="panel">
   <h2 style="margin-top:0">Datenträger</h2>
   <table>
-    <tr><th>Mount</th><th style="width:45%">Belegt</th><th class="num">Frei</th><th class="num">Inodes</th></tr>
+    <tr><th>Mount</th><th style="width:38%">Belegt</th><th class="num">Frei</th><th class="num">Inodes</th><th>Prognose (30 Tage)</th></tr>
     {% for d in host.facts.disks or [] %}
     {% set pct = (100 * d.used / (d.used + d.free))|round|int if (d.used + d.free) else 0 %}
     {% set ipct = (100 * (d.inodes_total - d.inodes_free) / d.inodes_total)|round|int if d.inodes_total else none %}
@@ -30,7 +30,14 @@
       <td><div class="statusbar" title="{{ pct }} %"><div class="seg {{ 'crit' if pct >= c.disk_crit else 'warn' if pct >= c.disk_warn else 'ok' }}" style="width:{{ pct }}%"></div></div>
         <span class="muted" style="font-size:12px">{{ pct }} % von {{ d.total|bytes }}</span></td>
       <td class="num">{{ d.free|bytes }}</td>
-      <td class="num">{% if ipct is not none %}<span class="badge {{ 'crit' if ipct >= c.inode_crit else 'warn' if ipct >= c.inode_warn else '' }}">{{ ipct }} %</span>{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+      <td class="num">{% if ipct is not none %}<span class="badge {{ 'crit' if ipct >= c.inode_crit else 'warn' if ipct >= c.inode_warn else '' }}">{{ ipct }} %</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      {% set f = (forecasts or {}).get(d.mount) %}
+      <td style="white-space:nowrap">{% if f %}
+        {% set ser = f.series %}{% if ser|length > 1 %}<svg width="70" height="18" viewBox="0 0 70 18" style="vertical-align:middle" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="{% for v in ser %}{{ (loop.index0 * 70 / (ser|length - 1))|round(1) }},{{ (17 - v * 0.16)|round(1) }} {% endfor %}"/></svg>{% endif %}
+        {% if f.days is none %}<span class="muted" style="font-size:12px">stabil</span>
+        {% else %}<span class="badge {{ 'crit' if f.days <= c.forecast_crit else 'warn' if f.days <= c.forecast_warn else '' }}">voll in ~{{ f.days|round|int }} Tagen</span>
+          <div class="muted" style="font-size:11px">+{{ f.per_day|bytes }}/Tag{% if f.low and f.high %}, {{ f.low|round|int }}–{{ f.high|round|int }} Tage{% endif %}</div>{% endif %}
+      {% else %}<span class="muted" style="font-size:12px">ab 3 Tagen Daten</span>{% endif %}</td></tr>
     {% endfor %}
   </table>
 </div>
