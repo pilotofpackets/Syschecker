@@ -24,6 +24,7 @@
 </div>
 <div class="panel">
   <h2 style="margin-top:0">Neuer Benutzer</h2>
+  <p class="muted" style="margin-top:0">Konten aus LDAP oder SSO entstehen beim ersten Anmelden von selbst (<a href="/settings/auth">Anmeldung</a>). Lokale Konten sind der Notfallzugang.</p>
   <form method="post" action="/users" class="form-row">
     <label>Benutzername<input name="username" required pattern="[a-z0-9][a-z0-9._\-]{1,31}"></label>
     <label>Passwort (min. 10 Zeichen)<input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
@@ -37,16 +38,20 @@
     <tr><th>Benutzer</th><th>Rolle</th><th>darf steuern</th><th>E-Mail</th><th>Neues Passwort</th><th>Status</th><th>2FA</th><th>Letzter Login</th><th></th></tr>
     {% for u in users %}
     <tr>
-      <td><strong>{{ u.username }}</strong>{% if u.username == user.username %} <span class="muted">(du)</span>{% endif %}</td>
-      <td><select name="role" form="u-{{ loop.index }}">{% for k, v in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if u.role == k }}>{{ v }}</option>{% endfor %}</select></td>
+      {% set ext = (u.source or 'local') != 'local' %}
+      <td><strong>{{ u.username }}</strong>{% if u.username == user.username %} <span class="muted">(du)</span>{% endif %}
+        {% if ext %}<span class="badge" title="Rolle und Hostgruppen kommen bei jeder Anmeldung aus dem Verzeichnis">{{ 'LDAP' if u.source == 'ldap' else 'SSO' }}</span>{% endif %}</td>
+      <td>{% if ext %}<input type="hidden" name="role" value="{{ u.role }}" form="u-{{ loop.index }}">{{ ROLES[u.role] }}
+        {% else %}<select name="role" form="u-{{ loop.index }}">{% for k, v in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if u.role == k }}>{{ v }}</option>{% endfor %}</select>{% endif %}</td>
       <td>{% set mine = (u.host_groups or '').split(',') %}
         {% if u.role == 'admin' %}<span class="muted" style="font-size:12px">alle (Admin)</span>
+        {% elif ext %}<span class="muted" style="font-size:12px">{{ 'keine Hosts' if u.host_groups == '-' else 'nur ' ~ (mine|select|join(', ')) if u.host_groups else 'alle Hosts' }} (Verzeichnis)</span>
         {% else %}<input type="hidden" name="groups_set" value="1" form="u-{{ loop.index }}">
         <select name="host_groups" multiple size="{{ [host_groups|length, 3]|min if host_groups else 1 }}" form="u-{{ loop.index }}" title="keine Auswahl = alle Hosts">
           {% for g in host_groups %}<option {{ 'selected' if g.name in mine }}>{{ g.name }}</option>{% endfor %}</select>
         <div class="muted" style="font-size:11px">{{ 'nur ' ~ (mine|select|join(', ')) if u.host_groups else 'alle Hosts' }}</div>{% endif %}</td>
       <td><input name="email" type="email" value="{{ u.email }}" form="u-{{ loop.index }}"></td>
-      <td><input name="password" type="password" minlength="10" form="u-{{ loop.index }}" placeholder="unverändert" autocomplete="new-password"></td>
+      <td>{% if ext %}<span class="muted" style="font-size:12px">im Verzeichnis</span>{% else %}<input name="password" type="password" minlength="10" form="u-{{ loop.index }}" placeholder="unverändert" autocomplete="new-password">{% endif %}</td>
       <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="disabled" value="1" form="u-{{ loop.index }}" {{ 'checked' if u.disabled }}> deaktiviert</label>
         {% if (u.locked_until or 0) > now %}<span class="badge crit">gesperrt bis {{ u.locked_until|dt }}</span>
         <form class="inline" method="post" action="/users/{{ u.username }}/unlock"><button class="small secondary" type="submit">entsperren</button></form>

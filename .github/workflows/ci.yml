@@ -16,6 +16,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: sudo apt-get install -y -qq debconf  # debconf-set-selections für den Preseed-Test
+      # echter OpenLDAP für die LDAP-Anmeldetests (AppArmor würde slapd das Testverzeichnis verbieten)
+      - run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq slapd ldap-utils
+          sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.slapd 2>/dev/null || true
       - run: pip install -e ".[dev]"
       - run: pytest -q
 

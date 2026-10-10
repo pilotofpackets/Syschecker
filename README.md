@@ -15,17 +15,21 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Konten**: alle Benutzerkonten jedes Hosts (auch Systemkonten) mit Admin-Rechten, Passwortstatus und SSH-Keys (Fingerprint), dazu „welcher Key ist wo hinterlegt“
 - **Netzwerk**: Netzwerkkarten, IPs, Subnetze, Routing, DNS, offene Ports; IP-Übersicht je Subnetz mit Erkennung doppelter IPs
 - **Dienste**: alle systemd-Dienste, abgeglichen mit vergleichbaren Hosts
-- **Zustand**: Festplatte fast voll (auch Inodes), fehlgeschlagene systemd-Dienste, ablaufende TLS-Zertifikate (in Dateien und an lokalen TLS-Ports gefunden), anhaltend knapper RAM oder hohe Last – mit einstellbaren Grenzwerten, Benachrichtigung und „ignorieren“ pro Host, siehe [docs/zustand.md](docs/zustand.md)
+- **Zustand**: Festplatte fast voll (auch Inodes) und **Prognose, wann sie voll ist**, fehlgeschlagene systemd-Dienste, ablaufende TLS-Zertifikate (in Dateien und an lokalen TLS-Ports gefunden), anhaltend knapper RAM oder hohe Last, Sicherheitsupdates zu lange offen, **Support-Ende des Betriebssystems** – mit einstellbaren Grenzwerten, Benachrichtigung und „ignorieren“ pro Host, siehe [docs/zustand.md](docs/zustand.md)
 - **Cronjobs & Timer**: alle crontabs (System, `/etc/cron.d`, Benutzer), `cron.daily`-Skripte und systemd-Timer – deaktivieren/aktivieren und Zeitplan ändern per Klick, neue Cronjobs als Änderung erfasst
 - **Globale Suche** nach Host, IP, MAC, Paket, Konto, Container oder Dienst
 - **Docker/Podman**: Container mit Status, Health, Restarts und Compose-Projekt; welche Image-Version wo läuft; ob es neuere Images gibt; Pflicht-Container (z. B. „frigate muss laufen“)
 - **Aktionen per Job-Queue**: Updates (alle / nur Sicherheit), dist-upgrade, Pakete installieren/entfernen, autoremove, Neustart, Container starten/stoppen/neu starten, Compose-Projekt aktualisieren – einzeln oder als Massenaktion
-- **Proxmox**: mehrere Umgebungen (Cluster/Standorte); alle VMs mit Status, CPU, RAM, Disk, Node, Snapshots und Backups – auch ohne Agent; starten, herunterfahren, neu starten, löschen, nach Bauplan neu aufsetzen; automatischer Snapshot vor Updates und Backup vor dem Neu-Aufsetzen
+- **Proxmox**: mehrere Umgebungen (Cluster/Standorte); alle VMs mit Status, CPU, RAM, Disk, Node, Snapshots und Backups – auch ohne Agent; starten, herunterfahren, neu starten, löschen, nach Bauplan neu aufsetzen; Snapshots anlegen, löschen und **per Knopf zurücksetzen**; automatischer Snapshot vor Updates und Backup vor dem Neu-Aufsetzen
 - **VM-Bestell-API**: VMs nach Vorlage (Katalog mit Größen und Grenzen) über die REST-API bestellen, abfragen, steuern und löschen – auch als **fremde Maschine ohne Agent** (nur Proxmox + Grundinstallation), siehe [docs/api-vms.md](docs/api-vms.md)
 - **Neuer Host per Bauplan**: Hostname, Netzwerk (direkt oder VLAN, DHCP oder statische IP mit Maske/Gateway, IPv6 an/aus, DNS), Benutzer (auch nur mit SSH-Key, ohne Passwort) und Pakete festlegen – syschecker erstellt die VM direkt in **Proxmox** (API-Token in der Weboberfläche hinterlegen) oder liefert alles an PXE bzw. USB-Stick aus
 - **Soll-Zustand je Host**: Profil + hostspezifische Ergänzungen; Abweichungen bei Netzwerk, Benutzern und Paketen werden nur angezeigt und **erst auf Knopfdruck** angewendet (Netzwerk mit automatischer Rückabwicklung)
 - **Zero-Touch**: USB/ISO und PXE für Ubuntu, Debian, Rocky, AlmaLinux und Fedora, cloud-init für VMs (Proxmox), Einzeiler für bestehende Maschinen. Der Agent registriert sich jeweils automatisch
-- **Benutzer & Rollen**: Betrachter, Operator, Admin, mit Audit-Log
+- **Hostgruppen**: nach Diensten/Paketen, Tags, Profilen, Kategorien, Hostnamen-Mustern oder fest zugewiesen – z. B. „alle Reverse-Proxys“
+- **Updates und Neustarts in Wellen**: erst eine Testgruppe, dann z. B. die Reverse-Proxys **einzeln nacheinander** (erst wenn der vorige wieder online ist), dann der Rest; hält bei Fehlern an
+- **Benutzer & Rollen**: Betrachter, Operator, Admin, mit Audit-Log; **Rechte pro Hostgruppe**; Anmeldung über **LDAP/Active Directory oder SSO (OpenID Connect)**, siehe [docs/anmeldung.md](docs/anmeldung.md)
+- **Berichte & Export**: CSV (Hosts, Updates, Pakete, Lücken, Zustand) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
+- **Backup** der Datenbank, täglich, mit Kopie an einen zweiten Ort (Verzeichnis/NFS, SFTP, SMB, S3)
 - **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen …
 - **Schnittstellen**: REST-API (`/api/docs`) und Prometheus-Metriken (`/api/v1/metrics`)
 
@@ -134,13 +138,39 @@ Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 - **Sperre je Host** (Host → Updates): keinerlei Paketänderungen, auch nicht manuell, per Massenaktion, API oder Zeitplan – bereits angelegte Jobs werden zurückgehalten.
 - **Automatische OS-Updates** (unattended-upgrades, dnf-automatic): Status je Host, ein-/ausschalten pro Host oder überall.
 
+## Hostgruppen, Wellen und Rechte
+
+**Hosts → Gruppen**: Eine Gruppe fasst Hosts nach Regeln zusammen (ein Host gehört dazu, wenn er *eine* Regel erfüllt): Tags, Profile, Software-Kategorien, Pakete bzw. laufende Dienste (`haproxy`, `nginx*`), Hostnamen-Muster (`rp-*`), Betriebssystem oder fest zugewiesene Hosts (auch direkt auf der Host-Seite). „Nur mit Tag“ schränkt zusätzlich ein, einzelne Hosts lassen sich ausschließen. Die Mitglieder werden laufend neu bestimmt.
+
+**Updates in Wellen** (Zeitpläne → „In Wellen ausrollen“ oder *Aufgaben → Rollouts*): je Zeile `Gruppe | Wartezeit in h | gleichzeitig`, `*` = alle übrigen Hosts:
+
+```
+Testgruppe     | 0  | alle
+Reverse-Proxys | 24 | 1
+*              | 24 | 5
+```
+
+Die nächste Welle startet erst nach der Wartezeit und nur, wenn in der vorigen nichts fehlgeschlagen ist. „1 gleichzeitig“ heißt einer nach dem anderen – beim Neustart erst, wenn der vorige wieder online ist (höchstens 30 min). Schlägt etwas fehl, hält der Rollout an und meldet sich; *Fortsetzen* überspringt den fehlgeschlagenen Host.
+
+**Rechte pro Hostgruppe** (Benutzer → „darf steuern“): Operatoren mit Gruppen dürfen Jobs, Aktionen und Zeitpläne nur für Hosts dieser Gruppen auslösen; ansehen dürfen sie weiterhin alles. Leer = alle Hosts, Admins sind nie eingeschränkt. Bei LDAP/SSO kommt die Zuordnung aus den Verzeichnisgruppen ([docs/anmeldung.md](docs/anmeldung.md)).
+
+## Berichte & Export
+
+**Aufgaben → Berichte & Export**:
+
+- **CSV** (Semikolon, UTF-8 – öffnet direkt in Excel/LibreOffice): Hosts, offene Updates, installierte Pakete, Sicherheitslücken, Zustandsprobleme – für alle Hosts oder eine Gruppe.
+- **Patch-Bericht** je Monat (Seite, PDF, CSV): Quote ohne überfällige Sicherheitsupdates, aktualisierte Pakete, Update-Jobs ok/fehlgeschlagen, wartende Neustarts, bekannte Lücken, Support-Ende – je Host mit Status *aktuell / offen / überfällig*.
+- **Monatlich per E-Mail**: Zeitplan mit der Aktion „Patch-Bericht des Vormonats“, z. B. Mo–Fr 07:00 → geht am ersten Werktag des Monats einmal raus (PDF im Anhang, Kurzfassung auch an Slack). Hostauswahl „aus Gruppe“ ergibt einen Bericht je Gruppe.
+
 ## Freigabe neuer Hosts
 
 Unter **Provisionierung → Freigabe neuer Hosts einschalten** (Admin): Hosts, die sich mit dem globalen Registrierungs-Token anmelden, erscheinen zunächst nur oben auf der Hosts-Seite unter „warten auf Freigabe“ – mit Hostname, IP, MAC, System und Absender-IP. Bis zur Freigabe speichert der Server kein Inventar und liefert keine Jobs aus. Meldet sich ein **bekannter** Host neu an (gleiche Machine-ID, z. B. nach Neuinstallation), muss das ebenfalls bestätigt werden. Bauplan- und Einmal-Tokens gelten als freigegeben, weil sie bewusst erzeugt wurden.
 
 ## Backup
 
-Menü **Backup** (Admin): tägliches Backup (Standard 02:30, 14 Tage Aufbewahrung, die letzten drei bleiben immer), „Jetzt sichern“, Download. Gesichert werden Datenbank und Signaturschlüssel als `.tar.gz` (0600) unter `SYSCHECKER_BACKUP_DIR` (Standard: `backups/` neben der Datenbank, im Docker-Volume `/data/backups`). Am besten zusätzlich auf ein anderes System kopieren.
+Menü **Backup** (Admin): tägliches Backup (Standard 02:30, 14 Tage Aufbewahrung, die letzten drei bleiben immer), „Jetzt sichern“, Download. Gesichert werden Datenbank und Signaturschlüssel als `.tar.gz` (0600) unter `SYSCHECKER_BACKUP_DIR` (Standard: `backups/` neben der Datenbank, im Docker-Volume `/data/backups`).
+
+**Kopie an einen zweiten Ort** (gleiche Seite): nach jedem Backup automatisch in ein Verzeichnis (z. B. eingehängtes NFS), per **SFTP** (Schlüssel, Server-Schlüssel gepinnt), auf eine **SMB-Freigabe** oder in einen **S3-Bucket** (MinIO, Ceph, AWS …), mit eigener Aufbewahrungsdauer. Fehler lösen die Benachrichtigung „Backup fehlgeschlagen“ aus. Achtung: Das Backup enthält die Datenbank mit allen Zugangsdaten (Proxmox-Tokens, LDAP-Dienstkonto, …) – Ziel entsprechend schützen.
 
 Wiederherstellen bei gestopptem Server: `syschecker-server restore <backup.tar.gz> --force` (die alte Datenbank wird umbenannt, nicht gelöscht).
 
@@ -152,7 +182,7 @@ Wiederherstellen bei gestopptem Server: `syschecker-server restore <backup.tar.g
 | Operator | zusätzlich Jobs auslösen, Hosts Profilen zuordnen, PXE-Maschinen pflegen |
 | Admin | zusätzlich Profile, Benutzer, Benachrichtigungen, Tokens, Hosts löschen |
 
-Benutzer verwaltest du unter **Benutzer**. Dort steht auch das Audit-Log (Logins, Jobs, Profil- und Benutzeränderungen). Rollenwechsel, Deaktivierung und Passwortänderungen wirken sofort, auch auf bereits angemeldete Sitzungen. Der letzte aktive Admin lässt sich nicht herabstufen oder löschen.
+Benutzer verwaltest du unter **Benutzer**, die Anmeldung über LDAP/Active Directory oder SSO unter **Anmeldung (LDAP/SSO)** ([docs/anmeldung.md](docs/anmeldung.md)); lokale Konten bleiben als Notfallzugang. Operatoren lassen sich auf Hostgruppen beschränken (siehe oben). Dort steht auch das Audit-Log (Logins, Jobs, Profil- und Benutzeränderungen). Rollenwechsel, Deaktivierung und Passwortänderungen wirken sofort, auch auf bereits angemeldete Sitzungen. Der letzte aktive Admin lässt sich nicht herabstufen oder löschen.
 
 Passwort vergessen:
 
@@ -280,6 +310,4 @@ docs/                       Zero-Touch, PXE, Proxmox
 ## Roadmap-Ideen
 
 - Weitere Benachrichtigungskanäle (Matrix, Teams, Telegram)
-- Proxmox: auf einen Snapshot zurücksetzen per Knopf
-- Anmeldung über LDAP/Active Directory bzw. SSO (OIDC)
-- Agent-Updates in Wellen (erst Testgruppe, dann alle)
+- Festplatten-Prognose mit Wochenrhythmus (z. B. sonntägliche Vollbackups)

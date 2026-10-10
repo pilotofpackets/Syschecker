@@ -14,10 +14,15 @@
   {% else %}
   <form method="post" action="/login">
     <input type="hidden" name="next" value="{{ next }}">
-    <p><label class="field">Benutzer<input name="username" autocomplete="username" autofocus required></label></p>
+    <p><label class="field">{{ 'Benutzer (Firmenkonto)' if ldap_on else 'Benutzer' }}<input name="username" autocomplete="username" {{ 'autofocus' if not sso_label }} required></label></p>
     <p><label class="field">Passwort<input name="password" type="password" autocomplete="current-password" required></label></p>
     <button type="submit">Anmelden</button>
   </form>
+  {% if sso_label %}
+  <div style="margin:18px 0 4px;border-top:1px solid var(--border);padding-top:16px">
+    <a class="btn" href="/login/sso?next={{ next|urlencode }}" style="display:block;text-align:center">{{ sso_label }}</a>
+  </div>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}

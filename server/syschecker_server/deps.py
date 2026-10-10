@@ -51,7 +51,10 @@ def current_user(request: Request) -> dict | None:
             user = {"username": row["username"], "role": row["role"], "email": row["email"],
                     "mfa_method": row["mfa_method"]}
             req = request.app.state.db.get_setting("mfa_required_role") or ""
-            user["mfa_setup_required"] = bool(req) and has_role(row["role"], req) and not row["mfa_method"]
+            user["source"] = row.get("source") or "local"
+            # SSO: der zweite Faktor liegt beim Identity Provider
+            user["mfa_setup_required"] = bool(req) and has_role(row["role"], req) and not row["mfa_method"] \
+                and user["source"] != "oidc"
     request.state.user = user
     return user
 

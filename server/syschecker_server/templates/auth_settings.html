@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Anmeldung (LDAP/SSO){% endblock %}
+{% block content %}
+<h1>Anmeldung über LDAP / SSO</h1>
+<p class="muted">Mitarbeiter melden sich mit ihrem Firmenkonto an; Rolle und Hostgruppen ergeben sich bei <strong>jeder</strong> Anmeldung aus den Gruppen im Verzeichnis.
+Das Konto wird beim ersten Anmelden automatisch angelegt. <strong>Lokale Konten bleiben als Notfallzugang</strong> – gibt es ein lokales Konto mit demselben Namen, gilt dessen Passwort.
+Konten: {{ counts.get('local', 0) }} lokal, {{ counts.get('ldap', 0) }} LDAP, {{ counts.get('oidc', 0) }} SSO (<a href="/users">Benutzer</a>).</p>
+
+{% if test %}
+<div class="panel" style="border-color:var(--{{ 'ok' if test.ok else 'crit' }})">
+  <h2 style="margin-top:0">Test {{ 'LDAP' if test.what == 'ldap' else 'SSO' }}: {{ 'erfolgreich' if test.ok else 'fehlgeschlagen' }}</h2>
+  <pre style="white-space:pre-wrap">{{ test.lines|join('\n') }}</pre>
+</div>
+{% endif %}
+
+<form method="post" action="/settings/auth">
+<div class="panel">
+  <h2 style="margin-top:0">LDAP / Active Directory</h2>
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ldap_enabled" value="1" {{ 'checked' if cfg.ldap_enabled }}> Anmeldung über LDAP einschalten</label>
+  <div class="fields" style="margin-top:10px">
+    <label class="field">Server (mehrere = Ausfallserver)<input name="ldap_urls" value="{{ cfg.ldap_urls }}" placeholder="ldaps://ldap1.firma.lan ldaps://ldap2.firma.lan"></label>
+    <label class="field">Vorlage für die Filter<select name="preset"><option value="">unverändert lassen</option><option value="openldap">OpenLDAP / FreeIPA (uid)</option><option value="ad">Active Directory (sAMAccountName, verschachtelte Gruppen)</option></select></label>
+    <label class="field">Dienstkonto (Bind-DN, leer = anonym)<input name="ldap_bind_dn" value="{{ cfg.ldap_bind_dn }}" placeholder="cn=syschecker,ou=dienste,dc=firma,dc=lan"></label>
+    <label class="field">Passwort Dienstkonto {% if cfg.ldap_bind_password %}<span class="badge ok">gespeichert</span>{% endif %}<input name="ldap_bind_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if cfg.ldap_bind_password else '' }}"></label>
+    <label class="field">Suchbasis Benutzer<input name="ldap_user_base" value="{{ cfg.ldap_user_base }}" placeholder="ou=people,dc=firma,dc=lan"></label>
+    <label class="field">Benutzerfilter ({username} = Eingabe)<input name="ldap_user_filter" value="{{ cfg.ldap_user_filter }}" class="mono"></label>
+    <label class="field">Attribut Benutzername<input name="ldap_username_attr" value="{{ cfg.ldap_username_attr }}"></label>
+    <label class="field">Attribut E-Mail<input name="ldap_mail_attr" value="{{ cfg.ldap_mail_attr }}"></label>
+    <label class="field">Suchbasis Gruppen (leer = nur memberOf)<input name="ldap_group_base" value="{{ cfg.ldap_group_base }}" placeholder="ou=groups,dc=firma,dc=lan"></label>
+    <label class="field">Gruppenfilter ({dn}, {username})<input name="ldap_group_filter" value="{{ cfg.ldap_group_filter }}" class="mono"></label>
+  </div>
+  <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" name="ldap_starttls" value="1" {{ 'checked' if cfg.ldap_starttls }}> StartTLS (bei <code>ldap://</code> – unverschlüsselt ist nicht erlaubt)</label>
+  <label class="field" style="margin-top:10px">Zusätzliche CA (PEM, optional – System-CAs und die interne CA aus SYSCHECKER_CA_FILE gelten immer)<textarea name="ldap_ca" rows="2" class="mono" placeholder="-----BEGIN CERTIFICATE-----">{{ cfg.ldap_ca }}</textarea></label>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">SSO (OpenID Connect)</h2>
+  <p class="muted" style="margin-top:0">Für Keycloak, Authentik, Microsoft Entra ID, Google Workspace u. a. Beim Identity Provider einen vertraulichen Client anlegen, Rücksprung-Adresse: <code>{{ redirect_uri }}</code></p>
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="oidc_enabled" value="1" {{ 'checked' if cfg.oidc_enabled }}> Anmeldung über SSO einschalten (Knopf auf der Anmeldeseite)</label>
+  <div class="fields" style="margin-top:10px">
+    <label class="field">Aussteller (Issuer)<input name="oidc_issuer" value="{{ cfg.oidc_issuer }}" placeholder="https://sso.firma.lan/realms/firma"></label>
+    <label class="field">Client-ID<input name="oidc_client_id" value="{{ cfg.oidc_client_id }}"></label>
+    <label class="field">Client-Secret {% if cfg.oidc_client_secret %}<span class="badge ok">gespeichert</span>{% endif %}<input name="oidc_client_secret" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if cfg.oidc_client_secret else '' }}"></label>
+    <label class="field">Scopes<input name="oidc_scopes" value="{{ cfg.oidc_scopes }}"></label>
+    <label class="field">Anspruch Benutzername<input name="oidc_username_claim" value="{{ cfg.oidc_username_claim }}"></label>
+    <label class="field">Anspruch Gruppen<input name="oidc_groups_claim" value="{{ cfg.oidc_groups_claim }}"></label>
+    <label class="field">Text auf dem Knopf<input name="oidc_label" value="{{ cfg.oidc_label }}"></label>
+  </div>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Gruppen → Rechte</h2>
+  <p class="muted" style="margin-top:0">Je Zeile eine Gruppe – als Name (<code>linux-admins</code>, passt auf den CN) oder als vollständiger DN. Bei SSO die Werte aus dem Gruppen-Anspruch.
+  Es gilt die höchste passende Rolle.</p>
+  <div class="fields">
+    <label class="field">{{ ROLES.admin }}<textarea name="admin_groups" rows="3">{{ cfg.admin_groups }}</textarea></label>
+    <label class="field">{{ ROLES.operator }}<textarea name="operator_groups" rows="3">{{ cfg.operator_groups }}</textarea></label>
+    <label class="field">{{ ROLES.viewer }}<textarea name="viewer_groups" rows="3">{{ cfg.viewer_groups }}</textarea></label>
+    <label class="field">Ohne passende Gruppe<select name="default_role"><option value="">kein Zugang</option>{% for k, v in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.default_role == k }}>{{ v }}</option>{% endfor %}</select></label>
+  </div>
+  <label class="field" style="margin-top:10px">Hostgruppen für Operatoren/Betrachter – je Zeile „Verzeichnisgruppe | Hostgruppe“, * = alle Hosts
+    <textarea name="group_map" rows="4" class="mono" placeholder="team-web | Webserver&#10;team-proxy | Reverse-Proxys&#10;linux-ops | *">{{ cfg.group_map }}</textarea></label>
+  <p class="muted" style="font-size:12px;margin:4px 0">Leer = alle dürfen alle Hosts steuern (wie lokale Konten ohne Gruppen). Sobald Zeilen eingetragen sind, steuert ein Konto nur die Hostgruppen seiner Verzeichnisgruppen – ohne Treffer keine.
+  Admins sind nie eingeschränkt. Vorhandene Hostgruppen: {% for g in host_groups %}<code>{{ g.name }}</code>{{ ', ' if not loop.last }}{% else %}keine (<a href="/groups">anlegen</a>){% endfor %}.</p>
+  <button type="submit" style="margin-top:8px">Speichern</button>
+</div>
+</form>
+
+<div class="cols">
+<div class="panel">
+  <h2 style="margin-top:0">LDAP testen</h2>
+  <form method="post" action="/settings/auth/test">
+    <input type="hidden" name="what" value="ldap">
+    <p class="muted" style="margin-top:0">Verbindung und Dienstkonto prüfen; mit Benutzer und Passwort zusätzlich, welche Rolle und Hostgruppen sich ergeben (gespeicherte Einstellungen).</p>
+    <div class="fields">
+      <label class="field">Benutzer (optional)<input name="username" autocomplete="off"></label>
+      <label class="field">Passwort<input name="password" type="password" autocomplete="new-password"></label>
+    </div>
+    <button type="submit" class="secondary" style="margin-top:8px">Testen</button>
+  </form>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">SSO testen</h2>
+  <form method="post" action="/settings/auth/test">
+    <input type="hidden" name="what" value="oidc">
+    <p class="muted" style="margin-top:0">Ruft die Discovery-Daten des Ausstellers ab. Die eigentliche Anmeldung danach am besten in einem privaten Fenster ausprobieren – lokale Admins bleiben als Notfallzugang.</p>
+    <button type="submit" class="secondary">Testen</button>
+  </form>
+</div>
+</div>
+{% endblock %}

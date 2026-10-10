@@ -34,3 +34,25 @@ Gemeldet wird einmal beim Auftreten und noch einmal, wenn es schlimmer wird (War
 Liegt dasselbe Zertifikat als Datei vor und wird an einem Port ausgeliefert, zählt es als **ein** Problem. Zertifizierungsstellen (CA) werden nicht überwacht; selbst signierte Serverzertifikate schon.
 
 Die Auswertung braucht keine Zusatzpakete (X.509 wird im Agent selbst gelesen), Python ab 3.6.
+
+## Sicherheitsupdates zu lange offen, Support-Ende, Festplatten-Prognose
+
+Drei weitere Prüfungen laufen pro Host mit (gleiche Seite, gleiche Benachrichtigungslogik):
+
+| Prüfung | Standard | Schwere |
+|---|---|---|
+| Sicherheitsupdate seit X Tagen nicht eingespielt (ältestes offenes zählt) | 7 Tage Warnung, ab doppelter Zeit kritisch | |
+| Betriebssystem erhält keine Sicherheitsupdates mehr | 180 Tage vorher Warnung, danach kritisch | |
+| Datenträger läuft bei gleichem Wachstum voll | 14 Tage vorher Warnung, 3 Tage vorher kritisch | |
+
+**Support-Ende (EOL):** gemeint ist das Ende der *kostenlosen* Sicherheitsupdates (Ubuntu Standard-Support ohne Pro/ESM, Debian inkl. LTS, RHEL/Rocky/Alma Ende der Wartung). Quelle: eingebaute Tabelle, täglich mit [endoflife.date](https://endoflife.date) abgeglichen (abschaltbar); eigene Einträge – z. B. wenn ihr Ubuntu Pro habt – unter *Verwaltung → Grenzwerte* haben Vorrang.
+
+**Festplatten-Prognose:** Der Server schreibt die Belegung jedes Datenträgers stündlich mit (45 Tage). Gerechnet wird über die letzten 30 Tage:
+
+1. pro Tag zählt nur das **Tagesmaximum** – Logrotation, nächtliches Aufräumen oder kurzzeitige Temp-Dateien verfälschen den Trend nicht;
+2. nach einem großen Einbruch (> 5 % der Kapazität, z. B. alte Backups gelöscht) zählt nur die Zeit danach;
+3. der Trend kommt aus dem **Theil-Sen-Schätzer** (Median aller paarweisen Steigungen) – ein robustes Statistikverfahren, das einzelne Ausreißer ignoriert. Aus dem 25./75. Perzentil der Steigungen ergibt sich die Spanne „zwischen … und … Tagen“.
+
+Eine Prognose gibt es ab 3 Tagen Daten; wächst die Belegung praktisch nicht (< 0,05 % pro Tag), steht dort „stabil“. Anzeige: Host → *Zustand*, Spalte „Prognose (30 Tage)“ mit Verlaufslinie.
+
+> **Warum kein Machine Learning?** Für „wann ist die Platte voll“ reicht ein robuster Trend – und er ist nachvollziehbar („+1,2 GB pro Tag seit 9 Tagen“). Lernende Modelle bräuchten Monate an Daten je Host, wären schwer zu erklären und würden bei den typischen Mustern (gleichmäßiges Wachstum, gelegentliches Aufräumen) nicht besser treffen. Wochenrhythmen (z. B. sonntags Vollbackup) ließen sich später ergänzen, falls nötig.

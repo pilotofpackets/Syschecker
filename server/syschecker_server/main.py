@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, api, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety,
-               tlsctx, vms, vulns, web, web_admin, web_cron, web_groups, web_health, web_inventory, web_plans,
+               tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_proxmox, web_reports, web_rollouts, web_schedules, web_vulns)
 from .config import Settings
 from .db import Database
@@ -184,6 +184,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_groups.router)
     app.include_router(web_rollouts.router)
     app.include_router(web_reports.router)
+    app.include_router(web_auth.router)
     app.include_router(web_cron.router)
     app.include_router(web_proxmox.router)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")

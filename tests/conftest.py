@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 from syschecker_server.config import Settings
 from syschecker_server.main import create_app
 
+from ldap_server import slapd  # noqa: F401 - Fixture für die LDAP-Tests (echter OpenLDAP)
+
 
 @pytest.fixture
 def app(tmp_path):

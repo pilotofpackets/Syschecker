@@ -717,6 +717,7 @@ class Database:
         ("schedules", "group_name", "TEXT NOT NULL DEFAULT ''"),
         ("schedules", "waves_json", "TEXT NOT NULL DEFAULT ''"),     # leer = alle auf einmal
         ("users", "host_groups", "TEXT NOT NULL DEFAULT ''"),      # leer = alle Hosts; sonst nur diese Gruppen
+        ("users", "source", "TEXT NOT NULL DEFAULT 'local'"),     # local | ldap | oidc
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]
@@ -1273,7 +1274,7 @@ class Database:
 
     def list_users(self) -> list[dict]:
         return self.query("SELECT username, role, email, disabled, created_at, last_login, mfa_method, failed_logins, "
-                          "locked_until, host_groups FROM users ORDER BY username")
+                          "locked_until, host_groups, source FROM users ORDER BY username")
 
     def get_user(self, username: str) -> dict | None:
         return self.one("SELECT * FROM users WHERE username = ?", (username,))

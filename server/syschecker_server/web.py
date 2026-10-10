@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from collections import Counter, defaultdict
@@ -13,7 +14,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, drift, enrollment, hostplan, installers, mfa, notify, signing
+from . import __version__, auth_ext, drift, enrollment, hostplan, installers, mfa, notify, signing
 from .api import PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
@@ -25,6 +26,7 @@ from .provisioning import HOSTNAME_RE, base_url, default_profile_name
 from .security import hash_password, sign_session, verify_password, verify_session
 
 router = APIRouter(include_in_schema=False)
+log = logging.getLogger("syschecker.web")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
@@ -82,6 +84,10 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     ctx.setdefault("error", request.query_params.get("err"))
     ctx.setdefault("now_ts", int(time.time()))
     ctx.setdefault("ACTIONS", VM_ACTIONS)
+    if template == "login.html":
+        acfg = auth_ext.config(request.app.state.db)
+        ctx.setdefault("sso_label", acfg["oidc_label"] if acfg["oidc_enabled"] else "")
+        ctx.setdefault("ldap_on", acfg["ldap_enabled"])
     return templates.TemplateResponse(request, template, ctx)
 
 
@@ -109,11 +115,31 @@ def login_form(request: Request, next: str = "/"):
     return render(request, "login.html", next=next, user=None)
 
 
-def _start_session(request: Request, row: dict, target: str, settings) -> RedirectResponse:
+def _confirm_password(db: Database, row: dict, password: str) -> bool:
+    """Passwort zur Bestätigung (Konto-Seite): lokal gegen den Hash, LDAP-Konten gegen das Verzeichnis."""
+    if (row.get("source") or "local") == "local":
+        return verify_password(password, row["password_hash"])
+    if row.get("source") == "ldap":
+        try:
+            info = auth_ext.ldap_authenticate(auth_ext.config(db), row["username"], password)
+        except auth_ext.AuthError:
+            return False
+        return bool(info) and info["username"] == row["username"]
+    return False
+
+
+def _start_session(request: Request, row: dict, target: str, settings, via_page: bool = False):
     request.app.state.db.touch_login(row["username"])
     request.app.state.db.ip_login_ok(row["username"], request.client.host if request.client else "")
     request.app.state.db.audit(row["username"], "login", request.client.host if request.client else "")
-    resp = RedirectResponse(target, status_code=303)
+    if via_page:
+        # Rücksprung vom Identity Provider (fremde Seite): ein Redirect würde das SameSite=Strict-Cookie beim
+        # nächsten Aufruf noch nicht mitschicken – eine eigene Seite leitet weiter, dann ist es dabei
+        from html import escape
+        resp = HTMLResponse(f'<!doctype html><meta http-equiv="refresh" content="0;url={escape(target)}">'
+                            f'<a href="{escape(target)}">Weiter</a>')
+    else:
+        resp = RedirectResponse(target, status_code=303)
     resp.set_cookie(SESSION_COOKIE, sign_session(f"{row['username']}:{row['session_gen']}",
                                                  request.app.state.session_secret),
                     httponly=True, samesite="strict", secure=settings.secure_cookies, max_age=12 * 3600)
@@ -142,7 +168,7 @@ def _send_mfa_mail(request: Request, row: dict) -> str | None:
 @router.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/"),
           db: Database = Depends(get_db), settings=Depends(get_settings)):
-    row = db.get_user(username.strip())
+    row = db.get_user(username.strip().lower())
     ip = request.client.host if request.client else ""
     ip_until = db.ip_locked_until(ip)
     if ip_until:
@@ -155,7 +181,27 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         time.sleep(1)
         db.audit(row["username"], "login.locked", ip)
         return render(request, "login.html", next=next, user=None, error=_locked_message(row["locked_until"]))
-    if not row or row["disabled"] or not verify_password(password, row["password_hash"]):
+    source = (row or {}).get("source") or "local"
+    ok = bool(row) and source == "local" and verify_password(password, row["password_hash"])
+    acfg = auth_ext.config(db)
+    if not ok and acfg["ldap_enabled"] and (not row or source == "ldap"):
+        # Verzeichniskonto: lokale Konten gleichen Namens haben Vorrang (Notfallzugang)
+        try:
+            info = auth_ext.ldap_authenticate(acfg, username.strip(), password)
+            if info:
+                access = auth_ext.map_access(acfg, info["groups"])
+                if not access:
+                    db.audit(info["username"], "login.denied", f"{ip}: keine freigegebene LDAP-Gruppe")
+                    return render(request, "login.html", next=next, user=None,
+                                  error="Anmeldung korrekt, aber dein Konto ist in keiner für syschecker freigegebenen "
+                                        "Gruppe – wende dich an einen Admin")
+                row = auth_ext.provision(db, "ldap", info["username"], info["email"], access)
+                ok = True
+        except auth_ext.AuthError as e:
+            log.warning("LDAP-Anmeldung %s: %s", username.strip()[:64], e)
+            return render(request, "login.html", next=next, user=None,
+                          error=f"Anmeldung über das Verzeichnis gerade nicht möglich: {e}")
+    if not ok or row["disabled"]:
         time.sleep(1)
         db.audit(username.strip()[:64], "login.failed", ip)
         if row:
@@ -782,8 +828,12 @@ def _guard_last_admin(db: Database, target: str, new_role: str | None = None, di
 def user_update(username: str, role: str = Form(...), email: str = Form(""), disabled: str = Form(""),
                 password: str = Form(""), host_groups: list[str] = Form([]), groups_set: str = Form(""),
                 user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    if not db.get_user(username):
+    target = db.get_user(username)
+    if not target:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
+    if (target.get("source") or "local") != "local":
+        # Rolle, Hostgruppen und Passwort kommen aus dem Verzeichnis (bei jeder Anmeldung neu)
+        role, password, groups_set = target["role"], "", ""
     if role not in ROLES:
         return redirect("/users", err="Unbekannte Rolle")
     problem = _guard_last_admin(db, username, new_role=role, disabling=bool(disabled))
@@ -930,7 +980,7 @@ def _finish_mfa_setup(request: Request, db: Database, user: str, method: str) ->
 @router.post("/account/2fa/recovery")
 def account_recovery_new(request: Request, password: str = Form(...), user: str = Depends(require_web_user),
                          db: Database = Depends(get_db)):
-    if not verify_password(password, db.get_user(user)["password_hash"]):
+    if not _confirm_password(db, db.get_user(user), password):
         return redirect("/account", err="Passwort falsch")
     codes = mfa.new_recovery_codes()
     mfa.store_recovery_codes(db, user, codes)
@@ -943,7 +993,7 @@ def account_recovery_new(request: Request, password: str = Form(...), user: str 
 def account_mfa_disable(password: str = Form(...), user: str = Depends(require_web_user),
                         db: Database = Depends(get_db)):
     row = db.get_user(user)
-    if not verify_password(password, row["password_hash"]):
+    if not _confirm_password(db, row, password):
         return redirect("/account", err="Passwort falsch")
     if mfa.required_for(db, row["role"]):
         return redirect("/account", err="Zwei-Faktor-Anmeldung ist für deine Rolle Pflicht")
@@ -995,10 +1045,10 @@ def account_update(request: Request, current_password: str = Form(...), new_pass
                    email: str = Form(""), user: str = Depends(require_web_user), db: Database = Depends(get_db),
                    settings=Depends(get_settings)):
     row = db.get_user(user)
-    if not verify_password(current_password, row["password_hash"]):
+    if not _confirm_password(db, row, current_password):
         return redirect("/account", err="Aktuelles Passwort ist falsch")
     db.update_user(user, email=email.strip())
-    if not new_password:
+    if not new_password or (row.get("source") or "local") != "local":
         return redirect("/account", msg="Gespeichert")
     problem = _check_password(new_password)
     if problem:

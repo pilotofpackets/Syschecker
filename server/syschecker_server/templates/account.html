@@ -4,15 +4,20 @@
 <h1>Mein Konto</h1>
 <div class="cols">
 <div class="panel">
-  <dl class="facts"><dt>Benutzer</dt><dd>{{ user.username }}</dd><dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd></dl>
+  {% set src = user.source or 'local' %}
+  <dl class="facts"><dt>Benutzer</dt><dd>{{ user.username }}</dd><dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd>
+    <dt>Anmeldung</dt><dd>{{ 'lokales Konto' if src == 'local' else 'Firmenkonto (LDAP) – Rolle und Hostgruppen aus dem Verzeichnis' if src == 'ldap' else 'SSO – Passwort und zweiter Faktor beim Identity Provider' }}</dd></dl>
+  {% if src != 'oidc' %}
   <form method="post" action="/account" style="margin-top:16px">
     <p><label class="field">E-Mail (für Benachrichtigungen und 2FA-Codes)<input name="email" type="email" value="{{ user.email }}"></label></p>
-    <p><label class="field">Neues Passwort (leer = unverändert, min. 10 Zeichen)<input name="new_password" type="password" minlength="10" autocomplete="new-password"></label></p>
-    <p><label class="field">Aktuelles Passwort (zur Bestätigung)<input name="current_password" type="password" required autocomplete="current-password"></label></p>
+    {% if src == 'local' %}<p><label class="field">Neues Passwort (leer = unverändert, min. 10 Zeichen)<input name="new_password" type="password" minlength="10" autocomplete="new-password"></label></p>{% endif %}
+    <p><label class="field">{{ 'Aktuelles Passwort' if src == 'local' else 'Passwort deines Firmenkontos' }} (zur Bestätigung)<input name="current_password" type="password" required autocomplete="current-password"></label></p>
     <button type="submit">Speichern</button>
   </form>
+  {% endif %}
 </div>
 
+{% if (user.source or 'local') != 'oidc' %}
 <div class="panel">
   <h2 style="margin-top:0">Zwei-Faktor-Anmeldung</h2>
   {% if mfa_required and not mfa_method %}<div class="flash error">Für deine Rolle ist die Zwei-Faktor-Anmeldung Pflicht. Bitte jetzt einrichten.</div>{% endif %}
@@ -60,6 +65,7 @@
   {% endif %}
   {% if mfa_method %}</div></details>{% endif %}
 </div>
+{% endif %}
 </div>
 
 <div class="panel">
