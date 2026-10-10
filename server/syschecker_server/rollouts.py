@@ -18,12 +18,14 @@ import json
 import logging
 import time
 
+from . import verify
 from .db import JOB_TYPES, Database, now
 
 log = logging.getLogger("syschecker.rollouts")
 
 REST = "*"
 REBOOT_TIMEOUT = 30 * 60          # so lange darf ein Host nach dem Neustart brauchen
+VERIFY_TIMEOUT = 30 * 60          # so lange darf die Funktionsprüfung (inkl. Abholen durch den Agent) dauern
 MAX_WAVES = 10
 STATES = {"running": "läuft", "waiting": "wartet auf nächste Welle", "paused": "angehalten (Fehler)",
           "done": "fertig", "cancelled": "abgebrochen"}
@@ -69,7 +71,7 @@ def format_waves(waves: list[dict]) -> str:
 # --------------------------------------------------------------------------
 
 def start(db: Database, name: str, jtype: str, params: dict, hosts: list[dict], waves: list[dict], who: str,
-          schedule_id: int | None = None) -> int:
+          schedule_id: int | None = None, checks: dict | None = None) -> int:
     """Rollout anlegen; Hosts werden den Wellen zugeteilt (erste passende Welle gewinnt)."""
     from . import groups
     if jtype not in JOB_TYPES:
@@ -89,8 +91,10 @@ def start(db: Database, name: str, jtype: str, params: dict, hosts: list[dict], 
         plan.append(ids)
     ts = now()
     cur = db.execute("INSERT INTO rollouts(name, job_type, params_json, waves_json, state, current_wave, created_at, "
-                     "created_by, schedule_id, log, wave_done_at) VALUES(?, ?, ?, ?, 'running', 0, ?, ?, ?, '', NULL)",
-                     (name, jtype, json.dumps(params), json.dumps(waves), ts, who, schedule_id))
+                     "created_by, schedule_id, log, wave_done_at, checks_json) "
+                     "VALUES(?, ?, ?, ?, 'running', 0, ?, ?, ?, '', NULL, ?)",
+                     (name, jtype, json.dumps(params), json.dumps(waves), ts, who, schedule_id,
+                      json.dumps(checks) if checks else ""))
     rid = int(cur.lastrowid)
     for wave, ids in enumerate(plan):
         for pos, hid in enumerate(ids):
@@ -130,6 +134,21 @@ def _host_done(db: Database, rh: dict, job: dict, jtype: str) -> str | None:
     return None
 
 
+def _verify_done(db: Database, rh: dict) -> tuple[str | None, str | None]:
+    job = db.get_job(rh["verify_job_id"]) if rh.get("verify_job_id") else None
+    if job is None:
+        return "failed", "Funktionsprüfung fehlt"
+    if job["status"] in ("pending", "running"):
+        if now() - (job["created_at"] or now()) > VERIFY_TIMEOUT:
+            db.cancel_job(job["id"])
+            return "failed", "Funktionsprüfung kam nicht zurück (Agent erreichbar?)"
+        return None, None
+    if job["status"] == "success":
+        return "success", None
+    bad = [ln.strip() for ln in (job.get("output") or "").splitlines() if ln.startswith("FEHLER")]
+    return "failed", "Funktionsprüfung fehlgeschlagen: " + ("; ".join(bad[:3]) or f"Job #{job['id']}")
+
+
 def advance(db: Database, rid: int) -> None:
     from .scheduling import update_lock_reason
     r = db.one("SELECT * FROM rollouts WHERE id = ?", (rid,))
@@ -151,22 +170,35 @@ def advance(db: Database, rid: int) -> None:
         _log(db, rid, f"Welle {wave + 1} ({waves[wave]['group']}) startet")
     hosts = db.query("SELECT * FROM rollout_hosts WHERE rollout_id = ? AND wave = ? ORDER BY pos", (rid, wave))
     # laufende prüfen
-    for rh in [h for h in hosts if h["status"] == "running"]:
+    for rh in [h for h in hosts if h["status"] in ("running", "verifying")]:
         job = db.get_job(rh["job_id"]) if rh["job_id"] else None
-        result = _host_done(db, rh, job, r["job_type"])
+        if rh["status"] == "verifying":
+            result, why = _verify_done(db, rh)
+            if result is None:
+                continue
+        else:
+            result, why = _host_done(db, rh, job, r["job_type"]), None
+            if result == "success" and rh.get("verify_params"):
+                # Job erledigt (bei Neustart: wieder online) -> jetzt Funktionsprüfung
+                vid = db.create_job(rh["host_id"], "verify", json.loads(rh["verify_params"]),
+                                    created_by=f"Rollout: {r['name']}", immediate=True)
+                db.execute("UPDATE rollout_hosts SET status = 'verifying', verify_job_id = ? "
+                           "WHERE rollout_id = ? AND host_id = ?", (vid, rid, rh["host_id"]))
+                rh["status"] = "verifying"
+                continue
         if result:
-            db.execute("UPDATE rollout_hosts SET status = ?, finished_at = ? WHERE rollout_id = ? AND host_id = ?",
-                       (result, now(), rid, rh["host_id"]))
+            db.execute("UPDATE rollout_hosts SET status = ?, finished_at = ?, note = ? WHERE rollout_id = ? "
+                       "AND host_id = ?", (result, now(), (why or "")[:300], rid, rh["host_id"]))
             rh["status"] = result
             if result == "failed":
                 host = db.get_host(rh["host_id"]) or {}
-                why = "kam nach dem Neustart nicht wieder" if job and job["status"] == "success" else \
-                    f"Job #{rh['job_id']} fehlgeschlagen"
+                why = why or ("kam nach dem Neustart nicht wieder" if job and job["status"] == "success" else
+                              f"Job #{rh['job_id']} fehlgeschlagen")
                 db.execute("UPDATE rollouts SET state = 'paused' WHERE id = ?", (rid,))
                 _log(db, rid, f"angehalten: {host.get('hostname', rh['host_id'])} {why}")
                 _notify("rollout_failed", f"Rollout „{r['name']}“ angehalten: {host.get('hostname')} {why}", r)
                 return
-    running = sum(1 for h in hosts if h["status"] == "running")
+    running = sum(1 for h in hosts if h["status"] in ("running", "verifying"))
     waiting = [h for h in hosts if h["status"] == "waiting"]
     if not waiting and not running:
         db.execute("UPDATE rollouts SET current_wave = ?, state = 'waiting', wave_done_at = ? WHERE id = ?",
@@ -190,9 +222,13 @@ def advance(db: Database, rid: int) -> None:
                        (reason[:200], rid, rh["host_id"]))
             _log(db, rid, f"{host['hostname']} übersprungen ({reason})")
             continue
+        # Prüfung festlegen, solange der Host noch im Ausgangszustand ist (welche Dienste laufen gerade?)
+        checks = json.loads(r.get("checks_json") or "null")
+        vparams = verify.for_host(db, host["id"], checks) if checks else None
         jid = db.create_job(host["id"], r["job_type"], params, created_by=f"Rollout: {r['name']}")
-        db.execute("UPDATE rollout_hosts SET status = 'running', job_id = ?, started_at = ? "
-                   "WHERE rollout_id = ? AND host_id = ?", (jid, now(), rid, rh["host_id"]))
+        db.execute("UPDATE rollout_hosts SET status = 'running', job_id = ?, started_at = ?, verify_params = ? "
+                   "WHERE rollout_id = ? AND host_id = ?",
+                   (jid, now(), json.dumps(vparams) if vparams else "", rid, rh["host_id"]))
 
 
 def _notify(kind: str, title: str, r: dict) -> None:
@@ -228,11 +264,13 @@ def resume(db: Database, rid: int, who: str) -> None:
 
 
 def cancel(db: Database, rid: int, who: str) -> None:
-    for rh in db.query("SELECT job_id FROM rollout_hosts WHERE rollout_id = ? AND status = 'running'", (rid,)):
-        if rh["job_id"]:
-            db.cancel_job(rh["job_id"])
+    for rh in db.query("SELECT job_id, verify_job_id FROM rollout_hosts WHERE rollout_id = ? "
+                       "AND status IN ('running', 'verifying')", (rid,)):
+        for jid in (rh["job_id"], rh["verify_job_id"]):
+            if jid:
+                db.cancel_job(jid)
     db.execute("UPDATE rollout_hosts SET status = 'cancelled' WHERE rollout_id = ? AND status IN "
-               "('waiting', 'running')", (rid,))
+               "('waiting', 'running', 'verifying')", (rid,))
     db.execute("UPDATE rollouts SET state = 'cancelled', finished_at = ? WHERE id = ?", (now(), rid))
     _log(db, rid, f"abgebrochen von {who}")
 
@@ -243,6 +281,7 @@ def get(db: Database, rid: int) -> dict | None:
         return None
     r["waves"] = json.loads(r["waves_json"])
     r["params"] = json.loads(r["params_json"])
+    r["checks"] = json.loads(r.get("checks_json") or "null")
     r["hosts"] = db.query("SELECT rh.*, h.hostname FROM rollout_hosts rh LEFT JOIN hosts h ON h.id = rh.host_id "
                           "WHERE rh.rollout_id = ? ORDER BY rh.wave, rh.pos", (rid,))
     return r

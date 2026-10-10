@@ -10,6 +10,7 @@
 </div>
 <p><span class="badge {{ 'crit' if r.state == 'paused' else 'ok' if r.state == 'done' else 'warn' }}">{{ STATES.get(r.state, r.state) }}</span>
   {{ JOB_TYPES.get(r.job_type, r.job_type) }} · gestartet {{ r.created_at|dt }} von {{ r.created_by }}</p>
+<p class="muted" style="font-size:13px">Prüfung nach jedem Host: {% if r.checks %}{{ 'vorher laufende Dienste' if r.checks.auto_services }}{{ ' + ' if r.checks.auto_services and checks_text }}{{ checks_text|replace('\n', ', ') }} (bis {{ r.checks.wait_seconds }} s){% else %}keine{% endif %}</p>
 {% for w in r.waves %}{% set wi = loop.index0 %}
 <div class="panel">
   <h2 style="margin-top:0">Welle {{ loop.index }}: {{ 'alle übrigen' if w.group == '*' else w.group }}
@@ -18,8 +19,8 @@
   <table>
     {% for h in r.hosts if h.wave == wi %}
     <tr><td><a href="/hosts/{{ h.host_id }}">{{ h.hostname or h.host_id }}</a></td>
-      <td><span class="badge {{ 'ok' if h.status == 'success' else 'crit' if h.status == 'failed' else 'warn' if h.status == 'running' else '' }}">{{ {'waiting': 'wartet', 'running': 'läuft', 'success': 'fertig', 'failed': 'fehlgeschlagen', 'skipped': 'übersprungen', 'cancelled': 'abgebrochen'}.get(h.status, h.status) }}</span> <span class="muted">{{ h.note }}</span></td>
-      <td>{% if h.job_id %}<a href="/jobs/{{ h.job_id }}">Job #{{ h.job_id }}</a>{% endif %}</td><td class="muted">{{ h.finished_at|dt if h.finished_at else '' }}</td></tr>
+      <td><span class="badge {{ 'ok' if h.status == 'success' else 'crit' if h.status == 'failed' else 'warn' if h.status in ('running', 'verifying') else '' }}">{{ {'waiting': 'wartet', 'running': 'läuft', 'verifying': 'wird geprüft', 'success': 'fertig', 'failed': 'fehlgeschlagen', 'skipped': 'übersprungen', 'cancelled': 'abgebrochen'}.get(h.status, h.status) }}</span> <span class="muted">{{ h.note }}</span></td>
+      <td>{% if h.job_id %}<a href="/jobs/{{ h.job_id }}">Job #{{ h.job_id }}</a>{% endif %}{% if h.verify_job_id %} · <a href="/jobs/{{ h.verify_job_id }}">Prüfung #{{ h.verify_job_id }}</a>{% endif %}</td><td class="muted">{{ h.finished_at|dt if h.finished_at else '' }}</td></tr>
     {% else %}<tr><td class="muted">keine Hosts in dieser Welle</td></tr>{% endfor %}
   </table>
 </div>

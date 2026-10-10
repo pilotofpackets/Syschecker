@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import groups, rollouts, scheduling, signing
+from . import groups, rollouts, scheduling, signing, verify
 from .db import JOB_TYPES, Database
 from .deps import get_db, get_settings, require_web_user, web_role
 from .web import redirect, render
@@ -28,7 +28,8 @@ def rollout_page(request: Request, rid: int, user: str = Depends(require_web_use
     r = rollouts.get(db, rid)
     if not r:
         raise HTTPException(status_code=404)
-    return render(request, "rollout.html", r=r, STATES=rollouts.STATES, JOB_TYPES=JOB_TYPES)
+    return render(request, "rollout.html", r=r, STATES=rollouts.STATES, JOB_TYPES=JOB_TYPES,
+                  checks_text=verify.format_checks(r["checks"] or {}))
 
 
 @router.post("/rollouts")
@@ -54,10 +55,11 @@ async def rollout_create(request: Request, user: str = Depends(web_role("operato
             raise ValueError("Mindestens eine Welle angeben")
         if not hosts:
             raise ValueError("Keine Hosts in der Auswahl")
+        checks = verify.from_form(form)
     except ValueError as e:
         return redirect(f"/rollouts?new={jtype}", err=str(e))
     name = str(form.get("name") or "").strip()[:100] or JOB_TYPES[jtype]
-    rid = rollouts.start(db, name, jtype, params, hosts, waves, user)
+    rid = rollouts.start(db, name, jtype, params, hosts, waves, user, checks=checks)
     rollouts.advance(db, rid)
     db.audit(user, "rollout.start", f"#{rid} {name}: {len(hosts)} Host(s), {len(waves)} Welle(n)")
     return redirect(f"/rollouts/{rid}", msg="Rollout gestartet")

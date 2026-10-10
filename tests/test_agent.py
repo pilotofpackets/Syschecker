@@ -115,6 +115,23 @@ def test_collect_runs_locally():
     assert inv["package_manager"] == "fake"
 
 
+def test_collect_without_root(monkeypatch, tmp_path):
+    """Ohne root (z. B. CI-Runner) sind manche Verzeichnisse nicht lesbar – das Inventar muss trotzdem klappen."""
+    real = agent.os.listdir
+
+    def listdir(path):
+        if "cron" in str(path):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+    monkeypatch.setattr(agent.os, "listdir", listdir)
+    (tmp_path / "etc/cron.d").mkdir(parents=True)
+    (tmp_path / "var/spool/cron/crontabs").mkdir(parents=True)
+    assert agent.get_cron(str(tmp_path)) == []
+    monkeypatch.setattr(agent, "get_users", lambda: 1 / 0)              # ein kaputter Teil
+    inv = agent.collect(backend=FakeBackend())
+    assert inv["users"] == [] and inv["machine_id"]
+
+
 def test_reboot_required_newer_kernel(tmp_path):
     for name in ("vmlinuz-6.1.0-25-amd64", "vmlinuz-6.1.0-26-amd64", "vmlinuz-0-rescue-abc"):
         (tmp_path / name).write_text("")

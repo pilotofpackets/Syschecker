@@ -73,6 +73,23 @@ def run(cmd, timeout=600, env=None, check=False):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+def listdir(path: str) -> list:
+    """Verzeichnisinhalt sortiert; [] wenn es fehlt oder nicht lesbar ist (z. B. ohne root)."""
+    try:
+        return sorted(os.listdir(path))
+    except OSError:
+        return []
+
+
+def safe(name: str, func, default):
+    """Ein Teil des Inventars darf den ganzen Bericht nicht verhindern."""
+    try:
+        return func()
+    except Exception as e:  # noqa: BLE001
+        log("Inventar %s: %s" % (name, e))
+        return default
+
+
 def read_file(path: str, default: str = "") -> str:
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
@@ -1119,19 +1136,19 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "disks": get_disks(),
         "network": network,
         "net": net,
-        "services": get_services(),
-        "cron": get_cron(),
-        "autoupdate": get_autoupdate(backend),
+        "services": safe("services", lambda: get_services(), []),
+        "cron": safe("cron", lambda: get_cron(), []),
+        "autoupdate": safe("autoupdate", lambda: get_autoupdate(backend), {}),
         "cron_command_edit": str(config.get("allow_cron_command_edit", "false")).lower() in ("1", "true", "yes"),
-        "users": get_users(),
-        "failed_units": get_failed_units(),
-        "resources": get_resources(),
-        "certs": get_certs(config, state, (net or {}).get("listening")),
+        "users": safe("users", lambda: get_users(), []),
+        "failed_units": safe("failed_units", lambda: get_failed_units(), []),
+        "resources": safe("resources", lambda: get_resources(), {}),
+        "certs": safe("certs", lambda: get_certs(config, state, (net or {}).get("listening")), []),
         "package_manager": backend.name,
         "packages": packages,
         "updates": updates,
         "held_packages": backend.held(),
-        "docker": collect_docker(config, state),
+        "docker": safe("docker", lambda: collect_docker(config, state), None),
     }
 
 
@@ -2767,7 +2784,7 @@ def _cron_files(root: str = "/") -> list:
     if os.path.isfile(p("/etc/crontab")):
         files.append(("/etc/crontab", True, ""))
     if os.path.isdir(p("/etc/cron.d")):
-        for name in sorted(os.listdir(p("/etc/cron.d"))):
+        for name in listdir(p("/etc/cron.d")):
             if name.startswith(".") or name.endswith(("~", ".dpkg-old", ".dpkg-dist", ".rpmsave", ".rpmnew")):
                 continue
             if os.path.isfile(p("/etc/cron.d/" + name)):
@@ -2776,7 +2793,7 @@ def _cron_files(root: str = "/") -> list:
     for d in CRON_USER_DIRS:
         if not os.path.isdir(p(d)):
             continue
-        for name in sorted(os.listdir(p(d))):
+        for name in listdir(p(d)):
             full = d + "/" + name
             if name.startswith(".") or not os.path.isfile(p(full)) or name in seen:
                 continue
@@ -2801,7 +2818,7 @@ def get_cron(root: str = "/") -> list:
         full = os.path.join(root, d.lstrip("/"))
         if not os.path.isdir(full):
             continue
-        for name in sorted(os.listdir(full)):
+        for name in listdir(full):
             path = os.path.join(full, name)
             if name.startswith(".") or name == "0anacron" or not os.path.isfile(path):
                 continue
@@ -3245,6 +3262,64 @@ def validate_packages(pkgs) -> list:
     return pkgs
 
 
+SERVICE_RE = re.compile(r"^[A-Za-z0-9@._:-]{1,200}$")
+
+
+def _check_port(port: int) -> bool:
+    for host in ("127.0.0.1", "::1"):
+        try:
+            socket.create_connection((host, port), timeout=3).close()
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def _check_url(url: str):
+    """(ok, Text). Nur ob der Dienst antwortet – Zertifikat egal (oft localhost mit Servernamen-Zertifikat)."""
+    handlers = [urllib.request.ProxyHandler({})]
+    if url.startswith("https://"):
+        handlers.append(urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+    opener = urllib.request.build_opener(*handlers)
+    try:
+        with opener.open(urllib.request.Request(url, headers={"User-Agent": "syschecker-verify"}), timeout=10) as r:
+            return r.status < 400, "HTTP %s" % r.status
+    except urllib.error.HTTPError as e:
+        return e.code < 400, "HTTP %s" % e.code
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        return False, str(getattr(e, "reason", e))[:200]
+
+
+def verify(params: dict, sleep=time.sleep, clock=time.time):
+    """Funktionsprüfung nach Updates/Neustart: Dienste aktiv, Ports offen, URLs antworten.
+    Wiederholt bis ``wait_seconds`` (Dienste brauchen nach dem Boot etwas). Ändert nichts."""
+    services = [s for s in params.get("services") or [] if isinstance(s, str) and SERVICE_RE.match(s)]
+    ports = [int(p) for p in params.get("ports") or [] if str(p).isdigit() and 0 < int(p) < 65536]
+    urls = [u for u in params.get("urls") or [] if isinstance(u, str) and re.match(r"^https?://", u)]
+    deadline = clock() + max(0, min(int(params.get("wait_seconds") or 0), 900))
+    while True:
+        lines, failed = [], 0
+        for name in services:
+            rc, out, _ = run(["systemctl", "is-active", name], timeout=30)
+            ok = out.strip() == "active"
+            failed += not ok
+            lines.append("%s Dienst %s: %s" % ("OK  " if ok else "FEHLER", name, out.strip() or "unbekannt"))
+        for port in ports:
+            ok = _check_port(port)
+            failed += not ok
+            lines.append("%s Port %d: %s" % ("OK  " if ok else "FEHLER", port, "offen" if ok else "nicht erreichbar"))
+        for url in urls:
+            ok, text = _check_url(url)
+            failed += not ok
+            lines.append("%s %s: %s" % ("OK  " if ok else "FEHLER", url, text))
+        if not failed or clock() >= deadline:
+            break
+        sleep(10)
+    head = "Alle %d Prüfungen bestanden.\n" % len(lines) if not failed else \
+        "%d von %d Prüfungen fehlgeschlagen.\n" % (failed, len(lines))
+    return (0 if not failed else 1), head + "\n".join(lines) + "\n", ""
+
+
 RUNNING_AS_DAEMON = False
 
 DOCKER_JOBS = ("container_start", "container_stop", "container_restart", "compose_update", "image_prune")
@@ -3256,11 +3331,13 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
     params = job.get("params") or {}
     after = None
     allowed = [j.strip() for j in ((config or {}).get("allowed_jobs") or "all").split(",") if j.strip()]
-    if "all" not in allowed and jtype not in allowed and jtype != "refresh":
+    if "all" not in allowed and jtype not in allowed and jtype not in ("refresh", "verify"):
         return "failed", 3, "Job-Typ '%s' ist auf diesem Host per allowed_jobs deaktiviert" % jtype, None
     try:
         if jtype == "refresh":
             rc, out, err = 0, "Inventar wird neu gemeldet.\n", ""
+        elif jtype == "verify":
+            rc, out, err = verify(params)
         elif jtype == "update_cache":
             rc, out, err = backend.refresh()
         elif jtype == "upgrade":

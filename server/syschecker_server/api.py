@@ -89,6 +89,11 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
             if not cmd or "\n" in cmd or "\r" in cmd or len(cmd) > 1000:
                 raise ValueError("Ungültiger Befehl (eine Zeile, max. 1000 Zeichen)")
             clean["command"] = cmd
+    if jtype == "verify":
+        from .verify import clean as clean_checks
+        clean.update(clean_checks(params))
+        if not (clean["services"] or clean["ports"] or clean["urls"]):
+            raise ValueError("Mindestens eine Prüfung angeben (Dienst, Port oder URL)")
     if jtype == "compose_update":
         project = str(params.get("project") or "").strip()
         if not CONTAINER_RE.match(project):

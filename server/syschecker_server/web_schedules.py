@@ -29,6 +29,7 @@ def schedules(request: Request, user: str = Depends(require_web_user), db: Datab
     rows = db.query("SELECT * FROM schedules ORDER BY name")
     for s in rows:
         s["waves"] = json.loads(s.get("waves_json") or "[]")
+        s["checks"] = json.loads(s.get("checks_json") or "null")
         nxt = scheduling.next_run(s, db)
         s["next"] = f"{scheduling.WEEKDAYS[nxt.weekday()]} {nxt:%d.%m. %H:%M}" if nxt else "–"
         s["when"] = f"{scheduling.days_label(s['days'])} {s['time']}"
@@ -65,9 +66,9 @@ async def schedule_create(request: Request, user: str = Depends(web_role("operat
     except ValueError as e:
         return redirect("/schedules", err=str(e))
     db.execute("INSERT INTO schedules(name, job_type, params_json, target, profile, days, time, created_by, "
-               "created_at, group_name, waves_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               "created_at, group_name, waves_json, checks_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                (s["name"], s["job_type"], s["params_json"], s["target"], s["profile"], s["days"], s["time"], user,
-                now(), s["group_name"], s["waves_json"]))
+                now(), s["group_name"], s["waves_json"], s["checks_json"]))
     db.audit(user, "schedule.create", f"{s['name']}: {s['job_type']} {s['days']} {s['time']}")
     return redirect("/schedules", msg=f"Zeitplan „{s['name']}“ angelegt")
 

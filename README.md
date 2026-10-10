@@ -150,7 +150,9 @@ Reverse-Proxys | 24 | 1
 *              | 24 | 5
 ```
 
-Die nächste Welle startet erst nach der Wartezeit und nur, wenn in der vorigen nichts fehlgeschlagen ist. „1 gleichzeitig“ heißt einer nach dem anderen – beim Neustart erst, wenn der vorige wieder online ist (höchstens 30 min). Schlägt etwas fehl, hält der Rollout an und meldet sich; *Fortsetzen* überspringt den fehlgeschlagenen Host.
+Die nächste Welle startet erst nach der Wartezeit und nur, wenn in der vorigen nichts fehlgeschlagen ist.
+
+**Funktionsprüfung nach jedem Host** (Haken „Nach jedem Host prüfen“, Standard an): Nach dem Job – beim Neustart, sobald der Host wieder da ist – prüft der Agent, ob alle Dienste wieder laufen, die vorher liefen und beim Booten starten. Zusätzlich lassen sich Prüfungen angeben, je Zeile `service haproxy`, `port 443` oder `url https://localhost/health` (Antwort unter 400 genügt, das Zertifikat wird dabei nicht geprüft). Fehlgeschlagene Prüfungen werden bis zur eingestellten Wartezeit (Standard 180 s) wiederholt. Bleibt etwas rot, hält der Rollout an, der nächste Host wird nicht angefasst. Die Prüfung ist ein eigener, rein lesender Job („Funktionsprüfung“) – er läuft auch, wenn `allowed_jobs` am Host eingeschränkt ist, und lässt sich auf der Host-Seite einzeln starten. „1 gleichzeitig“ heißt einer nach dem anderen – beim Neustart erst, wenn der vorige wieder online ist (höchstens 30 min). Schlägt etwas fehl, hält der Rollout an und meldet sich; *Fortsetzen* überspringt den fehlgeschlagenen Host.
 
 **Rechte pro Hostgruppe** (Benutzer → „darf steuern“): Operatoren mit Gruppen dürfen Jobs, Aktionen und Zeitpläne nur für Hosts dieser Gruppen auslösen; ansehen dürfen sie weiterhin alles. Leer = alle Hosts, Admins sind nie eingeschränkt. Bei LDAP/SSO kommt die Zuordnung aus den Verzeichnisgruppen ([docs/anmeldung.md](docs/anmeldung.md)).
 

@@ -590,6 +590,7 @@ JOB_TYPES = {
     "agent_update": "Agent aktualisieren (signiert)",
     "cron_set": "Cronjob ändern",
     "autoupdate_set": "Automatische OS-Updates ein/aus",
+    "verify": "Funktionsprüfung (Dienste, Ports, URLs)",
 }
 
 
@@ -718,6 +719,10 @@ class Database:
         ("schedules", "waves_json", "TEXT NOT NULL DEFAULT ''"),     # leer = alle auf einmal
         ("users", "host_groups", "TEXT NOT NULL DEFAULT ''"),      # leer = alle Hosts; sonst nur diese Gruppen
         ("users", "source", "TEXT NOT NULL DEFAULT 'local'"),     # local | ldap | oidc
+        ("rollouts", "checks_json", "TEXT NOT NULL DEFAULT ''"),  # Funktionsprüfung nach jedem Host
+        ("rollout_hosts", "verify_job_id", "INTEGER"),
+        ("rollout_hosts", "verify_params", "TEXT NOT NULL DEFAULT ''"),
+        ("schedules", "checks_json", "TEXT NOT NULL DEFAULT ''"),
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]

@@ -429,15 +429,22 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), security_only: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
                     back: str = Form("jobs"), immediate: str = Form(""), enabled: str = Form(""),
-                    user: str = Depends(web_role("operator")),
+                    checks: str = Form(""), user: str = Depends(web_role("operator")),
                     db: Database = Depends(get_db)):
     _host(db, host_id)
     require_host(db, user, host_id)
     tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron") else "jobs"
     try:
+        extra = {}
+        if type == "verify":
+            from . import verify
+            extra = verify.parse(checks)
+            if not (extra["services"] or extra["ports"] or extra["urls"]):
+                extra["services"] = verify.running_services(db, host_id)     # leer = alle laufenden Dienste
+            extra["wait_seconds"] = 30
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only),
                                      "delay_minutes": delay_minutes, "container": container,
-                                     "project": project or container, "enabled": enabled})
+                                     "project": project or container, "enabled": enabled, **extra})
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=str(e))
     from .scheduling import update_lock_reason

@@ -263,7 +263,8 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
     if waves:
         from . import rollouts
         rid = rollouts.start(db, f"{sched['name']} {datetime.fromtimestamp(now, timezone(db)):%d.%m.}", jtype, params,
-                             hosts, waves, f"Zeitplan: {sched['name']}", sched["id"])
+                             hosts, waves, f"Zeitplan: {sched['name']}", sched["id"],
+                             checks=json.loads(sched.get("checks_json") or "null"))
         result = f"Rollout #{rid} gestartet ({len(hosts)} Host(s), {len(waves)} Welle(n))"
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
         db.audit("zeitplan", "schedule.run", f"{sched['name']}: {result}")
@@ -326,10 +327,14 @@ def clean_schedule(form: dict, db: Database | None = None) -> dict:
                                       "security_only": bool(form.get("security_only")),
                                       "delay_minutes": form.get("delay_minutes") or 1,
                                       "enabled": form.get("enabled") or ""})
+    checks = None
+    if waves:
+        from .verify import from_form
+        checks = from_form(form)
     return {"name": name, "job_type": jtype, "params_json": json.dumps(params), "target": target,
             "profile": form.get("profile") or "" if target == "profile" else "", "days": days,
             "time": f"{h:02d}:{m:02d}", "group_name": form.get("group_name") or "" if target == "group" else "",
-            "waves_json": json.dumps(waves) if waves else ""}
+            "waves_json": json.dumps(waves) if waves else "", "checks_json": json.dumps(checks) if checks else ""}
 
 
 def clean_window(form: dict) -> dict:
