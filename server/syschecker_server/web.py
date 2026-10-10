@@ -410,6 +410,10 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["health_issues"] = health.host_issues(db, host_id, include_ignored=True)
         ctx["health_cfg"] = health.config(db)
         ctx["now_ts"] = int(time.time())
+    if tab == "files":
+        ctx["files"] = db.query("SELECT * FROM host_files WHERE host_id = ? ORDER BY path", (host_id,))
+        ctx["file_changes"] = db.query("SELECT * FROM file_changes WHERE host_id = ? ORDER BY id DESC LIMIT 200",
+                                       (host_id,))
     if tab == "cron":
         ctx["crons"] = db.query("SELECT * FROM host_cron WHERE host_id = ? ORDER BY kind, source, line", (host_id,))
     if tab == "vulns":

@@ -13,6 +13,7 @@ DAY = 86400
 RETENTION = {
     "jobs": ("created_at", 180, "status NOT IN ('pending', 'running')"),
     "package_events": ("ts", 365, ""),
+    "file_changes": ("ts", 365, ""),
     "inventory_events": ("ts", 365, ""),
     "audit_log": ("ts", 730, ""),
     "pending_hosts": ("last_seen", 30, ""),

@@ -282,6 +282,11 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         step("events", lambda: notifier.report_events(named, changes["events"]))
     step("categories", lambda: categories.recompute(db, host["id"]))
 
+    def config_files():
+        from . import filewatch
+        filewatch.notify(notifier, named, filewatch.process(db, named, report.get("files")))
+    step("files", config_files)
+
     def disk_history():
         from . import forecast
         forecast.record(db, host["id"], ((db.get_host(host["id"]) or {}).get("facts") or {}).get("disks") or [])
@@ -305,8 +310,9 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
                 vulns.notify_new(notifier, db, new_vulns)
     step("vulns", match_vulns)
     pending = db.one("SELECT COUNT(*) AS n FROM jobs WHERE host_id = ? AND status = 'pending'", (host["id"],))["n"]
+    from .filewatch import patterns
     return {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval,
-            "heartbeat_interval": settings.heartbeat_interval}
+            "heartbeat_interval": settings.heartbeat_interval, "watch_files": patterns(db)}
 
 
 @router.get("/agent/ping", tags=["agent"])

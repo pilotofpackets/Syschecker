@@ -407,6 +407,32 @@ CREATE TABLE IF NOT EXISTS rollout_hosts (
     PRIMARY KEY (rollout_id, host_id)
 );
 
+-- Überwachte Konfigurationsdateien (siehe filewatch.py)
+CREATE TABLE IF NOT EXISTS host_files (
+    host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    path       TEXT NOT NULL,
+    sha256     TEXT NOT NULL,
+    size       INTEGER NOT NULL DEFAULT 0,
+    mode       TEXT NOT NULL DEFAULT '',
+    owner      TEXT NOT NULL DEFAULT '',
+    mtime      INTEGER,
+    hash_only  INTEGER NOT NULL DEFAULT 0,
+    content    TEXT,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (host_id, path)
+);
+CREATE TABLE IF NOT EXISTS file_changes (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    path    TEXT NOT NULL,
+    ts      INTEGER NOT NULL,
+    kind    TEXT NOT NULL,                 -- changed | added | removed | permissions
+    diff    TEXT NOT NULL DEFAULT '',
+    cause   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_file_changes_host ON file_changes(host_id, ts);
+CREATE INDEX IF NOT EXISTS idx_file_changes_ts ON file_changes(ts);
+
 -- VMs ohne aktuelles Backup (Meldestand, siehe vmbackup.py)
 CREATE TABLE IF NOT EXISTS vm_backup_alerts (
     cluster_id INTEGER NOT NULL,

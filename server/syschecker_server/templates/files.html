@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Dateiänderungen{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Änderungen an Konfigurationsdateien</h1>
+  <form method="get" class="form-row"><input name="q" value="{{ q }}" placeholder="Host oder Datei"><button class="secondary" type="submit">Filtern</button></form>
+</div>
+<p class="muted">Wichtige Dateien wie <code>sshd_config</code>, <code>sudoers</code>, <code>passwd</code>, Cron und Paketquellen – {{ watched.files }} Datei(en) auf {{ watched.hosts }} Host(s).
+Jede Änderung wird mit Unterschieden festgehalten und gemeldet (Ereignis „Konfigurationsdatei geändert“). Stammt sie vermutlich von einem syschecker-Job, steht das dabei.</p>
+<div class="panel">{% include "_file_changes.html" %}</div>
+<div class="panel">
+  <h2 style="margin-top:0">Überwachte Dateien</h2>
+  {% if can('admin') %}
+  <form method="post" action="/files/patterns">
+    <label class="field">Muster, je Zeile – nur unter <code>/etc/</code> ({{ 'eigene Liste' if custom else 'Standardliste' }})<textarea name="patterns" rows="12" class="mono">{{ patterns }}</textarea></label>
+    <p class="muted" style="font-size:12px">Inhalt wird nur bei Änderungen übertragen und nie für Geheimnisse (<code>shadow</code>, <code>*.key</code>, <code>*.pem</code>, <code>*/private/*</code>, Namen mit „secret“, „password“, „token“ …) – dort nur die Prüfsumme. Weitere Pfade außerhalb von /etc nur lokal am Host in <code>agent.conf</code> (<code>watch_files = /opt/app/config.yml</code>).</p>
+    <button type="submit">Speichern</button>
+    {% if custom %}<button type="submit" name="reset" value="1" class="secondary">Standardliste wiederherstellen</button>{% endif %}
+  </form>
+  {% else %}<pre>{{ patterns }}</pre>{% endif %}
+</div>
+{% endblock %}

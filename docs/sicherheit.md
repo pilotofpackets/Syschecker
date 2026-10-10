@@ -50,6 +50,9 @@ Der Agent läuft als **root**. Das ist nötig für:
 | Prozess hinter offenen Ports | `/proc/<pid>/fd` fremder Prozesse |
 | Docker/Podman | Zugriff auf den Socket ist root-äquivalent |
 | Neustart-Jobs | `shutdown -r` |
+| Dateiüberwachung (`sshd_config`, `sudoers`, …) | einige Dateien (z. B. `/etc/sudoers`) sind nur für root lesbar |
+
+**Was die Dateiüberwachung überträgt:** Prüfsumme, Größe, Rechte und Besitzer der überwachten Dateien; den **Inhalt nur bei einer Änderung** (für den Diff) und **nie** für Geheimnisse – `/etc/shadow`, `/etc/gshadow`, `*.key`, `*.pem`, `*.p12`, `*/private/*`, SSH-Hostschlüssel und Dateien mit „secret“, „password“, „token“ oder „credentials“ im Namen. Die Liste der überwachten Dateien kann der Server vorgeben, aber **nur Pfade unter `/etc/`** (auch Symlinks werden aufgelöst und geprüft); andere Pfade nur lokal per `watch_files` in `agent.conf`. Abschalten pro Host: `file_watch = false` in `agent.conf`.
 
 Wer nur überwachen will, schaltet die Fernaktionen ab. Der Agent läuft dann weiter als root, führt aber keine verändernden Aktionen aus:
 

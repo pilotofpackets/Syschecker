@@ -30,7 +30,7 @@
 {% endif %}
 {% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container', 'user', 'admin', 'service', 'dns', 'firewall_profile', 'min_version'])|list %}
 <div class="tabs">
-  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('health', 'Zustand' ~ (' (' ~ (host.health_crit + host.health_warn) ~ ')' if host.health_crit + host.health_warn else '')), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('cron', 'Cron (' ~ (host.cron_count or 0) ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('vulns', 'Lücken (' ~ (host.vuln_count or 0) ~ ')'), ('desired', 'Soll-Zustand'), ('jobs', 'Jobs')] %}
+  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('health', 'Zustand' ~ (' (' ~ (host.health_crit + host.health_warn) ~ ')' if host.health_crit + host.health_warn else '')), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('cron', 'Cron (' ~ (host.cron_count or 0) ~ ')'), ('files', 'Dateien'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('vulns', 'Lücken (' ~ (host.vuln_count or 0) ~ ')'), ('desired', 'Soll-Zustand'), ('jobs', 'Jobs')] %}
   <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
   {% endfor %}
 </div>
@@ -251,6 +251,22 @@
     </table>
   </div>
 
+{% elif tab == 'files' %}
+  <div class="panel">
+    <h2 style="margin-top:0">Änderungen an überwachten Dateien</h2>
+    {% include "_file_changes.html" %}
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Überwachte Dateien ({{ files|length }})</h2>
+    <p class="muted" style="margin-top:0">Liste: <a href="/files">Sicherheit → Dateiänderungen</a>. Bei Geheimnissen (z. B. <code>/etc/shadow</code>, Schlüssel) wird nur die Prüfsumme übertragen, nie der Inhalt.</p>
+    <table>
+      <tr><th>Datei</th><th>Rechte</th><th>Besitzer</th><th class="num">Größe</th><th>geändert (mtime)</th><th></th></tr>
+      {% for f in files %}
+      <tr><td class="mono">{{ f.path }}</td><td class="mono">{{ f.mode }}</td><td>{{ f.owner }}</td><td class="num">{{ f.size|bytes }}</td>
+        <td>{{ f.mtime|dt }}</td><td>{% if f.hash_only %}<span class="badge" title="Inhalt wird nicht übertragen">nur Prüfsumme</span>{% elif f.content is not none %}<details><summary class="muted" style="font-size:12px">Inhalt</summary><pre style="max-height:400px;overflow:auto">{{ f.content }}</pre></details>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="6" class="muted">Noch keine Daten – kommt mit dem nächsten Bericht des Agents (ab Agent-Version mit Dateiüberwachung).</td></tr>{% endfor %}
+    </table>
+  </div>
 {% elif tab == 'cron' %}
   <div class="panel">{% include "_cron_table.html" %}
   <p class="muted" style="margin-top:10px">Deaktivieren kommentiert die Zeile mit <code>#syschecker-off#</code> aus (bzw. nimmt Skripten das Ausführungsrecht, deaktiviert Timer per systemctl) – jederzeit wieder aktivierbar.</p></div>

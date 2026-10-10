@@ -962,6 +962,92 @@ def cert_files(extra: str = "") -> list:
     return out
 
 
+# --------------------------------------------------------------------------
+# Überwachte Konfigurationsdateien
+# --------------------------------------------------------------------------
+
+WATCH_DEFAULT = [
+    "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/*", "/etc/sudoers", "/etc/sudoers.d/*", "/etc/passwd",
+    "/etc/group", "/etc/shadow", "/etc/gshadow", "/etc/hosts", "/etc/resolv.conf", "/etc/fstab", "/etc/crontab",
+    "/etc/cron.d/*", "/etc/pam.d/sshd", "/etc/pam.d/sudo", "/etc/pam.d/common-auth", "/etc/pam.d/system-auth",
+    "/etc/login.defs", "/etc/security/access.conf", "/etc/ssh/ssh_config", "/etc/ld.so.preload",
+    "/etc/apt/sources.list", "/etc/apt/sources.list.d/*", "/etc/yum.repos.d/*",
+]
+# nur Prüfsumme, nie Inhalt: Passwort-Hashes, Schlüssel, Zertifikate mit Schlüsseln, „secret“/„password“ im Namen
+WATCH_HASH_ONLY = ["/etc/shadow", "/etc/shadow-", "/etc/gshadow", "/etc/gshadow-", "*.key", "*.pem", "*.p12", "*.pfx",
+                   "*/private/*", "/etc/ssh/ssh_host_*_key", "*secret*", "*password*", "*passwd*.db", "*.keytab",
+                   "*credentials*", "*token*"]
+WATCH_MAX_FILES = 300
+WATCH_MAX_CONTENT = 128 * 1024
+
+
+def watch_patterns(config: dict = None, state: dict = None) -> list:
+    """Standardliste bzw. Liste vom Server (nur unter /etc) plus eigene Muster aus agent.conf (watch_files)."""
+    server = (state or {}).get("watch_files")
+    patterns = list(WATCH_DEFAULT)
+    if isinstance(server, list):
+        patterns = [p for p in server if isinstance(p, str) and p.startswith("/etc/") and ".." not in p]
+    local = str((config or {}).get("watch_files", "") or "")
+    return patterns + [p.strip() for p in local.split(",") if p.strip().startswith("/")]
+
+
+def _hash_only(path: str) -> bool:
+    import fnmatch
+    low = path.lower()
+    return any(fnmatch.fnmatch(low, p) for p in WATCH_HASH_ONLY)
+
+
+def get_files(config: dict = None, state: dict = None) -> list:
+    """Prüfsumme, Rechte und Besitzer der überwachten Dateien; Inhalt nur, wenn er sich seit dem letzten
+    bestätigten Bericht geändert hat (und kein Geheimnis ist)."""
+    import grp
+    import pwd
+    if str((config or {}).get("file_watch", "true")).strip().lower() in ("0", "false", "no", "off"):
+        return None                                   # abgeschaltet: Server behält den letzten Stand
+    known = (state or {}).get("file_hashes") or {}
+    server_list = isinstance((state or {}).get("watch_files"), list)
+    local = [p.strip() for p in str((config or {}).get("watch_files", "") or "").split(",") if p.strip()]
+    out, seen = [], set()
+    for pattern in watch_patterns(config, state):
+        for path in _walk_glob(pattern):
+            real = os.path.realpath(path)
+            if path in seen or not os.path.isfile(real):
+                continue
+            # Muster vom Server dürfen nur Dateien unter /etc lesen – auch über Symlinks nicht hinaus
+            if server_list and pattern not in local and not (real.startswith("/etc/") or real.startswith("/run/")):
+                continue
+            seen.add(path)
+            try:
+                st = os.stat(real)
+                digest = hashlib.sha256()
+                head = b""
+                with open(real, "rb") as fh:
+                    while True:
+                        chunk = fh.read(65536)
+                        if not chunk:
+                            break
+                        if len(head) <= WATCH_MAX_CONTENT:
+                            head += chunk
+                        digest.update(chunk)
+            except OSError:
+                continue
+            try:
+                owner = "%s:%s" % (pwd.getpwuid(st.st_uid).pw_name, grp.getgrgid(st.st_gid).gr_name)
+            except KeyError:
+                owner = "%d:%d" % (st.st_uid, st.st_gid)
+            entry = {"path": path, "sha256": digest.hexdigest(), "size": st.st_size, "mode": "%04o" % (st.st_mode & 0o7777),
+                     "owner": owner, "mtime": int(st.st_mtime)}
+            secret = _hash_only(path) or _hash_only(real)
+            if secret:
+                entry["hash_only"] = True
+            elif st.st_size <= WATCH_MAX_CONTENT and b"\0" not in head and known.get(path) != entry["sha256"]:
+                entry["content"] = head.decode("utf-8", "replace")
+            out.append(entry)
+            if len(out) >= WATCH_MAX_FILES:
+                return out
+    return out
+
+
 def cert_from_file(path: str):
     try:
         if os.path.getsize(path) > 256 * 1024:
@@ -1149,6 +1235,7 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "updates": updates,
         "held_packages": backend.held(),
         "docker": safe("docker", lambda: collect_docker(config, state), None),
+        "files": safe("files", lambda: get_files(config, state), None),
     }
 
 
@@ -3122,16 +3209,35 @@ def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
             pass
     client = Client(cfg, state)
     try:
-        return client.request("POST", "/api/v1/agent/report", inventory)
+        resp = client.request("POST", "/api/v1/agent/report", inventory)
     except ApiError as e:
-        if e.status == 401:
-            if not cfg.get("enroll_token"):
-                raise SystemExit("Host-Token wurde vom Server abgelehnt (Host gelöscht?). Zum erneuten Anbinden "
-                                 "ein Registrierungs-Token in %s eintragen." % cfg.get("_path", DEFAULT_CONFIG))
-            log("Token abgelehnt – registriere neu")
-            enroll(cfg, state, inventory)
-            return Client(cfg, state).request("POST", "/api/v1/agent/report", inventory)
-        raise
+        if e.status != 401:
+            raise
+        if not cfg.get("enroll_token"):
+            raise SystemExit("Host-Token wurde vom Server abgelehnt (Host gelöscht?). Zum erneuten Anbinden "
+                             "ein Registrierungs-Token in %s eintragen." % cfg.get("_path", DEFAULT_CONFIG))
+        log("Token abgelehnt – registriere neu")
+        enroll(cfg, state, inventory)
+        resp = Client(cfg, state).request("POST", "/api/v1/agent/report", inventory)
+    _after_report(cfg, state, inventory, resp or {})
+    return resp
+
+
+def _after_report(cfg: dict, state: dict, inventory: dict, resp: dict) -> None:
+    """Nach bestätigtem Bericht: Dateistände merken (Inhalt geht nur bei Änderung mit) und Liste vom Server."""
+    changed = False
+    if isinstance(inventory.get("files"), list):
+        state["file_hashes"] = {f["path"]: f["sha256"] for f in inventory["files"]}
+        changed = True
+    if "watch_files" in resp:
+        wf = resp.get("watch_files")
+        state["watch_files"] = [p for p in wf if isinstance(p, str)][:200] if isinstance(wf, list) else None
+        changed = True
+    if changed and cfg.get("state_file"):
+        try:
+            save_state(cfg["state_file"], state)
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------
