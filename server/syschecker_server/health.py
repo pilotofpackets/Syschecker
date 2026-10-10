@@ -163,8 +163,8 @@ def update(db: Database, host: dict, facts: dict, notifier=None, at: float | Non
                 notifier.emit(EVENT[issue["kind"]], f"{name}: {issue['message']}",
                               "kritisch" if issue["severity"] == "critical" else "Warnung", host)
             notified = RANK[issue["severity"]]
-        elif RANK[issue["severity"]] < notified:
-            notified = RANK[issue["severity"]]     # wieder schlimmer werden löst erneut aus
+        # Wird es nur wieder etwas besser (kritisch -> Warnung), bleibt der Meldestand: eine Platte, die um 95 %
+        # pendelt, meldet sich so nicht bei jedem Überschreiten neu. Erst wenn das Problem ganz weg war, zählt es neu.
         db.execute("INSERT INTO host_health(host_id, key, kind, severity, message, since, notified, updated_at) "
                    "VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(host_id, key) DO UPDATE SET "
                    "severity = excluded.severity, message = excluded.message, notified = excluded.notified, "
@@ -186,7 +186,10 @@ def reevaluate_all(db: Database) -> None:
     """Nach geänderten Grenzwerten: alle Hosts mit ihren letzten Fakten neu bewerten (ohne Benachrichtigung)."""
     for h in db.query("SELECT id, hostname, facts_json FROM hosts WHERE last_report IS NOT NULL"):
         facts = json.loads(h["facts_json"] or "{}")
-        update(db, {"id": h["id"], "hostname": h["hostname"]}, facts)
+        try:
+            update(db, {"id": h["id"], "hostname": h["hostname"]}, facts)
+        except (TypeError, KeyError, ValueError, AttributeError):    # alte, ungeprüft gespeicherte Fakten
+            continue
 
 
 # --------------------------------------------------------------------------
@@ -210,7 +213,7 @@ def fleet_certs(db: Database) -> list[dict]:
     out = []
     for h in db.query("SELECT id, hostname, facts_json FROM hosts"):
         for c in (json.loads(h["facts_json"] or "{}").get("certs") or []):
-            if isinstance(c, dict) and c.get("not_after"):
+            if isinstance(c, dict) and isinstance(c.get("not_after"), (int, float)) and 0 < c["not_after"] < 2 ** 34:
                 out.append(dict(c, host_id=h["id"], hostname=h["hostname"], days=days_left(c["not_after"])))
     return sorted(out, key=lambda c: c["not_after"])
 

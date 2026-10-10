@@ -582,11 +582,16 @@ class Database:
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
         self.lock = threading.RLock()
+        self.path = path
+        self._ro = None                     # zweite, nur lesende Verbindung für große Auswertungen (WAL)
+        self._ro_lock = threading.Lock()
         with self.lock:
             self.conn.execute("PRAGMA foreign_keys = ON")
             if path != ":memory:":
                 self.conn.execute("PRAGMA journal_mode = WAL")
+                self.conn.execute("PRAGMA synchronous = NORMAL")    # unter WAL sicher, viel weniger fsyncs
             self.conn.executescript(SCHEMA)
+            self.conn.execute("CREATE INDEX IF NOT EXISTS idx_hosts_token ON hosts(token_hash)")
             self._migrate()
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
@@ -645,6 +650,7 @@ class Database:
         ("jobs", "pre_snapshot", "TEXT NOT NULL DEFAULT ''"),   # Proxmox-Snapshot vor Updates: pending|ok:…|reused:…|failed:…
         ("jobs", "pre_snapshot_at", "INTEGER"),
         ("proxmox_vms", "smbios_uuid", "TEXT NOT NULL DEFAULT ''"),
+        ("notifications", "done_channels", "TEXT NOT NULL DEFAULT ''"),   # erfolgreich zugestellt über …
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]
@@ -672,6 +678,17 @@ class Database:
     def query(self, sql: str, params: tuple | dict = ()) -> list[dict]:
         with self.lock:
             return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def query_ro(self, sql: str, params: tuple | dict = ()) -> list[dict]:
+        """Lange Lese-Abfragen (Auswertungen über alle Pakete) über eine eigene Verbindung – blockiert nicht die
+        globale Sperre, unter der Lebenszeichen und Reports laufen."""
+        if self.path == ":memory:":
+            return self.query(sql, params)
+        with self._ro_lock:
+            if self._ro is None:
+                self._ro = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False)
+                self._ro.row_factory = sqlite3.Row
+            return [dict(r) for r in self._ro.execute(sql, params).fetchall()]
 
     def one(self, sql: str, params: tuple | dict = ()) -> dict | None:
         with self.lock:
@@ -803,6 +820,7 @@ class Database:
         facts = {k: report.get(k) for k in (
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
             "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs")}
+        facts.update(clean_health_facts(report))
         facts["os"] = os_info
         net = report.get("net") if isinstance(report.get("net"), dict) else None
         if net:
@@ -835,8 +853,17 @@ class Database:
                          for p in packages if p.get("name")}
             had_inventory = c.execute("SELECT last_report FROM hosts WHERE id = ?",
                                       (host_id,)).fetchone()["last_report"] is not None
+            # leere Paketliste bei vorhandenem Inventar = Abfrage auf dem Host fehlgeschlagen (dpkg/rpm gesperrt …):
+            # Pakete und Updates dann behalten statt 2000 „entfernt“-Ereignisse und Drift zu erzeugen
+            keep_packages = not new and bool(old)
+            if keep_packages:
+                new = old
+                updates = [dict(r) for r in c.execute("SELECT name, arch, current_version, new_version, source, "
+                                                      "security FROM updates WHERE host_id = ?", (host_id,))]
+                security_count = sum(1 for u in updates if u["security"])
+                changes["packages_kept"] = True
 
-            if had_inventory:
+            if had_inventory and not keep_packages:
                 events = []
                 for key, ver in new.items():
                     if key not in old:
@@ -852,15 +879,16 @@ class Database:
                 c.executemany("INSERT INTO package_events(host_id, ts, name, arch, action, old_version, new_version) "
                               "VALUES(?, ?, ?, ?, ?, ?, ?)", events)
 
-            c.execute("DELETE FROM packages WHERE host_id = ?", (host_id,))
-            c.executemany("INSERT OR REPLACE INTO packages(host_id, name, arch, version, manual, added, source, "
-                          "source_version) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-                          [(host_id, k[0], k[1], v,
-                            None if pkg_flags[k][0] is None else (1 if pkg_flags[k][0] else 0), pkg_flags[k][1],
-                            pkg_flags[k][2], pkg_flags[k][3])
-                           for k, v in new.items()])
-            c.execute("UPDATE hosts SET added_count = ? WHERE id = ?",
-                      (sum(1 for f in pkg_flags.values() if f[1]), host_id))
+            if not keep_packages:
+                c.execute("DELETE FROM packages WHERE host_id = ?", (host_id,))
+                c.executemany("INSERT OR REPLACE INTO packages(host_id, name, arch, version, manual, added, source, "
+                              "source_version) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                              [(host_id, k[0], k[1], v,
+                                None if pkg_flags[k][0] is None else (1 if pkg_flags[k][0] else 0), pkg_flags[k][1],
+                                pkg_flags[k][2], pkg_flags[k][3])
+                               for k, v in new.items()])
+                c.execute("UPDATE hosts SET added_count = ? WHERE id = ?",
+                          (sum(1 for f in pkg_flags.values() if f[1]), host_id))
             self._store_inventory(c, host_id, report, ts, prev["last_report"] is not None, changes)
             au = report.get("autoupdate") if isinstance(report.get("autoupdate"), dict) else None
             if au is not None:
@@ -868,12 +896,14 @@ class Database:
                           "WHERE id = ?", (str(au.get("tool") or "")[:40],
                                            None if au.get("enabled") is None else (1 if au.get("enabled") else 0),
                                            str(au.get("detail") or "")[:200], host_id))
-            c.execute("DELETE FROM updates WHERE host_id = ?", (host_id,))
+            if not keep_packages:
+                c.execute("DELETE FROM updates WHERE host_id = ?", (host_id,))
             c.executemany(
                 "INSERT OR REPLACE INTO updates(host_id, name, arch, current_version, new_version, source, security) "
                 "VALUES(?, ?, ?, ?, ?, ?, ?)",
                 [(host_id, u["name"], u.get("arch", ""), u.get("current_version"), u.get("new_version", ""),
-                  u.get("source"), 1 if u.get("security") else 0) for u in updates if u.get("name")])
+                  u.get("source"), 1 if u.get("security") else 0) for u in updates if u.get("name")]
+                if not keep_packages else [])
             c.execute(
                 "UPDATE hosts SET hostname = ?, fqdn = ?, os_id = ?, os_version = ?, os_pretty = ?, kernel = ?, "
                 "arch = ?, pkg_manager = ?, agent_version = ?, primary_ip = ?, uptime_seconds = ?, "
@@ -920,8 +950,15 @@ class Database:
                         changes["events"].append({"kind": "container_update", "container": ct["name"],
                                                   "image": ct.get("image")})
 
-            c.execute("INSERT INTO report_history(host_id, ts, kernel, package_count, update_count, security_count) "
-                      "VALUES(?, ?, ?, ?, ?, ?)", (host_id, ts, kernel, len(new), len(updates), security_count))
+            # Verlauf: nur bei Änderung oder alle 6 h ein Eintrag (statt 288 gleicher Zeilen pro Tag)
+            last = c.execute("SELECT ts, kernel, package_count, update_count, security_count FROM report_history "
+                             "WHERE host_id = ? ORDER BY ts DESC LIMIT 1", (host_id,)).fetchone()
+            if not last or ts - last["ts"] >= 6 * 3600 or \
+                    (last["kernel"], last["package_count"], last["update_count"], last["security_count"]) != \
+                    (kernel, len(new), len(updates), security_count):
+                c.execute("INSERT INTO report_history(host_id, ts, kernel, package_count, update_count, "
+                          "security_count) VALUES(?, ?, ?, ?, ?, ?)",
+                          (host_id, ts, kernel, len(new), len(updates), security_count))
             # Historie auf ~90 Tage begrenzen
             c.execute("DELETE FROM report_history WHERE host_id = ? AND ts < ?", (host_id, ts - 90 * 86400))
         return changes
@@ -1382,6 +1419,51 @@ class Database:
 
     def set_machine_reinstall(self, mac: str, reinstall: bool) -> None:
         self.execute("UPDATE machines SET reinstall = ? WHERE mac = ?", (1 if reinstall else 0, normalize_mac(mac)))
+
+
+def _num(value, lo: float = 0, hi: float = 2 ** 62):
+    """Zahl in einem sinnvollen Bereich oder None (Agent-Daten sind nicht vertrauenswürdig)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return None
+    return value if lo <= value <= hi else None
+
+
+def _str(value, limit: int = 300) -> str:
+    return value[:limit] if isinstance(value, str) else ""
+
+
+def clean_health_facts(report: dict) -> dict:
+    """Datenträger, Dienste, Zertifikate und Ressourcen typgerecht übernehmen – kaputte Einträge verwerfen,
+    damit eine fehlerhafte Meldung keine Seite (Zustand, Zertifikate, Host) dauerhaft unbrauchbar macht."""
+    disks = []
+    for d in report.get("disks") if isinstance(report.get("disks"), list) else []:
+        if isinstance(d, dict) and isinstance(d.get("mount"), str) and _num(d.get("used")) is not None \
+                and _num(d.get("free")) is not None:
+            disk = {"mount": _str(d["mount"], 500), "device": _str(d.get("device"), 200),
+                    "fstype": _str(d.get("fstype"), 50), "used": d["used"], "free": d["free"],
+                    "total": _num(d.get("total")) or d["used"] + d["free"]}
+            if _num(d.get("inodes_total")) and _num(d.get("inodes_free")) is not None:
+                disk["inodes_total"], disk["inodes_free"] = d["inodes_total"], d["inodes_free"]
+            disks.append(disk)
+    units = [_str(u, 200) for u in (report.get("failed_units") if isinstance(report.get("failed_units"), list)
+                                    else []) if isinstance(u, str) and u][:500]
+    certs = []
+    for c in report.get("certs") if isinstance(report.get("certs"), list) else []:
+        if isinstance(c, dict) and _num(c.get("not_after"), 0, 2 ** 34) is not None:
+            certs.append({"subject": _str(c.get("subject")), "issuer": _str(c.get("issuer")),
+                          "serial": _str(c.get("serial"), 100), "source": _str(c.get("source"), 500),
+                          "not_after": int(c["not_after"]), "not_before": int(_num(c.get("not_before"), 0, 2 ** 34)
+                                                                              or 0),
+                          "names": [_str(n, 255) for n in (c.get("names") if isinstance(c.get("names"), list)
+                                                           else []) if isinstance(n, str)][:50],
+                          "ca": bool(c.get("ca"))})
+    res = report.get("resources") if isinstance(report.get("resources"), dict) else {}
+    resources = {k: _num(res.get(k)) for k in ("cores", "mem_total_kb", "mem_available_kb", "swap_total_kb",
+                                               "swap_free_kb")}
+    resources["load"] = [x for x in (res.get("load") if isinstance(res.get("load"), list) else [])
+                         if _num(x, 0, 1e6) is not None][:3]
+    return {"disks": disks, "failed_units": units, "certs": certs[:500],
+            "resources": {k: v for k, v in resources.items() if v is not None and v != []} or None}
 
 
 def normalize_mac(mac: str) -> str:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import re
 import time
 from typing import Any
@@ -17,6 +18,7 @@ from .deps import api_role, api_user, get_db, get_settings, require_admin, requi
 from .security import hash_token, new_token
 
 router = APIRouter(prefix="/api/v1")
+log = logging.getLogger("syschecker.api")
 
 PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:~-]*(=[A-Za-z0-9+._:~-]+)?$")
 CONTAINER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -247,24 +249,43 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
                 "heartbeat_interval": settings.heartbeat_interval}
     if not isinstance(report.get("packages", []), list) or not isinstance(report.get("updates", []), list):
         raise HTTPException(status_code=422, detail="packages/updates müssen Listen sein")
-    changes = db.store_report(host["id"], report)
-    categories.recompute(db, host["id"])
-    health.update(db, {**host, "hostname": report.get("hostname") or host["hostname"]},
-                  (db.get_host(host["id"]) or {}).get("facts") or {}, request.app.state.notifier)
-    macs = [str(n.get("mac") or "").lower() for n in report.get("network") or [] if isinstance(n, dict)]
-    macs += [str(i.get("mac") or "").lower() for i in ((report.get("net") or {}).get("interfaces") or [])
-             if isinstance(i, dict)]
-    plan_id = db.link_plan(host["id"], report.get("hostname") or host["hostname"], [m for m in macs if m])
-    if plan_id:
-        queue_initial_plan_jobs(db, plan_id, host["id"])
-    minversions.notify_new(request.app.state.notifier, minversions.refresh_hits(db, host["id"]))
-    if host.get("last_report") is None or changes["installed"] + changes["removed"] + changes["changed"]:
-        new_vulns = vulns.match_host(db, db.get_host(host["id"]))
-        if host.get("last_report") is not None:      # beim ersten Inventar nicht mit Altlasten fluten
-            vulns.notify_new(request.app.state.notifier, db, new_vulns)
+    try:
+        changes = db.store_report(host["id"], report)
+    except (TypeError, AttributeError, KeyError, ValueError) as e:     # Transaktion ist zurückgerollt
+        raise HTTPException(status_code=422, detail=f"Report fehlerhaft: {type(e).__name__}: {e}"[:300])
+    notifier = request.app.state.notifier
+    named = {**host, "hostname": report.get("hostname") or host["hostname"]}
+
+    def step(name, func):
+        """Nacharbeit nach dem Speichern: ein Fehler in einem Schritt darf die anderen (v. a. die
+        Benachrichtigungen dieses Reports) nicht verhindern."""
+        try:
+            func()
+        except Exception:  # noqa: BLE001
+            log.exception("Report von %s: Schritt %s fehlgeschlagen", named["hostname"], name)
+
+    # Benachrichtigungen zuerst – sie hängen an Zustandswechseln, die store_report schon festgeschrieben hat
     if changes.get("events"):
-        request.app.state.notifier.report_events({**host, "hostname": report.get("hostname") or host["hostname"]},
-                                                 changes["events"])
+        step("events", lambda: notifier.report_events(named, changes["events"]))
+    step("categories", lambda: categories.recompute(db, host["id"]))
+    step("health", lambda: health.update(db, named, (db.get_host(host["id"]) or {}).get("facts") or {}, notifier))
+
+    def link_plan():
+        macs = [str(n.get("mac") or "").lower() for n in report.get("network") or [] if isinstance(n, dict)]
+        net = report.get("net") if isinstance(report.get("net"), dict) else {}
+        macs += [str(i.get("mac") or "").lower() for i in net.get("interfaces") or [] if isinstance(i, dict)]
+        plan_id = db.link_plan(host["id"], named["hostname"], [m for m in macs if m])
+        if plan_id:
+            queue_initial_plan_jobs(db, plan_id, host["id"])
+    step("plan", link_plan)
+    step("minversions", lambda: minversions.notify_new(notifier, minversions.refresh_hits(db, host["id"])))
+
+    def match_vulns():
+        if host.get("last_report") is None or changes["installed"] + changes["removed"] + changes["changed"]:
+            new_vulns = vulns.match_host(db, db.get_host(host["id"]))
+            if host.get("last_report") is not None:      # beim ersten Inventar nicht mit Altlasten fluten
+                vulns.notify_new(notifier, db, new_vulns)
+    step("vulns", match_vulns)
     pending = db.one("SELECT COUNT(*) AS n FROM jobs WHERE host_id = ? AND status = 'pending'", (host["id"],))["n"]
     return {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval,
             "heartbeat_interval": settings.heartbeat_interval}

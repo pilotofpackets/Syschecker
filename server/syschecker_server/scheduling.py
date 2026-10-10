@@ -180,14 +180,17 @@ def annotate_jobs(db: Database, jobs: list[dict]) -> list[dict]:
 def next_run(sched: dict, db: Database, now: float | None = None) -> datetime | None:
     if not sched["enabled"]:
         return None
-    local = datetime.fromtimestamp(now or time.time(), timezone(db))
-    return next((t for t in _occurrences(sched["days"], sched["time"], local, back=0) if t > local), None)
+    now = now or time.time()
+    local = datetime.fromtimestamp(now, timezone(db))
+    return next((t for t in _occurrences(sched["days"], sched["time"], local, back=0) if t.timestamp() > now), None)
 
 
 def due(sched: dict, db: Database, now: float) -> datetime | None:
     """Letzter fälliger Termin, der noch nicht ausgeführt wurde (höchstens CATCH_UP alt)."""
     local = datetime.fromtimestamp(now, timezone(db))
-    past = [t for t in _occurrences(sched["days"], sched["time"], local, forward=0) if t <= local]
+    # über Zeitstempel vergleichen, nicht über die Uhrzeit: bei der Sommerzeit-Umstellung gibt es 02:30 nicht
+    # (wird zu 03:30) – ein Vergleich der Uhrzeiten hätte den Termin von 03:00 bis 03:30 bei jedem Tick ausgelöst
+    past = [t for t in _occurrences(sched["days"], sched["time"], local, forward=0) if t.timestamp() <= now]
     if not past:
         return None
     last = past[-1]

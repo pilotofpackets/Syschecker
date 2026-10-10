@@ -240,35 +240,42 @@ class Notifier:
             if not items:
                 return 0
             cfg = load_config(self.db)
-            subject, body = self.format(items, cfg.get("public_url") or "")
+            channels = [c for c in ("email", "slack") if cfg[c]["enabled"]]
             errors = []
-            sent_any = False
-            if cfg["email"]["enabled"]:
+            done: dict[int, set] = {i["id"]: set(filter(None, (i.get("done_channels") or "").split(",")))
+                                    for i in items}
+            for channel in channels:
+                todo = [i for i in items if channel not in done[i["id"]]]
+                if not todo:
+                    continue
+                subject, body = self.format(todo, cfg.get("public_url") or "")
                 try:
-                    self.email_transport(cfg["email"], self._recipients(cfg), subject, body)
-                    sent_any = True
+                    if channel == "email":
+                        self.email_transport(cfg["email"], self._recipients(cfg), subject, body)
+                    else:
+                        self.slack_transport(cfg["slack"]["webhook_url"], f"*{subject}*\n{body}")
+                    for i in todo:
+                        done[i["id"]].add(channel)
                 except Exception as e:  # noqa: BLE001 - Fehler werden protokolliert und erneut versucht
-                    errors.append(f"E-Mail: {e}")
-            if cfg["slack"]["enabled"]:
-                try:
-                    self.slack_transport(cfg["slack"]["webhook_url"], f"*{subject}*\n{body}")
-                    sent_any = True
-                except Exception as e:  # noqa: BLE001
-                    errors.append(f"Slack: {e}")
-            ids = [i["id"] for i in items]
-            marks = ",".join("?" * len(ids))
+                    errors.append(f"{'E-Mail' if channel == 'email' else 'Slack'}: {e}")
             error = "; ".join(errors)[:1000]
-            if sent_any or not errors:
-                status = "sent" if sent_any else "skipped"
-                self.db.execute(f"UPDATE notifications SET status = ?, sent_at = ?, last_error = ?, "
-                                f"attempts = attempts + 1 WHERE id IN ({marks})", (status, now(), error, *ids))
-            else:
-                self.db.execute(f"UPDATE notifications SET attempts = attempts + 1, last_error = ?, "
-                                f"status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE 'pending' END "
-                                f"WHERE id IN ({marks})", (error, MAX_ATTEMPTS, *ids))
+            sent = 0
+            for i in items:
+                complete = all(c in done[i["id"]] for c in channels)
+                if complete:
+                    sent += 1
+                    self.db.execute("UPDATE notifications SET status = ?, sent_at = ?, last_error = ?, "
+                                    "attempts = attempts + 1, done_channels = ? WHERE id = ?",
+                                    ("sent" if channels else "skipped", now(), error, ",".join(sorted(done[i["id"]])),
+                                     i["id"]))
+                else:
+                    # nur der fehlgeschlagene Kanal wird erneut versucht – der erfolgreiche verschickt nicht doppelt
+                    self.db.execute("UPDATE notifications SET attempts = attempts + 1, last_error = ?, "
+                                    "done_channels = ?, status = CASE WHEN attempts + 1 >= ? THEN 'failed' "
+                                    "ELSE 'pending' END WHERE id = ?", (error, ",".join(sorted(done[i["id"]])), MAX_ATTEMPTS, i["id"]))
             if errors:
                 log.warning("Benachrichtigung teilweise fehlgeschlagen: %s", error)
-            return len(items) if sent_any else 0
+            return sent
 
     def send_test(self, channel: str) -> None:
         cfg = load_config(self.db)

@@ -62,8 +62,14 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
     issues: list[dict] = []
     flavor = flavor_for(host)
     installed: dict[str, str] = {}
-    for p in db.query("SELECT name, version FROM packages WHERE host_id = ?", (host["id"],)):
-        installed.setdefault(p["name"], p["version"])
+    # nur die im Profil genannten Pakete laden (nicht alle ~2000 des Hosts – das Dashboard prüft jeden Host)
+    wanted = sorted({n for n, _, _ in parse_requirements(profile.get("required_packages", ""))}
+                    | {n for n, _, _ in parse_requirements(profile.get("forbidden_packages", ""))})
+    for i in range(0, len(wanted), 500):
+        chunk = wanted[i:i + 500]
+        for p in db.query(f"SELECT name, version FROM packages WHERE host_id = ? AND name IN "
+                          f"({','.join('?' * len(chunk))})", (host["id"], *chunk)):
+            installed.setdefault(p["name"], p["version"])
 
     if profile.get("os_id") and host.get("os_id") and profile["os_id"] != host["os_id"]:
         issues.append({"kind": "os", "severity": "critical",
@@ -206,9 +212,14 @@ def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[
 def fleet_version_spread(db: Database, min_hosts: int = 2, only_os: str | None = None) -> list[dict]:
     """Pakete, die innerhalb derselben OS-Version auf verschiedenen Hosts in unterschiedlichen Versionen
     installiert sind. Liefert pro Paket/OS die Versionen mit Hostliste und die neueste Version."""
-    rows = db.query(
+    # nur Pakete mit mehr als einer Version je OS-Version laden; über die Lese-Verbindung (blockiert nichts)
+    rows = db.query_ro(
+        "WITH spread AS (SELECT h.os_id, h.os_version, h.pkg_manager, p.name FROM packages p "
+        "JOIN hosts h ON h.id = p.host_id GROUP BY h.os_id, h.os_version, h.pkg_manager, p.name "
+        "HAVING COUNT(DISTINCT p.version) > 1) "
         "SELECT p.name, p.version, h.id AS host_id, h.hostname, h.os_id, h.os_version, h.pkg_manager "
-        "FROM packages p JOIN hosts h ON h.id = p.host_id")
+        "FROM spread s JOIN packages p ON p.name = s.name JOIN hosts h ON h.id = p.host_id "
+        "AND h.os_id IS s.os_id AND h.os_version IS s.os_version AND h.pkg_manager IS s.pkg_manager")
     groups: dict[tuple[str, str, str], dict[str, list]] = defaultdict(lambda: defaultdict(list))
     flavors: dict[tuple[str, str, str], str] = {}
     for r in rows:

@@ -114,7 +114,7 @@ def due(db: Database, now: float) -> bool:
     h, m = parse_time(cfg["time"])
     local = datetime.fromtimestamp(now, timezone(db))
     slot = local.replace(hour=h, minute=m, second=0, microsecond=0)
-    if slot > local:
+    if slot.timestamp() > now:          # Zeitstempel statt Uhrzeit vergleichen (Sommerzeit-Umstellung!)
         return False
     last = int(db.get_setting("backup_last") or 0)
     return last < slot.timestamp() and now - slot.timestamp() <= CATCH_UP

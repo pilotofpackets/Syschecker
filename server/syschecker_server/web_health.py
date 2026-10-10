@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 
 from . import health
@@ -60,6 +61,6 @@ async def health_settings_save(request: Request, user: str = Depends(web_role("a
         cfg = health.save_config(db, dict(await request.form()))
     except ValueError as e:
         return redirect("/settings/health", err=str(e))
-    health.reevaluate_all(db)
+    await run_in_threadpool(health.reevaluate_all, db)       # nicht die Event-Loop blockieren
     db.audit(user, "health.config", json.dumps(cfg)[:500])
     return redirect("/settings/health", msg="Grenzwerte gespeichert – alle Hosts neu bewertet")
