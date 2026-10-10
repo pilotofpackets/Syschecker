@@ -49,3 +49,6 @@ cert_paths =
 cert_ports = 443,465,636,993,995,5986,6443,8006,8443,9443
 # Wie oft (Sekunden) Zertifikate neu gesucht werden; 0 = gar nicht
 cert_check_interval = 3600
+
+# Ältere (signierte) Agent-Versionen per „Agent aktualisieren“ zulassen. Bewusst nur lokal einstellbar.
+allow_downgrade = false

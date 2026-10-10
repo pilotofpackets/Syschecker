@@ -760,6 +760,11 @@ def get_cpu() -> dict:
     return {"model": model, "cores": os.cpu_count() or 0}
 
 
+def _unescape_mount(path: str) -> str:
+    """/proc/mounts schreibt Leerzeichen usw. oktal (\\040)."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), path)
+
+
 def get_disks() -> list:
     disks = []
     seen = set()
@@ -767,7 +772,7 @@ def get_disks() -> list:
         parts = line.split()
         if len(parts) < 3:
             continue
-        dev, mnt, fstype = parts[0], parts[1], parts[2]
+        dev, mnt, fstype = parts[0], _unescape_mount(parts[1]), parts[2]
         if not dev.startswith("/dev/") or dev in seen or fstype in ("squashfs", "iso9660"):
             continue
         seen.add(dev)
@@ -904,12 +909,31 @@ def parse_x509(der: bytes) -> dict:
     return cert
 
 
-def cert_files(extra: str = "") -> list:
+def _walk_glob(pattern: str, max_depth: int = 6, max_entries: int = 5000) -> list:
+    """Wie glob(…, recursive=True), folgt aber keinen Verzeichnis-Symlinks (Schleifen!) und ist begrenzt."""
+    import fnmatch
     import glob
+    if "/**/" not in pattern:
+        return sorted(glob.glob(pattern))
+    base, _, name_pat = pattern.partition("/**/")
+    out, seen = [], 0
+    for top in sorted(glob.glob(base)):
+        start = top.rstrip("/").count("/")
+        for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
+            seen += len(filenames) + len(dirnames)
+            if dirpath.count("/") - start >= max_depth or seen > max_entries:
+                dirnames[:] = []
+            out += [os.path.join(dirpath, f) for f in sorted(filenames) if fnmatch.fnmatch(f, name_pat)]
+            if seen > max_entries:
+                break
+    return out
+
+
+def cert_files(extra: str = "") -> list:
     patterns = CERT_GLOBS + [g.strip() for g in (extra or "").split(",") if g.strip()]
     seen, out = set(), []
     for pattern in patterns:
-        for path in sorted(glob.glob(pattern, recursive=True)):
+        for path in _walk_glob(pattern):
             real = os.path.realpath(path)
             if real in seen or (CERT_SKIP_RE.search(os.path.basename(path)) and pattern in CERT_GLOBS) \
                     or real.startswith("/etc/ssl/certs/") or not os.path.isfile(real):
@@ -1722,7 +1746,7 @@ def get_network() -> dict:
 
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 SSH_KEY_RE = re.compile(r"^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)"
-                        r"@openssh\.com)\s+[A-Za-z0-9+/=]{20,}(\s+[^\n]{0,200})?$")
+                        r"@openssh\.com)[ \t]+[A-Za-z0-9+/=]{20,}([ \t]+[^\r\n\x00]{0,200})?$")
 CRYPT_RE = re.compile(r"^\$(1|5|6|y|2b|7)\$[^\s:]+$")
 KEYS_BEGIN = "# >>> syschecker verwaltet (nicht von Hand ändern) >>>"
 KEYS_END = "# <<< syschecker <<<"
@@ -1759,14 +1783,16 @@ def validate_user_params(p: dict) -> dict:
             raise ValueError("Ungültiger Gruppenname: %r" % g)
     keys = [k.strip() for k in p.get("ssh_keys") or [] if k.strip()]
     for k in keys:
-        if not SSH_KEY_RE.match(k):
+        if not SSH_KEY_RE.match(k) or "\n" in k or "\r" in k:
             raise ValueError("Ungültiger SSH-Key: %s…" % k[:30])
     pw = p.get("password_hash") or ""
-    if pw and not CRYPT_RE.match(pw):
+    if pw and not CRYPT_RE.fullmatch(pw):
         raise ValueError("Ungültiger Passwort-Hash")
     shell = p.get("shell") or "/bin/bash"
-    if not os.path.isfile(shell) and shell != "/usr/sbin/nologin":
-        raise ValueError("Shell %s ist nicht installiert" % shell)
+    if shell not in ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false"):
+        listed = [l.strip() for l in read_file("/etc/shells").splitlines() if l.strip().startswith("/")]
+        if not os.path.isfile(shell) or (listed and shell not in listed):
+            raise ValueError("Shell %s ist nicht installiert bzw. nicht in /etc/shells" % shell)
     if not pw and not keys:
         raise ValueError("Passwort-Hash oder SSH-Key erforderlich")
     return {"name": name, "groups": groups, "ssh_keys": keys, "password_hash": pw, "shell": shell,
@@ -1845,19 +1871,64 @@ def ensure_user(params: dict, root: str = "/") -> tuple:
         home = "/home/" + name
     if home:
         ssh_dir = os.path.join(root, home.lstrip("/"), ".ssh")
-        os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
-        ak = os.path.join(ssh_dir, "authorized_keys")
-        content = merge_authorized_keys(read_file(ak), u["ssh_keys"])
-        fd = os.open(ak + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            fh.write(content)
-        os.replace(ak + ".tmp", ak)
-        if not test_mode:
-            run(["chown", "-R", "%s:" % name, ssh_dir])
+
+        def write_keys():
+            os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
+            if os.path.islink(ssh_dir):
+                raise OSError("%s ist ein symbolischer Link" % ssh_dir)
+            ak = os.path.join(ssh_dir, "authorized_keys")
+            content = merge_authorized_keys(read_file(ak), u["ssh_keys"])
+            tmp = "%s.syschecker-%d" % (ak, os.getpid())
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w") as fh:
+                fh.write(content)
+            os.replace(tmp, ak)
+
+        if test_mode:
+            write_keys()
+        else:
+            # Dateien im Home gehören dem Benutzer: als dieser Benutzer schreiben (nicht als root). Sonst könnte er
+            # über Symlinks (z. B. .ssh -> /root/.ssh) root beliebige Dateien schreiben oder lesen lassen.
+            if not entry_ids(root, name) or not run_as_user(entry_ids(root, name), write_keys):
+                return 1, "\n".join(log_lines), "SSH-Keys konnten nicht als %s geschrieben werden " \
+                                                 "(Home-Verzeichnis prüfen)" % name
             if os.path.exists("/usr/sbin/restorecon"):
                 run(["restorecon", "-R", ssh_dir])
         log_lines.append("%d SSH-Key(s) hinterlegt" % len(u["ssh_keys"]))
     return 0, "\n".join(log_lines) + "\n", ""
+
+
+def entry_ids(root: str, name: str):
+    """(uid, gid) eines Benutzers aus /etc/passwd oder None."""
+    for line in read_file(os.path.join(root, "etc/passwd")).splitlines():
+        parts = line.split(":")
+        if parts[0] == name and len(parts) >= 4 and parts[2].isdigit() and parts[3].isdigit():
+            return int(parts[2]), int(parts[3])
+    return None
+
+
+def run_as_user(ids, func) -> bool:
+    """func() in einem Kindprozess mit den Rechten des Benutzers ausführen (uid/gid, ohne Zusatzgruppen)."""
+    uid, gid = ids
+    pid = os.fork()
+    if pid == 0:                                     # Kindprozess
+        code = 1
+        try:
+            os.setgroups([])
+            os.setgid(gid)
+            os.setuid(uid)
+            os.umask(0o077)
+            func()
+            code = 0
+        except BaseException as e:                   # noqa: B036 – im Kind alles abfangen, nie zurückkehren
+            try:
+                sys.stderr.write("[syschecker-agent] %s\n" % e)
+            except Exception:
+                pass
+        finally:
+            os._exit(code)
+    _, status = os.waitpid(pid, 0)
+    return os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
 
 
 # --------------------------------------------------------------------------
@@ -2140,62 +2211,106 @@ def _apply(backend: str) -> tuple:
     return 1, "", "kein unterstütztes Netzwerk-Backend"
 
 
-def write_net_config(backend: str, net: dict, iface: str) -> list:
-    written = []
+NET_HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*\.?$")
+
+
+def validate_net(net: dict) -> dict:
+    """Netzwerk-Parameter prüfen, BEVOR irgendeine Datei angefasst wird (der Server prüft ebenfalls – der Agent
+    läuft als root und vertraut ihm nicht blind). Wirft ValueError."""
+    import ipaddress
+    if not isinstance(net, dict):
+        raise ValueError("Netzwerk-Parameter fehlen")
+    out = {"interface": str(net.get("interface") or ""), "vlan": None, "mtu": None, "dns": [], "search": []}
+    if out["interface"] and not IFACE_RE.match(out["interface"]):
+        raise ValueError("Ungültiger Schnittstellenname")
+    for key, lo, hi in (("vlan", 1, 4094), ("mtu", 576, 9216)):
+        val = net.get(key)
+        if val not in (None, "", 0):
+            if not isinstance(val, int) or isinstance(val, bool) or not lo <= val <= hi:
+                raise ValueError("%s muss eine Zahl zwischen %d und %d sein" % (key, lo, hi))
+            out[key] = val
+    for fam, modes, cls in (("ipv4", ("dhcp", "static"), ipaddress.IPv4Interface),
+                            ("ipv6", ("off", "auto", "dhcp", "static"), ipaddress.IPv6Interface)):
+        v = net.get(fam) or {}
+        if not isinstance(v, dict):
+            raise ValueError("%s: ungültig" % fam)
+        mode = v.get("mode") or ("dhcp" if fam == "ipv4" else "auto")
+        if mode not in modes:
+            raise ValueError("%s: Modus %s unbekannt" % (fam, mode))
+        entry = {"mode": mode, "address": "", "gateway": ""}
+        if mode == "static":
+            addr = str(v.get("address") or "")
+            if "/" not in addr:
+                raise ValueError("%s: Adresse mit Präfix angeben" % fam)
+            entry["address"] = str(cls(addr).with_prefixlen)          # ValueError bei Unsinn/Zeilenumbruch
+            if v.get("gateway"):
+                entry["gateway"] = str(cls(str(v["gateway"]) + ("/32" if fam == "ipv4" else "/128")).ip)
+        out[fam] = entry
+    for d in net.get("dns") or []:
+        out["dns"].append(str(ipaddress.ip_address(str(d))))
+    for d in net.get("search") or []:
+        if not NET_HOST_RE.match(str(d)) or len(str(d)) > 253:
+            raise ValueError("Ungültige Suchdomain: %r" % d)
+        out["search"].append(str(d))
+    return out
+
+
+def render_net_config(backend: str, net: dict, iface: str) -> dict:
+    """Pfad -> Inhalt der neuen Konfiguration (ohne etwas zu schreiben)."""
     if backend == "netplan":
-        for path in _net_files("netplan"):
-            os.rename(path, path + ".syschecker-disabled")
-        path = "/etc/netplan/60-syschecker.yaml"
         nm = shutil.which("nmcli") and run(["systemctl", "is-active", "NetworkManager"], timeout=15)[0] == 0
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            fh.write(render_netplan(net, iface, "NetworkManager" if nm else "networkd"))
-        written.append(path)
-        cloud = "/etc/cloud/cloud.cfg.d"
-        if os.path.isdir(cloud):
-            with open(os.path.join(cloud, "99-syschecker-network.cfg"), "w") as fh:
-                fh.write("network: {config: disabled}\n")
-    elif backend == "networkmanager":
-        d = "/etc/NetworkManager/system-connections"
-        os.makedirs(d, exist_ok=True)
-        for name, content in render_nm_keyfiles(net, iface).items():
-            path = os.path.join(d, name)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as fh:
-                fh.write(content)
-            written.append(path)
-    elif backend == "ifupdown":
-        with open("/etc/network/interfaces", "w") as fh:
-            fh.write(render_ifupdown(net, iface))
-        written.append("/etc/network/interfaces")
-    elif backend == "networkd":
-        for path in _net_files("networkd"):
+        return {"/etc/netplan/60-syschecker.yaml": render_netplan(net, iface, "NetworkManager" if nm else "networkd")}
+    if backend == "networkmanager":
+        return {os.path.join("/etc/NetworkManager/system-connections", name): content
+                for name, content in render_nm_keyfiles(net, iface).items()}
+    if backend == "ifupdown":
+        return {"/etc/network/interfaces": render_ifupdown(net, iface)}
+    if backend == "networkd":
+        return {os.path.join("/etc/systemd/network", name): content
+                for name, content in render_networkd(net, iface).items()}
+    raise ValueError("Unbekanntes Backend %s" % backend)
+
+
+def write_net_config(backend: str, files: dict, pending: dict) -> None:
+    """Schreibt die vorbereiteten Dateien; merkt in pending, was umbenannt/angelegt wurde (für restore_net)."""
+    pending.setdefault("written", [])
+    pending.setdefault("disabled", [])
+    if backend in ("netplan", "networkd"):
+        for path in _net_files(backend):
+            if path in files:
+                continue                     # eigene Datei aus einem früheren Lauf wird einfach überschrieben
             os.rename(path, path + ".syschecker-disabled")
-        for name, content in render_networkd(net, iface).items():
-            path = os.path.join("/etc/systemd/network", name)
-            with open(path, "w") as fh:
-                fh.write(content)
-            written.append(path)
-    return written
+            pending["disabled"].append(path)
+            save_state(NET_PENDING, pending)
+    if backend == "networkmanager":
+        os.makedirs("/etc/NetworkManager/system-connections", exist_ok=True)
+    for path, content in files.items():
+        tmp = path + ".syschecker-tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if backend != "ifupdown" else 0o644)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(content)
+        os.replace(tmp, path)
+        if path not in (pending.get("files") or {}):
+            pending["written"].append(path)
+    if backend == "netplan" and os.path.isdir("/etc/cloud/cloud.cfg.d"):
+        cloud_cfg = "/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg"
+        if not os.path.exists(cloud_cfg):
+            with open(cloud_cfg, "w") as fh:
+                fh.write("network: {config: disabled}\n")
+            pending["written"].append(cloud_cfg)
+    save_state(NET_PENDING, pending)
 
 
 def restore_net(pending: dict) -> tuple:
+    """Genau das zurücknehmen, was diese Änderung gemacht hat: angelegte Dateien löschen, umbenannte
+    zurückbenennen, überschriebene aus der Sicherung holen."""
     backend = pending["backend"]
     for path in pending.get("written") or []:
         if os.path.exists(path):
             os.unlink(path)
-    if backend == "netplan":
-        for path in os.listdir("/etc/netplan"):
-            if path.endswith(".syschecker-disabled"):
-                full = os.path.join("/etc/netplan", path)
-                os.rename(full, full[:-len(".syschecker-disabled")])
-        if os.path.exists("/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg"):
-            os.unlink("/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg")
-    if backend == "networkd":
-        for path in os.listdir("/etc/systemd/network"):
-            if path.endswith(".syschecker-disabled"):
-                full = os.path.join("/etc/systemd/network", path)
-                os.rename(full, full[:-len(".syschecker-disabled")])
+    for path in pending.get("disabled") or []:
+        if os.path.exists(path + ".syschecker-disabled"):
+            os.rename(path + ".syschecker-disabled", path)
     for orig, backup in (pending.get("files") or {}).items():
         if os.path.exists(backup):
             shutil.copy2(backup, orig)
@@ -2225,13 +2340,27 @@ def apply_network(net: dict, cfg: dict, state: dict, backend: str = None, confir
             return 1, "", ("wicked (SLES/openSUSE Leap 15) wird nicht unterstützt – NetworkManager verwenden "
                            "oder das Netzwerk dort manuell setzen")
         return 1, "", "Kein unterstütztes Netzwerk-Backend gefunden (netplan, NetworkManager, ifupdown, networkd)"
+    try:
+        net = validate_net(net)
+    except ValueError as e:
+        return 2, "", "Ungültige Netzwerk-Parameter: %s" % e
     iface = net.get("interface") or default_interface()
     if not iface or not IFACE_RE.match(iface):
         return 1, "", "Netzwerkkarte konnte nicht bestimmt werden"
+    try:
+        files = render_net_config(backend, net, iface)     # erst alles vorbereiten, dann Dateien anfassen
+    except (ValueError, KeyError, TypeError) as e:
+        return 2, "", "Konfiguration konnte nicht erzeugt werden: %s" % e
     pending = _backup_net(backend)
-    pending.update({"backend": backend, "deadline": time.time() + NET_CONFIRM_TIMEOUT + 60, "iface": iface})
-    pending["written"] = write_net_config(backend, net, iface)
+    pending.update({"backend": backend, "deadline": time.time() + NET_CONFIRM_TIMEOUT + 60, "iface": iface,
+                    "written": [], "disabled": []})
     save_state(NET_PENDING, pending)  # falls der Agent abstürzt/neu startet: Rückabwicklung beim Start
+    try:
+        write_net_config(backend, files, pending)
+    except OSError as e:
+        restore_net(pending)
+        os.unlink(NET_PENDING)
+        return 1, "", "Schreiben fehlgeschlagen, vorherige Konfiguration wiederhergestellt: %s" % e
     rc, out, err = _apply(backend)
     log = ["Backend: %s, Schnittstelle: %s" % (backend, iface), "Konfiguration angewendet (rc=%s)" % rc]
     ok = (confirm or (lambda: wait_for_server(cfg, state)))()
@@ -2796,7 +2925,7 @@ def cron_set(params: dict, config: dict = None, root: str = "/") -> tuple:
         lines[idx] = raw.strip()[len(CRON_OFF.strip()):].strip()
     else:
         if action == "schedule":
-            schedule = (params.get("schedule") or "").strip()
+            schedule = " ".join(str(params.get("schedule") or "").split())    # keine Zeilenumbrüche/Tabs
             if not valid_cron_schedule(schedule):
                 raise ValueError("Ungültiger Zeitplan (5 Felder wie '0 3 * * *' oder @daily)")
         else:
@@ -3079,7 +3208,10 @@ def self_update(cfg: dict, state: dict, params: dict, target: str = None, fetch=
     new = m.group(1).decode() if m else ""
     if not new:
         raise RuntimeError("Agent-Datei ohne Versionsangabe – Update abgelehnt")
-    if _version_tuple(new) < _version_tuple(AGENT_VERSION) and not params.get("allow_downgrade"):
+    # Downgrade nur, wenn es lokal erlaubt ist – nicht per Server-Parameter (ein übernommener Server könnte sonst
+    # eine ältere, signierte Version mit bekannter Lücke zurückspielen)
+    if _version_tuple(new) < _version_tuple(AGENT_VERSION) and \
+            str(cfg.get("allow_downgrade", "false")).lower() not in ("1", "true", "yes"):
         raise RuntimeError("Server bietet %s an, installiert ist %s – kein Downgrade" % (new, AGENT_VERSION))
     if new == AGENT_VERSION and not params.get("force"):
         return 0, "Agent %s ist bereits aktuell.\n" % AGENT_VERSION, "", False
@@ -3089,6 +3221,8 @@ def self_update(cfg: dict, state: dict, params: dict, target: str = None, fetch=
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o755)
     with os.fdopen(fd, "wb") as fh:
         fh.write(code)
+        fh.flush()
+        os.fsync(fh.fileno())
     if os.path.exists(target):
         shutil.copy2(target, target + ".bak")
     os.replace(tmp, target)
@@ -3144,7 +3278,7 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
         elif jtype == "autoremove":
             rc, out, err = backend.autoremove()
         elif jtype == "reboot":
-            delay = int(params.get("delay_minutes", 1))
+            delay = max(0, min(int(params.get("delay_minutes") or 1), 1440))
             rc, out, err = 0, "Reboot in %d Minute(n) geplant.\n" % delay, ""
             after = ("reboot", delay)
         elif jtype == "user_ensure":
@@ -3166,6 +3300,9 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
     except (ValueError, KeyError, NotImplementedError, RuntimeError, OSError, http.client.HTTPException,
             ApiError) as e:
         return "failed", 2, "Fehler: %s" % e, None
+    except Exception as e:  # noqa: BLE001 – unerwartete Parameter dürfen den Agent nicht beenden
+        import traceback
+        return "failed", 2, "Interner Fehler: %r\n%s" % (e, traceback.format_exc()[-3000:]), None
     output = (out or "") + (("\n--- stderr ---\n" + err) if err and err.strip() else "")
     # Ausgabe begrenzen (Ende ist meist interessanter)
     if len(output) > 60000:
@@ -3216,6 +3353,7 @@ def cmd_daemon(cfg, state):
     refresh_iv = int(cfg["refresh_interval"])
     last_report = 0.0
     last_refresh = float(state.get("last_refresh", 0))
+    failures = 0          # aufeinanderfolgende Fehlschläge -> längere Pausen, kein Inventar im 10-s-Takt
     global RUNNING_AS_DAEMON
     RUNNING_AS_DAEMON = True
     log("Daemon gestartet (Report alle %ss, Job-Abfrage alle %ss)" % (report_iv, poll_iv))
@@ -3233,8 +3371,8 @@ def cmd_daemon(cfg, state):
                 save_state(cfg["state_file"], state)
                 last_report = 0
             if now - last_report >= report_iv:
+                last_report = now    # auch bei Fehlschlag: nächster Versuch erst nach report_iv (Inventar ist teuer)
                 resp = report(cfg, state)
-                last_report = now
                 if resp.get("report_interval"):
                     report_iv = int(resp["report_interval"])
                 if resp.get("heartbeat_interval"):
@@ -3242,11 +3380,22 @@ def cmd_daemon(cfg, state):
             process_jobs(cfg, state, backend)
             if state.get("heartbeat_interval"):
                 poll_iv = max(5, int(state["heartbeat_interval"]))
+            failures = 0
         except ApiError as e:
+            failures += 1
             log("Serverfehler: %s" % e)
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+            failures += 1
             log("Verbindungsfehler: %s" % e)
-        time.sleep(poll_iv)
+        except SystemExit as e:              # z. B. 401 ohne Registrierungs-Token: weiter versuchen statt beenden
+            failures += 1
+            log("%s" % e)
+        except Exception as e:  # noqa: BLE001 – der Dienst soll nie an einem einzelnen Fehler sterben
+            import traceback
+            failures += 1
+            log("Unerwarteter Fehler: %r\n%s" % (e, traceback.format_exc()))
+        # Server weg: 10 s, 20 s, 40 s … bis 5 min zwischen den Versuchen
+        time.sleep(poll_iv if not failures else min(300, poll_iv * 2 ** min(failures - 1, 5)))
 
 
 def main(argv=None):
