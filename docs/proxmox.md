@@ -63,7 +63,7 @@ Aufbewahrung: je VM höchstens *n* automatische Snapshots (Standard 3) und höch
 
 Schlägt der Snapshot fehl (z. B. Storage ohne Snapshot-Fähigkeit wie LVM-thick oder raw auf Verzeichnis-Storage, zu wenig Platz), wird das Update standardmäßig **nicht** ausgeführt: Der Job schlägt mit Begründung fehl, es gibt eine Benachrichtigung „Job fehlgeschlagen“. Alternativ „Update trotzdem ausführen“.
 
-Zurückrollen geht in Proxmox: *VM → Snapshots → sc-auto-… → Rollback*.
+Zurückrollen: an der VM (*Proxmox → VMs → VM → Snapshots*) per „zurücksetzen …“ (Admin, Name der VM bestätigen, optional danach starten) – oder in Proxmox selbst. Dort lassen sich auch eigene Snapshots anlegen (Operator, optional mit Arbeitsspeicher) und löschen (Admin). Recht im Token: `VM.Snapshot.Rollback` (in `PVEVMAdmin` enthalten).
 
 **Backup vor dem Neu-Aufsetzen.** Ein Snapshot würde beim Löschen der VM mit verschwinden. Deshalb sichert syschecker die VM vor „Komplett neu aufsetzen“ (Oberfläche und `POST /api/v1/vms/{id}/rebuild`) einmalig per vzdump (Modus Snapshot, VM läuft weiter) auf den Backup-Storage der Umgebung – Feld „Backup-Storage vor Neu-Aufsetzen“, leer = der erste Storage des Nodes mit Backup-Inhalt (auch PBS). `prune-backups=keep-all` sorgt dafür, dass dabei keine anderen Backups weggeräumt werden. Schlägt das Backup fehl, wird die alte VM **nicht** gelöscht (steht im Protokoll des Bauplans). Abwählbar pro Vorgang (Häkchen bzw. `{"backup": false}`).
 

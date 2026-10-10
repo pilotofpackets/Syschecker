@@ -231,9 +231,16 @@ class ProxmoxClient:
         return [{"storage": st["storage"], "type": st.get("type", "")}
                 for st in self.request("GET", f"/nodes/{quote(node)}/storage?content=backup&enabled=1") or []]
 
-    def snapshot_create(self, node: str, vmid: int, name: str, description: str = "", kind: str = "qemu") -> str:
-        return self.request("POST", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot",
-                            {"snapname": name, "description": description})
+    def snapshot_create(self, node: str, vmid: int, name: str, description: str = "", kind: str = "qemu",
+                        vmstate: bool = False) -> str:
+        data = {"snapname": name, "description": description}
+        if vmstate and kind == "qemu":
+            data["vmstate"] = 1
+        return self.request("POST", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot", data)
+
+    def snapshot_rollback(self, node: str, vmid: int, name: str, kind: str = "qemu", start: bool = False) -> str:
+        return self.request("POST", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot/{quote(name)}/rollback",
+                            {"start": 1} if start else {})
 
     def snapshot_delete(self, node: str, vmid: int, name: str, kind: str = "qemu") -> str:
         return self.request("DELETE", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot/{quote(name)}")

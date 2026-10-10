@@ -174,6 +174,39 @@ def vm_action(cluster_id: int, vmid: int, what: str = Form(...), back: str = For
     return redirect(_back(back, cluster_id, vmid), msg=f"VM {vmid}: {vms.ACTIONS[what]} ausgelöst")
 
 
+@router.post("/vms/{cluster_id}/{vmid}/snapshot")
+def vm_snapshot(cluster_id: int, vmid: int, action: str = Form(...), name: str = Form(""),
+                description: str = Form(""), vmstate: str = Form(""), start: str = Form(""),
+                confirm_name: str = Form(""), user: str = Depends(web_role("operator")),
+                db: Database = Depends(get_db)):
+    """Snapshot erstellen (Operator), löschen und zurücksetzen (Admin, Name der VM bestätigen)."""
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm or vm["template"] or action not in ("create", "delete", "rollback"):
+        raise HTTPException(status_code=404)
+    _require_vm(db, user, cluster_id, vmid)
+    back = f"/vms/{cluster_id}/{vmid}#snapshots"
+    from .db import has_role
+    if action != "create" and not has_role((db.get_user(user) or {}).get("role"), "admin"):
+        raise HTTPException(status_code=403, detail="Löschen und Zurücksetzen nur für Admins")
+    if action == "rollback" and confirm_name.strip() != (vm["name"] or str(vmid)):
+        return redirect(back, err="Zum Zurücksetzen den Namen der VM exakt eingeben")
+    try:
+        if action == "create":
+            vms.snapshot(db, vm, name.strip(), description.strip()[:200] or f"von {user} über syschecker",
+                         bool(vmstate))
+            msg = f"Snapshot {name.strip()} erstellt"
+        elif action == "delete":
+            vms.snapshot_delete(db, vm, name)
+            msg = f"Snapshot {name} gelöscht"
+        else:
+            vms.rollback(db, vm, name, bool(start))
+            msg = f"VM auf Snapshot {name} zurückgesetzt" + (" und gestartet" if start else "")
+    except proxmox.ProxmoxError as e:
+        return redirect(back, err=str(e))
+    db.audit(user, f"vm.snapshot.{action}", f"{vm['cluster']}/{vmid} {vm['name']}: {name}")
+    return redirect(back, msg=msg)
+
+
 @router.post("/vms/{cluster_id}/{vmid}/delete")
 def vm_delete(cluster_id: int, vmid: int, confirm_name: str = Form(""), delete_host: str = Form(""),
               user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):

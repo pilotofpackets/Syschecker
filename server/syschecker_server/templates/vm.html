@@ -4,6 +4,40 @@
 <h1>VM {{ vm.vmid }} {{ vm.name }}</h1>
 {% set back = '/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid %}
 {% include "_vm_panel.html" %}
+{% if not vm.template %}
+<div class="panel" id="snapshots">
+  <h2 style="margin-top:0">Snapshots</h2>
+  <table>
+    <tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th><th></th></tr>
+    {% for s in vm.snapshots|reverse %}
+    <tr><td class="mono">{{ s.name }}{% if s.name.startswith('sc-auto-') %} <span class="badge">automatisch</span>{% endif %}</td><td>{{ s.time|dt }}</td>
+      <td class="muted">{{ s.description }}</td>
+      <td style="white-space:nowrap">{% if can('admin') %}
+        <details style="display:inline-block"><summary class="btn small secondary" style="display:inline-block">zurücksetzen …</summary>
+          <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/snapshot" class="form-row" style="margin-top:6px"
+                data-confirm="VM {{ vm.name }} auf Snapshot {{ s.name }} zurücksetzen? Alles, was danach auf der VM geändert wurde, geht verloren.">
+            <input type="hidden" name="action" value="rollback"><input type="hidden" name="name" value="{{ s.name }}">
+            <label>Name der VM zur Bestätigung<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
+            <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="start" value="1" checked> danach starten</label>
+            <button class="danger small" type="submit">jetzt zurücksetzen</button></form></details>
+        <form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/snapshot" data-confirm="Snapshot {{ s.name }} löschen?">
+          <input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ s.name }}"><button class="small danger" type="submit">löschen</button></form>
+      {% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">keine Snapshots</td></tr>{% endfor %}
+  </table>
+  {% if can('operator') %}
+  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/snapshot" class="form-row" style="margin-top:12px">
+    <input type="hidden" name="action" value="create">
+    <label>Neuer Snapshot<input name="name" required pattern="[A-Za-z][A-Za-z0-9_\-]{1,39}" placeholder="vor-umbau"></label>
+    <label>Beschreibung<input name="description" placeholder="optional"></label>
+    {% if vm.kind == 'qemu' %}<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="vmstate" value="1"> mit Arbeitsspeicher</label>{% endif %}
+    <button type="submit" class="secondary">Snapshot erstellen</button>
+  </form>
+  {% endif %}
+  <p class="muted" style="font-size:12px">Zurücksetzen stellt die Festplatten (und ggf. den Arbeitsspeicher) auf den Stand des Snapshots – Admin, mit Namensbestätigung.
+    Snapshots mit <code>sc-auto-</code> legt das Sicherheitsnetz vor Updates an. Nötiges Recht im Proxmox-Token: <code>VM.Snapshot</code> bzw. <code>VM.Snapshot.Rollback</code>.</p>
+</div>
+{% endif %}
 <div class="panel">
   <h2 style="margin-top:0">Zuordnung</h2>
   <dl class="facts">

@@ -313,6 +313,51 @@ def plan_vm(db: Database, plan: dict) -> dict | None:
     return vm
 
 
+SNAP_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,39}$")
+
+
+def _client_for(db: Database, vm: dict, timeout: int = 60):
+    cluster = proxmox.get_cluster(db, vm["cluster_id"])
+    if not cluster:
+        raise proxmox.ProxmoxError("Proxmox-Umgebung existiert nicht mehr")
+    return proxmox.ProxmoxClient(cluster, timeout=timeout)
+
+
+def _refresh_snapshots(db: Database, vm: dict, client) -> None:
+    snaps = client.snapshots(vm["node"], vm["vmid"], vm["kind"])
+    db.execute("UPDATE proxmox_vms SET snapshots_json = ? WHERE cluster_id = ? AND vmid = ?",
+               (json.dumps(snaps), vm["cluster_id"], vm["vmid"]))
+
+
+def snapshot(db: Database, vm: dict, name: str, description: str, vmstate: bool = False, client=None) -> None:
+    if not SNAP_NAME_RE.match(name or ""):
+        raise proxmox.ProxmoxError("Snapshot-Name: Buchstabe am Anfang, dann Buchstaben, Ziffern, _ und - (2–40)")
+    client = client or _client_for(db, vm)
+    upid = client.snapshot_create(vm["node"], vm["vmid"], name, description, vm["kind"], vmstate)
+    client.wait_task(vm["node"], upid, timeout=1800)
+    _refresh_snapshots(db, vm, client)
+
+
+def snapshot_delete(db: Database, vm: dict, name: str, client=None) -> None:
+    if name not in {s["name"] for s in vm["snapshots"]}:
+        raise proxmox.ProxmoxError("Snapshot nicht (mehr) vorhanden")
+    client = client or _client_for(db, vm)
+    upid = client.snapshot_delete(vm["node"], vm["vmid"], name, vm["kind"])
+    client.wait_task(vm["node"], upid, timeout=1800)
+    _refresh_snapshots(db, vm, client)
+
+
+def rollback(db: Database, vm: dict, name: str, start: bool, client=None) -> None:
+    """VM auf einen Snapshot zurücksetzen. Alles danach Geänderte geht verloren."""
+    if name not in {s["name"] for s in vm["snapshots"]}:
+        raise proxmox.ProxmoxError("Snapshot nicht (mehr) vorhanden")
+    client = client or _client_for(db, vm)
+    upid = client.snapshot_rollback(vm["node"], vm["vmid"], name, vm["kind"], start)
+    client.wait_task(vm["node"], upid, timeout=1800)
+    _refresh_snapshots(db, vm, client)
+    refresh_soon()
+
+
 def refresh_soon() -> None:
     """Nach einer Aktion: Status beim nächsten Durchlauf sofort abgleichen."""
     _last["status"] = 0.0

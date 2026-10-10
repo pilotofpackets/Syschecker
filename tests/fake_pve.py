@@ -15,6 +15,7 @@ class FakePve:
         self.calls = []
         self.fail = set()        # z. B. {"snapshot", "vzdump"}: Aufgabe schlägt fehl
         self.tasks = {}          # UPID -> exitstatus
+        self.rolled_back = []
         self.vm_config = {}
         self.next_id = 123
         self.clock = 1760000000 + 86400 * 365   # Zeitstempel neuer Snapshots
@@ -130,6 +131,11 @@ class FakePve:
                                                                    "description": form.get("description", "")})
                             fake.clock += 60
                         return self._reply(upid)
+                    if len(rest) == 3 and rest[0] == "snapshot" and rest[2] == "rollback" and method == "POST":
+                        fake.rolled_back.append((vmid, rest[1], form.get("start")))
+                        if form.get("start"):
+                            vm["status"] = "running"
+                        return self._reply(f"UPID:pve1:rollback{vmid}")
                     if len(rest) == 2 and rest[0] == "snapshot" and method == "DELETE":
                         vm["snapshots"] = [s for s in vm.get("snapshots", []) if s["name"] != rest[1]]
                         return self._reply(f"UPID:pve1:delsnap{vmid}")
