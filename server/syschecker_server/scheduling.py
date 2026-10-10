@@ -31,7 +31,8 @@ TARGETS = {"all": "alle Hosts", "security": "mit Sicherheitsupdates", "updates":
            "group": "aus Gruppe"}
 CATCH_UP = 6 * 3600   # verpasste Termine (Server war aus) werden bis zu 6 h nachgeholt
 # Aktionen, die der Server selbst ausführt (kein Job auf den Hosts)
-SERVER_ACTIONS = {"update_report": "Update-Bericht senden (E-Mail/Slack)"}
+SERVER_ACTIONS = {"update_report": "Update-Bericht senden (E-Mail/Slack)",
+                  "patch_report": "Patch-Bericht des Vormonats (PDF per E-Mail, einmal im Monat)"}
 
 
 # --------------------------------------------------------------------------
@@ -223,7 +224,8 @@ def update_report(db: Database, hosts: list[dict], always: bool = False) -> tupl
     return title, "\n    ".join(rows[:100]) + ("\n    …" if len(rows) > 100 else "")
 
 
-def run_schedule(db: Database, sched: dict, settings, now: float | None = None, notifier=None) -> int:
+def run_schedule(db: Database, sched: dict, settings, now: float | None = None, notifier=None,
+                 force: bool = False) -> int:
     from . import signing
     from .api import select_hosts, validate_job
     now = now or time.time()
@@ -237,6 +239,11 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
     except ValueError as e:
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), f"Fehler: {e}",
                                                                                       sched["id"]))
+        return 0
+    if jtype == "patch_report":
+        from .export import send_monthly
+        result = send_monthly(db, sched, hosts, notifier, now, force)
+        db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
         return 0
     if jtype == "update_report":
         report = update_report(db, hosts, bool(params.get("always")))

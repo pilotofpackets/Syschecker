@@ -84,6 +84,7 @@ Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Joba
     </div>
     <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" name="security_only" value="1" checked> nur Sicherheitsupdates</label>
     <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="always" value="1"> Bericht auch senden, wenn alles aktuell ist</label>
+    <p class="muted" style="font-size:12px;margin:4px 0">Patch-Bericht: geht einmal im Monat für den Vormonat raus – z. B. Mo–Fr 07:00 → am ersten Werktag des Monats. Vorschau und Download: <a href="/reports">Berichte &amp; Export</a>.</p>
     <p style="margin:12px 0 6px">Tage</p>{{ day_boxes() }}
     <label class="field" style="margin-top:12px">In Wellen ausrollen (optional) – je Zeile: <code>Gruppe | Wartezeit in h | gleichzeitig</code>, <code>*</code> = alle übrigen
       <textarea name="waves" rows="4" placeholder="Testgruppe | 0 | alle&#10;Reverse-Proxys | 24 | 1&#10;* | 24 | 5"></textarea></label>

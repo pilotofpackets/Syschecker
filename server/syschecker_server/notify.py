@@ -92,7 +92,8 @@ def save_config(db: Database, cfg: dict) -> None:
 # Transporte
 # --------------------------------------------------------------------------
 
-def send_email(cfg: dict, recipients: list[str], subject: str, body: str) -> None:
+def send_email(cfg: dict, recipients: list[str], subject: str, body: str,
+               attachments: list[tuple[str, bytes, str]] | None = None) -> None:
     if not recipients:
         raise ValueError("Keine Empfänger konfiguriert")
     msg = EmailMessage()
@@ -100,6 +101,9 @@ def send_email(cfg: dict, recipients: list[str], subject: str, body: str) -> Non
     msg["From"] = cfg.get("sender") or cfg.get("username") or "syschecker@localhost"
     msg["To"] = ", ".join(recipients)
     msg.set_content(body)
+    for name, data, mime in attachments or []:
+        maintype, subtype = mime.split("/", 1)
+        msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
     host, port = cfg.get("host"), int(cfg.get("port") or 25)
     security = cfg.get("security") or "starttls"
     context = tlsctx.context()

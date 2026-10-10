@@ -1,0 +1,310 @@
+"""Exporte (CSV) und Patch-Bericht (PDF/CSV, auch monatlich per E-Mail).
+
+CSV: Semikolon, UTF-8 mit BOM – öffnet sich in Excel/LibreOffice direkt mit Umlauten. Zellen, die mit = + - @
+beginnen, bekommen ein ' vorangestellt (keine Formeln aus Agent-Daten in der Tabellenkalkulation).
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import time
+from datetime import datetime
+
+from . import eol, groups
+from .db import UPDATE_JOB_TYPES, Database
+
+KINDS = {
+    "hosts": "Hosts (Übersicht)",
+    "updates": "Offene Updates je Host",
+    "packages": "Installierte Pakete je Host",
+    "vulns": "Sicherheitslücken je Host",
+    "health": "Zustandsprobleme",
+}
+
+
+def _safe(v):
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
+
+
+def to_csv(header: list[str], rows) -> bytes:
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow(header)
+    for r in rows:
+        w.writerow([_safe(v) for v in r])
+    return ("﻿" + buf.getvalue()).encode("utf-8")
+
+
+def _dt(ts, tz=None) -> str:
+    return datetime.fromtimestamp(ts, tz).strftime("%Y-%m-%d %H:%M") if ts else ""
+
+
+def _hosts(db: Database, group: str | None) -> list[dict]:
+    hosts = db.list_hosts()
+    if group:
+        g = groups.get_group(db, group)
+        if not g:
+            raise ValueError(f"Unbekannte Gruppe: {group}")
+        ids = groups.member_ids(db, [g["name"]])
+        hosts = [h for h in hosts if h["id"] in ids]
+    return hosts
+
+
+def dataset(db: Database, kind: str, group: str | None = None, tz=None) -> tuple[list[str], list[list]]:
+    hosts = _hosts(db, group)
+    names = {h["id"]: h["hostname"] for h in hosts}
+    ids = list(names)
+    marks = ",".join("?" * len(ids)) or "''"
+    if kind == "hosts":
+        header = ["Host", "FQDN", "IP", "Betriebssystem", "Kernel", "Profil", "Tags", "Agent", "Pakete", "Updates",
+                  "Sicherheitsupdates", "Neustart nötig", "Sicherheitslücken", "Zustand kritisch", "Zustand Warnung",
+                  "Support-Ende", "Updates gesperrt", "Zuletzt gesehen"]
+        rows = []
+        for h in hosts:
+            found = eol.eol_for(db, h["os_id"], h["os_version"]) if h.get("os_id") else None
+            rows.append([h["hostname"], h["fqdn"] or "", h["primary_ip"] or "", h["os_pretty"] or "", h["kernel"] or "",
+                         h["profile"] or "", h["tags"] or "", h["agent_version"] or "", h["package_count"],
+                         h["update_count"], h["security_count"], "ja" if h["reboot_required"] else "nein",
+                         h["vuln_count"] or 0, h["health_crit"] or 0, h["health_warn"] or 0,
+                         found[0] if found else "", "ja" if h["update_lock"] else "nein", _dt(h["last_seen"], tz)])
+        return header, rows
+    if kind == "updates":
+        header = ["Host", "Paket", "Architektur", "Installiert", "Neu", "Quelle", "Sicherheit", "Offen seit"]
+        rows = [[names[r["host_id"]], r["name"], r["arch"], r["current_version"] or "", r["new_version"],
+                 r["source"] or "", "ja" if r["security"] else "nein", _dt(r["first_seen"], tz)[:10]]
+                for r in db.query_ro(f"SELECT * FROM updates WHERE host_id IN ({marks}) ORDER BY host_id, name", ids)]
+        rows.sort(key=lambda r: (r[0].lower(), r[1]))
+        return header, rows
+    if kind == "packages":
+        header = ["Host", "Paket", "Architektur", "Version"]
+        rows = [[names[r["host_id"]], r["name"], r["arch"], r["version"]]
+                for r in db.query_ro(f"SELECT * FROM packages WHERE host_id IN ({marks}) ORDER BY name", ids)]
+        rows.sort(key=lambda r: (r[0].lower(), r[1]))
+        return header, rows
+    if kind == "vulns":
+        header = ["Host", "Meldung", "CVEs", "Schweregrad", "Paket", "Installiert", "Behoben in", "Bekannt seit",
+                  "Beschreibung"]
+        rows = [[names[r["host_id"]], r["advisory_id"], r["cves"] or "", r["severity"] or "", r["package"],
+                 r["installed"], r["fixed"], _dt(r["first_seen"], tz)[:10], r["summary"] or ""]
+                for r in db.query_ro(
+                    "SELECT h.*, a.cves, a.severity, a.summary FROM vuln_hits h "
+                    f"LEFT JOIN vuln_advisories a ON a.id = h.advisory_id WHERE h.host_id IN ({marks})", ids)]
+        rows.sort(key=lambda r: (r[0].lower(), r[1]))
+        return header, rows
+    if kind == "health":
+        header = ["Host", "Art", "Schwere", "Meldung", "Seit"]
+        rows = [[names[r["host_id"]], r["kind"], "kritisch" if r["severity"] == "critical" else "Warnung",
+                 r["message"], _dt(r["since"], tz)]
+                for r in db.query(f"SELECT * FROM host_health WHERE host_id IN ({marks}) AND NOT EXISTS ("
+                                  "SELECT 1 FROM health_ignores i WHERE i.host_id = host_health.host_id "
+                                  "AND i.key = host_health.key)", ids)]
+        rows.sort(key=lambda r: (r[2] != "kritisch", r[0].lower()))
+        return header, rows
+    raise ValueError("Unbekannter Export")
+
+
+# --------------------------------------------------------------------------
+# Patch-Bericht
+# --------------------------------------------------------------------------
+
+MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+          "November", "Dezember"]
+
+
+def month_bounds(month: str, tz) -> tuple[float, float, str]:
+    """'2026-09' -> (Beginn, Ende, 'September 2026') in der eingestellten Zeitzone."""
+    try:
+        y, m = (int(p) for p in month.split("-"))
+        start = datetime(y, m, 1, tzinfo=tz)
+    except (ValueError, TypeError):
+        raise ValueError("Monat im Format JJJJ-MM angeben") from None
+    end = datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=tz)
+    return start.timestamp(), end.timestamp(), f"{MONTHS[m - 1]} {y}"
+
+
+def previous_month(at: float, tz) -> str:
+    d = datetime.fromtimestamp(at, tz)
+    y, m = (d.year, d.month - 1) if d.month > 1 else (d.year - 1, 12)
+    return f"{y}-{m:02d}"
+
+
+def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, group: str | None = None,
+                 at: float | None = None) -> dict:
+    from . import health
+    at = at or time.time()
+    start, end, label = month_bounds(month, tz)
+    hosts = hosts if hosts is not None else _hosts(db, group)
+    patch_days = health.config(db).get("patch_days") or 7
+    ids = [h["id"] for h in hosts]
+    marks = ",".join("?" * len(ids)) or "''"
+    applied = {r["host_id"]: r for r in db.query(
+        f"SELECT host_id, COUNT(*) AS n, MAX(ts) AS last FROM package_events WHERE host_id IN ({marks}) "
+        "AND action IN ('upgraded', 'installed') AND ts >= ? AND ts < ? GROUP BY host_id", (*ids, start, end))}
+    last_patch = {r["host_id"]: r["last"] for r in db.query(
+        f"SELECT host_id, MAX(ts) AS last FROM package_events WHERE host_id IN ({marks}) AND action = 'upgraded' "
+        "AND ts < ? GROUP BY host_id", (*ids, end))}
+    oldest = {r["host_id"]: r["oldest"] for r in db.query(
+        f"SELECT host_id, MIN(first_seen) AS oldest FROM updates WHERE host_id IN ({marks}) AND security = 1 "
+        "GROUP BY host_id", ids)}
+    jt = ",".join("?" * len(UPDATE_JOB_TYPES))
+    jobs = {r["host_id"]: r for r in db.query(
+        f"SELECT host_id, SUM(status = 'success') AS ok, SUM(status = 'failed') AS failed FROM jobs "
+        f"WHERE host_id IN ({marks}) AND type IN ({jt}) AND finished_at >= ? AND finished_at < ? GROUP BY host_id",
+        (*ids, *UPDATE_JOB_TYPES, start, end))}
+    rows = []
+    for h in sorted(hosts, key=lambda x: x["hostname"].lower()):
+        age = int((at - oldest[h["id"]]) // 86400) if oldest.get(h["id"]) else None
+        if not h.get("last_report"):
+            status = "kein Bericht"
+        elif not h["security_count"]:
+            status = "aktuell"
+        elif age is not None and age >= patch_days:
+            status = "überfällig"
+        else:
+            status = "offen"
+        found = eol.eol_for(db, h["os_id"], h["os_version"]) if h.get("os_id") else None
+        eol_left = eol.days_left(found[0]) if found else None
+        j = jobs.get(h["id"]) or {}
+        rows.append({
+            "host_id": h["id"], "hostname": h["hostname"], "os": h["os_pretty"] or "", "status": status,
+            "applied": (applied.get(h["id"]) or {}).get("n") or 0, "last_patch": last_patch.get(h["id"]),
+            "updates": h["update_count"], "security": h["security_count"], "oldest_days": age,
+            "reboot": bool(h["reboot_required"]), "vulns": h.get("vuln_count") or 0,
+            "jobs_ok": j.get("ok") or 0, "jobs_failed": j.get("failed") or 0,
+            "eol": found[0] if found else "", "eol_left": eol_left, "locked": bool(h.get("update_lock")),
+        })
+    n = len(rows)
+    current = sum(1 for r in rows if r["status"] == "aktuell")
+    overdue = sum(1 for r in rows if r["status"] == "überfällig")
+    summary = {
+        "hosts": n, "current": current, "overdue": overdue,
+        "compliance": round(100 * (n - overdue) / n) if n else 100,
+        "applied": sum(r["applied"] for r in rows), "patched_hosts": sum(1 for r in rows if r["applied"]),
+        "security_open": sum(r["security"] for r in rows), "reboot": sum(1 for r in rows if r["reboot"]),
+        "jobs_ok": sum(r["jobs_ok"] for r in rows), "jobs_failed": sum(r["jobs_failed"] for r in rows),
+        "vuln_hosts": sum(1 for r in rows if r["vulns"]),
+        "eol_hosts": sum(1 for r in rows if r["eol_left"] is not None and r["eol_left"] < 180),
+        "no_report": sum(1 for r in rows if r["status"] == "kein Bericht"),
+    }
+    return {"month": month, "label": label, "group": group or "", "rows": rows, "summary": summary,
+            "patch_days": patch_days, "created": datetime.fromtimestamp(at, tz).strftime("%d.%m.%Y %H:%M"),
+            "partial": end > at}
+
+
+def patch_csv(rep: dict, tz=None) -> bytes:
+    header = ["Host", "Betriebssystem", "Status", f"Pakete aktualisiert ({rep['label']})", "Letzte Aktualisierung",
+              "Offene Updates", "davon Sicherheit", "Älteste Sicherheitslücke offen (Tage)", "Neustart nötig",
+              "Bekannte Lücken", "Update-Jobs ok", "Update-Jobs fehlgeschlagen", "Support-Ende", "Updates gesperrt"]
+    return to_csv(header, [[r["hostname"], r["os"], r["status"], r["applied"], _dt(r["last_patch"], tz)[:10],
+                            r["updates"], r["security"], "" if r["oldest_days"] is None else r["oldest_days"],
+                            "ja" if r["reboot"] else "nein", r["vulns"], r["jobs_ok"], r["jobs_failed"], r["eol"],
+                            "ja" if r["locked"] else "nein"] for r in rep["rows"]])
+
+
+STATUS_COLOR = {"aktuell": "ok", "offen": "warn", "überfällig": "crit", "kein Bericht": "muted"}
+
+
+def patch_pdf(rep: dict, tz=None) -> bytes:
+    from .pdf import PDF
+    s = rep["summary"]
+    title = f"Patch-Bericht {rep['label']}" + (f" – Gruppe {rep['group']}" if rep["group"] else "")
+    doc = PDF(title=title, landscape=True, footer=f"syschecker · {title} · erstellt {rep['created']}")
+    doc.heading(title, 18)
+    doc.paragraph(f"Erstellt am {rep['created']}. Aktualisierungen und Jobs beziehen sich auf {rep['label']}"
+                  + (" (Monat läuft noch)" if rep["partial"] else "") + "; offene Updates, Neustarts, Lücken und "
+                  f"Support-Ende zeigen den Stand bei Erstellung. „Überfällig“ = Sicherheitsupdate seit mindestens "
+                  f"{rep['patch_days']} Tagen offen.", 8.5, (0.4, 0.4, 0.4))
+    doc.tiles([
+        (f"{s['compliance']} %", "ohne überfällige Sicherheitsupdates", "ok" if s["compliance"] >= 95 else "warn"
+         if s["compliance"] >= 80 else "crit"),
+        (str(s["hosts"]), "Hosts im Bericht", "text"),
+        (str(s["current"]), "ohne offene Sicherheitsupdates", "ok"),
+        (str(s["overdue"]), "mit überfälligen Sicherheitsupdates", "crit" if s["overdue"] else "ok"),
+        (str(s["applied"]), f"Pakete aktualisiert auf {s['patched_hosts']} Host(s)", "accent"),
+        (f"{s['jobs_ok']} / {s['jobs_failed']}", "Update-Jobs erfolgreich / fehlgeschlagen",
+         "crit" if s["jobs_failed"] else "text"),
+        (str(s["security_open"]), "offene Sicherheitsupdates gesamt", "warn" if s["security_open"] else "ok"),
+        (str(s["reboot"]), "Hosts warten auf Neustart", "warn" if s["reboot"] else "ok"),
+        (str(s["vuln_hosts"]), "Hosts mit bekannten Lücken", "crit" if s["vuln_hosts"] else "ok"),
+        (str(s["eol_hosts"]), "Betriebssystem bald/schon ohne Support", "warn" if s["eol_hosts"] else "ok"),
+        (str(s["no_report"]), "Hosts ohne Bericht", "muted"),
+    ])
+    doc.heading("Hosts", 12)
+    header = ["Host", "Betriebssystem", "Status", "aktualisiert", "zuletzt", "offen", "Sicherh.", "seit (T.)",
+              "Neustart", "Lücken", "Jobs ok/Fehler", "Support-Ende"]
+    rows, colors = [], []
+    for r in rep["rows"]:
+        eol_txt = ""
+        if r["eol"]:
+            eol_txt = datetime.strptime(r["eol"], "%Y-%m-%d").strftime("%m/%Y")
+            if r["eol_left"] is not None and r["eol_left"] < 0:
+                eol_txt += " (abgelaufen)"
+        rows.append([r["hostname"] + (" (gesperrt)" if r["locked"] else ""), r["os"], r["status"], r["applied"],
+                     _dt(r["last_patch"], tz)[:10], r["updates"], r["security"],
+                     "" if r["oldest_days"] is None else r["oldest_days"], "ja" if r["reboot"] else "",
+                     r["vulns"] or "", f"{r['jobs_ok']} / {r['jobs_failed']}", eol_txt])
+        eol_c = "crit" if r["eol_left"] is not None and r["eol_left"] < 0 else \
+            "warn" if r["eol_left"] is not None and r["eol_left"] < 180 else None
+        colors.append([None, None, STATUS_COLOR[r["status"]], None, None, None, "crit" if r["security"] else None,
+                       "crit" if r["status"] == "überfällig" else None, "warn" if r["reboot"] else None,
+                       "crit" if r["vulns"] else None, "crit" if r["jobs_failed"] else None, eol_c])
+    doc.table(header, rows, [16, 15, 8, 7, 8, 5, 6, 6, 6, 5, 8, 12], colors=colors,
+              align=["l", "l", "l", "r", "l", "r", "r", "r", "l", "r", "r", "l"])
+    if not rows:
+        doc.paragraph("Keine Hosts in dieser Auswahl.")
+    return doc.output()
+
+
+# --------------------------------------------------------------------------
+# Monatlicher Versand (Zeitplan-Aktion „patch_report“)
+# --------------------------------------------------------------------------
+
+def send_monthly(db: Database, sched: dict, hosts: list[dict], notifier, at: float, force: bool = False) -> str:
+    """Schickt den Bericht des Vormonats einmal pro Monat (Zeitplan z. B. Mo–Fr 07:00 -> erster Werktag).
+    Fehlgeschlagene Kanäle werden beim nächsten Lauf erneut versucht."""
+    from . import notify
+    from .scheduling import timezone
+    tz = timezone(db)
+    month = previous_month(at, tz)
+    key = f"patch_report_sent:{sched['id']}"
+    state = json.loads(db.get_setting(key) or "{}")
+    done = set(state.get("channels") or []) if state.get("month") == month and not force else set()
+    if state.get("month") == month and state.get("complete") and not force:
+        return f"Bericht {month} wurde bereits versendet"
+    cfg = notify.load_config(db)
+    channels = [c for c in ("email", "slack") if cfg[c]["enabled"]]
+    if not channels or notifier is None:
+        return "nicht versendet – E-Mail/Slack unter Verwaltung → Benachrichtigungen einrichten"
+    group = sched.get("group_name") if sched.get("target") == "group" else ""
+    rep = patch_report(db, month, tz, hosts=hosts, group=group, at=at)
+    s = rep["summary"]
+    title = f"[syschecker] Patch-Bericht {rep['label']}" + (f" ({group})" if group else "")
+    text = (f"{s['hosts']} Hosts, {s['compliance']} % ohne überfällige Sicherheitsupdates, "
+            f"{s['overdue']} überfällig, {s['applied']} Pakete auf {s['patched_hosts']} Hosts aktualisiert, "
+            f"Update-Jobs {s['jobs_ok']} ok / {s['jobs_failed']} fehlgeschlagen, {s['reboot']} warten auf Neustart.")
+    url = (cfg.get("public_url") or "").rstrip("/")
+    link = f"{url}/reports/patch?month={month}" + (f"&group={group}" if group else "") if url else ""
+    errors = []
+    for ch in channels:
+        if ch in done:
+            continue
+        try:
+            if ch == "email":
+                body = text + "\n\nDetails im angehängten PDF." + (f"\n{link}" if link else "")
+                notifier.email_transport(cfg["email"], notifier._recipients(cfg), title, body,
+                                         attachments=[(f"patch-bericht-{month}.pdf", patch_pdf(rep, tz),
+                                                       "application/pdf")])
+            else:
+                notifier.slack_transport(cfg["slack"]["webhook_url"], f"*{title}*\n{text}" + (f"\n{link}" if link else ""))
+            done.add(ch)
+        except Exception as e:  # noqa: BLE001 - nächster Lauf versucht es erneut
+            errors.append(f"{'E-Mail' if ch == 'email' else 'Slack'}: {e}")
+    complete = all(c in done for c in channels)
+    db.set_setting(key, json.dumps({"month": month, "channels": sorted(done), "complete": complete}))
+    if errors:
+        return f"Bericht {month} teilweise fehlgeschlagen ({'; '.join(errors)[:300]}) – nächster Lauf versucht es erneut"
+    return f"Bericht {rep['label']} versendet ({', '.join('E-Mail mit PDF' if c == 'email' else 'Slack' for c in channels)})"

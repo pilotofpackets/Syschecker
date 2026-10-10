@@ -82,7 +82,7 @@ def schedule_action(sid: int, action: str, request: Request, user: str = Depends
         db.execute("UPDATE schedules SET enabled = 1 - enabled WHERE id = ?", (sid,))
         msg = "Zeitplan " + ("pausiert" if s["enabled"] else "aktiviert")
     elif action == "run":
-        scheduling.run_schedule(db, s, settings, notifier=request.app.state.notifier)
+        scheduling.run_schedule(db, s, settings, notifier=request.app.state.notifier, force=True)
         msg = f"„{s['name']}“ ausgeführt: " + db.one("SELECT last_result FROM schedules WHERE id = ?", (sid,))["last_result"]
     elif action == "delete":
         db.execute("DELETE FROM schedules WHERE id = ?", (sid,))

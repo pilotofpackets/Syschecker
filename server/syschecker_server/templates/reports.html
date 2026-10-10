@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Berichte & Export{% endblock %}
+{% block content %}
+<h1>Berichte &amp; Export</h1>
+
+<div class="panel">
+  <h2 style="margin-top:0">Patch-Bericht</h2>
+  <p class="muted">Was wurde im Monat aktualisiert, wo sind Sicherheitsupdates überfällig, welche Hosts warten auf einen Neustart, welche Betriebssysteme laufen aus.
+  Als Nachweis z. B. für Audits oder die Geschäftsführung.</p>
+  <form method="get" action="/reports/patch">
+    <div class="fields">
+      <label class="field">Monat<select name="month">{% for m in months %}<option value="{{ m }}" {{ 'selected' if m == default_month }}>{{ m }}{{ ' (läuft)' if loop.first }}</option>{% endfor %}</select></label>
+      <label class="field">Hosts<select name="group"><option value="">alle Hosts</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button type="submit" name="format" value="html">Anzeigen</button>
+      <button type="submit" name="format" value="pdf" class="secondary">PDF</button>
+      <button type="submit" name="format" value="csv" class="secondary">CSV</button>
+    </div>
+  </form>
+  <p class="muted" style="font-size:12px;margin-bottom:0">Monatlich per E-Mail (PDF im Anhang): unter <a href="/schedules">Zeitpläne</a> die Aktion „Patch-Bericht des Vormonats“ anlegen, z. B. Mo–Fr 07:00 – er geht dann am ersten Werktag raus.
+  {% if schedules %}Eingerichtet: {% for s in schedules %}<strong>{{ s.name }}</strong>{% if s.last_result %} <span class="muted">({{ s.last_result }})</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %}{% else %}Noch kein Zeitplan eingerichtet.{% endif %}</p>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">CSV-Export</h2>
+  <p class="muted">Semikolon-getrennt, UTF-8 – öffnet sich direkt in Excel oder LibreOffice.</p>
+  <form method="get" id="csvform">
+    <label class="field" style="max-width:320px">Hosts<select name="group"><option value="">alle Hosts</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      {% for k, v in kinds.items() %}<button type="submit" class="secondary" formaction="/export/{{ k }}.csv">{{ v }}</button>{% endfor %}
+    </div>
+  </form>
+</div>
+{% endblock %}
