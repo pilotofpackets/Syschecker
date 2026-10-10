@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Teams{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Teams &amp; Verantwortliche</h1>
+  {% if can('admin') and not editing %}<a class="btn" href="/teams?edit=new">+ Neues Team</a>{% endif %}
+</div>
+<p class="muted">Ein Team bekommt die Meldungen „seiner“ Hosts – per E-Mail an die eingetragenen Adressen und/oder in einen eigenen Slack-Kanal.
+Zuordnung direkt am Host (Übersicht → Verantwortlich) oder für alle Hosts einer Gruppe (<a href="/groups">Hosts → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings">Benachrichtigungen</a> ein.</p>
+
+{% if editing and can('admin') %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ 'Team „' ~ team.name ~ '“ bearbeiten' if team else 'Neues Team' }}</h2>
+  <form method="post" action="/teams">
+    <input type="hidden" name="id" value="{{ team.id if team else '' }}">
+    <div class="fields">
+      <label class="field">Name<input name="name" value="{{ team.name if team else '' }}" required placeholder="Netzwerk"></label>
+      <label class="field">E-Mail-Adressen (Komma oder Zeile)<textarea name="emails" rows="2">{{ (team.emails if team else '')|replace(',', '\n') }}</textarea></label>
+      <label class="field">Eigener Slack-Webhook (optional){% if team and team.slack_webhook %} <span class="badge ok">gesetzt</span>{% endif %}<input name="slack_webhook" value="{{ team.slack_webhook if team else '' }}" placeholder="https://hooks.slack.com/services/…"></label>
+      <label class="field">Beschreibung<input name="description" value="{{ team.description if team else '' }}"></label>
+    </div>
+    <button type="submit" style="margin-top:10px">Speichern</button> <a href="/teams" class="muted">abbrechen</a>
+  </form>
+</div>
+{% endif %}
+
+{% for t in teams_ %}
+<div class="panel">
+  <div class="toolbar" style="margin:0">
+    <h2 style="margin:0">{{ t.name }} <span class="badge">{{ t.members|length }} Host(s)</span></h2>
+    {% if can('admin') %}<div><a class="btn secondary small" href="/teams?edit={{ t.id }}">bearbeiten</a>
+      <form class="inline" method="post" action="/teams/{{ t.id }}/delete" data-confirm="Team {{ t.name }} löschen? Die Zuordnungen werden entfernt."><button class="small danger" type="submit">löschen</button></form></div>{% endif %}
+  </div>
+  {% if t.description %}<p class="muted" style="margin:6px 0">{{ t.description }}</p>{% endif %}
+  <p style="font-size:13px;margin:6px 0">Meldungen an: {{ t.email_list|join(', ') or '–' }}{% if t.slack_webhook %} · eigener Slack-Kanal{% endif %}</p>
+  <div>{% for h in t.members %}<a class="badge" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a> {% else %}<span class="muted">keine Hosts</span>{% endfor %}</div>
+</div>
+{% else %}<div class="panel muted">Noch keine Teams.</div>{% endfor %}
+
+{% if teams_ %}
+<div class="panel">
+  <h2 style="margin-top:0">Hosts ohne Team ({{ without|length }})</h2>
+  <div>{% for h in without %}<a class="badge" href="/hosts/{{ h.id }}">{{ h.hostname }}</a> {% else %}<span class="muted">keine</span>{% endfor %}</div>
+</div>
+{% endif %}
+{% endblock %}

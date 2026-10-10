@@ -32,7 +32,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Benutzer & Rollen**: Betrachter, Operator, Admin, mit Audit-Log; **Rechte pro Hostgruppe**; Anmeldung über **LDAP/Active Directory oder SSO (OpenID Connect)**, siehe [docs/anmeldung.md](docs/anmeldung.md)
 - **Berichte & Export**: CSV (Hosts, Updates, Pakete, Lücken, Zustand) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
 - **Backup** der Datenbank, täglich, mit Kopie an einen zweiten Ort (Verzeichnis/NFS, SFTP, SMB, S3)
-- **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen …
+- **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen … – gezielt an das **verantwortliche Team** des Hosts (Teams mit eigenen Adressen/Slack-Kanal, Ansprechpartner und Standort je Host)
 - **Schnittstellen**: REST-API (`/api/docs`) und Prometheus-Metriken (`/api/v1/metrics`)
 
 | Distribution | Monitoring | Zero-Touch (ISO/PXE) | cloud-init (VM) |
@@ -196,7 +196,9 @@ syschecker-server reset-password admin        # Docker: docker compose exec sysc
 
 ## Benachrichtigungen
 
-Unter **Benachrichtigungen** (nur Admins) richtest du SMTP und/oder einen Slack-Incoming-Webhook ein und legst fest, welche Ereignisse gemeldet werden. Ereignisse, die kurz nacheinander auftreten, werden zu einer Nachricht gebündelt (Durchlauf etwa alle 10 s). Fehlgeschlagene Zustellungen werden pro Kanal bis zu insgesamt 5-mal versucht und im Versandprotokoll angezeigt.
+Unter **Benachrichtigungen** (nur Admins) richtest du SMTP und/oder einen Slack-Incoming-Webhook ein und legst fest, welche Ereignisse gemeldet werden.
+
+**Teams & Verantwortliche** (*Hosts → Teams*): Ein Team hat E-Mail-Adressen und optional einen eigenen Slack-Webhook. Zugeordnet wird direkt am Host (Übersicht → *Verantwortlich*, dort auch Ansprechpartner, Standort und Notiz) oder für alle Hosts einer Gruppe (z. B. Gruppe „Reverse-Proxys“ → Team Netzwerk; die direkte Zuordnung gewinnt). Meldungen zu einem Host gehen dann **zusätzlich** an sein Team – oder, umstellbar unter Benachrichtigungen, **nur** an das Team (Hosts ohne Team weiterhin an alle). Fällt ein Ziel aus, wird nur dieses erneut versucht. Team, Ansprechpartner und Standort stehen auch im Host-Export und sind per API setzbar (`PATCH /api/v1/hosts/{id}` mit `team`, `contact`, `location`, `notes`). Ereignisse, die kurz nacheinander auftreten, werden zu einer Nachricht gebündelt (Durchlauf etwa alle 10 s). Fehlgeschlagene Zustellungen werden pro Kanal bis zu insgesamt 5-mal versucht und im Versandprotokoll angezeigt.
 
 ## Jobs
 

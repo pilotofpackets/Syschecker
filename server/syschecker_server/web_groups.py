@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import groups
+from . import groups, teams
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -26,7 +26,8 @@ def groups_page(request: Request, edit: str = "", user: str = Depends(require_we
     tags = sorted({t.strip() for h in db.list_hosts() for t in (h["tags"] or "").split(",") if t.strip()})
     return render(request, "groups.html", groups_=overview, group=group, editing=bool(edit),
                   categories=categories, profiles=db.list_profiles(), tags=tags, LABELS=groups.LABELS,
-                  all_hosts=sorted(db.list_hosts(), key=lambda h: (h["hostname"] or "").lower()))
+                  all_hosts=sorted(db.list_hosts(), key=lambda h: (h["hostname"] or "").lower()),
+                  all_teams=teams.list_teams(db))
 
 
 @router.post("/groups")

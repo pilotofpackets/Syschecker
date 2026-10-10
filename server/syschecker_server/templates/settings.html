@@ -28,6 +28,9 @@
     <p><label class="field">Incoming-Webhook-URL {% if cfg.slack.webhook_url %}<span class="badge ok">gesetzt</span>{% endif %}
       <input name="slack_webhook" placeholder="{{ 'leer = unverändert' if cfg.slack.webhook_url else 'https://hooks.slack.com/services/…' }}" autocomplete="off"></label></p>
     <p class="muted">In Slack: <em>Apps → Incoming Webhooks → Add to Slack</em>, Kanal wählen, URL hier eintragen.</p>
+    <h2>Meldungen zu Hosts mit Team</h2>
+    <p><select name="route_mode">{% for k, v in route_modes.items() %}<option value="{{ k }}" {{ 'selected' if cfg.route_mode == k }}>{{ v }}</option>{% endfor %}</select></p>
+    <p class="muted" style="font-size:12px">Teams mit E-Mail-Adressen und eigenem Slack-Webhook unter <a href="/teams">Hosts → Teams</a>; zugeordnet direkt am Host oder über eine Gruppe.</p>
     <h2>Ereignisse</h2>
     {% for key, (label, default) in events.items() %}
     <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="event_{{ key }}" value="1" {{ 'checked' if cfg.events.get(key) }}> {{ label }}</label></div>

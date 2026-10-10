@@ -428,6 +428,10 @@ def get_host_events(host_id: str, limit: int = 500, db: Database = Depends(get_d
 class HostPatch(BaseModel):
     profile: str | None = None
     tags: str | None = None
+    team: str | None = None         # Name oder ID, "" = keins
+    contact: str | None = None
+    location: str | None = None
+    notes: str | None = None
 
 
 @router.patch("/hosts/{host_id}", tags=["admin"])
@@ -438,6 +442,16 @@ def patch_host(host_id: str, patch: HostPatch, user: str = Depends(api_role("ope
     if patch.profile and not db.get_profile(patch.profile):
         raise HTTPException(status_code=400, detail="Profil existiert nicht")
     db.update_host_meta(host_id, profile=patch.profile, tags=patch.tags)
+    if patch.team is not None:
+        from .teams import get_team
+        t = get_team(db, patch.team) if patch.team else None
+        if patch.team and not t:
+            raise HTTPException(status_code=400, detail="Team existiert nicht")
+        db.execute("UPDATE hosts SET team_id = ? WHERE id = ?", (t["id"] if t else None, host_id))
+    for field, limit in (("contact", 200), ("location", 200), ("notes", 2000)):
+        value = getattr(patch, field)
+        if value is not None:
+            db.execute(f"UPDATE hosts SET {field} = ? WHERE id = ?", (value.strip()[:limit], host_id))
     return {"ok": True}
 
 

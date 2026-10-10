@@ -62,8 +62,11 @@ def dataset(db: Database, kind: str, group: str | None = None, tz=None) -> tuple
     if kind == "hosts":
         header = ["Host", "FQDN", "IP", "Betriebssystem", "Kernel", "Profil", "Tags", "Agent", "Pakete", "Updates",
                   "Sicherheitsupdates", "Neustart nötig", "Sicherheitslücken", "Zustand kritisch", "Zustand Warnung",
-                  "Support-Ende", "Updates gesperrt", "Grundschutz (Punkte)", "Zuletzt gesehen"]
+                  "Support-Ende", "Updates gesperrt", "Grundschutz (Punkte)", "Team", "Ansprechpartner", "Standort",
+                  "Zuletzt gesehen"]
         rows = []
+        from .teams import team_map
+        tmap = team_map(db)
         for h in hosts:
             found = eol.eol_for(db, h["os_id"], h["os_version"]) if h.get("os_id") else None
             rows.append([h["hostname"], h["fqdn"] or "", h["primary_ip"] or "", h["os_pretty"] or "", h["kernel"] or "",
@@ -71,7 +74,9 @@ def dataset(db: Database, kind: str, group: str | None = None, tz=None) -> tuple
                          h["update_count"], h["security_count"], "ja" if h["reboot_required"] else "nein",
                          h["vuln_count"] or 0, h["health_crit"] or 0, h["health_warn"] or 0,
                          found[0] if found else "", "ja" if h["update_lock"] else "nein",
-                         "" if h.get("baseline_score") is None else h["baseline_score"], _dt(h["last_seen"], tz)])
+                         "" if h.get("baseline_score") is None else h["baseline_score"],
+                         (tmap.get(h["id"]) or {}).get("name", ""), h.get("contact") or "", h.get("location") or "",
+                         _dt(h["last_seen"], tz)])
         return header, rows
     if kind == "updates":
         header = ["Host", "Paket", "Architektur", "Installiert", "Neu", "Quelle", "Sicherheit", "Offen seit"]

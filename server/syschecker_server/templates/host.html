@@ -116,6 +116,24 @@
   </div>
   {% endif %}
 
+  <div class="panel">
+    <h2 style="margin-top:0">Verantwortlich</h2>
+    {% if can('operator') %}
+    <form method="post" action="/hosts/{{ host.id }}/owner">
+      <div class="fields">
+        <label class="field">Team{% if owner_team and owner_team.via != 'direkt' %} <span class="muted" style="font-size:11px">(jetzt: {{ owner_team.name }} über {{ owner_team.via }})</span>{% endif %}<select name="team"><option value="">{{ '– (über Gruppe)' if owner_team and owner_team.via != 'direkt' else '–' }}</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if host.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
+        <label class="field">Ansprechpartner<input name="contact" value="{{ host.contact or '' }}" placeholder="Max Muster, Tel. 123"></label>
+        <label class="field">Standort<input name="location" value="{{ host.location or '' }}" placeholder="RZ1, Rack 4, HE 12"></label>
+        <label class="field">Notiz<input name="notes" value="{{ host.notes or '' }}"></label>
+      </div>
+      <button type="submit" class="secondary" style="margin-top:8px">Speichern</button>
+      {% if not all_teams %}<span class="muted" style="font-size:12px">Teams anlegen: <a href="/teams">Hosts → Teams</a></span>{% endif %}
+    </form>
+    {% else %}
+    <dl class="facts"><dt>Team</dt><dd>{{ owner_team.name ~ ' (' ~ owner_team.via ~ ')' if owner_team else '–' }}</dd><dt>Ansprechpartner</dt><dd>{{ host.contact or '–' }}</dd>
+      <dt>Standort</dt><dd>{{ host.location or '–' }}</dd><dt>Notiz</dt><dd>{{ host.notes or '–' }}</dd></dl>
+    {% endif %}
+  </div>
   {% if baseline_result %}{% include "_baseline_panel.html" %}{% endif %}
 {% elif tab == 'health' %}
   {% include "_host_health.html" %}

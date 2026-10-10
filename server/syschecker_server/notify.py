@@ -73,6 +73,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "slack": {"enabled": False, "webhook_url": ""},
     "events": {k: v[1] for k, v in EVENTS.items()},
     "public_url": "",
+    "route_mode": "both",          # both | team (siehe teams.py)
 }
 
 
@@ -163,7 +164,8 @@ class Notifier:
         from .maintenance import active_id
         if host and active_id(self.db, host.get("id")):
             return False                                     # Host im Wartungsmodus
-        if not (cfg["email"]["enabled"] or cfg["slack"]["enabled"]):
+        if not (cfg["email"]["enabled"] or cfg["slack"]["enabled"]) and \
+                not (host and self.db.one("SELECT 1 FROM teams WHERE slack_webhook != '' LIMIT 1")):
             return False
         self.db.execute(
             "INSERT INTO notifications(ts, kind, severity, host_id, hostname, title, body, status, attempts) "
@@ -253,47 +255,76 @@ class Notifier:
                 lines.append(f"    {public_url}/hosts/{i['host_id']}")
         return f"[syschecker] {subject}", "\n".join(lines)
 
+    def _targets(self, cfg: dict, item: dict, team: dict | None) -> list[tuple[str, str, object]]:
+        """Ziele einer Meldung: (Schlüssel, Art, Empfänger/Webhook). Team-Ziele bei Hostmeldungen mit Team."""
+        out = []
+        team_targets = []
+        if team:
+            emails = [e for e in (team.get("emails") or "").split(",") if e]
+            if emails and cfg["email"]["enabled"]:
+                team_targets.append((f"team:{team['id']}:email", "email", emails))
+            if team.get("slack_webhook"):
+                team_targets.append((f"team:{team['id']}:slack", "slack", team["slack_webhook"]))
+        only_team = cfg.get("route_mode") == "team" and team_targets
+        if not only_team:
+            if cfg["email"]["enabled"]:
+                out.append(("email", "email", None))
+            if cfg["slack"]["enabled"]:
+                out.append(("slack", "slack", cfg["slack"]["webhook_url"]))
+        return out + team_targets
+
     def deliver_pending(self) -> int:
-        """Verschickt alle offenen Benachrichtigungen gebündelt. Liefert die Anzahl versendeter Einträge."""
+        """Verschickt alle offenen Benachrichtigungen gebündelt (je Ziel eine Nachricht). Liefert die Anzahl
+        vollständig zugestellter Einträge."""
         with self.lock:
             items = self.db.query("SELECT * FROM notifications WHERE status = 'pending' ORDER BY id LIMIT ?",
                                   (BATCH,))
             if not items:
                 return 0
             cfg = load_config(self.db)
-            channels = [c for c in ("email", "slack") if cfg[c]["enabled"]]
-            errors = []
+            from .teams import team_map
+            tmap = team_map(self.db) if any(i.get("host_id") for i in items) else {}
+            targets = {i["id"]: self._targets(cfg, i, tmap.get(i.get("host_id"))) for i in items}
             done: dict[int, set] = {i["id"]: set(filter(None, (i.get("done_channels") or "").split(",")))
                                     for i in items}
-            for channel in channels:
-                todo = [i for i in items if channel not in done[i["id"]]]
+            errors = []
+            keys: dict[str, tuple[str, object]] = {}
+            for tlist in targets.values():
+                for key, kind, dest in tlist:
+                    keys[key] = (kind, dest)
+            for key, (kind, dest) in keys.items():
+                todo = [i for i in items if key not in done[i["id"]] and any(t[0] == key for t in targets[i["id"]])]
                 if not todo:
                     continue
                 subject, body = self.format(todo, cfg.get("public_url") or "")
                 try:
-                    if channel == "email":
-                        self.email_transport(cfg["email"], self._recipients(cfg), subject, body)
+                    if kind == "email":
+                        self.email_transport(cfg["email"], dest if dest is not None else self._recipients(cfg),
+                                             subject, body)
                     else:
-                        self.slack_transport(cfg["slack"]["webhook_url"], f"*{subject}*\n{body}")
+                        self.slack_transport(dest, f"*{subject}*\n{body}")
                     for i in todo:
-                        done[i["id"]].add(channel)
+                        done[i["id"]].add(key)
                 except Exception as e:  # noqa: BLE001 - Fehler werden protokolliert und erneut versucht
-                    errors.append(f"{'E-Mail' if channel == 'email' else 'Slack'}: {e}")
+                    label = ("E-Mail" if kind == "email" else "Slack") + (" (Team)" if key.startswith("team:") else "")
+                    errors.append(f"{label}: {e}")
             error = "; ".join(errors)[:1000]
             sent = 0
             for i in items:
-                complete = all(c in done[i["id"]] for c in channels)
+                need = [t[0] for t in targets[i["id"]]]
+                complete = all(k in done[i["id"]] for k in need)
                 if complete:
                     sent += 1
                     self.db.execute("UPDATE notifications SET status = ?, sent_at = ?, last_error = ?, "
                                     "attempts = attempts + 1, done_channels = ? WHERE id = ?",
-                                    ("sent" if channels else "skipped", now(), error, ",".join(sorted(done[i["id"]])),
+                                    ("sent" if need else "skipped", now(), error, ",".join(sorted(done[i["id"]])),
                                      i["id"]))
                 else:
-                    # nur der fehlgeschlagene Kanal wird erneut versucht – der erfolgreiche verschickt nicht doppelt
+                    # nur fehlgeschlagene Ziele werden erneut versucht – erfolgreiche verschicken nicht doppelt
                     self.db.execute("UPDATE notifications SET attempts = attempts + 1, last_error = ?, "
                                     "done_channels = ?, status = CASE WHEN attempts + 1 >= ? THEN 'failed' "
-                                    "ELSE 'pending' END WHERE id = ?", (error, ",".join(sorted(done[i["id"]])), MAX_ATTEMPTS, i["id"]))
+                                    "ELSE 'pending' END WHERE id = ?",
+                                    (error, ",".join(sorted(done[i["id"]])), MAX_ATTEMPTS, i["id"]))
             if errors:
                 log.warning("Benachrichtigung teilweise fehlgeschlagen: %s", error)
             return sent

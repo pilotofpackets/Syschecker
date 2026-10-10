@@ -65,7 +65,7 @@
     <tbody>
     {% for h in hosts %}
       <tr>
-        <td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a>{% if (h.maintenance_until or 0) > now_ts %} <span class="badge" title="Wartung bis {{ h.maintenance_until|dt }}: {{ h.maintenance_reason or '' }}">Wartung</span>{% endif %}<br><span class="muted mono">{{ h.primary_ip or '' }}</span>
+        <td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a>{% if (h.maintenance_until or 0) > now_ts %} <span class="badge" title="Wartung bis {{ h.maintenance_until|dt }}: {{ h.maintenance_reason or '' }}">Wartung</span>{% endif %}<br><span class="muted mono">{{ h.primary_ip or '' }}</span>{% if h.location %} <span class="muted" style="font-size:11px">· {{ h.location }}</span>{% endif %}
           {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</td>
         <td>{{ m.status(h) }}{% for r in h.offline_reasons %}<div class="muted" style="font-size:12px">{{ r }}</div>{% endfor %}</td>
         <td>{{ m.ping(h) }}</td>

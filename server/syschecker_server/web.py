@@ -410,6 +410,10 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["health_issues"] = health.host_issues(db, host_id, include_ignored=True)
         ctx["health_cfg"] = health.config(db)
         ctx["now_ts"] = int(time.time())
+    if tab == "overview":
+        from . import teams
+        ctx["all_teams"] = teams.list_teams(db)
+        ctx["owner_team"] = teams.team_for_host(db, host_id)
     if tab == "overview" and host.get("last_report"):
         from . import baseline
         ctx["baseline_result"] = baseline.evaluate(db, host)
@@ -1107,7 +1111,8 @@ def account_update(request: Request, current_password: str = Form(...), new_pass
 @router.get("/settings", response_class=HTMLResponse)
 def notify_settings(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     cfg = notify.load_config(db)
-    return render(request, "settings.html", cfg=cfg, events=notify.EVENTS,
+    from .teams import ROUTE_MODES
+    return render(request, "settings.html", cfg=cfg, events=notify.EVENTS, route_modes=ROUTE_MODES,
                   log=db.query("SELECT * FROM notifications ORDER BY id DESC LIMIT 100"))
 
 
@@ -1143,6 +1148,8 @@ async def notify_settings_save(request: Request, user: str = Depends(web_role("a
         slack["webhook_url"] = webhook
     cfg["events"] = {k: form.get(f"event_{k}") == "1" for k in notify.EVENTS}
     cfg["public_url"] = base_url(request)
+    from .teams import ROUTE_MODES
+    cfg["route_mode"] = form.get("route_mode") if form.get("route_mode") in ROUTE_MODES else "both"
     notify.save_config(db, cfg)
     db.audit(user, "settings.notify", f"E-Mail {'an' if email['enabled'] else 'aus'}, "
                                       f"Slack {'an' if slack['enabled'] else 'aus'}")

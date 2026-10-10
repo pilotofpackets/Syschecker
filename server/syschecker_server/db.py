@@ -433,6 +433,16 @@ CREATE TABLE IF NOT EXISTS file_changes (
 CREATE INDEX IF NOT EXISTS idx_file_changes_host ON file_changes(host_id, ts);
 CREATE INDEX IF NOT EXISTS idx_file_changes_ts ON file_changes(ts);
 
+-- Teams: Verantwortliche und Empfänger für Meldungen (siehe teams.py)
+CREATE TABLE IF NOT EXISTS teams (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL UNIQUE,
+    emails        TEXT NOT NULL DEFAULT '',
+    slack_webhook TEXT NOT NULL DEFAULT '',
+    description   TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL
+);
+
 -- Sicherheits-Grundcheck (siehe baseline.py)
 CREATE TABLE IF NOT EXISTS host_baseline (
     host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
@@ -782,6 +792,11 @@ class Database:
         ("hosts", "maintenance_reason", "TEXT"),
         ("hosts", "maintenance_by", "TEXT"),
         ("hosts", "baseline_score", "INTEGER"),                   # Sicherheits-Grundcheck 0–100
+        ("hosts", "team_id", "INTEGER"),                          # verantwortliches Team (direkt)
+        ("hosts", "contact", "TEXT NOT NULL DEFAULT ''"),         # Ansprechpartner
+        ("hosts", "location", "TEXT NOT NULL DEFAULT ''"),        # Standort (Rechenzentrum, Rack, Raum …)
+        ("hosts", "notes", "TEXT NOT NULL DEFAULT ''"),
+        ("host_groups", "team_id", "INTEGER"),                    # Team für alle Hosts der Gruppe
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]
@@ -922,7 +937,7 @@ class Database:
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
                           "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
                           "health_crit, health_warn, update_lock, update_lock_reason, autoupdate_tool, autoupdate_enabled, "
-                          "maintenance_until, maintenance_reason, baseline_score, "
+                          "maintenance_until, maintenance_reason, baseline_score, team_id, contact, location, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
