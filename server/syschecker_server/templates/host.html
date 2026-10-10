@@ -84,6 +84,7 @@
       <label>Tags (kommagetrennt)<input name="tags" value="{{ host.tags }}"></label>
       <button type="submit">Speichern</button>
     </form>
+    <p class="muted" style="font-size:13px">Gruppen: {% for g in host_groups %}<a class="badge" href="/groups">{{ g }}</a> {% else %}keine{% endfor %}</p>
     {% if can('admin') %}<form method="post" action="/hosts/{{ host.id }}/delete" data-confirm="Host aus syschecker entfernen? (Der Agent registriert sich bei laufender Maschine neu.)">
       <button class="danger small" type="submit">Host entfernen</button>
     </form>{% endif %}

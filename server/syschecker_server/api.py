@@ -112,6 +112,13 @@ def select_hosts(db: Database, target: str, profile: str | None = None, release:
         return [h for h in hosts if h["reboot_required"]]
     if target == "profile":
         return [h for h in hosts if profile and h["profile"] == profile]
+    if target == "group":
+        from . import groups
+        g = groups.get_group(db, profile or "")
+        if not g:
+            raise ValueError(f"Gruppe {profile} existiert nicht")
+        ids = {h["id"] for h in groups.members(db, g)}
+        return [h for h in hosts if h["id"] in ids]
     raise ValueError(f"Unbekannte Auswahl: {target}")
 
 
@@ -342,6 +349,14 @@ def agent_job_result(job_id: int, result: JobResult, request: Request, host: dic
 admin = [Depends(require_admin)]           # Lesen: ab Rolle viewer
 operator = [Depends(api_role("operator"))]  # Jobs auslösen, Hosts zuordnen
 admin_only = [Depends(api_role("admin"))]   # Profile, Hosts löschen
+
+
+@router.get("/groups", tags=["admin"], dependencies=admin)
+def list_host_groups(db: Database = Depends(get_db)):
+    from . import groups
+    return [{"name": g["name"], "description": g["description"], "rules": g["rules"],
+             "hosts": [{"id": h["id"], "hostname": h["hostname"]} for h in g["members"]]}
+            for g in groups.overview(db)]
 
 
 @router.get("/hosts", tags=["admin"], dependencies=admin)

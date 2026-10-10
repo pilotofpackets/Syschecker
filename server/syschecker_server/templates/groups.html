@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Gruppen{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Hostgruppen</h1>
+  {% if can('admin') and not editing %}<a class="btn" href="/groups?edit=new">+ Neue Gruppe</a>{% endif %}
+</div>
+<p class="muted">Gruppen fassen Hosts nach Regeln zusammen – z. B. alle Reverse-Proxys (Paket <code>haproxy</code> oder Tag <code>proxy</code>).
+Sie werden für <a href="/schedules">Update-Wellen</a> und für Rechte pro Gruppe (Benutzer) verwendet. Ein Host gehört dazu, wenn er <strong>eine</strong> der Regeln erfüllt;
+„nur mit Tag“ schränkt zusätzlich ein. Die Mitglieder werden laufend neu bestimmt.</p>
+
+{% if editing and can('admin') %}
+{% set r = group.rules if group else {} %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ 'Gruppe „' ~ group.name ~ '“ bearbeiten' if group else 'Neue Gruppe' }}</h2>
+  <form method="post" action="/groups">
+    <input type="hidden" name="id" value="{{ group.id if group else '' }}">
+    <div class="fields">
+      <label class="field">Name<input name="name" value="{{ group.name if group else '' }}" required placeholder="Reverse-Proxys"></label>
+      <label class="field">Beschreibung<input name="description" value="{{ group.description if group else '' }}"></label>
+    </div>
+    <div class="fields" style="margin-top:10px">
+      <label class="field">Tags (eine pro Zeile){% if tags %} <span class="muted" style="font-size:11px">vorhanden: {{ tags|join(', ') }}</span>{% endif %}<textarea name="tags" rows="3">{{ (r.tags or [])|join('\n') }}</textarea></label>
+      <label class="field">Pakete / Dienste (Muster, z. B. haproxy, nginx*)<textarea name="packages" rows="3">{{ (r.packages or [])|join('\n') }}</textarea></label>
+      <label class="field">Hostnamen-Muster (z. B. rp-*)<textarea name="hostnames" rows="3">{{ (r.hostnames or [])|join('\n') }}</textarea></label>
+      <label class="field">Software-Kategorien<select name="categories" multiple size="4">{% for c in categories %}<option {{ 'selected' if c in (r.categories or []) }}>{{ c }}</option>{% endfor %}</select></label>
+      <label class="field">Profile<select name="profiles" multiple size="4">{% for p in profiles %}<option {{ 'selected' if p.name in (r.profiles or []) }}>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Betriebssystem (z. B. ubuntu oder debian 12)<textarea name="os" rows="2">{{ (r.os or [])|join('\n') }}</textarea></label>
+      <label class="field">Feste Hosts (Hostname)<textarea name="hosts" rows="2">{{ (r.hosts or [])|join('\n') }}</textarea></label>
+      <label class="field">Nur mit Tag (zusätzliche Bedingung)<textarea name="only_tags" rows="2">{{ (r.only_tags or [])|join('\n') }}</textarea></label>
+      <label class="field">Ausgenommen (Hostname)<textarea name="exclude_hosts" rows="2">{{ (r.exclude_hosts or [])|join('\n') }}</textarea></label>
+    </div>
+    <p class="muted" style="font-size:12px">Mehrfachauswahl mit Strg/Cmd. Pakete werden in der Paketliste und unter den laufenden systemd-Diensten gesucht.</p>
+    <div style="display:flex;gap:8px"><button type="submit">Speichern</button><a class="btn secondary" href="/groups">Abbrechen</a></div>
+  </form>
+</div>
+{% endif %}
+
+{% for g in groups_ %}
+<div class="panel">
+  <div class="toolbar" style="margin:0">
+    <h2 style="margin:0">{{ g.name }} <span class="badge">{{ g.members|length }} Host(s)</span></h2>
+    {% if can('admin') %}<div><a class="btn secondary small" href="/groups?edit={{ g.id }}">bearbeiten</a>
+      <form class="inline" method="post" action="/groups/{{ g.id }}/delete" data-confirm="Gruppe {{ g.name }} löschen?"><button class="small danger" type="submit">löschen</button></form></div>{% endif %}
+  </div>
+  {% if g.description %}<p class="muted" style="margin:6px 0">{{ g.description }}</p>{% endif %}
+  <p style="font-size:13px;margin:6px 0">{% for k, v in g.rules.items() if v %}<span class="muted">{{ LABELS[k] }}:</span> {{ v|join(', ') }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+  <div>{% for h in g.members %}<a class="badge" href="/hosts/{{ h.id }}">{{ h.hostname }}</a> {% else %}<span class="muted">keine Hosts</span>{% endfor %}</div>
+</div>
+{% else %}
+{% if not editing %}<div class="panel"><p class="muted">Noch keine Gruppen.</p></div>{% endif %}
+{% endfor %}
+{% endblock %}

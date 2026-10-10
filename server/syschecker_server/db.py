@@ -369,6 +369,15 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     last_ip     TEXT
 );
 
+-- Hostgruppen (Regeln, siehe groups.py)
+CREATE TABLE IF NOT EXISTS host_groups (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    rules_json  TEXT NOT NULL DEFAULT '{}',
+    created_at  INTEGER NOT NULL
+);
+
 -- Anmeldeschutz pro Adresse und bekannte Adressen je Benutzer (Kontosperre gilt dort nicht)
 CREATE TABLE IF NOT EXISTS login_ip_failures (
     ip           TEXT PRIMARY KEY,
@@ -665,6 +674,8 @@ class Database:
         ("jobs", "pre_snapshot_at", "INTEGER"),
         ("proxmox_vms", "smbios_uuid", "TEXT NOT NULL DEFAULT ''"),
         ("notifications", "done_channels", "TEXT NOT NULL DEFAULT ''"),   # erfolgreich zugestellt über …
+        ("schedules", "group_name", "TEXT NOT NULL DEFAULT ''"),
+        ("users", "host_groups", "TEXT NOT NULL DEFAULT ''"),      # leer = alle Hosts; sonst nur diese Gruppen
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]

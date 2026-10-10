@@ -320,6 +320,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     host["offline_reasons"] = offline_reasons(host, settings.offline_after) if host["status"] == "offline" else []
     ctx: dict = {"host": host, "tab": tab, "q": q, "profiles": db.list_profiles()}
     ctx["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
+    from .groups import groups_of_host
+    ctx["host_groups"] = groups_of_host(db, host_id) if tab == "overview" else []
     ctx["agent_release"] = signing.agent_release(settings)
     from .vms import vm_for_host
     ctx["vm"] = vm_for_host(db, host_id)
