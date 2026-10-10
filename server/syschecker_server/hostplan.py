@@ -35,9 +35,10 @@ GROUP_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:~-]*$")
 SSH_KEY_RE = re.compile(r"^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)"
-                        r"@openssh\.com)\s+[A-Za-z0-9+/=]{20,}(\s+.{0,200})?$")
+                        r"@openssh\.com)[ \t]+[A-Za-z0-9+/=]{20,}([ \t]+[^\r\n]{0,200})?$")
 SHELLS = ("/bin/bash", "/bin/sh", "/bin/zsh", "/usr/bin/zsh", "/bin/dash", "/usr/bin/fish", "/usr/sbin/nologin")
 METHODS = ("agent", "proxmox", "pxe", "iso")
+MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 
 class PlanError(ValueError):
@@ -152,7 +153,7 @@ def normalize_user(u: dict) -> dict:
     keys = _lines(u.get("ssh_keys")) if not isinstance(u.get("ssh_keys"), list) else \
         [k.strip() for k in u.get("ssh_keys") or [] if k.strip()]
     for k in keys:
-        if not SSH_KEY_RE.match(k):
+        if not SSH_KEY_RE.fullmatch(k):
             raise PlanError(f"Ungültiger SSH-Key für {name}: {k[:40]}…")
     pw_hash = (u.get("password_hash") or "").strip()
     if u.get("password"):
@@ -209,7 +210,9 @@ def normalize_plan(plan: dict) -> dict:
     names = [u["name"] for u in out["users"]]
     if len(names) != len(set(names)):
         raise PlanError("Benutzernamen müssen eindeutig sein")
-    if method == "pxe" and not re.match(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", out["mac"]):
+    if out["mac"] and not MAC_RE.match(out["mac"]):
+        raise PlanError("Ungültige MAC-Adresse (aa:bb:cc:dd:ee:ff)")
+    if method == "pxe" and not out["mac"]:
         raise PlanError("Für PXE wird die MAC-Adresse benötigt (aa:bb:cc:dd:ee:ff)")
     if method == "proxmox":
         px = dict(plan.get("proxmox") or {})

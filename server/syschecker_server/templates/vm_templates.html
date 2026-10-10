@@ -15,7 +15,7 @@ Eine Vorlage legt Umgebung, Template und Größe fest; Bestellungen dürfen die 
       <td>{% for c in clusters if c.id == t.cluster %}{{ c.name }}{% endfor %} / {{ t.node or 'Standard-Node' }} / {{ t.template }}</td>
       <td>{{ t.cores }} vCPU · {{ t.memory }} MB · {{ t.disk }}{% if t.profile %}<div class="muted" style="font-size:12px">Profil {{ t.profile }}</div>{% endif %}</td>
       <td class="muted">≤ {{ t.max_cores }} vCPU · {{ t.max_memory }} MB · {{ t.max_disk }} GB</td>
-      <td>{{ MANAGED_MODES[t.managed] }}</td>
+      <td>{{ MANAGED_MODES[t.managed] }}<div class="muted" style="font-size:12px">VLAN: {{ t.vlans or 'keins' }}</div></td>
       <td>{% if can('admin') %}<a class="btn secondary small" href="/vm-templates?edit={{ t.id }}">bearbeiten</a>
         <form class="inline" method="post" action="/vm-templates/{{ t.id }}/delete" onsubmit="return confirm('Vorlage löschen? Bestehende VMs bleiben.')"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">Noch keine Vorlagen.</td></tr>{% endfor %}
@@ -36,6 +36,7 @@ Eine Vorlage legt Umgebung, Template und Größe fest; Bestellungen dürfen die 
       <label class="field">Node (leer = Standard)<input name="node" value="{{ t.node }}" list="nodes"><datalist id="nodes">{% for n in (px.nodes if px else []) %}<option>{{ n }}</option>{% endfor %}</datalist></label>
       <label class="field">Template (VMID)<select name="template">{% for x in (px.templates if px else []) %}<option value="{{ x.vmid }}" {{ 'selected' if t.template == x.vmid }}>{{ x.vmid }} – {{ x.name }}</option>{% else %}<option value="{{ t.template or '' }}">{{ t.template or 'keine Templates gefunden' }}</option>{% endfor %}</select></label>
       <label class="field">Profil (Pakete/Benutzer/Soll-Zustand)<select name="profile"><option value="">–</option>{% for p in profiles %}<option {{ 'selected' if t.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Erlaubte VLANs (leer = nur ohne VLAN, * = alle, z. B. 30,40-49)<input name="vlans" value="{{ t.vlans }}" placeholder="30,40-49"></label>
       <label class="field">Agent<select name="managed">{% for k, v in MANAGED_MODES.items() %}<option value="{{ k }}" {{ 'selected' if t.managed == k }}>{{ v }}</option>{% endfor %}</select></label>
       <label class="field">vCPU (Standard / max.)<span style="display:flex;gap:6px"><input name="cores" type="number" min="1" value="{{ t.cores }}"><input name="max_cores" type="number" min="1" value="{{ t.max_cores }}"></span></label>
       <label class="field">RAM MB (Standard / max.)<span style="display:flex;gap:6px"><input name="memory" type="number" min="256" step="256" value="{{ t.memory }}"><input name="max_memory" type="number" min="256" step="256" value="{{ t.max_memory }}"></span></label>

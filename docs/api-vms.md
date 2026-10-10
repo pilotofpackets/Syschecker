@@ -4,8 +4,8 @@ Für Bestellportale und andere Systeme: VMs nach Vorlage bestellen, Status abfra
 
 ## Vorbereitung
 
-1. **Proxmox-Umgebung** einrichten (Menü *Proxmox*, siehe [proxmox.md](proxmox.md)).
-2. **VM-Vorlagen** anlegen (Menü *VMs → VM-Vorlagen*, Admin): Kennung, Umgebung, Node, Template, Standardgröße, Obergrenzen, Profil und ob mit/ohne Agent erlaubt ist.
+1. **Proxmox-Umgebung** einrichten (Menü *Proxmox → Umgebungen*, siehe [proxmox.md](proxmox.md)).
+2. **VM-Vorlagen** anlegen (Menü *Proxmox → VM-Vorlagen*, Admin): Kennung, Umgebung, Node, Template, Standardgröße, Obergrenzen, **erlaubte VLANs** (leer = nur ohne VLAN, `*` = alle, z. B. `30,40-49`), Profil und ob mit/ohne Agent erlaubt ist.
 3. **Technischen Benutzer** für das Bestellportal anlegen (Rolle *Operator*), damit anmelden und unter *Mein Konto → API-Tokens* ein Token mit Rolle *Operator* erzeugen. Das Portal schickt es als `Authorization: Bearer sc_…`.
 
 ## Mit oder ohne Agent
@@ -50,7 +50,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' https
 }'
 ```
 
-Fehler: `404` Vorlage unbekannt, `409` Hostname vergeben oder Proxmox nicht eingerichtet, `422` ungültige Angaben (z. B. Größe über der Grenze, Gateway nicht im Subnetz, Benutzer ohne Passwort und ohne SSH-Key).
+Fehler: `404` Vorlage unbekannt, `409` Hostname vergeben, Proxmox nicht eingerichtet oder VM wird gerade erstellt/neu aufgesetzt, `422` ungültige Angaben (z. B. Größe über der Grenze, VLAN nicht freigegeben, Gateway nicht im Subnetz, Benutzer ohne Passwort und ohne SSH-Key).
 
 ### Status
 

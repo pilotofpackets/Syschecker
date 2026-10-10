@@ -105,8 +105,9 @@ def _may_destroy(request: Request, row: dict) -> str:
 
 @router.get("/vm-templates")
 def list_vm_templates(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
-    return [{k: t[k] for k in ("name", "title", "description", "cores", "memory", "disk", "max_cores", "max_memory",
-                               "max_disk", "managed")} for t in catalog.list_templates(db, enabled_only=True)]
+    keys = ("name", "title", "description", "cores", "memory", "disk", "max_cores", "max_memory", "max_disk", "managed",
+            "vlans")
+    return [{k: t[k] for k in keys} for t in catalog.list_templates(db, enabled_only=True)]
 
 
 @router.post("/vms", status_code=201)
@@ -219,6 +220,7 @@ def rebuild_vm_order(plan_id: int, request: Request, body: VmRebuild | None = No
     px = row["plan"].get("proxmox") or {}
     vm = _ensure_inventory(db, row) if px.get("vmid") and row["status"] != "gelöscht" else None
     backup = safety.config(db)["backup_rebuild"] if body is None or body.backup is None else body.backup
-    vms.rebuild(db, vm, plan_id, row.get("host_id"), f"API {user}", backup=backup)
+    if not vms.rebuild(db, vm, plan_id, row.get("host_id"), f"API {user}", backup=backup):
+        raise HTTPException(status_code=409, detail="VM wird gerade erstellt bzw. neu aufgesetzt")
     db.audit(user, "vm.rebuild", f"API {row['hostname']}{'' if backup else ' (ohne Backup)'}")
     return {"id": plan_id, "state": "creating", "backup": bool(vm) and backup}

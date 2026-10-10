@@ -11,7 +11,25 @@ from .db import Database, now
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,62}$")
 MANAGED_MODES = {"both": "mit oder ohne Agent", "managed": "nur mit Agent", "unmanaged": "nur ohne Agent (fremd)"}
 DEFAULTS = {"cluster": None, "node": "", "template": 0, "cores": 2, "memory": 2048, "disk": "20G", "bridge": "",
-            "storage": "", "profile": "", "managed": "both", "max_cores": 8, "max_memory": 16384, "max_disk": 200}
+            "storage": "", "profile": "", "managed": "both", "max_cores": 8, "max_memory": 16384, "max_disk": 200,
+            "vlans": ""}    # erlaubte VLANs für Bestellungen: "" = keins (ungetaggt), "*" = alle, "30,40-49"
+
+
+def parse_vlans(spec: str) -> set | None:
+    """'' -> leere Menge (kein VLAN erlaubt), '*' -> None (alle), '30, 40-49' -> {30, 40, …, 49}."""
+    spec = (spec or "").replace(" ", "")
+    if spec == "*":
+        return None
+    out = set()
+    for part in filter(None, spec.split(",")):
+        a, _, b = part.partition("-")
+        if not a.isdigit() or (b and not b.isdigit()):
+            raise ValueError(f"VLANs: „{part}“ ist keine Zahl oder kein Bereich")
+        lo, hi = int(a), int(b or a)
+        if not 1 <= lo <= hi <= 4094:
+            raise ValueError(f"VLANs: „{part}“ liegt nicht zwischen 1 und 4094")
+        out.update(range(lo, hi + 1))
+    return out
 
 
 def _row(r: dict) -> dict:
@@ -45,9 +63,11 @@ def clean(db: Database, form: dict) -> dict:
                "storage": (form.get("storage") or "").strip(), "profile": (form.get("profile") or "").strip(),
                "managed": form.get("managed") if form.get("managed") in MANAGED_MODES else "both",
                "max_cores": int(form.get("max_cores") or 8), "max_memory": int(form.get("max_memory") or 16384),
-               "max_disk": int(form.get("max_disk") or 200)}
+               "max_disk": int(form.get("max_disk") or 200),
+               "vlans": (form.get("vlans") or "").replace(" ", "")[:500]}
     except ValueError:
         raise ValueError("Zahlenfelder prüfen")
+    parse_vlans(cfg["vlans"])
     if not proxmox.get_cluster(db, cluster):
         raise ValueError("Proxmox-Umgebung wählen")
     if not cfg["template"]:
@@ -97,10 +117,16 @@ def order_plan(tpl: dict, order: dict) -> dict:
     if cores > tpl["max_cores"] or memory > tpl["max_memory"] or _gb(disk) > tpl["max_disk"]:
         raise hostplan.PlanError(f"Größe über den Grenzen der Vorlage (max. {tpl['max_cores']} Kerne, "
                                  f"{tpl['max_memory']} MB RAM, {tpl['max_disk']} GB Platte)")
-    return hostplan.normalize_plan({
+    plan = hostplan.normalize_plan({
         "hostname": order.get("hostname"), "profile": tpl["profile"], "method": "proxmox", "managed": managed,
         "network": order.get("network") or {}, "users": order.get("users") or [],
         "packages": order.get("packages") or [],
         "proxmox": {"cluster": tpl["cluster"], "node": tpl["node"], "template": tpl["template"], "cores": cores,
                     "memory": memory, "disk": disk, "bridge": tpl["bridge"], "storage": tpl["storage"]},
     })
+    vlan = (plan.get("network") or {}).get("vlan")
+    allowed = parse_vlans(tpl.get("vlans") or "")
+    if vlan and allowed is not None and int(vlan) not in allowed:
+        raise hostplan.PlanError(f"VLAN {vlan} ist für Vorlage {tpl['name']} nicht freigegeben"
+                                 + (f" (erlaubt: {tpl['vlans']})" if tpl.get("vlans") else " (nur ohne VLAN)"))
+    return plan

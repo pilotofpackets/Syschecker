@@ -42,7 +42,7 @@ def _user_block(u: dict) -> str:
 
 def render(public_url: str, token: str, plan: dict, profile: dict | None) -> str:
     q = shlex.quote
-    pkgs = " ".join(q(p) for p in hostplan.desired_packages(profile, plan))
+    pkgs = q(" ".join(hostplan.desired_packages(profile, plan)))     # Namen sind per PACKAGE_RE geprüft
     users = "\n\n".join(_user_block(u) for u in hostplan.desired_users(profile, plan))
     return f"""#!/bin/sh
 # syschecker: Grundinstallation OHNE Agent für {plan['hostname']} (fremde Maschine).
@@ -57,7 +57,7 @@ fail() {{ echo "!! FEHLER: $*"; STATUS=failed; }}
 echo ">> Hostname"
 hostnamectl set-hostname {q(plan['hostname'])} 2>/dev/null || echo {q(plan['hostname'])} > /etc/hostname
 
-PKGS="{pkgs}"
+PKGS={pkgs}
 if [ -n "$PKGS" ]; then
     echo ">> Pakete: $PKGS"
     if command -v apt-get >/dev/null 2>&1; then

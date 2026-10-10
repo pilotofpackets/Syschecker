@@ -7,6 +7,7 @@ Kompatibel mit `openssl passwd -6` bzw. `mkpasswd -m sha-512`.
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 
 _ITOA64 = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -63,5 +64,9 @@ def sha512_crypt(password: str, salt: str | None = None, rounds: int = 5000) -> 
     return f"{prefix}{s.decode()}${encoded}"
 
 
+CRYPT_RE = re.compile(r"^\$(1|5|6|y|2b|7)\$[./A-Za-z0-9$=,]+$")
+
+
 def is_crypt_hash(value: str) -> bool:
-    return value.startswith(("$6$", "$5$", "$y$", "$1$", "$2b$", "$7$"))
+    """crypt(3)-Hash ($6$…, $y$… usw.); nur die dafür erlaubten Zeichen – keine Zeilenumbrüche, Leerzeichen."""
+    return bool(CRYPT_RE.fullmatch(value))

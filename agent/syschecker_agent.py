@@ -1088,6 +1088,8 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
             "memory_kb": get_memory_kb(),
             "virtualization": get_virtualization(),
             "vendor": read_file("/sys/class/dmi/id/sys_vendor").strip(),
+            # SMBIOS-UUID (nur für root lesbar): ordnet eine VM sicher ihrem Proxmox-Eintrag zu
+            "uuid": read_file("/sys/class/dmi/id/product_uuid").strip().lower(),
             "product": read_file("/sys/class/dmi/id/product_name").strip(),
         },
         "disks": get_disks(),

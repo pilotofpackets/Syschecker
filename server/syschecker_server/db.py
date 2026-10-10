@@ -644,6 +644,7 @@ class Database:
         ("users", "locked_until", "INTEGER"),
         ("jobs", "pre_snapshot", "TEXT NOT NULL DEFAULT ''"),   # Proxmox-Snapshot vor Updates: pending|ok:…|reused:…|failed:…
         ("jobs", "pre_snapshot_at", "INTEGER"),
+        ("proxmox_vms", "smbios_uuid", "TEXT NOT NULL DEFAULT ''"),
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]

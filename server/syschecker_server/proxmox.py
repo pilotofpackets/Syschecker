@@ -326,8 +326,40 @@ def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
     return params
 
 
-def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -> None:
+_building: set = set()
+_building_lock = threading.Lock()
+
+
+def claim_build(plan_id: int) -> bool:
+    """Pro Bauplan läuft höchstens ein Erstellen/Neu-Aufsetzen (sonst entstehen doppelte VMs)."""
+    with _building_lock:
+        if plan_id in _building:
+            return False
+        _building.add(plan_id)
+        return True
+
+
+def release_build(plan_id: int) -> None:
+    with _building_lock:
+        _building.discard(plan_id)
+
+
+def is_building(plan_id: int) -> bool:
+    return plan_id in _building
+
+
+def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None, claimed: bool = False) -> None:
     """Klont, konfiguriert und startet die VM. Protokolliert in host_plans.log."""
+    if not claimed and not claim_build(plan_id):
+        db.plan_log(plan_id, "Erstellen läuft bereits – zweiter Auftrag verworfen")
+        return
+    try:
+        _build_vm(db, plan_id, client)
+    finally:
+        release_build(plan_id)
+
+
+def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -> None:
     row = db.get_plan(plan_id)
     plan = row["plan"]
     px = plan["proxmox"]
@@ -350,6 +382,9 @@ def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) ->
         if storage:
             clone["storage"] = storage
         upid = client.request("POST", f"/nodes/{quote(node)}/qemu/{px['template']}/clone", clone)
+        # VMID sofort merken: schlägt ein späterer Schritt fehl, findet „Neu aufsetzen“/„Löschen“ die VM trotzdem
+        plan["proxmox"].update(vmid=vmid, node=node, cluster=cfg["id"])
+        db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
         client.wait_task(node, upid)
         db.plan_log(plan_id, "Klon fertig – setze Hardware, Netzwerk und Cloud-Init")
         vmcfg = client.request("GET", f"/nodes/{quote(node)}/qemu/{vmid}/config") or {}
@@ -367,15 +402,16 @@ def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) ->
                 db.plan_log(plan_id, f"Hinweis: Festplatte nicht vergrößert ({e})")
         upid = client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/status/start", {})
         client.wait_task(node, upid, timeout=120)
-        plan["proxmox"]["vmid"] = vmid
-        plan["proxmox"]["node"] = node
-        plan["proxmox"]["cluster"] = cfg["id"]
-        db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
         waiting = "warte auf die Grundinstallation (ohne Agent)" if plan.get("managed") is False else "warte auf den Agent"
         db.plan_log(plan_id, f"VM {vmid} gestartet (MAC {mac}) – {waiting}", "installiert")
     except (ProxmoxError, ValueError, KeyError) as e:
         db.plan_log(plan_id, f"Fehler: {e}", "fehlgeschlagen")
 
 
-def build_vm_async(db: Database, plan_id: int) -> None:
-    threading.Thread(target=build_vm, args=(db, plan_id), name=f"proxmox-build-{plan_id}", daemon=True).start()
+def build_vm_async(db: Database, plan_id: int) -> bool:
+    """False, wenn für den Bauplan schon ein Erstellen läuft."""
+    if not claim_build(plan_id):
+        return False
+    threading.Thread(target=build_vm, args=(db, plan_id, None, True), name=f"proxmox-build-{plan_id}",
+                     daemon=True).start()
+    return True

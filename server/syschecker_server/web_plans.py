@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from markupsafe import Markup
 
-from . import hostplan, installers, proxmox
+from . import hostplan, installers, proxmox, vms
 from .db import Database, has_role, normalize_mac
 from .deps import current_user, get_db, require_web_user, web_role
 from .provisioning import base_url, prov_url
@@ -147,7 +147,13 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
                       host=db.get_host(host_id) if host_id else None, profiles=db.list_profiles(),
                       px=proxmox.choices(db, int(form.get("px_cluster") or 0) or None), error=str(e))
     if old and old["plan"].get("proxmox", {}).get("vmid") and plan.get("proxmox"):
-        plan["proxmox"]["vmid"] = old["plan"]["proxmox"]["vmid"]
+        # VM existiert schon: Umgebung, Node und Template bleiben – sonst zeigt die VMID auf eine fremde VM
+        for key in ("vmid", "cluster", "node", "template"):
+            plan["proxmox"][key] = old["plan"]["proxmox"].get(key)
+    if old:
+        for key in ("reference", "order_template"):         # Bestelldaten aus der API behalten
+            if old["plan"].get(key) is not None:
+                plan[key] = old["plan"][key]
     plan_id = db.save_plan(plan, user, plan_id, host_id=host_id)
     db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']})")
     if old:
@@ -206,12 +212,24 @@ def plan_rebuild(plan_id: int, user: str = Depends(web_role("operator")), db: Da
     row = db.get_plan(plan_id)
     if not row or row["plan"]["method"] != "proxmox":
         raise HTTPException(status_code=404)
-    if row["status"] in ("wird erstellt",):
+    if row["status"] in ("wird erstellt",) or proxmox.is_building(plan_id):
         return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
+    old_vm = None
+    if row["status"] in ("fehlgeschlagen", "geplant"):
+        try:
+            old_vm = vms.plan_vm(db, row["plan"])
+        except proxmox.ProxmoxError as e:
+            return redirect(f"/plans/{plan_id}", err=f"Proxmox nicht erreichbar: {e}")
+    if old_vm:
+        # halb erstellte VM eines fehlgeschlagenen Versuchs zuerst löschen, sonst bleibt sie verwaist liegen
+        if not vms.rebuild(db, old_vm, plan_id, row.get("host_id"), user, backup=False):
+            return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
+        return redirect(f"/plans/{plan_id}", msg=f"Alte VM {old_vm['vmid']} wird gelöscht und neu erstellt …")
     if not row["enroll_token"] or row["host_id"]:
         reset_for_reinstall(db, row)
     db.plan_log(plan_id, f"Neuer Versuch durch {user}", "geplant")
-    proxmox.build_vm_async(db, plan_id)
+    if not proxmox.build_vm_async(db, plan_id):
+        return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
     return redirect(f"/plans/{plan_id}", msg="VM wird erstellt …")
 
 

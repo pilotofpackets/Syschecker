@@ -188,7 +188,8 @@ def vm_rebuild(cluster_id: int, vmid: int, confirm_name: str = Form(""), backup:
         return redirect(f"/vms/{cluster_id}/{vmid}", err="Neu aufsetzen geht nur für VMs mit Bauplan")
     if confirm_name.strip() != (vm["name"] or str(vmid)):
         return redirect(f"/vms/{cluster_id}/{vmid}", err="Zum Neu-Aufsetzen den Namen der VM exakt eingeben")
-    vms.rebuild(db, vm, vm["plan_id"], vm.get("host_id"), user, backup=bool(backup))
+    if not vms.rebuild(db, vm, vm["plan_id"], vm.get("host_id"), user, backup=bool(backup)):
+        return redirect(f"/vms/{cluster_id}/{vmid}", err="Für diesen Bauplan läuft bereits ein Erstellen/Neu-Aufsetzen")
     db.audit(user, "vm.rebuild", f"{vm['cluster']}/{vmid} {vm['name']}{'' if backup else ' (ohne Backup)'}")
     return redirect(f"/plans/{vm['plan_id']}", msg=("VM wird gesichert, gelöscht und nach dem Bauplan neu erstellt …"
                                                    if backup else "VM wird gelöscht und nach dem Bauplan neu erstellt …"))

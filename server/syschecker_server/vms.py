@@ -62,10 +62,13 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
                "maxmem": int(r.get("maxmem") or 0), "disk": int(r.get("disk") or 0),
                "maxdisk": int(r.get("maxdisk") or 0), "uptime": int(r.get("uptime") or 0),
                "tags": r.get("tags") or "", "macs": old.get("macs") or "", "snapshots_json": old.get("snapshots_json")
-               or "[]", "backups_json": old.get("backups_json") or "[]", "details_at": old.get("details_at")}
+               or "[]", "backups_json": old.get("backups_json") or "[]", "details_at": old.get("details_at"),
+               "smbios_uuid": old.get("smbios_uuid") or ""}
         if (details or not old) and not row["template"]:
             try:
-                row["macs"] = ",".join(macs_from_config(client.vm_config(row["node"], vmid, kind)))
+                vmcfg = client.vm_config(row["node"], vmid, kind)
+                row["macs"] = ",".join(macs_from_config(vmcfg))
+                row["smbios_uuid"] = smbios_uuid(vmcfg)
                 row["snapshots_json"] = json.dumps(client.snapshots(row["node"], vmid, kind))
                 row["details_at"] = now()
             except proxmox.ProxmoxError as e:
@@ -74,15 +77,17 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
             row["backups_json"] = json.dumps(sorted(backups.get(vmid, []), key=lambda b: b["time"]))
         db.execute(
             "INSERT INTO proxmox_vms(cluster_id, vmid, kind, node, name, status, template, cpu, maxcpu, mem, maxmem, "
-            "disk, maxdisk, uptime, tags, macs, snapshots_json, backups_json, details_at, updated_at) "
+            "disk, maxdisk, uptime, tags, macs, snapshots_json, backups_json, details_at, smbios_uuid, updated_at) "
             "VALUES(:cluster_id, :vmid, :kind, :node, :name, :status, :template, :cpu, :maxcpu, :mem, :maxmem, "
-            ":disk, :maxdisk, :uptime, :tags, :macs, :snapshots_json, :backups_json, :details_at, :updated_at) "
+            ":disk, :maxdisk, :uptime, :tags, :macs, :snapshots_json, :backups_json, :details_at, :smbios_uuid, "
+            ":updated_at) "
             "ON CONFLICT(cluster_id, vmid) DO UPDATE SET kind = excluded.kind, node = excluded.node, "
             "name = excluded.name, status = excluded.status, template = excluded.template, cpu = excluded.cpu, "
             "maxcpu = excluded.maxcpu, mem = excluded.mem, maxmem = excluded.maxmem, disk = excluded.disk, "
             "maxdisk = excluded.maxdisk, uptime = excluded.uptime, tags = excluded.tags, macs = excluded.macs, "
             "snapshots_json = excluded.snapshots_json, backups_json = excluded.backups_json, "
-            "details_at = excluded.details_at, updated_at = excluded.updated_at", dict(row, updated_at=now()))
+            "details_at = excluded.details_at, smbios_uuid = excluded.smbios_uuid, updated_at = excluded.updated_at",
+            dict(row, updated_at=now()))
     gone = set(known) - seen
     for vmid in gone:
         db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster["id"], vmid))
@@ -90,27 +95,51 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
     return len(seen)
 
 
+def smbios_uuid(vmcfg: dict) -> str:
+    m = re.search(r"(?:^|,)uuid=([0-9a-fA-F-]{36})", str(vmcfg.get("smbios1") or ""))
+    return m.group(1).lower() if m else ""
+
+
 def link(db: Database) -> None:
-    """VMs mit Hosts (über MAC-Adressen) und Bauplänen (über Umgebung + VMID) verbinden."""
-    host_by_mac: dict = {}
+    """VMs mit Hosts und Bauplänen verbinden.
+
+    MAC-Adressen meldet der Agent selbst – ein Host könnte also die MAC einer fremden VM angeben. Deshalb:
+    1. Bauplan (Umgebung + VMID) zuerst,
+    2. sonst SMBIOS-UUID (Agent liest sie als root, Proxmox kennt sie aus der VM-Konfiguration),
+    3. sonst MAC – aber nur, wenn genau ein Host sie meldet und keine UUID dagegen spricht.
+    """
+    hosts_by_mac: dict = {}
+    host_uuid: dict = {}
     for h in db.query("SELECT id, facts_json FROM hosts"):
         facts = json.loads(h["facts_json"] or "{}")
-        for n in facts.get("network") or []:
-            if isinstance(n, dict) and n.get("mac"):
-                host_by_mac[str(n["mac"]).lower()] = h["id"]
-        for i in (facts.get("net") or {}).get("interfaces") or []:
-            if isinstance(i, dict) and i.get("mac") and i.get("kind") in (None, "physical", "ethernet"):
-                host_by_mac.setdefault(str(i["mac"]).lower(), h["id"])
+        uuid = str((facts.get("hardware") or {}).get("uuid") or "").lower()
+        if uuid:
+            host_uuid[h["id"]] = uuid
+        macs = {str(n["mac"]).lower() for n in facts.get("network") or [] if isinstance(n, dict) and n.get("mac")}
+        macs |= {str(i["mac"]).lower() for i in (facts.get("net") or {}).get("interfaces") or []
+                 if isinstance(i, dict) and i.get("mac") and i.get("kind") in (None, "physical", "ethernet")}
+        for mac in macs:
+            hosts_by_mac.setdefault(mac, set()).add(h["id"])
+    by_uuid = {u: hid for hid, u in host_uuid.items()}
     plans = {}
     for p in db.query("SELECT id, host_id, plan_json FROM host_plans WHERE method = 'proxmox'"):
         px = json.loads(p["plan_json"]).get("proxmox") or {}
         if px.get("vmid"):
             plans[(px.get("cluster"), int(px["vmid"]))] = p
-    for vm in db.query("SELECT cluster_id, vmid, macs FROM proxmox_vms"):
-        host_id = next((host_by_mac[m] for m in (vm["macs"] or "").split(",") if m in host_by_mac), None)
+    for vm in db.query("SELECT cluster_id, vmid, macs, smbios_uuid FROM proxmox_vms"):
         plan = plans.get((vm["cluster_id"], vm["vmid"]))
-        if not host_id and plan and plan["host_id"]:
-            host_id = plan["host_id"]
+        vm_uuid = vm["smbios_uuid"] or ""
+        host_id = plan["host_id"] if plan and plan["host_id"] else None
+        if not host_id and vm_uuid in by_uuid:
+            host_id = by_uuid[vm_uuid]
+        if not host_id:
+            claimants = set()
+            for m in (vm["macs"] or "").split(","):
+                claimants |= hosts_by_mac.get(m, set())
+            if len(claimants) == 1:
+                cand = next(iter(claimants))
+                if not (vm_uuid and host_uuid.get(cand) and host_uuid[cand] != vm_uuid):
+                    host_id = cand
         db.execute("UPDATE proxmox_vms SET host_id = ?, plan_id = ? WHERE cluster_id = ? AND vmid = ?",
                    (host_id, plan["id"] if plan else None, vm["cluster_id"], vm["vmid"]))
 
@@ -234,32 +263,54 @@ def delete(db: Database, cluster_id: int, vmid: int, client=None, wait: bool = T
         db.plan_log(vm["plan_id"], f"VM {vmid} in Proxmox gelöscht", "gelöscht")
 
 
-def rebuild(db: Database, vm: dict | None, plan_id: int, host_id: str | None, who: str, backup: bool) -> None:
-    """VM (optional nach einem Backup) löschen und nach dem Bauplan neu erstellen. Läuft im Hintergrund."""
+def rebuild(db: Database, vm: dict | None, plan_id: int, host_id: str | None, who: str, backup: bool) -> bool:
+    """VM (optional nach einem Backup) löschen und nach dem Bauplan neu erstellen. Läuft im Hintergrund.
+    False, wenn für den Bauplan gerade schon erstellt/neu aufgesetzt wird."""
     from . import safety
     from .web_plans import reset_for_reinstall
+    if not proxmox.claim_build(plan_id):
+        return False
 
     def run():
-        if vm:
-            if backup:
-                db.plan_log(plan_id, f"Sichere VM {vm['vmid']} vor dem Neu-Aufsetzen (vzdump) …")
+        try:
+            if vm:
+                if backup:
+                    db.plan_log(plan_id, f"Sichere VM {vm['vmid']} vor dem Neu-Aufsetzen (vzdump) …")
+                    try:
+                        storage = safety.backup_vm(db, vm,
+                                                   f"syschecker: vor Neu-Aufsetzen von {{{{guestname}}}} ({who})")
+                    except (proxmox.ProxmoxError, OSError) as e:
+                        db.plan_log(plan_id, f"Backup fehlgeschlagen – VM {vm['vmid']} wurde NICHT gelöscht: {e}")
+                        return
+                    db.plan_log(plan_id, f"Backup von VM {vm['vmid']} auf {storage} fertig")
                 try:
-                    storage = safety.backup_vm(db, vm, f"syschecker: vor Neu-Aufsetzen von {{{{guestname}}}} ({who})")
-                except (proxmox.ProxmoxError, OSError) as e:
-                    db.plan_log(plan_id, f"Backup fehlgeschlagen – VM {vm['vmid']} wurde NICHT gelöscht: {e}")
+                    delete(db, vm["cluster_id"], vm["vmid"])
+                except proxmox.ProxmoxError as e:
+                    db.plan_log(plan_id, f"Neu aufsetzen: Löschen fehlgeschlagen ({e})", "fehlgeschlagen")
                     return
-                db.plan_log(plan_id, f"Backup von VM {vm['vmid']} auf {storage} fertig")
-            try:
-                delete(db, vm["cluster_id"], vm["vmid"])
-            except proxmox.ProxmoxError as e:
-                db.plan_log(plan_id, f"Neu aufsetzen: Löschen fehlgeschlagen ({e})", "fehlgeschlagen")
-                return
-        if host_id:
-            db.delete_host(host_id)          # neue Installation meldet sich als neuer Host
-        reset_for_reinstall(db, db.get_plan(plan_id))
-        db.plan_log(plan_id, f"Neu aufsetzen durch {who}", "geplant")
-        proxmox.build_vm(db, plan_id)
+            if host_id:
+                db.delete_host(host_id)          # neue Installation meldet sich als neuer Host
+            reset_for_reinstall(db, db.get_plan(plan_id))
+            db.plan_log(plan_id, f"Neu aufsetzen durch {who}", "geplant")
+            proxmox.build_vm(db, plan_id, claimed=True)
+        finally:
+            proxmox.release_build(plan_id)
     threading.Thread(target=run, name=f"vm-rebuild-{plan_id}", daemon=True).start()
+    return True
+
+
+def plan_vm(db: Database, plan: dict) -> dict | None:
+    """VM eines Bauplans aus dem Inventar (bei Bedarf frisch aus Proxmox); None, wenn es sie nicht (mehr) gibt."""
+    px = plan.get("proxmox") or {}
+    if not px.get("vmid") or not px.get("cluster"):
+        return None
+    vm = get_vm(db, px["cluster"], px["vmid"])
+    if not vm:
+        cluster = proxmox.get_cluster(db, px["cluster"])
+        if cluster:
+            sync_cluster(db, cluster)       # ProxmoxError geht an den Aufrufer
+            vm = get_vm(db, px["cluster"], px["vmid"])
+    return vm
 
 
 def refresh_soon() -> None:

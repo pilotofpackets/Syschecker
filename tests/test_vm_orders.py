@@ -25,7 +25,8 @@ def setup(tmp_path, app, web):
     r = web.post("/vm-templates", data={"name": "ubuntu-klein", "title": "Ubuntu klein", "cluster": str(cid),
                                         "node": "pve1", "template": "9000", "cores": "2", "memory": "2048",
                                         "disk": "20G", "max_cores": "4", "max_memory": "8192", "max_disk": "100",
-                                        "managed": "both", "profile": "ubuntu-24.04"}, follow_redirects=False)
+                                        "managed": "both", "profile": "ubuntu-24.04", "vlans": "30,40-49"},
+                 follow_redirects=False)
     assert "msg=" in r.headers["location"], r.headers["location"]
     make_user(web, "portal", "operator")
     portal = login(app, "portal", "langes-passwort-1")
@@ -61,7 +62,8 @@ def test_catalog_and_validation(app, web, setup):
     pve, api, cid = setup
     t = api.get("/api/v1/vm-templates").json()
     assert t == [{"name": "ubuntu-klein", "title": "Ubuntu klein", "description": "", "cores": 2, "memory": 2048,
-                  "disk": "20G", "max_cores": 4, "max_memory": 8192, "max_disk": 100, "managed": "both"}]
+                  "disk": "20G", "max_cores": 4, "max_memory": 8192, "max_disk": 100, "managed": "both",
+                  "vlans": "30,40-49"}]
     assert "ubuntu-klein" in web.get("/vm-templates").text
     assert order(api, cores=16).status_code == 422                 # über der Grenze
     assert order(api, template="gibtsnicht").status_code == 404
