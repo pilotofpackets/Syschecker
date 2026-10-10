@@ -49,6 +49,7 @@ EVENTS = {
     "backup_failed": ("Backup oder Backup-Kopie fehlgeschlagen", True),
     "os_eol": ("Betriebssystem erhält bald keine Sicherheitsupdates mehr", True),
     "rollout_done": ("Rollout (Wellen) fertig", False),
+    "vm_backup": ("VM ohne aktuelles Backup (Proxmox)", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -57,7 +58,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "account_locked": "warning", "vulnerability": "critical", "cron_added": "warning", "update_report": "info",
             "disk_full": "critical", "unit_failed": "critical", "cert_expiring": "warning", "resources": "warning",
             "health_recovered": "ok", "rollout_failed": "critical", "rollout_done": "ok",
-            "security_overdue": "warning", "os_eol": "warning", "backup_failed": "critical"}
+            "security_overdue": "warning", "os_eol": "warning", "backup_failed": "critical",
+            "vm_backup": "warning"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
@@ -155,6 +157,9 @@ class Notifier:
         cfg = load_config(self.db)
         if not cfg["events"].get(kind, False):
             return False
+        from .maintenance import active_id
+        if host and active_id(self.db, host.get("id")):
+            return False                                     # Host im Wartungsmodus
         if not (cfg["email"]["enabled"] or cfg["slack"]["enabled"]):
             return False
         self.db.execute(
@@ -206,8 +211,11 @@ class Notifier:
     def check_offline(self) -> None:
         """Erkennt Hosts, die offline gegangen bzw. wieder online sind."""
         from .api import offline_reasons
-        for h in self.db.query("SELECT id, hostname, last_seen, offline_notified, ping_ok_at, ping_checked_at "
-                               "FROM hosts WHERE last_report IS NOT NULL"):
+        from .maintenance import active
+        for h in self.db.query("SELECT id, hostname, last_seen, offline_notified, ping_ok_at, ping_checked_at, "
+                               "maintenance_until FROM hosts WHERE last_report IS NOT NULL"):
+            if active(h):
+                continue            # Wartung: weder melden noch merken – ist er danach noch offline, kommt die Meldung
             reasons = offline_reasons(h, self.offline_after)
             offline = bool(reasons)
             if offline and not h["offline_notified"]:

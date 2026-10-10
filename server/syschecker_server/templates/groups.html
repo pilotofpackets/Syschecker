@@ -45,7 +45,17 @@ Sie werden für <a href="/schedules">Update-Wellen</a> und für Rechte pro Grupp
   </div>
   {% if g.description %}<p class="muted" style="margin:6px 0">{{ g.description }}</p>{% endif %}
   <p style="font-size:13px;margin:6px 0">{% for k, v in g.rules.items() if v %}<span class="muted">{{ LABELS[k] }}:</span> {{ v|join(', ') }}{{ ' · ' if not loop.last }}{% endfor %}</p>
-  <div>{% for h in g.members %}<a class="badge" href="/hosts/{{ h.id }}">{{ h.hostname }}</a> {% else %}<span class="muted">keine Hosts</span>{% endfor %}</div>
+  <div>{% for h in g.members %}<a class="badge" href="/hosts/{{ h.id }}">{{ h.hostname }}{{ ' (Wartung)' if (h.maintenance_until or 0) > now_ts }}</a> {% else %}<span class="muted">keine Hosts</span>{% endfor %}</div>
+  {% if can('operator') and g.members %}
+  <details style="margin-top:8px"><summary class="muted" style="font-size:13px">Wartungsmodus für alle Hosts der Gruppe</summary>
+    <form method="post" action="/groups/{{ g.id }}/maintenance" class="form-row" style="margin-top:8px">
+      <label>Dauer<select name="duration">{% for v, l in [('60', '1 h'), ('2h', '2 h'), ('4h', '4 h'), ('8h', '8 h'), ('1d', '1 Tag')] %}<option value="{{ v }}" {{ 'selected' if v == '2h' }}>{{ l }}</option>{% endfor %}</select></label>
+      <label>Grund<input name="reason" style="width:220px"></label>
+      <button type="submit" name="action" value="start">starten</button>
+      <button type="submit" name="action" value="stop" class="secondary">beenden</button>
+    </form>
+  </details>
+  {% endif %}
 </div>
 {% else %}
 {% if not editing %}<div class="panel"><p class="muted">Noch keine Gruppen.</p></div>{% endif %}

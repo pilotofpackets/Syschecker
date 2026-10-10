@@ -455,6 +455,36 @@ def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("oper
     return {"job_id": db.create_job(host_id, req.type, params, created_by=user, immediate=req.immediate)}
 
 
+class MaintenanceRequest(BaseModel):
+    duration: str = "2h"        # 90 / 90m / 2h / 1d
+    reason: str = ""
+
+
+@router.post("/hosts/{host_id}/maintenance", tags=["admin"])
+def start_maintenance(host_id: str, req: MaintenanceRequest, user: str = Depends(api_role("operator")),
+                      db: Database = Depends(get_db)):
+    """Wartungsmodus: keine Meldungen für diesen Host bis zum Ende (z. B. aus einem Skript vor Arbeiten)."""
+    from . import maintenance
+    host = _host_or_404(db, host_id)
+    require_host(db, user, host_id)
+    try:
+        until = maintenance.start(db, host_id, maintenance.parse_duration(req.duration), req.reason, user)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    db.audit(user, "host.maintenance", f"{host['hostname']} bis {until} {req.reason[:200]} (API)")
+    return {"maintenance_until": until}
+
+
+@router.delete("/hosts/{host_id}/maintenance", tags=["admin"])
+def stop_maintenance(host_id: str, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    from . import maintenance
+    host = _host_or_404(db, host_id)
+    require_host(db, user, host_id)
+    maintenance.stop(db, host_id)
+    db.audit(user, "host.maintenance_stop", f"{host['hostname']} (API)")
+    return {"ok": True}
+
+
 class BulkJobRequest(BaseModel):
     type: str
     params: dict[str, Any] = {}

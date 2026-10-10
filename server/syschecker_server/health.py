@@ -17,7 +17,8 @@ from .db import Database, now
 DEFAULTS = {"disk_warn": 85, "disk_crit": 95, "inode_warn": 85, "inode_crit": 95, "cert_warn": 21, "cert_crit": 7,
             "mem_warn": 90, "load_warn": 0.0, "sustain": 15, "units": True,
             "ignore_units": "", "ignore_mounts": "/snap/*, /boot/efi", "patch_days": 7, "eol_days": 180,
-            "forecast_warn": 14, "forecast_crit": 3}
+            "forecast_warn": 14, "forecast_crit": 3, "vm_backup_days": 2, "vm_backup_crit": 7,
+            "vm_backup_ignore": "", "vm_backup_running_only": False}
 KINDS = {"disk": "Speicherplatz", "unit": "Dienst", "cert": "Zertifikat", "resource": "Last/RAM",
          "patch": "Sicherheitsupdates offen", "eol": "Betriebssystem-Ende"}
 EVENT = {"disk": "disk_full", "unit": "unit_failed", "cert": "cert_expiring", "resource": "resources",
@@ -53,6 +54,9 @@ def save_config(db: Database, form: dict) -> dict:
            "sustain": num("sustain", 0, 1440), "units": bool(form.get("units")),
            "patch_days": num("patch_days", 0, 365), "eol_days": num("eol_days", 0, 1095),
            "forecast_warn": num("forecast_warn", 0, 365), "forecast_crit": num("forecast_crit", 0, 365),
+           "vm_backup_days": num("vm_backup_days", 0, 365), "vm_backup_crit": num("vm_backup_crit", 0, 365),
+           "vm_backup_ignore": str(form.get("vm_backup_ignore") or "").strip()[:1000],
+           "vm_backup_running_only": bool(form.get("vm_backup_running_only")),
            "ignore_units": str(form.get("ignore_units") or "").strip()[:1000],
            "ignore_mounts": str(form.get("ignore_mounts") or "").strip()[:1000]}
     for a, b in (("disk_warn", "disk_crit"), ("inode_warn", "inode_crit")):
@@ -195,17 +199,19 @@ def update(db: Database, host: dict, facts: dict, notifier=None, at: float | Non
     ignored = {r["key"] for r in db.query("SELECT key FROM health_ignores WHERE host_id = ?", (host["id"],))}
     old = {r["key"]: r for r in db.query("SELECT * FROM host_health WHERE host_id = ?", (host["id"],))}
     name = host.get("hostname") or host["id"]
+    from .maintenance import active_id
+    quiet = active_id(db, host["id"], at)   # Wartungsmodus: nichts melden, nichts als gemeldet markieren (kommt danach)
     for key, row in old.items():
         if key not in current:
             db.execute("DELETE FROM host_health WHERE host_id = ? AND key = ?", (host["id"], key))
-            if row["notified"] and notifier and key not in ignored:
+            if row["notified"] and notifier and key not in ignored and not quiet:
                 notifier.emit("health_recovered", f"{name}: behoben – {row['message']}", "", host)
     for key, issue in current.items():
         row = old.get(key)
         since = row["since"] if row else ts
         notified = row["notified"] if row else 0
         due = issue["kind"] not in SUSTAINED or ts - since >= cfg["sustain"] * 60
-        if key not in ignored and due and RANK[issue["severity"]] > notified:
+        if key not in ignored and due and RANK[issue["severity"]] > notified and not quiet:
             if notifier:
                 notifier.emit(EVENT[issue["kind"]], f"{name}: {issue['message']}",
                               "kritisch" if issue["severity"] == "critical" else "Warnung", host)

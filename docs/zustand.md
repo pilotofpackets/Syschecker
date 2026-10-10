@@ -56,3 +56,11 @@ Drei weitere Prüfungen laufen pro Host mit (gleiche Seite, gleiche Benachrichti
 Eine Prognose gibt es ab 3 Tagen Daten; wächst die Belegung praktisch nicht (< 0,05 % pro Tag), steht dort „stabil“. Anzeige: Host → *Zustand*, Spalte „Prognose (30 Tage)“ mit Verlaufslinie.
 
 > **Warum kein Machine Learning?** Für „wann ist die Platte voll“ reicht ein robuster Trend – und er ist nachvollziehbar („+1,2 GB pro Tag seit 9 Tagen“). Lernende Modelle bräuchten Monate an Daten je Host, wären schwer zu erklären und würden bei den typischen Mustern (gleichmäßiges Wachstum, gelegentliches Aufräumen) nicht besser treffen. Wochenrhythmen (z. B. sonntags Vollbackup) ließen sich später ergänzen, falls nötig.
+
+## VMs ohne aktuelles Backup (Proxmox)
+
+Aus den Backup-Listen der Proxmox-Umgebungen (alle 30 Minuten gelesen) – funktioniert also auch für **fremde VMs ohne Agent**. Standard: Warnung, wenn das letzte Backup älter als 2 Tage ist, kritisch ab 7 Tagen oder wenn es noch nie eins gab (*Verwaltung → Grenzwerte*, 0 = aus). Ausgenommen sind Vorlagen, VMs mit dem Proxmox-Tag `no-backup` und Namen nach Muster (z. B. `test-*`); optional nur laufende VMs. Anzeige: *Hosts → Zustand → VM-Backups* und Kachel auf dem Dashboard; Ereignis „VM ohne aktuelles Backup“.
+
+## Wartungsmodus
+
+Während geplanter Arbeiten (Host-Seite → „Wartungsmodus einschalten“, für eine ganze Gruppe unter *Hosts → Gruppen*, oder per API `POST /api/v1/hosts/{id}/maintenance` mit `{"duration": "2h", "reason": "…"}`, Ende mit `DELETE`) gibt es für den Host **keine Meldungen** – weder offline noch Zustand, Jobs oder Sicherheitsupdates. Der Modus endet automatisch (höchstens 14 Tage). Zustandsprobleme, die während der Wartung entstanden sind und danach noch bestehen, werden beim nächsten Bericht gemeldet; ein Host, der dann noch offline ist, ebenfalls. Einmalige Ereignisse (z. B. „neue Sicherheitsupdates“) aus der Wartungszeit werden nicht nachgeholt.

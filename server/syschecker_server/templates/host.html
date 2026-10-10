@@ -12,6 +12,22 @@
 </div>
 
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
+{% set in_maint = (host.maintenance_until or 0) > now_ts %}
+{% if in_maint %}
+<div class="flash" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+  <span><strong>Wartungsmodus</strong> bis {{ host.maintenance_until|dt }}{% if host.maintenance_reason %} – {{ host.maintenance_reason }}{% endif %} <span class="muted">({{ host.maintenance_by }})</span>. Keine Meldungen für diesen Host; was danach noch besteht, wird gemeldet.</span>
+  {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/maintenance"><input type="hidden" name="action" value="stop"><button class="small secondary" type="submit">beenden</button></form>{% endif %}
+</div>
+{% elif can('operator') %}
+<details style="margin:-4px 0 10px"><summary class="muted" style="font-size:13px">Wartungsmodus einschalten (keine Meldungen während geplanter Arbeiten)</summary>
+  <form method="post" action="/hosts/{{ host.id }}/maintenance" class="form-row" style="margin-top:8px">
+    <input type="hidden" name="action" value="start">
+    <label>Dauer<select name="duration">{% for v, l in [('30', '30 min'), ('60', '1 h'), ('2h', '2 h'), ('4h', '4 h'), ('8h', '8 h'), ('1d', '1 Tag'), ('3d', '3 Tage'), ('7d', '7 Tage')] %}<option value="{{ v }}" {{ 'selected' if v == '2h' }}>{{ l }}</option>{% endfor %}</select></label>
+    <label>Grund<input name="reason" placeholder="Hardware-Tausch, Ticket 4711" style="width:240px"></label>
+    <button type="submit">Wartung starten</button>
+  </form>
+</details>
+{% endif %}
 {% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container', 'user', 'admin', 'service', 'dns', 'firewall_profile', 'min_version'])|list %}
 <div class="tabs">
   {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('health', 'Zustand' ~ (' (' ~ (host.health_crit + host.health_warn) ~ ')' if host.health_crit + host.health_warn else '')), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('cron', 'Cron (' ~ (host.cron_count or 0) ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('vulns', 'Lücken (' ~ (host.vuln_count or 0) ~ ')'), ('desired', 'Soll-Zustand'), ('jobs', 'Jobs')] %}

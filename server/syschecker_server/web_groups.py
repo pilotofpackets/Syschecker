@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from . import groups
@@ -85,3 +85,27 @@ def group_delete(gid: int, user: str = Depends(web_role("admin")), db: Database 
     groups.delete(db, gid)
     db.audit(user, "group.delete", g["name"])
     return redirect("/groups", msg=f"Gruppe „{g['name']}“ gelöscht")
+
+
+@router.post("/groups/{gid}/maintenance")
+def group_maintenance(gid: int, action: str = Form(...), duration: str = Form("2h"), reason: str = Form(""),
+                      user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    from . import maintenance
+    from .permissions import allowed_hosts
+    g = groups.get_group(db, gid)
+    if not g:
+        raise HTTPException(status_code=404)
+    hosts = allowed_hosts(db, user, groups.members(db, g))
+    try:
+        minutes = maintenance.parse_duration(duration)
+        for h in hosts:
+            if action == "stop":
+                maintenance.stop(db, h["id"])
+            else:
+                maintenance.start(db, h["id"], minutes, reason, user)
+    except ValueError as e:
+        return redirect("/groups", err=str(e))
+    db.audit(user, "group.maintenance" + ("_stop" if action == "stop" else ""),
+             f"{g['name']}: {len(hosts)} Host(s) {reason.strip()[:200]}")
+    return redirect("/groups", msg=f"Wartungsmodus {'beendet' if action == 'stop' else 'gestartet'} für "
+                                   f"{len(hosts)} Host(s) in „{g['name']}“")

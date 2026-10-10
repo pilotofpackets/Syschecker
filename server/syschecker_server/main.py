@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety,
+from . import (__version__, api, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety, vmbackup,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_proxmox, web_reports, web_rollouts, web_schedules, web_vulns)
 from .config import Settings
@@ -102,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     safety.notifier = notifier
     rollouts.notifier = notifier
     backup.notifier = notifier
+    vmbackup.notifier = notifier
     pinger = Pinger(db, settings.ping_interval)
     scheduler = Scheduler(db, settings, notifier=notifier)
     scheduler.tasks.append(backup.scheduled_task(db, settings))
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(cleanup.scheduled_task(db))
     scheduler.tasks.append(rollouts.scheduled_task(db))
     scheduler.tasks.append(eol.scheduled_task(db))
+    scheduler.tasks.append(vmbackup.scheduled_task(db))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

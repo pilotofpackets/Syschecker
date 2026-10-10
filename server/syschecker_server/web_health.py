@@ -24,7 +24,11 @@ def health_page(request: Request, kind: str = "", user: str = Depends(require_we
     counts = {k: sum(1 for r in rows if r["kind"] == k) for k in health.KINDS}
     if kind in health.KINDS:
         rows = [r for r in rows if r["kind"] == kind]
-    return render(request, "health.html", rows=rows, kind=kind, counts=counts, KINDS=health.KINDS)
+    from . import vmbackup
+    vm_rows = vmbackup.evaluate(db)
+    if kind == "vmbackup":
+        rows = []
+    return render(request, "health.html", rows=rows, kind=kind, counts=counts, KINDS=health.KINDS, vm_rows=vm_rows)
 
 
 @router.get("/certs", response_class=HTMLResponse)

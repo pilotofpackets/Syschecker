@@ -18,6 +18,16 @@
   <label class="field" style="margin-top:10px">Mounts nicht prüfen (Muster, kommagetrennt)<input name="ignore_mounts" value="{{ cfg.ignore_mounts }}" placeholder="/snap/*, /boot/efi"></label>
 </div>
 <div class="panel">
+  <h2 style="margin-top:0">Proxmox-Backups der VMs</h2>
+  <p class="muted" style="margin-top:0">Aus den Backup-Listen der Proxmox-Umgebungen (alle 30 min gelesen) – gilt auch für fremde VMs ohne Agent. Vorlagen und VMs mit dem Proxmox-Tag <code>no-backup</code> zählen nicht.</p>
+  <div class="fields">
+    <label class="field">Warnung, wenn letztes Backup älter als … Tage (0 = aus)<input type="number" name="vm_backup_days" min="0" max="365" value="{{ cfg.vm_backup_days }}"></label>
+    <label class="field">Kritisch ab … Tagen (ohne Backup: immer kritisch)<input type="number" name="vm_backup_crit" min="0" max="365" value="{{ cfg.vm_backup_crit }}"></label>
+    <label class="field">VM-Namen nicht prüfen (Muster, kommagetrennt)<input name="vm_backup_ignore" value="{{ cfg.vm_backup_ignore }}" placeholder="test-*, *-tmp"></label>
+  </div>
+  <label style="margin-top:8px;display:block"><input type="checkbox" name="vm_backup_running_only" value="1" {{ 'checked' if cfg.vm_backup_running_only }}> nur laufende VMs prüfen</label>
+</div>
+<div class="panel">
   <h2 style="margin-top:0">Dienste</h2>
   <label><input type="checkbox" name="units" value="1" {{ 'checked' if cfg.units }}> Fehlgeschlagene systemd-Units melden (<code>systemctl --failed</code>) – auf allen Hosts, unabhängig vom Profil</label>
   <label class="field" style="margin-top:10px">Units nicht melden (Muster, kommagetrennt)<input name="ignore_units" value="{{ cfg.ignore_units }}" placeholder="e2scrub_*, systemd-networkd-wait-online.service"></label>

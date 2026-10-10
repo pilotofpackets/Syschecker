@@ -32,6 +32,8 @@
   <a class="tile {{ 'crit' if stats.health_crit else 'warn' if stats.health_warn }}" href="/health" style="color:inherit"><div class="num">{{ stats.health_hosts }}</div><div class="label">mit Zustandsproblemen{% if stats.health_crit %} ({{ stats.health_crit }} kritisch){% endif %}</div></a>
   <a class="tile {{ 'crit' if stats.patch_overdue }}" href="/health?kind=patch" style="color:inherit"><div class="num">{{ stats.patch_overdue }}</div><div class="label">Sicherheitsupdates zu lange offen</div></a>
   <a class="tile {{ 'warn' if stats.eol_soon }}" href="/health?kind=eol" style="color:inherit"><div class="num">{{ stats.eol_soon }}</div><div class="label">Betriebssystem bald ohne Updates</div></a>
+  {% if stats.vm_backup %}<a class="tile warn" href="/health?kind=vmbackup" style="color:inherit"><div class="num">{{ stats.vm_backup }}</div><div class="label">VMs ohne aktuelles Backup</div></a>{% endif %}
+  {% if stats.maintenance %}<div class="tile"><div class="num">{{ stats.maintenance }}</div><div class="label">in Wartung (keine Meldungen)</div></div>{% endif %}
   <div class="tile {{ 'warn' if stats.drift }}"><div class="num">{{ stats.drift }}</div><div class="label">weichen vom Profil ab</div></div>
   <div class="tile"><div class="num">{{ stats.pending_jobs }}</div><div class="label">offene Jobs</div></div>
   <a class="tile {{ 'crit' if stats.below_min }}" href="/min-versions" style="color:inherit"><div class="num">{{ stats.below_min }}</div><div class="label">unter Mindestversion</div></a>
@@ -63,7 +65,7 @@
     <tbody>
     {% for h in hosts %}
       <tr>
-        <td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a><br><span class="muted mono">{{ h.primary_ip or '' }}</span>
+        <td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a>{% if (h.maintenance_until or 0) > now_ts %} <span class="badge" title="Wartung bis {{ h.maintenance_until|dt }}: {{ h.maintenance_reason or '' }}">Wartung</span>{% endif %}<br><span class="muted mono">{{ h.primary_ip or '' }}</span>
           {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</td>
         <td>{{ m.status(h) }}{% for r in h.offline_reasons %}<div class="muted" style="font-size:12px">{{ r }}</div>{% endfor %}</td>
         <td>{{ m.ping(h) }}</td>

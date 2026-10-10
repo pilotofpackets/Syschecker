@@ -407,6 +407,17 @@ CREATE TABLE IF NOT EXISTS rollout_hosts (
     PRIMARY KEY (rollout_id, host_id)
 );
 
+-- VMs ohne aktuelles Backup (Meldestand, siehe vmbackup.py)
+CREATE TABLE IF NOT EXISTS vm_backup_alerts (
+    cluster_id INTEGER NOT NULL,
+    vmid       INTEGER NOT NULL,
+    severity   TEXT NOT NULL,
+    message    TEXT NOT NULL,
+    since      INTEGER NOT NULL,
+    notified   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (cluster_id, vmid)
+);
+
 -- Festplattenbelegung über die Zeit (Prognose, siehe forecast.py)
 CREATE TABLE IF NOT EXISTS disk_samples (
     host_id  TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
@@ -723,6 +734,9 @@ class Database:
         ("rollout_hosts", "verify_job_id", "INTEGER"),
         ("rollout_hosts", "verify_params", "TEXT NOT NULL DEFAULT ''"),
         ("schedules", "checks_json", "TEXT NOT NULL DEFAULT ''"),
+        ("hosts", "maintenance_until", "INTEGER"),                # Wartungsmodus: keine Meldungen bis dahin
+        ("hosts", "maintenance_reason", "TEXT"),
+        ("hosts", "maintenance_by", "TEXT"),
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]
@@ -863,6 +877,7 @@ class Database:
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
                           "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
                           "health_crit, health_warn, update_lock, update_lock_reason, autoupdate_tool, autoupdate_enabled, "
+                          "maintenance_until, maintenance_reason, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:

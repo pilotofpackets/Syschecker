@@ -319,6 +319,8 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "health_hosts": sum(1 for h in hosts if h["health_crit"] or h["health_warn"]),
         "patch_overdue": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'patch'")["n"],
         "eol_soon": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'eol'")["n"],
+        "vm_backup": db.one("SELECT COUNT(*) AS n FROM vm_backup_alerts")["n"],
+        "maintenance": sum(1 for h in hosts if (h.get("maintenance_until") or 0) > now),
         "health_crit": sum(h["health_crit"] or 0 for h in hosts),
         "health_warn": sum(h["health_warn"] or 0 for h in hosts),
         "pending_jobs": db.one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')")["n"],
@@ -454,6 +456,27 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
     job_id = db.create_job(host_id, type, params, created_by=user, immediate=bool(immediate))
     db.audit(user, "job.create", f"#{job_id} {type} auf {host_id}{' (sofort)' if immediate else ''}")
     return redirect(f"/hosts/{host_id}?tab={tab}", msg=f"Job angelegt: {JOB_TYPES[type]}")
+
+
+@router.post("/hosts/{host_id}/maintenance")
+def host_maintenance(host_id: str, action: str = Form(...), duration: str = Form("2h"), reason: str = Form(""),
+                     back: str = Form(""), user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    from . import maintenance
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    target = back if back.startswith("/") and not back.startswith("//") else f"/hosts/{host_id}"
+    if action == "stop":
+        maintenance.stop(db, host_id)
+        db.audit(user, "host.maintenance_stop", host["hostname"])
+        return redirect(target, msg="Wartungsmodus beendet")
+    try:
+        until = maintenance.start(db, host_id, maintenance.parse_duration(duration), reason, user)
+    except ValueError as e:
+        return redirect(target, err=str(e))
+    from .scheduling import timezone
+    when = f"{datetime.fromtimestamp(until, timezone(db)):%d.%m. %H:%M}"
+    db.audit(user, "host.maintenance", f"{host['hostname']} bis {when} {reason.strip()[:200]}")
+    return redirect(target, msg=f"Wartungsmodus bis {when}")
 
 
 @router.post("/hosts/{host_id}/update-lock")
