@@ -1258,7 +1258,7 @@ class Database:
 
     def list_users(self) -> list[dict]:
         return self.query("SELECT username, role, email, disabled, created_at, last_login, mfa_method, failed_logins, "
-                          "locked_until FROM users ORDER BY username")
+                          "locked_until, host_groups FROM users ORDER BY username")
 
     def get_user(self, username: str) -> dict | None:
         return self.one("SELECT * FROM users WHERE username = ?", (username,))

@@ -11,6 +11,7 @@
   {% endif %}</div>
 </div>
 
+{% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 {% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container', 'user', 'admin', 'service', 'dns', 'firewall_profile', 'min_version'])|list %}
 <div class="tabs">
   {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('health', 'Zustand' ~ (' (' ~ (host.health_crit + host.health_warn) ~ ')' if host.health_crit + host.health_warn else '')), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('cron', 'Cron (' ~ (host.cron_count or 0) ~ ')'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('vulns', 'Lücken (' ~ (host.vuln_count or 0) ~ ')'), ('desired', 'Soll-Zustand'), ('jobs', 'Jobs')] %}
@@ -85,6 +86,14 @@
       <button type="submit">Speichern</button>
     </form>
     <p class="muted" style="font-size:13px">Gruppen: {% for g in host_groups %}<a class="badge" href="/groups">{{ g }}</a> {% else %}keine{% endfor %}</p>
+    {% if can('admin') and all_groups %}
+    <form method="post" action="/hosts/{{ host.id }}/groups" class="form-row">
+      <label>Direkt zuweisen (feste Mitglieder)<select name="groups" multiple size="{{ [all_groups|length, 5]|min }}">
+        {% for g in all_groups %}<option {{ 'selected' if g.fixed }}>{{ g.name }}</option>{% endfor %}</select></label>
+      <button type="submit" class="secondary">Gruppen speichern</button>
+    </form>
+    <p class="muted" style="font-size:12px">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben unabhängig davon bestehen. <a href="/groups?edit=new">Neue Gruppe</a></p>
+    {% endif %}
     {% if can('admin') %}<form method="post" action="/hosts/{{ host.id }}/delete" data-confirm="Host aus syschecker entfernen? (Der Agent registriert sich bei laufender Maschine neu.)">
       <button class="danger small" type="submit">Host entfernen</button>
     </form>{% endif %}

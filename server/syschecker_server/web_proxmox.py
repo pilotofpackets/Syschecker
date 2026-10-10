@@ -112,6 +112,17 @@ def proxmox_delete(cluster_id: int, user: str = Depends(web_role("admin")), db: 
 # VMs: Übersicht und Lebenszyklus
 # --------------------------------------------------------------------------
 
+def _require_vm(db: Database, user: str, cluster_id: int, vmid: int) -> None:
+    """Benutzer mit Gruppen: nur VMs, die zu einem ihrer Hosts gehören."""
+    from .permissions import allowed_ids
+    ids = allowed_ids(db, user)
+    if ids is None:
+        return
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm or vm.get("host_id") not in ids:
+        raise HTTPException(status_code=403, detail="Diese VM gehört zu keinem Host deiner Gruppen")
+
+
 def _back(back: str, cluster_id: int, vmid: int) -> str:
     return back if back.startswith("/") and not back.startswith("//") else f"/vms/{cluster_id}/{vmid}"
 
@@ -153,6 +164,7 @@ def vm_action(cluster_id: int, vmid: int, what: str = Form(...), back: str = For
               user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     if what not in vms.ACTIONS:
         raise HTTPException(status_code=404)
+    _require_vm(db, user, cluster_id, vmid)
     try:
         vms.action(db, cluster_id, vmid, what)
     except proxmox.ProxmoxError as e:

@@ -9,6 +9,7 @@ from . import crontab
 from .api import validate_job
 from .db import Database
 from .deps import get_db, require_web_user, web_role
+from .permissions import require_host
 from .web import redirect, render, templates
 
 router = APIRouter(include_in_schema=False)
@@ -45,6 +46,7 @@ def cron_change(host_id: str, entry_id: str, action: str = Form(...), schedule: 
     entry = db.one("SELECT * FROM host_cron WHERE host_id = ? AND id = ?", (host_id, entry_id))
     if not entry or action not in ACTIONS:
         raise HTTPException(status_code=404)
+    require_host(db, user, host_id)
     if action == "command" and not (db.get_host(host_id) or {}).get("cron_edit"):
         return redirect(f"/hosts/{host_id}?tab=cron",
                         err="Befehle ändern ist auf diesem Host gesperrt (allow_cron_command_edit in agent.conf)")

@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from . import health
 from .db import Database
 from .deps import get_db, require_web_user, web_role
+from .permissions import require_host
 from .web import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -41,6 +42,7 @@ def health_ignore(host_id: str, key: str = Form(...), ignored: str = Form(""),
                   user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     if not db.get_host(host_id):
         raise HTTPException(status_code=404)
+    require_host(db, user, host_id)
     health.set_ignored(db, host_id, key[:300], bool(ignored), user)
     db.audit(user, "health.ignore" if ignored else "health.unignore", f"{host_id} {key}")
     return redirect(f"/hosts/{host_id}?tab=health", msg="Wird auf diesem Host nicht mehr gemeldet" if ignored

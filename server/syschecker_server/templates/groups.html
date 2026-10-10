@@ -26,7 +26,7 @@ Sie werden für <a href="/schedules">Update-Wellen</a> und für Rechte pro Grupp
       <label class="field">Software-Kategorien<select name="categories" multiple size="4">{% for c in categories %}<option {{ 'selected' if c in (r.categories or []) }}>{{ c }}</option>{% endfor %}</select></label>
       <label class="field">Profile<select name="profiles" multiple size="4">{% for p in profiles %}<option {{ 'selected' if p.name in (r.profiles or []) }}>{{ p.name }}</option>{% endfor %}</select></label>
       <label class="field">Betriebssystem (z. B. ubuntu oder debian 12)<textarea name="os" rows="2">{{ (r.os or [])|join('\n') }}</textarea></label>
-      <label class="field">Feste Hosts (Hostname)<textarea name="hosts" rows="2">{{ (r.hosts or [])|join('\n') }}</textarea></label>
+      <label class="field">Feste Hosts (direkt zugewiesen)<select name="hosts" multiple size="6">{% for h in all_hosts %}<option {{ 'selected' if h.hostname in (r.hosts or []) or h.id in (r.hosts or []) }}>{{ h.hostname }}</option>{% endfor %}</select></label>
       <label class="field">Nur mit Tag (zusätzliche Bedingung)<textarea name="only_tags" rows="2">{{ (r.only_tags or [])|join('\n') }}</textarea></label>
       <label class="field">Ausgenommen (Hostname)<textarea name="exclude_hosts" rows="2">{{ (r.exclude_hosts or [])|join('\n') }}</textarea></label>
     </div>

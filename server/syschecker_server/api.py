@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from . import categories, drift, enrollment, health, minversions, signing, vulns
 from .db import JOB_TYPES, Database
 from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
+from .permissions import allowed_hosts, require_host
 from .security import hash_token, new_token
 
 router = APIRouter(prefix="/api/v1")
@@ -405,9 +406,11 @@ class HostPatch(BaseModel):
     tags: str | None = None
 
 
-@router.patch("/hosts/{host_id}", tags=["admin"], dependencies=operator)
-def patch_host(host_id: str, patch: HostPatch, db: Database = Depends(get_db)):
+@router.patch("/hosts/{host_id}", tags=["admin"])
+def patch_host(host_id: str, patch: HostPatch, user: str = Depends(api_role("operator")),
+               db: Database = Depends(get_db)):
     _host_or_404(db, host_id)
+    require_host(db, user, host_id)
     if patch.profile and not db.get_profile(patch.profile):
         raise HTTPException(status_code=400, detail="Profil existiert nicht")
     db.update_host_meta(host_id, profile=patch.profile, tags=patch.tags)
@@ -430,6 +433,7 @@ class JobRequest(BaseModel):
 @router.post("/hosts/{host_id}/jobs", tags=["admin"])
 def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     _host_or_404(db, host_id)
+    require_host(db, user, host_id)
     try:
         params = validate_job(req.type, req.params)
     except ValueError as e:
@@ -461,6 +465,7 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
             hosts = select_hosts(db, req.target, req.profile, signing.agent_release(request.app.state.settings))
         else:
             raise ValueError("host_ids oder target angeben")
+        hosts = allowed_hosts(db, user, hosts)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     from .scheduling import update_lock_reason
@@ -497,8 +502,11 @@ def get_job(job_id: int, db: Database = Depends(get_db), user: dict = Depends(ap
     return job if user["role"] == "admin" else redact(job)
 
 
-@router.post("/jobs/{job_id}/cancel", tags=["admin"], dependencies=operator)
-def cancel_job(job_id: int, db: Database = Depends(get_db)):
+@router.post("/jobs/{job_id}/cancel", tags=["admin"])
+def cancel_job(job_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    job = db.get_job(job_id)
+    if job:
+        require_host(db, user, job["host_id"])
     if not db.cancel_job(job_id):
         raise HTTPException(status_code=409, detail="Job ist nicht mehr ausstehend")
     return {"ok": True}

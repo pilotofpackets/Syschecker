@@ -285,6 +285,8 @@ def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")
     host = db.get_host(host_id)
     if not host:
         raise HTTPException(status_code=404)
+    from .permissions import require_host
+    require_host(db, user, host_id)
     ctx = desired_context(db, host)
     cmp, row = ctx["cmp"], ctx["plan_row"]
     if what == "packages":

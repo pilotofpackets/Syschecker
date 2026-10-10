@@ -55,6 +55,13 @@ def schedules(request: Request, user: str = Depends(require_web_user), db: Datab
 async def schedule_create(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     try:
         s = scheduling.clean_schedule(_form_dict(await request.form()), db)
+        from .permissions import user_groups
+        mine = user_groups(db, user)
+        # eingeschränkte Benutzer: Zeitpläne nur für eigene Gruppen (Zeitpläne laufen später ohne Benutzer)
+        if mine and (s["target"] != "group" or s["group_name"] not in mine or
+                     any(w["group"] not in mine for w in json.loads(s["waves_json"] or "[]"))):
+            raise ValueError(f"Du darfst Zeitpläne nur für deine Gruppen anlegen ({', '.join(mine)}); "
+                             "Hosts: „aus Gruppe“ wählen")
     except ValueError as e:
         return redirect("/schedules", err=str(e))
     db.execute("INSERT INTO schedules(name, job_type, params_json, target, profile, days, time, created_by, "
@@ -140,7 +147,9 @@ def updates_lock(lock: str = Form(""), user: str = Depends(web_role("admin")), d
 def os_autoupdate_all(enabled: str = Form(""), user: str = Depends(web_role("operator")),
                       db: Database = Depends(get_db)):
     want = 1 if enabled else 0
-    hosts = [h for h in db.list_hosts() if h.get("pkg_manager") in ("apt", "dnf") and h.get("autoupdate_enabled") != want]
+    from .permissions import allowed_hosts
+    hosts = [h for h in allowed_hosts(db, user, db.list_hosts())
+             if h.get("pkg_manager") in ("apt", "dnf") and h.get("autoupdate_enabled") != want]
     for h in hosts:
         db.create_job(h["id"], "autoupdate_set", {"enabled": bool(want)}, created_by=user, immediate=True)
     db.audit(user, "updates.os_autoupdate", f"{'an' if want else 'aus'} auf {len(hosts)} Host(s)")

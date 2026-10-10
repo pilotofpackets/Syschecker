@@ -321,7 +321,9 @@ def min_version_delete(rule_id: int, user: str = Depends(web_role("admin")), db:
 
 @router.post("/min-versions/{rule_id}/upgrade")
 def min_version_upgrade(rule_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    hits = minversions.violations(db, rule_id=rule_id)
+    from .permissions import allowed_ids
+    ids = allowed_ids(db, user)
+    hits = [v for v in minversions.violations(db, rule_id=rule_id) if ids is None or v["host_id"] in ids]
     for v in hits:
         db.create_job(v["host_id"], "upgrade", {"packages": [v["package"]]}, created_by=user)
     db.audit(user, "min_version.upgrade", f"Regel {rule_id}: {len(hits)} Host(s)")

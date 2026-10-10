@@ -16,6 +16,8 @@ from fastapi.templating import Jinja2Templates
 from . import __version__, drift, enrollment, hostplan, installers, mfa, notify, signing
 from .api import PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
+from .groups import list_groups
+from .permissions import allowed_hosts, require_host
 from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
 from .vms import ACTIONS as VM_ACTIONS
 from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
@@ -73,7 +75,8 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     if "user" not in ctx:
         ctx["user"] = current_user(request)
     role = (ctx["user"] or {}).get("role")
-    ctx["can"] = lambda required: has_role(role, required)
+    if "can" not in ctx:
+        ctx["can"] = lambda required: has_role(role, required)
     ctx["ROLES"] = ROLES
     ctx.setdefault("flash", request.query_params.get("msg"))
     ctx.setdefault("error", request.query_params.get("err"))
@@ -288,6 +291,7 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only)})
         hosts = select_hosts(db, target, profile or None, signing.agent_release(request.app.state.settings))
+        hosts = allowed_hosts(db, user, hosts)
     except ValueError as e:
         return redirect("/", err=str(e))
     from .scheduling import update_lock_reason
@@ -319,9 +323,18 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     host["status"] = host_status(host, settings.offline_after)
     host["offline_reasons"] = offline_reasons(host, settings.offline_after) if host["status"] == "offline" else []
     ctx: dict = {"host": host, "tab": tab, "q": q, "profiles": db.list_profiles()}
+    from .permissions import may_operate
+    me = current_user(request) or {}
+    if not may_operate(db, me.get("username", ""), host_id):
+        # Host liegt außerhalb der Gruppen des Benutzers: nur ansehen, keine Knöpfe zum Steuern
+        ctx["can"] = lambda required: has_role(me.get("role"), required) and required == "viewer"
+        ctx["readonly_note"] = "Dieser Host gehört zu keiner deiner Gruppen – du kannst ihn ansehen, aber nicht steuern."
     ctx["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
     from .groups import groups_of_host
     ctx["host_groups"] = groups_of_host(db, host_id) if tab == "overview" else []
+    ctx["all_groups"] = [dict(g, fixed=host["hostname"] in (g["rules"].get("hosts") or [])
+                              or host_id in (g["rules"].get("hosts") or [])) for g in list_groups(db)] \
+        if tab == "overview" else []
     ctx["agent_release"] = signing.agent_release(settings)
     from .vms import vm_for_host
     ctx["vm"] = vm_for_host(db, host_id)
@@ -370,6 +383,7 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
                     user: str = Depends(web_role("operator")),
                     db: Database = Depends(get_db)):
     _host(db, host_id)
+    require_host(db, user, host_id)
     tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron") else "jobs"
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only),
@@ -390,6 +404,7 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
 def host_update_lock(host_id: str, lock: str = Form(""), reason: str = Form(""),
                      user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     host = _host(db, host_id)
+    require_host(db, user, host_id)
     db.execute("UPDATE hosts SET update_lock = ?, update_lock_reason = ? WHERE id = ?",
                (1 if lock else 0, reason.strip()[:200] or None, host_id))
     db.audit(user, "host.update_lock" if lock else "host.update_unlock", f"{host['hostname']} {reason.strip()[:200]}")
@@ -400,6 +415,7 @@ def host_update_lock(host_id: str, lock: str = Form(""), reason: str = Form(""),
 def host_meta(host_id: str, profile: str = Form(""), tags: str = Form(""), user: str = Depends(web_role("operator")),
               db: Database = Depends(get_db)):
     _host(db, host_id)
+    require_host(db, user, host_id)
     if profile and not db.get_profile(profile):
         return redirect(f"/hosts/{host_id}", err="Profil existiert nicht")
     db.update_host_meta(host_id, profile=profile, tags=tags.strip())
@@ -523,6 +539,9 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
 
 @router.post("/jobs/{job_id}/cancel")
 def job_cancel(job_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    job = db.get_job(job_id)
+    if job:
+        require_host(db, user, job["host_id"])
     if db.cancel_job(job_id):
         return redirect(f"/jobs/{job_id}", msg="Job abgebrochen")
     return redirect(f"/jobs/{job_id}", err="Job läuft bereits oder ist abgeschlossen")
@@ -724,6 +743,7 @@ def users(request: Request, user: str = Depends(web_role("admin")), db: Database
     return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300),
                   mfa_required_role=db.get_setting("mfa_required_role") or "", now=int(time.time()),
                   api_tokens=db.list_api_tokens(), locked_ips=db.list_locked_ips(),
+                  host_groups=list_groups(db),
                   global_api_token=db.get_setting("global_api_token_disabled") != "1")
 
 
@@ -757,7 +777,8 @@ def _guard_last_admin(db: Database, target: str, new_role: str | None = None, di
 
 @router.post("/users/{username}")
 def user_update(username: str, role: str = Form(...), email: str = Form(""), disabled: str = Form(""),
-                password: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+                password: str = Form(""), host_groups: list[str] = Form([]), groups_set: str = Form(""),
+                user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     if not db.get_user(username):
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
     if role not in ROLES:
@@ -771,8 +792,14 @@ def user_update(username: str, role: str = Form(...), email: str = Form(""), dis
             return redirect("/users", err=problem)
     db.update_user(username, role=role, email=email.strip(), disabled=bool(disabled),
                    password_hash=hash_password(password) if password else None)
+    if groups_set:                       # Formular enthält die Gruppenauswahl
+        from .groups import list_groups
+        known = {g["name"] for g in list_groups(db)}
+        db.execute("UPDATE users SET host_groups = ? WHERE username = ?",
+                   (",".join(g for g in host_groups if g in known), username))
     db.audit(user, "user.update", f"{username}: Rolle {role}{', deaktiviert' if disabled else ''}"
-                                  f"{', Passwort gesetzt' if password else ''}")
+                                  f"{', Passwort gesetzt' if password else ''}"
+                                  f"{', Gruppen ' + ','.join(host_groups) if groups_set else ''}")
     return redirect("/users", msg=f"Benutzer {username} gespeichert")
 
 
