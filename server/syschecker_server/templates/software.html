@@ -5,7 +5,7 @@
 <div class="tabs">
   <a href="/software" class="{{ 'active' if view == 'categories' }}">Kategorien-Abgleich</a>
   <a href="/software?view=added" class="{{ 'active' if view == 'added' }}">Zusätzlich installiert</a>
-  <a href="/software?view=edit" class="{{ 'active' if view == 'edit' }}">Kategorien verwalten</a>
+  <a href="/software?view=edit" class="{{ 'active' if view == 'edit' }}">{{ 'Kategorien verwalten' if can('admin') else 'Kategorien' }}</a>
 </div>
 
 {% if view == 'categories' %}

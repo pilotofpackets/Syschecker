@@ -66,7 +66,9 @@ Die Web-UI läuft dann unter `https://<SYSCHECKER_DOMAIN>` (Caddy kümmert sich 
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install .
-SYSCHECKER_PUBLIC_URL=http://10.0.0.10:8000 SYSCHECKER_ADMIN_PASSWORD=geheim .venv/bin/syschecker-server
+# nur zum Ausprobieren ohne HTTPS – für den Betrieb TLS einrichten (docs/tls.md)
+SYSCHECKER_PUBLIC_URL=http://10.0.0.10:8000 SYSCHECKER_REQUIRE_HTTPS=false SYSCHECKER_SECURE_COOKIES=false \
+    SYSCHECKER_ADMIN_PASSWORD=geheim .venv/bin/syschecker-server
 ```
 
 Für den Dauerbetrieb gibt es `deploy/syschecker-server.service`.
@@ -160,7 +162,7 @@ syschecker-server reset-password admin        # Docker: docker compose exec sysc
 
 ## Benachrichtigungen
 
-Unter **Benachrichtigungen** (nur Admins) richtest du SMTP und/oder einen Slack-Incoming-Webhook ein und legst fest, welche Ereignisse gemeldet werden. Ereignisse eines Durchlaufs (alle 30 s) werden zu einer Nachricht gebündelt. Fehlgeschlagene Zustellungen werden bis zu 5-mal wiederholt und im Versandprotokoll angezeigt.
+Unter **Benachrichtigungen** (nur Admins) richtest du SMTP und/oder einen Slack-Incoming-Webhook ein und legst fest, welche Ereignisse gemeldet werden. Ereignisse, die kurz nacheinander auftreten, werden zu einer Nachricht gebündelt (Durchlauf etwa alle 10 s). Fehlgeschlagene Zustellungen werden pro Kanal bis zu insgesamt 5-mal versucht und im Versandprotokoll angezeigt.
 
 ## Jobs
 
@@ -178,6 +180,13 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `container_start` / `_stop` / `_restart` | Docker-/Podman-API | |
 | `compose_update` | `docker compose pull && up -d` | |
 | `image_prune` | ungenutzte (dangling) Images entfernen | |
+| `user_ensure` | Benutzer anlegen/anpassen (Gruppen, Shell, Passwort-Hash, SSH-Keys, sudo) – nie root/Systemkonten | |
+| `network_apply` | Netzwerk aus dem Bauplan schreiben, mit automatischer Rückabwicklung nach 90 s | |
+| `cron_set` | Cronjob (de)aktivieren, Zeitplan ändern; Befehl nur mit `allow_cron_command_edit` | |
+| `autoupdate_set` | automatische OS-Updates (unattended-upgrades / dnf-automatic) ein/aus | |
+| `agent_update` | Agent durch signierte neue Version ersetzen | |
+
+zypper und pacman entsprechend. Welche Typen ein Host annimmt, begrenzt `allowed_jobs` in der `agent.conf`; Details in [docs/sicherheit.md](docs/sicherheit.md).
 
 Paketnamen werden auf Server und Agent gegen ein striktes Muster geprüft. Die Konfigurationsdateien bleiben bei Updates erhalten (`--force-confold`).
 
@@ -233,6 +242,9 @@ Prometheus-Scrape-Config:
 | `SYSCHECKER_AGENT_PUBKEY` | – | öffentlicher Schlüssel eines **offline** verwahrten Signaturschlüssels; dann signiert der Server nicht selbst (siehe `docs/sicherheit.md`) |
 | `SYSCHECKER_PROVISIONING_URL` | – | optionale HTTP-Adresse **nur** für Boot-Dateien/Installer-Konfiguration (PXE) |
 | `SYSCHECKER_SECURE_COOKIES` | wie `REQUIRE_HTTPS` | Cookies nur über HTTPS |
+| `SYSCHECKER_HOST` / `SYSCHECKER_PORT` | `0.0.0.0` / `8000` | Adresse und Port des Servers |
+| `SYSCHECKER_TRUSTED_PROXIES` | `127.0.0.1` | Reverse-Proxys, deren `X-Forwarded-*` gelten (Docker: nur der Caddy-Container). Nie `*`, wenn der Server-Port direkt erreichbar ist |
+| `SYSCHECKER_AGENT_DIR` | `agent/` im Paket | Verzeichnis der ausgelieferten Agent-Datei |
 
 Agent-Konfiguration: `/etc/syschecker/agent.conf` (siehe `agent/agent.conf.example`).
 
@@ -266,6 +278,7 @@ docs/                       Zero-Touch, PXE, Proxmox
 
 ## Roadmap-Ideen
 
-- zypper (SUSE) und pacman (Arch) als Agent-Backends
-- Geplante Wartungsfenster für Jobs
 - Weitere Benachrichtigungskanäle (Matrix, Teams, Telegram)
+- Proxmox: auf einen Snapshot zurücksetzen per Knopf
+- Anmeldung über LDAP/Active Directory bzw. SSO (OIDC)
+- Agent-Updates in Wellen (erst Testgruppe, dann alle)

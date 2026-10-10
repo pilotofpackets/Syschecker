@@ -1,6 +1,6 @@
 # Sicherheitsanalyse
 
-Stand: Version 0.3 (Agent 0.3.0). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
+Stand: Version 0.8 (Agent 0.8.0), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
 
 **Kurzfassung:**
 - Der **Agent läuft als root** und baut nur **ausgehende** Verbindungen auf.
@@ -64,7 +64,10 @@ docker = false                              # Docker-Socket nicht anfassen
 
 | Bereich | Quelle |
 |---|---|
-| System | `/etc/os-release`, `/etc/machine-id`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mounts`, `/proc/uptime`, `/sys/class/dmi/id/{sys_vendor,product_name}`, `/boot` (Kernel-Dateinamen) |
+| System | `/etc/os-release`, `/etc/machine-id`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mounts`, `/proc/uptime`, Lastmittel, `statvfs` (Belegung/Inodes), `/sys/class/dmi/id/{sys_vendor,product_name,product_uuid}`, `/boot` (Kernel-Dateinamen) |
+| Cron | `/etc/crontab`, `/etc/cron.d/*`, Benutzer-crontabs (`/var/spool/cron…`), `/etc/cron.{hourly,daily,weekly,monthly}`, `systemctl list-timers` |
+| Zertifikate | Zertifikatsdateien an üblichen Orten (Let's Encrypt, nginx, Apache, HAProxy, Postfix, Dovecot, `/etc/pki`, `/etc/ssl`, eigene `cert_paths`) – nur der **öffentliche** Teil (`BEGIN CERTIFICATE`), Schlüsseldateien werden übersprungen; TLS-Handshake zu eigenen lauschenden Ports (443, 8443, 636, 993 …) |
+| Firewall | `ufw status`, `firewall-cmd --list-all` |
 | Pakete | `dpkg-query`, `apt list --upgradable`, `apt-mark`, `/var/log/apt/history.log*`, `/var/log/installer/initial-status.gz` bzw. `rpm -qa`, `dnf check-update`, `dnf updateinfo` |
 | Konten | `/etc/passwd`, `/etc/group`, `/etc/shadow`, `/etc/sudoers`, `/etc/sudoers.d/*`, `~/.ssh/authorized_keys` aller Konten |
 | Dienste | `systemctl list-units`, `systemctl list-unit-files`, `systemctl --failed` |
@@ -78,10 +81,13 @@ docker = false                              # Docker-Socket nicht anfassen
 | Paketnamen und -versionen, verfügbare Updates | Dateiinhalte, Konfigurationsdateien |
 | Kontoname, UID, Gruppen, Shell, Home, Admin ja/nein | **Passwort-Hashes**: nur der Status *gesetzt / gesperrt / leer* |
 | SSH-Key-Typ, **SHA256-Fingerprint** und Kommentar | der öffentliche Schlüssel selbst |
-| Dienstnamen und Zustand | Logs, Prozessargumente |
+| Dienstnamen und Zustand | Logs, Prozessargumente (Ausnahme: Cron-Befehlszeilen, s. u.) |
 | IPs, MACs, Routen, DNS-Server, offene Ports mit Prozessnamen | Netzwerkverkehr |
 | Containername, Image, Status, Health, Compose-Projekt | **Umgebungsvariablen** und Volumes der Container (enthalten oft Passwörter) |
-| Hardware, Datenträger-Belegung, Kernel | |
+| Hardware (inkl. SMBIOS-UUID zur sicheren VM-Zuordnung), Datenträger-Belegung, Last/RAM, Kernel | |
+| Cronjobs und Timer: Zeitplan, Benutzer, **Befehlszeile** (gekürzt auf 500 Zeichen) | Skriptinhalte |
+| Zertifikate: Name, weitere Namen, Aussteller, Ablaufdatum, Fundort | private Schlüssel |
+| Firewall-Regeln (ufw/firewalld) | |
 
 Hinweis: Der Kommentar eines SSH-Keys ist oft eine E-Mail-Adresse oder ein Gerätename.
 
@@ -89,9 +95,9 @@ Hinweis: Der Kommentar eines SSH-Keys ist oft eine E-Mail-Adresse oder ein Gerä
 
 Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenketten-Kommandos):
 
-`dpkg-query`, `apt`, `apt-get`, `apt-mark`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `zypper`, `pacman`, `checkupdates`, `arch-audit`, `systemctl`, `systemd-detect-virt`, `ip`, `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
+`dpkg-query`, `apt`, `apt-get`, `apt-mark`, `apt-config`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `zypper`, `pacman`, `checkupdates`, `arch-audit`, `systemctl`, `systemd-detect-virt`, `ip`, `ufw` (nur `status`), `firewall-cmd` (nur lesend), `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
 
-Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visudo` (prüft die sudoers-Datei vor dem Aktivieren), `chown`, `restorecon` (SELinux), `netplan`, `nmcli`, `systemctl restart networking`, `systemctl restart systemd-networkd`. Für `cron_set`: `crontab -u <benutzer>`, `systemctl enable/disable --now <timer>`.
+Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visudo` (prüft die sudoers-Datei vor dem Aktivieren), `restorecon` (SELinux), `netplan`, `nmcli`, `systemctl restart networking`, `systemctl restart systemd-networkd`. Für `cron_set`: `crontab -u <benutzer>`, `systemctl enable/disable --now <timer>`.
 
 ### Was der Server auslösen kann (Jobs)
 
@@ -104,8 +110,8 @@ Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visu
 | `reboot` | `shutdown -r +N` | – |
 | `container_start/stop/restart`, `image_prune` | Docker-API | Containername gegen striktes Muster geprüft |
 | `compose_update` | `docker compose pull && up -d` im Projektverzeichnis | Verzeichnis aus den Container-Labels; die setzt nur, wer ohnehin Docker-Rechte hat |
-| `user_ensure` | Benutzer anlegen/anpassen: Gruppen, Shell, sudo (`/etc/sudoers.d/90-syschecker-<name>`), Passwort-Hash, SSH-Keys | Nur auf Knopfdruck (Host → Soll-Zustand) oder einmalig nach einer Bauplan-Installation. Name, Gruppen und Shell gegen feste Muster/Liste geprüft; nur SHA-512-/yescrypt-Hashes, nie Klartext; SSH-Keys werden in einem markierten Block in `authorized_keys` verwaltet, eigene Keys bleiben erhalten; `root` und Systemkonten (UID < 1000) sind tabu |
-| `network_apply` | Netzwerk nach Bauplan (IP, Maske, Gateway, VLAN, IPv6 an/aus, DNS, MTU) über netplan, NetworkManager oder ifupdown | Alte Konfiguration wird gesichert. Erreicht der Agent den Server danach nicht innerhalb von **90 s**, stellt er die alte Konfiguration automatisch wieder her (auch nach einem Absturz/Neustart des Agents) |
+| `user_ensure` | Benutzer anlegen/anpassen: Gruppen, Shell, sudo (`/etc/sudoers.d/90-syschecker-<name>`), Passwort-Hash, SSH-Keys | Nur auf Knopfdruck (Host → Soll-Zustand) oder einmalig nach einer Bauplan-Installation. Name, Gruppen und Shell gegen feste Muster/Liste geprüft; nur SHA-512-/yescrypt-Hashes, nie Klartext; SSH-Keys werden in einem markierten Block in `authorized_keys` verwaltet, eigene Keys bleiben erhalten – geschrieben **mit den Rechten des Benutzers** (Kindprozess mit dessen uid/gid), damit Symlinks im Home nichts außerhalb erreichen; Shell muss in `/etc/shells` stehen; `root` und Systemkonten (UID < 1000) sind tabu |
+| `network_apply` | Netzwerk nach Bauplan (IP, Maske, Gateway, VLAN, IPv6 an/aus, DNS, MTU) über netplan, NetworkManager, ifupdown oder systemd-networkd | Alle Werte prüft auch der Agent (IP-Adressen, Domains, Zahlen), bevor er eine Datei anfasst. Alte Konfiguration wird gesichert; zurückgenommen wird genau, was diese Änderung verändert hat. Erreicht der Agent den Server danach nicht innerhalb von **90 s**, stellt er die alte Konfiguration automatisch wieder her (auch nach einem Absturz/Neustart des Agents) |
 | `cron_set` | Cronjob deaktivieren/aktivieren (Zeile wird mit `#syschecker-off#` auskommentiert), Zeitplan ändern; cron.daily-Skripte per Ausführungsrecht, systemd-Timer per `systemctl enable/disable` | Nur der Zeitplan ist frei änderbar. **Befehle ändern** entspricht beliebigem Code als root und ist deshalb nur mit `allow_cron_command_edit = true` in agent.conf möglich (Standard: aus). Änderung nur, wenn die Zeile noch exakt so aussieht wie gemeldet |
 | `autoupdate_set` | unattended-upgrades bzw. dnf-automatic ein-/ausschalten (eigene Datei `/etc/apt/apt.conf.d/52syschecker-auto-upgrades` bzw. `systemctl enable/disable` der dnf-automatic-Timer) | installiert das Werkzeug beim Einschalten bei Bedarf aus den konfigurierten Quellen |
 | `agent_update` | eigene Agent-Datei durch die Version vom Server ersetzen und neu laden | nur mit gültiger Ed25519-Signatur zum bei der Installation hinterlegten Schlüssel, nie ein Downgrade (siehe unten) |
@@ -118,7 +124,7 @@ Wer `user_ensure`/`network_apply` auf einem Host nicht möchte, schließt sie pe
 
 ### Agent-Updates (`agent_update`)
 
-Agents aktualisieren sich **nur auf Knopfdruck** (Host-Seite oder Provisionierung → Agent-Updates) und nur, wenn die neue Datei eine gültige **Ed25519-Signatur** trägt. Den öffentlichen Schlüssel bekommt der Agent bei der Installation (`update_pubkey` in agent.conf); ändern kann ihn nur root auf dem Host. Ältere Versionen werden nie installiert (kein Downgrade auf eine verwundbare, aber gültig signierte Version). Vor dem Austausch prüft der Agent die Syntax, die alte Datei bleibt als `.bak` liegen.
+Agents aktualisieren sich **nur auf Knopfdruck** (Host-Seite oder Provisionierung → Agent-Updates) und nur, wenn die neue Datei eine gültige **Ed25519-Signatur** trägt. Den öffentlichen Schlüssel bekommt der Agent bei der Installation (`update_pubkey` in agent.conf); ändern kann ihn nur root auf dem Host. Ältere Versionen werden nicht installiert (kein Downgrade auf eine verwundbare, aber gültig signierte Version) – außer `allow_downgrade = true` steht lokal in der agent.conf; per Server lässt sich das nicht einschalten. Vor dem Austausch prüft der Agent die Syntax, die alte Datei bleibt als `.bak` liegen.
 
 | Betriebsart | Wer signiert | Schutz |
 |---|---|---|
@@ -227,19 +233,23 @@ Für Proxmox-VMs mit `managed: false` installiert syschecker **keinen** Agent. D
 ## 5. Schutzmechanismen im Server
 
 - Jeder Host hat ein eigenes Token und sieht und beendet **nur seine eigenen** Jobs.
-- Rollen: Betrachter, Operator, Admin, serverseitig für Web und API geprüft. Tokens und Passwort-Hashes sehen nur Admins.
-- Sessions: signiertes Cookie, `HttpOnly`, `SameSite=Strict`, gebunden an eine Sitzungsgeneration. Passwortwechsel oder Deaktivierung beendet alle Sitzungen sofort.
+- Rollen: Betrachter, Operator, Admin, serverseitig für Web und API geprüft. Tokens und Passwort-Hashes sehen nur Admins – auch in Job-Parametern und Profil-Benutzern werden sie für andere geschwärzt.
+- Sessions: signiertes Cookie, `HttpOnly`, `SameSite=Strict`, gebunden an eine Sitzungsgeneration. Passwortwechsel, Deaktivierung **und Abmelden** beenden alle Sitzungen sofort.
+- 2FA-Pflicht gilt auch für persönliche API-Tokens; den zweiten Faktor wechseln geht nur nach Deaktivieren mit Passwort.
 - CSRF: POST-Anfragen mit fremdem `Origin` werden abgelehnt.
-- Ausgaben werden HTML-escaped (Jinja-Autoescape). Daten von Agents (Hostnamen, Paketnamen) landen nie in JavaScript.
+- Ausgaben werden HTML-escaped (Jinja-Autoescape). Daten von Agents oder Proxmox (Hostnamen, Cron-Benutzer, VM-Namen) landen nie in JavaScript – Sicherheitsabfragen stehen als `data-confirm`-Attribut.
+- Ein bekannter Host (gleiche Machine-ID) wird nur mit seinem bisherigen Token neu verschlüsselt; ohne landet die Anmeldung in der Freigabeliste.
+- Proxmox-VMs werden Hosts über Bauplan, dann SMBIOS-UUID und erst zuletzt über eine eindeutige MAC zugeordnet – ein Host kann sich keine fremde VM „holen“ (Snapshots, Neu-Aufsetzen).
+- `X-Forwarded-*` gilt nur vom konfigurierten Reverse-Proxy (`SYSCHECKER_TRUSTED_PROXIES`; Docker: nur der Caddy-Container).
 - Audit-Log für Logins (auch fehlgeschlagene), Jobs, Profil- und Benutzeränderungen.
-- Provisionierungs-Endpunkte verlangen das Registrierungs-Token. Unbekannte MACs installieren per PXE standardmäßig **nicht** automatisch.
+- Provisionierungs-Endpunkte verlangen das Registrierungs-Token. Ein Bauplan-Token gilt nur für das Profil seines Bauplans; ist das globale Token abgeschaltet, liefert es außer dem PXE-Einstieg nichts mehr. Unbekannte MACs installieren per PXE standardmäßig **nicht** automatisch.
 
 ## 6. Bekannte Risiken und Grenzen
 
 | Risiko | Bewertung | Gegenmaßnahme |
 |---|---|---|
 | **Übernahme des Servers oder eines Admin-/Operator-Kontos** | hoch: Pakete installieren/entfernen und Neustarts auf allen Hosts | Server isolieren, Web-UI nur über VPN/Management-Netz, wenige Operatoren/Admins, Audit-Log prüfen; `allowed_jobs` auf sensiblen Hosts |
-| **Registrierungs-Token bekannt** | mittel: Ein Angreifer kann Fantasie-Hosts anmelden und mit der (lokal lesbaren) Machine-ID eines echten Hosts dessen Identität übernehmen, also falsche Inventardaten senden und dessen Jobs abholen | **Freigabe neuer Hosts** einschalten (Provisionierung): per globalem Token registrierte Hosts – auch eine Neuanmeldung mit der Machine-ID eines bekannten Hosts – landen erst in einer Freigabeliste und bekommen bis dahin weder Jobs noch Einblick; das alte Token des bekannten Hosts bleibt so lange gültig. Zusätzlich **Einmal-Tokens** für das Onboarding nutzen und das globale Token für Agent-Registrierungen sperren – Baupläne (Proxmox, PXE, USB/ISO) bringen automatisch ihr eigenes Einmal-Token mit und funktionieren weiter; globales Token in der UI rotieren. Agents löschen das Token nach dem Onboarding aus ihrer Konfiguration |
+| **Registrierungs-Token bekannt** | mittel: Ein Angreifer kann Fantasie-Hosts anmelden (falsche Inventardaten). Einen **bekannten** Host übernehmen geht seit 0.8 nicht mehr ohne dessen bisheriges Token – sonst wartet die Anmeldung auf Freigabe | **Freigabe neuer Hosts** einschalten (Provisionierung): per globalem Token registrierte Hosts – auch eine Neuanmeldung mit der Machine-ID eines bekannten Hosts – landen erst in einer Freigabeliste und bekommen bis dahin weder Jobs noch Einblick; das alte Token des bekannten Hosts bleibt so lange gültig. Zusätzlich **Einmal-Tokens** für das Onboarding nutzen und das globale Token für Agent-Registrierungen sperren – Baupläne (Proxmox, PXE, USB/ISO) bringen automatisch ihr eigenes Einmal-Token mit und funktionieren weiter; globales Token in der UI rotieren. Agents löschen das Token nach dem Onboarding aus ihrer Konfiguration |
 | **HTTP** (nur Provisionierungs-URL für PXE) | gering bis mittel im Installationsnetz: Installer-Konfiguration kann mitgelesen werden | HTTPS ist erzwungen; der Agent-Code und alle Agent-Verbindungen laufen immer über HTTPS mit eingebetteter CA. Die Provisionierungs-URL nur im Installations-VLAN anbieten |
 | `curl … \| sh` | Vertrauen in Server und Transport | nur über HTTPS; alternativ Skript erst herunterladen und prüfen |
 | Passwort-Raten | gering: 1 s Verzögerung pro Fehlversuch, **Kontosperre** nach 5 Fehlversuchen (Passwort oder 2FA-Code) für 15 min, danach sperrt jeder weitere Fehlversuch sofort erneut; Benachrichtigung „Web-Konto gesperrt“ | zusätzlich **2FA** für Admins/Operatoren zur Pflicht machen. Admins entsperren unter Benutzer; `SYSCHECKER_LOCK_AFTER` / `SYSCHECKER_LOCK_MINUTES` |

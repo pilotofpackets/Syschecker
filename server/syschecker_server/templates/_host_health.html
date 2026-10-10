@@ -48,7 +48,7 @@
   </dl>
   {% else %}<p class="muted">Der Agent meldet diese Werte ab Version 0.8.</p>{% endif %}
   <h2>Fehlgeschlagene Dienste</h2>
-  {% for u in host.facts.failed_units or [] %}<a class="badge crit" href="/services/{{ u|replace('.service', '') }}">{{ u }}</a> {% else %}<p class="muted">keine</p>{% endfor %}
+  {% for u in host.facts.failed_units or [] %}{% if u.endswith('.service') %}<a class="badge crit" href="/hosts/{{ host.id }}?tab=services">{{ u }}</a>{% else %}<span class="badge crit">{{ u }}</span>{% endif %} {% else %}<p class="muted">keine</p>{% endfor %}
 </div>
 </div>
 

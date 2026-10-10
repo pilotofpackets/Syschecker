@@ -22,12 +22,12 @@ nano deploy/.env
 In `deploy/.env` mindestens anpassen:
 
 ```ini
-SYSCHECKER_PUBLIC_URL=http://10.0.0.10:8000     # Adresse, unter der deine Maschinen den Server erreichen
-SYSCHECKER_DOMAIN=syschecker.example.lan        # nur für HTTPS über Caddy
+SYSCHECKER_PUBLIC_URL=https://syschecker.firma.lan   # Adresse, unter der deine Maschinen den Server erreichen
+SYSCHECKER_DOMAIN=syschecker.firma.lan
 SYSCHECKER_TLS_MODE=files                       # Zertifikat aus eurer CA in deploy/tls/, siehe docs/tls.md
-#SYSCHECKER_CA_FILE=/tls/ca.crt                 # Root-Zertifikat eurer internen CA
+SYSCHECKER_CA_FILE=/tls/ca.crt                  # Root-Zertifikat eurer internen CA
 SYSCHECKER_ADMIN_PASSWORD=ein-langes-passwort   # gilt nur beim allerersten Start
-SYSCHECKER_SECURE_COOKIES=false                 # auf true, sobald du über HTTPS zugreifst
+SYSCHECKER_SECURE_COOKIES=true
 ```
 
 Starten:
@@ -37,7 +37,15 @@ docker compose -f deploy/docker-compose.yml up -d
 docker compose -f deploy/docker-compose.yml logs -f syschecker   # Kontrolle, Strg+C beendet
 ```
 
-Ohne HTTPS (nur LAN, zum Ausprobieren) reicht der Dienst `syschecker`. Den Caddy-Block in `deploy/docker-compose.yml` kannst du dann auskommentieren.
+**Nur zum Ausprobieren ohne HTTPS** (Testnetz): Caddy-Block in `deploy/docker-compose.yml` auskommentieren und in `deploy/.env` setzen – sonst antwortet der Server auf HTTP mit 403 „HTTPS erforderlich“:
+
+```ini
+SYSCHECKER_PUBLIC_URL=http://10.0.0.10:8000
+SYSCHECKER_REQUIRE_HTTPS=false
+SYSCHECKER_SECURE_COOKIES=false
+```
+
+`install.sh` trägt beim Agent dann automatisch `allow_http = true` ein. Für den Betrieb immer HTTPS.
 
 **HTTPS mit eurer internen CA** (empfohlen): Serverzertifikat (`server.crt`, `server.key`) und Root-Zertifikat (`ca.crt`) nach `deploy/tls/` legen, `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_CA_FILE=/tls/ca.crt` und `SYSCHECKER_SECURE_COOKIES=true` setzen. Alles Weitere – auch Let's Encrypt oder ein vorhandener Reverse-Proxy mit certbot – in [docs/tls.md](docs/tls.md).
 
@@ -51,7 +59,7 @@ sudo /opt/syschecker/bin/pip install /opt/syschecker-src
 sudo cp -r /opt/syschecker-src/agent /opt/syschecker/agent
 sudo useradd -r -d /var/lib/syschecker syschecker
 sudo mkdir -p /var/lib/syschecker /etc/syschecker && sudo chown syschecker /var/lib/syschecker
-printf 'SYSCHECKER_PUBLIC_URL=http://10.0.0.10:8000\nSYSCHECKER_ADMIN_PASSWORD=ein-langes-passwort\n' \
+printf 'SYSCHECKER_PUBLIC_URL=https://syschecker.firma.lan\nSYSCHECKER_ADMIN_PASSWORD=ein-langes-passwort\n' \
     | sudo tee /etc/syschecker/server.env
 sudo cp /opt/syschecker-src/deploy/syschecker-server.service /etc/systemd/system/
 sudo systemctl enable --now syschecker-server
@@ -77,7 +85,7 @@ Danach empfohlen:
 Unter **Provisionierung** steht der fertige Befehl mit deinem Token. Auf der Maschine ausführen:
 
 ```bash
-curl -fsSL 'http://10.0.0.10:8000/install.sh?token=<TOKEN>&profile=ubuntu-24.04' | sudo sh
+curl -fsSL 'https://syschecker.firma.lan/install.sh?token=<TOKEN>&profile=ubuntu-24.04' | sudo sh
 ```
 
 Nach wenigen Sekunden erscheint die Maschine unter **Hosts**. Läuft dort Docker oder Podman, siehst du die Container automatisch unter **Container**.
@@ -107,7 +115,7 @@ Häufigste Ursache: `SYSCHECKER_PUBLIC_URL` ist von der Maschine aus nicht errei
 ```bash
 sudo apt install -y xorriso                       # für Rocky/Alma/Fedora stattdessen: dnf install lorax
 ./tools/build-autoinstall-iso.sh --iso ubuntu-24.04.3-live-server-amd64.iso \
-    --server http://10.0.0.10:8000 --token <TOKEN> --profile ubuntu-24.04
+    --server https://syschecker.firma.lan --token <TOKEN> --profile ubuntu-24.04
 sudo dd if=syschecker-ubuntu-24.04.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
@@ -123,7 +131,7 @@ Für Debian nimmst du das *netinst*-ISO und ein Profil mit Distribution „Debia
 
 ```bash
 pvesm set local --content iso,vztmpl,backup,snippets       # einmalig
-./tools/proxmox-create-template.sh --server http://10.0.0.10:8000 --token <TOKEN> \
+./tools/proxmox-create-template.sh --server https://syschecker.firma.lan --token <TOKEN> \
     --profile ubuntu-24.04 --vmid 9000
 qm clone 9000 123 --name web01 --full && qm start 123
 ```

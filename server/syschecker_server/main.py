@@ -127,12 +127,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_secret = db.get_setting("session_secret")
     app.state.api_token = db.get_setting("api_token")
 
+    @app.get("/healthz", include_in_schema=False)
+    def healthz():
+        """Lebenszeichen für Docker/Monitoring (ohne Anmeldung, auch über HTTP, verrät nichts)."""
+        db.one("SELECT 1 AS ok")
+        return {"ok": True}
+
     @app.middleware("http")
     async def https_only(request: Request, call_next):
         path = request.url.path
         if settings.require_https and request.url.scheme != "https":
             provisioning = path.startswith(("/boot/", "/provision/")) and bool(settings.provisioning_url)
-            if not provisioning and path != "/ca.crt":
+            if not provisioning and path not in ("/ca.crt", "/healthz"):
                 if request.method in ("GET", "HEAD") and settings.public_url.startswith("https://") \
                         and not path.startswith("/api/"):
                     query = f"?{request.url.query}" if request.url.query else ""

@@ -150,12 +150,12 @@
         <button class="small secondary" type="submit">Ungenutzte Images entfernen</button></form>{% endif %}
     </div>
     <table>
-      <tr><th>Container</th><th>Image</th><th>Status</th><th>Health</th><th class="num">Restarts</th><th>Update</th><th>Aktionen</th></tr>
+      <tr><th>Container</th><th>Image</th><th>Status</th><th>Zustand</th><th class="num">Neustarts</th><th>Update</th><th>Aktionen</th></tr>
       {% for c in containers %}
       <tr>
         <td><strong>{{ c.name }}</strong>{% if c.compose_project %}<br><span class="muted">{{ c.compose_project }}/{{ c.compose_service }}</span>{% endif %}</td>
         <td class="mono">{{ c.image }}<br><span class="muted" title="{{ c.image_digest }}">{{ (c.image_digest or '')[7:19] }}</span></td>
-        <td><span class="badge {{ 'ok' if c.state == 'running' else 'crit' if c.problem else '' }}">{{ c.state }}</span><br><span class="muted">{{ c.status }}</span>
+        <td><span class="badge {{ 'ok' if c.state == 'running' else 'crit' if c.problem else '' }}">{{ c.state }}</span><br><span class="muted">{{ c.status or '' }}</span>
           {% if c.problem %}<br><span class="badge crit">{{ c.problem }}</span>{% endif %}</td>
         <td>{% if c.health %}<span class="badge {{ 'ok' if c.health == 'healthy' else 'crit' if c.health == 'unhealthy' else 'warn' }}">{{ c.health }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td class="num">{{ c.restart_count or 0 }}</td>

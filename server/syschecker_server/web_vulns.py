@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from . import vulns
@@ -41,6 +41,8 @@ def vulns_page(request: Request, host: str = "", severity: str = "", user: str =
 def vuln_detail(request: Request, advisory_id: str, user: str = Depends(require_web_user),
                 db: Database = Depends(get_db)):
     adv = db.one("SELECT * FROM vuln_advisories WHERE id = ?", (advisory_id,))
+    if not adv:
+        raise HTTPException(status_code=404, detail="Sicherheitsmeldung nicht gefunden")
     hits = db.query("SELECT v.*, h.hostname FROM vuln_hits v JOIN hosts h ON h.id = v.host_id "
                     "WHERE v.advisory_id = ? ORDER BY h.hostname, v.package", (advisory_id,))
     return render(request, "vuln.html", adv=adv, hits=hits, advisory_id=advisory_id)
