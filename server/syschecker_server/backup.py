@@ -27,6 +27,7 @@ log = logging.getLogger("syschecker.backup")
 NAME_RE = re.compile(r"^syschecker-\d{8}-\d{6}\.tar\.gz$")
 DEFAULTS = {"enabled": "1", "time": "02:30", "keep_days": "14"}
 KEEP_MIN = 3   # die letzten drei Backups bleiben immer erhalten
+notifier = None   # wird in main.py gesetzt
 
 
 def backup_dir(settings) -> Path:
@@ -84,7 +85,11 @@ def create_backup(db: Database, settings, reason: str = "manuell") -> dict:
     db.set_setting("backup_last_result", f"ok: {target.name}")
     prune(settings, int(config(db)["keep_days"]))
     log.info("Backup erstellt: %s", target)
-    return {"name": target.name, "size": target.stat().st_size}
+    from . import offsite
+    remote = offsite.copy_backup(db, settings, target.name)
+    if remote.startswith("Fehler") and notifier:
+        notifier.emit("backup_failed", "Backup-Kopie an zweiten Ort fehlgeschlagen", remote)
+    return {"name": target.name, "size": target.stat().st_size, "offsite": remote}
 
 
 def prune(settings, keep_days: int) -> list[str]:
@@ -130,6 +135,8 @@ def scheduled_task(db: Database, settings):
             db.set_setting("backup_last", str(int(now)))     # nicht im 30-s-Takt wiederholen
             db.set_setting("backup_last_result", f"Fehler: {e}")
             log.error("Backup fehlgeschlagen: %s", e)
+            if notifier:
+                notifier.emit("backup_failed", "Nächtliches Backup fehlgeschlagen", str(e))
     return backup_if_due
 
 

@@ -101,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     notifier = Notifier(db, settings.offline_after)
     safety.notifier = notifier
     rollouts.notifier = notifier
+    backup.notifier = notifier
     pinger = Pinger(db, settings.ping_interval)
     scheduler = Scheduler(db, settings, notifier=notifier)
     scheduler.tasks.append(backup.scheduled_task(db, settings))

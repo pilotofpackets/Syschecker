@@ -5,9 +5,10 @@ from __future__ import annotations
 import sqlite3
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import backup
+from . import backup, offsite
 from .db import Database
 from .deps import get_db, get_settings, web_role
 from .scheduling import parse_time
@@ -20,6 +21,8 @@ router = APIRouter(include_in_schema=False)
 def backup_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db),
                 settings=Depends(get_settings)):
     return render(request, "backup.html", cfg=backup.config(db), backups=backup.list_backups(settings),
+                  off=offsite.masked(offsite.config(db)), OFF_TYPES=offsite.TYPES,
+                  off_last=int(db.get_setting("offsite_last") or 0), off_result=db.get_setting("offsite_last_result") or "",
                   last=int(db.get_setting("backup_last") or 0), last_result=db.get_setting("backup_last_result") or "",
                   directory=str(backup.backup_dir(settings)))
 
@@ -46,7 +49,42 @@ def backup_now(user: str = Depends(web_role("admin")), db: Database = Depends(ge
         db.set_setting("backup_last_result", f"Fehler: {e}")
         return redirect("/settings/backup", err=f"Backup fehlgeschlagen: {e}")
     db.audit(user, "backup.create", info["name"])
-    return redirect("/settings/backup", msg=f"Backup erstellt: {info['name']}")
+    if info.get("offsite", "").startswith("Fehler"):
+        return redirect("/settings/backup", err=f"Backup {info['name']} erstellt, aber Kopie fehlgeschlagen: "
+                                                f"{info['offsite'][7:]}")
+    return redirect("/settings/backup", msg=f"Backup erstellt: {info['name']}"
+                    + (" – Kopie am zweiten Ort ok" if info.get("offsite") else ""))
+
+
+@router.post("/settings/backup/offsite")
+async def offsite_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db),
+                       settings=Depends(get_settings)):
+    form = dict(await request.form())
+    try:
+        cfg = offsite.save_config(db, form)
+    except ValueError as e:
+        return redirect("/settings/backup#offsite", err=str(e))
+    db.audit(user, "backup.offsite", f"{cfg['type']} {'an' if cfg['enabled'] else 'aus'}")
+    action = form.get("action") or ""
+    try:
+        if action == "keyscan":
+            key = await run_in_threadpool(offsite.sftp_host_key, cfg["sftp_host"], int(cfg["sftp_port"]))
+            cfg["sftp_known_host"] = key
+            offsite.save_config(db, {**cfg, **{k: "" for k in offsite.SECRETS}})
+            return redirect("/settings/backup#offsite", msg="Server-Schlüssel übernommen – bitte mit dem Server vergleichen: "
+                                                            + key.split()[-2] + " " + key.split()[-1][:24] + "…")
+        if action == "test":
+            return redirect("/settings/backup#offsite", msg=await run_in_threadpool(offsite.test, db))
+        if action == "copy_latest":
+            latest = backup.list_backups(settings)
+            if not latest:
+                return redirect("/settings/backup#offsite", err="Noch kein Backup vorhanden")
+            result = await run_in_threadpool(offsite.copy_backup, db, settings, latest[0]["name"])
+            return redirect("/settings/backup#offsite", **({"err": result} if result.startswith("Fehler")
+                                                           else {"msg": result or "Kopie ist ausgeschaltet"}))
+    except (offsite.OffsiteError, OSError) as e:
+        return redirect("/settings/backup#offsite", err=f"{e}")
+    return redirect("/settings/backup#offsite", msg="Gespeichert")
 
 
 @router.get("/settings/backup/file/{name}")

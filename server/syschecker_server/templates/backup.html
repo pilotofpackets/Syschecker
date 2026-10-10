@@ -19,6 +19,57 @@ Verzeichnis: <code>{{ directory }}</code></p>
   <p class="muted">Die letzten drei Backups bleiben unabhängig vom Alter erhalten. Vor dem Packen wird die Kopie per <code>PRAGMA integrity_check</code> geprüft.</p>
 </div>
 
+<div class="panel" id="offsite">
+  <h2 style="margin-top:0">Kopie an einen zweiten Ort</h2>
+  <p class="muted">Nach jedem Backup wird die Datei zusätzlich kopiert – fällt die Platte dieses Servers aus, ist die Sicherung nicht mit weg.
+    Das Ziel bekommt alle Geheimnisse der Datenbank: nur einen geschützten Ort verwenden (eigener Benutzer, kein öffentlicher Bucket).</p>
+  <p>Letzte Kopie: {{ off_last|dt }} {% if off_result.startswith('Fehler') %}<span class="badge crit">{{ off_result }}</span>{% elif off_result %}<span class="badge ok">{{ off_result }}</span>{% endif %}</p>
+  <form method="post" action="/settings/backup/offsite">
+    <div class="form-row">
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if off.enabled }}> nach jedem Backup kopieren</label>
+      <label>Ziel<select name="type" onchange="document.querySelectorAll('.off').forEach(e => e.style.display = e.dataset.t == this.value ? '' : 'none')">
+        {% for k, v in OFF_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if off.type == k }}>{{ v }}</option>{% endfor %}</select></label>
+      <label>Aufbewahren am Ziel (Tage)<input name="keep_days" type="number" min="1" max="3650" value="{{ off.keep_days }}" style="width:90px"></label>
+    </div>
+    <div class="fields off" data-t="dir" style="{{ '' if off.type == 'dir' else 'display:none' }}">
+      <label class="field">Verzeichnis (z. B. eingehängte NFS-/SMB-Freigabe)<input name="dir_path" value="{{ off.dir_path }}" placeholder="/mnt/nas/syschecker"></label>
+    </div>
+    <div class="fields off" data-t="sftp" style="{{ '' if off.type == 'sftp' else 'display:none' }}">
+      <label class="field">Server<input name="sftp_host" value="{{ off.sftp_host }}" placeholder="backup.firma.lan"></label>
+      <label class="field">Port<input name="sftp_port" type="number" value="{{ off.sftp_port }}"></label>
+      <label class="field">Benutzer<input name="sftp_user" value="{{ off.sftp_user }}"></label>
+      <label class="field">Verzeichnis<input name="sftp_path" value="{{ off.sftp_path }}" placeholder="syschecker"></label>
+      <label class="field">Privater SSH-Schlüssel {% if off.sftp_key %}<span class="badge ok">gespeichert</span>{% endif %}<textarea name="sftp_key" rows="3" placeholder="{{ 'leer = unverändert' if off.sftp_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}"></textarea></label>
+      <label class="field">Server-Schlüssel (gepinnt)<input name="sftp_known_host" value="{{ off.sftp_known_host }}" class="mono" placeholder="ssh-ed25519 AAAA…"></label>
+    </div>
+    <div class="fields off" data-t="smb" style="{{ '' if off.type == 'smb' else 'display:none' }}">
+      <label class="field">Server<input name="smb_server" value="{{ off.smb_server }}" placeholder="nas.firma.lan"></label>
+      <label class="field">Freigabe<input name="smb_share" value="{{ off.smb_share }}" placeholder="backup"></label>
+      <label class="field">Unterverzeichnis<input name="smb_path" value="{{ off.smb_path }}" placeholder="syschecker"></label>
+      <label class="field">Benutzer<input name="smb_user" value="{{ off.smb_user }}"></label>
+      <label class="field">Passwort {% if off.smb_password %}<span class="badge ok">gespeichert</span>{% endif %}<input name="smb_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if off.smb_password else '' }}"></label>
+      <label class="field">Domäne (optional)<input name="smb_domain" value="{{ off.smb_domain }}"></label>
+    </div>
+    <div class="fields off" data-t="s3" style="{{ '' if off.type == 's3' else 'display:none' }}">
+      <label class="field">Endpunkt<input name="s3_endpoint" value="{{ off.s3_endpoint }}" placeholder="https://s3.eu-central-1.amazonaws.com"></label>
+      <label class="field">Region<input name="s3_region" value="{{ off.s3_region }}"></label>
+      <label class="field">Bucket<input name="s3_bucket" value="{{ off.s3_bucket }}"></label>
+      <label class="field">Präfix<input name="s3_prefix" value="{{ off.s3_prefix }}"></label>
+      <label class="field">Access Key<input name="s3_access_key" value="{{ off.s3_access_key }}"></label>
+      <label class="field">Secret Key {% if off.s3_secret_key %}<span class="badge ok">gespeichert</span>{% endif %}<input name="s3_secret_key" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if off.s3_secret_key else '' }}"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="s3_sse" value="1" {{ 'checked' if off.s3_sse }}> serverseitig verschlüsseln (SSE AES256)</label>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button type="submit">Speichern</button>
+      <button type="submit" class="secondary" name="action" value="test">Speichern und testen</button>
+      <button type="submit" class="secondary" name="action" value="copy_latest">Speichern und neuestes Backup jetzt kopieren</button>
+      <button type="submit" class="secondary off" data-t="sftp" style="{{ '' if off.type == 'sftp' else 'display:none' }}" name="action" value="keyscan" data-confirm="Server-Schlüssel abrufen und übernehmen? Danach mit dem Fingerprint auf dem Server vergleichen.">Server-Schlüssel holen</button>
+    </div>
+  </form>
+  <p class="muted" style="font-size:12px">SFTP nutzt OpenSSH (<code>sftp</code>), SMB nutzt <code>smbclient</code> – im Docker-Image enthalten; ohne Docker ggf. <code>openssh-client</code> bzw. <code>smbclient</code> installieren.
+    Am Ziel bleiben die letzten drei Kopien immer erhalten. Im SFTP-Ziel nur Schreibrechte für diesen einen Ordner vergeben.</p>
+</div>
+
 <div class="panel">
   <h2 style="margin-top:0">Vorhandene Backups</h2>
   <table>

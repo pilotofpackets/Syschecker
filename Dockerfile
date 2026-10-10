@@ -5,6 +5,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     SYSCHECKER_BOOT_DIR=/data/boot \
     SYSCHECKER_AGENT_DIR=/app/agent
 
+# sftp/ssh-keyscan und smbclient für die Backup-Kopie an einen zweiten Ort
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client smbclient \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY pyproject.toml ./
 COPY server ./server

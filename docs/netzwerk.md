@@ -28,6 +28,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 |---|---|---|---|
 | **Proxmox-API** jeder Umgebung (`https://pve…:8006`) | 8006/tcp | VMs erstellen; Inventar: Status jede Minute, alle 30 min die **Liste** vorhandener Snapshots/Backups; Snapshot vor Updates und Backup vor dem Neu-Aufsetzen (Sicherheitsnetz); Start/Stopp/Löschen | nur nötig mit Proxmox |
 | **osv-vulnerabilities.storage.googleapis.com** | 443/tcp | Sicherheitsmeldungen der Distributionen, 1× täglich, nur Download (erster Abgleich einige tausend kleine Dateien, danach nur Änderungen) | Sicherheitslücken → Datenquelle → „täglich abgleichen“ aus, oder interner Spiegel (`https://…` / `file:///…`) |
+| Backup-Ziel (optional) | 22 (SFTP) / 445 (SMB) / 443 (S3) | Kopie jedes Backups an einen zweiten Ort | nur wenn unter Backup eingerichtet |
 | `endoflife.date` | 443/tcp | Support-Ende der Betriebssysteme, 1× täglich, nur Download | Verwaltung → Grenzwerte → „täglich abgleichen“ aus (dann eingebaute Tabelle) |
 | Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
 | `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |
