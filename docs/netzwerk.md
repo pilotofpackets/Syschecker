@@ -19,7 +19,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | Port | von | wofür | Pflicht? |
 |---|---|---|---|
 | **443/tcp** | Admins, Agents, Installer, neue VMs, Bestellportal | Weboberfläche, REST-API, Agent-API, `install.sh`, Agent-Datei | **ja** |
-| 80/tcp | – | nur mit Caddy + öffentlichem Zertifikat (Let's Encrypt, Weiterleitung) | nein |
+| 80/tcp | LAN | nur Weiterleitung auf HTTPS (Caddy); aus dem Internet nur bei Let's Encrypt | nein |
 | 8000/tcp | Installationsnetz | nur wenn `SYSCHECKER_PROVISIONING_URL` gesetzt ist: Boot-Dateien und Installer-Konfiguration für PXE per HTTP | nur für PXE |
 
 ### Ausgehend
@@ -30,7 +30,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | **osv-vulnerabilities.storage.googleapis.com** | 443/tcp | Sicherheitsmeldungen der Distributionen, 1× täglich, nur Download (erster Abgleich einige tausend kleine Dateien, danach nur Änderungen) | Sicherheitslücken → Datenquelle → „täglich abgleichen“ aus, oder interner Spiegel (`https://…` / `file:///…`) |
 | Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
 | `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |
-| `acme-v02.api.letsencrypt.org` | 443/tcp | Zertifikat (nur Caddy mit öffentlicher Domain) | interne CA verwenden |
+| `acme-v02.api.letsencrypt.org` | 443/tcp | **nur** bei Let's Encrypt über Caddy (`SYSCHECKER_TLS_MODE=auto`) – mit interner CA (empfohlen, [tls.md](tls.md)) **nicht nötig** | ja: interne CA |
 | DNS-Server | 53 | Namensauflösung | – |
 | **ICMP Echo** zu allen Hosts | – | Ping-Anzeige und Offline-Erkennung | Host ohne Ping wird nur am HTTPS-Lebenszeichen gemessen |
 

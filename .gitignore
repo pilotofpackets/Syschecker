@@ -9,3 +9,7 @@ data/
 *.iso
 build/
 dist/
+
+# Zertifikate und Schlüssel (deploy/tls/README.md bleibt)
+deploy/tls/*
+!deploy/tls/README.md

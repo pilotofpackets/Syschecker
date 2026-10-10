@@ -12,8 +12,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, api_vms, backup, categories, provisioning, safety, vms, vulns, web, web_admin,
-               web_cron, web_health, web_inventory, web_plans, web_proxmox, web_schedules, web_vulns)
+from . import (__version__, api, api_vms, backup, categories, provisioning, safety, tlsctx, vms, vulns, web,
+               web_admin, web_cron, web_health, web_inventory, web_plans, web_proxmox, web_schedules, web_vulns)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -93,6 +93,7 @@ def bootstrap(db: Database, settings: Settings) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
+    tlsctx.configure(settings.ca_file)
     db = Database(settings.db_path)
     bootstrap(db, settings)
 

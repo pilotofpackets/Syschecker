@@ -24,6 +24,8 @@ In `deploy/.env` mindestens anpassen:
 ```ini
 SYSCHECKER_PUBLIC_URL=http://10.0.0.10:8000     # Adresse, unter der deine Maschinen den Server erreichen
 SYSCHECKER_DOMAIN=syschecker.example.lan        # nur für HTTPS über Caddy
+SYSCHECKER_TLS_MODE=files                       # Zertifikat aus eurer CA in deploy/tls/, siehe docs/tls.md
+#SYSCHECKER_CA_FILE=/tls/ca.crt                 # Root-Zertifikat eurer internen CA
 SYSCHECKER_ADMIN_PASSWORD=ein-langes-passwort   # gilt nur beim allerersten Start
 SYSCHECKER_SECURE_COOKIES=false                 # auf true, sobald du über HTTPS zugreifst
 ```
@@ -36,6 +38,8 @@ docker compose -f deploy/docker-compose.yml logs -f syschecker   # Kontrolle, St
 ```
 
 Ohne HTTPS (nur LAN, zum Ausprobieren) reicht der Dienst `syschecker`. Den Caddy-Block in `deploy/docker-compose.yml` kannst du dann auskommentieren.
+
+**HTTPS mit eurer internen CA** (empfohlen): Serverzertifikat (`server.crt`, `server.key`) und Root-Zertifikat (`ca.crt`) nach `deploy/tls/` legen, `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_CA_FILE=/tls/ca.crt` und `SYSCHECKER_SECURE_COOKIES=true` setzen. Alles Weitere – auch Let's Encrypt oder ein vorhandener Reverse-Proxy mit certbot – in [docs/tls.md](docs/tls.md).
 
 ### Variante B: ohne Docker
 

@@ -60,7 +60,7 @@ cp deploy/.env.example deploy/.env      # Domain, Passwort, PUBLIC_URL anpassen
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-Die Web-UI läuft dann unter `https://<SYSCHECKER_DOMAIN>` (Caddy kümmert sich um TLS) und unter `http://<server>:8000`.
+Die Web-UI läuft dann unter `https://<SYSCHECKER_DOMAIN>` (Caddy kümmert sich um TLS – mit Zertifikat aus eurer internen CA, Let's Encrypt oder hinter einem vorhandenen Proxy, siehe [docs/tls.md](docs/tls.md)) und unter `http://<server>:8000`.
 
 ### Server ohne Docker
 
@@ -224,7 +224,8 @@ Prometheus-Scrape-Config:
 | `SYSCHECKER_PING_INTERVAL` | `10` | ICMP-Ping vom Server zu jedem Host (Sekunden) |
 | `SYSCHECKER_REQUIRE_HTTPS` | `true` | Web, API und Agent nur über HTTPS (HTTP → Weiterleitung bzw. 403) |
 | `SYSCHECKER_TLS_CERT` / `_KEY` | – | Zertifikat direkt im Server (ohne Reverse-Proxy) |
-| `SYSCHECKER_CA_FILE` | – | interne CA (PEM); wird neuen Maschinen eingebettet und unter `/ca.crt` angeboten |
+| `SYSCHECKER_CA_FILE` | – | interne CA (PEM); wird neuen Maschinen eingebettet, unter `/ca.crt` angeboten und gilt zusätzlich für ausgehende Verbindungen (Mailserver, Proxmox, OSV-Spiegel) |
+| `SYSCHECKER_TLS_MODE` | `files` | nur Docker/Caddy: `files` (deploy/tls/), `auto` (Let's Encrypt), `internal` (Caddys eigene CA) |
 | `SYSCHECKER_LOCK_AFTER` / `SYSCHECKER_LOCK_MINUTES` | 5 / 15 | Kontosperre nach Fehlversuchen (0 = aus) |
 | `SYSCHECKER_OSV_URL` | osv.dev | Quelle der Sicherheitsmeldungen (interner Spiegel: `https://…` oder `file:///…`, gleiche Struktur wie der OSV-Bucket) |
 | `SYSCHECKER_BACKUP_DIR` | `backups/` neben der DB | Ziel der Backups |
@@ -241,7 +242,7 @@ Agent-Konfiguration: `/etc/syschecker/agent.conf` (siehe `agent/agent.conf.examp
 - Die Session ist ein signiertes Cookie (HttpOnly, SameSite=Strict) und ist an eine Sitzungsgeneration des Benutzers gebunden. Zusätzlich lehnt der Server POST-Anfragen von fremden Origins ab.
 - Der API-Token hat Admin-Rechte. SMTP-Passwort und Slack-Webhook liegen in der Datenbank, sichere sie also wie ein Geheimnis.
 - Das **Registrierungs-Token** ist ein Gemeinschafts-Geheimnis. Es steckt in Installer-URLs, PXE-Konfiguration und Cloud-init-Snippets. Wer es kennt, kann Maschinen registrieren und die Provisionierungsdaten lesen (dazu gehört auch der Passwort-Hash aus dem Profil). Daher: Provisionierung nur im vertrauenswürdigen Netz betreiben, SSH-Keys statt Passwörtern verwenden, das Token bei Bedarf über `SYSCHECKER_ENROLL_TOKEN` rotieren.
-- Den Server im Produktivbetrieb hinter TLS betreiben (Caddy liegt bei). Bei einer eigenen CA trägst du sie im Agent unter `ca_file` ein.
+- Den Server im Produktivbetrieb hinter TLS betreiben (Caddy liegt bei). Mit eigener CA genügt `SYSCHECKER_CA_FILE` – neue Agents bekommen sie automatisch ([docs/tls.md](docs/tls.md)).
 
 ## Entwicklung
 

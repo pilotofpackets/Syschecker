@@ -9,12 +9,12 @@ from __future__ import annotations
 import json
 import logging
 import smtplib
-import ssl
 import threading
 import urllib.request
 from email.message import EmailMessage
 from typing import Any
 
+from . import tlsctx
 from .db import Database, now
 
 log = logging.getLogger("syschecker.notify")
@@ -96,7 +96,7 @@ def send_email(cfg: dict, recipients: list[str], subject: str, body: str) -> Non
     msg.set_content(body)
     host, port = cfg.get("host"), int(cfg.get("port") or 25)
     security = cfg.get("security") or "starttls"
-    context = ssl.create_default_context()
+    context = tlsctx.context()
     if security == "ssl":
         server: smtplib.SMTP = smtplib.SMTP_SSL(host, port, timeout=30, context=context)
     else:
@@ -119,7 +119,7 @@ def send_slack(webhook_url: str, text: str) -> None:
         raise ValueError("Ungültige Webhook-URL")
     req = urllib.request.Request(webhook_url, data=json.dumps({"text": text}).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=30, context=tlsctx.context()) as resp:
         if resp.status >= 300:
             raise RuntimeError(f"Slack antwortet mit HTTP {resp.status}")
 

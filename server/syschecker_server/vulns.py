@@ -24,7 +24,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
-from . import versions
+from . import tlsctx, versions
 from .db import Database, now
 
 log = logging.getLogger("syschecker.vulns")
@@ -137,7 +137,7 @@ def config(db: Database, settings=None) -> dict:
 
 def _http_get(url: str, timeout: int = 60) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "syschecker"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=tlsctx.context()) as resp:
         return resp.read()
 
 

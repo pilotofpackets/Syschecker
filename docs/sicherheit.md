@@ -156,7 +156,7 @@ Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, 
 | Port | von | wofür | nötig? |
 |---|---|---|---|
 | **443/tcp** | allen Agents und Admins | Web-UI, API, Agent-Verbindungen (Caddy) | ja |
-| 80/tcp | Internet / LAN | Caddy: Let's-Encrypt-Validierung und Weiterleitung auf HTTPS | nur mit öffentlichem Zertifikat |
+| 80/tcp | LAN | Caddy: Weiterleitung auf HTTPS; aus dem Internet nur bei Let's Encrypt (`SYSCHECKER_TLS_MODE=auto`) | nein |
 | 8000/tcp | Installationsnetz | `SYSCHECKER_PROVISIONING_URL`: HTTP nur für Boot-Dateien und Installer-Konfiguration (PXE/iPXE) | nur für PXE, sonst sperren. Alles andere wird über HTTP abgelehnt |
 
 ### Auf dem syschecker-Server: ausgehend
@@ -165,7 +165,7 @@ Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, 
 |---|---|---|
 | Mailserver | 587 (STARTTLS) / 465 (SSL) / 25 | E-Mail-Benachrichtigungen |
 | `hooks.slack.com` | 443 | Slack-Benachrichtigungen |
-| `acme-v02.api.letsencrypt.org` | 443 | Zertifikate (nur Caddy mit öffentlicher Domain) |
+| `acme-v02.api.letsencrypt.org` | 443 | **nur** bei Let's Encrypt über Caddy (`SYSCHECKER_TLS_MODE=auto`); mit interner CA entfällt das, siehe [tls.md](tls.md) |
 | DNS | 53 | Namensauflösung |
 | Proxmox-API (jede Umgebung) | 8006 | VMs erstellen, Inventar jede Minute, Aktionen – nur mit Proxmox |
 | `osv-vulnerabilities.storage.googleapis.com` | 443 | Sicherheitsmeldungen (täglich, nur Download; abschaltbar oder interner Spiegel) |
@@ -248,7 +248,7 @@ Für Proxmox-VMs mit `managed: false` installiert syschecker **keinen** Agent. D
 
 ## 7. Empfehlungen (Reihenfolge = Priorität)
 
-1. **HTTPS überall**: Caddy aus `deploy/docker-compose.yml` nutzen, `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_SECURE_COOKIES=true`. Bei eigener CA den CA-Pfad in `agent.conf` als `ca_file` eintragen.
+1. **HTTPS überall**: am besten mit einem Zertifikat aus eurer internen CA und `SYSCHECKER_CA_FILE` – dann bekommen alle neuen Maschinen die CA automatisch, und auch Mailserver/Proxmox mit Zertifikaten der eigenen CA werden geprüft ([tls.md](tls.md)). Dazu `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_SECURE_COOKIES=true`.
 2. **Port 8000 nur im Installationsnetz** freigeben bzw. ganz schließen, wenn du kein PXE/ISO nutzt.
 3. **Web-UI nicht öffentlich**, sondern nur über VPN oder Management-Netz erreichbar machen.
 4. **Wenige Admins und Operatoren**; alle anderen bekommen die Rolle Betrachter. Benachrichtigung „Konto erhält Admin-Rechte“ und „Neuer SSH-Key“ aktiv lassen.

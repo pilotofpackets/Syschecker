@@ -8,22 +8,26 @@ services:
       SYSCHECKER_TRUSTED_PROXIES: "*"
     volumes:
       - syschecker-data:/data
+      - ./tls:/tls:ro          # interne CA (ca.crt) für SYSCHECKER_CA_FILE
     ports:
       # Direkt erreichbar (HTTP) – z. B. für PXE/Installer im LAN. Ohne Caddy diese Zeile behalten.
       - "8000:8000"
 
-  # TLS-Reverse-Proxy mit automatischen Zertifikaten (öffentlich) oder interner CA (LAN).
+  # TLS-Reverse-Proxy. Zertifikat aus eurer internen CA in deploy/tls/ (Standard), alternativ Let's Encrypt
+  # oder Caddys eigene CA – siehe SYSCHECKER_TLS_MODE in .env und docs/tls.md.
   caddy:
     image: caddy:2
     restart: unless-stopped
     ports:
       - "443:443"
-      - "80:80"
+      - "80:80"              # nur Weiterleitung auf HTTPS bzw. Let's-Encrypt-Prüfung (TLS_MODE=auto)
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./tls:/tls:ro
       - caddy-data:/data
     environment:
       SYSCHECKER_DOMAIN: ${SYSCHECKER_DOMAIN:-syschecker.localhost}
+      SYSCHECKER_TLS_MODE: ${SYSCHECKER_TLS_MODE:-files}
     depends_on:
       - syschecker
 

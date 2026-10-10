@@ -45,7 +45,7 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
       <label class="field">Zertifikatsprüfung
         <select name="tls_mode">
           <option value="fingerprint" {{ 'selected' if cfg.tls_mode == 'fingerprint' }}>Fingerprint pinnen (empfohlen bei selbst signiertem Zertifikat)</option>
-          <option value="ca" {{ 'selected' if cfg.tls_mode == 'ca' }}>gegen CA prüfen</option>
+          <option value="ca" {{ 'selected' if cfg.tls_mode == 'ca' }}>gegen CA prüfen (z. B. interne CA)</option>
           <option value="none" {{ 'selected' if cfg.tls_mode == 'none' }}>keine Prüfung (nicht empfohlen)</option>
         </select></label>
       <label class="field">SHA-256-Fingerprint<input name="fingerprint" value="{{ cfg.fingerprint }}" class="mono" placeholder="AB:CD:…"></label>
@@ -56,7 +56,7 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
       <label class="field">Snippet-Storage<input name="snippet_storage" value="{{ cfg.snippet_storage }}" placeholder="local"></label>
       <label class="field">Snippet-Dateiname<input name="snippet_name" value="{{ cfg.snippet_name }}"></label>
     </div>
-    <label class="field" style="margin-top:12px">CA-Zertifikat (PEM, nur bei „gegen CA prüfen“)<textarea name="ca_pem" style="min-height:70px">{{ cfg.ca_pem }}</textarea></label>
+    <label class="field" style="margin-top:12px">CA-Zertifikat (PEM, nur bei „gegen CA prüfen“; leer = interne CA aus SYSCHECKER_CA_FILE und System-CAs)<textarea name="ca_pem" style="min-height:70px">{{ cfg.ca_pem }}</textarea></label>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button type="submit">Speichern &amp; testen</button>
       <button type="submit" class="secondary" name="fetch_fingerprint" value="1" onclick="return confirm('Fingerprint vom Server abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.')">Fingerprint übernehmen</button>

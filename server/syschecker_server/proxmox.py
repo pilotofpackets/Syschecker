@@ -20,7 +20,7 @@ import threading
 import time
 from urllib.parse import quote, urlencode, urlsplit
 
-from . import hostplan
+from . import hostplan, tlsctx
 from .db import Database
 
 DEFAULT_CONFIG = {"url": "", "token_id": "", "token_secret": "", "tls_mode": "fingerprint", "fingerprint": "",
@@ -129,11 +129,9 @@ class ProxmoxClient:
 
     def _context(self) -> ssl.SSLContext:
         mode = self.cfg.get("tls_mode") or "fingerprint"
-        if mode == "ca" and self.cfg.get("ca_pem"):
-            ctx = ssl.create_default_context(cadata=self.cfg["ca_pem"])
-            if hasattr(ssl, "VERIFY_X509_STRICT"):
-                ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
-            return ctx
+        if mode == "ca":
+            # CA der Umgebung, sonst interne CA (SYSCHECKER_CA_FILE) bzw. System-CAs
+            return tlsctx.context(self.cfg.get("ca_pem") or "")
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE   # Fingerprint wird nach dem Handshake selbst geprüft

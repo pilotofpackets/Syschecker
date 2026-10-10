@@ -1,7 +1,24 @@
-# Für interne Domains ohne öffentliches DNS: "tls internal" aktivieren und die Caddy-Root-CA
-# (/data/caddy/pki/authorities/local/root.crt) auf den Clients als ca_file hinterlegen.
+# TLS für syschecker. Variante über SYSCHECKER_TLS_MODE in deploy/.env (siehe docs/tls.md):
+#   files    – Zertifikat aus eurer internen CA (oder von certbot) in deploy/tls/server.crt + server.key  (empfohlen)
+#   auto     – Caddy holt ein Let's-Encrypt-Zertifikat (nur mit öffentlich auflösbarer Domain, Port 80 von außen)
+#   internal – Caddy betreibt eine eigene kleine CA (Root: caddy-data/caddy/pki/authorities/local/root.crt)
+
+(tls-files) {
+	tls /tls/server.crt /tls/server.key
+}
+(tls-auto) {
+}
+(tls-internal) {
+	tls internal
+}
+
 {$SYSCHECKER_DOMAIN} {
-	# tls internal
+	import tls-{$SYSCHECKER_TLS_MODE:files}
 	encode gzip
-	reverse_proxy syschecker:8000
+	reverse_proxy syschecker:8000 {
+		# große Downloads (Installer-ISO) nicht abbrechen
+		transport http {
+			read_timeout 30m
+		}
+	}
 }
