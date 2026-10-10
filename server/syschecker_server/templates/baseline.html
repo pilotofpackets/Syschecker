@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Grundschutz{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Sicherheits-Grundcheck</h1>
+  <form method="get" class="form-row"><select name="group" onchange="this.form.submit()"><option value="">alle Hosts</option>{% for g in host_groups %}<option {{ 'selected' if g.name == group }}>{{ g.name }}</option>{% endfor %}</select></form>
+</div>
+<p class="muted">Mindeststandards je Host aus dem, was syschecker ohnehin weiß (SSH-Einstellungen, Firewall, Konten, Updates, Lücken …) – es wird nichts verändert.
+Punktzahl: gewichtete Prüfungen, „teilweise“ zählt halb, nicht anwendbare und begründete Ausnahmen fallen heraus.</p>
+<div class="grid">
+  <div class="tile {{ 'ok' if avg is not none and avg >= 90 else 'warn' if avg is not none and avg >= 70 else 'crit' if avg is not none }}"><div class="num">{{ avg if avg is not none else '–' }}</div><div class="label">Durchschnitt</div></div>
+  <div class="tile"><div class="num">{{ rows|selectattr('baseline_score', 'ne', none)|selectattr('baseline_score', 'ge', 90)|list|length }}</div><div class="label">Hosts ab 90 Punkten</div></div>
+  <div class="tile {{ 'crit' if rows|selectattr('fails')|list }}"><div class="num">{{ rows|selectattr('fails')|list|length }}</div><div class="label">mit nicht erfüllten Prüfungen</div></div>
+</div>
+<div class="panel">
+  <table>
+    <tr><th>Host</th><th>System</th><th class="num">Punkte</th><th>nicht erfüllt</th></tr>
+    {% for r in rows %}
+    <tr><td><a href="/hosts/{{ r.id }}">{{ r.hostname }}</a></td><td class="muted">{{ r.os_pretty or '' }}</td>
+      <td class="num">{% if r.baseline_score is not none %}<span class="badge {{ 'ok' if r.baseline_score >= 90 else 'warn' if r.baseline_score >= 70 else 'crit' }}">{{ r.baseline_score }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td style="font-size:13px">{{ r.fails|join(', ') }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Noch keine Hosts bewertet – kommt mit dem nächsten Bericht.</td></tr>{% endfor %}
+  </table>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Prüfungen</h2>
+  <form method="post" action="/baseline/settings">
+  <table>
+    <tr><th>aktiv</th><th>Prüfung</th><th class="num">Gewicht</th><th class="num">nicht erfüllt</th><th class="num">teilweise</th></tr>
+    {% for cid, c in CHECKS.items() %}
+    <tr><td><input type="checkbox" name="enabled" value="{{ cid }}" {{ 'checked' if cid not in off }} {{ 'disabled' if not can('admin') }}></td><td>{{ c[0] }}</td><td class="num">{{ c[1] }}</td>
+      <td class="num">{{ stats[cid].fail or 0 }}</td><td class="num">{{ stats[cid].partial or 0 }}</td></tr>
+    {% endfor %}
+  </table>
+  {% if can('admin') %}<button type="submit" style="margin-top:10px">Speichern</button>{% endif %}
+  </form>
+</div>
+{% if exceptions %}
+<div class="panel">
+  <h2 style="margin-top:0">Ausnahmen</h2>
+  <table>{% for e in exceptions %}<tr><td><a href="/hosts/{{ e.host_id }}">{{ e.hostname }}</a></td><td>{{ CHECKS[e.check_id][0] if e.check_id in CHECKS else e.check_id }}</td><td>{{ e.reason }}</td><td class="muted">{{ e.created_by }}, {{ e.created_at|dt }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,259 @@
+"""Sicherheits-Grundcheck pro Host mit Punktzahl (0–100).
+
+Bewertet werden nur Dinge, die syschecker ohnehin kennt (Agent-Bericht, Zustand, Lücken) – nichts wird am Host
+verändert. Jede Prüfung hat ein Gewicht; „teilweise“ zählt halb, „unbekannt“ (z. B. kein SSH installiert) fällt aus
+der Wertung. Prüfungen lassen sich global abschalten (Verwaltung → Grenzwerte) oder pro Host mit Begründung als
+Ausnahme markieren. Kippt eine Prüfung auf „nicht erfüllt“, gibt es eine Meldung („Grundschutz verletzt“).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+from .db import Database, now
+
+PASS, PARTIAL, FAIL, NA = "pass", "partial", "fail", "na"
+STATUS_TEXT = {PASS: "erfüllt", PARTIAL: "teilweise", FAIL: "nicht erfüllt", NA: "nicht anwendbar"}
+INSECURE_PORTS = {21: "FTP", 23: "Telnet", 69: "TFTP", 512: "rexec", 513: "rlogin", 514: "rsh", 873: "rsync"}
+
+
+def _ssh(ctx: dict, key: str) -> str | None:
+    sshd = ((ctx["facts"].get("hardening") or {}).get("sshd")) or None
+    return sshd.get(key) if sshd else None
+
+
+def c_root_login(ctx):
+    v = _ssh(ctx, "permitrootlogin")
+    if v is None:
+        return NA, "kein SSH-Server gefunden (oder Agent zu alt)"
+    if v == "no":
+        return PASS, "PermitRootLogin no"
+    if v in ("prohibit-password", "without-password", "forced-commands-only"):
+        return PARTIAL, f"PermitRootLogin {v} – root nur mit Schlüssel"
+    return FAIL, f"PermitRootLogin {v} – root darf sich mit Passwort anmelden"
+
+
+def c_password_auth(ctx):
+    v = _ssh(ctx, "passwordauthentication")
+    if v is None:
+        return NA, "kein SSH-Server gefunden"
+    kbd = _ssh(ctx, "kbdinteractiveauthentication") or _ssh(ctx, "challengeresponseauthentication") or "no"
+    if v == "no" and kbd == "no":
+        return PASS, "nur Schlüssel"
+    if v == "no":
+        return PARTIAL, "PasswordAuthentication no, aber KbdInteractiveAuthentication yes"
+    return FAIL, "PasswordAuthentication yes – Anmeldung mit Passwort möglich"
+
+
+def c_empty_passwords_ssh(ctx):
+    v = _ssh(ctx, "permitemptypasswords")
+    if v is None:
+        return NA, "kein SSH-Server gefunden"
+    return (PASS, "PermitEmptyPasswords no") if v == "no" else (FAIL, "PermitEmptyPasswords yes")
+
+
+def c_firewall(ctx):
+    h = ctx["host"]
+    if h.get("fw_active") is None:
+        return NA, "Firewall-Status unbekannt"
+    if not h["fw_active"]:
+        return FAIL, f"keine aktive Firewall ({h.get('fw_type') or 'keine gefunden'})"
+    if (h.get("fw_default_in") or "").lower() in ("accept", "allow"):
+        return PARTIAL, f"{h.get('fw_type')} aktiv, aber eingehend standardmäßig erlaubt"
+    return PASS, f"{h.get('fw_type')} aktiv"
+
+
+def c_autoupdate(ctx):
+    v = ctx["host"].get("autoupdate_enabled")
+    if v is None:
+        return NA, "unbekannt"
+    return (PASS, ctx["host"].get("autoupdate_tool") or "an") if v else \
+        (FAIL, f"{ctx['host'].get('autoupdate_tool') or 'automatische Updates'} aus")
+
+
+def c_empty_passwords(ctx):
+    bad = [u["name"] for u in ctx["users"] if u["password"] == "empty"]
+    if not ctx["users"]:
+        return NA, "keine Kontoliste"
+    return (FAIL, "leeres Passwort: " + ", ".join(bad[:10])) if bad else (PASS, "keine Konten ohne Passwort")
+
+
+def c_uid0(ctx):
+    bad = [u["name"] for u in ctx["users"] if u["uid"] == 0 and u["name"] != "root"]
+    if not ctx["users"]:
+        return NA, "keine Kontoliste"
+    return (FAIL, "weitere Konten mit UID 0: " + ", ".join(bad)) if bad else (PASS, "nur root hat UID 0")
+
+
+def c_sudo_nopasswd(ctx):
+    files = ctx["sudoers"]
+    if not files:
+        return NA, "sudoers nicht überwacht oder nicht lesbar"
+    bad = []
+    for path, text in files.items():
+        for line in (text or "").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if re.search(r"NOPASSWD:\s*ALL\b", line) and not line.startswith(("Defaults", "Cmnd_Alias")):
+                bad.append(f"{path}: {line[:80]}")
+    return (PARTIAL, "sudo ohne Passwort für alles: " + "; ".join(bad[:3])) if bad else \
+        (PASS, "kein „NOPASSWD: ALL“")
+
+
+def c_patches(ctx):
+    if ctx["host"].get("security_count") and "patch" in ctx["health"]:
+        return FAIL, "Sicherheitsupdates überfällig"
+    if ctx["host"].get("security_count"):
+        return PARTIAL, f"{ctx['host']['security_count']} Sicherheitsupdate(s) offen (noch nicht überfällig)"
+    return PASS, "keine offenen Sicherheitsupdates"
+
+
+def c_reboot(ctx):
+    return (PARTIAL, "Neustart ausstehend – neuer Kernel/Bibliotheken noch nicht aktiv") \
+        if ctx["host"].get("reboot_required") else (PASS, "kein Neustart ausstehend")
+
+
+def c_eol(ctx):
+    sev = ctx["health"].get("eol")
+    if sev == "critical":
+        return FAIL, "Betriebssystem ohne Sicherheitsupdates"
+    if sev:
+        return PARTIAL, "Support endet bald"
+    return PASS, "Betriebssystem wird unterstützt"
+
+
+def c_vulns(ctx):
+    n = ctx["host"].get("vuln_count") or 0
+    return (FAIL, f"{n} bekannte Sicherheitslücke(n)") if n else (PASS, "keine bekannten Lücken")
+
+
+def c_insecure_services(ctx):
+    bad = sorted({f"{INSECURE_PORTS[p['port']]} ({p['port']})" for p in ctx["ports"]
+                  if p["port"] in INSECURE_PORTS and not p["loopback"] and p["proto"].startswith("tcp")
+                  and not str(p["address"]).startswith(("127.", "::1", "[::1]"))})
+    return (FAIL, "unverschlüsselte Dienste offen: " + ", ".join(bad)) if bad else \
+        (PASS, "kein Telnet/FTP/rsh offen")
+
+
+def c_ntp(ctx):
+    v = (ctx["facts"].get("hardening") or {}).get("ntp_synced")
+    if v is None:
+        return NA, "unbekannt (kein systemd-timedated)"
+    return (PASS, "Uhrzeit synchronisiert") if v else (FAIL, "Uhrzeit nicht synchronisiert (NTP)")
+
+
+def c_x11(ctx):
+    v = _ssh(ctx, "x11forwarding")
+    if v is None:
+        return NA, "kein SSH-Server gefunden"
+    return (PASS, "X11Forwarding no") if v == "no" else (PARTIAL, "X11Forwarding yes")
+
+
+# id: (Titel, Gewicht, Prüfung)
+CHECKS = {
+    "ssh_root": ("SSH: kein Root-Login mit Passwort", 3, c_root_login),
+    "ssh_password": ("SSH: Anmeldung nur mit Schlüssel", 2, c_password_auth),
+    "ssh_empty": ("SSH: keine leeren Passwörter", 3, c_empty_passwords_ssh),
+    "firewall": ("Firewall aktiv", 3, c_firewall),
+    "autoupdate": ("Automatische Sicherheitsupdates", 2, c_autoupdate),
+    "empty_passwords": ("Keine Konten ohne Passwort", 3, c_empty_passwords),
+    "uid0": ("Nur root hat UID 0", 3, c_uid0),
+    "sudo_nopasswd": ("sudo nicht ohne Passwort für alles", 1, c_sudo_nopasswd),
+    "patches": ("Sicherheitsupdates eingespielt", 3, c_patches),
+    "reboot": ("Kein Neustart ausstehend", 1, c_reboot),
+    "eol": ("Betriebssystem mit Support", 3, c_eol),
+    "vulns": ("Keine bekannten Sicherheitslücken", 2, c_vulns),
+    "insecure_services": ("Kein Telnet/FTP/rsh offen", 2, c_insecure_services),
+    "ntp": ("Zeit synchronisiert", 1, c_ntp),
+    "x11": ("SSH: X11-Weiterleitung aus", 1, c_x11),
+}
+
+
+def disabled(db: Database) -> set[str]:
+    try:
+        return set(json.loads(db.get_setting("baseline_disabled") or "[]"))
+    except ValueError:
+        return set()
+
+
+def _worst(rows: list[dict]) -> dict:
+    out: dict[str, str] = {}
+    for r in rows:
+        if out.get(r["kind"]) != "critical":
+            out[r["kind"]] = r["severity"]
+    return out
+
+
+def _context(db: Database, host: dict) -> dict:
+    hid = host["id"]
+    return {
+        "host": host, "facts": host.get("facts") or {},
+        "users": db.query("SELECT name, uid, password FROM host_users WHERE host_id = ?", (hid,)),
+        "ports": db.query("SELECT proto, address, port, loopback FROM listening_ports WHERE host_id = ?", (hid,)),
+        "health": _worst(db.query("SELECT kind, severity FROM host_health WHERE host_id = ?", (hid,))),
+        "sudoers": {r["path"]: r["content"] for r in db.query(
+            "SELECT path, content FROM host_files WHERE host_id = ? AND (path = '/etc/sudoers' OR path LIKE "
+            "'/etc/sudoers.d/%') AND content IS NOT NULL", (hid,))},
+    }
+
+
+def evaluate(db: Database, host: dict) -> dict:
+    """{"score", "checks": [{id, title, weight, status, detail, excepted}]}"""
+    ctx = _context(db, host)
+    off = disabled(db)
+    exceptions = {r["check_id"]: r for r in db.query("SELECT * FROM baseline_exceptions WHERE host_id = ?",
+                                                     (host["id"],))}
+    checks, earned, possible = [], 0.0, 0
+    for cid, (title, weight, func) in CHECKS.items():
+        if cid in off:
+            continue
+        status, detail = func(ctx)
+        exc = exceptions.get(cid)
+        checks.append({"id": cid, "title": title, "weight": weight, "status": status, "detail": detail,
+                       "excepted": exc["reason"] if exc else None})
+        if status == NA or exc:
+            continue
+        possible += weight
+        earned += weight if status == PASS else weight / 2 if status == PARTIAL else 0
+    score = round(100 * earned / possible) if possible else None
+    return {"score": score, "checks": checks}
+
+
+def update(db: Database, host: dict, notifier=None) -> dict:
+    """Neu bewerten, Punktzahl am Host speichern, neu verletzte Prüfungen melden."""
+    from .maintenance import active_id
+    result = evaluate(db, host)
+    old = {r["check_id"]: r["status"] for r in db.query("SELECT check_id, status FROM host_baseline WHERE host_id = ?",
+                                                         (host["id"],))}
+    first = not old
+    newly_failed = []
+    for c in result["checks"]:
+        if c["status"] == FAIL and old.get(c["id"]) not in (FAIL, None) and not c["excepted"]:
+            newly_failed.append(c)
+        db.execute("INSERT INTO host_baseline(host_id, check_id, status, detail, updated_at) VALUES(?, ?, ?, ?, ?) "
+                   "ON CONFLICT(host_id, check_id) DO UPDATE SET status = excluded.status, detail = excluded.detail, "
+                   "updated_at = excluded.updated_at", (host["id"], c["id"], c["status"], c["detail"][:300], now()))
+    db.execute("UPDATE hosts SET baseline_score = ? WHERE id = ?", (result["score"], host["id"]))
+    if newly_failed and notifier and not first and not active_id(db, host["id"]):
+        name = host.get("hostname") or host["id"]
+        notifier.emit("baseline", f"{name}: Grundschutz verletzt – " + ", ".join(c["title"] for c in newly_failed),
+                      "\n    ".join(c["detail"] for c in newly_failed) + f"\n    Punktzahl jetzt {result['score']}/100",
+                      host)
+    return result
+
+
+def fleet(db: Database, host_ids: set | None = None) -> list[dict]:
+    rows = db.query("SELECT id, hostname, os_pretty, baseline_score FROM hosts WHERE last_report IS NOT NULL "
+                    "ORDER BY baseline_score IS NULL, baseline_score, hostname COLLATE NOCASE")
+    fails = {}
+    for r in db.query("SELECT b.host_id, b.check_id FROM host_baseline b WHERE b.status = 'fail' AND NOT EXISTS ("
+                      "SELECT 1 FROM baseline_exceptions e WHERE e.host_id = b.host_id AND e.check_id = b.check_id)"):
+        fails.setdefault(r["host_id"], []).append(r["check_id"])
+    off = disabled(db)
+    out = []
+    for r in rows:
+        if host_ids is not None and r["id"] not in host_ids:
+            continue
+        r["fails"] = [CHECKS[c][0] for c in fails.get(r["id"], []) if c in CHECKS and c not in off]
+        out.append(r)
+    return out

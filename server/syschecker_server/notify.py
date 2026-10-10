@@ -51,6 +51,7 @@ EVENTS = {
     "rollout_done": ("Rollout (Wellen) fertig", False),
     "vm_backup": ("VM ohne aktuelles Backup (Proxmox)", True),
     "config_changed": ("Wichtige Konfigurationsdatei geändert (sshd, sudoers, passwd …)", True),
+    "baseline": ("Sicherheits-Grundschutz verletzt (z. B. Root-Login, Firewall aus)", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -60,7 +61,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "disk_full": "critical", "unit_failed": "critical", "cert_expiring": "warning", "resources": "warning",
             "health_recovered": "ok", "rollout_failed": "critical", "rollout_done": "ok",
             "security_overdue": "warning", "os_eol": "warning", "backup_failed": "critical",
-            "vm_backup": "warning", "config_changed": "warning"}
+            "vm_backup": "warning", "config_changed": "warning",
+            "baseline": "warning"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

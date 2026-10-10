@@ -1048,6 +1048,72 @@ def get_files(config: dict = None, state: dict = None) -> list:
     return out
 
 
+# --------------------------------------------------------------------------
+# Härtung: effektive SSH-Einstellungen, Zeitsynchronisation (für den Sicherheits-Grundcheck)
+# --------------------------------------------------------------------------
+
+SSHD_KEYS = ("permitrootlogin", "passwordauthentication", "kbdinteractiveauthentication",
+             "challengeresponseauthentication", "permitemptypasswords", "x11forwarding", "maxauthtries",
+             "pubkeyauthentication")
+SSHD_DEFAULTS = {"permitrootlogin": "prohibit-password", "passwordauthentication": "yes",
+                 "kbdinteractiveauthentication": "yes", "permitemptypasswords": "no", "x11forwarding": "no",
+                 "maxauthtries": "6", "pubkeyauthentication": "yes"}
+
+
+def _sshd_from_files(path: str = "/etc/ssh/sshd_config", seen=None, depth: int = 0) -> dict:
+    """sshd_config lesen wie sshd: erster Wert gewinnt, Include folgen, Match-Blöcke ignorieren."""
+    import glob
+    seen = seen if seen is not None else {}
+    in_match = False
+    for raw in read_file(path).splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        key, value = parts[0].lower(), (parts[1].strip() if len(parts) > 1 else "")
+        if key == "match":
+            in_match = True
+            continue
+        if in_match:
+            continue
+        if key == "include" and depth < 4:
+            for pattern in value.split():
+                pattern = pattern if pattern.startswith("/") else "/etc/ssh/" + pattern
+                for inc in sorted(glob.glob(pattern)):
+                    _sshd_from_files(inc, seen, depth + 1)
+            continue
+        if key in SSHD_KEYS and key not in seen:
+            seen[key] = value.lower()
+    return seen
+
+
+def get_hardening() -> dict:
+    out = {}
+    sshd = shutil.which("sshd") or ("/usr/sbin/sshd" if os.path.exists("/usr/sbin/sshd") else None)
+    if sshd or os.path.exists("/etc/ssh/sshd_config"):
+        conf = {}
+        if sshd:
+            rc, text, _ = run([sshd, "-T"], timeout=20)      # effektive Werte (braucht root)
+            if rc == 0:
+                for line in text.splitlines():
+                    parts = line.split(None, 1)
+                    if len(parts) == 2 and parts[0] in SSHD_KEYS:
+                        conf[parts[0]] = parts[1].strip().lower()
+        if conf:
+            out["sshd_source"] = "sshd -T"
+        else:
+            conf = _sshd_from_files()
+            for k, v in SSHD_DEFAULTS.items():
+                conf.setdefault(k, v)
+            out["sshd_source"] = "sshd_config"
+        out["sshd"] = conf
+    if shutil.which("timedatectl"):
+        rc, text, _ = run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=10)
+        if rc == 0 and text.strip() in ("yes", "no"):
+            out["ntp_synced"] = text.strip() == "yes"
+    return out
+
+
 def cert_from_file(path: str):
     try:
         if os.path.getsize(path) > 256 * 1024:
@@ -1236,6 +1302,7 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "held_packages": backend.held(),
         "docker": safe("docker", lambda: collect_docker(config, state), None),
         "files": safe("files", lambda: get_files(config, state), None),
+        "hardening": safe("hardening", get_hardening, {}),
     }
 
 

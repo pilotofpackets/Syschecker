@@ -1,0 +1,16 @@
+{% set b = baseline_result %}
+<div class="panel">
+  <h2 style="margin-top:0">Sicherheits-Grundcheck {% if b.score is not none %}<span class="badge {{ 'ok' if b.score >= 90 else 'warn' if b.score >= 70 else 'crit' }}">{{ b.score }}/100</span>{% endif %}
+    <a href="/baseline" class="muted" style="font-size:12px;font-weight:400">alle Hosts</a></h2>
+  <table>
+    {% for c in b.checks %}
+    <tr style="{{ 'opacity:.55' if c.excepted }}">
+      <td style="width:110px"><span class="badge {{ 'ok' if c.status == 'pass' else 'warn' if c.status == 'partial' else 'crit' if c.status == 'fail' else '' }}">{{ {'pass': 'erfüllt', 'partial': 'teilweise', 'fail': 'nicht erfüllt', 'na': '–'}[c.status] }}</span></td>
+      <td>{{ c.title }}<div class="muted" style="font-size:12px">{{ c.detail }}{% if c.excepted %} · <strong>Ausnahme:</strong> {{ c.excepted }}{% endif %}</div></td>
+      <td style="white-space:nowrap">{% if can('operator') and c.status in ('fail', 'partial') or c.excepted %}
+        {% if c.excepted %}<form class="inline" method="post" action="/hosts/{{ host.id }}/baseline/exception"><input type="hidden" name="check_id" value="{{ c.id }}"><input type="hidden" name="remove" value="1"><button class="small secondary" type="submit">Ausnahme aufheben</button></form>
+        {% elif can('operator') %}<details><summary class="muted" style="font-size:12px">Ausnahme</summary><form method="post" action="/hosts/{{ host.id }}/baseline/exception" class="form-row"><input type="hidden" name="check_id" value="{{ c.id }}"><input name="reason" placeholder="Begründung" required style="width:180px"><button class="small" type="submit">eintragen</button></form></details>{% endif %}
+      {% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>

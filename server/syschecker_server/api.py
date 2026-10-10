@@ -309,6 +309,14 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
             if host.get("last_report") is not None:      # beim ersten Inventar nicht mit Altlasten fluten
                 vulns.notify_new(notifier, db, new_vulns)
     step("vulns", match_vulns)
+
+    def grundschutz():
+        from . import baseline
+        h = db.get_host(host["id"])
+        if h:
+            h["hostname"] = named["hostname"]
+            baseline.update(db, h, notifier)
+    step("baseline", grundschutz)
     pending = db.one("SELECT COUNT(*) AS n FROM jobs WHERE host_id = ? AND status = 'pending'", (host["id"],))["n"]
     from .filewatch import patterns
     return {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval,

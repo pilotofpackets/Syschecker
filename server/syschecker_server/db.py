@@ -433,6 +433,24 @@ CREATE TABLE IF NOT EXISTS file_changes (
 CREATE INDEX IF NOT EXISTS idx_file_changes_host ON file_changes(host_id, ts);
 CREATE INDEX IF NOT EXISTS idx_file_changes_ts ON file_changes(ts);
 
+-- Sicherheits-Grundcheck (siehe baseline.py)
+CREATE TABLE IF NOT EXISTS host_baseline (
+    host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    check_id   TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    detail     TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (host_id, check_id)
+);
+CREATE TABLE IF NOT EXISTS baseline_exceptions (
+    host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    check_id   TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (host_id, check_id)
+);
+
 -- VMs ohne aktuelles Backup (Meldestand, siehe vmbackup.py)
 CREATE TABLE IF NOT EXISTS vm_backup_alerts (
     cluster_id INTEGER NOT NULL,
@@ -763,6 +781,7 @@ class Database:
         ("hosts", "maintenance_until", "INTEGER"),                # Wartungsmodus: keine Meldungen bis dahin
         ("hosts", "maintenance_reason", "TEXT"),
         ("hosts", "maintenance_by", "TEXT"),
+        ("hosts", "baseline_score", "INTEGER"),                   # Sicherheits-Grundcheck 0–100
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
     ]
@@ -903,7 +922,7 @@ class Database:
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
                           "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
                           "health_crit, health_warn, update_lock, update_lock_reason, autoupdate_tool, autoupdate_enabled, "
-                          "maintenance_until, maintenance_reason, "
+                          "maintenance_until, maintenance_reason, baseline_score, "
                           "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
@@ -1619,8 +1638,15 @@ def clean_health_facts(report: dict) -> dict:
                                                "swap_free_kb")}
     resources["load"] = [x for x in (res.get("load") if isinstance(res.get("load"), list) else [])
                          if _num(x, 0, 1e6) is not None][:3]
+    hard = report.get("hardening") if isinstance(report.get("hardening"), dict) else {}
+    sshd = hard.get("sshd") if isinstance(hard.get("sshd"), dict) else None
+    hardening = {"sshd": {_str(k, 50): _str(v, 100) for k, v in list(sshd.items())[:30] if isinstance(v, str)}
+                 if sshd is not None else None,
+                 "sshd_source": _str(hard.get("sshd_source"), 30) if hard.get("sshd_source") else None,
+                 "ntp_synced": hard["ntp_synced"] if isinstance(hard.get("ntp_synced"), bool) else None}
     return {"disks": disks, "failed_units": units, "certs": certs[:500],
-            "resources": {k: v for k, v in resources.items() if v is not None and v != []} or None}
+            "resources": {k: v for k, v in resources.items() if v is not None and v != []} or None,
+            "hardening": hardening if "hardening" in report else None}
 
 
 def normalize_mac(mac: str) -> str:

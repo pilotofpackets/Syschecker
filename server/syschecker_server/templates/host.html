@@ -116,6 +116,7 @@
   </div>
   {% endif %}
 
+  {% if baseline_result %}{% include "_baseline_panel.html" %}{% endif %}
 {% elif tab == 'health' %}
   {% include "_host_health.html" %}
 {% elif tab == 'updates' %}

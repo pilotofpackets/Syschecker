@@ -62,7 +62,7 @@ def dataset(db: Database, kind: str, group: str | None = None, tz=None) -> tuple
     if kind == "hosts":
         header = ["Host", "FQDN", "IP", "Betriebssystem", "Kernel", "Profil", "Tags", "Agent", "Pakete", "Updates",
                   "Sicherheitsupdates", "Neustart nötig", "Sicherheitslücken", "Zustand kritisch", "Zustand Warnung",
-                  "Support-Ende", "Updates gesperrt", "Zuletzt gesehen"]
+                  "Support-Ende", "Updates gesperrt", "Grundschutz (Punkte)", "Zuletzt gesehen"]
         rows = []
         for h in hosts:
             found = eol.eol_for(db, h["os_id"], h["os_version"]) if h.get("os_id") else None
@@ -70,7 +70,8 @@ def dataset(db: Database, kind: str, group: str | None = None, tz=None) -> tuple
                          h["profile"] or "", h["tags"] or "", h["agent_version"] or "", h["package_count"],
                          h["update_count"], h["security_count"], "ja" if h["reboot_required"] else "nein",
                          h["vuln_count"] or 0, h["health_crit"] or 0, h["health_warn"] or 0,
-                         found[0] if found else "", "ja" if h["update_lock"] else "nein", _dt(h["last_seen"], tz)])
+                         found[0] if found else "", "ja" if h["update_lock"] else "nein",
+                         "" if h.get("baseline_score") is None else h["baseline_score"], _dt(h["last_seen"], tz)])
         return header, rows
     if kind == "updates":
         header = ["Host", "Paket", "Architektur", "Installiert", "Neu", "Quelle", "Sicherheit", "Offen seit"]
@@ -176,6 +177,7 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
             "reboot": bool(h["reboot_required"]), "vulns": h.get("vuln_count") or 0,
             "jobs_ok": j.get("ok") or 0, "jobs_failed": j.get("failed") or 0,
             "eol": found[0] if found else "", "eol_left": eol_left, "locked": bool(h.get("update_lock")),
+            "baseline": h.get("baseline_score"),
         })
     n = len(rows)
     current = sum(1 for r in rows if r["status"] == "aktuell")
@@ -189,6 +191,9 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
         "vuln_hosts": sum(1 for r in rows if r["vulns"]),
         "eol_hosts": sum(1 for r in rows if r["eol_left"] is not None and r["eol_left"] < 180),
         "no_report": sum(1 for r in rows if r["status"] == "kein Bericht"),
+        "baseline_avg": round(sum(r["baseline"] for r in rows if r["baseline"] is not None) /
+                              max(1, sum(1 for r in rows if r["baseline"] is not None)))
+        if any(r["baseline"] is not None for r in rows) else None,
     }
     return {"month": month, "label": label, "group": group or "", "rows": rows, "summary": summary,
             "patch_days": patch_days, "created": datetime.fromtimestamp(at, tz).strftime("%d.%m.%Y %H:%M"),
@@ -198,11 +203,13 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
 def patch_csv(rep: dict, tz=None) -> bytes:
     header = ["Host", "Betriebssystem", "Status", f"Pakete aktualisiert ({rep['label']})", "Letzte Aktualisierung",
               "Offene Updates", "davon Sicherheit", "Älteste Sicherheitslücke offen (Tage)", "Neustart nötig",
-              "Bekannte Lücken", "Update-Jobs ok", "Update-Jobs fehlgeschlagen", "Support-Ende", "Updates gesperrt"]
+              "Bekannte Lücken", "Update-Jobs ok", "Update-Jobs fehlgeschlagen", "Support-Ende", "Updates gesperrt",
+              "Grundschutz (Punkte)"]
     return to_csv(header, [[r["hostname"], r["os"], r["status"], r["applied"], _dt(r["last_patch"], tz)[:10],
                             r["updates"], r["security"], "" if r["oldest_days"] is None else r["oldest_days"],
                             "ja" if r["reboot"] else "nein", r["vulns"], r["jobs_ok"], r["jobs_failed"], r["eol"],
-                            "ja" if r["locked"] else "nein"] for r in rep["rows"]])
+                            "ja" if r["locked"] else "nein", "" if r["baseline"] is None else r["baseline"]]
+                           for r in rep["rows"]])
 
 
 STATUS_COLOR = {"aktuell": "ok", "offen": "warn", "überfällig": "crit", "kein Bericht": "muted"}
@@ -232,10 +239,13 @@ def patch_pdf(rep: dict, tz=None) -> bytes:
         (str(s["vuln_hosts"]), "Hosts mit bekannten Lücken", "crit" if s["vuln_hosts"] else "ok"),
         (str(s["eol_hosts"]), "Betriebssystem bald/schon ohne Support", "warn" if s["eol_hosts"] else "ok"),
         (str(s["no_report"]), "Hosts ohne Bericht", "muted"),
+        (f"{s['baseline_avg']}" if s["baseline_avg"] is not None else "–", "Grundschutz (Ø Punkte von 100)",
+         "muted" if s["baseline_avg"] is None else "ok" if s["baseline_avg"] >= 90 else "warn"
+         if s["baseline_avg"] >= 70 else "crit"),
     ])
     doc.heading("Hosts", 12)
     header = ["Host", "Betriebssystem", "Status", "aktualisiert", "zuletzt", "offen", "Sicherh.", "seit (T.)",
-              "Neustart", "Lücken", "Jobs ok/Fehler", "Support-Ende"]
+              "Neustart", "Lücken", "Jobs ok/Fehler", "Support-Ende", "Grundsch."]
     rows, colors = [], []
     for r in rep["rows"]:
         eol_txt = ""
@@ -246,14 +256,17 @@ def patch_pdf(rep: dict, tz=None) -> bytes:
         rows.append([r["hostname"] + (" (gesperrt)" if r["locked"] else ""), r["os"], r["status"], r["applied"],
                      _dt(r["last_patch"], tz)[:10], r["updates"], r["security"],
                      "" if r["oldest_days"] is None else r["oldest_days"], "ja" if r["reboot"] else "",
-                     r["vulns"] or "", f"{r['jobs_ok']} / {r['jobs_failed']}", eol_txt])
+                     r["vulns"] or "", f"{r['jobs_ok']} / {r['jobs_failed']}", eol_txt,
+                     "" if r["baseline"] is None else r["baseline"]])
         eol_c = "crit" if r["eol_left"] is not None and r["eol_left"] < 0 else \
             "warn" if r["eol_left"] is not None and r["eol_left"] < 180 else None
         colors.append([None, None, STATUS_COLOR[r["status"]], None, None, None, "crit" if r["security"] else None,
                        "crit" if r["status"] == "überfällig" else None, "warn" if r["reboot"] else None,
-                       "crit" if r["vulns"] else None, "crit" if r["jobs_failed"] else None, eol_c])
-    doc.table(header, rows, [16, 15, 8, 7, 8, 5, 6, 6, 6, 5, 8, 12], colors=colors,
-              align=["l", "l", "l", "r", "l", "r", "r", "r", "l", "r", "r", "l"])
+                       "crit" if r["vulns"] else None, "crit" if r["jobs_failed"] else None, eol_c,
+                       None if r["baseline"] is None else "ok" if r["baseline"] >= 90 else "warn"
+                       if r["baseline"] >= 70 else "crit"])
+    doc.table(header, rows, [16, 15, 8, 7, 8, 5, 6, 6, 6, 5, 8, 12, 6], colors=colors,
+              align=["l", "l", "l", "r", "l", "r", "r", "r", "l", "r", "r", "l", "r"])
     if not rows:
         doc.paragraph("Keine Hosts in dieser Auswahl.")
     return doc.output()

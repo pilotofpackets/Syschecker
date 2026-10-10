@@ -64,3 +64,23 @@ Aus den Backup-Listen der Proxmox-Umgebungen (alle 30 Minuten gelesen) – funkt
 ## Wartungsmodus
 
 Während geplanter Arbeiten (Host-Seite → „Wartungsmodus einschalten“, für eine ganze Gruppe unter *Hosts → Gruppen*, oder per API `POST /api/v1/hosts/{id}/maintenance` mit `{"duration": "2h", "reason": "…"}`, Ende mit `DELETE`) gibt es für den Host **keine Meldungen** – weder offline noch Zustand, Jobs oder Sicherheitsupdates. Der Modus endet automatisch (höchstens 14 Tage). Zustandsprobleme, die während der Wartung entstanden sind und danach noch bestehen, werden beim nächsten Bericht gemeldet; ein Host, der dann noch offline ist, ebenfalls. Einmalige Ereignisse (z. B. „neue Sicherheitsupdates“) aus der Wartungszeit werden nicht nachgeholt.
+
+## Sicherheits-Grundcheck (Punktzahl)
+
+*Sicherheit → Grundschutz* bewertet jeden Host gegen Mindeststandards – nur aus Daten, die syschecker ohnehin hat, am Host wird nichts verändert:
+
+| Prüfung | Gewicht |
+|---|---|
+| SSH: kein Root-Login mit Passwort (`no` = erfüllt, `prohibit-password` = teilweise) | 3 |
+| SSH: Anmeldung nur mit Schlüssel (PasswordAuthentication/KbdInteractive aus) | 2 |
+| SSH: keine leeren Passwörter, X11-Weiterleitung aus | 3 / 1 |
+| Firewall aktiv (eingehend standardmäßig erlaubt = teilweise) | 3 |
+| Automatische Sicherheitsupdates an | 2 |
+| Keine Konten ohne Passwort, nur root mit UID 0 | 3 / 3 |
+| sudo nicht „NOPASSWD: ALL“ (aus der Dateiüberwachung) | 1 |
+| Sicherheitsupdates eingespielt (offen = teilweise, überfällig = nicht erfüllt), kein Neustart ausstehend | 3 / 1 |
+| Betriebssystem mit Support, keine bekannten Lücken | 3 / 2 |
+| Kein Telnet/FTP/rsh/rsync von außen erreichbar | 2 |
+| Uhrzeit per NTP synchronisiert | 1 |
+
+SSH-Werte sind die **effektiven** Einstellungen (`sshd -T`), sonst aus `sshd_config` samt `Include`. „Teilweise“ zählt halb, nicht anwendbare Prüfungen (z. B. kein SSH-Server) fallen heraus. Prüfungen lassen sich global abschalten; pro Host kann ein Operator eine **Ausnahme mit Begründung** eintragen (z. B. „Firewall davor“) – sie steht im Audit-Log und in der Übersicht. Kippt eine Prüfung auf „nicht erfüllt“, kommt die Meldung „Grundschutz verletzt“. Die Punktzahl steht auch im Patch-Bericht und im Host-Export.
