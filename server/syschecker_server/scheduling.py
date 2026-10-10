@@ -27,7 +27,8 @@ DEFAULT_TZ = "Europe/Berlin"
 GATEABLE = ("reboot", "upgrade", "full_upgrade", "install", "remove", "autoremove", "compose_update",
             "container_restart", "container_stop", "network_apply", "agent_update", "user_ensure")
 TARGETS = {"all": "alle Hosts", "security": "mit Sicherheitsupdates", "updates": "mit Updates",
-           "reboot": "mit ausstehendem Neustart", "profile": "mit Profil", "agent_outdated": "mit veraltetem Agent"}
+           "reboot": "mit ausstehendem Neustart", "profile": "mit Profil", "agent_outdated": "mit veraltetem Agent",
+           "group": "aus Gruppe"}
 CATCH_UP = 6 * 3600   # verpasste Termine (Server war aus) werden bis zu 6 h nachgeholt
 # Aktionen, die der Server selbst ausführt (kein Job auf den Hosts)
 SERVER_ACTIONS = {"update_report": "Update-Bericht senden (E-Mail/Slack)"}
@@ -231,7 +232,8 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
     try:
         params = raw if jtype in SERVER_ACTIONS else validate_job(jtype, raw)
         release = signing.agent_release(settings) if sched["target"] == "agent_outdated" else None
-        hosts = select_hosts(db, sched["target"], sched["profile"] or None, release)
+        hosts = select_hosts(db, sched["target"], (sched.get("group_name") if sched["target"] == "group"
+                                                   else sched["profile"]) or None, release)
     except ValueError as e:
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), f"Fehler: {e}",
                                                                                       sched["id"]))
@@ -249,6 +251,15 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
     if jtype in UPDATE_JOB_TYPES and updates_locked_globally(db):
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?",
                    (int(now), "übersprungen – automatische Updates sind global gesperrt", sched["id"]))
+        return 0
+    waves = json.loads(sched.get("waves_json") or "[]")
+    if waves:
+        from . import rollouts
+        rid = rollouts.start(db, f"{sched['name']} {datetime.fromtimestamp(now, timezone(db)):%d.%m.}", jtype, params,
+                             hosts, waves, f"Zeitplan: {sched['name']}", sched["id"])
+        result = f"Rollout #{rid} gestartet ({len(hosts)} Host(s), {len(waves)} Welle(n))"
+        db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
+        db.audit("zeitplan", "schedule.run", f"{sched['name']}: {result}")
         return 0
     skipped = [h for h in hosts if update_lock_reason(h, jtype)]
     hosts = [h for h in hosts if not update_lock_reason(h, jtype)]
@@ -276,7 +287,7 @@ def tick(db: Database, settings, now: float | None = None, notifier=None) -> int
 # Validierung der Formulare
 # --------------------------------------------------------------------------
 
-def clean_schedule(form: dict) -> dict:
+def clean_schedule(form: dict, db: Database | None = None) -> dict:
     name = (form.get("name") or "").strip()[:100]
     if not name:
         raise ValueError("Name fehlt")
@@ -288,6 +299,16 @@ def clean_schedule(form: dict) -> dict:
         raise ValueError("Unbekannte Hostauswahl")
     if target == "profile" and not form.get("profile"):
         raise ValueError("Profil wählen")
+    from . import groups as groups_mod
+    known = {g["name"] for g in groups_mod.list_groups(db)} if db else set()
+    if target == "group" and form.get("group_name") not in known:
+        raise ValueError("Gruppe wählen")
+    waves = []
+    if (form.get("waves") or "").strip():
+        if jtype in SERVER_ACTIONS:
+            raise ValueError("Wellen gibt es nur für Jobs auf Hosts")
+        from .rollouts import parse_waves
+        waves = parse_waves(form.get("waves") or "", known)
     days = ",".join(str(d) for d in parse_days(form.get("days") or []))
     h, m = parse_time(form.get("time") or "")
     from .api import validate_job
@@ -300,7 +321,8 @@ def clean_schedule(form: dict) -> dict:
                                       "enabled": form.get("enabled") or ""})
     return {"name": name, "job_type": jtype, "params_json": json.dumps(params), "target": target,
             "profile": form.get("profile") or "" if target == "profile" else "", "days": days,
-            "time": f"{h:02d}:{m:02d}"}
+            "time": f"{h:02d}:{m:02d}", "group_name": form.get("group_name") or "" if target == "group" else "",
+            "waves_json": json.dumps(waves) if waves else ""}
 
 
 def clean_window(form: dict) -> dict:

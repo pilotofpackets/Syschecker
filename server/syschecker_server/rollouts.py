@@ -1,0 +1,258 @@
+"""Rollouts: Jobs (Updates, Neustart, Agent-Update …) in Wellen statt auf allen Hosts gleichzeitig.
+
+Ein Rollout hat eine Hostauswahl (wie Zeitpläne, z. B. „mit Sicherheitsupdates“) und Wellen:
+
+    Testgruppe     | 0  | alle      -> sofort, alle Hosts der Gruppe gleichzeitig
+    Reverse-Proxys | 24 | 1         -> 24 h nach Welle 1, immer nur ein Host, nächster erst wenn er fertig
+                                       (bei Neustart: wieder online) ist
+    *              | 24 | 5         -> der Rest, je 5 gleichzeitig
+
+Jeder Host kommt nur in der ersten Welle vor, deren Gruppe ihn enthält; ``*`` = alle übrigen. Schlägt ein Job
+fehl (oder kommt ein neu gestarteter Host nicht wieder), hält der Rollout an – nachfolgende Wellen laufen nicht.
+Ein Admin/Operator kann ihn danach fortsetzen (Fehler übergehen) oder abbrechen.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+
+from .db import JOB_TYPES, Database, now
+
+log = logging.getLogger("syschecker.rollouts")
+
+REST = "*"
+REBOOT_TIMEOUT = 30 * 60          # so lange darf ein Host nach dem Neustart brauchen
+MAX_WAVES = 10
+STATES = {"running": "läuft", "waiting": "wartet auf nächste Welle", "paused": "angehalten (Fehler)",
+          "done": "fertig", "cancelled": "abgebrochen"}
+
+notifier = None                   # wird in main.py gesetzt
+
+
+# --------------------------------------------------------------------------
+# Wellen-Definition
+# --------------------------------------------------------------------------
+
+def parse_waves(text: str, known_groups: set) -> list[dict]:
+    """„Gruppe | Wartezeit in h | gleichzeitig (Zahl oder alle)“ je Zeile."""
+    waves = []
+    for n, line in enumerate((text or "").splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        parts += [""] * (3 - len(parts))
+        group, delay, batch = parts[:3]
+        if group != REST and group not in known_groups:
+            raise ValueError(f"Welle {n}: Gruppe „{group}“ gibt es nicht (oder * für alle übrigen)")
+        try:
+            delay_h = float((delay or "0").replace(",", "."))
+            size = 0 if batch.lower() in ("", "alle", "all", "0") else int(batch)
+        except ValueError:
+            raise ValueError(f"Welle {n}: Wartezeit (Stunden) und Anzahl gleichzeitig als Zahl angeben")
+        if not 0 <= delay_h <= 24 * 30 or size < 0:
+            raise ValueError(f"Welle {n}: Wartezeit 0–720 h, gleichzeitig ≥ 0")
+        waves.append({"group": group, "delay_hours": delay_h, "batch": size})
+    if len(waves) > MAX_WAVES:
+        raise ValueError(f"Höchstens {MAX_WAVES} Wellen")
+    return waves
+
+
+def format_waves(waves: list[dict]) -> str:
+    return "\n".join(f"{w['group']} | {w['delay_hours']:g} | {w['batch'] or 'alle'}" for w in waves or [])
+
+
+# --------------------------------------------------------------------------
+# Anlegen
+# --------------------------------------------------------------------------
+
+def start(db: Database, name: str, jtype: str, params: dict, hosts: list[dict], waves: list[dict], who: str,
+          schedule_id: int | None = None) -> int:
+    """Rollout anlegen; Hosts werden den Wellen zugeteilt (erste passende Welle gewinnt)."""
+    from . import groups
+    if jtype not in JOB_TYPES:
+        raise ValueError("Unbekannte Jobart")
+    remaining = {h["id"]: h for h in hosts}
+    plan = []
+    for i, w in enumerate(waves):
+        if w["group"] == REST:
+            ids = list(remaining)
+        else:
+            g = groups.get_group(db, w["group"])
+            member = {h["id"] for h in groups.members(db, g)} if g else set()
+            ids = [hid for hid in remaining if hid in member]
+        ids.sort(key=lambda hid: (remaining[hid].get("hostname") or "").lower())
+        for hid in ids:
+            remaining.pop(hid)
+        plan.append(ids)
+    ts = now()
+    cur = db.execute("INSERT INTO rollouts(name, job_type, params_json, waves_json, state, current_wave, created_at, "
+                     "created_by, schedule_id, log, wave_done_at) VALUES(?, ?, ?, ?, 'running', 0, ?, ?, ?, '', NULL)",
+                     (name, jtype, json.dumps(params), json.dumps(waves), ts, who, schedule_id))
+    rid = int(cur.lastrowid)
+    for wave, ids in enumerate(plan):
+        for pos, hid in enumerate(ids):
+            db.execute("INSERT INTO rollout_hosts(rollout_id, wave, pos, host_id, status) VALUES(?, ?, ?, ?, 'waiting')",
+                       (rid, wave, pos, hid))
+    left = f", {len(remaining)} Host(s) in keiner Welle (nicht berücksichtigt)" if remaining else ""
+    _log(db, rid, f"gestartet von {who}: {sum(len(p) for p in plan)} Host(s) in {len(plan)} Welle(n){left}")
+    return rid
+
+
+def _log(db: Database, rid: int, text: str) -> None:
+    db.execute("UPDATE rollouts SET log = log || ? WHERE id = ?",
+               (time.strftime("%d.%m. %H:%M ") + text + "\n", rid))
+
+
+# --------------------------------------------------------------------------
+# Fortschritt (läuft im Scheduler alle 30 s)
+# --------------------------------------------------------------------------
+
+def _host_done(db: Database, rh: dict, job: dict, jtype: str) -> str | None:
+    """'success' | 'failed' | None (noch nicht fertig) für einen Host mit Job."""
+    if job is None:
+        return "failed"
+    if job["status"] in ("pending", "running"):
+        return None
+    if job["status"] != "success":
+        return "failed"
+    if jtype != "reboot":
+        return "success"
+    # Neustart: erst fertig, wenn der Host nach dem Job neu gebootet hat und sich wieder meldet
+    host = db.get_host(rh["host_id"]) or {}
+    boot = (host.get("facts") or {}).get("boot_time") or 0
+    if boot and boot > (job["started_at"] or 0) and (host.get("last_seen") or 0) > boot:
+        return "success"
+    if now() - (job["finished_at"] or now()) > REBOOT_TIMEOUT:
+        return "failed"
+    return None
+
+
+def advance(db: Database, rid: int) -> None:
+    from .scheduling import update_lock_reason
+    r = db.one("SELECT * FROM rollouts WHERE id = ?", (rid,))
+    if not r or r["state"] in ("done", "cancelled", "paused"):
+        return
+    waves = json.loads(r["waves_json"])
+    params = json.loads(r["params_json"])
+    wave = r["current_wave"]
+    if wave >= len(waves):
+        db.execute("UPDATE rollouts SET state = 'done', finished_at = ? WHERE id = ?", (now(), rid))
+        _log(db, rid, "fertig")
+        _notify("rollout_done", f"Rollout „{r['name']}“ fertig", r)
+        return
+    if r["state"] == "waiting":
+        delay = waves[wave]["delay_hours"] * 3600
+        if now() - (r["wave_done_at"] or 0) < delay:
+            return
+        db.execute("UPDATE rollouts SET state = 'running' WHERE id = ?", (rid,))
+        _log(db, rid, f"Welle {wave + 1} ({waves[wave]['group']}) startet")
+    hosts = db.query("SELECT * FROM rollout_hosts WHERE rollout_id = ? AND wave = ? ORDER BY pos", (rid, wave))
+    # laufende prüfen
+    for rh in [h for h in hosts if h["status"] == "running"]:
+        job = db.get_job(rh["job_id"]) if rh["job_id"] else None
+        result = _host_done(db, rh, job, r["job_type"])
+        if result:
+            db.execute("UPDATE rollout_hosts SET status = ?, finished_at = ? WHERE rollout_id = ? AND host_id = ?",
+                       (result, now(), rid, rh["host_id"]))
+            rh["status"] = result
+            if result == "failed":
+                host = db.get_host(rh["host_id"]) or {}
+                why = "kam nach dem Neustart nicht wieder" if job and job["status"] == "success" else \
+                    f"Job #{rh['job_id']} fehlgeschlagen"
+                db.execute("UPDATE rollouts SET state = 'paused' WHERE id = ?", (rid,))
+                _log(db, rid, f"angehalten: {host.get('hostname', rh['host_id'])} {why}")
+                _notify("rollout_failed", f"Rollout „{r['name']}“ angehalten: {host.get('hostname')} {why}", r)
+                return
+    running = sum(1 for h in hosts if h["status"] == "running")
+    waiting = [h for h in hosts if h["status"] == "waiting"]
+    if not waiting and not running:
+        db.execute("UPDATE rollouts SET current_wave = ?, state = 'waiting', wave_done_at = ? WHERE id = ?",
+                   (wave + 1, now(), rid))
+        done = sum(1 for h in hosts if h["status"] == "success")
+        _log(db, rid, f"Welle {wave + 1} fertig ({done} Host(s))" +
+             (f" – nächste in {waves[wave + 1]['delay_hours']:g} h" if wave + 1 < len(waves) else ""))
+        if wave + 1 >= len(waves):
+            advance(db, rid)
+        return
+    batch = waves[wave]["batch"] or len(hosts)
+    for rh in waiting[:max(0, batch - running)]:
+        host = db.get_host(rh["host_id"])
+        if not host:
+            db.execute("UPDATE rollout_hosts SET status = 'skipped' WHERE rollout_id = ? AND host_id = ?",
+                       (rid, rh["host_id"]))
+            continue
+        reason = update_lock_reason(host, r["job_type"])
+        if reason:
+            db.execute("UPDATE rollout_hosts SET status = 'skipped', note = ? WHERE rollout_id = ? AND host_id = ?",
+                       (reason[:200], rid, rh["host_id"]))
+            _log(db, rid, f"{host['hostname']} übersprungen ({reason})")
+            continue
+        jid = db.create_job(host["id"], r["job_type"], params, created_by=f"Rollout: {r['name']}")
+        db.execute("UPDATE rollout_hosts SET status = 'running', job_id = ?, started_at = ? "
+                   "WHERE rollout_id = ? AND host_id = ?", (jid, now(), rid, rh["host_id"]))
+
+
+def _notify(kind: str, title: str, r: dict) -> None:
+    if notifier:
+        notifier.emit(kind, title, f"/rollouts/{r['id']}")
+
+
+def advance_all(db: Database) -> None:
+    for r in db.query("SELECT id FROM rollouts WHERE state IN ('running', 'waiting')"):
+        try:
+            advance(db, r["id"])
+        except Exception:  # noqa: BLE001 – ein kaputter Rollout darf die anderen nicht aufhalten
+            log.exception("Rollout %s", r["id"])
+
+
+def scheduled_task(db: Database):
+    def tick(now_ts: float) -> None:
+        advance_all(db)
+    return tick
+
+
+# --------------------------------------------------------------------------
+# Steuerung
+# --------------------------------------------------------------------------
+
+def resume(db: Database, rid: int, who: str) -> None:
+    """Nach einem Fehler fortsetzen: fehlgeschlagene Hosts gelten als übergangen."""
+    db.execute("UPDATE rollout_hosts SET status = 'skipped', note = 'Fehler übergangen' "
+               "WHERE rollout_id = ? AND status = 'failed'", (rid,))
+    db.execute("UPDATE rollouts SET state = 'running' WHERE id = ? AND state = 'paused'", (rid,))
+    _log(db, rid, f"fortgesetzt von {who} (Fehler übergangen)")
+    advance(db, rid)
+
+
+def cancel(db: Database, rid: int, who: str) -> None:
+    for rh in db.query("SELECT job_id FROM rollout_hosts WHERE rollout_id = ? AND status = 'running'", (rid,)):
+        if rh["job_id"]:
+            db.cancel_job(rh["job_id"])
+    db.execute("UPDATE rollout_hosts SET status = 'cancelled' WHERE rollout_id = ? AND status IN "
+               "('waiting', 'running')", (rid,))
+    db.execute("UPDATE rollouts SET state = 'cancelled', finished_at = ? WHERE id = ?", (now(), rid))
+    _log(db, rid, f"abgebrochen von {who}")
+
+
+def get(db: Database, rid: int) -> dict | None:
+    r = db.one("SELECT * FROM rollouts WHERE id = ?", (rid,))
+    if not r:
+        return None
+    r["waves"] = json.loads(r["waves_json"])
+    r["params"] = json.loads(r["params_json"])
+    r["hosts"] = db.query("SELECT rh.*, h.hostname FROM rollout_hosts rh LEFT JOIN hosts h ON h.id = rh.host_id "
+                          "WHERE rh.rollout_id = ? ORDER BY rh.wave, rh.pos", (rid,))
+    return r
+
+
+def list_rollouts(db: Database, limit: int = 100) -> list[dict]:
+    rows = db.query("SELECT r.*, (SELECT COUNT(*) FROM rollout_hosts WHERE rollout_id = r.id) AS total, "
+                    "(SELECT COUNT(*) FROM rollout_hosts WHERE rollout_id = r.id AND status IN ('success', 'skipped'))"
+                    " AS done FROM rollouts r ORDER BY r.id DESC LIMIT ?", (limit,))
+    for r in rows:
+        r["waves"] = json.loads(r["waves_json"])
+    return rows
+

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Rollout {{ r.id }}{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Rollout #{{ r.id }} – {{ r.name }}</h1>
+  {% if can('operator') %}<div>
+    {% if r.state == 'paused' %}<form class="inline" method="post" action="/rollouts/{{ r.id }}/resume" data-confirm="Fehlgeschlagene Hosts übergehen und fortsetzen?"><button type="submit">Fehler übergehen und fortsetzen</button></form>{% endif %}
+    {% if r.state in ('running', 'waiting', 'paused') %}<form class="inline" method="post" action="/rollouts/{{ r.id }}/cancel" data-confirm="Rollout abbrechen? Laufende Jobs werden – soweit noch nicht abgeholt – storniert."><button class="danger" type="submit">abbrechen</button></form>{% endif %}
+  </div>{% endif %}
+</div>
+<p><span class="badge {{ 'crit' if r.state == 'paused' else 'ok' if r.state == 'done' else 'warn' }}">{{ STATES.get(r.state, r.state) }}</span>
+  {{ JOB_TYPES.get(r.job_type, r.job_type) }} · gestartet {{ r.created_at|dt }} von {{ r.created_by }}</p>
+{% for w in r.waves %}{% set wi = loop.index0 %}
+<div class="panel">
+  <h2 style="margin-top:0">Welle {{ loop.index }}: {{ 'alle übrigen' if w.group == '*' else w.group }}
+    <span class="muted" style="font-size:13px;font-weight:400">{{ 'sofort' if loop.first else '+' ~ ('%g'|format(w.delay_hours)) ~ ' h nach der vorherigen' }}, {{ (w.batch ~ ' gleichzeitig') if w.batch else 'alle gleichzeitig' }}</span>
+    {% if wi == r.current_wave and r.state in ('running', 'paused') %}<span class="badge warn">aktuell</span>{% endif %}</h2>
+  <table>
+    {% for h in r.hosts if h.wave == wi %}
+    <tr><td><a href="/hosts/{{ h.host_id }}">{{ h.hostname or h.host_id }}</a></td>
+      <td><span class="badge {{ 'ok' if h.status == 'success' else 'crit' if h.status == 'failed' else 'warn' if h.status == 'running' else '' }}">{{ {'waiting': 'wartet', 'running': 'läuft', 'success': 'fertig', 'failed': 'fehlgeschlagen', 'skipped': 'übersprungen', 'cancelled': 'abgebrochen'}.get(h.status, h.status) }}</span> <span class="muted">{{ h.note }}</span></td>
+      <td>{% if h.job_id %}<a href="/jobs/{{ h.job_id }}">Job #{{ h.job_id }}</a>{% endif %}</td><td class="muted">{{ h.finished_at|dt if h.finished_at else '' }}</td></tr>
+    {% else %}<tr><td class="muted">keine Hosts in dieser Welle</td></tr>{% endfor %}
+  </table>
+</div>
+{% endfor %}
+<div class="panel"><h2 style="margin-top:0">Protokoll</h2><pre>{{ r.log }}</pre></div>
+{% if r.state in ('running', 'waiting') %}<meta http-equiv="refresh" content="20">{% endif %}
+{% endblock %}

@@ -117,7 +117,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
     <tr><td><span class="badge warn">per Knopfdruck aktualisierbar</span></td><td>{{ (agent_states.outdated or [])|length }} Host(s)
       {% if agent_states.outdated %}<form class="inline" method="post" action="/bulk" data-confirm="Agent auf allen {{ agent_states.outdated|length }} Hosts aktualisieren?">
         <input type="hidden" name="target" value="agent_outdated"><input type="hidden" name="type" value="agent_update">
-        <button class="small" type="submit">Alle aktualisieren</button></form>{% endif %}</td></tr>
+        <button class="small" type="submit">Alle aktualisieren</button></form> <a class="btn secondary small" href="/rollouts?new=agent_update">in Wellen …</a>{% endif %}</td></tr>
     <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ (agent_states.reinstall or [])|length }} Host(s)
       {% for h in agent_states.reinstall or [] %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a> ({{ h.agent_version }}){{ ', ' if not loop.last }}{% endfor %}
       <div class="muted" style="font-size:12px">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler oben ausführen, danach geht es per Knopf.</div></td></tr>

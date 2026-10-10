@@ -378,6 +378,35 @@ CREATE TABLE IF NOT EXISTS host_groups (
     created_at  INTEGER NOT NULL
 );
 
+-- Rollouts: Jobs in Wellen (siehe rollouts.py)
+CREATE TABLE IF NOT EXISTS rollouts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    job_type     TEXT NOT NULL,
+    params_json  TEXT NOT NULL DEFAULT '{}',
+    waves_json   TEXT NOT NULL DEFAULT '[]',
+    state        TEXT NOT NULL,              -- running | waiting | paused | done | cancelled
+    current_wave INTEGER NOT NULL DEFAULT 0,
+    wave_done_at INTEGER,
+    schedule_id  INTEGER,
+    created_at   INTEGER NOT NULL,
+    created_by   TEXT,
+    finished_at  INTEGER,
+    log          TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS rollout_hosts (
+    rollout_id  INTEGER NOT NULL REFERENCES rollouts(id) ON DELETE CASCADE,
+    wave        INTEGER NOT NULL,
+    pos         INTEGER NOT NULL,
+    host_id     TEXT NOT NULL,
+    status      TEXT NOT NULL,               -- waiting | running | success | failed | skipped | cancelled
+    job_id      INTEGER,
+    started_at  INTEGER,
+    finished_at INTEGER,
+    note        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (rollout_id, host_id)
+);
+
 -- Anmeldeschutz pro Adresse und bekannte Adressen je Benutzer (Kontosperre gilt dort nicht)
 CREATE TABLE IF NOT EXISTS login_ip_failures (
     ip           TEXT PRIMARY KEY,
@@ -675,6 +704,7 @@ class Database:
         ("proxmox_vms", "smbios_uuid", "TEXT NOT NULL DEFAULT ''"),
         ("notifications", "done_channels", "TEXT NOT NULL DEFAULT ''"),   # erfolgreich zugestellt über …
         ("schedules", "group_name", "TEXT NOT NULL DEFAULT ''"),
+        ("schedules", "waves_json", "TEXT NOT NULL DEFAULT ''"),     # leer = alle auf einmal
         ("users", "host_groups", "TEXT NOT NULL DEFAULT ''"),      # leer = alle Hosts; sonst nur diese Gruppen
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),

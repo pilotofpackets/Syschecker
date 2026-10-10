@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Rollouts{% endblock %}
+{% block content %}
+<h1>Rollouts (in Wellen)</h1>
+<p class="muted">Jobs nicht auf allen Hosts gleichzeitig, sondern Welle für Welle – z. B. erst eine Testgruppe, 24 h später die Reverse-Proxys einzeln nacheinander, dann der Rest.
+Schlägt etwas fehl, hält der Rollout an. Rollouts entstehen per Zeitplan (Feld „In Wellen ausrollen“) oder hier von Hand.</p>
+<div class="panel">
+  <table>
+    <tr><th>#</th><th>Name</th><th>Aktion</th><th>Status</th><th>Fortschritt</th><th>Gestartet</th></tr>
+    {% for r in rollouts_ %}
+    <tr><td><a href="/rollouts/{{ r.id }}">{{ r.id }}</a></td><td><a href="/rollouts/{{ r.id }}">{{ r.name }}</a></td><td>{{ JOB_TYPES.get(r.job_type, r.job_type) }}</td>
+      <td><span class="badge {{ 'crit' if r.state == 'paused' else 'ok' if r.state == 'done' else 'warn' if r.state in ('running', 'waiting') else '' }}">{{ STATES.get(r.state, r.state) }}</span>
+        {% if r.state in ('running', 'waiting') %}<span class="muted" style="font-size:12px">Welle {{ r.current_wave + 1 }}/{{ r.waves|length }}</span>{% endif %}</td>
+      <td>{{ r.done }}/{{ r.total }}</td><td>{{ r.created_at|dt }} <span class="muted">{{ r.created_by }}</span></td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Noch keine Rollouts.</td></tr>{% endfor %}
+  </table>
+</div>
+{% if can('operator') %}
+<div class="panel">
+  <details {{ 'open' if new }}><summary>Neuer Rollout (sofort starten)</summary>
+  <form method="post" action="/rollouts" style="margin-top:12px">
+    <div class="fields">
+      <label class="field">Name<input name="name" placeholder="Kernel-Updates Oktober"></label>
+      <label class="field">Aktion<select name="job_type">{% for k in ROLLOUT_JOBS %}<option value="{{ k }}" {{ 'selected' if k == (new or 'upgrade') }}>{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
+      <label class="field">Hosts<select name="target">{% for k, v in targets.items() %}<option value="{{ k }}" {{ 'selected' if k == ('agent_outdated' if new == 'agent_update' else 'all') }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Profil (bei „mit Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Gruppe (bei „aus Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
+      <label class="field">Pakete (Installieren/Entfernen)<input name="packages"></label>
+      <label class="field">Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
+    </div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
+    <label class="field" style="margin-top:10px">Wellen – je Zeile <code>Gruppe | Wartezeit in h | gleichzeitig</code>, <code>*</code> = alle übrigen
+      <textarea name="waves" rows="4" required>{{ '* | 0 | 1' if not host_groups else (host_groups[0].name ~ ' | 0 | alle\n* | 24 | 5') }}</textarea></label>
+    <button type="submit" style="margin-top:10px">Starten</button>
+  </form></details>
+</div>
+{% endif %}
+{% endblock %}

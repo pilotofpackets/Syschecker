@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import time
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import scheduling
+from . import groups, scheduling
 from .db import JOB_TYPES, Database, now
 from .deps import get_db, get_settings, require_web_user, web_role
 from .web import redirect, render
@@ -27,6 +28,7 @@ def schedules(request: Request, user: str = Depends(require_web_user), db: Datab
     tz = scheduling.timezone(db)
     rows = db.query("SELECT * FROM schedules ORDER BY name")
     for s in rows:
+        s["waves"] = json.loads(s.get("waves_json") or "[]")
         nxt = scheduling.next_run(s, db)
         s["next"] = f"{scheduling.WEEKDAYS[nxt.weekday()]} {nxt:%d.%m. %H:%M}" if nxt else "–"
         s["when"] = f"{scheduling.days_label(s['days'])} {s['time']}"
@@ -45,19 +47,20 @@ def schedules(request: Request, user: str = Depends(require_web_user), db: Datab
                   locked=scheduling.updates_locked_globally(db), auto=auto,
                   host_locks=[h for h in hosts if h.get("update_lock")], SERVER_ACTIONS=scheduling.SERVER_ACTIONS,
                   targets=scheduling.TARGETS, weekdays=scheduling.WEEKDAYS, gateable=scheduling.GATEABLE,
-                  tz=str(tz.key), now_local=f"{local:%d.%m.%Y %H:%M}", JOB_TYPES=JOB_TYPES)
+                  tz=str(tz.key), now_local=f"{local:%d.%m.%Y %H:%M}", JOB_TYPES=JOB_TYPES,
+                  host_groups=groups.list_groups(db))
 
 
 @router.post("/schedules")
 async def schedule_create(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     try:
-        s = scheduling.clean_schedule(_form_dict(await request.form()))
+        s = scheduling.clean_schedule(_form_dict(await request.form()), db)
     except ValueError as e:
         return redirect("/schedules", err=str(e))
     db.execute("INSERT INTO schedules(name, job_type, params_json, target, profile, days, time, created_by, "
-               "created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               "created_at, group_name, waves_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                (s["name"], s["job_type"], s["params_json"], s["target"], s["profile"], s["days"], s["time"], user,
-                now()))
+                now(), s["group_name"], s["waves_json"]))
     db.audit(user, "schedule.create", f"{s['name']}: {s['job_type']} {s['days']} {s['time']}")
     return redirect("/schedules", msg=f"Zeitplan „{s['name']}“ angelegt")
 
