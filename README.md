@@ -235,7 +235,8 @@ Prometheus-Scrape-Config:
 | `SYSCHECKER_TLS_CERT` / `_KEY` | – | Zertifikat direkt im Server (ohne Reverse-Proxy) |
 | `SYSCHECKER_CA_FILE` | – | interne CA (PEM); wird neuen Maschinen eingebettet, unter `/ca.crt` angeboten und gilt zusätzlich für ausgehende Verbindungen (Mailserver, Proxmox, OSV-Spiegel) |
 | `SYSCHECKER_TLS_MODE` | `files` | nur Docker/Caddy: `files` (deploy/tls/), `auto` (Let's Encrypt), `internal` (Caddys eigene CA) |
-| `SYSCHECKER_LOCK_AFTER` / `SYSCHECKER_LOCK_MINUTES` | 5 / 15 | Kontosperre nach Fehlversuchen (0 = aus) |
+| `SYSCHECKER_LOCK_AFTER` / `SYSCHECKER_LOCK_MINUTES` | 5 / 15 | Kontosperre nach Fehlversuchen (0 = aus); gilt nicht für Adressen, von denen sich der Benutzer in den letzten 90 Tagen erfolgreich angemeldet hat |
+| `SYSCHECKER_IP_LOCK_AFTER` / `SYSCHECKER_IP_LOCK_MINUTES` | 10 / 30 | Sperre pro Absender-Adresse nach Fehlversuchen innerhalb einer Stunde, unabhängig vom Benutzernamen (0 = aus) |
 | `SYSCHECKER_OSV_URL` | osv.dev | Quelle der Sicherheitsmeldungen (interner Spiegel: `https://…` oder `file:///…`, gleiche Struktur wie der OSV-Bucket) |
 | `SYSCHECKER_BACKUP_DIR` | `backups/` neben der DB | Ziel der Backups |
 | `SYSCHECKER_AGENT_SIGNING_KEY` | `agent-signing.key` neben der DB | Schlüssel, mit dem der Server Agent-Updates signiert (wird erzeugt) |

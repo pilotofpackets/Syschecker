@@ -57,6 +57,18 @@
     {% endfor %}
   </table>
 </div>
+{% if locked_ips %}
+<div class="panel">
+  <h2 style="margin-top:0">Gesperrte Adressen</h2>
+  <p class="muted">Zu viele fehlgeschlagene Anmeldungen von einer Adresse (unabhängig vom Benutzernamen).</p>
+  <table>
+    <tr><th>Adresse</th><th class="num">Fehlversuche</th><th>gesperrt bis</th><th></th></tr>
+    {% for i in locked_ips %}<tr><td class="mono">{{ i.ip }}</td><td class="num">{{ i.failures }}</td><td>{{ i.locked_until|dt }}</td>
+      <td><form class="inline" method="post" action="/login-blocks/unlock"><input type="hidden" name="ip" value="{{ i.ip }}"><button class="small secondary" type="submit">freigeben</button></form></td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+
 <div class="panel">
   <h2 style="margin-top:0">API-Tokens aller Benutzer</h2>
   <table>

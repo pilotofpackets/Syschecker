@@ -16,6 +16,8 @@ RETENTION = {
     "inventory_events": ("ts", 365, ""),
     "audit_log": ("ts", 730, ""),
     "pending_hosts": ("last_seen", 30, ""),
+    "login_ip_failures": ("first_at", 2, "COALESCE(locked_until, 0) < strftime('%s', 'now')"),
+    "login_known_ips": ("last_ok", 180, ""),
 }
 JOB_OUTPUT_DAYS = 30            # danach nur noch das Ende der Ausgabe behalten
 STUCK_HOURS = 6                 # „läuft“ ohne Rückmeldung -> fehlgeschlagen

@@ -108,6 +108,7 @@ def login_form(request: Request, next: str = "/"):
 
 def _start_session(request: Request, row: dict, target: str, settings) -> RedirectResponse:
     request.app.state.db.touch_login(row["username"])
+    request.app.state.db.ip_login_ok(row["username"], request.client.host if request.client else "")
     request.app.state.db.audit(row["username"], "login", request.client.host if request.client else "")
     resp = RedirectResponse(target, status_code=303)
     resp.set_cookie(SESSION_COOKIE, sign_session(f"{row['username']}:{row['session_gen']}",
@@ -140,7 +141,14 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
           db: Database = Depends(get_db), settings=Depends(get_settings)):
     row = db.get_user(username.strip())
     ip = request.client.host if request.client else ""
-    if row and (row.get("locked_until") or 0) > time.time():
+    ip_until = db.ip_locked_until(ip)
+    if ip_until:
+        time.sleep(1)
+        db.audit(username.strip()[:64], "login.ip_locked", ip)
+        return render(request, "login.html", next=next, user=None, error=_ip_locked_message(ip_until))
+    # Kontosperre gilt nicht für Adressen, von denen sich der Benutzer schon erfolgreich angemeldet hat – sonst
+    # könnte jeder, der den Namen kennt, ein Admin-Konto mit gelegentlichen Fehlversuchen dauerhaft aussperren
+    if row and (row.get("locked_until") or 0) > time.time() and not db.ip_known(row["username"], ip):
         time.sleep(1)
         db.audit(row["username"], "login.locked", ip)
         return render(request, "login.html", next=next, user=None, error=_locked_message(row["locked_until"]))
@@ -149,6 +157,8 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         db.audit(username.strip()[:64], "login.failed", ip)
         if row:
             _count_failure(request, db, row, settings, ip)
+        else:
+            _count_ip_failure(request, db, settings, ip)
         return render(request, "login.html", next=next, user=None, error="Benutzername oder Passwort falsch")
     target = next if next.startswith("/") and not next.startswith("//") else "/"
     if not row["mfa_method"]:
@@ -172,7 +182,24 @@ def _locked_message(until: int) -> str:
     return f"Konto nach zu vielen Fehlversuchen vorübergehend gesperrt – noch {minutes} min oder ein Admin entsperrt es"
 
 
+def _ip_locked_message(until: int) -> str:
+    minutes = max(1, int((until - time.time() + 59) // 60))
+    return f"Zu viele Fehlversuche von dieser Adresse – noch {minutes} min gesperrt oder ein Admin gibt sie frei"
+
+
+def _count_ip_failure(request: Request, db: Database, settings, ip: str) -> None:
+    until = db.ip_failed(ip, settings.ip_lock_after, settings.ip_lock_minutes)
+    if until:
+        db.audit(None, "login.ip_lock", f"{ip}, bis {datetime.fromtimestamp(until):%H:%M}")
+        request.app.state.notifier.emit("account_locked", f"Adresse {ip} für Anmeldungen gesperrt",
+                                        f"{settings.ip_lock_after} Fehlversuche innerhalb einer Stunde. "
+                                        f"Gesperrt für {settings.ip_lock_minutes} min.")
+
+
 def _count_failure(request: Request, db: Database, row: dict, settings, ip: str) -> None:
+    _count_ip_failure(request, db, settings, ip)
+    if db.ip_known(row["username"], ip) and (row.get("locked_until") or 0) > time.time():
+        return                      # bekannte Adresse während einer Sperre: Sperre nicht verlängern
     until = db.login_failed(row["username"], settings.lock_after, settings.lock_minutes)
     if until:
         db.audit(row["username"], "login.lock", f"{ip}, bis {datetime.fromtimestamp(until):%H:%M}")
@@ -190,7 +217,10 @@ def login_2fa(request: Request, code: str = Form(...), next: str = Form("/"), db
     if not row or row["disabled"] or str(row["session_gen"]) != parts[1]:
         return render(request, "login.html", next="/", user=None, error="Anmeldung abgelaufen, bitte erneut anmelden")
     target = next if next.startswith("/") and not next.startswith("//") else "/"
-    if (row.get("locked_until") or 0) > time.time():
+    ip = request.client.host if request.client else ""
+    if db.ip_locked_until(ip):
+        return render(request, "login.html", next="/", user=None, error=_ip_locked_message(db.ip_locked_until(ip)))
+    if (row.get("locked_until") or 0) > time.time() and not db.ip_known(row["username"], ip):
         return render(request, "login.html", next="/", user=None, error=_locked_message(row["locked_until"]))
     if not mfa.verify_second_factor(db, row["username"], code):
         time.sleep(1)
@@ -691,7 +721,7 @@ def _check_password(password: str) -> str | None:
 def users(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300),
                   mfa_required_role=db.get_setting("mfa_required_role") or "", now=int(time.time()),
-                  api_tokens=db.list_api_tokens(),
+                  api_tokens=db.list_api_tokens(), locked_ips=db.list_locked_ips(),
                   global_api_token=db.get_setting("global_api_token_disabled") != "1")
 
 
@@ -900,6 +930,13 @@ def user_reset_2fa(username: str, user: str = Depends(web_role("admin")), db: Da
     mfa.store_recovery_codes(db, username, [])
     db.audit(user, "mfa.reset", username)
     return redirect("/users", msg=f"2FA für {username} zurückgesetzt")
+
+
+@router.post("/login-blocks/unlock")
+def ip_unlock(ip: str = Form(...), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    db.unlock_ip(ip.strip()[:64])
+    db.audit(user, "login.ip_unlock", ip.strip()[:64])
+    return redirect("/users", msg=f"Adresse {ip.strip()[:64]} wieder freigegeben")
 
 
 @router.post("/users/{username}/unlock")

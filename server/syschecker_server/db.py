@@ -369,6 +369,20 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     last_ip     TEXT
 );
 
+-- Anmeldeschutz pro Adresse und bekannte Adressen je Benutzer (Kontosperre gilt dort nicht)
+CREATE TABLE IF NOT EXISTS login_ip_failures (
+    ip           TEXT PRIMARY KEY,
+    failures     INTEGER NOT NULL DEFAULT 0,
+    first_at     INTEGER NOT NULL,
+    locked_until INTEGER
+);
+CREATE TABLE IF NOT EXISTS login_known_ips (
+    username TEXT NOT NULL,
+    ip       TEXT NOT NULL,
+    last_ok  INTEGER NOT NULL,
+    PRIMARY KEY (username, ip)
+);
+
 -- Betriebszustand: aktive Probleme (Speicherplatz, Dienste, Zertifikate, Last/RAM) je Host
 CREATE TABLE IF NOT EXISTS host_health (
     host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
@@ -1283,6 +1297,46 @@ class Database:
             self.execute("UPDATE users SET locked_until = ? WHERE username = ?", (until, username))
             return until
         return None
+
+    # -- Anmeldeschutz pro IP-Adresse ------------------------------------------
+
+    def ip_locked_until(self, ip: str) -> int | None:
+        row = self.one("SELECT locked_until FROM login_ip_failures WHERE ip = ?", (ip,))
+        return row["locked_until"] if row and (row["locked_until"] or 0) > now() else None
+
+    def ip_failed(self, ip: str, lock_after: int, lock_minutes: int) -> int | None:
+        """Fehlversuch von einer Adresse (Zähler gilt eine Stunde). Liefert das Sperrende, wenn jetzt gesperrt."""
+        if not ip or lock_after <= 0:
+            return None
+        ts = now()
+        self.execute("INSERT INTO login_ip_failures(ip, failures, first_at) VALUES(?, 1, ?) ON CONFLICT(ip) DO UPDATE "
+                     "SET failures = CASE WHEN first_at < ? THEN 1 ELSE failures + 1 END, "
+                     "first_at = CASE WHEN first_at < ? THEN ? ELSE first_at END",
+                     (ip, ts, ts - 3600, ts - 3600, ts))
+        row = self.one("SELECT failures FROM login_ip_failures WHERE ip = ?", (ip,))
+        if row and row["failures"] >= lock_after:
+            until = ts + lock_minutes * 60
+            self.execute("UPDATE login_ip_failures SET locked_until = ? WHERE ip = ?", (until, ip))
+            return until
+        return None
+
+    def ip_login_ok(self, username: str, ip: str) -> None:
+        if not ip:
+            return
+        self.execute("DELETE FROM login_ip_failures WHERE ip = ?", (ip,))
+        self.execute("INSERT INTO login_known_ips(username, ip, last_ok) VALUES(?, ?, ?) ON CONFLICT(username, ip) "
+                     "DO UPDATE SET last_ok = excluded.last_ok", (username, ip, now()))
+
+    def ip_known(self, username: str, ip: str, days: int = 90) -> bool:
+        return bool(ip) and self.one("SELECT 1 AS x FROM login_known_ips WHERE username = ? AND ip = ? AND last_ok > ?",
+                                     (username, ip, now() - days * 86400)) is not None
+
+    def list_locked_ips(self) -> list[dict]:
+        return self.query("SELECT * FROM login_ip_failures WHERE locked_until > ? ORDER BY locked_until DESC",
+                          (now(),))
+
+    def unlock_ip(self, ip: str) -> None:
+        self.execute("DELETE FROM login_ip_failures WHERE ip = ?", (ip,))
 
     def unlock_user(self, username: str) -> None:
         self.execute("UPDATE users SET failed_logins = 0, locked_until = NULL, mfa_attempts = 0 WHERE username = ?",
