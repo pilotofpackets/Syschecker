@@ -9,12 +9,12 @@ Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Joba
   <h2 style="margin-top:0">Update-Steuerung</h2>
   <dl class="facts">
     <dt>Automatische Updates (syschecker)</dt><dd>{% if locked %}<span class="badge crit">global gesperrt</span> Zeitpläne, die Pakete ändern, werden übersprungen{% else %}<span class="badge ok">erlaubt</span>{% endif %}
-      {% if can('admin') %}<form class="inline" method="post" action="/updates/lock">{% if locked %}<button class="small secondary" type="submit">wieder erlauben</button>{% else %}<input type="hidden" name="lock" value="1"><button class="small danger" type="submit" onclick="return confirm('Alle automatischen Paketänderungen aus Zeitplänen sperren?')">komplett sperren</button>{% endif %}</form>{% endif %}</dd>
+      {% if can('admin') %}<form class="inline" method="post" action="/updates/lock">{% if locked %}<button class="small secondary" type="submit">wieder erlauben</button>{% else %}<input type="hidden" name="lock" value="1"><button class="small danger" type="submit" data-confirm="Alle automatischen Paketänderungen aus Zeitplänen sperren?">komplett sperren</button>{% endif %}</form>{% endif %}</dd>
     <dt>Gesperrte Hosts</dt><dd>{% for h in host_locks %}<a href="/hosts/{{ h.id }}?tab=updates">{{ h.hostname }}</a>{% if h.update_lock_reason %} <span class="muted">({{ h.update_lock_reason }})</span>{% endif %}{{ ', ' if not loop.last }}{% else %}<span class="muted">keine – sperren am Host unter „Updates“ (gilt dann auch für manuelle Jobs)</span>{% endfor %}</dd>
     <dt>Automatische OS-Updates</dt><dd>an: {{ auto.on|length }} · aus: {{ auto.off|length }} · unbekannt: {{ auto.unknown|length }}
       <span class="muted">(unattended-upgrades bzw. dnf-automatic – laufen unabhängig von syschecker)</span>
-      {% if can('operator') %}<form class="inline" method="post" action="/updates/os-autoupdate" onsubmit="return confirm('Automatische OS-Updates auf allen Ubuntu/Debian/RHEL-Hosts ausschalten?')"><button class="small secondary" type="submit">überall ausschalten</button></form>
-      <form class="inline" method="post" action="/updates/os-autoupdate" onsubmit="return confirm('Automatische OS-Updates überall einschalten?')"><input type="hidden" name="enabled" value="1"><button class="small secondary" type="submit">überall einschalten</button></form>{% endif %}
+      {% if can('operator') %}<form class="inline" method="post" action="/updates/os-autoupdate" data-confirm="Automatische OS-Updates auf allen Ubuntu/Debian/RHEL-Hosts ausschalten?"><button class="small secondary" type="submit">überall ausschalten</button></form>
+      <form class="inline" method="post" action="/updates/os-autoupdate" data-confirm="Automatische OS-Updates überall einschalten?"><input type="hidden" name="enabled" value="1"><button class="small secondary" type="submit">überall einschalten</button></form>{% endif %}
       {% if auto.on %}<div class="muted" style="font-size:12px">an auf: {% for h in auto.on %}<a href="/hosts/{{ h.id }}?tab=updates">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}</dd>
   </dl>
   <p class="muted" style="font-size:12px">Tipp: „Paketquellen aktualisieren“ nachts um 02:00, „Update-Bericht senden“ um 06:30 und „Updates installieren (nur Sicherheit)“ nach eigenem Zeitplan – oder gar nicht und nur nach Bericht von Hand.</p>
@@ -34,7 +34,7 @@ Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Joba
       <td>{% if not w.enabled %}<span class="badge">aus</span>{% elif w.open %}<span class="badge ok">offen</span>{% else %}<span class="badge warn">geschlossen</span>{% endif %}</td>
       <td>{{ w.next }}</td>
       <td>{% if can('operator') %}<form class="inline" method="post" action="/windows/{{ w.id }}/toggle"><button class="small secondary" type="submit">{{ 'deaktivieren' if w.enabled else 'aktivieren' }}</button></form>
-        <form class="inline" method="post" action="/windows/{{ w.id }}/delete" onsubmit="return confirm('Wartungsfenster löschen? Zurückgehaltene Jobs laufen dann sofort.')"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
+        <form class="inline" method="post" action="/windows/{{ w.id }}/delete" data-confirm="Wartungsfenster löschen? Zurückgehaltene Jobs laufen dann sofort."><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">Keine Wartungsfenster – alle Jobs laufen sofort.</td></tr>{% endfor %}
   </table>
   {% if can('operator') %}
@@ -63,9 +63,9 @@ Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Joba
       <td>{{ targets.get(s.target, s.target) }}{% if s.profile %} {{ s.profile }}{% endif %}</td>
       <td>{{ s.when }}</td><td>{{ s.next }}</td>
       <td>{{ s.last_run|dt }} <span class="muted">{{ s.last_result }}</span></td>
-      <td>{% if can('operator') %}<form class="inline" method="post" action="/schedules/{{ s.id }}/run" onsubmit="return confirm('Jetzt ausführen?')"><button class="small secondary" type="submit">jetzt</button></form>
+      <td>{% if can('operator') %}<form class="inline" method="post" action="/schedules/{{ s.id }}/run" data-confirm="Jetzt ausführen?"><button class="small secondary" type="submit">jetzt</button></form>
         <form class="inline" method="post" action="/schedules/{{ s.id }}/toggle"><button class="small secondary" type="submit">{{ 'pausieren' if s.enabled else 'aktivieren' }}</button></form>
-        <form class="inline" method="post" action="/schedules/{{ s.id }}/delete" onsubmit="return confirm('Zeitplan löschen?')"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
+        <form class="inline" method="post" action="/schedules/{{ s.id }}/delete" data-confirm="Zeitplan löschen?"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">Noch keine Zeitpläne.</td></tr>{% endfor %}
   </table>
   {% if can('operator') %}

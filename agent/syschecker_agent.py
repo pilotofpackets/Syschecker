@@ -2929,6 +2929,8 @@ def enroll(cfg: dict, state: dict, inventory: dict = None) -> dict:
         "machine_id": inventory["machine_id"],
         "hostname": inventory["hostname"],
         "profile": cfg.get("profile", ""),
+        # bisheriges Token: belegt, dass dies wirklich der schon bekannte Host ist (sonst Freigabe nötig)
+        "previous_token": state.get("agent_token") or "",
     }, auth=False)
     state["host_id"] = resp["host_id"]
     state["agent_token"] = resp["agent_token"]

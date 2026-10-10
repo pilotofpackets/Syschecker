@@ -25,7 +25,7 @@
     <h2 style="margin-top:0">Neustart erforderlich</h2>
     {% if reboot_hosts %}
     <table>{% for h in reboot_hosts %}<tr><td><a href="/hosts/{{ h.id }}">{{ h.hostname }}</a></td><td class="mono">{{ h.kernel }}</td></tr>{% endfor %}</table>
-    {% if can('operator') %}<form method="post" action="/bulk" onsubmit="return confirm('Alle diese Hosts neu starten?')" style="margin-top:12px">
+    {% if can('operator') %}<form method="post" action="/bulk" data-confirm="Alle diese Hosts neu starten?" style="margin-top:12px">
       <input type="hidden" name="target" value="reboot"><input type="hidden" name="type" value="reboot">
       <button class="danger" type="submit">Alle neu starten</button>
     </form>{% endif %}

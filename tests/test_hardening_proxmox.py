@@ -13,8 +13,13 @@ from test_vm_orders import order, setup  # noqa: F401  (Fixture)
 from test_vms import pve  # noqa: F401  (Fixture)
 
 
+_creds: dict = {}
+
+
 def report_host(app, client, name, mac, uuid=""):
-    creds = enroll(client, name)
+    creds = _creds.get(name)
+    if not creds or not app.state.db.get_host(creds["host_id"]):
+        creds = _creds[name] = enroll(client, name)
     a = TestClient(app)
     a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
     rep = make_report(name)
@@ -75,15 +80,16 @@ def test_no_parallel_rebuild(app, setup):
     pve, api, cid = setup
     vid = order(api).json()["id"]
     for _ in range(100):
-        if not proxmox.is_building(vid) and api.get(f"/api/v1/vms/{vid}").json()["state"] != "creating":
+        state = api.get(f"/api/v1/vms/{vid}").json()["state"]
+        if not proxmox.is_building(app.state.db, vid) and state != "creating":
             break
         time.sleep(0.1)
-    assert proxmox.claim_build(vid)                         # simuliert ein laufendes Neu-Aufsetzen
+    assert proxmox.claim_build(app.state.db, vid)               # simuliert ein laufendes Neu-Aufsetzen
     try:
         r = api.post(f"/api/v1/vms/{vid}/rebuild", json={"backup": False})
         assert r.status_code == 409
     finally:
-        proxmox.release_build(vid)
+        proxmox.release_build(app.state.db, vid)
     clones = [c for c in pve.calls if c[1].endswith("/clone")]
     assert len(clones) == 1
 
@@ -94,7 +100,7 @@ def test_plan_edit_keeps_vm_binding(app, web, pve):
                  follow_redirects=False)
     pid = int(r.headers["location"].split("/")[2].split("?")[0])
     for _ in range(100):
-        if db.get_plan(pid)["plan"].get("proxmox", {}).get("vmid") and not proxmox.is_building(pid):
+        if db.get_plan(pid)["plan"].get("proxmox", {}).get("vmid") and not proxmox.is_building(app.state.db, pid):
             break
         time.sleep(0.1)
     before = dict(db.get_plan(pid)["plan"]["proxmox"])

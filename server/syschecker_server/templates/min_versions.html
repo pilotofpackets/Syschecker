@@ -32,8 +32,8 @@ deshalb den OS-Filter nutzen.</p>
       {% if r.reason %}<div class="muted">{% if r.reason.startswith('http') %}<a href="{{ r.reason }}" target="_blank" rel="noopener">{{ r.reason }}</a>{% else %}{{ r.reason }}{% endif %}</div>{% endif %}
       <div class="muted" style="font-size:12px">angelegt {{ r.created_at|dt }} von {{ r.created_by or '?' }}</div></div>
     <div class="form-row" style="margin:0">
-      {% if r.affected and can('operator') %}<form method="post" action="/min-versions/{{ r.id }}/upgrade" onsubmit="return confirm('Paket auf allen betroffenen Hosts aktualisieren?')"><button type="submit">Betroffene aktualisieren</button></form>{% endif %}
-      {% if can('admin') %}<form method="post" action="/min-versions/{{ r.id }}/delete" onsubmit="return confirm('Mindestversion löschen?')"><button class="small danger" type="submit">Löschen</button></form>{% endif %}
+      {% if r.affected and can('operator') %}<form method="post" action="/min-versions/{{ r.id }}/upgrade" data-confirm="Paket auf allen betroffenen Hosts aktualisieren?"><button type="submit">Betroffene aktualisieren</button></form>{% endif %}
+      {% if can('admin') %}<form method="post" action="/min-versions/{{ r.id }}/delete" data-confirm="Mindestversion löschen?"><button class="small danger" type="submit">Löschen</button></form>{% endif %}
     </div>
   </div>
   {% if r.affected %}

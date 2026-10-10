@@ -4,7 +4,7 @@
     <h2 style="margin:0">Proxmox-VM <a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}">{{ vm.vmid }} {{ vm.name }}</a></h2>
     {% if can('operator') and not vm.template %}<div>
       {% for what in (['shutdown', 'reboot', 'stop'] if vm.status == 'running' else ['start']) %}
-      <form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/action" onsubmit="return confirm('VM {{ vm.name }}: {{ ACTIONS[what] }}?')">
+      <form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/action" data-confirm="VM {{ vm.name }}: {{ ACTIONS[what] }}?">
         <input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="back" value="{{ back }}">
         <button class="small {{ 'danger' if what == 'stop' else 'secondary' }}" type="submit">{{ ACTIONS[what] }}</button></form>
       {% endfor %}</div>{% endif %}

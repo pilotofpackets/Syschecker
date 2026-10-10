@@ -32,7 +32,7 @@
   </dl>
   {% if can('admin') %}
   <div class="form-row" style="margin-top:12px">
-    {% if not token_from_env %}<form method="post" action="/provisioning/tokens/rotate" onsubmit="return confirm('Neues Registrierungs-Token erzeugen? Bestehende Hosts laufen weiter, aber ISOs, Proxmox-Snippets und PXE-Konfiguration mit dem alten Token funktionieren nicht mehr.')"><button class="secondary" type="submit">Globales Token neu erzeugen</button></form>{% endif %}
+    {% if not token_from_env %}<form method="post" action="/provisioning/tokens/rotate" data-confirm="Neues Registrierungs-Token erzeugen? Bestehende Hosts laufen weiter, aber ISOs, Proxmox-Snippets und PXE-Konfiguration mit dem alten Token funktionieren nicht mehr."><button class="secondary" type="submit">Globales Token neu erzeugen</button></form>{% endif %}
     <form method="post" action="/provisioning/approval">{% if host_approval %}<button class="secondary" type="submit">Freigabe neuer Hosts ausschalten</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Freigabe neuer Hosts einschalten</button>{% endif %}</form>
     <form method="post" action="/provisioning/tokens/global">{% if global_enroll %}<button class="secondary" type="submit">Globales Token für Agent-Registrierung sperren</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Globales Token wieder erlauben</button>{% endif %}</form>
   </div>
@@ -115,7 +115,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   <table>
     <tr><td style="width:220px"><span class="badge ok">aktuell</span></td><td>{{ (agent_states.ok or [])|length }} Host(s)</td></tr>
     <tr><td><span class="badge warn">per Knopfdruck aktualisierbar</span></td><td>{{ (agent_states.outdated or [])|length }} Host(s)
-      {% if agent_states.outdated %}<form class="inline" method="post" action="/bulk" onsubmit="return confirm('Agent auf allen {{ agent_states.outdated|length }} Hosts aktualisieren?')">
+      {% if agent_states.outdated %}<form class="inline" method="post" action="/bulk" data-confirm="Agent auf allen {{ agent_states.outdated|length }} Hosts aktualisieren?">
         <input type="hidden" name="target" value="agent_outdated"><input type="hidden" name="type" value="agent_update">
         <button class="small" type="submit">Alle aktualisieren</button></form>{% endif %}</td></tr>
     <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ (agent_states.reinstall or [])|length }} Host(s)
@@ -142,7 +142,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
       <td>{{ mch.last_boot|dt }}</td>
       <td>{% if mch.reinstall %}<span class="badge warn">Neuinstallation vorgemerkt</span>{% elif mch.installed_at %}{{ mch.installed_at|dt }}{% else %}<span class="muted">nein</span>{% endif %}</td>
       <td style="white-space:nowrap">
-        <form class="inline" method="post" action="/provisioning/machines/{{ mch.mac }}/reinstall"{% if not mch.reinstall %} onsubmit="return confirm('Beim nächsten PXE-Boot wird die Festplatte gelöscht und neu installiert. Fortfahren?')"{% endif %}>
+        <form class="inline" method="post" action="/provisioning/machines/{{ mch.mac }}/reinstall"{% if not mch.reinstall %} data-confirm="Beim nächsten PXE-Boot wird die Festplatte gelöscht und neu installiert. Fortfahren?"{% endif %}>
           <input type="hidden" name="enable" value="{{ '0' if mch.reinstall else '1' }}">
           <button class="small secondary" type="submit">{{ 'Vormerkung aufheben' if mch.reinstall else 'Neu installieren' }}</button></form>
         <form class="inline" method="post" action="/provisioning/machines/{{ mch.mac }}/delete"><button class="small danger" type="submit">×</button></form>

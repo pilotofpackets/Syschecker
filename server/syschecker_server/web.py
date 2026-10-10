@@ -203,7 +203,11 @@ def login_2fa(request: Request, code: str = Form(...), next: str = Form("/"), db
 
 
 @router.post("/logout")
-def logout():
+def logout(request: Request, db: Database = Depends(get_db)):
+    user = current_user(request)
+    if user:
+        # Sitzung serverseitig beenden: ein kopiertes Cookie gilt danach nicht mehr (meldet alle Geräte ab)
+        db.execute("UPDATE users SET session_gen = session_gen + 1 WHERE username = ?", (user["username"],))
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie(SESSION_COOKIE)
     resp.delete_cookie(MFA_COOKIE)
@@ -697,6 +701,8 @@ def user_create(username: str = Form(...), password: str = Form(...), role: str 
     username = username.strip().lower()
     if not USERNAME_RE.match(username):
         return redirect("/users", err="Ungültiger Benutzername (a-z, 0-9, . _ -, 2–32 Zeichen)")
+    if username in ("api", "agent", "system", "scheduler"):   # interne Kennungen (z. B. globales API-Token = „api“)
+        return redirect("/users", err=f"„{username}“ ist reserviert")
     if db.get_user(username):
         return redirect("/users", err="Benutzer existiert bereits")
     if role not in ROLES:
@@ -769,6 +775,8 @@ def account(request: Request, user: str = Depends(require_web_user), db: Databas
 def account_token_create(request: Request, name: str = Form(...), role: str = Form("viewer"), days: int = Form(90),
                          user: str = Depends(require_web_user), db: Database = Depends(get_db)):
     row = db.get_user(user)
+    if (current_user(request) or {}).get("mfa_setup_required"):
+        return redirect("/account", err="Zuerst die Zwei-Faktor-Anmeldung einrichten")
     name = name.strip()[:60]
     if not name:
         return redirect("/account", err="Bezeichnung fehlt")
@@ -807,6 +815,9 @@ def global_api_token_setting(enabled: str = Form(""), user: str = Depends(web_ro
 
 @router.post("/account/2fa/totp/start")
 def account_totp_start(user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    if db.get_user(user)["mfa_method"]:
+        return redirect("/account", err="Zwei-Faktor-Anmeldung ist schon aktiv – zum Wechseln erst mit Passwort "
+                                        "deaktivieren (bzw. von einem Admin zurücksetzen lassen)")
     db.execute("UPDATE users SET totp_pending = ? WHERE username = ?", (mfa.new_totp_secret(), user))
     return redirect("/account", msg="QR-Code mit der Authenticator-App scannen und Code bestätigen")
 
@@ -825,6 +836,9 @@ def account_totp_confirm(request: Request, code: str = Form(...), user: str = De
 
 @router.post("/account/2fa/email/start")
 def account_email_start(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    if db.get_user(user)["mfa_method"]:
+        return redirect("/account", err="Zwei-Faktor-Anmeldung ist schon aktiv – zum Wechseln erst mit Passwort "
+                                        "deaktivieren (bzw. von einem Admin zurücksetzen lassen)")
     problem = _send_mfa_mail(request, db.get_user(user))
     if problem:
         return redirect("/account", err=problem)

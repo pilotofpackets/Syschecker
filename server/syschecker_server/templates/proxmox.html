@@ -11,7 +11,7 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
     <tr><th>Name</th><th>URL</th><th>Standard-Node</th><th></th></tr>
     {% for c in clusters %}<tr style="{{ 'font-weight:600' if c.id == cfg.id }}"><td><a href="/settings/proxmox?cluster={{ c.id }}">{{ c.name }}</a></td><td class="mono">{{ c.url or '–' }}</td><td>{{ c.node or '–' }}</td>
       <td><a class="btn secondary small" href="/settings/proxmox?cluster={{ c.id }}&amp;test=1">testen</a>
-        <form class="inline" method="post" action="/settings/proxmox/{{ c.id }}/delete" onsubmit="return confirm('Umgebung {{ c.name }} entfernen? VMs bleiben in Proxmox unverändert.')"><button class="small danger" type="submit">entfernen</button></form></td></tr>
+        <form class="inline" method="post" action="/settings/proxmox/{{ c.id }}/delete" data-confirm="Umgebung {{ c.name }} entfernen? VMs bleiben in Proxmox unverändert."><button class="small danger" type="submit">entfernen</button></form></td></tr>
     {% else %}<tr><td colspan="4" class="muted">Noch keine Umgebung – unten anlegen.</td></tr>{% endfor %}
   </table>
   {% if clusters %}<p><a class="btn secondary" href="/settings/proxmox?cluster=new">+ weitere Umgebung</a></p>{% endif %}
@@ -59,7 +59,7 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
     <label class="field" style="margin-top:12px">CA-Zertifikat (PEM, nur bei „gegen CA prüfen“; leer = interne CA aus SYSCHECKER_CA_FILE und System-CAs)<textarea name="ca_pem" style="min-height:70px">{{ cfg.ca_pem }}</textarea></label>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button type="submit">Speichern &amp; testen</button>
-      <button type="submit" class="secondary" name="fetch_fingerprint" value="1" onclick="return confirm('Fingerprint vom Server abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.')">Fingerprint übernehmen</button>
+      <button type="submit" class="secondary" name="fetch_fingerprint" value="1" data-confirm="Fingerprint vom Server abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.">Fingerprint übernehmen</button>
       {% if cfg.id and cfg.url %}<a class="btn secondary" href="/settings/proxmox?cluster={{ cfg.id }}&amp;test=1">Nur testen</a>{% endif %}
     </div>
   </form>

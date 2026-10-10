@@ -39,12 +39,27 @@ def test_enroll_report_and_query(app, client, api):
 
 def test_reenroll_same_machine_keeps_host(app, client, api):
     first = enroll(client)
-    second = enroll(client)
-    assert first["host_id"] == second["host_id"]
+    # mit dem bisherigen Token: gleicher Host, neues Token, altes ungültig
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": "enroll-123", "machine_id": "web01-mid",
+                                                  "hostname": "web01", "previous_token": first["agent_token"]})
+    second = r.json()
+    assert first["host_id"] == second["host_id"] and not second.get("pending")
     assert first["agent_token"] != second["agent_token"]
-    # alter Token ungültig
     r = agent_client(app, first["agent_token"]).post("/api/v1/agent/report", json=make_report())
     assert r.status_code == 401
+
+
+def test_reenroll_without_old_token_needs_approval(app, client, web, api):
+    """Wer nur Registrierungs-Token und Machine-ID kennt, kann einen Host nicht übernehmen."""
+    first = enroll(client)
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": "enroll-123", "machine_id": "web01-mid",
+                                                  "hostname": "boese"})
+    taken = r.json()
+    assert taken["pending"] is True
+    # der echte Agent arbeitet weiter, der neue bekommt nichts
+    assert agent_client(app, first["agent_token"]).post("/api/v1/agent/report", json=make_report()).status_code == 200
+    assert agent_client(app, taken["agent_token"]).get("/api/v1/agent/jobs").json()["jobs"] == []
+    assert "bekannter Host" in web.get("/").text or "boese" in web.get("/").text
 
 
 def test_package_events(app, client, api):

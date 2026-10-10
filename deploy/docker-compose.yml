@@ -5,7 +5,11 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      SYSCHECKER_TRUSTED_PROXIES: "*"
+      # Nur Caddy (feste Adresse unten) darf X-Forwarded-* setzen. Nicht "*": Port 8000 ist direkt erreichbar,
+      # sonst könnte jeder per Header HTTPS vortäuschen oder seine IP in Audit-Log/Freigabe fälschen.
+      SYSCHECKER_TRUSTED_PROXIES: "172.30.53.2"
+    networks:
+      syschecker:
     volumes:
       - syschecker-data:/data
       - ./tls:/tls:ro          # interne CA (ca.crt) für SYSCHECKER_CA_FILE
@@ -30,6 +34,15 @@ services:
       SYSCHECKER_TLS_MODE: ${SYSCHECKER_TLS_MODE:-files}
     depends_on:
       - syschecker
+    networks:
+      syschecker:
+        ipv4_address: 172.30.53.2
+
+networks:
+  syschecker:
+    ipam:
+      config:
+        - subnet: 172.30.53.0/28
 
 volumes:
   syschecker-data:

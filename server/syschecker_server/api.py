@@ -182,11 +182,20 @@ class EnrollRequest(BaseModel):
     machine_id: str = Field(min_length=1, max_length=128)
     hostname: str = Field(min_length=1, max_length=255)
     profile: str | None = None
+    previous_token: str = Field("", max_length=200)
 
 
 @router.post("/agent/enroll", tags=["agent"])
 def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(get_db)):
     plan_row = db.plan_by_token(req.enroll_token)
+    known = db.one("SELECT id, token_hash FROM hosts WHERE machine_id = ?", (req.machine_id,))
+    # Machine-ID ist bekannt (und für Betrachter sichtbar): neu verschlüsseln nur mit dem bisherigen Token –
+    # sonst könnte jeder mit einem Registrierungs-Token einen vorhandenen Host übernehmen.
+    proven = bool(known and req.previous_token and hmac.compare_digest(hash_token(req.previous_token),
+                                                                      known["token_hash"] or ""))
+    if known and not proven and plan_row:
+        raise HTTPException(status_code=409, detail="Diese Machine-ID gehört bereits zu einem registrierten Host. "
+                                                    "Host in syschecker entfernen und erneut registrieren.")
     if plan_row:
         ok = db.consume_plan_token(plan_row["id"], req.enroll_token)   # atomar: nur eine Registrierung
         token_profile = plan_row["plan"].get("profile") or None
@@ -197,9 +206,11 @@ def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(ge
     wanted = token_profile or req.profile
     profile = wanted if wanted and db.get_profile(wanted) else None
     token = new_token()
-    if not plan_row and enrollment.approval_required(db) and enrollment.is_global(db, req.enroll_token):
+    if not plan_row and ((known and not proven) or (enrollment.approval_required(db)
+                                                     and enrollment.is_global(db, req.enroll_token))):
         # Freigabe aktiv: per globalem Token registrierte Hosts (auch bekannte!) warten auf einen Admin.
         # Bauplan- und Einmal-Tokens hat ein Operator bewusst erzeugt – die gelten als freigegeben.
+        # Ein bekannter Host ohne sein bisheriges Token wartet immer auf Freigabe.
         pending = db.add_pending(req.machine_id, req.hostname, hash_token(token), profile,
                                  request.client.host if request.client else "")
         request.app.state.notifier.emit(
@@ -423,17 +434,31 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
     return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts], "skipped_locked": skipped}
 
 
+SECRET_KEYS = ("password_hash", "password", "ubuntu_pro_token")
+
+
+def redact(obj):
+    """Geheimnisse (Passwort-Hashes, Tokens) in verschachtelten Daten für Nicht-Admins ersetzen."""
+    if isinstance(obj, dict):
+        return {k: ("***" if v else "") if k in SECRET_KEYS else redact(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [redact(v) for v in obj]
+    return obj
+
+
 @router.get("/jobs", tags=["admin"], dependencies=admin)
-def list_jobs(host_id: str | None = None, limit: int = 200, db: Database = Depends(get_db)):
-    return db.list_jobs(host_id, min(limit, 1000))
+def list_jobs(host_id: str | None = None, limit: int = 200, db: Database = Depends(get_db),
+              user: dict = Depends(api_user)):
+    jobs = db.list_jobs(host_id, min(limit, 1000))
+    return jobs if user["role"] == "admin" else redact(jobs)
 
 
 @router.get("/jobs/{job_id}", tags=["admin"], dependencies=admin)
-def get_job(job_id: int, db: Database = Depends(get_db)):
+def get_job(job_id: int, db: Database = Depends(get_db), user: dict = Depends(api_user)):
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job nicht gefunden")
-    return job
+    return job if user["role"] == "admin" else redact(job)
 
 
 @router.post("/jobs/{job_id}/cancel", tags=["admin"], dependencies=operator)
@@ -535,6 +560,7 @@ def _mask_profile(profile: dict, user: dict) -> dict:
         inst = profile.get("install") or {}
         inst["password_set"] = bool(inst.pop("password_hash", ""))
         inst.pop("ubuntu_pro_token", None)
+        profile = redact(profile)                 # auch Benutzer im Profil (install.users[].password_hash)
     return profile
 
 

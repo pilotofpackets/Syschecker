@@ -97,7 +97,7 @@
      <a href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank">cloud-init-Vorschau</a></p>
   {% if can('admin') %}<div class="form-row">
     {% if inst.password_hash %}<form method="post" action="/profiles/{{ profile.name }}/clear-password"><button class="secondary small" type="submit">Passwort entfernen</button></form>{% endif %}
-    <form method="post" action="/profiles/{{ profile.name }}/delete" onsubmit="return confirm('Profil löschen?')"><button class="danger small" type="submit">Profil löschen</button></form>
+    <form method="post" action="/profiles/{{ profile.name }}/delete" data-confirm="Profil löschen?"><button class="danger small" type="submit">Profil löschen</button></form>
   </div>{% endif %}
 </div>
 {% endif %}

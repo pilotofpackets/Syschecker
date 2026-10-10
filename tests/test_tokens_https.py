@@ -63,8 +63,8 @@ def test_one_time_token_expiry_and_revoke(app, client, web):
 def test_global_enroll_can_be_disabled(app, client, web):
     web.post("/provisioning/tokens/global", data={})
     assert enroll(client, "enroll-123").status_code == 403
-    # Provisionierungs-Endpunkte (Installer) funktionieren weiter mit dem globalen Token
-    assert client.get("/provision/enroll-123/cloud-init/ubuntu-24.04").status_code == 200
+    # abgeschaltet heißt auch: keine Installer-Daten (Passwort-Hash!) mehr mit dem globalen Token
+    assert client.get("/provision/enroll-123/cloud-init/ubuntu-24.04").status_code == 403
     web.post("/provisioning/tokens/global", data={"enabled": "1"})
     assert enroll(client, "enroll-123").status_code == 200
 

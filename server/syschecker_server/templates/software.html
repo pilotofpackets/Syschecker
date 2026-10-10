@@ -58,7 +58,7 @@
       <textarea name="patterns" {{ 'disabled' if not can('admin') }}>{{ c.patterns }}</textarea>
       {% if can('admin') %}<button type="submit" style="margin-top:8px">{{ 'Anlegen' if not c.name else 'Speichern' }}</button>{% endif %}
     </form>
-    {% if c.name and can('admin') %}<form method="post" action="/software/categories/delete" onsubmit="return confirm('Kategorie löschen?')" style="margin-top:6px"><input type="hidden" name="name" value="{{ c.name }}"><button class="small danger" type="submit">Löschen</button></form>{% endif %}
+    {% if c.name and can('admin') %}<form method="post" action="/software/categories/delete" data-confirm="Kategorie löschen?" style="margin-top:6px"><input type="hidden" name="name" value="{{ c.name }}"><button class="small danger" type="submit">Löschen</button></form>{% endif %}
   </div>
   {% endfor %}
 {% endif %}

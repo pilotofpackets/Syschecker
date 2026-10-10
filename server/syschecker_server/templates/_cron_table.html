@@ -11,14 +11,14 @@
     <td class="mono" style="font-size:12px;word-break:break-all">{{ c.command }}</td>
     <td class="mono muted" style="font-size:12px">{{ c.source }}{% if c.line %}:{{ c.line }}{% endif %}</td>
     <td style="white-space:nowrap">{% if can('operator') %}
-      <form class="inline" method="post" action="/hosts/{{ host.id }}/cron/{{ c.id }}" onsubmit="return confirm('{{ 'Deaktivieren' if c.enabled else 'Aktivieren' }}?')">
+      <form class="inline" method="post" action="/hosts/{{ host.id }}/cron/{{ c.id }}" data-confirm="{{ 'Deaktivieren' if c.enabled else 'Aktivieren' }}?">
         <input type="hidden" name="action" value="{{ 'disable' if c.enabled else 'enable' }}"><button class="small secondary" type="submit">{{ 'deaktivieren' if c.enabled else 'aktivieren' }}</button></form>
       {% if c.kind == 'crontab' %}<details style="display:inline-block"><summary class="small" style="cursor:pointer;font-size:12px">bearbeiten</summary>
         <form method="post" action="/hosts/{{ host.id }}/cron/{{ c.id }}" class="form-row" style="margin-top:6px">
           <input type="hidden" name="action" value="schedule">
           <label>Zeitplan<input name="schedule" value="{{ c.schedule }}" class="mono" style="width:150px" placeholder="0 3 * * *"></label>
           <button class="small" type="submit">Zeitplan speichern</button></form>
-        {% if host.cron_edit %}<form method="post" action="/hosts/{{ host.id }}/cron/{{ c.id }}" class="form-row" onsubmit="return confirm('Befehl ändern? Er läuft als {{ c.user or 'root' }}.')">
+        {% if host.cron_edit %}<form method="post" action="/hosts/{{ host.id }}/cron/{{ c.id }}" class="form-row" data-confirm="Befehl ändern? Er läuft als {{ c.user or 'root' }}.">
           <input type="hidden" name="action" value="command">
           <label>Befehl<input name="command" value="{{ c.command }}" class="mono" style="width:420px"></label>
           <button class="small" type="submit">Befehl speichern</button></form>

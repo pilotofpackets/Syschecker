@@ -23,7 +23,7 @@ Zuordnung zum Host über die MAC-Adresse. Letzter Abgleich {{ last_sync|ago }}.<
       <td>{% if v.hostname %}<a href="/hosts/{{ v.host_id }}">{{ v.hostname }}</a>{% elif v.managed == false %}<span class="badge">ohne Agent (fremd)</span>{% elif v.plan_id %}<a href="/plans/{{ v.plan_id }}">Bauplan {{ v.plan_name }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
       <td>{% if v.backups %}{{ v.backups[-1].time|ago }}{% else %}<span class="muted">–</span>{% endif %}</td>
       <td style="white-space:nowrap">{% if can('operator') %}{% for what in (['shutdown', 'reboot'] if v.status == 'running' else ['start']) %}
-        <form class="inline" method="post" action="/vms/{{ v.cluster_id }}/{{ v.vmid }}/action" onsubmit="return confirm('{{ v.name }}: {{ ACTIONS[what] }}?')"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="back" value="/vms"><button class="small secondary" type="submit">{{ ACTIONS[what] }}</button></form>{% endfor %}{% endif %}</td></tr>
+        <form class="inline" method="post" action="/vms/{{ v.cluster_id }}/{{ v.vmid }}/action" data-confirm="{{ v.name }}: {{ ACTIONS[what] }}?"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="back" value="/vms"><button class="small secondary" type="submit">{{ ACTIONS[what] }}</button></form>{% endfor %}{% endif %}</td></tr>
     {% else %}<tr><td colspan="8" class="muted">Noch keine VMs – Proxmox-Umgebung einrichten (Admin → Proxmox) und abgleichen.</td></tr>{% endfor %}
   </table>
   {% set tpl = vms|selectattr('template')|list %}{% if tpl %}<p class="muted">Templates: {% for t in tpl %}{{ t.cluster }}/{{ t.vmid }} {{ t.name }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}

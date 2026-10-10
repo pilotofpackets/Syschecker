@@ -1248,7 +1248,8 @@ class Database:
         return None
 
     def unlock_user(self, username: str) -> None:
-        self.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE username = ?", (username,))
+        self.execute("UPDATE users SET failed_logins = 0, locked_until = NULL, mfa_attempts = 0 WHERE username = ?",
+                     (username,))
 
     def audit(self, username: str | None, action: str, detail: str = "") -> None:
         self.execute("INSERT INTO audit_log(ts, username, action, detail) VALUES(?, ?, ?, ?)",

@@ -330,33 +330,33 @@ _building: set = set()
 _building_lock = threading.Lock()
 
 
-def claim_build(plan_id: int) -> bool:
+def claim_build(db: Database, plan_id: int) -> bool:
     """Pro Bauplan läuft höchstens ein Erstellen/Neu-Aufsetzen (sonst entstehen doppelte VMs)."""
     with _building_lock:
-        if plan_id in _building:
+        if (id(db), plan_id) in _building:
             return False
-        _building.add(plan_id)
+        _building.add((id(db), plan_id))
         return True
 
 
-def release_build(plan_id: int) -> None:
+def release_build(db: Database, plan_id: int) -> None:
     with _building_lock:
-        _building.discard(plan_id)
+        _building.discard((id(db), plan_id))
 
 
-def is_building(plan_id: int) -> bool:
-    return plan_id in _building
+def is_building(db: Database, plan_id: int) -> bool:
+    return (id(db), plan_id) in _building
 
 
 def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None, claimed: bool = False) -> None:
     """Klont, konfiguriert und startet die VM. Protokolliert in host_plans.log."""
-    if not claimed and not claim_build(plan_id):
+    if not claimed and not claim_build(db, plan_id):
         db.plan_log(plan_id, "Erstellen läuft bereits – zweiter Auftrag verworfen")
         return
     try:
         _build_vm(db, plan_id, client)
     finally:
-        release_build(plan_id)
+        release_build(db, plan_id)
 
 
 def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -> None:
@@ -410,7 +410,7 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
 
 def build_vm_async(db: Database, plan_id: int) -> bool:
     """False, wenn für den Bauplan schon ein Erstellen läuft."""
-    if not claim_build(plan_id):
+    if not claim_build(db, plan_id):
         return False
     threading.Thread(target=build_vm, args=(db, plan_id, None, True), name=f"proxmox-build-{plan_id}",
                      daemon=True).start()

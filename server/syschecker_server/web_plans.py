@@ -194,8 +194,6 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
     if not row:
         raise HTTPException(status_code=404)
     plan = row["plan"]
-    if not row["host_id"] and not row["enroll_token"] and plan["method"] != "agent":
-        row["enroll_token"] = db.rearm_plan(plan_id)   # Baupläne aus älteren Versionen
     profile = db.get_profile(plan.get("profile") or "")
     can_operate = has_role((current_user(request) or {}).get("role"), "operator")
     return render(request, "plan.html", row=row, plan=plan, summary=hostplan.summary,
@@ -212,7 +210,7 @@ def plan_rebuild(plan_id: int, user: str = Depends(web_role("operator")), db: Da
     row = db.get_plan(plan_id)
     if not row or row["plan"]["method"] != "proxmox":
         raise HTTPException(status_code=404)
-    if row["status"] in ("wird erstellt",) or proxmox.is_building(plan_id):
+    if row["status"] in ("wird erstellt",) or proxmox.is_building(db, plan_id):
         return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
     old_vm = None
     if row["status"] in ("fehlgeschlagen", "geplant"):

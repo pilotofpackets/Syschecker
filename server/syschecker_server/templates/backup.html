@@ -26,7 +26,7 @@ Verzeichnis: <code>{{ directory }}</code></p>
     {% for b in backups %}
     <tr><td class="mono">{{ b.name }}</td><td>{{ b.mtime|dt }}</td><td class="num">{{ b.size|bytes }}</td>
       <td><a class="btn secondary small" href="/settings/backup/file/{{ b.name }}">herunterladen</a>
-        <form class="inline" method="post" action="/settings/backup/file/{{ b.name }}/delete" onsubmit="return confirm('Backup löschen?')"><button class="small danger" type="submit">löschen</button></form></td></tr>
+        <form class="inline" method="post" action="/settings/backup/file/{{ b.name }}/delete" data-confirm="Backup löschen?"><button class="small danger" type="submit">löschen</button></form></td></tr>
     {% else %}<tr><td colspan="4" class="muted">Noch keine Backups.</td></tr>{% endfor %}
   </table>
 </div>

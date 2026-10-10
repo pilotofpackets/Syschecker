@@ -58,6 +58,12 @@
   <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }} · <a href="/api/docs">API</a></p>
 </main>
 <script>
+// Sicherheitsabfragen: Text steht als Attribut (wird nie als JavaScript ausgewertet)
+document.addEventListener("submit", e => {
+  const f = e.target, b = e.submitter;
+  const msg = (b && b.dataset.confirm) || f.dataset.confirm;
+  if (msg && !confirm(msg)) e.preventDefault();
+});
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => d.open = false); });

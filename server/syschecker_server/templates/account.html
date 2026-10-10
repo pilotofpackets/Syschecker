@@ -29,7 +29,7 @@
     <button class="secondary" type="submit">Neue Wiederherstellungscodes</button>
   </form>
   {% if not mfa_required %}
-  <form method="post" action="/account/2fa/disable" class="form-row" onsubmit="return confirm('Zwei-Faktor-Anmeldung deaktivieren?')">
+  <form method="post" action="/account/2fa/disable" class="form-row" data-confirm="Zwei-Faktor-Anmeldung deaktivieren?">
     <label>Passwort<input name="password" type="password" required autocomplete="current-password"></label>
     <button class="danger" type="submit">Deaktivieren</button>
   </form>
@@ -73,7 +73,7 @@
     <tr><td>{{ t.name }}</td><td class="mono">{{ t.prefix }}…</td><td>{{ ROLES[t.role] }}</td>
       <td>{% if t.expires_at < now %}<span class="badge crit">abgelaufen</span>{% else %}{{ t.expires_at|dt }}{% endif %}</td>
       <td>{{ t.last_used|dt }} <span class="muted">{{ t.last_ip or '' }}</span></td>
-      <td><form class="inline" method="post" action="/account/tokens/{{ t.id }}/revoke" onsubmit="return confirm('Token widerrufen?')"><button class="small danger" type="submit">widerrufen</button></form></td></tr>
+      <td><form class="inline" method="post" action="/account/tokens/{{ t.id }}/revoke" data-confirm="Token widerrufen?"><button class="small danger" type="submit">widerrufen</button></form></td></tr>
     {% else %}<tr><td colspan="6" class="muted">Keine Tokens.</td></tr>{% endfor %}
   </table>
   <form method="post" action="/account/tokens" class="form-row" style="margin-top:12px">

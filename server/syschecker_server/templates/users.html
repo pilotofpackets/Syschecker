@@ -46,12 +46,12 @@
         <form class="inline" method="post" action="/users/{{ u.username }}/unlock"><button class="small secondary" type="submit">entsperren</button></form>
         {% elif u.failed_logins %}<span class="muted" style="font-size:12px">{{ u.failed_logins }} Fehlversuch(e)</span>{% endif %}</td>
       <td>{% if u.mfa_method %}<span class="badge ok">{{ 'TOTP' if u.mfa_method == 'totp' else 'E-Mail' }}</span>
-        <form class="inline" method="post" action="/users/{{ u.username }}/reset-2fa" onsubmit="return confirm('2FA zurücksetzen? Der Benutzer muss sie neu einrichten.')"><button class="small secondary" type="submit">zurücksetzen</button></form>
+        <form class="inline" method="post" action="/users/{{ u.username }}/reset-2fa" data-confirm="2FA zurücksetzen? Der Benutzer muss sie neu einrichten."><button class="small secondary" type="submit">zurücksetzen</button></form>
         {% else %}<span class="muted">–</span>{% endif %}</td>
       <td>{{ u.last_login|dt }}</td>
       <td style="white-space:nowrap"><form id="u-{{ loop.index }}" class="inline" method="post" action="/users/{{ u.username }}"><button class="small" type="submit">Speichern</button></form>
       {% if u.username != user.username %}
-      <form class="inline" method="post" action="/users/{{ u.username }}/delete" onsubmit="return confirm('Benutzer löschen?')"><button class="small danger" type="submit">×</button></form>
+      <form class="inline" method="post" action="/users/{{ u.username }}/delete" data-confirm="Benutzer löschen?"><button class="small danger" type="submit">×</button></form>
       {% endif %}</td>
     </tr>
     {% endfor %}
@@ -65,7 +65,7 @@
     <tr><td>{{ t.username }}</td><td>{{ t.name }}</td><td class="mono">{{ t.prefix }}…</td><td>{{ ROLES[t.role] }}</td>
       <td>{% if t.expires_at < now %}<span class="badge crit">abgelaufen</span>{% else %}{{ t.expires_at|dt }}{% endif %}</td>
       <td>{{ t.last_used|dt }} <span class="muted">{{ t.last_ip or '' }}</span></td>
-      <td><form class="inline" method="post" action="/users/tokens/{{ t.id }}/revoke" onsubmit="return confirm('Token widerrufen?')"><button class="small danger" type="submit">widerrufen</button></form></td></tr>
+      <td><form class="inline" method="post" action="/users/tokens/{{ t.id }}/revoke" data-confirm="Token widerrufen?"><button class="small danger" type="submit">widerrufen</button></form></td></tr>
     {% else %}<tr><td colspan="7" class="muted">Keine persönlichen Tokens.</td></tr>{% endfor %}
   </table>
   <p>Globales API-Token (Admin-Rechte, unter Provisionierung): {% if global_api_token %}<span class="badge warn">aktiv</span>{% else %}<span class="badge ok">deaktiviert</span>{% endif %}

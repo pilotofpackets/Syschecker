@@ -37,13 +37,21 @@ TEXT = "text/plain; charset=utf-8"
 # Hilfsfunktionen
 # --------------------------------------------------------------------------
 
-def check_token(db: Database, token: str) -> dict | None:
-    """Globales Registrierungs-Token oder ein noch gültiges Bauplan-Token (liefert dann den Bauplan)."""
+def check_token(db: Database, token: str, profile: str | None = None, entry: bool = False) -> dict | None:
+    """Globales Registrierungs-Token (nur wenn nicht abgeschaltet) oder ein noch gültiges Bauplan-Token (liefert
+    dann den Bauplan). Ein Bauplan-Token gilt nur für das Profil seines Bauplans – sonst könnte man mit einem
+    Bauplan-Token die Installationsdaten (Passwort-Hash, Ubuntu-Pro-Token) beliebiger Profile abrufen."""
     expected = db.get_setting("enroll_token") or ""
     if token and expected and hmac.compare_digest(token, expected):
+        if not enrollment.global_enroll_enabled(db) and not entry:
+            # abgeschaltet: nur der PXE-Einstieg (steht fest in der DHCP-Konfiguration) bleibt erreichbar und
+            # verweist auf das Bauplan-Token der Maschine – keine Profile, Passwort-Hashes oder Installer-Daten
+            raise HTTPException(status_code=403, detail="Globales Registrierungs-Token ist abgeschaltet")
         return None
     row = db.plan_by_token(token)
     if row:
+        if profile is not None and profile != (row["plan"].get("profile") or ""):
+            raise HTTPException(status_code=403, detail="Token gilt nicht für dieses Profil")
         return row
     raise HTTPException(status_code=403, detail="Ungültiges Token")
 
@@ -584,7 +592,7 @@ def _profile_for(db: Database, name: str, expected: str) -> dict:
 def installer_info(token: str, profile: str, seed: str = "", db: Database = Depends(get_db)):
     """Installer-Typ eines Profils (für tools/build-autoinstall-iso.sh). Mit seed=plan-<id> zusätzlich die
     Kernel-Parameter für eine statische IP aus dem Bauplan (damit der Installer die Konfiguration laden kann)."""
-    tplan = check_token(db, token)
+    tplan = check_token(db, token, profile or None)
     prof = get_profile_or_404(db, profile)
     kernel_args = ""
     plan = tplan["plan"] if tplan else (find_plan(db, seed) if seed else None)
@@ -597,7 +605,7 @@ def installer_info(token: str, profile: str, seed: str = "", db: Database = Depe
 
 @router.get("/provision/{token}/nocloud/{profile}/{mac}/user-data", tags=["provisioning"])
 def nocloud_user_data(token: str, profile: str, mac: str, request: Request, db: Database = Depends(get_db)):
-    tplan = check_token(db, token)
+    tplan = check_token(db, token, profile or None)
     prof = _profile_for(db, profile, "autoinstall")
     mac, hostname, plan, row = _seed_target(db, mac, prof, tplan)
     text = render_autoinstall(prof, prov_url(request), render_token(row, token), hostname, mac, plan)
@@ -607,7 +615,7 @@ def nocloud_user_data(token: str, profile: str, mac: str, request: Request, db: 
 @router.get("/provision/{token}/preseed/{profile}/{mac}", tags=["provisioning"])
 def preseed(token: str, profile: str, mac: str, request: Request, db: Database = Depends(get_db)):
     """Debian-Preseed (preseed/url=...)."""
-    tplan = check_token(db, token)
+    tplan = check_token(db, token, profile or None)
     prof = _profile_for(db, profile, "preseed")
     mac, hostname, plan, row = _seed_target(db, mac, prof, tplan)
     text = installers.render_preseed(prof, prov_url(request), render_token(row, token), hostname, mac, plan)
@@ -617,7 +625,7 @@ def preseed(token: str, profile: str, mac: str, request: Request, db: Database =
 @router.get("/provision/{token}/kickstart/{profile}/{mac}", tags=["provisioning"])
 def kickstart(token: str, profile: str, mac: str, request: Request, db: Database = Depends(get_db)):
     """Kickstart für Rocky/Alma/RHEL/Fedora (inst.ks=...)."""
-    tplan = check_token(db, token)
+    tplan = check_token(db, token, profile or None)
     prof = _profile_for(db, profile, "kickstart")
     mac, hostname, plan, row = _seed_target(db, mac, prof, tplan)
     text = installers.render_kickstart(prof, prov_url(request), render_token(row, token), hostname, mac, plan)
@@ -626,7 +634,7 @@ def kickstart(token: str, profile: str, mac: str, request: Request, db: Database
 
 @router.get("/provision/{token}/nocloud/{profile}/{mac}/meta-data", tags=["provisioning"])
 def nocloud_meta_data(token: str, profile: str, mac: str, db: Database = Depends(get_db)):
-    check_token(db, token)
+    check_token(db, token, profile or None)
     get_profile_or_404(db, profile)
     return PlainTextResponse(f"instance-id: syschecker-{profile}-{mac}\n", media_type=TEXT)
 
@@ -639,7 +647,7 @@ def nocloud_vendor_data(token: str, db: Database = Depends(get_db)):
 
 @router.get("/provision/{token}/cloud-init/{profile}", tags=["provisioning"])
 def cloud_init(token: str, profile: str, request: Request, db: Database = Depends(get_db)):
-    check_token(db, token)
+    check_token(db, token, profile or None)
     return PlainTextResponse(render_cloud_init(get_profile_or_404(db, profile), base_url(request), token,
                                                ca_pem(request)),
                              media_type=TEXT)
@@ -647,7 +655,7 @@ def cloud_init(token: str, profile: str, request: Request, db: Database = Depend
 
 @router.get("/provision/{token}/late.sh", tags=["provisioning"])
 def late_sh(token: str, request: Request, profile: str, mac: str = "", db: Database = Depends(get_db)):
-    check_token(db, token)
+    check_token(db, token, profile or None)
     prof = get_profile_or_404(db, profile)
     pubkey = signing.agent_release(request.app.state.settings)["pubkey"]
     return PlainTextResponse(render_late_script(prov_url(request), token, prof, mac, base_url(request),
@@ -656,14 +664,14 @@ def late_sh(token: str, request: Request, profile: str, mac: str = "", db: Datab
 
 @router.get("/provision/{token}/hostname", tags=["provisioning"])
 def hostname(token: str, profile: str = "", mac: str = "", db: Database = Depends(get_db)):
-    check_token(db, token)
+    check_token(db, token, profile or None)
     prof = db.get_profile(profile) if profile else None
     return PlainTextResponse(resolve_hostname(db, mac, prof) + "\n", media_type=TEXT)
 
 
 @router.post("/provision/{token}/done", tags=["provisioning"])
 def install_done(token: str, profile: str = "", mac: str = "", hostname: str = "", db: Database = Depends(get_db)):
-    check_token(db, token)
+    check_token(db, token, profile or None)
     db.mark_machine_installed(mac, sanitize_hostname(hostname) or "unbekannt", profile if db.get_profile(profile) else None)
     return {"ok": True}
 
@@ -687,7 +695,7 @@ async def base_done(token: str, request: Request, status: str = "ok", db: Databa
 @router.get("/provision/{token}/ipxe", tags=["provisioning"])
 def ipxe_entry(token: str, request: Request, mac: str = "", db: Database = Depends(get_db)):
     """Einstiegspunkt für PXE: entscheidet anhand der MAC, ob installiert oder lokal gebootet wird."""
-    check_token(db, token)
+    check_token(db, token, entry=True)
     url = prov_url(request)
     if not mac:
         # iPXE expandiert keine Variablen im DHCP-Dateinamen: mit MAC erneut laden.
@@ -717,7 +725,7 @@ def ipxe_entry(token: str, request: Request, mac: str = "", db: Database = Depen
 
 @router.get("/provision/{token}/ipxe/{profile}", tags=["provisioning"])
 def ipxe_profile(token: str, profile: str, request: Request, mac: str = "", db: Database = Depends(get_db)):
-    check_token(db, token)
+    check_token(db, token, profile or None)
     mac = normalize_mac(mac)
     if mac:
         db.mark_machine_boot(mac)

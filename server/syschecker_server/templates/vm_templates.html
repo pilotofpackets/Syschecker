@@ -17,7 +17,7 @@ Eine Vorlage legt Umgebung, Template und Größe fest; Bestellungen dürfen die 
       <td class="muted">≤ {{ t.max_cores }} vCPU · {{ t.max_memory }} MB · {{ t.max_disk }} GB</td>
       <td>{{ MANAGED_MODES[t.managed] }}<div class="muted" style="font-size:12px">VLAN: {{ t.vlans or 'keins' }}</div></td>
       <td>{% if can('admin') %}<a class="btn secondary small" href="/vm-templates?edit={{ t.id }}">bearbeiten</a>
-        <form class="inline" method="post" action="/vm-templates/{{ t.id }}/delete" onsubmit="return confirm('Vorlage löschen? Bestehende VMs bleiben.')"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
+        <form class="inline" method="post" action="/vm-templates/{{ t.id }}/delete" data-confirm="Vorlage löschen? Bestehende VMs bleiben."><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">Noch keine Vorlagen.</td></tr>{% endfor %}
   </table>
 </div>

@@ -268,7 +268,7 @@ def rebuild(db: Database, vm: dict | None, plan_id: int, host_id: str | None, wh
     False, wenn für den Bauplan gerade schon erstellt/neu aufgesetzt wird."""
     from . import safety
     from .web_plans import reset_for_reinstall
-    if not proxmox.claim_build(plan_id):
+    if not proxmox.claim_build(db, plan_id):
         return False
 
     def run():
@@ -294,7 +294,7 @@ def rebuild(db: Database, vm: dict | None, plan_id: int, host_id: str | None, wh
             db.plan_log(plan_id, f"Neu aufsetzen durch {who}", "geplant")
             proxmox.build_vm(db, plan_id, claimed=True)
         finally:
-            proxmox.release_build(plan_id)
+            proxmox.release_build(db, plan_id)
     threading.Thread(target=run, name=f"vm-rebuild-{plan_id}", daemon=True).start()
     return True
 

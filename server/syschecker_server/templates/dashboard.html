@@ -15,7 +15,7 @@
       <td>{{ p.info.os or '–' }}<div class="muted" style="font-size:11px">{{ p.info.kernel or '' }}{% if p.info.agent_version %} · Agent {{ p.info.agent_version }}{% endif %}</div></td>
       <td class="mono">{{ p.remote_addr or '–' }}</td><td>{{ p.last_seen|ago }}</td>
       <td>{% if can('admin') %}<form class="inline" method="post" action="/pending/{{ p.id }}/approve"><button class="small" type="submit">Freigeben</button></form>
-        <form class="inline" method="post" action="/pending/{{ p.id }}/reject" onsubmit="return confirm('Registrierung ablehnen? Der Agent bekommt danach keinen Zugang.')"><button class="small danger" type="submit">Ablehnen</button></form>{% else %}<span class="muted">Freigabe durch Admin</span>{% endif %}</td></tr>
+        <form class="inline" method="post" action="/pending/{{ p.id }}/reject" data-confirm="Registrierung ablehnen? Der Agent bekommt danach keinen Zugang."><button class="small danger" type="submit">Ablehnen</button></form>{% else %}<span class="muted">Freigabe durch Admin</span>{% endif %}</td></tr>
     {% endfor %}
   </table>
   {% if pending|selectattr('existing_host_id')|list %}<p class="muted">„Bekannter Host“: gleiche Machine-ID wie ein vorhandener Host – normal nach einer Neuinstallation oder erneutem install.sh. Ist das nicht geplant, ablehnen: das kann ein Versuch sein, die Identität des Hosts zu übernehmen.</p>{% endif %}
@@ -89,7 +89,7 @@
   {% if can('operator') %}
   <div class="panel">
     <h2 style="margin-top:0">Massenaktion</h2>
-    <form method="post" action="/bulk" onsubmit="return confirm('Job für alle ausgewählten Hosts anlegen?')">
+    <form method="post" action="/bulk" data-confirm="Job für alle ausgewählten Hosts anlegen?">
       <div class="form-row">
         <label>Hosts
           <select name="target">
