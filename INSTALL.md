@@ -1,59 +1,282 @@
-# Installation – Schritt für Schritt
+# Installation
 
-Diese Anleitung bringt dich von null zu einer ersten überwachten Maschine. Details zu allen Funktionen stehen in der [README](README.md). Bitte vorher kurz [docs/sicherheit.md](docs/sicherheit.md) lesen: Was der Agent darf, welche Firewall-Ports nötig sind und wohin kommuniziert wird.
+Diese Anleitung hat zwei Teile:
 
-**Du brauchst:**
-- einen Linux-Server (oder eine VM) für syschecker, z. B. Ubuntu 24.04 mit Docker
-- Maschinen, die diesen Server per HTTP(S) erreichen (der Server muss die Maschinen **nicht** erreichen)
+- **[Teil A – Ausprobieren auf einer Test-VM](#teil-a--ausprobieren-auf-einer-test-vm)**: Schritt für Schritt, ohne Vorkenntnisse. In etwa 15 Minuten läuft syschecker und überwacht die erste Maschine.
+- **[Teil B – Echter Betrieb](#teil-b--echter-betrieb-mit-https)**: mit verschlüsselter Verbindung (HTTPS) und Zertifikat eurer Firma.
 
 ---
 
-## 1. Server installieren
+## Kurz erklärt: Was ist was?
 
-### Variante A: Docker (empfohlen)
+| Begriff | Bedeutung |
+|---|---|
+| **Server** | Das Programm syschecker mit der Weboberfläche. Es läuft auf **einer** Maschine (hier: deiner Test-VM) und sammelt alle Daten. |
+| **Agent** | Ein kleines Programm auf **jeder Maschine, die überwacht werden soll**. Es meldet sich alle paar Sekunden beim Server, schickt Infos (Pakete, Updates, Festplatte …) und führt Aufträge aus (z. B. „Updates installieren“). |
+| **Terminal / Konsole** | Das schwarze Fenster, in das man Befehle tippt. |
+| **Befehl** | Eine Zeile in einem grauen Kasten in dieser Anleitung. Kopieren, im Terminal einfügen, **Enter** drücken. |
+| **`sudo`** | „Als Administrator ausführen“. Fragt evtl. nach dem Passwort deines Benutzers auf der VM. Beim Tippen siehst du **keine** Zeichen – das ist normal. |
+
+> **Einfügen im Terminal:** meist **Rechtsklick** oder **Strg + Umschalt + V** (nicht nur Strg + V). In der Proxmox-Konsole (noVNC) geht Einfügen oft nicht – dann besser per SSH arbeiten (siehe Schritt A2).
+
+---
+
+## Teil A – Ausprobieren auf einer Test-VM
+
+### A1. Was du brauchst
+
+- Eine **Test-VM** mit **Ubuntu 24.04** oder **Debian 12/13** (andere gehen meist auch)
+  - mindestens 2 CPU-Kerne, 2 GB Arbeitsspeicher (besser 4 GB), 20 GB Festplatte
+  - Internetzugang (zum Herunterladen)
+  - ein Benutzer, der `sudo` darf (bei der Ubuntu-Installation automatisch der erste Benutzer)
+- Deinen **PC** mit Browser im selben Netz
+- Ein **GitHub-Konto** mit Zugriff auf das Projekt (das Projekt ist privat, siehe A3)
+
+> **Wichtig:** Teil A läuft **ohne Verschlüsselung** (http statt https). Das ist nur für ein Testnetz gedacht, nicht für den echten Betrieb.
+
+### A2. Auf der Test-VM anmelden und ihre IP-Adresse herausfinden
+
+1. In Proxmox die VM anklicken → **Console** → mit Benutzer und Passwort anmelden.
+2. Die IP-Adresse der VM anzeigen:
+
+   ```bash
+   hostname -I
+   ```
+
+   Die erste Zahl, z. B. `192.168.1.50`, ist die Adresse der VM. **Aufschreiben** – du brauchst sie gleich.
+
+3. **Empfohlen:** Ab jetzt von deinem PC aus per SSH arbeiten – dort funktioniert Kopieren und Einfügen. Unter Windows: Startmenü → „**Terminal**“ oder „**PowerShell**“ öffnen, unter macOS/Linux: „Terminal“. Dann (Benutzer und Adresse anpassen):
+
+   ```bash
+   ssh deinbenutzer@192.168.1.50
+   ```
+
+   Beim ersten Mal kommt eine Frage `Are you sure you want to continue connecting?` → `yes` tippen, Enter, dann das Passwort.
+
+   Klappt SSH nicht (Fehlermeldung *Connection refused*), fehlt der SSH-Dienst auf der VM. In der Proxmox-Konsole installieren mit `sudo apt install -y openssh-server` und es nochmal versuchen.
+
+### A3. Zugangsschlüssel bei GitHub erstellen
+
+Das Projekt liegt **privat** auf GitHub. Damit die VM es herunterladen darf, braucht sie einen Schlüssel (ein „Token“) – so etwas wie ein Passwort, das nur lesen darf.
+
+1. Am PC im Browser auf **github.com** anmelden.
+2. Oben rechts auf dein **Profilbild** → **Settings**.
+3. Ganz unten links: **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+4. Ausfüllen:
+   - **Token name:** `syschecker-test`
+   - **Expiration:** z. B. 30 Tage
+   - **Repository access:** *Only select repositories* → **System-Checker** auswählen
+   - **Permissions** → **Repository permissions** → **Contents** → **Read-only**
+5. Unten **Generate token** klicken.
+6. Den angezeigten Schlüssel (beginnt mit `github_pat_…`) **kopieren** und kurz in einem Editor zwischenspeichern – GitHub zeigt ihn nur dieses eine Mal.
+
+### A4. syschecker herunterladen
+
+Auf der VM (im Terminal bzw. per SSH) nacheinander:
+
+```bash
+sudo apt update
+sudo apt install -y git curl
+```
 
 ```bash
 git clone https://github.com/pilotofpackets/System-Checker.git
+```
+
+Jetzt fragt git zweimal nach:
+
+- `Username:` → deinen **GitHub-Benutzernamen** eintippen, Enter
+- `Password:` → **nicht** dein GitHub-Passwort, sondern den **Schlüssel aus A3** einfügen (Rechtsklick bzw. Strg + Umschalt + V), Enter. Du siehst beim Einfügen nichts – das ist normal.
+
+Danach gibt es einen Ordner `System-Checker`.
+
+> **Fehler `Authentication failed`?** Meist wurde der Schlüssel nicht richtig eingefügt oder bei „Repository access“ das Projekt nicht ausgewählt. Einfach den `git clone`-Befehl nochmal ausführen.
+
+### A5. syschecker installieren und starten – ein einziger Befehl
+
+```bash
+cd System-Checker
+sudo sh tools/test-install.sh
+```
+
+Das Skript erledigt alles von selbst:
+
+1. installiert **Docker** (ein Programm, das syschecker in einer abgeschotteten Umgebung laufen lässt), falls es noch fehlt,
+2. findet die Adresse der VM heraus und erzeugt ein **Admin-Passwort**,
+3. baut syschecker und startet es.
+
+Das dauert beim ersten Mal **3 bis 10 Minuten** (es wird einiges heruntergeladen). Am Ende steht ein Kasten wie dieser:
+
+```
+  ┌──────────────────────────────────────────────────────────────┐
+     syschecker läuft!
+
+     Im Browser öffnen:  http://192.168.1.50:8000
+     Benutzer:           admin
+     Passwort:           pcYtoBCeKWwk3K3d
+  └──────────────────────────────────────────────────────────────┘
+```
+
+**Passwort notieren.** Es steht außerdem in der Datei `deploy/.env.test` (anzeigen mit `sudo cat deploy/.env.test`).
+
+### A6. Weboberfläche öffnen
+
+Am **PC** im Browser die Adresse aus dem Kasten öffnen, z. B. `http://192.168.1.50:8000` (genau so, mit `http://` und `:8000` am Ende).
+
+Anmelden mit Benutzer **admin** und dem Passwort. Fertig – du siehst das Dashboard, noch ohne Hosts.
+
+> **Seite lädt nicht?** Prüfen, ob du die richtige Adresse und `:8000` verwendest. Läuft auf der VM eine Firewall (`sudo ufw status` zeigt „active“), Port freigeben: `sudo ufw allow 8000/tcp`.
+
+### A7. Die erste Maschine überwachen
+
+Am einfachsten überwachst du zuerst die **Test-VM selbst**. Danach gehen weitere VMs genauso.
+
+1. In syschecker oben im Menü **Hosts → Provisionierung** öffnen.
+2. Im Abschnitt **„1 · Bestehende Maschine (Agent nachinstallieren)“** stehen fertige Befehle, je einer pro Profil. Sie sehen so aus: `curl -fsSL 'http://…/install.sh?token=…&profile=ubuntu-24.04' | sudo sh`. Den Befehl mit dem passenden Profil nehmen (für Ubuntu 24.04: die Zeile mit `profile=ubuntu-24.04`) und die **ganze Zeile kopieren**.
+3. Auf der Maschine, die überwacht werden soll (z. B. die Test-VM), im Terminal **einfügen** und Enter drücken.
+4. Nach etwa 10–30 Sekunden erscheint die Maschine in syschecker unter **Hosts → Alle Hosts**. Ein Klick darauf zeigt alles: Pakete, Updates, Festplatte, Dienste, Konten …
+
+Weitere Maschinen: denselben Befehl dort ausführen. Die Maschinen müssen nur die Test-VM unter `http://<IP>:8000` erreichen können.
+
+> **Maschine erscheint nicht?** Auf der Maschine prüfen:
+> ```bash
+> sudo systemctl status syschecker-agent        # sollte "active (running)" zeigen; mit q beenden
+> sudo journalctl -u syschecker-agent -n 30     # die letzten Meldungen des Agents
+> ```
+> Häufigste Ursache: Die Maschine erreicht die Test-VM nicht (andere Netze, Firewall). Test auf der Maschine: `curl http://192.168.1.50:8000/healthz` muss `{"ok":true}` zurückgeben.
+
+### A8. Proxmox anbinden (optional, aber spannend)
+
+Dann siehst du alle VMs deines Test-Proxmox in syschecker – auch solche ohne Agent – und kannst Snapshots, Backups und neue VMs steuern.
+
+**In Proxmox** (Weboberfläche, meist `https://<proxmox-ip>:8006`):
+
+1. Links **Datacenter** anklicken → **Permissions** → **API Tokens** → **Add**.
+2. **User:** `root@pam`, **Token ID:** `syschecker`, Haken bei **Privilege Separation** **entfernen** (für den Test am einfachsten) → **Add**.
+3. Es erscheinen **Token ID** (z. B. `root@pam!syschecker`) und **Secret**. Beides kopieren – das Secret wird nur einmal angezeigt.
+
+**In syschecker:**
+
+1. Menü **Proxmox → Umgebungen**.
+2. Name (z. B. „Test“), **URL** `https://<proxmox-ip>:8006`, **Token-ID** und **Secret** eintragen.
+3. **„Fingerprint übernehmen“** klicken (Proxmox hat ein selbst ausgestelltes Zertifikat; damit merkt sich syschecker genau dieses), dann **„Speichern & testen“**.
+4. Nach etwa einer Minute stehen unter **Proxmox → VMs** alle VMs.
+
+Neue VMs automatisch aufsetzen lassen („Neuer Host → Proxmox-VM“) braucht noch ein Template – Schritt für Schritt in [docs/proxmox.md](docs/proxmox.md).
+
+### A9. Was du als Nächstes ausprobieren kannst
+
+- **Hosts → Alle Hosts** → Host anklicken → **Updates**: Updates per Knopf installieren
+- **Hosts → Gruppen**: Gruppe anlegen (z. B. alle Hosts mit nginx), dann **Aufgaben → Rollouts**: Updates in Wellen
+- **Sicherheit → Grundschutz**: Punktzahl deiner Maschinen
+- **Verwaltung → Benachrichtigungen**: E-Mail oder Slack eintragen und Test schicken
+- **Aufgaben → Berichte & Export**: Patch-Bericht als PDF
+
+### A10. Nützliche Befehle für die Test-Installation
+
+Alle im Ordner `System-Checker` auf der Test-VM ausführen (vorher `cd System-Checker`):
+
+| Was | Befehl |
+|---|---|
+| Protokoll von syschecker ansehen (Beenden mit Strg + C) | `sudo docker compose -f deploy/docker-compose.test.yml logs -f` |
+| syschecker stoppen | `sudo docker compose -f deploy/docker-compose.test.yml down` |
+| wieder starten | `sudo sh tools/test-install.sh` |
+| Admin-Passwort vergessen | `sudo docker compose -f deploy/docker-compose.test.yml exec syschecker syschecker-server reset-password admin` |
+| auf neueste Version aktualisieren | `git pull` (fragt wieder nach Benutzer und Schlüssel), dann `sudo sh tools/test-install.sh` |
+| alles löschen (**alle Daten weg**) | `sudo docker compose -f deploy/docker-compose.test.yml down -v` |
+
+Ein Agent auf einer Maschine lässt sich so entfernen: `sudo systemctl disable --now syschecker-agent` und in syschecker beim Host auf **Löschen**.
+
+---
+
+## Teil B – Echter Betrieb (mit HTTPS)
+
+Für den Betrieb läuft syschecker verschlüsselt (HTTPS) hinter **Caddy**, einem kleinen Webserver, der sich um das Zertifikat kümmert. Bitte vorher kurz [docs/sicherheit.md](docs/sicherheit.md) lesen: was der Agent darf, welche Ports nötig sind und wohin kommuniziert wird.
+
+**Du brauchst:**
+- einen Linux-Server (oder eine VM) für syschecker, z. B. Ubuntu 24.04 mit Docker (Installation: `curl -fsSL https://get.docker.com | sudo sh`)
+- einen **Namen** für den Server im DNS, z. B. `syschecker.firma.lan`
+- ein **Zertifikat** für diesen Namen, am besten aus eurer internen CA (siehe [docs/tls.md](docs/tls.md))
+- Maschinen, die diesen Server per HTTPS erreichen (der Server muss die Maschinen **nicht** erreichen)
+
+### B1. Herunterladen und einstellen
+
+```bash
+git clone https://github.com/pilotofpackets/System-Checker.git    # Benutzer + Schlüssel wie in A3/A4
 cd System-Checker
 cp deploy/.env.example deploy/.env
 nano deploy/.env
 ```
 
-In `deploy/.env` mindestens anpassen:
+`nano` ist ein einfacher Editor: mit den Pfeiltasten bewegen, ändern, **Strg + O** und Enter speichern, **Strg + X** beenden.
+
+Mindestens diese Zeilen anpassen:
 
 ```ini
-SYSCHECKER_PUBLIC_URL=https://syschecker.firma.lan   # Adresse, unter der deine Maschinen den Server erreichen
+SYSCHECKER_PUBLIC_URL=https://syschecker.firma.lan   # Adresse, unter der eure Maschinen den Server erreichen
 SYSCHECKER_DOMAIN=syschecker.firma.lan
-SYSCHECKER_TLS_MODE=files                       # Zertifikat aus eurer CA in deploy/tls/, siehe docs/tls.md
-SYSCHECKER_CA_FILE=/tls/ca.crt                  # Root-Zertifikat eurer internen CA
+SYSCHECKER_TLS_MODE=files                       # Zertifikat liegt in deploy/tls/ (siehe unten)
+SYSCHECKER_CA_FILE=/tls/ca.crt                  # Root-Zertifikat eurer internen CA (Raute am Anfang entfernen)
 SYSCHECKER_ADMIN_PASSWORD=ein-langes-passwort   # gilt nur beim allerersten Start
-SYSCHECKER_SECURE_COOKIES=true
 ```
 
-Starten:
+Zertifikat ablegen – drei Dateien nach `deploy/tls/`:
+
+| Datei | Inhalt |
+|---|---|
+| `server.crt` | Zertifikat für `syschecker.firma.lan` (ggf. mit Zwischenzertifikaten) |
+| `server.key` | der zugehörige private Schlüssel |
+| `ca.crt` | Root-Zertifikat eurer internen CA |
+
+Andere Wege (Let's Encrypt, vorhandener Reverse-Proxy mit certbot, Caddys eigene CA) stehen in [docs/tls.md](docs/tls.md).
+
+### B2. Starten
 
 ```bash
-docker compose -f deploy/docker-compose.yml up -d
-docker compose -f deploy/docker-compose.yml logs -f syschecker   # Kontrolle, Strg+C beendet
+sudo docker compose -f deploy/docker-compose.yml up -d --build
+sudo docker compose -f deploy/docker-compose.yml logs -f syschecker   # Kontrolle, Strg + C beendet
 ```
 
-**Nur zum Ausprobieren ohne HTTPS** (Testnetz): Caddy-Block in `deploy/docker-compose.yml` auskommentieren und in `deploy/.env` setzen – sonst antwortet der Server auf HTTP mit 403 „HTTPS erforderlich“:
+Im Browser `https://syschecker.firma.lan` öffnen, mit `admin` und dem Passwort anmelden. Passwort vergessen:
 
-```ini
-SYSCHECKER_PUBLIC_URL=http://10.0.0.10:8000
-SYSCHECKER_REQUIRE_HTTPS=false
-SYSCHECKER_SECURE_COOKIES=false
+```bash
+sudo docker compose -f deploy/docker-compose.yml exec syschecker syschecker-server reset-password admin
 ```
 
-`install.sh` trägt beim Agent dann automatisch `allow_http = true` ein. Für den Betrieb immer HTTPS.
+### B3. Einrichten
 
-**HTTPS mit eurer internen CA** (empfohlen): Serverzertifikat (`server.crt`, `server.key`) und Root-Zertifikat (`ca.crt`) nach `deploy/tls/` legen, `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_CA_FILE=/tls/ca.crt` und `SYSCHECKER_SECURE_COOKIES=true` setzen. Alles Weitere – auch Let's Encrypt oder ein vorhandener Reverse-Proxy mit certbot – in [docs/tls.md](docs/tls.md).
+1. **Profile** → Profil `ubuntu-24.04` öffnen, SSH-Key eintragen, Sprache/Zeitzone prüfen, speichern. Weitere Profile (Debian, Rocky …) über **Neues Profil**.
+2. **Verwaltung → Benutzer** → Kolleg:innen anlegen (Betrachter / Operator / Admin) – oder Anmeldung über LDAP/SSO einrichten ([docs/anmeldung.md](docs/anmeldung.md)).
+3. **Verwaltung → Benachrichtigungen** → SMTP und/oder Slack eintragen, Test-Knopf drücken.
+4. **Verwaltung → Backup** → Kopie an einen zweiten Ort einrichten.
+5. Maschinen anbinden wie in [A7](#a7-die-erste-maschine-überwachen).
 
-### Variante B: ohne Docker
+### B4. Neue Maschinen automatisch installieren
+
+**Empfohlen: „Neuer Host“** in der Weboberfläche. Dort legst du Name, Netzwerk (VLAN, IP, Maske, Gateway, IPv6, DNS), Benutzer und Pakete fest und wählst den Weg (Proxmox, PXE, USB/ISO). → [docs/bauplan.md](docs/bauplan.md)
+
+| Du hast … | Dann … | Anleitung |
+|---|---|---|
+| Proxmox-VMs | API-Token unter **Proxmox → Umgebungen** hinterlegen, Template + Snippet einmalig anlegen, danach „Neuer Host → Proxmox-VM“ | [docs/proxmox.md](docs/proxmox.md) |
+| einzelne physische Rechner | Zero-Touch-USB-Stick bauen | unten |
+| viele physische Rechner im LAN | PXE-Netzwerkboot | [docs/pxe.md](docs/pxe.md) |
+
+**USB-Stick in 3 Befehlen:**
+
+```bash
+sudo apt install -y xorriso                       # für Rocky/Alma/Fedora stattdessen: dnf install lorax
+./tools/build-autoinstall-iso.sh --iso ubuntu-24.04.3-live-server-amd64.iso \
+    --server https://syschecker.firma.lan --token <TOKEN> --profile ubuntu-24.04
+sudo dd if=syschecker-ubuntu-24.04.iso of=/dev/sdX bs=4M status=progress oflag=sync
+```
+
+Stick einstecken und booten. **Die Festplatte wird ohne Rückfrage gelöscht.** Nach der Installation schaltet sich der Rechner aus. Stick abziehen, wieder einschalten – danach erscheint der Rechner in syschecker. Für Debian nimmst du das *netinst*-ISO und ein Debian-Profil, für Rocky das *DVD*- oder *boot*-ISO mit einem Rocky-Profil; das Skript erkennt den Typ selbst.
+
+### B5. Ohne Docker (für Fortgeschrittene)
 
 ```bash
 sudo apt install -y python3-venv git
-git clone https://github.com/pilotofpackets/System-Checker.git /opt/syschecker-src
+sudo git clone https://github.com/pilotofpackets/System-Checker.git /opt/syschecker-src
 sudo python3 -m venv /opt/syschecker
 sudo /opt/syschecker/bin/pip install /opt/syschecker-src
 sudo cp -r /opt/syschecker-src/agent /opt/syschecker/agent
@@ -65,92 +288,13 @@ sudo cp /opt/syschecker-src/deploy/syschecker-server.service /etc/systemd/system
 sudo systemctl enable --now syschecker-server
 ```
 
-## 2. Erster Login
+HTTPS dann über einen vorhandenen Reverse-Proxy oder direkt im Server (`SYSCHECKER_TLS_CERT`/`SYSCHECKER_TLS_KEY`), siehe [docs/tls.md](docs/tls.md).
 
-Browser öffnen: `http://<server>:8000` (bzw. `https://<SYSCHECKER_DOMAIN>`). Anmelden mit `admin` und dem Passwort aus Schritt 1.
-
-Ohne gesetztes Passwort steht ein generiertes im Log (`docker compose … logs syschecker` bzw. `journalctl -u syschecker-server`). Passwort vergessen?
-
-```bash
-docker compose -f deploy/docker-compose.yml exec syschecker syschecker-server reset-password admin
-```
-
-Danach empfohlen:
-1. **Profile** → Profil `ubuntu-24.04` öffnen, SSH-Key eintragen, Sprache/Zeitzone prüfen, speichern. Weitere Profile (Debian, Rocky …) über **Neues Profil**.
-2. **Benutzer** → Kolleg:innen anlegen (Betrachter / Operator / Admin).
-3. **Benachrichtigungen** → SMTP und/oder Slack-Webhook eintragen, Test-Button drücken.
-
-## 3. Erste Maschine anbinden (bestehender Rechner)
-
-Unter **Provisionierung** steht der fertige Befehl mit deinem Token. Auf der Maschine ausführen:
-
-```bash
-curl -fsSL 'https://syschecker.firma.lan/install.sh?token=<TOKEN>&profile=ubuntu-24.04' | sudo sh
-```
-
-Nach wenigen Sekunden erscheint die Maschine unter **Hosts**. Läuft dort Docker oder Podman, siehst du die Container automatisch unter **Container**.
-
-Prüfen, falls nichts ankommt:
-
-```bash
-sudo systemctl status syschecker-agent
-sudo journalctl -u syschecker-agent -n 50
-sudo syschecker-agent collect | head -40     # zeigt, was der Agent sammeln würde
-```
-
-Häufigste Ursache: `SYSCHECKER_PUBLIC_URL` ist von der Maschine aus nicht erreichbar.
-
-## 4. Neue Maschinen automatisch installieren
-
-**Empfohlen: „Neuer Host“** in der Weboberfläche. Dort legst du Name, Netzwerk (VLAN, IP, Maske, Gateway, IPv6, DNS), Benutzer und Pakete fest und wählst den Weg (Proxmox, PXE, USB/ISO). → [docs/bauplan.md](docs/bauplan.md)
-
-| Du hast … | Dann … | Anleitung |
-|---|---|---|
-| Proxmox-VMs | API-Token unter **Proxmox** hinterlegen, Template + Snippet einmalig anlegen, danach „Neuer Host → Proxmox-VM“ | [docs/proxmox.md](docs/proxmox.md) |
-| einzelne physische Rechner | Zero-Touch-USB-Stick bauen | unten |
-| viele physische Rechner im LAN | PXE-Netzwerkboot | [docs/pxe.md](docs/pxe.md) |
-
-### USB-Stick in 3 Befehlen
-
-```bash
-sudo apt install -y xorriso                       # für Rocky/Alma/Fedora stattdessen: dnf install lorax
-./tools/build-autoinstall-iso.sh --iso ubuntu-24.04.3-live-server-amd64.iso \
-    --server https://syschecker.firma.lan --token <TOKEN> --profile ubuntu-24.04
-sudo dd if=syschecker-ubuntu-24.04.iso of=/dev/sdX bs=4M status=progress oflag=sync
-```
-
-Stick einstecken und booten. **Die Festplatte wird ohne Rückfrage gelöscht.** Nach der Installation schaltet sich der Rechner aus. Dann den Stick abziehen und wieder einschalten. Danach erscheint der Rechner in syschecker.
-
-Für Debian nimmst du das *netinst*-ISO und ein Profil mit Distribution „Debian“, für Rocky das *DVD*- oder *boot*-ISO mit einem Rocky-Profil. Das Skript erkennt den Typ selbst.
-
-### Proxmox in Kurzform
-
-**Mit API (empfohlen):** In syschecker unter **Proxmox** URL und API-Token eintragen, „Fingerprint übernehmen“, „Speichern & testen“. Die Seite zeigt das Firstboot-Snippet, das du einmalig auf den Proxmox-Node kopierst. Danach: **Neuer Host → Proxmox-VM**.
-
-**Ohne API**, auf dem Proxmox-Host:
-
-```bash
-pvesm set local --content iso,vztmpl,backup,snippets       # einmalig
-./tools/proxmox-create-template.sh --server https://syschecker.firma.lan --token <TOKEN> \
-    --profile ubuntu-24.04 --vmid 9000
-qm clone 9000 123 --name web01 --full && qm start 123
-```
-
-## 5. Im Alltag
-
-- **Hosts**: Übersicht mit Updates, Sicherheitsupdates, Neustart, Abweichungen, Containern
-- **Massenaktion** (Hosts-Seite unten): z. B. „Hosts mit Sicherheitsupdates → Updates installieren“
-- **Pakete / Kernel / Container**: wo welche Version läuft
-- **Abweichungen**: was nicht dem Profil entspricht (fehlende/verbotene Pakete, Pflicht-Container)
-- **Jobs**: Ausgabe jeder Aktion
-- **Zeitpläne**: z. B. Sicherheitsupdates jede Nacht, Neustarts nur sonntags im Wartungsfenster
-- **Host → Soll-Zustand**: Netzwerk, Benutzer und Pakete gegen Profil + Bauplan; anwenden nur per Knopfdruck
-
-## Update von syschecker
+### B6. syschecker aktualisieren
 
 ```bash
 cd System-Checker && git pull
-docker compose -f deploy/docker-compose.yml up -d --build
+sudo docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Die Datenbank wird beim Start automatisch migriert. Neue Agent-Versionen verteilst du danach unter **Provisionierung → Agent-Updates → Alle aktualisieren** (oder einzeln am Host). Der Agent installiert die neue Version nur mit gültiger Signatur. Agents älter als 0.6.0 kennen den Update-Schlüssel noch nicht und brauchen einmalig den `install.sh`-Befehl.
+Die Datenbank wird beim Start automatisch angepasst. Neue Agent-Versionen verteilst du danach unter **Hosts → Provisionierung → Agent-Updates → Alle aktualisieren** (oder in Wellen über **Aufgaben → Rollouts**). Der Agent installiert eine neue Version nur mit gültiger Signatur. Agents älter als 0.6.0 brauchen einmalig den `install.sh`-Befehl.

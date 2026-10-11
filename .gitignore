@@ -13,3 +13,7 @@ dist/
 # Zertifikate und Schlüssel (deploy/tls/README.md bleibt)
 deploy/tls/*
 !deploy/tls/README.md
+
+# Test-Installation (tools/test-install.sh) – enthält das Admin-Passwort
+deploy/.env.test
+deploy/.env

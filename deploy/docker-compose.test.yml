@@ -1,0 +1,17 @@
+# NUR ZUM AUSPROBIEREN im Testnetz: syschecker ohne HTTPS auf Port 8000, ohne Caddy.
+# Wird von tools/test-install.sh benutzt. Für den echten Betrieb deploy/docker-compose.yml (mit HTTPS) nehmen.
+services:
+  syschecker:
+    build: ..
+    restart: unless-stopped
+    env_file: .env.test
+    environment:
+      SYSCHECKER_REQUIRE_HTTPS: "false"
+      SYSCHECKER_SECURE_COOKIES: "false"
+    volumes:
+      - syschecker-test-data:/data
+    ports:
+      - "8000:8000"
+
+volumes:
+  syschecker-test-data:
