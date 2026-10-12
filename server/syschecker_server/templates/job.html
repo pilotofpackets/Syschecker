@@ -14,6 +14,13 @@
     {% if snapshot_note %}<dt>Proxmox-Snapshot</dt><dd>{{ snapshot_note }}</dd>{% endif %}
     <dt>Exit-Code</dt><dd id="jobexit">{{ job.exit_code if job.exit_code is not none else '–' }}</dd>
   </dl>
+  {% if job.status == 'draft' %}
+  <div class="flash" style="margin-top:12px"><strong>Entwurf – noch nicht ausgeführt.</strong> {{ job.note or '' }}
+    Der Agent bekommt den Job erst, wenn du auf „Ausführen“ drückst.</div>
+  {% if can('operator') %}<div class="form-row" style="margin-top:8px">
+    <form method="post" action="/jobs/{{ job.id }}/run" data-confirm="Job jetzt auf {{ job.hostname }} ausführen?"><button type="submit">Ausführen</button></form>
+    <form method="post" action="/jobs/{{ job.id }}/cancel"><button class="secondary" type="submit">Verwerfen</button></form></div>{% endif %}
+  {% elif job.note %}<p class="muted" style="margin-top:12px">{{ job.note }}</p>{% endif %}
   {% if job.status == 'pending' and can('operator') %}
   <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin-top:12px"><button class="danger small" type="submit">Abbrechen</button></form>
   {% endif %}

@@ -11,7 +11,7 @@
 {%- endmacro %}
 
 {% macro jobstatus(s) -%}
-<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}">{{ {'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen'}.get(s, s) }}</span>
+<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}">{{ {'draft': 'Entwurf', 'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen'}.get(s, s) }}</span>
 {%- endmacro %}
 
 {% macro params(p) -%}
@@ -26,4 +26,10 @@
 <form class="inline" method="post" action="/hosts/{{ host_id }}/diagnose" title="Status und Log vom Agent holen (nur lesend)">
   <input type="hidden" name="topic" value="{{ topic }}">{% if unit %}<input type="hidden" name="unit" value="{{ unit }}">{% endif %}
   <button class="small secondary" type="submit">{{ label }}</button></form>
+{%- endmacro %}
+
+
+{% macro fix_button(host_id, key, label='Fix vorbereiten') -%}
+<form class="inline" method="post" action="/hosts/{{ host_id }}/fix" title="Baut einen passenden Job als Entwurf – ausgeführt wird erst, wenn du auf „Ausführen“ drückst">
+  <input type="hidden" name="key" value="{{ key }}"><button class="small" type="submit">{{ label }}</button></form>
 {%- endmacro %}

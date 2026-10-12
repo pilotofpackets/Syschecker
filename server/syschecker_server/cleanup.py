@@ -11,7 +11,7 @@ log = logging.getLogger("syschecker.cleanup")
 DAY = 86400
 # Tabelle -> (Zeitspalte, Aufbewahrung in Tagen, Zusatzbedingung)
 RETENTION = {
-    "jobs": ("created_at", 180, "status NOT IN ('pending', 'running')"),
+    "jobs": ("created_at", 180, "status NOT IN ('pending', 'running', 'draft')"),
     "package_events": ("ts", 365, ""),
     "file_changes": ("ts", 365, ""),
     "inventory_events": ("ts", 365, ""),

@@ -2158,6 +2158,52 @@ def _includes_dropins(main_text: str) -> bool:
     return False
 
 
+def _ssh_ports(run_cmd) -> list:
+    rc, out, _ = run_cmd([shutil.which("sshd") or "/usr/sbin/sshd", "-T"], timeout=30)
+    ports = [int(l.split()[1]) for l in (out or "").splitlines() if l.startswith("port ") and l.split()[1].isdigit()]
+    return ports or [22]
+
+
+def firewall_enable(params: dict, run_cmd=None, which=None) -> tuple:
+    """Firewall (ufw oder firewalld) einschalten. Vorher werden die SSH-Ports des Hosts und die angegebenen
+    (bisher erreichbaren) Ports freigegeben – so sperrt man sich nicht aus und Dienste bleiben erreichbar."""
+    run_cmd = run_cmd or run
+    which = which or shutil.which
+    allow = []
+    for p in params.get("ports") or []:
+        port, proto = int(p.get("port") or 0), str(p.get("proto") or "tcp")
+        if 0 < port < 65536 and proto in ("tcp", "udp") and (port, proto) not in allow:
+            allow.append((port, proto))
+    for port in _ssh_ports(run_cmd):
+        if (port, "tcp") not in allow:
+            allow.insert(0, (port, "tcp"))
+    log_lines = []
+    if which("ufw"):
+        for port, proto in allow:
+            rc, out, err = run_cmd(["ufw", "allow", "%d/%s" % (port, proto)], timeout=60)
+            if rc != 0:
+                return rc, "\n".join(log_lines), "ufw allow %d/%s fehlgeschlagen: %s" % (port, proto, err or out)
+            log_lines.append("erlaubt: %d/%s" % (port, proto))
+        run_cmd(["ufw", "default", "deny", "incoming"], timeout=60)
+        run_cmd(["ufw", "default", "allow", "outgoing"], timeout=60)
+        rc, out, err = run_cmd(["ufw", "--force", "enable"], timeout=60)
+        if rc != 0:
+            return rc, "\n".join(log_lines), "ufw enable fehlgeschlagen: %s" % (err or out)
+        log_lines.append("ufw eingeschaltet (eingehend: alles andere gesperrt, ausgehend: erlaubt)")
+    elif which("firewall-cmd"):
+        rc, out, err = run_cmd(["systemctl", "enable", "--now", "firewalld"], timeout=120)
+        if rc != 0:
+            return rc, "", "firewalld starten fehlgeschlagen: %s" % (err or out)
+        for port, proto in allow:
+            run_cmd(["firewall-cmd", "--permanent", "--add-port=%d/%s" % (port, proto)], timeout=60)
+            log_lines.append("erlaubt: %d/%s" % (port, proto))
+        run_cmd(["firewall-cmd", "--reload"], timeout=60)
+        log_lines.append("firewalld eingeschaltet")
+    else:
+        return 1, "", "Keine Firewall installiert (ufw oder firewalld) – zuerst das Paket installieren"
+    return 0, "\n".join(log_lines) + "\n", ""
+
+
 def _reload_sshd(run_cmd) -> tuple:
     """sshd neu laden. Ubuntu 24.04 startet SSH über ssh.socket: läuft der Dienst gerade nicht, schlägt reload
     fehl – jede neue Verbindung liest die Konfiguration dann ohnehin neu ein (kein Fehler)."""
@@ -2196,9 +2242,10 @@ def ssh_password(params: dict, root: str = "/", run_cmd=None) -> tuple:
         else:      # ohne Include: ganz nach oben (bei sshd gilt der erste Wert)
             new_main = "%s\nPasswordAuthentication yes\n%s\n%s" % (SSH_BEGIN, SSH_END, new_main)
     elif mode == "users":
-        # Match-Block ans Ende: gilt nur für diese Benutzer, alle anderen bleiben bei Schlüssel-Pflicht
-        new_main = new_main.rstrip("\n") + "\n\n%s\nMatch User %s\n    PasswordAuthentication yes\n%s\n" % (
-            SSH_BEGIN, ",".join(users), SSH_END)
+        # Match-Block ans Ende: gilt nur für diese Benutzer, alle anderen bleiben bei Schlüssel-Pflicht.
+        # KbdInteractive: manche Clients fragen das Passwort per PAM-Tastaturabfrage ab.
+        new_main = new_main.rstrip("\n") + "\n\n%s\nMatch User %s\n    PasswordAuthentication yes\n" \
+            "    KbdInteractiveAuthentication yes\n%s\n" % (SSH_BEGIN, ",".join(users), SSH_END)
 
     def write(path, text, mode_bits=0o644):
         tmp = path + ".syschecker-tmp"
@@ -2223,6 +2270,10 @@ def ssh_password(params: dict, root: str = "/", run_cmd=None) -> tuple:
         os.remove(dropin)
     sshd = shutil.which("sshd") or "/usr/sbin/sshd"
     rc, out, err = run_cmd([sshd, "-t", "-f", main], timeout=30)
+    if rc != 0 and "KbdInteractiveAuthentication" in new_main and "KbdInteractive" in (err or out):
+        # ältere sshd kennen die Zeile im Match-Block nicht: ohne sie erneut versuchen
+        write(main, new_main.replace("    KbdInteractiveAuthentication yes\n", ""))
+        rc, out, err = run_cmd([sshd, "-t", "-f", main], timeout=30)
     if rc != 0:
         restore()
         return 1, "", "SSH-Konfiguration ungültig – alter Stand wiederhergestellt:\n%s" % (err or out)
@@ -2291,8 +2342,8 @@ def root_set(params: dict, root: str = "/", run_cmd=None) -> tuple:
     else:                                   # erster Wert gilt: ganz nach oben
         new_main = "%s\n%s\n%s\n%s" % (ROOT_BEGIN, setting, ROOT_END, new_main)
     if ssh == "password":                   # Passwort-Anmeldung nur für root freigeben, andere bleiben wie sie sind
-        new_main = new_main.rstrip("\n") + "\n\n%s\nMatch User root\n    PasswordAuthentication yes\n%s\n" % (
-            ROOT_BEGIN, ROOT_END)
+        new_main = new_main.rstrip("\n") + "\n\n%s\nMatch User root\n    PasswordAuthentication yes\n" \
+            "    KbdInteractiveAuthentication yes\n%s\n" % (ROOT_BEGIN, ROOT_END)
 
     def write(path, text):
         tmp = path + ".syschecker-tmp"
@@ -4307,6 +4358,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             after = ("reboot", delay)
         elif jtype == "user_ensure":
             rc, out, err = ensure_user(params)
+        elif jtype == "firewall_enable":
+            rc, out, err = firewall_enable(params)
         elif jtype == "root_set":
             rc, out, err = root_set(params)
         elif jtype == "user_edit":

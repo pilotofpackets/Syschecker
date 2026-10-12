@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
     type        TEXT NOT NULL,
     params_json TEXT NOT NULL DEFAULT '{}',
-    status      TEXT NOT NULL DEFAULT 'pending', -- pending | running | success | failed | cancelled
+    status      TEXT NOT NULL DEFAULT 'pending', -- draft | pending | running | success | failed | cancelled
     created_at  INTEGER NOT NULL,
     created_by  TEXT,
     started_at  INTEGER,
@@ -682,6 +682,7 @@ JOB_TYPES = {
     "user_edit": "Benutzer anlegen/bearbeiten",
     "user_remove": "Benutzer sperren/löschen",
     "root_set": "root-Konto (Passwort, SSH-Anmeldung)",
+    "firewall_enable": "Firewall einschalten (erreichbare Ports bleiben offen)",
     "network_apply": "Netzwerk anwenden (mit Rückabwicklung)",
     "agent_update": "Agent aktualisieren (signiert)",
     "cron_set": "Cronjob ändern",
@@ -772,7 +773,8 @@ class Database:
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
-        ("hosts", "agent_server_url", "TEXT"),       # Adresse, über die der Agent den Server erreicht
+        ("hosts", "agent_server_url", "TEXT"),
+        ("jobs", "note", "TEXT"),                     # Beschreibung (z. B. bei Fix-Entwürfen)       # Adresse, über die der Agent den Server erreicht
         ("hosts", "container_count", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "container_problems", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "container_updates", "INTEGER NOT NULL DEFAULT 0"),
@@ -1325,13 +1327,20 @@ class Database:
     # -- Jobs --------------------------------------------------------------
 
     def create_job(self, host_id: str, jtype: str, params: dict | None = None, created_by: str = "",
-                   immediate: bool = False) -> int:
+                   immediate: bool = False, draft: bool = False) -> int:
+        """draft=True: Entwurf – wird erst nach „Ausführen“ (run_draft) an den Agent ausgeliefert."""
         if jtype not in JOB_TYPES:
             raise ValueError(f"Unbekannter Job-Typ: {jtype}")
-        cur = self.execute("INSERT INTO jobs(host_id, type, params_json, created_at, created_by, immediate) "
-                           "VALUES(?, ?, ?, ?, ?, ?)",
-                           (host_id, jtype, json.dumps(params or {}), now(), created_by, 1 if immediate else 0))
+        cur = self.execute("INSERT INTO jobs(host_id, type, params_json, created_at, created_by, immediate, status) "
+                           "VALUES(?, ?, ?, ?, ?, ?, ?)",
+                           (host_id, jtype, json.dumps(params or {}), now(), created_by, 1 if immediate else 0,
+                            "draft" if draft else "pending"))
         return int(cur.lastrowid)
+
+    def run_draft(self, job_id: int) -> bool:
+        cur = self.execute("UPDATE jobs SET status = 'pending', immediate = 1, created_at = ? "
+                           "WHERE id = ? AND status = 'draft'", (now(), job_id))
+        return cur.rowcount > 0
 
     def claim_jobs(self, host_id: str, deliver=None) -> list[dict]:
         """Ausstehende Jobs übernehmen. deliver(job) -> False hält einen Job zurück (Wartungsfenster)."""
@@ -1353,7 +1362,8 @@ class Database:
         return cur.rowcount > 0
 
     def cancel_job(self, job_id: int) -> bool:
-        cur = self.execute("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'pending'",
+        cur = self.execute("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE id = ? "
+                           "AND status IN ('pending', 'draft')",
                            (now(), job_id))
         return cur.rowcount > 0
 

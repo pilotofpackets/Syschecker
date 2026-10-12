@@ -67,6 +67,17 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         except PlanError as e:
             raise ValueError(str(e))
         clean.update(u)
+    if jtype == "firewall_enable":
+        ports = []
+        for p in params.get("ports") or []:
+            try:
+                port, proto = int(p.get("port")), str(p.get("proto") or "tcp")
+            except (TypeError, ValueError, AttributeError):
+                raise ValueError("Firewall: ungültiger Port")
+            if not 0 < port < 65536 or proto not in ("tcp", "udp"):
+                raise ValueError("Firewall: ungültiger Port")
+            ports.append({"port": port, "proto": proto})
+        clean["ports"] = ports[:200]
     if jtype == "root_set":
         from .cryptutil import is_crypt_hash
         from .hostplan import ROOT_SSH, SSH_KEY_RE

@@ -73,6 +73,14 @@ templates.env.filters.update(ago=_ago, dt=_dt, bytes=_bytes, duration=_duration,
 templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, version=__version__)
 
 
+def _fix_globals() -> None:
+    from . import fixes
+    templates.env.globals.update(fix_for=fixes.for_issue, CHECK_FIX=fixes.CHECK_FIX)
+
+
+_fix_globals()
+
+
 def render(request: Request, template: str, **ctx) -> HTMLResponse:
     if "user" not in ctx:
         ctx["user"] = current_user(request)
@@ -613,6 +621,36 @@ def host_dns(host_id: str, dns: str = Form(""), search: str = Form(""),
         return redirect(f"/hosts/{host_id}", err="DNS nicht geändert: " + text)
     db.audit(user, "host.dns", f"{host['hostname']}: {' '.join(dns_list) or 'DHCP'} {' '.join(search_list)}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/hosts/{host_id}/fix")
+def host_fix(host_id: str, key: str = Form(...), user: str = Depends(web_role("operator")),
+             db: Database = Depends(get_db)):
+    """Fix vorbereiten: passenden Job als Entwurf anlegen – ausgeführt wird erst nach „Ausführen“."""
+    from . import fixes
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    try:
+        jtype, params, note = fixes.build(db, host, key)
+        params = validate_job(jtype, params)
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}", err=str(e))
+    job_id = db.create_job(host_id, jtype, params, created_by=user, draft=True)
+    db.execute("UPDATE jobs SET note = ? WHERE id = ?", (note, job_id))
+    db.audit(user, "host.fix_draft", f"{host['hostname']}: {key} (Job #{job_id})")
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/jobs/{job_id}/run")
+def job_run(job_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404)
+    require_host(db, user, job["host_id"])
+    if not db.run_draft(job_id):
+        return redirect(f"/jobs/{job_id}", err="Kein Entwurf (schon ausgeführt oder verworfen)")
+    db.audit(user, "job.run_draft", f"#{job_id} {job['type']}")
+    return redirect(f"/jobs/{job_id}", msg="Wird ausgeführt")
 
 
 @router.post("/hosts/{host_id}/root")
