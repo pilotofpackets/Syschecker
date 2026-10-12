@@ -596,6 +596,32 @@ CREATE TABLE IF NOT EXISTS proxmox_vms (
 );
 
 -- VM-Vorlagen (Katalog) für Bestellungen per Weboberfläche oder API
+-- VM-Sicherungspläne: Backups (auch an einen zweiten Ort) und rollierende Snapshots per Zeitplan
+CREATE TABLE IF NOT EXISTS vm_policies (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    kind        TEXT NOT NULL,                 -- backup | snapshot
+    target      TEXT NOT NULL DEFAULT 'all',   -- all | cluster:<id> | group:<name> | tag:<tag> | vms:<cid>/<vmid>,…
+    storage     TEXT NOT NULL DEFAULT '',      -- Backup-Ziel (Proxmox-Storage, z. B. PBS)
+    keep        INTEGER NOT NULL DEFAULT 7,
+    storage2    TEXT NOT NULL DEFAULT '',      -- zweiter Ort (optional)
+    keep2       INTEGER NOT NULL DEFAULT 7,
+    time        TEXT NOT NULL DEFAULT '01:30',
+    days        TEXT NOT NULL DEFAULT '1234567',
+    last_run    INTEGER NOT NULL DEFAULT 0,
+    last_result TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vm_policy_runs (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_id INTEGER NOT NULL REFERENCES vm_policies(id) ON DELETE CASCADE,
+    ts        INTEGER NOT NULL,
+    vm        TEXT NOT NULL,
+    ok        INTEGER NOT NULL,
+    message   TEXT NOT NULL DEFAULT ''
+);
+
 -- Paketkatalog: Pakete, die installiert werden dürfen (Auswahl statt Freitext)
 CREATE TABLE IF NOT EXISTS package_catalog (
     name        TEXT PRIMARY KEY,

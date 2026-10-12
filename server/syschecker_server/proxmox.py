@@ -249,9 +249,11 @@ class ProxmoxClient:
     def snapshot_delete(self, node: str, vmid: int, name: str, kind: str = "qemu") -> str:
         return self.request("DELETE", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot/{quote(name)}")
 
-    def vzdump(self, node: str, vmid: int, storage: str, notes: str = "", pbs: bool = False) -> str:
-        """Einmalige Sicherung; prune-backups=keep-all, damit die Aufbewahrung des Storages nichts löscht."""
-        data = {"vmid": str(int(vmid)), "storage": storage, "mode": "snapshot", "prune-backups": "keep-all=1"}
+    def vzdump(self, node: str, vmid: int, storage: str, notes: str = "", pbs: bool = False,
+               prune: str = "keep-all=1") -> str:
+        """Sicherung. Standard prune-backups=keep-all (einmalig, die Aufbewahrung des Storages löscht nichts);
+        Sicherungspläne geben keep-last=N mit."""
+        data = {"vmid": str(int(vmid)), "storage": storage, "mode": "snapshot", "prune-backups": prune}
         if not pbs:
             data["compress"] = "zstd"
         if notes:

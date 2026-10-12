@@ -87,14 +87,16 @@ class FakePve:
                     if query.get("content") == "snippets":          # nur Storages mit Inhaltstyp „Snippets“
                         return self._reply([] if fake.snippets is None else [{"storage": "local"}])
                     if query.get("content") == "backup":
-                        return self._reply([{"storage": "pbs", "type": "pbs"}])
+                        return self._reply([{"storage": "pbs", "type": "pbs"}, {"storage": "nas-b", "type": "dir"}])
                     return self._reply([{"storage": "local-lvm"}])
                 if (method, path) == ("GET", "/nodes/pve1/storage/local/content") and query.get("content") == "snippets":
                     if fake.snippets is None:
                         return self._reply("storage 'local' does not support content-type 'snippets'", 500)
                     return self._reply([{"volid": v, "content": "snippets"} for v in fake.snippets])
                 if (method, path) == ("GET", "/nodes/pve1/storage/pbs/content"):
-                    return self._reply(fake.backups)
+                    return self._reply([b for b in fake.backups if not b["volid"].startswith("nas-b:")])
+                if (method, path) == ("GET", "/nodes/pve1/storage/nas-b/content"):
+                    return self._reply([b for b in fake.backups if b["volid"].startswith("nas-b:")])
                 if (method, path) == ("GET", "/cluster/nextid"):
                     return self._reply(str(fake.next_id))
                 if (method, path) == ("GET", "/cluster/resources"):

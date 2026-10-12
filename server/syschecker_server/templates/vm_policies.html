@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}VM-Sicherung{% endblock %}
+{% block content %}
+<h1>VM-Sicherung</h1>
+<p class="muted">Automatische Backups (vzdump) und rollierende Snapshots für Proxmox-VMs – auch für fremde VMs ohne Agent.
+<strong>Zweiter Ort:</strong> ein zusätzliches Backup-Ziel, z. B. ein Proxmox Backup Server oder eine NFS/SMB-Freigabe an einem anderen Standort, die in Proxmox als Backup-Storage eingebunden ist.
+Aufbewahrung je Ziel: die letzten N Sicherungen bleiben, ältere löscht Proxmox.</p>
+
+<div class="panel">
+  <div class="toolbar" style="margin:0"><h2 style="margin:0">Pläne</h2>{% if can('admin') %}<a class="btn" href="/vm-policies?edit=new">Neuer Plan</a>{% endif %}</div>
+  <table>
+    <tr><th>Plan</th><th>Art</th><th>VMs</th><th>Ziel</th><th>Zeit</th><th>Zuletzt</th><th></th></tr>
+    {% for x in items %}
+    <tr style="{{ 'opacity:.55' if not x.enabled }}"><td><strong>{{ x.name }}</strong>{% if not x.enabled %} <span class="badge">aus</span>{% endif %}</td>
+      <td>{{ KINDS[x.kind] }}</td><td>{{ x.target_text }} <span class="muted">({{ x.vm_count }})</span></td>
+      <td>{% if x.kind == 'backup' %}{{ x.storage }} <span class="muted">(letzte {{ x.keep }})</span>{% if x.storage2 %}<br>+ {{ x.storage2 }} <span class="muted">(letzte {{ x.keep2 }})</span>{% endif %}{% else %}letzte {{ x.keep }} Snapshots{% endif %}</td>
+      <td>{{ x.time }} <span class="muted">{% for d in x.days %}{{ DAY_NAMES[d] }} {% endfor %}</span></td>
+      <td>{{ x.last_run|dt if x.last_run else '–' }}<div class="muted" style="font-size:12px">{{ x.last_result }}</div></td>
+      <td style="white-space:nowrap">{% if can('operator') %}<form class="inline" method="post" action="/vm-policies/{{ x.id }}/run" data-confirm="Plan „{{ x.name }}“ jetzt für {{ x.vm_count }} VM(s) ausführen?"><button class="small" type="submit">jetzt ausführen</button></form>{% endif %}
+        {% if can('admin') %}<a class="btn small secondary" href="/vm-policies?edit={{ x.id }}">bearbeiten</a>
+        <form class="inline" method="post" action="/vm-policies/{{ x.id }}/delete" data-confirm="Plan löschen? Vorhandene Backups und Snapshots bleiben."><button class="small danger" type="submit">×</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Noch keine Pläne.</td></tr>{% endfor %}
+  </table>
+</div>
+
+{% if edit and can('admin') %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ 'Plan bearbeiten' if p.id else 'Neuer Plan' }}</h2>
+  <form method="post" action="/vm-policies">
+    <input type="hidden" name="id" value="{{ p.id or '' }}">
+    <div class="fields">
+      <label class="field">Name<input name="name" value="{{ p.name or '' }}" required placeholder="Nächtliche Sicherung"></label>
+      <label class="field">Art<select name="kind" onchange="document.querySelectorAll('.k-backup').forEach(function(e){e.style.display=this.value=='backup'?'':'none'}.bind(this))">{% for k, v in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if (p.kind or 'backup') == k }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">VMs<select name="target">
+        <option value="all" {{ 'selected' if (p.target or 'all') == 'all' }}>alle VMs</option>
+        {% for c in clusters %}<option value="cluster:{{ c.id }}" {{ 'selected' if p.target == 'cluster:' ~ c.id }}>Umgebung {{ c.name }}</option>{% endfor %}
+        {% for g in host_groups %}<option value="group:{{ g.name }}" {{ 'selected' if p.target == 'group:' ~ g.name }}>Hostgruppe {{ g.name }}</option>{% endfor %}
+        {% if p.target and p.target.startswith(('tag:', 'vms:')) %}<option selected>{{ p.target }}</option>{% endif %}
+      </select></label>
+      <label class="field" title="tag:produktiv = alle VMs mit diesem Proxmox-Tag; vms:1/100,1/101 = einzelne VMs (Umgebung/VMID)">oder genau (optional)<input name="target_custom" placeholder="tag:produktiv · vms:1/100,1/101"></label>
+      <label class="field">Uhrzeit<input name="time" type="time" value="{{ p.time or '01:30' }}"></label>
+      <label class="field">Aufbewahren (Anzahl)<input name="keep" type="number" min="1" max="365" value="{{ p.keep or 7 }}"></label>
+    </div>
+    <div style="margin-top:8px">Wochentage: {% for d, n in DAY_NAMES.items() %}<label style="display:inline-flex;gap:4px;align-items:center;margin-right:8px"><input type="checkbox" name="days" value="{{ d }}" {{ 'checked' if d in (p.days or '1234567') }}> {{ n }}</label>{% endfor %}</div>
+    <div class="fields k-backup" style="margin-top:8px;{{ '' if (p.kind or 'backup') == 'backup' else 'display:none' }}">
+      <label class="field">Backup-Ziel (Proxmox-Storage)<input name="storage" value="{{ p.storage or '' }}" list="vmstorages" placeholder="pbs"></label>
+      <label class="field">Zweiter Ort (optional, anderer Storage)<input name="storage2" value="{{ p.storage2 or '' }}" list="vmstorages" placeholder="pbs-standort-b"></label>
+      <label class="field">Am zweiten Ort aufbewahren<input name="keep2" type="number" min="1" max="365" value="{{ p.keep2 or 7 }}"></label>
+      <datalist id="vmstorages">{% for s in storages %}<option value="{{ s }}">{% endfor %}</datalist>
+    </div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if p.enabled is not defined or p.enabled }}> aktiv</label>
+    <button type="submit" style="margin-top:8px">Speichern</button> <a href="/vm-policies" class="muted">abbrechen</a>
+  </form>
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">Letzte Läufe</h2>
+  <table>
+    <tr><th>Zeit</th><th>Plan</th><th>VM</th><th>Ergebnis</th></tr>
+    {% for r in runs %}<tr><td>{{ r.ts|dt }}</td><td>{{ r.policy }}</td><td class="mono">{{ r.vm }}</td>
+      <td>{% if r.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge crit">Fehler</span>{% endif %} <span class="muted">{{ r.message }}</span></td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Noch keine Läufe.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

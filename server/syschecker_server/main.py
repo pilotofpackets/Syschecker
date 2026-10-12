@@ -13,9 +13,11 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, api, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety, vmbackup,
+               vmpolicy,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
-               web_pkg, web_schedules, web_server, web_teams, web_vulns)
+               web_pkg, web_schedules, web_server, web_teams, web_vmpolicy,
+               web_vulns)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -111,6 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     rollouts.notifier = notifier
     backup.notifier = notifier
     vmbackup.notifier = notifier
+    vmpolicy.notifier = notifier
     pinger = Pinger(db, settings.ping_interval)
     scheduler = Scheduler(db, settings, notifier=notifier)
     scheduler.tasks.append(backup.scheduled_task(db, settings))
@@ -120,6 +123,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(rollouts.scheduled_task(db))
     scheduler.tasks.append(eol.scheduled_task(db))
     scheduler.tasks.append(vmbackup.scheduled_task(db))
+    scheduler.tasks.append(vmpolicy.scheduled_task(db))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -198,6 +202,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_changes.router)
     app.include_router(web_server.router)
     app.include_router(web_pkg.router)
+    app.include_router(web_vmpolicy.router)
     app.include_router(web_reports.router)
     app.include_router(web_auth.router)
     app.include_router(web_files.router)
