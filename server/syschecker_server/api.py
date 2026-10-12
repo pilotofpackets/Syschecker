@@ -67,6 +67,20 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         except PlanError as e:
             raise ValueError(str(e))
         clean.update(u)
+    if jtype in ("user_edit", "user_remove"):
+        from .hostplan import PlanError, normalize_user_op
+        try:
+            if jtype == "user_remove":
+                action = "lock" if params.get("mode") == "lock" else \
+                    "delete_home" if params.get("remove_home") else "delete"
+                op = normalize_user_op({"name": params.get("name"), "action": action})
+            else:
+                op = normalize_user_op(dict(params, action="edit", password=None))
+        except PlanError as e:
+            raise ValueError(str(e))
+        if op["job"] != jtype:
+            raise ValueError("Ungültige Benutzer-Aktion")
+        clean.update(op["params"])
     if jtype == "network_apply":
         from .hostplan import PlanError, normalize_network
         try:

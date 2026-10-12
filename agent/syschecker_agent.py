@@ -2323,6 +2323,281 @@ def ensure_user(params: dict, root: str = "/") -> tuple:
     return 0, "\n".join(log_lines) + "\n", ""
 
 
+FP_RE = re.compile(r"^SHA256:[A-Za-z0-9+/]{43}$")
+KEY_MODES = ("add", "replace", "exclusive")
+GROUP_MODES = ("add", "remove", "exact")
+
+
+def _passwd_entry(root: str, name: str):
+    for line in read_file(os.path.join(root, "etc/passwd")).splitlines():
+        parts = line.split(":")
+        if parts[0] == name and len(parts) >= 7:
+            return parts
+    return None
+
+
+def _protected_account(entry) -> bool:
+    """root, Systemkonten (UID < 1000) und nobody (65534) werden nie angefasst."""
+    return entry[0] == "root" or not entry[2].isdigit() or int(entry[2]) < 1000 or int(entry[2]) >= 60000
+
+
+def _group_members(root: str) -> dict:
+    out = {}
+    for line in read_file(os.path.join(root, "etc/group")).splitlines():
+        parts = line.split(":")
+        if len(parts) >= 4:
+            out[parts[0]] = [m for m in parts[3].split(",") if m]
+    return out
+
+
+def _admin_group(root: str) -> str:
+    return "wheel" if "wheel" in _group_members(root) else "sudo"
+
+
+def _shadow_fields(root: str, name: str):
+    for line in read_file(os.path.join(root, "etc/shadow")).splitlines():
+        parts = line.split(":")
+        if parts[0] == name:
+            return parts
+    return None
+
+
+def _edit_keys(text: str, add: list, mode: str, remove_fps: list) -> str:
+    """authorized_keys anpassen: add = Keys dazu, replace = verwalteten Block ersetzen, exclusive = nur diese Keys.
+    remove_fps entfernt Keys mit diesem Fingerprint überall in der Datei (auch fremd eingetragene)."""
+    def fp_of(line):
+        parts = line.split()
+        for i, p in enumerate(parts):
+            if p.startswith(("ssh-", "ecdsa-", "sk-")) and i + 1 < len(parts):
+                return ssh_key_fingerprint(parts[i + 1])
+        return ""
+
+    managed, other, inside = [], [], False
+    for line in text.splitlines():
+        if line.strip() == KEYS_BEGIN:
+            inside = True
+            continue
+        if line.strip() == KEYS_END:
+            inside = False
+            continue
+        (managed if inside else other).append(line)
+    if mode == "exclusive":
+        other, managed = [], list(add)
+    elif mode == "replace":
+        managed = list(add)
+    else:
+        have = {fp_of(k) for k in managed + other}
+        managed += [k for k in add if fp_of(k) not in have]
+    if remove_fps:
+        managed = [k for k in managed if fp_of(k) not in remove_fps]
+        other = [k for k in other if fp_of(k) not in remove_fps]
+    return merge_authorized_keys("\n".join(other), managed)
+
+
+def edit_user(params: dict, root: str = "/", run_cmd=None) -> tuple:
+    """Benutzer anlegen oder gezielt ändern (Job user_edit). Nur was angegeben ist, wird geändert:
+    password_mode set|keep|lock, keys_mode add|replace|exclusive (+ keys_remove: Fingerprints),
+    groups_mode add|remove|exact, sudo true|false|None (= unverändert), shell None (= unverändert)."""
+    run_ = run_cmd or run
+    name = str(params.get("name") or "")
+    if not USERNAME_RE.match(name):
+        raise ValueError("Ungültiger Benutzername: %r" % name)
+    pw_mode = params.get("password_mode") or "keep"
+    pw = params.get("password_hash") or ""
+    if pw_mode not in ("set", "keep", "lock") or (pw_mode == "set" and not CRYPT_RE.fullmatch(pw)):
+        raise ValueError("Ungültige Passwort-Angabe")
+    keys = [k.strip() for k in params.get("ssh_keys") or [] if k.strip()]
+    if any(not SSH_KEY_RE.match(k) or "\n" in k or "\r" in k for k in keys):
+        raise ValueError("Ungültiger SSH-Key")
+    keys_mode = params.get("keys_mode") or "add"
+    remove_fps = [f for f in params.get("keys_remove") or [] if FP_RE.match(str(f))]
+    groups = [g for g in params.get("groups") or [] if USERNAME_RE.match(str(g))]
+    groups_mode = params.get("groups_mode") or "add"
+    if keys_mode not in KEY_MODES or groups_mode not in GROUP_MODES:
+        raise ValueError("Ungültiger Modus für Keys oder Gruppen")
+    sudo = params.get("sudo")
+    shell = params.get("shell") or None
+    if shell and shell not in ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false"):
+        listed = [l.strip() for l in read_file(os.path.join(root, "etc/shells")).splitlines()
+                  if l.strip().startswith("/")]
+        if (listed and shell not in listed) or (root == "/" and not os.path.isfile(shell)):
+            raise ValueError("Shell %s ist nicht installiert bzw. nicht in /etc/shells" % shell)
+
+    entry = _passwd_entry(root, name)
+    if entry and _protected_account(entry):
+        return 2, "", "Konto %s ist root bzw. ein Systemkonto und wird nicht verändert" % name
+    if not entry and pw_mode != "set" and not keys:
+        return 2, "", "Neuer Benutzer %s braucht ein Passwort oder einen SSH-Key" % name
+    members = _group_members(root)
+    admin = _admin_group(root)
+    current = {g for g, m in members.items() if name in m}
+    missing = sorted(set(groups) - set(members))
+    groups = [g for g in groups if g in members]
+    log_lines = ["Gruppen gibt es nicht, übersprungen: %s" % ", ".join(missing)] if missing else []
+    if groups_mode == "exact":
+        target = set(groups)
+    elif groups_mode == "remove":
+        target = current - set(groups)
+    else:
+        target = current | set(groups)
+    if sudo is True:
+        target.add(admin)
+    elif sudo is False:
+        target.discard(admin)
+    elif groups_mode == "exact" and admin in current:
+        target.add(admin)                  # sudo unverändert: Admin-Gruppe bleibt
+    if sudo is False and admin in current and not _other_admins(root, name):
+        return 2, "", ("%s ist der letzte Admin-Benutzer – ohne anderen Admin wäre die Maschine nicht mehr "
+                       "verwaltbar (root ist per SSH gesperrt)" % name)
+
+    if not entry:
+        cmd = ["useradd", "-m", "-s", shell or "/bin/bash"] + (["-G", ",".join(sorted(target))] if target else [])
+        rc, out, err = run_(cmd + [name])
+        if rc != 0:
+            return rc, "\n".join(log_lines), err
+        log_lines.append("Benutzer %s angelegt" % name)
+    else:
+        cmd = ["usermod"] + (["-s", shell] if shell else [])
+        if target != current:
+            cmd += ["-G", ",".join(sorted(target))]
+        if len(cmd) > 1:
+            rc, out, err = run_(cmd + [name])
+            if rc != 0:
+                return rc, "\n".join(log_lines), err
+        if target != current:
+            added, removed = sorted(target - current), sorted(current - target)
+            log_lines.append("Gruppen: %s" % ", ".join(
+                (["+" + g for g in added]) + (["-" + g for g in removed])))
+        if shell:
+            log_lines.append("Shell: %s" % shell)
+        sh = _shadow_fields(root, name)
+        if sh and len(sh) > 7 and sh[7] == "1":        # von syschecker gesperrt (Ablaufdatum 1970) -> entsperren
+            run_(["usermod", "-e", "", name])
+            if pw_mode == "keep":
+                run_(["usermod", "-U", name])
+            log_lines.append("Sperre aufgehoben")
+    if pw_mode == "set":
+        rc, _, err = run_(["usermod", "-p", pw, name])
+        log_lines.append("Passwort gesetzt" if rc == 0 else "Passwort setzen fehlgeschlagen: %s" % err)
+    elif pw_mode == "lock" or not entry:
+        run_(["usermod", "-L", name])
+        log_lines.append("Passwort gesperrt – Anmeldung nur per SSH-Key")
+
+    sudo_file = os.path.join(root, "etc/sudoers.d", "90-syschecker-%s" % name)
+    if sudo is True:
+        sh = _shadow_fields(root, name)
+        has_pw = pw_mode == "set" or (pw_mode == "keep" and sh is not None and len(sh) > 1
+                                      and sh[1] not in ("", "!", "*") and not sh[1].startswith(("!", "*")))
+        rule = "%s ALL=(ALL) %sALL\n" % (name, "" if has_pw else "NOPASSWD: ")
+        os.makedirs(os.path.dirname(sudo_file), exist_ok=True)
+        fd = os.open(sudo_file + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o440)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(rule)
+        if root == "/" and shutil.which("visudo"):
+            rc, _, err = run_(["visudo", "-cf", sudo_file + ".tmp"])
+            if rc != 0:
+                os.unlink(sudo_file + ".tmp")
+                return rc, "\n".join(log_lines), "sudoers-Prüfung fehlgeschlagen: %s" % err
+        os.replace(sudo_file + ".tmp", sudo_file)
+        log_lines.append("sudo: an%s" % ("" if has_pw else " (ohne Passwort, da keins gesetzt)"))
+    elif sudo is False:
+        if os.path.exists(sudo_file):
+            os.unlink(sudo_file)
+        log_lines.append("sudo: aus")
+
+    if keys or remove_fps or keys_mode in ("replace", "exclusive"):
+        entry = _passwd_entry(root, name)
+        home = entry[5] if entry else "/home/" + name
+        ssh_dir = os.path.join(root, home.lstrip("/"), ".ssh")
+        ak = os.path.join(ssh_dir, "authorized_keys")
+        before = parse_authorized_keys(read_file(ak))
+
+        def write_keys():
+            os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
+            if os.path.islink(ssh_dir):
+                raise OSError("%s ist ein symbolischer Link" % ssh_dir)
+            content = _edit_keys(read_file(ak), keys, keys_mode, remove_fps)
+            tmp = "%s.syschecker-%d" % (ak, os.getpid())
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w") as fh:
+                fh.write(content)
+            os.replace(tmp, ak)
+
+        if root != "/":
+            write_keys()
+        elif not entry_ids(root, name) or not run_as_user(entry_ids(root, name), write_keys):
+            return 1, "\n".join(log_lines), "SSH-Keys konnten nicht als %s geschrieben werden" % name
+        after = parse_authorized_keys(read_file(ak)) if root != "/" else None
+        what = []
+        if keys or keys_mode != "add":
+            what.append({"add": "%d hinzugefügt" % len(keys), "replace": "verwaltete Keys ersetzt (%d)" % len(keys),
+                         "exclusive": "nur noch diese %d Key(s)" % len(keys)}[keys_mode])
+        if remove_fps:
+            what.append("%d per Fingerprint entfernt" % len(remove_fps))
+        log_lines.append("SSH-Keys: " + ", ".join(what))
+        if after is not None:
+            log_lines.append("vorher %d, jetzt %d Key(s)" % (len(before), len(after)))
+    return 0, "\n".join(log_lines) + "\n", ""
+
+
+def _other_admins(root: str, name: str) -> list:
+    """Andere anmeldefähige Benutzer mit Admin-Rechten (sudo/wheel/admin-Gruppe oder syschecker-sudo-Regel)."""
+    members = _group_members(root)
+    admins = set()
+    for g in ADMIN_GROUPS:
+        admins |= set(members.get(g, []))
+    try:
+        for f in os.listdir(os.path.join(root, "etc/sudoers.d")):
+            if f.startswith("90-syschecker-"):
+                admins.add(f[len("90-syschecker-"):])
+    except OSError:
+        pass
+    out = []
+    for a in sorted(admins - {name}):
+        e = _passwd_entry(root, a)
+        sh = _shadow_fields(root, a)
+        if e and not _protected_account(e) and not e[6].endswith(("nologin", "/false")) \
+                and not (sh and len(sh) > 7 and sh[7] == "1"):
+            out.append(a)
+    return out
+
+
+def remove_user(params: dict, root: str = "/", run_cmd=None) -> tuple:
+    """Benutzer sperren (Passwort und SSH-Login, umkehrbar) oder löschen (Job user_remove)."""
+    run_ = run_cmd or run
+    name = str(params.get("name") or "")
+    mode = params.get("mode") or "lock"
+    if not USERNAME_RE.match(name) or mode not in ("lock", "delete"):
+        raise ValueError("Ungültiger Benutzername oder Modus")
+    entry = _passwd_entry(root, name)
+    if not entry:
+        return 0, "Benutzer %s gibt es auf diesem Host nicht – nichts zu tun\n" % name, ""
+    if _protected_account(entry):
+        return 2, "", "Konto %s ist root bzw. ein Systemkonto und wird nicht verändert" % name
+    members = _group_members(root)
+    is_admin = any(name in members.get(g, []) for g in ADMIN_GROUPS) or \
+        os.path.exists(os.path.join(root, "etc/sudoers.d", "90-syschecker-%s" % name))
+    if is_admin and not _other_admins(root, name):
+        return 2, "", ("%s ist der letzte Admin-Benutzer – erst einen anderen Admin anlegen, sonst ist die Maschine "
+                       "nicht mehr verwaltbar (root ist per SSH gesperrt)" % name)
+    sudo_file = os.path.join(root, "etc/sudoers.d", "90-syschecker-%s" % name)
+    if mode == "lock":
+        rc, out, err = run_(["usermod", "-L", "-e", "1", name])
+        if rc != 0:
+            return rc, "", err
+        return 0, ("Benutzer %s gesperrt (Passwort und SSH-Key-Anmeldung). Wieder freigeben: Benutzer bearbeiten.\n"
+                   % name), ""
+    cmd = ["userdel"] + (["-r"] if params.get("remove_home") else []) + [name]
+    rc, out, err = run_(cmd)
+    if rc not in (0, 12):                           # 12 = Home-Verzeichnis konnte nicht entfernt werden
+        hint = " – der Benutzer hat noch laufende Prozesse/Anmeldungen; erst sperren" if rc == 8 else ""
+        return rc, "", (err or out).strip() + hint
+    if os.path.exists(sudo_file):
+        os.unlink(sudo_file)
+    return 0, "Benutzer %s gelöscht%s\n" % (name, " (mit Home-Verzeichnis)" if params.get("remove_home")
+                                              else " (Home-Verzeichnis bleibt)"), ""
+
+
 def entry_ids(root: str, name: str):
     """(uid, gid) eines Benutzers aus /etc/passwd oder None."""
     for line in read_file(os.path.join(root, "etc/passwd")).splitlines():
@@ -3797,6 +4072,10 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             after = ("reboot", delay)
         elif jtype == "user_ensure":
             rc, out, err = ensure_user(params)
+        elif jtype == "user_edit":
+            rc, out, err = edit_user(params)
+        elif jtype == "user_remove":
+            rc, out, err = remove_user(params)
         elif jtype == "ssh_password":
             rc, out, err = ssh_password(params)
         elif jtype == "diagnose":

@@ -1,5 +1,29 @@
 {% extends "base.html" %}
-{% import "_plan_macros.html" as pm %}
+{% macro user_op(i, u) -%}
+<fieldset class="userbox" style="border:1px solid var(--border);border-radius:6px;padding:10px;margin:0 0 10px">
+  <div class="fields">
+    <label class="field">Benutzername<input name="e{{ i }}_name" value="{{ u.name or '' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" placeholder="anna"></label>
+    <label class="field">Aktion<select name="e{{ i }}_action">{% for k, v in USER_ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if k == (u.action or 'edit') }}>{{ v }}</option>{% endfor %}</select></label>
+    <label class="field">Passwort (leer = unverändert)<input name="e{{ i }}_password" type="password" autocomplete="new-password" placeholder="mind. 8 Zeichen"></label>
+    <label class="field">Shell<select name="e{{ i }}_shell"><option value="">unverändert (neu: /bin/bash)</option>{% for sh in SHELLS %}<option {{ 'selected' if u.shell == sh }}>{{ sh }}</option>{% endfor %}</select></label>
+    <label class="field">sudo / Admin<select name="e{{ i }}_sudo">{% for v, l in [('', 'unverändert (neu: nein)'), ('1', 'ja'), ('0', 'nein')] %}<option value="{{ v }}" {{ 'selected' if (u.sudo or '') == v }}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="field">SSH-Anmeldung mit Passwort<select name="e{{ i }}_sshpw">{% for v, l in [('', 'unverändert'), ('on', 'erlauben'), ('off', 'nicht erlauben')] %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+  </div>
+  <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="e{{ i }}_lockpw" value="1"> Passwort sperren (Anmeldung nur noch per SSH-Key)</label>
+  <div class="fields" style="margin-top:8px">
+    <label class="field">Gruppen (kommagetrennt)<input name="e{{ i }}_groups" value="{{ (u.groups or [])|join(', ') }}" placeholder="docker, adm"></label>
+    <label class="field">Gruppen-Modus<select name="e{{ i }}_groups_mode">{% for k, v in GROUP_MODES.items() %}<option value="{{ k }}" {{ 'selected' if k == (u.groups_mode or 'add') }}>{{ v }}</option>{% endfor %}</select></label>
+  </div>
+  <div class="fields" style="margin-top:8px">
+    <label class="field">SSH Public Keys (einer pro Zeile)<textarea name="e{{ i }}_keys" style="min-height:60px"></textarea></label>
+    <label class="field">Key-Modus<select name="e{{ i }}_keys_mode">{% for k, v in KEY_MODES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  </div>
+  {% if u.existing_keys %}<div style="margin-top:8px"><span class="muted" style="font-size:12px">Vorhandene Keys auf dem Host – anhaken zum Entfernen:</span>
+    {% for k in u.existing_keys %}<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="e{{ i }}_keys_remove" value="{{ k.fingerprint }}"> <span class="mono">{{ k.type }} {{ k.fingerprint[7:23] }}…</span> <span class="muted">{{ k.comment }}</span></label>{% endfor %}</div>
+  {% else %}<label class="field" style="margin-top:8px">Keys entfernen (Fingerprint SHA256:… oder kompletter Key, einer pro Zeile)<textarea name="e{{ i }}_keys_remove" style="min-height:40px"></textarea></label>{% endif %}
+  <div style="text-align:right;margin-top:6px"><button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">entfernen</button></div>
+</fieldset>
+{%- endmacro %}
 {% block title %}Neue Änderung{% endblock %}
 {% block content %}
 <h1>Neue Änderung</h1>
@@ -44,9 +68,14 @@
   </div>
 
   <div class="panel">
-    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="do_users" value="1" {{ 'checked' if form.get('do_users') }}> <strong>Benutzer anlegen/ändern</strong></label>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="do_users" value="1" {{ 'checked' if form.get('do_users') }}> <strong>Benutzer anlegen, bearbeiten, sperren oder löschen</strong></label>
     <p class="muted" style="font-size:12px">Gleicher Name = vorhandenen Benutzer anpassen (Gruppen, Shell, Passwort, SSH-Keys, sudo). root und Systemkonten werden nie angefasst.</p>
-    {{ pm.users_editor([]) }}
+    <div id="userops">{% for u in user_ops %}{{ user_op(loop.index0, u) }}{% endfor %}</div>
+    <template id="userop-template">{{ user_op('__I__', {}) }}</template>
+    <button type="button" class="secondary" onclick="var h=document.getElementById('userop-template').innerHTML.replace(/__I__/g, String(nextOp++));document.getElementById('userops').insertAdjacentHTML('beforeend', h)">+ Benutzer</button>
+    <script>var nextOp = {{ user_ops|length }};</script>
+    <p class="muted" style="font-size:12px">Bearbeiten ändert nur, was du angibst. Sperren ist umkehrbar (Passwort und SSH-Key-Anmeldung gesperrt; wieder freigeben per „anlegen oder bearbeiten“).
+    Den letzten Admin-Benutzer eines Hosts sperrt oder löscht der Agent nicht – sonst wäre die Maschine nicht mehr erreichbar.</p>
   </div>
 
   <div class="panel">

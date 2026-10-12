@@ -122,7 +122,7 @@ Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server
 - DNS-Server und Suchdomänen werden im Soll-Zustand des Hosts gespeichert. Dann schreibt der Agent das Netzwerk neu und rollt nach 90 s automatisch zurück, wenn der Server nicht mehr erreichbar ist. Das geht nur, wenn IP, Gateway und VLAN im Soll-Zustand zum Ist passen.
 - Auf der Profilseite setzt **NTP/Zeitzone auf alle Hosts anwenden** geänderte NTP-Server auf allen Hosts des Profils.
 
-**Änderungen mit Protokoll** (Aufgaben → Änderungen): NTP/Zeitzone, DNS und Benutzer (anlegen oder Passwort, SSH-Keys, sudo, Gruppen ändern) nachträglich für ausgewählte Hosts, eine Gruppe, ein Profil oder alle Hosts. Optional wird die Änderung auch im Soll-Zustand gespeichert. Jede Änderung hat eine Seite mit dem Ergebnis je Host und ein Protokoll (Anlass/Ticket, was geändert wurde, Status und Agent-Ausgabe je Host), das sich kopieren oder als Markdown-Datei herunterladen lässt. Passwörter erscheinen dort nie.
+**Änderungen mit Protokoll** (Aufgaben → Änderungen): NTP/Zeitzone, DNS und Benutzer (anlegen, bearbeiten – Passwort, SSH-Keys, Gruppen, sudo, Shell –, sperren oder löschen; aus dem Konten-Tab eines Hosts direkt je Benutzer) nachträglich für ausgewählte Hosts, eine Gruppe, ein Profil oder alle Hosts. Optional wird die Änderung auch im Soll-Zustand gespeichert. Jede Änderung hat eine Seite mit dem Ergebnis je Host und ein Protokoll (Anlass/Ticket, was geändert wurde, Status und Agent-Ausgabe je Host), das sich kopieren oder als Markdown-Datei herunterladen lässt. Passwörter erscheinen dort nie.
 
 ## Docker / Podman
 
@@ -232,6 +232,8 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `autoupdate_set` | automatische OS-Updates (unattended-upgrades / dnf-automatic) ein/aus | |
 | `agent_update` | Agent durch signierte neue Version ersetzen | |
 | `ssh_password` | SSH-Anmeldung mit Passwort für bestimmte Benutzer/alle erlauben oder sperren (mit `sshd -t`-Prüfung) | |
+| `user_edit` | Benutzer anlegen oder gezielt ändern: Passwort setzen/sperren, SSH-Keys hinzufügen/ersetzen/exklusiv oder per Fingerprint entfernen, Gruppen hinzufügen/entfernen/genau setzen, sudo, Shell | |
+| `user_remove` | Benutzer sperren (Passwort und SSH-Key-Login, umkehrbar) oder löschen (optional mit Home) – nie root/Systemkonten, nie den letzten Admin | |
 | `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
 | `verify` | Funktionsprüfung: Dienste, Ports, URLs (nur lesend) | |
 | `diagnose` | Status und Log zu einem Thema holen – feste, nur lesende Befehle (z. B. `timedatectl`, `journalctl -u …`) | |

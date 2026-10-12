@@ -42,12 +42,12 @@ def test_change_task_with_protocol(app, client, web):
     r = web.post("/changes", data={
         "title": "Interner Zeitserver + Admin", "note": "CHG-1: öffentliches NTP gesperrt", "target": "hosts",
         "host_ids": [a_id, b_id], "do_time": "1", "ntp_servers": "10.0.0.1", "timezone": "Europe/Berlin",
-        "do_dns": "1", "dns": "10.0.0.53", "search": "intern", "do_users": "1", "u0_name": "anna",
-        "u0_password": "geheim123", "u0_sudo": "1", "u0_sshpw": "1", "save_desired": "1"}, follow_redirects=False)
+        "do_dns": "1", "dns": "10.0.0.53", "search": "intern", "do_users": "1", "e0_name": "anna",
+        "e0_password": "geheim123", "e0_sudo": "1", "e0_sshpw": "on", "save_desired": "1"}, follow_redirects=False)
     assert r.status_code == 303, r.text
     cid = int(r.headers["location"].rsplit("/", 1)[1])
-    assert jobs_of(db, a_id) == ["time_set", "network_apply", "user_ensure", "ssh_password"]
-    assert jobs_of(db, b_id) == ["time_set", "user_ensure", "ssh_password"]           # DNS übersprungen
+    assert jobs_of(db, a_id) == ["time_set", "network_apply", "user_edit", "ssh_password"]
+    assert jobs_of(db, b_id) == ["time_set", "user_edit", "ssh_password"]           # DNS übersprungen
     plan = db.plan_for_host(a_id)["plan"]
     assert plan["ntp_servers"] == ["10.0.0.1"] and plan["network"]["dns"] == ["10.0.0.53"]
     assert [u["name"] for u in plan["users"]] == ["anna"]
@@ -55,7 +55,7 @@ def test_change_task_with_protocol(app, client, web):
 
     page = web.get(f"/changes/{cid}").text
     assert "Interner Zeitserver + Admin" in page and "übersprungen" in page and "CHG-1" in page
-    assert "Benutzer anna (sudo, Passwort gesetzt, SSH mit Passwort)" in page
+    assert "Benutzer anna anlegen/bearbeiten (Passwort neu gesetzt; sudo an; SSH mit Passwort an)" in page
     assert "läuft" in page
 
     # Agent arbeitet die Jobs von app01 ab
@@ -81,7 +81,7 @@ def test_change_by_profile_keeps_existing_ssh_password_users(app, client, web):
                              "net_mode": "direct", "ipv4_mode": "dhcp", "ipv6_mode": "auto",
                              "u0_name": "bob", "u0_password": "geheim123", "u0_sshpw": "1"})
     r = web.post("/changes", data={"target": "profile", "profile": "ubuntu-24.04", "do_users": "1",
-                                   "u0_name": "anna", "u0_password": "geheim123", "u0_sshpw": "1"},
+                                   "e0_name": "anna", "e0_password": "geheim123", "e0_sshpw": "on"},
                  follow_redirects=False)
     assert r.status_code == 303, r.text
     job = db.query("SELECT params_json FROM jobs WHERE host_id = ? AND type = 'ssh_password'", (a_id,))[-1]

@@ -13,6 +13,9 @@ from . import hostplan
 from .db import JOB_TYPES, Database, now
 
 ACTIONS = {"time": "Zeit/NTP", "dns": "DNS", "users": "Benutzer"}
+KEY_MODES = {"add": "hinzufügen", "replace": "von syschecker verwaltete Keys ersetzen",
+             "exclusive": "nur diese Keys (alle anderen entfernen)"}
+GROUP_MODES = {"add": "hinzufügen", "remove": "entfernen", "exact": "genau diese (andere entfernen)"}
 JOB_STATES = {"pending": "wartet", "running": "läuft", "success": "erledigt", "failed": "fehlgeschlagen",
               "cancelled": "abgebrochen"}
 
@@ -34,7 +37,7 @@ def parse_actions(form, users: list[dict]) -> dict:
     if form.get("do_users"):
         if not users:
             raise hostplan.PlanError("Benutzer: mindestens einen Benutzer eintragen")
-        actions["users"] = [hostplan.normalize_user(u) for u in users]
+        actions["users"] = [hostplan.normalize_user_op(u) for u in users]
         names = [u["name"] for u in actions["users"]]
         if len(names) != len(set(names)):
             raise hostplan.PlanError("Benutzernamen müssen eindeutig sein")
@@ -93,23 +96,38 @@ def start(db: Database, title: str, note: str, actions: dict, hosts: list[dict],
             row = db.plan_for_host(host["id"])
             plan = row["plan"] if row else None
         if "users" in actions:
-            for u in actions["users"]:
-                item("users", db.create_job(host["id"], "user_ensure", u, created_by=user, immediate=True),
-                     f"Benutzer {u['name']}")
-            pw_users = [u["name"] for u in actions["users"] if u.get("ssh_password")]
-            if pw_users:
-                # bisher freigeschaltete Benutzer aus dem Soll-Zustand behalten (der Job ersetzt die Liste)
-                keep = hostplan.ssh_password_users(db.get_profile(host.get("profile") or ""), plan)
-                users = list(dict.fromkeys(keep + pw_users))
-                item("users", db.create_job(host["id"], "ssh_password", {"mode": "users", "users": users},
-                                            created_by=user, immediate=True),
-                     "SSH mit Passwort für " + ", ".join(users))
+            profile_names = {u["name"] for u in hostplan.profile_users(db.get_profile(host.get("profile") or ""))}
+            for op in actions["users"]:
+                text = f"Benutzer {op['name']}: {hostplan.USER_ACTIONS[op['action']]}"
+                if op["action"] != "edit" and op["name"] in profile_names:
+                    text += " – steht im Profil, der Soll/Ist-Vergleich meldet ihn dort weiter als fehlend"
+                item("users", db.create_job(host["id"], op["job"], op["params"], created_by=user, immediate=True), text)
+            changes_pw = {op["name"]: op.get("ssh_password") for op in actions["users"]
+                          if op.get("ssh_password") is not None or op["action"] != "edit"}
+            if changes_pw:
+                last = db.one("SELECT params_json FROM jobs WHERE host_id = ? AND type = 'ssh_password' "
+                              "AND status != 'cancelled' ORDER BY id DESC LIMIT 1", (host["id"],))
+                last = json.loads(last["params_json"]) if last else None
+                if last and last.get("mode") == "all":
+                    item("users", None, "SSH mit Passwort ist auf diesem Host für alle Benutzer freigegeben – "
+                                        "Einzelfreigaben unverändert (Konten-Tab)")
+                else:
+                    base = (last or {}).get("users") or \
+                        hostplan.ssh_password_users(db.get_profile(host.get("profile") or ""), plan)
+                    users = [n for n in base if changes_pw.get(n, True)]
+                    users += [n for n, on in changes_pw.items() if on and n not in users]
+                    if users != base:
+                        job = db.create_job(host["id"], "ssh_password",
+                                            {"mode": "users", "users": users} if users else {"mode": "off"},
+                                            created_by=user, immediate=True)
+                        item("users", job, "SSH mit Passwort: " + (", ".join(users) or "für niemanden"))
             if actions["save_desired"] and plan is not None:
-                merged = {u["name"]: u for u in plan.get("users") or []}
-                merged.update({u["name"]: u for u in actions["users"]})
-                plan["users"] = list(merged.values())
+                plan_users = list(plan.get("users") or [])
+                for op in actions["users"]:
+                    plan_users = hostplan.apply_user_op_to_plan(plan_users, op)
+                plan["users"] = plan_users
                 plan_changed = True
-                item("users", None, "Benutzer im Soll-Zustand gespeichert")
+                item("users", None, "Benutzer im Soll-Zustand angepasst")
         if plan_changed:
             db.save_plan(plan, user, row["id"])
         if actions["save_desired"] and plan is None and ("time" in actions or "users" in actions):
@@ -118,12 +136,18 @@ def start(db: Database, title: str, note: str, actions: dict, hosts: list[dict],
 
 
 def _public(actions: dict) -> dict:
-    """Für Anzeige/Protokoll: ohne Passwort-Hashes."""
+    """Für Anzeige/Protokoll: ohne Passwort-Hashes und ohne komplette Keys."""
     out = {k: v for k, v in actions.items() if k != "users"}
     if "users" in actions:
-        out["users"] = [{"name": u["name"], "sudo": u["sudo"], "groups": u["groups"], "shell": u["shell"],
-                         "ssh_keys": len(u["ssh_keys"]), "password": bool(u["password_hash"]),
-                         "ssh_password": u.get("ssh_password", False)} for u in actions["users"]]
+        out["users"] = []
+        for op in actions["users"]:
+            p = op["params"]
+            entry = {"name": op["name"], "action": op["action"]}
+            if op["action"] == "edit":
+                entry.update(password=p["password_mode"], keys=len(p["ssh_keys"]), keys_mode=p["keys_mode"],
+                             keys_remove=p["keys_remove"], groups=p["groups"], groups_mode=p["groups_mode"],
+                             sudo=p["sudo"], shell=p["shell"], ssh_password=op.get("ssh_password"))
+            out["users"].append(entry)
     return out
 
 
@@ -179,11 +203,27 @@ def describe(actions: dict) -> list[str]:
         lines.append("DNS: " + (", ".join(d.get("dns") or []) or "vom DHCP")
                      + (f", Suchdomänen {', '.join(d['search'])}" if d.get("search") else ""))
     for u in actions.get("users") or []:
-        extras = [x for x in ("sudo" if u.get("sudo") else "", f"{u['ssh_keys']} SSH-Key(s)" if u.get("ssh_keys")
-                              else "", "Passwort gesetzt" if u.get("password") else "",
-                              "SSH mit Passwort" if u.get("ssh_password") else "",
-                              ("Gruppen " + ", ".join(u["groups"])) if u.get("groups") else "") if x]
-        lines.append(f"Benutzer {u['name']}" + (f" ({', '.join(extras)})" if extras else ""))
+        if u.get("action", "edit") != "edit":
+            lines.append(f"Benutzer {u['name']}: {hostplan.USER_ACTIONS[u['action']]}")
+            continue
+        extras = []
+        if u.get("password") == "set":
+            extras.append("Passwort neu gesetzt")
+        elif u.get("password") == "lock":
+            extras.append("Passwort gesperrt")
+        if u.get("keys") or u.get("keys_mode", "add") != "add":
+            extras.append(f"{u.get('keys', 0)} SSH-Key(s) – {KEY_MODES[u.get('keys_mode', 'add')]}")
+        if u.get("keys_remove"):
+            extras.append(f"{len(u['keys_remove'])} Key(s) entfernen")
+        if u.get("groups") or u.get("groups_mode") == "exact":
+            extras.append(f"Gruppen {GROUP_MODES[u.get('groups_mode', 'add')]}: {', '.join(u.get('groups') or []) or '–'}")
+        if u.get("sudo") is not None:
+            extras.append("sudo an" if u["sudo"] else "sudo aus")
+        if u.get("shell"):
+            extras.append(f"Shell {u['shell']}")
+        if u.get("ssh_password") is not None:
+            extras.append("SSH mit Passwort " + ("an" if u["ssh_password"] else "aus"))
+        lines.append(f"Benutzer {u['name']} anlegen/bearbeiten" + (f" ({'; '.join(extras)})" if extras else ""))
     if actions.get("save_desired"):
         lines.append("Zusätzlich im Soll-Zustand der Hosts gespeichert")
     return lines

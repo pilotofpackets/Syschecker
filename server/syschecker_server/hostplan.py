@@ -178,6 +178,115 @@ def normalize_user(u: dict) -> dict:
             "groups": groups, "shell": shell, "ssh_password": bool(u.get("ssh_password")) and bool(pw_hash)}
 
 
+USER_ACTIONS = {"edit": "anlegen oder bearbeiten", "lock": "sperren", "delete": "löschen (Home bleibt)",
+                "delete_home": "löschen inkl. Home-Verzeichnis"}
+FP_RE = re.compile(r"^SHA256:[A-Za-z0-9+/]{43}$")
+
+
+def normalize_user_op(u: dict) -> dict:
+    """Benutzer-Aktion aus einer Änderung -> {name, action, job, params, ssh_password}.
+    Bei „bearbeiten“ wird nur geändert, was angegeben ist (leeres Passwort = unverändert usw.)."""
+    name = (u.get("name") or "").strip()
+    if not USERNAME_RE.match(name):
+        raise PlanError(f"Ungültiger Benutzername: {name!r}")
+    if name in RESERVED_USERS:
+        raise PlanError(f"{name} ist ein Systemkonto und kann nicht verwaltet werden")
+    action = u.get("action") or "edit"
+    if action not in USER_ACTIONS:
+        raise PlanError("Unbekannte Benutzer-Aktion")
+    if action == "lock":
+        return {"name": name, "action": action, "job": "user_remove", "params": {"name": name, "mode": "lock"}}
+    if action in ("delete", "delete_home"):
+        return {"name": name, "action": action, "job": "user_remove",
+                "params": {"name": name, "mode": "delete", "remove_home": action == "delete_home"}}
+    p: dict = {"name": name}
+    if u.get("password"):
+        if len(u["password"]) < 8:
+            raise PlanError(f"Passwort für {name} ist zu kurz (min. 8 Zeichen)")
+        p.update(password_mode="set", password_hash=sha512_crypt(u["password"]))
+    elif u.get("password_hash"):
+        if not is_crypt_hash(u["password_hash"]):
+            raise PlanError(f"Passwort-Hash für {name} hat ein unbekanntes Format")
+        p.update(password_mode="set", password_hash=u["password_hash"])
+    else:
+        p["password_mode"] = "lock" if u.get("lock_password") or u.get("password_mode") == "lock" else "keep"
+    keys = _lines(u.get("ssh_keys")) if not isinstance(u.get("ssh_keys"), list) else \
+        [k.strip() for k in u.get("ssh_keys") or [] if k.strip()]
+    for k in keys:
+        if not SSH_KEY_RE.fullmatch(k):
+            raise PlanError(f"Ungültiger SSH-Key für {name}: {k[:40]}…")
+    p["ssh_keys"] = keys
+    p["keys_mode"] = u.get("keys_mode") or "add"
+    if p["keys_mode"] not in ("add", "replace", "exclusive"):
+        raise PlanError("Ungültiger Modus für SSH-Keys")
+    remove = []
+    for k in _lines(u.get("keys_remove")) if not isinstance(u.get("keys_remove"), list) else u["keys_remove"]:
+        fp = k if FP_RE.match(k) else ssh_fingerprint(k)       # Fingerprint oder kompletter Key
+        if not fp:
+            raise PlanError(f"Zu entfernender Key nicht erkannt: {k[:40]}")
+        remove.append(fp)
+    p["keys_remove"] = remove
+    groups = [g for g in _lines(u.get("groups")) if g]
+    bad = [g for g in groups if not GROUP_RE.match(g)]
+    if bad:
+        raise PlanError(f"Ungültiger Gruppenname: {bad[0]}")
+    p["groups"] = groups
+    p["groups_mode"] = u.get("groups_mode") or "add"
+    if p["groups_mode"] not in ("add", "remove", "exact"):
+        raise PlanError("Ungültiger Modus für Gruppen")
+    sudo = u.get("sudo")
+    p["sudo"] = True if sudo in (True, "1", "on", "yes") else False if sudo in (False, "0", "off", "no") else None
+    shell = (u.get("shell") or "").strip()
+    if shell and shell not in SHELLS:
+        raise PlanError(f"Shell {shell} ist nicht erlaubt")
+    p["shell"] = shell or None
+    sshpw = u.get("ssh_password")
+    sshpw = True if sshpw in (True, "on", "1") else False if sshpw in (False, "off", "0") else None
+    if sshpw and p["password_mode"] == "lock":
+        raise PlanError(f"{name}: SSH mit Passwort geht nicht mit gesperrtem Passwort")
+    return {"name": name, "action": "edit", "job": "user_edit", "params": p, "ssh_password": sshpw}
+
+
+def apply_user_op_to_plan(users: list[dict], op: dict) -> list[dict]:
+    """Soll-Zustand (Benutzerliste eines Bauplans) an eine Benutzer-Aktion anpassen."""
+    by_name = {u["name"]: dict(u) for u in users}
+    name = op["name"]
+    if op["action"] != "edit":
+        by_name.pop(name, None)
+        return list(by_name.values())
+    p = op["params"]
+    u = by_name.get(name) or {"name": name, "password_hash": "", "ssh_keys": [], "sudo": False, "groups": [],
+                              "shell": "/bin/bash", "ssh_password": False}
+    if p["password_mode"] == "set":
+        u["password_hash"] = p["password_hash"]
+    elif p["password_mode"] == "lock":
+        u["password_hash"] = ""
+    keys = list(u.get("ssh_keys") or [])
+    if p["keys_mode"] in ("replace", "exclusive"):
+        keys = list(p["ssh_keys"])
+    else:
+        keys += [k for k in p["ssh_keys"] if ssh_fingerprint(k) not in {ssh_fingerprint(x) for x in keys}]
+    u["ssh_keys"] = [k for k in keys if ssh_fingerprint(k) not in set(p["keys_remove"])]
+    groups = list(u.get("groups") or [])
+    if p["groups_mode"] == "exact":
+        groups = list(p["groups"])
+    elif p["groups_mode"] == "remove":
+        groups = [g for g in groups if g not in p["groups"]]
+    else:
+        groups += [g for g in p["groups"] if g not in groups]
+    u["groups"] = groups
+    if p["sudo"] is not None:
+        u["sudo"] = p["sudo"]
+    if p["shell"]:
+        u["shell"] = p["shell"]
+    if op.get("ssh_password") is not None:
+        u["ssh_password"] = op["ssh_password"]
+    u["ssh_password"] = bool(u.get("ssh_password")) and bool(u["password_hash"])
+    if u["password_hash"] or u["ssh_keys"]:            # ohne Zugang wäre der Soll-Eintrag nicht anlegbar
+        by_name[name] = u
+    return list(by_name.values())
+
+
 def normalize_packages(value) -> list[str]:
     pkgs = []
     for p in _lines(value) if not isinstance(value, list) else value:

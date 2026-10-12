@@ -679,6 +679,8 @@ JOB_TYPES = {
     "compose_update": "Compose-Projekt aktualisieren (pull + up)",
     "image_prune": "Ungenutzte Images entfernen",
     "user_ensure": "Benutzer anlegen/aktualisieren",
+    "user_edit": "Benutzer anlegen/bearbeiten",
+    "user_remove": "Benutzer sperren/löschen",
     "network_apply": "Netzwerk anwenden (mit Rückabwicklung)",
     "agent_update": "Agent aktualisieren (signiert)",
     "cron_set": "Cronjob ändern",

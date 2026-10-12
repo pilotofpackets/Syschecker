@@ -49,9 +49,9 @@
   {% set login_users = accounts|rejectattr('system')|selectattr('login')|list %}
   {% if can('operator') %}
   <div class="panel">
-    <div class="toolbar" style="margin:0"><h2 style="margin:0">Benutzer anlegen oder ändern</h2>
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Benutzer anlegen, bearbeiten, löschen</h2>
       <a class="btn" href="/changes/new?host_id={{ host.id }}">Neue Änderung …</a></div>
-    <p class="muted" style="margin-bottom:0">Neue Benutzer (oder Passwort, SSH-Keys, sudo, Gruppen ändern) – als Änderung mit Protokoll, auf Wunsch auch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.</p>
+    <p class="muted" style="margin-bottom:0">Neuen Benutzer anlegen über „Neue Änderung …“; vorhandene Benutzer unten in der Liste bearbeiten (Passwort, SSH-Keys, Gruppen, sudo, Shell), sperren oder löschen. Läuft als Änderung mit Protokoll – auf Wunsch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.</p>
   </div>
   <div class="panel">
     <h2 style="margin-top:0">SSH-Anmeldung mit Passwort</h2>
@@ -75,7 +75,7 @@
     <div class="toolbar"><strong>Alle Benutzerkonten ({{ accounts|length }})</strong>
       <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" onchange="document.querySelectorAll('#acc tr.sys').forEach(function(r){r.style.display=this.checked?'':'none'}.bind(this))"> Systemkonten anzeigen</label></div>
     <table id="acc">
-      <tr><th>Konto</th><th class="num">UID</th><th>Gruppen</th><th>Shell</th><th>Passwort</th><th>Admin</th><th>SSH-Keys</th></tr>
+      <tr><th>Konto</th><th class="num">UID</th><th>Gruppen</th><th>Shell</th><th>Passwort</th><th>Admin</th><th>SSH-Keys</th>{% if can('operator') %}<th></th>{% endif %}</tr>
       {% for u in accounts %}
       <tr class="{{ 'sys' if u.system }}" style="{{ 'display:none' if u.system and not u.key_count and u.password != 'empty' }}">
         <td><a href="/accounts?q={{ u.name|urlq }}&filter=all"><strong>{{ u.name }}</strong></a> {% if u.system %}<span class="badge">System</span>{% endif %}
@@ -86,6 +86,10 @@
         <td><span class="badge {{ 'crit' if u.password == 'empty' else 'ok' if u.password == 'locked' else '' }}">{{ {'set': 'gesetzt', 'locked': 'gesperrt', 'empty': 'LEER', 'unknown': '?'}.get(u.password, u.password) }}</span></td>
         <td>{% if u.admin %}<span class="badge crit">Admin</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{% for k in u['keys'] %}<div class="mono" title="{{ k.fingerprint }}">{{ k.type }} {{ k.fingerprint[7:23] }}… <span class="muted">{{ k.comment }}</span></div>{% else %}<span class="muted">–</span>{% endfor %}</td>
+        {% if can('operator') %}<td style="white-space:nowrap">{% if not u.system and u.name != 'root' %}
+          <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=edit">bearbeiten</a>
+          <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=lock">sperren</a>
+          <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=delete">löschen</a>{% endif %}</td>{% endif %}
       </tr>
       {% else %}<tr><td colspan="7" class="muted">Keine Konten gemeldet (Agent ab 0.3.0).</td></tr>{% endfor %}
     </table>
