@@ -7,7 +7,7 @@
     <label>Konto<input name="q" value="{{ q }}" placeholder="z. B. admin"></label>
     <label>Anzeigen
       <select name="filter">
-        {% for v, l in [('login', 'mit Login-Shell'), ('human', 'Personen (UID ≥ 1000, root)'), ('admin', 'mit Admin-Rechten'), ('keys', 'mit SSH-Keys'), ('risky', 'auffällig (leeres Passwort, Key bei Systemkonto)'), ('all', 'ALLE Konten inkl. System')] %}
+        {% for v, l in [('login', 'mit Login-Shell'), ('human', 'Personen (UID ≥ 1000, ohne root)'), ('admin', 'mit Admin-Rechten'), ('keys', 'mit SSH-Keys'), ('risky', 'auffällig (leeres Passwort, Key bei Systemkonto)'), ('all', 'ALLE Konten inkl. System')] %}
         <option value="{{ v }}" {{ 'selected' if filter == v }}>{{ l }}</option>{% endfor %}
       </select></label>
     <button type="submit">Anzeigen</button>

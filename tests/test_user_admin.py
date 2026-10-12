@@ -156,3 +156,16 @@ def test_validate_job_user_edit(params, ok):
     else:
         with pytest.raises(ValueError):
             validate_job("user_edit", params)
+
+
+def test_people_filter_without_root(app, client, web):
+    creds = enroll(client, "web09")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("web09")
+    rep["users"] = [{"name": "root", "uid": 0, "shell": "/bin/bash", "password": "locked", "login": True},
+                    {"name": "anna", "uid": 1000, "shell": "/bin/bash", "password": "set", "login": True}]
+    a.post("/api/v1/agent/report", json=rep)
+    page = web.get("/accounts?filter=human").text
+    assert "<strong>anna</strong>" in page and "<strong>root</strong>" not in page
+    assert "<strong>root</strong>" in web.get("/accounts?filter=login").text

@@ -171,7 +171,7 @@ def accounts(request: Request, filter: str = "login", q: str = "", user: str = D
     elif filter == "admin":
         sql += "AND u.admin = 1 "
     elif filter == "human":
-        sql += "AND u.system = 0 "
+        sql += "AND u.system = 0 AND u.uid != 0 "
     elif filter == "keys":
         sql += "AND u.key_count > 0 "
     elif filter == "risky":
@@ -396,7 +396,7 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
         "reboot": sum(1 for h in hosts if h["reboot_required"]),
         "below_min": one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits"),
         "fw_missing": sum(1 for h in hosts if h["fw_type"] is not None and not h["fw_active"]),
-        "accounts": one("SELECT COUNT(DISTINCT name) AS n FROM host_users WHERE system = 0"),
+        "accounts": one("SELECT COUNT(DISTINCT name) AS n FROM host_users WHERE system = 0 AND uid != 0"),
         "admins": one("SELECT COUNT(*) AS n FROM host_users WHERE admin = 1"),
         "subnets": one("SELECT COUNT(DISTINCT network) AS n FROM ip_addresses WHERE virtual = 0 AND scope = 'global'"),
         "ips": one("SELECT COUNT(*) AS n FROM ip_addresses WHERE virtual = 0 AND scope = 'global'"),
