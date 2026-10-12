@@ -155,8 +155,20 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
 def vms_sync(user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     result = vms.sync_all(db, details=True)
     db.audit(user, "vms.sync", str(result)[:200])
-    return redirect("/vms", msg="Abgleich: " + ", ".join(f"{k}: {v}" for k, v in result.items()) if result
-                    else "Keine Proxmox-Umgebung eingerichtet")
+    if not result:
+        return redirect("/vms", msg="Keine Proxmox-Umgebung eingerichtet")
+    parts = []
+    for c in proxmox.list_clusters(db):
+        if c["name"] not in result:
+            continue
+        if isinstance(result[c["name"]], str):                    # Fehlermeldung
+            parts.append(f"{c['name']}: {result[c['name']]}")
+            continue
+        n = db.one("SELECT SUM(template = 0) AS vms, SUM(template = 1) AS tpl FROM proxmox_vms WHERE cluster_id = ?",
+                   (c["id"],))
+        vms_n, tpl_n = n["vms"] or 0, n["tpl"] or 0
+        parts.append(f"{c['name']}: {vms_n} VM(s)" + (f" und {tpl_n} Template(s)" if tpl_n else ""))
+    return redirect("/vms", msg="Abgleich fertig – " + ", ".join(parts))
 
 
 @router.post("/vms/{cluster_id}/{vmid}/action")
