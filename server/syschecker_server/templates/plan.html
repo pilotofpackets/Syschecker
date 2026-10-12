@@ -1,10 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Bauplan {{ plan.hostname }}{% endblock %}
 {% block content %}
-{% if busy %}<meta http-equiv="refresh" content="5">{% endif %}
 {% set net = plan.network %}{% set px = plan.proxmox or {} %}
 <div class="toolbar">
-  <h1 style="margin:0">{{ plan.hostname }} <span style="font-size:14px;font-weight:400">{{ METHODS.get(plan.method, plan.method) }} · {{ plan_status(row.status) }}{% if plan.managed == false %} · <span class="badge">ohne Agent</span>{% endif %}</span></h1>
+  <h1 style="margin:0">{{ plan.hostname }} <span style="font-size:14px;font-weight:400">{{ METHODS.get(plan.method, plan.method) }} · <span id="planstatus">{{ plan_status(row.status) }}</span>{% if plan.managed == false %} · <span class="badge">ohne Agent</span>{% endif %}</span></h1>
   <div>{% if can('operator') %}
     <a class="btn secondary" href="/plans/{{ row.id }}/edit">Bearbeiten</a>
     {% if plan.method == 'proxmox' and row.status in ('fehlgeschlagen', 'geplant') %}
@@ -95,7 +94,29 @@ sudo systemctl status syschecker-agent --no-pager      # läuft der Agent?</pre>
 {% endif %}
 <div class="panel">
   <h2 style="margin-top:0">Protokoll</h2>
-  <pre style="max-height:320px;overflow:auto">{{ row.log or 'noch keine Einträge' }}</pre>
-  <p class="muted">Angelegt {{ row.created_at|dt }} von {{ row.created_by }} · geändert {{ row.updated_at|ago }}{% if busy %} · Seite aktualisiert sich automatisch{% endif %}</p>
+  <pre id="planlog" style="max-height:320px;overflow:auto">{{ row.log or 'noch keine Einträge' }}</pre>
+  <p class="muted">Angelegt {{ row.created_at|dt }} von {{ row.created_by }} · geändert {{ row.updated_at|ago }} · <span id="planlive">Protokoll wird live aktualisiert</span></p>
 </div>
+<script>
+// Live-Anzeige: Protokoll und Status alle 3 s holen; ändert sich der Status, Seite einmal neu laden (andere Knöpfe)
+(function () {
+  var status = {{ row.status|tojson }}, host = {{ (row.host_id or '')|tojson }}, idle = 0;
+  var pre = document.getElementById("planlog"), live = document.getElementById("planlive");
+  pre.scrollTop = pre.scrollHeight;
+  var timer = setInterval(function () {
+    fetch("/plans/{{ row.id }}/live", {credentials: "same-origin"}).then(function (r) { return r.json(); }).then(function (d) {
+      if (pre.textContent !== d.log) {
+        var atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+        pre.textContent = d.log; idle = 0;
+        if (atEnd) pre.scrollTop = pre.scrollHeight;
+      } else { idle++; }
+      if (d.status !== status || (d.host_id || '') !== host) { location.reload(); return; }
+      // fertige Zustände: nach ~2 min ohne Änderung aufhören (spart Anfragen)
+      if (["verbunden", "fertig", "fehlgeschlagen"].indexOf(d.status) >= 0 && idle > 40) {
+        clearInterval(timer); live.textContent = "Live-Aktualisierung pausiert – Seite neu laden für den neuesten Stand";
+      }
+    }).catch(function () {});
+  }, 3000);
+})();
+</script>
 {% endblock %}

@@ -194,6 +194,16 @@ def _start(request: Request, db: Database, plan_id: int, plan: dict, user: str):
                     msg="Bauplan gespeichert")
 
 
+@router.get("/plans/{plan_id}/live")
+def plan_live(plan_id: int, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    """Status und Protokoll für die Live-Anzeige auf der Bauplan-Seite (ohne Neuladen)."""
+    row = db.get_plan(plan_id)
+    if not row:
+        raise HTTPException(status_code=404)
+    return {"status": row["status"], "status_html": str(plan_status(row["status"])),
+            "log": row["log"] or "noch keine Einträge", "host_id": row["host_id"]}
+
+
 @router.get("/plans/{plan_id}", response_class=HTMLResponse)
 def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
     row = db.get_plan(plan_id)
@@ -208,7 +218,6 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
                   base=base_url(request), prov=prov_url(request),
                   token=(row["enroll_token"] if can_operate else "<TOKEN>") or "<verbraucht>",
                   global_token=_visible_token(request, db.get_setting("enroll_token")),
-                  busy=row["status"] in ("wird erstellt", "geplant") and plan["method"] == "proxmox",
                   safety=safety.config(db))
 
 

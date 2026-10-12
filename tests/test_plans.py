@@ -544,3 +544,12 @@ def test_pxe_uses_plan_token_when_global_enrollment_is_disabled(web, client, app
     assert db.get_machine(mac)["reinstall"]
     assert client.get(f"/provision/{token}/kickstart/rocky-9/{mac}").status_code == 403
     assert row["enroll_token"] in client.get(f"/provision/enroll-123/ipxe?mac={mac}").text
+
+
+def test_plan_log_is_live(web, client):
+    pid = create_plan(web)
+    page = web.get(f"/plans/{pid}").text
+    assert 'id="planlog"' in page and f"/plans/{pid}/live" in page and 'http-equiv="refresh"' not in page
+    d = web.get(f"/plans/{pid}/live").json()
+    assert d["status"] and "badge" in d["status_html"] and d["log"]
+    assert client.get(f"/plans/{pid}/live", follow_redirects=False).status_code in (303, 401)   # nur angemeldet
