@@ -8,6 +8,12 @@ from syschecker_server import mfa, notify
 RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # "12345678901234567890"
 
 
+def recovery_codes(html: str) -> list[str]:
+    """Wiederherstellungscodes nur aus dem angezeigten Codes-Block (nicht aus Skripten der Seite)."""
+    block = html.split("Wiederherstellungscodes", 1)[-1].split("<pre>", 1)[-1].split("</pre>", 1)[0]
+    return re.findall(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", block)
+
+
 def test_totp_rfc6238_vectors():
     # RFC 6238, Anhang B (SHA1), letzte 6 Stellen
     for t, code in ((59, "287082"), (1111111109, "081804"), (1111111111, "050471"), (1234567890, "005924"),
@@ -31,7 +37,7 @@ def setup_totp(web):
     secret = re.search(r"<code>([A-Z2-7]{32})</code>", page).group(1)
     assert "<svg" in page                                   # QR-Code
     r = web.post("/account/2fa/totp/confirm", data={"code": mfa.totp_at(secret, int(time.time() // 30))})
-    codes = re.findall(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", r.text)
+    codes = recovery_codes(r.text)
     assert len(codes) == 10
     return secret, codes
 
