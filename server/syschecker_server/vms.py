@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import threading
+from urllib.parse import quote
 
 from . import proxmox
 from .db import Database, now
@@ -261,6 +262,32 @@ def delete(db: Database, cluster_id: int, vmid: int, client=None, wait: bool = T
     db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster_id, vmid))
     if vm.get("plan_id"):
         db.plan_log(vm["plan_id"], f"VM {vmid} in Proxmox gelöscht", "gelöscht")
+
+
+def add_nic(db: Database, vm: dict, nic: dict, client=None) -> str:
+    """Zusätzliche Netzwerkkarte an eine bestehende VM hängen (Hotplug). Liefert den Proxmox-Namen (net1 …)."""
+    cluster = proxmox.get_cluster(db, vm["cluster_id"])
+    client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    path = f"/nodes/{quote(vm['node'])}/qemu/{vm['vmid']}/config"
+    cfg = client.request("GET", path) or {}
+    free = next((f"net{i}" for i in range(1, 8) if f"net{i}" not in cfg), None)
+    if not free:
+        raise proxmox.ProxmoxError("Keine freie Netzwerkkarte mehr (net1–net7 belegt)")
+    client.request("POST", path, {free: proxmox.nic_device(nic, cluster.get("bridge") or "vmbr0")})
+    return free
+
+
+def remove_nic(db: Database, vm: dict, mac: str, client=None) -> str:
+    """Netzwerkkarte mit dieser MAC von der VM entfernen (nie net0)."""
+    cluster = proxmox.get_cluster(db, vm["cluster_id"])
+    client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    path = f"/nodes/{quote(vm['node'])}/qemu/{vm['vmid']}/config"
+    cfg = client.request("GET", path) or {}
+    name = next((k for k, v in cfg.items() if re.match(r"^net[1-9]\d*$", k) and mac.lower() in str(v).lower()), None)
+    if not name:
+        raise proxmox.ProxmoxError(f"Keine zusätzliche Netzwerkkarte mit MAC {mac} an der VM")
+    client.request("POST", path, {"delete": name})
+    return name
 
 
 def rebuild(db: Database, vm: dict | None, plan_id: int, host_id: str | None, who: str, backup: bool) -> bool:

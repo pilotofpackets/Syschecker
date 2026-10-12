@@ -236,6 +236,9 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `ssh_password` | SSH-Anmeldung mit Passwort für bestimmte Benutzer/alle erlauben oder sperren (mit `sshd -t`-Prüfung) | |
 | `user_edit` | Benutzer anlegen oder gezielt ändern: Passwort setzen/sperren, SSH-Keys hinzufügen/ersetzen/exklusiv oder per Fingerprint entfernen, Gruppen hinzufügen/entfernen/genau setzen, sudo, Shell | |
 | `user_remove` | Benutzer sperren (Passwort und SSH-Key-Login, umkehrbar) oder löschen (optional mit Home) – nie root/Systemkonten, nie den letzten Admin | |
+| `nic_apply` / `nic_remove` | zusätzliche Netzwerkkarte einrichten (eigene Datei, Rückabwicklung) bzw. entfernen | |
+| `firewall_enable` | ufw/firewalld einschalten; SSH-Ports und bisher erreichbare Ports bleiben offen | |
+| `root_set` | root-Passwort setzen/sperren, SSH-Anmeldung als root (aus / nur Schlüssel / Passwort) | |
 | `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
 | `verify` | Funktionsprüfung: Dienste, Ports, URLs (nur lesend) | |
 | `diagnose` | Status und Log zu einem Thema holen – feste, nur lesende Befehle (z. B. `timedatectl`, `journalctl -u …`) | |
@@ -272,6 +275,12 @@ Prometheus-Scrape-Config:
   authorization: { credentials: "<API-Token>" }
   static_configs: [{ targets: ["syschecker.example.lan"] }]
 ```
+
+## Mehrere Netzwerkkarten
+
+Im Bauplan unter **Weitere Netzwerkkarten** (bis zu 7): je Karte Bridge und VLAN (Proxmox), Name im System, IPv4 (DHCP/statisch, Gateway meist leer lassen) und IPv6. Proxmox-VMs bekommen sie als `net1`, `net2` … mit eigener MAC und cloud-init-Einstellung (`ipconfig1` …); bei PXE/USB richtet der Agent sie nach der Installation ein. **Nachträglich** auf der Host-Übersicht: „Netzwerkkarte hinzufügen“ hängt sie an die laufende Proxmox-VM (Hotplug) und der Agent richtet sie ein – in einer eigenen Datei, die Hauptkarte bleibt unberührt; ist der Server danach nicht erreichbar, wird die Änderung zurückgenommen. „entfernen“ nimmt Konfiguration und VM-Karte wieder weg.
+
+**CPU-Typ** (Bauplan, Proxmox): Standard `x86-64-v2-AES` – mit AES-Befehlen (schnelles SSH/TLS) und weiter zwischen Nodes migrierbar; `host` reicht alle Befehle der echten CPU durch (schnellste Variante, aber keine Live-Migration zwischen Nodes mit unterschiedlichen CPUs).
 
 ## Server-Adresse, DNS und Umzug
 

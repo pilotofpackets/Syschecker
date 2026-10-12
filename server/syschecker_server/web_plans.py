@@ -27,7 +27,8 @@ def plan_status(status: str) -> Markup:
     return Markup('<span class="badge {}">{}</span>').format(_STATUS_CLASS.get(status, ""), status)
 
 
-templates.env.globals.update(METHODS=METHODS, plan_status=plan_status, ROOT_SSH=hostplan.ROOT_SSH)
+templates.env.globals.update(METHODS=METHODS, plan_status=plan_status, ROOT_SSH=hostplan.ROOT_SSH,
+                             CPU_TYPES=hostplan.CPU_TYPES)
 
 
 # --------------------------------------------------------------------------
@@ -50,6 +51,16 @@ def users_from_form(form) -> list[dict]:
     return users
 
 
+def nics_from_form(form) -> list[dict]:
+    idx = sorted({int(m.group(1)) for k in form.keys() if (m := re.match(r"^n(\d+)_ipv4_mode$", k))})
+    return [{"bridge": form.get(f"n{i}_bridge") or "", "vlan": form.get(f"n{i}_vlan") or None,
+             "interface": form.get(f"n{i}_iface") or "", "mac": form.get(f"n{i}_mac") or "",
+             "ipv4": {"mode": form.get(f"n{i}_ipv4_mode"), "address": form.get(f"n{i}_ipv4_address") or "",
+                      "gateway": form.get(f"n{i}_ipv4_gateway") or ""},
+             "ipv6": {"mode": form.get(f"n{i}_ipv6_mode") or "off", "address": form.get(f"n{i}_ipv6_address") or ""}}
+            for i in idx]
+
+
 def plan_from_form(form) -> dict:
     return {
         "hostname": form.get("hostname"), "profile": form.get("profile"), "method": form.get("method"),
@@ -64,6 +75,7 @@ def plan_from_form(form) -> dict:
             "dns": form.get("dns"), "search": form.get("search"),
         },
         "users": users_from_form(form),
+        "extra_nics": nics_from_form(form),
         "packages": form.get("packages") or "",
         "ntp_servers": form.get("ntp_servers") or "",
         "root": {"ssh": form.get("root_ssh") or "", "password": form.get("root_password") or None,
@@ -72,7 +84,8 @@ def plan_from_form(form) -> dict:
         "proxmox": {"node": form.get("px_node"), "template": form.get("px_template") or 0,
                     "cores": form.get("px_cores") or 2, "memory": form.get("px_memory") or 2048,
                     "disk": form.get("px_disk") or "20G", "bridge": form.get("px_bridge") or "",
-                    "storage": form.get("px_storage") or "", "cluster": form.get("px_cluster") or None},
+                    "storage": form.get("px_storage") or "", "cluster": form.get("px_cluster") or None,
+                    "cpu": form.get("px_cpu", "x86-64-v2-AES")},
     }
 
 
@@ -178,6 +191,7 @@ def _rehydrate(raw: dict) -> dict:
     raw["packages"] = [p for p in re.split(r"[\s,;]+", raw.get("packages") or "") if p]
     if isinstance(raw.get("ntp_servers"), str):
         raw["ntp_servers"] = [p for p in re.split(r"[\s,;]+", raw["ntp_servers"]) if p]
+    raw["extra_nics"] = [dict(n, net={"ipv4": n.get("ipv4"), "ipv6": n.get("ipv6")}) for n in raw.get("extra_nics") or []]
     return raw
 
 

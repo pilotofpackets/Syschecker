@@ -487,6 +487,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["time_wanted"] = hostplan.desired_time(db.get_profile(host.get("profile") or ""),
                                                    plan_row["plan"] if plan_row else None)
         ctx["dns_plan"] = (plan_row["plan"].get("network") if plan_row else None)
+        ctx["extra_nics"] = (plan_row["plan"].get("extra_nics") or []) if plan_row else []
     if tab == "files":
         ctx["files"] = db.query("SELECT * FROM host_files WHERE host_id = ? ORDER BY path", (host_id,))
         ctx["file_changes"] = db.query("SELECT * FROM file_changes WHERE host_id = ? ORDER BY id DESC LIMIT 200",
@@ -620,6 +621,77 @@ def host_dns(host_id: str, dns: str = Form(""), search: str = Form(""),
     if not job_id:
         return redirect(f"/hosts/{host_id}", err="DNS nicht geändert: " + text)
     db.audit(user, "host.dns", f"{host['hostname']}: {' '.join(dns_list) or 'DHCP'} {' '.join(search_list)}")
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/hosts/{host_id}/nics")
+async def host_nic_add(host_id: str, request: Request, user: str = Depends(web_role("operator")),
+                       db: Database = Depends(get_db)):
+    """Netzwerkkarte nachträglich: bei Proxmox-VMs an die VM hängen, dann im System per Agent einrichten."""
+    from . import proxmox, vms
+    from .web_plans import nics_from_form
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    form = await request.form()
+    raw = (nics_from_form(form) or [{}])[0]
+    vm = vms.vm_for_host(db, host_id)
+    row = db.plan_for_host(host_id)
+    try:
+        nic = hostplan.normalize_nic(raw)
+        if not vm and not nic["interface"]:
+            raise hostplan.PlanError("Ohne Proxmox-VM: Name der Karte im System angeben (z. B. eth1)")
+    except hostplan.PlanError as e:
+        return redirect(f"/hosts/{host_id}#nics", err=str(e))
+    note = ""
+    if vm:
+        nic["mac"] = proxmox.random_mac()
+        try:
+            name = vms.add_nic(db, vm, nic)
+        except proxmox.ProxmoxError as e:
+            return redirect(f"/hosts/{host_id}#nics", err=f"Proxmox: {e}")
+        note = f"{name} an VM {vm['vmid']} gehängt (MAC {nic['mac']}). "
+    method = (row["plan"].get("method") if row else None) or ("proxmox" if vm else "agent")
+    params = validate_job("nic_apply", {"mac": nic["mac"], "interface": nic["interface"],
+                                        "network": hostplan.nic_network({"method": method}, nic)})
+    job_id = db.create_job(host_id, "nic_apply", params, created_by=user, immediate=True)
+    db.execute("UPDATE jobs SET note = ? WHERE id = ?", (note + "Der Agent richtet die Karte im System ein.", job_id))
+    if row:
+        plan = row["plan"]
+        plan["extra_nics"] = list(plan.get("extra_nics") or []) + [nic]
+        db.save_plan(plan, user, row["id"])
+    db.audit(user, "host.nic_add", f"{host['hostname']}: {nic['mac'] or nic['interface']}")
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/hosts/{host_id}/nics/remove")
+def host_nic_remove(host_id: str, mac: str = Form(""), interface: str = Form(""),
+                    user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    from . import proxmox, vms
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    try:
+        params = validate_job("nic_remove", {"mac": mac, "interface": interface})
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}#nics", err=str(e))
+    row = db.plan_for_host(host_id)
+    if params["mac"] and row and params["mac"] == (row["plan"].get("mac") or "").lower():
+        return redirect(f"/hosts/{host_id}#nics", err="Die Hauptkarte wird nicht entfernt")
+    job_id = db.create_job(host_id, "nic_remove", params, created_by=user, immediate=True)
+    vm = vms.vm_for_host(db, host_id)
+    note = "Konfiguration im System wird entfernt."
+    if vm and params["mac"]:
+        try:
+            note += f" {vms.remove_nic(db, vm, params['mac'])} von VM {vm['vmid']} entfernt."
+        except proxmox.ProxmoxError as e:
+            note += f" Proxmox: {e}"
+    db.execute("UPDATE jobs SET note = ? WHERE id = ?", (note, job_id))
+    if row:
+        plan = row["plan"]
+        plan["extra_nics"] = [n for n in plan.get("extra_nics") or []
+                              if not ((params["mac"] and n.get("mac") == params["mac"])
+                                      or (params["interface"] and n.get("interface") == params["interface"]))]
+        db.save_plan(plan, user, row["id"])
+    db.audit(user, "host.nic_remove", f"{host['hostname']}: {params['mac'] or params['interface']}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 

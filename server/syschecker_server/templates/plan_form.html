@@ -41,6 +41,7 @@
       <label class="field">RAM (MB)<input name="px_memory" type="number" min="256" step="256" value="{{ pp.memory or 2048 }}"></label>
       <label class="field">Festplatte<input name="px_disk" value="{{ pp.disk or '20G' }}" placeholder="20G"></label>
       <label class="field">Bridge<select name="px_bridge">{% for b in px.bridges %}<option {{ 'selected' if (pp.bridge or px.cfg.bridge) == b }}>{{ b }}</option>{% else %}<option>{{ pp.bridge or px.cfg.bridge or 'vmbr0' }}</option>{% endfor %}</select></label>
+      <label class="field">CPU-Typ<select name="px_cpu">{% for k, v in CPU_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if (pp.cpu if pp.cpu is defined else 'x86-64-v2-AES') == k }}>{{ v }}</option>{% endfor %}</select></label>
       <label class="field">Storage (leer = wie Template)<select name="px_storage"><option value="">–</option>{% for s in px.storages %}<option {{ 'selected' if (pp.storage or px.cfg.storage) == s }}>{{ s }}</option>{% endfor %}</select></label>
     </div>
     <p class="muted">VLAN wird als Tag an der virtuellen Netzwerkkarte gesetzt; die VM selbst braucht keine VLAN-Konfiguration.</p>
@@ -53,6 +54,13 @@
     <p class="muted m-pxe m-iso" style="margin-top:10px">Hinweis PXE/USB: Mit VLAN installiert die Maschine im ungetaggten Installationsnetz (per DHCP) –
     die VLAN-Konfiguration stellt danach der Agent ein, mit automatischer Rückabwicklung falls der Server über das VLAN nicht erreichbar ist.</p>
     <p class="muted" style="margin-top:6px">DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil (falls dort eingetragen), sonst vom DHCP.</p>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin-top:0">Weitere Netzwerkkarten</h2>
+    <p class="muted" style="margin-top:0">Zusätzlich zur Hauptkarte oben (max. 7). Proxmox-VM: wird als net1, net2 … angelegt und per cloud-init eingerichtet.
+      PXE/USB: der Agent richtet die Karte nach der Installation ein (Name im System angeben). DNS gilt für alle Karten aus dem Abschnitt oben.</p>
+    {{ pm.nics_editor(plan.extra_nics or [], px.bridges if px is defined and px else []) }}
   </div>
 
   <div class="panel">

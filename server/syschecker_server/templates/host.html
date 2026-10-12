@@ -196,6 +196,25 @@
     </div>
     {% endif %}
   </div>
+  {% if can('operator') %}
+  {% import "_plan_macros.html" as pm %}
+  <div class="panel" id="nics">
+    <h2 style="margin-top:0">Weitere Netzwerkkarten</h2>
+    {% if extra_nics %}<table>
+      <tr><th>Karte</th><th>VLAN</th><th>IPv4</th><th>IPv6</th><th></th></tr>
+      {% for n in extra_nics %}<tr><td class="mono">{{ n.interface or '' }} {{ n.mac or '' }}</td><td>{{ n.vlan or '–' }}</td>
+        <td class="mono">{{ n.net.ipv4.address if n.net.ipv4.mode == 'static' else 'DHCP' }}</td><td>{{ n.net.ipv6.mode }}</td>
+        <td><form class="inline" method="post" action="/hosts/{{ host.id }}/nics/remove" data-confirm="Netzwerkkarte {{ n.mac or n.interface }} entfernen?{{ '&#10;&#10;Sie wird auch von der Proxmox-VM abgezogen.' if vm }}">
+          <input type="hidden" name="mac" value="{{ n.mac or '' }}"><input type="hidden" name="interface" value="{{ n.interface or '' }}"><button class="small secondary" type="submit">entfernen</button></form></td></tr>{% endfor %}
+    </table>{% else %}<p class="muted" style="margin-top:0">Keine zusätzlichen Karten über syschecker eingerichtet.</p>{% endif %}
+    <details style="margin-top:8px"><summary>Netzwerkkarte hinzufügen</summary>
+      <form method="post" action="/hosts/{{ host.id }}/nics" style="margin-top:8px" data-confirm="Netzwerkkarte hinzufügen?{{ '&#10;&#10;Sie wird an die laufende Proxmox-VM gehängt (Hotplug) und' if vm }} der Agent richtet sie im System ein – ohne Verbindung zum Server wird das automatisch zurückgenommen.">
+        {{ pm.nic_fieldset(0, {}, vm_bridges or []) }}
+        <p class="muted" style="font-size:12px">{% if vm %}Proxmox-VM {{ vm.vmid }}: die Karte wird als nächste freie net1–net7 angelegt.{% else %}Kein Proxmox: die Karte muss schon vorhanden sein – Namen im System angeben (Netzwerk-Tab zeigt alle Karten).{% endif %}</p>
+        <button type="submit">Hinzufügen</button>
+      </form></details>
+  </div>
+  {% endif %}
   {% if baseline_result %}{% include "_baseline_panel.html" %}{% endif %}
   {% if can('admin') %}
   <div class="panel" id="entfernen" style="border-color:var(--crit)">
@@ -440,7 +459,7 @@
     <h2 style="margin-top:0">Neuer Job</h2>
     <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Host ausführen?">
       <div class="form-row">
-        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() if k not in ('ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set', 'firewall_enable') %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() if k not in ('ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove') %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
         <label>Container / Compose-Projekt<input name="container" placeholder="frigate" style="width:140px"></label>
         <label>Pakete (für install/remove/upgrade)<input name="packages" placeholder="nginx curl"></label>
         <label title="Für die Funktionsprüfung: je Zeile service NAME, port NUMMER, url ADRESSE – leer = alle laufenden Dienste">Prüfungen (Funktionsprüfung)<textarea name="checks" rows="1" placeholder="service nginx" style="width:170px"></textarea></label>

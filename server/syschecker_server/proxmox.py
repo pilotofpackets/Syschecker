@@ -369,6 +369,15 @@ def smbios1(existing: str, token: str) -> str:
     return ",".join(([f"uuid={uuid}"] if uuid else []) + [f"serial={serial}", "base64=1"])
 
 
+def nic_device(nic: dict, default_bridge: str) -> str:
+    dev = f"virtio={nic['mac']},bridge={nic.get('bridge') or default_bridge}"
+    if nic.get("vlan"):
+        dev += f",tag={nic['vlan']}"
+    if (nic.get("net") or {}).get("mtu"):
+        dev += f",mtu={nic['net']['mtu']}"
+    return dev
+
+
 def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
     px = plan["proxmox"]
     net = plan["network"]
@@ -379,6 +388,7 @@ def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
         net0 += f",mtu={net['mtu']}"
     params = {
         "cores": px["cores"], "memory": px["memory"], "net0": net0,
+        **({"cpu": px["cpu"]} if px.get("cpu") else {}),
         "ipconfig0": hostplan.proxmox_ipconfig(net),
         "nameserver": " ".join(net.get("dns") or []) or None,
         "searchdomain": " ".join(net.get("search") or []) or None,
@@ -387,6 +397,9 @@ def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
         "onboot": 1,
         "description": f"Erstellt von syschecker (Bauplan {plan['hostname']})",
     }
+    for i, nic in enumerate(plan.get("extra_nics") or [], start=1):
+        params[f"net{i}"] = nic_device(nic, px.get("bridge") or cfg.get("bridge") or "vmbr0")
+        params[f"ipconfig{i}"] = hostplan.proxmox_ipconfig(nic["net"])
     first = (plan.get("users") or [None])[0]
     if first:
         params["ciuser"] = first["name"]
@@ -450,6 +463,8 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
             raise ProxmoxError("Vorab-Prüfung fehlgeschlagen – es wurde keine VM angelegt (Details oben)")
         mac = plan.get("mac") or random_mac()
         plan["mac"] = mac
+        for nic in plan.get("extra_nics") or []:
+            nic["mac"] = nic.get("mac") or random_mac()
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
         vmid = client.next_vmid()
         db.plan_log(plan_id, f"Klone Template {px['template']} auf {node} als VM {vmid} ({plan['hostname']})",

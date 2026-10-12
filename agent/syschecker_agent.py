@@ -3088,6 +3088,127 @@ def _apply(backend: str) -> tuple:
     return 1, "", "kein unterstütztes Netzwerk-Backend"
 
 
+# --------------------------------------------------------------------------
+# Zusätzliche Netzwerkkarten: eigene Datei je Karte, die Hauptkarte bleibt unberührt
+# --------------------------------------------------------------------------
+
+MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+
+
+def iface_for_mac(mac: str, sysfs: str = "/sys/class/net") -> str:
+    try:
+        names = sorted(os.listdir(sysfs))
+    except OSError:
+        return ""
+    for name in names:
+        if read_file(os.path.join(sysfs, name, "address")).strip().lower() == mac.lower():
+            return name
+    return ""
+
+
+def render_extra_nic(backend: str, net: dict, iface: str) -> dict:
+    """Pfad -> Inhalt nur für diese Karte (keine anderen Dateien deaktivieren)."""
+    if backend == "netplan":
+        nm = shutil.which("nmcli") and run(["systemctl", "is-active", "NetworkManager"], timeout=15)[0] == 0
+        return {"/etc/netplan/61-syschecker-%s.yaml" % iface: render_netplan(net, iface,
+                                                                           "NetworkManager" if nm else "networkd")}
+    if backend == "networkmanager":
+        return {os.path.join("/etc/NetworkManager/system-connections", n): c
+                for n, c in render_nm_keyfiles(net, iface).items()}
+    if backend == "networkd":
+        return {os.path.join("/etc/systemd/network", n): c for n, c in render_networkd(net, iface).items()}
+    if backend == "ifupdown":
+        body = render_ifupdown(net, iface).split("iface lo inet loopback\n", 1)[-1].lstrip("\n")
+        return {"/etc/network/interfaces.d/syschecker-%s" % iface: "# von syschecker erzeugt\n" + body}
+    raise ValueError("Unbekanntes Backend %s" % backend)
+
+
+def _apply_extra(backend: str, iface: str, net: dict, down: bool = False) -> tuple:
+    name = "%s.%d" % (iface, net["vlan"]) if net.get("vlan") else iface
+    if backend == "netplan":
+        return run(["netplan", "apply"], timeout=120)
+    if backend == "networkmanager":
+        run(["nmcli", "connection", "reload"], timeout=60)
+        if down:
+            return 0, "", ""
+        result = run(["nmcli", "connection", "up", "syschecker-%s" % iface], timeout=90)
+        if net.get("vlan"):
+            result = run(["nmcli", "connection", "up", "syschecker-%s" % name], timeout=90)
+        return result
+    if backend == "networkd":
+        return run(["networkctl", "reload"], timeout=60)
+    if backend == "ifupdown":
+        return run(["ifdown" if down else "ifup", name], timeout=120)
+    return 1, "", "kein unterstütztes Netzwerk-Backend"
+
+
+def nic_apply(params: dict, cfg: dict, state: dict, backend: str = None, confirm=None, wait: int = 60) -> tuple:
+    """Zusätzliche Karte (per MAC oder Name) konfigurieren. Ist der Server danach nicht erreichbar, wird die
+    Datei wieder entfernt. Neue (gerade eingesteckte) Karten: bis zu 60 s warten, bis sie auftauchen."""
+    backend = backend or detect_net_backend()
+    if not backend:
+        return 1, "", "Kein unterstütztes Netzwerk-Backend gefunden"
+    net = validate_net(params.get("network") or {})
+    mac = str(params.get("mac") or "").lower()
+    iface = str(params.get("interface") or "")
+    deadline = time.time() + wait
+    while mac and not iface:
+        if not MAC_RE.match(mac):
+            return 2, "", "Ungültige MAC-Adresse"
+        iface = iface_for_mac(mac)
+        if iface or time.time() > deadline:
+            break
+        time.sleep(3)
+    if not iface or not IFACE_RE.match(iface):
+        return 1, "", "Netzwerkkarte %s nicht gefunden" % (mac or iface or "?")
+    if iface == default_interface():
+        return 2, "", "%s ist die Hauptkarte – die ändert „Netzwerk anwenden“ (Soll-Zustand)" % iface
+    files = render_extra_nic(backend, net, iface)
+    old = {p: read_file(p) if os.path.exists(p) else None for p in files}
+    for path, content in files.items():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path + ".syschecker-tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                     0o644 if backend == "ifupdown" else 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(content)
+        os.replace(path + ".syschecker-tmp", path)
+    rc, out, err = _apply_extra(backend, iface, net)
+    log_lines = ["Backend: %s, Karte: %s%s" % (backend, iface, " (MAC %s)" % mac if mac else ""),
+                 "Konfiguration angewendet (rc=%s)" % rc]
+    if (confirm or (lambda: wait_for_server(cfg, state)))():
+        return 0, "\n".join(log_lines) + "\nServer weiter erreichbar – Konfiguration bleibt\n", err if rc else ""
+    for path, content in old.items():
+        if content is None:
+            if os.path.exists(path):
+                os.unlink(path)
+        else:
+            with open(path, "w") as fh:
+                fh.write(content)
+    _apply_extra(backend, iface, net)
+    return 1, "\n".join(log_lines) + "\n", "Server danach nicht erreichbar – Änderung zurückgenommen"
+
+
+def nic_remove(params: dict, backend: str = None) -> tuple:
+    """Von syschecker angelegte Konfiguration einer zusätzlichen Karte entfernen."""
+    backend = backend or detect_net_backend()
+    iface = str(params.get("interface") or "") or iface_for_mac(str(params.get("mac") or "").lower())
+    if not iface or not IFACE_RE.match(iface):
+        return 0, "Karte nicht (mehr) vorhanden – nichts zu tun\n", ""
+    patterns = ["/etc/netplan/61-syschecker-%s.yaml" % iface,
+                "/etc/NetworkManager/system-connections/syschecker-%s*.nmconnection" % iface,
+                "/etc/systemd/network/6[01]-syschecker-%s*" % iface,
+                "/etc/network/interfaces.d/syschecker-%s" % iface]
+    import glob
+    removed = [p for pat in patterns for p in glob.glob(pat)]
+    if backend == "ifupdown":
+        _apply_extra(backend, iface, {}, down=True)
+    for p in removed:
+        os.unlink(p)
+    if backend and backend != "ifupdown":
+        _apply_extra(backend, iface, {}, down=True)
+    return 0, "Konfiguration für %s entfernt (%d Datei(en))\n" % (iface, len(removed)), ""
+
+
 NET_HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*\.?$")
 
 
@@ -4372,6 +4493,10 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = diagnose(params)
         elif jtype == "time_set":
             rc, out, err = time_set(params)
+        elif jtype == "nic_apply":
+            rc, out, err = nic_apply(params, config or {}, state or {})
+        elif jtype == "nic_remove":
+            rc, out, err = nic_remove(params)
         elif jtype == "network_apply":
             rc, out, err = apply_network(params.get("network") or {}, config or {}, state or {})
         elif jtype in DOCKER_JOBS:

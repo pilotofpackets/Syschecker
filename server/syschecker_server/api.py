@@ -67,6 +67,18 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         except PlanError as e:
             raise ValueError(str(e))
         clean.update(u)
+    if jtype in ("nic_apply", "nic_remove"):
+        from .hostplan import IFACE_RE, MAC_RE_NIC, PlanError, normalize_network
+        mac = str(params.get("mac") or "").lower()
+        iface = str(params.get("interface") or "")
+        if (mac and not MAC_RE_NIC.match(mac)) or (iface and not IFACE_RE.match(iface)) or not (mac or iface):
+            raise ValueError("Netzwerkkarte: MAC oder Name im System angeben")
+        clean.update(mac=mac, interface=iface)
+        if jtype == "nic_apply":
+            try:
+                clean["network"] = normalize_network(params.get("network"), require_dns=False)
+            except PlanError as e:
+                raise ValueError(str(e))
     if jtype == "firewall_enable":
         ports = []
         for p in params.get("ports") or []:
@@ -270,6 +282,11 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         db.create_job(host_id, "root_set", hostplan.root_job(hostplan.desired_root(profile, plan)),
                       created_by="bauplan")
         n += 1
+    if plan.get("method") in ("pxe", "iso"):     # Proxmox: Zusatzkarten richtet cloud-init ein
+        for nic in plan.get("extra_nics") or []:
+            db.create_job(host_id, "nic_apply", {"mac": nic.get("mac") or "", "interface": nic.get("interface") or "",
+                                                 "network": hostplan.nic_network(plan, nic)}, created_by="bauplan")
+            n += 1
     t = hostplan.desired_time(profile, plan)
     if t["servers"] or t["timezone"]:
         db.create_job(host_id, "time_set", {k: v for k, v in t.items() if v}, created_by="bauplan")

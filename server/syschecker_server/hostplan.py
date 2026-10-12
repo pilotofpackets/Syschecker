@@ -70,7 +70,7 @@ def parse_ipv4(address: str, netmask: str = "") -> ipaddress.IPv4Interface:
     return iface
 
 
-def normalize_network(net: dict | None) -> dict:
+def normalize_network(net: dict | None, require_dns: bool = True) -> dict:
     net = dict(net or {})
     out: dict = {"interface": (net.get("interface") or "").strip(), "vlan": None, "dns": [], "search": [], "mtu": None}
     if out["interface"] and not IFACE_RE.match(out["interface"]):
@@ -141,9 +141,34 @@ def normalize_network(net: dict | None) -> dict:
         if not re.match(r"^[A-Za-z0-9.-]{1,253}$", s):
             raise PlanError(f"Ungültige Suchdomäne: {s}")
         out["search"].append(s)
-    if mode4 == "static" and not out["dns"]:
+    if mode4 == "static" and not out["dns"] and require_dns:
         raise PlanError("Bei statischer IPv4-Adresse bitte mindestens einen DNS-Server angeben")
     return out
+
+
+MAX_EXTRA_NICS = 7
+MAC_RE_NIC = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+CPU_TYPES = {"x86-64-v2-AES": "x86-64-v2-AES – schnell (AES für SSH/TLS), migrierbar (empfohlen)",
+             "host": "host – alle Befehle der echten CPU, keine Live-Migration zwischen ungleichen CPUs",
+             "": "wie im Template"}
+
+
+def normalize_nic(n: dict) -> dict:
+    """Zusätzliche Netzwerkkarte: Bridge/VLAN (Proxmox), Name im System (optional), IP-Einstellungen."""
+    bridge = (n.get("bridge") or "").strip()
+    if bridge and not re.match(r"^[A-Za-z0-9_.-]+$", bridge):
+        raise PlanError("Netzwerkkarte: ungültige Bridge")
+    mac = (n.get("mac") or "").strip().lower()
+    if mac and not MAC_RE_NIC.match(mac):
+        raise PlanError("Netzwerkkarte: ungültige MAC-Adresse")
+    net = normalize_network({"interface": n.get("interface"), "vlan": n.get("vlan"), "mtu": n.get("mtu"),
+                             "ipv4": n.get("ipv4"), "ipv6": n.get("ipv6") or {"mode": "off"}}, require_dns=False)
+    return {"bridge": bridge, "mac": mac, "vlan": net.pop("vlan"), "interface": net["interface"], "net": net}
+
+
+def nic_network(plan: dict, nic: dict) -> dict:
+    """Netzwerk einer Zusatzkarte für den Agent: bei Proxmox-VMs setzt Proxmox das VLAN-Tag, sonst das System."""
+    return dict(nic["net"], vlan=None if plan.get("method") == "proxmox" else nic.get("vlan"), dns=[], search=[])
 
 
 def normalize_user(u: dict) -> dict:
@@ -315,11 +340,16 @@ def normalize_plan(plan: dict) -> dict:
         "packages": normalize_packages(plan.get("packages")),
         "ntp_servers": normalize_ntp(plan.get("ntp_servers")),
         "root": normalize_root(plan["root"]) if (plan.get("root") or {}).get("ssh") else None,
+        "extra_nics": [normalize_nic(n) for n in plan.get("extra_nics") or []],
         # False = fremde Maschine: nur Proxmox + Grundinstallation, kein Agent
         "managed": plan.get("managed", True) not in (False, "0", "false", "no", ""),
     }
     if not out["managed"] and method != "proxmox":
         raise PlanError("Maschinen ohne Agent gibt es nur als Proxmox-VM")
+    if len(out["extra_nics"]) > MAX_EXTRA_NICS:
+        raise PlanError(f"Höchstens {MAX_EXTRA_NICS} zusätzliche Netzwerkkarten")
+    if method != "proxmox" and any(not n["interface"] and not n["mac"] for n in out["extra_nics"]):
+        raise PlanError("Zusätzliche Netzwerkkarte: Name im System (z. B. ens19) oder MAC angeben")
     names = [u["name"] for u in out["users"]]
     if len(names) != len(set(names)):
         raise PlanError("Benutzernamen müssen eindeutig sein")
@@ -338,6 +368,7 @@ def normalize_plan(plan: dict) -> dict:
             "bridge": (px.get("bridge") or "").strip(),     # leer = Standard der Umgebung
             "storage": (px.get("storage") or "").strip(),
             "cluster": int(px.get("cluster") or 0) or None,
+            "cpu": px.get("cpu") if px.get("cpu") in CPU_TYPES else "x86-64-v2-AES",
         }
         if not out["proxmox"]["template"]:
             raise PlanError("Proxmox: Template (VMID) auswählen")
