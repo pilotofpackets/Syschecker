@@ -638,11 +638,26 @@ def host_meta(host_id: str, profile: str = Form(""), tags: str = Form(""), user:
 
 
 @router.post("/hosts/{host_id}/delete")
-def host_delete(host_id: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+def host_delete(host_id: str, delete_vm: str = Form(""), confirm_name: str = Form(""),
+                user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     host = _host(db, host_id)
+    msg = f"Host {host['hostname']} aus syschecker entfernt"
+    if delete_vm:
+        from . import proxmox, vms
+        vm = vms.vm_for_host(db, host_id)
+        if not vm or vm.get("template"):
+            return redirect(f"/hosts/{host_id}#entfernen", err="Zu diesem Host gibt es keine Proxmox-VM")
+        if confirm_name.strip() != (vm["name"] or str(vm["vmid"])):
+            return redirect(f"/hosts/{host_id}", err="VM nicht gelöscht: zur Bestätigung den VM-Namen exakt eingeben")
+        try:
+            vms.delete(db, vm["cluster_id"], vm["vmid"])
+        except proxmox.ProxmoxError as e:
+            return redirect(f"/hosts/{host_id}", err=f"VM-Löschen fehlgeschlagen, Host bleibt: {e}")
+        db.audit(user, "vm.delete", f"{vm['cluster']}/{vm['vmid']} {vm['name']} (mit Host)")
+        msg = f"Host {host['hostname']} entfernt und VM {vm['vmid']} ({vm['name']}) in Proxmox gelöscht"
     db.delete_host(host_id)
     db.audit(user, "host.delete", host["hostname"])
-    return redirect("/", msg=f"Host {host['hostname']} gelöscht")
+    return redirect("/", msg=msg)
 
 
 # --------------------------------------------------------------------------

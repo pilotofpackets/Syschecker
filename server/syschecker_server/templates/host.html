@@ -138,9 +138,6 @@
     </form>
     <p class="muted" style="font-size:12px">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben unabhängig davon bestehen. <a href="/groups?edit=new">Neue Gruppe</a></p>
     {% endif %}
-    {% if can('admin') %}<form method="post" action="/hosts/{{ host.id }}/delete" data-confirm="Host aus syschecker entfernen? (Der Agent registriert sich bei laufender Maschine neu.)">
-      <button class="danger small" type="submit">Host entfernen</button>
-    </form>{% endif %}
   </div>
   {% endif %}
 
@@ -199,6 +196,26 @@
     {% endif %}
   </div>
   {% if baseline_result %}{% include "_baseline_panel.html" %}{% endif %}
+  {% if can('admin') %}
+  <div class="panel" id="entfernen" style="border-color:var(--crit)">
+    <h2 style="margin-top:0">Host entfernen</h2>
+    <form method="post" action="/hosts/{{ host.id }}/delete" data-confirm="Host {{ host.hostname }} entfernen?">
+      {% if vm and not vm.template %}
+      <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="delete_vm" value="" checked onchange="document.getElementById('vmdel').style.display='none'"> nur aus syschecker entfernen – die Proxmox-VM {{ vm.vmid }} ({{ vm.name }}) läuft weiter</label>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="radio" name="delete_vm" value="1" onchange="document.getElementById('vmdel').style.display=''"> <strong>auch die Proxmox-VM {{ vm.vmid }} ({{ vm.name }}) löschen</strong></label>
+      <div id="vmdel" style="display:none;margin:8px 0 0 24px">
+        <div class="flash error">Löscht die VM samt Festplatten und Snapshots – <strong>alle Daten auf der Maschine sind danach weg</strong>.
+          {% if vm.backups %}Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
+        <label class="field" style="max-width:320px">Zur Bestätigung den VM-Namen eingeben: <code>{{ vm.name or vm.vmid }}</code><input name="confirm_name" autocomplete="off"></label>
+      </div>
+      {% else %}
+      <p class="muted" style="margin-top:0">Entfernt Inventar und Verlauf aus syschecker. Die Maschine selbst bleibt unverändert.</p>
+      {% endif %}
+      <p class="muted" style="font-size:12px">Läuft der Agent weiter, meldet sich die Maschine beim nächsten Bericht neu an (mit Freigabe, falls eingeschaltet). Dauerhaft weg: Agent auf der Maschine deinstallieren oder die VM löschen.</p>
+      <button class="danger" type="submit">Host entfernen</button>
+    </form>
+  </div>
+  {% endif %}
 {% elif tab == 'health' %}
   {% include "_host_health.html" %}
 {% elif tab == 'updates' %}

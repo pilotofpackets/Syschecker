@@ -116,3 +116,23 @@ def test_scheduled_sync_runs_in_background(app, pve):
             break
         time.sleep(0.1)
     assert db.one("SELECT COUNT(*) AS n FROM proxmox_vms")["n"] == 2
+
+
+def test_remove_host_optionally_deletes_vm(app, client, web, pve):
+    db = app.state.db
+    hid = host_with_mac(app, client, "fremd01", "bc:24:11:aa:00:64")
+    vms.sync_all(db, details=True)
+    page = web.get(f"/hosts/{hid}").text
+    assert 'id="entfernen"' in page and "auch die Proxmox-VM 100 (fremd01) löschen" in page
+    # falscher Name: weder VM noch Host gelöscht
+    r = web.post(f"/hosts/{hid}/delete", data={"delete_vm": "1", "confirm_name": "falsch"})
+    assert "VM-Namen exakt" in r.text and 100 in pve.vms and db.get_host(hid)
+    # nur aus syschecker entfernen: VM bleibt
+    web.post(f"/hosts/{hid}/delete", data={"delete_vm": ""})
+    assert db.get_host(hid) is None and 100 in pve.vms
+    # erneut anmelden, dann mit VM löschen
+    hid = host_with_mac(app, client, "fremd01", "bc:24:11:aa:00:64")
+    vms.sync_all(db, details=True)
+    r = web.post(f"/hosts/{hid}/delete", data={"delete_vm": "1", "confirm_name": "fremd01"})
+    assert "VM 100 (fremd01) in Proxmox gelöscht" in r.text
+    assert db.get_host(hid) is None and 100 not in pve.vms
