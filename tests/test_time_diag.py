@@ -179,3 +179,70 @@ def test_kickstart_and_preseed_ntp():
     deb = dict(copy.deepcopy(DEBIAN), name="debian-13")
     ps = installers.render_preseed(deb, "http://s", "t", "d1", "", {"ntp_servers": ["10.0.0.9"]})
     assert "d-i clock-setup/ntp-server string 10.0.0.9" in ps
+
+
+def test_change_dns_and_ntp_later(app, client, web):
+    db = app.state.db
+    from fastapi.testclient import TestClient
+    creds = enroll(client, "web01")
+    hid = creds["host_id"]
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("web01")
+    rep["net"] = {"interfaces": [{"name": "eth0", "mac": "52:54:00:aa:bb:cc", "addresses": [
+        {"family": "inet", "address": "10.0.0.5", "prefix": 24, "scope": "global", "dynamic": True}]}],
+        "routes": [], "listening": [], "dns": {"servers": ["10.0.0.1"], "search": []}}
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    db.update_host_meta(hid, profile="ubuntu-24.04", tags="")
+    page = web.get(f"/hosts/{hid}").text
+    assert "Zeit &amp; DNS" in page and "Netzwerk festlegen" in page          # ohne Soll-Zustand kein DNS-Formular
+    assert "Soll-Zustand mit Netzwerk" in web.post(f"/hosts/{hid}/dns", data={"dns": "10.0.0.53"}).text
+    # Soll-Zustand für den bestehenden Host anlegen (DHCP), dann DNS ändern
+    r = web.post("/plans", data={"hostname": "web01", "profile": "ubuntu-24.04", "method": "agent", "host_id": hid,
+                                 "net_mode": "direct", "ipv4_mode": "dhcp", "ipv6_mode": "auto"},
+                 follow_redirects=False)
+    assert r.status_code == 303, r.text
+    assert 'action="/hosts/%s/dns"' % hid in web.get(f"/hosts/{hid}").text
+    assert "Ungültiger DNS-Server" in web.post(f"/hosts/{hid}/dns", data={"dns": "kaputt"}).text
+    r = web.post(f"/hosts/{hid}/dns", data={"dns": "10.0.0.53 10.0.0.54", "search": "intern"},
+                 follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/jobs/")
+    assert db.plan_for_host(hid)["plan"]["network"]["dns"] == ["10.0.0.53", "10.0.0.54"]
+    job = db.query("SELECT * FROM jobs WHERE host_id = ? AND type = 'network_apply'", (hid,))[0]
+    assert '"dns": ["10.0.0.53", "10.0.0.54"]' in job["params_json"] and '"search": ["intern"]' in job["params_json"]
+
+    # NTP später für alle Hosts des Profils ändern
+    save_profile(web, ntp_servers="10.1.1.1")
+    other = enroll(client, "web02")["host_id"]
+    db.update_host_meta(other, profile="ubuntu-24.04", tags="")
+    assert "auf alle Hosts anwenden" in web.get("/profiles/ubuntu-24.04").text
+    assert "auf 2 Host(s)" in web.post("/profiles/ubuntu-24.04/apply-time").text
+    for h in (hid, other):
+        job = db.query("SELECT * FROM jobs WHERE host_id = ? AND type = 'time_set'", (h,))[0]
+        assert '"servers": ["10.1.1.1"]' in job["params_json"]
+
+
+def test_proxmox_vlan_not_inside_vm_and_dhcp_dns_override():
+    plan = {"method": "proxmox", "network": hostplan.normalize_network(
+        {"vlan": 20, "ipv4": {"mode": "dhcp"}, "ipv6": {"mode": "auto"}, "dns": "10.0.0.53"})}
+    assert hostplan.agent_network(plan)["vlan"] is None and plan["network"]["vlan"] == 20
+    assert hostplan.agent_network(dict(plan, method="pxe"))["vlan"] == 20
+    net = agent.validate_net(hostplan.agent_network(plan))
+    assert "use-dns: false" in agent.render_netplan(net, "eth0", "networkd")       # DHCP-DNS nicht zusätzlich
+    assert "[DHCPv4]\nUseDNS=no" in agent.render_networkd(net, "eth0")["61-syschecker-eth0.network"]
+    static = agent.validate_net({"ipv4": {"mode": "static", "address": "10.0.0.5/24", "gateway": "10.0.0.1"},
+                                 "ipv6": {"mode": "off"}, "dns": ["10.0.0.53"]})
+    assert "overrides" not in agent.render_netplan(static, "eth0", "networkd")
+
+
+def test_dns_change_refused_when_plan_differs(app, client, web):
+    db = app.state.db
+    creds = enroll(client, "web03")
+    hid = creds["host_id"]
+    web.post("/plans", data={"hostname": "web03", "profile": "ubuntu-24.04", "method": "agent", "host_id": hid,
+                             "net_mode": "direct", "ipv4_mode": "static", "ipv4_address": "10.0.0.99",
+                             "ipv4_netmask": "24", "ipv4_gateway": "10.0.0.1", "ipv6_mode": "auto",
+                             "dns": "10.0.0.53"})
+    page = web.post(f"/hosts/{hid}/dns", data={"dns": "10.0.0.54"}).text
+    assert "Soll-Zustand passt nicht zum Ist" in page and "IPv4 10.0.0.99/24" in page
+    assert not db.query("SELECT 1 FROM jobs WHERE host_id = ? AND type = 'network_apply'", (hid,))

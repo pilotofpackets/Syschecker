@@ -99,6 +99,7 @@
   <p><a href="{{ seed }}" target="_blank">Installer-Vorschau</a> ·
      <a href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank">cloud-init-Vorschau</a></p>
   {% if can('admin') %}<div class="form-row">
+    {% if not is_new and (inst.ntp_servers or inst.timezone) %}<form method="post" action="/profiles/{{ profile.name }}/apply-time" data-confirm="NTP-Server und Zeitzone jetzt auf alle Hosts mit dem Profil {{ profile.name }} anwenden?&#10;&#10;Hosts mit eigenen NTP-Servern im Bauplan behalten diese."><button class="secondary small" type="submit" title="Für spätere Änderungen: setzt NTP/Zeitzone auf allen bestehenden Hosts mit diesem Profil">NTP/Zeitzone auf alle Hosts anwenden</button></form>{% endif %}
     {% if inst.password_hash %}<form method="post" action="/profiles/{{ profile.name }}/clear-password"><button class="secondary small" type="submit">Passwort entfernen</button></form>{% endif %}
     <form method="post" action="/profiles/{{ profile.name }}/delete" data-confirm="Profil löschen?"><button class="danger small" type="submit">Profil löschen</button></form>
   </div>{% endif %}

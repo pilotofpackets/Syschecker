@@ -117,6 +117,11 @@ Hosts mit Profil werden laufend dagegen geprüft. Fehlende Pakete lassen sich in
 
 Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server und Suchdomänen** fest (z. B. interne Zeitserver, wenn öffentliches NTP gesperrt ist). Ein Bauplan kann eigene NTP-/DNS-Server angeben; leer = Werte aus dem Profil. Gesetzt wird beim Installieren (Autoinstall, cloud-init, Preseed, Kickstart, Proxmox-Nameserver) und nach der Registrierung noch einmal per Agent (`time_set`, chrony oder systemd-timesyncd).
 
+**Später ändern:** Auf der Host-Übersicht gibt es den Bereich **Zeit & DNS**:
+- NTP-Server/Zeitzone setzt der Agent sofort.
+- DNS-Server und Suchdomänen werden im Soll-Zustand des Hosts gespeichert. Dann schreibt der Agent das Netzwerk neu und rollt nach 90 s automatisch zurück, wenn der Server nicht mehr erreichbar ist. Das geht nur, wenn IP, Gateway und VLAN im Soll-Zustand zum Ist passen.
+- Auf der Profilseite setzt **NTP/Zeitzone auf alle Hosts anwenden** geänderte NTP-Server auf allen Hosts des Profils.
+
 ## Docker / Podman
 
 Der Agent erkennt `/var/run/docker.sock` bzw. `/run/podman/podman.sock` automatisch. Er braucht dafür keine Docker-CLI und keine Registry-Zugangsdaten. Das ist alles: Agent installieren, und die Container erscheinen unter **Container** und im Container-Tab des Hosts.

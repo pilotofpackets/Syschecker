@@ -162,6 +162,41 @@
       <dt>Standort</dt><dd>{{ host.location or '–' }}</dd><dt>Notiz</dt><dd>{{ host.notes or '–' }}</dd></dl>
     {% endif %}
   </div>
+  {% set hd = (host.facts.hardening if host.facts else none) or {} %}{% set dnsf = ((host.facts.net if host.facts else none) or {}).dns or {} %}
+  <div class="panel" id="zeit-dns">
+    <h2 style="margin-top:0">Zeit &amp; DNS</h2>
+    <dl class="facts">
+      <dt>Zeit</dt><dd>{% if hd.ntp_synced is sameas true %}<span class="badge ok">synchronisiert</span>{% elif hd.ntp_synced is sameas false %}<span class="badge crit">nicht synchronisiert</span>{% else %}<span class="muted">unbekannt</span>{% endif %}
+        {% if time_wanted and (time_wanted.servers or time_wanted.timezone) %}<span class="muted" style="font-size:12px">Soll: {{ time_wanted.servers|join(', ') or 'Standard-NTP' }}{% if time_wanted.timezone %} · {{ time_wanted.timezone }}{% endif %}</span>{% endif %}</dd>
+      <dt>DNS-Server</dt><dd class="mono">{{ (dnsf.servers or [])|join(', ') or '–' }}{% if dnsf.search %} <span class="muted">· Suche: {{ dnsf.search|join(', ') }}</span>{% endif %}</dd>
+    </dl>
+    {% if can('operator') %}
+    <div class="cols" style="margin-top:10px">
+      <form method="post" action="/hosts/{{ host.id }}/time" data-confirm="NTP-Server/Zeitzone auf diesem Host setzen?">
+        <h3 style="font-size:14px;margin:0 0 6px">NTP ändern</h3>
+        <label class="field">NTP-Server (Leerzeichen-getrennt)<input name="servers" value="{{ (time_wanted.servers if time_wanted else [])|join(' ') }}" placeholder="10.0.0.1 ntp.intern"></label>
+        <label class="field">Zeitzone (leer = unverändert)<input name="timezone" value="{{ time_wanted.timezone if time_wanted else '' }}" placeholder="Europe/Berlin"></label>
+        <button type="submit" class="small" style="margin-top:6px">Zeit setzen</button> {{ m.diag_button(host.id, 'ntp') }}
+      </form>
+      <div>
+        <h3 style="font-size:14px;margin:0 0 6px">DNS ändern</h3>
+        {% if dns_plan %}
+        {% set v4p = dns_plan.ipv4 or {} %}
+        <p class="muted" style="font-size:12px;margin:0 0 6px">Schreibt das Netzwerk laut <a href="?tab=desired">Soll-Zustand</a> neu: IPv4 {{ v4p.address if v4p.mode == 'static' else 'per DHCP' }}{% if dns_plan.vlan %}, VLAN {{ dns_plan.vlan }}{% endif %}, IPv6 {{ (dns_plan.ipv6 or {}).mode or 'auto' }}.</p>
+        <form method="post" action="/hosts/{{ host.id }}/dns" data-confirm="DNS-Server ändern?&#10;&#10;Der Wert wird im Soll-Zustand gespeichert und das Netzwerk des Hosts neu geschrieben. Ist der Server danach 90 Sekunden nicht erreichbar, stellt der Agent die alte Konfiguration automatisch wieder her.">
+          <label class="field">DNS-Server (Leerzeichen-getrennt; leer = vom DHCP)<input name="dns" value="{{ (dns_plan.dns or [])|join(' ') }}" placeholder="10.0.0.53"></label>
+          <label class="field">Suchdomänen<input name="search" value="{{ (dns_plan.search or [])|join(' ') }}" placeholder="intern.example"></label>
+          <button type="submit" class="small" style="margin-top:6px">DNS setzen</button> {{ m.diag_button(host.id, 'dns') }}
+        </form>
+        {% else %}
+        <p class="muted" style="font-size:13px">Für DNS-Änderungen braucht der Host einen Soll-Zustand mit Netzwerk (IP per DHCP oder statisch), damit der Agent die Konfiguration vollständig und mit Rückabwicklung schreiben kann.
+          <a href="/plans/new?host_id={{ host.id }}">Netzwerk festlegen</a></p>
+        {{ m.diag_button(host.id, 'dns') }}
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
   {% if baseline_result %}{% include "_baseline_panel.html" %}{% endif %}
 {% elif tab == 'health' %}
   {% include "_host_health.html" %}

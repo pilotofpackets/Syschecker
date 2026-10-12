@@ -324,7 +324,8 @@ def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")
     elif what == "network":
         if not row or not row["plan"].get("network"):
             return redirect(f"/hosts/{host_id}?tab=desired", err="Kein Netzwerk im Bauplan")
-        db.create_job(host_id, "network_apply", {"network": row["plan"]["network"]}, created_by=user)
+        db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(row["plan"])},
+                      created_by=user)
         msg = "Netzwerk wird angewendet – bei Verbindungsverlust automatische Rückabwicklung nach 90 s"
     else:
         raise HTTPException(status_code=404)

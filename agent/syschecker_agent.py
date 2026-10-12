@@ -2423,6 +2423,10 @@ def render_networkd(net: dict, iface: str) -> dict:
         lines.append("DNS=%s" % d)
     if net.get("search"):
         lines.append("Domains=%s" % " ".join(net["search"]))
+    if net.get("dns") and dhcp in ("yes", "ipv4"):
+        lines += ["", "[DHCPv4]", "UseDNS=no"]          # eigene DNS-Server statt der per DHCP verteilten
+    if net.get("dns") and dhcp in ("yes", "ipv6"):
+        lines += ["", "[DHCPv6]", "UseDNS=no"]
     if net.get("mtu") and not net.get("vlan"):
         lines += ["", "[Link]", "MTUBytes=%d" % net["mtu"]]
     files["61-syschecker-%s.network" % target] = "\n".join(lines) + "\n"
@@ -2509,6 +2513,12 @@ def render_netplan(net: dict, iface: str, renderer: str = "networkd") -> str:
         ns["search"] = net["search"]
     if ns:
         target["nameservers"] = ns
+    if net.get("dns"):
+        # eigene DNS-Server statt der per DHCP verteilten (sonst fragt das System beide)
+        if target["dhcp4"]:
+            target["dhcp4-overrides"] = {"use-dns": False}
+        if target["dhcp6"]:
+            target["dhcp6-overrides"] = {"use-dns": False}
     return "# von syschecker erzeugt\n" + to_yaml(cfg) + "\n"
 
 

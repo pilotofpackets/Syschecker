@@ -10,10 +10,7 @@
       <td style="width:110px"><span class="badge {{ 'ok' if c.status == 'pass' else 'warn' if c.status == 'partial' else 'crit' if c.status == 'fail' else '' }}">{{ {'pass': 'erfüllt', 'partial': 'teilweise', 'fail': 'nicht erfüllt', 'na': '–'}[c.status] }}</span></td>
       <td>{{ c.title }}<div class="muted" style="font-size:12px">{{ c.detail }}{% if c.excepted %} · <strong>Ausnahme:</strong> {{ c.excepted }}{% endif %}</div></td>
       <td style="white-space:nowrap">{% if can('operator') and c.status in ('fail', 'partial') and diag.get(c.id) %}{{ mm.diag_button(host.id, diag[c.id]) }}{% endif %}
-        {% if can('operator') and c.id == 'ntp' and c.status in ('fail', 'partial') %}<details style="display:inline-block"><summary class="muted" style="font-size:12px">NTP-Server setzen</summary>
-          <form method="post" action="/hosts/{{ host.id }}/time" class="form-row" style="margin-top:6px">
-            <input name="servers" value="{{ (time_wanted.servers if time_wanted else [])|join(' ') }}" placeholder="z. B. 10.0.0.1 ntp.intern" style="width:220px" title="Hostnamen oder IPs, durch Leerzeichen getrennt (z. B. interner Zeitserver, wenn öffentliches NTP gesperrt ist)">
-            <button class="small" type="submit">setzen</button></form></details>{% endif %}
+        {% if can('operator') and c.id == 'ntp' and c.status in ('fail', 'partial') %}<a class="btn small secondary" href="#zeit-dns">NTP-Server setzen</a>{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') or c.excepted %}
         {% if c.excepted %}<form class="inline" method="post" action="/hosts/{{ host.id }}/baseline/exception"><input type="hidden" name="check_id" value="{{ c.id }}"><input type="hidden" name="remove" value="1"><button class="small secondary" type="submit">Ausnahme aufheben</button></form>
         {% elif can('operator') %}<details><summary class="muted" style="font-size:12px">Ausnahme</summary><form method="post" action="/hosts/{{ host.id }}/baseline/exception" class="form-row"><input type="hidden" name="check_id" value="{{ c.id }}"><input name="reason" placeholder="Begründung" required style="width:180px"><button class="small" type="submit">eintragen</button></form></details>{% endif %}

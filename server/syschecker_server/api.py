@@ -230,7 +230,7 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         n += 1
     from .installers import family
     if hostplan.needs_post_install_network(plan, family(profile) if profile else ""):
-        db.create_job(host_id, "network_apply", {"network": plan["network"]}, created_by="bauplan")
+        db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(plan)}, created_by="bauplan")
         n += 1
         db.plan_log(plan_id, "Netzwerk wird per Agent auf den Bauplan umgestellt (mit Rückabwicklung)")
     db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer, Zeit und Netzwerk angelegt")

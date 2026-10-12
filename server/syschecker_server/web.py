@@ -474,9 +474,11 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if tab == "overview" and host.get("last_report"):
         from . import baseline
         ctx["baseline_result"] = baseline.evaluate(db, host)
+    if tab == "overview":
         plan_row = db.plan_for_host(host_id)
         ctx["time_wanted"] = hostplan.desired_time(db.get_profile(host.get("profile") or ""),
                                                    plan_row["plan"] if plan_row else None)
+        ctx["dns_plan"] = (plan_row["plan"].get("network") if plan_row else None)
     if tab == "files":
         ctx["files"] = db.query("SELECT * FROM host_files WHERE host_id = ? ORDER BY path", (host_id,))
         ctx["file_changes"] = db.query("SELECT * FROM file_changes WHERE host_id = ? ORDER BY id DESC LIMIT 200",
@@ -592,6 +594,36 @@ def host_time(host_id: str, servers: str = Form(""), timezone: str = Form(""),
         return redirect(f"/hosts/{host_id}", err=str(e))
     job_id = db.create_job(host_id, "time_set", params, created_by=user, immediate=True)
     db.audit(user, "host.time_set", f"{host['hostname']}: {' '.join(params['servers'])} {params.get('timezone', '')}")
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/hosts/{host_id}/dns")
+def host_dns(host_id: str, dns: str = Form(""), search: str = Form(""),
+             user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """DNS-Server ändern: im Soll-Zustand (Bauplan) speichern und das Netzwerk mit Rückabwicklung anwenden."""
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    row = db.plan_for_host(host_id)
+    if not row or not row["plan"].get("network"):
+        return redirect(f"/hosts/{host_id}", err="Für DNS-Änderungen braucht der Host einen Soll-Zustand mit Netzwerk "
+                                                 "(„Netzwerk/Benutzer/Pakete festlegen“)")
+    plan = row["plan"]
+    # Es wird das komplette Netzwerk geschrieben – nur, wenn IP/Gateway/VLAN im Soll-Zustand zum Ist passen
+    cmp = hostplan.compare(db, host, db.get_profile(host.get("profile") or plan.get("profile") or ""), plan)
+    off = [c["label"] for c in cmp["network"] if not c["ok"] and not c["label"].startswith("DNS")]
+    if off:
+        return redirect(f"/hosts/{host_id}", err=f"Soll-Zustand passt nicht zum Ist ({', '.join(off)}) – erst den "
+                                                 "Soll-Zustand korrigieren, sonst würde das Netzwerk umgestellt")
+    try:
+        net = dict(plan["network"], dns=hostplan.normalize_dns(dns), search=hostplan.normalize_search(search))
+        plan["network"] = hostplan.normalize_network(net)
+    except hostplan.PlanError as e:
+        return redirect(f"/hosts/{host_id}", err=str(e))
+    db.save_plan(plan, user, row["id"])
+    job_id = db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(plan)}, created_by=user,
+                           immediate=True)
+    net = plan["network"]
+    db.audit(user, "host.dns", f"{host['hostname']}: {' '.join(net['dns']) or 'DHCP'} {' '.join(net['search'])}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -845,6 +877,24 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
                      "allowed_ports": allowed_ports, "install": install})
     db.audit(user, "profile.save", target)
     return redirect(f"/profiles/{target}", msg="Profil gespeichert")
+
+
+@router.post("/profiles/{name}/apply-time")
+def profile_apply_time(name: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """NTP-Server und Zeitzone auf alle Hosts mit diesem Profil anwenden (Bauplan-NTP hat Vorrang)."""
+    profile = db.get_profile(name)
+    if not profile:
+        raise HTTPException(status_code=404)
+    n = 0
+    for h in db.query("SELECT id FROM hosts WHERE profile = ?", (name,)):
+        row = db.plan_for_host(h["id"])
+        t = hostplan.desired_time(profile, row["plan"] if row else None)
+        if t["servers"] or t["timezone"]:
+            db.create_job(h["id"], "time_set", {k: v for k, v in t.items() if v}, created_by=user, immediate=True)
+            n += 1
+    db.audit(user, "profile.apply_time", f"{name}: {n} Host(s)")
+    return redirect(f"/profiles/{name}", msg=f"Zeit/NTP wird auf {n} Host(s) gesetzt" if n else
+                    "Keine Hosts mit diesem Profil (oder keine NTP-Server/Zeitzone eingetragen)")
 
 
 @router.post("/profiles/{name}/clear-password")

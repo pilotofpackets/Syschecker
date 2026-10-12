@@ -341,6 +341,17 @@ def with_profile_defaults(plan: dict, profile: dict | None) -> dict:
     return plan
 
 
+def agent_network(plan: dict | None) -> dict | None:
+    """Netzwerk, wie es der Agent im Betriebssystem einstellen soll. Proxmox-VMs: das VLAN-Tag setzt Proxmox an
+    der virtuellen Netzwerkkarte – in der VM selbst gibt es kein VLAN."""
+    net = (plan or {}).get("network")
+    if not net:
+        return None
+    if (plan or {}).get("method") == "proxmox" and net.get("vlan"):
+        return dict(net, vlan=None)
+    return net
+
+
 def installer_network(plan: dict | None) -> dict | None:
     """Netzwerk, das schon der Installer verwenden soll. Mit VLAN: None – installiert wird im ungetaggten
     Installationsnetz (PXE kann kein VLAN), die VLAN-Konfiguration setzt danach der Agent mit Rückabwicklung."""
@@ -564,7 +575,7 @@ def compare(db, host: dict, profile: dict | None, plan: dict | None) -> dict:
     result["users"] = users
 
     net_checks = []
-    net = (plan or {}).get("network")
+    net = agent_network(plan)
     if net:
         ips = db.query("SELECT iface, address, prefix FROM ip_addresses WHERE host_id = ? AND virtual = 0 "
                        "AND scope != 'link'", (host["id"],))
