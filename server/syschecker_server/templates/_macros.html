@@ -21,3 +21,9 @@
 {% if p.project %}<code>{{ p.project }}</code>{% endif %}
 {% if p.delay_minutes is defined %}<span class="muted">in {{ p.delay_minutes }} min</span>{% endif %}
 {%- endmacro %}
+
+{% macro diag_button(host_id, topic, unit='', label='Log anzeigen') -%}
+<form class="inline" method="post" action="/hosts/{{ host_id }}/diagnose" title="Status und Log vom Agent holen (nur lesend)">
+  <input type="hidden" name="topic" value="{{ topic }}">{% if unit %}<input type="hidden" name="unit" value="{{ unit }}">{% endif %}
+  <button class="small secondary" type="submit">{{ label }}</button></form>
+{%- endmacro %}

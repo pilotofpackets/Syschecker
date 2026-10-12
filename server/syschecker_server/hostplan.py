@@ -31,6 +31,8 @@ HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 RESERVED_USERS = {"root", "daemon", "bin", "sys", "sync", "nobody", "www-data", "sshd", "systemd-network",
                   "messagebus", "syslog", "_apt", "polkitd", "syschecker"}
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+NTP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$")
+TZ_RE = re.compile(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$")
 GROUP_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:~-]*$")
@@ -202,6 +204,7 @@ def normalize_plan(plan: dict) -> dict:
         "network": normalize_network(plan.get("network")),
         "users": [normalize_user(u) for u in plan.get("users") or [] if (u.get("name") or "").strip()],
         "packages": normalize_packages(plan.get("packages")),
+        "ntp_servers": normalize_ntp(plan.get("ntp_servers")),
         # False = fremde Maschine: nur Proxmox + Grundinstallation, kein Agent
         "managed": plan.get("managed", True) not in (False, "0", "false", "no", ""),
     }
@@ -285,6 +288,58 @@ def desired_packages(profile: dict | None, plan: dict | None) -> list[str]:
 # --------------------------------------------------------------------------
 # Installer-Darstellung des Netzwerks
 # --------------------------------------------------------------------------
+
+def normalize_ntp(value) -> list[str]:
+    """NTP-Server (Hostname oder IP), max. 8 – z. B. interne Zeitserver, wenn öffentliches NTP gesperrt ist."""
+    servers = _lines(value.replace(" ", "\n") if isinstance(value, str) else value)
+    bad = [s for s in servers if not NTP_RE.match(s)]
+    if bad:
+        raise PlanError(f"Ungültiger NTP-Server: {bad[0]}")
+    if len(servers) > 8:
+        raise PlanError("Höchstens 8 NTP-Server")
+    return list(dict.fromkeys(servers))
+
+
+def normalize_dns(value) -> list[str]:
+    out = []
+    for d in _lines(value.replace(" ", "\n") if isinstance(value, str) else value):
+        try:
+            out.append(str(ipaddress.ip_address(d)))
+        except ValueError:
+            raise PlanError(f"Ungültiger DNS-Server: {d}")
+    return list(dict.fromkeys(out))
+
+
+def normalize_search(value) -> list[str]:
+    out = _lines(value.replace(" ", "\n") if isinstance(value, str) else value)
+    bad = [d for d in out if not re.match(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$", d)]
+    if bad:
+        raise PlanError(f"Ungültige Suchdomäne: {bad[0]}")
+    return list(dict.fromkeys(out))
+
+
+def desired_time(profile: dict | None, plan: dict | None) -> dict:
+    """NTP-Server (Bauplan vor Profil) und Zeitzone (Profil) – leer = Standard der Distribution."""
+    inst = (profile or {}).get("install") or {}
+    servers = list((plan or {}).get("ntp_servers") or []) or list(inst.get("ntp_servers") or [])
+    servers = [s for s in servers if isinstance(s, str) and NTP_RE.match(s)][:8]
+    tz = inst.get("timezone") or ""
+    return {"servers": servers, "timezone": tz if TZ_RE.match(tz) else ""}
+
+
+def with_profile_defaults(plan: dict, profile: dict | None) -> dict:
+    """DNS-Server und Suchdomänen aus dem Profil übernehmen, wenn der Bauplan keine eigenen hat
+    (nicht bei bestehenden Maschinen – deren Netzwerk ändert sich nur auf Knopfdruck)."""
+    inst = (profile or {}).get("install") or {}
+    net = plan.get("network")
+    if plan.get("method") == "agent" or not net:
+        return plan
+    if not net.get("dns") and inst.get("dns"):
+        net["dns"] = list(inst["dns"])
+    if not net.get("search") and inst.get("search"):
+        net["search"] = list(inst["search"])
+    return plan
+
 
 def installer_network(plan: dict | None) -> dict | None:
     """Netzwerk, das schon der Installer verwenden soll. Mit VLAN: None – installiert wird im ungetaggten

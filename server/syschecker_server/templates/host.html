@@ -386,7 +386,7 @@
     <h2 style="margin-top:0">Neuer Job</h2>
     <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Host ausführen?">
       <div class="form-row">
-        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() if k != 'ssh_password' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() if k not in ('ssh_password', 'diagnose', 'time_set') %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
         <label>Container / Compose-Projekt<input name="container" placeholder="frigate" style="width:140px"></label>
         <label>Pakete (für install/remove/upgrade)<input name="packages" placeholder="nginx curl"></label>
         <label title="Für die Funktionsprüfung: je Zeile service NAME, port NUMMER, url ADRESSE – leer = alle laufenden Dienste">Prüfungen (Funktionsprüfung)<textarea name="checks" rows="1" placeholder="service nginx" style="width:170px"></textarea></label>
@@ -396,6 +396,15 @@
         <button type="submit">Anlegen</button>
       </div>
     </form>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Log abrufen</h2>
+    <form method="post" action="/hosts/{{ host.id }}/diagnose" class="form-row">
+      <label>Thema<select name="topic">{% for k, v in DIAG_TOPICS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label title="nur beim Thema „Dienst“">Dienst<input name="unit" placeholder="nginx.service" style="width:160px"></label>
+      <button type="submit">Anzeigen</button>
+    </form>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Der Agent führt dafür nur fest vorgegebene, lesende Befehle aus (z. B. <code>timedatectl</code>, <code>journalctl -u …</code>) und schickt die Ausgabe zurück.</p>
   </div>
   {% endif %}
   <div class="panel">

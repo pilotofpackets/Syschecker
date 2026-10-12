@@ -115,6 +115,8 @@ OS:                ubuntu 24.04
 
 Hosts mit Profil werden laufend dagegen geprüft. Fehlende Pakete lassen sich in der UI direkt per Klick installieren, verbotene direkt entfernen.
 
+Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server und Suchdomänen** fest (z. B. interne Zeitserver, wenn öffentliches NTP gesperrt ist). Ein Bauplan kann eigene NTP-/DNS-Server angeben; leer = Werte aus dem Profil. Gesetzt wird beim Installieren (Autoinstall, cloud-init, Preseed, Kickstart, Proxmox-Nameserver) und nach der Registrierung noch einmal per Agent (`time_set`, chrony oder systemd-timesyncd).
+
 ## Docker / Podman
 
 Der Agent erkennt `/var/run/docker.sock` bzw. `/run/podman/podman.sock` automatisch. Er braucht dafür keine Docker-CLI und keine Registry-Zugangsdaten. Das ist alles: Agent installieren, und die Container erscheinen unter **Container** und im Container-Tab des Hosts.
@@ -222,6 +224,12 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `cron_set` | Cronjob (de)aktivieren, Zeitplan ändern; Befehl nur mit `allow_cron_command_edit` | |
 | `autoupdate_set` | automatische OS-Updates (unattended-upgrades / dnf-automatic) ein/aus | |
 | `agent_update` | Agent durch signierte neue Version ersetzen | |
+| `ssh_password` | SSH-Anmeldung mit Passwort für bestimmte Benutzer/alle erlauben oder sperren (mit `sshd -t`-Prüfung) | |
+| `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
+| `verify` | Funktionsprüfung: Dienste, Ports, URLs (nur lesend) | |
+| `diagnose` | Status und Log zu einem Thema holen – feste, nur lesende Befehle (z. B. `timedatectl`, `journalctl -u …`) | |
+
+**Log anzeigen:** Bei fehlgeschlagenen Punkten im Sicherheits-Grundcheck (z. B. „Zeit synchronisiert“) und bei Problemen im Tab „Zustand“ (Dienst ausgefallen, Platte voll) gibt es einen Knopf **Log anzeigen**; im Tab „Jobs“ lässt sich das Log zu jedem Thema abrufen. `diagnose`, `refresh` und `verify` laufen auch auf Hosts, die per `allowed_jobs` eingeschränkt sind.
 
 zypper und pacman entsprechend. Welche Typen ein Host annimmt, begrenzt `allowed_jobs` in der `agent.conf`; Details in [docs/sicherheit.md](docs/sicherheit.md).
 

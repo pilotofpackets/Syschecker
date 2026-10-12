@@ -1,0 +1,181 @@
+"""Logs auf Wunsch (Diagnose-Job) und Zeit/NTP/DNS aus Profil und Bauplan."""
+
+import pytest
+import yaml
+
+import syschecker_agent as agent
+from conftest import enroll, make_report
+from syschecker_server import hostplan
+from syschecker_server.api import queue_initial_plan_jobs
+
+POOL = "# Ubuntu\npool ntp.ubuntu.com iburst maxsources 4\nserver 0.pool.ntp.org\nmakestep 1 3\n"
+
+
+def fake_run(monkeypatch, active=()):
+    calls = []
+
+    def run(cmd, timeout=600, env=None, check=False):
+        calls.append(cmd)
+        if cmd[:2] == ["systemctl", "is-active"]:
+            return (0, "active\n", "") if cmd[2] in active else (3, "inactive\n", "")
+        if cmd[:2] == ["timedatectl", "show"]:
+            return 0, "yes\n", ""
+        return 0, "ausgabe von " + cmd[0] + "\n", ""
+    monkeypatch.setattr(agent, "run", run)
+    return calls
+
+
+def test_time_set_timesyncd(tmp_path, monkeypatch):
+    (tmp_path / "etc/systemd").mkdir(parents=True)
+    calls = fake_run(monkeypatch)
+    rc, out, _ = agent.time_set({"servers": ["10.0.0.1", "ntp.intern", "bad;rm"], "timezone": "Europe/Berlin",
+                                 "_wait": 0}, str(tmp_path))
+    conf = (tmp_path / "etc/systemd/timesyncd.conf.d/50-syschecker.conf").read_text()
+    assert rc == 0 and "NTP=10.0.0.1 ntp.intern\n" in conf and "FallbackNTP=\n" in conf and "bad" not in conf
+    assert ["timedatectl", "set-timezone", "Europe/Berlin"] in calls
+    assert ["systemctl", "restart", "systemd-timesyncd"] in calls
+    assert "synchronisiert: ja" in out
+    with pytest.raises(ValueError):
+        agent.time_set({"timezone": "../etc/passwd"}, str(tmp_path))
+    with pytest.raises(ValueError):
+        agent.time_set({}, str(tmp_path))
+
+
+def test_time_set_chrony_idempotent(tmp_path, monkeypatch):
+    conf = tmp_path / "etc/chrony/chrony.conf"
+    conf.parent.mkdir(parents=True)
+    conf.write_text(POOL)
+    calls = fake_run(monkeypatch, active=("chrony",))
+    agent.time_set({"servers": ["10.0.0.1"], "_wait": 0}, str(tmp_path))
+    agent.time_set({"servers": ["10.0.0.2", "10.0.0.3"], "_wait": 0}, str(tmp_path))
+    text = conf.read_text()
+    assert "#syschecker-off# pool ntp.ubuntu.com" in text and "#syschecker-off# server 0.pool" in text
+    assert text.count("#syschecker-off# pool") == 1 and text.count("BEGIN syschecker: NTP") == 1
+    assert "server 10.0.0.2 iburst\nserver 10.0.0.3 iburst" in text and "10.0.0.1" not in text
+    assert "makestep 1 3" in text and ["systemctl", "restart", "chrony"] in calls
+    assert agent._strip_ntp_block(text).strip() == POOL.strip()        # rückgängig machbar
+
+
+def test_diagnose_topics(monkeypatch):
+    calls = fake_run(monkeypatch)
+    monkeypatch.setattr(agent.shutil, "which", lambda name: "/usr/bin/" + name if name == "timedatectl" else None)
+    rc, out, _ = agent.diagnose({"topic": "ntp"})
+    assert rc == 0 and "### timedatectl status" in out and "ausgabe von timedatectl" in out
+    assert all(c[0] == "timedatectl" for c in calls)                   # fehlende Programme übersprungen
+    with pytest.raises(ValueError):
+        agent.diagnose({"topic": "rm -rf /"})
+    with pytest.raises(ValueError):
+        agent.diagnose({"topic": "unit", "unit": "x; reboot"})
+    monkeypatch.setattr(agent.shutil, "which", lambda name: "/usr/bin/" + name)
+    agent.diagnose({"topic": "unit", "unit": "nginx.service"})
+    assert ["journalctl", "-u", "nginx.service", "-n", "80", "--no-pager"] in calls
+    # auch erlaubt, wenn der Host per allowed_jobs eingeschränkt ist – time_set dagegen nicht
+    status, _, _, _ = agent.execute_job({"type": "diagnose", "params": {"topic": "disk"}}, None,
+                                        {"allowed_jobs": "refresh"})
+    assert status == "success"
+    status, _, out, _ = agent.execute_job({"type": "time_set", "params": {"servers": ["x"]}}, None,
+                                          {"allowed_jobs": "refresh"})
+    assert status == "failed" and "allowed_jobs" in out
+
+
+def test_hostplan_helpers():
+    assert hostplan.normalize_ntp("10.0.0.1, ntp.intern\n10.0.0.1") == ["10.0.0.1", "ntp.intern"]
+    with pytest.raises(hostplan.PlanError):
+        hostplan.normalize_ntp("ntp$(id)")
+    with pytest.raises(hostplan.PlanError):
+        hostplan.normalize_dns("kein-dns")
+    profile = {"install": {"ntp_servers": ["p.ntp"], "timezone": "Europe/Berlin", "dns": ["10.0.0.53"],
+                           "search": ["intern"]}}
+    assert hostplan.desired_time(profile, {"ntp_servers": ["b.ntp"]}) == {"servers": ["b.ntp"],
+                                                                         "timezone": "Europe/Berlin"}
+    assert hostplan.desired_time(profile, {})["servers"] == ["p.ntp"]
+    plan = {"method": "proxmox", "network": {"dns": "", "search": ""}}
+    assert hostplan.with_profile_defaults(plan, profile)["network"]["dns"] == ["10.0.0.53"]
+    agent_plan = {"method": "agent", "network": {"dns": ""}}
+    assert hostplan.with_profile_defaults(agent_plan, profile)["network"]["dns"] == ""   # bestehende Maschine
+
+
+def save_profile(web, **kw):
+    data = {"description": "", "os_id": "ubuntu", "os_version": "24.04", "locale": "de_DE.UTF-8", "keyboard": "de",
+            "timezone": "Europe/Berlin", "username": "admin"}
+    data.update(kw)
+    return web.post("/profiles/ubuntu-24.04", data=data)
+
+
+def test_profile_and_plan_ntp_dns(app, client, web):
+    db = app.state.db
+    assert "Ungültiger NTP-Server" in save_profile(web, ntp_servers="ntp$(id)").text
+    assert "Ungültiger DNS-Server" in save_profile(web, dns="nameserver").text
+    assert "Profil gespeichert" in save_profile(web, ntp_servers="ntp.intern\n10.0.0.1", dns="10.0.0.53",
+                                                search="intern.example").text
+    inst = db.get_profile("ubuntu-24.04")["install"]
+    assert inst["ntp_servers"] == ["ntp.intern", "10.0.0.1"] and inst["dns"] == ["10.0.0.53"]
+    page = web.get("/profiles/ubuntu-24.04").text
+    assert "ntp.intern\n10.0.0.1</textarea>" in page
+
+    # Installer: cloud-init, Autoinstall
+    ci = yaml.safe_load(client.get("/provision/enroll-123/cloud-init/ubuntu-24.04").text)
+    assert ci["ntp"] == {"enabled": True, "servers": ["ntp.intern", "10.0.0.1"]}
+    ai = yaml.safe_load(client.get("/provision/enroll-123/nocloud/ubuntu-24.04/usb/user-data").text)
+    assert ai["autoinstall"]["user-data"]["ntp"]["servers"] == ["ntp.intern", "10.0.0.1"]
+
+    # Bauplan ohne eigenes DNS (statische IP) übernimmt das Profil; NTP aus dem Bauplan gewinnt
+    form = {"hostname": "app02", "profile": "ubuntu-24.04", "method": "iso", "net_mode": "direct",
+            "ipv4_mode": "static", "ipv4_address": "10.0.10.26", "ipv4_netmask": "24", "ipv4_gateway": "10.0.10.1",
+            "ipv6_mode": "off", "dns": "", "search": "", "ntp_servers": "10.9.9.9"}
+    assert "Zeit (NTP)" in web.get("/plans/new").text
+    r = web.post("/plans", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    plan = db.get_plan(pid)["plan"]
+    assert plan["network"]["dns"] == ["10.0.0.53"] and plan["network"]["search"] == ["intern.example"]
+    assert plan["ntp_servers"] == ["10.9.9.9"]
+    hid = enroll(client, "app02")["host_id"]
+    queue_initial_plan_jobs(db, pid, hid)
+    job = db.query("SELECT * FROM jobs WHERE host_id = ? AND type = 'time_set'", (hid,))[0]
+    assert '"servers": ["10.9.9.9"]' in job["params_json"] and '"timezone": "Europe/Berlin"' in job["params_json"]
+
+
+def test_host_buttons_and_routes(app, client, web):
+    from fastapi.testclient import TestClient
+    db = app.state.db
+    creds = enroll(client, "web01")
+    hid = creds["host_id"]
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("web01")
+    rep["hardening"] = {"ntp_synced": False}
+    a.post("/api/v1/agent/report", json=rep)
+    page = web.get(f"/hosts/{hid}").text
+    assert 'action="/hosts/%s/diagnose"' % hid in page and "Log anzeigen" in page and "NTP-Server setzen" in page
+    assert "Log abrufen" in web.get(f"/hosts/{hid}?tab=jobs").text
+
+    r = web.post(f"/hosts/{hid}/diagnose", data={"topic": "ntp"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/jobs/")
+    assert "Diagnose-Log abrufen" in web.get(r.headers["location"]).text
+    assert "unbekanntes Thema" in web.post(f"/hosts/{hid}/diagnose", data={"topic": "shell"}).text
+    assert "ungültiger Dienstname" in web.post(f"/hosts/{hid}/diagnose", data={"topic": "unit",
+                                                                              "unit": "a b"}).text
+
+    r = web.post(f"/hosts/{hid}/time", data={"servers": "10.0.0.1 ntp.intern"}, follow_redirects=False)
+    assert r.status_code == 303
+    job = db.query("SELECT * FROM jobs WHERE host_id = ? AND type = 'time_set'", (hid,))[0]
+    assert '"servers": ["10.0.0.1", "ntp.intern"]' in job["params_json"]
+    assert "NTP-Server oder Zeitzone" in web.post(f"/hosts/{hid}/time", data={"servers": ""}).text
+    # Agent bekommt den Job; Ausgabe landet am Job
+    jobs = a.get("/api/v1/agent/jobs").json()
+    assert any(j["type"] == "diagnose" and j["params"] == {"topic": "ntp"} for j in jobs.get("jobs", jobs))
+
+
+def test_kickstart_and_preseed_ntp():
+    import copy
+
+    from syschecker_server import installers
+    from test_installers import DEBIAN, ROCKY
+    rocky = dict(copy.deepcopy(ROCKY), name="rocky-9")
+    rocky["install"]["ntp_servers"] = ["10.0.0.1", "ntp.intern"]
+    ks = installers.render_kickstart(rocky, "http://s", "t", "rk1", "", {"ntp_servers": []})
+    assert "timezone Europe/Berlin --utc --ntpservers=10.0.0.1,ntp.intern" in ks
+    deb = dict(copy.deepcopy(DEBIAN), name="debian-13")
+    ps = installers.render_preseed(deb, "http://s", "t", "d1", "", {"ntp_servers": ["10.0.0.9"]})
+    assert "d-i clock-setup/ntp-server string 10.0.0.9" in ps

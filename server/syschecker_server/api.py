@@ -29,6 +29,12 @@ CONTAINER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 # Gemeinsame Logik (wird auch von der Web-UI genutzt)
 # --------------------------------------------------------------------------
 
+# Diagnose-Themen (der Agent hat zu jedem eine feste Liste nur lesender Befehle)
+DIAG_TOPICS = {"ntp": "Zeit/NTP", "ssh": "SSH-Dienst", "dns": "DNS", "network": "Netzwerk", "cloud-init": "cloud-init",
+               "agent": "Agent", "updates": "Updates", "firewall": "Firewall", "errors": "Fehler im Systemlog",
+               "disk": "Festplatten", "unit": "Dienst"}
+
+
 def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
     if jtype not in JOB_TYPES:
         raise ValueError(f"Unbekannter Job-Typ: {jtype}")
@@ -101,6 +107,29 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if mode == "users" and not users:
             raise ValueError("SSH-Passwort: mindestens einen Benutzer wählen")
         clean.update(mode=mode, users=list(dict.fromkeys(users))[:50] if mode == "users" else [])
+    if jtype == "diagnose":
+        topic = params.get("topic")
+        if topic not in DIAG_TOPICS:
+            raise ValueError("Diagnose: unbekanntes Thema")
+        clean["topic"] = topic
+        if topic == "unit":
+            unit = str(params.get("unit") or "")
+            if not re.match(r"^[A-Za-z0-9@._:-]{1,200}$", unit):
+                raise ValueError("Diagnose: ungültiger Dienstname")
+            clean["unit"] = unit
+    if jtype == "time_set":
+        from .hostplan import TZ_RE, PlanError, normalize_ntp
+        try:
+            clean["servers"] = normalize_ntp(params.get("servers") or [])
+        except PlanError as e:
+            raise ValueError(str(e))
+        tz = str(params.get("timezone") or "").strip()
+        if tz and not TZ_RE.match(tz):
+            raise ValueError("Ungültige Zeitzone")
+        if tz:
+            clean["timezone"] = tz
+        if not clean["servers"] and not tz:
+            raise ValueError("NTP-Server oder Zeitzone angeben")
     if jtype == "verify":
         from .verify import clean as clean_checks
         clean.update(clean_checks(params))
@@ -195,12 +224,16 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
     if pw_users:                         # erst nach dem Anlegen der Benutzer (Jobs laufen in Reihenfolge)
         db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users}, created_by="bauplan")
         n += 1
+    t = hostplan.desired_time(profile, plan)
+    if t["servers"] or t["timezone"]:
+        db.create_job(host_id, "time_set", {k: v for k, v in t.items() if v}, created_by="bauplan")
+        n += 1
     from .installers import family
     if hostplan.needs_post_install_network(plan, family(profile) if profile else ""):
         db.create_job(host_id, "network_apply", {"network": plan["network"]}, created_by="bauplan")
         n += 1
         db.plan_log(plan_id, "Netzwerk wird per Agent auf den Bauplan umgestellt (mit Rückabwicklung)")
-    db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer und Netzwerk angelegt")
+    db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer, Zeit und Netzwerk angelegt")
     return n
 
 

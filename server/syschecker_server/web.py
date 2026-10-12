@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import __version__, auth_ext, drift, enrollment, hostplan, installers, mfa, notify, signing
-from .api import PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
+from .api import DIAG_TOPICS, PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
 from .permissions import allowed_hosts, require_host
@@ -70,7 +70,7 @@ def _duration(seconds: int | None) -> str:
 
 
 templates.env.filters.update(ago=_ago, dt=_dt, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""))
-templates.env.globals.update(JOB_TYPES=JOB_TYPES, version=__version__)
+templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, version=__version__)
 
 
 def render(request: Request, template: str, **ctx) -> HTMLResponse:
@@ -474,6 +474,9 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if tab == "overview" and host.get("last_report"):
         from . import baseline
         ctx["baseline_result"] = baseline.evaluate(db, host)
+        plan_row = db.plan_for_host(host_id)
+        ctx["time_wanted"] = hostplan.desired_time(db.get_profile(host.get("profile") or ""),
+                                                   plan_row["plan"] if plan_row else None)
     if tab == "files":
         ctx["files"] = db.query("SELECT * FROM host_files WHERE host_id = ? ORDER BY path", (host_id,))
         ctx["file_changes"] = db.query("SELECT * FROM file_changes WHERE host_id = ? ORDER BY id DESC LIMIT 200",
@@ -561,6 +564,35 @@ async def host_ssh_password(host_id: str, request: Request, user: str = Depends(
     job_id = db.create_job(host_id, "ssh_password", params, created_by=user, immediate=True)
     db.audit(user, "host.ssh_password", f"{host['hostname']}: {params['mode']} {','.join(params['users'])}")
     return redirect(f"/hosts/{host_id}?tab=accounts", msg=f"Wird übernommen (Job #{job_id})")
+
+
+@router.post("/hosts/{host_id}/diagnose")
+def host_diagnose(host_id: str, topic: str = Form(...), unit: str = Form(""),
+                  user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Log/Status zu einem Thema vom Agent holen (nur lesende, fest vorgegebene Befehle)."""
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    try:
+        params = validate_job("diagnose", {"topic": topic, "unit": unit})
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}", err=str(e))
+    job_id = db.create_job(host_id, "diagnose", params, created_by=user, immediate=True)
+    db.audit(user, "host.diagnose", f"{host['hostname']}: {topic} {params.get('unit', '')}".strip())
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/hosts/{host_id}/time")
+def host_time(host_id: str, servers: str = Form(""), timezone: str = Form(""),
+              user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    try:
+        params = validate_job("time_set", {"servers": servers, "timezone": timezone})
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}", err=str(e))
+    job_id = db.create_job(host_id, "time_set", params, created_by=user, immediate=True)
+    db.audit(user, "host.time_set", f"{host['hostname']}: {' '.join(params['servers'])} {params.get('timezone', '')}")
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
 @router.post("/hosts/{host_id}/update-lock")
@@ -756,9 +788,16 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
                  hostname_prefix: str = Form(""), extra_packages: str = Form(""), iso_url: str = Form(""),
                  netboot_path: str = Form(""), kernel_params: str = Form(""), late_commands: str = Form(""),
                  vm_packages: str = Form(""), updates: str = Form("security"), mirror: str = Form(""),
-                 disk: str = Form(""),
+                 disk: str = Form(""), ntp_servers: str = Form(""), dns: str = Form(""), search: str = Form(""),
                  user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     target = (new_name or name).strip()
+    try:
+        time_net = {"ntp_servers": hostplan.normalize_ntp(ntp_servers), "dns": hostplan.normalize_dns(dns),
+                    "search": hostplan.normalize_search(search)}
+        if timezone.strip() and not hostplan.TZ_RE.match(timezone.strip()):
+            raise hostplan.PlanError("Ungültige Zeitzone (z. B. Europe/Berlin)")
+    except hostplan.PlanError as e:
+        return redirect(f"/profiles/{name}", err=str(e))
     if name == "_new" or not db.get_profile(name):
         if not PROFILE_NAME_RE.match(target) or target == "_new":
             return redirect("/profiles/_new", err="Ungültiger Profilname (a-z, 0-9, . _ -)")
@@ -781,7 +820,7 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
         "iso_url": iso_url.strip(), "netboot_path": netboot_path.strip(), "kernel_params": kernel_params.strip(),
         "late_commands": _lines(late_commands), "vm_packages": _lines(vm_packages.replace(",", "\n")),
         "updates": updates if updates in ("security", "all") else "security",
-        "mirror": mirror.strip(), "disk": disk.strip(),
+        "mirror": mirror.strip(), "disk": disk.strip(), **time_net,
     }
     # weitere Benutzer (zusätzlich zum Hauptbenutzer), Passwort leer = nur SSH-Key
     from .web_plans import users_from_form  # spät importieren (zirkulärer Import)

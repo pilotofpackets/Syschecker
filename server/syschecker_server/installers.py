@@ -149,6 +149,8 @@ def render_preseed(profile: dict, url: str, token: str, hostname: str, mac: str,
         "d-i clock-setup/utc boolean true",
         f"d-i time/zone string {inst.get('timezone') or 'Etc/UTC'}",
         "d-i clock-setup/ntp boolean true",
+        *([f"d-i clock-setup/ntp-server string {hostplan.desired_time(profile, plan)['servers'][0]}"]
+          if hostplan.desired_time(profile, plan)["servers"] else []),
     ]
     if inst.get("disk"):
         lines.append(f"d-i partman-auto/disk string {inst['disk']}")
@@ -201,7 +203,9 @@ def render_kickstart(profile: dict, url: str, token: str, hostname: str, mac: st
         f"url --url={rhel_repo(profile)}",
         f"lang {inst.get('locale') or 'en_US.UTF-8'}",
         f"keyboard --vckeymap={inst.get('keyboard') or 'us'} --xlayouts={inst.get('keyboard') or 'us'}",
-        f"timezone {inst.get('timezone') or 'Etc/UTC'} --utc",
+        f"timezone {inst.get('timezone') or 'Etc/UTC'} --utc"
+        + (f" --ntpservers={','.join(hostplan.desired_time(profile, plan)['servers'])}"
+           if hostplan.desired_time(profile, plan)["servers"] else ""),
         hostplan.kickstart_network(hostplan.installer_network(plan), hostname) if hostplan.installer_network(plan)
         else f"network --bootproto=dhcp --activate --onboot=yes --hostname={hostname}",
         "firewall --enabled --service=ssh",

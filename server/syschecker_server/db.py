@@ -665,6 +665,8 @@ JOB_TYPES = {
     "autoupdate_set": "Automatische OS-Updates ein/aus",
     "verify": "Funktionsprüfung (Dienste, Ports, URLs)",
     "ssh_password": "SSH-Anmeldung mit Passwort (an/aus)",
+    "diagnose": "Diagnose-Log abrufen",
+    "time_set": "Zeit/NTP-Server einstellen",
 }
 
 

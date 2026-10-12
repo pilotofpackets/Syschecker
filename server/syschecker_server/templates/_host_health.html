@@ -8,7 +8,9 @@
     <tr style="{{ 'opacity:.55' if i.ignored }}"><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}
         {% if i.ignored %}<span class="badge">ignoriert ({{ i.ignored_by }})</span>{% endif %}</td>
       <td class="muted" style="white-space:nowrap">seit {{ i.since|ago }}</td>
-      <td style="width:1%">{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/health/ignore">
+      <td style="width:1%;white-space:nowrap">{% if can('operator') %}
+        {% if i.key.startswith('unit:') %}{{ m.diag_button(host.id, 'unit', i.key[5:]) }}{% elif i.kind == 'disk' %}{{ m.diag_button(host.id, 'disk') }}{% elif i.kind == 'patch' %}{{ m.diag_button(host.id, 'updates') }}{% endif %}
+        <form class="inline" method="post" action="/hosts/{{ host.id }}/health/ignore">
         <input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="ignored" value="{{ '' if i.ignored else '1' }}">
         <button class="small secondary" type="submit" title="{{ 'wieder melden' if i.ignored else 'auf diesem Host nicht mehr melden' }}">{{ 'beachten' if i.ignored else 'ignorieren' }}</button></form>{% endif %}</td></tr>
     {% else %}<tr><td class="muted">Keine – alles im grünen Bereich.</td></tr>{% endfor %}

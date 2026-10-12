@@ -1970,6 +1970,163 @@ def validate_user_params(p: dict) -> dict:
             "sudo": bool(p.get("sudo"))}
 
 
+# --------------------------------------------------------------------------
+# Diagnose: fest vorgegebene, nur lesende Befehle je Thema (keine freien Befehle vom Server)
+# --------------------------------------------------------------------------
+
+UNIT_RE = re.compile(r"^[A-Za-z0-9@._:-]{1,200}$")
+DIAG = {
+    "ntp": [["timedatectl", "status"], ["timedatectl", "timesync-status"], ["chronyc", "-n", "tracking"],
+            ["chronyc", "-n", "sources"], "/etc/systemd/timesyncd.conf", "/etc/systemd/timesyncd.conf.d/*.conf",
+            "/etc/chrony/chrony.conf", "/etc/chrony.conf", "/etc/chrony/conf.d/*.conf",
+            ["journalctl", "-u", "systemd-timesyncd", "-u", "chrony", "-u", "chronyd", "-n", "60", "--no-pager"]],
+    "ssh": [["systemctl", "status", "ssh", "sshd", "--no-pager"],
+            ["journalctl", "-u", "ssh", "-u", "sshd", "-n", "60", "--no-pager"]],
+    "dns": [["resolvectl", "status"], "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf"],
+    "network": [["ip", "-br", "addr"], ["ip", "route"], ["ip", "-6", "route"], ["ss", "-tlnp"]],
+    "cloud-init": [["cloud-init", "status", "--long"], "/var/log/cloud-init-output.log"],
+    "agent": [["systemctl", "status", "syschecker-agent", "--no-pager"],
+              ["journalctl", "-u", "syschecker-agent", "-n", "80", "--no-pager"]],
+    "updates": ["/var/log/apt/history.log", "/var/log/unattended-upgrades/unattended-upgrades.log", "/var/log/dnf.log",
+                ["journalctl", "-u", "unattended-upgrades", "-u", "dnf-automatic.service", "-n", "40", "--no-pager"]],
+    "firewall": [["ufw", "status", "verbose"], ["firewall-cmd", "--list-all"], ["nft", "list", "ruleset"]],
+    "errors": [["systemctl", "--failed", "--no-pager"], ["journalctl", "-p", "err", "-b", "-n", "60", "--no-pager"]],
+    "disk": [["df", "-h"], ["df", "-i"], ["lsblk"]],
+}
+DIAG_MAX = 12000
+
+
+def _tail(path: str, lines: int = 80) -> str:
+    try:
+        with open(path, "r", errors="replace") as fh:
+            return "".join(fh.readlines()[-lines:])
+    except OSError as e:
+        return "(nicht lesbar: %s)\n" % e.strerror
+
+
+def diagnose(params: dict) -> tuple:
+    import glob
+    topic = params.get("topic")
+    if topic == "unit":
+        unit = str(params.get("unit") or "")
+        if not UNIT_RE.match(unit):
+            raise ValueError("Ungültiger Dienstname")
+        steps = [["systemctl", "status", unit, "--no-pager", "-l"],
+                 ["journalctl", "-u", unit, "-n", "80", "--no-pager"]]
+    elif topic in DIAG:
+        steps = DIAG[topic]
+    else:
+        raise ValueError("Unbekanntes Thema: %s" % topic)
+    out = []
+    for step in steps:
+        if isinstance(step, list):
+            if not shutil.which(step[0]):
+                continue
+            rc, o, e = run(step, timeout=30)
+            text = (o or "") + (e or "")
+            out.append("### %s%s\n%s" % (" ".join(step), "" if rc == 0 else "  (Exit %d)" % rc,
+                                          text[-DIAG_MAX // 3:].rstrip() or "(keine Ausgabe)"))
+        else:
+            for path in sorted(glob.glob(step)) if "*" in step else [step]:
+                if os.path.isfile(path):
+                    out.append("### %s\n%s" % (path, _tail(path).rstrip() or "(leer)"))
+    text = "\n\n".join(out) or "Keine passenden Programme oder Dateien auf diesem System gefunden."
+    if len(text) > DIAG_MAX * 3:
+        text = "[… gekürzt …]\n" + text[-DIAG_MAX * 3:]
+    return 0, text + "\n", ""
+
+
+# --------------------------------------------------------------------------
+# Zeit: NTP-Server und Zeitzone setzen (systemd-timesyncd oder chrony)
+# --------------------------------------------------------------------------
+
+NTP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$")
+TZ_RE = re.compile(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$")
+NTP_BEGIN, NTP_END = "# BEGIN syschecker: NTP", "# END syschecker: NTP"
+
+
+def _chrony_conf(root: str = "/"):
+    for p in ("etc/chrony/chrony.conf", "etc/chrony.conf"):
+        full = os.path.join(root, p)
+        if os.path.isfile(full):
+            return full
+    return None
+
+
+def _service_active(name: str) -> bool:
+    rc, out, _ = run(["systemctl", "is-active", name], timeout=10)
+    return out.strip() == "active"
+
+
+def time_set(params: dict, root: str = "/") -> tuple:
+    servers = [s for s in params.get("servers") or [] if isinstance(s, str) and NTP_RE.match(s)][:8]
+    tz = str(params.get("timezone") or "")
+    if not servers and not tz:
+        raise ValueError("Keine NTP-Server und keine Zeitzone angegeben")
+    if tz and not TZ_RE.match(tz):
+        raise ValueError("Ungültige Zeitzone")
+    log_lines = []
+    if tz:
+        rc, o, e = run(["timedatectl", "set-timezone", tz], timeout=30)
+        if rc != 0:
+            return rc, "", "Zeitzone nicht gesetzt: %s" % (e or o)
+        log_lines.append("Zeitzone: %s" % tz)
+    if servers:
+        chrony = _chrony_conf(root)
+        use_chrony = chrony and (_service_active("chrony") or _service_active("chronyd")
+                                 or not shutil.which("systemd-timesyncd")
+                                 and not os.path.exists(os.path.join(root, "lib/systemd/systemd-timesyncd"))
+                                 and not os.path.exists(os.path.join(root, "usr/lib/systemd/systemd-timesyncd")))
+        if use_chrony:
+            # vorhandene pool/server-Zeilen auskommentieren (gesperrte öffentliche Server), eigene ergänzen
+            lines = []
+            for line in _strip_ntp_block(read_file(chrony)).splitlines():
+                if re.match(r"^\s*(pool|server)\s", line):
+                    line = "#syschecker-off# " + line
+                lines.append(line)
+            block = [NTP_BEGIN] + ["server %s iburst" % s for s in servers] + [NTP_END]
+            with open(chrony, "w") as fh:
+                fh.write("\n".join(lines).rstrip("\n") + "\n\n" + "\n".join(block) + "\n")
+            rc, o, e = run(["systemctl", "restart", "chrony"], timeout=60)
+            if rc != 0:
+                rc, o, e = run(["systemctl", "restart", "chronyd"], timeout=60)
+            if rc != 0:
+                return rc, "", "chrony neu starten fehlgeschlagen: %s" % (e or o)
+            log_lines.append("chrony: NTP-Server %s (vorherige pool/server-Zeilen auskommentiert)" % ", ".join(servers))
+        else:
+            ddir = os.path.join(root, "etc/systemd/timesyncd.conf.d")
+            if not os.path.isdir(os.path.join(root, "etc/systemd")):
+                return 1, "", "Weder chrony noch systemd-timesyncd gefunden – bitte einen NTP-Dienst installieren"
+            os.makedirs(ddir, exist_ok=True)
+            with open(os.path.join(ddir, "50-syschecker.conf"), "w") as fh:
+                fh.write("# von syschecker gesetzt\n[Time]\nNTP=%s\nFallbackNTP=\n" % " ".join(servers))
+            run(["timedatectl", "set-ntp", "true"], timeout=30)
+            rc, o, e = run(["systemctl", "restart", "systemd-timesyncd"], timeout=60)
+            if rc != 0:
+                return rc, "", ("systemd-timesyncd neu starten fehlgeschlagen (installiert? apt install "
+                                "systemd-timesyncd): %s" % (e or o))
+            log_lines.append("systemd-timesyncd: NTP-Server %s" % ", ".join(servers))
+        time.sleep(params.get("_wait", 5))
+        rc, o, _ = run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=10)
+        log_lines.append("synchronisiert: %s" % ({"yes": "ja", "no": "noch nicht (kann ein paar Minuten dauern)"}
+                                                .get(o.strip(), o.strip() or "unbekannt")))
+    return 0, "\n".join(log_lines) + "\n", ""
+
+
+def _strip_ntp_block(text: str) -> str:
+    out, skip = [], False
+    for line in text.splitlines(True):
+        if line.strip() == NTP_BEGIN:
+            skip = True
+            continue
+        if line.strip() == NTP_END:
+            skip = False
+            continue
+        if not skip:
+            out.append(line.replace("#syschecker-off# ", "", 1) if line.startswith("#syschecker-off# ") else line)
+    return "".join(out)
+
+
 SSH_USER_RE = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
 SSH_BEGIN, SSH_END = "# BEGIN syschecker: SSH-Passwort", "# END syschecker: SSH-Passwort"
 SSH_DROPIN = "00-syschecker-password.conf"
@@ -3601,7 +3758,7 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
     params = job.get("params") or {}
     after = None
     allowed = [j.strip() for j in ((config or {}).get("allowed_jobs") or "all").split(",") if j.strip()]
-    if "all" not in allowed and jtype not in allowed and jtype not in ("refresh", "verify"):
+    if "all" not in allowed and jtype not in allowed and jtype not in ("refresh", "verify", "diagnose"):
         return "failed", 3, "Job-Typ '%s' ist auf diesem Host per allowed_jobs deaktiviert" % jtype, None
     try:
         if jtype == "refresh":
@@ -3632,6 +3789,10 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = ensure_user(params)
         elif jtype == "ssh_password":
             rc, out, err = ssh_password(params)
+        elif jtype == "diagnose":
+            rc, out, err = diagnose(params)
+        elif jtype == "time_set":
+            rc, out, err = time_set(params)
         elif jtype == "network_apply":
             rc, out, err = apply_network(params.get("network") or {}, config or {}, state or {})
         elif jtype in DOCKER_JOBS:

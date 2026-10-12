@@ -168,6 +168,10 @@ def render_autoinstall(profile: dict, url: str, token: str, hostname: str, mac: 
     if hostplan.installer_network(plan):
         net_mac = mac if re.match(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", mac or "") else plan.get("mac", "")
         autoinstall["network"] = hostplan.netplan_config(hostplan.installer_network(plan), net_mac)
+    ntp = hostplan.desired_time(profile, plan)["servers"]
+    if ntp:
+        # an cloud-init des installierten Systems durchgereicht (erster Start)
+        autoinstall["user-data"] = {"ntp": {"enabled": True, "servers": ntp}}
     if inst.get("ubuntu_pro_token"):
         autoinstall["ubuntu-pro"] = {"token": inst["ubuntu_pro_token"]}
     return dump_cloud_config({"autoinstall": autoinstall})
@@ -206,6 +210,8 @@ def render_cloud_init(profile: dict, url: str, token: str, ca: str = "") -> str:
         ] + [["sh", "-c", c] for c in inst.get("late_commands") or [] if c.strip()],
         "final_message": "syschecker: Provisionierung abgeschlossen nach $UPTIME Sekunden",
     }
+    if inst.get("ntp_servers"):
+        data["ntp"] = {"enabled": True, "servers": list(inst["ntp_servers"])}
     if ca:
         # interne CA im System hinterlegen, damit install.sh und der Agent dem Server vertrauen
         data["ca_certs"] = {"trusted": [ca]}

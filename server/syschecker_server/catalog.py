@@ -120,7 +120,7 @@ def order_plan(tpl: dict, order: dict) -> dict:
     plan = hostplan.normalize_plan({
         "hostname": order.get("hostname"), "profile": tpl["profile"], "method": "proxmox", "managed": managed,
         "network": order.get("network") or {}, "users": order.get("users") or [],
-        "packages": order.get("packages") or [],
+        "packages": order.get("packages") or [], "ntp_servers": order.get("ntp_servers") or [],
         "proxmox": {"cluster": tpl["cluster"], "node": tpl["node"], "template": tpl["template"], "cores": cores,
                     "memory": memory, "disk": disk, "bridge": tpl["bridge"], "storage": tpl["storage"]},
     })

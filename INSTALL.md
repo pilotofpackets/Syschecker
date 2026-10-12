@@ -186,6 +186,7 @@ Meldet sich eine VM nach 10 Minuten nicht, zeigt die Seite des Bauplans eine Hil
 - **Hosts → Alle Hosts** → Host anklicken → **Updates**: Updates per Knopf installieren
 - **Hosts → Gruppen**: Gruppe anlegen (z. B. alle Hosts mit nginx), dann **Aufgaben → Rollouts**: Updates in Wellen
 - **Sicherheit → Grundschutz**: Punktzahl deiner Maschinen
+- Steht im Grundcheck „Zeit synchronisiert: nicht erfüllt“, ist oft der öffentliche Zeitserver gesperrt: **Log anzeigen** zeigt, woran es liegt; mit **NTP-Server setzen** trägst du den internen Zeitserver ein. Für neue Maschinen trägst du ihn einmal im **Profil** ein (Feld „NTP-Server“, daneben auch DNS-Server)
 - **Verwaltung → Benachrichtigungen**: E-Mail oder Slack eintragen und Test schicken
 - **Aufgaben → Berichte & Export**: Patch-Bericht als PDF
 

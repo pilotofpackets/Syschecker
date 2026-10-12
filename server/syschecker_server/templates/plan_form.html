@@ -52,6 +52,15 @@
     {{ pm.network_fields(plan.network or {}) }}
     <p class="muted m-pxe m-iso" style="margin-top:10px">Hinweis PXE/USB: Mit VLAN installiert die Maschine im ungetaggten Installationsnetz (per DHCP) –
     die VLAN-Konfiguration stellt danach der Agent ein, mit automatischer Rückabwicklung falls der Server über das VLAN nicht erreichbar ist.</p>
+    <p class="muted" style="margin-top:6px">DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil (falls dort eingetragen), sonst vom DHCP.</p>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin-top:0">Zeit (NTP)</h2>
+    <label class="field">NTP-Server (einer pro Zeile, Hostname oder IP)<textarea name="ntp_servers" style="min-height:60px" placeholder="leer = aus dem Profil, sonst Standard der Distribution">{{ (plan.ntp_servers or [])|join('\n') }}</textarea></label>
+    <p class="muted">Nötig, wenn öffentliche Zeitserver (pool.ntp.org, ntp.ubuntu.com) gesperrt sind – dann z. B. den internen Zeitserver oder das Gateway eintragen.
+    Gesetzt wird beim Installieren und nach der Registrierung noch einmal per Agent (chrony oder systemd-timesyncd).
+    {% for p in profiles if (p.install or {}).ntp_servers %}<br>Profil <strong>{{ p.name }}</strong>: {{ p.install.ntp_servers|join(', ') }}{% endfor %}</p>
   </div>
 
   <div class="panel">

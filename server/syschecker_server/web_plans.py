@@ -65,6 +65,7 @@ def plan_from_form(form) -> dict:
         },
         "users": users_from_form(form),
         "packages": form.get("packages") or "",
+        "ntp_servers": form.get("ntp_servers") or "",
         "managed": form.get("managed", "1") != "0" or form.get("method") != "proxmox",
         "proxmox": {"node": form.get("px_node"), "template": form.get("px_template") or 0,
                     "cores": form.get("px_cores") or 2, "memory": form.get("px_memory") or 2048,
@@ -134,6 +135,8 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
             if not u.get("password") and not u.get("password_hash") and form.get(f"keep_pw_{u['name']}") == "1":
                 u["password_hash"] = old_hashes.get(u["name"]) or ""
     try:
+        if raw.get("profile"):
+            hostplan.with_profile_defaults(raw, db.get_profile(raw["profile"]))
         plan = hostplan.normalize_plan(raw)
         if plan["profile"] and not db.get_profile(plan["profile"]):
             raise hostplan.PlanError("Profil existiert nicht")
@@ -168,6 +171,8 @@ def _rehydrate(raw: dict) -> dict:
     raw["network"] = {**net, "dns": [d for d in re.split(r"[\s,;]+", net.get("dns") or "") if d],
                       "search": [d for d in re.split(r"[\s,;]+", net.get("search") or "") if d]}
     raw["packages"] = [p for p in re.split(r"[\s,;]+", raw.get("packages") or "") if p]
+    if isinstance(raw.get("ntp_servers"), str):
+        raw["ntp_servers"] = [p for p in re.split(r"[\s,;]+", raw["ntp_servers"]) if p]
     return raw
 
 

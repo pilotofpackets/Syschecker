@@ -47,6 +47,9 @@
     <label class="field">Sprache/Locale<input name="locale" value="{{ inst.locale }}" placeholder="de_DE.UTF-8"></label>
     <label class="field">Tastatur<input name="keyboard" value="{{ inst.keyboard }}" placeholder="de"></label>
     <label class="field">Zeitzone<input name="timezone" value="{{ inst.timezone }}" placeholder="Europe/Berlin"></label>
+    <label class="field">NTP-Server (einer pro Zeile; leer = Standard der Distribution)<textarea name="ntp_servers" style="min-height:60px" placeholder="ntp.intern.example oder 10.0.0.1">{{ (inst.ntp_servers or [])|join('\n') }}</textarea></label>
+    <label class="field">DNS-Server für neue Maschinen (einer pro Zeile; leer = DHCP)<textarea name="dns" style="min-height:60px" placeholder="10.0.0.53">{{ (inst.dns or [])|join('\n') }}</textarea></label>
+    <label class="field">DNS-Suchdomänen<textarea name="search" style="min-height:60px" placeholder="intern.example">{{ (inst.search or [])|join('\n') }}</textarea></label>
     <label class="field">Hostname-Präfix (für unbekannte Maschinen: präfix-&lt;MAC&gt;)<input name="hostname_prefix" value="{{ inst.hostname_prefix }}"></label>
     <label class="field">Benutzer<input name="username" value="{{ inst.username }}"></label>
     <label class="field">Passwort {% if inst.password_hash %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge warn">keins – nur SSH-Key-Login</span>{% endif %}
