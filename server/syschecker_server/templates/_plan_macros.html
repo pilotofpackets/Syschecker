@@ -52,7 +52,10 @@
   {% if u.password_hash %}<input type="hidden" name="keep_pw_{{ u.name }}" value="1">{% endif %}
   <label class="field" style="margin-top:8px">SSH Public Keys (einer pro Zeile)<textarea name="u{{ i }}_keys" style="min-height:60px">{{ (u.ssh_keys or [])|join('\n') }}</textarea></label>
   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+    <span style="display:flex;gap:16px;flex-wrap:wrap">
     <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="u{{ i }}_sudo" value="1" {{ 'checked' if u.sudo }}> Admin-Rechte (sudo{{ ', ohne Passwort' if not u.password_hash }})</label>
+    <label style="display:flex;gap:6px;align-items:center" title="Cloud-Images erlauben per SSH nur Schlüssel. Mit diesem Haken darf sich dieser Benutzer per SSH auch mit Passwort anmelden (alle anderen weiter nur mit Schlüssel). Braucht ein Passwort."><input type="checkbox" name="u{{ i }}_sshpw" value="1" {{ 'checked' if u.ssh_password }}> SSH-Anmeldung mit Passwort erlauben</label>
+    </span>
     <button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">Benutzer entfernen</button>
   </div>
 </fieldset>

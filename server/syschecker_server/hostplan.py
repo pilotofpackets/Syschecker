@@ -173,7 +173,7 @@ def normalize_user(u: dict) -> dict:
     if shell not in SHELLS:
         raise PlanError(f"Shell {shell} ist nicht erlaubt")
     return {"name": name, "password_hash": pw_hash, "ssh_keys": keys, "sudo": bool(u.get("sudo")),
-            "groups": groups, "shell": shell}
+            "groups": groups, "shell": shell, "ssh_password": bool(u.get("ssh_password")) and bool(pw_hash)}
 
 
 def normalize_packages(value) -> list[str]:
@@ -265,6 +265,11 @@ def desired_users(profile: dict | None, plan: dict | None) -> list[dict]:
     for u in (plan or {}).get("users") or []:
         merged[u["name"]] = u
     return list(merged.values())
+
+
+def ssh_password_users(profile: dict | None, plan: dict | None) -> list[str]:
+    """Benutzer, die sich per SSH auch mit Passwort anmelden dürfen (Haken im Bauplan, nur mit Passwort)."""
+    return [u["name"] for u in desired_users(profile, plan) if u.get("ssh_password") and u.get("password_hash")]
 
 
 def desired_packages(profile: dict | None, plan: dict | None) -> list[str]:

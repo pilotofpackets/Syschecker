@@ -72,10 +72,38 @@
         <dt>Virtualisierung</dt><dd>{{ hw.virtualization or '–' }}</dd>
         <dt>CPU</dt><dd>{{ (hw.cpu or {}).model or '–' }} ({{ (hw.cpu or {}).cores or '?' }} Kerne)</dd>
         <dt>RAM</dt><dd>{{ ((hw.memory_kb or 0) * 1024)|bytes }}</dd>
-        {% for n in host.facts.network or [] %}
-        <dt>{{ n.iface }}</dt><dd class="mono">{{ n.address }} <span class="muted">{{ n.mac }}</span></dd>
-        {% endfor %}
       </dl>
+      {% if ssh %}
+      <h2>SSH-Zugang</h2>
+      <div class="copyrow">
+        <select id="ssh-user" aria-label="Benutzer" style="max-width:160px">{% for u in ssh.users %}<option>{{ u }}</option>{% endfor %}</select>
+        <code id="ssh-cmd" class="mono">ssh {{ '-p ' ~ ssh.port ~ ' ' if ssh.port != 22 }}{{ ssh.users[0] }}@{{ ssh.address }}</code>
+        <button type="button" class="small secondary" data-copy-from="ssh-cmd">kopieren</button>
+        <a id="ssh-link" class="btn small" href="ssh://{{ ssh.users[0] }}@{{ ssh.address }}{{ ':' ~ ssh.port if ssh.port != 22 }}" title="Öffnet das Terminal deines Rechners (falls dort ein Programm für ssh://-Links eingerichtet ist)">im Terminal öffnen</a>
+      </div>
+      <script>
+      (function () {
+        var sel = document.getElementById("ssh-user"), cmd = document.getElementById("ssh-cmd"), link = document.getElementById("ssh-link");
+        var addr = {{ ssh.address|tojson }}, port = {{ ssh.port }};
+        sel.addEventListener("change", function () {
+          cmd.textContent = "ssh " + (port !== 22 ? "-p " + port + " " : "") + sel.value + "@" + addr;
+          link.href = "ssh://" + sel.value + "@" + addr + (port !== 22 ? ":" + port : "");
+        });
+      })();
+      </script>
+      {% endif %}
+      {% if nics %}
+      <h2>Netzwerk</h2>
+      {% for n in nics %}
+      <div class="nic">
+        <div class="muted" style="font-size:13px;margin-bottom:2px"><strong>{{ n.name }}</strong></div>
+        {% for a in n.v4 %}<div class="copyrow"><span class="lbl">IPv4</span><code class="mono">{{ a }}</code><button type="button" class="small secondary" data-copy="{{ a.split('/')[0] }}">kopieren</button></div>{% endfor %}
+        {% for a in n.v6 %}<div class="copyrow"><span class="lbl">IPv6</span><code class="mono">{{ a }}</code><button type="button" class="small secondary" data-copy="{{ a }}">kopieren</button></div>{% endfor %}
+        {% if n.mac %}<div class="copyrow"><span class="lbl">MAC</span><code class="mono">{{ n.mac }}</code><button type="button" class="small secondary" data-copy="{{ n.mac }}">kopieren</button></div>{% endif %}
+        {% if n.v6_link and not n.v6 %}<div class="muted" style="font-size:12px">IPv6 nur lokal (link-local): {{ n.v6_link|join(', ') }}</div>{% endif %}
+      </div>
+      {% endfor %}
+      {% endif %}
       <h2>Datenträger</h2>
       <table>
         <tr><th>Mount</th><th>Gerät</th><th class="num">Belegt</th><th class="num">Frei</th></tr>
@@ -358,7 +386,7 @@
     <h2 style="margin-top:0">Neuer Job</h2>
     <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Host ausführen?">
       <div class="form-row">
-        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() if k != 'ssh_password' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
         <label>Container / Compose-Projekt<input name="container" placeholder="frigate" style="width:140px"></label>
         <label>Pakete (für install/remove/upgrade)<input name="packages" placeholder="nginx curl"></label>
         <label title="Für die Funktionsprüfung: je Zeile service NAME, port NUMMER, url ADRESSE – leer = alle laufenden Dienste">Prüfungen (Funktionsprüfung)<textarea name="checks" rows="1" placeholder="service nginx" style="width:170px"></textarea></label>

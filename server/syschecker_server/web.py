@@ -358,6 +358,61 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
 # Hosts
 # --------------------------------------------------------------------------
 
+def host_nics(host: dict) -> list[dict]:
+    """Netzwerkkarten für die Übersicht: je Karte MAC, IPv4 und IPv6 (globale zuerst), ohne lo/Container-Brücken."""
+    facts = host.get("facts") or {}
+    out = []
+    ifaces = (facts.get("net") or {}).get("interfaces") or []
+    if ifaces:
+        for i in ifaces:
+            name = i.get("name") or ""
+            if name == "lo" or name.startswith(("veth", "docker", "br-", "cni", "flannel", "virbr")):
+                continue
+            addrs = i.get("addresses") or []
+            v4 = [a for a in addrs if a.get("family") == "inet" and a.get("address")]
+            v6 = [a for a in addrs if a.get("family") == "inet6" and a.get("address")]
+            if not (v4 or v6) and not i.get("physical"):
+                continue
+            out.append({"name": name, "mac": i.get("mac") or "",
+                        "v4": [f"{a['address']}/{a['prefix']}" if a.get("prefix") is not None else a["address"]
+                               for a in v4],
+                        "v6": [a["address"] for a in v6 if a.get("scope") == "global"],
+                        "v6_link": [a["address"] for a in v6 if a.get("scope") != "global"]})
+        return out
+    by_name: dict[str, dict] = {}
+    for n in facts.get("network") or []:          # ältere Agents: flache Liste
+        if n.get("iface") == "lo":
+            continue
+        e = by_name.setdefault(n.get("iface") or "?", {"name": n.get("iface") or "?", "mac": n.get("mac") or "",
+                                                        "v4": [], "v6": [], "v6_link": []})
+        addr = n.get("address") or ""
+        if n.get("family") == "inet6":
+            (e["v6_link"] if addr.lower().startswith("fe80") else e["v6"]).append(addr)
+        elif addr:
+            e["v4"].append(addr)
+    return list(by_name.values())
+
+
+def ssh_access(db: Database, host: dict) -> dict | None:
+    """Daten für den SSH-Zugriffslink: Adresse, Port und sinnvolle Benutzer (Plan-Benutzer zuerst)."""
+    address = host.get("primary_ip") or host.get("fqdn") or ""
+    if not address:
+        return None
+    sshd = ((host.get("facts") or {}).get("hardening") or {}).get("sshd") or {}
+    try:
+        port = int(str(sshd.get("port") or "22").split()[0])
+    except ValueError:
+        port = 22
+    users = [r["name"] for r in db.query("SELECT name FROM host_users WHERE host_id = ? AND login = 1 AND system = 0 "
+                                          "ORDER BY admin DESC, uid", (host["id"],))]
+    plan = db.one("SELECT plan_json FROM host_plans WHERE host_id = ? ORDER BY id DESC LIMIT 1", (host["id"],))
+    if plan:
+        import json as _json
+        first = [u.get("name") for u in (_json.loads(plan["plan_json"]).get("users") or []) if u.get("name")]
+        users = list(dict.fromkeys(first + users))
+    return {"address": address, "port": port, "users": users or ["root"]}
+
+
 def _host(db: Database, host_id: str) -> dict:
     host = db.get_host(host_id)
     if not host:
@@ -411,6 +466,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["health_cfg"] = health.config(db)
         ctx["now_ts"] = int(time.time())
     if tab == "overview":
+        ctx["nics"] = host_nics(host)
+        ctx["ssh"] = ssh_access(db, host)
         from . import teams
         ctx["all_teams"] = teams.list_teams(db)
         ctx["owner_team"] = teams.team_for_host(db, host_id)
@@ -488,6 +545,22 @@ def host_maintenance(host_id: str, action: str = Form(...), duration: str = Form
     when = f"{datetime.fromtimestamp(until, timezone(db)):%d.%m. %H:%M}"
     db.audit(user, "host.maintenance", f"{host['hostname']} bis {when} {reason.strip()[:200]}")
     return redirect(target, msg=f"Wartungsmodus bis {when}")
+
+
+@router.post("/hosts/{host_id}/ssh-password")
+async def host_ssh_password(host_id: str, request: Request, user: str = Depends(web_role("operator")),
+                            db: Database = Depends(get_db)):
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    form = await request.form()
+    params = {"mode": form.get("mode"), "users": form.getlist("users")}
+    try:
+        params = validate_job("ssh_password", params)
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}?tab=accounts", err=str(e))
+    job_id = db.create_job(host_id, "ssh_password", params, created_by=user, immediate=True)
+    db.audit(user, "host.ssh_password", f"{host['hostname']}: {params['mode']} {','.join(params['users'])}")
+    return redirect(f"/hosts/{host_id}?tab=accounts", msg=f"Wird übernommen (Job #{job_id})")
 
 
 @router.post("/hosts/{host_id}/update-lock")

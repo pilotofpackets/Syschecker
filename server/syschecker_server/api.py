@@ -89,6 +89,18 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
             if not cmd or "\n" in cmd or "\r" in cmd or len(cmd) > 1000:
                 raise ValueError("Ungültiger Befehl (eine Zeile, max. 1000 Zeichen)")
             clean["command"] = cmd
+    if jtype == "ssh_password":
+        mode = params.get("mode")
+        if mode not in ("off", "users", "all"):
+            raise ValueError("SSH-Passwort: Modus off, users oder all")
+        users = params.get("users") or []
+        if isinstance(users, str):
+            users = users.replace(",", " ").split()
+        if any(not isinstance(u, str) or not re.match(r"^[a-z_][a-z0-9_.-]{0,31}$", u) for u in users):
+            raise ValueError("SSH-Passwort: ungültiger Benutzername")
+        if mode == "users" and not users:
+            raise ValueError("SSH-Passwort: mindestens einen Benutzer wählen")
+        clean.update(mode=mode, users=list(dict.fromkeys(users))[:50] if mode == "users" else [])
     if jtype == "verify":
         from .verify import clean as clean_checks
         clean.update(clean_checks(params))
@@ -179,6 +191,10 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         if u.get("ssh_keys") or u.get("password_hash"):
             db.create_job(host_id, "user_ensure", u, created_by="bauplan")
             n += 1
+    pw_users = hostplan.ssh_password_users(profile, plan)
+    if pw_users:                         # erst nach dem Anlegen der Benutzer (Jobs laufen in Reihenfolge)
+        db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users}, created_by="bauplan")
+        n += 1
     from .installers import family
     if hostplan.needs_post_install_network(plan, family(profile) if profile else ""):
         db.create_job(host_id, "network_apply", {"network": plan["network"]}, created_by="bauplan")

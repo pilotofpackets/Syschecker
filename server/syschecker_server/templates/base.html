@@ -65,6 +65,23 @@ document.addEventListener("submit", e => {
   const msg = (b && b.dataset.confirm) || f.dataset.confirm;
   if (msg && !confirm(msg)) e.preventDefault();
 });
+// Kopieren-Knöpfe: data-copy="Text" oder data-copy-from="id". Über http:// gibt es keine Zwischenablage-API,
+// dann per verstecktem Textfeld.
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-copy],[data-copy-from]");
+  if (!b) return;
+  const text = b.dataset.copy !== undefined ? b.dataset.copy : (document.getElementById(b.dataset.copyFrom) || {}).textContent || "";
+  const done = ok => { const t = b.textContent; b.textContent = ok ? "kopiert ✓" : "nicht möglich"; setTimeout(() => b.textContent = t, 1500); };
+  const fallback = () => {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    document.body.removeChild(ta); done(ok);
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), fallback);
+  else fallback();
+});
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => d.open = false); });

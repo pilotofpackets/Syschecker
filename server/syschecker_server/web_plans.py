@@ -45,6 +45,7 @@ def users_from_form(form) -> list[dict]:
                       "password_hash": form.get(f"u{i}_password_hash") or "",
                       "ssh_keys": [k.strip() for k in (form.get(f"u{i}_keys") or "").splitlines() if k.strip()],
                       "sudo": form.get(f"u{i}_sudo") == "1", "groups": form.get(f"u{i}_groups") or "",
+                      "ssh_password": form.get(f"u{i}_sshpw") == "1",
                       "shell": form.get(f"u{i}_shell") or "/bin/bash"})
     return users
 
@@ -311,6 +312,9 @@ def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")
         todo = [u["user"] for u in cmp["users"] if not u["ok"]]
         for u in todo:
             db.create_job(host_id, "user_ensure", u, created_by=user)
+        pw_users = [u["user"]["name"] for u in cmp["users"] if u["user"].get("ssh_password")]
+        if pw_users:
+            db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users}, created_by=user)
         msg = f"{len(todo)} Benutzer werden angelegt/aktualisiert"
     elif what == "network":
         if not row or not row["plan"].get("network"):

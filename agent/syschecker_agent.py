@@ -1054,10 +1054,10 @@ def get_files(config: dict = None, state: dict = None) -> list:
 
 SSHD_KEYS = ("permitrootlogin", "passwordauthentication", "kbdinteractiveauthentication",
              "challengeresponseauthentication", "permitemptypasswords", "x11forwarding", "maxauthtries",
-             "pubkeyauthentication")
+             "pubkeyauthentication", "port")
 SSHD_DEFAULTS = {"permitrootlogin": "prohibit-password", "passwordauthentication": "yes",
                  "kbdinteractiveauthentication": "yes", "permitemptypasswords": "no", "x11forwarding": "no",
-                 "maxauthtries": "6", "pubkeyauthentication": "yes"}
+                 "maxauthtries": "6", "pubkeyauthentication": "yes", "port": "22"}
 
 
 def _sshd_from_files(path: str = "/etc/ssh/sshd_config", seen=None, depth: int = 0) -> dict:
@@ -1968,6 +1968,103 @@ def validate_user_params(p: dict) -> dict:
         raise ValueError("Passwort-Hash oder SSH-Key erforderlich")
     return {"name": name, "groups": groups, "ssh_keys": keys, "password_hash": pw, "shell": shell,
             "sudo": bool(p.get("sudo"))}
+
+
+SSH_USER_RE = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
+SSH_BEGIN, SSH_END = "# BEGIN syschecker: SSH-Passwort", "# END syschecker: SSH-Passwort"
+SSH_DROPIN = "00-syschecker-password.conf"
+
+
+def _strip_block(text: str) -> str:
+    out, skip = [], False
+    for line in text.splitlines(True):
+        if line.strip() == SSH_BEGIN:
+            skip = True
+            continue
+        if line.strip() == SSH_END:
+            skip = False
+            continue
+        if not skip:
+            out.append(line)
+    text = "".join(out)
+    return text.rstrip("\n") + "\n" if text.strip() else text     # Leerzeile vor dem Block mit entfernen
+
+
+def _includes_dropins(main_text: str) -> bool:
+    """Liest sshd_config die Dateien aus sshd_config.d ein, bevor eigene Einstellungen kommen?"""
+    for line in main_text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        return s.lower().startswith("include") and "sshd_config.d" in s
+    return False
+
+
+def ssh_password(params: dict, root: str = "/", run_cmd=None) -> tuple:
+    """SSH-Anmeldung mit Passwort: mode off (Schlüssel-Pflicht wie im Image) | users (nur diese Benutzer, per
+    „Match User“) | all. Prüft mit sshd -t und stellt bei Fehlern den vorherigen Stand wieder her."""
+    run_cmd = run_cmd or run
+    mode = params.get("mode")
+    users = [u for u in params.get("users") or [] if isinstance(u, str) and SSH_USER_RE.match(u)]
+    if mode not in ("off", "users", "all"):
+        raise ValueError("mode muss off, users oder all sein")
+    if mode == "users" and not users:
+        raise ValueError("Keine gültigen Benutzer angegeben")
+    etc = os.path.join(root, "etc/ssh")
+    main = os.path.join(etc, "sshd_config")
+    dropin = os.path.join(etc, "sshd_config.d", SSH_DROPIN)
+    if not os.path.isfile(main):
+        raise RuntimeError("Kein SSH-Server gefunden (%s fehlt)" % main)
+    old_main = read_file(main)
+    old_dropin = read_file(dropin) if os.path.exists(dropin) else None
+    new_main = _strip_block(old_main)
+    new_dropin = None
+    if mode == "all":
+        if _includes_dropins(new_main):
+            new_dropin = "# von syschecker gesetzt\nPasswordAuthentication yes\nKbdInteractiveAuthentication yes\n"
+        else:      # ohne Include: ganz nach oben (bei sshd gilt der erste Wert)
+            new_main = "%s\nPasswordAuthentication yes\n%s\n%s" % (SSH_BEGIN, SSH_END, new_main)
+    elif mode == "users":
+        # Match-Block ans Ende: gilt nur für diese Benutzer, alle anderen bleiben bei Schlüssel-Pflicht
+        new_main = new_main.rstrip("\n") + "\n\n%s\nMatch User %s\n    PasswordAuthentication yes\n%s\n" % (
+            SSH_BEGIN, ",".join(users), SSH_END)
+
+    def write(path, text, mode_bits=0o644):
+        tmp = path + ".syschecker-tmp"
+        with open(tmp, "w") as fh:
+            fh.write(text)
+        os.chmod(tmp, mode_bits)
+        os.replace(tmp, path)
+
+    def restore():
+        write(main, old_main)
+        if old_dropin is None:
+            if os.path.exists(dropin):
+                os.remove(dropin)
+        else:
+            write(dropin, old_dropin)
+
+    write(main, new_main)
+    if new_dropin is not None:
+        os.makedirs(os.path.dirname(dropin), exist_ok=True)
+        write(dropin, new_dropin)
+    elif os.path.exists(dropin):
+        os.remove(dropin)
+    sshd = shutil.which("sshd") or "/usr/sbin/sshd"
+    rc, out, err = run_cmd([sshd, "-t", "-f", main], timeout=30)
+    if rc != 0:
+        restore()
+        return 1, "", "SSH-Konfiguration ungültig – alter Stand wiederhergestellt:\n%s" % (err or out)
+    rc, out, err = run_cmd(["systemctl", "reload", "ssh"], timeout=60)
+    if rc != 0:
+        rc, out, err = run_cmd(["systemctl", "reload", "sshd"], timeout=60)
+    if rc != 0:
+        return rc, "", "Konfiguration geschrieben, aber SSH-Dienst ließ sich nicht neu laden: %s" % err
+    text = {"off": "SSH-Anmeldung mit Passwort: wie vom System vorgegeben (bei Cloud-Images aus, nur Schlüssel).",
+            "all": "SSH-Anmeldung mit Passwort für alle Benutzer erlaubt.",
+            "users": "SSH-Anmeldung mit Passwort erlaubt für: %s (alle anderen weiter nur mit Schlüssel)."
+            % ", ".join(users)}[mode]
+    return 0, text + "\n", ""
 
 
 def ensure_user(params: dict, root: str = "/") -> tuple:
@@ -3533,6 +3630,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             after = ("reboot", delay)
         elif jtype == "user_ensure":
             rc, out, err = ensure_user(params)
+        elif jtype == "ssh_password":
+            rc, out, err = ssh_password(params)
         elif jtype == "network_apply":
             rc, out, err = apply_network(params.get("network") or {}, config or {}, state or {})
         elif jtype in DOCKER_JOBS:

@@ -91,6 +91,11 @@ def host_inventory_context(db: Database, host: dict, tab: str) -> dict:
         for r in rows:
             r["keys"] = json.loads(r.pop("ssh_keys") or "[]")
         ctx["accounts"] = rows
+        last = db.one("SELECT * FROM jobs WHERE host_id = ? AND type = 'ssh_password' ORDER BY id DESC LIMIT 1",
+                      (hid,))
+        if last:
+            last["params"] = json.loads(last.get("params_json") or "{}")
+        ctx["ssh_pw_job"] = last
     elif tab == "network":
         ctx["ports"] = db.query("SELECT * FROM listening_ports WHERE host_id = ? ORDER BY loopback, port", (hid,))
     return ctx

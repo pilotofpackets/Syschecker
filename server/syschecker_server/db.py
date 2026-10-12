@@ -664,6 +664,7 @@ JOB_TYPES = {
     "cron_set": "Cronjob ändern",
     "autoupdate_set": "Automatische OS-Updates ein/aus",
     "verify": "Funktionsprüfung (Dienste, Ports, URLs)",
+    "ssh_password": "SSH-Anmeldung mit Passwort (an/aus)",
 }
 
 

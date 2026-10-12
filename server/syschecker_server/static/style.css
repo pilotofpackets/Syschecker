@@ -98,3 +98,8 @@ details summary { cursor: pointer; color: var(--accent); }
   header form input[type=search] { width: 150px !important; }
   .bar-row { grid-template-columns: minmax(90px, 40%) 1fr 36px; }
 }
+/* Zeilen mit Kopieren-Knopf (Netzwerk, SSH) */
+.copyrow { display: flex; align-items: center; gap: 8px; margin: 4px 0; flex-wrap: wrap; }
+.copyrow .lbl { color: var(--muted); font-size: 12px; width: 36px; flex: none; }
+.copyrow code { background: var(--code-bg); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+.nic { margin-bottom: 10px; }
