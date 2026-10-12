@@ -443,6 +443,67 @@ def test_proxmox_build_failure_is_logged(web, pve, app):
     assert "VM erstellen" in web.get(f"/plans/{pid}").text
 
 
+@pytest.mark.parametrize("breakage,expect", [
+    ("no_cloudinit", "kein Cloud-Init-Laufwerk"),
+    ("no_snippet", "Firstboot-Snippet „syschecker-firstboot.yaml“ fehlt auf Node pve1"),
+    ("no_snippet_storage", "Snippets anhaken"),
+])
+def test_proxmox_preflight_stops_before_clone(web, pve, app, breakage, expect):
+    """Häufigster Grund für „VM läuft, aber kein Agent“: Template ohne Cloud-Init oder Snippet fehlt."""
+    configure_pve(web, pve)
+    if breakage == "no_cloudinit":
+        del pve.vms[9000]["config"]["ide2"]
+    elif breakage == "no_snippet":
+        pve.snippets = []
+    else:
+        pve.snippets = None
+    page = web.get("/settings/proxmox?test=1").text                  # schon beim Verbindungstest sichtbar
+    assert expect in page
+    r = web.post("/plans", data=plan_form(method="proxmox", px_node="pve1", px_template="9000"),
+                 follow_redirects=False)
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    for _ in range(100):
+        if app.state.db.get_plan(pid)["status"] == "fehlgeschlagen":
+            break
+        time.sleep(0.1)
+    row = app.state.db.get_plan(pid)
+    assert row["status"] == "fehlgeschlagen" and expect in row["log"] and "keine VM angelegt" in row["log"]
+    assert not any(p.endswith("/clone") for _, p, _ in pve.calls)                # nichts geklont
+
+
+def test_stuck_vm_can_be_recreated(web, pve, app):
+    """VM läuft, Agent kommt nie: Hilfe anzeigen und per Knopf alte VM löschen + neu erstellen."""
+    db = app.state.db
+    configure_pve(web, pve)
+    r = web.post("/plans", data=plan_form(method="proxmox", px_node="pve1", px_template="9000"),
+                 follow_redirects=False)
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    for _ in range(100):
+        if db.get_plan(pid)["status"] == "installiert":
+            break
+        time.sleep(0.1)
+    assert db.get_plan(pid)["status"] == "installiert" and 123 in pve.vms
+    assert "Agent meldet sich nicht" not in web.get(f"/plans/{pid}").text          # noch nicht lange genug
+    db.execute("UPDATE host_plans SET updated_at = updated_at - 3600 WHERE id = ?", (pid,))
+    page = web.get(f"/plans/{pid}").text
+    assert "Agent meldet sich nicht" in page and "cloud-init status" in page and "VM löschen und neu erstellen" in page
+    pve.vms[123]["status"] = "stopped"
+    web.post(f"/plans/{pid}/rebuild")
+    for _ in range(100):
+        row = db.get_plan(pid)
+        if row["status"] == "installiert" and row["plan"]["proxmox"].get("vmid") == 124:
+            break
+        time.sleep(0.1)
+    row = db.get_plan(pid)
+    assert row["plan"]["proxmox"]["vmid"] == 124 and 123 not in pve.vms, row["log"]
+
+
+def test_proxmox_test_shows_all_good(web, pve):
+    configure_pve(web, pve)
+    page = web.get("/settings/proxmox?test=1").text
+    assert "Cloud-Init</span>" in page and "liegt auf allen Nodes" in page
+
+
 def test_firstboot_snippet_is_valid_cloud_config():
     text = proxmox.firstboot_snippet("https://checker.lan", "-----BEGIN CERTIFICATE-----\nABC\n"
                                      "-----END CERTIFICATE-----")

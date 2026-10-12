@@ -162,7 +162,20 @@ Dann siehst du alle VMs deines Test-Proxmox in syschecker – auch solche ohne A
 3. **„Fingerprint übernehmen“** klicken (Proxmox hat ein selbst ausgestelltes Zertifikat; damit merkt sich syschecker genau dieses), dann **„Speichern & testen“**.
 4. Nach etwa einer Minute stehen unter **Proxmox → VMs** alle VMs.
 
-Neue VMs automatisch aufsetzen lassen („Neuer Host → Proxmox-VM“) braucht noch ein Template – Schritt für Schritt in [docs/proxmox.md](docs/proxmox.md).
+### A8b. Neue VMs von syschecker anlegen lassen (optional)
+
+Damit eine neu angelegte VM **ihren Agent selbst installiert**, braucht Proxmox einmalig zwei Dinge. Fehlt eins davon, startet die VM zwar, meldet sich aber nie bei syschecker. Seit dieser Version prüft syschecker das vor dem Anlegen und sagt im Protokoll, was fehlt.
+
+Alles in syschecker unter **Proxmox → Umgebungen** – dort stehen die Befehle fertig zum Kopieren. Ausführen in der **Shell des Proxmox-Servers**: in Proxmox links den Node (z. B. `pve`) anklicken → **Shell**.
+
+1. **Snippets erlauben** (einmalig): in Proxmox **Datacenter → Storage → local → Edit** → bei **Content** zusätzlich **Snippets** auswählen → OK.
+2. **Firstboot-Snippet ablegen** (Abschnitt „2 · Firstboot-Snippet“): den ganzen grauen Kasten kopieren und in der Proxmox-Shell einfügen. Das ist ein kleines Skript, das beim ersten Start jeder neuen VM den Agent installiert.
+3. **Cloud-Image-Template anlegen** (Abschnitt „3 · Cloud-Image-Template“): die fünf Befehle nacheinander in der Proxmox-Shell ausführen. Das lädt ein fertiges Ubuntu-Abbild herunter und macht daraus die Vorlage 9000.
+   **Wichtig:** Eine normal von der ISO installierte VM eignet sich **nicht** als Template – es muss ein *Cloud-Image* sein (nur das führt das Snippet beim ersten Start aus).
+4. Auf **„Nur testen“** klicken. Es muss stehen: Template mit grünem **Cloud-Init** und „**Firstboot-Snippet** liegt auf allen Nodes“.
+5. Jetzt **Hosts → Neuer Host** → Weg **Proxmox-VM**, Template 9000 wählen, Netzwerk am einfachsten **DHCP**, einen Benutzer mit Passwort anlegen (damit du dich zur Not in der Konsole anmelden kannst) → speichern. Nach 2–5 Minuten erscheint die VM unter **Hosts**.
+
+Meldet sich eine VM nach 10 Minuten nicht, zeigt die Seite des Bauplans eine Hilfe mit Befehlen zur Fehlersuche und den Knopf **„VM löschen und neu erstellen“**. Mehr Details: [docs/proxmox.md](docs/proxmox.md).
 
 ### A9. Was du als Nächstes ausprobieren kannst
 

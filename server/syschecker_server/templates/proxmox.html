@@ -23,8 +23,11 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
   {% if info.error %}<div class="flash error">{{ info.error }}</div>
   {% else %}
   <p><span class="badge ok">verbunden</span> Proxmox VE {{ pve_version }} · Nodes: {{ info.nodes|join(', ') or '–' }}</p>
-  <p>Templates: {% for t in info.templates %}<code>{{ t.vmid }} {{ t.name }}</code> {% else %}<span class="badge warn">keine</span> – siehe Schritt 3{% endfor %}<br>
+  <p>Templates: {% for t in info.templates %}<code>{{ t.vmid }} {{ t.name }}</code>{% if t.problem %} <span class="badge warn" title="{{ t.problem }}">kein Cloud-Init</span>{% else %} <span class="badge ok">Cloud-Init</span>{% endif %} {% else %}<span class="badge warn">keine</span> – siehe Abschnitt „3 · Cloud-Image-Template“ unten{% endfor %}<br>
   Bridges: {{ info.bridges|join(', ') or '–' }} · Storages: {{ info.storages|join(', ') or '–' }}</p>
+  {% for t in info.templates if t.problem %}<div class="flash error">{{ t.problem }}</div>{% endfor %}
+  {% for p in info.snippet_problems %}<div class="flash error">{{ p }}</div>{% endfor %}
+  {% if info.nodes and not info.snippet_problems %}<p><span class="badge ok">Firstboot-Snippet</span> liegt auf allen Nodes.</p>{% endif %}
   {% endif %}
 </div>
 {% endif %}

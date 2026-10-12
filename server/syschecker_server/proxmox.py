@@ -92,11 +92,11 @@ def configured(cfg: dict) -> bool:
     return bool(cfg.get("url") and cfg.get("token_id") and cfg.get("token_secret"))
 
 
-def choices(db: Database, cluster_id: int | None = None) -> dict:
+def choices(db: Database, cluster_id: int | None = None, checks: bool = False) -> dict:
     """Auswahllisten (Nodes, Templates, Bridges, Storages) einer Umgebung für Formulare."""
     cfg = load_config(db, cluster_id)
     out = {"configured": configured(cfg), "nodes": [], "templates": [], "bridges": [], "storages": [],
-           "error": "", "cfg": cfg, "clusters": [{"id": c["id"], "name": c["name"]} for c in list_clusters(db)]}
+           "snippet_problems": [], "error": "", "cfg": cfg, "clusters": [{"id": c["id"], "name": c["name"]} for c in list_clusters(db)]}
     if not out["configured"]:
         return out
     try:
@@ -107,6 +107,10 @@ def choices(db: Database, cluster_id: int | None = None) -> dict:
             out["templates"] = client.templates(node)
             out["bridges"] = client.bridges(node)
             out["storages"] = client.storages(node)
+            for t in out["templates"]:
+                t["problem"] = check_template(client, node, t["vmid"]) if checks else None
+        if checks:
+            out["snippet_problems"] = [p for p in (check_snippet(client, n, cfg) for n in out["nodes"]) if p]
     except ProxmoxError as e:
         out["error"] = str(e)
     return out
@@ -297,6 +301,41 @@ def firstboot_snippet(public_url: str, ca_pem: str = "") -> str:
     return "\n".join(lines) + "\n"
 
 
+def check_template(client: "ProxmoxClient", node: str, template) -> str | None:
+    """Ohne Cloud-Init-Laufwerk läuft das Firstboot-Snippet nie – dann kommt kein Agent."""
+    try:
+        tcfg = client.request("GET", f"/nodes/{quote(node)}/qemu/{int(template)}/config") or {}
+    except ProxmoxError as e:
+        return f"Template {template} auf Node {node} nicht lesbar: {e}"
+    if not any("cloudinit" in str(v) for v in tcfg.values()):
+        return (f"Template {template} hat kein Cloud-Init-Laufwerk – so wird der Agent nie installiert. Das Template "
+                "muss aus einem Cloud-Image entstehen (z. B. ubuntu-24.04-server-cloudimg), nicht aus einer normal "
+                "installierten VM. Anleitung: Proxmox-Seite in syschecker, Abschnitt „3 · Cloud-Image-Template“.")
+    return None
+
+
+def check_snippet(client: "ProxmoxClient", node: str, cfg: dict) -> str | None:
+    """Das Firstboot-Snippet muss auf jedem Node liegen (Proxmox erlaubt kein Hochladen per API)."""
+    storage = cfg.get("snippet_storage") or "local"
+    name = cfg.get("snippet_name") or "syschecker-firstboot.yaml"
+    try:
+        items = client.request("GET", f"/nodes/{quote(node)}/storage/{quote(storage)}/content?content=snippets") or []
+    except ProxmoxError as e:
+        return (f"Snippets auf Storage „{storage}“ (Node {node}) nicht lesbar: {e}. Der Storage muss den Inhaltstyp "
+                f"„Snippets“ erlauben: Datacenter → Storage → {storage} → Bearbeiten → Inhalt → Snippets anhaken "
+                f"(oder auf dem Node: pvesm set {storage} --content iso,vztmpl,backup,snippets).")
+    if not any(str(i.get("volid", "")).endswith(f"snippets/{name}") for i in items):
+        return (f"Firstboot-Snippet „{name}“ fehlt auf Node {node} (Storage „{storage}“) – ohne Snippet startet die VM, "
+                "installiert aber keinen Agent. Den Befehl von der Proxmox-Seite in syschecker (Abschnitt "
+                "„2 · Firstboot-Snippet“) einmalig auf diesem Node ausführen.")
+    return None
+
+
+def preflight(client: "ProxmoxClient", node: str, template, cfg: dict) -> list[str]:
+    """Vor dem Klonen: kann die VM ihren Agent überhaupt bekommen? Liefert Probleme (leer = alles gut)."""
+    return [p for p in (check_template(client, node, template), check_snippet(client, node, cfg)) if p]
+
+
 def smbios1(existing: str, token: str) -> str:
     """SMBIOS-Typ-1 mit dem Bauplan-Token als Seriennummer; die UUID des Klons bleibt erhalten."""
     uuid = next((p.split("=", 1)[1] for p in (existing or "").split(",") if p.startswith("uuid=")), "")
@@ -378,6 +417,11 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         client = client or ProxmoxClient(cfg)
         if not node:
             raise ProxmoxError("Kein Proxmox-Node gewählt")
+        problems = preflight(client, node, px["template"], cfg)
+        if problems:
+            for p in problems:
+                db.plan_log(plan_id, f"Vorab-Prüfung: {p}")
+            raise ProxmoxError("Vorab-Prüfung fehlgeschlagen – es wurde keine VM angelegt (Details oben)")
         mac = plan.get("mac") or random_mac()
         plan["mac"] = mac
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))

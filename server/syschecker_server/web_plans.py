@@ -213,7 +213,8 @@ def plan_rebuild(plan_id: int, user: str = Depends(web_role("operator")), db: Da
     if row["status"] in ("wird erstellt",) or proxmox.is_building(db, plan_id):
         return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
     old_vm = None
-    if row["status"] in ("fehlgeschlagen", "geplant"):
+    stuck = row["status"] == "installiert" and not row.get("host_id")    # VM läuft, Agent kam nie
+    if row["status"] in ("fehlgeschlagen", "geplant") or stuck:
         try:
             old_vm = vms.plan_vm(db, row["plan"])
         except proxmox.ProxmoxError as e:

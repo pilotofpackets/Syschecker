@@ -37,7 +37,7 @@ def proxmox_settings(request: Request, cluster: str = "", test: str = "", user: 
             raise HTTPException(status_code=404)
     info, version = None, ""
     if test and cfg.get("id") and proxmox.configured(cfg):
-        info = proxmox.choices(db, cfg["id"])
+        info = proxmox.choices(db, cfg["id"], checks=True)
         if not info["error"]:
             try:
                 version = proxmox.ProxmoxClient(cfg, timeout=10).version().get("version", "")

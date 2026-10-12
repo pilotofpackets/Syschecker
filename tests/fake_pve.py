@@ -18,9 +18,11 @@ class FakePve:
         self.rolled_back = []
         self.vm_config = {}
         self.next_id = 123
+        self.snippets = ["local:snippets/syschecker-firstboot.yaml"]   # liegt auf dem Node
         self.clock = 1760000000 + 86400 * 365   # Zeitstempel neuer Snapshots
         self.vms = {
-            9000: {"name": "ubuntu-2404", "template": 1, "status": "stopped", "config": {"scsi0": "local-lvm:base"}},
+            9000: {"name": "ubuntu-2404", "template": 1, "status": "stopped",
+                   "config": {"scsi0": "local-lvm:base", "ide2": "local-lvm:vm-9000-cloudinit,media=cdrom"}},
             100: {"name": "fremd01", "template": 0, "status": "running", "uptime": 3600, "cpu": 0.25, "maxcpu": 2,
                   "mem": 1 << 30, "maxmem": 2 << 30, "maxdisk": 20 << 30,
                   "config": {"net0": "virtio=BC:24:11:AA:00:64,bridge=vmbr0", "scsi0": "local-lvm:vm-100-disk-0"},
@@ -83,6 +85,10 @@ class FakePve:
                     if query.get("content") == "backup":
                         return self._reply([{"storage": "pbs", "type": "pbs"}])
                     return self._reply([{"storage": "local-lvm"}])
+                if (method, path) == ("GET", "/nodes/pve1/storage/local/content") and query.get("content") == "snippets":
+                    if fake.snippets is None:
+                        return self._reply("storage 'local' does not support content-type 'snippets'", 500)
+                    return self._reply([{"volid": v, "content": "snippets"} for v in fake.snippets])
                 if (method, path) == ("GET", "/nodes/pve1/storage/pbs/content"):
                     return self._reply(fake.backups)
                 if (method, path) == ("GET", "/cluster/nextid"):
