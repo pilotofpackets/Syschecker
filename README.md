@@ -276,6 +276,14 @@ Prometheus-Scrape-Config:
   static_configs: [{ targets: ["syschecker.example.lan"] }]
 ```
 
+## Windows-VMs (Proxmox)
+
+Im Bauplan (Proxmox-VM) **Betriebssystem: Windows** wählen. Geklont wird aus einem Windows-Template (mit `sysprep` vorbereitet; Konten, Lizenz und Sprache über `unattend.xml`). Ist [cloudbase-init](https://cloudbase.it/cloudbase-init/) im Template, übernimmt Windows Name, IP und DNS aus dem Bauplan, sonst DHCP. Windows-VMs laufen ohne Agent:
+- **Ping-Überwachung**: IP fest an der VM eingetragen, sonst vom QEMU-Guest-Agent (Windows-Treiber „virtio-win“) oder aus der Cloud-Init-IP. Antwortet eine VM, die schon einmal geantwortet hat, über 60 s nicht mehr, kommt eine Meldung (und wieder, wenn sie zurück ist). Windows sperrt Ping von Haus aus: Firewall-Regel „Datei- und Druckerfreigabe (Echoanforderung – ICMPv4 eingehend)“ aktivieren.
+- **Snapshots, Backups, Start/Stopp, Sicherungspläne** wie bei allen Proxmox-VMs. In der VM-Liste sind Windows-VMs gekennzeichnet.
+
+Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.
+
 ## VM-Sicherung (Backups, Snapshots, zweiter Ort)
 
 **Bereitstellen → VM-Sicherung**: Sicherungspläne für Proxmox-VMs – alle, eine Umgebung, eine Hostgruppe, ein Proxmox-Tag (`tag:produktiv`) oder einzelne VMs (`vms:1/100,1/101`), auch fremde VMs ohne Agent. Je Plan Uhrzeit und Wochentage.

@@ -115,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     vmbackup.notifier = notifier
     vmpolicy.notifier = notifier
     pinger = Pinger(db, settings.ping_interval)
+    pinger.notifier = notifier
     scheduler = Scheduler(db, settings, notifier=notifier)
     scheduler.tasks.append(backup.scheduled_task(db, settings))
     scheduler.tasks.append(vulns.scheduled_task(db, settings, notifier))

@@ -108,6 +108,9 @@ def ping(address: str, method: str, timeout: float = 1.0) -> float | None:
     return None
 
 
+VM_DOWN_AFTER = 60       # Sekunden ohne Ping-Antwort, bis eine VM ohne Agent als nicht erreichbar gemeldet wird
+
+
 class Pinger:
     def __init__(self, db: Database, interval: int = 10):
         self.db = db
@@ -116,14 +119,48 @@ class Pinger:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.pool = ThreadPoolExecutor(max_workers=32, thread_name_prefix="syschecker-ping")
+        self.notifier = None                       # wird in main.py gesetzt
 
     def targets(self) -> list[dict]:
         return self.db.query("SELECT id, primary_ip FROM hosts WHERE primary_ip IS NOT NULL AND primary_ip != '' "
                              "AND primary_ip NOT LIKE '%:%'")
 
+    def vm_targets(self) -> list[dict]:
+        """VMs ohne Agent (z. B. Windows, fremde VMs): IP fest eingetragen oder vom Guest-Agent/Cloud-Init."""
+        rows = self.db.query("SELECT cluster_id, vmid, name, status, ping_ok_at, ping_alert, "
+                             "COALESCE(NULLIF(ip_manual, ''), ip_guest) AS ip FROM proxmox_vms "
+                             "WHERE template = 0 AND host_id IS NULL AND status = 'running'")
+        return [r for r in rows if r["ip"] and ":" not in r["ip"]]
+
+    def run_vms(self, now: int | None = None) -> int:
+        now = now or int(time.time())
+        vms = self.vm_targets()
+        results = list(self.pool.map(lambda v: (v, ping(v["ip"], self.method)), vms))
+        for vm, rtt in results:
+            key = (vm["cluster_id"], vm["vmid"])
+            if rtt is None:
+                self.db.execute("UPDATE proxmox_vms SET ping_checked_at = ?, ping_ms = NULL WHERE cluster_id = ? "
+                                "AND vmid = ?", (now, *key))
+                # erst melden, wenn sie schon einmal geantwortet hat (Windows sperrt Ping von Haus aus)
+                if vm["ping_ok_at"] and now - vm["ping_ok_at"] > VM_DOWN_AFTER and not vm["ping_alert"]:
+                    self.db.execute("UPDATE proxmox_vms SET ping_alert = 1 WHERE cluster_id = ? AND vmid = ?", key)
+                    if self.notifier:
+                        self.notifier.emit("vm_unreachable", f"VM {vm['name'] or vm['vmid']} ({vm['ip']}) antwortet "
+                                                             "nicht mehr auf Ping", "läuft laut Proxmox, ohne Agent")
+            else:
+                self.db.execute("UPDATE proxmox_vms SET ping_checked_at = ?, ping_ms = ?, ping_ok_at = ?, "
+                                "ping_alert = 0 WHERE cluster_id = ? AND vmid = ?", (now, round(rtt, 2), now, *key))
+                if vm["ping_alert"] and self.notifier:
+                    self.notifier.emit("vm_reachable", f"VM {vm['name'] or vm['vmid']} ({vm['ip']}) wieder erreichbar")
+        return len(results)
+
     def run_once(self) -> int:
         if not self.method or (self.db.get_setting("ping_enabled") or "1") != "1":
             return 0
+        try:
+            self.run_vms()
+        except Exception:  # noqa: BLE001 - Host-Ping soll weiterlaufen
+            log.exception("Fehler beim Ping der VMs")
         hosts = self.targets()
         now = int(time.time())
         results = list(self.pool.map(lambda h: (h["id"], ping(h["primary_ip"], self.method)), hosts))

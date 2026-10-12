@@ -215,6 +215,21 @@ class ProxmoxClient:
     def vm_config(self, node: str, vmid: int, kind: str = "qemu") -> dict:
         return self.request("GET", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/config") or {}
 
+    def guest_ipv4(self, node: str, vmid: int) -> str:
+        """Erste brauchbare IPv4 laut QEMU-Guest-Agent (leer, wenn kein Agent in der VM läuft)."""
+        try:
+            data = self.request("GET", f"/nodes/{quote(node)}/qemu/{int(vmid)}/agent/network-get-interfaces") or {}
+        except ProxmoxError:
+            return ""
+        for iface in (data.get("result") if isinstance(data, dict) else data) or []:
+            if iface.get("name") in ("lo", "Loopback Pseudo-Interface 1"):
+                continue
+            for a in iface.get("ip-addresses") or []:
+                ip = a.get("ip-address") or ""
+                if a.get("ip-address-type") == "ipv4" and not ip.startswith(("127.", "169.254.")):
+                    return ip
+        return ""
+
     def snapshots(self, node: str, vmid: int, kind: str = "qemu") -> list[dict]:
         snaps = self.request("GET", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot") or []
         return sorted(({"name": s.get("name"), "time": s.get("snaptime") or 0, "description": s.get("description", "")}
@@ -359,8 +374,15 @@ def check_snippet(client: "ProxmoxClient", node: str, cfg: dict) -> str | None:
     return None
 
 
-def preflight(client: "ProxmoxClient", node: str, template, cfg: dict) -> list[str]:
-    """Vor dem Klonen: kann die VM ihren Agent überhaupt bekommen? Liefert Probleme (leer = alles gut)."""
+def preflight(client: "ProxmoxClient", node: str, template, cfg: dict, windows: bool = False) -> list[str]:
+    """Vor dem Klonen: kann die VM ihren Agent überhaupt bekommen? Liefert Probleme (leer = alles gut).
+    Windows-VMs bekommen keinen Agent – dort muss nur das Template lesbar sein."""
+    if windows:
+        try:
+            client.request("GET", f"/nodes/{quote(node)}/qemu/{int(template)}/config")
+            return []
+        except ProxmoxError as e:
+            return [f"Template {template} auf Node {node} nicht lesbar: {e}"]
     return [p for p in (check_template(client, node, template), check_snippet(client, node, cfg)) if p]
 
 
@@ -394,7 +416,9 @@ def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
         "ipconfig0": hostplan.proxmox_ipconfig(net),
         "nameserver": " ".join(net.get("dns") or []) or None,
         "searchdomain": " ".join(net.get("search") or []) or None,
-        "cicustom": f"vendor={cfg.get('snippet_storage') or 'local'}:snippets/{cfg.get('snippet_name')}",
+        # Windows: kein Linux-Firstboot-Snippet; IP/DNS/Name liest cloudbase-init (falls im Template) aus Cloud-Init
+        "cicustom": None if plan.get("os") == "windows" else
+        f"vendor={cfg.get('snippet_storage') or 'local'}:snippets/{cfg.get('snippet_name')}",
         "agent": "enabled=1",
         "onboot": 1,
         "description": f"Erstellt von syschecker (Bauplan {plan['hostname']})",
@@ -403,7 +427,7 @@ def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
         params[f"net{i}"] = nic_device(nic, px.get("bridge") or cfg.get("bridge") or "vmbr0")
         params[f"ipconfig{i}"] = hostplan.proxmox_ipconfig(nic["net"])
     first = (plan.get("users") or [None])[0]
-    if first:
+    if first and plan.get("os") != "windows":    # Windows: Konten/Passwort über das sysprep-Template (unattend.xml)
         params["ciuser"] = first["name"]
         if first.get("ssh_keys"):
             # Proxmox erwartet die Keys URL-kodiert
@@ -458,7 +482,7 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         client = client or ProxmoxClient(cfg)
         if not node:
             raise ProxmoxError("Kein Proxmox-Node gewählt")
-        problems = preflight(client, node, px["template"], cfg)
+        problems = preflight(client, node, px["template"], cfg, windows=plan.get("os") == "windows")
         if problems:
             for p in problems:
                 db.plan_log(plan_id, f"Vorab-Prüfung: {p}")
@@ -496,7 +520,9 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
                 db.plan_log(plan_id, f"Hinweis: Festplatte nicht vergrößert ({e})")
         upid = client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/status/start", {})
         client.wait_task(node, upid, timeout=120)
-        waiting = "warte auf die Grundinstallation (ohne Agent)" if plan.get("managed") is False else "warte auf den Agent"
+        waiting = ("Windows-VM ohne Agent – Überwachung per Ping, Snapshots und Backups über Proxmox"
+                   if plan.get("os") == "windows" else
+                   "warte auf die Grundinstallation (ohne Agent)" if plan.get("managed") is False else "warte auf den Agent")
         db.plan_log(plan_id, f"VM {vmid} gestartet (MAC {mac}) – {waiting}", "installiert")
     except (ProxmoxError, ValueError, KeyError) as e:
         db.plan_log(plan_id, f"Fehler: {e}", "fehlgeschlagen")

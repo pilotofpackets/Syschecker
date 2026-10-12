@@ -32,7 +32,10 @@
     {% elif px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
     {% set pp = plan.proxmox or {} %}
     <div class="fields">
-      <label class="field">Verwaltung<select name="managed">
+      <label class="field">Betriebssystem<select name="os" onchange="var w=this.value=='windows';var m=this.form.managed;m.value=w?'0':m.value;m.disabled=w;document.querySelectorAll('.os-linux').forEach(function(e){e.style.display=w?'none':''})">
+        <option value="linux" {{ 'selected' if plan.os != 'windows' }}>Linux</option>
+        <option value="windows" {{ 'selected' if plan.os == 'windows' }}>Windows (ohne Agent: Ping, Snapshots, Backups)</option></select></label>
+      <label class="field">Verwaltung<select name="managed" {{ 'disabled' if plan.os == 'windows' }}>
         <option value="1" {{ 'selected' if plan.managed != false }}>mit Agent (überwacht und steuerbar)</option>
         <option value="0" {{ 'selected' if plan.managed == false }}>ohne Agent – fremde Maschine (nur VM + Grundinstallation)</option></select></label>
       <label class="field">Proxmox-Umgebung<select name="px_cluster" id="px_cluster" onchange="loadPx(this.value)">{% for c in px.clusters %}<option value="{{ c.id }}" {{ 'selected' if c.id == px.cfg.id }}>{{ c.name }}</option>{% endfor %}</select></label>
@@ -46,6 +49,9 @@
       <label class="field">Storage (leer = wie Template)<select name="px_storage"><option value="">–</option>{% for s in px.storages %}<option {{ 'selected' if (pp.storage or px.cfg.storage) == s }}>{{ s }}</option>{% endfor %}</select></label>
     </div>
     <p class="muted">VLAN wird als Tag an der virtuellen Netzwerkkarte gesetzt; die VM selbst braucht keine VLAN-Konfiguration.</p>
+    <p class="muted">Windows: Template aus einer mit <code>sysprep</code> vorbereiteten Windows-VM (Konten, Lizenz, Sprache über <code>unattend.xml</code>).
+      Mit <a href="https://cloudbase.it/cloudbase-init/" target="_blank" rel="noopener">cloudbase-init</a> im Template übernimmt Windows Name, IP und DNS aus diesem Bauplan; sonst per DHCP.
+      Überwacht wird per Ping (IP aus dem Bauplan, dem QEMU-Guest-Agent oder fest an der VM eingetragen); Snapshots und Backups wie bei allen VMs.</p>
   </div>
   {% endif %}
 
@@ -64,7 +70,7 @@
     {{ pm.nics_editor(plan.extra_nics or [], px.bridges if px is defined and px else []) }}
   </div>
 
-  <div class="panel">
+  <div class="panel os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">
     <h2 style="margin-top:0">Zeit (NTP)</h2>
     <label class="field">NTP-Server (einer pro Zeile, Hostname oder IP)<textarea name="ntp_servers" style="min-height:60px" placeholder="leer = aus dem Profil, sonst Standard der Distribution">{{ (plan.ntp_servers or [])|join('\n') }}</textarea></label>
     <p class="muted">Nötig, wenn öffentliche Zeitserver (pool.ntp.org, ntp.ubuntu.com) gesperrt sind – dann z. B. den internen Zeitserver oder das Gateway eintragen.
@@ -72,14 +78,14 @@
     {% for p in profiles if (p.install or {}).ntp_servers %}<br>Profil <strong>{{ p.name }}</strong>: {{ p.install.ntp_servers|join(', ') }}{% endfor %}</p>
   </div>
 
-  <div class="panel">
+  <div class="panel os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">
     <h2 style="margin-top:0">Benutzer</h2>
     <p class="muted">Zusätzlich zu den Benutzern aus dem Profil. Gleicher Name überschreibt das Profil.</p>
     {{ pm.users_editor(plan.users or []) }}
     {{ pm.root_fields(plan.root, inherit=True) }}
   </div>
 
-  <div class="panel">
+  <div class="panel os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">
     <h2 style="margin-top:0">Pakete</h2>
     {{ m.pkg_picker('packages', plan.packages, pkg_groups(request), 'Zusätzlich zu den Paketen aus dem Profil.') }}
   </div>

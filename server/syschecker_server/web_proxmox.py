@@ -139,6 +139,25 @@ def vms_page(request: Request, q: str = "", user: str = Depends(require_web_user
                   last_sync=int(db.get_setting("pve_last_sync") or 0), ACTIONS=vms.ACTIONS)
 
 
+@router.post("/vms/{cluster_id}/{vmid}/ip")
+def vm_set_ip(cluster_id: int, vmid: int, ip: str = Form(""), user: str = Depends(web_role("operator")),
+              db: Database = Depends(get_db)):
+    """Feste IP für den Ping einer VM ohne Agent (leer = vom Guest-Agent bzw. aus Cloud-Init)."""
+    import ipaddress
+    ip = ip.strip()
+    if ip:
+        try:
+            ip = str(ipaddress.IPv4Address(ip))
+        except ValueError:
+            return redirect(f"/vms/{cluster_id}/{vmid}", err="Ungültige IPv4-Adresse")
+    if not vms.get_vm(db, cluster_id, vmid):
+        raise HTTPException(status_code=404)
+    db.execute("UPDATE proxmox_vms SET ip_manual = ?, ping_alert = 0, ping_ok_at = NULL WHERE cluster_id = ? "
+               "AND vmid = ?", (ip, cluster_id, vmid))
+    db.audit(user, "vm.ip", f"{cluster_id}/{vmid} {ip or 'automatisch'}")
+    return redirect(f"/vms/{cluster_id}/{vmid}", msg="Gespeichert")
+
+
 @router.get("/vms/{cluster_id}/{vmid}", response_class=HTMLResponse)
 def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(require_web_user),
             db: Database = Depends(get_db)):

@@ -344,6 +344,11 @@ def normalize_plan(plan: dict) -> dict:
         # False = fremde Maschine: nur Proxmox + Grundinstallation, kein Agent
         "managed": plan.get("managed", True) not in (False, "0", "false", "no", ""),
     }
+    out["os"] = "windows" if plan.get("os") == "windows" else "linux"
+    if out["os"] == "windows":
+        if method != "proxmox":
+            raise PlanError("Windows gibt es nur als Proxmox-VM (aus einem Windows-Template)")
+        out["managed"] = False                   # kein Agent: Ping, Snapshots, Backups über Proxmox
     if not out["managed"] and method != "proxmox":
         raise PlanError("Maschinen ohne Agent gibt es nur als Proxmox-VM")
     if len(out["extra_nics"]) > MAX_EXTRA_NICS:

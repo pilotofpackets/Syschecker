@@ -1,0 +1,76 @@
+"""Windows-VMs auf Proxmox (ohne Agent) und Ping-Überwachung von VMs ohne Agent."""
+
+import shutil
+import time
+
+import pytest
+
+from fake_pve import FakePve
+from syschecker_server import hostplan, pinger, vms
+from test_plans import configure_pve, plan_form
+
+
+@pytest.fixture
+def pve(tmp_path, web):
+    if not shutil.which("openssl"):
+        pytest.skip("openssl fehlt")
+    f = FakePve(tmp_path)
+    configure_pve(web, f)
+    yield f
+    f.close()
+
+
+def test_windows_plan_rules():
+    with pytest.raises(hostplan.PlanError, match="nur als Proxmox-VM"):
+        hostplan.normalize_plan({"hostname": "win01", "method": "iso", "os": "windows",
+                                 "network": {"ipv4": {"mode": "dhcp"}}})
+    p = hostplan.normalize_plan({"hostname": "win01", "method": "proxmox", "os": "windows", "managed": "1",
+                                 "network": {"ipv4": {"mode": "dhcp"}}, "proxmox": {"template": 9000}})
+    assert p["os"] == "windows" and p["managed"] is False
+
+
+def test_windows_vm_build_without_snippet_or_agent(app, web, pve):
+    pve.snippets = None                     # Linux bräuchte das Snippet – Windows nicht
+    form = plan_form(method="proxmox", hostname="win01", os="windows", ipv6_mode="auto", px_node="pve1",
+                     px_template="9000")
+    assert "Windows (ohne Agent" in web.get("/plans/new").text
+    r = web.post("/plans", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    for _ in range(100):
+        if app.state.db.get_plan(pid)["status"] in ("installiert", "fehlgeschlagen"):
+            break
+        time.sleep(0.1)
+    row = app.state.db.get_plan(pid)
+    assert row["status"] == "installiert", row["log"]
+    assert "Windows-VM ohne Agent" in row["log"]
+    c = pve.vm_config
+    assert "cicustom" not in c and "ciuser" not in c and c["ipconfig0"].startswith("ip=10.0.10.25/24")
+
+
+def test_ping_for_vms_without_agent(app, web, pve, monkeypatch):
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    cid = vms.proxmox.list_clusters(db)[0]["id"]
+    assert "keine IP bekannt" in web.get(f"/vms/{cid}/100").text
+    assert "Ungültige" in web.post(f"/vms/{cid}/100/ip", data={"ip": "kaputt"}).text
+    web.post(f"/vms/{cid}/100/ip", data={"ip": "10.0.0.50"})
+    events = []
+
+    class N:
+        def emit(self, kind, title, body="", host=None):
+            events.append(kind)
+    p = pinger.Pinger(db)
+    p.method, p.notifier = "socket", N()
+    answers = iter([1.5, None, None, 2.0])
+    monkeypatch.setattr(pinger, "ping", lambda ip, method, timeout=1.0: next(answers))
+    p.run_vms(now=1000)
+    assert vms.get_vm(db, cid, 100)["ping_ms"] == 1.5
+    p.run_vms(now=1030)                                    # noch innerhalb der Frist
+    assert events == []
+    p.run_vms(now=1100)
+    assert events == ["vm_unreachable"] and vms.get_vm(db, cid, 100)["ping_alert"] == 1
+    p.run_vms(now=1110)
+    assert events == ["vm_unreachable", "vm_reachable"]
+    p.pool.shutdown(wait=False)
+    assert "Ping an" in web.get(f"/vms/{cid}/100").text and "10.0.0.50" in web.get(f"/vms/{cid}/100").text

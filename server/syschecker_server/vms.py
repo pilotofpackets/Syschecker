@@ -52,6 +52,7 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
             except proxmox.ProxmoxError as e:
                 log.info("Backups auf %s/%s nicht lesbar: %s", cluster["name"], node, e)
     seen = set()
+    extra: dict = {}
     for r in resources:
         vmid = int(r["vmid"])
         seen.add(vmid)
@@ -72,6 +73,13 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
                 row["smbios_uuid"] = smbios_uuid(vmcfg)
                 row["snapshots_json"] = json.dumps(client.snapshots(row["node"], vmid, kind))
                 row["details_at"] = now()
+                ip = ""
+                if kind == "qemu" and row["status"] == "running" and re.match(r"^(1|enabled=1)",
+                                                                                 str(vmcfg.get("agent") or "")):
+                    ip = client.guest_ipv4(row["node"], vmid)
+                m = re.search(r"(?:^|,)ip=(\d+\.\d+\.\d+\.\d+)/", str(vmcfg.get("ipconfig0") or ""))
+                extra[vmid] = {"ostype": str(vmcfg.get("ostype") or ""),
+                               "ip_guest": ip or (m.group(1) if m else old.get("ip_guest") or "")}
             except proxmox.ProxmoxError as e:
                 log.info("Details zu VM %s nicht lesbar: %s", vmid, e)
         if details:
@@ -89,6 +97,9 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
             "snapshots_json = excluded.snapshots_json, backups_json = excluded.backups_json, "
             "details_at = excluded.details_at, smbios_uuid = excluded.smbios_uuid, updated_at = excluded.updated_at",
             dict(row, updated_at=now()))
+    for vmid, e in extra.items():
+        db.execute("UPDATE proxmox_vms SET ostype = ?, ip_guest = ? WHERE cluster_id = ? AND vmid = ?",
+                   (e["ostype"], e["ip_guest"], cluster["id"], vmid))
     gone = set(known) - seen
     for vmid in gone:
         db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster["id"], vmid))

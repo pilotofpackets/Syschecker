@@ -64,6 +64,7 @@ def nics_from_form(form) -> list[dict]:
 def plan_from_form(form) -> dict:
     return {
         "hostname": form.get("hostname"), "profile": form.get("profile"), "method": form.get("method"),
+        "os": form.get("os") or "linux",
         "mac": normalize_mac(form.get("mac") or "") or (form.get("mac") or ""),
         "network": {
             "interface": form.get("iface"), "vlan": form.get("vlan") if form.get("net_mode") == "vlan" else None,

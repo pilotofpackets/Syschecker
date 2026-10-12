@@ -53,6 +53,8 @@ EVENTS = {
     "config_changed": ("Wichtige Konfigurationsdatei geändert (sshd, sudoers, passwd …)", True),
     "baseline": ("Sicherheits-Grundschutz verletzt (z. B. Root-Login, Firewall aus)", True),
     "ip_changed": ("IP-Adresse eines Hosts hat sich geändert", True),
+    "vm_unreachable": ("VM ohne Agent (z. B. Windows) antwortet nicht mehr auf Ping", True),
+    "vm_reachable": ("VM ohne Agent wieder erreichbar", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -63,7 +65,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "health_recovered": "ok", "rollout_failed": "critical", "rollout_done": "ok",
             "security_overdue": "warning", "os_eol": "warning", "backup_failed": "critical",
             "vm_backup": "warning", "config_changed": "warning",
-            "baseline": "warning", "ip_changed": "info"}
+            "baseline": "warning", "ip_changed": "info",
+            "vm_unreachable": "critical", "vm_reachable": "ok"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

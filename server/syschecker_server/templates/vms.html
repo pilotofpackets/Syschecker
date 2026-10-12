@@ -15,9 +15,10 @@ Zuordnung zum Host über die MAC-Adresse. Letzter Abgleich {{ last_sync|ago }}.<
   <table>
     <tr><th>VM</th><th>Umgebung / Node</th><th>Status</th><th class="num">CPU</th><th class="num">RAM</th><th>Host (Agent)</th><th>Backup</th><th></th></tr>
     {% for v in vms if not v.template %}
-    <tr><td><a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}">{{ v.vmid }} {{ v.name }}</a>{% if v.kind == 'lxc' %} <span class="badge">LXC</span>{% endif %}</td>
+    <tr><td><a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}">{{ v.vmid }} {{ v.name }}</a>{% if v.kind == 'lxc' %} <span class="badge">LXC</span>{% endif %}{% if (v.ostype or '').startswith('win') %} <span class="badge">Windows</span>{% endif %}</td>
       <td>{{ v.cluster }} / {{ v.node }}</td>
-      <td>{% if v.status == 'running' %}<span class="badge ok">läuft</span>{% elif v.status == 'stopped' %}<span class="badge crit">aus</span>{% else %}<span class="badge warn">{{ v.status }}</span>{% endif %}</td>
+      <td>{% if v.status == 'running' %}<span class="badge ok">läuft</span>{% elif v.status == 'stopped' %}<span class="badge crit">aus</span>{% else %}<span class="badge warn">{{ v.status }}</span>{% endif %}
+        {% if not v.host_id and v.status == 'running' and v.ping_checked_at %}{% if v.ping_ms is not none %}<span class="muted mono" style="font-size:11px" title="Ping (VM ohne Agent)">{{ v.ping_ms }} ms</span>{% elif v.ping_alert %}<span class="badge crit" title="antwortet nicht mehr auf Ping">kein Ping</span>{% else %}<span class="muted" style="font-size:11px" title="hat noch nie auf Ping geantwortet (Firewall?)">kein Ping</span>{% endif %}{% endif %}</td>
       <td class="num">{% if v.status == 'running' %}{{ v.cpu_pct }} %{% endif %} <span class="muted">/{{ v.maxcpu }}</span></td>
       <td class="num">{% if v.status == 'running' %}{{ v.mem_pct }} %{% endif %} <span class="muted">/{{ v.maxmem|bytes }}</span></td>
       <td>{% if v.hostname %}<a href="/hosts/{{ v.host_id }}">{{ v.hostname }}</a>{% elif v.managed == false %}<span class="badge">ohne Agent (fremd)</span>{% elif v.plan_id %}<a href="/plans/{{ v.plan_id }}">Bauplan {{ v.plan_name }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
