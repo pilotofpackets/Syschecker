@@ -6,18 +6,44 @@
 <div class="panel">
   <dl class="facts">
     <dt>Host</dt><dd><a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a></dd>
-    <dt>Status</dt><dd>{{ m.jobstatus(job.status) }}</dd>
+    <dt>Status</dt><dd><span id="jobstatus">{{ m.jobstatus(job.status) }}</span> <span id="jobwait" class="muted" style="font-size:12px">{% if job.status == 'pending' %}wartet auf den Agent (meldet sich alle paar Sekunden){% elif job.status == 'running' %}Agent arbeitet …{% endif %}</span></dd>
     <dt>Parameter</dt><dd>{{ m.params(job.params) or '–' }}</dd>
     <dt>Angelegt</dt><dd>{{ job.created_at|dt }} von {{ job.created_by or '?' }}</dd>
     <dt>Gestartet</dt><dd>{{ job.started_at|dt }}</dd>
     <dt>Beendet</dt><dd>{{ job.finished_at|dt }}</dd>
     {% if snapshot_note %}<dt>Proxmox-Snapshot</dt><dd>{{ snapshot_note }}</dd>{% endif %}
-    <dt>Exit-Code</dt><dd>{{ job.exit_code if job.exit_code is not none else '–' }}</dd>
+    <dt>Exit-Code</dt><dd id="jobexit">{{ job.exit_code if job.exit_code is not none else '–' }}</dd>
   </dl>
   {% if job.status == 'pending' and can('operator') %}
   <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin-top:12px"><button class="danger small" type="submit">Abbrechen</button></form>
   {% endif %}
 </div>
-{% if job.output %}<div class="panel"><h2 style="margin-top:0">Ausgabe</h2><pre>{{ job.output }}</pre></div>{% endif %}
-{% if job.status in ('pending', 'running') %}<meta http-equiv="refresh" content="10">{% endif %}
+<div class="panel" id="jobout" style="{{ '' if job.output or job.status in ('pending', 'running') else 'display:none' }}">
+  <div class="toolbar" style="margin:0"><h2 style="margin:0">Ausgabe</h2><button type="button" class="small secondary" data-copy-from="joboutput">kopieren</button></div>
+  <pre id="joboutput" data-live style="max-height:70vh;overflow:auto">{{ job.output or 'noch keine Ausgabe' }}</pre>
+</div>
+{% if job.status in ('pending', 'running') %}
+<script>
+// Live: alle 2 s Status und Ausgabe holen, bis der Job fertig ist (kein Neuladen nötig)
+(function () {
+  var labels = {pending: "wartend", running: "läuft", success: "erfolgreich", failed: "fehlgeschlagen", cancelled: "abgebrochen"};
+  var cls = {success: "ok", failed: "crit", pending: "warn", running: "warn"};
+  var t = setInterval(function () {
+    fetch("/jobs/{{ job.id }}/live", {credentials: "same-origin"}).then(function (r) { return r.json(); }).then(function (d) {
+      document.getElementById("jobstatus").innerHTML = '<span class="badge ' + (cls[d.status] || "") + '"></span>';
+      document.querySelector("#jobstatus .badge").textContent = labels[d.status] || d.status;
+      document.getElementById("jobwait").textContent = d.status === "pending" ? "wartet auf den Agent (meldet sich alle paar Sekunden)"
+        : d.status === "running" ? "Agent arbeitet …" : "";
+      document.getElementById("jobexit").textContent = d.exit_code === null ? "–" : d.exit_code;
+      if (d.output) { document.getElementById("jobout").style.display = ""; document.getElementById("joboutput").textContent = d.output; }
+      if (["success", "failed", "cancelled"].indexOf(d.status) >= 0) {
+        clearInterval(t);
+        var c = document.querySelector('form[action="/jobs/{{ job.id }}/cancel"]'); if (c) c.remove();
+        if (!d.output) document.getElementById("joboutput").textContent = "(keine Ausgabe)";
+      }
+    }).catch(function () {});
+  }, 2000);
+})();
+</script>
+{% endif %}
 {% endblock %}

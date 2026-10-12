@@ -52,6 +52,12 @@
     {% endfor %}
   </nav>
   <form method="get" action="/search" style="margin:0"><input type="search" name="q" placeholder="Suche: Host, IP, MAC, Paket, Konto …" style="width:170px" value="{{ request.query_params.get('q', '') if path == '/search' else '' }}"></form>
+  <span class="refreshbox" title="Seite aktualisieren">
+    <button type="button" class="secondary small" id="refresh-now" aria-label="Seite aktualisieren">↻</button>
+    <select id="refresh-auto" aria-label="Automatisch aktualisieren">
+      <option value="0">Auto: aus</option><option value="30">Auto: 30 s</option><option value="60">Auto: 1 min</option><option value="300">Auto: 5 min</option>
+    </select><span id="refresh-left" class="muted" style="font-size:11px;min-width:28px"></span>
+  </span>
   <a href="/account" class="muted" style="font-size:13px">{{ user.username }} · {{ ROLES[user.role] }}</a>
   <form method="post" action="/logout"><button class="secondary small" type="submit">Abmelden</button></form>
 </header>
@@ -86,6 +92,43 @@ document.addEventListener("click", e => {
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), fallback);
   else fallback();
 });
+// Aktualisieren: Knopf und Auto-Aktualisierung. Standard: an (1 min) auf reinen Anzeige-Seiten (keine Eingabefelder),
+// sonst aus. Nie während einer Eingabe, bei offenem Menü oder auf Seiten mit eigener Live-Anzeige; Wahl je Seite gemerkt.
+(function () {
+  const sel = document.getElementById("refresh-auto");
+  if (!sel) return;
+  const key = "refresh:" + location.pathname, left = document.getElementById("refresh-left");
+  const main = document.querySelector("main");
+  const editable = main.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]), textarea, select").length;
+  const ownLive = document.querySelector('meta[http-equiv="refresh"], [data-live]');
+  let dirty = false, until = 0;
+  main.addEventListener("input", () => { dirty = true; });
+  main.addEventListener("change", () => { dirty = true; });
+  const reload = () => {
+    try { sessionStorage.setItem("scroll:" + location.pathname, String(window.scrollY)); } catch (e) {}
+    const u = new URL(location.href); u.searchParams.delete("msg"); u.searchParams.delete("err");
+    location.replace(u.toString());
+  };
+  document.getElementById("refresh-now").addEventListener("click", reload);
+  try { const y = sessionStorage.getItem("scroll:" + location.pathname);
+        if (y !== null) { window.scrollTo(0, +y); sessionStorage.removeItem("scroll:" + location.pathname); } } catch (e) {}
+  let stored = null;
+  try { stored = localStorage.getItem(key); } catch (e) {}
+  sel.value = stored !== null ? stored : (ownLive || editable ? "0" : "60");
+  if (ownLive) { sel.disabled = true; sel.title = "Diese Seite aktualisiert sich selbst"; }
+  const arm = () => { until = +sel.value ? Date.now() + +sel.value * 1000 : 0; };
+  sel.addEventListener("change", () => { try { localStorage.setItem(key, sel.value); } catch (e) {} dirty = false; arm(); });
+  arm();
+  setInterval(() => {
+    if (!until || ownLive) { left.textContent = ""; return; }
+    const busy = dirty || document.querySelector("details[open]") ||
+      (document.activeElement && main.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const rest = Math.max(0, Math.round((until - Date.now()) / 1000));
+    left.textContent = busy ? "pausiert" : rest + " s";
+    if (busy) { until = Date.now() + +sel.value * 1000; return; }
+    if (!rest && !document.hidden) reload();
+  }, 1000);
+})();
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => d.open = false); });

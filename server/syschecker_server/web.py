@@ -767,6 +767,16 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
     return render(request, "job.html", job=job, snapshot_note=job_note(job))
 
 
+@router.get("/jobs/{job_id}/live")
+def job_live(job_id: int, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    """Status und Ausgabe für die Live-Anzeige der Job-Seite (z. B. Diagnose-Logs ohne Neuladen)."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    return {"status": job["status"], "output": job.get("output") or "", "exit_code": job.get("exit_code"),
+            "started_at": job.get("started_at"), "finished_at": job.get("finished_at")}
+
+
 @router.post("/jobs/{job_id}/cancel")
 def job_cancel(job_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     job = db.get_job(job_id)

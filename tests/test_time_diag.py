@@ -246,3 +246,23 @@ def test_dns_change_refused_when_plan_differs(app, client, web):
     page = web.post(f"/hosts/{hid}/dns", data={"dns": "10.0.0.54"}).text
     assert "Soll-Zustand passt nicht zum Ist" in page and "IPv4 10.0.0.99/24" in page
     assert not db.query("SELECT 1 FROM jobs WHERE host_id = ? AND type = 'network_apply'", (hid,))
+
+
+def test_job_page_shows_diagnose_output_live(app, client, web):
+    from fastapi.testclient import TestClient
+    creds = enroll(client, "live01")
+    hid = creds["host_id"]
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    r = web.post(f"/hosts/{hid}/diagnose", data={"topic": "ntp"}, follow_redirects=False)
+    url = r.headers["location"]
+    page = web.get(url).text
+    assert f"{url}/live" in page and '<meta http-equiv="refresh"' not in page and "wartet auf den Agent" in page
+    assert "refresh-auto" in page                                   # Aktualisieren-Knopf in der Kopfzeile
+    assert web.get(url + "/live").json()["status"] == "pending"
+    job = a.get("/api/v1/agent/jobs").json()["jobs"][0]
+    a.post(f"/api/v1/agent/jobs/{job['id']}", json={"status": "success", "exit_code": 0,
+                                                    "output": "### timedatectl status\nNTP service: active\n"})
+    d = web.get(url + "/live").json()
+    assert d["status"] == "success" and "NTP service: active" in d["output"]
+    assert f"{url}/live" not in web.get(url).text                  # fertig: keine Abfrage mehr
