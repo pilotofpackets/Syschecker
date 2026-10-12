@@ -75,10 +75,14 @@ Rechte: `VM.Snapshot` (Snapshots anlegen/löschen), `VM.Backup` und `Datastore.A
 
 ## Einmalig: Snippets erlauben
 
-Die user-data liegt als „Snippet“ auf einem Storage, der Snippets erlaubt:
+Das Firstboot-Snippet liegt auf einem Storage, der den Inhaltstyp „Snippets“ erlaubt. Am einfachsten in der Weboberfläche: *Datacenter → Storage → local → Edit → Content* → zusätzlich **Snippets** auswählen → OK.
+
+Per Shell: erst nachsehen, was schon erlaubt ist, dann **alle bisherigen Einträge plus `snippets`** setzen (sonst gehen z. B. `import` oder `images` verloren):
 
 ```bash
-pvesm set local --content iso,vztmpl,backup,snippets
+grep -A3 '^dir: local' /etc/pve/storage.cfg          # z. B. "content iso,vztmpl,backup,import"
+pvesm set local --content iso,vztmpl,backup,import,snippets
+pvesm list local --content snippets                  # zeigt danach local:snippets/syschecker-firstboot.yaml
 ```
 
 ## Template erstellen

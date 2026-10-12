@@ -446,7 +446,7 @@ def test_proxmox_build_failure_is_logged(web, pve, app):
 @pytest.mark.parametrize("breakage,expect", [
     ("no_cloudinit", "kein Cloud-Init-Laufwerk"),
     ("no_snippet", "Firstboot-Snippet „syschecker-firstboot.yaml“ fehlt auf Node pve1"),
-    ("no_snippet_storage", "Snippets anhaken"),
+    ("no_snippet_storage", "pvesm set local --content iso,vztmpl,backup,import,snippets"),
 ])
 def test_proxmox_preflight_stops_before_clone(web, pve, app, breakage, expect):
     """Häufigster Grund für „VM läuft, aber kein Agent“: Template ohne Cloud-Init oder Snippet fehlt."""

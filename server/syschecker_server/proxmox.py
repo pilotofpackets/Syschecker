@@ -314,13 +314,26 @@ def check_template(client: "ProxmoxClient", node: str, template) -> str | None:
     return None
 
 
+def _snippet_cmd(client: "ProxmoxClient", storage: str) -> str:
+    """Shell-Befehl, der „snippets“ ergänzt und die vorhandenen Inhaltstypen behält (sonst gingen z. B. „import“
+    oder „images“ verloren)."""
+    try:
+        current = [c for c in str((client.request("GET", f"/storage/{quote(storage)}") or {}).get("content", ""))
+                   .split(",") if c]
+    except ProxmoxError:
+        current = []
+    if current:
+        return f"oder in der Shell des Nodes: pvesm set {storage} --content {','.join(current + ['snippets'])}"
+    return (f"oder in der Shell des Nodes: in /etc/pve/storage.cfg bei „{storage}“ die Zeile „content“ ansehen und "
+            f"pvesm set {storage} --content <diese Einträge>,snippets ausführen – keine vorhandenen Einträge weglassen")
+
+
 def check_snippet(client: "ProxmoxClient", node: str, cfg: dict) -> str | None:
     """Das Firstboot-Snippet muss auf jedem Node liegen (Proxmox erlaubt kein Hochladen per API)."""
     storage = cfg.get("snippet_storage") or "local"
     name = cfg.get("snippet_name") or "syschecker-firstboot.yaml"
     enable = (f"Datacenter → Storage → {storage} → Bearbeiten (Edit) → bei „Inhalt“ (Content) zusätzlich „Snippets“ "
-              f"auswählen → OK (oder in der Shell des Nodes: pvesm set {storage} --content "
-              "iso,vztmpl,backup,snippets – vorhandene Inhaltstypen beibehalten)")
+              f"auswählen → OK ({_snippet_cmd(client, storage)})")
     try:
         # Ohne Inhaltstyp „Snippets“ ignoriert Proxmox den Ordner snippets/ ganz – die Datei kann dann zwar
         # existieren, ist für Proxmox aber unsichtbar (und eine VM damit startet nicht)

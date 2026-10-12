@@ -75,6 +75,8 @@ class FakePve:
                         fake.backups.append({"volid": f"{form['storage']}:backup/vm/{vmid}/new", "vmid": vmid,
                                              "ctime": 1760000000, "size": 1 << 30})
                     return self._reply(upid)
+                if (method, path) == ("GET", "/storage/local"):
+                    return self._reply({"storage": "local", "content": "iso,vztmpl,backup,import"})
                 if (method, path) == ("GET", "/version"):
                     return self._reply({"version": "8.2.4"})
                 if (method, path) == ("GET", "/nodes"):
