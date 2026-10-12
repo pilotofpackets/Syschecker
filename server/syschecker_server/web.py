@@ -1027,6 +1027,10 @@ def user_update(username: str, role: str = Form(...), email: str = Form(""), dis
         role, password, groups_set = target["role"], "", ""
     if role not in ROLES:
         return redirect("/users", err="Unbekannte Rolle")
+    if username == user and (role != target["role"] or disabled):
+        # nie selbst aussperren: eigene Rolle nicht herabstufen, eigenes Konto nicht deaktivieren
+        return redirect("/users", err="Deine eigene Rolle kannst du nicht ändern und dein eigenes Konto nicht "
+                                      "deaktivieren – das muss ein anderer Admin machen")
     problem = _guard_last_admin(db, username, new_role=role, disabling=bool(disabled))
     if problem:
         return redirect("/users", err=problem)

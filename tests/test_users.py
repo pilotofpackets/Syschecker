@@ -116,3 +116,19 @@ def test_cli_reset_password(app, tmp_path, monkeypatch, capsys):
     new_pw = capsys.readouterr().out.strip().rsplit(" ", 1)[-1]
     login(app, "admin", new_pw)
     assert main.cli(["reset-password", "gibtsnicht"]) == 1
+
+
+def test_admin_cannot_demote_or_disable_self(app, web):
+    db = app.state.db
+    web.post("/users", data={"username": "zweit", "password": "sehr-geheim-123", "role": "admin"})
+    assert db.get_user("zweit")["role"] == "admin"            # zweiter Admin vorhanden – trotzdem gesperrt
+    r = web.post("/users/admin", data={"role": "viewer"})
+    assert "eigene Rolle kannst du nicht ändern" in r.text and db.get_user("admin")["role"] == "admin"
+    r = web.post("/users/admin", data={"role": "admin", "disabled": "1"})
+    assert "eigene Rolle kannst du nicht ändern" in r.text and not db.get_user("admin")["disabled"]
+    assert "Du kannst dich nicht selbst löschen" in web.post("/users/admin/delete").text
+    page = web.get("/users").text
+    assert "(eigene Rolle)" in page
+    # einen anderen Admin herabstufen geht weiterhin
+    web.post("/users/zweit", data={"role": "operator"})
+    assert db.get_user("zweit")["role"] == "operator"

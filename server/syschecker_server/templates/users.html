@@ -41,7 +41,8 @@
       {% set ext = (u.source or 'local') != 'local' %}
       <td><strong>{{ u.username }}</strong>{% if u.username == user.username %} <span class="muted">(du)</span>{% endif %}
         {% if ext %}<span class="badge" title="Rolle und Hostgruppen kommen bei jeder Anmeldung aus dem Verzeichnis">{{ 'LDAP' if u.source == 'ldap' else 'SSO' }}</span>{% endif %}</td>
-      <td>{% if ext %}<input type="hidden" name="role" value="{{ u.role }}" form="u-{{ loop.index }}">{{ ROLES[u.role] }}
+      {% set me = u.username == user.username %}
+      <td>{% if ext or me %}<input type="hidden" name="role" value="{{ u.role }}" form="u-{{ loop.index }}">{{ ROLES[u.role] }}{% if me and not ext %} <span class="muted" style="font-size:11px" title="Schutz vor Aussperren: die eigene Rolle ändert ein anderer Admin">(eigene Rolle)</span>{% endif %}
         {% else %}<select name="role" form="u-{{ loop.index }}">{% for k, v in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if u.role == k }}>{{ v }}</option>{% endfor %}</select>{% endif %}</td>
       <td>{% set mine = (u.host_groups or '').split(',') %}
         {% if u.role == 'admin' %}<span class="muted" style="font-size:12px">alle (Admin)</span>
@@ -52,7 +53,7 @@
         <div class="muted" style="font-size:11px">{{ 'nur ' ~ (mine|select|join(', ')) if u.host_groups else 'alle Hosts' }}</div>{% endif %}</td>
       <td><input name="email" type="email" value="{{ u.email }}" form="u-{{ loop.index }}"></td>
       <td>{% if ext %}<span class="muted" style="font-size:12px">im Verzeichnis</span>{% else %}<input name="password" type="password" minlength="10" form="u-{{ loop.index }}" placeholder="unverändert" autocomplete="new-password">{% endif %}</td>
-      <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="disabled" value="1" form="u-{{ loop.index }}" {{ 'checked' if u.disabled }}> deaktiviert</label>
+      <td>{% if not me %}<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="disabled" value="1" form="u-{{ loop.index }}" {{ 'checked' if u.disabled }}> deaktiviert</label>{% endif %}
         {% if (u.locked_until or 0) > now %}<span class="badge crit">gesperrt bis {{ u.locked_until|dt }}</span>
         <form class="inline" method="post" action="/users/{{ u.username }}/unlock"><button class="small secondary" type="submit">entsperren</button></form>
         {% elif u.failed_logins %}<span class="muted" style="font-size:12px">{{ u.failed_logins }} Fehlversuch(e)</span>{% endif %}</td>
