@@ -31,11 +31,21 @@
     <h2>Meldungen zu Hosts mit Team</h2>
     <p><select name="route_mode">{% for k, v in route_modes.items() %}<option value="{{ k }}" {{ 'selected' if cfg.route_mode == k }}>{{ v }}</option>{% endfor %}</select></p>
     <p class="muted" style="font-size:12px">Teams mit E-Mail-Adressen und eigenem Slack-Webhook unter <a href="/teams">Hosts → Teams</a>; zugeordnet direkt am Host oder über eine Gruppe.</p>
-    <h2>Ereignisse</h2>
-    {% for key, (label, default) in events.items() %}
-    <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="event_{{ key }}" value="1" {{ 'checked' if cfg.events.get(key) }}> {{ label }}</label></div>
-    {% endfor %}
   </div>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Ereignisse je Kanal</h2>
+  <p class="muted" style="font-size:12px">Welche Ereignisse per E-Mail bzw. Slack gemeldet werden. Teams bekommen Meldungen über denselben Kanal (Team-E-Mail wie E-Mail, Team-Slack wie Slack). Syslog/SIEM erhält immer alle Ereignisse.</p>
+  {% set ev_mail = channel_events(cfg, 'email') %}{% set ev_slack = channel_events(cfg, 'slack') %}
+  <table>
+    <tr><th>Ereignis</th><th style="width:90px">E-Mail<div><button type="button" class="small secondary" onclick="document.querySelectorAll('.ev-mail').forEach(function(c){c.checked=!c.checked})">umkehren</button></div></th>
+      <th style="width:90px">Slack<div><button type="button" class="small secondary" onclick="document.querySelectorAll('.ev-slack').forEach(function(c){c.checked=!c.checked})">umkehren</button></div></th></tr>
+    {% for key, (label, default) in events.items() %}
+    <tr><td>{{ label }}</td>
+      <td><input class="ev-mail" type="checkbox" name="ev_email_{{ key }}" value="1" {{ 'checked' if ev_mail.get(key) }} aria-label="{{ label }} per E-Mail"></td>
+      <td><input class="ev-slack" type="checkbox" name="ev_slack_{{ key }}" value="1" {{ 'checked' if ev_slack.get(key) }} aria-label="{{ label }} per Slack"></td></tr>
+    {% endfor %}
+  </table>
 </div>
 <button type="submit">Speichern</button>
 </form>

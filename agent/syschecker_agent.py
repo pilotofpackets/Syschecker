@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.8.0"
+AGENT_VERSION = "0.9.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -3718,7 +3718,7 @@ class Client:
                 cfg.get("allow_http", "false").lower() not in ("1", "true", "yes"):
             raise SystemExit("Unverschlüsselte Server-URL %s abgelehnt – https:// verwenden oder bewusst "
                              "allow_http = true in %s setzen" % (cfg["server_url"], cfg.get("_path", DEFAULT_CONFIG)))
-        if cfg["server_url"].startswith("https://"):
+        if any(u.startswith("https://") for u in self.urls()):
             if cfg["verify_tls"].lower() in ("0", "false", "no"):
                 self.ctx = ssl._create_unverified_context()
             else:
@@ -3730,32 +3730,146 @@ class Client:
         else:
             self.ctx = None
 
-    def request(self, method: str, path: str, payload=None, auth=True):
-        url = self.cfg["server_url"] + path
-        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    def urls(self) -> list:
+        """Server-Adressen in Reihenfolge: übernommene neue Adresse (Server-Umzug), agent.conf, vorherige."""
+        out = []
+        for u in (self.state.get("server_url"), self.cfg["server_url"], self.state.get("server_url_previous")):
+            if u and u not in out:
+                out.append(u)
+        return out
+
+    def _send(self, method: str, url: str, data, headers: dict, limit: int = 0) -> bytes:
         req = urllib.request.Request(url, data=data, method=method)
-        req.add_header("Content-Type", "application/json")
-        req.add_header("User-Agent", "syschecker-agent/%s" % AGENT_VERSION)
-        if auth and self.state.get("agent_token"):
-            req.add_header("Authorization", "Bearer %s" % self.state["agent_token"])
+        for k, v in headers.items():
+            req.add_header(k, v)
         try:
-            with urllib.request.urlopen(req, timeout=60, context=self.ctx) as resp:
-                body = resp.read().decode("utf-8")
-                return json.loads(body) if body else {}
+            with urllib.request.urlopen(req, timeout=60, context=self.ctx if url.startswith("https") else None) as r:
+                return r.read(limit + 1) if limit else r.read()
         except urllib.error.HTTPError as e:
             raise ApiError(e.code, e.read().decode("utf-8", "replace")[:500])
 
-    def fetch(self, path: str, limit: int = 10 * 1024 * 1024) -> bytes:
-        req = urllib.request.Request(self.cfg["server_url"] + path)
-        req.add_header("User-Agent", "syschecker-agent/%s" % AGENT_VERSION)
+    def _send_pinned(self, method: str, url: str, data, headers: dict, ip: str) -> bytes:
+        """Wie _send, aber direkt an die zuletzt bekannte IP – Zertifikat und Host-Header weiter mit dem Namen."""
+        parts = urllib.parse.urlsplit(url)
+        path = parts.path + ("?" + parts.query if parts.query else "")
+        if parts.scheme == "https":
+            conn = _PinnedHTTPS(parts.hostname, ip, port=parts.port or 443, timeout=60, context=self.ctx)
+        else:
+            conn = _PinnedHTTP(parts.hostname, ip, port=parts.port or 80, timeout=60)
         try:
-            with urllib.request.urlopen(req, timeout=60, context=self.ctx) as resp:
-                data = resp.read(limit + 1)
-        except urllib.error.HTTPError as e:
-            raise ApiError(e.code, e.read().decode("utf-8", "replace")[:500])
+            conn.request(method, path, body=data, headers=headers)
+            resp = conn.getresponse()
+            body = resp.read()
+        finally:
+            conn.close()
+        if resp.status >= 400:
+            raise ApiError(resp.status, body.decode("utf-8", "replace")[:500])
+        return body
+
+    def _remember_ip(self, base: str) -> None:
+        """IP des Server-Namens merken (höchstens alle 10 min nachschlagen) – Rückfall, falls DNS ausfällt."""
+        host = urllib.parse.urlsplit(base).hostname or ""
+        if not host or re.match(r"^[0-9.]+$|:", host) or time.time() - _IP_CHECKED.get(host, 0) < 600:
+            return
+        _IP_CHECKED[host] = time.time()
+        try:
+            ip = socket.gethostbyname(host)
+        except OSError:
+            return
+        ips = self.state.setdefault("server_ips", {})
+        if ips.get(host) != ip:
+            ips[host] = ip
+            self._save()
+
+    def _save(self) -> None:
+        if self.cfg.get("state_file"):
+            try:
+                save_state(self.cfg["state_file"], self.state)
+            except OSError:
+                pass
+
+    def _exchange(self, method: str, path: str, data, headers: dict, limit: int = 0) -> bytes:
+        last = None
+        for i, base in enumerate(self.urls()):
+            try:
+                body = self._send(method, base + path, data, headers, limit)
+                self._remember_ip(base)
+                return body
+            except ApiError:
+                raise
+            except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+                last = e
+                reason = getattr(e, "reason", e)
+                host = urllib.parse.urlsplit(base).hostname or ""
+                ip = (self.state.get("server_ips") or {}).get(host)
+                if ip and isinstance(reason, socket.gaierror):        # nur bei DNS-Ausfall
+                    try:
+                        body = self._send_pinned(method, base + path, data, headers, ip)
+                        log("DNS für %s nicht auflösbar – zuletzt bekannte IP %s verwendet" % (host, ip))
+                        return body
+                    except ApiError:
+                        raise
+                    except (OSError, http.client.HTTPException) as e2:
+                        last = e2
+                if i + 1 < len(self.urls()):
+                    log("Server %s nicht erreichbar (%s) – versuche %s" % (base, reason, self.urls()[i + 1]))
+        raise last
+
+    def request(self, method: str, path: str, payload=None, auth=True):
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"Content-Type": "application/json", "User-Agent": "syschecker-agent/%s" % AGENT_VERSION}
+        if auth and self.state.get("agent_token"):
+            headers["Authorization"] = "Bearer %s" % self.state["agent_token"]
+        body = self._exchange(method, path, data, headers).decode("utf-8")
+        return json.loads(body) if body else {}
+
+    def fetch(self, path: str, limit: int = 10 * 1024 * 1024) -> bytes:
+        data = self._exchange("GET", path, None, {"User-Agent": "syschecker-agent/%s" % AGENT_VERSION}, limit)
         if len(data) > limit:
             raise ValueError("Datei zu groß")
         return data
+
+    def adopt_server_url(self, url: str) -> str:
+        """Server-Umzug: neue Adresse erst nach erfolgreichem Test übernehmen, die bisherige bleibt Rückfall."""
+        url = str(url or "").rstrip("/")
+        current = self.urls()[0]
+        if not url or url == current or not re.match(r"^https?://[A-Za-z0-9.:\[\]-]+(:\d+)?(/[\w./-]*)?$", url):
+            return ""
+        if url.startswith("http://") and self.cfg.get("allow_http", "false").lower() not in ("1", "true", "yes"):
+            return "neue Server-Adresse %s abgelehnt (unverschlüsselt)" % url
+        try:
+            self._send("GET", url + "/healthz", None, {"User-Agent": "syschecker-agent/%s" % AGENT_VERSION})
+        except (ApiError, urllib.error.URLError, OSError, http.client.HTTPException) as e:
+            return "neue Server-Adresse %s noch nicht erreichbar: %s" % (url, getattr(e, "reason", e))
+        if url == self.cfg["server_url"]:
+            self.state.pop("server_url", None)
+        else:
+            self.state["server_url"] = url
+        self.state["server_url_previous"] = current
+        self._save()
+        return "Server-Adresse umgestellt: %s -> %s (alte Adresse bleibt Rückfall)" % (current, url)
+
+
+_IP_CHECKED = {}
+
+
+class _PinnedHTTP(http.client.HTTPConnection):
+    def __init__(self, host, ip, **kw):
+        super().__init__(host, **kw)
+        self._ip = ip
+
+    def connect(self):
+        self.sock = socket.create_connection((self._ip, self.port), self.timeout)
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    def __init__(self, host, ip, **kw):
+        super().__init__(host, **kw)
+        self._ip = ip
+
+    def connect(self):
+        sock = socket.create_connection((self._ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
 def enroll(cfg: dict, state: dict, inventory: dict = None) -> dict:
@@ -3814,6 +3928,7 @@ def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
         except OSError:
             pass
     client = Client(cfg, state)
+    inventory["agent_server_url"] = client.urls()[0]
     try:
         resp = client.request("POST", "/api/v1/agent/report", inventory)
     except ApiError as e:
@@ -3835,6 +3950,10 @@ def _after_report(cfg: dict, state: dict, inventory: dict, resp: dict) -> None:
     if isinstance(inventory.get("files"), list):
         state["file_hashes"] = {f["path"]: f["sha256"] for f in inventory["files"]}
         changed = True
+    if resp.get("server_url"):
+        msg = Client(cfg, state).adopt_server_url(resp["server_url"])
+        if msg:
+            log(msg)
     if "watch_files" in resp:
         wf = resp.get("watch_files")
         state["watch_files"] = [p for p in wf if isinstance(p, str)][:200] if isinstance(wf, list) else None

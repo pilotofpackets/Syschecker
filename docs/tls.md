@@ -53,7 +53,7 @@ SYSCHECKER_SECURE_COOKIES=true
 
 **Was `SYSCHECKER_CA_FILE` bewirkt:**
 
-- **Neue Maschinen** bekommen die CA automatisch: `install.sh`, USB/ISO, PXE, Proxmox-VMs (cloud-init) und die Grundinstallation fremder VMs. Der Agent trägt sie als `ca_file = /etc/syschecker/ca.crt` ein. Unter *Hosts → Provisionierung* steht der SHA256-Fingerprint zum Vergleichen, unter `/ca.crt` kann man sie herunterladen.
+- **Neue Maschinen** bekommen die CA automatisch: `install.sh`, USB/ISO, PXE, Proxmox-VMs (cloud-init) und die Grundinstallation fremder VMs. Der Agent trägt sie als `ca_file = /etc/syschecker/ca.crt` ein. Unter *Bereitstellen → PXE & USB-Installation* steht der SHA256-Fingerprint zum Vergleichen, unter `/ca.crt` kann man sie herunterladen.
 - **Ausgehende Verbindungen des Servers** vertrauen ihr zusätzlich zu den System-CAs: interner Mailserver (SMTP mit STARTTLS/SSL), interner OSV-Spiegel, Slack/Webhooks über einen internen Proxy, Proxmox im Modus „gegen CA prüfen“. Das gilt auch im Docker-Container, in dessen Zertifikatsspeicher eure CA nicht steckt.
 
 ### 4. Danach einmalig

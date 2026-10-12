@@ -131,7 +131,7 @@ Anmelden mit Benutzer **admin** und dem Passwort. Fertig – du siehst das Dashb
 
 Am einfachsten überwachst du zuerst die **Test-VM selbst**. Danach gehen weitere VMs genauso.
 
-1. In syschecker oben im Menü **Hosts → Provisionierung** öffnen.
+1. In syschecker oben im Menü **Bereitstellen → PXE & USB-Installation** öffnen.
 2. Im Abschnitt **„1 · Bestehende Maschine (Agent nachinstallieren)“** stehen fertige Befehle, je einer pro Profil. Sie sehen so aus: `curl -fsSL 'http://…/install.sh?token=…&profile=ubuntu-24.04' | sudo sh`. Den Befehl mit dem passenden Profil nehmen (für Ubuntu 24.04: die Zeile mit `profile=ubuntu-24.04`) und die **ganze Zeile kopieren**.
 3. Auf der Maschine, die überwacht werden soll (z. B. die Test-VM), im Terminal **einfügen** und Enter drücken.
 4. Nach etwa 10–30 Sekunden erscheint die Maschine in syschecker unter **Hosts → Alle Hosts**. Ein Klick darauf zeigt alles: Pakete, Updates, Festplatte, Dienste, Konten …
@@ -175,7 +175,7 @@ Alles in syschecker unter **Proxmox → Umgebungen** – dort stehen die Befehle
 3. **Cloud-Image-Template anlegen** (Abschnitt „3 · Cloud-Image-Template“): die fünf Befehle nacheinander in der Proxmox-Shell ausführen. Das lädt ein fertiges Ubuntu-Abbild herunter und macht daraus die Vorlage 9000.
    **Wichtig:** Eine normal von der ISO installierte VM eignet sich **nicht** als Template – es muss ein *Cloud-Image* sein (nur das führt das Snippet beim ersten Start aus).
 4. Auf **„Nur testen“** klicken. Es muss stehen: Template mit grünem **Cloud-Init** und „**Firstboot-Snippet** liegt auf allen Nodes“.
-5. Jetzt **Hosts → Neuer Host** → Weg **Proxmox-VM**, Template 9000 wählen, Netzwerk am einfachsten **DHCP**, einen Benutzer mit Passwort anlegen (damit du dich zur Not in der Konsole anmelden kannst) → speichern. Nach 2–5 Minuten erscheint die VM unter **Hosts**.
+5. Jetzt **Bereitstellen → Neuer Host / Baupläne** → Weg **Proxmox-VM**, Template 9000 wählen, Netzwerk am einfachsten **DHCP**, einen Benutzer mit Passwort anlegen (damit du dich zur Not in der Konsole anmelden kannst) → speichern. Nach 2–5 Minuten erscheint die VM unter **Hosts**.
 
 Meldet sich eine VM nach 10 Minuten nicht, zeigt die Seite des Bauplans eine Hilfe mit Befehlen zur Fehlersuche und den Knopf **„VM löschen und neu erstellen“**.
 
@@ -184,11 +184,11 @@ Meldet sich eine VM nach 10 Minuten nicht, zeigt die Seite des Bauplans eine Hil
 ### A9. Was du als Nächstes ausprobieren kannst
 
 - **Hosts → Alle Hosts** → Host anklicken → **Updates**: Updates per Knopf installieren
-- **Hosts → Gruppen**: Gruppe anlegen (z. B. alle Hosts mit nginx), dann **Aufgaben → Rollouts**: Updates in Wellen
+- **Hosts → Gruppen**: Gruppe anlegen (z. B. alle Hosts mit nginx), dann **Änderungen → Rollouts**: Updates in Wellen
 - **Sicherheit → Grundschutz**: Punktzahl deiner Maschinen
 - Steht im Grundcheck „Zeit synchronisiert: nicht erfüllt“, ist oft der öffentliche Zeitserver gesperrt: **Log anzeigen** zeigt, woran es liegt; mit **NTP-Server setzen** trägst du den internen Zeitserver ein. Für neue Maschinen trägst du ihn einmal im **Profil** ein (Feld „NTP-Server“, daneben auch DNS-Server)
 - **Verwaltung → Benachrichtigungen**: E-Mail oder Slack eintragen und Test schicken
-- **Aufgaben → Berichte & Export**: Patch-Bericht als PDF
+- **Berichte → Berichte & Export**: Patch-Bericht als PDF
 
 ### A10. Nützliche Befehle für die Test-Installation
 
@@ -264,7 +264,7 @@ sudo docker compose -f deploy/docker-compose.yml exec syschecker syschecker-serv
 ### B3. Einrichten
 
 1. **Profile** → Profil `ubuntu-24.04` öffnen, SSH-Key eintragen, Sprache/Zeitzone prüfen, speichern. Weitere Profile (Debian, Rocky …) über **Neues Profil**.
-2. **Verwaltung → Benutzer** → Kolleg:innen anlegen (Betrachter / Operator / Admin) – oder Anmeldung über LDAP/SSO einrichten ([docs/anmeldung.md](docs/anmeldung.md)).
+2. **Verwaltung → Benutzer & Rollen** → Kolleg:innen anlegen (Betrachter / Operator / Admin) – oder Anmeldung über LDAP/SSO einrichten ([docs/anmeldung.md](docs/anmeldung.md)).
 3. **Verwaltung → Benachrichtigungen** → SMTP und/oder Slack eintragen, Test-Knopf drücken.
 4. **Verwaltung → Backup** → Kopie an einen zweiten Ort einrichten.
 5. Maschinen anbinden wie in [A7](#a7-die-erste-maschine-überwachen).
@@ -315,4 +315,4 @@ cd System-Checker && git pull
 sudo docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Die Datenbank wird beim Start automatisch angepasst. Neue Agent-Versionen verteilst du danach unter **Hosts → Provisionierung → Agent-Updates → Alle aktualisieren** (oder in Wellen über **Aufgaben → Rollouts**). Der Agent installiert eine neue Version nur mit gültiger Signatur. Agents älter als 0.6.0 brauchen einmalig den `install.sh`-Befehl.
+Die Datenbank wird beim Start automatisch angepasst. Neue Agent-Versionen verteilst du danach unter **Bereitstellen → PXE & USB-Installation → Agent-Updates → Alle aktualisieren** (oder in Wellen über **Änderungen → Rollouts**). Der Agent installiert eine neue Version nur mit gültiger Signatur. Agents älter als 0.6.0 brauchen einmalig den `install.sh`-Befehl.

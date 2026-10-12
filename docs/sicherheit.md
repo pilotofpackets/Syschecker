@@ -127,7 +127,7 @@ Wer `user_ensure`/`network_apply` auf einem Host nicht möchte, schließt sie pe
 
 ### Agent-Updates (`agent_update`)
 
-Agents aktualisieren sich **nur auf Knopfdruck** (Host-Seite oder Provisionierung → Agent-Updates) und nur, wenn die neue Datei eine gültige **Ed25519-Signatur** trägt. Den öffentlichen Schlüssel bekommt der Agent bei der Installation (`update_pubkey` in agent.conf); ändern kann ihn nur root auf dem Host. Ältere Versionen werden nicht installiert (kein Downgrade auf eine verwundbare, aber gültig signierte Version) – außer `allow_downgrade = true` steht lokal in der agent.conf; per Server lässt sich das nicht einschalten. Vor dem Austausch prüft der Agent die Syntax, die alte Datei bleibt als `.bak` liegen.
+Agents aktualisieren sich **nur auf Knopfdruck** (Host-Seite oder Bereitstellen → PXE & USB-Installation → Agent-Updates) und nur, wenn die neue Datei eine gültige **Ed25519-Signatur** trägt. Den öffentlichen Schlüssel bekommt der Agent bei der Installation (`update_pubkey` in agent.conf); ändern kann ihn nur root auf dem Host. Ältere Versionen werden nicht installiert (kein Downgrade auf eine verwundbare, aber gültig signierte Version) – außer `allow_downgrade = true` steht lokal in der agent.conf; per Server lässt sich das nicht einschalten. Vor dem Austausch prüft der Agent die Syntax, die alte Datei bleibt als `.bak` liegen.
 
 | Betriebsart | Wer signiert | Schutz |
 |---|---|---|

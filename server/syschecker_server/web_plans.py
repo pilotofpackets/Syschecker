@@ -145,7 +145,7 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
             raise hostplan.PlanError(f"{prof.get('os_id')}: Installation per PXE/USB wird nicht unterstützt – "
                                      "Proxmox-VM (Cloud-Image) oder bestehende Maschine wählen")
         if plan["method"] == "proxmox" and not proxmox.configured(proxmox.load_config(db, plan["proxmox"]["cluster"])):
-            raise hostplan.PlanError("Proxmox ist noch nicht eingerichtet (Provisionierung → Proxmox)")
+            raise hostplan.PlanError("Proxmox ist noch nicht eingerichtet (Verwaltung → Proxmox-Umgebungen)")
     except (hostplan.PlanError, ValueError) as e:
         return render(request, "plan_form.html", plan=_rehydrate(raw), plan_id=plan_id,
                       host=db.get_host(host_id) if host_id else None, profiles=db.list_profiles(),

@@ -52,6 +52,7 @@ EVENTS = {
     "vm_backup": ("VM ohne aktuelles Backup (Proxmox)", True),
     "config_changed": ("Wichtige Konfigurationsdatei geändert (sshd, sudoers, passwd …)", True),
     "baseline": ("Sicherheits-Grundschutz verletzt (z. B. Root-Login, Firewall aus)", True),
+    "ip_changed": ("IP-Adresse eines Hosts hat sich geändert", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -62,7 +63,7 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "health_recovered": "ok", "rollout_failed": "critical", "rollout_done": "ok",
             "security_overdue": "warning", "os_eol": "warning", "backup_failed": "critical",
             "vm_backup": "warning", "config_changed": "warning",
-            "baseline": "warning"}
+            "baseline": "warning", "ip_changed": "info"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
@@ -88,6 +89,12 @@ def load_config(db: Database) -> dict:
             else:
                 cfg[key] = value
     return cfg
+
+
+def channel_events(cfg: dict, channel: str) -> dict:
+    """Ereignisse eines Kanals (email/slack). Ohne eigene Auswahl gilt die gemeinsame Liste cfg["events"]."""
+    own = (cfg.get(channel) or {}).get("events")
+    return own if isinstance(own, dict) else cfg["events"]
 
 
 def save_config(db: Database, cfg: dict) -> None:
@@ -164,7 +171,8 @@ class Notifier:
         except Exception:  # noqa: BLE001
             log.exception("Weiterleitung des Ereignisses")
         cfg = load_config(self.db)
-        if not cfg["events"].get(kind, False):
+        if not (cfg["events"].get(kind, False) or channel_events(cfg, "email").get(kind, False)
+                or channel_events(cfg, "slack").get(kind, False)):
             return False
         from .maintenance import active_id
         if host and active_id(self.db, host.get("id")):
@@ -214,6 +222,9 @@ class Notifier:
                           f"Prozess: {e.get('process') or '?'}", host)
             elif kind == "cron_added":
                 self.emit("cron_added", f"{name}: neuer Cronjob/Timer", f"{e['schedule']}  {e['entry']}", host)
+            elif kind == "ip_changed":
+                self.emit("ip_changed", f"{name}: neue IP-Adresse {e['new']}",
+                          f"vorher {e['old']} – Ping, SSH-Link und Übersicht nutzen ab jetzt die neue Adresse", host)
             elif kind == "container_update":
                 self.emit("container_update", f"{name}: Update für Container {e['container']} verfügbar",
                           f"Image: {e.get('image') or '?'}", host)
@@ -264,17 +275,20 @@ class Notifier:
         """Ziele einer Meldung: (Schlüssel, Art, Empfänger/Webhook). Team-Ziele bei Hostmeldungen mit Team."""
         out = []
         team_targets = []
+        kind = item.get("kind")
+        want_email = channel_events(cfg, "email").get(kind, False) if kind else True
+        want_slack = channel_events(cfg, "slack").get(kind, False) if kind else True
         if team:
             emails = [e for e in (team.get("emails") or "").split(",") if e]
-            if emails and cfg["email"]["enabled"]:
+            if emails and cfg["email"]["enabled"] and want_email:
                 team_targets.append((f"team:{team['id']}:email", "email", emails))
-            if team.get("slack_webhook"):
+            if team.get("slack_webhook") and want_slack:
                 team_targets.append((f"team:{team['id']}:slack", "slack", team["slack_webhook"]))
         only_team = cfg.get("route_mode") == "team" and team_targets
         if not only_team:
-            if cfg["email"]["enabled"]:
+            if cfg["email"]["enabled"] and want_email:
                 out.append(("email", "email", None))
-            if cfg["slack"]["enabled"]:
+            if cfg["slack"]["enabled"] and want_slack:
                 out.append(("slack", "slack", cfg["slack"]["webhook_url"]))
         return out + team_targets
 

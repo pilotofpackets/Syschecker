@@ -713,6 +713,20 @@ PROFILE_TEXT_FIELDS = ("description", "os_id", "os_version", "kernel_pattern", "
                        "firewall_required", "allowed_ports")
 
 
+def _route_ip(report: dict) -> str | None:
+    """IPv4 der Schnittstelle mit der Default-Route – die Adresse, unter der der Host erreichbar ist
+    (nicht die einer Docker-Brücke o. ä.)."""
+    net = report.get("net") if isinstance(report.get("net"), dict) else {}
+    dev = next((r.get("dev") for r in net.get("routes") or [] if isinstance(r, dict) and r.get("dst") == "default"
+                and r.get("family", "inet") == "inet" and r.get("dev")), None)
+    for i in net.get("interfaces") or []:
+        if isinstance(i, dict) and i.get("name") == dev:
+            for a in i.get("addresses") or []:
+                if a.get("family") == "inet" and a.get("scope", "global") == "global" and a.get("address"):
+                    return a["address"]
+    return None
+
+
 def subnet_of(address: str, prefix) -> str:
     try:
         return str(ipaddress.ip_interface(f"{address}/{int(prefix)}").network)
@@ -757,6 +771,7 @@ class Database:
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
+        ("hosts", "agent_server_url", "TEXT"),       # Adresse, über die der Agent den Server erreicht
         ("hosts", "container_count", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "container_problems", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "container_updates", "INTEGER NOT NULL DEFAULT 0"),
@@ -994,7 +1009,8 @@ class Database:
         os_info = report.get("os") or {}
         kernel = (report.get("kernel") or {}).get("release", "")
         network = report.get("network") or []
-        primary_ip = next((n.get("address") for n in network if n.get("family") == "inet"), None) \
+        primary_ip = _route_ip(report) \
+            or next((n.get("address") for n in network if n.get("family") == "inet"), None) \
             or next((n.get("address") for n in network), None)
 
         facts = {k: report.get(k) for k in (
@@ -1019,7 +1035,10 @@ class Database:
         changes: dict[str, Any] = {"installed": 0, "removed": 0, "changed": 0, "events": []}
 
         with self.tx() as c:
-            prev = c.execute("SELECT reboot_required, last_report FROM hosts WHERE id = ?", (host_id,)).fetchone()
+            prev = c.execute("SELECT reboot_required, last_report, primary_ip FROM hosts WHERE id = ?",
+                             (host_id,)).fetchone()
+            if prev and prev["last_report"] and prev["primary_ip"] and primary_ip and prev["primary_ip"] != primary_ip:
+                changes["events"].append({"kind": "ip_changed", "old": prev["primary_ip"], "new": primary_ip})
             old_security = {r["name"] for r in c.execute(
                 "SELECT name FROM updates WHERE host_id = ? AND security = 1", (host_id,))}
             old_containers = {r["name"]: dict(r) for r in c.execute(

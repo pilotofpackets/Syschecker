@@ -45,7 +45,7 @@ Dann `deploy/pxe/dnsmasq.conf` (Variante B) mit passendem Netz verwenden.
 
 ## 3. Maschinen zuordnen
 
-Web-UI, **Provisionierung → Maschinen**: MAC, Hostname und Profil eintragen. Danach die Maschine einschalten (per IPMI/iDRAC/iLO auch remote), und sie installiert sich selbst.
+Web-UI, **Bereitstellen → PXE & USB-Installation → Maschinen**: MAC, Hostname und Profil eintragen. Danach die Maschine einschalten (per IPMI/iDRAC/iLO auch remote), und sie installiert sich selbst.
 
 - Installierte Maschinen erscheinen dort automatisch mit Installationszeitpunkt.
 - **Neu installieren** merkt eine Maschine für den nächsten PXE-Boot vor. Danach Netzwerkboot auslösen, z. B. `ipmitool chassis bootdev pxe && ipmitool power reset`.

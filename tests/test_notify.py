@@ -173,3 +173,21 @@ def test_settings_page(app, web, channels):
     assert cfg["email"]["recipients"] == ["a@x.de", "b@x.de"] and cfg["email"]["port"] == 465
     assert cfg["events"]["security"] and not cfg["events"]["offline"]
     assert cfg["slack"]["webhook_url"].startswith("http://127.0.0.1")   # leer gelassen = unverändert
+
+
+def test_events_per_channel(app, web, channels):
+    smtp, slack = channels
+    web.post("/settings", data={"email_enabled": "1", "smtp_host": "127.0.0.1", "smtp_port": str(smtp.server_address[1]),
+                                "smtp_security": "none", "recipients": "ops@test", "slack_enabled": "1",
+                                "ev_email_offline": "1", "ev_slack_new_host": "1"})
+    cfg = notify.load_config(app.state.db)
+    assert cfg["email"]["events"]["offline"] and not cfg["email"]["events"]["new_host"]
+    assert cfg["slack"]["events"]["new_host"] and not cfg["slack"]["events"]["offline"]
+    page = web.get("/settings").text
+    assert 'name="ev_email_offline" value="1" checked' in page and 'name="ev_slack_offline" value="1" checked' not in page
+    n = app.state.notifier
+    assert n.emit("offline", "h1: offline") and n.emit("new_host", "neu: h2")
+    assert not n.emit("reboot", "h1: Neustart")                       # in keinem Kanal gewählt
+    n.deliver_pending()
+    assert len(smtp.mails) == 1 and "offline" in str(smtp.mails[0])
+    assert len(slack.posts) == 1 and "neu: h2" in str(slack.posts[0])

@@ -122,7 +122,7 @@ Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server
 - DNS-Server und Suchdomänen werden im Soll-Zustand des Hosts gespeichert. Dann schreibt der Agent das Netzwerk neu und rollt nach 90 s automatisch zurück, wenn der Server nicht mehr erreichbar ist. Das geht nur, wenn IP, Gateway und VLAN im Soll-Zustand zum Ist passen.
 - Auf der Profilseite setzt **NTP/Zeitzone auf alle Hosts anwenden** geänderte NTP-Server auf allen Hosts des Profils.
 
-**Änderungen mit Protokoll** (Aufgaben → Änderungen): NTP/Zeitzone, DNS und Benutzer (anlegen, bearbeiten – Passwort, SSH-Keys, Gruppen, sudo, Shell –, sperren oder löschen; aus dem Konten-Tab eines Hosts direkt je Benutzer) nachträglich für ausgewählte Hosts, eine Gruppe, ein Profil oder alle Hosts. Optional wird die Änderung auch im Soll-Zustand gespeichert. Jede Änderung hat eine Seite mit dem Ergebnis je Host und ein Protokoll (Anlass/Ticket, was geändert wurde, Status und Agent-Ausgabe je Host), das sich kopieren oder als Markdown-Datei herunterladen lässt. Passwörter erscheinen dort nie.
+**Änderungen mit Protokoll** (Änderungen → Änderungen (NTP, DNS, Benutzer)): NTP/Zeitzone, DNS und Benutzer (anlegen, bearbeiten – Passwort, SSH-Keys, Gruppen, sudo, Shell –, sperren oder löschen; aus dem Konten-Tab eines Hosts direkt je Benutzer) nachträglich für ausgewählte Hosts, eine Gruppe, ein Profil oder alle Hosts. Optional wird die Änderung auch im Soll-Zustand gespeichert. Jede Änderung hat eine Seite mit dem Ergebnis je Host und ein Protokoll (Anlass/Ticket, was geändert wurde, Status und Agent-Ausgabe je Host), das sich kopieren oder als Markdown-Datei herunterladen lässt. Passwörter erscheinen dort nie.
 
 ## Docker / Podman
 
@@ -154,7 +154,7 @@ Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 
 **Hosts → Gruppen**: Eine Gruppe fasst Hosts nach Regeln zusammen (ein Host gehört dazu, wenn er *eine* Regel erfüllt): Tags, Profile, Software-Kategorien, Pakete bzw. laufende Dienste (`haproxy`, `nginx*`), Hostnamen-Muster (`rp-*`), Betriebssystem oder fest zugewiesene Hosts (auch direkt auf der Host-Seite). „Nur mit Tag“ schränkt zusätzlich ein, einzelne Hosts lassen sich ausschließen. Die Mitglieder werden laufend neu bestimmt.
 
-**Updates in Wellen** (Zeitpläne → „In Wellen ausrollen“ oder *Aufgaben → Rollouts*): je Zeile `Gruppe | Wartezeit in h | gleichzeitig`, `*` = alle übrigen Hosts:
+**Updates in Wellen** (Zeitpläne → „In Wellen ausrollen“ oder *Änderungen → Rollouts*): je Zeile `Gruppe | Wartezeit in h | gleichzeitig`, `*` = alle übrigen Hosts:
 
 ```
 Testgruppe     | 0  | alle
@@ -170,7 +170,7 @@ Die nächste Welle startet erst nach der Wartezeit und nur, wenn in der vorigen 
 
 ## Berichte & Export
 
-**Aufgaben → Berichte & Export**:
+**Berichte → Berichte & Export**:
 
 - **CSV** (Semikolon, UTF-8 – öffnet direkt in Excel/LibreOffice): Hosts, offene Updates, installierte Pakete, Sicherheitslücken, Zustandsprobleme – für alle Hosts oder eine Gruppe.
 - **Patch-Bericht** je Monat (Seite, PDF, CSV): Quote ohne überfällige Sicherheitsupdates, aktualisierte Pakete, Update-Jobs ok/fehlgeschlagen, wartende Neustarts, bekannte Lücken, Support-Ende – je Host mit Status *aktuell / offen / überfällig*.
@@ -178,7 +178,7 @@ Die nächste Welle startet erst nach der Wartezeit und nur, wenn in der vorigen 
 
 ## Freigabe neuer Hosts
 
-Unter **Provisionierung → Freigabe neuer Hosts einschalten** (Admin): Hosts, die sich mit dem globalen Registrierungs-Token anmelden, erscheinen zunächst nur oben auf der Hosts-Seite unter „warten auf Freigabe“ – mit Hostname, IP, MAC, System und Absender-IP. Bis zur Freigabe speichert der Server kein Inventar und liefert keine Jobs aus. Meldet sich ein **bekannter** Host neu an (gleiche Machine-ID, z. B. nach Neuinstallation), muss das ebenfalls bestätigt werden. Bauplan- und Einmal-Tokens gelten als freigegeben, weil sie bewusst erzeugt wurden.
+Unter **Bereitstellen → PXE & USB-Installation → Freigabe neuer Hosts einschalten** (Admin): Hosts, die sich mit dem globalen Registrierungs-Token anmelden, erscheinen zunächst nur oben auf der Hosts-Seite unter „warten auf Freigabe“ – mit Hostname, IP, MAC, System und Absender-IP. Bis zur Freigabe speichert der Server kein Inventar und liefert keine Jobs aus. Meldet sich ein **bekannter** Host neu an (gleiche Machine-ID, z. B. nach Neuinstallation), muss das ebenfalls bestätigt werden. Bauplan- und Einmal-Tokens gelten als freigegeben, weil sie bewusst erzeugt wurden.
 
 ## Backup
 
@@ -270,6 +270,14 @@ Prometheus-Scrape-Config:
   authorization: { credentials: "<API-Token>" }
   static_configs: [{ targets: ["syschecker.example.lan"] }]
 ```
+
+## Server-Adresse, DNS und Umzug
+
+Für `SYSCHECKER_PUBLIC_URL` am besten einen **DNS-Namen** verwenden (z. B. `https://syschecker.firma.lan`) statt einer IP. Ändert sich die IP des Servers, wird nur der DNS-Eintrag angepasst. Fällt DNS einmal aus, nutzen die Agents automatisch die **zuletzt bekannte IP** des Namens (Zertifikat und Host-Header weiter mit dem Namen).
+
+**Verwaltung → Server-Adresse & Umzug**: neue Adresse eintragen (testen, übernehmen). Sie gilt sofort für install.sh, USB/PXE, cloud-init und Links; jeder Agent bekommt sie mit der Antwort auf seinen nächsten Bericht, prüft sie (`/healthz` mit Zertifikatsprüfung) und stellt erst dann um – die bisherige Adresse bleibt als Rückfall. Die Seite zeigt, welche Hosts noch über die alte Adresse kommen. Hosts mit IP in der Adresse (z. B. aus der Test-Installation) lassen sich so auf einen DNS-Namen umziehen.
+
+Ändert sich die **IP eines Hosts**, übernimmt der Server sie beim nächsten Bericht (Ping, SSH-Link, Übersicht); maßgeblich ist die Adresse der Schnittstelle mit der Default-Route. Der Wechsel wird als Ereignis gemeldet („IP-Adresse eines Hosts hat sich geändert“).
 
 ## Konfiguration
 

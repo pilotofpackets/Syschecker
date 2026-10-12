@@ -1266,7 +1266,8 @@ def account_update(request: Request, current_password: str = Form(...), new_pass
 def notify_settings(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     cfg = notify.load_config(db)
     from .teams import ROUTE_MODES
-    return render(request, "settings.html", cfg=cfg, events=notify.EVENTS, route_modes=ROUTE_MODES,
+    return render(request, "settings.html", channel_events=notify.channel_events, cfg=cfg, events=notify.EVENTS,
+                  route_modes=ROUTE_MODES,
                   log=db.query("SELECT * FROM notifications ORDER BY id DESC LIMIT 100"))
 
 
@@ -1300,7 +1301,10 @@ async def notify_settings_save(request: Request, user: str = Depends(web_role("a
         if not webhook.startswith("https://"):
             return redirect("/settings", err="Slack-Webhook muss mit https:// beginnen")
         slack["webhook_url"] = webhook
-    cfg["events"] = {k: form.get(f"event_{k}") == "1" for k in notify.EVENTS}
+    # je Kanal eigene Auswahl; event_<k> (ohne Kanal) gilt für beide
+    email["events"] = {k: form.get(f"ev_email_{k}") == "1" or form.get(f"event_{k}") == "1" for k in notify.EVENTS}
+    slack["events"] = {k: form.get(f"ev_slack_{k}") == "1" or form.get(f"event_{k}") == "1" for k in notify.EVENTS}
+    cfg["events"] = {k: email["events"][k] or slack["events"][k] for k in notify.EVENTS}
     cfg["public_url"] = base_url(request)
     from .teams import ROUTE_MODES
     cfg["route_mode"] = form.get("route_mode") if form.get("route_mode") in ROUTE_MODES else "both"

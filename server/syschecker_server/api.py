@@ -382,8 +382,14 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     step("baseline", grundschutz)
     pending = db.one("SELECT COUNT(*) AS n FROM jobs WHERE host_id = ? AND status = 'pending'", (host["id"],))["n"]
     from .filewatch import patterns
-    return {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval,
+    agent_url = str(report.get("agent_server_url") or "")[:300]
+    if agent_url != (host.get("agent_server_url") or ""):
+        db.execute("UPDATE hosts SET agent_server_url = ? WHERE id = ?", (agent_url or None, host["id"]))
+    resp = {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval,
             "heartbeat_interval": settings.heartbeat_interval, "watch_files": patterns(db)}
+    if db.get_setting("public_url"):        # Server-Umzug: Agents auf die neue Adresse umstellen
+        resp["server_url"] = settings.public_url
+    return resp
 
 
 @router.get("/agent/ping", tags=["agent"])
