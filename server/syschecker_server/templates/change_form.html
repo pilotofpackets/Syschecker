@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% import "_plan_macros.html" as pm %}
+{% block title %}Neue Änderung{% endblock %}
+{% block content %}
+<h1>Neue Änderung</h1>
+<p class="muted">Ändert NTP, DNS oder Benutzer auf bestehenden Hosts. Der Agent führt die Änderung aus; das Ergebnis je Host steht danach im Protokoll der Änderung.</p>
+<form method="post" action="/changes">
+  <div class="panel">
+    <h2 style="margin-top:0">Was und wofür</h2>
+    <div class="fields">
+      <label class="field">Titel<input name="title" value="{{ form.get('title', '') }}" placeholder="z. B. interner Zeitserver / neuer Admin-Benutzer"></label>
+      <label class="field">Anlass / Ticket (erscheint im Protokoll)<textarea name="note" rows="2" placeholder="z. B. CHG-1234: öffentliches NTP wird gesperrt">{{ form.get('note', '') }}</textarea></label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin-top:0">Hosts</h2>
+    {% set target = form.get('target', 'hosts') %}
+    <div class="fields">
+      <label class="field">Auswahl<select name="target">{% for k, v in TARGETS.items() %}<option value="{{ k }}" {{ 'selected' if k == target }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Hosts (bei „ausgewählte Hosts“; Strg/Cmd für mehrere)<select name="host_ids" multiple size="{{ [[hosts|length, 3]|max, 10]|min }}">
+        {% for h in hosts %}<option value="{{ h.id }}" {{ 'selected' if h.id in selected }}>{{ h.hostname }}{% if h.profile %} ({{ h.profile }}){% endif %}</option>{% endfor %}</select></label>
+      <label class="field">Gruppe (bei „Hosts einer Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option {{ 'selected' if g.name == form.get('group_name') }}>{{ g.name }}</option>{% endfor %}</select></label>
+      <label class="field">Profil (bei „Hosts mit Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option {{ 'selected' if p.name == form.get('profile') }}>{{ p.name }}</option>{% endfor %}</select></label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="do_time" value="1" {{ 'checked' if form.get('do_time') }}> <strong>Zeit/NTP ändern</strong></label>
+    <div class="fields" style="margin-top:8px">
+      <label class="field">NTP-Server (einer pro Zeile)<textarea name="ntp_servers" rows="2" placeholder="10.0.0.1&#10;ntp.intern">{{ form.get('ntp_servers', '') }}</textarea></label>
+      <label class="field">Zeitzone (leer = unverändert)<input name="timezone" value="{{ form.get('timezone', '') }}" placeholder="Europe/Berlin"></label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="do_dns" value="1" {{ 'checked' if form.get('do_dns') }}> <strong>DNS ändern</strong></label>
+    <div class="fields" style="margin-top:8px">
+      <label class="field">DNS-Server (einer pro Zeile; leer = vom DHCP)<textarea name="dns" rows="2" placeholder="10.0.0.53">{{ form.get('dns', '') }}</textarea></label>
+      <label class="field">Suchdomänen<textarea name="search" rows="2" placeholder="intern.example">{{ form.get('search', '') }}</textarea></label>
+    </div>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Wird im Soll-Zustand des Hosts gespeichert; der Agent schreibt das Netzwerk neu und stellt es nach 90 s automatisch wieder her, wenn der Server nicht mehr erreichbar ist.
+    Hosts ohne Soll-Zustand mit Netzwerk oder mit abweichender IP/Gateway/VLAN werden übersprungen (steht im Protokoll).</p>
+  </div>
+
+  <div class="panel">
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="do_users" value="1" {{ 'checked' if form.get('do_users') }}> <strong>Benutzer anlegen/ändern</strong></label>
+    <p class="muted" style="font-size:12px">Gleicher Name = vorhandenen Benutzer anpassen (Gruppen, Shell, Passwort, SSH-Keys, sudo). root und Systemkonten werden nie angefasst.</p>
+    {{ pm.users_editor([]) }}
+  </div>
+
+  <div class="panel">
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="save_desired" value="1" {{ 'checked' if (form.get('save_desired') if form else True) }}> Auch im Soll-Zustand der Hosts speichern (NTP-Server und Benutzer) – sonst meldet der Soll/Ist-Vergleich die Änderung später als Abweichung</label>
+  </div>
+  <button type="submit">Änderung ausführen</button>
+</form>
+{% endblock %}

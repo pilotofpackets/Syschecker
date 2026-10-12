@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Änderungen{% endblock %}
+{% block content %}
+<div class="toolbar"><h1 style="margin:0">Änderungen</h1>
+  {% if can('operator') %}<a class="btn" href="/changes/new">Neue Änderung</a>{% endif %}</div>
+<p class="muted">NTP-Server, DNS-Server oder Benutzer nachträglich ändern – auf einem Host, einer Gruppe, allen Hosts eines Profils oder allen Hosts.
+Jede Änderung bekommt ein Protokoll: was geändert werden sollte, was auf jedem Host passiert ist (mit Ausgabe des Agents) – zum Nachlesen oder als Datei für die Dokumentation/das Ticket.</p>
+<div class="panel">
+  <table>
+    <tr><th>#</th><th>Änderung</th><th>Hosts</th><th>Status</th><th>Angelegt</th></tr>
+    {% for c in items %}
+    <tr><td><a href="/changes/{{ c.id }}">{{ c.id }}</a></td>
+      <td><a href="/changes/{{ c.id }}">{{ c.title }}</a><div class="muted" style="font-size:12px">{{ describe(c.actions)|join(' · ') }}</div></td>
+      <td>{{ c.hosts }}</td>
+      <td><span class="badge {{ 'ok' if c.state == 'erledigt' else 'crit' if c.state == 'mit Fehlern' else 'warn' }}">{{ c.state }}</span>
+        <span class="muted" style="font-size:12px">{{ c.ok }} erledigt{% if c.open %}, {{ c.open }} offen{% endif %}{% if c.bad %}, {{ c.bad }} Fehler/übersprungen{% endif %}</span></td>
+      <td>{{ c.created_at|dt }} <span class="muted">{{ c.created_by }}</span></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Noch keine Änderungen.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

@@ -49,6 +49,11 @@
   {% set login_users = accounts|rejectattr('system')|selectattr('login')|list %}
   {% if can('operator') %}
   <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Benutzer anlegen oder ändern</h2>
+      <a class="btn" href="/changes/new?host_id={{ host.id }}">Neue Änderung …</a></div>
+    <p class="muted" style="margin-bottom:0">Neue Benutzer (oder Passwort, SSH-Keys, sudo, Gruppen ändern) – als Änderung mit Protokoll, auf Wunsch auch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.</p>
+  </div>
+  <div class="panel">
     <h2 style="margin-top:0">SSH-Anmeldung mit Passwort</h2>
     <p class="muted" style="margin-top:0">Cloud-Images (Ubuntu, Debian …) erlauben per SSH nur Schlüssel. Hier lässt sich die Anmeldung mit Passwort freigeben – am sichersten nur für einzelne Benutzer.
     Der Agent prüft die neue SSH-Konfiguration vor dem Übernehmen; ist sie fehlerhaft, bleibt die alte aktiv.</p>

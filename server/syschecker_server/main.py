@@ -14,7 +14,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, api, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety, vmbackup,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
-               web_baseline, web_files, web_forward, web_proxmox, web_reports, web_rollouts, web_schedules, web_teams, web_vulns)
+               web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
+               web_schedules, web_teams, web_vulns)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -190,6 +191,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_health.router)
     app.include_router(web_groups.router)
     app.include_router(web_rollouts.router)
+    app.include_router(web_changes.router)
     app.include_router(web_reports.router)
     app.include_router(web_auth.router)
     app.include_router(web_files.router)

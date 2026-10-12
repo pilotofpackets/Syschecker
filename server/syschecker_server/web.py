@@ -603,27 +603,15 @@ def host_dns(host_id: str, dns: str = Form(""), search: str = Form(""),
     """DNS-Server ändern: im Soll-Zustand (Bauplan) speichern und das Netzwerk mit Rückabwicklung anwenden."""
     host = _host(db, host_id)
     require_host(db, user, host_id)
-    row = db.plan_for_host(host_id)
-    if not row or not row["plan"].get("network"):
-        return redirect(f"/hosts/{host_id}", err="Für DNS-Änderungen braucht der Host einen Soll-Zustand mit Netzwerk "
-                                                 "(„Netzwerk/Benutzer/Pakete festlegen“)")
-    plan = row["plan"]
-    # Es wird das komplette Netzwerk geschrieben – nur, wenn IP/Gateway/VLAN im Soll-Zustand zum Ist passen
-    cmp = hostplan.compare(db, host, db.get_profile(host.get("profile") or plan.get("profile") or ""), plan)
-    off = [c["label"] for c in cmp["network"] if not c["ok"] and not c["label"].startswith("DNS")]
-    if off:
-        return redirect(f"/hosts/{host_id}", err=f"Soll-Zustand passt nicht zum Ist ({', '.join(off)}) – erst den "
-                                                 "Soll-Zustand korrigieren, sonst würde das Netzwerk umgestellt")
+    from . import changes
     try:
-        net = dict(plan["network"], dns=hostplan.normalize_dns(dns), search=hostplan.normalize_search(search))
-        plan["network"] = hostplan.normalize_network(net)
+        dns_list, search_list = hostplan.normalize_dns(dns), hostplan.normalize_search(search)
+        job_id, text = changes.dns_change(db, host, dns_list, search_list, user)
     except hostplan.PlanError as e:
         return redirect(f"/hosts/{host_id}", err=str(e))
-    db.save_plan(plan, user, row["id"])
-    job_id = db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(plan)}, created_by=user,
-                           immediate=True)
-    net = plan["network"]
-    db.audit(user, "host.dns", f"{host['hostname']}: {' '.join(net['dns']) or 'DHCP'} {' '.join(net['search'])}")
+    if not job_id:
+        return redirect(f"/hosts/{host_id}", err="DNS nicht geändert: " + text)
+    db.audit(user, "host.dns", f"{host['hostname']}: {' '.join(dns_list) or 'DHCP'} {' '.join(search_list)}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 

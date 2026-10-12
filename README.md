@@ -122,6 +122,8 @@ Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server
 - DNS-Server und Suchdomänen werden im Soll-Zustand des Hosts gespeichert. Dann schreibt der Agent das Netzwerk neu und rollt nach 90 s automatisch zurück, wenn der Server nicht mehr erreichbar ist. Das geht nur, wenn IP, Gateway und VLAN im Soll-Zustand zum Ist passen.
 - Auf der Profilseite setzt **NTP/Zeitzone auf alle Hosts anwenden** geänderte NTP-Server auf allen Hosts des Profils.
 
+**Änderungen mit Protokoll** (Aufgaben → Änderungen): NTP/Zeitzone, DNS und Benutzer (anlegen oder Passwort, SSH-Keys, sudo, Gruppen ändern) nachträglich für ausgewählte Hosts, eine Gruppe, ein Profil oder alle Hosts. Optional wird die Änderung auch im Soll-Zustand gespeichert. Jede Änderung hat eine Seite mit dem Ergebnis je Host und ein Protokoll (Anlass/Ticket, was geändert wurde, Status und Agent-Ausgabe je Host), das sich kopieren oder als Markdown-Datei herunterladen lässt. Passwörter erscheinen dort nie.
+
 ## Docker / Podman
 
 Der Agent erkennt `/var/run/docker.sock` bzw. `/run/podman/podman.sock` automatisch. Er braucht dafür keine Docker-CLI und keine Registry-Zugangsdaten. Das ist alles: Agent installieren, und die Container erscheinen unter **Container** und im Container-Tab des Hosts.

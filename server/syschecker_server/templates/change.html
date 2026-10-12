@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Änderung {{ c.id }}{% endblock %}
+{% block content %}
+<div class="toolbar"><h1 style="margin:0">Änderung #{{ c.id }}: {{ c.title }}</h1>
+  <a class="btn secondary" href="/changes/{{ c.id }}/protokoll.md">Protokoll herunterladen</a></div>
+<div class="panel">
+  <dl class="facts">
+    <dt>Status</dt><dd><span class="badge {{ 'ok' if c.state == 'erledigt' else 'crit' if c.state == 'mit Fehlern' else 'warn' }}">{{ c.state }}</span>
+      <span class="muted">{{ c.hosts }} Host(s) · {{ c.ok }} erledigt{% if c.open %} · {{ c.open }} offen{% endif %}{% if c.bad %} · {{ c.bad }} Fehler/übersprungen{% endif %}</span></dd>
+    <dt>Angelegt</dt><dd>{{ c.created_at|dt }} von {{ c.created_by or '?' }}</dd>
+    {% if c.note %}<dt>Anlass</dt><dd style="white-space:pre-wrap">{{ c.note }}</dd>{% endif %}
+    <dt>Änderungen</dt><dd>{% for line in describe(c.actions) %}<div>{{ line }}</div>{% endfor %}</dd>
+  </dl>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Ergebnis je Host</h2>
+  <table>
+    <tr><th>Host</th><th>Was</th><th>Job</th><th>Ergebnis</th></tr>
+    {% for h in c.hosts_detail %}{% for i in h['items'] %}
+    <tr><td>{% if loop.first %}<a href="/hosts/{{ h.host_id }}">{{ h.hostname }}</a>{% endif %}</td>
+      <td>{{ ACTIONS.get(i.action, 'Hinweis') }}{% if i.note %}<div class="muted" style="font-size:12px">{{ i.note }}</div>{% endif %}</td>
+      <td>{% if i.job_id %}<a href="/jobs/{{ i.job_id }}">#{{ i.job_id }}</a> <span class="muted" style="font-size:12px">{{ JOB_TYPES.get(i.job_type, i.job_type) }}</span>{% else %}–{% endif %}</td>
+      <td>{% if i.skipped %}<span class="badge crit">übersprungen</span>
+        {% elif i.job_id %}<span class="badge {{ 'ok' if i.job_status == 'success' else 'crit' if i.job_status in ('failed', 'cancelled') else 'warn' }}">{{ JOB_STATES.get(i.job_status, i.job_status) }}</span>
+          {% if i.job_output and i.job_status in ('success', 'failed') %}<div class="mono muted" style="font-size:11px;white-space:pre-wrap">{{ (i.job_output.strip().splitlines()[-3:])|join('\n') }}</div>{% endif %}
+        {% else %}<span class="muted">Hinweis</span>{% endif %}</td></tr>
+    {% endfor %}{% endfor %}
+  </table>
+</div>
+<div class="panel">
+  <div class="toolbar" style="margin:0"><h2 style="margin:0">Protokoll</h2>
+    <button type="button" class="small secondary" data-copy-from="protokoll">kopieren</button></div>
+  <pre id="protokoll" style="white-space:pre-wrap">{{ report }}</pre>
+</div>
+{% if c.open %}<meta http-equiv="refresh" content="10">{% endif %}
+{% endblock %}

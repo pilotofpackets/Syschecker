@@ -164,7 +164,8 @@
   </div>
   {% set hd = (host.facts.hardening if host.facts else none) or {} %}{% set dnsf = ((host.facts.net if host.facts else none) or {}).dns or {} %}
   <div class="panel" id="zeit-dns">
-    <h2 style="margin-top:0">Zeit &amp; DNS</h2>
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Zeit &amp; DNS</h2>
+      {% if can('operator') %}<a class="btn small secondary" href="/changes/new?host_id={{ host.id }}" title="NTP, DNS oder Benutzer als Änderung mit Protokoll – auch für mehrere Hosts">Änderung mit Protokoll …</a>{% endif %}</div>
     <dl class="facts">
       <dt>Zeit</dt><dd>{% if hd.ntp_synced is sameas true %}<span class="badge ok">synchronisiert</span>{% elif hd.ntp_synced is sameas false %}<span class="badge crit">nicht synchronisiert</span>{% else %}<span class="muted">unbekannt</span>{% endif %}
         {% if time_wanted and (time_wanted.servers or time_wanted.timezone) %}<span class="muted" style="font-size:12px">Soll: {{ time_wanted.servers|join(', ') or 'Standard-NTP' }}{% if time_wanted.timezone %} · {{ time_wanted.timezone }}{% endif %}</span>{% endif %}</dd>

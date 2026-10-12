@@ -120,6 +120,26 @@ CREATE TABLE IF NOT EXISTS containers (
 );
 CREATE INDEX IF NOT EXISTS idx_containers_image ON containers(image);
 
+CREATE TABLE IF NOT EXISTS changes (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    title        TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',
+    actions_json TEXT NOT NULL DEFAULT '{}',
+    created_by   TEXT,
+    created_at   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS change_items (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    change_id INTEGER NOT NULL REFERENCES changes(id) ON DELETE CASCADE,
+    host_id   TEXT NOT NULL,
+    hostname  TEXT NOT NULL,
+    action    TEXT NOT NULL,
+    job_id    INTEGER,
+    skipped   INTEGER NOT NULL DEFAULT 0,
+    note      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_change_items ON change_items(change_id);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
