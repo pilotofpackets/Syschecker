@@ -224,6 +224,15 @@ def cli(argv: list[str]) -> int:
             print(f"Wiederherstellung fehlgeschlagen: {e}")
             return 1
         return 0
+    if len(argv) == 3 and argv[0] == "decrypt-backup":
+        phrase = os.environ.get("SYSCHECKER_BACKUP_PASSPHRASE") or __import__("getpass").getpass("Passphrase: ")
+        try:
+            backup.decrypt_file(argv[1], argv[2], phrase)
+        except (OSError, RuntimeError) as e:
+            print(f"Entschlüsseln fehlgeschlagen: {e}")
+            return 1
+        print(f"Entschlüsselt: {argv[2]}")
+        return 0
     if len(argv) == 2 and argv[0] == "agent-keygen":
         return signing.cli_keygen(argv[1])
     if len(argv) in (2, 3) and argv[0] == "sign-agent":
@@ -250,7 +259,7 @@ def cli(argv: list[str]) -> int:
         return 0
     print("Verwendung: syschecker-server [reset-password <benutzer> | create-admin <benutzer> | "
           "agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei] | "
-          "restore <backup.tar.gz> [--force]]")
+          "restore <backup.tar.gz[.enc]> [--force] | decrypt-backup <datei.enc> <ziel.tar.gz>]")
     return 2
 
 

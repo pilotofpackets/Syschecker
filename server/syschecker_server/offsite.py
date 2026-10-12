@@ -193,8 +193,8 @@ class SmbTarget:
         self._cmd(f'put "{local}" "{name}.partial"; rename "{name}.partial" "{name}"')
 
     def list(self) -> list[tuple[str, float]]:
-        out = self._cmd("ls syschecker-*.tar.gz")
-        names = re.findall(r"(syschecker-\d{8}-\d{6}\.tar\.gz)", out)
+        out = self._cmd("ls syschecker-*.tar.gz*")
+        names = re.findall(r"(syschecker-\d{8}-\d{6}\.tar\.gz(?:\.enc)?)(?![.\w])", out)
         return [(n, _stamp(n)) for n in sorted(set(names))]
 
     def delete(self, name: str) -> None:
@@ -308,7 +308,19 @@ def copy_backup(db: Database, settings, name: str) -> str:
         if not local:
             raise OffsiteError(f"Backup {name} nicht gefunden")
         t = target(cfg)
-        t.put(local, name)
+        from .backup import config as backup_config
+        from .backup import encrypt_file, passphrase
+        if backup_config(db)["encrypt"] == "offsite" and not name.endswith(".enc"):
+            with tempfile.TemporaryDirectory() as tmp:          # Kopie verschlüsselt, lokal bleibt sie lesbar
+                enc = Path(tmp) / (name + ".enc")
+                try:
+                    encrypt_file(local, enc, passphrase(db))
+                except RuntimeError as e:
+                    raise OffsiteError(str(e))
+                name += ".enc"
+                t.put(enc, name)
+        else:
+            t.put(local, name)
         removed = prune(t, cfg["keep_days"])
         result = f"ok: {name} → {TYPES[cfg['type']]}" + (f", {len(removed)} alte entfernt" if removed else "")
     except (OffsiteError, OSError, ET.ParseError) as e:

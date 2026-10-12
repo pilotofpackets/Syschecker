@@ -188,6 +188,8 @@ Menü **Backup** (Admin): tägliches Backup (Standard 02:30, 14 Tage Aufbewahrun
 
 Wiederherstellen bei gestopptem Server: `syschecker-server restore <backup.tar.gz> --force` (die alte Datenbank wird umbenannt, nicht gelöscht).
 
+**Verschlüsselung** (Verwaltung → Backup): wahlweise nur die Kopie am zweiten Ort (S3, SFTP, SMB, Verzeichnis) oder alle Backups. AES-256-GCM, Schlüssel per scrypt aus einer Passphrase – am besten über `SYSCHECKER_BACKUP_PASSPHRASE` setzen (dann liegt sie nicht in der Datenbank), sonst in der Weboberfläche. Verschlüsselte Dateien enden auf `.tar.gz.enc`; `syschecker-server restore` erkennt sie (Passphrase per Umgebungsvariable), `syschecker-server decrypt-backup datei.enc ziel.tar.gz` entschlüsselt nur. **Passphrase getrennt aufbewahren** – ohne sie ist das Backup wertlos.
+
 ## Benutzer & Rollen
 
 | Rolle | darf |

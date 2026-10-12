@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -24,20 +25,36 @@ def backup_page(request: Request, user: str = Depends(web_role("admin")), db: Da
                   off=offsite.masked(offsite.config(db)), OFF_TYPES=offsite.TYPES,
                   off_last=int(db.get_setting("offsite_last") or 0), off_result=db.get_setting("offsite_last_result") or "",
                   last=int(db.get_setting("backup_last") or 0), last_result=db.get_setting("backup_last_result") or "",
-                  directory=str(backup.backup_dir(settings)))
+                  directory=str(backup.backup_dir(settings)), ENCRYPT_MODES=backup.ENCRYPT_MODES,
+                  phrase_env=bool(os.environ.get("SYSCHECKER_BACKUP_PASSPHRASE")),
+                  phrase_set=bool(db.get_setting("backup_passphrase")))
 
 
 @router.post("/settings/backup")
 def backup_settings(enabled: str = Form(""), time: str = Form("02:30"), keep_days: int = Form(14),
+                    encrypt: str = Form("off"), passphrase: str = Form(""), passphrase2: str = Form(""),
                     user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     try:
         h, m = parse_time(time)
     except ValueError as e:
         return redirect("/settings/backup", err=str(e))
+    if encrypt not in backup.ENCRYPT_MODES:
+        return redirect("/settings/backup", err="Unbekannte Verschlüsselungs-Einstellung")
+    if passphrase:
+        if passphrase != passphrase2:
+            return redirect("/settings/backup", err="Die beiden Passphrasen stimmen nicht überein")
+        if len(passphrase) < 12:
+            return redirect("/settings/backup", err="Passphrase: mindestens 12 Zeichen")
+        db.set_setting("backup_passphrase", passphrase)
+        db.audit(user, "backup.passphrase", "neu gesetzt")
+    if encrypt != "off" and len(backup.passphrase(db)) < 12:
+        return redirect("/settings/backup", err="Zum Verschlüsseln zuerst eine Passphrase eintragen (mind. 12 Zeichen)")
+    db.set_setting("backup_encrypt", encrypt)
     db.set_setting("backup_enabled", "1" if enabled else "0")
     db.set_setting("backup_time", f"{h:02d}:{m:02d}")
     db.set_setting("backup_keep_days", str(max(1, min(keep_days, 3650))))
-    db.audit(user, "backup.settings", f"{'an' if enabled else 'aus'} {h:02d}:{m:02d}, {keep_days} Tage")
+    db.audit(user, "backup.settings", f"{'an' if enabled else 'aus'} {h:02d}:{m:02d}, {keep_days} Tage, "
+                                      f"Verschlüsselung {encrypt}")
     return redirect("/settings/backup", msg="Gespeichert")
 
 

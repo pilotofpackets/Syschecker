@@ -80,7 +80,7 @@ def test_backup_page_download_and_permissions(app, web):
     assert web.get("/settings/backup/file/..%2Fsyschecker.db").status_code == 404
     assert web.get("/settings/backup/file/etc-passwd").status_code == 404
     web.post("/settings/backup", data={"enabled": "1", "time": "04:15", "keep_days": "30"})
-    assert backup.config(app.state.db) == {"enabled": "1", "time": "04:15", "keep_days": "30"}
+    assert backup.config(app.state.db) == {"enabled": "1", "time": "04:15", "keep_days": "30", "encrypt": "off"}
     from test_users import login, make_user
     make_user(web, "otto", "operator")
     o = login(app, "otto", "langes-passwort-1")

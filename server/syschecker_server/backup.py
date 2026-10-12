@@ -5,6 +5,11 @@ würden die Hosts nach einer Wiederherstellung keine Agent-Updates mehr annehmen
 enthalten alle Geheimnisse der Datenbank.
 
 Wiederherstellen (Server vorher stoppen):  syschecker-server restore <backup.tar.gz>
+
+Verschlüsselt (Einstellung „Backups verschlüsseln“): Datei `…tar.gz.enc` = AES-256-GCM, Schlüssel per scrypt aus
+der Passphrase (SYSCHECKER_BACKUP_PASSPHRASE oder Weboberfläche). Format: Kopfzeile ENC_MAGIC, 16 Byte Salz,
+12 Byte Nonce, Chiffrat mit Tag (Kopf, Salz und Nonce sind als AAD authentifiziert).
+Entschlüsseln: syschecker-server decrypt-backup <datei.enc> <ziel.tar.gz>; restore erkennt .enc selbst.
 """
 
 from __future__ import annotations
@@ -24,10 +29,61 @@ from pathlib import Path
 from .db import Database
 
 log = logging.getLogger("syschecker.backup")
-NAME_RE = re.compile(r"^syschecker-\d{8}-\d{6}\.tar\.gz$")
-DEFAULTS = {"enabled": "1", "time": "02:30", "keep_days": "14"}
+NAME_RE = re.compile(r"^syschecker-\d{8}-\d{6}\.tar\.gz(\.enc)?$")
+DEFAULTS = {"enabled": "1", "time": "02:30", "keep_days": "14", "encrypt": "off"}   # off | offsite | all
+ENCRYPT_MODES = {"off": "nicht verschlüsseln", "offsite": "nur die Kopie am zweiten Ort verschlüsseln",
+                 "all": "alle Backups verschlüsseln (lokal und Kopie)"}
+ENC_MAGIC = b"SYSCHECKER-BACKUP-ENC1\n"
+SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}
 KEEP_MIN = 3   # die letzten drei Backups bleiben immer erhalten
 notifier = None   # wird in main.py gesetzt
+
+
+def passphrase(db: Database | None) -> str:
+    """Passphrase: Umgebungsvariable hat Vorrang (liegt dann nicht in der Datenbank/im Backup selbst)."""
+    return os.environ.get("SYSCHECKER_BACKUP_PASSPHRASE", "") or ((db.get_setting("backup_passphrase") or "")
+                                                                   if db else "")
+
+
+def _key(phrase: str, salt: bytes) -> bytes:
+    import hashlib
+    return hashlib.scrypt(phrase.encode("utf-8"), salt=salt, dklen=32, maxmem=64 * 1024 * 1024, **SCRYPT)
+
+
+def encrypt_bytes(data: bytes, phrase: str) -> bytes:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if len(phrase) < 12:
+        raise RuntimeError("Backup-Passphrase fehlt oder ist zu kurz (mind. 12 Zeichen)")
+    salt, nonce = os.urandom(16), os.urandom(12)
+    head = ENC_MAGIC + salt + nonce
+    return head + AESGCM(_key(phrase, salt)).encrypt(nonce, data, head)
+
+
+def decrypt_bytes(blob: bytes, phrase: str) -> bytes:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if not blob.startswith(ENC_MAGIC):
+        raise RuntimeError("Keine verschlüsselte syschecker-Backup-Datei")
+    n = len(ENC_MAGIC)
+    salt, nonce = blob[n:n + 16], blob[n + 16:n + 28]
+    try:
+        return AESGCM(_key(phrase, salt)).decrypt(nonce, blob[n + 28:], blob[:n + 28])
+    except InvalidTag:
+        raise RuntimeError("Entschlüsseln fehlgeschlagen – falsche Passphrase oder Datei beschädigt/verändert")
+
+
+def encrypt_file(src: Path, dst: Path, phrase: str) -> None:
+    data = encrypt_bytes(src.read_bytes(), phrase)
+    fd = os.open(str(dst), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+
+
+def decrypt_file(src: str, dst: str, phrase: str) -> None:
+    data = decrypt_bytes(Path(src).read_bytes(), phrase)
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
 
 
 def backup_dir(settings) -> Path:
@@ -80,7 +136,15 @@ def create_backup(db: Database, settings, reason: str = "manuell") -> dict:
                     f"Wiederherstellen: syschecker-server restore {target.name}\n").encode()
             info.size, info.mtime, info.mode = len(text), int(time.time()), 0o600
             tar.addfile(info, io.BytesIO(text))
-        os.replace(partial, target)
+        if config(db)["encrypt"] == "all":
+            encrypted = target.with_name(target.name + ".enc")
+            tmp_enc = encrypted.with_name(encrypted.name + ".partial")
+            encrypt_file(partial, tmp_enc, passphrase(db))
+            os.replace(tmp_enc, encrypted)
+            partial.unlink()
+            target = encrypted
+        else:
+            os.replace(partial, target)
     db.set_setting("backup_last", str(int(time.time())))
     db.set_setting("backup_last_result", f"ok: {target.name}")
     prune(settings, int(config(db)["keep_days"]))
@@ -144,6 +208,14 @@ def restore(archive: str, settings, force: bool = False) -> str:
     """Stellt Datenbank und Signaturschlüssel aus einem Backup wieder her (Server muss gestoppt sein)."""
     db_path = Path(settings.db_path)
     key_path = Path(settings.agent_signing_key)
+    if open(archive, "rb").read(len(ENC_MAGIC)) == ENC_MAGIC:
+        phrase = passphrase(None)
+        if not phrase:
+            raise RuntimeError("Backup ist verschlüsselt – Passphrase in SYSCHECKER_BACKUP_PASSPHRASE setzen")
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = str(Path(tmp) / "backup.tar.gz")
+            decrypt_file(archive, plain, phrase)
+            return restore(plain, settings, force)
     with tarfile.open(archive, "r:gz") as tar:
         names = tar.getnames()
         if "syschecker.db" not in names:

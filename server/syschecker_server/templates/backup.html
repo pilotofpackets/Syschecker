@@ -13,6 +13,20 @@ Verzeichnis: <code>{{ directory }}</code></p>
     <label>Uhrzeit<input name="time" type="time" value="{{ cfg.time }}"></label>
     <label>Aufbewahren (Tage)<input name="keep_days" type="number" min="1" max="3650" value="{{ cfg.keep_days }}" style="width:90px"></label>
     <button type="submit" class="secondary">Speichern</button>
+    <div style="flex-basis:100%;margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:6px">
+      <strong>Verschlüsselung</strong>
+      <div class="fields" style="margin-top:6px">
+        <label class="field">Backups<select name="encrypt">{% for k, v in ENCRYPT_MODES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.encrypt == k }}>{{ v }}</option>{% endfor %}</select></label>
+        {% if phrase_env %}<p class="muted" style="font-size:13px">Passphrase kommt aus <code>SYSCHECKER_BACKUP_PASSPHRASE</code> (empfohlen – liegt dann nicht in der Datenbank).</p>
+        {% else %}
+        <label class="field">Passphrase {% if phrase_set %}<span class="badge ok">gesetzt</span>{% endif %}<input name="passphrase" type="password" autocomplete="new-password" minlength="12" placeholder="{{ 'leer = unverändert' if phrase_set else 'mind. 12 Zeichen' }}"></label>
+        <label class="field">Passphrase wiederholen<input name="passphrase2" type="password" autocomplete="new-password"></label>
+        {% endif %}
+      </div>
+      <p class="muted" style="font-size:12px;margin-bottom:0">AES-256-GCM, Schlüssel per scrypt aus der Passphrase; verändern lässt sich die Datei nicht unbemerkt.
+        <strong>Passphrase getrennt aufbewahren (z. B. Passwort-Tresor) – ohne sie ist ein verschlüsseltes Backup wertlos.</strong>
+        Wiederherstellen: <code>SYSCHECKER_BACKUP_PASSPHRASE=… syschecker-server restore datei.tar.gz.enc</code>, nur entschlüsseln: <code>syschecker-server decrypt-backup datei.enc ziel.tar.gz</code>.</p>
+    </div>
   </form>
   <p>Letztes Backup: {{ last|dt }} {% if last_result.startswith('Fehler') %}<span class="badge crit">{{ last_result }}</span>{% elif last_result %}<span class="badge ok">ok</span>{% endif %}
   <form class="inline" method="post" action="/settings/backup/now"><button type="submit">Jetzt sichern</button></form></p>
