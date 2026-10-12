@@ -55,7 +55,7 @@
   <span class="refreshbox" title="Seite aktualisieren">
     <button type="button" class="secondary small" id="refresh-now" aria-label="Seite aktualisieren">↻</button>
     <select id="refresh-auto" aria-label="Automatisch aktualisieren">
-      <option value="0">Auto: aus</option><option value="30">Auto: 30 s</option><option value="60">Auto: 1 min</option><option value="300">Auto: 5 min</option>
+      <option value="0">Auto: aus</option><option value="15">Auto: 15 s</option><option value="30">Auto: 30 s</option><option value="60">Auto: 1 min</option><option value="300">Auto: 5 min</option>
     </select><span id="refresh-left" class="muted" style="font-size:11px;min-width:28px"></span>
   </span>
   <a href="/account" class="muted" style="font-size:13px">{{ user.username }} · {{ ROLES[user.role] }}</a>
@@ -92,7 +92,7 @@ document.addEventListener("click", e => {
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), fallback);
   else fallback();
 });
-// Aktualisieren: Knopf und Auto-Aktualisierung. Standard: an (1 min) auf reinen Anzeige-Seiten (keine Eingabefelder),
+// Aktualisieren: Knopf und Auto-Aktualisierung. Standard: an (15 s) auf reinen Anzeige-Seiten (keine Eingabefelder),
 // sonst aus. Nie während einer Eingabe, bei offenem Menü oder auf Seiten mit eigener Live-Anzeige; Wahl je Seite gemerkt.
 (function () {
   const sel = document.getElementById("refresh-auto");
@@ -114,7 +114,7 @@ document.addEventListener("click", e => {
         if (y !== null) { window.scrollTo(0, +y); sessionStorage.removeItem("scroll:" + location.pathname); } } catch (e) {}
   let stored = null;
   try { stored = localStorage.getItem(key); } catch (e) {}
-  sel.value = stored !== null ? stored : (ownLive || editable ? "0" : "60");
+  sel.value = stored !== null ? stored : (ownLive || editable ? "0" : "15");
   if (ownLive) { sel.disabled = true; sel.title = "Diese Seite aktualisiert sich selbst"; }
   const arm = () => { until = +sel.value ? Date.now() + +sel.value * 1000 : 0; };
   sel.addEventListener("change", () => { try { localStorage.setItem(key, sel.value); } catch (e) {} dirty = false; arm(); });
