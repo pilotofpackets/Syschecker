@@ -314,6 +314,7 @@ def normalize_plan(plan: dict) -> dict:
         "users": [normalize_user(u) for u in plan.get("users") or [] if (u.get("name") or "").strip()],
         "packages": normalize_packages(plan.get("packages")),
         "ntp_servers": normalize_ntp(plan.get("ntp_servers")),
+        "root": normalize_root(plan["root"]) if (plan.get("root") or {}).get("ssh") else None,
         # False = fremde Maschine: nur Proxmox + Grundinstallation, kein Agent
         "managed": plan.get("managed", True) not in (False, "0", "false", "no", ""),
     }
@@ -362,7 +363,8 @@ def profile_users(profile: dict | None) -> list[dict]:
     if USERNAME_RE.match(main) and (inst.get("password_hash") or keys):   # ohne Zugangsdaten nicht prüfbar
         users.append({"name": main, "password_hash": inst.get("password_hash") or "",
                       "ssh_keys": keys, "sudo": True,
-                      "groups": [], "shell": "/bin/bash"})
+                      "groups": [], "shell": "/bin/bash",
+                      "ssh_password": bool(inst.get("ssh_password")) and bool(inst.get("password_hash"))})
     for u in inst.get("users") or []:
         try:
             users.append(normalize_user(u))
@@ -425,6 +427,52 @@ def normalize_search(value) -> list[str]:
     if bad:
         raise PlanError(f"Ungültige Suchdomäne: {bad[0]}")
     return list(dict.fromkeys(out))
+
+
+ROOT_SSH = {"no": "keine SSH-Anmeldung (Standard)", "keys": "nur mit SSH-Schlüssel",
+            "password": "auch mit Passwort (nicht empfohlen)"}
+
+
+def normalize_root(r: dict | None) -> dict:
+    """root-Konto: Passwort-Hash (leer = gesperrt), SSH-Anmeldung no|keys|password, SSH-Keys."""
+    r = dict(r or {})
+    out = {"ssh": r.get("ssh") or "no", "password_hash": (r.get("password_hash") or "").strip(),
+           "ssh_keys": []}
+    if out["ssh"] not in ROOT_SSH:
+        raise PlanError("root: ungültige SSH-Einstellung")
+    if r.get("password"):
+        if len(r["password"]) < 8:
+            raise PlanError("root-Passwort ist zu kurz (min. 8 Zeichen)")
+        out["password_hash"] = sha512_crypt(r["password"])
+    if out["password_hash"] and not is_crypt_hash(out["password_hash"]):
+        raise PlanError("root: Passwort-Hash hat ein unbekanntes Format")
+    keys = _lines(r.get("ssh_keys")) if not isinstance(r.get("ssh_keys"), list) else r.get("ssh_keys") or []
+    for k in keys:
+        if not SSH_KEY_RE.fullmatch(k.strip()):
+            raise PlanError(f"root: ungültiger SSH-Key {k[:40]}…")
+    out["ssh_keys"] = [k.strip() for k in keys if k.strip()]
+    if out["ssh"] == "password" and not out["password_hash"]:
+        raise PlanError("root: SSH mit Passwort braucht ein root-Passwort")
+    if out["ssh"] == "keys" and not out["ssh_keys"]:
+        raise PlanError("root: SSH nur mit Schlüssel braucht mindestens einen Schlüssel")
+    return out
+
+
+def desired_root(profile: dict | None, plan: dict | None) -> dict:
+    """Profil-Vorgabe für root, im Bauplan überschreibbar. Ohne Angaben: gesperrt, keine SSH-Anmeldung."""
+    base = dict((profile or {}).get("install", {}).get("root") or {})
+    over = (plan or {}).get("root") or {}
+    if over.get("ssh"):
+        base.update(over)
+    try:
+        return normalize_root(base)
+    except PlanError:
+        return {"ssh": "no", "password_hash": "", "ssh_keys": []}
+
+
+def root_job(r: dict) -> dict:
+    return {"password_mode": "set" if r["password_hash"] else "lock", "password_hash": r["password_hash"],
+            "ssh": r["ssh"], "ssh_keys": r["ssh_keys"]}
 
 
 def desired_time(profile: dict | None, plan: dict | None) -> dict:

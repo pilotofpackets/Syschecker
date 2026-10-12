@@ -27,7 +27,7 @@ def plan_status(status: str) -> Markup:
     return Markup('<span class="badge {}">{}</span>').format(_STATUS_CLASS.get(status, ""), status)
 
 
-templates.env.globals.update(METHODS=METHODS, plan_status=plan_status)
+templates.env.globals.update(METHODS=METHODS, plan_status=plan_status, ROOT_SSH=hostplan.ROOT_SSH)
 
 
 # --------------------------------------------------------------------------
@@ -66,6 +66,8 @@ def plan_from_form(form) -> dict:
         "users": users_from_form(form),
         "packages": form.get("packages") or "",
         "ntp_servers": form.get("ntp_servers") or "",
+        "root": {"ssh": form.get("root_ssh") or "", "password": form.get("root_password") or None,
+                 "ssh_keys": form.get("root_keys") or ""},
         "managed": form.get("managed", "1") != "0" or form.get("method") != "proxmox",
         "proxmox": {"node": form.get("px_node"), "template": form.get("px_template") or 0,
                     "cores": form.get("px_cores") or 2, "memory": form.get("px_memory") or 2048,
@@ -134,6 +136,9 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         for u in raw["users"]:
             if not u.get("password") and not u.get("password_hash") and form.get(f"keep_pw_{u['name']}") == "1":
                 u["password_hash"] = old_hashes.get(u["name"]) or ""
+        old_root = old["plan"].get("root") or {}
+        if raw["root"]["ssh"] and not raw["root"]["password"] and form.get("root_password_clear") != "1":
+            raw["root"]["password_hash"] = old_root.get("password_hash") or ""
     try:
         if raw.get("profile"):
             hostplan.with_profile_defaults(raw, db.get_profile(raw["profile"]))

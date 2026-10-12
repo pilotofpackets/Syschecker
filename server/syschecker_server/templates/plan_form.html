@@ -67,6 +67,7 @@
     <h2 style="margin-top:0">Benutzer</h2>
     <p class="muted">Zusätzlich zu den Benutzern aus dem Profil. Gleicher Name überschreibt das Profil.</p>
     {{ pm.users_editor(plan.users or []) }}
+    {{ pm.root_fields(plan.root, inherit=True) }}
   </div>
 
   <div class="panel">

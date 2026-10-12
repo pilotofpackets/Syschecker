@@ -76,3 +76,20 @@ function addUser() {
 }
 </script>
 {%- endmacro %}
+
+
+{% macro root_fields(r, inherit=False) -%}
+{% set r = r or {} %}
+<fieldset class="userbox" style="border:1px solid var(--border);border-radius:6px;padding:10px;margin:12px 0 10px">
+  <legend style="padding:0 6px"><strong>root</strong> <span class="muted" style="font-size:12px">– Standard: Passwort gesperrt, keine SSH-Anmeldung</span></legend>
+  <div class="fields">
+    <label class="field">SSH-Anmeldung als root<select name="root_ssh">
+      {% if inherit %}<option value="">wie im Profil</option>{% endif %}
+      {% for k, v in ROOT_SSH.items() %}<option value="{{ k }}" {{ 'selected' if r.ssh == k }}>{{ v }}</option>{% endfor %}</select></label>
+    <label class="field">root-Passwort {% if r.password_hash %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge">gesperrt</span>{% endif %}
+      <input name="root_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if r.password_hash else 'leer = gesperrt (empfohlen)' }}"></label>
+  </div>
+  {% if r.password_hash %}<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="root_password_clear" value="1"> root-Passwort wieder sperren</label>{% endif %}
+  <label class="field" style="margin-top:6px">SSH-Schlüssel für root (nur bei „nur mit SSH-Schlüssel“)<textarea name="root_keys" style="min-height:50px">{{ (r.ssh_keys or [])|join('\n') }}</textarea></label>
+</fieldset>
+{%- endmacro %}

@@ -67,6 +67,23 @@ def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         except PlanError as e:
             raise ValueError(str(e))
         clean.update(u)
+    if jtype == "root_set":
+        from .cryptutil import is_crypt_hash
+        from .hostplan import ROOT_SSH, SSH_KEY_RE
+        mode, ssh = params.get("password_mode") or "keep", params.get("ssh") or "no"
+        keys = [k.strip() for k in params.get("ssh_keys") or [] if str(k).strip()]
+        if mode not in ("keep", "set", "lock") or ssh not in ROOT_SSH:
+            raise ValueError("root: ungültige Angaben")
+        if mode == "set" and not is_crypt_hash(str(params.get("password_hash") or "")):
+            raise ValueError("root: ungültiger Passwort-Hash")
+        if any(not SSH_KEY_RE.fullmatch(k) for k in keys):
+            raise ValueError("root: ungültiger SSH-Key")
+        if ssh == "keys" and not keys:
+            raise ValueError("root: SSH nur mit Schlüssel braucht mindestens einen Schlüssel")
+        if ssh == "password" and mode == "lock":
+            raise ValueError("root: SSH mit Passwort geht nicht mit gesperrtem Passwort")
+        clean.update(password_mode=mode, password_hash=params.get("password_hash") if mode == "set" else "",
+                     ssh=ssh, ssh_keys=keys)
     if jtype in ("user_edit", "user_remove"):
         from .hostplan import PlanError, normalize_user_op
         try:
@@ -237,6 +254,10 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
     pw_users = hostplan.ssh_password_users(profile, plan)
     if pw_users:                         # erst nach dem Anlegen der Benutzer (Jobs laufen in Reihenfolge)
         db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users}, created_by="bauplan")
+        n += 1
+    if plan.get("managed", True):          # root: Standard gesperrt und keine SSH-Anmeldung – ausdrücklich setzen
+        db.create_job(host_id, "root_set", hostplan.root_job(hostplan.desired_root(profile, plan)),
+                      created_by="bauplan")
         n += 1
     t = hostplan.desired_time(profile, plan)
     if t["servers"] or t["timezone"]:

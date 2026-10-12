@@ -53,6 +53,22 @@
       <a class="btn" href="/changes/new?host_id={{ host.id }}">Neue Änderung …</a></div>
     <p class="muted" style="margin-bottom:0">Neuen Benutzer anlegen über „Neue Änderung …“; vorhandene Benutzer unten in der Liste bearbeiten (Passwort, SSH-Keys, Gruppen, sudo, Shell), sperren oder löschen. Läuft als Änderung mit Protokoll – auf Wunsch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.</p>
   </div>
+  {% set rootu = (accounts|selectattr('name', 'equalto', 'root')|list or [{}])[0] %}
+  {% set prl = ((host.facts.hardening or {}).sshd or {}).permitrootlogin if host.facts else none %}
+  <div class="panel" id="root">
+    <h2 style="margin-top:0">root-Konto</h2>
+    <p style="margin-top:0">Passwort: <span class="badge {{ 'ok' if rootu.password == 'locked' else 'warn' if rootu.password == 'set' else 'crit' if rootu.password == 'empty' else '' }}">{{ {'set': 'gesetzt', 'locked': 'gesperrt', 'empty': 'LEER'}.get(rootu.password, '?') }}</span>
+      · SSH-Anmeldung als root: <span class="badge {{ 'ok' if prl == 'no' else 'warn' if prl in ('prohibit-password', 'without-password') else 'crit' if prl == 'yes' else '' }}">{{ {'no': 'aus', 'prohibit-password': 'nur Schlüssel', 'without-password': 'nur Schlüssel', 'yes': 'auch Passwort'}.get(prl, prl or '?') }}</span></p>
+    <form method="post" action="/hosts/{{ host.id }}/root" data-confirm="root-Konto auf {{ host.hostname }} ändern?">
+      <div class="fields">
+        <label class="field">SSH-Anmeldung als root<select name="ssh">{% for k, v in ROOT_SSH.items() %}<option value="{{ k }}" {{ 'selected' if (prl == 'yes' and k == 'password') or (prl in ('prohibit-password', 'without-password') and k == 'keys') }}>{{ v }}</option>{% endfor %}</select></label>
+        <label class="field">Neues root-Passwort (leer = unverändert)<input name="password" type="password" autocomplete="new-password"></label>
+      </div>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="lock" value="1" {{ 'checked' if rootu.password != 'set' }}> root-Passwort sperren (empfohlen – Admin-Arbeiten per sudo)</label>
+      <label class="field" style="margin-top:6px">SSH-Schlüssel für root (nur bei „nur mit SSH-Schlüssel“)<textarea name="keys" style="min-height:40px"></textarea></label>
+      <button type="submit" style="margin-top:8px">Übernehmen</button>
+    </form>
+  </div>
   <div class="panel">
     <h2 style="margin-top:0">SSH-Anmeldung mit Passwort</h2>
     <p class="muted" style="margin-top:0">Cloud-Images (Ubuntu, Debian …) erlauben per SSH nur Schlüssel. Hier lässt sich die Anmeldung mit Passwort freigeben – am sichersten nur für einzelne Benutzer.

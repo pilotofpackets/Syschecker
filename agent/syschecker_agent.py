@@ -1980,7 +1980,8 @@ DIAG = {
             ["chronyc", "-n", "sources"], "/etc/systemd/timesyncd.conf", "/etc/systemd/timesyncd.conf.d/*.conf",
             "/etc/chrony/chrony.conf", "/etc/chrony.conf", "/etc/chrony/conf.d/*.conf",
             ["journalctl", "-u", "systemd-timesyncd", "-u", "chrony", "-u", "chronyd", "-n", "60", "--no-pager"]],
-    "ssh": [["systemctl", "status", "ssh", "sshd", "--no-pager"],
+    "ssh": [["systemctl", "status", "ssh", "sshd", "ssh.socket", "--no-pager"],
+            ["sshd", "-T"], "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/*.conf",
             ["journalctl", "-u", "ssh", "-u", "sshd", "-n", "60", "--no-pager"]],
     "dns": [["resolvectl", "status"], "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf"],
     "network": [["ip", "-br", "addr"], ["ip", "route"], ["ip", "-6", "route"], ["ss", "-tlnp"]],
@@ -2157,6 +2158,19 @@ def _includes_dropins(main_text: str) -> bool:
     return False
 
 
+def _reload_sshd(run_cmd) -> tuple:
+    """sshd neu laden. Ubuntu 24.04 startet SSH über ssh.socket: läuft der Dienst gerade nicht, schlägt reload
+    fehl – jede neue Verbindung liest die Konfiguration dann ohnehin neu ein (kein Fehler)."""
+    rc, out, err = run_cmd(["systemctl", "reload", "ssh"], timeout=60)
+    if rc != 0:
+        rc, out, err = run_cmd(["systemctl", "reload", "sshd"], timeout=60)
+    if rc != 0:
+        rc2, sock, _ = run_cmd(["systemctl", "is-active", "ssh.socket"], timeout=15)
+        if rc2 == 0 and sock.strip() == "active":
+            return 0, ""
+    return rc, err or out
+
+
 def ssh_password(params: dict, root: str = "/", run_cmd=None) -> tuple:
     """SSH-Anmeldung mit Passwort: mode off (Schlüssel-Pflicht wie im Image) | users (nur diese Benutzer, per
     „Match User“) | all. Prüft mit sshd -t und stellt bei Fehlern den vorherigen Stand wieder her."""
@@ -2212,9 +2226,7 @@ def ssh_password(params: dict, root: str = "/", run_cmd=None) -> tuple:
     if rc != 0:
         restore()
         return 1, "", "SSH-Konfiguration ungültig – alter Stand wiederhergestellt:\n%s" % (err or out)
-    rc, out, err = run_cmd(["systemctl", "reload", "ssh"], timeout=60)
-    if rc != 0:
-        rc, out, err = run_cmd(["systemctl", "reload", "sshd"], timeout=60)
+    rc, err = _reload_sshd(run_cmd)
     if rc != 0:
         return rc, "", "Konfiguration geschrieben, aber SSH-Dienst ließ sich nicht neu laden: %s" % err
     text = {"off": "SSH-Anmeldung mit Passwort: wie vom System vorgegeben (bei Cloud-Images aus, nur Schlüssel).",
@@ -2222,6 +2234,110 @@ def ssh_password(params: dict, root: str = "/", run_cmd=None) -> tuple:
             "users": "SSH-Anmeldung mit Passwort erlaubt für: %s (alle anderen weiter nur mit Schlüssel)."
             % ", ".join(users)}[mode]
     return 0, text + "\n", ""
+
+
+ROOT_BEGIN, ROOT_END = "# BEGIN syschecker: root", "# END syschecker: root"
+ROOT_DROPIN = "00-syschecker-root.conf"
+ROOT_SSH = {"no": "no", "keys": "prohibit-password", "password": "yes"}
+
+
+def root_set(params: dict, root: str = "/", run_cmd=None) -> tuple:
+    """root-Konto: Passwort (lock|set|keep) und SSH-Anmeldung für root (no|keys|password), optional SSH-Keys.
+    Standard überall: Passwort gesperrt, keine SSH-Anmeldung. sshd -t prüft, bei Fehler alter Stand zurück."""
+    run_cmd = run_cmd or run
+    pw_mode = params.get("password_mode") or "keep"
+    pw = params.get("password_hash") or ""
+    ssh = params.get("ssh") or "no"
+    if pw_mode not in ("lock", "set", "keep") or (pw_mode == "set" and not CRYPT_RE.fullmatch(pw)):
+        raise ValueError("Ungültige Passwort-Angabe für root")
+    if ssh not in ROOT_SSH:
+        raise ValueError("SSH für root: no, keys oder password")
+    keys = [k.strip() for k in params.get("ssh_keys") or [] if k.strip()]
+    if any(not SSH_KEY_RE.match(k) or "\n" in k for k in keys):
+        raise ValueError("Ungültiger SSH-Key")
+    log_lines = []
+    if pw_mode == "set":
+        rc, _, err = run_cmd(["usermod", "-p", pw, "root"])
+        if rc != 0:
+            return rc, "", "root-Passwort setzen fehlgeschlagen: %s" % err
+        log_lines.append("root-Passwort gesetzt (Anmeldung an der Konsole möglich)")
+    elif pw_mode == "lock":
+        run_cmd(["usermod", "-L", "root"])
+        log_lines.append("root-Passwort gesperrt")
+    if "ssh_keys" in params:
+        ssh_dir = os.path.join(root, "root/.ssh")
+        os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
+        ak = os.path.join(ssh_dir, "authorized_keys")
+        content = merge_authorized_keys(read_file(ak), keys)
+        fd = os.open(ak + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(content)
+        os.replace(ak + ".tmp", ak)
+        log_lines.append("SSH-Keys für root: %d" % len(keys))
+
+    etc = os.path.join(root, "etc/ssh")
+    main = os.path.join(etc, "sshd_config")
+    dropin = os.path.join(etc, "sshd_config.d", ROOT_DROPIN)
+    if not os.path.isfile(main):
+        log_lines.append("kein SSH-Server installiert – SSH-Einstellung übersprungen")
+        return 0, "\n".join(log_lines) + "\n", ""
+    old_main = read_file(main)
+    old_dropin = read_file(dropin) if os.path.exists(dropin) else None
+    new_main = _strip_marked(old_main, ROOT_BEGIN, ROOT_END)
+    setting = "PermitRootLogin %s" % ROOT_SSH[ssh]
+    new_dropin = None
+    if _includes_dropins(new_main):
+        new_dropin = "# von syschecker gesetzt (root-Konto)\n%s\n" % setting
+    else:                                   # erster Wert gilt: ganz nach oben
+        new_main = "%s\n%s\n%s\n%s" % (ROOT_BEGIN, setting, ROOT_END, new_main)
+    if ssh == "password":                   # Passwort-Anmeldung nur für root freigeben, andere bleiben wie sie sind
+        new_main = new_main.rstrip("\n") + "\n\n%s\nMatch User root\n    PasswordAuthentication yes\n%s\n" % (
+            ROOT_BEGIN, ROOT_END)
+
+    def write(path, text):
+        tmp = path + ".syschecker-tmp"
+        with open(tmp, "w") as fh:
+            fh.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+
+    write(main, new_main)
+    if new_dropin is not None:
+        os.makedirs(os.path.dirname(dropin), exist_ok=True)
+        write(dropin, new_dropin)
+    elif os.path.exists(dropin):
+        os.remove(dropin)
+    sshd = shutil.which("sshd") or "/usr/sbin/sshd"
+    rc, out, err = run_cmd([sshd, "-t", "-f", main], timeout=30)
+    if rc != 0:
+        write(main, old_main)
+        if old_dropin is None:
+            if os.path.exists(dropin):
+                os.remove(dropin)
+        else:
+            write(dropin, old_dropin)
+        return 1, "\n".join(log_lines), "SSH-Konfiguration ungültig – alter Stand wiederhergestellt:\n%s" % (err or out)
+    rc, err = _reload_sshd(run_cmd)
+    if rc != 0:
+        log_lines.append("Hinweis: SSH-Dienst ließ sich nicht neu laden (%s)" % err.strip())
+    log_lines.append({"no": "SSH-Anmeldung als root: aus", "keys": "SSH-Anmeldung als root: nur mit Schlüssel",
+                      "password": "SSH-Anmeldung als root: auch mit Passwort (nicht empfohlen)"}[ssh])
+    return 0, "\n".join(log_lines) + "\n", ""
+
+
+def _strip_marked(text: str, begin: str, end: str) -> str:
+    out, skip = [], False
+    for line in text.splitlines(True):
+        if line.strip() == begin:
+            skip = True
+            continue
+        if line.strip() == end:
+            skip = False
+            continue
+        if not skip:
+            out.append(line)
+    text = "".join(out)
+    return text.rstrip("\n") + "\n" if text.strip() else text
 
 
 def ensure_user(params: dict, root: str = "/") -> tuple:
@@ -4191,6 +4307,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             after = ("reboot", delay)
         elif jtype == "user_ensure":
             rc, out, err = ensure_user(params)
+        elif jtype == "root_set":
+            rc, out, err = root_set(params)
         elif jtype == "user_edit":
             rc, out, err = edit_user(params)
         elif jtype == "user_remove":

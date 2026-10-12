@@ -123,3 +123,18 @@ def test_real_sshd_accepts_config(tmp_path):
     before = (root / "etc/ssh/sshd_config").read_text()
     rc, out, err = agent.ssh_password({"mode": "all"}, str(root), run)
     assert rc == 1 and (root / "etc/ssh/sshd_config").read_text() == before and len(reloads) == 3
+
+
+def test_socket_activated_sshd_counts_as_reloaded(tmp_path):
+    root = fake_root(tmp_path)
+    calls = []
+
+    def run(cmd, timeout=600, env=None, check=False):
+        calls.append(cmd)
+        if cmd[:2] == ["systemctl", "reload"]:
+            return 1, "", "ssh.service is not active, cannot reload."
+        if cmd == ["systemctl", "is-active", "ssh.socket"]:
+            return 0, "active\n", ""
+        return 0, "", ""
+    rc, out, err = agent.ssh_password({"mode": "users", "users": ["administrator"]}, str(root), run)
+    assert rc == 0 and "administrator" in out and not err                # Ubuntu 24.04: ssh.socket

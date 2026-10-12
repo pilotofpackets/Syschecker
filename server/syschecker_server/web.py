@@ -615,6 +615,29 @@ def host_dns(host_id: str, dns: str = Form(""), search: str = Form(""),
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
+@router.post("/hosts/{host_id}/root")
+def host_root(host_id: str, ssh: str = Form("no"), password: str = Form(""), lock: str = Form(""),
+              keys: str = Form(""), user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """root-Konto auf einem Host: Passwort setzen/sperren, SSH-Anmeldung als root."""
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    if password and len(password) < 8:
+        return redirect(f"/hosts/{host_id}?tab=accounts", err="root-Passwort: mindestens 8 Zeichen")
+    mode = "set" if password else "lock" if lock else "keep"
+    row = db.one("SELECT password FROM host_users WHERE host_id = ? AND name = 'root'", (host_id,)) or {}
+    if ssh == "password" and mode == "keep" and row.get("password") != "set":
+        return redirect(f"/hosts/{host_id}?tab=accounts", err="root hat kein Passwort – erst eins setzen")
+    try:
+        params = validate_job("root_set", {"password_mode": mode, "password_hash": sha512_crypt(password)
+                                           if password else "", "ssh": ssh,
+                                           "ssh_keys": [k for k in keys.splitlines() if k.strip()]})
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}?tab=accounts", err=str(e))
+    job_id = db.create_job(host_id, "root_set", params, created_by=user, immediate=True)
+    db.audit(user, "host.root", f"{host['hostname']}: Passwort {mode}, SSH {ssh}")
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
 @router.post("/hosts/{host_id}/update-lock")
 def host_update_lock(host_id: str, lock: str = Form(""), reason: str = Form(""),
                      user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
@@ -834,6 +857,8 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
                  netboot_path: str = Form(""), kernel_params: str = Form(""), late_commands: str = Form(""),
                  vm_packages: str = Form(""), updates: str = Form("security"), mirror: str = Form(""),
                  disk: str = Form(""), ntp_servers: str = Form(""), dns: str = Form(""), search: str = Form(""),
+                 main_ssh_password: str = Form(""), root_ssh: str = Form("no"), root_password: str = Form(""),
+                 root_password_clear: str = Form(""), root_keys: str = Form(""),
                  user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     target = (new_name or name).strip()
     try:
@@ -853,6 +878,13 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
         target = name
         existing_install = db.get_profile(name)["install"]
 
+    old_root = existing_install.get("root") or {}
+    try:
+        root_cfg = hostplan.normalize_root({
+            "ssh": root_ssh or "no", "password": root_password or None, "ssh_keys": root_keys,
+            "password_hash": "" if root_password_clear else old_root.get("password_hash", "")})
+    except hostplan.PlanError as e:
+        return redirect(f"/profiles/{name}", err=str(e))
     password_hash = existing_install.get("password_hash", "")
     if password.strip():
         password_hash = password.strip() if is_crypt_hash(password.strip()) else sha512_crypt(password)
@@ -865,7 +897,8 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
         "iso_url": iso_url.strip(), "netboot_path": netboot_path.strip(), "kernel_params": kernel_params.strip(),
         "late_commands": _lines(late_commands), "vm_packages": _lines(vm_packages.replace(",", "\n")),
         "updates": updates if updates in ("security", "all") else "security",
-        "mirror": mirror.strip(), "disk": disk.strip(), **time_net,
+        "mirror": mirror.strip(), "disk": disk.strip(), **time_net, "root": root_cfg,
+        "ssh_password": bool(main_ssh_password),
     }
     # weitere Benutzer (zusätzlich zum Hauptbenutzer), Passwort leer = nur SSH-Key
     from .web_plans import users_from_form  # spät importieren (zirkulärer Import)

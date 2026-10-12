@@ -54,6 +54,7 @@
     <label class="field">Benutzer<input name="username" value="{{ inst.username }}"></label>
     <label class="field">Passwort {% if inst.password_hash %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge warn">keins – nur SSH-Key-Login</span>{% endif %}
       <input name="password" type="password" autocomplete="new-password" placeholder="leer lassen = unverändert; Klartext oder $6$-Hash"></label>
+    <label class="field" style="flex-direction:row;align-items:center;gap:6px" title="Cloud-Images erlauben per SSH nur Schlüssel. Mit diesem Haken darf sich dieser Benutzer auch mit Passwort anmelden (braucht ein Passwort)."><input type="checkbox" name="main_ssh_password" value="1" {{ 'checked' if inst.ssh_password }}> SSH-Anmeldung mit Passwort für diesen Benutzer</label>
     <label class="field">Partitionierung
       <select name="storage_layout">{% for v, l in [('lvm', 'LVM (empfohlen)'), ('direct', 'Direkt (ext4, ohne LVM)'), ('zfs', 'ZFS')] %}<option value="{{ v }}" {{ 'selected' if inst.storage_layout == v }}>{{ l }}</option>{% endfor %}</select></label>
     <label class="field">Updates während der Installation
@@ -64,6 +65,7 @@
     <label class="field">Zusätzliche Pakete – eins pro Zeile<textarea name="extra_packages">{{ (inst.extra_packages or [])|join('\n') }}</textarea></label>
     <label class="field">Zusätzliche Befehle nach der Installation – einer pro Zeile<textarea name="late_commands" placeholder="curtin in-target -- systemctl enable foo">{{ (inst.late_commands or [])|join('\n') }}</textarea></label>
   </div>
+  {{ pm.root_fields(inst.root) }}
   <h3 style="font-size:14px;margin:16px 0 8px">Weitere Benutzer</h3>
   <p class="muted" style="margin-top:0">Werden nach der Installation bzw. auf Knopfdruck (Host → Soll-Zustand) vom Agent angelegt. Ohne Passwort = nur SSH-Key-Login.</p>
   {{ pm.users_editor(inst.users or []) }}

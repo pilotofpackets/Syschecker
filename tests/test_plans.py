@@ -221,13 +221,13 @@ def test_vlan_plan_installs_untagged_then_agent_applies(web, client, app):
     row = app.state.db.get_plan(pid)
     assert row["status"] == "verbunden" and row["host_id"] == creds["host_id"]
     jobs = {j["type"]: j for j in app.state.db.list_jobs(creds["host_id"], 50)}
-    assert set(jobs) == {"install", "user_ensure", "time_set", "network_apply"}
+    assert set(jobs) == {"install", "user_ensure", "root_set", "time_set", "network_apply"}
     params = jobs["network_apply"]["params"]
     params = json.loads(params) if isinstance(params, str) else params
     assert params["network"]["vlan"] == 30
     # zweiter Report legt nichts doppelt an
     agent.post("/api/v1/agent/report", json=rep)
-    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 4
+    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 5
 
 
 # --------------------------------------------------------------------------
@@ -412,7 +412,7 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     row = app.state.db.get_plan(pid)
     assert row["status"] == "verbunden" and row["host_id"] == creds["host_id"] and row["enroll_token"] == ""
     types = sorted(j["type"] for j in app.state.db.list_jobs(creds["host_id"], 50))
-    assert types == ["install", "time_set", "user_ensure"]          # Zeitzone aus dem Profil
+    assert types == ["install", "root_set", "time_set", "user_ensure"]   # root gesperrt, Zeitzone aus dem Profil
     # Token ist verbraucht: weder Registrierung noch Installer-Daten
     r = client.post("/api/v1/agent/enroll", json={"enroll_token": plan_token, "machine_id": "evil", "hostname": "x"})
     assert r.status_code == 403
@@ -423,7 +423,7 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     rep = make_report("app01")
     rep["network"][0]["mac"] = mac
     agent.post("/api/v1/agent/report", json=rep)
-    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 3
+    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 4
     # Neu installieren: neue VM mit neuer MAC und neuem Token
     page = web.get(f"/plans/{pid}").text
     assert "Neu installieren" in page and "verbraucht" in page

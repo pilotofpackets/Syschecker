@@ -681,6 +681,7 @@ JOB_TYPES = {
     "user_ensure": "Benutzer anlegen/aktualisieren",
     "user_edit": "Benutzer anlegen/bearbeiten",
     "user_remove": "Benutzer sperren/löschen",
+    "root_set": "root-Konto (Passwort, SSH-Anmeldung)",
     "network_apply": "Netzwerk anwenden (mit Rückabwicklung)",
     "agent_update": "Agent aktualisieren (signiert)",
     "cron_set": "Cronjob ändern",

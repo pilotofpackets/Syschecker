@@ -109,7 +109,7 @@
           <select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select>
         </label>
         <label>Aktion
-          <select name="type">{% for k, v in JOB_TYPES.items() if k not in ('diagnose', 'time_set', 'user_ensure', 'user_edit', 'user_remove', 'network_apply', 'ssh_password') %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ v }}</option>{% endfor %}</select>
+          <select name="type">{% for k, v in JOB_TYPES.items() if k not in ('diagnose', 'time_set', 'user_ensure', 'user_edit', 'user_remove', 'network_apply', 'ssh_password', 'root_set') %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ v }}</option>{% endfor %}</select>
         </label>
       </div>
       <div class="form-row">

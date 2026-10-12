@@ -439,7 +439,7 @@
     <h2 style="margin-top:0">Neuer Job</h2>
     <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Host ausführen?">
       <div class="form-row">
-        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() if k not in ('ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove') %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() if k not in ('ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set') %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
         <label>Container / Compose-Projekt<input name="container" placeholder="frigate" style="width:140px"></label>
         <label>Pakete (für install/remove/upgrade)<input name="packages" placeholder="nginx curl"></label>
         <label title="Für die Funktionsprüfung: je Zeile service NAME, port NUMMER, url ADRESSE – leer = alle laufenden Dienste">Prüfungen (Funktionsprüfung)<textarea name="checks" rows="1" placeholder="service nginx" style="width:170px"></textarea></label>
