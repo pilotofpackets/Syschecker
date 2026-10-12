@@ -162,6 +162,8 @@ Dann siehst du alle VMs deines Test-Proxmox in syschecker – auch solche ohne A
 3. **„Fingerprint übernehmen“** klicken (Proxmox hat ein selbst ausgestelltes Zertifikat; damit merkt sich syschecker genau dieses), dann **„Speichern & testen“**.
 4. Nach etwa einer Minute stehen unter **Proxmox → VMs** alle VMs.
 
+> **Wichtig, bevor du mit syschecker neue VMs anlegst:** Proxmox braucht vorher einmalig das **Firstboot-Snippet** und ein **Cloud-Image-Template** – siehe [A8b](#a8b-neue-vms-von-syschecker-anlegen-lassen-optional). Ohne Snippet startet die neue VM zwar, bekommt aber **keinen Agent**.
+
 ### A8b. Neue VMs von syschecker anlegen lassen (optional)
 
 Damit eine neu angelegte VM **ihren Agent selbst installiert**, braucht Proxmox einmalig zwei Dinge. Fehlt eins davon, startet die VM zwar, meldet sich aber nie bei syschecker. Seit dieser Version prüft syschecker das vor dem Anlegen und sagt im Protokoll, was fehlt.
@@ -175,7 +177,9 @@ Alles in syschecker unter **Proxmox → Umgebungen** – dort stehen die Befehle
 4. Auf **„Nur testen“** klicken. Es muss stehen: Template mit grünem **Cloud-Init** und „**Firstboot-Snippet** liegt auf allen Nodes“.
 5. Jetzt **Hosts → Neuer Host** → Weg **Proxmox-VM**, Template 9000 wählen, Netzwerk am einfachsten **DHCP**, einen Benutzer mit Passwort anlegen (damit du dich zur Not in der Konsole anmelden kannst) → speichern. Nach 2–5 Minuten erscheint die VM unter **Hosts**.
 
-Meldet sich eine VM nach 10 Minuten nicht, zeigt die Seite des Bauplans eine Hilfe mit Befehlen zur Fehlersuche und den Knopf **„VM löschen und neu erstellen“**. Mehr Details: [docs/proxmox.md](docs/proxmox.md).
+Meldet sich eine VM nach 10 Minuten nicht, zeigt die Seite des Bauplans eine Hilfe mit Befehlen zur Fehlersuche und den Knopf **„VM löschen und neu erstellen“**.
+
+> **Achtung beim Löschen:** „VM löschen“, „Komplett neu aufsetzen“ und „VM löschen und neu erstellen“ entfernen die VM **samt Festplatte und Snapshots** – alles, was du auf ihr gespeichert oder eingerichtet hast, ist danach weg. Zur Sicherheit musst du jeweils den Namen der VM eintippen. Brauchst du die Daten noch, setze den Haken **„vorher Backup“**: Dann sichert Proxmox die VM zuerst (das Backup bleibt erhalten und lässt sich in Proxmox wiederherstellen). Mehr Details: [docs/proxmox.md](docs/proxmox.md).
 
 ### A9. Was du als Nächstes ausprobieren kannst
 

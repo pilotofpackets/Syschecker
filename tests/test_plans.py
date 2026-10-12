@@ -487,8 +487,12 @@ def test_stuck_vm_can_be_recreated(web, pve, app):
     db.execute("UPDATE host_plans SET updated_at = updated_at - 3600 WHERE id = ?", (pid,))
     page = web.get(f"/plans/{pid}").text
     assert "Agent meldet sich nicht" in page and "cloud-init status" in page and "VM löschen und neu erstellen" in page
+    assert "samt Festplatte und Snapshots gelöscht" in page and "vorher Backup" in page
     pve.vms[123]["status"] = "stopped"
-    web.post(f"/plans/{pid}/rebuild")
+    name = db.get_plan(pid)["plan"]["hostname"]
+    r = web.post(f"/plans/{pid}/rebuild", data={"confirm_name": "falsch"})
+    assert "Namen der VM exakt eingeben" in r.text and 123 in pve.vms           # ohne Bestätigung: nichts gelöscht
+    web.post(f"/plans/{pid}/rebuild", data={"confirm_name": name, "backup": "1"})
     for _ in range(100):
         row = db.get_plan(pid)
         if row["status"] == "installiert" and row["plan"]["proxmox"].get("vmid") == 124:
@@ -496,6 +500,7 @@ def test_stuck_vm_can_be_recreated(web, pve, app):
         time.sleep(0.1)
     row = db.get_plan(pid)
     assert row["plan"]["proxmox"]["vmid"] == 124 and 123 not in pve.vms, row["log"]
+    assert any(p == "/nodes/pve1/vzdump" for _, p, _ in pve.calls) and "Backup von VM 123" in row["log"]
 
 
 def test_proxmox_test_shows_all_good(web, pve):

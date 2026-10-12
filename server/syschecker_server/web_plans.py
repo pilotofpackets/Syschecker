@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from markupsafe import Markup
 
-from . import hostplan, installers, proxmox, vms
+from . import hostplan, installers, proxmox, safety, vms
 from .db import Database, has_role, normalize_mac
 from .deps import current_user, get_db, require_web_user, web_role
 from .provisioning import base_url, prov_url
@@ -202,11 +202,13 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
                   base=base_url(request), prov=prov_url(request),
                   token=(row["enroll_token"] if can_operate else "<TOKEN>") or "<verbraucht>",
                   global_token=_visible_token(request, db.get_setting("enroll_token")),
-                  busy=row["status"] in ("wird erstellt", "geplant") and plan["method"] == "proxmox")
+                  busy=row["status"] in ("wird erstellt", "geplant") and plan["method"] == "proxmox",
+                  safety=safety.config(db))
 
 
 @router.post("/plans/{plan_id}/rebuild")
-def plan_rebuild(plan_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+def plan_rebuild(plan_id: int, confirm_name: str = Form(""), backup: str = Form(""),
+                 user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     row = db.get_plan(plan_id)
     if not row or row["plan"]["method"] != "proxmox":
         raise HTTPException(status_code=404)
@@ -214,6 +216,9 @@ def plan_rebuild(plan_id: int, user: str = Depends(web_role("operator")), db: Da
         return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
     old_vm = None
     stuck = row["status"] == "installiert" and not row.get("host_id")    # VM läuft, Agent kam nie
+    if stuck and confirm_name.strip() != row["plan"]["hostname"]:
+        return redirect(f"/plans/{plan_id}",
+                        err="Zum Löschen und Neu-Erstellen den Namen der VM exakt eingeben – die Daten auf der VM gehen verloren")
     if row["status"] in ("fehlgeschlagen", "geplant") or stuck:
         try:
             old_vm = vms.plan_vm(db, row["plan"])
@@ -221,9 +226,12 @@ def plan_rebuild(plan_id: int, user: str = Depends(web_role("operator")), db: Da
             return redirect(f"/plans/{plan_id}", err=f"Proxmox nicht erreichbar: {e}")
     if old_vm:
         # halb erstellte VM eines fehlgeschlagenen Versuchs zuerst löschen, sonst bleibt sie verwaist liegen
-        if not vms.rebuild(db, old_vm, plan_id, row.get("host_id"), user, backup=False):
+        with_backup = stuck and bool(backup)
+        if not vms.rebuild(db, old_vm, plan_id, row.get("host_id"), user, backup=with_backup):
             return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
-        return redirect(f"/plans/{plan_id}", msg=f"Alte VM {old_vm['vmid']} wird gelöscht und neu erstellt …")
+        db.audit(user, "vm.rebuild", f"Bauplan #{plan_id}: VM {old_vm['vmid']}{' mit Backup' if with_backup else ''}")
+        return redirect(f"/plans/{plan_id}", msg=f"Alte VM {old_vm['vmid']} wird {'gesichert, ' if with_backup else ''}"
+                                                 "gelöscht und neu erstellt …")
     if not row["enroll_token"] or row["host_id"]:
         reset_for_reinstall(db, row)
     db.plan_log(plan_id, f"Neuer Versuch durch {user}", "geplant")

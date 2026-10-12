@@ -48,13 +48,14 @@
 {% if can('admin') and not vm.template %}
 <div class="panel" style="border-color:var(--crit)">
   <h2 style="margin-top:0">Gefährlicher Bereich</h2>
-  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/delete" class="form-row" data-confirm="VM {{ vm.vmid }} samt Festplatten unwiderruflich löschen?">
+  <div class="flash error"><strong>Löschen und Neu-Aufsetzen entfernen alle Daten auf dieser VM</strong> (Festplatte und Snapshots). Wer die Daten noch braucht, macht vorher ein Backup – beim Neu-Aufsetzen geht das per Haken.{% if vm.backups %} Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %} Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
+  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/delete" class="form-row" data-confirm="VM {{ vm.vmid }} ({{ vm.name }}) samt Festplatten und Snapshots unwiderruflich löschen?&#10;&#10;Alle Daten auf dieser VM sind danach weg. Vorhandene Backups im Backup-Speicher bleiben erhalten.">
     <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
     {% if host %}<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="delete_host" value="1" checked> Host auch aus syschecker entfernen</label>{% endif %}
     <button class="danger" type="submit">VM löschen</button>
   </form>
   {% if plan_row %}
-  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/rebuild" class="form-row" data-confirm="VM löschen und nach Bauplan #{{ plan_row.id }} komplett neu aufsetzen?">
+  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/rebuild" class="form-row" data-confirm="VM löschen und nach Bauplan #{{ plan_row.id }} komplett neu aufsetzen?&#10;&#10;Alle Daten auf der VM gehen verloren – außer im Backup, wenn der Haken gesetzt ist.">
     <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="backup" value="1" {{ 'checked' if safety.backup_rebuild }}> vorher Backup (vzdump)</label>
     <button class="danger" type="submit">Komplett neu aufsetzen</button>
