@@ -117,6 +117,8 @@ def order_vm(order: VmOrder, request: Request, user: str = Depends(api_role("ope
     if not tpl or not tpl["enabled"]:
         raise HTTPException(status_code=404, detail=f"Vorlage {order.template} nicht gefunden")
     try:
+        from . import pkgcatalog
+        pkgcatalog.check(db, order.packages or [], "Bestellung")
         plan = catalog.order_plan(tpl, order.model_dump())
     except (hostplan.PlanError, ValueError) as e:
         raise HTTPException(status_code=422, detail=str(e))

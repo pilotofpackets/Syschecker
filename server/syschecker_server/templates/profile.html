@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_plan_macros.html" as pm %}
+{% import "_macros.html" as m %}
 {% block title %}Profil {{ profile.name or 'neu' }}{% endblock %}
 {% block content %}
 {% set inst = profile.install %}
@@ -62,7 +63,7 @@
   </div>
   <div class="fields" style="margin-top:12px">
     <label class="field">SSH Public Keys – einer pro Zeile<textarea name="ssh_keys">{{ (inst.ssh_keys or [])|join('\n') }}</textarea></label>
-    <label class="field">Zusätzliche Pakete – eins pro Zeile<textarea name="extra_packages">{{ (inst.extra_packages or [])|join('\n') }}</textarea></label>
+    <div class="field">Zusätzliche Pakete (bei der Installation){{ m.pkg_picker('extra_packages', inst.extra_packages, pkg_groups(request)) }}</div>
     <label class="field">Zusätzliche Befehle nach der Installation – einer pro Zeile<textarea name="late_commands" placeholder="curtin in-target -- systemctl enable foo">{{ (inst.late_commands or [])|join('\n') }}</textarea></label>
   </div>
   {{ pm.root_fields(inst.root) }}
@@ -76,7 +77,7 @@
       <label class="field">Zusätzliche Kernel-Parameter<input name="kernel_params" value="{{ inst.kernel_params }}" placeholder="console=ttyS0"></label>
       <label class="field">Installationsquelle / Mirror (Debian: http://deb.debian.org/debian, Rocky: …/BaseOS/x86_64/os/)<input name="mirror" value="{{ inst.mirror or '' }}" placeholder="leer = offizieller Mirror"></label>
       <label class="field">Ziel-Festplatte (leer = automatisch)<input name="disk" value="{{ inst.disk or '' }}" placeholder="/dev/sda"></label>
-      <label class="field">Zusätzliche VM-Pakete (cloud-init)<input name="vm_packages" value="{{ (inst.vm_packages or ['qemu-guest-agent'])|join(', ') }}"></label>
+      <div class="field">Zusätzliche VM-Pakete (cloud-init){{ m.pkg_picker('vm_packages', inst.vm_packages or ['qemu-guest-agent'], pkg_groups(request)) }}</div>
     </div>
   </details>
 </div>

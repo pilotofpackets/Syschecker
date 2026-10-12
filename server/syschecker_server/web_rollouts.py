@@ -41,9 +41,10 @@ async def rollout_create(request: Request, user: str = Depends(web_role("operato
     try:
         if jtype not in ROLLOUT_JOBS:
             raise ValueError("Diese Aktion geht nicht als Rollout")
-        params = validate_job(jtype, {"packages": form.get("packages") or "",
+        params = validate_job(jtype, {"packages": (" ".join(form.getlist("pkg_pick")) if jtype == "install"
+                                                   else form.get("packages") or ""),
                                       "security_only": bool(form.get("security_only")),
-                                      "delay_minutes": form.get("delay_minutes") or 1})
+                                      "delay_minutes": form.get("delay_minutes") or 1}, db)
         target = form.get("target") or "all"
         release = signing.agent_release(settings) if target == "agent_outdated" else None
         hosts = select_hosts(db, target, (form.get("group_name") if target == "group" else form.get("profile"))

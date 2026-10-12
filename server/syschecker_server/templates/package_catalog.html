@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Paketkatalog{% endblock %}
+{% block content %}
+<h1>Paketkatalog</h1>
+<p class="muted">Pakete, die installiert werden dürfen. Profile, Baupläne, VM-Vorlagen und Installations-Jobs wählen daraus aus – kein Freitext.
+Heißt ein Paket auf RPM-Systemen (Rocky, Alma, Fedora, SUSE) anders, den RPM-Namen eintragen; der Job bekommt je Host den passenden Namen.</p>
+
+<div class="panel">
+  <form method="post" action="/package-catalog/settings" class="form-row">
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="only" value="1" {{ 'checked' if only }} {{ 'disabled' if not can('admin') }}>
+      Installationen nur aus dem Katalog erlauben {% if not count %}<span class="muted">(gilt, sobald der Katalog Einträge hat)</span>{% endif %}</label>
+    {% if can('admin') %}<button type="submit" class="secondary small">Speichern</button>{% endif %}
+  </form>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Im Katalog ({{ count }})</h2>
+  <table>
+    <tr><th>Paket</th><th>Anzeigename</th><th>RPM-Name</th><th>Beschreibung</th>{% if can('admin') %}<th></th>{% endif %}</tr>
+    {% for cat, items in groups %}<tr><td colspan="5" class="muted" style="font-size:12px;text-transform:uppercase;padding-top:12px">{{ cat }}</td></tr>
+      {% for e in items %}<tr><td class="mono">{{ e.name }}</td><td>{{ e.label }}</td><td class="mono">{{ e.rpm_name or '' }}</td><td class="muted">{{ e.description }}</td>
+        {% if can('admin') %}<td><form class="inline" method="post" action="/package-catalog/{{ e.name|urlq }}/delete" data-confirm="{{ e.name }} aus dem Katalog entfernen? Bestehende Profile/Baupläne behalten es (als „nicht im Katalog“ markiert)."><button class="small secondary" type="submit">entfernen</button></form></td>{% endif %}</tr>{% endfor %}
+    {% else %}<tr><td colspan="5" class="muted">Noch leer – unten Pakete anlegen oder aus dem Bestand übernehmen.</td></tr>{% endfor %}
+  </table>
+</div>
+
+{% if can('admin') %}
+<div class="cols">
+<div class="panel">
+  <h2 style="margin-top:0">Paket anlegen</h2>
+  <form method="post" action="/package-catalog">
+    <div class="fields">
+      <label class="field">Paketname (Debian/Ubuntu)<input name="name" required placeholder="htop"></label>
+      <label class="field">Anzeigename<input name="label" placeholder="Prozessmonitor"></label>
+      <label class="field">Kategorie<input name="category" list="pkgcats" placeholder="Allgemein"><datalist id="pkgcats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist></label>
+      <label class="field">RPM-Name (falls abweichend)<input name="rpm_name" placeholder="z. B. vim-enhanced"></label>
+    </div>
+    <label class="field" style="margin-top:6px">Beschreibung<input name="description"></label>
+    <button type="submit" style="margin-top:8px">Speichern</button>
+  </form>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Aus dem Bestand übernehmen</h2>
+  <form method="get" action="/package-catalog" class="form-row"><input type="search" name="q" value="{{ q }}" placeholder="auf den Hosts installierte Pakete suchen"><button class="secondary" type="submit">Suchen</button></form>
+  {% if suggestions %}
+  <form method="post" action="/package-catalog/import" style="margin-top:8px">
+    <div style="max-height:260px;overflow:auto">{% for s in suggestions %}<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="names" value="{{ s.name }}"> <span class="mono">{{ s.name }}</span> <span class="muted">auf {{ s.hosts }} Host(s)</span></label>{% endfor %}</div>
+    <div class="form-row" style="margin-top:8px"><label>Kategorie<input name="category" list="pkgcats" placeholder="Allgemein"></label><button type="submit">Ausgewählte übernehmen</button></div>
+  </form>
+  {% elif q %}<p class="muted">Nichts gefunden.</p>{% endif %}
+</div>
+</div>
+{% endif %}
+{% endblock %}

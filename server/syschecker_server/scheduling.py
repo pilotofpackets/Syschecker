@@ -323,10 +323,12 @@ def clean_schedule(form: dict, db: Database | None = None) -> dict:
     if jtype in SERVER_ACTIONS:
         params = {"always": bool(form.get("always"))}
     else:
-        params = validate_job(jtype, {"packages": form.get("packages") or "",
+        picks = form.getlist("pkg_pick") if hasattr(form, "getlist") else (form.get("pkg_pick") or [])
+        params = validate_job(jtype, {"packages": (" ".join(picks) or form.get("packages") or ""
+                                                   if jtype == "install" else form.get("packages") or ""),
                                       "security_only": bool(form.get("security_only")),
                                       "delay_minutes": form.get("delay_minutes") or 1,
-                                      "enabled": form.get("enabled") or ""})
+                                      "enabled": form.get("enabled") or ""}, db)
     checks = None
     if waves:
         from .verify import from_form

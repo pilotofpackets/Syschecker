@@ -272,6 +272,9 @@ async def vm_template_save(request: Request, user: str = Depends(web_role("admin
     tid = int(form.get("id") or 0) or None
     try:
         data = catalog.clean(db, dict(form))
+        from . import pkgcatalog
+        data["config"]["packages"] = list(dict.fromkeys(p for p in form.getlist("packages") if p))
+        pkgcatalog.check(db, data["config"]["packages"], "VM-Vorlage")
     except ValueError as e:
         return redirect(f"/vm-templates?edit={tid or 'new'}", err=str(e))
     other = catalog.get_template(db, data["name"])

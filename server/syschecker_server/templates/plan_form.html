@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_plan_macros.html" as pm %}
+{% import "_macros.html" as m %}
 {% block title %}{{ 'Bauplan bearbeiten' if plan_id else 'Neuer Host' }}{% endblock %}
 {% block content %}
 <h1>{% if plan_id %}Bauplan {{ plan.hostname }}{% elif host %}Soll-Zustand für {{ host.hostname }}{% else %}Neuer Host{% endif %}</h1>
@@ -80,7 +81,7 @@
 
   <div class="panel">
     <h2 style="margin-top:0">Pakete</h2>
-    <label class="field">Zusätzlich zum Profil (eins pro Zeile)<textarea name="packages">{{ (plan.packages or [])|join('\n') }}</textarea></label>
+    {{ m.pkg_picker('packages', plan.packages, pkg_groups(request), 'Zusätzlich zu den Paketen aus dem Profil.') }}
   </div>
 
   <button type="submit">{% if plan_id %}Speichern{% elif host %}Soll-Zustand speichern{% else %}Host erstellen{% endif %}</button>

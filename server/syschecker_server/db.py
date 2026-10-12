@@ -596,6 +596,16 @@ CREATE TABLE IF NOT EXISTS proxmox_vms (
 );
 
 -- VM-Vorlagen (Katalog) für Bestellungen per Weboberfläche oder API
+-- Paketkatalog: Pakete, die installiert werden dürfen (Auswahl statt Freitext)
+CREATE TABLE IF NOT EXISTS package_catalog (
+    name        TEXT PRIMARY KEY,
+    label       TEXT NOT NULL DEFAULT '',
+    category    TEXT NOT NULL DEFAULT 'Allgemein',
+    rpm_name    TEXT NOT NULL DEFAULT '',     -- Name auf dnf/yum/zypper-Systemen, falls abweichend
+    description TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS vm_templates (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL UNIQUE,          -- Kennung für die API, z. B. ubuntu-24.04-klein
@@ -1333,6 +1343,11 @@ class Database:
         """draft=True: Entwurf – wird erst nach „Ausführen“ (run_draft) an den Agent ausgeliefert."""
         if jtype not in JOB_TYPES:
             raise ValueError(f"Unbekannter Job-Typ: {jtype}")
+        if jtype == "install" and (params or {}).get("packages"):
+            # Katalog: RPM-Systeme bekommen den dort hinterlegten Paketnamen
+            from .pkgcatalog import resolve
+            row = self.one("SELECT pkg_manager FROM hosts WHERE id = ?", (host_id,)) or {}
+            params = dict(params, packages=resolve(self, row.get("pkg_manager"), list(params["packages"])))
         cur = self.execute("INSERT INTO jobs(host_id, type, params_json, created_at, created_by, immediate, status) "
                            "VALUES(?, ?, ?, ?, ?, ?, ?)",
                            (host_id, jtype, json.dumps(params or {}), now(), created_by, 1 if immediate else 0,

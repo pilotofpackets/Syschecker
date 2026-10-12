@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}VM-Vorlagen{% endblock %}
 {% block content %}
 <div class="toolbar">
@@ -43,6 +44,7 @@ Eine Vorlage legt Umgebung, Template und Größe fest; Bestellungen dürfen die 
       <label class="field">Platte (Standard, z. B. 20G / max. GB)<span style="display:flex;gap:6px"><input name="disk" value="{{ t.disk }}"><input name="max_disk" type="number" min="1" value="{{ t.max_disk }}"></span></label>
       <label class="field">Bridge (leer = Standard)<input name="bridge" value="{{ t.bridge }}"></label>
       <label class="field">Storage (leer = wie Template)<input name="storage" value="{{ t.storage }}"></label>
+      <div class="field" style="grid-column:1/-1">Pakete für jede bestellte VM (zusätzlich zum Profil){{ m.pkg_picker('packages', t.packages, pkg_groups(request)) }}</div>
     </div>
     <button type="submit" style="margin-top:12px">Speichern</button>
   </form>

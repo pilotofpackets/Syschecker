@@ -276,6 +276,10 @@ Prometheus-Scrape-Config:
   static_configs: [{ targets: ["syschecker.example.lan"] }]
 ```
 
+## Paketkatalog
+
+**Bereitstellen → Paketkatalog**: Pakete, die installiert werden dürfen, werden vorher angelegt (Name, Anzeigename, Kategorie, abweichender RPM-Name für Rocky/Alma/Fedora/SUSE) oder aus dem Bestand der Hosts übernommen. Profile, Baupläne, VM-Vorlagen, Installations-Jobs, Massenaktionen, Zeitpläne und Rollouts wählen daraus aus – kein Freitext. Solange „Installationen nur aus dem Katalog“ an ist (Standard, sobald der Katalog Einträge hat), lehnt der Server andere Pakete ab, auch über die API. RPM-Hosts bekommen automatisch den hinterlegten RPM-Namen.
+
 ## Mehrere Netzwerkkarten
 
 Im Bauplan unter **Weitere Netzwerkkarten** (bis zu 7): je Karte Bridge und VLAN (Proxmox), Name im System, IPv4 (DHCP/statisch, Gateway meist leer lassen) und IPv6. Proxmox-VMs bekommen sie als `net1`, `net2` … mit eigener MAC und cloud-init-Einstellung (`ipconfig1` …); bei PXE/USB richtet der Agent sie nach der Installation ein. **Nachträglich** auf der Host-Übersicht: „Netzwerkkarte hinzufügen“ hängt sie an die laufende Proxmox-VM (Hotplug) und der Agent richtet sie ein – in einer eigenen Datei, die Hauptkarte bleibt unberührt; ist der Server danach nicht erreichbar, wird die Änderung zurückgenommen. „entfernen“ nimmt Konfiguration und VM-Karte wieder weg.

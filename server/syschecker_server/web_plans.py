@@ -76,7 +76,8 @@ def plan_from_form(form) -> dict:
         },
         "users": users_from_form(form),
         "extra_nics": nics_from_form(form),
-        "packages": form.get("packages") or "",
+        "packages": [p for v in (form.getlist("packages") if hasattr(form, "getlist") else [form.get("packages") or ""])
+                     for p in re.split(r"[\s,;]+", v or "") if p],
         "ntp_servers": form.get("ntp_servers") or "",
         "root": {"ssh": form.get("root_ssh") or "", "password": form.get("root_password") or None,
                  "ssh_keys": form.get("root_keys") or ""},
@@ -156,6 +157,8 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         if raw.get("profile"):
             hostplan.with_profile_defaults(raw, db.get_profile(raw["profile"]))
         plan = hostplan.normalize_plan(raw)
+        from . import pkgcatalog
+        pkgcatalog.check(db, plan["packages"], "Bauplan")
         if plan["profile"] and not db.get_profile(plan["profile"]):
             raise hostplan.PlanError("Profil existiert nicht")
         prof = db.get_profile(plan["profile"]) if plan["profile"] else None
@@ -188,7 +191,8 @@ def _rehydrate(raw: dict) -> dict:
     net = raw.get("network") or {}
     raw["network"] = {**net, "dns": [d for d in re.split(r"[\s,;]+", net.get("dns") or "") if d],
                       "search": [d for d in re.split(r"[\s,;]+", net.get("search") or "") if d]}
-    raw["packages"] = [p for p in re.split(r"[\s,;]+", raw.get("packages") or "") if p]
+    pk = raw.get("packages") or []
+    raw["packages"] = [p for v in ([pk] if isinstance(pk, str) else pk) for p in re.split(r"[\s,;]+", v) if p]
     if isinstance(raw.get("ntp_servers"), str):
         raw["ntp_servers"] = [p for p in re.split(r"[\s,;]+", raw["ntp_servers"]) if p]
     raw["extra_nics"] = [dict(n, net={"ipv4": n.get("ipv4"), "ipv6": n.get("ipv6")}) for n in raw.get("extra_nics") or []]

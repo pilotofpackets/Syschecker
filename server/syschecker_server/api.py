@@ -35,7 +35,16 @@ DIAG_TOPICS = {"ntp": "Zeit/NTP", "ssh": "SSH-Dienst", "dns": "DNS", "network": 
                "disk": "Festplatten", "unit": "Dienst"}
 
 
-def validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
+def validate_job(jtype: str, params: dict[str, Any] | None, db: Database | None = None) -> dict[str, Any]:
+    """Prüft Job-Parameter. Mit db: Installationen nur aus dem Paketkatalog (falls eingeschaltet)."""
+    clean = _validate_job(jtype, params)
+    if db is not None and jtype == "install":
+        from .pkgcatalog import check
+        check(db, clean.get("packages") or [])
+    return clean
+
+
+def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
     if jtype not in JOB_TYPES:
         raise ValueError(f"Unbekannter Job-Typ: {jtype}")
     params = dict(params or {})
@@ -591,7 +600,7 @@ def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("oper
     _host_or_404(db, host_id)
     require_host(db, user, host_id)
     try:
-        params = validate_job(req.type, req.params)
+        params = validate_job(req.type, req.params, db)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     from .scheduling import update_lock_reason
@@ -644,7 +653,7 @@ class BulkJobRequest(BaseModel):
 def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(api_role("operator")),
                      db: Database = Depends(get_db)):
     try:
-        params = validate_job(req.type, req.params)
+        params = validate_job(req.type, req.params, db)
         if req.host_ids:
             hosts = [h for h in (db.get_host(i) for i in req.host_ids) if h]
         elif req.target:

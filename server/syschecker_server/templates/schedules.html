@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Zeitpläne{% endblock %}
 {% block content %}
 <h1>Zeitpläne &amp; Wartungsfenster</h1>
@@ -80,7 +81,8 @@ Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Joba
       <label class="field">Profil (bei „mit Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
       <label class="field">Gruppe (bei „aus Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
       <label class="field">Uhrzeit<input name="time" type="time" value="03:00" required></label>
-      <label class="field">Pakete (für Installieren/Entfernen)<input name="packages" placeholder="z. B. openssl"></label>
+      <label class="field">Pakete (für Entfernen)<input name="packages" placeholder="z. B. openssl"></label>
+      <div class="field" style="grid-column:1/-1">Zu installierende Pakete (Paketkatalog){{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</div>
       <label class="field">Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
     </div>
     <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" name="security_only" value="1" checked> nur Sicherheitsupdates</label>

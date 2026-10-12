@@ -33,3 +33,17 @@
 <form class="inline" method="post" action="/hosts/{{ host_id }}/fix" title="Baut einen passenden Job als Entwurf – ausgeführt wird erst, wenn du auf „Ausführen“ drückst">
   <input type="hidden" name="key" value="{{ key }}"><button class="small" type="submit">{{ label }}</button></form>
 {%- endmacro %}
+
+{% macro pkg_picker(name, selected, groups, hint='') -%}
+{# Auswahl aus dem Paketkatalog (statt Freitext). Nicht (mehr) im Katalog: bleibt angehakt und markiert. #}
+{% set sel = selected or [] %}{% set known = [] %}
+<div class="pkgpicker" style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;max-height:260px;overflow:auto">
+  <input type="search" placeholder="Pakete filtern …" style="width:100%;margin-bottom:6px" oninput="var q=this.value.toLowerCase();this.parentNode.querySelectorAll('label[data-pkg]').forEach(function(l){l.style.display=l.dataset.pkg.indexOf(q)>=0?'':'none'})">
+  {% for cat, items in groups %}<div class="muted" style="font-size:11px;margin-top:6px;text-transform:uppercase">{{ cat }}</div>
+    {% for e in items %}{% set _ = known.append(e.name) %}<label data-pkg="{{ (e.name ~ ' ' ~ e.label ~ ' ' ~ e.description)|lower }}" style="display:flex;gap:6px;align-items:center;font-size:13px" title="{{ e.description }}">
+      <input type="checkbox" name="{{ name }}" value="{{ e.name }}" {{ 'checked' if e.name in sel }}> <span class="mono">{{ e.name }}</span>{% if e.label %} <span class="muted">– {{ e.label }}</span>{% endif %}</label>{% endfor %}
+  {% else %}<p class="muted" style="margin:0;font-size:13px">Der Paketkatalog ist leer – Pakete zuerst unter <a href="/package-catalog">Bereitstellen → Paketkatalog</a> anlegen.</p>{% endfor %}
+  {% for p in sel if p not in known %}<label data-pkg="{{ p|lower }}" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="{{ name }}" value="{{ p }}" checked> <span class="mono">{{ p }}</span> <span class="badge warn">nicht im Katalog</span></label>{% endfor %}
+</div>
+{% if hint %}<p class="muted" style="font-size:12px;margin-top:4px">{{ hint }}</p>{% endif %}
+{%- endmacro %}

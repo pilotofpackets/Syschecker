@@ -74,8 +74,9 @@ templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, versi
 
 
 def _fix_globals() -> None:
-    from . import fixes
-    templates.env.globals.update(fix_for=fixes.for_issue, CHECK_FIX=fixes.CHECK_FIX)
+    from . import fixes, pkgcatalog
+    templates.env.globals.update(fix_for=fixes.for_issue, CHECK_FIX=fixes.CHECK_FIX,
+                                 pkg_groups=lambda request: pkgcatalog.grouped(request.app.state.db))
 
 
 _fix_globals()
@@ -344,10 +345,12 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
 
 @router.post("/bulk")
 def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), profile: str = Form(""),
-             packages: str = Form(""), security_only: str = Form(""), immediate: str = Form(""),
-             user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+             packages: str = Form(""), pkg_pick: list[str] = Form([]), security_only: str = Form(""),
+             immediate: str = Form(""), user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    if type == "install":                 # installiert wird nur, was im Katalog ausgewählt wurde
+        packages = " ".join(pkg_pick)
     try:
-        params = validate_job(type, {"packages": packages, "security_only": bool(security_only)})
+        params = validate_job(type, {"packages": packages, "security_only": bool(security_only)}, db)
         hosts = select_hosts(db, target, profile or None, signing.agent_release(request.app.state.settings))
         hosts = allowed_hosts(db, user, hosts)
     except ValueError as e:
@@ -510,7 +513,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 
 
 @router.post("/hosts/{host_id}/jobs")
-def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), security_only: str = Form(""),
+def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), pkg_pick: list[str] = Form([]),
+                    security_only: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
                     back: str = Form("jobs"), immediate: str = Form(""), enabled: str = Form(""),
                     checks: str = Form(""), user: str = Depends(web_role("operator")),
@@ -518,6 +522,8 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
     _host(db, host_id)
     require_host(db, user, host_id)
     tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron") else "jobs"
+    if type == "install" and pkg_pick:
+        packages = " ".join(pkg_pick)
     try:
         extra = {}
         if type == "verify":
@@ -528,7 +534,7 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
             extra["wait_seconds"] = 30
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only),
                                      "delay_minutes": delay_minutes, "container": container,
-                                     "project": project or container, "enabled": enabled, **extra})
+                                     "project": project or container, "enabled": enabled, **extra}, db)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=str(e))
     from .scheduling import update_lock_reason
@@ -704,7 +710,7 @@ def host_fix(host_id: str, key: str = Form(...), user: str = Depends(web_role("o
     require_host(db, user, host_id)
     try:
         jtype, params, note = fixes.build(db, host, key)
-        params = validate_job(jtype, params)
+        params = validate_job(jtype, params, db)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}", err=str(e))
     job_id = db.create_job(host_id, jtype, params, created_by=user, draft=True)
@@ -953,6 +959,11 @@ def profile_edit(request: Request, name: str, user: str = Depends(require_web_us
                   enroll_token=_visible_token(request, db.get_setting("enroll_token")), base=base_url(request))
 
 
+def _pkgs(values: list[str]) -> list[str]:
+    """Paketauswahl (mehrere Werte, ältere Formulare: Text mit Komma/Zeilen)."""
+    return list(dict.fromkeys(p for v in values for p in _lines(v.replace(",", "\n")) if p))
+
+
 @router.post("/profiles/{name}")
 async def profile_save(request: Request, name: str, new_name: str = Form(""), description: str = Form(""),
                  os_id: str = Form("ubuntu"), os_version: str = Form(""), kernel_pattern: str = Form(""),
@@ -963,9 +974,9 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
                  allowed_ports: str = Form(""), locale: str = Form(""),
                  keyboard: str = Form(""), timezone: str = Form(""), username: str = Form(""),
                  password: str = Form(""), ssh_keys: str = Form(""), storage_layout: str = Form("lvm"),
-                 hostname_prefix: str = Form(""), extra_packages: str = Form(""), iso_url: str = Form(""),
+                 hostname_prefix: str = Form(""), extra_packages: list[str] = Form([]), iso_url: str = Form(""),
                  netboot_path: str = Form(""), kernel_params: str = Form(""), late_commands: str = Form(""),
-                 vm_packages: str = Form(""), updates: str = Form("security"), mirror: str = Form(""),
+                 vm_packages: list[str] = Form([]), updates: str = Form("security"), mirror: str = Form(""),
                  disk: str = Form(""), ntp_servers: str = Form(""), dns: str = Form(""), search: str = Form(""),
                  main_ssh_password: str = Form(""), root_ssh: str = Form("no"), root_password: str = Form(""),
                  root_password_clear: str = Form(""), root_keys: str = Form(""),
@@ -1003,13 +1014,18 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
         "locale": locale.strip(), "keyboard": keyboard.strip(), "timezone": timezone.strip(),
         "username": username.strip() or "admin", "password_hash": password_hash,
         "ssh_keys": _lines(ssh_keys), "storage_layout": storage_layout,
-        "hostname_prefix": hostname_prefix.strip(), "extra_packages": _lines(extra_packages.replace(",", "\n")),
+        "hostname_prefix": hostname_prefix.strip(), "extra_packages": _pkgs(extra_packages),
         "iso_url": iso_url.strip(), "netboot_path": netboot_path.strip(), "kernel_params": kernel_params.strip(),
-        "late_commands": _lines(late_commands), "vm_packages": _lines(vm_packages.replace(",", "\n")),
+        "late_commands": _lines(late_commands), "vm_packages": _pkgs(vm_packages),
         "updates": updates if updates in ("security", "all") else "security",
         "mirror": mirror.strip(), "disk": disk.strip(), **time_net, "root": root_cfg,
         "ssh_password": bool(main_ssh_password),
     }
+    from . import pkgcatalog
+    try:
+        pkgcatalog.check(db, install["extra_packages"] + install["vm_packages"], "Profil")
+    except ValueError as e:
+        return redirect(f"/profiles/{name}", err=str(e))
     # weitere Benutzer (zusätzlich zum Hauptbenutzer), Passwort leer = nur SSH-Key
     from .web_plans import users_from_form  # spät importieren (zirkulärer Import)
     form = await request.form()

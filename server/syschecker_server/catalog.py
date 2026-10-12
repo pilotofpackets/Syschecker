@@ -12,7 +12,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,62}$")
 MANAGED_MODES = {"both": "mit oder ohne Agent", "managed": "nur mit Agent", "unmanaged": "nur ohne Agent (fremd)"}
 DEFAULTS = {"cluster": None, "node": "", "template": 0, "cores": 2, "memory": 2048, "disk": "20G", "bridge": "",
             "storage": "", "profile": "", "managed": "both", "max_cores": 8, "max_memory": 16384, "max_disk": 200,
-            "vlans": ""}    # erlaubte VLANs für Bestellungen: "" = keins (ungetaggt), "*" = alle, "30,40-49"
+            "vlans": "", "packages": []}    # erlaubte VLANs für Bestellungen: "" = keins (ungetaggt), "*" = alle, "30,40-49"
 
 
 def parse_vlans(spec: str) -> set | None:
@@ -120,7 +120,8 @@ def order_plan(tpl: dict, order: dict) -> dict:
     plan = hostplan.normalize_plan({
         "hostname": order.get("hostname"), "profile": tpl["profile"], "method": "proxmox", "managed": managed,
         "network": order.get("network") or {}, "users": order.get("users") or [],
-        "packages": order.get("packages") or [], "ntp_servers": order.get("ntp_servers") or [],
+        "packages": list(dict.fromkeys(list(tpl.get("packages") or []) + list(order.get("packages") or []))),
+        "ntp_servers": order.get("ntp_servers") or [],
         "proxmox": {"cluster": tpl["cluster"], "node": tpl["node"], "template": tpl["template"], "cores": cores,
                     "memory": memory, "disk": disk, "bridge": tpl["bridge"], "storage": tpl["storage"]},
     })
