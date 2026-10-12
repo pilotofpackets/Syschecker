@@ -170,7 +170,7 @@ Damit eine neu angelegte VM **ihren Agent selbst installiert**, braucht Proxmox 
 
 Alles in syschecker unter **Proxmox → Umgebungen** – dort stehen die Befehle fertig zum Kopieren. Ausführen in der **Shell des Proxmox-Servers**: in Proxmox links den Node (z. B. `pve`) anklicken → **Shell**.
 
-1. **Snippets erlauben** (einmalig): in Proxmox **Datacenter → Storage → local → Edit** → bei **Content** zusätzlich **Snippets** auswählen → OK.
+1. **Snippets erlauben** (einmalig, **nicht vergessen**): in Proxmox **Datacenter → Storage → local → Edit** → bei **Content** zusätzlich **Snippets** auswählen → OK. Ohne diesen Haken ignoriert Proxmox die Snippet-Datei – auch wenn sie im Ordner liegt.
 2. **Firstboot-Snippet ablegen** (Abschnitt „2 · Firstboot-Snippet“): den ganzen grauen Kasten kopieren und in der Proxmox-Shell einfügen. Das ist ein kleines Skript, das beim ersten Start jeder neuen VM den Agent installiert.
 3. **Cloud-Image-Template anlegen** (Abschnitt „3 · Cloud-Image-Template“): die fünf Befehle nacheinander in der Proxmox-Shell ausführen. Das lädt ein fertiges Ubuntu-Abbild herunter und macht daraus die Vorlage 9000.
    **Wichtig:** Eine normal von der ISO installierte VM eignet sich **nicht** als Template – es muss ein *Cloud-Image* sein (nur das führt das Snippet beim ersten Start aus).

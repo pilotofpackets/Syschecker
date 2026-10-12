@@ -82,6 +82,8 @@ class FakePve:
                 if (method, path) == ("GET", "/nodes/pve1/network"):
                     return self._reply([{"iface": "vmbr0"}, {"iface": "vmbr1"}])
                 if (method, path) == ("GET", "/nodes/pve1/storage"):
+                    if query.get("content") == "snippets":          # nur Storages mit Inhaltstyp „Snippets“
+                        return self._reply([] if fake.snippets is None else [{"storage": "local"}])
                     if query.get("content") == "backup":
                         return self._reply([{"storage": "pbs", "type": "pbs"}])
                     return self._reply([{"storage": "local-lvm"}])

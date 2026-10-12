@@ -318,12 +318,25 @@ def check_snippet(client: "ProxmoxClient", node: str, cfg: dict) -> str | None:
     """Das Firstboot-Snippet muss auf jedem Node liegen (Proxmox erlaubt kein Hochladen per API)."""
     storage = cfg.get("snippet_storage") or "local"
     name = cfg.get("snippet_name") or "syschecker-firstboot.yaml"
+    enable = (f"Datacenter → Storage → {storage} → Bearbeiten (Edit) → bei „Inhalt“ (Content) zusätzlich „Snippets“ "
+              f"auswählen → OK (oder in der Shell des Nodes: pvesm set {storage} --content "
+              "iso,vztmpl,backup,snippets – vorhandene Inhaltstypen beibehalten)")
+    try:
+        # Ohne Inhaltstyp „Snippets“ ignoriert Proxmox den Ordner snippets/ ganz – die Datei kann dann zwar
+        # existieren, ist für Proxmox aber unsichtbar (und eine VM damit startet nicht)
+        allowed = [st.get("storage") for st in
+                   client.request("GET", f"/nodes/{quote(node)}/storage?content=snippets") or []]
+    except ProxmoxError:
+        allowed = None
+    if allowed is not None and storage not in allowed:
+        return (f"Storage „{storage}“ auf Node {node} erlaubt keine Snippets – die Datei {name} wird von Proxmox "
+                f"deshalb nicht gefunden, auch wenn sie unter /var/lib/vz/snippets/ liegt. Snippets anhaken: {enable}.")
     try:
         items = client.request("GET", f"/nodes/{quote(node)}/storage/{quote(storage)}/content?content=snippets") or []
     except ProxmoxError as e:
         return (f"Snippets auf Storage „{storage}“ (Node {node}) nicht lesbar: {e}. Der Storage muss den Inhaltstyp "
-                f"„Snippets“ erlauben: Datacenter → Storage → {storage} → Bearbeiten → Inhalt → Snippets anhaken "
-                f"(oder auf dem Node: pvesm set {storage} --content iso,vztmpl,backup,snippets).")
+                f"„Snippets“ erlauben – Snippets anhaken: {enable}. Nutzt das API-Token „Privilege Separation“, "
+                "braucht es außerdem die Rolle PVEDatastoreUser.")
     if not any(str(i.get("volid", "")).endswith(f"snippets/{name}") for i in items):
         return (f"Firstboot-Snippet „{name}“ fehlt auf Node {node} (Storage „{storage}“) – ohne Snippet startet die VM, "
                 "installiert aber keinen Agent. Den Befehl von der Proxmox-Seite in syschecker (Abschnitt "
