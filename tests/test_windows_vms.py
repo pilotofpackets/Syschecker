@@ -115,3 +115,36 @@ def test_unattend_files_are_valid_xml(web):
         assert root.find(".//u:UILanguage", ns).text == "de-DE"
         assert (root.find(".//u:LocalAccount", ns) is not None) == (edition == "win11")
     assert web.get("/windows/unattend.xml?edition=xp").status_code == 404
+
+
+GUEST = {
+    "network-get-interfaces": [
+        {"name": "Loopback Pseudo-Interface 1", "ip-addresses": [{"ip-address": "127.0.0.1", "ip-address-type": "ipv4"}]},
+        {"name": "Ethernet", "hardware-address": "bc:24:11:aa:00:64",
+         "ip-addresses": [{"ip-address": "fe80::1", "ip-address-type": "ipv6", "prefix": 64},
+                          {"ip-address": "10.0.0.50", "ip-address-type": "ipv4", "prefix": 24}]}],
+    "get-osinfo": {"pretty-name": "Windows Server 2022 Standard", "kernel-release": "20348", "id": "mswindows"},
+    "get-host-name": {"host-name": "WIN-APP01"},
+    "get-fsinfo": [{"mountpoint": "C:\\", "type": "NTFS", "total-bytes": 64 << 30, "used-bytes": 16 << 30}],
+    "get-users": [{"user": "admin1", "domain": "FIRMA", "login-time": 1760000000.5}],
+    "get-timezone": {"zone": "W. Europe Standard Time", "offset": 3600},
+}
+
+
+def test_guest_agent_info_read_only(app, web, pve):
+    db = app.state.db
+    pve.vms[100]["config"]["agent"] = "1"
+    pve.guest[100] = GUEST
+    vms.sync_all(db, details=True)
+    cid = vms.proxmox.list_clusters(db)[0]["id"]
+    vm = vms.get_vm(db, cid, 100)
+    assert vm["ip_guest"] == "10.0.0.50"
+    page = web.get(f"/vms/{cid}/100").text
+    assert "Windows Server 2022 Standard" in page and "WIN-APP01" in page and "10.0.0.50/24" in page
+    assert "FIRMA\\admin1" in page and "NTFS" in page and "25 %" in page
+    assert not [c for c in pve.calls if c[0] != "GET" and "/agent/" in c[1]]          # nur lesend
+    del pve.guest[100]
+    r = web.post(f"/vms/{cid}/100/guest")
+    assert "Guest-Agent antwortet nicht" in r.text
+    pve.guest[100] = GUEST
+    assert "Gastsystem gelesen" in web.post(f"/vms/{cid}/100/guest").text

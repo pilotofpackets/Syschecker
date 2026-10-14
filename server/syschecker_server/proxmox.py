@@ -14,6 +14,7 @@ import base64
 import hashlib
 import http.client
 import json
+import re
 import secrets
 import ssl
 import threading
@@ -215,20 +216,59 @@ class ProxmoxClient:
     def vm_config(self, node: str, vmid: int, kind: str = "qemu") -> dict:
         return self.request("GET", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/config") or {}
 
-    def guest_ipv4(self, node: str, vmid: int) -> str:
-        """Erste brauchbare IPv4 laut QEMU-Guest-Agent (leer, wenn kein Agent in der VM läuft)."""
+    def _agent(self, node: str, vmid: int, cmd: str):
+        data = self.request("GET", f"/nodes/{quote(node)}/qemu/{int(vmid)}/agent/{cmd}") or {}
+        return data.get("result") if isinstance(data, dict) and "result" in data else data
+
+    def guest_info(self, node: str, vmid: int) -> dict:
+        """Nur lesend vom QEMU-Guest-Agent: Betriebssystem, Name, Netzwerkkarten, Laufwerke, angemeldete Benutzer,
+        Zeitzone. Läuft kein Agent in der VM, steht der Grund in „error“. Proxmox-Recht: VM.Monitor (PVE 8) bzw.
+        VM.GuestAgent.Audit (PVE 9) – beide in der Rolle PVEVMAdmin."""
         try:
-            data = self.request("GET", f"/nodes/{quote(node)}/qemu/{int(vmid)}/agent/network-get-interfaces") or {}
-        except ProxmoxError:
-            return ""
-        for iface in (data.get("result") if isinstance(data, dict) else data) or []:
+            nics = self._agent(node, vmid, "network-get-interfaces") or []
+        except ProxmoxError as e:
+            return {"error": str(e)[:200], "at": int(time.time())}
+        info: dict = {"at": int(time.time()), "interfaces": []}
+        for iface in nics if isinstance(nics, list) else []:
             if iface.get("name") in ("lo", "Loopback Pseudo-Interface 1"):
                 continue
-            for a in iface.get("ip-addresses") or []:
-                ip = a.get("ip-address") or ""
-                if a.get("ip-address-type") == "ipv4" and not ip.startswith(("127.", "169.254.")):
-                    return ip
+            info["interfaces"].append({
+                "name": str(iface.get("name") or "")[:80], "mac": str(iface.get("hardware-address") or "")[:20],
+                "ips": [f"{a.get('ip-address')}/{a.get('prefix')}" for a in iface.get("ip-addresses") or []
+                        if a.get("ip-address")][:16]})
+        for cmd, key in (("get-osinfo", "os"), ("get-host-name", "hostname"), ("get-fsinfo", "disks"),
+                         ("get-users", "users"), ("get-timezone", "timezone")):
+            try:
+                info[key] = self._agent(node, vmid, cmd)
+            except ProxmoxError:
+                info[key] = None
+        os_ = info.get("os") if isinstance(info.get("os"), dict) else {}
+        info["os"] = {k: str(os_.get(k) or "")[:120] for k in ("pretty-name", "name", "version", "kernel-release",
+                                                               "id", "machine")}
+        info["hostname"] = str((info.get("hostname") or {}).get("host-name") or "")[:255] \
+            if isinstance(info.get("hostname"), dict) else ""
+        info["disks"] = [{"mount": str(d.get("mountpoint") or "")[:120], "type": str(d.get("type") or "")[:20],
+                          "total": int(d.get("total-bytes") or 0), "used": int(d.get("used-bytes") or 0)}
+                         for d in info.get("disks") or [] if isinstance(d, dict) and d.get("total-bytes")][:20]
+        info["users"] = [{"user": str(u.get("user") or "")[:80], "domain": str(u.get("domain") or "")[:80],
+                          "since": int(float(u.get("login-time") or 0))}
+                         for u in info.get("users") or [] if isinstance(u, dict)][:20]
+        tz = info.get("timezone") if isinstance(info.get("timezone"), dict) else {}
+        info["timezone"] = str(tz.get("zone") or "")[:80]
+        return info
+
+    @staticmethod
+    def first_ipv4(info: dict) -> str:
+        for iface in (info or {}).get("interfaces") or []:
+            for ip in iface.get("ips") or []:
+                addr = ip.split("/")[0]
+                if re.match(r"^\d+\.\d+\.\d+\.\d+$", addr) and not addr.startswith(("127.", "169.254.")):
+                    return addr
         return ""
+
+    def guest_ipv4(self, node: str, vmid: int) -> str:
+        """Erste brauchbare IPv4 laut QEMU-Guest-Agent (leer, wenn kein Agent in der VM läuft)."""
+        return self.first_ipv4(self.guest_info(node, vmid))
 
     def snapshots(self, node: str, vmid: int, kind: str = "qemu") -> list[dict]:
         snaps = self.request("GET", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot") or []

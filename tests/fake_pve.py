@@ -16,6 +16,7 @@ class FakePve:
         self.fail = set()        # z. B. {"snapshot", "vzdump"}: Aufgabe schlägt fehl
         self.tasks = {}          # UPID -> exitstatus
         self.task_logs = {}      # UPID -> Zeilen
+        self.guest = {}          # vmid -> {Befehl: Ergebnis} des QEMU-Guest-Agents
         self.upload_hook = set()  # Storages, für die der syschecker-Upload-Hook „eingerichtet“ ist
         self.rolled_back = []
         self.vm_config = {}
@@ -64,6 +65,11 @@ class FakePve:
 
             def _route(self, method, path, parts, query, form):
                 vms = fake.vms
+                if method == "GET" and len(parts) == 6 and parts[2] == "qemu" and parts[4] == "agent":
+                    g = fake.guest.get(int(parts[3]))
+                    if g is None:
+                        return self._reply("QEMU guest agent is not running", 500)
+                    return self._reply({"result": g.get(parts[5], {})})
                 if path.startswith("/nodes/pve1/tasks/") and path.endswith("/log"):
                     upid = unquote(parts[3])
                     return self._reply([{"n": i + 1, "t": t} for i, t in enumerate(fake.task_logs.get(upid, []))])

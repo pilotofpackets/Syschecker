@@ -166,8 +166,29 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
         raise HTTPException(status_code=404)
     host = db.get_host(vm["host_id"]) if vm.get("host_id") else None
     plan = db.get_plan(vm["plan_id"]) if vm.get("plan_id") else None
-    return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS,
+    import json
+    try:
+        guest = json.loads(vm.get("guest_json") or "null")
+    except ValueError:
+        guest = None
+    return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS, guest=guest,
                   safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX)
+
+
+@router.post("/vms/{cluster_id}/{vmid}/guest")
+def vm_guest_refresh(cluster_id: int, vmid: int, user: str = Depends(web_role("operator")),
+                     db: Database = Depends(get_db)):
+    """Guest-Agent-Infos jetzt lesen – nur lesend, daher auch für fremde VMs."""
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm:
+        raise HTTPException(status_code=404)
+    try:
+        info = vms.refresh_guest(db, vm)
+    except proxmox.ProxmoxError as e:
+        return redirect(f"/vms/{cluster_id}/{vmid}", err=f"Guest-Agent: {e}")
+    if info.get("error"):
+        return redirect(f"/vms/{cluster_id}/{vmid}", err=f"Guest-Agent antwortet nicht: {info['error']}")
+    return redirect(f"/vms/{cluster_id}/{vmid}", msg="Gastsystem gelesen")
 
 
 @router.post("/vms/sync")

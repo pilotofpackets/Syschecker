@@ -15,7 +15,7 @@ In Proxmox unter *Datacenter → Permissions → API Tokens → Add*:
 - **Privilege Separation** an (empfohlen) und dem Token unter *Permissions → Add → API Token Permission* auf Pfad `/` die Rollen `PVEVMAdmin` und `PVEDatastoreUser` geben – oder Privilege Separation aus (Token hat dann alle Rechte des Benutzers)
 - Das Secret wird nur einmal angezeigt
 
-Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, Datastore.AllocateSpace, Datastore.Audit, Sys.Audit (Node-/Netzwerkliste), bei SDN zusätzlich SDN.Use.
+Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, VM.Snapshot, VM.Backup, Datastore.AllocateSpace, Datastore.Audit, Sys.Audit (Node-/Netzwerkliste), für die Gastsystem-Anzeige VM.Monitor (PVE 8) bzw. VM.GuestAgent.Audit (PVE 9), bei SDN zusätzlich SDN.Use.
 
 ### 2. In syschecker hinterlegen
 
@@ -44,6 +44,8 @@ Node, Template, Kerne, RAM, Platte, Bridge, Storage wählen; Netzwerk und Benutz
 Menü **VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), vorhandene Snapshots und Backups (vzdump/PBS; die Liste wird alle 30 Minuten gelesen – die regelmäßigen Backups macht weiter Proxmox bzw. PBS; syschecker legt nur die Sicherheitsnetz-Snapshots und -Backups aus Abschnitt 7 an). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.
 
 Aktionen: starten, herunterfahren, neu starten, hart ausschalten (Operator); löschen und – bei VMs mit Bauplan – komplett neu aufsetzen (Admin, Name der VM muss eingetippt werden). Templates werden nie gesteuert oder gelöscht.
+
+**Gastsystem (QEMU-Guest-Agent, nur lesend):** Läuft in einer VM der QEMU-Guest-Agent (Linux: `qemu-guest-agent`, Windows: `virtio-win-guest-tools`; in Proxmox unter Optionen eingeschaltet), zeigt die VM-Seite alle 30 Minuten bzw. auf „jetzt lesen“ Betriebssystem, Rechnername, Netzwerkkarten mit MAC und Adressen, Laufwerke mit Belegung, angemeldete Benutzer und Zeitzone. syschecker ruft dafür nur lesende Befehle auf (`network-get-interfaces`, `get-osinfo`, `get-host-name`, `get-fsinfo`, `get-users`, `get-timezone`) – **kein** `exec`, keine Dateizugriffe. Deshalb gilt das auch für **fremde VMs**: es gehört zum Proxmox-Teil. Recht: `VM.Monitor` (PVE 8) bzw. `VM.GuestAgent.Audit` (PVE 9), beide in `PVEVMAdmin`.
 
 Zusätzlich nötige Rechte für das Token: `VM.Audit` (Status), `VM.Snapshot.Rollback` ist **nicht** nötig; für Backups `Datastore.Audit` auf den Backup-Storages; zum Löschen `VM.Allocate`.
 

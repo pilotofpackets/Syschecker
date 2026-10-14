@@ -181,6 +181,7 @@ Auf der VM selbst stehen sie unter `C:\ProgramData\syschecker\setup.log`. Das Lo
   ```
   netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any
   ```
+- **Gastsystem** (VM-Seite): Windows-Version, Rechnername, Netzwerkkarten mit Adressen, Laufwerke, angemeldete Benutzer – vom QEMU-Guest-Agent, nur lesend, auch für fremde VMs.
 - **Snapshots, Backups, Start/Stopp, Löschen, Sicherungspläne** wie bei allen Proxmox-VMs (Bereitstellen → Proxmox-VMs bzw. VM-Sicherung). In VM-Liste, VM-Seite und Bauplan sind Windows- und Linux-VMs farbig gekennzeichnet.
 
 ## Lizenz und Aktivierung

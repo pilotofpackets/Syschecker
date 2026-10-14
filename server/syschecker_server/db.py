@@ -830,6 +830,7 @@ class Database:
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
         ("vm_policies", "target1_id", "INTEGER"),
+        ("proxmox_vms", "guest_json", "TEXT"),                       # QEMU-Guest-Agent (nur lesend)
         ("vm_policies", "target2_id", "INTEGER"),
         ("hosts", "agent_server_url", "TEXT"),
         ("proxmox_vms", "ostype", "TEXT NOT NULL DEFAULT ''"),      # z. B. l26, win11, win2k22

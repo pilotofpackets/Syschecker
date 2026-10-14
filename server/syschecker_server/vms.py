@@ -73,14 +73,16 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
                 row["smbios_uuid"] = smbios_uuid(vmcfg)
                 row["snapshots_json"] = json.dumps(client.snapshots(row["node"], vmid, kind))
                 row["details_at"] = now()
-                ip = ""
+                ip, guest = "", None
                 if kind == "qemu" and row["status"] == "running" and re.match(r"^(1|enabled=1)",
                                                                                  str(vmcfg.get("agent") or "")):
-                    ip = client.guest_ipv4(row["node"], vmid)
+                    guest = client.guest_info(row["node"], vmid)
+                    ip = client.first_ipv4(guest)
                 m = re.search(r"(?:^|,)ip=(\d+\.\d+\.\d+\.\d+)/", str(vmcfg.get("ipconfig0") or ""))
                 extra[vmid] = {"ostype": str(vmcfg.get("ostype") or ""),
                                "cputype": str(vmcfg.get("cpu") or "").split(",")[0].replace("cputype=", ""),
-                               "ip_guest": ip or (m.group(1) if m else old.get("ip_guest") or "")}
+                               "ip_guest": ip or (m.group(1) if m else old.get("ip_guest") or ""),
+                               "guest_json": json.dumps(guest) if guest else old.get("guest_json")}
             except proxmox.ProxmoxError as e:
                 log.info("Details zu VM %s nicht lesbar: %s", vmid, e)
         if details:
@@ -99,8 +101,9 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
             "details_at = excluded.details_at, smbios_uuid = excluded.smbios_uuid, updated_at = excluded.updated_at",
             dict(row, updated_at=now()))
     for vmid, e in extra.items():
-        db.execute("UPDATE proxmox_vms SET ostype = ?, cputype = ?, ip_guest = ? WHERE cluster_id = ? AND vmid = ?",
-                   (e["ostype"], e["cputype"], e["ip_guest"], cluster["id"], vmid))
+        db.execute("UPDATE proxmox_vms SET ostype = ?, cputype = ?, ip_guest = ?, guest_json = ? "
+                   "WHERE cluster_id = ? AND vmid = ?",
+                   (e["ostype"], e["cputype"], e["ip_guest"], e["guest_json"], cluster["id"], vmid))
     gone = set(known) - seen
     for vmid in gone:
         db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster["id"], vmid))
@@ -360,6 +363,16 @@ def _client_for(db: Database, vm: dict, timeout: int = 60):
     if not cluster:
         raise proxmox.ProxmoxError("Proxmox-Umgebung existiert nicht mehr")
     return proxmox.ProxmoxClient(cluster, timeout=timeout)
+
+
+def refresh_guest(db: Database, vm: dict, client=None) -> dict:
+    """Guest-Agent-Infos einer VM jetzt lesen (nur lesend – gilt auch für fremde VMs)."""
+    client = client or _client_for(db, vm, timeout=20)
+    info = client.guest_info(vm["node"], vm["vmid"])
+    ip = client.first_ipv4(info)
+    db.execute("UPDATE proxmox_vms SET guest_json = ?, ip_guest = CASE WHEN ? != '' THEN ? ELSE ip_guest END "
+               "WHERE cluster_id = ? AND vmid = ?", (json.dumps(info), ip, ip, vm["cluster_id"], vm["vmid"]))
+    return info
 
 
 def _refresh_snapshots(db: Database, vm: dict, client) -> None:
