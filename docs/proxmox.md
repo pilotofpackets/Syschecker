@@ -100,6 +100,18 @@ Das Skript
 2. holt die cloud-init-user-data des Profils vom Server nach `local:snippets/syschecker-<profil>.yaml`,
 3. legt die VM an (virtio, qemu-guest-agent, serielle Konsole, DHCP), hängt die Snippets per `cicustom` ein und macht daraus ein Template.
 
+## CPU-Typ
+
+syschecker legt neue VMs mit dem CPU-Typ aus dem Bauplan an (Standard `x86-64-v2-AES`):
+
+| Typ | AES (SSH/TLS schnell) | Live-Migration zwischen Nodes | Wann |
+|---|---|---|---|
+| `x86-64-v2-AES` | ja | ja (alle CPUs ab ~2010) | Standard, Cluster mit gemischter Hardware |
+| `host` | ja | nur auf Nodes mit gleicher CPU | Einzel-Node oder identische Hardware, maximale Leistung |
+| `kvm64` (alter Standard) | **nein** | ja | nicht empfohlen – Verschlüsselung läuft in Software |
+
+Bestehende VMs ändert syschecker nicht. Umstellen in Proxmox: VM → **Hardware → Prozessoren → Typ**, danach die VM komplett neu starten (Herunterfahren + Start, ein Neustart im Gast reicht nicht). Die VM-Seite in syschecker zeigt den Typ und warnt bei `kvm64`/`qemu64`.
+
 ## VMs erzeugen
 
 ```bash

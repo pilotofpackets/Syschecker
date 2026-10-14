@@ -74,3 +74,13 @@ def test_ping_for_vms_without_agent(app, web, pve, monkeypatch):
     assert events == ["vm_unreachable", "vm_reachable"]
     p.pool.shutdown(wait=False)
     assert "Ping an" in web.get(f"/vms/{cid}/100").text and "10.0.0.50" in web.get(f"/vms/{cid}/100").text
+
+
+def test_cpu_type_hint(app, web, pve):
+    db = app.state.db
+    assert "Gilt nur für neu erstellte VMs" in web.get("/plans/new").text
+    pve.vms[100]["config"]["cpu"] = "kvm64"
+    vms.sync_all(db, details=True)
+    cid = vms.proxmox.list_clusters(db)[0]["id"]
+    page = web.get(f"/vms/{cid}/100").text
+    assert "keine AES-Befehle" in page and "x86-64-v2-AES" in page

@@ -812,7 +812,8 @@ class Database:
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
         ("hosts", "agent_server_url", "TEXT"),
-        ("proxmox_vms", "ostype", "TEXT NOT NULL DEFAULT ''"),       # z. B. l26, win11, win2k22
+        ("proxmox_vms", "ostype", "TEXT NOT NULL DEFAULT ''"),
+        ("proxmox_vms", "cputype", "TEXT NOT NULL DEFAULT ''"),      # leer = Proxmox-Standard (kvm64 bzw. ab PVE 8 x86-64-v2-AES)       # z. B. l26, win11, win2k22
         ("proxmox_vms", "ip_guest", "TEXT NOT NULL DEFAULT ''"),     # vom QEMU-Guest-Agent bzw. Cloud-Init
         ("proxmox_vms", "ip_manual", "TEXT NOT NULL DEFAULT ''"),    # fest an der VM eingetragen (für Ping)
         ("proxmox_vms", "ping_ms", "REAL"),

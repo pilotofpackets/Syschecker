@@ -79,6 +79,7 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
                     ip = client.guest_ipv4(row["node"], vmid)
                 m = re.search(r"(?:^|,)ip=(\d+\.\d+\.\d+\.\d+)/", str(vmcfg.get("ipconfig0") or ""))
                 extra[vmid] = {"ostype": str(vmcfg.get("ostype") or ""),
+                               "cputype": str(vmcfg.get("cpu") or "").split(",")[0].replace("cputype=", ""),
                                "ip_guest": ip or (m.group(1) if m else old.get("ip_guest") or "")}
             except proxmox.ProxmoxError as e:
                 log.info("Details zu VM %s nicht lesbar: %s", vmid, e)
@@ -98,8 +99,8 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
             "details_at = excluded.details_at, smbios_uuid = excluded.smbios_uuid, updated_at = excluded.updated_at",
             dict(row, updated_at=now()))
     for vmid, e in extra.items():
-        db.execute("UPDATE proxmox_vms SET ostype = ?, ip_guest = ? WHERE cluster_id = ? AND vmid = ?",
-                   (e["ostype"], e["ip_guest"], cluster["id"], vmid))
+        db.execute("UPDATE proxmox_vms SET ostype = ?, cputype = ?, ip_guest = ? WHERE cluster_id = ? AND vmid = ?",
+                   (e["ostype"], e["cputype"], e["ip_guest"], cluster["id"], vmid))
     gone = set(known) - seen
     for vmid in gone:
         db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster["id"], vmid))

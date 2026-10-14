@@ -299,7 +299,7 @@ Jeder Lauf wird je VM protokolliert, Fehler werden gemeldet („Backup fehlgesch
 
 Im Bauplan unter **Weitere Netzwerkkarten** (bis zu 7): je Karte Bridge und VLAN (Proxmox), Name im System, IPv4 (DHCP/statisch, Gateway meist leer lassen) und IPv6. Proxmox-VMs bekommen sie als `net1`, `net2` … mit eigener MAC und cloud-init-Einstellung (`ipconfig1` …); bei PXE/USB richtet der Agent sie nach der Installation ein. **Nachträglich** auf der Host-Übersicht: „Netzwerkkarte hinzufügen“ hängt sie an die laufende Proxmox-VM (Hotplug) und der Agent richtet sie ein – in einer eigenen Datei, die Hauptkarte bleibt unberührt; ist der Server danach nicht erreichbar, wird die Änderung zurückgenommen. „entfernen“ nimmt Konfiguration und VM-Karte wieder weg.
 
-**CPU-Typ** (Bauplan, Proxmox): Standard `x86-64-v2-AES` – mit AES-Befehlen (schnelles SSH/TLS) und weiter zwischen Nodes migrierbar; `host` reicht alle Befehle der echten CPU durch (schnellste Variante, aber keine Live-Migration zwischen Nodes mit unterschiedlichen CPUs).
+**CPU-Typ** (Bauplan, Proxmox): Standard `x86-64-v2-AES` – mit AES-Befehlen (schnelles SSH/TLS) und weiter zwischen Nodes migrierbar; `host` reicht alle Befehle der echten CPU durch (schnellste Variante, aber keine Live-Migration zwischen Nodes mit unterschiedlichen CPUs). Gilt nur für neu erstellte VMs; bestehende VMs stellt man in Proxmox um (VM → Hardware → Prozessoren → Typ, dann VM neu starten). Die VM-Seite in syschecker zeigt den CPU-Typ und warnt bei `kvm64`/`qemu64` (keine AES-Befehle, langsames SSH/TLS).
 
 ## Server-Adresse, DNS und Umzug
 

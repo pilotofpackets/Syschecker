@@ -49,6 +49,9 @@
       <label class="field">Storage (leer = wie Template)<select name="px_storage"><option value="">–</option>{% for s in px.storages %}<option {{ 'selected' if (pp.storage or px.cfg.storage) == s }}>{{ s }}</option>{% endfor %}</select></label>
     </div>
     <p class="muted">VLAN wird als Tag an der virtuellen Netzwerkkarte gesetzt; die VM selbst braucht keine VLAN-Konfiguration.</p>
+    <p class="muted"><strong>CPU-Typ:</strong> <code>x86-64-v2-AES</code> (Standard) gibt der VM die AES-Befehle der CPU – SSH, TLS und verschlüsselte Platten sind damit deutlich schneller als mit dem alten <code>kvm64</code> – und die VM bleibt zwischen Proxmox-Nodes live migrierbar.
+      <code>host</code> reicht alle Befehle der echten CPU durch (am schnellsten), dann ist aber keine Live-Migration auf Nodes mit anderer CPU möglich – gut für Einzel-Nodes.
+      Gilt nur für neu erstellte VMs; bestehende VMs in Proxmox umstellen: VM → Hardware → Prozessoren → Typ, danach VM neu starten (nicht nur neu booten im Gast).</p>
     <p class="muted">Windows: Template aus einer mit <code>sysprep</code> vorbereiteten Windows-VM (Konten, Lizenz, Sprache über <code>unattend.xml</code>).
       Mit <a href="https://cloudbase.it/cloudbase-init/" target="_blank" rel="noopener">cloudbase-init</a> im Template übernimmt Windows Name, IP und DNS aus diesem Bauplan; sonst per DHCP.
       Überwacht wird per Ping (IP aus dem Bauplan, dem QEMU-Guest-Agent oder fest an der VM eingetragen); Snapshots und Backups wie bei allen VMs.</p>
