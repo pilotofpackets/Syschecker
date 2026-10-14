@@ -469,6 +469,20 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     ctx["jobs"] = annotate_jobs(db, db.list_jobs(host_id, 50))
     ctx["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY compose_project, name",
                                  (host_id,))
+    if host.get("os_id") == "windows":                     # eigene, schlankere Seite für Windows-Hosts
+        ctx["tab"] = tab if tab in ("overview", "updates", "software", "network", "services", "accounts",
+                                    "changes", "jobs") else "overview"
+        ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
+                                   "ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
+        ctx["services"] = db.query("SELECT * FROM services WHERE host_id = ? ORDER BY name COLLATE NOCASE", (host_id,))
+        ctx["users"] = db.query("SELECT * FROM host_users WHERE host_id = ? ORDER BY admin DESC, name", (host_id,))
+        ctx["ips"] = db.query("SELECT * FROM ip_addresses WHERE host_id = ? ORDER BY iface, family", (host_id,))
+        ctx["events"] = db.query("SELECT * FROM package_events WHERE host_id = ? ORDER BY id DESC LIMIT 500",
+                                 (host_id,)) if ctx["tab"] == "changes" else []
+        ctx["plan_row"] = db.plan_for_host(host_id)
+        from .db import WINDOWS_JOB_TYPES
+        ctx["WIN_JOBS"] = WINDOWS_JOB_TYPES
+        return render(request, "host_windows.html", **ctx)
     if tab == "packages":
         ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
                                    "ORDER BY name", (host_id, f"%{q}%"))
@@ -523,18 +537,21 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 
 @router.post("/hosts/{host_id}/jobs")
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), pkg_pick: list[str] = Form([]),
+                    win_pick: list[str] = Form([]),
                     security_only: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
                     back: str = Form("jobs"), immediate: str = Form(""), enabled: str = Form(""),
                     checks: str = Form(""), user: str = Depends(web_role("operator")),
                     db: Database = Depends(get_db)):
-    _host(db, host_id)
+    host = _host(db, host_id)
     require_host(db, user, host_id)
-    tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron") else "jobs"
+    tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron", "software") else "jobs"
     if type == "install" and pkg_pick:
         packages = " ".join(pkg_pick)
     try:
-        extra = {}
+        from .api import check_job_for_host
+        check_job_for_host(host, type)
+        extra = {"programs": win_pick} if type == "win_install" else {}
         if type == "verify":
             from . import verify
             extra = verify.parse(checks)

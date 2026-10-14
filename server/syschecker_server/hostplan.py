@@ -348,7 +348,7 @@ def normalize_plan(plan: dict) -> dict:
     if out["os"] == "windows":
         if method != "proxmox":
             raise PlanError("Windows gibt es nur als Proxmox-VM (aus einem Windows-Template)")
-        out["managed"] = False                   # kein Agent: Ping, Snapshots, Backups über Proxmox
+        # mit Agent = syschecker-Windows-Agent (eigene VMs); ohne = fremde VM: nur Ping, Snapshots, Backups über Proxmox
         from .windows import WindowsError, normalize_plan
         try:
             out["windows"] = normalize_plan(plan.get("windows"), hostname)

@@ -9,7 +9,16 @@ syschecker legt Windows-VMs (Windows 11 Pro, Windows Server 2022/2025) aus einem
 - Windows LAPS,
 - Programme per winget oder Chocolatey.
 
-Überwacht wird per Ping. Snapshots, Backups und Sicherungspläne laufen über Proxmox – wie bei allen VMs.
+Mit dem **syschecker-Windows-Agent** (eigene VMs, Auswahl „mit Agent“ im Bauplan, oder nachträglich auf bestehenden Windows-Rechnern) meldet Windows außerdem:
+- installierte Programme,
+- ausstehende Windows-Updates,
+- Netzwerkkarten mit Einstellungen,
+- Dienste, Konten und Laufwerke,
+- Defender, Firewall und Domäne.
+
+Updates, Neustarts und Programm-Installationen laufen dann als Jobs. **Fremde VMs** (Bauplan „ohne Agent“) bekommen keinen Agent – dort gibt es nur Ping, Proxmox und die Leseinfos des QEMU-Guest-Agents.
+
+Überwacht wird zusätzlich per Ping. Snapshots, Backups und Sicherungspläne laufen über Proxmox – wie bei allen VMs.
 
 > **Pro-Version nötig:** Windows 11 **Home** kann keiner Domäne beitreten. Nimm Windows 11 **Pro** (oder Enterprise/Education).
 
@@ -158,7 +167,45 @@ Auf der VM selbst stehen sie unter `C:\ProgramData\syschecker\setup.log`. Das Lo
 
 **Benutzerprofile:** Ein Profil entsteht bei der ersten Anmeldung eines Benutzers. Vorab anlegen lässt es sich nicht sauber. Mit dem vorbereiteten Template dauert die erste Anmeldung aber nur noch Sekunden statt Minuten.
 
-## 4. Was über die Domäne (GPO) besser geht
+## 4. syschecker-Windows-Agent
+
+Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\syschecker\syschecker-agent.ps1`). Es läuft als geplante Aufgabe **„syschecker-agent“** unter SYSTEM: beim Systemstart und als Wächter alle 5 Minuten (läuft er schon, startet keine zweite Instanz). Er fragt den Server per HTTPS ab, alle 10 Sekunden als Lebenszeichen und alle 5 Minuten mit einem Report – **kein offener Port** in der VM.
+
+- **Installation:**
+  - VMs aus einem Bauplan „mit Agent“ bekommen ihn automatisch (letzter Schritt der Einrichtung, mit dem Bauplan-Token).
+  - Bestehende Windows-Rechner (Windows 10/11, Server 2016–2025) in einer Administrator-PowerShell aufnehmen:
+    ```powershell
+    Invoke-WebRequest https://<syschecker>/windows/install-agent.ps1 -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
+    powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token <Registrierungs-Token>
+    ```
+    Nutzt syschecker eine interne CA, muss sie vorher vertrauenswürdig sein (per GPO oder `certutil -addstore Root ca.crt`). Danach trägt das Skript sie selbst ein.
+- **Aktualisieren:** dasselbe Skript **ohne** `-Token` erneut ausführen. Die Registrierung bleibt; ein automatisches Selbstupdate wie beim Linux-Agent gibt es für Windows noch nicht.
+- **Entfernen:** `install-agent.ps1 -Uninstall`, danach den Host in syschecker löschen.
+- **Gemeldet** (Host-Seite mit eigenen Reitern für Windows):
+  - Programme (Registry „Programme und Features“, 64 und 32 Bit);
+  - ausstehende Windows-Updates mit Sicherheits-Kennzeichnung (Windows-Update-Abfrage höchstens alle 6 Stunden);
+  - Neustart nötig;
+  - Netzwerkkarten mit Adressen, DHCP/statisch, MTU, Gateway, DNS;
+  - Dienste (Fehler: automatisch gestartet, aber mit Fehler beendet);
+  - lokale Konten und Mitglieder der Administratoren;
+  - Laufwerke;
+  - Defender (Echtzeitschutz, Signatur-Alter), Firewall-Profile, RDP/NLA, LAPS-Richtlinie, BitLocker, Domäne, letzter Hotfix.
+- **Jobs** (nur diese, alles andere lehnt der Agent ab):
+
+  | Job | Wirkung |
+  |---|---|
+  | Inventar melden | sofort einen Report senden |
+  | Windows-Updates installieren | alle oder nur Sicherheitsupdates, per Windows-Update-API; Neustart danach als eigener Job |
+  | Neustart | mit Verzögerung in Minuten |
+  | Windows-Programme installieren | aus dem Windows-Programmkatalog (winget/Chocolatey) |
+
+  Jeder Job läuft in einem eigenen PowerShell-Prozess, damit das Lebenszeichen weiterläuft. Wartungsfenster und Update-Sperren gelten wie bei Linux.
+- **Ablage:**
+  - Zugangsdaten liegen in `C:\ProgramData\syschecker\agent.json`. Das Token ist mit DPAPI (LocalMachine) verschlüsselt, das Verzeichnis nur für SYSTEM und Administratoren lesbar.
+  - Das Protokoll steht in `C:\ProgramData\syschecker\agent.log`.
+- **Nicht für Windows:** Grundschutz-Prüfungen, Sicherheitslücken-Abgleich (OSV) und Profile/Soll-Zustand sind Linux-spezifisch und laufen für Windows-Hosts nicht.
+
+## 5. Was über die Domäne (GPO) besser geht
 
 - **Standardprogramme** (Browser, PDF, Mail):
   1. Auf einem Referenzrechner die gewünschten Standardprogramme einstellen.
@@ -172,7 +219,7 @@ Auf der VM selbst stehen sie unter `C:\ProgramData\syschecker\setup.log`. Das Lo
 - **LAPS per GPO** statt der lokalen Richtlinie von syschecker.
 - **„Microsoft-Konsumentenfeatures deaktivieren“** wirkt laut Microsoft vollständig nur in Enterprise/Education. syschecker setzt die Richtlinie trotzdem, und die Store-Apps sind ohnehin entfernt.
 
-## 5. Überwachung und Betrieb
+## 6. Überwachung und Betrieb
 
 - **Ping**: syschecker pingt VMs ohne Agent.
   - Die IP kommt in dieser Reihenfolge aus der festen Angabe auf der VM-Seite, vom QEMU-Guest-Agent oder aus der Cloud-Init-IP des Bauplans.

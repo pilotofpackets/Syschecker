@@ -64,6 +64,8 @@ Hinter einem Proxy: `sudo systemctl edit syschecker-agent` → `Environment=HTTP
 | neue VM (cloud-init) | syschecker-Server | 443/tcp | Firstboot: `install.sh` mit Einmal-Token aus der SMBIOS-Seriennummer, danach Agent bzw. Grundinstallation |
 | neue VM | Paketquellen | 80/443 | `curl`, `qemu-guest-agent`, Pakete aus dem Bauplan |
 | neue Windows-VM | syschecker-Server | 443/tcp | Einrichtung beim ersten Start (`/api/v1/windows/setup` mit Bauplan-Token) |
+| Windows-Agent | syschecker-Server | 443/tcp | Lebenszeichen alle 10 s, Report alle 5 min, Jobs (wie der Linux-Agent) |
+| Windows-Agent | Windows Update / WSUS, winget/Chocolatey-Quellen | 443 | Updates und Programme (nur bei Jobs) |
 | neue Windows-VM | Domain Controller | 53, 88, 135, 389, 445, 464, 49152–65535 | Domänenbeitritt (nur mit Domäne) |
 | neue Windows-VM | winget/Chocolatey-Quellen (cdn.winget.microsoft.com, Hersteller-Downloads, community.chocolatey.org) | 443 | Programme aus dem Bauplan |
 | Proxmox-Host (einmalig) | cloud-images.ubuntu.com usw. | 443 | Cloud-Image für das Template |

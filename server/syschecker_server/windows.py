@@ -525,3 +525,93 @@ def prepare_template_ps1(edition: str, server_url: str, ca_pem: str = "", timezo
             .replace("__CA_PEM__", ps(ca_pem.strip()))
             .replace("__UNATTEND__", ps(unattend))
             .replace("__BOOTSTRAP__", ps(bootstrap_ps1(server_url))))
+
+
+INSTALL_AGENT = r"""#Requires -RunAsAdministrator
+# syschecker: Windows-Agent installieren, aktualisieren oder entfernen – von syschecker erzeugt.
+#
+#   Neu registrieren:   .\install-agent.ps1 -Token <Registrierungs- oder Bauplan-Token>
+#   Aktualisieren:      .\install-agent.ps1            (behält die Registrierung)
+#   Entfernen:          .\install-agent.ps1 -Uninstall
+#
+# Der Agent läuft als geplante Aufgabe „syschecker-agent“ unter SYSTEM (beim Start, Wächter alle 5 Minuten),
+# meldet sich per HTTPS beim Server und braucht keinen offenen Port.
+param([string]$Server = __SERVER__, [string]$Token = '', [switch]$Uninstall)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$CaPem = __CA_PEM__
+$Prog = Join-Path $env:ProgramFiles 'syschecker'
+$Dir = Join-Path $env:ProgramData 'syschecker'
+$Conf = Join-Path $Dir 'agent.json'
+$Task = 'syschecker-agent'
+Add-Type -AssemblyName System.Security
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+if ($Uninstall) {
+    Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*syschecker-agent.ps1*' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Remove-Item -Recurse -Force $Prog -ErrorAction SilentlyContinue
+    Remove-Item -Force $Conf -ErrorAction SilentlyContinue
+    Write-Host 'syschecker-Agent entfernt. Den Host in syschecker unter Hosts entfernen.'
+    exit 0
+}
+
+# Interne CA (falls syschecker eine nutzt) als vertrauenswürdig eintragen
+if ($CaPem) {
+    New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+    $caFile = Join-Path $Dir 'syschecker-ca.crt'
+    Set-Content -Path $caFile -Value $CaPem -Encoding Ascii
+    Import-Certificate -FilePath $caFile -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+}
+
+# Verzeichnisse: Konfiguration nur für SYSTEM und Administratoren
+New-Item -ItemType Directory -Force -Path $Prog, $Dir, (Join-Path $Dir 'jobs') | Out-Null
+icacls.exe $Dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+
+# Agent laden
+Invoke-WebRequest -Uri "$Server/windows/syschecker-agent.ps1" -OutFile (Join-Path $Prog 'syschecker-agent.ps1.new') -UseBasicParsing
+Move-Item -Force (Join-Path $Prog 'syschecker-agent.ps1.new') (Join-Path $Prog 'syschecker-agent.ps1')
+
+# Registrieren (nur mit Token; sonst bleibt die bestehende Registrierung)
+if ($Token) {
+    $machineId = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography').MachineGuid
+    $body = @{ enroll_token = $Token; machine_id = "win-$machineId"; hostname = $env:COMPUTERNAME.ToLower() }
+    if (Test-Path $Conf) {               # erneut registrieren: bisheriges Token beweist, dass es derselbe Rechner ist
+        try {
+            $old = Get-Content $Conf -Raw | ConvertFrom-Json
+            $body.previous_token = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect(
+                [Convert]::FromBase64String($old.token_dpapi), $null, [Security.Cryptography.DataProtectionScope]::LocalMachine))
+        } catch { }
+    }
+    $r = Invoke-RestMethod -Method Post -Uri "$Server/api/v1/agent/enroll" -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress))) -UseBasicParsing
+    $enc = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes([string]$r.agent_token), $null,
+        [Security.Cryptography.DataProtectionScope]::LocalMachine)
+    @{ server_url = $Server.TrimEnd('/'); token_dpapi = [Convert]::ToBase64String($enc); host_id = [string]$r.host_id
+       machine_id = "win-$machineId" } | ConvertTo-Json | Set-Content -Path $Conf -Encoding UTF8
+    if ($r.pending) { Write-Host 'Registriert – wartet auf Freigabe durch einen Admin (Hosts → Freigabe).' }
+    else { Write-Host "Registriert als Host $($r.host_id)." }
+} elseif (-not (Test-Path $Conf)) {
+    throw 'Noch nicht registriert: mit -Token <Registrierungs-Token> aufrufen'
+}
+
+# Geplante Aufgabe: beim Start und alle 5 Minuten (läuft der Agent schon, startet keine zweite Instanz)
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass ' +
+    "-WindowStyle Hidden -File `"$Prog\syschecker-agent.ps1`"")
+$triggers = @((New-ScheduledTaskTrigger -AtStartup),
+              (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)))
+$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*syschecker-agent.ps1*' -and $_.CommandLine -notlike '*-RunJob*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }     # alte Version beenden
+Register-ScheduledTask -TaskName $Task -Action $action -Trigger $triggers -Principal $principal -Settings $settings `
+    -Description 'syschecker: meldet Inventar und führt freigegebene Jobs aus' -Force | Out-Null
+Start-ScheduledTask -TaskName $Task
+Write-Host "syschecker-Agent läuft (Aufgabe $Task, Protokoll $Dir\agent.log)."
+"""
+
+
+def install_agent_ps1(server_url: str, ca_pem: str = "") -> str:
+    return INSTALL_AGENT.replace("__SERVER__", ps(server_url.rstrip("/"))).replace("__CA_PEM__", ps(ca_pem.strip()))

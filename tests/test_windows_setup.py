@@ -31,7 +31,7 @@ def setup_windows(web, **kw):
 def win_form(**kw):
     data = dict(method="proxmox", hostname="win-app01", os="windows", ipv6_mode="auto", px_node="pve1",
                 px_template="9000", profile="", win_edition="server", win_domain="1", win_rdp="1",
-                win_admins="FIRMA\\admin1\nFIRMA\\it-admins")
+                win_admins="FIRMA\\admin1\nFIRMA\\it-admins", managed="0")
     data.update(kw)
     return plan_form(**data)
 

@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ host.hostname }}{% endblock %}
+{% block content %}
+{% set w = host.facts.windows or {} %}{% set hw = host.facts.hardware or {} %}{% set net = host.facts.net or {} %}
+<div class="toolbar">
+  <h1 style="margin:0">{{ host.hostname }} <span class="badge os-win">⊞ Windows</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}
+    <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
+  {% for r in host.offline_reasons %}<div class="flash error" style="width:100%">{{ r }}</div>{% endfor %}
+  <div>{% if can('operator') %}
+    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
+    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle ausstehenden Windows-Updates installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Windows-Updates installieren</button></form>
+  {% endif %}</div>
+</div>
+{% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
+
+<div class="tabs">
+  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('software', 'Software (' ~ host.package_count ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ services|length ~ ')'), ('accounts', 'Konten (' ~ users|length ~ ')'), ('changes', 'Änderungen'), ('jobs', 'Jobs')] %}
+  <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+{% if tab == 'overview' %}
+  {% if issues %}<div class="panel"><table>{% for i in issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td></tr>{% endfor %}</table></div>{% endif %}
+  <div class="cols">
+    <div class="panel">
+      <h2 style="margin-top:0">System</h2>
+      <dl class="facts">
+        <dt>Windows</dt><dd>{{ host.os_pretty or '–' }}</dd>
+        <dt>Build</dt><dd class="mono">{{ host.kernel or '–' }}</dd>
+        <dt>Domäne</dt><dd>{% if w.part_of_domain %}{{ w.domain }}{% else %}<span class="muted">keine (Arbeitsgruppe {{ w.workgroup or '–' }})</span>{% endif %}</dd>
+        <dt>Uptime</dt><dd>{{ host.uptime_seconds|duration }}</dd>
+        <dt>Neustart nötig</dt><dd>{% if host.reboot_required %}<span class="badge warn">ja</span> <span class="muted">{{ (host.facts.reboot_reasons or [])|join('; ') }}</span>
+          {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="{{ host.hostname }} neu starten (in 1 Minute)?"><input type="hidden" name="type" value="reboot"><input type="hidden" name="delay_minutes" value="1"><input type="hidden" name="back" value="overview"><button class="small" type="submit">neu starten</button></form>{% endif %}{% else %}nein{% endif %}</dd>
+        <dt>Letztes Update</dt><dd>{% if w.last_hotfix %}{{ w.last_hotfix.id }} am {{ w.last_hotfix.installed|dt }}{% else %}–{% endif %}</dd>
+        <dt>Defender</dt><dd>{% if w.defender %}{% if w.defender.enabled and w.defender.realtime %}<span class="badge ok">aktiv</span>{% else %}<span class="badge crit">{{ 'Echtzeitschutz aus' if w.defender.enabled else 'aus' }}</span>{% endif %}
+          <span class="muted">Signaturen {{ w.defender.signature_age_days }} Tag(e) alt</span>{% else %}<span class="muted">nicht abfragbar (anderer Virenschutz?)</span>{% endif %}</dd>
+        <dt>Firewall</dt><dd>{% set fw = (net.firewall or {}).profiles or {} %}{% for p, on in fw.items() %}<span class="badge {{ 'ok' if on else 'crit' }}">{{ p }} {{ 'an' if on else 'aus' }}</span> {% else %}–{% endfor %}</dd>
+        <dt>Remotedesktop</dt><dd>{% if w.rdp %}<span class="badge ok">an</span>{% if w.rdp_nla %} <span class="muted">mit NLA</span>{% else %} <span class="badge warn">ohne NLA</span>{% endif %}{% else %}aus{% endif %}</dd>
+        <dt>LAPS</dt><dd>{{ 'Richtlinie gesetzt' if w.laps else '–' }}</dd>
+        {% if w.bitlocker %}<dt>BitLocker</dt><dd>{% for b in w.bitlocker %}{{ b.mount }} {{ b.status }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+        <dt>Agent</dt><dd>{{ host.agent_version or '–' }} <span class="muted" style="font-size:12px">– Update: <code>install-agent.ps1</code> erneut ausführen</span></dd>
+        <dt>Bauplan</dt><dd>{% if plan_row %}<a href="/plans/{{ plan_row.id }}">#{{ plan_row.id }}</a>{% else %}–{% endif %}</dd>
+        {% if vm %}<dt>Proxmox-VM</dt><dd><a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}">{{ vm.vmid }} {{ vm.name }}</a></dd>{% endif %}
+      </dl>
+    </div>
+    <div class="panel">
+      <h2 style="margin-top:0">Hardware</h2>
+      <dl class="facts">
+        <dt>Hersteller / Modell</dt><dd>{{ hw.vendor or '–' }} {{ hw.product or '' }}</dd>
+        <dt>CPU</dt><dd>{{ (hw.cpu or {}).model or '–' }} ({{ (hw.cpu or {}).cores or '?' }} Threads)</dd>
+        <dt>RAM</dt><dd>{{ ((hw.memory_kb or 0) * 1024)|bytes }}</dd>
+      </dl>
+      <h2>Laufwerke</h2>
+      <table>{% for d in host.facts.disks or [] %}<tr><td class="mono">{{ d.mount }}</td><td>{{ d.fstype }}</td><td>{{ d.used|bytes }} von {{ d.total|bytes }} ({{ (100 * d.used / d.total)|round|int if d.total else 0 }} %)</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table>
+    </div>
+  </div>
+
+{% elif tab == 'updates' %}
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Ausstehende Windows-Updates</h2>
+      {% if can('operator') and updates %}<div>
+        <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Nur Sicherheitsupdates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="updates"><button class="secondary" type="submit">nur Sicherheitsupdates</button></form>
+        <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle Updates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="back" value="updates"><button type="submit">alle installieren</button></form></div>{% endif %}</div>
+    <p class="muted">Der Agent fragt Windows Update höchstens alle 6 Stunden ab (und nach jedem Update-Job). Neustarts macht der Job nicht von selbst – „Neustart nötig“ steht dann in der Übersicht.</p>
+    <table><tr><th>Update</th><th>KB</th><th></th></tr>
+      {% for u in updates %}<tr><td>{{ u.name }}</td><td class="mono">{{ u.new_version }}</td><td>{% if u.security %}<span class="badge crit">Sicherheit</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="3" class="muted">Keine Updates ausstehend.</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'software' %}
+  {% if can('operator') %}
+  <div class="panel">
+    <h2 style="margin-top:0">Programme installieren</h2>
+    <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Ausgewählte Programme installieren?">
+      <input type="hidden" name="type" value="win_install"><input type="hidden" name="back" value="software">
+      {{ m.pkg_picker('win_pick', [], win_groups(request), 'Aus dem Windows-Programmkatalog (Bereitstellen → Paketkatalog). winget: Windows 11 / Server 2025, Chocolatey: Server 2022.') }}
+      <button type="submit" style="margin-top:8px">Installieren</button>
+    </form>
+  </div>
+  {% endif %}
+  <div class="panel">
+    <form method="get" class="form-row"><input type="hidden" name="tab" value="software"><input type="search" name="q" value="{{ q }}" placeholder="Programm suchen"><button class="secondary" type="submit">Suchen</button></form>
+    <table><tr><th>Programm</th><th>Version</th><th>Architektur</th></tr>
+      {% for p in packages %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td><td>{{ p.arch }}</td></tr>{% else %}<tr><td colspan="3" class="muted">Keine Programme gemeldet.</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'network' %}
+  <div class="panel">
+    <h2 style="margin-top:0">Netzwerkkarten</h2>
+    <table><tr><th>Karte</th><th>Status</th><th>MAC</th><th>Adressen</th><th>MTU</th><th>Geschwindigkeit</th></tr>
+      {% for i in net.interfaces or [] %}<tr><td>{{ i.name }}<div class="muted" style="font-size:12px">{{ i.description }}</div></td><td>{{ i.state }}</td><td class="mono">{{ i.mac }}</td>
+        <td class="mono" style="font-size:12px">{% for a in i.addresses or [] %}{{ a.address }}/{{ a.prefix }}{% if a.dynamic %} <span class="badge">DHCP</span>{% endif %}<br>{% endfor %}</td><td>{{ i.mtu }}</td><td>{{ i.speed }}</td></tr>{% endfor %}</table>
+    <dl class="facts" style="margin-top:10px">
+      <dt>Standard-Gateway</dt><dd class="mono">{% for r in net.routes or [] %}{{ r.gateway }} ({{ r.dev }}){% if not loop.last %}, {% endif %}{% else %}–{% endfor %}</dd>
+      <dt>DNS-Server</dt><dd class="mono">{{ ((net.dns or {}).servers or [])|join(', ') or '–' }}</dd>
+      <dt>Suchdomänen</dt><dd class="mono">{{ ((net.dns or {}).search or [])|join(', ') or '–' }}</dd>
+    </dl>
+  </div>
+
+{% elif tab == 'services' %}
+  <div class="panel">
+    {% set failed = host.facts.failed_units or [] %}
+    {% if failed %}<div class="flash error">Automatisch gestartet, aber mit Fehler beendet: {{ failed|join(', ') }}</div>{% endif %}
+    <table><tr><th>Dienst</th><th>Name</th><th>Start</th><th>Status</th></tr>
+      {% for s in services %}<tr><td>{{ s.description }}</td><td class="mono" style="font-size:12px">{{ s.name }}</td>
+        <td>{{ {'enabled': 'automatisch', 'manual': 'manuell', 'disabled': 'deaktiviert'}.get(s.enabled, s.enabled) }}</td>
+        <td>{% if s.active == 'active' %}<span class="badge ok">läuft</span>{% elif s.name in failed %}<span class="badge crit">Fehler</span>{% else %}<span class="muted">{{ s.sub }}</span>{% endif %}</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'accounts' %}
+  <div class="panel">
+    <p class="muted" style="margin-top:0">Lokale Konten und Mitglieder der lokalen Administratoren (auch Domänenkonten und -gruppen).</p>
+    <table><tr><th>Konto</th><th>Administrator</th><th>Status</th></tr>
+      {% for u in users %}<tr><td>{{ u.name }}</td><td>{% if u.admin %}<span class="badge warn">Admin</span>{% endif %}</td>
+        <td>{% if u.system %}<span class="muted">eingebaut</span>{% elif u.login %}aktiv{% else %}<span class="muted">deaktiviert</span>{% endif %}</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'changes' %}
+  <div class="panel">
+    <table><tr><th>Zeit</th><th>Programm</th><th>Änderung</th><th>Version</th></tr>
+      {% for e in events %}<tr><td>{{ e.ts|dt }}</td><td>{{ e.name }}</td><td>{{ {'installed': 'installiert', 'removed': 'entfernt', 'changed': 'aktualisiert'}.get(e.action, e.action) }}</td>
+        <td class="mono" style="font-size:12px">{{ e.old_version or '' }}{% if e.old_version and e.new_version %} → {% endif %}{{ e.new_version or '' }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Noch keine Änderungen.</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'jobs' %}
+  {% if can('operator') %}
+  <div class="panel">
+    <h2 style="margin-top:0">Neuer Job</h2>
+    <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Host ausführen?" class="form-row">
+      <label>Aktion<select name="type">{% for k in WIN_JOBS if k != 'win_install' %}<option value="{{ k }}">{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
+      <label>Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440" style="width:90px"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
+      <label style="flex-direction:row;align-items:center;gap:6px" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
+      <button type="submit">Anlegen</button>
+    </form>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Programme installieren: Reiter „Software“. Der Windows-Agent führt nur diese Job-Arten aus.</p>
+  </div>
+  {% endif %}
+  <div class="panel">
+    <table><tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
+      {% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
+        <td>{{ m.jobstatus(j.status) }}{% if j.held_until %} <span class="badge">wartet {{ j.held_until }}</span>{% endif %}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
+      {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}</table>
+  </div>
+{% endif %}
+{% endblock %}

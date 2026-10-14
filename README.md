@@ -240,6 +240,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `firewall_enable` | ufw/firewalld einschalten; SSH-Ports und bisher erreichbare Ports bleiben offen | |
 | `root_set` | root-Passwort setzen/sperren, SSH-Anmeldung als root (aus / nur Schlüssel / Passwort) | |
 | `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
+| `win_install` | **Windows:** Programme aus dem Windows-Programmkatalog installieren (winget/Chocolatey); Windows-Hosts führen sonst nur `refresh`, `upgrade` (Windows-Updates, `security_only`) und `reboot` aus | `programs` (`winget:Mozilla.Firefox`, `choco:7zip`) |
 | `verify` | Funktionsprüfung: Dienste, Ports, URLs (nur lesend) | |
 | `diagnose` | Status und Log zu einem Thema holen – feste, nur lesende Befehle (z. B. `timedatectl`, `journalctl -u …`) | |
 
@@ -281,7 +282,10 @@ Prometheus-Scrape-Config:
 Windows 11 Pro und Windows Server 2022/2025 aus einem Proxmox-Template – Anleitung: **[docs/windows.md](docs/windows.md)**.
 - **Template**: Windows + VirtIO + cloudbase-init installieren, dann das Skript `prepare-template.ps1` aus **Verwaltung → Windows** ausführen: entfernt überflüssige Store-Apps, beschleunigt die erste Anmeldung, gibt Ping und RDP frei, richtet cloudbase-init und das syschecker-Bootstrap ein, schreibt die Antwortdatei (Deutsch) und startet sysprep.
 - **Bauplan** (Proxmox-VM, Betriebssystem Windows): Edition, **Domänenbeitritt** (eigenes Beitrittskonto, OU), **lokale Administratoren** (Domänenkonten/-gruppen), **Remotedesktop**, **Programme** aus dem Windows-Programmkatalog (winget/Chocolatey). Beim ersten Start holt sich die VM mit dem Einmal-Token des Bauplans ihre Einrichtung (`POST /api/v1/windows/setup`); der Fortschritt steht im Bauplan-Protokoll. **Windows LAPS** verwaltet danach das lokale Administrator-Passwort je VM.
-- **Überwachung ohne Agent**: Ping (IP fest an der VM, vom QEMU-Guest-Agent oder aus der Cloud-Init-IP); antwortet eine VM über 60 s nicht mehr, kommt eine Meldung (und wieder, wenn sie zurück ist). **Snapshots, Backups, Start/Stopp, Sicherungspläne** wie bei allen Proxmox-VMs; Windows- und Linux-VMs sind farbig gekennzeichnet.
+- **syschecker-Windows-Agent** (eigene VMs „mit Agent“ oder bestehende Windows-Rechner per `install-agent.ps1`): PowerShell-Skript als geplante Aufgabe unter SYSTEM, kein Dienst, kein offener Port.
+  - Meldet: Programme, Windows-Updates, Netzwerkkarten mit Einstellungen, Dienste, Konten, Laufwerke, Defender, Firewall, Domäne.
+  - Jobs: Updates (alle/Sicherheit), Neustart, Programme aus dem Windows-Katalog.
+- **Überwachung ohne Agent** (fremde VMs): Ping (IP fest an der VM, vom QEMU-Guest-Agent oder aus der Cloud-Init-IP); antwortet eine VM über 60 s nicht mehr, kommt eine Meldung (und wieder, wenn sie zurück ist). **Snapshots, Backups, Start/Stopp, Sicherungspläne** wie bei allen Proxmox-VMs; Windows- und Linux-VMs sind farbig gekennzeichnet.
 
 Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.
 

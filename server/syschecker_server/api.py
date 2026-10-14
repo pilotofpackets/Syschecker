@@ -41,7 +41,23 @@ def validate_job(jtype: str, params: dict[str, Any] | None, db: Database | None 
     if db is not None and jtype == "install":
         from .pkgcatalog import check
         check(db, clean.get("packages") or [])
+    if db is not None and jtype == "win_install":
+        from .windows import WindowsError, resolve_programs
+        try:
+            resolve_programs(db, clean["programs"])
+        except WindowsError as e:
+            raise ValueError(str(e))
     return clean
+
+
+def check_job_for_host(host: dict | None, jtype: str) -> None:
+    """Windows-Hosts kennen nur wenige Job-Typen; Windows-Programme gibt es nur auf Windows."""
+    from .db import WINDOWS_JOB_TYPES
+    is_win = (host or {}).get("os_id") == "windows"
+    if is_win and jtype not in WINDOWS_JOB_TYPES:
+        raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für Windows-Hosts nicht")
+    if not is_win and jtype == "win_install":
+        raise ValueError("Windows-Programme lassen sich nur auf Windows-Hosts installieren")
 
 
 def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
@@ -136,6 +152,17 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
             clean["network"] = normalize_network(params.get("network"))
         except PlanError as e:
             raise ValueError(str(e))
+    if jtype == "win_install":
+        from .windows import MANAGERS, PKG_ID_RE
+        progs = params.get("programs") or []
+        if isinstance(progs, str):
+            progs = progs.replace(",", " ").split()
+        bad = [p for p in progs if not isinstance(p, str) or p.partition(":")[0] not in MANAGERS
+               or not PKG_ID_RE.match(p.partition(":")[2])]
+        if not progs or bad:
+            raise ValueError("Programme als winget:ID oder choco:ID angeben" + (f" ({', '.join(map(str, bad))[:80]})"
+                                                                               if bad else ""))
+        clean["programs"] = list(progs)[:50]
     if jtype == "autoupdate_set":
         clean["enabled"] = bool(params.get("enabled")) and str(params.get("enabled")).lower() not in ("0", "false", "no")
     if jtype == "cron_set":
@@ -273,6 +300,9 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
     if not row or row["plan"].get("method") == "agent":
         return 0
     plan = row["plan"]
+    if plan.get("os") == "windows":          # alles Nötige hat die Einrichtung beim ersten Start erledigt
+        db.plan_log(plan_id, "Windows-Agent verbunden – Einrichtung war bereits beim ersten Start erfolgt")
+        return 0
     profile = db.get_profile(plan.get("profile") or "")
     n = 0
     pkgs = hostplan.desired_packages(profile, plan)
@@ -434,7 +464,7 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     def grundschutz():
         from . import baseline
         h = db.get_host(host["id"])
-        if h:
+        if h and h.get("os_id") != "windows":         # Grundschutz-Prüfungen sind Linux-spezifisch
             h["hostname"] = named["hostname"]
             baseline.update(db, h, notifier)
     step("baseline", grundschutz)
@@ -597,9 +627,10 @@ class JobRequest(BaseModel):
 
 @router.post("/hosts/{host_id}/jobs", tags=["admin"])
 def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
-    _host_or_404(db, host_id)
+    host = _host_or_404(db, host_id)
     require_host(db, user, host_id)
     try:
+        check_job_for_host(host, req.type)
         params = validate_job(req.type, req.params, db)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

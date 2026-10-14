@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from . import windows
 from .db import Database
-from .deps import get_db, require_web_user, web_role
+from .deps import get_db, get_settings, require_web_user, web_role
 from .provisioning import base_url, ca_pem
 from .web import redirect, render
 
@@ -59,6 +60,22 @@ def unattend_download(edition: str = "server", user: str = Depends(require_web_u
     return Response(windows.unattend_xml(_edition(edition), cfg["timezone"], cfg["client_admin"]),
                     media_type="application/xml", headers={
                         "Content-Disposition": f'attachment; filename="unattend-{edition}.xml"'})
+
+
+@router.get("/windows/install-agent.ps1")
+def install_agent_download(request: Request):
+    """Installationsskript des Windows-Agents (öffentlich wie install.sh – enthält kein Geheimnis)."""
+    text = windows.install_agent_ps1(base_url(request), ca_pem(request))
+    return Response(("\ufeff" + text).encode("utf-8"), media_type=PS1)
+
+
+@router.get("/windows/syschecker-agent.ps1")
+def agent_download(settings=Depends(get_settings)):
+    path = Path(settings.agent_dir) / "syschecker-agent.ps1"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Agent-Datei nicht gefunden (SYSCHECKER_AGENT_DIR prüfen)")
+    data = path.read_bytes()
+    return Response(data if data.startswith(b"\xef\xbb\xbf") else b"\xef\xbb\xbf" + data, media_type=PS1)
 
 
 @router.post("/package-catalog/windows")

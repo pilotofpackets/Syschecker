@@ -24,16 +24,19 @@ def test_windows_plan_rules():
     with pytest.raises(hostplan.PlanError, match="nur als Proxmox-VM"):
         hostplan.normalize_plan({"hostname": "win01", "method": "iso", "os": "windows",
                                  "network": {"ipv4": {"mode": "dhcp"}}})
+    p = hostplan.normalize_plan({"hostname": "win01", "method": "proxmox", "os": "windows", "managed": "0",
+                                 "network": {"ipv4": {"mode": "dhcp"}}, "proxmox": {"template": 9000}})
+    assert p["os"] == "windows" and p["managed"] is False and p["users"] == []
     p = hostplan.normalize_plan({"hostname": "win01", "method": "proxmox", "os": "windows", "managed": "1",
                                  "network": {"ipv4": {"mode": "dhcp"}}, "proxmox": {"template": 9000}})
-    assert p["os"] == "windows" and p["managed"] is False
+    assert p["managed"] is True                       # eigene Windows-VM: mit syschecker-Windows-Agent
 
 
 def test_windows_vm_build_without_snippet_or_agent(app, web, pve):
     pve.snippets = None                     # Linux bräuchte das Snippet – Windows nicht
     form = plan_form(method="proxmox", hostname="win01", os="windows", ipv6_mode="auto", px_node="pve1",
-                     px_template="9000")
-    assert "Windows (ohne Agent" in web.get("/plans/new").text
+                     px_template="9000", managed="0")
+    assert "Windows (11 Pro, Server)" in web.get("/plans/new").text
     r = web.post("/plans", data=form, follow_redirects=False)
     assert r.status_code == 303, r.text
     pid = int(r.headers["location"].split("/")[2].split("?")[0])
