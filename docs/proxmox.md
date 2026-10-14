@@ -71,6 +71,51 @@ Rechte: `VM.Snapshot` (Snapshots anlegen/löschen), `VM.Backup` und `Datastore.A
 
 ---
 
+## VM-Sicherung und Sicherungsziele
+
+**Bereitstellen → VM-Sicherung.** Erst die **Sicherungsziele** anlegen, dann **Pläne**, die ein Ziel (und optional einen zweiten Ort) auswählen.
+
+| Typ | Wie gesichert wird | Aufbewahrung |
+|---|---|---|
+| **Proxmox-Storage** (PBS, NFS, SMB, Verzeichnis) | vzdump schreibt direkt auf den Storage | `prune-backups keep-last=N` je Plan |
+| **S3** (AWS, Wasabi, MinIO, Ceph, Hetzner …) | vzdump schreibt in eine *Zwischenablage* (Proxmox-Storage), ein Hook-Skript lädt per `rclone` hoch | die letzten N je VM, im Ziel eingestellt |
+| **SFTP** (SSH-Schlüssel, Server-Schlüssel gepinnt) | wie S3 | wie S3 |
+| **FTP / FTPS** (explizites TLS empfohlen) | wie S3 | wie S3 |
+
+### Externe Ziele (S3, SFTP, FTP) einrichten
+
+1. In Proxmox einen Storage als **Zwischenablage** anlegen: Rechenzentrum → Storage → Hinzufügen → *Verzeichnis* (oder NFS/SMB), Inhalt „VZDump backup file“, z. B. `offsite-upload` auf `/var/lib/vz/offsite`. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung (je VM bleibt dort nur die letzte).
+2. In syschecker **Neues Ziel** → Typ S3/SFTP/FTP, Zugangsdaten, Zwischenablage, Aufbewahrung, optional **Passphrase** (Verschlüsselung mit `openssl enc -aes-256-cbc -pbkdf2` vor dem Upload; Dateien enden auf `.enc`).
+   SFTP: privaten Schlüssel ohne Passphrase einfügen, „Server-Schlüssel abrufen“ und den Fingerabdruck mit dem Server vergleichen.
+3. Nach dem Speichern zeigt syschecker die **Befehle zum Einrichten**. Auf **jedem** Proxmox-Node als root ausführen (Node → Shell). Sie
+   - installieren `rclone` (Debian-Paket),
+   - legen das Hook-Skript `/usr/local/lib/syschecker/vzdump-upload.sh` und die Ziel-Einstellungen unter `/etc/syschecker/` an (nur root lesbar),
+   - tragen `script: /usr/local/lib/syschecker/vzdump-upload.sh` in `/etc/vzdump.conf` ein (gibt es dort schon ein anderes Hook-Skript, meldet der Befehl das – dann von Hand zusammenführen),
+   - testen am Ende die Verbindung vom Node zum Ziel.
+4. Im Plan das Ziel als **zweiten Ort** wählen. Ist die Zwischenablage derselbe Storage wie Ziel 1, lädt der Hook schon beim ersten Lauf hoch (kein zweiter vzdump).
+
+**Wichtig:**
+- Der Hook lädt **jede** Sicherung hoch, die auf der Zwischenablage fertig wird – auch die aus Proxmox-eigenen Backup-Jobs.
+- syschecker prüft nach jedem Lauf das Aufgabenprotokoll von Proxmox. Fehlt dort „syschecker-upload: OK“, gilt der Lauf als fehlgeschlagen und wird gemeldet (z. B. Hook auf einem Node nicht eingerichtet, Ziel nicht erreichbar).
+- syschecker selbst braucht keinen Zugang zum Ziel, nur die Proxmox-Nodes (siehe [netzwerk.md](netzwerk.md#3-proxmox)).
+- Nach Änderungen am Ziel (Zugangsdaten, Aufbewahrung, Passphrase) die Befehle erneut auf allen Nodes ausführen.
+- Für S3 entweder einen eigenen Bucket nehmen oder einen Präfix; Versionierung/Object-Lock des Buckets bleiben unberührt.
+
+### Wiederherstellen von einem externen Ziel
+
+```
+# auf einem Proxmox-Node: Datei holen (Name aus „rclone lsf“)
+rclone --config /etc/syschecker/rclone.conf lsf syscheckerN:bucket/präfix
+rclone --config /etc/syschecker/rclone.conf copyto syscheckerN:bucket/präfix/DATEI /var/lib/vz/dump/DATEI
+# nur bei verschlüsselten Zielen (fragt nach der Passphrase):
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /var/lib/vz/dump/DATEI.enc -out /var/lib/vz/dump/DATEI
+```
+Danach in Proxmox: Storage `local` → Backups → Wiederherstellen. Den Namen `syscheckerN:…` zeigt syschecker auf der Einrichtungsseite des Ziels.
+
+### Ältere Pläne
+
+Pläne aus früheren Versionen mit frei eingetragenem Storage-Namen werden beim ersten Aufruf automatisch auf Sicherungsziele umgestellt (je Storage ein Ziel vom Typ Proxmox-Storage).
+
 ## Manuell (ohne API)
 
 ## Einmalig: Snippets erlauben

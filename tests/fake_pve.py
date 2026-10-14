@@ -15,6 +15,8 @@ class FakePve:
         self.calls = []
         self.fail = set()        # z. B. {"snapshot", "vzdump"}: Aufgabe schlägt fehl
         self.tasks = {}          # UPID -> exitstatus
+        self.task_logs = {}      # UPID -> Zeilen
+        self.upload_hook = set()  # Storages, für die der syschecker-Upload-Hook „eingerichtet“ ist
         self.rolled_back = []
         self.vm_config = {}
         self.next_id = 123
@@ -62,12 +64,18 @@ class FakePve:
 
             def _route(self, method, path, parts, query, form):
                 vms = fake.vms
+                if path.startswith("/nodes/pve1/tasks/") and path.endswith("/log"):
+                    upid = unquote(parts[3])
+                    return self._reply([{"n": i + 1, "t": t} for i, t in enumerate(fake.task_logs.get(upid, []))])
                 if path.startswith("/nodes/pve1/tasks/"):
                     upid = unquote(parts[3])
                     return self._reply({"status": "stopped", "exitstatus": fake.tasks.get(upid, "OK")})
                 if (method, path) == ("POST", "/nodes/pve1/vzdump"):
                     vmid = int(form["vmid"])
-                    upid = f"UPID:pve1:vzdump{vmid}"
+                    upid = f"UPID:pve1:vzdump{vmid}:{form['storage']}"
+                    fake.task_logs[upid] = [f"INFO: starting new backup job: vzdump {vmid} --storage {form['storage']}"]
+                    if form["storage"] in fake.upload_hook:
+                        fake.task_logs[upid].append("syschecker-upload: OK vzdump-qemu-100-x.vma.zst -> syschecker1:b")
                     if "vzdump" in fake.fail:
                         fake.tasks[upid] = "job errors"
                     else:

@@ -603,15 +603,23 @@ CREATE TABLE IF NOT EXISTS vm_policies (
     enabled     INTEGER NOT NULL DEFAULT 1,
     kind        TEXT NOT NULL,                 -- backup | snapshot
     target      TEXT NOT NULL DEFAULT 'all',   -- all | cluster:<id> | group:<name> | tag:<tag> | vms:<cid>/<vmid>,…
-    storage     TEXT NOT NULL DEFAULT '',      -- Backup-Ziel (Proxmox-Storage, z. B. PBS)
+    storage     TEXT NOT NULL DEFAULT '',      -- veraltet (frei eingetragener Storage), wird in target1_id übernommen
     keep        INTEGER NOT NULL DEFAULT 7,
-    storage2    TEXT NOT NULL DEFAULT '',      -- zweiter Ort (optional)
+    storage2    TEXT NOT NULL DEFAULT '',      -- veraltet, wird in target2_id übernommen
     keep2       INTEGER NOT NULL DEFAULT 7,
     time        TEXT NOT NULL DEFAULT '01:30',
     days        TEXT NOT NULL DEFAULT '1234567',
     last_run    INTEGER NOT NULL DEFAULT 0,
     last_result TEXT NOT NULL DEFAULT '',
     created_at  INTEGER NOT NULL
+);
+-- Sicherungsziele (einmal definieren, in Plänen auswählen): Proxmox-Storage oder extern (S3/SFTP/FTP per Hook)
+CREATE TABLE IF NOT EXISTS vm_backup_targets (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE,
+    type       TEXT NOT NULL,                  -- pve | s3 | sftp | ftp
+    config     TEXT NOT NULL DEFAULT '{}',     -- JSON, enthält Zugangsdaten
+    created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS vm_policy_runs (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -811,9 +819,11 @@ class Database:
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
+        ("vm_policies", "target1_id", "INTEGER"),
+        ("vm_policies", "target2_id", "INTEGER"),
         ("hosts", "agent_server_url", "TEXT"),
-        ("proxmox_vms", "ostype", "TEXT NOT NULL DEFAULT ''"),
-        ("proxmox_vms", "cputype", "TEXT NOT NULL DEFAULT ''"),      # leer = Proxmox-Standard (kvm64 bzw. ab PVE 8 x86-64-v2-AES)       # z. B. l26, win11, win2k22
+        ("proxmox_vms", "ostype", "TEXT NOT NULL DEFAULT ''"),      # z. B. l26, win11, win2k22
+        ("proxmox_vms", "cputype", "TEXT NOT NULL DEFAULT ''"),      # leer = Proxmox-Standard (kvm64 bzw. ab PVE 8 x86-64-v2-AES)
         ("proxmox_vms", "ip_guest", "TEXT NOT NULL DEFAULT ''"),     # vom QEMU-Guest-Agent bzw. Cloud-Init
         ("proxmox_vms", "ip_manual", "TEXT NOT NULL DEFAULT ''"),    # fest an der VM eingetragen (für Ping)
         ("proxmox_vms", "ping_ms", "REAL"),

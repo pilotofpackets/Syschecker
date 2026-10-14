@@ -1,8 +1,9 @@
 """VM-Sicherungspläne: automatische Backups (vzdump, auch an einen zweiten Ort) und rollierende Snapshots.
 
-Ziele sind Proxmox-Storages – ein „zweiter Ort“ ist z. B. ein Proxmox Backup Server oder eine NFS/SMB-Freigabe
-an einem anderen Standort, die in Proxmox als Backup-Storage eingebunden ist. Aufbewahrung: Backups per
-prune-backups keep-last=N je Storage; Snapshots heißen auto<Plan>_<Zeit>, ältere über N werden gelöscht.
+Backups gehen an vorher definierte Sicherungsziele (backuptargets.py): Ziel 1 ist ein Proxmox-Storage (z. B. PBS),
+der optionale zweite Ort ein weiterer Proxmox-Storage oder ein externes Ziel (S3, SFTP, FTP – Upload per Hook auf
+den Nodes). Aufbewahrung: Proxmox-Storages per prune-backups keep-last=N, externe Ziele behalten die letzten N je VM.
+Snapshots heißen auto<Plan>_<Zeit>, ältere über N werden gelöscht.
 """
 
 from __future__ import annotations
@@ -12,21 +13,20 @@ import re
 import threading
 from datetime import datetime
 
-from . import proxmox
+from . import backuptargets, proxmox
 from .db import Database, now
 
 log = logging.getLogger("syschecker.vmpolicy")
 KINDS = {"backup": "Backup (vzdump)", "snapshot": "Snapshot (rollierend)"}
 DAYS = "1234567"
 DAY_NAMES = {"1": "Mo", "2": "Di", "3": "Mi", "4": "Do", "5": "Fr", "6": "Sa", "7": "So"}
-STORAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 TARGET_RE = re.compile(r"^(all|cluster:\d+|group:[^\n]{1,80}|tag:[A-Za-z0-9_.-]{1,40}|vms:[\d/,\s]{1,2000})$")
 notifier = None                       # wird in main.py gesetzt
 _running: set = set()
 _lock = threading.Lock()
 
 
-def clean(form) -> dict:
+def clean(form, db: Database | None = None) -> dict:
     from .scheduling import parse_time
     name = str(form.get("name") or "").strip()[:80]
     if not name:
@@ -37,13 +37,17 @@ def clean(form) -> dict:
     target = str(form.get("target_custom") or "").strip() or str(form.get("target") or "all").strip()
     if not TARGET_RE.match(target):
         raise ValueError("Ungültige Auswahl der VMs")
-    storage, storage2 = str(form.get("storage") or "").strip(), str(form.get("storage2") or "").strip()
-    if kind == "backup" and not STORAGE_RE.match(storage):
-        raise ValueError("Backup-Ziel (Proxmox-Storage) angeben")
-    if storage2 and not STORAGE_RE.match(storage2):
-        raise ValueError("Zweiter Ort: ungültiger Storage-Name")
-    if storage2 and storage2 == storage:
-        raise ValueError("Zweiter Ort muss ein anderer Storage sein")
+    t1 = t2 = None
+    if kind == "backup":
+        t1 = backuptargets.get(db, form.get("target1_id") or 0) if db else None
+        if not t1 or t1["type"] != "pve":
+            raise ValueError("Backup-Ziel wählen (ein Proxmox-Storage – vorher unter „Sicherungsziele“ anlegen)")
+        if form.get("target2_id"):
+            t2 = backuptargets.get(db, form.get("target2_id"))
+            if not t2:
+                raise ValueError("Zweiter Ort: unbekanntes Sicherungsziel")
+            if t2["id"] == t1["id"]:
+                raise ValueError("Zweiter Ort muss ein anderes Ziel sein")
     h, m = parse_time(str(form.get("time") or "01:30"))
     days = "".join(d for d in DAYS if d in (form.getlist("days") if hasattr(form, "getlist") else form.get("days") or ""))
     if not days:
@@ -52,13 +56,13 @@ def clean(form) -> dict:
     if not (1 <= keep <= 365 and 1 <= keep2 <= 365):
         raise ValueError("Aufbewahrung: 1–365")
     return {"name": name, "enabled": 1 if form.get("enabled") else 0, "kind": kind, "target": target,
-            "storage": storage if kind == "backup" else "", "keep": keep,
-            "storage2": storage2 if kind == "backup" else "", "keep2": keep2,
+            "target1_id": t1["id"] if t1 else None, "keep": keep,
+            "target2_id": t2["id"] if t2 else None, "keep2": keep2,
             "time": f"{h:02d}:{m:02d}", "days": days}
 
 
 def save(db: Database, p: dict, pid: int | None = None) -> int:
-    cols = ("name", "enabled", "kind", "target", "storage", "keep", "storage2", "keep2", "time", "days")
+    cols = ("name", "enabled", "kind", "target", "target1_id", "keep", "target2_id", "keep2", "time", "days")
     if pid:
         db.execute(f"UPDATE vm_policies SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
                    tuple(p[c] for c in cols) + (pid,))
@@ -68,6 +72,7 @@ def save(db: Database, p: dict, pid: int | None = None) -> int:
 
 
 def policies(db: Database) -> list[dict]:
+    backuptargets.migrate(db)
     return db.query("SELECT * FROM vm_policies ORDER BY name")
 
 
@@ -121,19 +126,7 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
         try:
             client = client_for(vm)
             if p["kind"] == "backup":
-                done = []
-                for storage, keep in ((p["storage"], p["keep"]), (p["storage2"], p["keep2"])):
-                    if not storage:
-                        continue
-                    st = next((s for s in client.backup_storages(vm["node"]) if s["storage"] == storage), None)
-                    if not st:
-                        raise proxmox.ProxmoxError(f"Storage {storage} auf Node {vm['node']} nicht gefunden "
-                                                   "(Inhaltstyp „VZDump backup file“ oder PBS)")
-                    upid = client.vzdump(vm["node"], vm["vmid"], storage, f"syschecker-Plan {p['name']}",
-                                         pbs=st["type"] == "pbs", prune=f"keep-last={keep}")
-                    client.wait_task(vm["node"], upid, timeout=6 * 3600)
-                    done.append(f"{storage} (letzte {keep})")
-                msg = "gesichert auf " + " und ".join(done)
+                msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p))
             else:
                 prefix = f"auto{p['id']}_"
                 existing = {s["name"] for s in client.snapshots(vm["node"], vm["vmid"], vm.get("kind") or "qemu")}
@@ -164,6 +157,41 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
                       "Details: Proxmox → VM-Sicherung")
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
     return ok, bad
+
+
+def _backup(db: Database, client, vm: dict, p: dict) -> list[str]:
+    t1, t2 = backuptargets.get(db, p.get("target1_id")), backuptargets.get(db, p.get("target2_id"))
+    if not t1:
+        raise ValueError("Plan hat kein Backup-Ziel (Sicherungsziel gelöscht?)")
+    storages = {s["storage"]: s for s in client.backup_storages(vm["node"])}
+
+    def dump(storage: str, keep: int) -> list[str]:
+        st = storages.get(storage)
+        if not st:
+            raise proxmox.ProxmoxError(f"Storage {storage} auf Node {vm['node']} nicht gefunden "
+                                       "(Inhaltstyp „VZDump backup file“ oder PBS)")
+        upid = client.vzdump(vm["node"], vm["vmid"], storage, f"syschecker-Plan {p['name']}",
+                             pbs=st["type"] == "pbs", prune=f"keep-last={keep}")
+        client.wait_task(vm["node"], upid, timeout=6 * 3600)
+        return client.task_log(vm["node"], upid)
+
+    done = []
+    log1 = dump(t1["cfg"]["storage"], p["keep"])
+    done.append(f"{t1['cfg']['storage']} (letzte {p['keep']})")
+    if t2 and t2["type"] == "pve":
+        dump(t2["cfg"]["storage"], p["keep2"])
+        done.append(f"{t2['cfg']['storage']} (letzte {p['keep2']})")
+    elif t2:
+        via = t2["cfg"]["via_storage"]
+        if storages.get(via, {}).get("type") == "pbs":
+            raise ValueError(f"Zwischenablage {via} ist ein PBS – für externe Ziele einen Verzeichnis-Storage nehmen")
+        # Ist die Zwischenablage zugleich Ziel 1, hat der Hook schon beim ersten Lauf hochgeladen.
+        log = log1 if via == t1["cfg"]["storage"] else dump(via, 1)
+        err = backuptargets.check_upload(log)
+        if err:
+            raise ValueError(f"{t2['name']}: {err}")
+        done.append(f"{t2['name']} (letzte {t2['cfg']['keep']})")
+    return done
 
 
 def start(db: Database, p: dict) -> bool:

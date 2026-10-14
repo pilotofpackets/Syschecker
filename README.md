@@ -289,7 +289,8 @@ Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.
 ## VM-Sicherung (Backups, Snapshots, zweiter Ort)
 
 **Bereitstellen → VM-Sicherung**: Sicherungspläne für Proxmox-VMs – alle, eine Umgebung, eine Hostgruppe, ein Proxmox-Tag (`tag:produktiv`) oder einzelne VMs (`vms:1/100,1/101`), auch fremde VMs ohne Agent. Je Plan Uhrzeit und Wochentage.
-- **Backup (vzdump)** auf ein Backup-Ziel, optional zusätzlich auf einen **zweiten Ort** (anderer Proxmox-Storage, z. B. Proxmox Backup Server oder NFS/SMB an einem anderen Standort). Aufbewahrung je Ziel: die letzten N Sicherungen.
+- **Sicherungsziele** werden vorher angelegt und in den Plänen nur noch ausgewählt: Proxmox-Storages (Proxmox Backup Server, NFS, SMB …) oder externe Ziele **S3, SFTP, FTP/FTPS** – optional verschlüsselt. Externe Ziele laufen über ein Hook-Skript auf den Proxmox-Nodes (syschecker zeigt den Befehl zum Einrichten); Details in [docs/proxmox.md](docs/proxmox.md#vm-sicherung-und-sicherungsziele).
+- **Backup (vzdump)** auf ein Ziel (Proxmox-Storage), optional zusätzlich an einen **zweiten Ort** (anderer Proxmox-Storage oder S3/SFTP/FTP). Aufbewahrung je Ziel: die letzten N Sicherungen je VM.
 - **Snapshots** rollierend: die letzten N Snapshots des Plans bleiben, eigene Snapshots werden nicht angefasst.
 Jeder Lauf wird je VM protokolliert, Fehler werden gemeldet („Backup fehlgeschlagen“). „jetzt ausführen“ startet einen Plan sofort.
 

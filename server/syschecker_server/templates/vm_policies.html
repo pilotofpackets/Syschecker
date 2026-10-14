@@ -3,8 +3,77 @@
 {% block content %}
 <h1>VM-Sicherung</h1>
 <p class="muted">Automatische Backups (vzdump) und rollierende Snapshots für Proxmox-VMs – auch für fremde VMs ohne Agent.
-<strong>Zweiter Ort:</strong> ein zusätzliches Backup-Ziel, z. B. ein Proxmox Backup Server oder eine NFS/SMB-Freigabe an einem anderen Standort, die in Proxmox als Backup-Storage eingebunden ist.
-Aufbewahrung je Ziel: die letzten N Sicherungen bleiben, ältere löscht Proxmox.</p>
+Backups gehen an <strong>Sicherungsziele</strong>, die hier einmal angelegt und in den Plänen nur noch ausgewählt werden:
+Proxmox-Storages (Proxmox Backup Server, NFS, SMB …) oder – als zweiter Ort – <strong>S3, SFTP oder FTP</strong>.
+Aufbewahrung je Ziel: die letzten N Sicherungen (je VM) bleiben, ältere werden gelöscht. Anleitung: <code>docs/proxmox.md</code> → „VM-Sicherung“.</p>
+
+<div class="panel">
+  <div class="toolbar" style="margin:0"><h2 style="margin:0">Sicherungsziele</h2>{% if can('admin') %}<a class="btn" href="/vm-policies?target=new">Neues Ziel</a>{% endif %}</div>
+  <table>
+    <tr><th>Name</th><th>Typ</th><th>Ziel</th><th>verwendet in</th><th></th></tr>
+    {% for t in targets %}
+    <tr><td><strong>{{ t.name }}</strong></td><td>{{ TTYPES[t.type] }}</td><td class="mono" style="font-size:13px">{{ t.text }}</td>
+      <td>{{ t.users|join(', ') or '–' }}</td>
+      <td style="white-space:nowrap">{% if can('admin') %}{% if t.type != 'pve' %}<a class="btn small secondary" href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a> {% endif %}<a class="btn small secondary" href="/vm-policies?target={{ t.id }}">bearbeiten</a>
+        <form class="inline" method="post" action="/vm-backup-targets/{{ t.id }}/delete" data-confirm="Ziel „{{ t.name }}“ löschen? Vorhandene Sicherungen bleiben."><button class="small danger" type="submit">×</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Noch keine Ziele – zuerst ein Ziel anlegen (z. B. den Proxmox Backup Server), dann einen Plan.</td></tr>{% endfor %}
+  </table>
+</div>
+
+{% if target_edit and can('admin') %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ 'Ziel bearbeiten' if t.id else 'Neues Sicherungsziel' }}</h2>
+  <form method="post" action="/vm-backup-targets">
+    <input type="hidden" name="id" value="{{ t.id or '' }}">
+    <div class="fields">
+      <label class="field">Name<input name="name" value="{{ t.name or '' }}" required placeholder="PBS Standort A"></label>
+      <label class="field">Typ<select name="type" id="ttype" {{ 'disabled' if t.id }} onchange="document.querySelectorAll('[data-tt]').forEach(function(e){e.style.display=e.dataset.tt.split(' ').indexOf(this.value)>=0?'':'none'}.bind(this))">
+        {% for k, v in TTYPES.items() %}<option value="{{ k }}" {{ 'selected' if (t.type or 'pve') == k }}>{{ v }}</option>{% endfor %}</select>
+        {% if t.id %}<input type="hidden" name="type" value="{{ t.type }}">{% endif %}</label>
+    </div>
+    {% set tt = t.type or 'pve' %}
+    <div class="fields" data-tt="pve" style="margin-top:8px;{{ '' if tt == 'pve' else 'display:none' }}">
+      <label class="field">Proxmox-Storage<input name="storage" value="{{ tcfg.storage or '' }}" list="vmstorages" placeholder="pbs"></label>
+      <p class="muted" style="flex-basis:100%;margin:0">Storage mit Inhaltstyp „VZDump backup file“ oder Proxmox Backup Server – auch an einem anderen Standort.</p>
+    </div>
+    <div data-tt="s3 sftp ftp" style="margin-top:8px;{{ '' if tt != 'pve' else 'display:none' }}">
+      <p class="muted" style="margin:0 0 6px">Proxmox kann nicht direkt nach S3/SFTP/FTP sichern. vzdump schreibt deshalb in eine <strong>Zwischenablage</strong> (Proxmox-Storage vom Typ Verzeichnis, NFS oder SMB – kein PBS); ein Hook-Skript auf den Nodes lädt die Datei per rclone hoch. <strong>Alle</strong> Sicherungen auf diesem Storage werden hochgeladen – am besten einen eigenen Storage nehmen (oder den Storage von Ziel 1, dann ohne zweiten Lauf). Nach dem Speichern zeigt syschecker den Befehl zum Einrichten.</p>
+      <div class="fields">
+        <label class="field">Zwischenablage (Proxmox-Storage)<input name="via_storage" value="{{ tcfg.via_storage or '' }}" list="vmstorages" placeholder="offsite-upload"></label>
+        <label class="field">Am Ziel aufbewahren (je VM)<input name="keep" type="number" min="1" max="365" value="{{ tcfg.keep or 7 }}"></label>
+        <label class="field" title="Leer lassen = unverschlüsselt. Mindestens 12 Zeichen. Gut aufheben – ohne Passphrase ist die Sicherung verloren.">Verschlüsseln mit Passphrase (optional){% if tcfg.encrypt_pass %} <span class="badge ok">gesetzt</span>{% endif %}<input name="encrypt_pass" type="password" autocomplete="new-password" placeholder="{{ 'unverändert lassen' if tcfg.encrypt_pass else 'leer = unverschlüsselt' }}"></label>
+      </div>
+    </div>
+    <div class="fields" data-tt="s3" style="margin-top:8px;{{ '' if tt == 's3' else 'display:none' }}">
+      <label class="field">Endpunkt (leer = AWS)<input name="s3_endpoint" value="{{ tcfg.s3_endpoint or '' }}" placeholder="https://s3.eu-central-1.wasabisys.com"></label>
+      <label class="field">Region<input name="s3_region" value="{{ tcfg.s3_region or 'us-east-1' }}"></label>
+      <label class="field">Bucket<input name="s3_bucket" value="{{ tcfg.s3_bucket or '' }}"></label>
+      <label class="field">Präfix (Ordner)<input name="s3_prefix" value="{{ tcfg.s3_prefix or 'proxmox/' }}"></label>
+      <label class="field">Access-Key<input name="s3_access_key" value="{{ tcfg.s3_access_key or '' }}" autocomplete="off"></label>
+      <label class="field">Secret-Key{% if tcfg.s3_secret_key %} <span class="badge ok">gesetzt</span>{% endif %}<input name="s3_secret_key" type="password" autocomplete="new-password" placeholder="{{ 'unverändert lassen' if tcfg.s3_secret_key else '' }}"></label>
+    </div>
+    <div class="fields" data-tt="sftp" style="margin-top:8px;{{ '' if tt == 'sftp' else 'display:none' }}">
+      <label class="field">Server<input name="sftp_host" value="{{ tcfg.sftp_host or '' }}" placeholder="backup.standort-b.lan"></label>
+      <label class="field">Port<input name="sftp_port" type="number" value="{{ tcfg.sftp_port or 22 }}"></label>
+      <label class="field">Benutzer<input name="sftp_user" value="{{ tcfg.sftp_user or '' }}"></label>
+      <label class="field">Pfad<input name="sftp_path" value="{{ tcfg.sftp_path or '' }}" placeholder="proxmox"></label>
+      <label class="field" style="flex-basis:100%">Privater SSH-Schlüssel (ohne Passphrase){% if tcfg.sftp_key %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="sftp_key" rows="3" placeholder="{{ 'unverändert lassen' if tcfg.sftp_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}"></textarea></label>
+      <label class="field" style="flex-basis:100%">Server-Schlüssel (Typ und Schlüssel, wird geprüft)<input name="sftp_known_host" value="{{ tcfg.sftp_known_host or '' }}" placeholder="ssh-ed25519 AAAA…"></label>
+      <button class="secondary small" type="submit" name="action" value="hostkey" formnovalidate>Server-Schlüssel abrufen</button>
+    </div>
+    <div class="fields" data-tt="ftp" style="margin-top:8px;{{ '' if tt == 'ftp' else 'display:none' }}">
+      <label class="field">Server<input name="ftp_host" value="{{ tcfg.ftp_host or '' }}"></label>
+      <label class="field">Port<input name="ftp_port" type="number" value="{{ tcfg.ftp_port or 21 }}"></label>
+      <label class="field">Benutzer<input name="ftp_user" value="{{ tcfg.ftp_user or '' }}"></label>
+      <label class="field">Passwort{% if tcfg.ftp_pass %} <span class="badge ok">gesetzt</span>{% endif %}<input name="ftp_pass" type="password" autocomplete="new-password" placeholder="{{ 'unverändert lassen' if tcfg.ftp_pass else '' }}"></label>
+      <label class="field">Pfad<input name="ftp_path" value="{{ tcfg.ftp_path or '' }}" placeholder="proxmox"></label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ftp_tls" value="1" {{ 'checked' if tcfg.ftp_tls is not defined or tcfg.ftp_tls }}> verschlüsselt (FTPS, explizites TLS) – empfohlen</label>
+    </div>
+    <datalist id="vmstorages">{% for s in storages %}<option value="{{ s }}">{% endfor %}</datalist>
+    <button type="submit" style="margin-top:8px">Speichern</button> <a href="/vm-policies" class="muted">abbrechen</a>
+  </form>
+</div>
+{% endif %}
 
 <div class="panel">
   <div class="toolbar" style="margin:0"><h2 style="margin:0">Pläne</h2>{% if can('admin') %}<a class="btn" href="/vm-policies?edit=new">Neuer Plan</a>{% endif %}</div>
@@ -13,7 +82,7 @@ Aufbewahrung je Ziel: die letzten N Sicherungen bleiben, ältere löscht Proxmox
     {% for x in items %}
     <tr style="{{ 'opacity:.55' if not x.enabled }}"><td><strong>{{ x.name }}</strong>{% if not x.enabled %} <span class="badge">aus</span>{% endif %}</td>
       <td>{{ KINDS[x.kind] }}</td><td>{{ x.target_text }} <span class="muted">({{ x.vm_count }})</span></td>
-      <td>{% if x.kind == 'backup' %}{{ x.storage }} <span class="muted">(letzte {{ x.keep }})</span>{% if x.storage2 %}<br>+ {{ x.storage2 }} <span class="muted">(letzte {{ x.keep2 }})</span>{% endif %}{% else %}letzte {{ x.keep }} Snapshots{% endif %}</td>
+      <td>{% if x.kind == 'backup' %}{{ x.t1.name if x.t1 else '⚠ Ziel fehlt' }} <span class="muted">(letzte {{ x.keep }})</span>{% if x.t2 %}<br>+ {{ x.t2.name }} <span class="muted">(letzte {{ x.keep2 if x.t2.type == 'pve' else x.t2.cfg.keep }})</span>{% endif %}{% else %}letzte {{ x.keep }} Snapshots{% endif %}</td>
       <td>{{ x.time }} <span class="muted">{% for d in x.days %}{{ DAY_NAMES[d] }} {% endfor %}</span></td>
       <td>{{ x.last_run|dt if x.last_run else '–' }}<div class="muted" style="font-size:12px">{{ x.last_result }}</div></td>
       <td style="white-space:nowrap">{% if can('operator') %}<form class="inline" method="post" action="/vm-policies/{{ x.id }}/run" data-confirm="Plan „{{ x.name }}“ jetzt für {{ x.vm_count }} VM(s) ausführen?"><button class="small" type="submit">jetzt ausführen</button></form>{% endif %}
@@ -43,11 +112,11 @@ Aufbewahrung je Ziel: die letzten N Sicherungen bleiben, ältere löscht Proxmox
     </div>
     <div style="margin-top:8px">Wochentage: {% for d, n in DAY_NAMES.items() %}<label style="display:inline-flex;gap:4px;align-items:center;margin-right:8px"><input type="checkbox" name="days" value="{{ d }}" {{ 'checked' if d in (p.days or '1234567') }}> {{ n }}</label>{% endfor %}</div>
     <div class="fields k-backup" style="margin-top:8px;{{ '' if (p.kind or 'backup') == 'backup' else 'display:none' }}">
-      <label class="field">Backup-Ziel (Proxmox-Storage)<input name="storage" value="{{ p.storage or '' }}" list="vmstorages" placeholder="pbs"></label>
-      <label class="field">Zweiter Ort (optional, anderer Storage)<input name="storage2" value="{{ p.storage2 or '' }}" list="vmstorages" placeholder="pbs-standort-b"></label>
-      <label class="field">Am zweiten Ort aufbewahren<input name="keep2" type="number" min="1" max="365" value="{{ p.keep2 or 7 }}"></label>
-      <datalist id="vmstorages">{% for s in storages %}<option value="{{ s }}">{% endfor %}</datalist>
+      <label class="field">Backup-Ziel<select name="target1_id"><option value="">– wählen –</option>{% for t in targets if t.type == 'pve' %}<option value="{{ t.id }}" {{ 'selected' if p.target1_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
+      <label class="field">Zweiter Ort (optional)<select name="target2_id"><option value="">– keiner –</option>{% for t in targets %}<option value="{{ t.id }}" {{ 'selected' if p.target2_id == t.id }}>{{ t.name }} ({{ TTYPES[t.type] }})</option>{% endfor %}</select></label>
+      <label class="field" title="Gilt für Proxmox-Storages. Bei S3/SFTP/FTP gilt die Aufbewahrung des Ziels.">Am zweiten Ort aufbewahren<input name="keep2" type="number" min="1" max="365" value="{{ p.keep2 or 7 }}"></label>
     </div>
+    {% if not targets %}<p class="muted k-backup">Noch keine Sicherungsziele – <a href="/vm-policies?target=new">zuerst ein Ziel anlegen</a>.</p>{% endif %}
     <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if p.enabled is not defined or p.enabled }}> aktiv</label>
     <button type="submit" style="margin-top:8px">Speichern</button> <a href="/vm-policies" class="muted">abbrechen</a>
   </form>

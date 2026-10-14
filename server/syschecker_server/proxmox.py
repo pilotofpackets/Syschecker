@@ -287,6 +287,10 @@ class ProxmoxClient:
     def next_vmid(self) -> int:
         return int(self.request("GET", "/cluster/nextid"))
 
+    def task_log(self, node: str, upid: str, limit: int = 1000) -> list[str]:
+        rows = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/log?limit={int(limit)}") or []
+        return [str(r.get("t", "")) for r in rows]
+
     def wait_task(self, node: str, upid: str, timeout: int = 600) -> None:
         deadline = time.time() + timeout
         while time.time() < deadline:

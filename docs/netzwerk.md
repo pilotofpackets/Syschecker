@@ -64,6 +64,8 @@ Hinter einem Proxy: `sudo systemctl edit syschecker-agent` → `Environment=HTTP
 | neue VM (cloud-init) | syschecker-Server | 443/tcp | Firstboot: `install.sh` mit Einmal-Token aus der SMBIOS-Seriennummer, danach Agent bzw. Grundinstallation |
 | neue VM | Paketquellen | 80/443 | `curl`, `qemu-guest-agent`, Pakete aus dem Bauplan |
 | Proxmox-Host (einmalig) | cloud-images.ubuntu.com usw. | 443 | Cloud-Image für das Template |
+| Proxmox-Nodes (optional) | externes Sicherungsziel | 443 (S3) / 22 (SFTP) / 21 + Passiv-Ports (FTP/FTPS) | Upload der VM-Sicherungen per Hook (VM-Sicherung → Ziel S3/SFTP/FTP); syschecker selbst braucht dorthin **keinen** Zugang |
+| Proxmox-Nodes (einmalig, optional) | Debian-Paketquellen | 80/443 | `apt install rclone` für externe Sicherungsziele |
 
 Proxmox selbst braucht **keine** Verbindung zu syschecker – das Snippet liegt lokal auf dem Node.
 
