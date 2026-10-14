@@ -47,3 +47,13 @@
 </div>
 {% if hint %}<p class="muted" style="font-size:12px;margin-top:4px">{{ hint }}</p>{% endif %}
 {%- endmacro %}
+
+
+{% macro os_badge(ostype, kind='qemu') -%}
+{% set t = ostype or '' %}
+{%- if kind == 'lxc' %}<span class="badge os-linux">🐧 Linux (LXC)</span>
+{%- elif t.startswith('win') %}<span class="badge os-win">⊞ Windows</span>
+{%- elif t.startswith('l2') or t.startswith('l26') %}<span class="badge os-linux">🐧 Linux</span>
+{%- elif t %}<span class="badge">{{ t }}</span>
+{%- else %}<span class="muted" style="font-size:12px">unbekannt</span>{% endif %}
+{%- endmacro %}

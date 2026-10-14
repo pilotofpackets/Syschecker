@@ -42,8 +42,18 @@ def check(db: Database, pkgs, what: str = "Installation") -> None:
     known = names(db)
     unknown = [p for p in pkgs if p.split("=")[0].split(">")[0].split("<")[0] not in known]
     if unknown:
-        raise ValueError(f"{what}: nicht im Paketkatalog: {', '.join(unknown[:10])} "
-                         "(Bereitstellen → Paketkatalog)")
+        raise ValueError(f"{what}: nicht im Paketkatalog freigegeben: {', '.join(unknown[:10])}. "
+                         "Ein Admin kann sie unter Bereitstellen → Paketkatalog aufnehmen "
+                         "(auf der Host-Seite unter „Abweichungen“ mit einem Klick) – oder dort die Beschränkung "
+                         "„Installationen nur aus dem Katalog“ abschalten.")
+
+
+def unlisted(db: Database, pkgs) -> list[str]:
+    """Pakete, die wegen fehlendem Katalogeintrag nicht installiert werden dürfen (leer, wenn frei)."""
+    if not pkgs or not enforced(db):
+        return []
+    known = names(db)
+    return [p for p in pkgs if p not in known]
 
 
 def resolve(db: Database, pkg_manager: str | None, pkgs: list[str]) -> list[str]:

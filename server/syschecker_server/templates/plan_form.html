@@ -45,7 +45,8 @@
       <label class="field">RAM (MB)<input name="px_memory" type="number" min="256" step="256" value="{{ pp.memory or 2048 }}"></label>
       <label class="field">Festplatte<input name="px_disk" value="{{ pp.disk or '20G' }}" placeholder="20G"></label>
       <label class="field">Bridge<select name="px_bridge">{% for b in px.bridges %}<option {{ 'selected' if (pp.bridge or px.cfg.bridge) == b }}>{{ b }}</option>{% else %}<option>{{ pp.bridge or px.cfg.bridge or 'vmbr0' }}</option>{% endfor %}</select></label>
-      <label class="field">CPU-Typ<select name="px_cpu">{% for k, v in CPU_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if (pp.cpu if pp.cpu is defined else 'x86-64-v2-AES') == k }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">CPU-Typ<select name="px_cpu" onchange="document.getElementById('cpuhost').style.display=this.value=='host'?'':'none'">{% for k, v in CPU_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if (pp.cpu if pp.cpu is defined else 'x86-64-v2-AES') == k }}>{{ v }}</option>{% endfor %}</select></label>
+      <div id="cpuhost" class="flash error" style="grid-column:1/-1;margin:0;{{ '' if pp.cpu == 'host' else 'display:none' }}"><strong>Achtung bei „host“:</strong> Diese VM lässt sich dann <strong>nicht mehr live auf einen Proxmox-Node mit anderer CPU migrieren</strong> (nur ausgeschaltet verschieben). Für Cluster mit unterschiedlicher Hardware besser <code>x86-64-v2-AES</code> nehmen.</div>
       <label class="field">Storage (leer = wie Template)<select name="px_storage"><option value="">–</option>{% for s in px.storages %}<option {{ 'selected' if (pp.storage or px.cfg.storage) == s }}>{{ s }}</option>{% endfor %}</select></label>
     </div>
     <p class="muted">VLAN wird als Tag an der virtuellen Netzwerkkarte gesetzt; die VM selbst braucht keine VLAN-Konfiguration.</p>

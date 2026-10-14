@@ -76,7 +76,8 @@ templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, versi
 def _fix_globals() -> None:
     from . import fixes, pkgcatalog
     templates.env.globals.update(fix_for=fixes.for_issue, CHECK_FIX=fixes.CHECK_FIX,
-                                 pkg_groups=lambda request: pkgcatalog.grouped(request.app.state.db))
+                                 pkg_groups=lambda request: pkgcatalog.grouped(request.app.state.db),
+                                 pkg_unlisted=lambda request, pkgs: pkgcatalog.unlisted(request.app.state.db, pkgs))
 
 
 _fix_globals()

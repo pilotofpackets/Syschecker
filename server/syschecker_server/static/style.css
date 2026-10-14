@@ -105,3 +105,6 @@ details summary { cursor: pointer; color: var(--accent); }
 .nic { margin-bottom: 10px; }
 .refreshbox { display: flex; align-items: center; gap: 4px; }
 .refreshbox select { padding: 2px 4px; font-size: 12px; }
+.badge.os-linux { background: #fff4d6; color: #7a5a00; }
+.badge.os-win { background: #dbeafe; color: #1e4fa8; }
+@media (prefers-color-scheme: dark) { .badge.os-linux { background: #3a3014; color: #f2d27a; } .badge.os-win { background: #172a4a; color: #8cb4f5; } }

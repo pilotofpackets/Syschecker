@@ -46,7 +46,9 @@ async def catalog_import(request: Request, user: str = Depends(web_role("admin")
         except ValueError:
             continue
     db.audit(user, "pkgcatalog.import", ", ".join(added)[:500])
-    return redirect("/package-catalog", msg=f"{len(added)} Paket(e) übernommen")
+    back = str(form.get("back") or "")
+    target = back if back.startswith("/hosts/") and "//" not in back else "/package-catalog"
+    return redirect(target, msg=f"{len(added)} Paket(e) in den Katalog aufgenommen")
 
 
 @router.post("/package-catalog/{name}/delete")

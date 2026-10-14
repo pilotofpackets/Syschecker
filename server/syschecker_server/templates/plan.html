@@ -3,7 +3,7 @@
 {% block content %}
 {% set net = plan.network %}{% set px = plan.proxmox or {} %}
 <div class="toolbar">
-  <h1 style="margin:0">{{ plan.hostname }} <span style="font-size:14px;font-weight:400">{{ METHODS.get(plan.method, plan.method) }} · <span id="planstatus">{{ plan_status(row.status) }}</span>{% if plan.managed == false %} · <span class="badge">ohne Agent</span>{% endif %}</span></h1>
+  <h1 style="margin:0">{{ plan.hostname }} <span style="font-size:14px;font-weight:400">{{ METHODS.get(plan.method, plan.method) }} · <span id="planstatus">{{ plan_status(row.status) }}</span>{% if plan.method == 'proxmox' %} · {% if plan.os == 'windows' %}<span class="badge os-win">⊞ Windows</span>{% else %}<span class="badge os-linux">🐧 Linux</span>{% endif %}{% endif %}{% if plan.managed == false %} · <span class="badge">ohne Agent</span>{% endif %}</span></h1>
   <div>{% if can('operator') %}
     <a class="btn secondary" href="/plans/{{ row.id }}/edit">Bearbeiten</a>
     {% if plan.method == 'proxmox' and row.status in ('fehlgeschlagen', 'geplant') %}

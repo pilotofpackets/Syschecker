@@ -1,5 +1,11 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
+{% macro catalog_hint(pkgs, tab) -%}
+{% set out = pkg_unlisted(request, pkgs) %}
+{% if out %}<div class="flash error" style="margin-bottom:10px">Nicht im <a href="/package-catalog">Paketkatalog</a> freigegeben – „installieren“ wird deshalb abgelehnt: <span class="mono">{{ out|join(', ') }}</span>.
+  {% if can('admin') %}<form class="inline" method="post" action="/package-catalog/import" style="margin-left:6px">{% for p in out %}<input type="hidden" name="names" value="{{ p }}">{% endfor %}<input type="hidden" name="back" value="/hosts/{{ host.id }}{{ tab }}"><button class="small" type="submit">In den Katalog aufnehmen</button></form>
+  {% else %}Ein Admin kann sie in den Katalog aufnehmen.{% endif %}</div>{% endif %}
+{%- endmacro %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
 <div class="toolbar">
@@ -277,6 +283,7 @@
   <div class="panel">
     {% if not host.profile %}<p class="muted">Diesem Host ist kein Profil zugeordnet – ohne Soll-Zustand gibt es keine Abweichungsprüfung.</p>
     {% elif drift_issues %}
+    {{ catalog_hint(drift_issues|selectattr('kind', 'equalto', 'missing')|map(attribute='package')|list, '?tab=drift') }}
     <table>{% for i in drift_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td>
       <td>{% if not can('operator') %}{% elif i.kind == 'missing' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="install"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small" type="submit">installieren</button></form>
       {% elif i.kind == 'forbidden' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Paket entfernen?"><input type="hidden" name="type" value="remove"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small danger" type="submit">entfernen</button></form>{% endif %}</td></tr>{% endfor %}</table>
@@ -450,6 +457,7 @@
       {% if can('operator') and c.packages|rejectattr('ok')|list %}
       <form class="inline" method="post" action="/hosts/{{ host.id }}/apply/packages" data-confirm="Fehlende Pakete installieren?"><button type="submit">Fehlende installieren</button></form>{% endif %}
     </div>
+    {{ catalog_hint(c.packages|rejectattr('ok')|map(attribute='name')|list, '?tab=desired') }}
     <p>{% for p in c.packages %}<span class="badge {{ 'ok' if p.ok else 'warn' }}">{{ p.name }}{{ '' if p.ok else ' fehlt' }}</span> {% else %}<span class="muted">Keine Pakete im Soll-Zustand.</span>{% endfor %}</p>
   </div>
 

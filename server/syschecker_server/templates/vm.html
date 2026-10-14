@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}VM {{ vm.vmid }}{% endblock %}
 {% block content %}
 <h1>VM {{ vm.vmid }} {{ vm.name }}</h1>
@@ -51,9 +52,10 @@
       {% if can('operator') %}<form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/ip" class="form-row" style="margin-top:6px">
         <input name="ip" value="{{ vm.ip_manual or '' }}" placeholder="IPv4 für Ping (leer = automatisch)" style="width:200px"><button class="small secondary" type="submit">Speichern</button></form>{% endif %}</dd>{% endif %}
     {% if vm.details_at %}<dt>CPU-Typ</dt><dd class="mono">{{ vm.cputype or 'Standard (Proxmox)' }}
+      {% if vm.cputype == 'host' %}<div class="muted" style="font-size:12px;margin-top:4px;font-family:inherit">„host“: schnellste Variante, aber <strong>keine Live-Migration</strong> auf Nodes mit anderer CPU.</div>{% endif %}
       {% if vm.cputype in ('kvm64', 'qemu64', 'kvm32', 'qemu32') %}<div class="flash" style="margin-top:6px;font-family:inherit">Langsam für Verschlüsselung (SSH, TLS): {{ vm.cputype }} hat keine AES-Befehle.
         In Proxmox umstellen: VM → Hardware → Prozessoren → Typ <code>x86-64-v2-AES</code> (bleibt migrierbar) oder <code>host</code> (am schnellsten, keine Live-Migration auf Nodes mit anderer CPU), dann VM neu starten.</div>{% endif %}</dd>{% endif %}
-    {% if vm.ostype %}<dt>Betriebssystem (Proxmox)</dt><dd>{{ vm.ostype }}{% if vm.ostype.startswith('win') %} <span class="badge">Windows</span>{% endif %}</dd>{% endif %}
+    <dt>System</dt><dd>{{ m.os_badge(vm.ostype, vm.kind) }} <span class="muted mono" style="font-size:12px">{{ vm.ostype }}</span></dd>
     <dt>Bauplan</dt><dd>{% if plan_row %}<a href="/plans/{{ plan_row.id }}">#{{ plan_row.id }} {{ plan_row.hostname }}</a>{% if plan_row.plan.managed == false %} <span class="badge">ohne Agent</span>{% endif %}{% else %}<span class="muted">nicht von syschecker erstellt</span>{% endif %}</dd>
   </dl>
 </div>

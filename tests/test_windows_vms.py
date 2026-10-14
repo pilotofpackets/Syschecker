@@ -78,9 +78,24 @@ def test_ping_for_vms_without_agent(app, web, pve, monkeypatch):
 
 def test_cpu_type_hint(app, web, pve):
     db = app.state.db
-    assert "Gilt nur für neu erstellte VMs" in web.get("/plans/new").text
+    page = web.get("/plans/new").text
+    assert "Gilt nur für neu erstellte VMs" in page and "nicht mehr live auf einen Proxmox-Node" in page
     pve.vms[100]["config"]["cpu"] = "kvm64"
     vms.sync_all(db, details=True)
     cid = vms.proxmox.list_clusters(db)[0]["id"]
     page = web.get(f"/vms/{cid}/100").text
     assert "keine AES-Befehle" in page and "x86-64-v2-AES" in page
+    pve.vms[100]["config"]["cpu"] = "host"
+    vms.sync_all(db, details=True)
+    assert "keine Live-Migration" in web.get(f"/vms/{cid}/100").text
+
+
+def test_linux_and_windows_highlighted(app, web, pve):
+    db = app.state.db
+    pve.vms[100]["config"]["ostype"] = "win11"
+    vms.sync_all(db, details=True)
+    cid = vms.proxmox.list_clusters(db)[0]["id"]
+    assert "os-win" in web.get("/vms").text and "Windows" in web.get(f"/vms/{cid}/100").text
+    pve.vms[100]["config"]["ostype"] = "l26"
+    vms.sync_all(db, details=True)
+    assert "os-linux" in web.get("/vms").text

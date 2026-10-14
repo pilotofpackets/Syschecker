@@ -39,7 +39,7 @@ def test_only_catalog_packages_and_rpm_names(app, client, web, api):
     page = web.get("/plans/new").text
     assert 'name="packages" value="htop"' in page and 'name="packages" value="vim"' in page
     r = web.post("/plans", data=plan_form(hostname="cat01", packages=["htop", "nginx"]))
-    assert "nicht im Paketkatalog: nginx" in r.text
+    assert "nicht im Paketkatalog freigegeben: nginx" in r.text
     r = web.post("/plans", data=plan_form(hostname="cat01", packages=["htop"]), follow_redirects=False)
     assert r.status_code == 303
     # Host-Job: Freitext-Installation abgelehnt, Auswahl aus dem Katalog erlaubt; RPM-Host bekommt RPM-Namen
@@ -78,3 +78,30 @@ def test_pickers_render_everywhere(app, client, web):
     for url in ("/", "/rollouts", "/schedules", "/vm-templates?edit=new"):
         page = web.get(url).text
         assert 'value="htop"' in page, url
+
+
+def test_hint_for_required_packages_not_in_catalog(app, client, web):
+    db = app.state.db
+    add(web, name="htop")
+    prof = db.get_profile("ubuntu-24.04")
+    prof["required_packages"] = "nginx\nhtop"
+    db.save_profile(prof)
+    creds = enroll(client, "web05")
+    hid = creds["host_id"]
+    db.update_host_meta(hid, profile="ubuntu-24.04", tags="")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    a.post("/api/v1/agent/report", json=make_report("web05"))
+    page = web.get(f"/hosts/{hid}?tab=drift").text
+    assert "Nicht im" in page and "nginx" in page and "In den Katalog aufnehmen" in page
+    r = web.post(f"/hosts/{hid}/apply/packages")
+    assert "nicht im Paketkatalog freigegeben: nginx" in r.text and "Paketkatalog aufnehmen" in r.text
+    r = web.post("/package-catalog/import", data={"names": ["nginx"], "back": f"/hosts/{hid}?tab=drift"},
+                 follow_redirects=False)
+    assert r.headers["location"].startswith(f"/hosts/{hid}?tab=drift")
+    assert "In den Katalog aufnehmen" not in web.get(f"/hosts/{hid}?tab=drift").text
+    page = web.get(f"/hosts/{hid}?tab=desired").text                  # Soll-Zustand: auch Profil-Pakete
+    assert "chrony" in page and "In den Katalog aufnehmen" in page
+    web.post("/package-catalog/import", data={"names": ["chrony", "unattended-upgrades"]})
+    r = web.post(f"/hosts/{hid}/apply/packages")
+    assert "Installiere" in r.text

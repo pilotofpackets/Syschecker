@@ -344,6 +344,11 @@ def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")
         missing = [p["name"] for p in cmp["packages"] if not p["ok"]]
         if not missing:
             return redirect(f"/hosts/{host_id}?tab=desired", msg="Alle Pakete vorhanden")
+        from . import pkgcatalog
+        try:
+            pkgcatalog.check(db, missing, "Fehlende Pakete")
+        except ValueError as e:
+            return redirect(f"/hosts/{host_id}?tab=desired", err=str(e))
         db.create_job(host_id, "install", {"packages": missing}, created_by=user)
         msg = f"Installiere {len(missing)} Paket(e)"
     elif what == "users":
