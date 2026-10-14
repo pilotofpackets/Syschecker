@@ -16,7 +16,7 @@ from . import (__version__, api, api_vms, backup, categories, cleanup, eol, prov
                vmpolicy,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
-               web_pkg, web_schedules, web_server, web_teams, web_vmpolicy,
+               web_pkg, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
                web_vulns)
 from .config import Settings
 from .db import Database
@@ -202,6 +202,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_rollouts.router)
     app.include_router(web_changes.router)
     app.include_router(web_server.router)
+    app.include_router(web_windows.router)         # vor web_pkg: /package-catalog/windows/…
+    app.include_router(web_windows.api)
     app.include_router(web_pkg.router)
     app.include_router(web_vmpolicy.router)
     app.include_router(web_reports.router)

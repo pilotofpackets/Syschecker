@@ -278,11 +278,10 @@ Prometheus-Scrape-Config:
 
 ## Windows-VMs (Proxmox)
 
-Anleitung für das Template (Treiber, QEMU-Guest-Agent, cloudbase-init, sysprep): **[docs/windows.md](docs/windows.md)**; die fertige Antwortdatei `/static/windows-unattend.xml` gibt Ping in der Firewall frei.
-
-Im Bauplan (Proxmox-VM) **Betriebssystem: Windows** wählen. Geklont wird aus einem Windows-Template (mit `sysprep` vorbereitet; Konten, Lizenz und Sprache über `unattend.xml`). Ist [cloudbase-init](https://cloudbase.it/cloudbase-init/) im Template, übernimmt Windows Name, IP und DNS aus dem Bauplan, sonst DHCP. Windows-VMs laufen ohne Agent:
-- **Ping-Überwachung**: IP fest an der VM eingetragen, sonst vom QEMU-Guest-Agent (Windows-Treiber „virtio-win“) oder aus der Cloud-Init-IP. Antwortet eine VM, die schon einmal geantwortet hat, über 60 s nicht mehr, kommt eine Meldung (und wieder, wenn sie zurück ist). Windows sperrt Ping von Haus aus – die `unattend.xml`-Vorlage gibt ihn beim sysprep frei (sonst: Firewall-Regel „Datei- und Druckerfreigabe (Echoanforderung – ICMPv4 eingehend)“ aktivieren).
-- **Snapshots, Backups, Start/Stopp, Sicherungspläne** wie bei allen Proxmox-VMs. In der VM-Liste sind Windows-VMs gekennzeichnet.
+Windows 11 Pro und Windows Server 2022/2025 aus einem Proxmox-Template – Anleitung: **[docs/windows.md](docs/windows.md)**.
+- **Template**: Windows + VirtIO + cloudbase-init installieren, dann das Skript `prepare-template.ps1` aus **Verwaltung → Windows** ausführen: entfernt überflüssige Store-Apps, beschleunigt die erste Anmeldung, gibt Ping und RDP frei, richtet cloudbase-init und das syschecker-Bootstrap ein, schreibt die Antwortdatei (Deutsch) und startet sysprep.
+- **Bauplan** (Proxmox-VM, Betriebssystem Windows): Edition, **Domänenbeitritt** (eigenes Beitrittskonto, OU), **lokale Administratoren** (Domänenkonten/-gruppen), **Remotedesktop**, **Programme** aus dem Windows-Programmkatalog (winget/Chocolatey). Beim ersten Start holt sich die VM mit dem Einmal-Token des Bauplans ihre Einrichtung (`POST /api/v1/windows/setup`); der Fortschritt steht im Bauplan-Protokoll. **Windows LAPS** verwaltet danach das lokale Administrator-Passwort je VM.
+- **Überwachung ohne Agent**: Ping (IP fest an der VM, vom QEMU-Guest-Agent oder aus der Cloud-Init-IP); antwortet eine VM über 60 s nicht mehr, kommt eine Meldung (und wieder, wenn sie zurück ist). **Snapshots, Backups, Start/Stopp, Sicherungspläne** wie bei allen Proxmox-VMs; Windows- und Linux-VMs sind farbig gekennzeichnet.
 
 Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.
 

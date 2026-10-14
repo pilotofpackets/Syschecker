@@ -33,6 +33,7 @@
     ("Verwaltung", "admin", [("Benutzer & Rollen", "/users", "admin"), ("Anmeldung (LDAP/SSO)", "/settings/auth", "admin"),
                              ("Benachrichtigungen", "/settings", "admin"), ("Log-Weiterleitung (Syslog/SIEM)", "/settings/forward", "admin"),
                              ("Grenzwerte", "/settings/health", "admin"), ("Proxmox-Umgebungen", "/settings/proxmox", "admin"), ("Server-Adresse & Umzug", "/settings/server", "admin"),
+                             ("Windows (Domäne, Vorlagen)", "/settings/windows", "admin"),
                              ("Backup", "/settings/backup", "admin")]),
   ] %}
   {% macro is_active(href) -%}

@@ -630,6 +630,16 @@ CREATE TABLE IF NOT EXISTS vm_policy_runs (
     message   TEXT NOT NULL DEFAULT ''
 );
 
+-- Windows-Programmkatalog (winget / Chocolatey) für Windows-Baupläne
+CREATE TABLE IF NOT EXISTS win_programs (
+    manager    TEXT NOT NULL,                  -- winget | choco
+    package_id TEXT NOT NULL,
+    label      TEXT NOT NULL DEFAULT '',
+    category   TEXT NOT NULL DEFAULT 'Allgemein',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (manager, package_id)
+);
+
 -- Paketkatalog: Pakete, die installiert werden dürfen (Auswahl statt Freitext)
 CREATE TABLE IF NOT EXISTS package_catalog (
     name        TEXT PRIMARY KEY,

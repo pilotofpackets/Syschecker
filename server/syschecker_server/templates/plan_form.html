@@ -32,7 +32,7 @@
     {% elif px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
     {% set pp = plan.proxmox or {} %}
     <div class="fields">
-      <label class="field">Betriebssystem<select name="os" onchange="var w=this.value=='windows';var m=this.form.managed;m.value=w?'0':m.value;m.disabled=w;document.querySelectorAll('.os-linux').forEach(function(e){e.style.display=w?'none':''})">
+      <label class="field">Betriebssystem<select name="os" onchange="var w=this.value=='windows';var m=this.form.managed;m.value=w?'0':m.value;m.disabled=w;document.querySelectorAll('.os-linux').forEach(function(e){e.style.display=w?'none':''});document.querySelectorAll('.os-windows').forEach(function(e){e.style.display=w?'':'none'})">
         <option value="linux" {{ 'selected' if plan.os != 'windows' }}>Linux</option>
         <option value="windows" {{ 'selected' if plan.os == 'windows' }}>Windows (ohne Agent: Ping, Snapshots, Backups)</option></select></label>
       <label class="field">Verwaltung<select name="managed" {{ 'disabled' if plan.os == 'windows' }}>
@@ -53,12 +53,29 @@
     <p class="muted"><strong>CPU-Typ:</strong> <code>x86-64-v2-AES</code> (Standard) gibt der VM die AES-Befehle der CPU – SSH, TLS und verschlüsselte Platten sind damit deutlich schneller als mit dem alten <code>kvm64</code> – und die VM bleibt zwischen Proxmox-Nodes live migrierbar.
       <code>host</code> reicht alle Befehle der echten CPU durch (am schnellsten), dann ist aber keine Live-Migration auf Nodes mit anderer CPU möglich – gut für Einzel-Nodes.
       Gilt nur für neu erstellte VMs; bestehende VMs in Proxmox umstellen: VM → Hardware → Prozessoren → Typ, danach VM neu starten (nicht nur neu booten im Gast).</p>
-    <p class="muted">Windows: Template aus einer mit <code>sysprep</code> vorbereiteten Windows-VM (Konten, Lizenz, Sprache über <code>unattend.xml</code>).
-      Mit <a href="https://cloudbase.it/cloudbase-init/" target="_blank" rel="noopener">cloudbase-init</a> im Template übernimmt Windows Name, IP und DNS aus diesem Bauplan; sonst per DHCP.
-      Überwacht wird per Ping (IP aus dem Bauplan, dem QEMU-Guest-Agent oder fest an der VM eingetragen); Snapshots und Backups wie bei allen VMs.
-      <a href="/static/windows-unattend.xml" download>unattend.xml-Vorlage</a> (gibt Ping in der Windows-Firewall frei, startet den QEMU-Guest-Agent) · Anleitung: <code>docs/windows.md</code></p>
+    <p class="muted os-windows" style="{{ '' if plan.os == 'windows' else 'display:none' }}">Windows: Template mit cloudbase-init, vorbereitet mit dem syschecker-Skript
+      (<a href="/windows/prepare-template.ps1?edition=win11" download>Windows 11 Pro</a> · <a href="/windows/prepare-template.ps1?edition=server" download>Windows Server</a>) – Anleitung: <code>docs/windows.md</code>.
+      cloudbase-init übernimmt Name, IP und DNS aus diesem Bauplan; Überwachung per Ping (IP aus Bauplan, QEMU-Guest-Agent oder fest an der VM), Snapshots und Backups wie bei allen VMs.</p>
   </div>
   {% endif %}
+
+
+  {% set wp = plan.windows or {} %}{% set wc = win_cfg(request) %}
+  <div class="panel os-windows" style="{{ '' if plan.os == 'windows' else 'display:none' }}">
+    <h2 style="margin-top:0">Windows</h2>
+    <p class="muted" style="margin-top:0">Wird beim ersten Start der VM eingerichtet (syschecker-Bootstrap im Template holt die Einrichtung mit dem Einmal-Token dieses Bauplans). Voreinstellungen: <a href="/settings/windows">Verwaltung → Windows</a>.</p>
+    <div class="fields">
+      <label class="field">Edition<select name="win_edition">{% for k, v in WIN_EDITIONS.items() %}<option value="{{ k }}" {{ 'selected' if (wp.edition or 'server') == k }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field" title="Leer = Standard-OU aus Verwaltung → Windows">OU (optional)<input name="win_ou" value="{{ wp.ou or '' }}" placeholder="{{ wc.default_ou or 'OU=Server,DC=firma,DC=local' }}"></label>
+    </div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" name="win_domain" value="1" {{ 'checked' if wp.domain or (wp.domain is not defined and wc.domain) }} {{ 'disabled' if not wc.domain }}>
+      Domäne beitreten{% if wc.domain %}: <strong>{{ wc.domain }}</strong> (Konto {{ wc.join_user or '–' }}{% if not wc.join_password %}, <span class="badge warn">Passwort fehlt</span>{% endif %}){% else %} – <a href="/settings/windows">erst Domäne und Beitrittskonto hinterlegen</a>{% endif %}</label>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="win_rdp" value="1" {{ 'checked' if (wp.rdp if wp.rdp is defined else wc.rdp) }}> Remotedesktop aktivieren (mit NLA)</label>
+    <label class="field" style="margin-top:8px">Lokale Administratoren (Domänenkonten oder -gruppen, eins pro Zeile)<textarea name="win_admins" rows="2" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ (wp.local_admins if wp.local_admins is defined else wc.local_admins)|join('\n') }}</textarea></label>
+    <div style="margin-top:8px"><strong>Programme</strong> (winget/Chocolatey aus dem <a href="/package-catalog#windows">Windows-Programmkatalog</a>)
+      {{ m.pkg_picker('win_programs', wp.programs or [], win_groups(request), 'Windows 11: winget. Windows Server 2022: Chocolatey (winget gibt es dort nicht offiziell).') }}</div>
+    {% if wc.laps and wc.domain %}<p class="muted">Windows LAPS: Nach dem Domänenbeitritt verwaltet LAPS das Passwort des lokalen Administrator-Kontos (in AD gesichert).</p>{% endif %}
+  </div>
 
   <div class="panel">
     <h2 style="margin-top:0">Netzwerk</h2>

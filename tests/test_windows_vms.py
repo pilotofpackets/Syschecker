@@ -101,12 +101,17 @@ def test_linux_and_windows_highlighted(app, web, pve):
     assert "os-linux" in web.get("/vms").text
 
 
-def test_unattend_template_is_valid_xml(client):
+def test_unattend_files_are_valid_xml(web):
     import xml.etree.ElementTree as ET
-    r = client.get("/static/windows-unattend.xml")
-    assert r.status_code == 200
-    root = ET.fromstring(r.content)
     ns = {"u": "urn:schemas-microsoft-com:unattend"}
-    paths = [p.text for p in root.iterfind(".//u:RunSynchronousCommand/u:Path", ns)]
-    assert any("icmpv4:8,any" in p for p in paths) and any("icmpv6:128,any" in p for p in paths)
-    assert {s.get("pass") for s in root.iterfind("u:settings", ns)} == {"specialize", "oobeSystem"}
+    for edition in ("server", "win11"):
+        r = web.get(f"/windows/unattend.xml?edition={edition}")
+        assert r.status_code == 200
+        root = ET.fromstring(r.content)
+        paths = [p.text for p in root.iterfind(".//u:RunSynchronousCommand/u:Path", ns)]
+        assert any("icmpv4:8,any" in p for p in paths) and any("icmpv6:128,any" in p for p in paths)
+        assert {s.get("pass") for s in root.iterfind("u:settings", ns)} == {"specialize", "oobeSystem"}
+        assert root.find(".//u:FirewallGroup/u:Group", ns).text == "@FirewallAPI.dll,-28752"        # RDP
+        assert root.find(".//u:UILanguage", ns).text == "de-DE"
+        assert (root.find(".//u:LocalAccount", ns) is not None) == (edition == "win11")
+    assert web.get("/windows/unattend.xml?edition=xp").status_code == 404

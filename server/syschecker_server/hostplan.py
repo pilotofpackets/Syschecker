@@ -349,6 +349,12 @@ def normalize_plan(plan: dict) -> dict:
         if method != "proxmox":
             raise PlanError("Windows gibt es nur als Proxmox-VM (aus einem Windows-Template)")
         out["managed"] = False                   # kein Agent: Ping, Snapshots, Backups über Proxmox
+        from .windows import WindowsError, normalize_plan
+        try:
+            out["windows"] = normalize_plan(plan.get("windows"), hostname)
+        except WindowsError as e:
+            raise PlanError(str(e))
+        out["users"], out["packages"], out["root"], out["ntp_servers"] = [], [], None, []
     if not out["managed"] and method != "proxmox":
         raise PlanError("Maschinen ohne Agent gibt es nur als Proxmox-VM")
     if len(out["extra_nics"]) > MAX_EXTRA_NICS:

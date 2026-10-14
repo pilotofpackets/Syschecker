@@ -63,6 +63,9 @@ Hinter einem Proxy: `sudo systemctl edit syschecker-agent` → `Environment=HTTP
 | syschecker-Server | Proxmox-API | 8006/tcp | siehe oben (API-Token, Fingerprint gepinnt) |
 | neue VM (cloud-init) | syschecker-Server | 443/tcp | Firstboot: `install.sh` mit Einmal-Token aus der SMBIOS-Seriennummer, danach Agent bzw. Grundinstallation |
 | neue VM | Paketquellen | 80/443 | `curl`, `qemu-guest-agent`, Pakete aus dem Bauplan |
+| neue Windows-VM | syschecker-Server | 443/tcp | Einrichtung beim ersten Start (`/api/v1/windows/setup` mit Bauplan-Token) |
+| neue Windows-VM | Domain Controller | 53, 88, 135, 389, 445, 464, 49152–65535 | Domänenbeitritt (nur mit Domäne) |
+| neue Windows-VM | winget/Chocolatey-Quellen (cdn.winget.microsoft.com, Hersteller-Downloads, community.chocolatey.org) | 443 | Programme aus dem Bauplan |
 | Proxmox-Host (einmalig) | cloud-images.ubuntu.com usw. | 443 | Cloud-Image für das Template |
 | Proxmox-Nodes (optional) | externes Sicherungsziel | 443 (S3) / 22 (SFTP) / 21 + Passiv-Ports (FTP/FTPS) | Upload der VM-Sicherungen per Hook (VM-Sicherung → Ziel S3/SFTP/FTP); syschecker selbst braucht dorthin **keinen** Zugang |
 | Proxmox-Nodes (einmalig, optional) | Debian-Paketquellen | 80/443 | `apt install rclone` für externe Sicherungsziele |

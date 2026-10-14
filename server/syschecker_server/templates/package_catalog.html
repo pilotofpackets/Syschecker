@@ -51,4 +51,26 @@ Heißt ein Paket auf RPM-Systemen (Rocky, Alma, Fedora, SUSE) anders, den RPM-Na
 </div>
 </div>
 {% endif %}
+
+<div class="panel" id="windows">
+  <h2 style="margin-top:0">Windows-Programme ({{ win_programs|length }})</h2>
+  <p class="muted" style="margin-top:0">Für Windows-Baupläne: werden beim ersten Start der VM per <strong>winget</strong> (Windows 11) oder <strong>Chocolatey</strong> (Windows Server – winget gibt es dort nicht offiziell) installiert. Paket-IDs: <code>winget search NAME</code> bzw. <a href="https://community.chocolatey.org/packages" target="_blank" rel="noopener">community.chocolatey.org</a>.</p>
+  <table>
+    <tr><th>Programm</th><th>Quelle</th><th>Paket-ID</th><th>Kategorie</th><th></th></tr>
+    {% for p in win_programs %}<tr><td>{{ p.label }}</td><td>{{ WIN_MANAGERS[p.manager] }}</td><td class="mono">{{ p.package_id }}</td><td>{{ p.category }}</td>
+      <td>{% if can('admin') %}<form class="inline" method="post" action="/package-catalog/windows/delete"><input type="hidden" name="key" value="{{ p.manager }}:{{ p.package_id }}"><button class="small danger" type="submit">×</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Noch keine Windows-Programme.</td></tr>{% endfor %}
+  </table>
+  {% if can('admin') %}
+  <form method="post" action="/package-catalog/windows" style="margin-top:10px">
+    <div class="fields">
+      <label class="field">Anzeigename<input name="label" placeholder="Mozilla Firefox"></label>
+      <label class="field">Quelle<select name="manager">{% for k, v in WIN_MANAGERS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Paket-ID<input name="package_id" required placeholder="Mozilla.Firefox bzw. firefox"></label>
+      <label class="field">Kategorie<input name="category" placeholder="Allgemein"></label>
+    </div>
+    <button type="submit" style="margin-top:8px">Hinzufügen</button>
+  </form>
+  {% endif %}
+</div>
 {% endblock %}

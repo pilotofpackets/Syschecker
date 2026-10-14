@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 
-from . import pkgcatalog
+from . import pkgcatalog, windows
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -19,7 +19,8 @@ def catalog_page(request: Request, q: str = "", user: str = Depends(require_web_
     return render(request, "package_catalog.html", groups=pkgcatalog.grouped(db), q=q,
                   suggestions=pkgcatalog.suggestions(db, q) if q or not pkgcatalog.names(db) else [],
                   only=(db.get_setting("pkg_catalog_only") or "1") == "1", count=len(pkgcatalog.names(db)),
-                  categories=sorted({e["category"] for e in pkgcatalog.entries(db)} | {"Allgemein"}))
+                  categories=sorted({e["category"] for e in pkgcatalog.entries(db)} | {"Allgemein"}),
+                  win_programs=windows.programs(db), WIN_MANAGERS=windows.MANAGERS)
 
 
 @router.post("/package-catalog")

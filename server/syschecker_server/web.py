@@ -74,8 +74,15 @@ templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, versi
 
 
 def _fix_globals() -> None:
-    from . import fixes, pkgcatalog
-    templates.env.globals.update(fix_for=fixes.for_issue, CHECK_FIX=fixes.CHECK_FIX,
+    from . import fixes, pkgcatalog, windows
+
+    def win_groups(request):
+        return [(cat, [{"name": windows.program_key(p), "label": p["label"],
+                        "description": f"{windows.MANAGERS[p['manager']]}: {p['package_id']}"} for p in items])
+                for cat, items in windows.grouped_programs(request.app.state.db)]
+    templates.env.globals.update(win_groups=win_groups, WIN_EDITIONS=windows.EDITIONS,
+                                 win_cfg=lambda request: windows.masked(windows.config(request.app.state.db)),
+                                 fix_for=fixes.for_issue, CHECK_FIX=fixes.CHECK_FIX,
                                  pkg_groups=lambda request: pkgcatalog.grouped(request.app.state.db),
                                  pkg_unlisted=lambda request, pkgs: pkgcatalog.unlisted(request.app.state.db, pkgs))
 
@@ -108,12 +115,13 @@ def _visible_token(request: Request, token: str | None) -> str:
 
 
 def redirect(url: str, msg: str | None = None, err: str | None = None) -> RedirectResponse:
+    url, hash_, fragment = url.partition("#")           # Meldung vor den Anker, sonst kommt sie nicht an
     sep = "&" if "?" in url else "?"
     if msg:
         url += f"{sep}msg={quote(msg)}"
     elif err:
         url += f"{sep}err={quote(err)}"
-    return RedirectResponse(url, status_code=303)
+    return RedirectResponse(url + hash_ + fragment, status_code=303)
 
 
 # --------------------------------------------------------------------------

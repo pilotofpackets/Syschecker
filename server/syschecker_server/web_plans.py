@@ -83,6 +83,10 @@ def plan_from_form(form) -> dict:
         "root": {"ssh": form.get("root_ssh") or "", "password": form.get("root_password") or None,
                  "ssh_keys": form.get("root_keys") or ""},
         "managed": form.get("managed", "1") != "0" or form.get("method") != "proxmox",
+        "windows": {"edition": form.get("win_edition") or "server", "domain": bool(form.get("win_domain")),
+                    "ou": form.get("win_ou") or "", "local_admins": form.get("win_admins") or "",
+                    "rdp": bool(form.get("win_rdp")),
+                    "programs": form.getlist("win_programs") if hasattr(form, "getlist") else []},
         "proxmox": {"node": form.get("px_node"), "template": form.get("px_template") or 0,
                     "cores": form.get("px_cores") or 2, "memory": form.get("px_memory") or 2048,
                     "disk": form.get("px_disk") or "20G", "bridge": form.get("px_bridge") or "",
@@ -154,12 +158,19 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         old_root = old["plan"].get("root") or {}
         if raw["root"]["ssh"] and not raw["root"]["password"] and form.get("root_password_clear") != "1":
             raw["root"]["password_hash"] = old_root.get("password_hash") or ""
+    if raw["os"] == "windows":
+        raw["profile"] = ""                       # Profile (Pakete, Benutzer …) gelten nur für Linux
     try:
         if raw.get("profile"):
             hostplan.with_profile_defaults(raw, db.get_profile(raw["profile"]))
         plan = hostplan.normalize_plan(raw)
-        from . import pkgcatalog
+        from . import pkgcatalog, windows
         pkgcatalog.check(db, plan["packages"], "Bauplan")
+        if plan["os"] == "windows":
+            windows.resolve_programs(db, plan["windows"]["programs"])
+            if plan["windows"]["domain"] and not windows.domain_ready(windows.config(db)):
+                raise hostplan.PlanError("Domänenbeitritt: zuerst unter Verwaltung → Windows Domäne und "
+                                         "Beitrittskonto (mit Passwort) hinterlegen")
         if plan["profile"] and not db.get_profile(plan["profile"]):
             raise hostplan.PlanError("Profil existiert nicht")
         prof = db.get_profile(plan["profile"]) if plan["profile"] else None
@@ -197,6 +208,9 @@ def _rehydrate(raw: dict) -> dict:
     if isinstance(raw.get("ntp_servers"), str):
         raw["ntp_servers"] = [p for p in re.split(r"[\s,;]+", raw["ntp_servers"]) if p]
     raw["extra_nics"] = [dict(n, net={"ipv4": n.get("ipv4"), "ipv6": n.get("ipv6")}) for n in raw.get("extra_nics") or []]
+    win = raw.get("windows") or {}
+    if isinstance(win.get("local_admins"), str):
+        win["local_admins"] = [a.strip() for a in re.split(r"[\n,;]+", win["local_admins"]) if a.strip()]
     return raw
 
 
