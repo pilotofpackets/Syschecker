@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  syschecker: Antwortdatei für sysprep (Windows Server 2019/2022/2025, Windows 10/11, 64 Bit).
+
+  Verwendung (Anleitung: docs/windows.md):
+    1. Werte mit BITTE-ANPASSEN ändern (Administrator-Passwort, ggf. Sprache/Zeitzone).
+    2. Datei als C:\Windows\System32\Sysprep\unattend.xml speichern.
+    3. In einer Administrator-Eingabeaufforderung:
+         C:\Windows\System32\Sysprep\sysprep.exe /generalize /oobe /shutdown /unattend:C:\Windows\System32\Sysprep\unattend.xml
+    4. Nach dem Herunterfahren die VM in Proxmox in ein Template umwandeln.
+
+  Was die Datei macht:
+    - Ping (ICMPv4/ICMPv6 Echo) in der Windows-Firewall erlauben – sprachunabhängig per netsh,
+      damit syschecker die VM überwachen kann.
+    - QEMU-Guest-Agent auf automatischen Start stellen (falls installiert, virtio-win-guest-tools):
+      dann kennt Proxmox/syschecker die IP der VM.
+    - Erstes Hochfahren ohne Rückfragen (EULA, Konten, Datenschutz), lokales Administrator-Konto.
+  Den Computernamen setzt cloudbase-init aus dem syschecker-Bauplan (falls im Template installiert),
+  sonst vergibt Windows einen zufälligen Namen.
+-->
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <ComputerName>*</ComputerName>
+      <TimeZone>W. Europe Standard Time</TimeZone>
+    </component>
+    <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <RunSynchronous>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>1</Order>
+          <Description>syschecker: Ping (ICMPv4) erlauben</Description>
+          <Path>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>2</Order>
+          <Description>syschecker: Ping (ICMPv6) erlauben</Description>
+          <Path>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv6)" protocol=icmpv6:128,any dir=in action=allow profile=any</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>3</Order>
+          <Description>syschecker: QEMU-Guest-Agent automatisch starten (falls installiert)</Description>
+          <Path>cmd.exe /c sc.exe config QEMU-GA start= auto &amp; exit /b 0</Path>
+        </RunSynchronousCommand>
+      </RunSynchronous>
+    </component>
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <InputLocale>de-DE</InputLocale>
+      <SystemLocale>de-DE</SystemLocale>
+      <UILanguage>de-DE</UILanguage>
+      <UserLocale>de-DE</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <AdministratorPassword>
+          <Value>BITTE-ANPASSEN-sicheres-Passwort</Value>
+          <PlainText>true</PlainText>
+        </AdministratorPassword>
+        <!-- Windows 10/11 (Client): zusätzlich ein lokales Konto anlegen, sonst fragt die Einrichtung nach einem Konto:
+        <LocalAccounts>
+          <LocalAccount wcm:action="add">
+            <Name>admin</Name>
+            <Group>Administrators</Group>
+            <Password><Value>BITTE-ANPASSEN</Value><PlainText>true</PlainText></Password>
+          </LocalAccount>
+        </LocalAccounts>
+        -->
+      </UserAccounts>
+    </component>
+  </settings>
+</unattend>

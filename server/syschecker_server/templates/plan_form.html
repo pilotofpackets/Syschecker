@@ -55,7 +55,8 @@
       Gilt nur für neu erstellte VMs; bestehende VMs in Proxmox umstellen: VM → Hardware → Prozessoren → Typ, danach VM neu starten (nicht nur neu booten im Gast).</p>
     <p class="muted">Windows: Template aus einer mit <code>sysprep</code> vorbereiteten Windows-VM (Konten, Lizenz, Sprache über <code>unattend.xml</code>).
       Mit <a href="https://cloudbase.it/cloudbase-init/" target="_blank" rel="noopener">cloudbase-init</a> im Template übernimmt Windows Name, IP und DNS aus diesem Bauplan; sonst per DHCP.
-      Überwacht wird per Ping (IP aus dem Bauplan, dem QEMU-Guest-Agent oder fest an der VM eingetragen); Snapshots und Backups wie bei allen VMs.</p>
+      Überwacht wird per Ping (IP aus dem Bauplan, dem QEMU-Guest-Agent oder fest an der VM eingetragen); Snapshots und Backups wie bei allen VMs.
+      <a href="/static/windows-unattend.xml" download>unattend.xml-Vorlage</a> (gibt Ping in der Windows-Firewall frei, startet den QEMU-Guest-Agent) · Anleitung: <code>docs/windows.md</code></p>
   </div>
   {% endif %}
 

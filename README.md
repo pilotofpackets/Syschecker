@@ -278,8 +278,10 @@ Prometheus-Scrape-Config:
 
 ## Windows-VMs (Proxmox)
 
+Anleitung für das Template (Treiber, QEMU-Guest-Agent, cloudbase-init, sysprep): **[docs/windows.md](docs/windows.md)**; die fertige Antwortdatei `/static/windows-unattend.xml` gibt Ping in der Firewall frei.
+
 Im Bauplan (Proxmox-VM) **Betriebssystem: Windows** wählen. Geklont wird aus einem Windows-Template (mit `sysprep` vorbereitet; Konten, Lizenz und Sprache über `unattend.xml`). Ist [cloudbase-init](https://cloudbase.it/cloudbase-init/) im Template, übernimmt Windows Name, IP und DNS aus dem Bauplan, sonst DHCP. Windows-VMs laufen ohne Agent:
-- **Ping-Überwachung**: IP fest an der VM eingetragen, sonst vom QEMU-Guest-Agent (Windows-Treiber „virtio-win“) oder aus der Cloud-Init-IP. Antwortet eine VM, die schon einmal geantwortet hat, über 60 s nicht mehr, kommt eine Meldung (und wieder, wenn sie zurück ist). Windows sperrt Ping von Haus aus: Firewall-Regel „Datei- und Druckerfreigabe (Echoanforderung – ICMPv4 eingehend)“ aktivieren.
+- **Ping-Überwachung**: IP fest an der VM eingetragen, sonst vom QEMU-Guest-Agent (Windows-Treiber „virtio-win“) oder aus der Cloud-Init-IP. Antwortet eine VM, die schon einmal geantwortet hat, über 60 s nicht mehr, kommt eine Meldung (und wieder, wenn sie zurück ist). Windows sperrt Ping von Haus aus – die `unattend.xml`-Vorlage gibt ihn beim sysprep frei (sonst: Firewall-Regel „Datei- und Druckerfreigabe (Echoanforderung – ICMPv4 eingehend)“ aktivieren).
 - **Snapshots, Backups, Start/Stopp, Sicherungspläne** wie bei allen Proxmox-VMs. In der VM-Liste sind Windows-VMs gekennzeichnet.
 
 Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.

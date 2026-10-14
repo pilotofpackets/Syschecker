@@ -99,3 +99,14 @@ def test_linux_and_windows_highlighted(app, web, pve):
     pve.vms[100]["config"]["ostype"] = "l26"
     vms.sync_all(db, details=True)
     assert "os-linux" in web.get("/vms").text
+
+
+def test_unattend_template_is_valid_xml(client):
+    import xml.etree.ElementTree as ET
+    r = client.get("/static/windows-unattend.xml")
+    assert r.status_code == 200
+    root = ET.fromstring(r.content)
+    ns = {"u": "urn:schemas-microsoft-com:unattend"}
+    paths = [p.text for p in root.iterfind(".//u:RunSynchronousCommand/u:Path", ns)]
+    assert any("icmpv4:8,any" in p for p in paths) and any("icmpv6:128,any" in p for p in paths)
+    assert {s.get("pass") for s in root.iterfind("u:settings", ns)} == {"specialize", "oobeSystem"}
