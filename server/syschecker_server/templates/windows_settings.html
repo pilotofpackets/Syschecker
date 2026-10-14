@@ -1,14 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Windows<div class="panel">
-  <h2 style="margin-top:0">syschecker-Windows-Agent</h2>
-  <p>VMs aus einem Bauplan „mit Agent“ bekommen ihn automatisch. <strong>Bestehende Windows-Rechner</strong> (Windows 10/11, Server 2016–2025) in einer Administrator-PowerShell aufnehmen – Registrierungs-Token unter <a href="/provisioning">Bereitstellen → PXE &amp; USB-Installation</a> (Einmal-Token) bzw. das globale Token:</p>
-  <pre class="mono" style="white-space:pre-wrap">Invoke-WebRequest {{ server }}/windows/install-agent.ps1 -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
-powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token TOKEN</pre>
-  <p class="muted">Der Agent ist ein PowerShell-Skript, das als geplante Aufgabe „syschecker-agent“ unter SYSTEM läuft (beim Start, Wächter alle 5 Minuten) – kein Dienst, kein offener Port. Er meldet Programme, Windows-Updates, Netzwerkkarten mit Einstellungen, Dienste, Konten, Laufwerke, Defender, Firewall und Domäne und führt nur diese Jobs aus: Inventar melden, Windows-Updates installieren (alle oder nur Sicherheit), Neustart, Programme aus dem Windows-Katalog installieren.
-  Aktualisieren: das Skript ohne <code>-Token</code> erneut ausführen. Entfernen: <code>-Uninstall</code>.
-  Fremde Maschinen bekommen keinen Agent – dort zeigt die VM-Seite nur die Leseinfos des QEMU-Guest-Agents.</p>
-</div>
-{% endblock %}
+{% block title %}Windows{% endblock %}
 {% block content %}
 <h1>Windows</h1>
 <p class="muted">Voreinstellungen für Windows-VMs aus Bauplänen (Proxmox): Domänenbeitritt, lokale Administratoren, Remotedesktop, LAPS.

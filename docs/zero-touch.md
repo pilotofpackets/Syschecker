@@ -54,7 +54,7 @@ Die Maschine bootet über das Netzwerk und holt sich iPXE, iPXE fragt dann den s
    - meldet dem Server „installiert“ (PXE-Schleifenschutz)
 4. Neustart bzw. Ausschalten. Beim ersten Boot registriert sich der Agent.
 
-Die erzeugte Konfiguration lässt sich in der UI unter *Profile → Autoinstall-Vorschau* ansehen.
+Die erzeugte Konfiguration lässt sich in der UI unter *Bereitstellen → Profile* → Profil → „Installer-Vorschau“ ansehen.
 
 ## Hinweise je Distribution
 

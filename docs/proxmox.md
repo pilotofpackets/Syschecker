@@ -19,7 +19,7 @@ Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, VM
 
 ### 2. In syschecker hinterlegen
 
-Menü **Proxmox** (nur Admins). Mehrere **Umgebungen** sind möglich (z. B. „Standort A“, „Standort B“ oder getrennte Cluster) – jede mit eigenem Token, Fingerprint und Standard-Node/-Bridge/-Storage. Im Bauplan wird die Umgebung ausgewählt; Nodes, Templates, Bridges und Storages laden dann aus genau dieser Umgebung. Pro Umgebung: URL (`https://pve.lan:8006`), Token-ID (`root@pam!syschecker`), Secret. Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
+Menü **Verwaltung → Proxmox-Umgebungen** (nur Admins). Mehrere **Umgebungen** sind möglich (z. B. „Standort A“, „Standort B“ oder getrennte Cluster) – jede mit eigenem Token, Fingerprint und Standard-Node/-Bridge/-Storage. Im Bauplan wird die Umgebung ausgewählt; Nodes, Templates, Bridges und Storages laden dann aus genau dieser Umgebung. Pro Umgebung: URL (`https://pve.lan:8006`), Token-ID (`root@pam!syschecker`), Secret. Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
 
 Das Secret wird nie wieder angezeigt; leer lassen = unverändert.
 
@@ -41,17 +41,17 @@ Node, Template, Kerne, RAM, Platte, Bridge, Storage wählen; Netzwerk und Benutz
 
 ### 6. VMs im Blick und steuern
 
-Menü **VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), vorhandene Snapshots und Backups (vzdump/PBS; die Liste wird alle 30 Minuten gelesen – die regelmäßigen Backups macht weiter Proxmox bzw. PBS; syschecker legt nur die Sicherheitsnetz-Snapshots und -Backups aus Abschnitt 7 an). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.
+Menü **Bereitstellen → Proxmox-VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), vorhandene Snapshots und Backups (vzdump/PBS; die Liste wird alle 30 Minuten gelesen – die regelmäßigen Backups macht weiter Proxmox bzw. PBS; syschecker legt nur die Sicherheitsnetz-Snapshots und -Backups aus Abschnitt 7 an). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.
 
 Aktionen: starten, herunterfahren, neu starten, hart ausschalten (Operator); löschen und – bei VMs mit Bauplan – komplett neu aufsetzen (Admin, Name der VM muss eingetippt werden). Templates werden nie gesteuert oder gelöscht.
 
 **Gastsystem (QEMU-Guest-Agent, nur lesend):** Läuft in einer VM der QEMU-Guest-Agent (Linux: `qemu-guest-agent`, Windows: `virtio-win-guest-tools`; in Proxmox unter Optionen eingeschaltet), zeigt die VM-Seite alle 30 Minuten bzw. auf „jetzt lesen“ Betriebssystem, Rechnername, Netzwerkkarten mit MAC und Adressen, Laufwerke mit Belegung, angemeldete Benutzer und Zeitzone. syschecker ruft dafür nur lesende Befehle auf (`network-get-interfaces`, `get-osinfo`, `get-host-name`, `get-fsinfo`, `get-users`, `get-timezone`) – **kein** `exec`, keine Dateizugriffe. Deshalb gilt das auch für **fremde VMs**: es gehört zum Proxmox-Teil. Recht: `VM.Monitor` (PVE 8) bzw. `VM.GuestAgent.Audit` (PVE 9), beide in `PVEVMAdmin`.
 
-Zusätzlich nötige Rechte für das Token: `VM.Audit` (Status), `VM.Snapshot.Rollback` ist **nicht** nötig; für Backups `Datastore.Audit` auf den Backup-Storages; zum Löschen `VM.Allocate`.
+Zusätzlich nötige Rechte für das Token: `VM.Audit` (Status), `VM.Snapshot` für Snapshots, `VM.Snapshot.Rollback` nur zum Zurücksetzen (Abschnitt 7); für Backups `Datastore.Audit` auf den Backup-Storages; zum Löschen `VM.Allocate`.
 
 ### 7. Sicherheitsnetz: Snapshot vor Updates, Backup vor dem Neu-Aufsetzen
 
-Einstellung unter *Proxmox → Sicherheitsnetz* (gilt für alle Umgebungen, Standard: beides an).
+Einstellung unter *Verwaltung → Proxmox-Umgebungen*, Abschnitt „Sicherheitsnetz“ (gilt für alle Umgebungen, Standard: beides an).
 
 **Snapshot vor Updates.** Ist ein Host eine Proxmox-VM (Zuordnung über die MAC) und steht für ihn ein Update-Job an – Updates, Komplett-Upgrade, Pakete installieren/entfernen, Aufräumen; egal ob von Hand, per Zeitplan oder API –, dann:
 
@@ -65,7 +65,7 @@ Aufbewahrung: je VM höchstens *n* automatische Snapshots (Standard 3) und höch
 
 Schlägt der Snapshot fehl (z. B. Storage ohne Snapshot-Fähigkeit wie LVM-thick oder raw auf Verzeichnis-Storage, zu wenig Platz), wird das Update standardmäßig **nicht** ausgeführt: Der Job schlägt mit Begründung fehl, es gibt eine Benachrichtigung „Job fehlgeschlagen“. Alternativ „Update trotzdem ausführen“.
 
-Zurückrollen: an der VM (*Proxmox → VMs → VM → Snapshots*) per „zurücksetzen …“ (Admin, Name der VM bestätigen, optional danach starten) – oder in Proxmox selbst. Dort lassen sich auch eigene Snapshots anlegen (Operator, optional mit Arbeitsspeicher) und löschen (Admin). Recht im Token: `VM.Snapshot.Rollback` (in `PVEVMAdmin` enthalten).
+Zurückrollen: an der VM (*Bereitstellen → Proxmox-VMs → VM → Snapshots*) per „zurücksetzen …“ (Admin, Name der VM bestätigen, optional danach starten) – oder in Proxmox selbst. Dort lassen sich auch eigene Snapshots anlegen (Operator, optional mit Arbeitsspeicher) und löschen (Admin). Recht im Token: `VM.Snapshot.Rollback` (in `PVEVMAdmin` enthalten).
 
 **Backup vor dem Neu-Aufsetzen.** Ein Snapshot würde beim Löschen der VM mit verschwinden. Deshalb sichert syschecker die VM vor „Komplett neu aufsetzen“ (Oberfläche und `POST /api/v1/vms/{id}/rebuild`) einmalig per vzdump (Modus Snapshot, VM läuft weiter) auf den Backup-Storage der Umgebung – Feld „Backup-Storage vor Neu-Aufsetzen“, leer = der erste Storage des Nodes mit Backup-Inhalt (auch PBS). `prune-backups=keep-all` sorgt dafür, dass dabei keine anderen Backups weggeräumt werden. Schlägt das Backup fehl, wird die alte VM **nicht** gelöscht (steht im Protokoll des Bauplans). Abwählbar pro Vorgang (Häkchen bzw. `{"backup": false}`).
 

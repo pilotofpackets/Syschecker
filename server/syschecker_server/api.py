@@ -50,6 +50,14 @@ def validate_job(jtype: str, params: dict[str, Any] | None, db: Database | None 
     return clean
 
 
+def job_fits_host(host: dict | None, jtype: str) -> bool:
+    try:
+        check_job_for_host(host, jtype)
+        return True
+    except ValueError:
+        return False
+
+
 def check_job_for_host(host: dict | None, jtype: str) -> None:
     """Windows-Hosts kennen nur wenige Job-Typen; Windows-Programme gibt es nur auf Windows."""
     from .db import WINDOWS_JOB_TYPES
@@ -585,6 +593,8 @@ def get_host_events(host_id: str, limit: int = 500, db: Database = Depends(get_d
 class HostPatch(BaseModel):
     profile: str | None = None
     tags: str | None = None
+    update_lock: bool | None = None        # Paketänderungen/Updates sperren
+    update_lock_reason: str | None = None
     team: str | None = None         # Name oder ID, "" = keins
     contact: str | None = None
     location: str | None = None
@@ -609,13 +619,19 @@ def patch_host(host_id: str, patch: HostPatch, user: str = Depends(api_role("ope
         value = getattr(patch, field)
         if value is not None:
             db.execute(f"UPDATE hosts SET {field} = ? WHERE id = ?", (value.strip()[:limit], host_id))
+    if patch.update_lock is not None:
+        db.execute("UPDATE hosts SET update_lock = ?, update_lock_reason = ? WHERE id = ?",
+                   (1 if patch.update_lock else 0, (patch.update_lock_reason or "").strip()[:200] or None
+                    if patch.update_lock else None, host_id))
+    db.audit(user, "host.patch", f"{host_id}: " + ", ".join(k for k, v in patch.model_dump().items() if v is not None))
     return {"ok": True}
 
 
-@router.delete("/hosts/{host_id}", tags=["admin"], dependencies=admin_only)
-def delete_host(host_id: str, db: Database = Depends(get_db)):
-    _host_or_404(db, host_id)
+@router.delete("/hosts/{host_id}", tags=["admin"])
+def delete_host(host_id: str, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    host = _host_or_404(db, host_id)
     db.delete_host(host_id)
+    db.audit(user, "host.delete", host["hostname"])
     return {"ok": True}
 
 
@@ -623,6 +639,7 @@ class JobRequest(BaseModel):
     type: str
     params: dict[str, Any] = {}
     immediate: bool = False     # Wartungsfenster ignorieren
+    draft: bool = False         # nur als Entwurf anlegen – läuft erst nach POST /jobs/{id}/run
 
 
 @router.post("/hosts/{host_id}/jobs", tags=["admin"])
@@ -638,7 +655,9 @@ def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("oper
     reason = update_lock_reason(db.get_host(host_id), req.type)
     if reason:
         raise HTTPException(status_code=409, detail=f"Paketänderungen gesperrt: {reason}")
-    return {"job_id": db.create_job(host_id, req.type, params, created_by=user, immediate=req.immediate)}
+    job_id = db.create_job(host_id, req.type, params, created_by=user, immediate=req.immediate, draft=req.draft)
+    db.audit(user, "job.create", f"#{job_id} {req.type} auf {host['hostname']}{' (Entwurf)' if req.draft else ''}")
+    return {"job_id": job_id, "status": "draft" if req.draft else "pending"}
 
 
 class MaintenanceRequest(BaseModel):
@@ -696,9 +715,12 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
         raise HTTPException(status_code=400, detail=str(e))
     from .scheduling import update_lock_reason
     skipped = [h["hostname"] for h in hosts if update_lock_reason(h, req.type)]
-    hosts = [h for h in hosts if not update_lock_reason(h, req.type)]
+    other_os = [h["hostname"] for h in hosts if not job_fits_host(h, req.type)]
+    hosts = [h for h in hosts if not update_lock_reason(h, req.type) and job_fits_host(h, req.type)]
     ids = [db.create_job(h["id"], req.type, params, created_by=user, immediate=req.immediate) for h in hosts]
-    return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts], "skipped_locked": skipped}
+    db.audit(user, "job.bulk", f"{req.type} auf {len(hosts)} Host(s) (API)")
+    return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts], "skipped_locked": skipped,
+            "skipped_other_os": other_os}
 
 
 SECRET_KEYS = ("password_hash", "password", "ubuntu_pro_token")
@@ -735,6 +757,20 @@ def cancel_job(job_id: int, user: str = Depends(api_role("operator")), db: Datab
         require_host(db, user, job["host_id"])
     if not db.cancel_job(job_id):
         raise HTTPException(status_code=409, detail="Job ist nicht mehr ausstehend")
+    db.audit(user, "job.cancel", f"#{job_id}")
+    return {"ok": True}
+
+
+@router.post("/jobs/{job_id}/run", tags=["admin"])
+def run_draft_job(job_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Entwurf (z. B. von einem Fix-Knopf oder mit draft=true angelegt) jetzt ausführen."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    require_host(db, user, job["host_id"])
+    if not db.run_draft(job_id):
+        raise HTTPException(status_code=409, detail="Job ist kein Entwurf (mehr)")
+    db.audit(user, "job.run_draft", f"#{job_id}")
     return {"ok": True}
 
 

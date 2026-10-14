@@ -1,0 +1,370 @@
+"""REST-API für Verwaltungsfunktionen, die bisher nur in der Weboberfläche gingen:
+Paketkatalog, Windows-Programmkatalog, Sicherungsziele und VM-Sicherungspläne, Änderungen, Baupläne.
+
+Rollen wie in der Weboberfläche: Lesen ab viewer, Ausführen ab operator, Einrichten (Kataloge, Ziele, Pläne) admin.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from pydantic import BaseModel
+
+from . import backuptargets, changes, hostplan, pkgcatalog, vmpolicy, windows
+from .api import redact, select_hosts
+from .db import Database
+from .deps import api_role, api_user, get_db
+from .permissions import allowed_hosts
+
+router = APIRouter(prefix="/api/v1")
+viewer = Depends(api_role("viewer"))
+
+
+def _bad(e: Exception):
+    raise HTTPException(status_code=400, detail=str(e))
+
+
+# --------------------------------------------------------------------------
+# Paketkatalog
+# --------------------------------------------------------------------------
+
+@router.get("/package-catalog", tags=["catalog"], dependencies=[viewer])
+def catalog_list(db: Database = Depends(get_db)):
+    """Freigegebene Pakete; `only` = Installationen nur aus dem Katalog (gilt, sobald der Katalog Einträge hat)."""
+    return {"only": (db.get_setting("pkg_catalog_only") or "1") == "1", "enforced": pkgcatalog.enforced(db),
+            "entries": pkgcatalog.entries(db)}
+
+
+class CatalogEntry(BaseModel):
+    label: str = ""
+    category: str = ""
+    rpm_name: str = ""
+    description: str = ""
+
+
+@router.put("/package-catalog/{name}", tags=["catalog"])
+def catalog_put(name: str, entry: CatalogEntry, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    try:
+        clean = pkgcatalog.clean({"name": name, **entry.model_dump()})
+    except ValueError as e:
+        _bad(e)
+    pkgcatalog.save(db, clean)
+    db.audit(user, "pkgcatalog.save", name)
+    return clean
+
+
+@router.delete("/package-catalog/{name}", tags=["catalog"])
+def catalog_delete(name: str, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    pkgcatalog.delete(db, name)
+    db.audit(user, "pkgcatalog.delete", name)
+    return {"ok": True}
+
+
+class CatalogSettings(BaseModel):
+    only: bool
+
+
+@router.post("/package-catalog-settings", tags=["catalog"])
+def catalog_settings(req: CatalogSettings, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    db.set_setting("pkg_catalog_only", "1" if req.only else "0")
+    db.audit(user, "pkgcatalog.only", str(req.only))
+    return {"ok": True, "only": req.only}
+
+
+# --------------------------------------------------------------------------
+# Windows-Programmkatalog
+# --------------------------------------------------------------------------
+
+@router.get("/windows/programs", tags=["catalog"], dependencies=[viewer])
+def win_programs(db: Database = Depends(get_db)):
+    return [dict(p, key=windows.program_key(p)) for p in windows.programs(db)]
+
+
+class WinProgram(BaseModel):
+    manager: str                  # winget | choco
+    package_id: str
+    label: str = ""
+    category: str = ""
+
+
+@router.post("/windows/programs", tags=["catalog"])
+def win_program_save(req: WinProgram, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    try:
+        key = windows.save_program(db, req.model_dump())
+    except windows.WindowsError as e:
+        _bad(e)
+    db.audit(user, "wincatalog.save", key)
+    return {"key": key}
+
+
+@router.delete("/windows/programs/{manager}/{package_id}", tags=["catalog"])
+def win_program_delete(manager: str, package_id: str, user: str = Depends(api_role("admin")),
+                       db: Database = Depends(get_db)):
+    windows.delete_program(db, f"{manager}:{package_id}")
+    db.audit(user, "wincatalog.delete", f"{manager}:{package_id}")
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------
+# Sicherungsziele und VM-Sicherungspläne
+# --------------------------------------------------------------------------
+
+def _target_out(t: dict) -> dict:
+    return {"id": t["id"], "name": t["name"], "type": t["type"], "description": backuptargets.describe(t),
+            "config": backuptargets.masked(t), "used_by": t.get("used_by", [])}
+
+
+@router.get("/vm-backup-targets", tags=["vm-backup"])
+def targets_list(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Sicherungsziele (Zugangsdaten nur als gesetzt/nicht gesetzt)."""
+    return [_target_out(dict(t, used_by=backuptargets.used_by(db, t["id"]))) for t in backuptargets.targets(db)]
+
+
+@router.post("/vm-backup-targets", tags=["vm-backup"])
+def target_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+                  db: Database = Depends(get_db)):
+    """Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"} oder
+    {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …}."""
+    try:
+        data = backuptargets.clean(db, body)
+    except ValueError as e:
+        _bad(e)
+    tid = backuptargets.save(db, data)
+    db.audit(user, "vm_backup_target.save", f"#{tid} {data['name']} ({data['type']})")
+    return _target_out(backuptargets.get(db, tid))
+
+
+@router.put("/vm-backup-targets/{tid}", tags=["vm-backup"])
+def target_update(tid: int, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+                  db: Database = Depends(get_db)):
+    """Leere Geheimnisse behalten ihren bisherigen Wert."""
+    if not backuptargets.get(db, tid):
+        raise HTTPException(status_code=404, detail="Ziel nicht gefunden")
+    try:
+        data = backuptargets.clean(db, body, tid)
+    except ValueError as e:
+        _bad(e)
+    backuptargets.save(db, data, tid)
+    db.audit(user, "vm_backup_target.save", f"#{tid} {data['name']}")
+    return _target_out(backuptargets.get(db, tid))
+
+
+@router.get("/vm-backup-targets/{tid}/setup", tags=["vm-backup"])
+def target_setup(tid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Befehle zum Einrichten des Upload-Hooks auf den Proxmox-Nodes (enthalten Zugangsdaten)."""
+    t = backuptargets.get(db, tid)
+    if not t or t["type"] not in backuptargets.REMOTE:
+        raise HTTPException(status_code=404, detail="Kein externes Ziel")
+    db.audit(user, "vm_backup_target.setup_shown", t["name"])
+    return {"install": backuptargets.install_script(t), "uninstall": backuptargets.uninstall_script(t)}
+
+
+@router.delete("/vm-backup-targets/{tid}", tags=["vm-backup"])
+def target_delete(tid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    t = backuptargets.get(db, tid)
+    if not t:
+        raise HTTPException(status_code=404, detail="Ziel nicht gefunden")
+    try:
+        backuptargets.delete(db, tid)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    db.audit(user, "vm_backup_target.delete", t["name"])
+    return {"ok": True}
+
+
+def _policy_out(db: Database, p: dict) -> dict:
+    return {**{k: p[k] for k in ("id", "name", "enabled", "kind", "target", "target1_id", "keep", "target2_id",
+                                 "keep2", "time", "days", "last_run", "last_result")},
+            "target_text": vmpolicy.describe_target(db, p["target"]),
+            "vm_count": len(vmpolicy.vms_for(db, p["target"]))}
+
+
+@router.get("/vm-policies", tags=["vm-backup"], dependencies=[viewer])
+def policies_list(db: Database = Depends(get_db)):
+    return [_policy_out(db, p) for p in vmpolicy.policies(db)]
+
+
+@router.get("/vm-policies/{pid}/runs", tags=["vm-backup"], dependencies=[viewer])
+def policy_runs(pid: int, limit: int = 100, db: Database = Depends(get_db)):
+    return db.query("SELECT ts, vm, ok, message FROM vm_policy_runs WHERE policy_id = ? ORDER BY id DESC LIMIT ?",
+                    (pid, max(1, min(limit, 1000))))
+
+
+class PolicyRequest(BaseModel):
+    name: str
+    kind: str = "backup"              # backup | snapshot
+    target: str = "all"               # all | cluster:<id> | group:<name> | tag:<tag> | vms:<cid>/<vmid>,…
+    target1_id: int | None = None     # Sicherungsziel (Proxmox-Storage), nur bei backup
+    target2_id: int | None = None     # zweiter Ort (optional)
+    keep: int = 7
+    keep2: int = 7
+    time: str = "01:30"
+    days: list[str] = ["1", "2", "3", "4", "5", "6", "7"]
+    enabled: bool = True
+
+
+def _policy_form(req: PolicyRequest) -> dict:
+    d = req.model_dump()
+    d["enabled"] = "1" if req.enabled else ""
+    return d
+
+
+@router.post("/vm-policies", tags=["vm-backup"])
+def policy_create(req: PolicyRequest, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    try:
+        data = vmpolicy.clean(_policy_form(req), db)
+    except ValueError as e:
+        _bad(e)
+    pid = vmpolicy.save(db, data)
+    db.audit(user, "vm_policy.save", f"#{pid} {data['name']}")
+    return _policy_out(db, db.one("SELECT * FROM vm_policies WHERE id = ?", (pid,)))
+
+
+@router.put("/vm-policies/{pid}", tags=["vm-backup"])
+def policy_update(pid: int, req: PolicyRequest, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    if not db.one("SELECT id FROM vm_policies WHERE id = ?", (pid,)):
+        raise HTTPException(status_code=404, detail="Plan nicht gefunden")
+    try:
+        data = vmpolicy.clean(_policy_form(req), db)
+    except ValueError as e:
+        _bad(e)
+    vmpolicy.save(db, data, pid)
+    db.audit(user, "vm_policy.save", f"#{pid} {data['name']}")
+    return _policy_out(db, db.one("SELECT * FROM vm_policies WHERE id = ?", (pid,)))
+
+
+@router.post("/vm-policies/{pid}/run", tags=["vm-backup"])
+def policy_run(pid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Plan jetzt im Hintergrund ausführen; Ergebnis unter GET /vm-policies/{id}/runs."""
+    p = db.one("SELECT * FROM vm_policies WHERE id = ?", (pid,))
+    if not p:
+        raise HTTPException(status_code=404, detail="Plan nicht gefunden")
+    if not vmpolicy.start(db, p):
+        raise HTTPException(status_code=409, detail="Plan läuft bereits")
+    db.audit(user, "vm_policy.run", p["name"])
+    return {"ok": True, "started": True}
+
+
+@router.delete("/vm-policies/{pid}", tags=["vm-backup"])
+def policy_delete(pid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    db.execute("DELETE FROM vm_policies WHERE id = ?", (pid,))
+    db.audit(user, "vm_policy.delete", str(pid))
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------
+# Änderungen (NTP/Zeitzone, DNS, Benutzer auf mehreren Hosts, mit Protokoll)
+# --------------------------------------------------------------------------
+
+@router.get("/changes", tags=["changes"], dependencies=[viewer])
+def changes_list(limit: int = 200, db: Database = Depends(get_db)):
+    return changes.list_changes(db, max(1, min(limit, 1000)))
+
+
+@router.get("/changes/{cid}", tags=["changes"], dependencies=[viewer])
+def change_get(cid: int, db: Database = Depends(get_db)):
+    c = changes.get(db, cid)
+    if not c:
+        raise HTTPException(status_code=404, detail="Änderung nicht gefunden")
+    return {**c, "report_markdown": changes.report(c)}
+
+
+class ChangeRequest(BaseModel):
+    title: str = ""
+    note: str = ""
+    host_ids: list[str] = []
+    target: str | None = None          # statt host_ids: all | profile | group | outdated … (wie /jobs/bulk)
+    profile: str | None = None         # Profil- bzw. Gruppenname zu target
+    time: dict[str, Any] | None = None  # {"ntp_servers": "0.de.pool.ntp.org", "timezone": "Europe/Berlin"}
+    dns: dict[str, Any] | None = None   # {"dns": "10.0.0.53", "search": "firma.lan"}
+    users: list[dict[str, Any]] | None = None   # wie user_edit/user_remove: {"name", "action": edit|lock|delete, …}
+    save_desired: bool = False         # auch im Soll-Zustand (Bauplan) hinterlegen
+
+
+@router.post("/changes", tags=["changes"])
+def change_create(req: ChangeRequest, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    try:
+        if req.host_ids:
+            hosts = [h for h in (db.get_host(i) for i in req.host_ids) if h]
+        elif req.target:
+            hosts = select_hosts(db, req.target, req.profile)
+        else:
+            raise ValueError("host_ids oder target angeben")
+        hosts = allowed_hosts(db, user, hosts)
+        if not hosts:
+            raise ValueError("Keine (erlaubten) Hosts ausgewählt")
+        form: dict[str, Any] = {"save_desired": req.save_desired}
+        if req.time is not None:
+            form.update(do_time="1", ntp_servers=req.time.get("ntp_servers") or req.time.get("servers") or "",
+                        timezone=req.time.get("timezone") or "")
+        if req.dns is not None:
+            form.update(do_dns="1", dns=req.dns.get("dns") or "", search=req.dns.get("search") or "")
+        if req.users is not None:
+            form["do_users"] = "1"
+        actions = changes.parse_actions(form, req.users or [])
+    except (ValueError, hostplan.PlanError) as e:
+        _bad(e)
+    title = req.title.strip()[:120] or ", ".join(
+        changes.ACTIONS[k] for k in ("time", "dns", "users") if k in actions) + " ändern"
+    cid = changes.start(db, title, req.note.strip()[:2000], actions, hosts, user)
+    db.audit(user, "change.start", f"#{cid} {title}: {len(hosts)} Host(s) (API)")
+    return {"change_id": cid, "hosts": [h["hostname"] for h in hosts]}
+
+
+# --------------------------------------------------------------------------
+# Baupläne (alle Wege: Proxmox, PXE, USB/ISO, bestehender Host)
+# --------------------------------------------------------------------------
+
+def _plan_out(row: dict, role: str) -> dict:
+    out = {k: row.get(k) for k in ("id", "hostname", "method", "status", "host_id", "created_by", "created_at",
+                                   "updated_at")}
+    out["plan"] = row["plan"] if role == "admin" else redact(row["plan"])
+    out["log"] = row.get("log") or ""
+    return out
+
+
+@router.get("/plans", tags=["plans"], dependencies=[viewer])
+def plans_list(db: Database = Depends(get_db), user: dict = Depends(api_user)):
+    return [_plan_out(dict(r, plan=db.get_plan(r["id"])["plan"]), user["role"]) for r in db.list_plans()]
+
+
+@router.get("/plans/{plan_id}", tags=["plans"], dependencies=[viewer])
+def plan_get(plan_id: int, db: Database = Depends(get_db), user: dict = Depends(api_user)):
+    row = db.get_plan(plan_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Bauplan nicht gefunden")
+    return _plan_out(row, user["role"])
+
+
+@router.post("/plans", tags=["plans"])
+def plan_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("operator")),
+                db: Database = Depends(get_db)):
+    """Bauplan anlegen und starten – Aufbau wie im Formular (docs/bauplan.md), z. B.
+    {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}},
+     "proxmox": {"template": 9000, "node": "pve1"}}. Windows: "os": "windows", "windows": {…}."""
+    from .web_plans import _start, prepare_plan
+    try:
+        plan = prepare_plan(db, dict(body))
+    except (hostplan.PlanError, ValueError) as e:
+        _bad(e)
+    host_id = body.get("host_id") if plan["method"] == "agent" else None
+    if host_id and not db.get_host(host_id):
+        raise HTTPException(status_code=400, detail="host_id unbekannt")
+    plan_id = db.save_plan(plan, user, None, host_id=host_id)
+    db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']}, API)")
+    _start(None, db, plan_id, plan, user)
+    row = db.get_plan(plan_id)
+    return {"plan_id": plan_id, "status": row["status"], "enroll_token": row["enroll_token"]
+            if plan["method"] in ("pxe", "iso", "agent") else ""}
+
+
+@router.delete("/plans/{plan_id}", tags=["plans"])
+def plan_delete(plan_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Nur den Bauplan löschen – VM/Maschine bleiben unverändert (VM löschen: DELETE /vms/{id})."""
+    if not db.get_plan(plan_id):
+        raise HTTPException(status_code=404, detail="Bauplan nicht gefunden")
+    db.execute("DELETE FROM host_plans WHERE id = ?", (plan_id,))
+    db.audit(user, "plan.delete", f"{plan_id} (API)")
+    return {"ok": True}
+

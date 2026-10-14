@@ -136,7 +136,7 @@ def _take(db: Database, job: dict, host: dict, vm: dict, cfg: dict) -> None:
                        "WHERE id = ? AND status = 'pending'",
                        (f"failed:{msg}", now(), f"Snapshot vor dem Update fehlgeschlagen – das Update wurde NICHT "
                                                 f"ausgeführt.\n\n{msg}\n\nAbschalten oder „trotzdem ausführen“: "
-                                                f"Proxmox → Sicherheitsnetz.", job["id"]))
+                                                f"Verwaltung → Proxmox-Umgebungen → Sicherheitsnetz.", job["id"]))
         if notifier:
             notifier.emit("job_failed", f"{host.get('hostname')}: Snapshot vor {jtype} fehlgeschlagen",
                           msg + ("" if cfg["on_error"] == "continue" else "\nDas Update wurde nicht ausgeführt."),

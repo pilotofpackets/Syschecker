@@ -136,7 +136,7 @@ Der Agent erkennt `/var/run/docker.sock` bzw. `/run/podman/podman.sock` automati
 
 ## Zeitpläne & Wartungsfenster
 
-Menü **Zeitpläne**:
+Menü **Änderungen → Zeitpläne & Wartungsfenster**:
 
 - **Zeitplan**: legt zu festen Zeiten Jobs an, z. B. *Updates installieren (nur Sicherheit) · Hosts mit Sicherheitsupdates · täglich 03:00* oder *Neustart · Hosts mit ausstehendem Neustart · So 04:30*. Verpasste Termine (Server aus) werden bis zu 6 h nachgeholt.
 - **Wartungsfenster**: Jobarten wie Neustart oder Updates werden nur innerhalb des Fensters an den Agent ausgeliefert (für alle Hosts oder ein Profil). Außerhalb warten sie – auch manuell angelegte, außer „sofort (Wartungsfenster ignorieren)“ ist angehakt. Wartende Jobs zeigen, wann ihr Fenster öffnet.
@@ -154,7 +154,7 @@ Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 
 **Hosts → Gruppen**: Eine Gruppe fasst Hosts nach Regeln zusammen (ein Host gehört dazu, wenn er *eine* Regel erfüllt): Tags, Profile, Software-Kategorien, Pakete bzw. laufende Dienste (`haproxy`, `nginx*`), Hostnamen-Muster (`rp-*`), Betriebssystem oder fest zugewiesene Hosts (auch direkt auf der Host-Seite). „Nur mit Tag“ schränkt zusätzlich ein, einzelne Hosts lassen sich ausschließen. Die Mitglieder werden laufend neu bestimmt.
 
-**Updates in Wellen** (Zeitpläne → „In Wellen ausrollen“ oder *Änderungen → Rollouts*): je Zeile `Gruppe | Wartezeit in h | gleichzeitig`, `*` = alle übrigen Hosts:
+**Updates in Wellen** (Änderungen → Zeitpläne & Wartungsfenster → „In Wellen ausrollen“ oder *Änderungen → Rollouts*): je Zeile `Gruppe | Wartezeit in h | gleichzeitig`, `*` = alle übrigen Hosts:
 
 ```
 Testgruppe     | 0  | alle
@@ -182,7 +182,7 @@ Unter **Bereitstellen → PXE & USB-Installation → Freigabe neuer Hosts einsch
 
 ## Backup
 
-Menü **Backup** (Admin): tägliches Backup (Standard 02:30, 14 Tage Aufbewahrung, die letzten drei bleiben immer), „Jetzt sichern“, Download. Gesichert werden Datenbank und Signaturschlüssel als `.tar.gz` (0600) unter `SYSCHECKER_BACKUP_DIR` (Standard: `backups/` neben der Datenbank, im Docker-Volume `/data/backups`).
+Menü **Verwaltung → Backup** (Admin): tägliches Backup (Standard 02:30, 14 Tage Aufbewahrung, die letzten drei bleiben immer), „Jetzt sichern“, Download. Gesichert werden Datenbank und Signaturschlüssel als `.tar.gz` (0600) unter `SYSCHECKER_BACKUP_DIR` (Standard: `backups/` neben der Datenbank, im Docker-Volume `/data/backups`).
 
 **Kopie an einen zweiten Ort** (gleiche Seite): nach jedem Backup automatisch in ein Verzeichnis (z. B. eingehängtes NFS), per **SFTP** (Schlüssel, Server-Schlüssel gepinnt), auf eine **SMB-Freigabe** oder in einen **S3-Bucket** (MinIO, Ceph, AWS …), mit eigener Aufbewahrungsdauer. Fehler lösen die Benachrichtigung „Backup fehlgeschlagen“ aus. Achtung: Das Backup enthält die Datenbank mit allen Zugangsdaten (Proxmox-Tokens, LDAP-Dienstkonto, …) – Ziel entsprechend schützen.
 
@@ -240,7 +240,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `firewall_enable` | ufw/firewalld einschalten; SSH-Ports und bisher erreichbare Ports bleiben offen | |
 | `root_set` | root-Passwort setzen/sperren, SSH-Anmeldung als root (aus / nur Schlüssel / Passwort) | |
 | `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
-| `win_install` | **Windows:** Programme aus dem Windows-Programmkatalog installieren (winget/Chocolatey); Windows-Hosts führen sonst nur `refresh`, `upgrade` (Windows-Updates, `security_only`) und `reboot` aus | `programs` (`winget:Mozilla.Firefox`, `choco:7zip`) |
+| `win_install` | **Windows-Agent:** Programme aus dem Windows-Programmkatalog installieren, Parameter `programs` (z. B. `winget:Mozilla.Firefox`, `choco:7zip`). Windows-Hosts führen sonst nur `refresh`, `upgrade` (Windows-Updates, optional `security_only`) und `reboot` aus | – |
 | `verify` | Funktionsprüfung: Dienste, Ports, URLs (nur lesend) | |
 | `diagnose` | Status und Log zu einem Thema holen – feste, nur lesende Befehle (z. B. `timedatectl`, `journalctl -u …`) | |
 
@@ -257,6 +257,23 @@ Swagger-Dokumentation unter `/api/docs`. Authentifizierung mit `Authorization: B
 - **Persönliche Tokens** (empfohlen): unter **Mein Konto → API-Tokens** mit Rolle (höchstens die eigene) und Ablaufdatum erzeugen. Admins sehen und widerrufen alle Tokens unter Benutzer.
 - **Globales Token** (Admin-Rechte, unter Provisionierung): für ältere Skripte; unter Benutzer deaktivierbar.
 
+Rollen: **viewer** liest, **operator** löst Jobs/Änderungen/Baupläne aus, **admin** richtet ein (Profile, Kataloge, Sicherungsziele, Pläne, Hosts löschen). Rechte pro Hostgruppe gelten auch für die API. Übersicht (Details und Felder unter `/api/docs`):
+
+| Bereich | Endpunkte |
+|---|---|
+| Hosts | `GET /hosts`, `GET/PATCH/DELETE /hosts/{id}` (`PATCH`: `profile`, `tags`, `team`, `contact`, `location`, `notes`, `update_lock`, `update_lock_reason`), `GET /hosts/{id}/packages`, `GET /hosts/{id}/events`, `POST/DELETE /hosts/{id}/maintenance` |
+| Jobs | `POST /hosts/{id}/jobs` (`type`, `params`, `immediate`, `draft`), `POST /jobs/bulk` (`host_ids` oder `target`: `all`, `security`, `updates`, `reboot`, `profile`, `group`, `agent_outdated` …; Hosts mit anderem Betriebssystem werden ausgelassen), `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, `POST /jobs/{id}/run` (Entwurf ausführen) |
+| Inventar | `GET /packages`, `GET /packages/{name}`, `GET /containers`, `GET /drift`, `GET /groups`, `GET /metrics` (Prometheus) |
+| Profile, Mindestversionen | `GET /profiles`, `GET/PUT/DELETE /profiles/{name}`, `GET/POST /min-versions`, `DELETE /min-versions/{id}` |
+| Kataloge | `GET /package-catalog`, `PUT/DELETE /package-catalog/{name}`, `POST /package-catalog-settings` (`only`), `GET/POST /windows/programs`, `DELETE /windows/programs/{manager}/{id}` |
+| Änderungen | `GET /changes`, `GET /changes/{id}` (mit Protokoll als Markdown), `POST /changes` (`host_ids`/`target`, `time`, `dns`, `users`, `save_desired`, `note`) |
+| Baupläne | `GET /plans`, `GET /plans/{id}`, `POST /plans` (Aufbau wie [docs/bauplan.md](docs/bauplan.md)), `DELETE /plans/{id}` |
+| Proxmox-VMs bestellen | `GET /vm-templates`, `POST /vms`, `GET /vms`, `GET /vms/{id}`, `POST /vms/{id}/actions`, `POST /vms/{id}/rebuild`, `DELETE /vms/{id}` – siehe [docs/api-vms.md](docs/api-vms.md) |
+| VM-Sicherung | `GET/POST /vm-backup-targets`, `PUT/DELETE /vm-backup-targets/{id}`, `GET /vm-backup-targets/{id}/setup`, `GET/POST /vm-policies`, `PUT/DELETE /vm-policies/{id}`, `POST /vm-policies/{id}/run`, `GET /vm-policies/{id}/runs` |
+| Agents | `POST /agent/enroll`, `POST /agent/report`, `GET /agent/jobs`, `POST /agent/jobs/{id}`, `GET /agent/ping` (Agent-Token); `POST /windows/setup`, `POST /windows/setup/log` (Bauplan-Token, Windows-Einrichtung) |
+
+Alle Pfade beginnen mit `/api/v1`. Schreibende Aufrufe landen im Audit-Log.
+
 ```bash
 # Alle Hosts mit Sicherheitsupdates patchen
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -265,6 +282,15 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 # Wo ist welche openssl-Version installiert?
 curl -H "Authorization: Bearer $TOKEN" https://syschecker.example.lan/api/v1/packages/openssl
+
+# NTP und Zeitzone auf allen Hosts des Profils ändern – mit Protokoll unter Änderungen
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"target": "profile", "profile": "ubuntu-24.04", "time": {"ntp_servers": "ntp1.firma.lan", "timezone": "Europe/Berlin"}, "note": "CHG-4711"}' \
+     https://syschecker.example.lan/api/v1/changes
+
+# Paket für Installationen freigeben (Paketkatalog)
+curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"label": "Prozessmonitor", "category": "Werkzeuge"}' https://syschecker.example.lan/api/v1/package-catalog/htop
 ```
 
 Prometheus-Scrape-Config:
@@ -293,7 +319,7 @@ Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.
 
 **Bereitstellen → VM-Sicherung**: Sicherungspläne für Proxmox-VMs – alle, eine Umgebung, eine Hostgruppe, ein Proxmox-Tag (`tag:produktiv`) oder einzelne VMs (`vms:1/100,1/101`), auch fremde VMs ohne Agent. Je Plan Uhrzeit und Wochentage.
 - **Sicherungsziele** werden vorher angelegt und in den Plänen nur noch ausgewählt: Proxmox-Storages (Proxmox Backup Server, NFS, SMB …) oder externe Ziele **S3, SFTP, FTP/FTPS** – optional verschlüsselt. Externe Ziele laufen über ein Hook-Skript auf den Proxmox-Nodes (syschecker zeigt den Befehl zum Einrichten); Details in [docs/proxmox.md](docs/proxmox.md#vm-sicherung-und-sicherungsziele).
-- **Backup (vzdump)** auf ein Ziel (Proxmox-Storage), optional zusätzlich an einen **zweiten Ort** (anderer Proxmox-Storage oder S3/SFTP/FTP). Aufbewahrung je Ziel: die letzten N Sicherungen je VM.
+- **Backup (vzdump)** auf ein Ziel (Proxmox-Storage), optional zusätzlich an einen **zweiten Ort** (anderer Proxmox-Storage oder S3/SFTP/FTP). Aufbewahrung: Proxmox-Storages die letzten N je Plan (`prune-backups keep-last`), externe Ziele die letzten N je VM (im Ziel eingestellt).
 - **Snapshots** rollierend: die letzten N Snapshots des Plans bleiben, eigene Snapshots werden nicht angefasst.
 Jeder Lauf wird je VM protokolliert, Fehler werden gemeldet („Backup fehlgeschlagen“). „jetzt ausführen“ startet einen Plan sofort.
 
@@ -337,13 +363,15 @@ Für `SYSCHECKER_PUBLIC_URL` am besten einen **DNS-Namen** verwenden (z. B. `htt
 | `SYSCHECKER_IP_LOCK_AFTER` / `SYSCHECKER_IP_LOCK_MINUTES` | 10 / 30 | Sperre pro Absender-Adresse nach Fehlversuchen innerhalb einer Stunde, unabhängig vom Benutzernamen (0 = aus) |
 | `SYSCHECKER_OSV_URL` | osv.dev | Quelle der Sicherheitsmeldungen (interner Spiegel: `https://…` oder `file:///…`, gleiche Struktur wie der OSV-Bucket) |
 | `SYSCHECKER_BACKUP_DIR` | `backups/` neben der DB | Ziel der Backups |
+| `SYSCHECKER_BACKUP_PASSPHRASE` | – | Passphrase für verschlüsselte Backups (dann nicht in der Datenbank); auch für `restore` nötig |
 | `SYSCHECKER_AGENT_SIGNING_KEY` | `agent-signing.key` neben der DB | Schlüssel, mit dem der Server Agent-Updates signiert (wird erzeugt) |
 | `SYSCHECKER_AGENT_PUBKEY` | – | öffentlicher Schlüssel eines **offline** verwahrten Signaturschlüssels; dann signiert der Server nicht selbst (siehe `docs/sicherheit.md`) |
 | `SYSCHECKER_PROVISIONING_URL` | – | optionale HTTP-Adresse **nur** für Boot-Dateien/Installer-Konfiguration (PXE) |
 | `SYSCHECKER_SECURE_COOKIES` | wie `REQUIRE_HTTPS` | Cookies nur über HTTPS |
 | `SYSCHECKER_HOST` / `SYSCHECKER_PORT` | `0.0.0.0` / `8000` | Adresse und Port des Servers |
 | `SYSCHECKER_TRUSTED_PROXIES` | `127.0.0.1` | Reverse-Proxys, deren `X-Forwarded-*` gelten (Docker: nur der Caddy-Container). Nie `*`, wenn der Server-Port direkt erreichbar ist |
-| `SYSCHECKER_AGENT_DIR` | `agent/` im Paket | Verzeichnis der ausgelieferten Agent-Datei |
+| `SYSCHECKER_AGENT_DIR` | `agent/` im Paket | Verzeichnis der ausgelieferten Agent-Dateien (Linux und Windows) |
+| `SYSCHECKER_AGENT_CONFIG` | `/etc/syschecker/agent.conf` | **auf dem Linux-Host:** anderer Pfad der Agent-Konfiguration |
 
 Agent-Konfiguration: `/etc/syschecker/agent.conf` (siehe `agent/agent.conf.example`).
 

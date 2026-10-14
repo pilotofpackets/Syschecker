@@ -158,27 +158,8 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         old_root = old["plan"].get("root") or {}
         if raw["root"]["ssh"] and not raw["root"]["password"] and form.get("root_password_clear") != "1":
             raw["root"]["password_hash"] = old_root.get("password_hash") or ""
-    if raw["os"] == "windows":
-        raw["profile"] = ""                       # Profile (Pakete, Benutzer …) gelten nur für Linux
     try:
-        if raw.get("profile"):
-            hostplan.with_profile_defaults(raw, db.get_profile(raw["profile"]))
-        plan = hostplan.normalize_plan(raw)
-        from . import pkgcatalog, windows
-        pkgcatalog.check(db, plan["packages"], "Bauplan")
-        if plan["os"] == "windows":
-            windows.resolve_programs(db, plan["windows"]["programs"])
-            if plan["windows"]["domain"] and not windows.domain_ready(windows.config(db)):
-                raise hostplan.PlanError("Domänenbeitritt: zuerst unter Verwaltung → Windows Domäne und "
-                                         "Beitrittskonto (mit Passwort) hinterlegen")
-        if plan["profile"] and not db.get_profile(plan["profile"]):
-            raise hostplan.PlanError("Profil existiert nicht")
-        prof = db.get_profile(plan["profile"]) if plan["profile"] else None
-        if prof and plan["method"] in ("pxe", "iso") and installers.installer(prof) == "cloud-init":
-            raise hostplan.PlanError(f"{prof.get('os_id')}: Installation per PXE/USB wird nicht unterstützt – "
-                                     "Proxmox-VM (Cloud-Image) oder bestehende Maschine wählen")
-        if plan["method"] == "proxmox" and not proxmox.configured(proxmox.load_config(db, plan["proxmox"]["cluster"])):
-            raise hostplan.PlanError("Proxmox ist noch nicht eingerichtet (Verwaltung → Proxmox-Umgebungen)")
+        plan = prepare_plan(db, raw)
     except (hostplan.PlanError, ValueError) as e:
         return render(request, "plan_form.html", plan=_rehydrate(raw), plan_id=plan_id,
                       host=db.get_host(host_id) if host_id else None, profiles=db.list_profiles(),
@@ -196,6 +177,32 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
     if old:
         return redirect(f"/plans/{plan_id}", msg="Bauplan gespeichert")
     return _start(request, db, plan_id, plan, user)
+
+
+def prepare_plan(db: Database, raw: dict) -> dict:
+    """Bauplan prüfen (Formular und API): Profil-Vorgaben, Katalog, Windows-Regeln, Proxmox eingerichtet.
+    Wirft hostplan.PlanError oder ValueError mit verständlicher Meldung."""
+    if raw.get("os") == "windows":
+        raw["profile"] = ""                       # Profile (Pakete, Benutzer …) gelten nur für Linux
+    if raw.get("profile"):
+        hostplan.with_profile_defaults(raw, db.get_profile(raw["profile"]))
+    plan = hostplan.normalize_plan(raw)
+    from . import pkgcatalog, windows
+    pkgcatalog.check(db, plan["packages"], "Bauplan")
+    if plan["os"] == "windows":
+        windows.resolve_programs(db, plan["windows"]["programs"])
+        if plan["windows"]["domain"] and not windows.domain_ready(windows.config(db)):
+            raise hostplan.PlanError("Domänenbeitritt: zuerst unter Verwaltung → Windows Domäne und "
+                                     "Beitrittskonto (mit Passwort) hinterlegen")
+    if plan["profile"] and not db.get_profile(plan["profile"]):
+        raise hostplan.PlanError("Profil existiert nicht")
+    prof = db.get_profile(plan["profile"]) if plan["profile"] else None
+    if prof and plan["method"] in ("pxe", "iso") and installers.installer(prof) == "cloud-init":
+        raise hostplan.PlanError(f"{prof.get('os_id')}: Installation per PXE/USB wird nicht unterstützt – "
+                                 "Proxmox-VM (Cloud-Image) oder bestehende Maschine wählen")
+    if plan["method"] == "proxmox" and not proxmox.configured(proxmox.load_config(db, plan["proxmox"]["cluster"])):
+        raise hostplan.PlanError("Proxmox ist noch nicht eingerichtet (Verwaltung → Proxmox-Umgebungen)")
+    return plan
 
 
 def _rehydrate(raw: dict) -> dict:
@@ -310,7 +317,7 @@ def plan_reinstall(plan_id: int, user: str = Depends(web_role("operator")), db: 
     if not row or row["plan"]["method"] == "agent":
         raise HTTPException(status_code=404)
     if row["plan"]["method"] == "proxmox":
-        return plan_rebuild(plan_id, user, db)
+        return plan_rebuild(plan_id, confirm_name="", backup="", user=user, db=db)
     reset_for_reinstall(db, row)
     msg = "Neues Einmal-Token erzeugt"
     if row["plan"]["method"] == "pxe":

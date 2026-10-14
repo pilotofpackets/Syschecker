@@ -58,7 +58,7 @@ SYSCHECKER_SECURE_COOKIES=true
 
 ### 4. Danach einmalig
 
-- **Proxmox:** Das Firstboot-Snippet enthält die CA. Nach dem Setzen von `SYSCHECKER_CA_FILE` das Snippet (*Proxmox → Schritt 2*) **neu auf jeden Node kopieren**.
+- **Proxmox:** Das Firstboot-Snippet enthält die CA. Nach dem Setzen von `SYSCHECKER_CA_FILE` das Snippet (*Verwaltung → Proxmox-Umgebungen*, Abschnitt „2 · Firstboot-Snippet“) **neu auf jeden Node kopieren**.
 - **Proxmox mit Zertifikat aus eurer CA:** Umgebung auf „gegen CA prüfen“ stellen; das CA-Feld darf leer bleiben (dann gilt `SYSCHECKER_CA_FILE`). Kein Fingerprint-Pinning nötig, das Zertifikat darf also erneuert werden.
 - **Bestehende Maschinen:** Liegt die CA schon im System-Zertifikatsspeicher (per Ansible, GPO o. Ä. verteilt), funktioniert der Einzeiler direkt. Sonst:
 

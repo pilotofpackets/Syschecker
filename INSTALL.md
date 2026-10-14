@@ -157,10 +157,10 @@ Dann siehst du alle VMs deines Test-Proxmox in syschecker – auch solche ohne A
 
 **In syschecker:**
 
-1. Menü **Proxmox → Umgebungen**.
+1. Menü **Verwaltung → Proxmox-Umgebungen**.
 2. Name (z. B. „Test“), **URL** `https://<proxmox-ip>:8006`, **Token-ID** und **Secret** eintragen.
 3. **„Fingerprint übernehmen“** klicken (Proxmox hat ein selbst ausgestelltes Zertifikat; damit merkt sich syschecker genau dieses), dann **„Speichern & testen“**.
-4. Nach etwa einer Minute stehen unter **Proxmox → VMs** alle VMs.
+4. Nach etwa einer Minute stehen unter **Bereitstellen → Proxmox-VMs** alle VMs.
 
 > **Wichtig, bevor du mit syschecker neue VMs anlegst:** Proxmox braucht vorher einmalig das **Firstboot-Snippet** und ein **Cloud-Image-Template** – siehe [A8b](#a8b-neue-vms-von-syschecker-anlegen-lassen-optional). Ohne Snippet startet die neue VM zwar, bekommt aber **keinen Agent**.
 
@@ -168,7 +168,7 @@ Dann siehst du alle VMs deines Test-Proxmox in syschecker – auch solche ohne A
 
 Damit eine neu angelegte VM **ihren Agent selbst installiert**, braucht Proxmox einmalig zwei Dinge. Fehlt eins davon, startet die VM zwar, meldet sich aber nie bei syschecker. Seit dieser Version prüft syschecker das vor dem Anlegen und sagt im Protokoll, was fehlt.
 
-Alles in syschecker unter **Proxmox → Umgebungen** – dort stehen die Befehle fertig zum Kopieren. Ausführen in der **Shell des Proxmox-Servers**: in Proxmox links den Node (z. B. `pve`) anklicken → **Shell**.
+Alles in syschecker unter **Verwaltung → Proxmox-Umgebungen** – dort stehen die Befehle fertig zum Kopieren. Ausführen in der **Shell des Proxmox-Servers**: in Proxmox links den Node (z. B. `pve`) anklicken → **Shell**.
 
 1. **Snippets erlauben** (einmalig, **nicht vergessen**): in Proxmox **Datacenter → Storage → local → Edit** → bei **Content** zusätzlich **Snippets** auswählen → OK. Ohne diesen Haken ignoriert Proxmox die Snippet-Datei – auch wenn sie im Ordner liegt.
 2. **Firstboot-Snippet ablegen** (Abschnitt „2 · Firstboot-Snippet“): den ganzen grauen Kasten kopieren und in der Proxmox-Shell einfügen. Das ist ein kleines Skript, das beim ersten Start jeder neuen VM den Agent installiert.
@@ -277,7 +277,7 @@ sudo docker compose -f deploy/docker-compose.yml exec syschecker syschecker-serv
 
 | Du hast … | Dann … | Anleitung |
 |---|---|---|
-| Proxmox-VMs | API-Token unter **Proxmox → Umgebungen** hinterlegen, Template + Snippet einmalig anlegen, danach „Neuer Host → Proxmox-VM“ | [docs/proxmox.md](docs/proxmox.md) |
+| Proxmox-VMs | API-Token unter **Verwaltung → Proxmox-Umgebungen** hinterlegen, Template + Snippet einmalig anlegen, danach „Neuer Host → Proxmox-VM“ | [docs/proxmox.md](docs/proxmox.md) |
 | einzelne physische Rechner | Zero-Touch-USB-Stick bauen | unten |
 | viele physische Rechner im LAN | PXE-Netzwerkboot | [docs/pxe.md](docs/pxe.md) |
 

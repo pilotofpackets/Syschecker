@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety, vmbackup,
+from . import (__version__, api, api_manage, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety, vmbackup,
                vmpolicy,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
@@ -190,6 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(api.router)
     app.include_router(api_vms.router)
+    app.include_router(api_manage.router)
     app.include_router(provisioning.router)
     app.include_router(web.router)
     app.include_router(web_inventory.router)

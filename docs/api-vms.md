@@ -4,8 +4,8 @@ Für Bestellportale und andere Systeme: VMs nach Vorlage bestellen, Status abfra
 
 ## Vorbereitung
 
-1. **Proxmox-Umgebung** einrichten (Menü *Proxmox → Umgebungen*, siehe [proxmox.md](proxmox.md)).
-2. **VM-Vorlagen** anlegen (Menü *Proxmox → VM-Vorlagen*, Admin): Kennung, Umgebung, Node, Template, Standardgröße, Obergrenzen, **erlaubte VLANs** (leer = nur ohne VLAN, `*` = alle, z. B. `30,40-49`), Profil und ob mit/ohne Agent erlaubt ist.
+1. **Proxmox-Umgebung** einrichten (Menü *Verwaltung → Proxmox-Umgebungen*, siehe [proxmox.md](proxmox.md)).
+2. **VM-Vorlagen** anlegen (Menü *Bereitstellen → VM-Vorlagen*, Admin): Kennung, Umgebung, Node, Template, Standardgröße, Obergrenzen, **erlaubte VLANs** (leer = nur ohne VLAN, `*` = alle, z. B. `30,40-49`), Profil und ob mit/ohne Agent erlaubt ist.
 3. **Technischen Benutzer** für das Bestellportal anlegen (Rolle *Operator*), damit anmelden und unter *Mein Konto → API-Tokens* ein Token mit Rolle *Operator* erzeugen. Das Portal schickt es als `Authorization: Bearer sc_…`.
 
 ## Mit oder ohne Agent
@@ -58,16 +58,19 @@ Fehler: `404` Vorlage unbekannt, `409` Hostname vergeben, Proxmox nicht eingeric
 {
   "id": 17, "hostname": "kunde01", "reference": "BEST-4711", "template": "ubuntu-klein", "managed": false,
   "status": "fertig", "state": "ready",
+  "created_by": "portal", "created_at": 1760000000, "updated_at": 1760000400,
   "network": {"vlan": 30, "ipv4": {"mode": "static", "address": "10.0.30.10/24", "gateway": "10.0.30.1"}, "mac": "02:5e:…"},
   "size": {"cores": 2, "memory": 4096, "disk": "40G"},
   "proxmox": {"cluster": "Standort A", "node": "pve1", "vmid": 123, "status": "running", "cpu_percent": 3.1,
               "mem": 812000000, "maxmem": 4294967296, "maxdisk": 42949672960, "uptime": 5400,
-              "snapshots": 0, "last_backup": null},
+              "snapshots": 0, "last_backup": null, "synced_at": 1760000390},
   "host": null,
   "log": ["10:02:11 Klone Template 9000 auf pve1 als VM 123 (kunde01)", "…"]
 }
 ```
 
 `state`: `planned` → `creating` → `booting` (VM läuft, Agent bzw. Grundinstallation steht aus) → `ready`; außerdem `failed` und `deleted`. Am einfachsten pollt das Portal `GET /vms/{id}` alle 10–30 Sekunden, bis `ready` oder `failed`.
+
+Fehler bei `GET /vms/{id}`, Aktionen, Neu-Aufsetzen und Löschen: `404` unbekannt, `410` VM existiert in Proxmox nicht mehr (Löschen räumt dann nur noch den Eintrag auf), `502` Proxmox nicht erreichbar bzw. Aufgabe fehlgeschlagen.
 
 Bei `"managed": true` enthält `host` die Agent-Sicht (`online`, `last_seen`, `ips`, `agent_version`) – alle weiteren Host-Funktionen (Updates, Jobs …) laufen über die normale API mit `host.id`.

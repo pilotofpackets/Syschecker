@@ -154,7 +154,7 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
         notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {bad} VM(s) fehlgeschlagen",
-                      "Details: Proxmox → VM-Sicherung")
+                      "Details: Bereitstellen → VM-Sicherung")
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
     return ok, bad
 

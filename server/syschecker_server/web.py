@@ -364,14 +364,17 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
         hosts = allowed_hosts(db, user, hosts)
     except ValueError as e:
         return redirect("/", err=str(e))
+    from .api import job_fits_host
     from .scheduling import update_lock_reason
     locked = [h for h in hosts if update_lock_reason(h, type)]
-    hosts = [h for h in hosts if not update_lock_reason(h, type)]
+    other_os = [h for h in hosts if not job_fits_host(h, type)]
+    hosts = [h for h in hosts if not update_lock_reason(h, type) and job_fits_host(h, type)]
     for h in hosts:
         db.create_job(h["id"], type, params, created_by=user, immediate=bool(immediate))
     db.audit(user, "job.bulk", f"{type} auf {len(hosts)} Host(s), Auswahl {target}")
     return redirect("/jobs", msg=f"{len(hosts)} Job(s) angelegt: {JOB_TYPES[type]}"
-                    + (f" – {len(locked)} gesperrte(r) Host(s) ausgelassen" if locked else ""))
+                    + (f" – {len(locked)} gesperrte(r) Host(s) ausgelassen" if locked else "")
+                    + (f" – {len(other_os)} Host(s) mit anderem Betriebssystem ausgelassen" if other_os else ""))
 
 
 # --------------------------------------------------------------------------

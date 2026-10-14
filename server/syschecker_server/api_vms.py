@@ -43,7 +43,7 @@ class VmOrder(BaseModel):
 
 
 class VmRebuild(BaseModel):
-    backup: bool | None = Field(None, description="vorher per vzdump sichern; Standard aus Proxmox → Sicherheitsnetz")
+    backup: bool | None = Field(None, description="vorher per vzdump sichern; Standard aus Verwaltung → Proxmox-Umgebungen → Sicherheitsnetz")
 
 
 class VmAction(BaseModel):

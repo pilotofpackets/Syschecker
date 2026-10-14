@@ -1,6 +1,6 @@
 # Sicherheitsanalyse
 
-Stand: Version 0.8 (Agent 0.8.0), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
+Stand: Version 0.9 (Agent 0.9.0, Windows-Agent 0.9.0-win), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
 
 **Kurzfassung:**
 - Der **Agent läuft als root** und baut nur **ausgehende** Verbindungen auf.
@@ -215,6 +215,16 @@ Die Tools zum Vorbereiten (`prepare-netboot.sh`, `build-ipxe.sh`) laden von rele
 
 Für Proxmox-VMs mit `managed: false` installiert syschecker **keinen** Agent. Die VM lädt beim ersten Start mit ihrem Einmal-Token ein Skript (Hostname, Pakete aus den eigenen Quellen, Benutzer mit SSH-Keys/Passwort-Hash/sudo), schickt die letzten Zeilen des Protokolls zurück (`/var/log/syschecker-grundinstallation.log`) und hat danach keine Verbindung mehr; das Token verfällt dabei. syschecker sieht und steuert die Maschine anschließend nur noch über die Proxmox-API.
 
+### Windows (Einrichtung und Windows-Agent)
+
+- **Einrichtung beim ersten Start**: Das Bootstrap im Template liest das Bauplan-Token aus der SMBIOS-Seriennummer und holt per HTTPS (`POST /api/v1/windows/setup`) ein Skript nur für diese VM. Es enthält – falls Domänenbeitritt gewählt – das **Passwort des Beitrittskontos**. Deshalb: eigenes Konto, das nur Computerobjekte in der Ziel-OU anlegen darf (kein Domänen-Admin). Das Skript wird nur im Speicher ausgeführt; die Antwortdatei mit dem Administrator-Passwort löscht `SetupComplete.cmd` bzw. die Einrichtung. Ohne Agent verfällt das Token nach der Einrichtung, mit Agent bei dessen Registrierung. Solange das Token gilt, kann jeder, der es kennt (z. B. Proxmox-Admins über die VM-Konfiguration), das Skript abrufen.
+- **Windows-Agent**: PowerShell-Skript als geplante Aufgabe unter **SYSTEM** (entspricht root), kein offener Port. Das Host-Token liegt mit **DPAPI (LocalMachine)** verschlüsselt in `C:\ProgramData\syschecker\agent.json`, das Verzeichnis ist nur für SYSTEM und Administratoren zugänglich. Er führt **nur** `refresh`, `upgrade` (Windows Update), `reboot` und `win_install` (Programme aus dem Windows-Katalog, winget/Chocolatey) aus; jeder andere Job wird abgelehnt. Ein automatisches, signiertes Selbstupdate wie beim Linux-Agent gibt es (noch) nicht – Updates nur per `install-agent.ps1`.
+- **Fremde Windows-VMs** bekommen keinen Agent; syschecker liest dort nur über Proxmox die Infos des QEMU-Guest-Agents (ohne `exec`).
+
+### Externe Sicherungsziele (S3, SFTP, FTP)
+
+Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung – auf jedem Proxmox-Node unter `/etc/syschecker/` (nur root lesbar). Der Befehl zum Einrichten enthält sie im Klartext und ist nur für Admins sichtbar (Aufruf steht im Audit-Log). Für S3 einen Schlüssel nur mit Rechten auf den Ziel-Bucket/-Präfix anlegen; mit Passphrase werden die Sicherungen vor dem Upload verschlüsselt.
+
 ## 4. Geheimnisse und wo sie liegen
 
 | Geheimnis | Ort | Schutz |
@@ -232,6 +242,9 @@ Für Proxmox-VMs mit `managed: false` installiert syschecker **keinen** Agent. D
 | Splunk-HEC-Token, SIEM-Header | Server-DB im Klartext, in der UI nie angezeigt | Token nur mit Schreibrecht auf den Ziel-Index; Audit-Log zusätzlich extern ablegen (Syslog/SIEM), damit es auch bei kompromittiertem Server erhalten bleibt |
 | Passwort-Hashes in Bauplänen | Server-DB, ausgeliefert an den Agent (`user_ensure`) bzw. Proxmox (`cipassword`) | SHA-512-crypt; Benutzer ohne Passwort (nur SSH-Key) bevorzugen |
 | Session-Secret | Server-DB | signiert die Login-Cookies |
+| Domänen-Beitrittskonto (Windows) | Server-DB im Klartext, in der UI nie angezeigt; einmalig per HTTPS an neue Windows-VMs | Konto nur mit Recht „Computerobjekte erstellen“ in der Ziel-OU |
+| Zugangsdaten externer Sicherungsziele (S3-Secret, SFTP-Schlüssel, FTP-Passwort, Passphrase) | Server-DB und `/etc/syschecker/` auf den Proxmox-Nodes (0600) | Rechte am Ziel auf Schreiben/Löschen im eigenen Bereich beschränken |
+| Windows-Agent-Token | Windows: `agent.json`, DPAPI-verschlüsselt · Server: nur **SHA-256-Hash** | Host im UI löschen = Token ungültig |
 
 **Die Datenbank (`/data/syschecker.db`) ist das wertvollste Ziel** – und damit auch jedes Backup (`/data/backups/*.tar.gz`, enthält zusätzlich den Signaturschlüssel). Backups sind 0600; wer sie woanders ablegt, muss sie dort genauso schützen. Neben den Geheimnissen enthält sie eine vollständige Landkarte deiner Infrastruktur: Konten, offene Ports, Versionen mit bekannten Lücken.
 
