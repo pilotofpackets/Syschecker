@@ -16,16 +16,7 @@ router = APIRouter(include_in_schema=False)
 
 @router.get("/teams", response_class=HTMLResponse)
 def teams_page(request: Request, edit: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
-    tlist = teams.list_teams(db)
-    tmap = teams.team_map(db)
-    hosts = {h["id"]: h for h in db.list_hosts()}
-    members: dict[int, list] = {}
-    for hid, t in tmap.items():
-        if hid in hosts:
-            members.setdefault(t["id"], []).append(dict(hosts[hid], via=t["via"]))
-    for t in tlist:
-        t["members"] = sorted(members.get(t["id"], []), key=lambda h: h["hostname"].lower())
-    without = sorted((h for h in hosts.values() if h["id"] not in tmap), key=lambda h: h["hostname"].lower())
+    tlist, without = teams.overview(db)
     team = teams.get_team(db, edit) if edit and edit != "new" else None
     return render(request, "teams.html", teams_=tlist, editing=bool(edit), team=team, without=without,
                   group_teams=[g for g in groups.list_groups(db) if g.get("team_id")])
@@ -64,8 +55,7 @@ def host_owner(host_id: str, team: str = Form(""), contact: str = Form(""), loca
     t = teams.get_team(db, team) if team else None
     if team and not t:
         return redirect(f"/hosts/{host_id}", err="Team gibt es nicht")
-    db.execute("UPDATE hosts SET team_id = ?, contact = ?, location = ?, notes = ? WHERE id = ?",
-               (t["id"] if t else None, contact.strip()[:200], location.strip()[:200], notes.strip()[:2000], host_id))
+    teams.set_host_owner(db, host_id, t, contact, location, notes)
     db.audit(user, "host.owner", f"{host['hostname']}: Team {t['name'] if t else '–'}, {location.strip()[:100]}")
     return redirect(f"/hosts/{host_id}", msg="Gespeichert")
 
@@ -76,6 +66,6 @@ def group_team(gid: int, team: str = Form(""), user: str = Depends(web_role("adm
     if not g:
         raise HTTPException(status_code=404)
     t = teams.get_team(db, team) if team else None
-    db.execute("UPDATE host_groups SET team_id = ? WHERE id = ?", (t["id"] if t else None, gid))
+    teams.set_group_team(db, gid, t)
     db.audit(user, "group.team", f"{g['name']}: {t['name'] if t else '–'}")
     return redirect("/groups", msg=f"Gruppe „{g['name']}“: Team {t['name'] if t else 'entfernt'}")

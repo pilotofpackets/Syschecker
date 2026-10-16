@@ -12,6 +12,7 @@ from markupsafe import Markup
 from . import hostplan, installers, proxmox, safety, vms
 from .db import Database, has_role, normalize_mac
 from .deps import current_user, get_db, require_web_user, web_role
+from .hostactions import ActionError
 from .provisioning import base_url, prov_url
 
 from .web import _visible_token, redirect, render, templates
@@ -266,38 +267,52 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
                   safety=safety.config(db))
 
 
-@router.post("/plans/{plan_id}/rebuild")
-def plan_rebuild(plan_id: int, confirm_name: str = Form(""), backup: str = Form(""),
-                 user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+def rebuild_plan(db: Database, plan_id: int, confirm_name: str, backup: bool, user: str) -> str:
+    """Proxmox-Bauplan neu aufsetzen (Web und API). -> Meldung; wirft hostactions.ActionError."""
     row = db.get_plan(plan_id)
     if not row or row["plan"]["method"] != "proxmox":
-        raise HTTPException(status_code=404)
+        raise ActionError("Bauplan nicht gefunden oder keine Proxmox-VM", 404)
     if row["status"] in ("wird erstellt",) or proxmox.is_building(db, plan_id):
-        return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
+        raise ActionError("VM wird gerade erstellt", 409)
     old_vm = None
     stuck = row["status"] == "installiert" and not row.get("host_id")    # VM läuft, Agent kam nie
     if stuck and confirm_name.strip() != row["plan"]["hostname"]:
-        return redirect(f"/plans/{plan_id}",
-                        err="Zum Löschen und Neu-Erstellen den Namen der VM exakt eingeben – die Daten auf der VM gehen verloren")
+        raise ActionError("Zum Löschen und Neu-Erstellen den Namen der VM exakt eingeben – die Daten auf der VM "
+                          "gehen verloren")
     if row["status"] in ("fehlgeschlagen", "geplant") or stuck:
         try:
             old_vm = vms.plan_vm(db, row["plan"])
         except proxmox.ProxmoxError as e:
-            return redirect(f"/plans/{plan_id}", err=f"Proxmox nicht erreichbar: {e}")
+            raise ActionError(f"Proxmox nicht erreichbar: {e}", 502)
     if old_vm:
         # halb erstellte VM eines fehlgeschlagenen Versuchs zuerst löschen, sonst bleibt sie verwaist liegen
         with_backup = stuck and bool(backup)
         if not vms.rebuild(db, old_vm, plan_id, row.get("host_id"), user, backup=with_backup):
-            return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
+            raise ActionError("VM wird gerade erstellt", 409)
         db.audit(user, "vm.rebuild", f"Bauplan #{plan_id}: VM {old_vm['vmid']}{' mit Backup' if with_backup else ''}")
-        return redirect(f"/plans/{plan_id}", msg=f"Alte VM {old_vm['vmid']} wird {'gesichert, ' if with_backup else ''}"
-                                                 "gelöscht und neu erstellt …")
+        return f"Alte VM {old_vm['vmid']} wird {'gesichert, ' if with_backup else ''}gelöscht und neu erstellt …"
     if not row["enroll_token"] or row["host_id"]:
         reset_for_reinstall(db, row)
     db.plan_log(plan_id, f"Neuer Versuch durch {user}", "geplant")
     if not proxmox.build_vm_async(db, plan_id):
-        return redirect(f"/plans/{plan_id}", err="VM wird gerade erstellt")
-    return redirect(f"/plans/{plan_id}", msg="VM wird erstellt …")
+        raise ActionError("VM wird gerade erstellt", 409)
+    return "VM wird erstellt …"
+
+
+@router.post("/plans/{plan_id}/rebuild")
+def plan_rebuild(plan_id: int, confirm_name: str = Form(""), backup: str = Form(""),
+                 user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    return _plan_redirect(plan_id, lambda: rebuild_plan(db, plan_id, confirm_name, bool(backup), user))
+
+
+def _plan_redirect(plan_id: int, action):
+    try:
+        msg = action()
+    except ActionError as e:
+        if e.status == 404:
+            raise HTTPException(status_code=404)
+        return redirect(f"/plans/{plan_id}", err=str(e))
+    return redirect(f"/plans/{plan_id}", msg=msg)
 
 
 def reset_for_reinstall(db: Database, row: dict) -> None:
@@ -310,14 +325,14 @@ def reset_for_reinstall(db: Database, row: dict) -> None:
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), row["id"]))
 
 
-@router.post("/plans/{plan_id}/reinstall")
-def plan_reinstall(plan_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    """Bauplan erneut verwenden: neues Einmal-Token, Host-Verknüpfung lösen, bei PXE Neuinstallation vormerken."""
+def reinstall_plan(db: Database, plan_id: int, user: str) -> str:
+    """Bauplan erneut verwenden: neues Einmal-Token, Host-Verknüpfung lösen, bei PXE Neuinstallation vormerken.
+    -> Meldung; wirft hostactions.ActionError."""
     row = db.get_plan(plan_id)
     if not row or row["plan"]["method"] == "agent":
-        raise HTTPException(status_code=404)
+        raise ActionError("Bauplan nicht gefunden oder bestehender Host", 404)
     if row["plan"]["method"] == "proxmox":
-        return plan_rebuild(plan_id, confirm_name="", backup="", user=user, db=db)
+        return rebuild_plan(db, plan_id, "", False, user)
     reset_for_reinstall(db, row)
     msg = "Neues Einmal-Token erzeugt"
     if row["plan"]["method"] == "pxe":
@@ -328,7 +343,12 @@ def plan_reinstall(plan_id: int, user: str = Depends(web_role("operator")), db: 
         msg += " – USB-Stick/ISO mit dem neuen Befehl neu erstellen"
     db.plan_log(plan_id, f"{msg} ({user})")
     db.audit(user, "plan.reinstall", row["hostname"])
-    return redirect(f"/plans/{plan_id}", msg=msg)
+    return msg
+
+
+@router.post("/plans/{plan_id}/reinstall")
+def plan_reinstall(plan_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    return _plan_redirect(plan_id, lambda: reinstall_plan(db, plan_id, user))
 
 
 @router.post("/plans/{plan_id}/delete")
@@ -349,6 +369,51 @@ def desired_context(db: Database, host: dict) -> dict:
     return {"plan_row": row, "cmp": hostplan.compare(db, host, profile, plan)}
 
 
+APPLY_WHAT = ("packages", "users", "network")
+
+
+def apply_desired(db: Database, host: dict, what: str, user: str) -> dict:
+    """Soll-Zustand (packages | users | network) anwenden. -> {"message", "job_ids", "unchanged"};
+    wirft hostactions.ActionError."""
+    host_id = host["id"]
+    ctx = desired_context(db, host)
+    cmp, row = ctx["cmp"], ctx["plan_row"]
+    job_ids: list[int] = []
+    if what == "packages":
+        from .scheduling import update_lock_reason
+        if update_lock_reason(host, "install"):
+            raise ActionError(f"Paketänderungen gesperrt: {update_lock_reason(host, 'install')}", 409)
+        missing = [p["name"] for p in cmp["packages"] if not p["ok"]]
+        if not missing:
+            return {"message": "Alle Pakete vorhanden", "job_ids": [], "unchanged": True}
+        from . import pkgcatalog
+        try:
+            pkgcatalog.check(db, missing, "Fehlende Pakete")
+        except ValueError as e:
+            raise ActionError(str(e))
+        job_ids.append(db.create_job(host_id, "install", {"packages": missing}, created_by=user))
+        msg = f"Installiere {len(missing)} Paket(e)"
+    elif what == "users":
+        todo = [u["user"] for u in cmp["users"] if not u["ok"]]
+        for u in todo:
+            job_ids.append(db.create_job(host_id, "user_ensure", u, created_by=user))
+        pw_users = [u["user"]["name"] for u in cmp["users"] if u["user"].get("ssh_password")]
+        if pw_users:
+            job_ids.append(db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users},
+                                         created_by=user))
+        msg = f"{len(todo)} Benutzer werden angelegt/aktualisiert"
+    elif what == "network":
+        if not row or not row["plan"].get("network"):
+            raise ActionError("Kein Netzwerk im Bauplan", 409)
+        job_ids.append(db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(row["plan"])},
+                                     created_by=user))
+        msg = "Netzwerk wird angewendet – bei Verbindungsverlust automatische Rückabwicklung nach 90 s"
+    else:
+        raise ActionError("Unbekannt – packages, users oder network", 404)
+    db.audit(user, f"desired.apply.{what}", host["hostname"])
+    return {"message": msg, "job_ids": job_ids, "unchanged": False}
+
+
 @router.post("/hosts/{host_id}/apply/{what}")
 def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     host = db.get_host(host_id)
@@ -356,37 +421,12 @@ def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")
         raise HTTPException(status_code=404)
     from .permissions import require_host
     require_host(db, user, host_id)
-    ctx = desired_context(db, host)
-    cmp, row = ctx["cmp"], ctx["plan_row"]
-    if what == "packages":
-        from .scheduling import update_lock_reason
-        if update_lock_reason(host, "install"):
-            return redirect(f"/hosts/{host_id}?tab=desired", err=f"Paketänderungen gesperrt: {update_lock_reason(host, 'install')}")
-        missing = [p["name"] for p in cmp["packages"] if not p["ok"]]
-        if not missing:
-            return redirect(f"/hosts/{host_id}?tab=desired", msg="Alle Pakete vorhanden")
-        from . import pkgcatalog
-        try:
-            pkgcatalog.check(db, missing, "Fehlende Pakete")
-        except ValueError as e:
-            return redirect(f"/hosts/{host_id}?tab=desired", err=str(e))
-        db.create_job(host_id, "install", {"packages": missing}, created_by=user)
-        msg = f"Installiere {len(missing)} Paket(e)"
-    elif what == "users":
-        todo = [u["user"] for u in cmp["users"] if not u["ok"]]
-        for u in todo:
-            db.create_job(host_id, "user_ensure", u, created_by=user)
-        pw_users = [u["user"]["name"] for u in cmp["users"] if u["user"].get("ssh_password")]
-        if pw_users:
-            db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users}, created_by=user)
-        msg = f"{len(todo)} Benutzer werden angelegt/aktualisiert"
-    elif what == "network":
-        if not row or not row["plan"].get("network"):
-            return redirect(f"/hosts/{host_id}?tab=desired", err="Kein Netzwerk im Bauplan")
-        db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(row["plan"])},
-                      created_by=user)
-        msg = "Netzwerk wird angewendet – bei Verbindungsverlust automatische Rückabwicklung nach 90 s"
-    else:
-        raise HTTPException(status_code=404)
-    db.audit(user, f"desired.apply.{what}", host["hostname"])
-    return redirect(f"/hosts/{host_id}?tab=jobs", msg=msg)
+    try:
+        res = apply_desired(db, host, what, user)
+    except ActionError as e:
+        if e.status == 404:
+            raise HTTPException(status_code=404)
+        return redirect(f"/hosts/{host_id}?tab=desired", err=str(e))
+    if res["unchanged"]:
+        return redirect(f"/hosts/{host_id}?tab=desired", msg=res["message"])
+    return redirect(f"/hosts/{host_id}?tab=jobs", msg=res["message"])

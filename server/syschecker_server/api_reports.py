@@ -9,7 +9,7 @@ from fastapi.responses import Response
 
 from . import export, scheduling
 from .db import Database
-from .deps import api_role, get_db
+from .deps import api_role, api_user, get_db
 
 router = APIRouter(prefix="/api/v1", tags=["reports"])
 
@@ -26,13 +26,15 @@ def export_kinds(user: str = Depends(api_role("viewer"))):
 
 
 @router.get("/exports/{kind}")
-def export_data(kind: str, group: str = "", format: str = "json", user: str = Depends(api_role("viewer")),
-                db: Database = Depends(get_db)):
-    """Export als JSON (Spalten + Zeilen) oder CSV (`format=csv`), optional auf eine Hostgruppe beschränkt."""
+def export_data(kind: str, group: str = "", host_id: str = "", q: str = "", format: str = "json",
+                user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Export als JSON (Spalten + Zeilen) oder CSV (`format=csv`), optional nur eine Hostgruppe (`group`),
+    ein Host (`host_id`) oder Zeilen mit einem Suchtext (`q`)."""
     if kind not in export.KINDS:
         raise HTTPException(status_code=404, detail="Unbekannter Export")
     try:
-        header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db))
+        header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db),
+                                      host_ids=[host_id] if host_id else None, q=q.strip())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     db.audit(user, "export." + ("csv" if format == "csv" else "json"), f"{kind} {group} (API)".strip())
@@ -109,29 +111,17 @@ def search(q: str, user: str = Depends(api_role("viewer")), db: Database = Depen
 
 @router.get("/summary")
 def summary(request: Request, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
-    """Kennzahlen wie auf dem Dashboard."""
-    from collections import Counter
+    """Kennzahlen wie auf Übersicht und Dashboard."""
+    return export.summary(db, request.app.state.settings.offline_after)
 
-    from .api import host_status
-    settings = request.app.state.settings
-    hosts = db.query("SELECT id, os_id, kernel, profile, last_seen, last_report, ping_ok_at, ping_checked_at, "
-                     "update_count, security_count, reboot_required, fw_type, fw_active FROM hosts")
-    status = Counter(host_status(h, settings.offline_after) for h in hosts)
-    one = lambda sql: db.one(sql)["n"]  # noqa: E731
-    return {
-        "hosts": len(hosts), "online": status.get("online", 0), "offline": status.get("offline", 0),
-        "new": status.get("new", 0), "windows_hosts": sum(1 for h in hosts if h["os_id"] == "windows"),
-        "security_hosts": sum(1 for h in hosts if h["security_count"]),
-        "update_hosts": sum(1 for h in hosts if h["update_count"]),
-        "reboot_required": sum(1 for h in hosts if h["reboot_required"]),
-        "firewall_inactive": sum(1 for h in hosts if h["fw_type"] is not None and not h["fw_active"]),
-        "kernels": len({h["kernel"] for h in hosts if h["kernel"]}),
-        "packages": one("SELECT COUNT(DISTINCT name) AS n FROM packages"),
-        "containers": one("SELECT COUNT(*) AS n FROM containers"),
-        "below_min_version": one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits"),
-        "vulnerable_hosts": one("SELECT COUNT(DISTINCT host_id) AS n FROM vuln_hits"),
-        "proxmox_vms": one("SELECT COUNT(*) AS n FROM proxmox_vms WHERE template = 0"),
-        "jobs_pending": one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')"),
-        "jobs_failed_24h": one(f"SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND finished_at > "
-                               f"{int(time.time()) - 86400}"),
-    }
+
+@router.get("/hosts/{host_id}/export")
+def host_export(host_id: str, who: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Alle Daten eines Hosts in einem Dokument (Pakete, Updates, Dienste, Konten, Netzwerk, Container, Cron,
+    Lücken, Zustand, Jobs, Bauplan, Proxmox-VM). Geheimnisse nur für Admins."""
+    try:
+        data = export.host_detail(db, host_id, admin=(who["role"] == "admin"))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Host nicht gefunden")
+    db.audit(who["username"], "export.host", f"{data['host'].get('hostname', host_id)} (API)")
+    return data

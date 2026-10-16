@@ -1,0 +1,381 @@
+# REST-API – alle Endpunkte
+
+Automatisch erzeugt aus der OpenAPI-Beschreibung (`python tools/gen_api_doc.py`) – nicht von Hand ändern.
+Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
+
+Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
+
+**278 Endpunkte.**
+
+## Agents und Einrichtung
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| POST | `/api/v1/agent/enroll` | Registrierungs-Token | Agent Enroll |
+| GET | `/api/v1/agent/jobs` | Agent-Token | Agent Jobs |
+| POST | `/api/v1/agent/jobs/{job_id}` | Agent-Token | Agent Job Result |
+| GET | `/api/v1/agent/ping` | Agent-Token | Verbindungstest des Agents (z. B. nach einer Netzwerkänderung); zählt als Lebenszeichen. |
+| POST | `/api/v1/agent/report` | Agent-Token | Agent Report |
+| POST | `/api/v1/windows/setup` | Bauplan-Token | Einrichtungsskript (PowerShell) für die VM mit diesem Bauplan-Token. Wird nach Neustarts erneut geholt, bis die Einrichtung fertig ist. Enthält ggf. das Passwort des Domänen-Beitrittskontos. |
+| POST | `/api/v1/windows/setup/log` | Bauplan-Token | Fortschritt der Einrichtung ins Bauplan-Protokoll; Schritt „fertig“ schließt sie ab. |
+
+## Hosts
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/diagnose-topics` | viewer | Themen für POST /hosts/{id}/diagnose (Kennung -> Bezeichnung); "unit" braucht zusätzlich einen Dienstnamen. |
+| GET | `/api/v1/hosts` | viewer | List Hosts |
+| DELETE | `/api/v1/hosts/{host_id}` | admin | Delete Host |
+| GET | `/api/v1/hosts/{host_id}` | viewer | Get Host |
+| PATCH | `/api/v1/hosts/{host_id}` | operator | Patch Host |
+| GET | `/api/v1/hosts/{host_id}/accounts` | viewer | Benutzerkonten mit SSH-Keys und der letzte Auftrag zur SSH-Passwort-Anmeldung. |
+| POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Soll-Zustand anwenden: what = packages (fehlende installieren) / users / network. |
+| GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Grundcheck eines Hosts: Punktzahl und Ergebnis je Prüfung (excepted = Begründung der Ausnahme). |
+| POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | operator | Ausnahme für eine Prüfung eintragen (Begründung Pflicht) – zählt dann nicht mehr in die Punktzahl. |
+| DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | operator | Baseline Exception Remove |
+| GET | `/api/v1/hosts/{host_id}/cron` | viewer | Cronjobs und systemd-Timer des Hosts; cron_edit = Befehle dürfen geändert werden (agent.conf). |
+| POST | `/api/v1/hosts/{host_id}/cron/{entry_id}` | operator | Cron-Eintrag/Timer deaktivieren, aktivieren, Zeitplan oder (falls freigegeben) Befehl ändern. |
+| GET | `/api/v1/hosts/{host_id}/desired` | viewer | Soll-Ist-Vergleich: Pakete, Benutzer, Netzwerk (ok/Probleme) und der zugehörige Bauplan. |
+| GET | `/api/v1/hosts/{host_id}/diagnose` | viewer | Letzte Diagnose-Jobs des Hosts mit Status und Ausgabe (neueste zuerst). |
+| POST | `/api/v1/hosts/{host_id}/diagnose` | operator | Log/Status zu einem Thema vom Agent holen. Die Ausgabe steht danach im Job (GET /jobs/{job_id}, Feld output) bzw. unter GET /hosts/{id}/diagnose. |
+| POST | `/api/v1/hosts/{host_id}/dns` | operator | DNS-Server ändern: im Soll-Zustand (Bauplan) speichern und das Netzwerk mit Rückabwicklung anwenden. 409, wenn der Host keinen passenden Soll-Zustand mit Netzwerk hat. |
+| GET | `/api/v1/hosts/{host_id}/events` | viewer | Get Host Events |
+| GET | `/api/v1/hosts/{host_id}/export` | angemeldet | Alle Daten eines Hosts in einem Dokument (Pakete, Updates, Dienste, Konten, Netzwerk, Container, Cron, Lücken, Zustand, Jobs, Bauplan, Proxmox-VM). Geheimnisse nur für Admins. |
+| GET | `/api/v1/hosts/{host_id}/files` | viewer | Überwachte Konfigurationsdateien und ihre letzten Änderungen. |
+| POST | `/api/v1/hosts/{host_id}/fix` | operator | Fix vorbereiten: passenden Job als Entwurf anlegen. Ausgeführt wird erst mit POST /jobs/{job_id}/run. |
+| GET | `/api/v1/hosts/{host_id}/groups` | viewer | Gruppen des Hosts (über Regeln oder direkt) und die, denen er direkt zugewiesen ist. |
+| PUT | `/api/v1/hosts/{host_id}/groups` | admin | Host direkt genau diesen Gruppen zuweisen (als „fester Host“); Regel-Mitgliedschaften bleiben. |
+| GET | `/api/v1/hosts/{host_id}/health` | viewer | Betriebszustand eines Hosts: Meldungen (auch ignorierte, mit key für .../health/ignore) und Speicherplatz-Prognosen je Mountpoint. |
+| POST | `/api/v1/hosts/{host_id}/health/ignore` | operator | Meldung auf diesem Host nicht mehr melden (ignored=true) bzw. wieder melden (false). |
+| GET | `/api/v1/hosts/{host_id}/history` | viewer | Verlauf der Berichte (Updates, Pakete … je Zeitpunkt). |
+| GET | `/api/v1/hosts/{host_id}/inventory-events` | viewer | Änderungen am Inventar (Dienste, Konten, Ports …); Paketänderungen: GET /hosts/{id}/events. |
+| GET | `/api/v1/hosts/{host_id}/issues` | viewer | Auffälligkeiten (Profil-Drift, Betriebszustand …) und nicht erfüllte Grundcheck-Punkte, jeweils mit dem Fix-Schlüssel für POST /hosts/{id}/fix (null = kein automatischer Fix). |
+| POST | `/api/v1/hosts/{host_id}/jobs` | operator | Create Job |
+| DELETE | `/api/v1/hosts/{host_id}/maintenance` | operator | Stop Maintenance |
+| POST | `/api/v1/hosts/{host_id}/maintenance` | operator | Wartungsmodus: keine Meldungen für diesen Host bis zum Ende (z. B. aus einem Skript vor Arbeiten). |
+| GET | `/api/v1/hosts/{host_id}/network` | viewer | Netzwerkkarten, IP-Adressen, offene Ports, SSH-Zugang und Zusatzkarten laut Bauplan. |
+| POST | `/api/v1/hosts/{host_id}/nics` | operator | Netzwerkkarte nachträglich: bei Proxmox-VMs per Hotplug an die VM hängen, dann im System per Agent einrichten und im Bauplan vermerken. |
+| POST | `/api/v1/hosts/{host_id}/nics/remove` | operator | Zusatzkarte entfernen (MAC oder Name im System); bei Proxmox-VMs auch von der VM. Nie die Hauptkarte. |
+| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen. |
+| PUT | `/api/v1/hosts/{host_id}/owner` | operator | Team, Ansprechpartner, Standort und Notizen des Hosts setzen (ersetzt alle vier Felder). |
+| GET | `/api/v1/hosts/{host_id}/packages` | viewer | Get Host Packages |
+| POST | `/api/v1/hosts/{host_id}/root` | operator | root-Konto: Passwort setzen/sperren, SSH-Anmeldung als root. |
+| GET | `/api/v1/hosts/{host_id}/services` | viewer | Dienste des Hosts und Vergleich mit ähnlichen Hosts (gleiches Profil bzw. gleiche OS-Version). |
+| GET | `/api/v1/hosts/{host_id}/software` | viewer | Software nach Kategorie und nachträglich installierte Pakete (nicht aus der Grundinstallation). |
+| POST | `/api/v1/hosts/{host_id}/ssh-password` | operator | SSH-Anmeldung per Passwort ein-/ausschalten (für alle, keinen oder bestimmte Benutzer). |
+| POST | `/api/v1/hosts/{host_id}/time` | operator | NTP-Server und/oder Zeitzone setzen. |
+| GET | `/api/v1/hosts/{host_id}/vulns` | viewer | Bekannte Sicherheitslücken der installierten Pakete (covered = Ökosystem wird abgeglichen). |
+
+## Jobs und Massen-Jobs
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/jobs` | viewer | List Jobs |
+| POST | `/api/v1/jobs/bulk` | operator | Create Bulk Jobs |
+| GET | `/api/v1/jobs/{job_id}` | viewer | Get Job |
+| POST | `/api/v1/jobs/{job_id}/cancel` | operator | Cancel Job |
+| POST | `/api/v1/jobs/{job_id}/run` | operator | Entwurf (z. B. von einem Fix-Knopf oder mit draft=true angelegt) jetzt ausführen. |
+
+## Änderungen
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/changes` | viewer | Changes List |
+| POST | `/api/v1/changes` | operator | Change Create |
+| GET | `/api/v1/changes/{cid}` | viewer | Change Get |
+
+## Zeitpläne, Wartungsfenster, Update-Steuerung
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/maintenance-windows` | viewer | Windows List |
+| POST | `/api/v1/maintenance-windows` | operator | Window Create |
+| DELETE | `/api/v1/maintenance-windows/{wid}` | operator | Window Delete |
+| GET | `/api/v1/maintenance-windows/{wid}` | viewer | Window Get |
+| PUT | `/api/v1/maintenance-windows/{wid}` | operator | Window Update |
+| POST | `/api/v1/maintenance-windows/{wid}/disable` | operator | Deaktivieren: zurückgehaltene Jobs laufen sofort. |
+| POST | `/api/v1/maintenance-windows/{wid}/enable` | operator | Window Enable |
+| GET | `/api/v1/schedules` | viewer | Schedules List |
+| POST | `/api/v1/schedules` | operator | Schedule Create |
+| GET | `/api/v1/schedules/timezone` | viewer | Timezone Get |
+| PUT | `/api/v1/schedules/timezone` | admin | Timezone Set |
+| DELETE | `/api/v1/schedules/{sid}` | operator | Schedule Delete |
+| GET | `/api/v1/schedules/{sid}` | viewer | Schedule Get |
+| PUT | `/api/v1/schedules/{sid}` | operator | Schedule Update |
+| POST | `/api/v1/schedules/{sid}/disable` | operator | Schedule Disable |
+| POST | `/api/v1/schedules/{sid}/enable` | operator | Schedule Enable |
+| POST | `/api/v1/schedules/{sid}/run` | operator | Zeitplan sofort ausführen (Jobs/Rollout anlegen bzw. Bericht senden). |
+| GET | `/api/v1/updates/lock` | viewer | Globale Sperre für zeitgesteuerte Paketänderungen und die einzeln gesperrten Hosts. |
+| PUT | `/api/v1/updates/lock` | admin | Updates Lock Set |
+| GET | `/api/v1/updates/os-autoupdate` | viewer | Hosts nach Zustand der automatischen OS-Updates (an / aus / unbekannt). |
+| POST | `/api/v1/updates/os-autoupdate` | operator | Automatische OS-Updates auf allen (erlaubten) apt/dnf-Hosts ein-/ausschalten (legt Jobs an). |
+
+## Rollouts
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/rollouts` | viewer | Rollouts (neueste zuerst) mit Fortschritt (total/done); Protokoll und Hosts unter GET /rollouts/{id}. |
+| POST | `/api/v1/rollouts` | operator | Rollout anlegen und erste Welle starten. Hosts nur aus den Gruppen, die der Benutzer steuern darf. |
+| GET | `/api/v1/rollouts/{rid}` | viewer | Rollout mit Wellen, Zustand, Hosts (Welle, Status, Job) und Protokoll. |
+| POST | `/api/v1/rollouts/{rid}/cancel` | operator | Rollout Cancel |
+| POST | `/api/v1/rollouts/{rid}/resume` | operator | Angehaltenen Rollout fortsetzen (fehlgeschlagene Hosts werden übergangen). |
+
+## Hostgruppen und Teams
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/groups` | viewer | List Host Groups |
+| POST | `/api/v1/groups` | admin | Group Create |
+| DELETE | `/api/v1/groups/{gid}` | admin | Group Delete |
+| GET | `/api/v1/groups/{gid}` | viewer | Gruppe per ID oder Name, mit Regeln, Team und aktuellen Mitgliedern. |
+| PUT | `/api/v1/groups/{gid}` | admin | Regeln/Name ändern (ersetzt alle Regeln). Umbenennen zieht Zeitpläne und Benutzerrechte mit. |
+| DELETE | `/api/v1/groups/{gid}/maintenance` | operator | Group Maintenance Stop |
+| POST | `/api/v1/groups/{gid}/maintenance` | operator | Wartungsmodus für alle Hosts der Gruppe, die der Benutzer steuern darf. |
+| PUT | `/api/v1/groups/{gid}/team` | admin | Verantwortliches Team der Gruppe (gilt für alle Hosts der Gruppe ohne eigenes Team). |
+| GET | `/api/v1/teams` | viewer | Teams mit ihren Hosts (direkt oder über eine Gruppe) und die Hosts ohne Team. |
+| POST | `/api/v1/teams` | admin | Team Create |
+| DELETE | `/api/v1/teams/{tid}` | admin | Team löschen; Hosts und Gruppen verlieren die Zuordnung. |
+| GET | `/api/v1/teams/{tid}` | viewer | Team per ID oder Name. |
+| PUT | `/api/v1/teams/{tid}` | admin | Team Update |
+
+## Profile, Mindestversionen, Kataloge
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/min-versions` | viewer | List Min Versions |
+| POST | `/api/v1/min-versions` | admin | Add Min Version |
+| DELETE | `/api/v1/min-versions/{rule_id}` | admin | Delete Min Version |
+| POST | `/api/v1/min-versions/{rule_id}/upgrade` | operator | Update-Jobs für alle betroffenen Hosts dieser Regel (nur Hosts, die der Benutzer steuern darf). |
+| GET | `/api/v1/package-catalog` | viewer | Freigegebene Pakete; `only` = Installationen nur aus dem Katalog (gilt, sobald der Katalog Einträge hat). |
+| POST | `/api/v1/package-catalog-import` | admin | Mehrere Pakete auf einmal freigeben (z. B. aus den Vorschlägen); ungültige Namen werden übersprungen. |
+| POST | `/api/v1/package-catalog-settings` | admin | Catalog Settings |
+| GET | `/api/v1/package-catalog-suggestions` | viewer | Auf den Hosts installierte Pakete, die noch nicht im Katalog stehen (mit Anzahl Hosts). |
+| DELETE | `/api/v1/package-catalog/{name}` | admin | Catalog Delete |
+| PUT | `/api/v1/package-catalog/{name}` | admin | Catalog Put |
+| GET | `/api/v1/profiles` | angemeldet | List Profiles |
+| DELETE | `/api/v1/profiles/{name}` | admin | Delete Profile |
+| GET | `/api/v1/profiles/{name}` | angemeldet | Get Profile |
+| PUT | `/api/v1/profiles/{name}` | admin | Put Profile |
+| POST | `/api/v1/profiles/{name}/apply-time` | admin | NTP-Server und Zeitzone des Profils auf alle Hosts mit diesem Profil anwenden (Bauplan-NTP hat Vorrang). |
+| POST | `/api/v1/profiles/{name}/clear-password` | admin | Passwort des Hauptbenutzers entfernen (Login nur noch per SSH-Key). |
+| GET | `/api/v1/software` | viewer | Software nach Kategorie auf allen Hosts (optional nur eine Kategorie). |
+| GET | `/api/v1/software/added` | viewer | Nachträglich installierte Pakete (nicht aus der Grundinstallation) mit Anzahl Hosts. |
+| GET | `/api/v1/software/categories` | viewer | Categories List |
+| POST | `/api/v1/software/categories` | admin | Software-Kategorie anlegen oder ändern; alle Hosts werden neu zugeordnet. |
+| DELETE | `/api/v1/software/categories/{name}` | admin | Category Delete |
+| GET | `/api/v1/windows/programs` | viewer | Win Programs |
+| POST | `/api/v1/windows/programs` | admin | Win Program Save |
+| DELETE | `/api/v1/windows/programs/{manager}/{package_id}` | admin | Win Program Delete |
+
+## Inventar (gesamter Bestand)
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/accounts` | viewer | Konten aller Hosts nach Name. filter: login / admin / human / keys / risky / all; dazu SSH-Keys mit Fundorten. |
+| GET | `/api/v1/certs` | viewer | Zertifikate aller Hosts nach Ablaufdatum (days = verbleibende Tage); q filtert Name, Host, Aussteller. |
+| GET | `/api/v1/containers` | viewer | List Containers |
+| GET | `/api/v1/cron` | viewer | Cronjobs/Timer aller Hosts, gleiche Einträge zusammengefasst. show: "" (ohne Skripte) / all / off. |
+| GET | `/api/v1/drift` | viewer | Fleet Drift |
+| GET | `/api/v1/files` | viewer | Letzte Änderungen an überwachten Dateien (alle Hosts), Muster und Anzahl überwachter Dateien. |
+| DELETE | `/api/v1/files/patterns` | admin | Zurück zur Standardliste. |
+| GET | `/api/v1/files/patterns` | viewer | Muster der überwachten Dateien (custom = eigene Liste statt Standard). |
+| PUT | `/api/v1/files/patterns` | admin | Eigene Musterliste speichern (gilt ab dem nächsten Bericht der Agents). |
+| GET | `/api/v1/kernels` | viewer | Kernel-Stände (Hosts je Kernel), ausstehende Kernel-Updates, Hosts mit ausstehendem Neustart. |
+| GET | `/api/v1/metrics` | viewer | Metrics |
+| GET | `/api/v1/network` | viewer | IP-Adressen nach Subnetz (mit Doppelbelegungen), DNS-Server, Gateways, offene Ports, Firewalls. |
+| GET | `/api/v1/packages` | viewer | Search Packages |
+| GET | `/api/v1/packages/{name}` | viewer | Package Detail |
+| GET | `/api/v1/search` | viewer | Suche über Hosts (Name, FQDN, IP, Machine-ID), IP-/MAC-Adressen, Pakete, Konten, Container und Dienste. |
+| GET | `/api/v1/services/{name}` | viewer | Ein Dienst auf allen Hosts (Status, aktiviert). |
+| GET | `/api/v1/summary` | viewer | Kennzahlen wie auf Übersicht und Dashboard. |
+
+## Grundschutz, Sicherheitslücken, Zustand
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/baseline` | viewer | Grundcheck der Flotte (optional einer Hostgruppe): Punktzahl je Host, Verstöße je Prüfung, Ausnahmen. |
+| GET | `/api/v1/vulns` | viewer | Bekannte Sicherheitslücken mit betroffenen Hosts (optional ?host=<id>&severity=high). |
+| POST | `/api/v1/vulns/sync` | operator | Abgleich der Sicherheitsmeldungen im Hintergrund starten. |
+| GET | `/api/v1/vulns/{advisory_id}` | viewer | Vulns Detail |
+
+## Baupläne
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/plans` | viewer | Plans List |
+| POST | `/api/v1/plans` | operator | Bauplan anlegen und starten – Aufbau wie im Formular (docs/bauplan.md), z. B. {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}},  "proxmox": {"template": 9000, "n |
+| DELETE | `/api/v1/plans/{plan_id}` | operator | Nur den Bauplan löschen – VM/Maschine bleiben unverändert (VM löschen: DELETE /vms/{id}). |
+| GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
+| POST | `/api/v1/plans/{plan_id}/rebuild` | operator | Proxmox-Bauplan neu versuchen: halb erstellte/hängende VM löschen und nach dem Bauplan neu erstellen. |
+| POST | `/api/v1/plans/{plan_id}/reinstall` | operator | Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl), Proxmox: VM neu erstellen. Nicht für bestehende Hosts (Methode agent). |
+
+## Proxmox
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/proxmox/choices` | operator | Auswahllisten einer Umgebung (Standard: erste) für Baupläne/Vorlagen. |
+| GET | `/api/v1/proxmox/clusters` | admin | List Clusters |
+| POST | `/api/v1/proxmox/clusters` | admin | Create Cluster |
+| DELETE | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Delete Cluster |
+| GET | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Get Cluster |
+| PUT | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Update Cluster |
+| POST | `/api/v1/proxmox/clusters/{cluster_id}/test` | admin | Verbindungstest wie „Speichern“ in der Weboberfläche. Fehler der Verbindung stehen in error (ok = false). |
+| GET | `/api/v1/proxmox/firstboot-snippet` | admin | Cloud-Init-Snippet, das auf dem Snippet-Storage der Nodes liegen muss (enthält kein Geheimnis). |
+| GET | `/api/v1/proxmox/safety` | admin | Get Safety |
+| PUT | `/api/v1/proxmox/safety` | admin | Set Safety |
+| GET | `/api/v1/proxmox/sync` | viewer | Zeitpunkt des letzten Abgleichs und Fehler je Umgebung. |
+| POST | `/api/v1/proxmox/sync` | operator | Alle Umgebungen jetzt abgleichen (inkl. Details: MACs, Snapshots, Backups, Guest-Agent). |
+| GET | `/api/v1/proxmox/vm-templates` | operator | Alle VM-Vorlagen samt Konfiguration (auch abgeschaltete). |
+| POST | `/api/v1/proxmox/vm-templates` | admin | Create Template |
+| DELETE | `/api/v1/proxmox/vm-templates/{tid}` | admin | Delete Template |
+| GET | `/api/v1/proxmox/vm-templates/{tid}` | operator | Get Template |
+| PUT | `/api/v1/proxmox/vm-templates/{tid}` | admin | Nur übergebene Felder ändern sich. |
+| GET | `/api/v1/proxmox/vms` | viewer | Alle VMs und Templates aller Umgebungen (auch fremde, nicht bestellte VMs) aus dem Inventar. |
+| DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | admin | VM samt Festplatten und Snapshots löschen (läuft sie, wird sie erst gestoppt). confirm_name = Name der VM. |
+| GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | viewer | Details einer VM: Status, Snapshots, Backups, Guest-Agent-Infos, Ping, Host und Bauplan. |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/actions` | operator | Vm Action |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/backup` | operator | Einmalige Sicherung per vzdump auf den Backup-Storage der Umgebung (Standard: erster Backup-Storage des Nodes). Läuft im Hintergrund; Fortschritt unter GET /proxmox/vms/{cluster_id}/{vmid} → backup_job. |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/guest` | operator | Guest-Agent-Infos jetzt lesen – nur lesend, daher auch für fremde VMs. |
+| PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/ip` | operator | Set Ip |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/rebuild` | admin | VM löschen und nach ihrem Bauplan neu erstellen (im Hintergrund, Fortschritt im Bauplan). |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots` | operator | Snapshot Create |
+| DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}` | admin | Snapshot Delete |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}/rollback` | admin | VM auf einen Snapshot zurücksetzen – alles danach Geänderte geht verloren. |
+| GET | `/api/v1/vm-templates` | viewer | List Vm Templates |
+| GET | `/api/v1/vms` | viewer | List Vm Orders |
+| POST | `/api/v1/vms` | operator | Order Vm |
+| DELETE | `/api/v1/vms/{plan_id}` | admin oder Besteller (operator) | Delete Vm Order |
+| GET | `/api/v1/vms/{plan_id}` | viewer | Get Vm Order |
+| POST | `/api/v1/vms/{plan_id}/actions` | operator | Vm Order Action |
+| POST | `/api/v1/vms/{plan_id}/rebuild` | admin oder Besteller (operator) | Rebuild Vm Order |
+
+## VM-Sicherung
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/vm-backup-targets` | admin | Sicherungsziele (Zugangsdaten nur als gesetzt/nicht gesetzt). |
+| POST | `/api/v1/vm-backup-targets` | admin | Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"} oder {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …}. |
+| DELETE | `/api/v1/vm-backup-targets/{tid}` | admin | Target Delete |
+| PUT | `/api/v1/vm-backup-targets/{tid}` | admin | Leere Geheimnisse behalten ihren bisherigen Wert. |
+| GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Befehle zum Einrichten des Upload-Hooks auf den Proxmox-Nodes (enthalten Zugangsdaten). |
+| GET | `/api/v1/vm-policies` | viewer | Policies List |
+| POST | `/api/v1/vm-policies` | admin | Policy Create |
+| DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |
+| PUT | `/api/v1/vm-policies/{pid}` | admin | Policy Update |
+| POST | `/api/v1/vm-policies/{pid}/run` | operator | Plan jetzt im Hintergrund ausführen; Ergebnis unter GET /vm-policies/{id}/runs. |
+| GET | `/api/v1/vm-policies/{pid}/runs` | viewer | Policy Runs |
+
+## Bereitstellung (PXE, Tokens, Freigabe)
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/pending` | admin | Registrierungen, die auf Freigabe warten. |
+| POST | `/api/v1/pending/{pid}/{action}` | admin | action: approve / reject |
+| GET | `/api/v1/provisioning/machines` | operator | Bekannte Maschinen (MAC -> Hostname/Profil) für die PXE-Installation; reinstall = beim nächsten Boot. |
+| POST | `/api/v1/provisioning/machines` | operator | Maschine anlegen oder ändern (gleiche MAC = ändern). |
+| DELETE | `/api/v1/provisioning/machines/{mac}` | operator | Machine Delete |
+| POST | `/api/v1/provisioning/machines/{mac}/reinstall` | operator | Neuinstallation beim nächsten PXE-Boot vormerken (enable=false: aufheben). |
+| GET | `/api/v1/provisioning/tokens` | admin | Einmal-Registrierungstokens (ohne Token-Wert). |
+| POST | `/api/v1/provisioning/tokens` | admin | Einmal-Token (label, profile, uses, hours) – der Wert steht nur in dieser Antwort. |
+| POST | `/api/v1/provisioning/tokens/global/reveal` | admin | Globales Registrierungs-Token anzeigen (wie für Admins auf der Provisionierungs-Seite; wird protokolliert). |
+| POST | `/api/v1/provisioning/tokens/rotate` | admin | Neues globales Registrierungs-Token (bereits angebundene Hosts laufen weiter). |
+| DELETE | `/api/v1/provisioning/tokens/{token_id}` | admin | Enroll Token Revoke |
+
+## Benutzer, Konto, Tokens
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/account` | angemeldet | Account Get |
+| PATCH | `/api/v1/account` | angemeldet | E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions (persönliche API-Tokens bleiben gültig). |
+| GET | `/api/v1/account/tokens` | angemeldet | Account Tokens |
+| POST | `/api/v1/account/tokens` | angemeldet | Neues persönliches Token – der Wert steht nur in dieser Antwort. Höchstens die eigene (bzw. die Rolle des aufrufenden Tokens) und nie länger gültig als das aufrufende Token. |
+| DELETE | `/api/v1/account/tokens/{token_id}` | angemeldet | Account Token Revoke |
+| GET | `/api/v1/login-blocks` | admin | Wegen Fehlversuchen gesperrte Adressen. |
+| POST | `/api/v1/login-blocks/unlock` | admin | Login Blocks Unlock |
+| GET | `/api/v1/tokens` | admin | Alle persönlichen API-Tokens (ohne Token-Wert). |
+| DELETE | `/api/v1/tokens/{token_id}` | admin | Tokens Revoke Any |
+| GET | `/api/v1/users` | admin | Users List |
+| POST | `/api/v1/users` | admin | Users Create |
+| DELETE | `/api/v1/users/{username}` | admin | Users Delete |
+| GET | `/api/v1/users/{username}` | admin | Users Get |
+| PATCH | `/api/v1/users/{username}` | admin | Rolle, E-Mail, gesperrt (disabled), neues Passwort, Hostgruppen – nicht genannte Felder bleiben. |
+| POST | `/api/v1/users/{username}/reset-2fa` | admin | Users Reset Mfa |
+| POST | `/api/v1/users/{username}/unlock` | admin | Users Unlock |
+
+## Einstellungen
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/notifications` | admin | Versandprotokoll der Benachrichtigungen (neueste zuerst). |
+| GET | `/api/v1/settings/auth` | admin | Auth Get |
+| PUT | `/api/v1/settings/auth` | admin | LDAP/SSO; ldap_bind_password und oidc_client_secret: leer = unverändert, „…_clear“: true löscht. |
+| POST | `/api/v1/settings/auth/test` | admin | what: ldap (optional username/password einer Testanmeldung) / oidc (Discovery). |
+| GET | `/api/v1/settings/backup` | admin | Backup Get |
+| PUT | `/api/v1/settings/backup` | admin | enabled, time (HH:MM), keep_days, encrypt (off/offsite/all), passphrase (leer = unverändert). |
+| GET | `/api/v1/settings/backup/offsite` | admin | Offsite Get |
+| PUT | `/api/v1/settings/backup/offsite` | admin | Kopie am zweiten Ort (dir/sftp/smb/s3). sftp_key, smb_password, s3_secret_key: leer = unverändert. |
+| POST | `/api/v1/settings/backup/offsite/{action}` | admin | keyscan (SFTP-Server-Schlüssel übernehmen) / test / copy_latest |
+| GET | `/api/v1/settings/baseline` | admin | Baseline Get |
+| PUT | `/api/v1/settings/baseline` | admin | {"disabled": [Prüfungen]} oder {"enabled": [Prüfungen]}; danach werden alle Hosts neu bewertet. |
+| GET | `/api/v1/settings/eol` | admin | Eol Get |
+| PUT | `/api/v1/settings/eol` | admin | overrides: {"ubuntu 20.04": "2030-04-30"} (oder Text wie im Formular), sync_enabled: bool. |
+| POST | `/api/v1/settings/eol/sync` | admin | Supportende-Daten jetzt von endoflife.date holen. |
+| GET | `/api/v1/settings/forward` | admin | Forward Get |
+| PUT | `/api/v1/settings/forward` | admin | splunk_token und http_header_value: leer = unverändert, „…_clear“: true löscht. |
+| POST | `/api/v1/settings/forward/fingerprint/{target}` | admin | Zertifikats-Fingerprint des Ziels abrufen und fest hinterlegen (bitte mit dem Server vergleichen). |
+| POST | `/api/v1/settings/forward/test/{target}` | admin | Forward Test |
+| GET | `/api/v1/settings/health` | admin | Health Get |
+| PUT | `/api/v1/settings/health` | admin | Grenzwerte (Teiländerung); danach werden alle Hosts neu bewertet. |
+| GET | `/api/v1/settings/notify` | admin | Notify Get |
+| PUT | `/api/v1/settings/notify` | admin | Teiländerung, z. B. {"email": {"enabled": true, "host": "smtp.firma.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. |
+| POST | `/api/v1/settings/notify/test/{channel}` | admin | Notify Test |
+| GET | `/api/v1/settings/provisioning` | admin | Provisioning Get |
+| PUT | `/api/v1/settings/provisioning` | admin | default_profile, pxe_unknown_action (menu/install), global_enroll_enabled, host_approval. |
+| GET | `/api/v1/settings/server` | admin | Server Get |
+| PUT | `/api/v1/settings/server` | admin | Neue Adresse übernehmen ({"url": …}); ist sie vom Server aus nicht erreichbar, nur mit "force": true. |
+| POST | `/api/v1/settings/server/reset` | admin | Zurück auf SYSCHECKER_PUBLIC_URL (Agents werden nicht umgestellt). |
+| POST | `/api/v1/settings/server/test` | admin | Server Test |
+| GET | `/api/v1/settings/users` | admin | 2FA-Pflicht ab Rolle und globales API-Token an/aus. |
+| PUT | `/api/v1/settings/users` | admin | User Settings Save |
+| GET | `/api/v1/settings/vulns` | admin | Vulns Settings Get |
+| PUT | `/api/v1/settings/vulns` | admin | enabled, url (leer = Standardquelle). |
+| GET | `/api/v1/settings/windows` | admin | Windows Get |
+| PUT | `/api/v1/settings/windows` | admin | join_password: leer = unverändert, join_password_clear: true löscht. |
+
+## Backups des Servers
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/backups` | admin | Backups List |
+| POST | `/api/v1/backups` | admin | Backup sofort erstellen (inkl. Kopie an den zweiten Ort, falls eingerichtet). |
+| DELETE | `/api/v1/backups/{name}` | admin | Backups Delete |
+| GET | `/api/v1/backups/{name}` | admin | Backups Download |
+
+## Berichte, Exporte, Audit-Log
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/audit` | admin | Audit-Log (neueste zuerst), optional gefiltert nach Aktion (Präfix, z. B. `job.`) oder Benutzer. |
+| GET | `/api/v1/exports` | viewer | Verfügbare Exporte (Kennung -> Beschreibung). |
+| GET | `/api/v1/exports/{kind}` | viewer | Export als JSON (Spalten + Zeilen) oder CSV (`format=csv`), optional nur eine Hostgruppe (`group`), ein Host (`host_id`) oder Zeilen mit einem Suchtext (`q`). |
+| GET | `/api/v1/reports/patch` | viewer | Patch-Bericht eines Monats (`YYYY-MM`, Standard: Vormonat) als JSON, CSV oder PDF. |
+
+## Weitere
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/ca.crt` | öffentlich | Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist). |
+| GET | `/install.sh` | Registrierungs-Token (Parameter) | Install Sh |
+| POST | `/provision/{token}/base-done` | Provisionierungs-/Bauplan-Token im Pfad | Ergebnis der Grundinstallation einer Maschine ohne Agent; verbraucht das Einmal-Token. |
+| GET | `/provision/{token}/cloud-init/{profile}` | Provisionierungs-/Bauplan-Token im Pfad | Cloud Init |
+| POST | `/provision/{token}/done` | Provisionierungs-/Bauplan-Token im Pfad | Install Done |
+| GET | `/provision/{token}/hostname` | Provisionierungs-/Bauplan-Token im Pfad | Hostname |
+| GET | `/provision/{token}/installer/{profile}` | Provisionierungs-/Bauplan-Token im Pfad | Installer-Typ eines Profils (für tools/build-autoinstall-iso.sh). Mit seed=plan-<id> zusätzlich die Kernel-Parameter für eine statische IP aus dem Bauplan (damit der Installer die Konfiguration laden kann). |
+| GET | `/provision/{token}/ipxe` | Provisionierungs-/Bauplan-Token im Pfad | Einstiegspunkt für PXE: entscheidet anhand der MAC, ob installiert oder lokal gebootet wird. |
+| GET | `/provision/{token}/ipxe/{profile}` | Provisionierungs-/Bauplan-Token im Pfad | Ipxe Profile |
+| GET | `/provision/{token}/kickstart/{profile}/{mac}` | Provisionierungs-/Bauplan-Token im Pfad | Kickstart für Rocky/Alma/RHEL/Fedora (inst.ks=...). |
+| GET | `/provision/{token}/late.sh` | Provisionierungs-/Bauplan-Token im Pfad | Late Sh |
+| GET | `/provision/{token}/nocloud/{profile}/{mac}/meta-data` | Provisionierungs-/Bauplan-Token im Pfad | Nocloud Meta Data |
+| GET | `/provision/{token}/nocloud/{profile}/{mac}/user-data` | Provisionierungs-/Bauplan-Token im Pfad | Nocloud User Data |
+| GET | `/provision/{token}/nocloud/{profile}/{mac}/vendor-data` | Provisionierungs-/Bauplan-Token im Pfad | Nocloud Vendor Data |
+| GET | `/provision/{token}/preseed/{profile}/{mac}` | Provisionierungs-/Bauplan-Token im Pfad | Debian-Preseed (preseed/url=...). |

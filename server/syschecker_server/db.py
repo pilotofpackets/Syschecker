@@ -751,7 +751,7 @@ JOB_TYPES = {
 }
 
 # Jobs, die der Windows-Agent kennt (andere lehnt er mit Begründung ab)
-WINDOWS_JOB_TYPES = ("refresh", "upgrade", "reboot", "win_install")
+WINDOWS_JOB_TYPES = ("refresh", "upgrade", "reboot", "win_install", "agent_update", "verify", "autoupdate_set")
 
 
 # Jobs, die Pakete verändern – betroffen von der Update-Sperre

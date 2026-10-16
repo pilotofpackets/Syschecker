@@ -13,8 +13,8 @@ from .web import redirect, render
 router = APIRouter(include_in_schema=False)
 
 
-@router.get("/files", response_class=HTMLResponse)
-def files_page(request: Request, q: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def files_overview(db: Database, q: str = "") -> dict:
+    """Letzte Dateiänderungen (alle Hosts), Muster der überwachten Dateien, Anzahl überwachter Dateien."""
     where, params = "", []
     if q:
         where = "WHERE c.path LIKE ? OR h.hostname LIKE ?"
@@ -22,9 +22,14 @@ def files_page(request: Request, q: str = "", user: str = Depends(require_web_us
     changes = db.query(f"SELECT c.*, h.hostname FROM file_changes c JOIN hosts h ON h.id = c.host_id {where} "
                        "ORDER BY c.id DESC LIMIT 300", tuple(params))
     own = filewatch.patterns(db)
-    return render(request, "files.html", file_changes=changes, show_host=True, q=q,
-                  patterns="\n".join(own or filewatch.DEFAULT_PATTERNS), custom=own is not None,
-                  watched=db.one("SELECT COUNT(DISTINCT host_id) AS hosts, COUNT(*) AS files FROM host_files"))
+    return {"file_changes": changes, "patterns": list(own or filewatch.DEFAULT_PATTERNS), "custom": own is not None,
+            "watched": db.one("SELECT COUNT(DISTINCT host_id) AS hosts, COUNT(*) AS files FROM host_files")}
+
+
+@router.get("/files", response_class=HTMLResponse)
+def files_page(request: Request, q: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    data = files_overview(db, q)
+    return render(request, "files.html", show_host=True, q=q, **dict(data, patterns="\n".join(data["patterns"])))
 
 
 @router.post("/files/patterns")

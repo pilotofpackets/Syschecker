@@ -48,3 +48,14 @@ def test_catalog_suggestions_and_import(app, api, client):
     r = api.post("/api/v1/package-catalog-import", json={"names": names[:2] + ["un gültig"], "category": "Basis"})
     assert r.json()["added"] == names[:2] and r.json()["skipped"] == ["un gültig"]
     assert {e["name"] for e in api.get("/api/v1/package-catalog").json()["entries"]} == set(names[:2])
+
+
+def test_api_doc_is_current():
+    """docs/api.md wird aus der OpenAPI-Beschreibung erzeugt – nach API-Änderungen: python tools/gen_api_doc.py"""
+    import os
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, os.path.join(root, "tools", "gen_api_doc.py"), "--check"], capture_output=True,
+                       text=True, timeout=120)
+    assert r.returncode == 0, "docs/api.md ist veraltet – python tools/gen_api_doc.py ausführen\n" + r.stderr[-2000:]

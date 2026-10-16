@@ -87,5 +87,32 @@ def team_map(db: Database) -> dict[str, dict]:
     return out
 
 
+def overview(db: Database) -> tuple[list[dict], list[dict]]:
+    """Teams mit ihren Hosts (``members``, je mit ``via``) und die Hosts ohne Team."""
+    tlist = list_teams(db)
+    tmap = team_map(db)
+    hosts = {h["id"]: h for h in db.list_hosts()}
+    members: dict[int, list] = {}
+    for hid, t in tmap.items():
+        if hid in hosts:
+            members.setdefault(t["id"], []).append(dict(hosts[hid], via=t["via"]))
+    for t in tlist:
+        t["members"] = sorted(members.get(t["id"], []), key=lambda h: h["hostname"].lower())
+    without = sorted((h for h in hosts.values() if h["id"] not in tmap), key=lambda h: h["hostname"].lower())
+    return tlist, without
+
+
+def set_host_owner(db: Database, host_id: str, team: dict | None, contact: str = "", location: str = "",
+                   notes: str = "") -> None:
+    """Verantwortung eines Hosts: Team (None = keins), Ansprechpartner, Standort, Notizen."""
+    db.execute("UPDATE hosts SET team_id = ?, contact = ?, location = ?, notes = ? WHERE id = ?",
+               (team["id"] if team else None, (contact or "").strip()[:200], (location or "").strip()[:200],
+                (notes or "").strip()[:2000], host_id))
+
+
+def set_group_team(db: Database, gid: int, team: dict | None) -> None:
+    db.execute("UPDATE host_groups SET team_id = ? WHERE id = ?", (team["id"] if team else None, gid))
+
+
 def team_for_host(db: Database, host_id: str) -> dict | None:
     return team_map(db).get(host_id)

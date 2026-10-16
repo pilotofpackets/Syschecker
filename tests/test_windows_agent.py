@@ -151,3 +151,59 @@ def test_powershell_scripts_parse(tmp_path):
              "exit $bad") % tmp_path
     r = subprocess.run([PWSH, "-NoProfile", "-Command", check], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_windows_agent_self_update_server_side(app, client, web, api):
+    import base64
+
+    from syschecker_server import signing
+    rel = signing.windows_release(app.state.settings)
+    assert rel["version"].endswith("-win") and rel["sig"]
+    served = client.get("/windows/syschecker-agent.ps1").content
+    sig = client.get("/windows/syschecker-agent.ps1.sig").text.strip()
+    assert served.startswith(b"\xef\xbb\xbf")                                  # BOM steckt in der Datei selbst
+    assert signing.verify(base64.b64decode(rel["pubkey"]), served, base64.b64decode(sig))
+    assert rel["pubkey"] in client.get("/windows/install-agent.ps1").content.decode("utf-8-sig")
+    creds = enroll(client, "win-app01")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = win_report()
+    rep["agent_version"] = "0.8.0-win"
+    rep["agent_update_key"] = signing.key_fingerprint(rel["pubkey"])
+    a.post("/api/v1/agent/report", json=rep)
+    page = web.get(f"/hosts/{creds['host_id']}").text
+    assert "Agent aktualisieren" in page and rel["version"] + " verfügbar" in page
+    r = api.post("/api/v1/jobs/bulk", json={"type": "agent_update", "target": "agent_outdated"}).json()
+    assert r["hosts"] == ["win-app01"]
+    assert [j["type"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == ["agent_update"]
+    rep["agent_update_key"] = ""                                                 # alter Agent ohne Schlüssel
+    a.post("/api/v1/agent/report", json=rep)
+    assert "install-agent.ps1</code> ausführen" in web.get(f"/hosts/{creds['host_id']}").text
+
+
+@pytest.mark.skipif(not PWSH, reason="PowerShell (pwsh) nicht installiert")
+def test_powershell_ed25519_matches_server(tmp_path):
+    """Die Ed25519-Prüfung im Windows-Agent erkennt Server-Signaturen und lehnt Manipulationen ab."""
+    import base64
+
+    from syschecker_server import signing
+    seed = bytes(range(32))
+    msg = ("# Agent\n$AgentVersion = '9.9.9-win'\n" + "ä" * 3000).encode()
+    sig = signing.sign(seed, msg)
+    (tmp_path / "msg.bin").write_bytes(msg)
+    agent = os.path.join(REPO, "agent", "syschecker-agent.ps1")
+    script = (f". '{agent}'\n"
+              f"$pub = [Convert]::FromBase64String('{base64.b64encode(signing.public_key(seed)).decode()}')\n"
+              f"$sig = [Convert]::FromBase64String('{base64.b64encode(sig).decode()}')\n"
+              f"$msg = [IO.File]::ReadAllBytes('{tmp_path / 'msg.bin'}')\n"
+              "$bad = [byte[]]$msg.Clone(); $bad[5] = $bad[5] -bxor 1\n"
+              "\"$(Test-Ed25519Signature $pub $msg $sig) $(Test-Ed25519Signature $pub $bad $sig)\"\n"
+              "\"$(Compare-AgentVersion '0.9.0-win' '0.10.0-win') $(Compare-AgentVersion '1.0.0-win' '1.0.0-win')\"\n"
+              f"\"$(Get-KeyFingerprint '{base64.b64encode(signing.public_key(seed)).decode()}')\"\n")
+    (tmp_path / "t.ps1").write_text(script, encoding="utf-8")
+    env = dict(os.environ, ProgramData=str(tmp_path))
+    r = subprocess.run([PWSH, "-NoProfile", "-File", str(tmp_path / "t.ps1")], capture_output=True, text=True,
+                       timeout=120, env=env)
+    lines = r.stdout.split()
+    assert lines[:4] == ["True", "False", "-1", "0"], r.stdout + r.stderr
+    assert lines[4] == signing.key_fingerprint(base64.b64encode(signing.public_key(seed)).decode())

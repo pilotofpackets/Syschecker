@@ -226,6 +226,31 @@ def list_vms(db: Database) -> list[dict]:
     return rows
 
 
+def cluster_counts(db: Database, cluster_id: int) -> tuple[int, int]:
+    """Anzahl VMs und Templates einer Umgebung im Inventar."""
+    n = db.one("SELECT SUM(template = 0) AS vms, SUM(template = 1) AS tpl FROM proxmox_vms WHERE cluster_id = ?",
+               (cluster_id,))
+    return n["vms"] or 0, n["tpl"] or 0
+
+
+def clean_ip(ip: str) -> str:
+    """Feste Ping-IP prüfen: '' (automatisch) oder eine IPv4-Adresse; sonst ValueError."""
+    import ipaddress
+    ip = (ip or "").strip()
+    if ip:
+        try:
+            ip = str(ipaddress.IPv4Address(ip))
+        except ValueError:
+            raise ValueError("Ungültige IPv4-Adresse")
+    return ip
+
+
+def set_ip_manual(db: Database, cluster_id: int, vmid: int, ip: str) -> None:
+    """Feste IP für den Ping einer VM ohne Agent setzen (leer = vom Guest-Agent bzw. aus Cloud-Init)."""
+    db.execute("UPDATE proxmox_vms SET ip_manual = ?, ping_alert = 0, ping_ok_at = NULL WHERE cluster_id = ? "
+               "AND vmid = ?", (ip, cluster_id, vmid))
+
+
 def vm_for_host(db: Database, host_id: str) -> dict | None:
     row = db.one("SELECT v.*, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
                  "WHERE v.host_id = ? ORDER BY v.updated_at DESC LIMIT 1", (host_id,))
@@ -379,6 +404,15 @@ def _refresh_snapshots(db: Database, vm: dict, client) -> None:
     snaps = client.snapshots(vm["node"], vm["vmid"], vm["kind"])
     db.execute("UPDATE proxmox_vms SET snapshots_json = ? WHERE cluster_id = ? AND vmid = ?",
                (json.dumps(snaps), vm["cluster_id"], vm["vmid"]))
+
+
+def refresh_backups(db: Database, vm: dict, client=None) -> list[dict]:
+    """Backups einer VM jetzt neu lesen (z. B. nach einer Sicherung), statt auf den Detail-Abgleich zu warten."""
+    client = client or _client_for(db, vm, timeout=30)
+    backups = sorted((b for b in client.backups(vm["node"]) if b["vmid"] == vm["vmid"]), key=lambda b: b["time"])
+    db.execute("UPDATE proxmox_vms SET backups_json = ? WHERE cluster_id = ? AND vmid = ?",
+               (json.dumps(backups), vm["cluster_id"], vm["vmid"]))
+    return backups
 
 
 def snapshot(db: Database, vm: dict, name: str, description: str, vmstate: bool = False, client=None) -> None:

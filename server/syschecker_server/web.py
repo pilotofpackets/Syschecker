@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -14,16 +13,16 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, auth_ext, drift, enrollment, hostplan, installers, mfa, notify, signing
+from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, installers, mfa, notify, signing
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
 from .permissions import allowed_hosts, require_host
-from .db import JOB_TYPES, ROLES, Database, has_role, normalize_mac
+from .db import JOB_TYPES, ROLES, Database, has_role
 from .vms import ACTIONS as VM_ACTIONS
 from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
-from .provisioning import HOSTNAME_RE, base_url, default_profile_name
-from .security import hash_password, sign_session, verify_password, verify_session
+from .provisioning import base_url, default_profile_name
+from .security import sign_session, verify_password, verify_session
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("syschecker.web")
@@ -360,7 +359,7 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
         packages = " ".join(pkg_pick)
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only)}, db)
-        hosts = select_hosts(db, target, profile or None, signing.agent_release(request.app.state.settings))
+        hosts = select_hosts(db, target, profile or None, signing.releases(request.app.state.settings))
         hosts = allowed_hosts(db, user, hosts)
     except ValueError as e:
         return redirect("/", err=str(e))
@@ -485,6 +484,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["plan_row"] = db.plan_for_host(host_id)
         from .db import WINDOWS_JOB_TYPES
         ctx["WIN_JOBS"] = WINDOWS_JOB_TYPES
+        ctx["agent_release"] = signing.windows_release(settings)
+        ctx["agent_state"] = signing.update_state(host, ctx["agent_release"])
         return render(request, "host_windows.html", **ctx)
     if tab == "packages":
         ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
@@ -602,13 +603,10 @@ async def host_ssh_password(host_id: str, request: Request, user: str = Depends(
     host = _host(db, host_id)
     require_host(db, user, host_id)
     form = await request.form()
-    params = {"mode": form.get("mode"), "users": form.getlist("users")}
     try:
-        params = validate_job("ssh_password", params)
+        job_id = hostactions.ssh_password(db, host, form.get("mode"), form.getlist("users"), user)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab=accounts", err=str(e))
-    job_id = db.create_job(host_id, "ssh_password", params, created_by=user, immediate=True)
-    db.audit(user, "host.ssh_password", f"{host['hostname']}: {params['mode']} {','.join(params['users'])}")
     return redirect(f"/hosts/{host_id}?tab=accounts", msg=f"Wird übernommen (Job #{job_id})")
 
 
@@ -619,11 +617,9 @@ def host_diagnose(host_id: str, topic: str = Form(...), unit: str = Form(""),
     host = _host(db, host_id)
     require_host(db, user, host_id)
     try:
-        params = validate_job("diagnose", {"topic": topic, "unit": unit})
+        job_id = hostactions.diagnose(db, host, topic, unit, user)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}", err=str(e))
-    job_id = db.create_job(host_id, "diagnose", params, created_by=user, immediate=True)
-    db.audit(user, "host.diagnose", f"{host['hostname']}: {topic} {params.get('unit', '')}".strip())
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -633,11 +629,9 @@ def host_time(host_id: str, servers: str = Form(""), timezone: str = Form(""),
     host = _host(db, host_id)
     require_host(db, user, host_id)
     try:
-        params = validate_job("time_set", {"servers": servers, "timezone": timezone})
+        job_id = hostactions.set_time(db, host, servers, timezone, user)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}", err=str(e))
-    job_id = db.create_job(host_id, "time_set", params, created_by=user, immediate=True)
-    db.audit(user, "host.time_set", f"{host['hostname']}: {' '.join(params['servers'])} {params.get('timezone', '')}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -647,15 +641,10 @@ def host_dns(host_id: str, dns: str = Form(""), search: str = Form(""),
     """DNS-Server ändern: im Soll-Zustand (Bauplan) speichern und das Netzwerk mit Rückabwicklung anwenden."""
     host = _host(db, host_id)
     require_host(db, user, host_id)
-    from . import changes
     try:
-        dns_list, search_list = hostplan.normalize_dns(dns), hostplan.normalize_search(search)
-        job_id, text = changes.dns_change(db, host, dns_list, search_list, user)
-    except hostplan.PlanError as e:
+        job_id = hostactions.set_dns(db, host, dns, search, user)
+    except ValueError as e:
         return redirect(f"/hosts/{host_id}", err=str(e))
-    if not job_id:
-        return redirect(f"/hosts/{host_id}", err="DNS nicht geändert: " + text)
-    db.audit(user, "host.dns", f"{host['hostname']}: {' '.join(dns_list) or 'DHCP'} {' '.join(search_list)}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -663,70 +652,27 @@ def host_dns(host_id: str, dns: str = Form(""), search: str = Form(""),
 async def host_nic_add(host_id: str, request: Request, user: str = Depends(web_role("operator")),
                        db: Database = Depends(get_db)):
     """Netzwerkkarte nachträglich: bei Proxmox-VMs an die VM hängen, dann im System per Agent einrichten."""
-    from . import proxmox, vms
     from .web_plans import nics_from_form
     host = _host(db, host_id)
     require_host(db, user, host_id)
     form = await request.form()
     raw = (nics_from_form(form) or [{}])[0]
-    vm = vms.vm_for_host(db, host_id)
-    row = db.plan_for_host(host_id)
     try:
-        nic = hostplan.normalize_nic(raw)
-        if not vm and not nic["interface"]:
-            raise hostplan.PlanError("Ohne Proxmox-VM: Name der Karte im System angeben (z. B. eth1)")
-    except hostplan.PlanError as e:
+        job_id, _ = hostactions.add_nic(db, host, raw, user)
+    except ValueError as e:
         return redirect(f"/hosts/{host_id}#nics", err=str(e))
-    note = ""
-    if vm:
-        nic["mac"] = proxmox.random_mac()
-        try:
-            name = vms.add_nic(db, vm, nic)
-        except proxmox.ProxmoxError as e:
-            return redirect(f"/hosts/{host_id}#nics", err=f"Proxmox: {e}")
-        note = f"{name} an VM {vm['vmid']} gehängt (MAC {nic['mac']}). "
-    method = (row["plan"].get("method") if row else None) or ("proxmox" if vm else "agent")
-    params = validate_job("nic_apply", {"mac": nic["mac"], "interface": nic["interface"],
-                                        "network": hostplan.nic_network({"method": method}, nic)})
-    job_id = db.create_job(host_id, "nic_apply", params, created_by=user, immediate=True)
-    db.execute("UPDATE jobs SET note = ? WHERE id = ?", (note + "Der Agent richtet die Karte im System ein.", job_id))
-    if row:
-        plan = row["plan"]
-        plan["extra_nics"] = list(plan.get("extra_nics") or []) + [nic]
-        db.save_plan(plan, user, row["id"])
-    db.audit(user, "host.nic_add", f"{host['hostname']}: {nic['mac'] or nic['interface']}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
 @router.post("/hosts/{host_id}/nics/remove")
 def host_nic_remove(host_id: str, mac: str = Form(""), interface: str = Form(""),
                     user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    from . import proxmox, vms
     host = _host(db, host_id)
     require_host(db, user, host_id)
     try:
-        params = validate_job("nic_remove", {"mac": mac, "interface": interface})
+        job_id, _ = hostactions.remove_nic(db, host, mac, interface, user)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}#nics", err=str(e))
-    row = db.plan_for_host(host_id)
-    if params["mac"] and row and params["mac"] == (row["plan"].get("mac") or "").lower():
-        return redirect(f"/hosts/{host_id}#nics", err="Die Hauptkarte wird nicht entfernt")
-    job_id = db.create_job(host_id, "nic_remove", params, created_by=user, immediate=True)
-    vm = vms.vm_for_host(db, host_id)
-    note = "Konfiguration im System wird entfernt."
-    if vm and params["mac"]:
-        try:
-            note += f" {vms.remove_nic(db, vm, params['mac'])} von VM {vm['vmid']} entfernt."
-        except proxmox.ProxmoxError as e:
-            note += f" Proxmox: {e}"
-    db.execute("UPDATE jobs SET note = ? WHERE id = ?", (note, job_id))
-    if row:
-        plan = row["plan"]
-        plan["extra_nics"] = [n for n in plan.get("extra_nics") or []
-                              if not ((params["mac"] and n.get("mac") == params["mac"])
-                                      or (params["interface"] and n.get("interface") == params["interface"]))]
-        db.save_plan(plan, user, row["id"])
-    db.audit(user, "host.nic_remove", f"{host['hostname']}: {params['mac'] or params['interface']}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -734,17 +680,12 @@ def host_nic_remove(host_id: str, mac: str = Form(""), interface: str = Form("")
 def host_fix(host_id: str, key: str = Form(...), user: str = Depends(web_role("operator")),
              db: Database = Depends(get_db)):
     """Fix vorbereiten: passenden Job als Entwurf anlegen – ausgeführt wird erst nach „Ausführen“."""
-    from . import fixes
     host = _host(db, host_id)
     require_host(db, user, host_id)
     try:
-        jtype, params, note = fixes.build(db, host, key)
-        params = validate_job(jtype, params, db)
+        job_id, _, _ = hostactions.fix_draft(db, host, key, user)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}", err=str(e))
-    job_id = db.create_job(host_id, jtype, params, created_by=user, draft=True)
-    db.execute("UPDATE jobs SET note = ? WHERE id = ?", (note, job_id))
-    db.audit(user, "host.fix_draft", f"{host['hostname']}: {key} (Job #{job_id})")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -766,20 +707,10 @@ def host_root(host_id: str, ssh: str = Form("no"), password: str = Form(""), loc
     """root-Konto auf einem Host: Passwort setzen/sperren, SSH-Anmeldung als root."""
     host = _host(db, host_id)
     require_host(db, user, host_id)
-    if password and len(password) < 8:
-        return redirect(f"/hosts/{host_id}?tab=accounts", err="root-Passwort: mindestens 8 Zeichen")
-    mode = "set" if password else "lock" if lock else "keep"
-    row = db.one("SELECT password FROM host_users WHERE host_id = ? AND name = 'root'", (host_id,)) or {}
-    if ssh == "password" and mode == "keep" and row.get("password") != "set":
-        return redirect(f"/hosts/{host_id}?tab=accounts", err="root hat kein Passwort – erst eins setzen")
     try:
-        params = validate_job("root_set", {"password_mode": mode, "password_hash": sha512_crypt(password)
-                                           if password else "", "ssh": ssh,
-                                           "ssh_keys": [k for k in keys.splitlines() if k.strip()]})
+        job_id = hostactions.set_root(db, host, ssh, password, bool(lock), keys, user)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab=accounts", err=str(e))
-    job_id = db.create_job(host_id, "root_set", params, created_by=user, immediate=True)
-    db.audit(user, "host.root", f"{host['hostname']}: Passwort {mode}, SSH {ssh}")
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -885,8 +816,8 @@ def containers_view(request: Request, q: str = "", filter: str = "", user: str =
                   images=sorted(images.items()))
 
 
-@router.get("/kernels", response_class=HTMLResponse)
-def kernels(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def kernel_overview(db: Database) -> dict:
+    """Kernel-Stände der Flotte, ausstehende Kernel-Updates, Hosts mit ausstehendem Neustart (Web und API)."""
     hosts = db.list_hosts()
     by_kernel: dict[str, list] = defaultdict(list)
     for h in hosts:
@@ -894,8 +825,13 @@ def kernels(request: Request, user: str = Depends(require_web_user), db: Databas
     pending = db.query(
         "SELECT h.id, h.hostname, h.kernel, u.name, u.new_version FROM updates u JOIN hosts h ON h.id = u.host_id "
         "WHERE u.name LIKE 'linux-image-%' OR u.name IN ('kernel', 'kernel-core') ORDER BY h.hostname")
-    return render(request, "kernels.html", by_kernel=sorted(by_kernel.items(), key=lambda kv: -len(kv[1])),
-                  pending=pending, reboot_hosts=[h for h in hosts if h["reboot_required"]])
+    return {"by_kernel": sorted(by_kernel.items(), key=lambda kv: -len(kv[1])), "pending": pending,
+            "reboot_hosts": [h for h in hosts if h["reboot_required"]]}
+
+
+@router.get("/kernels", response_class=HTMLResponse)
+def kernels(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    return render(request, "kernels.html", **kernel_overview(db))
 
 
 @router.get("/drift", response_class=HTMLResponse)
@@ -1086,14 +1022,7 @@ def profile_apply_time(name: str, user: str = Depends(web_role("admin")), db: Da
     profile = db.get_profile(name)
     if not profile:
         raise HTTPException(status_code=404)
-    n = 0
-    for h in db.query("SELECT id FROM hosts WHERE profile = ?", (name,)):
-        row = db.plan_for_host(h["id"])
-        t = hostplan.desired_time(profile, row["plan"] if row else None)
-        if t["servers"] or t["timezone"]:
-            db.create_job(h["id"], "time_set", {k: v for k, v in t.items() if v}, created_by=user, immediate=True)
-            n += 1
-    db.audit(user, "profile.apply_time", f"{name}: {n} Host(s)")
+    n = hostactions.profile_apply_time(db, profile, user)
     return redirect(f"/profiles/{name}", msg=f"Zeit/NTP wird auf {n} Host(s) gesetzt" if n else
                     "Keine Hosts mit diesem Profil (oder keine NTP-Server/Zeitzone eingetragen)")
 
@@ -1103,8 +1032,7 @@ def profile_clear_password(name: str, user: str = Depends(web_role("admin")), db
     profile = db.get_profile(name)
     if not profile:
         raise HTTPException(status_code=404)
-    profile["install"]["password_hash"] = ""
-    db.save_profile(profile)
+    hostactions.profile_clear_password(db, profile, user)
     return redirect(f"/profiles/{name}", msg="Passwort entfernt (Login nur noch per SSH-Key)")
 
 
@@ -1128,8 +1056,9 @@ def provisioning_view(request: Request, user: str = Depends(web_role("operator")
     agent_states: dict = {}
     for h in db.list_hosts():
         h["facts"] = (db.get_host(h["id"]) or {}).get("facts") or {}
-        agent_states.setdefault(signing.update_state(h, release), []).append(h)
-    return render(request, "provisioning.html", release=release, agent_states=agent_states,
+        agent_states.setdefault(signing.update_state(h, signing.release_for(settings, h)), []).append(h)
+    return render(request, "provisioning.html", release=release, win_release=signing.windows_release(settings),
+                  agent_states=agent_states,
                   key_fp=signing.key_fingerprint(release.get("pubkey", "")),
                   enroll_token=_visible_token(request, db.get_setting("enroll_token")),
                   api_token=_visible_token(request, request.app.state.api_token), base=base_url(request), profiles=db.list_profiles(),
@@ -1146,21 +1075,17 @@ def provisioning_view(request: Request, user: str = Depends(web_role("operator")
 @router.post("/provisioning/settings")
 def provisioning_settings(default_profile: str = Form(""), pxe_unknown_action: str = Form("menu"),
                           user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    if default_profile and db.get_profile(default_profile):
-        db.set_setting("default_profile", default_profile)
-    db.set_setting("pxe_unknown_action", "install" if pxe_unknown_action == "install" else "menu")
+    adminops.set_provisioning(db, default_profile, pxe_unknown_action)
     return redirect("/provisioning", msg="Einstellungen gespeichert")
 
 
 @router.post("/provisioning/machines")
 def machine_save(mac: str = Form(...), hostname: str = Form(...), profile: str = Form(""), notes: str = Form(""),
                  user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    if not normalize_mac(mac):
-        return redirect("/provisioning", err="Ungültige MAC-Adresse")
-    hostname = hostname.strip().lower()
-    if not HOSTNAME_RE.match(hostname):
-        return redirect("/provisioning", err="Ungültiger Hostname (a-z, 0-9, -)")
-    db.save_machine(mac, hostname, profile or None, notes.strip())
+    try:
+        hostname = hostactions.save_machine(db, mac, hostname, profile, notes)
+    except ValueError as e:
+        return redirect("/provisioning", err=str(e))
     return redirect("/provisioning", msg=f"Maschine {hostname} gespeichert")
 
 
@@ -1181,16 +1106,6 @@ def machine_delete(mac: str, user: str = Depends(web_role("operator")), db: Data
 # Benutzer
 # --------------------------------------------------------------------------
 
-USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
-MIN_PASSWORD = 10
-
-
-def _check_password(password: str) -> str | None:
-    if len(password) < MIN_PASSWORD:
-        return f"Passwort muss mindestens {MIN_PASSWORD} Zeichen lang sein"
-    return None
-
-
 @router.get("/users", response_class=HTMLResponse)
 def users(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300),
@@ -1203,76 +1118,33 @@ def users(request: Request, user: str = Depends(web_role("admin")), db: Database
 @router.post("/users")
 def user_create(username: str = Form(...), password: str = Form(...), role: str = Form("viewer"),
                 email: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    username = username.strip().lower()
-    if not USERNAME_RE.match(username):
-        return redirect("/users", err="Ungültiger Benutzername (a-z, 0-9, . _ -, 2–32 Zeichen)")
-    if username in ("api", "agent", "system", "scheduler"):   # interne Kennungen (z. B. globales API-Token = „api“)
-        return redirect("/users", err=f"„{username}“ ist reserviert")
-    if db.get_user(username):
-        return redirect("/users", err="Benutzer existiert bereits")
-    if role not in ROLES:
-        return redirect("/users", err="Unbekannte Rolle")
-    problem = _check_password(password)
-    if problem:
-        return redirect("/users", err=problem)
-    db.create_user(username, hash_password(password), role, email.strip())
-    db.audit(user, "user.create", f"{username} ({role})")
+    try:
+        username = adminops.create_user(db, user, username, password, role, email)
+    except ValueError as e:
+        return redirect("/users", err=str(e))
     return redirect("/users", msg=f"Benutzer {username} angelegt")
-
-
-def _guard_last_admin(db: Database, target: str, new_role: str | None = None, disabling: bool = False) -> str | None:
-    row = db.get_user(target)
-    if row and row["role"] == "admin" and not row["disabled"] and db.active_admin_count() <= 1:
-        if disabling or (new_role is not None and new_role != "admin"):
-            return "Der letzte aktive Admin kann nicht herabgestuft, deaktiviert oder gelöscht werden"
-    return None
 
 
 @router.post("/users/{username}")
 def user_update(username: str, role: str = Form(...), email: str = Form(""), disabled: str = Form(""),
                 password: str = Form(""), host_groups: list[str] = Form([]), groups_set: str = Form(""),
                 user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    target = db.get_user(username)
-    if not target:
+    try:
+        adminops.update_user(db, user, username, role, email, bool(disabled), password,
+                             host_groups if groups_set else None)   # Formular enthält die Gruppenauswahl
+    except LookupError:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
-    if (target.get("source") or "local") != "local":
-        # Rolle, Hostgruppen und Passwort kommen aus dem Verzeichnis (bei jeder Anmeldung neu)
-        role, password, groups_set = target["role"], "", ""
-    if role not in ROLES:
-        return redirect("/users", err="Unbekannte Rolle")
-    if username == user and (role != target["role"] or disabled):
-        # nie selbst aussperren: eigene Rolle nicht herabstufen, eigenes Konto nicht deaktivieren
-        return redirect("/users", err="Deine eigene Rolle kannst du nicht ändern und dein eigenes Konto nicht "
-                                      "deaktivieren – das muss ein anderer Admin machen")
-    problem = _guard_last_admin(db, username, new_role=role, disabling=bool(disabled))
-    if problem:
-        return redirect("/users", err=problem)
-    if password:
-        problem = _check_password(password)
-        if problem:
-            return redirect("/users", err=problem)
-    db.update_user(username, role=role, email=email.strip(), disabled=bool(disabled),
-                   password_hash=hash_password(password) if password else None)
-    if groups_set:                       # Formular enthält die Gruppenauswahl
-        from .groups import list_groups
-        known = {g["name"] for g in list_groups(db)}
-        db.execute("UPDATE users SET host_groups = ? WHERE username = ?",
-                   (",".join(g for g in host_groups if g in known), username))
-    db.audit(user, "user.update", f"{username}: Rolle {role}{', deaktiviert' if disabled else ''}"
-                                  f"{', Passwort gesetzt' if password else ''}"
-                                  f"{', Gruppen ' + ','.join(host_groups) if groups_set else ''}")
+    except ValueError as e:
+        return redirect("/users", err=str(e))
     return redirect("/users", msg=f"Benutzer {username} gespeichert")
 
 
 @router.post("/users/{username}/delete")
 def user_delete(username: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    if username == user:
-        return redirect("/users", err="Du kannst dich nicht selbst löschen")
-    problem = _guard_last_admin(db, username, disabling=True)
-    if problem:
-        return redirect("/users", err=problem)
-    db.delete_user(username)
-    db.audit(user, "user.delete", username)
+    try:
+        adminops.delete_user(db, user, username)
+    except ValueError as e:
+        return redirect("/users", err=str(e))
     return redirect("/users", msg=f"Benutzer {username} gelöscht")
 
 
@@ -1294,17 +1166,12 @@ def account(request: Request, user: str = Depends(require_web_user), db: Databas
 @router.post("/account/tokens", response_class=HTMLResponse)
 def account_token_create(request: Request, name: str = Form(...), role: str = Form("viewer"), days: int = Form(90),
                          user: str = Depends(require_web_user), db: Database = Depends(get_db)):
-    row = db.get_user(user)
     if (current_user(request) or {}).get("mfa_setup_required"):
         return redirect("/account", err="Zuerst die Zwei-Faktor-Anmeldung einrichten")
-    name = name.strip()[:60]
-    if not name:
-        return redirect("/account", err="Bezeichnung fehlt")
-    if role not in ROLES or not has_role(row["role"], role):
-        return redirect("/account", err="Ein Token kann höchstens die eigene Rolle haben")
-    days = max(1, min(days, 365))
-    token = db.create_api_token(user, name, role, int(time.time()) + days * 86400)
-    db.audit(user, "api_token.create", f"{name} ({role}, {days} Tage)")
+    try:
+        token = adminops.create_personal_token(db, user, name, role, days)
+    except ValueError as e:
+        return redirect("/account", err=str(e))
     # Token nur dieses eine Mal anzeigen (nicht in die URL)
     return account(request, user, db, new_token=token)
 
@@ -1328,8 +1195,7 @@ def admin_token_revoke(token_id: int, user: str = Depends(web_role("admin")), db
 @router.post("/users/settings/api-token")
 def global_api_token_setting(enabled: str = Form(""), user: str = Depends(web_role("admin")),
                              db: Database = Depends(get_db)):
-    db.set_setting("global_api_token_disabled", "0" if enabled else "1")
-    db.audit(user, "api_token.global", "an" if enabled else "aus")
+    adminops.set_global_api_token(db, user, bool(enabled))
     return redirect("/users", msg="Globales API-Token " + ("aktiv" if enabled else "deaktiviert"))
 
 
@@ -1413,38 +1279,35 @@ def account_mfa_disable(password: str = Form(...), user: str = Depends(require_w
 
 @router.post("/users/{username}/reset-2fa")
 def user_reset_2fa(username: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    if not db.get_user(username):
+    try:
+        adminops.reset_mfa(db, user, username)
+    except LookupError:
         raise HTTPException(status_code=404)
-    db.execute("UPDATE users SET mfa_method = '', totp_secret = NULL, totp_pending = NULL, mfa_attempts = 0, "
-               "session_gen = session_gen + 1 WHERE username = ?", (username,))
-    mfa.store_recovery_codes(db, username, [])
-    db.audit(user, "mfa.reset", username)
     return redirect("/users", msg=f"2FA für {username} zurückgesetzt")
 
 
 @router.post("/login-blocks/unlock")
 def ip_unlock(ip: str = Form(...), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    db.unlock_ip(ip.strip()[:64])
-    db.audit(user, "login.ip_unlock", ip.strip()[:64])
-    return redirect("/users", msg=f"Adresse {ip.strip()[:64]} wieder freigegeben")
+    ip = adminops.unlock_ip(db, user, ip)
+    return redirect("/users", msg=f"Adresse {ip} wieder freigegeben")
 
 
 @router.post("/users/{username}/unlock")
 def user_unlock(username: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    if not db.get_user(username):
+    try:
+        adminops.unlock_user(db, user, username)
+    except LookupError:
         raise HTTPException(status_code=404)
-    db.unlock_user(username)
-    db.audit(user, "user.unlock", username)
     return redirect("/users", msg=f"{username} entsperrt")
 
 
 @router.post("/users/settings/mfa")
 def users_mfa_policy(required_role: str = Form(""), user: str = Depends(web_role("admin")),
                      db: Database = Depends(get_db)):
-    if required_role not in ("", *ROLES):
-        return redirect("/users", err="Unbekannte Rolle")
-    db.set_setting("mfa_required_role", required_role)
-    db.audit(user, "mfa.policy", required_role or "keine Pflicht")
+    try:
+        adminops.set_mfa_policy(db, user, required_role)
+    except ValueError as e:
+        return redirect("/users", err=str(e))
     return redirect("/users", msg="2FA-Richtlinie gespeichert")
 
 
@@ -1452,17 +1315,13 @@ def users_mfa_policy(required_role: str = Form(""), user: str = Depends(web_role
 def account_update(request: Request, current_password: str = Form(...), new_password: str = Form(""),
                    email: str = Form(""), user: str = Depends(require_web_user), db: Database = Depends(get_db),
                    settings=Depends(get_settings)):
-    row = db.get_user(user)
-    if not _confirm_password(db, row, current_password):
-        return redirect("/account", err="Aktuelles Passwort ist falsch")
-    db.update_user(user, email=email.strip())
-    if not new_password or (row.get("source") or "local") != "local":
+    try:
+        changed = adminops.update_own_account(db, user, current_password, new_password, email,
+                                              lambda row, pw: _confirm_password(db, row, pw))
+    except ValueError as e:
+        return redirect("/account", err=str(e))
+    if not changed:
         return redirect("/account", msg="Gespeichert")
-    problem = _check_password(new_password)
-    if problem:
-        return redirect("/account", err=problem)
-    db.update_user(user, password_hash=hash_password(new_password))
-    db.audit(user, "user.password", "eigenes Passwort geändert")
     # Neue Session ausstellen (alte sind durch session_gen ungültig)
     row = db.get_user(user)
     resp = redirect("/account", msg="Passwort geändert")
@@ -1488,42 +1347,24 @@ def notify_settings(request: Request, user: str = Depends(web_role("admin")), db
 async def notify_settings_save(request: Request, user: str = Depends(web_role("admin")),
                                db: Database = Depends(get_db)):
     form = await request.form()
-    cfg = notify.load_config(db)
-    email = cfg["email"]
-    email["enabled"] = form.get("email_enabled") == "1"
-    email["host"] = str(form.get("smtp_host", "")).strip()
-    try:
-        email["port"] = int(form.get("smtp_port") or 587)
-    except ValueError:
-        return redirect("/settings", err="Ungültiger SMTP-Port")
-    email["security"] = form.get("smtp_security") if form.get("smtp_security") in ("starttls", "ssl", "none") \
-        else "starttls"
-    email["username"] = str(form.get("smtp_username", "")).strip()
-    if form.get("smtp_password"):
-        email["password"] = str(form.get("smtp_password"))
-    if form.get("smtp_password_clear") == "1":
-        email["password"] = ""
-    email["sender"] = str(form.get("smtp_sender", "")).strip()
-    email["recipients"] = [r.strip() for r in str(form.get("recipients", "")).replace(",", "\n").splitlines()
-                           if r.strip()]
-    email["to_admins"] = form.get("to_admins") == "1"
-    slack = cfg["slack"]
-    slack["enabled"] = form.get("slack_enabled") == "1"
-    webhook = str(form.get("slack_webhook", "")).strip()
-    if webhook:
-        if not webhook.startswith("https://"):
-            return redirect("/settings", err="Slack-Webhook muss mit https:// beginnen")
-        slack["webhook_url"] = webhook
     # je Kanal eigene Auswahl; event_<k> (ohne Kanal) gilt für beide
-    email["events"] = {k: form.get(f"ev_email_{k}") == "1" or form.get(f"event_{k}") == "1" for k in notify.EVENTS}
-    slack["events"] = {k: form.get(f"ev_slack_{k}") == "1" or form.get(f"event_{k}") == "1" for k in notify.EVENTS}
-    cfg["events"] = {k: email["events"][k] or slack["events"][k] for k in notify.EVENTS}
-    cfg["public_url"] = base_url(request)
-    from .teams import ROUTE_MODES
-    cfg["route_mode"] = form.get("route_mode") if form.get("route_mode") in ROUTE_MODES else "both"
-    notify.save_config(db, cfg)
-    db.audit(user, "settings.notify", f"E-Mail {'an' if email['enabled'] else 'aus'}, "
-                                      f"Slack {'an' if slack['enabled'] else 'aus'}")
+    data = {
+        "email": {"enabled": form.get("email_enabled") == "1", "host": form.get("smtp_host", ""),
+                  "port": form.get("smtp_port"), "security": form.get("smtp_security"),
+                  "username": form.get("smtp_username", ""), "password": form.get("smtp_password"),
+                  "password_clear": form.get("smtp_password_clear") == "1", "sender": form.get("smtp_sender", ""),
+                  "recipients": str(form.get("recipients", "")), "to_admins": form.get("to_admins") == "1",
+                  "events": {k: form.get(f"ev_email_{k}") == "1" or form.get(f"event_{k}") == "1"
+                             for k in notify.EVENTS}},
+        "slack": {"enabled": form.get("slack_enabled") == "1", "webhook_url": form.get("slack_webhook", ""),
+                  "events": {k: form.get(f"ev_slack_{k}") == "1" or form.get(f"event_{k}") == "1"
+                             for k in notify.EVENTS}},
+        "route_mode": form.get("route_mode"),
+    }
+    try:
+        adminops.save_notify(db, user, data, base_url(request))
+    except ValueError as e:
+        return redirect("/settings", err=str(e))
     return redirect("/settings", msg="Gespeichert")
 
 
@@ -1566,8 +1407,7 @@ def token_rotate(user: str = Depends(web_role("admin")), db: Database = Depends(
 
 @router.post("/provisioning/tokens/global")
 def token_global(enabled: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    db.set_setting("global_enroll_enabled", "1" if enabled else "0")
-    db.audit(user, "enroll_token.global", "an" if enabled else "aus")
+    adminops.set_global_enroll(db, user, bool(enabled))
     return redirect("/provisioning", msg="Gespeichert")
 
 
@@ -1578,7 +1418,7 @@ def token_create(request: Request, label: str = Form(""), profile: str = Form(""
         return redirect("/provisioning", err="Profil existiert nicht")
     token = enrollment.create(db, label.strip(), profile or None, uses, hours, user)
     url = base_url(request)
-    command = f"curl -fsSL '{url}/install.sh?token={token}" + (f"&profile={profile}" if profile else "") + "' | sudo sh"
+    command = adminops.install_command(url, token, profile)
     return render(request, "token_created.html", token=token, command=command, uses=uses, hours=hours,
                   label=label, ca=bool(request.app.state.settings.ca_pem()), base=url)
 

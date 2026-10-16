@@ -94,6 +94,28 @@ def save(db: Database, data: dict, tid: int | None = None) -> int:
     return int(cur.lastrowid)
 
 
+class NameTaken(ValueError):
+    pass
+
+
+def save_form(db: Database, form: dict, packages: list, tid: int | None = None) -> dict:
+    """Vorlage prüfen und speichern (Weboberfläche und API). ValueError bei ungültigen Eingaben oder Paketen,
+    NameTaken, wenn die Kennung schon eine andere Vorlage hat. Liefert die gespeicherten Daten samt id."""
+    data = clean(db, form)
+    from . import pkgcatalog
+    data["config"]["packages"] = list(dict.fromkeys(p for p in packages if p))
+    pkgcatalog.check(db, data["config"]["packages"], "VM-Vorlage")
+    other = get_template(db, data["name"])
+    if other and other["id"] != tid:
+        raise NameTaken("Kennung bereits vergeben")
+    data["id"] = save(db, data, tid)
+    return data
+
+
+def delete(db: Database, tid: int) -> None:
+    db.execute("DELETE FROM vm_templates WHERE id = ?", (tid,))
+
+
 def _gb(disk: str) -> float:
     n = int(disk[:-1])
     return n if disk.endswith("G") else n / 1024

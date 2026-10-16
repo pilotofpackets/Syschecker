@@ -76,6 +76,32 @@ def delete(db: Database, gid: int) -> None:
     db.execute("DELETE FROM host_groups WHERE id = ?", (gid,))
 
 
+def used_by_schedule(db: Database, name: str) -> str | None:
+    """Name eines Zeitplans, der die Gruppe verwendet (dann darf sie nicht gelöscht werden)."""
+    row = db.one("SELECT name FROM schedules WHERE group_name = ? LIMIT 1", (name,))
+    return row["name"] if row else None
+
+
+def assign_host(db: Database, host: dict, wanted: set) -> list[str]:
+    """Host direkt (als „fester Host“) genau den Gruppen ``wanted`` zuweisen bzw. aus den übrigen entfernen.
+
+    Regel-Mitgliedschaften bleiben unberührt. Liefert die Namen der geänderten Gruppen."""
+    changed = []
+    for g in list_groups(db):
+        fixed = list(g["rules"].get("hosts") or [])
+        has = host["hostname"] in fixed or host["id"] in fixed
+        if g["name"] in wanted and not has:
+            fixed.append(host["hostname"])
+        elif g["name"] not in wanted and has:
+            fixed = [x for x in fixed if x not in (host["hostname"], host["id"])]
+        else:
+            continue
+        g["rules"]["hosts"] = fixed
+        save(db, {"name": g["name"], "description": g["description"], "rules": g["rules"]}, g["id"])
+        changed.append(g["name"])
+    return changed
+
+
 class _Index:
     """Nachschlagedaten für viele Gruppen auf einmal (eine Abfrage je Art statt je Host)."""
 

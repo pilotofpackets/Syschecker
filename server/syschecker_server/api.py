@@ -246,7 +246,9 @@ def select_hosts(db: Database, target: str, profile: str | None = None, release:
     (= Agent veraltet und per Knopfdruck aktualisierbar)."""
     hosts = db.list_hosts()
     if target == "agent_outdated":
-        return [h for h in hosts if signing.update_state(db.get_host(h["id"]) or h, release or {}) == "outdated"]
+        def rel(h):
+            return (release or {}).get("windows", {}) if h.get("os_id") == "windows" else (release or {})
+        return [h for h in hosts if signing.update_state(db.get_host(h["id"]) or h, rel(h)) == "outdated"]
     if target == "all":
         return hosts
     if target == "updates":
@@ -707,7 +709,7 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
         if req.host_ids:
             hosts = [h for h in (db.get_host(i) for i in req.host_ids) if h]
         elif req.target:
-            hosts = select_hosts(db, req.target, req.profile, signing.agent_release(request.app.state.settings))
+            hosts = select_hosts(db, req.target, req.profile, signing.releases(request.app.state.settings))
         else:
             raise ValueError("host_ids oder target angeben")
         hosts = allowed_hosts(db, user, hosts)

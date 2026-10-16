@@ -27,6 +27,9 @@ REST = "*"
 REBOOT_TIMEOUT = 30 * 60          # so lange darf ein Host nach dem Neustart brauchen
 VERIFY_TIMEOUT = 30 * 60          # so lange darf die Funktionsprüfung (inkl. Abholen durch den Agent) dauern
 MAX_WAVES = 10
+# Jobarten, die als Rollout laufen können
+ROLLOUT_JOBS = ("upgrade", "full_upgrade", "install", "remove", "autoremove", "reboot", "update_cache",
+                "agent_update", "image_prune")
 STATES = {"running": "läuft", "waiting": "wartet auf nächste Welle", "paused": "angehalten (Fehler)",
           "done": "fertig", "cancelled": "abgebrochen"}
 
@@ -76,6 +79,12 @@ def start(db: Database, name: str, jtype: str, params: dict, hosts: list[dict], 
     from . import groups
     if jtype not in JOB_TYPES:
         raise ValueError("Unbekannte Jobart")
+    from .api import job_fits_host
+    other_os = [h["hostname"] for h in hosts if not job_fits_host(h, jtype)]
+    hosts = [h for h in hosts if job_fits_host(h, jtype)]      # z. B. „Pakete entfernen“ nicht auf Windows
+    if not hosts:
+        raise ValueError("Keine passenden Hosts" + (f" (anderes Betriebssystem: {', '.join(other_os[:5])})"
+                                                    if other_os else ""))
     remaining = {h["id"]: h for h in hosts}
     plan = []
     for i, w in enumerate(waves):
@@ -102,7 +111,41 @@ def start(db: Database, name: str, jtype: str, params: dict, hosts: list[dict], 
                        (rid, wave, pos, hid))
     left = f", {len(remaining)} Host(s) in keiner Welle (nicht berücksichtigt)" if remaining else ""
     _log(db, rid, f"gestartet von {who}: {sum(len(p) for p in plan)} Host(s) in {len(plan)} Welle(n){left}")
+    if other_os:
+        _log(db, rid, f"ausgelassen (Job passt nicht zum Betriebssystem): {', '.join(other_os[:20])}")
     return rid
+
+
+def create(db: Database, settings, who: str, form) -> tuple[int, dict]:
+    """Rollout aus Formular-/API-Feldern prüfen, anlegen und die erste Welle starten.
+
+    Felder: job_type, packages, security_only, delay_minutes, target, group_name/profile, waves (Text),
+    checks/verify_auto/verify_wait (Funktionsprüfung), name. Hosts werden auf die Gruppen-Rechte von ``who``
+    beschränkt. ValueError bei ungültiger Eingabe. Liefert (ID, Zusammenfassung)."""
+    from . import groups, signing
+    from .api import select_hosts, validate_job
+    from .permissions import allowed_hosts
+    jtype = form.get("job_type") or ""
+    if jtype not in ROLLOUT_JOBS:
+        raise ValueError("Diese Aktion geht nicht als Rollout")
+    params = validate_job(jtype, {"packages": form.get("packages") or "",
+                                  "security_only": bool(form.get("security_only")),
+                                  "delay_minutes": form.get("delay_minutes") or 1}, db)
+    target = form.get("target") or "all"
+    release = signing.releases(settings) if target == "agent_outdated" else None
+    hosts = select_hosts(db, target, (form.get("group_name") if target == "group" else form.get("profile"))
+                         or None, release)
+    hosts = allowed_hosts(db, who, hosts)
+    waves = parse_waves(str(form.get("waves") or ""), {g["name"] for g in groups.list_groups(db)})
+    if not waves:
+        raise ValueError("Mindestens eine Welle angeben")
+    if not hosts:
+        raise ValueError("Keine Hosts in der Auswahl")
+    checks = verify.from_form(form)
+    name = str(form.get("name") or "").strip()[:100] or JOB_TYPES[jtype]
+    rid = start(db, name, jtype, params, hosts, waves, who, checks=checks)
+    advance(db, rid)
+    return rid, {"name": name, "hosts": len(hosts), "waves": len(waves)}
 
 
 def _log(db: Database, rid: int, text: str) -> None:

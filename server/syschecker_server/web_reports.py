@@ -62,15 +62,66 @@ def patch_report(request: Request, month: str = "", group: str = "", format: str
     return render(request, "patch_report.html", rep=rep, STATUS_COLOR=export.STATUS_COLOR)
 
 
-@router.get("/export/{kind}.csv")
-def export_csv(kind: str, group: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
-    if kind not in export.KINDS:
+def _json_download(data, filename: str) -> Response:
+    import json
+    return _download(json.dumps(data, ensure_ascii=False, indent=1, default=str).encode("utf-8"), filename,
+                     "application/json; charset=utf-8")
+
+
+@router.get("/export/{kind}.{fmt}")
+def export_file(request: Request, kind: str, fmt: str, group: str = "", q: str = "",
+                user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    """Exporte als CSV oder JSON. kind = hosts, updates, packages, … oder summary (Kennzahlen der Übersicht);
+    q = nur Zeilen mit diesem Text (wie das Filterfeld der Host-Übersicht)."""
+    if fmt not in ("csv", "json") or (kind not in export.KINDS and kind != "summary"):
         raise HTTPException(status_code=404)
+    stamp = _stamp(db)
+    if kind == "summary":
+        data = export.summary(db, request.app.state.settings.offline_after)
+        db.audit(user, f"export.{fmt}", "summary")
+        if fmt == "json":
+            return _json_download(data, f"syschecker-kennzahlen-{stamp}.json")
+        return _download(export.to_csv(["Kennzahl", "Schlüssel", "Wert"],
+                                       [[export.SUMMARY_LABELS.get(k, k), k, v] for k, v in data.items()]),
+                         f"syschecker-kennzahlen-{stamp}.csv", "text/csv; charset=utf-8")
     try:
-        header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db))
+        header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db), q=q.strip())
     except ValueError as e:
         return redirect("/reports", err=str(e))
-    db.audit(user, "export.csv", f"{kind} {group}".strip())
+    db.audit(user, f"export.{fmt}", f"{kind} {group} {q}".strip())
     suffix = "".join(c if c.isalnum() or c in "-_" else "_" for c in group)
-    return _download(export.to_csv(header, rows), f"syschecker-{kind}{'-' + suffix if suffix else ''}-{_stamp(db)}.csv",
-                     "text/csv; charset=utf-8")
+    name = f"syschecker-{kind}{'-' + suffix if suffix else ''}-{stamp}"
+    if fmt == "json":
+        return _json_download([dict(zip(header, r)) for r in rows], name + ".json")
+    return _download(export.to_csv(header, rows), name + ".csv", "text/csv; charset=utf-8")
+
+
+@router.get("/hosts/{host_id}/export.json")
+def host_export_json(host_id: str, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    """Alle Daten eines Hosts als ein JSON-Dokument."""
+    try:
+        data = export.host_detail(db, host_id, admin=(current_user_role(db, user) == "admin"))
+    except ValueError:
+        raise HTTPException(status_code=404)
+    db.audit(user, "export.host", data["host"].get("hostname", host_id))
+    return _json_download(data, f"syschecker-{data['host'].get('hostname', host_id)}-{_stamp(db)}.json")
+
+
+@router.get("/hosts/{host_id}/export/{kind}.{fmt}")
+def host_export_part(host_id: str, kind: str, fmt: str, user: str = Depends(require_web_user),
+                     db: Database = Depends(get_db)):
+    """Ein Bereich eines Hosts (Pakete, Updates, Dienste, Konten, Netzwerk, …) als CSV oder JSON."""
+    host = db.get_host(host_id)
+    if not host or kind not in export.KINDS or fmt not in ("csv", "json"):
+        raise HTTPException(status_code=404)
+    header, rows = export.dataset(db, kind, None, scheduling.timezone(db), host_ids=[host_id])
+    db.audit(user, f"export.{fmt}", f"{kind} {host['hostname']}")
+    name = f"syschecker-{host['hostname']}-{kind}-{_stamp(db)}"
+    if fmt == "json":
+        return _json_download([dict(zip(header, r)) for r in rows], name + ".json")
+    return _download(export.to_csv(header, rows), name + ".csv", "text/csv; charset=utf-8")
+
+
+def current_user_role(db: Database, username: str) -> str:
+    u = db.get_user(username) if hasattr(db, "get_user") else None
+    return (u or {}).get("role", "")

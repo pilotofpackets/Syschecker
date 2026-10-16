@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-import urllib.parse
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
-from . import forward
+from . import adminops, forward
 from .db import Database
 from .deps import get_db, web_role
 from .web import redirect, render
@@ -45,20 +44,11 @@ async def forward_save(request: Request, user: str = Depends(web_role("admin")),
         except forward.ForwardError as e:
             return redirect("/settings/forward", err=f"Test fehlgeschlagen: {e}")
     if action.startswith("fingerprint_"):
-        target = action[12:]
-        if target == "syslog":
-            host, port = cfg["syslog_host"].strip("[]"), int(cfg["syslog_port"])
-        elif target in ("splunk", "http"):
-            u = urllib.parse.urlsplit(cfg[f"{target}_url"])
-            host, port = u.hostname or "", u.port or 443
-        else:
-            return redirect("/settings/forward", err="Unbekanntes Ziel")
         try:
-            fp = forward.peer_fingerprint(host, port)
+            fp = adminops.forward_fingerprint(db, user, action[12:])
+        except ValueError as e:
+            return redirect("/settings/forward", err=str(e))
         except OSError as e:
             return redirect("/settings/forward", err=f"Fingerprint nicht abrufbar: {e}")
-        forward.save_config(db, {**{k: v for k, v in cfg.items() if k not in forward.SECRETS},
-                                 f"{target}_fingerprint": fp})
-        db.audit(user, "forward.fingerprint", f"{target}: {fp}")
         return redirect("/settings/forward", msg=f"Fingerprint übernommen: {fp} – bitte mit dem Server vergleichen")
     return redirect("/settings/forward", msg="Gespeichert")

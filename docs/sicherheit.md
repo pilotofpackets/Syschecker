@@ -141,6 +141,7 @@ Offline-Schlüssel einrichten:
 syschecker-server agent-keygen ~/syschecker-agent.key      # gibt SYSCHECKER_AGENT_PUBKEY=… aus
 # bei jeder neuen Agent-Version:
 syschecker-server sign-agent ~/syschecker-agent.key agent/syschecker_agent.py   # erzeugt …py.sig
+syschecker-server sign-agent ~/syschecker-agent.key agent/syschecker-agent.ps1  # Windows-Agent (…ps1.sig)
 ```
 
 `SYSCHECKER_AGENT_PUBKEY` in der Server-Konfiguration setzen, `syschecker_agent.py.sig` neben die Agent-Datei legen, Hosts einmal per `install.sh` neu installieren (neuer Schlüssel). Ohne gültige `.sig` bietet der Server kein Update an.
@@ -218,7 +219,7 @@ Für Proxmox-VMs mit `managed: false` installiert syschecker **keinen** Agent. D
 ### Windows (Einrichtung und Windows-Agent)
 
 - **Einrichtung beim ersten Start**: Das Bootstrap im Template liest das Bauplan-Token aus der SMBIOS-Seriennummer und holt per HTTPS (`POST /api/v1/windows/setup`) ein Skript nur für diese VM. Es enthält – falls Domänenbeitritt gewählt – das **Passwort des Beitrittskontos**. Deshalb: eigenes Konto, das nur Computerobjekte in der Ziel-OU anlegen darf (kein Domänen-Admin). Das Skript wird nur im Speicher ausgeführt; die Antwortdatei mit dem Administrator-Passwort löscht `SetupComplete.cmd` bzw. die Einrichtung. Ohne Agent verfällt das Token nach der Einrichtung, mit Agent bei dessen Registrierung. Solange das Token gilt, kann jeder, der es kennt (z. B. Proxmox-Admins über die VM-Konfiguration), das Skript abrufen.
-- **Windows-Agent**: PowerShell-Skript als geplante Aufgabe unter **SYSTEM** (entspricht root), kein offener Port. Das Host-Token liegt mit **DPAPI (LocalMachine)** verschlüsselt in `C:\ProgramData\syschecker\agent.json`, das Verzeichnis ist nur für SYSTEM und Administratoren zugänglich. Er führt **nur** `refresh`, `upgrade` (Windows Update), `reboot` und `win_install` (Programme aus dem Windows-Katalog, winget/Chocolatey) aus; jeder andere Job wird abgelehnt. Ein automatisches, signiertes Selbstupdate wie beim Linux-Agent gibt es (noch) nicht – Updates nur per `install-agent.ps1`.
+- **Windows-Agent**: PowerShell-Skript als geplante Aufgabe unter **SYSTEM** (entspricht root), kein offener Port. Das Host-Token liegt mit **DPAPI (LocalMachine)** verschlüsselt in `C:\ProgramData\syschecker\agent.json`, das Verzeichnis ist nur für SYSTEM und Administratoren zugänglich. Er führt **nur** `refresh`, `upgrade` (Windows Update), `reboot`, `win_install` (Programme aus dem Windows-Katalog, winget/Chocolatey), `verify` (nur lesend), `autoupdate_set` (Windows-Update-Richtlinie) und `agent_update` aus; jeder andere Job wird abgelehnt. Selbstupdates wie beim Linux-Agent: nur mit gültiger **Ed25519-Signatur** (derselbe Schlüssel, auch Offline-Schlüssel; der öffentliche Schlüssel steht seit der Installation in `agent.json`) und nie als Downgrade.
 - **Fremde Windows-VMs** bekommen keinen Agent; syschecker liest dort nur über Proxmox die Infos des QEMU-Guest-Agents (ohne `exec`).
 
 ### Externe Sicherungsziele (S3, SFTP, FTP)

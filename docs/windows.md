@@ -179,7 +179,8 @@ Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\
     powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token <Registrierungs-Token>
     ```
     Nutzt syschecker eine interne CA, muss sie vorher vertrauenswürdig sein (per GPO oder `certutil -addstore Root ca.crt`). Danach trägt das Skript sie selbst ein.
-- **Aktualisieren:** dasselbe Skript **ohne** `-Token` erneut ausführen. Die Registrierung bleibt; ein automatisches Selbstupdate wie beim Linux-Agent gibt es für Windows noch nicht.
+- **Aktualisieren (signiert, wie beim Linux-Agent):** Auf der Host-Seite „Agent aktualisieren“, für alle auf einmal *Bereitstellen → PXE & USB-Installation → Agent-Updates → Alle aktualisieren* (oder in Wellen, per Zeitplan oder `POST /api/v1/jobs/bulk` mit `{"type": "agent_update", "target": "agent_outdated"}`). Der Agent lädt `syschecker-agent.ps1` samt Signatur, prüft die **Ed25519-Signatur** gegen den Schlüssel, den er bei der Installation bekommen hat (in PowerShell, ohne Zusatzmodule), installiert **nie eine ältere Version**, prüft die neue Datei auf Syntaxfehler, behält die vorige als `.bak` und startet sich neu. Mit Offline-Schlüssel (`SYSCHECKER_AGENT_PUBKEY`) auch die Windows-Datei signieren: `syschecker-server sign-agent <schlüssel> agent/syschecker-agent.ps1`.
+  Agents, die vor dieser Funktion installiert wurden, kennen den Schlüssel noch nicht: einmal `install-agent.ps1` **ohne** `-Token` ausführen (die Registrierung bleibt), danach geht es per Knopf.
 - **Entfernen:** `install-agent.ps1 -Uninstall`, danach den Host in syschecker löschen.
 - **Gemeldet** (Host-Seite mit eigenen Reitern für Windows):
   - Programme (Registry „Programme und Features“, 64 und 32 Bit);
@@ -197,6 +198,9 @@ Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\
   | Inventar melden | sofort einen Report senden |
   | Windows-Updates installieren | alle oder nur Sicherheitsupdates, per Windows-Update-API; Neustart danach als eigener Job |
   | Neustart | mit Verzögerung in Minuten |
+  | Funktionsprüfung | Dienste laufen, Ports offen, URLs antworten (nach Updates, für Rollouts) |
+  | Automatische OS-Updates ein/aus | Windows-Update-Richtlinie „automatisch installieren“ bzw. „nur melden“ |
+  | Agent aktualisieren | signiertes Selbstupdate (siehe oben) |
   | Windows-Programme installieren | aus dem Windows-Programmkatalog (winget/Chocolatey) |
 
   Jeder Job läuft in einem eigenen PowerShell-Prozess, damit das Lebenszeichen weiterläuft. Wartungsfenster und Update-Sperren gelten wie bei Linux.
@@ -204,6 +208,15 @@ Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\
   - Zugangsdaten liegen in `C:\ProgramData\syschecker\agent.json`. Das Token ist mit DPAPI (LocalMachine) verschlüsselt, das Verzeichnis nur für SYSTEM und Administratoren lesbar.
   - Das Protokoll steht in `C:\ProgramData\syschecker\agent.log`.
 - **Nicht für Windows:** Grundschutz-Prüfungen, Sicherheitslücken-Abgleich (OSV) und Profile/Soll-Zustand sind Linux-spezifisch und laufen für Windows-Hosts nicht.
+
+### Windows-Updates nach Plan (wie bei Linux)
+
+- **Sofort:** Host-Seite → „Windows-Updates installieren“ bzw. Reiter „Updates“ → „nur Sicherheitsupdates“ / „alle installieren“.
+- **Nach Plan:** *Änderungen → Zeitpläne & Wartungsfenster* → Zeitplan „Updates installieren“ (z. B. Sonntag 02:00, Ziel „mit Sicherheitsupdates“ oder eine Hostgruppe) und ein zweiter Zeitplan „Neustart“ für Hosts „mit ausstehendem Neustart“ (z. B. 03:00). Wartungsfenster und Update-Sperren gelten wie bei Linux.
+- **Snapshot vorher:** Ist der Windows-Host einer Proxmox-VM zugeordnet (über Bauplan, Hardware-UUID oder MAC – passiert automatisch), legt syschecker vor jedem Update-Job einen Snapshot an und liefert den Job erst danach aus (*Verwaltung → Proxmox-Umgebungen → Sicherheitsnetz*). Mit QEMU-Guest-Agent friert Proxmox dabei das Dateisystem über VSS kurz ein.
+- **In Wellen:** *Änderungen → Rollouts* – z. B. erst die Test-Gruppe, 24 h später der Rest; die **Funktionsprüfung** danach (laufende Dienste, Ports, URLs) führt der Windows-Agent ebenfalls aus und hält den Rollout bei Fehlern an.
+- **Windows soll nicht selbst installieren:** Reiter „Updates“ → „ausschalten (nur nach Plan)“ bzw. für alle Hosts *Änderungen → Zeitpläne & Wartungsfenster → Automatische OS-Updates*. Technisch setzt der Agent die Richtlinie `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` auf „nur melden“ (`AUOptions = 2`); einschalten setzt „automatisch installieren, täglich 03:00, kein Neustart bei angemeldeten Benutzern“. Eine Domänen-GPO für Windows Update hat Vorrang – dann dort einstellen (oder WSUS).
+- Jobs, die es für Windows nicht gibt (z. B. „Unbenutzte Pakete entfernen“), lassen Zeitpläne, Rollouts und Massen-Jobs bei Windows-Hosts aus.
 
 ## 5. Was über die Domäne (GPO) besser geht
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -37,12 +36,7 @@ def proxmox_settings(request: Request, cluster: str = "", test: str = "", user: 
             raise HTTPException(status_code=404)
     info, version = None, ""
     if test and cfg.get("id") and proxmox.configured(cfg):
-        info = proxmox.choices(db, cfg["id"], checks=True)
-        if not info["error"]:
-            try:
-                version = proxmox.ProxmoxClient(cfg, timeout=10).version().get("version", "")
-            except proxmox.ProxmoxError as e:
-                info["error"] = str(e)
+        info, version = proxmox.check_connection(db, cfg)
     snippet = proxmox.firstboot_snippet(base_url(request), ca_pem(request))
     return render(request, "proxmox.html", cfg=cfg, clusters=clusters, info=info, pve_version=version,
                   snippet=snippet, safety=safety.config(db), ON_ERROR=safety.ON_ERROR)
@@ -64,37 +58,13 @@ async def proxmox_safety_save(request: Request, user: str = Depends(web_role("ad
 async def proxmox_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     form = await request.form()
     cid = int(form.get("cluster_id") or 0) or None
-    cfg = (proxmox.get_cluster(db, cid) if cid else None) or dict(proxmox.DEFAULT_CONFIG)
     back = f"/settings/proxmox?cluster={cid or 'new'}"
-    name = str(form.get("name") or "").strip()
-    if not name or not re.match(r"^[\w .\-()äöüÄÖÜß]{1,60}$", name):
-        return redirect(back, err="Name der Umgebung fehlt oder enthält ungültige Zeichen (z. B. „Standort A“)")
-    if any(c["name"] == name and c["id"] != cid for c in proxmox.list_clusters(db)):
-        return redirect(back, err="Name ist bereits vergeben")
-    cfg["name"] = name
-    for key in ("url", "token_id", "tls_mode", "node", "storage", "bridge", "snippet_storage", "snippet_name",
-                "backup_storage"):
-        if key in form:
-            cfg[key] = str(form.get(key) or "").strip()
-    if form.get("token_secret"):
-        cfg["token_secret"] = str(form.get("token_secret")).strip()
-    if "fingerprint" in form:
-        cfg["fingerprint"] = str(form.get("fingerprint") or "").strip().upper()
-    if "ca_pem" in form:
-        cfg["ca_pem"] = str(form.get("ca_pem") or "").strip()
-    if cfg["url"] and not cfg["url"].startswith("https://"):
-        return redirect(back, err="URL muss mit https:// beginnen, z. B. https://pve.lan:8006")
-    if cfg["token_id"] and not re.match(r"^[^@\s]+@[^!\s]+![A-Za-z0-9_.-]+$", cfg["token_id"]):
-        return redirect(back, err="Token-ID im Format benutzer@realm!tokenname (z. B. root@pam!syschecker)")
-    if cfg["tls_mode"] not in ("fingerprint", "ca", "none"):
-        cfg["tls_mode"] = "fingerprint"
-    if form.get("fetch_fingerprint") == "1" and cfg["url"]:
-        try:
-            cfg["fingerprint"] = proxmox.ProxmoxClient(cfg, timeout=10).peer_fingerprint()
-        except (proxmox.ProxmoxError, OSError) as e:
-            return redirect(back, err=f"Fingerprint nicht abrufbar: {e}")
+    try:
+        cfg = proxmox.cluster_from_form(db, form, cid)
+    except (ValueError, proxmox.ProxmoxError) as e:
+        return redirect(back, err=str(e))
     cid = proxmox.save_cluster(db, cfg, cid)
-    db.audit(user, "proxmox.config", f"{name}: {cfg['url']}")
+    db.audit(user, "proxmox.config", f"{cfg['name']}: {cfg['url']}")
     return redirect(f"/settings/proxmox?cluster={cid}&test=1", msg="Gespeichert – Verbindung wird getestet")
 
 
@@ -143,17 +113,13 @@ def vms_page(request: Request, q: str = "", user: str = Depends(require_web_user
 def vm_set_ip(cluster_id: int, vmid: int, ip: str = Form(""), user: str = Depends(web_role("operator")),
               db: Database = Depends(get_db)):
     """Feste IP für den Ping einer VM ohne Agent (leer = vom Guest-Agent bzw. aus Cloud-Init)."""
-    import ipaddress
-    ip = ip.strip()
-    if ip:
-        try:
-            ip = str(ipaddress.IPv4Address(ip))
-        except ValueError:
-            return redirect(f"/vms/{cluster_id}/{vmid}", err="Ungültige IPv4-Adresse")
+    try:
+        ip = vms.clean_ip(ip)
+    except ValueError as e:
+        return redirect(f"/vms/{cluster_id}/{vmid}", err=str(e))
     if not vms.get_vm(db, cluster_id, vmid):
         raise HTTPException(status_code=404)
-    db.execute("UPDATE proxmox_vms SET ip_manual = ?, ping_alert = 0, ping_ok_at = NULL WHERE cluster_id = ? "
-               "AND vmid = ?", (ip, cluster_id, vmid))
+    vms.set_ip_manual(db, cluster_id, vmid, ip)
     db.audit(user, "vm.ip", f"{cluster_id}/{vmid} {ip or 'automatisch'}")
     return redirect(f"/vms/{cluster_id}/{vmid}", msg="Gespeichert")
 
@@ -204,9 +170,7 @@ def vms_sync(user: str = Depends(web_role("operator")), db: Database = Depends(g
         if isinstance(result[c["name"]], str):                    # Fehlermeldung
             parts.append(f"{c['name']}: {result[c['name']]}")
             continue
-        n = db.one("SELECT SUM(template = 0) AS vms, SUM(template = 1) AS tpl FROM proxmox_vms WHERE cluster_id = ?",
-                   (c["id"],))
-        vms_n, tpl_n = n["vms"] or 0, n["tpl"] or 0
+        vms_n, tpl_n = vms.cluster_counts(db, c["id"])
         parts.append(f"{c['name']}: {vms_n} VM(s)" + (f" und {tpl_n} Template(s)" if tpl_n else ""))
     return redirect("/vms", msg="Abgleich fertig – " + ", ".join(parts))
 
@@ -311,22 +275,15 @@ async def vm_template_save(request: Request, user: str = Depends(web_role("admin
     form = await request.form()
     tid = int(form.get("id") or 0) or None
     try:
-        data = catalog.clean(db, dict(form))
-        from . import pkgcatalog
-        data["config"]["packages"] = list(dict.fromkeys(p for p in form.getlist("packages") if p))
-        pkgcatalog.check(db, data["config"]["packages"], "VM-Vorlage")
+        data = catalog.save_form(db, dict(form), form.getlist("packages"), tid)
     except ValueError as e:
         return redirect(f"/vm-templates?edit={tid or 'new'}", err=str(e))
-    other = catalog.get_template(db, data["name"])
-    if other and other["id"] != tid:
-        return redirect(f"/vm-templates?edit={tid or 'new'}", err="Kennung bereits vergeben")
-    catalog.save(db, data, tid)
     db.audit(user, "vm_template.save", data["name"])
     return redirect("/vm-templates", msg=f"Vorlage „{data['title']}“ gespeichert")
 
 
 @router.post("/vm-templates/{tid}/delete")
 def vm_template_delete(tid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    db.execute("DELETE FROM vm_templates WHERE id = ?", (tid,))
+    catalog.delete(db, tid)
     db.audit(user, "vm_template.delete", str(tid))
     return redirect("/vm-templates", msg="Vorlage gelöscht")

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<h1>Dashboard</h1>
+<div class="toolbar"><h1 style="margin:0">Dashboard</h1>
+  <span><a class="btn small secondary" href="/export/summary.csv">Kennzahlen CSV</a> <a class="btn small secondary" href="/export/summary.json">JSON</a> <a class="btn small secondary" href="/reports">weitere Exporte …</a></span></div>
 
 {% macro tile(value, label, link=None, tone='') -%}
 <a class="tile {{ tone }}" {% if link %}href="{{ link }}"{% endif %} style="color:inherit;text-decoration:none">

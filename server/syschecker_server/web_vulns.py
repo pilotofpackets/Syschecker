@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import vulns
+from . import adminops, vulns
 from .db import Database
 from .deps import get_db, get_settings, require_web_user, web_role
 from .web import redirect, render
@@ -16,19 +16,7 @@ router = APIRouter(include_in_schema=False)
 @router.get("/vulns", response_class=HTMLResponse)
 def vulns_page(request: Request, host: str = "", severity: str = "", user: str = Depends(require_web_user),
                db: Database = Depends(get_db), settings=Depends(get_settings)):
-    where, params = "", []
-    if host:
-        where = "WHERE h.host_id = ?"
-        params.append(host)
-    rows = db.query(
-        "SELECT a.id, a.summary, a.cves, a.severity, a.url, a.published, COUNT(DISTINCT h.host_id) AS hosts, "
-        "GROUP_CONCAT(DISTINCT h.source) AS sources, MIN(h.first_seen) AS first_seen "
-        f"FROM vuln_hits h JOIN vuln_advisories a ON a.id = h.advisory_id {where} "
-        "GROUP BY a.id", tuple(params))
-    if severity:
-        rows = [r for r in rows if vulns.severity_rank(r["severity"]) >= vulns.severity_rank(severity)]
-    rows.sort(key=lambda r: r["published"], reverse=True)                       # neueste zuerst …
-    rows.sort(key=lambda r: (-vulns.severity_rank(r["severity"]), -r["hosts"]))  # … innerhalb von Schwere/Hosts
+    rows = adminops.vuln_advisories(db, host, severity)
     hosts = db.list_hosts()
     uncovered = [h for h in hosts if not vulns.ecosystems_for(h)]
     return render(request, "vulns.html", advisories=rows, hosts=hosts, uncovered=uncovered, host_filter=host,
@@ -60,10 +48,8 @@ def vulns_sync(request: Request, user: str = Depends(web_role("operator")), db: 
 @router.post("/vulns/settings")
 def vulns_settings(enabled: str = Form(""), url: str = Form(""), user: str = Depends(web_role("admin")),
                    db: Database = Depends(get_db)):
-    url = url.strip().rstrip("/")
-    if url and not url.startswith(("https://", "http://", "file:///")):
-        return redirect("/vulns", err="Quelle muss mit https://, http:// oder file:/// beginnen")
-    db.set_setting("vuln_enabled", "1" if enabled else "0")
-    db.set_setting("vuln_url", url)
-    db.audit(user, "vulns.settings", f"{'an' if enabled else 'aus'} {url or 'Standard'}")
+    try:
+        adminops.save_vuln_settings(db, user, bool(enabled), url)
+    except ValueError as e:
+        return redirect("/vulns", err=str(e))
     return redirect("/vulns", msg="Gespeichert")

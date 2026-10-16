@@ -21,6 +21,10 @@ KINDS = {
     "packages": "Installierte Pakete je Host",
     "vulns": "Sicherheitslücken je Host",
     "health": "Zustandsprobleme",
+    "services": "Dienste je Host",
+    "accounts": "Benutzerkonten je Host",
+    "network": "IP-Adressen und Netzwerkkarten je Host",
+    "containers": "Container je Host",
 }
 
 
@@ -54,8 +58,22 @@ def _hosts(db: Database, group: str | None) -> list[dict]:
     return hosts
 
 
-def dataset(db: Database, kind: str, group: str | None = None, tz=None) -> tuple[list[str], list[list]]:
+def dataset(db: Database, kind: str, group: str | None = None, tz=None, host_ids=None,
+            q: str = "") -> tuple[list[str], list[list]]:
+    """Export-Tabelle. host_ids: nur diese Hosts (z. B. Host-Seite); q: nur Zeilen, die den Text enthalten
+    (wie das Filterfeld der Übersicht)."""
+    header, rows = _dataset(db, kind, group, tz, host_ids)
+    if q:
+        needle = q.lower()
+        rows = [r for r in rows if needle in " ".join(str(v) for v in r).lower()]
+    return header, rows
+
+
+def _dataset(db: Database, kind: str, group: str | None, tz, host_ids) -> tuple[list[str], list[list]]:
     hosts = _hosts(db, group)
+    if host_ids is not None:
+        wanted = set(host_ids)
+        hosts = [h for h in hosts if h["id"] in wanted]
     names = {h["id"]: h["hostname"] for h in hosts}
     ids = list(names)
     marks = ",".join("?" * len(ids)) or "''"
@@ -110,7 +128,117 @@ def dataset(db: Database, kind: str, group: str | None = None, tz=None) -> tuple
                                   "AND i.key = host_health.key)", ids)]
         rows.sort(key=lambda r: (r[2] != "kritisch", r[0].lower()))
         return header, rows
+    if kind == "services":
+        header = ["Host", "Dienst", "Start", "Status", "Zustand", "Beschreibung"]
+        rows = [[names[r["host_id"]], r["name"], r["enabled"] or "", r["active"] or "", r["sub"] or "",
+                 r["description"] or ""]
+                for r in db.query_ro(f"SELECT * FROM services WHERE host_id IN ({marks})", ids)]
+        rows.sort(key=lambda r: (r[0].lower(), r[1].lower()))
+        return header, rows
+    if kind == "accounts":
+        header = ["Host", "Konto", "UID", "Gruppen", "Admin", "Anmeldung möglich", "Systemkonto", "Passwort",
+                  "SSH-Schlüssel"]
+        rows = [[names[r["host_id"]], r["name"], "" if r["uid"] is None else r["uid"], r["groups"] or "",
+                 "ja" if r["admin"] else "nein", "ja" if r["login"] else "nein", "ja" if r["system"] else "nein",
+                 r["password"] or "", r["key_count"] or 0]
+                for r in db.query_ro(f"SELECT * FROM host_users WHERE host_id IN ({marks})", ids)]
+        rows.sort(key=lambda r: (r[0].lower(), r[1].lower()))
+        return header, rows
+    if kind == "network":
+        header = ["Host", "Schnittstelle", "Familie", "Adresse", "Präfix", "Netz", "MAC", "Bereich", "DHCP", "virtuell"]
+        rows = [[names[r["host_id"]], r["iface"], r["family"], r["address"], "" if r["prefix"] is None else r["prefix"],
+                 r["network"] or "", r["mac"] or "", r["scope"] or "", "ja" if r["dynamic"] else "nein",
+                 "ja" if r["virtual"] else "nein"]
+                for r in db.query_ro(f"SELECT * FROM ip_addresses WHERE host_id IN ({marks})", ids)]
+        rows.sort(key=lambda r: (r[0].lower(), r[1], r[3]))
+        return header, rows
+    if kind == "containers":
+        header = ["Host", "Container", "Image", "Status", "Compose-Projekt", "Problem", "Update verfügbar"]
+        rows = [[names[r["host_id"]], r["name"], r["image"] or "", r["state"] or "", r["compose_project"] or "",
+                 r["problem"] or "", "ja" if r["update_available"] else "nein"]
+                for r in db.query_ro(f"SELECT * FROM containers WHERE host_id IN ({marks})", ids)]
+        rows.sort(key=lambda r: (r[0].lower(), r[1]))
+        return header, rows
     raise ValueError("Unbekannter Export")
+
+
+def host_detail(db: Database, host_id: str, admin: bool = False) -> dict:
+    """Alles zu einem Host als ein JSON-Dokument (Host-Seite → Export). Geheimnisse nur für Admins."""
+    host = db.get_host(host_id)
+    if not host:
+        raise ValueError("Host nicht gefunden")
+    q = lambda sql: db.query_ro(sql, (host_id,))  # noqa: E731
+    plan = db.plan_for_host(host_id)
+    from .vms import vm_for_host
+    vm = vm_for_host(db, host_id)
+    out = {
+        "exported_at": int(datetime.now().timestamp()),
+        "host": {k: v for k, v in host.items() if k not in ("token_hash", "facts_json")},
+        "packages": q("SELECT name, arch, version, manual, added, source FROM packages WHERE host_id = ? ORDER BY name"),
+        "updates": q("SELECT name, arch, current_version, new_version, source, security, first_seen FROM updates "
+                     "WHERE host_id = ? ORDER BY security DESC, name"),
+        "services": q("SELECT name, enabled, active, sub, description FROM services WHERE host_id = ? ORDER BY name"),
+        "accounts": q("SELECT name, uid, gid, home, shell, groups, system, login, admin, password, key_count "
+                      "FROM host_users WHERE host_id = ? ORDER BY name"),
+        "ip_addresses": q("SELECT iface, family, address, prefix, network, mac, scope, dynamic, virtual "
+                          "FROM ip_addresses WHERE host_id = ? ORDER BY iface, family"),
+        "containers": q("SELECT * FROM containers WHERE host_id = ? ORDER BY name"),
+        "cron": q("SELECT * FROM host_cron WHERE host_id = ? ORDER BY source, line"),
+        "vulnerabilities": q("SELECT advisory_id, package, installed, fixed, first_seen FROM vuln_hits "
+                             "WHERE host_id = ? ORDER BY advisory_id"),
+        "health": q("SELECT kind, severity, message, since FROM host_health WHERE host_id = ?"),
+        "jobs": q("SELECT id, type, status, created_at, created_by, finished_at, exit_code FROM jobs "
+                  "WHERE host_id = ? ORDER BY id DESC LIMIT 100"),
+        "plan": plan["plan"] if plan else None,
+        "proxmox_vm": {k: vm.get(k) for k in ("cluster_id", "vmid", "name", "node", "status", "ostype")} if vm else None,
+    }
+    if not admin:
+        from .api import redact
+        out = redact(out)
+    return out
+
+
+def summary(db: Database, offline_after: int) -> dict:
+    """Kennzahlen wie auf Übersicht und Dashboard."""
+    import time as _time
+
+    from .api import host_status
+    hosts = db.query("SELECT id, os_id, kernel, profile, last_seen, last_report, ping_ok_at, ping_checked_at, "
+                     "update_count, security_count, reboot_required, fw_type, fw_active FROM hosts")
+    status: dict = {}
+    for h in hosts:
+        st = host_status(h, offline_after)
+        status[st] = status.get(st, 0) + 1
+    one = lambda sql: db.one(sql)["n"]  # noqa: E731
+    return {
+        "hosts": len(hosts), "online": status.get("online", 0), "offline": status.get("offline", 0),
+        "new": status.get("new", 0), "windows_hosts": sum(1 for h in hosts if h["os_id"] == "windows"),
+        "security_hosts": sum(1 for h in hosts if h["security_count"]),
+        "update_hosts": sum(1 for h in hosts if h["update_count"]),
+        "reboot_required": sum(1 for h in hosts if h["reboot_required"]),
+        "firewall_inactive": sum(1 for h in hosts if h["fw_type"] is not None and not h["fw_active"]),
+        "kernels": len({h["kernel"] for h in hosts if h["kernel"]}),
+        "packages": one("SELECT COUNT(DISTINCT name) AS n FROM packages"),
+        "containers": one("SELECT COUNT(*) AS n FROM containers"),
+        "below_min_version": one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits"),
+        "vulnerable_hosts": one("SELECT COUNT(DISTINCT host_id) AS n FROM vuln_hits"),
+        "health_hosts": one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health"),
+        "proxmox_vms": one("SELECT COUNT(*) AS n FROM proxmox_vms WHERE template = 0"),
+        "jobs_pending": one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')"),
+        "jobs_failed_24h": one(f"SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND finished_at > "
+                               f"{int(_time.time()) - 86400}"),
+    }
+
+
+SUMMARY_LABELS = {
+    "hosts": "Hosts", "online": "online", "offline": "offline", "new": "neu (noch kein Report)",
+    "windows_hosts": "Windows-Hosts", "security_hosts": "Hosts mit Sicherheitsupdates",
+    "update_hosts": "Hosts mit Updates", "reboot_required": "Neustart nötig", "firewall_inactive": "Firewall aus",
+    "kernels": "verschiedene Kernel", "packages": "verschiedene Pakete", "containers": "Container",
+    "below_min_version": "Hosts unter Mindestversion", "vulnerable_hosts": "Hosts mit Sicherheitslücken",
+    "health_hosts": "Hosts mit Zustandsproblemen", "proxmox_vms": "Proxmox-VMs", "jobs_pending": "Jobs offen",
+    "jobs_failed_24h": "Jobs fehlgeschlagen (24 h)",
+}
 
 
 # --------------------------------------------------------------------------

@@ -93,6 +93,63 @@ def configured(cfg: dict) -> bool:
     return bool(cfg.get("url") and cfg.get("token_id") and cfg.get("token_secret"))
 
 
+class ClusterNameTaken(ValueError):
+    pass
+
+
+CLUSTER_NAME_RE = re.compile(r"^[\w .\-()äöüÄÖÜß]{1,60}$")
+CLUSTER_FIELDS = ("url", "token_id", "tls_mode", "node", "storage", "bridge", "snippet_storage", "snippet_name",
+                  "backup_storage")
+
+
+def cluster_from_form(db: Database, form, cluster_id: int | None = None) -> dict:
+    """Eingaben (Weboberfläche oder API) prüfen und mit der gespeicherten Umgebung zusammenführen – speichert nicht.
+
+    Nur übergebene Felder ändern sich; ein leeres token_secret behält das gespeicherte. ValueError bei ungültigen
+    Eingaben (ClusterNameTaken bei vergebenem Namen), ProxmoxError, wenn der angeforderte Fingerprint
+    (fetch_fingerprint = "1") nicht abrufbar ist."""
+    cfg = (get_cluster(db, cluster_id) if cluster_id else None) or dict(DEFAULT_CONFIG)
+    name = str(form.get("name") or "").strip()
+    if not name or not CLUSTER_NAME_RE.match(name):
+        raise ValueError("Name der Umgebung fehlt oder enthält ungültige Zeichen (z. B. „Standort A“)")
+    if any(c["name"] == name and c["id"] != cluster_id for c in list_clusters(db)):
+        raise ClusterNameTaken("Name ist bereits vergeben")
+    cfg["name"] = name
+    for key in CLUSTER_FIELDS:
+        if key in form:
+            cfg[key] = str(form.get(key) or "").strip()
+    if form.get("token_secret"):
+        cfg["token_secret"] = str(form.get("token_secret")).strip()
+    if "fingerprint" in form:
+        cfg["fingerprint"] = str(form.get("fingerprint") or "").strip().upper()
+    if "ca_pem" in form:
+        cfg["ca_pem"] = str(form.get("ca_pem") or "").strip()
+    if cfg["url"] and not cfg["url"].startswith("https://"):
+        raise ValueError("URL muss mit https:// beginnen, z. B. https://pve.lan:8006")
+    if cfg["token_id"] and not re.match(r"^[^@\s]+@[^!\s]+![A-Za-z0-9_.-]+$", cfg["token_id"]):
+        raise ValueError("Token-ID im Format benutzer@realm!tokenname (z. B. root@pam!syschecker)")
+    if cfg["tls_mode"] not in ("fingerprint", "ca", "none"):
+        cfg["tls_mode"] = "fingerprint"
+    if form.get("fetch_fingerprint") == "1" and cfg["url"]:
+        try:
+            cfg["fingerprint"] = ProxmoxClient(cfg, timeout=10).peer_fingerprint()
+        except (ProxmoxError, OSError) as e:
+            raise ProxmoxError(f"Fingerprint nicht abrufbar: {e}")
+    return cfg
+
+
+def check_connection(db: Database, cfg: dict) -> tuple[dict, str]:
+    """Verbindungstest einer gespeicherten Umgebung: Auswahllisten samt Prüfungen und Proxmox-Version."""
+    info = choices(db, cfg["id"], checks=True)
+    version = ""
+    if not info["error"]:
+        try:
+            version = ProxmoxClient(cfg, timeout=10).version().get("version", "")
+        except ProxmoxError as e:
+            info["error"] = str(e)
+    return info, version
+
+
 def choices(db: Database, cluster_id: int | None = None, checks: bool = False) -> dict:
     """Auswahllisten (Nodes, Templates, Bridges, Storages) einer Umgebung für Formulare."""
     cfg = load_config(db, cluster_id)

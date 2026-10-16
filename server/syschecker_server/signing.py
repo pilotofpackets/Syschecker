@@ -146,7 +146,9 @@ def verify(pub: bytes, msg: bytes, sig: bytes) -> bool:
 # --------------------------------------------------------------------------
 
 AGENT_FILE = "syschecker_agent.py"
+WIN_AGENT_FILE = "syschecker-agent.ps1"            # Windows-Agent (PowerShell), gleicher Schlüssel
 VERSION_RE = re.compile(rb'^AGENT_VERSION = "([^"]+)"', re.M)
+WIN_VERSION_RE = re.compile(rb"^\$AgentVersion = '([^']+)'", re.M)
 
 
 def b64(data: bytes) -> str:
@@ -169,25 +171,26 @@ def load_or_create_key(path: str) -> bytes:
 
 
 def agent_version(code: bytes) -> str:
-    m = VERSION_RE.search(code)
+    m = VERSION_RE.search(code) or WIN_VERSION_RE.search(code)
     return m.group(1).decode() if m else ""
 
 
 _cache: dict = {}
 
 
-def agent_release(settings) -> dict:
-    """Aktuelle Agent-Datei mit Signatur: {version, sha256, pubkey, sig, mode, error}."""
-    path = Path(settings.agent_dir) / AGENT_FILE
+def agent_release(settings, filename: str = AGENT_FILE) -> dict:
+    """Aktuelle Agent-Datei mit Signatur: {version, sha256, pubkey, sig, mode, error}.
+    filename: syschecker_agent.py (Linux) oder syschecker-agent.ps1 (Windows) – beide mit demselben Schlüssel."""
+    path = Path(settings.agent_dir) / filename
     try:
         st = path.stat()
     except OSError:
         return {"version": "", "pubkey": "", "sig": "", "mode": "", "error": "Agent-Datei nicht gefunden"}
-    sig_path = path.with_name(AGENT_FILE + ".sig")
+    sig_path = path.with_name(filename + ".sig")
     sig_mtime = sig_path.stat().st_mtime if sig_path.is_file() else 0
     key = (str(path), st.st_mtime, st.st_size, sig_mtime, settings.agent_pubkey, settings.agent_signing_key)
-    if _cache.get("key") == key:
-        return _cache["value"]
+    if _cache.get(filename, {}).get("key") == key:
+        return _cache[filename]["value"]
     code = path.read_bytes()
     out = {"version": agent_version(code), "sha256": hashlib.sha256(code).hexdigest(), "pubkey": "", "sig": "",
            "mode": "offline" if settings.agent_pubkey else "server", "error": ""}
@@ -208,8 +211,22 @@ def agent_release(settings) -> dict:
         seed = load_or_create_key(settings.agent_signing_key)
         out["pubkey"] = b64(public_key(seed))
         out["sig"] = b64(sign(seed, code))
-    _cache.update(key=key, value=out)
+    _cache[filename] = {"key": key, "value": out}
     return out
+
+
+def windows_release(settings) -> dict:
+    return agent_release(settings, WIN_AGENT_FILE)
+
+
+def releases(settings) -> dict:
+    """Linux-Ausgabe mit der Windows-Ausgabe unter „windows“ – für die Hostauswahl „Agent veraltet“."""
+    return {**agent_release(settings), "windows": windows_release(settings)}
+
+
+def release_for(settings, host: dict) -> dict:
+    """Passende Agent-Ausgabe für einen Host (Windows oder Linux)."""
+    return windows_release(settings) if (host or {}).get("os_id") == "windows" else agent_release(settings)
 
 
 def key_fingerprint(pubkey_b64: str) -> str:

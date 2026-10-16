@@ -1,4 +1,4 @@
-# syschecker-Windows-Agent – meldet das Inventar an den syschecker-Server und führt freigegebene Jobs aus.
+﻿# syschecker-Windows-Agent – meldet das Inventar an den syschecker-Server und führt freigegebene Jobs aus.
 #
 # Läuft als geplante Aufgabe „syschecker-agent“ unter SYSTEM (beim Start und alle 5 Minuten als Wächter; läuft er
 # schon, startet keine zweite Instanz). Kein Dienst, kein offener Port: der Agent fragt den Server per HTTPS.
@@ -260,6 +260,7 @@ function Get-Report {
     if ($cs.PartOfDomain) { $fqdn = "$($env:COMPUTERNAME.ToLower()).$($cs.Domain)" }
     return @{
         agent_version = $AgentVersion; collected_at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        agent_update_key = (Get-KeyFingerprint ([string]$script:Conf.update_pubkey))
         machine_id = $script:Conf.machine_id; hostname = $env:COMPUTERNAME.ToLower(); fqdn = $fqdn
         os = @{ id = 'windows'; id_like = ''; version_id = [string]$os.Version; version_codename = [string]$cv.DisplayVersion
                 pretty_name = "$($os.Caption) ($($cv.DisplayVersion), Build $($os.BuildNumber).$($cv.UBR))" }
@@ -277,8 +278,207 @@ function Get-Report {
                        swap_free_kb = [int64]$os.FreeSpaceInPagingFiles }
         packages = @(Get-Programs); updates = @(Get-CachedUpdates); held_packages = @()
         windows = (Get-WindowsFacts $os $cs)
+        autoupdate = (Get-AutoUpdate)
         agent_server_url = $script:Conf.server_url
     }
+}
+
+# --------------------------------------------------------------------------
+# Ed25519-Prüfung (RFC 8032) in reinem PowerShell – für signierte Agent-Updates (gleicher Schlüssel wie Linux)
+# --------------------------------------------------------------------------
+$script:EdP = [System.Numerics.BigInteger]::Subtract([System.Numerics.BigInteger]::Pow(2, 255), 19)
+$script:EdL = [System.Numerics.BigInteger]::Add([System.Numerics.BigInteger]::Pow(2, 252),
+    [System.Numerics.BigInteger]::Parse('27742317777372353535851937790883648493'))
+function Ed-Mod($a) {
+    $r = [System.Numerics.BigInteger]::Remainder($a, $script:EdP)
+    if ($r.Sign -lt 0) { $r = [System.Numerics.BigInteger]::Add($r, $script:EdP) }
+    return $r
+}
+function Ed-Mul($a, $b) { return Ed-Mod ([System.Numerics.BigInteger]::Multiply($a, $b)) }
+function Ed-Inv($x) { return [System.Numerics.BigInteger]::ModPow($x, [System.Numerics.BigInteger]::Subtract($script:EdP, 2), $script:EdP) }
+$script:EdD = Ed-Mul ([System.Numerics.BigInteger]::new(-121665)) (Ed-Inv ([System.Numerics.BigInteger]::new(121666)))
+$script:EdI = [System.Numerics.BigInteger]::ModPow(2, [System.Numerics.BigInteger]::Divide([System.Numerics.BigInteger]::Subtract($script:EdP, 1), 4), $script:EdP)
+
+function Ed-Add($p, $q) {
+    $a = Ed-Mul ([System.Numerics.BigInteger]::Subtract($p[1], $p[0])) ([System.Numerics.BigInteger]::Subtract($q[1], $q[0]))
+    $b = Ed-Mul ([System.Numerics.BigInteger]::Add($p[1], $p[0])) ([System.Numerics.BigInteger]::Add($q[1], $q[0]))
+    $c = Ed-Mul (Ed-Mul (Ed-Mul 2 $p[3]) $q[3]) $script:EdD
+    $d = Ed-Mul (Ed-Mul 2 $p[2]) $q[2]
+    $e = [System.Numerics.BigInteger]::Subtract($b, $a); $f = [System.Numerics.BigInteger]::Subtract($d, $c)
+    $g = [System.Numerics.BigInteger]::Add($d, $c); $h = [System.Numerics.BigInteger]::Add($b, $a)
+    return @((Ed-Mul $e $f), (Ed-Mul $g $h), (Ed-Mul $f $g), (Ed-Mul $e $h))
+}
+function Ed-ScalarMul($s, $p) {
+    $q = @([System.Numerics.BigInteger]::Zero, [System.Numerics.BigInteger]::One, [System.Numerics.BigInteger]::One, [System.Numerics.BigInteger]::Zero)
+    while ($s.Sign -gt 0) {
+        if (-not $s.IsEven) { $q = Ed-Add $q $p }
+        $p = Ed-Add $p $p
+        $s = [System.Numerics.BigInteger]::Divide($s, 2)
+    }
+    return $q
+}
+function Ed-Int([byte[]]$Bytes) { return [System.Numerics.BigInteger]::new([byte[]]($Bytes + [byte]0)) }   # little-endian, positiv
+function Ed-RecoverX($y, [int]$Sign) {
+    if ($y.CompareTo($script:EdP) -ge 0) { return $null }
+    $yy = Ed-Mul $y $y
+    $x2 = Ed-Mul ([System.Numerics.BigInteger]::Subtract($yy, 1)) (Ed-Inv ([System.Numerics.BigInteger]::Add((Ed-Mul $script:EdD $yy), 1)))
+    if ($x2.IsZero) { if ($Sign) { return $null } else { return [System.Numerics.BigInteger]::Zero } }
+    $x = [System.Numerics.BigInteger]::ModPow($x2, [System.Numerics.BigInteger]::Divide([System.Numerics.BigInteger]::Add($script:EdP, 3), 8), $script:EdP)
+    if (-not (Ed-Mod ([System.Numerics.BigInteger]::Subtract((Ed-Mul $x $x), $x2))).IsZero) { $x = Ed-Mul $x $script:EdI }
+    if (-not (Ed-Mod ([System.Numerics.BigInteger]::Subtract((Ed-Mul $x $x), $x2))).IsZero) { return $null }
+    if ([int]([System.Numerics.BigInteger]::Remainder($x, 2)) -ne $Sign) { $x = [System.Numerics.BigInteger]::Subtract($script:EdP, $x) }
+    return $x
+}
+function Ed-Decompress([byte[]]$S) {
+    if ($S.Length -ne 32) { return $null }
+    $b = [byte[]]$S.Clone(); $sign = ($b[31] -band 0x80) -shr 7; $b[31] = $b[31] -band 0x7f
+    $y = Ed-Int $b
+    $x = Ed-RecoverX $y $sign
+    if ($null -eq $x) { return $null }
+    return @($x, $y, [System.Numerics.BigInteger]::One, (Ed-Mul $x $y))
+}
+$script:EdGy = Ed-Mul 4 (Ed-Inv ([System.Numerics.BigInteger]::new(5)))
+$script:EdGx = Ed-RecoverX $script:EdGy 0
+$script:EdG = @($script:EdGx, $script:EdGy, [System.Numerics.BigInteger]::One, (Ed-Mul $script:EdGx $script:EdGy))
+
+function Test-Ed25519Signature([byte[]]$PublicKey, [byte[]]$Message, [byte[]]$Signature) {
+    if ($PublicKey.Length -ne 32 -or $Signature.Length -ne 64) { return $false }
+    $a = Ed-Decompress $PublicKey
+    $r = Ed-Decompress ([byte[]]$Signature[0..31])
+    if ($null -eq $a -or $null -eq $r) { return $false }
+    $s = Ed-Int ([byte[]]$Signature[32..63])
+    if ($s.CompareTo($script:EdL) -ge 0) { return $false }
+    $sha = [System.Security.Cryptography.SHA512]::Create()
+    $h = [System.Numerics.BigInteger]::Remainder((Ed-Int ($sha.ComputeHash([byte[]]($Signature[0..31] + $PublicKey + $Message)))), $script:EdL)
+    $left = Ed-ScalarMul $s $script:EdG
+    $right = Ed-Add $r (Ed-ScalarMul $h $a)
+    $ok1 = (Ed-Mod ([System.Numerics.BigInteger]::Subtract((Ed-Mul $left[0] $right[2]), (Ed-Mul $right[0] $left[2])))).IsZero
+    $ok2 = (Ed-Mod ([System.Numerics.BigInteger]::Subtract((Ed-Mul $left[1] $right[2]), (Ed-Mul $right[1] $left[2])))).IsZero
+    return ($ok1 -and $ok2)
+}
+
+function Get-KeyFingerprint([string]$PubKey) {
+    if (-not $PubKey) { return '' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    return (([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($PubKey.Trim())))).Replace('-', '').ToLower()).Substring(0, 16)
+}
+
+function Compare-AgentVersion([string]$A, [string]$B) {
+    # -1/0/1 wie der Server (version_tuple): Zahlen vergleichen, Nicht-Zahlen zählen als 0
+    $pa = @($A -split '[.\-+]' | ForEach-Object { if ($_ -match '^\d+$') { [int]$_ } else { 0 } })
+    $pb = @($B -split '[.\-+]' | ForEach-Object { if ($_ -match '^\d+$') { [int]$_ } else { 0 } })
+    for ($i = 0; $i -lt [Math]::Max($pa.Count, $pb.Count); $i++) {
+        $x = if ($i -lt $pa.Count) { $pa[$i] } else { 0 }; $y = if ($i -lt $pb.Count) { $pb[$i] } else { 0 }
+        if ($x -lt $y) { return -1 }; if ($x -gt $y) { return 1 }
+    }
+    return 0
+}
+
+function Invoke-SelfUpdate($Params) {
+    # Agent-Datei samt Signatur laden, gegen den bei der Installation hinterlegten Schlüssel prüfen, austauschen
+    $conf = Read-Config
+    if (-not $conf.update_pubkey) { throw 'Kein update_pubkey in agent.json – Agent einmal mit install-agent.ps1 aktualisieren, danach geht es per Knopfdruck' }
+    $script:Conf = $conf
+    $tmp = Join-Path $Dir 'syschecker-agent.ps1.download'
+    Invoke-WebRequest -Uri "$($conf.server_url)/windows/syschecker-agent.ps1" -OutFile $tmp -UseBasicParsing
+    $code = [IO.File]::ReadAllBytes($tmp)
+    $sigText = [string](Invoke-RestMethod -Uri "$($conf.server_url)/windows/syschecker-agent.ps1.sig" -UseBasicParsing)
+    $ok = Test-Ed25519Signature ([Convert]::FromBase64String($conf.update_pubkey.Trim())) $code ([Convert]::FromBase64String($sigText.Trim()))
+    if (-not $ok) { Remove-Item $tmp -Force; throw 'Signatur ungültig – Update abgelehnt' }
+    $text = [Text.Encoding]::UTF8.GetString($code)
+    if ($text -notmatch '(?m)^\$AgentVersion = ''([^'']+)''') { Remove-Item $tmp -Force; throw 'Agent-Datei ohne Versionsangabe – Update abgelehnt' }
+    $new = $Matches[1]
+    # kein Downgrade (ein übernommener Server könnte sonst eine ältere signierte Version mit Lücke zurückspielen)
+    if ((Compare-AgentVersion $new $AgentVersion) -lt 0) { Remove-Item $tmp -Force; throw "Server bietet $new an, installiert ist $AgentVersion – kein Downgrade" }
+    if ($new -eq $AgentVersion -and -not $Params.force) { Remove-Item $tmp -Force; return @{ ok = $true; output = "Agent $AgentVersion ist bereits aktuell." } }
+    $t = $null; $e = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$t, [ref]$e)
+    if ($e.Count) { Remove-Item $tmp -Force; throw "Neue Agent-Datei fehlerhaft: $($e[0].Message)" }
+    $target = Join-Path $env:ProgramFiles 'syschecker\syschecker-agent.ps1'
+    if (Test-Path $target) { Copy-Item $target "$target.bak" -Force }
+    Move-Item $tmp $target -Force
+    return @{ ok = $true; restart = $true; output = "Agent $AgentVersion -> $new aktualisiert (Signatur geprüft). Vorherige Version: $target.bak" }
+}
+
+$AuKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+
+function Get-AutoUpdate {
+    # Wie bei Linux (unattended-upgrades/dnf-automatic): installiert Windows Updates selbsttätig?
+    $p = Get-ItemProperty $AuKey -ErrorAction SilentlyContinue
+    if ($p -and $p.NoAutoUpdate -eq 1) { return @{ tool = 'Windows Update'; enabled = $false; detail = 'NoAutoUpdate = 1 (Richtlinie)' } }
+    if ($p -and $p.AUOptions) {
+        $names = @{ 2 = 'nur melden'; 3 = 'herunterladen, Installation von Hand'; 4 = 'automatisch installieren'; 5 = 'lokale Einstellung'; 7 = 'herunterladen, Neustart von Hand' }
+        return @{ tool = 'Windows Update'; enabled = ([int]$p.AUOptions -in @(4, 5)); detail = "AUOptions = $($p.AUOptions) ($($names[[int]$p.AUOptions]))" }
+    }
+    return @{ tool = 'Windows Update'; enabled = $true; detail = 'Standard von Windows (keine Richtlinie)' }
+}
+
+function Set-AutoUpdate([bool]$Enabled) {
+    if (-not (Test-Path $AuKey)) { New-Item -Path $AuKey -Force | Out-Null }
+    Set-ItemProperty $AuKey -Name NoAutoUpdate -Value 0 -Type DWord
+    Set-ItemProperty $AuKey -Name NoAutoRebootWithLoggedOnUsers -Value 1 -Type DWord
+    if ($Enabled) {
+        Set-ItemProperty $AuKey -Name AUOptions -Value 4 -Type DWord               # automatisch, täglich 03:00
+        Set-ItemProperty $AuKey -Name ScheduledInstallDay -Value 0 -Type DWord
+        Set-ItemProperty $AuKey -Name ScheduledInstallTime -Value 3 -Type DWord
+        $text = 'Windows installiert Updates wieder selbst (täglich 03:00, kein Neustart bei angemeldeten Benutzern)'
+    } else {
+        Set-ItemProperty $AuKey -Name AUOptions -Value 2 -Type DWord               # nur melden – syschecker installiert
+        $text = 'Windows meldet Updates nur noch – installiert wird nach syschecker-Plan (mit Snapshot vorher, falls eingerichtet)'
+    }
+    try { Restart-Service wuauserv -Force -ErrorAction Stop } catch { }
+    return @{ ok = $true; output = $text + "`n" + (Get-AutoUpdate).detail }
+}
+
+function Test-LocalPort([int]$Port) {
+    foreach ($h in @('127.0.0.1', '::1')) {
+        $c = New-Object Net.Sockets.TcpClient
+        try {
+            $t = $c.ConnectAsync($h, $Port)
+            if ($t.Wait(3000) -and $c.Connected) { return $true }
+        } catch { } finally { $c.Close() }
+    }
+    return $false
+}
+
+function Invoke-Verify($Params) {
+    # Funktionsprüfung nach Updates/Neustart: Dienste laufen, Ports offen, URLs antworten – ändert nichts
+    $services = @($Params.services | Where-Object { $_ -match '^[A-Za-z0-9@._:-]{1,200}$' })
+    $ports = @($Params.ports | Where-Object { "$_" -match '^\d+$' -and [int]$_ -gt 0 -and [int]$_ -lt 65536 } | ForEach-Object { [int]$_ })
+    $urls = @($Params.urls | Where-Object { "$_" -match '^https?://' })
+    $deadline = (Get-Date).AddSeconds([Math]::Max(0, [Math]::Min([int]$Params.wait_seconds, 900)))
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }   # nur ob der Dienst antwortet
+    while ($true) {
+        $lines = @(); $failed = 0
+        foreach ($n in $services) {
+            $svc = Get-Service -Name $n -ErrorAction SilentlyContinue
+            $ok = $svc -and $svc.Status -eq 'Running'
+            if (-not $ok) { $failed++ }
+            $state = 'unbekannt'; if ($svc) { $state = [string]$svc.Status }
+            $lines += "$(if ($ok) { 'OK    ' } else { 'FEHLER' }) Dienst ${n}: $state"
+        }
+        foreach ($port in $ports) {
+            $ok = Test-LocalPort $port
+            if (-not $ok) { $failed++ }
+            $lines += "$(if ($ok) { 'OK    ' } else { 'FEHLER' }) Port ${port}: $(if ($ok) { 'offen' } else { 'nicht erreichbar' })"
+        }
+        foreach ($u in $urls) {
+            try {
+                $r = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 10 -MaximumRedirection 5
+                $code = [int]$r.StatusCode
+            } catch {
+                $code = 0
+                if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+            }
+            $ok = $code -gt 0 -and $code -lt 400
+            if (-not $ok) { $failed++ }
+            $lines += "$(if ($ok) { 'OK    ' } else { 'FEHLER' }) ${u}: HTTP $code"
+        }
+        if ($failed -eq 0 -or (Get-Date) -ge $deadline) { break }
+        Start-Sleep -Seconds 10
+    }
+    $head = if ($failed) { "$failed von $($lines.Count) Prüfungen fehlgeschlagen." } else { "Alle $($lines.Count) Prüfungen bestanden." }
+    return @{ ok = ($failed -eq 0); output = (@($head) + $lines) -join "`n" }
 }
 
 # --------------------------------------------------------------------------
@@ -364,11 +564,14 @@ function Invoke-JobFile([string]$File) {
                 $res = @{ ok = $true; output = "Neustart in $delay Minute(n)" }
             }
             'win_install' { $res = Invoke-InstallPrograms @($job.params.programs) }
+            'agent_update' { $res = Invoke-SelfUpdate $job.params }
+            'verify' { $res = Invoke-Verify $job.params }
+            'autoupdate_set' { $res = Set-AutoUpdate ([bool]$job.params.enabled) }
             default { $res = @{ ok = $false; output = "Job-Typ $($job.type) gibt es für Windows nicht" } }
         }
     } catch { $res = @{ ok = $false; output = $_.Exception.Message } }
     $status = 'failed'; if ($res.ok) { $status = 'success' }
-    $result = @{ id = $job.id; type = $job.type; status = $status; exit_code = $(if ($res.ok) { 0 } else { 1 }); output = [string]$res.output }
+    $result = @{ id = $job.id; type = $job.type; status = $status; restart = [bool]$res.restart; exit_code = $(if ($res.ok) { 0 } else { 1 }); output = [string]$res.output }
     Set-Content -Path ($File -replace '\.json$', '.result.json') -Value ($result | ConvertTo-Json -Compress) -Encoding UTF8
 }
 
@@ -393,6 +596,13 @@ function Send-JobResults {
         }
         Remove-Item $f.FullName, ($f.FullName -replace '\.result\.json$', '.json') -Force -ErrorAction SilentlyContinue
         if ($r.type -in @('upgrade', 'win_install', 'refresh')) { $script:NextReport = [datetime]::MinValue }
+        if ($r.restart) {
+            # neue Agent-Version: Aufgabe neu starten (die laufende Instanz beendet sich)
+            Write-Log 'Neustart nach Agent-Update'
+            Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
+                'Start-Sleep -Seconds 5; Start-ScheduledTask -TaskName syschecker-agent')
+            exit 0
+        }
     }
 }
 

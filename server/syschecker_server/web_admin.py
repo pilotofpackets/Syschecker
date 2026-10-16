@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import backup, offsite
+from . import adminops, backup, offsite
 from .db import Database
 from .deps import get_db, get_settings, web_role
-from .scheduling import parse_time
 from .web import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -35,37 +33,18 @@ def backup_settings(enabled: str = Form(""), time: str = Form("02:30"), keep_day
                     encrypt: str = Form("off"), passphrase: str = Form(""), passphrase2: str = Form(""),
                     user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     try:
-        h, m = parse_time(time)
+        adminops.save_backup_settings(db, user, bool(enabled), time, keep_days, encrypt, passphrase, passphrase2)
     except ValueError as e:
         return redirect("/settings/backup", err=str(e))
-    if encrypt not in backup.ENCRYPT_MODES:
-        return redirect("/settings/backup", err="Unbekannte Verschlüsselungs-Einstellung")
-    if passphrase:
-        if passphrase != passphrase2:
-            return redirect("/settings/backup", err="Die beiden Passphrasen stimmen nicht überein")
-        if len(passphrase) < 12:
-            return redirect("/settings/backup", err="Passphrase: mindestens 12 Zeichen")
-        db.set_setting("backup_passphrase", passphrase)
-        db.audit(user, "backup.passphrase", "neu gesetzt")
-    if encrypt != "off" and len(backup.passphrase(db)) < 12:
-        return redirect("/settings/backup", err="Zum Verschlüsseln zuerst eine Passphrase eintragen (mind. 12 Zeichen)")
-    db.set_setting("backup_encrypt", encrypt)
-    db.set_setting("backup_enabled", "1" if enabled else "0")
-    db.set_setting("backup_time", f"{h:02d}:{m:02d}")
-    db.set_setting("backup_keep_days", str(max(1, min(keep_days, 3650))))
-    db.audit(user, "backup.settings", f"{'an' if enabled else 'aus'} {h:02d}:{m:02d}, {keep_days} Tage, "
-                                      f"Verschlüsselung {encrypt}")
     return redirect("/settings/backup", msg="Gespeichert")
 
 
 @router.post("/settings/backup/now")
 def backup_now(user: str = Depends(web_role("admin")), db: Database = Depends(get_db), settings=Depends(get_settings)):
     try:
-        info = backup.create_backup(db, settings, f"manuell ({user})")
-    except (OSError, RuntimeError, sqlite3.Error) as e:
-        db.set_setting("backup_last_result", f"Fehler: {e}")
+        info = adminops.run_backup(db, settings, user)
+    except adminops.BACKUP_ERRORS as e:
         return redirect("/settings/backup", err=f"Backup fehlgeschlagen: {e}")
-    db.audit(user, "backup.create", info["name"])
     if info.get("offsite", "").startswith("Fehler"):
         return redirect("/settings/backup", err=f"Backup {info['name']} erstellt, aber Kopie fehlgeschlagen: "
                                                 f"{info['offsite'][7:]}")
@@ -83,24 +62,12 @@ async def offsite_save(request: Request, user: str = Depends(web_role("admin")),
         return redirect("/settings/backup#offsite", err=str(e))
     db.audit(user, "backup.offsite", f"{cfg['type']} {'an' if cfg['enabled'] else 'aus'}")
     action = form.get("action") or ""
-    try:
-        if action == "keyscan":
-            key = await run_in_threadpool(offsite.sftp_host_key, cfg["sftp_host"], int(cfg["sftp_port"]))
-            cfg["sftp_known_host"] = key
-            offsite.save_config(db, {**cfg, **{k: "" for k in offsite.SECRETS}})
-            return redirect("/settings/backup#offsite", msg="Server-Schlüssel übernommen – bitte mit dem Server vergleichen: "
-                                                            + key.split()[-2] + " " + key.split()[-1][:24] + "…")
-        if action == "test":
-            return redirect("/settings/backup#offsite", msg=await run_in_threadpool(offsite.test, db))
-        if action == "copy_latest":
-            latest = backup.list_backups(settings)
-            if not latest:
-                return redirect("/settings/backup#offsite", err="Noch kein Backup vorhanden")
-            result = await run_in_threadpool(offsite.copy_backup, db, settings, latest[0]["name"])
-            return redirect("/settings/backup#offsite", **({"err": result} if result.startswith("Fehler")
-                                                           else {"msg": result or "Kopie ist ausgeschaltet"}))
-    except (offsite.OffsiteError, OSError) as e:
-        return redirect("/settings/backup#offsite", err=f"{e}")
+    if action in ("keyscan", "test", "copy_latest"):
+        try:
+            ok, text = await run_in_threadpool(adminops.offsite_action, db, settings, action)
+        except (offsite.OffsiteError, OSError) as e:
+            return redirect("/settings/backup#offsite", err=f"{e}")
+        return redirect("/settings/backup#offsite", **({"msg": text} if ok else {"err": text}))
     return redirect("/settings/backup#offsite", msg="Gespeichert")
 
 
@@ -131,21 +98,16 @@ def backup_delete(name: str, user: str = Depends(web_role("admin")), db: Databas
 
 @router.post("/provisioning/approval")
 def approval_setting(enabled: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    db.set_setting("host_approval", "1" if enabled else "0")
-    db.audit(user, "host_approval", "an" if enabled else "aus")
+    adminops.set_host_approval(db, user, bool(enabled))
     return redirect("/provisioning", msg="Freigabe neuer Hosts " + ("eingeschaltet" if enabled else "ausgeschaltet"))
 
 
 @router.post("/pending/{pid}/{action}")
 def pending_action(pid: str, action: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    p = next((x for x in db.list_pending() if x["id"] == pid), None)
-    if not p or action not in ("approve", "reject"):
+    try:
+        host_id, hostname = adminops.pending_action(db, user, pid, action)
+    except LookupError:
         raise HTTPException(status_code=404)
-    if action == "approve":
-        host_id = db.approve_pending(pid)
-        db.create_job(host_id, "refresh", {}, created_by=user)    # Inventar sofort statt erst in 5 min
-        db.audit(user, "host.approve", p["hostname"])
-        return redirect(f"/hosts/{host_id}", msg=f"{p['hostname']} freigegeben – Inventar folgt in wenigen Sekunden")
-    db.reject_pending(pid)
-    db.audit(user, "host.reject", p["hostname"])
-    return redirect("/", msg=f"Registrierung von {p['hostname']} abgelehnt")
+    if host_id:
+        return redirect(f"/hosts/{host_id}", msg=f"{hostname} freigegeben – Inventar folgt in wenigen Sekunden")
+    return redirect("/", msg=f"Registrierung von {hostname} abgelehnt")

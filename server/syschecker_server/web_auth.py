@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import logging
 import secrets
-import time
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from . import auth_ext
+from . import adminops, auth_ext
 from .db import ROLES, Database
 from .deps import get_db, get_settings, web_role
 from .groups import list_groups
@@ -110,24 +109,8 @@ async def auth_test(request: Request, user: str = Depends(web_role("admin")), db
     form = await request.form()
     cfg = auth_ext.config(db)
     what = form.get("what")
-    lines: list[str] = []
-    ok = True
-    start = time.time()
-    try:
-        if what == "ldap":
-            lines = auth_ext.ldap_test(cfg, str(form.get("username") or "").strip(), str(form.get("password") or ""))
-        elif what == "oidc":
-            meta = auth_ext.discover(dict(cfg, oidc_issuer=cfg["oidc_issuer"]))
-            lines = [f"Aussteller: {meta['issuer']}", f"Anmeldung: {meta['authorization_endpoint']}",
-                     f"Token: {meta['token_endpoint']}", f"Userinfo: {meta.get('userinfo_endpoint') or '–'}",
-                     f"Rücksprung-Adresse beim IdP eintragen: {_redirect_uri(request, settings)}"]
-        else:
-            lines = ["Unbekannter Test"]
-            ok = False
-    except auth_ext.AuthError as e:
-        lines.append(f"Fehler: {e}")
-        ok = False
-    lines.append(f"Dauer: {time.time() - start:.1f} s")
+    ok, lines = adminops.auth_test(cfg, str(what or ""), str(form.get("username") or ""),
+                                   str(form.get("password") or ""), _redirect_uri(request, settings))
     db.audit(user, "auth.test", f"{what}: {'ok' if ok else 'Fehler'}")
     users = db.query("SELECT source, COUNT(*) AS n FROM users GROUP BY source")
     return render(request, "auth_settings.html", cfg=auth_ext.masked(cfg), ROLES=ROLES, host_groups=list_groups(db),

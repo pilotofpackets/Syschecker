@@ -50,3 +50,18 @@ def parse_duration(text: str) -> int:
         return int(t.rstrip("m"))
     except ValueError:
         raise ValueError("Dauer z. B. 90, 2h oder 1d") from None
+
+
+def group_action(db: Database, group: dict, who: str, action: str, duration: str = "2h", reason: str = "") -> list[dict]:
+    """Wartungsmodus für alle Hosts einer Gruppe starten (action != "stop") oder beenden – beschränkt auf die
+    Hosts, die ``who`` steuern darf. ValueError bei ungültiger Dauer. Liefert die betroffenen Hosts."""
+    from .groups import members
+    from .permissions import allowed_hosts
+    hosts = allowed_hosts(db, who, members(db, group))
+    minutes = parse_duration(duration)
+    for h in hosts:
+        if action == "stop":
+            stop(db, h["id"])
+        else:
+            start(db, h["id"], minutes, reason, who)
+    return hosts

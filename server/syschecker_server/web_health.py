@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 
-from . import health
+from . import adminops, health
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .permissions import require_host
@@ -33,12 +33,17 @@ def health_page(request: Request, kind: str = "", user: str = Depends(require_we
 
 @router.get("/certs", response_class=HTMLResponse)
 def certs_page(request: Request, q: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    return render(request, "certs.html", certs=fleet_certs(db, q), q=q, cfg=health.config(db))
+
+
+def fleet_certs(db: Database, q: str = "") -> list[dict]:
+    """Zertifikate aller Hosts (nach Ablaufdatum), optional gefiltert nach Name/Host/Aussteller."""
     certs = health.fleet_certs(db)
     if q:
         ql = q.lower()
         certs = [c for c in certs if ql in (c.get("subject") or "").lower() or ql in c["hostname"].lower()
                  or any(ql in n.lower() for n in c.get("names") or []) or ql in (c.get("issuer") or "").lower()]
-    return render(request, "certs.html", certs=certs, q=q, cfg=health.config(db))
+    return certs
 
 
 @router.post("/hosts/{host_id}/health/ignore")
@@ -57,20 +62,8 @@ def health_ignore(host_id: str, key: str = Form(...), ignored: str = Form(""),
 def health_settings(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     ignores = db.query("SELECT i.*, h.hostname FROM health_ignores i JOIN hosts h ON h.id = i.host_id "
                        "ORDER BY h.hostname COLLATE NOCASE, i.key")
-    from . import eol
-    rows = {}
-    for h in db.query("SELECT os_id, os_version, os_pretty FROM hosts WHERE os_id IS NOT NULL AND os_id != ''"):
-        k = eol.key_for(h["os_id"], h["os_version"])
-        rows.setdefault(k, {"name": h["os_pretty"] or k, "hosts": 0, "os_id": h["os_id"], "ver": h["os_version"]})
-        rows[k]["hosts"] += 1
-    for r in rows.values():
-        found = eol.eol_for(db, r["os_id"], r["ver"])
-        r["eol"], r["source"] = found if found else (None, None)
-        if r["eol"]:
-            r["left"] = eol.days_left(r["eol"])
-            r["eol_de"] = "{2}.{1}.{0}".format(*r["eol"].split("-"))
     return render(request, "health_settings.html", cfg=health.config(db), ignores=ignores,
-                  eol_rows=sorted(rows.values(), key=lambda r: r["name"]),
+                  eol_rows=adminops.eol_rows(db),
                   eol_sync=(db.get_setting("eol_sync") or "1") == "1", eol_last=int(db.get_setting("eol_last_sync") or 0),
                   eol_error=db.get_setting("eol_sync_error") or "",
                   eol_overrides=json.loads(db.get_setting("eol_overrides") or "{}"))
@@ -78,18 +71,12 @@ def health_settings(request: Request, user: str = Depends(web_role("admin")), db
 
 @router.post("/settings/eol")
 async def eol_settings_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    import re
     from . import eol
     form = await request.form()
-    overrides = {}
-    for line in str(form.get("overrides") or "").splitlines():
-        if not line.strip():
-            continue
-        m = re.match(r"^\s*([a-z0-9._-]+)\s+([0-9.]+)\s*=\s*(\d{4}-\d{2}-\d{2})\s*$", line.strip().lower())
-        if not m:
-            return redirect("/settings/health#eol", err=f"Zeile nicht verstanden: {line.strip()[:60]} "
-                                                        "(Format: ubuntu 20.04 = 2030-04-30)")
-        overrides[eol.key_for(m.group(1), m.group(2))] = m.group(3)
+    try:
+        overrides = adminops.parse_eol_overrides(str(form.get("overrides") or ""))
+    except ValueError as e:
+        return redirect("/settings/health#eol", err=str(e))
     db.set_setting("eol_overrides", json.dumps(overrides))
     db.set_setting("eol_sync", "1" if form.get("eol_sync") else "0")
     msg = "Gespeichert"

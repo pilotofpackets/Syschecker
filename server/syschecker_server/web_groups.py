@@ -58,19 +58,7 @@ async def host_groups_assign(host_id: str, request: Request, user: str = Depends
     if not host:
         raise HTTPException(status_code=404)
     wanted = set((await request.form()).getlist("groups"))
-    changed = []
-    for g in groups.list_groups(db):
-        fixed = list(g["rules"].get("hosts") or [])
-        has = host["hostname"] in fixed or host_id in fixed
-        if g["name"] in wanted and not has:
-            fixed.append(host["hostname"])
-        elif g["name"] not in wanted and has:
-            fixed = [x for x in fixed if x not in (host["hostname"], host_id)]
-        else:
-            continue
-        g["rules"]["hosts"] = fixed
-        groups.save(db, {"name": g["name"], "description": g["description"], "rules": g["rules"]}, g["id"])
-        changed.append(g["name"])
+    changed = groups.assign_host(db, host, wanted)
     db.audit(user, "group.assign", f"{host['hostname']}: {', '.join(sorted(wanted)) or '–'}")
     return redirect(f"/hosts/{host_id}", msg="Gruppen gespeichert" if changed else "Keine Änderung")
 
@@ -80,9 +68,9 @@ def group_delete(gid: int, user: str = Depends(web_role("admin")), db: Database 
     g = groups.get_group(db, gid)
     if not g:
         raise HTTPException(status_code=404)
-    used = db.one("SELECT name FROM schedules WHERE group_name = ? LIMIT 1", (g["name"],))
+    used = groups.used_by_schedule(db, g["name"])
     if used:
-        return redirect("/groups", err=f"Gruppe wird im Zeitplan „{used['name']}“ verwendet")
+        return redirect("/groups", err=f"Gruppe wird im Zeitplan „{used}“ verwendet")
     groups.delete(db, gid)
     db.audit(user, "group.delete", g["name"])
     return redirect("/groups", msg=f"Gruppe „{g['name']}“ gelöscht")
@@ -92,18 +80,11 @@ def group_delete(gid: int, user: str = Depends(web_role("admin")), db: Database 
 def group_maintenance(gid: int, action: str = Form(...), duration: str = Form("2h"), reason: str = Form(""),
                       user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     from . import maintenance
-    from .permissions import allowed_hosts
     g = groups.get_group(db, gid)
     if not g:
         raise HTTPException(status_code=404)
-    hosts = allowed_hosts(db, user, groups.members(db, g))
     try:
-        minutes = maintenance.parse_duration(duration)
-        for h in hosts:
-            if action == "stop":
-                maintenance.stop(db, h["id"])
-            else:
-                maintenance.start(db, h["id"], minutes, reason, user)
+        hosts = maintenance.group_action(db, g, user, action, duration, reason)
     except ValueError as e:
         return redirect("/groups", err=str(e))
     db.audit(user, "group.maintenance" + ("_stop" if action == "stop" else ""),

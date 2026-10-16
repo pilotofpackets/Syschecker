@@ -30,7 +30,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Hostgruppen**: nach Diensten/Paketen, Tags, Profilen, Kategorien, Hostnamen-Mustern oder fest zugewiesen – z. B. „alle Reverse-Proxys“
 - **Updates und Neustarts in Wellen**: erst eine Testgruppe, dann z. B. die Reverse-Proxys **einzeln nacheinander** (erst wenn der vorige wieder online ist), dann der Rest; hält bei Fehlern an
 - **Benutzer & Rollen**: Betrachter, Operator, Admin, mit Audit-Log; **Rechte pro Hostgruppe**; Anmeldung über **LDAP/Active Directory oder SSO (OpenID Connect)**, siehe [docs/anmeldung.md](docs/anmeldung.md)
-- **Berichte & Export**: CSV (Hosts, Updates, Pakete, Lücken, Zustand) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
+- **Berichte & Export**: CSV und JSON (Hosts, Host-Details, Updates, Pakete, Dienste, Konten, Netzwerk, Lücken, Zustand, Kennzahlen) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
 - **Backup** der Datenbank, täglich, mit Kopie an einen zweiten Ort (Verzeichnis/NFS, SFTP, SMB, S3)
 - **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen … – gezielt an das **verantwortliche Team** des Hosts (Teams mit eigenen Adressen/Slack-Kanal, Ansprechpartner und Standort je Host)
 - **Log-Weiterleitung**: Audit-Log und alle Ereignisse an **Syslog** (UDP/TCP/TLS, JSON oder CEF), **Splunk HEC** und SIEM per HTTP/JSON – mit Warteschlange, die bei Ausfällen nachholt, siehe [docs/log-weiterleitung.md](docs/log-weiterleitung.md)
@@ -172,7 +172,10 @@ Die nächste Welle startet erst nach der Wartezeit und nur, wenn in der vorigen 
 
 **Berichte → Berichte & Export**:
 
-- **CSV** (Semikolon, UTF-8 – öffnet direkt in Excel/LibreOffice): Hosts, offene Updates, installierte Pakete, Sicherheitslücken, Zustandsprobleme – für alle Hosts oder eine Gruppe.
+- **CSV oder JSON** (CSV: Semikolon, UTF-8 – öffnet direkt in Excel/LibreOffice; JSON: Liste von Objekten): Hosts, offene Updates, installierte Pakete, Sicherheitslücken, Zustandsprobleme, Dienste, Benutzerkonten, Netzwerk (IP-Adressen/Karten), Container und die Kennzahlen der Übersicht – für alle Hosts, eine Gruppe oder nur Zeilen mit einem Suchtext.
+- **Host-Übersicht**: „Export CSV / JSON“ neben dem Filterfeld – exportiert genau die gefilterten Hosts. **Dashboard**: Kennzahlen als CSV/JSON.
+- **Host-Seite** → „Export“: alles zu einem Host als **ein JSON-Dokument** (Stammdaten, Hardware, Pakete, Updates, Dienste, Konten, Netzwerk, Container, Cron, Lücken, Zustand, Jobs, Bauplan, Proxmox-VM) oder einzelne Bereiche als CSV/JSON. Passwort-Hashes und Tokens nur für Admins.
+- Per API: `GET /api/v1/exports/{art}?format=csv|json&group=&host_id=&q=`, `GET /api/v1/hosts/{id}/export`, `GET /api/v1/summary`. Jeder Export steht im Audit-Log.
 - **Patch-Bericht** je Monat (Seite, PDF, CSV): Quote ohne überfällige Sicherheitsupdates, aktualisierte Pakete, Update-Jobs ok/fehlgeschlagen, wartende Neustarts, bekannte Lücken, Support-Ende – je Host mit Status *aktuell / offen / überfällig*.
 - **Monatlich per E-Mail**: Zeitplan mit der Aktion „Patch-Bericht des Vormonats“, z. B. Mo–Fr 07:00 → geht am ersten Werktag des Monats einmal raus (PDF im Anhang, Kurzfassung auch an Slack). Hostauswahl „aus Gruppe“ ergibt einen Bericht je Gruppe.
 
@@ -240,7 +243,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `firewall_enable` | ufw/firewalld einschalten; SSH-Ports und bisher erreichbare Ports bleiben offen | |
 | `root_set` | root-Passwort setzen/sperren, SSH-Anmeldung als root (aus / nur Schlüssel / Passwort) | |
 | `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
-| `win_install` | **Windows-Agent:** Programme aus dem Windows-Programmkatalog installieren, Parameter `programs` (z. B. `winget:Mozilla.Firefox`, `choco:7zip`). Windows-Hosts führen sonst nur `refresh`, `upgrade` (Windows-Updates, optional `security_only`) und `reboot` aus | – |
+| `win_install` | **Windows-Agent:** Programme aus dem Windows-Programmkatalog installieren, Parameter `programs` (z. B. `winget:Mozilla.Firefox`, `choco:7zip`). Windows-Hosts führen sonst nur `refresh`, `upgrade` (Windows-Updates, optional `security_only`), `reboot`, `verify`, `autoupdate_set` und `agent_update` aus | – |
 | `verify` | Funktionsprüfung: Dienste, Ports, URLs (nur lesend) | |
 | `diagnose` | Status und Log zu einem Thema holen – feste, nur lesende Befehle (z. B. `timedatectl`, `journalctl -u …`) | |
 
@@ -257,22 +260,9 @@ Swagger-Dokumentation unter `/api/docs`. Authentifizierung mit `Authorization: B
 - **Persönliche Tokens** (empfohlen): unter **Mein Konto → API-Tokens** mit Rolle (höchstens die eigene) und Ablaufdatum erzeugen. Admins sehen und widerrufen alle Tokens unter Benutzer.
 - **Globales Token** (Admin-Rechte, unter Provisionierung): für ältere Skripte; unter Benutzer deaktivierbar.
 
-Rollen: **viewer** liest, **operator** löst Jobs/Änderungen/Baupläne aus, **admin** richtet ein (Profile, Kataloge, Sicherungsziele, Pläne, Hosts löschen). Rechte pro Hostgruppe gelten auch für die API. Übersicht (Details und Felder unter `/api/docs`):
+**Alles, was die Weboberfläche kann, geht auch über die API** – **[vollständige Liste aller Endpunkte mit Rolle und Zweck: docs/api.md](docs/api.md)** (aus der OpenAPI-Beschreibung erzeugt), interaktiv unter `/api/docs`. Bereiche: Hosts (Jobs, Wartung, Zeit/DNS/NICs/root/SSH, Fix-Entwürfe, Cron, Soll-Zustand, Grundschutz-Ausnahmen, Zustand, Export), Jobs und Massen-Jobs, Änderungen, Zeitpläne, Wartungsfenster, Update-Sperren und OS-Autoupdates, Rollouts, Hostgruppen und Teams, Profile, Mindestversionen, Paket- und Windows-Programmkatalog, Inventar und Suche, Sicherheitslücken, Baupläne, Proxmox (Umgebungen, alle VMs, Snapshots, Backups, Gastsystem, Vorlagen, Sicherheitsnetz), VM-Sicherung, Bereitstellung (PXE, Tokens, Freigabe), Benutzer und Tokens, alle Einstellungen (Benachrichtigungen, LDAP/SSO, Log-Weiterleitung, Grenzwerte, Backup, Server-Adresse, Windows), Berichte, Exporte und Audit-Log. Ausnahme: das Einrichten des eigenen zweiten Faktors (QR-Code/E-Mail-Code) geht nur in der Weboberfläche; Admins können 2FA per API zurücksetzen.
 
-| Bereich | Endpunkte |
-|---|---|
-| Hosts | `GET /hosts`, `GET/PATCH/DELETE /hosts/{id}` (`PATCH`: `profile`, `tags`, `team`, `contact`, `location`, `notes`, `update_lock`, `update_lock_reason`), `GET /hosts/{id}/packages`, `GET /hosts/{id}/events`, `POST/DELETE /hosts/{id}/maintenance` |
-| Jobs | `POST /hosts/{id}/jobs` (`type`, `params`, `immediate`, `draft`), `POST /jobs/bulk` (`host_ids` oder `target`: `all`, `security`, `updates`, `reboot`, `profile`, `group`, `agent_outdated` …; Hosts mit anderem Betriebssystem werden ausgelassen), `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, `POST /jobs/{id}/run` (Entwurf ausführen) |
-| Inventar | `GET /packages`, `GET /packages/{name}`, `GET /containers`, `GET /drift`, `GET /groups`, `GET /metrics` (Prometheus) |
-| Profile, Mindestversionen | `GET /profiles`, `GET/PUT/DELETE /profiles/{name}`, `GET/POST /min-versions`, `DELETE /min-versions/{id}` |
-| Kataloge | `GET /package-catalog`, `PUT/DELETE /package-catalog/{name}`, `POST /package-catalog-settings` (`only`), `GET/POST /windows/programs`, `DELETE /windows/programs/{manager}/{id}` |
-| Änderungen | `GET /changes`, `GET /changes/{id}` (mit Protokoll als Markdown), `POST /changes` (`host_ids`/`target`, `time`, `dns`, `users`, `save_desired`, `note`) |
-| Baupläne | `GET /plans`, `GET /plans/{id}`, `POST /plans` (Aufbau wie [docs/bauplan.md](docs/bauplan.md)), `DELETE /plans/{id}` |
-| Proxmox-VMs bestellen | `GET /vm-templates`, `POST /vms`, `GET /vms`, `GET /vms/{id}`, `POST /vms/{id}/actions`, `POST /vms/{id}/rebuild`, `DELETE /vms/{id}` – siehe [docs/api-vms.md](docs/api-vms.md) |
-| VM-Sicherung | `GET/POST /vm-backup-targets`, `PUT/DELETE /vm-backup-targets/{id}`, `GET /vm-backup-targets/{id}/setup`, `GET/POST /vm-policies`, `PUT/DELETE /vm-policies/{id}`, `POST /vm-policies/{id}/run`, `GET /vm-policies/{id}/runs` |
-| Agents | `POST /agent/enroll`, `POST /agent/report`, `GET /agent/jobs`, `POST /agent/jobs/{id}`, `GET /agent/ping` (Agent-Token); `POST /windows/setup`, `POST /windows/setup/log` (Bauplan-Token, Windows-Einrichtung) |
-
-Alle Pfade beginnen mit `/api/v1`. Schreibende Aufrufe landen im Audit-Log.
+Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch für die API. Geheimnisse liefert die API nie zurück (nur `…_set: true`), schreibende Aufrufe landen im Audit-Log.
 
 ```bash
 # Alle Hosts mit Sicherheitsupdates patchen
@@ -287,6 +277,15 @@ curl -H "Authorization: Bearer $TOKEN" https://syschecker.example.lan/api/v1/pac
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
      -d '{"target": "profile", "profile": "ubuntu-24.04", "time": {"ntp_servers": "ntp1.firma.lan", "timezone": "Europe/Berlin"}, "note": "CHG-4711"}' \
      https://syschecker.example.lan/api/v1/changes
+
+# Alle Daten eines Hosts als JSON; Pakete aller Hosts als CSV
+curl -H "Authorization: Bearer $TOKEN" https://syschecker.example.lan/api/v1/hosts/$HOST_ID/export
+curl -H "Authorization: Bearer $TOKEN" "https://syschecker.example.lan/api/v1/exports/packages?format=csv" -o pakete.csv
+
+# Snapshot einer (auch fremden) Proxmox-VM anlegen
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"name": "vor-wartung", "description": "Ticket 4711"}' \
+     https://syschecker.example.lan/api/v1/proxmox/vms/1/100/snapshots
 
 # Paket für Installationen freigeben (Paketkatalog)
 curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -310,7 +309,7 @@ Windows 11 Pro und Windows Server 2022/2025 aus einem Proxmox-Template – Anlei
 - **Bauplan** (Proxmox-VM, Betriebssystem Windows): Edition, **Domänenbeitritt** (eigenes Beitrittskonto, OU), **lokale Administratoren** (Domänenkonten/-gruppen), **Remotedesktop**, **Programme** aus dem Windows-Programmkatalog (winget/Chocolatey). Beim ersten Start holt sich die VM mit dem Einmal-Token des Bauplans ihre Einrichtung (`POST /api/v1/windows/setup`); der Fortschritt steht im Bauplan-Protokoll. **Windows LAPS** verwaltet danach das lokale Administrator-Passwort je VM.
 - **syschecker-Windows-Agent** (eigene VMs „mit Agent“ oder bestehende Windows-Rechner per `install-agent.ps1`): PowerShell-Skript als geplante Aufgabe unter SYSTEM, kein Dienst, kein offener Port.
   - Meldet: Programme, Windows-Updates, Netzwerkkarten mit Einstellungen, Dienste, Konten, Laufwerke, Defender, Firewall, Domäne.
-  - Jobs: Updates (alle/Sicherheit), Neustart, Programme aus dem Windows-Katalog.
+  - Jobs: Updates (alle/Sicherheit, auch nach Plan mit Snapshot vorher und in Wellen), Neustart, Programme aus dem Windows-Katalog, Funktionsprüfung, automatische Windows-Updates ein/aus, signiertes Selbstupdate (wie Linux).
 - **Überwachung ohne Agent** (fremde VMs): Ping (IP fest an der VM, vom QEMU-Guest-Agent oder aus der Cloud-Init-IP); antwortet eine VM über 60 s nicht mehr, kommt eine Meldung (und wieder, wenn sie zurück ist). **Snapshots, Backups, Start/Stopp, Sicherungspläne** wie bei allen Proxmox-VMs; Windows- und Linux-VMs sind farbig gekennzeichnet.
 
 Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.

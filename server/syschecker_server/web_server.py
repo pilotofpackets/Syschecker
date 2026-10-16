@@ -45,15 +45,47 @@ def probe(url: str) -> str:
         return str(e)
 
 
-@router.get("/settings/server", response_class=HTMLResponse)
-def server_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db),
-                settings=Depends(get_settings), test: str = ""):
+def overview(db: Database, settings) -> dict:
+    """Aktuelle Adresse und Hosts, die noch nicht umgestellt haben."""
     current = settings.public_url
     hosts = db.query("SELECT id, hostname, agent_server_url, last_seen FROM hosts ORDER BY hostname")
     pending = [h for h in hosts if current and (h["agent_server_url"] or "") != current]
-    return render(request, "server_address.html", current=current, env_url=getattr(settings, "public_url_env", ""),
-                  overridden=bool(db.get_setting("public_url")), ip_based=is_ip(current) if current else False,
-                  hosts_total=len(hosts), pending=pending, test=test)
+    return {"current": current, "env_url": getattr(settings, "public_url_env", ""),
+            "overridden": bool(db.get_setting("public_url")), "ip_based": is_ip(current) if current else False,
+            "hosts_total": len(hosts), "pending": pending}
+
+
+def check_url(url: str, settings) -> str:
+    url = url.strip().rstrip("/")
+    if not URL_RE.match(url):
+        raise ValueError("Adresse wie https://syschecker.firma.lan angeben (ohne Pfad)")
+    if url.startswith("http://") and settings.require_https:
+        raise ValueError("Ohne HTTPS nur im Testbetrieb (SYSCHECKER_REQUIRE_HTTPS=false)")
+    return url
+
+
+def unreachable_message(url: str, problem: str) -> str:
+    return (f"{url} vom Server aus nicht erreichbar ({problem}). Erst DNS und Zertifikat einrichten – oder "
+            "„trotzdem übernehmen“, wenn der Server sich selbst nicht unter dieser Adresse erreicht (Split-DNS)")
+
+
+def reset_url(db: Database, settings, user: str) -> str:
+    db.execute("DELETE FROM settings WHERE key = 'public_url'")
+    settings.public_url = getattr(settings, "public_url_env", "") or settings.public_url
+    db.audit(user, "server.url_reset", settings.public_url)
+    return settings.public_url
+
+
+def set_url(db: Database, settings, user: str, url: str) -> None:
+    db.set_setting("public_url", url)
+    settings.public_url = url
+    db.audit(user, "server.url", url)
+
+
+@router.get("/settings/server", response_class=HTMLResponse)
+def server_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db),
+                settings=Depends(get_settings), test: str = ""):
+    return render(request, "server_address.html", test=test, **overview(db, settings))
 
 
 @router.post("/settings/server")
@@ -61,25 +93,18 @@ def server_save(request: Request, url: str = Form(""), action: str = Form("save"
                 user: str = Depends(web_role("admin")), db: Database = Depends(get_db),
                 settings=Depends(get_settings)):
     if action == "reset":
-        db.execute("DELETE FROM settings WHERE key = 'public_url'")
-        settings.public_url = getattr(settings, "public_url_env", "") or settings.public_url
-        db.audit(user, "server.url_reset", settings.public_url)
+        reset_url(db, settings, user)
         return redirect("/settings/server", msg="Zurück auf SYSCHECKER_PUBLIC_URL – Agents werden nicht umgestellt")
-    url = url.strip().rstrip("/")
-    if not URL_RE.match(url):
-        return redirect("/settings/server", err="Adresse wie https://syschecker.firma.lan angeben (ohne Pfad)")
-    if url.startswith("http://") and settings.require_https:
-        return redirect("/settings/server", err="Ohne HTTPS nur im Testbetrieb (SYSCHECKER_REQUIRE_HTTPS=false)")
+    try:
+        url = check_url(url, settings)
+    except ValueError as e:
+        return redirect("/settings/server", err=str(e))
     problem = probe(url)
     if action == "test":
         return redirect("/settings/server", msg=f"{url} erreichbar" if not problem else None,
                         err=f"{url} vom Server aus nicht erreichbar: {problem}" if problem else None)
     if problem and action != "force":
-        return redirect("/settings/server", err=f"{url} vom Server aus nicht erreichbar ({problem}). Erst DNS und "
-                                                "Zertifikat einrichten – oder „trotzdem übernehmen“, wenn der Server "
-                                                "sich selbst nicht unter dieser Adresse erreicht (Split-DNS)")
-    db.set_setting("public_url", url)
-    settings.public_url = url
-    db.audit(user, "server.url", url)
+        return redirect("/settings/server", err=unreachable_message(url, problem))
+    set_url(db, settings, user, url)
     return redirect("/settings/server", msg=f"Neue Adresse {url} gilt ab sofort; Agents stellen beim nächsten "
                                             "Bericht um (spätestens nach dem Berichtsintervall)")

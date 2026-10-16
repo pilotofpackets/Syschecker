@@ -54,7 +54,13 @@
 <div class="panel">
   <div class="toolbar">
     <strong>Hosts</strong>
-    <input type="search" placeholder="Filtern …" oninput="filterRows(this.value)" style="max-width:260px">
+    <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <input type="search" placeholder="Filtern …" oninput="filterRows(this.value)" style="max-width:260px">
+      <span class="muted" style="font-size:12px">Export (gefiltert):</span>
+      <a class="btn small secondary" id="exp-csv" href="/export/hosts.csv">CSV</a>
+      <a class="btn small secondary" id="exp-json" href="/export/hosts.json">JSON</a>
+      <a class="btn small secondary" href="/export/summary.csv" title="Kennzahlen der Übersicht">Kennzahlen</a>
+    </span>
   </div>
   <table id="hosts">
     <thead><tr>
@@ -138,6 +144,10 @@ setInterval(function () {
       document.activeElement.tagName !== 'SELECT') { location.reload(); }
 }, 15000);
 function filterRows(q) {
+  ['csv', 'json'].forEach(function (f) {     // Export übernimmt den Filter
+    var a = document.getElementById('exp-' + f);
+    if (a) a.href = '/export/hosts.' + f + (q ? '?q=' + encodeURIComponent(q) : '');
+  });
   q = q.toLowerCase();
   document.querySelectorAll('#hosts tbody tr').forEach(function (tr) {
     tr.style.display = tr.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';

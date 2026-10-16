@@ -233,7 +233,7 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
     raw = json.loads(sched["params_json"] or "{}")
     try:
         params = raw if jtype in SERVER_ACTIONS else validate_job(jtype, raw)
-        release = signing.agent_release(settings) if sched["target"] == "agent_outdated" else None
+        release = signing.releases(settings) if sched["target"] == "agent_outdated" else None
         hosts = select_hosts(db, sched["target"], (sched.get("group_name") if sched["target"] == "group"
                                                    else sched["profile"]) or None, release)
     except ValueError as e:
@@ -269,11 +269,14 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
         db.audit("zeitplan", "schedule.run", f"{sched['name']}: {result}")
         return 0
+    from .api import job_fits_host
     skipped = [h for h in hosts if update_lock_reason(h, jtype)]
-    hosts = [h for h in hosts if not update_lock_reason(h, jtype)]
+    other_os = [h for h in hosts if not job_fits_host(h, jtype)]
+    hosts = [h for h in hosts if not update_lock_reason(h, jtype) and job_fits_host(h, jtype)]
     for h in hosts:
         db.create_job(h["id"], jtype, params, created_by=f"Zeitplan: {sched['name']}")
-    result = f"{len(hosts)} Job(s) angelegt" + (f", {len(skipped)} gesperrte(r) Host(s) übersprungen" if skipped else "")
+    result = f"{len(hosts)} Job(s) angelegt" + (f", {len(skipped)} gesperrte(r) Host(s) übersprungen" if skipped else "") \
+        + (f", {len(other_os)} Host(s) mit anderem Betriebssystem ausgelassen" if other_os else "")
     db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
     db.audit("zeitplan", "schedule.run", f"{sched['name']}: {result}")
     return len(hosts)
@@ -356,6 +359,81 @@ def clean_window(form: dict) -> dict:
         raise ValueError("Mindestens eine Jobart wählen")
     return {"name": name, "profile": form.get("profile") or "", "days": days, "start": f"{h:02d}:{m:02d}",
             "duration": duration, "job_types": ",".join(types)}
+
+
+# --------------------------------------------------------------------------
+# Speichern (Weboberfläche und REST-API)
+# --------------------------------------------------------------------------
+
+def check_schedule_scope(db: Database, username: str, s: dict) -> None:
+    """Eingeschränkte Benutzer: Zeitpläne nur für eigene Gruppen (Zeitpläne laufen später ohne Benutzer)."""
+    from .permissions import user_groups
+    mine = user_groups(db, username)
+    if mine and (s["target"] != "group" or s["group_name"] not in mine or
+                 any(w["group"] not in mine for w in json.loads(s["waves_json"] or "[]"))):
+        raise ValueError(f"Du darfst Zeitpläne nur für deine Gruppen anlegen ({', '.join(mine)}); "
+                         "Hosts: „aus Gruppe“ wählen")
+
+
+def save_schedule(db: Database, s: dict, username: str, sid: int | None = None) -> int:
+    """Geprüften Zeitplan (aus clean_schedule) anlegen oder ändern; liefert die ID."""
+    cols = ("name", "job_type", "params_json", "target", "profile", "days", "time", "group_name", "waves_json",
+            "checks_json")
+    if sid:
+        db.execute(f"UPDATE schedules SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
+                   tuple(s[c] for c in cols) + (sid,))
+        return sid
+    from .db import now
+    cur = db.execute("INSERT INTO schedules(name, job_type, params_json, target, profile, days, time, created_by, "
+                     "created_at, group_name, waves_json, checks_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (s["name"], s["job_type"], s["params_json"], s["target"], s["profile"], s["days"], s["time"],
+                      username, now(), s["group_name"], s["waves_json"], s["checks_json"]))
+    return int(cur.lastrowid)
+
+
+def save_window(db: Database, w: dict, username: str, wid: int | None = None) -> int:
+    """Geprüftes Wartungsfenster (aus clean_window) anlegen oder ändern; liefert die ID."""
+    if wid:
+        db.execute("UPDATE maintenance_windows SET name = ?, profile = ?, days = ?, start = ?, duration = ?, "
+                   "job_types = ? WHERE id = ?",
+                   (w["name"], w["profile"], w["days"], w["start"], w["duration"], w["job_types"], wid))
+        return wid
+    from .db import now
+    cur = db.execute("INSERT INTO maintenance_windows(name, profile, days, start, duration, job_types, created_by, "
+                     "created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                     (w["name"], w["profile"], w["days"], w["start"], w["duration"], w["job_types"], username,
+                      now()))
+    return int(cur.lastrowid)
+
+
+def set_timezone(db: Database, name: str) -> str:
+    """Zeitzone für Zeitpläne/Wartungsfenster setzen (ValueError bei unbekanntem Namen)."""
+    name = (name or "").strip()
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError(f"Unbekannte Zeitzone: {name}") from None
+    db.set_setting("timezone", name)
+    return name
+
+
+def autoupdate_overview(hosts: list[dict]) -> dict:
+    """Hosts nach Zustand der automatischen OS-Updates (unattended-upgrades/dnf-automatic)."""
+    return {"on": [h for h in hosts if h.get("autoupdate_enabled") == 1],
+            "off": [h for h in hosts if h.get("autoupdate_enabled") == 0],
+            "unknown": [h for h in hosts if h.get("autoupdate_enabled") is None]}
+
+
+def set_os_autoupdate(db: Database, username: str, enabled: bool) -> list[dict]:
+    """Automatische OS-Updates auf allen (erlaubten) apt/dnf- und Windows-Hosts ein-/ausschalten (Windows: Richtlinie
+    „nur melden“ statt „automatisch installieren“); liefert die betroffenen Hosts."""
+    from .permissions import allowed_hosts
+    want = 1 if enabled else 0
+    hosts = [h for h in allowed_hosts(db, username, db.list_hosts())
+             if h.get("pkg_manager") in ("apt", "dnf", "windows") and h.get("autoupdate_enabled") != want]
+    for h in hosts:
+        db.create_job(h["id"], "autoupdate_set", {"enabled": bool(want)}, created_by=username, immediate=True)
+    return hosts
 
 
 # --------------------------------------------------------------------------

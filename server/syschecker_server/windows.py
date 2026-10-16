@@ -540,6 +540,7 @@ param([string]$Server = __SERVER__, [string]$Token = '', [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $CaPem = __CA_PEM__
+$UpdatePubKey = __PUBKEY__        # öffentlicher Schlüssel für signierte Agent-Updates (wie update_pubkey bei Linux)
 $Prog = Join-Path $env:ProgramFiles 'syschecker'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $Conf = Join-Path $Dir 'agent.json'
@@ -589,11 +590,18 @@ if ($Token) {
     $enc = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes([string]$r.agent_token), $null,
         [Security.Cryptography.DataProtectionScope]::LocalMachine)
     @{ server_url = $Server.TrimEnd('/'); token_dpapi = [Convert]::ToBase64String($enc); host_id = [string]$r.host_id
-       machine_id = "win-$machineId" } | ConvertTo-Json | Set-Content -Path $Conf -Encoding UTF8
+       machine_id = "win-$machineId"; update_pubkey = $UpdatePubKey } | ConvertTo-Json | Set-Content -Path $Conf -Encoding UTF8
     if ($r.pending) { Write-Host 'Registriert – wartet auf Freigabe durch einen Admin (Hosts → Freigabe).' }
     else { Write-Host "Registriert als Host $($r.host_id)." }
 } elseif (-not (Test-Path $Conf)) {
     throw 'Noch nicht registriert: mit -Token <Registrierungs-Token> aufrufen'
+} else {
+    # bestehende Registrierung: Update-Schlüssel nur ergänzen, nie still austauschen
+    $c = Get-Content $Conf -Raw | ConvertFrom-Json
+    if (-not $c.update_pubkey -and $UpdatePubKey) {
+        $c | Add-Member -NotePropertyName update_pubkey -NotePropertyValue $UpdatePubKey -Force
+        $c | ConvertTo-Json | Set-Content -Path $Conf -Encoding UTF8
+    }
 }
 
 # Geplante Aufgabe: beim Start und alle 5 Minuten (läuft der Agent schon, startet keine zweite Instanz)
@@ -613,5 +621,6 @@ Write-Host "syschecker-Agent läuft (Aufgabe $Task, Protokoll $Dir\agent.log)."
 """
 
 
-def install_agent_ps1(server_url: str, ca_pem: str = "") -> str:
-    return INSTALL_AGENT.replace("__SERVER__", ps(server_url.rstrip("/"))).replace("__CA_PEM__", ps(ca_pem.strip()))
+def install_agent_ps1(server_url: str, ca_pem: str = "", pubkey: str = "") -> str:
+    return (INSTALL_AGENT.replace("__SERVER__", ps(server_url.rstrip("/"))).replace("__CA_PEM__", ps(ca_pem.strip()))
+            .replace("__PUBKEY__", ps(pubkey.strip())))

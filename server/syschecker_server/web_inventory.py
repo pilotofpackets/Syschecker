@@ -9,7 +9,6 @@ from collections import Counter, defaultdict
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import categories as cats
 from . import minversions
 from .db import Database
 from .deps import get_db, require_web_user, web_role
@@ -133,28 +132,18 @@ def software(request: Request, view: str = "categories", category: str = "", q: 
 def category_save(name: str = Form(...), patterns: str = Form(""), description: str = Form(""),
                   sort_order: int = Form(100), original: str = Form(""),
                   user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    name = name.strip()
-    if not name or len(name) > 80:
-        return redirect("/software?view=edit", err="Ungültiger Kategoriename")
+    from . import hostactions
     try:
-        cats.parse_patterns(patterns)
-    except Exception as e:  # noqa: BLE001 - ungültiges Muster melden
-        return redirect("/software?view=edit", err=f"Ungültiges Muster: {e}")
-    if original and original != name:
-        db.execute("DELETE FROM categories WHERE name = ?", (original,))
-    db.execute("INSERT INTO categories(name, description, patterns, sort_order) VALUES(?, ?, ?, ?) "
-               "ON CONFLICT(name) DO UPDATE SET description = excluded.description, patterns = excluded.patterns, "
-               "sort_order = excluded.sort_order", (name, description.strip(), patterns, sort_order))
-    cats.recompute(db)
-    db.audit(user, "category.save", name)
+        name = hostactions.save_category(db, name, patterns, description, sort_order, original, user)
+    except ValueError as e:
+        return redirect("/software?view=edit", err=str(e))
     return redirect("/software?view=edit", msg=f"Kategorie {name} gespeichert")
 
 
 @router.post("/software/categories/delete")
 def category_delete(name: str = Form(...), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    db.execute("DELETE FROM categories WHERE name = ?", (name,))
-    db.execute("DELETE FROM host_software WHERE category = ?", (name,))
-    db.audit(user, "category.delete", name)
+    from . import hostactions
+    hostactions.delete_category(db, name, user)
     return redirect("/software?view=edit", msg=f"Kategorie {name} gelöscht")
 
 
@@ -162,9 +151,8 @@ def category_delete(name: str = Form(...), user: str = Depends(web_role("admin")
 # Konten
 # --------------------------------------------------------------------------
 
-@router.get("/accounts", response_class=HTMLResponse)
-def accounts(request: Request, filter: str = "login", q: str = "", user: str = Depends(require_web_user),
-             db: Database = Depends(get_db)):
+def accounts_data(db: Database, filter: str = "login", q: str = "") -> dict:
+    """Konten aller Hosts (gefiltert) nach Name gruppiert und SSH-Keys mit ihren Fundorten (Web und API)."""
     sql = ("SELECT u.*, h.hostname FROM host_users u JOIN hosts h ON h.id = u.host_id WHERE u.name LIKE ? ")
     if filter == "login":
         sql += "AND u.login = 1 "
@@ -192,8 +180,14 @@ def accounts(request: Request, filter: str = "login", q: str = "", user: str = D
             if k.get("comment"):
                 e["comments"].add(k["comment"])
             e["where"].append({"user": r["name"], "hostname": r["hostname"], "host_id": r["id"]})
-    return render(request, "accounts.html", by_name=sorted(by_name.items()), filter=filter, q=q,
-                  host_total=host_total, keys=sorted(keys.values(), key=lambda k: -len(k["where"])))
+    return {"by_name": sorted(by_name.items()), "host_total": host_total,
+            "keys": sorted(keys.values(), key=lambda k: -len(k["where"]))}
+
+
+@router.get("/accounts", response_class=HTMLResponse)
+def accounts(request: Request, filter: str = "login", q: str = "", user: str = Depends(require_web_user),
+             db: Database = Depends(get_db)):
+    return render(request, "accounts.html", filter=filter, q=q, **accounts_data(db, filter, q))
 
 
 # --------------------------------------------------------------------------
@@ -208,9 +202,8 @@ def _sort_key(addr: str):
         return (9, 0)
 
 
-@router.get("/network", response_class=HTMLResponse)
-def network(request: Request, q: str = "", show_virtual: str = "", user: str = Depends(require_web_user),
-            db: Database = Depends(get_db)):
+def network_data(db: Database, q: str = "", show_virtual: str = "") -> dict:
+    """IP-Adressen nach Subnetz, DNS, Gateways, Schnittstellen, offene Ports und Firewalls (Web und API)."""
     sql = ("SELECT a.*, h.hostname FROM ip_addresses a JOIN hosts h ON h.id = a.host_id "
            "WHERE (a.address LIKE ? OR a.mac LIKE ? OR h.hostname LIKE ? OR a.network LIKE ?) ")
     if not show_virtual:
@@ -258,10 +251,15 @@ def network(request: Request, q: str = "", show_virtual: str = "", user: str = D
     duplicates = sorted({r["address"] for r in rows if r["duplicate"]}, key=_sort_key)
     firewalls = db.query("SELECT id, hostname, fw_type, fw_active, fw_default_in, fw_rule_count, exposed_ports "
                          "FROM hosts ORDER BY (fw_active IS 1), hostname COLLATE NOCASE")
-    return render(request, "network.html", subnets=subnet_list, q=q, show_virtual=show_virtual,
-                  dns_groups=sorted(dns_groups.items(), key=lambda kv: -len(kv[1])),
-                  gateways=sorted(gateways.items(), key=lambda kv: -len(kv[1])), nic_types=nic_types,
-                  ports=ports, duplicates=duplicates, firewalls=firewalls)
+    return {"subnets": subnet_list, "dns_groups": sorted(dns_groups.items(), key=lambda kv: -len(kv[1])),
+            "gateways": sorted(gateways.items(), key=lambda kv: -len(kv[1])), "nic_types": nic_types,
+            "ports": ports, "duplicates": duplicates, "firewalls": firewalls}
+
+
+@router.get("/network", response_class=HTMLResponse)
+def network(request: Request, q: str = "", show_virtual: str = "", user: str = Depends(require_web_user),
+            db: Database = Depends(get_db)):
+    return render(request, "network.html", q=q, show_virtual=show_virtual, **network_data(db, q, show_virtual))
 
 
 # --------------------------------------------------------------------------
@@ -326,12 +324,8 @@ def min_version_delete(rule_id: int, user: str = Depends(web_role("admin")), db:
 
 @router.post("/min-versions/{rule_id}/upgrade")
 def min_version_upgrade(rule_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    from .permissions import allowed_ids
-    ids = allowed_ids(db, user)
-    hits = [v for v in minversions.violations(db, rule_id=rule_id) if ids is None or v["host_id"] in ids]
-    for v in hits:
-        db.create_job(v["host_id"], "upgrade", {"packages": [v["package"]]}, created_by=user)
-    db.audit(user, "min_version.upgrade", f"Regel {rule_id}: {len(hits)} Host(s)")
+    from . import hostactions
+    hits = hostactions.min_version_upgrade(db, rule_id, user)
     return redirect("/jobs", msg=f"{len(hits)} Update-Job(s) angelegt")
 
 

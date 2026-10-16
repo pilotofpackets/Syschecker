@@ -1,0 +1,555 @@
+"""REST-API für Proxmox: Umgebungen, Sicherheitsnetz, VM-Inventar (auch fremde VMs) und VM-Vorlagen.
+
+Spiegelt die Weboberfläche (web_proxmox.py) mit denselben Rechten:
+- Umgebungen und Sicherheitsnetz: Admin. Das Token-Secret wird nie ausgegeben (nur token_secret_set).
+- VM-Inventar lesen: ab Betrachter. Abgleich, Aktionen, Snapshot erstellen, Backup, Ping-IP, Guest-Agent: Operator.
+  Snapshot löschen/zurücksetzen, VM löschen und neu aufsetzen: Admin (mit Bestätigung über den VM-Namen).
+  Benutzer mit Host-Gruppen steuern nur VMs ihrer Hosts (wie in der Weboberfläche).
+- VM-Vorlagen (Katalog für Bestellungen): Lesen ab Operator, Ändern Admin. Für die Bestellung selbst siehe
+  api_vms.py (/api/v1/vm-templates, /api/v1/vms).
+
+Fehler: 400 ungültige Eingabe, 403 Rolle/Gruppe, 404 unbekannt, 409 Konflikt/läuft schon, 502 Proxmox nicht erreichbar.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from . import catalog, proxmox, safety, vms
+from .db import Database
+from .deps import api_role, get_db
+from .provisioning import base_url, ca_pem
+from .web_proxmox import _require_vm
+
+router = APIRouter(prefix="/api/v1", tags=["proxmox"])
+
+
+def _bad(detail: str) -> HTTPException:
+    return HTTPException(status_code=400, detail=detail)
+
+
+def _pve_error(e: Exception) -> HTTPException:
+    return HTTPException(status_code=502, detail=f"Proxmox: {e}")
+
+
+# --------------------------------------------------------------------------
+# Proxmox-Umgebungen
+# --------------------------------------------------------------------------
+
+class ClusterIn(BaseModel):
+    name: str | None = Field(None, description="Pflicht beim Anlegen, z. B. „Standort A“")
+    url: str | None = Field(None, description="https://pve.lan:8006")
+    token_id: str | None = Field(None, description="benutzer@realm!tokenname")
+    token_secret: str | None = Field(None, description="leer oder weggelassen = gespeichertes Secret behalten")
+    tls_mode: str | None = Field(None, description="fingerprint | ca | none")
+    fingerprint: str | None = Field(None, description="SHA-256 des Server-Zertifikats (AA:BB:…)")
+    ca_pem: str | None = None
+    node: str | None = None
+    storage: str | None = None
+    bridge: str | None = None
+    snippet_storage: str | None = None
+    snippet_name: str | None = None
+    backup_storage: str | None = Field(None, description="leer = erster Backup-Storage des Nodes")
+    fetch_fingerprint: bool = Field(False, description="Fingerprint jetzt vom Server abrufen und pinnen")
+
+
+def _cluster_out(db: Database, c: dict) -> dict:
+    out = {k: v for k, v in c.items() if k != "token_secret"}
+    out["token_secret_set"] = bool(c.get("token_secret"))
+    out["configured"] = proxmox.configured(c)
+    out["sync_error"] = db.get_setting(f"pve_sync_error_{c['id']}") or ""
+    return out
+
+
+def _cluster_or_404(db: Database, cluster_id: int) -> dict:
+    c = proxmox.get_cluster(db, cluster_id)
+    if not c:
+        raise HTTPException(status_code=404, detail="Proxmox-Umgebung nicht gefunden")
+    return c
+
+
+def _save_cluster(db: Database, user: str, body: ClusterIn, cluster_id: int | None) -> dict:
+    form = body.model_dump(exclude_none=True)
+    form["fetch_fingerprint"] = "1" if body.fetch_fingerprint else ""
+    if cluster_id:
+        form.setdefault("name", _cluster_or_404(db, cluster_id)["name"])
+    try:
+        cfg = proxmox.cluster_from_form(db, form, cluster_id)
+    except proxmox.ClusterNameTaken as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise _bad(str(e))
+    except proxmox.ProxmoxError as e:
+        raise _pve_error(e)
+    cid = proxmox.save_cluster(db, cfg, cluster_id)
+    db.audit(user, "proxmox.config", f"{cfg['name']}: {cfg['url']}")
+    return _cluster_out(db, proxmox.get_cluster(db, cid))
+
+
+@router.get("/proxmox/clusters")
+def list_clusters(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    return [_cluster_out(db, c) for c in proxmox.list_clusters(db)]
+
+
+@router.post("/proxmox/clusters", status_code=201)
+def create_cluster(body: ClusterIn, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    return _save_cluster(db, user, body, None)
+
+
+@router.get("/proxmox/clusters/{cluster_id}")
+def get_cluster(cluster_id: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    return _cluster_out(db, _cluster_or_404(db, cluster_id))
+
+
+@router.put("/proxmox/clusters/{cluster_id}")
+def update_cluster(cluster_id: int, body: ClusterIn, user: str = Depends(api_role("admin")),
+                   db: Database = Depends(get_db)):
+    _cluster_or_404(db, cluster_id)
+    return _save_cluster(db, user, body, cluster_id)
+
+
+@router.delete("/proxmox/clusters/{cluster_id}")
+def delete_cluster(cluster_id: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    c = _cluster_or_404(db, cluster_id)
+    proxmox.delete_cluster(db, cluster_id)
+    db.audit(user, "proxmox.delete", c["name"])
+    return {"deleted": True, "name": c["name"], "note": "VMs in Proxmox bleiben unverändert"}
+
+
+@router.post("/proxmox/clusters/{cluster_id}/test")
+def test_cluster(cluster_id: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Verbindungstest wie „Speichern“ in der Weboberfläche. Fehler der Verbindung stehen in error (ok = false)."""
+    cfg = _cluster_or_404(db, cluster_id)
+    if not proxmox.configured(cfg):
+        raise HTTPException(status_code=409, detail="Umgebung ist nicht vollständig eingerichtet (URL, Token-ID, "
+                                                    "Secret)")
+    info, version = proxmox.check_connection(db, cfg)
+    return {"ok": not info["error"], "error": info["error"], "version": version, "nodes": info["nodes"],
+            "templates": info["templates"], "bridges": info["bridges"], "storages": info["storages"],
+            "snippet_problems": info["snippet_problems"]}
+
+
+@router.get("/proxmox/choices")
+def cluster_choices(cluster: int = 0, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Auswahllisten einer Umgebung (Standard: erste) für Baupläne/Vorlagen."""
+    if cluster:
+        _cluster_or_404(db, cluster)
+    c = proxmox.choices(db, cluster or None)
+    return {"nodes": c["nodes"], "templates": c["templates"], "bridges": c["bridges"], "storages": c["storages"],
+            "error": c["error"], "default_node": c["cfg"].get("node"), "default_bridge": c["cfg"].get("bridge"),
+            "default_storage": c["cfg"].get("storage")}
+
+
+@router.get("/proxmox/firstboot-snippet")
+def firstboot_snippet(request: Request, user: str = Depends(api_role("admin"))):
+    """Cloud-Init-Snippet, das auf dem Snippet-Storage der Nodes liegen muss (enthält kein Geheimnis)."""
+    return {"snippet": proxmox.firstboot_snippet(base_url(request), ca_pem(request))}
+
+
+# --------------------------------------------------------------------------
+# Sicherheitsnetz
+# --------------------------------------------------------------------------
+
+class SafetyIn(BaseModel):
+    snapshot: bool | None = Field(None, description="Snapshot vor Updates")
+    keep: int | None = Field(None, description="automatische Snapshots je VM behalten (1–20)")
+    max_days: int | None = Field(None, description="Höchstalter automatischer Snapshots in Tagen (0–365, 0 = egal)")
+    on_error: str | None = Field(None, description="block | continue")
+    backup_rebuild: bool | None = Field(None, description="vor dem Neu-Aufsetzen per vzdump sichern")
+
+
+@router.get("/proxmox/safety")
+def get_safety(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    return dict(safety.config(db), on_error_choices=safety.ON_ERROR, snapshot_prefix=safety.SNAP_PREFIX)
+
+
+@router.put("/proxmox/safety")
+def set_safety(body: SafetyIn, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    if body.on_error is not None and body.on_error not in safety.ON_ERROR:
+        raise _bad("on_error: block | continue")
+    form = dict(safety.config(db), **body.model_dump(exclude_none=True))
+    try:
+        cfg = safety.save_config(db, form)
+    except ValueError as e:
+        raise _bad(str(e))
+    db.audit(user, "proxmox.safety", json.dumps(cfg))
+    return cfg
+
+
+# --------------------------------------------------------------------------
+# VM-Inventar
+# --------------------------------------------------------------------------
+
+_backup_jobs: dict[tuple[int, int], dict] = {}
+_backup_lock = threading.Lock()
+
+
+def _vm_out(vm: dict, detail: bool = False) -> dict:
+    out = dict(vm)
+    guest_raw = out.pop("guest_json", None)
+    out["template"] = bool(out.get("template"))
+    out["macs"] = [m for m in (out.get("macs") or "").split(",") if m]
+    out["ping_alert"] = bool(out.get("ping_alert"))
+    out["ip"] = out.get("ip_manual") or out.get("ip_guest") or ""
+    out["snapshots"] = [dict(s, auto=str(s.get("name") or "").startswith(safety.SNAP_PREFIX))
+                        for s in out.get("snapshots") or []]
+    if detail:
+        try:
+            out["guest"] = json.loads(guest_raw or "null")
+        except ValueError:
+            out["guest"] = None
+    return out
+
+
+def _vm_or_404(db: Database, cluster_id: int, vmid: int, templates: bool = True) -> dict:
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm or (not templates and vm["template"]):
+        raise HTTPException(status_code=404, detail="VM nicht im Inventar" if not vm else "Templates werden hier "
+                                                                                           "nicht bearbeitet")
+    return vm
+
+
+def _no_template(vm: dict) -> None:
+    if vm["template"]:
+        raise HTTPException(status_code=409, detail="Templates werden nicht gesteuert")
+
+
+def _check_name(vm: dict, confirm_name: str, what: str) -> None:
+    if (confirm_name or "").strip() != (vm["name"] or str(vm["vmid"])):
+        raise _bad(f"Zum {what} den Namen der VM exakt in confirm_name angeben")
+
+
+@router.get("/proxmox/vms")
+def list_vms(q: str = "", cluster_id: int = 0, status: str = "", template: bool | None = None, host_id: str = "",
+             user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Alle VMs und Templates aller Umgebungen (auch fremde, nicht bestellte VMs) aus dem Inventar."""
+    rows = vms.list_vms(db)
+    if q:
+        ql = q.lower()
+        rows = [r for r in rows if ql in (r["name"] or "").lower() or ql in (r["hostname"] or "").lower()
+                or ql == str(r["vmid"]) or ql in (r["node"] or "").lower()]
+    if cluster_id:
+        rows = [r for r in rows if r["cluster_id"] == cluster_id]
+    if status:
+        rows = [r for r in rows if r["status"] == status]
+    if template is not None:
+        rows = [r for r in rows if bool(r["template"]) == template]
+    if host_id:
+        rows = [r for r in rows if r.get("host_id") == host_id]
+    return [_vm_out(r) for r in rows]
+
+
+@router.get("/proxmox/sync")
+def sync_state(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Zeitpunkt des letzten Abgleichs und Fehler je Umgebung."""
+    errors = {c["name"]: db.get_setting(f"pve_sync_error_{c['id']}") for c in proxmox.list_clusters(db)}
+    return {"last_sync": int(db.get_setting("pve_last_sync") or 0), "errors": {k: v for k, v in errors.items() if v}}
+
+
+@router.post("/proxmox/sync")
+def sync_now(user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Alle Umgebungen jetzt abgleichen (inkl. Details: MACs, Snapshots, Backups, Guest-Agent)."""
+    result = vms.sync_all(db, details=True)
+    db.audit(user, "vms.sync", str(result)[:200])
+    out = {}
+    for c in proxmox.list_clusters(db):
+        if c["name"] not in result:
+            continue
+        if isinstance(result[c["name"]], str):
+            out[c["name"]] = {"ok": False, "error": result[c["name"]]}
+        else:
+            n_vms, n_tpl = vms.cluster_counts(db, c["id"])
+            out[c["name"]] = {"ok": True, "vms": n_vms, "templates": n_tpl}
+    return {"clusters": out, "last_sync": int(db.get_setting("pve_last_sync") or 0)}
+
+
+@router.get("/proxmox/vms/{cluster_id}/{vmid}")
+def get_vm(cluster_id: int, vmid: int, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Details einer VM: Status, Snapshots, Backups, Guest-Agent-Infos, Ping, Host und Bauplan."""
+    vm = _vm_or_404(db, cluster_id, vmid)
+    out = _vm_out(vm, detail=True)
+    host = db.get_host(vm["host_id"]) if vm.get("host_id") else None
+    plan = db.get_plan(vm["plan_id"]) if vm.get("plan_id") else None
+    out["host"] = {"id": host["id"], "hostname": host["hostname"], "last_seen": host["last_seen"]} if host else None
+    out["plan"] = {"id": plan["id"], "hostname": plan["hostname"], "status": plan["status"]} if plan else None
+    out["backup_job"] = _backup_jobs.get((cluster_id, vmid))
+    out["actions"] = list(vms.ACTIONS)
+    return out
+
+
+class ActionIn(BaseModel):
+    action: str = Field(description="start | shutdown | reboot | stop")
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/actions")
+def vm_action(cluster_id: int, vmid: int, body: ActionIn, user: str = Depends(api_role("operator")),
+              db: Database = Depends(get_db)):
+    if body.action not in vms.ACTIONS:
+        raise _bad("action: " + " | ".join(vms.ACTIONS))
+    vm = _vm_or_404(db, cluster_id, vmid)
+    _require_vm(db, user, cluster_id, vmid)
+    _no_template(vm)
+    try:
+        upid = vms.action(db, cluster_id, vmid, body.action)
+    except proxmox.ProxmoxError as e:
+        raise _pve_error(e)
+    vms.refresh_soon()
+    db.audit(user, f"vm.{body.action}", f"{cluster_id}/{vmid}")
+    return {"cluster_id": cluster_id, "vmid": vmid, "action": body.action, "upid": upid,
+            "message": f"VM {vmid}: {vms.ACTIONS[body.action]} ausgelöst"}
+
+
+class SnapshotIn(BaseModel):
+    name: str = Field(description="Buchstabe am Anfang, dann Buchstaben, Ziffern, _ und - (2–40)")
+    description: str = ""
+    vmstate: bool = Field(False, description="RAM-Inhalt mitsichern (nur QEMU)")
+
+
+class RollbackIn(BaseModel):
+    confirm_name: str = Field("", description="Name der VM zur Bestätigung")
+    start: bool = Field(False, description="VM danach starten")
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/snapshots", status_code=201)
+def snapshot_create(cluster_id: int, vmid: int, body: SnapshotIn, user: str = Depends(api_role("operator")),
+                    db: Database = Depends(get_db)):
+    vm = _vm_or_404(db, cluster_id, vmid, templates=False)
+    _require_vm(db, user, cluster_id, vmid)
+    name = body.name.strip()
+    if not vms.SNAP_NAME_RE.match(name):
+        raise _bad("Snapshot-Name: Buchstabe am Anfang, dann Buchstaben, Ziffern, _ und - (2–40)")
+    if name in {s["name"] for s in vm["snapshots"]}:
+        raise HTTPException(status_code=409, detail=f"Snapshot {name} gibt es schon")
+    try:
+        vms.snapshot(db, vm, name, body.description.strip()[:200] or f"von {user} über syschecker", body.vmstate)
+    except proxmox.ProxmoxError as e:
+        raise _pve_error(e)
+    db.audit(user, "vm.snapshot.create", f"{vm['cluster']}/{vmid} {vm['name']}: {name}")
+    return {"name": name, "snapshots": _vm_out(vms.get_vm(db, cluster_id, vmid))["snapshots"]}
+
+
+def _snapshot_or_404(vm: dict, name: str) -> None:
+    if name not in {s["name"] for s in vm["snapshots"]}:
+        raise HTTPException(status_code=404, detail="Snapshot nicht (mehr) vorhanden")
+
+
+@router.delete("/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}")
+def snapshot_delete(cluster_id: int, vmid: int, name: str, user: str = Depends(api_role("admin")),
+                    db: Database = Depends(get_db)):
+    vm = _vm_or_404(db, cluster_id, vmid, templates=False)
+    _require_vm(db, user, cluster_id, vmid)
+    _snapshot_or_404(vm, name)
+    try:
+        vms.snapshot_delete(db, vm, name)
+    except proxmox.ProxmoxError as e:
+        raise _pve_error(e)
+    db.audit(user, "vm.snapshot.delete", f"{vm['cluster']}/{vmid} {vm['name']}: {name}")
+    return {"deleted": name, "snapshots": _vm_out(vms.get_vm(db, cluster_id, vmid))["snapshots"]}
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}/rollback")
+def snapshot_rollback(cluster_id: int, vmid: int, name: str, body: RollbackIn,
+                      user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """VM auf einen Snapshot zurücksetzen – alles danach Geänderte geht verloren."""
+    vm = _vm_or_404(db, cluster_id, vmid, templates=False)
+    _require_vm(db, user, cluster_id, vmid)
+    _check_name(vm, body.confirm_name, "Zurücksetzen")
+    _snapshot_or_404(vm, name)
+    try:
+        vms.rollback(db, vm, name, body.start)
+    except proxmox.ProxmoxError as e:
+        raise _pve_error(e)
+    db.audit(user, "vm.snapshot.rollback", f"{vm['cluster']}/{vmid} {vm['name']}: {name}")
+    return {"rolled_back": name, "started": body.start}
+
+
+class BackupIn(BaseModel):
+    notes: str = Field("", max_length=200, description="Notiz am Backup (Standard: Benutzer und Zeitpunkt)")
+
+
+def _run_backup(db: Database, vm: dict, notes: str, key: tuple[int, int]) -> None:
+    job = _backup_jobs[key]
+    try:
+        storage = safety.backup_vm(db, vm, notes)
+        try:
+            vms.refresh_backups(db, vm)
+        except proxmox.ProxmoxError:
+            pass                       # kommt mit dem nächsten Detail-Abgleich
+        job.update(storage=storage, finished_at=int(time.time()), state="ok")
+    except (proxmox.ProxmoxError, OSError) as e:
+        job.update(error=str(e), finished_at=int(time.time()), state="failed")
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/backup", status_code=202)
+def backup_now(cluster_id: int, vmid: int, body: BackupIn | None = None, user: str = Depends(api_role("operator")),
+               db: Database = Depends(get_db)):
+    """Einmalige Sicherung per vzdump auf den Backup-Storage der Umgebung (Standard: erster Backup-Storage des
+    Nodes). Läuft im Hintergrund; Fortschritt unter GET /proxmox/vms/{cluster_id}/{vmid} → backup_job."""
+    vm = _vm_or_404(db, cluster_id, vmid)
+    _require_vm(db, user, cluster_id, vmid)
+    _no_template(vm)
+    key = (cluster_id, vmid)
+    with _backup_lock:
+        if (_backup_jobs.get(key) or {}).get("state") == "running":
+            raise HTTPException(status_code=409, detail="Für diese VM läuft bereits eine Sicherung")
+        _backup_jobs[key] = {"state": "running", "started_at": int(time.time()), "by": user, "storage": None,
+                             "error": None, "finished_at": None}
+    notes = ((body.notes if body else "").strip()
+             or f"syschecker: Sicherung von {{{{guestname}}}} über API ({user})")
+    threading.Thread(target=_run_backup, args=(db, vm, notes, key), name=f"vm-backup-{cluster_id}-{vmid}",
+                     daemon=True).start()
+    db.audit(user, "vm.backup", f"{vm['cluster']}/{vmid} {vm['name']}")
+    return dict(_backup_jobs[key], cluster_id=cluster_id, vmid=vmid)
+
+
+class IpIn(BaseModel):
+    ip: str = Field("", description="feste IPv4 für den Ping; leer = vom Guest-Agent bzw. aus Cloud-Init")
+
+
+@router.put("/proxmox/vms/{cluster_id}/{vmid}/ip")
+def set_ip(cluster_id: int, vmid: int, body: IpIn, user: str = Depends(api_role("operator")),
+           db: Database = Depends(get_db)):
+    try:
+        ip = vms.clean_ip(body.ip)
+    except ValueError as e:
+        raise _bad(str(e))
+    _vm_or_404(db, cluster_id, vmid)
+    vms.set_ip_manual(db, cluster_id, vmid, ip)
+    db.audit(user, "vm.ip", f"{cluster_id}/{vmid} {ip or 'automatisch'}")
+    return {"ip_manual": ip}
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/guest")
+def guest_refresh(cluster_id: int, vmid: int, user: str = Depends(api_role("operator")),
+                  db: Database = Depends(get_db)):
+    """Guest-Agent-Infos jetzt lesen – nur lesend, daher auch für fremde VMs."""
+    vm = _vm_or_404(db, cluster_id, vmid)
+    try:
+        info = vms.refresh_guest(db, vm)
+    except proxmox.ProxmoxError as e:
+        raise HTTPException(status_code=502, detail=f"Guest-Agent: {e}")
+    if info.get("error"):
+        raise HTTPException(status_code=409, detail=f"Guest-Agent antwortet nicht: {info['error']}")
+    return {"guest": info}
+
+
+@router.delete("/proxmox/vms/{cluster_id}/{vmid}")
+def delete_vm(cluster_id: int, vmid: int, confirm_name: str = "", delete_host: bool = False,
+              user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """VM samt Festplatten und Snapshots löschen (läuft sie, wird sie erst gestoppt). confirm_name = Name der VM."""
+    vm = _vm_or_404(db, cluster_id, vmid)
+    _check_name(vm, confirm_name, "Löschen")
+    if vm["template"]:
+        raise HTTPException(status_code=409, detail="Templates werden nicht gelöscht")
+    try:
+        vms.delete(db, cluster_id, vmid)
+    except proxmox.ProxmoxError as e:
+        raise HTTPException(status_code=502, detail=f"Löschen fehlgeschlagen: {e}")
+    host_deleted = bool(delete_host and vm.get("host_id"))
+    if host_deleted:
+        db.delete_host(vm["host_id"])
+    db.audit(user, "vm.delete", f"{vm['cluster']}/{vmid} {vm['name']}")
+    return {"deleted": True, "vmid": vmid, "name": vm["name"], "host_deleted": host_deleted}
+
+
+class RebuildIn(BaseModel):
+    confirm_name: str = Field("", description="Name der VM zur Bestätigung")
+    backup: bool | None = Field(None, description="vorher per vzdump sichern; Standard aus dem Sicherheitsnetz")
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/rebuild", status_code=202)
+def rebuild_vm(cluster_id: int, vmid: int, body: RebuildIn, user: str = Depends(api_role("admin")),
+               db: Database = Depends(get_db)):
+    """VM löschen und nach ihrem Bauplan neu erstellen (im Hintergrund, Fortschritt im Bauplan)."""
+    vm = _vm_or_404(db, cluster_id, vmid)
+    if not vm.get("plan_id"):
+        raise HTTPException(status_code=409, detail="Neu aufsetzen geht nur für VMs mit Bauplan")
+    _check_name(vm, body.confirm_name, "Neu-Aufsetzen")
+    backup = safety.config(db)["backup_rebuild"] if body.backup is None else body.backup
+    if not vms.rebuild(db, vm, vm["plan_id"], vm.get("host_id"), user, backup=backup):
+        raise HTTPException(status_code=409, detail="Für diesen Bauplan läuft bereits ein Erstellen/Neu-Aufsetzen")
+    db.audit(user, "vm.rebuild", f"{vm['cluster']}/{vmid} {vm['name']}{'' if backup else ' (ohne Backup)'}")
+    return {"plan_id": vm["plan_id"], "state": "creating", "backup": backup}
+
+
+# --------------------------------------------------------------------------
+# VM-Vorlagen (Katalog für Bestellungen) – Verwaltung
+# --------------------------------------------------------------------------
+
+class VmTemplateIn(BaseModel):
+    name: str | None = Field(None, description="Kennung: Kleinbuchstaben, Ziffern, . _ -")
+    title: str | None = None
+    description: str | None = None
+    enabled: bool | None = None
+    cluster: int | None = Field(None, description="ID der Proxmox-Umgebung")
+    node: str | None = None
+    template: int | None = Field(None, description="VMID des Proxmox-Templates")
+    cores: int | None = None
+    memory: int | None = Field(None, description="MB")
+    disk: str | None = Field(None, description="z. B. 20G")
+    bridge: str | None = None
+    storage: str | None = None
+    profile: str | None = None
+    managed: str | None = Field(None, description="both | managed | unmanaged")
+    max_cores: int | None = None
+    max_memory: int | None = None
+    max_disk: int | None = Field(None, description="GB")
+    vlans: str | None = Field(None, description="'' = kein VLAN, '*' = alle, '30,40-49'")
+    packages: list[str] | None = None
+
+
+def _template_or_404(db: Database, tid: int) -> dict:
+    tpl = catalog.get_template(db, tid)
+    if not tpl:
+        raise HTTPException(status_code=404, detail="VM-Vorlage nicht gefunden")
+    return tpl
+
+
+def _save_template(db: Database, user: str, body: VmTemplateIn, base: dict, tid: int | None) -> dict:
+    form = dict(base, **body.model_dump(exclude_none=True))
+    packages = form.pop("packages", None) or []
+    form["enabled"] = "1" if form.get("enabled", True) else "0"
+    try:
+        data = catalog.save_form(db, form, packages, tid)
+    except catalog.NameTaken as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise _bad(str(e))
+    db.audit(user, "vm_template.save", data["name"])
+    return catalog.get_template(db, data["id"])
+
+
+@router.get("/proxmox/vm-templates")
+def list_templates(user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Alle VM-Vorlagen samt Konfiguration (auch abgeschaltete)."""
+    return catalog.list_templates(db)
+
+
+@router.get("/proxmox/vm-templates/{tid}")
+def get_template(tid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    return _template_or_404(db, tid)
+
+
+@router.post("/proxmox/vm-templates", status_code=201)
+def create_template(body: VmTemplateIn, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    return _save_template(db, user, body, {k: v for k, v in catalog.DEFAULTS.items() if k != "packages"}, None)
+
+
+@router.put("/proxmox/vm-templates/{tid}")
+def update_template(tid: int, body: VmTemplateIn, user: str = Depends(api_role("admin")),
+                    db: Database = Depends(get_db)):
+    """Nur übergebene Felder ändern sich."""
+    return _save_template(db, user, body, _template_or_404(db, tid), tid)
+
+
+@router.delete("/proxmox/vm-templates/{tid}")
+def delete_template(tid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    tpl = _template_or_404(db, tid)
+    catalog.delete(db, tid)
+    db.audit(user, "vm_template.delete", str(tid))
+    return {"deleted": True, "name": tpl["name"]}
