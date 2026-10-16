@@ -61,6 +61,31 @@ def catalog_delete(name: str, user: str = Depends(api_role("admin")), db: Databa
     return {"ok": True}
 
 
+@router.get("/package-catalog-suggestions", tags=["catalog"], dependencies=[viewer])
+def catalog_suggestions(q: str = "", db: Database = Depends(get_db)):
+    """Auf den Hosts installierte Pakete, die noch nicht im Katalog stehen (mit Anzahl Hosts)."""
+    return pkgcatalog.suggestions(db, q)
+
+
+class CatalogImport(BaseModel):
+    names: list[str]
+    category: str = ""
+
+
+@router.post("/package-catalog-import", tags=["catalog"])
+def catalog_import(req: CatalogImport, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Mehrere Pakete auf einmal freigeben (z. B. aus den Vorschlägen); ungültige Namen werden übersprungen."""
+    added, skipped = [], []
+    for name in req.names[:1000]:
+        try:
+            pkgcatalog.save(db, pkgcatalog.clean({"name": name, "category": req.category or pkgcatalog.CATEGORY_DEFAULT}))
+            added.append(name)
+        except ValueError:
+            skipped.append(name)
+    db.audit(user, "pkgcatalog.import", ", ".join(added)[:500])
+    return {"added": added, "skipped": skipped}
+
+
 class CatalogSettings(BaseModel):
     only: bool
 
