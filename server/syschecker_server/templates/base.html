@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="de"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -60,6 +60,10 @@
       <option value="0">Auto: aus</option><option value="15">Auto: 15 s</option><option value="30">Auto: 30 s</option><option value="60">Auto: 1 min</option><option value="300">Auto: 5 min</option>
     </select><span id="refresh-left" class="muted" style="font-size:11px;min-width:28px"></span>
   </span>
+  <form method="post" action="/account/theme" class="themeswitch" style="margin:0" title="Design">
+    <select name="theme" aria-label="Design" onchange="if(this.value){document.documentElement.dataset.theme=this.value}else{delete document.documentElement.dataset.theme}this.form.submit()">
+      <option value="" {{ 'selected' if not theme }}>Design: System</option><option value="light" {{ 'selected' if theme == 'light' }}>Design: Hell</option><option value="dark" {{ 'selected' if theme == 'dark' }}>Design: Dunkel</option>
+    </select><noscript><button class="small secondary" type="submit">ok</button></noscript></form>
   <a href="/account" class="muted" style="font-size:13px">{{ user.username }} · {{ ROLES[user.role] }}</a>
   <form method="post" action="/logout"><button class="secondary small" type="submit">Abmelden</button></form>
 </header>

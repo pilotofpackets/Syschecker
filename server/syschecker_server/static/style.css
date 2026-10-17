@@ -1,13 +1,28 @@
 :root {
+  color-scheme: light;
   --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --border: #e2e5ea;
   --accent: #2f6fde; --accent-text: #ffffff; --ok: #1f9d55; --warn: #c27c0e; --crit: #d0342c;
   --ok-bg: #e7f6ee; --warn-bg: #fdf3e1; --crit-bg: #fde8e7; --code-bg: #f1f3f6;
+  --shadow: rgba(0,0,0,.15);
+  --linux-bg: #fff4d6; --linux-text: #7a5a00; --win-bg: #dbeafe; --win-text: #1e4fa8;
+}
+/* Dunkel: ausdrücklich gewählt (data-theme="dark") oder „System“ und das Betriebssystem ist dunkel */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #12151b; --panel: #1b1f27; --text: #e4e7ec; --muted: #98a2b3; --border: #2c323d;
+  --accent: #5b8ff0; --ok: #4ac27c; --warn: #e6a23c; --crit: #f0645c;
+  --ok-bg: #173226; --warn-bg: #3a2e14; --crit-bg: #3c1d1b; --code-bg: #232833;
+  --shadow: rgba(0,0,0,.5);
+  --linux-bg: #3a3014; --linux-text: #f2d27a; --win-bg: #172a4a; --win-text: #8cb4f5;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #12151b; --panel: #1b1f27; --text: #e4e7ec; --muted: #98a2b3; --border: #2c323d;
     --accent: #5b8ff0; --ok: #4ac27c; --warn: #e6a23c; --crit: #f0645c;
     --ok-bg: #173226; --warn-bg: #3a2e14; --crit-bg: #3c1d1b; --code-bg: #232833;
+    --shadow: rgba(0,0,0,.5);
+    --linux-bg: #3a3014; --linux-text: #f2d27a; --win-bg: #172a4a; --win-text: #8cb4f5;
   }
 }
 * { box-sizing: border-box; }
@@ -23,7 +38,7 @@ header nav summary { list-style: none; user-select: none; }
 header nav summary::-webkit-details-marker { display: none; }
 header nav summary::after { content: "▾"; font-size: 10px; margin-left: 4px; opacity: .7; }
 header nav details { position: relative; }
-header nav .menu-items { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 210px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.15); padding: 4px 0; display: flex; flex-direction: column; }
+header nav .menu-items { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 210px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px var(--shadow); padding: 4px 0; display: flex; flex-direction: column; }
 header nav .menu-items a { padding: 7px 14px; color: var(--text); white-space: nowrap; }
 header nav .menu-items a:hover { background: var(--code-bg); text-decoration: none; }
 header nav .menu-items a.active { color: var(--accent); font-weight: 600; }
@@ -105,6 +120,6 @@ details summary { cursor: pointer; color: var(--accent); }
 .nic { margin-bottom: 10px; }
 .refreshbox { display: flex; align-items: center; gap: 4px; }
 .refreshbox select { padding: 2px 4px; font-size: 12px; }
-.badge.os-linux { background: #fff4d6; color: #7a5a00; }
-.badge.os-win { background: #dbeafe; color: #1e4fa8; }
-@media (prefers-color-scheme: dark) { .badge.os-linux { background: #3a3014; color: #f2d27a; } .badge.os-win { background: #172a4a; color: #8cb4f5; } }
+.badge.os-linux { background: var(--linux-bg); color: var(--linux-text); }
+.badge.os-win { background: var(--win-bg); color: var(--win-text); }
+.themeswitch select { padding: 3px 4px; font-size: 12px; }

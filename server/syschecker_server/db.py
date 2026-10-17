@@ -833,6 +833,7 @@ class Database:
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
+        ("users", "theme", "TEXT NOT NULL DEFAULT ''"),               # Design: '' = wie System, light, dark
         ("vm_policies", "target1_id", "INTEGER"),
         ("proxmox_vms", "guest_json", "TEXT"),                       # QEMU-Guest-Agent (nur lesend)
         ("vm_policies", "target2_id", "INTEGER"),

@@ -230,16 +230,22 @@ def account_get(ident: dict = Depends(api_user), db: Database = Depends(get_db))
     row = _own_account(db, ident)
     return {"username": row["username"], "role": row["role"], "effective_role": ident["role"],
             "email": row["email"], "source": row.get("source") or "local", "mfa_method": row["mfa_method"] or "",
-            "mfa_required": mfa.required_for(db, row["role"]), "recovery_codes_left": mfa.recovery_codes_left(
+            "theme": row.get("theme") or "", "mfa_required": mfa.required_for(db, row["role"]), "recovery_codes_left": mfa.recovery_codes_left(
                 db, row["username"]), "created_at": row["created_at"], "last_login": row["last_login"]}
 
 
 @router.patch("/account")
 def account_update(body: dict = Body(...), ident: dict = Depends(api_user), db: Database = Depends(get_db)):
     """E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions
-    (persönliche API-Tokens bleiben gültig)."""
-    from .web import _confirm_password
+    (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") geht ohne Passwort."""
+    from .web import THEMES, _confirm_password
     row = _own_account(db, ident)
+    if "theme" in body:                                   # Design: '' (System), light, dark – ohne Passwort
+        if body["theme"] not in THEMES:
+            raise HTTPException(status_code=400, detail="theme: \"\", \"light\" oder \"dark\"")
+        db.execute("UPDATE users SET theme = ? WHERE username = ?", (body["theme"], row["username"]))
+        if not any(k in body for k in ("new_password", "email")):
+            return {"ok": True, "password_changed": False, "theme": body["theme"]}
     try:
         changed = adminops.update_own_account(db, row["username"], _str(body, "current_password"),
                                               _str(body, "new_password"), _str(body, "email", row["email"] or ""),

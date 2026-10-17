@@ -168,6 +168,10 @@ Die nächste Welle startet erst nach der Wartezeit und nur, wenn in der vorigen 
 
 **Rechte pro Hostgruppe** (Benutzer → „darf steuern“): Operatoren mit Gruppen dürfen Jobs, Aktionen und Zeitpläne nur für Hosts dieser Gruppen auslösen; ansehen dürfen sie weiterhin alles. Leer = alle Hosts, Admins sind nie eingeschränkt. Bei LDAP/SSO kommt die Zuordnung aus den Verzeichnisgruppen ([docs/anmeldung.md](docs/anmeldung.md)).
 
+## Design (hell / dunkel)
+
+Oben rechts **Design: System / Hell / Dunkel**. „System“ folgt der Einstellung des Betriebssystems bzw. Browsers. Die Wahl wird beim Benutzer gespeichert, gilt also auf allen Geräten; die Anmeldeseite merkt sie sich per Cookie. Per API: `PATCH /api/v1/account` mit `{"theme": "dark"}` (`"light"`, `"dark"` oder `""` für System).
+
 ## Berichte & Export
 
 **Berichte → Berichte & Export**:

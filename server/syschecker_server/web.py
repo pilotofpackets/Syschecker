@@ -100,11 +100,35 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     ctx.setdefault("error", request.query_params.get("err"))
     ctx.setdefault("now_ts", int(time.time()))
     ctx.setdefault("ACTIONS", VM_ACTIONS)
+    theme = (ctx["user"] or {}).get("theme") if ctx["user"] else request.cookies.get("theme", "")
+    ctx.setdefault("theme", theme if theme in THEMES else "")
     if template == "login.html":
         acfg = auth_ext.config(request.app.state.db)
         ctx.setdefault("sso_label", acfg["oidc_label"] if acfg["oidc_enabled"] else "")
         ctx.setdefault("ldap_on", acfg["ldap_enabled"])
     return templates.TemplateResponse(request, template, ctx)
+
+
+THEMES = {"": "System", "light": "Hell", "dark": "Dunkel"}
+
+
+@router.post("/account/theme")
+def account_theme(request: Request, theme: str = Form(""), db: Database = Depends(get_db)):
+    """Design wählen (Hell, Dunkel oder wie das System) – beim Benutzer gespeichert, zusätzlich als Cookie
+    für die Anmeldeseite."""
+    if theme not in THEMES:
+        raise HTTPException(status_code=400, detail="Design: light, dark oder leer")
+    user = current_user(request)
+    if user:
+        db.execute("UPDATE users SET theme = ? WHERE username = ?", (theme, user["username"]))
+    from urllib.parse import urlsplit
+    ref = urlsplit(request.headers.get("referer") or "/")       # nur Pfad + Query: nie auf fremde Seiten
+    back = (ref.path if ref.path.startswith("/") and not ref.path.startswith("//") else "/") + \
+        (f"?{ref.query}" if ref.query else "")
+    resp = RedirectResponse(back, status_code=303)
+    resp.set_cookie("theme", theme, max_age=365 * 86400, samesite="strict", httponly=True,
+                    secure=request.app.state.settings.secure_cookies)
+    return resp
 
 
 def _visible_token(request: Request, token: str | None) -> str:

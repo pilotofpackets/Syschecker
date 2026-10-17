@@ -286,7 +286,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/account` | angemeldet | Account Get |
-| PATCH | `/api/v1/account` | angemeldet | E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions (persönliche API-Tokens bleiben gültig). |
+| PATCH | `/api/v1/account` | angemeldet | E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") geht ohne Passwort. |
 | GET | `/api/v1/account/tokens` | angemeldet | Account Tokens |
 | POST | `/api/v1/account/tokens` | angemeldet | Neues persönliches Token – der Wert steht nur in dieser Antwort. Höchstens die eigene (bzw. die Rolle des aufrufenden Tokens) und nie länger gültig als das aufrufende Token. |
 | DELETE | `/api/v1/account/tokens/{token_id}` | angemeldet | Account Token Revoke |

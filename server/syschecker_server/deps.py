@@ -49,7 +49,7 @@ def current_user(request: Request) -> dict | None:
         row = request.app.state.db.get_user(username)
         if row and not row["disabled"] and str(row["session_gen"]) == gen:
             user = {"username": row["username"], "role": row["role"], "email": row["email"],
-                    "mfa_method": row["mfa_method"]}
+                    "mfa_method": row["mfa_method"], "theme": row.get("theme") or ""}
             req = request.app.state.db.get_setting("mfa_required_role") or ""
             user["source"] = row.get("source") or "local"
             # SSO: der zweite Faktor liegt beim Identity Provider
