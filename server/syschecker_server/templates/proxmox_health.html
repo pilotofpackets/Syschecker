@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Proxmox-Zustand{% endblock %}
+{% block content %}
+<div class="toolbar"><h1 style="margin:0">Proxmox-Zustand</h1>
+  {% if can('operator') %}<form class="inline" method="post" action="/proxmox-health/check"><button type="submit">jetzt prüfen</button></form>{% endif %}</div>
+<p class="muted">Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate und Updates der Proxmox-Nodes – alle 5 Minuten über die Proxmox-API gelesen (nur lesend). Neue und behobene Probleme werden gemeldet (Ereignisse „Proxmox: Problem“ / „Proxmox: Problem behoben“ unter Benachrichtigungen).</p>
+{% for c in clusters %}
+<div class="panel">
+  <div class="toolbar" style="margin:0"><h2 style="margin:0">{{ c.name }}{% if c.data and c.data.quorum %} <span class="muted" style="font-size:14px;font-weight:normal">Cluster {{ c.data.quorum.name }} · {{ c.data.quorum.nodes }} Nodes · {% if c.data.quorum.quorate %}<span class="badge ok">Quorum</span>{% else %}<span class="badge crit">kein Quorum</span>{% endif %}</span>{% endif %}</h2>
+    <span class="muted" style="font-size:12px">{% if c.checked_at %}geprüft {{ c.checked_at|ago }}{% elif c.configured %}noch nicht geprüft{% else %}nicht eingerichtet{% endif %}</span></div>
+  {% for i in c.issues %}<div class="flash {{ 'error' if i.severity == 'critical' }}" style="margin:6px 0">{{ {'critical': '🔴', 'warning': '🟠', 'info': 'ℹ'}[i.severity] }} {{ i.message }}</div>{% else %}{% if c.checked_at %}<p><span class="badge ok">alles in Ordnung</span></p>{% endif %}{% endfor %}
+  {% if c.data and c.data.nodes %}
+  <h3>Nodes</h3>
+  <table><tr><th>Node</th><th>Status</th><th>CPU</th><th>RAM</th><th>Last</th><th>Laufzeit</th><th>Version</th><th>Updates</th><th>Zertifikat bis</th></tr>
+    {% for n in c.data.nodes %}<tr><td><strong>{{ n.node }}</strong></td>
+      <td>{% if n.online %}<span class="badge ok">online</span>{% else %}<span class="badge crit">offline</span>{% endif %}</td>
+      <td>{{ (n.cpu * 100)|round|int }} % <span class="muted">von {{ n.maxcpu }}</span></td>
+      <td>{{ n.mem|bytes }} / {{ n.maxmem|bytes }}{% if n.maxmem %} <span class="muted">({{ (n.mem / n.maxmem * 100)|round|int }} %)</span>{% endif %}</td>
+      <td>{{ '%.2f'|format(n.load) if n.load is not none else '–' }}</td><td>{{ n.uptime|duration }}</td>
+      <td class="mono" style="font-size:12px">{{ n.pve_version or '–' }}<div class="muted">{{ n.kernel }}</div></td>
+      <td>{% if n.updates is none %}–{% elif n.updates %}<span class="badge warn">{{ n.updates }}</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}</td>
+      <td style="font-size:12px">{% for ct in n.certs if ct.filename.endswith(('pve-ssl.pem', 'pveproxy-ssl.pem')) %}{{ ct.notafter|dt }}<br>{% else %}–{% endfor %}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  {% if c.data and c.data.storages %}
+  <h3>Storages</h3>
+  <table><tr><th>Storage</th><th>Typ</th><th>Node</th><th>Belegung</th><th>Prognose</th></tr>
+    {% for s in c.data.storages %}<tr><td><strong>{{ s.storage }}</strong>{% if s.shared %} <span class="badge">gemeinsam</span>{% endif %}</td><td>{{ s.type }}</td><td>{{ '–' if s.shared else s.node }}</td>
+      <td>{% if not s.active %}<span class="badge crit">nicht verfügbar</span>{% elif s.pct is not none %}
+        <div style="display:flex;align-items:center;gap:8px"><div style="flex:1;max-width:220px;height:8px;background:var(--code-bg);border-radius:4px;overflow:hidden"><div style="height:100%;width:{{ s.pct }}%;background:var({{ '--crit' if s.pct >= cfg.storage_crit else '--warn' if s.pct >= cfg.storage_warn else '--ok' }})"></div></div>
+        <span>{{ s.pct|round|int }} %</span> <span class="muted" style="font-size:12px">{{ s.used|bytes }} / {{ s.total|bytes }}</span></div>{% else %}–{% endif %}</td>
+      <td>{% if s.forecast_days is not none %}<span class="{{ 'badge warn' if s.forecast_days <= cfg.forecast_days }}">voll in ~{{ s.forecast_days|round|int }} Tagen</span>{% else %}<span class="muted">stabil / zu wenig Daten</span>{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  {% if c.data and c.data.zfs %}
+  <h3>ZFS</h3>
+  <table><tr><th>Pool</th><th>Node</th><th>Zustand</th><th>Belegung</th></tr>
+    {% for z in c.data.zfs %}<tr><td>{{ z.name }}</td><td>{{ z.node }}</td><td>{% if z.health == 'ONLINE' %}<span class="badge ok">ONLINE</span>{% else %}<span class="badge crit">{{ z.health }}</span>{% endif %}</td>
+      <td>{{ z.alloc|bytes }} / {{ z.size|bytes }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  {% if c.data and c.data.ceph %}
+  <h3>Ceph</h3>
+  <p>{% if c.data.ceph.status == 'HEALTH_OK' %}<span class="badge ok">HEALTH_OK</span>{% else %}<span class="badge {{ 'crit' if c.data.ceph.status == 'HEALTH_ERR' else 'warn' }}">{{ c.data.ceph.status }}</span>{% endif %}
+    {% for ch in c.data.ceph.checks %}<br><span class="muted" style="font-size:12px">{{ ch }}</span>{% endfor %}</p>
+  {% endif %}
+</div>
+{% else %}
+<div class="panel"><p class="muted">Keine Proxmox-Umgebung eingerichtet – <a href="/settings/proxmox">Verwaltung → Proxmox-Umgebungen</a>.</p></div>
+{% endfor %}
+
+{% if can('admin') %}
+<div class="panel">
+  <h2 style="margin-top:0">Grenzwerte</h2>
+  <form method="post" action="/proxmox-health/settings">
+    <div class="fields">
+      <label class="field">Storage Warnung ab (%)<input name="storage_warn" type="number" min="50" max="99" value="{{ cfg.storage_warn }}"></label>
+      <label class="field">Storage kritisch ab (%)<input name="storage_crit" type="number" min="51" max="100" value="{{ cfg.storage_crit }}"></label>
+      <label class="field">Warnen, wenn voll in weniger als (Tagen)<input name="forecast_days" type="number" min="0" max="365" value="{{ cfg.forecast_days }}"></label>
+      <label class="field">Zertifikat: warnen ab (Tage vor Ablauf)<input name="cert_days" type="number" min="1" max="365" value="{{ cfg.cert_days }}"></label>
+      <label class="field">Node-RAM Warnung ab (%)<input name="mem_warn" type="number" min="50" max="100" value="{{ cfg.mem_warn }}"></label>
+      <label class="field">Last-Warnung ab (× CPUs)<input name="load_factor" type="number" step="0.5" min="0.5" max="20" value="{{ cfg.load_factor }}"></label>
+    </div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> Überwachung aktiv (alle 5 Minuten)</label>
+    <button type="submit" style="margin-top:8px">Speichern</button>
+  </form>
+  <p class="muted" style="font-size:12px">Proxmox-Rechte für das API-Token: <code>Sys.Audit</code> (Node-Status, Updates, Zertifikate, ZFS, Ceph, Cluster) und <code>Datastore.Audit</code> (Storages) – beide in den Rollen <code>PVEAuditor</code> bzw. <code>PVEAdmin</code>; fehlt ein Recht, bleibt der Teil leer.</p>
+</div>
+{% endif %}
+{% endblock %}

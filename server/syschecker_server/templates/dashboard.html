@@ -33,6 +33,7 @@
   <a class="tile {{ 'crit' if stats.patch_overdue }}" href="/health?kind=patch" style="color:inherit"><div class="num">{{ stats.patch_overdue }}</div><div class="label">Sicherheitsupdates zu lange offen</div></a>
   <a class="tile {{ 'warn' if stats.eol_soon }}" href="/health?kind=eol" style="color:inherit"><div class="num">{{ stats.eol_soon }}</div><div class="label">Betriebssystem bald ohne Updates</div></a>
   {% if stats.vm_backup %}<a class="tile warn" href="/health?kind=vmbackup" style="color:inherit"><div class="num">{{ stats.vm_backup }}</div><div class="label">VMs ohne aktuelles Backup</div></a>{% endif %}
+  {% if stats.pve_checked %}<a class="tile {{ 'crit' if stats.pve_problems }}" href="/proxmox-health" style="color:inherit"><div class="num">{{ stats.pve_problems }}</div><div class="label">Proxmox-Probleme (Nodes, Storage)</div></a>{% endif %}
   {% if stats.maintenance %}<div class="tile"><div class="num">{{ stats.maintenance }}</div><div class="label">in Wartung (keine Meldungen)</div></div>{% endif %}
   <div class="tile {{ 'warn' if stats.drift }}"><div class="num">{{ stats.drift }}</div><div class="label">weichen vom Profil ab</div></div>
   <div class="tile"><div class="num">{{ stats.pending_jobs }}</div><div class="label">offene Jobs</div></div>

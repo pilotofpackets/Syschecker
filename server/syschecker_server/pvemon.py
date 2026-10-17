@@ -1,0 +1,300 @@
+"""Proxmox selbst überwachen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Updates der Nodes.
+
+Alle 5 Minuten (und auf Knopfdruck) liest syschecker je Umgebung über die Proxmox-API – nur lesend:
+- ``/nodes`` und ``/nodes/{node}/status``: online, CPU, RAM, Last, Laufzeit, PVE-/Kernel-Version
+- ``/nodes/{node}/apt/update``: ausstehende Updates des Nodes (Liste von Proxmox, kein Refresh)
+- ``/nodes/{node}/certificates/info``: Zertifikate (Ablaufdatum)
+- ``/nodes/{node}/disks/zfs``: ZFS-Pools (Zustand, Belegung)
+- ``/cluster/resources?type=storage``: alle Storages inkl. Proxmox Backup Server (Belegung, verfügbar?)
+- ``/cluster/ceph/status``: Ceph-Zustand (nur wenn Ceph eingerichtet ist)
+- ``/cluster/status``: Quorum
+
+Daraus entstehen Probleme mit stabilem Schlüssel; neue und behobene Probleme werden gemeldet
+(Ereignisse „proxmox_problem“ / „proxmox_ok“). Storage-Belegung wird stündlich mitgeschrieben und wie bei den
+Host-Festplatten hochgerechnet („voll in etwa N Tagen“).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from urllib.parse import quote
+
+from . import forecast, proxmox
+from .db import Database
+
+log = logging.getLogger("syschecker.pvemon")
+CHECK_EVERY = 300
+DEFAULTS = {"enabled": True, "storage_warn": 85, "storage_crit": 95, "forecast_days": 14, "cert_days": 30,
+            "mem_warn": 95, "load_factor": 2.0}
+SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
+notifier = None                         # wird in main.py gesetzt
+_last = {"run": 0.0}
+_lock = threading.Lock()
+
+
+def config(db: Database) -> dict:
+    cfg = dict(DEFAULTS)
+    try:
+        cfg.update(json.loads(db.get_setting("pve_health") or "{}"))
+    except ValueError:
+        pass
+    return cfg
+
+
+def save_config(db: Database, data: dict) -> dict:
+    cfg = config(db)
+    if "enabled" in data:
+        cfg["enabled"] = str(data["enabled"]).lower() not in ("", "0", "false", "no", "none")
+    for key, low, high, kind in (("storage_warn", 50, 99, int), ("storage_crit", 51, 100, int),
+                                 ("forecast_days", 0, 365, int), ("cert_days", 1, 365, int),
+                                 ("mem_warn", 50, 100, int), ("load_factor", 0.5, 20, float)):
+        if key in data and str(data[key]).strip() != "":
+            try:
+                value = kind(str(data[key]).replace(",", "."))
+            except ValueError:
+                raise ValueError(f"{key}: Zahl erwartet")
+            if not low <= value <= high:
+                raise ValueError(f"{key}: {low}–{high}")
+            cfg[key] = value
+    if cfg["storage_crit"] <= cfg["storage_warn"]:
+        raise ValueError("Storage: kritisch muss über Warnung liegen")
+    db.set_setting("pve_health", json.dumps(cfg))
+    return cfg
+
+
+# --------------------------------------------------------------------------
+# Abfrage
+# --------------------------------------------------------------------------
+
+def _try(fn, default=None):
+    try:
+        return fn()
+    except proxmox.ProxmoxError:
+        return default
+
+
+def collect(client) -> dict:
+    """Rohdaten einer Umgebung (nur lesende Aufrufe)."""
+    data: dict = {"nodes": [], "storages": [], "zfs": [], "ceph": None, "quorum": None}
+    for n in client.request("GET", "/nodes") or []:
+        name = str(n.get("node") or "")
+        node = {"node": name, "online": n.get("status") == "online", "cpu": float(n.get("cpu") or 0),
+                "maxcpu": int(n.get("maxcpu") or 0), "mem": int(n.get("mem") or 0), "maxmem": int(n.get("maxmem") or 0),
+                "uptime": int(n.get("uptime") or 0), "load": None, "pve_version": "", "kernel": "", "updates": None,
+                "certs": []}
+        if node["online"]:
+            st = _try(lambda: client.request("GET", f"/nodes/{quote(name)}/status"), {}) or {}
+            try:
+                node["load"] = float((st.get("loadavg") or [None])[0])
+            except (TypeError, ValueError):
+                node["load"] = None
+            node["pve_version"] = str(st.get("pveversion") or "")
+            node["kernel"] = " ".join(str(st.get("kversion") or "").split(" ")[:3])
+            mem = st.get("memory") or {}
+            if mem.get("total"):
+                node["mem"], node["maxmem"] = int(mem.get("used") or 0), int(mem["total"])
+            upd = _try(lambda: client.request("GET", f"/nodes/{quote(name)}/apt/update"))
+            node["updates"] = len(upd) if isinstance(upd, list) else None
+            certs = _try(lambda: client.request("GET", f"/nodes/{quote(name)}/certificates/info"), []) or []
+            node["certs"] = [{"filename": str(c.get("filename") or ""), "subject": str(c.get("subject") or "")[:200],
+                              "notafter": int(c.get("notafter") or 0)} for c in certs if c.get("notafter")]
+            for z in _try(lambda: client.request("GET", f"/nodes/{quote(name)}/disks/zfs"), []) or []:
+                data["zfs"].append({"node": name, "name": str(z.get("name") or ""), "health": str(z.get("health") or ""),
+                                    "size": int(z.get("size") or 0), "alloc": int(z.get("alloc") or 0)})
+        data["nodes"].append(node)
+    seen = set()
+    for s in client.request("GET", "/cluster/resources?type=storage") or []:
+        if s.get("type") not in (None, "storage"):
+            continue
+        key = s.get("storage") if s.get("shared") else f"{s.get('node')}/{s.get('storage')}"
+        if key in seen:                         # gemeinsamer Storage erscheint je Node einmal
+            continue
+        seen.add(key)
+        data["storages"].append({"storage": str(s.get("storage") or ""), "node": str(s.get("node") or ""),
+                                 "type": str(s.get("plugintype") or ""), "shared": bool(s.get("shared")),
+                                 "active": s.get("status") == "available", "used": int(s.get("disk") or 0),
+                                 "total": int(s.get("maxdisk") or 0)})
+    ceph = _try(lambda: client.request("GET", "/cluster/ceph/status"))
+    if isinstance(ceph, dict) and ceph.get("health"):
+        h = ceph["health"]
+        data["ceph"] = {"status": str(h.get("status") or ""),
+                        "checks": [f"{k}: {(v.get('summary') or {}).get('message', '')}"
+                                   for k, v in (h.get("checks") or {}).items()][:20]}
+    cl = _try(lambda: client.request("GET", "/cluster/status"), []) or []
+    cluster = next((e for e in cl if e.get("type") == "cluster"), None)
+    if cluster:
+        data["quorum"] = {"name": str(cluster.get("name") or ""), "quorate": bool(cluster.get("quorate")),
+                          "nodes": int(cluster.get("nodes") or 0)}
+    return data
+
+
+def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | None = None) -> list[dict]:
+    """Rohdaten -> Probleme [{key, severity, message}] (stabile Schlüssel für Meldungen)."""
+    at = at or time.time()
+    issues: list[dict] = []
+
+    def add(key, severity, message):
+        issues.append({"key": key, "severity": severity, "message": message})
+    for n in data.get("nodes") or []:
+        name = n["node"]
+        if not n["online"]:
+            add(f"node:{name}:offline", "critical", f"Node {name} ist offline")
+            continue
+        if n["maxmem"] and n["mem"] / n["maxmem"] * 100 >= cfg["mem_warn"]:
+            add(f"node:{name}:mem", "warning", f"Node {name}: Arbeitsspeicher zu {n['mem'] / n['maxmem'] * 100:.0f} % belegt")
+        if n.get("load") is not None and n["maxcpu"] and n["load"] > n["maxcpu"] * cfg["load_factor"]:
+            add(f"node:{name}:load", "warning", f"Node {name}: hohe Last {n['load']:.1f} bei {n['maxcpu']} CPUs")
+        if n.get("updates"):
+            add(f"node:{name}:updates", "info", f"Node {name}: {n['updates']} Update(s) verfügbar")
+        for c in n.get("certs") or []:
+            days = (c["notafter"] - at) / 86400
+            if days < cfg["cert_days"]:
+                sev = "critical" if days < 7 else "warning"
+                text = "abgelaufen" if days < 0 else f"läuft in {days:.0f} Tag(en) ab"
+                add(f"node:{name}:cert:{c['filename']}", sev, f"Node {name}: Zertifikat {c['filename']} {text}")
+    for s in data.get("storages") or []:
+        label = s["storage"] if s["shared"] else f"{s['storage']} auf {s['node']}"
+        key = f"storage:{s['storage'] if s['shared'] else s['node'] + '/' + s['storage']}"
+        if not s["active"]:
+            add(key + ":down", "critical", f"Storage {label} ist nicht verfügbar")
+            continue
+        if not s["total"]:
+            continue
+        pct = s["used"] / s["total"] * 100
+        if pct >= cfg["storage_crit"]:
+            add(key + ":full", "critical", f"Storage {label} zu {pct:.0f} % belegt")
+        elif pct >= cfg["storage_warn"]:
+            add(key + ":full", "warning", f"Storage {label} zu {pct:.0f} % belegt")
+        f = (forecasts or {}).get(key[len("storage:"):])
+        if f and f.get("days") is not None and cfg["forecast_days"] and f["days"] <= cfg["forecast_days"]:
+            add(key + ":forecast", "warning", f"Storage {label} ist voraussichtlich in {f['days']:.0f} Tag(en) voll")
+    for z in data.get("zfs") or []:
+        if z["health"].upper() != "ONLINE":
+            add(f"zfs:{z['node']}/{z['name']}", "critical", f"ZFS-Pool {z['name']} auf {z['node']}: {z['health']}")
+    ceph = data.get("ceph")
+    if ceph and ceph["status"] != "HEALTH_OK":
+        sev = "critical" if ceph["status"] == "HEALTH_ERR" else "warning"
+        add("ceph", sev, f"Ceph: {ceph['status']}" + (f" – {ceph['checks'][0]}" if ceph.get("checks") else ""))
+    q = data.get("quorum")
+    if q and not q["quorate"]:
+        add("quorum", "critical", f"Cluster {q['name']} hat kein Quorum")
+    issues.sort(key=lambda i: (SEVERITY_ORDER[i["severity"]], i["message"]))
+    return issues
+
+
+# --------------------------------------------------------------------------
+# Ablauf, Verlauf, Meldungen
+# --------------------------------------------------------------------------
+
+def _record_storage(db: Database, cluster_id: int, storages: list[dict], at: float) -> None:
+    last = {r["storage"]: r["ts"] for r in db.query(
+        "SELECT storage, MAX(ts) AS ts FROM pve_storage_samples WHERE cluster_id = ? GROUP BY storage", (cluster_id,))}
+    for s in storages:
+        key = s["storage"] if s["shared"] else f"{s['node']}/{s['storage']}"
+        if s["active"] and s["total"] and at - (last.get(key) or 0) >= forecast.SAMPLE_EVERY:
+            db.execute("INSERT OR REPLACE INTO pve_storage_samples(cluster_id, storage, ts, used, total) "
+                       "VALUES(?, ?, ?, ?, ?)", (cluster_id, key, int(at), s["used"], s["total"]))
+    db.execute("DELETE FROM pve_storage_samples WHERE ts < ?", (int(at) - forecast.KEEP_DAYS * 86400,))
+
+
+def storage_forecasts(db: Database, cluster_id: int, at: float | None = None) -> dict:
+    since = int((at or time.time()) - forecast.WINDOW_DAYS * 86400)
+    by: dict[str, list] = {}
+    for r in db.query("SELECT storage, ts, used, total FROM pve_storage_samples WHERE cluster_id = ? AND ts >= ? "
+                      "ORDER BY ts", (cluster_id, since)):
+        by.setdefault(r["storage"], []).append((r["ts"], r["used"], r["total"]))
+    out = {}
+    for key, samples in by.items():
+        f = forecast.forecast(samples)
+        if f:
+            out[key] = f
+    return out
+
+
+def check_cluster(db: Database, cluster: dict, client=None, at: float | None = None) -> dict:
+    """Eine Umgebung prüfen, speichern, Änderungen melden. -> {data, issues, error}"""
+    at = at or time.time()
+    cfg = config(db)
+    prev = db.one("SELECT issues_json FROM pve_health WHERE cluster_id = ?", (cluster["id"],))
+    prev_issues = {i["key"]: i for i in json.loads((prev or {}).get("issues_json") or "[]")}
+    try:
+        client = client or proxmox.ProxmoxClient(cluster, timeout=20)
+        data = collect(client)
+        error = ""
+    except (proxmox.ProxmoxError, OSError) as e:
+        data, error = {"nodes": [], "storages": [], "zfs": [], "ceph": None, "quorum": None}, str(e)[:300]
+    if not error:
+        _record_storage(db, cluster["id"], data["storages"], at)
+    issues = evaluate(data, cfg, storage_forecasts(db, cluster["id"], at), at) if not error else \
+        [{"key": "api", "severity": "critical", "message": f"Proxmox-API nicht erreichbar: {error}"}]
+    db.execute("INSERT OR REPLACE INTO pve_health(cluster_id, data_json, issues_json, checked_at, error) "
+               "VALUES(?, ?, ?, ?, ?)", (cluster["id"], json.dumps(data), json.dumps(issues), int(at), error))
+    if notifier and prev is not None:          # beim allerersten Lauf nicht mit Altlasten fluten
+        now_keys = {i["key"]: i for i in issues if i["severity"] != "info"}
+        for key, i in now_keys.items():
+            if key not in prev_issues or prev_issues[key]["severity"] != i["severity"]:
+                notifier.emit("proxmox_problem", f"Proxmox {cluster['name']}: {i['message']}",
+                              "Details: Bereitstellen → Proxmox-Zustand")
+        for key, i in prev_issues.items():
+            if i["severity"] != "info" and key not in now_keys:
+                notifier.emit("proxmox_ok", f"Proxmox {cluster['name']}: behoben – {i['message']}")
+    return {"data": data, "issues": issues, "error": error}
+
+
+def check_all(db: Database) -> dict:
+    out = {}
+    for c in proxmox.list_clusters(db):
+        if proxmox.configured(c):
+            out[c["name"]] = check_cluster(db, c)
+    return out
+
+
+def overview(db: Database) -> list[dict]:
+    """Gespeicherter Zustand aller Umgebungen für Seite und API."""
+    rows = {r["cluster_id"]: r for r in db.query("SELECT * FROM pve_health")}
+    out = []
+    for c in proxmox.list_clusters(db):
+        r = rows.get(c["id"])
+        data = json.loads(r["data_json"]) if r else None
+        fc = storage_forecasts(db, c["id"]) if r else {}
+        if data:
+            for s in data["storages"]:
+                key = s["storage"] if s["shared"] else f"{s['node']}/{s['storage']}"
+                s["pct"] = round(s["used"] / s["total"] * 100, 1) if s["total"] else None
+                s["forecast_days"] = (fc.get(key) or {}).get("days")
+            # nicht verfügbare zuerst, dann die vollsten
+            data["storages"].sort(key=lambda s: (s["active"], -(s["pct"] or 0)))
+        out.append({"cluster_id": c["id"], "name": c["name"], "configured": proxmox.configured(c),
+                    "checked_at": r["checked_at"] if r else None, "error": r["error"] if r else "",
+                    "data": data, "issues": json.loads(r["issues_json"]) if r else []})
+    return out
+
+
+def problem_count(db: Database) -> int:
+    n = 0
+    for r in db.query("SELECT issues_json FROM pve_health"):
+        n += sum(1 for i in json.loads(r["issues_json"] or "[]") if i["severity"] != "info")
+    return n
+
+
+def scheduled_task(db: Database):
+    def tick(now_ts: float) -> None:
+        if now_ts - _last["run"] < CHECK_EVERY or not config(db)["enabled"] or not proxmox.list_clusters(db):
+            return
+        _last["run"] = now_ts
+
+        def run():
+            if not _lock.acquire(blocking=False):
+                return
+            try:
+                check_all(db)
+            except Exception:  # noqa: BLE001
+                log.exception("Proxmox-Überwachung")
+            finally:
+                _lock.release()
+        threading.Thread(target=run, name="proxmox-health", daemon=True).start()
+    return tick
+

@@ -55,6 +55,8 @@ EVENTS = {
     "ip_changed": ("IP-Adresse eines Hosts hat sich geändert", True),
     "vm_unreachable": ("VM ohne Agent (z. B. Windows) antwortet nicht mehr auf Ping", True),
     "vm_reachable": ("VM ohne Agent wieder erreichbar", True),
+    "proxmox_problem": ("Proxmox: Problem (Node offline, Storage voll, ZFS/Ceph, Quorum, Zertifikat)", True),
+    "proxmox_ok": ("Proxmox: Problem behoben", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -66,7 +68,7 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "security_overdue": "warning", "os_eol": "warning", "backup_failed": "critical",
             "vm_backup": "warning", "config_changed": "warning",
             "baseline": "warning", "ip_changed": "info",
-            "vm_unreachable": "critical", "vm_reachable": "ok"}
+            "vm_unreachable": "critical", "vm_reachable": "ok", "proxmox_problem": "critical", "proxmox_ok": "ok"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

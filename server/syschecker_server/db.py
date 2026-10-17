@@ -630,6 +630,23 @@ CREATE TABLE IF NOT EXISTS vm_policy_runs (
     message   TEXT NOT NULL DEFAULT ''
 );
 
+-- Proxmox-Überwachung: letzter Zustand je Umgebung und Storage-Verlauf (für die Prognose)
+CREATE TABLE IF NOT EXISTS pve_health (
+    cluster_id  INTEGER PRIMARY KEY,
+    data_json   TEXT NOT NULL DEFAULT '{}',
+    issues_json TEXT NOT NULL DEFAULT '[]',
+    checked_at  INTEGER NOT NULL,
+    error       TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS pve_storage_samples (
+    cluster_id INTEGER NOT NULL,
+    storage    TEXT NOT NULL,           -- Name (gemeinsamer Storage) bzw. node/name
+    ts         INTEGER NOT NULL,
+    used       INTEGER NOT NULL,
+    total      INTEGER NOT NULL,
+    PRIMARY KEY (cluster_id, storage, ts)
+);
+
 -- Windows-Programmkatalog (winget / Chocolatey) für Windows-Baupläne
 CREATE TABLE IF NOT EXISTS win_programs (
     manager    TEXT NOT NULL,                  -- winget | choco

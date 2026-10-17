@@ -198,6 +198,11 @@ def host_detail(db: Database, host_id: str, admin: bool = False) -> dict:
     return out
 
 
+def _pve_problems(db: Database) -> int:
+    from .pvemon import problem_count
+    return problem_count(db)
+
+
 def summary(db: Database, offline_after: int) -> dict:
     """Kennzahlen wie auf Übersicht und Dashboard."""
     import time as _time
@@ -224,6 +229,7 @@ def summary(db: Database, offline_after: int) -> dict:
         "vulnerable_hosts": one("SELECT COUNT(DISTINCT host_id) AS n FROM vuln_hits"),
         "health_hosts": one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health"),
         "proxmox_vms": one("SELECT COUNT(*) AS n FROM proxmox_vms WHERE template = 0"),
+        "proxmox_problems": _pve_problems(db),
         "jobs_pending": one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')"),
         "jobs_failed_24h": one(f"SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND finished_at > "
                                f"{int(_time.time()) - 86400}"),
@@ -236,7 +242,8 @@ SUMMARY_LABELS = {
     "update_hosts": "Hosts mit Updates", "reboot_required": "Neustart nötig", "firewall_inactive": "Firewall aus",
     "kernels": "verschiedene Kernel", "packages": "verschiedene Pakete", "containers": "Container",
     "below_min_version": "Hosts unter Mindestversion", "vulnerable_hosts": "Hosts mit Sicherheitslücken",
-    "health_hosts": "Hosts mit Zustandsproblemen", "proxmox_vms": "Proxmox-VMs", "jobs_pending": "Jobs offen",
+    "health_hosts": "Hosts mit Zustandsproblemen", "proxmox_vms": "Proxmox-VMs",
+    "proxmox_problems": "Proxmox-Probleme (Nodes, Storage)", "jobs_pending": "Jobs offen",
     "jobs_failed_24h": "Jobs fehlgeschlagen (24 h)",
 }
 

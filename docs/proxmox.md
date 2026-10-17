@@ -12,10 +12,10 @@ Zwei Wege:
 In Proxmox unter *Datacenter → Permissions → API Tokens → Add*:
 
 - Benutzer z. B. `root@pam`, Token-ID `syschecker`
-- **Privilege Separation** an (empfohlen) und dem Token unter *Permissions → Add → API Token Permission* auf Pfad `/` die Rollen `PVEVMAdmin` und `PVEDatastoreUser` geben – oder Privilege Separation aus (Token hat dann alle Rechte des Benutzers)
+- **Privilege Separation** an (empfohlen) und dem Token unter *Permissions → Add → API Token Permission* auf Pfad `/` die Rollen `PVEVMAdmin`, `PVEDatastoreUser` und `PVEAuditor` geben – oder Privilege Separation aus (Token hat dann alle Rechte des Benutzers)
 - Das Secret wird nur einmal angezeigt
 
-Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, VM.Snapshot, VM.Backup, Datastore.AllocateSpace, Datastore.Audit, Sys.Audit (Node-/Netzwerkliste), für die Gastsystem-Anzeige VM.Monitor (PVE 8) bzw. VM.GuestAgent.Audit (PVE 9), bei SDN zusätzlich SDN.Use.
+Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, VM.Snapshot, VM.Backup, Datastore.AllocateSpace, Datastore.Audit, Sys.Audit (Node-/Netzwerkliste, Proxmox-Zustand), für die Gastsystem-Anzeige VM.Monitor (PVE 8) bzw. VM.GuestAgent.Audit (PVE 9), bei SDN zusätzlich SDN.Use. `Sys.Audit` ist in `PVEVMAdmin`/`PVEDatastoreUser` **nicht** enthalten – dafür zusätzlich die Rolle `PVEAuditor` auf Pfad `/` vergeben (nur lesend).
 
 ### 2. In syschecker hinterlegen
 
@@ -70,6 +70,29 @@ Zurückrollen: an der VM (*Bereitstellen → Proxmox-VMs → VM → Snapshots*) 
 **Backup vor dem Neu-Aufsetzen.** Ein Snapshot würde beim Löschen der VM mit verschwinden. Deshalb sichert syschecker die VM vor „Komplett neu aufsetzen“ (Oberfläche und `POST /api/v1/vms/{id}/rebuild`) einmalig per vzdump (Modus Snapshot, VM läuft weiter) auf den Backup-Storage der Umgebung – Feld „Backup-Storage vor Neu-Aufsetzen“, leer = der erste Storage des Nodes mit Backup-Inhalt (auch PBS). `prune-backups=keep-all` sorgt dafür, dass dabei keine anderen Backups weggeräumt werden. Schlägt das Backup fehl, wird die alte VM **nicht** gelöscht (steht im Protokoll des Bauplans). Abwählbar pro Vorgang (Häkchen bzw. `{"backup": false}`).
 
 Rechte: `VM.Snapshot` (Snapshots anlegen/löschen), `VM.Backup` und `Datastore.AllocateSpace` auf dem Backup-Storage – in den Rollen `PVEVMAdmin` + `PVEDatastoreUser` enthalten.
+
+### 8. Proxmox selbst überwachen (Nodes, Storage, ZFS, Ceph)
+
+**Bereitstellen → Proxmox-Zustand** zeigt je Umgebung, wie es Proxmox selbst geht – alle 5 Minuten über die Proxmox-API gelesen, ausschließlich lesend (kein Agent auf den Nodes nötig):
+
+| Was | Quelle (API) | Problem, wenn … |
+|---|---|---|
+| Nodes: online, CPU, RAM, Last, Laufzeit, PVE- und Kernel-Version | `/nodes`, `/nodes/{node}/status` | Node offline (kritisch); RAM ≥ 95 %; Last > 2 × CPUs (Warnung) |
+| Updates der Nodes | `/nodes/{node}/apt/update` | Hinweis mit Anzahl (nur Anzeige, keine Meldung). Die Liste aktualisiert Proxmox selbst (täglicher `pveupdate`), syschecker stößt nichts an |
+| Zertifikate der Nodes | `/nodes/{node}/certificates/info` | läuft in < 30 Tagen ab (Warnung), < 7 Tagen oder abgelaufen (kritisch) |
+| Storages inkl. Proxmox Backup Server, NFS, Ceph-RBD …; gemeinsame Storages nur einmal | `/cluster/resources?type=storage` | nicht verfügbar (kritisch); ≥ 85 % (Warnung), ≥ 95 % (kritisch); **voraussichtlich voll in < 14 Tagen** (Warnung) |
+| ZFS-Pools | `/nodes/{node}/disks/zfs` | Zustand nicht `ONLINE` (z. B. `DEGRADED`, `FAULTED`) – kritisch |
+| Ceph (nur wenn eingerichtet) | `/cluster/ceph/status` | `HEALTH_WARN` (Warnung), `HEALTH_ERR` (kritisch), mit der ersten Ursache |
+| Quorum | `/cluster/status` | Cluster ohne Quorum (kritisch) |
+| API | – | Proxmox-API nicht erreichbar (kritisch) |
+
+Die **Prognose** rechnet wie bei den Host-Festplatten (siehe [zustand.md](zustand.md)): Die Belegung wird stündlich gespeichert, nach einigen Tagen gibt es „voll in ~N Tagen“. Alle Grenzwerte stellen Admins unten auf der Seite ein (oder per `PUT /api/v1/proxmox/health/settings`); dort lässt sich die Überwachung auch abschalten.
+
+**Meldungen:** neue Probleme und Verschlechterungen (Warnung → kritisch) lösen das Ereignis „Proxmox: Problem“ aus, behobene „Proxmox: Problem behoben“ – beide unter *Benachrichtigungen* wählbar. Beim allerersten Lauf nach dem Einrichten wird nichts gemeldet (der Ist-Zustand steht auf der Seite). Hinweise (Updates verfügbar) werden nur angezeigt. Das Dashboard zeigt die Zahl offener Proxmox-Probleme als Kachel.
+
+**API:** `GET /api/v1/proxmox/health` (Zustand aller Umgebungen), `POST /api/v1/proxmox/health/check` (jetzt prüfen, Operator), `GET`/`PUT /api/v1/proxmox/health/settings` (Grenzwerte, Admin zum Ändern); die Anzahl steht auch in `GET /api/v1/summary` (`proxmox_problems`).
+
+**Rechte im Token:** `Sys.Audit` (Node-Status, Updates, Zertifikate, ZFS, Ceph, Quorum) und `Datastore.Audit` (Storages) – am einfachsten die Rolle `PVEAuditor` auf Pfad `/` zusätzlich vergeben. Fehlt ein Recht, bleiben die betroffenen Spalten leer („–“), die übrigen Prüfungen laufen weiter.
 
 ---
 

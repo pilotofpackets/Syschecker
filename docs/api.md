@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**278 Endpunkte.**
+**282 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -221,6 +221,10 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | PUT | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Update Cluster |
 | POST | `/api/v1/proxmox/clusters/{cluster_id}/test` | admin | Verbindungstest wie „Speichern“ in der Weboberfläche. Fehler der Verbindung stehen in error (ok = false). |
 | GET | `/api/v1/proxmox/firstboot-snippet` | admin | Cloud-Init-Snippet, das auf dem Snippet-Storage der Nodes liegen muss (enthält kein Geheimnis). |
+| GET | `/api/v1/proxmox/health` | viewer | Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme. |
+| POST | `/api/v1/proxmox/health/check` | operator | Jetzt prüfen (sonst alle 5 Minuten); liefert die Probleme je Umgebung. |
+| GET | `/api/v1/proxmox/health/settings` | viewer | Api Health Settings |
+| PUT | `/api/v1/proxmox/health/settings` | admin | Grenzwerte: storage_warn/storage_crit (%), forecast_days, cert_days, mem_warn (%), load_factor, enabled. |
 | GET | `/api/v1/proxmox/safety` | admin | Get Safety |
 | PUT | `/api/v1/proxmox/safety` | admin | Set Safety |
 | GET | `/api/v1/proxmox/sync` | viewer | Zeitpunkt des letzten Abgleichs und Fehler je Umgebung. |

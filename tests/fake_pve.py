@@ -31,6 +31,19 @@ class FakePve:
                   "config": {"net0": "virtio=BC:24:11:AA:00:64,bridge=vmbr0", "scsi0": "local-lvm:vm-100-disk-0"},
                   "snapshots": [{"name": "vor-update", "snaptime": 1760000000}]},
         }
+        # Zustand für die Proxmox-Überwachung (pvemon)
+        self.node_status = {"node": "pve1", "status": "online", "cpu": 0.1, "maxcpu": 8, "mem": 8 << 30,
+                            "maxmem": 32 << 30, "uptime": 86400}
+        self.loadavg = ["0.50", "0.40", "0.30"]
+        self.apt_updates = [{"Package": "pve-manager"}]
+        self.certs = [{"filename": "pve-ssl.pem", "subject": "/CN=pve1", "notafter": 1760000000 + 86400 * 3650}]
+        self.zfs = [{"name": "rpool", "health": "ONLINE", "size": 100 << 30, "alloc": 20 << 30}]
+        self.storages = [{"storage": "local-lvm", "node": "pve1", "plugintype": "lvmthin", "shared": 0,
+                          "status": "available", "disk": 40 << 30, "maxdisk": 100 << 30},
+                         {"storage": "pbs", "node": "pve1", "plugintype": "pbs", "shared": 1,
+                          "status": "available", "disk": 300 << 30, "maxdisk": 1000 << 30}]
+        self.ceph = None          # z. B. {"health": {"status": "HEALTH_WARN", "checks": {...}}}
+        self.quorate = 1
         self.backups = [{"volid": "pbs:backup/vm/100/2026-10-08T02:00:00Z", "vmid": 100, "ctime": 1759888800,
                          "size": 5 << 30}]
         cert, key = tmp_path / "pve.crt", tmp_path / "pve.key"
@@ -94,7 +107,25 @@ class FakePve:
                 if (method, path) == ("GET", "/version"):
                     return self._reply({"version": "8.2.4"})
                 if (method, path) == ("GET", "/nodes"):
-                    return self._reply([{"node": "pve1", "status": "online"}])
+                    return self._reply([fake.node_status])
+                if (method, path) == ("GET", "/nodes/pve1/status"):
+                    return self._reply({"loadavg": fake.loadavg, "pveversion": "pve-manager/8.2.4/faa83925c9641325",
+                                        "kversion": "Linux 6.8.12-1-pve #1 SMP PREEMPT_DYNAMIC",
+                                        "memory": {"used": fake.node_status["mem"],
+                                                   "total": fake.node_status["maxmem"]}})
+                if (method, path) == ("GET", "/nodes/pve1/apt/update"):
+                    return self._reply(fake.apt_updates)
+                if (method, path) == ("GET", "/nodes/pve1/certificates/info"):
+                    return self._reply(fake.certs)
+                if (method, path) == ("GET", "/nodes/pve1/disks/zfs"):
+                    return self._reply(fake.zfs)
+                if (method, path) == ("GET", "/cluster/ceph/status"):
+                    if fake.ceph is None:
+                        return self._reply("binary not installed: /usr/bin/ceph-mon", 500)
+                    return self._reply(fake.ceph)
+                if (method, path) == ("GET", "/cluster/status"):
+                    return self._reply([{"type": "cluster", "name": "lab", "quorate": fake.quorate, "nodes": 1},
+                                        {"type": "node", "name": "pve1", "online": 1}])
                 if (method, path) == ("GET", "/nodes/pve1/network"):
                     return self._reply([{"iface": "vmbr0"}, {"iface": "vmbr1"}])
                 if (method, path) == ("GET", "/nodes/pve1/storage"):
@@ -113,6 +144,9 @@ class FakePve:
                     return self._reply([b for b in fake.backups if b["volid"].startswith("nas-b:")])
                 if (method, path) == ("GET", "/cluster/nextid"):
                     return self._reply(str(fake.next_id))
+                if (method, path) == ("GET", "/cluster/resources") and query.get("type") == "storage":
+                    return self._reply([dict(st, type="storage", id=f"storage/{st['node']}/{st['storage']}")
+                                        for st in fake.storages])
                 if (method, path) == ("GET", "/cluster/resources"):
                     return self._reply([{"vmid": i, "type": "qemu", "node": "pve1", "name": v["name"],
                                          "status": v["status"], "template": v.get("template", 0),

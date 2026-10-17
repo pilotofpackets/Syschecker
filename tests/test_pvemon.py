@@ -1,0 +1,200 @@
+"""Proxmox selbst überwachen: Nodes, Storages, ZFS, Ceph, Quorum, Zertifikate (gegen FakePve)."""
+
+import shutil
+import time
+
+import pytest
+
+from fake_pve import FakePve
+from syschecker_server import proxmox, pvemon
+from test_plans import configure_pve
+from test_users import make_user
+
+
+@pytest.fixture
+def pve(tmp_path, web):
+    if not shutil.which("openssl"):
+        pytest.skip("openssl fehlt")
+    f = FakePve(tmp_path)
+    configure_pve(web, f)
+    yield f
+    f.close()
+
+
+class Recorder:
+    def __init__(self):
+        self.sent = []
+
+    def emit(self, kind, title, body="", host=None):
+        self.sent.append((kind, title))
+
+
+@pytest.fixture
+def rec(monkeypatch):
+    r = Recorder()
+    monkeypatch.setattr(pvemon, "notifier", r)
+    return r
+
+
+def cluster(app):
+    return proxmox.list_clusters(app.state.db)[0]
+
+
+def keys(result):
+    return {i["key"]: i["severity"] for i in result["issues"]}
+
+
+def test_collect_reads_everything(app, pve):
+    data = pvemon.collect(proxmox.ProxmoxClient(cluster(app), timeout=10))
+    node = data["nodes"][0]
+    assert node["online"] and node["load"] == 0.5 and node["updates"] == 1
+    assert node["pve_version"].startswith("pve-manager/8.2.4") and node["kernel"] == "Linux 6.8.12-1-pve #1"
+    assert node["certs"][0]["filename"] == "pve-ssl.pem"
+    assert {s["storage"] for s in data["storages"]} == {"local-lvm", "pbs"}
+    assert data["zfs"][0]["health"] == "ONLINE"
+    assert data["ceph"] is None                          # kein Ceph eingerichtet -> kein Fehler
+    assert data["quorum"] == {"name": "lab", "quorate": True, "nodes": 1}
+    # nur lesende Aufrufe
+    assert {m for m, _, _ in pve.calls} == {"GET"}
+
+
+def test_shared_storage_counted_once(app, pve):
+    pve.storages.append(dict(pve.storages[1], node="pve2"))
+    data = pvemon.collect(proxmox.ProxmoxClient(cluster(app), timeout=10))
+    assert [s["storage"] for s in data["storages"]].count("pbs") == 1
+
+
+def test_evaluate_thresholds():
+    cfg = dict(pvemon.DEFAULTS)
+    now = 1_800_000_000
+    data = {"nodes": [{"node": "a", "online": False},
+                      {"node": "b", "online": True, "mem": 97, "maxmem": 100, "maxcpu": 2, "load": 5.0, "updates": 3,
+                       "certs": [{"filename": "pve-ssl.pem", "notafter": now + 3 * 86400},
+                                 {"filename": "alt.pem", "notafter": now + 20 * 86400},
+                                 {"filename": "gut.pem", "notafter": now + 200 * 86400}]}],
+            "storages": [{"storage": "s1", "node": "b", "shared": False, "active": True, "used": 90, "total": 100},
+                         {"storage": "s2", "node": "b", "shared": True, "active": True, "used": 96, "total": 100},
+                         {"storage": "s3", "node": "b", "shared": False, "active": False, "used": 0, "total": 0},
+                         {"storage": "s4", "node": "b", "shared": False, "active": True, "used": 10, "total": 100}],
+            "zfs": [{"node": "b", "name": "rpool", "health": "DEGRADED"}],
+            "ceph": {"status": "HEALTH_WARN", "checks": ["OSD_DOWN: 1 osds down"]},
+            "quorum": {"name": "lab", "quorate": False, "nodes": 2}}
+    issues = pvemon.evaluate(data, cfg, {"b/s4": {"days": 5.0}}, at=now)
+    got = {i["key"]: i["severity"] for i in issues}
+    assert got == {
+        "node:a:offline": "critical", "node:b:mem": "warning", "node:b:load": "warning", "node:b:updates": "info",
+        "node:b:cert:pve-ssl.pem": "critical", "node:b:cert:alt.pem": "warning",
+        "storage:b/s1:full": "warning", "storage:s2:full": "critical", "storage:b/s3:down": "critical",
+        "storage:b/s4:forecast": "warning", "zfs:b/rpool": "critical", "ceph": "warning", "quorum": "critical"}
+    assert issues[0]["severity"] == "critical" and issues[-1]["severity"] == "info"
+    assert any("OSD_DOWN" in i["message"] for i in issues)
+    cfg["forecast_days"] = 0                             # Prognose-Warnung abgeschaltet
+    assert "storage:b/s4:forecast" not in {i["key"] for i in pvemon.evaluate(data, cfg, {"b/s4": {"days": 5.0}}, at=now)}
+
+
+def test_notifies_on_change_and_resolve(app, pve, rec):
+    db = app.state.db
+    c = cluster(app)
+    first = pvemon.check_cluster(db, c, at=1_800_000_000 - 86400 * 400)
+    assert keys(first) == {"node:pve1:updates": "info"}
+    pve.storages[0]["disk"] = 96 << 30                   # local-lvm voll
+    pve.zfs[0]["health"] = "DEGRADED"
+    pve.ceph = {"health": {"status": "HEALTH_ERR", "checks": {"MON_DOWN": {"summary": {"message": "1/3 mons down"}}}}}
+    r = pvemon.check_cluster(db, c, at=1_800_000_000 - 86400 * 400 + 300)
+    assert keys(r)["storage:pve1/local-lvm:full"] == "critical" and keys(r)["zfs:pve1/rpool"] == "critical"
+    assert keys(r)["ceph"] == "critical"
+    assert sorted(k for k, _ in rec.sent) == ["proxmox_problem"] * 3
+    assert any("1/3 mons down" in t for _, t in rec.sent)
+    rec.sent.clear()
+    pvemon.check_cluster(db, c, at=1_800_000_000 - 86400 * 400 + 600)   # unverändert: keine Meldung
+    assert rec.sent == []
+    pve.zfs[0]["health"] = "ONLINE"
+    pvemon.check_cluster(db, c, at=1_800_000_000 - 86400 * 400 + 900)
+    assert rec.sent == [("proxmox_ok", "Proxmox Standort A: behoben – ZFS-Pool rpool auf pve1: DEGRADED")]
+    assert pvemon.problem_count(db) == 2
+
+
+def test_first_run_does_not_flood(app, pve, rec):
+    pve.quorate = 0
+    r = pvemon.check_cluster(app.state.db, cluster(app))
+    assert keys(r)["quorum"] == "critical" and rec.sent == []
+
+
+def test_api_unreachable_is_a_problem(app, pve, rec):
+    db = app.state.db
+    c = cluster(app)
+    pvemon.check_cluster(db, c)
+    pve.close()
+    r = pvemon.check_cluster(db, dict(c, url="https://127.0.0.1:1"))
+    assert r["error"] and keys(r) == {"api": "critical"}
+    assert rec.sent[0][0] == "proxmox_problem" and "nicht erreichbar" in rec.sent[0][1]
+
+
+def test_storage_forecast_from_samples(app, pve):
+    db = app.state.db
+    c = cluster(app)
+    start = int(time.time()) - 6 * 86400
+    for step in range(0, 6 * 24, 2):                      # alle 2 h 0,5 GiB mehr belegt (6 GiB/Tag)
+        pve.storages[0]["disk"] = (40 << 30) + step * (1 << 30) // 4
+        pvemon.check_cluster(db, c, at=start + step * 3600)
+    fc = pvemon.storage_forecasts(db, c["id"])
+    days = fc["pve1/local-lvm"]["days"]
+    assert days is not None and 0 < days < 10
+    r = pvemon.check_cluster(db, c)
+    assert keys(r)["storage:pve1/local-lvm:forecast"] == "warning"
+    ov = pvemon.overview(db)[0]
+    s = next(s for s in ov["data"]["storages"] if s["storage"] == "local-lvm")
+    assert s["pct"] > 70 and s["forecast_days"] is not None
+
+
+def test_page_dashboard_and_settings(app, web, pve):
+    page = web.get("/proxmox-health").text
+    assert "noch nicht geprüft" in page and "Sys.Audit" in page
+    assert "Proxmox-Probleme" not in web.get("/").text   # Kachel erst nach der ersten Prüfung
+    pve.zfs[0]["health"] = "FAULTED"
+    r = web.post("/proxmox-health/check")
+    assert "Geprüft – 1 Problem(e)" in r.text and "ZFS-Pool rpool auf pve1: FAULTED" in r.text
+    assert "pve-manager/8.2.4" in r.text and "local-lvm" in r.text
+    assert "Proxmox-Probleme (Nodes, Storage)" in web.get("/").text
+    r = web.post("/proxmox-health/settings", data={"enabled": "1", "storage_warn": "90", "storage_crit": "80"})
+    assert "kritisch muss über Warnung liegen" in r.text
+    r = web.post("/proxmox-health/settings", data={"enabled": "1", "storage_warn": "70", "storage_crit": "90",
+                                                   "forecast_days": "7", "cert_days": "21", "mem_warn": "90",
+                                                   "load_factor": "1,5"})
+    assert "Grenzwerte gespeichert" in r.text
+    assert pvemon.config(app.state.db)["load_factor"] == 1.5 and pvemon.config(app.state.db)["storage_warn"] == 70
+
+
+def test_viewer_cannot_check_or_configure(app, web, pve, client):
+    make_user(web, "leser", "viewer")
+    client.post("/login", data={"username": "leser", "password": "langes-passwort-1"})
+    assert client.get("/proxmox-health").status_code == 200
+    assert client.post("/proxmox-health/check").status_code == 403
+    assert client.post("/proxmox-health/settings", data={"storage_warn": "60"}).status_code == 403
+
+
+def test_api(app, api, pve):
+    assert api.get("/api/v1/proxmox/health").json()[0]["checked_at"] is None
+    r = api.post("/api/v1/proxmox/health/check").json()
+    assert r["Standort A"]["error"] == "" and r["Standort A"]["issues"][0]["key"] == "node:pve1:updates"
+    ov = api.get("/api/v1/proxmox/health").json()[0]
+    assert ov["data"]["nodes"][0]["node"] == "pve1" and ov["issues"]
+    assert api.get("/api/v1/proxmox/health/settings").json()["storage_warn"] == 85
+    assert api.put("/api/v1/proxmox/health/settings", json={"storage_warn": 120}).status_code == 400
+    s = api.put("/api/v1/proxmox/health/settings", json={"enabled": False, "cert_days": 14}).json()
+    assert s["enabled"] is False and s["cert_days"] == 14
+    assert "proxmox_problems" in api.get("/api/v1/summary").json()
+
+
+def test_scheduled_task_respects_enabled(app, pve, monkeypatch):
+    db = app.state.db
+    ran = []
+    monkeypatch.setattr(pvemon, "check_all", lambda d: ran.append(1))
+    monkeypatch.setattr(pvemon, "_last", {"run": 0.0})
+    pvemon.save_config(db, {"enabled": False})
+    tick = pvemon.scheduled_task(db)
+    tick(time.time())
+    assert pvemon._last["run"] == 0.0
+    pvemon.save_config(db, {"enabled": True})
+    tick(time.time())
+    assert pvemon._last["run"] > 0

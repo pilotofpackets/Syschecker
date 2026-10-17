@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, installers, mfa, notify, signing
+from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, installers, mfa, notify, pvemon, signing
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
@@ -361,6 +361,8 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "patch_overdue": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'patch'")["n"],
         "eol_soon": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'eol'")["n"],
         "vm_backup": db.one("SELECT COUNT(*) AS n FROM vm_backup_alerts")["n"],
+        "pve_checked": bool(db.one("SELECT 1 AS x FROM pve_health LIMIT 1")),
+        "pve_problems": pvemon.problem_count(db),
         "maintenance": sum(1 for h in hosts if (h.get("maintenance_until") or 0) > now),
         "health_crit": sum(h["health_crit"] or 0 for h in hosts),
         "health_warn": sum(h["health_warn"] or 0 for h in hosts),
