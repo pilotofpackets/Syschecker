@@ -260,7 +260,12 @@ def vm_for_host(db: Database, host_id: str) -> dict | None:
 def get_vm(db: Database, cluster_id: int, vmid: int) -> dict | None:
     row = db.one("SELECT v.*, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
                  "WHERE v.cluster_id = ? AND v.vmid = ?", (cluster_id, vmid))
-    return _decorate(row) if row else None
+    if not row:
+        return None
+    row = _decorate(row)
+    row["restore_test"] = db.one("SELECT ts, ok, volid, backup_time, duration, message FROM vm_restore_tests "
+                                 "WHERE cluster_id = ? AND vmid = ? ORDER BY id DESC LIMIT 1", (cluster_id, vmid))
+    return row
 
 
 # --------------------------------------------------------------------------

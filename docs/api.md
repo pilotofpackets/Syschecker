@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**282 Endpunkte.**
+**283 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -368,6 +368,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
+| GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
 | GET | `/ca.crt` | öffentlich | Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist). |
 | GET | `/install.sh` | Registrierungs-Token (Parameter) | Install Sh |
 | POST | `/provision/{token}/base-done` | Provisionierungs-/Bauplan-Token im Pfad | Ergebnis der Grundinstallation einer Maschine ohne Agent; verbraucht das Einmal-Token. |

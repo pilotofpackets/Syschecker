@@ -137,6 +137,20 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /var/lib/vz/dump/DATEI.enc 
 ```
 Danach in Proxmox: Storage `local` → Backups → Wiederherstellen. Den Namen `syscheckerN:…` zeigt syschecker auf der Einrichtungsseite des Ziels.
 
+### Wiederherstellungstest (geht das Backup wirklich?)
+
+Ein Backup ist erst etwas wert, wenn es sich zurückspielen lässt. Plan-Art **„Wiederherstellungstest“** (*Bereitstellen → VM-Sicherung → Neuer Plan*, oder `POST /api/v1/vm-policies` mit `"kind": "restore_test"`) prüft das regelmäßig und automatisch – auch für fremde VMs, denn es ist reiner Proxmox-Teil:
+
+1. Je Lauf werden die VMs aus der Auswahl geprüft, deren letzter Test am längsten her ist („VMs je Lauf“, Standard 1 – so kommt jede VM der Reihe nach dran). Nur VMs (qemu), keine Container.
+2. Das **neueste Backup** der VM (alle Backup-Storages des Nodes, auch PBS) wird als **neue VM** mit freier ID zurückgespielt – auf den „Storage für die Test-VM“ (leer = die Storages aus dem Backup, also meist die produktiven).
+3. Vor dem Start: **alle Netzwerkkarten getrennt** (`link_down=1`), neue MAC-Adressen (`unique=1`) und neue Hardware-UUID, kein Autostart, Tag `syschecker-restoretest`. Die Test-VM sieht das Netz nie; das Original wird nicht angefasst.
+4. Start und Prüfung: Ist in der VM der **QEMU-Guest-Agent** eingeschaltet, wartet syschecker, bis das Gastsystem antwortet (Agent-Ping) – das heißt, das System ist wirklich hochgefahren. Ohne Agent wird nur geprüft, ob die VM die Wartezeit über läuft.
+5. Danach wird die Test-VM gestoppt und gelöscht – nur eine VM mit dem Test-Tag, sonst bleibt sie stehen und das Ergebnis sagt, dass von Hand aufgeräumt werden muss.
+
+Ergebnis je VM: Seite *VM-Sicherung* („Wiederherstellungstests“, letzter Test je VM), auf der VM-Seite („Wiederherstellung“) und per `GET /api/v1/vm-restore-tests`. Fehlschläge lösen die Meldung **„Wiederherstellungstest fehlgeschlagen“** aus; erfolgreiche Tests können zusätzlich gemeldet werden (Ereignis „… erfolgreich“, standardmäßig aus).
+
+Hinweise: Der Test braucht Platz für eine vollständige Kopie der VM auf dem Test-Storage und belastet Backup-Server und Storage für die Dauer des Zurückspielens – Uhrzeit entsprechend wählen. Rechte im Token: `VM.Allocate`, `VM.Config.*`, `VM.PowerMgmt`, `Datastore.AllocateSpace` auf dem Test-Storage, `Datastore.Audit` auf den Backup-Storages und für den Agent-Ping `VM.Monitor` (PVE 8) bzw. `VM.GuestAgent.Audit` (PVE 9) – alles in `PVEVMAdmin` + `PVEDatastoreUser`.
+
 ### Ältere Pläne
 
 Pläne aus früheren Versionen mit frei eingetragenem Storage-Namen werden beim ersten Aufruf automatisch auf Sicherungsziele umgestellt (je Storage ein Ziel vom Typ Proxmox-Storage).

@@ -326,6 +326,7 @@ Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.
 - **Sicherungsziele** werden vorher angelegt und in den Plänen nur noch ausgewählt: Proxmox-Storages (Proxmox Backup Server, NFS, SMB …) oder externe Ziele **S3, SFTP, FTP/FTPS** – optional verschlüsselt. Externe Ziele laufen über ein Hook-Skript auf den Proxmox-Nodes (syschecker zeigt den Befehl zum Einrichten); Details in [docs/proxmox.md](docs/proxmox.md#vm-sicherung-und-sicherungsziele).
 - **Backup (vzdump)** auf ein Ziel (Proxmox-Storage), optional zusätzlich an einen **zweiten Ort** (anderer Proxmox-Storage oder S3/SFTP/FTP). Aufbewahrung: Proxmox-Storages die letzten N je Plan (`prune-backups keep-last`), externe Ziele die letzten N je VM (im Ziel eingestellt).
 - **Snapshots** rollierend: die letzten N Snapshots des Plans bleiben, eigene Snapshots werden nicht angefasst.
+- **Wiederherstellungstest** nach Plan: das neueste Backup als Test-VM **ohne Netzwerk** zurückspielen, starten, prüfen, ob das Gastsystem antwortet (QEMU-Guest-Agent), wieder löschen – rollierend über alle VMs, mit Meldung bei Fehlschlag. Details: [docs/proxmox.md](docs/proxmox.md#wiederherstellungstest-geht-das-backup-wirklich)
 Jeder Lauf wird je VM protokolliert, Fehler werden gemeldet („Backup fehlgeschlagen“). „jetzt ausführen“ startet einen Plan sofort.
 
 ## Paketkatalog

@@ -57,6 +57,8 @@ EVENTS = {
     "vm_reachable": ("VM ohne Agent wieder erreichbar", True),
     "proxmox_problem": ("Proxmox: Problem (Node offline, Storage voll, ZFS/Ceph, Quorum, Zertifikat)", True),
     "proxmox_ok": ("Proxmox: Problem behoben", True),
+    "restore_test_failed": ("Wiederherstellungstest eines VM-Backups fehlgeschlagen", True),
+    "restore_test_ok": ("Wiederherstellungstest eines VM-Backups erfolgreich", False),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -68,7 +70,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "security_overdue": "warning", "os_eol": "warning", "backup_failed": "critical",
             "vm_backup": "warning", "config_changed": "warning",
             "baseline": "warning", "ip_changed": "info",
-            "vm_unreachable": "critical", "vm_reachable": "ok", "proxmox_problem": "critical", "proxmox_ok": "ok"}
+            "vm_unreachable": "critical", "vm_reachable": "ok", "proxmox_problem": "critical", "proxmox_ok": "ok",
+            "restore_test_failed": "critical", "restore_test_ok": "ok"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

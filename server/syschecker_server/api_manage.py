@@ -200,7 +200,8 @@ def target_delete(tid: int, user: str = Depends(api_role("admin")), db: Database
 
 def _policy_out(db: Database, p: dict) -> dict:
     return {**{k: p[k] for k in ("id", "name", "enabled", "kind", "target", "target1_id", "keep", "target2_id",
-                                 "keep2", "time", "days", "last_run", "last_result")},
+                                 "keep2", "time", "days", "last_run", "last_result", "restore_storage",
+                                 "restore_count", "restore_timeout")},
             "target_text": vmpolicy.describe_target(db, p["target"]),
             "vm_count": len(vmpolicy.vms_for(db, p["target"]))}
 
@@ -208,6 +209,20 @@ def _policy_out(db: Database, p: dict) -> dict:
 @router.get("/vm-policies", tags=["vm-backup"], dependencies=[viewer])
 def policies_list(db: Database = Depends(get_db)):
     return [_policy_out(db, p) for p in vmpolicy.policies(db)]
+
+
+@router.get("/vm-restore-tests", tags=["vm-backup"], dependencies=[viewer])
+def restore_tests(cluster_id: int | None = None, vmid: int | None = None, limit: int = 200,
+                  db: Database = Depends(get_db)):
+    """Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis."""
+    sql, params = "SELECT * FROM vm_restore_tests WHERE 1 = 1", []
+    if cluster_id is not None:
+        sql += " AND cluster_id = ?"
+        params.append(cluster_id)
+    if vmid is not None:
+        sql += " AND vmid = ?"
+        params.append(vmid)
+    return db.query(sql + " ORDER BY id DESC LIMIT ?", tuple(params) + (max(1, min(limit, 2000)),))
 
 
 @router.get("/vm-policies/{pid}/runs", tags=["vm-backup"], dependencies=[viewer])
@@ -218,7 +233,7 @@ def policy_runs(pid: int, limit: int = 100, db: Database = Depends(get_db)):
 
 class PolicyRequest(BaseModel):
     name: str
-    kind: str = "backup"              # backup | snapshot
+    kind: str = "backup"              # backup | snapshot | restore_test
     target: str = "all"               # all | cluster:<id> | group:<name> | tag:<tag> | vms:<cid>/<vmid>,…
     target1_id: int | None = None     # Sicherungsziel (Proxmox-Storage), nur bei backup
     target2_id: int | None = None     # zweiter Ort (optional)
@@ -227,6 +242,9 @@ class PolicyRequest(BaseModel):
     time: str = "01:30"
     days: list[str] = ["1", "2", "3", "4", "5", "6", "7"]
     enabled: bool = True
+    restore_storage: str = ""         # nur restore_test: Storage für die Test-VM (leer = wie im Backup)
+    restore_count: int = 1            # nur restore_test: VMs je Lauf (rollierend, 1–20)
+    restore_timeout: int = 300        # nur restore_test: Wartezeit auf das Gastsystem in Sekunden (60–3600)
 
 
 def _policy_form(req: PolicyRequest) -> dict:

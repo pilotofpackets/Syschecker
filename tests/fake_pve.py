@@ -17,6 +17,7 @@ class FakePve:
         self.tasks = {}          # UPID -> exitstatus
         self.task_logs = {}      # UPID -> Zeilen
         self.guest = {}          # vmid -> {Befehl: Ergebnis} des QEMU-Guest-Agents
+        self.restores = []      # Formulare der Wiederherstellungen (qmrestore)
         self.upload_hook = set()  # Storages, für die der syschecker-Upload-Hook „eingerichtet“ ist
         self.rolled_back = []
         self.vm_config = {}
@@ -156,6 +157,21 @@ class FakePve:
                                          "maxdisk": v.get("maxdisk", 10 << 30),
                                          "uptime": v.get("uptime", 0) if v["status"] == "running" else 0}
                                         for i, v in sorted(vms.items())])
+                if (method, path) == ("POST", "/nodes/pve1/qemu") and form.get("archive"):   # qmrestore
+                    import re as _re
+                    new = int(form["vmid"])
+                    src = int(_re.search(r"/vm/(\d+)/", form["archive"]).group(1))
+                    upid = f"UPID:pve1:qmrestore{new}"
+                    fake.restores.append(dict(form))
+                    if "restore" in fake.fail:
+                        fake.tasks[upid] = "unable to restore VM - no space left"
+                        return self._reply(upid)
+                    cfg = dict(vms.get(src, {}).get("config") or {})
+                    vms[new] = {"name": vms.get(src, {}).get("name", "x"), "template": 0, "status": "stopped",
+                                "config": cfg}
+                    fake.next_id = new + 1
+                    fake.tasks[upid] = "OK"
+                    return self._reply(upid)
                 if (method, path) == ("GET", "/nodes/pve1/qemu"):
                     return self._reply([{"vmid": i, "name": v["name"], "template": v.get("template", 0),
                                          "status": v["status"]} for i, v in sorted(vms.items())])
@@ -177,6 +193,12 @@ class FakePve:
                         fake.vm_config = form
                         vm["config"].update(form)
                         return self._reply(None)
+                    if rest == ["status", "current"] and method == "GET":
+                        return self._reply({"status": "stopped" if "crash" in fake.fail else vm["status"]})
+                    if rest == ["agent", "ping"] and method == "POST":
+                        if vmid in fake.guest and vm["status"] == "running":
+                            return self._reply({})
+                        return self._reply("QEMU guest agent is not running", 500)
                     if rest == ["resize"] and method == "PUT":
                         return self._reply(None)
                     if rest == ["snapshot"] and method == "GET":

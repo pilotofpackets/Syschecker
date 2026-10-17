@@ -629,6 +629,21 @@ CREATE TABLE IF NOT EXISTS vm_policy_runs (
     ok        INTEGER NOT NULL,
     message   TEXT NOT NULL DEFAULT ''
 );
+-- Wiederherstellungstests (je VM: neuestes Backup als Test-VM zurückgespielt, gestartet, geprüft, gelöscht)
+CREATE TABLE IF NOT EXISTS vm_restore_tests (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    cluster_id  INTEGER NOT NULL,
+    vmid        INTEGER NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',
+    policy_id   INTEGER,
+    ts          INTEGER NOT NULL,
+    ok          INTEGER NOT NULL,
+    volid       TEXT NOT NULL DEFAULT '',
+    backup_time INTEGER,
+    duration    INTEGER NOT NULL DEFAULT 0,
+    message     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_vm_restore_tests_vm ON vm_restore_tests(cluster_id, vmid);
 
 -- Proxmox-Überwachung: letzter Zustand je Umgebung und Storage-Verlauf (für die Prognose)
 CREATE TABLE IF NOT EXISTS pve_health (
@@ -854,7 +869,10 @@ class Database:
     MIGRATIONS = [
         ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
         ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
-        ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity               # Design: '' = wie System, light, dark
+        ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity
+        ("vm_policies", "restore_storage", "TEXT NOT NULL DEFAULT ''"),   # Wiederherstellungstest: Ziel-Storage
+        ("vm_policies", "restore_count", "INTEGER NOT NULL DEFAULT 1"),   # … VMs je Lauf
+        ("vm_policies", "restore_timeout", "INTEGER NOT NULL DEFAULT 300"),  # … Wartezeit auf das Gastsystem (s)               # Design: '' = wie System, light, dark
         ("vm_policies", "target1_id", "INTEGER"),
         ("proxmox_vms", "guest_json", "TEXT"),                       # QEMU-Guest-Agent (nur lesend)
         ("vm_policies", "target2_id", "INTEGER"),

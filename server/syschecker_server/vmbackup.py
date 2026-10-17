@@ -16,7 +16,7 @@ from . import health
 from .db import Database, now
 
 log = logging.getLogger("syschecker.vmbackup")
-SKIP_TAGS = ("no-backup", "nobackup", "kein-backup")
+SKIP_TAGS = ("no-backup", "nobackup", "kein-backup", "syschecker-restoretest")   # letzteres: Test-VMs
 DAY = 86400
 notifier = None                    # wird in main.py gesetzt
 

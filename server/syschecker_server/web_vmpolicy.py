@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import backuptargets, groups, offsite, proxmox, vmpolicy
+from . import backuptargets, groups, offsite, proxmox, restoretest, vmpolicy
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -45,7 +45,8 @@ def policies_page(request: Request, edit: str = "", target: str = "", user: str 
     ctarget = tmap.get(int(target)) if target.isdigit() else None
     runs = db.query("SELECT r.*, p.name AS policy FROM vm_policy_runs r JOIN vm_policies p ON p.id = r.policy_id "
                     "ORDER BY r.id DESC LIMIT 100")
-    return render(request, "vm_policies.html", items=items, edit=edit, p=current or {}, runs=runs,
+    tests = sorted(restoretest.last_tests(db).values(), key=lambda r: (r["ok"], -r["ts"]))
+    return render(request, "vm_policies.html", items=items, edit=edit, p=current or {}, runs=runs, tests=tests,
                   KINDS=vmpolicy.KINDS, DAY_NAMES=vmpolicy.DAY_NAMES, clusters=proxmox.list_clusters(db),
                   host_groups=groups.list_groups(db), targets=list(tmap.values()), TTYPES=backuptargets.TYPES,
                   target_edit=target, t=ctarget or {}, tcfg=backuptargets.masked(ctarget),

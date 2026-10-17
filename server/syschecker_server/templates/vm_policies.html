@@ -5,7 +5,7 @@
 <p class="muted">Automatische Backups (vzdump) und rollierende Snapshots für Proxmox-VMs – auch für fremde VMs ohne Agent.
 Backups gehen an <strong>Sicherungsziele</strong>, die hier einmal angelegt und in den Plänen nur noch ausgewählt werden:
 Proxmox-Storages (Proxmox Backup Server, NFS, SMB …) oder – als zweiter Ort – <strong>S3, SFTP oder FTP</strong>.
-Aufbewahrung je Ziel: die letzten N Sicherungen (je VM) bleiben, ältere werden gelöscht. Anleitung: <code>docs/proxmox.md</code> → „VM-Sicherung“.</p>
+Aufbewahrung je Ziel: die letzten N Sicherungen (je VM) bleiben, ältere werden gelöscht. <strong>Wiederherstellungstest</strong>: Plan-Art, die das neueste Backup als Test-VM ohne Netzwerk zurückspielt, startet, prüft und wieder löscht. Anleitung: <code>docs/proxmox.md</code> → „VM-Sicherung“.</p>
 
 <div class="panel">
   <div class="toolbar" style="margin:0"><h2 style="margin:0">Sicherungsziele</h2>{% if can('admin') %}<a class="btn" href="/vm-policies?target=new">Neues Ziel</a>{% endif %}</div>
@@ -82,7 +82,8 @@ Aufbewahrung je Ziel: die letzten N Sicherungen (je VM) bleiben, ältere werden 
     {% for x in items %}
     <tr style="{{ 'opacity:.55' if not x.enabled }}"><td><strong>{{ x.name }}</strong>{% if not x.enabled %} <span class="badge">aus</span>{% endif %}</td>
       <td>{{ KINDS[x.kind] }}</td><td>{{ x.target_text }} <span class="muted">({{ x.vm_count }})</span></td>
-      <td>{% if x.kind == 'backup' %}{{ x.t1.name if x.t1 else '⚠ Ziel fehlt' }} <span class="muted">(letzte {{ x.keep }})</span>{% if x.t2 %}<br>+ {{ x.t2.name }} <span class="muted">(letzte {{ x.keep2 if x.t2.type == 'pve' else x.t2.cfg.keep }})</span>{% endif %}{% else %}letzte {{ x.keep }} Snapshots{% endif %}</td>
+      <td>{% if x.kind == 'backup' %}{{ x.t1.name if x.t1 else '⚠ Ziel fehlt' }} <span class="muted">(letzte {{ x.keep }})</span>{% if x.t2 %}<br>+ {{ x.t2.name }} <span class="muted">(letzte {{ x.keep2 if x.t2.type == 'pve' else x.t2.cfg.keep }})</span>{% endif %}
+        {% elif x.kind == 'restore_test' %}{{ x.restore_count }} VM(s) je Lauf <span class="muted">auf {{ x.restore_storage or 'Storage wie im Backup' }}, bis {{ x.restore_timeout }} s warten</span>{% else %}letzte {{ x.keep }} Snapshots{% endif %}</td>
       <td>{{ x.time }} <span class="muted">{% for d in x.days %}{{ DAY_NAMES[d] }} {% endfor %}</span></td>
       <td>{{ x.last_run|dt if x.last_run else '–' }}<div class="muted" style="font-size:12px">{{ x.last_result }}</div></td>
       <td style="white-space:nowrap">{% if can('operator') %}<form class="inline" method="post" action="/vm-policies/{{ x.id }}/run" data-confirm="Plan „{{ x.name }}“ jetzt für {{ x.vm_count }} VM(s) ausführen?"><button class="small" type="submit">jetzt ausführen</button></form>{% endif %}
@@ -99,7 +100,7 @@ Aufbewahrung je Ziel: die letzten N Sicherungen (je VM) bleiben, ältere werden 
     <input type="hidden" name="id" value="{{ p.id or '' }}">
     <div class="fields">
       <label class="field">Name<input name="name" value="{{ p.name or '' }}" required placeholder="Nächtliche Sicherung"></label>
-      <label class="field">Art<select name="kind" onchange="document.querySelectorAll('.k-backup').forEach(function(e){e.style.display=this.value=='backup'?'':'none'}.bind(this))">{% for k, v in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if (p.kind or 'backup') == k }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Art<select name="kind" onchange="var k=this.value;document.querySelectorAll('[data-k]').forEach(function(e){e.style.display=e.dataset.k.split(' ').indexOf(k)>=0?'':'none'})">{% for k, v in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if (p.kind or 'backup') == k }}>{{ v }}</option>{% endfor %}</select></label>
       <label class="field">VMs<select name="target">
         <option value="all" {{ 'selected' if (p.target or 'all') == 'all' }}>alle VMs</option>
         {% for c in clusters %}<option value="cluster:{{ c.id }}" {{ 'selected' if p.target == 'cluster:' ~ c.id }}>Umgebung {{ c.name }}</option>{% endfor %}
@@ -108,20 +109,39 @@ Aufbewahrung je Ziel: die letzten N Sicherungen (je VM) bleiben, ältere werden 
       </select></label>
       <label class="field" title="tag:produktiv = alle VMs mit diesem Proxmox-Tag; vms:1/100,1/101 = einzelne VMs (Umgebung/VMID)">oder genau (optional)<input name="target_custom" placeholder="tag:produktiv · vms:1/100,1/101"></label>
       <label class="field">Uhrzeit<input name="time" type="time" value="{{ p.time or '01:30' }}"></label>
-      <label class="field">Aufbewahren (Anzahl)<input name="keep" type="number" min="1" max="365" value="{{ p.keep or 7 }}"></label>
+      <label class="field" data-k="backup snapshot" style="{{ 'display:none' if p.kind == 'restore_test' }}">Aufbewahren (Anzahl)<input name="keep" type="number" min="1" max="365" value="{{ p.keep or 7 }}"></label>
     </div>
     <div style="margin-top:8px">Wochentage: {% for d, n in DAY_NAMES.items() %}<label style="display:inline-flex;gap:4px;align-items:center;margin-right:8px"><input type="checkbox" name="days" value="{{ d }}" {{ 'checked' if d in (p.days or '1234567') }}> {{ n }}</label>{% endfor %}</div>
-    <div class="fields k-backup" style="margin-top:8px;{{ '' if (p.kind or 'backup') == 'backup' else 'display:none' }}">
+    <div class="fields k-backup" data-k="backup" style="margin-top:8px;{{ '' if (p.kind or 'backup') == 'backup' else 'display:none' }}">
       <label class="field">Backup-Ziel<select name="target1_id"><option value="">– wählen –</option>{% for t in targets if t.type == 'pve' %}<option value="{{ t.id }}" {{ 'selected' if p.target1_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
       <label class="field">Zweiter Ort (optional)<select name="target2_id"><option value="">– keiner –</option>{% for t in targets %}<option value="{{ t.id }}" {{ 'selected' if p.target2_id == t.id }}>{{ t.name }} ({{ TTYPES[t.type] }})</option>{% endfor %}</select></label>
       <label class="field" title="Gilt für Proxmox-Storages. Bei S3/SFTP/FTP gilt die Aufbewahrung des Ziels.">Am zweiten Ort aufbewahren<input name="keep2" type="number" min="1" max="365" value="{{ p.keep2 or 7 }}"></label>
     </div>
-    {% if not targets %}<p class="muted k-backup">Noch keine Sicherungsziele – <a href="/vm-policies?target=new">zuerst ein Ziel anlegen</a>.</p>{% endif %}
+    <div data-k="restore_test" style="margin-top:8px;{{ '' if p.kind == 'restore_test' else 'display:none' }}">
+      <p class="muted" style="margin:0 0 6px">Je Lauf werden die VMs geprüft, deren letzter Test am längsten her ist: neuestes Backup als neue VM zurückspielen (Netzwerkkarten getrennt, neue MAC und Hardware-UUID), starten, warten bis das Gastsystem über den QEMU-Guest-Agent antwortet (ohne Agent: nur ob sie läuft), dann stoppen und löschen. Das Original bleibt unberührt. Braucht Platz für eine Kopie der größten VM.</p>
+      <div class="fields">
+        <label class="field" title="Leer = die Storages aus dem Backup (meist die Produktiv-Storages)">Storage für die Test-VM<input name="restore_storage" value="{{ p.restore_storage or '' }}" placeholder="local-lvm"></label>
+        <label class="field">VMs je Lauf<input name="restore_count" type="number" min="1" max="20" value="{{ p.restore_count or 1 }}"></label>
+        <label class="field">Warten auf das Gastsystem (s)<input name="restore_timeout" type="number" min="60" max="3600" value="{{ p.restore_timeout or 300 }}"></label>
+      </div>
+    </div>
+    {% if not targets %}<p class="muted k-backup" data-k="backup">Noch keine Sicherungsziele – <a href="/vm-policies?target=new">zuerst ein Ziel anlegen</a>.</p>{% endif %}
     <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if p.enabled is not defined or p.enabled }}> aktiv</label>
     <button type="submit" style="margin-top:8px">Speichern</button> <a href="/vm-policies" class="muted">abbrechen</a>
   </form>
 </div>
 {% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">Wiederherstellungstests <span class="muted" style="font-size:14px;font-weight:normal">(letzter Test je VM)</span></h2>
+  <table>
+    <tr><th>VM</th><th>Ergebnis</th><th>Getestet</th><th>Backup vom</th><th>Dauer</th></tr>
+    {% for r in tests %}<tr><td><a href="/vms/{{ r.cluster_id }}/{{ r.vmid }}">{{ r.vmid }} {{ r.name }}</a></td>
+      <td>{% if r.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge crit">fehlgeschlagen</span>{% endif %} <span class="muted" style="font-size:12px">{{ r.message }}</span></td>
+      <td>{{ r.ts|dt }}</td><td>{{ r.backup_time|dt if r.backup_time else '–' }}<div class="muted mono" style="font-size:11px">{{ r.volid }}</div></td><td>{{ r.duration|duration }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Noch keine Tests – Plan der Art „Wiederherstellungstest“ anlegen.</td></tr>{% endfor %}
+  </table>
+</div>
 
 <div class="panel">
   <h2 style="margin-top:0">Letzte Läufe</h2>

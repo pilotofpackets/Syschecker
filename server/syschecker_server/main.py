@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, api_admin, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, eol, provisioning, rollouts, safety, vmbackup,
+from . import (__version__, api, api_admin, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, eol, provisioning, restoretest, rollouts, safety, vmbackup,
                vmpolicy, pvemon,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
@@ -114,6 +114,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     backup.notifier = notifier
     vmbackup.notifier = notifier
     vmpolicy.notifier = notifier
+    restoretest.notifier = notifier
     pvemon.notifier = notifier
     pinger = Pinger(db, settings.ping_interval)
     pinger.notifier = notifier

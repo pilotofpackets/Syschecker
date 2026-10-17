@@ -3,7 +3,7 @@
 Backups gehen an vorher definierte Sicherungsziele (backuptargets.py): Ziel 1 ist ein Proxmox-Storage (z. B. PBS),
 der optionale zweite Ort ein weiterer Proxmox-Storage oder ein externes Ziel (S3, SFTP, FTP – Upload per Hook auf
 den Nodes). Aufbewahrung: Proxmox-Storages per prune-backups keep-last=N, externe Ziele behalten die letzten N je VM.
-Snapshots heißen auto<Plan>_<Zeit>, ältere über N werden gelöscht.
+Snapshots heißen auto<Plan>_<Zeit>, ältere über N werden gelöscht. Wiederherstellungstests: restoretest.py.
 """
 
 from __future__ import annotations
@@ -13,11 +13,11 @@ import re
 import threading
 from datetime import datetime
 
-from . import backuptargets, proxmox
+from . import backuptargets, proxmox, restoretest
 from .db import Database, now
 
 log = logging.getLogger("syschecker.vmpolicy")
-KINDS = {"backup": "Backup (vzdump)", "snapshot": "Snapshot (rollierend)"}
+KINDS = {"backup": "Backup (vzdump)", "snapshot": "Snapshot (rollierend)", "restore_test": "Wiederherstellungstest"}
 DAYS = "1234567"
 DAY_NAMES = {"1": "Mo", "2": "Di", "3": "Mi", "4": "Do", "5": "Fr", "6": "Sa", "7": "So"}
 TARGET_RE = re.compile(r"^(all|cluster:\d+|group:[^\n]{1,80}|tag:[A-Za-z0-9_.-]{1,40}|vms:[\d/,\s]{1,2000})$")
@@ -33,7 +33,7 @@ def clean(form, db: Database | None = None) -> dict:
         raise ValueError("Name fehlt")
     kind = form.get("kind") or "backup"
     if kind not in KINDS:
-        raise ValueError("Art: Backup oder Snapshot")
+        raise ValueError("Art: Backup, Snapshot oder Wiederherstellungstest")
     target = str(form.get("target_custom") or "").strip() or str(form.get("target") or "all").strip()
     if not TARGET_RE.match(target):
         raise ValueError("Ungültige Auswahl der VMs")
@@ -55,14 +55,24 @@ def clean(form, db: Database | None = None) -> dict:
     keep, keep2 = int(form.get("keep") or 7), int(form.get("keep2") or 7)
     if not (1 <= keep <= 365 and 1 <= keep2 <= 365):
         raise ValueError("Aufbewahrung: 1–365")
-    return {"name": name, "enabled": 1 if form.get("enabled") else 0, "kind": kind, "target": target,
+    restore_storage = str(form.get("restore_storage") or "").strip()
+    if restore_storage and not restoretest.STORAGE_RE.match(restore_storage):
+        raise ValueError("Test-Storage: ungültiger Name")
+    try:
+        count, wait = int(form.get("restore_count") or 1), int(form.get("restore_timeout") or 300)
+    except ValueError:
+        raise ValueError("Wiederherstellungstest: Zahl erwartet") from None
+    if not (1 <= count <= 20 and 60 <= wait <= 3600):
+        raise ValueError("Wiederherstellungstest: 1–20 VMs je Lauf, Wartezeit 60–3600 s")
+    return {"restore_storage": restore_storage, "restore_count": count, "restore_timeout": wait,"name": name, "enabled": 1 if form.get("enabled") else 0, "kind": kind, "target": target,
             "target1_id": t1["id"] if t1 else None, "keep": keep,
             "target2_id": t2["id"] if t2 else None, "keep2": keep2,
             "time": f"{h:02d}:{m:02d}", "days": days}
 
 
 def save(db: Database, p: dict, pid: int | None = None) -> int:
-    cols = ("name", "enabled", "kind", "target", "target1_id", "keep", "target2_id", "keep2", "time", "days")
+    cols = ("name", "enabled", "kind", "target", "target1_id", "keep", "target2_id", "keep2", "time", "days",
+            "restore_storage", "restore_count", "restore_timeout")
     if pid:
         db.execute(f"UPDATE vm_policies SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
                    tuple(p[c] for c in cols) + (pid,))
@@ -120,6 +130,12 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
     """Plan einmal ausführen (blockierend). -> (erfolgreich, fehlgeschlagen)"""
     from .vms import _client_for
     client_for = client_for or (lambda vm: _client_for(db, vm, timeout=60))
+    if p["kind"] == "restore_test":
+        ok, bad = restoretest.run(db, p, client_for)
+        db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?",
+                   (f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})",
+                    p["id"]))
+        return ok, bad
     ok = bad = 0
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     for vm in vms_for(db, p["target"]):

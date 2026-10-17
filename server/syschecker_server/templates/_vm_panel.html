@@ -20,6 +20,8 @@
     <dt>Backups</dt><dd>{% if vm.backups %}{{ vm.backups|length }} – letztes {{ vm.backups[-1].time|dt }} <span class="muted">({{ vm.backups[-1].storage }}, {{ vm.backups[-1].size|bytes }})</span>
       {% if (vm.backups[-1].time or 0) < now_ts - 8 * 86400 %}<span class="badge warn">älter als 8 Tage</span>{% endif %}
       {% else %}<span class="badge warn">keine gefunden</span>{% endif %}</dd>
+    {% if vm.restore_test %}{% set rt = vm.restore_test %}<dt>Wiederherstellung</dt><dd>{% if rt.ok %}<span class="badge ok">getestet</span>{% else %}<span class="badge crit">Test fehlgeschlagen</span>{% endif %} {{ rt.ts|dt }}
+      <span class="muted" style="font-size:12px">{{ rt.message }}{% if rt.backup_time %} · Backup vom {{ rt.backup_time|dt }}{% endif %}</span></dd>{% endif %}
     {% if vm.macs %}<dt>MAC</dt><dd class="mono">{{ vm.macs }}</dd>{% endif %}
   </dl>
 </div>
