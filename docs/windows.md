@@ -184,13 +184,13 @@ Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\
 - **Entfernen:** `install-agent.ps1 -Uninstall`, danach den Host in syschecker löschen.
 - **Gemeldet** (Host-Seite mit eigenen Reitern für Windows):
   - Programme (Registry „Programme und Features“, 64 und 32 Bit);
-  - ausstehende Windows-Updates mit Sicherheits-Kennzeichnung (Windows-Update-Abfrage höchstens alle 6 Stunden);
+  - ausstehende Windows-Updates mit Sicherheits-Kennzeichnung, Schweregrad und CVE-Nummern (Windows-Update-Abfrage höchstens alle 6 Stunden);
   - Neustart nötig;
-  - Netzwerkkarten mit Adressen, DHCP/statisch, MTU, Gateway, DNS;
+  - Netzwerkkarten mit Adressen, DHCP/statisch, MTU, Gateway, DNS; lauschende Ports (TCP/UDP) mit Prozess;
   - Dienste (Fehler: automatisch gestartet, aber mit Fehler beendet);
   - lokale Konten und Mitglieder der Administratoren;
   - Laufwerke;
-  - Defender (Echtzeitschutz, Signatur-Alter), Firewall-Profile, RDP/NLA, LAPS-Richtlinie, BitLocker, Domäne, letzter Hotfix.
+  - Defender (Echtzeitschutz, Signatur-Alter), Firewall-Profile mit Standard-Richtlinie eingehend, RDP/NLA, SMBv1, UAC, Secure Boot, LAPS-Richtlinie, BitLocker, Domäne, letzter Hotfix.
 - **Jobs** (nur diese, alles andere lehnt der Agent ab):
 
   | Job | Wirkung |
@@ -202,12 +202,39 @@ Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\
   | Automatische OS-Updates ein/aus | Windows-Update-Richtlinie „automatisch installieren“ bzw. „nur melden“ |
   | Agent aktualisieren | signiertes Selbstupdate (siehe oben) |
   | Windows-Programme installieren | aus dem Windows-Programmkatalog (winget/Chocolatey) |
+  | Diagnose-Log abrufen | nur lesend, fest vorgegebene Befehle (siehe „Sicherheit und Diagnose“) |
+  | Windows härten | genau eine der Härtungen aus dem Grundschutz (siehe unten), nur als Fix-Entwurf mit „Ausführen“ |
 
   Jeder Job läuft in einem eigenen PowerShell-Prozess, damit das Lebenszeichen weiterläuft. Wartungsfenster und Update-Sperren gelten wie bei Linux.
 - **Ablage:**
   - Zugangsdaten liegen in `C:\ProgramData\syschecker\agent.json`. Das Token ist mit DPAPI (LocalMachine) verschlüsselt, das Verzeichnis nur für SYSTEM und Administratoren lesbar.
   - Das Protokoll steht in `C:\ProgramData\syschecker\agent.log`.
-- **Nicht für Windows:** Grundschutz-Prüfungen, Sicherheitslücken-Abgleich (OSV) und Profile/Soll-Zustand sind Linux-spezifisch und laufen für Windows-Hosts nicht.
+- **Nicht für Windows:** Profile/Soll-Zustand (Pakete, Dienste, Konten nach Profil), Konfigdatei-Überwachung und Cron sind Linux-spezifisch.
+
+### Sicherheit und Diagnose (wie bei Linux)
+
+Neue Felder (Ports, SMBv1, UAC, Secure Boot, CVEs) meldet der Agent ab **0.10.0-win** – ältere Agents per „Agent aktualisieren“ hochziehen; bis dahin stehen die betroffenen Prüfungen auf „nicht anwendbar“.
+
+- **Grundschutz** (Reiter „Sicherheit“, Punktzahl 0–100 wie bei Linux, auch in *Sicherheit → Grundschutz* und per `GET /api/v1/hosts/{id}/baseline`):
+
+  | Prüfung | erfüllt, wenn … | Fix-Knopf |
+  |---|---|---|
+  | Firewall aktiv | Windows-Firewall in allen Profilen an, eingehend standardmäßig blockiert | Firewall in allen Profilen einschalten (vorhandene Regeln bleiben; ist Remotedesktop an, wird dessen Regelgruppe freigegeben) |
+  | Virenschutz mit Echtzeitschutz | Defender an, Echtzeitschutz an, Signaturen höchstens 3 Tage alt („nicht anwendbar“ bei anderem Virenschutz) | Echtzeitschutz an, Signaturen aktualisieren |
+  | SMBv1 aus | SMBv1-Server abgeschaltet | SMBv1 abschalten |
+  | Remotedesktop nur mit NLA | RDP aus oder nur mit Netzwerkebenen-Authentifizierung | NLA einschalten |
+  | Benutzerkontensteuerung an | UAC (`EnableLUA`) an | UAC einschalten (wirkt nach Neustart) |
+  | Gastkonto deaktiviert | Konto mit RID 501 aus | Gastkonto deaktivieren |
+  | Eingebauter Administrator aus oder LAPS | Konto mit RID 500 deaktiviert oder Passwort von LAPS verwaltet | – |
+  | Automatische Sicherheitsupdates | Windows installiert selbst **oder** ein aktiver Zeitplan „Updates installieren“ erfasst den Host | automatische Updates einschalten |
+  | Sicherheitsupdates eingespielt, kein Neustart ausstehend, Betriebssystem mit Support, keine bekannten Lücken, kein Telnet/FTP/rsh offen | wie bei Linux | Sicherheitsupdates installieren / Neustart |
+  | BitLocker, Secure Boot | Systemlaufwerk verschlüsselt, Secure Boot an (Gewicht 1; „nicht anwendbar“ ohne BitLocker/UEFI) | – |
+
+  Jeder Fix-Knopf baut einen **Job-Entwurf**; ausgeführt wird erst nach „Ausführen“. Ausnahmen mit Begründung und das globale Abschalten einzelner Prüfungen funktionieren wie bei Linux; die Windows-Prüfungen tragen das Präfix `win_`.
+- **Sicherheitslücken:** Jede ausstehende **Sicherheitsaktualisierung** gilt als offene Lücke – mit den CVE-Nummern und dem Schweregrad (Critical/Important/…), die Windows Update dazu liefert, und dem Link zum KB-Artikel. Sie erscheinen im Reiter „Sicherheit“, unter *Sicherheit → Sicherheitslücken*, in der Meldung „neue Sicherheitslücken“ und per `GET /api/v1/hosts/{id}/vulns`. Ist das Update installiert, verschwindet die Lücke mit dem nächsten Report. Wie lange Sicherheitsupdates schon offen sind („überfällig“), zeigt *Zustand* wie bei Linux.
+- **Support-Ende:** eingebaute Daten nach Microsoft-Lebenszyklus (Windows 10 22H2, Windows 11 22H2–25H2 Home/Pro und Enterprise/Education, Server 2016–2025, ohne kostenpflichtige ESU). Schlüssel z. B. `windows-11 24h2`, `windows-11-e 24h2`, `windows-server 2022`; mit ESU unter *Verwaltung → Grenzwerte → Support-Ende* einen eigenen Eintrag setzen, z. B. `windows-10 22h2 = 2026-10-13`.
+- **Diagnose** (Reiter „Jobs“ → Diagnose, oder `POST /api/v1/hosts/{id}/diagnose`), nur lesend: Fehler aus der Ereignisanzeige (System/Anwendung, 24 h), Windows Update (Dienst, Richtlinie, ausstehend, zuletzt installiert, Update-Ereignisse), Netzwerk inkl. Verbindungstest zum Server, DNS inkl. Auflösung des Servers, Firewall-Profile und Erlauben-Regeln, Zeit (`w32tm`), Agent (Aufgabe, Log), Laufwerke, ein einzelner Dienst (`unit`, z. B. `Spooler`), Defender (Status, letzte Erkennungen), Remotedesktop.
+- **Lauschende Ports** (Reiter „Netzwerk“): Ob ein Port von außen erreichbar ist, entscheiden die Regeln der Windows-Firewall – die wertet syschecker nicht aus (Diagnose „Firewall“ zeigt die aktiven Erlauben-Regeln).
 
 ### Windows-Updates nach Plan (wie bei Linux)
 

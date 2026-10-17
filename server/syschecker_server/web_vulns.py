@@ -18,7 +18,7 @@ def vulns_page(request: Request, host: str = "", severity: str = "", user: str =
                db: Database = Depends(get_db), settings=Depends(get_settings)):
     rows = adminops.vuln_advisories(db, host, severity)
     hosts = db.list_hosts()
-    uncovered = [h for h in hosts if not vulns.ecosystems_for(h)]
+    uncovered = [h for h in hosts if not vulns.covered(h)]
     return render(request, "vulns.html", advisories=rows, hosts=hosts, uncovered=uncovered, host_filter=host,
                   severity=severity, sync=db.query("SELECT * FROM vuln_sync ORDER BY bucket"),
                   cfg=vulns.config(db, settings), running=vulns.running(),

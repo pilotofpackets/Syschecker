@@ -489,7 +489,7 @@
   <div class="panel">
     <h2 style="margin-top:0">Log abrufen</h2>
     <form method="post" action="/hosts/{{ host.id }}/diagnose" class="form-row">
-      <label>Thema<select name="topic">{% for k, v in DIAG_TOPICS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label>Thema<select name="topic">{% for k, v in diag_topics_for(host).items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
       <label title="nur beim Thema „Dienst“">Dienst<input name="unit" placeholder="nginx.service" style="width:160px"></label>
       <button type="submit">Anzeigen</button>
     </form>

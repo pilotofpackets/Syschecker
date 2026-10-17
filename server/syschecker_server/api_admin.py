@@ -692,7 +692,7 @@ def eol_sync(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
 def baseline_get(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
     off = baseline.disabled(db)
     return {"checks": [{"id": cid, "title": c[0], "weight": c[1], "enabled": cid not in off}
-                       for cid, c in baseline.CHECKS.items()], "disabled": sorted(off)}
+                       for cid, c in baseline.ALL_CHECKS.items()], "disabled": sorted(off)}
 
 
 @router.put("/settings/baseline")
@@ -702,10 +702,10 @@ def baseline_save(body: dict = Body(...), user: str = Depends(ADMIN), db: Databa
     ids = body.get(key)
     if not isinstance(ids, list) or not all(isinstance(c, str) for c in ids):
         raise HTTPException(status_code=400, detail="disabled oder enabled: Liste von Prüfungen erwartet")
-    unknown = [c for c in ids if c not in baseline.CHECKS]
+    unknown = [c for c in ids if c not in baseline.ALL_CHECKS]
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unbekannte Prüfung: {', '.join(unknown)}")
-    enabled = set(baseline.CHECKS) - set(ids) if key == "disabled" else set(ids)
+    enabled = set(baseline.ALL_CHECKS) - set(ids) if key == "disabled" else set(ids)
     adminops.set_baseline_disabled(db, user, enabled)
     return baseline_get(user, db)
 
@@ -744,7 +744,7 @@ def vulns_list(host: str = "", severity: str = "", user: str = Depends(api_role(
     hosts = db.list_hosts()
     return {"advisories": adminops.vuln_advisories(db, host, severity),
             "uncovered_hosts": [{"id": h["id"], "hostname": h["hostname"]} for h in hosts
-                                if not vulns.ecosystems_for(h)],
+                                if not vulns.covered(h)],
             "sync": db.query("SELECT * FROM vuln_sync ORDER BY bucket"), "running": vulns.running(),
             "known": db.one("SELECT COUNT(*) AS n FROM vuln_advisories")["n"],
             "enabled": vulns.config(db, settings)["enabled"] == "1"}

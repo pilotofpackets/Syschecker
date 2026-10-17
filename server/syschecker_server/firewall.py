@@ -10,6 +10,7 @@ import re
 
 OPEN, LIMITED, BLOCKED, LOCAL, NO_FIREWALL, DOCKER = (
     "offen", "eingeschränkt", "blockiert", "nur lokal", "offen (keine Firewall)", "offen (Docker umgeht Firewall)")
+WINDOWS = "Firewall-Regeln"
 
 _PUBLISHED_RE = re.compile(r"^(?P<ip>[^:]*|\[?[0-9a-f:]*\]?):(?P<port>\d+)->(?P<cport>\d+)/(?P<proto>\w+)$")
 
@@ -46,6 +47,9 @@ def evaluate_port(fw: dict | None, port: int, proto: str, address: str) -> tuple
         return LOCAL, ""
     if not fw or fw.get("type") == "none" or not fw.get("active"):
         return NO_FIREWALL, "keine aktive Firewall"
+    if fw.get("type") == "windows":
+        # Windows-Firewall: Regeln (oft Hunderte, auch programmbezogen) wertet syschecker nicht aus
+        return WINDOWS, "Windows-Firewall aktiv – ob der Port freigegeben ist, steht in den Regeln"
     v6 = ":" in address and address != "::"
     rules = fw.get("rules") or []
     # "::" lauscht auf IPv4 und IPv6 – IPv4-Regeln sind dann maßgeblich

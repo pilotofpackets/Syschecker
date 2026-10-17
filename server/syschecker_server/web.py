@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, installers, mfa, notify, pvemon, signing
-from .api import DIAG_TOPICS, PROFILE_NAME_RE, host_status, offline_reasons, select_hosts, validate_job
+from .api import DIAG_TOPICS, PROFILE_NAME_RE, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
 from .permissions import allowed_hosts, require_host
@@ -69,7 +69,8 @@ def _duration(seconds: int | None) -> str:
 
 
 templates.env.filters.update(ago=_ago, dt=_dt, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""))
-templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, version=__version__)
+templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, diag_topics_for=diag_topics_for,
+                             version=__version__)
 
 
 def _fix_globals() -> None:
@@ -498,7 +499,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     ctx["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY compose_project, name",
                                  (host_id,))
     if host.get("os_id") == "windows":                     # eigene, schlankere Seite für Windows-Hosts
-        ctx["tab"] = tab if tab in ("overview", "updates", "software", "network", "services", "accounts",
+        ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
                                     "changes", "jobs") else "overview"
         ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
                                    "ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
@@ -508,6 +509,16 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["events"] = db.query("SELECT * FROM package_events WHERE host_id = ? ORDER BY id DESC LIMIT 500",
                                  (host_id,)) if ctx["tab"] == "changes" else []
         ctx["plan_row"] = db.plan_for_host(host_id)
+        if ctx["tab"] == "security" and host.get("last_report"):
+            from . import baseline
+            ctx["baseline_result"] = baseline.evaluate(db, host)
+            ctx["vuln_hits"] = db.query(
+                "SELECT v.*, a.summary, a.severity, a.cves, a.url FROM vuln_hits v JOIN vuln_advisories a "
+                "ON a.id = v.advisory_id WHERE v.host_id = ? ORDER BY a.severity = 'critical' DESC, v.package",
+                (host_id,))
+        if ctx["tab"] == "network":
+            ctx["ports"] = db.query("SELECT * FROM listening_ports WHERE host_id = ? ORDER BY loopback, port, proto",
+                                    (host_id,))
         from .db import WINDOWS_JOB_TYPES
         ctx["WIN_JOBS"] = WINDOWS_JOB_TYPES
         ctx["agent_release"] = signing.windows_release(settings)
@@ -552,7 +563,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["crons"] = db.query("SELECT * FROM host_cron WHERE host_id = ? ORDER BY kind, source, line", (host_id,))
     if tab == "vulns":
         from . import vulns
-        ctx["vuln_covered"] = vulns.ecosystems_for(host) is not None
+        ctx["vuln_covered"] = vulns.covered(host)
         ctx["vuln_hits"] = db.query(
             "SELECT v.*, a.summary, a.severity, a.cves FROM vuln_hits v JOIN vuln_advisories a ON a.id = v.advisory_id "
             "WHERE v.host_id = ? ORDER BY a.published DESC, v.package", (host_id,))
@@ -575,7 +586,8 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
                     db: Database = Depends(get_db)):
     host = _host(db, host_id)
     require_host(db, user, host_id)
-    tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron", "software") else "jobs"
+    tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron", "software",
+                           "security") else "jobs"
     if type == "install" and pkg_pick:
         packages = " ".join(pkg_pick)
     try:

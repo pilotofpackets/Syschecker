@@ -10,10 +10,14 @@ schreiben). Treffer = installierte Version ist älter als die in der Meldung gen
 
 Nicht abgedeckt (keine OSV-Daten): Fedora, Arch Linux, Red Hat Enterprise Linux (RHEL-Daten haben ein
 anderes Schema; Rocky/Alma decken dieselben Pakete ab).
+
+Windows: kein Abgleich mit OSV – jede fehlende Sicherheitsaktualisierung ist eine Lücke, mit den CVE-Nummern und dem
+Schweregrad, die Windows Update dazu meldet (Agent ab 0.10.0-win).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -71,6 +75,11 @@ def ecosystems_for(host: dict) -> tuple[list[str], list[str], str] | None:
     if os_id in ("opensuse-tumbleweed", "opensuse-slowroll"):
         return ["openSUSE:Tumbleweed"], ["openSUSE"], "rpm"
     return None
+
+
+def covered(host: dict) -> bool:
+    """Gibt es für diesen Host Lücken-Daten? (OSV-Ökosystem oder Windows Update)"""
+    return (host.get("os_id") or "") == "windows" or ecosystems_for(host) is not None
 
 
 # --------------------------------------------------------------------------
@@ -269,12 +278,34 @@ def scheduled_task(db: Database, settings, notifier=None):
 # Abgleich
 # --------------------------------------------------------------------------
 
+WINDOWS_BUCKET = "Windows Update"
+KB_RE = re.compile(r"^KB\d{6,8}$")
+
+
+def _windows_hits(db: Database, host: dict) -> dict:
+    """Windows: jede fehlende Sicherheitsaktualisierung ist eine Lücke (Meldung = KB mit CVEs und Schweregrad von
+    Microsoft, so wie Windows Update sie liefert). Behoben, sobald das Update installiert ist."""
+    hits: dict = {}
+    for u in db.query("SELECT name, new_version, cves, severity, first_seen FROM updates WHERE host_id = ? "
+                      "AND security = 1", (host["id"],)):
+        kb = u["new_version"] if KB_RE.match(u["new_version"] or "") else ""
+        adv_id = kb or "WU-" + hashlib.sha1(u["name"].encode()).hexdigest()[:12]
+        db.execute("INSERT OR REPLACE INTO vuln_advisories(id, bucket, summary, cves, severity, published, modified, "
+                   "url) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                   (adv_id, WINDOWS_BUCKET, u["name"][:300], u["cves"] or "", (u["severity"] or "").lower(),
+                    time.strftime("%Y-%m-%d", time.gmtime(u["first_seen"] or time.time())), "",
+                    f"https://support.microsoft.com/help/{kb[2:]}" if kb else "https://www.catalog.update.microsoft.com/"))
+        hits[(adv_id, u["name"])] = {"advisory_id": adv_id, "package": u["name"], "source": WINDOWS_BUCKET,
+                                     "installed": "fehlt", "fixed": kb or "Windows Update"}
+    return hits
+
+
 def match_host(db: Database, host: dict) -> list[dict]:
     """Treffer für einen Host neu berechnen und speichern. Liefert neu hinzugekommene Treffer."""
     eco = ecosystems_for(host)
     old = {(r["advisory_id"], r["package"]): r for r in
            db.query("SELECT * FROM vuln_hits WHERE host_id = ?", (host["id"],))}
-    hits: dict = {}
+    hits: dict = _windows_hits(db, host) if (host.get("os_id") or "") == "windows" else {}
     if eco:
         patterns, _, flavor = eco
         where = " OR ".join("ecosystem LIKE ?" for _ in patterns)
@@ -307,6 +338,9 @@ def match_host(db: Database, host: dict) -> list[dict]:
                         old[k]["first_seen"] if k in old else now()) for k, h in hits.items()])
         c.execute("UPDATE hosts SET vuln_count = ? WHERE id = ?",
                   (len({h["advisory_id"] for h in hits.values()}), host["id"]))
+        # Windows-Meldungen gibt es nur, solange ein Host sie braucht
+        c.execute("DELETE FROM vuln_advisories WHERE bucket = ? AND id NOT IN (SELECT advisory_id FROM vuln_hits)",
+                  (WINDOWS_BUCKET,))
     return [dict(h, host_id=host["id"], hostname=host.get("hostname")) for k, h in hits.items() if k not in old]
 
 

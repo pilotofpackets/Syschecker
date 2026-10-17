@@ -39,7 +39,10 @@ def ssh_password(db: Database, host: dict, mode, users: list, user: str) -> int:
 
 def diagnose(db: Database, host: dict, topic: str, unit: str, user: str) -> int:
     """Log/Status zu einem Thema vom Agent holen (nur lesende, fest vorgegebene Befehle)."""
+    from .api import diag_topics_for
     params = validate_job("diagnose", {"topic": topic, "unit": unit})
+    if params["topic"] not in diag_topics_for(host):
+        raise ValueError(f"Diagnose „{params['topic']}“ gibt es für dieses Betriebssystem nicht")
     job_id = db.create_job(host["id"], "diagnose", params, created_by=user, immediate=True)
     db.audit(user, "host.diagnose", f"{host['hostname']}: {topic} {params.get('unit', '')}".strip())
     return job_id
@@ -151,7 +154,9 @@ def remove_nic(db: Database, host: dict, mac: str, interface: str, user: str) ->
 def fix_draft(db: Database, host: dict, key: str, user: str) -> tuple[int, str, str]:
     """Fix vorbereiten: passenden Job als Entwurf anlegen. -> (Job-ID, Job-Typ, Beschreibung)"""
     from . import fixes
+    from .api import check_job_for_host
     jtype, params, note = fixes.build(db, host, key)
+    check_job_for_host(host, jtype)
     params = validate_job(jtype, params, db)
     job_id = db.create_job(host["id"], jtype, params, created_by=user, draft=True)
     _note(db, job_id, note)

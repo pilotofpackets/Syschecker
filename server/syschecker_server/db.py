@@ -760,6 +760,7 @@ JOB_TYPES = {
     "agent_update": "Agent aktualisieren (signiert)",
     "cron_set": "Cronjob ändern",
     "autoupdate_set": "Automatische OS-Updates ein/aus",
+    "win_harden": "Windows härten (Grundschutz-Fix)",
     "verify": "Funktionsprüfung (Dienste, Ports, URLs)",
     "ssh_password": "SSH-Anmeldung mit Passwort (an/aus)",
     "diagnose": "Diagnose-Log abrufen",
@@ -768,7 +769,8 @@ JOB_TYPES = {
 }
 
 # Jobs, die der Windows-Agent kennt (andere lehnt er mit Begründung ab)
-WINDOWS_JOB_TYPES = ("refresh", "upgrade", "reboot", "win_install", "agent_update", "verify", "autoupdate_set")
+WINDOWS_JOB_TYPES = ("refresh", "upgrade", "reboot", "win_install", "agent_update", "verify", "autoupdate_set",
+                     "diagnose", "win_harden")
 
 
 # Jobs, die Pakete verändern – betroffen von der Update-Sperre
@@ -850,7 +852,9 @@ class Database:
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
-        ("users", "theme", "TEXT NOT NULL DEFAULT ''"),               # Design: '' = wie System, light, dark
+        ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
+        ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
+        ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity               # Design: '' = wie System, light, dark
         ("vm_policies", "target1_id", "INTEGER"),
         ("proxmox_vms", "guest_json", "TEXT"),                       # QEMU-Guest-Agent (nur lesend)
         ("vm_policies", "target2_id", "INTEGER"),
@@ -1194,10 +1198,11 @@ class Database:
                 c.execute("DELETE FROM updates WHERE host_id = ?", (host_id,))
             c.executemany(
                 "INSERT OR REPLACE INTO updates(host_id, name, arch, current_version, new_version, source, security, "
-                "first_seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                "first_seen, cves, severity) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [(host_id, u["name"], u.get("arch", ""), u.get("current_version"), u.get("new_version", ""),
                   u.get("source"), 1 if u.get("security") else 0,
-                  first_seen.get((u["name"], u.get("arch", ""))) or ts) for u in updates if u.get("name")]
+                  first_seen.get((u["name"], u.get("arch", ""))) or ts, _update_cves(u),
+                  str(u.get("severity") or "")[:20].lower()) for u in updates if u.get("name")]
                 if not keep_packages else [])
             c.execute(
                 "UPDATE hosts SET hostname = ?, fqdn = ?, os_id = ?, os_version = ?, os_pretty = ?, kernel = ?, "
@@ -1376,7 +1381,7 @@ class Database:
                            for p in exposure])
             c.execute("UPDATE hosts SET fw_type = ?, fw_active = ?, fw_default_in = ?, fw_rule_count = ?, "
                       "exposed_ports = ? WHERE id = ?",
-                      ((fw or {}).get("type") if fw else None, (1 if fw.get("active") else 0) if fw else None,
+                      ((fw.get("type") or fw.get("tool")) if fw else None, (1 if fw.get("active") else 0) if fw else None,
                        (fw or {}).get("default_incoming") if fw else None, len((fw or {}).get("rules") or []),
                        sum(1 for e in exposure if e["exposure"] in (firewall.OPEN, firewall.NO_FIREWALL,
                                                                    firewall.DOCKER)), host_id))
@@ -1783,6 +1788,15 @@ def _num(value, lo: float = 0, hi: float = 2 ** 62):
 
 def _str(value, limit: int = 300) -> str:
     return value[:limit] if isinstance(value, str) else ""
+
+
+_CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
+
+
+def _update_cves(u: dict) -> str:
+    """CVE-Nummern eines (Windows-)Updates, geprüft und Komma-getrennt."""
+    cves = u.get("cves") if isinstance(u.get("cves"), list) else []
+    return ",".join(sorted({c for c in cves if isinstance(c, str) and _CVE_RE.match(c)}))[:4000]
 
 
 def clean_health_facts(report: dict) -> dict:

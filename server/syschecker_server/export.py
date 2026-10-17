@@ -86,7 +86,7 @@ def _dataset(db: Database, kind: str, group: str | None, tz, host_ids) -> tuple[
         from .teams import team_map
         tmap = team_map(db)
         for h in hosts:
-            found = eol.eol_for(db, h["os_id"], h["os_version"]) if h.get("os_id") else None
+            found = eol.eol_for(db, h["os_id"], h["os_version"], h.get("os_pretty") or "") if h.get("os_id") else None
             rows.append([h["hostname"], h["fqdn"] or "", h["primary_ip"] or "", h["os_pretty"] or "", h["kernel"] or "",
                          h["profile"] or "", h["tags"] or "", h["agent_version"] or "", h["package_count"],
                          h["update_count"], h["security_count"], "ja" if h["reboot_required"] else "nein",
@@ -307,7 +307,7 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
             status = "überfällig"
         else:
             status = "offen"
-        found = eol.eol_for(db, h["os_id"], h["os_version"]) if h.get("os_id") else None
+        found = eol.eol_for(db, h["os_id"], h["os_version"], h.get("os_pretty") or "") if h.get("os_id") else None
         eol_left = eol.days_left(found[0]) if found else None
         j = jobs.get(h["id"]) or {}
         rows.append({

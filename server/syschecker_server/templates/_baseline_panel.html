@@ -1,6 +1,7 @@
 {% set b = baseline_result %}{% import "_macros.html" as mm %}
 {% set diag = {'ssh_root': 'ssh', 'ssh_password': 'ssh', 'ssh_empty': 'ssh', 'x11': 'ssh', 'firewall': 'firewall',
-               'autoupdate': 'updates', 'patches': 'updates', 'ntp': 'ntp', 'insecure_services': 'network'} %}
+               'autoupdate': 'updates', 'patches': 'updates', 'ntp': 'ntp', 'insecure_services': 'network',
+               'win_defender': 'defender', 'win_rdp_nla': 'rdp', 'vulns': 'updates'} %}
 <div class="panel">
   <h2 style="margin-top:0">Sicherheits-Grundcheck {% if b.score is not none %}<span class="badge {{ 'ok' if b.score >= 90 else 'warn' if b.score >= 70 else 'crit' }}">{{ b.score }}/100</span>{% endif %}
     <a href="/baseline" class="muted" style="font-size:12px;font-weight:400">alle Hosts</a></h2>

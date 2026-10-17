@@ -21,7 +21,7 @@
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 
 <div class="tabs">
-  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('software', 'Software (' ~ host.package_count ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ services|length ~ ')'), ('accounts', 'Konten (' ~ users|length ~ ')'), ('changes', 'Änderungen'), ('jobs', 'Jobs')] %}
+  {% for key, label in [('overview', 'Übersicht'), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else '')), ('updates', 'Updates (' ~ updates|length ~ ')'), ('software', 'Software (' ~ host.package_count ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ services|length ~ ')'), ('accounts', 'Konten (' ~ users|length ~ ')'), ('changes', 'Änderungen'), ('jobs', 'Jobs')] %}
   <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
   {% endfor %}
 </div>
@@ -44,6 +44,8 @@
         <dt>Firewall</dt><dd>{% set fw = (net.firewall or {}).profiles or {} %}{% for p, on in fw.items() %}<span class="badge {{ 'ok' if on else 'crit' }}">{{ p }} {{ 'an' if on else 'aus' }}</span> {% else %}–{% endfor %}</dd>
         <dt>Remotedesktop</dt><dd>{% if w.rdp %}<span class="badge ok">an</span>{% if w.rdp_nla %} <span class="muted">mit NLA</span>{% else %} <span class="badge warn">ohne NLA</span>{% endif %}{% else %}aus{% endif %}</dd>
         <dt>LAPS</dt><dd>{{ 'Richtlinie gesetzt' if w.laps else '–' }}</dd>
+        <dt>Grundschutz</dt><dd><a href="/hosts/{{ host.id }}?tab=security">{% if host.baseline_score is not none %}<span class="badge {{ 'ok' if host.baseline_score >= 90 else 'warn' if host.baseline_score >= 70 else 'crit' }}">{{ host.baseline_score }}/100</span>{% else %}–{% endif %}</a>
+          {% if host.vuln_count %} · <a href="/hosts/{{ host.id }}?tab=security"><span class="badge crit">{{ host.vuln_count }} fehlende Sicherheitsupdates</span></a>{% endif %}</dd>
         {% if w.bitlocker %}<dt>BitLocker</dt><dd>{% for b in w.bitlocker %}{{ b.mount }} {{ b.status }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
         <dt>Agent</dt><dd>{{ host.agent_version or '–' }}
           {% if agent_state == 'ok' %}<span class="badge ok">aktuell</span>
@@ -64,6 +66,19 @@
       <h2>Laufwerke</h2>
       <table>{% for d in host.facts.disks or [] %}<tr><td class="mono">{{ d.mount }}</td><td>{{ d.fstype }}</td><td>{{ d.used|bytes }} von {{ d.total|bytes }} ({{ (100 * d.used / d.total)|round|int if d.total else 0 }} %)</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table>
     </div>
+  </div>
+
+{% elif tab == 'security' %}
+  {% if baseline_result %}{% include "_baseline_panel.html" %}{% else %}<div class="panel"><p class="muted">Noch kein Bericht vom Agent.</p></div>{% endif %}
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Sicherheitslücken (fehlende Sicherheitsupdates)</h2>
+      {% if can('operator') and vuln_hits %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Sicherheitsupdates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="security"><button type="submit">Sicherheitsupdates installieren</button></form>{% endif %}</div>
+    <p class="muted">Jede ausstehende Sicherheitsaktualisierung von Windows Update ist eine offene Lücke – mit den CVE-Nummern und dem Schweregrad von Microsoft. Sie verschwindet, sobald das Update installiert ist (nächster Bericht).</p>
+    <table><tr><th>KB</th><th>Schwere</th><th>Update</th><th>CVEs</th></tr>
+      {% for v in vuln_hits or [] %}<tr><td class="mono">{% if v.url %}<a href="{{ v.url }}" target="_blank" rel="noopener">{{ v.fixed }}</a>{% else %}{{ v.fixed }}{% endif %}</td>
+        <td>{% if v.severity %}<span class="badge {{ 'crit' if v.severity in ('critical', 'important') else 'warn' }}">{{ v.severity }}</span>{% endif %}</td>
+        <td>{{ v.package }}</td><td style="font-size:12px">{{ (v.cves or '').replace(',', ', ')[:300] or '–' }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Keine fehlenden Sicherheitsupdates.</td></tr>{% endfor %}</table>
   </div>
 
 {% elif tab == 'updates' %}
@@ -113,6 +128,13 @@
       <dt>Suchdomänen</dt><dd class="mono">{{ ((net.dns or {}).search or [])|join(', ') or '–' }}</dd>
     </dl>
   </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Lauschende Ports</h2>
+    <p class="muted" style="font-size:12px">TCP im Zustand „Listen“ und UDP-Endpunkte. Ob ein Port von außen erreichbar ist, entscheiden die Regeln der Windows-Firewall (werden nicht ausgewertet).</p>
+    <table><tr><th>Port</th><th>Protokoll</th><th>Adresse</th><th>Prozess</th></tr>
+      {% for p in ports or [] %}<tr style="{{ 'opacity:.6' if p.loopback }}"><td class="mono">{{ p.port }}</td><td>{{ p.proto }}</td><td class="mono">{{ p.address }}{% if p.loopback %} <span class="muted">nur lokal</span>{% endif %}</td><td class="mono" style="font-size:12px">{{ p.process }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Keine Ports gemeldet (Agent ab 0.10.0-win).</td></tr>{% endfor %}</table>
+  </div>
 
 {% elif tab == 'services' %}
   <div class="panel">
@@ -145,13 +167,22 @@
   <div class="panel">
     <h2 style="margin-top:0">Neuer Job</h2>
     <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Host ausführen?" class="form-row">
-      <label>Aktion<select name="type">{% for k in WIN_JOBS if k not in ('win_install', 'verify', 'autoupdate_set') %}<option value="{{ k }}">{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
+      <label>Aktion<select name="type">{% for k in WIN_JOBS if k not in ('win_install', 'verify', 'autoupdate_set', 'diagnose', 'win_harden') %}<option value="{{ k }}">{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
       <label>Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440" style="width:90px"></label>
       <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
       <label style="flex-direction:row;align-items:center;gap:6px" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
       <button type="submit">Anlegen</button>
     </form>
-    <p class="muted" style="font-size:12px;margin-bottom:0">Programme installieren: Reiter „Software“. Der Windows-Agent führt nur diese Job-Arten aus.</p>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Programme installieren: Reiter „Software“; Härtungen: Reiter „Sicherheit“ („Fix vorbereiten“). Der Windows-Agent führt nur diese Job-Arten aus.</p>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Diagnose</h2>
+    <form method="post" action="/hosts/{{ host.id }}/diagnose" class="form-row">
+      <label>Thema<select name="topic">{% for k, v in diag_topics_for(host).items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label>Dienstname (nur bei „Dienst“)<input name="unit" placeholder="z. B. Spooler" style="width:160px"></label>
+      <button type="submit" class="secondary">Log/Status holen</button>
+    </form>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Nur lesend: Ereignisanzeige (Fehler der letzten 24 h), Windows Update (Verlauf, Ereignisse), Netzwerk und Verbindung zum Server, DNS, Firewall-Profile und -Regeln, Zeit (w32tm), Agent-Log, Laufwerke, einzelner Dienst, Defender, Remotedesktop.</p>
   </div>
   {% endif %}
   <div class="panel">

@@ -107,7 +107,8 @@ def host_root(host_id: str, req: RootRequest, user: str = Depends(api_role("oper
 
 @router.get("/diagnose-topics", tags=["hosts"], dependencies=[viewer])
 def diagnose_topics():
-    """Themen für POST /hosts/{id}/diagnose (Kennung -> Bezeichnung); "unit" braucht zusätzlich einen Dienstnamen."""
+    """Themen für POST /hosts/{id}/diagnose (Kennung -> Bezeichnung); "unit" braucht zusätzlich einen Dienstnamen
+    (systemd-Unit bzw. Windows-Dienstname). Nur Linux: ssh, cloud-init; nur Windows: defender, rdp."""
     return DIAG_TOPICS
 
 
@@ -327,7 +328,7 @@ def baseline_overview(group: str = "", db: Database = Depends(get_db)):
     return {"average": data["avg"], "hosts": data["rows"],
             "checks": [{"id": cid, "title": t, "weight": w, "enabled": cid not in data["off"],
                         "fail": data["stats"][cid]["fail"] or 0, "partial": data["stats"][cid]["partial"] or 0}
-                       for cid, (t, w, _) in baseline.CHECKS.items()],
+                       for cid, (t, w, _) in baseline.ALL_CHECKS.items()],
             "exceptions": data["exceptions"]}
 
 
@@ -349,7 +350,7 @@ class BaselineExceptionRequest(BaseModel):
 def _baseline_check(db: Database, host_id: str, check_id: str, user: str) -> dict:
     from . import baseline
     host = _host(db, host_id)
-    if check_id not in baseline.CHECKS:
+    if check_id not in baseline.ALL_CHECKS:
         raise HTTPException(status_code=404, detail="Unbekannte Prüfung")
     require_host(db, user, host_id)
     return host
@@ -500,7 +501,7 @@ def host_vulns(host_id: str, db: Database = Depends(get_db)):
     """Bekannte Sicherheitslücken der installierten Pakete (covered = Ökosystem wird abgeglichen)."""
     from . import vulns
     host = _host(db, host_id)
-    return {"covered": vulns.ecosystems_for(host) is not None, "hits": db.query(
+    return {"covered": vulns.covered(host), "hits": db.query(
         "SELECT v.*, a.summary, a.severity, a.cves FROM vuln_hits v JOIN vuln_advisories a ON a.id = v.advisory_id "
         "WHERE v.host_id = ? ORDER BY a.published DESC, v.package", (host_id,))}
 

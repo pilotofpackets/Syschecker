@@ -17,7 +17,7 @@ router = APIRouter(include_in_schema=False)
 @router.get("/baseline", response_class=HTMLResponse)
 def baseline_page(request: Request, group: str = "", user: str = Depends(require_web_user),
                   db: Database = Depends(get_db)):
-    return render(request, "baseline.html", CHECKS=baseline.CHECKS, group=group, host_groups=groups.list_groups(db),
+    return render(request, "baseline.html", CHECKS=baseline.ALL_CHECKS, group=group, host_groups=groups.list_groups(db),
                   **baseline_overview(db, group))
 
 
@@ -31,7 +31,7 @@ def baseline_overview(db: Database, group: str = "") -> dict:
     scored = [r["baseline_score"] for r in rows if r["baseline_score"] is not None]
     stats = {cid: db.one("SELECT SUM(status = 'fail') AS fail, SUM(status = 'partial') AS partial FROM host_baseline "
                          "b WHERE check_id = ? AND NOT EXISTS (SELECT 1 FROM baseline_exceptions e WHERE "
-                         "e.host_id = b.host_id AND e.check_id = b.check_id)", (cid,)) for cid in baseline.CHECKS}
+                         "e.host_id = b.host_id AND e.check_id = b.check_id)", (cid,)) for cid in baseline.ALL_CHECKS}
     exceptions = db.query("SELECT e.*, h.hostname FROM baseline_exceptions e JOIN hosts h ON h.id = e.host_id "
                           "ORDER BY h.hostname COLLATE NOCASE")
     return {"rows": rows, "avg": round(sum(scored) / len(scored)) if scored else None, "off": baseline.disabled(db),
@@ -49,7 +49,7 @@ async def baseline_settings(request: Request, user: str = Depends(web_role("admi
 def baseline_exception(host_id: str, check_id: str = Form(...), reason: str = Form(""), remove: str = Form(""),
                        user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     host = db.get_host(host_id)
-    if not host or check_id not in baseline.CHECKS:
+    if not host or check_id not in baseline.ALL_CHECKS:
         raise HTTPException(status_code=404)
     require_host(db, user, host_id)
     try:

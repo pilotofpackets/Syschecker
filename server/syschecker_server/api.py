@@ -32,7 +32,19 @@ CONTAINER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 # Diagnose-Themen (der Agent hat zu jedem eine feste Liste nur lesender Befehle)
 DIAG_TOPICS = {"ntp": "Zeit/NTP", "ssh": "SSH-Dienst", "dns": "DNS", "network": "Netzwerk", "cloud-init": "cloud-init",
                "agent": "Agent", "updates": "Updates", "firewall": "Firewall", "errors": "Fehler im Systemlog",
-               "disk": "Festplatten", "unit": "Dienst"}
+               "disk": "Festplatten", "unit": "Dienst", "defender": "Virenschutz (Defender)", "rdp": "Remotedesktop"}
+DIAG_LINUX_ONLY = ("ssh", "cloud-init")
+DIAG_WINDOWS_ONLY = ("defender", "rdp")
+WIN_HARDEN = {"firewall_on": "Windows-Firewall einschalten (alle Profile)", "smb1_off": "SMBv1 abschalten",
+              "rdp_nla_on": "Remotedesktop nur mit NLA", "guest_off": "Gastkonto deaktivieren",
+              "uac_on": "Benutzerkontensteuerung (UAC) einschalten",
+              "defender_on": "Defender-Echtzeitschutz einschalten und Signaturen aktualisieren"}
+
+
+def diag_topics_for(host: dict | None) -> dict:
+    """Diagnose-Themen, die der Agent dieses Hosts kennt."""
+    skip = DIAG_LINUX_ONLY if (host or {}).get("os_id") == "windows" else DIAG_WINDOWS_ONLY
+    return {k: v for k, v in DIAG_TOPICS.items() if k not in skip}
 
 
 def validate_job(jtype: str, params: dict[str, Any] | None, db: Database | None = None) -> dict[str, Any]:
@@ -64,8 +76,8 @@ def check_job_for_host(host: dict | None, jtype: str) -> None:
     is_win = (host or {}).get("os_id") == "windows"
     if is_win and jtype not in WINDOWS_JOB_TYPES:
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für Windows-Hosts nicht")
-    if not is_win and jtype == "win_install":
-        raise ValueError("Windows-Programme lassen sich nur auf Windows-Hosts installieren")
+    if not is_win and jtype in ("win_install", "win_harden"):
+        raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Windows-Hosts")
 
 
 def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
@@ -171,6 +183,10 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
             raise ValueError("Programme als winget:ID oder choco:ID angeben" + (f" ({', '.join(map(str, bad))[:80]})"
                                                                                if bad else ""))
         clean["programs"] = list(progs)[:50]
+    if jtype == "win_harden":
+        if params.get("action") not in WIN_HARDEN:
+            raise ValueError("Härtung: action " + ", ".join(WIN_HARDEN))
+        clean["action"] = params["action"]
     if jtype == "autoupdate_set":
         clean["enabled"] = bool(params.get("enabled")) and str(params.get("enabled")).lower() not in ("0", "false", "no")
     if jtype == "cron_set":
@@ -465,7 +481,10 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     step("minversions", lambda: minversions.notify_new(notifier, minversions.refresh_hits(db, host["id"])))
 
     def match_vulns():
-        if host.get("last_report") is None or changes["installed"] + changes["removed"] + changes["changed"]:
+        # Windows: Lücken = fehlende Sicherheitsupdates – die ändern sich ohne Paketänderung
+        report_os = (report.get("os") or {}).get("id") if isinstance(report.get("os"), dict) else None
+        if host.get("last_report") is None or changes["installed"] + changes["removed"] + changes["changed"] \
+                or report_os == "windows":
             new_vulns = vulns.match_host(db, db.get_host(host["id"]))
             if host.get("last_report") is not None:      # beim ersten Inventar nicht mit Altlasten fluten
                 vulns.notify_new(notifier, db, new_vulns)
@@ -474,7 +493,7 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     def grundschutz():
         from . import baseline
         h = db.get_host(host["id"])
-        if h and h.get("os_id") != "windows":         # Grundschutz-Prüfungen sind Linux-spezifisch
+        if h:                                          # Linux und Windows haben je eigene Prüfungen
             h["hostname"] = named["hostname"]
             baseline.update(db, h, notifier)
     step("baseline", grundschutz)

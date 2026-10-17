@@ -23,7 +23,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
-| GET | `/api/v1/diagnose-topics` | viewer | Themen für POST /hosts/{id}/diagnose (Kennung -> Bezeichnung); "unit" braucht zusätzlich einen Dienstnamen. |
+| GET | `/api/v1/diagnose-topics` | viewer | Themen für POST /hosts/{id}/diagnose (Kennung -> Bezeichnung); "unit" braucht zusätzlich einen Dienstnamen (systemd-Unit bzw. Windows-Dienstname). Nur Linux: ssh, cloud-init; nur Windows: defender, rdp. |
 | GET | `/api/v1/hosts` | viewer | List Hosts |
 | DELETE | `/api/v1/hosts/{host_id}` | admin | Delete Host |
 | GET | `/api/v1/hosts/{host_id}` | viewer | Get Host |

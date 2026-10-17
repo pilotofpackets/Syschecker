@@ -12,7 +12,7 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.9.0-win'
+$AgentVersion = '0.10.0-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
@@ -99,8 +99,10 @@ function Get-PendingUpdates {
         $kb = ''
         if ($u.KBArticleIDs.Count -gt 0) { $kb = 'KB' + $u.KBArticleIDs.Item(0) }
         $title = [string]$u.Title
+        $cves = @(); foreach ($c in $u.CveIDs) { $cves += [string]$c }
         $list += @{ name = $title.Substring(0, [Math]::Min(200, $title.Length)); arch = ''; current_version = ''
-                    new_version = $kb; source = 'Windows Update'; security = (Test-SecurityUpdate $u) }
+                    new_version = $kb; source = 'Windows Update'; security = (Test-SecurityUpdate $u)
+                    severity = [string]$u.MsrcSeverity; cves = $cves }
     }
     return $list
 }
@@ -155,12 +157,36 @@ function Get-Net {
     $servers = @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
                  ForEach-Object { $_.ServerAddresses } | Select-Object -Unique)
     $search = @((Get-DnsClientGlobalSetting -ErrorAction SilentlyContinue).SuffixSearchList)
-    $fw = @{}
-    foreach ($p in @(Get-NetFirewallProfile -ErrorAction SilentlyContinue)) { $fw[[string]$p.Name] = [bool]$p.Enabled }
+    $fw = @{}; $defaultIn = 'deny'
+    foreach ($p in @(Get-NetFirewallProfile -ErrorAction SilentlyContinue)) {
+        $fw[[string]$p.Name] = [bool]$p.Enabled
+        if ([string]$p.DefaultInboundAction -eq 'Allow') { $defaultIn = 'allow' }
+    }
     $active = $fw.Count -gt 0 -and -not ($fw.Values -contains $false)
-    return @{ flat = $flat; net = @{ interfaces = $interfaces; routes = $routes; listening = @()
+    return @{ flat = $flat; net = @{ interfaces = $interfaces; routes = $routes; listening = @(Get-Listening)
                                      dns = @{ servers = $servers; search = $search }
-                                     firewall = @{ tool = 'windows'; active = $active; profiles = $fw } } }
+                                     firewall = @{ type = 'windows'; tool = 'windows'; active = $active; profiles = $fw
+                                                   default_incoming = $defaultIn } } }
+}
+
+function Get-Listening {
+    # Lauschende Ports (TCP im Zustand Listen, UDP-Endpunkte) mit Prozessname – für den Grundschutz (Telnet/FTP …)
+    $names = @{}
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) { $names[[int]$p.Id] = [string]$p.ProcessName }
+    $out = @(); $seen = @{}
+    $tcp = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | ForEach-Object { @{ p = 'tcp'; e = $_ } })
+    $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | ForEach-Object { @{ p = 'udp'; e = $_ } })
+    foreach ($x in ($tcp + $udp)) {
+        $addr = [string]$x.e.LocalAddress; $port = [int]$x.e.LocalPort
+        $proto = $x.p; if ($addr.Contains(':')) { $proto += '6' }
+        $key = "$proto|$addr|$port"
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        $out += @{ proto = $proto; address = $addr; port = $port; process = [string]$names[[int]$x.e.OwningProcess]
+                   loopback = ($addr -like '127.*' -or $addr -eq '::1') }
+        if ($out.Count -ge 500) { break }
+    }
+    return $out
 }
 
 function Get-Accounts {
@@ -218,6 +244,10 @@ function Get-WindowsFacts($os, $cs) {
         $f.defender = @{ enabled = [bool]$d.AntivirusEnabled; realtime = [bool]$d.RealTimeProtectionEnabled
                          signature_age_days = [int]$d.AntivirusSignatureAge; signature_version = [string]$d.AntivirusSignatureVersion }
     } catch { $f.defender = $null }
+    try { $f.smb1 = [bool](Get-SmbServerConfiguration -ErrorAction Stop).EnableSMB1Protocol } catch { $f.smb1 = $null }
+    $sys = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue
+    $f.uac = $null; if ($sys -and $null -ne $sys.EnableLUA) { $f.uac = ([int]$sys.EnableLUA -eq 1) }
+    try { $f.secure_boot = [bool](Confirm-SecureBootUEFI -ErrorAction Stop) } catch { $f.secure_boot = $null }   # BIOS/kein UEFI
     $f.laps = [bool](Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\LAPS' -ErrorAction SilentlyContinue)
     try {
         $hf = Get-HotFix -ErrorAction Stop | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
@@ -482,6 +512,153 @@ function Invoke-Verify($Params) {
 }
 
 # --------------------------------------------------------------------------
+# Diagnose (nur lesend, fest vorgegebene Befehle) und Härtung (Fix-Knöpfe des Grundschutzes)
+# --------------------------------------------------------------------------
+
+function Format-Block([string]$Title, $Value) {
+    $text = ($Value | Out-String -Width 200).Trim()
+    if (-not $text) { $text = '(keine Einträge)' }
+    return "== $Title`n$text`n"
+}
+
+function Get-RecentEvents([string]$Log, [int]$Hours = 24, [int]$Max = 40, [int[]]$Levels = @(1, 2, 3), [string]$Provider = '') {
+    $f = @{ LogName = $Log; StartTime = (Get-Date).AddHours(-$Hours) }
+    if ($Levels.Count) { $f.Level = $Levels }
+    if ($Provider) { $f.ProviderName = $Provider }
+    try {
+        return @(Get-WinEvent -FilterHashtable $f -MaxEvents $Max -ErrorAction Stop |
+                 Select-Object TimeCreated, LevelDisplayName, ProviderName, Id,
+                     @{ n = 'Message'; e = { ([string]$_.Message -split "`r?`n")[0] } } | Format-Table -AutoSize -Wrap)
+    } catch { return '(keine Einträge)' }
+}
+
+function Invoke-Diagnose($Params) {
+    $topic = [string]$Params.topic
+    if (-not $script:Conf) { $script:Conf = Read-Config }      # Job läuft in eigenem Prozess
+    $out = @()
+    switch ($topic) {
+        'errors' {
+            $out += Format-Block 'System: Fehler/Warnungen (24 h)' (Get-RecentEvents 'System')
+            $out += Format-Block 'Anwendung: Fehler (24 h)' (Get-RecentEvents 'Application' 24 40 @(1, 2))
+        }
+        'updates' {
+            $out += Format-Block 'Dienst Windows Update' (Get-Service wuauserv | Format-List Name, Status, StartType)
+            $out += Format-Block 'Automatische Updates' (Get-AutoUpdate | Format-List)
+            $out += Format-Block 'Ausstehend (Cache)' (@(Get-CachedUpdates) | ForEach-Object { "$($_.new_version) $($_.name)" })
+            $out += Format-Block 'Zuletzt installiert' (Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending |
+                Select-Object -First 15 HotFixID, Description, InstalledOn | Format-Table -AutoSize)
+            $out += Format-Block 'Windows-Update-Ereignisse (7 Tage)' (Get-RecentEvents 'Microsoft-Windows-WindowsUpdateClient/Operational' 168 40 @())
+        }
+        'network' {
+            $out += Format-Block 'IP-Konfiguration' (Get-NetIPConfiguration -Detailed -ErrorAction SilentlyContinue)
+            $out += Format-Block 'Routen' (Get-NetRoute -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -in @('0.0.0.0/0', '::/0') } |
+                Format-Table DestinationPrefix, NextHop, InterfaceAlias, RouteMetric -AutoSize)
+            $u = [Uri]$script:Conf.server_url
+            $port = $u.Port; if ($port -lt 1) { $port = 443 }
+            $out += Format-Block "Verbindung zum Server $($u.Host):$port" (Test-NetConnection -ComputerName $u.Host -Port $port -WarningAction SilentlyContinue |
+                Format-List ComputerName, RemoteAddress, RemotePort, TcpTestSucceeded, PingSucceeded)
+        }
+        'dns' {
+            $out += Format-Block 'DNS-Server' (Get-DnsClientServerAddress -ErrorAction SilentlyContinue | Format-Table InterfaceAlias, AddressFamily, ServerAddresses -AutoSize)
+            $out += Format-Block 'Suchdomänen' ((Get-DnsClientGlobalSetting).SuffixSearchList)
+            $h = ([Uri]$script:Conf.server_url).Host
+            try { $r = Resolve-DnsName $h -ErrorAction Stop | Format-Table Name, Type, IPAddress -AutoSize } catch { $r = $_.Exception.Message }
+            $out += Format-Block "Auflösung $h" $r
+        }
+        'firewall' {
+            $out += Format-Block 'Profile' (Get-NetFirewallProfile | Format-Table Name, Enabled, DefaultInboundAction, DefaultOutboundAction -AutoSize)
+            $rules = @(Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow -ErrorAction SilentlyContinue)
+            $out += Format-Block "Aktive Erlauben-Regeln eingehend ($($rules.Count), die ersten 60)" ($rules | Select-Object -First 60 |
+                Format-Table DisplayName, Profile -AutoSize)
+        }
+        'ntp' {
+            $out += Format-Block 'w32tm /query /status' (w32tm.exe /query /status 2>&1)
+            $out += Format-Block 'w32tm /query /source' (w32tm.exe /query /source 2>&1)
+            $out += Format-Block 'Dienst W32Time' (Get-Service W32Time | Format-List Name, Status, StartType)
+        }
+        'agent' {
+            $out += Format-Block 'Geplante Aufgabe' (Get-ScheduledTask -TaskName syschecker-agent -ErrorAction SilentlyContinue |
+                Get-ScheduledTaskInfo | Format-List LastRunTime, LastTaskResult, NextRunTime)
+            $out += Format-Block "Agent $AgentVersion – Log (letzte 60 Zeilen)" (Get-Content $LogFile -Tail 60 -ErrorAction SilentlyContinue)
+        }
+        'disk' {
+            $out += Format-Block 'Volumes' (Get-Volume -ErrorAction SilentlyContinue | Where-Object DriveLetter |
+                Format-Table DriveLetter, FileSystemLabel, FileSystem, HealthStatus, SizeRemaining, Size -AutoSize)
+            $out += Format-Block 'Datenträger' (Get-PhysicalDisk -ErrorAction SilentlyContinue | Format-Table FriendlyName, MediaType, HealthStatus, OperationalStatus, Size -AutoSize)
+            $out += Format-Block 'Datenträger-Ereignisse (7 Tage)' (Get-RecentEvents 'System' 168 30 @(1, 2, 3) 'disk')
+        }
+        'unit' {
+            $n = [string]$Params.unit
+            $svc = Get-CimInstance Win32_Service -Filter "Name='$($n -replace "'", '')'" -ErrorAction SilentlyContinue
+            if (-not $svc) { return @{ ok = $false; output = "Dienst $n nicht gefunden" } }
+            $out += Format-Block "Dienst $n" ($svc | Format-List Name, DisplayName, State, StartMode, ExitCode, PathName, StartName)
+            $evts = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = (Get-Date).AddDays(-7) } -MaxEvents 300 -ErrorAction SilentlyContinue |
+                Where-Object { [string]$_.Message -like "*$($svc.DisplayName)*" } | Select-Object -First 30 TimeCreated, Id,
+                    @{ n = 'Message'; e = { ([string]$_.Message -split "`r?`n")[0] } })
+            $out += Format-Block 'Dienststeuerung (7 Tage)' ($evts | Format-Table -AutoSize -Wrap)
+        }
+        'defender' {
+            try {
+                $out += Format-Block 'Status' (Get-MpComputerStatus -ErrorAction Stop | Format-List AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled,
+                    AntivirusSignatureVersion, AntivirusSignatureLastUpdated, QuickScanEndTime, FullScanEndTime, IsTamperProtected)
+                $out += Format-Block 'Erkennungen (letzte 10)' (Get-MpThreatDetection -ErrorAction SilentlyContinue | Sort-Object InitialDetectionTime -Descending |
+                    Select-Object -First 10 InitialDetectionTime, ThreatID, ActionSuccess, Resources | Format-List)
+            } catch { $out += "Defender nicht abfragbar: $($_.Exception.Message)" }
+        }
+        'rdp' {
+            $ts = Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -ErrorAction SilentlyContinue
+            $tcp = Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -ErrorAction SilentlyContinue
+            $out += Format-Block 'Einstellungen' ("Remotedesktop: $(if ($ts.fDenyTSConnections -eq 0) { 'an' } else { 'aus' })`nNLA: $(if ($tcp.UserAuthentication -eq 1) { 'an' } else { 'aus' })`nPort: $($tcp.PortNumber)")
+            $out += Format-Block 'Dienst TermService' (Get-Service TermService | Format-List Name, Status, StartType)
+            $out += Format-Block 'Firewall-Regeln Remotedesktop' (Get-NetFirewallRule -Group '@FirewallAPI.dll,-28752' -ErrorAction SilentlyContinue |
+                Format-Table DisplayName, Enabled, Profile -AutoSize)
+        }
+        default { return @{ ok = $false; output = "Diagnose-Thema $topic gibt es für Windows nicht" } }
+    }
+    $text = $out -join "`n"
+    if ($text.Length -gt 60000) { $text = $text.Substring(0, 60000) + "`n… gekürzt" }
+    return @{ ok = $true; output = $text }
+}
+
+function Invoke-Harden($Params) {
+    # Einzelne, fest vorgegebene Härtungen (Fix-Knöpfe im Grundschutz)
+    switch ([string]$Params.action) {
+        'firewall_on' {
+            Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True
+            $ts = Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -ErrorAction SilentlyContinue
+            if ($ts -and $ts.fDenyTSConnections -eq 0) {
+                # Remotedesktop ist an: Regelgruppe (sprachunabhängig) freigeben, damit RDP erreichbar bleibt
+                Enable-NetFirewallRule -Group '@FirewallAPI.dll,-28752' -ErrorAction SilentlyContinue
+            }
+            return @{ ok = $true; output = 'Windows-Firewall für Domäne, Privat und Öffentlich eingeschaltet (vorhandene Regeln bleiben).' }
+        }
+        'smb1_off' {
+            Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force -Confirm:$false
+            return @{ ok = $true; output = 'SMBv1-Server abgeschaltet.' }
+        }
+        'rdp_nla_on' {
+            Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1 -Type DWord
+            return @{ ok = $true; output = 'Remotedesktop nur noch mit Netzwerkebenen-Authentifizierung (NLA).' }
+        }
+        'guest_off' {
+            $g = @(Get-LocalUser | Where-Object { ([string]$_.SID).EndsWith('-501') })
+            foreach ($u in $g) { Disable-LocalUser -SID $u.SID }
+            return @{ ok = $true; output = "Gastkonto deaktiviert ($(($g | ForEach-Object { $_.Name }) -join ', '))." }
+        }
+        'uac_on' {
+            Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -Value 1 -Type DWord
+            return @{ ok = $true; output = 'Benutzerkontensteuerung (UAC) eingeschaltet – wirksam nach dem nächsten Neustart.' }
+        }
+        'defender_on' {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            try { Update-MpSignature -ErrorAction Stop; $sig = 'Signaturen aktualisiert.' } catch { $sig = "Signaturen nicht aktualisiert: $($_.Exception.Message)" }
+            return @{ ok = $true; output = "Defender-Echtzeitschutz eingeschaltet. $sig" }
+        }
+        default { return @{ ok = $false; output = "Unbekannte Härtung $($Params.action)" } }
+    }
+}
+
+# --------------------------------------------------------------------------
 # Jobs (jeder in eigenem Prozess)
 # --------------------------------------------------------------------------
 
@@ -567,6 +744,8 @@ function Invoke-JobFile([string]$File) {
             'agent_update' { $res = Invoke-SelfUpdate $job.params }
             'verify' { $res = Invoke-Verify $job.params }
             'autoupdate_set' { $res = Set-AutoUpdate ([bool]$job.params.enabled) }
+            'diagnose' { $res = Invoke-Diagnose $job.params }
+            'win_harden' { $res = Invoke-Harden $job.params }
             default { $res = @{ ok = $false; output = "Job-Typ $($job.type) gibt es für Windows nicht" } }
         }
     } catch { $res = @{ ok = $false; output = $_.Exception.Message } }

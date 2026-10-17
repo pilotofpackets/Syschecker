@@ -398,11 +398,12 @@ def eol_rows(db: Database) -> list[dict]:
     """Betriebssysteme der Flotte mit Supportende und Quelle."""
     rows: dict = {}
     for h in db.query("SELECT os_id, os_version, os_pretty FROM hosts WHERE os_id IS NOT NULL AND os_id != ''"):
-        k = eol.key_for(h["os_id"], h["os_version"])
-        rows.setdefault(k, {"name": h["os_pretty"] or k, "hosts": 0, "os_id": h["os_id"], "ver": h["os_version"]})
+        k = eol.key_for(h["os_id"], h["os_version"], h["os_pretty"] or "")
+        rows.setdefault(k, {"name": h["os_pretty"] or k, "hosts": 0, "os_id": h["os_id"], "ver": h["os_version"],
+                            "pretty": h["os_pretty"] or "", "key": k})
         rows[k]["hosts"] += 1
     for r in rows.values():
-        found = eol.eol_for(db, r["os_id"], r["ver"])
+        found = eol.eol_for(db, r["os_id"], r["ver"], r["pretty"])
         r["eol"], r["source"] = found if found else (None, None)
         if r["eol"]:
             r["left"] = eol.days_left(r["eol"])
@@ -415,7 +416,7 @@ def parse_eol_overrides(text: str) -> dict:
     for line in str(text or "").splitlines():
         if not line.strip():
             continue
-        m = re.match(r"^\s*([a-z0-9._-]+)\s+([0-9.]+)\s*=\s*(\d{4}-\d{2}-\d{2})\s*$", line.strip().lower())
+        m = re.match(r"^\s*([a-z0-9._-]+)\s+([0-9a-z.]+)\s*=\s*(\d{4}-\d{2}-\d{2})\s*$", line.strip().lower())
         if not m:
             raise ValueError(f"Zeile nicht verstanden: {line.strip()[:60]} (Format: ubuntu 20.04 = 2030-04-30)")
         overrides[eol.key_for(m.group(1), m.group(2))] = m.group(3)
@@ -428,7 +429,7 @@ def parse_eol_overrides(text: str) -> dict:
 
 def set_baseline_disabled(db: Database, actor: str, enabled: set[str]) -> list[str]:
     """Nur die Prüfungen in `enabled` bleiben an; alle Hosts werden neu bewertet. Liefert die abgeschalteten."""
-    off = sorted(c for c in baseline.CHECKS if c not in enabled)
+    off = sorted(c for c in baseline.ALL_CHECKS if c not in enabled)
     db.set_setting("baseline_disabled", json.dumps(off))
     for h in db.query("SELECT id FROM hosts WHERE last_report IS NOT NULL"):
         host = db.get_host(h["id"])

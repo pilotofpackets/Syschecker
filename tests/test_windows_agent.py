@@ -100,7 +100,7 @@ def test_windows_job_rules(app, client, web, api):
     linux = enroll(client, "web01")
     r = api.post(f"/api/v1/hosts/{linux['host_id']}/jobs", json={"type": "win_install",
                                                                 "params": {"programs": ["choco:7zip"]}})
-    assert r.status_code == 400 and "nur auf Windows-Hosts" in r.json()["detail"]
+    assert r.status_code == 400 and "nur für Windows-Hosts" in r.json()["detail"]
 
 
 def test_managed_windows_plan_installs_agent_and_links(app, web, client, pve):  # noqa: F811

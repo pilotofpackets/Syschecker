@@ -7,7 +7,7 @@
   {% if can('operator') %}<form class="inline" method="post" action="/vulns/sync"><button type="submit" {{ 'disabled' if running }}>{{ 'Abgleich läuft …' if running else 'Jetzt abgleichen' }}</button></form>{% endif %}
 </div>
 <p class="muted">Installierte Pakete im Vergleich mit den Sicherheitsmeldungen der Distributionen (Ubuntu USN, Debian DSA/DLA, Rocky RLSA,
-Alma ALSA, SUSE/openSUSE) aus <a href="https://osv.dev" target="_blank" rel="noopener">OSV</a>. Treffer = installierte Version ist älter als die korrigierte.
+Alma ALSA, SUSE/openSUSE) aus <a href="https://osv.dev" target="_blank" rel="noopener">OSV</a>. Treffer = installierte Version ist älter als die korrigierte. <strong>Windows:</strong> jede fehlende Sicherheitsaktualisierung (KB) ist eine Lücke – mit CVEs und Schweregrad von Windows Update.
 Täglicher Abgleich; {{ known }} Meldungen geladen.</p>
 
 <div class="panel">

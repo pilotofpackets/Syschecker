@@ -177,7 +177,7 @@ def host_level_issues(db: Database, host_id: str, cfg: dict, at: float | None = 
     if cfg.get("eol_days"):
         from . import eol
         h = db.one("SELECT os_id, os_version, os_pretty FROM hosts WHERE id = ?", (host_id,))
-        found = eol.eol_for(db, h["os_id"], h["os_version"]) if h and h["os_id"] else None
+        found = eol.eol_for(db, h["os_id"], h["os_version"], h["os_pretty"] or "") if h and h["os_id"] else None
         if found:
             left = eol.days_left(found[0])
             name = h["os_pretty"] or f"{h['os_id']} {h['os_version']}"

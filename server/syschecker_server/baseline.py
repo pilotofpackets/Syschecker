@@ -1,7 +1,9 @@
 """Sicherheits-Grundcheck pro Host mit Punktzahl (0–100).
 
 Bewertet werden nur Dinge, die syschecker ohnehin kennt (Agent-Bericht, Zustand, Lücken) – nichts wird am Host
-verändert. Jede Prüfung hat ein Gewicht; „teilweise“ zählt halb, „unbekannt“ (z. B. kein SSH installiert) fällt aus
+verändert. Linux und Windows haben je eigene Prüfungen (Windows: Firewall, Defender, SMBv1, RDP/NLA, UAC, Gast- und
+Administrator-Konto, BitLocker, Secure Boot …); gleiche Sachverhalte (Updates, Support-Ende, Lücken) teilen sich die
+Kennung. Jede Prüfung hat ein Gewicht; „teilweise“ zählt halb, „unbekannt“ (z. B. kein SSH installiert) fällt aus
 der Wertung. Prüfungen lassen sich global abschalten (Verwaltung → Grenzwerte) oder pro Host mit Begründung als
 Ausnahme markieren. Kippt eine Prüfung auf „nicht erfüllt“, gibt es eine Meldung („Grundschutz verletzt“).
 """
@@ -169,6 +171,152 @@ CHECKS = {
 }
 
 
+# --------------------------------------------------------------------------
+# Windows (Daten vom Windows-Agent; Prüfungen mit „win_“ gibt es nur dort)
+# --------------------------------------------------------------------------
+
+def _win(ctx) -> dict:
+    return ctx["facts"].get("windows") or {}
+
+
+def w_firewall(ctx):
+    fw = ((ctx["facts"].get("net") or {}).get("firewall")) or {}
+    profiles = fw.get("profiles") or {}
+    if not profiles:
+        return NA, "Firewall-Status unbekannt"
+    off = sorted(p for p, on in profiles.items() if not on)
+    if len(off) == len(profiles):
+        return FAIL, "Windows-Firewall in allen Profilen aus"
+    if off:
+        return PARTIAL, "Windows-Firewall aus im Profil " + ", ".join(off)
+    if fw.get("default_incoming") == "allow":
+        return PARTIAL, "Windows-Firewall an, aber eingehend standardmäßig erlaubt"
+    return PASS, "Windows-Firewall in allen Profilen an"
+
+
+def w_defender(ctx):
+    d = _win(ctx).get("defender")
+    if not d:
+        return NA, "Defender nicht abfragbar (anderer Virenschutz?)"
+    if not d.get("enabled"):
+        return FAIL, "Defender-Virenschutz aus"
+    if not d.get("realtime"):
+        return FAIL, "Echtzeitschutz aus"
+    age = d.get("signature_age_days")
+    if isinstance(age, int) and age > 3:
+        return PARTIAL, f"Signaturen {age} Tage alt"
+    return PASS, "Virenschutz und Echtzeitschutz an, Signaturen aktuell"
+
+
+def w_smb1(ctx):
+    v = _win(ctx).get("smb1")
+    if v is None:
+        return NA, "unbekannt (Agent zu alt?)"
+    return (FAIL, "SMBv1-Server ist eingeschaltet") if v else (PASS, "SMBv1 aus")
+
+
+def w_rdp_nla(ctx):
+    w = _win(ctx)
+    if "rdp" not in w:
+        return NA, "unbekannt"
+    if not w.get("rdp"):
+        return PASS, "Remotedesktop aus"
+    return (PASS, "Remotedesktop nur mit NLA") if w.get("rdp_nla") else \
+        (FAIL, "Remotedesktop ohne Netzwerkebenen-Authentifizierung (NLA)")
+
+
+def w_uac(ctx):
+    v = _win(ctx).get("uac")
+    if v is None:
+        return NA, "unbekannt (Agent zu alt?)"
+    return (PASS, "UAC an") if v else (FAIL, "Benutzerkontensteuerung (UAC) aus")
+
+
+def w_guest(ctx):
+    if not ctx["users"]:
+        return NA, "keine Kontoliste"
+    on = [u["name"] for u in ctx["users"] if u["uid"] == 501 and u["login"]]
+    return (FAIL, "Gastkonto aktiv: " + ", ".join(on)) if on else (PASS, "Gastkonto deaktiviert")
+
+
+def w_admin(ctx):
+    if not ctx["users"]:
+        return NA, "keine Kontoliste"
+    on = [u["name"] for u in ctx["users"] if u["uid"] == 500 and u["login"]]
+    if not on:
+        return PASS, "eingebautes Administrator-Konto deaktiviert"
+    if _win(ctx).get("laps"):
+        return PASS, f"{on[0]} aktiv, Passwort von LAPS verwaltet"
+    return PARTIAL, f"{on[0]} aktiv ohne LAPS – gleiches Passwort auf mehreren Maschinen?"
+
+
+def w_bitlocker(ctx):
+    vols = _win(ctx).get("bitlocker")
+    if not vols:
+        return NA, "BitLocker nicht verfügbar"
+    sysvol = next((v for v in vols if str(v.get("mount", "")).upper().startswith("C:")), None)
+    if sysvol and str(sysvol.get("status")) in ("On", "1"):
+        return PASS, "Systemlaufwerk verschlüsselt"
+    return PARTIAL, "Systemlaufwerk nicht mit BitLocker geschützt"
+
+
+def w_secure_boot(ctx):
+    v = _win(ctx).get("secure_boot")
+    if v is None:
+        return NA, "kein UEFI oder unbekannt"
+    return (PASS, "Secure Boot an") if v else (PARTIAL, "Secure Boot aus")
+
+
+def w_autoupdate(ctx):
+    v = ctx["host"].get("autoupdate_enabled")
+    if v is None:
+        return NA, "unbekannt"
+    if v:
+        return PASS, "Windows installiert Updates selbst"
+    if ctx.get("update_plan"):
+        return PASS, "nach syschecker-Zeitplan (Updates installieren)"
+    return FAIL, "automatische Updates aus und kein Zeitplan „Updates installieren“ für diesen Host"
+
+
+# id: (Titel, Gewicht, Prüfung) – Linux und Windows getrennt, gemeinsame Kennungen für dieselbe Sache
+LINUX_IDS = list(CHECKS)
+WINDOWS_CHECKS = {
+    "firewall": ("Firewall aktiv", 3, w_firewall),
+    "win_defender": ("Windows: Virenschutz mit Echtzeitschutz", 3, w_defender),
+    "win_smb1": ("Windows: SMBv1 aus", 3, w_smb1),
+    "win_rdp_nla": ("Windows: Remotedesktop nur mit NLA", 2, w_rdp_nla),
+    "win_uac": ("Windows: Benutzerkontensteuerung an", 2, w_uac),
+    "win_guest": ("Windows: Gastkonto deaktiviert", 2, w_guest),
+    "win_admin": ("Windows: eingebauter Administrator aus oder LAPS", 1, w_admin),
+    "autoupdate": ("Automatische Sicherheitsupdates", 2, w_autoupdate),
+    "patches": CHECKS["patches"], "reboot": CHECKS["reboot"], "eol": CHECKS["eol"], "vulns": CHECKS["vulns"],
+    "insecure_services": CHECKS["insecure_services"],
+    "win_bitlocker": ("Windows: Systemlaufwerk verschlüsselt (BitLocker)", 1, w_bitlocker),
+    "win_secureboot": ("Windows: Secure Boot", 1, w_secure_boot),
+}
+# alle Kennungen (für Abschalten, Ausnahmen, Übersicht)
+ALL_CHECKS = {**CHECKS, **{k: v for k, v in WINDOWS_CHECKS.items() if k not in CHECKS}}
+
+
+def checks_for(host: dict) -> dict:
+    return WINDOWS_CHECKS if (host.get("os_id") or "") == "windows" else CHECKS
+
+
+def _update_plan(db: Database, host: dict) -> bool:
+    """Gibt es einen aktiven Zeitplan „Updates installieren“, der diesen Host erfasst?"""
+    from .api import select_hosts
+    for s in db.query("SELECT target, profile, group_name FROM schedules WHERE enabled = 1 AND job_type = 'upgrade'"):
+        if s["target"] in ("all", "updates", "security"):
+            return True
+        try:
+            if any(h["id"] == host["id"] for h in select_hosts(db, s["target"], (s["group_name"] if s["target"] == "group"
+                                                                                  else s["profile"]) or None)):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def disabled(db: Database) -> set[str]:
     try:
         return set(json.loads(db.get_setting("baseline_disabled") or "[]"))
@@ -188,12 +336,13 @@ def _context(db: Database, host: dict) -> dict:
     hid = host["id"]
     return {
         "host": host, "facts": host.get("facts") or {},
-        "users": db.query("SELECT name, uid, password FROM host_users WHERE host_id = ?", (hid,)),
+        "users": db.query("SELECT name, uid, password, login FROM host_users WHERE host_id = ?", (hid,)),
         "ports": db.query("SELECT proto, address, port, loopback FROM listening_ports WHERE host_id = ?", (hid,)),
         "health": _worst(db.query("SELECT kind, severity FROM host_health WHERE host_id = ?", (hid,))),
         "sudoers": {r["path"]: r["content"] for r in db.query(
             "SELECT path, content FROM host_files WHERE host_id = ? AND (path = '/etc/sudoers' OR path LIKE "
             "'/etc/sudoers.d/%') AND content IS NOT NULL", (hid,))},
+        "update_plan": _update_plan(db, host) if (host.get("os_id") or "") == "windows" else False,
     }
 
 
@@ -204,7 +353,7 @@ def evaluate(db: Database, host: dict) -> dict:
     exceptions = {r["check_id"]: r for r in db.query("SELECT * FROM baseline_exceptions WHERE host_id = ?",
                                                      (host["id"],))}
     checks, earned, possible = [], 0.0, 0
-    for cid, (title, weight, func) in CHECKS.items():
+    for cid, (title, weight, func) in checks_for(host).items():
         if cid in off:
             continue
         status, detail = func(ctx)
@@ -254,6 +403,6 @@ def fleet(db: Database, host_ids: set | None = None) -> list[dict]:
     for r in rows:
         if host_ids is not None and r["id"] not in host_ids:
             continue
-        r["fails"] = [CHECKS[c][0] for c in fails.get(r["id"], []) if c in CHECKS and c not in off]
+        r["fails"] = [ALL_CHECKS[c][0] for c in fails.get(r["id"], []) if c in ALL_CHECKS and c not in off]
         out.append(r)
     return out
