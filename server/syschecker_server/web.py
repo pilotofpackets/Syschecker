@@ -1377,7 +1377,8 @@ def notify_settings(request: Request, user: str = Depends(web_role("admin")), db
     cfg = notify.load_config(db)
     from .teams import ROUTE_MODES
     return render(request, "settings.html", channel_events=notify.channel_events, cfg=cfg, events=notify.EVENTS,
-                  route_modes=ROUTE_MODES,
+                  route_modes=ROUTE_MODES, CHANNELS=notify.CHANNELS, CHANNEL_FIELDS=notify.CHANNEL_FIELDS,
+                  missing=notify.missing, active=notify.active,
                   log=db.query("SELECT * FROM notifications ORDER BY id DESC LIMIT 100"))
 
 
@@ -1399,6 +1400,12 @@ async def notify_settings_save(request: Request, user: str = Depends(web_role("a
                              for k in notify.EVENTS}},
         "route_mode": form.get("route_mode"),
     }
+    for ch, fields in notify.CHANNEL_FIELDS.items():
+        data[ch] = {"enabled": form.get(f"{ch}_enabled") == "1",
+                    "events": {k: form.get(f"ev_{ch}_{k}") == "1" for k in notify.EVENTS}}
+        for key, *_ in fields:
+            data[ch][key] = str(form.get(f"{ch}_{key}") or "")
+            data[ch][key + "_clear"] = form.get(f"{ch}_{key}_clear") == "1"
     try:
         adminops.save_notify(db, user, data, base_url(request))
     except ValueError as e:

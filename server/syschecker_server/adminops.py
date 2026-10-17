@@ -195,8 +195,49 @@ def notify_masked(cfg: dict) -> dict:
     slack = {k: v for k, v in cfg["slack"].items() if k not in ("webhook_url", "events")}
     slack["webhook_url_set"] = bool(cfg["slack"].get("webhook_url"))
     slack["events"] = notify.channel_events(cfg, "slack")
-    return {"email": email, "slack": slack, "route_mode": cfg.get("route_mode") or "both",
-            "public_url": cfg.get("public_url") or ""}
+    out = {"email": email, "slack": slack, "route_mode": cfg.get("route_mode") or "both",
+           "public_url": cfg.get("public_url") or ""}
+    for ch, fields in notify.CHANNEL_FIELDS.items():
+        conf = cfg.get(ch) or {}
+        item = {"enabled": bool(conf.get("enabled")), "configured": not notify.missing(cfg, ch),
+                "active": notify.active(cfg, ch), "events": notify.channel_events(cfg, ch)}
+        for key, _, secret, _, _ in fields:
+            if secret:
+                item[key + "_set"] = bool(conf.get(key))
+            else:
+                item[key] = conf.get(key) or ""
+        out[ch] = item
+    return out
+
+
+def _clean_extra(cfg: dict, ch: str, d: dict) -> None:
+    """Einen weiteren Kanal aus Formular/API übernehmen. Geheimnisse: leer = unverändert, <feld>_clear löscht."""
+    conf = cfg[ch]
+    for key, label, secret, _, _ in notify.CHANNEL_FIELDS[ch]:
+        value = str(d.get(key) or "").strip()
+        if secret:
+            if value:
+                conf[key] = value
+            if d.get(key + "_clear"):
+                conf[key] = ""
+        else:
+            conf[key] = value
+        if key in ("webhook_url", "homeserver", "api_url", "server", "url") and conf[key] and \
+                not conf[key].startswith(("https://", "http://")):
+            raise ValueError(f"{notify.CHANNELS[ch]}: {label} muss mit https:// (oder http:// im eigenen Netz) beginnen")
+    if ch == "teams" and conf["webhook_url"] and not conf["webhook_url"].startswith("https://"):
+        raise ValueError("Microsoft Teams: Webhook-URL muss mit https:// beginnen")
+    if ch == "matrix" and conf["room_id"] and not conf["room_id"].startswith("!"):
+        raise ValueError("Matrix: Raum-ID beginnt mit ! (Raumeinstellungen → Erweitert)")
+    if ch == "ntfy" and conf["topic"] and not all(c.isalnum() or c in "-_" for c in conf["topic"]):
+        raise ValueError("ntfy: Thema nur aus Buchstaben, Ziffern, - und _")
+    conf["enabled"] = bool(d.get("enabled"))
+    if conf["enabled"] and notify.missing(cfg, ch):
+        raise ValueError(f"{notify.CHANNELS[ch]} lässt sich erst einschalten, wenn eingetragen ist: "
+                         + ", ".join(notify.missing(cfg, ch)))
+    events = d.get("events")
+    conf["events"] = {k: bool((events if isinstance(events, dict) else notify.channel_events(cfg, ch)).get(k))
+                      for k in notify.EVENTS}
 
 
 def save_notify(db: Database, actor: str, data: dict, public_url: str) -> dict:
@@ -234,12 +275,15 @@ def save_notify(db: Database, actor: str, data: dict, public_url: str) -> dict:
     email_events, slack_events = e.get("events") or {}, s.get("events") or {}
     email["events"] = {k: bool(email_events.get(k)) for k in notify.EVENTS}
     slack["events"] = {k: bool(slack_events.get(k)) for k in notify.EVENTS}
+    for ch in notify.EXTRA_CHANNELS:
+        if isinstance(data.get(ch), dict):
+            _clean_extra(cfg, ch, data[ch])
     cfg["events"] = {k: email["events"][k] or slack["events"][k] for k in notify.EVENTS}
     cfg["public_url"] = public_url
     cfg["route_mode"] = data.get("route_mode") if data.get("route_mode") in ROUTE_MODES else "both"
     notify.save_config(db, cfg)
-    db.audit(actor, "settings.notify", f"E-Mail {'an' if email['enabled'] else 'aus'}, "
-                                       f"Slack {'an' if slack['enabled'] else 'aus'}")
+    db.audit(actor, "settings.notify", "aktiv: " + (", ".join(label for ch, label in notify.CHANNELS.items()
+                                                              if notify.active(cfg, ch)) or "keine Kanäle"))
     return cfg
 
 

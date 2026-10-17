@@ -1,17 +1,23 @@
-"""Benachrichtigungen per E-Mail (SMTP) und Slack (Incoming Webhook).
+"""Benachrichtigungen per E-Mail (SMTP), Slack, Microsoft Teams, Matrix, Telegram, ntfy und Webhook (JSON).
 
 Ereignisse werden in der Tabelle `notifications` gesammelt und von einem Hintergrund-Thread
 gebündelt verschickt (eine Nachricht je Kanal und Durchlauf), mit Wiederholung bei Fehlern.
+Jeder Kanal ist aus, bis er eingerichtet und eingeschaltet ist; jeder hat eine eigene Ereignis-Auswahl.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import logging
 import smtplib
 import threading
+import time
 import urllib.request
 from email.message import EmailMessage
+from urllib.parse import quote
 from typing import Any
 
 from . import tlsctx
@@ -76,10 +82,30 @@ ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
 
+CHANNELS = {"email": "E-Mail", "slack": "Slack", "teams": "Microsoft Teams", "matrix": "Matrix",
+            "telegram": "Telegram", "ntfy": "ntfy", "webhook": "Webhook (JSON)"}
+# weitere Kanäle: (Feld, Bezeichnung, geheim, Pflicht, Beispiel)
+CHANNEL_FIELDS: dict[str, list[tuple[str, str, bool, bool, str]]] = {
+    "teams": [("webhook_url", "Workflow-Webhook-URL", True, True, "https://…logic.azure.com/workflows/…")],
+    "matrix": [("homeserver", "Homeserver", False, True, "https://matrix.example.org"),
+               ("room_id", "Raum-ID", False, True, "!AbCdEf:example.org"),
+               ("access_token", "Access-Token des Bot-Kontos", True, True, "syt_…")],
+    "telegram": [("bot_token", "Bot-Token", True, True, "123456789:AA…"),
+                 ("chat_id", "Chat-ID", False, True, "-1001234567890"),
+                 ("api_url", "API-Adresse", False, False, "https://api.telegram.org")],
+    "ntfy": [("server", "Server", False, True, "https://ntfy.sh"),
+             ("topic", "Thema (Topic)", False, True, "syschecker-a8f3…"),
+             ("token", "Zugriffstoken (optional)", True, False, "tk_…")],
+    "webhook": [("url", "URL", False, True, "https://alarm.example.org/syschecker"),
+                ("secret", "Signatur-Geheimnis (optional)", True, False, "")],
+}
+EXTRA_CHANNELS = tuple(CHANNEL_FIELDS)
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "email": {"enabled": False, "host": "", "port": 587, "security": "starttls", "username": "", "password": "",
               "sender": "", "recipients": [], "to_admins": False},
     "slack": {"enabled": False, "webhook_url": ""},
+    **{ch: {"enabled": False, **{f[0]: "" for f in fields}} for ch, fields in CHANNEL_FIELDS.items()},
     "events": {k: v[1] for k, v in EVENTS.items()},
     "public_url": "",
     "route_mode": "both",          # both | team (siehe teams.py)
@@ -100,9 +126,26 @@ def load_config(db: Database) -> dict:
 
 
 def channel_events(cfg: dict, channel: str) -> dict:
-    """Ereignisse eines Kanals (email/slack). Ohne eigene Auswahl gilt die gemeinsame Liste cfg["events"]."""
+    """Ereignisse eines Kanals. Ohne eigene Auswahl: E-Mail/Slack die gemeinsame Liste cfg["events"], neue Kanäle
+    die Voreinstellung."""
     own = (cfg.get(channel) or {}).get("events")
-    return own if isinstance(own, dict) else cfg["events"]
+    if isinstance(own, dict):
+        return own
+    return cfg["events"] if channel in ("email", "slack") else {k: v[1] for k, v in EVENTS.items()}
+
+
+def missing(cfg: dict, channel: str) -> list[str]:
+    """Pflichtfelder eines weiteren Kanals, die noch fehlen (leer = eingerichtet)."""
+    conf = cfg.get(channel) or {}
+    return [label for key, label, _, required, _ in CHANNEL_FIELDS.get(channel, []) if required and not conf.get(key)]
+
+
+def active(cfg: dict, channel: str) -> bool:
+    """Kanal eingeschaltet und vollständig eingerichtet."""
+    conf = cfg.get(channel) or {}
+    if channel in ("email", "slack"):
+        return bool(conf.get("enabled"))
+    return bool(conf.get("enabled")) and not missing(cfg, channel)
 
 
 def save_config(db: Database, cfg: dict) -> None:
@@ -155,6 +198,81 @@ def send_slack(webhook_url: str, text: str) -> None:
             raise RuntimeError(f"Slack antwortet mit HTTP {resp.status}")
 
 
+def _post(url: str, payload: bytes, headers: dict, method: str = "POST") -> None:
+    if not url.startswith(("https://", "http://")):
+        raise ValueError("Ungültige URL")
+    req = urllib.request.Request(url, data=payload, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=30, context=tlsctx.context()) as resp:
+        if resp.status >= 300:
+            raise RuntimeError(f"HTTP {resp.status}")
+
+
+def _worst(items: list[dict]) -> str:
+    order = ["critical", "warning", "info", "ok"]
+    return min((i.get("severity") or "info" for i in items), key=lambda s: order.index(s) if s in order else 2)
+
+
+def send_teams(conf: dict, subject: str, body: str, items: list[dict]) -> None:
+    """Microsoft Teams über einen Workflow „Post to a channel when a webhook request is received“ (Adaptive Card)."""
+    card = {"type": "AdaptiveCard", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "version": "1.4",
+            "body": [{"type": "TextBlock", "text": subject, "weight": "Bolder", "size": "Medium", "wrap": True},
+                     {"type": "TextBlock", "text": body.replace("\n", "\n\n"), "wrap": True}]}
+    payload = {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive",
+                                                   "contentUrl": None, "content": card}]}
+    _post(conf["webhook_url"], json.dumps(payload).encode(), {"Content-Type": "application/json"})
+
+
+def send_matrix(conf: dict, subject: str, body: str, items: list[dict]) -> None:
+    """Matrix: Nachricht in einen Raum (Client-Server-API, Access-Token eines Bot-Kontos, das im Raum ist)."""
+    txn = f"syschecker-{time.time_ns()}"
+    url = (f"{conf['homeserver'].rstrip('/')}/_matrix/client/v3/rooms/{quote(conf['room_id'], safe='')}"
+           f"/send/m.room.message/{txn}")
+    payload = {"msgtype": "m.text", "body": f"{subject}\n{body}"}
+    _post(url, json.dumps(payload).encode(), {"Content-Type": "application/json",
+                                              "Authorization": f"Bearer {conf['access_token']}"}, method="PUT")
+
+
+def send_telegram(conf: dict, subject: str, body: str, items: list[dict]) -> None:
+    """Telegram: Bot schreibt in einen Chat/eine Gruppe (Bot muss Mitglied sein)."""
+    base = (conf.get("api_url") or "https://api.telegram.org").rstrip("/")
+    text = f"{subject}\n{body}"
+    payload = {"chat_id": conf["chat_id"], "text": text[:4000], "disable_web_page_preview": True}
+    _post(f"{base}/bot{conf['bot_token']}/sendMessage", json.dumps(payload).encode(),
+          {"Content-Type": "application/json"})
+
+
+NTFY_PRIORITY = {"critical": "5", "warning": "4", "info": "3", "ok": "2"}
+NTFY_TAGS = {"critical": "rotating_light", "warning": "warning", "info": "information_source", "ok": "white_check_mark"}
+
+
+def send_ntfy(conf: dict, subject: str, body: str, items: list[dict]) -> None:
+    """ntfy (ntfy.sh oder eigener Server): Push aufs Handy, Priorität nach dem schwersten Ereignis."""
+    sev = _worst(items) if items else "info"
+    # HTTP-Header sind latin-1: Titel mit Umlauten per RFC 2047 (ntfy versteht das)
+    headers = {"Title": "=?UTF-8?B?" + base64.b64encode(subject.encode()).decode() + "?=",
+               "Priority": NTFY_PRIORITY[sev], "Tags": NTFY_TAGS[sev], "Content-Type": "text/plain; charset=utf-8"}
+    if conf.get("token"):
+        headers["Authorization"] = f"Bearer {conf['token']}"
+    _post(f"{conf['server'].rstrip('/')}/{quote(conf['topic'], safe='')}", body.encode("utf-8"), headers)
+
+
+def send_webhook(conf: dict, subject: str, body: str, items: list[dict]) -> None:
+    """Webhook: JSON an eine eigene URL; mit Geheimnis signiert (Header X-Syschecker-Signature: sha256=<HMAC>)."""
+    payload = {"source": "syschecker", "subject": subject, "text": body, "severity": _worst(items) if items else "info",
+               "events": [{k: i.get(k) for k in ("kind", "severity", "title", "body", "host_id", "hostname", "ts")}
+                          for i in items]}
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json; charset=utf-8", "User-Agent": "syschecker"}
+    if conf.get("secret"):
+        headers["X-Syschecker-Signature"] = "sha256=" + hmac.new(conf["secret"].encode(), data,
+                                                                 hashlib.sha256).hexdigest()
+    _post(conf["url"], data, headers)
+
+
+TRANSPORTS = {"teams": send_teams, "matrix": send_matrix, "telegram": send_telegram, "ntfy": send_ntfy,
+              "webhook": send_webhook}
+
+
 # --------------------------------------------------------------------------
 # Notifier
 # --------------------------------------------------------------------------
@@ -169,6 +287,7 @@ class Notifier:
         # austauschbar für Tests
         self.email_transport = send_email
         self.slack_transport = send_slack
+        self.transports = dict(TRANSPORTS)
 
     # -- Ereignisse erfassen -------------------------------------------------
 
@@ -179,13 +298,12 @@ class Notifier:
         except Exception:  # noqa: BLE001
             log.exception("Weiterleitung des Ereignisses")
         cfg = load_config(self.db)
-        if not (cfg["events"].get(kind, False) or channel_events(cfg, "email").get(kind, False)
-                or channel_events(cfg, "slack").get(kind, False)):
+        if not (cfg["events"].get(kind, False) or any(channel_events(cfg, ch).get(kind, False) for ch in CHANNELS)):
             return False
         from .maintenance import active_id
         if host and active_id(self.db, host.get("id")):
             return False                                     # Host im Wartungsmodus
-        if not (cfg["email"]["enabled"] or cfg["slack"]["enabled"]) and \
+        if not any(active(cfg, ch) for ch in CHANNELS) and \
                 not (host and self.db.one("SELECT 1 FROM teams WHERE slack_webhook != '' LIMIT 1")):
             return False
         self.db.execute(
@@ -298,6 +416,9 @@ class Notifier:
                 out.append(("email", "email", None))
             if cfg["slack"]["enabled"] and want_slack:
                 out.append(("slack", "slack", cfg["slack"]["webhook_url"]))
+            for ch in EXTRA_CHANNELS:
+                if active(cfg, ch) and (channel_events(cfg, ch).get(kind, False) if kind else True):
+                    out.append((ch, ch, None))
         return out + team_targets
 
     def deliver_pending(self) -> int:
@@ -328,12 +449,14 @@ class Notifier:
                     if kind == "email":
                         self.email_transport(cfg["email"], dest if dest is not None else self._recipients(cfg),
                                              subject, body)
-                    else:
+                    elif kind == "slack":
                         self.slack_transport(dest, f"*{subject}*\n{body}")
+                    else:
+                        self.transports[kind](cfg[kind], subject, body, todo)
                     for i in todo:
                         done[i["id"]].add(key)
                 except Exception as e:  # noqa: BLE001 - Fehler werden protokolliert und erneut versucht
-                    label = ("E-Mail" if kind == "email" else "Slack") + (" (Team)" if key.startswith("team:") else "")
+                    label = CHANNELS.get(kind, kind) + (" (Team)" if key.startswith("team:") else "")
                     errors.append(f"{label}: {e}")
             error = "; ".join(errors)[:1000]
             sent = 0
@@ -363,6 +486,11 @@ class Notifier:
             self.email_transport(cfg["email"], self._recipients(cfg), subject, body)
         elif channel == "slack":
             self.slack_transport(cfg["slack"]["webhook_url"], f"*{subject}*\n{body}")
+        elif channel in EXTRA_CHANNELS:
+            if missing(cfg, channel):
+                raise ValueError(f"{CHANNELS[channel]} ist nicht eingerichtet (fehlt: {', '.join(missing(cfg, channel))})")
+            self.transports[channel](cfg[channel], subject, body, [{"severity": "info", "kind": "test",
+                                                                   "title": subject, "body": body, "ts": now()}])
         else:
             raise ValueError("Unbekannter Kanal")
 

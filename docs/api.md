@@ -331,7 +331,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | GET | `/api/v1/settings/health` | admin | Health Get |
 | PUT | `/api/v1/settings/health` | admin | Grenzwerte (Teiländerung); danach werden alle Hosts neu bewertet. |
 | GET | `/api/v1/settings/notify` | admin | Notify Get |
-| PUT | `/api/v1/settings/notify` | admin | Teiländerung, z. B. {"email": {"enabled": true, "host": "smtp.firma.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. |
+| PUT | `/api/v1/settings/notify` | admin | Teiländerung, z. B. {"email": {"enabled": true, "host": "smtp.firma.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Weitere Kanäle: teams (webhook_u |
 | POST | `/api/v1/settings/notify/test/{channel}` | admin | Notify Test |
 | GET | `/api/v1/settings/provisioning` | admin | Provisioning Get |
 | PUT | `/api/v1/settings/provisioning` | admin | default_profile, pxe_unknown_action (menu/install), global_enroll_enabled, host_approval. |

@@ -296,21 +296,26 @@ def notify_get(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
     from .teams import ROUTE_MODES
     return {**adminops.notify_masked(notify.load_config(db)), "events_available": {k: v[0] for k, v in
                                                                                    notify.EVENTS.items()},
-            "route_modes": ROUTE_MODES}
+            "channels": notify.CHANNELS, "route_modes": ROUTE_MODES}
 
 
 @router.put("/settings/notify")
 def notify_save(request: Request, body: dict = Body(...), user: str = Depends(ADMIN), db: Database = Depends(get_db)):
     """Teiländerung, z. B. {"email": {"enabled": true, "host": "smtp.firma.lan", "password": "…",
-    "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}."""
+    "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}.
+    Weitere Kanäle: teams (webhook_url), matrix (homeserver, room_id, access_token), telegram (bot_token, chat_id,
+    api_url), ntfy (server, topic, token), webhook (url, secret) – je mit enabled und events. Einschalten geht erst,
+    wenn die Pflichtfelder gesetzt sind; Geheimnisse werden nie zurückgegeben (<feld>_set)."""
     cfg = notify.load_config(db)
     data: dict = {"route_mode": body.get("route_mode", cfg.get("route_mode") or "both")}
-    for channel, secret in (("email", "password"), ("slack", "webhook_url")):
+    channels = [("email", ("password",)), ("slack", ("webhook_url",))] + [
+        (ch, tuple(f[0] for f in fields if f[2])) for ch, fields in notify.CHANNEL_FIELDS.items()]
+    for channel, secrets in channels:
         new = body.get(channel) or {}
         if not isinstance(new, dict) or not isinstance(new.get("events") or {}, dict):
             raise HTTPException(status_code=400, detail=f"{channel}: JSON-Objekt erwartet")
         merged = _merged({k: v for k, v in cfg[channel].items() if k != "events"},
-                         {k: v for k, v in new.items() if k != "events"}, (secret,))
+                         {k: v for k, v in new.items() if k != "events"}, secrets)
         merged["events"] = {**notify.channel_events(cfg, channel), **(new.get("events") or {})}
         data[channel] = merged
     try:
@@ -322,8 +327,8 @@ def notify_save(request: Request, body: dict = Body(...), user: str = Depends(AD
 
 @router.post("/settings/notify/test/{channel}")
 def notify_test(request: Request, channel: str, user: str = Depends(ADMIN), db: Database = Depends(get_db)):
-    if channel not in ("email", "slack"):
-        raise HTTPException(status_code=404, detail="Kanal: email oder slack")
+    if channel not in notify.CHANNELS:
+        raise HTTPException(status_code=404, detail="Kanal: " + ", ".join(notify.CHANNELS))
     try:
         request.app.state.notifier.send_test(channel)
     except Exception as e:  # noqa: BLE001 - Fehler an den Aufrufer

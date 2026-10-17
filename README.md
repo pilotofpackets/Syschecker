@@ -215,7 +215,19 @@ syschecker-server reset-password admin        # Docker: docker compose exec sysc
 
 ## Benachrichtigungen
 
-Unter **Benachrichtigungen** (nur Admins) richtest du SMTP und/oder einen Slack-Incoming-Webhook ein und legst fest, welche Ereignisse gemeldet werden.
+Unter **Benachrichtigungen** (nur Admins) richtest du die Kanäle ein und legst **je Kanal** fest, welche Ereignisse gemeldet werden. Jeder Kanal ist aus, bis er eingerichtet und eingeschaltet ist; „…-Test senden“ prüft ihn sofort.
+
+| Kanal | Einrichten | Was ankommt |
+|---|---|---|
+| E-Mail | SMTP-Server, Absender, Empfänger (optional alle Admins) | gebündelte Mail |
+| Slack | Incoming-Webhook-URL | Nachricht im Kanal |
+| Microsoft Teams | Workflow „Post to a channel when a webhook request is received“ am Kanal, URL eintragen | Adaptive Card im Kanal |
+| Matrix | Homeserver, Raum-ID (`!…:server`), Access-Token eines Bot-Kontos im Raum | Textnachricht im Raum |
+| Telegram | Bot über `@BotFather`, Bot-Token, Chat-ID der Gruppe | Nachricht des Bots |
+| ntfy | Server (ntfy.sh oder eigener), Thema, optional Zugriffstoken | Push aufs Handy, Priorität nach Schwere |
+| Webhook | URL, optional Geheimnis | JSON `{source, subject, text, severity, events[]}`, signiert mit `X-Syschecker-Signature: sha256=<HMAC>` |
+
+Tokens, Passwörter und Webhook-URLs werden nie wieder angezeigt (auch nicht per API, dort `…_set`); leer lassen = unverändert. Per API: `GET`/`PUT /api/v1/settings/notify`, Test: `POST /api/v1/settings/notify/test/{kanal}`.
 
 **Teams & Verantwortliche** (*Hosts → Teams*): Ein Team hat E-Mail-Adressen und optional einen eigenen Slack-Webhook. Zugeordnet wird direkt am Host (Übersicht → *Verantwortlich*, dort auch Ansprechpartner, Standort und Notiz) oder für alle Hosts einer Gruppe (z. B. Gruppe „Reverse-Proxys“ → Team Netzwerk; die direkte Zuordnung gewinnt). Meldungen zu einem Host gehen dann **zusätzlich** an sein Team – oder, umstellbar unter Benachrichtigungen, **nur** an das Team (Hosts ohne Team weiterhin an alle). Fällt ein Ziel aus, wird nur dieses erneut versucht. Team, Ansprechpartner und Standort stehen auch im Host-Export und sind per API setzbar (`PATCH /api/v1/hosts/{id}` mit `team`, `contact`, `location`, `notes`). Ereignisse, die kurz nacheinander auftreten, werden zu einer Nachricht gebündelt (Durchlauf etwa alle 10 s). Fehlgeschlagene Zustellungen werden pro Kanal bis zu insgesamt 5-mal versucht und im Versandprotokoll angezeigt.
 

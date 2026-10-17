@@ -175,6 +175,7 @@ Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, 
 |---|---|---|
 | Mailserver | 587 (STARTTLS) / 465 (SSL) / 25 | E-Mail-Benachrichtigungen |
 | `hooks.slack.com` | 443 | Slack-Benachrichtigungen |
+| Teams-Workflow, `api.telegram.org`, Matrix-Homeserver, ntfy-Server, Webhook-Ziel | wie eingetragen | weitere Benachrichtigungskanäle (nur wenn eingerichtet) |
 | `acme-v02.api.letsencrypt.org` | 443 | **nur** bei Let's Encrypt über Caddy (`SYSCHECKER_TLS_MODE=auto`); mit interner CA entfällt das, siehe [tls.md](tls.md) |
 | DNS | 53 | Namensauflösung |
 | Proxmox-API (jede Umgebung) | 8006 | VMs erstellen, Inventar jede Minute, Aktionen – nur mit Proxmox |
@@ -237,7 +238,7 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 | Persönliche API-Tokens (`sc_…`) | Server-DB nur als **SHA-256-Hash**, einmalig angezeigt | Rolle höchstens die des Benutzers, Ablaufdatum (max. 365 Tage), ungültig bei deaktiviertem Konto, widerrufbar; Audit zeigt den Benutzer |
 | Web-Passwörter | Server-DB, PBKDF2-SHA256 (200 000 Runden) | mind. 10 Zeichen |
 | Passwort-Hash im Profil | Server-DB, ausgeliefert in Autoinstall/Kickstart/Preseed/cloud-init | SHA-512-crypt; besser leer lassen und SSH-Keys verwenden |
-| SMTP-Passwort, Slack-Webhook | Server-DB im Klartext | DB-Datei und Backups schützen |
+| SMTP-Passwort, Slack-/Teams-Webhook, Matrix-Access-Token, Telegram-Bot-Token, ntfy-Token, Webhook-Geheimnis | Server-DB im Klartext, in UI und API nie angezeigt | DB-Datei und Backups schützen; für Matrix/Telegram eigene Bot-Konten nur mit Zugang zum Meldungsraum |
 | Proxmox-API-Token | Server-DB im Klartext, in der UI nie angezeigt | Token mit Privilege Separation und nur den nötigen Rollen (`PVEVMAdmin`, `PVEDatastoreUser`, `PVEAuditor` – letztere nur lesend) anlegen; TLS per Fingerprint-Pinning |
 | LDAP-Dienstkonto, SSO-Client-Secret | Server-DB im Klartext, in der UI nie angezeigt | Dienstkonto nur mit Leserechten; Benutzerpasswörter prüft der Verzeichnisserver (Bind), syschecker speichert sie nie – siehe [anmeldung.md](anmeldung.md) |
 | Splunk-HEC-Token, SIEM-Header | Server-DB im Klartext, in der UI nie angezeigt | Token nur mit Schreibrecht auf den Ziel-Index; Audit-Log zusätzlich extern ablegen (Syslog/SIEM), damit es auch bei kompromittiertem Server erhalten bleibt |
