@@ -825,11 +825,14 @@ JOB_TYPES = {
     "diagnose": "Diagnose-Log abrufen",
     "time_set": "Zeit/NTP-Server einstellen",
     "win_install": "Windows-Programme installieren (winget/Chocolatey)",
+    "mac_harden": "macOS härten (Grundschutz-Fix)",
 }
 
 # Jobs, die der Windows-Agent kennt (andere lehnt er mit Begründung ab)
 WINDOWS_JOB_TYPES = ("refresh", "upgrade", "reboot", "win_install", "agent_update", "verify", "autoupdate_set",
                      "diagnose", "win_harden")
+# Jobs, die der macOS-Agent kennt (nur Clients)
+MAC_JOB_TYPES = ("refresh", "upgrade", "reboot", "agent_update", "verify", "autoupdate_set", "diagnose", "mac_harden")
 
 
 # Jobs, die Pakete verändern – betroffen von der Update-Sperre
@@ -1186,7 +1189,7 @@ class Database:
 
         facts = {k: report.get(k) for k in (
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
-            "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs", "windows")}
+            "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs", "windows", "macos")}
         facts.update(clean_health_facts(report))
         facts["os"] = os_info
         net = report.get("net") if isinstance(report.get("net"), dict) else None

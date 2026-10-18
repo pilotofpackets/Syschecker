@@ -31,7 +31,7 @@ Die **Client-Netze** stehen unten auf der Seite *Clients* (Admins), z. B. `10.20
 | Updates nach Plan | Zeitplan, ggf. mit Snapshot | derselbe Zeitplan – der Job wartet, bis der Client online ist |
 | Agent-Updates | per Knopf, Zeitplan oder Welle | **automatisch** (abschaltbar), sobald eine neue signierte Version da ist |
 
-Die Agents melden sich nach dem Aufwachen aus dem Ruhezustand und nach dem Verbinden mit dem Netz bzw. VPN sofort (Linux-Agent ab 0.10.0, Windows-Agent ab 0.11.0-win).
+Die Agents melden sich nach dem Aufwachen aus dem Ruhezustand und nach dem Verbinden mit dem Netz bzw. VPN sofort (Linux-Agent ab 0.10.0, Windows-Agent ab 0.11.0-win, macOS-Agent).
 
 **Unterwegs:** Der Agent braucht den syschecker-Server. Laptops außerhalb des Büros melden sich, sobald das VPN steht. Ohne VPN sammeln sie nichts an; beim nächsten Kontakt kommt der aktuelle Stand.
 
@@ -88,6 +88,10 @@ Sonst wartet er auf der Übersicht auf eine Freigabe; der Grund steht in der Mel
 Der Server-Schlüssel wird gepinnt – ändert er sich zwischen Abruf und Push, bricht die Verbindung ab. Als **fremd** markierte Geräte sind gesperrt. Jeder Vorgang steht im Audit-Log und mit Ausgabe auf der Seite. Benötigt `ssh` und `ssh-keyscan` (OpenSSH-Client) auf dem syschecker-Server; auf dem Ziel `curl` oder `wget`.
 
 Ohne SSH: `curl -fsSL 'https://<syschecker>/install.sh?token=<Client-Token>' | sudo sh` – solche Linux-Clients stehen meist nicht im AD und warten deshalb auf eine Freigabe.
+
+### macOS
+
+Einzeiler im Terminal oder dasselbe Skript per MDM (Jamf, Intune …): `curl -fsSL https://<syschecker>/macos/install.sh | sudo sh -s -- --token <Client-Token>`. Macs sind immer Clients; automatische Freigabe wie bei Windows (aktiviert im AD + Client-Netz). Alles Weitere: [macos.md](macos.md).
 
 ## Gefundene Geräte (AD, DHCP)
 

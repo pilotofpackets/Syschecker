@@ -72,7 +72,7 @@
   {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
   {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
-  <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }}{% if agent_versions and user %} · Linux-Agent {{ agent_versions[0] }} · Windows-Agent {{ agent_versions[1] }}{% endif %} · <a href="/about">Über</a> · <a href="/api/docs">API</a></p>
+  <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }}{% if agent_versions and user %} · Linux-Agent {{ agent_versions[0] }} · Windows-Agent {{ agent_versions[1] }}{% if agent_versions|length > 2 %} · macOS-Agent {{ agent_versions[2] }}{% endif %}{% endif %} · <a href="/about">Über</a> · <a href="/api/docs">API</a></p>
 </main>
 <script>
 // Sicherheitsabfragen: Text steht als Attribut (wird nie als JavaScript ausgewertet)

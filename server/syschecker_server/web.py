@@ -105,7 +105,8 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     if "agent_versions" not in ctx:           # Fußzeile: aktuelle Versionen auf jeder Seite
         st = request.app.state.settings
         ctx["agent_versions"] = (signing.agent_release(st).get("version") or "–",
-                                 signing.windows_release(st).get("version") or "–")
+                                 signing.windows_release(st).get("version") or "–",
+                                 signing.macos_release(st).get("version") or "–")
     theme = (ctx["user"] or {}).get("theme") if ctx["user"] else request.cookies.get("theme", "")
     ctx.setdefault("theme", theme if theme in THEMES else "")
     if template == "login.html":
@@ -512,7 +513,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     ctx["jobs"] = annotate_jobs(db, db.list_jobs(host_id, 50))
     ctx["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY compose_project, name",
                                  (host_id,))
-    if host.get("os_id") == "windows":                     # eigene, schlankere Seite für Windows-Hosts
+    if host.get("os_id") in ("windows", "macos"):          # eigene, schlankere Seiten für Windows und macOS
         ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
                                     "changes", "jobs") else "overview"
         ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
@@ -533,11 +534,11 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         if ctx["tab"] == "network":
             ctx["ports"] = db.query("SELECT * FROM listening_ports WHERE host_id = ? ORDER BY loopback, port, proto",
                                     (host_id,))
-        from .db import WINDOWS_JOB_TYPES
-        ctx["WIN_JOBS"] = WINDOWS_JOB_TYPES
-        ctx["agent_release"] = signing.windows_release(settings)
+        from .db import MAC_JOB_TYPES, WINDOWS_JOB_TYPES
+        ctx["WIN_JOBS"], ctx["MAC_JOBS"] = WINDOWS_JOB_TYPES, MAC_JOB_TYPES
+        ctx["agent_release"] = signing.release_for(settings, host)
         ctx["agent_state"] = signing.update_state(host, ctx["agent_release"])
-        return render(request, "host_windows.html", **ctx)
+        return render(request, "host_macos.html" if host.get("os_id") == "macos" else "host_windows.html", **ctx)
     if tab == "packages":
         ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
                                    "ORDER BY name", (host_id, f"%{q}%"))

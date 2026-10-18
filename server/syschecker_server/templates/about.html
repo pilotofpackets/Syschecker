@@ -11,6 +11,8 @@
         {% if a.linux_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.linux_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.linux_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
       <dt>Windows-Agent</dt><dd><strong>{{ a.windows_agent.version or '–' }}</strong>
         {% if a.windows_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.windows_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.windows_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
+      <dt>macOS-Agent</dt><dd><strong>{{ a.macos_agent.version or '–' }}</strong> <span class="muted" style="font-size:12px">nur Clients</span>
+        {% if a.macos_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.macos_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.macos_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
       <dt>Update-Schlüssel</dt><dd class="mono">{{ a.update_key or '–' }}</dd>
       <dt>Python</dt><dd>{{ a.server.python }} <span class="muted">· SQLite {{ a.server.sqlite }} · {{ a.server.system }}</span></dd>
     </dl>

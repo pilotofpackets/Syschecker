@@ -278,6 +278,56 @@ def w_autoupdate(ctx):
     return FAIL, "automatische Updates aus und kein Zeitplan „Updates installieren“ für diesen Host"
 
 
+# --------------------------------------------------------------------------
+# macOS (Daten vom macOS-Agent; Prüfungen mit „mac_“ gibt es nur dort)
+
+def _mac(ctx) -> dict:
+    return ctx["facts"].get("macos") or {}
+
+
+def m_firewall(ctx):
+    fw = ((ctx["facts"].get("net") or {}).get("firewall")) or {}
+    if not fw:
+        return NA, "Firewall-Status unbekannt"
+    if not fw.get("active"):
+        return FAIL, "macOS-Firewall aus"
+    return PASS, "macOS-Firewall an" + (" (alle eingehenden blockiert)" if fw.get("block_all") else "")
+
+
+def _mac_flag(key, on_text, off_text, status_off=FAIL):
+    def check(ctx):
+        v = _mac(ctx).get(key)
+        if v is None:
+            return NA, "unbekannt"
+        return (PASS, on_text) if v else (status_off, off_text)
+    return check
+
+
+def m_guest(ctx):
+    v = _mac(ctx).get("guest")
+    if v is None:
+        return NA, "unbekannt"
+    return (FAIL, "Gastzugang an") if v else (PASS, "Gastzugang aus")
+
+
+def m_autologin(ctx):
+    v = _mac(ctx).get("auto_login")
+    if v is None:
+        return NA, "unbekannt"
+    return (FAIL, f"automatische Anmeldung als {v}") if v else (PASS, "keine automatische Anmeldung")
+
+
+def m_autoupdate(ctx):
+    v = ctx["host"].get("autoupdate_enabled")
+    if v is None:
+        return NA, "unbekannt"
+    if v:
+        return PASS, "macOS installiert Updates selbst"
+    if ctx.get("update_plan"):
+        return PASS, "nach syschecker-Zeitplan (Updates installieren)"
+    return PARTIAL, "automatische Updates nicht vollständig an: " + (ctx["host"].get("autoupdate_detail") or "")
+
+
 # id: (Titel, Gewicht, Prüfung) – Linux und Windows getrennt, gemeinsame Kennungen für dieselbe Sache
 LINUX_IDS = list(CHECKS)
 WINDOWS_CHECKS = {
@@ -294,12 +344,25 @@ WINDOWS_CHECKS = {
     "win_bitlocker": ("Windows: Systemlaufwerk verschlüsselt (BitLocker)", 1, w_bitlocker),
     "win_secureboot": ("Windows: Secure Boot", 1, w_secure_boot),
 }
+MAC_CHECKS = {
+    "firewall": ("Firewall aktiv", 3, m_firewall),
+    "mac_filevault": ("macOS: Festplatte verschlüsselt (FileVault)", 3,
+                      _mac_flag("filevault", "FileVault an", "FileVault aus")),
+    "mac_gatekeeper": ("macOS: Gatekeeper an", 2, _mac_flag("gatekeeper", "Gatekeeper an", "Gatekeeper aus")),
+    "mac_sip": ("macOS: Systemintegritätsschutz (SIP) an", 3, _mac_flag("sip", "SIP an", "SIP aus")),
+    "mac_guest": ("macOS: Gastzugang aus", 2, m_guest),
+    "mac_autologin": ("macOS: keine automatische Anmeldung", 2, m_autologin),
+    "autoupdate": ("Automatische Sicherheitsupdates", 2, m_autoupdate),
+    "patches": CHECKS["patches"], "reboot": CHECKS["reboot"], "eol": CHECKS["eol"], "vulns": CHECKS["vulns"],
+    "insecure_services": CHECKS["insecure_services"],
+}
 # alle Kennungen (für Abschalten, Ausnahmen, Übersicht)
-ALL_CHECKS = {**CHECKS, **{k: v for k, v in WINDOWS_CHECKS.items() if k not in CHECKS}}
+ALL_CHECKS = {**CHECKS, **{k: v for k, v in {**WINDOWS_CHECKS, **MAC_CHECKS}.items() if k not in CHECKS}}
 
 
 def checks_for(host: dict) -> dict:
-    return WINDOWS_CHECKS if (host.get("os_id") or "") == "windows" else CHECKS
+    os_id = host.get("os_id") or ""
+    return WINDOWS_CHECKS if os_id == "windows" else MAC_CHECKS if os_id == "macos" else CHECKS
 
 
 def _update_plan(db: Database, host: dict) -> bool:
@@ -346,7 +409,7 @@ def _context(db: Database, host: dict) -> dict:
         "sudoers": {r["path"]: r["content"] for r in db.query(
             "SELECT path, content FROM host_files WHERE host_id = ? AND (path = '/etc/sudoers' OR path LIKE "
             "'/etc/sudoers.d/%') AND content IS NOT NULL", (hid,))},
-        "update_plan": _update_plan(db, host) if (host.get("os_id") or "") == "windows" else False,
+        "update_plan": _update_plan(db, host) if (host.get("os_id") or "") in ("windows", "macos") else False,
     }
 
 

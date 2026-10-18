@@ -74,6 +74,8 @@ Hinter einem Proxy: `sudo systemctl edit syschecker-agent` → `Environment=HTTP
 | neue Windows-VM | syschecker-Server | 443/tcp | Einrichtung beim ersten Start (`/api/v1/windows/setup` mit Bauplan-Token) |
 | Windows-Agent | syschecker-Server | 443/tcp | Lebenszeichen alle 10 s, Report alle 5 min, Jobs (wie der Linux-Agent) |
 | Windows-Agent | Windows Update / WSUS, winget/Chocolatey-Quellen | 443 | Updates und Programme (nur bei Jobs) |
+| macOS-Agent | syschecker-Server | 443/tcp | Lebenszeichen alle 10 s, Report alle 5 min, Jobs – auch über VPN |
+| macOS-Agent | Apple-Softwareupdate (`swscan.apple.com`, `swdist.apple.com`, `updates.cdn-apple.com` u. a.) | 443 | `softwareupdate -l` alle 6 h und Update-Jobs (wie macOS selbst) |
 | neue Windows-VM | Domain Controller | 53, 88, 135, 389, 445, 464, 49152–65535 | Domänenbeitritt (nur mit Domäne) |
 | neue Windows-VM | winget/Chocolatey-Quellen (cdn.winget.microsoft.com, Hersteller-Downloads, community.chocolatey.org) | 443 | Programme aus dem Bauplan |
 | Proxmox-Host (einmalig) | cloud-images.ubuntu.com usw. | 443 | Cloud-Image für das Template |

@@ -1,4 +1,4 @@
-"""„Über syschecker“: Versionen von Server und Agents und welche Agent-Versionen im Einsatz sind."""
+"""„Über syschecker“: Versionen von Server und Agents (Linux, Windows, macOS) und welche Agent-Versionen im Einsatz sind."""
 
 from __future__ import annotations
 
@@ -19,6 +19,11 @@ api = APIRouter(prefix="/api/v1", tags=["reports"])
 
 # Neu in dieser Version (kurz, für die Seite „Über“)
 CHANGES = [
+    "macOS-Clients: eigener Agent (ohne Zusatzsoftware), Grundschutz mit FileVault/Gatekeeper/SIP, Lücken, MDM-tauglich",
+    "Windows-Firewall: Eingangsregeln je Profil ausgewertet – welcher Port ist wirklich von außen erreichbar",
+    "Erkennung: mehrere Kea- und OPNsense-Instanzen (je Standort)",
+    "Prometheus/Grafana: erweiterte Metriken, Beispiel-Alarme und Dashboard",
+    "Server und Clients getrennt steuern: Massen-Jobs, Zeitpläne, Rollouts, Patch-Bericht je Rolle",
     "Server und Clients: Rolle je Host, eigene Regeln für Clients (nicht verbunden statt offline, verwaist nach 30 Tagen)",
     "Clients aufnehmen: GPO-Startskript mit automatischer Freigabe (AD + Client-Netz), SSH-Push für Linux",
     "Gefundene Geräte aus AD und DHCP (Kea, Windows-DHCP, OPNsense)",
@@ -39,12 +44,13 @@ def _cmp(have: str, want: str) -> str:
 
 def about(request: Request, db: Database) -> dict:
     settings = request.app.state.settings
-    lin, win = signing.agent_release(settings), signing.windows_release(settings)
+    lin, win, mac = signing.agent_release(settings), signing.windows_release(settings), signing.macos_release(settings)
     agents = []
-    for r in db.query("SELECT os_id = 'windows' AS win, agent_version, COUNT(*) AS n FROM hosts "
-                      "WHERE last_report IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2"):
-        want = (win if r["win"] else lin).get("version") or ""
-        agents.append({"os": "Windows" if r["win"] else "Linux", "version": r["agent_version"] or "–",
+    for r in db.query("SELECT CASE os_id WHEN 'windows' THEN 'Windows' WHEN 'macos' THEN 'macOS' ELSE 'Linux' END AS os, "
+                      "agent_version, COUNT(*) AS n FROM hosts WHERE last_report IS NOT NULL GROUP BY 1, 2 "
+                      "ORDER BY os = 'Linux' DESC, os, agent_version"):
+        want = {"Windows": win, "macOS": mac}.get(r["os"], lin).get("version") or ""
+        agents.append({"os": r["os"], "version": r["agent_version"] or "–",
                        "hosts": r["n"], "state": _cmp(r["agent_version"] or "", want)})
     release = lambda rel: {"version": rel.get("version") or "", "sha256": rel.get("sha256") or "",  # noqa: E731
                            "signed": bool(rel.get("sig")), "error": rel.get("error") or "",
@@ -52,7 +58,7 @@ def about(request: Request, db: Database) -> dict:
     return {
         "server": {"version": __version__, "python": platform.python_version(), "sqlite": sqlite3.sqlite_version,
                    "system": f"{platform.system()} {platform.release()}", "executable": sys.executable},
-        "linux_agent": release(lin), "windows_agent": release(win),
+        "linux_agent": release(lin), "windows_agent": release(win), "macos_agent": release(mac),
         "update_key": signing.key_fingerprint(lin.get("pubkey") or ""),
         "agents_in_use": agents, "changes": CHANGES,
     }
@@ -65,5 +71,5 @@ def about_page(request: Request, user: str = Depends(require_web_user), db: Data
 
 @api.get("/about")
 def api_about(request: Request, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
-    """Versionen: Server, Linux- und Windows-Agent (mit Signatur-Status), Agent-Versionen im Einsatz."""
+    """Versionen: Server, Linux-, Windows- und macOS-Agent (mit Signatur-Status), Agent-Versionen im Einsatz."""
     return about(request, db)

@@ -434,7 +434,7 @@ def set_os_autoupdate(db: Database, username: str, enabled: bool) -> list[dict]:
     from .permissions import allowed_hosts
     want = 1 if enabled else 0
     hosts = [h for h in allowed_hosts(db, username, db.list_hosts())
-             if h.get("pkg_manager") in ("apt", "dnf", "windows") and h.get("autoupdate_enabled") != want]
+             if h.get("pkg_manager") in ("apt", "dnf", "windows", "macos") and h.get("autoupdate_enabled") != want]
     for h in hosts:
         db.create_job(h["id"], "autoupdate_set", {"enabled": bool(want)}, created_by=username, immediate=True)
     return hosts

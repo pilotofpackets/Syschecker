@@ -27,7 +27,7 @@ Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts
     <tr><th>Client</th><th>System</th><th>Status</th><th>Zuletzt gesehen</th><th>Updates</th><th>Lücken</th><th>Grundschutz</th><th>Agent</th></tr>
     {% for h in rows %}
     <tr><td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a><div class="muted mono" style="font-size:11px">{{ h.primary_ip or '' }}</div></td>
-      <td>{% if h.os_id == 'windows' %}<span class="badge os-win">⊞</span>{% else %}<span class="badge os-linux">🐧</span>{% endif %} {{ h.os_pretty or '–' }}</td>
+      <td>{% if h.os_id == 'windows' %}<span class="badge os-win">⊞</span>{% elif h.os_id == 'macos' %}<span class="badge os-mac"></span>{% else %}<span class="badge os-linux">🐧</span>{% endif %} {{ h.os_pretty or '–' }}</td>
       <td>{{ m.status(h) }}{% if h.orphaned %} <span class="badge warn">verwaist</span>{% endif %}</td>
       <td>{{ h.last_seen|ago }}</td>
       <td>{% if h.security_count %}<span class="badge crit">{{ h.security_count }} Sicherheit</span>{% elif h.update_count %}<span class="badge warn">{{ h.update_count }}</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}{% if h.reboot_required %} <span class="badge warn">Neustart</span>{% endif %}</td>

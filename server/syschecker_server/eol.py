@@ -6,7 +6,8 @@ https://endoflife.date (öffentliche API, nur Download). Eigene Einträge unter 
 Gemeint ist das Ende der **kostenlosen Sicherheitsupdates**: Ubuntu = Standard-Support (ohne Ubuntu Pro/ESM),
 Debian = Debian-LTS, RHEL/Rocky/Alma = Ende der Wartung. Windows: Ende der Sicherheitsupdates je Version laut
 Microsoft-Lebenszyklus (Windows 10/11 Home/Pro bzw. Enterprise/Education, Windows Server erweiterter Support, ohne
-kostenpflichtige ESU); nur eingebaut, kein Abgleich.
+kostenpflichtige ESU); nur eingebaut, kein Abgleich. macOS: Apple nennt kein Datum; üblich sind Sicherheitsupdates für
+die drei neuesten Hauptversionen – eingebaut nur bereits abgelaufene Versionen, der Rest kommt von endoflife.date.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ API = "https://endoflife.date/api/{product}.json"
 PRODUCTS = {"ubuntu": ("ubuntu", "full"), "debian": ("debian", "major"), "rocky": ("rocky-linux", "major"),
             "almalinux": ("almalinux", "major"), "rhel": ("rhel", "major"), "centos": ("centos", "major"),
             "fedora": ("fedora", "major"), "opensuse-leap": ("opensuse", "full"), "sles": ("sles", "full"),
-            "ol": ("oracle-linux", "major")}
+            "ol": ("oracle-linux", "major"), "macos": ("macos", "major")}
 # eingebaut (ohne Gewähr, Stand 10/2026) – wird vom Abgleich überschrieben
 BUILTIN = {
     "ubuntu 18.04": "2023-05-31", "ubuntu 20.04": "2025-05-29", "ubuntu 22.04": "2027-06-01",
@@ -48,6 +49,8 @@ BUILTIN = {
     "windows-11-e 24h2": "2027-10-12", "windows-11-e 25h2": "2028-10-10",
     "windows-server 2016": "2027-01-12", "windows-server 2019": "2029-01-09", "windows-server 2022": "2031-10-14",
     "windows-server 2025": "2034-10-10",
+    # macOS (Hauptversion): Ende der Sicherheitsupdates, sobald Apple keine mehr liefert
+    "macos 11": "2023-09-26", "macos 12": "2024-09-16", "macos 13": "2025-09-15",
 }
 _WIN_SERVER_RE = re.compile(r"Server (\d{4})")
 _WIN_RELEASE_RE = re.compile(r"\((\d{2}H\d)\b", re.I)

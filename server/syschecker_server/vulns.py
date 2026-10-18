@@ -78,8 +78,8 @@ def ecosystems_for(host: dict) -> tuple[list[str], list[str], str] | None:
 
 
 def covered(host: dict) -> bool:
-    """Gibt es für diesen Host Lücken-Daten? (OSV-Ökosystem oder Windows Update)"""
-    return (host.get("os_id") or "") == "windows" or ecosystems_for(host) is not None
+    """Gibt es für diesen Host Lücken-Daten? (OSV-Ökosystem, Windows Update oder Apple-Softwareupdate)"""
+    return (host.get("os_id") or "") in ("windows", "macos") or ecosystems_for(host) is not None
 
 
 # --------------------------------------------------------------------------
@@ -300,12 +300,33 @@ def _windows_hits(db: Database, host: dict) -> dict:
     return hits
 
 
+MAC_BUCKET = "Apple Softwareupdate"
+APPLE_SECURITY_URL = "https://support.apple.com/de-de/100100"
+
+
+def _macos_hits(db: Database, host: dict) -> dict:
+    """macOS: jedes ausstehende Sicherheitsupdate (empfohlen, Sicherheits-Antwort, XProtect, macOS) ist eine Lücke.
+    Apple liefert über softwareupdate keine CVEs – die stehen in den Apple-Sicherheitshinweisen."""
+    hits: dict = {}
+    for u in db.query("SELECT name, new_version, first_seen FROM updates WHERE host_id = ? AND security = 1",
+                      (host["id"],)):
+        adv_id = "APPLE-" + hashlib.sha1(u["name"].encode()).hexdigest()[:12]
+        db.execute("INSERT OR REPLACE INTO vuln_advisories(id, bucket, summary, cves, severity, published, modified, "
+                   "url) VALUES(?, ?, ?, '', '', ?, '', ?)",
+                   (adv_id, MAC_BUCKET, u["name"][:300],
+                    time.strftime("%Y-%m-%d", time.gmtime(u["first_seen"] or time.time())), APPLE_SECURITY_URL))
+        hits[(adv_id, u["name"])] = {"advisory_id": adv_id, "package": u["name"], "source": MAC_BUCKET,
+                                     "installed": "fehlt", "fixed": u["new_version"] or "Softwareupdate"}
+    return hits
+
+
 def match_host(db: Database, host: dict) -> list[dict]:
     """Treffer für einen Host neu berechnen und speichern. Liefert neu hinzugekommene Treffer."""
     eco = ecosystems_for(host)
     old = {(r["advisory_id"], r["package"]): r for r in
            db.query("SELECT * FROM vuln_hits WHERE host_id = ?", (host["id"],))}
-    hits: dict = _windows_hits(db, host) if (host.get("os_id") or "") == "windows" else {}
+    os_id = host.get("os_id") or ""
+    hits: dict = _windows_hits(db, host) if os_id == "windows" else _macos_hits(db, host) if os_id == "macos" else {}
     if eco:
         patterns, _, flavor = eco
         where = " OR ".join("ecosystem LIKE ?" for _ in patterns)

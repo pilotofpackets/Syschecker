@@ -54,7 +54,7 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
                      "reboot_required, update_count, security_count, vuln_count, exposed_ports, baseline_score, "
                      "health_crit, health_warn, maintenance_until, fw_type, fw_active, ping_ms, ping_ok_at, "
                      "ping_checked_at, primary_ip FROM hosts")
-    lin, win = signing.agent_release(settings), signing.windows_release(settings)
+    lin, win, mac = signing.agent_release(settings), signing.windows_release(settings), signing.macos_release(settings)
     groups: dict[tuple, int] = {}
     agg: dict[str, dict[str, int]] = {}
     scores: dict[str, list[int]] = {}
@@ -75,7 +75,7 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
         a["firewall_off"] += 1 if h["fw_type"] is not None and not h["fw_active"] else 0
         if h["baseline_score"] is not None:
             scores.setdefault(role, []).append(h["baseline_score"])
-        rel = win if h.get("os_id") == "windows" else lin
+        rel = {"windows": win, "macos": mac}.get(h.get("os_id") or "", lin)
         try:
             facts = json.loads(h.get("facts_json") or "{}")
         except ValueError:

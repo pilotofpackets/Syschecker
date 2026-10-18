@@ -218,7 +218,7 @@ syschecker-server reset-password admin        # Docker: docker compose exec sysc
 
 Neben Servern überwacht syschecker auch **Clients**, die nicht immer an sind: eigene Seite *Hosts → Clients*, eigene Kacheln, keine Offline-Meldung und kein Ping, Meldung erst nach 30 Tagen ohne Lebenszeichen („verwaist“), Jobs ohne Wartungsfenster (sobald der Client online ist, mit Ablauf), Neustarts mit Vorwarnung, automatische Agent-Updates. Die Rolle Server/Client wird automatisch bestimmt (Windows-Edition, Client-Netze, Proxmox-VM) oder von Hand gesetzt.
 
-- **Aufnehmen:** Windows per **GPO-Startskript** (installiert, repariert und aktualisiert den Agent; Anleitung und Download in der Oberfläche) mit **automatischer Freigabe**, wenn der Rechner im AD steht und aus einem Client-Netz kommt; Linux per **SSH-Push** (gepinnter Server-Schlüssel, syschecker-Schlüssel oder einmaliges Passwort).
+- **Aufnehmen:** Windows per **GPO-Startskript** (installiert, repariert und aktualisiert den Agent; Anleitung und Download in der Oberfläche) mit **automatischer Freigabe**, wenn der Rechner im AD steht und aus einem Client-Netz kommt; Linux per **SSH-Push** (gepinnter Server-Schlüssel, syschecker-Schlüssel oder einmaliges Passwort); **macOS** per Einzeiler oder MDM-Skript (eigener Agent ohne Zusatzsoftware, nur als Client – siehe [docs/macos.md](docs/macos.md)).
 - **Gefundene Geräte:** Rechner aus dem **Active Directory** (nur lesend) und den **DHCP-Leases** (Kea und OPNsense – je Standort eine Instanz –, Windows-DHCP über den Agent) – mit „ohne Agent“, ignorieren, als fremd markieren und Meldung bei neuen Geräten.
 
 Details: [docs/clients.md](docs/clients.md).
@@ -270,6 +270,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `root_set` | root-Passwort setzen/sperren, SSH-Anmeldung als root (aus / nur Schlüssel / Passwort) | |
 | `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
 | `win_install` | **Windows-Agent:** Programme aus dem Windows-Programmkatalog installieren, Parameter `programs` (z. B. `winget:Mozilla.Firefox`, `choco:7zip`). Windows-Hosts führen sonst nur `refresh`, `upgrade` (Windows-Updates, optional `security_only`), `reboot`, `verify`, `diagnose`, `win_harden`, `autoupdate_set` und `agent_update` aus | – |
+| `mac_harden` | **macOS-Agent:** eine Härtung aus dem Grundschutz, Parameter `action`: `firewall_on`, `stealth_on`, `guest_off`, `gatekeeper_on`, `autologin_off`. Macs führen sonst nur `refresh`, `upgrade` (`softwareupdate`, optional `security_only`), `reboot`, `verify`, `diagnose`, `autoupdate_set` und `agent_update` aus | – |
 | `win_harden` | **Windows-Agent:** eine Härtung aus dem Grundschutz, Parameter `action`: `firewall_on`, `smb1_off`, `rdp_nla_on`, `guest_off`, `uac_on`, `defender_on` (meist als Fix-Entwurf über `POST /api/v1/hosts/{id}/fix`) | – |
 | `verify` | Funktionsprüfung: Dienste, Ports, URLs (nur lesend) | |
 | `diagnose` | Status und Log zu einem Thema holen – feste, nur lesende Befehle (z. B. `timedatectl`, `journalctl -u …`; Windows: Ereignisanzeige, `w32tm`, `Get-MpComputerStatus` …). Themen je Betriebssystem: `GET /api/v1/diagnose-topics` (nur Linux: `ssh`, `cloud-init`; nur Windows: `defender`, `rdp`) | |

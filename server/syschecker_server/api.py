@@ -35,14 +35,20 @@ DIAG_TOPICS = {"ntp": "Zeit/NTP", "ssh": "SSH-Dienst", "dns": "DNS", "network": 
                "disk": "Festplatten", "unit": "Dienst", "defender": "Virenschutz (Defender)", "rdp": "Remotedesktop"}
 DIAG_LINUX_ONLY = ("ssh", "cloud-init")
 DIAG_WINDOWS_ONLY = ("defender", "rdp")
+DIAG_MACOS = ("errors", "updates", "network", "dns", "firewall", "ntp", "agent", "disk", "unit")
 WIN_HARDEN = {"firewall_on": "Windows-Firewall einschalten (alle Profile)", "smb1_off": "SMBv1 abschalten",
               "rdp_nla_on": "Remotedesktop nur mit NLA", "guest_off": "Gastkonto deaktivieren",
               "uac_on": "Benutzerkontensteuerung (UAC) einschalten",
               "defender_on": "Defender-Echtzeitschutz einschalten und Signaturen aktualisieren"}
+MAC_HARDEN = {"firewall_on": "macOS-Firewall einschalten", "stealth_on": "Firewall-Tarnmodus einschalten",
+              "guest_off": "Gastzugang ausschalten", "gatekeeper_on": "Gatekeeper einschalten",
+              "autologin_off": "Automatische Anmeldung ausschalten"}
 
 
 def diag_topics_for(host: dict | None) -> dict:
     """Diagnose-Themen, die der Agent dieses Hosts kennt."""
+    if (host or {}).get("os_id") == "macos":
+        return {k: v for k, v in DIAG_TOPICS.items() if k in DIAG_MACOS}
     skip = DIAG_LINUX_ONLY if (host or {}).get("os_id") == "windows" else DIAG_WINDOWS_ONLY
     return {k: v for k, v in DIAG_TOPICS.items() if k not in skip}
 
@@ -71,13 +77,17 @@ def job_fits_host(host: dict | None, jtype: str) -> bool:
 
 
 def check_job_for_host(host: dict | None, jtype: str) -> None:
-    """Windows-Hosts kennen nur wenige Job-Typen; Windows-Programme gibt es nur auf Windows."""
-    from .db import WINDOWS_JOB_TYPES
-    is_win = (host or {}).get("os_id") == "windows"
-    if is_win and jtype not in WINDOWS_JOB_TYPES:
+    """Windows- und macOS-Hosts kennen nur wenige Job-Typen; win_*/mac_* gibt es nur dort."""
+    from .db import MAC_JOB_TYPES, WINDOWS_JOB_TYPES
+    os_id = (host or {}).get("os_id")
+    if os_id == "windows" and jtype not in WINDOWS_JOB_TYPES:
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für Windows-Hosts nicht")
-    if not is_win and jtype in ("win_install", "win_harden"):
+    if os_id == "macos" and jtype not in MAC_JOB_TYPES:
+        raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für macOS nicht")
+    if os_id != "windows" and jtype in ("win_install", "win_harden"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Windows-Hosts")
+    if os_id != "macos" and jtype == "mac_harden":
+        raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für macOS")
 
 
 def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
@@ -187,6 +197,10 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if params.get("action") not in WIN_HARDEN:
             raise ValueError("Härtung: action " + ", ".join(WIN_HARDEN))
         clean["action"] = params["action"]
+    if jtype == "mac_harden":
+        if params.get("action") not in MAC_HARDEN:
+            raise ValueError("Härtung: action " + ", ".join(MAC_HARDEN))
+        clean["action"] = params["action"]
     if jtype == "autoupdate_set":
         clean["enabled"] = bool(params.get("enabled")) and str(params.get("enabled")).lower() not in ("0", "false", "no")
     if jtype == "cron_set":
@@ -274,7 +288,9 @@ def _select_hosts(db: Database, target: str, profile: str | None, release: dict 
     hosts = db.list_hosts()
     if target == "agent_outdated":
         def rel(h):
-            return (release or {}).get("windows", {}) if h.get("os_id") == "windows" else (release or {})
+            if h.get("os_id") in ("windows", "macos"):
+                return (release or {}).get(h["os_id"], {})
+            return release or {}
         return [h for h in hosts if signing.update_state(db.get_host(h["id"]) or h, rel(h)) == "outdated"]
     if target == "all":
         return hosts
@@ -505,7 +521,7 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         # Windows: Lücken = fehlende Sicherheitsupdates – die ändern sich ohne Paketänderung
         report_os = (report.get("os") or {}).get("id") if isinstance(report.get("os"), dict) else None
         if host.get("last_report") is None or changes["installed"] + changes["removed"] + changes["changed"] \
-                or report_os == "windows":
+                or report_os in ("windows", "macos"):
             new_vulns = vulns.match_host(db, db.get_host(host["id"]))
             if host.get("last_report") is not None:      # beim ersten Inventar nicht mit Altlasten fluten
                 vulns.notify_new(notifier, db, new_vulns)

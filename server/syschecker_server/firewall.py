@@ -7,6 +7,9 @@ Windows (Agent ab 0.12.0-win): eingeschaltete Eingangsregeln aus dem ActiveStore
 lokalen Ports, Gegenstellen, Programm und Dienst. Ausgewertet für die Profile der verbundenen Netze (Domäne, Privat,
 Öffentlich): Blockieren-Regel vor Zulassen-Regel, sonst die Standardaktion des Profils. Nicht berücksichtigt:
 „Blockierregeln außer Kraft setzen“ (IPsec), Schnittstellentypen und Edge Traversal.
+
+macOS: die Programm-Firewall (socketfilterfw) arbeitet je Programm, nicht je Port – ausgewertet werden „alle
+blockieren“, die Programmregeln und „signierte Software automatisch zulassen“. pf-Regeln bleiben außen vor.
 """
 
 from __future__ import annotations
@@ -33,6 +36,8 @@ def win_rule_text(r: dict) -> str:
 
 def rule_key(r: dict) -> str:
     """Lesbare, stabile Darstellung einer Regel (für Änderungshistorie)."""
+    if r.get("scope") == "app":                                                     # macOS
+        return f"{(r.get('action') or '').upper()} IN {r.get('program') or '?'}"
     if r.get("local_ports") is not None or r.get("profiles") is not None:          # Windows
         return " ".join([(r.get("action") or "").upper(), "IN", win_rule_text(r), "from", r.get("remote") or "Any",
                          f"[{r.get('profiles') or 'Any'}]"])
@@ -71,6 +76,8 @@ def evaluate_port(fw: dict | None, port: int, proto: str, address: str,
         return evaluate_windows(fw, port, proto, listen or {})        # je Profil, auch wenn eines aus ist
     if not fw or fw.get("type") == "none" or not fw.get("active"):
         return NO_FIREWALL, "keine aktive Firewall"
+    if fw.get("type") == "macos":
+        return evaluate_macos(fw, listen or {})
     if fw.get("type") == "windows":
         if not isinstance(fw.get("rules"), list):
             return WINDOWS, "Windows-Firewall aktiv – Regeln wertet erst der Windows-Agent ab 0.12.0-win aus"
@@ -217,6 +224,28 @@ def evaluate_windows(fw: dict, port: int, proto: str, listen: dict) -> tuple[str
     if len(active) > 1 or fw.get("active_profiles"):
         detail = f"Profil {WIN_PROFILES.get(profile, profile)}: {detail}"
     return status, detail
+
+
+# --------------------------------------------------------------------------
+# macOS-Firewall (programmbezogen)
+
+_APPLE_PREFIXES = ("/System/", "/usr/", "/bin/", "/sbin/", "/Library/Apple/")
+
+
+def evaluate_macos(fw: dict, listen: dict) -> tuple[str, str]:
+    if fw.get("block_all"):
+        return BLOCKED, "alle eingehenden Verbindungen blockiert (außer DHCP, Bonjour, IPsec)"
+    path = str(listen.get("path") or "")
+    for r in fw.get("rules") or []:
+        prog = str(r.get("program") or "")
+        if prog and path and (path == prog or path.startswith(prog.rstrip("/") + "/")):
+            return (OPEN, f"Programm zugelassen: {prog}") if r.get("action") == "allow" else \
+                (BLOCKED, f"Programm blockiert: {prog}")
+    if path.startswith(_APPLE_PREFIXES) and fw.get("allow_signed", True):
+        return OPEN, "integriertes Apple-Programm (automatisch zugelassen)"
+    if fw.get("allow_signed_downloaded"):
+        return OPEN, "keine Regel – signierte Programme werden automatisch zugelassen"
+    return BLOCKED, "keine Regel – macOS fragt beim Start des Programms bzw. blockiert"
 
 
 def docker_published_ports(containers: list[dict]) -> dict[tuple[int, str], str]:

@@ -149,6 +149,8 @@ AGENT_FILE = "syschecker_agent.py"
 WIN_AGENT_FILE = "syschecker-agent.ps1"            # Windows-Agent (PowerShell), gleicher Schlüssel
 VERSION_RE = re.compile(rb'^AGENT_VERSION = "([^"]+)"', re.M)
 WIN_VERSION_RE = re.compile(rb"^\$AgentVersion = '([^']+)'", re.M)
+MAC_AGENT_FILE = "syschecker-agent-macos.js"       # macOS-Agent (JavaScript for Automation), gleicher Schlüssel
+MAC_VERSION_RE = re.compile(rb"^const AGENT_VERSION = '([^']+)'", re.M)
 
 
 def b64(data: bytes) -> str:
@@ -171,7 +173,7 @@ def load_or_create_key(path: str) -> bytes:
 
 
 def agent_version(code: bytes) -> str:
-    m = VERSION_RE.search(code) or WIN_VERSION_RE.search(code)
+    m = VERSION_RE.search(code) or WIN_VERSION_RE.search(code) or MAC_VERSION_RE.search(code)
     return m.group(1).decode() if m else ""
 
 
@@ -219,14 +221,20 @@ def windows_release(settings) -> dict:
     return agent_release(settings, WIN_AGENT_FILE)
 
 
+def macos_release(settings) -> dict:
+    return agent_release(settings, MAC_AGENT_FILE)
+
+
 def releases(settings) -> dict:
-    """Linux-Ausgabe mit der Windows-Ausgabe unter „windows“ – für die Hostauswahl „Agent veraltet“."""
-    return {**agent_release(settings), "windows": windows_release(settings)}
+    """Linux-Ausgabe mit Windows und macOS unter „windows“/„macos“ – für die Hostauswahl „Agent veraltet“."""
+    return {**agent_release(settings), "windows": windows_release(settings), "macos": macos_release(settings)}
 
 
 def release_for(settings, host: dict) -> dict:
-    """Passende Agent-Ausgabe für einen Host (Windows oder Linux)."""
-    return windows_release(settings) if (host or {}).get("os_id") == "windows" else agent_release(settings)
+    """Passende Agent-Ausgabe für einen Host (Windows, macOS oder Linux)."""
+    os_id = (host or {}).get("os_id")
+    return windows_release(settings) if os_id == "windows" else macos_release(settings) if os_id == "macos" \
+        else agent_release(settings)
 
 
 def key_fingerprint(pubkey_b64: str) -> str:

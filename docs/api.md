@@ -374,9 +374,9 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
-| GET | `/api/v1/about` | viewer | Versionen: Server, Linux- und Windows-Agent (mit Signatur-Status), Agent-Versionen im Einsatz. |
-| GET | `/api/v1/clients` | viewer | Clients mit Status (online / away = nicht verbunden), zuletzt gesehen und verwaist. Filter: connected, away, orphaned, security, vulns, reboot, windows, linux. |
-| GET | `/api/v1/clients/enroll` | admin | Client-Token und wie man es nutzt: GPO-Skript (Windows) und Einzeiler (Linux). |
+| GET | `/api/v1/about` | viewer | Versionen: Server, Linux-, Windows- und macOS-Agent (mit Signatur-Status), Agent-Versionen im Einsatz. |
+| GET | `/api/v1/clients` | viewer | Clients mit Status (online / away = nicht verbunden), zuletzt gesehen und verwaist. Filter: connected, away, orphaned, security, vulns, reboot, windows, macos, linux. |
+| GET | `/api/v1/clients/enroll` | admin | Client-Token und wie man es nutzt: GPO-Skript (Windows), Einzeiler (Linux, macOS – auch als MDM-Skript). |
 | GET | `/api/v1/clients/gpo-script` | admin | GPO-Startskript (PowerShell, UTF-8 mit BOM) mit Server-Adresse, Client-Token und ggf. interner CA. |
 | POST | `/api/v1/clients/push` | operator | Linux-Agent per SSH installieren (im Hintergrund); Ergebnis unter GET /clients/pushes/{id}. |
 | POST | `/api/v1/clients/push/hostkey` | operator | Server-Schlüssel des Ziels (ssh-keyscan) mit Fingerprint – zum Bestätigen vor dem Push. |

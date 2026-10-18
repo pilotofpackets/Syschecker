@@ -21,7 +21,7 @@ router = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1", tags=["clients"])
 FILTERS = {"": "alle", "connected": "verbunden", "away": "nicht verbunden", "orphaned": "verwaist",
            "security": "mit Sicherheitsupdates", "vulns": "mit Lücken", "reboot": "Neustart nötig",
-           "windows": "Windows", "linux": "Linux"}
+           "windows": "Windows", "macos": "macOS", "linux": "Linux"}
 
 
 def client_list(db: Database, offline_after: int, flt: str = "", at: float | None = None) -> list[dict]:
@@ -36,7 +36,7 @@ def client_list(db: Database, offline_after: int, flt: str = "", at: float | Non
         ok = {"": True, "connected": h["status"] == "online", "away": h["status"] == "away",
               "orphaned": h["orphaned"], "security": bool(h["security_count"]), "vulns": bool(h["vuln_count"]),
               "reboot": bool(h["reboot_required"]), "windows": h["os_id"] == "windows",
-              "linux": h["os_id"] != "windows"}.get(flt, True)
+              "macos": h["os_id"] == "macos", "linux": h["os_id"] not in ("windows", "macos")}.get(flt, True)
         if ok:
             rows.append(h)
     rows.sort(key=lambda h: (not h["orphaned"], -(h["last_seen"] or 0)))
@@ -80,11 +80,16 @@ def _linux_oneliner(request: Request, token: str) -> str:
     return f"curl -fsSL '{base_url(request)}/install.sh?token={token}' | sudo sh"
 
 
+def _macos_oneliner(request: Request, token: str) -> str:
+    from .macos import oneliner
+    return oneliner(base_url(request), token)
+
+
 @router.get("/clients/gpo", response_class=HTMLResponse)
 def gpo_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     token = enrollment.client_token(db)
     return render(request, "clients_gpo.html", token=token, server=base_url(request), cfg=clients.config(db),
-                  oneliner=_linux_oneliner(request, token))
+                  oneliner=_linux_oneliner(request, token), mac_oneliner=_macos_oneliner(request, token))
 
 
 @router.get("/clients/gpo/syschecker-gpo.ps1")
@@ -149,10 +154,11 @@ def push_key_rotate(user: str = Depends(web_role("admin")), db: Database = Depen
 
 @api.get("/clients/enroll")
 def api_client_enroll(request: Request, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
-    """Client-Token und wie man es nutzt: GPO-Skript (Windows) und Einzeiler (Linux)."""
+    """Client-Token und wie man es nutzt: GPO-Skript (Windows), Einzeiler (Linux, macOS – auch als MDM-Skript)."""
     token = enrollment.client_token(db)
     return {"token": token, "gpo_script_url": f"{base_url(request)}/api/v1/clients/gpo-script",
-            "linux_oneliner": _linux_oneliner(request, token)}
+            "linux_oneliner": _linux_oneliner(request, token), "macos_oneliner": _macos_oneliner(request, token),
+            "macos_install_url": f"{base_url(request)}/macos/install.sh"}
 
 
 @api.get("/clients/gpo-script")
@@ -173,7 +179,7 @@ def api_rotate(user: str = Depends(api_role("admin")), db: Database = Depends(ge
 def api_clients(filter: str = "", user: str = Depends(api_role("viewer")), db: Database = Depends(get_db),
                 settings=Depends(get_settings)):
     """Clients mit Status (online | away = nicht verbunden), zuletzt gesehen und verwaist. Filter: connected, away,
-    orphaned, security, vulns, reboot, windows, linux."""
+    orphaned, security, vulns, reboot, windows, macos, linux."""
     if filter not in FILTERS:
         raise HTTPException(status_code=400, detail="filter: " + ", ".join(k for k in FILTERS if k))
     keys = ("id", "hostname", "fqdn", "os_id", "os_pretty", "primary_ip", "agent_version", "status", "orphaned",

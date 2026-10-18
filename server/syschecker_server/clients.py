@@ -107,6 +107,8 @@ def auto_role(db: Database, host: dict, nets: list | None = None) -> str:
             facts = json.loads(host["facts_json"] or "{}")
         except ValueError:
             facts = {}
+    if host.get("os_id") == "macos":                  # macOS gibt es nur als Client
+        return "client"
     edition = str(((facts.get("windows") or {}).get("edition")) or host.get("os_pretty") or "")
     if host.get("os_id") == "windows" and "Server" in edition:
         return "server"
@@ -148,6 +150,8 @@ def set_role(db: Database, host_id: str, role: str, user: str) -> str:
     """role = server | client | auto (wieder automatisch bestimmen)."""
     if role not in (*ROLES, "auto"):
         raise ValueError("Rolle: server, client oder auto")
+    if role == "server" and (db.one("SELECT os_id FROM hosts WHERE id = ?", (host_id,)) or {}).get("os_id") == "macos":
+        raise ValueError("macOS wird nur als Client geführt")
     if role == "auto":
         db.execute("UPDATE hosts SET role_manual = 0 WHERE id = ?", (host_id,))
         role = update_role(db, host_id)
@@ -209,6 +213,7 @@ def stats(db: Database, offline_after: int, at: float | None = None) -> dict:
         "vulns": sum(1 for r in rows if r["vuln_count"]),
         "reboot": sum(1 for r in rows if r["reboot_required"]),
         "windows": sum(1 for r in rows if r["os_id"] == "windows"),
+        "macos": sum(1 for r in rows if r["os_id"] == "macos"),
         "pending": db.one("SELECT COUNT(*) AS n FROM pending_hosts")["n"],
     }
 

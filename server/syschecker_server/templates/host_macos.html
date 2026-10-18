@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ host.hostname }}{% endblock %}
+{% block content %}
+{% set mac = host.facts.macos or {} %}{% set hw = host.facts.hardware or {} %}{% set net = host.facts.net or {} %}{% set fw = net.firewall or {} %}
+<div class="toolbar">
+  <h1 style="margin:0">{{ host.hostname }} <span class="badge os-mac"> macOS</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}
+    <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
+  <div><details class="menu" style="display:inline-block;position:relative"><summary class="btn secondary" style="cursor:pointer">Export</summary>
+      <div class="panel" style="position:absolute;right:0;z-index:20;min-width:240px;margin:4px 0 0;padding:8px 10px">
+        <a href="/hosts/{{ host.id }}/export.json"><strong>Alles als JSON</strong></a>
+        {% for k, v in [('packages', 'Programme'), ('updates', 'Updates'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')] %}
+        <div style="display:flex;justify-content:space-between;gap:10px;margin-top:4px"><span>{{ v }}</span><span><a href="/hosts/{{ host.id }}/export/{{ k }}.csv">CSV</a> · <a href="/hosts/{{ host.id }}/export/{{ k }}.json">JSON</a></span></div>{% endfor %}
+      </div></details>
+    {% if can('operator') %}
+    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
+    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle ausstehenden Softwareupdates installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Softwareupdates installieren</button></form>
+  {% endif %}</div>
+</div>
+{% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
+
+<div class="tabs">
+  {% for key, label in [('overview', 'Übersicht'), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else '')), ('updates', 'Updates (' ~ updates|length ~ ')'), ('software', 'Programme (' ~ host.package_count ~ ')'), ('network', 'Netzwerk'), ('accounts', 'Konten (' ~ users|length ~ ')'), ('changes', 'Änderungen'), ('jobs', 'Jobs')] %}
+  <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+{% macro onoff(v, good=true, on='an', off='aus') %}{% if v is none %}<span class="muted">unbekannt</span>{% elif v %}<span class="badge {{ 'ok' if good else 'warn' }}">{{ on }}</span>{% else %}<span class="badge {{ 'crit' if good else 'ok' }}">{{ off }}</span>{% endif %}{% endmacro %}
+
+{% if tab == 'overview' %}
+  {% if issues %}<div class="panel"><table>{% for i in issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td></tr>{% endfor %}</table></div>{% endif %}
+  <div class="cols">
+    <div class="panel">
+      <h2 style="margin-top:0">System</h2>
+      <dl class="facts">
+        <dt>macOS</dt><dd>{{ host.os_pretty or '–' }}</dd>
+        {{ m.role(host, false) }}
+        <dt>Kernel</dt><dd class="mono">{{ host.kernel or '–' }}</dd>
+        <dt>Uptime</dt><dd>{{ host.uptime_seconds|duration }}</dd>
+        <dt>Neustart nötig</dt><dd>{% if host.reboot_required %}<span class="badge warn">ja</span> <span class="muted">{{ (host.facts.reboot_reasons or [])|join('; ') }}</span>
+          {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="{{ host.hostname }} neu starten? Angemeldete Benutzer bekommen eine Mitteilung."><input type="hidden" name="type" value="reboot"><input type="hidden" name="delay_minutes" value="10"><input type="hidden" name="back" value="overview"><button class="small" type="submit">in 10 Minuten neu starten</button></form>{% endif %}{% else %}nein{% endif %}</dd>
+        <dt>FileVault</dt><dd>{{ onoff(mac.filevault) }}</dd>
+        <dt>Firewall</dt><dd>{{ onoff(fw.active if fw else none) }}{% if fw.block_all %} <span class="badge ok">alle eingehenden blockiert</span>{% endif %}{% if fw.stealth %} <span class="muted">Tarnmodus</span>{% endif %}</dd>
+        <dt>Gatekeeper</dt><dd>{{ onoff(mac.gatekeeper) }}</dd>
+        <dt>Systemintegritätsschutz</dt><dd>{{ onoff(mac.sip) }}</dd>
+        <dt>Gastzugang</dt><dd>{{ onoff(mac.guest, good=false) }}</dd>
+        <dt>Automatische Anmeldung</dt><dd>{% if mac.auto_login %}<span class="badge warn">{{ mac.auto_login }}</span>{% else %}aus{% endif %}</dd>
+        <dt>Entfernte Anmeldung / Bildschirmfreigabe</dt><dd>SSH {{ 'an' if mac.ssh else 'aus' }} · Bildschirmfreigabe {{ 'an' if mac.screen_sharing else 'aus' }}</dd>
+        <dt>MDM</dt><dd>{% if mac.mdm %}<span class="badge ok">verwaltet</span>{% else %}<span class="muted">nicht eingeschrieben</span>{% endif %} <span class="muted" style="font-size:12px">{{ mac.mdm_detail or '' }}</span></dd>
+        <dt>Grundschutz</dt><dd><a href="/hosts/{{ host.id }}?tab=security">{% if host.baseline_score is not none %}<span class="badge {{ 'ok' if host.baseline_score >= 90 else 'warn' if host.baseline_score >= 70 else 'crit' }}">{{ host.baseline_score }}/100</span>{% else %}–{% endif %}</a>
+          {% if host.vuln_count %} · <a href="/hosts/{{ host.id }}?tab=security"><span class="badge crit">{{ host.vuln_count }} fehlende Sicherheitsupdates</span></a>{% endif %}</dd>
+        <dt>Agent</dt><dd>{{ host.agent_version or '–' }}
+          {% if agent_state == 'ok' %}<span class="badge ok">aktuell</span>
+          {% elif agent_state == 'outdated' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span>
+            {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Agent auf {{ agent_release.version }} aktualisieren? Die Datei wird nur mit gültiger Signatur installiert."><input type="hidden" name="type" value="agent_update"><input type="hidden" name="back" value="overview"><button class="small" type="submit">Agent aktualisieren</button></form>{% endif %}
+          {% elif agent_state == 'reinstall' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span> <span class="muted" style="font-size:12px">– einmal <code>install.sh</code> ausführen</span>{% endif %}</dd>
+      </dl>
+    </div>
+    <div class="panel">
+      <h2 style="margin-top:0">Hardware</h2>
+      <dl class="facts">
+        <dt>Modell</dt><dd>{{ mac.model_name or 'Mac' }} <span class="muted">{{ mac.model or hw.product or '' }}</span></dd>
+        <dt>Chip / CPU</dt><dd>{{ (hw.cpu or {}).model or mac.chip or '–' }} ({{ (hw.cpu or {}).cores or '?' }} Kerne)</dd>
+        <dt>RAM</dt><dd>{{ ((hw.memory_kb or 0) * 1024)|bytes }}</dd>
+        <dt>Seriennummer</dt><dd class="mono">{{ mac.serial or '–' }}</dd>
+      </dl>
+      <h2>Laufwerke</h2>
+      <table>{% for d in host.facts.disks or [] %}<tr><td class="mono">{{ d.mount }}</td><td>{{ d.fstype }}</td><td>{{ d.used|bytes }} von {{ d.total|bytes }} ({{ (100 * d.used / d.total)|round|int if d.total else 0 }} %)</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table>
+    </div>
+  </div>
+
+{% elif tab == 'security' %}
+  {% if baseline_result %}{% include "_baseline_panel.html" %}{% else %}<div class="panel"><p class="muted">Noch kein Bericht vom Agent.</p></div>{% endif %}
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Sicherheitslücken (fehlende Sicherheitsupdates)</h2>
+      {% if can('operator') and vuln_hits %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Empfohlene Updates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="security"><button type="submit">Sicherheitsupdates installieren</button></form>{% endif %}</div>
+    <p class="muted">Apple veröffentlicht Sicherheitskorrekturen als Softwareupdates (macOS, Safari, Sicherheits-Antworten, XProtect). Jedes ausstehende empfohlene Update zählt als offene Lücke; die CVEs stehen in den Apple-Sicherheitshinweisen. Sie verschwindet, sobald das Update installiert ist.</p>
+    <table><tr><th>Update</th><th>Version</th><th></th></tr>
+      {% for v in vuln_hits or [] %}<tr><td>{{ v.package }}</td><td class="mono">{{ v.fixed }}</td><td>{% if v.url %}<a href="{{ v.url }}" target="_blank" rel="noopener">Apple-Sicherheitshinweise</a>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="3" class="muted">Keine fehlenden Sicherheitsupdates.</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'updates' %}
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Ausstehende Softwareupdates</h2>
+      {% if can('operator') and updates %}<div>
+        <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Nur empfohlene Updates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="updates"><button class="secondary" type="submit">nur empfohlene</button></form>
+        <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle Updates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="back" value="updates"><button type="submit">alle installieren</button></form></div>{% endif %}</div>
+    <p class="muted">Der Agent fragt <code>softwareupdate</code> höchstens alle 6 Stunden ab (und nach jedem Update-Job). <strong>Macs mit Apple-Chip</strong> installieren macOS-Updates nur mit Bestätigung eines Benutzers oder per MDM – der Job meldet das; Safari, XProtect und andere Updates gehen ohne. Neustarts macht der Job nicht von selbst.</p>
+    <p>Automatische Updates: {% if host.autoupdate_enabled == 1 %}<span class="badge ok">an</span>{% elif host.autoupdate_enabled == 0 %}<span class="badge warn">nicht vollständig</span>{% else %}<span class="badge">unbekannt</span>{% endif %}
+      <span class="muted" style="font-size:12px">{{ host.autoupdate_detail or '' }}</span>
+      {% if can('operator') and host.autoupdate_enabled != 1 %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Automatische Updates einschalten (prüfen, laden, macOS-, Sicherheits- und App-Store-Updates installieren)?">
+        <input type="hidden" name="type" value="autoupdate_set"><input type="hidden" name="back" value="updates"><input type="hidden" name="enabled" value="1">
+        <button class="small secondary" type="submit">einschalten</button></form>{% endif %}</p>
+    <table><tr><th>Update</th><th>Version</th><th></th></tr>
+      {% for u in updates %}<tr><td>{{ u.name }}</td><td class="mono">{{ u.new_version }}</td><td>{% if u.security %}<span class="badge crit">Sicherheit</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="3" class="muted">Keine Updates ausstehend.</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'software' %}
+  <div class="panel">
+    <form method="get" class="form-row"><input type="hidden" name="tab" value="software"><input type="search" name="q" value="{{ q }}" placeholder="Programm suchen"><button class="secondary" type="submit">Suchen</button></form>
+    <p class="muted" style="font-size:12px">Programme laut <code>system_profiler</code> (stündlich). Installieren: über euer MDM oder den App Store – syschecker installiert auf Macs keine Programme.</p>
+    <table><tr><th>Programm</th><th>Version</th></tr>
+      {% for p in packages %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td></tr>{% else %}<tr><td colspan="2" class="muted">Keine Programme gemeldet.</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'network' %}
+  <div class="panel">
+    <h2 style="margin-top:0">Netzwerk</h2>
+    <table><tr><th>Schnittstelle</th><th>Status</th><th>MAC</th><th>Adressen</th></tr>
+      {% for i in net.interfaces or [] %}<tr><td>{{ i.name }}</td><td>{{ i.state }}</td><td class="mono">{{ i.mac }}</td>
+        <td class="mono" style="font-size:12px">{% for a in i.addresses or [] %}{{ a.address }}/{{ a.prefix }}{% if a.dynamic %} <span class="badge">DHCP</span>{% endif %}<br>{% endfor %}</td></tr>{% endfor %}</table>
+    <dl class="facts" style="margin-top:10px">
+      <dt>Standard-Gateway</dt><dd class="mono">{% for r in net.routes or [] %}{{ r.gateway }} ({{ r.dev }}){% if not loop.last %}, {% endif %}{% else %}–{% endfor %}</dd>
+      <dt>DNS-Server</dt><dd class="mono">{{ ((net.dns or {}).servers or [])|join(', ') or '–' }}</dd>
+      <dt>Suchdomänen</dt><dd class="mono">{{ ((net.dns or {}).search or [])|join(', ') or '–' }}</dd>
+    </dl>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Firewall (programmbezogen)</h2>
+    <p>{{ onoff(fw.active if fw else none) }} {% if fw.block_all %}<span class="badge ok">alle eingehenden Verbindungen blockiert</span>{% endif %}
+      <span class="muted" style="font-size:12px">integrierte signierte Programme automatisch zulassen: {{ 'ja' if fw.allow_signed else 'nein' }} · heruntergeladene signierte: {{ 'ja' if fw.allow_signed_downloaded else 'nein' }} · Tarnmodus: {{ 'an' if fw.stealth else 'aus' }}</span></p>
+    <table><tr><th>Programm</th><th>Eingehend</th></tr>
+      {% for r in fw.rules or [] %}<tr><td class="mono" style="font-size:12px">{{ r.program }}</td><td><span class="badge {{ 'ok' if r.action == 'block' else 'warn' }}">{{ 'zulassen' if r.action == 'allow' else 'blockieren' }}</span></td></tr>
+      {% else %}<tr><td colspan="2" class="muted">Keine eigenen Programmregeln.</td></tr>{% endfor %}</table>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Lauschende Ports und Erreichbarkeit</h2>
+    <p class="muted" style="font-size:12px">Die macOS-Firewall arbeitet je Programm, nicht je Port: „Von außen“ wertet die Programmregeln, „alle blockieren“ und „signierte Software zulassen“ aus. pf-Regeln werden nicht berücksichtigt.</p>
+    <table><tr><th>Port</th><th>Protokoll</th><th>Adresse</th><th>Prozess</th><th>Von außen</th></tr>
+      {% for p in ports or [] %}<tr style="{{ 'opacity:.6' if p.loopback }}"><td class="mono">{{ p.port }}</td><td>{{ p.proto }}</td><td class="mono">{{ p.address }}</td><td class="mono" style="font-size:12px">{{ p.process }}</td>
+        <td>{% if p.exposure %}<span class="badge {{ 'ok' if p.exposure in ('blockiert', 'nur lokal') else 'warn' if p.exposure == 'eingeschränkt' else 'crit' }}">{{ p.exposure }}</span>
+          <span class="muted" style="font-size:12px">{{ p.exposure_detail }}</span>{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5" class="muted">Keine Ports gemeldet.</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'accounts' %}
+  <div class="panel">
+    <p class="muted" style="margin-top:0">Lokale Konten (UID ab 500, auch mobile Konten aus dem Verzeichnisdienst) und Mitglieder der Gruppe „admin“.</p>
+    <table><tr><th>Konto</th><th>UID</th><th>Administrator</th><th>Anmeldung</th></tr>
+      {% for u in users %}<tr><td>{{ u.name }}</td><td>{{ u.uid }}</td><td>{% if u.admin %}<span class="badge warn">Admin</span>{% endif %}</td>
+        <td>{{ 'ja' if u.login else 'nein' }}</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'changes' %}
+  <div class="panel">
+    <table><tr><th>Zeit</th><th>Programm</th><th>Änderung</th><th>Version</th></tr>
+      {% for e in events %}<tr><td>{{ e.ts|dt }}</td><td>{{ e.name }}</td><td>{{ {'installed': 'installiert', 'removed': 'entfernt', 'changed': 'aktualisiert'}.get(e.action, e.action) }}</td>
+        <td class="mono" style="font-size:12px">{{ e.old_version or '' }}{% if e.old_version and e.new_version %} → {% endif %}{{ e.new_version or '' }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Noch keine Änderungen.</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'jobs' %}
+  {% if can('operator') %}
+  <div class="panel">
+    <h2 style="margin-top:0">Neuer Job</h2>
+    <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Mac ausführen?" class="form-row">
+      <label>Aktion<select name="type">{% for k in MAC_JOBS if k not in ('verify', 'autoupdate_set', 'diagnose', 'mac_harden') %}<option value="{{ k }}">{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
+      <label>Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="10" min="0" max="1440" style="width:90px"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur empfohlene Updates</label>
+      <label style="flex-direction:row;align-items:center;gap:6px" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
+      <button type="submit">Anlegen</button>
+    </form>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Härtungen: Reiter „Sicherheit“ („Fix vorbereiten“). Vor einem Neustart bekommt der angemeldete Benutzer eine Mitteilung. Der macOS-Agent führt nur diese Job-Arten aus.</p>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Diagnose</h2>
+    <form method="post" action="/hosts/{{ host.id }}/diagnose" class="form-row">
+      <label>Thema<select name="topic">{% for k, v in diag_topics_for(host).items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label>launchd-Label (nur bei „Dienst“)<input name="unit" placeholder="z. B. com.openssh.sshd" style="width:200px"></label>
+      <button type="submit" class="secondary">Log/Status holen</button>
+    </form>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Nur lesend: Systemprotokoll (Fehler der letzten 24 h), Softwareupdate (offen, Verlauf, Einstellungen), Netzwerk, DNS, Firewall, Zeit, Agent-Log, Laufwerke/FileVault, einzelner launchd-Dienst.</p>
+  </div>
+  {% endif %}
+  <div class="panel">
+    <table><tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
+      {% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
+        <td>{{ m.jobstatus(j.status) }}{% if j.held_until %} <span class="badge">wartet {{ j.held_until }}</span>{% endif %}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
+      {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}</table>
+  </div>
+{% endif %}
+{% endblock %}
