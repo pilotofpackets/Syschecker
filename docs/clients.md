@@ -48,7 +48,7 @@ Die Agents melden sich nach dem Aufwachen aus dem Ruhezustand und nach dem Verbi
 
 Kurzfassung der Einrichtung:
 
-1. Skript in eine Freigabe legen, die **nur Domänencomputer lesen** dürfen (z. B. `\\dateiserver\syschecker$`) – es enthält das Client-Token; SYSVOL ist für alle Benutzer lesbar.
+1. **Das GPO-Skript in eine Freigabe legen, die nur Domänencomputer lesen dürfen** (z. B. `\\dateiserver\syschecker$`). Es enthält das Client-Token, deshalb **nicht in SYSVOL ablegen** (SYSVOL ist für alle Domänenbenutzer lesbar).
 2. GPO an die OU der Arbeitsplätze: *Computerkonfiguration → Richtlinien → Windows-Einstellungen → Skripts → Starten → Reiter „Skripts“*: Programm `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, Parameter `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\dateiserver\syschecker$\syschecker-gpo.ps1`.
 3. *Administrative Vorlagen → System → Anmelden → „Beim Neustart … immer auf das Netzwerk warten“* aktivieren.
 4. Testen: `gpupdate /force`, neu starten, Protokoll `C:\ProgramData\syschecker\gpo.log`.
@@ -84,7 +84,7 @@ Zusammengeführt wird über die MAC (DHCP) bzw. den Rechnernamen (AD); meldet si
 
 ### Quellen einrichten (*Verwaltung → Erkennung (AD, DHCP)*, Admins)
 
-Alle Quellen werden nur gelesen. Zugangsdaten werden nie wieder angezeigt; „testen“ prüft die Verbindung, ohne etwas zu übernehmen. Abgleich standardmäßig alle 30 Minuten, „jetzt abgleichen“ auf der Geräteseite.
+Alle Quellen lassen sich **gleichzeitig** nutzen (z. B. AD + Windows-DHCP auf den Domänencontrollern + OPNsense + Kea); Geräte werden über MAC bzw. Rechnernamen zu einem Eintrag zusammengeführt, die Spalte „Quelle“ zeigt, wer sie kennt. Windows-DHCP: beliebig viele Server; Kea und OPNsense: je eine Instanz. Alle Quellen werden nur gelesen. Zugangsdaten werden nie wieder angezeigt; „testen“ prüft die Verbindung, ohne etwas zu übernehmen. Abgleich standardmäßig alle 30 Minuten, „jetzt abgleichen“ auf der Geräteseite.
 
 | Quelle | Was eintragen | Hinweise |
 |---|---|---|

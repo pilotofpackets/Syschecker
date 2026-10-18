@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**303 Endpunkte.**
+**304 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -374,6 +374,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
+| GET | `/api/v1/about` | viewer | Versionen: Server, Linux- und Windows-Agent (mit Signatur-Status), Agent-Versionen im Einsatz. |
 | GET | `/api/v1/clients` | viewer | Clients mit Status (online / away = nicht verbunden), zuletzt gesehen und verwaist. Filter: connected, away, orphaned, security, vulns, reboot, windows, linux. |
 | GET | `/api/v1/clients/enroll` | admin | Client-Token und wie man es nutzt: GPO-Skript (Windows) und Einzeiler (Linux). |
 | GET | `/api/v1/clients/gpo-script` | admin | GPO-Startskript (PowerShell, UTF-8 mit BOM) mit Server-Adresse, Client-Token und ggf. interner CA. |

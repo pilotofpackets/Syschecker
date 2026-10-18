@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Über syschecker{% endblock %}
+{% block content %}
+<h1>Über syschecker</h1>
+<div class="cols">
+  <div class="panel">
+    <h2 style="margin-top:0">Versionen</h2>
+    <dl class="facts">
+      <dt>Server</dt><dd><strong>{{ a.server.version }}</strong></dd>
+      <dt>Linux-Agent</dt><dd><strong>{{ a.linux_agent.version or '–' }}</strong>
+        {% if a.linux_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.linux_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.linux_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
+      <dt>Windows-Agent</dt><dd><strong>{{ a.windows_agent.version or '–' }}</strong>
+        {% if a.windows_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.windows_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.windows_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
+      <dt>Update-Schlüssel</dt><dd class="mono">{{ a.update_key or '–' }}</dd>
+      <dt>Python</dt><dd>{{ a.server.python }} <span class="muted">· SQLite {{ a.server.sqlite }} · {{ a.server.system }}</span></dd>
+    </dl>
+    <p class="muted" style="font-size:12px">Agents im Einsatz aktualisieren: Hosts per Knopf auf der Host-Seite, alle unter <em>Bereitstellen → PXE &amp; USB-Installation → Agent-Updates</em>; Clients aktualisieren sich selbst.</p>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Agents im Einsatz</h2>
+    <table><tr><th>System</th><th>Version</th><th class="num">Hosts</th><th></th></tr>
+      {% for r in a.agents_in_use %}<tr><td>{{ r.os }}</td><td class="mono">{{ r.version }}</td><td class="num">{{ r.hosts }}</td>
+        <td>{% if r.state == 'aktuell' %}<span class="badge ok">aktuell</span>{% elif r.state == 'veraltet' %}<span class="badge warn">veraltet</span>{% else %}<span class="badge">{{ r.state }}</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Noch keine Hosts.</td></tr>{% endfor %}</table>
+  </div>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Neu in {{ a.server.version }}</h2>
+  <ul>{% for c in a.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+  <p class="muted" style="font-size:12px">Dokumentation: <code>README.md</code> und <code>docs/</code> im Repository · API: <a href="/api/docs">/api/docs</a>, Liste aller Endpunkte in <code>docs/api.md</code> · per API: <code>GET /api/v1/about</code></p>
+</div>
+{% endblock %}

@@ -1,6 +1,6 @@
 # Sicherheitsanalyse
 
-Stand: Version 0.9 (Agent 0.10.0, Windows-Agent 0.11.0-win), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
+Stand: Version 0.10 (Agent 0.10.0, Windows-Agent 0.11.0-win), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
 
 **Kurzfassung:**
 - Der **Agent läuft als root** und baut nur **ausgehende** Verbindungen auf.

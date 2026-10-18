@@ -190,3 +190,53 @@ def test_fetch_ad_against_real_ldap(app, api, slapd, tmp_path):
     assert sorted(c["hostname"] for c in got) == ["pc-000", "pc-001", "pc-002"]
     with pytest.raises(discovery.DiscoveryError, match="Lesekonto"):
         discovery.fetch_ad(app.state.db, dict(ad, bind_password="falsch"))
+
+
+def test_all_sources_at_once(app, api, client, web, dhcp, monkeypatch):
+    """AD + OPNsense + Windows-DHCP gleichzeitig: dasselbe Gerät landet in einem Eintrag mit allen Quellen."""
+    db = app.state.db
+    creds = enroll(client, "dc1")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    api.put("/api/v1/settings/clients", json={"networks": "10.20.0.0/16"})
+    r = api.put("/api/v1/settings/discovery", json={
+        "ad": {"enabled": True, "urls": "ldaps://dc1", "base_dn": "DC=firma,DC=lan"},
+        "opnsense": {"enabled": True, "url": dhcp["url"], "api_key": "k", "api_secret": "s"},
+        "windows_dhcp": {"enabled": True, "host_ids": [creds["host_id"]]}})
+    assert r.status_code == 200
+    monkeypatch.setattr(discovery, "fetch_ad", lambda db_, ad: discovery.ad_parse(
+        [{"cn": ["NB-ANNA"], "operatingSystem": ["Windows 11 Pro"], "userAccountControl": ["4096"],
+          "distinguishedName": ["CN=NB-ANNA,OU=Clients,DC=firma,DC=lan"]}]))
+    res = api.post("/api/v1/discovery/run").json()
+    assert res["ad"]["ok"] and res["opnsense"]["ok"] and "kea" not in res
+    rep = win_report("dc1", updates=[])
+    rep["dhcp_leases"] = [{"ip": "10.20.0.30", "mac": "AA-BB-CC-00-00-30", "hostname": "nb-anna", "state": "Active"}]
+    a.post("/api/v1/agent/report", json=rep)
+    rows = db.query("SELECT hostname, mac, os, sources FROM discovered_devices")
+    assert len(rows) == 1
+    assert rows[0]["mac"] == "aa:bb:cc:00:00:30" and rows[0]["os"] == "Windows 11 Pro"
+    assert set(rows[0]["sources"].split(",")) == {"ad", "opnsense", "windows:dc1"}
+    page = web.get("/settings/discovery").text
+    assert "Alle Quellen lassen sich gleichzeitig nutzen" in page
+
+
+def test_about_page_and_footer(app, api, web, client):
+    from syschecker_server import __version__, signing
+    a = api.get("/api/v1/about").json()
+    assert a["server"]["version"] == __version__ == "0.10.0"
+    assert a["linux_agent"]["version"] == signing.agent_release(app.state.settings)["version"]
+    assert a["windows_agent"]["version"].endswith("-win") and a["windows_agent"]["signed"] is True
+    creds = enroll(client, "web01")
+    t = TestClient(app)
+    t.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("web01")
+    rep["agent_version"] = "0.1.0"
+    t.post("/api/v1/agent/report", json=rep)
+    assert {"os": "Linux", "version": "0.1.0", "hosts": 1, "state": "veraltet"} in api.get(
+        "/api/v1/about").json()["agents_in_use"]
+    page = web.get("/about").text
+    assert "Neu in 0.10.0" in page and a["windows_agent"]["version"] in page and "veraltet" in page
+    dash = web.get("/").text
+    assert f"Linux-Agent {a['linux_agent']['version']}" in dash and 'href="/about"' in dash
+    assert "Windows-Agent" not in client.get("/login").text                # Versionen der Agents nur angemeldet
+    assert "nicht in SYSVOL ablegen" in web.get("/clients/gpo").text

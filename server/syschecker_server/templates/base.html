@@ -29,7 +29,7 @@
                                  ("PXE & USB-Installation", "/provisioning", "operator"),
                                  ("Proxmox-VMs", "/vms", "viewer"), ("Proxmox-Zustand (Nodes, Storage)", "/proxmox-health", "viewer"), ("VM-Vorlagen", "/vm-templates", "operator"),
                                  ("VM-Sicherung (Backups, Snapshots)", "/vm-policies", "viewer")]),
-    ("Berichte", "viewer", [("Berichte & Export", "/reports", "viewer")]),
+    ("Berichte", "viewer", [("Berichte & Export", "/reports", "viewer"), ("Über syschecker (Versionen)", "/about", "viewer")]),
     ("Verwaltung", "admin", [("Benutzer & Rollen", "/users", "admin"), ("Anmeldung (LDAP/SSO)", "/settings/auth", "admin"),
                              ("Benachrichtigungen", "/settings", "admin"), ("Log-Weiterleitung (Syslog/SIEM)", "/settings/forward", "admin"),
                              ("Grenzwerte", "/settings/health", "admin"), ("Proxmox-Umgebungen", "/settings/proxmox", "admin"), ("Server-Adresse & Umzug", "/settings/server", "admin"),
@@ -72,7 +72,7 @@
   {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
   {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
-  <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }} · <a href="/api/docs">API</a></p>
+  <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }}{% if agent_versions and user %} · Linux-Agent {{ agent_versions[0] }} · Windows-Agent {{ agent_versions[1] }}{% endif %} · <a href="/about">Über</a> · <a href="/api/docs">API</a></p>
 </main>
 <script>
 // Sicherheitsabfragen: Text steht als Attribut (wird nie als JavaScript ausgewertet)

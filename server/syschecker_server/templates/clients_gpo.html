@@ -5,6 +5,8 @@
 <p class="muted">Ein Computer-Startskript sorgt auf jedem Windows-Client dafür, dass der syschecker-Agent installiert ist, läuft und aktuell ist –
 auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht dafür <strong>kein Admin-Konto</strong> und auf den Clients muss kein Port offen sein.</p>
 
+<div class="flash error" style="margin-bottom:12px"><strong>Wichtig:</strong> Das GPO-Skript in eine Freigabe legen, die nur Domänencomputer lesen dürfen. Es enthält das Client-Token, deshalb nicht in SYSVOL ablegen.</div>
+
 <div class="panel">
   <h2 style="margin-top:0">1. Skript herunterladen</h2>
   <p><a class="btn" href="/clients/gpo/syschecker-gpo.ps1">syschecker-gpo.ps1 herunterladen</a>

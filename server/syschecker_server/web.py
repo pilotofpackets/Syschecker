@@ -101,6 +101,10 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     ctx.setdefault("error", request.query_params.get("err"))
     ctx.setdefault("now_ts", int(time.time()))
     ctx.setdefault("ACTIONS", VM_ACTIONS)
+    if "agent_versions" not in ctx:           # Fußzeile: aktuelle Versionen auf jeder Seite
+        st = request.app.state.settings
+        ctx["agent_versions"] = (signing.agent_release(st).get("version") or "–",
+                                 signing.windows_release(st).get("version") or "–")
     theme = (ctx["user"] or {}).get("theme") if ctx["user"] else request.cookies.get("theme", "")
     ctx.setdefault("theme", theme if theme in THEMES else "")
     if template == "login.html":

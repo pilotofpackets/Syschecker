@@ -2,6 +2,9 @@
 {% block title %}Erkennung (AD, DHCP){% endblock %}
 {% block content %}
 <h1>Erkennung (AD, DHCP)</h1>
+<div class="flash" style="margin-bottom:12px"><strong>Alle Quellen lassen sich gleichzeitig nutzen</strong> – z. B. AD + Windows-DHCP auf den Domänencontrollern + OPNsense + Kea.
+  Jede Quelle hat ihr eigenes Häkchen. Geräte werden über die MAC-Adresse (DHCP) bzw. den Rechnernamen (AD) zu einem Eintrag zusammengeführt; welche Quellen ein Gerät kennen, steht in der Spalte „Quelle“.
+  Windows-DHCP: beliebig viele DHCP-Server auswählbar; Kea und OPNsense: je eine Instanz.</div>
 <p class="muted">Quellen für <a href="/discovery">Gefundene Geräte</a>. syschecker liest nur – am AD, DHCP-Server und an den Geräten wird nichts geändert.
 Zugangsdaten werden nie wieder angezeigt; leer lassen = unverändert. Nach dem Speichern „testen“ prüft die Verbindung, ohne etwas zu übernehmen.</p>
 {% set cfg_ad = cfg.ad %}{% set kea = cfg.kea %}{% set opn = cfg.opnsense %}{% set wd = cfg.windows_dhcp %}
