@@ -1,6 +1,6 @@
 # Inventar
 
-*Rechner → Inventar* ist eine Aufstellung aller Rechner mit Agent (Server und Clients, Linux, Windows, macOS) – zum
+*Maschinen → Inventar* ist eine Aufstellung aller Rechner mit Agent (Server und Clients, Linux, Windows, macOS) – zum
 Nachschlagen, für die Hardware-Planung und als Export für Excel oder eine Inventarverwaltung (Snipe-IT, GLPI …).
 
 ## Was drinsteht

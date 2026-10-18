@@ -35,14 +35,25 @@ Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts
 </div>
 
 <div class="panel">
-  <div class="toolbar" style="margin:0">
+  <div class="toolbar" style="margin:0 0 8px">
     <div>{% for k, v in FILTERS.items() %}<a class="btn small {{ '' if flt == k else 'secondary' }}" href="/clients{{ '?filter=' ~ k if k }}">{{ v }}</a> {% endfor %}</div>
-    <a class="btn small secondary" href="/api/v1/clients{{ '?filter=' ~ flt if flt }}">JSON</a>
+    <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <input type="search" placeholder="Filtern …" oninput="filterClients(this.value)" style="max-width:220px">
+      <span class="muted" style="font-size:12px">Export (gefiltert):</span>
+      <a class="btn small secondary" id="cexp-csv" href="/export/hosts.csv?role=client{{ '&filter=' ~ flt if flt }}">CSV</a>
+      <a class="btn small secondary" id="cexp-json" href="/export/hosts.json?role=client{{ '&filter=' ~ flt if flt }}">JSON</a>
+      <a class="btn small secondary" href="/export/summary.csv" title="Kennzahlen aller Server und Clients">Kennzahlen</a>
+    </span>
   </div>
-  <table>
-    <tr><th>Client</th><th>System</th><th>Status</th><th>Zuletzt gesehen</th><th>Updates</th><th>Lücken</th><th>Grundschutz</th><th>Agent</th></tr>
+  <table id="clients">
+    <thead><tr><th>Client</th><th>System</th><th>Status</th><th>Zuletzt gesehen</th><th>Updates</th><th>Lücken</th><th>Grundschutz</th><th>Agent</th></tr></thead>
+    <tbody>
     {% for h in rows %}
-    <tr><td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a><div class="muted mono" style="font-size:11px">{{ h.primary_ip or '' }}</div></td>
+    {% set st = row_state(h, true) %}
+    <tr class="st-{{ st[0] }}"><td class="hostname-cell"><div class="line1"><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a>
+      <span class="badge st-{{ st[0] }}" title="{{ st[2] }}">{{ st[1] }}</span>
+      {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</div>
+      <div class="line2 mono">{{ h.primary_ip or '' }}</div></td>
       <td>{% if h.os_id == 'windows' %}<span class="badge os-win">⊞</span>{% elif h.os_id == 'macos' %}<span class="badge os-mac">⌘</span>{% else %}<span class="badge os-linux">🐧</span>{% endif %} {{ h.os_pretty or '–' }}</td>
       <td>{{ m.status(h) }}{% if h.orphaned %} <span class="badge warn">verwaist</span>{% endif %}</td>
       <td>{{ h.last_seen|ago }}</td>
@@ -51,7 +62,20 @@ Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts
       <td>{% if h.baseline_score is not none %}<span class="badge {{ 'ok' if h.baseline_score >= 90 else 'warn' if h.baseline_score >= 70 else 'crit' }}">{{ h.baseline_score }}</span>{% else %}–{% endif %}</td>
       <td class="mono" style="font-size:12px">{{ h.agent_version or '–' }}</td></tr>
     {% else %}<tr><td colspan="8" class="muted">Keine Clients{% if flt %} mit diesem Filter{% endif %}. Clients kommen über das Client-Token (GPO-Skript, SSH-Push) dazu, als Windows 10/11 oder aus einem Client-Netz.</td></tr>{% endfor %}
+    </tbody>
   </table>
+  <script>
+  function filterClients(q) {
+    ['csv', 'json'].forEach(function (f) {     // Export übernimmt Filterknopf und Suchtext
+      var a = document.getElementById('cexp-' + f);
+      a.href = '/export/hosts.' + f + '?role=client{{ "&filter=" ~ flt if flt }}' + (q ? '&q=' + encodeURIComponent(q) : '');
+    });
+    q = q.toLowerCase();
+    document.querySelectorAll('#clients tbody tr').forEach(function (tr) {
+      tr.style.display = tr.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
+    });
+  }
+  </script>
 </div>
 
 {% if can('admin') %}

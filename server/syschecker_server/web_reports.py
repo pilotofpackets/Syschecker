@@ -69,10 +69,10 @@ def _json_download(data, filename: str) -> Response:
 
 
 @router.get("/export/{kind}.{fmt}")
-def export_file(request: Request, kind: str, fmt: str, group: str = "", q: str = "",
+def export_file(request: Request, kind: str, fmt: str, group: str = "", q: str = "", role: str = "", filter: str = "",
                 user: str = Depends(require_web_user), db: Database = Depends(get_db)):
     """Exporte als CSV oder JSON. kind = hosts, updates, packages, … oder summary (Kennzahlen der Übersicht);
-    q = nur Zeilen mit diesem Text (wie das Filterfeld der Host-Übersicht)."""
+    q = nur Zeilen mit diesem Text (wie das Filterfeld); role = server oder client (Seiten Server bzw. Clients)."""
     if fmt not in ("csv", "json") or (kind not in export.KINDS and kind != "summary"):
         raise HTTPException(status_code=404)
     stamp = _stamp(db)
@@ -85,11 +85,16 @@ def export_file(request: Request, kind: str, fmt: str, group: str = "", q: str =
                                        [[export.SUMMARY_LABELS.get(k, k), k, v] for k, v in data.items()]),
                          f"syschecker-kennzahlen-{stamp}.csv", "text/csv; charset=utf-8")
     try:
-        header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db), q=q.strip())
+        host_ids = None
+        if role == "client" and filter:                       # Filterknopf der Clients-Seite (verbunden, verwaist …)
+            from .web_clients import client_list
+            host_ids = [h["id"] for h in client_list(db, request.app.state.settings.offline_after, filter)]
+        header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db), host_ids=host_ids,
+                                      q=q.strip(), role=role)
     except ValueError as e:
         return redirect("/reports", err=str(e))
-    db.audit(user, f"export.{fmt}", f"{kind} {group} {q}".strip())
-    suffix = "".join(c if c.isalnum() or c in "-_" else "_" for c in group)
+    db.audit(user, f"export.{fmt}", f"{kind} {group} {role} {q}".strip())
+    suffix = "".join(c if c.isalnum() or c in "-_" else "_" for c in "-".join(x for x in (role, group) if x))
     name = f"syschecker-{kind}{'-' + suffix if suffix else ''}-{stamp}"
     if fmt == "json":
         return _json_download([dict(zip(header, r)) for r in rows], name + ".json")

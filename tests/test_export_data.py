@@ -19,7 +19,7 @@ def test_overview_export_with_filter(app, web, client):
     _host(app, client, "web01")
     _host(app, client, "db01")
     page = web.get("/").text
-    assert 'id="exp-csv"' in page and 'href="/export/hosts.json"' in page
+    assert 'id="exp-csv"' in page and 'href="/export/hosts.json?role=server"' in page
     rows = json.loads(web.get("/export/hosts.json").content)
     assert {r["Host"] for r in rows} == {"web01", "db01"}
     rows = json.loads(web.get("/export/hosts.json?q=db0").content)
@@ -33,6 +33,26 @@ def test_overview_export_with_filter(app, web, client):
     assert "Kennzahlen CSV" in web.get("/dashboard").text
     reports = web.get("/reports").text
     assert 'formaction="/export/services.json"' in reports and "/export/summary.csv" in reports
+
+
+def test_clients_export_like_servers(app, web, api, client):
+    _host(app, client, "web01")
+    pc = _host(app, client, "pc-0815")
+    app.state.db.execute("UPDATE hosts SET role = 'client' WHERE id = ?", (pc,))
+    page = web.get("/clients").text
+    # gleiche Export-Knöpfe und Filterfeld wie auf der Server-Seite
+    assert 'id="cexp-csv"' in page and 'href="/export/hosts.json?role=client"' in page and "filterClients" in page
+    assert "/export/summary.csv" in page and "/api/v1/clients" not in page
+    assert [r["Host"] for r in json.loads(web.get("/export/hosts.json?role=client").content)] == ["pc-0815"]
+    assert [r["Host"] for r in json.loads(web.get("/export/hosts.json?role=server").content)] == ["web01"]
+    rows = json.loads(web.get("/export/hosts.json").content)
+    assert {r["Rolle"] for r in rows} == {"Client", "Server"}
+    # Filterknopf der Clients-Seite wird mitgenommen
+    assert 'href="/export/hosts.csv?role=client&amp;filter=away"' in web.get("/clients?filter=away").text
+    assert json.loads(web.get("/export/hosts.json?role=client&filter=away").content) == []
+    assert web.get("/export/hosts.json?role=quatsch").status_code in (303, 307, 200)
+    r = api.get("/api/v1/exports/hosts?role=client").json()
+    assert [row[0] for row in r["rows"]] == ["pc-0815"]
 
 
 def test_host_detail_export(app, web, api, client):

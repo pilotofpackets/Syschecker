@@ -36,7 +36,7 @@ Sicherheit: PKCE (S256), `state` und `nonce`; das ID-Token kommt direkt vom Toke
 ## Gruppen → Rechte
 
 - **Rollen:** je Zeile eine Gruppe – als Name (`linux-admins`, passt auf den CN) oder als vollständiger DN (passt nur genau auf diese Gruppe). Es gilt die höchste passende Rolle. Ohne passende Gruppe: *kein Zugang* (Standard) oder eine Standardrolle.
-- **Hostgruppen** (Rechte pro Gruppe, siehe *Rechner → Gruppen*): je Zeile `Verzeichnisgruppe | Hostgruppe`, `*` = alle Hosts. Beispiel:
+- **Hostgruppen** (Rechte pro Gruppe, siehe *Maschinen → Gruppen*): je Zeile `Verzeichnisgruppe | Hostgruppe`, `*` = alle Hosts. Beispiel:
 
   ```
   team-web   | Webserver

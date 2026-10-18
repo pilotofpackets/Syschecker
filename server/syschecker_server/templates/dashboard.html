@@ -69,8 +69,8 @@
     <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <input type="search" placeholder="Filtern …" oninput="filterRows(this.value)" style="max-width:260px">
       <span class="muted" style="font-size:12px">Export (gefiltert):</span>
-      <a class="btn small secondary" id="exp-csv" href="/export/hosts.csv">CSV</a>
-      <a class="btn small secondary" id="exp-json" href="/export/hosts.json">JSON</a>
+      <a class="btn small secondary" id="exp-csv" href="/export/hosts.csv?role=server">CSV</a>
+      <a class="btn small secondary" id="exp-json" href="/export/hosts.json?role=server">JSON</a>
       <a class="btn small secondary" href="/export/summary.csv" title="Kennzahlen aller Hosts">Kennzahlen</a>
       {% if can('operator') %}<a class="btn small" href="/jobs#bulk" title="Job für mehrere Hosts anlegen (Updates, Neustart …)">Massenaktion …</a>{% endif %}
     </span>
@@ -83,10 +83,13 @@
     </tr></thead>
     <tbody>
     {% for h in hosts %}
-      <tr>
-        <td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a>{% if (h.maintenance_until or 0) > now_ts %} <span class="badge" title="Wartung bis {{ h.maintenance_until|dt }}: {{ h.maintenance_reason or '' }}">Wartung</span>{% endif %}<br><span class="muted mono">{{ h.primary_ip or '' }}</span>{% if h.location %} <span class="muted" style="font-size:11px">· {{ h.location }}</span>{% endif %}
-          {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</td>
-        <td>{{ m.status(h) }}{% for r in h.offline_reasons %}<div class="muted" style="font-size:12px">{{ r }}</div>{% endfor %}</td>
+      {% set st = row_state(h) %}
+      <tr class="st-{{ st[0] }}">
+        <td class="hostname-cell"><div class="line1"><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a>
+          <span class="badge st-{{ st[0] }}" title="{{ st[2] }}{% if st[0] == 'maint' %} – bis {{ h.maintenance_until|dt }}{% endif %}">{{ st[1] }}</span>
+          {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</div>
+          <div class="line2"><span class="mono">{{ h.primary_ip or '' }}</span>{% if h.location %} · {{ h.location }}{% endif %}</div></td>
+        <td style="white-space:nowrap">{{ m.status(h) }}{% for r in h.offline_reasons %}<div class="muted" style="font-size:12px">{{ r }}</div>{% endfor %}</td>
         <td>{{ m.ping(h) }}</td>
         <td>{{ h.os_pretty or '–' }}</td>
         <td class="mono">{{ h.kernel or '–' }}</td>
@@ -128,7 +131,7 @@ setInterval(function () {
 function filterRows(q) {
   ['csv', 'json'].forEach(function (f) {     // Export übernimmt den Filter
     var a = document.getElementById('exp-' + f);
-    if (a) a.href = '/export/hosts.' + f + (q ? '?q=' + encodeURIComponent(q) : '');
+    if (a) a.href = '/export/hosts.' + f + '?role=server' + (q ? '&q=' + encodeURIComponent(q) : '');
   });
   q = q.toLowerCase();
   document.querySelectorAll('#hosts tbody tr').forEach(function (tr) {

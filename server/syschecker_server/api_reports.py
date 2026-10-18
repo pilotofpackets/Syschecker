@@ -26,15 +26,15 @@ def export_kinds(user: str = Depends(api_role("viewer"))):
 
 
 @router.get("/exports/{kind}")
-def export_data(kind: str, group: str = "", host_id: str = "", q: str = "", format: str = "json",
+def export_data(kind: str, group: str = "", host_id: str = "", q: str = "", role: str = "", format: str = "json",
                 user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
     """Export als JSON (Spalten + Zeilen) oder CSV (`format=csv`), optional nur eine Hostgruppe (`group`),
-    ein Host (`host_id`) oder Zeilen mit einem Suchtext (`q`)."""
+    ein Host (`host_id`), nur Server bzw. Clients (`role=server|client`) oder Zeilen mit einem Suchtext (`q`)."""
     if kind not in export.KINDS:
         raise HTTPException(status_code=404, detail="Unbekannter Export")
     try:
         header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db),
-                                      host_ids=[host_id] if host_id else None, q=q.strip())
+                                      host_ids=[host_id] if host_id else None, q=q.strip(), role=role)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     db.audit(user, "export." + ("csv" if format == "csv" else "json"), f"{kind} {group} (API)".strip())

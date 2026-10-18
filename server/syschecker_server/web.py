@@ -92,6 +92,30 @@ def _fix_globals() -> None:
 _fix_globals()
 
 
+def row_state(h: dict, client: bool = False) -> tuple[str, str, str]:
+    """Zustand einer Hostzeile für Farbe und Badge: (CSS-Klasse, Beschriftung, Tooltip).
+    maint (grau) = Wartung, down (rot) = offline bzw. Client verwaist, warn (gelb) = online mit offenen Punkten,
+    idle = Client gerade nicht verbunden (normal), new = noch kein Bericht, ok (grün) = alles in Ordnung."""
+    if (h.get("maintenance_until") or 0) > time.time():
+        return "maint", "Wartung", (h.get("maintenance_reason") or "")
+    if client and h.get("orphaned"):
+        return "down", "verwaist", "meldet sich seit Langem nicht mehr"
+    if not client and h.get("status") == "offline":
+        return "down", "offline", "; ".join(h.get("offline_reasons") or [])
+    if h.get("status") == "new":
+        return "new", "neu", "noch kein Bericht"
+    open_points = [label for key, label in (("security_count", "Sicherheitsupdates"), ("update_count", "Updates"),
+                                            ("reboot_required", "Neustart"), ("health_crit", "Zustand"),
+                                            ("health_warn", "Zustand"), ("drift_count", "Abweichungen"),
+                                            ("container_problems", "Container"), ("vuln_count", "Lücken"))
+                   if h.get(key)]
+    if open_points:
+        return "warn", open_points[0], ", ".join(dict.fromkeys(open_points))
+    if client and h.get("status") == "away":
+        return "idle", "nicht verbunden", "normal für Clients"
+    return "ok", "OK", "alles in Ordnung"
+
+
 def render(request: Request, template: str, **ctx) -> HTMLResponse:
     if "user" not in ctx:
         ctx["user"] = current_user(request)
@@ -99,6 +123,7 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     if "can" not in ctx:
         ctx["can"] = lambda required: has_role(role, required)
     ctx["ROLES"] = ROLES
+    ctx["row_state"] = row_state
     ctx.setdefault("flash", request.query_params.get("msg"))
     ctx.setdefault("error", request.query_params.get("err"))
     ctx.setdefault("now_ts", int(time.time()))

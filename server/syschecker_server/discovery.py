@@ -656,7 +656,7 @@ def _notify(db: Database, cfg: dict, new_ids: list[int], first_ever: bool) -> No
                  for r in rows[:20]]
         notifier.emit("device_discovered", f"{len(rows)} neue(s) Gerät(e) im Netz ohne Agent",
                       "\n    ".join(lines) + ("\n    …" if len(rows) > 20 else "")
-                      + "\n    Details: Rechner → Gefundene Geräte")
+                      + "\n    Details: Maschinen → Gefundene Geräte")
 
 
 def devices(db: Database, flt: str = "") -> list[dict]:

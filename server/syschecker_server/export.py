@@ -47,8 +47,12 @@ def _dt(ts, tz=None) -> str:
     return datetime.fromtimestamp(ts, tz).strftime("%Y-%m-%d %H:%M") if ts else ""
 
 
-def _hosts(db: Database, group: str | None) -> list[dict]:
+def _hosts(db: Database, group: str | None, role: str = "") -> list[dict]:
     hosts = db.list_hosts()
+    if role:
+        if role not in ("server", "client"):
+            raise ValueError("Rolle: server, client oder leer")
+        hosts = [h for h in hosts if (h.get("role") or "server") == role]
     if group:
         g = groups.get_group(db, group)
         if not g:
@@ -59,18 +63,18 @@ def _hosts(db: Database, group: str | None) -> list[dict]:
 
 
 def dataset(db: Database, kind: str, group: str | None = None, tz=None, host_ids=None,
-            q: str = "") -> tuple[list[str], list[list]]:
+            q: str = "", role: str = "") -> tuple[list[str], list[list]]:
     """Export-Tabelle. host_ids: nur diese Hosts (z. B. Host-Seite); q: nur Zeilen, die den Text enthalten
-    (wie das Filterfeld der Übersicht)."""
-    header, rows = _dataset(db, kind, group, tz, host_ids)
+    (wie das Filterfeld der Übersicht); role: nur Server bzw. nur Clients."""
+    header, rows = _dataset(db, kind, group, tz, host_ids, role)
     if q:
         needle = q.lower()
         rows = [r for r in rows if needle in " ".join(str(v) for v in r).lower()]
     return header, rows
 
 
-def _dataset(db: Database, kind: str, group: str | None, tz, host_ids) -> tuple[list[str], list[list]]:
-    hosts = _hosts(db, group)
+def _dataset(db: Database, kind: str, group: str | None, tz, host_ids, role: str = "") -> tuple[list[str], list[list]]:
+    hosts = _hosts(db, group, role)
     if host_ids is not None:
         wanted = set(host_ids)
         hosts = [h for h in hosts if h["id"] in wanted]
@@ -81,7 +85,7 @@ def _dataset(db: Database, kind: str, group: str | None, tz, host_ids) -> tuple[
         header = ["Host", "FQDN", "IP", "Betriebssystem", "Kernel", "Profil", "Tags", "Agent", "Pakete", "Updates",
                   "Sicherheitsupdates", "Neustart nötig", "Sicherheitslücken", "Zustand kritisch", "Zustand Warnung",
                   "Support-Ende", "Updates gesperrt", "Grundschutz (Punkte)", "Team", "Ansprechpartner", "Standort",
-                  "Zuletzt gesehen"]
+                  "Zuletzt gesehen", "Rolle"]
         rows = []
         from .teams import team_map
         tmap = team_map(db)
@@ -94,7 +98,7 @@ def _dataset(db: Database, kind: str, group: str | None, tz, host_ids) -> tuple[
                          found[0] if found else "", "ja" if h["update_lock"] else "nein",
                          "" if h.get("baseline_score") is None else h["baseline_score"],
                          (tmap.get(h["id"]) or {}).get("name", ""), h.get("contact") or "", h.get("location") or "",
-                         _dt(h["last_seen"], tz)])
+                         _dt(h["last_seen"], tz), "Client" if h.get("role") == "client" else "Server"])
         return header, rows
     if kind == "updates":
         header = ["Host", "Paket", "Architektur", "Installiert", "Neu", "Quelle", "Sicherheit", "Offen seit"]

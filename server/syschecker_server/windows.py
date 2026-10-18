@@ -591,7 +591,7 @@ if ($Token) {
         [Security.Cryptography.DataProtectionScope]::LocalMachine)
     @{ server_url = $Server.TrimEnd('/'); token_dpapi = [Convert]::ToBase64String($enc); host_id = [string]$r.host_id
        machine_id = "win-$machineId"; update_pubkey = $UpdatePubKey } | ConvertTo-Json | Set-Content -Path $Conf -Encoding UTF8
-    if ($r.pending) { Write-Host 'Registriert – wartet auf Freigabe durch einen Admin (Rechner → Server, Abschnitt Freigabe).' }
+    if ($r.pending) { Write-Host 'Registriert – wartet auf Freigabe durch einen Admin (Maschinen → Server, Abschnitt Freigabe).' }
     else { Write-Host "Registriert als Host $($r.host_id)." }
 } elseif (-not (Test-Path $Conf)) {
     throw 'Noch nicht registriert: mit -Token <Registrierungs-Token> aufrufen'

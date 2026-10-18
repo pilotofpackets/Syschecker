@@ -16,7 +16,7 @@ Ausnahmen: Mounts wie `/snap/*` und `/boot/efi` sowie Units per Muster (z. B. `e
 ## Wo sehe ich was?
 
 - **Host → Zustand**: aktive Probleme, Datenträger mit Balken, Last/RAM/Swap, fehlgeschlagene Dienste, alle Zertifikate des Hosts
-- **Rechner → Betriebszustand** (`/health`): alle aktiven Probleme aller Hosts, filterbar nach Art
+- **Maschinen → Betriebszustand** (`/health`): alle aktiven Probleme aller Hosts, filterbar nach Art
 - **Sicherheit → Zertifikate** (`/certs`): alle Zertifikate aller Hosts, zuerst die, die am frühesten ablaufen
 - Dashboard: Kachel „mit Zustandsproblemen“ und Spalte *Zustand* in der Hostliste; die Probleme erscheinen auch in der Übersicht jedes Hosts
 
@@ -59,11 +59,11 @@ Eine Prognose gibt es ab 3 Tagen Daten; wächst die Belegung praktisch nicht (< 
 
 ## VMs ohne aktuelles Backup (Proxmox)
 
-Aus den Backup-Listen der Proxmox-Umgebungen (alle 30 Minuten gelesen) – funktioniert also auch für **fremde VMs ohne Agent**. Standard: Warnung, wenn das letzte Backup älter als 2 Tage ist, kritisch ab 7 Tagen oder wenn es noch nie eins gab (*Verwaltung → Grenzwerte*, 0 = aus). Ausgenommen sind Vorlagen, VMs mit dem Proxmox-Tag `no-backup` und Namen nach Muster (z. B. `test-*`); optional nur laufende VMs. Anzeige: *Rechner → Betriebszustand → VM-Backups* und Kachel auf dem Dashboard; Ereignis „VM ohne aktuelles Backup“.
+Aus den Backup-Listen der Proxmox-Umgebungen (alle 30 Minuten gelesen) – funktioniert also auch für **fremde VMs ohne Agent**. Standard: Warnung, wenn das letzte Backup älter als 2 Tage ist, kritisch ab 7 Tagen oder wenn es noch nie eins gab (*Verwaltung → Grenzwerte*, 0 = aus). Ausgenommen sind Vorlagen, VMs mit dem Proxmox-Tag `no-backup` und Namen nach Muster (z. B. `test-*`); optional nur laufende VMs. Anzeige: *Maschinen → Betriebszustand → VM-Backups* und Kachel auf dem Dashboard; Ereignis „VM ohne aktuelles Backup“.
 
 ## Wartungsmodus
 
-Während geplanter Arbeiten (Host-Seite → „Wartungsmodus einschalten“, für eine ganze Gruppe unter *Rechner → Gruppen*, oder per API `POST /api/v1/hosts/{id}/maintenance` mit `{"duration": "2h", "reason": "…"}`, Ende mit `DELETE`) gibt es für den Host **keine Meldungen** – weder offline noch Zustand, Jobs oder Sicherheitsupdates. Der Modus endet automatisch (höchstens 14 Tage). Zustandsprobleme, die während der Wartung entstanden sind und danach noch bestehen, werden beim nächsten Bericht gemeldet; ein Host, der dann noch offline ist, ebenfalls. Einmalige Ereignisse (z. B. „neue Sicherheitsupdates“) aus der Wartungszeit werden nicht nachgeholt.
+Während geplanter Arbeiten (Host-Seite → „Wartungsmodus einschalten“, für eine ganze Gruppe unter *Maschinen → Gruppen*, oder per API `POST /api/v1/hosts/{id}/maintenance` mit `{"duration": "2h", "reason": "…"}`, Ende mit `DELETE`) gibt es für den Host **keine Meldungen** – weder offline noch Zustand, Jobs oder Sicherheitsupdates. Der Modus endet automatisch (höchstens 14 Tage). Zustandsprobleme, die während der Wartung entstanden sind und danach noch bestehen, werden beim nächsten Bericht gemeldet; ein Host, der dann noch offline ist, ebenfalls. Einmalige Ereignisse (z. B. „neue Sicherheitsupdates“) aus der Wartungszeit werden nicht nachgeholt.
 
 ## Sicherheits-Grundcheck (Punktzahl)
 

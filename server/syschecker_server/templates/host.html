@@ -165,7 +165,7 @@
         <label class="field">Notiz<input name="notes" value="{{ host.notes or '' }}"></label>
       </div>
       <button type="submit" class="secondary" style="margin-top:8px">Speichern</button>
-      {% if not all_teams %}<span class="muted" style="font-size:12px">Teams anlegen: <a href="/teams">Rechner → Teams</a></span>{% endif %}
+      {% if not all_teams %}<span class="muted" style="font-size:12px">Teams anlegen: <a href="/teams">Maschinen → Teams</a></span>{% endif %}
     </form>
     {% else %}
     <dl class="facts"><dt>Team</dt><dd>{{ owner_team.name ~ ' (' ~ owner_team.via ~ ')' if owner_team else '–' }}</dd><dt>Ansprechpartner</dt><dd>{{ host.contact or '–' }}</dd>

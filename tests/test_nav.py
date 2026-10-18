@@ -7,9 +7,9 @@ def test_menu_groups_and_links(web):
     page = web.get("/dashboard").text
     nav = page.split("<nav>", 1)[1].split("</nav>", 1)[0]
     groups = re.findall(r"<summary[^>]*>([^<]+)</summary>", nav)
-    assert groups == ["Übersicht", "Rechner", "Software", "Sicherheit", "Updates &amp; Jobs", "Proxmox", "Bereitstellen",
+    assert groups == ["Übersicht", "Maschinen", "Software", "Sicherheit", "Updates &amp; Jobs", "Proxmox", "Bereitstellen",
                       "Verwaltung"]
-    assert re.findall(r'<div class="menu-sec">([^<]+)</div>', nav)[:4] == ["Alle Rechner", "Ordnen", "Zustand", "Ohne Agent"]
+    assert re.findall(r'<div class="menu-sec">([^<]+)</div>', nav)[:4] == ["Alle Maschinen", "Ordnen", "Zustand", "Ohne Agent"]
     links = sorted(set(re.findall(r'href="(/[^"]*)"', nav)))
     assert "/changes" in links and "/settings/proxmox" in links and "/vms" in links
     for href in links:

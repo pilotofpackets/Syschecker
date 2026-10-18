@@ -1,6 +1,6 @@
 # Clients (Arbeitsplätze, Laptops)
 
-syschecker unterscheidet **Server** und **Clients**. Server sollen immer laufen – fällt einer aus, gibt es sofort eine Meldung. Clients sind Arbeitsplätze und Laptops, die abends aus sind, im Homeoffice per VPN hängen oder wochenlang im Schrank liegen. Für sie gelten eigene Regeln, und sie haben eine eigene Seite (*Rechner → Clients*) und eigene Kacheln auf der Seite *Rechner → Server*. In Zahlen, Meldungen und der Server-Übersicht tauchen sie nicht auf.
+syschecker unterscheidet **Server** und **Clients**. Server sollen immer laufen – fällt einer aus, gibt es sofort eine Meldung. Clients sind Arbeitsplätze und Laptops, die abends aus sind, im Homeoffice per VPN hängen oder wochenlang im Schrank liegen. Für sie gelten eigene Regeln, und sie haben eine eigene Seite (*Maschinen → Clients*) und eigene Kacheln auf der Seite *Maschinen → Server*. In Zahlen, Meldungen und der Server-Übersicht tauchen sie nicht auf.
 
 Mit Proxmox haben Clients nichts zu tun: kein Sicherheitsnetz-Snapshot, keine VM-Ansicht.
 
@@ -52,7 +52,7 @@ Der **Patch-Bericht** weist Server und Clients getrennt aus (Erfüllungsgrad je 
 
 ### Windows: Agent per GPO
 
-*Rechner → Clients → per GPO-Skript (Anleitung)* (nur Admins) zeigt alle Schritte und bietet das fertige Skript `syschecker-gpo.ps1` zum Download – mit Server-Adresse, **Client-Token** und ggf. interner CA. Es läuft als Computer-Startskript bei jedem Start als SYSTEM und:
+*Maschinen → Clients → per GPO-Skript (Anleitung)* (nur Admins) zeigt alle Schritte und bietet das fertige Skript `syschecker-gpo.ps1` zum Download – mit Server-Adresse, **Client-Token** und ggf. interner CA. Es läuft als Computer-Startskript bei jedem Start als SYSTEM und:
 
 - installiert den Agent und registriert ihn mit dem Client-Token, wenn er fehlt,
 - repariert ihn, wenn Datei oder geplante Aufgabe fehlen (die Registrierung bleibt),
@@ -75,7 +75,7 @@ Registriert sich ein Rechner mit dem Client-Token, wird er **sofort aufgenommen*
 - sein Computerkonto **aktiviert im AD** steht (der AD-Abgleich unter *Verwaltung → Erkennung* muss eingerichtet sein) und
 - die Anfrage aus einem **Client-Netz** kommt (VPN-Adressbereich mit eintragen; ohne Client-Netze entfällt die Prüfung).
 
-Sonst wartet er auf der Seite *Rechner → Server* auf eine Freigabe; der Grund steht in der Meldung „Host wartet auf Freigabe“. Abschaltbar unter *Clients → Einstellungen* („automatisch freigeben“) – dann wartet jede Client-Registrierung. Ein bereits bekannter Rechner ohne sein bisheriges Token wartet immer.
+Sonst wartet er auf der Seite *Maschinen → Server* auf eine Freigabe; der Grund steht in der Meldung „Host wartet auf Freigabe“. Abschaltbar unter *Clients → Einstellungen* („automatisch freigeben“) – dann wartet jede Client-Registrierung. Ein bereits bekannter Rechner ohne sein bisheriges Token wartet immer.
 
 ### Linux: SSH-Push
 
@@ -111,7 +111,7 @@ API: `GET /api/v1/apps/outdated`, `GET /api/v1/hosts/{id}/apps/outdated`, `POST 
 
 ## Gefundene Geräte (AD, DHCP)
 
-*Rechner → Gefundene Geräte* listet Rechner aus dem **Active Directory** und den **DHCP-Leases** – mit Name, IP, MAC, Betriebssystem (AD), Hersteller (OPNsense), Quelle, zuletzt gesehen und ob schon ein Agent läuft. Ansichten: ohne Agent, im AD ohne Agent, mit Agent, ignoriert, fremd. Geräte werden **nur aufgelistet, nie angefasst**. Je Gerät: ignorieren (z. B. Drucker), als **fremd** markieren (nie ein Agent, kein SSH-Push) oder per SSH aufnehmen. Neue Geräte ohne Agent werden gemeldet („Neues Gerät im Netz“, nicht beim ersten Abgleich).
+*Maschinen → Gefundene Geräte* listet Rechner aus dem **Active Directory** und den **DHCP-Leases** – mit Name, IP, MAC, Betriebssystem (AD), Hersteller (OPNsense), Quelle, zuletzt gesehen und ob schon ein Agent läuft. Ansichten: ohne Agent, im AD ohne Agent, mit Agent, ignoriert, fremd. Geräte werden **nur aufgelistet, nie angefasst**. Je Gerät: ignorieren (z. B. Drucker), als **fremd** markieren (nie ein Agent, kein SSH-Push) oder per SSH aufnehmen. Neue Geräte ohne Agent werden gemeldet („Neues Gerät im Netz“, nicht beim ersten Abgleich).
 
 Zusammengeführt wird über die MAC (DHCP) bzw. den Rechnernamen (AD); meldet sich ein Agent, wird das Gerät über MAC oder Namen mit dem Host verknüpft. DHCP-Leases werden standardmäßig nur aus den Client-Netzen übernommen.
 
