@@ -24,11 +24,12 @@ LABELS = {"tags": "Tags", "profiles": "Profile", "categories": "Software-Kategor
 
 
 def _lines(value) -> list[str]:
-    if isinstance(value, list):
-        items = value
-    else:
-        items = re.split(r"[\n,]", str(value or ""))
-    return [str(i).strip() for i in items if str(i).strip()][:500]
+    """Liste aus Mehrfachauswahl und/oder Freitext (Zeilen oder Komma) – ohne Doppelte, Reihenfolge bleibt."""
+    items = value if isinstance(value, list) else [value]
+    out = []
+    for item in items:
+        out += [p.strip() for p in re.split(r"[\n,]", str(item or "")) if p.strip()]
+    return list(dict.fromkeys(out))[:500]
 
 
 def clean(form: dict) -> dict:
@@ -39,6 +40,36 @@ def clean(form: dict) -> dict:
     if not any(rules[k] for k in RULE_KEYS if k not in ("only_tags", "exclude_hosts")):
         raise ValueError("Mindestens eine Regel angeben (z. B. Tag, Paket oder Hostnamen-Muster)")
     return {"name": name, "description": str(form.get("description") or "").strip()[:300], "rules": rules}
+
+
+def preview(db: Database, rules: dict) -> list[dict]:
+    """Welche Hosts würden diese (noch nicht gespeicherten) Regeln treffen?"""
+    rules = {k: _lines(rules.get(k)) for k in RULE_KEYS}
+    if not any(rules[k] for k in RULE_KEYS if k not in ("only_tags", "exclude_hosts")):
+        return []
+    idx = _Index(db, [{"rules": rules}])
+    return [h for h in idx.hosts if matches(h, rules, idx)]
+
+
+OS_NAMES = {"ubuntu": "Ubuntu", "debian": "Debian", "rocky": "Rocky Linux", "almalinux": "AlmaLinux",
+            "fedora": "Fedora", "rhel": "Red Hat Enterprise Linux", "centos": "CentOS", "opensuse-leap": "openSUSE Leap",
+            "sles": "SUSE Linux Enterprise", "arch": "Arch Linux", "windows": "Windows", "macos": "macOS"}
+
+
+def os_choices(hosts: list[dict], selected: list[str] = ()) -> list[tuple[str, str]]:
+    """Betriebssysteme der vorhandenen Hosts für die Auswahl: je System „alle Versionen“ und jede Version."""
+    out: dict = {}
+    for h in hosts:
+        os_id, ver = (h.get("os_id") or "").lower(), h.get("os_version") or ""
+        if not os_id:
+            continue
+        name = OS_NAMES.get(os_id, os_id.capitalize())
+        out.setdefault(os_id, f"{name} (alle Versionen)")
+        if ver:
+            out.setdefault(f"{os_id} {ver}".lower(), h.get("os_pretty") or f"{name} {ver}")
+    for v in selected or []:
+        out.setdefault(v, v)
+    return sorted(out.items(), key=lambda kv: (kv[0].split(" ")[0], " " in kv[0], kv[0]))
 
 
 def list_groups(db: Database) -> list[dict]:

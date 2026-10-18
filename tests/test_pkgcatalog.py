@@ -74,8 +74,8 @@ def test_profile_picker_marks_unknown(app, web):
 
 def test_pickers_render_everywhere(app, client, web):
     add(web, name="htop")
-    enroll(client, "web01")                            # Massenaktion erscheint erst mit Hosts
-    for url in ("/", "/rollouts", "/schedules", "/vm-templates?edit=new"):
+    enroll(client, "web01")
+    for url in ("/jobs", "/rollouts", "/schedules", "/vm-templates?edit=new"):
         page = web.get(url).text
         assert 'value="htop"' in page, url
 

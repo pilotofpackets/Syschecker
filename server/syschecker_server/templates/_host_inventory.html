@@ -1,3 +1,4 @@
+{% import "_macros.html" as m %}
 {% if tab == 'software' %}
   <div class="panel">
     <h2 style="margin-top:0">Software nach Kategorie</h2>
@@ -78,8 +79,8 @@
     <form method="post" action="/hosts/{{ host.id }}/ssh-password">
       <div style="display:flex;flex-direction:column;gap:6px">
         <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mode" value="users" checked> nur für diese Benutzer erlauben (empfohlen):</label>
-        <select name="users" multiple size="{{ [login_users|length, 2]|max if login_users else 2 }}" style="margin-left:24px;max-width:320px">
-          {% for u in login_users %}<option value="{{ u.name }}" {{ 'selected' if ssh_pw_job and u.name in (ssh_pw_job.params.users or []) }}>{{ u.name }}{{ ' (kein Passwort gesetzt)' if u.password != 'set' }}</option>{% endfor %}</select>
+        {% set user_opts = [] %}{% for u in login_users %}{% set _ = user_opts.append((u.name, u.name ~ (' (kein Passwort gesetzt)' if u.password != 'set' else ''))) %}{% endfor %}
+        <div style="margin-left:24px">{{ m.chips('users', user_opts, (ssh_pw_job.params.users or []) if ssh_pw_job else [], 'keine Benutzer mit Anmeldung gemeldet') }}</div>
         <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mode" value="all"> für alle Benutzer erlauben</label>
         <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mode" value="off"> wieder ausschalten (nur Schlüssel, wie vom System vorgegeben)</label>
       </div>

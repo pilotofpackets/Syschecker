@@ -39,7 +39,7 @@ Die Agents melden sich nach dem Aufwachen aus dem Ruhezustand und nach dem Verbi
 
 Überall, wo Hosts ausgewählt werden, gibt es zusätzlich die Auswahl **Rolle: Server und Clients / nur Server / nur Clients**:
 
-- **Massenaktion** auf der Seite *Rechner → Server* (eingeklappt unter der Hostliste; Standard: nur Server) und auf der Seite *Clients* (immer nur Clients),
+- **Massenaktion** unter *Updates & Jobs → Jobs* (eingeklappt über der Jobliste): Rolle „nur Server“ (Standard), „nur Clients“ oder beide; der Link auf der Seite *Clients* wählt „nur Clients“ vor,
 - **Zeitpläne** (z. B. „Sicherheitsupdates, nur Clients, täglich 12:00“ und „…, nur Server, Sonntag 03:00 im Wartungsfenster“),
 - **Rollouts** und **Änderungen** (NTP/DNS/Benutzer),
 - per API: Feld `role` (`server`, `client`, leer = beide) bei `POST /api/v1/jobs/bulk`, `/schedules`, `/rollouts`, `/changes`.

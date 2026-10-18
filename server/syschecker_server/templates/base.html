@@ -178,6 +178,21 @@ document.addEventListener("click", e => {
   try { d.open = localStorage.getItem(key) === "1"; } catch (e) {}
   d.addEventListener("toggle", () => { try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
 })();
+// Wiederholbare Zeilen (z. B. weitere E-Mail-Adressen): Knopf data-add="<template-id>" hängt eine Zeile an,
+// data-remove entfernt die eigene Zeile.
+document.addEventListener("click", e => {
+  const add = e.target.closest("[data-add]"), rm = e.target.closest("[data-remove]");
+  if (add) {
+    e.preventDefault();
+    const tpl = document.getElementById(add.dataset.add), box = document.getElementById(add.dataset.into);
+    box.appendChild(tpl.content.cloneNode(true));
+    const inp = box.lastElementChild && box.lastElementChild.querySelector("input");
+    if (inp) inp.focus();
+  } else if (rm) {
+    e.preventDefault();
+    rm.closest(".rep-row").remove();
+  }
+});
 // Eingeklappter Bereich (details.fold) öffnet sich, wenn der Link per Anker auf ihn zeigt.
 function openFold() {
   const d = location.hash.length > 1 && document.getElementById(location.hash.slice(1));

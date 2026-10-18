@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Benutzer{% endblock %}
 {% block content %}
 <h1>Benutzer &amp; Rollen</h1>
@@ -48,8 +49,7 @@
         {% if u.role == 'admin' %}<span class="muted" style="font-size:12px">alle (Admin)</span>
         {% elif ext %}<span class="muted" style="font-size:12px">{{ 'keine Hosts' if u.host_groups == '-' else 'nur ' ~ (mine|select|join(', ')) if u.host_groups else 'alle Hosts' }} (Verzeichnis)</span>
         {% else %}<input type="hidden" name="groups_set" value="1" form="u-{{ loop.index }}">
-        <select name="host_groups" multiple size="{{ [host_groups|length, 3]|min if host_groups else 1 }}" form="u-{{ loop.index }}" title="keine Auswahl = alle Hosts">
-          {% for g in host_groups %}<option {{ 'selected' if g.name in mine }}>{{ g.name }}</option>{% endfor %}</select>
+        {{ m.chips('host_groups', host_groups|map(attribute='name')|list, mine, 'keine Gruppen angelegt', form='u-' ~ loop.index) }}
         <div class="muted" style="font-size:11px">{{ 'nur ' ~ (mine|select|join(', ')) if u.host_groups else 'alle Hosts' }}</div>{% endif %}</td>
       <td><input name="email" type="email" value="{{ u.email }}" form="u-{{ loop.index }}"></td>
       <td>{% if ext %}<span class="muted" style="font-size:12px">im Verzeichnis</span>{% else %}<input name="password" type="password" minlength="10" form="u-{{ loop.index }}" placeholder="unverändert" autocomplete="new-password">{% endif %}</td>

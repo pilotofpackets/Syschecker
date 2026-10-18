@@ -45,13 +45,17 @@ def test_select_hosts_and_bulk(app, client, api, web):
     assert r.status_code == 200, r.text
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [ids["pc-0815"]]
     db.execute("DELETE FROM jobs")
-    # Übersicht: Massenaktion standardmäßig nur Server; Clients-Seite nur Clients
-    assert 'value="server" selected' in web.get("/").text
+    # Jobs → Massenaktion: standardmäßig nur Server; von der Clients-Seite aus vorgewählt nur Clients
+    assert 'value="server" selected' in web.get("/jobs").text
+    assert 'id="bulk"' not in web.get("/").text and 'href="/jobs#bulk"' in web.get("/").text
     web.post("/bulk", data={"target": "security", "type": "upgrade", "role": "server"})
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [ids["web01"]]
     db.execute("DELETE FROM jobs")
-    assert "Massenaktion – Job für mehrere Clients" in web.get("/clients").text
-    web.post("/bulk", data={"target": "security", "type": "upgrade", "role": "client", "back": "/clients"})
+    assert "/jobs?role=client#bulk" in web.get("/clients").text
+    assert 'value="client" selected' in web.get("/jobs?role=client").text
+    r = web.post("/bulk", data={"target": "security", "type": "upgrade", "role": "client", "back": "/jobs"},
+                 follow_redirects=False)
+    assert r.headers["location"].startswith("/jobs")
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [ids["pc-0815"]]
 
 

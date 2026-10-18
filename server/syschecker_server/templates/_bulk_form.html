@@ -1,0 +1,54 @@
+{# Massenaktion: einen Job für mehrere Hosts anlegen (Seite Jobs). Erwartet: profiles, bulk_role, BULK_TYPES. #}
+{% import "_macros.html" as m %}
+<form method="post" action="/bulk" class="form-sheet" id="bulkform" data-confirm="Job für alle ausgewählten Hosts anlegen?">
+  <input type="hidden" name="back" value="/jobs">
+  <div class="form-sec">Welche Hosts?</div>
+  <div class="form-grid">
+    <label class="lbl" for="b_role">Rolle</label>
+    <div class="ctl"><select id="b_role" name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == bulk_role }}>{{ v }}</option>{% endfor %}</select>
+      <div class="help">Clients bekommen den Job, sobald sie sich melden (ohne Wartungsfenster); Server im nächsten Wartungsfenster, außer „sofort“ ist gesetzt.</div></div>
+    <label class="lbl" for="b_target">Auswahl</label>
+    <div class="ctl"><select id="b_target" name="target">
+      <option value="security">mit Sicherheitsupdates</option>
+      <option value="updates">mit Updates</option>
+      <option value="reboot">mit ausstehendem Neustart</option>
+      <option value="agent_outdated">mit veraltetem Agent</option>
+      <option value="profile">mit Profil …</option>
+      <option value="all">alle</option>
+    </select></div>
+    <label class="lbl b-profile" for="b_profile">Profil</label>
+    <div class="ctl b-profile"><select id="b_profile" name="profile"><option value="">– bitte wählen –</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="form-sec">Was soll passieren?</div>
+  <div class="form-grid">
+    <label class="lbl" for="b_type">Aktion</label>
+    <div class="ctl"><select id="b_type" name="type">{% for grp, keys in BULK_TYPES %}<optgroup label="{{ grp }}">{% for k in keys %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ JOB_TYPES[k] }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+    <div class="lbl b-sec">Umfang</div>
+    <div class="ctl b-sec"><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label></div>
+    <label class="lbl b-pkgs" for="b_pkgs">Pakete</label>
+    <div class="ctl b-pkgs"><input id="b_pkgs" name="packages" placeholder="z. B. openssl nginx">
+      <div class="help b-upgrade-help">Leer = alle Updates; sonst nur diese Pakete (mit Leerzeichen getrennt).</div></div>
+    <div class="lbl b-install">Pakete aus dem Katalog</div>
+    <div class="ctl b-install">{{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</div>
+    <div class="lbl">Zeitpunkt</div>
+    <div class="ctl"><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label></div>
+  </div>
+  <div class="form-actions"><button type="submit">Jobs anlegen</button></div>
+</form>
+<script>
+(function () {
+  var f = document.getElementById('bulkform');
+  function show(cls, on) { f.querySelectorAll('.' + cls).forEach(function (e) { e.style.display = on ? '' : 'none'; }); }
+  function sync() {
+    var t = f.type.value;
+    show('b-profile', f.target.value === 'profile');
+    show('b-sec', t === 'upgrade' || t === 'full_upgrade');
+    show('b-pkgs', t === 'upgrade' || t === 'remove');
+    show('b-upgrade-help', t === 'upgrade');
+    show('b-install', t === 'install');
+    f.packages.placeholder = t === 'remove' ? 'Paketname(n), z. B. telnet' : 'z. B. openssl nginx';
+  }
+  f.addEventListener('change', sync);
+  sync();
+})();
+</script>

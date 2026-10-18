@@ -4,7 +4,7 @@
 {% block content %}
 {% set mac = host.facts.macos or {} %}{% set hw = host.facts.hardware or {} %}{% set net = host.facts.net or {} %}{% set fw = net.firewall or {} %}
 <div class="toolbar">
-  <h1 style="margin:0">{{ host.hostname }} <span class="badge os-mac"> macOS</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}
+  <h1 style="margin:0">{{ host.hostname }} <span class="badge os-mac">⌘ macOS</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}
     <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
   <div><details class="menu" style="display:inline-block;position:relative"><summary class="btn secondary" style="cursor:pointer">Export</summary>
       <div class="panel" style="position:absolute;right:0;z-index:20;min-width:240px;margin:4px 0 0;padding:8px 10px">

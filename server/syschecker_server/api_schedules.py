@@ -12,7 +12,7 @@ import time
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import groups, maintenance, rollouts, scheduling, teams
 from .db import Database, has_role
@@ -573,9 +573,14 @@ def host_groups_set(host_id: str, req: HostGroupsRequest, user: str = Depends(ap
 # --------------------------------------------------------------------------
 
 def _team_out(t: dict, admin: bool) -> dict:
+    hooks = teams.webhooks(t)
+    slack = next((h["url"] for h in hooks if h["type"] == "slack"), "")
     out = {"id": t["id"], "name": t["name"], "description": t["description"],
            "emails": [e for e in (t["emails"] or "").split(",") if e],
-           "slack_webhook": (t["slack_webhook"] if admin else "***") if t["slack_webhook"] else "",
+           "member_users": [u for u in (t.get("member_users") or "").split(",") if u],
+           "recipients": t.get("recipients", []),
+           "webhooks": [{"type": h["type"], "url": h["url"] if admin else "***"} for h in hooks],
+           "slack_webhook": (slack if admin else "***") if slack else "",
            "created_at": t["created_at"]}
     if "members" in t:
         out["hosts"] = [{"id": h["id"], "hostname": h["hostname"], "via": h["via"]} for h in t["members"]]
@@ -612,17 +617,24 @@ def team_get(tid: str, request: Request, db: Database = Depends(get_db)):
     return _team_full(db, t["id"], _is_admin(request))
 
 
+class TeamWebhook(BaseModel):
+    type: str = Field("slack", description="slack | teams (Microsoft Teams) | webhook (JSON)")
+    url: str
+
+
 class TeamRequest(BaseModel):
     name: str
-    emails: list[str] | str = []
-    slack_webhook: str = ""
     description: str = ""
+    member_users: list[str] = Field([], description="syschecker-Benutzer; ihre E-Mail wird beim Versand nachgeschlagen")
+    emails: list[str] | str = Field([], description="weitere Adressen ohne Konto (Verteiler, Gruppenpostfach)")
+    webhooks: list[TeamWebhook] = []
+    slack_webhook: str = Field("", description="veraltet – wie ein Eintrag in webhooks mit type slack")
 
 
 def _save_team(db: Database, user: str, req: TeamRequest, tid: int | None) -> dict:
     try:
         data = teams.clean({**req.model_dump(), "emails": req.emails if isinstance(req.emails, str)
-                            else ",".join(req.emails)})
+                            else ",".join(req.emails)}, known_users={u["username"] for u in db.list_users()})
     except ValueError as e:
         _bad(e)
     clash = db.one("SELECT id FROM teams WHERE name = ? AND id != ?", (data["name"], tid or 0))
@@ -635,6 +647,8 @@ def _save_team(db: Database, user: str, req: TeamRequest, tid: int | None) -> di
 
 @router.post("/teams", tags=["teams"])
 def team_create(req: TeamRequest, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Team anlegen: Mitglieder (syschecker-Benutzer), weitere E-Mail-Adressen und Webhooks (Slack, Microsoft
+    Teams, JSON). recipients in der Antwort = tatsächliche E-Mail-Empfänger."""
     return _save_team(db, user, req, None)
 
 

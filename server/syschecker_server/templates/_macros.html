@@ -70,3 +70,22 @@
   {% if operate %}<form class="inline" method="post" action="/hosts/{{ host.id }}/role" title="Clients: keine Offline-Meldung, kein Ping, Jobs ohne Wartungsfenster, verwaist nach N Tagen">
     <select name="role" onchange="this.form.submit()" aria-label="Rolle ändern"><option value="">ändern …</option><option value="server">Server</option><option value="client">Client</option><option value="auto">automatisch</option></select></form>{% endif %}</dd>
 {%- endmacro %}
+
+
+{% macro chips(name, options, selected, empty='– keine vorhanden –', form='') -%}
+{# Mehrfachauswahl als anklickbare Chips. options: Liste von (Wert, Beschriftung) oder Werten. #}
+{% set sel = selected or [] %}
+<div class="chips">{% for o in options %}{% set v = o[0] if o is not string else o %}{% set l = o[1] if o is not string else o %}
+  <label class="chip"><input type="checkbox" name="{{ name }}" value="{{ v }}" {{ 'checked' if v in sel }}{% if form %} form="{{ form }}"{% endif %}><span>{{ l }}</span></label>{% else %}<span class="chips-empty">{{ empty }}</span>{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro picklist(name, options, selected, placeholder='Suchen …') -%}
+{# Lange Mehrfachauswahl: durchsuchbare Liste mit Häkchen. options: (Wert, Beschriftung). #}
+{% set sel = selected or [] %}
+<div class="picklist">
+  <input type="search" placeholder="{{ placeholder }}" oninput="var q=this.value.toLowerCase();this.parentNode.querySelectorAll('label[data-q]').forEach(function(l){l.style.display=l.dataset.q.indexOf(q)>=0?'':'none'})">
+  <div class="items">{% for v, l in options %}<label data-q="{{ (v ~ ' ' ~ l)|lower }}"><input type="checkbox" name="{{ name }}" value="{{ v }}" {{ 'checked' if v in sel }} onchange="var p=this.closest('.picklist');p.querySelector('.n').textContent=p.querySelectorAll('input:checked').length"> {{ l }}</label>{% else %}<span class="chips-empty">– keine –</span>{% endfor %}</div>
+  <div class="count"><span class="n">{{ options|selectattr(0, 'in', sel)|list|length }}</span> ausgewählt</div>
+</div>
+{%- endmacro %}

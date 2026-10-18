@@ -970,6 +970,8 @@ class Database:
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
+        ("teams", "member_users", "TEXT NOT NULL DEFAULT ''"),        # syschecker-Benutzer (Komma), E-Mail folgt
+        ("teams", "webhooks_json", "TEXT NOT NULL DEFAULT '[]'"),     # [{type: slack|teams|webhook, url}]
         ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
         ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
         ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity

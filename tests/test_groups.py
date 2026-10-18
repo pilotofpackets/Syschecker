@@ -38,3 +38,35 @@ def test_group_rules_and_pages(app, client, web, api):
     r = web.post("/groups", data={"name": "leer"}, follow_redirects=False)
     assert "err=" in r.headers["location"]
     assert h2
+
+
+def test_group_form_choices_preview_and_team(app, client, web):
+    h1 = host(app, client, "rp-01", packages=["haproxy"], tags="prod,proxy")
+    host(app, client, "web01", tags="prod")
+    db = app.state.db
+    team = web.post("/teams", data={"name": "Netzwerk", "emails": "netz@example.org"}, follow_redirects=False)
+    assert team.status_code == 303
+    page = web.get("/groups?edit=new").text
+    # Mehrfachauswahl als Chips/Häkchenliste statt Strg-Klick-Listen
+    assert 'name="tags" value="proxy"' in page and 'class="chip"' in page and "multiple" not in page
+    assert 'name="os" value="ubuntu"' in page and "Ubuntu (alle Versionen)" in page
+    assert 'class="picklist"' in page and 'name="hosts" value="rp-01"' in page
+    assert "Wer gehört dazu?" in page and "Einschränken (optional)" in page
+    # Vorschau: noch nicht gespeicherte Regeln
+    r = web.post("/groups/preview", data={"tags": "proxy"})
+    assert r.json() == {"count": 1, "hosts": ["rp-01"]}
+    r = web.post("/groups/preview", data={"tags": ["prod"], "exclude_hosts": ["web01"]})
+    assert r.json()["hosts"] == ["rp-01"]
+    assert web.post("/groups/preview", data={}).json()["count"] == 0
+    # Speichern: Chips + Zusatz-Tag + Häkchenliste + Team
+    tid = db.one("SELECT id FROM teams WHERE name = 'Netzwerk'")["id"]
+    r = web.post("/groups", data={"name": "Proxys", "tags": ["proxy"], "tags_extra": "lb, edge",
+                                  "hosts": ["web01"], "os": ["ubuntu 24.04"], "team": str(tid)},
+                 follow_redirects=False)
+    assert "msg=" in r.headers["location"], r.headers["location"]
+    g = groups.get_group(db, "Proxys")
+    assert g["rules"]["tags"] == ["proxy", "lb", "edge"] and g["rules"]["hosts"] == ["web01"]
+    assert g["rules"]["os"] == ["ubuntu 24.04"] and g["team_id"] == tid
+    page = web.get(f"/groups?edit={g['id']}").text
+    assert 'value="proxy" checked' in page and 'value="web01" checked' in page and 'value="lb" checked' in page
+    assert h1

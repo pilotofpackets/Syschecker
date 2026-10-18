@@ -1,26 +1,57 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Teams{% endblock %}
 {% block content %}
 <div class="toolbar">
   <h1 style="margin:0">Teams &amp; Verantwortliche</h1>
   {% if can('admin') and not editing %}<a class="btn" href="/teams?edit=new">+ Neues Team</a>{% endif %}
 </div>
-<p class="muted">Ein Team bekommt die Meldungen „seiner“ Hosts – per E-Mail an die eingetragenen Adressen und/oder in einen eigenen Slack-Kanal.
+<p class="muted">Ein Team bekommt die Meldungen „seiner“ Hosts – per E-Mail an seine Mitglieder und weitere Adressen und/oder in eigene Kanäle (Slack, Microsoft Teams, Webhook).
 Zuordnung direkt am Host (Reiter Übersicht → Verantwortlich) oder für alle Hosts einer Gruppe (<a href="/groups">Rechner → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings">Benachrichtigungen</a> ein.</p>
 
 {% if editing and can('admin') %}
 <div class="panel">
-  <h2 style="margin-top:0">{{ 'Team „' ~ team.name ~ '“ bearbeiten' if team else 'Neues Team' }}</h2>
-  <form method="post" action="/teams">
+  <h2 style="margin-top:0">{{ 'Team „' ~ team.name ~ '“ bearbeiten' if team else 'Neues Team anlegen' }}</h2>
+  <form method="post" action="/teams" class="form-sheet">
     <input type="hidden" name="id" value="{{ team.id if team else '' }}">
-    <div class="fields">
-      <label class="field">Name<input name="name" value="{{ team.name if team else '' }}" required placeholder="Netzwerk"></label>
-      <label class="field">E-Mail-Adressen (Komma oder Zeile)<textarea name="emails" rows="2">{{ (team.emails if team else '')|replace(',', '\n') }}</textarea></label>
-      <label class="field">Eigener Slack-Webhook (optional){% if team and team.slack_webhook %} <span class="badge ok">gesetzt</span>{% endif %}<input name="slack_webhook" value="{{ team.slack_webhook if team else '' }}" placeholder="https://hooks.slack.com/services/…"></label>
-      <label class="field">Beschreibung<input name="description" value="{{ team.description if team else '' }}"></label>
+
+    <div class="form-sec">Allgemein</div>
+    <div class="form-grid">
+      <label class="lbl" for="t_name">Name <span class="req">*</span></label>
+      <div class="ctl"><input id="t_name" name="name" value="{{ team.name if team else '' }}" required maxlength="60" placeholder="z. B. Netzwerk"></div>
+      <label class="lbl" for="t_desc">Beschreibung</label>
+      <div class="ctl"><input id="t_desc" name="description" value="{{ team.description if team else '' }}" maxlength="300" placeholder="optional, z. B. Firewall, Proxys, DNS"></div>
     </div>
-    <button type="submit" style="margin-top:10px">Speichern</button> <a href="/teams" class="muted">abbrechen</a>
+
+    <div class="form-sec">E-Mail</div>
+    <div class="form-grid">
+      <div class="lbl">Mitglieder</div>
+      <div class="ctl">{{ m.chips('member_users', user_opts, team_users, 'Noch keine Benutzer angelegt') }}
+        <div class="help">Benutzer von syschecker. Ihre E-Mail-Adresse wird beim Versand nachgeschlagen – ändert sie sich, zieht das Team mit; deaktivierte Benutzer bekommen nichts.{% if users_without_email %} Ohne hinterlegte Adresse: {{ users_without_email|join(', ') }} (unter <a href="/users">Benutzer &amp; Rollen</a> ergänzen).{% endif %}</div></div>
+      <div class="lbl">Weitere Adressen</div>
+      <div class="ctl">
+        <div class="rep-rows" id="t_emails">{% for e in team_emails or [''] %}
+          <div class="rep-row"><input type="email" name="emails" value="{{ e }}" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
+        </div>
+        <button type="button" class="secondary small add-btn" data-add="tpl_email" data-into="t_emails">+ Adresse hinzufügen</button>
+        <div class="help">Für Empfänger ohne syschecker-Konto, z. B. Verteiler, Gruppenpostfach oder Rufbereitschaft.</div></div>
+    </div>
+
+    <div class="form-sec">Kanäle (optional)</div>
+    <div class="form-grid">
+      <div class="lbl">Webhooks</div>
+      <div class="ctl">
+        <div class="rep-rows" id="t_hooks">{% for h in team_hooks %}
+          <div class="rep-row"><select name="webhook_type">{% for k, v in WEBHOOK_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if h.type == k }}>{{ v }}</option>{% endfor %}</select><input name="webhook_url" value="{{ h.url }}" placeholder="https://…"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
+        </div>
+        <button type="button" class="secondary small add-btn" data-add="tpl_hook" data-into="t_hooks">+ Webhook hinzufügen</button>
+        <div class="help">Eigener Kanal des Teams: Slack (Incoming Webhook), Microsoft Teams (Workflow „Post to a channel when a webhook request is received“) oder eigener JSON-Webhook. Welche Ereignisse wohin gehen, steht unter <a href="/settings">Benachrichtigungen</a>.</div></div>
+    </div>
+
+    <div class="form-actions"><button type="submit">Speichern</button><a class="btn secondary" href="/teams">Abbrechen</a></div>
   </form>
+  <template id="tpl_email"><div class="rep-row"><input type="email" name="emails" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
+  <template id="tpl_hook"><div class="rep-row"><select name="webhook_type">{% for k, v in WEBHOOK_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><input name="webhook_url" placeholder="https://…"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
 </div>
 {% endif %}
 
@@ -32,10 +63,10 @@ Zuordnung direkt am Host (Reiter Übersicht → Verantwortlich) oder für alle H
       <form class="inline" method="post" action="/teams/{{ t.id }}/delete" data-confirm="Team {{ t.name }} löschen? Die Zuordnungen werden entfernt."><button class="small danger" type="submit">löschen</button></form></div>{% endif %}
   </div>
   {% if t.description %}<p class="muted" style="margin:6px 0">{{ t.description }}</p>{% endif %}
-  <p style="font-size:13px;margin:6px 0">Meldungen an: {{ t.email_list|join(', ') or '–' }}{% if t.slack_webhook %} · eigener Slack-Kanal{% endif %}</p>
+  <p style="font-size:13px;margin:6px 0">Meldungen an: {{ t.recipients|join(', ') or '–' }}{% if t.user_list %} <span class="muted">(Mitglieder: {{ t.user_list|join(', ') }})</span>{% endif %}{% for h in t.webhooks %} · <span class="badge">{{ WEBHOOK_TYPES[h.type] }}</span>{% endfor %}</p>
   <div>{% for h in t.members %}<a class="badge" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a> {% else %}<span class="muted">keine Hosts</span>{% endfor %}</div>
 </div>
-{% else %}<div class="panel muted">Noch keine Teams.</div>{% endfor %}
+{% else %}{% if not editing %}<div class="panel muted">Noch keine Teams.</div>{% endif %}{% endfor %}
 
 {% if teams_ %}
 <div class="panel">

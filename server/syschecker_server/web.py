@@ -389,7 +389,7 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
     from . import clients
     return render(request, "dashboard.html", hosts=hosts, stats=stats, os_dist=os_dist.most_common(),
                   client_stats=clients.stats(db, settings.offline_after),
-                  profiles=db.list_profiles(), pending=db.list_pending())
+                  pending=db.list_pending())
 
 
 @router.post("/bulk")
@@ -397,7 +397,9 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
              packages: str = Form(""), pkg_pick: list[str] = Form([]), security_only: str = Form(""),
              immediate: str = Form(""), role: str = Form(""), back: str = Form("/"),
              user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    back = back if back in ("/", "/clients") else "/"
+    back = back if back in ("/", "/clients", "/jobs") else "/jobs"
+    if back == "/jobs":
+        back = f"/jobs?role={role}#bulk"
     if type == "install":                 # installiert wird nur, was im Katalog ausgewählt wurde
         packages = " ".join(pkg_pick)
     try:
@@ -923,10 +925,19 @@ def drift_view(request: Request, os: str = "", user: str = Depends(require_web_u
 # Jobs
 # --------------------------------------------------------------------------
 
+# Massenaktion: Jobs, die ohne weitere Angaben für viele Hosts sinnvoll sind
+BULK_TYPES = [("Updates", ["upgrade", "full_upgrade", "update_cache"]),
+              ("Pakete", ["install", "remove", "autoremove"]),
+              ("System", ["reboot", "refresh", "agent_update"]),
+              ("Container", ["image_prune"])]
+
+
 @router.get("/jobs", response_class=HTMLResponse)
-def jobs(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def jobs(request: Request, role: str = "server", user: str = Depends(require_web_user),
+         db: Database = Depends(get_db)):
     from .scheduling import annotate_jobs
-    return render(request, "jobs.html", jobs=annotate_jobs(db, db.list_jobs(limit=300)))
+    return render(request, "jobs.html", jobs=annotate_jobs(db, db.list_jobs(limit=300)), profiles=db.list_profiles(),
+                  bulk_role=role if role in ROLE_FILTERS else "server", BULK_TYPES=BULK_TYPES)
 
 
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)

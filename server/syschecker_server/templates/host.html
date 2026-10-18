@@ -146,8 +146,7 @@
     <p class="muted" style="font-size:13px">Gruppen: {% for g in host_groups %}<a class="badge" href="/groups">{{ g }}</a> {% else %}keine{% endfor %}</p>
     {% if can('admin') and all_groups %}
     <form method="post" action="/hosts/{{ host.id }}/groups" class="form-row">
-      <label>Direkt zuweisen (feste Mitglieder)<select name="groups" multiple size="{{ [all_groups|length, 5]|min }}">
-        {% for g in all_groups %}<option {{ 'selected' if g.fixed }}>{{ g.name }}</option>{% endfor %}</select></label>
+      <div class="field">Direkt zuweisen (feste Mitglieder){{ m.chips('groups', all_groups|map(attribute='name')|list, all_groups|selectattr('fixed')|map(attribute='name')|list) }}</div>
       <button type="submit" class="secondary">Gruppen speichern</button>
     </form>
     <p class="muted" style="font-size:12px">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben unabhängig davon bestehen. <a href="/groups?edit=new">Neue Gruppe</a></p>

@@ -311,7 +311,8 @@ class Notifier:
         if host and active_id(self.db, host.get("id")):
             return False                                     # Host im Wartungsmodus
         if not any(active(cfg, ch) for ch in CHANNELS) and \
-                not (host and self.db.one("SELECT 1 FROM teams WHERE slack_webhook != '' LIMIT 1")):
+                not (host and self.db.one("SELECT 1 FROM teams WHERE slack_webhook != '' OR webhooks_json != '[]' "
+                                          "LIMIT 1")):
             return False
         self.db.execute(
             "INSERT INTO notifications(ts, kind, severity, host_id, hostname, title, body, status, attempts) "
@@ -412,11 +413,19 @@ class Notifier:
         want_email = channel_events(cfg, "email").get(kind, False) if kind else True
         want_slack = channel_events(cfg, "slack").get(kind, False) if kind else True
         if team:
-            emails = [e for e in (team.get("emails") or "").split(",") if e]
+            from .teams import recipients, webhooks
+            emails = recipients(self.db, team)
             if emails and cfg["email"]["enabled"] and want_email:
                 team_targets.append((f"team:{team['id']}:email", "email", emails))
-            if team.get("slack_webhook") and want_slack:
-                team_targets.append((f"team:{team['id']}:slack", "slack", team["slack_webhook"]))
+            for n, h in enumerate(webhooks(team)):
+                want = want_slack if h["type"] == "slack" else \
+                    (channel_events(cfg, h["type"]).get(kind, False) if kind else True)
+                if not want:
+                    continue
+                key = f"team:{team['id']}:slack" if h["type"] == "slack" and n == 0 else f"team:{team['id']}:{h['type']}{n}"
+                dest = h["url"] if h["type"] == "slack" else \
+                    ({"webhook_url": h["url"]} if h["type"] == "teams" else {"url": h["url"], "secret": ""})
+                team_targets.append((key, h["type"], dest))
         only_team = cfg.get("route_mode") == "team" and team_targets
         if not only_team:
             if cfg["email"]["enabled"] and want_email:
@@ -458,8 +467,8 @@ class Notifier:
                                              subject, body)
                     elif kind == "slack":
                         self.slack_transport(dest, f"*{subject}*\n{body}")
-                    else:
-                        self.transports[kind](cfg[kind], subject, body, todo)
+                    else:                                    # Team-Webhook bringt seine Ziel-Angaben mit
+                        self.transports[kind](dest if isinstance(dest, dict) else cfg[kind], subject, body, todo)
                     for i in todo:
                         done[i["id"]].add(key)
                 except Exception as e:  # noqa: BLE001 - Fehler werden protokolliert und erneut versucht

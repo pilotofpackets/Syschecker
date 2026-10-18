@@ -72,6 +72,7 @@
       <a class="btn small secondary" id="exp-csv" href="/export/hosts.csv">CSV</a>
       <a class="btn small secondary" id="exp-json" href="/export/hosts.json">JSON</a>
       <a class="btn small secondary" href="/export/summary.csv" title="Kennzahlen aller Hosts">Kennzahlen</a>
+      {% if can('operator') %}<a class="btn small" href="/jobs#bulk" title="Job für mehrere Hosts anlegen (Updates, Neustart …)">Massenaktion …</a>{% endif %}
     </span>
   </div>
   <table id="hosts">
@@ -114,40 +115,7 @@
   </table>
 </div>
 
-{% if can('operator') %}
-<details class="fold" id="bulk"><summary>Massenaktion – Job für mehrere Hosts anlegen</summary>
-  <div class="fold-body">
-    <form method="post" action="/bulk" data-confirm="Job für alle ausgewählten Hosts anlegen?">
-      <div class="form-row">
-        <label>Hosts
-          <select name="target">
-            <option value="security">mit Sicherheitsupdates</option>
-            <option value="updates">mit Updates</option>
-            <option value="reboot">mit ausstehendem Neustart</option>
-            <option value="agent_outdated">mit veraltetem Agent</option>
-            <option value="profile">mit Profil …</option>
-            <option value="all">alle</option>
-          </select>
-        </label>
-        <label>Profil
-          <select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select>
-        </label>
-        <label>Rolle<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == 'server' }}>{{ v }}</option>{% endfor %}</select></label>
-        <label>Aktion
-          <select name="type">{% for k, v in JOB_TYPES.items() if k not in ('diagnose', 'time_set', 'user_ensure', 'user_edit', 'user_remove', 'network_apply', 'ssh_password', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove') %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ v }}</option>{% endfor %}</select>
-        </label>
-      </div>
-      <div class="form-row">
-        <label>Pakete für Entfernen/Upgrade (optional)<input name="packages" placeholder="z. B. openssl nginx"></label>
-        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
-        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
-        <button type="submit">Ausführen</button>
-      </div>
-      <details style="margin:8px 0"><summary>Zu installierende Pakete (Paketkatalog)</summary>{{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</details>
-    </form>
-  </div>
-</details>
-{% endif %}
+
 
 {% endif %}
 <script>

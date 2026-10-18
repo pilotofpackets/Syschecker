@@ -1,12 +1,18 @@
 """Teams: Verantwortliche für Hosts – Empfänger für gezielte Meldungen.
 
 Ein Host gehört einem Team direkt (Host-Seite) oder über eine Hostgruppe mit Team (z. B. „Reverse-Proxys“ →
-Team Netzwerk). Meldungen zu einem Host gehen zusätzlich an das Team (E-Mail-Adressen, optional eigener
-Slack-Webhook) – oder, je nach Einstellung, nur an das Team.
+Team Netzwerk). Meldungen zu einem Host gehen zusätzlich an das Team – oder, je nach Einstellung, nur an das Team.
+
+Empfänger eines Teams:
+- **Mitglieder**: syschecker-Benutzer; ihre E-Mail-Adresse wird beim Versand nachgeschlagen (geänderte Adresse
+  zieht mit, deaktivierte Benutzer und Benutzer ohne Adresse bekommen nichts),
+- **weitere E-Mail-Adressen** ohne Konto (Verteiler, Gruppenpostfach, Rufbereitschaft),
+- **Webhooks** in eigene Kanäle: Slack, Microsoft Teams oder JSON-Webhook.
 """
 
 from __future__ import annotations
 
+import json
 import re
 
 from .db import Database, now
@@ -16,19 +22,76 @@ ROUTE_MODES = {"both": "an alle Empfänger und zusätzlich an das zuständige Te
                "team": "nur an das zuständige Team (Hosts ohne Team: an alle)"}
 
 
-def clean(form: dict) -> dict:
+WEBHOOK_TYPES = {"slack": "Slack", "teams": "Microsoft Teams", "webhook": "Webhook (JSON)"}
+
+
+def _items(value) -> list[str]:
+    """Liste aus Formularfeldern (mehrere gleichnamige Felder) oder Text (Komma, Semikolon, Zeile)."""
+    values = value if isinstance(value, list) else [value]
+    out = []
+    for v in values:
+        out += [e.strip() for e in re.split(r"[\s,;]+", str(v or "")) if e.strip()]
+    return list(dict.fromkeys(out))
+
+
+def clean(form: dict, known_users: set | None = None) -> dict:
+    """Eingaben prüfen. form: name, description, emails (Liste oder Text), member_users (Liste),
+    webhook_type/webhook_url (Listen, paarweise) oder webhooks [{type, url}]; slack_webhook (alt) wird übernommen."""
     name = str(form.get("name") or "").strip()
     if not 1 <= len(name) <= 60:
         raise ValueError("Name 1–60 Zeichen")
-    emails = [e.strip() for e in re.split(r"[\s,;]+", str(form.get("emails") or "")) if e.strip()]
+    emails = _items(form.get("emails"))
     bad = [e for e in emails if not EMAIL_RE.match(e)]
     if bad:
         raise ValueError(f"Ungültige E-Mail-Adresse: {bad[0]}")
-    hook = str(form.get("slack_webhook") or "").strip()
-    if hook and not hook.startswith("https://"):
-        raise ValueError("Slack-Webhook muss mit https:// beginnen")
-    return {"name": name, "emails": ",".join(dict.fromkeys(emails)), "slack_webhook": hook,
+    members = _items(form.get("member_users"))
+    if known_users is not None:
+        unknown = [u for u in members if u not in known_users]
+        if unknown:
+            raise ValueError(f"Benutzer gibt es nicht: {', '.join(unknown)}")
+    hooks = [dict(h) for h in form.get("webhooks") or []]
+    types, urls = form.get("webhook_type") or [], form.get("webhook_url") or []
+    if isinstance(types, str):
+        types, urls = [types], [urls]
+    hooks += [{"type": t, "url": u} for t, u in zip(types, urls)]
+    if str(form.get("slack_webhook") or "").strip():
+        hooks.insert(0, {"type": "slack", "url": str(form["slack_webhook"])})
+    out_hooks = []
+    for h in hooks:
+        url, kind = str(h.get("url") or "").strip(), str(h.get("type") or "slack")
+        if not url:
+            continue
+        if kind not in WEBHOOK_TYPES:
+            raise ValueError(f"Webhook-Art „{kind}“ unbekannt ({', '.join(WEBHOOK_TYPES)})")
+        if not url.startswith("https://"):
+            raise ValueError(f"{WEBHOOK_TYPES[kind]}-Webhook muss mit https:// beginnen")
+        if {"type": kind, "url": url} not in out_hooks:
+            out_hooks.append({"type": kind, "url": url})
+    return {"name": name, "emails": ",".join(emails), "member_users": ",".join(members), "webhooks": out_hooks,
             "description": str(form.get("description") or "").strip()[:300]}
+
+
+def webhooks(team: dict) -> list[dict]:
+    """Webhooks eines Teams (inkl. des alten Felds slack_webhook)."""
+    try:
+        hooks = json.loads(team.get("webhooks_json") or "[]")
+    except ValueError:
+        hooks = []
+    legacy = (team.get("slack_webhook") or "").strip()
+    if legacy and not any(h.get("url") == legacy for h in hooks):
+        hooks.insert(0, {"type": "slack", "url": legacy})
+    return hooks
+
+
+def recipients(db: Database, team: dict) -> list[str]:
+    """E-Mail-Empfänger: Adressen der (aktiven) Mitglieder plus die weiteren Adressen."""
+    users = [u for u in (team.get("member_users") or "").split(",") if u]
+    found = []
+    if users:
+        marks = ",".join("?" * len(users))
+        found = [r["email"] for r in db.query(f"SELECT email FROM users WHERE username IN ({marks}) "
+                                              "AND disabled = 0 AND email != '' ORDER BY username", tuple(users))]
+    return list(dict.fromkeys(found + [e for e in (team.get("emails") or "").split(",") if e]))
 
 
 def list_teams(db: Database) -> list[dict]:
@@ -38,6 +101,9 @@ def list_teams(db: Database) -> list[dict]:
     for t in teams:
         t["host_count"] = counts.get(t["id"], 0)
         t["email_list"] = [e for e in (t["emails"] or "").split(",") if e]
+        t["user_list"] = [u for u in (t.get("member_users") or "").split(",") if u]
+        t["webhooks"] = webhooks(t)
+        t["recipients"] = recipients(db, t)
     return teams
 
 
@@ -52,13 +118,15 @@ def save(db: Database, data: dict, tid: int | None = None) -> int:
     clash = db.one("SELECT id FROM teams WHERE name = ? AND id != ?", (data["name"], tid or 0))
     if clash:
         raise ValueError(f"Team „{data['name']}“ gibt es schon")
+    hooks = json.dumps(data["webhooks"])
     if tid:
-        db.execute("UPDATE teams SET name = ?, emails = ?, slack_webhook = ?, description = ? WHERE id = ?",
-                   (data["name"], data["emails"], data["slack_webhook"], data["description"], tid))
+        db.execute("UPDATE teams SET name = ?, emails = ?, member_users = ?, webhooks_json = ?, slack_webhook = '', "
+                   "description = ? WHERE id = ?",
+                   (data["name"], data["emails"], data["member_users"], hooks, data["description"], tid))
         return tid
-    return int(db.execute("INSERT INTO teams(name, emails, slack_webhook, description, created_at) "
-                          "VALUES(?, ?, ?, ?, ?)", (data["name"], data["emails"], data["slack_webhook"],
-                                                    data["description"], now())).lastrowid)
+    return int(db.execute("INSERT INTO teams(name, emails, member_users, webhooks_json, description, created_at) "
+                          "VALUES(?, ?, ?, ?, ?, ?)", (data["name"], data["emails"], data["member_users"], hooks,
+                                                       data["description"], now())).lastrowid)
 
 
 def delete(db: Database, tid: int) -> None:

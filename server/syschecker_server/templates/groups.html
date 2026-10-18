@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Gruppen{% endblock %}
 {% block content %}
 <div class="toolbar">
@@ -10,30 +11,76 @@ Sie werden für <a href="/schedules">Update-Wellen</a> und für Rechte pro Grupp
 „nur mit Tag“ schränkt zusätzlich ein. Die Mitglieder werden laufend neu bestimmt.</p>
 
 {% if editing and can('admin') %}
-{% set r = group.rules if group else {} %}
 <div class="panel">
-  <h2 style="margin-top:0">{{ 'Gruppe „' ~ group.name ~ '“ bearbeiten' if group else 'Neue Gruppe' }}</h2>
-  <form method="post" action="/groups">
+  <h2 style="margin-top:0">{{ 'Gruppe „' ~ group.name ~ '“ bearbeiten' if group else 'Neue Gruppe anlegen' }}</h2>
+  <form method="post" action="/groups" class="form-sheet" id="groupform">
     <input type="hidden" name="id" value="{{ group.id if group else '' }}">
-    <div class="fields">
-      <label class="field">Name<input name="name" value="{{ group.name if group else '' }}" required placeholder="Reverse-Proxys"></label>
-      <label class="field">Beschreibung<input name="description" value="{{ group.description if group else '' }}"></label>
+
+    <div class="form-sec">Allgemein</div>
+    <div class="form-grid">
+      <label class="lbl" for="g_name">Name <span class="req">*</span></label>
+      <div class="ctl"><input id="g_name" name="name" value="{{ group.name if group else '' }}" required maxlength="60" placeholder="z. B. Reverse-Proxys"></div>
+      <label class="lbl" for="g_desc">Beschreibung</label>
+      <div class="ctl"><input id="g_desc" name="description" value="{{ group.description if group else '' }}" maxlength="300" placeholder="optional"></div>
+      <label class="lbl" for="g_team">Verantwortliches Team</label>
+      <div class="ctl"><select id="g_team" name="team"><option value="">– keins –</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if group and group.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+        <div class="help">Meldungen zu den Hosts der Gruppe gehen zusätzlich an dieses Team.{% if not all_teams %} Teams anlegen unter <a href="/teams">Rechner → Teams</a>.{% endif %}</div></div>
     </div>
-    <div class="fields" style="margin-top:10px">
-      <label class="field">Tags (eine pro Zeile){% if tags %} <span class="muted" style="font-size:11px">vorhanden: {{ tags|join(', ') }}</span>{% endif %}<textarea name="tags" rows="3">{{ (r.tags or [])|join('\n') }}</textarea></label>
-      <label class="field">Pakete / Dienste (Muster, z. B. haproxy, nginx*)<textarea name="packages" rows="3">{{ (r.packages or [])|join('\n') }}</textarea></label>
-      <label class="field">Hostnamen-Muster (z. B. rp-*)<textarea name="hostnames" rows="3">{{ (r.hostnames or [])|join('\n') }}</textarea></label>
-      <label class="field">Software-Kategorien<select name="categories" multiple size="4">{% for c in categories %}<option {{ 'selected' if c in (r.categories or []) }}>{{ c }}</option>{% endfor %}</select></label>
-      <label class="field">Profile<select name="profiles" multiple size="4">{% for p in profiles %}<option {{ 'selected' if p.name in (r.profiles or []) }}>{{ p.name }}</option>{% endfor %}</select></label>
-      <label class="field">Betriebssystem (z. B. ubuntu oder debian 12)<textarea name="os" rows="2">{{ (r.os or [])|join('\n') }}</textarea></label>
-      <label class="field">Feste Hosts (direkt zugewiesen)<select name="hosts" multiple size="6">{% for h in all_hosts %}<option {{ 'selected' if h.hostname in (r.hosts or []) or h.id in (r.hosts or []) }}>{{ h.hostname }}</option>{% endfor %}</select></label>
-      <label class="field">Nur mit Tag (zusätzliche Bedingung)<textarea name="only_tags" rows="2">{{ (r.only_tags or [])|join('\n') }}</textarea></label>
-      <label class="field">Ausgenommen (Hostname)<textarea name="exclude_hosts" rows="2">{{ (r.exclude_hosts or [])|join('\n') }}</textarea></label>
+
+    <div class="form-sec">Wer gehört dazu?</div>
+    <p class="form-sec-note">Ein Host gehört zur Gruppe, wenn er <strong>mindestens eines</strong> der folgenden Merkmale hat. Leere Felder werden nicht berücksichtigt.</p>
+    <div class="form-grid">
+      <div class="lbl">Tags</div>
+      <div class="ctl">{{ m.chips('tags', tags, sel.tags, 'Noch keine Tags an Hosts vergeben') }}
+        <input name="tags_extra" placeholder="weiterer Tag (noch an keinem Host)" style="margin-top:8px;max-width:280px"></div>
+      <div class="lbl">Betriebssystem</div>
+      <div class="ctl">{{ m.chips('os', os_opts, sel.os, 'Noch keine Hosts gemeldet') }}</div>
+      <div class="lbl">Profile</div>
+      <div class="ctl">{{ m.chips('profiles', profiles, sel.profiles, 'Keine Profile angelegt') }}</div>
+      <div class="lbl">Software-Kategorien</div>
+      <div class="ctl">{{ m.chips('categories', categories, sel.categories) }}
+        <div class="help">z. B. alle Hosts mit Webserver – erkannt aus der installierten Software.</div></div>
+      <label class="lbl" for="g_pkg">Pakete / Dienste</label>
+      <div class="ctl"><input id="g_pkg" name="packages" value="{{ sel.packages|join(', ') }}" placeholder="z. B. haproxy, nginx*">
+        <div class="help">Paket- oder Dienstname, mehrere mit Komma; <code>*</code> als Platzhalter. Gesucht wird in Paketliste und laufenden Diensten.</div></div>
+      <label class="lbl" for="g_names">Hostnamen-Muster</label>
+      <div class="ctl"><input id="g_names" name="hostnames" value="{{ sel.hostnames|join(', ') }}" placeholder="z. B. rp-*, web-0?">
+        <div class="help">Mehrere mit Komma; <code>*</code> = beliebig viele, <code>?</code> = ein Zeichen.</div></div>
+      <div class="lbl">Einzelne Hosts</div>
+      <div class="ctl">{{ m.picklist('hosts', host_opts, sel.hosts, 'Host suchen …') }}</div>
     </div>
-    <p class="muted" style="font-size:12px">Mehrfachauswahl mit Strg/Cmd. Pakete werden in der Paketliste und unter den laufenden systemd-Diensten gesucht.</p>
-    <div style="display:flex;gap:8px"><button type="submit">Speichern</button><a class="btn secondary" href="/groups">Abbrechen</a></div>
+
+    <div class="form-sec">Einschränken (optional)</div>
+    <div class="form-grid">
+      <div class="lbl">Nur Hosts mit Tag</div>
+      <div class="ctl">{{ m.chips('only_tags', tags, sel.only_tags, 'Noch keine Tags an Hosts vergeben') }}
+        <div class="help">Zusätzliche Bedingung, z. B. alle Proxys – aber nur die mit Tag <code>prod</code>.</div></div>
+      <div class="lbl">Nie dabei</div>
+      <div class="ctl">{{ m.picklist('exclude_hosts', host_opts, sel.exclude_hosts, 'Host suchen …') }}</div>
+    </div>
+
+    <div class="form-sec">Vorschau</div>
+    <div class="preview" id="g_preview"><span class="muted">Mitglieder werden berechnet, sobald ein Merkmal gewählt ist.</span></div>
+
+    <div class="form-actions"><button type="submit">Speichern</button><a class="btn secondary" href="/groups">Abbrechen</a></div>
   </form>
 </div>
+<script>
+(function () {
+  var f = document.getElementById('groupform'), out = document.getElementById('g_preview'), t = null;
+  function esc(s) { var d = document.createElement('span'); d.textContent = s; return d.innerHTML; }
+  function run() {
+    var body = new FormData(f);
+    fetch('/groups/preview', {method: 'POST', body: body, credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.count) { out.innerHTML = '<span class="muted">Trifft derzeit auf <strong>keinen</strong> Host zu.</span>'; return; }
+      out.innerHTML = 'Trifft derzeit auf <strong>' + d.count + ' Host(s)</strong> zu: ' + d.hosts.map(function (h) { return '<span class="badge">' + esc(h) + '</span>'; }).join(' ');
+    }).catch(function () {});
+  }
+  f.addEventListener('change', function () { clearTimeout(t); t = setTimeout(run, 250); });
+  f.addEventListener('input', function (e) { if (e.target.type !== 'search') { clearTimeout(t); t = setTimeout(run, 500); } });
+  run();
+})();
+</script>
 {% endif %}
 
 {% for g in groups_ %}

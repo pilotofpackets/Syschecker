@@ -136,7 +136,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | POST | `/api/v1/groups/{gid}/maintenance` | operator | Wartungsmodus für alle Hosts der Gruppe, die der Benutzer steuern darf. |
 | PUT | `/api/v1/groups/{gid}/team` | admin | Verantwortliches Team der Gruppe (gilt für alle Hosts der Gruppe ohne eigenes Team). |
 | GET | `/api/v1/teams` | viewer | Teams mit ihren Hosts (direkt oder über eine Gruppe) und die Hosts ohne Team. |
-| POST | `/api/v1/teams` | admin | Team Create |
+| POST | `/api/v1/teams` | admin | Team anlegen: Mitglieder (syschecker-Benutzer), weitere E-Mail-Adressen und Webhooks (Slack, Microsoft Teams, JSON). recipients in der Antwort = tatsächliche E-Mail-Empfänger. |
 | DELETE | `/api/v1/teams/{tid}` | admin | Team löschen; Hosts und Gruppen verlieren die Zuordnung. |
 | GET | `/api/v1/teams/{tid}` | viewer | Team per ID oder Name. |
 | PUT | `/api/v1/teams/{tid}` | admin | Team Update |

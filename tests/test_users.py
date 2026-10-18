@@ -35,7 +35,7 @@ def test_viewer_is_read_only(app, client, web):
         assert v.get(page).status_code == 200, page
     page = v.get(f"/hosts/{hid}").text
     assert "Updates installieren" not in page and "Host entfernen" not in page
-    assert "Massenaktion" not in v.get("/").text
+    assert "Massenaktion" not in v.get("/").text and "Massenaktion" not in v.get("/jobs").text
 
     assert v.post(f"/hosts/{hid}/jobs", data={"type": "reboot"}).status_code == 403
     assert v.post("/bulk", data={"target": "all", "type": "reboot"}).status_code == 403

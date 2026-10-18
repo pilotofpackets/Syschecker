@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% macro user_op(i, u) -%}
 <fieldset class="userbox" style="border:1px solid var(--border);border-radius:6px;padding:10px;margin:0 0 10px">
   <div class="fields">
@@ -43,8 +44,8 @@
     <div class="fields">
       <label class="field">Auswahl<select name="target">{% for k, v in TARGETS.items() %}<option value="{{ k }}" {{ 'selected' if k == target }}>{{ v }}</option>{% endfor %}</select></label>
       <label class="field">Rolle<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == (form.get('role') if form else '') or '' }}>{{ v }}</option>{% endfor %}</select></label>
-      <label class="field">Hosts (bei „ausgewählte Hosts“; Strg/Cmd für mehrere)<select name="host_ids" multiple size="{{ [[hosts|length, 3]|max, 10]|min }}">
-        {% for h in hosts %}<option value="{{ h.id }}" {{ 'selected' if h.id in selected }}>{{ h.hostname }}{% if h.profile %} ({{ h.profile }}){% endif %}</option>{% endfor %}</select></label>
+      {% set host_opts = [] %}{% for h in hosts %}{% set _ = host_opts.append((h.id, h.hostname ~ (' (' ~ h.profile ~ ')' if h.profile else ''))) %}{% endfor %}
+      <div class="field" style="grid-column:1/-1">Hosts (bei „ausgewählte Hosts“){{ m.picklist('host_ids', host_opts, selected, 'Host suchen …') }}</div>
       <label class="field">Gruppe (bei „Hosts einer Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option {{ 'selected' if g.name == form.get('group_name') }}>{{ g.name }}</option>{% endfor %}</select></label>
       <label class="field">Profil (bei „Hosts mit Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option {{ 'selected' if p.name == form.get('profile') }}>{{ p.name }}</option>{% endfor %}</select></label>
     </div>

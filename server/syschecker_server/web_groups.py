@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from . import groups, teams
 from .db import Database
@@ -22,21 +22,48 @@ def groups_page(request: Request, edit: str = "", user: str = Depends(require_we
         group = groups.get_group(db, edit)
         if not group:
             raise HTTPException(status_code=404)
+    rules = group["rules"] if group else {}
+    hosts = sorted(db.list_hosts(), key=lambda h: (h["hostname"] or "").lower())
+    by_id = {h["id"]: h["hostname"] for h in hosts}
+
+    def names(key):                                     # feste/ausgenommene Hosts: früher teils als ID gespeichert
+        return [by_id.get(x, x) for x in rules.get(key) or []]
+
     categories = [r["name"] for r in db.query("SELECT name FROM categories ORDER BY sort_order, name")]
-    tags = sorted({t.strip() for h in db.list_hosts() for t in (h["tags"] or "").split(",") if t.strip()})
-    return render(request, "groups.html", groups_=overview, group=group, editing=bool(edit),
-                  categories=categories, profiles=db.list_profiles(), tags=tags, LABELS=groups.LABELS,
-                  all_hosts=sorted(db.list_hosts(), key=lambda h: (h["hostname"] or "").lower()),
+    tags = sorted({t.strip() for h in hosts for t in (h["tags"] or "").split(",") if t.strip()}, key=str.lower)
+    sel = {k: list(rules.get(k) or []) for k in groups.RULE_KEYS}
+    sel["hosts"], sel["exclude_hosts"] = names("hosts"), names("exclude_hosts")
+    host_opts = [(h["hostname"], f"{h['hostname']} · {h['os_pretty'] or h['os_id'] or ''}".rstrip(" ·"))
+                 for h in hosts]
+    host_opts += [(x, f"{x} (nicht mehr vorhanden)") for x in sel["hosts"] + sel["exclude_hosts"]
+                  if x not in {o[0] for o in host_opts}]
+    return render(request, "groups.html", groups_=overview, group=group, editing=bool(edit), sel=sel,
+                  categories=categories + [c for c in sel["categories"] if c not in categories],
+                  profiles=sorted({p["name"] for p in db.list_profiles()} | set(sel["profiles"])),
+                  tags=sorted(set(tags) | set(sel["tags"]) | set(sel["only_tags"]), key=str.lower),
+                  os_opts=groups.os_choices(hosts, sel["os"]), host_opts=host_opts, LABELS=groups.LABELS,
                   all_teams=teams.list_teams(db))
+
+
+def _rules_from(raw) -> dict:
+    """Formular → Regeln: Mehrfachauswahl (Chips, Häkchenliste) plus die wenigen Freitextfelder."""
+    form = dict(raw)
+    for key in groups.RULE_KEYS:
+        form[key] = raw.getlist(key) + raw.getlist(key + "_extra")
+    return form
+
+
+@router.post("/groups/preview")
+async def group_preview(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Live-Vorschau im Formular: welche Hosts würden die Regeln jetzt treffen?"""
+    hosts = groups.preview(db, _rules_from(await request.form()))
+    return JSONResponse({"count": len(hosts), "hosts": [h["hostname"] for h in hosts[:200]]})
 
 
 @router.post("/groups")
 async def group_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     raw = await request.form()
-    form = dict(raw)
-    form["categories"] = raw.getlist("categories")      # Mehrfachauswahl
-    form["profiles"] = raw.getlist("profiles")
-    form["hosts"] = raw.getlist("hosts")
+    form = _rules_from(raw)
     gid = int(form.get("id") or 0) or None
     try:
         data = groups.clean(form)
@@ -45,7 +72,9 @@ async def group_save(request: Request, user: str = Depends(web_role("admin")), d
     other = groups.get_group(db, data["name"])
     if other and other["id"] != gid:
         return redirect(f"/groups?edit={gid or 'new'}", err="Name bereits vergeben")
-    groups.save(db, data, gid)
+    gid = groups.save(db, data, gid)
+    if "team" in raw:
+        teams.set_group_team(db, gid, teams.get_team(db, raw.get("team")) if raw.get("team") else None)
     db.audit(user, "group.save", data["name"])
     return redirect("/groups", msg=f"Gruppe „{data['name']}“ gespeichert")
 
