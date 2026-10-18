@@ -420,6 +420,7 @@
     {% elif vuln_covered %}<p class="muted">Keine bekannten Lücken in den installierten Paketen (Stand des letzten Abgleichs).</p>
     {% else %}<p class="muted">Für dieses System gibt es keine Sicherheitsmeldungen im OSV-Format (z. B. Fedora, Arch, RHEL).</p>{% endif %}
   </div>
+  {% include "_seclog_panel.html" %}
 
 {% elif tab == 'desired' %}
   {% set c = desired.cmp %}{% set pr = desired.plan_row %}

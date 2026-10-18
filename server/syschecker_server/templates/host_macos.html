@@ -80,6 +80,8 @@
       {% else %}<tr><td colspan="3" class="muted">Keine fehlenden Sicherheitsupdates.</td></tr>{% endfor %}</table>
   </div>
 
+  {% include "_seclog_panel.html" %}
+
 {% elif tab == 'updates' %}
   <div class="panel">
     <div class="toolbar" style="margin:0"><h2 style="margin:0">Ausstehende Softwareupdates</h2>

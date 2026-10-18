@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.10.0"
+AGENT_VERSION = "0.11.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1267,6 +1267,99 @@ def reboot_required(backend: PackageBackend, running_kernel: str = "", boot_dir:
     return bool(reasons), reasons
 
 
+# --------------------------------------------------------------------------
+# Sicherheitsprotokoll: ausgewählte Einträge seit dem letzten Bericht (nur wenn der Server es verlangt)
+# --------------------------------------------------------------------------
+
+SECLOG_IDENTS = ("sshd", "sshd-session", "sudo", "su", "useradd", "userdel", "usermod", "gpasswd", "passwd",
+                 "chpasswd", "login", "unix_chkpwd")
+_ADMIN = r"(?:sudo|wheel|admin)"
+SECLOG_RULES = [  # (Programm oder "" für alle, Muster, Art, Gruppe Benutzer, Gruppe Quelle)
+    ("sshd", re.compile(r"Failed (?:password|publickey|keyboard-interactive/pam|none) for (?:invalid user )?(\S+) "
+                        r"from (\S+)"), "login_failed", 1, 2),
+    ("sshd", re.compile(r"Accepted \S+ for (\S+) from (\S+)"), "login_remote", 1, 2),
+    ("sudo", re.compile(r"^\s*(\S+) : (?:\d+ )?incorrect password attempts?"), "sudo_failed", 1, 0),
+    ("su", re.compile(r"FAILED SU \(to \S+\) (\S+)"), "login_failed", 1, 0),
+    ("", re.compile(r"Consecutive login failures for user (\S+) account temporarily locked"), "account_locked", 1, 0),
+    ("useradd", re.compile(r"new user: name=([^,\s]+)"), "user_created", 1, 0),
+    ("userdel", re.compile(r"(?:delete user|removed user) '?([^'\s]+)'?"), "user_deleted", 1, 0),
+    ("usermod", re.compile(r"add '([^']+)' to group '" + _ADMIN + "'"), "admin_added", 1, 0),
+    ("gpasswd", re.compile(r"user (\S+) added by \S+ to group " + _ADMIN + r"\b"), "admin_added", 1, 0),
+    ("passwd", re.compile(r"password (?:for '?(\S+?)'? )?changed(?: for (\S+))?"), "password_changed", 1, 0),
+]
+_SYSLOG_LINE = re.compile(r"^(?:\w{3}\s+\d+\s+[\d:]+|\S+T\S+)\s+\S+\s+([\w.@-]+?)(?:\[\d+\])?:\s(.*)$")
+
+
+def match_security_line(ident: str, message: str):
+    """Ein Protokolleintrag -> {kind, user, source, message} oder None."""
+    ident = (ident or "").split("[")[0]
+    if ident == "sshd-session":
+        ident = "sshd"
+    for prog, rx, kind, ug, sg in SECLOG_RULES:
+        if prog and prog != ident:
+            continue
+        m = rx.search(message or "")
+        if m:
+            user = (m.group(ug) if ug and m.lastindex and m.lastindex >= ug else "") or \
+                (m.group(2) if kind == "password_changed" and m.lastindex and m.lastindex >= 2 else "") or ""
+            src = m.group(sg) if sg and m.lastindex and m.lastindex >= sg else ""
+            return {"kind": kind, "user": user, "source": src, "message": ("%s: %s" % (ident, message))[:500]}
+    return None
+
+
+def get_security_events(state: dict, now: float = None) -> list:
+    """Seit dem letzten bestätigten Bericht (beim ersten Mal: letzte Stunde); höchstens 300 Einträge.
+    journald, sonst /var/log/auth.log bzw. /var/log/secure (ab der gemerkten Stelle)."""
+    now = now or time.time()
+    since_us = int(state.get("seclog_since_us") or (now - 3600) * 1e6)
+    events, last_us = [], since_us
+    if shutil.which("journalctl"):
+        cmd = ["journalctl", "-o", "json", "--no-pager", "--since", "@%d" % (since_us // 1000000)]
+        for ident in SECLOG_IDENTS:
+            cmd += ["-t", ident]
+        rc, out, _ = run(cmd, timeout=60)
+        for line in out.splitlines() if rc == 0 else []:
+            try:
+                e = json.loads(line)
+                ts_us = int(e.get("__REALTIME_TIMESTAMP") or 0)
+            except (ValueError, TypeError):
+                continue
+            if ts_us <= since_us:
+                continue
+            msg = e.get("MESSAGE")
+            if isinstance(msg, list):            # binär gespeichert
+                msg = bytes(msg).decode("utf-8", "replace")
+            ev = match_security_line(e.get("SYSLOG_IDENTIFIER") or "", str(msg or ""))
+            last_us = max(last_us, ts_us)
+            if ev:
+                ev["ts"] = ts_us // 1000000
+                events.append(ev)
+        state["seclog_pending"] = {"since_us": last_us}
+    else:
+        path = next((p for p in ("/var/log/auth.log", "/var/log/secure") if os.path.exists(p)), "")
+        if path:
+            pos = state.get("seclog_file") or {}
+            st = os.stat(path)
+            if pos.get("path") == path and pos.get("inode") == st.st_ino and pos.get("offset", 0) <= st.st_size:
+                offset = pos["offset"]
+            elif pos.get("path") == path:
+                offset = 0                               # rotiert: neue Datei von vorn
+            else:
+                offset = st.st_size                      # erstes Mal: ab jetzt
+            with open(path, "rb") as fh:
+                fh.seek(offset)
+                data = fh.read(4 * 1024 * 1024)
+            for raw in data.decode("utf-8", "replace").splitlines():
+                m = _SYSLOG_LINE.match(raw)
+                ev = match_security_line(m.group(1), m.group(2)) if m else None
+                if ev:
+                    ev["ts"] = int(now)
+                    events.append(ev)
+            state["seclog_pending"] = {"since_us": int(now * 1e6),
+                                       "file": {"path": path, "inode": st.st_ino, "offset": offset + len(data)}}
+    return events[-300:]
+
+
 def collect(backend: PackageBackend = None, config: dict = None, state: dict = None) -> dict:
     backend = backend or detect_backend()
     config = config or {}
@@ -1341,6 +1434,8 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "docker": safe("docker", lambda: collect_docker(config, state), None),
         "files": safe("files", lambda: get_files(config, state), None),
         "hardening": safe("hardening", get_hardening, {}),
+        **({"security_events": safe("security_events", lambda: get_security_events(state), [])}
+           if (state or {}).get("collect_seclog") else {}),
     }
 
 
@@ -4280,6 +4375,15 @@ def _after_report(cfg: dict, state: dict, inventory: dict, resp: dict) -> None:
         msg = Client(cfg, state).adopt_server_url(resp["server_url"])
         if msg:
             log(msg)
+    if isinstance(inventory.get("security_events"), list) and state.get("seclog_pending"):
+        pending = state.pop("seclog_pending")          # erst nach bestätigtem Bericht weiterlesen
+        state["seclog_since_us"] = pending["since_us"]
+        if pending.get("file"):
+            state["seclog_file"] = pending["file"]
+        changed = True
+    if bool(resp.get("collect_seclog")) != bool(state.get("collect_seclog")):
+        state["collect_seclog"] = bool(resp.get("collect_seclog"))
+        changed = True
     if "watch_files" in resp:
         wf = resp.get("watch_files")
         state["watch_files"] = [p for p in wf if isinstance(p, str)][:200] if isinstance(wf, list) else None

@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**304 Endpunkte.**
+**317 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -30,6 +30,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | PATCH | `/api/v1/hosts/{host_id}` | operator | Patch Host |
 | GET | `/api/v1/hosts/{host_id}/accounts` | viewer | Benutzerkonten mit SSH-Keys und der letzte Auftrag zur SSH-Passwort-Anmeldung. |
 | POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Soll-Zustand anwenden: what = packages (fehlende installieren) / users / network. |
+| GET | `/api/v1/hosts/{host_id}/apps/outdated` | viewer | Veraltete Programme eines Rechners (installiert, verfügbar, Quelle winget/homebrew, riskant ja/nein). |
+| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Inventarnummer, Anschaffung, Garantie bis (JJJJ-MM-TT), Standort, Ansprechpartner setzen. |
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Grundcheck eines Hosts: Punktzahl und Ergebnis je Prüfung (excepted = Begründung der Ausnahme). |
 | POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | operator | Ausnahme für eine Prüfung eintragen (Begründung Pflicht) – zählt dann nicht mehr in die Punktzahl. |
 | DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | operator | Baseline Exception Remove |
@@ -312,6 +314,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/notifications` | admin | Versandprotokoll der Benachrichtigungen (neueste zuerst). |
+| GET | `/api/v1/settings/appupdates` | admin | Einstellungen (an/aus, Homebrew-Abgleich, was als Lücke zählt, Muster-Liste) und Stand des Katalogs. |
+| PUT | `/api/v1/settings/appupdates` | admin | Teiländerung, z. B. {"scope": "all"} oder {"risky_patterns": "chrome\nfirefox"}. |
 | GET | `/api/v1/settings/auth` | admin | Auth Get |
 | PUT | `/api/v1/settings/auth` | admin | LDAP/SSO; ldap_bind_password und oidc_client_secret: leer = unverändert, „…_clear“: true löscht. |
 | POST | `/api/v1/settings/auth/test` | admin | what: ldap (optional username/password einer Testanmeldung) / oidc (Discovery). |
@@ -341,6 +345,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | POST | `/api/v1/settings/notify/test/{channel}` | admin | Notify Test |
 | GET | `/api/v1/settings/provisioning` | admin | Provisioning Get |
 | PUT | `/api/v1/settings/provisioning` | admin | default_profile, pxe_unknown_action (menu/install), global_enroll_enabled, host_approval. |
+| GET | `/api/v1/settings/seclog` | admin | Einstellungen: sammeln an/aus, an die Log-Weiterleitung geben, Aufbewahrung, Schwelle für Fehlanmeldungen. |
+| PUT | `/api/v1/settings/seclog` | admin | Teiländerung, z. B. {"forward": false} oder {"failed_threshold": 20}. |
 | GET | `/api/v1/settings/server` | admin | Server Get |
 | PUT | `/api/v1/settings/server` | admin | Neue Adresse übernehmen ({"url": …}); ist sie vom Server aus nicht erreichbar, nur mit "force": true. |
 | POST | `/api/v1/settings/server/reset` | admin | Zurück auf SYSCHECKER_PUBLIC_URL (Agents werden nicht umgestellt). |
@@ -375,6 +381,10 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/about` | viewer | Versionen: Server, Linux-, Windows- und macOS-Agent (mit Signatur-Status), Agent-Versionen im Einsatz. |
+| POST | `/api/v1/apps/catalog/sync` | admin | Homebrew-Katalog jetzt laden (sonst täglich, sobald es Macs gibt). |
+| GET | `/api/v1/apps/outdated` | viewer | Veraltete Programme flottenweit, je Programm mit den betroffenen Rechnern (riskante zuerst). |
+| POST | `/api/v1/apps/outdated/remind` | operator | {"name": "Google Chrome"}: die Benutzer aller Macs mit diesem veralteten Programm per Mitteilung erinnern. |
+| POST | `/api/v1/apps/outdated/update` | operator | {"name": "Google Chrome"}: auf allen Windows-Rechnern mit diesem veralteten Programm per winget aktualisieren. |
 | GET | `/api/v1/clients` | viewer | Clients mit Status (online / away = nicht verbunden), zuletzt gesehen und verwaist. Filter: connected, away, orphaned, security, vulns, reboot, windows, macos, linux. |
 | GET | `/api/v1/clients/enroll` | admin | Client-Token und wie man es nutzt: GPO-Skript (Windows), Einzeiler (Linux, macOS – auch als MDM-Skript). |
 | GET | `/api/v1/clients/gpo-script` | admin | GPO-Startskript (PowerShell, UTF-8 mit BOM) mit Server-Adresse, Client-Token und ggf. interner CA. |
@@ -389,6 +399,9 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | PATCH | `/api/v1/discovery/devices/{device_id}` | operator | Gerät ignorieren, als fremd markieren (wird nie angefasst, kein SSH-Push) oder zurück auf „neu“. |
 | POST | `/api/v1/discovery/run` | operator | Alle eingeschalteten Quellen jetzt abgleichen (sonst im eingestellten Abstand). |
 | GET | `/api/v1/discovery/sources` | viewer | Letzter Abgleich je Quelle (ok, Anzahl, Fehler). |
+| GET | `/api/v1/inventory` | viewer | Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon, Excel). |
+| POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"} – zugeordnet über Name oder Seriennummer. |
+| GET | `/api/v1/seclog` | viewer | Sicherheitsprotokoll-Einträge der Hosts (neueste zuerst). Filter: host_id, kind, days (1, 7, 30). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
 | GET | `/ca.crt` | öffentlich | Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist). |
 | GET | `/install.sh` | Registrierungs-Token (Parameter) | Install Sh |

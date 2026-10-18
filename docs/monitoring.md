@@ -89,6 +89,8 @@ Summen (immer):
 | `syschecker_proxmox_checked_timestamp_seconds` | `cluster` | letzter Abruf |
 | `syschecker_vm_backup_alerts` | `severity` | VMs ohne aktuelles Backup |
 | `syschecker_restore_tests_failed` | | VMs, deren letzter Wiederherstellungstest fehlschlug |
+| `syschecker_hosts_outdated_apps` | `role` | Hosts mit veralteten Programmen (winget/Homebrew) |
+| `syschecker_seclog_events_24h` | `kind` | Einträge in den Sicherheitsprotokollen der Hosts (24 h) je Art |
 | `syschecker_log_forward_backlog` | | noch nicht weitergeleitete Audit-/Ereigniseinträge (Syslog, Splunk, HTTP) |
 | `syschecker_backup_last_timestamp_seconds` | | letzte erfolgreiche Sicherung der Server-Datenbank (0 = keine) |
 | `syschecker_db_size_bytes` | | Größe der Datenbank |

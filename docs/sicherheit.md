@@ -1,6 +1,6 @@
 # Sicherheitsanalyse
 
-Stand: Version 0.11 (Agent 0.10.0, Windows-Agent 0.12.0-win, macOS-Agent 0.1.0-mac), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
+Stand: Version 0.12 (Agent 0.11.0, Windows-Agent 0.13.0-win, macOS-Agent 0.2.0-mac), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
 
 **Kurzfassung:**
 - Der **Agent läuft als root** und baut nur **ausgehende** Verbindungen auf.
@@ -67,7 +67,8 @@ docker = false                              # Docker-Socket nicht anfassen
 
 | Bereich | Quelle |
 |---|---|
-| System | `/etc/os-release`, `/etc/machine-id`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mounts`, `/proc/uptime`, Lastmittel, `statvfs` (Belegung/Inodes), `/sys/class/dmi/id/{sys_vendor,product_name,product_uuid}`, `/boot` (Kernel-Dateinamen) |
+| System | `/etc/os-release`, `/etc/machine-id`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mounts`, `/proc/uptime`, Lastmittel, `statvfs` (Belegung/Inodes), `/sys/class/dmi/id/{sys_vendor,product_name,product_uuid,product_serial}`, `/boot` (Kernel-Dateinamen), angemeldete Benutzer (`loginctl`) |
+| Sicherheitsprotokoll (nur wenn am Server eingeschaltet) | `journalctl -o json` nur für sshd, sudo, su, useradd, userdel, usermod, gpasswd, passwd, chpasswd, login – ersatzweise `/var/log/auth.log` bzw. `/var/log/secure` ab der zuletzt gelesenen Stelle |
 | Cron | `/etc/crontab`, `/etc/cron.d/*`, Benutzer-crontabs (`/var/spool/cron…`), `/etc/cron.{hourly,daily,weekly,monthly}`, `systemctl list-timers` |
 | Zertifikate | Zertifikatsdateien an üblichen Orten (Let's Encrypt, nginx, Apache, HAProxy, Postfix, Dovecot, `/etc/pki`, `/etc/ssl`, eigene `cert_paths`) – nur der **öffentliche** Teil (`BEGIN CERTIFICATE`), Schlüsseldateien werden übersprungen; TLS-Handshake zu eigenen lauschenden Ports (443, 8443, 636, 993 …) |
 | Firewall | `ufw status`, `firewall-cmd --list-all` |
@@ -84,7 +85,9 @@ docker = false                              # Docker-Socket nicht anfassen
 | Paketnamen und -versionen, verfügbare Updates | Dateiinhalte, Konfigurationsdateien |
 | Kontoname, UID, Gruppen, Shell, Home, Admin ja/nein | **Passwort-Hashes**: nur der Status *gesetzt / gesperrt / leer* |
 | SSH-Key-Typ, **SHA256-Fingerprint** und Kommentar | der öffentliche Schlüssel selbst |
-| Dienstnamen und Zustand | Logs, Prozessargumente (Ausnahme: Cron-Befehlszeilen, s. u.) |
+| Dienstnamen und Zustand | Logs (Ausnahme: ausgewählte Sicherheitseinträge, s. u.), Prozessargumente (Ausnahme: Cron-Befehlszeilen) |
+| Sicherheitsprotokoll: fehlgeschlagene/entfernte Anmeldungen (Konto, Absender-IP), Konten angelegt/gelöscht, Admin-Rechte, Passwort geändert (nur *dass*), Protokoll gelöscht, Schadsoftware, Virenschutz aus – je Eintrag die Zeile (gekürzt auf 300–500 Zeichen) | übrige Protokolleinträge, Passwörter |
+| Seriennummer, angemeldeter Benutzer (Inventar) | |
 | IPs, MACs, Routen, DNS-Server, offene Ports mit Prozessnamen | Netzwerkverkehr |
 | Containername, Image, Status, Health, Compose-Projekt | **Umgebungsvariablen** und Volumes der Container (enthalten oft Passwörter) |
 | Hardware (inkl. SMBIOS-UUID zur sicheren VM-Zuordnung), Datenträger-Belegung, Last/RAM, Kernel | |
@@ -98,7 +101,7 @@ Hinweis: Der Kommentar eines SSH-Keys ist oft eine E-Mail-Adresse oder ein Gerä
 
 Nur diese festen Programme, immer ohne Shell (kein `shell=True`, keine Zeichenketten-Kommandos):
 
-`dpkg-query`, `apt`, `apt-get`, `apt-mark`, `apt-config`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `zypper`, `pacman`, `checkupdates`, `arch-audit`, `systemctl`, `systemd-detect-virt`, `ip`, `ufw` (nur `status`), `firewall-cmd` (nur lesend), `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
+`dpkg-query`, `apt`, `apt-get`, `apt-mark`, `apt-config`, `unattended-upgrade`, `rpm`, `dnf`/`yum`, `needs-restarting`, `zypper`, `pacman`, `checkupdates`, `arch-audit`, `systemctl`, `systemd-detect-virt`, `ip`, `loginctl`, `journalctl` (nur lesend), `ufw` (nur `status`), `firewall-cmd` (nur lesend), `shutdown`, `docker compose` / `docker-compose` / `podman-compose`
 
 Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visudo` (prüft die sudoers-Datei vor dem Aktivieren), `restorecon` (SELinux), `netplan`, `nmcli`, `systemctl restart networking`, `systemctl restart systemd-networkd`. Für `cron_set`: `crontab -u <benutzer>`, `systemctl enable/disable --now <timer>`.
 
@@ -180,6 +183,7 @@ Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, 
 | DNS | 53 | Namensauflösung |
 | Proxmox-API (jede Umgebung) | 8006 | VMs erstellen, Inventar jede Minute, Aktionen – nur mit Proxmox |
 | `osv-vulnerabilities.storage.googleapis.com` | 443 | Sicherheitsmeldungen (täglich, nur Download; abschaltbar oder interner Spiegel) |
+| `formulae.brew.sh` | 443 | Homebrew-Katalog für veraltete Programme auf Macs (täglich, nur Download, nur wenn es Macs gibt; abschaltbar) |
 
 ### Auf jedem überwachten Host
 
@@ -220,8 +224,8 @@ Für Proxmox-VMs mit `managed: false` installiert syschecker **keinen** Agent. D
 ### Windows (Einrichtung und Windows-Agent)
 
 - **Einrichtung beim ersten Start**: Das Bootstrap im Template liest das Bauplan-Token aus der SMBIOS-Seriennummer und holt per HTTPS (`POST /api/v1/windows/setup`) ein Skript nur für diese VM. Es enthält – falls Domänenbeitritt gewählt – das **Passwort des Beitrittskontos**. Deshalb: eigenes Konto, das nur Computerobjekte in der Ziel-OU anlegen darf (kein Domänen-Admin). Das Skript wird nur im Speicher ausgeführt; die Antwortdatei mit dem Administrator-Passwort löscht `SetupComplete.cmd` bzw. die Einrichtung. Ohne Agent verfällt das Token nach der Einrichtung, mit Agent bei dessen Registrierung. Solange das Token gilt, kann jeder, der es kennt (z. B. Proxmox-Admins über die VM-Konfiguration), das Skript abrufen.
-- **Windows-Agent**: PowerShell-Skript als geplante Aufgabe unter **SYSTEM** (entspricht root), kein offener Port. Das Host-Token liegt mit **DPAPI (LocalMachine)** verschlüsselt in `C:\ProgramData\syschecker\agent.json`, das Verzeichnis ist nur für SYSTEM und Administratoren zugänglich. Er führt **nur** `refresh`, `upgrade` (Windows Update), `reboot`, `win_install` (Programme aus dem Windows-Katalog, winget/Chocolatey), `verify` (nur lesend), `diagnose` (nur lesend, fest vorgegebene Befehle je Thema), `win_harden` (genau eine von sechs fest eingebauten Härtungen: Firewall an, SMBv1 aus, RDP nur mit NLA, Gastkonto aus, UAC an, Defender-Echtzeitschutz an), `autoupdate_set` (Windows-Update-Richtlinie) und `agent_update` aus; jeder andere Job bzw. jedes andere Thema/jede andere Härtung wird abgelehnt. Selbstupdates wie beim Linux-Agent: nur mit gültiger **Ed25519-Signatur** (derselbe Schlüssel, auch Offline-Schlüssel; der öffentliche Schlüssel steht seit der Installation in `agent.json`) und nie als Downgrade.
-- **macOS-Agent** (nur Clients): Skript (JavaScript for Automation) als LaunchDaemon unter **root**, kein offener Port. Host-Token in `/Library/Application Support/syschecker/agent.json` (0600, Verzeichnis 0700); für `curl` steht es in einer Header-Datei (0600) statt auf der Befehlszeile (sonst in `ps` sichtbar). Er führt **nur** `refresh`, `upgrade` (`softwareupdate`), `reboot`, `agent_update` (Ed25519-Signatur, kein Downgrade), `verify`, `autoupdate_set`, `diagnose` (feste Befehle je Thema) und `mac_harden` (fünf feste Härtungen) aus; alles andere wird abgelehnt.
+- **Windows-Agent**: PowerShell-Skript als geplante Aufgabe unter **SYSTEM** (entspricht root), kein offener Port. Das Host-Token liegt mit **DPAPI (LocalMachine)** verschlüsselt in `C:\ProgramData\syschecker\agent.json`, das Verzeichnis ist nur für SYSTEM und Administratoren zugänglich. Er führt **nur** `refresh`, `upgrade` (Windows Update), `reboot`, `win_install` (Programme aus dem Windows-Katalog, winget/Chocolatey), `verify` (nur lesend), `diagnose` (nur lesend, fest vorgegebene Befehle je Thema), `win_harden` (genau eine von sechs fest eingebauten Härtungen: Firewall an, SMBv1 aus, RDP nur mit NLA, Gastkonto aus, UAC an, Defender-Echtzeitschutz an), `autoupdate_set` (Windows-Update-Richtlinie), `app_update` (veraltete Programme per `winget upgrade`, nur gültige winget-IDs) und `agent_update` aus; gelesen werden zusätzlich `winget upgrade` (alle 6 h) und – nur wenn am Server eingeschaltet – ausgewählte Ereignisse der Ereignisanzeige (Sicherheit, System, Defender); jeder andere Job bzw. jedes andere Thema/jede andere Härtung wird abgelehnt. Selbstupdates wie beim Linux-Agent: nur mit gültiger **Ed25519-Signatur** (derselbe Schlüssel, auch Offline-Schlüssel; der öffentliche Schlüssel steht seit der Installation in `agent.json`) und nie als Downgrade.
+- **macOS-Agent** (nur Clients): Skript (JavaScript for Automation) als LaunchDaemon unter **root**, kein offener Port. Host-Token in `/Library/Application Support/syschecker/agent.json` (0600, Verzeichnis 0700); für `curl` steht es in einer Header-Datei (0600) statt auf der Befehlszeile (sonst in `ps` sichtbar). Er führt **nur** `refresh`, `upgrade` (`softwareupdate`), `reboot`, `agent_update` (Ed25519-Signatur, kein Downgrade), `verify`, `autoupdate_set`, `diagnose` (feste Befehle je Thema), `mac_harden` (fünf feste Härtungen) und `mac_notify` (Mitteilung an den angemeldeten Benutzer) aus; alles andere wird abgelehnt. Sicherheitsprotokoll (nur wenn eingeschaltet): `log show` mit festem Filter (sshd, sudo, fehlgeschlagene Anmeldung, Konten).
 - **Fremde Windows-VMs** bekommen keinen Agent; syschecker liest dort nur über Proxmox die Infos des QEMU-Guest-Agents (ohne `exec`).
 
 ### Externe Sicherungsziele (S3, SFTP, FTP)

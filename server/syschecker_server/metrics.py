@@ -145,6 +145,11 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
     o.metric("syschecker_restore_tests_failed", "VMs, deren letzter Wiederherstellungstest fehlschlug",
              db.one("SELECT COUNT(*) AS n FROM vm_restore_tests t WHERE ok = 0 AND ts = (SELECT MAX(ts) FROM "
                     "vm_restore_tests x WHERE x.cluster_id = t.cluster_id AND x.vmid = t.vmid)")["n"])
+    from . import seclog
+    sc = seclog.counts(db, int(at) - 86400)
+    for kind, (label, _) in seclog.KINDS.items():
+        o.metric("syschecker_seclog_events_24h", "Einträge in den Sicherheitsprotokollen der Hosts (24 h) je Art",
+                 sc.get(kind, 0), {"kind": kind})
     o.metric("syschecker_log_forward_backlog", "Noch nicht weitergeleitete Audit-/Ereigniseinträge (Syslog, Splunk …)",
              db.one("SELECT COUNT(*) AS n FROM log_outbox")["n"])
     last = int(db.get_setting("backup_last") or 0)

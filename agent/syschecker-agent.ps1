@@ -12,13 +12,14 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.12.0-win'
+$AgentVersion = '0.13.0-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
 $LogFile = Join-Path $Dir 'agent.log'
 $UpdatesCache = Join-Path $Dir 'updates.json'
 $AppsCache = Join-Path $Dir 'apps.json'
+$SeclogState = Join-Path $Dir 'seclog.json'
 $SecurityCategory = '0fa1201d-4330-4fa8-8ae9-b877473b6441'      # Windows Update: „Sicherheitsupdates“
 Add-Type -AssemblyName System.Security
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -321,6 +322,63 @@ function Get-DhcpLeases {
     return $out.ToArray()
 }
 
+function Get-EventData($e) {
+    $d = @{}
+    try { foreach ($n in @(([xml]$e.ToXml()).Event.EventData.Data)) { $d[[string]$n.Name] = [string]$n.'#text' } } catch { }
+    return $d
+}
+
+function ConvertTo-SecurityEvent($e, $d) {
+    # Ereignis -> @{kind; user; source} (Arten wie beim Linux-Agent) oder $null
+    $acct = ("$($d.TargetDomainName)\$($d.TargetUserName)").Trim('\')
+    switch ([int]$e.Id) {
+        4625 { return @{ kind = 'login_failed'; user = $acct; source = $d.IpAddress } }
+        4624 { if ($d.LogonType -eq '10') { return @{ kind = 'login_remote'; user = $acct; source = $d.IpAddress } } }
+        4740 { return @{ kind = 'account_locked'; user = $d.TargetUserName; source = $d.TargetDomainName } }
+        4720 { return @{ kind = 'user_created'; user = $acct; source = $d.SubjectUserName } }
+        4726 { return @{ kind = 'user_deleted'; user = $acct; source = $d.SubjectUserName } }
+        { $_ -in 4722, 4725 } { return @{ kind = 'user_changed'; user = $acct; source = $d.SubjectUserName } }
+        { $_ -in 4728, 4732, 4756 } {
+            $admin = $d.TargetSid -eq 'S-1-5-32-544' -or $d.TargetSid -match '-(512|519)$'
+            $member = if ($d.MemberName -and $d.MemberName -ne '-') { $d.MemberName } else { $d.MemberSid }
+            return @{ kind = $(if ($admin) { 'admin_added' } else { 'group_added' }); user = $member; source = $d.TargetUserName }
+        }
+        { $_ -in 1102, 104 } { return @{ kind = 'log_cleared'; user = $d.SubjectUserName; source = $d.Channel } }
+        4719 { return @{ kind = 'audit_policy'; user = $d.SubjectUserName; source = '' } }
+        7045 { return @{ kind = 'service_installed'; user = $d.ServiceName; source = $d.ImagePath } }
+        { $_ -in 1116, 1117 } { return @{ kind = 'malware'; user = $d.'Detection User'; source = $d.'Threat Name' } }
+        5001 { return @{ kind = 'av_disabled'; user = ''; source = 'Defender-Echtzeitschutz' } }
+    }
+    return $null
+}
+
+function Get-SecurityEvents {
+    # Ausgewählte Sicherheitsereignisse seit dem letzten bestätigten Bericht (beim ersten Mal: letzte Stunde)
+    $since = (Get-Date).AddHours(-1)
+    if (Test-Path $SeclogState) {
+        try { $since = [datetime]::Parse((Get-Content $SeclogState -Raw | ConvertFrom-Json).since, $null, 'RoundtripKind') } catch { }
+    }
+    $until = Get-Date
+    $out = New-Object System.Collections.Generic.List[object]
+    $queries = @(
+        @{ LogName = 'Security'; Id = 4625, 4624, 4740, 4720, 4722, 4725, 4726, 4728, 4732, 4756, 1102, 4719 },
+        @{ LogName = 'System'; Id = 7045, 104 },
+        @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116, 1117, 5001 })
+    foreach ($q in $queries) {
+        $q.StartTime = $since; $q.EndTime = $until
+        foreach ($e in @(Get-WinEvent -FilterHashtable $q -MaxEvents 500 -ErrorAction SilentlyContinue)) {
+            $ev = ConvertTo-SecurityEvent $e (Get-EventData $e)
+            if (-not $ev) { continue }
+            $ev.ts = ([DateTimeOffset]$e.TimeCreated).ToUnixTimeSeconds()
+            $first = "$($e.Id): " + (([string]$e.Message) -split "`r?`n")[0]
+            $ev.message = $first.Substring(0, [Math]::Min(300, $first.Length))
+            $out.Add($ev)
+        }
+    }
+    $script:SeclogPending = $until
+    return @($out | Sort-Object { $_.ts } | Select-Object -Last 300)
+}
+
 function Get-Report {
     $os = Get-CimInstance Win32_OperatingSystem
     $cs = Get-CimInstance Win32_ComputerSystem
@@ -375,6 +433,7 @@ function Get-Report {
         agent_server_url = $script:Conf.server_url
     }
     if ($script:CollectDhcp) { $report.dhcp_leases = @(Get-DhcpLeases) }
+    if ($script:CollectSeclog) { $report.security_events = @(Get-SecurityEvents) }
     $apps = Get-AppUpdates
     if ($null -ne $apps) { $report.app_updates = @($apps.apps) }
     return $report
@@ -951,6 +1010,11 @@ while ($true) {
             if ($resp.report_interval) { $reportEvery = [int]$resp.report_interval }
             if ($resp.heartbeat_interval) { $heartbeat = [int]$resp.heartbeat_interval }
             $script:CollectDhcp = [bool]$resp.collect_dhcp
+            if ($script:SeclogPending) {                # erst nach bestätigtem Bericht weiterlesen
+                Set-Content -Path $SeclogState -Value (@{ since = $script:SeclogPending.ToString('o') } | ConvertTo-Json) -Encoding UTF8
+                $script:SeclogPending = $null
+            }
+            $script:CollectSeclog = [bool]$resp.collect_seclog
             $script:NextReport = (Get-Date).AddSeconds($reportEvery)
             if ($resp.server_url -and $resp.server_url -ne $script:Conf.server_url) {
                 try {

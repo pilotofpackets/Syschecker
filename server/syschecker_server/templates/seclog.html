@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Sicherheitsprotokolle{% endblock %}
+{% block content %}
+<h1>Sicherheitsprotokolle der Hosts{% if host %} – {{ host.hostname }}{% endif %}</h1>
+<p class="muted">Ausgewählte, sicherheitsrelevante Einträge aus den Protokollen der Rechner: fehlgeschlagene Anmeldungen und Sperren, Anmeldungen aus der Ferne (SSH, RDP),
+  Konten angelegt/gelöscht, Admin-Rechte vergeben, Protokoll gelöscht, Dienst installiert, Schadsoftware, Virenschutz aus. Die Agents liefern sie mit jedem Bericht (alle 5 Minuten);
+  {% if cfg.forward %}alles geht zusätzlich über die <a href="/settings/forward">Log-Weiterleitung</a> an Syslog/Splunk/SIEM (Typ <code>hostlog</code>).{% else %}die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %}
+  Kein Ersatz für einen vollständigen Log-Forwarder.</p>
+{% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – Einstellungen unten.</div>{% endif %}
+
+<div class="grid">
+  {% for k, (label, sev) in SECLOG_KINDS.items() if counts.get(k) %}
+  <a class="tile {{ 'crit' if sev == 'critical' else 'warn' if sev == 'warning' else '' }}" href="/seclog?kind={{ k }}&days={{ days }}{{ '&host_id=' ~ host.id if host }}" style="color:inherit"><div class="num">{{ counts[k] }}</div><div class="label">{{ label }}</div></a>
+  {% else %}<div class="tile ok"><div class="num">0</div><div class="label">Einträge ({{ RANGES[days] }})</div></div>{% endfor %}
+</div>
+
+<div class="panel">
+  <form method="get" class="form-row" style="margin:0">
+    {% if host %}<input type="hidden" name="host_id" value="{{ host.id }}">{% endif %}
+    <label>Art<select name="kind"><option value="">alle</option>{% for k, (label, sev) in SECLOG_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if kind == k }}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Zeitraum<select name="days">{% for k, v in RANGES.items() %}<option value="{{ k }}" {{ 'selected' if days == k }}>{{ v }}</option>{% endfor %}</select></label>
+    <button class="secondary" type="submit">Anzeigen</button>
+    <a class="btn small secondary" href="/api/v1/seclog?days={{ days }}{{ '&kind=' ~ kind if kind }}{{ '&host_id=' ~ host.id if host }}">JSON</a>
+  </form>
+  <table style="margin-top:10px;font-size:13px"><tr><th>Zeit</th><th>Host</th><th>Art</th><th>Konto</th><th>Quelle</th><th>Eintrag</th></tr>
+    {% for e in rows %}<tr><td style="white-space:nowrap">{{ e.ts|dt }}</td><td><a href="/hosts/{{ e.host_id }}">{{ e.hostname }}</a></td>
+      <td><span class="badge {{ 'crit' if e.severity == 'critical' else 'warn' if e.severity == 'warning' else '' }}">{{ SECLOG_KINDS[e.kind][0] if e.kind in SECLOG_KINDS else e.kind }}</span></td>
+      <td class="mono" style="font-size:12px">{{ e.user }}</td><td class="mono" style="font-size:12px">{{ e.source }}</td><td class="muted" style="font-size:12px">{{ e.message[:200] }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Keine Einträge im Zeitraum.</td></tr>{% endfor %}</table>
+</div>
+
+<div class="panel" id="settings">
+  <h2 style="margin-top:0">Einstellungen</h2>
+  {% if can('admin') %}
+  <form method="post" action="/settings/seclog">
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> Sicherheitsprotokolle von den Agents sammeln</label></p>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="forward" value="1" {{ 'checked' if cfg.forward }}> an die Log-Weiterleitung geben (Syslog, Splunk HEC, SIEM)</label></p>
+    <div class="fields">
+      <label class="field">Aufbewahren (Tage)<input name="keep_days" type="number" min="1" max="365" value="{{ cfg.keep_days }}"></label>
+      <label class="field">Melden ab … Fehlanmeldungen je Bericht<input name="failed_threshold" type="number" min="1" max="1000" value="{{ cfg.failed_threshold }}"></label>
+    </div>
+    <button type="submit" style="margin-top:8px">Speichern</button>
+  </form>
+  {% endif %}
+  <p class="muted" style="font-size:12px">Gemeldet wird (Ereignis „Sicherheitsprotokoll“, einstellbar unter Benachrichtigungen): Admin-Rechte vergeben, Protokoll gelöscht, Schadsoftware, Virenschutz aus, Konto gesperrt – und wenn ein Rechner seit dem letzten Bericht mindestens so viele fehlgeschlagene Anmeldungen hat wie eingestellt.</p>
+</div>
+{% endblock %}

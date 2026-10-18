@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.1.0-mac';
+const AGENT_VERSION = '0.2.0-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -21,6 +21,7 @@ const UPDATES_CACHE = DIR + '/updates.json';
 const APPS_CACHE = DIR + '/apps.json';
 const REBOOT_FLAG = DIR + '/reboot-required';
 const HEADER_FILE = DIR + '/.auth-header';
+const SECLOG_STATE = DIR + '/seclog.json';
 const SU_PREFS = '/Library/Preferences/com.apple.SoftwareUpdate';
 const SU_MANAGED = '/Library/Managed Preferences/com.apple.SoftwareUpdate';
 const ALF = '/usr/libexec/ApplicationFirewall/socketfilterfw';
@@ -342,6 +343,55 @@ function autoUpdateState(read) {
                              : 'aus: ' + missing.join(', ') };
 }
 
+// Sicherheitsprotokoll: ausgewählte Einträge aus „log show“ (Arten wie beim Linux- und Windows-Agent)
+const SECLOG_PREDICATE = '((process == "sshd" OR process == "sshd-session") AND (eventMessage CONTAINS "Failed " OR ' +
+    'eventMessage CONTAINS "Accepted ")) OR (process == "sudo" AND eventMessage CONTAINS "incorrect password") OR ' +
+    '(process == "opendirectoryd" AND eventMessage CONTAINS "Failed to authenticate") OR ' +
+    '(process == "sysadminctl" AND (eventMessage CONTAINS[c] "creating user" OR eventMessage CONTAINS[c] "deleting user"))';
+const SECLOG_RULES = [
+    [/Failed (?:password|publickey|keyboard-interactive\/pam|none) for (?:invalid user )?(\S+) from (\S+)/, 'login_failed'],
+    [/Accepted \S+ for (\S+) from (\S+)/, 'login_remote'],
+    [/^\s*(\S+) : (?:\d+ )?incorrect password attempts?/, 'sudo_failed'],
+    [/Failed to authenticate user <?([^>\s(]+)>?/, 'login_failed'],
+    [/creating user (?:record )?'?([^'\s]+)/i, 'user_created'],
+    [/deleting user (?:record )?'?([^'\s]+)/i, 'user_deleted'],
+];
+
+function logTime(ts) {
+    // „2026-10-18 10:00:01.123456+0200“ -> Unix-Sekunden
+    const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?:\.\d+)?([+-]\d{2})(\d{2})$/.exec(String(ts || '').trim());
+    return m ? Math.floor(Date.parse(m[1] + 'T' + m[2] + m[3] + ':' + m[4]) / 1000) : 0;
+}
+
+function parseSecurityLog(ndjson) {
+    const events = [];
+    for (const line of String(ndjson || '').split('\n')) {
+        let e;
+        try { e = JSON.parse(line); } catch (err) { continue; }
+        const msg = String(e.eventMessage || '');
+        const proc = String(e.processImagePath || '').split('/').pop();
+        for (const [rx, kind] of SECLOG_RULES) {
+            const m = rx.exec(msg);
+            if (m) {
+                events.push({ ts: logTime(e.timestamp), kind: kind, user: m[1] || '', source: m[2] || '',
+                              message: (proc + ': ' + msg).slice(0, 500) });
+                break;
+            }
+        }
+    }
+    return events.slice(-300);
+}
+
+function getSecurityEvents(state) {
+    const st = readJson(SECLOG_STATE, {});
+    const since = st.since || nowSec() - 3600;
+    const until = nowSec();
+    const start = out('/bin/date -r ' + since + " '+%Y-%m-%d %H:%M:%S'");
+    const r = sh('/usr/bin/log show --style ndjson --start ' + q(start) + ' --predicate ' + q(SECLOG_PREDICATE) + ' | tail -n 3000');
+    state.seclogPending = until;
+    return parseSecurityLog(r.out).filter(e => !e.ts || e.ts >= since);
+}
+
 // --------------------------------------------------------------------------
 // Inventar
 // --------------------------------------------------------------------------
@@ -425,7 +475,7 @@ function rebootState(bootTime) {
     return [];
 }
 
-function getReport() {
+function getReport(state) {
     const hw = parseHardware(out('/usr/sbin/system_profiler -json SPHardwareDataType'));
     const ver = out('/usr/bin/sw_vers -productVersion'), build = out('/usr/bin/sw_vers -buildVersion');
     const major = ver.split('.')[0];
@@ -461,6 +511,7 @@ function getReport() {
         autoupdate: autoUpdateState(k => readPref(SU_PREFS, k)),
         agent_server_url: conf.server_url
     };
+    if (state && state.collectSeclog) report.security_events = getSecurityEvents(state);
     return report;
 }
 
@@ -830,7 +881,12 @@ function mainLoop(once) {
             sendJobResults(state);
             if (state.exit) return;
             if (sys.now() >= state.nextReport) {
-                const resp = api('POST', '/api/v1/agent/report', getReport()) || {};
+                const resp = api('POST', '/api/v1/agent/report', getReport(state)) || {};
+                if (state.seclogPending) {                   // erst nach bestätigtem Bericht weiterlesen
+                    writePrivate(SECLOG_STATE, JSON.stringify({ since: state.seclogPending }));
+                    state.seclogPending = 0;
+                }
+                state.collectSeclog = !!resp.collect_seclog;
                 if (resp.report_interval) reportEvery = parseInt(resp.report_interval, 10);
                 if (resp.heartbeat_interval) heartbeat = parseInt(resp.heartbeat_interval, 10);
                 state.nextReport = sys.now() + reportEvery * 1000;
@@ -898,5 +954,6 @@ if (typeof module !== 'undefined') {                 // node (Tests)
     module.exports = { setSys: (s, c) => { sys = s; conf = c || conf; }, parseSysctlSec, parseLoadavg, parseVmStat,
         parseSwap, parseDf, parseIfconfig, parseRoute, parseScutilDns, parsePs, parseLsof, parseFirewall,
         parseSoftwareUpdate, parseDsclUsers, parseApps, parseHardware, autoUpdateState, sha512, verifyEd25519,
+        parseSecurityLog, logTime,
         b64decode, compareVersion, getReport, runJobFile, mainLoop, q, AGENT_VERSION };
 }

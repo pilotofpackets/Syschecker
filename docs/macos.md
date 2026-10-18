@@ -4,7 +4,7 @@ Macs (Notebooks, Arbeitsplätze) bindet syschecker **nur als Client** ein: keine
 statt offline, Jobs ohne Wartungsfenster, verwaist nach N Tagen – wie Windows- und Linux-Clients (siehe
 [clients.md](clients.md)). Eine Server-Rolle für Macs gibt es nicht.
 
-> **Stand:** Der macOS-Agent ist neu (0.1.0-mac). Die Auswertung der Befehlsausgaben, die Signaturprüfung und das
+> **Stand:** Der macOS-Agent ist neu (0.2.0-mac). Die Auswertung der Befehlsausgaben, die Signaturprüfung und das
 > Installationsskript sind mit nachgebildeten macOS-Befehlen getestet – **auf einem echten Mac ist er noch nicht
 > gelaufen**. Bitte erst auf einem Test-Mac ausprobieren.
 
@@ -60,6 +60,8 @@ Prüfen am Mac: `sudo launchctl print system/de.syschecker.agent`, Protokoll
 | MDM-Einschreibung, SSH, Bildschirmfreigabe | `profiles status`, `launchctl print` |
 | Konten (UID ab 500) und Admins | `dscl` |
 | Automatische Updates | `defaults read com.apple.SoftwareUpdate` (verwaltete MDM-Einstellung hat Vorrang) |
+| Angemeldeter Benutzer | `stat -f %Su /dev/console` |
+| Sicherheitsprotokoll (nur wenn am Server eingeschaltet) | `log show --style ndjson` mit festem Filter: sshd, sudo, fehlgeschlagene Anmeldung (opendirectoryd), Konten (sysadminctl) – siehe [log-weiterleitung.md](log-weiterleitung.md#sicherheitsprotokolle-der-hosts) |
 
 ## Sicherheit und Updates
 
@@ -77,6 +79,8 @@ Prüfen am Mac: `sudo launchctl print system/de.syschecker.agent`, Protokoll
   Bestätigung eines Benutzers oder ein MDM – der Job installiert, was ohne geht (Safari, XProtect …), und meldet den
   Rest. Für macOS-Updates auf Apple-Chip-Macs ist das MDM (Declarative Device Management) der richtige Weg.
 - **Neustart:** der angemeldete Benutzer bekommt vorher eine Mitteilung (Vorwarnzeit aus den Client-Einstellungen).
+- **Ohne MDM bleibt es analog:** macOS-Updates auf Apple-Chip-Macs und Programm-Updates installiert der Benutzer. Damit es nicht liegen bleibt: Knopf **„Benutzer erinnern“** (Reiter Updates, oder flottenweit unter *Veraltete Programme*) schickt ihm eine Mitteilung mit den ausstehenden Updates (Job `mac_notify`).
+- **Veraltete Programme** (Chrome, Firefox, Zoom, VLC …) erkennt der Server über den öffentlichen Homebrew-Katalog – siehe [clients.md](clients.md#veraltete-programme).
 - **Automatische Updates einschalten** (Job/Fix): setzt prüfen, laden, Sicherheits-Antworten, macOS-Updates und
   App-Store-Updates. Ein MDM-Profil überschreibt das.
 - **Firewall-Auswertung:** die macOS-Firewall arbeitet je Programm. „Von außen“ wertet „alle blockieren“, die
@@ -87,7 +91,7 @@ Prüfen am Mac: `sudo launchctl print system/de.syschecker.agent`, Protokoll
 `refresh`, `upgrade`, `reboot`, `agent_update` (nur mit gültiger Ed25519-Signatur, kein Downgrade), `verify`
 (launchd-Dienste, Ports, URLs), `autoupdate_set`, `diagnose` (nur lesend: Systemprotokoll, Softwareupdate, Netzwerk,
 DNS, Firewall, Zeit, Agent, Laufwerke, ein launchd-Dienst) und `mac_harden` (`firewall_on`, `stealth_on`,
-`guest_off`, `gatekeeper_on`, `autologin_off`). Alles andere lehnt der Agent ab; Programme installiert syschecker
+`guest_off`, `gatekeeper_on`, `autologin_off`) und `mac_notify` (Mitteilung an den Benutzer). Alles andere lehnt der Agent ab; Programme installiert syschecker
 auf Macs nicht (dafür MDM oder App Store).
 
 ## API

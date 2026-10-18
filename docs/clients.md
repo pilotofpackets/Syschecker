@@ -93,6 +93,20 @@ Ohne SSH: `curl -fsSL 'https://<syschecker>/install.sh?token=<Client-Token>' | s
 
 Einzeiler im Terminal oder dasselbe Skript per MDM (Jamf, Intune …): `curl -fsSL https://<syschecker>/macos/install.sh | sudo sh -s -- --token <Client-Token>`. Macs sind immer Clients; automatische Freigabe wie bei Windows (aktiviert im AD + Client-Netz). Alles Weitere: [macos.md](macos.md).
 
+## Veraltete Programme
+
+*Hosts → Veraltete Programme* listet für Windows- und macOS-Rechner Programme, für die es eine neuere Version gibt – flottenweit je Programm und auf jeder Host-Seite (Reiter „Updates“).
+
+| | Windows | macOS |
+|---|---|---|
+| Woher | Der Agent fragt **winget** (`winget upgrade`, alle 6 h, nach Update-Jobs sofort) – Versionen aus dem Herstellerkatalog von Microsoft | Der Server vergleicht die installierten Programme mit dem öffentlichen **Homebrew-Katalog** (`formulae.brew.sh`, täglich) |
+| Aktualisieren | Knopf „Ausgewählte/alle aktualisieren“ bzw. flottenweit „Windows aktualisieren“ → Job `app_update` (`winget upgrade --id … --silent`) | ohne MDM macht das der Benutzer: Knopf „Benutzer erinnern“ → Mitteilung am Mac mit den ausstehenden Updates (Job `mac_notify`) |
+| Grenzen | winget läuft unter SYSTEM und sieht für alle Benutzer installierte Programme; nur für einen Benutzer installierte (z. B. Zoom im Profil) fehlen. Windows Server 2022 ohne winget: keine Liste | Vergleich über den Programmnamen; Programme, die Homebrew nicht kennt, fehlen. Apple-Programme kommen über Softwareupdate |
+
+**Als Sicherheitslücke** zählen standardmäßig nur **riskante** Programme – Browser, PDF-Reader, Java, Zoom/Teams/Webex, Fernwartung (AnyDesk, TeamViewer), VPN-Clients, Packer, Office-Pakete … Die Muster-Liste (ein Muster je Zeile, ganzes Wort im Namen) steht unten auf der Seite und ist änderbar; wahlweise zählen alle veralteten Programme. Lücken erscheinen wie alle anderen unter *Sicherheit → Sicherheitslücken*, mit Meldung „Neue bekannte Sicherheitslücke“.
+
+API: `GET /api/v1/apps/outdated`, `GET /api/v1/hosts/{id}/apps/outdated`, `POST /api/v1/apps/outdated/update` bzw. `/remind` mit `{"name": "Google Chrome"}`, `GET`/`PUT /api/v1/settings/appupdates`, `POST /api/v1/apps/catalog/sync`.
+
 ## Gefundene Geräte (AD, DHCP)
 
 *Hosts → Gefundene Geräte* listet Rechner aus dem **Active Directory** und den **DHCP-Leases** – mit Name, IP, MAC, Betriebssystem (AD), Hersteller (OPNsense), Quelle, zuletzt gesehen und ob schon ein Agent läuft. Ansichten: ohne Agent, im AD ohne Agent, mit Agent, ignoriert, fremd. Geräte werden **nur aufgelistet, nie angefasst**. Je Gerät: ignorieren (z. B. Drucker), als **fremd** markieren (nie ein Agent, kein SSH-Push) oder per SSH aufnehmen. Neue Geräte ohne Agent werden gemeldet („Neues Gerät im Netz“, nicht beim ersten Abgleich).

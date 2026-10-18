@@ -33,6 +33,9 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Berichte & Export**: CSV und JSON (Hosts, Host-Details, Updates, Pakete, Dienste, Konten, Netzwerk, Lücken, Zustand, Kennzahlen) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
 - **Backup** der Datenbank, täglich, mit Kopie an einen zweiten Ort (Verzeichnis/NFS, SFTP, SMB, S3)
 - **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen … – gezielt an das **verantwortliche Team** des Hosts (Teams mit eigenen Adressen/Slack-Kanal, Ansprechpartner und Standort je Host)
+- **Veraltete Programme** auf Windows- und macOS-Rechnern (Browser, PDF-Reader, Java, Zoom, VPN-Clients …): Windows über winget mit Aktualisieren per Knopf, macOS gegen den Homebrew-Katalog mit Erinnerung an den Benutzer; riskante Programme zählen als Sicherheitslücke – siehe [docs/clients.md](docs/clients.md#veraltete-programme)
+- **Inventar**: Aufstellung aller Rechner mit Hersteller, Modell, Seriennummer, CPU/RAM/Speicher, Betriebssystem, Support-Ende, Inventarnummer, Anschaffung, Garantie, Standort – CSV (Excel), JSON, CSV-Import, siehe [docs/inventar.md](docs/inventar.md)
+- **Sicherheitsprotokolle der Hosts**: fehlgeschlagene Anmeldungen, Sperren, Konten, Admin-Rechte, gelöschte Protokolle, Schadsoftware – von Linux, Windows und macOS, mit Meldung und Weiterleitung an Splunk/SIEM, siehe [docs/log-weiterleitung.md](docs/log-weiterleitung.md#sicherheitsprotokolle-der-hosts)
 - **Prometheus/Grafana**: `/api/v1/metrics` mit Hosts, Updates, Lücken, Grundschutz, Jobs, Meldungen, Proxmox, Backups und dem Zustand von syschecker selbst; Beispiel-Alarme und fertiges Grafana-Dashboard, siehe [docs/monitoring.md](docs/monitoring.md)
 - **Log-Weiterleitung**: Audit-Log und alle Ereignisse an **Syslog** (UDP/TCP/TLS, JSON oder CEF), **Splunk HEC** und SIEM per HTTP/JSON – mit Warteschlange, die bei Ausfällen nachholt, siehe [docs/log-weiterleitung.md](docs/log-weiterleitung.md)
 - **Schnittstellen**: REST-API (`/api/docs`) und Prometheus-Metriken (`/api/v1/metrics`)
@@ -270,6 +273,8 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `root_set` | root-Passwort setzen/sperren, SSH-Anmeldung als root (aus / nur Schlüssel / Passwort) | |
 | `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
 | `win_install` | **Windows-Agent:** Programme aus dem Windows-Programmkatalog installieren, Parameter `programs` (z. B. `winget:Mozilla.Firefox`, `choco:7zip`). Windows-Hosts führen sonst nur `refresh`, `upgrade` (Windows-Updates, optional `security_only`), `reboot`, `verify`, `diagnose`, `win_harden`, `autoupdate_set` und `agent_update` aus | – |
+| `app_update` | **Windows-Agent:** veraltete Programme per winget aktualisieren, Parameter `ids` (winget-IDs) oder `all: true` | – |
+| `mac_notify` | **macOS-Agent:** Mitteilung an den angemeldeten Benutzer, Parameter `message` (leer = ausstehende Updates und veraltete Programme), `title` | – |
 | `mac_harden` | **macOS-Agent:** eine Härtung aus dem Grundschutz, Parameter `action`: `firewall_on`, `stealth_on`, `guest_off`, `gatekeeper_on`, `autologin_off`. Macs führen sonst nur `refresh`, `upgrade` (`softwareupdate`, optional `security_only`), `reboot`, `verify`, `diagnose`, `autoupdate_set` und `agent_update` aus | – |
 | `win_harden` | **Windows-Agent:** eine Härtung aus dem Grundschutz, Parameter `action`: `firewall_on`, `smb1_off`, `rdp_nla_on`, `guest_off`, `uac_on`, `defender_on` (meist als Fix-Entwurf über `POST /api/v1/hosts/{id}/fix`) | – |
 | `verify` | Funktionsprüfung: Dienste, Ports, URLs (nur lesend) | |

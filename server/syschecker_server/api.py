@@ -575,13 +575,18 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     agent_url = str(report.get("agent_server_url") or "")[:300]
     if agent_url != (host.get("agent_server_url") or ""):
         db.execute("UPDATE hosts SET agent_server_url = ? WHERE id = ?", (agent_url or None, host["id"]))
-    from . import discovery
+    from . import discovery, seclog
+    if isinstance(report.get("security_events"), list):
+        step("seclog", lambda: seclog.ingest(db, db.get_host(host["id"]) or named, report["security_events"],
+                                             notifier))
     if isinstance(report.get("dhcp_leases"), list):
         step("dhcp", lambda: discovery.ingest_windows_report(db, named, report["dhcp_leases"]))
     resp = {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval,
             "heartbeat_interval": settings.heartbeat_interval, "watch_files": patterns(db)}
     if discovery.wants_dhcp(db, host["id"]):          # Windows-DHCP-Server: Leases mitliefern
         resp["collect_dhcp"] = True
+    if seclog.config(db)["enabled"]:                  # Sicherheitsprotokoll seit dem letzten Bericht mitliefern
+        resp["collect_seclog"] = True
     if db.get_setting("public_url"):        # Server-Umzug: Agents auf die neue Adresse umstellen
         resp["server_url"] = settings.public_url
     return resp

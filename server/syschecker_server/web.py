@@ -19,6 +19,7 @@ from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
 from .permissions import allowed_hosts, require_host
 from .db import JOB_TYPES, ROLES, Database, has_role
+from .seclog import KINDS as SECLOG_KINDS
 from .vms import ACTIONS as VM_ACTIONS
 from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
 from .provisioning import base_url, default_profile_name
@@ -70,7 +71,7 @@ def _duration(seconds: int | None) -> str:
 
 templates.env.filters.update(ago=_ago, dt=_dt, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""))
 templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, diag_topics_for=diag_topics_for,
-                             ROLE_FILTERS=ROLE_FILTERS,
+                             ROLE_FILTERS=ROLE_FILTERS, SECLOG_KINDS=SECLOG_KINDS,
                              version=__version__)
 
 
@@ -524,6 +525,9 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["events"] = db.query("SELECT * FROM package_events WHERE host_id = ? ORDER BY id DESC LIMIT 500",
                                  (host_id,)) if ctx["tab"] == "changes" else []
         ctx["plan_row"] = db.plan_for_host(host_id)
+        if ctx["tab"] == "security":
+            from .seclog import entries
+            ctx["seclog"] = entries(db, host_id, limit=50)
         if ctx["tab"] == "security" and host.get("last_report"):
             from . import baseline
             ctx["baseline_result"] = baseline.evaluate(db, host)
@@ -580,6 +584,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["crons"] = db.query("SELECT * FROM host_cron WHERE host_id = ? ORDER BY kind, source, line", (host_id,))
     if tab == "vulns":
         from . import vulns
+        from .seclog import entries
+        ctx["seclog"] = entries(db, host_id, limit=50)
         ctx["vuln_covered"] = vulns.covered(host)
         ctx["vuln_hits"] = db.query(
             "SELECT v.*, a.summary, a.severity, a.cves FROM vuln_hits v JOIN vuln_advisories a ON a.id = v.advisory_id "

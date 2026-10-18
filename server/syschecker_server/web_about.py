@@ -19,6 +19,9 @@ api = APIRouter(prefix="/api/v1", tags=["reports"])
 
 # Neu in dieser Version (kurz, für die Seite „Über“)
 CHANGES = [
+    "Veraltete Programme (Browser, PDF-Reader, Java, Zoom …) als Sicherheitslücke – Windows über winget, macOS über Homebrew",
+    "Inventar: Hardware, Seriennummer, Support-Ende, Inventarnummer, Garantie – mit CSV-Export und -Import",
+    "Sicherheitsprotokolle der Hosts (Fehlanmeldungen, Konten, Admin-Rechte, Schadsoftware) mit Meldung und SIEM-Weiterleitung",
     "macOS-Clients: eigener Agent (ohne Zusatzsoftware), Grundschutz mit FileVault/Gatekeeper/SIP, Lücken, MDM-tauglich",
     "Windows-Firewall: Eingangsregeln je Profil ausgewertet – welcher Port ist wirklich von außen erreichbar",
     "Erkennung: mehrere Kea- und OPNsense-Instanzen (je Standort)",
