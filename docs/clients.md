@@ -97,7 +97,7 @@ Zusammengeführt wird über die MAC (DHCP) bzw. den Rechnernamen (AD); meldet si
 
 ### Quellen einrichten (*Verwaltung → Erkennung (AD, DHCP)*, Admins)
 
-Alle Quellen lassen sich **gleichzeitig** nutzen (z. B. AD + Windows-DHCP auf den Domänencontrollern + OPNsense + Kea); Geräte werden über MAC bzw. Rechnernamen zu einem Eintrag zusammengeführt, die Spalte „Quelle“ zeigt, wer sie kennt. Windows-DHCP: beliebig viele Server; Kea und OPNsense: je eine Instanz. Alle Quellen werden nur gelesen. Zugangsdaten werden nie wieder angezeigt; „testen“ prüft die Verbindung, ohne etwas zu übernehmen. Abgleich standardmäßig alle 30 Minuten, „jetzt abgleichen“ auf der Geräteseite.
+Alle Quellen lassen sich **gleichzeitig** nutzen (z. B. AD + Windows-DHCP auf den Domänencontrollern + OPNsense + Kea); Geräte werden über MAC bzw. Rechnernamen zu einem Eintrag zusammengeführt, die Spalte „Quelle“ zeigt, wer sie kennt. Von jeder DHCP-Quelle gehen **beliebig viele Instanzen** – mehrere Windows-DHCP-Server, mehrere Kea-Server, mehrere OPNsense-Firewalls (z. B. je Standort eine). Jede Kea-/OPNsense-Instanz hat einen Namen (z. B. `fw-berlin`; leer = aus der Adresse), eigene Zugangsdaten, ein eigenes Häkchen und einen eigenen Test-Knopf; in der Spalte „Quelle“ steht `kea:<Name>` bzw. `opnsense:<Name>`. Neue Instanz: in die leere Zeile „weitere … hinzufügen“ eintragen und speichern; „entfernen“ ankreuzen löscht eine. Alle Quellen werden nur gelesen. Zugangsdaten werden nie wieder angezeigt; „testen“ prüft die Verbindung, ohne etwas zu übernehmen. Abgleich standardmäßig alle 30 Minuten, „jetzt abgleichen“ auf der Geräteseite.
 
 | Quelle | Was eintragen | Hinweise |
 |---|---|---|
@@ -106,7 +106,22 @@ Alle Quellen lassen sich **gleichzeitig** nutzen (z. B. AD + Windows-DHCP auf de
 | **Windows-DHCP** | nur den DHCP-Server auswählen (er braucht den syschecker-Windows-Agent ab 0.11.0-win) | Der Agent liefert die Leases mit seinem Bericht (`Get-DhcpServerv4Lease`) – keine Zugangsdaten |
 | **OPNsense** | Adresse, API-Key und -Secret, optional Zertifikat-Fingerprint | eigener API-Benutzer nur mit dem Lese-Recht für DHCP-Leases; Kea, Dnsmasq oder ISC-DHCP werden automatisch erkannt |
 
-Selbst signierte Zertifikate (OPNsense, Kea): SHA-256-Fingerprint des Zertifikats eintragen (z. B. `openssl s_client -connect fw:443 </dev/null | openssl x509 -noout -fingerprint -sha256`) – dann wird genau dieses Zertifikat akzeptiert.
+Selbst signierte Zertifikate (OPNsense, Kea): je Instanz den SHA-256-Fingerprint des Zertifikats eintragen (z. B. `openssl s_client -connect fw:443 </dev/null | openssl x509 -noout -fingerprint -sha256`) – dann wird genau dieses Zertifikat akzeptiert.
+
+Mehrere Standorte per API – die Liste ersetzt alle Instanzen dieser Art; fehlende Felder und leere Geheimnisse bleiben wie bei der Instanz gleichen Namens, `previous_name` benennt um, `"delete": true` entfernt:
+
+```bash
+curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  https://syschecker.firma.lan/api/v1/settings/discovery -d '{
+  "kea": [{"name": "dhcp-berlin",  "url": "http://dhcp1.berlin.firma.lan:8000"},
+          {"name": "dhcp-hamburg", "url": "http://dhcp1.hamburg.firma.lan:8000", "username": "kea", "password": "…"}],
+  "opnsense": [{"name": "fw-berlin",  "url": "https://fw.berlin.firma.lan",  "api_key": "…", "api_secret": "…"},
+               {"name": "fw-hamburg", "url": "https://fw.hamburg.firma.lan", "api_key": "…", "api_secret": "…",
+                "fingerprint": "AB12…"}]}'
+curl -X POST -H "Authorization: Bearer $TOKEN" https://syschecker.firma.lan/api/v1/settings/discovery/test/opnsense:fw-hamburg
+```
+
+Gibt es höchstens eine Instanz, geht weiter die Kurzform als einzelnes Objekt (`{"kea": {"url": "…"}}`). Einstellungen aus 0.10 (je eine Instanz) werden beim Update automatisch übernommen; der Name kommt dann aus der Adresse (`https://fw.firma.lan` → `fw`).
 
 ## API
 
@@ -120,4 +135,4 @@ Selbst signierte Zertifikate (OPNsense, Kea): SHA-256-Fingerprint des Zertifikat
 | `GET /api/v1/clients/push/key` · `POST /api/v1/clients/push/hostkey` · `POST /api/v1/clients/push` · `GET /api/v1/clients/pushes[/{id}]` | SSH-Push: syschecker-Schlüssel, Server-Schlüssel abrufen, Push starten, Ergebnis |
 | `GET /api/v1/discovery/devices?filter=…` · `PATCH /api/v1/discovery/devices/{id}` | gefundene Geräte, Status setzen (`new`, `ignored`, `foreign`) |
 | `POST /api/v1/discovery/run` · `GET /api/v1/discovery/sources` | jetzt abgleichen, letzter Abgleich je Quelle |
-| `GET`/`PUT /api/v1/settings/discovery` · `POST /api/v1/settings/discovery/test/{ad,kea,opnsense}` | Quellen einrichten (Geheimnisse nur als `…_set`), Verbindung testen |
+| `GET`/`PUT /api/v1/settings/discovery` · `POST /api/v1/settings/discovery/test/{ad,kea:<name>,opnsense:<name>}` | Quellen einrichten (Geheimnisse nur als `…_set`), Verbindung testen; Kea/OPNsense als Liste von Instanzen, siehe unten |

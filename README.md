@@ -33,6 +33,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Berichte & Export**: CSV und JSON (Hosts, Host-Details, Updates, Pakete, Dienste, Konten, Netzwerk, Lücken, Zustand, Kennzahlen) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
 - **Backup** der Datenbank, täglich, mit Kopie an einen zweiten Ort (Verzeichnis/NFS, SFTP, SMB, S3)
 - **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen … – gezielt an das **verantwortliche Team** des Hosts (Teams mit eigenen Adressen/Slack-Kanal, Ansprechpartner und Standort je Host)
+- **Prometheus/Grafana**: `/api/v1/metrics` mit Hosts, Updates, Lücken, Grundschutz, Jobs, Meldungen, Proxmox, Backups und dem Zustand von syschecker selbst; Beispiel-Alarme und fertiges Grafana-Dashboard, siehe [docs/monitoring.md](docs/monitoring.md)
 - **Log-Weiterleitung**: Audit-Log und alle Ereignisse an **Syslog** (UDP/TCP/TLS, JSON oder CEF), **Splunk HEC** und SIEM per HTTP/JSON – mit Warteschlange, die bei Ausfällen nachholt, siehe [docs/log-weiterleitung.md](docs/log-weiterleitung.md)
 - **Schnittstellen**: REST-API (`/api/docs`) und Prometheus-Metriken (`/api/v1/metrics`)
 
@@ -218,7 +219,7 @@ syschecker-server reset-password admin        # Docker: docker compose exec sysc
 Neben Servern überwacht syschecker auch **Clients**, die nicht immer an sind: eigene Seite *Hosts → Clients*, eigene Kacheln, keine Offline-Meldung und kein Ping, Meldung erst nach 30 Tagen ohne Lebenszeichen („verwaist“), Jobs ohne Wartungsfenster (sobald der Client online ist, mit Ablauf), Neustarts mit Vorwarnung, automatische Agent-Updates. Die Rolle Server/Client wird automatisch bestimmt (Windows-Edition, Client-Netze, Proxmox-VM) oder von Hand gesetzt.
 
 - **Aufnehmen:** Windows per **GPO-Startskript** (installiert, repariert und aktualisiert den Agent; Anleitung und Download in der Oberfläche) mit **automatischer Freigabe**, wenn der Rechner im AD steht und aus einem Client-Netz kommt; Linux per **SSH-Push** (gepinnter Server-Schlüssel, syschecker-Schlüssel oder einmaliges Passwort).
-- **Gefundene Geräte:** Rechner aus dem **Active Directory** (nur lesend) und den **DHCP-Leases** (Kea, Windows-DHCP über den Agent, OPNsense) – mit „ohne Agent“, ignorieren, als fremd markieren und Meldung bei neuen Geräten.
+- **Gefundene Geräte:** Rechner aus dem **Active Directory** (nur lesend) und den **DHCP-Leases** (Kea und OPNsense – je Standort eine Instanz –, Windows-DHCP über den Agent) – mit „ohne Agent“, ignorieren, als fremd markieren und Meldung bei neuen Geräten.
 
 Details: [docs/clients.md](docs/clients.md).
 
@@ -320,7 +321,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json
      -d '{"label": "Prozessmonitor", "category": "Werkzeuge"}' https://syschecker.example.lan/api/v1/package-catalog/htop
 ```
 
-Prometheus-Scrape-Config:
+Prometheus-Scrape-Config (Metriken, Beispiel-Alarme und Grafana-Dashboard: **[docs/monitoring.md](docs/monitoring.md)**):
 
 ```yaml
 - job_name: syschecker

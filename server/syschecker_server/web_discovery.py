@@ -17,8 +17,8 @@ router = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1", tags=["discovery"])
 FILTERS = {"unmanaged": "ohne Agent", "ad": "im AD, ohne Agent", "managed": "mit Agent", "ignored": "ignoriert",
            "foreign": "fremd", "": "alle"}
-FETCH = {"ad": lambda db, cfg: discovery.fetch_ad(db, cfg["ad"]), "kea": lambda db, cfg: discovery.fetch_kea(cfg["kea"]),
-         "opnsense": lambda db, cfg: discovery.fetch_opnsense(cfg["opnsense"])}
+FIELDS = {"kea": ("name", "url", "username", "password", "fingerprint"),
+          "opnsense": ("name", "url", "api_key", "api_secret", "fingerprint")}
 
 
 def _windows_servers(db: Database) -> list[dict]:
@@ -67,25 +67,38 @@ def settings_page(request: Request, user: str = Depends(web_role("admin")), db: 
                   sources=db.query("SELECT * FROM discovery_sources ORDER BY source"))
 
 
+def _form_rows(form, src: str) -> list[dict]:
+    """Zeilen <src>-<i>-<feld> der Einstellungsseite; eine leere neue Zeile wird übergangen."""
+    out = []
+    for i in range(min(int(form.get(f"{src}_rows") or 0), discovery.MAX_INSTANCES + 1)):
+        p = f"{src}-{i}-"
+        item = {k: str(form.get(p + k) or "") for k in FIELDS[src]}
+        item.update(enabled=form.get(p + "enabled") == "1", delete=form.get(p + "delete") == "1",
+                    previous_name=str(form.get(p + "previous_name") or ""))
+        secret = discovery.SECRETS[src][0]
+        item[secret + "_clear"] = form.get(p + secret + "_clear") == "1"
+        if not item["previous_name"] and not item["url"].strip() and not item["name"].strip():
+            continue
+        out.append(item)
+    return out
+
+
 def _form_to_data(form) -> dict:
     def b(key):
         return form.get(key) == "1"
-    return {
+    data = {
         "interval_minutes": form.get("interval_minutes") or 30, "notify_new": b("notify_new"),
         "only_client_networks": b("only_client_networks"),
         "ad": {"enabled": b("ad_enabled"), "use_login_ldap": b("ad_use_login_ldap"), "urls": form.get("ad_urls", ""),
                "starttls": b("ad_starttls"), "bind_dn": form.get("ad_bind_dn", ""),
                "bind_password": form.get("ad_bind_password", ""), "bind_password_clear": b("ad_bind_password_clear"),
                "base_dn": form.get("ad_base_dn", ""), "filter": form.get("ad_filter") or "(objectCategory=computer)"},
-        "kea": {"enabled": b("kea_enabled"), "url": form.get("kea_url", ""), "username": form.get("kea_username", ""),
-                "password": form.get("kea_password", ""), "password_clear": b("kea_password_clear"),
-                "fingerprint": form.get("kea_fingerprint", "")},
-        "opnsense": {"enabled": b("opnsense_enabled"), "url": form.get("opnsense_url", ""),
-                     "api_key": form.get("opnsense_api_key", ""), "api_secret": form.get("opnsense_api_secret", ""),
-                     "api_secret_clear": b("opnsense_api_secret_clear"),
-                     "fingerprint": form.get("opnsense_fingerprint", "")},
         "windows_dhcp": {"enabled": b("windows_dhcp_enabled"), "host_ids": form.getlist("windows_dhcp_hosts")},
     }
+    for src in discovery.MULTI:
+        if f"{src}_rows" in form:                    # sonst bleiben die Instanzen, wie sie sind
+            data[src] = _form_rows(form, src)
+    return data
 
 
 @router.post("/settings/discovery")
@@ -99,10 +112,18 @@ async def settings_save(request: Request, user: str = Depends(web_role("admin"))
 
 
 def _test(db: Database, source: str) -> dict:
-    if source not in FETCH:
-        raise HTTPException(status_code=404, detail="Quelle: ad, kea oder opnsense")
+    cfg = discovery.config(db)
+    if source == "ad":
+        fetch = lambda: discovery.fetch_ad(db, cfg["ad"])                        # noqa: E731
+    else:
+        found = discovery.find_instance(cfg, source)
+        if not found:
+            names = ", ".join(f"{src}:{i['name']}" for src, i in discovery.instances(cfg, enabled_only=False))
+            raise HTTPException(status_code=404, detail="Quelle: ad" + (f", {names}" if names else "")
+                                + " (kea bzw. opnsense allein nur bei genau einer Instanz)")
+        fetch = lambda: discovery.FETCH[found[0]](found[1])                       # noqa: E731
     try:
-        data = FETCH[source](db, discovery.config(db))
+        data = fetch()
     except (discovery.DiscoveryError, OSError, ValueError) as e:
         return {"ok": False, "error": str(e)}
     return {"ok": True, "count": len(data), "sample": data[:5]}
@@ -169,9 +190,13 @@ def api_settings(user: str = Depends(api_role("admin")), db: Database = Depends(
 def api_settings_put(body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                      db: Database = Depends(get_db)):
     """Teiländerung, z. B. {"ad": {"enabled": true, "urls": "ldaps://dc1.firma.lan", "bind_dn": "…",
-    "bind_password": "…", "base_dn": "DC=firma,DC=lan"}, "kea": {"enabled": true, "url": "http://dhcp1:8000"},
-    "opnsense": {"enabled": true, "url": "https://fw", "api_key": "…", "api_secret": "…"},
-    "windows_dhcp": {"enabled": true, "host_ids": ["…"]}, "interval_minutes": 30}."""
+    "bind_password": "…", "base_dn": "DC=firma,DC=lan"},
+    "kea": [{"name": "dhcp-berlin", "url": "http://dhcp1.berlin:8000"}, {"name": "dhcp-hamburg", "url": "…"}],
+    "opnsense": [{"name": "fw-berlin", "url": "https://fw.berlin", "api_key": "…", "api_secret": "…"}],
+    "windows_dhcp": {"enabled": true, "host_ids": ["…"]}, "interval_minutes": 30}.
+    Kea/OPNsense: die Liste ersetzt alle Instanzen dieser Art; fehlende Felder und leere Geheimnisse bleiben wie bei
+    der Instanz gleichen Namens (umbenennen mit "previous_name"), {"name": "…", "delete": true} entfernt eine.
+    Gibt es höchstens eine Instanz, geht auch ein einzelnes Objekt ({"kea": {"enabled": false}})."""
     try:
         cfg = discovery.save_config(db, body, user)
     except ValueError as e:
@@ -181,5 +206,6 @@ def api_settings_put(body: dict[str, Any] = Body(...), user: str = Depends(api_r
 
 @api.post("/settings/discovery/test/{source}")
 def api_settings_test(source: str, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
-    """Verbindung einer Quelle testen (ad, kea, opnsense): liest, übernimmt aber nichts."""
+    """Verbindung einer Quelle testen (ad, kea:<name>, opnsense:<name>; kea/opnsense allein bei genau einer
+    Instanz): liest, übernimmt aber nichts."""
     return _test(db, source)

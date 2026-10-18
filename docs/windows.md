@@ -186,7 +186,7 @@ Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\
   - Programme (Registry „Programme und Features“, 64 und 32 Bit);
   - ausstehende Windows-Updates mit Sicherheits-Kennzeichnung, Schweregrad und CVE-Nummern (Windows-Update-Abfrage höchstens alle 6 Stunden);
   - Neustart nötig;
-  - Netzwerkkarten mit Adressen, DHCP/statisch, MTU, Gateway, DNS; lauschende Ports (TCP/UDP) mit Prozess;
+  - Netzwerkkarten mit Adressen, DHCP/statisch, MTU, Gateway, DNS; lauschende Ports (TCP/UDP) mit Prozess, Pfad und Dienst; eingeschaltete Eingangsregeln der Firewall (ab 0.12.0-win);
   - Dienste (Fehler: automatisch gestartet, aber mit Fehler beendet);
   - lokale Konten und Mitglieder der Administratoren;
   - Laufwerke;
@@ -234,7 +234,13 @@ Neue Felder (Ports, SMBv1, UAC, Secure Boot, CVEs) meldet der Agent ab **0.10.0-
 - **Sicherheitslücken:** Jede ausstehende **Sicherheitsaktualisierung** gilt als offene Lücke – mit den CVE-Nummern und dem Schweregrad (Critical/Important/…), die Windows Update dazu liefert, und dem Link zum KB-Artikel. Sie erscheinen im Reiter „Sicherheit“, unter *Sicherheit → Sicherheitslücken*, in der Meldung „neue Sicherheitslücken“ und per `GET /api/v1/hosts/{id}/vulns`. Ist das Update installiert, verschwindet die Lücke mit dem nächsten Report. Wie lange Sicherheitsupdates schon offen sind („überfällig“), zeigt *Zustand* wie bei Linux.
 - **Support-Ende:** eingebaute Daten nach Microsoft-Lebenszyklus (Windows 10 22H2, Windows 11 22H2–25H2 Home/Pro und Enterprise/Education, Server 2016–2025, ohne kostenpflichtige ESU). Schlüssel z. B. `windows-11 24h2`, `windows-11-e 24h2`, `windows-server 2022`; mit ESU unter *Verwaltung → Grenzwerte → Support-Ende* einen eigenen Eintrag setzen, z. B. `windows-10 22h2 = 2026-10-13`.
 - **Diagnose** (Reiter „Jobs“ → Diagnose, oder `POST /api/v1/hosts/{id}/diagnose`), nur lesend: Fehler aus der Ereignisanzeige (System/Anwendung, 24 h), Windows Update (Dienst, Richtlinie, ausstehend, zuletzt installiert, Update-Ereignisse), Netzwerk inkl. Verbindungstest zum Server, DNS inkl. Auflösung des Servers, Firewall-Profile und Erlauben-Regeln, Zeit (`w32tm`), Agent (Aufgabe, Log), Laufwerke, ein einzelner Dienst (`unit`, z. B. `Spooler`), Defender (Status, letzte Erkennungen), Remotedesktop.
-- **Lauschende Ports** (Reiter „Netzwerk“): Ob ein Port von außen erreichbar ist, entscheiden die Regeln der Windows-Firewall – die wertet syschecker nicht aus (Diagnose „Firewall“ zeigt die aktiven Erlauben-Regeln).
+- **Lauschende Ports und Firewall-Regeln** (Reiter „Netzwerk“, Agent ab **0.12.0-win**): Der Agent meldet alle eingeschalteten Eingangsregeln aus dem *ActiveStore* (lokale Regeln + Gruppenrichtlinie) mit Profil, Protokoll, lokalen Ports, Gegenstellen (*RemoteAddress*), Programm und Dienst sowie die Profile der verbundenen Netze. syschecker wertet daraus je Port aus, ob er **von außen erreichbar** ist:
+  - ausgewertet werden die Profile der **verbundenen Netze** (Domäne/Privat/Öffentlich, `Get-NetConnectionProfile`); bei mehreren zählt das offenste Ergebnis,
+  - Profil aus → **offen**; eine passende **Blockieren**-Regel (von überall) gewinnt → **blockiert**; „Alle eingehenden Verbindungen blockieren“ → **blockiert**,
+  - passende **Zulassen**-Regel von überall → **offen**, nur von bestimmten Adressen (`LocalSubnet`, `10.0.0.0/8` …) → **eingeschränkt**,
+  - sonst die **Standardaktion** des Profils (normalerweise blockieren).
+  Programmregeln passen über den Prozesspfad, Dienstregeln über die Dienste des Prozesses (z. B. `TermService` in `svchost`). `RPCEPMap` = Port 135, `RPC` = dynamische RPC-Ports 49152–65535; andere Schlüsselwörter (z. B. `IPHTTPSIn`) nur zusammen mit Programm/Dienst. Nicht berücksichtigt: „Blockierregeln außer Kraft setzen“ (IPsec), Schnittstellentypen, Edge Traversal – das Ergebnis ist eine gute Näherung, keine Port-Messung von außen.
+  Die Zahl „offen“ fließt wie bei Linux in die Übersicht, in „erlaubte Ports“ der Profile und in die Änderungshistorie: neue oder entfernte Regeln stehen unter Änderungen (Ereignis „Firewall-Regeln geändert“; beim ersten Bericht mit Regeln nicht). Ältere Agents zeigen weiter „Firewall-Regeln“ ohne Auswertung.
 
 ### Windows-Updates nach Plan (wie bei Linux)
 

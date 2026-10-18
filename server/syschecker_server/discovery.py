@@ -8,10 +8,12 @@ SSH-Push), bekommt es einen Agent; als „fremd“ markierte Geräte bleiben dau
 Quellen:
 - **AD**: Computerkonten (Name, DNS-Name, Betriebssystem, OU, letzte Anmeldung, aktiviert?) per LDAP mit einem
   Lesekonto – oder mit der Verbindung der Web-Anmeldung (Verwaltung → Anmeldung).
-- **Kea**: Control Agent (``lease4-get-all``, Hook ``libdhcp_lease_cmds``), optional mit Basic-Auth.
+- **Kea**: Control Agent (``lease4-get-all``, Hook ``libdhcp_lease_cmds``), optional mit Basic-Auth – beliebig viele
+  Instanzen (z. B. je Standort), Quelle ``kea:<name>``.
 - **Windows-DHCP**: der syschecker-Agent auf dem DHCP-Server liefert die Leases mit (``Get-DhcpServerv4Lease``) –
   keine Zugangsdaten nötig, nur den Host als DHCP-Server auswählen.
-- **OPNsense**: API-Schlüssel (System → Zugang → Benutzer → API-Schlüssel), Leases aus Kea, Dnsmasq oder ISC-DHCP.
+- **OPNsense**: API-Schlüssel (System → Zugang → Benutzer → API-Schlüssel), Leases aus Kea, Dnsmasq oder ISC-DHCP –
+  beliebig viele Firewalls, Quelle ``opnsense:<name>``.
 """
 
 from __future__ import annotations
@@ -37,11 +39,17 @@ DEFAULTS = {
     "interval_minutes": 30, "notify_new": True, "only_client_networks": True,
     "ad": {"enabled": False, "use_login_ldap": False, "urls": "", "starttls": False, "bind_dn": "",
            "bind_password": "", "base_dn": "", "filter": "(objectCategory=computer)"},
-    "kea": {"enabled": False, "url": "", "username": "", "password": "", "fingerprint": ""},
-    "opnsense": {"enabled": False, "url": "", "api_key": "", "api_secret": "", "fingerprint": ""},
+    "kea": [], "opnsense": [],                       # je Standort eine Instanz, siehe INSTANCE
     "windows_dhcp": {"enabled": False, "host_ids": []},
 }
+INSTANCE = {
+    "kea": {"name": "", "enabled": True, "url": "", "username": "", "password": "", "fingerprint": ""},
+    "opnsense": {"name": "", "enabled": True, "url": "", "api_key": "", "api_secret": "", "fingerprint": ""},
+}
+MULTI = ("kea", "opnsense")
+LABEL = {"ad": "AD", "kea": "Kea", "opnsense": "OPNsense", "windows_dhcp": "Windows-DHCP"}
 SECRETS = {"ad": ("bind_password",), "kea": ("password",), "opnsense": ("api_secret",)}
+MAX_INSTANCES = 50
 MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 notifier = None                       # wird in main.py gesetzt
 _last = {"run": 0.0}
@@ -56,6 +64,25 @@ class DiscoveryError(Exception):
 # Einstellungen
 # --------------------------------------------------------------------------
 
+def _slug(value) -> str:
+    return re.sub(r"[^a-z0-9-]+", "-", str(value or "").strip().lower()).strip("-")[:32]
+
+
+def default_name(src: str, url: str) -> str:
+    """Name einer Instanz aus der Adresse: https://fw-berlin.firma.lan → fw-berlin, http://10.1.0.1:8000 → 10-1-0-1."""
+    host = urllib.parse.urlsplit(str(url or "")).hostname or ""
+    if re.match(r"^[0-9.]+$", host) or ":" in host:
+        return _slug(host.replace(".", "-").replace(":", "-")) or src
+    return _slug(host.split(".")[0]) or src
+
+
+def _instance(src: str, value: dict) -> dict:
+    inst = dict(INSTANCE[src])
+    inst.update({k: v for k, v in value.items() if k in INSTANCE[src]})
+    inst["name"] = inst["name"] or default_name(src, inst["url"])
+    return inst
+
+
 def config(db: Database) -> dict:
     cfg = json.loads(json.dumps(DEFAULTS))
     try:
@@ -63,19 +90,40 @@ def config(db: Database) -> dict:
     except ValueError:
         stored = {}
     for k, v in stored.items():
-        if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+        if k in MULTI:
+            if isinstance(v, dict):                  # bis 0.10: genau eine Instanz
+                cfg[k] = [_instance(k, v)] if v.get("url") else []
+            elif isinstance(v, list):
+                cfg[k] = [_instance(k, i) for i in v if isinstance(i, dict)]
+        elif isinstance(v, dict) and isinstance(cfg.get(k), dict):
             cfg[k].update(v)
         else:
             cfg[k] = v
     return cfg
 
 
+def instances(cfg: dict, enabled_only: bool = True) -> list[tuple[str, dict]]:
+    """(Quelle, Instanz) aller Kea- und OPNsense-Instanzen; Kennung im Abgleich: <quelle>:<name>."""
+    return [(src, i) for src in MULTI for i in cfg[src] if i["enabled"] or not enabled_only]
+
+
+def find_instance(cfg: dict, source: str) -> tuple[str, dict] | None:
+    """'kea:dhcp-berlin' → ('kea', {...}); 'kea' allein nur, wenn es genau eine Kea-Instanz gibt."""
+    src, _, name = source.partition(":")
+    if src not in MULTI:
+        return None
+    if not name:
+        return (src, cfg[src][0]) if len(cfg[src]) == 1 else None
+    return next(((src, i) for i in cfg[src] if i["name"] == name), None)
+
+
 def masked(cfg: dict) -> dict:
     out = json.loads(json.dumps(cfg))
     for src, keys in SECRETS.items():
-        for k in keys:
-            out[src][k + "_set"] = bool(cfg[src].get(k))
-            out[src].pop(k, None)
+        for conf in out[src] if isinstance(out[src], list) else [out[src]]:
+            for k in keys:
+                conf[k + "_set"] = bool(conf.get(k))
+                conf.pop(k, None)
     return out
 
 
@@ -86,8 +134,68 @@ def _url(value: str, label: str) -> str:
     return value
 
 
+def _bool(value) -> bool:
+    return bool(value) and str(value).lower() not in ("0", "false", "no")
+
+
+def _fingerprint(value: str, label: str) -> str:
+    fp = str(value or "").replace(":", "").replace(" ", "").upper()
+    if fp and not re.match(r"^[0-9A-F]{64}$", fp):
+        raise ValueError(f"{label}: Fingerprint = SHA-256 des Zertifikats (64 Hex-Zeichen)")
+    return fp
+
+
+def _save_instances(src: str, items, old: list[dict]) -> list[dict]:
+    """Liste ersetzt die bisherigen Instanzen. Fehlende Felder und leere Geheimnisse bleiben wie bei der Instanz
+    gleichen Namens (bzw. previous_name beim Umbenennen); {"delete": true} entfernt eine Instanz."""
+    if isinstance(items, dict):                      # Kurzform für genau eine Instanz (wie bis 0.10)
+        if len(old) > 1:
+            raise ValueError(f"{LABEL[src]}: mehrere Instanzen eingerichtet – als Liste angeben "
+                             f'([{{"name": "…", …}}, …])')
+        items = [{"previous_name": old[0]["name"], **items} if old else items]
+    if not isinstance(items, list) or len(items) > MAX_INSTANCES:
+        raise ValueError(f"{LABEL[src]}: Liste von Instanzen erwartet (höchstens {MAX_INSTANCES})")
+    by_name = {i["name"]: i for i in old}
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            raise ValueError(f"{LABEL[src]}: jede Instanz als Objekt angeben")
+        if _bool(it.get("delete")):
+            continue
+        prev = by_name.get(_slug(it.get("previous_name") or it.get("name")))
+        inst = dict(prev) if prev else dict(INSTANCE[src])
+        for key, default in INSTANCE[src].items():
+            if key not in it:
+                continue
+            if key in SECRETS[src]:
+                if str(it[key] or ""):
+                    inst[key] = str(it[key])
+            elif isinstance(default, bool):
+                inst[key] = _bool(it[key])
+            else:
+                inst[key] = str(it[key] or "").strip()
+        for key in SECRETS[src]:
+            if _bool(it.get(key + "_clear")):
+                inst[key] = ""
+        inst["name"] = _slug(inst["name"])
+        label = f"{LABEL[src]} {inst['name']}".strip()
+        inst["url"] = _url(inst["url"], label)
+        if not inst["url"]:
+            raise ValueError(f"{label}: Adresse eintragen"
+                             + (" (z. B. http://dhcp1:8000)" if src == "kea" else " (z. B. https://fw.firma.lan)"))
+        inst["name"] = inst["name"] or default_name(src, inst["url"])
+        inst["fingerprint"] = _fingerprint(inst["fingerprint"], f"{LABEL[src]} {inst['name']}")
+        if src == "opnsense" and inst["enabled"] and not (inst["api_key"] and inst["api_secret"]):
+            raise ValueError(f"OPNsense {inst['name']}: API-Key und Secret eintragen")
+        if any(o["name"] == inst["name"] for o in out):
+            raise ValueError(f"{LABEL[src]}: Name „{inst['name']}“ doppelt – jede Instanz braucht einen eigenen")
+        out.append(inst)
+    return out
+
+
 def save_config(db: Database, data: dict, user: str) -> dict:
-    """data wie config(); Geheimnisse leer = unverändert, <feld>_clear löscht."""
+    """data wie config(); Geheimnisse leer = unverändert, <feld>_clear löscht. Kea/OPNsense als Liste (alle
+    Instanzen) oder als einzelnes Objekt, solange es höchstens eine Instanz gibt."""
     cfg = config(db)
     try:
         cfg["interval_minutes"] = max(5, min(int(data.get("interval_minutes", cfg["interval_minutes"])), 1440))
@@ -95,8 +203,11 @@ def save_config(db: Database, data: dict, user: str) -> dict:
         raise ValueError("Abgleich: Minuten als Zahl") from None
     for key in ("notify_new", "only_client_networks"):
         if key in data:
-            cfg[key] = bool(data[key]) and str(data[key]).lower() not in ("0", "false", "no")
-    for src in ("ad", "kea", "opnsense", "windows_dhcp"):
+            cfg[key] = _bool(data[key])
+    for src in MULTI:
+        if src in data:
+            cfg[src] = _save_instances(src, data[src], cfg[src])
+    for src in ("ad", "windows_dhcp"):
         d = data.get(src)
         if not isinstance(d, dict):
             continue
@@ -109,7 +220,7 @@ def save_config(db: Database, data: dict, user: str) -> dict:
                     conf[key] = str(d[key])
                 continue
             if isinstance(default, bool):
-                conf[key] = bool(d[key]) and str(d[key]).lower() not in ("0", "false", "no")
+                conf[key] = _bool(d[key])
             elif isinstance(default, list):
                 vals = d[key] if isinstance(d[key], list) else str(d[key] or "").split(",")
                 conf[key] = [str(v).strip() for v in vals if str(v).strip()]
@@ -118,29 +229,26 @@ def save_config(db: Database, data: dict, user: str) -> dict:
         for key in SECRETS.get(src, ()):
             if d.get(key + "_clear"):
                 conf[key] = ""
-    cfg["kea"]["url"] = _url(cfg["kea"]["url"], "Kea")
-    cfg["opnsense"]["url"] = _url(cfg["opnsense"]["url"], "OPNsense")
-    for src in ("kea", "opnsense"):
-        fp = cfg[src]["fingerprint"].replace(":", "").replace(" ", "").upper()
-        if fp and not re.match(r"^[0-9A-F]{64}$", fp):
-            raise ValueError(f"{src}: Fingerprint = SHA-256 des Zertifikats (64 Hex-Zeichen)")
-        cfg[src]["fingerprint"] = fp
     ad = cfg["ad"]
     if ad["enabled"] and not ad["use_login_ldap"] and not (ad["urls"] and ad["base_dn"]):
         raise ValueError("AD: Server (ldaps://…) und Basis-DN eintragen – oder die Verbindung der Anmeldung nutzen")
     for u in ad["urls"].split():
         if not u.startswith(("ldap://", "ldaps://")):
             raise ValueError("AD: Server als ldaps://dc1.firma.lan angeben")
-    if cfg["kea"]["enabled"] and not cfg["kea"]["url"]:
-        raise ValueError("Kea: Adresse des Control Agents eintragen (z. B. http://dhcp1:8000)")
-    if cfg["opnsense"]["enabled"] and not (cfg["opnsense"]["url"] and cfg["opnsense"]["api_key"]
-                                           and cfg["opnsense"]["api_secret"]):
-        raise ValueError("OPNsense: Adresse, API-Key und Secret eintragen")
     db.set_setting("discovery_config", json.dumps(cfg))
-    on = [n for n, k in (("AD", "ad"), ("Kea", "kea"), ("OPNsense", "opnsense"), ("Windows-DHCP", "windows_dhcp"))
-          if cfg[k]["enabled"]]
+    _prune_sources(db, cfg)
+    on = [LABEL[k] for k in ("ad", "windows_dhcp") if cfg[k]["enabled"]]
+    on += [f"{LABEL[src]} {i['name']}" for src, i in instances(cfg)]
     db.audit(user, "settings.discovery", "aktiv: " + (", ".join(on) or "keine Quelle"))
     return cfg
+
+
+def _prune_sources(db: Database, cfg: dict) -> None:
+    """„Letzter Abgleich“ von gelöschten oder umbenannten Kea-/OPNsense-Instanzen entfernen."""
+    keep = {f"{src}:{i['name']}" for src, i in instances(cfg, enabled_only=False)}
+    for row in db.query("SELECT source FROM discovery_sources WHERE source LIKE 'kea%' OR source LIKE 'opnsense%'"):
+        if row["source"] not in keep:
+            db.execute("DELETE FROM discovery_sources WHERE source = ?", (row["source"],))
 
 
 # --------------------------------------------------------------------------
@@ -488,24 +596,30 @@ def _record(db: Database, source: str, ok: bool, count: int, error: str = "") ->
                (source, now(), 1 if ok else 0, count, error[:300]))
 
 
+FETCH = {"kea": lambda inst: fetch_kea(inst), "opnsense": lambda inst: fetch_opnsense(inst)}
+
+
 def run(db: Database, fetchers: dict | None = None) -> dict:
-    """Alle eingeschalteten Quellen abgleichen. fetchers: zum Testen austauschbar."""
+    """Alle eingeschalteten Quellen abgleichen; Ergebnis je Quelle (ad, kea:<name>, opnsense:<name>).
+    fetchers: zum Testen austauschbar, Schlüssel wie im Ergebnis."""
     cfg = config(db)
-    f = {"ad": lambda: fetch_ad(db, cfg["ad"]), "kea": lambda: fetch_kea(cfg["kea"]),
-         "opnsense": lambda: fetch_opnsense(cfg["opnsense"]), **(fetchers or {})}
+    jobs = []
+    if cfg["ad"]["enabled"]:
+        jobs.append(("ad", lambda: fetch_ad(db, cfg["ad"])))
+    for src, inst in instances(cfg):
+        jobs.append((f"{src}:{inst['name']}", lambda src=src, inst=inst: FETCH[src](inst)))
     result, new = {}, []
     first_ever = not db.one("SELECT 1 AS x FROM discovered_devices LIMIT 1")
-    for src in ("ad", "kea", "opnsense"):
-        if not cfg[src]["enabled"]:
-            continue
+    for label, fetch in jobs:
         try:
-            data = f[src]()
-            new += ingest_ad(db, data) if src == "ad" else ingest_leases(db, src, data)
-            _record(db, src, True, len(data))
-            result[src] = {"ok": True, "count": len(data)}
+            data = (fetchers or {}).get(label, fetch)()
+            new += ingest_ad(db, data) if label == "ad" else ingest_leases(db, label, data)
+            _record(db, label, True, len(data))
+            result[label] = {"ok": True, "count": len(data)}
         except (DiscoveryError, OSError, ValueError) as e:
-            _record(db, src, False, 0, str(e))
-            result[src] = {"ok": False, "error": str(e)}
+            _record(db, label, False, 0, str(e))
+            result[label] = {"ok": False, "error": str(e)}
+    _prune_sources(db, cfg)
     relink(db)
     _notify(db, cfg, new, first_ever)
     result["new"] = len(new)
@@ -568,7 +682,7 @@ def set_status(db: Database, device_id: int, status: str, note: str, user: str) 
 def scheduled_task(db: Database):
     def tick(now_ts: float) -> None:
         cfg = config(db)
-        if not any(cfg[s]["enabled"] for s in ("ad", "kea", "opnsense")):
+        if not (cfg["ad"]["enabled"] or instances(cfg)):
             return
         if now_ts - _last["run"] < cfg["interval_minutes"] * 60:
             return

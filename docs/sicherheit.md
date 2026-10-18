@@ -1,6 +1,6 @@
 # Sicherheitsanalyse
 
-Stand: Version 0.10 (Agent 0.10.0, Windows-Agent 0.11.0-win), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
+Stand: Version 0.10 (Agent 0.10.0, Windows-Agent 0.12.0-win), nach einer vollständigen Code-Prüfung (Anmeldung, Agent, Provisionierung/Proxmox, Server-Kern, Oberfläche). Die Angaben sind aus dem Quellcode abgeleitet: Befehle, Dateien und Netzwerkziele wurden direkt aus `agent/syschecker_agent.py` bzw. dem Server-Code ermittelt.
 
 **Kurzfassung:**
 - Der **Agent läuft als root** und baut nur **ausgehende** Verbindungen auf.
@@ -90,7 +90,7 @@ docker = false                              # Docker-Socket nicht anfassen
 | Hardware (inkl. SMBIOS-UUID zur sicheren VM-Zuordnung), Datenträger-Belegung, Last/RAM, Kernel | |
 | Cronjobs und Timer: Zeitplan, Benutzer, **Befehlszeile** (gekürzt auf 500 Zeichen) | Skriptinhalte |
 | Zertifikate: Name, weitere Namen, Aussteller, Ablaufdatum, Fundort | private Schlüssel |
-| Firewall-Regeln (ufw/firewalld) | |
+| Firewall-Regeln (ufw/firewalld; Windows: eingeschaltete Eingangsregeln mit Programmpfad und Dienst) | |
 
 Hinweis: Der Kommentar eines SSH-Keys ist oft eine E-Mail-Adresse oder ein Gerätename.
 

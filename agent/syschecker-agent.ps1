@@ -12,7 +12,7 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.11.0-win'
+$AgentVersion = '0.12.0-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
@@ -157,22 +157,63 @@ function Get-Net {
     $servers = @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
                  ForEach-Object { $_.ServerAddresses } | Select-Object -Unique)
     $search = @((Get-DnsClientGlobalSetting -ErrorAction SilentlyContinue).SuffixSearchList)
-    $fw = @{}; $defaultIn = 'deny'
-    foreach ($p in @(Get-NetFirewallProfile -ErrorAction SilentlyContinue)) {
-        $fw[[string]$p.Name] = [bool]$p.Enabled
-        if ([string]$p.DefaultInboundAction -eq 'Allow') { $defaultIn = 'allow' }
+    $fw = @{}; $defaultIn = 'deny'; $profDefault = @{}; $profRules = @{}
+    foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction SilentlyContinue)) {
+        $name = [string]$p.Name
+        $fw[$name] = [bool]$p.Enabled
+        $profDefault[$name] = 'block'
+        if ([string]$p.DefaultInboundAction -eq 'Allow') { $defaultIn = 'allow'; $profDefault[$name] = 'allow' }
+        $profRules[$name] = ([string]$p.AllowInboundRules -ne 'False')      # False = alle eingehenden Regeln aus
     }
     $active = $fw.Count -gt 0 -and -not ($fw.Values -contains $false)
+    $netProfiles = @()
+    foreach ($c in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)) {
+        $cat = [string]$c.NetworkCategory
+        if ($cat -eq 'DomainAuthenticated') { $cat = 'Domain' }
+        if ($netProfiles -notcontains $cat) { $netProfiles += $cat }
+    }
     return @{ flat = $flat; net = @{ interfaces = $interfaces; routes = $routes; listening = @(Get-Listening)
                                      dns = @{ servers = $servers; search = $search }
                                      firewall = @{ type = 'windows'; tool = 'windows'; active = $active; profiles = $fw
-                                                   default_incoming = $defaultIn } } }
+                                                   default_incoming = $defaultIn; profile_default_in = $profDefault
+                                                   profile_allow_rules = $profRules; active_profiles = $netProfiles
+                                                   rules = @(Get-FirewallRules) } } }
+}
+
+function Get-FirewallRules {
+    # Eingeschaltete Eingangsregeln (lokal + GPO = ActiveStore) mit Ports, Gegenstellen, Programm und Dienst –
+    # daraus wertet der Server aus, ob ein lauschender Port von außen erreichbar ist
+    $store = @{ PolicyStore = 'ActiveStore'; ErrorAction = 'SilentlyContinue' }
+    $pf = @{}; $af = @{}; $apf = @{}; $sf = @{}
+    foreach ($f in @(Get-NetFirewallPortFilter @store)) { $pf[[string]$f.InstanceID] = $f }
+    foreach ($f in @(Get-NetFirewallAddressFilter @store)) { $af[[string]$f.InstanceID] = $f }
+    foreach ($f in @(Get-NetFirewallApplicationFilter @store)) { $apf[[string]$f.InstanceID] = $f }
+    foreach ($f in @(Get-NetFirewallServiceFilter @store)) { $sf[[string]$f.InstanceID] = $f }
+    $out = @()
+    foreach ($r in @(Get-NetFirewallRule -Direction Inbound -Enabled True @store)) {
+        $id = [string]$r.InstanceID
+        if (-not $id) { $id = [string]$r.Name }
+        $program = [string]$apf[$id].Program
+        if ($program -and $program -ne 'Any') { $program = [Environment]::ExpandEnvironmentVariables($program) }
+        $action = 'allow'; if ([string]$r.Action -eq 'Block') { $action = 'block' }
+        $out += @{ name = [string]$r.DisplayName; group = [string]$r.DisplayGroup; action = $action; direction = 'in'
+                   profiles = [string]$r.Profile; proto = [string]$pf[$id].Protocol
+                   local_ports = (@($pf[$id].LocalPort) -join ','); remote = (@($af[$id].RemoteAddress) -join ',')
+                   program = $program; service = [string]$sf[$id].Service }
+        if ($out.Count -ge 3000) { break }
+    }
+    return $out
 }
 
 function Get-Listening {
     # Lauschende Ports (TCP im Zustand Listen, UDP-Endpunkte) mit Prozessname – für den Grundschutz (Telnet/FTP …)
-    $names = @{}
-    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) { $names[[int]$p.Id] = [string]$p.ProcessName }
+    $names = @{}; $paths = @{}; $svcs = @{}
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) { $names[[int]$p.Id] = [string]$p.ProcessName; $paths[[int]$p.Id] = [string]$p.Path }
+    foreach ($s in @(Get-CimInstance Win32_Service -Filter "State='Running'" -ErrorAction SilentlyContinue)) {
+        $svcPid = [int]$s.ProcessId
+        if (-not $svcs.ContainsKey($svcPid)) { $svcs[$svcPid] = @() }
+        $svcs[$svcPid] += [string]$s.Name
+    }
     $out = @(); $seen = @{}
     $tcp = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | ForEach-Object { @{ p = 'tcp'; e = $_ } })
     $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | ForEach-Object { @{ p = 'udp'; e = $_ } })
@@ -182,7 +223,9 @@ function Get-Listening {
         $key = "$proto|$addr|$port"
         if ($seen.ContainsKey($key)) { continue }
         $seen[$key] = $true
-        $out += @{ proto = $proto; address = $addr; port = $port; process = [string]$names[[int]$x.e.OwningProcess]
+        $owner = [int]$x.e.OwningProcess
+        $out += @{ proto = $proto; address = $addr; port = $port; process = [string]$names[$owner]
+                   path = [string]$paths[$owner]; services = @($svcs[$owner] | Where-Object { $_ })
                    loopback = ($addr -like '127.*' -or $addr -eq '::1') }
         if ($out.Count -ge 500) { break }
     }

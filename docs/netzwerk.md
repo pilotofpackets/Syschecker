@@ -20,6 +20,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 |---|---|---|---|
 | **443/tcp** | Admins, Agents, Installer, neue VMs, Bestellportal | Weboberfläche, REST-API, Agent-API, `install.sh`, Agent-Datei | **ja** |
 | 80/tcp | LAN | nur Weiterleitung auf HTTPS (Caddy); aus dem Internet nur bei Let's Encrypt | nein |
+| (443/tcp) | Prometheus | Metriken `/api/v1/metrics` mit API-Token ([monitoring.md](monitoring.md)) – derselbe Port | nein |
 | 8000/tcp | Installationsnetz | nur wenn `SYSCHECKER_PROVISIONING_URL` gesetzt ist: Boot-Dateien und Installer-Konfiguration für PXE per HTTP | nur für PXE |
 
 ### Ausgehend
@@ -36,8 +37,8 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
 | `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |
 | Domain Controller | 636/tcp (LDAPS) bzw. 389/tcp (StartTLS) | AD-Abgleich für Gefundene Geräte (nur lesend) | nur wenn eingerichtet |
-| Kea Control Agent | wie eingetragen (meist 8000/tcp) | DHCP-Leases | nur wenn eingerichtet |
-| OPNsense | 443/tcp | DHCP-Leases über die API | nur wenn eingerichtet |
+| Kea Control Agent | wie eingetragen (meist 8000/tcp) | DHCP-Leases | nur wenn eingerichtet; je Instanz (Standort) |
+| OPNsense | 443/tcp | DHCP-Leases über die API | nur wenn eingerichtet; je Firewall (Standort) |
 | Linux-Clients | 22/tcp | SSH-Push des Agents (nur auf Knopfdruck) | nur beim Aufnehmen |
 | Teams-Workflow-URL (z. B. `*.logic.azure.com`, `*.environment.api.powerplatform.com`) | 443/tcp | Microsoft-Teams-Benachrichtigungen | nur wenn Teams eingerichtet |
 | `api.telegram.org` (oder eigener Bot-API-Server) | 443/tcp | Telegram-Benachrichtigungen | nur wenn Telegram eingerichtet |

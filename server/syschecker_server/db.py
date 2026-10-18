@@ -638,7 +638,7 @@ CREATE TABLE IF NOT EXISTS discovered_devices (
     fqdn          TEXT NOT NULL DEFAULT '',
     os            TEXT NOT NULL DEFAULT '',
     vendor        TEXT NOT NULL DEFAULT '',
-    sources       TEXT NOT NULL DEFAULT '',          -- ad, kea, opnsense, windows:<dhcp-server>
+    sources       TEXT NOT NULL DEFAULT '',          -- ad, kea:<name>, opnsense:<name>, windows:<dhcp-server>
     ad_dn         TEXT NOT NULL DEFAULT '',
     ad_enabled    INTEGER NOT NULL DEFAULT 0,
     ad_last_logon INTEGER,
@@ -1466,8 +1466,9 @@ class Database:
                 prev_fw = (prev_facts.get("net") or {}).get("firewall")
                 if isinstance(prev_fw, dict):
                     before = len(events)
-                    diff("firewall", {firewall.rule_key(r): "" for r in prev_fw.get("rules") or []},
-                         {firewall.rule_key(r): "" for r in fw.get("rules") or []})
+                    if "rules" in prev_fw or "rules" not in fw:     # erster Bericht mit Regeln: nicht alle „neu“
+                        diff("firewall", {firewall.rule_key(r): "" for r in prev_fw.get("rules") or []},
+                             {firewall.rule_key(r): "" for r in fw.get("rules") or []})
                     rule_changes = events[before:]
                     if bool(prev_fw.get("active")) != bool(fw.get("active")) or prev_fw.get("type") != fw.get("type"):
                         state = lambda f: f"{f.get('type')} {'aktiv' if f.get('active') else 'inaktiv'}"

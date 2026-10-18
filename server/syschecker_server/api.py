@@ -966,44 +966,10 @@ def delete_profile(name: str, db: Database = Depends(get_db)):
 # Prometheus-Metriken
 # --------------------------------------------------------------------------
 
-def _label(v: Any) -> str:
-    return str(v or "").replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
-
-
 @router.get("/metrics", tags=["admin"], dependencies=admin, response_class=PlainTextResponse)
-def metrics(request: Request, db: Database = Depends(get_db), settings=Depends(get_settings)):
-    lines = [
-        "# HELP syschecker_host_updates Ausstehende Paketupdates",
-        "# TYPE syschecker_host_updates gauge",
-        "# HELP syschecker_host_security_updates Ausstehende Sicherheitsupdates",
-        "# TYPE syschecker_host_security_updates gauge",
-        "# HELP syschecker_host_reboot_required Neustart erforderlich (1/0)",
-        "# TYPE syschecker_host_reboot_required gauge",
-        "# HELP syschecker_host_last_seen_seconds Unix-Zeit der letzten Meldung",
-        "# TYPE syschecker_host_last_seen_seconds gauge",
-        "# HELP syschecker_host_info Host-Informationen",
-        "# TYPE syschecker_host_info gauge",
-    ]
-    for h in db.list_hosts():
-        base = f'host="{_label(h["hostname"])}",id="{h["id"]}"'
-        lines.append(f'syschecker_host_info{{{base},os="{_label(h["os_pretty"])}",kernel="{_label(h["kernel"])}",'
-                     f'profile="{_label(h["profile"])}"}} 1')
-        lines.append(f"syschecker_host_updates{{{base}}} {h['update_count']}")
-        lines.append(f"syschecker_host_security_updates{{{base}}} {h['security_count']}")
-        lines.append(f"syschecker_host_reboot_required{{{base}}} {h['reboot_required']}")
-        lines.append(f"syschecker_host_last_seen_seconds{{{base}}} {h['last_seen'] or 0}")
-    lines += [
-        "# HELP syschecker_container_running Container läuft (1/0)",
-        "# TYPE syschecker_container_running gauge",
-        "# HELP syschecker_container_problem Container hat ein Problem (1/0)",
-        "# TYPE syschecker_container_problem gauge",
-        "# HELP syschecker_container_update_available Neueres Image verfügbar (1/0)",
-        "# TYPE syschecker_container_update_available gauge",
-    ]
-    for c in db.query("SELECT c.*, h.hostname FROM containers c JOIN hosts h ON h.id = c.host_id"):
-        base = f'host="{_label(c["hostname"])}",container="{_label(c["name"])}",image="{_label(c["image"])}"'
-        lines.append(f"syschecker_container_running{{{base}}} {1 if c['state'] == 'running' else 0}")
-        lines.append(f"syschecker_container_problem{{{base}}} {1 if c['problem'] else 0}")
-        lines.append(f"syschecker_container_update_available{{{base}}} "
-                     f"{1 if c['update_available'] or c['recreate_needed'] else 0}")
-    return "\n".join(lines) + "\n"
+def metrics(request: Request, hosts: int = 1, db: Database = Depends(get_db), settings=Depends(get_settings)):
+    """Prometheus-Metriken (Text-Format): Summen über alle Hosts, Proxmox, Jobs, Meldungen, Backups und – ohne
+    ?hosts=0 – Reihen je Host und Container. Liste der Metriken: docs/monitoring.md."""
+    from . import metrics as metrics_mod
+    return PlainTextResponse(metrics_mod.collect(db, settings, per_host=bool(hosts)),
+                             media_type=metrics_mod.CONTENT_TYPE)

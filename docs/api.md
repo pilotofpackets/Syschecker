@@ -182,7 +182,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | GET | `/api/v1/files/patterns` | viewer | Muster der überwachten Dateien (custom = eigene Liste statt Standard). |
 | PUT | `/api/v1/files/patterns` | admin | Eigene Musterliste speichern (gilt ab dem nächsten Bericht der Agents). |
 | GET | `/api/v1/kernels` | viewer | Kernel-Stände (Hosts je Kernel), ausstehende Kernel-Updates, Hosts mit ausstehendem Neustart. |
-| GET | `/api/v1/metrics` | viewer | Metrics |
+| GET | `/api/v1/metrics` | viewer | Prometheus-Metriken (Text-Format): Summen über alle Hosts, Proxmox, Jobs, Meldungen, Backups und – ohne ?hosts=0 – Reihen je Host und Container. Liste der Metriken: docs/monitoring.md. |
 | GET | `/api/v1/network` | viewer | IP-Adressen nach Subnetz (mit Doppelbelegungen), DNS-Server, Gateways, offene Ports, Firewalls. |
 | GET | `/api/v1/packages` | viewer | Search Packages |
 | GET | `/api/v1/packages/{name}` | viewer | Package Detail |
@@ -325,8 +325,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | GET | `/api/v1/settings/clients` | viewer | Api Client Settings |
 | PUT | `/api/v1/settings/clients` | admin | networks (Client-Netze, je Zeile/Komma ein CIDR), orphan_days (verwaist nach, Tage), job_days (Jobs verfallen nach, Tage), reboot_warn (Neustart-Vorwarnung, Minuten), auto_agent_update, ad_auto_approve. |
 | GET | `/api/v1/settings/discovery` | admin | Einstellungen der Quellen, Geheimnisse nur als …_set. |
-| PUT | `/api/v1/settings/discovery` | admin | Teiländerung, z. B. {"ad": {"enabled": true, "urls": "ldaps://dc1.firma.lan", "bind_dn": "…", "bind_password": "…", "base_dn": "DC=firma,DC=lan"}, "kea": {"enabled": true, "url": "http://dhcp1:8000"}, "opnsense": {"enabl |
-| POST | `/api/v1/settings/discovery/test/{source}` | admin | Verbindung einer Quelle testen (ad, kea, opnsense): liest, übernimmt aber nichts. |
+| PUT | `/api/v1/settings/discovery` | admin | Teiländerung, z. B. {"ad": {"enabled": true, "urls": "ldaps://dc1.firma.lan", "bind_dn": "…", "bind_password": "…", "base_dn": "DC=firma,DC=lan"}, "kea": [{"name": "dhcp-berlin", "url": "http://dhcp1.berlin:8000"}, {"nam |
+| POST | `/api/v1/settings/discovery/test/{source}` | admin | Verbindung einer Quelle testen (ad, kea:<name>, opnsense:<name>; kea/opnsense allein bei genau einer Instanz): liest, übernimmt aber nichts. |
 | GET | `/api/v1/settings/eol` | admin | Eol Get |
 | PUT | `/api/v1/settings/eol` | admin | overrides: {"ubuntu 20.04": "2030-04-30"} (oder Text wie im Formular), sync_enabled: bool. |
 | POST | `/api/v1/settings/eol/sync` | admin | Supportende-Daten jetzt von endoflife.date holen. |

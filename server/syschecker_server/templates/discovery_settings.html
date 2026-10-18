@@ -4,10 +4,10 @@
 <h1>Erkennung (AD, DHCP)</h1>
 <div class="flash" style="margin-bottom:12px"><strong>Alle Quellen lassen sich gleichzeitig nutzen</strong> – z. B. AD + Windows-DHCP auf den Domänencontrollern + OPNsense + Kea.
   Jede Quelle hat ihr eigenes Häkchen. Geräte werden über die MAC-Adresse (DHCP) bzw. den Rechnernamen (AD) zu einem Eintrag zusammengeführt; welche Quellen ein Gerät kennen, steht in der Spalte „Quelle“.
-  Windows-DHCP: beliebig viele DHCP-Server auswählbar; Kea und OPNsense: je eine Instanz.</div>
+  Von jeder DHCP-Quelle gehen <strong>beliebig viele</strong>: mehrere Windows-DHCP-Server, mehrere Kea-Server und mehrere OPNsense-Firewalls (z. B. je Standort) – jede Instanz mit eigenem Namen, eigenen Zugangsdaten und eigenem Häkchen.</div>
 <p class="muted">Quellen für <a href="/discovery">Gefundene Geräte</a>. syschecker liest nur – am AD, DHCP-Server und an den Geräten wird nichts geändert.
 Zugangsdaten werden nie wieder angezeigt; leer lassen = unverändert. Nach dem Speichern „testen“ prüft die Verbindung, ohne etwas zu übernehmen.</p>
-{% set cfg_ad = cfg.ad %}{% set kea = cfg.kea %}{% set opn = cfg.opnsense %}{% set wd = cfg.windows_dhcp %}
+{% set cfg_ad = cfg.ad %}{% set wd = cfg.windows_dhcp %}
 <form method="post" action="/settings/discovery">
 <div class="panel">
   <h2 style="margin-top:0">Allgemein</h2>
@@ -34,29 +34,38 @@ Zugangsdaten werden nie wieder angezeigt; leer lassen = unverändert. Nach dem S
     Gelesen werden Name, DNS-Name, Betriebssystem, OU, letzte Anmeldung und ob das Konto aktiviert ist. Steht ein Rechner aktiviert im AD und meldet sich über das GPO-Skript aus einem Client-Netz, wird er automatisch freigegeben.</p>
 </div>
 
-<div class="cols">
+{% macro instance_rows(src, label, items, fields) %}
+  <input type="hidden" name="{{ src }}_rows" value="{{ items|length + 1 }}">
+  {% for inst in items + [none] %}{% set i = loop.index0 %}{% set p = src ~ '-' ~ i ~ '-' %}
+  <fieldset style="border:1px solid var(--border, #ccc);border-radius:6px;margin:0 0 10px;padding:8px 12px">
+    <legend>{% if inst %}{{ label }} <strong>{{ inst.name }}</strong>{% else %}weitere {{ label }}-Instanz hinzufügen{% endif %}</legend>
+    {% if inst %}<input type="hidden" name="{{ p }}previous_name" value="{{ inst.name }}">{% endif %}
+    <p style="margin:4px 0"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="{{ p }}enabled" value="1" {{ 'checked' if (inst.enabled if inst else true) }}> abfragen</label>
+      {% if inst %}<label style="display:inline-flex;gap:6px;align-items:center;margin-left:16px"><input type="checkbox" name="{{ p }}delete" value="1"> entfernen</label>{% endif %}</p>
+    <div class="fields">
+      <label class="field">Name (z. B. Standort)<input name="{{ p }}name" value="{{ inst.name if inst else '' }}" placeholder="{{ 'dhcp-berlin' if src == 'kea' else 'fw-berlin' }} (leer = aus der Adresse)" pattern="[A-Za-z0-9-]{0,32}"></label>
+      {% for key, flabel, kind, ph in fields %}
+      {% if kind == 'secret' %}<label class="field">{{ flabel }} {% if inst and inst[key] %}<span class="badge ok">gesetzt</span>{% endif %}<input name="{{ p }}{{ key }}" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if inst and inst[key] else '' }}"></label>
+      {% else %}<label class="field">{{ flabel }}<input name="{{ p }}{{ key }}" value="{{ inst[key] if inst else '' }}" placeholder="{{ ph }}" autocomplete="off"></label>{% endif %}
+      {% endfor %}
+    </div>
+    {% for key, flabel, kind, ph in fields if kind == 'secret' and inst and inst[key] %}<p style="margin:4px 0;font-size:12px"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="{{ p }}{{ key }}_clear" value="1"> {{ flabel }} löschen</label></p>{% endfor %}
+  </fieldset>
+  {% endfor %}
+{% endmacro %}
 <div class="panel">
   <h2 style="margin-top:0">Kea DHCP</h2>
-  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="kea_enabled" value="1" {{ 'checked' if kea.enabled }}> Kea abfragen</label></p>
-  <div class="fields">
-    <label class="field">Control Agent<input name="kea_url" value="{{ kea.url }}" placeholder="https://dhcp1.firma.lan:8000"></label>
-    <label class="field">Benutzer (Basic-Auth, optional)<input name="kea_username" value="{{ kea.username }}" autocomplete="off"></label>
-    <label class="field">Passwort {% if kea.password %}<span class="badge ok">gesetzt</span>{% endif %}<input name="kea_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if kea.password else '' }}"></label>
-    <label class="field">Zertifikat-Fingerprint (SHA-256, optional)<input name="kea_fingerprint" value="{{ kea.fingerprint }}" placeholder="bei selbst signiertem Zertifikat"></label>
-  </div>
-  <p class="muted" style="font-size:12px">Der DHCPv4-Server braucht den Hook <code>libdhcp_lease_cmds.so</code>; gelesen wird mit <code>lease4-get-all</code>.</p>
+  <p class="muted" style="font-size:12px">Je Kea-Server (bzw. Standort) eine Instanz. Der DHCPv4-Server braucht den Hook <code>libdhcp_lease_cmds.so</code>; gelesen wird mit <code>lease4-get-all</code>. In der Spalte „Quelle“ steht <code>kea:&lt;Name&gt;</code>.</p>
+  {{ instance_rows('kea', 'Kea', cfg.kea, [('url', 'Control Agent', 'text', 'https://dhcp1.firma.lan:8000'),
+      ('username', 'Benutzer (Basic-Auth, optional)', 'text', ''), ('password', 'Passwort', 'secret', ''),
+      ('fingerprint', 'Zertifikat-Fingerprint (SHA-256, optional)', 'text', 'bei selbst signiertem Zertifikat')]) }}
 </div>
 <div class="panel">
   <h2 style="margin-top:0">OPNsense</h2>
-  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="opnsense_enabled" value="1" {{ 'checked' if opn.enabled }}> OPNsense abfragen</label></p>
-  <div class="fields">
-    <label class="field">Adresse<input name="opnsense_url" value="{{ opn.url }}" placeholder="https://fw.firma.lan"></label>
-    <label class="field">API-Key<input name="opnsense_api_key" value="{{ opn.api_key }}" autocomplete="off"></label>
-    <label class="field">API-Secret {% if opn.api_secret %}<span class="badge ok">gesetzt</span>{% endif %}<input name="opnsense_api_secret" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if opn.api_secret else '' }}"></label>
-    <label class="field">Zertifikat-Fingerprint (SHA-256, optional)<input name="opnsense_fingerprint" value="{{ opn.fingerprint }}" placeholder="bei selbst signiertem Zertifikat"></label>
-  </div>
-  <p class="muted" style="font-size:12px">Eigener API-Benutzer unter <em>System → Zugang → Benutzer</em> nur mit dem Recht „Status: DHCP leases“ bzw. „Services: Kea DHCP“ / „Dnsmasq“; dort einen API-Schlüssel erzeugen. Leases aus Kea, Dnsmasq oder ISC-DHCP werden automatisch erkannt.</p>
-</div>
+  <p class="muted" style="font-size:12px">Je Firewall (bzw. Standort) eine Instanz. Eigener API-Benutzer unter <em>System → Zugang → Benutzer</em> nur mit dem Recht „Status: DHCP leases“ bzw. „Services: Kea DHCP“ / „Dnsmasq“; dort einen API-Schlüssel erzeugen. Leases aus Kea, Dnsmasq oder ISC-DHCP werden automatisch erkannt. In der Spalte „Quelle“ steht <code>opnsense:&lt;Name&gt;</code>.</p>
+  {{ instance_rows('opnsense', 'OPNsense', cfg.opnsense, [('url', 'Adresse', 'text', 'https://fw.firma.lan'),
+      ('api_key', 'API-Key', 'text', ''), ('api_secret', 'API-Secret', 'secret', ''),
+      ('fingerprint', 'Zertifikat-Fingerprint (SHA-256, optional)', 'text', 'bei selbst signiertem Zertifikat')]) }}
 </div>
 
 <div class="panel">
@@ -69,7 +78,8 @@ Zugangsdaten werden nie wieder angezeigt; leer lassen = unverändert. Nach dem S
 </form>
 
 <div class="form-row" style="margin-top:12px">
-  {% for s, label in [('ad', 'AD'), ('kea', 'Kea'), ('opnsense', 'OPNsense')] %}<form method="post" action="/settings/discovery/test/{{ s }}"><button class="secondary" type="submit">{{ label }} testen</button></form>{% endfor %}
+  <form method="post" action="/settings/discovery/test/ad"><button class="secondary" type="submit">AD testen</button></form>
+  {% for src, label in [('kea', 'Kea'), ('opnsense', 'OPNsense')] %}{% for inst in cfg[src] %}<form method="post" action="/settings/discovery/test/{{ src }}:{{ inst.name }}"><button class="secondary" type="submit">{{ label }} {{ inst.name }} testen</button></form>{% endfor %}{% endfor %}
 </div>
 {% if sources %}
 <div class="panel" style="margin-top:12px">

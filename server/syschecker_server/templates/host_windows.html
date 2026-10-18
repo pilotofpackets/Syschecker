@@ -129,12 +129,35 @@
       <dt>Suchdomänen</dt><dd class="mono">{{ ((net.dns or {}).search or [])|join(', ') or '–' }}</dd>
     </dl>
   </div>
+  {% set fw = net.firewall or {} %}{% set PN = {'Domain': 'Domäne', 'Private': 'Privat', 'Public': 'Öffentlich'} %}
   <div class="panel">
-    <h2 style="margin-top:0">Lauschende Ports</h2>
-    <p class="muted" style="font-size:12px">TCP im Zustand „Listen“ und UDP-Endpunkte. Ob ein Port von außen erreichbar ist, entscheiden die Regeln der Windows-Firewall (werden nicht ausgewertet).</p>
-    <table><tr><th>Port</th><th>Protokoll</th><th>Adresse</th><th>Prozess</th></tr>
-      {% for p in ports or [] %}<tr style="{{ 'opacity:.6' if p.loopback }}"><td class="mono">{{ p.port }}</td><td>{{ p.proto }}</td><td class="mono">{{ p.address }}{% if p.loopback %} <span class="muted">nur lokal</span>{% endif %}</td><td class="mono" style="font-size:12px">{{ p.process }}</td></tr>
-      {% else %}<tr><td colspan="4" class="muted">Keine Ports gemeldet (Agent ab 0.10.0-win).</td></tr>{% endfor %}</table>
+    <h2 style="margin-top:0">Windows-Firewall</h2>
+    <dl class="facts">
+      <dt>Verbundene Netze</dt><dd>{% for p in fw.active_profiles or [] %}<span class="badge">{{ PN.get(p, p) }}</span> {% else %}<span class="muted">unbekannt</span>{% endfor %}</dd>
+      <dt>Profile</dt><dd>{% for p, on in (fw.profiles or {}).items() %}<span class="badge {{ 'ok' if on else 'crit' }}">{{ PN.get(p, p) }}: {{ 'an' if on else 'aus' }}{% if (fw.profile_default_in or {}).get(p) == 'allow' %}, eingehend zulassen{% endif %}{% if (fw.profile_allow_rules or {}).get(p) == false %}, alles blockiert{% endif %}</span> {% else %}–{% endfor %}</dd>
+    </dl>
+    {% if fw.rules is not defined or fw.rules is none %}<p class="muted" style="font-size:12px">Regeln meldet der Windows-Agent ab 0.12.0-win – dann steht bei jedem Port, welche Regel ihn freigibt oder sperrt.</p>
+    {% else %}
+    <details style="margin-top:8px"><summary>{{ fw.rules|length }} eingeschaltete Eingangsregeln (lokal + GPO)</summary>
+    <table style="margin-top:8px">
+      <tr><th>Aktion</th><th>Regel</th><th>Protokoll / Port</th><th>Von</th><th>Profile</th><th>Programm / Dienst</th></tr>
+      {% for r in fw.rules|sort(attribute='name') %}
+      <tr><td><span class="badge {{ 'ok' if r.action == 'allow' else 'crit' }}">{{ 'zulassen' if r.action == 'allow' else 'blockieren' }}</span></td>
+        <td>{{ r.name }}{% if r.group %} <span class="muted" style="font-size:11px">{{ r.group }}</span>{% endif %}</td>
+        <td class="mono">{{ r.proto }} {{ r.local_ports }}</td><td class="mono" style="font-size:12px">{{ r.remote }}</td><td style="font-size:12px">{{ r.profiles }}</td>
+        <td class="mono" style="font-size:12px">{{ r.service if r.service and r.service != 'Any' else '' }} {{ r.program if r.program and r.program != 'Any' else '' }}</td></tr>
+      {% else %}<tr><td colspan="6" class="muted">Keine eingeschalteten Eingangsregeln.</td></tr>{% endfor %}
+    </table></details>
+    {% endif %}
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Lauschende Ports und Erreichbarkeit</h2>
+    <p class="muted" style="font-size:12px">TCP im Zustand „Listen“ und UDP-Endpunkte. „Von außen“ wertet die Eingangsregeln für die Profile der verbundenen Netze aus (Blockieren vor Zulassen, sonst Standardaktion des Profils; Programm- und Dienstregeln über Prozesspfad und Dienst).</p>
+    <table><tr><th>Port</th><th>Protokoll</th><th>Adresse</th><th>Prozess</th><th>Von außen</th></tr>
+      {% for p in ports or [] %}<tr style="{{ 'opacity:.6' if p.loopback }}"><td class="mono">{{ p.port }}</td><td>{{ p.proto }}</td><td class="mono">{{ p.address }}</td><td class="mono" style="font-size:12px">{{ p.process }}</td>
+        <td>{% if p.exposure %}<span class="badge {{ 'ok' if p.exposure in ('blockiert', 'nur lokal') else 'warn' if p.exposure in ('eingeschränkt', 'Firewall-Regeln') else 'crit' }}">{{ p.exposure }}</span>
+          <span class="muted" style="font-size:12px">{{ p.exposure_detail }}</span>{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5" class="muted">Keine Ports gemeldet (Agent ab 0.10.0-win).</td></tr>{% endfor %}</table>
   </div>
 
 {% elif tab == 'services' %}
