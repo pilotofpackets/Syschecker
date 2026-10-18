@@ -41,15 +41,15 @@ def reports(request: Request, user: str = Depends(require_web_user), db: Databas
 
 
 @router.get("/reports/patch")
-def patch_report(request: Request, month: str = "", group: str = "", format: str = "html",
+def patch_report(request: Request, month: str = "", group: str = "", format: str = "html", role: str = "",
                  user: str = Depends(require_web_user), db: Database = Depends(get_db)):
     tz = scheduling.timezone(db)
     month = month or export.previous_month(time.time(), tz)
     try:
-        rep = export.patch_report(db, month, tz, group=group or None)
+        rep = export.patch_report(db, month, tz, group=group or None, role=role)
     except ValueError as e:
         return redirect("/reports", err=str(e))
-    name = f"patch-bericht-{month}" + (f"-{group}" if group else "")
+    name = f"patch-bericht-{month}" + (f"-{group}" if group else "") + (f"-{role}" if role else "")
     name = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
     if format == "pdf":
         db.audit(user, "export.patch_report", f"{month} {group} PDF".strip())

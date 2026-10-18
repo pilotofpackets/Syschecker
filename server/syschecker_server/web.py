@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, installers, mfa, notify, pvemon, signing
-from .api import DIAG_TOPICS, PROFILE_NAME_RE, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
+from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
 from .permissions import allowed_hosts, require_host
@@ -70,6 +70,7 @@ def _duration(seconds: int | None) -> str:
 
 templates.env.filters.update(ago=_ago, dt=_dt, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""))
 templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, diag_topics_for=diag_topics_for,
+                             ROLE_FILTERS=ROLE_FILTERS,
                              version=__version__)
 
 
@@ -392,15 +393,17 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
 @router.post("/bulk")
 def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), profile: str = Form(""),
              packages: str = Form(""), pkg_pick: list[str] = Form([]), security_only: str = Form(""),
-             immediate: str = Form(""), user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+             immediate: str = Form(""), role: str = Form(""), back: str = Form("/"),
+             user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    back = back if back in ("/", "/clients") else "/"
     if type == "install":                 # installiert wird nur, was im Katalog ausgewählt wurde
         packages = " ".join(pkg_pick)
     try:
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only)}, db)
-        hosts = select_hosts(db, target, profile or None, signing.releases(request.app.state.settings))
+        hosts = select_hosts(db, target, profile or None, signing.releases(request.app.state.settings), role)
         hosts = allowed_hosts(db, user, hosts)
     except ValueError as e:
-        return redirect("/", err=str(e))
+        return redirect(back, err=str(e))
     from .api import job_fits_host
     from .scheduling import update_lock_reason
     locked = [h for h in hosts if update_lock_reason(h, type)]

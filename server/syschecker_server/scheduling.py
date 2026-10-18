@@ -236,7 +236,7 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
         params = raw if jtype in SERVER_ACTIONS else validate_job(jtype, raw)
         release = signing.releases(settings) if sched["target"] == "agent_outdated" else None
         hosts = select_hosts(db, sched["target"], (sched.get("group_name") if sched["target"] == "group"
-                                                   else sched["profile"]) or None, release)
+                                                   else sched["profile"]) or None, release, sched.get("role") or "")
     except ValueError as e:
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), f"Fehler: {e}",
                                                                                       sched["id"]))
@@ -309,6 +309,9 @@ def clean_schedule(form: dict, db: Database | None = None) -> dict:
     target = form.get("target") or ""
     if target not in TARGETS:
         raise ValueError("Unbekannte Hostauswahl")
+    role = form.get("role") or ""
+    if role not in ("", "server", "client"):
+        raise ValueError("Rolle: server, client oder leer")
     if target == "profile" and not form.get("profile"):
         raise ValueError("Profil wählen")
     from . import groups as groups_mod
@@ -337,7 +340,7 @@ def clean_schedule(form: dict, db: Database | None = None) -> dict:
     if waves:
         from .verify import from_form
         checks = from_form(form)
-    return {"name": name, "job_type": jtype, "params_json": json.dumps(params), "target": target,
+    return {"name": name, "job_type": jtype, "params_json": json.dumps(params), "target": target, "role": role,
             "profile": form.get("profile") or "" if target == "profile" else "", "days": days,
             "time": f"{h:02d}:{m:02d}", "group_name": form.get("group_name") or "" if target == "group" else "",
             "waves_json": json.dumps(waves) if waves else "", "checks_json": json.dumps(checks) if checks else ""}
@@ -379,16 +382,16 @@ def check_schedule_scope(db: Database, username: str, s: dict) -> None:
 def save_schedule(db: Database, s: dict, username: str, sid: int | None = None) -> int:
     """Geprüften Zeitplan (aus clean_schedule) anlegen oder ändern; liefert die ID."""
     cols = ("name", "job_type", "params_json", "target", "profile", "days", "time", "group_name", "waves_json",
-            "checks_json")
+            "checks_json", "role")
     if sid:
         db.execute(f"UPDATE schedules SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
                    tuple(s[c] for c in cols) + (sid,))
         return sid
     from .db import now
     cur = db.execute("INSERT INTO schedules(name, job_type, params_json, target, profile, days, time, created_by, "
-                     "created_at, group_name, waves_json, checks_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     "created_at, group_name, waves_json, checks_json, role) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (s["name"], s["job_type"], s["params_json"], s["target"], s["profile"], s["days"], s["time"],
-                      username, now(), s["group_name"], s["waves_json"], s["checks_json"]))
+                      username, now(), s["group_name"], s["waves_json"], s["checks_json"], s.get("role") or ""))
     return int(cur.lastrowid)
 
 

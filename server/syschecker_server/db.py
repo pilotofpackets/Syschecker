@@ -914,6 +914,7 @@ class Database:
         ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
         ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
         ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity
+        ("schedules", "role", "TEXT NOT NULL DEFAULT ''"),               # nur server / client / leer = beide
         ("hosts", "role", "TEXT NOT NULL DEFAULT 'server'"),           # server | client (clients.py)
         ("hosts", "role_manual", "INTEGER NOT NULL DEFAULT 0"),          # 1 = Rolle von Hand gesetzt
         ("hosts", "enrolled_as", "TEXT NOT NULL DEFAULT ''"),            # client = über Client-Token registriert

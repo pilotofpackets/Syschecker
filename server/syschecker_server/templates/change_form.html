@@ -42,6 +42,7 @@
     {% set target = form.get('target', 'hosts') %}
     <div class="fields">
       <label class="field">Auswahl<select name="target">{% for k, v in TARGETS.items() %}<option value="{{ k }}" {{ 'selected' if k == target }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Rolle<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == (form.get('role') if form else '') or '' }}>{{ v }}</option>{% endfor %}</select></label>
       <label class="field">Hosts (bei „ausgewählte Hosts“; Strg/Cmd für mehrere)<select name="host_ids" multiple size="{{ [[hosts|length, 3]|max, 10]|min }}">
         {% for h in hosts %}<option value="{{ h.id }}" {{ 'selected' if h.id in selected }}>{{ h.hostname }}{% if h.profile %} ({{ h.profile }}){% endif %}</option>{% endfor %}</select></label>
       <label class="field">Gruppe (bei „Hosts einer Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option {{ 'selected' if g.name == form.get('group_name') }}>{{ g.name }}</option>{% endfor %}</select></label>

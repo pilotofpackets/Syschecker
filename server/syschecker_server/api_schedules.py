@@ -49,6 +49,7 @@ class JobFields(BaseModel):
     """Gemeinsame Felder für Zeitpläne und Rollouts (wie im Formular)."""
     job_type: str
     target: str = "all"         # all | security | updates | reboot | profile | agent_outdated | group
+    role: str = ""              # zusätzlich nur server oder client (leer = beide)
     profile: str = ""
     group_name: str = ""
     packages: str | list[str] = ""
@@ -64,7 +65,7 @@ class JobFields(BaseModel):
     def form(self) -> dict:
         waves = self.waves if isinstance(self.waves, str) else \
             rollouts.format_waves([w.model_dump() for w in self.waves])
-        return {"job_type": self.job_type, "target": self.target, "profile": self.profile,
+        return {"job_type": self.job_type, "target": self.target, "role": self.role, "profile": self.profile,
                 "group_name": self.group_name,
                 "packages": " ".join(self.packages) if isinstance(self.packages, list) else self.packages,
                 "security_only": self.security_only,
@@ -146,7 +147,8 @@ def os_autoupdate_set(req: AutoupdateRequest, user: str = Depends(api_role("oper
 def _schedule_out(db: Database, s: dict) -> dict:
     nxt = scheduling.next_run(s, db)
     return {"id": s["id"], "name": s["name"], "enabled": bool(s["enabled"]), "job_type": s["job_type"],
-            "params": json.loads(s["params_json"] or "{}"), "target": s["target"], "profile": s["profile"],
+            "params": json.loads(s["params_json"] or "{}"), "target": s["target"], "role": s.get("role") or "",
+            "profile": s["profile"],
             "group_name": s.get("group_name") or "", "days": _days(s["days"]), "time": s["time"],
             "when": f"{scheduling.days_label(s['days'])} {s['time']}",
             "waves": json.loads(s.get("waves_json") or "[]"), "checks": json.loads(s.get("checks_json") or "null"),

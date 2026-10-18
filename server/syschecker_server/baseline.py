@@ -305,12 +305,16 @@ def checks_for(host: dict) -> dict:
 def _update_plan(db: Database, host: dict) -> bool:
     """Gibt es einen aktiven Zeitplan „Updates installieren“, der diesen Host erfasst?"""
     from .api import select_hosts
-    for s in db.query("SELECT target, profile, group_name FROM schedules WHERE enabled = 1 AND job_type = 'upgrade'"):
+    for s in db.query("SELECT target, profile, group_name, role FROM schedules WHERE enabled = 1 "
+                      "AND job_type = 'upgrade'"):
+        if s["role"] and s["role"] != (host.get("role") or "server"):
+            continue
         if s["target"] in ("all", "updates", "security"):
             return True
         try:
             if any(h["id"] == host["id"] for h in select_hosts(db, s["target"], (s["group_name"] if s["target"] == "group"
-                                                                                  else s["profile"]) or None)):
+                                                                                  else s["profile"]) or None,
+                                                               role=s["role"] or "")):
                 return True
         except ValueError:
             continue

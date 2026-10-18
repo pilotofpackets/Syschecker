@@ -27,13 +27,26 @@ Die **Client-Netze** stehen unten auf der Seite *Clients* (Admins), z. B. `10.20
 | Ping | ja | nein (wechselnde Adressen per DHCP, Laptops unterwegs) |
 | lange nicht gemeldet | – | **verwaist** nach 30 Tagen (einstellbar): eine Meldung „Client hat sich lange nicht gemeldet“, wieder scharf, sobald er sich meldet |
 | Jobs | warten auf das Wartungsfenster | gehen raus, **sobald sich der Client meldet**; nach 14 Tagen ohne Abholung verfallen sie (Status „abgebrochen“, Grund im Job) |
-| Neustart | wie geplant | mindestens **10 Minuten Vorwarnung** (einstellbar). Windows zeigt die Meldung als Hinweisfenster, Linux schickt sie an angemeldete Terminals |
+| Neustart | wie geplant | mindestens **10 Minuten Vorwarnung** (einstellbar). Windows zeigt die Meldung als Hinweisfenster, Linux als Desktop-Benachrichtigung und in Terminals |
 | Updates nach Plan | Zeitplan, ggf. mit Snapshot | derselbe Zeitplan – der Job wartet, bis der Client online ist |
 | Agent-Updates | per Knopf, Zeitplan oder Welle | **automatisch** (abschaltbar), sobald eine neue signierte Version da ist |
 
 Die Agents melden sich nach dem Aufwachen aus dem Ruhezustand und nach dem Verbinden mit dem Netz bzw. VPN sofort (Linux-Agent ab 0.10.0, Windows-Agent ab 0.11.0-win).
 
 **Unterwegs:** Der Agent braucht den syschecker-Server. Laptops außerhalb des Büros melden sich, sobald das VPN steht. Ohne VPN sammeln sie nichts an; beim nächsten Kontakt kommt der aktuelle Stand.
+
+## Server und Clients getrennt steuern
+
+Überall, wo Hosts ausgewählt werden, gibt es zusätzlich die Auswahl **Rolle: Server und Clients / nur Server / nur Clients**:
+
+- **Massenaktion** auf der Übersicht (Standard: nur Server) und auf der Seite *Clients* (immer nur Clients),
+- **Zeitpläne** (z. B. „Sicherheitsupdates, nur Clients, täglich 12:00“ und „…, nur Server, Sonntag 03:00 im Wartungsfenster“),
+- **Rollouts** und **Änderungen** (NTP/DNS/Benutzer),
+- per API: Feld `role` (`server`, `client`, leer = beide) bei `POST /api/v1/jobs/bulk`, `/schedules`, `/rollouts`, `/changes`.
+
+Der **Patch-Bericht** weist Server und Clients getrennt aus (Erfüllungsgrad je Rolle, im PDF je eine Tabelle, im CSV die Spalte „Rolle“) oder zeigt nur eine Rolle (`?role=server|client`, im Zeitplan „Patch-Bericht“ über die Rollenauswahl).
+
+**Neustart-Hinweis unter Linux:** Vor einem Neustart mit Vorwarnung bekommen grafisch angemeldete Benutzer (GNOME, KDE … über systemd-logind) eine Desktop-Benachrichtigung („Neustart in N Minuten – bitte Arbeit speichern“, braucht `notify-send`, Paket `libnotify-bin` bzw. `libnotify`); Terminals bekommen weiterhin die Meldung von `shutdown`.
 
 ## Clients aufnehmen
 

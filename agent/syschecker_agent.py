@@ -49,6 +49,31 @@ def log(msg: str) -> None:
     sys.stderr.flush()
 
 
+def desktop_notify(title, message):
+    """Grafisch angemeldete Benutzer (systemd-logind, X11/Wayland) per notify-send benachrichtigen – z. B. vor einem
+    Neustart. Liefert die Zahl der benachrichtigten Sitzungen (0, wenn loginctl/notify-send fehlen)."""
+    if not shutil.which("loginctl") or not shutil.which("notify-send") or not shutil.which("runuser"):
+        return 0
+    rc, out, _ = run(["loginctl", "list-sessions", "--no-legend"], timeout=10)
+    count = 0
+    for line in out.splitlines() if rc == 0 else []:
+        sid = line.split()[0] if line.split() else ""
+        if not re.match(r"^[A-Za-z0-9_-]+$", sid):
+            continue
+        rc, info, _ = run(["loginctl", "show-session", sid, "-p", "Type", "-p", "Name", "-p", "User",
+                           "-p", "Remote"], timeout=10)
+        props = dict(x.split("=", 1) for x in info.splitlines() if "=" in x)
+        if props.get("Type") not in ("x11", "wayland") or props.get("Remote") == "yes":
+            continue
+        user, uid = props.get("Name", ""), props.get("User", "")
+        if not re.match(r"^[a-z_][a-z0-9_.-]{0,31}$", user) or not uid.isdigit():
+            continue
+        rc, _, _ = run(["runuser", "-u", user, "--", "env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%s/bus" % uid,
+                        "notify-send", "-u", "critical", "-a", "syschecker", title, message], timeout=15)
+        count += rc == 0
+    return count
+
+
 def run(cmd, timeout=600, env=None, check=False):
     """Führt ein Kommando aus und liefert (returncode, stdout, stderr)."""
     full_env = dict(os.environ)
@@ -4476,6 +4501,11 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
         elif jtype == "reboot":
             delay = max(0, min(int(params.get("delay_minutes") or 1), 1440))
             rc, out, err = 0, "Reboot in %d Minute(n) geplant.\n" % delay, ""
+            if delay:
+                n = desktop_notify("Neustart in %d Minute(n)" % delay,
+                                   "Die IT startet diesen Rechner neu (syschecker). Bitte Arbeit speichern.")
+                if n:
+                    out += "Hinweis an %d grafische Sitzung(en) geschickt.\n" % n
             after = ("reboot", delay)
         elif jtype == "user_ensure":
             rc, out, err = ensure_user(params)

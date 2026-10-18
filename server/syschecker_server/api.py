@@ -257,9 +257,20 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
     return clean
 
 
-def select_hosts(db: Database, target: str, profile: str | None = None, release: dict | None = None) -> list[dict]:
+ROLE_FILTERS = {"": "Server und Clients", "server": "nur Server", "client": "nur Clients"}
+
+
+def select_hosts(db: Database, target: str, profile: str | None = None, release: dict | None = None,
+                 role: str = "") -> list[dict]:
     """Hostauswahl für Massen-Jobs: all | updates | security | reboot | profile | agent_outdated
-    (= Agent veraltet und per Knopfdruck aktualisierbar)."""
+    (= Agent veraltet und per Knopfdruck aktualisierbar). role: '' (alle), server oder client."""
+    if role not in ROLE_FILTERS:
+        raise ValueError("Rolle: server, client oder leer")
+    hosts = _select_hosts(db, target, profile, release)
+    return [h for h in hosts if (h.get("role") or "server") == role] if role else hosts
+
+
+def _select_hosts(db: Database, target: str, profile: str | None, release: dict | None) -> list[dict]:
     hosts = db.list_hosts()
     if target == "agent_outdated":
         def rel(h):
@@ -744,6 +755,7 @@ class BulkJobRequest(BaseModel):
     host_ids: list[str] | None = None
     target: str | None = None  # all | updates | security | reboot | profile
     profile: str | None = None
+    role: str = ""             # zusätzlich nur server oder client
     immediate: bool = False
 
 
@@ -755,7 +767,8 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
         if req.host_ids:
             hosts = [h for h in (db.get_host(i) for i in req.host_ids) if h]
         elif req.target:
-            hosts = select_hosts(db, req.target, req.profile, signing.releases(request.app.state.settings))
+            hosts = select_hosts(db, req.target, req.profile, signing.releases(request.app.state.settings),
+                                 req.role)
         else:
             raise ValueError("host_ids oder target angeben")
         hosts = allowed_hosts(db, user, hosts)

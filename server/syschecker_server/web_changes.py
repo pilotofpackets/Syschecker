@@ -78,7 +78,7 @@ async def change_create(request: Request, user: str = Depends(web_role("operator
             hosts = [h for h in db.list_hosts() if h["id"] in ids]
         else:
             hosts = select_hosts(db, target, (form.get("group_name") if target == "group" else form.get("profile"))
-                                 or None)
+                                 or None, role=str(form.get("role") or ""))
         hosts = allowed_hosts(db, user, hosts)
         if not hosts:
             raise ValueError("Keine Hosts ausgewählt")

@@ -126,6 +126,7 @@
         <label>Profil
           <select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select>
         </label>
+        <label>Rolle<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == 'server' }}>{{ v }}</option>{% endfor %}</select></label>
         <label>Aktion
           <select name="type">{% for k, v in JOB_TYPES.items() if k not in ('diagnose', 'time_set', 'user_ensure', 'user_edit', 'user_remove', 'network_apply', 'ssh_password', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove') %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ v }}</option>{% endfor %}</select>
         </label>

@@ -61,7 +61,7 @@ Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Joba
     {% for s in schedules %}
     <tr><td><strong>{{ s.name }}</strong>{% if not s.enabled %} <span class="badge">pausiert</span>{% endif %}</td>
       <td>{{ SERVER_ACTIONS.get(s.job_type) or JOB_TYPES.get(s.job_type, s.job_type) }}{% if '"security_only": true' in s.params_json %} (nur Sicherheit){% endif %}{% if s.job_type in ('upgrade', 'full_upgrade', 'install', 'remove', 'autoremove') and locked %} <span class="badge crit">gesperrt</span>{% endif %}</td>
-      <td>{{ targets.get(s.target, s.target) }}{% if s.profile %} {{ s.profile }}{% endif %}{% if s.group_name %} „{{ s.group_name }}“{% endif %}
+      <td>{{ targets.get(s.target, s.target) }}{% if s.profile %} {{ s.profile }}{% endif %}{% if s.group_name %} „{{ s.group_name }}“{% endif %}{% if s.role %} <span class="badge">{{ ROLE_FILTERS[s.role] }}</span>{% endif %}
         {% if s.waves %}<div class="muted" style="font-size:12px">in Wellen: {% for w in s.waves %}{{ w.group }} ({{ 'sofort' if loop.first else '+' ~ ('%g'|format(w.delay_hours)) ~ ' h' }}, {{ w.batch or 'alle' }} gleichzeitig){{ ' → ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
         {% if s.checks %}<div class="muted" style="font-size:12px">mit Funktionsprüfung nach jedem Host</div>{% endif %}
       <td>{{ s.when }}</td><td>{{ s.next }}</td>
@@ -78,6 +78,7 @@ Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Joba
       <label class="field">Name<input name="name" required placeholder="Sicherheitsupdates nachts"></label>
       <label class="field">Aktion<select name="job_type">{% for k, v in SERVER_ACTIONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}{% for k, v in JOB_TYPES.items() %}{% if k not in ('user_ensure', 'network_apply', 'container_start', 'container_stop', 'container_restart', 'compose_update', 'cron_set', 'autoupdate_set', 'verify', 'ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove') %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ v }}</option>{% endif %}{% endfor %}</select></label>
       <label class="field">Hosts<select name="target">{% for k, v in targets.items() %}<option value="{{ k }}" {{ 'selected' if k == 'security' }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Rolle<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == '' }}>{{ v }}</option>{% endfor %}</select></label>
       <label class="field">Profil (bei „mit Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
       <label class="field">Gruppe (bei „aus Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
       <label class="field">Uhrzeit<input name="time" type="time" value="03:00" required></label>

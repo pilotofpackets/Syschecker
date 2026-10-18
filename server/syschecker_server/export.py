@@ -275,12 +275,20 @@ def previous_month(at: float, tz) -> str:
     return f"{y}-{m:02d}"
 
 
+ROLE_LABEL = {"server": "Server", "client": "Clients"}
+
+
 def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, group: str | None = None,
-                 at: float | None = None) -> dict:
+                 at: float | None = None, role: str = "") -> dict:
+    """role: '' (Server und Clients, im Bericht getrennt ausgewiesen), server oder client."""
     from . import health
+    if role not in ("", "server", "client"):
+        raise ValueError("Rolle: server, client oder leer")
     at = at or time.time()
     start, end, label = month_bounds(month, tz)
     hosts = hosts if hosts is not None else _hosts(db, group)
+    if role:
+        hosts = [h for h in hosts if (h.get("role") or "server") == role]
     patch_days = health.config(db).get("patch_days") or 7
     ids = [h["id"] for h in hosts]
     marks = ",".join("?" * len(ids)) or "''"
@@ -299,7 +307,7 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
         f"WHERE host_id IN ({marks}) AND type IN ({jt}) AND finished_at >= ? AND finished_at < ? GROUP BY host_id",
         (*ids, *UPDATE_JOB_TYPES, start, end))}
     rows = []
-    for h in sorted(hosts, key=lambda x: x["hostname"].lower()):
+    for h in sorted(hosts, key=lambda x: ((x.get("role") or "server") != "server", x["hostname"].lower())):
         age = int((at - oldest[h["id"]]) // 86400) if oldest.get(h["id"]) else None
         if not h.get("last_report"):
             status = "kein Bericht"
@@ -314,6 +322,7 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
         j = jobs.get(h["id"]) or {}
         rows.append({
             "host_id": h["id"], "hostname": h["hostname"], "os": h["os_pretty"] or "", "status": status,
+            "role": h.get("role") or "server",
             "applied": (applied.get(h["id"]) or {}).get("n") or 0, "last_patch": last_patch.get(h["id"]),
             "updates": h["update_count"], "security": h["security_count"], "oldest_days": age,
             "reboot": bool(h["reboot_required"]), "vulns": h.get("vuln_count") or 0,
@@ -321,10 +330,19 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
             "eol": found[0] if found else "", "eol_left": eol_left, "locked": bool(h.get("update_lock")),
             "baseline": h.get("baseline_score"),
         })
+    summary = _patch_summary(rows)
+    by_role = {r: _patch_summary([x for x in rows if x["role"] == r]) for r in ROLE_LABEL
+               if any(x["role"] == r for x in rows)}
+    return {"month": month, "label": label, "group": group or "", "role": role, "rows": rows, "summary": summary,
+            "by_role": by_role if len(by_role) > 1 else {}, "patch_days": patch_days,
+            "created": datetime.fromtimestamp(at, tz).strftime("%d.%m.%Y %H:%M"), "partial": end > at}
+
+
+def _patch_summary(rows: list[dict]) -> dict:
     n = len(rows)
     current = sum(1 for r in rows if r["status"] == "aktuell")
     overdue = sum(1 for r in rows if r["status"] == "überfällig")
-    summary = {
+    return {
         "hosts": n, "current": current, "overdue": overdue,
         "compliance": round(100 * (n - overdue) / n) if n else 100,
         "applied": sum(r["applied"] for r in rows), "patched_hosts": sum(1 for r in rows if r["applied"]),
@@ -337,17 +355,19 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
                               max(1, sum(1 for r in rows if r["baseline"] is not None)))
         if any(r["baseline"] is not None for r in rows) else None,
     }
-    return {"month": month, "label": label, "group": group or "", "rows": rows, "summary": summary,
-            "patch_days": patch_days, "created": datetime.fromtimestamp(at, tz).strftime("%d.%m.%Y %H:%M"),
-            "partial": end > at}
+
+
+def patch_title(rep: dict) -> str:
+    return (f"Patch-Bericht {rep['label']}" + (f" – Gruppe {rep['group']}" if rep["group"] else "")
+            + (f" – nur {ROLE_LABEL[rep['role']]}" if rep.get("role") else ""))
 
 
 def patch_csv(rep: dict, tz=None) -> bytes:
-    header = ["Host", "Betriebssystem", "Status", f"Pakete aktualisiert ({rep['label']})", "Letzte Aktualisierung",
+    header = ["Host", "Rolle", "Betriebssystem", "Status", f"Pakete aktualisiert ({rep['label']})", "Letzte Aktualisierung",
               "Offene Updates", "davon Sicherheit", "Älteste Sicherheitslücke offen (Tage)", "Neustart nötig",
               "Bekannte Lücken", "Update-Jobs ok", "Update-Jobs fehlgeschlagen", "Support-Ende", "Updates gesperrt",
               "Grundschutz (Punkte)"]
-    return to_csv(header, [[r["hostname"], r["os"], r["status"], r["applied"], _dt(r["last_patch"], tz)[:10],
+    return to_csv(header, [[r["hostname"], ROLE_LABEL[r["role"]].rstrip("s"), r["os"], r["status"], r["applied"], _dt(r["last_patch"], tz)[:10],
                             r["updates"], r["security"], "" if r["oldest_days"] is None else r["oldest_days"],
                             "ja" if r["reboot"] else "nein", r["vulns"], r["jobs_ok"], r["jobs_failed"], r["eol"],
                             "ja" if r["locked"] else "nein", "" if r["baseline"] is None else r["baseline"]]
@@ -360,7 +380,7 @@ STATUS_COLOR = {"aktuell": "ok", "offen": "warn", "überfällig": "crit", "kein 
 def patch_pdf(rep: dict, tz=None) -> bytes:
     from .pdf import PDF
     s = rep["summary"]
-    title = f"Patch-Bericht {rep['label']}" + (f" – Gruppe {rep['group']}" if rep["group"] else "")
+    title = patch_title(rep)
     doc = PDF(title=title, landscape=True, footer=f"syschecker · {title} · erstellt {rep['created']}")
     doc.heading(title, 18)
     doc.paragraph(f"Erstellt am {rep['created']}. Aktualisierungen und Jobs beziehen sich auf {rep['label']}"
@@ -385,11 +405,23 @@ def patch_pdf(rep: dict, tz=None) -> bytes:
          "muted" if s["baseline_avg"] is None else "ok" if s["baseline_avg"] >= 90 else "warn"
          if s["baseline_avg"] >= 70 else "crit"),
     ])
-    doc.heading("Hosts", 12)
+    if rep.get("by_role"):
+        doc.paragraph("Getrennt nach Rolle: " + " · ".join(
+            f"{ROLE_LABEL[k]}: {v['hosts']} Hosts, {v['compliance']} % ohne überfällige Sicherheitsupdates, "
+            f"{v['overdue']} überfällig" for k, v in rep["by_role"].items()), 9)
     header = ["Host", "Betriebssystem", "Status", "aktualisiert", "zuletzt", "offen", "Sicherh.", "seit (T.)",
               "Neustart", "Lücken", "Jobs ok/Fehler", "Support-Ende", "Grundsch."]
+    sections = [(k, [r for r in rep["rows"] if r["role"] == k]) for k in ROLE_LABEL]
+    sections = [(k, rs) for k, rs in sections if rs] or [("server", [])]
+    for role_key, section in sections:
+        doc.heading(ROLE_LABEL[role_key] if len(sections) > 1 or rep.get("role") else "Hosts", 12)
+        _patch_table(doc, header, section, tz)
+    return doc.output()
+
+
+def _patch_table(doc, header: list, section: list[dict], tz) -> None:
     rows, colors = [], []
-    for r in rep["rows"]:
+    for r in section:
         eol_txt = ""
         if r["eol"]:
             eol_txt = datetime.strptime(r["eol"], "%Y-%m-%d").strftime("%m/%Y")
@@ -411,7 +443,6 @@ def patch_pdf(rep: dict, tz=None) -> bytes:
               align=["l", "l", "l", "r", "l", "r", "r", "r", "l", "r", "r", "l", "r"])
     if not rows:
         doc.paragraph("Keine Hosts in dieser Auswahl.")
-    return doc.output()
 
 
 # --------------------------------------------------------------------------
@@ -435,14 +466,18 @@ def send_monthly(db: Database, sched: dict, hosts: list[dict], notifier, at: flo
     if not channels or notifier is None:
         return "nicht versendet – E-Mail/Slack unter Verwaltung → Benachrichtigungen einrichten"
     group = sched.get("group_name") if sched.get("target") == "group" else ""
-    rep = patch_report(db, month, tz, hosts=hosts, group=group, at=at)
+    rep = patch_report(db, month, tz, hosts=hosts, group=group, at=at, role=sched.get("role") or "")
     s = rep["summary"]
-    title = f"[syschecker] Patch-Bericht {rep['label']}" + (f" ({group})" if group else "")
+    title = "[syschecker] " + patch_title(rep)
     text = (f"{s['hosts']} Hosts, {s['compliance']} % ohne überfällige Sicherheitsupdates, "
             f"{s['overdue']} überfällig, {s['applied']} Pakete auf {s['patched_hosts']} Hosts aktualisiert, "
             f"Update-Jobs {s['jobs_ok']} ok / {s['jobs_failed']} fehlgeschlagen, {s['reboot']} warten auf Neustart.")
+    if rep["by_role"]:
+        text += " Davon " + "; ".join(f"{ROLE_LABEL[k]}: {v['hosts']} Hosts, {v['compliance']} %"
+                                      for k, v in rep["by_role"].items()) + "."
     url = (cfg.get("public_url") or "").rstrip("/")
-    link = f"{url}/reports/patch?month={month}" + (f"&group={group}" if group else "") if url else ""
+    link = (f"{url}/reports/patch?month={month}" + (f"&group={group}" if group else "")
+            + (f"&role={sched['role']}" if sched.get("role") else "")) if url else ""
     errors = []
     for ch in channels:
         if ch in done:

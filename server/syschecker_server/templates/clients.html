@@ -38,6 +38,21 @@ Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts
   </table>
 </div>
 
+{% if can('operator') %}
+<div class="panel">
+  <h2 style="margin-top:0">Massenaktion für Clients</h2>
+  <form method="post" action="/bulk" class="form-row" data-confirm="Job für alle ausgewählten Clients anlegen? Er läuft, sobald sich der jeweilige Client meldet.">
+    <input type="hidden" name="role" value="client"><input type="hidden" name="back" value="/clients">
+    <label>Clients<select name="target"><option value="security">mit Sicherheitsupdates</option><option value="updates">mit Updates</option>
+      <option value="reboot">mit ausstehendem Neustart</option><option value="agent_outdated">mit veraltetem Agent</option><option value="all">alle</option></select></label>
+    <label>Aktion<select name="type">{% for k in ['upgrade', 'reboot', 'refresh', 'agent_update'] %}<option value="{{ k }}">{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1" checked> nur Sicherheitsupdates</label>
+    <button type="submit">Anlegen</button>
+  </form>
+  <p class="muted" style="font-size:12px;margin-bottom:0">Gilt nur für Clients (Server bleiben unberührt). Für Zeitpläne und Rollouts gibt es dort die Auswahl „Rolle: nur Clients“.</p>
+</div>
+{% endif %}
+
 {% if can('admin') %}
 <div class="panel">
   <h2 style="margin-top:0">Einstellungen</h2>

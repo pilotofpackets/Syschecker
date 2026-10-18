@@ -134,7 +134,7 @@ def create(db: Database, settings, who: str, form) -> tuple[int, dict]:
     target = form.get("target") or "all"
     release = signing.releases(settings) if target == "agent_outdated" else None
     hosts = select_hosts(db, target, (form.get("group_name") if target == "group" else form.get("profile"))
-                         or None, release)
+                         or None, release, str(form.get("role") or ""))
     hosts = allowed_hosts(db, who, hosts)
     waves = parse_waves(str(form.get("waves") or ""), {g["name"] for g in groups.list_groups(db)})
     if not waves:

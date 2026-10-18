@@ -24,6 +24,7 @@ Schlägt etwas fehl, hält der Rollout an. Rollouts entstehen per Zeitplan (Feld
       <label class="field">Name<input name="name" placeholder="Kernel-Updates Oktober"></label>
       <label class="field">Aktion<select name="job_type">{% for k in ROLLOUT_JOBS %}<option value="{{ k }}" {{ 'selected' if k == (new or 'upgrade') }}>{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
       <label class="field">Hosts<select name="target">{% for k, v in targets.items() %}<option value="{{ k }}" {{ 'selected' if k == ('agent_outdated' if new == 'agent_update' else 'all') }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Rolle<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == '' }}>{{ v }}</option>{% endfor %}</select></label>
       <label class="field">Profil (bei „mit Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
       <label class="field">Gruppe (bei „aus Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
       <label class="field">Pakete (Entfernen)<input name="packages"></label>

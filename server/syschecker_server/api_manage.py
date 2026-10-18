@@ -319,6 +319,7 @@ class ChangeRequest(BaseModel):
     host_ids: list[str] = []
     target: str | None = None          # statt host_ids: all | profile | group | outdated … (wie /jobs/bulk)
     profile: str | None = None         # Profil- bzw. Gruppenname zu target
+    role: str = ""                     # zusätzlich nur server oder client
     time: dict[str, Any] | None = None  # {"ntp_servers": "0.de.pool.ntp.org", "timezone": "Europe/Berlin"}
     dns: dict[str, Any] | None = None   # {"dns": "10.0.0.53", "search": "firma.lan"}
     users: list[dict[str, Any]] | None = None   # wie user_edit/user_remove: {"name", "action": edit|lock|delete, …}
@@ -331,7 +332,7 @@ def change_create(req: ChangeRequest, user: str = Depends(api_role("operator")),
         if req.host_ids:
             hosts = [h for h in (db.get_host(i) for i in req.host_ids) if h]
         elif req.target:
-            hosts = select_hosts(db, req.target, req.profile)
+            hosts = select_hosts(db, req.target, req.profile, role=req.role)
         else:
             raise ValueError("host_ids oder target angeben")
         hosts = allowed_hosts(db, user, hosts)

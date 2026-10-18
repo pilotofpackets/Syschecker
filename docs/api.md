@@ -368,7 +368,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | GET | `/api/v1/audit` | admin | Audit-Log (neueste zuerst), optional gefiltert nach Aktion (Präfix, z. B. `job.`) oder Benutzer. |
 | GET | `/api/v1/exports` | viewer | Verfügbare Exporte (Kennung -> Beschreibung). |
 | GET | `/api/v1/exports/{kind}` | viewer | Export als JSON (Spalten + Zeilen) oder CSV (`format=csv`), optional nur eine Hostgruppe (`group`), ein Host (`host_id`) oder Zeilen mit einem Suchtext (`q`). |
-| GET | `/api/v1/reports/patch` | viewer | Patch-Bericht eines Monats (`YYYY-MM`, Standard: Vormonat) als JSON, CSV oder PDF. |
+| GET | `/api/v1/reports/patch` | viewer | Patch-Bericht eines Monats (`YYYY-MM`, Standard: Vormonat) als JSON, CSV oder PDF; `role` = server oder client (leer = beide, getrennt ausgewiesen in `by_role`). |
 
 ## Weitere
 

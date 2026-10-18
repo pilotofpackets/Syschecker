@@ -46,16 +46,18 @@ def export_data(kind: str, group: str = "", host_id: str = "", q: str = "", form
 
 
 @router.get("/reports/patch")
-def patch_report(month: str = "", group: str = "", format: str = "json", user: str = Depends(api_role("viewer")),
-                 db: Database = Depends(get_db)):
-    """Patch-Bericht eines Monats (`YYYY-MM`, Standard: Vormonat) als JSON, CSV oder PDF."""
+def patch_report(month: str = "", group: str = "", format: str = "json", role: str = "",
+                 user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Patch-Bericht eines Monats (`YYYY-MM`, Standard: Vormonat) als JSON, CSV oder PDF; `role` = server oder
+    client (leer = beide, getrennt ausgewiesen in `by_role`)."""
     tz = scheduling.timezone(db)
     month = month or export.previous_month(time.time(), tz)
     try:
-        rep = export.patch_report(db, month, tz, group=group or None)
+        rep = export.patch_report(db, month, tz, group=group or None, role=role)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    name = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"patch-bericht-{month}" + (f"-{group}" if group else ""))
+    name = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"patch-bericht-{month}" + (f"-{group}" if group else "")
+                   + (f"-{role}" if role else ""))
     if format == "pdf":
         db.audit(user, "export.patch_report", f"{month} {group} PDF (API)".strip())
         return _download(export.patch_pdf(rep, tz), f"{name}.pdf", "application/pdf")

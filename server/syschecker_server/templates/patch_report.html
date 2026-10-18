@@ -3,10 +3,11 @@
 {% block content %}
 {% set s = rep.summary %}
 <div class="toolbar">
-  <h1 style="margin:0">Patch-Bericht {{ rep.label }}{% if rep.group %} <span class="muted">· {{ rep.group }}</span>{% endif %}</h1>
-  <div style="display:flex;gap:8px">
-    <a class="btn" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&format=pdf">PDF</a>
-    <a class="btn secondary" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&format=csv">CSV</a>
+  <h1 style="margin:0">Patch-Bericht {{ rep.label }}{% if rep.group %} <span class="muted">· {{ rep.group }}</span>{% endif %}{% if rep.role %} <span class="muted">· nur {{ 'Server' if rep.role == 'server' else 'Clients' }}</span>{% endif %}</h1>
+  <div style="display:flex;gap:8px;align-items:center">
+    {% for k, v in ROLE_FILTERS.items() %}<a class="btn small {{ '' if rep.role == k else 'secondary' }}" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ k }}">{{ v }}</a>{% endfor %}
+    <a class="btn" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ rep.role }}&format=pdf">PDF</a>
+    <a class="btn secondary" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ rep.role }}&format=csv">CSV</a>
   </div>
 </div>
 <p class="muted">Aktualisierungen und Jobs: {{ rep.label }}{{ ' (Monat läuft noch)' if rep.partial }}. Offene Updates, Neustarts, Lücken und Support-Ende: Stand {{ rep.created }}.
@@ -22,11 +23,12 @@
   <div class="tile {{ 'warn' if s.eol_hosts }}"><div class="num">{{ s.eol_hosts }}</div><div class="label">OS bald/schon ohne Support</div></div>
   {% if s.baseline_avg is not none %}<a class="tile {{ 'ok' if s.baseline_avg >= 90 else 'warn' if s.baseline_avg >= 70 else 'crit' }}" href="/baseline" style="color:inherit"><div class="num">{{ s.baseline_avg }}</div><div class="label">Grundschutz Ø Punkte</div></a>{% endif %}
 </div>
+{% if rep.by_role %}<p>{% for k, v in rep.by_role.items() %}<strong>{{ 'Server' if k == 'server' else 'Clients' }}:</strong> {{ v.hosts }} Hosts, <span class="badge {{ 'ok' if v.compliance >= 95 else 'warn' if v.compliance >= 80 else 'crit' }}">{{ v.compliance }} %</span> ohne überfällige Sicherheitsupdates, {{ v.overdue }} überfällig{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
 <div class="panel">
   <table>
     <tr><th>Host</th><th>Betriebssystem</th><th>Status</th><th class="num">aktualisiert</th><th>zuletzt</th><th class="num">offen</th><th class="num">Sicherheit</th><th class="num">seit (Tage)</th><th>Neustart</th><th class="num">Lücken</th><th class="num">Jobs ok/Fehler</th><th>Support-Ende</th><th class="num">Grundschutz</th></tr>
     {% for r in rep.rows %}
-    <tr><td><a href="/hosts/{{ r.host_id }}">{{ r.hostname }}</a>{% if r.locked %} <span class="badge">gesperrt</span>{% endif %}</td><td>{{ r.os }}</td>
+    <tr><td><a href="/hosts/{{ r.host_id }}">{{ r.hostname }}</a>{% if r.locked %} <span class="badge">gesperrt</span>{% endif %}{% if not rep.role %} <span class="badge">{{ 'Client' if r.role == 'client' else 'Server' }}</span>{% endif %}</td><td>{{ r.os }}</td>
       <td><span class="badge {{ STATUS_COLOR[r.status] if STATUS_COLOR[r.status] != 'muted' else '' }}">{{ r.status }}</span></td>
       <td class="num">{{ r.applied }}</td><td>{{ r.last_patch|dt if r.last_patch else '–' }}</td><td class="num">{{ r.updates }}</td>
       <td class="num">{{ r.security }}</td><td class="num">{{ r.oldest_days if r.oldest_days is not none else '' }}</td>
