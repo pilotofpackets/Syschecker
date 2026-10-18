@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Proxmox{% endblock %}
 {% block content %}
 <h1>Proxmox-Anbindung</h1>
@@ -8,8 +9,8 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
 <div class="panel">
   <h2 style="margin-top:0">Umgebungen</h2>
   <table>
-    <tr><th>Name</th><th>URL</th><th>Standard-Node</th><th></th></tr>
-    {% for c in clusters %}<tr style="{{ 'font-weight:600' if c.id == cfg.id }}"><td><a href="/settings/proxmox?cluster={{ c.id }}">{{ c.name }}</a></td><td class="mono">{{ c.url or '–' }}</td><td>{{ c.node or '–' }}</td>
+    <tr><th>Name</th><th>Node-Adressen</th><th>Standard-Node</th><th></th></tr>
+    {% for c in clusters %}<tr style="{{ 'font-weight:600' if c.id == cfg.id }}"><td><a href="/settings/proxmox?cluster={{ c.id }}">{{ c.name }}</a> {{ m.stage_badge(c.stage, true) }}{% if c.node_stages %} <span class="muted" style="font-size:12px" title="{{ c.node_stages }}">+ {{ c.node_stages.splitlines()|length }} Node(s) abweichend</span>{% endif %}</td><td class="mono">{{ c.url or '–' }}{% if c.fallback_urls %}<span class="muted"> +{{ c.fallback_urls.split()|length }} weitere</span>{% endif %}</td><td>{{ c.node or '–' }}</td>
       <td><a class="btn secondary small" href="/settings/proxmox?cluster={{ c.id }}&amp;test=1">testen</a>
         <form class="inline" method="post" action="/settings/proxmox/{{ c.id }}/delete" data-confirm="Umgebung {{ c.name }} entfernen? VMs bleiben in Proxmox unverändert."><button class="small danger" type="submit">entfernen</button></form></td></tr>
     {% else %}<tr><td colspan="4" class="muted">Noch keine Umgebung – unten anlegen.</td></tr>{% endfor %}
@@ -20,6 +21,8 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
 {% if info %}
 <div class="panel">
   <h2 style="margin-top:0">Verbindungstest</h2>
+  {% if info.endpoints and info.endpoints|length > 1 %}<p>Node-Adressen: {% for e in info.endpoints %}<span class="badge {{ 'ok' if e.ok else 'crit' }}" title="{{ e.error }}">{{ e.url }}{{ '' if e.ok else ' – nicht erreichbar' }}</span> {% endfor %}</p>
+  {% for e in info.endpoints if not e.ok %}<div class="flash error">{{ e.url }}: {{ e.error }}</div>{% endfor %}{% endif %}
   {% if info.error %}<div class="flash error">{{ info.error }}</div>
   {% else %}
   <p><span class="badge ok">verbunden</span> Proxmox VE {{ pve_version }} · Nodes: {{ info.nodes|join(', ') or '–' }}</p>
@@ -41,17 +44,18 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
     <input type="hidden" name="cluster_id" value="{{ cfg.id or '' }}">
     <div class="fields">
       <label class="field">Name der Umgebung<input name="name" value="{{ cfg.name }}" required placeholder="Standort A"></label>
-      <label class="field">Proxmox-URL<input name="url" value="{{ cfg.url }}" placeholder="https://pve.lan:8006"></label>
+      <label class="field">Zweck<select name="stage">{% for k, v in STAGES.items() %}<option value="{{ k }}" {{ 'selected' if (cfg.stage or 'prod') == k }}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Proxmox-URL (erster Node)<input name="url" value="{{ cfg.url }}" placeholder="https://pve1.lan:8006"></label>
       <label class="field">Token-ID<input name="token_id" value="{{ cfg.token_id }}" placeholder="root@pam!syschecker"></label>
       <label class="field">Token-Secret {% if cfg.token_secret %}<span class="badge ok">gespeichert</span>{% endif %}
         <input name="token_secret" type="password" autocomplete="off" placeholder="{{ 'leer = unverändert' if cfg.token_secret else 'xxxxxxxx-xxxx-…' }}"></label>
       <label class="field">Zertifikatsprüfung
         <select name="tls_mode">
           <option value="fingerprint" {{ 'selected' if cfg.tls_mode == 'fingerprint' }}>Fingerprint pinnen (empfohlen bei selbst signiertem Zertifikat)</option>
-          <option value="ca" {{ 'selected' if cfg.tls_mode == 'ca' }}>gegen CA prüfen (z. B. interne CA)</option>
+          <option value="ca" {{ 'selected' if cfg.tls_mode == 'ca' }}>gegen CA prüfen (Cluster-CA oder interne CA – empfohlen im Cluster)</option>
           <option value="none" {{ 'selected' if cfg.tls_mode == 'none' }}>keine Prüfung (nicht empfohlen)</option>
         </select></label>
-      <label class="field">SHA-256-Fingerprint<input name="fingerprint" value="{{ cfg.fingerprint }}" class="mono" placeholder="AB:CD:…"></label>
+
       <label class="field">Standard-Node<input name="node" value="{{ cfg.node }}" placeholder="pve1"></label>
       <label class="field">Standard-Bridge<input name="bridge" value="{{ cfg.bridge }}" placeholder="vmbr0"></label>
       <label class="field">Standard-Storage (leer = wie Template)<input name="storage" value="{{ cfg.storage }}" placeholder="local-lvm"></label>
@@ -59,10 +63,18 @@ und Benutzer und startet die VM. Beim ersten Start installiert sie den Agent und
       <label class="field">Snippet-Storage<input name="snippet_storage" value="{{ cfg.snippet_storage }}" placeholder="local"></label>
       <label class="field">Snippet-Dateiname<input name="snippet_name" value="{{ cfg.snippet_name }}"></label>
     </div>
-    <label class="field" style="margin-top:12px">CA-Zertifikat (PEM, nur bei „gegen CA prüfen“; leer = interne CA aus SYSCHECKER_CA_FILE und System-CAs)<textarea name="ca_pem" style="min-height:70px">{{ cfg.ca_pem }}</textarea></label>
+    <div class="fields" style="margin-top:12px">
+      <label class="field">Weitere Node-Adressen im Cluster (eine je Zeile; ist ein Node aus, wird der nächste genommen)
+        <textarea name="fallback_urls" rows="3" class="mono" placeholder="https://pve2.lan:8006&#10;https://pve3.lan:8006">{{ cfg.fallback_urls }}</textarea></label>
+      <label class="field">Einzelne Nodes mit anderem Zweck (je Zeile „Node = test“ oder „Node = dev“)
+        <textarea name="node_stages" rows="3" class="mono" placeholder="pve-test = test">{{ cfg.node_stages }}</textarea></label>
+      <label class="field">SHA-256-Fingerprint (bei mehreren Nodes einer je Node, je Zeile)
+        <textarea name="fingerprint" rows="3" class="mono" style="font-size:12px" placeholder="AB:CD:…">{{ cfg.fingerprint }}</textarea></label>
+    </div>
+    <label class="field" style="margin-top:12px">CA-Zertifikat (PEM, nur bei „gegen CA prüfen“; im Cluster am besten den Inhalt von /etc/pve/pve-root-ca.pem – damit gelten alle Nodes; leer = interne CA aus SYSCHECKER_CA_FILE und System-CAs)<textarea name="ca_pem" style="min-height:70px">{{ cfg.ca_pem }}</textarea></label>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button type="submit">Speichern &amp; testen</button>
-      <button type="submit" class="secondary" name="fetch_fingerprint" value="1" data-confirm="Fingerprint vom Server abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.">Fingerprint übernehmen</button>
+      <button type="submit" class="secondary" name="fetch_fingerprint" value="1" data-confirm="Fingerprint von allen Node-Adressen abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.">Fingerprint übernehmen</button>
       {% if cfg.id and cfg.url %}<a class="btn secondary" href="/settings/proxmox?cluster={{ cfg.id }}&amp;test=1">Nur testen</a>{% endif %}
     </div>
   </form>

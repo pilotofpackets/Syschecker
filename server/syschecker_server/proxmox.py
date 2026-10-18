@@ -6,6 +6,11 @@ Datastore.Audit, SDN.Use (bei SDN), Sys.Audit.
 
 TLS: Proxmox nutzt meist ein selbst signiertes Zertifikat. Unterstützt werden: Prüfung gegen eine CA,
 Fingerprint-Pinning (SHA-256 des Server-Zertifikats) oder – nicht empfohlen – keine Prüfung.
+
+Cluster: Eine Umgebung kann mehrere Node-Adressen haben (``url`` + ``fallback_urls``). Ist eine nicht erreichbar,
+wird die nächste versucht; die zuletzt erreichbare wird zuerst genommen. Im Cluster passt dazu der CA-Modus mit der
+Cluster-CA (/etc/pve/pve-root-ca.pem), die alle Node-Zertifikate signiert hat – beim Fingerprint-Pinning braucht
+jeder Node seinen eigenen Fingerprint (mehrere Fingerprints sind erlaubt).
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ import base64
 import hashlib
 import http.client
 import json
+import logging
 import re
 import secrets
 import ssl
@@ -24,10 +30,16 @@ from urllib.parse import quote, urlencode, urlsplit
 from . import hostplan, tlsctx
 from .db import Database
 
-DEFAULT_CONFIG = {"url": "", "token_id": "", "token_secret": "", "tls_mode": "fingerprint", "fingerprint": "",
+log = logging.getLogger("syschecker.proxmox")
+
+DEFAULT_CONFIG = {"url": "", "fallback_urls": "", "token_id": "", "token_secret": "", "tls_mode": "fingerprint", "fingerprint": "",
                   "ca_pem": "", "node": "", "storage": "", "bridge": "vmbr0", "snippet_storage": "local",
                   "snippet_name": "syschecker-firstboot.yaml",
-                  "backup_storage": ""}   # leer = erster Backup-Storage des Nodes
+                  "backup_storage": "",   # leer = erster Backup-Storage des Nodes
+                  "stage": "prod",        # Zweck der Umgebung: prod | test | dev
+                  "node_stages": ""}      # abweichende Nodes, je Zeile „pve-test = test“
+
+STAGES = {"prod": "Produktion", "test": "Test", "dev": "Entwicklung"}
 
 
 class ProxmoxError(Exception):
@@ -98,7 +110,7 @@ class ClusterNameTaken(ValueError):
 
 
 CLUSTER_NAME_RE = re.compile(r"^[\w .\-()äöüÄÖÜß]{1,60}$")
-CLUSTER_FIELDS = ("url", "token_id", "tls_mode", "node", "storage", "bridge", "snippet_storage", "snippet_name",
+CLUSTER_FIELDS = ("url", "fallback_urls", "stage", "node_stages", "token_id", "tls_mode", "node", "storage", "bridge", "snippet_storage", "snippet_name",
                   "backup_storage")
 
 
@@ -121,26 +133,85 @@ def cluster_from_form(db: Database, form, cluster_id: int | None = None) -> dict
     if form.get("token_secret"):
         cfg["token_secret"] = str(form.get("token_secret")).strip()
     if "fingerprint" in form:
-        cfg["fingerprint"] = str(form.get("fingerprint") or "").strip().upper()
+        cfg["fingerprint"] = "\n".join(fingerprints(form.get("fingerprint")))
+    cfg["fallback_urls"] = "\n".join(u for u in re.split(r"[\s,]+", cfg.get("fallback_urls") or "")
+                                     if u and u.rstrip("/") != cfg["url"].rstrip("/"))
     if "ca_pem" in form:
         cfg["ca_pem"] = str(form.get("ca_pem") or "").strip()
     if cfg["url"] and not cfg["url"].startswith("https://"):
         raise ValueError("URL muss mit https:// beginnen, z. B. https://pve.lan:8006")
+    for u in cfg["fallback_urls"].split():
+        if not re.match(r"^https://[^/\s]+/?$", u):
+            raise ValueError(f"Weitere Node-Adresse „{u}“: https://name-oder-ip:8006 (eine je Zeile)")
     if cfg["token_id"] and not re.match(r"^[^@\s]+@[^!\s]+![A-Za-z0-9_.-]+$", cfg["token_id"]):
         raise ValueError("Token-ID im Format benutzer@realm!tokenname (z. B. root@pam!syschecker)")
+    if cfg.get("stage") not in STAGES:
+        cfg["stage"] = "prod"
+    cfg["node_stages"] = "\n".join(f"{n} = {st}" for n, st in parse_node_stages(cfg.get("node_stages")).items())
     if cfg["tls_mode"] not in ("fingerprint", "ca", "none"):
         cfg["tls_mode"] = "fingerprint"
     if form.get("fetch_fingerprint") == "1" and cfg["url"]:
-        try:
-            cfg["fingerprint"] = ProxmoxClient(cfg, timeout=10).peer_fingerprint()
-        except (ProxmoxError, OSError) as e:
-            raise ProxmoxError(f"Fingerprint nicht abrufbar: {e}")
+        found, errors = ProxmoxClient(cfg, timeout=10).peer_fingerprints()
+        if not found:
+            raise ProxmoxError("Fingerprint nicht abrufbar: " + "; ".join(errors))
+        cfg["fingerprint"] = "\n".join(dict.fromkeys(found.values()))
+        cfg["_fingerprint_errors"] = errors
     return cfg
+
+
+def parse_node_stages(text) -> dict[str, str]:
+    """„pve-test“ (= Test), „pve-dev = dev“ oder „pve9: Entwicklung“ je Zeile -> {Node: prod|test|dev}."""
+    names = {v.lower(): k for k, v in STAGES.items()}
+    out = {}
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = re.split(r"\s*[=:]\s*|\s+", line, maxsplit=1)
+        node, st = parts[0], (parts[1] if len(parts) > 1 else "").strip().lower() or "test"
+        st = names.get(st, st)
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", node) or st not in STAGES:
+            raise ValueError(f"Zeile „{line}“: Node-Name und test, dev oder prod, z. B. „pve-test = test“")
+        out[node] = st
+    return out
+
+
+def stage_of(cfg: dict, node: str = "") -> str:
+    """Zweck eines Nodes: eigener Eintrag in node_stages, sonst der der Umgebung."""
+    try:
+        own = parse_node_stages(cfg.get("node_stages")).get(node or "")
+    except ValueError:
+        own = None
+    return own or (cfg.get("stage") if cfg.get("stage") in STAGES else "prod")
+
+
+def fingerprints(text) -> list[str]:
+    """Fingerprints aus einem Eingabefeld (einer je Zeile, auch mit Komma/Leerzeichen getrennt), normiert AB:CD:…"""
+    out = []
+    for item in re.split(r"[\s,;]+", str(text or "").upper()):
+        hexed = item.replace(":", "")
+        if re.fullmatch(r"[0-9A-F]{64}", hexed):
+            out.append(":".join(hexed[i:i + 2] for i in range(0, 64, 2)))
+        elif item:
+            out.append(item)          # unvollständig: bleibt stehen, passt dann aber zu keinem Zertifikat
+    return list(dict.fromkeys(out))
+
+
+def endpoints(cfg: dict) -> list[str]:
+    """Alle Node-Adressen einer Umgebung in Konfigurationsreihenfolge (Haupt-URL zuerst)."""
+    urls = [cfg.get("url") or ""] + re.split(r"[\s,]+", cfg.get("fallback_urls") or "")
+    return list(dict.fromkeys(u.rstrip("/") for u in urls if u))
+
+
+# zuletzt erreichbare Adresse je Umgebung – wird beim nächsten Aufruf zuerst versucht
+_preferred: dict[str, str] = {}
+_preferred_lock = threading.Lock()
 
 
 def check_connection(db: Database, cfg: dict) -> tuple[dict, str]:
     """Verbindungstest einer gespeicherten Umgebung: Auswahllisten samt Prüfungen und Proxmox-Version."""
     info = choices(db, cfg["id"], checks=True)
+    info["endpoints"] = endpoint_status(cfg)
     version = ""
     if not info["error"]:
         try:
@@ -150,23 +221,38 @@ def check_connection(db: Database, cfg: dict) -> tuple[dict, str]:
     return info, version
 
 
+def endpoint_status(cfg: dict) -> list[dict]:
+    """Jede Node-Adresse einzeln prüfen (TLS und Token). -> [{url, ok, error}]"""
+    out = []
+    for url in endpoints(cfg):
+        single = dict(cfg, url=url, fallback_urls="", id=f"test:{url}")
+        try:
+            ProxmoxClient(single, timeout=8).version()
+            out.append({"url": url, "ok": True, "error": ""})
+        except ProxmoxError as e:
+            out.append({"url": url, "ok": False, "error": str(e)})
+    return out
+
+
 def choices(db: Database, cluster_id: int | None = None, checks: bool = False) -> dict:
     """Auswahllisten (Nodes, Templates, Bridges, Storages) einer Umgebung für Formulare."""
     cfg = load_config(db, cluster_id)
     out = {"configured": configured(cfg), "nodes": [], "templates": [], "bridges": [], "storages": [],
-           "snippet_problems": [], "error": "", "cfg": cfg, "clusters": [{"id": c["id"], "name": c["name"]} for c in list_clusters(db)]}
+           "snippet_problems": [], "error": "", "cfg": cfg, "stage": stage_of(cfg), "node_stages": {},
+           "clusters": [{"id": c["id"], "name": c["name"], "stage": stage_of(c)} for c in list_clusters(db)]}
     if not out["configured"]:
         return out
     try:
         client = ProxmoxClient(cfg, timeout=10)
         out["nodes"] = client.nodes()
+        out["node_stages"] = {n: stage_of(cfg, n) for n in out["nodes"]}
         node = cfg.get("node") or (out["nodes"][0] if out["nodes"] else "")
         if node:
-            out["templates"] = client.templates(node)
+            out["templates"] = cluster_templates(client)
             out["bridges"] = client.bridges(node)
             out["storages"] = client.storages(node)
             for t in out["templates"]:
-                t["problem"] = check_template(client, node, t["vmid"]) if checks else None
+                t["problem"] = check_template(client, t["node"], t["vmid"]) if checks else None
         if checks:
             out["snippet_problems"] = [p for p in (check_snippet(client, n, cfg) for n in out["nodes"]) if p]
     except ProxmoxError as e:
@@ -182,12 +268,56 @@ def random_mac() -> str:
 class ProxmoxClient:
     def __init__(self, cfg: dict, timeout: int = 30):
         self.cfg = cfg
-        parts = urlsplit(cfg["url"].rstrip("/"))
-        if parts.scheme != "https":
-            raise ProxmoxError("Proxmox-URL muss mit https:// beginnen")
-        self.host = parts.hostname
-        self.port = parts.port or 8006
+        self.endpoints = []
+        for url in endpoints(cfg) or [""]:
+            parts = urlsplit(url)
+            if parts.scheme != "https" or not parts.hostname:
+                raise ProxmoxError("Proxmox-URL muss mit https:// beginnen")
+            self.endpoints.append((url, parts.hostname, parts.port or 8006))
+        self.url, self.host, self.port = self.endpoints[0]
         self.timeout = timeout
+        self._key = f"{cfg.get('id')}|{self.endpoints[0][0]}"
+
+    def _ordered(self) -> list[tuple[str, str, int]]:
+        with _preferred_lock:
+            pref = _preferred.get(self._key)
+        return sorted(self.endpoints, key=lambda e: e[0] != pref)
+
+    def _connect(self) -> http.client.HTTPSConnection:
+        """Verbindung zur ersten erreichbaren Node-Adresse (TLS geprüft). Gewechselt wird nur, solange noch nichts
+        gesendet wurde – eine Aufgabe startet also nie doppelt."""
+        errors = []
+        for url, host, port in self._ordered():
+            conn = http.client.HTTPSConnection(host, port, timeout=self.timeout, context=self._context())
+            try:
+                conn.connect()
+                if (self.cfg.get("tls_mode") or "fingerprint") == "fingerprint":
+                    self._check_fingerprint(conn)
+            except ProxmoxError as e:
+                conn.close()
+                errors.append((url, str(e)))
+                continue
+            except (OSError, ssl.SSLError, http.client.HTTPException) as e:
+                conn.close()
+                errors.append((url, f"Proxmox nicht erreichbar: {e}"))
+                continue
+            with _preferred_lock:
+                if _preferred.get(self._key) != url:
+                    if self._key in _preferred or url != self.endpoints[0][0]:
+                        log.warning("Proxmox %s: verwende %s", self.cfg.get("name") or self.url, url)
+                    _preferred[self._key] = url
+            self.url, self.host, self.port = url, host, port
+            return conn
+        if len(errors) == 1:
+            raise ProxmoxError(errors[0][1])
+        raise ProxmoxError("Keine Node-Adresse erreichbar – " + "; ".join(f"{u}: {m}" for u, m in errors))
+
+    def _check_fingerprint(self, conn) -> None:
+        want = {f.replace(":", "") for f in re.split(r"[\s,;]+", (self.cfg.get("fingerprint") or "").upper()) if f}
+        if not want:
+            raise ProxmoxError("Kein Zertifikats-Fingerprint hinterlegt – bitte 'Fingerprint übernehmen'")
+        if hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest().upper() not in want:
+            raise ProxmoxError("Zertifikats-Fingerprint von Proxmox stimmt nicht überein")
 
     def _context(self) -> ssl.SSLContext:
         mode = self.cfg.get("tls_mode") or "fingerprint"
@@ -199,8 +329,9 @@ class ProxmoxClient:
         ctx.verify_mode = ssl.CERT_NONE   # Fingerprint wird nach dem Handshake selbst geprüft
         return ctx
 
-    def peer_fingerprint(self) -> str:
-        conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=self._context())
+    def peer_fingerprint(self, host: str | None = None, port: int | None = None) -> str:
+        conn = http.client.HTTPSConnection(host or self.host, port or self.port, timeout=self.timeout,
+                                           context=self._context())
         try:
             conn.connect()
             der = conn.sock.getpeercert(binary_form=True)
@@ -209,18 +340,29 @@ class ProxmoxClient:
         digest = hashlib.sha256(der).hexdigest().upper()
         return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
 
-    def request(self, method: str, path: str, data: dict | None = None):
-        conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=self._context())
+    def endpoint(self) -> tuple[str, int, str]:
+        """Erreichbare Adresse samt Fingerprint ihres Zertifikats – aus derselben, schon geprüften Verbindung.
+        Für die Remote-Migration, bei der der Quell-Cluster das Ziel selbst anspricht. -> (Host, Port, Fingerprint)"""
+        conn = self._connect()
         try:
-            conn.connect()
-            if (self.cfg.get("tls_mode") or "fingerprint") == "fingerprint":
-                der = conn.sock.getpeercert(binary_form=True)
-                fp = hashlib.sha256(der).hexdigest().upper()
-                want = (self.cfg.get("fingerprint") or "").replace(":", "").upper()
-                if not want:
-                    raise ProxmoxError("Kein Zertifikats-Fingerprint hinterlegt – bitte 'Fingerprint übernehmen'")
-                if fp != want:
-                    raise ProxmoxError("Zertifikats-Fingerprint von Proxmox stimmt nicht überein")
+            digest = hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest().upper()
+        finally:
+            conn.close()
+        return self.host, self.port, ":".join(digest[i:i + 2] for i in range(0, 64, 2))
+
+    def peer_fingerprints(self) -> tuple[dict[str, str], list[str]]:
+        """Fingerprints aller Node-Adressen. -> ({url: fingerprint}, [Fehler nicht erreichbarer Adressen])"""
+        found, errors = {}, []
+        for url, host, port in self.endpoints:
+            try:
+                found[url] = self.peer_fingerprint(host, port)
+            except (OSError, ssl.SSLError) as e:
+                errors.append(f"{url}: {e}")
+        return found, errors
+
+    def request(self, method: str, path: str, data: dict | None = None):
+        conn = self._connect()
+        try:
             headers = {"Authorization": f"PVEAPIToken={self.cfg['token_id']}={self.cfg['token_secret']}",
                        "Accept": "application/json"}
             body = None
@@ -400,6 +542,22 @@ class ProxmoxClient:
         raise ProxmoxError("Zeitüberschreitung bei Proxmox-Aufgabe")
 
 
+def locate(db: Database, vm: dict, client: "ProxmoxClient") -> dict:
+    """Aktuellen Node einer VM direkt vor einer Aktion bei Proxmox nachfragen – im Cluster kann sie seit dem letzten
+    Abgleich (jede Minute) verschoben worden sein (HA, Wartung). Ändert vm["node"] und das Inventar; ist Proxmox nicht
+    erreichbar, bleibt alles, wie es ist (die Aktion selbst meldet dann den Fehler)."""
+    try:
+        current = next((r.get("node") for r in client.resources() if int(r["vmid"]) == int(vm["vmid"])), None)
+    except ProxmoxError:
+        return vm
+    if current and current != vm.get("node"):
+        log.info("VM %s ist von Node %s nach %s umgezogen", vm["vmid"], vm.get("node"), current)
+        db.execute("UPDATE proxmox_vms SET node = ? WHERE cluster_id = ? AND vmid = ?",
+                   (current, vm["cluster_id"], vm["vmid"]))
+        vm["node"] = current
+    return vm
+
+
 # --------------------------------------------------------------------------
 # VM erstellen
 # --------------------------------------------------------------------------
@@ -417,6 +575,52 @@ def firstboot_snippet(public_url: str, ca_pem: str = "") -> str:
               "  - [sh, -c, 'systemctl enable --now qemu-guest-agent || true']",
               f"  - [sh, -c, {json.dumps(cmd)}]"]
     return "\n".join(lines) + "\n"
+
+
+def cluster_templates(client: "ProxmoxClient") -> list[dict]:
+    """Alle Templates des Clusters mit ihrem Node (ein Template liegt in Proxmox immer auf genau einem Node)."""
+    return sorted(({"vmid": int(r["vmid"]), "name": r.get("name", ""), "node": r.get("node", "")}
+                   for r in client.resources() if r.get("template")), key=lambda t: t["vmid"])
+
+
+DISK_KEY_RE = re.compile(r"^(scsi|virtio|sata|ide)\d+$|^(efidisk|tpmstate)0$")
+
+
+def resolve_template(client: "ProxmoxClient", node: str, template) -> tuple[int, str, str]:
+    """Welches Template auf welchem Node klonen, damit die VM auf ``node`` landet. -> (Template-ID, Quell-Node, Hinweis)
+
+    1. Template liegt auf dem Ziel-Node → direkt.
+    2. Auf dem Ziel-Node gibt es ein Template mit demselben Namen (eine Kopie je Node) → das nehmen.
+    3. Alle Platten des Templates liegen auf gemeinsamem Storage (Ceph, NFS …) → auf dem Node des Templates klonen,
+       Ziel ist ``node``.
+    Sonst ProxmoxError mit Lösungsweg. Ist der Cluster nicht abfragbar, bleibt es bei (template, node)."""
+    template = int(template)
+    try:
+        tpls = cluster_templates(client)
+    except ProxmoxError:
+        return template, node, ""
+    t = next((x for x in tpls if x["vmid"] == template), None)
+    if not t or not t["node"] or t["node"] == node:
+        return template, node, ""
+    same = next((x for x in tpls if x["node"] == node and x["name"] and x["name"] == t["name"]), None)
+    if same:
+        return same["vmid"], node, (f"Template {template} liegt auf {t['node']} – nehme die gleichnamige Kopie "
+                                    f"{same['vmid']} ({same['name']}) auf {node}")
+    tcfg = client.vm_config(t["node"], template)
+    volumes = [str(v).split(",")[0] for k, v in tcfg.items() if DISK_KEY_RE.match(k)
+               and ("media=cdrom" not in str(v) or "cloudinit" in str(v)) and ":" in str(v).split(",")[0]]
+    stores = sorted({v.split(":", 1)[0] for v in volumes})
+    shared = {r.get("storage") for r in client.request("GET", "/cluster/resources?type=storage") or []
+              if r.get("shared")}
+    local = [st for st in stores if st not in shared]
+    if not local:
+        return template, t["node"], (f"Template {template} liegt auf {t['node']} (gemeinsamer Storage "
+                                     f"{', '.join(stores) or '–'}) – klone dort mit Ziel-Node {node}")
+    raise ProxmoxError(
+        f"Template {template} ({t['name']}) liegt auf Node {t['node']} mit lokalem Storage ({', '.join(local)}) – "
+        f"Proxmox kann es nicht auf {node} klonen. Entweder auf {node} ein Template mit demselben Namen anlegen "
+        f"(in Proxmox: Template → Clone → Ziel-Node {node}, danach „Convert to template“) oder das Template auf "
+        f"gemeinsamen Storage (Ceph, NFS) legen. Oder im Bauplan Node {t['node']} wählen.")
 
 
 def check_template(client: "ProxmoxClient", node: str, template) -> str | None:
@@ -475,16 +679,19 @@ def check_snippet(client: "ProxmoxClient", node: str, cfg: dict) -> str | None:
     return None
 
 
-def preflight(client: "ProxmoxClient", node: str, template, cfg: dict, windows: bool = False) -> list[str]:
+def preflight(client: "ProxmoxClient", node: str, template, cfg: dict, windows: bool = False,
+              template_node: str | None = None) -> list[str]:
     """Vor dem Klonen: kann die VM ihren Agent überhaupt bekommen? Liefert Probleme (leer = alles gut).
-    Windows-VMs bekommen keinen Agent – dort muss nur das Template lesbar sein."""
+    Windows-VMs bekommen keinen Agent – dort muss nur das Template lesbar sein. ``template_node``: Node des
+    Templates, wenn es auf einem anderen Node liegt als die neue VM (das Snippet muss auf dem Ziel-Node liegen)."""
+    tnode = template_node or node
     if windows:
         try:
-            client.request("GET", f"/nodes/{quote(node)}/qemu/{int(template)}/config")
+            client.request("GET", f"/nodes/{quote(tnode)}/qemu/{int(template)}/config")
             return []
         except ProxmoxError as e:
-            return [f"Template {template} auf Node {node} nicht lesbar: {e}"]
-    return [p for p in (check_template(client, node, template), check_snippet(client, node, cfg)) if p]
+            return [f"Template {template} auf Node {tnode} nicht lesbar: {e}"]
+    return [p for p in (check_template(client, tnode, template), check_snippet(client, node, cfg)) if p]
 
 
 def smbios1(existing: str, token: str) -> str:
@@ -583,7 +790,10 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         client = client or ProxmoxClient(cfg)
         if not node:
             raise ProxmoxError("Kein Proxmox-Node gewählt")
-        problems = preflight(client, node, px["template"], cfg, windows=plan.get("os") == "windows")
+        template, tnode, note = resolve_template(client, node, px["template"])
+        if note:
+            db.plan_log(plan_id, note)
+        problems = preflight(client, node, template, cfg, windows=plan.get("os") == "windows", template_node=tnode)
         if problems:
             for p in problems:
                 db.plan_log(plan_id, f"Vorab-Prüfung: {p}")
@@ -594,17 +804,19 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
             nic["mac"] = nic.get("mac") or random_mac()
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
         vmid = client.next_vmid()
-        db.plan_log(plan_id, f"Klone Template {px['template']} auf {node} als VM {vmid} ({plan['hostname']})",
+        db.plan_log(plan_id, f"Klone Template {template} auf {node} als VM {vmid} ({plan['hostname']})",
                     "wird erstellt")
         clone = {"newid": vmid, "name": plan["hostname"], "full": 1}
+        if tnode != node:
+            clone["target"] = node
         storage = px.get("storage") or cfg.get("storage")
         if storage:
             clone["storage"] = storage
-        upid = client.request("POST", f"/nodes/{quote(node)}/qemu/{px['template']}/clone", clone)
+        upid = client.request("POST", f"/nodes/{quote(tnode)}/qemu/{template}/clone", clone)
         # VMID sofort merken: schlägt ein späterer Schritt fehl, findet „Neu aufsetzen“/„Löschen“ die VM trotzdem
         plan["proxmox"].update(vmid=vmid, node=node, cluster=cfg["id"])
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
-        client.wait_task(node, upid)
+        client.wait_task(tnode, upid)
         db.plan_log(plan_id, "Klon fertig – setze Hardware, Netzwerk und Cloud-Init")
         vmcfg = client.request("GET", f"/nodes/{quote(node)}/qemu/{vmid}/config") or {}
         params = vm_config_params(plan, cfg, mac)

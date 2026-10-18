@@ -1,3 +1,4 @@
+{% import "_macros.html" as m %}
 {# Proxmox-Sicht auf eine VM; erwartet: vm, back #}
 <div class="panel">
   <div class="toolbar" style="margin:0">
@@ -12,7 +13,7 @@
   <dl class="facts" style="margin-top:10px">
     <dt>Status</dt><dd>{% if vm.status == 'running' %}<span class="badge ok">läuft</span> seit {{ vm.uptime|duration }}{% elif vm.status == 'stopped' %}<span class="badge crit">aus</span>{% else %}<span class="badge warn">{{ vm.status or 'unbekannt' }}</span>{% endif %}
       <span class="muted" style="font-size:12px">Stand {{ vm.updated_at|ago }} – direkt von Proxmox, unabhängig vom Agent</span></dd>
-    <dt>Umgebung / Node</dt><dd>{{ vm.cluster }} / {{ vm.node }}{% if vm.kind == 'lxc' %} <span class="badge">Container (LXC)</span>{% endif %}</dd>
+    <dt>Umgebung / Node</dt><dd>{{ vm.cluster }} / {{ vm.node }} {{ m.stage_badge(vm.stage) }}{% if vm.kind == 'lxc' %} <span class="badge">Container (LXC)</span>{% endif %}</dd>
     <dt>CPU</dt><dd>{% if vm.status == 'running' %}{{ vm.cpu_pct }} % von {% endif %}{{ vm.maxcpu }} vCPU</dd>
     <dt>RAM</dt><dd>{% if vm.status == 'running' %}{{ vm.mem|bytes }} von {% endif %}{{ vm.maxmem|bytes }}{% if vm.mem_pct is not none and vm.status == 'running' %} <span class="badge {{ 'crit' if vm.mem_pct >= 90 else 'warn' if vm.mem_pct >= 80 else 'ok' }}">{{ vm.mem_pct }} %</span>{% endif %}</dd>
     <dt>Festplatte</dt><dd>{{ vm.maxdisk|bytes }}{% if vm.disk %} <span class="muted">({{ vm.disk|bytes }} belegt)</span>{% endif %}</dd>

@@ -69,7 +69,8 @@ Hinter einem Proxy: `sudo systemctl edit syschecker-agent` → `Environment=HTTP
 
 | Wer | Ziel | Port | wofür |
 |---|---|---|---|
-| syschecker-Server | Proxmox-API | 8006/tcp | siehe oben (API-Token, Fingerprint gepinnt) |
+| syschecker-Server | Proxmox-API | 8006/tcp | siehe oben (API-Token, Fingerprint gepinnt oder Cluster-CA) – im Cluster zu **jeder** hinterlegten Node-Adresse (Ausweich-Adressen) |
+| Proxmox-Nodes der Quell-Umgebung | Proxmox-Nodes der Ziel-Umgebung | 8006/tcp | nur für „VM in andere Umgebung verschieben“ (Proxmox-Remote-Migration, z. B. Test → Produktion); die Platten laufen über diese Verbindung |
 | neue VM (cloud-init) | syschecker-Server | 443/tcp | Firstboot: `install.sh` mit Einmal-Token aus der SMBIOS-Seriennummer, danach Agent bzw. Grundinstallation |
 | neue VM | Paketquellen | 80/443 | `curl`, `qemu-guest-agent`, Pakete aus dem Bauplan |
 | neue Windows-VM | syschecker-Server | 443/tcp | Einrichtung beim ersten Start (`/api/v1/windows/setup` mit Bauplan-Token) |

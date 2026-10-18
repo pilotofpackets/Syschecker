@@ -106,6 +106,7 @@ def take_snapshot(db: Database, vm: dict, description: str, client=None) -> str:
     if not cluster:
         raise proxmox.ProxmoxError("Proxmox-Umgebung der VM existiert nicht mehr")
     client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    proxmox.locate(db, vm, client)
     name = snapshot_name()
     upid = client.snapshot_create(vm["node"], vm["vmid"], name, description, vm["kind"])
     client.wait_task(vm["node"], upid, timeout=SNAPSHOT_TIMEOUT)
@@ -150,6 +151,7 @@ def prune(db: Database, vm: dict, cfg: dict, client=None) -> list[str]:
     """Automatische Snapshots über der Anzahl bzw. älter als max_days löschen (nur sc-auto-…)."""
     cluster = proxmox.get_cluster(db, vm["cluster_id"])
     client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    proxmox.locate(db, vm, client)
     snaps = client.snapshots(vm["node"], vm["vmid"], vm["kind"])
     auto = [s for s in snaps if (s["name"] or "").startswith(SNAP_PREFIX)]
     doomed = auto[:-cfg["keep"]] if len(auto) > cfg["keep"] else []
@@ -208,6 +210,7 @@ def backup_vm(db: Database, vm: dict, notes: str, client=None) -> str:
     if not cluster:
         raise proxmox.ProxmoxError("Proxmox-Umgebung der VM existiert nicht mehr")
     client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    proxmox.locate(db, vm, client)
     storages = client.backup_storages(vm["node"])
     want = (cluster.get("backup_storage") or "").strip()
     st = next((s for s in storages if s["storage"] == want), None) if want else (storages[0] if storages else None)

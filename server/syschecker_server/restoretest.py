@@ -156,7 +156,8 @@ def run(db: Database, p: dict, client_for) -> tuple[int, int]:
     for vm in pick(db, p):
         label = f"{vm['name'] or vm['vmid']} ({vm['cluster']})"
         try:
-            res = test_vm(client_for(vm), vm, p)
+            client = client_for(vm)
+            res = test_vm(client, proxmox.locate(db, vm, client), p)
         except (proxmox.ProxmoxError, OSError, ValueError) as e:
             res = {"ok": False, "message": f"Zurückspielen fehlgeschlagen: {e}", "volid": "", "backup_time": None,
                    "duration": 0, "test_vmid": None}

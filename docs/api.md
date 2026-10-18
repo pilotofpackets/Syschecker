@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**317 Endpunkte.**
+**321 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -222,7 +222,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | DELETE | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Delete Cluster |
 | GET | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Get Cluster |
 | PUT | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Update Cluster |
-| POST | `/api/v1/proxmox/clusters/{cluster_id}/test` | admin | Verbindungstest wie „Speichern“ in der Weboberfläche. Fehler der Verbindung stehen in error (ok = false). |
+| POST | `/api/v1/proxmox/clusters/{cluster_id}/test` | admin | Verbindungstest wie „Speichern“ in der Weboberfläche. Fehler der Verbindung stehen in error (ok = false); endpoints prüft jede Node-Adresse einzeln ([{url, ok, error}]). |
 | GET | `/api/v1/proxmox/firstboot-snippet` | admin | Cloud-Init-Snippet, das auf dem Snippet-Storage der Nodes liegen muss (enthält kein Geheimnis). |
 | GET | `/api/v1/proxmox/health` | viewer | Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme. |
 | POST | `/api/v1/proxmox/health/check` | operator | Jetzt prüfen (sonst alle 5 Minuten); liefert die Probleme je Umgebung. |
@@ -232,6 +232,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | PUT | `/api/v1/proxmox/safety` | admin | Set Safety |
 | GET | `/api/v1/proxmox/sync` | viewer | Zeitpunkt des letzten Abgleichs und Fehler je Umgebung. |
 | POST | `/api/v1/proxmox/sync` | operator | Alle Umgebungen jetzt abgleichen (inkl. Details: MACs, Snapshots, Backups, Guest-Agent). |
+| GET | `/api/v1/proxmox/vm-moves` | viewer | Umzüge (Node → Node und Umgebung → Umgebung), neueste zuerst; status läuft / Abgleich / fertig / fehlgeschlagen. |
+| GET | `/api/v1/proxmox/vm-moves/{move_id}` | viewer | Get Move |
 | GET | `/api/v1/proxmox/vm-templates` | operator | Alle VM-Vorlagen samt Konfiguration (auch abgeschaltete). |
 | POST | `/api/v1/proxmox/vm-templates` | admin | Create Template |
 | DELETE | `/api/v1/proxmox/vm-templates/{tid}` | admin | Delete Template |
@@ -244,6 +246,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/backup` | operator | Einmalige Sicherung per vzdump auf den Backup-Storage der Umgebung (Standard: erster Backup-Storage des Nodes). Läuft im Hintergrund; Fortschritt unter GET /proxmox/vms/{cluster_id}/{vmid} → backup_job. |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/guest` | operator | Guest-Agent-Infos jetzt lesen – nur lesend, daher auch für fremde VMs. |
 | PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/ip` | operator | Set Ip |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/migrate` | operator | Auf einen anderen Node derselben Umgebung verschieben (laufende VMs live, lokale Platten werden mitkopiert; Container mit kurzem Neustart). Läuft im Hintergrund; Stand unter GET /proxmox/vm-moves/{move_id}. |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/move` | admin | In eine andere Proxmox-Umgebung verschieben, z. B. von Test nach Produktion (Proxmox-Remote-Migration, von Proxmox als experimentell gekennzeichnet). Der Quell-Cluster verbindet sich dazu selbst mit dem Ziel-Node (Port 8 |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/rebuild` | admin | VM löschen und nach ihrem Bauplan neu erstellen (im Hintergrund, Fortschritt im Bauplan). |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots` | operator | Snapshot Create |
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}` | admin | Snapshot Delete |

@@ -20,7 +20,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import catalog, proxmox, safety, vms
+from . import catalog, proxmox, safety, vmmove, vms
 from .db import Database
 from .deps import api_role, get_db
 from .provisioning import base_url, ca_pem
@@ -43,11 +43,15 @@ def _pve_error(e: Exception) -> HTTPException:
 
 class ClusterIn(BaseModel):
     name: str | None = Field(None, description="Pflicht beim Anlegen, z. B. „Standort A“")
-    url: str | None = Field(None, description="https://pve.lan:8006")
+    url: str | None = Field(None, description="https://pve1.lan:8006 (erste Node-Adresse)")
+    fallback_urls: str | None = Field(None, description="weitere Node-Adressen desselben Clusters, eine je Zeile – "
+                                                        "werden der Reihe nach versucht, wenn ein Node nicht erreichbar ist")
     token_id: str | None = Field(None, description="benutzer@realm!tokenname")
     token_secret: str | None = Field(None, description="leer oder weggelassen = gespeichertes Secret behalten")
     tls_mode: str | None = Field(None, description="fingerprint | ca | none")
-    fingerprint: str | None = Field(None, description="SHA-256 des Server-Zertifikats (AA:BB:…)")
+    fingerprint: str | None = Field(None, description="SHA-256 des Server-Zertifikats (AA:BB:…); im Cluster einer je "
+                                                       "Node, durch Zeilenumbruch getrennt – oder tls_mode ca mit der "
+                                                       "Cluster-CA")
     ca_pem: str | None = None
     node: str | None = None
     storage: str | None = None
@@ -55,6 +59,8 @@ class ClusterIn(BaseModel):
     snippet_storage: str | None = None
     snippet_name: str | None = None
     backup_storage: str | None = Field(None, description="leer = erster Backup-Storage des Nodes")
+    stage: str | None = Field(None, description="Zweck der Umgebung: prod (Produktion), test oder dev (Entwicklung)")
+    node_stages: str | None = Field(None, description="einzelne Nodes mit anderem Zweck, je Zeile „pve-test = test“")
     fetch_fingerprint: bool = Field(False, description="Fingerprint jetzt vom Server abrufen und pinnen")
 
 
@@ -62,6 +68,7 @@ def _cluster_out(db: Database, c: dict) -> dict:
     out = {k: v for k, v in c.items() if k != "token_secret"}
     out["token_secret_set"] = bool(c.get("token_secret"))
     out["configured"] = proxmox.configured(c)
+    out["stage_label"] = proxmox.STAGES[proxmox.stage_of(c)]
     out["sync_error"] = db.get_setting(f"pve_sync_error_{c['id']}") or ""
     return out
 
@@ -88,7 +95,10 @@ def _save_cluster(db: Database, user: str, body: ClusterIn, cluster_id: int | No
         raise _pve_error(e)
     cid = proxmox.save_cluster(db, cfg, cluster_id)
     db.audit(user, "proxmox.config", f"{cfg['name']}: {cfg['url']}")
-    return _cluster_out(db, proxmox.get_cluster(db, cid))
+    out = _cluster_out(db, proxmox.get_cluster(db, cid))
+    if cfg.get("_fingerprint_errors"):
+        out["fingerprint_errors"] = cfg["_fingerprint_errors"]
+    return out
 
 
 @router.get("/proxmox/clusters")
@@ -123,7 +133,8 @@ def delete_cluster(cluster_id: int, user: str = Depends(api_role("admin")), db: 
 
 @router.post("/proxmox/clusters/{cluster_id}/test")
 def test_cluster(cluster_id: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
-    """Verbindungstest wie „Speichern“ in der Weboberfläche. Fehler der Verbindung stehen in error (ok = false)."""
+    """Verbindungstest wie „Speichern“ in der Weboberfläche. Fehler der Verbindung stehen in error (ok = false);
+    endpoints prüft jede Node-Adresse einzeln ([{url, ok, error}])."""
     cfg = _cluster_or_404(db, cluster_id)
     if not proxmox.configured(cfg):
         raise HTTPException(status_code=409, detail="Umgebung ist nicht vollständig eingerichtet (URL, Token-ID, "
@@ -131,7 +142,7 @@ def test_cluster(cluster_id: int, user: str = Depends(api_role("admin")), db: Da
     info, version = proxmox.check_connection(db, cfg)
     return {"ok": not info["error"], "error": info["error"], "version": version, "nodes": info["nodes"],
             "templates": info["templates"], "bridges": info["bridges"], "storages": info["storages"],
-            "snippet_problems": info["snippet_problems"]}
+            "snippet_problems": info["snippet_problems"], "endpoints": info.get("endpoints", [])}
 
 
 @router.get("/proxmox/choices")
@@ -142,7 +153,7 @@ def cluster_choices(cluster: int = 0, user: str = Depends(api_role("operator")),
     c = proxmox.choices(db, cluster or None)
     return {"nodes": c["nodes"], "templates": c["templates"], "bridges": c["bridges"], "storages": c["storages"],
             "error": c["error"], "default_node": c["cfg"].get("node"), "default_bridge": c["cfg"].get("bridge"),
-            "default_storage": c["cfg"].get("storage")}
+            "default_storage": c["cfg"].get("storage"), "stage": c["stage"], "node_stages": c["node_stages"]}
 
 
 @router.get("/proxmox/firstboot-snippet")
@@ -405,6 +416,76 @@ def backup_now(cluster_id: int, vmid: int, body: BackupIn | None = None, user: s
                      daemon=True).start()
     db.audit(user, "vm.backup", f"{vm['cluster']}/{vmid} {vm['name']}")
     return dict(_backup_jobs[key], cluster_id=cluster_id, vmid=vmid)
+
+
+class MigrateIn(BaseModel):
+    node: str = Field(description="Ziel-Node in derselben Umgebung")
+
+
+class MoveIn(BaseModel):
+    cluster: int = Field(description="ID der Ziel-Umgebung (z. B. Produktion)")
+    node: str = Field("", description="Ziel-Node; seine Adresse muss in der Ziel-Umgebung hinterlegt sein "
+                                      "(leer = erster erreichbarer)")
+    storage: str = Field(description="Storage in der Ziel-Umgebung für alle Platten")
+    bridge: str = Field(description="Bridge in der Ziel-Umgebung für alle Netzwerkkarten")
+    delete_source: bool = Field(False, description="Quell-VM nach erfolgreichem Umzug löschen (sonst bleibt sie "
+                                                   "ausgeschaltet stehen)")
+    confirm_name: str = Field("", description="Name der VM zur Bestätigung")
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/migrate", status_code=202)
+def vm_migrate(cluster_id: int, vmid: int, body: MigrateIn, user: str = Depends(api_role("operator")),
+               db: Database = Depends(get_db)):
+    """Auf einen anderen Node derselben Umgebung verschieben (laufende VMs live, lokale Platten werden mitkopiert;
+    Container mit kurzem Neustart). Läuft im Hintergrund; Stand unter GET /proxmox/vm-moves/{move_id}."""
+    vm = _vm_or_404(db, cluster_id, vmid)
+    _require_vm(db, user, cluster_id, vmid)
+    _no_template(vm)
+    try:
+        move_id = vmmove.start_node_move(db, vm, body.node, user)
+    except ValueError as e:
+        raise _bad(str(e))
+    except proxmox.ProxmoxError as e:
+        raise _pve_error(e)
+    db.audit(user, "vm.migrate", f"{vm['cluster']}/{vmid} {vm['name']} → {body.node}")
+    return vmmove.get_move(db, move_id)
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/move", status_code=202)
+def vm_move(cluster_id: int, vmid: int, body: MoveIn, user: str = Depends(api_role("admin")),
+            db: Database = Depends(get_db)):
+    """In eine andere Proxmox-Umgebung verschieben, z. B. von Test nach Produktion (Proxmox-Remote-Migration,
+    von Proxmox als experimentell gekennzeichnet). Der Quell-Cluster verbindet sich dazu selbst mit dem Ziel-Node
+    (Port 8006) und bekommt für diesen Auftrag Token und Fingerprint der Ziel-Umgebung. Bauplan und
+    Sicherungspläne werden danach umgestellt. Läuft im Hintergrund; Stand unter GET /proxmox/vm-moves/{move_id}."""
+    vm = _vm_or_404(db, cluster_id, vmid)
+    _no_template(vm)
+    _check_name(vm, body.confirm_name, "Verschieben")
+    try:
+        move_id = vmmove.start_cluster_move(db, vm, body.cluster, body.node, body.storage, body.bridge,
+                                            body.delete_source, user)
+    except ValueError as e:
+        raise _bad(str(e))
+    except proxmox.ProxmoxError as e:
+        raise _pve_error(e)
+    m = vmmove.get_move(db, move_id)
+    db.audit(user, "vm.move", f"{vm['cluster']}/{vmid} {vm['name']} → {m['dst_cluster']}/{m['dst_vmid']}"
+             f"{' (Quelle wird gelöscht)' if body.delete_source else ''}")
+    return m
+
+
+@router.get("/proxmox/vm-moves")
+def list_moves(limit: int = 50, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Umzüge (Node → Node und Umgebung → Umgebung), neueste zuerst; status läuft | Abgleich | fertig | fehlgeschlagen."""
+    return vmmove.moves(db, limit=max(1, min(int(limit), 500)))
+
+
+@router.get("/proxmox/vm-moves/{move_id}")
+def get_move(move_id: int, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    m = vmmove.get_move(db, move_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Umzug nicht gefunden")
+    return m
 
 
 class IpIn(BaseModel):

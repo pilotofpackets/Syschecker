@@ -688,6 +688,25 @@ CREATE TABLE IF NOT EXISTS vm_restore_tests (
     message     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_vm_restore_tests_vm ON vm_restore_tests(cluster_id, vmid);
+-- VM verschieben: auf einen anderen Node (Migration im Cluster) oder in eine andere Umgebung (Remote-Migration)
+CREATE TABLE IF NOT EXISTS vm_moves (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind           TEXT NOT NULL,             -- node | cluster
+    created_by     TEXT NOT NULL DEFAULT '',
+    created_at     INTEGER NOT NULL,
+    finished_at    INTEGER,
+    name           TEXT NOT NULL DEFAULT '',
+    src_cluster_id INTEGER NOT NULL,
+    src_vmid       INTEGER NOT NULL,
+    src_node       TEXT NOT NULL DEFAULT '',
+    dst_cluster_id INTEGER NOT NULL,
+    dst_vmid       INTEGER NOT NULL,
+    dst_node       TEXT NOT NULL DEFAULT '',
+    options_json   TEXT NOT NULL DEFAULT '{}',
+    status         TEXT NOT NULL DEFAULT 'läuft',   -- läuft | Abgleich | fertig | fehlgeschlagen
+    message        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_vm_moves_src ON vm_moves(src_cluster_id, src_vmid);
 
 -- Proxmox-Überwachung: letzter Zustand je Umgebung und Storage-Verlauf (für die Prognose)
 CREATE TABLE IF NOT EXISTS pve_health (

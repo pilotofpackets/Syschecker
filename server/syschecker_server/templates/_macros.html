@@ -49,6 +49,12 @@
 {%- endmacro %}
 
 
+{% macro stage_badge(stage, always=false) -%}
+{%- if stage == 'test' %}<span class="badge stage-test" title="Test-Umgebung bzw. Test-Node">Test</span>
+{%- elif stage == 'dev' %}<span class="badge stage-dev" title="Entwicklungs-Umgebung bzw. -Node">Entwicklung</span>
+{%- elif always %}<span class="badge stage-prod">Produktion</span>{% endif %}
+{%- endmacro %}
+
 {% macro os_badge(ostype, kind='qemu') -%}
 {% set t = ostype or '' %}
 {%- if kind == 'lxc' %}<span class="badge os-linux">🐧 Linux (LXC)</span>

@@ -48,7 +48,9 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
         for node in sorted({r.get("node") for r in resources if r.get("node") and r.get("status") != "unknown"}):
             try:
                 for b in client.backups(node):
-                    backups.setdefault(b["vmid"], []).append(b)
+                    seen_vol = {x["volid"] for x in backups.get(b["vmid"], [])}
+                    if b["volid"] not in seen_vol:       # gemeinsamer Storage (PBS, NFS): auf jedem Node sichtbar
+                        backups.setdefault(b["vmid"], []).append(b)
             except proxmox.ProxmoxError as e:
                 log.info("Backups auf %s/%s nicht lesbar: %s", cluster["name"], node, e)
     seen = set()
@@ -142,7 +144,13 @@ def link(db: Database) -> None:
         px = json.loads(p["plan_json"]).get("proxmox") or {}
         if px.get("vmid"):
             plans[(px.get("cluster"), int(px["vmid"]))] = p
+    from .vmmove import moved_away
+    left_behind = moved_away(db)
     for vm in db.query("SELECT cluster_id, vmid, macs, smbios_uuid FROM proxmox_vms"):
+        if (vm["cluster_id"], vm["vmid"]) in left_behind:       # alte Kopie nach Umzug in eine andere Umgebung
+            db.execute("UPDATE proxmox_vms SET host_id = NULL, plan_id = NULL WHERE cluster_id = ? AND vmid = ?",
+                       (vm["cluster_id"], vm["vmid"]))
+            continue
         plan = plans.get((vm["cluster_id"], vm["vmid"]))
         vm_uuid = vm["smbios_uuid"] or ""
         host_id = plan["host_id"] if plan and plan["host_id"] else None
@@ -219,9 +227,16 @@ def list_vms(db: Database) -> list[dict]:
                     "p.plan_json FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
                     "LEFT JOIN hosts h ON h.id = v.host_id LEFT JOIN host_plans p ON p.id = v.plan_id "
                     "ORDER BY c.name, v.template, v.name COLLATE NOCASE")
+    clusters = {c["id"]: c for c in proxmox.list_clusters(db)}
+    moved = {(m["src_cluster_id"], m["src_vmid"]): m for m in db.query(
+        "SELECT m.src_cluster_id, m.src_vmid, m.dst_cluster_id, m.dst_vmid, c.name AS dst_cluster FROM vm_moves m "
+        "LEFT JOIN proxmox_clusters c ON c.id = m.dst_cluster_id WHERE m.kind = 'cluster' AND m.status = 'fertig' "
+        "ORDER BY m.id")}
     for r in rows:
+        r["moved_to"] = moved.get((r["cluster_id"], r["vmid"]))
         r["managed"] = json.loads(r.pop("plan_json"))["managed"] if r.get("plan_json") and \
             "managed" in json.loads(r["plan_json"]) else None
+        r["stage"] = proxmox.stage_of(clusters.get(r["cluster_id"]) or {}, r.get("node") or "")
         _decorate(r)
     return rows
 
@@ -254,7 +269,11 @@ def set_ip_manual(db: Database, cluster_id: int, vmid: int, ip: str) -> None:
 def vm_for_host(db: Database, host_id: str) -> dict | None:
     row = db.one("SELECT v.*, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
                  "WHERE v.host_id = ? ORDER BY v.updated_at DESC LIMIT 1", (host_id,))
-    return _decorate(row) if row else None
+    if not row:
+        return None
+    row = _decorate(row)
+    row["stage"] = proxmox.stage_of(proxmox.get_cluster(db, row["cluster_id"]) or {}, row.get("node") or "")
+    return row
 
 
 def get_vm(db: Database, cluster_id: int, vmid: int) -> dict | None:
@@ -263,6 +282,7 @@ def get_vm(db: Database, cluster_id: int, vmid: int) -> dict | None:
     if not row:
         return None
     row = _decorate(row)
+    row["stage"] = proxmox.stage_of(proxmox.get_cluster(db, cluster_id) or {}, row.get("node") or "")
     row["restore_test"] = db.one("SELECT ts, ok, volid, backup_time, duration, message FROM vm_restore_tests "
                                  "WHERE cluster_id = ? AND vmid = ? ORDER BY id DESC LIMIT 1", (cluster_id, vmid))
     return row
@@ -280,6 +300,7 @@ def action(db: Database, cluster_id: int, vmid: int, what: str, client=None) -> 
         raise proxmox.ProxmoxError("Templates werden nicht gesteuert")
     cluster = proxmox.get_cluster(db, cluster_id)
     client = client or proxmox.ProxmoxClient(cluster, timeout=30)
+    proxmox.locate(db, vm, client)
     upid = client.vm_action(vm["node"], vmid, what, vm["kind"])
     expected = {"start": "running", "stop": "stopped", "shutdown": "stopped"}.get(what)
     if expected:
@@ -297,6 +318,7 @@ def delete(db: Database, cluster_id: int, vmid: int, client=None, wait: bool = T
         raise proxmox.ProxmoxError("Templates werden nicht gelöscht")
     cluster = proxmox.get_cluster(db, cluster_id)
     client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    proxmox.locate(db, vm, client)
     if vm["status"] == "running":
         upid = client.vm_action(vm["node"], vmid, "stop", vm["kind"])
         if wait:
@@ -313,6 +335,7 @@ def add_nic(db: Database, vm: dict, nic: dict, client=None) -> str:
     """Zusätzliche Netzwerkkarte an eine bestehende VM hängen (Hotplug). Liefert den Proxmox-Namen (net1 …)."""
     cluster = proxmox.get_cluster(db, vm["cluster_id"])
     client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    proxmox.locate(db, vm, client)
     path = f"/nodes/{quote(vm['node'])}/qemu/{vm['vmid']}/config"
     cfg = client.request("GET", path) or {}
     free = next((f"net{i}" for i in range(1, 8) if f"net{i}" not in cfg), None)
@@ -326,6 +349,7 @@ def remove_nic(db: Database, vm: dict, mac: str, client=None) -> str:
     """Netzwerkkarte mit dieser MAC von der VM entfernen (nie net0)."""
     cluster = proxmox.get_cluster(db, vm["cluster_id"])
     client = client or proxmox.ProxmoxClient(cluster, timeout=60)
+    proxmox.locate(db, vm, client)
     path = f"/nodes/{quote(vm['node'])}/qemu/{vm['vmid']}/config"
     cfg = client.request("GET", path) or {}
     name = next((k for k, v in cfg.items() if re.match(r"^net[1-9]\d*$", k) and mac.lower() in str(v).lower()), None)
@@ -398,6 +422,7 @@ def _client_for(db: Database, vm: dict, timeout: int = 60):
 def refresh_guest(db: Database, vm: dict, client=None) -> dict:
     """Guest-Agent-Infos einer VM jetzt lesen (nur lesend – gilt auch für fremde VMs)."""
     client = client or _client_for(db, vm, timeout=20)
+    proxmox.locate(db, vm, client)
     info = client.guest_info(vm["node"], vm["vmid"])
     ip = client.first_ipv4(info)
     db.execute("UPDATE proxmox_vms SET guest_json = ?, ip_guest = CASE WHEN ? != '' THEN ? ELSE ip_guest END "
@@ -414,6 +439,7 @@ def _refresh_snapshots(db: Database, vm: dict, client) -> None:
 def refresh_backups(db: Database, vm: dict, client=None) -> list[dict]:
     """Backups einer VM jetzt neu lesen (z. B. nach einer Sicherung), statt auf den Detail-Abgleich zu warten."""
     client = client or _client_for(db, vm, timeout=30)
+    proxmox.locate(db, vm, client)
     backups = sorted((b for b in client.backups(vm["node"]) if b["vmid"] == vm["vmid"]), key=lambda b: b["time"])
     db.execute("UPDATE proxmox_vms SET backups_json = ? WHERE cluster_id = ? AND vmid = ?",
                (json.dumps(backups), vm["cluster_id"], vm["vmid"]))
@@ -424,6 +450,7 @@ def snapshot(db: Database, vm: dict, name: str, description: str, vmstate: bool 
     if not SNAP_NAME_RE.match(name or ""):
         raise proxmox.ProxmoxError("Snapshot-Name: Buchstabe am Anfang, dann Buchstaben, Ziffern, _ und - (2–40)")
     client = client or _client_for(db, vm)
+    proxmox.locate(db, vm, client)
     upid = client.snapshot_create(vm["node"], vm["vmid"], name, description, vm["kind"], vmstate)
     client.wait_task(vm["node"], upid, timeout=1800)
     _refresh_snapshots(db, vm, client)
@@ -433,6 +460,7 @@ def snapshot_delete(db: Database, vm: dict, name: str, client=None) -> None:
     if name not in {s["name"] for s in vm["snapshots"]}:
         raise proxmox.ProxmoxError("Snapshot nicht (mehr) vorhanden")
     client = client or _client_for(db, vm)
+    proxmox.locate(db, vm, client)
     upid = client.snapshot_delete(vm["node"], vm["vmid"], name, vm["kind"])
     client.wait_task(vm["node"], upid, timeout=1800)
     _refresh_snapshots(db, vm, client)
@@ -443,6 +471,7 @@ def rollback(db: Database, vm: dict, name: str, start: bool, client=None) -> Non
     if name not in {s["name"] for s in vm["snapshots"]}:
         raise proxmox.ProxmoxError("Snapshot nicht (mehr) vorhanden")
     client = client or _client_for(db, vm)
+    proxmox.locate(db, vm, client)
     upid = client.snapshot_rollback(vm["node"], vm["vmid"], name, vm["kind"], start)
     client.wait_task(vm["node"], upid, timeout=1800)
     _refresh_snapshots(db, vm, client)

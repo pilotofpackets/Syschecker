@@ -141,6 +141,7 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
     for vm in vms_for(db, p["target"]):
         try:
             client = client_for(vm)
+            proxmox.locate(db, vm, client)
             if p["kind"] == "backup":
                 msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p))
             else:

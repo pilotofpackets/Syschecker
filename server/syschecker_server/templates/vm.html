@@ -84,6 +84,62 @@
   {% endif %}
 </div>
 {% endif %}
+{% if not vm.template and (moves or can('operator')) %}
+<details class="fold" id="move" {{ 'open' if move_running }}><summary>Verschieben – anderer Node oder andere Umgebung{% if move_running %} <span class="badge warn">läuft</span>{% endif %}</summary>
+  <div class="fold-body">
+  {% if can('operator') %}
+  <h3 style="margin-top:0">Auf anderen Node (gleiche Umgebung „{{ vm.cluster }}“)</h3>
+  {% if move_nodes %}
+  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/migrate" class="form-row" data-confirm="VM {{ vm.name }} auf den gewählten Node verschieben?{{ ' Sie läuft dabei weiter (Live-Migration).' if vm.status == 'running' and vm.kind != 'lxc' }}">
+    <label>Ziel-Node<select name="node">{% for n in move_nodes %}<option value="{{ n }}">{{ n }}{{ ' (' ~ STAGES[node_stages[n]] ~ ')' if node_stages[n] != vm.stage }}</option>{% endfor %}</select></label>
+    <button type="submit">Verschieben</button>
+  </form>
+  <p class="muted" style="font-size:12px">Laufende VMs werden live verschoben, lokale Platten dabei mitkopiert (dauert je nach Größe); Container werden kurz neu gestartet. Mit CPU-Typ „host“ klappt Live-Migration nur zwischen gleichen CPUs.</p>
+  {% else %}<p class="muted">{{ node_error or 'Keine weiteren Nodes in dieser Umgebung.' }}</p>{% endif %}
+  {% endif %}
+  {% if can('admin') %}
+  <h3>In andere Umgebung (z. B. Test → Produktion)</h3>
+  {% if move_clusters %}
+  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/move" data-confirm="VM {{ vm.name }} in die gewählte Umgebung verschieben?">
+    <div class="fields">
+      <label class="field">Ziel-Umgebung<select name="cluster" id="mv_cluster" onchange="mvLoad(this.value)">{% for c in move_clusters %}<option value="{{ c.id }}">{{ c.name }} ({{ STAGES[c.stage] }})</option>{% endfor %}</select></label>
+      <label class="field">Ziel-Node<select name="node" id="mv_node"></select></label>
+      <label class="field">Ziel-Storage (alle Platten)<select name="storage" id="mv_storage"></select></label>
+      <label class="field">Ziel-Bridge (alle Netzwerkkarten)<select name="bridge" id="mv_bridge"></select></label>
+    </div>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="delete_source" value="1"> Quell-VM nach erfolgreichem Umzug löschen (sonst bleibt sie ausgeschaltet stehen)</label></p>
+    <div class="form-row"><label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
+      <button type="submit">In andere Umgebung verschieben</button></div>
+  </form>
+  <p class="muted" style="font-size:12px">Nutzt die Remote-Migration von Proxmox (dort als experimentell gekennzeichnet, ab Proxmox VE 7.3). Der Quell-Cluster verbindet sich dazu selbst mit dem Ziel-Node (Port 8006) und bekommt für diesen Auftrag Token und Fingerprint der Ziel-Umgebung. Die VM landet auf dem Node, dessen Adresse in der Ziel-Umgebung hinterlegt ist. MAC-Adressen und Hardware-UUID bleiben – die IP-Adresse passt das System nicht selbst an. Bauplan und Sicherungspläne zieht syschecker nach.</p>
+  <script>
+  function mvLoad(id) {
+    fetch('/proxmox/choices?cluster=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (d) {
+      var put = function (sel, items, value, label) { var e = document.getElementById(sel); e.innerHTML = items.map(function (i) { return '<option value="' + i + '"' + (i === value ? ' selected' : '') + '>' + (label ? label(i) : i) + '</option>'; }).join(''); };
+      var names = {prod: 'Produktion', test: 'Test', dev: 'Entwicklung'};
+      put('mv_node', d.nodes, d.default_node, function (n) { var st = (d.node_stages || {})[n]; return n + (st && st !== d.stage ? ' (' + names[st] + ')' : ''); });
+      put('mv_storage', d.storages, d.default_storage);
+      put('mv_bridge', d.bridges, d.default_bridge);
+      if (d.error) { alert('Proxmox: ' + d.error); }
+    });
+  }
+  document.getElementById('move').addEventListener('toggle', function () { if (this.open && !document.getElementById('mv_node').options.length) mvLoad(document.getElementById('mv_cluster').value); });
+  </script>
+  {% else %}<p class="muted">Keine weitere Proxmox-Umgebung eingerichtet (Verwaltung → Proxmox-Umgebungen, z. B. „Produktion“ und „Test“).</p>{% endif %}
+  {% endif %}
+  {% if moves %}
+  <h3>Bisherige Umzüge</h3>
+  <table><tr><th>Start</th><th>Von</th><th>Nach</th><th>Status</th><th>Hinweis</th></tr>
+    {% for mv in moves %}<tr><td>{{ mv.created_at|dt }}<div class="muted" style="font-size:11px">{{ mv.created_by }}</div></td>
+      <td>{{ mv.src_cluster or '–' }} / {{ mv.src_node }} · VM {{ mv.src_vmid }}</td>
+      <td>{% if mv.kind == 'cluster' %}<a href="/vms/{{ mv.dst_cluster_id }}/{{ mv.dst_vmid }}">{{ mv.dst_cluster or '–' }} / {{ mv.dst_node }} · VM {{ mv.dst_vmid }}</a>{% else %}{{ mv.dst_node }}{% endif %}</td>
+      <td><span class="badge {{ 'ok' if mv.status == 'fertig' else 'crit' if mv.status == 'fehlgeschlagen' else 'warn' }}">{{ mv.status }}</span></td>
+      <td style="font-size:12px">{{ mv.message }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  </div>
+</details>
+{% endif %}
 {% if can('admin') and not vm.template %}
 <div class="panel" style="border-color:var(--crit)">
   <h2 style="margin-top:0">Gefährlicher Bereich</h2>

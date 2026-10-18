@@ -38,9 +38,9 @@
       <label class="field" title="Fremde Maschinen: syschecker legt nur die VM an und richtet die Grundinstallation ein – kein Agent, danach nur Proxmox (Ping, Snapshots, Backups, Gastsystem-Infos).">Verwaltung<select name="managed">
         <option value="1" {{ 'selected' if plan.managed != false }}>mit Agent (überwacht und steuerbar)</option>
         <option value="0" {{ 'selected' if plan.managed == false }}>ohne Agent – fremde Maschine (nur VM + Grundinstallation)</option></select></label>
-      <label class="field">Proxmox-Umgebung<select name="px_cluster" id="px_cluster" onchange="loadPx(this.value)">{% for c in px.clusters %}<option value="{{ c.id }}" {{ 'selected' if c.id == px.cfg.id }}>{{ c.name }}</option>{% endfor %}</select></label>
-      <label class="field">Node<select name="px_node">{% for n in px.nodes %}<option {{ 'selected' if (pp.node or px.cfg.node) == n }}>{{ n }}</option>{% else %}<option value="{{ pp.node or px.cfg.node }}">{{ pp.node or px.cfg.node or '–' }}</option>{% endfor %}</select></label>
-      <label class="field">Template (Cloud-Image)<select name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }}>{{ t.vmid }} – {{ t.name }}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select></label>
+      <label class="field">Proxmox-Umgebung<select name="px_cluster" id="px_cluster" onchange="loadPx(this.value)">{% for c in px.clusters %}<option value="{{ c.id }}" {{ 'selected' if c.id == px.cfg.id }}>{{ c.name }}{{ ' (' ~ STAGES[c.stage] ~ ')' if c.stage != 'prod' }}</option>{% endfor %}</select></label>
+      <label class="field">Node<select name="px_node">{% for n in px.nodes %}<option value="{{ n }}" {{ 'selected' if (pp.node or px.cfg.node) == n }}>{{ n }}{{ ' (' ~ STAGES[px.node_stages[n]] ~ ')' if px.node_stages.get(n, 'prod') != px.stage }}</option>{% else %}<option value="{{ pp.node or px.cfg.node }}">{{ pp.node or px.cfg.node or '–' }}</option>{% endfor %}</select></label>
+      <label class="field">Template (Cloud-Image)<select name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }}>{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node and px.nodes|length > 1 }}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select></label>
       <label class="field">CPU-Kerne<input name="px_cores" type="number" min="1" max="128" value="{{ pp.cores or 2 }}"></label>
       <label class="field">RAM (MB)<input name="px_memory" type="number" min="256" step="256" value="{{ pp.memory or 2048 }}"></label>
       <label class="field">Festplatte<input name="px_disk" value="{{ pp.disk or '20G' }}" placeholder="20G"></label>
@@ -138,8 +138,8 @@ function fill(name, items, value, label) {
 function loadPx(id) {
   fetch('/proxmox/choices?cluster=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (d) {
     if (d.error) { alert('Proxmox: ' + d.error); }
-    fill('px_node', d.nodes, d.default_node);
-    fill('px_template', d.templates, '', function (t) { return t.vmid + ' – ' + t.name; });
+    fill('px_node', d.nodes, d.default_node, function (n) { var st = (d.node_stages || {})[n]; return n + (st && st !== d.stage ? ' (' + ({prod: 'Produktion', test: 'Test', dev: 'Entwicklung'})[st] + ')' : ''); });
+    fill('px_template', d.templates, '', function (t) { return t.vmid + ' – ' + t.name + (t.node && d.nodes.length > 1 ? ' (' + t.node + ')' : ''); });
     fill('px_bridge', d.bridges, d.default_bridge);
     fill('px_storage', d.storages, d.default_storage);
   });

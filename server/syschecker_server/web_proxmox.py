@@ -7,13 +7,14 @@ import json
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import catalog, proxmox, safety, vms
+from . import catalog, proxmox, safety, vmmove, vms
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem
-from .web import redirect, render
+from .web import redirect, render, templates
 
 router = APIRouter(include_in_schema=False)
+templates.env.globals.update(STAGES=proxmox.STAGES)
 
 
 @router.get("/proxmox/choices")
@@ -21,7 +22,7 @@ def proxmox_choices(cluster: int = 0, user: str = Depends(web_role("operator")),
     c = proxmox.choices(db, cluster or None)
     return JSONResponse({"nodes": c["nodes"], "templates": c["templates"], "bridges": c["bridges"],
                          "storages": c["storages"], "error": c["error"], "default_node": c["cfg"].get("node"),
-                         "default_bridge": c["cfg"].get("bridge"), "default_storage": c["cfg"].get("storage")})
+                         "default_bridge": c["cfg"].get("bridge"), "default_storage": c["cfg"].get("storage"), "stage": c["stage"], "node_stages": c["node_stages"]})
 
 
 @router.get("/settings/proxmox", response_class=HTMLResponse)
@@ -65,6 +66,10 @@ async def proxmox_save(request: Request, user: str = Depends(web_role("admin")),
         return redirect(back, err=str(e))
     cid = proxmox.save_cluster(db, cfg, cid)
     db.audit(user, "proxmox.config", f"{cfg['name']}: {cfg['url']}")
+    if cfg.get("_fingerprint_errors"):
+        return redirect(f"/settings/proxmox?cluster={cid}&test=1",
+                        err="Gespeichert, aber nicht von allen Node-Adressen ein Fingerprint: "
+                            + "; ".join(cfg["_fingerprint_errors"]))
     return redirect(f"/settings/proxmox?cluster={cid}&test=1", msg="Gespeichert – Verbindung wird getestet")
 
 
@@ -98,14 +103,19 @@ def _back(back: str, cluster_id: int, vmid: int) -> str:
 
 
 @router.get("/vms", response_class=HTMLResponse)
-def vms_page(request: Request, q: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def vms_page(request: Request, q: str = "", stage: str = "", user: str = Depends(require_web_user),
+             db: Database = Depends(get_db)):
     rows = vms.list_vms(db)
+    stages = sorted({r["stage"] for r in rows if not r["template"]}, key=list(proxmox.STAGES).index)
+    if stage in proxmox.STAGES:
+        rows = [r for r in rows if r["stage"] == stage]
     if q:
         ql = q.lower()
         rows = [r for r in rows if ql in (r["name"] or "").lower() or ql in (r["hostname"] or "").lower()
                 or ql == str(r["vmid"]) or ql in (r["node"] or "").lower()]
     errors = {c["name"]: db.get_setting(f"pve_sync_error_{c['id']}") for c in proxmox.list_clusters(db)}
-    return render(request, "vms.html", vms=rows, q=q, errors={k: v for k, v in errors.items() if v},
+    return render(request, "vms.html", vms=rows, q=q, stage=stage, stages=stages,
+                  errors={k: v for k, v in errors.items() if v},
                   last_sync=int(db.get_setting("pve_last_sync") or 0), ACTIONS=vms.ACTIONS)
 
 
@@ -137,8 +147,64 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
         guest = json.loads(vm.get("guest_json") or "null")
     except ValueError:
         guest = None
+    cluster = proxmox.get_cluster(db, cluster_id) or {}
+    nodes, node_error = [], ""
+    if can_operate(db, user) and not vm["template"]:
+        try:
+            nodes = [n for n in proxmox.ProxmoxClient(cluster, timeout=5).nodes() if n != vm["node"]]
+        except proxmox.ProxmoxError as e:
+            node_error = str(e)
+    others = [{"id": c["id"], "name": c["name"], "stage": proxmox.stage_of(c)}
+              for c in proxmox.list_clusters(db) if c["id"] != cluster_id and proxmox.configured(c)]
     return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS, guest=guest,
-                  safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX)
+                  safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX, move_nodes=nodes,
+                  node_stages={n: proxmox.stage_of(cluster, n) for n in nodes}, node_error=node_error,
+                  move_clusters=others, moves=vmmove.moves(db, cluster_id, vmid, limit=10),
+                  move_running=vmmove.running(db, cluster_id, vmid))
+
+
+def can_operate(db: Database, user: str) -> bool:
+    from .db import has_role
+    return has_role((db.get_user(user) or {}).get("role"), "operator")
+
+
+@router.post("/vms/{cluster_id}/{vmid}/migrate")
+def vm_migrate(cluster_id: int, vmid: int, node: str = Form(""), user: str = Depends(web_role("operator")),
+               db: Database = Depends(get_db)):
+    """Auf einen anderen Node derselben Umgebung verschieben."""
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm:
+        raise HTTPException(status_code=404)
+    _require_vm(db, user, cluster_id, vmid)
+    back = f"/vms/{cluster_id}/{vmid}#move"
+    try:
+        vmmove.start_node_move(db, vm, node, user)
+    except (ValueError, proxmox.ProxmoxError) as e:
+        return redirect(back, err=str(e))
+    db.audit(user, "vm.migrate", f"{vm['cluster']}/{vmid} {vm['name']} → {node}")
+    return redirect(back, msg=f"VM wird auf {node} verschoben – Stand unten unter „Verschieben“")
+
+
+@router.post("/vms/{cluster_id}/{vmid}/move")
+def vm_move(cluster_id: int, vmid: int, cluster: int = Form(0), node: str = Form(""), storage: str = Form(""),
+            bridge: str = Form(""), delete_source: str = Form(""), confirm_name: str = Form(""),
+            user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """In eine andere Proxmox-Umgebung verschieben (z. B. Test → Produktion)."""
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm:
+        raise HTTPException(status_code=404)
+    back = f"/vms/{cluster_id}/{vmid}#move"
+    if confirm_name.strip() != (vm["name"] or str(vmid)):
+        return redirect(back, err="Zum Verschieben den Namen der VM exakt eingeben")
+    try:
+        move_id = vmmove.start_cluster_move(db, vm, cluster, node, storage, bridge, bool(delete_source), user)
+    except (ValueError, proxmox.ProxmoxError) as e:
+        return redirect(back, err=str(e))
+    m = vmmove.get_move(db, move_id)
+    db.audit(user, "vm.move", f"{vm['cluster']}/{vmid} {vm['name']} → {m['dst_cluster']}/{m['dst_vmid']}"
+             f"{' (Quelle wird gelöscht)' if delete_source else ''}")
+    return redirect(back, msg=f"Umzug nach {m['dst_cluster']} läuft (VM {m['dst_vmid']} auf {m['dst_node']}) – "
+                              "das kann je nach Plattengröße dauern")
 
 
 @router.post("/vms/{cluster_id}/{vmid}/guest")

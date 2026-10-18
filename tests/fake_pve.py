@@ -24,6 +24,11 @@ class FakePve:
         self.next_id = 123
         self.snippets = ["local:snippets/syschecker-firstboot.yaml"]   # liegt auf dem Node
         self.clock = 1760000000 + 86400 * 365   # Zeitstempel neuer Snapshots
+        self.nodes = ["pve1"]    # Cluster: weitere Nodes anhängen; VMs mit "node" (Standard pve1)
+        self.migrations = []     # (vmid, von, nach, Formular)
+        self.remote_peer = None  # anderer FakePve: Ziel von remote_migrate
+        self.remote_calls = []
+        self.fingerprint = ""    # SHA-256 des eigenen Zertifikats (AA:BB:…)
         self.vms = {
             9000: {"name": "ubuntu-2404", "template": 1, "status": "stopped",
                    "config": {"scsi0": "local-lvm:base", "ide2": "local-lvm:vm-9000-cloudinit,media=cdrom"}},
@@ -74,10 +79,15 @@ class FakePve:
                 query = {k: v[0] for k, v in parse_qs(url.query).items()}
                 fake.calls.append((method, path, form))
                 parts = path.strip("/").split("/")
+                node = "pve1"
+                if len(parts) >= 2 and parts[0] == "nodes" and parts[1] in fake.nodes:
+                    node = parts[1]               # alle Nodes verhalten sich wie pve1, VMs aber nur auf ihrem Node
+                    parts[1] = "pve1"
+                    path = "/" + "/".join(parts)
                 with fake_lock:
-                    return self._route(method, path, parts, query, form)
+                    return self._route(method, path, parts, query, form, node)
 
-            def _route(self, method, path, parts, query, form):
+            def _route(self, method, path, parts, query, form, node="pve1"):
                 vms = fake.vms
                 if method == "GET" and len(parts) == 6 and parts[2] == "qemu" and parts[4] == "agent":
                     g = fake.guest.get(int(parts[3]))
@@ -108,7 +118,7 @@ class FakePve:
                 if (method, path) == ("GET", "/version"):
                     return self._reply({"version": "8.2.4"})
                 if (method, path) == ("GET", "/nodes"):
-                    return self._reply([fake.node_status])
+                    return self._reply([fake.node_status] + [dict(fake.node_status, node=n) for n in fake.nodes[1:]])
                 if (method, path) == ("GET", "/nodes/pve1/status"):
                     return self._reply({"loadavg": fake.loadavg, "pveversion": "pve-manager/8.2.4/faa83925c9641325",
                                         "kversion": "Linux 6.8.12-1-pve #1 SMP PREEMPT_DYNAMIC",
@@ -126,7 +136,9 @@ class FakePve:
                     return self._reply(fake.ceph)
                 if (method, path) == ("GET", "/cluster/status"):
                     return self._reply([{"type": "cluster", "name": "lab", "quorate": fake.quorate, "nodes": 1},
-                                        {"type": "node", "name": "pve1", "online": 1}])
+                                        {"type": "node", "name": fake.nodes[0], "online": 1, "local": 1}]
+                                       + [{"type": "node", "name": n, "online": 1, "local": 0}
+                                          for n in fake.nodes[1:]])
                 if (method, path) == ("GET", "/nodes/pve1/network"):
                     return self._reply([{"iface": "vmbr0"}, {"iface": "vmbr1"}])
                 if (method, path) == ("GET", "/nodes/pve1/storage"):
@@ -149,7 +161,7 @@ class FakePve:
                     return self._reply([dict(st, type="storage", id=f"storage/{st['node']}/{st['storage']}")
                                         for st in fake.storages])
                 if (method, path) == ("GET", "/cluster/resources"):
-                    return self._reply([{"vmid": i, "type": "qemu", "node": "pve1", "name": v["name"],
+                    return self._reply([{"vmid": i, "type": "qemu", "node": v.get("node", "pve1"), "name": v["name"],
                                          "status": v["status"], "template": v.get("template", 0),
                                          "cpu": v.get("cpu", 0) if v["status"] == "running" else 0,
                                          "maxcpu": v.get("maxcpu", 1), "mem": v.get("mem", 0) if v["status"] == "running"
@@ -174,19 +186,51 @@ class FakePve:
                     return self._reply(upid)
                 if (method, path) == ("GET", "/nodes/pve1/qemu"):
                     return self._reply([{"vmid": i, "name": v["name"], "template": v.get("template", 0),
-                                         "status": v["status"]} for i, v in sorted(vms.items())])
+                                         "status": v["status"]} for i, v in sorted(vms.items())
+                                        if v.get("node", "pve1") == node])
                 if len(parts) >= 4 and parts[:3] == ["nodes", "pve1", "qemu"] and parts[3].isdigit():
                     vmid = int(parts[3])
                     rest = parts[4:]
                     if vmid not in vms:
                         return self._reply(f"VM {vmid} existiert nicht", 404)
                     vm = vms[vmid]
+                    if vm.get("node", "pve1") != node:
+                        return self._reply(f"Configuration file 'nodes/{node}/qemu-server/{vmid}.conf' does not exist",
+                                           500)
                     if method == "POST" and rest == ["clone"]:
                         new = int(form["newid"])
-                        vms[new] = {"name": form.get("name", ""), "template": 0, "status": "stopped",
+                        target = form.get("target") or node
+                        if target != node:
+                            disk_st = str(vm["config"].get("scsi0", "")).split(":", 1)[0]
+                            if not any(st["storage"] == disk_st and st.get("shared") for st in fake.storages):
+                                return self._reply(f"can't clone VM to node '{target}' (VM uses local storage)", 500)
+                        vms[new] = {"name": form.get("name", ""), "template": 0, "status": "stopped", "node": target,
                                     "config": {"scsi0": f"local-lvm:vm-{new}-disk-0,size=3G", "smbios1": UUID}}
                         fake.next_id = new + 1
-                        return self._reply(f"UPID:pve1:clone{new}")
+                        return self._reply(f"UPID:{node}:clone{new}")
+                    if method == "POST" and rest == ["remote_migrate"]:
+                        fake.remote_calls.append(dict(form))
+                        ep = dict(x.split("=", 1) for x in form["target-endpoint"].split(","))
+                        peer = fake.remote_peer
+                        upid = f"UPID:{node}:remotemigrate{vmid}"
+                        if not peer or f"https://{ep['host']}:{ep['port']}" != peer.url \
+                                or ep.get("fingerprint") != peer.fingerprint \
+                                or ep["apitoken"] != "PVEAPIToken=root@pam!syschecker=geheim":
+                            fake.tasks[upid] = "remote migration failed: target unreachable or auth failed"
+                            return self._reply(upid)
+                        new = int(form["target-vmid"])
+                        peer.vms[new] = dict(vm, node=peer.nodes[0], config=dict(vm["config"]),
+                                             status="running" if form.get("online") == "1" else "stopped")
+                        if form.get("delete") == "1":
+                            del vms[vmid]
+                        else:
+                            vm["status"] = "stopped"
+                        fake.tasks[upid] = "OK"
+                        return self._reply(upid)
+                    if method == "POST" and rest == ["migrate"]:
+                        fake.migrations.append((vmid, node, form["target"], dict(form)))
+                        vm["node"] = form["target"]
+                        return self._reply(f"UPID:{node}:migrate{vmid}")
                     if rest == ["config"] and method == "GET":
                         return self._reply(vm["config"])
                     if rest == ["config"] and method == "POST":
@@ -250,6 +294,10 @@ class FakePve:
         ctx.load_cert_chain(str(cert), str(key))
         self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
         self.url = f"https://127.0.0.1:{self.server.server_address[1]}"
+        der = ssl.PEM_cert_to_DER_cert(cert.read_text())
+        import hashlib
+        digest = hashlib.sha256(der).hexdigest().upper()
+        self.fingerprint = ":".join(digest[i:i + 2] for i in range(0, 64, 2))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self):

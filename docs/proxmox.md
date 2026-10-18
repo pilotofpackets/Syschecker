@@ -19,9 +19,49 @@ Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, VM
 
 ### 2. In syschecker hinterlegen
 
-Menü **Verwaltung → Proxmox-Umgebungen** (nur Admins). Mehrere **Umgebungen** sind möglich (z. B. „Standort A“, „Standort B“ oder getrennte Cluster) – jede mit eigenem Token, Fingerprint und Standard-Node/-Bridge/-Storage. Im Bauplan wird die Umgebung ausgewählt; Nodes, Templates, Bridges und Storages laden dann aus genau dieser Umgebung. Pro Umgebung: URL (`https://pve.lan:8006`), Token-ID (`root@pam!syschecker`), Secret. Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
+Menü **Verwaltung → Proxmox-Umgebungen** (nur Admins). Mehrere **Umgebungen** sind möglich (z. B. „Standort A“, „Standort B“ oder getrennte Cluster) – jede mit eigenem Token, Fingerprint und Standard-Node/-Bridge/-Storage. Im Bauplan wird die Umgebung ausgewählt; Nodes, Templates, Bridges und Storages laden dann aus genau dieser Umgebung. Pro Umgebung: URL (`https://pve.lan:8006`, im Cluster zusätzlich die Adressen der anderen Nodes – siehe unten), Token-ID (`root@pam!syschecker`), Secret und der Zweck (Produktion, Test, Entwicklung). Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
 
 Das Secret wird nie wieder angezeigt; leer lassen = unverändert.
+
+### Cluster mit mehreren Nodes
+
+Eine Umgebung ist ein ganzer Proxmox-Cluster: VM-Liste, Templates, freie VM-IDs, Quorum und Storages kommen clusterweit,
+Aktionen laufen auf dem Node, auf dem die VM gerade steht. Damit das auch klappt, wenn ein Node aus ist:
+
+1. **Mehrere Node-Adressen hinterlegen.** Im Feld *Proxmox-URL* den ersten Node, unter *Weitere Node-Adressen im
+   Cluster* die übrigen (eine je Zeile, z. B. `https://pve2.lan:8006`). Ist ein Node nicht erreichbar, nimmt syschecker
+   den nächsten und bleibt bei dem, bis er ausfällt. Der Verbindungstest zeigt jede Adresse einzeln.
+2. **Zertifikate: am besten die Cluster-CA.** Jeder Node hat ein eigenes Zertifikat, signiert von der Cluster-CA.
+   *Zertifikatsprüfung: gegen CA prüfen* und den Inhalt von `/etc/pve/pve-root-ca.pem` (auf einem beliebigen Node,
+   `cat /etc/pve/pve-root-ca.pem`) ins Feld *CA-Zertifikat* – dann gelten alle Nodes, auch später hinzugekommene. Die
+   Adressen müssen dabei zum Zertifikat passen (Node-Name, FQDN oder IP des Nodes – so stellt Proxmox sie aus).
+   Alternativ beim Fingerprint-Pinning: „Fingerprint übernehmen“ holt die Fingerprints **aller** Adressen; im Feld
+   steht dann einer je Node. Kommt ein Node dazu, den Knopf erneut drücken.
+3. **Ein Token für den Cluster.** Tokens gelten clusterweit (`/etc/pve` wird repliziert) – einmal anlegen genügt.
+4. **Templates.** Ein Template liegt in Proxmox immer auf genau einem Node. Wählt man im Bauplan einen anderen Node,
+   nimmt syschecker, was passt:
+   - ein **gleichnamiges Template auf dem Ziel-Node** (z. B. `ubuntu-2404` als 9000 auf pve1 und 9001 auf pve2) – oder
+   - liegt das Template auf **gemeinsamem Storage** (Ceph, NFS …), wird es auf seinem Node geklont und die VM auf den
+     Ziel-Node gelegt (`clone` mit `target`).
+   - Sonst bricht die Vorab-Prüfung mit einer Erklärung ab (Template liegt auf lokalem Storage) – es entsteht keine VM.
+   In der Template-Auswahl steht der Node dabei.
+5. **Firstboot-Snippet:** muss auf **jedem** Node liegen, auf dem VMs entstehen – entweder je Node in `local` ablegen
+   oder einmal auf einem gemeinsamen Storage mit Inhaltstyp „Snippets“ (z. B. CephFS, NFS) und diesen als
+   *Snippet-Storage* eintragen. Der Verbindungstest prüft alle Nodes.
+6. **Backups auf gemeinsamem Storage** (PBS, NFS) sieht jeder Node; syschecker zeigt jedes Backup trotzdem nur einmal.
+7. **Live-Migration:** CPU-Typ `x86-64-v2-AES` (Standard im Bauplan), siehe [CPU-Typ](#cpu-typ).
+
+Verschiebt Proxmox eine VM (HA, Wartung, Migration), fragt syschecker vor jeder Aktion (Snapshot, Backup, Start,
+Löschen …) den aktuellen Node nach – Aufträge laufen also auch direkt nach einer Migration auf dem richtigen Node.
+
+### Produktion, Test, Entwicklung
+
+Jede Umgebung hat einen **Zweck**: Produktion (Standard), Test oder Entwicklung. Einzelne Nodes können abweichen –
+Feld *Einzelne Nodes mit anderem Zweck*, je Zeile `pve-test = test` oder `pve9 = dev` (ein Node ohne Angabe gilt als
+Test). So lässt sich ein Test-Node in einem Produktiv-Cluster genauso kennzeichnen wie ein eigener Test-Cluster.
+Angezeigt wird das in der VM-Liste (mit Filter, sobald es mehrere Arten gibt), auf der VM- und Host-Seite, in der
+Umgebungs-Liste und im Bauplan bei Umgebung und Node. API: Felder `stage` und `node_stages` der Umgebung;
+`/proxmox/choices` liefert `node_stages` je Node, VMs haben `stage`.
 
 ### 3. Firstboot-Snippet ablegen (einmalig pro Node)
 
@@ -95,6 +135,45 @@ Die **Prognose** rechnet wie bei den Host-Festplatten (siehe [zustand.md](zustan
 **Rechte im Token:** `Sys.Audit` (Node-Status, Updates, Zertifikate, ZFS, Ceph, Quorum) und `Datastore.Audit` (Storages) – am einfachsten die Rolle `PVEAuditor` auf Pfad `/` zusätzlich vergeben. Fehlt ein Recht, bleiben die betroffenen Spalten leer („–“), die übrigen Prüfungen laufen weiter.
 
 ---
+
+### 9. VMs verschieben (anderer Node, andere Umgebung)
+
+Auf der VM-Seite unter **Verschieben**:
+
+- **Auf anderen Node** (gleiche Umgebung, ab Operator): Proxmox-Migration. Laufende VMs werden **live** verschoben,
+  lokale Platten mitkopiert (`with-local-disks`); Container werden kurz neu gestartet. API:
+  `POST /api/v1/proxmox/vms/{cluster}/{vmid}/migrate` mit `{"node": "pve2"}`.
+- **In andere Umgebung**, z. B. von Test nach Produktion (nur Admin, Name der VM bestätigen): Ziel-Umgebung, Ziel-Node,
+  Ziel-Storage (für alle Platten) und Ziel-Bridge (für alle Netzwerkkarten) wählen. API:
+  `POST /api/v1/proxmox/vms/{cluster}/{vmid}/move` mit `{"cluster": 2, "node": "pve1", "storage": "ceph",
+  "bridge": "vmbr0", "delete_source": false, "confirm_name": "app01"}`.
+
+Wie der Umzug zwischen Umgebungen läuft:
+
+- syschecker nutzt die **Remote-Migration von Proxmox** (`remote_migrate`, ab Proxmox VE 7.3, von Proxmox als
+  **experimentell** gekennzeichnet). Der **Quell-Cluster verbindet sich selbst mit dem Ziel-Node** (8006/tcp) – diese
+  Verbindung muss die Firewall erlauben (siehe [netzwerk.md](netzwerk.md#3-proxmox)).
+- Dazu gibt syschecker dem Quell-Cluster für diesen Auftrag Adresse, **API-Token und Zertifikats-Fingerprint der
+  Ziel-Umgebung** mit. Den Fingerprint liest syschecker aus der bereits geprüften Verbindung zum Ziel (Fingerprint oder
+  CA). Eine Ziel-Umgebung ohne Zertifikatsprüfung wird abgelehnt. Empfehlung: für die Ziel-Umgebung ein eigenes Token
+  nur mit den nötigen Rechten.
+- **Rechte im Ziel:** wie für Baupläne (VMs anlegen, Storage belegen, Bridge nutzen) und zusätzlich **`Sys.Incoming`**
+  auf `/` – das Recht für eingehende Migrationen; es steckt in keiner der Standard-Rollen außer `Administrator`, also z. B.
+  eine eigene Rolle mit `Sys.Incoming` anlegen und dem Token geben. Im Quell-Cluster braucht das Token `VM.Migrate`
+  (in `PVEVMAdmin` enthalten). Fehlt etwas, steht die Meldung von Proxmox unter *Bisherige Umzüge*.
+- Die VM landet auf dem **Node, dessen Adresse** der Quell-Cluster anspricht. Deshalb muss jeder Ziel-Node als
+  Node-Adresse der Ziel-Umgebung hinterlegt sein (siehe [Cluster mit mehreren Nodes](#cluster-mit-mehreren-nodes)).
+- **VM-ID:** dieselbe, wenn sie im Ziel frei ist, sonst die nächste freie.
+- **MAC-Adressen und Hardware-UUID bleiben**, die IP-Adresse im Gastsystem auch – wechselt das Netz (anderes VLAN,
+  anderes Subnetz), muss sie im System angepasst werden.
+- **Quell-VM:** bleibt standardmäßig **ausgeschaltet** im Quell-Cluster stehen (Rückweg) und ist in der VM-Liste als
+  „umgezogen nach …“ gekennzeichnet; mit *Quell-VM nach erfolgreichem Umzug löschen* räumt Proxmox sie weg.
+- **Danach** stellt syschecker Bauplan und Sicherungspläne (Auswahl einzelner VMs) auf die VM in der Ziel-Umgebung um
+  und gleicht beide Umgebungen ab; der Host (Agent) gehört dann zur neuen VM. Snapshots der Quell-VM ziehen nicht mit.
+
+Umzüge laufen im Hintergrund – je nach Plattengröße dauert das. Stand und Ergebnis: Abschnitt *Bisherige Umzüge* der
+VM-Seite, Benachrichtigung „VM verschoben“ bzw. „VM verschieben fehlgeschlagen“, API `GET /api/v1/proxmox/vm-moves`.
+Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 
 ## VM-Sicherung und Sicherungsziele
 
