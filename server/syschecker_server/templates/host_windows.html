@@ -104,6 +104,7 @@
 
   <div class="panel">
     <div class="toolbar" style="margin:0"><h2 style="margin:0">Veraltete Programme <span class="muted" style="font-size:13px;font-weight:400">laut winget</span></h2></div>
+    <p class="muted" style="font-size:12px">Hinweis: Programme, die nur im Benutzerprofil installiert sind (z. B. Zoom oder Teams „nur für mich“), sieht winget unter dem Systemkonto nicht – sie fehlen in dieser Liste. Alle Programme: Reiter „Software“.</p>
     {% if apps %}
     <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Ausgewählte Programme per winget aktualisieren?">
       <input type="hidden" name="type" value="app_update"><input type="hidden" name="back" value="updates">

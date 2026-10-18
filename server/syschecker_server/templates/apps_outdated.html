@@ -2,11 +2,17 @@
 {% block title %}Veraltete Programme{% endblock %}
 {% block content %}
 <h1>Veraltete Programme</h1>
-<p class="muted">Programme auf Windows- und macOS-Rechnern, für die es eine neuere Version gibt – Windows laut <strong>winget</strong> (Herstellerkatalog, alle 6 Stunden),
-  macOS im Vergleich mit dem öffentlichen <strong>Homebrew-Katalog</strong> (täglich). Apple-eigene Programme und Windows-Updates stehen unter Updates.
+<p class="muted">Programme auf Windows- und macOS-Rechnern, für die es eine neuere Version gibt – Windows laut <strong>winget</strong> (Herstellerkatalog, alle {{ cfg.winget_hours }} Stunde{{ 'n' if cfg.winget_hours != 1 }}),
+  macOS im Vergleich mit dem öffentlichen <strong>Homebrew-Katalog</strong> (neu geladen alle {{ cfg.cask_hours }} Stunde{{ 'n' if cfg.cask_hours != 1 }}, verglichen bei jedem Bericht eines Macs). Apple-eigene Programme und Windows-Updates stehen unter Updates.
   {% if cfg.scope == 'risky' %}Als <strong>Sicherheitslücke</strong> zählen die riskanten Programme (<span class="badge crit">riskant</span>, Liste unten).{% else %}Jedes veraltete Programm zählt als <strong>Sicherheitslücke</strong>.{% endif %}</p>
 
 {% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – Einstellungen unten.</div>{% endif %}
+<div class="flash" style="margin-bottom:12px"><strong>Grenzen – nicht jedes Programm wird erfasst:</strong>
+  <ul style="margin:4px 0 0 18px;padding:0">
+    <li><strong>Windows:</strong> Programme, die nur im <strong>Benutzerprofil</strong> installiert sind (z. B. Zoom, Teams oder Chrome „nur für mich“ unter <code>%LOCALAPPDATA%</code>), sieht winget unter dem Systemkonto nicht – sie fehlen hier. Auf Windows Server ohne winget gibt es keine Liste.</li>
+    <li><strong>macOS:</strong> Programme, die der <strong>Homebrew-Katalog nicht kennt</strong> (Branchen- und Eigenentwicklungen, manche App-Store-Apps), fehlen hier. Verglichen wird über den Programmnamen.</li>
+  </ul>
+  Die vollständige Programmliste steht je Rechner im Reiter „Software“ bzw. „Programme“.</div>
 <div class="panel">
   <table><tr><th>Programm</th><th>neueste Version</th><th>Rechner</th><th></th></tr>
     {% for g in groups %}<tr>
@@ -28,8 +34,10 @@
   {% if can('admin') %}
   <form method="post" action="/settings/appupdates">
     <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> veraltete Programme erfassen</label></p>
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="cask_sync" value="1" {{ 'checked' if cfg.cask_sync }}> Homebrew-Katalog täglich laden (formulae.brew.sh, für Macs)</label></p>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="cask_sync" value="1" {{ 'checked' if cfg.cask_sync }}> Homebrew-Katalog regelmäßig laden (formulae.brew.sh, für Macs)</label></p>
     <div class="fields">
+      <label class="field">Windows: winget abfragen alle … Stunden<input name="winget_hours" type="number" min="1" max="24" value="{{ cfg.winget_hours }}"></label>
+      <label class="field">macOS: Homebrew-Katalog laden alle … Stunden<input name="cask_hours" type="number" min="1" max="24" value="{{ cfg.cask_hours }}"></label>
       <label class="field">Als Sicherheitslücke zählen<select name="scope">{% for k, v in SCOPES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.scope == k }}>{{ v }}</option>{% endfor %}</select></label>
     </div>
     <label class="field" style="margin-top:8px">Riskante Programme (ein Muster je Zeile: ganzes Wort bzw. Wortfolge im Namen)<textarea name="risky_patterns" rows="10" style="font-family:monospace;font-size:12px">{{ cfg.risky_patterns }}</textarea></label>
@@ -37,6 +45,6 @@
   </form>
   <form method="post" action="/apps/catalog/sync" style="margin-top:8px"><button class="secondary" type="submit">Homebrew-Katalog jetzt laden</button></form>
   {% endif %}
-  <p class="muted" style="font-size:12px">Windows: winget läuft unter SYSTEM und sieht für alle Benutzer installierte Programme; nur für einen Benutzer installierte (z. B. Zoom im Benutzerprofil) fehlen. macOS: Vergleich über den Programmnamen; Programme, die Homebrew nicht kennt, fehlen.</p>
+  <p class="muted" style="font-size:12px">Den Abstand bekommen die Windows-Agents mit der Antwort auf ihren nächsten Bericht (Agent ab 0.13.1-win; ältere fragen alle 6 Stunden). Nach einem Update-Job und „Inventar aktualisieren“ fragt der Agent sofort neu.</p>
 </div>
 {% endblock %}

@@ -314,8 +314,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/notifications` | admin | Versandprotokoll der Benachrichtigungen (neueste zuerst). |
-| GET | `/api/v1/settings/appupdates` | admin | Einstellungen (an/aus, Homebrew-Abgleich, was als Lücke zählt, Muster-Liste) und Stand des Katalogs. |
-| PUT | `/api/v1/settings/appupdates` | admin | Teiländerung, z. B. {"scope": "all"} oder {"risky_patterns": "chrome\nfirefox"}. |
+| GET | `/api/v1/settings/appupdates` | admin | Einstellungen (an/aus, Homebrew-Abgleich, Abstände winget_hours/cask_hours in Stunden, was als Lücke zählt, Muster-Liste) und Stand des Katalogs. |
+| PUT | `/api/v1/settings/appupdates` | admin | Teiländerung, z. B. {"scope": "all"}, {"winget_hours": 2, "cask_hours": 2} (1–24) oder {"risky_patterns": "chrome\nfirefox"}. |
 | GET | `/api/v1/settings/auth` | admin | Auth Get |
 | PUT | `/api/v1/settings/auth` | admin | LDAP/SSO; ldap_bind_password und oidc_client_secret: leer = unverändert, „…_clear“: true löscht. |
 | POST | `/api/v1/settings/auth/test` | admin | what: ldap (optional username/password einer Testanmeldung) / oidc (Discovery). |

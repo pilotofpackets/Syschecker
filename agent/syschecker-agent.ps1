@@ -12,7 +12,7 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.13.0-win'
+$AgentVersion = '0.13.1-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
@@ -831,8 +831,10 @@ function ConvertFrom-WingetTable([string[]]$Lines) {
 }
 
 function Get-AppUpdates([switch]$Force) {
-    # Veraltete Programme laut winget (alle 6 Stunden, nach Update-Jobs sofort); $null = nicht abfragbar
-    if (-not $Force -and (Test-Path $AppsCache) -and ((Get-Date) - (Get-Item $AppsCache).LastWriteTime).TotalHours -lt 6) {
+    # Veraltete Programme laut winget (Abstand vom Server, Standard 2 Stunden; nach Update-Jobs sofort);
+    # $null = nicht abfragbar
+    $hours = [Math]::Max(1, [Math]::Min(24, [int]$script:AppCheckHours))
+    if (-not $Force -and (Test-Path $AppsCache) -and ((Get-Date) - (Get-Item $AppsCache).LastWriteTime).TotalHours -lt $hours) {
         return @{ apps = @(Read-JsonList $AppsCache) }
     }
     $exe = Get-WingetPath
@@ -994,6 +996,7 @@ if ($RunJob) { Invoke-JobFile $RunJob; exit 0 }
 
 $script:Conf = Read-Config
 $script:NextReport = [datetime]::MinValue
+$script:AppCheckHours = 2
 $heartbeat = 10; $reportEvery = 300
 $lastLoop = Get-Date; $planned = 0; $failed = $false
 Write-Log "Agent $AgentVersion gestartet (Server $($script:Conf.server_url))"
@@ -1015,6 +1018,7 @@ while ($true) {
                 $script:SeclogPending = $null
             }
             $script:CollectSeclog = [bool]$resp.collect_seclog
+            if ($resp.app_check_hours) { $script:AppCheckHours = [int]$resp.app_check_hours }
             $script:NextReport = (Get-Date).AddSeconds($reportEvery)
             if ($resp.server_url -and $resp.server_url -ne $script:Conf.server_url) {
                 try {

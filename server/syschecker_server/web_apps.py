@@ -76,6 +76,8 @@ async def settings_save(request: Request, user: str = Depends(web_role("admin"))
     try:
         appupdates.save_config(db, {"enabled": form.get("enabled") == "1", "cask_sync": form.get("cask_sync") == "1",
                                     "scope": form.get("scope") or "risky",
+                                    "winget_hours": form.get("winget_hours") or appupdates.DEFAULTS["winget_hours"],
+                                    "cask_hours": form.get("cask_hours") or appupdates.DEFAULTS["cask_hours"],
                                     "risky_patterns": form.get("risky_patterns") or ""}, user)
     except ValueError as e:
         return redirect("/apps/outdated#settings", err=str(e))
@@ -121,14 +123,16 @@ def api_host_outdated(host_id: str, user: str = Depends(api_role("viewer")), db:
 
 @api.get("/settings/appupdates")
 def api_settings(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
-    """Einstellungen (an/aus, Homebrew-Abgleich, was als Lücke zählt, Muster-Liste) und Stand des Katalogs."""
+    """Einstellungen (an/aus, Homebrew-Abgleich, Abstände winget_hours/cask_hours in Stunden, was als Lücke zählt,
+    Muster-Liste) und Stand des Katalogs."""
     return {**appupdates.config(db), **_status(db)}
 
 
 @api.put("/settings/appupdates")
 def api_settings_put(body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                      db: Database = Depends(get_db)):
-    """Teiländerung, z. B. {"scope": "all"} oder {"risky_patterns": "chrome\\nfirefox"}."""
+    """Teiländerung, z. B. {"scope": "all"}, {"winget_hours": 2, "cask_hours": 2} (1–24) oder
+    {"risky_patterns": "chrome\\nfirefox"}."""
     try:
         cfg = appupdates.save_config(db, body, user)
     except ValueError as e:

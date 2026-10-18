@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -161,3 +162,42 @@ def test_winget_table_parsing(tmp_path):
         ("7-Zip 24.07 (x64)", "7zip.7zip", "24.07", "24.08"),
         ("Ein sehr langer Programmname der abg…", "Vendor.VeryLongProductNam…", "1.0", "2.0")], r.stderr
     assert out[1] == "NULL=True"
+
+
+def test_intervals(app, client, api, web):
+    """winget- und Homebrew-Abstand: Standard 2 Stunden, im Webinterface und per API einstellbar."""
+    db = app.state.db
+    cfg = api.get("/api/v1/settings/appupdates").json()
+    assert cfg["winget_hours"] == 2 and cfg["cask_hours"] == 2
+    hid, a, rep = windows_host(app, client)
+    assert a.post("/api/v1/agent/report", json=rep).json()["app_check_hours"] == 2
+    assert api.put("/api/v1/settings/appupdates", json={"winget_hours": 6, "cask_hours": 12}).status_code == 200
+    assert a.post("/api/v1/agent/report", json=rep).json()["app_check_hours"] == 6
+    for bad in ({"winget_hours": 0}, {"cask_hours": 25}, {"winget_hours": "x"}):
+        assert api.put("/api/v1/settings/appupdates", json=bad).status_code == 400
+    web.post("/settings/appupdates", data={"enabled": "1", "cask_sync": "1", "scope": "risky", "winget_hours": "3",
+                                           "cask_hours": "4", "risky_patterns": "chrome"})
+    assert (appupdates.config(db)["winget_hours"], appupdates.config(db)["cask_hours"]) == (3, 4)
+    page = web.get("/apps/outdated").text
+    assert 'name="winget_hours"' in page and "alle 3 Stunden" in page and "alle 4 Stunden" in page
+    assert "Benutzerprofil" in page and "Homebrew-Katalog nicht kennt" in page              # Grenzen sichtbar
+    assert "nur im Benutzerprofil installiert" in web.get(f"/hosts/{hid}?tab=updates").text
+    # Homebrew-Katalog: nach Ablauf des Abstands neu laden
+    calls = []
+    monkey = appupdates._http_get
+    appupdates._http_get = lambda url: calls.append(url) or json.dumps(CASKS).encode()
+    try:
+        enroll(client, "mac1")
+        db.execute("UPDATE hosts SET os_id = 'macos' WHERE hostname = 'mac1'")
+        tick = appupdates.scheduled_task(db)
+        now = time.time()
+        db.set_setting("appupdates_cask_sync", str(int(now - 3 * 3600)))
+        tick(now)
+        assert calls == []                                           # 3 h her, Abstand 4 h
+        db.set_setting("appupdates_cask_sync", str(int(now - 5 * 3600)))
+        tick(now)
+        assert calls == [appupdates.CASK_API]
+        assert api.put("/api/v1/settings/appupdates", json={"enabled": False}).status_code == 200
+        assert "app_check_hours" not in a.post("/api/v1/agent/report", json=rep).json()
+    finally:
+        appupdates._http_get = monkey

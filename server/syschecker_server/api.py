@@ -587,6 +587,10 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         resp["collect_dhcp"] = True
     if seclog.config(db)["enabled"]:                  # Sicherheitsprotokoll seit dem letzten Bericht mitliefern
         resp["collect_seclog"] = True
+    from . import appupdates
+    apps_cfg = appupdates.config(db)
+    if apps_cfg["enabled"]:                           # Windows: winget so oft nach veralteten Programmen fragen
+        resp["app_check_hours"] = apps_cfg["winget_hours"]
     if db.get_setting("public_url"):        # Server-Umzug: Agents auf die neue Adresse umstellen
         resp["server_url"] = settings.public_url
     return resp

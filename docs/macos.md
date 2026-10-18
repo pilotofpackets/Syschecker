@@ -80,7 +80,7 @@ Prüfen am Mac: `sudo launchctl print system/de.syschecker.agent`, Protokoll
   Rest. Für macOS-Updates auf Apple-Chip-Macs ist das MDM (Declarative Device Management) der richtige Weg.
 - **Neustart:** der angemeldete Benutzer bekommt vorher eine Mitteilung (Vorwarnzeit aus den Client-Einstellungen).
 - **Ohne MDM bleibt es analog:** macOS-Updates auf Apple-Chip-Macs und Programm-Updates installiert der Benutzer. Damit es nicht liegen bleibt: Knopf **„Benutzer erinnern“** (Reiter Updates, oder flottenweit unter *Veraltete Programme*) schickt ihm eine Mitteilung mit den ausstehenden Updates (Job `mac_notify`).
-- **Veraltete Programme** (Chrome, Firefox, Zoom, VLC …) erkennt der Server über den öffentlichen Homebrew-Katalog – siehe [clients.md](clients.md#veraltete-programme).
+- **Veraltete Programme** (Chrome, Firefox, Zoom, VLC …) erkennt der Server über den öffentlichen Homebrew-Katalog (neu geladen standardmäßig alle 2 Stunden, einstellbar; Programme, die Homebrew nicht kennt, fehlen) – siehe [clients.md](clients.md#veraltete-programme).
 - **Automatische Updates einschalten** (Job/Fix): setzt prüfen, laden, Sicherheits-Antworten, macOS-Updates und
   App-Store-Updates. Ein MDM-Profil überschreibt das.
 - **Firewall-Auswertung:** die macOS-Firewall arbeitet je Programm. „Von außen“ wertet „alle blockieren“, die

@@ -99,9 +99,11 @@ Einzeiler im Terminal oder dasselbe Skript per MDM (Jamf, Intune …): `curl -fs
 
 | | Windows | macOS |
 |---|---|---|
-| Woher | Der Agent fragt **winget** (`winget upgrade`, alle 6 h, nach Update-Jobs sofort) – Versionen aus dem Herstellerkatalog von Microsoft | Der Server vergleicht die installierten Programme mit dem öffentlichen **Homebrew-Katalog** (`formulae.brew.sh`, täglich) |
+| Woher | Der Agent fragt **winget** (`winget upgrade`, standardmäßig alle 2 Stunden, nach Update-Jobs sofort) – Versionen aus dem Herstellerkatalog von Microsoft | Der Server lädt den öffentlichen **Homebrew-Katalog** (`formulae.brew.sh`, standardmäßig alle 2 Stunden) und vergleicht bei jedem Bericht eines Macs |
 | Aktualisieren | Knopf „Ausgewählte/alle aktualisieren“ bzw. flottenweit „Windows aktualisieren“ → Job `app_update` (`winget upgrade --id … --silent`) | ohne MDM macht das der Benutzer: Knopf „Benutzer erinnern“ → Mitteilung am Mac mit den ausstehenden Updates (Job `mac_notify`) |
 | Grenzen | winget läuft unter SYSTEM und sieht für alle Benutzer installierte Programme; nur für einen Benutzer installierte (z. B. Zoom im Profil) fehlen. Windows Server 2022 ohne winget: keine Liste | Vergleich über den Programmnamen; Programme, die Homebrew nicht kennt, fehlen. Apple-Programme kommen über Softwareupdate |
+
+Beide Abstände (1–24 Stunden) stehen unten auf der Seite (*Einstellungen*) bzw. in der API (`winget_hours`, `cask_hours`); die Windows-Agents bekommen den Abstand mit der Antwort auf ihren nächsten Bericht (ab 0.13.1-win). Die Grenzen stehen auch als Hinweis auf der Seite und den Host-Seiten.
 
 **Als Sicherheitslücke** zählen standardmäßig nur **riskante** Programme – Browser, PDF-Reader, Java, Zoom/Teams/Webex, Fernwartung (AnyDesk, TeamViewer), VPN-Clients, Packer, Office-Pakete … Die Muster-Liste (ein Muster je Zeile, ganzes Wort im Namen) steht unten auf der Seite und ist änderbar; wahlweise zählen alle veralteten Programme. Lücken erscheinen wie alle anderen unter *Sicherheit → Sicherheitslücken*, mit Meldung „Neue bekannte Sicherheitslücke“.
 

@@ -2,9 +2,11 @@
 
 Quellen:
 - **Windows:** der Agent fragt winget (``winget upgrade``), welche installierten Programme eine neuere Version im
-  winget-Katalog haben – Hersteller-Daten, kein Raten. Aktualisieren per Job ``app_update`` (winget).
+  winget-Katalog haben – Hersteller-Daten, kein Raten. Abstand einstellbar (Standard 2 Stunden, ``winget_hours``), der
+  Server gibt ihn dem Agent mit der Antwort auf den Bericht. Aktualisieren per Job ``app_update`` (winget).
 - **macOS:** der Server vergleicht die installierten Programme mit dem öffentlichen Homebrew-Katalog
-  (https://formulae.brew.sh/api/cask.json, 1× täglich, nur Download). Aktualisieren macht der Benutzer selbst
+  (https://formulae.brew.sh/api/cask.json, nur Download; neu geladen alle ``cask_hours``, Standard 2 Stunden,
+  verglichen wird bei jedem Bericht eines Macs). Aktualisieren macht der Benutzer selbst
   (Mitteilung per Knopf „Benutzer erinnern“) – ohne MDM installiert syschecker auf Macs nichts.
 
 Jedes veraltete Programm wird aufgelistet; als **Sicherheitslücke** zählen standardmäßig nur riskante Programme
@@ -68,7 +70,9 @@ secure client
 globalprotect
 wireshark
 """
-DEFAULTS = {"enabled": True, "cask_sync": True, "scope": "risky", "risky_patterns": RISKY_DEFAULT}
+DEFAULTS = {"enabled": True, "cask_sync": True, "scope": "risky", "risky_patterns": RISKY_DEFAULT, "winget_hours": 2,
+            "cask_hours": 2}
+HOURS = (1, 24)
 SCOPES = {"risky": "nur riskante Programme (Liste)", "all": "alle veralteten Programme"}
 WINGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
 
@@ -91,6 +95,15 @@ def save_config(db: Database, data: dict, user: str) -> dict:
     for key in ("enabled", "cask_sync"):
         if key in data:
             cfg[key] = bool(data[key]) and str(data[key]).lower() not in ("0", "false", "no")
+    for key in ("winget_hours", "cask_hours"):
+        if key in data:
+            try:
+                hours = int(data[key])
+            except (TypeError, ValueError):
+                raise ValueError(f"{key}: ganze Stunden") from None
+            if not HOURS[0] <= hours <= HOURS[1]:
+                raise ValueError(f"{key}: {HOURS[0]} bis {HOURS[1]} Stunden")
+            cfg[key] = hours
     if "scope" in data:
         if data["scope"] not in SCOPES:
             raise ValueError("scope: risky oder all")
@@ -101,7 +114,8 @@ def save_config(db: Database, data: dict, user: str) -> dict:
             raise ValueError("Muster-Liste zu lang")
         cfg["risky_patterns"] = text
     db.set_setting("appupdates_config", json.dumps(cfg))
-    db.audit(user, "settings.appupdates", f"{'an' if cfg['enabled'] else 'aus'}, Lücke: {cfg['scope']}")
+    db.audit(user, "settings.appupdates", f"{'an' if cfg['enabled'] else 'aus'}, Lücke: {cfg['scope']}, "
+                                          f"winget alle {cfg['winget_hours']} h, Homebrew alle {cfg['cask_hours']} h")
     for h in db.query("SELECT id FROM hosts WHERE os_id IN ('windows', 'macos')"):
         mark(db, h["id"], cfg)
     return cfg
@@ -188,7 +202,7 @@ def scheduled_task(db: Database):
             return
         if not db.one("SELECT 1 AS x FROM hosts WHERE os_id = 'macos' LIMIT 1"):
             return
-        if int(db.get_setting("appupdates_cask_sync") or 0) > now_ts - 86400:
+        if int(db.get_setting("appupdates_cask_sync") or 0) > now_ts - cfg["cask_hours"] * 3600:
             return
         try:
             log.info("Homebrew-Katalog: %s Programme", sync_casks(db))

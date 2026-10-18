@@ -30,7 +30,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | **Proxmox-API** jeder Umgebung (`https://pve…:8006`) | 8006/tcp | VMs erstellen; Inventar: Status jede Minute, alle 30 min die **Liste** vorhandener Snapshots/Backups; Snapshot vor Updates und Backup vor dem Neu-Aufsetzen (Sicherheitsnetz); Start/Stopp/Löschen | nur nötig mit Proxmox |
 | **osv-vulnerabilities.storage.googleapis.com** | 443/tcp | Sicherheitsmeldungen der Distributionen, 1× täglich, nur Download (erster Abgleich einige tausend kleine Dateien, danach nur Änderungen) | Sicherheitslücken → Datenquelle → „täglich abgleichen“ aus, oder interner Spiegel (`https://…` / `file:///…`) |
 | Backup-Ziel (optional) | 22 (SFTP) / 445 (SMB) / 443 (S3) | Kopie jedes Backups an einen zweiten Ort | nur wenn unter Backup eingerichtet |
-| `formulae.brew.sh` | 443/tcp | Homebrew-Katalog: aktuelle Versionen der Mac-Programme (veraltete Programme), 1× täglich, nur Download, nur wenn es Macs gibt | *Veraltete Programme* → „Homebrew-Katalog täglich laden“ aus |
+| `formulae.brew.sh` | 443/tcp | Homebrew-Katalog: aktuelle Versionen der Mac-Programme (veraltete Programme), standardmäßig alle 2 h (einstellbar), nur Download, nur wenn es Macs gibt | *Veraltete Programme* → „Homebrew-Katalog täglich laden“ aus |
 | `endoflife.date` | 443/tcp | Support-Ende der Betriebssysteme, 1× täglich, nur Download | Verwaltung → Grenzwerte → „täglich abgleichen“ aus (dann eingebaute Tabelle) |
 | LDAP-/AD-Server (optional) | 636/tcp (ldaps) bzw. 389 mit StartTLS | Anmeldung mit Firmenkonto, siehe [anmeldung.md](anmeldung.md) | nur wenn LDAP eingeschaltet |
 | Identity Provider (optional) | 443/tcp | SSO (OpenID Connect): Discovery, Token, Userinfo | nur wenn SSO eingeschaltet |
@@ -75,7 +75,7 @@ Hinter einem Proxy: `sudo systemctl edit syschecker-agent` → `Environment=HTTP
 | neue Windows-VM | syschecker-Server | 443/tcp | Einrichtung beim ersten Start (`/api/v1/windows/setup` mit Bauplan-Token) |
 | Windows-Agent | syschecker-Server | 443/tcp | Lebenszeichen alle 10 s, Report alle 5 min, Jobs (wie der Linux-Agent) |
 | Windows-Agent | Windows Update / WSUS, winget/Chocolatey-Quellen | 443 | Updates und Programme (nur bei Jobs) |
-| Windows-Agent | winget-Quelle (`cdn.winget.microsoft.com`) und Download-Server der Hersteller | 443 | veraltete Programme abfragen (alle 6 h) und aktualisieren (nur bei Jobs) |
+| Windows-Agent | winget-Quelle (`cdn.winget.microsoft.com`) und Download-Server der Hersteller | 443 | veraltete Programme abfragen (standardmäßig alle 2 h, einstellbar) und aktualisieren (nur bei Jobs) |
 | macOS-Agent | syschecker-Server | 443/tcp | Lebenszeichen alle 10 s, Report alle 5 min, Jobs – auch über VPN |
 | macOS-Agent | Apple-Softwareupdate (`swscan.apple.com`, `swdist.apple.com`, `updates.cdn-apple.com` u. a.) | 443 | `softwareupdate -l` alle 6 h und Update-Jobs (wie macOS selbst) |
 | neue Windows-VM | Domain Controller | 53, 88, 135, 389, 445, 464, 49152–65535 | Domänenbeitritt (nur mit Domäne) |
