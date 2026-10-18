@@ -35,6 +35,66 @@ Die Agents melden sich nach dem Aufwachen aus dem Ruhezustand und nach dem Verbi
 
 **Unterwegs:** Der Agent braucht den syschecker-Server. Laptops außerhalb des Büros melden sich, sobald das VPN steht. Ohne VPN sammeln sie nichts an; beim nächsten Kontakt kommt der aktuelle Stand.
 
+## Clients aufnehmen
+
+### Windows: Agent per GPO
+
+*Hosts → Clients → per GPO-Skript (Anleitung)* (nur Admins) zeigt alle Schritte und bietet das fertige Skript `syschecker-gpo.ps1` zum Download – mit Server-Adresse, **Client-Token** und ggf. interner CA. Es läuft als Computer-Startskript bei jedem Start als SYSTEM und:
+
+- installiert den Agent und registriert ihn mit dem Client-Token, wenn er fehlt,
+- repariert ihn, wenn Datei oder geplante Aufgabe fehlen (die Registrierung bleibt),
+- schaltet die Aufgabe wieder ein, wenn sie deaktiviert wurde,
+- lädt ihn neu, wenn er älter ist als die Version am Server (`/windows/agent-version`); dazwischen aktualisiert sich der Agent auf Clients selbst (signiert).
+
+Kurzfassung der Einrichtung:
+
+1. Skript in eine Freigabe legen, die **nur Domänencomputer lesen** dürfen (z. B. `\\dateiserver\syschecker$`) – es enthält das Client-Token; SYSVOL ist für alle Benutzer lesbar.
+2. GPO an die OU der Arbeitsplätze: *Computerkonfiguration → Richtlinien → Windows-Einstellungen → Skripts → Starten → Reiter „Skripts“*: Programm `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, Parameter `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\dateiserver\syschecker$\syschecker-gpo.ps1`.
+3. *Administrative Vorlagen → System → Anmelden → „Beim Neustart … immer auf das Netzwerk warten“* aktivieren.
+4. Testen: `gpupdate /force`, neu starten, Protokoll `C:\ProgramData\syschecker\gpo.log`.
+
+Das Client-Token lässt sich dort neu erzeugen (danach das Skript austauschen); registrierte Clients sind davon nicht betroffen. Per API: `GET /api/v1/clients/enroll`, `GET /api/v1/clients/gpo-script`, `POST /api/v1/clients/token/rotate`.
+
+### Automatische Freigabe
+
+Registriert sich ein Rechner mit dem Client-Token, wird er **sofort aufgenommen**, wenn
+
+- sein Computerkonto **aktiviert im AD** steht (der AD-Abgleich unter *Verwaltung → Erkennung* muss eingerichtet sein) und
+- die Anfrage aus einem **Client-Netz** kommt (VPN-Adressbereich mit eintragen; ohne Client-Netze entfällt die Prüfung).
+
+Sonst wartet er auf der Übersicht auf eine Freigabe; der Grund steht in der Meldung „Host wartet auf Freigabe“. Abschaltbar unter *Clients → Einstellungen* („automatisch freigeben“) – dann wartet jede Client-Registrierung. Ein bereits bekannter Rechner ohne sein bisheriges Token wartet immer.
+
+### Linux: SSH-Push
+
+*Gefundene Geräte → „per SSH aufnehmen“* oder *Clients → SSH-Push* (`/clients/push`, Operatoren):
+
+1. Adresse, Port und Benutzer (root oder ein Benutzer mit sudo) eingeben → **Server-Schlüssel abrufen**. syschecker zeigt den Fingerprint; vergleiche ihn mit dem Ziel (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`).
+2. Anmelden mit dem **syschecker-Schlüssel** (öffentlicher Teil steht auf der Seite – beim Zielbenutzer in `~/.ssh/authorized_keys`, z. B. per Image oder Ansible) und/oder einem **Passwort**. Das Passwort dient für Anmeldung und `sudo`, wird nur für diesen Vorgang benutzt und **nicht gespeichert** (auch nicht im Protokoll).
+3. syschecker führt `install.sh` mit einem **Einmal-Token** (Rolle Client, 2 h gültig) aus. Der Host kommt als Client herein und ist sofort freigegeben.
+
+Der Server-Schlüssel wird gepinnt – ändert er sich zwischen Abruf und Push, bricht die Verbindung ab. Als **fremd** markierte Geräte sind gesperrt. Jeder Vorgang steht im Audit-Log und mit Ausgabe auf der Seite. Benötigt `ssh` und `ssh-keyscan` (OpenSSH-Client) auf dem syschecker-Server; auf dem Ziel `curl` oder `wget`.
+
+Ohne SSH: `curl -fsSL 'https://<syschecker>/install.sh?token=<Client-Token>' | sudo sh` – solche Linux-Clients stehen meist nicht im AD und warten deshalb auf eine Freigabe.
+
+## Gefundene Geräte (AD, DHCP)
+
+*Hosts → Gefundene Geräte* listet Rechner aus dem **Active Directory** und den **DHCP-Leases** – mit Name, IP, MAC, Betriebssystem (AD), Hersteller (OPNsense), Quelle, zuletzt gesehen und ob schon ein Agent läuft. Ansichten: ohne Agent, im AD ohne Agent, mit Agent, ignoriert, fremd. Geräte werden **nur aufgelistet, nie angefasst**. Je Gerät: ignorieren (z. B. Drucker), als **fremd** markieren (nie ein Agent, kein SSH-Push) oder per SSH aufnehmen. Neue Geräte ohne Agent werden gemeldet („Neues Gerät im Netz“, nicht beim ersten Abgleich).
+
+Zusammengeführt wird über die MAC (DHCP) bzw. den Rechnernamen (AD); meldet sich ein Agent, wird das Gerät über MAC oder Namen mit dem Host verknüpft. DHCP-Leases werden standardmäßig nur aus den Client-Netzen übernommen.
+
+### Quellen einrichten (*Verwaltung → Erkennung (AD, DHCP)*, Admins)
+
+Alle Quellen werden nur gelesen. Zugangsdaten werden nie wieder angezeigt; „testen“ prüft die Verbindung, ohne etwas zu übernehmen. Abgleich standardmäßig alle 30 Minuten, „jetzt abgleichen“ auf der Geräteseite.
+
+| Quelle | Was eintragen | Hinweise |
+|---|---|---|
+| **Active Directory** | Server (`ldaps://dc1.firma.lan`), Basis-DN (z. B. `OU=Clients,DC=firma,DC=lan`), Lesekonto und Passwort – oder „Verbindung der Web-Anmeldung verwenden“ | Ein normales Domänenkonto reicht, **kein Admin**. Gelesen: Name, DNS-Name, Betriebssystem, OU, letzte Anmeldung, aktiviert. Filter Standard `(objectCategory=computer)` |
+| **Kea** | Adresse des Control Agents (`https://dhcp1:8000`), optional Basic-Auth, optional Zertifikat-Fingerprint | DHCPv4 mit Hook `libdhcp_lease_cmds.so`; Befehl `lease4-get-all` |
+| **Windows-DHCP** | nur den DHCP-Server auswählen (er braucht den syschecker-Windows-Agent ab 0.11.0-win) | Der Agent liefert die Leases mit seinem Bericht (`Get-DhcpServerv4Lease`) – keine Zugangsdaten |
+| **OPNsense** | Adresse, API-Key und -Secret, optional Zertifikat-Fingerprint | eigener API-Benutzer nur mit dem Lese-Recht für DHCP-Leases; Kea, Dnsmasq oder ISC-DHCP werden automatisch erkannt |
+
+Selbst signierte Zertifikate (OPNsense, Kea): SHA-256-Fingerprint des Zertifikats eintragen (z. B. `openssl s_client -connect fw:443 </dev/null | openssl x509 -noout -fingerprint -sha256`) – dann wird genau dieses Zertifikat akzeptiert.
+
 ## API
 
 | Aufruf | Zweck |
@@ -43,3 +103,8 @@ Die Agents melden sich nach dem Aufwachen aus dem Ruhezustand und nach dem Verbi
 | `GET /api/v1/clients/stats` | Kennzahlen wie die Kacheln |
 | `GET`/`PUT /api/v1/settings/clients` | Client-Netze, verwaist nach, Jobs verfallen nach, Neustart-Vorwarnung, automatische Agent-Updates, automatische Freigabe |
 | `POST /api/v1/hosts/{id}/role` | Rolle setzen (`server`, `client`, `auto`) |
+| `GET /api/v1/clients/enroll` · `GET /api/v1/clients/gpo-script` · `POST /api/v1/clients/token/rotate` | Client-Token, GPO-Skript, Token neu erzeugen (Admin) |
+| `GET /api/v1/clients/push/key` · `POST /api/v1/clients/push/hostkey` · `POST /api/v1/clients/push` · `GET /api/v1/clients/pushes[/{id}]` | SSH-Push: syschecker-Schlüssel, Server-Schlüssel abrufen, Push starten, Ergebnis |
+| `GET /api/v1/discovery/devices?filter=…` · `PATCH /api/v1/discovery/devices/{id}` | gefundene Geräte, Status setzen (`new`, `ignored`, `foreign`) |
+| `POST /api/v1/discovery/run` · `GET /api/v1/discovery/sources` | jetzt abgleichen, letzter Abgleich je Quelle |
+| `GET`/`PUT /api/v1/settings/discovery` · `POST /api/v1/settings/discovery/test/{ad,kea,opnsense}` | Quellen einrichten (Geheimnisse nur als `…_set`), Verbindung testen |

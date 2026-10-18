@@ -6,14 +6,15 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
-from . import clients
+from . import clients, enrollment, push, windows
 from .api import host_status
 from .db import Database
 from .deps import api_role, get_db, get_settings, require_web_user, web_role
 from .permissions import require_host
+from .provisioning import base_url, ca_pem
 from .web import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -75,9 +76,98 @@ def host_role(host_id: str, role: str = Form(...), user: str = Depends(web_role(
                                                                                   else ""))
 
 
+def _linux_oneliner(request: Request, token: str) -> str:
+    return f"curl -fsSL '{base_url(request)}/install.sh?token={token}' | sudo sh"
+
+
+@router.get("/clients/gpo", response_class=HTMLResponse)
+def gpo_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    token = enrollment.client_token(db)
+    return render(request, "clients_gpo.html", token=token, server=base_url(request), cfg=clients.config(db),
+                  oneliner=_linux_oneliner(request, token))
+
+
+@router.get("/clients/gpo/syschecker-gpo.ps1")
+def gpo_download(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    db.audit(user, "clients.gpo_script", "heruntergeladen")
+    text = windows.gpo_script(base_url(request), enrollment.client_token(db), ca_pem(request))
+    return Response(("\ufeff" + text).encode("utf-8"), media_type="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="syschecker-gpo.ps1"'})
+
+
+@router.post("/clients/token/rotate")
+def gpo_rotate(user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    enrollment.rotate_client(db, user)
+    return redirect("/clients/gpo", msg="Neues Client-Token – GPO-Skript neu herunterladen und austauschen")
+
+
+def _push_page(request: Request, db: Database, **ctx):
+    return render(request, "clients_push.html", pub=push.keypair(db)[1], pushes=push.list_pushes(db), **ctx)
+
+
+@router.get("/clients/push", response_class=HTMLResponse)
+def push_page(request: Request, device: int = 0, user: str = Depends(web_role("operator")),
+              db: Database = Depends(get_db)):
+    d = db.one("SELECT * FROM discovered_devices WHERE id = ?", (device,)) if device else None
+    return _push_page(request, db, f={"address": (d or {}).get("ip") or "", "port": 22, "user": "",
+                                      "device_id": device or ""}, keys=None, device=d)
+
+
+@router.post("/clients/push/hostkey", response_class=HTMLResponse)
+async def push_hostkey(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    form = await request.form()
+    f = {k: str(form.get(k) or "").strip() for k in ("address", "port", "user", "device_id")}
+    try:
+        keys = push.host_keys(f["address"], int(f["port"] or 22))
+    except (push.PushError, ValueError, OSError) as e:
+        return redirect("/clients/push" + (f"?device={f['device_id']}" if f["device_id"] else ""), err=str(e))
+    return _push_page(request, db, f=f, keys=keys, device=None)
+
+
+@router.post("/clients/push")
+async def push_start(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    form = await request.form()
+    try:
+        pid = push.start(db, base_url(request), ca_pem(request), str(form.get("address") or ""),
+                         int(form.get("port") or 22), str(form.get("user") or "").strip(),
+                         str(form.get("host_key") or ""), str(form.get("password") or ""),
+                         form.get("use_key") == "1", user, int(form.get("device_id") or 0) or None)
+    except (push.PushError, ValueError) as e:
+        return redirect("/clients/push", err=str(e))
+    return redirect("/clients/push", msg=f"SSH-Push #{pid} läuft – Ergebnis unten (Seite neu laden)")
+
+
+@router.post("/clients/push/key/rotate")
+def push_key_rotate(user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    push.rotate_key(db, user)
+    return redirect("/clients/push", msg="Neuer syschecker-Schlüssel – auf den Clients in authorized_keys tauschen")
+
+
 # --------------------------------------------------------------------------
 # API
 # --------------------------------------------------------------------------
+
+@api.get("/clients/enroll")
+def api_client_enroll(request: Request, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Client-Token und wie man es nutzt: GPO-Skript (Windows) und Einzeiler (Linux)."""
+    token = enrollment.client_token(db)
+    return {"token": token, "gpo_script_url": f"{base_url(request)}/api/v1/clients/gpo-script",
+            "linux_oneliner": _linux_oneliner(request, token)}
+
+
+@api.get("/clients/gpo-script")
+def api_gpo_script(request: Request, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """GPO-Startskript (PowerShell, UTF-8 mit BOM) mit Server-Adresse, Client-Token und ggf. interner CA."""
+    db.audit(user, "clients.gpo_script", "API")
+    text = windows.gpo_script(base_url(request), enrollment.client_token(db), ca_pem(request))
+    return Response(("\ufeff" + text).encode("utf-8"), media_type="text/plain; charset=utf-8")
+
+
+@api.post("/clients/token/rotate")
+def api_rotate(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Neues Client-Token (bisheriges wird ungültig; registrierte Hosts sind nicht betroffen)."""
+    return {"token": enrollment.rotate_client(db, user)}
+
 
 @api.get("/clients")
 def api_clients(filter: str = "", user: str = Depends(api_role("viewer")), db: Database = Depends(get_db),
@@ -131,3 +221,61 @@ def api_host_role(host_id: str, req: RoleRequest, user: str = Depends(api_role("
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"host_id": host_id, "role": role, "manual": req.role != "auto"}
+
+
+# -- SSH-Push ----------------------------------------------------------------
+
+@api.get("/clients/push/key")
+def api_push_key(user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Öffentlicher SSH-Schlüssel von syschecker (für authorized_keys auf den Linux-Clients)."""
+    return {"public_key": push.keypair(db)[1]}
+
+
+class HostKeyRequest(BaseModel):
+    address: str
+    port: int = 22
+
+
+@api.post("/clients/push/hostkey")
+def api_push_hostkey(req: HostKeyRequest, user: str = Depends(api_role("operator"))):
+    """Server-Schlüssel des Ziels (ssh-keyscan) mit Fingerprint – zum Bestätigen vor dem Push."""
+    try:
+        return push.host_keys(req.address, req.port)
+    except (push.PushError, OSError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+class PushRequest(BaseModel):
+    address: str
+    port: int = 22
+    user: str                         # root oder ein Benutzer mit sudo
+    host_key: str                     # bestätigter Server-Schlüssel („ssh-ed25519 AAAA…“)
+    use_key: bool = True              # mit dem syschecker-Schlüssel anmelden
+    password: str = ""                # sonst/zusätzlich: Passwort (Anmeldung und sudo), wird nicht gespeichert
+    device_id: int | None = None      # Eintrag aus „Gefundene Geräte“ (optional)
+
+
+@api.post("/clients/push")
+def api_push(req: PushRequest, request: Request, user: str = Depends(api_role("operator")),
+             db: Database = Depends(get_db)):
+    """Linux-Agent per SSH installieren (im Hintergrund); Ergebnis unter GET /clients/pushes/{id}."""
+    try:
+        pid = push.start(db, base_url(request), ca_pem(request), req.address, req.port, req.user, req.host_key,
+                         req.password, req.use_key, user, req.device_id)
+    except push.PushError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"id": pid, "status": "running"}
+
+
+@api.get("/clients/pushes")
+def api_pushes(limit: int = 50, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    return push.list_pushes(db, max(1, min(limit, 500)))
+
+
+@api.get("/clients/pushes/{push_id}")
+def api_push_get(push_id: int, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    row = db.one("SELECT id, address, port, username, device_id, status, exit_code, output, created_by, created_at, "
+                 "finished_at FROM client_pushes WHERE id = ?", (push_id,))
+    if not row:
+        raise HTTPException(status_code=404, detail="SSH-Push nicht gefunden")
+    return row

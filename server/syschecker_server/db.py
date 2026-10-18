@@ -629,6 +629,50 @@ CREATE TABLE IF NOT EXISTS vm_policy_runs (
     ok        INTEGER NOT NULL,
     message   TEXT NOT NULL DEFAULT ''
 );
+-- Gefundene Geräte (AD, DHCP) – nur aufgelistet, nie angefasst (discovery.py)
+CREATE TABLE IF NOT EXISTS discovered_devices (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    mac           TEXT NOT NULL DEFAULT '',          -- leer = nur aus dem AD bekannt
+    ip            TEXT NOT NULL DEFAULT '',
+    hostname      TEXT NOT NULL DEFAULT '',          -- Kurzname, klein
+    fqdn          TEXT NOT NULL DEFAULT '',
+    os            TEXT NOT NULL DEFAULT '',
+    vendor        TEXT NOT NULL DEFAULT '',
+    sources       TEXT NOT NULL DEFAULT '',          -- ad, kea, opnsense, windows:<dhcp-server>
+    ad_dn         TEXT NOT NULL DEFAULT '',
+    ad_enabled    INTEGER NOT NULL DEFAULT 0,
+    ad_last_logon INTEGER,
+    lease_expires INTEGER,
+    first_seen    INTEGER NOT NULL,
+    last_seen     INTEGER NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'new',       -- new | ignored | foreign
+    note          TEXT NOT NULL DEFAULT '',
+    host_id       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_discovered_mac ON discovered_devices(mac);
+CREATE INDEX IF NOT EXISTS idx_discovered_name ON discovered_devices(hostname);
+CREATE TABLE IF NOT EXISTS discovery_sources (
+    source   TEXT PRIMARY KEY,
+    last_run INTEGER NOT NULL,
+    ok       INTEGER NOT NULL,
+    count    INTEGER NOT NULL DEFAULT 0,
+    error    TEXT NOT NULL DEFAULT ''
+);
+-- SSH-Push des Linux-Agents auf Clients (push.py)
+CREATE TABLE IF NOT EXISTS client_pushes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    address     TEXT NOT NULL,
+    port        INTEGER NOT NULL DEFAULT 22,
+    username    TEXT NOT NULL,
+    host_key    TEXT NOT NULL,
+    device_id   INTEGER,
+    status      TEXT NOT NULL,                 -- running | success | failed
+    exit_code   INTEGER,
+    output      TEXT NOT NULL DEFAULT '',
+    created_by  TEXT,
+    created_at  INTEGER NOT NULL,
+    finished_at INTEGER
+);
 -- Wiederherstellungstests (je VM: neuestes Backup als Test-VM zurückgespielt, gestartet, geprüft, gelöscht)
 CREATE TABLE IF NOT EXISTS vm_restore_tests (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

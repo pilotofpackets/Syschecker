@@ -238,6 +238,9 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 | Persönliche API-Tokens (`sc_…`) | Server-DB nur als **SHA-256-Hash**, einmalig angezeigt | Rolle höchstens die des Benutzers, Ablaufdatum (max. 365 Tage), ungültig bei deaktiviertem Konto, widerrufbar; Audit zeigt den Benutzer |
 | Web-Passwörter | Server-DB, PBKDF2-SHA256 (200 000 Runden) | mind. 10 Zeichen |
 | Passwort-Hash im Profil | Server-DB, ausgeliefert in Autoinstall/Kickstart/Preseed/cloud-init | SHA-512-crypt; besser leer lassen und SSH-Keys verwenden |
+| Client-Token (GPO-Skript, Einzeiler) | Server-DB; im GPO-Skript | Skript nur für Domänencomputer lesbar ablegen; Token rotierbar. Registriert nur als Client; freigegeben automatisch nur bei aktiviertem AD-Konto + Client-Netz |
+| AD-Lesekonto, Kea-Passwort, OPNsense-API-Secret | Server-DB im Klartext, in UI und API nie angezeigt | nur Leserechte vergeben (AD: normales Domänenkonto; OPNsense: eigener API-Benutzer nur für DHCP-Leases) |
+| SSH-Schlüssel für den SSH-Push | Server-DB (privat), öffentlicher Teil auf der Seite | nur auf Clients eintragen, die syschecker aufnehmen darf; rotierbar. Push-Passwörter werden nicht gespeichert |
 | SMTP-Passwort, Slack-/Teams-Webhook, Matrix-Access-Token, Telegram-Bot-Token, ntfy-Token, Webhook-Geheimnis | Server-DB im Klartext, in UI und API nie angezeigt | DB-Datei und Backups schützen; für Matrix/Telegram eigene Bot-Konten nur mit Zugang zum Meldungsraum |
 | Proxmox-API-Token | Server-DB im Klartext, in der UI nie angezeigt | Token mit Privilege Separation und nur den nötigen Rollen (`PVEVMAdmin`, `PVEDatastoreUser`, `PVEAuditor` – letztere nur lesend) anlegen; TLS per Fingerprint-Pinning |
 | LDAP-Dienstkonto, SSO-Client-Secret | Server-DB im Klartext, in der UI nie angezeigt | Dienstkonto nur mit Leserechten; Benutzerpasswörter prüft der Verzeichnisserver (Bind), syschecker speichert sie nie – siehe [anmeldung.md](anmeldung.md) |

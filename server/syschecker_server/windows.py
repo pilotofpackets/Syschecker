@@ -624,3 +624,79 @@ Write-Host "syschecker-Agent läuft (Aufgabe $Task, Protokoll $Dir\agent.log)."
 def install_agent_ps1(server_url: str, ca_pem: str = "", pubkey: str = "") -> str:
     return (INSTALL_AGENT.replace("__SERVER__", ps(server_url.rstrip("/"))).replace("__CA_PEM__", ps(ca_pem.strip()))
             .replace("__PUBKEY__", ps(pubkey.strip())))
+
+
+# --------------------------------------------------------------------------
+# Agent per GPO verteilen (Computer-Startskript)
+# --------------------------------------------------------------------------
+
+GPO_SCRIPT = r"""# syschecker: Windows-Agent per GPO (Computer-Startskript) – von syschecker erzeugt.
+#
+# Läuft bei jedem Rechnerstart als SYSTEM und sorgt dafür, dass der Agent da ist, läuft und aktuell ist:
+#   - nicht installiert            -> installieren und mit dem Client-Token registrieren
+#   - Datei oder Aufgabe fehlt     -> reparieren (Registrierung bleibt)
+#   - Aufgabe deaktiviert          -> wieder einschalten
+#   - ältere Version als am Server -> neu laden (Registrierung bleibt; sonst aktualisiert sich der Agent selbst)
+# Protokoll: C:\ProgramData\syschecker\gpo.log
+#
+# Enthält das Client-Token: nur für Domänencomputer lesbar ablegen (siehe Anleitung in syschecker, Clients → GPO).
+$Server = __SERVER__
+$Token = __TOKEN__
+$CaPem = __CA_PEM__
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$Dir = Join-Path $env:ProgramData 'syschecker'
+$Log = Join-Path $Dir 'gpo.log'
+$Prog = Join-Path $env:ProgramFiles 'syschecker\syschecker-agent.ps1'
+$Conf = Join-Path $Dir 'agent.json'
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+function Write-GpoLog([string]$Message) {
+    if ((Test-Path $Log) -and (Get-Item $Log).Length -gt 512KB) { Remove-Item $Log -Force }
+    Add-Content -Path $Log -Value "$(Get-Date -Format s) $Message" -Encoding UTF8
+}
+function Get-AgentVersion([string]$Text) {
+    $m = [regex]::Match($Text, "(?m)^\`$AgentVersion = '([^']+)'")
+    if ($m.Success) { return [version](($m.Groups[1].Value -replace '-win$', '')) }
+    return [version]'0.0'
+}
+
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    if ($CaPem) {                      # interne CA, damit der Download per HTTPS klappt
+        $caFile = Join-Path $Dir 'syschecker-ca.crt'
+        Set-Content -Path $caFile -Value $CaPem -Encoding Ascii
+        Import-Certificate -FilePath $caFile -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+    }
+    # Netzwerk beim Start ggf. noch nicht da: bis zu 2 Minuten auf den Server warten
+    for ($i = 0; $i -lt 24; $i++) {
+        try { $remote = Invoke-RestMethod -Uri "$Server/windows/agent-version" -UseBasicParsing -TimeoutSec 10; break }
+        catch { Start-Sleep -Seconds 5 }
+    }
+    if (-not $remote) { Write-GpoLog "Server $Server nicht erreichbar – nächster Versuch beim nächsten Start"; exit 0 }
+    $task = Get-ScheduledTask -TaskName 'syschecker-agent' -ErrorAction SilentlyContinue
+    $need = ''
+    if (-not (Test-Path $Conf)) { $need = 'register' }
+    elseif (-not (Test-Path $Prog) -or -not $task) { $need = 'repair' }
+    elseif ((Get-AgentVersion (Get-Content $Prog -Raw)) -lt [version](([string]$remote.version) -replace '-win$', '')) { $need = 'repair' }
+    if ($need) {
+        $tmp = Join-Path $env:TEMP 'syschecker-install-agent.ps1'
+        Invoke-WebRequest -Uri "$Server/windows/install-agent.ps1" -OutFile $tmp -UseBasicParsing
+        $psArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $tmp)
+        if ($need -eq 'register') { $psArgs += @('-Token', $Token) }
+        $out = & powershell.exe @psArgs 2>&1 | Out-String
+        Write-GpoLog "${need}: Exitcode $LASTEXITCODE $($out.Trim() -replace '\s+', ' ')"
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    } else {
+        if ($task.State -eq 'Disabled') { Enable-ScheduledTask -TaskName 'syschecker-agent' | Out-Null; Write-GpoLog 'Aufgabe wieder eingeschaltet' }
+        Start-ScheduledTask -TaskName 'syschecker-agent' -ErrorAction SilentlyContinue
+    }
+} catch {
+    Write-GpoLog "Fehler: $($_.Exception.Message)"
+}
+exit 0
+"""
+
+
+def gpo_script(server_url: str, token: str, ca_pem: str = "") -> str:
+    return (GPO_SCRIPT.replace("__SERVER__", ps(server_url.rstrip("/"))).replace("__TOKEN__", ps(token))
+            .replace("__CA_PEM__", ps(ca_pem.strip())))

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}SSH-Push{% endblock %}
+{% block content %}
+<h1>Linux-Client per SSH aufnehmen</h1>
+<p class="muted">syschecker meldet sich per SSH an, lädt <code>install.sh</code> mit einem Einmal-Token und installiert den Agent mit sudo.
+Der Host kommt als <strong>Client</strong> herein und ist sofort freigegeben. Der Server-Schlüssel des Ziels wird vorher angezeigt und muss bestätigt werden.
+Passwörter werden nur für diesen Vorgang benutzt und nicht gespeichert. Als „fremd“ markierte Geräte sind gesperrt.</p>
+
+<div class="panel">
+  <h2 style="margin-top:0">1. Ziel</h2>
+  {% if device %}<p>Aus Gefundene Geräte: <strong>{{ device.hostname or device.ip }}</strong> <span class="muted">{{ device.ip }} {{ device.mac }}</span></p>{% endif %}
+  <form method="post" action="/clients/push/hostkey" class="form-row">
+    <input type="hidden" name="device_id" value="{{ f.device_id }}">
+    <label>Adresse<input name="address" value="{{ f.address }}" required placeholder="10.20.0.30 oder nb-anna.firma.lan"></label>
+    <label>Port<input name="port" type="number" value="{{ f.port or 22 }}" style="width:80px"></label>
+    <label>Benutzer<input name="user" value="{{ f.user }}" required placeholder="root oder Benutzer mit sudo" autocomplete="off"></label>
+    <button type="submit" class="secondary">Server-Schlüssel abrufen</button>
+  </form>
+</div>
+
+{% if keys %}
+<div class="panel">
+  <h2 style="margin-top:0">2. Server-Schlüssel bestätigen und anmelden</h2>
+  <p class="muted" style="font-size:12px">Vergleiche den Fingerprint mit dem Ziel (dort: <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>). Passt er nicht, abbrechen.</p>
+  <form method="post" action="/clients/push" data-confirm="Agent auf {{ f.address }} installieren?">
+    {% for k in ['address', 'port', 'user', 'device_id'] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
+    {% for k in keys %}<label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="radio" name="host_key" value="{{ k.key }}" {{ 'checked' if loop.first }} required> <span class="mono">{{ k.fingerprint }}</span> <span class="muted">({{ k.key.split(' ')[0] }})</span></label>{% endfor %}
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="use_key" value="1" checked> mit dem syschecker-Schlüssel anmelden (unten)</label></p>
+    <label class="field" style="max-width:360px">Passwort (Anmeldung ohne Schlüssel und/oder sudo) <input name="password" type="password" autocomplete="new-password" placeholder="leer = Schlüssel + sudo ohne Passwort"></label>
+    <button type="submit" style="margin-top:8px">Agent installieren</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">syschecker-Schlüssel</h2>
+  <p class="muted" style="font-size:12px">Für Anmeldung ohne Passwort diesen öffentlichen Schlüssel beim Zielbenutzer in <code>~/.ssh/authorized_keys</code> eintragen (z. B. im Image oder per Ansible).
+    Für sudo ohne Passwort zusätzlich eine sudoers-Regel – oder beim Push das Passwort angeben.</p>
+  <pre style="white-space:pre-wrap;word-break:break-all">{{ pub }}</pre>
+  {% if can('admin') %}<form class="inline" method="post" action="/clients/push/key/rotate" data-confirm="Neuen Schlüssel erzeugen? Der bisherige funktioniert danach nicht mehr."><button class="small secondary" type="submit">Schlüssel neu erzeugen</button></form>{% endif %}
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Letzte Vorgänge</h2>
+  <table><tr><th>#</th><th>Ziel</th><th>Status</th><th>Gestartet</th><th>Ausgabe</th></tr>
+    {% for p in pushes %}<tr><td>{{ p.id }}</td><td class="mono">{{ p.username }}@{{ p.address }}{% if p.port != 22 %}:{{ p.port }}{% endif %}</td>
+      <td>{% if p.status == 'success' %}<span class="badge ok">ok</span>{% elif p.status == 'failed' %}<span class="badge crit">Fehler {{ p.exit_code }}</span>{% else %}<span class="badge warn">läuft</span>{% endif %}</td>
+      <td>{{ p.created_at|dt }} <span class="muted">{{ p.created_by }}</span></td>
+      <td><details><summary class="muted" style="font-size:12px">anzeigen</summary><pre style="max-height:300px;overflow:auto;font-size:11px">{{ p.output or '–' }}</pre></details></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Noch keine.</td></tr>{% endfor %}</table>
+</div>
+{% endblock %}

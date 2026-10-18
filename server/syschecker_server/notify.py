@@ -66,6 +66,7 @@ EVENTS = {
     "restore_test_failed": ("Wiederherstellungstest eines VM-Backups fehlgeschlagen", True),
     "restore_test_ok": ("Wiederherstellungstest eines VM-Backups erfolgreich", False),
     "client_orphaned": ("Client hat sich lange nicht gemeldet (verwaist)", True),
+    "device_discovered": ("Neues Gerät im Netz ohne Agent (AD/DHCP)", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -79,7 +80,7 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "baseline": "warning", "ip_changed": "info",
             "vm_unreachable": "critical", "vm_reachable": "ok", "proxmox_problem": "critical", "proxmox_ok": "ok",
             "restore_test_failed": "critical", "restore_test_ok": "ok",
-            "client_orphaned": "warning"}
+            "client_orphaned": "warning", "device_discovered": "info"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

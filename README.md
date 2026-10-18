@@ -215,7 +215,12 @@ syschecker-server reset-password admin        # Docker: docker compose exec sysc
 
 ## Clients (Arbeitsplätze, Laptops)
 
-Neben Servern überwacht syschecker auch **Clients**, die nicht immer an sind: eigene Seite *Hosts → Clients*, eigene Kacheln, keine Offline-Meldung und kein Ping, Meldung erst nach 30 Tagen ohne Lebenszeichen („verwaist“), Jobs ohne Wartungsfenster (sobald der Client online ist, mit Ablauf), Neustarts mit Vorwarnung, automatische Agent-Updates. Die Rolle Server/Client wird automatisch bestimmt (Windows-Edition, Client-Netze, Proxmox-VM) oder von Hand gesetzt. Details: [docs/clients.md](docs/clients.md).
+Neben Servern überwacht syschecker auch **Clients**, die nicht immer an sind: eigene Seite *Hosts → Clients*, eigene Kacheln, keine Offline-Meldung und kein Ping, Meldung erst nach 30 Tagen ohne Lebenszeichen („verwaist“), Jobs ohne Wartungsfenster (sobald der Client online ist, mit Ablauf), Neustarts mit Vorwarnung, automatische Agent-Updates. Die Rolle Server/Client wird automatisch bestimmt (Windows-Edition, Client-Netze, Proxmox-VM) oder von Hand gesetzt.
+
+- **Aufnehmen:** Windows per **GPO-Startskript** (installiert, repariert und aktualisiert den Agent; Anleitung und Download in der Oberfläche) mit **automatischer Freigabe**, wenn der Rechner im AD steht und aus einem Client-Netz kommt; Linux per **SSH-Push** (gepinnter Server-Schlüssel, syschecker-Schlüssel oder einmaliges Passwort).
+- **Gefundene Geräte:** Rechner aus dem **Active Directory** (nur lesend) und den **DHCP-Leases** (Kea, Windows-DHCP über den Agent, OPNsense) – mit „ohne Agent“, ignorieren, als fremd markieren und Meldung bei neuen Geräten.
+
+Details: [docs/clients.md](docs/clients.md).
 
 ## Benachrichtigungen
 

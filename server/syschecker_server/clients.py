@@ -82,6 +82,20 @@ def in_networks(address: str, nets: list) -> bool:
     return any(ip in n for n in nets if n.version == ip.version)
 
 
+def auto_approve_reason(db: Database, hostname: str, remote: str) -> str:
+    """Client-Token: '' = automatisch freigeben, sonst der Grund, warum ein Admin freigeben muss."""
+    from . import discovery
+    cfg = config(db)
+    if not cfg["ad_auto_approve"]:
+        return "automatische Freigabe ist aus"
+    if not discovery.ad_match(db, hostname):
+        return f"{hostname} steht nicht (aktiviert) im AD – AD-Abgleich eingerichtet?"
+    nets = parse_networks(cfg["networks"])
+    if nets and not in_networks(remote, nets):
+        return f"Anfrage von {remote or '?'} kommt nicht aus einem Client-Netz"
+    return ""
+
+
 def is_client(host: dict | None) -> bool:
     return (host or {}).get("role") == "client"
 

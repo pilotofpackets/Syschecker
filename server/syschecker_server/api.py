@@ -392,6 +392,8 @@ def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(ge
     if known and not proven and plan_row:
         raise HTTPException(status_code=409, detail="Diese Machine-ID gehört bereits zu einem registrierten Host. "
                                                     "Host in syschecker entfernen und erneut registrieren.")
+    enrolled_as = "" if plan_row else enrollment.token_role(db, req.enroll_token)
+    remote = request.client.host if request.client else ""
     if plan_row:
         ok = db.consume_plan_token(plan_row["id"], req.enroll_token)   # atomar: nur eine Registrierung
         token_profile = plan_row["plan"].get("profile") or None
@@ -402,21 +404,25 @@ def agent_enroll(req: EnrollRequest, request: Request, db: Database = Depends(ge
     wanted = token_profile or req.profile
     profile = wanted if wanted and db.get_profile(wanted) else None
     token = new_token()
-    if not plan_row and ((known and not proven) or (enrollment.approval_required(db)
-                                                     and enrollment.is_global(db, req.enroll_token))):
+    client_wait = ""
+    if enrollment.is_client(db, req.enroll_token) and not (known and proven):
+        from . import clients
+        client_wait = clients.auto_approve_reason(db, req.hostname, remote)
+    if not plan_row and ((known and not proven) or client_wait or (enrollment.approval_required(db)
+                                                                   and enrollment.is_global(db, req.enroll_token))):
         # Freigabe aktiv: per globalem Token registrierte Hosts (auch bekannte!) warten auf einen Admin.
         # Bauplan- und Einmal-Tokens hat ein Operator bewusst erzeugt – die gelten als freigegeben.
         # Ein bekannter Host ohne sein bisheriges Token wartet immer auf Freigabe.
-        pending = db.add_pending(req.machine_id, req.hostname, hash_token(token), profile,
-                                 request.client.host if request.client else "")
+        pending = db.add_pending(req.machine_id, req.hostname, hash_token(token), profile, remote, enrolled_as)
         request.app.state.notifier.emit(
             "new_host", f"Host wartet auf Freigabe: {req.hostname}",
-            "erneute Registrierung eines bekannten Hosts" if pending["existing"] else f"Profil: {profile or '–'}",
+            "erneute Registrierung eines bekannten Hosts" if pending["existing"] else
+            (f"Client: {client_wait}" if client_wait else f"Profil: {profile or '–'}"),
             {"id": pending["id"], "hostname": req.hostname})
         db.audit("agent", "host.pending", req.hostname)
         return {"host_id": pending["id"], "agent_token": token, "pending": True}
     is_new = db.one("SELECT id FROM hosts WHERE machine_id = ?", (req.machine_id,)) is None
-    host_id = db.enroll_host(req.machine_id, req.hostname, hash_token(token), profile)
+    host_id = db.enroll_host(req.machine_id, req.hostname, hash_token(token), profile, enrolled_as)
     if plan_row:
         # Bauplan-Token: einmalig, verbindet den Host direkt mit seinem Bauplan
         db.link_plan_id(plan_row["id"], host_id, req.hostname)
@@ -498,6 +504,8 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         from . import clients
         clients.update_role(db, host["id"])
         clients.auto_agent_update(db, db.get_host(host["id"]) or host, settings)
+        from . import discovery
+        discovery.link_host(db, host["id"])
     step("role", role)
 
     def grundschutz():
@@ -512,8 +520,13 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     agent_url = str(report.get("agent_server_url") or "")[:300]
     if agent_url != (host.get("agent_server_url") or ""):
         db.execute("UPDATE hosts SET agent_server_url = ? WHERE id = ?", (agent_url or None, host["id"]))
+    from . import discovery
+    if isinstance(report.get("dhcp_leases"), list):
+        step("dhcp", lambda: discovery.ingest_windows_report(db, named, report["dhcp_leases"]))
     resp = {"ok": True, "changes": changes, "jobs_pending": pending, "report_interval": settings.report_interval,
             "heartbeat_interval": settings.heartbeat_interval, "watch_files": patterns(db)}
+    if discovery.wants_dhcp(db, host["id"]):          # Windows-DHCP-Server: Leases mitliefern
+        resp["collect_dhcp"] = True
     if db.get_setting("public_url"):        # Server-Umzug: Agents auf die neue Adresse umstellen
         resp["server_url"] = settings.public_url
     return resp

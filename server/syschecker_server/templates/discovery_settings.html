@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Erkennung (AD, DHCP){% endblock %}
+{% block content %}
+<h1>Erkennung (AD, DHCP)</h1>
+<p class="muted">Quellen für <a href="/discovery">Gefundene Geräte</a>. syschecker liest nur – am AD, DHCP-Server und an den Geräten wird nichts geändert.
+Zugangsdaten werden nie wieder angezeigt; leer lassen = unverändert. Nach dem Speichern „testen“ prüft die Verbindung, ohne etwas zu übernehmen.</p>
+{% set cfg_ad = cfg.ad %}{% set kea = cfg.kea %}{% set opn = cfg.opnsense %}{% set wd = cfg.windows_dhcp %}
+<form method="post" action="/settings/discovery">
+<div class="panel">
+  <h2 style="margin-top:0">Allgemein</h2>
+  <div class="fields">
+    <label class="field">Abgleich alle (Minuten)<input name="interval_minutes" type="number" min="5" max="1440" value="{{ cfg.interval_minutes }}"></label>
+  </div>
+  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="only_client_networks" value="1" {{ 'checked' if cfg.only_client_networks }}> DHCP-Leases nur aus den Client-Netzen übernehmen (<a href="/clients">Clients → Einstellungen</a>; ohne Netze: alle)</label></p>
+  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="notify_new" value="1" {{ 'checked' if cfg.notify_new }}> neue Geräte ohne Agent melden (Ereignis „Neues Gerät im Netz“; nicht beim ersten Abgleich)</label></p>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Active Directory (lesend)</h2>
+  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ad_enabled" value="1" {{ 'checked' if cfg_ad.enabled }}> AD abfragen</label></p>
+  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ad_use_login_ldap" value="1" {{ 'checked' if cfg_ad.use_login_ldap }} {{ '' if login_ldap else 'disabled' }}> Verbindung und Lesekonto der Web-Anmeldung verwenden (<a href="/settings/auth">Verwaltung → Anmeldung</a>){% if not login_ldap %} <span class="muted">– dort ist kein LDAP eingerichtet</span>{% endif %}</label></p>
+  <div class="fields">
+    <label class="field">Server (ldaps://…, mehrere mit Leerzeichen)<input name="ad_urls" value="{{ cfg_ad.urls }}" placeholder="ldaps://dc1.firma.lan ldaps://dc2.firma.lan"></label>
+    <label class="field">Basis-DN<input name="ad_base_dn" value="{{ cfg_ad.base_dn }}" placeholder="OU=Clients,DC=firma,DC=lan"></label>
+    <label class="field">Lesekonto (Bind-DN oder UPN)<input name="ad_bind_dn" value="{{ cfg_ad.bind_dn }}" placeholder="svc-syschecker@firma.lan" autocomplete="off"></label>
+    <label class="field">Passwort {% if cfg_ad.bind_password %}<span class="badge ok">gesetzt</span>{% endif %}<input name="ad_bind_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if cfg_ad.bind_password else '' }}"></label>
+    <label class="field">Filter<input name="ad_filter" value="{{ cfg_ad.filter }}"></label>
+  </div>
+  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ad_starttls" value="1" {{ 'checked' if cfg_ad.starttls }}> StartTLS (bei ldap://)</label></p>
+  <p class="muted" style="font-size:12px">Ein normales Domänenkonto reicht (Computerobjekte sind für alle authentifizierten Benutzer lesbar) – <strong>kein Admin-Konto</strong>. Der Basis-DN begrenzt die Suche, z. B. auf die OU mit den Arbeitsplätzen.
+    Gelesen werden Name, DNS-Name, Betriebssystem, OU, letzte Anmeldung und ob das Konto aktiviert ist. Steht ein Rechner aktiviert im AD und meldet sich über das GPO-Skript aus einem Client-Netz, wird er automatisch freigegeben.</p>
+</div>
+
+<div class="cols">
+<div class="panel">
+  <h2 style="margin-top:0">Kea DHCP</h2>
+  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="kea_enabled" value="1" {{ 'checked' if kea.enabled }}> Kea abfragen</label></p>
+  <div class="fields">
+    <label class="field">Control Agent<input name="kea_url" value="{{ kea.url }}" placeholder="https://dhcp1.firma.lan:8000"></label>
+    <label class="field">Benutzer (Basic-Auth, optional)<input name="kea_username" value="{{ kea.username }}" autocomplete="off"></label>
+    <label class="field">Passwort {% if kea.password %}<span class="badge ok">gesetzt</span>{% endif %}<input name="kea_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if kea.password else '' }}"></label>
+    <label class="field">Zertifikat-Fingerprint (SHA-256, optional)<input name="kea_fingerprint" value="{{ kea.fingerprint }}" placeholder="bei selbst signiertem Zertifikat"></label>
+  </div>
+  <p class="muted" style="font-size:12px">Der DHCPv4-Server braucht den Hook <code>libdhcp_lease_cmds.so</code>; gelesen wird mit <code>lease4-get-all</code>.</p>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">OPNsense</h2>
+  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="opnsense_enabled" value="1" {{ 'checked' if opn.enabled }}> OPNsense abfragen</label></p>
+  <div class="fields">
+    <label class="field">Adresse<input name="opnsense_url" value="{{ opn.url }}" placeholder="https://fw.firma.lan"></label>
+    <label class="field">API-Key<input name="opnsense_api_key" value="{{ opn.api_key }}" autocomplete="off"></label>
+    <label class="field">API-Secret {% if opn.api_secret %}<span class="badge ok">gesetzt</span>{% endif %}<input name="opnsense_api_secret" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if opn.api_secret else '' }}"></label>
+    <label class="field">Zertifikat-Fingerprint (SHA-256, optional)<input name="opnsense_fingerprint" value="{{ opn.fingerprint }}" placeholder="bei selbst signiertem Zertifikat"></label>
+  </div>
+  <p class="muted" style="font-size:12px">Eigener API-Benutzer unter <em>System → Zugang → Benutzer</em> nur mit dem Recht „Status: DHCP leases“ bzw. „Services: Kea DHCP“ / „Dnsmasq“; dort einen API-Schlüssel erzeugen. Leases aus Kea, Dnsmasq oder ISC-DHCP werden automatisch erkannt.</p>
+</div>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Windows-DHCP</h2>
+  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="windows_dhcp_enabled" value="1" {{ 'checked' if wd.enabled }}> Leases von Windows-DHCP-Servern übernehmen</label></p>
+  <p class="muted" style="font-size:12px">Keine Zugangsdaten nötig: Auf dem DHCP-Server läuft der syschecker-Windows-Agent (ab 0.11.0-win) und liefert die Leases mit seinem Bericht (<code>Get-DhcpServerv4Lease</code>, alle 5 Minuten). Hier die DHCP-Server auswählen:</p>
+  {% for h in win_servers %}<label style="display:inline-flex;gap:4px;align-items:center;margin-right:14px"><input type="checkbox" name="windows_dhcp_hosts" value="{{ h.id }}" {{ 'checked' if h.id in wd.host_ids }}> {{ h.hostname }} <span class="muted" style="font-size:11px">{{ h.os_pretty }}</span></label>{% else %}<p class="muted">Noch kein Windows-Server mit Agent.</p>{% endfor %}
+</div>
+<button type="submit">Speichern</button>
+</form>
+
+<div class="form-row" style="margin-top:12px">
+  {% for s, label in [('ad', 'AD'), ('kea', 'Kea'), ('opnsense', 'OPNsense')] %}<form method="post" action="/settings/discovery/test/{{ s }}"><button class="secondary" type="submit">{{ label }} testen</button></form>{% endfor %}
+</div>
+{% if sources %}
+<div class="panel" style="margin-top:12px">
+  <h2 style="margin-top:0">Letzter Abgleich</h2>
+  <table><tr><th>Quelle</th><th>Ergebnis</th><th>Einträge</th><th>Zeit</th></tr>
+    {% for s in sources %}<tr><td>{{ s.source }}</td><td>{% if s.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge crit">Fehler</span> <span class="muted">{{ s.error }}</span>{% endif %}</td><td>{{ s.count }}</td><td>{{ s.last_run|dt }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,192 @@
+"""Geräte finden: AD (lesend), Kea, OPNsense, Windows-DHCP über den Agent – zusammenführen, verknüpfen, melden."""
+
+import json
+import threading
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import enroll, make_report
+from syschecker_server import discovery
+from test_windows_agent import win_report
+
+AD = [{"cn": ["PC-0815"], "dNSHostName": ["pc-0815.firma.lan"], "operatingSystem": ["Windows 11 Pro"],
+       "operatingSystemVersion": ["10.0 (26100)"], "userAccountControl": ["4096"],
+       "lastLogonTimestamp": ["134050000000000000"], "distinguishedName": ["CN=PC-0815,OU=Clients,DC=firma,DC=lan"]},
+      {"cn": ["PC-ALT"], "operatingSystem": ["Windows 10 Pro"], "userAccountControl": ["4098"],
+       "distinguishedName": ["CN=PC-ALT,OU=Clients,DC=firma,DC=lan"]}]
+
+
+@pytest.fixture
+def dhcp():
+    """Kea Control Agent und OPNsense-API in einem."""
+    state = {"kea": [{"ip-address": "10.20.0.15", "hw-address": "aa:bb:cc:00:00:15", "hostname": "pc-0815.firma.lan",
+                      "cltt": 1760000000, "valid-lft": 3600, "state": 0},
+                     {"ip-address": "10.20.0.99", "hw-address": "aa:bb:cc:00:00:99", "hostname": "", "state": 2},
+                     {"ip-address": "192.168.9.9", "hw-address": "aa:bb:cc:00:09:09", "hostname": "drucker", "state": 0}],
+             "opn": [{"address": "10.20.0.30", "hwaddr": "AA-BB-CC-00-00-30", "hostname": "nb-anna",
+                      "expire": 1760003600}],
+             "auth": [], "calls": []}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            state["calls"].append(self.path)
+            state["auth"].append(self.headers.get("Authorization"))
+            if self.path == "/":
+                out = [{"result": 0, "arguments": {"leases": state["kea"]}}]
+                assert body["command"] == "lease4-get-all"
+            elif self.path == "/api/kea/leases4/search":
+                out, code = {"errorMessage": "Endpoint not found"}, 404
+                return self._send(out, code)
+            elif self.path == "/api/dnsmasq/leases/search":
+                out = {"rows": state["opn"], "total": 1}
+            else:
+                return self._send({}, 404)
+            self._send(out, 200)
+
+        def _send(self, out, code):
+            data = json.dumps(out).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    state["url"] = f"http://127.0.0.1:{srv.server_address[1]}"
+    yield state
+    srv.shutdown()
+
+
+def setup_sources(api, url, **extra):
+    r = api.put("/api/v1/settings/clients", json={"networks": "10.20.0.0/16"})
+    assert r.status_code == 200
+    body = {"kea": {"enabled": True, "url": url, "username": "kea", "password": "keapw"},
+            "opnsense": {"enabled": True, "url": url, "api_key": "key", "api_secret": "geheim"}, **extra}
+    r = api.put("/api/v1/settings/discovery", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_ad_parse():
+    out = discovery.ad_parse(AD)
+    assert out[0] == {"hostname": "pc-0815", "fqdn": "pc-0815.firma.lan", "os": "Windows 11 Pro 10.0 (26100)",
+                      "dn": "CN=PC-0815,OU=Clients,DC=firma,DC=lan", "enabled": True,
+                      "last_logon": int(134050000000000000 / 10_000_000 - 11644473600)}
+    assert out[1]["enabled"] is False and out[1]["last_logon"] is None
+    assert discovery._filetime(datetime(2026, 1, 1, tzinfo=timezone.utc)) == 1767225600
+
+
+def test_settings_validation_and_masking(app, api, web):
+    assert api.put("/api/v1/settings/discovery", json={"kea": {"enabled": True}}).status_code == 400
+    assert api.put("/api/v1/settings/discovery", json={"opnsense": {"url": "fw.lan"}}).status_code == 400
+    assert api.put("/api/v1/settings/discovery", json={"ad": {"enabled": True, "urls": "dc1"}}).status_code == 400
+    r = api.put("/api/v1/settings/discovery", json={"ad": {"enabled": True, "urls": "ldaps://dc1.firma.lan",
+                                                            "base_dn": "DC=firma,DC=lan", "bind_dn": "svc@firma.lan",
+                                                            "bind_password": "Geheim-123"}})
+    assert r.status_code == 200 and r.json()["ad"]["bind_password_set"] and "Geheim-123" not in r.text
+    api.put("/api/v1/settings/discovery", json={"ad": {"base_dn": "OU=Clients,DC=firma,DC=lan"}})
+    assert discovery.config(app.state.db)["ad"]["bind_password"] == "Geheim-123"       # bleibt
+    page = web.get("/settings/discovery").text
+    assert "Geheim-123" not in page and "OU=Clients" in page and "Kea DHCP" in page
+    r = web.post("/settings/discovery", data={"interval_minutes": "15", "kea_enabled": "1",
+                                              "kea_url": "http://dhcp1:8000"})
+    assert "Gespeichert" in r.text and discovery.config(app.state.db)["ad"]["enabled"] is False
+
+
+def test_sync_merge_link_and_notify(app, api, web, client, dhcp, monkeypatch):
+    db = app.state.db
+    setup_sources(api, dhcp["url"], ad={"enabled": True, "urls": "ldaps://dc1", "base_dn": "DC=firma,DC=lan"})
+    sent = []
+    monkeypatch.setattr(discovery, "notifier", type("N", (), {"emit": lambda s, *a, **k: sent.append(a)})())
+    monkeypatch.setattr(discovery, "fetch_ad", lambda db_, ad: discovery.ad_parse(AD))
+    res = api.post("/api/v1/discovery/run").json()
+    assert res["ad"] == {"ok": True, "count": 2} and res["kea"]["ok"] and res["opnsense"]["ok"]
+    assert dhcp["auth"][0].startswith("Basic ") and "/api/dnsmasq/leases/search" in dhcp["calls"]
+    devs = {d["hostname"]: d for d in api.get("/api/v1/discovery/devices?filter=").json()}
+    assert set(devs) == {"pc-0815", "pc-alt", "nb-anna"}                    # Drucker außerhalb der Client-Netze
+    pc = devs["pc-0815"]
+    assert pc["mac"] == "aa:bb:cc:00:00:15" and pc["ad_enabled"] == 1 and set(pc["sources"].split(",")) == {"ad", "kea"}
+    assert devs["nb-anna"]["mac"] == "aa:bb:cc:00:00:30"
+    assert sent == []                                                       # erster Abgleich: keine Flut
+    # neues Gerät -> Meldung
+    dhcp["kea"].append({"ip-address": "10.20.0.77", "hw-address": "aa:bb:cc:00:00:77", "hostname": "neu1", "state": 0})
+    api.post("/api/v1/discovery/run")
+    assert sent and sent[0][0] == "device_discovered" and "neu1" in sent[0][2]
+    # Agent meldet sich -> verknüpft
+    creds = enroll(client, "nb-anna")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    a.post("/api/v1/agent/report", json=make_report("nb-anna"))
+    assert db.one("SELECT host_id FROM discovered_devices WHERE hostname = 'nb-anna'")["host_id"] == creds["host_id"]
+    unmanaged = {d["hostname"] for d in api.get("/api/v1/discovery/devices?filter=unmanaged").json()}
+    assert unmanaged == {"pc-0815", "pc-alt", "neu1"}
+    # Status: fremd
+    dev_id = devs["pc-alt"]["id"]
+    r = api.patch(f"/api/v1/discovery/devices/{dev_id}", json={"status": "foreign", "note": "Gerät des Dienstleisters"})
+    assert r.status_code == 200 and r.json()["status"] == "foreign"
+    assert api.patch(f"/api/v1/discovery/devices/{dev_id}", json={"status": "weg"}).status_code == 400
+    page = web.get("/discovery?filter=foreign").text
+    assert "pc-alt" in page and "Gerät des Dienstleisters" in page
+    assert discovery.ad_match(db, "PC-0815") and not discovery.ad_match(db, "pc-alt")   # deaktiviert
+    srcs = {s["source"]: s for s in api.get("/api/v1/discovery/sources").json()}
+    assert srcs["kea"]["count"] == 3 and srcs["ad"]["ok"] == 1
+
+
+def test_source_errors_and_test_button(app, api, web, dhcp):
+    setup_sources(api, dhcp["url"])
+    dhcp["opn"] = None                                       # OPNsense liefert nichts Brauchbares
+    r = api.post("/api/v1/settings/discovery/test/kea").json()
+    assert r["ok"] and r["count"] == 2                       # abgelaufene Lease zählt nicht
+    api.put("/api/v1/settings/discovery", json={"opnsense": {"url": "http://127.0.0.1:1"}})
+    r = api.post("/api/v1/settings/discovery/test/opnsense").json()
+    assert not r["ok"] and "nicht erreichbar" in r["error"]
+    r = web.post("/discovery/run")
+    assert "opnsense" in r.text and "nicht erreichbar" in r.text
+    assert api.post("/api/v1/settings/discovery/test/xyz").status_code == 404
+
+
+def test_windows_dhcp_via_agent(app, api, client):
+    db = app.state.db
+    creds = enroll(client, "dc1")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = win_report("dc1", updates=[])
+    assert "collect_dhcp" not in a.post("/api/v1/agent/report", json=rep).json()
+    api.put("/api/v1/settings/discovery", json={"windows_dhcp": {"enabled": True, "host_ids": [creds["host_id"]]}})
+    assert a.post("/api/v1/agent/report", json=rep).json()["collect_dhcp"] is True
+    rep["dhcp_leases"] = [{"ip": "10.20.1.5", "mac": "AA-BB-CC-11-22-33", "hostname": "PC-4711.firma.lan",
+                           "state": "ActiveReservation", "expires": 1760000000},
+                          {"ip": "10.20.1.6", "mac": "aa-bb-cc-11-22-34", "hostname": "x", "state": "Expired"}]
+    a.post("/api/v1/agent/report", json=rep)
+    rows = db.query("SELECT hostname, mac, sources FROM discovered_devices")
+    assert rows == [{"hostname": "pc-4711", "mac": "aa:bb:cc:11:22:33", "sources": "windows:dc1"}]
+    assert "dhcp_leases" not in json.dumps(db.get_host(creds["host_id"])["facts"])
+
+
+def test_fetch_ad_against_real_ldap(app, api, slapd, tmp_path):
+    """Echter LDAP-Weg (Verbindung, Bind mit Lesekonto, seitenweise Suche) gegen OpenLDAP – dort mit objectClass
+    device statt AD-Computerobjekten."""
+    import subprocess
+    base = slapd["base"]
+    ldif = tmp_path / "pc.ldif"
+    ldif.write_text(f"dn: ou=rechner,{base}\nobjectClass: organizationalUnit\nou: rechner\n\n"
+                    + "".join(f"dn: cn=PC-{i:03d},ou=rechner,{base}\nobjectClass: device\ncn: PC-{i:03d}\n\n"
+                              for i in range(3)))
+    r = subprocess.run(["ldapadd", "-x", "-H", f"ldap://127.0.0.1:{slapd['port']}", "-D", f"cn=root,{base}",
+                        "-w", "root-pw", "-f", str(ldif)], capture_output=True, text=True)
+    assert r.returncode in (0, 68), r.stderr                                 # 68 = schon da (Sitzungs-Fixture)
+    ad = {"urls": f"ldap://127.0.0.1:{slapd['port']}", "starttls": False, "use_login_ldap": False,
+          "bind_dn": f"cn=syschecker,ou=dienste,{base}", "bind_password": "dienst-pw",
+          "base_dn": f"ou=rechner,{base}", "filter": "(objectClass=device)"}
+    got = discovery.fetch_ad(app.state.db, ad)
+    assert sorted(c["hostname"] for c in got) == ["pc-000", "pc-001", "pc-002"]
+    with pytest.raises(discovery.DiscoveryError, match="Lesekonto"):
+        discovery.fetch_ad(app.state.db, dict(ad, bind_password="falsch"))

@@ -79,6 +79,12 @@ def agent_download(settings=Depends(get_settings)):
     return Response(path.read_bytes(), media_type=PS1)
 
 
+@router.get("/windows/agent-version")
+def agent_version(settings=Depends(get_settings)):
+    """Aktuelle Version des Windows-Agents (für das GPO-Skript; öffentlich, kein Geheimnis)."""
+    return {"version": signing.windows_release(settings).get("version") or ""}
+
+
 @router.get("/windows/syschecker-agent.ps1.sig")
 def agent_signature(settings=Depends(get_settings)):
     """Ed25519-Signatur (Base64) des Windows-Agents – derselbe Schlüssel wie beim Linux-Agent."""

@@ -35,6 +35,10 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | Syslog / Splunk / SIEM (optional) | 514/udp, 514/tcp, 6514/tcp (TLS), 8088/tcp (Splunk HEC), 443/tcp | Weiterleitung von Audit-Log und Ereignissen, siehe [log-weiterleitung.md](log-weiterleitung.md) | nur wenn eingeschaltet |
 | Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
 | `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |
+| Domain Controller | 636/tcp (LDAPS) bzw. 389/tcp (StartTLS) | AD-Abgleich für Gefundene Geräte (nur lesend) | nur wenn eingerichtet |
+| Kea Control Agent | wie eingetragen (meist 8000/tcp) | DHCP-Leases | nur wenn eingerichtet |
+| OPNsense | 443/tcp | DHCP-Leases über die API | nur wenn eingerichtet |
+| Linux-Clients | 22/tcp | SSH-Push des Agents (nur auf Knopfdruck) | nur beim Aufnehmen |
 | Teams-Workflow-URL (z. B. `*.logic.azure.com`, `*.environment.api.powerplatform.com`) | 443/tcp | Microsoft-Teams-Benachrichtigungen | nur wenn Teams eingerichtet |
 | `api.telegram.org` (oder eigener Bot-API-Server) | 443/tcp | Telegram-Benachrichtigungen | nur wenn Telegram eingerichtet |
 | Matrix-Homeserver, ntfy-Server, Webhook-Ziel | wie eingetragen (meist 443/tcp) | Matrix-, ntfy-, Webhook-Benachrichtigungen | nur wenn eingerichtet |

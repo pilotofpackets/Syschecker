@@ -260,6 +260,23 @@ function Get-WindowsFacts($os, $cs) {
     return $f
 }
 
+function Get-DhcpLeases {
+    # Nur auf ausgewählten DHCP-Servern (der Server sagt es per collect_dhcp): Leases für „Gefundene Geräte“
+    $out = New-Object System.Collections.Generic.List[object]
+    try {
+        foreach ($s in @(Get-DhcpServerv4Scope -ErrorAction Stop)) {
+            foreach ($l in @(Get-DhcpServerv4Lease -ScopeId $s.ScopeId -ErrorAction SilentlyContinue)) {
+                $exp = $null
+                if ($l.LeaseExpiryTime) { $exp = ([DateTimeOffset]$l.LeaseExpiryTime).ToUnixTimeSeconds() }
+                $out.Add(@{ ip = [string]$l.IPAddress; mac = [string]$l.ClientId; hostname = [string]$l.HostName
+                            state = [string]$l.AddressState; expires = $exp })
+                if ($out.Count -ge 20000) { return $out.ToArray() }
+            }
+        }
+    } catch { Write-Log "DHCP-Leases nicht lesbar: $($_.Exception.Message)" }
+    return $out.ToArray()
+}
+
 function Get-Report {
     $os = Get-CimInstance Win32_OperatingSystem
     $cs = Get-CimInstance Win32_ComputerSystem
@@ -288,7 +305,7 @@ function Get-Report {
     elseif ($vendor -match 'VMware') { $virt = 'vmware' } elseif ([string]$cs.Model -match 'Virtual Machine') { $virt = 'microsoft' }
     $fqdn = $env:COMPUTERNAME.ToLower()
     if ($cs.PartOfDomain) { $fqdn = "$($env:COMPUTERNAME.ToLower()).$($cs.Domain)" }
-    return @{
+    $report = @{
         agent_version = $AgentVersion; collected_at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         agent_update_key = (Get-KeyFingerprint ([string]$script:Conf.update_pubkey))
         machine_id = $script:Conf.machine_id; hostname = $env:COMPUTERNAME.ToLower(); fqdn = $fqdn
@@ -311,6 +328,8 @@ function Get-Report {
         autoupdate = (Get-AutoUpdate)
         agent_server_url = $script:Conf.server_url
     }
+    if ($script:CollectDhcp) { $report.dhcp_leases = @(Get-DhcpLeases) }
+    return $report
 }
 
 # --------------------------------------------------------------------------
@@ -809,6 +828,7 @@ while ($true) {
             $resp = Invoke-Api 'POST' '/api/v1/agent/report' (Get-Report)
             if ($resp.report_interval) { $reportEvery = [int]$resp.report_interval }
             if ($resp.heartbeat_interval) { $heartbeat = [int]$resp.heartbeat_interval }
+            $script:CollectDhcp = [bool]$resp.collect_dhcp
             $script:NextReport = (Get-Date).AddSeconds($reportEvery)
             if ($resp.server_url -and $resp.server_url -ne $script:Conf.server_url) {
                 try {

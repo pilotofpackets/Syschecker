@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**288 Endpunkte.**
+**303 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -324,6 +324,9 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | PUT | `/api/v1/settings/baseline` | admin | {"disabled": [Prüfungen]} oder {"enabled": [Prüfungen]}; danach werden alle Hosts neu bewertet. |
 | GET | `/api/v1/settings/clients` | viewer | Api Client Settings |
 | PUT | `/api/v1/settings/clients` | admin | networks (Client-Netze, je Zeile/Komma ein CIDR), orphan_days (verwaist nach, Tage), job_days (Jobs verfallen nach, Tage), reboot_warn (Neustart-Vorwarnung, Minuten), auto_agent_update, ad_auto_approve. |
+| GET | `/api/v1/settings/discovery` | admin | Einstellungen der Quellen, Geheimnisse nur als …_set. |
+| PUT | `/api/v1/settings/discovery` | admin | Teiländerung, z. B. {"ad": {"enabled": true, "urls": "ldaps://dc1.firma.lan", "bind_dn": "…", "bind_password": "…", "base_dn": "DC=firma,DC=lan"}, "kea": {"enabled": true, "url": "http://dhcp1:8000"}, "opnsense": {"enabl |
+| POST | `/api/v1/settings/discovery/test/{source}` | admin | Verbindung einer Quelle testen (ad, kea, opnsense): liest, übernimmt aber nichts. |
 | GET | `/api/v1/settings/eol` | admin | Eol Get |
 | PUT | `/api/v1/settings/eol` | admin | overrides: {"ubuntu 20.04": "2030-04-30"} (oder Text wie im Formular), sync_enabled: bool. |
 | POST | `/api/v1/settings/eol/sync` | admin | Supportende-Daten jetzt von endoflife.date holen. |
@@ -372,7 +375,19 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/clients` | viewer | Clients mit Status (online / away = nicht verbunden), zuletzt gesehen und verwaist. Filter: connected, away, orphaned, security, vulns, reboot, windows, linux. |
+| GET | `/api/v1/clients/enroll` | admin | Client-Token und wie man es nutzt: GPO-Skript (Windows) und Einzeiler (Linux). |
+| GET | `/api/v1/clients/gpo-script` | admin | GPO-Startskript (PowerShell, UTF-8 mit BOM) mit Server-Adresse, Client-Token und ggf. interner CA. |
+| POST | `/api/v1/clients/push` | operator | Linux-Agent per SSH installieren (im Hintergrund); Ergebnis unter GET /clients/pushes/{id}. |
+| POST | `/api/v1/clients/push/hostkey` | operator | Server-Schlüssel des Ziels (ssh-keyscan) mit Fingerprint – zum Bestätigen vor dem Push. |
+| GET | `/api/v1/clients/push/key` | operator | Öffentlicher SSH-Schlüssel von syschecker (für authorized_keys auf den Linux-Clients). |
+| GET | `/api/v1/clients/pushes` | viewer | Api Pushes |
+| GET | `/api/v1/clients/pushes/{push_id}` | viewer | Api Push Get |
 | GET | `/api/v1/clients/stats` | viewer | Kennzahlen der Clients (wie die Kacheln auf der Übersicht). |
+| POST | `/api/v1/clients/token/rotate` | admin | Neues Client-Token (bisheriges wird ungültig; registrierte Hosts sind nicht betroffen). |
+| GET | `/api/v1/discovery/devices` | viewer | Gefundene Geräte. Filter: unmanaged (ohne Agent), ad (im AD, ohne Agent), managed, ignored, foreign. |
+| PATCH | `/api/v1/discovery/devices/{device_id}` | operator | Gerät ignorieren, als fremd markieren (wird nie angefasst, kein SSH-Push) oder zurück auf „neu“. |
+| POST | `/api/v1/discovery/run` | operator | Alle eingeschalteten Quellen jetzt abgleichen (sonst im eingestellten Abstand). |
+| GET | `/api/v1/discovery/sources` | viewer | Letzter Abgleich je Quelle (ok, Anzahl, Fehler). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
 | GET | `/ca.crt` | öffentlich | Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist). |
 | GET | `/install.sh` | Registrierungs-Token (Parameter) | Install Sh |

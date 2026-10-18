@@ -1,4 +1,8 @@
-"""Registrierungs-Tokens: globales Token (rotierbar) und Einmal-Tokens pro Onboarding.
+"""Registrierungs-Tokens: globales Token (rotierbar), Client-Token (GPO-Skript, SSH-Push) und Einmal-Tokens.
+
+Das Client-Token registriert einen Host als Client. Freigegeben wird er automatisch, wenn er aktiviert im AD steht
+und aus einem Client-Netz kommt (abschaltbar) – sonst wartet er auf einen Admin. Einmal-Tokens mit Rolle „client“
+erzeugt der SSH-Push; sie gelten wie alle Einmal-Tokens als freigegeben.
 
 Nach der Registrierung hat jeder Host sein eigenes Token. Registrierungs-Tokens werden danach nicht mehr
 gebraucht – ein Wechsel betrifft nur zukünftige Installationen.
@@ -26,12 +30,41 @@ def is_global(db: Database, token: str) -> bool:
     return bool(token) and hmac.compare_digest(token, expected)
 
 
-def create(db: Database, label: str, profile: str | None, uses: int, hours: int, user: str) -> str:
+def client_token(db: Database) -> str:
+    """Client-Token (wird beim ersten Abruf erzeugt)."""
+    token = db.get_setting("client_enroll_token") or ""
+    if not token:
+        token = "ct_" + new_token(24)
+        db.set_setting("client_enroll_token", token)
+    return token
+
+
+def is_client(db: Database, token: str) -> bool:
+    expected = db.get_setting("client_enroll_token") or ""
+    return bool(token and expected) and hmac.compare_digest(token, expected)
+
+
+def rotate_client(db: Database, user: str) -> str:
+    token = "ct_" + new_token(24)
+    db.set_setting("client_enroll_token", token)
+    db.audit(user, "enroll_token.rotate_client", "Client-Token neu erzeugt (GPO-Skript neu verteilen)")
+    return token
+
+
+def token_role(db: Database, token: str) -> str:
+    """'client' für Client-Token und Einmal-Tokens mit Rolle client, sonst ''."""
+    if is_client(db, token):
+        return "client"
+    row = find_one_time(db, token)
+    return (row or {}).get("role") or ""
+
+
+def create(db: Database, label: str, profile: str | None, uses: int, hours: int, user: str, role: str = "") -> str:
     token = "ot_" + new_token(18)
-    db.execute("INSERT INTO enroll_tokens(token_hash, label, profile, uses_left, expires_at, created_by, created_at) "
-               "VALUES(?, ?, ?, ?, ?, ?, ?)",
+    db.execute("INSERT INTO enroll_tokens(token_hash, label, profile, uses_left, expires_at, created_by, created_at, "
+               "role) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                (hash_token(token), label[:100], profile or None, max(1, min(uses, 1000)),
-                now() + max(1, min(hours, 24 * 90)) * 3600, user, now()))
+                now() + max(1, min(hours, 24 * 90)) * 3600, user, now(), role))
     db.audit(user, "enroll_token.create", f"{label or '–'} ({uses}×, {hours} h)")
     return token
 
@@ -49,6 +82,8 @@ def accept(db: Database, token: str, hostname: str) -> tuple[bool, str | None]:
     """Prüft ein Token bei der Registrierung. Liefert (gültig, Profil-Vorgabe) und verbraucht Einmal-Tokens."""
     if is_global(db, token):
         return global_enroll_enabled(db), None
+    if is_client(db, token):
+        return True, None
     row = find_one_time(db, token)
     if not row:
         return False, None
@@ -60,7 +95,8 @@ def accept(db: Database, token: str, hostname: str) -> tuple[bool, str | None]:
 
 def valid_for_install(db: Database, token: str) -> bool:
     """install.sh darf mit globalem oder gültigem Einmal-Token geladen werden (ohne es zu verbrauchen)."""
-    return (is_global(db, token) and global_enroll_enabled(db)) or find_one_time(db, token) is not None
+    return (is_global(db, token) and global_enroll_enabled(db)) or is_client(db, token) \
+        or find_one_time(db, token) is not None
 
 
 def rotate_global(db: Database, user: str) -> str:

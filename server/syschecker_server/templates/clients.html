@@ -7,6 +7,8 @@
 „nicht verbunden“ ist normal. Gemeldet wird erst, wenn sich ein Client {{ cfg.orphan_days }} Tage nicht gemeldet hat (verwaist).
 Jobs warten nicht auf Wartungsfenster, sondern gehen raus, sobald sich der Client meldet (nach {{ cfg.job_days }} Tagen ohne Abholung verfallen sie);
 Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts ändern: Host-Seite → „Rolle“.</p>
+<p><strong>Aufnehmen:</strong> Windows {% if can('admin') %}<a href="/clients/gpo">per GPO-Skript (Anleitung)</a>{% else %}per GPO-Skript (Admins){% endif %} ·
+  Linux {% if can('operator') %}<a href="/clients/push">per SSH-Push</a>{% else %}per SSH-Push{% endif %} (auch direkt aus <a href="/discovery">Gefundene Geräte</a>) · Rechner ohne Agent: <a href="/discovery?filter=unmanaged">Gefundene Geräte</a></p>
 
 <div class="grid">
   <div class="tile"><div class="num">{{ cstats.total }}</div><div class="label">Clients</div></div>
