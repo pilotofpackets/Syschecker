@@ -12,11 +12,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, api_admin, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, eol, provisioning, restoretest, rollouts, safety, vmbackup,
+from . import (__version__, api, api_admin, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, eol, provisioning, restoretest, rollouts, safety, vmbackup,
                vmpolicy, pvemon,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
-               web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
+               web_clients, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
                web_vulns)
 from .config import Settings
 from .db import Database
@@ -115,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     vmbackup.notifier = notifier
     vmpolicy.notifier = notifier
     restoretest.notifier = notifier
+    clients.notifier = notifier
     pvemon.notifier = notifier
     pinger = Pinger(db, settings.ping_interval)
     pinger.notifier = notifier
@@ -128,6 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(vmbackup.scheduled_task(db))
     scheduler.tasks.append(vmpolicy.scheduled_task(db))
     scheduler.tasks.append(pvemon.scheduled_task(db))
+    scheduler.tasks.append(clients.scheduled_task(db))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -217,6 +219,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_vmpolicy.router)
     app.include_router(web_pvemon.router)
     app.include_router(web_pvemon.api)
+    app.include_router(web_clients.router)
+    app.include_router(web_clients.api)
     app.include_router(web_reports.router)
     app.include_router(web_auth.router)
     app.include_router(web_files.router)

@@ -13,7 +13,7 @@
   {% set path = request.url.path %}
   {# Menü in Gruppen: (Titel, Mindestrolle, [(Text, Pfad, Mindestrolle)]) #}
   {% set nav_groups = [
-    ("Hosts", "viewer", [("Alle Hosts", "/", "viewer"), ("Gruppen", "/groups", "viewer"), ("Teams", "/teams", "viewer"),
+    ("Hosts", "viewer", [("Server (Übersicht)", "/", "viewer"), ("Clients", "/clients", "viewer"), ("Gruppen", "/groups", "viewer"), ("Teams", "/teams", "viewer"),
                          ("Zustand (Platte, Dienste, Last)", "/health", "viewer"), ("Abweichungen vom Soll", "/drift", "viewer"),
                          ("Netzwerk & IPs", "/network", "viewer")]),
     ("Software", "viewer", [("Übersicht", "/software", "viewer"), ("Pakete", "/packages", "viewer"),

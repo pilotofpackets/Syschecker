@@ -44,6 +44,17 @@
   <a class="tile {{ 'warn' if stats.container_updates }}" href="/containers?filter=updates" style="color:inherit"><div class="num">{{ stats.container_updates }}</div><div class="label">Container-Updates</div></a>
   {% endif %}
 </div>
+{% set cs = client_stats %}{% if cs.total %}
+<h2 style="margin:18px 0 8px">Clients <a href="/clients" class="muted" style="font-size:13px;font-weight:400">alle Clients</a></h2>
+<div class="grid">
+  <a class="tile" href="/clients" style="color:inherit"><div class="num">{{ cs.total }}</div><div class="label">Clients gesamt</div></a>
+  <a class="tile ok" href="/clients?filter=connected" style="color:inherit"><div class="num">{{ cs.connected }}</div><div class="label">gerade verbunden</div></a>
+  <div class="tile"><div class="num">{{ cs.seen_24h }}</div><div class="label">in den letzten 24 h gesehen</div></div>
+  <a class="tile {{ 'warn' if cs.orphaned }}" href="/clients?filter=orphaned" style="color:inherit"><div class="num">{{ cs.orphaned }}</div><div class="label">verwaist</div></a>
+  <a class="tile {{ 'crit' if cs.security }}" href="/clients?filter=security" style="color:inherit"><div class="num">{{ cs.security }}</div><div class="label">mit Sicherheitsupdates</div></a>
+  <a class="tile {{ 'crit' if cs.vulns }}" href="/clients?filter=vulns" style="color:inherit"><div class="num">{{ cs.vulns }}</div><div class="label">mit bekannten Lücken</div></a>
+</div>
+{% endif %}
 
 {% if not hosts %}
 <div class="panel">

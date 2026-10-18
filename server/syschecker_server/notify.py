@@ -65,6 +65,7 @@ EVENTS = {
     "proxmox_ok": ("Proxmox: Problem behoben", True),
     "restore_test_failed": ("Wiederherstellungstest eines VM-Backups fehlgeschlagen", True),
     "restore_test_ok": ("Wiederherstellungstest eines VM-Backups erfolgreich", False),
+    "client_orphaned": ("Client hat sich lange nicht gemeldet (verwaist)", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -77,7 +78,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "vm_backup": "warning", "config_changed": "warning",
             "baseline": "warning", "ip_changed": "info",
             "vm_unreachable": "critical", "vm_reachable": "ok", "proxmox_problem": "critical", "proxmox_ok": "ok",
-            "restore_test_failed": "critical", "restore_test_ok": "ok"}
+            "restore_test_failed": "critical", "restore_test_ok": "ok",
+            "client_orphaned": "warning"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
@@ -360,7 +362,7 @@ class Notifier:
         from .api import offline_reasons
         from .maintenance import active
         for h in self.db.query("SELECT id, hostname, last_seen, offline_notified, ping_ok_at, ping_checked_at, "
-                               "maintenance_until FROM hosts WHERE last_report IS NOT NULL"):
+                               "maintenance_until, role FROM hosts WHERE last_report IS NOT NULL"):
             if active(h):
                 continue            # Wartung: weder melden noch merken – ist er danach noch offline, kommt die Meldung
             reasons = offline_reasons(h, self.offline_after)

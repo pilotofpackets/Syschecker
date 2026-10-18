@@ -87,7 +87,7 @@ dl.facts dt { color: var(--muted); } dl.facts dd { margin: 0; word-break: break-
 .login input { width: 100%; }
 .right { float: right; }
 .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
-.status-dot.online { background: var(--ok); } .status-dot.offline { background: var(--crit); } .status-dot.new { background: var(--warn); }
+.status-dot.online { background: var(--ok); } .status-dot.offline { background: var(--crit); } .status-dot.new { background: var(--warn); } .status-dot.away { background: var(--muted); opacity: .6; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 details summary { cursor: pointer; color: var(--accent); }
 @media (max-width: 640px) { .cols { grid-template-columns: 1fr; } header nav > a, header nav summary { padding: 8px 6px; } }

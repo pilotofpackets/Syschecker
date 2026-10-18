@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**283 Endpunkte.**
+**288 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -59,6 +59,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | GET | `/api/v1/hosts/{host_id}/owner` | viewer | Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen. |
 | PUT | `/api/v1/hosts/{host_id}/owner` | operator | Team, Ansprechpartner, Standort und Notizen des Hosts setzen (ersetzt alle vier Felder). |
 | GET | `/api/v1/hosts/{host_id}/packages` | viewer | Get Host Packages |
+| POST | `/api/v1/hosts/{host_id}/role` | operator | Rolle setzen (server/client) oder wieder automatisch bestimmen lassen (auto). |
 | POST | `/api/v1/hosts/{host_id}/root` | operator | root-Konto: Passwort setzen/sperren, SSH-Anmeldung als root. |
 | GET | `/api/v1/hosts/{host_id}/services` | viewer | Dienste des Hosts und Vergleich mit ähnlichen Hosts (gleiches Profil bzw. gleiche OS-Version). |
 | GET | `/api/v1/hosts/{host_id}/software` | viewer | Software nach Kategorie und nachträglich installierte Pakete (nicht aus der Grundinstallation). |
@@ -321,6 +322,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | POST | `/api/v1/settings/backup/offsite/{action}` | admin | keyscan (SFTP-Server-Schlüssel übernehmen) / test / copy_latest |
 | GET | `/api/v1/settings/baseline` | admin | Baseline Get |
 | PUT | `/api/v1/settings/baseline` | admin | {"disabled": [Prüfungen]} oder {"enabled": [Prüfungen]}; danach werden alle Hosts neu bewertet. |
+| GET | `/api/v1/settings/clients` | viewer | Api Client Settings |
+| PUT | `/api/v1/settings/clients` | admin | networks (Client-Netze, je Zeile/Komma ein CIDR), orphan_days (verwaist nach, Tage), job_days (Jobs verfallen nach, Tage), reboot_warn (Neustart-Vorwarnung, Minuten), auto_agent_update, ad_auto_approve. |
 | GET | `/api/v1/settings/eol` | admin | Eol Get |
 | PUT | `/api/v1/settings/eol` | admin | overrides: {"ubuntu 20.04": "2030-04-30"} (oder Text wie im Formular), sync_enabled: bool. |
 | POST | `/api/v1/settings/eol/sync` | admin | Supportende-Daten jetzt von endoflife.date holen. |
@@ -368,6 +371,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
+| GET | `/api/v1/clients` | viewer | Clients mit Status (online / away = nicht verbunden), zuletzt gesehen und verwaist. Filter: connected, away, orphaned, security, vulns, reboot, windows, linux. |
+| GET | `/api/v1/clients/stats` | viewer | Kennzahlen der Clients (wie die Kacheln auf der Übersicht). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
 | GET | `/ca.crt` | öffentlich | Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist). |
 | GET | `/install.sh` | Registrierungs-Token (Parameter) | Install Sh |

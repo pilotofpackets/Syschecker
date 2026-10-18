@@ -33,6 +33,7 @@
       <h2 style="margin-top:0">System</h2>
       <dl class="facts">
         <dt>Windows</dt><dd>{{ host.os_pretty or '–' }}</dd>
+        {{ m.role(host, can('operator')) }}
         <dt>Build</dt><dd class="mono">{{ host.kernel or '–' }}</dd>
         <dt>Domäne</dt><dd>{% if w.part_of_domain %}{{ w.domain }}{% else %}<span class="muted">keine (Arbeitsgruppe {{ w.workgroup or '–' }})</span>{% endif %}</dd>
         <dt>Uptime</dt><dd>{{ host.uptime_seconds|duration }}</dd>
@@ -53,7 +54,7 @@
             {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Agent auf {{ agent_release.version }} aktualisieren? Die Datei wird nur mit gültiger Signatur installiert."><input type="hidden" name="type" value="agent_update"><input type="hidden" name="back" value="overview"><button class="small" type="submit">Agent aktualisieren</button></form>{% endif %}
           {% elif agent_state == 'reinstall' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span> <span class="muted" style="font-size:12px">– einmal <code>install-agent.ps1</code> ausführen (Agent kennt noch keinen Update-Schlüssel)</span>{% endif %}</dd>
         <dt>Bauplan</dt><dd>{% if plan_row %}<a href="/plans/{{ plan_row.id }}">#{{ plan_row.id }}</a>{% else %}–{% endif %}</dd>
-        {% if vm %}<dt>Proxmox-VM</dt><dd><a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}">{{ vm.vmid }} {{ vm.name }}</a></dd>{% endif %}
+        {% if vm and host.role != 'client' %}<dt>Proxmox-VM</dt><dd><a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}">{{ vm.vmid }} {{ vm.name }}</a></dd>{% endif %}
       </dl>
     </div>
     <div class="panel">

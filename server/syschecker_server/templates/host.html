@@ -59,6 +59,7 @@
       <h2 style="margin-top:0">System</h2>
       <dl class="facts">
         <dt>Betriebssystem</dt><dd>{{ host.os_pretty or '–' }}</dd>
+        {{ m.role(host, can('operator')) }}
         <dt>Kernel (läuft)</dt><dd class="mono">{{ host.kernel or '–' }}</dd>
         <dt>Kernel (installiert)</dt><dd class="mono">{{ (host.facts.kernel or {}).get('installed', [])|join(', ') or '–' }}</dd>
         <dt>Architektur</dt><dd>{{ host.arch or '–' }}</dd>
@@ -129,7 +130,7 @@
       </table>
     </div>
   </div>
-  {% if vm %}{% set back = '/hosts/' ~ host.id %}{% include "_vm_panel.html" %}{% endif %}
+  {% if vm and host.role != 'client' %}{% set back = '/hosts/' ~ host.id %}{% include "_vm_panel.html" %}{% endif %}
   {% if can('operator') %}
   <div class="panel">
     <h2 style="margin-top:0">Zuordnung</h2>

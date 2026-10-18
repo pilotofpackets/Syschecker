@@ -339,11 +339,14 @@ def logout(request: Request, db: Database = Depends(get_db)):
 # Übersicht
 # --------------------------------------------------------------------------
 
+SERVERS = "host_id NOT IN (SELECT id FROM hosts WHERE role = 'client')"     # Dashboard-Zahlen nur für Server
+
+
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db),
               settings=Depends(get_settings)):
     now = int(time.time())
-    hosts = db.list_hosts()
+    hosts = [h for h in db.list_hosts() if h.get("role") != "client"]     # Clients: eigene Seite /clients
     for h in hosts:
         h["status"] = host_status(h, settings.offline_after)
         h["offline_reasons"] = offline_reasons(h, settings.offline_after) if h["status"] == "offline" else []
@@ -359,22 +362,26 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "vulns": sum(1 for h in hosts if h["vuln_count"]),
         "drift": sum(1 for h in hosts if h["drift_count"]),
         "health_hosts": sum(1 for h in hosts if h["health_crit"] or h["health_warn"]),
-        "patch_overdue": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'patch'")["n"],
-        "eol_soon": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'eol'")["n"],
+        "patch_overdue": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'patch' "
+                                "AND " + SERVERS)["n"],
+        "eol_soon": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'eol' AND " + SERVERS)["n"],
         "vm_backup": db.one("SELECT COUNT(*) AS n FROM vm_backup_alerts")["n"],
         "pve_checked": bool(db.one("SELECT 1 AS x FROM pve_health LIMIT 1")),
         "pve_problems": pvemon.problem_count(db),
         "maintenance": sum(1 for h in hosts if (h.get("maintenance_until") or 0) > now),
         "health_crit": sum(h["health_crit"] or 0 for h in hosts),
         "health_warn": sum(h["health_warn"] or 0 for h in hosts),
-        "pending_jobs": db.one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')")["n"],
-        "below_min": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits")["n"],
+        "pending_jobs": db.one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running') AND "
+                               + SERVERS)["n"],
+        "below_min": db.one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits WHERE " + SERVERS)["n"],
         "containers": sum(h["container_count"] or 0 for h in hosts),
         "container_problems": sum(h["container_problems"] or 0 for h in hosts),
         "container_updates": sum(h["container_updates"] or 0 for h in hosts),
     }
     os_dist = Counter(h["os_pretty"] or "unbekannt" for h in hosts)
+    from . import clients
     return render(request, "dashboard.html", hosts=hosts, stats=stats, os_dist=os_dist.most_common(),
+                  client_stats=clients.stats(db, settings.offline_after),
                   profiles=db.list_profiles(), pending=db.list_pending())
 
 

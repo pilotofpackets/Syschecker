@@ -148,7 +148,8 @@ def deliver_filter(db: Database, host: dict, now: float | None = None):
     def deliver(job: dict) -> bool:
         if update_lock_reason(host, job["type"]):
             return False                      # Sperre gilt auch für "sofort"
-        if not job.get("immediate") and hold(db, host, job["type"], now) is not None:
+        # Clients: keine Wartungsfenster – Jobs gehen raus, sobald der Client sich meldet
+        if not job.get("immediate") and host.get("role") != "client" and hold(db, host, job["type"], now) is not None:
             return False
         return safety.gate(db, host, job)
     return deliver

@@ -290,7 +290,9 @@ def offline_reasons(host: dict, offline_after: int, now: float | None = None) ->
 
     Offline, wenn seit `offline_after` Sekunden kein HTTPS-Lebenszeichen des Agents kam ODER der Host nicht
     mehr auf Ping antwortet. Hosts, die noch nie auf Ping geantwortet haben (ICMP gesperrt), werden nur
-    am Lebenszeichen gemessen."""
+    am Lebenszeichen gemessen. Clients sind nie „offline“ (nur „nicht verbunden“, siehe clients.py)."""
+    if host.get("role") == "client":
+        return []
     now = now or time.time()
     reasons = []
     silent = now - (host.get("last_seen") or 0)
@@ -316,6 +318,8 @@ def _human(seconds: float) -> str:
 def host_status(host: dict, offline_after: int) -> str:
     if not host.get("last_report"):
         return "new"
+    if host.get("role") == "client":
+        return "online" if time.time() - (host.get("last_seen") or 0) <= offline_after else "away"
     return "offline" if offline_reasons(host, offline_after) else "online"
 
 
@@ -490,6 +494,12 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
                 vulns.notify_new(notifier, db, new_vulns)
     step("vulns", match_vulns)
 
+    def role():
+        from . import clients
+        clients.update_role(db, host["id"])
+        clients.auto_agent_update(db, db.get_host(host["id"]) or host, settings)
+    step("role", role)
+
     def grundschutz():
         from . import baseline
         h = db.get_host(host["id"])
@@ -529,6 +539,10 @@ def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Databa
     db.touch_host(host["id"])
     from .scheduling import deliver_filter
     jobs = db.claim_jobs(host["id"], deliver_filter(db, host))
+    if host.get("role") == "client" and jobs:
+        from . import clients
+        ccfg = clients.config(db)
+        jobs = [clients.adjust_job(host, j, ccfg) for j in jobs]
     return {"jobs": jobs, "heartbeat_interval": settings.heartbeat_interval,
             "report_interval": settings.report_interval}
 

@@ -1,5 +1,5 @@
 {% macro status(h) -%}
-<span class="status-dot {{ h.status }}" title="{{ (h.offline_reasons or [])|join('; ') }}"></span>{{ {'online': 'online', 'offline': 'offline', 'new': 'neu'}[h.status] }}
+<span class="status-dot {{ h.status }}" title="{{ (h.offline_reasons or [])|join('; ') }}"></span>{{ {'online': 'online', 'offline': 'offline', 'new': 'neu', 'away': 'nicht verbunden'}[h.status] }}
 {%- endmacro %}
 
 {% macro ping(h) -%}
@@ -56,4 +56,11 @@
 {%- elif t.startswith('l2') or t.startswith('l26') %}<span class="badge os-linux">🐧 Linux</span>
 {%- elif t %}<span class="badge">{{ t }}</span>
 {%- else %}<span class="muted" style="font-size:12px">unbekannt</span>{% endif %}
+{%- endmacro %}
+
+{% macro role(host, operate=false) -%}
+<dt>Rolle</dt><dd>{% if host.role == 'client' %}<span class="badge">Client</span>{% else %}<span class="badge">Server</span>{% endif %}
+  <span class="muted" style="font-size:12px">{{ 'von Hand' if host.role_manual else 'automatisch' }}</span>
+  {% if operate %}<form class="inline" method="post" action="/hosts/{{ host.id }}/role" title="Clients: keine Offline-Meldung, kein Ping, Jobs ohne Wartungsfenster, verwaist nach N Tagen">
+    <select name="role" onchange="this.form.submit()" aria-label="Rolle ändern"><option value="">ändern …</option><option value="server">Server</option><option value="client">Client</option><option value="auto">automatisch</option></select></form>{% endif %}</dd>
 {%- endmacro %}

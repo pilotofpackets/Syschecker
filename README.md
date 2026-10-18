@@ -213,6 +213,10 @@ Passwort vergessen:
 syschecker-server reset-password admin        # Docker: docker compose exec syschecker syschecker-server reset-password admin
 ```
 
+## Clients (Arbeitsplätze, Laptops)
+
+Neben Servern überwacht syschecker auch **Clients**, die nicht immer an sind: eigene Seite *Hosts → Clients*, eigene Kacheln, keine Offline-Meldung und kein Ping, Meldung erst nach 30 Tagen ohne Lebenszeichen („verwaist“), Jobs ohne Wartungsfenster (sobald der Client online ist, mit Ablauf), Neustarts mit Vorwarnung, automatische Agent-Updates. Die Rolle Server/Client wird automatisch bestimmt (Windows-Edition, Client-Netze, Proxmox-VM) oder von Hand gesetzt. Details: [docs/clients.md](docs/clients.md).
+
 ## Benachrichtigungen
 
 Unter **Benachrichtigungen** (nur Admins) richtest du die Kanäle ein und legst **je Kanal** fest, welche Ereignisse gemeldet werden. Jeder Kanal ist aus, bis er eingerichtet und eingeschaltet ist; „…-Test senden“ prüft ihn sofort.

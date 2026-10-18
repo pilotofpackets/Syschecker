@@ -12,7 +12,7 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.10.0-win'
+$AgentVersion = '0.11.0-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
@@ -795,8 +795,14 @@ if ($RunJob) { Invoke-JobFile $RunJob; exit 0 }
 $script:Conf = Read-Config
 $script:NextReport = [datetime]::MinValue
 $heartbeat = 10; $reportEvery = 300
+$lastLoop = Get-Date; $planned = 0; $failed = $false
 Write-Log "Agent $AgentVersion gestartet (Server $($script:Conf.server_url))"
 while ($true) {
+    if (((Get-Date) - $lastLoop).TotalSeconds -gt $planned + 120) {
+        # Ruhezustand/Energiesparen vorbei (Laptop, Client): sofort melden
+        Write-Log "Aufgewacht nach $([int]((Get-Date) - $lastLoop).TotalSeconds) s – melde sofort"
+        $script:NextReport = [datetime]::MinValue
+    }
     try {
         Send-JobResults
         if ((Get-Date) -ge $script:NextReport) {
@@ -816,10 +822,13 @@ while ($true) {
         $jobs = Invoke-Api 'GET' '/api/v1/agent/jobs'
         foreach ($j in @($jobs.jobs)) { if ($j) { Start-AgentJob $j } }
         if ($jobs.heartbeat_interval) { $heartbeat = [int]$jobs.heartbeat_interval }
+        if ($failed) { $script:NextReport = [datetime]::MinValue; $failed = $false }   # Server wieder da (VPN)
     } catch {
         Write-Log "Fehler: $($_.Exception.Message)"
         $heartbeat = [Math]::Min(60, [Math]::Max($heartbeat, 30))
+        $failed = $true
     }
     if ($Once) { break }
-    Start-Sleep -Seconds ([Math]::Max(5, $heartbeat))
+    $planned = [Math]::Max(5, $heartbeat); $lastLoop = Get-Date
+    Start-Sleep -Seconds $planned
 }

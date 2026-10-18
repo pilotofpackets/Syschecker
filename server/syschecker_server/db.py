@@ -870,6 +870,12 @@ class Database:
         ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
         ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
         ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity
+        ("hosts", "role", "TEXT NOT NULL DEFAULT 'server'"),           # server | client (clients.py)
+        ("hosts", "role_manual", "INTEGER NOT NULL DEFAULT 0"),          # 1 = Rolle von Hand gesetzt
+        ("hosts", "enrolled_as", "TEXT NOT NULL DEFAULT ''"),            # client = über Client-Token registriert
+        ("hosts", "orphan_notified", "INTEGER NOT NULL DEFAULT 0"),
+        ("pending_hosts", "enrolled_as", "TEXT NOT NULL DEFAULT ''"),
+        ("enroll_tokens", "role", "TEXT NOT NULL DEFAULT ''"),           # client = Einmal-Token für einen Client
         ("vm_policies", "restore_storage", "TEXT NOT NULL DEFAULT ''"),   # Wiederherstellungstest: Ziel-Storage
         ("vm_policies", "restore_count", "INTEGER NOT NULL DEFAULT 1"),   # … VMs je Lauf
         ("vm_policies", "restore_timeout", "INTEGER NOT NULL DEFAULT 300"),  # … Wartezeit auf das Gastsystem (s)               # Design: '' = wie System, light, dark
@@ -1019,29 +1025,32 @@ class Database:
 
     # -- Hosts -------------------------------------------------------------
 
-    def enroll_host(self, machine_id: str, hostname: str, token_hash: str, profile: str | None) -> str:
+    def enroll_host(self, machine_id: str, hostname: str, token_hash: str, profile: str | None,
+                    enrolled_as: str = "") -> str:
         existing = self.one("SELECT id, profile FROM hosts WHERE machine_id = ?", (machine_id,))
         if existing:
-            self.execute("UPDATE hosts SET token_hash = ?, hostname = ?, profile = COALESCE(NULLIF(?, ''), profile) "
-                         "WHERE id = ?", (token_hash, hostname, profile or "", existing["id"]))
+            self.execute("UPDATE hosts SET token_hash = ?, hostname = ?, profile = COALESCE(NULLIF(?, ''), profile), "
+                         "enrolled_as = CASE WHEN ? != '' THEN ? ELSE enrolled_as END WHERE id = ?",
+                         (token_hash, hostname, profile or "", enrolled_as, enrolled_as, existing["id"]))
             return existing["id"]
         host_id = str(uuid.uuid4())
-        self.execute("INSERT INTO hosts(id, machine_id, hostname, token_hash, profile, first_seen, last_seen) "
-                     "VALUES(?, ?, ?, ?, ?, ?, ?)",
-                     (host_id, machine_id, hostname, token_hash, profile or None, now(), now()))
+        self.execute("INSERT INTO hosts(id, machine_id, hostname, token_hash, profile, first_seen, last_seen, "
+                     "enrolled_as, role) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (host_id, machine_id, hostname, token_hash, profile or None, now(), now(), enrolled_as,
+                      "client" if enrolled_as == "client" else "server"))
         return host_id
 
     # -- Freigabe neuer Hosts ----------------------------------------------
 
     def add_pending(self, machine_id: str, hostname: str, token_hash: str, profile: str | None,
-                    remote_addr: str = "") -> dict:
+                    remote_addr: str = "", enrolled_as: str = "") -> dict:
         existing = self.one("SELECT id FROM hosts WHERE machine_id = ?", (machine_id,))
         self.execute("DELETE FROM pending_hosts WHERE machine_id = ?", (machine_id,))
         pid = existing["id"] if existing else str(uuid.uuid4())
         self.execute("INSERT INTO pending_hosts(id, machine_id, hostname, token_hash, profile, existing_host_id, "
-                     "remote_addr, first_seen, last_seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     "remote_addr, first_seen, last_seen, enrolled_as) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (pid, machine_id, hostname, token_hash, profile, existing["id"] if existing else None,
-                      remote_addr, now(), now()))
+                      remote_addr, now(), now(), enrolled_as))
         return {"id": pid, "existing": bool(existing)}
 
     def pending_by_token(self, token_hash: str) -> dict | None:
@@ -1069,14 +1078,16 @@ class Database:
             if p["existing_host_id"] and c.execute("SELECT 1 FROM hosts WHERE id = ?",
                                                    (p["existing_host_id"],)).fetchone():
                 c.execute("UPDATE hosts SET token_hash = ?, hostname = ?, profile = COALESCE(?, profile), "
-                          "last_seen = ? WHERE id = ?",
-                          (p["token_hash"], p["hostname"], p["profile"], now(), p["existing_host_id"]))
+                          "last_seen = ?, enrolled_as = CASE WHEN ? != '' THEN ? ELSE enrolled_as END WHERE id = ?",
+                          (p["token_hash"], p["hostname"], p["profile"], now(), p["enrolled_as"], p["enrolled_as"],
+                           p["existing_host_id"]))
                 host_id = p["existing_host_id"]
             else:
                 host_id = p["id"]
-                c.execute("INSERT INTO hosts(id, machine_id, hostname, token_hash, profile, first_seen, last_seen) "
-                          "VALUES(?, ?, ?, ?, ?, ?, ?)", (host_id, p["machine_id"], p["hostname"], p["token_hash"],
-                                                          p["profile"], p["first_seen"], now()))
+                c.execute("INSERT INTO hosts(id, machine_id, hostname, token_hash, profile, first_seen, last_seen, "
+                          "enrolled_as, role) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          (host_id, p["machine_id"], p["hostname"], p["token_hash"], p["profile"], p["first_seen"],
+                           now(), p["enrolled_as"], "client" if p["enrolled_as"] == "client" else "server"))
             c.execute("DELETE FROM pending_hosts WHERE id = ?", (pid,))
         return host_id
 
@@ -1100,7 +1111,8 @@ class Database:
                           "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
                           "health_crit, health_warn, update_lock, update_lock_reason, autoupdate_tool, autoupdate_enabled, "
                           "maintenance_until, maintenance_reason, baseline_score, team_id, contact, location, "
-                          "first_seen, last_seen, last_report FROM hosts ORDER BY hostname COLLATE NOCASE")
+                          "role, role_manual, first_seen, last_seen, last_report FROM hosts "
+                          "ORDER BY hostname COLLATE NOCASE")
 
     def delete_host(self, host_id: str) -> None:
         self.execute("DELETE FROM hosts WHERE id = ?", (host_id,))

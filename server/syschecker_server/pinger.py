@@ -123,7 +123,7 @@ class Pinger:
 
     def targets(self) -> list[dict]:
         return self.db.query("SELECT id, primary_ip FROM hosts WHERE primary_ip IS NOT NULL AND primary_ip != '' "
-                             "AND primary_ip NOT LIKE '%:%'")
+                             "AND primary_ip NOT LIKE '%:%' AND role != 'client'")     # Clients: kein Ping
 
     def vm_targets(self) -> list[dict]:
         """VMs ohne Agent (z. B. Windows, fremde VMs): IP fest eingetragen oder vom Guest-Agent/Cloud-Init."""

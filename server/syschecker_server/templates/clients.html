@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Clients{% endblock %}
+{% block content %}
+<h1>Clients</h1>
+<p class="muted">Arbeitsplätze und Laptops – nicht immer an. Für Clients gibt es keine Offline-Meldung und keinen Ping:
+„nicht verbunden“ ist normal. Gemeldet wird erst, wenn sich ein Client {{ cfg.orphan_days }} Tage nicht gemeldet hat (verwaist).
+Jobs warten nicht auf Wartungsfenster, sondern gehen raus, sobald sich der Client meldet (nach {{ cfg.job_days }} Tagen ohne Abholung verfallen sie);
+Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts ändern: Host-Seite → „Rolle“.</p>
+
+<div class="grid">
+  <div class="tile"><div class="num">{{ cstats.total }}</div><div class="label">Clients</div></div>
+  <div class="tile ok"><div class="num">{{ cstats.connected }}</div><div class="label">gerade verbunden</div></div>
+  <div class="tile {{ 'warn' if cstats.orphaned }}"><div class="num">{{ cstats.orphaned }}</div><div class="label">verwaist</div></div>
+  <div class="tile {{ 'crit' if cstats.security }}"><div class="num">{{ cstats.security }}</div><div class="label">mit Sicherheitsupdates</div></div>
+  {% if cstats.pending %}<a class="tile warn" href="/" style="color:inherit"><div class="num">{{ cstats.pending }}</div><div class="label">warten auf Freigabe</div></a>{% endif %}
+</div>
+
+<div class="panel">
+  <div class="toolbar" style="margin:0">
+    <div>{% for k, v in FILTERS.items() %}<a class="btn small {{ '' if flt == k else 'secondary' }}" href="/clients{{ '?filter=' ~ k if k }}">{{ v }}</a> {% endfor %}</div>
+    <a class="btn small secondary" href="/api/v1/clients{{ '?filter=' ~ flt if flt }}">JSON</a>
+  </div>
+  <table>
+    <tr><th>Client</th><th>System</th><th>Status</th><th>Zuletzt gesehen</th><th>Updates</th><th>Lücken</th><th>Grundschutz</th><th>Agent</th></tr>
+    {% for h in rows %}
+    <tr><td><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a><div class="muted mono" style="font-size:11px">{{ h.primary_ip or '' }}</div></td>
+      <td>{% if h.os_id == 'windows' %}<span class="badge os-win">⊞</span>{% else %}<span class="badge os-linux">🐧</span>{% endif %} {{ h.os_pretty or '–' }}</td>
+      <td>{{ m.status(h) }}{% if h.orphaned %} <span class="badge warn">verwaist</span>{% endif %}</td>
+      <td>{{ h.last_seen|ago }}</td>
+      <td>{% if h.security_count %}<span class="badge crit">{{ h.security_count }} Sicherheit</span>{% elif h.update_count %}<span class="badge warn">{{ h.update_count }}</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}{% if h.reboot_required %} <span class="badge warn">Neustart</span>{% endif %}</td>
+      <td>{% if h.vuln_count %}<span class="badge crit">{{ h.vuln_count }}</span>{% else %}–{% endif %}</td>
+      <td>{% if h.baseline_score is not none %}<span class="badge {{ 'ok' if h.baseline_score >= 90 else 'warn' if h.baseline_score >= 70 else 'crit' }}">{{ h.baseline_score }}</span>{% else %}–{% endif %}</td>
+      <td class="mono" style="font-size:12px">{{ h.agent_version or '–' }}</td></tr>
+    {% else %}<tr><td colspan="8" class="muted">Keine Clients{% if flt %} mit diesem Filter{% endif %}. Clients kommen über das Client-Token (GPO-Skript, SSH-Push) dazu, als Windows 10/11 oder aus einem Client-Netz.</td></tr>{% endfor %}
+  </table>
+</div>
+
+{% if can('admin') %}
+<div class="panel">
+  <h2 style="margin-top:0">Einstellungen</h2>
+  <form method="post" action="/clients/settings">
+    <div class="fields">
+      <label class="field" style="flex-basis:100%">Client-Netze (je Zeile ein Netz, z. B. <code>10.20.0.0/16</code>) – Hosts mit Adresse darin gelten als Client
+        <textarea name="networks" rows="3" placeholder="10.20.0.0/16&#10;192.168.50.0/24">{{ cfg.networks }}</textarea></label>
+      <label class="field">verwaist nach (Tagen)<input name="orphan_days" type="number" min="1" max="365" value="{{ cfg.orphan_days }}"></label>
+      <label class="field">Jobs verfallen nach (Tagen)<input name="job_days" type="number" min="1" max="90" value="{{ cfg.job_days }}"></label>
+      <label class="field">Neustart-Vorwarnung (Minuten)<input name="reboot_warn" type="number" min="0" max="120" value="{{ cfg.reboot_warn }}"></label>
+    </div>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="auto_agent_update" value="1" {{ 'checked' if cfg.auto_agent_update }}> Agent auf Clients automatisch aktualisieren (signiert, sobald eine neue Version da ist)</label></p>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ad_auto_approve" value="1" {{ 'checked' if cfg.ad_auto_approve }}> Client-Registrierungen automatisch freigeben, wenn der Rechner im AD steht (und aus einem Client-Netz kommt)</label></p>
+    <button type="submit">Speichern</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

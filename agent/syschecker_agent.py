@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.9.0"
+AGENT_VERSION = "0.10.0"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -4568,6 +4568,8 @@ def cmd_daemon(cfg, state):
     last_report = 0.0
     last_refresh = float(state.get("last_refresh", 0))
     failures = 0          # aufeinanderfolgende Fehlschläge -> längere Pausen, kein Inventar im 10-s-Takt
+    planned = 0.0         # geplante Pause der letzten Runde – viel länger weg = Ruhezustand (Laptop/Client)
+    last_loop = time.time()
     global RUNNING_AS_DAEMON
     RUNNING_AS_DAEMON = True
     log("Daemon gestartet (Report alle %ss, Job-Abfrage alle %ss)" % (report_iv, poll_iv))
@@ -4577,6 +4579,9 @@ def cmd_daemon(cfg, state):
         log("Prüfung ausstehender Netzwerkänderung fehlgeschlagen: %s" % e)
     while True:
         now = time.time()
+        if now - last_loop > planned + 120:
+            log("Aufgewacht nach %d s Pause – melde sofort" % (now - last_loop))
+            last_report, failures = 0.0, 0
         try:
             if refresh_iv > 0 and now - last_refresh >= refresh_iv:
                 backend.refresh()
@@ -4594,6 +4599,8 @@ def cmd_daemon(cfg, state):
             process_jobs(cfg, state, backend)
             if state.get("heartbeat_interval"):
                 poll_iv = max(5, int(state["heartbeat_interval"]))
+            if failures:                     # Server wieder erreichbar (z. B. VPN verbunden): gleich melden
+                last_report = 0.0
             failures = 0
         except ApiError as e:
             failures += 1
@@ -4609,7 +4616,9 @@ def cmd_daemon(cfg, state):
             failures += 1
             log("Unerwarteter Fehler: %r\n%s" % (e, traceback.format_exc()))
         # Server weg: 10 s, 20 s, 40 s … bis 5 min zwischen den Versuchen
-        time.sleep(poll_iv if not failures else min(300, poll_iv * 2 ** min(failures - 1, 5)))
+        planned = poll_iv if not failures else min(300, poll_iv * 2 ** min(failures - 1, 5))
+        last_loop = time.time()
+        time.sleep(planned)
 
 
 def main(argv=None):

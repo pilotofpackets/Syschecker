@@ -209,7 +209,7 @@ def summary(db: Database, offline_after: int) -> dict:
 
     from .api import host_status
     hosts = db.query("SELECT id, os_id, kernel, profile, last_seen, last_report, ping_ok_at, ping_checked_at, "
-                     "update_count, security_count, reboot_required, fw_type, fw_active FROM hosts")
+                     "update_count, security_count, reboot_required, fw_type, fw_active, role FROM hosts")
     status: dict = {}
     for h in hosts:
         st = host_status(h, offline_after)
@@ -218,6 +218,7 @@ def summary(db: Database, offline_after: int) -> dict:
     return {
         "hosts": len(hosts), "online": status.get("online", 0), "offline": status.get("offline", 0),
         "new": status.get("new", 0), "windows_hosts": sum(1 for h in hosts if h["os_id"] == "windows"),
+        "clients": sum(1 for h in hosts if h["role"] == "client"), "clients_away": status.get("away", 0),
         "security_hosts": sum(1 for h in hosts if h["security_count"]),
         "update_hosts": sum(1 for h in hosts if h["update_count"]),
         "reboot_required": sum(1 for h in hosts if h["reboot_required"]),
@@ -238,7 +239,8 @@ def summary(db: Database, offline_after: int) -> dict:
 
 SUMMARY_LABELS = {
     "hosts": "Hosts", "online": "online", "offline": "offline", "new": "neu (noch kein Report)",
-    "windows_hosts": "Windows-Hosts", "security_hosts": "Hosts mit Sicherheitsupdates",
+    "windows_hosts": "Windows-Hosts", "clients": "davon Clients",
+    "clients_away": "Clients nicht verbunden", "security_hosts": "Hosts mit Sicherheitsupdates",
     "update_hosts": "Hosts mit Updates", "reboot_required": "Neustart nötig", "firewall_inactive": "Firewall aus",
     "kernels": "verschiedene Kernel", "packages": "verschiedene Pakete", "containers": "Container",
     "below_min_version": "Hosts unter Mindestversion", "vulnerable_hosts": "Hosts mit Sicherheitslücken",
