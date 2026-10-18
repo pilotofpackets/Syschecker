@@ -237,7 +237,7 @@ def check_cluster(db: Database, cluster: dict, client=None, at: float | None = N
         for key, i in now_keys.items():
             if key not in prev_issues or prev_issues[key]["severity"] != i["severity"]:
                 notifier.emit("proxmox_problem", f"Proxmox {cluster['name']}: {i['message']}",
-                              "Details: Bereitstellen → Proxmox-Zustand")
+                              "Details: Proxmox → Zustand")
         for key, i in prev_issues.items():
             if i["severity"] != "info" and key not in now_keys:
                 notifier.emit("proxmox_ok", f"Proxmox {cluster['name']}: behoben – {i['message']}")

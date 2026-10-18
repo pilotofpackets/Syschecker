@@ -126,7 +126,7 @@ Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server
 - DNS-Server und Suchdomänen werden im Soll-Zustand des Hosts gespeichert. Dann schreibt der Agent das Netzwerk neu und rollt nach 90 s automatisch zurück, wenn der Server nicht mehr erreichbar ist. Das geht nur, wenn IP, Gateway und VLAN im Soll-Zustand zum Ist passen.
 - Auf der Profilseite setzt **NTP/Zeitzone auf alle Hosts anwenden** geänderte NTP-Server auf allen Hosts des Profils.
 
-**Änderungen mit Protokoll** (Änderungen → Änderungen (NTP, DNS, Benutzer)): NTP/Zeitzone, DNS und Benutzer (anlegen, bearbeiten – Passwort, SSH-Keys, Gruppen, sudo, Shell –, sperren oder löschen; aus dem Konten-Tab eines Hosts direkt je Benutzer) nachträglich für ausgewählte Hosts, eine Gruppe, ein Profil oder alle Hosts. Optional wird die Änderung auch im Soll-Zustand gespeichert. Jede Änderung hat eine Seite mit dem Ergebnis je Host und ein Protokoll (Anlass/Ticket, was geändert wurde, Status und Agent-Ausgabe je Host), das sich kopieren oder als Markdown-Datei herunterladen lässt. Passwörter erscheinen dort nie.
+**Änderungen mit Protokoll** (Updates & Jobs → Änderungen (NTP, DNS, Benutzer)): NTP/Zeitzone, DNS und Benutzer (anlegen, bearbeiten – Passwort, SSH-Keys, Gruppen, sudo, Shell –, sperren oder löschen; aus dem Konten-Tab eines Hosts direkt je Benutzer) nachträglich für ausgewählte Hosts, eine Gruppe, ein Profil oder alle Hosts. Optional wird die Änderung auch im Soll-Zustand gespeichert. Jede Änderung hat eine Seite mit dem Ergebnis je Host und ein Protokoll (Anlass/Ticket, was geändert wurde, Status und Agent-Ausgabe je Host), das sich kopieren oder als Markdown-Datei herunterladen lässt. Passwörter erscheinen dort nie.
 
 ## Docker / Podman
 
@@ -140,7 +140,7 @@ Der Agent erkennt `/var/run/docker.sock` bzw. `/run/podman/podman.sock` automati
 
 ## Zeitpläne & Wartungsfenster
 
-Menü **Änderungen → Zeitpläne & Wartungsfenster**:
+Menü **Updates & Jobs → Zeitpläne & Wartungsfenster**:
 
 - **Zeitplan**: legt zu festen Zeiten Jobs an, z. B. *Updates installieren (nur Sicherheit) · Hosts mit Sicherheitsupdates · täglich 03:00* oder *Neustart · Hosts mit ausstehendem Neustart · So 04:30*. Verpasste Termine (Server aus) werden bis zu 6 h nachgeholt.
 - **Wartungsfenster**: Jobarten wie Neustart oder Updates werden nur innerhalb des Fensters an den Agent ausgeliefert (für alle Hosts oder ein Profil). Außerhalb warten sie – auch manuell angelegte, außer „sofort (Wartungsfenster ignorieren)“ ist angehakt. Wartende Jobs zeigen, wann ihr Fenster öffnet.
@@ -156,9 +156,9 @@ Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 
 ## Hostgruppen, Wellen und Rechte
 
-**Hosts → Gruppen**: Eine Gruppe fasst Hosts nach Regeln zusammen (ein Host gehört dazu, wenn er *eine* Regel erfüllt): Tags, Profile, Software-Kategorien, Pakete bzw. laufende Dienste (`haproxy`, `nginx*`), Hostnamen-Muster (`rp-*`), Betriebssystem oder fest zugewiesene Hosts (auch direkt auf der Host-Seite). „Nur mit Tag“ schränkt zusätzlich ein, einzelne Hosts lassen sich ausschließen. Die Mitglieder werden laufend neu bestimmt.
+**Rechner → Gruppen**: Eine Gruppe fasst Hosts nach Regeln zusammen (ein Host gehört dazu, wenn er *eine* Regel erfüllt): Tags, Profile, Software-Kategorien, Pakete bzw. laufende Dienste (`haproxy`, `nginx*`), Hostnamen-Muster (`rp-*`), Betriebssystem oder fest zugewiesene Hosts (auch direkt auf der Host-Seite). „Nur mit Tag“ schränkt zusätzlich ein, einzelne Hosts lassen sich ausschließen. Die Mitglieder werden laufend neu bestimmt.
 
-**Updates in Wellen** (Änderungen → Zeitpläne & Wartungsfenster → „In Wellen ausrollen“ oder *Änderungen → Rollouts*): je Zeile `Gruppe | Wartezeit in h | gleichzeitig`, `*` = alle übrigen Hosts:
+**Updates in Wellen** (Updates & Jobs → Zeitpläne & Wartungsfenster → „In Wellen ausrollen“ oder *Updates & Jobs → Rollouts in Wellen*): je Zeile `Gruppe | Wartezeit in h | gleichzeitig`, `*` = alle übrigen Hosts:
 
 ```
 Testgruppe     | 0  | alle
@@ -178,7 +178,7 @@ Oben rechts **Design: System / Hell / Dunkel**. „System“ folgt der Einstellu
 
 ## Berichte & Export
 
-**Berichte → Berichte & Export**:
+**Übersicht → Berichte & Export**:
 
 - **CSV oder JSON** (CSV: Semikolon, UTF-8 – öffnet direkt in Excel/LibreOffice; JSON: Liste von Objekten): Hosts, offene Updates, installierte Pakete, Sicherheitslücken, Zustandsprobleme, Dienste, Benutzerkonten, Netzwerk (IP-Adressen/Karten), Container und die Kennzahlen der Übersicht – für alle Hosts, eine Gruppe oder nur Zeilen mit einem Suchtext.
 - **Host-Übersicht**: „Export CSV / JSON“ neben dem Filterfeld – exportiert genau die gefilterten Hosts. **Dashboard**: Kennzahlen als CSV/JSON.
@@ -219,7 +219,7 @@ syschecker-server reset-password admin        # Docker: docker compose exec sysc
 
 ## Clients (Arbeitsplätze, Laptops)
 
-Neben Servern überwacht syschecker auch **Clients**, die nicht immer an sind: eigene Seite *Hosts → Clients*, eigene Kacheln, keine Offline-Meldung und kein Ping, Meldung erst nach 30 Tagen ohne Lebenszeichen („verwaist“), Jobs ohne Wartungsfenster (sobald der Client online ist, mit Ablauf), Neustarts mit Vorwarnung, automatische Agent-Updates. Die Rolle Server/Client wird automatisch bestimmt (Windows-Edition, Client-Netze, Proxmox-VM) oder von Hand gesetzt.
+Neben Servern überwacht syschecker auch **Clients**, die nicht immer an sind: eigene Seite *Rechner → Clients*, eigene Kacheln, keine Offline-Meldung und kein Ping, Meldung erst nach 30 Tagen ohne Lebenszeichen („verwaist“), Jobs ohne Wartungsfenster (sobald der Client online ist, mit Ablauf), Neustarts mit Vorwarnung, automatische Agent-Updates. Die Rolle Server/Client wird automatisch bestimmt (Windows-Edition, Client-Netze, Proxmox-VM) oder von Hand gesetzt.
 
 - **Aufnehmen:** Windows per **GPO-Startskript** (installiert, repariert und aktualisiert den Agent; Anleitung und Download in der Oberfläche) mit **automatischer Freigabe**, wenn der Rechner im AD steht und aus einem Client-Netz kommt; Linux per **SSH-Push** (gepinnter Server-Schlüssel, syschecker-Schlüssel oder einmaliges Passwort); **macOS** per Einzeiler oder MDM-Skript (eigener Agent ohne Zusatzsoftware, nur als Client – siehe [docs/macos.md](docs/macos.md)).
 - **Gefundene Geräte:** Rechner aus dem **Active Directory** (nur lesend) und den **DHCP-Leases** (Kea und OPNsense – je Standort eine Instanz –, Windows-DHCP über den Agent) – mit „ohne Agent“, ignorieren, als fremd markieren und Meldung bei neuen Geräten.
@@ -242,7 +242,7 @@ Unter **Benachrichtigungen** (nur Admins) richtest du die Kanäle ein und legst 
 
 Tokens, Passwörter und Webhook-URLs werden nie wieder angezeigt (auch nicht per API, dort `…_set`); leer lassen = unverändert. Per API: `GET`/`PUT /api/v1/settings/notify`, Test: `POST /api/v1/settings/notify/test/{kanal}`.
 
-**Teams & Verantwortliche** (*Hosts → Teams*): Ein Team hat E-Mail-Adressen und optional einen eigenen Slack-Webhook. Zugeordnet wird direkt am Host (Übersicht → *Verantwortlich*, dort auch Ansprechpartner, Standort und Notiz) oder für alle Hosts einer Gruppe (z. B. Gruppe „Reverse-Proxys“ → Team Netzwerk; die direkte Zuordnung gewinnt). Meldungen zu einem Host gehen dann **zusätzlich** an sein Team – oder, umstellbar unter Benachrichtigungen, **nur** an das Team (Hosts ohne Team weiterhin an alle). Fällt ein Ziel aus, wird nur dieses erneut versucht. Team, Ansprechpartner und Standort stehen auch im Host-Export und sind per API setzbar (`PATCH /api/v1/hosts/{id}` mit `team`, `contact`, `location`, `notes`). Ereignisse, die kurz nacheinander auftreten, werden zu einer Nachricht gebündelt (Durchlauf etwa alle 10 s). Fehlgeschlagene Zustellungen werden pro Kanal bis zu insgesamt 5-mal versucht und im Versandprotokoll angezeigt.
+**Teams & Verantwortliche** (*Rechner → Teams*): Ein Team hat E-Mail-Adressen und optional einen eigenen Slack-Webhook. Zugeordnet wird direkt am Host (Reiter Übersicht → *Verantwortlich*, dort auch Ansprechpartner, Standort und Notiz) oder für alle Hosts einer Gruppe (z. B. Gruppe „Reverse-Proxys“ → Team Netzwerk; die direkte Zuordnung gewinnt). Meldungen zu einem Host gehen dann **zusätzlich** an sein Team – oder, umstellbar unter Benachrichtigungen, **nur** an das Team (Hosts ohne Team weiterhin an alle). Fällt ein Ziel aus, wird nur dieses erneut versucht. Team, Ansprechpartner und Standort stehen auch im Host-Export und sind per API setzbar (`PATCH /api/v1/hosts/{id}` mit `team`, `contact`, `location`, `notes`). Ereignisse, die kurz nacheinander auftreten, werden zu einer Nachricht gebündelt (Durchlauf etwa alle 10 s). Fehlgeschlagene Zustellungen werden pro Kanal bis zu insgesamt 5-mal versucht und im Versandprotokoll angezeigt.
 
 ## Jobs
 
@@ -293,7 +293,7 @@ Swagger-Dokumentation unter `/api/docs`. Authentifizierung mit `Authorization: B
 - **Persönliche Tokens** (empfohlen): unter **Mein Konto → API-Tokens** mit Rolle (höchstens die eigene) und Ablaufdatum erzeugen. Admins sehen und widerrufen alle Tokens unter Benutzer.
 - **Globales Token** (Admin-Rechte, unter Provisionierung): für ältere Skripte; unter Benutzer deaktivierbar.
 
-Die aktuellen Versionen von Server, Linux- und Windows-Agent stehen unten auf jeder Seite; *Berichte → Über syschecker* zeigt zusätzlich Signatur-Status, welche Agent-Versionen im Einsatz sind und was neu ist (`GET /api/v1/about`).
+Die aktuellen Versionen von Server, Linux- und Windows-Agent stehen unten auf jeder Seite; *Übersicht → Über syschecker* zeigt zusätzlich Signatur-Status, welche Agent-Versionen im Einsatz sind und was neu ist (`GET /api/v1/about`).
 
 **Alles, was die Weboberfläche kann, geht auch über die API** – **[vollständige Liste aller Endpunkte mit Rolle und Zweck: docs/api.md](docs/api.md)** (aus der OpenAPI-Beschreibung erzeugt), interaktiv unter `/api/docs`. Bereiche: Hosts (Jobs, Wartung, Zeit/DNS/NICs/root/SSH, Fix-Entwürfe, Cron, Soll-Zustand, Grundschutz-Ausnahmen, Zustand, Export), Jobs und Massen-Jobs, Änderungen, Zeitpläne, Wartungsfenster, Update-Sperren und OS-Autoupdates, Rollouts, Hostgruppen und Teams, Profile, Mindestversionen, Paket- und Windows-Programmkatalog, Inventar und Suche, Sicherheitslücken, Baupläne, Proxmox (Umgebungen, alle VMs, Snapshots, Backups, Gastsystem, Vorlagen, Sicherheitsnetz), VM-Sicherung, Bereitstellung (PXE, Tokens, Freigabe), Benutzer und Tokens, alle Einstellungen (Benachrichtigungen, LDAP/SSO, Log-Weiterleitung, Grenzwerte, Backup, Server-Adresse, Windows), Berichte, Exporte und Audit-Log. Ausnahme: das Einrichten des eigenen zweiten Faktors (QR-Code/E-Mail-Code) geht nur in der Weboberfläche; Admins können 2FA per API zurücksetzen.
 
@@ -352,7 +352,7 @@ Der Ping gilt für alle VMs ohne Agent, also auch für fremde Linux-VMs.
 
 ## VM-Sicherung (Backups, Snapshots, zweiter Ort)
 
-**Bereitstellen → VM-Sicherung**: Sicherungspläne für Proxmox-VMs – alle, eine Umgebung, eine Hostgruppe, ein Proxmox-Tag (`tag:produktiv`) oder einzelne VMs (`vms:1/100,1/101`), auch fremde VMs ohne Agent. Je Plan Uhrzeit und Wochentage.
+**Proxmox → Sicherung**: Sicherungspläne für Proxmox-VMs – alle, eine Umgebung, eine Hostgruppe, ein Proxmox-Tag (`tag:produktiv`) oder einzelne VMs (`vms:1/100,1/101`), auch fremde VMs ohne Agent. Je Plan Uhrzeit und Wochentage.
 - **Sicherungsziele** werden vorher angelegt und in den Plänen nur noch ausgewählt: Proxmox-Storages (Proxmox Backup Server, NFS, SMB …) oder externe Ziele **S3, SFTP, FTP/FTPS** – optional verschlüsselt. Externe Ziele laufen über ein Hook-Skript auf den Proxmox-Nodes (syschecker zeigt den Befehl zum Einrichten); Details in [docs/proxmox.md](docs/proxmox.md#vm-sicherung-und-sicherungsziele).
 - **Backup (vzdump)** auf ein Ziel (Proxmox-Storage), optional zusätzlich an einen **zweiten Ort** (anderer Proxmox-Storage oder S3/SFTP/FTP). Aufbewahrung: Proxmox-Storages die letzten N je Plan (`prune-backups keep-last`), externe Ziele die letzten N je VM (im Ziel eingestellt).
 - **Snapshots** rollierend: die letzten N Snapshots des Plans bleiben, eigene Snapshots werden nicht angefasst.

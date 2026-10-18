@@ -37,7 +37,7 @@ Was das Skript tut:
 4. LaunchDaemon `/Library/LaunchDaemons/de.syschecker.agent.plist` (KeepAlive) laden.
 
 **Freigabe:** wie bei Windows – steht der Mac aktiviert im AD (gebundene Macs) und meldet sich aus einem Client-Netz,
-wird er automatisch freigegeben; sonst wartet er unter *Übersicht → Freigabe*.
+wird er automatisch freigegeben; sonst wartet er unter *Rechner → Server* (Abschnitt „Freigabe“).
 
 Aktualisieren (Registrierung bleibt): dasselbe ohne `--token`. Entfernen: `… | sudo sh -s -- --uninstall`.
 Danach aktualisiert sich der Agent selbst (signiert, wie Linux und Windows; bei Clients automatisch).

@@ -1,4 +1,4 @@
-"""Web und API: Proxmox-Zustand (Bereitstellen → Proxmox-Zustand)."""
+"""Web und API: Proxmox-Zustand (Proxmox → Zustand)."""
 
 from __future__ import annotations
 

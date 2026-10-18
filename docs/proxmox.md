@@ -41,7 +41,7 @@ Node, Template, Kerne, RAM, Platte, Bridge, Storage wählen; Netzwerk und Benutz
 
 ### 6. VMs im Blick und steuern
 
-Menü **Bereitstellen → Proxmox-VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), vorhandene Snapshots und Backups (vzdump/PBS; die Liste wird alle 30 Minuten gelesen – die regelmäßigen Backups macht weiter Proxmox bzw. PBS; syschecker legt nur die Sicherheitsnetz-Snapshots und -Backups aus Abschnitt 7 an). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.
+Menü **Proxmox → VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), vorhandene Snapshots und Backups (vzdump/PBS; die Liste wird alle 30 Minuten gelesen – die regelmäßigen Backups macht weiter Proxmox bzw. PBS; syschecker legt nur die Sicherheitsnetz-Snapshots und -Backups aus Abschnitt 7 an). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.
 
 Aktionen: starten, herunterfahren, neu starten, hart ausschalten (Operator); löschen und – bei VMs mit Bauplan – komplett neu aufsetzen (Admin, Name der VM muss eingetippt werden). Templates werden nie gesteuert oder gelöscht.
 
@@ -65,7 +65,7 @@ Aufbewahrung: je VM höchstens *n* automatische Snapshots (Standard 3) und höch
 
 Schlägt der Snapshot fehl (z. B. Storage ohne Snapshot-Fähigkeit wie LVM-thick oder raw auf Verzeichnis-Storage, zu wenig Platz), wird das Update standardmäßig **nicht** ausgeführt: Der Job schlägt mit Begründung fehl, es gibt eine Benachrichtigung „Job fehlgeschlagen“. Alternativ „Update trotzdem ausführen“.
 
-Zurückrollen: an der VM (*Bereitstellen → Proxmox-VMs → VM → Snapshots*) per „zurücksetzen …“ (Admin, Name der VM bestätigen, optional danach starten) – oder in Proxmox selbst. Dort lassen sich auch eigene Snapshots anlegen (Operator, optional mit Arbeitsspeicher) und löschen (Admin). Recht im Token: `VM.Snapshot.Rollback` (in `PVEVMAdmin` enthalten).
+Zurückrollen: an der VM (*Proxmox → VMs → VM → Snapshots*) per „zurücksetzen …“ (Admin, Name der VM bestätigen, optional danach starten) – oder in Proxmox selbst. Dort lassen sich auch eigene Snapshots anlegen (Operator, optional mit Arbeitsspeicher) und löschen (Admin). Recht im Token: `VM.Snapshot.Rollback` (in `PVEVMAdmin` enthalten).
 
 **Backup vor dem Neu-Aufsetzen.** Ein Snapshot würde beim Löschen der VM mit verschwinden. Deshalb sichert syschecker die VM vor „Komplett neu aufsetzen“ (Oberfläche und `POST /api/v1/vms/{id}/rebuild`) einmalig per vzdump (Modus Snapshot, VM läuft weiter) auf den Backup-Storage der Umgebung – Feld „Backup-Storage vor Neu-Aufsetzen“, leer = der erste Storage des Nodes mit Backup-Inhalt (auch PBS). `prune-backups=keep-all` sorgt dafür, dass dabei keine anderen Backups weggeräumt werden. Schlägt das Backup fehl, wird die alte VM **nicht** gelöscht (steht im Protokoll des Bauplans). Abwählbar pro Vorgang (Häkchen bzw. `{"backup": false}`).
 
@@ -73,7 +73,7 @@ Rechte: `VM.Snapshot` (Snapshots anlegen/löschen), `VM.Backup` und `Datastore.A
 
 ### 8. Proxmox selbst überwachen (Nodes, Storage, ZFS, Ceph)
 
-**Bereitstellen → Proxmox-Zustand** zeigt je Umgebung, wie es Proxmox selbst geht – alle 5 Minuten über die Proxmox-API gelesen, ausschließlich lesend (kein Agent auf den Nodes nötig):
+**Proxmox → Zustand** zeigt je Umgebung, wie es Proxmox selbst geht – alle 5 Minuten über die Proxmox-API gelesen, ausschließlich lesend (kein Agent auf den Nodes nötig):
 
 | Was | Quelle (API) | Problem, wenn … |
 |---|---|---|
@@ -98,7 +98,7 @@ Die **Prognose** rechnet wie bei den Host-Festplatten (siehe [zustand.md](zustan
 
 ## VM-Sicherung und Sicherungsziele
 
-**Bereitstellen → VM-Sicherung.** Erst die **Sicherungsziele** anlegen, dann **Pläne**, die ein Ziel (und optional einen zweiten Ort) auswählen.
+**Proxmox → Sicherung.** Erst die **Sicherungsziele** anlegen, dann **Pläne**, die ein Ziel (und optional einen zweiten Ort) auswählen.
 
 | Typ | Wie gesichert wird | Aufbewahrung |
 |---|---|---|
@@ -139,7 +139,7 @@ Danach in Proxmox: Storage `local` → Backups → Wiederherstellen. Den Namen `
 
 ### Wiederherstellungstest (geht das Backup wirklich?)
 
-Ein Backup ist erst etwas wert, wenn es sich zurückspielen lässt. Plan-Art **„Wiederherstellungstest“** (*Bereitstellen → VM-Sicherung → Neuer Plan*, oder `POST /api/v1/vm-policies` mit `"kind": "restore_test"`) prüft das regelmäßig und automatisch – auch für fremde VMs, denn es ist reiner Proxmox-Teil:
+Ein Backup ist erst etwas wert, wenn es sich zurückspielen lässt. Plan-Art **„Wiederherstellungstest“** (*Proxmox → Sicherung → Neuer Plan*, oder `POST /api/v1/vm-policies` mit `"kind": "restore_test"`) prüft das regelmäßig und automatisch – auch für fremde VMs, denn es ist reiner Proxmox-Teil:
 
 1. Je Lauf werden die VMs aus der Auswahl geprüft, deren letzter Test am längsten her ist („VMs je Lauf“, Standard 1 – so kommt jede VM der Reihe nach dran). Nur VMs (qemu), keine Container.
 2. Das **neueste Backup** der VM (alle Backup-Storages des Nodes, auch PBS) wird als **neue VM** mit freier ID zurückgespielt – auf den „Storage für die Test-VM“ (leer = die Storages aus dem Backup, also meist die produktiven).

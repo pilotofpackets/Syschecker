@@ -1,6 +1,6 @@
 # Log-Weiterleitung: Syslog, Splunk, SIEM
 
-Menü **Verwaltung → Log-Weiterleitung (Syslog/SIEM)** (Admin). Weitergeleitet werden:
+Menü **Verwaltung → Log-Weiterleitung (Syslog, SIEM)** (Admin). Weitergeleitet werden:
 
 - **das Audit-Log** – wer hat was getan: Anmeldungen und Fehlversuche (mit IP), Sperren, Jobs, Rollouts, Änderungen an Benutzern, Rechten, Einstellungen, Hosts, VMs, Snapshots, Exporte …
 - **alle Ereignisse** – Sicherheitsupdates, offline/online, Zustand, Dateiänderungen, Grundschutz, VM-Backups … Auch solche, die für E-Mail/Slack abgeschaltet sind oder aus dem Wartungsmodus stammen.
@@ -40,7 +40,7 @@ Benötigte Verbindungen (vom syschecker-Server aus): Syslog-Server 514/udp, 514 
 
 ## Sicherheitsprotokolle der Hosts
 
-*Sicherheit → Sicherheitsprotokolle der Hosts.* Die Agents liefern mit jedem Bericht (alle 5 Minuten) ausgewählte, sicherheitsrelevante Einträge aus den Protokollen der Rechner – seit dem letzten bestätigten Bericht, höchstens 300 je Bericht. syschecker speichert sie (Standard 30 Tage), zeigt sie an (Seite und je Host im Reiter Sicherheit/Lücken) und leitet sie an alle eingeschalteten Ziele weiter (`"type": "hostlog"`, `action` = Art, `host`, `user` = Konto, `detail` = Quelle/IP).
+*Sicherheit → Sicherheitsprotokolle.* Die Agents liefern mit jedem Bericht (alle 5 Minuten) ausgewählte, sicherheitsrelevante Einträge aus den Protokollen der Rechner – seit dem letzten bestätigten Bericht, höchstens 300 je Bericht. syschecker speichert sie (Standard 30 Tage), zeigt sie an (Seite und je Host im Reiter Sicherheit/Lücken) und leitet sie an alle eingeschalteten Ziele weiter (`"type": "hostlog"`, `action` = Art, `host`, `user` = Konto, `detail` = Quelle/IP).
 
 | Art (`action`) | Linux (journald bzw. auth.log/secure) | Windows (Ereignisanzeige) | macOS (`log show`) |
 |---|---|---|---|

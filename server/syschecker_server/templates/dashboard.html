@@ -2,7 +2,7 @@
 {% import "_macros.html" as m %}
 {% block title %}Hosts{% endblock %}
 {% block content %}
-<h1>Übersicht</h1>
+<h1>Server</h1>
 {% if pending %}
 <div class="panel" style="border-color:var(--warn)">
   <h2 style="margin-top:0">{{ pending|length }} Host(s) warten auf Freigabe</h2>
@@ -71,7 +71,7 @@
       <span class="muted" style="font-size:12px">Export (gefiltert):</span>
       <a class="btn small secondary" id="exp-csv" href="/export/hosts.csv">CSV</a>
       <a class="btn small secondary" id="exp-json" href="/export/hosts.json">JSON</a>
-      <a class="btn small secondary" href="/export/summary.csv" title="Kennzahlen der Übersicht">Kennzahlen</a>
+      <a class="btn small secondary" href="/export/summary.csv" title="Kennzahlen aller Hosts">Kennzahlen</a>
     </span>
   </div>
   <table id="hosts">
@@ -107,10 +107,16 @@
   </table>
 </div>
 
-<div class="cols">
-  {% if can('operator') %}
-  <div class="panel">
-    <h2 style="margin-top:0">Massenaktion</h2>
+<div class="panel">
+  <h2 style="margin-top:0">Betriebssysteme</h2>
+  <table>
+    {% for name, n in os_dist %}<tr><td>{{ name }}</td><td class="num">{{ n }}</td></tr>{% endfor %}
+  </table>
+</div>
+
+{% if can('operator') %}
+<details class="fold" id="bulk"><summary>Massenaktion – Job für mehrere Hosts anlegen</summary>
+  <div class="fold-body">
     <form method="post" action="/bulk" data-confirm="Job für alle ausgewählten Hosts anlegen?">
       <div class="form-row">
         <label>Hosts
@@ -140,14 +146,9 @@
       <details style="margin:8px 0"><summary>Zu installierende Pakete (Paketkatalog)</summary>{{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</details>
     </form>
   </div>
-  {% endif %}
-  <div class="panel">
-    <h2 style="margin-top:0">Betriebssysteme</h2>
-    <table>
-      {% for name, n in os_dist %}<tr><td>{{ name }}</td><td class="num">{{ n }}</td></tr>{% endfor %}
-    </table>
-  </div>
-</div>
+</details>
+{% endif %}
+
 {% endif %}
 <script>
 // Übersicht alle 15 s aktualisieren, solange nicht gefiltert/getippt wird

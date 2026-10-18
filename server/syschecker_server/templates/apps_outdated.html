@@ -6,8 +6,8 @@
   macOS im Vergleich mit dem öffentlichen <strong>Homebrew-Katalog</strong> (neu geladen alle {{ cfg.cask_hours }} Stunde{{ 'n' if cfg.cask_hours != 1 }}, verglichen bei jedem Bericht eines Macs). Apple-eigene Programme und Windows-Updates stehen unter Updates.
   {% if cfg.scope == 'risky' %}Als <strong>Sicherheitslücke</strong> zählen die riskanten Programme (<span class="badge crit">riskant</span>, Liste unten).{% else %}Jedes veraltete Programm zählt als <strong>Sicherheitslücke</strong>.{% endif %}</p>
 
-{% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – Einstellungen unten.</div>{% endif %}
-<div class="flash" style="margin-bottom:12px"><strong>Grenzen – nicht jedes Programm wird erfasst:</strong>
+{% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – siehe „Einstellungen“ unten.</div>{% endif %}
+<div class="note"><strong>Grenzen – nicht jedes Programm wird erfasst:</strong>
   <ul style="margin:4px 0 0 18px;padding:0">
     <li><strong>Windows:</strong> Programme, die nur im <strong>Benutzerprofil</strong> installiert sind (z. B. Zoom, Teams oder Chrome „nur für mich“ unter <code>%LOCALAPPDATA%</code>), sieht winget unter dem Systemkonto nicht – sie fehlen hier. Auf Windows Server ohne winget gibt es keine Liste.</li>
     <li><strong>macOS:</strong> Programme, die der <strong>Homebrew-Katalog nicht kennt</strong> (Branchen- und Eigenentwicklungen, manche App-Store-Apps), fehlen hier. Verglichen wird über den Programmnamen.</li>
@@ -27,8 +27,8 @@
   </table>
 </div>
 
-<div class="panel" id="settings">
-  <h2 style="margin-top:0">Einstellungen</h2>
+<details class="fold" id="settings"><summary>Einstellungen und Homebrew-Katalog</summary>
+  <div class="fold-body">
   <p class="muted" style="font-size:12px">Homebrew-Katalog: {% if st.cask_sync %}{{ st.cask_count }} Programme, Stand {{ st.cask_sync|dt }}{% else %}noch nicht geladen{% endif %}{% if st.cask_error %} – <span class="badge crit">Fehler</span> {{ st.cask_error }}{% endif %}
     {% if not st.macs %}(wird erst geladen, sobald es Macs gibt){% endif %}</p>
   {% if can('admin') %}
@@ -46,5 +46,6 @@
   <form method="post" action="/apps/catalog/sync" style="margin-top:8px"><button class="secondary" type="submit">Homebrew-Katalog jetzt laden</button></form>
   {% endif %}
   <p class="muted" style="font-size:12px">Den Abstand bekommen die Windows-Agents mit der Antwort auf ihren nächsten Bericht (Agent ab 0.13.1-win; ältere fragen alle 6 Stunden). Nach einem Update-Job und „Inventar aktualisieren“ fragt der Agent sofort neu.</p>
-</div>
+  </div>
+</details>
 {% endblock %}

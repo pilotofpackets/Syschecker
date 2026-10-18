@@ -151,7 +151,7 @@ Unter **Bereitstellen → Paketkatalog → Windows-Programme** legst du die Prog
 
 ## 3. VMs anlegen
 
-**Bereitstellen → Neuer Host / Baupläne** → Weg **Proxmox-VM** → **Betriebssystem: Windows** → Windows-Template wählen. Im Abschnitt **Windows**:
+**Bereitstellen → Neuer Host (Bauplan)** → Weg **Proxmox-VM** → **Betriebssystem: Windows** → Windows-Template wählen. Im Abschnitt **Windows**:
 
 - **Edition** – Windows 11 Pro oder Windows Server.
 - **Domäne beitreten** – nur auswählbar, wenn die Domäne unter *Verwaltung → Windows* hinterlegt ist. Die OU ist optional, Standard ist die OU aus den Einstellungen.
@@ -247,10 +247,10 @@ Neue Felder (Ports, SMBv1, UAC, Secure Boot, CVEs) meldet der Agent ab **0.10.0-
 ### Windows-Updates nach Plan (wie bei Linux)
 
 - **Sofort:** Host-Seite → „Windows-Updates installieren“ bzw. Reiter „Updates“ → „nur Sicherheitsupdates“ / „alle installieren“.
-- **Nach Plan:** *Änderungen → Zeitpläne & Wartungsfenster* → Zeitplan „Updates installieren“ (z. B. Sonntag 02:00, Ziel „mit Sicherheitsupdates“ oder eine Hostgruppe) und ein zweiter Zeitplan „Neustart“ für Hosts „mit ausstehendem Neustart“ (z. B. 03:00). Wartungsfenster und Update-Sperren gelten wie bei Linux.
+- **Nach Plan:** *Updates & Jobs → Zeitpläne & Wartungsfenster* → Zeitplan „Updates installieren“ (z. B. Sonntag 02:00, Ziel „mit Sicherheitsupdates“ oder eine Hostgruppe) und ein zweiter Zeitplan „Neustart“ für Hosts „mit ausstehendem Neustart“ (z. B. 03:00). Wartungsfenster und Update-Sperren gelten wie bei Linux.
 - **Snapshot vorher:** Ist der Windows-Host einer Proxmox-VM zugeordnet (über Bauplan, Hardware-UUID oder MAC – passiert automatisch), legt syschecker vor jedem Update-Job einen Snapshot an und liefert den Job erst danach aus (*Verwaltung → Proxmox-Umgebungen → Sicherheitsnetz*). Mit QEMU-Guest-Agent friert Proxmox dabei das Dateisystem über VSS kurz ein.
-- **In Wellen:** *Änderungen → Rollouts* – z. B. erst die Test-Gruppe, 24 h später der Rest; die **Funktionsprüfung** danach (laufende Dienste, Ports, URLs) führt der Windows-Agent ebenfalls aus und hält den Rollout bei Fehlern an.
-- **Windows soll nicht selbst installieren:** Reiter „Updates“ → „ausschalten (nur nach Plan)“ bzw. für alle Hosts *Änderungen → Zeitpläne & Wartungsfenster → Automatische OS-Updates*. Technisch setzt der Agent die Richtlinie `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` auf „nur melden“ (`AUOptions = 2`); einschalten setzt „automatisch installieren, täglich 03:00, kein Neustart bei angemeldeten Benutzern“. Eine Domänen-GPO für Windows Update hat Vorrang – dann dort einstellen (oder WSUS).
+- **In Wellen:** *Updates & Jobs → Rollouts in Wellen* – z. B. erst die Test-Gruppe, 24 h später der Rest; die **Funktionsprüfung** danach (laufende Dienste, Ports, URLs) führt der Windows-Agent ebenfalls aus und hält den Rollout bei Fehlern an.
+- **Windows soll nicht selbst installieren:** Reiter „Updates“ → „ausschalten (nur nach Plan)“ bzw. für alle Hosts *Updates & Jobs → Zeitpläne & Wartungsfenster → Automatische OS-Updates*. Technisch setzt der Agent die Richtlinie `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` auf „nur melden“ (`AUOptions = 2`); einschalten setzt „automatisch installieren, täglich 03:00, kein Neustart bei angemeldeten Benutzern“. Eine Domänen-GPO für Windows Update hat Vorrang – dann dort einstellen (oder WSUS).
 - Jobs, die es für Windows nicht gibt (z. B. „Unbenutzte Pakete entfernen“), lassen Zeitpläne, Rollouts und Massen-Jobs bei Windows-Hosts aus.
 
 ## 5. Was über die Domäne (GPO) besser geht
@@ -277,7 +277,7 @@ Neue Felder (Ports, SMBv1, UAC, Secure Boot, CVEs) meldet der Agent ab **0.10.0-
   netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any
   ```
 - **Gastsystem** (VM-Seite): Windows-Version, Rechnername, Netzwerkkarten mit Adressen, Laufwerke, angemeldete Benutzer – vom QEMU-Guest-Agent, nur lesend, auch für fremde VMs.
-- **Snapshots, Backups, Start/Stopp, Löschen, Sicherungspläne** wie bei allen Proxmox-VMs (Bereitstellen → Proxmox-VMs bzw. VM-Sicherung). In VM-Liste, VM-Seite und Bauplan sind Windows- und Linux-VMs farbig gekennzeichnet.
+- **Snapshots, Backups, Start/Stopp, Löschen, Sicherungspläne** wie bei allen Proxmox-VMs (Proxmox → VMs bzw. Proxmox → Sicherung). In VM-Liste, VM-Seite und Bauplan sind Windows- und Linux-VMs farbig gekennzeichnet.
 
 ## Lizenz und Aktivierung
 

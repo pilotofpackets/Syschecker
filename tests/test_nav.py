@@ -5,9 +5,11 @@ import re
 
 def test_menu_groups_and_links(web):
     page = web.get("/dashboard").text
-    groups = re.findall(r"<summary[^>]*>([^<]+)</summary>", page)
-    assert groups == ["Hosts", "Software", "Sicherheit", "Änderungen", "Bereitstellen", "Berichte", "Verwaltung"]
     nav = page.split("<nav>", 1)[1].split("</nav>", 1)[0]
+    groups = re.findall(r"<summary[^>]*>([^<]+)</summary>", nav)
+    assert groups == ["Übersicht", "Rechner", "Software", "Sicherheit", "Updates &amp; Jobs", "Proxmox", "Bereitstellen",
+                      "Verwaltung"]
+    assert re.findall(r'<div class="menu-sec">([^<]+)</div>', nav)[:4] == ["Alle Rechner", "Ordnen", "Zustand", "Ohne Agent"]
     links = sorted(set(re.findall(r'href="(/[^"]*)"', nav)))
     assert "/changes" in links and "/settings/proxmox" in links and "/vms" in links
     for href in links:
@@ -24,4 +26,17 @@ def test_viewer_sees_no_admin_menu(app):
     c = TestClient(app)
     c.post("/login", data={"username": "leser", "password": "leser-passwort-1", "next": "/"})
     page = c.get("/dashboard").text
-    assert ">Verwaltung<" not in page and ">Neuer Host / Baupläne<" not in page and ">Proxmox-VMs<" in page
+    nav = page.split("<nav>", 1)[1].split("</nav>", 1)[0]
+    assert ">Verwaltung<" not in nav and "/plans" not in nav and "/settings/proxmox" not in nav
+    assert 'href="/vms"' in nav and 'href="/jobs"' in nav
+
+
+def test_folded_sections_open_by_anchor(web):
+    """Einstellungen und Massenaktionen sind eingeklappt; Weiterleitungen springen per Anker hinein."""
+    page = web.get("/clients").text
+    assert '<details class="fold" id="bulk">' in page and '<details class="fold" id="settings">' in page
+    assert "openFold" in page
+    assert '<details class="fold" id="settings">' in web.get("/apps/outdated").text
+    r = web.post("/clients/settings", data={"networks": "", "orphan_days": "30", "job_days": "14", "reboot_warn": "5"},
+                 follow_redirects=False)
+    assert r.headers["location"].endswith("#settings")

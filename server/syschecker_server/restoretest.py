@@ -175,6 +175,6 @@ def run(db: Database, p: dict, client_for) -> tuple[int, int]:
             failed.append(f"{label}: {res['message']}")
     if failed and notifier:
         notifier.emit("restore_test_failed", f"Wiederherstellungstest fehlgeschlagen: {len(failed)} VM(s)",
-                      "\n    ".join(failed) + "\n    Details: Bereitstellen → VM-Sicherung")
+                      "\n    ".join(failed) + "\n    Details: Proxmox → Sicherung")
     db.execute("DELETE FROM vm_restore_tests WHERE ts < ?", (now() - 400 * 86400,))
     return ok, bad

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 def test_theme_switch_per_user(app, web):
     page = web.get("/").text
-    assert "<html lang=\"de\">" in page and "Design: Dunkel" in page                   # Standard: wie das System
+    assert "<html lang=\"de\">" in page and ">dunkel</option>" in page                  # Standard: wie das System
     r = web.post("/account/theme", data={"theme": "dark"}, headers={"referer": "http://testserver/hosts?x=1"},
                  follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/hosts?x=1" and "theme=dark" in r.headers["set-cookie"]

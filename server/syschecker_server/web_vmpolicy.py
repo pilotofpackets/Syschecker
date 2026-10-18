@@ -1,4 +1,4 @@
-"""Web-Oberfläche: VM-Sicherungspläne (Bereitstellen → VM-Sicherung)."""
+"""Web-Oberfläche: VM-Sicherungspläne (Proxmox → Sicherung)."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 # Anmeldung über LDAP / Active Directory und SSO
 
-Menü **Verwaltung → Anmeldung (LDAP/SSO)** (Admin). Mitarbeiter melden sich mit ihrem Firmenkonto an; beim ersten Anmelden wird das Konto in syschecker automatisch angelegt. **Rolle und Hostgruppen ergeben sich bei jeder Anmeldung neu** aus den Gruppen im Verzeichnis – wer aus der Gruppe fliegt, hat beim nächsten Login die neuen (oder keine) Rechte. Laufende Sitzungen enden spätestens nach 12 Stunden; sofort sperren: Konto unter *Benutzer* deaktivieren.
+Menü **Verwaltung → Anmeldung (LDAP, SSO)** (Admin). Mitarbeiter melden sich mit ihrem Firmenkonto an; beim ersten Anmelden wird das Konto in syschecker automatisch angelegt. **Rolle und Hostgruppen ergeben sich bei jeder Anmeldung neu** aus den Gruppen im Verzeichnis – wer aus der Gruppe fliegt, hat beim nächsten Login die neuen (oder keine) Rechte. Laufende Sitzungen enden spätestens nach 12 Stunden; sofort sperren: Konto unter *Benutzer* deaktivieren.
 
 **Lokale Konten bleiben als Notfallzugang.** Gibt es ein lokales Konto mit demselben Namen (z. B. `admin`), gilt nur dessen Passwort – ein gleichnamiges Verzeichniskonto kann es nicht übernehmen. Ist das Verzeichnis nicht erreichbar, kommen lokale Admins weiter hinein.
 
@@ -36,7 +36,7 @@ Sicherheit: PKCE (S256), `state` und `nonce`; das ID-Token kommt direkt vom Toke
 ## Gruppen → Rechte
 
 - **Rollen:** je Zeile eine Gruppe – als Name (`linux-admins`, passt auf den CN) oder als vollständiger DN (passt nur genau auf diese Gruppe). Es gilt die höchste passende Rolle. Ohne passende Gruppe: *kein Zugang* (Standard) oder eine Standardrolle.
-- **Hostgruppen** (Rechte pro Gruppe, siehe *Hosts → Gruppen*): je Zeile `Verzeichnisgruppe | Hostgruppe`, `*` = alle Hosts. Beispiel:
+- **Hostgruppen** (Rechte pro Gruppe, siehe *Rechner → Gruppen*): je Zeile `Verzeichnisgruppe | Hostgruppe`, `*` = alle Hosts. Beispiel:
 
   ```
   team-web   | Webserver

@@ -5,7 +5,7 @@ Für Bestellportale und andere Systeme: VMs nach Vorlage bestellen, Status abfra
 ## Vorbereitung
 
 1. **Proxmox-Umgebung** einrichten (Menü *Verwaltung → Proxmox-Umgebungen*, siehe [proxmox.md](proxmox.md)).
-2. **VM-Vorlagen** anlegen (Menü *Bereitstellen → VM-Vorlagen*, Admin): Kennung, Umgebung, Node, Template, Standardgröße, Obergrenzen, **erlaubte VLANs** (leer = nur ohne VLAN, `*` = alle, z. B. `30,40-49`), Profil und ob mit/ohne Agent erlaubt ist.
+2. **VM-Vorlagen** anlegen (Menü *Proxmox → VM-Vorlagen*, Admin): Kennung, Umgebung, Node, Template, Standardgröße, Obergrenzen, **erlaubte VLANs** (leer = nur ohne VLAN, `*` = alle, z. B. `30,40-49`), Profil und ob mit/ohne Agent erlaubt ist.
 3. **Technischen Benutzer** für das Bestellportal anlegen (Rolle *Operator*), damit anmelden und unter *Mein Konto → API-Tokens* ein Token mit Rolle *Operator* erzeugen. Das Portal schickt es als `Authorization: Bearer sc_…`.
 
 ## Mit oder ohne Agent

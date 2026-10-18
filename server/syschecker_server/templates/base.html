@@ -11,61 +11,82 @@
 <header>
   <a class="brand" href="/">syschecker</a>
   {% set path = request.url.path %}
-  {# Menü in Gruppen: (Titel, Mindestrolle, [(Text, Pfad, Mindestrolle)]) #}
+  {# Menü: (Titel, Mindestrolle, [(Abschnitt oder "", [(Text, Pfad, Mindestrolle)])], zweispaltig) #}
   {% set nav_groups = [
-    ("Hosts", "viewer", [("Server (Übersicht)", "/", "viewer"), ("Clients", "/clients", "viewer"), ("Veraltete Programme", "/apps/outdated", "viewer"), ("Gefundene Geräte (AD, DHCP)", "/discovery", "viewer"), ("Inventar", "/inventory", "viewer"), ("Gruppen", "/groups", "viewer"), ("Teams", "/teams", "viewer"),
-                         ("Zustand (Platte, Dienste, Last)", "/health", "viewer"), ("Abweichungen vom Soll", "/drift", "viewer"),
-                         ("Netzwerk & IPs", "/network", "viewer")]),
-    ("Software", "viewer", [("Übersicht", "/software", "viewer"), ("Pakete", "/packages", "viewer"),
-                            ("Container", "/containers", "viewer"), ("Kernel", "/kernels", "viewer"),
-                            ("Cronjobs & Timer", "/cron", "viewer")]),
-    ("Sicherheit", "viewer", [("Grundschutz", "/baseline", "viewer"), ("Sicherheitslücken", "/vulns", "viewer"), ("Sicherheitsprotokolle der Hosts", "/seclog", "viewer"),
-                              ("Mindestversionen", "/min-versions", "viewer"), ("Zertifikate", "/certs", "viewer"),
-                              ("Benutzerkonten", "/accounts", "viewer"), ("Dateiänderungen", "/files", "viewer")]),
-    ("Änderungen", "viewer", [("Änderungen (NTP, DNS, Benutzer)", "/changes", "viewer"), ("Jobs", "/jobs", "viewer"),
-                              ("Rollouts (Wellen)", "/rollouts", "viewer"),
-                              ("Zeitpläne & Wartungsfenster", "/schedules", "viewer")]),
-    ("Bereitstellen", "viewer", [("Neuer Host / Baupläne", "/plans", "operator"), ("Profile", "/profiles", "viewer"), ("Paketkatalog", "/package-catalog", "viewer"),
-                                 ("PXE & USB-Installation", "/provisioning", "operator"),
-                                 ("Proxmox-VMs", "/vms", "viewer"), ("Proxmox-Zustand (Nodes, Storage)", "/proxmox-health", "viewer"), ("VM-Vorlagen", "/vm-templates", "operator"),
-                                 ("VM-Sicherung (Backups, Snapshots)", "/vm-policies", "viewer")]),
-    ("Berichte", "viewer", [("Berichte & Export", "/reports", "viewer"), ("Über syschecker (Versionen)", "/about", "viewer")]),
-    ("Verwaltung", "admin", [("Benutzer & Rollen", "/users", "admin"), ("Anmeldung (LDAP/SSO)", "/settings/auth", "admin"),
-                             ("Benachrichtigungen", "/settings", "admin"), ("Log-Weiterleitung (Syslog/SIEM)", "/settings/forward", "admin"),
-                             ("Grenzwerte", "/settings/health", "admin"), ("Proxmox-Umgebungen", "/settings/proxmox", "admin"), ("Server-Adresse & Umzug", "/settings/server", "admin"),
-                             ("Windows (Domäne, Vorlagen)", "/settings/windows", "admin"), ("Erkennung (AD, DHCP)", "/settings/discovery", "admin"),
-                             ("Backup", "/settings/backup", "admin")]),
+    ("Übersicht", "viewer", [("", [("Dashboard", "/dashboard", "viewer"), ("Berichte & Export", "/reports", "viewer"),
+                                   ("Über syschecker", "/about", "viewer")])], false),
+    ("Rechner", "viewer", [
+        ("Alle Rechner", [("Server", "/", "viewer"), ("Clients", "/clients", "viewer"), ("Inventar", "/inventory", "viewer")]),
+        ("Ordnen", [("Gruppen", "/groups", "viewer"), ("Teams", "/teams", "viewer")]),
+        ("Zustand", [("Betriebszustand (Speicher, Dienste, Last)", "/health", "viewer"),
+                     ("Abweichungen vom Soll", "/drift", "viewer"), ("Netzwerk & IP-Adressen", "/network", "viewer")]),
+        ("Ohne Agent", [("Gefundene Geräte (AD, DHCP)", "/discovery", "viewer")])], false),
+    ("Software", "viewer", [
+        ("", [("Übersicht", "/software", "viewer")]),
+        ("Installiert", [("Pakete (Linux)", "/packages", "viewer"), ("Veraltete Programme (Windows, macOS)", "/apps/outdated", "viewer"),
+                         ("Kernel", "/kernels", "viewer")]),
+        ("Dienste", [("Container", "/containers", "viewer"), ("Cronjobs & Timer", "/cron", "viewer")])], false),
+    ("Sicherheit", "viewer", [
+        ("Bewertung", [("Grundschutz", "/baseline", "viewer"), ("Sicherheitslücken", "/vulns", "viewer"),
+                       ("Mindestversionen", "/min-versions", "viewer")]),
+        ("Überwachung", [("Sicherheitsprotokolle", "/seclog", "viewer"), ("Benutzerkonten", "/accounts", "viewer"),
+                         ("Dateiänderungen", "/files", "viewer"), ("Zertifikate", "/certs", "viewer")])], false),
+    ("Updates & Jobs", "viewer", [
+        ("Ausführen", [("Jobs", "/jobs", "viewer"), ("Rollouts in Wellen", "/rollouts", "viewer"),
+                       ("Änderungen (NTP, DNS, Benutzer)", "/changes", "viewer")]),
+        ("Planen", [("Zeitpläne & Wartungsfenster", "/schedules", "viewer")])], false),
+    ("Proxmox", "viewer", [("", [("VMs", "/vms", "viewer"), ("Zustand (Nodes, Storage)", "/proxmox-health", "viewer"),
+                                 ("Sicherung (Backups, Snapshots)", "/vm-policies", "viewer"), ("VM-Vorlagen", "/vm-templates", "operator")])], false),
+    ("Bereitstellen", "viewer", [("", [("Neuer Host (Bauplan)", "/plans", "operator"), ("Profile", "/profiles", "viewer"),
+                                       ("Paketkatalog", "/package-catalog", "viewer"), ("PXE & USB-Installation", "/provisioning", "operator")])], false),
+    ("Verwaltung", "admin", [
+        ("Zugang", [("Benutzer & Rollen", "/users", "admin"), ("Anmeldung (LDAP, SSO)", "/settings/auth", "admin")]),
+        ("Meldungen", [("Benachrichtigungen", "/settings", "admin"), ("Log-Weiterleitung (Syslog, SIEM)", "/settings/forward", "admin")]),
+        ("Anbindungen", [("Proxmox-Umgebungen", "/settings/proxmox", "admin"), ("Windows (Domäne, Vorlagen)", "/settings/windows", "admin"),
+                         ("Erkennung (AD, DHCP)", "/settings/discovery", "admin")]),
+        ("System", [("Grenzwerte", "/settings/health", "admin"), ("Server-Adresse & Umzug", "/settings/server", "admin"),
+                    ("Backup", "/settings/backup", "admin")])], true),
   ] %}
   {% macro is_active(href) -%}
     {{- 'active' if (href == '/' and (path == '/' or path.startswith('/hosts'))) or (href == '/settings' and path == '/settings')
         or (href not in ('/', '/settings') and path.startswith(href)) -}}
   {%- endmacro %}
   <nav>
-    <a href="/dashboard" class="{{ is_active('/dashboard') }}">Dashboard</a>
-    {% for title, role, items in nav_groups if can(role) %}
+    {% for title, role, sections, wide in nav_groups if can(role) %}
     <details class="menu">
       {% set nav_ns = namespace(active=false) %}
-      {% for text, href, r in items if can(r) and is_active(href) %}{% set nav_ns.active = true %}{% endfor %}
+      {% for sec, items in sections %}{% for text, href, r in items if can(r) and is_active(href) %}{% set nav_ns.active = true %}{% endfor %}{% endfor %}
       <summary class="{{ 'active' if nav_ns.active }}">{{ title }}</summary>
-      <div class="menu-items">
-        {% for text, href, r in items if can(r) %}<a href="{{ href }}" class="{{ is_active(href) }}">{{ text }}</a>{% endfor %}
+      <div class="menu-items{{ ' wide' if wide }}">
+        {% for sec, items in sections %}{% set visible = [] %}{% for text, href, r in items if can(r) %}{% set _ = visible.append((text, href)) %}{% endfor %}
+        {% if visible %}<div class="menu-group">{% if sec %}<div class="menu-sec">{{ sec }}</div>{% endif %}
+          {% for text, href in visible %}<a href="{{ href }}" class="{{ is_active(href) }}">{{ text }}</a>{% endfor %}</div>{% endif %}
+        {% endfor %}
       </div>
     </details>
     {% endfor %}
   </nav>
-  <form method="get" action="/search" style="margin:0"><input type="search" name="q" placeholder="Suche: Host, IP, MAC, Paket, Konto …" style="width:170px" value="{{ request.query_params.get('q', '') if path == '/search' else '' }}"></form>
-  <span class="refreshbox" title="Seite aktualisieren">
-    <button type="button" class="secondary small" id="refresh-now" aria-label="Seite aktualisieren">↻</button>
-    <select id="refresh-auto" aria-label="Automatisch aktualisieren">
-      <option value="0">Auto: aus</option><option value="15">Auto: 15 s</option><option value="30">Auto: 30 s</option><option value="60">Auto: 1 min</option><option value="300">Auto: 5 min</option>
-    </select><span id="refresh-left" class="muted" style="font-size:11px;min-width:28px"></span>
-  </span>
-  <form method="post" action="/account/theme" class="themeswitch" style="margin:0" title="Design">
-    <select name="theme" aria-label="Design" onchange="if(this.value){document.documentElement.dataset.theme=this.value}else{delete document.documentElement.dataset.theme}this.form.submit()">
-      <option value="" {{ 'selected' if not theme }}>Design: System</option><option value="light" {{ 'selected' if theme == 'light' }}>Design: Hell</option><option value="dark" {{ 'selected' if theme == 'dark' }}>Design: Dunkel</option>
-    </select><noscript><button class="small secondary" type="submit">ok</button></noscript></form>
-  <a href="/account" class="muted" style="font-size:13px">{{ user.username }} · {{ ROLES[user.role] }}</a>
-  <form method="post" action="/logout"><button class="secondary small" type="submit">Abmelden</button></form>
+  <div class="hdr-tools">
+    <form method="get" action="/search" class="hdr-search"><input type="search" name="q" placeholder="Suchen …" title="Host, IP, MAC, Paket, Konto, Seriennummer …" aria-label="Suchen" value="{{ request.query_params.get('q', '') if path == '/search' else '' }}"></form>
+    <button type="button" class="iconbtn" id="refresh-now" title="Seite aktualisieren" aria-label="Seite aktualisieren">↻<span id="refresh-left"></span></button>
+    <details class="menu usermenu">
+      <summary title="{{ user.username }} · {{ ROLES[user.role] }}"><span class="avatar">{{ user.username[:1]|upper }}</span><span class="uname">{{ user.username }}</span></summary>
+      <div class="menu-items right">
+        <div class="menu-group"><div class="menu-sec">{{ user.username }} · {{ ROLES[user.role] }}</div>
+          <a href="/account">Mein Konto (Passwort, 2FA, API-Tokens)</a></div>
+        <div class="menu-group"><div class="menu-sec">Anzeige</div>
+          <label class="menu-field">Automatisch aktualisieren
+            <select id="refresh-auto" aria-label="Automatisch aktualisieren">
+              <option value="0">aus</option><option value="15">alle 15 s</option><option value="30">alle 30 s</option><option value="60">jede Minute</option><option value="300">alle 5 min</option>
+            </select></label>
+          <form method="post" action="/account/theme" class="menu-field" title="Design">Design
+            <select name="theme" aria-label="Design" onchange="if(this.value){document.documentElement.dataset.theme=this.value}else{delete document.documentElement.dataset.theme}this.form.submit()">
+              <option value="" {{ 'selected' if not theme }}>wie das System</option><option value="light" {{ 'selected' if theme == 'light' }}>hell</option><option value="dark" {{ 'selected' if theme == 'dark' }}>dunkel</option>
+            </select><noscript><button class="small secondary" type="submit">ok</button></noscript></form></div>
+        <div class="menu-group"><form method="post" action="/logout"><button class="menu-logout" type="submit">Abmelden</button></form></div>
+      </div>
+    </details>
+  </div>
 </header>
 {% endif %}
 <main>
@@ -127,7 +148,7 @@ document.addEventListener("click", e => {
   arm();
   setInterval(() => {
     if (!until || ownLive) { left.textContent = ""; return; }
-    const busy = dirty || document.querySelector("details[open]") ||
+    const busy = dirty || document.querySelector("details[open]:not(.pagehelp)") ||
       (document.activeElement && main.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const rest = Math.max(0, Math.round((until - Date.now()) / 1000));
     left.textContent = busy ? "pausiert" : rest + " s";
@@ -135,6 +156,35 @@ document.addEventListener("click", e => {
     if (!rest && !document.hidden) reload();
   }, 1000);
 })();
+// Übersichtlicher: Kacheln mit 0 zurücknehmen, lange Erläuterungen oben auf der Seite einklappen (Zustand je Seite gemerkt)
+(function () {
+  const main = document.querySelector("main");
+  if (!main) return;
+  document.querySelectorAll(".tile .num").forEach(n => {
+    if (/^0(\s*\/\s*0)?$/.test(n.textContent.trim())) n.closest(".tile").classList.add("zero");
+  });
+  const intro = [];
+  for (const el of main.children) {
+    if (!intro.length && el.matches("h1, .toolbar, .flash, form.inline")) continue;
+    if (el.matches("p.muted")) { intro.push(el); continue; }
+    break;
+  }
+  if (!intro.length || intro.reduce((n, p) => n + p.textContent.trim().length, 0) < 180) return;
+  const d = document.createElement("details"), s = document.createElement("summary"), key = "help:" + location.pathname;
+  d.className = "pagehelp"; s.textContent = "ℹ︎ Erläuterung zu dieser Seite";
+  d.appendChild(s);
+  intro[0].before(d);
+  intro.forEach(p => d.appendChild(p));
+  try { d.open = localStorage.getItem(key) === "1"; } catch (e) {}
+  d.addEventListener("toggle", () => { try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
+})();
+// Eingeklappter Bereich (details.fold) öffnet sich, wenn der Link per Anker auf ihn zeigt.
+function openFold() {
+  const d = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+  if (d && d.matches("details.fold")) { d.open = true; d.scrollIntoView({block: "start"}); }
+}
+openFold();
+window.addEventListener("hashchange", openFold);
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => d.open = false); });

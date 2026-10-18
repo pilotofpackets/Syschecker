@@ -39,8 +39,8 @@ Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts
 </div>
 
 {% if can('operator') %}
-<div class="panel">
-  <h2 style="margin-top:0">Massenaktion für Clients</h2>
+<details class="fold" id="bulk"><summary>Massenaktion – Job für mehrere Clients anlegen</summary>
+  <div class="fold-body">
   <form method="post" action="/bulk" class="form-row" data-confirm="Job für alle ausgewählten Clients anlegen? Er läuft, sobald sich der jeweilige Client meldet.">
     <input type="hidden" name="role" value="client"><input type="hidden" name="back" value="/clients">
     <label>Clients<select name="target"><option value="security">mit Sicherheitsupdates</option><option value="updates">mit Updates</option>
@@ -50,15 +50,16 @@ Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts
     <button type="submit">Anlegen</button>
   </form>
   <p class="muted" style="font-size:12px;margin-bottom:0">Gilt nur für Clients (Server bleiben unberührt). Für Zeitpläne und Rollouts gibt es dort die Auswahl „Rolle: nur Clients“.</p>
-</div>
+  </div>
+</details>
 {% endif %}
 
 {% if can('admin') %}
-<div class="panel">
-  <h2 style="margin-top:0">Einstellungen</h2>
+<details class="fold" id="settings"><summary>Einstellungen für Clients</summary>
+  <div class="fold-body">
   <form method="post" action="/clients/settings">
     <div class="fields">
-      <label class="field" style="flex-basis:100%">Client-Netze (je Zeile ein Netz, z. B. <code>10.20.0.0/16</code>) – Hosts mit Adresse darin gelten als Client
+      <label class="field" style="flex-basis:100%">Client-Netze (je Zeile ein Netz – Rechner mit Adresse darin gelten als Client)
         <textarea name="networks" rows="3" placeholder="10.20.0.0/16&#10;192.168.50.0/24">{{ cfg.networks }}</textarea></label>
       <label class="field">verwaist nach (Tagen)<input name="orphan_days" type="number" min="1" max="365" value="{{ cfg.orphan_days }}"></label>
       <label class="field">Jobs verfallen nach (Tagen)<input name="job_days" type="number" min="1" max="90" value="{{ cfg.job_days }}"></label>
@@ -68,6 +69,7 @@ Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts
     <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ad_auto_approve" value="1" {{ 'checked' if cfg.ad_auto_approve }}> Client-Registrierungen automatisch freigeben, wenn der Rechner im AD steht (und aus einem Client-Netz kommt)</label></p>
     <button type="submit">Speichern</button>
   </form>
-</div>
+  </div>
+</details>
 {% endif %}
 {% endblock %}

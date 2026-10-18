@@ -65,11 +65,11 @@ async def asset_import(request: Request, user: str = Depends(web_role("admin")),
     try:
         res = inventory.import_csv(db, text, user)
     except ValueError as e:
-        return redirect("/inventory", err=str(e))
+        return redirect("/inventory#import", err=str(e))
     msg = f"{res['updated']} Rechner aktualisiert"
     if res["not_found"]:
         msg += f"; nicht gefunden: {', '.join(res['not_found'][:10])}"
-    return redirect("/inventory", msg=msg, err="; ".join(res["errors"][:5]) or None)
+    return redirect("/inventory#import", msg=msg, err="; ".join(res["errors"][:5]) or None)
 
 
 # --------------------------------------------------------------------------

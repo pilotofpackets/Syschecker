@@ -50,7 +50,7 @@ def test_select_hosts_and_bulk(app, client, api, web):
     web.post("/bulk", data={"target": "security", "type": "upgrade", "role": "server"})
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [ids["web01"]]
     db.execute("DELETE FROM jobs")
-    assert "Massenaktion für Clients" in web.get("/clients").text
+    assert "Massenaktion – Job für mehrere Clients" in web.get("/clients").text
     web.post("/bulk", data={"target": "security", "type": "upgrade", "role": "client", "back": "/clients"})
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [ids["pc-0815"]]
 

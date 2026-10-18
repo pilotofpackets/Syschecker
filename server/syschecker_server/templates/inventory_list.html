@@ -61,8 +61,8 @@
 </div>
 
 {% if can('admin') %}
-<div class="panel">
-  <h2 style="margin-top:0">CSV-Import (Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner)</h2>
+<details class="fold" id="import"><summary>CSV-Import (Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner)</summary>
+  <div class="fold-body">
   <p class="muted" style="font-size:12px">Kopfzeile mit „Name“ oder „Seriennummer“ und beliebigen dieser Spalten: Inventarnummer, Anschaffung, Garantie bis, Standort, Ansprechpartner. Datum als JJJJ-MM-TT oder TT.MM.JJJJ. Leere Zellen ändern nichts.</p>
   <form method="post" action="/inventory/import" enctype="multipart/form-data" class="form-row">
     <input type="file" name="file" accept=".csv,text/csv">
@@ -70,6 +70,7 @@
   </form>
   <pre style="font-size:12px">Name;Inventarnummer;Anschaffung;Garantie bis;Standort
 pc-0815;INV-2024-017;01.03.2024;01.03.2027;Berlin, Raum 2.14</pre>
-</div>
+  </div>
+</details>
 {% endif %}
 {% endblock %}

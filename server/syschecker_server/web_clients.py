@@ -58,8 +58,8 @@ async def clients_settings(request: Request, user: str = Depends(web_role("admin
     try:
         clients.save_config(db, form, user)
     except ValueError as e:
-        return redirect("/clients", err=str(e))
-    return redirect("/clients", msg="Gespeichert – Rollen neu bestimmt")
+        return redirect("/clients#settings", err=str(e))
+    return redirect("/clients#settings", msg="Gespeichert – Rollen neu bestimmt")
 
 
 @router.post("/hosts/{host_id}/role")

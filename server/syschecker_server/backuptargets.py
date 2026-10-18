@@ -319,4 +319,4 @@ def check_upload(log_lines: list[str]) -> str:
         if FAIL_MARK in line:
             return line.split(FAIL_MARK, 1)[1].strip() or "Upload fehlgeschlagen"
     return ("kein Upload – Hook-Skript auf diesem Proxmox-Node nicht eingerichtet? "
-            "(Bereitstellen → VM-Sicherung → Ziel → Einrichtung)")
+            "(Proxmox → Sicherung → Ziel → Einrichtung)")

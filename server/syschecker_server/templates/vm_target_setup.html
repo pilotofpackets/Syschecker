@@ -17,7 +17,7 @@
 </div>
 <div class="panel">
   <h2 style="margin-top:0">3. Prüfung</h2>
-  <p>Nach jedem Lauf prüft syschecker das Aufgabenprotokoll von Proxmox: fehlt die Zeile „syschecker-upload: OK“, ist der Lauf fehlgeschlagen (z. B. Hook auf einem Node nicht eingerichtet). Ergebnis unter Bereitstellen → VM-Sicherung → Letzte Läufe.</p>
+  <p>Nach jedem Lauf prüft syschecker das Aufgabenprotokoll von Proxmox: fehlt die Zeile „syschecker-upload: OK“, ist der Lauf fehlgeschlagen (z. B. Hook auf einem Node nicht eingerichtet). Ergebnis unter Proxmox → Sicherung → Letzte Läufe.</p>
   {% if t.cfg.encrypt_pass %}<p><strong>Wiederherstellen</strong> einer verschlüsselten Sicherung: Datei vom Ziel holen, auf dem Node entschlüsseln und in den Backup-Storage legen:<br>
   <code>openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in DATEI.enc -out /var/lib/vz/dump/DATEI</code> (fragt nach der Passphrase), dann in Proxmox wiederherstellen.</p>{% endif %}
   <p><strong>Ziel entfernen</strong> (auf jedem Node): <code>{{ uninstall|replace('\n', '; ') }}</code></p>
