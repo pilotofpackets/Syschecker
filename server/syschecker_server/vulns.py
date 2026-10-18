@@ -327,6 +327,9 @@ def match_host(db: Database, host: dict) -> list[dict]:
            db.query("SELECT * FROM vuln_hits WHERE host_id = ?", (host["id"],))}
     os_id = host.get("os_id") or ""
     hits: dict = _windows_hits(db, host) if os_id == "windows" else _macos_hits(db, host) if os_id == "macos" else {}
+    if os_id in ("windows", "macos"):
+        from . import appupdates
+        hits.update(appupdates.vuln_hits(db, host))
     if eco:
         patterns, _, flavor = eco
         where = " OR ".join("ecosystem LIKE ?" for _ in patterns)
@@ -359,9 +362,9 @@ def match_host(db: Database, host: dict) -> list[dict]:
                         old[k]["first_seen"] if k in old else now()) for k, h in hits.items()])
         c.execute("UPDATE hosts SET vuln_count = ? WHERE id = ?",
                   (len({h["advisory_id"] for h in hits.values()}), host["id"]))
-        # Windows-Meldungen gibt es nur, solange ein Host sie braucht
-        c.execute("DELETE FROM vuln_advisories WHERE bucket = ? AND id NOT IN (SELECT advisory_id FROM vuln_hits)",
-                  (WINDOWS_BUCKET,))
+        # Windows-, macOS- und Programm-Meldungen gibt es nur, solange ein Host sie braucht
+        c.execute("DELETE FROM vuln_advisories WHERE bucket IN (?, ?, ?) AND id NOT IN "
+                  "(SELECT advisory_id FROM vuln_hits)", (WINDOWS_BUCKET, MAC_BUCKET, "Veraltetes Programm"))
     return [dict(h, host_id=host["id"], hostname=host.get("hostname")) for k, h in hits.items() if k not in old]
 
 

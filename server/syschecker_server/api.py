@@ -84,9 +84,9 @@ def check_job_for_host(host: dict | None, jtype: str) -> None:
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für Windows-Hosts nicht")
     if os_id == "macos" and jtype not in MAC_JOB_TYPES:
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für macOS nicht")
-    if os_id != "windows" and jtype in ("win_install", "win_harden"):
+    if os_id != "windows" and jtype in ("win_install", "win_harden", "app_update"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Windows-Hosts")
-    if os_id != "macos" and jtype == "mac_harden":
+    if os_id != "macos" and jtype in ("mac_harden", "mac_notify"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für macOS")
 
 
@@ -197,6 +197,24 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if params.get("action") not in WIN_HARDEN:
             raise ValueError("Härtung: action " + ", ".join(WIN_HARDEN))
         clean["action"] = params["action"]
+    if jtype == "app_update":
+        from .appupdates import WINGET_ID_RE
+        ids = params.get("ids") or []
+        if isinstance(ids, str):
+            ids = ids.replace(",", " ").split()
+        if not params.get("all") and not ids:
+            raise ValueError("Programme angeben (ids: winget-IDs) oder all: true")
+        bad = [i for i in ids if not isinstance(i, str) or not WINGET_ID_RE.match(i)]
+        if bad:
+            raise ValueError("Ungültige winget-ID: " + ", ".join(map(str, bad))[:80])
+        clean.update({"all": True} if params.get("all") and str(params["all"]).lower() not in ("0", "false")
+                     else {"ids": list(dict.fromkeys(ids))[:100]})
+    if jtype == "mac_notify":
+        text = re.sub(r"[\x00-\x1f\x7f]", " ", str(params.get("message") or "")).strip()[:400]
+        if not text:
+            raise ValueError("Nachricht fehlt")
+        clean["message"] = text
+        clean["title"] = re.sub(r"[\x00-\x1f\x7f]", " ", str(params.get("title") or "IT-Hinweis")).strip()[:80]
     if jtype == "mac_harden":
         if params.get("action") not in MAC_HARDEN:
             raise ValueError("Härtung: action " + ", ".join(MAC_HARDEN))
@@ -516,6 +534,16 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
             queue_initial_plan_jobs(db, plan_id, host["id"])
     step("plan", link_plan)
     step("minversions", lambda: minversions.notify_new(notifier, minversions.refresh_hits(db, host["id"])))
+
+    def outdated_apps():
+        # veraltete Programme: Windows meldet winget-Ergebnisse, macOS gegen den Homebrew-Katalog (Server)
+        from . import appupdates
+        report_os = (report.get("os") or {}).get("id") if isinstance(report.get("os"), dict) else None
+        if report_os == "windows" and isinstance(report.get("app_updates"), list):
+            appupdates.ingest_windows(db, host["id"], report["app_updates"])
+        elif report_os == "macos":
+            appupdates.compute_macos(db, host["id"])
+    step("apps", outdated_apps)
 
     def match_vulns():
         # Windows: Lücken = fehlende Sicherheitsupdates – die ändern sich ohne Paketänderung

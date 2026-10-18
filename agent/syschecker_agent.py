@@ -49,13 +49,12 @@ def log(msg: str) -> None:
     sys.stderr.flush()
 
 
-def desktop_notify(title, message):
-    """Grafisch angemeldete Benutzer (systemd-logind, X11/Wayland) per notify-send benachrichtigen – z. B. vor einem
-    Neustart. Liefert die Zahl der benachrichtigten Sitzungen (0, wenn loginctl/notify-send fehlen)."""
-    if not shutil.which("loginctl") or not shutil.which("notify-send") or not shutil.which("runuser"):
-        return 0
+def graphical_sessions():
+    """[(Benutzer, UID)] der lokal grafisch angemeldeten Benutzer (systemd-logind, X11/Wayland)."""
+    if not shutil.which("loginctl"):
+        return []
     rc, out, _ = run(["loginctl", "list-sessions", "--no-legend"], timeout=10)
-    count = 0
+    sessions = []
     for line in out.splitlines() if rc == 0 else []:
         sid = line.split()[0] if line.split() else ""
         if not re.match(r"^[A-Za-z0-9_-]+$", sid):
@@ -68,6 +67,18 @@ def desktop_notify(title, message):
         user, uid = props.get("Name", ""), props.get("User", "")
         if not re.match(r"^[a-z_][a-z0-9_.-]{0,31}$", user) or not uid.isdigit():
             continue
+        if (user, uid) not in sessions:
+            sessions.append((user, uid))
+    return sessions
+
+
+def desktop_notify(title, message):
+    """Grafisch angemeldete Benutzer per notify-send benachrichtigen – z. B. vor einem Neustart. Liefert die Zahl der
+    benachrichtigten Sitzungen (0, wenn loginctl/notify-send fehlen)."""
+    if not shutil.which("notify-send") or not shutil.which("runuser"):
+        return 0
+    count = 0
+    for user, uid in graphical_sessions():
         rc, _, _ = run(["runuser", "-u", user, "--", "env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%s/bus" % uid,
                         "notify-send", "-u", "critical", "-a", "syschecker", title, message], timeout=15)
         count += rc == 0
@@ -1309,7 +1320,9 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
             # SMBIOS-UUID (nur für root lesbar): ordnet eine VM sicher ihrem Proxmox-Eintrag zu
             "uuid": read_file("/sys/class/dmi/id/product_uuid").strip().lower(),
             "product": read_file("/sys/class/dmi/id/product_name").strip(),
+            "serial": read_file("/sys/class/dmi/id/product_serial").strip()[:64],
         },
+        "console_user": safe("console_user", lambda: ", ".join(u for u, _ in graphical_sessions()), ""),
         "disks": get_disks(),
         "network": network,
         "net": net,

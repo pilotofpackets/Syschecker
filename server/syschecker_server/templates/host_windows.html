@@ -100,6 +100,21 @@
       {% else %}<tr><td colspan="3" class="muted">Keine Updates ausstehend.</td></tr>{% endfor %}</table>
   </div>
 
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Veraltete Programme <span class="muted" style="font-size:13px;font-weight:400">laut winget</span></h2></div>
+    {% if apps %}
+    <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Ausgewählte Programme per winget aktualisieren?">
+      <input type="hidden" name="type" value="app_update"><input type="hidden" name="back" value="updates">
+      <table><tr><th></th><th>Programm</th><th>installiert</th><th>verfügbar</th><th></th></tr>
+        {% for a in apps %}<tr><td>{% if a.app_id %}<input type="checkbox" name="app_ids" value="{{ a.app_id }}" {{ 'checked' if a.risky }}>{% endif %}</td>
+          <td>{{ a.name }} <span class="muted mono" style="font-size:11px">{{ a.app_id }}</span></td><td class="mono">{{ a.installed }}</td><td class="mono">{{ a.available }}</td>
+          <td>{% if a.risky %}<span class="badge crit">riskant</span>{% endif %}</td></tr>{% endfor %}</table>
+      {% if can('operator') %}<button type="submit" style="margin-top:8px">Ausgewählte aktualisieren</button>
+        <button type="submit" name="app_all" value="1" class="secondary" style="margin-top:8px">alle aktualisieren</button>{% endif %}
+    </form>
+    {% else %}<p class="muted">Keine veralteten Programme (oder winget nicht verfügbar, Agent ab 0.13.0-win).</p>{% endif %}
+  </div>
+
 {% elif tab == 'software' %}
   {% if can('operator') %}
   <div class="panel">

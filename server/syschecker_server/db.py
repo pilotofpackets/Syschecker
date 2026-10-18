@@ -792,6 +792,40 @@ CREATE TABLE IF NOT EXISTS machines (
     installed_at INTEGER,          -- gesetzt, sobald eine Installation abgeschlossen wurde
     reinstall  INTEGER NOT NULL DEFAULT 0  -- 1 = beim nächsten PXE-Boot neu installieren
 );
+
+-- Veraltete Programme (Windows: winget, macOS: Homebrew-Katalog), siehe appupdates.py
+CREATE TABLE IF NOT EXISTS app_updates (
+    host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    app_id     TEXT NOT NULL DEFAULT '',      -- winget-ID bzw. Homebrew-Cask
+    installed  TEXT NOT NULL DEFAULT '',
+    available  TEXT NOT NULL DEFAULT '',
+    source     TEXT NOT NULL DEFAULT '',      -- winget | homebrew
+    risky      INTEGER NOT NULL DEFAULT 0,
+    first_seen INTEGER NOT NULL,
+    PRIMARY KEY (host_id, name)
+);
+CREATE TABLE IF NOT EXISTS cask_catalog (
+    app      TEXT PRIMARY KEY,                -- Programmname klein, ohne .app
+    token    TEXT NOT NULL,
+    version  TEXT NOT NULL,
+    name     TEXT NOT NULL DEFAULT '',
+    homepage TEXT NOT NULL DEFAULT ''
+);
+
+-- Sicherheitsrelevante Einträge aus den Protokollen der Hosts (Anmeldungen, Konten, Virenschutz …), siehe seclog.py
+CREATE TABLE IF NOT EXISTS host_seclog (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id   TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    ts        INTEGER NOT NULL,
+    kind      TEXT NOT NULL,
+    severity  TEXT NOT NULL DEFAULT 'info',
+    user      TEXT NOT NULL DEFAULT '',
+    source    TEXT NOT NULL DEFAULT '',       -- z. B. Absender-IP
+    message   TEXT NOT NULL,
+    received  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_host_seclog ON host_seclog(host_id, ts);
 """
 
 JOB_TYPES = {
@@ -826,17 +860,20 @@ JOB_TYPES = {
     "time_set": "Zeit/NTP-Server einstellen",
     "win_install": "Windows-Programme installieren (winget/Chocolatey)",
     "mac_harden": "macOS härten (Grundschutz-Fix)",
+    "app_update": "Veraltete Programme aktualisieren (winget)",
+    "mac_notify": "Benutzer am Mac erinnern (Mitteilung)",
 }
 
 # Jobs, die der Windows-Agent kennt (andere lehnt er mit Begründung ab)
 WINDOWS_JOB_TYPES = ("refresh", "upgrade", "reboot", "win_install", "agent_update", "verify", "autoupdate_set",
-                     "diagnose", "win_harden")
+                     "diagnose", "win_harden", "app_update")
 # Jobs, die der macOS-Agent kennt (nur Clients)
-MAC_JOB_TYPES = ("refresh", "upgrade", "reboot", "agent_update", "verify", "autoupdate_set", "diagnose", "mac_harden")
+MAC_JOB_TYPES = ("refresh", "upgrade", "reboot", "agent_update", "verify", "autoupdate_set", "diagnose", "mac_harden",
+                 "mac_notify")
 
 
 # Jobs, die Pakete verändern – betroffen von der Update-Sperre
-UPDATE_JOB_TYPES = ("upgrade", "full_upgrade", "install", "remove", "autoremove")
+UPDATE_JOB_TYPES = ("upgrade", "full_upgrade", "install", "remove", "autoremove", "app_update")
 
 ROLES = {"viewer": "Betrachter", "operator": "Operator", "admin": "Admin"}
 ROLE_LEVEL = {"viewer": 1, "operator": 2, "admin": 3}
@@ -1015,6 +1052,10 @@ class Database:
         ("host_groups", "team_id", "INTEGER"),                    # Team für alle Hosts der Gruppe
         ("hosts", "health_crit", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
+        ("hosts", "outdated_apps", "INTEGER NOT NULL DEFAULT 0"),           # veraltete Programme
+        ("hosts", "inventory_no", "TEXT NOT NULL DEFAULT ''"),              # Inventarnummer
+        ("hosts", "purchase_date", "TEXT NOT NULL DEFAULT ''"),             # JJJJ-MM-TT
+        ("hosts", "warranty_until", "TEXT NOT NULL DEFAULT ''"),            # JJJJ-MM-TT
     ]
 
     def _migrate(self) -> None:
@@ -1189,7 +1230,7 @@ class Database:
 
         facts = {k: report.get(k) for k in (
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
-            "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs", "windows", "macos")}
+            "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs", "windows", "macos", "console_user")}
         facts.update(clean_health_facts(report))
         facts["os"] = os_info
         net = report.get("net") if isinstance(report.get("net"), dict) else None

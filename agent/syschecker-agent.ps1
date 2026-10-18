@@ -18,6 +18,7 @@ $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
 $LogFile = Join-Path $Dir 'agent.log'
 $UpdatesCache = Join-Path $Dir 'updates.json'
+$AppsCache = Join-Path $Dir 'apps.json'
 $SecurityCategory = '0fa1201d-4330-4fa8-8ae9-b877473b6441'      # Windows Update: „Sicherheitsupdates“
 Add-Type -AssemblyName System.Security
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -360,7 +361,9 @@ function Get-Report {
         reboot_required = ($reasons.Count -gt 0); reboot_reasons = $reasons
         hardware = @{ cpu = @{ model = [string]$cpu[0].Name.Trim(); cores = $cores }
                       memory_kb = [int64]$os.TotalVisibleMemorySize; virtualization = $virt; vendor = $vendor
-                      uuid = ([string]$csp.UUID).ToLower(); product = [string]$cs.Model }
+                      uuid = ([string]$csp.UUID).ToLower(); product = [string]$cs.Model
+                      serial = [string](Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue).SerialNumber }
+        console_user = [string]$cs.UserName
         disks = $disks; network = $net.flat; net = $net.net
         services = @($svc.services); failed_units = @($svc.failed); users = @(Get-Accounts)
         resources = @{ load = @($load, $load, $load); cores = $cores; mem_total_kb = [int64]$os.TotalVisibleMemorySize
@@ -372,6 +375,8 @@ function Get-Report {
         agent_server_url = $script:Conf.server_url
     }
     if ($script:CollectDhcp) { $report.dhcp_leases = @(Get-DhcpLeases) }
+    $apps = Get-AppUpdates
+    if ($null -ne $apps) { $report.app_updates = @($apps.apps) }
     return $report
 }
 
@@ -742,6 +747,79 @@ function Get-ChocoPath {
     return $null
 }
 
+function ConvertFrom-WingetTable([string[]]$Lines) {
+    # Tabelle von „winget upgrade“ – sprachunabhängig über die Spaltenpositionen der Kopfzeile
+    # (Name, ID, Version, Verfügbar/Available, Quelle/Source); $null = keine Tabelle gefunden
+    $sep = -1
+    for ($i = 1; $i -lt $Lines.Count; $i++) { if ($Lines[$i] -match '^\s*-{10,}\s*$') { $sep = $i; break } }
+    if ($sep -lt 1) { return $null }
+    $head = ($Lines[$sep - 1] -split "`r")[-1]                 # Fortschrittsanzeige vor der Kopfzeile weg
+    $starts = @(0) + @([regex]::Matches($head, '(?<=\s)\S') | ForEach-Object { $_.Index })
+    $starts = @($starts | Where-Object { $_ -eq 0 -or $head[$_ - 1] -eq ' ' })
+    if ($starts.Count -lt 4) { return $null }
+    $out = New-Object System.Collections.Generic.List[object]
+    for ($i = $sep + 1; $i -lt $Lines.Count; $i++) {
+        $l = ($Lines[$i] -split "`r")[-1]
+        if ($l.Trim() -eq '' -or $l.Length -le $starts[3]) { break }  # Leerzeile oder „N Aktualisierungen verfügbar.“
+        $cut = { param($a, $b) if ($a -ge $l.Length) { '' } elseif ($b -gt 0 -and $b -lt $l.Length) { $l.Substring($a, $b - $a).Trim() } else { $l.Substring($a).Trim() } }
+        $end4 = if ($starts.Count -gt 4) { $starts[4] } else { 0 }
+        $app = @{ name = (& $cut $starts[0] $starts[1]); id = (& $cut $starts[1] $starts[2])
+                  installed = (& $cut $starts[2] $starts[3]); available = (& $cut $starts[3] $end4) }
+        if ($app.name -and $app.available) { $out.Add($app) }
+        if ($out.Count -ge 500) { break }
+    }
+    return ,$out.ToArray()
+}
+
+function Get-AppUpdates([switch]$Force) {
+    # Veraltete Programme laut winget (alle 6 Stunden, nach Update-Jobs sofort); $null = nicht abfragbar
+    if (-not $Force -and (Test-Path $AppsCache) -and ((Get-Date) - (Get-Item $AppsCache).LastWriteTime).TotalHours -lt 6) {
+        return @{ apps = @(Read-JsonList $AppsCache) }
+    }
+    $exe = Get-WingetPath
+    if (-not $exe) { return $null }
+    try {
+        try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+        $lines = @(& $exe upgrade --source winget --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { [string]$_ })
+        $apps = ConvertFrom-WingetTable $lines
+        if ($null -eq $apps) {
+            if ($LASTEXITCODE -ne 0) { Write-Log "winget upgrade: Exitcode $LASTEXITCODE"; return $null }
+            $apps = @()                                         # keine Tabelle: nichts veraltet
+        }
+        Set-Content -Path $AppsCache -Value (ConvertTo-Json -InputObject @($apps) -Depth 3) -Encoding UTF8
+        return @{ apps = @($apps) }
+    } catch {
+        Write-Log "winget nicht abfragbar: $($_.Exception.Message)"
+        return $null
+    }
+}
+
+function Invoke-AppUpdates($Params) {
+    # Veraltete Programme per winget aktualisieren (einzelne IDs oder alle)
+    $exe = Get-WingetPath
+    if (-not $exe) { throw 'winget ist auf diesem System nicht vorhanden' }
+    $common = @('--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity', '--source', 'winget')
+    $runs = @()
+    if ($Params.all) { $runs += , @('upgrade', '--all') }
+    else {
+        foreach ($id in @($Params.ids)) {
+            if ([string]$id -match '^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$') { $runs += , @('upgrade', '--exact', '--id', [string]$id) }
+        }
+    }
+    if (-not $runs.Count) { throw 'Keine gültigen winget-IDs angegeben' }
+    $out = @(); $ok = $true
+    foreach ($r in $runs) {
+        $wingetArgs = $r + $common
+        $text = & $exe @wingetArgs 2>&1 | Out-String
+        $good = $LASTEXITCODE -in @(0, -1978335189)            # 0x8A15002B: keine Aktualisierung nötig
+        $out += "== winget $($r -join ' '): $(if ($good) { 'ok' } else { "Exitcode $LASTEXITCODE" })"
+        $out += ($text.Trim() -split "`r?`n" | Where-Object { $_ -notmatch '^[\s\-\\|/█▒]*$' } | Select-Object -Last 15)
+        if (-not $good) { $ok = $false }
+    }
+    Remove-Item $AppsCache -ErrorAction SilentlyContinue
+    return @{ ok = $ok; output = ($out -join "`n") }
+}
+
 function Invoke-InstallPrograms($Programs) {
     $out = @(); $ok = $true
     foreach ($key in $Programs) {
@@ -792,7 +870,7 @@ function Invoke-JobFile([string]$File) {
     $job = Get-Content $File -Raw | ConvertFrom-Json
     try {
         switch ([string]$job.type) {
-            'refresh' { $res = @{ ok = $true; output = 'Inventar wird neu gemeldet' } }
+            'refresh' { Remove-Item $AppsCache -ErrorAction SilentlyContinue; $res = @{ ok = $true; output = 'Inventar wird neu gemeldet' } }
             'upgrade' {
                 $res = Invoke-WindowsUpdates ([bool]$job.params.security_only)
                 Remove-Item $UpdatesCache -ErrorAction SilentlyContinue
@@ -808,6 +886,7 @@ function Invoke-JobFile([string]$File) {
             'autoupdate_set' { $res = Set-AutoUpdate ([bool]$job.params.enabled) }
             'diagnose' { $res = Invoke-Diagnose $job.params }
             'win_harden' { $res = Invoke-Harden $job.params }
+            'app_update' { $res = Invoke-AppUpdates $job.params }
             default { $res = @{ ok = $false; output = "Job-Typ $($job.type) gibt es für Windows nicht" } }
         }
     } catch { $res = @{ ok = $false; output = $_.Exception.Message } }
@@ -836,7 +915,7 @@ function Send-JobResults {
             if (-not $_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 404) { continue }
         }
         Remove-Item $f.FullName, ($f.FullName -replace '\.result\.json$', '.json') -Force -ErrorAction SilentlyContinue
-        if ($r.type -in @('upgrade', 'win_install', 'refresh')) { $script:NextReport = [datetime]::MinValue }
+        if ($r.type -in @('upgrade', 'win_install', 'refresh', 'app_update')) { $script:NextReport = [datetime]::MinValue }
         if ($r.restart) {
             # neue Agent-Version: Aufgabe neu starten (die laufende Instanz beendet sich)
             Write-Log 'Neustart nach Agent-Update'

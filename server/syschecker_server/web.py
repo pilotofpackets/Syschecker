@@ -534,6 +534,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         if ctx["tab"] == "network":
             ctx["ports"] = db.query("SELECT * FROM listening_ports WHERE host_id = ? ORDER BY loopback, port, proto",
                                     (host_id,))
+        from .appupdates import outdated
+        ctx["apps"] = outdated(db, host_id)
         from .db import MAC_JOB_TYPES, WINDOWS_JOB_TYPES
         ctx["WIN_JOBS"], ctx["MAC_JOBS"] = WINDOWS_JOB_TYPES, MAC_JOB_TYPES
         ctx["agent_release"] = signing.release_for(settings, host)
@@ -593,7 +595,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 
 @router.post("/hosts/{host_id}/jobs")
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), pkg_pick: list[str] = Form([]),
-                    win_pick: list[str] = Form([]),
+                    win_pick: list[str] = Form([]), app_ids: list[str] = Form([]), app_all: str = Form(""),
+                    message: str = Form(""),
                     security_only: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
                     back: str = Form("jobs"), immediate: str = Form(""), enabled: str = Form(""),
@@ -609,6 +612,11 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
         from .api import check_job_for_host
         check_job_for_host(host, type)
         extra = {"programs": win_pick} if type == "win_install" else {}
+        if type == "app_update":
+            extra = {"all": True} if app_all else {"ids": app_ids}
+        if type == "mac_notify":
+            from .appupdates import reminder_text
+            extra = {"title": "IT-Hinweis: Updates", "message": message or reminder_text(db, host_id)}
         if type == "verify":
             from . import verify
             extra = verify.parse(checks)

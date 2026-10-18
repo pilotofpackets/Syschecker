@@ -16,7 +16,7 @@ from . import (__version__, api, api_admin, api_hosts, api_manage, api_proxmox, 
                vmpolicy, pvemon,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
-               macos, web_about, web_clients, web_discovery, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
+               appupdates, macos, web_about, web_apps, web_inventory_list, web_clients, web_discovery, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
                web_vulns)
 from .config import Settings
 from .db import Database
@@ -127,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(cleanup.scheduled_task(db))
     scheduler.tasks.append(rollouts.scheduled_task(db))
     scheduler.tasks.append(eol.scheduled_task(db))
+    scheduler.tasks.append(appupdates.scheduled_task(db))
     scheduler.tasks.append(vmbackup.scheduled_task(db))
     scheduler.tasks.append(vmpolicy.scheduled_task(db))
     scheduler.tasks.append(pvemon.scheduled_task(db))
@@ -226,6 +227,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_discovery.router)
     app.include_router(web_discovery.api)
     app.include_router(macos.router)
+    app.include_router(web_apps.router)
+    app.include_router(web_inventory_list.router)
+    app.include_router(web_inventory_list.api)
+    app.include_router(web_apps.api)
     app.include_router(web_about.router)
     app.include_router(web_about.api)
     app.include_router(web_reports.router)

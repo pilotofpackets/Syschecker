@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Veraltete Programme{% endblock %}
+{% block content %}
+<h1>Veraltete Programme</h1>
+<p class="muted">Programme auf Windows- und macOS-Rechnern, für die es eine neuere Version gibt – Windows laut <strong>winget</strong> (Herstellerkatalog, alle 6 Stunden),
+  macOS im Vergleich mit dem öffentlichen <strong>Homebrew-Katalog</strong> (täglich). Apple-eigene Programme und Windows-Updates stehen unter Updates.
+  {% if cfg.scope == 'risky' %}Als <strong>Sicherheitslücke</strong> zählen die riskanten Programme (<span class="badge crit">riskant</span>, Liste unten).{% else %}Jedes veraltete Programm zählt als <strong>Sicherheitslücke</strong>.{% endif %}</p>
+
+{% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – Einstellungen unten.</div>{% endif %}
+<div class="panel">
+  <table><tr><th>Programm</th><th>neueste Version</th><th>Rechner</th><th></th></tr>
+    {% for g in groups %}<tr>
+      <td><strong>{{ g.name }}</strong> {% if g.risky %}<span class="badge crit">riskant</span>{% endif %}</td>
+      <td class="mono">{{ g.available }}</td>
+      <td style="font-size:13px">{% for h in g.hosts %}<a href="/hosts/{{ h.id }}?tab=updates">{{ h.hostname }}</a> <span class="muted mono" style="font-size:11px">{{ h.installed }}</span>{{ ', ' if not loop.last }}{% endfor %}</td>
+      <td style="white-space:nowrap">{% if can('operator') %}
+        {% if g.hosts|selectattr('os_id', 'equalto', 'windows')|selectattr('app_id')|list %}<form class="inline" method="post" action="/apps/outdated/update" data-confirm="{{ g.name }} auf allen betroffenen Windows-Rechnern per winget aktualisieren?"><input type="hidden" name="name" value="{{ g.name }}"><button class="small" type="submit">Windows aktualisieren</button></form>{% endif %}
+        {% if g.hosts|selectattr('os_id', 'equalto', 'macos')|list %}<form class="inline" method="post" action="/apps/outdated/remind" data-confirm="Die Benutzer der betroffenen Macs per Mitteilung erinnern?"><input type="hidden" name="name" value="{{ g.name }}"><button class="small secondary" type="submit">Mac-Benutzer erinnern</button></form>{% endif %}
+      {% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Keine veralteten Programme gemeldet.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="panel" id="settings">
+  <h2 style="margin-top:0">Einstellungen</h2>
+  <p class="muted" style="font-size:12px">Homebrew-Katalog: {% if st.cask_sync %}{{ st.cask_count }} Programme, Stand {{ st.cask_sync|dt }}{% else %}noch nicht geladen{% endif %}{% if st.cask_error %} – <span class="badge crit">Fehler</span> {{ st.cask_error }}{% endif %}
+    {% if not st.macs %}(wird erst geladen, sobald es Macs gibt){% endif %}</p>
+  {% if can('admin') %}
+  <form method="post" action="/settings/appupdates">
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> veraltete Programme erfassen</label></p>
+    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="cask_sync" value="1" {{ 'checked' if cfg.cask_sync }}> Homebrew-Katalog täglich laden (formulae.brew.sh, für Macs)</label></p>
+    <div class="fields">
+      <label class="field">Als Sicherheitslücke zählen<select name="scope">{% for k, v in SCOPES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.scope == k }}>{{ v }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="field" style="margin-top:8px">Riskante Programme (ein Muster je Zeile: ganzes Wort bzw. Wortfolge im Namen)<textarea name="risky_patterns" rows="10" style="font-family:monospace;font-size:12px">{{ cfg.risky_patterns }}</textarea></label>
+    <button type="submit" style="margin-top:8px">Speichern</button>
+  </form>
+  <form method="post" action="/apps/catalog/sync" style="margin-top:8px"><button class="secondary" type="submit">Homebrew-Katalog jetzt laden</button></form>
+  {% endif %}
+  <p class="muted" style="font-size:12px">Windows: winget läuft unter SYSTEM und sieht für alle Benutzer installierte Programme; nur für einen Benutzer installierte (z. B. Zoom im Benutzerprofil) fehlen. macOS: Vergleich über den Programmnamen; Programme, die Homebrew nicht kennt, fehlen.</p>
+</div>
+{% endblock %}

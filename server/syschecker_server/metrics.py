@@ -52,7 +52,7 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
     hosts = db.query("SELECT id, hostname, os_id, os_pretty, kernel, profile, role, agent_version, facts_json, "
                      "last_report, last_seen, "
                      "reboot_required, update_count, security_count, vuln_count, exposed_ports, baseline_score, "
-                     "health_crit, health_warn, maintenance_until, fw_type, fw_active, ping_ms, ping_ok_at, "
+                     "health_crit, health_warn, outdated_apps, maintenance_until, fw_type, fw_active, ping_ms, ping_ok_at, "
                      "ping_checked_at, primary_ip FROM hosts")
     lin, win, mac = signing.agent_release(settings), signing.windows_release(settings), signing.macos_release(settings)
     groups: dict[tuple, int] = {}
@@ -65,7 +65,7 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
         key = (role, os_family(h), h["status"])
         groups[key] = groups.get(key, 0) + 1
         a = agg.setdefault(role, {"security": 0, "updates": 0, "reboot": 0, "vulns": 0, "exposed": 0,
-                                  "maintenance": 0, "firewall_off": 0})
+                                  "maintenance": 0, "firewall_off": 0, "outdated_apps": 0})
         a["security"] += 1 if h["security_count"] else 0
         a["updates"] += 1 if h["update_count"] else 0
         a["reboot"] += 1 if h["reboot_required"] else 0
@@ -73,6 +73,7 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
         a["exposed"] += 1 if h["exposed_ports"] else 0
         a["maintenance"] += 1 if (h["maintenance_until"] or 0) > at else 0
         a["firewall_off"] += 1 if h["fw_type"] is not None and not h["fw_active"] else 0
+        a["outdated_apps"] += 1 if h["outdated_apps"] else 0
         if h["baseline_score"] is not None:
             scores.setdefault(role, []).append(h["baseline_score"])
         rel = {"windows": win, "macos": mac}.get(h.get("os_id") or "", lin)
@@ -91,7 +92,8 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
               "vulns": ("syschecker_hosts_vulnerable", "Hosts mit bekannten Sicherheitslücken"),
               "exposed": ("syschecker_hosts_exposed_ports", "Hosts mit von außen erreichbaren Ports"),
               "maintenance": ("syschecker_hosts_maintenance", "Hosts im Wartungsmodus"),
-              "firewall_off": ("syschecker_hosts_firewall_inactive", "Hosts mit inaktiver Firewall")}
+              "firewall_off": ("syschecker_hosts_firewall_inactive", "Hosts mit inaktiver Firewall"),
+              "outdated_apps": ("syschecker_hosts_outdated_apps", "Hosts mit veralteten Programmen (winget/Homebrew)")}
     for k, (name, help_) in labels.items():
         for role in sorted(agg) or ["server"]:
             o.metric(name, help_, agg.get(role, {}).get(k, 0), {"role": role})

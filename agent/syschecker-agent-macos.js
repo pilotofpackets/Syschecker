@@ -448,7 +448,8 @@ function getReport() {
         reboot_required: reasons.length > 0, reboot_reasons: reasons,
         hardware: { cpu: { model: out('/usr/sbin/sysctl -n machdep.cpu.brand_string') || hw.chip, cores: cores },
                     memory_kb: memKb, virtualization: /VirtualMac/i.test(hw.model) ? 'apple' : '', vendor: 'Apple',
-                    uuid: hw.uuid, product: hw.model },
+                    uuid: hw.uuid, product: hw.model, serial: hw.serial },
+        console_user: (consoleUser() || {}).name || '',
         disks: parseDf(out('/bin/df -kP')), network: net.flat, net: net.net,
         services: [], failed_units: [],
         users: parseDsclUsers(out('/usr/bin/dscl . -readall /Users RecordName UniqueID UserShell'),
@@ -770,6 +771,12 @@ function runJobFile(file) {
             case 'autoupdate_set': res = jobAutoUpdate(!!(job.params || {}).enabled); break;
             case 'diagnose': res = jobDiagnose(job.params || {}); break;
             case 'mac_harden': res = jobHarden(job.params || {}); break;
+            case 'mac_notify': {
+                const p = job.params || {};
+                const shown = notifyUser(String(p.title || 'IT-Hinweis').slice(0, 80), String(p.message || '').slice(0, 400));
+                res = { ok: shown, output: shown ? 'Mitteilung angezeigt' : 'Niemand angemeldet – Mitteilung nicht angezeigt' };
+                break;
+            }
             default: res = { ok: false, output: 'Job-Typ ' + job.type + ' gibt es für macOS nicht' };
         }
     } catch (e) { res = { ok: false, output: e.message }; }

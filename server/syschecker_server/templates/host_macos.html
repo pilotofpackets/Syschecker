@@ -97,6 +97,15 @@
       {% else %}<tr><td colspan="3" class="muted">Keine Updates ausstehend.</td></tr>{% endfor %}</table>
   </div>
 
+  <div class="panel">
+    <div class="toolbar" style="margin:0"><h2 style="margin:0">Veraltete Programme <span class="muted" style="font-size:13px;font-weight:400">laut Homebrew-Katalog</span></h2>
+      {% if can('operator') and (apps or updates) %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Dem angemeldeten Benutzer eine Mitteilung mit den ausstehenden Updates schicken?"><input type="hidden" name="type" value="mac_notify"><input type="hidden" name="back" value="updates"><button class="secondary" type="submit">Benutzer erinnern</button></form>{% endif %}</div>
+    <p class="muted" style="font-size:12px">Ohne MDM aktualisiert der Benutzer selbst (im Programm oder im App Store). „Benutzer erinnern“ zeigt ihm eine Mitteilung mit den ausstehenden Updates.</p>
+    <table><tr><th>Programm</th><th>installiert</th><th>verfügbar</th><th></th></tr>
+      {% for a in apps %}<tr><td>{{ a.name }}</td><td class="mono">{{ a.installed }}</td><td class="mono">{{ a.available }}</td><td>{% if a.risky %}<span class="badge crit">riskant</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Keine veralteten Programme.</td></tr>{% endfor %}</table>
+  </div>
+
 {% elif tab == 'software' %}
   <div class="panel">
     <form method="get" class="form-row"><input type="hidden" name="tab" value="software"><input type="search" name="q" value="{{ q }}" placeholder="Programm suchen"><button class="secondary" type="submit">Suchen</button></form>

@@ -1,0 +1,194 @@
+"""Inventar: eine Aufstellung aller Rechner mit Hardware, Seriennummer, Betriebssystem, Support-Ende, Standort,
+Inventarnummer, Anschaffung und Garantie – als Seite, CSV (Excel), JSON und über die API.
+
+Gemeldet von den Agents: Hersteller, Modell, Seriennummer, CPU, RAM, Datenträger, Betriebssystem, IP/MAC, angemeldeter
+Benutzer. Von Hand (oder per CSV-Import): Inventarnummer, Anschaffungsdatum, Garantie bis, Standort, Ansprechpartner.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+from datetime import date
+
+from . import eol
+from .api import host_status
+from .db import Database
+
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+COLUMNS = [  # (Schlüssel, Überschrift)
+    ("hostname", "Name"), ("role", "Rolle"), ("kind", "Art"), ("vendor", "Hersteller"), ("model", "Modell"),
+    ("serial", "Seriennummer"), ("cpu", "CPU"), ("cores", "Kerne"), ("ram_gb", "RAM (GB)"),
+    ("disk_gb", "Speicher (GB)"), ("disk_used_pct", "belegt (%)"), ("os", "Betriebssystem"),
+    ("os_version", "Version"), ("eol", "Support-Ende"), ("ip", "IP"), ("mac", "MAC"), ("domain", "Domäne"),
+    ("console_user", "Angemeldet"), ("location", "Standort"), ("contact", "Ansprechpartner"), ("team", "Team"),
+    ("inventory_no", "Inventarnummer"), ("purchase_date", "Anschaffung"), ("warranty_until", "Garantie bis"),
+    ("agent_version", "Agent"), ("status", "Status"), ("first_seen", "Erstmals gesehen"),
+    ("last_seen", "Zuletzt gesehen"), ("baseline_score", "Grundschutz"), ("vuln_count", "Lücken"),
+    ("outdated_apps", "Veraltete Programme"),
+]
+ROLE_LABEL = {"server": "Server", "client": "Client"}
+STATUS_LABEL = {"online": "online", "offline": "offline", "away": "nicht verbunden", "new": "neu"}
+
+
+def _date(ts) -> str:
+    return date.fromtimestamp(ts).isoformat() if ts else ""
+
+
+def rows(db: Database, settings, role: str = "", os_family: str = "", q: str = "") -> list[dict]:
+    from .teams import team_map
+    tmap = team_map(db)
+    vms = {r["host_id"] for r in db.query("SELECT DISTINCT host_id FROM proxmox_vms WHERE host_id IS NOT NULL")}
+    macs = {}
+    for r in db.query("SELECT host_id, address, mac FROM ip_addresses WHERE mac IS NOT NULL AND mac != ''"):
+        macs.setdefault(r["host_id"], {})[r["address"]] = r["mac"]
+    today = date.today()
+    out = []
+    for h in db.query("SELECT * FROM hosts WHERE last_report IS NOT NULL ORDER BY hostname COLLATE NOCASE"):
+        try:
+            facts = json.loads(h.get("facts_json") or "{}")
+        except ValueError:
+            facts = {}
+        hw, mac, win = facts.get("hardware") or {}, facts.get("macos") or {}, facts.get("windows") or {}
+        fam = {"windows": "windows", "macos": "macos"}.get(h.get("os_id") or "", "linux")
+        if role and (h.get("role") or "server") != role or os_family and fam != os_family:
+            continue
+        disks = [d for d in facts.get("disks") or [] if isinstance(d, dict) and d.get("total")]
+        total = sum(int(d.get("total") or 0) for d in disks)
+        used = sum(int(d.get("used") or 0) for d in disks)
+        e = eol.eol_for(db, h.get("os_id") or "", h.get("os_version") or "", h.get("os_pretty") or "")
+        kind = "Proxmox-VM" if h["id"] in vms else "VM" if hw.get("virtualization") else \
+            "Mac" if fam == "macos" else "physisch"
+        warranty = h.get("warranty_until") or ""
+        row = {
+            "id": h["id"], "hostname": h["hostname"], "role": ROLE_LABEL.get(h.get("role") or "server", "Server"),
+            "os_family": fam, "kind": kind,
+            "vendor": "Apple" if fam == "macos" else (hw.get("vendor") or ""),
+            "model": (f"{mac.get('model_name') or 'Mac'} ({mac.get('model') or hw.get('product') or ''})"
+                      if fam == "macos" else hw.get("product") or ""),
+            "serial": hw.get("serial") or mac.get("serial") or "",
+            "cpu": (hw.get("cpu") or {}).get("model") or "", "cores": (hw.get("cpu") or {}).get("cores") or "",
+            "ram_gb": round((hw.get("memory_kb") or 0) / 1048576, 1) or "",
+            "disk_gb": round(total / 1e9) if total else "", "disk_used_pct": round(100 * used / total) if total else "",
+            "os": h.get("os_pretty") or "", "os_version": h.get("os_version") or "",
+            "eol": e[0] if e else "", "eol_days": eol.days_left(e[0], today) if e else None,
+            "ip": h.get("primary_ip") or "", "mac": (macs.get(h["id"]) or {}).get(h.get("primary_ip") or "", "")
+            or next(iter((macs.get(h["id"]) or {}).values()), ""),
+            "domain": win.get("domain") if win.get("part_of_domain") else "",
+            "console_user": facts.get("console_user") or "",
+            "location": h.get("location") or "", "contact": h.get("contact") or "",
+            "team": (tmap.get(h["id"]) or {}).get("name") or "",
+            "inventory_no": h.get("inventory_no") or "", "purchase_date": h.get("purchase_date") or "",
+            "warranty_until": warranty,
+            "warranty_days": (date.fromisoformat(warranty) - today).days if DATE_RE.match(warranty) else None,
+            "agent_version": h.get("agent_version") or "",
+            "status": STATUS_LABEL.get(host_status(h, settings.offline_after), ""),
+            "first_seen": _date(h.get("first_seen")), "last_seen": _date(h.get("last_seen")),
+            "baseline_score": h.get("baseline_score") if h.get("baseline_score") is not None else "",
+            "vuln_count": h.get("vuln_count") or 0, "outdated_apps": h.get("outdated_apps") or 0,
+        }
+        if q and q.lower() not in " ".join(str(row[k]) for k, _ in COLUMNS).lower():
+            continue
+        out.append(row)
+    return sorted(out, key=lambda r: (r["role"] != "Server", r["hostname"].lower()))
+
+
+def summary(items: list[dict]) -> dict:
+    def count(key):
+        c: dict = {}
+        for r in items:
+            c[r[key] or "–"] = c.get(r[key] or "–", 0) + 1
+        return sorted(c.items(), key=lambda x: (-x[1], x[0]))
+    return {
+        "total": len(items), "by_role": count("role"), "by_kind": count("kind"), "by_os": count("os"),
+        "by_model": count("model")[:10],
+        "warranty_soon": [r for r in items if r["warranty_days"] is not None and r["warranty_days"] <= 90],
+        "eol_soon": [r for r in items if r["eol_days"] is not None and r["eol_days"] <= 180],
+        "no_inventory_no": sum(1 for r in items if not r["inventory_no"]),
+        "no_serial": sum(1 for r in items if not r["serial"] and r["kind"] in ("physisch", "Mac")),
+    }
+
+
+def to_csv(items: list[dict]) -> bytes:
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow([label for _, label in COLUMNS])
+    for r in items:
+        w.writerow([r[k] for k, _ in COLUMNS])
+    return ("﻿" + buf.getvalue()).encode("utf-8")           # BOM: Excel erkennt UTF-8
+
+
+def set_asset(db: Database, host_id: str, data: dict, user: str) -> dict:
+    """Von Hand gepflegte Felder: inventory_no, purchase_date, warranty_until (JJJJ-MM-TT), location, contact."""
+    h = db.one("SELECT id, hostname, inventory_no, purchase_date, warranty_until, location, contact FROM hosts "
+               "WHERE id = ?", (host_id,))
+    if not h:
+        raise ValueError("Host nicht gefunden")
+    new = {k: h[k] or "" for k in ("inventory_no", "purchase_date", "warranty_until", "location", "contact")}
+    for k in new:
+        if k in data:
+            v = str(data[k] or "").strip()[:200]
+            if k in ("purchase_date", "warranty_until") and v:
+                v = _parse_date(v)
+            new[k] = v
+    db.execute("UPDATE hosts SET inventory_no = ?, purchase_date = ?, warranty_until = ?, location = ?, contact = ? "
+               "WHERE id = ?", (*new.values(), host_id))
+    db.audit(user, "host.asset", f"{h['hostname']}: " + ", ".join(f"{k}={v}" for k, v in new.items() if v)[:200])
+    return new
+
+
+def _parse_date(v: str) -> str:
+    m = re.match(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$", v)                 # 31.12.2027
+    if m:
+        v = f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+    if not DATE_RE.match(v):
+        raise ValueError(f"Datum {v!r}: JJJJ-MM-TT oder TT.MM.JJJJ")
+    try:
+        date.fromisoformat(v)
+    except ValueError:
+        raise ValueError(f"Datum {v!r} gibt es nicht") from None
+    return v
+
+
+IMPORT_FIELDS = {"name": "hostname", "hostname": "hostname", "seriennummer": "serial", "serial": "serial",
+                 "inventarnummer": "inventory_no", "inventory_no": "inventory_no", "anschaffung": "purchase_date",
+                 "purchase_date": "purchase_date", "garantie bis": "warranty_until", "warranty_until": "warranty_until",
+                 "standort": "location", "location": "location", "ansprechpartner": "contact", "contact": "contact"}
+
+
+def import_csv(db: Database, text: str, user: str) -> dict:
+    """CSV (Semikolon oder Komma) mit Kopfzeile, z. B. „Name;Inventarnummer;Anschaffung;Garantie bis;Standort“.
+    Zugeordnet wird über den Namen oder die Seriennummer. Leere Zellen ändern nichts."""
+    text = text.lstrip("﻿")
+    first = text.splitlines()[0] if text.strip() else ""
+    reader = csv.reader(io.StringIO(text), delimiter=";" if first.count(";") >= first.count(",") else ",")
+    head = [IMPORT_FIELDS.get(c.strip().lower(), "") for c in next(reader, [])]
+    if "hostname" not in head and "serial" not in head:
+        raise ValueError("Kopfzeile braucht eine Spalte „Name“ oder „Seriennummer“")
+    by_name = {h["hostname"].lower(): h["id"] for h in db.query("SELECT id, hostname FROM hosts")}
+    by_serial = {}
+    for h in db.query("SELECT id, facts_json FROM hosts"):
+        try:
+            f = json.loads(h["facts_json"] or "{}")
+        except ValueError:
+            continue
+        s = ((f.get("hardware") or {}).get("serial") or (f.get("macos") or {}).get("serial") or "").strip().lower()
+        if s:
+            by_serial[s] = h["id"]
+    done, missing, errors = 0, [], []
+    for n, row in enumerate(reader, start=2):
+        rec = {head[i]: v.strip() for i, v in enumerate(row) if i < len(head) and head[i] and v.strip()}
+        if not rec:
+            continue
+        hid = by_name.get(rec.get("hostname", "").lower()) or by_serial.get(rec.get("serial", "").lower())
+        if not hid:
+            missing.append(rec.get("hostname") or rec.get("serial") or f"Zeile {n}")
+            continue
+        try:
+            set_asset(db, hid, {k: v for k, v in rec.items() if k not in ("hostname", "serial")}, user)
+            done += 1
+        except ValueError as e:
+            errors.append(f"Zeile {n}: {e}")
+    return {"updated": done, "not_found": missing[:50], "errors": errors[:50]}
