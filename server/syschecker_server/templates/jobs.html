@@ -19,12 +19,5 @@
     {% else %}<tr><td colspan="8" class="muted">Noch keine Jobs.</td></tr>{% endfor %}
   </table>
 </div>
-{% if jobs|selectattr('status', 'in', ['pending', 'running'])|list %}
-<script>
-// offene Jobs: alle 15 s neu laden – aber nicht, während die Massenaktion offen ist oder getippt wird
-setInterval(function () {
-  if (document.querySelector('details.fold[open]') || document.activeElement.matches('input, select, textarea')) return;
-  location.reload();
-}, 15000);
-</script>{% endif %}
+
 {% endblock %}

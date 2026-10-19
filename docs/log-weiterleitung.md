@@ -6,7 +6,7 @@ Menü **Verwaltung → Log-Weiterleitung (Syslog, SIEM)** (Admin). Weitergeleite
 - **alle Ereignisse** – Sicherheitsupdates, offline/online, Zustand, Dateiänderungen, Grundschutz, VM-Backups … Auch solche, die für E-Mail/Slack abgeschaltet sind oder aus dem Wartungsmodus stammen.
 - **die Sicherheitsprotokolle der Hosts** – ausgewählte Einträge von den Rechnern selbst (siehe unten), Typ `hostlog`.
 
-Einträge kommen zuerst in eine **dauerhafte Warteschlange** in der Datenbank. Ein Hintergrund-Thread schickt sie alle 5 Sekunden gebündelt an jedes eingeschaltete Ziel und merkt sich je Ziel, bis wohin es angekommen ist. Ist ein Ziel nicht erreichbar, wird nachgeholt (bis zu 7 Tage bzw. 100 000 Einträge). Ein neu eingeschaltetes Ziel beginnt ab dem Einschalten. Status, letzter Fehler und wartende Einträge stehen auf der Seite. Jedes Ziel hat einen Knopf **„Speichern & Test senden“**.
+Einträge kommen zuerst in eine **dauerhafte Warteschlange** in der Datenbank. Ein Hintergrund-Thread schickt sie alle 5 Sekunden gebündelt an jedes eingeschaltete Ziel und merkt sich je Ziel, bis wohin es angekommen ist. Ist ein Ziel nicht erreichbar, wird nachgeholt (bis zu 7 Tage bzw. 100 000 Einträge). Ein neu eingeschaltetes Ziel beginnt ab dem Einschalten. Die Seite zeigt je Ziel eine Karte mit Status (läuft, Fehler, aus); ein Klick öffnet die Einrichtung des Ziels mit letztem Fehler, wartenden Einträgen und dem Knopf **„Speichern & Test senden“**. Der Aufbau eines Eintrags (JSON) steht beim Ziel *SIEM / HTTP*.
 
 ## Ziele
 

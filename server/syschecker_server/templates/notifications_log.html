@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Versandprotokoll{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Versandprotokoll</h1>
+  <a class="btn secondary" href="/settings/notifications">Benachrichtigungen einrichten</a>
+</div>
+<p class="muted">Die letzten 300 Meldungen: was wann verschickt wurde, über welche Wege und – falls es nicht geklappt hat – warum. Fehlgeschlagene Zustellungen werden bis zu fünfmal wiederholt, erfolgreiche Wege nicht doppelt.</p>
+<div class="panel">
+  <div style="margin-bottom:10px">{% for k, v in [('', 'alle'), ('sent', 'gesendet'), ('failed', 'fehlgeschlagen'), ('pending', 'wartend'), ('skipped', 'übersprungen')] %}<a class="btn small {{ '' if status == k else 'secondary' }}" href="/notifications{{ '?status=' ~ k if k }}">{{ v }}</a> {% endfor %}</div>
+  <table>
+    <tr><th>Zeit</th><th>Ereignis</th><th>Host</th><th>Status</th><th>Zugestellt über</th><th>Fehler</th></tr>
+    {% for n in log %}
+    <tr><td class="nowrap">{{ n.ts|dt }}</td>
+      <td>{% if n.severity %}<span class="badge {{ 'crit' if n.severity == 'critical' else 'warn' if n.severity == 'warning' else 'ok' if n.severity == 'ok' else '' }}">{{ SEVERITY_LABEL.get(n.severity, n.severity) }}</span> {% endif %}{{ n.title }}</td>
+      <td>{% if n.host_id %}<a href="/hosts/{{ n.host_id }}">{{ n.hostname or n.host_id }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td><span class="badge {{ 'ok' if n.status == 'sent' else 'crit' if n.status == 'failed' else 'warn' if n.status == 'pending' else '' }}">{{ {'sent': 'gesendet', 'failed': 'fehlgeschlagen', 'pending': 'wartend', 'skipped': 'übersprungen'}.get(n.status, n.status) }}</span>{% if n.attempts and n.attempts > 1 %} <span class="muted" style="font-size:12px">{{ n.attempts }} Versuche</span>{% endif %}</td>
+      <td style="font-size:12px">{{ (n.done_channels or '').replace(',', ', ') or '–' }}</td>
+      <td class="muted" style="font-size:12px">{{ n.last_error or '' }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Noch keine Benachrichtigungen{% if status %} mit diesem Status{% endif %}.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

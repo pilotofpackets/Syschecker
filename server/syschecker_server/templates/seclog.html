@@ -4,7 +4,7 @@
 <h1>Sicherheitsprotokolle der Hosts{% if host %} – {{ host.hostname }}{% endif %}</h1>
 <p class="muted">Ausgewählte, sicherheitsrelevante Einträge aus den Protokollen der Rechner: fehlgeschlagene Anmeldungen und Sperren, Anmeldungen aus der Ferne (SSH, RDP),
   Konten angelegt/gelöscht, Admin-Rechte vergeben, Protokoll gelöscht, Dienst installiert, Schadsoftware, Virenschutz aus. Die Agents liefern sie mit jedem Bericht (alle 5 Minuten);
-  {% if cfg.forward %}alles geht zusätzlich über die <a href="/settings/forward">Log-Weiterleitung</a> an Syslog/Splunk/SIEM (Typ <code>hostlog</code>).{% else %}die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %}
+  {% if cfg.forward %}alles geht zusätzlich über die <a href="/settings/log-forwarding">Log-Weiterleitung</a> an Syslog/Splunk/SIEM (Typ <code>hostlog</code>).{% else %}die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %}
   Kein Ersatz für einen vollständigen Log-Forwarder.</p>
 {% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – siehe „Einstellungen“ unten.</div>{% endif %}
 

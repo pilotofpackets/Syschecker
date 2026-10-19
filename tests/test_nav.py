@@ -33,11 +33,10 @@ def test_viewer_sees_no_admin_menu(app):
 
 def test_folded_sections_open_by_anchor(web):
     """Einstellungen und Massenaktionen sind eingeklappt; Weiterleitungen springen per Anker hinein."""
-    page = web.get("/clients").text
-    assert '<details class="fold" id="settings">' in page
-    assert '<details class="fold" id="bulk">' in web.get("/jobs").text
-    assert "openFold" in page
+    page = web.get("/jobs").text
+    assert '<details class="fold" id="bulk">' in page and "openFold" in page
     assert '<details class="fold" id="settings">' in web.get("/apps/outdated").text
     r = web.post("/clients/settings", data={"networks": "", "orphan_days": "30", "job_days": "14", "reboot_warn": "5"},
                  follow_redirects=False)
-    assert r.headers["location"].endswith("#settings")
+    assert r.headers["location"].startswith("/settings/clients")          # eigene Seite unter Verwaltung
+    assert 'href="/settings/clients"' in web.get("/dashboard").text.split("<nav>", 1)[1].split("</nav>", 1)[0]

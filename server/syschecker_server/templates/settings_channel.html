@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ label }} – Benachrichtigungen{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0"><span class="action-icon ch-{{ ch }} title-icon">{{ info[0] }}</span>{{ label }}
+    <span class="badge {{ 'ok' if status == 'aktiv' else '' }}" style="vertical-align:middle">{{ status }}</span></h1>
+  <a class="btn secondary" href="/settings/notifications">← alle Dienste</a>
+</div>
+<div class="panel">
+  <form method="post" action="/settings/notifications/{{ ch }}" class="form-sheet" id="chform">
+    <div class="form-sec">Einrichten</div>
+    <div class="form-grid">
+      <div class="lbl">Anleitung</div>
+      <div class="ctl"><div class="note" style="margin:0">{{ info[2]|safe }}</div></div>
+      {% if ch == 'email' %}
+      <label class="lbl" for="f_host">SMTP-Server</label>
+      <div class="ctl"><input id="f_host" name="smtp_host" value="{{ conf.host }}" placeholder="smtp.example.com"></div>
+      <label class="lbl" for="f_sec">Verschlüsselung</label>
+      <div class="ctl"><select id="f_sec" name="smtp_security" onchange="var p=document.getElementById('f_port');p.value={starttls:587,ssl:465,none:25}[this.value]">{% for v, l in [('starttls', 'STARTTLS (Port 587)'), ('ssl', 'SSL/TLS (Port 465)'), ('none', 'keine (Port 25, nur im eigenen Netz)')] %}<option value="{{ v }}" {{ 'selected' if conf.security == v }}>{{ l }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="f_port">Port</label>
+      <div class="ctl"><input id="f_port" name="smtp_port" type="number" min="1" max="65535" value="{{ conf.port }}" style="max-width:140px"></div>
+      <label class="lbl" for="f_user">Benutzer</label>
+      <div class="ctl"><input id="f_user" name="smtp_username" value="{{ conf.username }}" autocomplete="off" placeholder="optional"></div>
+      <label class="lbl" for="f_pw">Passwort {% if conf.password %}<span class="badge ok">gesetzt</span>{% endif %}</label>
+      <div class="ctl"><input id="f_pw" name="smtp_password" type="password" placeholder="{{ 'leer = unverändert' if conf.password else 'optional' }}" autocomplete="new-password">
+        {% if conf.password %}<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" name="smtp_password_clear" value="1"> gespeichertes Passwort löschen</label>{% endif %}</div>
+      <label class="lbl" for="f_sender">Absender</label>
+      <div class="ctl"><input id="f_sender" name="smtp_sender" value="{{ conf.sender }}" placeholder="syschecker@example.com"></div>
+      <div class="lbl">Empfänger</div>
+      <div class="ctl">
+        <div class="rep-rows" id="f_rcpts">{% for r in conf.recipients or [''] %}
+          <div class="rep-row"><input type="email" name="recipients" value="{{ r }}" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
+        </div>
+        <button type="button" class="secondary small add-btn" data-add="tpl_rcpt" data-into="f_rcpts">+ Empfänger hinzufügen</button>
+        <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:8px"><input type="checkbox" name="to_admins" value="1" {{ 'checked' if conf.to_admins }}> zusätzlich an alle Admins mit hinterlegter E-Mail-Adresse</label>
+        <div class="help">Meldungen zu Hosts mit Team gehen außerdem an das Team (siehe Übersicht).</div></div>
+      {% elif ch == 'slack' %}
+      <label class="lbl" for="f_hook">Incoming-Webhook-URL {% if conf.webhook_url %}<span class="badge ok">gesetzt</span>{% endif %}</label>
+      <div class="ctl"><input id="f_hook" name="slack_webhook" placeholder="{{ 'leer = unverändert' if conf.webhook_url else 'https://hooks.slack.com/services/…' }}" autocomplete="off">
+        <div class="help">Die Adresse wird nach dem Speichern nicht mehr angezeigt.</div></div>
+      {% else %}
+      {% for key, flabel, secret, required, example in fields %}
+      <label class="lbl" for="f_{{ key }}">{{ flabel }}{% if required %} <span class="req">*</span>{% endif %}{% if secret and conf.get(key) %} <span class="badge ok">gesetzt</span>{% endif %}</label>
+      <div class="ctl"><input id="f_{{ key }}" name="{{ key }}" {% if secret %}type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if conf.get(key) else example }}"{% else %}value="{{ conf.get(key) or '' }}" placeholder="{{ example }}"{% endif %}>
+        {% if secret and conf.get(key) and not required %}<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" name="{{ key }}_clear" value="1"> löschen</label>{% endif %}</div>
+      {% endfor %}
+      {% endif %}
+    </div>
+
+    <div class="form-sec">Was wird gemeldet?</div>
+    <div class="form-grid">
+      <div class="lbl">Ereignisse</div>
+      <div class="ctl">
+        <details class="fold" style="margin:0"><summary>{{ chosen.values()|select|list|length }} von {{ events|length }} Ereignissen ausgewählt – ändern</summary>
+        <div class="fold-body"><div class="chips">{% for key, (elabel, default) in events.items() %}<label class="chip"><input type="checkbox" name="ev_{{ key }}" value="1" {{ 'checked' if chosen.get(key) }}><span>{{ elabel }}</span></label>{% endfor %}</div>
+        <div style="margin-top:8px;display:flex;gap:6px">
+          <button type="button" class="small secondary" onclick="document.querySelectorAll('#chform input[name^=ev_]').forEach(function(c){c.checked=true})">alle</button>
+          <button type="button" class="small secondary" onclick="document.querySelectorAll('#chform input[name^=ev_]').forEach(function(c){c.checked=false})">keine</button></div></div></details></div>
+    </div>
+
+    <div class="form-sec">Einschalten</div>
+    <div class="form-grid">
+      <div class="lbl">Status</div>
+      <div class="ctl"><label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if conf.enabled }}> {{ label }} verwenden</label>
+        <div class="help">Erst einschalten, wenn alles eingetragen ist – dann kann eine Testnachricht zeigen, ob es ankommt.</div></div>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit">Speichern</button>
+      <button type="submit" class="secondary" formaction="/settings/notifications/{{ ch }}/test" {{ 'disabled title="erst einrichten und speichern"' if status == 'nicht eingerichtet' }}>Testnachricht senden</button>
+      <a class="btn secondary" href="/settings/notifications">Abbrechen</a>
+    </div>
+  </form>
+  <template id="tpl_rcpt"><div class="rep-row"><input type="email" name="recipients" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
+</div>
+{% endblock %}

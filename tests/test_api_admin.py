@@ -242,7 +242,7 @@ def test_notify_settings_masked_and_partial(app, api, web):
     assert api.put("/api/v1/settings/notify", json={"slack": {"webhook_url": "http://x"}}).status_code == 400
     assert api.put("/api/v1/settings/notify", json={"email": "x"}).status_code == 400
     # Web-Formular funktioniert weiter wie bisher
-    r = web.post("/settings", data={"email_enabled": "1", "smtp_port": "25", "slack_webhook": "http://x"},
+    r = web.post("/settings/notifications", data={"email_enabled": "1", "smtp_port": "25", "slack_webhook": "http://x"},
                  follow_redirects=False)
     assert "Slack-Webhook" in r.headers["location"]
 

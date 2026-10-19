@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Clients – Einstellungen{% endblock %}
+{% block content %}
+<h1>Einstellungen für Clients</h1>
+<p class="muted">Gilt für Arbeitsplätze und Laptops (Rolle „Client“). Die Liste der Clients steht unter <a href="/clients">Maschinen → Clients</a>.</p>
+<div class="panel">
+  <form method="post" action="/settings/clients" class="form-sheet">
+    <div class="form-sec">Was ist ein Client?</div>
+    <div class="form-grid">
+      <label class="lbl" for="c_nets">Client-Netze</label>
+      <div class="ctl"><textarea id="c_nets" name="networks" rows="4" class="mono" placeholder="10.20.0.0/16&#10;192.168.50.0/24">{{ cfg.networks }}</textarea>
+        <div class="help">Je Zeile ein Netz. Maschinen mit einer Adresse darin gelten als Client – zusätzlich zu Windows 10/11 und macOS, die immer Clients sind. Die Rolle einzelner Maschinen lässt sich auf ihrer Seite ändern.</div></div>
+    </div>
+    <div class="form-sec">Fristen</div>
+    <div class="form-grid">
+      <label class="lbl" for="c_orphan">Verwaist nach</label>
+      <div class="ctl"><select id="c_orphan" name="orphan_days">{% for d in [7, 14, 30, 45, 60, 90, 180, 365] %}<option value="{{ d }}" {{ 'selected' if cfg.orphan_days == d }}>{{ d }} Tagen ohne Lebenszeichen</option>{% endfor %}{% if cfg.orphan_days not in [7, 14, 30, 45, 60, 90, 180, 365] %}<option value="{{ cfg.orphan_days }}" selected>{{ cfg.orphan_days }} Tagen ohne Lebenszeichen</option>{% endif %}</select>
+        <div class="help">Erst dann gibt es eine Meldung – „nicht verbunden“ ist bei Clients normal.</div></div>
+      <label class="lbl" for="c_jobs">Jobs verfallen nach</label>
+      <div class="ctl"><select id="c_jobs" name="job_days">{% for d in [1, 3, 7, 14, 30, 60, 90] %}<option value="{{ d }}" {{ 'selected' if cfg.job_days == d }}>{{ d }} Tag{{ 'en' if d != 1 }}</option>{% endfor %}{% if cfg.job_days not in [1, 3, 7, 14, 30, 60, 90] %}<option value="{{ cfg.job_days }}" selected>{{ cfg.job_days }} Tagen</option>{% endif %}</select>
+        <div class="help">Holt ein Client einen Job so lange nicht ab, wird er verworfen.</div></div>
+      <label class="lbl" for="c_warn">Neustart-Vorwarnung</label>
+      <div class="ctl"><select id="c_warn" name="reboot_warn">{% for d in [0, 5, 10, 15, 30, 60, 120] %}<option value="{{ d }}" {{ 'selected' if cfg.reboot_warn == d }}>{{ 'keine' if d == 0 else d ~ ' Minuten' }}</option>{% endfor %}{% if cfg.reboot_warn not in [0, 5, 10, 15, 30, 60, 120] %}<option value="{{ cfg.reboot_warn }}" selected>{{ cfg.reboot_warn }} Minuten</option>{% endif %}</select>
+        <div class="help">So lange vorher bekommt der angemeldete Benutzer eine Mitteilung.</div></div>
+    </div>
+    <div class="form-sec">Automatik</div>
+    <div class="form-grid">
+      <div class="lbl">Agent-Updates</div>
+      <div class="ctl"><label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" name="auto_agent_update" value="1" {{ 'checked' if cfg.auto_agent_update }}> Agent auf Clients automatisch aktualisieren</label>
+        <div class="help">Signiert, sobald eine neue Version da ist.</div></div>
+      <div class="lbl">Freigabe</div>
+      <div class="ctl"><label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" name="ad_auto_approve" value="1" {{ 'checked' if cfg.ad_auto_approve }}> Registrierungen automatisch freigeben, wenn der Rechner im AD steht</label>
+        <div class="help">Nur aus einem Client-Netz; sonst wartet die Registrierung unter Maschinen → Server auf einen Admin.</div></div>
+    </div>
+    <div class="form-actions"><button type="submit">Speichern</button><a class="btn secondary" href="/clients">Zurück zu den Clients</a></div>
+  </form>
+</div>
+{% endblock %}

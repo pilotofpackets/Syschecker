@@ -41,10 +41,12 @@
                                        ("Paketkatalog", "/package-catalog", "viewer"), ("PXE & USB-Installation", "/provisioning", "operator")])], false),
     ("Verwaltung", "admin", [
         ("Zugang", [("Benutzer & Rollen", "/users", "admin"), ("Anmeldung (LDAP, SSO)", "/settings/auth", "admin")]),
-        ("Meldungen", [("Benachrichtigungen", "/settings", "admin"), ("Log-Weiterleitung (Syslog, SIEM)", "/settings/forward", "admin")]),
+        ("Meldungen", [("Benachrichtigungen", "/settings/notifications", "admin"), ("Versandprotokoll", "/notifications", "admin"),
+                       ("Log-Weiterleitung (Syslog, SIEM)", "/settings/log-forwarding", "admin")]),
+        ("Maschinen", [("Clients (Netze, Fristen)", "/settings/clients", "admin"), ("Grenzwerte", "/settings/health", "admin")]),
         ("Anbindungen", [("Proxmox-Umgebungen", "/settings/proxmox", "admin"), ("Windows (Domäne, Vorlagen)", "/settings/windows", "admin"),
                          ("Erkennung (AD, DHCP)", "/settings/discovery", "admin")]),
-        ("System", [("Grenzwerte", "/settings/health", "admin"), ("Server-Adresse & Umzug", "/settings/server", "admin"),
+        ("System", [("Server-Adresse & Umzug", "/settings/server", "admin"),
                     ("Backup", "/settings/backup", "admin")])], true),
   ] %}
   {% macro is_active(href) -%}
@@ -119,14 +121,13 @@ document.addEventListener("click", e => {
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), fallback);
   else fallback();
 });
-// Aktualisieren: Knopf und Auto-Aktualisierung. Standard: an (15 s) auf reinen Anzeige-Seiten (keine Eingabefelder),
-// sonst aus. Nie während einer Eingabe, bei offenem Menü oder auf Seiten mit eigener Live-Anzeige; Wahl je Seite gemerkt.
+// Aktualisieren: Knopf und Auto-Aktualisierung. Standard für alle: alle 15 s. Pausiert während einer Eingabe, bei
+// offenem Menü, Dialog oder aufgeklapptem Formular; aus auf Seiten mit eigener Live-Anzeige. Eigene Wahl je Seite gemerkt.
 (function () {
   const sel = document.getElementById("refresh-auto");
   if (!sel) return;
   const key = "refresh:" + location.pathname, left = document.getElementById("refresh-left");
   const main = document.querySelector("main");
-  const editable = main.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]), textarea, select").length;
   const ownLive = document.querySelector('meta[http-equiv="refresh"], [data-live]');
   let dirty = false, until = 0;
   main.addEventListener("input", () => { dirty = true; });
@@ -141,14 +142,14 @@ document.addEventListener("click", e => {
         if (y !== null) { window.scrollTo(0, +y); sessionStorage.removeItem("scroll:" + location.pathname); } } catch (e) {}
   let stored = null;
   try { stored = localStorage.getItem(key); } catch (e) {}
-  sel.value = stored !== null ? stored : (ownLive || editable ? "0" : "15");
+  sel.value = stored !== null ? stored : (ownLive ? "0" : "15");
   if (ownLive) { sel.disabled = true; sel.title = "Diese Seite aktualisiert sich selbst"; }
   const arm = () => { until = +sel.value ? Date.now() + +sel.value * 1000 : 0; };
   sel.addEventListener("change", () => { try { localStorage.setItem(key, sel.value); } catch (e) {} dirty = false; arm(); });
   arm();
   setInterval(() => {
     if (!until || ownLive) { left.textContent = ""; return; }
-    const busy = dirty || document.querySelector("details[open]:not(.pagehelp)") ||
+    const busy = dirty || document.querySelector("details[open]:not(.pagehelp), .modal-backdrop.open") ||
       (document.activeElement && main.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const rest = Math.max(0, Math.round((until - Date.now()) / 1000));
     left.textContent = busy ? "pausiert" : rest + " s";
@@ -178,6 +179,15 @@ document.addEventListener("click", e => {
   try { d.open = localStorage.getItem(key) === "1"; } catch (e) {}
   d.addEventListener("toggle", () => { try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
 })();
+// Eigene Dialoge: Knopf data-modal="<id>" öffnet, [data-close], Klick daneben oder Esc schließt.
+function openModal(id) { const m = document.getElementById(id); if (m) { m.classList.add("open"); const f = m.querySelector("input:checked, button, input"); if (f) f.focus(); } }
+function closeModals() { document.querySelectorAll(".modal-backdrop.open").forEach(m => m.classList.remove("open")); }
+document.addEventListener("click", e => {
+  const opener = e.target.closest("[data-modal]");
+  if (opener) { e.preventDefault(); openModal(opener.dataset.modal); return; }
+  if (e.target.closest("[data-close]") || e.target.classList.contains("modal-backdrop")) closeModals();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModals(); });
 // Wiederholbare Zeilen (z. B. weitere E-Mail-Adressen): Knopf data-add="<template-id>" hängt eine Zeile an,
 // data-remove entfernt die eigene Zeile.
 document.addEventListener("click", e => {

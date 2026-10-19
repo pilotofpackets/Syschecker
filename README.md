@@ -228,7 +228,7 @@ Details: [docs/clients.md](docs/clients.md).
 
 ## Benachrichtigungen
 
-Unter **Benachrichtigungen** (nur Admins) richtest du die Kanäle ein und legst **je Kanal** fest, welche Ereignisse gemeldet werden. Jeder Kanal ist aus, bis er eingerichtet und eingeschaltet ist; „…-Test senden“ prüft ihn sofort.
+Unter *Verwaltung → Benachrichtigungen* (nur Admins) steht je Dienst eine Karte; ein Klick öffnet seine Seite: einrichten (mit Anleitung), Ereignisse wählen, **Testnachricht senden**, einschalten. Jeder Dienst ist aus, bis er eingerichtet und eingeschaltet ist. *Ereignisse je Dienst* zeigt alle Dienste in einer Tabelle; was wann verschickt wurde, steht im **Versandprotokoll** (*Verwaltung → Versandprotokoll*).
 
 | Kanal | Einrichten | Was ankommt |
 |---|---|---|

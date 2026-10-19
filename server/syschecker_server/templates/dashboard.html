@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Hosts{% endblock %}
 {% block content %}
 <h1>Server</h1>
@@ -21,6 +21,8 @@
   {% if pending|selectattr('existing_host_id')|list %}<p class="muted">„Bekannter Host“: gleiche Machine-ID wie ein vorhandener Host – normal nach einer Neuinstallation oder erneutem install.sh. Ist das nicht geplant, ablehnen: das kann ein Versuch sein, die Identität des Hosts zu übernehmen.</p>{% endif %}
 </div>
 {% endif %}
+<div class="side-layout">
+  <div>
 <div class="grid">
   <div class="tile"><div class="num">{{ stats.total }}</div><div class="label">Hosts gesamt</div></div>
   <div class="tile ok"><div class="num">{{ stats.online }}</div><div class="label">online</div></div>
@@ -29,7 +31,7 @@
   <div class="tile {{ 'crit' if stats.security }}"><div class="num">{{ stats.security }}</div><div class="label">mit Sicherheitsupdates</div></div>
   <div class="tile {{ 'warn' if stats.reboot }}"><div class="num">{{ stats.reboot }}</div><div class="label">Neustart nötig</div></div>
   <a class="tile {{ 'crit' if stats.vulns }}" href="/vulns" style="text-decoration:none;color:inherit"><div class="num">{{ stats.vulns }}</div><div class="label">mit bekannten Lücken</div></a>
-  <a class="tile {{ 'crit' if stats.health_crit else 'warn' if stats.health_warn }}" href="/health" style="color:inherit"><div class="num">{{ stats.health_hosts }}</div><div class="label">mit Zustandsproblemen{% if stats.health_crit %} ({{ stats.health_crit }} kritisch){% endif %}</div></a>
+  <a class="tile {{ 'crit' if stats.health_crit else 'warn' if stats.health_warn }}" href="/health" style="color:inherit"><div class="num">{{ stats.health_hosts }}</div><div class="label" title="Platte voll, Dienst ausgefallen, Zertifikat läuft ab, Last …">mit Warnungen{% if stats.health_crit %} ({{ stats.health_crit }} kritisch){% endif %}</div></a>
   <a class="tile {{ 'crit' if stats.patch_overdue }}" href="/health?kind=patch" style="color:inherit"><div class="num">{{ stats.patch_overdue }}</div><div class="label">Sicherheitsupdates zu lange offen</div></a>
   <a class="tile {{ 'warn' if stats.eol_soon }}" href="/health?kind=eol" style="color:inherit"><div class="num">{{ stats.eol_soon }}</div><div class="label">Betriebssystem bald ohne Updates</div></a>
   {% if stats.vm_backup %}<a class="tile warn" href="/health?kind=vmbackup" style="color:inherit"><div class="num">{{ stats.vm_backup }}</div><div class="label">VMs ohne aktuelles Backup</div></a>{% endif %}
@@ -55,6 +57,19 @@
   <a class="tile {{ 'crit' if cs.vulns }}" href="/clients?filter=vulns" style="color:inherit"><div class="num">{{ cs.vulns }}</div><div class="label">mit bekannten Lücken</div></a>
 </div>
 {% endif %}
+  </div>
+  <aside class="action-card">
+    <div class="action-title">Server aufnehmen</div>
+    {{ m.action_link('linux', '🐧', 'Linux', 'Einzeiler für bestehende Server', '/provisioning#existing', 'operator') }}
+    {{ m.action_link('win', '⊞', 'Windows Server', 'Agent per PowerShell installieren', '/settings/windows#agent', 'admin') }}
+    {{ m.action_link('find', '＋', 'Neuer Server', 'per Bauplan: Proxmox-VM, USB oder PXE', '/plans/new', 'operator') }}
+    {{ m.action_link('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
+    <div class="action-title" style="margin-top:8px">Verwalten</div>
+    {{ m.action_link('find', '▶', 'Massenaktion', 'Updates, Neustart, Pakete auf mehreren Servern', '/jobs?role=server#bulk', 'operator') }}
+    {{ m.action_link('find', '🕑', 'Zeitpläne & Wartungsfenster', 'Updates automatisch nach Plan', '/schedules') }}
+    {{ m.action_link('find', '⚙', 'Grenzwerte', 'Platte, Last, Fristen für Meldungen', '/settings/health', 'admin') }}
+  </aside>
+</div>
 
 {% if not hosts %}
 <div class="panel">
@@ -67,19 +82,14 @@
   <div class="toolbar">
     <strong>Hosts</strong>
     <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-      <input type="search" placeholder="Filtern …" oninput="filterRows(this.value)" style="max-width:260px">
-      <span class="muted" style="font-size:12px">Export (gefiltert):</span>
-      <a class="btn small secondary" id="exp-csv" href="/export/hosts.csv?role=server">CSV</a>
-      <a class="btn small secondary" id="exp-json" href="/export/hosts.json?role=server">JSON</a>
-      <a class="btn small secondary" href="/export/summary.csv" title="Kennzahlen aller Hosts">Kennzahlen</a>
-      {% if can('operator') %}<a class="btn small" href="/jobs#bulk" title="Job für mehrere Hosts anlegen (Updates, Neustart …)">Massenaktion …</a>{% endif %}
+      <input type="search" id="hostfilter" placeholder="Filtern …" oninput="filterRows(this.value)" style="max-width:260px">
+      {{ m.export_dialog('server', 'Server', 'hostfilter') }}
     </span>
   </div>
-  <table id="hosts">
+  <table id="hosts" class="hosts-table">
     <thead><tr>
-      <th>Host</th><th>Status</th><th>Ping</th><th>OS</th><th>Kernel</th><th>Profil</th>
-      <th class="num">Pakete</th><th class="num">Updates</th><th class="num">Sicherheit</th><th>Neustart</th>
-      <th>Container</th><th>Zustand</th><th>Abweichungen</th><th>Zuletzt gesehen</th>
+      <th>Host</th><th>Status</th><th>System</th><th class="num">Pakete</th><th>Updates</th>
+      <th>Container</th><th title="Platte voll, Dienst ausgefallen, Zertifikat läuft ab, Last …">Warnungen</th><th>Abweichungen</th>
     </tr></thead>
     <tbody>
     {% for h in hosts %}
@@ -88,51 +98,33 @@
         <td class="hostname-cell"><div class="line1"><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a>
           <span class="badge st-{{ st[0] }}" title="{{ st[2] }}{% if st[0] == 'maint' %} – bis {{ h.maintenance_until|dt }}{% endif %}">{{ st[1] }}</span>
           {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</div>
-          <div class="line2"><span class="mono">{{ h.primary_ip or '' }}</span>{% if h.location %} · {{ h.location }}{% endif %}</div></td>
-        <td style="white-space:nowrap">{{ m.status(h) }}{% for r in h.offline_reasons %}<div class="muted" style="font-size:12px">{{ r }}</div>{% endfor %}</td>
-        <td>{{ m.ping(h) }}</td>
-        <td>{{ h.os_pretty or '–' }}</td>
-        <td class="mono">{{ h.kernel or '–' }}</td>
-        <td>{% if h.profile %}<a href="/profiles/{{ h.profile }}">{{ h.profile }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+          <div class="line2"><span class="mono">{{ h.primary_ip or '' }}</span>{% if h.profile %} · Profil <a href="/profiles/{{ h.profile }}">{{ h.profile }}</a>{% endif %}{% if h.location %} · {{ h.location }}{% endif %}</div></td>
+        <td class="nowrap">{{ m.status(h) }}
+          <div class="sub">{% if h.ping_ms is not none or h.ping_ok_at %}{{ m.ping(h) }} · {% endif %}<span title="{{ h.last_seen|dt }}">{{ h.last_seen|ago }}</span></div>
+          {% for r in h.offline_reasons %}<div class="sub">{{ r }}</div>{% endfor %}</td>
+        <td>{{ h.os_pretty or '–' }}<div class="sub mono">{{ h.kernel or '' }}</div></td>
         <td class="num">{{ h.package_count }}</td>
-        <td class="num">{% if h.update_count %}<span class="badge warn">{{ h.update_count }}</span>{% else %}<span class="badge ok">0</span>{% endif %}</td>
-        <td class="num">{% if h.security_count %}<span class="badge crit">{{ h.security_count }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
-        <td>{% if h.reboot_required %}<span class="badge warn">ja</span>{% else %}<span class="muted">nein</span>{% endif %}</td>
+        <td class="nowrap">{% if h.security_count %}<span class="badge crit" title="Sicherheitsupdates">{{ h.security_count }} Sicherheit</span> {% endif %}
+          {% if h.update_count %}<span class="badge warn" title="Updates insgesamt">{{ h.update_count }} Updates</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}
+          {% if h.reboot_required %}<span class="badge warn">Neustart</span>{% endif %}</td>
         <td>{% if h.container_count %}<a href="/hosts/{{ h.id }}?tab=containers">{{ h.container_count }}</a>
           {% if h.container_problems %}<span class="badge crit">{{ h.container_problems }}</span>{% endif %}
           {% if h.container_updates %}<span class="badge warn">{{ h.container_updates }} ↑</span>{% endif %}
           {% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{% if h.health_crit or h.health_warn %}<a href="/hosts/{{ h.id }}?tab=health">{% if h.health_crit %}<span class="badge crit">{{ h.health_crit }}</span>{% endif %}{% if h.health_warn %} <span class="badge warn">{{ h.health_warn }}</span>{% endif %}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{% if h.drift_count %}<a href="/hosts/{{ h.id }}?tab=drift"><span class="badge crit">{{ h.drift_count }}</span></a>{% else %}<span class="muted">–</span>{% endif %}</td>
-        <td title="{{ h.last_seen|dt }}">{{ h.last_seen|ago }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
 </div>
 
-<div class="panel">
-  <h2 style="margin-top:0">Betriebssysteme</h2>
-  <table>
-    {% for name, n in os_dist %}<tr><td>{{ name }}</td><td class="num">{{ n }}</td></tr>{% endfor %}
-  </table>
-</div>
 
 
 
 {% endif %}
 <script>
-// Übersicht alle 15 s aktualisieren, solange nicht gefiltert/getippt wird
-setInterval(function () {
-  var f = document.querySelector('input[type=search][oninput]');
-  if (!document.hidden && (!f || !f.value) && document.activeElement.tagName !== 'INPUT' &&
-      document.activeElement.tagName !== 'SELECT') { location.reload(); }
-}, 15000);
 function filterRows(q) {
-  ['csv', 'json'].forEach(function (f) {     // Export übernimmt den Filter
-    var a = document.getElementById('exp-' + f);
-    if (a) a.href = '/export/hosts.' + f + '?role=server' + (q ? '&q=' + encodeURIComponent(q) : '');
-  });
   q = q.toLowerCase();
   document.querySelectorAll('#hosts tbody tr').forEach(function (tr) {
     tr.style.display = tr.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';

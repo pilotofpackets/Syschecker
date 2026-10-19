@@ -43,7 +43,7 @@ Eingerichtet wird beim ersten Start der VM – das Template braucht dafür cloud
   <p class="muted">Das Skript entfernt überflüssige Store-Apps (Liste oben im Skript anpassbar), beschleunigt die erste Anmeldung, stellt Energie auf Höchstleistung, gibt Ping und RDP frei, richtet cloudbase-init und das syschecker-Bootstrap (Server <code>{{ server }}</code>) ein, schreibt die Antwortdatei (Deutsch, Administrator-Passwort wird abgefragt), bereinigt den Komponentenspeicher und startet sysprep. Danach die VM in Proxmox in ein Template umwandeln.</p>
   <p class="muted"><strong>Standardprogramme</strong> (Browser, PDF …) per GPO „Standardzuordnungs-Konfigurationsdatei“ – siehe <code>docs/windows.md</code>.</p>
 </div>
-<div class="panel">
+<div class="panel" id="agent">
   <h2 style="margin-top:0">syschecker-Windows-Agent</h2>
   <p>VMs aus einem Bauplan „mit Agent“ bekommen ihn automatisch. <strong>Bestehende Windows-Rechner</strong> (Windows 10/11, Server 2016–2025) in einer Administrator-PowerShell aufnehmen – Registrierungs-Token unter <a href="/provisioning">Bereitstellen → PXE &amp; USB-Installation</a> (Einmal-Token) bzw. das globale Token:</p>
   <pre class="mono" style="white-space:pre-wrap">Invoke-WebRequest {{ server }}/windows/install-agent.ps1 -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing

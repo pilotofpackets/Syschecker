@@ -157,17 +157,17 @@ def test_nothing_queued_without_channels(app, client):
 
 def test_settings_page(app, web, channels):
     smtp, slack = channels
-    assert web.get("/settings").status_code == 200
-    r = web.post("/settings/test/slack", follow_redirects=False)
+    assert web.get("/settings/notifications").status_code == 200
+    r = web.post("/settings/notifications/slack/test", follow_redirects=False)
     assert "msg=" in r.headers["location"] and slack.posts
-    r = web.post("/settings/test/email", follow_redirects=False)
+    r = web.post("/settings/notifications/email/test", follow_redirects=False)
     assert "msg=" in r.headers["location"] and smtp.mails
-    r = web.post("/settings", data={"email_enabled": "1", "smtp_host": "mail.example.com", "smtp_port": "465",
+    r = web.post("/settings/notifications", data={"email_enabled": "1", "smtp_host": "mail.example.com", "smtp_port": "465",
                                     "smtp_security": "ssl", "recipients": "a@x.de, b@x.de",
                                     "slack_webhook": "http://unsicher", "event_security": "1"},
                  follow_redirects=False)
     assert "err=" in r.headers["location"]            # Slack nur https
-    web.post("/settings", data={"email_enabled": "1", "smtp_host": "mail.example.com", "smtp_port": "465",
+    web.post("/settings/notifications", data={"email_enabled": "1", "smtp_host": "mail.example.com", "smtp_port": "465",
                                 "smtp_security": "ssl", "recipients": "a@x.de, b@x.de", "event_security": "1"})
     cfg = notify.load_config(app.state.db)
     assert cfg["email"]["recipients"] == ["a@x.de", "b@x.de"] and cfg["email"]["port"] == 465
@@ -177,13 +177,13 @@ def test_settings_page(app, web, channels):
 
 def test_events_per_channel(app, web, channels):
     smtp, slack = channels
-    web.post("/settings", data={"email_enabled": "1", "smtp_host": "127.0.0.1", "smtp_port": str(smtp.server_address[1]),
+    web.post("/settings/notifications", data={"email_enabled": "1", "smtp_host": "127.0.0.1", "smtp_port": str(smtp.server_address[1]),
                                 "smtp_security": "none", "recipients": "ops@test", "slack_enabled": "1",
                                 "ev_email_offline": "1", "ev_slack_new_host": "1"})
     cfg = notify.load_config(app.state.db)
     assert cfg["email"]["events"]["offline"] and not cfg["email"]["events"]["new_host"]
     assert cfg["slack"]["events"]["new_host"] and not cfg["slack"]["events"]["offline"]
-    page = web.get("/settings").text
+    page = web.get("/settings/notification-events").text
     assert 'name="ev_email_offline" value="1" checked' in page and 'name="ev_slack_offline" value="1" checked' not in page
     n = app.state.notifier
     assert n.emit("offline", "h1: offline") and n.emit("new_host", "neu: h2")

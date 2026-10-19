@@ -131,19 +131,59 @@ def test_configure_mask_and_deliver(app, api):
 
 
 def test_web_form(app, web):
-    page = web.get("/settings").text
-    assert "Microsoft Teams" in page and "nicht eingerichtet" in page and "@BotFather" in page
-    r = web.post("/settings", data={"teams_enabled": "1"})
+    page = web.get("/settings/notifications").text
+    assert "Microsoft Teams" in page and "nicht eingerichtet" in page and 'href="/settings/notifications/teams"' in page
+    assert "@BotFather" in web.get("/settings/notifications/telegram").text
+    r = web.post("/settings/notifications", data={"teams_enabled": "1"})
     assert "lässt sich erst einschalten" in r.text
-    r = web.post("/settings", data={"teams_enabled": "1", "teams_webhook_url": "https://x.logic.azure.com/wf",
+    r = web.post("/settings/notifications", data={"teams_enabled": "1", "teams_webhook_url": "https://x.logic.azure.com/wf",
                                     "ev_teams_offline": "1"})
     assert "Gespeichert" in r.text
     cfg = notify.load_config(app.state.db)
     assert cfg["teams"]["enabled"] and cfg["teams"]["events"]["offline"] and not cfg["teams"]["events"]["security"]
-    page = web.get("/settings").text
-    assert "https://x.logic.azure.com/wf" not in page and "Microsoft Teams-Test senden" in page
+    page = web.get("/settings/notifications/teams").text
+    assert "https://x.logic.azure.com/wf" not in page and "Testnachricht senden" in page
     # Speichern ohne URL lässt sie stehen
-    web.post("/settings", data={"teams_enabled": "1", "ev_teams_offline": "1"})
+    web.post("/settings/notifications", data={"teams_enabled": "1", "ev_teams_offline": "1"})
     assert notify.load_config(app.state.db)["teams"]["webhook_url"] == "https://x.logic.azure.com/wf"
-    r = web.post("/settings/test/matrix")
+    r = web.post("/settings/notifications/matrix/test")
     assert "nicht eingerichtet" in r.text
+
+
+def test_service_pages_save_one_service_only(app, web):
+    db = app.state.db
+    page = web.get("/settings/notifications").text
+    assert 'class="service-grid"' in page and 'href="/notifications"' in page
+    assert "Test-E-Mail senden" not in page and "-Test senden" not in page          # Test nur noch je Dienst
+    # E-Mail einrichten (Empfänger per „+“-Zeilen), Ereignisse als Chips
+    r = web.post("/settings/notifications/email", data={"enabled": "1", "smtp_host": "mail.firma.lan",
+                                                         "smtp_port": "587", "smtp_security": "starttls",
+                                                         "recipients": ["ops@firma.lan", "noc@firma.lan", ""],
+                                                         "ev_offline": "1", "ev_security": "1"},
+                 follow_redirects=False)
+    assert r.headers["location"].startswith("/settings/notifications/email?msg=")
+    cfg = notify.load_config(db)
+    assert cfg["email"]["enabled"] and cfg["email"]["recipients"] == ["ops@firma.lan", "noc@firma.lan"]
+    assert cfg["email"]["events"]["offline"] and not cfg["email"]["events"]["reboot"]
+    # Teams speichern lässt E-Mail unberührt
+    web.post("/settings/notifications/teams", data={"enabled": "1", "webhook_url": "https://x.logic.azure.com/wf",
+                                                    "ev_offline": "1"})
+    cfg = notify.load_config(db)
+    assert cfg["teams"]["enabled"] and cfg["email"]["enabled"] and cfg["email"]["host"] == "mail.firma.lan"
+    page = web.get("/settings/notifications/email").text
+    assert 'value="noc@firma.lan"' in page and "+ Empfänger hinzufügen" in page and 'name="ev_offline" value="1" checked' in page
+    assert 'formaction="/settings/notifications/email/test"' in page
+    # Ereignisse je Dienst (Übersicht) und Team-Routing
+    web.post("/settings/notification-events", data={"ev_email_reboot": "1", "ev_teams_offline": "1"})
+    cfg = notify.load_config(db)
+    assert cfg["email"]["events"]["reboot"] and not cfg["email"]["events"]["offline"] and cfg["teams"]["enabled"]
+    web.post("/settings/notifications-routing", data={"route_mode": "team"})
+    assert notify.load_config(db)["route_mode"] == "team" and notify.load_config(db)["email"]["enabled"]
+    # Versandprotokoll auf eigener Seite
+    app.state.notifier.emit("offline", "web01: offline")
+    log = web.get("/notifications").text
+    assert "Versandprotokoll" in log and "web01: offline" in log
+    assert "web01: offline" not in web.get("/notifications?status=sent").text
+    # alte Adressen gibt es nicht mehr
+    assert web.get("/settings").status_code == 404 and web.get("/settings/forward").status_code == 404
+    assert web.get("/settings/notifications/gibtsnicht").status_code == 404

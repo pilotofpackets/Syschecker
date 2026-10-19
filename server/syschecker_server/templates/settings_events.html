@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Ereignisse je Dienst{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Ereignisse je Dienst</h1>
+  <a class="btn secondary" href="/settings/notifications">← alle Dienste</a>
+</div>
+<p class="muted">Welche Ereignisse über welchen Dienst gemeldet werden – alles auf einen Blick. Dienste, die nicht eingerichtet sind, sind ausgegraut. Teams bekommen Meldungen über denselben Weg (Team-E-Mail wie E-Mail, Team-Webhooks wie der jeweilige Dienst). Syslog/SIEM erhält immer alle Ereignisse.</p>
+<form method="post" action="/settings/notification-events">
+<div class="panel">
+  <table>
+    <tr><th>Ereignis</th>{% for ch, label in CHANNELS.items() %}<th style="width:90px;{{ 'opacity:.45' if status[ch] == 'nicht eingerichtet' }}">{{ label }}<div><button type="button" class="small secondary" onclick="document.querySelectorAll('.ev-{{ ch }}').forEach(function(c){c.checked=!c.checked})">umkehren</button></div></th>{% endfor %}</tr>
+    {% for key, (label, default) in events.items() %}
+    <tr><td>{{ label }}</td>
+      {% for ch, clabel in CHANNELS.items() %}<td style="{{ 'opacity:.45' if status[ch] == 'nicht eingerichtet' }}"><input class="ev-{{ ch }}" type="checkbox" name="ev_{{ ch }}_{{ key }}" value="1" {{ 'checked' if chosen[ch].get(key) }} aria-label="{{ label }} per {{ clabel }}"></td>{% endfor %}</tr>
+    {% endfor %}
+  </table>
+</div>
+<button type="submit">Speichern</button>
+</form>
+{% endblock %}

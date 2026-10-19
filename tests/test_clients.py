@@ -107,7 +107,8 @@ def test_pages_and_dashboard_separated(app, client, web, api):
     dash = web.get("/").text
     assert "web01" in dash and "pc-0815" not in dash and "Clients gesamt" in dash
     page = web.get("/clients").text
-    assert "pc-0815" in page and "web01" not in page and "Client-Netze" in page
+    assert "pc-0815" in page and "web01" not in page and 'href="/settings/clients"' in page
+    assert "Client-Netze" in web.get("/settings/clients").text
     host = web.get(f"/hosts/{pc}").text
     assert "Rolle" in host and "automatisch" in host
     stats = api.get("/api/v1/clients/stats").json()

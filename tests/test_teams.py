@@ -84,7 +84,7 @@ def test_teams_assignment_and_routing(app, client, web, api):
     assert db.one("SELECT status FROM notifications WHERE id = ?", (row["id"],))["status"] == "sent"
     assert sum(1 for m in mails if m[0][0] == "netz@firma.lan") == 1
     # Einstellungsseite
-    assert "nur an das zuständige Team" in web.get("/settings").text
+    assert "nur an das zuständige Team" in web.get("/settings/notifications").text
     # API
     assert api.patch(f"/api/v1/hosts/{other}", json={"team": "Web", "location": "RZ2"}).status_code == 200
     assert teams.team_for_host(db, other)["name"] == "Web" and db.get_host(other)["location"] == "RZ2"

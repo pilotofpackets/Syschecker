@@ -89,3 +89,62 @@
   <div class="count"><span class="n">{{ options|selectattr(0, 'in', sel)|list|length }}</span> ausgewählt</div>
 </div>
 {%- endmacro %}
+
+
+{% macro export_dialog(role, label, filter_input='', flt='') -%}
+{# Export-Knopf mit eigenem Dialog: Inhalt, Umfang und Format wählen. role: server | client #}
+<button type="button" class="btn small secondary" data-modal="export-{{ role }}">⤓ Exportieren …</button>
+<div class="modal-backdrop" id="export-{{ role }}">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="export-{{ role }}-t">
+    <div class="modal-head"><h3 id="export-{{ role }}-t">{{ label }} exportieren</h3><button type="button" class="modal-close" data-close aria-label="schließen">✕</button></div>
+    <form class="modal-body" onsubmit="return runExport(this, '{{ role }}', '{{ filter_input }}', '{{ flt }}')">
+      <div><div class="choice-label">Was?</div>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="kind" value="hosts" checked><span><strong>Liste der {{ label }}</strong><small>eine Zeile je Maschine mit Updates, Lücken, Zustand, Team …</small></span></label>
+          <label class="choice"><input type="radio" name="kind" value="summary"><span><strong>Kennzahlen</strong><small>Zusammenfassung aller Server und Clients</small></span></label>
+        </div></div>
+      <div class="export-scope"><div class="choice-label">Welche?</div>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="scope" value="view" checked><span><strong>wie angezeigt</strong><small>mit Filter und Suchtext der Tabelle</small></span></label>
+          <label class="choice"><input type="radio" name="scope" value="all"><span><strong>alle {{ label }}</strong><small>ohne Filter</small></span></label>
+        </div></div>
+      <div><div class="choice-label">Format</div>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="fmt" value="csv" checked><span><strong>Excel / CSV</strong><small>Semikolon, UTF-8 – öffnet direkt in Excel und LibreOffice</small></span></label>
+          <label class="choice"><input type="radio" name="fmt" value="json"><span><strong>JSON</strong><small>für Skripte und andere Programme</small></span></label>
+        </div></div>
+    </form>
+    <div class="modal-foot"><button type="button" class="secondary" data-close>Abbrechen</button><button type="button" onclick="this.closest('.modal').querySelector('form').requestSubmit()">⤓ Herunterladen</button></div>
+  </div>
+</div>
+<script>
+if (!window.runExport) {
+  window.runExport = function (form, role, inputId, flt) {
+    var kind = form.kind.value, fmt = form.fmt.value, url;
+    if (kind === 'summary') {
+      url = '/export/summary.' + fmt;
+    } else {
+      url = '/export/hosts.' + fmt + '?role=' + role;
+      if (form.scope.value === 'view') {
+        var q = inputId && document.getElementById(inputId) ? document.getElementById(inputId).value.trim() : '';
+        if (flt) url += '&filter=' + encodeURIComponent(flt);
+        if (q) url += '&q=' + encodeURIComponent(q);
+      }
+    }
+    window.location.href = url;
+    closeModals();
+    return false;
+  };
+  document.addEventListener('change', function (e) {
+    if (e.target.name !== 'kind' || !e.target.closest('.modal')) return;
+    e.target.closest('.modal').querySelectorAll('input[name=scope]').forEach(function (r) { r.disabled = e.target.value === 'summary'; });
+  });
+}
+</script>
+{%- endmacro %}
+
+
+{% macro action_link(kind, icon, title, sub, href, role='viewer') -%}
+{# Knopf in einer Aktionskarte (rechts neben den Kacheln); nur sichtbar, wer es auch darf. #}
+{% if can(role) %}<a class="action-btn" href="{{ href }}"><span class="action-icon {{ kind }}">{{ icon }}</span><span class="action-text"><strong>{{ title }}</strong><small>{{ sub }}</small></span><span class="action-arrow">›</span></a>{% endif %}
+{%- endmacro %}

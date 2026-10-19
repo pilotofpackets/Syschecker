@@ -50,7 +50,13 @@ def clients_page(request: Request, filter: str = "", user: str = Depends(require
                   FILTERS=FILTERS, cfg=clients.config(db), cstats=clients.stats(db, settings.offline_after))
 
 
-@router.post("/clients/settings")
+@router.get("/settings/clients", response_class=HTMLResponse)
+def clients_settings_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    return render(request, "settings_clients.html", cfg=clients.config(db))
+
+
+@router.post("/settings/clients")
+@router.post("/clients/settings")                      # alte Adresse (Formular früher auf der Clients-Seite)
 async def clients_settings(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     form = dict(await request.form())
     for key in ("auto_agent_update", "ad_auto_approve"):
@@ -58,8 +64,8 @@ async def clients_settings(request: Request, user: str = Depends(web_role("admin
     try:
         clients.save_config(db, form, user)
     except ValueError as e:
-        return redirect("/clients#settings", err=str(e))
-    return redirect("/clients#settings", msg="Gespeichert – Rollen neu bestimmt")
+        return redirect("/settings/clients", err=str(e))
+    return redirect("/settings/clients", msg="Gespeichert – Rollen neu bestimmt")
 
 
 @router.post("/hosts/{host_id}/role")

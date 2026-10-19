@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{{ info[1] }} – Log-Weiterleitung{% endblock %}
+{% block content %}
+{% set on = cfg[t ~ '_enabled'] %}
+<div class="toolbar">
+  <h1 style="margin:0"><span class="action-icon find title-icon">{{ info[0] }}</span>{{ info[1] }}
+    {% if not on %}<span class="badge" style="vertical-align:middle">aus</span>{% elif st.error %}<span class="badge crit" style="vertical-align:middle">Fehler</span>{% elif st.ok_at %}<span class="badge ok" style="vertical-align:middle">läuft</span>{% else %}<span class="badge" style="vertical-align:middle">noch nichts gesendet</span>{% endif %}</h1>
+  <a class="btn secondary" href="/settings/log-forwarding">← alle Ziele</a>
+</div>
+{% if on %}<p class="muted" style="margin-top:0">{% if st.error %}Letzter Fehler {{ st.error_at|dt }}: {{ st.error }} · {% endif %}{% if st.ok_at %}zuletzt angenommen {{ st.ok_at|dt }}, {{ st.sent or 0 }} gesendet · {% endif %}{{ waiting }} wartend</p>{% endif %}
+<div class="panel">
+  <form method="post" action="/settings/log-forwarding/{{ t }}" class="form-sheet">
+    <div class="form-sec">Ziel</div>
+    <div class="form-grid">
+      {% if t == 'syslog' %}
+      <label class="lbl" for="f_host">Server <span class="req">*</span></label>
+      <div class="ctl"><input id="f_host" name="syslog_host" value="{{ cfg.syslog_host }}" placeholder="syslog.firma.lan"></div>
+      <label class="lbl" for="f_proto">Protokoll</label>
+      <div class="ctl"><select id="f_proto" name="syslog_protocol" onchange="document.getElementById('f_port').value={udp:514,tcp:514,tls:6514}[this.value]">{% for p, l in [('udp', 'UDP (Port 514)'), ('tcp', 'TCP (Port 514/601)'), ('tls', 'TLS (Port 6514, empfohlen)')] %}<option value="{{ p }}" {{ 'selected' if cfg.syslog_protocol == p }}>{{ l }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="f_port">Port</label>
+      <div class="ctl"><input id="f_port" name="syslog_port" type="number" value="{{ cfg.syslog_port }}" min="1" max="65535" style="max-width:140px"></div>
+      <label class="lbl" for="f_fmt">Format</label>
+      <div class="ctl"><select id="f_fmt" name="syslog_format"><option value="json" {{ 'selected' if cfg.syslog_format == 'json' }}>RFC 5424 mit JSON</option><option value="cef" {{ 'selected' if cfg.syslog_format == 'cef' }}>RFC 5424 mit CEF (ArcSight, QRadar, Sentinel …)</option></select></div>
+      <label class="lbl" for="f_fac">Facility</label>
+      <div class="ctl"><select id="f_fac" name="syslog_facility">{% for k, v in FACILITIES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.syslog_facility == k }}>{{ v }} ({{ k }})</option>{% endfor %}</select></div>
+      <label class="lbl" for="f_frame">Trennung bei TCP/TLS</label>
+      <div class="ctl"><select id="f_frame" name="syslog_framing"><option value="lf" {{ 'selected' if cfg.syslog_framing == 'lf' }}>Zeilenumbruch (rsyslog, syslog-ng, Graylog, Splunk)</option><option value="octet" {{ 'selected' if cfg.syslog_framing == 'octet' }}>Längenpräfix (RFC 6587/5425)</option></select></div>
+      {% elif t == 'splunk' %}
+      <label class="lbl" for="f_url">HEC-Adresse <span class="req">*</span></label>
+      <div class="ctl"><input id="f_url" name="splunk_url" value="{{ cfg.splunk_url }}" placeholder="https://splunk.firma.lan:8088"></div>
+      <label class="lbl" for="f_tok">HEC-Token <span class="req">*</span>{% if cfg.splunk_token %} <span class="badge ok">gespeichert</span>{% endif %}</label>
+      <div class="ctl"><input id="f_tok" name="splunk_token" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if cfg.splunk_token else 'xxxxxxxx-xxxx-…' }}">
+        <div class="help">In Splunk: <em>Settings → Data inputs → HTTP Event Collector → New Token</em>.</div></div>
+      <label class="lbl" for="f_idx">Index</label>
+      <div class="ctl"><input id="f_idx" name="splunk_index" value="{{ cfg.splunk_index }}" placeholder="leer = Standard des Tokens"></div>
+      <label class="lbl" for="f_st">Sourcetype</label>
+      <div class="ctl"><input id="f_st" name="splunk_sourcetype" value="{{ cfg.splunk_sourcetype }}"></div>
+      <label class="lbl" for="f_src">Source</label>
+      <div class="ctl"><input id="f_src" name="splunk_source" value="{{ cfg.splunk_source }}"></div>
+      {% else %}
+      <label class="lbl" for="f_url">Adresse <span class="req">*</span></label>
+      <div class="ctl"><input id="f_url" name="http_url" value="{{ cfg.http_url }}" placeholder="https://siem.firma.lan/ingest/syschecker">
+        <div class="help">syschecker schickt ein JSON-Array per POST (Aufbau unten).</div></div>
+      <label class="lbl" for="f_hn">Header-Name</label>
+      <div class="ctl"><input id="f_hn" name="http_header_name" value="{{ cfg.http_header_name }}" placeholder="optional, z. B. Authorization"></div>
+      <label class="lbl" for="f_hv">Header-Wert{% if cfg.http_header_value %} <span class="badge ok">gespeichert</span>{% endif %}</label>
+      <div class="ctl"><input id="f_hv" name="http_header_value" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if cfg.http_header_value else 'z. B. Bearer …' }}"></div>
+      {% endif %}
+    </div>
+
+    <details class="fold" style="margin-top:18px"><summary>Zertifikat prüfen (optional)</summary>
+      <div class="fold-body"><div class="form-grid">
+        <label class="lbl" for="f_ca">Eigene CA (PEM)</label>
+        <div class="ctl"><textarea id="f_ca" name="{{ t }}_ca" rows="3" class="mono" placeholder="-----BEGIN CERTIFICATE-----">{{ cfg[t ~ '_ca'] }}</textarea>
+          <div class="help">System-CAs und die interne CA gelten immer.</div></div>
+        <label class="lbl" for="f_fp">oder Fingerprint pinnen</label>
+        <div class="ctl"><input id="f_fp" name="{{ t }}_fingerprint" value="{{ cfg[t ~ '_fingerprint'] }}" class="mono" placeholder="AB:CD:… (SHA-256)">
+          <div class="help">z. B. für ein selbst signiertes Zertifikat. „Fingerprint übernehmen“ liest es vom Server – danach mit dem Server vergleichen.</div></div>
+      </div></div>
+    </details>
+
+    <div class="form-sec">Einschalten</div>
+    <div class="form-grid">
+      <div class="lbl">Status</div>
+      <div class="ctl"><label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" name="{{ t }}_enabled" value="1" {{ 'checked' if on }}> an {{ info[1] }} weiterleiten</label></div>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" name="action" value="save">Speichern</button>
+      <button type="submit" name="action" value="test" class="secondary">Speichern &amp; Test senden</button>
+      {% if t != 'syslog' or cfg.syslog_protocol == 'tls' %}<button type="submit" name="action" value="fingerprint" class="secondary">Fingerprint übernehmen</button>{% endif %}
+      <a class="btn secondary" href="/settings/log-forwarding">Abbrechen</a>
+    </div>
+  </form>
+</div>
+
+{% if t == 'http' or (t == 'syslog' and cfg.syslog_format == 'json') %}
+<details class="fold"><summary>Aufbau eines Eintrags (JSON)</summary>
+  <div class="fold-body">
+  <pre>{"time": "2026-10-10T07:12:03Z", "app": "syschecker", "server": "{{ server }}", "type": "audit",
+ "action": "login.failed", "severity": "warning", "user": "anna", "host": null, "host_id": null,
+ "message": "anna: login.failed", "detail": "10.0.0.15"}</pre>
+  <p class="muted" style="font-size:13px">type = <code>audit</code> (wer hat was getan), <code>event</code> (Ereignis an einem Host, action = Ereignisart wie <code>security</code>, <code>offline</code>, <code>config_changed</code>) oder <code>hostlog</code> (Sicherheitsprotokoll eines Rechners); severity = info, notice, warning, critical, ok.{% if t == 'http' %} Mehrere Einträge kommen gesammelt als JSON-Array.{% endif %}</p>
+  </div>
+</details>
+{% endif %}
+{% endblock %}

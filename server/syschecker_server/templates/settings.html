@@ -1,91 +1,34 @@
 {% extends "base.html" %}
 {% block title %}Benachrichtigungen{% endblock %}
 {% block content %}
-<h1>Benachrichtigungen</h1>
-<form method="post" action="/settings">
-<div class="cols">
-  <div class="panel">
-    <h2 style="margin-top:0">E-Mail (SMTP)</h2>
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="email_enabled" value="1" {{ 'checked' if cfg.email.enabled }}> E-Mail aktiv</label></p>
-    <div class="fields">
-      <label class="field">SMTP-Server<input name="smtp_host" value="{{ cfg.email.host }}" placeholder="smtp.example.com"></label>
-      <label class="field">Port<input name="smtp_port" type="number" value="{{ cfg.email.port }}"></label>
-      <label class="field">Verschlüsselung
-        <select name="smtp_security">{% for v, l in [('starttls', 'STARTTLS (587)'), ('ssl', 'SSL/TLS (465)'), ('none', 'keine (25, nur intern)')] %}
-          <option value="{{ v }}" {{ 'selected' if cfg.email.security == v }}>{{ l }}</option>{% endfor %}</select></label>
-      <label class="field">Benutzer<input name="smtp_username" value="{{ cfg.email.username }}" autocomplete="off"></label>
-      <label class="field">Passwort {% if cfg.email.password %}<span class="badge ok">gesetzt</span>{% endif %}
-        <input name="smtp_password" type="password" placeholder="leer = unverändert" autocomplete="new-password"></label>
-      <label class="field">Absender<input name="smtp_sender" value="{{ cfg.email.sender }}" placeholder="syschecker@example.com"></label>
-    </div>
-    <p><label class="field">Empfänger (einer pro Zeile)<textarea name="recipients">{{ cfg.email.recipients|join('\n') }}</textarea></label></p>
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="to_admins" value="1" {{ 'checked' if cfg.email.to_admins }}> zusätzlich an alle Admins mit hinterlegter E-Mail-Adresse</label></p>
-    {% if cfg.email.password %}<p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="smtp_password_clear" value="1"> gespeichertes Passwort löschen</label></p>{% endif %}
-  </div>
-  <div class="panel">
-    <h2 style="margin-top:0">Slack</h2>
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="slack_enabled" value="1" {{ 'checked' if cfg.slack.enabled }}> Slack aktiv</label></p>
-    <p><label class="field">Incoming-Webhook-URL {% if cfg.slack.webhook_url %}<span class="badge ok">gesetzt</span>{% endif %}
-      <input name="slack_webhook" placeholder="{{ 'leer = unverändert' if cfg.slack.webhook_url else 'https://hooks.slack.com/services/…' }}" autocomplete="off"></label></p>
-    <p class="muted">In Slack: <em>Apps → Incoming Webhooks → Add to Slack</em>, Kanal wählen, URL hier eintragen.</p>
-    <h2>Meldungen zu Hosts mit Team</h2>
-    <p><select name="route_mode">{% for k, v in route_modes.items() %}<option value="{{ k }}" {{ 'selected' if cfg.route_mode == k }}>{{ v }}</option>{% endfor %}</select></p>
-    <p class="muted" style="font-size:12px">Teams mit Mitgliedern, weiteren Adressen und eigenen Webhooks unter <a href="/teams">Maschinen → Teams</a>; zugeordnet direkt am Host oder über eine Gruppe.</p>
+<div class="toolbar">
+  <h1 style="margin:0">Benachrichtigungen</h1>
+  <div style="display:flex;gap:6px">
+    <a class="btn secondary" href="/settings/notification-events">Ereignisse je Dienst</a>
+    <a class="btn secondary" href="/notifications">Versandprotokoll{% if log_counts.failed %} <span class="badge crit">{{ log_counts.failed }} fehlgeschlagen</span>{% endif %}</a>
   </div>
 </div>
-<div class="panel">
-  <h2 style="margin-top:0">Weitere Kanäle</h2>
-  <p class="muted" style="font-size:12px">Jeder Kanal bleibt aus, bis er eingerichtet und eingeschaltet ist. Geheimnisse (Tokens, Webhook-URLs) werden nie angezeigt; leer lassen = unverändert.</p>
-  {% set hints = {"teams": "In Teams am Kanal: <em>… → Workflows → „Post to a channel when a webhook request is received“</em> (bzw. „Bei Empfang einer Webhook-Anforderung im Kanal posten“), URL kopieren. Die alten Office-365-Connectoren stellt Microsoft ab.", "matrix": "Eigenes Bot-Konto anlegen, in den Raum einladen und beitreten lassen; Access-Token z. B. in Element unter <em>Einstellungen → Hilfe &amp; Info → Zugriffstoken</em>. Raum-ID: <em>Raumeinstellungen → Erweitert</em>.", "telegram": "Bot bei <code>@BotFather</code> anlegen (<code>/newbot</code>), Token eintragen, Bot in die Gruppe holen. Chat-ID: eine Nachricht in die Gruppe schreiben und <code>https://api.telegram.org/bot&lt;Token&gt;/getUpdates</code> aufrufen. API-Adresse nur bei eigenem Bot-API-Server ändern.", "ntfy": "Push aufs Handy mit der ntfy-App: Thema abonnieren. Auf ntfy.sh ist jedes Thema öffentlich – langes, zufälliges Thema wählen oder eigenen Server mit Zugriffstoken nutzen. Priorität richtet sich nach dem schwersten Ereignis.", "webhook": "POST mit JSON <code>{source, subject, text, severity, events: [{kind, severity, title, body, host_id, hostname, ts}]}</code>. Mit Geheimnis: Header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 des Rumpfs&gt;</code>."} %}
-  {% for ch, fields in CHANNEL_FIELDS.items() %}{% set conf = cfg[ch] or {} %}{% set miss = missing(cfg, ch) %}
-  <details style="margin:6px 0" {{ 'open' if conf.enabled }}>
-    <summary><strong>{{ CHANNELS[ch] }}</strong>
-      {% if active(cfg, ch) %}<span class="badge ok">aktiv</span>{% elif not miss %}<span class="badge">eingerichtet, aus</span>{% else %}<span class="badge">nicht eingerichtet</span>{% endif %}</summary>
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="{{ ch }}_enabled" value="1" {{ 'checked' if conf.enabled }}> {{ CHANNELS[ch] }} aktiv</label></p>
-    <div class="fields">
-      {% for key, label, secret, required, example in fields %}
-      <label class="field">{{ label }}{% if secret and conf.get(key) %} <span class="badge ok">gesetzt</span>{% endif %}
-        <input name="{{ ch }}_{{ key }}" {% if secret %}type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if conf.get(key) else example }}"{% else %}value="{{ conf.get(key) or '' }}" placeholder="{{ example }}"{% endif %}>
-        {% if secret and conf.get(key) and not required %}<span style="font-size:12px"><input type="checkbox" name="{{ ch }}_{{ key }}_clear" value="1"> löschen</span>{% endif %}</label>
-      {% endfor %}
-    </div>
-    <p class="muted" style="font-size:12px">{{ hints[ch]|safe }}</p>
-  </details>
+<p class="muted">Über welche Dienste syschecker meldet, wenn etwas passiert (Sicherheitsupdates, offline, volle Platte …). Dienst anklicken, einrichten, Test senden, einschalten.</p>
+
+<div class="service-grid">
+  {% for ch, label in CHANNELS.items() %}{% set st = status[ch] %}
+  <a class="service-card {{ 'on' if st == 'aktiv' }}" href="/settings/notifications/{{ ch }}">
+    <span class="action-icon ch-{{ ch }}">{{ CHANNEL_INFO[ch][0] }}</span>
+    <span class="service-text"><strong>{{ label }}</strong><small>{{ CHANNEL_INFO[ch][1] }}</small>
+      <span class="service-state">{% if st == 'aktiv' %}<span class="badge ok">aktiv</span> <span class="muted">{{ ev_count[ch] }} von {{ n_events }} Ereignissen</span>{% elif st == 'eingerichtet, aus' %}<span class="badge">eingerichtet, aus</span>{% else %}<span class="muted">nicht eingerichtet</span>{% endif %}</span></span>
+    <span class="action-arrow">›</span>
+  </a>
   {% endfor %}
-</div>
-<div class="panel">
-  <h2 style="margin-top:0">Ereignisse je Kanal</h2>
-  <p class="muted" style="font-size:12px">Welche Ereignisse über welchen Kanal gemeldet werden (Spalten nicht eingerichteter Kanäle sind ausgegraut). Teams bekommen Meldungen über denselben Kanal (Team-E-Mail wie E-Mail, Team-Slack wie Slack). Syslog/SIEM erhält immer alle Ereignisse.</p>
-  {% set ev_mail = channel_events(cfg, 'email') %}{% set ev_slack = channel_events(cfg, 'slack') %}
-  <div style="overflow-x:auto"><table>
-    <tr><th>Ereignis</th><th style="width:90px">E-Mail<div><button type="button" class="small secondary" onclick="document.querySelectorAll('.ev-mail').forEach(function(c){c.checked=!c.checked})">umkehren</button></div></th>
-      <th style="width:90px">Slack<div><button type="button" class="small secondary" onclick="document.querySelectorAll('.ev-slack').forEach(function(c){c.checked=!c.checked})">umkehren</button></div></th>
-      {% for ch in CHANNEL_FIELDS %}<th style="width:80px;{{ 'opacity:.45' if missing(cfg, ch) }}">{{ CHANNELS[ch] }}<div><button type="button" class="small secondary" onclick="document.querySelectorAll('.ev-{{ ch }}').forEach(function(c){c.checked=!c.checked})">umkehren</button></div></th>{% endfor %}</tr>
-    {% for key, (label, default) in events.items() %}
-    <tr><td>{{ label }}</td>
-      <td><input class="ev-mail" type="checkbox" name="ev_email_{{ key }}" value="1" {{ 'checked' if ev_mail.get(key) }} aria-label="{{ label }} per E-Mail"></td>
-      <td><input class="ev-slack" type="checkbox" name="ev_slack_{{ key }}" value="1" {{ 'checked' if ev_slack.get(key) }} aria-label="{{ label }} per Slack"></td>
-      {% for ch in CHANNEL_FIELDS %}<td style="{{ 'opacity:.45' if missing(cfg, ch) }}"><input class="ev-{{ ch }}" type="checkbox" name="ev_{{ ch }}_{{ key }}" value="1" {{ 'checked' if channel_events(cfg, ch).get(key) }} aria-label="{{ label }} per {{ CHANNELS[ch] }}"></td>{% endfor %}</tr>
-    {% endfor %}
-  </table></div>
-</div>
-<button type="submit">Speichern</button>
-</form>
-<div class="form-row" style="margin-top:12px">
-  <form method="post" action="/settings/test/email"><button class="secondary" type="submit">Test-E-Mail senden</button></form>
-  <form method="post" action="/settings/test/slack"><button class="secondary" type="submit">Slack-Test senden</button></form>
-  {% for ch in CHANNEL_FIELDS if not missing(cfg, ch) %}<form method="post" action="/settings/test/{{ ch }}"><button class="secondary" type="submit">{{ CHANNELS[ch] }}-Test senden</button></form>{% endfor %}
 </div>
 
 <div class="panel" style="margin-top:16px">
-  <h2 style="margin-top:0">Versandprotokoll</h2>
-  <table>
-    <tr><th>Zeit</th><th>Ereignis</th><th>Status</th><th>Fehler</th></tr>
-    {% for n in log %}
-    <tr><td>{{ n.ts|dt }}</td><td>{{ n.title }}</td>
-      <td><span class="badge {{ 'ok' if n.status == 'sent' else 'crit' if n.status == 'failed' else 'warn' if n.status == 'pending' else '' }}">{{ {'sent': 'gesendet', 'failed': 'fehlgeschlagen', 'pending': 'wartend', 'skipped': 'übersprungen'}.get(n.status, n.status) }}</span></td>
-      <td class="muted">{{ n.last_error or '' }}</td></tr>
-    {% else %}<tr><td colspan="4" class="muted">Noch keine Benachrichtigungen.</td></tr>{% endfor %}
-  </table>
+  <form method="post" action="/settings/notifications-routing" class="form-sheet">
+    <div class="form-grid">
+      <label class="lbl" for="route">Meldungen zu Hosts mit Team</label>
+      <div class="ctl"><select id="route" name="route_mode" onchange="this.form.submit()">{% for k, v in route_modes.items() %}<option value="{{ k }}" {{ 'selected' if cfg.route_mode == k }}>{{ v }}</option>{% endfor %}</select>
+        <div class="help">Teams mit Mitgliedern, weiteren Adressen und eigenen Webhooks unter <a href="/teams">Maschinen → Teams</a>; zugeordnet direkt am Host oder über eine Gruppe.</div>
+        <noscript><button type="submit" class="small">Speichern</button></noscript></div>
+    </div>
+  </form>
 </div>
 {% endblock %}

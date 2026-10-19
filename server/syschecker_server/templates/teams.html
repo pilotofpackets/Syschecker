@@ -7,7 +7,7 @@
   {% if can('admin') and not editing %}<a class="btn" href="/teams?edit=new">+ Neues Team</a>{% endif %}
 </div>
 <p class="muted">Ein Team bekommt die Meldungen „seiner“ Hosts – per E-Mail an seine Mitglieder und weitere Adressen und/oder in eigene Kanäle (Slack, Microsoft Teams, Webhook).
-Zuordnung direkt am Host (Reiter Übersicht → Verantwortlich) oder für alle Hosts einer Gruppe (<a href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings">Benachrichtigungen</a> ein.</p>
+Zuordnung direkt am Host (Reiter Übersicht → Verantwortlich) oder für alle Hosts einer Gruppe (<a href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings/notifications">Benachrichtigungen</a> ein.</p>
 
 {% if editing and can('admin') %}
 <div class="panel">
@@ -45,7 +45,7 @@ Zuordnung direkt am Host (Reiter Übersicht → Verantwortlich) oder für alle H
           <div class="rep-row"><select name="webhook_type">{% for k, v in WEBHOOK_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if h.type == k }}>{{ v }}</option>{% endfor %}</select><input name="webhook_url" value="{{ h.url }}" placeholder="https://…"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
         </div>
         <button type="button" class="secondary small add-btn" data-add="tpl_hook" data-into="t_hooks">+ Webhook hinzufügen</button>
-        <div class="help">Eigener Kanal des Teams: Slack (Incoming Webhook), Microsoft Teams (Workflow „Post to a channel when a webhook request is received“) oder eigener JSON-Webhook. Welche Ereignisse wohin gehen, steht unter <a href="/settings">Benachrichtigungen</a>.</div></div>
+        <div class="help">Eigener Kanal des Teams: Slack (Incoming Webhook), Microsoft Teams (Workflow „Post to a channel when a webhook request is received“) oder eigener JSON-Webhook. Welche Ereignisse wohin gehen, steht unter <a href="/settings/notifications">Benachrichtigungen</a>.</div></div>
     </div>
 
     <div class="form-actions"><button type="submit">Speichern</button><a class="btn secondary" href="/teams">Abbrechen</a></div>

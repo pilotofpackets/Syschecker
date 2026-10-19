@@ -168,11 +168,11 @@ def test_queue_audit_and_events(app, web, hec, certs):
     db = app.state.db
     db.audit("anna", "vorher", "")                                               # nichts eingeschaltet: nicht vorgemerkt
     assert db.one("SELECT COUNT(*) AS n FROM log_outbox")["n"] == 0
-    r = web.post("/settings/forward", data={"splunk_enabled": "1", "splunk_url": f"https://localhost:{hec}",
+    r = web.post("/settings/log-forwarding", data={"splunk_enabled": "1", "splunk_url": f"https://localhost:{hec}",
                                             "splunk_token": "tok", "splunk_ca": (certs / "ca.crt").read_text(),
                                             "syslog_port": "514", "syslog_facility": "13"})
     assert "Gespeichert" in r.text, r.text[:500]
-    assert "tok" not in web.get("/settings/forward").text.split("splunk_token")[1][:200]
+    assert "tok" not in web.get("/settings/log-forwarding/splunk").text.split("splunk_token")[1][:200]
     db.audit("anna", "login.failed", "10.0.0.15")
     app.state.notifier.emit("config_changed", "web01: /etc/sudoers geändert", "+x", {"id": "h1", "hostname": "web01"})
     app.state.notifier.emit("cron_added", "web01: neuer Cronjob", "", {"id": "h1", "hostname": "web01"})  # für Mail aus
@@ -186,18 +186,19 @@ def test_queue_audit_and_events(app, web, hec, certs):
     db.audit("anna", "host.delete", "web01")
     assert forward.run_once(db, "checker") == {}
     assert db.one("SELECT COUNT(*) AS n FROM log_outbox")["n"] == 1
-    page = web.get("/settings/forward").text
-    assert "Fehler" in page and "1 wartend" in page
+    page = web.get("/settings/log-forwarding").text
+    assert "Fehler" in page
+    assert "1 wartend" in web.get("/settings/log-forwarding/splunk").text
     Hec.status = 200
     assert forward.run_once(db, "checker") == {"splunk": 1}
     # Test-Knopf
-    r = web.post("/settings/forward", data={"splunk_enabled": "1", "splunk_url": f"https://localhost:{hec}",
+    r = web.post("/settings/log-forwarding", data={"splunk_enabled": "1", "splunk_url": f"https://localhost:{hec}",
                                             "splunk_ca": (certs / "ca.crt").read_text(), "syslog_port": "514",
                                             "syslog_facility": "13", "action": "test_splunk"})
     assert "Testnachricht verschickt" in r.text
     # neu eingeschaltetes Ziel bekommt keine Altlasten, abgeschaltet -> Warteschlange leer
     db.audit("anna", "x", "")
-    web.post("/settings/forward", data={"syslog_port": "514", "syslog_facility": "13"})
+    web.post("/settings/log-forwarding", data={"syslog_port": "514", "syslog_facility": "13"})
     forward.run_once(db, "checker")
     assert db.one("SELECT COUNT(*) AS n FROM log_outbox")["n"] == 0
 
@@ -210,4 +211,25 @@ def test_validation(app, web):
                         "syslog_facility": "13"}, "Token"),
                       ({"syslog_fingerprint": "zz", "syslog_port": "514", "syslog_facility": "13"}, "Fingerprint"),
                       ({"syslog_port": "514", "syslog_facility": "99"}, "Facility")]:
-        assert msg in web.post("/settings/forward", data=data).text
+        assert msg in web.post("/settings/log-forwarding", data=data).text
+
+
+def test_target_pages_save_one_target_only(app, web):
+    page = web.get("/settings/log-forwarding").text
+    assert 'href="/settings/log-forwarding/syslog"' in page and 'href="/settings/log-forwarding/http"' in page
+    assert '"type": "audit"' not in page                                      # Beispiel steht beim SIEM-Ziel
+    assert '"type": "audit"' in web.get("/settings/log-forwarding/http").text
+    r = web.post("/settings/log-forwarding/syslog", data={"syslog_enabled": "1", "syslog_host": "syslog.firma.lan",
+                                                          "syslog_port": "514", "syslog_protocol": "udp",
+                                                          "syslog_format": "json", "syslog_facility": "13",
+                                                          "syslog_framing": "lf", "action": "save"},
+                 follow_redirects=False)
+    assert r.headers["location"].startswith("/settings/log-forwarding/syslog?msg=")
+    web.post("/settings/log-forwarding/http", data={"http_enabled": "1", "http_url": "https://siem.firma.lan/in",
+                                                    "action": "save"})
+    cfg = forward.config(app.state.db)
+    assert cfg["syslog_enabled"] and cfg["syslog_host"] == "syslog.firma.lan" and cfg["http_enabled"]
+    web.post("/settings/log-forwarding/http", data={"http_url": "https://siem.firma.lan/in", "action": "save"})
+    cfg = forward.config(app.state.db)
+    assert not cfg["http_enabled"] and cfg["syslog_enabled"]                  # nur das eigene Ziel ändert sich
+    assert web.get("/settings/log-forwarding/gibtsnicht").status_code == 404

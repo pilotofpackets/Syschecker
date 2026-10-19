@@ -105,8 +105,8 @@ def row_state(h: dict, client: bool = False) -> tuple[str, str, str]:
     if h.get("status") == "new":
         return "new", "neu", "noch kein Bericht"
     open_points = [label for key, label in (("security_count", "Sicherheitsupdates"), ("update_count", "Updates"),
-                                            ("reboot_required", "Neustart"), ("health_crit", "Zustand"),
-                                            ("health_warn", "Zustand"), ("drift_count", "Abweichungen"),
+                                            ("reboot_required", "Neustart"), ("health_crit", "Warnungen"),
+                                            ("health_warn", "Warnungen"), ("drift_count", "Abweichungen"),
                                             ("container_problems", "Container"), ("vuln_count", "Lücken"))
                    if h.get(key)]
     if open_points:
@@ -410,9 +410,8 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "container_problems": sum(h["container_problems"] or 0 for h in hosts),
         "container_updates": sum(h["container_updates"] or 0 for h in hosts),
     }
-    os_dist = Counter(h["os_pretty"] or "unbekannt" for h in hosts)
     from . import clients
-    return render(request, "dashboard.html", hosts=hosts, stats=stats, os_dist=os_dist.most_common(),
+    return render(request, "dashboard.html", hosts=hosts, stats=stats,
                   client_stats=clients.stats(db, settings.offline_after),
                   pending=db.list_pending())
 
@@ -1437,17 +1436,163 @@ def account_update(request: Request, current_password: str = Form(...), new_pass
 # Benachrichtigungen
 # --------------------------------------------------------------------------
 
-@router.get("/settings", response_class=HTMLResponse)
+# Benachrichtigungs-Dienste: Symbol, kurze Beschreibung, Anleitung (HTML)
+CHANNEL_INFO = {
+    "email": ("✉", "an Empfängerlisten und Admins über den eigenen Mailserver",
+              "SMTP-Server des Unternehmens eintragen (STARTTLS auf 587 oder SSL/TLS auf 465). Absender sollte eine "
+              "Adresse sein, die der Mailserver für dieses Konto zulässt."),
+    "slack": ("#", "Nachricht in einen Slack-Kanal",
+              "In Slack: <em>Apps → Incoming Webhooks → Add to Slack</em>, Kanal wählen, URL hier eintragen."),
+    "teams": ("⊞", "Nachricht in einen Kanal von Microsoft Teams",
+              "In Teams am Kanal: <em>… → Workflows → „Post to a channel when a webhook request is received“</em> "
+              "(bzw. „Bei Empfang einer Webhook-Anforderung im Kanal posten“), URL kopieren. Die alten "
+              "Office-365-Connectoren stellt Microsoft ab."),
+    "matrix": ("◆", "ein Bot schreibt in einen Matrix-Raum",
+               "Eigenes Bot-Konto anlegen, in den Raum einladen und beitreten lassen; Access-Token z. B. in Element "
+               "unter <em>Einstellungen → Hilfe &amp; Info → Zugriffstoken</em>. Raum-ID: <em>Raumeinstellungen → "
+               "Erweitert</em>."),
+    "telegram": ("✈", "ein Bot schreibt in einen Chat oder eine Gruppe",
+                 "Bot bei <code>@BotFather</code> anlegen (<code>/newbot</code>), Token eintragen, Bot in die Gruppe "
+                 "holen. Chat-ID: eine Nachricht in die Gruppe schreiben und "
+                 "<code>https://api.telegram.org/bot&lt;Token&gt;/getUpdates</code> aufrufen. API-Adresse nur bei "
+                 "eigenem Bot-API-Server ändern."),
+    "ntfy": ("🔔", "Push-Nachricht aufs Handy (ntfy-App)",
+             "Thema in der ntfy-App abonnieren. Auf ntfy.sh ist jedes Thema öffentlich – langes, zufälliges Thema "
+             "wählen oder eigenen Server mit Zugriffstoken nutzen. Die Priorität richtet sich nach dem schwersten "
+             "Ereignis."),
+    "webhook": ("{ }", "JSON an eine eigene Adresse, optional signiert",
+                "POST mit JSON <code>{source, subject, text, severity, events: [{kind, severity, title, body, host_id, "
+                "hostname, ts}]}</code>. Mit Geheimnis: Header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 "
+                "des Rumpfs&gt;</code>."),
+}
+
+
+def _notify_data(cfg: dict) -> dict:
+    """Aktuelle Einstellungen in der Form, die adminops.save_notify erwartet (Geheimnisse leer = unverändert)."""
+    e, s = cfg["email"], cfg["slack"]
+    data = {"email": {"enabled": e.get("enabled"), "host": e.get("host"), "port": e.get("port"),
+                      "security": e.get("security"), "username": e.get("username"), "password": "",
+                      "sender": e.get("sender"), "recipients": list(e.get("recipients") or []),
+                      "to_admins": e.get("to_admins"), "events": notify.channel_events(cfg, "email")},
+            "slack": {"enabled": s.get("enabled"), "webhook_url": "", "events": notify.channel_events(cfg, "slack")},
+            "route_mode": cfg.get("route_mode")}
+    for ch, fields in notify.CHANNEL_FIELDS.items():
+        conf = cfg.get(ch) or {}
+        data[ch] = {"enabled": conf.get("enabled"), "events": notify.channel_events(cfg, ch),
+                    **{key: "" if secret else (conf.get(key) or "") for key, _, secret, *_ in fields}}
+    return data
+
+
+def _channel_status(cfg: dict, ch: str) -> str:
+    if ch == "email":
+        ready = bool(cfg["email"].get("host"))
+    elif ch == "slack":
+        ready = bool(cfg["slack"].get("webhook_url"))
+    else:
+        ready = not notify.missing(cfg, ch)
+    if notify.active(cfg, ch):
+        return "aktiv"
+    return "eingerichtet, aus" if ready else "nicht eingerichtet"
+
+
+@router.get("/settings/notifications", response_class=HTMLResponse)
 def notify_settings(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     cfg = notify.load_config(db)
     from .teams import ROUTE_MODES
-    return render(request, "settings.html", channel_events=notify.channel_events, cfg=cfg, events=notify.EVENTS,
-                  route_modes=ROUTE_MODES, CHANNELS=notify.CHANNELS, CHANNEL_FIELDS=notify.CHANNEL_FIELDS,
-                  missing=notify.missing, active=notify.active,
-                  log=db.query("SELECT * FROM notifications ORDER BY id DESC LIMIT 100"))
+    counts = {r["status"]: r["n"] for r in db.query("SELECT status, COUNT(*) AS n FROM notifications "
+                                                     "WHERE ts > ? GROUP BY status", (int(time.time()) - 7 * 86400,))}
+    return render(request, "settings.html", cfg=cfg, CHANNELS=notify.CHANNELS, CHANNEL_INFO=CHANNEL_INFO,
+                  status={ch: _channel_status(cfg, ch) for ch in notify.CHANNELS}, route_modes=ROUTE_MODES,
+                  ev_count={ch: sum(1 for v in notify.channel_events(cfg, ch).values() if v) for ch in notify.CHANNELS},
+                  n_events=len(notify.EVENTS), log_counts=counts)
 
 
-@router.post("/settings")
+@router.get("/settings/notifications/{channel}", response_class=HTMLResponse)
+def notify_channel_page(request: Request, channel: str, user: str = Depends(web_role("admin")),
+                        db: Database = Depends(get_db)):
+    if channel not in notify.CHANNELS:
+        raise HTTPException(status_code=404)
+    cfg = notify.load_config(db)
+    return render(request, "settings_channel.html", ch=channel, cfg=cfg, conf=cfg.get(channel) or {},
+                  label=notify.CHANNELS[channel], info=CHANNEL_INFO[channel], status=_channel_status(cfg, channel),
+                  fields=notify.CHANNEL_FIELDS.get(channel, []), events=notify.EVENTS,
+                  chosen=notify.channel_events(cfg, channel))
+
+
+@router.post("/settings/notifications/{channel}")
+async def notify_channel_save(request: Request, channel: str, user: str = Depends(web_role("admin")),
+                              db: Database = Depends(get_db)):
+    """Einen Dienst speichern; die übrigen bleiben, wie sie sind."""
+    if channel not in notify.CHANNELS:
+        raise HTTPException(status_code=404)
+    form = await request.form()
+    data = _notify_data(notify.load_config(db))
+    events = {k: form.get(f"ev_{k}") == "1" for k in notify.EVENTS}
+    if channel == "email":
+        data["email"] = {"enabled": form.get("enabled") == "1", "host": form.get("smtp_host", ""),
+                         "port": form.get("smtp_port"), "security": form.get("smtp_security"),
+                         "username": form.get("smtp_username", ""), "password": form.get("smtp_password"),
+                         "password_clear": form.get("smtp_password_clear") == "1",
+                         "sender": form.get("smtp_sender", ""), "recipients": form.getlist("recipients"),
+                         "to_admins": form.get("to_admins") == "1", "events": events}
+    elif channel == "slack":
+        data["slack"] = {"enabled": form.get("enabled") == "1", "webhook_url": form.get("slack_webhook", ""),
+                         "events": events}
+    else:
+        data[channel] = {"enabled": form.get("enabled") == "1", "events": events}
+        for key, *_ in notify.CHANNEL_FIELDS[channel]:
+            data[channel][key] = str(form.get(key) or "")
+            data[channel][key + "_clear"] = form.get(key + "_clear") == "1"
+    try:
+        adminops.save_notify(db, user, data, base_url(request))
+    except ValueError as e:
+        return redirect(f"/settings/notifications/{channel}", err=str(e))
+    return redirect(f"/settings/notifications/{channel}", msg="Gespeichert")
+
+
+@router.post("/settings/notifications-routing")
+async def notify_routing_save(request: Request, user: str = Depends(web_role("admin")),
+                              db: Database = Depends(get_db)):
+    data = _notify_data(notify.load_config(db))
+    data["route_mode"] = (await request.form()).get("route_mode")
+    adminops.save_notify(db, user, data, base_url(request))
+    return redirect("/settings/notifications", msg="Gespeichert")
+
+
+@router.get("/settings/notification-events", response_class=HTMLResponse)
+def notify_events_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    cfg = notify.load_config(db)
+    return render(request, "settings_events.html", cfg=cfg, events=notify.EVENTS, CHANNELS=notify.CHANNELS,
+                  chosen={ch: notify.channel_events(cfg, ch) for ch in notify.CHANNELS},
+                  status={ch: _channel_status(cfg, ch) for ch in notify.CHANNELS})
+
+
+@router.post("/settings/notification-events")
+async def notify_events_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    form = await request.form()
+    data = _notify_data(notify.load_config(db))
+    for ch in notify.CHANNELS:
+        data[ch]["events"] = {k: form.get(f"ev_{ch}_{k}") == "1" for k in notify.EVENTS}
+    try:
+        adminops.save_notify(db, user, data, base_url(request))
+    except ValueError as e:
+        return redirect("/settings/notification-events", err=str(e))
+    return redirect("/settings/notification-events", msg="Gespeichert")
+
+
+@router.get("/notifications", response_class=HTMLResponse)
+def notification_log(request: Request, status: str = "", user: str = Depends(web_role("admin")),
+                     db: Database = Depends(get_db)):
+    """Versandprotokoll: was wann über welchen Weg verschickt wurde (oder warum nicht)."""
+    sql, args = "SELECT * FROM notifications", ()
+    if status in ("sent", "failed", "pending", "skipped"):
+        sql, args = sql + " WHERE status = ?", (status,)
+    return render(request, "notifications_log.html", log=db.query(sql + " ORDER BY id DESC LIMIT 300", args),
+                  status=status, SEVERITY_LABEL={"critical": "kritisch", "warning": "Warnung", "info": "Info",
+                                                 "ok": "ok"})
+
+
+@router.post("/settings/notifications")
 async def notify_settings_save(request: Request, user: str = Depends(web_role("admin")),
                                db: Database = Depends(get_db)):
     form = await request.form()
@@ -1474,17 +1619,18 @@ async def notify_settings_save(request: Request, user: str = Depends(web_role("a
     try:
         adminops.save_notify(db, user, data, base_url(request))
     except ValueError as e:
-        return redirect("/settings", err=str(e))
-    return redirect("/settings", msg="Gespeichert")
+        return redirect("/settings/notifications", err=str(e))
+    return redirect("/settings/notifications", msg="Gespeichert")
 
 
-@router.post("/settings/test/{channel}")
+@router.post("/settings/notifications/{channel}/test")
 def notify_test(request: Request, channel: str, user: str = Depends(web_role("admin"))):
+    back = f"/settings/notifications/{channel}" if channel in notify.CHANNELS else "/settings/notifications"
     try:
         request.app.state.notifier.send_test(channel)
     except Exception as e:  # noqa: BLE001 - Fehler dem Admin anzeigen
-        return redirect("/settings", err=f"Test fehlgeschlagen: {e}")
-    return redirect("/settings", msg=f"Testnachricht über {channel} verschickt")
+        return redirect(back, err=f"Test fehlgeschlagen: {e}")
+    return redirect(back, msg=f"Testnachricht über {notify.CHANNELS.get(channel, channel)} verschickt")
 
 
 # --------------------------------------------------------------------------
