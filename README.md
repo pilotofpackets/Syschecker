@@ -68,10 +68,10 @@ Der Agent baut die Verbindung immer selbst auf (Pull). Maschinen hinter NAT oder
 
 ```bash
 cp deploy/.env.example deploy/.env      # Domain, Passwort, PUBLIC_URL anpassen
-docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Die Web-UI läuft dann unter `https://<SYSCHECKER_DOMAIN>` (Caddy kümmert sich um TLS – mit Zertifikat aus eurer internen CA, Let's Encrypt oder hinter einem vorhandenen Proxy, siehe [docs/tls.md](docs/tls.md)) und unter `http://<server>:8000`.
+Die Web-UI läuft dann unter `https://<SYSCHECKER_DOMAIN>`. Caddy kümmert sich um TLS, mit Zertifikat aus eurer internen CA, Let's Encrypt oder hinter einem vorhandenen Proxy ([docs/tls.md](docs/tls.md)). Erreichbar ist sie nur aus privaten Netzen bzw. `SYSCHECKER_ADMIN_NETS`. Der Server läuft als drei Container aus einem Image: `web` (Oberfläche und API), `ingest` (nur Agent- und Installer-Pfade, auch über `http://<server>:8000` für PXE) und `worker` (Hintergrundaufgaben). Details: [docs/architektur.md](docs/architektur.md).
 
 ### Server ohne Docker
 
@@ -214,7 +214,7 @@ Benutzer verwaltest du unter **Benutzer**, die Anmeldung über LDAP/Active Direc
 Passwort vergessen:
 
 ```bash
-syschecker-server reset-password admin        # Docker: docker compose exec syschecker syschecker-server reset-password admin
+syschecker-server reset-password admin        # Docker: docker compose -f deploy/docker-compose.yml exec web syschecker-server reset-password admin
 ```
 
 ## Clients (Arbeitsplätze, Laptops)
@@ -404,6 +404,8 @@ Für `SYSCHECKER_PUBLIC_URL` am besten einen **DNS-Namen** verwenden (z. B. `htt
 | `SYSCHECKER_AGENT_PUBKEY` | – | öffentlicher Schlüssel eines **offline** verwahrten Signaturschlüssels; dann signiert der Server nicht selbst (siehe `docs/sicherheit.md`) |
 | `SYSCHECKER_PROVISIONING_URL` | – | optionale HTTP-Adresse **nur** für Boot-Dateien/Installer-Konfiguration (PXE) |
 | `SYSCHECKER_SECURE_COOKIES` | wie `REQUIRE_HTTPS` | Cookies nur über HTTPS |
+| `SYSCHECKER_ROLE` | `all` | Rolle des Prozesses: `all`, `web` (Oberfläche + API), `ingest` (nur Agent-/Installer-Pfade), `worker` (nur Hintergrundaufgaben, genau einmal) – siehe [docs/architektur.md](docs/architektur.md) |
+| `SYSCHECKER_ADMIN_NETS` | `private_ranges` | nur Docker/Caddy: Netze, aus denen Oberfläche und Benutzer-API erreichbar sind (Leerzeichen-getrennt, z. B. `10.10.0.0/24 10.99.0.0/16`); Agent-Pfade gelten überall |
 | `SYSCHECKER_HOST` / `SYSCHECKER_PORT` | `0.0.0.0` / `8000` | Adresse und Port des Servers |
 | `SYSCHECKER_TRUSTED_PROXIES` | `127.0.0.1` | Reverse-Proxys, deren `X-Forwarded-*` gelten (Docker: nur der Caddy-Container). Nie `*`, wenn der Server-Port direkt erreichbar ist |
 | `SYSCHECKER_AGENT_DIR` | `agent/` im Paket | Verzeichnis der ausgelieferten Agent-Dateien (Linux und Windows) |

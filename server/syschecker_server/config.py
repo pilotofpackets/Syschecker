@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+ROLES = ("all", "web", "ingest", "worker")
 
 
 @dataclass
@@ -29,6 +30,12 @@ class Settings:
     ping_interval: int = field(default_factory=lambda: int(os.environ.get("SYSCHECKER_PING_INTERVAL", "10")))
     # Hintergrund-Thread für Benachrichtigungen und Offline-Erkennung (in Tests aus)
     background_tasks: bool = True
+    # Rolle des Prozesses (getrennte Container, siehe docs/architektur.md):
+    #   all    – alles in einem Prozess (Standard, systemd/ein Container)
+    #   web    – Oberfläche und REST-API für Benutzer, ohne Hintergrundaufgaben
+    #   ingest – nur was Agents und Installer brauchen (Melden, Jobs, Installer, Boot-Dateien)
+    #   worker – nur Hintergrundaufgaben (Zeitpläne, Ping, Benachrichtigungen, Weiterleitung); genau einmal starten
+    role: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_ROLE", "all").strip().lower() or "all")
     # HTTPS erzwingen: Web, API und Agent nur über HTTPS (Standard). Für lokale Tests abschaltbar.
     require_https: bool = field(
         default_factory=lambda: os.environ.get("SYSCHECKER_REQUIRE_HTTPS", "true").lower() in ("1", "true", "yes"))
@@ -60,6 +67,8 @@ class Settings:
     backup_dir: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_BACKUP_DIR", ""))
 
     def __post_init__(self) -> None:
+        if self.role not in ROLES:
+            raise ValueError(f"SYSCHECKER_ROLE={self.role!r} unbekannt – erlaubt: {', '.join(ROLES)}")
         data = Path(self.db_path).resolve().parent
         if not self.agent_signing_key:
             self.agent_signing_key = str(data / "agent-signing.key")

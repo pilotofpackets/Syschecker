@@ -1,20 +1,61 @@
 # Start: cp deploy/.env.example deploy/.env && $EDITOR deploy/.env && docker compose -f deploy/docker-compose.yml up -d
+#
+# Drei Prozesse aus demselben Image, eine gemeinsame Datenbank (Volume syschecker-data) – siehe docs/architektur.md:
+#   worker – Hintergrundaufgaben (Zeitpläne, Ping, Benachrichtigungen, Log-Weiterleitung). Genau EINMAL.
+#   web    – Oberfläche und REST-API für Benutzer (auch für eine spätere Handy-App)
+#   ingest – nur Agent- und Installer-Pfade (Melden, Jobs, Installer, Boot-Dateien)
+# Caddy verteilt nach Pfad: Agent-Pfade -> ingest, alles andere -> web (nur aus SYSCHECKER_ADMIN_NETS).
+
+x-syschecker: &syschecker
+  build: ..
+  image: syschecker:local
+  restart: unless-stopped
+  env_file: .env
+  volumes:
+    - syschecker-data:/data
+    - ./tls:/tls:ro            # interne CA (ca.crt) für SYSCHECKER_CA_FILE
+
 services:
-  syschecker:
-    build: ..
-    restart: unless-stopped
-    env_file: .env
+  # Startet zuerst: legt beim ersten Start Datenbank, Tokens und Admin an und bringt das Schema auf Stand.
+  worker:
+    <<: *syschecker
     environment:
-      # Nur Caddy (feste Adresse unten) darf X-Forwarded-* setzen. Nicht "*": Port 8000 ist direkt erreichbar,
-      # sonst könnte jeder per Header HTTPS vortäuschen oder seine IP in Audit-Log/Freigabe fälschen.
-      SYSCHECKER_TRUSTED_PROXIES: "172.30.53.2"
+      SYSCHECKER_ROLE: worker
     networks:
       syschecker:
-    volumes:
-      - syschecker-data:/data
-      - ./tls:/tls:ro          # interne CA (ca.crt) für SYSCHECKER_CA_FILE
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  web:
+    <<: *syschecker
+    environment:
+      SYSCHECKER_ROLE: web
+      # Nur Caddy (feste Adresse unten) darf X-Forwarded-* setzen – sonst könnte jemand HTTPS oder seine IP
+      # in Audit-Log, Kontosperre und Freigabe vortäuschen.
+      SYSCHECKER_TRUSTED_PROXIES: "172.30.53.2"
+    depends_on:
+      worker:
+        condition: service_healthy
+    networks:
+      syschecker:
+    # Kein eigener Port: nur über Caddy erreichbar.
+
+  ingest:
+    <<: *syschecker
+    environment:
+      SYSCHECKER_ROLE: ingest
+      SYSCHECKER_TRUSTED_PROXIES: "172.30.53.2"
+    depends_on:
+      worker:
+        condition: service_healthy
+    networks:
+      syschecker:
     ports:
-      # Direkt erreichbar (HTTP) – z. B. für PXE/Installer im LAN. Ohne Caddy diese Zeile behalten.
+      # Direkt per HTTP – nur für PXE/Installer (SYSCHECKER_PROVISIONING_URL). Erreichbar sind hier ausschließlich
+      # Agent-/Installer-Pfade, nie Oberfläche oder Admin-API. Ohne PXE diese zwei Zeilen löschen.
       - "8000:8000"
 
   # TLS-Reverse-Proxy. Zertifikat aus eurer internen CA in deploy/tls/ (Standard), alternativ Let's Encrypt
@@ -32,8 +73,11 @@ services:
     environment:
       SYSCHECKER_DOMAIN: ${SYSCHECKER_DOMAIN:-syschecker.localhost}
       SYSCHECKER_TLS_MODE: ${SYSCHECKER_TLS_MODE:-files}
+      # Netze, aus denen Oberfläche und Benutzer-API erreichbar sind (Admin-LAN, VPN). Agent-Pfade gelten überall.
+      SYSCHECKER_ADMIN_NETS: ${SYSCHECKER_ADMIN_NETS:-private_ranges}
     depends_on:
-      - syschecker
+      - web
+      - ingest
     networks:
       syschecker:
         ipv4_address: 172.30.53.2

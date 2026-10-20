@@ -168,9 +168,9 @@ Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, 
 
 | Port | von | wofür | nötig? |
 |---|---|---|---|
-| **443/tcp** | allen Agents und Admins | Web-UI, API, Agent-Verbindungen (Caddy) | ja |
+| **443/tcp** | allen Agents und Admins | Web-UI, API, Agent-Verbindungen (Caddy). Docker: Web-UI und Benutzer-API nur aus `SYSCHECKER_ADMIN_NETS`, Agent-Pfade gehen an den eigenen Container `ingest` ([architektur.md](architektur.md)) | ja |
 | 80/tcp | LAN | Caddy: Weiterleitung auf HTTPS; aus dem Internet nur bei Let's Encrypt (`SYSCHECKER_TLS_MODE=auto`) | nein |
-| 8000/tcp | Installationsnetz | `SYSCHECKER_PROVISIONING_URL`: HTTP nur für Boot-Dateien und Installer-Konfiguration (PXE/iPXE) | nur für PXE, sonst sperren. Alles andere wird über HTTP abgelehnt |
+| 8000/tcp | Installationsnetz | `SYSCHECKER_PROVISIONING_URL`: HTTP nur für Boot-Dateien und Installer-Konfiguration (PXE/iPXE); Docker: nur der Container `ingest`, Oberfläche und Admin-API gibt es dort nicht | nur für PXE, sonst sperren. Alles andere wird über HTTP abgelehnt |
 
 ### Auf dem syschecker-Server: ausgehend
 
@@ -288,7 +288,7 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 
 1. **HTTPS überall**: am besten mit einem Zertifikat aus eurer internen CA und `SYSCHECKER_CA_FILE` – dann bekommen alle neuen Maschinen die CA automatisch, und auch Mailserver/Proxmox mit Zertifikaten der eigenen CA werden geprüft ([tls.md](tls.md)). Dazu `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_SECURE_COOKIES=true`.
 2. **Port 8000 nur im Installationsnetz** freigeben bzw. ganz schließen, wenn du kein PXE/ISO nutzt.
-3. **Web-UI nicht öffentlich**, sondern nur über VPN oder Management-Netz erreichbar machen.
+3. **Web-UI nicht öffentlich**, sondern nur über VPN oder Management-Netz erreichbar machen – in Docker mit `SYSCHECKER_ADMIN_NETS` (Standard: nur private Netze), siehe [architektur.md](architektur.md).
 4. **Wenige Admins und Operatoren**; alle anderen bekommen die Rolle Betrachter. Benachrichtigung „Konto erhält Admin-Rechte“ und „Neuer SSH-Key“ aktiv lassen.
 5. **Profile mit SSH-Keys statt Passwort.**
 6. **Registrierungs-Token rotieren**, wenn ISOs, Snippets oder PXE-Konfigurationen nicht mehr gebraucht werden oder in falsche Hände geraten sein könnten.

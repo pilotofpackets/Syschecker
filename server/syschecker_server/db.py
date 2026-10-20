@@ -953,7 +953,7 @@ class Database:
     def __init__(self, path: str):
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
         self.conn.row_factory = sqlite3.Row
         self.lock = threading.RLock()
         self.path = path
@@ -1110,7 +1110,7 @@ class Database:
             return self.query(sql, params)
         with self._ro_lock:
             if self._ro is None:
-                self._ro = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False)
+                self._ro = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False, timeout=30)
                 self._ro.row_factory = sqlite3.Row
             return [dict(r) for r in self._ro.execute(sql, params).fetchall()]
 

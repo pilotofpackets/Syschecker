@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import threading
+import time
 from urllib.parse import quote
 
 from . import proxmox
@@ -189,6 +190,9 @@ def sync_all(db: Database, details: bool = False) -> dict:
 
 def scheduled_task(db: Database):
     def proxmox_sync_if_due(now_ts: float) -> None:
+        asked = float(db.get_setting("proxmox_refresh_soon") or 0)
+        if asked > _last["status"]:                # Aktion in einem anderen Prozess (Rolle web)
+            _last["status"] = 0.0
         if now_ts - _last["status"] < STATUS_EVERY or not proxmox.list_clusters(db):
             return
         details = now_ts - _last["details"] >= DETAILS_EVERY
@@ -475,9 +479,11 @@ def rollback(db: Database, vm: dict, name: str, start: bool, client=None) -> Non
     upid = client.snapshot_rollback(vm["node"], vm["vmid"], name, vm["kind"], start)
     client.wait_task(vm["node"], upid, timeout=1800)
     _refresh_snapshots(db, vm, client)
-    refresh_soon()
+    refresh_soon(db)
 
 
-def refresh_soon() -> None:
-    """Nach einer Aktion: Status beim nächsten Durchlauf sofort abgleichen."""
+def refresh_soon(db: Database) -> None:
+    """Nach einer Aktion: Status beim nächsten Durchlauf sofort abgleichen – auch wenn der Abgleich in einem
+    anderen Prozess läuft (Rollen web/worker), daher zusätzlich als Einstellung in der Datenbank."""
     _last["status"] = 0.0
+    db.set_setting("proxmox_refresh_soon", str(time.time()))

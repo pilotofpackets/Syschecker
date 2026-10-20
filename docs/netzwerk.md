@@ -18,10 +18,10 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 
 | Port | von | wofür | Pflicht? |
 |---|---|---|---|
-| **443/tcp** | Admins, Agents, Installer, neue VMs, Bestellportal | Weboberfläche, REST-API, Agent-API, `install.sh`, Agent-Datei | **ja** |
+| **443/tcp** | Admins, Agents, Installer, neue VMs, Bestellportal | Weboberfläche und REST-API (Docker: nur aus `SYSCHECKER_ADMIN_NETS`, Standard private Netze), Agent-API, `install.sh`, Agent-Datei (überall) – [architektur.md](architektur.md) | **ja** |
 | 80/tcp | LAN | nur Weiterleitung auf HTTPS (Caddy); aus dem Internet nur bei Let's Encrypt | nein |
 | (443/tcp) | Prometheus | Metriken `/api/v1/metrics` mit API-Token ([monitoring.md](monitoring.md)) – derselbe Port | nein |
-| 8000/tcp | Installationsnetz | nur wenn `SYSCHECKER_PROVISIONING_URL` gesetzt ist: Boot-Dateien und Installer-Konfiguration für PXE per HTTP | nur für PXE |
+| 8000/tcp | Installationsnetz | nur wenn `SYSCHECKER_PROVISIONING_URL` gesetzt ist: Boot-Dateien und Installer-Konfiguration für PXE per HTTP (Docker: Container `ingest`, nur Agent-/Installer-Pfade) | nur für PXE |
 
 ### Ausgehend
 

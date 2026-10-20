@@ -100,9 +100,9 @@ Verzeichnis: <code>{{ directory }}</code></p>
   <h2 style="margin-top:0">Wiederherstellen</h2>
   <pre># Server stoppen, dann:
 syschecker-server restore {{ directory }}/{{ backups[0].name if backups else 'syschecker-JJJJMMTT-HHMMSS.tar.gz' }} --force
-# Docker: docker compose -f deploy/docker-compose.yml stop syschecker
-#         docker compose -f deploy/docker-compose.yml run --rm syschecker syschecker-server restore /data/backups/&lt;datei&gt; --force
-# Server starten</pre>
+# Docker: docker compose -f deploy/docker-compose.yml stop web ingest worker
+#         docker compose -f deploy/docker-compose.yml run --rm --no-deps worker syschecker-server restore /data/backups/&lt;datei&gt; --force
+# Server starten (Docker: docker compose -f deploy/docker-compose.yml up -d)</pre>
   <p class="muted">Die bisherige Datenbank wird dabei nicht gelöscht, sondern in <code>….vor-restore-&lt;zeit&gt;</code> umbenannt.</p>
 </div>
 {% endblock %}

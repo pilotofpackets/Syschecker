@@ -184,7 +184,7 @@ def vm_order_action(plan_id: int, body: VmAction, user: str = Depends(api_role("
         vms.action(db, vm["cluster_id"], vm["vmid"], body.action)
     except proxmox.ProxmoxError as e:
         raise HTTPException(status_code=502, detail=str(e))
-    vms.refresh_soon()
+    vms.refresh_soon(db)
     db.audit(user, f"vm.{body.action}", f"API {row['hostname']}")
     return describe(db, db.get_plan(plan_id), settings)
 

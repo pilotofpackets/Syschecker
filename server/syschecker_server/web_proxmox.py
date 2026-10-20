@@ -251,7 +251,7 @@ def vm_action(cluster_id: int, vmid: int, what: str = Form(...), back: str = For
         vms.action(db, cluster_id, vmid, what)
     except proxmox.ProxmoxError as e:
         return redirect(_back(back, cluster_id, vmid), err=str(e))
-    vms.refresh_soon()
+    vms.refresh_soon(db)
     db.audit(user, f"vm.{what}", f"{cluster_id}/{vmid}")
     return redirect(_back(back, cluster_id, vmid), msg=f"VM {vmid}: {vms.ACTIONS[what]} ausgelöst")
 

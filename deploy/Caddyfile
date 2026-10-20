@@ -2,6 +2,9 @@
 #   files    – Zertifikat aus eurer internen CA (oder von certbot) in deploy/tls/server.crt + server.key  (empfohlen)
 #   auto     – Caddy holt ein Let's-Encrypt-Zertifikat (nur mit öffentlich auflösbarer Domain, Port 80 von außen)
 #   internal – Caddy betreibt eine eigene kleine CA (Root: caddy-data/caddy/pki/authorities/local/root.crt)
+#
+# Verteilung (docs/architektur.md): Agent- und Installer-Pfade -> ingest, alles andere -> web.
+# Die Liste entspricht server/syschecker_server/roles.py (INGEST_PREFIXES/INGEST_PATHS) – beide gemeinsam ändern.
 
 (tls-files) {
 	tls /tls/server.crt /tls/server.key
@@ -15,10 +18,21 @@
 {$SYSCHECKER_DOMAIN} {
 	import tls-{$SYSCHECKER_TLS_MODE:files}
 	encode gzip
-	reverse_proxy syschecker:8000 {
-		# große Downloads (Installer-ISO) nicht abbrechen
-		transport http {
-			read_timeout 30m
+
+	@ingest path /api/v1/agent/* /agent/* /macos/* /boot/* /provision/* /healthz /ca.crt /install.sh /api/v1/windows/setup /api/v1/windows/setup/log /windows/install-agent.ps1 /windows/syschecker-agent.ps1 /windows/syschecker-agent.ps1.sig /windows/agent-version
+	handle @ingest {
+		reverse_proxy ingest:8000 {
+			# große Downloads (Installer-ISO) nicht abbrechen
+			transport http {
+				read_timeout 30m
+			}
 		}
+	}
+
+	handle {
+		# Oberfläche und Benutzer-API nur aus den Admin-Netzen (SYSCHECKER_ADMIN_NETS), sonst wie nicht vorhanden
+		@outside not remote_ip {$SYSCHECKER_ADMIN_NETS:private_ranges}
+		respond @outside 404
+		reverse_proxy web:8000
 	}
 }

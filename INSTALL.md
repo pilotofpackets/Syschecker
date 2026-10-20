@@ -253,14 +253,17 @@ Andere Wege (Let's Encrypt, vorhandener Reverse-Proxy mit certbot, Caddys eigene
 ### B2. Starten
 
 ```bash
-sudo docker compose -f deploy/docker-compose.yml up -d --build
-sudo docker compose -f deploy/docker-compose.yml logs -f syschecker   # Kontrolle, Strg + C beendet
+sudo docker compose -f deploy/docker-compose.yml up -d --build --remove-orphans
+sudo docker compose -f deploy/docker-compose.yml ps                  # worker, web, ingest, caddy laufen
+sudo docker compose -f deploy/docker-compose.yml logs -f worker web ingest   # Kontrolle, Strg + C beendet
 ```
+
+Es starten drei syschecker-Container aus demselben Image: `web` (Oberfläche und API), `ingest` (nur für Agents und Installer) und `worker` (Hintergrundaufgaben). Davor läuft Caddy. Warum und wie: [docs/architektur.md](docs/architektur.md). Die Oberfläche ist nur aus privaten Netzen (LAN, VPN) erreichbar. Enger fassen geht mit `SYSCHECKER_ADMIN_NETS` in `deploy/.env`.
 
 Im Browser `https://syschecker.firma.lan` öffnen, mit `admin` und dem Passwort anmelden. Passwort vergessen:
 
 ```bash
-sudo docker compose -f deploy/docker-compose.yml exec syschecker syschecker-server reset-password admin
+sudo docker compose -f deploy/docker-compose.yml exec web syschecker-server reset-password admin
 ```
 
 ### B3. Einrichten

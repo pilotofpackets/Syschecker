@@ -309,7 +309,7 @@ def vm_action(cluster_id: int, vmid: int, body: ActionIn, user: str = Depends(ap
         upid = vms.action(db, cluster_id, vmid, body.action)
     except proxmox.ProxmoxError as e:
         raise _pve_error(e)
-    vms.refresh_soon()
+    vms.refresh_soon(db)
     db.audit(user, f"vm.{body.action}", f"{cluster_id}/{vmid}")
     return {"cluster_id": cluster_id, "vmid": vmid, "action": body.action, "upid": upid,
             "message": f"VM {vmid}: {vms.ACTIONS[body.action]} ausgelöst"}
