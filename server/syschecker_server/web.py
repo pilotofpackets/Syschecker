@@ -239,22 +239,25 @@ def _send_mfa_mail(request: Request, row: dict) -> str | None:
     return None
 
 
-@router.post("/login")
-def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/"),
-          db: Database = Depends(get_db), settings=Depends(get_settings)):
+def check_credentials(request: Request, db: Database, settings, username: str, password: str,
+                      via: str = "") -> tuple[dict | None, str, int, dict]:
+    """Benutzer und Passwort prüfen wie beim Web-Login (Adress- und Kontosperre, LDAP, Audit, Fehlversuche).
+    Liefert (Benutzer, Fehlertext, HTTP-Status, Zusatzangaben); bei Erfolg (row, "", 200, {}). Der zweite Faktor
+    wird danach geprüft. `via` landet im Audit-Log (z. B. "App")."""
     row = db.get_user(username.strip().lower())
     ip = request.client.host if request.client else ""
+    where = f"{ip} ({via})" if via else ip
     ip_until = db.ip_locked_until(ip)
     if ip_until:
         time.sleep(1)
-        db.audit(username.strip()[:64], "login.ip_locked", ip)
-        return render(request, "login.html", next=next, user=None, error=_ip_locked_message(ip_until))
+        db.audit(username.strip()[:64], "login.ip_locked", where)
+        return None, _ip_locked_message(ip_until), 429, {"locked_until": ip_until}
     # Kontosperre gilt nicht für Adressen, von denen sich der Benutzer schon erfolgreich angemeldet hat – sonst
     # könnte jeder, der den Namen kennt, ein Admin-Konto mit gelegentlichen Fehlversuchen dauerhaft aussperren
     if row and (row.get("locked_until") or 0) > time.time() and not db.ip_known(row["username"], ip):
         time.sleep(1)
-        db.audit(row["username"], "login.locked", ip)
-        return render(request, "login.html", next=next, user=None, error=_locked_message(row["locked_until"]))
+        db.audit(row["username"], "login.locked", where)
+        return None, _locked_message(row["locked_until"]), 423, {"locked_until": row["locked_until"]}
     source = (row or {}).get("source") or "local"
     ok = bool(row) and source == "local" and verify_password(password, row["password_hash"])
     acfg = auth_ext.config(db)
@@ -265,24 +268,31 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
             if info:
                 access = auth_ext.map_access(acfg, info["groups"])
                 if not access:
-                    db.audit(info["username"], "login.denied", f"{ip}: keine freigegebene LDAP-Gruppe")
-                    return render(request, "login.html", next=next, user=None,
-                                  error="Anmeldung korrekt, aber dein Konto ist in keiner für syschecker freigegebenen "
-                                        "Gruppe – wende dich an einen Admin")
+                    db.audit(info["username"], "login.denied", f"{where}: keine freigegebene LDAP-Gruppe")
+                    return None, ("Anmeldung korrekt, aber dein Konto ist in keiner für syschecker freigegebenen "
+                                  "Gruppe – wende dich an einen Admin"), 403, {}
                 row = auth_ext.provision(db, "ldap", info["username"], info["email"], access)
                 ok = True
         except auth_ext.AuthError as e:
             log.warning("LDAP-Anmeldung %s: %s", username.strip()[:64], e)
-            return render(request, "login.html", next=next, user=None,
-                          error=f"Anmeldung über das Verzeichnis gerade nicht möglich: {e}")
+            return None, f"Anmeldung über das Verzeichnis gerade nicht möglich: {e}", 502, {}
     if not ok or row["disabled"]:
         time.sleep(1)
-        db.audit(username.strip()[:64], "login.failed", ip)
+        db.audit(username.strip()[:64], "login.failed", where)
         if row:
             _count_failure(request, db, row, settings, ip)
         else:
             _count_ip_failure(request, db, settings, ip)
-        return render(request, "login.html", next=next, user=None, error="Benutzername oder Passwort falsch")
+        return None, "Benutzername oder Passwort falsch", 401, {}
+    return row, "", 200, {}
+
+
+@router.post("/login")
+def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/"),
+          db: Database = Depends(get_db), settings=Depends(get_settings)):
+    row, error, _, _ = check_credentials(request, db, settings, username, password)
+    if not row:
+        return render(request, "login.html", next=next, user=None, error=error)
     target = next if next.startswith("/") and not next.startswith("//") else "/"
     if not row["mfa_method"]:
         return _start_session(request, row, target, settings)
@@ -1259,6 +1269,10 @@ def account(request: Request, user: str = Depends(require_web_user), db: Databas
            "email_ready": bool(notify.load_config(db)["email"]["enabled"]),
            "api_tokens": db.list_api_tokens(user), "my_role": row["role"], "now": int(time.time()),
            "created_token": new_token}
+    from . import appdevices
+    pair = appdevices.pairing(request.app.state.settings, base_url(request))
+    ctx.update(pairing=pair, pairing_qr=mfa.qr_svg(pair["payload"]),
+               devices=[appdevices.describe(db, d) for d in appdevices.list_devices(db, user)])
     if row["totp_pending"]:
         uri = mfa.otpauth_uri(row["totp_pending"], user)
         ctx.update(totp_pending=row["totp_pending"], totp_uri=uri, totp_qr=mfa.qr_svg(uri))
@@ -1504,7 +1518,14 @@ def notify_settings(request: Request, user: str = Depends(web_role("admin")), db
     return render(request, "settings.html", cfg=cfg, CHANNELS=notify.CHANNELS, CHANNEL_INFO=CHANNEL_INFO,
                   status={ch: _channel_status(cfg, ch) for ch in notify.CHANNELS}, route_modes=ROUTE_MODES,
                   ev_count={ch: sum(1 for v in notify.channel_events(cfg, ch).values() if v) for ch in notify.CHANNELS},
-                  n_events=len(notify.EVENTS), log_counts=counts)
+                  n_events=len(notify.EVENTS), log_counts=counts, app_push=_app_push_status(db))
+
+
+def _app_push_status(db: Database) -> dict:
+    from . import apppush
+    pcfg = apppush.load(db)
+    return {"active": apppush.active(pcfg), "ready": not apppush.missing(pcfg),
+            "devices": db.one("SELECT COUNT(*) AS n FROM devices WHERE apns_token != ''")["n"]}
 
 
 @router.get("/settings/notifications/{channel}", response_class=HTMLResponse)

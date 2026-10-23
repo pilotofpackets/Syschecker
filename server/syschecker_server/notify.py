@@ -304,11 +304,18 @@ class Notifier:
             forward.event(self.db, kind, SEVERITY.get(kind, "info"), title, body, host)
         except Exception:  # noqa: BLE001
             log.exception("Weiterleitung des Ereignisses")
+        from .maintenance import active_id
+        in_maintenance = bool(host and active_id(self.db, host.get("id")))
+        if not in_maintenance:                               # App: Feed, Push, Stream – unabhängig von den Kanälen
+            try:
+                from . import appdevices
+                appdevices.record_event(self.db, kind, SEVERITY.get(kind, "info"), title, body, host)
+            except Exception:  # noqa: BLE001
+                log.exception("Ereignis für die App")
         cfg = load_config(self.db)
         if not (cfg["events"].get(kind, False) or any(channel_events(cfg, ch).get(kind, False) for ch in CHANNELS)):
             return False
-        from .maintenance import active_id
-        if host and active_id(self.db, host.get("id")):
+        if in_maintenance:
             return False                                     # Host im Wartungsmodus
         if not any(active(cfg, ch) for ch in CHANNELS) and \
                 not (host and self.db.one("SELECT 1 FROM teams WHERE slack_webhook != '' OR webhooks_json != '[]' "
@@ -516,9 +523,12 @@ class Notifier:
         try:
             self.check_offline()
             self.deliver_pending()
+            from . import appdevices, apppush
+            apppush.deliver(self.db)                         # Apple Push an die App (inhaltsleer)
             # alte Einträge aufräumen
             self.db.execute("DELETE FROM notifications WHERE ts < ? AND status != 'pending'",
                             (now() - 30 * 86400,))
+            appdevices.prune(self.db)
         except Exception:  # noqa: BLE001 - Thread darf nicht sterben
             log.exception("Fehler im Benachrichtigungs-Thread")
 

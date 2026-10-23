@@ -1,0 +1,86 @@
+# App für iPhone und iPad – Server-Seite
+
+Die syschecker-App (SwiftUI, eigenes Repository [System-Checker-APP](https://github.com/pilotofpackets/System-Checker-APP)) kann dasselbe wie die Weboberfläche, mit denselben Rechten. Diese Seite beschreibt, was der Server dafür bereitstellt und wie man ihn einrichtet. Eine Android-App folgt später als eigene native App und nutzt dieselbe API.
+
+> **Stand:** Die Server-Seite ist gebaut und getestet (`tests/test_app_api.py`, Stream auch durch Caddy). Die App selbst ist noch nicht auf einem Gerät gelaufen. Den Versand über Apple Push konnte ich nicht gegen Apples Server testen, nur mit simuliertem Gegenüber.
+
+## Überblick
+
+| Was | Wie |
+|---|---|
+| Erreichbarkeit | nur LAN/VPN. Die App spricht mit dem Container `web`, den Caddy nur aus `SYSCHECKER_ADMIN_NETS` durchlässt ([architektur.md](architektur.md)) |
+| Koppeln | QR-Code unter **Mein Konto → App verbinden** (Adresse + Fingerabdruck der internen CA) |
+| Anmelden | Benutzer + Passwort (lokal oder LDAP) + zweiter Faktor (TOTP, E-Mail-Code oder Wiederherstellungscode), mit Konto- und Adresssperre und Audit-Log wie im Web. SSO (OIDC) geht in der App noch nicht |
+| Rechte | wie im Web: Rolle und Hostgruppen des Benutzers. Rollenwechsel und Sperren wirken sofort |
+| Geräte | **Mein Konto** (eigene) und **Verwaltung → Zugang → App-Geräte** (alle, für Admins): ansehen und abmelden |
+| Meldungen | 1. Abruf im Hintergrund, 2. Apple Push ohne Inhalt, 3. Local Push im Firmen-WLAN – alles parallel möglich |
+
+## Einrichten
+
+1. **Interne CA hinterlegen** (empfohlen): `SYSCHECKER_CA_FILE` setzen ([tls.md](tls.md)). Dann enthält der QR-Code den Fingerabdruck der CA, und die App vertraut genau dieser CA, ohne dass auf dem iPhone ein Zertifikatsprofil installiert werden muss. Ohne CA-Datei zeigt die App das Zertifikat beim ersten Verbinden zur Bestätigung an.
+2. **Netz**: Die App braucht Zugriff auf `https://<syschecker>` (443) aus dem WLAN bzw. über VPN. Für unterwegs ein VPN mit „bei Bedarf verbinden“ für die syschecker-Adresse.
+3. **Koppeln**: In der Weboberfläche **Mein Konto → App verbinden** öffnen, in der App „QR-Code scannen“, anmelden. Wer die Pflicht-2FA (Verwaltung → Benutzer) noch nicht eingerichtet hat, muss das zuerst im Web tun.
+4. **Optional – Apple Push**: siehe unten.
+
+## Tokens
+
+Bei der Anmeldung legt der Server zwei Tokens für das Gerät an. Beide stehen unter **Mein Konto → API-Tokens** und verschwinden, wenn das Gerät abgemeldet wird:
+
+| Token | Rechte | Liegt in der App |
+|---|---|---|
+| **Geräte-Token** („App: iPhone von …“) | wie der Benutzer im Web (Rolle, Hostgruppen) | im Schlüsselbund, nur nach Face ID lesbar (`biometryCurrentSet`: kommt ein neues Gesicht oder ein neuer Finger hinzu, ist es unbrauchbar) |
+| **Feed-Token** („… – Meldungen“) | **nur** `GET /app/feed`, `GET /app/stream`, `GET /app/device`; alles andere → 403 | nach dem ersten Entsperren lesbar, damit Hintergrundabruf und Push-Erweiterungen ohne Face ID arbeiten können |
+
+Beide laufen 90 Tage und verlängern sich bei Nutzung. Ein Gerät, das 90 Tage nicht benutzt wurde, muss sich neu anmelden. „Abmelden“ (in der App, unter Mein Konto oder durch einen Admin) widerruft beide sofort. Wird das Konto deaktiviert, gelten beide nicht mehr.
+
+## Meldungen auf dem Gerät
+
+Alle Ereignisse des Servers landen, unabhängig davon, ob E-Mail, Slack usw. eingerichtet sind, 30 Tage lang im **Meldungs-Feed**. Ausgenommen sind Hosts im Wartungsmodus. Kontoereignisse (Sperre, Admin-Rechte, Benutzer angelegt/gelöscht) sehen nur Admins. In der App stellt jeder ein, welche Ereignisarten und ab welcher Schwere er Mitteilungen bekommt. Voreingestellt sind dieselben Ereignisse wie bei den Benachrichtigungen im Web, ab „Warnung“. Der Server übernimmt diese Auswahl für Push und Stream.
+
+| Weg | Echtzeit? | Braucht | Inhalt verlässt das Netz? |
+|---|---|---|---|
+| **Abruf im Hintergrund** | nein – iOS entscheidet, wann (Minuten bis Stunden) | nichts weiter | nein |
+| **Apple Push (APNs)** | ja, überall (mit VPN für die Details) | Apple-Developer-Konto, APNs-Schlüssel, ausgehend `api.push.apple.com:443` | **nein** – an Apple geht nur „N neue Meldungen“ |
+| **Local Push** (Firmen-WLAN) | ja, nur in den eingetragenen WLANs | Freigabe von Apple für die App (Network Extension „App Push Provider“) | nein – Verbindung nur zwischen Gerät und Server |
+
+### Apple Push einrichten
+
+1. Im Apple-Developer-Konto unter *Certificates, Identifiers & Profiles → Keys* einen Schlüssel mit **Apple Push Notifications service (APNs)** anlegen und die `.p8`-Datei herunterladen. Sie lässt sich nur einmal laden.
+2. In syschecker **Verwaltung → Benachrichtigungen → Apple Push (App)** eintragen: Team-ID, Key-ID, Bundle-ID der App und den Inhalt der `.p8`-Datei. Danach einschalten und **Test an meine Geräte** drücken.
+3. Firewall: der Container `worker` braucht **ausgehend** `api.push.apple.com:443` (für Entwicklungs-Builds `api.sandbox.push.apple.com:443`). Eingehend wird nichts geöffnet.
+
+Was an Apple geht (Beispiel):
+
+```json
+{"aps": {"alert": {"title-loc-key": "PUSH_TITLE", "loc-key": "PUSH_BODY_N", "loc-args": ["3"]},
+         "sound": "default", "mutable-content": 1, "thread-id": "syschecker", "interruption-level": "time-sensitive"},
+ "sc": {"after": 1234}}
+```
+
+Die App zeigt daraus „syschecker – 3 neue Meldungen“. Ihre Erweiterung für Mitteilungen holt per VPN/LAN mit dem Feed-Token `GET /api/v1/app/feed?after=1234` und ersetzt den Text durch den echten Titel. Ist der Server gerade nicht erreichbar, bleibt der neutrale Text. Je Gerät und Durchlauf (alle paar Sekunden) gibt es höchstens eine Mitteilung; mehrere Ereignisse werden gebündelt. Meldet Apple ein Gerätetoken als ungültig (App gelöscht), löscht der Server es.
+
+### Local Push im Firmen-WLAN
+
+Die App kann in festgelegten WLANs (SSIDs) eine dauerhafte Verbindung zu `GET /api/v1/app/stream` halten (Server-Sent Events) und Meldungen sofort anzeigen, ohne Internet und ohne Apple. Das nutzt Apples „Local Push Connectivity“. Für die App ist dafür einmalig eine **Freigabe von Apple** nötig (Entitlement `com.apple.developer.networking.networkextension` mit `app-push-provider`). Die SSIDs trägt man in der App ein. Ob ein Gerät gerade verbunden ist, zeigt **App-Geräte** („WLAN live“).
+
+Hinweis zum Betrieb: Jede Verbindung fragt alle 2 Sekunden die Datenbank nach neuen Ereignissen. Bei wenigen hundert Geräten ist das unkritisch.
+
+## API
+
+Alle Endpunkte mit Rolle stehen in [api.md](api.md) (Abschnitt *App*). Die wichtigsten:
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/api/v1/app/info` | ohne Anmeldung: Version, Anmeldewege, Push-Möglichkeiten, CA-Fingerabdruck |
+| POST | `/api/v1/auth/login` | Anmeldung → `token`, `feed_token`, `device_id`, `expires_at`, `role`. 401 mit `mfa_required` = Code fehlt/falsch, 423 Konto gesperrt, 429 Adresse gesperrt (beide mit `locked_until`), 403 2FA-Pflicht/SSO/LDAP ohne Gruppe, 502 LDAP oder E-Mail nicht erreichbar |
+| POST | `/api/v1/auth/logout` | Gerät abmelden (beide Tokens) |
+| GET/PATCH | `/api/v1/app/device` | eigenes Gerät, Push-Einstellungen, APNs-Gerätetoken |
+| GET | `/api/v1/app/events` | Ereignisarten für die Einstellungen |
+| GET | `/api/v1/app/feed?after=<id>&limit=` | Meldungen; `last_id` ist der Wert für den nächsten Aufruf |
+| GET | `/api/v1/app/stream` | Server-Sent Events (`Last-Event-ID` wird beachtet), Lebenszeichen alle 25 s |
+| GET/DELETE | `/api/v1/account/devices[/{id}]` | eigene Geräte |
+| GET/DELETE | `/api/v1/devices[/{id}]` | alle Geräte (Admin) |
+| GET | `/api/v1/account/pairing` | Inhalt des QR-Codes |
+| GET/PUT/POST | `/api/v1/settings/app-push[/test]` | Apple Push einrichten und testen (Admin) |
+
+Alles andere (Maschinen, Jobs, Proxmox, Verwaltung …) nutzt die App über die normale API mit dem Geräte-Token.

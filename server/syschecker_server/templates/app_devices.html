@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}App-Geräte{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">App-Geräte</h1>
+  <a class="btn secondary" href="/settings/notifications/app-push">Apple Push {% if push_active %}<span class="badge ok">aktiv</span>{% else %}<span class="badge">aus</span>{% endif %}</a>
+</div>
+<p class="muted">iPhones und iPads mit der syschecker-App, alle Benutzer. Jedes Gerät hat ein Geräte-Token mit den Rechten des Benutzers und ein Feed-Token, das nur Meldungen lesen darf.
+Beide verlängern sich bei Nutzung und laufen nach 90 Tagen ohne Nutzung ab. „Abmelden“ widerruft beide sofort. Gekoppelt wird unter <a href="/account">Mein Konto</a>.</p>
+<div class="panel">
+  <table>
+    <tr><th>Benutzer</th><th>Gerät</th><th>App</th><th>Zuletzt</th><th>Mitteilungen</th><th>Läuft ab</th><th></th></tr>
+    {% for d in devices %}
+    <tr><td>{{ d.username }}</td>
+      <td>{{ d.name }}<div class="sub">{{ d.platform }}{% if d.model %} · {{ d.model }}{% endif %}</div></td>
+      <td>{{ d.app_version or '–' }}</td>
+      <td>{{ d.last_seen|dt }}<div class="sub">{{ d.last_ip }}</div></td>
+      <td>{% if not d.push.enabled %}<span class="muted">aus</span>{% else %}
+        {% if d.push.apns %}<span class="badge ok" title="Apple Push ({{ d.push.apns_env }})">Push</span>{% endif %}
+        {% if d.push.local_push_connected %}<span class="badge ok" title="Local Push im Firmen-WLAN verbunden">WLAN live</span>{% endif %}
+        <span class="muted">ab {{ {'info': 'Info', 'warning': 'Warnung', 'critical': 'kritisch'}[d.push.min_severity] }}{% if d.push.events %}, {{ d.push.events|length }} Ereignisarten{% endif %}</span>
+        {% if d.push.last_push_error %}<div class="sub" style="color:var(--crit)">{{ d.push.last_push_error }}</div>{% endif %}{% endif %}</td>
+      <td>{{ d.expires_at|dt }}</td>
+      <td><form class="inline" method="post" action="/settings/devices/{{ d.id }}/revoke" data-confirm="Gerät {{ d.name }} von {{ d.username }} abmelden?"><button class="small danger" type="submit">abmelden</button></form></td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Noch keine Geräte. Die App koppelt man unter Mein Konto → App verbinden.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

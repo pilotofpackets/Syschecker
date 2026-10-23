@@ -64,6 +64,10 @@ def session_user(request: Request) -> str | None:
     return user["username"] if user else None
 
 
+# Was ein Feed-Token der App (ohne Face ID lesbar: Hintergrundabruf, Push-Erweiterungen) darf – sonst nichts
+FEED_PATHS = frozenset({"/api/v1/app/feed", "/api/v1/app/stream", "/api/v1/app/device"})
+
+
 def api_user(request: Request) -> dict:
     """Admin-API: `Authorization: Bearer <API-Token>` (Rolle admin) oder Session-Cookie."""
     token = _bearer(request)
@@ -73,6 +77,8 @@ def api_user(request: Request) -> dict:
         if not ident:
             raise HTTPException(status_code=401, detail="API-Token ungültig, abgelaufen oder widerrufen",
                                 headers={"WWW-Authenticate": "Bearer"})
+        if ident.get("scope") == "feed" and not (request.method == "GET" and request.url.path in FEED_PATHS):
+            raise HTTPException(status_code=403, detail="Token darf nur den Meldungs-Feed lesen")
         req = db.get_setting("mfa_required_role") or ""
         row = db.get_user(ident["username"])
         if req and row and has_role(row["role"], req) and not row["mfa_method"]:

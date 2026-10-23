@@ -845,6 +845,43 @@ CREATE TABLE IF NOT EXISTS host_seclog (
     received  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_host_seclog ON host_seclog(host_id, ts);
+
+-- Geräte der App (iPhone/iPad, später Android): je Gerät ein Geräte-Token (volle Rechte des Benutzers) und ein
+-- Feed-Token (darf nur Meldungen lesen), dazu die Push-Einstellungen (siehe appdevices.py)
+CREATE TABLE IF NOT EXISTS devices (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    username        TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+    name            TEXT NOT NULL,
+    platform        TEXT NOT NULL DEFAULT 'ios',
+    model           TEXT NOT NULL DEFAULT '',
+    app_version     TEXT NOT NULL DEFAULT '',
+    token_id        INTEGER NOT NULL REFERENCES api_tokens(id) ON DELETE CASCADE,
+    feed_token_id   INTEGER REFERENCES api_tokens(id) ON DELETE SET NULL,
+    push_enabled    INTEGER NOT NULL DEFAULT 1,
+    events_json     TEXT NOT NULL DEFAULT '[]',       -- leer = alle Ereignisarten
+    min_severity    TEXT NOT NULL DEFAULT 'warning',
+    apns_token      TEXT NOT NULL DEFAULT '',
+    apns_env        TEXT NOT NULL DEFAULT 'production',
+    last_push_at    INTEGER,
+    last_push_error TEXT NOT NULL DEFAULT '',
+    stream_seen     INTEGER,                          -- Local Push / Live-Verbindung zuletzt aktiv
+    created_at      INTEGER NOT NULL,
+    last_seen       INTEGER,
+    last_ip         TEXT NOT NULL DEFAULT ''
+);
+
+-- Ereignisse für die App (Feed, Push, Stream) – alle Ereignisse, unabhängig von E-Mail/Slack …, 30 Tage
+CREATE TABLE IF NOT EXISTS app_events (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts        INTEGER NOT NULL,
+    kind      TEXT NOT NULL,
+    severity  TEXT NOT NULL,
+    title     TEXT NOT NULL,
+    body      TEXT NOT NULL DEFAULT '',
+    host_id   TEXT,
+    hostname  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_app_events_ts ON app_events(ts);
 """
 
 JOB_TYPES = {
@@ -895,6 +932,8 @@ MAC_JOB_TYPES = ("refresh", "upgrade", "reboot", "agent_update", "verify", "auto
 UPDATE_JOB_TYPES = ("upgrade", "full_upgrade", "install", "remove", "autoremove", "app_update")
 
 ROLES = {"viewer": "Betrachter", "operator": "Operator", "admin": "Admin"}
+APP_TOKEN_DAYS = 90                   # Laufzeit der App-Tokens (Gerät, Feed); verlängert sich bei Nutzung
+
 ROLE_LEVEL = {"viewer": 1, "operator": 2, "admin": 3}
 
 
@@ -970,6 +1009,7 @@ class Database:
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
+        ("api_tokens", "kind", "TEXT NOT NULL DEFAULT ''"),          # '' persönlich, device (App), feed (nur Meldungen)
         ("teams", "member_users", "TEXT NOT NULL DEFAULT ''"),        # syschecker-Benutzer (Komma), E-Mail folgt
         ("teams", "webhooks_json", "TEXT NOT NULL DEFAULT '[]'"),     # [{type: slack|teams|webhook, url}]
         ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
@@ -1692,32 +1732,46 @@ class Database:
 
     # -- Persönliche API-Tokens --------------------------------------------
 
-    def create_api_token(self, username: str, name: str, role: str, expires_at: int) -> str:
+    def create_api_token(self, username: str, name: str, role: str, expires_at: int, kind: str = "") -> str:
         token = "sc_" + secrets.token_urlsafe(32)
-        self.execute("INSERT INTO api_tokens(username, name, token_hash, prefix, role, expires_at, created_at) "
-                     "VALUES(?, ?, ?, ?, ?, ?, ?)", (username, name, hashlib.sha256(token.encode()).hexdigest(),
-                                                     token[:10], role, expires_at, now()))
+        self.execute("INSERT INTO api_tokens(username, name, token_hash, prefix, role, expires_at, created_at, kind) "
+                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?)", (username, name, hashlib.sha256(token.encode()).hexdigest(),
+                                                        token[:10], role, expires_at, now(), kind))
         return token
 
     def api_token_identity(self, token: str, ip: str = "") -> dict | None:
         """Benutzer und wirksame Rolle zu einem persönlichen Token (None = ungültig/abgelaufen/gesperrt)."""
-        row = self.one("SELECT t.id, t.role AS token_role, t.expires_at, t.last_used, u.username, u.role, u.disabled "
-                       "FROM api_tokens t JOIN users u ON u.username = t.username WHERE t.token_hash = ?",
+        row = self.one("SELECT t.id, t.role AS token_role, t.kind, t.expires_at, t.last_used, u.username, u.role, "
+                       "u.disabled FROM api_tokens t JOIN users u ON u.username = t.username WHERE t.token_hash = ?",
                        (hashlib.sha256(token.encode()).hexdigest(),))
         if not row or row["disabled"] or row["expires_at"] < now():
             return None
         if not row["last_used"] or now() - row["last_used"] > 60:
             self.execute("UPDATE api_tokens SET last_used = ?, last_ip = ? WHERE id = ?", (now(), ip, row["id"]))
-        role = row["token_role"] if ROLE_LEVEL[row["token_role"]] <= ROLE_LEVEL[row["role"]] else row["role"]
-        return {"username": row["username"], "role": role, "token_id": row["id"]}
+            if row["kind"] in ("device", "feed") and row["expires_at"] - now() < (APP_TOKEN_DAYS - 1) * 86400:
+                # App-Tokens verlängern sich bei Nutzung (gleitend); unbenutzte Geräte laufen nach 90 Tagen ab
+                self.execute("UPDATE api_tokens SET expires_at = ? WHERE id = ?",
+                             (now() + APP_TOKEN_DAYS * 86400, row["id"]))
+        if row["kind"] in ("device", "feed"):
+            # App-Tokens: Rechte wie im Web, Rollenwechsel wirken sofort (Feed-Token: Bereich in deps.FEED_PATHS)
+            role = row["role"]
+        else:
+            role = row["token_role"] if ROLE_LEVEL[row["token_role"]] <= ROLE_LEVEL[row["role"]] else row["role"]
+        return {"username": row["username"], "role": role, "token_id": row["id"],
+                "scope": "feed" if row["kind"] == "feed" else ""}
 
     def list_api_tokens(self, username: str | None = None) -> list[dict]:
-        sql = "SELECT id, username, name, prefix, role, expires_at, created_at, last_used, last_ip FROM api_tokens "
+        sql = "SELECT id, username, name, prefix, role, kind, expires_at, created_at, last_used, last_ip FROM api_tokens "
         if username:
             return self.query(sql + "WHERE username = ? ORDER BY id DESC", (username,))
         return self.query(sql + "ORDER BY username, id DESC")
 
     def revoke_api_token(self, token_id: int, username: str | None = None) -> bool:
+        # Geräte-Token einer App: auch das Feed-Token des Geräts widerrufen (das Gerät verschwindet mit)
+        dev = self.one("SELECT feed_token_id FROM devices WHERE token_id = ?", (token_id,))
+        if dev and dev["feed_token_id"] and (not username or self.one(
+                "SELECT 1 AS x FROM api_tokens WHERE id = ? AND username = ?", (token_id, username))):
+            self.execute("DELETE FROM api_tokens WHERE id = ?", (dev["feed_token_id"],))
         if username:
             return self.execute("DELETE FROM api_tokens WHERE id = ? AND username = ?",
                                 (token_id, username)).rowcount > 0

@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**321 Endpunkte.**
+**337 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -18,6 +18,27 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | POST | `/api/v1/agent/report` | Agent-Token | Agent Report |
 | POST | `/api/v1/windows/setup` | Bauplan-Token | Einrichtungsskript (PowerShell) für die VM mit diesem Bauplan-Token. Wird nach Neustarts erneut geholt, bis die Einrichtung fertig ist. Enthält ggf. das Passwort des Domänen-Beitrittskontos. |
 | POST | `/api/v1/windows/setup/log` | Bauplan-Token | Fortschritt der Einrichtung ins Bauplan-Protokoll; Schritt „fertig“ schließt sie ab. |
+
+## App (iPhone/iPad) – Anmeldung, Geräte, Meldungen
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/account/devices` | angemeldet | Eigene App-Geräte; `current` = das Gerät des aufrufenden Tokens. |
+| DELETE | `/api/v1/account/devices/{device_id}` | angemeldet | Account Device Revoke |
+| GET | `/api/v1/account/pairing` | angemeldet | Inhalt des QR-Codes zum Koppeln der App (Adresse, Fingerabdruck der internen CA). |
+| GET | `/api/v1/app/device` | angemeldet (auch Feed-Token) | Das eigene Gerät mit Push-Einstellungen (auch mit dem Feed-Token). |
+| PATCH | `/api/v1/app/device` | angemeldet | Name, App-Version, Push (an/aus, Ereignisarten, Mindest-Schwere) und APNs-Gerätetoken (`apns_token` als Hex, leer = abmelden; `apns_env` sandbox/production). Nur mit dem Geräte-Token. |
+| GET | `/api/v1/app/events` | angemeldet | Ereignisarten für die Push-Einstellungen der App (Bezeichnung, Schwere, Voreinstellung). |
+| GET | `/api/v1/app/feed` | angemeldet (auch Feed-Token) | Ereignisse für die App (aufsteigend). `after` = `last_id` des vorigen Aufrufs; ohne: die letzten `limit`. Kontoereignisse nur für Admins. Auch mit dem Feed-Token. |
+| GET | `/api/v1/app/info` | öffentlich | Ohne Anmeldung: Name, Version, Anmeldewege und Push-Möglichkeiten des Servers sowie der Fingerabdruck der internen CA (für das Koppeln der App). |
+| GET | `/api/v1/app/stream` | angemeldet (auch Feed-Token) | Server-Sent Events für die Local-Push-Erweiterung (Firmen-WLAN) und die App im Vordergrund: nur Ereignisse, die zu den Push-Einstellungen des Geräts passen. Alle 25 s ein Kommentar als Lebenszeichen; nach einer Stunde en |
+| POST | `/api/v1/auth/login` | öffentlich | Anmeldung der App wie im Web (lokal oder LDAP, zweiter Faktor, Konto- und Adresssperre, Audit-Log). Ohne `otp` und mit 2FA: 401 mit `mfa_required` (bei E-Mail wird der Code jetzt verschickt). Liefert ein Geräte-Token (Re |
+| POST | `/api/v1/auth/logout` | angemeldet | Meldet dieses Gerät ab: Geräte- und Feed-Token werden widerrufen. |
+| GET | `/api/v1/devices` | admin | Alle App-Geräte aller Benutzer. |
+| DELETE | `/api/v1/devices/{device_id}` | admin | Device Revoke Any |
+| GET | `/api/v1/settings/app-push` | admin | APNs-Zugang (Team-ID, Key-ID, Bundle-ID; der Schlüssel wird nie zurückgegeben, nur `key_set`). |
+| PUT | `/api/v1/settings/app-push` | admin | `private_key` = Inhalt der .p8-Datei; leer lässt den gespeicherten Schlüssel unverändert. |
+| POST | `/api/v1/settings/app-push/test` | admin | Testmitteilung an alle eigenen Geräte mit aktivierten Push-Mitteilungen. |
 
 ## Hosts
 

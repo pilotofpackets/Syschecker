@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Apple Push (App){% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0"><a href="/settings/notifications" class="muted">Benachrichtigungen</a> › Apple Push (App)</h1>
+  <a class="btn secondary" href="/settings/devices">App-Geräte</a>
+</div>
+<p class="muted">Sofort-Mitteilungen auf iPhone und iPad, auch unterwegs. An Apple geht dabei <strong>nur „N neue Meldungen“</strong>, keine Hostnamen und keine Texte.
+Die App holt die Details selbst über VPN/LAN und zeigt sie an. Ist der Server gerade nicht erreichbar, bleibt der neutrale Text stehen.
+Dafür braucht der Server eine <strong>ausgehende</strong> Verbindung zu <code>api.push.apple.com:443</code>. Ein eingehender Port wird nicht geöffnet.
+Ohne Apple Push meldet die App über den Abruf im Hintergrund und, im Firmen-WLAN, sofort über „Local Push“ (siehe <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/app.md">docs/app.md</a>).</p>
+
+<div class="panel">
+  <form method="post" action="/settings/notifications/app-push" class="form-sheet">
+    <div class="form-grid">
+      <div class="lbl">Status</div>
+      <div class="ctl">{% if active %}<span class="badge ok">aktiv</span>{% elif not missing %}<span class="badge">eingerichtet, aus</span>{% else %}<span class="muted">nicht eingerichtet – fehlt: {{ missing|join(', ') }}</span>{% endif %}
+        <span class="muted">· {{ with_push }} von {{ devices }} Geräten haben Mitteilungen erlaubt</span></div>
+      <label class="lbl" for="team_id">Team-ID</label>
+      <div class="ctl"><input id="team_id" name="team_id" value="{{ cfg.team_id }}" maxlength="10" placeholder="ABCDE12345" autocomplete="off">
+        <div class="help">Apple Developer → Membership details (10 Zeichen).</div></div>
+      <label class="lbl" for="key_id">Key-ID</label>
+      <div class="ctl"><input id="key_id" name="key_id" value="{{ cfg.key_id }}" maxlength="10" placeholder="KEY1234567" autocomplete="off">
+        <div class="help">Certificates, Identifiers &amp; Profiles → Keys → neuer Schlüssel mit „Apple Push Notifications service (APNs)“.</div></div>
+      <label class="lbl" for="bundle_id">Bundle-ID der App</label>
+      <div class="ctl"><input id="bundle_id" name="bundle_id" value="{{ cfg.bundle_id }}" placeholder="de.firma.syschecker" autocomplete="off"></div>
+      <label class="lbl" for="private_key">Schlüssel (.p8)</label>
+      <div class="ctl"><textarea id="private_key" name="private_key" rows="5" class="mono" placeholder="{{ 'gespeichert – leer lassen, um ihn zu behalten' if cfg.key_set else '-----BEGIN PRIVATE KEY-----' }}" autocomplete="off"></textarea>
+        <div class="help">Inhalt der heruntergeladenen Datei <code>AuthKey_&lt;Key-ID&gt;.p8</code>. Er wird nie wieder angezeigt.</div></div>
+      <div class="lbl">Einschalten</div>
+      <div class="ctl"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> Push-Mitteilungen an die App schicken</label>
+        <div class="help">Welche Ereignisse ein Gerät bekommt, stellt jeder in der App selbst ein (Einstellungen → Mitteilungen).</div></div>
+    </div>
+    <div class="form-actions">
+      <button type="submit" name="action" value="save">Speichern</button>
+      <button type="submit" name="action" value="test" class="secondary">Speichern und Test an meine Geräte</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

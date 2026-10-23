@@ -4,6 +4,7 @@ import json
 import ssl
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -23,7 +24,7 @@ class FakePve:
         self.vm_config = {}
         self.next_id = 123
         self.snippets = ["local:snippets/syschecker-firstboot.yaml"]   # liegt auf dem Node
-        self.clock = 1760000000 + 86400 * 365   # Zeitstempel neuer Snapshots
+        self.clock = int(time.time())             # Zeitstempel neuer Snapshots (aktuelle Zeit: Höchstalter-Prüfung)
         self.nodes = ["pve1"]    # Cluster: weitere Nodes anhängen; VMs mit "node" (Standard pve1)
         self.migrations = []     # (vmid, von, nach, Formular)
         self.remote_peer = None  # anderer FakePve: Ziel von remote_migrate

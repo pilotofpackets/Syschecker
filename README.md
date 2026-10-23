@@ -29,6 +29,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Zero-Touch**: USB/ISO und PXE für Ubuntu, Debian, Rocky, AlmaLinux und Fedora, cloud-init für VMs (Proxmox), Einzeiler für bestehende Maschinen. Der Agent registriert sich jeweils automatisch
 - **Hostgruppen**: nach Diensten/Paketen, Tags, Profilen, Kategorien, Hostnamen-Mustern oder fest zugewiesen – z. B. „alle Reverse-Proxys“
 - **Updates und Neustarts in Wellen**: erst eine Testgruppe, dann z. B. die Reverse-Proxys **einzeln nacheinander** (erst wenn der vorige wieder online ist), dann der Rest; hält bei Fehlern an
+- **App für iPhone und iPad** (eigenes Repository, Android folgt): dieselben Funktionen und Rechte wie im Web, Koppeln per QR-Code, Anmeldung mit 2FA und Face ID, Geräteverwaltung, Mitteilungen per Hintergrundabruf, **Apple Push ohne Inhalte** und **Local Push im Firmen-WLAN** – nur im LAN/VPN, siehe [docs/app.md](docs/app.md)
 - **Benutzer & Rollen**: Betrachter, Operator, Admin, mit Audit-Log; **Rechte pro Hostgruppe**; Anmeldung über **LDAP/Active Directory oder SSO (OpenID Connect)**, siehe [docs/anmeldung.md](docs/anmeldung.md)
 - **Berichte & Export**: CSV und JSON (Hosts, Host-Details, Updates, Pakete, Dienste, Konten, Netzwerk, Lücken, Zustand, Kennzahlen) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
 - **Backup** der Datenbank, täglich, mit Kopie an einen zweiten Ort (Verzeichnis/NFS, SFTP, SMB, S3)

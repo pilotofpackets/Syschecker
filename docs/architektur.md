@@ -71,14 +71,9 @@ docker compose -f deploy/docker-compose.yml exec web syschecker-server reset-pas
 
 ## Handy-App
 
-Eine App (iOS/Android) spricht nur mit `web`, also über dieselbe REST-API wie Skripte, mit persönlichem Token pro Gerät (`Authorization: Bearer sc_…`, Rolle und Hostgruppen-Rechte wie beim Benutzer). Weil `web` nur aus `SYSCHECKER_ADMIN_NETS` erreichbar ist, funktioniert die App im LAN oder über VPN, nicht offen aus dem Internet.
+Die App (iPhone/iPad, später Android) spricht nur mit `web`, über dieselbe REST-API wie Skripte, mit einem eigenen Geräte-Token (Rolle und Hostgruppen-Rechte wie im Web) und einem Feed-Token, das nur Meldungen lesen darf. Weil `web` nur aus `SYSCHECKER_ADMIN_NETS` erreichbar ist, funktioniert die App im LAN oder über VPN, nicht offen aus dem Internet. Koppeln per QR-Code, Anmeldung, Geräteverwaltung, Meldungs-Feed, Live-Stream für das Firmen-WLAN und Apple Push ohne Inhalt: [app.md](app.md).
 
-Was es für eine App noch braucht (geplant, noch nicht umgesetzt):
-
-- `POST /api/v1/auth/login`: Anmeldung mit Benutzer, Passwort und zweitem Faktor. Liefert ein Geräte-Token (heute legt man Tokens nur angemeldet in der Oberfläche an).
-- `GET /api/v1/app/feed?since=…`: neue Ereignisse für lokale Benachrichtigungen auf dem Gerät.
-
-Push über Apple/Google ginge nur über deren Server im Internet. Ohne Internet holt die App Meldungen selbst ab, wenn das Betriebssystem sie lässt (siehe Planung der App).
+Apple Push verschickt der `worker`: Er braucht dafür **ausgehend** `api.push.apple.com:443`, eingehend nichts. Den Live-Stream (`/api/v1/app/stream`) bedient `web`; er liest neue Ereignisse aus der gemeinsamen Datenbank, egal welcher Prozess sie erzeugt hat.
 
 ## Skalieren
 

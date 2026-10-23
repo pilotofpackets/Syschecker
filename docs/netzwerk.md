@@ -21,6 +21,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | **443/tcp** | Admins, Agents, Installer, neue VMs, Bestellportal | Weboberfläche und REST-API (Docker: nur aus `SYSCHECKER_ADMIN_NETS`, Standard private Netze), Agent-API, `install.sh`, Agent-Datei (überall) – [architektur.md](architektur.md) | **ja** |
 | 80/tcp | LAN | nur Weiterleitung auf HTTPS (Caddy); aus dem Internet nur bei Let's Encrypt | nein |
 | (443/tcp) | Prometheus | Metriken `/api/v1/metrics` mit API-Token ([monitoring.md](monitoring.md)) – derselbe Port | nein |
+| (443/tcp) | iPhone/iPad mit der App (WLAN/VPN) | REST-API, Meldungs-Feed und Live-Stream (dauerhafte Verbindung im Firmen-WLAN), siehe [app.md](app.md) – derselbe Port, nur aus `SYSCHECKER_ADMIN_NETS` | nein |
 | 8000/tcp | Installationsnetz | nur wenn `SYSCHECKER_PROVISIONING_URL` gesetzt ist: Boot-Dateien und Installer-Konfiguration für PXE per HTTP (Docker: Container `ingest`, nur Agent-/Installer-Pfade) | nur für PXE |
 
 ### Ausgehend
@@ -37,6 +38,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | Syslog / Splunk / SIEM (optional) | 514/udp, 514/tcp, 6514/tcp (TLS), 8088/tcp (Splunk HEC), 443/tcp | Weiterleitung von Audit-Log und Ereignissen, siehe [log-weiterleitung.md](log-weiterleitung.md) | nur wenn eingeschaltet |
 | Mailserver | 587 (STARTTLS) / 465 / 25 | E-Mail-Benachrichtigungen, 2FA-Codes per E-Mail | nur wenn E-Mail eingerichtet |
 | `hooks.slack.com` | 443/tcp | Slack-Benachrichtigungen | nur wenn Slack eingerichtet |
+| `api.push.apple.com` (Entwicklungs-Builds: `api.sandbox.push.apple.com`) | 443/tcp (HTTP/2) | Apple Push an die syschecker-App – nur „N neue Meldungen“, keine Inhalte ([app.md](app.md)) | nur wenn unter Benachrichtigungen → Apple Push eingeschaltet |
 | Domain Controller | 636/tcp (LDAPS) bzw. 389/tcp (StartTLS) | AD-Abgleich für Gefundene Geräte (nur lesend) | nur wenn eingerichtet |
 | Kea Control Agent | wie eingetragen (meist 8000/tcp) | DHCP-Leases | nur wenn eingerichtet; je Instanz (Standort) |
 | OPNsense | 443/tcp | DHCP-Leases über die API | nur wenn eingerichtet; je Firewall (Standort) |
@@ -117,6 +119,6 @@ Vorbereitungs-Tools (`prepare-netboot.sh`, `build-ipxe.sh`) laden einmalig von r
 
 ## Firewall-Kurzfassung
 
-**syschecker-Server:** eingehend 443 (+ 8000 nur für PXE); ausgehend 8006 zu den Proxmox-Nodes, 443 zu osv-vulnerabilities.storage.googleapis.com (+ hooks.slack.com), 587/465/25 zum Mailserver, 53 DNS, ICMP zu den Hosts.
+**syschecker-Server:** eingehend 443 (+ 8000 nur für PXE); ausgehend 8006 zu den Proxmox-Nodes, 443 zu osv-vulnerabilities.storage.googleapis.com (+ hooks.slack.com, api.push.apple.com bei Apple Push), 587/465/25 zum Mailserver, 53 DNS, ICMP zu den Hosts.
 
 **Jeder Host:** ausgehend 443 zum syschecker-Server (+ wie bisher zu den Paketquellen); eingehend nichts (ICMP vom Server optional).

@@ -16,6 +16,9 @@ sys.path.insert(0, os.path.join(ROOT, "server"))
 
 GROUPS = [  # (Titel, Pfad-Präfixe) – erste passende Gruppe gewinnt
     ("Agents und Einrichtung", ("/api/v1/agent", "/api/v1/windows/setup")),
+    ("App (iPhone/iPad) – Anmeldung, Geräte, Meldungen", ("/api/v1/auth/", "/api/v1/app/", "/api/v1/account/devices",
+                                                         "/api/v1/account/pairing", "/api/v1/devices",
+                                                         "/api/v1/settings/app-push")),
     ("Hosts", ("/api/v1/hosts", "/api/v1/diagnose-topics")),
     ("Jobs und Massen-Jobs", ("/api/v1/jobs",)),
     ("Änderungen", ("/api/v1/changes",)),
@@ -51,8 +54,11 @@ def role_of(op: dict, path: str) -> str:
         return "Provisionierungs-/Bauplan-Token im Pfad"
     if path in ("/install.sh",):
         return "Registrierungs-Token (Parameter)"
-    if path == "/ca.crt":
+    if path in ("/ca.crt", "/api/v1/app/info", "/api/v1/auth/login"):
         return "öffentlich"
+    if path in ("/api/v1/app/feed", "/api/v1/app/stream") or (path == "/api/v1/app/device" and op.get(
+            "operationId", "").startswith("device_get")):
+        return "angemeldet (auch Feed-Token)"
     if path.startswith("/api/v1/vms/") and op.get("operationId", "").startswith(("delete_vm", "rebuild_vm")):
         return "admin oder Besteller (operator)"
     m = re.search(r"Rolle '?(viewer|operator|admin)'?", text)

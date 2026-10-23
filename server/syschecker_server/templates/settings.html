@@ -19,6 +19,12 @@
     <span class="action-arrow">›</span>
   </a>
   {% endfor %}
+  <a class="service-card {{ 'on' if app_push.active }}" href="/settings/notifications/app-push">
+    <span class="action-icon ch-app">📱</span>
+    <span class="service-text"><strong>Apple Push (App)</strong><small>Sofort-Mitteilungen an die iPhone-/iPad-App, ohne Inhalte an Apple</small>
+      <span class="service-state">{% if app_push.active %}<span class="badge ok">aktiv</span> <span class="muted">{{ app_push.devices }} Geräte mit Push</span>{% elif app_push.ready %}<span class="badge">eingerichtet, aus</span>{% else %}<span class="muted">nicht eingerichtet</span>{% endif %}</span></span>
+    <span class="action-arrow">›</span>
+  </a>
 </div>
 
 <div class="panel" style="margin-top:16px">
