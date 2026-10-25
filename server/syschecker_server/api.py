@@ -221,6 +221,9 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         clean["action"] = params["action"]
     if jtype == "autoupdate_set":
         clean["enabled"] = bool(params.get("enabled")) and str(params.get("enabled")).lower() not in ("0", "false", "no")
+    if jtype.startswith("git_"):
+        from .gitprojects import validate_params
+        return validate_params(jtype, params)
     if jtype == "cron_set":
         action = params.get("action")
         if action not in ("disable", "enable", "schedule", "command"):
@@ -525,6 +528,11 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
     step("disks", disk_history)
     step("health", lambda: health.update(db, named, (db.get_host(host["id"]) or {}).get("facts") or {}, notifier))
 
+    def git_repos():
+        from . import gitprojects
+        gitprojects.store_inventory(db, host["id"], report.get("git"))
+    step("git", git_repos)
+
     def link_plan():
         macs = [str(n.get("mac") or "").lower() for n in report.get("network") or [] if isinstance(n, dict)]
         net = report.get("net") if isinstance(report.get("net"), dict) else {}
@@ -635,8 +643,12 @@ def agent_job_result(job_id: int, result: JobResult, request: Request, host: dic
                      db: Database = Depends(get_db)):
     if host.get("pending") or not db.finish_job(host["id"], job_id, result.status, result.exit_code, result.output):
         raise HTTPException(status_code=404, detail="Job nicht gefunden oder nicht in Ausführung")
+    job = db.get_job(job_id) or {}
+    if (job.get("type") or "").startswith("git_"):
+        from . import gitprojects
+        if gitprojects.on_result(db, request.app.state.notifier, host, job, result.status, result.output or ""):
+            return {"ok": True}                           # Git-Projekt meldet Fehler selbst (git_failed)
     if result.status != "success":
-        job = db.get_job(job_id) or {}
         tail = (result.output or "").strip().splitlines()[-5:]
         request.app.state.notifier.emit(
             "job_failed", f"{host['hostname']}: Job #{job_id} ({JOB_TYPES.get(job.get('type'), job.get('type'))}) "
@@ -837,6 +849,57 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
             "skipped_other_os": other_os}
 
 
+class PackageUpdateRequest(BaseModel):
+    packages: list[str] | str                  # Namen oder Muster, z. B. ["nodejs", "php*"]
+    security_only: bool = False                # nur Updates, die als Sicherheitsupdate markiert sind
+    role: str = ""                             # server, client oder leer
+    immediate: bool = False                    # sonst im nächsten Wartungsfenster (Server)
+    dry_run: bool = False                      # nur anzeigen, keine Jobs
+
+
+def _package_update_plan(db: Database, user: str, req: PackageUpdateRequest):
+    from . import pkgupdate
+    patterns = pkgupdate.parse_patterns(req.packages)
+    if req.role not in ROLE_FILTERS:
+        raise ValueError("Rolle: server, client oder leer")
+    hosts = [h for h in db.list_hosts() if not req.role or (h.get("role") or "server") == req.role]
+    return pkgupdate.plan(db, patterns, req.security_only, allowed_hosts(db, user, hosts))
+
+
+@router.get("/updates/packages", tags=["admin"])
+def package_update_preview(packages: str, security_only: bool = False, role: str = "",
+                           user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Welche Hosts haben ein Update für diese Pakete? `packages` = Namen oder Muster, Komma/Leerzeichen getrennt
+    (z. B. `nodejs,php*`). Windows/macOS ausgenommen."""
+    from . import pkgupdate
+    try:
+        items = _package_update_plan(db, user, PackageUpdateRequest(packages=packages, security_only=security_only,
+                                                                    role=role))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return pkgupdate.preview(items)
+
+
+@router.post("/updates/packages", tags=["admin"])
+def package_update(req: PackageUpdateRequest, user: str = Depends(api_role("operator")),
+                   db: Database = Depends(get_db)):
+    """Bestimmte Pakete überall aktualisieren, wo ein Update bereitliegt: je Host ein Update-Job mit genau den
+    passenden Paketen (z. B. nach einer Lücke in Node.js oder PHP). Update-Sperren und Hostgruppen-Rechte gelten;
+    ohne `immediate` warten Server auf ihr Wartungsfenster. `dry_run` zeigt nur an."""
+    from . import pkgupdate
+    try:
+        items = _package_update_plan(db, user, req)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    out = pkgupdate.preview(items)
+    if req.dry_run:
+        return out
+    res = pkgupdate.create_jobs(db, user, items, req.immediate)
+    db.audit(user, "job.package_update", f"{', '.join(pkgupdate.parse_patterns(req.packages))}: "
+                                         f"{len(res['hosts'])} Host(s) (API)")
+    return {**out, **res}
+
+
 SECRET_KEYS = ("password_hash", "password", "ubuntu_pro_token")
 
 
@@ -1000,12 +1063,61 @@ def get_profile(name: str, db: Database = Depends(get_db), user: dict = Depends(
 PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
+def _keep(value) -> bool:
+    """Leeres oder maskiertes Geheimnis (so liefert es GET für Nicht-Admins) = bisherigen Wert behalten."""
+    return not value or value == "***"
+
+
+def profile_passwords(profile: dict, old_install: dict) -> None:
+    """Passwörter im Profil wie im Formular: `password` (Klartext) wird gehasht; ohne neues Passwort bleibt der
+    bisherige Hash; `password_clear: true` entfernt ihn (Hauptbenutzer, weitere Benutzer, root)."""
+    from . import hostplan
+    from .cryptutil import is_crypt_hash, sha512_crypt
+    inst = profile.setdefault("install", {})
+    inst.pop("password_set", None)
+    pw = (inst.pop("password", None) or "").strip()
+    if pw:
+        if not is_crypt_hash(pw) and len(pw) < 8:
+            raise hostplan.PlanError("Passwort des Hauptbenutzers ist zu kurz (min. 8 Zeichen)")
+        inst["password_hash"] = pw if is_crypt_hash(pw) else sha512_crypt(pw)
+    elif inst.pop("password_clear", False):
+        inst["password_hash"] = ""
+    elif _keep(inst.get("password_hash")):
+        inst["password_hash"] = old_install.get("password_hash", "")
+    old_users = {u.get("name"): u.get("password_hash") for u in old_install.get("users") or []}
+    users = []
+    for u in inst.get("users") or []:
+        u = dict(u)
+        clear = u.pop("password_clear", False)
+        if not u.get("password") and _keep(u.get("password_hash")):
+            u["password_hash"] = "" if clear else (old_users.get(u.get("name")) or "")
+        users.append(hostplan.normalize_user(u))
+    inst["users"] = users
+    if "root" in inst:
+        root = dict(inst["root"] or {})
+        clear = root.pop("password_clear", False)
+        if not root.get("password") and _keep(root.get("password_hash")):
+            root["password_hash"] = "" if clear else ((old_install.get("root") or {}).get("password_hash") or "")
+        inst["root"] = hostplan.normalize_root(root)
+
+
 @router.put("/profiles/{name}", tags=["admin"], dependencies=admin_only)
-def put_profile(name: str, profile: dict[str, Any] = Body(...), db: Database = Depends(get_db)):
+def put_profile(name: str, profile: dict[str, Any] = Body(...), db: Database = Depends(get_db),
+                user: dict = Depends(api_user)):
+    """Profil anlegen oder ersetzen (Aufbau wie GET). Passwörter wie im Formular: `install.password`,
+    `install.users[].password`, `install.root.password` als Klartext (wird gehasht); fehlt es oder steht dort
+    „***“, bleibt das bisherige; `password_clear: true` entfernt es."""
     if not PROFILE_NAME_RE.match(name):
         raise HTTPException(status_code=400, detail="Ungültiger Profilname")
+    from . import hostplan
+    old = db.get_profile(name) or {}
+    try:
+        profile_passwords(profile, old.get("install") or {})
+    except hostplan.PlanError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     profile["name"] = name
     db.save_profile(profile)
+    db.audit(user["username"], "profile.save", f"{name} (API)")
     return {"ok": True}
 
 

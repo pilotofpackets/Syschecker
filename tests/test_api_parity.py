@@ -1,0 +1,96 @@
+"""API kann, was das Formular kann: Profil-Passwörter (gehasht, beibehalten, löschen) und Baupläne bearbeiten."""
+
+from syschecker_server.cryptutil import is_crypt_hash
+
+
+def _profile(api, name="p1"):
+    return api.get(f"/api/v1/profiles/{name}").json()
+
+
+def test_profile_passwords_like_the_form(api, app):
+    base = _profile(api, "ubuntu-24.04")
+    base["install"].update(password="hauptpasswort1",
+                           users=[{"name": "ops", "password": "opspasswort1", "ssh_keys": []}],
+                           root={"ssh": "no", "password": "rootpasswort1"})
+    assert api.put("/api/v1/profiles/p1", json=base).status_code == 200
+    inst = app.state.db.get_profile("p1")["install"]
+    first = (inst["password_hash"], inst["users"][0]["password_hash"], inst["root"]["password_hash"])
+    assert all(is_crypt_hash(h) for h in first) and "password" not in inst
+    # ohne neues Passwort (oder mit „***“ wie bei maskierten Daten): bisherige Hashes bleiben
+    again = _profile(api, "p1")
+    again["install"].pop("password_hash")
+    again["install"]["users"][0]["password_hash"] = "***"
+    again["install"]["root"]["password_hash"] = ""
+    again["description"] = "geändert"
+    assert api.put("/api/v1/profiles/p1", json=again).status_code == 200
+    inst = app.state.db.get_profile("p1")["install"]
+    assert (inst["password_hash"], inst["users"][0]["password_hash"], inst["root"]["password_hash"]) == first
+    # löschen
+    again["install"]["password_clear"] = True
+    again["install"]["root"]["password_clear"] = True
+    assert api.put("/api/v1/profiles/p1", json=again).status_code == 200
+    inst = app.state.db.get_profile("p1")["install"]
+    assert inst["password_hash"] == "" and inst["root"]["password_hash"] == ""
+    assert inst["users"][0]["password_hash"] == first[1]
+    bad = _profile(api, "p1")
+    bad["install"]["users"] = [{"name": "ops", "password": "kurz"}]
+    assert api.put("/api/v1/profiles/p1", json=bad).status_code == 400
+    assert any(a["action"] == "profile.save" for a in app.state.db.list_audit(20))
+
+
+def test_plan_update(api, app):
+    r = api.post("/api/v1/plans", json={"hostname": "web05", "method": "iso", "profile": "ubuntu-24.04",
+                                        "network": {"ipv4": {"mode": "dhcp"}, "ipv6": {"mode": "auto"}},
+                                        "users": [{"name": "ops", "password": "opspasswort1"}]})
+    assert r.status_code == 200, r.text
+    pid = r.json()["plan_id"]
+    old_hash = app.state.db.get_plan(pid)["plan"]["users"][0]["password_hash"]
+    plan = api.get(f"/api/v1/plans/{pid}").json()["plan"]
+    plan["hostname"] = "web06"
+    plan["users"][0].pop("password_hash", None)
+    r = api.put(f"/api/v1/plans/{pid}", json=plan)
+    assert r.status_code == 200, r.text
+    assert r.json()["plan"]["hostname"] == "web06"
+    row = app.state.db.get_plan(pid)
+    assert row["plan"]["users"][0]["password_hash"] == old_hash and row["status"] == "geplant"
+    plan["network"] = {"ipv4": {"mode": "static", "address": "kaputt"}}
+    assert api.put(f"/api/v1/plans/{pid}", json=plan).status_code == 400
+    assert api.put("/api/v1/plans/9999", json=plan).status_code == 404
+
+
+def test_proxmox_health_shows_stage_for_viewers(app, web):
+    from fastapi.testclient import TestClient
+    from syschecker_server import proxmox
+    from test_users import make_user
+    db = app.state.db
+    proxmox.save_cluster(db, {"name": "Test-Cluster", "url": "https://pve.test:8006", "token_id": "a@pve!t",
+                              "token_secret": "x", "stage": "test", "node_stages": "pve9 = dev"})
+    make_user(web, "vera", "viewer")
+    c = TestClient(app)
+    c.post("/login", data={"username": "vera", "password": "langes-passwort-1", "next": "/"})
+    env = c.get("/api/v1/proxmox/health").json()[0]
+    assert env["stage"] == "test" and env["node_stages"] == {}         # Nodes erst nach der ersten Prüfung
+
+
+def test_group_preview_api(api, client):
+    from conftest import make_report
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": "enroll-123", "machine_id": "m-web", "hostname": "web01"})
+    tok = r.json()["agent_token"]
+    client.post("/api/v1/agent/report", json=make_report("web01"), headers={"Authorization": f"Bearer {tok}"})
+    r = api.post("/api/v1/groups/preview", json={"hostnames": ["web*"], "os": []})
+    assert r.status_code == 200, r.text
+    assert r.json()["count"] == 1 and r.json()["hosts"][0]["hostname"] == "web01"
+    assert api.post("/api/v1/groups/preview", json={"hostnames": "db*"}).json() == {"count": 0, "hosts": []}
+
+
+def test_summary_has_all_dashboard_tiles(api):
+    s = api.get("/api/v1/summary").json()
+    for key in ("patch_overdue", "eol_soon", "vm_backup_missing", "drift_hosts", "maintenance", "container_problems",
+                "container_updates"):
+        assert key in s and isinstance(s[key], int)
+
+
+def test_push_key_rotate_api(api, app):
+    old = api.get("/api/v1/clients/push/key").json()["public_key"]
+    r = api.post("/api/v1/clients/push/key/rotate")
+    assert r.status_code == 200 and r.json()["public_key"] != old and r.json()["public_key"].startswith("ssh-")

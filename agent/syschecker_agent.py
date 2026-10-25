@@ -1434,6 +1434,7 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "docker": safe("docker", lambda: collect_docker(config, state), None),
         "files": safe("files", lambda: get_files(config, state), None),
         "hardening": safe("hardening", get_hardening, {}),
+        "git": safe("git", lambda: get_git_repos(config), None),
         **({"security_events": safe("security_events", lambda: get_security_events(state), [])}
            if (state or {}).get("collect_seclog") else {}),
     }
@@ -4101,6 +4102,7 @@ def load_config(path: str) -> dict:
     cfg.setdefault("image_check_interval", "21600")
     cfg.setdefault("update_pubkey", "")
     cfg.setdefault("allow_cron_command_edit", "false")
+    cfg.setdefault("git_roots", "")
     cfg.setdefault("cert_paths", "")
     cfg.setdefault("cert_ports", CERT_PORTS)
     cfg.setdefault("cert_check_interval", "3600")
@@ -4581,6 +4583,286 @@ def verify(params: dict, sleep=time.sleep, clock=time.time):
     return (0 if not failed else 1), head + "\n".join(lines) + "\n", ""
 
 
+# --------------------------------------------------------------------------
+# Git-Projekte: Stand abgleichen, pull mit Startskript, Deploy-Key, klonen
+# --------------------------------------------------------------------------
+# Nur in Verzeichnissen unter git_roots (agent.conf, Standard: leer = aus). Git läuft als Besitzer des Repos
+# (bzw. run_as), nie mit Passwortabfrage. Das Startskript muss eine versionierte Datei im Repo sein – es kann
+# also nur ausführen, was ohnehin mit dem Pull ausgeliefert wird.
+
+GIT_STATUS_MARK = "SYSCHECKER_GIT_STATUS "
+GIT_BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
+GIT_SCRIPT_RE = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_./-]{0,199}$")
+GIT_URL_RE = re.compile(r"^(ssh://[A-Za-z0-9._-]+@[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._/~-]+|"
+                        r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+|"
+                        r"https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._/~-]+)$")
+
+
+def git_roots(config: dict) -> list:
+    return [os.path.realpath(r) for r in re.split(r"[\s,]+", (config or {}).get("git_roots") or "") if r.startswith("/")]
+
+
+def _git_path(params: dict, config: dict, must_exist: bool = True) -> str:
+    roots = git_roots(config)
+    if not roots:
+        raise ValueError("Git-Projekte sind auf diesem Host nicht freigegeben – in /etc/syschecker/agent.conf "
+                         "z. B. „git_roots = /srv /opt/apps“ eintragen")
+    raw = str(params.get("path") or "")
+    if not raw.startswith("/") or "\0" in raw:
+        raise ValueError("Pfad muss absolut sein")
+    path = os.path.realpath(raw)
+    if not any(path != r and path.startswith(r.rstrip("/") + "/") for r in roots):
+        raise ValueError("%s liegt nicht unter git_roots (%s)" % (path, " ".join(roots)))
+    if must_exist and not os.path.isdir(os.path.join(path, ".git")):
+        raise ValueError("%s ist kein Git-Repository" % path)
+    return path
+
+
+def _git_user(path: str, params: dict):
+    import pwd
+    name = str(params.get("run_as") or "")
+    if name:
+        if not re.match(r"^[a-z_][a-z0-9_-]{0,31}\$?$", name):
+            raise ValueError("Ungültiger Benutzername")
+        try:
+            return pwd.getpwnam(name)
+        except KeyError:
+            raise ValueError("Benutzer %s gibt es auf diesem Host nicht" % name)
+    probe = path
+    while not os.path.exists(probe):
+        probe = os.path.dirname(probe)
+    return pwd.getpwuid(os.stat(probe).st_uid)
+
+
+def _git_run(cmd: list, user, cwd: str = None, timeout: int = 300, env: dict = None):
+    """Kommando als Besitzer des Repos, ohne Passwortabfragen."""
+    full_env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": user.pw_dir,
+                "USER": user.pw_name, "LOGNAME": user.pw_name, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
+                "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/bin/false", "SSH_ASKPASS": "/bin/false"}
+    full_env.update(env or {})
+
+    def drop():
+        if os.getuid() == 0 and user.pw_uid != 0:
+            os.setgid(user.pw_gid)
+            os.initgroups(user.pw_name, user.pw_gid)
+            os.setuid(user.pw_uid)
+    try:
+        proc = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
+                              env=full_env, universal_newlines=True, preexec_fn=drop, stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return 127, "", "command not found: %s" % cmd[0]
+    except subprocess.TimeoutExpired:
+        return 124, "", "timeout after %ss" % timeout
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def _git(path, user, *args, timeout=300):
+    return _git_run(["git", "-C", path] + list(args), user, timeout=timeout)
+
+
+def _clean_url(url: str) -> str:
+    """Zugangsdaten nie melden (https://user:token@… → https://…)."""
+    return re.sub(r"(https?://)[^/@]+@", r"\1", (url or "").strip())
+
+
+def _git_key_file(user, path: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(path.rstrip("/")))[:60] or "repo"
+    return os.path.join(user.pw_dir, ".ssh", "syschecker_git_" + slug)
+
+
+def _ssh_command(key: str) -> str:
+    return "ssh -i %s -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new" % key
+
+
+def git_state(path: str, user, fetch: bool = True) -> dict:
+    st = {"path": path, "run_as": user.pw_name, "checked_at": int(time.time()), "fetch_error": ""}
+    if fetch:
+        rc, _, err = _git(path, user, "fetch", "--prune", "--quiet", timeout=300)
+        if rc != 0:
+            st["fetch_error"] = (err or "git fetch fehlgeschlagen").strip()[-500:]
+    rc, out, _ = _git(path, user, "rev-parse", "--abbrev-ref", "HEAD")
+    st["branch"] = out.strip() if rc == 0 else ""
+    fmt = "--format=%H%x1f%s%x1f%ct%x1f%an"
+    rc, out, _ = _git(path, user, "log", "-1", fmt)
+    if rc == 0 and out.strip():
+        sha, subject, ts, author = (out.strip().split("\x1f") + ["", "", "0", ""])[:4]
+        st["head"] = {"sha": sha, "subject": subject[:200], "time": int(ts or 0), "author": author[:100]}
+    rc, out, _ = _git(path, user, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    st["upstream"] = out.strip() if rc == 0 else ""
+    st["ahead"] = st["behind"] = 0
+    if st["upstream"]:
+        rc, out, _ = _git(path, user, "rev-list", "--left-right", "--count", "HEAD...@{u}")
+        if rc == 0 and len(out.split()) == 2:
+            st["ahead"], st["behind"] = int(out.split()[0]), int(out.split()[1])
+        rc, out, _ = _git(path, user, "log", "-1", fmt, "@{u}")
+        if rc == 0 and out.strip():
+            sha, subject, ts, author = (out.strip().split("\x1f") + ["", "", "0", ""])[:4]
+            st["remote_head"] = {"sha": sha, "subject": subject[:200], "time": int(ts or 0), "author": author[:100]}
+    rc, out, _ = _git(path, user, "status", "--porcelain", "--untracked-files=no")
+    st["dirty"] = len([line for line in out.splitlines() if line.strip()]) if rc == 0 else 0
+    rc, out, _ = _git(path, user, "remote", "get-url", "origin")
+    st["remote"] = _clean_url(out) if rc == 0 else ""
+    rc, out, _ = _git(path, user, "config", "--get", "core.sshCommand")
+    key = _git_key_file(user, path)
+    st["deploy_key"] = ""
+    if rc == 0 and key in out and os.path.exists(key + ".pub"):
+        st["deploy_key"] = read_file(key + ".pub").strip()
+    return st
+
+
+def _git_result(text: str, st: dict, rc: int = 0) -> tuple:
+    return rc, text.rstrip() + "\n" + GIT_STATUS_MARK + json.dumps(st, ensure_ascii=False) + "\n", ""
+
+
+def git_status_job(params: dict, config: dict) -> tuple:
+    path = _git_path(params, config)
+    user = _git_user(path, params)
+    st = git_state(path, user)
+    head = (st.get("head") or {}).get("sha", "")[:10]
+    text = "%s (%s) – Branch %s, Stand %s, %s hinter / %s vor %s%s" % (
+        path, user.pw_name, st["branch"] or "?", head or "?", st["behind"], st["ahead"], st["upstream"] or "–",
+        ", %d geänderte Datei(en)" % st["dirty"] if st["dirty"] else "")
+    if st["fetch_error"]:
+        text += "\nAbgleich mit dem Server fehlgeschlagen: " + st["fetch_error"]
+    return _git_result(text, st, 1 if st["fetch_error"] else 0)
+
+
+def _git_script(path: str, user, params: dict, old: str, new: str) -> tuple:
+    script = str(params.get("script") or "")
+    if not GIT_SCRIPT_RE.match(script) or ".." in script.split("/"):
+        raise ValueError("Startskript: Pfad relativ zum Repository, ohne „..“")
+    full = os.path.realpath(os.path.join(path, script))
+    if not full.startswith(path.rstrip("/") + "/") or not os.path.isfile(full):
+        raise ValueError("Startskript %s nicht gefunden" % script)
+    rc, _, _ = _git(path, user, "ls-files", "--error-unmatch", script)
+    if rc != 0:
+        raise ValueError("Startskript %s ist nicht im Repository eingecheckt – nur versionierte Skripte laufen" % script)
+    if not os.access(full, os.X_OK):
+        raise ValueError("Startskript %s ist nicht ausführbar (chmod +x und einchecken)" % script)
+    timeout = max(10, min(int(params.get("script_timeout") or 600), 3600))
+    return _git_run([full], user, cwd=path, timeout=timeout,
+                    env={"SYSCHECKER_OLD_HEAD": old, "SYSCHECKER_NEW_HEAD": new, "SYSCHECKER_REPO": path})
+
+
+def git_pull_job(params: dict, config: dict) -> tuple:
+    path = _git_path(params, config)
+    user = _git_user(path, params)
+    before = git_state(path, user, fetch=False)
+    want = str(params.get("branch") or "")
+    if want and (not GIT_BRANCH_RE.match(want) or ".." in want):
+        raise ValueError("Ungültiger Branch")
+    if want and before["branch"] != want:
+        return _git_result("Auf %s ist Branch %s ausgecheckt, erwartet %s – nichts geändert" % (
+            path, before["branch"], want), before, 1)
+    if before["dirty"]:
+        return _git_result("%d lokal geänderte Datei(en) in %s – kein Pull, damit nichts verloren geht. Änderungen "
+                           "einchecken oder verwerfen (git status)." % (before["dirty"], path), before, 1)
+    old = (before.get("head") or {}).get("sha", "")
+    rc, out, err = _git(path, user, "pull", "--ff-only", "--no-rebase", timeout=900)
+    text = "$ git pull --ff-only\n" + (out or "") + (err or "")
+    st = git_state(path, user, fetch=False)
+    new = (st.get("head") or {}).get("sha", "")
+    if rc != 0:
+        return _git_result(text + "\nPull fehlgeschlagen (z. B. auseinandergelaufene Stände – nur Fast-Forward).",
+                           st, rc)
+    st["pulled"] = old != new
+    if params.get("script") and (st["pulled"] or params.get("script_always")):
+        src, sout, serr = _git_script(path, user, params, old, new)
+        text += "\n$ %s\n%s%s" % (params["script"], sout or "", serr or "")
+        st["script_rc"] = src
+        if src != 0:
+            return _git_result(text + "\nStartskript fehlgeschlagen (Exitcode %d)." % src, st, src)
+    elif params.get("script"):
+        text += "\nKein neuer Stand – Startskript nicht ausgeführt."
+    return _git_result(text, st, 0)
+
+
+def git_keygen_job(params: dict, config: dict) -> tuple:
+    path = _git_path(params, config, must_exist=False)
+    user = _git_user(path, params)
+    key = _git_key_file(user, path)
+    sshdir = os.path.dirname(key)
+    if not os.path.isdir(sshdir):
+        rc, _, err = _git_run(["mkdir", "-p", "-m", "700", sshdir], user)
+        if rc != 0:
+            raise RuntimeError("~/.ssh anlegen: %s" % err.strip())
+    if not os.path.exists(key):
+        rc, _, err = _git_run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C",
+                               "syschecker@%s:%s" % (socket.gethostname(), os.path.basename(path)), "-f", key], user)
+        if rc != 0:
+            raise RuntimeError("ssh-keygen: %s" % err.strip())
+    pub = read_file(key + ".pub").strip()
+    text = "Deploy-Key für %s (Benutzer %s):\n%s\n" % (path, user.pw_name, pub)
+    if os.path.isdir(os.path.join(path, ".git")):
+        _git(path, user, "config", "core.sshCommand", _ssh_command(key))
+        rc, out, _ = _git(path, user, "remote", "get-url", "origin")
+        m = re.match(r"^https://([A-Za-z0-9.-]+)/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(\.git)?/?$", _clean_url(out))
+        if params.get("ssh_remote") and rc == 0 and m:
+            _git(path, user, "remote", "set-url", "origin", "git@%s:%s/%s.git" % m.groups()[:3])
+            text += "Remote auf SSH umgestellt: git@%s:%s/%s.git\n" % m.groups()[:3]
+        text += "Im Repository hinterlegt (core.sshCommand) – ein normales „git pull“ nutzt ab jetzt diesen Schlüssel.\n"
+        return _git_result(text, git_state(path, user, fetch=False))
+    return _git_result(text, {"path": path, "run_as": user.pw_name, "deploy_key": pub, "cloned": False})
+
+
+def git_clone_job(params: dict, config: dict) -> tuple:
+    path = _git_path(params, config, must_exist=False)
+    if os.path.exists(path):
+        raise ValueError("%s gibt es schon – vorhandenes Repository stattdessen binden" % path)
+    url = str(params.get("url") or "")
+    if not GIT_URL_RE.match(url) or "@" in url.split("://", 1)[-1].split("/")[0] and url.startswith("https"):
+        raise ValueError("Ungültige Repository-Adresse (git@github.com:firma/app.git oder https://… ohne Zugangsdaten)")
+    branch = str(params.get("branch") or "")
+    if branch and (not GIT_BRANCH_RE.match(branch) or ".." in branch):
+        raise ValueError("Ungültiger Branch")
+    user = _git_user(path, params)
+    parent = os.path.dirname(path)
+    if not os.path.isdir(parent):
+        raise ValueError("Übergeordnetes Verzeichnis %s fehlt" % parent)
+    key = _git_key_file(user, path)
+    env = {"GIT_SSH_COMMAND": _ssh_command(key)} if os.path.exists(key) else {}
+    cmd = ["git", "clone", "--quiet"] + (["--branch", branch] if branch else []) + ["--", url, path]
+    rc, out, err = _git_run(cmd, user, cwd=parent, timeout=1800, env=env)
+    if rc != 0:
+        hint = "\nZugriff verweigert? Zuerst den Deploy-Key anlegen und bei GitHub eintragen." \
+            if "denied" in (err or "").lower() or "could not read" in (err or "").lower() else ""
+        raise RuntimeError("git clone fehlgeschlagen: %s%s" % ((err or out).strip()[-800:], hint))
+    if env:
+        _git(path, user, "config", "core.sshCommand", env["GIT_SSH_COMMAND"])
+    st = git_state(path, user, fetch=False)
+    st["cloned"] = True
+    return _git_result("Geklont nach %s (Benutzer %s)." % (path, user.pw_name), st)
+
+
+def get_git_repos(config: dict, limit: int = 60) -> dict:
+    """Repositories unter git_roots fürs Inventar (nur lokale Angaben, kein Netzzugriff)."""
+    roots = git_roots(config)
+    if not roots:
+        return None
+    import pwd
+    found = []
+    for root in roots:
+        base_depth = root.rstrip("/").count("/")
+        for dirpath, dirnames, _ in os.walk(root):
+            if ".git" in dirnames:
+                dirnames[:] = []
+                try:
+                    user = pwd.getpwuid(os.stat(dirpath).st_uid)
+                    st = git_state(dirpath, user, fetch=False)
+                except (OSError, KeyError, ValueError):
+                    continue
+                item = {k: st.get(k) for k in ("path", "run_as", "branch", "remote", "upstream", "dirty")}
+                item["head"] = (st.get("head") or {}).get("sha", "")[:12]
+                found.append(item)
+                if len(found) >= limit:
+                    return {"roots": roots, "repos": found}
+                continue
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in ("node_modules", "vendor")]
+            if dirpath.count("/") - base_depth >= 3:
+                dirnames[:] = []
+    return {"roots": roots, "repos": found}
+
+
 RUNNING_AS_DAEMON = False
 
 DOCKER_JOBS = ("container_start", "container_stop", "container_restart", "compose_update", "image_prune")
@@ -4652,6 +4934,14 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = autoupdate_set(params, backend)
         elif jtype == "cron_set":
             rc, out, err = cron_set(params, config or {})
+        elif jtype == "git_status":
+            rc, out, err = git_status_job(params, config or {})
+        elif jtype == "git_pull":
+            rc, out, err = git_pull_job(params, config or {})
+        elif jtype == "git_keygen":
+            rc, out, err = git_keygen_job(params, config or {})
+        elif jtype == "git_clone":
+            rc, out, err = git_clone_job(params, config or {})
         elif jtype == "agent_update":
             rc, out, err, reloaded = self_update(config or {}, state or {}, params)
             if reloaded:

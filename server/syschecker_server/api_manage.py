@@ -403,6 +403,48 @@ def plan_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("
             if plan["method"] in ("pxe", "iso", "agent") else ""}
 
 
+@router.put("/plans/{plan_id}", tags=["plans"])
+def plan_update(plan_id: int, body: dict[str, Any] = Body(...), user: str = Depends(api_role("operator")),
+                ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Bauplan ändern wie im Formular „Bauplan bearbeiten“ (Aufbau wie POST /plans bzw. GET /plans/{id}).
+    Nichts wird neu installiert (dafür …/rebuild bzw. …/reinstall). Passwörter: ohne neues `password` bleibt der
+    bisherige Hash (auch bei „***“ aus GET), `password_clear: true` entfernt ihn. Bei bestehender Proxmox-VM
+    bleiben Umgebung, Node, Template und VMID unverändert."""
+    from .web_plans import prepare_plan
+    old = db.get_plan(plan_id)
+    if not old:
+        raise HTTPException(status_code=404, detail="Bauplan nicht gefunden")
+    raw = dict(body)
+    old_hashes = {u.get("name"): u.get("password_hash") for u in old["plan"].get("users") or []}
+    users = []
+    for u in raw.get("users") or []:
+        u = dict(u)
+        clear = u.pop("password_clear", False)
+        if not u.get("password") and (not u.get("password_hash") or u.get("password_hash") == "***"):
+            u["password_hash"] = "" if clear else (old_hashes.get(u.get("name")) or "")
+        users.append(u)
+    raw["users"] = users
+    if isinstance(raw.get("root"), dict):
+        root = dict(raw["root"])
+        clear = root.pop("password_clear", False)
+        if not root.get("password") and (not root.get("password_hash") or root.get("password_hash") == "***"):
+            root["password_hash"] = "" if clear else ((old["plan"].get("root") or {}).get("password_hash") or "")
+        raw["root"] = root
+    try:
+        plan = prepare_plan(db, raw)
+    except (hostplan.PlanError, ValueError) as e:
+        _bad(e)
+    if old["plan"].get("proxmox", {}).get("vmid") and plan.get("proxmox"):
+        for key in ("vmid", "cluster", "node", "template"):
+            plan["proxmox"][key] = old["plan"]["proxmox"].get(key)
+    for key in ("reference", "order_template"):             # Bestelldaten aus der API behalten
+        if old["plan"].get(key) is not None:
+            plan[key] = old["plan"][key]
+    db.save_plan(plan, user, plan_id, host_id=old["host_id"])
+    db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']}, API)")
+    return plan_get(plan_id, db, ident)
+
+
 @router.delete("/plans/{plan_id}", tags=["plans"])
 def plan_delete(plan_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     """Nur den Bauplan löschen – VM/Maschine bleiben unverändert (VM löschen: DELETE /vms/{id})."""

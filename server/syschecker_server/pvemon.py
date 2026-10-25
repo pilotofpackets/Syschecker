@@ -267,7 +267,11 @@ def overview(db: Database) -> list[dict]:
                 s["forecast_days"] = (fc.get(key) or {}).get("days")
             # nicht verfügbare zuerst, dann die vollsten
             data["storages"].sort(key=lambda s: (s["active"], -(s["pct"] or 0)))
+        # Zweck (Produktion/Test/Entwicklung) auch für Betrachter – /proxmox/clusters ist nur für Admins
+        node_stages = {n["node"]: proxmox.stage_of(c, n["node"]) for n in (data or {}).get("nodes") or []
+                       if n.get("node")}
         out.append({"cluster_id": c["id"], "name": c["name"], "configured": proxmox.configured(c),
+                    "stage": proxmox.stage_of(c), "node_stages": node_stages,
                     "checked_at": r["checked_at"] if r else None, "error": r["error"] if r else "",
                     "data": data, "issues": json.loads(r["issues_json"]) if r else []})
     return out

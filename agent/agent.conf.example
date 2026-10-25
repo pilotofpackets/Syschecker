@@ -55,3 +55,7 @@ cert_check_interval = 3600
 
 # Ältere (signierte) Agent-Versionen per „Agent aktualisieren“ zulassen. Bewusst nur lokal einstellbar.
 allow_downgrade = false
+
+# Git-Projekte (docs/git.md): nur Repositories unter diesen Verzeichnissen dürfen gebunden, aktualisiert oder
+# geklont werden (Leerzeichen-getrennt). Leer = aus – dann lehnt der Agent alle Git-Aufträge ab.
+#git_roots = /srv /opt/apps

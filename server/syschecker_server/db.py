@@ -882,6 +882,36 @@ CREATE TABLE IF NOT EXISTS app_events (
     hostname  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_app_events_ts ON app_events(ts);
+
+-- Git-Projekte auf Servern (gitprojects.py) und vom Agent gefundene Repositories unter git_roots
+CREATE TABLE IF NOT EXISTS git_projects (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id       TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    name          TEXT NOT NULL,
+    path          TEXT NOT NULL,
+    run_as        TEXT NOT NULL DEFAULT '',
+    branch        TEXT NOT NULL DEFAULT '',
+    script        TEXT NOT NULL DEFAULT '',
+    script_always INTEGER NOT NULL DEFAULT 0,
+    script_timeout INTEGER NOT NULL DEFAULT 600,
+    interval_min  INTEGER NOT NULL DEFAULT 15,
+    action        TEXT NOT NULL DEFAULT 'notify',
+    status_json   TEXT NOT NULL DEFAULT '{}',
+    checked_at    INTEGER,
+    last_pull_at  INTEGER,
+    last_pull_ok  INTEGER,
+    last_job_id   INTEGER,
+    notified_sha  TEXT NOT NULL DEFAULT '',
+    clone_url     TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    created_by    TEXT NOT NULL DEFAULT '',
+    UNIQUE(host_id, path)
+);
+CREATE TABLE IF NOT EXISTS git_found (
+    host_id    TEXT PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+    data_json  TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 """
 
 JOB_TYPES = {
@@ -908,6 +938,10 @@ JOB_TYPES = {
     "network_apply": "Netzwerk anwenden (mit Rückabwicklung)",
     "agent_update": "Agent aktualisieren (signiert)",
     "cron_set": "Cronjob ändern",
+    "git_status": "Git-Projekt abgleichen",
+    "git_pull": "Git-Projekt aktualisieren (pull + Startskript)",
+    "git_keygen": "Git: Deploy-Key anlegen",
+    "git_clone": "Git-Projekt klonen",
     "autoupdate_set": "Automatische OS-Updates ein/aus",
     "win_harden": "Windows härten (Grundschutz-Fix)",
     "verify": "Funktionsprüfung (Dienste, Ports, URLs)",

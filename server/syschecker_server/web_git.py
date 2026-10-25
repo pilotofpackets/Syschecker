@@ -1,0 +1,131 @@
+"""Weboberfläche für Git-Projekte: Übersicht aller Server und Aktionen (Reiter „Git“ der Host-Seite)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+from . import gitprojects
+from .db import Database
+from .deps import get_db, require_web_user, web_role
+from .permissions import may_operate
+from .web import redirect, render
+
+router = APIRouter(include_in_schema=False)
+
+
+def _back(p: dict) -> str:
+    return f"/hosts/{p['host_id']}?tab=git#git-{p['id']}"
+
+
+def _project(db: Database, pid: int) -> dict:
+    p = gitprojects.get(db, pid)
+    if not p:
+        raise HTTPException(status_code=404)
+    return p
+
+
+async def _form(request: Request) -> dict:
+    form = await request.form()
+    return {k: form.get(k) for k in ("path", "name", "run_as", "branch", "script", "script_always", "script_timeout",
+                                     "interval_min", "action", "url", "ssh_remote")}
+
+
+@router.get("/git", response_class=HTMLResponse)
+def git_overview(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    data = gitprojects.overview(db)
+    return render(request, "git.html", **data, GIT_ACTIONS=gitprojects.ACTIONS, GIT_INTERVALS=gitprojects.INTERVALS)
+
+
+@router.post("/hosts/{host_id}/git")
+async def git_bind(request: Request, host_id: str, user: str = Depends(web_role("admin")),
+                   db: Database = Depends(get_db)):
+    host = db.get_host(host_id)
+    if not host:
+        raise HTTPException(status_code=404)
+    try:
+        p = gitprojects.create(db, host, await _form(request), user)
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}?tab=git", err=str(e))
+    gitprojects.start(db, p, "git_status", user)
+    return redirect(_back(p), msg=f"{p['name']} gebunden – Abgleich läuft")
+
+
+@router.post("/hosts/{host_id}/git/clone")
+async def git_clone(request: Request, host_id: str, user: str = Depends(web_role("admin")),
+                    db: Database = Depends(get_db)):
+    host = db.get_host(host_id)
+    if not host:
+        raise HTTPException(status_code=404)
+    data = await _form(request)
+    data.update(interval_min=15, action="notify")
+    try:
+        gitprojects.validate_params("git_clone", {"path": data["path"], "url": data["url"], "branch": data["branch"]})
+        p = gitprojects.create(db, host, data, user)
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}?tab=git", err=str(e))
+    db.execute("UPDATE git_projects SET clone_url = ? WHERE id = ?", (str(data["url"]).strip(), p["id"]))
+    gitprojects.start(db, p, "git_keygen", user)
+    return redirect(_back(p), msg="Deploy-Key wird angelegt – gleich unter „Zugang zu GitHub“ eintragen, dann "
+                                  "„Jetzt klonen“")
+
+
+@router.post("/git/{pid}")
+async def git_edit(request: Request, pid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    p = _project(db, pid)
+    data = await _form(request)
+    data["script_always"] = data.get("script_always") or ""
+    try:
+        gitprojects.update(db, p, {k: v for k, v in data.items() if k not in ("path", "url", "ssh_remote")}, user)
+    except ValueError as e:
+        return redirect(_back(p), err=str(e))
+    return redirect(_back(p), msg="Gespeichert")
+
+
+@router.post("/git/{pid}/delete")
+def git_delete(pid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    p = _project(db, pid)
+    gitprojects.delete(db, p, user)
+    return redirect(f"/hosts/{p['host_id']}?tab=git", msg=f"{p['name']} wird nicht mehr verwaltet")
+
+
+def _run(db: Database, pid: int, user: str, jtype: str, extra: dict | None = None, back: str = ""):
+    p = _project(db, pid)
+    if not may_operate(db, user, p["host_id"]):
+        raise HTTPException(status_code=403, detail="Dieser Host gehört zu keiner deiner Gruppen")
+    target = back if back == "/git" else _back(p)
+    if gitprojects.busy(db, p):
+        return redirect(target, err="Für dieses Projekt läuft schon ein Git-Job")
+    try:
+        gitprojects.start(db, p, jtype, user, extra)
+    except ValueError as e:
+        return redirect(target, err=str(e))
+    labels = {"git_status": "Abgleich", "git_pull": "Aktualisieren", "git_keygen": "Deploy-Key",
+              "git_clone": "Klonen"}
+    return redirect(target, msg=f"{labels[jtype]} für {p['name']} gestartet")
+
+
+@router.post("/git/{pid}/check")
+async def git_check(request: Request, pid: int, user: str = Depends(web_role("operator")),
+                    db: Database = Depends(get_db)):
+    return _run(db, pid, user, "git_status", back=(await request.form()).get("back") or "")
+
+
+@router.post("/git/{pid}/pull")
+async def git_pull(request: Request, pid: int, user: str = Depends(web_role("operator")),
+                   db: Database = Depends(get_db)):
+    return _run(db, pid, user, "git_pull", back=(await request.form()).get("back") or "")
+
+
+@router.post("/git/{pid}/keygen")
+async def git_keygen(request: Request, pid: int, user: str = Depends(web_role("admin")),
+                     db: Database = Depends(get_db)):
+    return _run(db, pid, user, "git_keygen", {"ssh_remote": bool((await request.form()).get("ssh_remote"))})
+
+
+@router.post("/git/{pid}/clone")
+def git_clone_now(pid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    p = _project(db, pid)
+    if not p.get("clone_url"):
+        return redirect(_back(p), err="Keine Repository-Adresse hinterlegt")
+    return _run(db, pid, user, "git_clone", {"url": p["clone_url"], "branch": p["branch"]})

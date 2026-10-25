@@ -1,0 +1,23 @@
+{# Felder eines Git-Projekts. Erwartet: g (Projekt), optional new=true (dann mit Pfad) #}
+<div class="form-grid">
+  {% if new %}<label class="lbl" for="g_path">Verzeichnis</label>
+  <div class="ctl"><input id="g_path" name="path" value="{{ g.path }}" required placeholder="/srv/app"></div>{% endif %}
+  <label class="lbl" for="g_name{{ g.id }}">Name</label>
+  <div class="ctl"><input id="g_name{{ g.id }}" name="name" value="{{ g.name }}" placeholder="leer = Verzeichnisname"></div>
+  <label class="lbl" for="g_user{{ g.id }}">Benutzer</label>
+  <div class="ctl"><input id="g_user{{ g.id }}" name="run_as" value="{{ g.run_as }}" placeholder="leer = Besitzer des Verzeichnisses">
+    <div class="help">Git und das Startskript laufen als dieser Benutzer – nicht als root.</div></div>
+  <label class="lbl" for="g_branch{{ g.id }}">Branch</label>
+  <div class="ctl"><input id="g_branch{{ g.id }}" name="branch" value="{{ g.branch }}" placeholder="leer = der ausgecheckte">
+    <div class="help">Ist ein anderer Branch ausgecheckt, wird nicht aktualisiert.</div></div>
+  <label class="lbl" for="g_script{{ g.id }}">Startskript</label>
+  <div class="ctl"><input id="g_script{{ g.id }}" name="script" value="{{ g.script }}" placeholder="z. B. deploy.sh oder scripts/restart.sh">
+    <div class="help">Datei im Repository, eingecheckt und ausführbar (<code>chmod +x</code>). Läuft im Repository-Verzeichnis; <code>$SYSCHECKER_OLD_HEAD</code> und <code>$SYSCHECKER_NEW_HEAD</code> enthalten die Stände.</div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="script_always" value="1" {{ 'checked' if g.script_always }}> auch ohne neuen Stand ausführen</label>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:6px">Zeitlimit <input type="number" name="script_timeout" min="10" max="3600" value="{{ g.script_timeout }}" style="width:90px"> s</label></div>
+  <label class="lbl" for="g_iv{{ g.id }}">Abgleichen</label>
+  <div class="ctl"><select id="g_iv{{ g.id }}" name="interval_min">{% for k, v in GIT_INTERVALS.items() %}<option value="{{ k }}" {{ 'selected' if k == g.interval_min }}>{{ v }}</option>{% endfor %}</select></div>
+  <label class="lbl" for="g_act{{ g.id }}">Bei neuem Stand</label>
+  <div class="ctl"><select id="g_act{{ g.id }}" name="action">{% for k, v in GIT_ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if k == g.action }}>{{ v }}</option>{% endfor %}</select>
+    <div class="help">„Automatisch aktualisieren“ macht <code>git pull --ff-only</code> und startet danach das Skript – nur, wenn es keine lokalen Änderungen gibt.</div></div>
+</div>

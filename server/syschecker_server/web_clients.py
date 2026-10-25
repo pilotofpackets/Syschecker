@@ -279,6 +279,14 @@ def api_push(req: PushRequest, request: Request, user: str = Depends(api_role("o
     return {"id": pid, "status": "running"}
 
 
+@api.post("/clients/push/key/rotate")
+def api_push_key_rotate(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Neuen syschecker-SSH-Schlüssel für den SSH-Push erzeugen; danach auf den Clients in authorized_keys tauschen.
+    Liefert den neuen öffentlichen Schlüssel."""
+    push.rotate_key(db, user)
+    return api_push_key(user, db)
+
+
 @api.get("/clients/pushes")
 def api_pushes(limit: int = 50, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
     return push.list_pushes(db, max(1, min(limit, 500)))

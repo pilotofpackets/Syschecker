@@ -5,6 +5,7 @@ from syschecker_server.config import Settings
 from syschecker_server.main import create_app
 
 from ldap_server import slapd  # noqa: F401 - Fixture für die LDAP-Tests (echter OpenLDAP)
+from test_agent_git import git_repo  # noqa: F401 - Fixture: Git-Repositories für die Git-Projekt-Tests
 
 
 @pytest.fixture

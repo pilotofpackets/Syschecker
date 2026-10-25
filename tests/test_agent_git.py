@@ -1,0 +1,139 @@
+"""Agent: Git-Projekte (Stand, Pull mit Startskript, Deploy-Key, Klonen, Inventar) mit echtem git."""
+
+import json
+import os
+import subprocess
+
+import pytest
+
+import syschecker_agent as agent
+
+
+def sh(*cmd, cwd=None):
+    subprocess.run(cmd, cwd=cwd, check=True, capture_output=True,
+                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                        "GIT_COMMITTER_EMAIL": "t@t"})
+
+
+def commit(repo, name, content, mode=None, msg="c"):
+    path = os.path.join(repo, name)
+    with open(path, "w") as f:
+        f.write(content)
+    if mode:
+        os.chmod(path, mode)
+    sh("git", "add", name, cwd=repo)
+    sh("git", "commit", "-q", "-m", msg, cwd=repo)
+
+
+@pytest.fixture
+def git_repo(tmp_path):
+    origin = tmp_path / "origin.git"
+    sh("git", "init", "-q", "--bare", "-b", "main", str(origin))
+    work = tmp_path / "work"
+    sh("git", "clone", "-q", str(origin), str(work))
+    sh("git", "checkout", "-q", "-b", "main", cwd=work)
+    commit(str(work), "deploy.sh", "#!/bin/sh\necho gestartet $SYSCHECKER_NEW_HEAD > started.txt\n", 0o755, "v1")
+    sh("git", "push", "-q", "origin", "main", cwd=work)
+    roots = tmp_path / "srv"
+    roots.mkdir()
+    app = roots / "app"
+    sh("git", "clone", "-q", "--branch", "main", str(origin), str(app))
+    cfg = {"git_roots": str(roots)}
+    return {"work": str(work), "app": str(app), "cfg": cfg, "roots": str(roots)}
+
+
+def status_of(out):
+    line = [x for x in out.splitlines() if x.startswith(agent.GIT_STATUS_MARK)][-1]
+    return json.loads(line[len(agent.GIT_STATUS_MARK):])
+
+
+def test_requires_git_roots(git_repo):
+    with pytest.raises(ValueError, match="git_roots"):
+        agent.git_status_job({"path": git_repo["app"]}, {})
+    with pytest.raises(ValueError, match="nicht unter git_roots"):
+        agent.git_status_job({"path": git_repo["work"]}, git_repo["cfg"])
+    with pytest.raises(ValueError, match="nicht unter git_roots"):
+        agent.git_status_job({"path": git_repo["app"] + "/../../work"}, git_repo["cfg"])
+
+
+def test_status_pull_and_script(git_repo):
+    rc, out, _ = agent.git_status_job({"path": git_repo["app"]}, git_repo["cfg"])
+    st = status_of(out)
+    assert rc == 0 and st["branch"] == "main" and st["behind"] == 0 and st["dirty"] == 0
+    commit(git_repo["work"], "README", "neu", msg="v2")
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
+    st = status_of(agent.git_status_job({"path": git_repo["app"]}, git_repo["cfg"])[1])
+    assert st["behind"] == 1 and st["remote_head"]["subject"] == "v2"
+    rc, out, _ = agent.git_pull_job({"path": git_repo["app"], "script": "deploy.sh", "branch": "main"}, git_repo["cfg"])
+    st = status_of(out)
+    assert rc == 0 and st["pulled"] and st["behind"] == 0 and st["script_rc"] == 0
+    assert open(os.path.join(git_repo["app"], "started.txt")).read().startswith("gestartet " + st["head"]["sha"])
+    # nichts Neues: Skript läuft nicht (außer script_always)
+    os.remove(os.path.join(git_repo["app"], "started.txt"))
+    rc, out, _ = agent.git_pull_job({"path": git_repo["app"], "script": "deploy.sh"}, git_repo["cfg"])
+    assert rc == 0 and not status_of(out)["pulled"] and not os.path.exists(os.path.join(git_repo["app"], "started.txt"))
+    agent.git_pull_job({"path": git_repo["app"], "script": "deploy.sh", "script_always": True}, git_repo["cfg"])
+    assert os.path.exists(os.path.join(git_repo["app"], "started.txt"))
+
+
+def test_pull_refuses_dirty_and_wrong_branch(git_repo):
+    with open(os.path.join(git_repo["app"], "deploy.sh"), "a") as f:
+        f.write("# lokal\n")
+    rc, out, _ = agent.git_pull_job({"path": git_repo["app"]}, git_repo["cfg"])
+    assert rc == 1 and "lokal geänderte" in out
+    sh("git", "checkout", "-q", "deploy.sh", cwd=git_repo["app"])
+    rc, out, _ = agent.git_pull_job({"path": git_repo["app"], "branch": "release"}, git_repo["cfg"])
+    assert rc == 1 and "erwartet release" in out
+
+
+def test_script_must_be_tracked_and_inside(git_repo):
+    with open(os.path.join(git_repo["app"], "evil.sh"), "w") as f:
+        f.write("#!/bin/sh\ntouch /tmp/x\n")
+    os.chmod(os.path.join(git_repo["app"], "evil.sh"), 0o755)
+    for script, msg in (("evil.sh", "nicht im Repository"), ("../x.sh", "ohne"), ("/bin/sh", "relativ")):
+        with pytest.raises(ValueError, match=msg):
+            agent.git_pull_job({"path": git_repo["app"], "script": script, "script_always": True}, git_repo["cfg"])
+
+
+def test_keygen_sets_ssh_command(git_repo, tmp_path, monkeypatch):
+    import pwd
+    me = pwd.getpwuid(os.getuid())
+    fake = pwd.struct_passwd((me.pw_name, "x", me.pw_uid, me.pw_gid, "", str(tmp_path / "home"), "/bin/sh"))
+    os.makedirs(fake.pw_dir)
+    monkeypatch.setattr(agent, "_git_user", lambda path, params: fake)
+    sh("git", "remote", "set-url", "origin", "https://user:geheim@github.com/firma/app.git", cwd=git_repo["app"])
+    rc, out, _ = agent.git_keygen_job({"path": git_repo["app"], "ssh_remote": True}, git_repo["cfg"])
+    st = status_of(out)
+    assert rc == 0 and st["deploy_key"].startswith("ssh-ed25519 ")
+    assert st["remote"] == "git@github.com:firma/app.git"
+    cfg = subprocess.run(["git", "-C", git_repo["app"], "config", "core.sshCommand"], capture_output=True, text=True).stdout
+    assert "syschecker_git_app" in cfg and "IdentitiesOnly=yes" in cfg
+    assert oct(os.stat(fake.pw_dir + "/.ssh").st_mode)[-3:] == "700"
+    # nochmal: gleicher Schlüssel
+    assert status_of(agent.git_keygen_job({"path": git_repo["app"]}, git_repo["cfg"])[1])["deploy_key"] == st["deploy_key"]
+
+
+def test_clean_url_hides_credentials():
+    assert agent._clean_url("https://x:tok@github.com/a/b.git") == "https://github.com/a/b.git"
+
+
+def test_clone_validation(git_repo):
+    for url in ("file:///etc", "https://user:pw@github.com/a/b.git", "git@github.com:a/b.git; rm -rf /", "-u x"):
+        with pytest.raises(ValueError):
+            agent.git_clone_job({"path": git_repo["roots"] + "/neu", "url": url}, git_repo["cfg"])
+    with pytest.raises(ValueError, match="gibt es schon"):
+        agent.git_clone_job({"path": git_repo["app"], "url": "git@github.com:a/b.git"}, git_repo["cfg"])
+
+
+def test_inventory_lists_repos(git_repo):
+    inv = agent.get_git_repos(git_repo["cfg"])
+    assert [r["path"] for r in inv["repos"]] == [os.path.realpath(git_repo["app"])]
+    assert inv["repos"][0]["branch"] == "main" and len(inv["repos"][0]["head"]) == 12
+    assert agent.get_git_repos({}) is None
+
+
+def test_execute_job_dispatch(git_repo):
+    status, rc, out, _ = agent.execute_job({"type": "git_status", "params": {"path": git_repo["app"]}}, None, git_repo["cfg"])
+    assert status == "success" and agent.GIT_STATUS_MARK in out
+    status, rc, out, _ = agent.execute_job({"type": "git_status", "params": {"path": git_repo["app"]}}, None, {})
+    assert status == "failed" and "git_roots" in out

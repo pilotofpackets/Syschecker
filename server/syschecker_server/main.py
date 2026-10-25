@@ -12,11 +12,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, api_admin, api_app, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restoretest, rollouts, safety, vmbackup,
+from . import (__version__, api, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restoretest, rollouts, safety, vmbackup,
                vmmove, vmpolicy, pvemon,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
-               appupdates, macos, roles, web_about, web_app, web_apps, web_inventory_list, web_seclog, web_clients, web_discovery, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
+               appupdates, macos, roles, web_about, web_app, web_git, web_apps, web_inventory_list, web_seclog, web_clients, web_discovery, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
                web_vulns)
 from .config import Settings
 from .db import Database
@@ -134,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(pvemon.scheduled_task(db))
     scheduler.tasks.append(clients.scheduled_task(db))
     scheduler.tasks.append(discovery.scheduled_task(db))
+    scheduler.tasks.append(gitprojects.scheduled_task(db))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -208,6 +209,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(api.router)
     app.include_router(api_app.router)
+    app.include_router(api_git.router)
     app.include_router(api_vms.router)
     app.include_router(api_manage.router)
     app.include_router(api_admin.router)
@@ -217,6 +219,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api_reports.router)
     app.include_router(provisioning.router)
     app.include_router(web_app.router)              # vor web: /settings/notifications/app-push
+    app.include_router(web_git.router)
     app.include_router(web.router)
     app.include_router(web_inventory.router)
     app.include_router(web_plans.router)

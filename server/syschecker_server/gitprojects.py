@@ -1,0 +1,339 @@
+"""Git-Projekte auf Servern: Repository binden (oder klonen), Stand regelmäßig abgleichen, pull mit Startskript.
+
+Der Agent arbeitet nur in Verzeichnissen unter `git_roots` (agent.conf) und als Besitzer des Repos. Für den Zugriff
+auf GitHub legt er je Projekt einen Deploy-Key an und trägt ihn im Repository ein (core.sshCommand) – danach geht
+auch ein normales „git pull“ von Hand ohne Rückfrage. Das Startskript muss im Repository eingecheckt sein.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+
+from .db import Database, now
+
+MARK = "SYSCHECKER_GIT_STATUS "
+JOBS = ("git_status", "git_pull", "git_keygen", "git_clone")
+PATH_RE = re.compile(r"^(/[A-Za-z0-9._@+-]+)+$")
+USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}\$?$")
+SCRIPT_RE = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_./-]{0,199}$")
+BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
+NAME_RE = re.compile(r"^[^\x00-\x1f<>]{1,80}$")
+URL_RE = re.compile(r"^(ssh://[A-Za-z0-9._-]+@[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._/~-]+|"
+                    r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+|"
+                    r"https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._/~-]+)$")
+ACTIONS = {"off": "nur anzeigen", "notify": "melden, wenn es einen neuen Stand gibt",
+           "pull": "automatisch aktualisieren (pull + Startskript)"}
+INTERVALS = {0: "aus", 5: "alle 5 Minuten", 15: "alle 15 Minuten", 60: "stündlich", 360: "alle 6 Stunden",
+             1440: "täglich"}
+
+# --------------------------------------------------------------------------
+# Projekte
+# --------------------------------------------------------------------------
+
+def _decorate(p: dict) -> dict:
+    p["status"] = json.loads(p.pop("status_json") or "{}")
+    st = p["status"]
+    m = re.search(r"github\.com[:/]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(\.git)?/?$",
+                  st.get("remote") or p.get("clone_url") or "")
+    p["deploy_keys_url"] = f"https://github.com/{m.group(1)}/{m.group(2)}/settings/keys/new" if m else ""
+    p["state"] = ("unknown" if not p["checked_at"] else "error" if st.get("fetch_error")
+                  else "dirty" if st.get("dirty") else "behind" if st.get("behind")
+                  else "ahead" if st.get("ahead") else "current")
+    return p
+
+
+def list_projects(db: Database, host_id: str | None = None) -> list[dict]:
+    sql = ("SELECT g.*, h.hostname FROM git_projects g JOIN hosts h ON h.id = g.host_id "
+           + ("WHERE g.host_id = ? " if host_id else "") + "ORDER BY h.hostname, g.name")
+    return [_decorate(p) for p in db.query(sql, (host_id,) if host_id else ())]
+
+
+def get(db: Database, pid: int) -> dict | None:
+    p = db.one("SELECT g.*, h.hostname FROM git_projects g JOIN hosts h ON h.id = g.host_id WHERE g.id = ?", (pid,))
+    return _decorate(p) if p else None
+
+
+def clean(body: dict, partial: bool = False) -> dict:
+    """Eingaben prüfen (Formular und API)."""
+    out: dict = {}
+
+    def has(k):
+        return k in body or not partial
+    if has("path"):
+        path = str(body.get("path") or "").rstrip("/")
+        if not PATH_RE.match(path) or "/../" in path + "/" or "/./" in path + "/":
+            raise ValueError("Pfad: absolut, z. B. /srv/app")
+        out["path"] = path
+    if has("name"):
+        name = str(body.get("name") or "").strip() or (out.get("path") or "").rsplit("/", 1)[-1]
+        if not NAME_RE.match(name):
+            raise ValueError("Name fehlt oder ungültig")
+        out["name"] = name
+    if has("run_as"):
+        run_as = str(body.get("run_as") or "").strip()
+        if run_as and not USER_RE.match(run_as):
+            raise ValueError("Benutzer: Linux-Benutzername (leer = Besitzer des Verzeichnisses)")
+        out["run_as"] = run_as
+    if has("branch"):
+        branch = str(body.get("branch") or "").strip()
+        if branch and (not BRANCH_RE.match(branch) or ".." in branch):
+            raise ValueError("Ungültiger Branch")
+        out["branch"] = branch
+    if has("script"):
+        script = str(body.get("script") or "").strip()
+        script = script[2:] if script.startswith("./") else script
+        if script and (not SCRIPT_RE.match(script) or ".." in script.split("/") or script.startswith("/")):
+            raise ValueError("Startskript: Datei im Repository, relativ angegeben (z. B. deploy.sh oder "
+                             "scripts/restart.sh)")
+        out["script"] = script
+    if has("script_always"):
+        out["script_always"] = 1 if body.get("script_always") else 0
+    if has("script_timeout"):
+        try:
+            out["script_timeout"] = max(10, min(int(body.get("script_timeout") or 600), 3600))
+        except (TypeError, ValueError):
+            raise ValueError("Zeitlimit des Startskripts: Sekunden (10–3600)")
+    if has("interval_min"):
+        try:
+            iv = int(body.get("interval_min") if body.get("interval_min") is not None else 15)
+        except (TypeError, ValueError):
+            raise ValueError("Abgleich: Minuten")
+        if iv not in INTERVALS:
+            raise ValueError("Abgleich: " + ", ".join(f"{k} ({v})" for k, v in INTERVALS.items()))
+        out["interval_min"] = iv
+    if has("action"):
+        action = body.get("action") or "notify"
+        if action not in ACTIONS:
+            raise ValueError("Aktion: off, notify oder pull")
+        out["action"] = action
+    return out
+
+
+def create(db: Database, host: dict, body: dict, user: str) -> dict:
+    data = clean(body)
+    if db.one("SELECT 1 AS x FROM git_projects WHERE host_id = ? AND path = ?", (host["id"], data["path"])):
+        raise ValueError("Dieses Verzeichnis ist auf dem Host schon als Projekt eingetragen")
+    cur = db.execute("INSERT INTO git_projects(host_id, name, path, run_as, branch, script, script_always, "
+                     "script_timeout, interval_min, action, created_at, created_by) "
+                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (host["id"], data["name"], data["path"], data["run_as"], data["branch"], data["script"],
+                      data["script_always"], data["script_timeout"], data["interval_min"], data["action"], now(),
+                      user))
+    db.audit(user, "git.project_add", f"{host['hostname']}: {data['path']}")
+    return get(db, cur.lastrowid)
+
+
+def update(db: Database, p: dict, body: dict, user: str) -> dict:
+    data = clean(body, partial=True)
+    data.pop("path", None)                               # anderes Verzeichnis = anderes Projekt
+    if data:
+        db.execute(f"UPDATE git_projects SET {', '.join(f'{k} = ?' for k in data)} WHERE id = ?",
+                   (*data.values(), p["id"]))
+        db.audit(user, "git.project_edit", f"{p['hostname']}: {p['path']}")
+    return get(db, p["id"])
+
+
+def delete(db: Database, p: dict, user: str) -> None:
+    db.execute("DELETE FROM git_projects WHERE id = ?", (p["id"],))
+    db.audit(user, "git.project_delete", f"{p['hostname']}: {p['path']} (auf dem Host bleibt alles, wie es ist)")
+
+
+# --------------------------------------------------------------------------
+# Jobs
+# --------------------------------------------------------------------------
+
+def job_params(p: dict, jtype: str, extra: dict | None = None) -> dict:
+    params = {"path": p["path"], "run_as": p["run_as"]}
+    if jtype == "git_pull":
+        params.update(branch=p["branch"], script=p["script"], script_always=bool(p["script_always"]),
+                      script_timeout=p["script_timeout"])
+    params.update(extra or {})
+    return params
+
+
+def validate_params(jtype: str, params: dict) -> dict:
+    """Für JOB_TYPES/validate_job: nur bekannte, geprüfte Felder."""
+    base = clean({"path": params.get("path"), "run_as": params.get("run_as"), "name": "x"}, partial=True)
+    out = {"path": base["path"], "run_as": base.get("run_as", "")}
+    if jtype == "git_pull":
+        more = clean({k: params.get(k) for k in ("branch", "script", "script_always", "script_timeout")}, partial=True)
+        out.update(branch=more.get("branch", ""), script=more.get("script", ""),
+                   script_always=bool(more.get("script_always")), script_timeout=more.get("script_timeout", 600))
+    if jtype == "git_keygen":
+        out["ssh_remote"] = bool(params.get("ssh_remote"))
+    if jtype == "git_clone":
+        url = str(params.get("url") or "").strip()
+        if not URL_RE.match(url) or (url.startswith("https://") and "@" in url.split("/")[2]):
+            raise ValueError("Repository-Adresse: git@github.com:firma/app.git oder https://github.com/firma/app.git "
+                             "(ohne Zugangsdaten)")
+        branch = str(params.get("branch") or "").strip()
+        if branch and (not BRANCH_RE.match(branch) or ".." in branch):
+            raise ValueError("Ungültiger Branch")
+        out.update(url=url, branch=branch)
+    return out
+
+
+def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = None) -> int:
+    """Job für ein Projekt anlegen (sofort, ohne Wartungsfenster)."""
+    job_id = db.create_job(p["host_id"], jtype, validate_params(jtype, job_params(p, jtype, extra)),
+                           created_by=user, immediate=True)
+    db.execute("UPDATE git_projects SET last_job_id = ? WHERE id = ?", (job_id, p["id"]))
+    if jtype != "git_status":
+        db.audit(user, f"job.{jtype}", f"{p['hostname']}: {p['path']}")
+    return job_id
+
+
+def busy(db: Database, p: dict) -> bool:
+    return bool(db.one("SELECT 1 AS x FROM jobs WHERE host_id = ? AND type LIKE 'git_%' AND status IN "
+                       "('pending', 'running') AND params_json LIKE ?", (p["host_id"], f'%"{p["path"]}"%')))
+
+
+def parse_status(output: str) -> dict | None:
+    for line in reversed((output or "").splitlines()):
+        if line.startswith(MARK):
+            try:
+                data = json.loads(line[len(MARK):])
+            except ValueError:
+                return None
+            return data if isinstance(data, dict) else None
+    return None
+
+
+def _clean_status(st: dict) -> dict:
+    def head(h):
+        if not isinstance(h, dict):
+            return None
+        return {"sha": str(h.get("sha") or "")[:40], "subject": str(h.get("subject") or "")[:200],
+                "time": int(h.get("time") or 0) if str(h.get("time") or "0").isdigit() else 0,
+                "author": str(h.get("author") or "")[:100]}
+    num = lambda v: int(v) if isinstance(v, int) and 0 <= v < 10 ** 7 else 0  # noqa: E731
+    return {"branch": str(st.get("branch") or "")[:200], "upstream": str(st.get("upstream") or "")[:200],
+            "ahead": num(st.get("ahead")), "behind": num(st.get("behind")), "dirty": num(st.get("dirty")),
+            "remote": re.sub(r"(https?://)[^/@]+@", r"\1", str(st.get("remote") or ""))[:300],
+            "head": head(st.get("head")), "remote_head": head(st.get("remote_head")),
+            "fetch_error": str(st.get("fetch_error") or "")[:500], "deploy_key": str(st.get("deploy_key") or "")[:600],
+            "run_as": str(st.get("run_as") or "")[:40], "pulled": bool(st.get("pulled")),
+            "script_rc": st.get("script_rc") if isinstance(st.get("script_rc"), int) else None}
+
+
+def on_result(db: Database, notifier, host: dict, job: dict, status: str, output: str) -> bool:
+    """Ergebnis eines git_*-Jobs übernehmen. Liefert True, wenn das Projekt bekannt ist (dann meldet es
+    Fehler selbst – kein allgemeines „Job fehlgeschlagen“)."""
+    params = job.get("params") or {}
+    p = db.one("SELECT g.*, h.hostname FROM git_projects g JOIN hosts h ON h.id = g.host_id "
+               "WHERE g.host_id = ? AND g.path = ?", (host["id"], params.get("path")))
+    if not p:
+        return False
+    p = _decorate(p)
+    raw = parse_status(output)
+    st = _clean_status(raw) if raw else None
+    if st:
+        if not st["deploy_key"]:
+            st["deploy_key"] = p["status"].get("deploy_key", "")
+        db.execute("UPDATE git_projects SET status_json = ?, checked_at = ? WHERE id = ?",
+                   (json.dumps(st), now(), p["id"]))
+    title = f"{host['hostname']}: Git-Projekt {p['name']}"
+    if job["type"] == "git_pull":
+        db.execute("UPDATE git_projects SET last_pull_at = ?, last_pull_ok = ? WHERE id = ?",
+                   (now(), 1 if status == "success" else 0, p["id"]))
+        if status == "success" and st and st["pulled"] and notifier:
+            sub = (st.get("head") or {}).get("subject", "")
+            notifier.emit("git_pulled", f"{title} aktualisiert", f"Neuer Stand: {sub}"
+                          + (" – Startskript ausgeführt" if st.get("script_rc") == 0 else ""), host)
+    if status != "success" and notifier:
+        tail = "\n    ".join((output or "").strip().splitlines()[-6:-1] or ["(keine Ausgabe)"])
+        notifier.emit("git_failed", f"{title}: {_job_label(job['type'])} fehlgeschlagen", tail, host)
+    if job["type"] == "git_status" and st and status == "success":
+        _after_check(db, notifier, host, get(db, p["id"]))
+    return True
+
+
+def _job_label(jtype: str) -> str:
+    return {"git_status": "Abgleich", "git_pull": "Aktualisieren", "git_keygen": "Deploy-Key",
+            "git_clone": "Klonen"}.get(jtype, jtype)
+
+
+def _after_check(db: Database, notifier, host: dict, p: dict) -> None:
+    st = p["status"]
+    remote = (st.get("remote_head") or {}).get("sha", "")
+    if not st.get("behind") or not remote or p["action"] == "off":
+        return
+    if p["action"] == "pull" and not st.get("dirty") and not busy(db, p):
+        start(db, p, "git_pull", "automatisch")
+    elif p["action"] == "notify" and p["notified_sha"] != remote and notifier:
+        notifier.emit("git_update", f"{host['hostname']}: neuer Stand für {p['name']}",
+                      f"{st['behind']} Commit(s) auf {st.get('upstream') or 'dem Server'}: "
+                      f"{(st.get('remote_head') or {}).get('subject', '')}", host)
+        db.execute("UPDATE git_projects SET notified_sha = ? WHERE id = ?", (remote, p["id"]))
+
+
+def scheduled_task(db: Database):
+    """Regelmäßiger Abgleich (git fetch) je Projekt nach seinem Intervall."""
+    last = {"run": 0.0}
+
+    def tick(now_ts: float) -> None:
+        if now_ts - last["run"] < 60:
+            return
+        last["run"] = now_ts
+        for p in db.query("SELECT g.*, h.hostname FROM git_projects g JOIN hosts h ON h.id = g.host_id "
+                          "WHERE g.interval_min > 0"):
+            if p["checked_at"] and now_ts - p["checked_at"] < p["interval_min"] * 60:
+                continue
+            p = _decorate(p)
+            if not busy(db, p):                   # offline: der Job wartet, kein zweiter wird angelegt
+                start(db, p, "git_status", "automatisch")
+    return tick
+
+
+# --------------------------------------------------------------------------
+# Gefundene Repositories (Inventar des Agents)
+# --------------------------------------------------------------------------
+
+def store_inventory(db: Database, host_id: str, data) -> None:
+    if not isinstance(data, dict):
+        db.execute("DELETE FROM git_found WHERE host_id = ?", (host_id,))
+        return
+    repos = []
+    for r in data.get("repos") if isinstance(data.get("repos"), list) else []:
+        if isinstance(r, dict) and isinstance(r.get("path"), str) and PATH_RE.match(r["path"]):
+            repos.append({"path": r["path"][:300], "run_as": str(r.get("run_as") or "")[:40],
+                          "branch": str(r.get("branch") or "")[:200], "upstream": str(r.get("upstream") or "")[:200],
+                          "remote": re.sub(r"(https?://)[^/@]+@", r"\1", str(r.get("remote") or ""))[:300],
+                          "head": str(r.get("head") or "")[:40],
+                          "dirty": r.get("dirty") if isinstance(r.get("dirty"), int) else 0})
+    roots = [str(x)[:300] for x in (data.get("roots") if isinstance(data.get("roots"), list) else [])][:20]
+    db.execute("INSERT INTO git_found(host_id, data_json, updated_at) VALUES(?, ?, ?) ON CONFLICT(host_id) DO UPDATE "
+               "SET data_json = excluded.data_json, updated_at = excluded.updated_at",
+               (host_id, json.dumps({"roots": roots, "repos": repos[:100]}), now()))
+
+
+def found(db: Database, host_id: str) -> dict:
+    """{"enabled": git_roots gesetzt, "roots", "repos" (mit bound=True, wenn schon gebunden)}"""
+    row = db.one("SELECT data_json, updated_at FROM git_found WHERE host_id = ?", (host_id,))
+    if not row:
+        return {"enabled": False, "roots": [], "repos": [], "updated_at": None}
+    data = json.loads(row["data_json"])
+    bound = {r["path"] for r in db.query("SELECT path FROM git_projects WHERE host_id = ?", (host_id,))}
+    for r in data["repos"]:
+        r["bound"] = r["path"] in bound
+    return {"enabled": True, **data, "updated_at": row["updated_at"]}
+
+
+STATE_LABELS = {"current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"),
+                "ahead": ("lokal voraus", "warn"), "dirty": ("lokale Änderungen", "warn"),
+                "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")}
+
+
+def last_job(db: Database, p: dict) -> dict | None:
+    if not p.get("last_job_id"):
+        return None
+    return db.one("SELECT id, type, status, created_at, finished_at FROM jobs WHERE id = ?", (p["last_job_id"],))
+
+
+def overview(db: Database) -> dict:
+    items = list_projects(db)
+    return {"projects": items, "counts": {s: sum(1 for p in items if p["state"] == s)
+                                          for s in ("current", "behind", "ahead", "dirty", "error", "unknown")},
+            "checked": int(time.time())}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Pakete gezielt aktualisieren{% endblock %}
+{% block content %}
+<h1><a href="/jobs" class="muted">Jobs</a> › Pakete gezielt aktualisieren</h1>
+<p class="muted">Zum Beispiel nach einer Sicherheitslücke in Node.js oder PHP: Paketnamen oder Muster angeben. syschecker sucht alle Hosts, auf denen dafür ein Update bereitliegt,
+und legt je Host einen Update-Job mit genau diesen Paketen an. Installiert wird nichts Neues; auf Arch-Hosts wird wie immer das ganze System aktualisiert.
+Gesperrte Hosts werden ausgelassen, Server warten ohne „sofort“ auf ihr Wartungsfenster. Windows und macOS sind ausgenommen (Windows Update, winget, Homebrew).</p>
+
+<div class="panel">
+  <form method="get" action="/jobs/package-update" class="form-sheet">
+    <div class="form-grid">
+      <label class="lbl" for="pk">Pakete</label>
+      <div class="ctl"><input id="pk" name="packages" value="{{ packages }}" placeholder="z. B. nodejs php*" required autofocus>
+        <div class="help">Mehrere mit Leerzeichen oder Komma; <code>*</code> und <code>?</code> als Platzhalter (<code>php8.3-*</code>, <code>libnode*</code>). Gesucht wird in den Updates, die die Agents melden.</div></div>
+      <label class="lbl" for="rl">Maschinen</label>
+      <div class="ctl"><select id="rl" name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == role }}>{{ v }}</option>{% endfor %}</select></div>
+      <div class="lbl">Umfang</div>
+      <div class="ctl"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="security_only" value="1" {{ 'checked' if security_only }}> nur Sicherheitsupdates dieser Pakete</label></div>
+    </div>
+    <div class="form-actions"><button type="submit" class="secondary">Vorschau</button></div>
+  </form>
+</div>
+
+{% if preview is not none %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ preview.host_count }} Host(s), {{ preview.package_count }} Update(s)</h2>
+  {% if preview.hosts %}
+  <table>
+    <tr><th>Host</th><th>Paket</th><th>installiert</th><th>neu</th></tr>
+    {% for h in preview.hosts %}{% for p in h.packages %}
+    <tr>{% if loop.first %}<td rowspan="{{ h.packages|length }}"><a href="/hosts/{{ h.host_id }}?tab=updates">{{ h.hostname }}</a></td>{% endif %}
+      <td class="mono">{{ p.name }}{% if p.security %} <span class="badge crit">Sicherheit</span>{% endif %}</td>
+      <td class="mono">{{ p.current_version or '–' }}</td><td class="mono">{{ p.new_version }}</td></tr>
+    {% endfor %}{% endfor %}
+  </table>
+  {% if can('operator') %}
+  <form method="post" action="/jobs/package-update" class="form-row" style="margin-top:12px"
+        data-confirm="Update-Jobs für {{ preview.host_count }} Host(s) anlegen?">
+    <input type="hidden" name="packages" value="{{ packages }}"><input type="hidden" name="role" value="{{ role }}">
+    <input type="hidden" name="security_only" value="{{ '1' if security_only }}">
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
+    <button type="submit">Jobs anlegen</button>
+  </form>
+  {% endif %}
+  {% else %}<p class="muted">Kein Host hat ein Update für diese Pakete. Nicht in den Paketquellen? Bei Node.js aus dem NodeSource-Repository kommen Sicherheitsupdates nur innerhalb der eingerichteten Hauptversion (z. B. 20.x) – eine neue Hauptversion braucht eine andere Paketquelle.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

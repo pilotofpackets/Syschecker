@@ -213,7 +213,8 @@ def summary(db: Database, offline_after: int) -> dict:
 
     from .api import host_status
     hosts = db.query("SELECT id, os_id, kernel, profile, last_seen, last_report, ping_ok_at, ping_checked_at, "
-                     "update_count, security_count, reboot_required, fw_type, fw_active, role FROM hosts")
+                     "update_count, security_count, reboot_required, fw_type, fw_active, role, maintenance_until, "
+                     "container_problems, container_updates FROM hosts")
     status: dict = {}
     for h in hosts:
         st = host_status(h, offline_after)
@@ -238,7 +239,25 @@ def summary(db: Database, offline_after: int) -> dict:
         "jobs_pending": one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')"),
         "jobs_failed_24h": one(f"SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND finished_at > "
                                f"{int(_time.time()) - 86400}"),
+        # weitere Kacheln der Übersicht
+        "patch_overdue": one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'patch'"),
+        "eol_soon": one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'eol'"),
+        "vm_backup_missing": one("SELECT COUNT(*) AS n FROM vm_backup_alerts"),
+        "drift_hosts": _drift_hosts(db, offline_after),
+        "maintenance": sum(1 for h in hosts if (h["maintenance_until"] or 0) > _time.time()),
+        "container_problems": sum(h["container_problems"] or 0 for h in hosts),
+        "container_updates": sum(h["container_updates"] or 0 for h in hosts),
     }
+
+
+def _drift_hosts(db: Database, offline_after: int) -> int:
+    """Hosts, die vom Profil abweichen (wie die Kachel „weichen vom Profil ab“)."""
+    import time as _time
+
+    from . import drift
+    now_ts = int(_time.time())
+    return sum(1 for h in db.list_hosts()
+               if any(i["kind"] in drift.DRIFT_KINDS for i in drift.host_issues(db, h, offline_after, now_ts)))
 
 
 SUMMARY_LABELS = {
@@ -250,7 +269,10 @@ SUMMARY_LABELS = {
     "below_min_version": "Hosts unter Mindestversion", "vulnerable_hosts": "Hosts mit Sicherheitslücken",
     "health_hosts": "Hosts mit Zustandsproblemen", "proxmox_vms": "Proxmox-VMs",
     "proxmox_problems": "Proxmox-Probleme (Nodes, Storage)", "jobs_pending": "Jobs offen",
-    "jobs_failed_24h": "Jobs fehlgeschlagen (24 h)",
+    "jobs_failed_24h": "Jobs fehlgeschlagen (24 h)", "patch_overdue": "Sicherheitsupdates zu lange offen",
+    "eol_soon": "Betriebssystem bald ohne Updates", "vm_backup_missing": "VMs ohne aktuelles Backup",
+    "drift_hosts": "weichen vom Profil ab", "maintenance": "im Wartungsmodus",
+    "container_problems": "Container-Probleme", "container_updates": "Container-Updates",
 }
 
 

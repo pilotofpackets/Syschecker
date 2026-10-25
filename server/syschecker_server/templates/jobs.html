@@ -5,7 +5,8 @@
 <h1>Jobs</h1>
 {% if can('operator') %}
 <details class="fold" id="bulk"><summary>Massenaktion – Job für mehrere Hosts anlegen</summary>
-  <div class="fold-body">{% include "_bulk_form.html" %}</div>
+  <div class="fold-body">{% include "_bulk_form.html" %}
+    <p class="muted" style="margin-top:12px">Nur bestimmte Pakete (z. B. Node.js oder PHP nach einer Sicherheitslücke) überall aktualisieren: <a href="/jobs/package-update">Pakete gezielt aktualisieren</a>.</p></div>
 </details>
 {% endif %}
 <div class="panel">

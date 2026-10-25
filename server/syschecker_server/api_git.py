@@ -1,0 +1,149 @@
+"""REST-API für Git-Projekte auf Servern (siehe gitprojects.py, docs/git.md)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+
+from . import gitprojects
+from .db import Database
+from .deps import api_role, get_db
+from .permissions import require_host
+
+router = APIRouter(prefix="/api/v1", tags=["git"])
+
+
+def _project(db: Database, pid: int) -> dict:
+    p = gitprojects.get(db, pid)
+    if not p:
+        raise HTTPException(status_code=404, detail="Git-Projekt nicht gefunden")
+    return p
+
+
+def _host(db: Database, host_id: str) -> dict:
+    h = db.get_host(host_id)
+    if not h:
+        raise HTTPException(status_code=404, detail="Host nicht gefunden")
+    if (h.get("os_id") or "") in ("windows", "macos"):
+        raise HTTPException(status_code=400, detail="Git-Projekte gibt es nur auf Linux-Hosts")
+    return h
+
+
+def _bad(e: Exception):
+    raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/git-projects")
+def projects_all(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown) und Zählern."""
+    return gitprojects.overview(db)
+
+
+@router.get("/hosts/{host_id}/git-projects")
+def projects_of_host(host_id: str, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Gebundene Projekte eines Hosts und die vom Agent unter git_roots gefundenen Repositories."""
+    _host(db, host_id)
+    return {"projects": gitprojects.list_projects(db, host_id), "found": gitprojects.found(db, host_id),
+            "actions": gitprojects.ACTIONS, "intervals": gitprojects.INTERVALS}
+
+
+@router.post("/hosts/{host_id}/git-projects", status_code=201)
+def project_add(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+                db: Database = Depends(get_db)):
+    """Vorhandenes Repository binden: {"path": "/srv/app", "name", "run_as" (leer = Besitzer), "branch",
+    "script" (relativ, eingecheckt, ausführbar), "script_always", "script_timeout", "interval_min" (0/5/15/60/360/1440),
+    "action" (off | notify | pull)}. Gleicht danach sofort ab."""
+    h = _host(db, host_id)
+    try:
+        p = gitprojects.create(db, h, body, user)
+    except ValueError as e:
+        _bad(e)
+    gitprojects.start(db, p, "git_status", user)
+    return gitprojects.get(db, p["id"])
+
+
+@router.post("/hosts/{host_id}/git-projects/clone", status_code=201)
+def project_clone(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+                  db: Database = Depends(get_db)):
+    """Neues Projekt beziehen: wie „binden“ plus {"url": "git@github.com:firma/app.git"}; das Verzeichnis darf noch
+    nicht existieren. Mit {"keygen": true} legt der Agent zuerst den Deploy-Key an – dann den Schlüssel bei GitHub
+    eintragen und POST /git-projects/{id}/clone aufrufen."""
+    h = _host(db, host_id)
+    try:
+        gitprojects.validate_params("git_clone", {"path": body.get("path"), "url": body.get("url"),
+                                                  "branch": body.get("branch")})
+        p = gitprojects.create(db, h, body, user)
+    except ValueError as e:
+        _bad(e)
+    db.execute("UPDATE git_projects SET clone_url = ? WHERE id = ?", (str(body["url"]).strip(), p["id"]))
+    if body.get("keygen"):
+        gitprojects.start(db, p, "git_keygen", user)
+    else:
+        gitprojects.start(db, p, "git_clone", user, {"url": str(body["url"]).strip(), "branch": p["branch"]})
+    return gitprojects.get(db, p["id"])
+
+
+@router.get("/git-projects/{pid}")
+def project_get(pid: int, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    return _project(db, pid)
+
+
+@router.put("/git-projects/{pid}")
+def project_update(pid: int, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+                   db: Database = Depends(get_db)):
+    """Name, Benutzer, Branch, Startskript, Abgleich-Intervall und Aktion ändern (Pfad nicht)."""
+    try:
+        return gitprojects.update(db, _project(db, pid), body, user)
+    except ValueError as e:
+        _bad(e)
+
+
+@router.delete("/git-projects/{pid}")
+def project_delete(pid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert."""
+    gitprojects.delete(db, _project(db, pid), user)
+    return {"ok": True}
+
+
+def _action(db: Database, pid: int, user: str, jtype: str, extra: dict | None = None) -> dict:
+    p = _project(db, pid)
+    require_host(db, user, p["host_id"])
+    if gitprojects.busy(db, p):
+        raise HTTPException(status_code=409, detail="Für dieses Projekt läuft schon ein Git-Job")
+    try:
+        job_id = gitprojects.start(db, p, jtype, user, extra)
+    except ValueError as e:
+        _bad(e)
+    return {"job_id": job_id}
+
+
+@router.post("/git-projects/{pid}/check")
+def project_check(pid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen."""
+    return _action(db, pid, user, "git_status")
+
+
+@router.post("/git-projects/{pid}/pull")
+def project_pull(pid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """git pull --ff-only und – bei neuem Stand oder script_always – das Startskript. Bei lokalen Änderungen oder
+    falschem Branch wird nichts verändert."""
+    return _action(db, pid, user, "git_pull")
+
+
+@router.post("/git-projects/{pid}/keygen")
+def project_keygen(pid: int, body: dict[str, Any] = Body({}), user: str = Depends(api_role("admin")),
+                   db: Database = Depends(get_db)):
+    """Deploy-Key auf dem Host anlegen (bzw. vorhandenen zeigen) und im Repository hinterlegen; {"ssh_remote": true}
+    stellt eine https-Adresse von GitHub/GitLab auf SSH um. Den öffentlichen Schlüssel bei GitHub unter
+    Settings → Deploy keys eintragen."""
+    return _action(db, pid, user, "git_keygen", {"ssh_remote": bool(body.get("ssh_remote"))})
+
+
+@router.post("/git-projects/{pid}/clone")
+def project_clone_now(pid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Klonen (nach dem Eintragen des Deploy-Keys bei GitHub)."""
+    p = _project(db, pid)
+    if not p.get("clone_url"):
+        raise HTTPException(status_code=400, detail="Für dieses Projekt ist keine Repository-Adresse hinterlegt")
+    return _action(db, pid, user, "git_clone", {"url": p["clone_url"], "branch": p["branch"]})

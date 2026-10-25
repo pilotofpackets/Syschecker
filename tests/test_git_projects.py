@@ -1,0 +1,193 @@
+"""Git-Projekte: binden, abgleichen, automatisch melden/aktualisieren, Deploy-Key, klonen – Server mit echtem Agent."""
+
+import os
+import time
+
+import syschecker_agent as agent
+from conftest import make_report
+from test_agent_git import commit, sh
+
+from syschecker_server import gitprojects
+
+
+def host(app, git=None):
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+    r = client.post("/api/v1/agent/enroll", json={"enroll_token": "enroll-123", "machine_id": "m-git",
+                                                  "hostname": "app01"})
+    tok = r.json()["agent_token"]
+    rep = make_report("app01")
+    if git is not None:
+        rep["git"] = git
+    client.post("/api/v1/agent/report", json=rep, headers={"Authorization": f"Bearer {tok}"})
+    client.headers["Authorization"] = f"Bearer {tok}"
+    return r.json()["host_id"], client
+
+
+def agent_round(client, cfg):
+    """Wie der Agent: Jobs holen, mit dem echten Agent-Code ausführen, Ergebnis melden."""
+    done = []
+    for job in client.get("/api/v1/agent/jobs").json()["jobs"]:
+        status, rc, out, _ = agent.execute_job(job, None, cfg)
+        client.post(f"/api/v1/agent/jobs/{job['id']}", json={"status": status, "exit_code": rc, "output": out})
+        done.append((job["type"], status))
+    return done
+
+
+def test_bind_check_notify_and_pull(api, client, app, git_repo):
+    inv = agent.get_git_repos(git_repo["cfg"])
+    hid, client = host(app, inv)
+    found = api.get(f"/api/v1/hosts/{hid}/git-projects").json()["found"]
+    assert found["enabled"] and found["repos"][0]["path"] == os.path.realpath(git_repo["app"])
+    r = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": found["repos"][0]["path"], "name": "App",
+                                                            "script": "./deploy.sh", "action": "notify"})
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    assert r.json()["script"] == "deploy.sh"
+    assert agent_round(client, git_repo["cfg"]) == [("git_status", "success")]
+    p = api.get(f"/api/v1/git-projects/{pid}").json()
+    assert p["state"] == "current" and p["status"]["branch"] == "main"
+    assert api.get(f"/api/v1/hosts/{hid}/git-projects").json()["found"]["repos"][0]["bound"] is True
+    # neuer Stand auf „GitHub“ → Abgleich → Meldung (einmal)
+    commit(git_repo["work"], "README", "v2", msg="Version 2")
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
+    api.post(f"/api/v1/git-projects/{pid}/check")
+    agent_round(client, git_repo["cfg"])
+    p = api.get(f"/api/v1/git-projects/{pid}").json()
+    assert p["state"] == "behind" and p["status"]["behind"] == 1
+    feed = app.state.db.query("SELECT kind, title, body FROM app_events WHERE kind LIKE 'git_%'")
+    assert [e["kind"] for e in feed] == ["git_update"] and "Version 2" in feed[0]["body"]
+    api.post(f"/api/v1/git-projects/{pid}/check")
+    agent_round(client, git_repo["cfg"])
+    assert len(app.state.db.query("SELECT 1 FROM app_events WHERE kind = 'git_update'")) == 1   # nicht doppelt
+    # Pull per Knopf: Startskript läuft
+    assert api.post(f"/api/v1/git-projects/{pid}/pull").status_code == 200
+    assert api.post(f"/api/v1/git-projects/{pid}/pull").status_code == 409          # läuft schon
+    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
+    p = api.get(f"/api/v1/git-projects/{pid}").json()
+    assert p["state"] == "current" and p["last_pull_ok"] == 1 and p["status"]["script_rc"] == 0
+    assert os.path.exists(os.path.join(git_repo["app"], "started.txt"))
+    assert app.state.db.query("SELECT 1 FROM app_events WHERE kind = 'git_pulled'")
+
+
+def test_auto_pull_and_failure_event(api, client, app, git_repo):
+    hid, client = host(app)
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": os.path.realpath(git_repo["app"]),
+                                                              "action": "pull", "script": "deploy.sh"}).json()["id"]
+    agent_round(client, git_repo["cfg"])
+    commit(git_repo["work"], "README", "v3", msg="Version 3")
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
+    api.post(f"/api/v1/git-projects/{pid}/check")
+    assert agent_round(client, git_repo["cfg"]) == [("git_status", "success")]
+    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]           # automatisch angelegt
+    assert api.get(f"/api/v1/git-projects/{pid}").json()["status"]["behind"] == 0
+    # lokale Änderung: Pull verweigert → git_failed statt job_failed
+    with open(os.path.join(git_repo["app"], "deploy.sh"), "a") as f:
+        f.write("# lokal\n")
+    api.post(f"/api/v1/git-projects/{pid}/pull")
+    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "failed")]
+    kinds = [e["kind"] for e in app.state.db.query("SELECT kind FROM app_events")]
+    assert "git_failed" in kinds and "job_failed" not in kinds
+    assert api.get(f"/api/v1/git-projects/{pid}").json()["state"] == "dirty"
+
+
+def test_validation_permissions_and_delete(api, client, web, app):
+    from test_users import make_user
+    hid, client = host(app)
+    for body in ({"path": "relativ"}, {"path": "/srv/../etc"}, {"path": "/srv/app", "script": "/bin/sh"},
+                 {"path": "/srv/app", "script": "../x"}, {"path": "/srv/app", "run_as": "Root Bob"},
+                 {"path": "/srv/app", "action": "boom"}, {"path": "/srv/app", "interval_min": 7}):
+        assert api.post(f"/api/v1/hosts/{hid}/git-projects", json=body).status_code == 400, body
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/srv/app"}).json()["id"]
+    assert api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/srv/app/"}).status_code == 400  # doppelt
+    make_user(web, "otto", "operator")
+    from fastapi.testclient import TestClient
+    o = TestClient(app)
+    o.post("/login", data={"username": "otto", "password": "langes-passwort-1", "next": "/"})
+    assert o.put(f"/api/v1/git-projects/{pid}", json={"action": "pull"}).status_code == 403   # nur Admin
+    r = api.put(f"/api/v1/git-projects/{pid}", json={"action": "pull", "interval_min": 60, "path": "/etc"})
+    assert r.json()["action"] == "pull" and r.json()["path"] == "/srv/app"
+    assert api.delete(f"/api/v1/git-projects/{pid}").json() == {"ok": True}
+    assert api.get(f"/api/v1/git-projects/{pid}").status_code == 404
+
+
+def test_scheduler_checks_by_interval(api, client, app):
+    db = app.state.db
+    hid, client = host(app)
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/srv/app", "interval_min": 15}).json()["id"]
+    client.get("/api/v1/agent/jobs")                       # erster Abgleich ausgeliefert …
+    db.execute("UPDATE jobs SET status = 'success' WHERE type = 'git_status'")
+    db.execute("UPDATE git_projects SET checked_at = ? WHERE id = ?", (int(time.time()) - 60, pid))
+    tick = gitprojects.scheduled_task(db)
+    tick(time.time())
+    assert db.one("SELECT COUNT(*) AS n FROM jobs WHERE type = 'git_status' AND status = 'pending'")["n"] == 0
+    db.execute("UPDATE git_projects SET checked_at = ? WHERE id = ?", (int(time.time()) - 16 * 60, pid))
+    tick = gitprojects.scheduled_task(db)
+    tick(time.time())
+    tick2 = gitprojects.scheduled_task(db)
+    tick2(time.time())                                    # Job wartet noch (Host offline) → kein zweiter
+    assert db.one("SELECT COUNT(*) AS n FROM jobs WHERE type = 'git_status' AND status = 'pending'")["n"] == 1
+
+
+def test_clone_with_deploy_key(api, client, app, git_repo, tmp_path, monkeypatch):
+    import pwd
+    me = pwd.getpwuid(os.getuid())
+    fake = pwd.struct_passwd((me.pw_name, "x", me.pw_uid, me.pw_gid, "", str(tmp_path / "home"), "/bin/sh"))
+    os.makedirs(fake.pw_dir)
+    monkeypatch.setattr(agent, "_git_user", lambda path, params: fake)
+    hid, client = host(app)
+    target = os.path.join(git_repo["roots"], "neu")
+    r = api.post(f"/api/v1/hosts/{hid}/git-projects/clone", json={"path": target, "url": "git@127.0.0.1:firma/neu.git",
+                                                                  "keygen": True})
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    assert agent_round(client, git_repo["cfg"]) == [("git_keygen", "success")]
+    p = api.get(f"/api/v1/git-projects/{pid}").json()
+    assert p["status"]["deploy_key"].startswith("ssh-ed25519 ")
+    for url in ("https://u:pw@github.com/a/b.git", "file:///etc", "git@x:a b"):
+        assert api.post(f"/api/v1/hosts/{hid}/git-projects/clone",
+                        json={"path": target + "2", "url": url}).status_code == 400
+    assert api.post(f"/api/v1/git-projects/{pid}/clone").status_code == 200       # klont (hier: Gegenstelle lehnt ab)
+    assert agent_round(client, git_repo["cfg"])[0] == ("git_clone", "failed")
+
+
+def test_windows_hosts_excluded(api, client, app):
+    hid, client = host(app)
+    app.state.db.execute("UPDATE hosts SET os_id = 'windows' WHERE id = ?", (hid,))
+    assert api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/srv/app"}).status_code == 400
+
+
+def test_web_pages(web, app, git_repo):
+    hid, client = host(app, agent.get_git_repos(git_repo["cfg"]))
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    path = os.path.realpath(git_repo["app"])
+    assert "Gefundene Repositories" in page and path in page and "Projekt hinzufügen" in page
+    r = web.post(f"/hosts/{hid}/git", data={"path": path, "interval_min": "15", "action": "notify",
+                                           "script": "deploy.sh"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    agent_round(client, git_repo["cfg"])
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "aktuell" in page and "deploy.sh" in page and "Jetzt abgleichen" in page and "Git (1)" in page
+    pid = app.state.db.one("SELECT id FROM git_projects")["id"]
+    r = web.post(f"/git/{pid}", data={"name": "Shop", "run_as": "", "branch": "main", "script": "deploy.sh",
+                                      "script_timeout": "120", "interval_min": "60", "action": "pull"},
+                 follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    p = app.state.db.one("SELECT * FROM git_projects WHERE id = ?", (pid,))
+    assert (p["name"], p["action"], p["interval_min"], p["script_timeout"], p["script_always"]) == ("Shop", "pull", 60,
+                                                                                                   120, 0)
+    overview = web.get("/git").text
+    assert "Shop" in overview and "app01" in overview and "Git-Projekte (pull, Startskript)" in overview
+    assert "msg=" in web.post(f"/git/{pid}/check", data={"back": "/git"}, follow_redirects=False).headers["location"]
+    assert "err=" in web.post(f"/git/{pid}/pull", follow_redirects=False).headers["location"]   # Abgleich läuft
+    r = web.post(f"/hosts/{hid}/git/clone", data={"url": "git@github.com:firma/neu.git",
+                                                  "path": git_repo["roots"] + "/neu"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    assert "git@github.com:firma/neu.git" in web.get(f"/hosts/{hid}?tab=git").text
+    web.post(f"/git/{pid}/delete")
+    assert app.state.db.one("SELECT COUNT(*) AS n FROM git_projects WHERE id = ?", (pid,))["n"] == 0
+
+
+def test_tab_explains_git_roots(web, app):
+    hid, _ = host(app)
+    assert "git_roots = /srv /opt/apps" in web.get(f"/hosts/{hid}?tab=git").text

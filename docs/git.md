@@ -1,0 +1,96 @@
+# Git-Projekte auf Servern
+
+Für Anwendungen, die auf einem Server als Git-Repository liegen (z. B. von GitHub): syschecker gleicht den Stand ab, zeigt an, ob es etwas Neues gibt, aktualisiert mit `git pull` und startet danach ein Skript (Dienst neu starten, Abhängigkeiten installieren …), auf Knopfdruck oder automatisch.
+
+> Getestet mit echtem Git gegen ein lokales Repository (`tests/test_agent_git.py`, `tests/test_git_projects.py`). Nicht getestet gegen GitHub selbst, weil die Entwicklungsumgebung keinen Zugang dorthin hat.
+
+## Einmal auf dem Server freigeben
+
+Der Agent arbeitet nur in Verzeichnissen, die du **auf dem Server selbst** freigibst. Ohne Freigabe lehnt er alle Git-Aufträge ab, auch wenn jemand den syschecker-Server übernommen hätte. In `/etc/syschecker/agent.conf`:
+
+```ini
+git_roots = /srv /opt/apps
+```
+
+Danach `sudo systemctl restart syschecker-agent`. Beim nächsten Bericht (spätestens nach 5 Minuten) zeigt der Server im Reiter **Git** des Servers alle Repositories, die er unter diesen Verzeichnissen findet.
+
+## Projekt binden oder beziehen
+
+**Vorhandenes Repository:** *Server → Reiter Git → Gefundene Repositories → Binden*, oder unter *Projekt hinzufügen* das Verzeichnis eintragen. syschecker gleicht sofort ab und zeigt Branch, aktuellen Stand, ob es neue Commits gibt (`3 neu`) und ob lokal Dateien geändert wurden.
+
+**Neu beziehen (klonen):** *Projekt hinzufügen → Neu beziehen*: Repository-Adresse (`git@github.com:firma/app.git`), Zielverzeichnis unter `git_roots` und Benutzer. Zuerst legt der Agent nur den Deploy-Key an. Diesen bei GitHub eintragen (siehe unten), dann **Jetzt klonen**.
+
+## Zugang zu GitHub: Deploy-Key statt Passwort
+
+Damit `git pull` ohne Rückfrage funktioniert, legt der Agent je Projekt einen eigenen SSH-Schlüssel an (`~benutzer/.ssh/syschecker_git_<projekt>`). **Der private Schlüssel verlässt den Server nie.**
+
+1. *Reiter Git → Zugang zu GitHub → Deploy-Key anlegen*. Liegt das Repository unter einer `https://github.com/…`-Adresse, den Haken „auf SSH umstellen“ setzen.
+2. Den angezeigten öffentlichen Schlüssel bei GitHub eintragen: *Repository → Settings → Deploy keys → Add deploy key* (der Link steht direkt daneben), **ohne** „Allow write access“.
+3. Der Schlüssel ist im Repository hinterlegt (`git config core.sshCommand`). Auch ein normales `git pull` auf dem Server nutzt ihn, du musst nichts weiter einrichten.
+
+Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt es ebenfalls „Deploy key“). Personal Access Tokens in der Adresse (`https://user:token@…`) lehnt syschecker ab. Sie würden im Klartext in Jobs und Protokollen landen.
+
+## Aktualisieren und Startskript
+
+**Aktualisieren** macht `git pull --ff-only`. syschecker verweigert den Pull (und ändert nichts), wenn
+
+- Dateien lokal geändert wurden. Dann zuerst einchecken oder verwerfen (`git status`);
+- ein anderer Branch ausgecheckt ist als eingetragen;
+- die Stände auseinandergelaufen sind (kein Fast-Forward möglich).
+
+Danach läuft das **Startskript**, standardmäßig nur bei neuem Stand, auf Wunsch immer. Regeln:
+
+- eine Datei **im Repository**, relativ angegeben (`deploy.sh`, `scripts/restart.sh`), **eingecheckt** und **ausführbar** (`chmod +x deploy.sh && git add deploy.sh && git commit`);
+- läuft im Repository-Verzeichnis als derselbe Benutzer wie Git, **nicht als root**, mit Zeitlimit (Standard 600 s);
+- bekommt `SYSCHECKER_OLD_HEAD`, `SYSCHECKER_NEW_HEAD` und `SYSCHECKER_REPO` als Umgebungsvariablen.
+
+Beispiel `deploy.sh` für eine Node.js-Anwendung als systemd-Dienst:
+
+```sh
+#!/bin/sh
+set -e
+npm ci --omit=dev
+sudo systemctl restart meine-app      # dafür in /etc/sudoers.d/meine-app: deploy ALL=(root) NOPASSWD: /bin/systemctl restart meine-app
+```
+
+Alles, was das Skript tun soll, steht also im Repository und ist im Git-Verlauf nachvollziehbar. syschecker selbst führt keine beliebigen Befehle aus.
+
+## Automatisch
+
+Je Projekt:
+
+| Einstellung | Bedeutung |
+|---|---|
+| **Abgleichen** | aus, alle 5/15 Minuten, stündlich, alle 6 Stunden, täglich (`git fetch`) |
+| **Bei neuem Stand** | *nur anzeigen* · *melden* (Ereignis „Git-Projekt: neuer Stand“, einmal je neuem Commit) · *automatisch aktualisieren* (pull + Startskript; nicht bei lokalen Änderungen) |
+
+Meldungen (Benachrichtigungen, App, Syslog/SIEM): **neuer Stand** (Info), **aktualisiert** (ok), **fehlgeschlagen** (kritisch, mit den letzten Zeilen der Ausgabe). Ist der Server offline, wartet der Abgleich, bis er wieder da ist; es stapeln sich keine Aufträge.
+
+Übersicht aller Projekte auf allen Servern: *Maschinen → Git-Projekte*.
+
+## Rechte
+
+| Rolle | darf |
+|---|---|
+| Betrachter | Projekte und Stand ansehen |
+| Operator | abgleichen und aktualisieren (nur Server seiner Hostgruppen) |
+| Admin | Projekte binden, klonen, Deploy-Key, Startskript und Automatik einstellen, entfernen |
+
+„Entfernen“ beendet nur die Verwaltung in syschecker. Auf dem Server bleibt alles unverändert (Repository, Schlüssel, `core.sshCommand`).
+
+## API
+
+Alle Endpunkte unter *Git-Projekte* in [api.md](api.md), z. B.:
+
+```bash
+# Projekt binden, automatisch alle 15 min abgleichen und bei neuem Stand aktualisieren
+curl -H "Authorization: Bearer $TOKEN" -X POST https://syschecker.firma.lan/api/v1/hosts/$HOST/git-projects \
+     -H 'content-type: application/json' \
+     -d '{"path": "/srv/shop", "script": "deploy.sh", "interval_min": 15, "action": "pull"}'
+# jetzt aktualisieren (z. B. aus einer CI-Pipeline im Firmennetz)
+curl -H "Authorization: Bearer $TOKEN" -X POST https://syschecker.firma.lan/api/v1/git-projects/7/pull
+```
+
+## Netzwerk
+
+Der **Server mit dem Projekt** braucht ausgehend Zugang zum Git-Server: GitHub per SSH `github.com:22` (oder `ssh.github.com:443`, wenn Port 22 gesperrt ist; dann in `~/.ssh/config` `Hostname ssh.github.com` und `Port 443`), per HTTPS `github.com:443`. Der syschecker-Server selbst spricht nicht mit GitHub.

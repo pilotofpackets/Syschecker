@@ -455,6 +455,39 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
                     + (f" – {len(other_os)} Host(s) mit anderem Betriebssystem ausgelassen" if other_os else ""))
 
 
+@router.get("/jobs/package-update", response_class=HTMLResponse)
+def package_update_page(request: Request, packages: str = "", role: str = "", security_only: str = "",
+                        user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    from .api import PackageUpdateRequest, _package_update_plan
+    from . import pkgupdate
+    preview = None
+    if packages.strip():
+        try:
+            preview = pkgupdate.preview(_package_update_plan(db, user, PackageUpdateRequest(
+                packages=packages, role=role, security_only=bool(security_only))))
+        except ValueError as e:
+            return redirect("/jobs/package-update", err=str(e))
+    return render(request, "pkgupdate.html", packages=packages, role=role, security_only=bool(security_only),
+                  preview=preview, ROLE_FILTERS=ROLE_FILTERS)
+
+
+@router.post("/jobs/package-update")
+def package_update_run(packages: str = Form(...), role: str = Form(""), security_only: str = Form(""),
+                       immediate: str = Form(""), user: str = Depends(web_role("operator")),
+                       db: Database = Depends(get_db)):
+    from .api import PackageUpdateRequest, _package_update_plan
+    from . import pkgupdate
+    try:
+        items = _package_update_plan(db, user, PackageUpdateRequest(packages=packages, role=role,
+                                                                    security_only=bool(security_only)))
+    except ValueError as e:
+        return redirect("/jobs/package-update", err=str(e))
+    res = pkgupdate.create_jobs(db, user, items, bool(immediate))
+    db.audit(user, "job.package_update", f"{packages.strip()[:200]}: {len(res['hosts'])} Host(s)")
+    return redirect("/jobs", msg=f"{len(res['job_ids'])} Update-Job(s) für {packages.strip()[:80]} angelegt"
+                    + (f" – {len(res['skipped_locked'])} gesperrte(r) Host(s) ausgelassen" if res["skipped_locked"] else ""))
+
+
 # --------------------------------------------------------------------------
 # Hosts
 # --------------------------------------------------------------------------
@@ -618,6 +651,12 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                                        (host_id,))
     if tab == "cron":
         ctx["crons"] = db.query("SELECT * FROM host_cron WHERE host_id = ? ORDER BY kind, source, line", (host_id,))
+    from . import gitprojects
+    ctx["git_count"] = db.one("SELECT COUNT(*) AS n FROM git_projects WHERE host_id = ?", (host_id,))["n"]
+    if tab == "git":
+        ctx["git_projects"] = gitprojects.list_projects(db, host_id)
+        ctx["git_found"] = gitprojects.found(db, host_id)
+        ctx["GIT_ACTIONS"], ctx["GIT_INTERVALS"] = gitprojects.ACTIONS, gitprojects.INTERVALS
     if tab == "vulns":
         from . import vulns
         from .seclog import entries

@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**337 Endpunkte.**
+**353 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -39,6 +39,22 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | GET | `/api/v1/settings/app-push` | admin | APNs-Zugang (Team-ID, Key-ID, Bundle-ID; der Schlüssel wird nie zurückgegeben, nur `key_set`). |
 | PUT | `/api/v1/settings/app-push` | admin | `private_key` = Inhalt der .p8-Datei; leer lässt den gespeicherten Schlüssel unverändert. |
 | POST | `/api/v1/settings/app-push/test` | admin | Testmitteilung an alle eigenen Geräte mit aktivierten Push-Mitteilungen. |
+
+## Git-Projekte
+
+| Methode | Pfad | Rolle | Zweck |
+|---|---|---|---|
+| GET | `/api/v1/git-projects` | viewer | Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown) und Zählern. |
+| DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. |
+| GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
+| PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript, Abgleich-Intervall und Aktion ändern (Pfad nicht). |
+| POST | `/api/v1/git-projects/{pid}/check` | operator | Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. |
+| POST | `/api/v1/git-projects/{pid}/clone` | admin | Klonen (nach dem Eintragen des Deploy-Keys bei GitHub). |
+| POST | `/api/v1/git-projects/{pid}/keygen` | admin | Deploy-Key auf dem Host anlegen (bzw. vorhandenen zeigen) und im Repository hinterlegen; {"ssh_remote": true} stellt eine https-Adresse von GitHub/GitLab auf SSH um. Den öffentlichen Schlüssel bei GitHub unter Settings → |
+| POST | `/api/v1/git-projects/{pid}/pull` | operator | git pull --ff-only und – bei neuem Stand oder script_always – das Startskript. Bei lokalen Änderungen oder falschem Branch wird nichts verändert. |
+| GET | `/api/v1/hosts/{host_id}/git-projects` | viewer | Gebundene Projekte eines Hosts und die vom Agent unter git_roots gefundenen Repositories. |
+| POST | `/api/v1/hosts/{host_id}/git-projects` | admin | Vorhandenes Repository binden: {"path": "/srv/app", "name", "run_as" (leer = Besitzer), "branch", "script" (relativ, eingecheckt, ausführbar), "script_always", "script_timeout", "interval_min" (0/5/15/60/360/1440), "acti |
+| POST | `/api/v1/hosts/{host_id}/git-projects/clone` | admin | Neues Projekt beziehen: wie „binden“ plus {"url": "git@github.com:firma/app.git"}; das Verzeichnis darf noch nicht existieren. Mit {"keygen": true} legt der Agent zuerst den Deploy-Key an – dann den Schlüssel bei GitHub  |
 
 ## Hosts
 
@@ -133,6 +149,8 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | PUT | `/api/v1/updates/lock` | admin | Updates Lock Set |
 | GET | `/api/v1/updates/os-autoupdate` | viewer | Hosts nach Zustand der automatischen OS-Updates (an / aus / unbekannt). |
 | POST | `/api/v1/updates/os-autoupdate` | operator | Automatische OS-Updates auf allen (erlaubten) apt/dnf-Hosts ein-/ausschalten (legt Jobs an). |
+| GET | `/api/v1/updates/packages` | viewer | Welche Hosts haben ein Update für diese Pakete? `packages` = Namen oder Muster, Komma/Leerzeichen getrennt (z. B. `nodejs,php*`). Windows/macOS ausgenommen. |
+| POST | `/api/v1/updates/packages` | operator | Bestimmte Pakete überall aktualisieren, wo ein Update bereitliegt: je Host ein Update-Job mit genau den passenden Paketen (z. B. nach einer Lücke in Node.js oder PHP). Update-Sperren und Hostgruppen-Rechte gelten; ohne ` |
 
 ## Rollouts
 
@@ -150,6 +168,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 |---|---|---|---|
 | GET | `/api/v1/groups` | viewer | List Host Groups |
 | POST | `/api/v1/groups` | admin | Group Create |
+| POST | `/api/v1/groups/preview` | admin | Welche Hosts würden diese (noch nicht gespeicherten) Regeln treffen? Aufbau wie `rules` bei POST /groups (Listen oder mehrzeiliger Text). → {"count", "hosts": [{"id", "hostname"}]} (höchstens 200). |
 | DELETE | `/api/v1/groups/{gid}` | admin | Group Delete |
 | GET | `/api/v1/groups/{gid}` | viewer | Gruppe per ID oder Name, mit Regeln, Team und aktuellen Mitgliedern. |
 | PUT | `/api/v1/groups/{gid}` | admin | Regeln/Name ändern (ersetzt alle Regeln). Umbenennen zieht Zeitpläne und Benutzerrechte mit. |
@@ -179,7 +198,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | GET | `/api/v1/profiles` | angemeldet | List Profiles |
 | DELETE | `/api/v1/profiles/{name}` | admin | Delete Profile |
 | GET | `/api/v1/profiles/{name}` | angemeldet | Get Profile |
-| PUT | `/api/v1/profiles/{name}` | admin | Put Profile |
+| PUT | `/api/v1/profiles/{name}` | admin | Profil anlegen oder ersetzen (Aufbau wie GET). Passwörter wie im Formular: `install.password`, `install.users[].password`, `install.root.password` als Klartext (wird gehasht); fehlt es oder steht dort „***“, bleibt das b |
 | POST | `/api/v1/profiles/{name}/apply-time` | admin | NTP-Server und Zeitzone des Profils auf alle Hosts mit diesem Profil anwenden (Bauplan-NTP hat Vorrang). |
 | POST | `/api/v1/profiles/{name}/clear-password` | admin | Passwort des Hauptbenutzers entfernen (Login nur noch per SSH-Key). |
 | GET | `/api/v1/software` | viewer | Software nach Kategorie auf allen Hosts (optional nur eine Kategorie). |
@@ -230,6 +249,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | POST | `/api/v1/plans` | operator | Bauplan anlegen und starten – Aufbau wie im Formular (docs/bauplan.md), z. B. {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}},  "proxmox": {"template": 9000, "n |
 | DELETE | `/api/v1/plans/{plan_id}` | operator | Nur den Bauplan löschen – VM/Maschine bleiben unverändert (VM löschen: DELETE /vms/{id}). |
 | GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
+| PUT | `/api/v1/plans/{plan_id}` | operator | Bauplan ändern wie im Formular „Bauplan bearbeiten“ (Aufbau wie POST /plans bzw. GET /plans/{id}). Nichts wird neu installiert (dafür …/rebuild bzw. …/reinstall). Passwörter: ohne neues `password` bleibt der bisherige Ha |
 | POST | `/api/v1/plans/{plan_id}/rebuild` | operator | Proxmox-Bauplan neu versuchen: halb erstellte/hängende VM löschen und nach dem Bauplan neu erstellen. |
 | POST | `/api/v1/plans/{plan_id}/reinstall` | operator | Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl), Proxmox: VM neu erstellen. Nicht für bestehende Hosts (Methode agent). |
 
@@ -416,6 +436,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | POST | `/api/v1/clients/push` | operator | Linux-Agent per SSH installieren (im Hintergrund); Ergebnis unter GET /clients/pushes/{id}. |
 | POST | `/api/v1/clients/push/hostkey` | operator | Server-Schlüssel des Ziels (ssh-keyscan) mit Fingerprint – zum Bestätigen vor dem Push. |
 | GET | `/api/v1/clients/push/key` | operator | Öffentlicher SSH-Schlüssel von syschecker (für authorized_keys auf den Linux-Clients). |
+| POST | `/api/v1/clients/push/key/rotate` | admin | Neuen syschecker-SSH-Schlüssel für den SSH-Push erzeugen; danach auf den Clients in authorized_keys tauschen. Liefert den neuen öffentlichen Schlüssel. |
 | GET | `/api/v1/clients/pushes` | viewer | Api Pushes |
 | GET | `/api/v1/clients/pushes/{push_id}` | viewer | Api Push Get |
 | GET | `/api/v1/clients/stats` | viewer | Kennzahlen der Clients (wie die Kacheln auf der Übersicht). |

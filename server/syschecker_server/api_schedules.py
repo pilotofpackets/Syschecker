@@ -11,7 +11,7 @@ import json
 import time
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import groups, maintenance, rollouts, scheduling, teams
@@ -453,6 +453,14 @@ def _save_group(db: Database, user: str, req: GroupRequest, gid: int | None) -> 
     gid = groups.save(db, data, gid)
     db.audit(user, "group.save", data["name"])
     return _group_out(db, groups.get_group(db, gid))
+
+
+@router.post("/groups/preview", tags=["groups"])
+def group_preview(rules: dict = Body(...), user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Welche Hosts würden diese (noch nicht gespeicherten) Regeln treffen? Aufbau wie `rules` bei POST /groups
+    (Listen oder mehrzeiliger Text). → {"count", "hosts": [{"id", "hostname"}]} (höchstens 200)."""
+    hosts = groups.preview(db, rules)
+    return {"count": len(hosts), "hosts": [{"id": h["id"], "hostname": h["hostname"]} for h in hosts[:200]]}
 
 
 @router.post("/groups", tags=["groups"])

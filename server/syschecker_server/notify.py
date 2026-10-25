@@ -70,6 +70,9 @@ EVENTS = {
     "host_security": ("Sicherheitsprotokoll: Admin-Rechte, Protokoll gelöscht, Schadsoftware, viele Fehlanmeldungen", True),
     "vm_moved": ("VM auf anderen Node bzw. in andere Proxmox-Umgebung verschoben", True),
     "vm_move_failed": ("VM verschieben fehlgeschlagen", True),
+    "git_update": ("Git-Projekt: neuer Stand auf dem Server (z. B. GitHub)", True),
+    "git_pulled": ("Git-Projekt aktualisiert (pull + Startskript)", True),
+    "git_failed": ("Git-Projekt: Abgleich, Pull oder Startskript fehlgeschlagen", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -84,7 +87,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "vm_unreachable": "critical", "vm_reachable": "ok", "proxmox_problem": "critical", "proxmox_ok": "ok",
             "restore_test_failed": "critical", "restore_test_ok": "ok",
             "client_orphaned": "warning", "device_discovered": "info", "host_security": "critical",
-            "vm_moved": "info", "vm_move_failed": "critical"}
+            "vm_moved": "info", "vm_move_failed": "critical",
+            "git_update": "info", "git_pulled": "ok", "git_failed": "critical"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50

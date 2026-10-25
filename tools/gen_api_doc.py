@@ -19,6 +19,7 @@ GROUPS = [  # (Titel, Pfad-Präfixe) – erste passende Gruppe gewinnt
     ("App (iPhone/iPad) – Anmeldung, Geräte, Meldungen", ("/api/v1/auth/", "/api/v1/app/", "/api/v1/account/devices",
                                                          "/api/v1/account/pairing", "/api/v1/devices",
                                                          "/api/v1/settings/app-push")),
+    ("Git-Projekte", ("/api/v1/git-projects", "/api/v1/hosts/{host_id}/git-projects")),
     ("Hosts", ("/api/v1/hosts", "/api/v1/diagnose-topics")),
     ("Jobs und Massen-Jobs", ("/api/v1/jobs",)),
     ("Änderungen", ("/api/v1/changes",)),

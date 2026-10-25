@@ -11,7 +11,8 @@
 </div>
 {% endif %}
 <div class="panel">
-  <h2 style="margin-top:0">Betroffene Hosts</h2>
+  <div class="toolbar"><h2 style="margin:0">Betroffene Hosts</h2>
+    {% if hits and can('operator') %}<a class="btn" href="/jobs/package-update?packages={{ hits|map(attribute='package')|unique|join(' ')|urlencode }}">Betroffene Pakete aktualisieren</a>{% endif %}</div>
   <table>
     <tr><th>Host</th><th>Paket</th><th>Quellpaket</th><th>installiert</th><th>behoben in</th><th>bekannt seit</th></tr>
     {% for h in hits %}<tr><td><a href="/hosts/{{ h.host_id }}?tab=vulns">{{ h.hostname }}</a></td><td class="mono">{{ h.package }}</td><td class="mono">{{ h.source }}</td>
