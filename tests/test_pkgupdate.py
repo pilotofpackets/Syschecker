@@ -35,7 +35,7 @@ def test_preview_and_jobs(api, client, app):
     assert "job_ids" not in r.json() and app.state.db.list_jobs(web1, 10) == []
     r = api.post("/api/v1/updates/packages", json={"packages": ["nodejs", "php*"], "immediate": True})
     assert r.status_code == 200, r.text
-    assert sorted(r.json()["hosts"]) == ["web01", "web02"] and len(r.json()["job_ids"]) == 2
+    assert sorted(r.json()["job_hosts"]) == ["web01", "web02"] and len(r.json()["job_ids"]) == 2
     job = app.state.db.list_jobs(web1, 10)[0]
     assert job["type"] == "upgrade" and job["params"]["packages"] == ["nodejs", "php8.3-cli", "php8.3-fpm"]
     assert "openssl" not in job["params"]["packages"]
@@ -52,7 +52,7 @@ def test_locked_hosts_skipped(api, client, app):
     hid = enroll(client, "web01", [upd("nodejs")])
     app.state.db.execute("UPDATE hosts SET update_lock = 1 WHERE id = ?", (hid,))
     r = api.post("/api/v1/updates/packages", json={"packages": "nodejs"}).json()
-    assert r["skipped_locked"] == ["web01"] and r["job_ids"] == []
+    assert r["skipped_locked"] == ["web01"] and r["job_ids"] == [] and r["job_hosts"] == []
 
 
 def test_web_page(web, client, app):

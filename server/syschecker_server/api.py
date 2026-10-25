@@ -897,7 +897,8 @@ def package_update(req: PackageUpdateRequest, user: str = Depends(api_role("oper
     res = pkgupdate.create_jobs(db, user, items, req.immediate)
     db.audit(user, "job.package_update", f"{', '.join(pkgupdate.parse_patterns(req.packages))}: "
                                          f"{len(res['hosts'])} Host(s) (API)")
-    return {**out, **res}
+    # "hosts" bleibt die Vorschau (wie bei dry_run); die Hostnamen mit Job stehen in "job_hosts"
+    return {**out, "job_ids": res["job_ids"], "job_hosts": res["hosts"], "skipped_locked": res["skipped_locked"]}
 
 
 SECRET_KEYS = ("password_hash", "password", "ubuntu_pro_token")
@@ -1089,15 +1090,19 @@ def profile_passwords(profile: dict, old_install: dict) -> None:
     for u in inst.get("users") or []:
         u = dict(u)
         clear = u.pop("password_clear", False)
-        if not u.get("password") and _keep(u.get("password_hash")):
-            u["password_hash"] = "" if clear else (old_users.get(u.get("name")) or "")
+        if clear:
+            u["password_hash"] = ""
+        elif not u.get("password") and _keep(u.get("password_hash")):
+            u["password_hash"] = old_users.get(u.get("name")) or ""
         users.append(hostplan.normalize_user(u))
     inst["users"] = users
     if "root" in inst:
         root = dict(inst["root"] or {})
         clear = root.pop("password_clear", False)
-        if not root.get("password") and _keep(root.get("password_hash")):
-            root["password_hash"] = "" if clear else ((old_install.get("root") or {}).get("password_hash") or "")
+        if clear:
+            root["password_hash"] = ""
+        elif not root.get("password") and _keep(root.get("password_hash")):
+            root["password_hash"] = (old_install.get("root") or {}).get("password_hash") or ""
         inst["root"] = hostplan.normalize_root(root)
 
 

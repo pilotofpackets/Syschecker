@@ -161,8 +161,11 @@ def normalize_nic(n: dict) -> dict:
     mac = (n.get("mac") or "").strip().lower()
     if mac and not MAC_RE_NIC.match(mac):
         raise PlanError("Netzwerkkarte: ungültige MAC-Adresse")
-    net = normalize_network({"interface": n.get("interface"), "vlan": n.get("vlan"), "mtu": n.get("mtu"),
-                             "ipv4": n.get("ipv4"), "ipv6": n.get("ipv6") or {"mode": "off"}}, require_dns=False)
+    # gespeicherte Form (GET /plans/{id}) hat die IP-Einstellungen unter "net" – beide Formen annehmen
+    src = n.get("net") if isinstance(n.get("net"), dict) else n
+    net = normalize_network({"interface": n.get("interface") or src.get("interface"), "vlan": n.get("vlan"),
+                             "mtu": src.get("mtu", n.get("mtu")), "ipv4": src.get("ipv4"),
+                             "ipv6": src.get("ipv6") or {"mode": "off"}}, require_dns=False)
     return {"bridge": bridge, "mac": mac, "vlan": net.pop("vlan"), "interface": net["interface"], "net": net}
 
 

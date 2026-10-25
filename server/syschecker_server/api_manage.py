@@ -420,15 +420,19 @@ def plan_update(plan_id: int, body: dict[str, Any] = Body(...), user: str = Depe
     for u in raw.get("users") or []:
         u = dict(u)
         clear = u.pop("password_clear", False)
-        if not u.get("password") and (not u.get("password_hash") or u.get("password_hash") == "***"):
-            u["password_hash"] = "" if clear else (old_hashes.get(u.get("name")) or "")
+        if clear:
+            u["password_hash"] = ""
+        elif not u.get("password") and (not u.get("password_hash") or u.get("password_hash") == "***"):
+            u["password_hash"] = old_hashes.get(u.get("name")) or ""
         users.append(u)
     raw["users"] = users
     if isinstance(raw.get("root"), dict):
         root = dict(raw["root"])
         clear = root.pop("password_clear", False)
-        if not root.get("password") and (not root.get("password_hash") or root.get("password_hash") == "***"):
-            root["password_hash"] = "" if clear else ((old["plan"].get("root") or {}).get("password_hash") or "")
+        if clear:
+            root["password_hash"] = ""
+        elif not root.get("password") and (not root.get("password_hash") or root.get("password_hash") == "***"):
+            root["password_hash"] = (old["plan"].get("root") or {}).get("password_hash") or ""
         raw["root"] = root
     try:
         plan = prepare_plan(db, raw)

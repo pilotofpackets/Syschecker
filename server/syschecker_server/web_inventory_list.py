@@ -84,7 +84,8 @@ def api_inventory(role: str = "", os: str = "", q: str = "", format: str = "json
     _check(role, os)
     items = inventory.rows(db, settings, role, os, q)
     if format == "csv":
-        return Response(inventory.to_csv(items), media_type="text/csv; charset=utf-8")
+        return Response(inventory.to_csv(items), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="inventar.csv"'})
     return {"summary": json.loads(json.dumps(inventory.summary(items), default=str)), "items": items}
 
 

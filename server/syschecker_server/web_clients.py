@@ -172,7 +172,8 @@ def api_gpo_script(request: Request, user: str = Depends(api_role("admin")), db:
     """GPO-Startskript (PowerShell, UTF-8 mit BOM) mit Server-Adresse, Client-Token und ggf. interner CA."""
     db.audit(user, "clients.gpo_script", "API")
     text = windows.gpo_script(base_url(request), enrollment.client_token(db), ca_pem(request))
-    return Response(("\ufeff" + text).encode("utf-8"), media_type="text/plain; charset=utf-8")
+    return Response(("\ufeff" + text).encode("utf-8"), media_type="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="syschecker-gpo.ps1"'})
 
 
 @api.post("/clients/token/rotate")
