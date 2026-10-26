@@ -45,7 +45,7 @@ Das Passwort des Beitrittskontos liegt nur in syschecker. Es geht einmalig versc
 
 ## 1. Voreinstellungen in syschecker
 
-### Verwaltung → Windows
+### Verwaltung → Windows → Domäne & neue VMs
 
 - **Domäne** – z. B. `firma.local`.
 - **Beitrittskonto** – z. B. `FIRMA\svc-domjoin`.

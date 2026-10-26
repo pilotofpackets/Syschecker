@@ -94,8 +94,15 @@ def test_settings_validation_and_masking(app, api, web):
     assert r.status_code == 200 and r.json()["ad"]["bind_password_set"] and "Geheim-123" not in r.text
     api.put("/api/v1/settings/discovery", json={"ad": {"base_dn": "OU=Clients,DC=firma,DC=lan"}})
     assert discovery.config(app.state.db)["ad"]["bind_password"] == "Geheim-123"       # bleibt
-    page = web.get("/settings/discovery").text
-    assert "Geheim-123" not in page and "OU=Clients" in page and "Kea DHCP" in page
+    assert "Kea DHCP" in web.get("/settings/discovery").text                  # Übersicht: Karte je Quelle
+    page = web.get("/settings/discovery/ad").text
+    assert "Geheim-123" not in page and "OU=Clients" in page
+    # Abschnitt speichern: nur dieser Abschnitt ändert sich (AD bleibt an, Passwort bleibt)
+    r = web.post("/settings/discovery", data={"section": "general", "interval_minutes": "20"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/settings/discovery?")
+    cfg = discovery.config(app.state.db)
+    assert cfg["interval_minutes"] == 20 and cfg["ad"]["base_dn"] == "OU=Clients,DC=firma,DC=lan"
+    assert cfg["ad"]["bind_password"] == "Geheim-123"
     r = web.post("/settings/discovery", data={"interval_minutes": "15", "kea_rows": "1", "kea-0-enabled": "1",
                                               "kea-0-url": "http://dhcp1:8000"})
     assert "Gespeichert" in r.text and discovery.config(app.state.db)["ad"]["enabled"] is False
@@ -256,11 +263,12 @@ def test_multiple_instances(app, api, web, dhcp):
     opn = discovery.config(db)["opnsense"]
     assert [(i["name"], i["api_key"], i["api_secret"]) for i in opn] == [("fw-berlin-neu", "k1", "s1")]
     assert {s["source"] for s in db.query("SELECT source FROM discovery_sources")} == {"kea:dhcp-berlin"}
-    # Einstellungsseite: eine Zeile je Instanz + leere neue Zeile, Test-Knopf je Instanz
-    page = web.get("/settings/discovery").text
+    # Seite der Quelle: eine aufklappbare Zeile je Instanz + leere neue Zeile, Test-Knopf je Instanz
+    page = web.get("/settings/discovery/kea").text
     assert 'name="kea_rows" value="3"' in page and "pw-berlin" not in page
-    assert "/settings/discovery/test/kea:dhcp-hamburg" in page and "Kea dhcp-berlin testen" in page
-    assert "beliebig viele" in page
+    assert 'formaction="/settings/discovery/test/kea:dhcp-hamburg"' in page and "dhcp-berlin testen" in page
+    assert "Beliebig viele Instanzen" in page
+    assert "2 Instanz(en)" in web.get("/settings/discovery").text
     # Formular: neue OPNsense-Instanz in der leeren Zeile, Kea Hamburg entfernen, Passwort Berlin bleibt
     r = web.post("/settings/discovery", data={
         "interval_minutes": "30",

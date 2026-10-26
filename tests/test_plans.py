@@ -335,9 +335,11 @@ def configure_pve(web, pve, name="Standort A", cluster_id=""):
 
 
 def test_proxmox_settings_and_fingerprint_pinning(web, pve, app):
-    page = web.get("/settings/proxmox").text
-    assert "API-Token hinterlegen" in page and "#cloud-config" in page and "product_serial" in page
-    assert "enroll-123" not in page                                  # Snippet enthält kein Geheimnis
+    page = web.get("/settings/proxmox").text                         # noch keine Umgebung: gleich das Formular
+    assert "Neue Proxmox-Umgebung" in page and 'name="token_secret"' in page
+    setup = web.get("/settings/proxmox/setup").text
+    assert "#cloud-config" in setup and "product_serial" in setup
+    assert "enroll-123" not in setup                                 # Snippet enthält kein Geheimnis
     r = web.post("/settings/proxmox", data={"name": "X", "url": "http://pve:8006", "token_id": "x"},
                  follow_redirects=False)
     assert "err=" in r.headers["location"]

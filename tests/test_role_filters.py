@@ -49,7 +49,7 @@ def test_select_hosts_and_bulk(app, client, api, web):
     assert 'value="server" selected' in web.get("/jobs").text
     page = web.get("/").text
     assert 'id="bulk"' not in page and 'href="/jobs?role=server#bulk"' in page and "Server aufnehmen" in page
-    assert 'href="/provisioning#existing"' in page and 'href="/settings/windows#agent"' in page
+    assert 'href="/provisioning#existing"' in page and 'href="/settings/windows/agent"' in page
     web.post("/bulk", data={"target": "security", "type": "upgrade", "role": "server"})
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [ids["web01"]]
     db.execute("DELETE FROM jobs")

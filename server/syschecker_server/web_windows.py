@@ -1,5 +1,5 @@
-"""Windows: Verwaltung → Windows (Domäne, Voreinstellungen), Downloads für das Template und die Einrichtungs-API,
-über die sich neue Windows-VMs mit ihrem Bauplan-Token ihre Einrichtung holen."""
+"""Windows: Verwaltung → Windows (Reiter Domäne & neue VMs, Template vorbereiten, Agent), Downloads für das
+Template und die Einrichtungs-API, über die sich neue Windows-VMs mit ihrem Bauplan-Token ihre Einrichtung holen."""
 
 from __future__ import annotations
 
@@ -22,8 +22,18 @@ PS1 = "text/plain; charset=utf-8"
 
 @router.get("/settings/windows", response_class=HTMLResponse)
 def windows_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    return render(request, "windows_settings.html", cfg=windows.masked(windows.config(db)),
-                  EDITIONS=windows.EDITIONS, server=base_url(request))
+    return render(request, "windows_settings.html", tab="settings", cfg=windows.masked(windows.config(db)))
+
+
+@router.get("/settings/windows/template", response_class=HTMLResponse)
+def windows_template_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    return render(request, "windows_template.html", tab="template", EDITIONS=windows.EDITIONS,
+                  server=base_url(request))
+
+
+@router.get("/settings/windows/agent", response_class=HTMLResponse)
+def windows_agent_page(request: Request, user: str = Depends(web_role("admin"))):
+    return render(request, "windows_agent.html", tab="agent", server=base_url(request))
 
 
 @router.post("/settings/windows")
@@ -67,14 +77,15 @@ def unattend_download(edition: str = "server", user: str = Depends(require_web_u
 def api_prepare_download(request: Request, edition: str = "server", user: str = Depends(api_role("viewer")),
                          db: Database = Depends(get_db)):
     """Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter
-    Verwaltung → Windows."""
+    Verwaltung → Windows → Template vorbereiten."""
     return _prepare(request, edition, db)
 
 
 @api.get("/windows/unattend.xml", response_class=PlainTextResponse)
 def api_unattend_download(edition: str = "server", user: str = Depends(api_role("viewer")),
                           db: Database = Depends(get_db)):
-    """Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter Verwaltung → Windows."""
+    """Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter
+    Verwaltung → Windows → Template vorbereiten."""
     return _unattend(edition, db)
 
 

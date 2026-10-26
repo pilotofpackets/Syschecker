@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Template vorbereiten – Windows{% endblock %}
+{% block content %}
+{% include "_windows_tabs.html" %}
+<p class="muted">Aus einer installierten Windows-VM ein Proxmox-Template für Baupläne machen.</p>
+<div class="panel">
+  <h2 style="margin-top:0">1 · Vorher in der VM installieren</h2>
+  <p style="margin-bottom:0">Windows-Updates, <code>virtio-win-guest-tools</code> (Treiber und QEMU-Guest-Agent) und <a href="https://cloudbase.it/cloudbase-init/" target="_blank" rel="noopener">cloudbase-init</a>.</p>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">2 · Skript herunterladen und als Administrator ausführen</h2>
+  <div class="service-grid">
+    {% for k, v in EDITIONS.items() %}
+    <a class="service-card" href="/windows/prepare-template.ps1?edition={{ k }}" download>
+      <span class="action-icon win">⊞</span>
+      <span class="service-text"><strong>{{ v }}</strong><small class="mono">prepare-template-{{ k }}.ps1</small></span>
+      <span class="action-arrow">⤓</span>
+    </a>
+    {% endfor %}
+  </div>
+  <pre class="mono" style="margin-top:12px">powershell.exe -ExecutionPolicy Bypass -File .\prepare-template-server.ps1   # optional: -ProductKey XXXXX-… -NoSysprep</pre>
+  <p class="help">Das Skript fragt das Administrator-Passwort ab und startet am Ende sysprep. Danach die VM in Proxmox in ein Template umwandeln und nicht mehr starten.</p>
+</div>
+<details class="fold"><summary>Was das Skript macht</summary><div class="fold-body">
+  <ul style="margin-top:0">
+    <li>entfernt überflüssige Store-Apps (Liste oben im Skript anpassbar) und beschleunigt die erste Anmeldung</li>
+    <li>Energie auf Höchstleistung, Ping und Remotedesktop frei</li>
+    <li>richtet cloudbase-init und das syschecker-Bootstrap ein (Server <code>{{ server }}</code>)</li>
+    <li>schreibt die Antwortdatei, bereinigt den Komponentenspeicher, startet sysprep</li>
+  </ul>
+  <p class="help">Nur die Antwortdatei: {% for k, v in EDITIONS.items() %}<a href="/windows/unattend.xml?edition={{ k }}" download>unattend-{{ k }}.xml</a>{{ ' · ' if not loop.last }}{% endfor %}.
+    Standardprogramme (Browser, PDF …) setzt man per GPO „Standardzuordnungs-Konfigurationsdatei“ – siehe <code>docs/windows.md</code>.</p>
+</div></details>
+{% endblock %}

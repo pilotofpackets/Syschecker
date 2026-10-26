@@ -2,90 +2,44 @@
 {% block title %}Erkennung (AD, DHCP){% endblock %}
 {% block content %}
 <h1>Erkennung (AD, DHCP)</h1>
-<div class="flash" style="margin-bottom:12px"><strong>Alle Quellen lassen sich gleichzeitig nutzen</strong> – z. B. AD + Windows-DHCP auf den Domänencontrollern + OPNsense + Kea.
-  Jede Quelle hat ihr eigenes Häkchen. Geräte werden über die MAC-Adresse (DHCP) bzw. den Rechnernamen (AD) zu einem Eintrag zusammengeführt; welche Quellen ein Gerät kennen, steht in der Spalte „Quelle“.
-  Von jeder DHCP-Quelle gehen <strong>beliebig viele</strong>: mehrere Windows-DHCP-Server, mehrere Kea-Server und mehrere OPNsense-Firewalls (z. B. je Standort) – jede Instanz mit eigenem Namen, eigenen Zugangsdaten und eigenem Häkchen.</div>
-<p class="muted">Quellen für <a href="/discovery">Gefundene Geräte</a>. syschecker liest nur – am AD, DHCP-Server und an den Geräten wird nichts geändert.
-Zugangsdaten werden nie wieder angezeigt; leer lassen = unverändert. Nach dem Speichern „testen“ prüft die Verbindung, ohne etwas zu übernehmen.</p>
-{% set cfg_ad = cfg.ad %}{% set wd = cfg.windows_dhcp %}
-<form method="post" action="/settings/discovery">
-<div class="panel">
-  <h2 style="margin-top:0">Allgemein</h2>
-  <div class="fields">
-    <label class="field">Abgleich alle (Minuten)<input name="interval_minutes" type="number" min="5" max="1440" value="{{ cfg.interval_minutes }}"></label>
-  </div>
-  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="only_client_networks" value="1" {{ 'checked' if cfg.only_client_networks }}> DHCP-Leases nur aus den Client-Netzen übernehmen (<a href="/clients">Clients → Einstellungen</a>; ohne Netze: alle)</label></p>
-  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="notify_new" value="1" {{ 'checked' if cfg.notify_new }}> neue Geräte ohne Agent melden (Ereignis „Neues Gerät im Netz“; nicht beim ersten Abgleich)</label></p>
-</div>
+<p class="muted">Quellen für <a href="/discovery">Gefundene Geräte</a>. syschecker liest nur – an AD, DHCP-Servern und Geräten wird nichts geändert.
+Alle Quellen lassen sich gleichzeitig nutzen; Geräte werden über MAC-Adresse bzw. Rechnernamen zusammengeführt.</p>
 
-<div class="panel">
-  <h2 style="margin-top:0">Active Directory (lesend)</h2>
-  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ad_enabled" value="1" {{ 'checked' if cfg_ad.enabled }}> AD abfragen</label></p>
-  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ad_use_login_ldap" value="1" {{ 'checked' if cfg_ad.use_login_ldap }} {{ '' if login_ldap else 'disabled' }}> Verbindung und Lesekonto der Web-Anmeldung verwenden (<a href="/settings/auth">Verwaltung → Anmeldung</a>){% if not login_ldap %} <span class="muted">– dort ist kein LDAP eingerichtet</span>{% endif %}</label></p>
-  <div class="fields">
-    <label class="field">Server (ldaps://…, mehrere mit Leerzeichen)<input name="ad_urls" value="{{ cfg_ad.urls }}" placeholder="ldaps://dc1.firma.lan ldaps://dc2.firma.lan"></label>
-    <label class="field">Basis-DN<input name="ad_base_dn" value="{{ cfg_ad.base_dn }}" placeholder="OU=Clients,DC=firma,DC=lan"></label>
-    <label class="field">Lesekonto (Bind-DN oder UPN)<input name="ad_bind_dn" value="{{ cfg_ad.bind_dn }}" placeholder="svc-syschecker@firma.lan" autocomplete="off"></label>
-    <label class="field">Passwort {% if cfg_ad.bind_password %}<span class="badge ok">gesetzt</span>{% endif %}<input name="ad_bind_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if cfg_ad.bind_password else '' }}"></label>
-    <label class="field">Filter<input name="ad_filter" value="{{ cfg_ad.filter }}"></label>
-  </div>
-  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ad_starttls" value="1" {{ 'checked' if cfg_ad.starttls }}> StartTLS (bei ldap://)</label></p>
-  <p class="muted" style="font-size:12px">Ein normales Domänenkonto reicht (Computerobjekte sind für alle authentifizierten Benutzer lesbar) – <strong>kein Admin-Konto</strong>. Der Basis-DN begrenzt die Suche, z. B. auf die OU mit den Arbeitsplätzen.
-    Gelesen werden Name, DNS-Name, Betriebssystem, OU, letzte Anmeldung und ob das Konto aktiviert ist. Steht ein Rechner aktiviert im AD und meldet sich über das GPO-Skript aus einem Client-Netz, wird er automatisch freigegeben.</p>
-</div>
-
-{% macro instance_rows(src, label, items, fields) %}
-  <input type="hidden" name="{{ src }}_rows" value="{{ items|length + 1 }}">
-  {% for inst in items + [none] %}{% set i = loop.index0 %}{% set p = src ~ '-' ~ i ~ '-' %}
-  <fieldset style="border:1px solid var(--border, #ccc);border-radius:6px;margin:0 0 10px;padding:8px 12px">
-    <legend>{% if inst %}{{ label }} <strong>{{ inst.name }}</strong>{% else %}weitere {{ label }}-Instanz hinzufügen{% endif %}</legend>
-    {% if inst %}<input type="hidden" name="{{ p }}previous_name" value="{{ inst.name }}">{% endif %}
-    <p style="margin:4px 0"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="{{ p }}enabled" value="1" {{ 'checked' if (inst.enabled if inst else true) }}> abfragen</label>
-      {% if inst %}<label style="display:inline-flex;gap:6px;align-items:center;margin-left:16px"><input type="checkbox" name="{{ p }}delete" value="1"> entfernen</label>{% endif %}</p>
-    <div class="fields">
-      <label class="field">Name (z. B. Standort)<input name="{{ p }}name" value="{{ inst.name if inst else '' }}" placeholder="{{ 'dhcp-berlin' if src == 'kea' else 'fw-berlin' }} (leer = aus der Adresse)" pattern="[A-Za-z0-9-]{0,32}"></label>
-      {% for key, flabel, kind, ph in fields %}
-      {% if kind == 'secret' %}<label class="field">{{ flabel }} {% if inst and inst[key] %}<span class="badge ok">gesetzt</span>{% endif %}<input name="{{ p }}{{ key }}" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if inst and inst[key] else '' }}"></label>
-      {% else %}<label class="field">{{ flabel }}<input name="{{ p }}{{ key }}" value="{{ inst[key] if inst else '' }}" placeholder="{{ ph }}" autocomplete="off"></label>{% endif %}
-      {% endfor %}
-    </div>
-    {% for key, flabel, kind, ph in fields if kind == 'secret' and inst and inst[key] %}<p style="margin:4px 0;font-size:12px"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="{{ p }}{{ key }}_clear" value="1"> {{ flabel }} löschen</label></p>{% endfor %}
-  </fieldset>
+<h2 class="section-title">Quellen</h2>
+<div class="service-grid">
+  {% for key, info in PAGES.items() %}{% set st = state[key] %}
+  <a class="service-card {{ 'warn' if st.enabled and st.errors else 'on' if st.enabled }}" href="/settings/discovery/{{ key }}">
+    <span class="action-icon {{ 'win' if key in ('ad', 'windows-dhcp') else 'find' }}">{{ info[0] }}</span>
+    <span class="service-text"><strong>{{ info[1] }}</strong><small>{{ info[2] }}</small>
+      <span class="service-state">{% if not st.enabled %}<span class="muted">aus</span>{% elif st.errors %}<span class="badge crit">Fehler</span> <span class="muted">{{ st.errors[0].error }}</span>{% elif st.last_run %}<span class="badge ok">an</span> <span class="muted">{{ st.entries }} Einträge · {{ st.last_run|ago }}</span>{% else %}<span class="badge ok">an</span> <span class="muted">noch nicht abgeglichen</span>{% endif %}
+        {%- if st.count and key in ('kea', 'opnsense') %} <span class="muted">· {{ st.count }} Instanz(en)</span>{% elif st.count and key == 'windows-dhcp' %} <span class="muted">· {{ st.count }} Server</span>{% endif %}</span></span>
+    <span class="action-arrow">›</span>
+  </a>
   {% endfor %}
-{% endmacro %}
-<div class="panel">
-  <h2 style="margin-top:0">Kea DHCP</h2>
-  <p class="muted" style="font-size:12px">Je Kea-Server (bzw. Standort) eine Instanz. Der DHCPv4-Server braucht den Hook <code>libdhcp_lease_cmds.so</code>; gelesen wird mit <code>lease4-get-all</code>. In der Spalte „Quelle“ steht <code>kea:&lt;Name&gt;</code>.</p>
-  {{ instance_rows('kea', 'Kea', cfg.kea, [('url', 'Control Agent', 'text', 'https://dhcp1.firma.lan:8000'),
-      ('username', 'Benutzer (Basic-Auth, optional)', 'text', ''), ('password', 'Passwort', 'secret', ''),
-      ('fingerprint', 'Zertifikat-Fingerprint (SHA-256, optional)', 'text', 'bei selbst signiertem Zertifikat')]) }}
-</div>
-<div class="panel">
-  <h2 style="margin-top:0">OPNsense</h2>
-  <p class="muted" style="font-size:12px">Je Firewall (bzw. Standort) eine Instanz. Eigener API-Benutzer unter <em>System → Zugang → Benutzer</em> nur mit dem Recht „Status: DHCP leases“ bzw. „Services: Kea DHCP“ / „Dnsmasq“; dort einen API-Schlüssel erzeugen. Leases aus Kea, Dnsmasq oder ISC-DHCP werden automatisch erkannt. In der Spalte „Quelle“ steht <code>opnsense:&lt;Name&gt;</code>.</p>
-  {{ instance_rows('opnsense', 'OPNsense', cfg.opnsense, [('url', 'Adresse', 'text', 'https://fw.firma.lan'),
-      ('api_key', 'API-Key', 'text', ''), ('api_secret', 'API-Secret', 'secret', ''),
-      ('fingerprint', 'Zertifikat-Fingerprint (SHA-256, optional)', 'text', 'bei selbst signiertem Zertifikat')]) }}
 </div>
 
+<h2 class="section-title">Abgleich</h2>
+<form method="post" action="/settings/discovery">
+<input type="hidden" name="section" value="general">
 <div class="panel">
-  <h2 style="margin-top:0">Windows-DHCP</h2>
-  <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="windows_dhcp_enabled" value="1" {{ 'checked' if wd.enabled }}> Leases von Windows-DHCP-Servern übernehmen</label></p>
-  <p class="muted" style="font-size:12px">Keine Zugangsdaten nötig: Auf dem DHCP-Server läuft der syschecker-Windows-Agent (ab 0.11.0-win) und liefert die Leases mit seinem Bericht (<code>Get-DhcpServerv4Lease</code>, alle 5 Minuten). Hier die DHCP-Server auswählen:</p>
-  {% for h in win_servers %}<label style="display:inline-flex;gap:4px;align-items:center;margin-right:14px"><input type="checkbox" name="windows_dhcp_hosts" value="{{ h.id }}" {{ 'checked' if h.id in wd.host_ids }}> {{ h.hostname }} <span class="muted" style="font-size:11px">{{ h.os_pretty }}</span></label>{% else %}<p class="muted">Noch kein Windows-Server mit Agent.</p>{% endfor %}
+  <div class="form-grid">
+    <label class="lbl" for="d_int">Abgleich alle</label>
+    <div class="ctl"><input id="d_int" name="interval_minutes" type="number" min="5" max="1440" value="{{ cfg.interval_minutes }}" style="max-width:120px"> Minuten</div>
+    <span class="lbl">DHCP-Leases</span>
+    <div class="ctl"><label><input type="checkbox" name="only_client_networks" value="1" {{ 'checked' if cfg.only_client_networks }}> nur aus den Client-Netzen übernehmen</label>
+      <div class="help">Client-Netze unter <a href="/settings/clients">Clients → Einstellungen</a>; ohne Netze: alle.</div></div>
+    <span class="lbl">Meldung</span>
+    <div class="ctl"><label><input type="checkbox" name="notify_new" value="1" {{ 'checked' if cfg.notify_new }}> neue Geräte ohne Agent melden</label>
+      <div class="help">Ereignis „Neues Gerät im Netz“, nicht beim ersten Abgleich.</div></div>
+  </div>
 </div>
-<button type="submit">Speichern</button>
+<div class="form-row"><button type="submit">Speichern</button></div>
 </form>
 
-<div class="form-row" style="margin-top:12px">
-  <form method="post" action="/settings/discovery/test/ad"><button class="secondary" type="submit">AD testen</button></form>
-  {% for src, label in [('kea', 'Kea'), ('opnsense', 'OPNsense')] %}{% for inst in cfg[src] %}<form method="post" action="/settings/discovery/test/{{ src }}:{{ inst.name }}"><button class="secondary" type="submit">{{ label }} {{ inst.name }} testen</button></form>{% endfor %}{% endfor %}
-</div>
 {% if sources %}
-<div class="panel" style="margin-top:12px">
-  <h2 style="margin-top:0">Letzter Abgleich</h2>
+<details class="fold"><summary>Letzter Abgleich je Quelle</summary><div class="fold-body">
   <table><tr><th>Quelle</th><th>Ergebnis</th><th>Einträge</th><th>Zeit</th></tr>
     {% for s in sources %}<tr><td>{{ s.source }}</td><td>{% if s.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge crit">Fehler</span> <span class="muted">{{ s.error }}</span>{% endif %}</td><td>{{ s.count }}</td><td>{{ s.last_run|dt }}</td></tr>{% endfor %}</table>
-</div>
+</div></details>
 {% endif %}
 {% endblock %}

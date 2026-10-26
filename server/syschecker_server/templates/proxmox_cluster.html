@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ cfg.name if cfg.id else 'Neue Umgebung' }} – Proxmox{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0"><span class="action-icon find title-icon">▦</span>{% if cfg.id %}{{ cfg.name }} {{ m.stage_badge(cfg.stage, true) }}{% else %}Neue Proxmox-Umgebung{% endif %}</h1>
+  {% if clusters %}<a class="btn secondary" href="/settings/proxmox">← alle Umgebungen</a>{% endif %}
+</div>
+
+{% if info %}
+<div class="panel">
+  {% if info.endpoints and info.endpoints|length > 1 %}<p style="margin-top:0">Node-Adressen: {% for e in info.endpoints %}<span class="badge {{ 'ok' if e.ok else 'crit' }}" title="{{ e.error }}">{{ e.url }}{{ '' if e.ok else ' – nicht erreichbar' }}</span> {% endfor %}</p>
+  {% for e in info.endpoints if not e.ok %}<div class="flash error">{{ e.url }}: {{ e.error }}</div>{% endfor %}{% endif %}
+  {% if info.error %}<div class="flash error">{{ info.error }}</div>
+  {% else %}
+  <p style="margin-top:0"><span class="badge ok">verbunden</span> Proxmox VE {{ pve_version }} · Nodes: {{ info.nodes|join(', ') or '–' }}</p>
+  <p class="muted" style="margin-bottom:0">Templates: {% for t in info.templates %}<code>{{ t.vmid }} {{ t.name }}</code>{% if t.problem %} <span class="badge warn" title="{{ t.problem }}">kein Cloud-Init</span>{% else %} <span class="badge ok">Cloud-Init</span>{% endif %} {% else %}<span class="badge warn">keine</span> – <a href="/settings/proxmox/setup#template">Template anlegen</a>{% endfor %}<br>
+  Bridges: {{ info.bridges|join(', ') or '–' }} · Storages: {{ info.storages|join(', ') or '–' }}</p>
+  {% for t in info.templates if t.problem %}<div class="flash error">{{ t.problem }}</div>{% endfor %}
+  {% for p in info.snippet_problems %}<div class="flash error">{{ p }} – <a href="/settings/proxmox/setup">Snippet einrichten</a></div>{% endfor %}
+  {% if info.nodes and not info.snippet_problems %}<p class="muted" style="margin-bottom:0"><span class="badge ok">Firstboot-Snippet</span> liegt auf allen Nodes.</p>{% endif %}
+  {% endif %}
+</div>
+{% endif %}
+
+<form method="post" action="/settings/proxmox">
+<input type="hidden" name="cluster_id" value="{{ cfg.id or '' }}">
+<div class="panel">
+  <div class="form-sheet">
+    <div class="form-sec">Verbindung</div>
+    <div class="form-grid">
+      <label class="lbl" for="px_name">Name <span class="req">*</span></label>
+      <div class="ctl"><input id="px_name" name="name" value="{{ cfg.name }}" required placeholder="Standort A"></div>
+      <label class="lbl" for="px_stage">Zweck</label>
+      <div class="ctl"><select id="px_stage" name="stage">{% for k, v in STAGES.items() %}<option value="{{ k }}" {{ 'selected' if (cfg.stage or 'prod') == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="px_url">Proxmox-URL <span class="req">*</span></label>
+      <div class="ctl"><input id="px_url" name="url" value="{{ cfg.url }}" placeholder="https://pve1.lan:8006"></div>
+      <label class="lbl" for="px_tid">Token-ID <span class="req">*</span></label>
+      <div class="ctl"><input id="px_tid" name="token_id" value="{{ cfg.token_id }}" placeholder="root@pam!syschecker">
+        <div class="help">Proxmox: Datacenter → Permissions → API Tokens. Mit „Privilege Separation“ braucht das Token die Rollen <code>PVEVMAdmin</code> und <code>PVEDatastoreUser</code> auf <code>/</code>.</div></div>
+      <label class="lbl" for="px_secret">Token-Secret <span class="req">*</span></label>
+      <div class="ctl"><input id="px_secret" name="token_secret" type="password" autocomplete="off" placeholder="{{ 'gespeichert – leer lassen, um ihn zu behalten' if cfg.token_secret else 'xxxxxxxx-xxxx-…' }}"></div>
+      <label class="lbl" for="px_tls">Zertifikat</label>
+      <div class="ctl"><select id="px_tls" name="tls_mode">
+          <option value="fingerprint" {{ 'selected' if cfg.tls_mode == 'fingerprint' }}>Fingerprint pinnen (selbst signiert)</option>
+          <option value="ca" {{ 'selected' if cfg.tls_mode == 'ca' }}>gegen CA prüfen (Cluster-CA oder interne CA)</option>
+          <option value="none" {{ 'selected' if cfg.tls_mode == 'none' }}>keine Prüfung (nicht empfohlen)</option>
+        </select>
+        <div class="help">Fingerprint bzw. CA-Zertifikat stehen unten unter „Zertifikat“.</div></div>
+    </div>
+
+    <div class="form-sec">Voreinstellungen für neue VMs</div>
+    <div class="form-grid">
+      <label class="lbl" for="px_node">Node</label>
+      <div class="ctl"><input id="px_node" name="node" value="{{ cfg.node }}" placeholder="pve1"></div>
+      <label class="lbl" for="px_bridge">Bridge</label>
+      <div class="ctl"><input id="px_bridge" name="bridge" value="{{ cfg.bridge }}" placeholder="vmbr0"></div>
+      <label class="lbl" for="px_storage">Storage</label>
+      <div class="ctl"><input id="px_storage" name="storage" value="{{ cfg.storage }}" placeholder="leer = wie Template"></div>
+    </div>
+  </div>
+</div>
+
+<details class="fold" {{ 'open' if cfg.fallback_urls or cfg.node_stages }}><summary>Cluster mit mehreren Nodes <span class="muted">weitere Adressen, Nodes mit anderem Zweck</span></summary><div class="fold-body">
+  <div class="form-grid">
+    <label class="lbl" for="px_fallback">Weitere Node-Adressen</label>
+    <div class="ctl"><textarea id="px_fallback" name="fallback_urls" rows="3" class="mono" placeholder="https://pve2.lan:8006&#10;https://pve3.lan:8006">{{ cfg.fallback_urls }}</textarea>
+      <div class="help">Eine je Zeile. Ist ein Node aus, nimmt syschecker den nächsten.</div></div>
+    <label class="lbl" for="px_stages">Nodes mit anderem Zweck</label>
+    <div class="ctl"><textarea id="px_stages" name="node_stages" rows="2" class="mono" placeholder="pve-test = test">{{ cfg.node_stages }}</textarea>
+      <div class="help">Je Zeile „Node = test“ oder „Node = dev“.</div></div>
+  </div>
+</div></details>
+
+<details class="fold" {{ 'open' if cfg.tls_mode == 'ca' and not cfg.ca_pem }}><summary>Zertifikat <span class="muted">{% if cfg.tls_mode == 'fingerprint' %}{{ 'Fingerprint gespeichert' if cfg.fingerprint else 'noch kein Fingerprint' }}{% elif cfg.tls_mode == 'ca' %}Prüfung gegen CA{% else %}keine Prüfung{% endif %}</span></summary><div class="fold-body">
+  <div class="form-grid">
+    <label class="lbl" for="px_fp">SHA-256-Fingerprint</label>
+    <div class="ctl"><textarea id="px_fp" name="fingerprint" rows="3" class="mono" style="font-size:12px" placeholder="AB:CD:…">{{ cfg.fingerprint }}</textarea>
+      <div class="help">Bei mehreren Nodes einer je Zeile. Vergleichen mit Proxmox: Node → System → Certificates.</div>
+      <button type="submit" class="secondary small" style="margin-top:6px" name="fetch_fingerprint" value="1" data-confirm="Fingerprint von allen Node-Adressen abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.">Fingerprint übernehmen</button></div>
+    <label class="lbl" for="px_ca">CA-Zertifikat (PEM)</label>
+    <div class="ctl"><textarea id="px_ca" name="ca_pem" style="min-height:70px">{{ cfg.ca_pem }}</textarea>
+      <div class="help">Nur bei „gegen CA prüfen“. Im Cluster der Inhalt von <code>/etc/pve/pve-root-ca.pem</code>. Leer = interne CA und System-CAs.</div></div>
+  </div>
+</div></details>
+
+<details class="fold"><summary>Weitere Einstellungen <span class="muted">Backup-Storage, Snippet</span></summary><div class="fold-body">
+  <div class="form-grid">
+    <label class="lbl" for="px_bs">Backup-Storage</label>
+    <div class="ctl"><input id="px_bs" name="backup_storage" value="{{ cfg.backup_storage }}" placeholder="pbs">
+      <div class="help">Für das Backup vor dem Neu-Aufsetzen. Leer = erster passender Storage.</div></div>
+    <label class="lbl" for="px_ss">Snippet-Storage</label>
+    <div class="ctl"><input id="px_ss" name="snippet_storage" value="{{ cfg.snippet_storage }}" placeholder="local"></div>
+    <label class="lbl" for="px_sn">Snippet-Dateiname</label>
+    <div class="ctl"><input id="px_sn" name="snippet_name" value="{{ cfg.snippet_name }}"></div>
+  </div>
+</div></details>
+
+<div class="form-row">
+  <button type="submit">Speichern &amp; testen</button>
+  {% if cfg.id and cfg.url %}<a class="btn secondary" href="/settings/proxmox?cluster={{ cfg.id }}&amp;test=1">Nur testen</a>{% endif %}
+</div>
+</form>
+
+{% if cfg.id %}
+<details class="fold" style="margin-top:24px"><summary>Umgebung entfernen</summary><div class="fold-body">
+  <p class="muted" style="margin-top:0">syschecker vergisst die Umgebung. VMs in Proxmox bleiben unverändert.</p>
+  <form class="inline" method="post" action="/settings/proxmox/{{ cfg.id }}/delete" data-confirm="Umgebung {{ cfg.name }} entfernen? VMs bleiben in Proxmox unverändert."><button class="danger" type="submit">Umgebung entfernen</button></form>
+</div></details>
+{% endif %}
+{% endblock %}

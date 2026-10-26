@@ -459,8 +459,8 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"} – zugeordnet über Name oder Seriennummer. |
 | GET | `/api/v1/seclog` | viewer | Sicherheitsprotokoll-Einträge der Hosts (neueste zuerst). Filter: host_id, kind, days (1, 7, 30). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
-| GET | `/api/v1/windows/prepare-template.ps1` | viewer | Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter Verwaltung → Windows. |
-| GET | `/api/v1/windows/unattend.xml` | viewer | Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter Verwaltung → Windows. |
+| GET | `/api/v1/windows/prepare-template.ps1` | viewer | Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |
+| GET | `/api/v1/windows/unattend.xml` | viewer | Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |
 | GET | `/ca.crt` | öffentlich | Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist). |
 | GET | `/install.sh` | Registrierungs-Token (Parameter) | Install Sh |
 | POST | `/provision/{token}/base-done` | Provisionierungs-/Bauplan-Token im Pfad | Ergebnis der Grundinstallation einer Maschine ohne Agent; verbraucht das Einmal-Token. |

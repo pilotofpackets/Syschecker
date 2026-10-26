@@ -39,7 +39,9 @@ def win_form(**kw):
 def test_settings_validation_and_secret_masking(app, web):
     assert "Gespeichert" in setup_windows(web).text
     page = web.get("/settings/windows").text
-    assert page.count("syschecker-Windows-Agent</h2>") == 1 and "<title>Windows" in page.replace("\n", "")
+    assert web.get("/settings/windows/agent").text.count("syschecker-Windows-Agent</h2>") == 1
+    assert "prepare-template-win11.ps1" in web.get("/settings/windows/template").text
+    assert "<title>Windows" in page.replace("\n", "") and 'href="/settings/windows/agent"' in page
     assert "<div" not in page.split("<title>")[1].split("</title>")[0]
     assert "firma.local" in page and "Ge&#39;heim" not in page and "Ge'heim" not in page and "gesetzt" in page
     assert "Domäne: vollständiger" in setup_windows(web, domain="firma").text

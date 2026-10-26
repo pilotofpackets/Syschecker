@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}{{ info[1] }} – Erkennung{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0"><span class="action-icon {{ 'win' if page in ('ad', 'windows-dhcp') else 'find' }} title-icon">{{ info[0] }}</span>{{ info[1] }}
+    {% if not state.enabled %}<span class="badge" style="vertical-align:middle">aus</span>{% elif state.errors %}<span class="badge crit" style="vertical-align:middle">Fehler</span>{% else %}<span class="badge ok" style="vertical-align:middle">an</span>{% endif %}</h1>
+  <a class="btn secondary" href="/settings/discovery">← alle Quellen</a>
+</div>
+{% for e in state.errors %}<div class="flash error">{{ e.source }}: {{ e.error }} <span class="muted">({{ e.last_run|dt }})</span></div>{% endfor %}
+
+{% macro secret(name, label, is_set, clear_name) %}
+  <label class="lbl" for="f_{{ name }}">{{ label }}</label>
+  <div class="ctl"><input id="f_{{ name }}" name="{{ name }}" type="password" autocomplete="new-password" placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if is_set else '' }}">
+    {% if is_set %}<label><input type="checkbox" name="{{ clear_name }}" value="1"> gespeichertes löschen</label>{% endif %}</div>
+{% endmacro %}
+
+{% if page == 'ad' %}{% set ad = cfg.ad %}
+<form method="post" action="/settings/discovery">
+<input type="hidden" name="section" value="ad">
+<div class="panel">
+  <div class="form-sheet">
+    <div class="form-grid">
+      <span class="lbl">Abfragen</span>
+      <div class="ctl"><label><input type="checkbox" name="ad_enabled" value="1" {{ 'checked' if ad.enabled }}> Computerkonten aus dem AD lesen</label>
+        <div class="help">Gelesen werden Name, DNS-Name, Betriebssystem, OU, letzte Anmeldung und ob das Konto aktiviert ist.</div></div>
+      <span class="lbl">Verbindung</span>
+      <div class="ctl"><label><input type="checkbox" name="ad_use_login_ldap" value="1" {{ 'checked' if ad.use_login_ldap }} {{ '' if login_ldap else 'disabled' }}> <span>wie die Web-Anmeldung (<a href="/settings/auth">Verwaltung → Anmeldung</a>)</span></label>
+        {% if not login_ldap %}<div class="help">Dort ist kein LDAP eingerichtet – Verbindung unten angeben.</div>{% endif %}</div>
+    </div>
+    <div class="form-sec">Eigene Verbindung</div>
+    <div class="form-grid">
+      <label class="lbl" for="f_urls">Server</label>
+      <div class="ctl"><input id="f_urls" name="ad_urls" value="{{ ad.urls }}" placeholder="ldaps://dc1.firma.lan ldaps://dc2.firma.lan">
+        <div class="help">Mehrere mit Leerzeichen.</div>
+        <label><input type="checkbox" name="ad_starttls" value="1" {{ 'checked' if ad.starttls }}> StartTLS (bei ldap://)</label></div>
+      <label class="lbl" for="f_base">Basis-DN</label>
+      <div class="ctl"><input id="f_base" name="ad_base_dn" value="{{ ad.base_dn }}" placeholder="OU=Clients,DC=firma,DC=lan">
+        <div class="help">Begrenzt die Suche, z. B. auf die OU mit den Arbeitsplätzen.</div></div>
+      <label class="lbl" for="f_bind">Lesekonto</label>
+      <div class="ctl"><input id="f_bind" name="ad_bind_dn" value="{{ ad.bind_dn }}" placeholder="svc-syschecker@firma.lan" autocomplete="off">
+        <div class="help">Bind-DN oder UPN. Ein normales Domänenkonto reicht – kein Admin.</div></div>
+      {{ secret('ad_bind_password', 'Passwort', ad.bind_password, 'ad_bind_password_clear') }}
+    </div>
+  </div>
+</div>
+<details class="fold"><summary>Filter <span class="muted">{{ ad.filter }}</span></summary><div class="fold-body">
+  <div class="form-grid">
+    <label class="lbl" for="f_filter">LDAP-Filter</label>
+    <div class="ctl"><input id="f_filter" name="ad_filter" value="{{ ad.filter }}"></div>
+  </div>
+</div></details>
+<div class="form-row">
+  <button type="submit">Speichern</button>
+  <button type="submit" class="secondary" formaction="/settings/discovery/test/ad" formnovalidate>AD testen</button>
+</div>
+</form>
+<p class="help">Steht ein Rechner aktiviert im AD und meldet sich über das GPO-Skript aus einem Client-Netz, wird er automatisch freigegeben.</p>
+
+{% elif page == 'windows-dhcp' %}{% set wd = cfg.windows_dhcp %}
+<form method="post" action="/settings/discovery">
+<input type="hidden" name="section" value="windows_dhcp">
+<div class="panel">
+  <div class="form-grid">
+    <span class="lbl">Abfragen</span>
+    <div class="ctl"><label><input type="checkbox" name="windows_dhcp_enabled" value="1" {{ 'checked' if wd.enabled }}> Leases von Windows-DHCP-Servern übernehmen</label>
+      <div class="help">Keine Zugangsdaten nötig: Der syschecker-Windows-Agent auf dem DHCP-Server liefert die Leases mit seinem Bericht (alle 5 Minuten).</div></div>
+    <span class="lbl">DHCP-Server</span>
+    <div class="ctl">{% for h in win_servers %}<label style="margin-right:14px"><input type="checkbox" name="windows_dhcp_hosts" value="{{ h.id }}" {{ 'checked' if h.id in wd.host_ids }}> {{ h.hostname }} <span class="muted" style="font-size:11px">{{ h.os_pretty }}</span></label>{% else %}<span class="muted">Noch kein Windows-Server mit Agent.</span>{% endfor %}</div>
+  </div>
+</div>
+<div class="form-row"><button type="submit">Speichern</button></div>
+</form>
+
+{% else %}{% set src = 'kea' if page == 'kea' else 'opnsense' %}{% set label = 'Kea' if page == 'kea' else 'OPNsense' %}
+{% set fields = [('url', 'Control Agent', 'text', 'https://dhcp1.firma.lan:8000'), ('username', 'Benutzer', 'text', 'Basic-Auth, optional'),
+                 ('password', 'Passwort', 'secret', ''), ('fingerprint', 'Zertifikat-Fingerprint', 'text', 'SHA-256, bei selbst signiertem Zertifikat')]
+   if page == 'kea' else
+   [('url', 'Adresse', 'text', 'https://fw.firma.lan'), ('api_key', 'API-Key', 'text', ''), ('api_secret', 'API-Secret', 'secret', ''),
+    ('fingerprint', 'Zertifikat-Fingerprint', 'text', 'SHA-256, bei selbst signiertem Zertifikat')] %}
+<p class="muted" style="margin-top:0">{% if page == 'kea' %}Je Kea-Server (bzw. Standort) eine Instanz. Der DHCPv4-Server braucht den Hook <code>libdhcp_lease_cmds.so</code>.
+{% else %}Je Firewall (bzw. Standort) eine Instanz. API-Benutzer unter <em>System → Zugang → Benutzer</em> nur mit „Status: DHCP leases“ bzw. „Services: Kea DHCP“ / „Dnsmasq“.{% endif %}
+Beliebig viele Instanzen; in „Gefundene Geräte“ steht als Quelle <code>{{ src }}:&lt;Name&gt;</code>.</p>
+<form method="post" action="/settings/discovery">
+<input type="hidden" name="section" value="{{ src }}">
+<input type="hidden" name="{{ src }}_rows" value="{{ cfg[src]|length + 1 }}">
+{% for inst in cfg[src] + [none] %}{% set i = loop.index0 %}{% set p = src ~ '-' ~ i ~ '-' %}
+{% set run = (sources|selectattr('source', 'equalto', src ~ ':' ~ inst.name)|first) if inst else none %}
+<details class="fold" {{ 'open' if not inst and not cfg[src] }}>
+  <summary>{% if inst %}{{ inst.name }} <span class="muted">{{ inst.url }}
+    {%- if not inst.enabled %} · aus{% elif run and not run.ok %} · <span class="badge crit">Fehler</span>{% elif run %} · {{ run.count }} Einträge{% endif %}</span>{% else %}+ {{ label }}-Instanz hinzufügen{% endif %}</summary>
+  <div class="fold-body">
+    {% if inst %}<input type="hidden" name="{{ p }}previous_name" value="{{ inst.name }}">{% endif %}
+    <div class="form-grid">
+      <span class="lbl">Abfragen</span>
+      <div class="ctl"><label><input type="checkbox" name="{{ p }}enabled" value="1" {{ 'checked' if (inst.enabled if inst else true) }}> eingeschaltet</label></div>
+      <label class="lbl" for="{{ p }}name">Name</label>
+      <div class="ctl"><input id="{{ p }}name" name="{{ p }}name" value="{{ inst.name if inst else '' }}" placeholder="{{ 'dhcp-berlin' if src == 'kea' else 'fw-berlin' }}" pattern="[A-Za-z0-9-]{0,32}">
+        <div class="help">z. B. der Standort; leer = aus der Adresse.</div></div>
+      {% for key, flabel, kind, ph in fields %}
+      {% if kind == 'secret' %}{{ secret(p ~ key, flabel, inst and inst[key], p ~ key ~ '_clear') }}
+      {% else %}<label class="lbl" for="{{ p }}{{ key }}">{{ flabel }}{% if key == 'url' %} <span class="req">*</span>{% endif %}</label>
+      <div class="ctl"><input id="{{ p }}{{ key }}" name="{{ p }}{{ key }}" value="{{ inst[key] if inst else '' }}" placeholder="{{ ph }}" autocomplete="off"></div>{% endif %}
+      {% endfor %}
+      {% if inst %}<span class="lbl">Entfernen</span>
+      <div class="ctl"><label><input type="checkbox" name="{{ p }}delete" value="1"> diese Instanz beim Speichern entfernen</label></div>{% endif %}
+    </div>
+    {% if inst %}<div class="form-row" style="margin:12px 0 0"><button type="submit" class="secondary small" formaction="/settings/discovery/test/{{ src }}:{{ inst.name }}" formnovalidate>{{ inst.name }} testen</button></div>{% endif %}
+  </div>
+</details>
+{% endfor %}
+<div class="form-row"><button type="submit">Speichern</button></div>
+</form>
+{% endif %}
+{% endblock %}

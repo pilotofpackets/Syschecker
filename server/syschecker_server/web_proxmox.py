@@ -28,7 +28,12 @@ def proxmox_choices(cluster: int = 0, user: str = Depends(web_role("operator")),
 @router.get("/settings/proxmox", response_class=HTMLResponse)
 def proxmox_settings(request: Request, cluster: str = "", test: str = "", user: str = Depends(web_role("admin")),
                      db: Database = Depends(get_db)):
+    """Übersicht (Karten je Umgebung, Sicherheitsnetz, Einrichtung) bzw. mit ?cluster= die Seite einer Umgebung."""
     clusters = proxmox.list_clusters(db)
+    if not cluster and not test and clusters:
+        sync_errors = {c["id"]: db.get_setting(f"pve_sync_error_{c['id']}") or "" for c in clusters}
+        return render(request, "proxmox.html", clusters=clusters, sync_errors=sync_errors,
+                      last_sync=int(db.get_setting("pve_last_sync") or 0), safety=safety.config(db))
     if cluster == "new" or not clusters:
         cfg = dict(proxmox.DEFAULT_CONFIG, id=None, name="" if clusters else "Standard")
     else:
@@ -38,9 +43,21 @@ def proxmox_settings(request: Request, cluster: str = "", test: str = "", user: 
     info, version = None, ""
     if test and cfg.get("id") and proxmox.configured(cfg):
         info, version = proxmox.check_connection(db, cfg)
-    snippet = proxmox.firstboot_snippet(base_url(request), ca_pem(request))
-    return render(request, "proxmox.html", cfg=cfg, clusters=clusters, info=info, pve_version=version,
-                  snippet=snippet, safety=safety.config(db), ON_ERROR=safety.ON_ERROR)
+    return render(request, "proxmox_cluster.html", cfg=cfg, clusters=clusters, info=info, pve_version=version)
+
+
+@router.get("/settings/proxmox/safety", response_class=HTMLResponse)
+def proxmox_safety_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    return render(request, "proxmox_safety.html", safety=safety.config(db), ON_ERROR=safety.ON_ERROR)
+
+
+@router.get("/settings/proxmox/setup", response_class=HTMLResponse)
+def proxmox_setup_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Einmalige Einrichtung in Proxmox: Firstboot-Snippet und Cloud-Image-Template."""
+    clusters = proxmox.list_clusters(db)
+    cfg = clusters[0] if clusters else dict(proxmox.DEFAULT_CONFIG)
+    return render(request, "proxmox_setup.html", cfg=cfg, snippet=proxmox.firstboot_snippet(base_url(request),
+                                                                                         ca_pem(request)))
 
 
 @router.post("/settings/proxmox/safety")
@@ -50,9 +67,9 @@ async def proxmox_safety_save(request: Request, user: str = Depends(web_role("ad
     try:
         cfg = safety.save_config(db, form)
     except ValueError as e:
-        return redirect("/settings/proxmox#safety", err=str(e))
+        return redirect("/settings/proxmox/safety", err=str(e))
     db.audit(user, "proxmox.safety", json.dumps(cfg))
-    return redirect("/settings/proxmox#safety", msg="Sicherheitsnetz gespeichert")
+    return redirect("/settings/proxmox/safety", msg="Sicherheitsnetz gespeichert")
 
 
 @router.post("/settings/proxmox")

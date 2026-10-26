@@ -59,12 +59,52 @@ async def discovery_status(request: Request, device_id: int, user: str = Depends
     return redirect(f"/discovery?filter={form.get('back') or 'unmanaged'}", msg="Gespeichert")
 
 
+SOURCE_PAGES = {  # Seite → (Symbol, Titel, Kurzbeschreibung)
+    "ad": ("◎", "Active Directory", "Computerkonten lesen (LDAP)"),
+    "windows-dhcp": ("⊞", "Windows-DHCP", "Leases über den Windows-Agent auf dem DHCP-Server"),
+    "kea": ("K", "Kea DHCP", "Leases über den Control Agent, je Server eine Instanz"),
+    "opnsense": ("◈", "OPNsense", "Leases über die API, je Firewall eine Instanz"),
+}
+
+
+def _source_state(cfg: dict, sources: list[dict]) -> dict:
+    """Je Seite: eingeschaltet?, Anzahl (Instanzen/Server), letzter Abgleich (ok, Fehler, Einträge)."""
+    def runs(prefix):
+        return [s for s in sources if s["source"] == prefix or s["source"].startswith(prefix + ":")]
+    out = {}
+    for page, src, prefix in (("ad", "ad", "ad"), ("windows-dhcp", "windows_dhcp", "windows"),
+                              ("kea", "kea", "kea"), ("opnsense", "opnsense", "opnsense")):
+        rows = runs(prefix)
+        if src in discovery.MULTI:
+            enabled, count = sum(1 for i in cfg[src] if i["enabled"]), len(cfg[src])
+        elif src == "windows_dhcp":
+            enabled, count = cfg[src]["enabled"], len(cfg[src]["host_ids"])
+        else:
+            enabled, count = cfg[src]["enabled"], 0
+        out[page] = {"enabled": bool(enabled), "count": count, "errors": [r for r in rows if not r["ok"]],
+                     "entries": sum(r["count"] or 0 for r in rows if r["ok"]),
+                     "last_run": max((r["last_run"] or 0 for r in rows), default=0)}
+    return out
+
+
 @router.get("/settings/discovery", response_class=HTMLResponse)
 def settings_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    cfg = discovery.config(db)
+    sources = db.query("SELECT * FROM discovery_sources ORDER BY source")
+    return render(request, "discovery_settings.html", cfg=cfg, sources=sources, PAGES=SOURCE_PAGES,
+                  state=_source_state(cfg, sources))
+
+
+@router.get("/settings/discovery/{page}", response_class=HTMLResponse)
+def source_page(request: Request, page: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     from . import auth_ext
-    return render(request, "discovery_settings.html", cfg=discovery.config(db), win_servers=_windows_servers(db),
-                  login_ldap=bool(auth_ext.config(db).get("ldap_urls")),
-                  sources=db.query("SELECT * FROM discovery_sources ORDER BY source"))
+    if page not in SOURCE_PAGES:
+        raise HTTPException(status_code=404)
+    cfg = discovery.config(db)
+    sources = db.query("SELECT * FROM discovery_sources ORDER BY source")
+    return render(request, "discovery_source.html", page=page, info=SOURCE_PAGES[page], cfg=cfg,
+                  state=_source_state(cfg, sources)[page], sources=sources, win_servers=_windows_servers(db),
+                  login_ldap=bool(auth_ext.config(db).get("ldap_urls")))
 
 
 def _form_rows(form, src: str) -> list[dict]:
@@ -83,9 +123,30 @@ def _form_rows(form, src: str) -> list[dict]:
     return out
 
 
+# Formular-Abschnitt → Seite, auf die nach dem Speichern bzw. Testen zurückgeleitet wird
+SECTION_PAGE = {"general": "/settings/discovery", "ad": "/settings/discovery/ad",
+                "windows_dhcp": "/settings/discovery/windows-dhcp", "kea": "/settings/discovery/kea",
+                "opnsense": "/settings/discovery/opnsense"}
+
+
 def _form_to_data(form) -> dict:
+    """Formular → Teiländerung. Mit `section` nur dieser Abschnitt (die übrigen bleiben, wie sie sind)."""
     def b(key):
         return form.get(key) == "1"
+    section = str(form.get("section") or "")
+    if section == "general":
+        return {"interval_minutes": form.get("interval_minutes") or 30, "notify_new": b("notify_new"),
+                "only_client_networks": b("only_client_networks")}
+    if section == "ad":
+        return {"ad": {"enabled": b("ad_enabled"), "use_login_ldap": b("ad_use_login_ldap"),
+                       "urls": form.get("ad_urls", ""), "starttls": b("ad_starttls"),
+                       "bind_dn": form.get("ad_bind_dn", ""), "bind_password": form.get("ad_bind_password", ""),
+                       "bind_password_clear": b("ad_bind_password_clear"), "base_dn": form.get("ad_base_dn", ""),
+                       "filter": form.get("ad_filter") or "(objectCategory=computer)"}}
+    if section == "windows_dhcp":
+        return {"windows_dhcp": {"enabled": b("windows_dhcp_enabled"), "host_ids": form.getlist("windows_dhcp_hosts")}}
+    if section in discovery.MULTI:
+        return {section: _form_rows(form, section)}
     data = {
         "interval_minutes": form.get("interval_minutes") or 30, "notify_new": b("notify_new"),
         "only_client_networks": b("only_client_networks"),
@@ -104,11 +165,12 @@ def _form_to_data(form) -> dict:
 @router.post("/settings/discovery")
 async def settings_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     form = await request.form()
+    back = SECTION_PAGE.get(str(form.get("section") or ""), "/settings/discovery")
     try:
         discovery.save_config(db, _form_to_data(form), user)
     except ValueError as e:
-        return redirect("/settings/discovery", err=str(e))
-    return redirect("/settings/discovery", msg="Gespeichert")
+        return redirect(back, err=str(e))
+    return redirect(back, msg="Gespeichert")
 
 
 def _test(db: Database, source: str) -> dict:
@@ -132,10 +194,11 @@ def _test(db: Database, source: str) -> dict:
 @router.post("/settings/discovery/test/{source}")
 def settings_test(source: str, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     r = _test(db, source)
+    back = SECTION_PAGE.get(source.split(":")[0], "/settings/discovery")
     if not r["ok"]:
-        return redirect("/settings/discovery", err=f"Test {source}: {r['error']}")
+        return redirect(back, err=f"Test {source}: {r['error']}")
     names = ", ".join(x.get("hostname") or x.get("ip") or "?" for x in r["sample"])
-    return redirect("/settings/discovery", msg=f"Test {source}: {r['count']} Einträge gelesen (z. B. {names or '–'})")
+    return redirect(back, msg=f"Test {source}: {r['count']} Einträge gelesen (z. B. {names or '–'})")
 
 
 # --------------------------------------------------------------------------

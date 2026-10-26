@@ -1,0 +1,4 @@
+<h1>Windows</h1>
+<nav class="tabs">
+  {% for key, href, label in [('settings', '/settings/windows', 'Domäne & neue VMs'), ('template', '/settings/windows/template', 'Template vorbereiten'), ('agent', '/settings/windows/agent', 'Agent')] %}<a href="{{ href }}" class="{{ 'active' if tab == key }}">{{ label }}</a>{% endfor %}
+</nav>

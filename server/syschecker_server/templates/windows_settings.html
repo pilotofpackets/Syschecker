@@ -1,55 +1,47 @@
 {% extends "base.html" %}
 {% block title %}Windows{% endblock %}
 {% block content %}
-<h1>Windows</h1>
-<p class="muted">Voreinstellungen für Windows-VMs aus Bauplänen (Proxmox): Domänenbeitritt, lokale Administratoren, Remotedesktop, LAPS.
-Eingerichtet wird beim ersten Start der VM – das Template braucht dafür cloudbase-init und das syschecker-Vorbereitungsskript (unten). Anleitung: <code>docs/windows.md</code>.</p>
-
+{% include "_windows_tabs.html" %}
+<p class="muted">Voreinstellungen für Windows-VMs aus Bauplänen. Eingerichtet wird beim ersten Start der VM.</p>
 <form method="post" action="/settings/windows">
 <div class="panel">
-  <h2 style="margin-top:0">Domäne</h2>
-  <p class="muted" style="margin-top:0">Eigenes <strong>Beitrittskonto</strong> anlegen, das nur Computerobjekte in der Ziel-OU erstellen darf (AD: OU → Objektverwaltung zuweisen → „Computerobjekte erstellen/löschen“) – kein Domänen-Admin.
-  Das Passwort liegt nur in syschecker und geht einmalig per HTTPS an die neue VM.</p>
-  <div class="fields">
-    <label class="field">Domäne (DNS-Name)<input name="domain" value="{{ cfg.domain }}" placeholder="firma.local"></label>
-    <label class="field">Beitrittskonto<input name="join_user" value="{{ cfg.join_user }}" placeholder="FIRMA\svc-domjoin"></label>
-    <label class="field">Passwort {% if cfg.join_password %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge warn">fehlt</span>{% endif %}<input name="join_password" type="password" autocomplete="new-password" placeholder="{{ 'unverändert lassen' if cfg.join_password else 'BITTE ANLEGEN und hier eintragen' }}"></label>
-    <label class="field">Standard-OU (optional)<input name="default_ou" value="{{ cfg.default_ou }}" placeholder="OU=Server,DC=firma,DC=local"></label>
-  </div>
-  {% if cfg.join_password %}<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="join_password_clear" value="1"> gespeichertes Passwort löschen</label>{% endif %}
-</div>
+  <div class="form-sheet">
+    <div class="form-sec">Domänenbeitritt</div>
+    <div class="form-grid">
+      <label class="lbl" for="w_domain">Domäne</label>
+      <div class="ctl"><input id="w_domain" name="domain" value="{{ cfg.domain }}" placeholder="firma.local">
+        <div class="help">DNS-Name. Leer = keine Domäne.</div></div>
+      <label class="lbl" for="w_user">Beitrittskonto</label>
+      <div class="ctl"><input id="w_user" name="join_user" value="{{ cfg.join_user }}" placeholder="FIRMA\svc-domjoin">
+        <div class="help">Eigenes Konto, das nur Computerobjekte in der Ziel-OU anlegen darf – kein Domänen-Admin.</div></div>
+      <label class="lbl" for="w_pw">Passwort {% if cfg.join_password %}<span class="badge ok">gesetzt</span>{% elif cfg.domain %}<span class="badge warn">fehlt</span>{% endif %}</label>
+      <div class="ctl"><input id="w_pw" name="join_password" type="password" autocomplete="new-password" placeholder="{{ 'leer lassen = unverändert' if cfg.join_password else '' }}">
+        {% if cfg.join_password %}<label><input type="checkbox" name="join_password_clear" value="1"> gespeichertes Passwort löschen</label>{% endif %}
+        <div class="help">Liegt nur in syschecker und geht einmalig per HTTPS an die neue VM.</div></div>
+      <label class="lbl" for="w_ou">Standard-OU</label>
+      <div class="ctl"><input id="w_ou" name="default_ou" value="{{ cfg.default_ou }}" placeholder="OU=Server,DC=firma,DC=local">
+        <div class="help">Optional, im Bauplan änderbar.</div></div>
+    </div>
 
-<div class="panel">
-  <h2 style="margin-top:0">Voreinstellungen für neue VMs</h2>
-  <label class="field">Lokale Administratoren (Domänenkonten oder -gruppen, eins pro Zeile – im Bauplan änderbar)<textarea name="local_admins" rows="3" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ cfg.local_admins|join('\n') }}</textarea></label>
-  <p class="muted">Ein Benutzerprofil entsteht bei der ersten Anmeldung. Damit das schnell geht (Sekunden statt Minuten), entfernt das Vorbereitungsskript Store-Apps, die Begrüßungsanimation und das OneDrive-Setup aus dem Standardprofil.</p>
-  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="rdp" value="1" {{ 'checked' if cfg.rdp }}> Remotedesktop aktivieren (mit NLA)</label>
-  <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="laps" value="1" {{ 'checked' if cfg.laps }}> Windows LAPS: Passwort des lokalen Administrators je VM verwalten und in AD sichern (nur mit Domäne; eine LAPS-GPO hat Vorrang)</label>
-  <div class="fields" style="margin-top:8px">
-    <label class="field">Zeitzone (Windows-Name)<input name="timezone" value="{{ cfg.timezone }}"></label>
-    <label class="field" title="Windows 11 verlangt bei der Einrichtung ein Benutzerkonto; dieses lokale Admin-Konto legt die Antwortdatei an (LAPS verwaltet es).">Lokales Admin-Konto (Windows 11)<input name="client_admin" value="{{ cfg.client_admin }}"></label>
+    <div class="form-sec">Neue Windows-VMs</div>
+    <div class="form-grid">
+      <label class="lbl" for="w_admins">Lokale Administratoren</label>
+      <div class="ctl"><textarea id="w_admins" name="local_admins" rows="3" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ cfg.local_admins|join('\n') }}</textarea>
+        <div class="help">Domänenkonten oder -gruppen, eins je Zeile. Im Bauplan änderbar.</div></div>
+      <span class="lbl">Remotedesktop</span>
+      <div class="ctl"><label><input type="checkbox" name="rdp" value="1" {{ 'checked' if cfg.rdp }}> aktivieren (mit NLA)</label></div>
+      <span class="lbl">Windows LAPS</span>
+      <div class="ctl"><label><input type="checkbox" name="laps" value="1" {{ 'checked' if cfg.laps }}> Passwort des lokalen Administrators je VM verwalten und in AD sichern</label>
+        <div class="help">Nur mit Domäne. Eine LAPS-GPO hat Vorrang.</div></div>
+      <label class="lbl" for="w_tz">Zeitzone</label>
+      <div class="ctl"><input id="w_tz" name="timezone" value="{{ cfg.timezone }}">
+        <div class="help">Windows-Name, z. B. <code>W. Europe Standard Time</code>.</div></div>
+      <label class="lbl" for="w_ca">Lokales Admin-Konto</label>
+      <div class="ctl"><input id="w_ca" name="client_admin" value="{{ cfg.client_admin }}">
+        <div class="help">Nur Windows 11: legt die Antwortdatei bei der Einrichtung an (LAPS verwaltet es).</div></div>
+    </div>
   </div>
-  <button type="submit" style="margin-top:10px">Speichern</button>
 </div>
+<div class="form-row"><button type="submit">Speichern</button></div>
 </form>
-
-<div class="panel">
-  <h2 style="margin-top:0">Template vorbereiten</h2>
-  <p>In der Template-VM (Windows installiert, Updates, <code>virtio-win-guest-tools</code>, <a href="https://cloudbase.it/cloudbase-init/" target="_blank" rel="noopener">cloudbase-init</a>) als Administrator ausführen:</p>
-  <ul>
-    {% for k, v in EDITIONS.items() %}<li><a href="/windows/prepare-template.ps1?edition={{ k }}" download>prepare-template-{{ k }}.ps1</a> – {{ v }} · <a href="/windows/unattend.xml?edition={{ k }}" download>nur Antwortdatei</a></li>{% endfor %}
-  </ul>
-  <pre class="mono">powershell.exe -ExecutionPolicy Bypass -File .\prepare-template-server.ps1   # optional: -ProductKey XXXXX-… -NoSysprep</pre>
-  <p class="muted">Das Skript entfernt überflüssige Store-Apps (Liste oben im Skript anpassbar), beschleunigt die erste Anmeldung, stellt Energie auf Höchstleistung, gibt Ping und RDP frei, richtet cloudbase-init und das syschecker-Bootstrap (Server <code>{{ server }}</code>) ein, schreibt die Antwortdatei (Deutsch, Administrator-Passwort wird abgefragt), bereinigt den Komponentenspeicher und startet sysprep. Danach die VM in Proxmox in ein Template umwandeln.</p>
-  <p class="muted"><strong>Standardprogramme</strong> (Browser, PDF …) per GPO „Standardzuordnungs-Konfigurationsdatei“ – siehe <code>docs/windows.md</code>.</p>
-</div>
-<div class="panel" id="agent">
-  <h2 style="margin-top:0">syschecker-Windows-Agent</h2>
-  <p>VMs aus einem Bauplan „mit Agent“ bekommen ihn automatisch. <strong>Bestehende Windows-Rechner</strong> (Windows 10/11, Server 2016–2025) in einer Administrator-PowerShell aufnehmen – Registrierungs-Token unter <a href="/provisioning">Bereitstellen → PXE &amp; USB-Installation</a> (Einmal-Token) bzw. das globale Token:</p>
-  <pre class="mono" style="white-space:pre-wrap">Invoke-WebRequest {{ server }}/windows/install-agent.ps1 -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
-powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token TOKEN</pre>
-  <p class="muted">Der Agent ist ein PowerShell-Skript, das als geplante Aufgabe „syschecker-agent“ unter SYSTEM läuft (beim Start, Wächter alle 5 Minuten) – kein Dienst, kein offener Port. Er meldet Programme, Windows-Updates, Netzwerkkarten mit Einstellungen, Dienste, Konten, Laufwerke, Defender, Firewall und Domäne und führt nur diese Jobs aus: Inventar melden, Windows-Updates installieren (alle oder nur Sicherheit), Neustart, Programme aus dem Windows-Katalog installieren.
-  Aktualisieren: das Skript ohne <code>-Token</code> erneut ausführen. Entfernen: <code>-Uninstall</code>.
-  Fremde Maschinen bekommen keinen Agent – dort zeigt die VM-Seite nur die Leseinfos des QEMU-Guest-Agents.</p>
-</div>
 {% endblock %}

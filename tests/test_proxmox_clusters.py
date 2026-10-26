@@ -40,8 +40,16 @@ def test_two_environments_and_plan_selection(app, web, two_pve):
     configure_pve(web, b, "Standort B")
     clusters = {c["name"]: c for c in proxmox.list_clusters(db)}
     assert set(clusters) == {"Standort A", "Standort B"}
-    page = web.get("/settings/proxmox").text
-    assert "Standort A" in page and "Standort B" in page
+    page = web.get("/settings/proxmox").text                         # Übersicht: eine Karte je Umgebung
+    assert "Standort A" in page and "Standort B" in page and 'href="/settings/proxmox?cluster=new"' in page
+    assert f'href="/settings/proxmox?cluster={clusters["Standort B"]["id"]}"' in page
+    assert 'name="token_secret"' not in page                          # Formular erst auf der Seite der Umgebung
+    env = web.get(f"/settings/proxmox?cluster={clusters['Standort B']['id']}").text
+    assert 'name="token_secret"' in env and "Umgebung entfernen" in env and 'value="Standort B"' in env
+    assert "Snapshot vor Updates" in web.get("/settings/proxmox/safety").text
+    r = web.post("/settings/proxmox/safety", data={"keep": "3", "max_days": "14", "on_error": "block"},
+                 follow_redirects=False)
+    assert r.headers["location"].startswith("/settings/proxmox/safety?")
     # doppelter Name wird abgelehnt
     r = web.post("/settings/proxmox", data={"name": "Standort A", "url": a.url}, follow_redirects=False)
     assert "err=" in r.headers["location"]

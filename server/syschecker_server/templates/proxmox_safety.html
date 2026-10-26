@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Sicherheitsnetz – Proxmox{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0"><span class="action-icon find title-icon">⛑</span>Sicherheitsnetz</h1>
+  <a class="btn secondary" href="/settings/proxmox">← Proxmox</a>
+</div>
+<p class="muted" style="margin-top:0">Gilt für alle Proxmox-Umgebungen.</p>
+<form method="post" action="/settings/proxmox/safety">
+<div class="panel">
+  <div class="form-sheet">
+    <div class="form-sec">Snapshot vor Updates</div>
+    <div class="form-grid">
+      <span class="lbl">Einschalten</span>
+      <div class="ctl"><label><input type="checkbox" name="snapshot" value="1" {{ 'checked' if safety.snapshot }}> Snapshot <code>sc-auto-…</code> vor jedem Update-Job auf einer Proxmox-VM</label>
+        <div class="help">Erst danach startet das Update. Updates innerhalb von 30 Minuten teilen sich einen Snapshot.</div></div>
+      <label class="lbl" for="sf_keep">Behalten je VM</label>
+      <div class="ctl"><input id="sf_keep" type="number" name="keep" min="1" max="20" value="{{ safety.keep }}" style="max-width:120px"></div>
+      <label class="lbl" for="sf_days">Höchstens Tage</label>
+      <div class="ctl"><input id="sf_days" type="number" name="max_days" min="0" max="365" value="{{ safety.max_days }}" style="max-width:120px">
+        <div class="help">0 = unbegrenzt. Alte Snapshots kosten Platz und etwas Leistung.</div></div>
+      <label class="lbl" for="sf_err">Wenn er fehlschlägt</label>
+      <div class="ctl"><select id="sf_err" name="on_error">{% for k, v in ON_ERROR.items() %}<option value="{{ k }}" {{ 'selected' if safety.on_error == k }}>{{ v }}</option>{% endfor %}</select></div>
+    </div>
+    <p class="form-sec-note" style="margin-top:10px">Aufgeräumt werden nur Snapshots, deren Name mit <code>sc-auto-</code> beginnt. Der Storage muss Snapshots können (LVM-thin, ZFS, Ceph, qcow2).</p>
+
+    <div class="form-sec">Neu aufsetzen</div>
+    <div class="form-grid">
+      <span class="lbl">Backup vorher</span>
+      <div class="ctl"><label><input type="checkbox" name="backup_rebuild" value="1" {{ 'checked' if safety.backup_rebuild }}> VM vor dem Neu-Aufsetzen einmal per vzdump sichern</label>
+        <div class="help">Ein Snapshot würde mit der VM gelöscht. Storage: je Umgebung unter „Weitere Einstellungen“. Schlägt das Backup fehl, bleibt die alte VM unangetastet.</div></div>
+    </div>
+  </div>
+</div>
+<div class="form-row"><button type="submit">Speichern</button></div>
+</form>
+{% endblock %}

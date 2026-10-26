@@ -19,7 +19,7 @@ Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, VM
 
 ### 2. In syschecker hinterlegen
 
-Menü **Verwaltung → Proxmox-Umgebungen** (nur Admins). Mehrere **Umgebungen** sind möglich (z. B. „Standort A“, „Standort B“ oder getrennte Cluster) – jede mit eigenem Token, Fingerprint und Standard-Node/-Bridge/-Storage. Im Bauplan wird die Umgebung ausgewählt; Nodes, Templates, Bridges und Storages laden dann aus genau dieser Umgebung. Pro Umgebung: URL (`https://pve.lan:8006`, im Cluster zusätzlich die Adressen der anderen Nodes – siehe unten), Token-ID (`root@pam!syschecker`), Secret und der Zweck (Produktion, Test, Entwicklung). Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
+Menü **Verwaltung → Proxmox-Umgebungen** (nur Admins). Die Seite zeigt eine Karte je Umgebung, dazu „Umgebung hinzufügen“ und die Karten *Sicherheitsnetz* und *Einrichtung in Proxmox* (Firstboot-Snippet, Cloud-Image-Template). Ein Klick auf eine Umgebung öffnet ihr Formular: oben Verbindung und Voreinstellungen für neue VMs, aufklappbar *Cluster mit mehreren Nodes*, *Zertifikat* und *Weitere Einstellungen* (Backup-Storage, Snippet). Mehrere **Umgebungen** sind möglich (z. B. „Standort A“, „Standort B“ oder getrennte Cluster) – jede mit eigenem Token, Fingerprint und Standard-Node/-Bridge/-Storage. Im Bauplan wird die Umgebung ausgewählt; Nodes, Templates, Bridges und Storages laden dann aus genau dieser Umgebung. Pro Umgebung: URL (`https://pve.lan:8006`, im Cluster zusätzlich die Adressen der anderen Nodes – siehe unten), Token-ID (`root@pam!syschecker`), Secret und der Zweck (Produktion, Test, Entwicklung). Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
 
 Das Secret wird nie wieder angezeigt; leer lassen = unverändert.
 
@@ -29,11 +29,11 @@ Eine Umgebung ist ein ganzer Proxmox-Cluster: VM-Liste, Templates, freie VM-IDs,
 Aktionen laufen auf dem Node, auf dem die VM gerade steht. Damit das auch klappt, wenn ein Node aus ist:
 
 1. **Mehrere Node-Adressen hinterlegen.** Im Feld *Proxmox-URL* den ersten Node, unter *Weitere Node-Adressen im
-   Cluster* die übrigen (eine je Zeile, z. B. `https://pve2.lan:8006`). Ist ein Node nicht erreichbar, nimmt syschecker
+   Cluster* (Abschnitt *Cluster mit mehreren Nodes*) die übrigen (eine je Zeile, z. B. `https://pve2.lan:8006`). Ist ein Node nicht erreichbar, nimmt syschecker
    den nächsten und bleibt bei dem, bis er ausfällt. Der Verbindungstest zeigt jede Adresse einzeln.
 2. **Zertifikate: am besten die Cluster-CA.** Jeder Node hat ein eigenes Zertifikat, signiert von der Cluster-CA.
    *Zertifikatsprüfung: gegen CA prüfen* und den Inhalt von `/etc/pve/pve-root-ca.pem` (auf einem beliebigen Node,
-   `cat /etc/pve/pve-root-ca.pem`) ins Feld *CA-Zertifikat* – dann gelten alle Nodes, auch später hinzugekommene. Die
+   `cat /etc/pve/pve-root-ca.pem`) ins Feld *CA-Zertifikat* (Abschnitt *Zertifikat*) – dann gelten alle Nodes, auch später hinzugekommene. Die
    Adressen müssen dabei zum Zertifikat passen (Node-Name, FQDN oder IP des Nodes – so stellt Proxmox sie aus).
    Alternativ beim Fingerprint-Pinning: „Fingerprint übernehmen“ holt die Fingerprints **aller** Adressen; im Feld
    steht dann einer je Node. Kommt ein Node dazu, den Knopf erneut drücken.
@@ -91,7 +91,7 @@ Zusätzlich nötige Rechte für das Token: `VM.Audit` (Status), `VM.Snapshot` f�
 
 ### 7. Sicherheitsnetz: Snapshot vor Updates, Backup vor dem Neu-Aufsetzen
 
-Einstellung unter *Verwaltung → Proxmox-Umgebungen*, Abschnitt „Sicherheitsnetz“ (gilt für alle Umgebungen, Standard: beides an).
+Einstellung unter *Verwaltung → Proxmox-Umgebungen → Sicherheitsnetz* (gilt für alle Umgebungen, Standard: beides an).
 
 **Snapshot vor Updates.** Ist ein Host eine Proxmox-VM (Zuordnung über die MAC) und steht für ihn ein Update-Job an – Updates, Komplett-Upgrade, Pakete installieren/entfernen, Aufräumen; egal ob von Hand, per Zeitplan oder API –, dann:
 
