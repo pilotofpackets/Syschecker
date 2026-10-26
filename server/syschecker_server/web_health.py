@@ -10,11 +10,12 @@ from fastapi.responses import HTMLResponse
 
 from . import adminops, health
 from .db import Database
-from .deps import get_db, require_web_user, web_role
+from .deps import api_role, get_db, require_web_user, web_role
 from .permissions import require_host
 from .web import redirect, render
 
 router = APIRouter(include_in_schema=False)
+api = APIRouter(prefix="/api/v1", tags=["health"])
 
 
 @router.get("/health", response_class=HTMLResponse)
@@ -100,3 +101,15 @@ async def health_settings_save(request: Request, user: str = Depends(web_role("a
     await run_in_threadpool(health.reevaluate_all, db)       # nicht die Event-Loop blockieren
     db.audit(user, "health.config", json.dumps(cfg)[:500])
     return redirect("/settings/health", msg="Grenzwerte gespeichert – alle Hosts neu bewertet")
+
+
+@api.get("/health")
+def api_fleet_health(kind: str = "", user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Betriebszustand aller Hosts wie die Seite Zustand → Betriebszustand: Meldungen (ohne ignorierte), Zähler je
+    Art (kinds: disk, unit, cert, resource, patch, eol) und VMs ohne aktuelles Backup."""
+    from . import vmbackup
+    rows = health.fleet_issues(db)
+    counts = {k: sum(1 for r in rows if r["kind"] == k) for k in health.KINDS}
+    if kind in health.KINDS:
+        rows = [r for r in rows if r["kind"] == kind]
+    return {"kinds": health.KINDS, "counts": counts, "issues": rows, "vm_backup": vmbackup.evaluate(db)}

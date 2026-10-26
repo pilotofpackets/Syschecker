@@ -83,4 +83,7 @@ Alle Endpunkte mit Rolle stehen in [api.md](api.md) (Abschnitt *App*). Die wicht
 | GET | `/api/v1/account/pairing` | Inhalt des QR-Codes |
 | GET/PUT/POST | `/api/v1/settings/app-push[/test]` | Apple Push einrichten und testen (Admin) |
 
-Alles andere (Maschinen, Jobs, Proxmox, Verwaltung …) nutzt die App über die normale API mit dem Geräte-Token.
+| GET/POST | `/api/v1/account/2fa[/…]` | eigenen zweiten Faktor einrichten (Authenticator-App mit `otpauth://`-Link, E-Mail-Code), neue Wiederherstellungscodes, abschalten |
+| GET | `/api/v1/health` | alle Gesundheitsmeldungen der Flotte (wie **Maschinen → Gesundheit**) |
+
+Alles andere (Maschinen, Jobs, Proxmox, Verwaltung …) nutzt die App über die normale API mit dem Geräte-Token. Was bewusst nur im Web bzw. auf der Kommandozeile bleibt: SSO-Anmeldung (OIDC), die erste Einrichtung einer Pflicht-2FA, Backup-Wiederherstellung (`syschecker-server restore`) und die Prometheus-Metriken (`/metrics`, für Monitoring-Systeme).

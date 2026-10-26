@@ -255,6 +255,125 @@ def account_update(body: dict = Body(...), ident: dict = Depends(api_user), db: 
     return {"ok": True, "password_changed": changed}
 
 
+# --------------------------------------------------------------------------
+# Zwei-Faktor-Anmeldung des eigenen Kontos (wie Mein Konto im Web)
+# --------------------------------------------------------------------------
+
+def _mfa_status(db: Database, row: dict) -> dict:
+    from . import mfa
+    return {"method": row["mfa_method"] or "", "required": mfa.required_for(db, row["role"]),
+            "recovery_codes_left": mfa.recovery_codes_left(db, row["username"]),
+            "totp_pending": bool(row.get("totp_pending")),
+            "email_available": bool(notify.load_config(db)["email"]["enabled"]) and bool(row["email"]),
+            "source": row.get("source") or "local"}
+
+
+def _mfa_user(db: Database, ident: dict) -> dict:
+    row = _own_account(db, ident)
+    if (row.get("source") or "local") == "oidc":
+        raise HTTPException(status_code=400, detail="SSO-Konten: der zweite Faktor liegt beim Identity Provider")
+    return row
+
+
+@router.get("/account/2fa")
+def account_mfa(ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Stand der eigenen Zwei-Faktor-Anmeldung: method ("", totp, email), Pflicht für die Rolle, Wiederherstellungscodes."""
+    return _mfa_status(db, _own_account(db, ident))
+
+
+@router.post("/account/2fa/totp/start")
+def account_mfa_totp_start(ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Authenticator-App einrichten, Schritt 1: neues Geheimnis → {"secret", "otpauth_uri"} (als QR-Code anzeigen bzw.
+    in der Authenticator-App öffnen). Danach mit einem Code bestätigen."""
+    from . import mfa
+    row = _mfa_user(db, ident)
+    if row["mfa_method"]:
+        raise HTTPException(status_code=409, detail="Zwei-Faktor-Anmeldung ist schon aktiv – zum Wechseln erst "
+                                                    "deaktivieren (bzw. von einem Admin zurücksetzen lassen)")
+    secret = mfa.new_totp_secret()
+    db.execute("UPDATE users SET totp_pending = ? WHERE username = ?", (secret, row["username"]))
+    return {"secret": secret, "otpauth_uri": mfa.otpauth_uri(secret, row["username"])}
+
+
+def _mfa_enabled(db: Database, username: str, method: str) -> dict:
+    from . import mfa
+    codes = mfa.new_recovery_codes()
+    mfa.store_recovery_codes(db, username, codes)
+    db.audit(username, "mfa.enable", f"{method} (API)")
+    return {"method": method, "recovery_codes": codes}
+
+
+@router.post("/account/2fa/totp/confirm")
+def account_mfa_totp_confirm(body: dict = Body(...), ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Schritt 2: {"code"} aus der Authenticator-App → aktiv; liefert die Wiederherstellungscodes (nur jetzt)."""
+    from . import mfa
+    row = _mfa_user(db, ident)
+    counter = mfa.verify_totp(row["totp_pending"] or "", _str(body, "code")) if row["totp_pending"] else None
+    if counter is None:
+        raise HTTPException(status_code=400, detail="Code passt nicht – Uhrzeit von Server und Handy prüfen")
+    db.execute("UPDATE users SET mfa_method = 'totp', totp_secret = totp_pending, totp_pending = NULL, "
+               "totp_last_counter = ?, mfa_attempts = 0 WHERE username = ?", (counter, row["username"]))
+    return _mfa_enabled(db, row["username"], "totp")
+
+
+@router.post("/account/2fa/email/start")
+def account_mfa_email_start(request: Request, ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Code per E-Mail einrichten, Schritt 1: Code an die hinterlegte Adresse schicken."""
+    from .web import _send_mfa_mail
+    row = _mfa_user(db, ident)
+    if row["mfa_method"]:
+        raise HTTPException(status_code=409, detail="Zwei-Faktor-Anmeldung ist schon aktiv")
+    problem = _send_mfa_mail(request, row)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    return {"ok": True}
+
+
+@router.post("/account/2fa/email/confirm")
+def account_mfa_email_confirm(body: dict = Body(...), ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Schritt 2: {"code"} aus der E-Mail → aktiv; liefert die Wiederherstellungscodes (nur jetzt)."""
+    from . import mfa
+    row = _mfa_user(db, ident)
+    if not mfa.verify_email_code(db, row["username"], _str(body, "code")):
+        raise HTTPException(status_code=400, detail="Code ungültig oder abgelaufen")
+    db.execute("UPDATE users SET mfa_method = 'email', totp_secret = NULL, mfa_attempts = 0 WHERE username = ?",
+               (row["username"],))
+    return _mfa_enabled(db, row["username"], "email")
+
+
+@router.post("/account/2fa/recovery-codes")
+def account_mfa_recovery(body: dict = Body(...), ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Neue Wiederherstellungscodes ({"password"}); die alten verlieren ihre Gültigkeit."""
+    from . import mfa
+    from .web import _confirm_password
+    row = _mfa_user(db, ident)
+    if not row["mfa_method"]:
+        raise HTTPException(status_code=400, detail="Zwei-Faktor-Anmeldung ist nicht aktiv")
+    if not _confirm_password(db, row, _str(body, "password")):
+        raise HTTPException(status_code=403, detail="Passwort falsch")
+    codes = mfa.new_recovery_codes()
+    mfa.store_recovery_codes(db, row["username"], codes)
+    db.audit(row["username"], "mfa.recovery_regenerated", "API")
+    return {"recovery_codes": codes}
+
+
+@router.post("/account/2fa/disable")
+def account_mfa_disable(body: dict = Body(...), ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Zwei-Faktor-Anmeldung ausschalten ({"password"}) – nicht, wenn sie für die Rolle Pflicht ist."""
+    from . import mfa
+    from .web import _confirm_password
+    row = _mfa_user(db, ident)
+    if not _confirm_password(db, row, _str(body, "password")):
+        raise HTTPException(status_code=403, detail="Passwort falsch")
+    if mfa.required_for(db, row["role"]):
+        raise HTTPException(status_code=400, detail="Zwei-Faktor-Anmeldung ist für deine Rolle Pflicht")
+    db.execute("UPDATE users SET mfa_method = '', totp_secret = NULL, totp_pending = NULL WHERE username = ?",
+               (row["username"],))
+    mfa.store_recovery_codes(db, row["username"], [])
+    db.audit(row["username"], "mfa.disable", "API")
+    return {"ok": True}
+
+
 @router.get("/account/tokens")
 def account_tokens(ident: dict = Depends(api_user), db: Database = Depends(get_db)):
     return db.list_api_tokens(_own_account(db, ident)["username"])

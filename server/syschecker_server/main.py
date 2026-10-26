@@ -227,6 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_admin.router)
     app.include_router(web_vulns.router)
     app.include_router(web_health.router)
+    app.include_router(web_health.api)
     app.include_router(web_groups.router)
     app.include_router(web_rollouts.router)
     app.include_router(web_changes.router)

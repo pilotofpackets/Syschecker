@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from . import signing, windows
 from .db import Database
-from .deps import get_db, get_settings, require_web_user, web_role
+from .deps import api_role, get_db, get_settings, require_web_user, web_role
 from .provisioning import base_url, ca_pem
 from .web import redirect, render
 
@@ -46,6 +46,10 @@ def _edition(edition: str) -> str:
 @router.get("/windows/prepare-template.ps1")
 def prepare_download(request: Request, edition: str = "server", user: str = Depends(require_web_user),
                      db: Database = Depends(get_db)):
+    return _prepare(request, edition, db)
+
+
+def _prepare(request: Request, edition: str, db: Database) -> Response:
     cfg = windows.config(db)
     text = windows.prepare_template_ps1(_edition(edition), base_url(request), ca_pem(request), cfg["timezone"],
                                         cfg["client_admin"])
@@ -56,6 +60,25 @@ def prepare_download(request: Request, edition: str = "server", user: str = Depe
 
 @router.get("/windows/unattend.xml")
 def unattend_download(edition: str = "server", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    return _unattend(edition, db)
+
+
+@api.get("/windows/prepare-template.ps1", response_class=PlainTextResponse)
+def api_prepare_download(request: Request, edition: str = "server", user: str = Depends(api_role("viewer")),
+                         db: Database = Depends(get_db)):
+    """Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter
+    Verwaltung → Windows."""
+    return _prepare(request, edition, db)
+
+
+@api.get("/windows/unattend.xml", response_class=PlainTextResponse)
+def api_unattend_download(edition: str = "server", user: str = Depends(api_role("viewer")),
+                          db: Database = Depends(get_db)):
+    """Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter Verwaltung → Windows."""
+    return _unattend(edition, db)
+
+
+def _unattend(edition: str, db: Database) -> Response:
     cfg = windows.config(db)
     return Response(windows.unattend_xml(_edition(edition), cfg["timezone"], cfg["client_admin"]),
                     media_type="application/xml", headers={

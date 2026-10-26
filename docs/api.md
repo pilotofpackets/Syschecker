@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-**353 Endpunkte.**
+**363 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -61,7 +61,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/diagnose-topics` | viewer | Themen für POST /hosts/{id}/diagnose (Kennung -> Bezeichnung); "unit" braucht zusätzlich einen Dienstnamen (systemd-Unit bzw. Windows-Dienstname). Nur Linux: ssh, cloud-init; nur Windows: defender, rdp. |
-| GET | `/api/v1/hosts` | viewer | List Hosts |
+| GET | `/api/v1/hosts` | viewer | Alle Hosts mit Zustand; drift_count = Abweichungen vom Profil (wie die Zeilenfarbe in der Weboberfläche). |
 | DELETE | `/api/v1/hosts/{host_id}` | admin | Delete Host |
 | GET | `/api/v1/hosts/{host_id}` | viewer | Get Host |
 | PATCH | `/api/v1/hosts/{host_id}` | operator | Patch Host |
@@ -339,6 +339,13 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 |---|---|---|---|
 | GET | `/api/v1/account` | angemeldet | Account Get |
 | PATCH | `/api/v1/account` | angemeldet | E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") geht ohne Passwort. |
+| GET | `/api/v1/account/2fa` | angemeldet | Stand der eigenen Zwei-Faktor-Anmeldung: method ("", totp, email), Pflicht für die Rolle, Wiederherstellungscodes. |
+| POST | `/api/v1/account/2fa/disable` | angemeldet | Zwei-Faktor-Anmeldung ausschalten ({"password"}) – nicht, wenn sie für die Rolle Pflicht ist. |
+| POST | `/api/v1/account/2fa/email/confirm` | angemeldet | Schritt 2: {"code"} aus der E-Mail → aktiv; liefert die Wiederherstellungscodes (nur jetzt). |
+| POST | `/api/v1/account/2fa/email/start` | angemeldet | Code per E-Mail einrichten, Schritt 1: Code an die hinterlegte Adresse schicken. |
+| POST | `/api/v1/account/2fa/recovery-codes` | angemeldet | Neue Wiederherstellungscodes ({"password"}); die alten verlieren ihre Gültigkeit. |
+| POST | `/api/v1/account/2fa/totp/confirm` | angemeldet | Schritt 2: {"code"} aus der Authenticator-App → aktiv; liefert die Wiederherstellungscodes (nur jetzt). |
+| POST | `/api/v1/account/2fa/totp/start` | angemeldet | Authenticator-App einrichten, Schritt 1: neues Geheimnis → {"secret", "otpauth_uri"} (als QR-Code anzeigen bzw. in der Authenticator-App öffnen). Danach mit einem Code bestätigen. |
 | GET | `/api/v1/account/tokens` | angemeldet | Account Tokens |
 | POST | `/api/v1/account/tokens` | angemeldet | Neues persönliches Token – der Wert steht nur in dieser Antwort. Höchstens die eigene (bzw. die Rolle des aufrufenden Tokens) und nie länger gültig als das aufrufende Token. |
 | DELETE | `/api/v1/account/tokens/{token_id}` | angemeldet | Account Token Revoke |
@@ -445,10 +452,13 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 | PATCH | `/api/v1/discovery/devices/{device_id}` | operator | Gerät ignorieren, als fremd markieren (wird nie angefasst, kein SSH-Push) oder zurück auf „neu“. |
 | POST | `/api/v1/discovery/run` | operator | Alle eingeschalteten Quellen jetzt abgleichen (sonst im eingestellten Abstand). |
 | GET | `/api/v1/discovery/sources` | viewer | Letzter Abgleich je Quelle (ok, Anzahl, Fehler). |
+| GET | `/api/v1/health` | viewer | Betriebszustand aller Hosts wie die Seite Zustand → Betriebszustand: Meldungen (ohne ignorierte), Zähler je Art (kinds: disk, unit, cert, resource, patch, eol) und VMs ohne aktuelles Backup. |
 | GET | `/api/v1/inventory` | viewer | Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon, Excel). |
 | POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"} – zugeordnet über Name oder Seriennummer. |
 | GET | `/api/v1/seclog` | viewer | Sicherheitsprotokoll-Einträge der Hosts (neueste zuerst). Filter: host_id, kind, days (1, 7, 30). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
+| GET | `/api/v1/windows/prepare-template.ps1` | viewer | Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter Verwaltung → Windows. |
+| GET | `/api/v1/windows/unattend.xml` | viewer | Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter Verwaltung → Windows. |
 | GET | `/ca.crt` | öffentlich | Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist). |
 | GET | `/install.sh` | Registrierungs-Token (Parameter) | Install Sh |
 | POST | `/provision/{token}/base-done` | Provisionierungs-/Bauplan-Token im Pfad | Ergebnis der Grundinstallation einer Maschine ohne Agent; verbraucht das Einmal-Token. |

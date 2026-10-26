@@ -675,10 +675,14 @@ def list_host_groups(db: Database = Depends(get_db)):
 
 @router.get("/hosts", tags=["admin"], dependencies=admin)
 def list_hosts(db: Database = Depends(get_db), settings=Depends(get_settings)):
+    """Alle Hosts mit Zustand; drift_count = Abweichungen vom Profil (wie die Zeilenfarbe in der Weboberfläche)."""
     hosts = db.list_hosts()
+    now_ts = int(time.time())
     for h in hosts:
         h["status"] = host_status(h, settings.offline_after)
         h["offline_reasons"] = offline_reasons(h, settings.offline_after) if h["status"] == "offline" else []
+        h["drift_count"] = sum(1 for i in drift.host_issues(db, h, settings.offline_after, now_ts)
+                               if i["kind"] in drift.DRIFT_KINDS)
     return hosts
 
 
@@ -916,7 +920,8 @@ def redact(obj):
 @router.get("/jobs", tags=["admin"], dependencies=admin)
 def list_jobs(host_id: str | None = None, limit: int = 200, db: Database = Depends(get_db),
               user: dict = Depends(api_user)):
-    jobs = db.list_jobs(host_id, min(limit, 1000))
+    from .scheduling import annotate_jobs
+    jobs = annotate_jobs(db, db.list_jobs(host_id, min(limit, 1000)))   # held_until, snapshot_note wie im Web
     return jobs if user["role"] == "admin" else redact(jobs)
 
 
@@ -925,6 +930,8 @@ def get_job(job_id: int, db: Database = Depends(get_db), user: dict = Depends(ap
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    from .scheduling import annotate_jobs
+    job = annotate_jobs(db, [job])[0]
     return job if user["role"] == "admin" else redact(job)
 
 
