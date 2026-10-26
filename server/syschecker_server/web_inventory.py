@@ -410,7 +410,7 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
     pending = db.query("SELECT name, COUNT(DISTINCT host_id) AS n, MAX(security) AS sec FROM updates "
                        "GROUP BY name ORDER BY sec DESC, n DESC, name LIMIT 10")
     dists.append(("Häufigste ausstehende Updates", {
-        "items": [{"label": p["name"] + (" (Sicherheit)" if p["sec"] else ""), "value": p["n"],
+        "items": [{"label": f"{p['name']} (Sicherheit)" if p["sec"] else p["name"], "value": p["n"],
                    "link": f"/packages/{q(p['name'])}"} for p in pending],
         "max": max([p["n"] for p in pending] or [1]), "distinct": len(pending), "unit": "Hosts"}))
     sw = db.query("SELECT category, COUNT(DISTINCT host_id) AS n FROM host_software GROUP BY category ORDER BY n DESC")

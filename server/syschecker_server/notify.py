@@ -20,7 +20,7 @@ from email.message import EmailMessage
 from urllib.parse import quote
 from typing import Any
 
-from . import tlsctx
+from . import i18n, tlsctx
 from .db import Database, now
 
 log = logging.getLogger("syschecker.notify")
@@ -400,18 +400,31 @@ class Notifier:
                 "SELECT email FROM users WHERE role = 'admin' AND disabled = 0 AND email != ''")]
         return list(dict.fromkeys(rcpts))
 
+    def _by_language(self, emails: list[str]) -> dict[str, list[str]]:
+        """Empfänger nach Sprache: Adressen von Benutzerkonten in deren Sprache, alle anderen (Verteiler, weitere
+        Adressen) in der Standardsprache des Servers."""
+        default = i18n.default_language(self.db)
+        known = {r["email"].lower(): r["language"] for r in self.db.query(
+            "SELECT email, language FROM users WHERE email != '' AND disabled = 0")}
+        groups: dict[str, list[str]] = {}
+        for e in emails:
+            lang = known.get(e.lower()) or default
+            groups.setdefault(lang if lang in i18n.LANGS else default, []).append(e)
+        return groups
+
     @staticmethod
-    def format(items: list[dict], public_url: str = "") -> tuple[str, str]:
+    def format(items: list[dict], public_url: str = "", lang: str = i18n.DEFAULT) -> tuple[str, str]:
+        t = lambda text: i18n.t(text, lang)                     # Meldungen sind deutsch gespeichert
         if len(items) == 1:
-            subject = items[0]["title"]
+            subject = t(items[0]["title"])
         else:
             worst = min(items, key=lambda i: ["critical", "warning", "info", "ok"].index(i["severity"]))
-            subject = f"{len(items)} Ereignisse – u. a. {worst['title']}"
+            subject = t(f"{len(items)} Ereignisse – u. a. {worst['title']}")
         lines = []
         for i in items:
-            lines.append(f"{ICON.get(i['severity'], '•')} {i['title']}")
+            lines.append(f"{ICON.get(i['severity'], '•')} {t(i['title'])}")
             if i.get("body"):
-                lines.append(f"    {i['body']}")
+                lines.append(f"    {t(i['body'])}")
             if public_url and i.get("host_id"):
                 lines.append(f"    {public_url}/hosts/{i['host_id']}")
         return f"[syschecker] {subject}", "\n".join(lines)
@@ -467,15 +480,18 @@ class Notifier:
             for tlist in targets.values():
                 for key, kind, dest in tlist:
                     keys[key] = (kind, dest)
+            default = i18n.default_language(self.db)              # Kanäle: Standardsprache des Servers
             for key, (kind, dest) in keys.items():
                 todo = [i for i in items if key not in done[i["id"]] and any(t[0] == key for t in targets[i["id"]])]
                 if not todo:
                     continue
-                subject, body = self.format(todo, cfg.get("public_url") or "")
+                subject, body = self.format(todo, cfg.get("public_url") or "", default)
                 try:
-                    if kind == "email":
-                        self.email_transport(cfg["email"], dest if dest is not None else self._recipients(cfg),
-                                             subject, body)
+                    if kind == "email":                         # E-Mails: je Empfänger in seiner Sprache
+                        rcpts = dest if dest is not None else self._recipients(cfg)
+                        for lang, group in (self._by_language(rcpts) or {default: rcpts}).items():
+                            self.email_transport(cfg["email"], group,
+                                                 *self.format(todo, cfg.get("public_url") or "", lang))
                     elif kind == "slack":
                         self.slack_transport(dest, f"*{subject}*\n{body}")
                     else:                                    # Team-Webhook bringt seine Ziel-Angaben mit
@@ -508,9 +524,13 @@ class Notifier:
 
     def send_test(self, channel: str) -> None:
         cfg = load_config(self.db)
-        subject, body = "[syschecker] Testnachricht", "Wenn du das liest, funktionieren die Benachrichtigungen. 🎉"
+        test = lambda lang: (i18n.t("[syschecker] Testnachricht", lang),
+                             i18n.t("Wenn du das liest, funktionieren die Benachrichtigungen. 🎉", lang))
+        subject, body = test(i18n.default_language(self.db))
         if channel == "email":
-            self.email_transport(cfg["email"], self._recipients(cfg), subject, body)
+            rcpts = self._recipients(cfg)
+            for lang, group in (self._by_language(rcpts) or {i18n.default_language(self.db): rcpts}).items():
+                self.email_transport(cfg["email"], group, *test(lang))
         elif channel == "slack":
             self.slack_transport(cfg["slack"]["webhook_url"], f"*{subject}*\n{body}")
         elif channel in EXTRA_CHANNELS:

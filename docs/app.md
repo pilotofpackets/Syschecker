@@ -67,20 +67,40 @@ Hinweis zum Betrieb: Jede Verbindung fragt alle 2 Sekunden die Datenbank nach ne
 
 ## Sprache
 
-Die App zeigt alles in ihrer Sprache (Deutsch oder Englisch – die Einstellung für die App bzw. das Gerät). Dazu
-schickt sie bei jeder Anfrage `Accept-Language: de` oder `en`; die Erweiterungen für Mitteilungen und Local Push
-nehmen dieselbe Sprache. Der Server übersetzt dann die Texte seiner JSON-Antworten: Fehlermeldungen, Bezeichnungen
-(Ereignisarten, Gesundheits-Arten …), Begründungen („wartet auf Wartungsfenster“) und die Meldungen im Feed und im
-Live-Stream – auch solche, die schon vorher auf Deutsch gespeichert wurden.
+syschecker spricht Deutsch und Englisch. Welche Sprache gilt, entscheidet der Server je Anfrage:
 
-- **Was bleibt:** Kennungen wie Namen, Hostnamen, Status- und Art-Werte (`status: "geplant"`), weil App und Skripte
-  damit vergleichen. Für deutsche Zustände steht die Übersetzung daneben (`status_label: "planned"`). Daten, die
-  Benutzer selbst eingeben (Beschreibungen, Notizen), werden nicht übersetzt.
-- **Wie:** `server/syschecker_server/locale/en.json` enthält ~1 100 feste Texte und ~440 Vorlagen mit Platzhaltern
-  (aus den f-Strings des Servers). `python tools/i18n_check.py` listet deutsche Texte im Code ohne Übersetzung; ein
-  Test schlägt fehl, sobald einer fehlt.
-- **Weiterhin deutsch:** die Weboberfläche, Downloads (CSV, PDF, Skripte), E-Mail/Slack/Teams-Benachrichtigungen
-  und die Agent-Schnittstelle.
+1. `?lang=de|en` in der Adresse
+2. App und Skripte mit Token: der Header `Accept-Language` (die App schickt die Sprache des iPhones)
+3. die Sprache des Kontos (*Mein Konto → Sprache*, im Web auch oben rechts unter *Anzeige*; per API
+   `PATCH /api/v1/account` mit `{"language": "en"}`, leer = Standard des Servers)
+4. nicht angemeldet: das Cookie der Anmeldeseite, sonst die Sprache des Browsers
+5. die Standardsprache des Servers (*Verwaltung → Benutzer & Rollen → Sprache* bzw. `SYSCHECKER_LANGUAGE`)
+
+Die App zeigt ihre eigene Oberfläche in der Sprache des Geräts. Die Einstellung *Mein Konto → Sprache* in der App
+legt fest, in welcher Sprache der Server dir E-Mails schickt und Web und Downloads zeigt.
+
+**Was übersetzt wird**
+
+- JSON-Antworten der API: Fehlermeldungen, Bezeichnungen, Begründungen, Meldungen im Feed und im Live-Stream – auch
+  solche, die vorher auf Deutsch gespeichert wurden. Kennungen bleiben (Namen, Status- und Art-Werte wie
+  `status: "geplant"`), weil App und Skripte damit vergleichen; für deutsche Zustände steht die Übersetzung daneben
+  (`status_label: "planned"`).
+- Die Weboberfläche: Die Vorlagen werden beim ersten Aufruf einmal in eine englische Fassung übersetzt
+  (`webi18n.py`); Texte aus dem Server (Meldungen, Tabellenwerte, Ausgaben der Agents) übersetzt die Ausgabe.
+- Downloads: CSV (Spaltenköpfe und feste Werte), PDF-Berichte, Skripte und Konfigurationsdateien (Kommentare und
+  Ausgabetexte – Code und Variablen bleiben unverändert). Signierte Agent-Dateien werden nie verändert.
+- Benachrichtigungen: E-Mails an Benutzerkonten in deren Sprache (je Sprache eine E-Mail), alles andere – Kanäle,
+  Verteiler-Adressen, Log-Weiterleitung, Dateien für Maschinen – in der Standardsprache.
+- Die API-Beschreibung (`/openapi.json`, `/api/docs`). [api.md](api.md) bleibt deutsch.
+
+**Was deutsch bleibt:** Eingaben der Benutzer (Beschreibungen, Notizen, eigene Kategorienamen), die Anleitungen in
+`docs/` und die Kommentare im Quelltext.
+
+**Pflege:** `server/syschecker_server/locale/en.json` enthält die Übersetzungen – feste Texte (`strings`), Vorlagen
+mit Platzhaltern aus f-Strings (`patterns`) und die Texte der Weboberfläche (`html`, Tags als `[[n]]`, Ausdrücke
+als `{n}`). `locale/identical.json` listet Texte, die im Englischen gleich bleiben. `python tools/i18n_check.py`
+findet deutsche Texte ohne Übersetzung in Server-Code, Vorlagen, Skripten, den Agents und der API-Beschreibung;
+`--json` gibt ein Gerüst zum Ausfüllen aus. Ein Test schlägt fehl, sobald etwas fehlt.
 
 ## API
 

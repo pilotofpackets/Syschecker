@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<html lang="{{ lang }}"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -85,6 +85,11 @@
           <form method="post" action="/account/theme" class="menu-field" title="Design">Design
             <select name="theme" aria-label="Design" onchange="if(this.value){document.documentElement.dataset.theme=this.value}else{delete document.documentElement.dataset.theme}this.form.submit()">
               <option value="" {{ 'selected' if not theme }}>wie das System</option><option value="light" {{ 'selected' if theme == 'light' }}>hell</option><option value="dark" {{ 'selected' if theme == 'dark' }}>dunkel</option>
+            </select><noscript><button class="small secondary" type="submit">ok</button></noscript></form>
+          <form method="post" action="/account/language" class="menu-field" title="Sprache">Sprache
+            <select name="language" aria-label="Sprache" onchange="this.form.submit()">
+              <option value="" {{ 'selected' if not user.language }}>Standard ({{ LANG_NAMES[default_language] }})</option>
+              {% for code, name in LANG_NAMES.items() %}<option value="{{ code }}" {{ 'selected' if user.language == code }}>{{ name }}</option>{% endfor %}
             </select><noscript><button class="small secondary" type="submit">ok</button></noscript></form></div>
         <div class="menu-group"><form method="post" action="/logout"><button class="menu-logout" type="submit">Abmelden</button></form></div>
       </div>

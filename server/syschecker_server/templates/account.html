@@ -7,6 +7,14 @@
   {% set src = user.source or 'local' %}
   <dl class="facts"><dt>Benutzer</dt><dd>{{ user.username }}</dd><dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd>
     <dt>Anmeldung</dt><dd>{{ 'lokales Konto' if src == 'local' else 'Firmenkonto (LDAP) – Rolle und Hostgruppen aus dem Verzeichnis' if src == 'ldap' else 'SSO – Passwort und zweiter Faktor beim Identity Provider' }}</dd></dl>
+  <form method="post" action="/account/language" class="form-row" style="margin-top:16px">
+    <label>Sprache (Oberfläche, E-Mails, Downloads)
+      <select name="language">
+        <option value="" {{ 'selected' if not user.language }}>Standard des Servers ({{ LANG_NAMES[default_language] }})</option>
+        {% for code, name in LANG_NAMES.items() %}<option value="{{ code }}" {{ 'selected' if user.language == code }}>{{ name }}</option>{% endfor %}
+      </select></label>
+    <button type="submit" class="secondary">Übernehmen</button>
+  </form>
   {% if src != 'oidc' %}
   <form method="post" action="/account" style="margin-top:16px">
     <p><label class="field">E-Mail (für Benachrichtigungen und 2FA-Codes)<input name="email" type="email" value="{{ user.email }}"></label></p>

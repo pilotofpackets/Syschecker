@@ -138,6 +138,27 @@ def set_mfa_policy(db: Database, actor: str, required_role: str) -> None:
     db.audit(actor, "mfa.policy", required_role or "keine Pflicht")
 
 
+def set_default_language(db: Database, actor: str, language: str) -> None:
+    """Standardsprache des Servers: für Konten ohne eigene Wahl, Benachrichtigungen an Kanäle, Anmeldeseite."""
+    from .i18n import LANGS
+    if language not in LANGS:
+        raise ValueError("Sprache: de oder en")
+    db.set_setting("language", language)
+    db.audit(actor, "settings.language", language)
+
+
+def set_user_language(db: Database, actor: str, username: str, language: str) -> None:
+    """Sprache eines Kontos: de, en oder leer (= Standardsprache des Servers)."""
+    from .i18n import LANGS
+    if language not in ("", *LANGS):
+        raise ValueError("Sprache: de, en oder leer (Standard des Servers)")
+    if not db.get_user(username):
+        raise LookupError("Benutzer nicht gefunden")
+    db.update_user(username, language=language)
+    if actor != username:
+        db.audit(actor, "user.language", f"{username}: {language or 'Standard'}")
+
+
 def set_global_api_token(db: Database, actor: str, enabled: bool) -> None:
     db.set_setting("global_api_token_disabled", "0" if enabled else "1")
     db.audit(actor, "api_token.global", "an" if enabled else "aus")

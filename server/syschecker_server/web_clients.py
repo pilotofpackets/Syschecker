@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
-from . import clients, enrollment, push, windows
+from . import clients, enrollment, i18n, push, windows
 from .api import host_status
 from .db import Database
 from .deps import api_role, get_db, get_settings, require_web_user, web_role
@@ -102,7 +102,7 @@ def gpo_page(request: Request, user: str = Depends(web_role("admin")), db: Datab
 def gpo_download(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     db.audit(user, "clients.gpo_script", "heruntergeladen")
     text = windows.gpo_script(base_url(request), enrollment.client_token(db), ca_pem(request))
-    return Response(("\ufeff" + text).encode("utf-8"), media_type="text/plain; charset=utf-8",
+    return Response(("\ufeff" + i18n.script(text)).encode("utf-8"), media_type="text/plain; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="syschecker-gpo.ps1"'})
 
 
@@ -172,7 +172,7 @@ def api_gpo_script(request: Request, user: str = Depends(api_role("admin")), db:
     """GPO-Startskript (PowerShell, UTF-8 mit BOM) mit Server-Adresse, Client-Token und ggf. interner CA."""
     db.audit(user, "clients.gpo_script", "API")
     text = windows.gpo_script(base_url(request), enrollment.client_token(db), ca_pem(request))
-    return Response(("\ufeff" + text).encode("utf-8"), media_type="text/plain; charset=utf-8",
+    return Response(("\ufeff" + i18n.script(text)).encode("utf-8"), media_type="text/plain; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="syschecker-gpo.ps1"'})
 
 

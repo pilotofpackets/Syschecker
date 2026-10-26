@@ -8,7 +8,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
-from . import changes, groups, hostplan
+from . import changes, groups, hostplan, i18n
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .permissions import allowed_hosts
@@ -107,6 +107,6 @@ def change_report(cid: int, user: str = Depends(require_web_user), db: Database 
     c = changes.get(db, cid)
     if not c:
         raise HTTPException(status_code=404)
-    return PlainTextResponse(changes.report(c), media_type="text/markdown; charset=utf-8",
+    return PlainTextResponse(i18n.script(changes.report(c)), media_type="text/markdown; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="aenderung-{cid}.md"'})
 

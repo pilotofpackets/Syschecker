@@ -12,7 +12,7 @@ import json
 import time
 from datetime import datetime
 
-from . import eol, groups
+from . import eol, groups, i18n
 from .db import UPDATE_JOB_TYPES, Database
 
 KINDS = {
@@ -35,11 +35,12 @@ def _safe(v):
 
 
 def to_csv(header: list[str], rows) -> bytes:
+    """CSV in der Sprache der Anfrage: Überschriften und feste Texte (ja, offen …) übersetzt, Daten unverändert."""
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
-    w.writerow(header)
+    w.writerow([i18n.t(h) for h in header])
     for r in rows:
-        w.writerow([_safe(v) for v in r])
+        w.writerow([_safe(i18n.t(v) if isinstance(v, str) else v) for v in r])
     return ("﻿" + buf.getvalue()).encode("utf-8")
 
 
@@ -292,7 +293,7 @@ def month_bounds(month: str, tz) -> tuple[float, float, str]:
     except (ValueError, TypeError):
         raise ValueError("Monat im Format JJJJ-MM angeben") from None
     end = datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=tz)
-    return start.timestamp(), end.timestamp(), f"{MONTHS[m - 1]} {y}"
+    return start.timestamp(), end.timestamp(), f"{i18n.t(MONTHS[m - 1])} {y}"
 
 
 def previous_month(at: float, tz) -> str:
@@ -361,7 +362,8 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
                if any(x["role"] == r for x in rows)}
     return {"month": month, "label": label, "group": group or "", "role": role, "rows": rows, "summary": summary,
             "by_role": by_role if len(by_role) > 1 else {}, "patch_days": patch_days,
-            "created": datetime.fromtimestamp(at, tz).strftime("%d.%m.%Y %H:%M"), "partial": end > at}
+            "created": datetime.fromtimestamp(at, tz).strftime(
+                "%Y-%m-%d %H:%M" if i18n.current() == "en" else "%d.%m.%Y %H:%M"), "partial": end > at}
 
 
 def _patch_summary(rows: list[dict]) -> dict:
@@ -384,8 +386,12 @@ def _patch_summary(rows: list[dict]) -> dict:
 
 
 def patch_title(rep: dict) -> str:
-    return (f"Patch-Bericht {rep['label']}" + (f" – Gruppe {rep['group']}" if rep["group"] else "")
-            + (f" – nur {ROLE_LABEL[rep['role']]}" if rep.get("role") else ""))
+    parts = [i18n.t(f"Patch-Bericht {rep['label']}")]                      # je Teil übersetzbar
+    if rep["group"]:
+        parts.append(i18n.t(f"Gruppe {rep['group']}"))
+    if rep.get("role"):
+        parts.append(i18n.t(f"nur {ROLE_LABEL[rep['role']]}"))
+    return " – ".join(parts)
 
 
 def patch_csv(rep: dict, tz=None) -> bytes:
@@ -409,10 +415,10 @@ def patch_pdf(rep: dict, tz=None) -> bytes:
     title = patch_title(rep)
     doc = PDF(title=title, landscape=True, footer=f"syschecker · {title} · erstellt {rep['created']}")
     doc.heading(title, 18)
-    doc.paragraph(f"Erstellt am {rep['created']}. Aktualisierungen und Jobs beziehen sich auf {rep['label']}"
-                  + (" (Monat läuft noch)" if rep["partial"] else "") + "; offene Updates, Neustarts, Lücken und "
-                  f"Support-Ende zeigen den Stand bei Erstellung. „Überfällig“ = Sicherheitsupdate seit mindestens "
-                  f"{rep['patch_days']} Tagen offen.", 8.5, (0.4, 0.4, 0.4))
+    running = i18n.t(" (Monat läuft noch)") if rep["partial"] else ""
+    doc.paragraph(f"Erstellt am {rep['created']}. Aktualisierungen und Jobs beziehen sich auf {rep['label']}{running}; "
+                  f"offene Updates, Neustarts, Lücken und Support-Ende zeigen den Stand bei Erstellung. „Überfällig“ = "
+                  f"Sicherheitsupdate seit mindestens {rep['patch_days']} Tagen offen.", 8.5, (0.4, 0.4, 0.4))
     doc.tiles([
         (f"{s['compliance']} %", "ohne überfällige Sicherheitsupdates", "ok" if s["compliance"] >= 95 else "warn"
          if s["compliance"] >= 80 else "crit"),
@@ -432,9 +438,9 @@ def patch_pdf(rep: dict, tz=None) -> bytes:
          if s["baseline_avg"] >= 70 else "crit"),
     ])
     if rep.get("by_role"):
-        doc.paragraph("Getrennt nach Rolle: " + " · ".join(
-            f"{ROLE_LABEL[k]}: {v['hosts']} Hosts, {v['compliance']} % ohne überfällige Sicherheitsupdates, "
-            f"{v['overdue']} überfällig" for k, v in rep["by_role"].items()), 9)
+        roles = " · ".join(i18n.t(f"{ROLE_LABEL[k]}: {v['hosts']} Hosts, {v['compliance']} % ohne überfällige "
+                                  f"Sicherheitsupdates, {v['overdue']} überfällig") for k, v in rep["by_role"].items())
+        doc.paragraph(f"Getrennt nach Rolle: {roles}", 9)
     header = ["Host", "Betriebssystem", "Status", "aktualisiert", "zuletzt", "offen", "Sicherh.", "seit (T.)",
               "Neustart", "Lücken", "Jobs ok/Fehler", "Support-Ende", "Grundsch."]
     sections = [(k, [r for r in rep["rows"] if r["role"] == k]) for k in ROLE_LABEL]
@@ -492,30 +498,44 @@ def send_monthly(db: Database, sched: dict, hosts: list[dict], notifier, at: flo
     if not channels or notifier is None:
         return "nicht versendet – E-Mail/Slack unter Verwaltung → Benachrichtigungen einrichten"
     group = sched.get("group_name") if sched.get("target") == "group" else ""
-    rep = patch_report(db, month, tz, hosts=hosts, group=group, at=at, role=sched.get("role") or "")
-    s = rep["summary"]
-    title = "[syschecker] " + patch_title(rep)
-    text = (f"{s['hosts']} Hosts, {s['compliance']} % ohne überfällige Sicherheitsupdates, "
-            f"{s['overdue']} überfällig, {s['applied']} Pakete auf {s['patched_hosts']} Hosts aktualisiert, "
-            f"Update-Jobs {s['jobs_ok']} ok / {s['jobs_failed']} fehlgeschlagen, {s['reboot']} warten auf Neustart.")
-    if rep["by_role"]:
-        text += " Davon " + "; ".join(f"{ROLE_LABEL[k]}: {v['hosts']} Hosts, {v['compliance']} %"
-                                      for k, v in rep["by_role"].items()) + "."
     url = (cfg.get("public_url") or "").rstrip("/")
     link = (f"{url}/reports/patch?month={month}" + (f"&group={group}" if group else "")
             + (f"&role={sched['role']}" if sched.get("role") else "")) if url else ""
+
+    def compose():
+        """Bericht, Betreff und Kurztext in der gerade gültigen Sprache (i18n.using)."""
+        rep = patch_report(db, month, tz, hosts=hosts, group=group, at=at, role=sched.get("role") or "")
+        s = rep["summary"]
+        text = i18n.t(f"{s['hosts']} Hosts, {s['compliance']} % ohne überfällige Sicherheitsupdates, "
+                      f"{s['overdue']} überfällig, {s['applied']} Pakete auf {s['patched_hosts']} Hosts aktualisiert, "
+                      f"Update-Jobs {s['jobs_ok']} ok / {s['jobs_failed']} fehlgeschlagen, "
+                      f"{s['reboot']} warten auf Neustart.")
+        if rep["by_role"]:
+            roles = "; ".join(i18n.t(f"{ROLE_LABEL[k]}: {v['hosts']} Hosts, {v['compliance']} %")
+                              for k, v in rep["by_role"].items())
+            text += " " + i18n.t(f"Davon {roles}.")
+        return rep, "[syschecker] " + patch_title(rep), text
+
     errors = []
+    label = month
     for ch in channels:
         if ch in done:
             continue
         try:
-            if ch == "email":
-                body = text + "\n\nDetails im angehängten PDF." + (f"\n{link}" if link else "")
-                notifier.email_transport(cfg["email"], notifier._recipients(cfg), title, body,
-                                         attachments=[(f"patch-bericht-{month}.pdf", patch_pdf(rep, tz),
-                                                       "application/pdf")])
+            if ch == "email":                                   # je Empfänger in seiner Sprache, PDF ebenso
+                rcpts = notifier._recipients(cfg)
+                for lang, group_rcpts in (notifier._by_language(rcpts) or {i18n.default_language(db): rcpts}).items():
+                    with i18n.using(lang):
+                        rep, title, text = compose()
+                        body = text + "\n\n" + i18n.t("Details im angehängten PDF.") + (f"\n{link}" if link else "")
+                        name = f"{'patch-report' if lang == 'en' else 'patch-bericht'}-{month}.pdf"
+                        notifier.email_transport(cfg["email"], group_rcpts, title, body,
+                                                 attachments=[(name, patch_pdf(rep, tz), "application/pdf")])
             else:
+                with i18n.using(i18n.default_language(db)):
+                    rep, title, text = compose()
                 notifier.slack_transport(cfg["slack"]["webhook_url"], f"*{title}*\n{text}" + (f"\n{link}" if link else ""))
+            label = rep["label"]
             done.add(ch)
         except Exception as e:  # noqa: BLE001 - nächster Lauf versucht es erneut
             errors.append(f"{'E-Mail' if ch == 'email' else 'Slack'}: {e}")
@@ -523,4 +543,4 @@ def send_monthly(db: Database, sched: dict, hosts: list[dict], notifier, at: flo
     db.set_setting(key, json.dumps({"month": month, "channels": sorted(done), "complete": complete}))
     if errors:
         return f"Bericht {month} teilweise fehlgeschlagen ({'; '.join(errors)[:300]}) – nächster Lauf versucht es erneut"
-    return f"Bericht {rep['label']} versendet ({', '.join('E-Mail mit PDF' if c == 'email' else 'Slack' for c in channels)})"
+    return f"Bericht {label} versendet ({', '.join('E-Mail mit PDF' if c == 'email' else 'Slack' for c in channels)})"

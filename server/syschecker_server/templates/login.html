@@ -24,5 +24,8 @@
   </div>
   {% endif %}
   {% endif %}
+  <form method="post" action="/account/language" class="lang-switch">
+    {% for code, name in LANG_NAMES.items() %}<button type="submit" name="language" value="{{ code }}" class="link{{ ' active' if lang == code }}" lang="{{ code }}">{{ name }}</button>{% endfor %}
+  </form>
 </div>
 {% endblock %}

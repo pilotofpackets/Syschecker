@@ -13,7 +13,7 @@ import json
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from . import (adminops, auth_ext, backup, baseline, enrollment, eol, forward, health, mfa, notify, offsite, vulns,
+from . import (adminops, auth_ext, backup, baseline, enrollment, eol, forward, health, i18n, mfa, notify, offsite, vulns,
                web_server, windows)
 from .db import ROLES, Database
 from .deps import api_role, api_user, get_db, get_settings
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/v1", tags=["admin"])
 ADMIN = api_role("admin")
 
 USER_FIELDS = ("username", "role", "email", "disabled", "created_at", "last_login", "mfa_method", "failed_logins",
-               "locked_until", "host_groups", "source")
+               "locked_until", "host_groups", "source", "language")
 
 
 # --------------------------------------------------------------------------
@@ -131,7 +131,8 @@ def users_get(username: str, user: str = Depends(ADMIN), db: Database = Depends(
 
 @router.patch("/users/{username}")
 def users_update(username: str, body: dict = Body(...), user: str = Depends(ADMIN), db: Database = Depends(get_db)):
-    """Rolle, E-Mail, gesperrt (disabled), neues Passwort, Hostgruppen – nicht genannte Felder bleiben."""
+    """Rolle, E-Mail, gesperrt (disabled), neues Passwort, Hostgruppen, Sprache (de, en oder leer = Standard des
+    Servers) – nicht genannte Felder bleiben."""
     row = _user_or_404(db, username)
     groups = body.get("host_groups")
     if groups is not None and (not isinstance(groups, list) or not all(isinstance(g, str) for g in groups)):
@@ -141,6 +142,8 @@ def users_update(username: str, body: dict = Body(...), user: str = Depends(ADMI
     try:
         adminops.update_user(db, user, username, role, _str(body, "email", row["email"] or ""), disabled,
                              _str(body, "password"), groups)
+        if "language" in body:
+            adminops.set_user_language(db, user, username, _str(body, "language"))
     except ValueError as e:
         raise _bad(e)
     return _user_out(db.get_user(username))
@@ -190,9 +193,12 @@ def login_blocks_unlock(body: dict = Body(...), user: str = Depends(ADMIN), db: 
 
 @router.get("/settings/users")
 def user_settings(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
-    """2FA-Pflicht ab Rolle und globales API-Token an/aus."""
+    """2FA-Pflicht ab Rolle, globales API-Token an/aus und Standardsprache des Servers (de/en – für Konten ohne
+    eigene Wahl, Benachrichtigungen an Kanäle und Dateien für Maschinen)."""
+    from .i18n import default_language
     return {"mfa_required_role": db.get_setting("mfa_required_role") or "",
-            "global_api_token_enabled": db.get_setting("global_api_token_disabled") != "1", "roles": ROLES}
+            "global_api_token_enabled": db.get_setting("global_api_token_disabled") != "1", "roles": ROLES,
+            "default_language": default_language(db)}
 
 
 @router.put("/settings/users")
@@ -200,6 +206,8 @@ def user_settings_save(body: dict = Body(...), user: str = Depends(ADMIN), db: D
     try:
         if "mfa_required_role" in body:
             adminops.set_mfa_policy(db, user, _str(body, "mfa_required_role"))
+        if "default_language" in body:
+            adminops.set_default_language(db, user, _str(body, "default_language"))
     except ValueError as e:
         raise _bad(e)
     if "global_api_token_enabled" in body:
@@ -230,22 +238,31 @@ def account_get(ident: dict = Depends(api_user), db: Database = Depends(get_db))
     row = _own_account(db, ident)
     return {"username": row["username"], "role": row["role"], "effective_role": ident["role"],
             "email": row["email"], "source": row.get("source") or "local", "mfa_method": row["mfa_method"] or "",
-            "theme": row.get("theme") or "", "mfa_required": mfa.required_for(db, row["role"]), "recovery_codes_left": mfa.recovery_codes_left(
+            "theme": row.get("theme") or "", "language": row.get("language") or "",
+            "effective_language": i18n.user_language(db, row), "mfa_required": mfa.required_for(db, row["role"]), "recovery_codes_left": mfa.recovery_codes_left(
                 db, row["username"]), "created_at": row["created_at"], "last_login": row["last_login"]}
 
 
 @router.patch("/account")
 def account_update(body: dict = Body(...), ident: dict = Depends(api_user), db: Database = Depends(get_db)):
     """E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions
-    (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") geht ohne Passwort."""
+    (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") und `language` (Sprache für
+    Weboberfläche, E-Mails und Downloads: "de", "en" oder "" = Standard des Servers) gehen ohne Passwort."""
     from .web import THEMES, _confirm_password
     row = _own_account(db, ident)
     if "theme" in body:                                   # Design: '' (System), light, dark – ohne Passwort
         if body["theme"] not in THEMES:
             raise HTTPException(status_code=400, detail="theme: \"\", \"light\" oder \"dark\"")
         db.execute("UPDATE users SET theme = ? WHERE username = ?", (body["theme"], row["username"]))
-        if not any(k in body for k in ("new_password", "email")):
-            return {"ok": True, "password_changed": False, "theme": body["theme"]}
+    if "language" in body:                                # Sprache – ohne Passwort
+        try:
+            adminops.set_user_language(db, row["username"], row["username"], _str(body, "language"))
+        except ValueError as e:
+            raise _bad(e)
+    if ("theme" in body or "language" in body) and not any(k in body for k in ("new_password", "email")):
+        out = {"ok": True, "password_changed": False}
+        out.update({k: body[k] for k in ("theme", "language") if k in body})
+        return out
     try:
         changed = adminops.update_own_account(db, row["username"], _str(body, "current_password"),
                                               _str(body, "new_password"), _str(body, "email", row["email"] or ""),

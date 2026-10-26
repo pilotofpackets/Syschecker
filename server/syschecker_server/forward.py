@@ -29,7 +29,7 @@ import time
 import urllib.parse
 from datetime import datetime, timezone
 
-from . import __version__, tlsctx
+from . import __version__, i18n, tlsctx
 from .db import Database, now
 
 log = logging.getLogger("syschecker.forward")
@@ -162,14 +162,16 @@ def enqueue(db: Database, record: dict) -> None:
 def audit_hook(db: Database):
     def hook(username, action, detail):
         enqueue(db, {"ts": now(), "type": "audit", "action": action, "severity": _audit_severity(action),
-                     "user": username or "", "message": f"{username or 'system'}: {action}", "detail": detail})
+                     "user": username or "", "message": f"{username or 'system'}: {action}",
+                     "detail": i18n.t(detail, i18n.default_language(db)) if isinstance(detail, str) else detail})
     return hook
 
 
 def event(db: Database, kind: str, severity: str, title: str, body: str, host: dict | None) -> None:
+    lang = i18n.default_language(db)
     enqueue(db, {"ts": now(), "type": "event", "action": kind, "severity": severity, "user": "",
                  "host": (host or {}).get("hostname") or "", "host_id": (host or {}).get("id") or "",
-                 "message": title, "detail": body})
+                 "message": i18n.t(title, lang), "detail": i18n.t(body, lang)})      # Standardsprache
 
 
 # --------------------------------------------------------------------------
@@ -386,7 +388,8 @@ def run_once(db: Database, server: str | None = None) -> dict:
 def test(db: Database, target: str) -> str:
     cfg = config(db)
     rec = {"ts": time.time(), "type": "audit", "action": "forward.test", "severity": "info", "user": "syschecker",
-           "message": "Testnachricht von syschecker", "detail": "Wenn das ankommt, funktioniert die Weiterleitung."}
+           "message": i18n.t("Testnachricht von syschecker", i18n.default_language(db)),
+           "detail": i18n.t("Wenn das ankommt, funktioniert die Weiterleitung.", i18n.default_language(db))}
     send(target, cfg, [rec], server_name())
     return "Testnachricht verschickt"
 

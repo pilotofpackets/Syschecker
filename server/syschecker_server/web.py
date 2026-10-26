@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, installers, mfa, notify, pvemon, signing
+from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pvemon, signing, webi18n
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
@@ -73,6 +73,31 @@ templates.env.filters.update(ago=_ago, dt=_dt, bytes=_bytes, duration=_duration,
 templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, diag_topics_for=diag_topics_for,
                              ROLE_FILTERS=ROLE_FILTERS, SECLOG_KINDS=SECLOG_KINDS,
                              version=__version__)
+
+
+def _ago_en(ts: int | None) -> str:
+    if not ts:
+        return "never"
+    diff = int(time.time() - ts)
+    if diff < 5:
+        return "just now"
+    if diff < 60:
+        return f"{diff} s ago"
+    if diff < 3600:
+        return f"{diff // 60} min ago"
+    if diff < 86400:
+        return f"{diff // 3600} h ago"
+    return f"{diff // 86400} d ago"
+
+
+def _dt_en(ts: int | None) -> str:
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else "–"
+
+
+webi18n.EN_FILTERS.update(ago=_ago_en, dt=_dt_en)
+# Englische Seiten: zweite Umgebung (Vorlagen beim Kompilieren übersetzt, eigener Cache), gleiche Globals
+templates_en = Jinja2Templates(env=webi18n.english_environment(templates.env))
+templates.env.globals["t"] = i18n.t           # Daten mit festen Texten (z. B. Kommentar einer Standardliste)
 
 
 def _fix_globals() -> None:
@@ -135,14 +160,47 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
                                  signing.macos_release(st).get("version") or "–")
     theme = (ctx["user"] or {}).get("theme") if ctx["user"] else request.cookies.get("theme", "")
     ctx.setdefault("theme", theme if theme in THEMES else "")
+    lang = i18n.remember(request, ctx["user"])        # Konto → Cookie/Browser (Anmeldeseite) → Standard des Servers
+    ctx["lang"] = lang
+    ctx["LANG_NAMES"] = i18n.NAMES
+    ctx.setdefault("default_language", i18n.default_language(request.app.state.db))
     if template == "login.html":
         acfg = auth_ext.config(request.app.state.db)
         ctx.setdefault("sso_label", acfg["oidc_label"] if acfg["oidc_enabled"] else "")
         ctx.setdefault("ldap_on", acfg["ldap_enabled"])
+    if lang == "en":
+        webi18n.sync_filters(templates.env, templates_en.env)    # Module ergänzen Filter beim Import
+        return templates_en.TemplateResponse(request, template, ctx)
     return templates.TemplateResponse(request, template, ctx)
 
 
 THEMES = {"": "System", "light": "Hell", "dark": "Dunkel"}
+
+
+@router.post("/account/language")
+def account_language(request: Request, language: str = Form(""), db: Database = Depends(get_db)):
+    """Sprache wählen (de, en oder leer = Standard des Servers) – beim Benutzer gespeichert, zusätzlich als Cookie
+    für die Anmeldeseite."""
+    if language not in ("", *i18n.LANGS):
+        raise HTTPException(status_code=400, detail="Sprache: de, en oder leer")
+    user = current_user(request)
+    if user:
+        adminops.set_user_language(db, user["username"], user["username"], language)
+    resp = RedirectResponse(_back(request), status_code=303)
+    if language:
+        resp.set_cookie(i18n.LANG_COOKIE, language, max_age=365 * 86400, samesite="strict", httponly=True,
+                        secure=request.app.state.settings.secure_cookies)
+    else:
+        resp.delete_cookie(i18n.LANG_COOKIE)
+    return resp
+
+
+def _back(request: Request) -> str:
+    """Zurück zur aufrufenden Seite – nur Pfad und Query, nie auf fremde Seiten."""
+    from urllib.parse import urlsplit
+    ref = urlsplit(request.headers.get("referer") or "/")
+    return (ref.path if ref.path.startswith("/") and not ref.path.startswith("//") else "/") + \
+        (f"?{ref.query}" if ref.query else "")
 
 
 @router.post("/account/theme")
@@ -154,11 +212,7 @@ def account_theme(request: Request, theme: str = Form(""), db: Database = Depend
     user = current_user(request)
     if user:
         db.execute("UPDATE users SET theme = ? WHERE username = ?", (theme, user["username"]))
-    from urllib.parse import urlsplit
-    ref = urlsplit(request.headers.get("referer") or "/")       # nur Pfad + Query: nie auf fremde Seiten
-    back = (ref.path if ref.path.startswith("/") and not ref.path.startswith("//") else "/") + \
-        (f"?{ref.query}" if ref.query else "")
-    resp = RedirectResponse(back, status_code=303)
+    resp = RedirectResponse(_back(request), status_code=303)
     resp.set_cookie("theme", theme, max_age=365 * 86400, samesite="strict", httponly=True,
                     secure=request.app.state.settings.secure_cookies)
     return resp
@@ -230,10 +284,11 @@ def _send_mfa_mail(request: Request, row: dict) -> str | None:
         return "Für dieses Konto ist keine E-Mail-Adresse hinterlegt"
     code = mfa.issue_email_code(request.app.state.db, row["username"])
     try:
+        lang = i18n.user_language(request.app.state.db, row)
         request.app.state.notifier.email_transport(
-            cfg["email"], [row["email"]], "[syschecker] Dein Anmeldecode",
-            f"Dein Anmeldecode für syschecker: {code}\n\nGültig für 10 Minuten. Falls du dich nicht anmelden "
-            f"wolltest, ändere bitte dein Passwort.")
+            cfg["email"], [row["email"]], i18n.t("[syschecker] Dein Anmeldecode", lang),
+            i18n.t(f"Dein Anmeldecode für syschecker: {code}", lang) + "\n\n" + i18n.t(
+                "Gültig für 10 Minuten. Falls du dich nicht anmelden wolltest, ändere bitte dein Passwort.", lang))
     except Exception as e:  # noqa: BLE001 - Versandfehler anzeigen
         return f"E-Mail konnte nicht gesendet werden: {e}"
     return None
@@ -1279,10 +1334,13 @@ def user_create(username: str = Form(...), password: str = Form(...), role: str 
 @router.post("/users/{username}")
 def user_update(username: str, role: str = Form(...), email: str = Form(""), disabled: str = Form(""),
                 password: str = Form(""), host_groups: list[str] = Form([]), groups_set: str = Form(""),
+                language: str | None = Form(None),
                 user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     try:
         adminops.update_user(db, user, username, role, email, bool(disabled), password,
                              host_groups if groups_set else None)   # Formular enthält die Gruppenauswahl
+        if language is not None:
+            adminops.set_user_language(db, user, username, language)
     except LookupError:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
     except ValueError as e:
@@ -1454,6 +1512,16 @@ def user_unlock(username: str, user: str = Depends(web_role("admin")), db: Datab
     except LookupError:
         raise HTTPException(status_code=404)
     return redirect("/users", msg=f"{username} entsperrt")
+
+
+@router.post("/users/settings/language")
+def users_default_language(language: str = Form(...), user: str = Depends(web_role("admin")),
+                           db: Database = Depends(get_db)):
+    try:
+        adminops.set_default_language(db, user, language)
+    except ValueError as e:
+        return redirect("/users", err=str(e))
+    return redirect("/users", msg="Standardsprache gespeichert")
 
 
 @router.post("/users/settings/mfa")

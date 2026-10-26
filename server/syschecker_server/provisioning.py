@@ -22,7 +22,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from . import enrollment, hostplan, installers, signing
+from . import enrollment, hostplan, i18n, installers, signing
 from .db import Database, normalize_mac
 from .deps import get_db, get_settings
 from .installers import admin_group, password_hash_for, username_for
@@ -536,7 +536,8 @@ def install_sh(request: Request, token: str, profile: str = "", mac: str = "", d
         # fremde Maschine: Grundinstallation ohne Agent
         from . import baseinstall
         prof = db.get_profile(tplan["plan"].get("profile") or "")
-        return PlainTextResponse(baseinstall.render(base_url(request), token, tplan["plan"], prof), media_type=TEXT)
+        return PlainTextResponse(i18n.script(baseinstall.render(base_url(request), token, tplan["plan"], prof)),
+                                 media_type=TEXT)
     if tplan:
         profile = tplan["plan"].get("profile") or ""
     elif mac and not profile:
@@ -545,8 +546,8 @@ def install_sh(request: Request, token: str, profile: str = "", mac: str = "", d
     if profile:
         get_profile_or_404(db, profile)
     pubkey = signing.agent_release(request.app.state.settings)["pubkey"]
-    return PlainTextResponse(render_install_sh(base_url(request), token, profile, ca_pem(request), pubkey),
-                             media_type=TEXT)
+    return PlainTextResponse(i18n.script(render_install_sh(base_url(request), token, profile, ca_pem(request),
+                                                           pubkey)), media_type=TEXT)
 
 
 def find_plan_row(db: Database, segment: str) -> dict | None:
@@ -615,7 +616,7 @@ def nocloud_user_data(token: str, profile: str, mac: str, request: Request, db: 
     prof = _profile_for(db, profile, "autoinstall")
     mac, hostname, plan, row = _seed_target(db, mac, prof, tplan)
     text = render_autoinstall(prof, prov_url(request), render_token(row, token), hostname, mac, plan)
-    return PlainTextResponse(text, media_type=TEXT)
+    return PlainTextResponse(i18n.script(text), media_type=TEXT)
 
 
 @router.get("/provision/{token}/preseed/{profile}/{mac}", tags=["provisioning"])
@@ -625,7 +626,7 @@ def preseed(token: str, profile: str, mac: str, request: Request, db: Database =
     prof = _profile_for(db, profile, "preseed")
     mac, hostname, plan, row = _seed_target(db, mac, prof, tplan)
     text = installers.render_preseed(prof, prov_url(request), render_token(row, token), hostname, mac, plan)
-    return PlainTextResponse(text, media_type=TEXT)
+    return PlainTextResponse(i18n.script(text), media_type=TEXT)
 
 
 @router.get("/provision/{token}/kickstart/{profile}/{mac}", tags=["provisioning"])
@@ -635,7 +636,7 @@ def kickstart(token: str, profile: str, mac: str, request: Request, db: Database
     prof = _profile_for(db, profile, "kickstart")
     mac, hostname, plan, row = _seed_target(db, mac, prof, tplan)
     text = installers.render_kickstart(prof, prov_url(request), render_token(row, token), hostname, mac, plan)
-    return PlainTextResponse(text, media_type=TEXT)
+    return PlainTextResponse(i18n.script(text), media_type=TEXT)
 
 
 @router.get("/provision/{token}/nocloud/{profile}/{mac}/meta-data", tags=["provisioning"])
@@ -654,9 +655,8 @@ def nocloud_vendor_data(token: str, db: Database = Depends(get_db)):
 @router.get("/provision/{token}/cloud-init/{profile}", tags=["provisioning"])
 def cloud_init(token: str, profile: str, request: Request, db: Database = Depends(get_db)):
     check_token(db, token, profile or None)
-    return PlainTextResponse(render_cloud_init(get_profile_or_404(db, profile), base_url(request), token,
-                                               ca_pem(request)),
-                             media_type=TEXT)
+    return PlainTextResponse(i18n.script(render_cloud_init(get_profile_or_404(db, profile), base_url(request), token,
+                                                           ca_pem(request))), media_type=TEXT)
 
 
 @router.get("/provision/{token}/late.sh", tags=["provisioning"])
@@ -664,8 +664,8 @@ def late_sh(token: str, request: Request, profile: str, mac: str = "", db: Datab
     check_token(db, token, profile or None)
     prof = get_profile_or_404(db, profile)
     pubkey = signing.agent_release(request.app.state.settings)["pubkey"]
-    return PlainTextResponse(render_late_script(prov_url(request), token, prof, mac, base_url(request),
-                                                ca_pem(request), pubkey), media_type=TEXT)
+    return PlainTextResponse(i18n.script(render_late_script(prov_url(request), token, prof, mac, base_url(request),
+                                                            ca_pem(request), pubkey)), media_type=TEXT)
 
 
 @router.get("/provision/{token}/hostname", tags=["provisioning"])
@@ -711,7 +711,7 @@ def ipxe_entry(token: str, request: Request, mac: str = "", db: Database = Depen
     if machine:
         db.mark_machine_boot(mac)
         if machine["installed_at"] and not machine["reinstall"]:
-            return PlainTextResponse("#!ipxe\necho syschecker: bereits installiert, boote lokal\nexit\n",
+            return PlainTextResponse(i18n.script("#!ipxe\necho syschecker: bereits installiert, boote lokal\nexit\n"),
                                      media_type=TEXT)
         row = find_plan_row(db, mac)
         plan = row["plan"] if row else None
@@ -719,14 +719,14 @@ def ipxe_entry(token: str, request: Request, mac: str = "", db: Database = Depen
             db.get_profile(default_profile_name(db) or "")
         if profile:
             hostname = (plan or {}).get("hostname") or resolve_hostname(db, mac, profile)
-            return PlainTextResponse(render_ipxe_boot(profile, url, render_token(row, token), mac, hostname, plan),
-                                     media_type=TEXT)
+            return PlainTextResponse(i18n.script(render_ipxe_boot(profile, url, render_token(row, token), mac,
+                                                                  hostname, plan)), media_type=TEXT)
     elif db.get_setting("pxe_unknown_action") == "install":
         profile = db.get_profile(default_profile_name(db) or "")
         if profile:
-            return PlainTextResponse(render_ipxe_boot(profile, url, token, mac, resolve_hostname(db, mac, profile)),
-                                     media_type=TEXT)
-    return PlainTextResponse(render_ipxe_menu(db, url, token, mac), media_type=TEXT)
+            return PlainTextResponse(i18n.script(render_ipxe_boot(profile, url, token, mac,
+                                                                  resolve_hostname(db, mac, profile))), media_type=TEXT)
+    return PlainTextResponse(i18n.script(render_ipxe_menu(db, url, token, mac)), media_type=TEXT)
 
 
 @router.get("/provision/{token}/ipxe/{profile}", tags=["provisioning"])
@@ -736,5 +736,5 @@ def ipxe_profile(token: str, profile: str, request: Request, mac: str = "", db: 
     if mac:
         db.mark_machine_boot(mac)
     prof = get_profile_or_404(db, profile)
-    return PlainTextResponse(render_ipxe_boot(prof, prov_url(request), token, mac, resolve_hostname(db, mac, prof)),
-                             media_type=TEXT)
+    return PlainTextResponse(i18n.script(render_ipxe_boot(prof, prov_url(request), token, mac,
+                                                          resolve_hostname(db, mac, prof))), media_type=TEXT)

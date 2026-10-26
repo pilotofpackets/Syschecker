@@ -155,7 +155,10 @@ def _parse_date(v: str) -> str:
 IMPORT_FIELDS = {"name": "hostname", "hostname": "hostname", "seriennummer": "serial", "serial": "serial",
                  "inventarnummer": "inventory_no", "inventory_no": "inventory_no", "anschaffung": "purchase_date",
                  "purchase_date": "purchase_date", "garantie bis": "warranty_until", "warranty_until": "warranty_until",
-                 "standort": "location", "location": "location", "ansprechpartner": "contact", "contact": "contact"}
+                 "standort": "location", "location": "location", "ansprechpartner": "contact", "contact": "contact",
+                 # Kopfzeilen der englischen Oberfläche bzw. des englischen Exports
+                 "serial number": "serial", "inventory number": "inventory_no", "purchase": "purchase_date",
+                 "warranty until": "warranty_until"}
 
 
 def import_csv(db: Database, text: str, user: str) -> dict:

@@ -6,6 +6,7 @@ import hmac
 
 from fastapi import Depends, HTTPException, Request
 
+from . import i18n
 from .config import Settings
 from .db import Database, has_role
 from .security import hash_token, verify_session
@@ -49,13 +50,15 @@ def current_user(request: Request) -> dict | None:
         row = request.app.state.db.get_user(username)
         if row and not row["disabled"] and str(row["session_gen"]) == gen:
             user = {"username": row["username"], "role": row["role"], "email": row["email"],
-                    "mfa_method": row["mfa_method"], "theme": row.get("theme") or ""}
+                    "mfa_method": row["mfa_method"], "theme": row.get("theme") or "",
+                    "language": row.get("language") or ""}
             req = request.app.state.db.get_setting("mfa_required_role") or ""
             user["source"] = row.get("source") or "local"
             # SSO: der zweite Faktor liegt beim Identity Provider
             user["mfa_setup_required"] = bool(req) and has_role(row["role"], req) and not row["mfa_method"] \
                 and user["source"] != "oidc"
     request.state.user = user
+    i18n.remember(request, user)
     return user
 
 
@@ -81,6 +84,7 @@ def api_user(request: Request) -> dict:
             raise HTTPException(status_code=403, detail="Token darf nur den Meldungs-Feed lesen")
         req = db.get_setting("mfa_required_role") or ""
         row = db.get_user(ident["username"])
+        i18n.remember(request, row or {"language": ""})
         if req and row and has_role(row["role"], req) and not row["mfa_method"]:
             raise HTTPException(status_code=403, detail="Zwei-Faktor-Anmeldung des Kontos muss zuerst eingerichtet "
                                                         "werden")
@@ -88,6 +92,7 @@ def api_user(request: Request) -> dict:
     if token and hmac.compare_digest(token, request.app.state.api_token):
         if request.app.state.db.get_setting("global_api_token_disabled") == "1":
             raise HTTPException(status_code=401, detail="Globales API-Token ist deaktiviert – persönliches Token nutzen")
+        i18n.remember(request, {"language": ""})
         return {"username": "api", "role": "admin"}
     user = current_user(request)
     if user and user.get("mfa_setup_required"):

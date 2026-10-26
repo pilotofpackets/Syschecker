@@ -9,6 +9,8 @@ from __future__ import annotations
 import time
 import zlib
 
+from . import i18n
+
 # Zeichenbreiten von Helvetica (1/1000 pt) für ASCII 32..126 – für Umbruch und Kürzen
 _W = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556,
       556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667,
@@ -71,7 +73,7 @@ class PDF:
     def __init__(self, title: str = "", landscape: bool = False, footer: str = ""):
         self.w, self.h = (842, 595) if landscape else (595, 842)
         self.margin = 40
-        self.title, self.footer = title, footer
+        self.title, self.footer = i18n.t(title), i18n.t(footer)          # Sprache der Anfrage bzw. des Versands
         self.pages: list[list[bytes]] = []
         self.y = 0.0
         self.new_page()
@@ -111,13 +113,14 @@ class PDF:
     # -- Bausteine ------------------------------------------------------------
 
     def heading(self, s: str, size: float = 16) -> None:
+        s = i18n.t(s)
         self.need(size + 14)
         self.y -= size
         self.text(self.margin, self.y, s, size, bold=True, color=COLORS["accent"] if size < 16 else COLORS["text"])
         self.y -= size * 0.6
 
     def paragraph(self, s: str, size: float = 9, color: tuple = COLORS["text"]) -> None:
-        for ln in wrap(s, self.inner, size):
+        for ln in wrap(i18n.t(s), self.inner, size):
             self.need(size + 3)
             self.y -= size + 3
             self.text(self.margin, self.y, ln, size, color=color)
@@ -136,7 +139,7 @@ class PDF:
                 self.rect(x, top - 54, tw, 54, (0.96, 0.96, 0.97))
                 self.text(x + 8, top - 22, fit(str(value), tw - 16, 16, True), 16, bold=True,
                           color=COLORS.get(color, COLORS["text"]))
-                for k, ln in enumerate(wrap(label, tw - 16, 7.5)[:2]):
+                for k, ln in enumerate(wrap(i18n.t(label), tw - 16, 7.5)[:2]):
                     self.text(x + 8, top - 36 - k * 9, ln, 7.5, color=COLORS["muted"])
             self.y = top - 54 - gap
         self.y -= 4
@@ -144,6 +147,8 @@ class PDF:
     def table(self, header: list[str], rows: list[list], widths: list[float], size: float = 7.5,
               colors: list[list[str | None]] | None = None, align: list[str] | None = None) -> None:
         """Tabelle; widths sind Anteile (werden auf die Seitenbreite skaliert)."""
+        header = [i18n.t(h) for h in header]
+        rows = [[i18n.t(v) if isinstance(v, str) else v for v in r] for r in rows]
         total = sum(widths)
         ws = [w / total * self.inner for w in widths]
         align = align or ["l"] * len(header)

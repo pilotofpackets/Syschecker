@@ -5,7 +5,7 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
-Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) sind deutsch; mit `Accept-Language: en` (oder `?lang=en`) kommen sie englisch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Zustände bekommen daneben `status_label` bzw. `state_label`. Details: [app.md](app.md#sprache).
+Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Zustände bekommen daneben `status_label` bzw. `state_label`. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
 **363 Endpunkte.**
 
@@ -340,7 +340,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) sind
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/account` | angemeldet | Account Get |
-| PATCH | `/api/v1/account` | angemeldet | E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") geht ohne Passwort. |
+| PATCH | `/api/v1/account` | angemeldet | E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") und `language` (Sprache für Webober |
 | GET | `/api/v1/account/2fa` | angemeldet | Stand der eigenen Zwei-Faktor-Anmeldung: method ("", totp, email), Pflicht für die Rolle, Wiederherstellungscodes. |
 | POST | `/api/v1/account/2fa/disable` | angemeldet | Zwei-Faktor-Anmeldung ausschalten ({"password"}) – nicht, wenn sie für die Rolle Pflicht ist. |
 | POST | `/api/v1/account/2fa/email/confirm` | angemeldet | Schritt 2: {"code"} aus der E-Mail → aktiv; liefert die Wiederherstellungscodes (nur jetzt). |
@@ -359,7 +359,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) sind
 | POST | `/api/v1/users` | admin | Users Create |
 | DELETE | `/api/v1/users/{username}` | admin | Users Delete |
 | GET | `/api/v1/users/{username}` | admin | Users Get |
-| PATCH | `/api/v1/users/{username}` | admin | Rolle, E-Mail, gesperrt (disabled), neues Passwort, Hostgruppen – nicht genannte Felder bleiben. |
+| PATCH | `/api/v1/users/{username}` | admin | Rolle, E-Mail, gesperrt (disabled), neues Passwort, Hostgruppen, Sprache (de, en oder leer = Standard des Servers) – nicht genannte Felder bleiben. |
 | POST | `/api/v1/users/{username}/reset-2fa` | admin | Users Reset Mfa |
 | POST | `/api/v1/users/{username}/unlock` | admin | Users Unlock |
 
@@ -405,7 +405,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) sind
 | PUT | `/api/v1/settings/server` | admin | Neue Adresse übernehmen ({"url": …}); ist sie vom Server aus nicht erreichbar, nur mit "force": true. |
 | POST | `/api/v1/settings/server/reset` | admin | Zurück auf SYSCHECKER_PUBLIC_URL (Agents werden nicht umgestellt). |
 | POST | `/api/v1/settings/server/test` | admin | Server Test |
-| GET | `/api/v1/settings/users` | admin | 2FA-Pflicht ab Rolle und globales API-Token an/aus. |
+| GET | `/api/v1/settings/users` | admin | 2FA-Pflicht ab Rolle, globales API-Token an/aus und Standardsprache des Servers (de/en – für Konten ohne eigene Wahl, Benachrichtigungen an Kanäle und Dateien für Maschinen). |
 | PUT | `/api/v1/settings/users` | admin | User Settings Save |
 | GET | `/api/v1/settings/vulns` | admin | Vulns Settings Get |
 | PUT | `/api/v1/settings/vulns` | admin | enabled, url (leer = Standardquelle). |

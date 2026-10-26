@@ -230,6 +230,9 @@ dl.facts dt { color: var(--muted); } dl.facts dd { margin: 0; word-break: break-
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
 .login { max-width: 360px; margin: 80px auto; }
 .login input { width: 100%; }
+.lang-switch { display: flex; justify-content: center; gap: 4px; margin-top: 18px; }
+.lang-switch button { background: none; border: none; color: var(--muted); padding: 4px 8px; font-size: 13px; cursor: pointer; }
+.lang-switch button.active { color: var(--text); font-weight: 600; }
 .right { float: right; }
 .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
 .status-dot.online { background: var(--ok); } .status-dot.offline { background: var(--crit); } .status-dot.new { background: var(--warn); } .status-dot.away { background: var(--muted); opacity: .6; }

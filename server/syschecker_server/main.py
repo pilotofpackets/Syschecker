@@ -158,6 +158,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.session_secret = db.get_setting("session_secret")
     app.state.api_token = db.get_setting("api_token")
+    _openapi_de, _openapi_cache = app.openapi, {}
+
+    def openapi():
+        """API-Beschreibung (/openapi.json, /api/docs) in der Sprache der Anfrage."""
+        lang = i18n.current()
+        if lang == i18n.DEFAULT:
+            return _openapi_de()
+        if lang not in _openapi_cache:
+            _openapi_cache[lang] = i18n.translate_openapi(_openapi_de(), lang)
+        return _openapi_cache[lang]
+
+    app.openapi = openapi
 
     @app.get("/healthz", include_in_schema=False)
     def healthz():

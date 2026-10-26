@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
-from . import signing, windows
+from . import i18n, signing, windows
 from .db import Database
 from .deps import api_role, get_db, get_settings, require_web_user, web_role
 from .provisioning import base_url, ca_pem
@@ -54,7 +54,7 @@ def _prepare(request: Request, edition: str, db: Database) -> Response:
     text = windows.prepare_template_ps1(_edition(edition), base_url(request), ca_pem(request), cfg["timezone"],
                                         cfg["client_admin"])
     # UTF-8 mit BOM: Windows PowerShell 5.1 liest Umlaute sonst falsch
-    return Response(("﻿" + text).encode("utf-8"), media_type=PS1, headers={
+    return Response(("﻿" + i18n.script(text)).encode("utf-8"), media_type=PS1, headers={
         "Content-Disposition": f'attachment; filename="prepare-template-{edition}.ps1"'})
 
 
@@ -80,7 +80,7 @@ def api_unattend_download(edition: str = "server", user: str = Depends(api_role(
 
 def _unattend(edition: str, db: Database) -> Response:
     cfg = windows.config(db)
-    return Response(windows.unattend_xml(_edition(edition), cfg["timezone"], cfg["client_admin"]),
+    return Response(i18n.script(windows.unattend_xml(_edition(edition), cfg["timezone"], cfg["client_admin"])),
                     media_type="application/xml", headers={
                         "Content-Disposition": f'attachment; filename="unattend-{edition}.xml"'})
 
@@ -90,7 +90,7 @@ def install_agent_download(request: Request):
     """Installationsskript des Windows-Agents (öffentlich wie install.sh – enthält kein Geheimnis)."""
     text = windows.install_agent_ps1(base_url(request), ca_pem(request),
                                      signing.windows_release(request.app.state.settings)["pubkey"])
-    return Response(("\ufeff" + text).encode("utf-8"), media_type=PS1)
+    return Response(("\ufeff" + i18n.script(text)).encode("utf-8"), media_type=PS1)
 
 
 @router.get("/windows/syschecker-agent.ps1")
@@ -154,7 +154,7 @@ def windows_setup(request: Request, body: dict = Body(...), db: Database = Depen
     row = _plan_for(db, body.get("token"))
     name = re.sub(r"[^A-Za-z0-9-]", "", str(body.get("hostname") or ""))[:20]
     db.plan_log(row["id"], f"Windows-VM {name or '?'} holt ihre Einrichtung ab")
-    return PlainTextResponse(windows.setup_ps1(db, row["plan"]), media_type=PS1)
+    return PlainTextResponse(i18n.script(windows.setup_ps1(db, row["plan"])), media_type=PS1)
 
 
 @api.post("/windows/setup/log")

@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse, Response
 
-from . import signing
+from . import i18n, signing
 from .deps import get_settings
 from .provisioning import base_url, ca_pem
 
@@ -160,7 +160,7 @@ def oneliner(server_url: str, token: str) -> str:
 def install_download(request: Request):
     """Installationsskript des macOS-Agents (öffentlich wie install.sh – das Token kommt als Parameter)."""
     text = install_sh(base_url(request), ca_pem(request), signing.macos_release(request.app.state.settings)["pubkey"])
-    return Response(text, media_type="text/x-shellscript; charset=utf-8")
+    return Response(i18n.script(text), media_type="text/x-shellscript; charset=utf-8")
 
 
 @router.get("/macos/syschecker-agent.js")
