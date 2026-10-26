@@ -65,6 +65,23 @@ Die App kann in festgelegten WLANs (SSIDs) eine dauerhafte Verbindung zu `GET /a
 
 Hinweis zum Betrieb: Jede Verbindung fragt alle 2 Sekunden die Datenbank nach neuen Ereignissen. Bei wenigen hundert Geräten ist das unkritisch.
 
+## Sprache
+
+Die App zeigt alles in ihrer Sprache (Deutsch oder Englisch – die Einstellung für die App bzw. das Gerät). Dazu
+schickt sie bei jeder Anfrage `Accept-Language: de` oder `en`; die Erweiterungen für Mitteilungen und Local Push
+nehmen dieselbe Sprache. Der Server übersetzt dann die Texte seiner JSON-Antworten: Fehlermeldungen, Bezeichnungen
+(Ereignisarten, Gesundheits-Arten …), Begründungen („wartet auf Wartungsfenster“) und die Meldungen im Feed und im
+Live-Stream – auch solche, die schon vorher auf Deutsch gespeichert wurden.
+
+- **Was bleibt:** Kennungen wie Namen, Hostnamen, Status- und Art-Werte (`status: "geplant"`), weil App und Skripte
+  damit vergleichen. Für deutsche Zustände steht die Übersetzung daneben (`status_label: "planned"`). Daten, die
+  Benutzer selbst eingeben (Beschreibungen, Notizen), werden nicht übersetzt.
+- **Wie:** `server/syschecker_server/locale/en.json` enthält ~1 100 feste Texte und ~440 Vorlagen mit Platzhaltern
+  (aus den f-Strings des Servers). `python tools/i18n_check.py` listet deutsche Texte im Code ohne Übersetzung; ein
+  Test schlägt fehl, sobald einer fehlt.
+- **Weiterhin deutsch:** die Weboberfläche, Downloads (CSV, PDF, Skripte), E-Mail/Slack/Teams-Benachrichtigungen
+  und die Agent-Schnittstelle.
+
 ## API
 
 Alle Endpunkte mit Rolle stehen in [api.md](api.md) (Abschnitt *App*). Die wichtigsten:

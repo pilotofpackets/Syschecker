@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restoretest, rollouts, safety, vmbackup,
+from . import (__version__, api, i18n, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restoretest, rollouts, safety, vmbackup,
                vmmove, vmpolicy, pvemon,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
@@ -197,6 +197,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not roles.allowed(settings.role, request.url.path):
                 return JSONResponse({"detail": "Nicht gefunden"}, status_code=404)
             return await call_next(request)
+
+    # zuletzt registriert = außen: übersetzt auch die Antworten der Middlewares oben (Accept-Language: en)
+    app.middleware("http")(i18n.middleware)
 
     @app.exception_handler(MfaSetupRequired)
     async def mfa_setup_redirect(request: Request, exc: MfaSetupRequired):

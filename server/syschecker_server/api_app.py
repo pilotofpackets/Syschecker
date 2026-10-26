@@ -14,7 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, appdevices, apppush, auth_ext, mfa
+from . import __version__, appdevices, apppush, auth_ext, i18n, mfa
 from .db import Database
 from .deps import api_role, api_user, get_db, get_settings
 
@@ -204,6 +204,7 @@ async def app_stream(request: Request, after: int | None = None, ident: dict = D
     die zu den Push-Einstellungen des Geräts passen. Alle 25 s ein Kommentar als Lebenszeichen; nach einer Stunde
     endet der Strom, der Client verbindet sich mit `Last-Event-ID` neu."""
     dev = await run_in_threadpool(_device, request, ident, db)
+    lang = i18n.current()                                  # Sprache der Anfrage (Accept-Language) für den ganzen Strom
     header = request.headers.get("last-event-id", "")
     cursor = int(header) if header.isdigit() else after
     if cursor is None:
@@ -230,7 +231,7 @@ async def app_stream(request: Request, after: int | None = None, ident: dict = D
             for e in rows:
                 last = e["id"]
                 if appdevices.visible(e, device["role"]) and appdevices.wanted(device, e):
-                    data = json.dumps(appdevices._event_out(e), ensure_ascii=False)
+                    data = json.dumps(i18n.translate(appdevices._event_out(e), lang), ensure_ascii=False)
                     yield f"id: {e['id']}\nevent: event\ndata: {data}\n\n"
             if time.monotonic() - ping >= STREAM_PING:
                 ping = time.monotonic()

@@ -5,6 +5,8 @@ Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
+Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) sind deutsch; mit `Accept-Language: en` (oder `?lang=en`) kommen sie englisch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Zustände bekommen daneben `status_label` bzw. `state_label`. Details: [app.md](app.md#sprache).
+
 **363 Endpunkte.**
 
 ## Agents und Einrichtung

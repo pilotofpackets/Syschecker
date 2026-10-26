@@ -30,7 +30,7 @@ syschecker-server = "syschecker_server.main:run"
 where = ["server"]
 
 [tool.setuptools.package-data]
-syschecker_server = ["templates/*.html", "static/*"]
+syschecker_server = ["templates/*.html", "static/*", "locale/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
