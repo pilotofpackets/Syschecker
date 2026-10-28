@@ -250,5 +250,5 @@ def test_https_remote_hint(web, app, git_repo):
         '{"remote": "https://github.com/firma/app.git", "fetch_error": "fatal: could not read Username for '
         "'https://github.com': terminal prompts disabled\"}",))
     page = web.get(f"/hosts/{hid}?tab=git").text
-    assert "https-Adresse auf SSH umstellen“</strong>" in page
+    assert "https-Adresse auf SSH umstellen“</strong>" in page and "Private Repositories gehen nur per SSH" in page
     assert 'name="ssh_remote" value="1" checked' in page

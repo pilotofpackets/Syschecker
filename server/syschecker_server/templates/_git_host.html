@@ -42,7 +42,7 @@
     {% if p.state == 'behind' and st.remote_head %}<dt>Neuer Stand</dt><dd><span class="mono">{{ st.remote_head.sha[:10] }}</span> {{ st.remote_head.subject }} <span class="muted">– {{ st.remote_head.author }}, {{ st.remote_head.time|dt }}</span></dd>{% endif %}
     {% if st.dirty %}<dt>Lokale Änderungen</dt><dd>{{ st.dirty }} Datei(en) – ein Pull wird verweigert, bis sie eingecheckt oder verworfen sind</dd>{% endif %}
     {% if st.fetch_error %}<dt>Fehler</dt><dd style="color:var(--crit)">{{ st.fetch_error }}
-      {% if 'Username' in st.fetch_error or 'askpass' in st.fetch_error %}<div class="help" style="color:var(--text)">Das Repository hängt an einer https-Adresse – dafür bräuchte Git Benutzername und Passwort. Unten unter <em>Zugang zu GitHub</em> den Deploy-Key mit Haken <strong>„https-Adresse auf SSH umstellen“</strong> anlegen und bei GitHub eintragen, dann abgleichen.</div>{% endif %}</dd>{% endif %}
+      {% if 'Username' in st.fetch_error or 'askpass' in st.fetch_error %}<div class="help" style="color:var(--text)">Das Repository ist privat und hängt an einer https-Adresse – dafür bräuchte Git Benutzername und Passwort. Private Repositories gehen nur per SSH. Unten unter <em>Zugang zu GitHub</em> den Deploy-Key mit Haken <strong>„https-Adresse auf SSH umstellen“</strong> anlegen und bei GitHub eintragen, dann abgleichen.</div>{% endif %}</dd>{% endif %}
     {% if p.last_error %}<dt>Letzter Auftrag</dt><dd><span class="badge crit">{{ JOB_TYPES.get(p.last_job_type, p.last_job_type) }} fehlgeschlagen</span> <span class="mono" style="font-size:12px">{{ p.last_error }}</span> · <a href="/jobs/{{ p.last_job_id }}">Details</a></dd>{% endif %}
     <dt>Repository</dt><dd class="mono">{{ st.remote or p.clone_url or '–' }}</dd>
     <dt>Läuft als</dt><dd>{{ p.run_as or st.run_as or 'Besitzer des Verzeichnisses' }}</dd>
@@ -53,6 +53,7 @@
   </dl>
 
   <details class="fold" {{ 'open' if st.fetch_error and ('Username' in st.fetch_error or 'askpass' in st.fetch_error) }}><summary>Zugang zu GitHub (Deploy-Key)</summary><div class="fold-body">
+    <p class="help" style="margin-top:0"><strong>Öffentliches Repository:</strong> https-Adresse reicht, kein Schlüssel nötig. <strong>Privates Repository:</strong> nur per SSH mit Deploy-Key – Benutzername, Passwort oder Token nimmt syschecker nicht an.</p>
     {% if st.deploy_key %}
     <p>Diesen öffentlichen Schlüssel einmal bei GitHub als <strong>Deploy key</strong> eintragen (nur lesen reicht){% if p.deploy_keys_url %}: <a href="{{ p.deploy_keys_url }}" target="_blank" rel="noopener">Deploy key hinzufügen</a>{% endif %}. Er ist im Repository hinterlegt – auch ein normales <code>git pull</code> auf dem Server nutzt ihn.</p>
     <pre style="white-space:pre-wrap;word-break:break-all">{{ st.deploy_key }}</pre>
@@ -105,7 +106,7 @@
     <div class="form-grid">
       <label class="lbl" for="g_url">Repository</label>
       <div class="ctl"><input id="g_url" name="url" required placeholder="git@github.com:firma/app.git">
-        <div class="help">SSH-Adresse empfohlen. Ablauf: zuerst wird nur der Deploy-Key angelegt – diesen bei GitHub eintragen, dann „Jetzt klonen“.</div></div>
+        <div class="help">Öffentlich: https-Adresse (<code>https://github.com/firma/app.git</code>), danach direkt „Jetzt klonen“. Privat: SSH-Adresse (<code>git@github.com:firma/app.git</code>) – zuerst wird der Deploy-Key angelegt, diesen bei GitHub eintragen, dann „Jetzt klonen“.</div></div>
       <label class="lbl" for="g_cpath">Ziel</label>
       <div class="ctl"><input id="g_cpath" name="path" required placeholder="{{ (git_found.roots[0] if git_found.roots else '/srv') }}/app">
         <div class="help">Neues Verzeichnis unter {{ git_found.roots|join(', ') }}.</div></div>

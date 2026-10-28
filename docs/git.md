@@ -24,17 +24,24 @@ Soll der syschecker-Server die Freigabe **nicht** ändern können, auf dem Host 
 
 **Vorhandenes Repository:** *Server → Reiter Git → Gefundene Repositories → Binden*, oder unter *Projekt hinzufügen* das Verzeichnis eintragen. syschecker gleicht sofort ab und zeigt Branch, aktuellen Stand, ob es neue Commits gibt (`3 neu`) und ob lokal Dateien geändert wurden.
 
-**Neu beziehen (klonen):** *Projekt hinzufügen → Neu beziehen*: Repository-Adresse (`git@github.com:firma/app.git`), Zielverzeichnis unter `git_roots` und Benutzer. Zuerst legt der Agent nur den Deploy-Key an. Diesen bei GitHub eintragen (siehe unten), dann **Jetzt klonen**.
+**Neu beziehen (klonen):** *Projekt hinzufügen → Neu beziehen*: Repository-Adresse, Zielverzeichnis unter `git_roots` und Benutzer. Öffentlich: `https://github.com/firma/app.git`, danach direkt **Jetzt klonen**. Privat: `git@github.com:firma/app.git` – zuerst legt der Agent den Deploy-Key an, diesen bei GitHub eintragen (siehe unten), dann **Jetzt klonen**.
 
-## Zugang zu GitHub: Deploy-Key statt Passwort
+## Zugang zu GitHub: https für öffentliche, SSH für private Repositories
 
-Damit `git pull` ohne Rückfrage funktioniert, legt der Agent je Projekt einen eigenen SSH-Schlüssel an (`~benutzer/.ssh/syschecker_git_<projekt>`). **Der private Schlüssel verlässt den Server nie.**
+| Repository | Adresse | Zugang |
+|---|---|---|
+| **öffentlich** | `https://github.com/firma/app.git` | nichts nötig – Abgleichen, Aktualisieren und Klonen gehen direkt |
+| **privat** | `git@github.com:firma/app.git` (SSH) | **Deploy-Key** – Pflicht, https geht hier nicht |
 
-1. *Reiter Git → Zugang zu GitHub → Deploy-Key anlegen*. Liegt das Repository unter einer `https://github.com/…`-Adresse, den Haken „auf SSH umstellen“ setzen.
+Benutzername, Passwort oder Token nimmt syschecker **nicht** an – weder im Formular noch in der Adresse (`https://user:token@…` wird abgelehnt). Sie stünden sonst im Klartext in Jobs, Protokollen und Exporten. Ein privates Repository an einer https-Adresse scheitert deshalb mit `could not read Username for 'https://github.com'`; syschecker zeigt dann den Hinweis, auf SSH umzustellen.
+
+**Deploy-Key einrichten (private Repositories):** Der Agent legt je Projekt einen eigenen SSH-Schlüssel an (`~benutzer/.ssh/syschecker_git_<projekt>`). **Der private Schlüssel verlässt den Server nie.**
+
+1. *Reiter Git → Zugang zu GitHub → Deploy-Key anlegen*. Hängt das Repository an einer `https://github.com/…`-Adresse, den Haken **„https-Adresse auf SSH umstellen“** setzen (bei https vorausgewählt).
 2. Den angezeigten öffentlichen Schlüssel bei GitHub eintragen: *Repository → Settings → Deploy keys → Add deploy key* (der Link steht direkt daneben), **ohne** „Allow write access“.
-3. Der Schlüssel ist im Repository hinterlegt (`git config core.sshCommand`). Auch ein normales `git pull` auf dem Server nutzt ihn, du musst nichts weiter einrichten.
+3. *Jetzt abgleichen*. Der Schlüssel ist im Repository hinterlegt (`git config core.sshCommand`) – auch ein normales `git pull` auf dem Server nutzt ihn.
 
-Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt es ebenfalls „Deploy key“). Personal Access Tokens in der Adresse (`https://user:token@…`) lehnt syschecker ab. Sie würden im Klartext in Jobs und Protokollen landen.
+Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt es ebenfalls „Deploy key“).
 
 ## Aktualisieren und Startskript
 
