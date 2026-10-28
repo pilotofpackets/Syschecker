@@ -124,7 +124,7 @@ Hosts mit Profil werden laufend dagegen geprüft. Fehlende Pakete lassen sich in
 Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server und Suchdomänen** fest (z. B. interne Zeitserver, wenn öffentliches NTP gesperrt ist). Ein Bauplan kann eigene NTP-/DNS-Server angeben; leer = Werte aus dem Profil. Gesetzt wird beim Installieren (Autoinstall, cloud-init, Preseed, Kickstart, Proxmox-Nameserver) und nach der Registrierung noch einmal per Agent (`time_set`, chrony oder systemd-timesyncd).
 
 **Später ändern:** Auf der Host-Übersicht gibt es den Bereich **Zeit & DNS**:
-- NTP-Server/Zeitzone setzt der Agent sofort.
+- NTP-Server/Zeitzone setzt der Agent sofort. Gesetzte Server gelten **ausschließlich**: bei systemd-timesyncd ohne Fallback (`FallbackNTP=` leer), bei chrony werden `pool`-, `server`- und `sourcedir`-Zeilen (Ubuntu-Pools, NTP vom DHCP) auskommentiert. Wird später chrony installiert (löst timesyncd ab) oder ein Paket-Update ändert den Zeitdienst, wendet der Agent die Server danach automatisch erneut an (ab Linux-Agent 0.11.4). In den ersten Minuten nach dem allerersten Start – bevor sich der Agent meldet – nutzt ein Cloud-Image noch seinen eigenen Standard (z. B. `ntp.ubuntu.com`).
 - DNS-Server und Suchdomänen werden im Soll-Zustand des Hosts gespeichert. Dann schreibt der Agent das Netzwerk neu und rollt nach 90 s automatisch zurück, wenn der Server nicht mehr erreichbar ist. Das geht nur, wenn IP, Gateway und VLAN im Soll-Zustand zum Ist passen.
 - Auf der Profilseite setzt **NTP/Zeitzone auf alle Hosts anwenden** geänderte NTP-Server auf allen Hosts des Profils.
 

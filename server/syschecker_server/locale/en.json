@@ -522,6 +522,7 @@
   "blockiert durch: {0}": "blocked by: {0}",
   "chrony neu starten fehlgeschlagen: {0}": "Restarting chrony failed: {0}",
   "chrony: NTP-Server {0} (vorherige pool/server-Zeilen auskommentiert)": "chrony: NTP servers {0} (previous pool/server lines commented out)",
+  "chrony: nur NTP-Server {0} (pool/server/sourcedir-Zeilen auskommentiert)": "chrony: only NTP servers {0} (pool/server/sourcedir lines commented out)",
   "crontab -u {0} fehlgeschlagen: {1}": "crontab -u {0} failed: {1}",
   "dpkg-query fehlgeschlagen: {0}": "dpkg-query failed: {0}",
   "echo syschecker: Profil {0} ({1}) unterstützt keine Installation per PXE - boote lokal": "echo syschecker: profile {0} ({1}) does not support installation via PXE - booting locally",

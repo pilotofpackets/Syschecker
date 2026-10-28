@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.3"
+AGENT_VERSION = "0.11.4"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -2214,10 +2214,11 @@ def time_set(params: dict, root: str = "/") -> tuple:
                                  and not os.path.exists(os.path.join(root, "lib/systemd/systemd-timesyncd"))
                                  and not os.path.exists(os.path.join(root, "usr/lib/systemd/systemd-timesyncd")))
         if use_chrony:
-            # vorhandene pool/server-Zeilen auskommentieren (gesperrte öffentliche Server), eigene ergänzen
+            # vorhandene pool/server/sourcedir-Zeilen auskommentieren (öffentliche Pools, NTP vom DHCP,
+            # sources.d) – es gelten nur die gesetzten Server; eigene ergänzen
             lines = []
             for line in _strip_ntp_block(read_file(chrony)).splitlines():
-                if re.match(r"^\s*(pool|server)\s", line):
+                if re.match(r"^\s*(pool|server|peer|sourcedir)\s", line):
                     line = "#syschecker-off# " + line
                 lines.append(line)
             block = [NTP_BEGIN] + ["server %s iburst" % s for s in servers] + [NTP_END]
@@ -2228,7 +2229,7 @@ def time_set(params: dict, root: str = "/") -> tuple:
                 rc, o, e = run(["systemctl", "restart", "chronyd"], timeout=60)
             if rc != 0:
                 return rc, "", "chrony neu starten fehlgeschlagen: %s" % (e or o)
-            log_lines.append("chrony: NTP-Server %s (vorherige pool/server-Zeilen auskommentiert)" % ", ".join(servers))
+            log_lines.append("chrony: nur NTP-Server %s (pool/server/sourcedir-Zeilen auskommentiert)" % ", ".join(servers))
         else:
             ddir = os.path.join(root, "etc/systemd/timesyncd.conf.d")
             if not os.path.isdir(os.path.join(root, "etc/systemd")):
@@ -2247,6 +2248,27 @@ def time_set(params: dict, root: str = "/") -> tuple:
         log_lines.append("synchronisiert: %s" % ({"yes": "ja", "no": "noch nicht (kann ein paar Minuten dauern)"}
                                                 .get(o.strip(), o.strip() or "unbekannt")))
     return 0, "\n".join(log_lines) + "\n", ""
+
+
+def ntp_config_missing(root: str = "/") -> bool:
+    """Gesetzte NTP-Server nicht (mehr) wirksam? Z. B. chrony nachträglich installiert: es löst timesyncd ab und
+    bringt die Ubuntu-Pools mit."""
+    chrony = _chrony_conf(root)
+    if chrony and (_service_active("chrony") or _service_active("chronyd")):
+        return NTP_BEGIN not in read_file(chrony)
+    if _service_active("systemd-timesyncd"):
+        return not os.path.exists(os.path.join(root, "etc/systemd/timesyncd.conf.d/50-syschecker.conf"))
+    return False
+
+
+def reapply_ntp(state: dict, root: str = "/") -> str:
+    """Nach Paketänderungen: gesetzte NTP-Server erneut anwenden, falls der Zeitdienst gewechselt hat."""
+    servers = (state or {}).get("ntp_servers") or []
+    if not servers or not ntp_config_missing(root):
+        return ""
+    rc, out, err = time_set({"servers": servers, "_wait": 0}, root)
+    return "\n--- NTP ---\nZeitdienst gewechselt – gesetzte NTP-Server erneut angewendet:\n%s%s" % (
+        out, ("Fehler: %s\n" % err) if rc else "")
 
 
 def _strip_ntp_block(text: str) -> str:
@@ -5001,6 +5023,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = diagnose(params)
         elif jtype == "time_set":
             rc, out, err = time_set(params)
+            if rc == 0 and state is not None and params.get("servers"):
+                state["ntp_servers"] = [s for s in params["servers"] if isinstance(s, str) and NTP_RE.match(s)][:8]
         elif jtype == "nic_apply":
             rc, out, err = nic_apply(params, config or {}, state or {})
         elif jtype == "nic_remove":
@@ -5035,6 +5059,11 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
     except Exception as e:  # noqa: BLE001 – unerwartete Parameter dürfen den Agent nicht beenden
         import traceback
         return "failed", 2, "Interner Fehler: %r\n%s" % (e, traceback.format_exc()[-3000:]), None
+    if jtype in ("install", "upgrade", "full_upgrade", "remove", "autoremove") and rc == 0:
+        try:
+            out = (out or "") + reapply_ntp(state)
+        except (OSError, ValueError) as e:
+            out = (out or "") + "\nNTP erneut anwenden fehlgeschlagen: %s\n" % e
     output = (out or "") + (("\n--- stderr ---\n" + err) if err and err.strip() else "")
     # Ausgabe begrenzen (Ende ist meist interessanter)
     if len(output) > 60000:

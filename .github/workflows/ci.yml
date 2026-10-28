@@ -1,8 +1,16 @@
 name: CI
 
+# Nicht bei jedem Push auf jeden Branch (verbraucht Actions-Minuten): nur main, Pull Requests und von Hand
+# (Actions → CI → Run workflow). Ein neuer Lauf für denselben Branch bricht den alten ab.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:

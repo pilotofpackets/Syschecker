@@ -266,3 +266,29 @@ def test_job_page_shows_diagnose_output_live(app, client, web):
     d = web.get(url + "/live").json()
     assert d["status"] == "success" and "NTP service: active" in d["output"]
     assert f"{url}/live" not in web.get(url).text                  # fertig: keine Abfrage mehr
+
+
+def test_chrony_only_given_servers_and_reapplied_after_install(tmp_path, monkeypatch):
+    # Ubuntu 24.04: chrony nachträglich installiert löst timesyncd ab und bringt Pools + sourcedir mit –
+    # der Agent wendet die gesetzten Server danach erneut an, und zwar NUR diese
+    conf = tmp_path / "etc/chrony/chrony.conf"
+    conf.parent.mkdir(parents=True)
+    conf.write_text(POOL + "sourcedir /run/chrony-dhcp\nsourcedir /etc/chrony/sources.d\n")
+    calls = fake_run(monkeypatch, active=("chrony",))
+    state = {"ntp_servers": ["10.20.32.11", "ntp.die-temps.com"]}
+    assert agent.ntp_config_missing(str(tmp_path))
+    out = agent.reapply_ntp(state, str(tmp_path))
+    text = conf.read_text()
+    assert "erneut angewendet" in out and "server 10.20.32.11 iburst" in text and "server ntp.die-temps.com iburst" in text
+    assert "#syschecker-off# sourcedir /run/chrony-dhcp" in text and "#syschecker-off# pool ntp.ubuntu.com" in text
+    assert not agent.ntp_config_missing(str(tmp_path)) and agent.reapply_ntp(state, str(tmp_path)) == ""
+    assert ["systemctl", "restart", "chrony"] in calls
+    assert agent.reapply_ntp({}, str(tmp_path)) == ""              # nie gesetzt: nichts anfassen
+
+
+def test_time_set_job_remembers_servers(monkeypatch):
+    fake_run(monkeypatch)
+    monkeypatch.setattr(agent, "time_set", lambda params, root="/": (0, "ok\n", ""))
+    state = {}
+    agent.execute_job({"type": "time_set", "params": {"servers": ["10.0.0.1", "bad;x"]}}, None, {}, state)
+    assert state["ntp_servers"] == ["10.0.0.1"]
