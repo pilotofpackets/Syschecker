@@ -259,6 +259,21 @@ details summary { cursor: pointer; color: var(--accent); }
 .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .bar-track { display: block; height: 14px; }
 .bar-fill { display: block; height: 14px; min-width: 2px; background: var(--accent); border-radius: 0 4px 4px 0; }
+.bar-fill.crit { background: var(--crit); }
+.bar-label .badge { font-size: 10px; padding: 0 5px; vertical-align: 1px; }
+/* Dashboard-Anordnung: oben Zustand + Updates, Kacheln und Karten füllen ihre Reihe ohne Lücken */
+.dash-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-bottom: 8px; }
+.dash-top > .panel { margin-bottom: 0; }
+.tile-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.tile-row > .tile { flex: 1 1 140px; min-width: 0; }
+.dist-row { display: flex; flex-wrap: wrap; gap: 16px; }
+.dash-left { display: flex; flex-direction: column; min-width: 0; }
+.dash-left > .panel { margin-bottom: 0; }
+.dash-left .section-title { margin-top: 18px; }
+.tile-row.tiles-5 > .tile { flex-basis: calc((100% - 40px) / 5); }
+.dist-row > .panel { flex: 1 1 calc((100% - (var(--cols, 4) - 1) * 16px) / var(--cols, 4)); min-width: 280px; margin-bottom: 0; }
+@media (max-width: 1000px) { .dash-top { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .tile-row.tiles-5 > .tile { flex-basis: calc((100% - 10px) / 2); } }
 .bar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
 .statusbar { display: flex; gap: 2px; height: 16px; border-radius: 4px; overflow: hidden; background: var(--code-bg); }
 .statusbar .seg.ok { background: var(--ok); } .statusbar .seg.crit { background: var(--crit); } .statusbar .seg.warn { background: var(--warn); }

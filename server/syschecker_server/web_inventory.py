@@ -343,9 +343,10 @@ def service_detail(request: Request, name: str, user: str = Depends(require_web_
 # Dashboard
 # --------------------------------------------------------------------------
 
-def _dist(rows: list[dict], key: str, label=None, link=None, limit: int = 12) -> dict:
-    """Verteilung als sortierte Balkenliste; der Rest wird zu 'Weitere' zusammengefasst."""
-    counts = Counter((r.get(key) or "unbekannt") for r in rows)
+def _dist(rows: list[dict], key: str, label=None, link=None, limit: int = 12, counts: dict | None = None) -> dict:
+    """Verteilung als sortierte Balkenliste; der Rest wird zu 'Weitere' zusammengefasst. Statt rows/key gehen auch
+    fertige Zähler (counts)."""
+    counts = Counter(counts) if counts is not None else Counter((r.get(key) or "unbekannt") for r in rows)
     items = counts.most_common()
     head, tail = items[:limit], items[limit:]
     out = [{"label": label(k) if label else k, "value": v, "link": link(k) if link else None} for k, v in head]
@@ -397,24 +398,25 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
         "profiles": len({h["profile"] for h in hosts if h["profile"]}),
     }
     q = lambda v: quote(str(v), safe="")
+    # Verteilungen als gleich hohe Karten: je höchstens 6 Einträge, der Rest als „n weitere“
+    sw = db.query("SELECT category, COUNT(DISTINCT host_id) AS n FROM host_software GROUP BY category")
     dists = [
-        ("Betriebssysteme", _dist(hosts, "os", link=lambda k: f"/search?q={q(k.split(' ')[0])}")),
-        ("Kernel", _dist(hosts, "kernel", link=lambda k: "/kernels")),
+        ("Betriebssysteme", _dist(hosts, "os", link=lambda k: f"/search?q={q(k.split(' ')[0])}", limit=6)),
+        ("Kernel", _dist(hosts, "kernel", link=lambda k: "/kernels", limit=6)),
         ("Profile", _dist([dict(h, profile=h["profile"] or "ohne Profil") for h in hosts], "profile",
-                          link=lambda k: f"/profiles/{q(k)}" if k != "ohne Profil" else None)),
-        ("Virtualisierung", _dist(hosts, "virt")),
-        ("Firewall", _dist(hosts, "fw", link=lambda k: "/network")),
-        ("Agent-Versionen", _dist(hosts, "agent")),
-        ("Container-Images", _dist(containers, "image", link=lambda k: f"/containers?q={q(k)}", limit=10)),
+                          link=lambda k: f"/profiles/{q(k)}" if k != "ohne Profil" else None, limit=6)),
+        ("Virtualisierung", _dist(hosts, "virt", limit=6)),
+        ("Firewall", _dist(hosts, "fw", link=lambda k: "/network", limit=6)),
+        ("Agent-Versionen", _dist(hosts, "agent", limit=6)),
+        ("Software-Kategorien", _dist([], "", counts={r["category"]: r["n"] for r in sw},
+                                      link=lambda k: "/software", limit=6)),
+        ("Container-Images", _dist(containers, "image", link=lambda k: f"/containers?q={q(k)}", limit=6)),
     ]
+    dists = [(t, d) for t, d in dists if d["items"]]              # leere Karten (z. B. keine Container) weglassen
     pending = db.query("SELECT name, COUNT(DISTINCT host_id) AS n, MAX(security) AS sec FROM updates "
                        "GROUP BY name ORDER BY sec DESC, n DESC, name LIMIT 10")
-    dists.append(("Häufigste ausstehende Updates", {
-        "items": [{"label": f"{p['name']} (Sicherheit)" if p["sec"] else p["name"], "value": p["n"],
-                   "link": f"/packages/{q(p['name'])}"} for p in pending],
-        "max": max([p["n"] for p in pending] or [1]), "distinct": len(pending), "unit": "Hosts"}))
-    sw = db.query("SELECT category, COUNT(DISTINCT host_id) AS n FROM host_software GROUP BY category ORDER BY n DESC")
-    dists.append(("Software-Kategorien (Hosts)", {
-        "items": [{"label": s["category"], "value": s["n"], "link": "/software"} for s in sw],
-        "max": max([s["n"] for s in sw] or [1]), "distinct": len(sw)}))
-    return render(request, "stats.html", kpi=kpi, dists=dists)
+    total_pending = one("SELECT COUNT(DISTINCT name) AS n FROM updates")
+    top_updates = {"items": [{"label": p["name"], "security": bool(p["sec"]), "value": p["n"],
+                              "link": f"/packages/{q(p['name'])}"} for p in pending],
+                   "max": max([p["n"] for p in pending] or [1]), "distinct": total_pending}
+    return render(request, "stats.html", kpi=kpi, dists=dists, top_updates=top_updates)

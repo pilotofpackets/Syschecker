@@ -170,8 +170,14 @@ def test_stats_dashboard(app, client, web):
         r["os"]["version_id"] = ver
         r["os"]["pretty_name"] = f"Ubuntu {ver} LTS"
         r["kernel"]["release"] = kernel
+        if i == 0:
+            r["updates"] = [{"name": "openssl", "current_version": "3.0.13-0ubuntu3.1", "new_version": "3.0.13-0ubuntu3.4",
+                             "arch": "amd64", "source": "noble-security", "security": True}]
         agent(app, creds["agent_token"]).post("/api/v1/agent/report", json=r)
     page = web.get("/dashboard").text
     assert "verschiedene Kernel" in page and "Ubuntu 24.04 LTS" in page and "6.8.0-48-generic" in page
     assert ">3</div><div class=\"label\">Hosts" in page.replace("\n", "").replace("  ", "")
     assert "Software-Kategorien" in page and "Webserver / Proxy" in page
+    # ausstehende Updates mit Sicherheitsmarke; leere Verteilungen (keine Container) entfallen
+    assert 'href="/packages/openssl"' in page and 'badge crit">Sicherheit' in page
+    assert "Container-Images</h2>" not in page and "Verteilung" in page

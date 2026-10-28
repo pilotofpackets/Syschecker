@@ -9,56 +9,68 @@
   <div class="num">{{ value }}</div><div class="label">{{ label }}</div></a>
 {%- endmacro %}
 
-<div class="grid">
-  {{ tile(kpi.hosts, 'Hosts', '/') }}
-  {{ tile(kpi.kernels, 'verschiedene Kernel', '/kernels') }}
-  {{ tile(kpi.os_versions, 'OS-Versionen') }}
-  {{ tile(kpi.profiles, 'Profile in Nutzung', '/profiles') }}
-  {{ tile(kpi.packages, 'verschiedene Pakete', '/packages') }}
-  {{ tile(kpi.containers_running ~ ' / ' ~ kpi.containers, 'Container laufend / gesamt', '/containers') }}
-  {{ tile(kpi.images, 'Container-Images', '/containers') }}
-  {{ tile(kpi.subnets, 'Subnetze · ' ~ kpi.ips ~ ' IPs', '/network') }}
-  {{ tile(kpi.accounts, 'Personenkonten', '/accounts?filter=human') }}
-  {{ tile(kpi.admins, 'Konten mit Admin-Rechten', '/accounts?filter=admin') }}
-</div>
-
-<div class="panel">
-  <h2 style="margin-top:0">Zustand</h2>
-  {% set total = kpi.hosts or 1 %}
-  <div class="statusbar" role="img" aria-label="{{ kpi.online }} online, {{ kpi.offline }} offline, {{ kpi.new }} neu">
-    {% for key, n, label in [('ok', kpi.online, 'online'), ('crit', kpi.offline, 'offline'), ('warn', kpi.new, 'neu')] if n %}
-    <div class="seg {{ key }}" style="flex:{{ n }}" title="{{ n }} {{ label }}"></div>
+{% macro bars(d, unit) %}
+  <div class="bars">
+    {% for i in d['items'] %}
+    <a class="bar-row" {% if i.link %}href="{{ i.link }}"{% endif %} title="{{ i.label }}: {{ i.value }} {{ unit }}">
+      <span class="bar-label">{{ i.label }}{% if i.security %} <span class="badge crit">Sicherheit</span>{% endif %}</span>
+      <span class="bar-track"><span class="bar-fill {{ 'crit' if i.security }}" style="width:{{ (100 * i.value / d.max)|round(1) }}%"></span></span>
+      <span class="bar-value">{{ i.value }}</span>
+    </a>
     {% endfor %}
   </div>
-  <div class="legend">
-    <span><span class="status-dot online"></span>{{ kpi.online }} online</span>
-    <span><span class="status-dot offline"></span>{{ kpi.offline }} offline</span>
-    <span><span class="status-dot new"></span>{{ kpi.new }} neu</span>
+{% endmacro %}
+
+{# Oben, was Aufmerksamkeit braucht: Zustand und ausstehende Updates #}
+<div class="dash-top">
+  <div class="dash-left">
+    <div class="panel">
+      <div class="toolbar"><h2 style="margin:0">Zustand</h2><span class="muted">{{ kpi.hosts }} Hosts</span></div>
+      <div class="statusbar" role="img" aria-label="{{ kpi.online }} online, {{ kpi.offline }} offline, {{ kpi.new }} neu">
+        {% for key, n, label in [('ok', kpi.online, 'online'), ('crit', kpi.offline, 'offline'), ('warn', kpi.new, 'neu')] if n %}
+        <div class="seg {{ key }}" style="flex:{{ n }}" title="{{ n }} {{ label }}"></div>
+        {% endfor %}
+      </div>
+      <div class="legend">
+        <span><span class="status-dot online"></span>{{ kpi.online }} online</span>
+        <span><span class="status-dot offline"></span>{{ kpi.offline }} offline</span>
+        <span><span class="status-dot new"></span>{{ kpi.new }} neu</span>
+      </div>
+      <div class="tile-row tiles-5" style="margin-top:14px">
+        {{ tile(kpi.security_hosts, 'mit Sicherheitsupdates', '/packages?only_updates=1', 'crit' if kpi.security_hosts) }}
+        {{ tile(kpi.update_hosts, 'mit Updates', '/packages?only_updates=1', 'warn' if kpi.update_hosts) }}
+        {{ tile(kpi.reboot, 'Neustart nötig', '/kernels', 'warn' if kpi.reboot) }}
+        {{ tile(kpi.below_min, 'unter Mindestversion', '/min-versions', 'crit' if kpi.below_min) }}
+        {{ tile(kpi.fw_missing, 'Firewall inaktiv/fehlt', '/network', 'warn' if kpi.fw_missing) }}
+      </div>
+    </div>
+    <h2 class="section-title">Bestand</h2>
+    <div class="tile-row tiles-5">
+      {{ tile(kpi.hosts, 'Hosts', '/') }}
+      {{ tile(kpi.os_versions, 'OS-Versionen') }}
+      {{ tile(kpi.kernels, 'verschiedene Kernel', '/kernels') }}
+      {{ tile(kpi.profiles, 'Profile in Nutzung', '/profiles') }}
+      {{ tile(kpi.packages, 'verschiedene Pakete', '/packages') }}
+      {{ tile(kpi.containers_running ~ ' / ' ~ kpi.containers, 'Container laufend / gesamt', '/containers') }}
+      {{ tile(kpi.images, 'Container-Images', '/containers') }}
+      {{ tile(kpi.subnets, 'Subnetze · ' ~ kpi.ips ~ ' IPs', '/network') }}
+      {{ tile(kpi.accounts, 'Personenkonten', '/accounts?filter=human') }}
+      {{ tile(kpi.admins, 'Konten mit Admin-Rechten', '/accounts?filter=admin') }}
+    </div>
   </div>
-  <div class="grid" style="margin-top:14px;margin-bottom:0">
-    {{ tile(kpi.security_hosts, 'mit Sicherheitsupdates', '/packages?only_updates=1', 'crit' if kpi.security_hosts) }}
-    {{ tile(kpi.update_hosts, 'mit Updates', '/packages?only_updates=1', 'warn' if kpi.update_hosts) }}
-    {{ tile(kpi.reboot, 'Neustart nötig', '/kernels', 'warn' if kpi.reboot) }}
-    {{ tile(kpi.below_min, 'unter Mindestversion', '/min-versions', 'crit' if kpi.below_min) }}
-    {{ tile(kpi.fw_missing, 'Firewall inaktiv/fehlt', '/network', 'warn' if kpi.fw_missing) }}
+  <div class="panel">
+    <div class="toolbar"><h2 style="margin:0">Häufigste ausstehende Updates</h2>{% if top_updates.distinct %}<a class="muted" href="/packages?only_updates=1">{{ top_updates.distinct }} Pakete ›</a>{% endif %}</div>
+    {% if top_updates['items'] %}{{ bars(top_updates, 'Host(s)') }}{% else %}<p class="muted">Keine ausstehenden Updates.</p>{% endif %}
   </div>
 </div>
 
-<div class="cols">
+<h2 class="section-title">Verteilung</h2>
+{% set n = dists|length %}
+<div class="dist-row" style="--cols: {{ 3 if n in (3, 5, 6, 9) else 2 if n in (2, 4) else 4 }}">
 {% for title, d in dists %}
   <div class="panel">
-    <div class="toolbar"><h2 style="margin:0">{{ title }}</h2>{% if d.distinct %}<span class="muted">{{ d.distinct }} verschiedene</span>{% endif %}</div>
-    {% if d['items'] %}
-    <div class="bars">
-      {% for i in d['items'] %}
-      <a class="bar-row" {% if i.link %}href="{{ i.link }}"{% endif %} title="{{ i.label }}: {{ i.value }} {{ d.unit or ('Host(s)' if 'Container' not in title else 'Container') }}">
-        <span class="bar-label">{{ i.label }}</span>
-        <span class="bar-track"><span class="bar-fill" style="width:{{ (100 * i.value / d.max)|round(1) }}%"></span></span>
-        <span class="bar-value">{{ i.value }}</span>
-      </a>
-      {% endfor %}
-    </div>
-    {% else %}<p class="muted">Keine Daten.</p>{% endif %}
+    <div class="toolbar"><h2 style="margin:0">{{ title }}</h2>{% if d.distinct > 1 %}<span class="muted">{{ d.distinct }} verschiedene</span>{% endif %}</div>
+    {{ bars(d, 'Container' if 'Container' in title else 'Host(s)') }}
   </div>
 {% endfor %}
 </div>
