@@ -81,7 +81,7 @@ def test_container_pages_and_metrics(app, client, api, web):
     assert "Update verfügbar" in web.get("/containers?filter=updates").text
     page = web.get(f"/hosts/{creds['host_id']}?tab=containers").text
     assert "Docker 27.3.1" in page and "Projekt aktualisieren" in page
-    assert "Container-Updates" in web.get("/").text
+    assert "/containers?filter=updates" in web.get("/").text
     r = web.post(f"/hosts/{creds['host_id']}/jobs", data={"type": "container_restart", "container": "frigate",
                                                         "back": "containers"}, follow_redirects=False)
     assert "tab=containers" in r.headers["location"] and "msg=" in r.headers["location"]

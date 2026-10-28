@@ -1,7 +1,13 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}VM-Sicherung{% endblock %}
 {% block content %}
 <h1>VM-Sicherung</h1>
+{% if not clusters %}
+{{ m.empty_state('▦', 'Proxmox ist nicht eingerichtet',
+    'VM-Sicherung legt Backups und Snapshots für Proxmox-VMs an. Dafür zuerst eine Proxmox-Umgebung mit API-Token anlegen.',
+    '/settings/proxmox', 'Proxmox einrichten') }}
+{% else %}
 <p class="muted">Automatische Backups (vzdump) und rollierende Snapshots für Proxmox-VMs – auch für fremde VMs ohne Agent.
 Backups gehen an <strong>Sicherungsziele</strong>, die hier einmal angelegt und in den Plänen nur noch ausgewählt werden:
 Proxmox-Storages (Proxmox Backup Server, NFS, SMB …) oder – als zweiter Ort – <strong>S3, SFTP oder FTP</strong>.
@@ -152,4 +158,5 @@ Aufbewahrung je Ziel: die letzten N Sicherungen (je VM) bleiben, ältere werden 
     {% else %}<tr><td colspan="4" class="muted">Noch keine Läufe.</td></tr>{% endfor %}
   </table>
 </div>
+{% endif %}
 {% endblock %}

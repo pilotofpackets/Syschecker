@@ -1,11 +1,16 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}VM-Vorlagen{% endblock %}
 {% block content %}
 <div class="toolbar">
   <h1 style="margin:0">VM-Vorlagen</h1>
-  {% if can('admin') %}<a class="btn" href="/vm-templates?edit=new">+ Vorlage</a>{% endif %}
+  {% if clusters and can('admin') %}<a class="btn" href="/vm-templates?edit=new">+ Vorlage</a>{% endif %}
 </div>
+{% if not clusters and not templates_ and not editing %}
+{{ m.empty_state('▦', 'Proxmox ist nicht eingerichtet',
+    'VM-Vorlagen beschreiben, welche VMs bestellt werden dürfen (Umgebung, Template, Größe). Dafür zuerst eine Proxmox-Umgebung mit API-Token anlegen.',
+    '/settings/proxmox', 'Proxmox einrichten') }}
+{% else %}
 <p class="muted">Katalog für Bestellungen – z. B. aus einem Bestellportal über die API (<code>POST /api/v1/vms</code>, siehe <code>docs/api-vms.md</code>).
 Eine Vorlage legt Umgebung, Template und Größe fest; Bestellungen dürfen die Größe bis zu den Grenzen ändern.</p>
 <div class="panel">
@@ -49,5 +54,6 @@ Eine Vorlage legt Umgebung, Template und Größe fest; Bestellungen dürfen die 
     <button type="submit" style="margin-top:12px">Speichern</button>
   </form>
 </div>
+{% endif %}
 {% endif %}
 {% endblock %}

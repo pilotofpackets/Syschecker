@@ -1,12 +1,17 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}VMs{% endblock %}
 {% block content %}
 <div class="toolbar">
   <h1 style="margin:0">Virtuelle Maschinen</h1>
-  <div>{% if can('operator') %}<a class="btn secondary" href="/vm-templates">VM-Vorlagen</a>
+  <div>{% if has_clusters and can('operator') %}<a class="btn secondary" href="/vm-templates">VM-Vorlagen</a>
   <form class="inline" method="post" action="/vms/sync"><button type="submit" class="secondary">Jetzt abgleichen</button></form>{% endif %}</div>
 </div>
+{% if not has_clusters and not vms %}
+{{ m.empty_state('▦', 'Proxmox ist nicht eingerichtet',
+    'Hier erscheinen alle VMs und Container deiner Proxmox-Umgebungen mit Status, Snapshots und Backups. Dafür eine Umgebung mit API-Token anlegen.',
+    '/settings/proxmox', 'Proxmox einrichten') }}
+{% else %}
 <p class="muted">Alle VMs und Container der Proxmox-Umgebungen – Status direkt von Proxmox (jede Minute), Snapshots und Backups alle 30 Minuten.
 Zuordnung zum Host über die MAC-Adresse. Letzter Abgleich {{ last_sync|ago }}.</p>
 {% for name, err in errors.items() %}<div class="flash error">{{ name }}: {{ err }}</div>{% endfor %}
@@ -31,4 +36,5 @@ Zuordnung zum Host über die MAC-Adresse. Letzter Abgleich {{ last_sync|ago }}.<
   </table>
   {% set tpl = vms|selectattr('template')|list %}{% if tpl %}<p class="muted">Templates: {% for t in tpl %}{{ t.cluster }}/{{ t.vmid }} {{ t.name }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
+{% endif %}
 {% endblock %}

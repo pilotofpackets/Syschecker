@@ -144,6 +144,17 @@ if (!window.runExport) {
 {%- endmacro %}
 
 
+{% macro empty_state(icon, title, text, href, label, role='admin', who='Einrichten kann ein Admin.') -%}
+{# Leerzustand für eine Funktion, die noch nicht eingerichtet ist – mit Weg zur Einstellung. #}
+<div class="empty-state"><div class="empty-icon">{{ icon }}</div><h2>{{ title }}</h2><p class="muted">{{ text }}</p>
+  {% if can(role) %}<a class="btn" href="{{ href }}">{{ label }}</a>{% else %}<p class="muted">{{ who }}</p>{% endif %}</div>
+{%- endmacro %}
+
+{% macro action_chip(kind, icon, title, sub, href, role='viewer') -%}
+{# Kompakter Knopf in der Aktionsleiste über den Kacheln; Erklärung als Tooltip. #}
+{% if can(role) %}<a class="action-chip" href="{{ href }}" title="{{ sub }}"><span class="action-icon {{ kind }}">{{ icon }}</span>{{ title }}</a>{% endif %}
+{%- endmacro %}
+
 {% macro action_link(kind, icon, title, sub, href, role='viewer') -%}
 {# Knopf in einer Aktionskarte (rechts neben den Kacheln); nur sichtbar, wer es auch darf. #}
 {% if can(role) %}<a class="action-btn" href="{{ href }}"><span class="action-icon {{ kind }}">{{ icon }}</span><span class="action-text"><strong>{{ title }}</strong><small>{{ sub }}</small></span><span class="action-arrow">›</span></a>{% endif %}

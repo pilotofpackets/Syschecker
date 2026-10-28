@@ -323,3 +323,13 @@ def test_about_page_and_footer(app, api, web, client):
     assert f"Linux-Agent {a['linux_agent']['version']}" in dash and 'href="/about"' in dash
     assert "Windows-Agent" not in client.get("/login").text                # Versionen der Agents nur angemeldet
     assert "nicht in SYSVOL ablegen" in web.get("/clients/gpo").text
+
+
+def test_not_configured_pages_point_to_settings(app, web):
+    # ohne Quelle bzw. ohne Proxmox: Leerzustand mit Weg zur Einrichtung statt leerer Tabelle
+    page = web.get("/discovery").text
+    assert "Erkennung ist nicht eingerichtet" in page and 'href="/settings/discovery"' in page
+    assert "/discovery/run" not in page
+    for path in ("/vms", "/proxmox-health", "/vm-policies", "/vm-templates"):
+        page = web.get(path).text
+        assert "Proxmox ist nicht eingerichtet" in page and 'href="/settings/proxmox"' in page, path

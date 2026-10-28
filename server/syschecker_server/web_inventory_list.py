@@ -32,7 +32,7 @@ def inventory_page(request: Request, role: str = "", os: str = "", q: str = "", 
     _check(role, os)
     items = inventory.rows(db, settings, role, os, q)
     return render(request, "inventory_list.html", items=items, s=inventory.summary(items), role=role, os_f=os, q=q,
-                  ROLES=ROLES, OSES=OSES, COLUMNS=inventory.COLUMNS)
+                  INV_ROLES=ROLES, OSES=OSES, COLUMNS=inventory.COLUMNS)
 
 
 @router.get("/inventory.csv")

@@ -3,37 +3,65 @@
 {% block content %}
 <h1>Berichte &amp; Export</h1>
 
-<div class="panel">
-  <h2 style="margin-top:0">Patch-Bericht</h2>
-  <p class="muted">Was wurde im Monat aktualisiert, wo sind Sicherheitsupdates überfällig, welche Hosts warten auf einen Neustart, welche Betriebssysteme laufen aus.
-  Als Nachweis z. B. für Audits oder die Geschäftsführung.</p>
-  <form method="get" action="/reports/patch">
-    <div class="fields">
-      <label class="field">Monat<select name="month">{% for m in months %}<option value="{{ m }}" {{ 'selected' if m == default_month }}>{{ m }}{{ ' (läuft)' if loop.first }}</option>{% endfor %}</select></label>
-      <label class="field">Hosts<select name="group"><option value="">alle Hosts</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
+{# Patch-Bericht als „Dokument“: links eine angedeutete Seite, rechts Monat, Hosts und Ausgabe #}
+<section class="report-hero">
+  <div class="paper" aria-hidden="true">
+    <div class="paper-head"></div>
+    <div class="paper-kpis"><span></span><span></span><span></span></div>
+    <div class="paper-bars"><i style="height:40%"></i><i style="height:65%"></i><i style="height:30%"></i><i style="height:85%"></i><i style="height:55%"></i><i style="height:70%"></i></div>
+    <div class="paper-line"></div><div class="paper-line short"></div><div class="paper-line"></div>
+    <span class="paper-stamp">PDF</span>
+  </div>
+  <form class="hero-body" method="get" action="/reports/patch">
+    <div class="eyebrow">Monatsbericht</div>
+    <h2>Patch-Bericht</h2>
+    <p class="muted">Was im Monat aktualisiert wurde, wo Sicherheitsupdates überfällig sind, wer auf einen Neustart wartet und welche Betriebssysteme auslaufen – als Nachweis für Audits oder die Geschäftsführung.</p>
+    <div class="hero-label">Monat</div>
+    <div class="month-strip">
+      {% for m in months %}<label class="month-chip"><input type="radio" name="month" value="{{ m }}" {{ 'checked' if m == default_month }}><span>{{ m }}{% if loop.first %} <small>läuft</small>{% endif %}</span></label>{% endfor %}
     </div>
-    <div style="display:flex;gap:8px;margin-top:10px">
-      <button type="submit" name="format" value="html">Anzeigen</button>
-      <button type="submit" name="format" value="pdf" class="secondary">PDF</button>
-      <button type="submit" name="format" value="csv" class="secondary">CSV</button>
+    <div class="hero-row">
+      <label class="hero-label" for="rep_group">Hosts</label>
+      <select id="rep_group" name="group"><option value="">alle Hosts</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select>
+    </div>
+    <div class="hero-actions">
+      <button type="submit" name="format" value="html">Bericht ansehen</button>
+      <button type="submit" name="format" value="pdf" class="secondary">⤓ PDF</button>
+      <button type="submit" name="format" value="csv" class="secondary">⤓ CSV</button>
+    </div>
+    <div class="hero-foot">
+      {% if schedules %}<span class="badge ok">per E-Mail</span> monatlich über {% for s in schedules %}<strong>{{ s.name }}</strong>{% if s.last_result %} <span class="muted">({{ s.last_result }})</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %} · <a href="/schedules">Zeitpläne</a>
+      {% else %}<span class="badge">nicht automatisch</span> Monatlich als PDF per E-Mail: unter <a href="/schedules">Zeitpläne</a> die Aktion „Patch-Bericht des Vormonats“ anlegen.{% endif %}
     </div>
   </form>
-  <p class="muted" style="font-size:12px;margin-bottom:0">Monatlich per E-Mail (PDF im Anhang): unter <a href="/schedules">Zeitpläne</a> die Aktion „Patch-Bericht des Vormonats“ anlegen, z. B. Mo–Fr 07:00 – er geht dann am ersten Werktag raus.
-  {% if schedules %}Eingerichtet: {% for s in schedules %}<strong>{{ s.name }}</strong>{% if s.last_result %} <span class="muted">({{ s.last_result }})</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %}{% else %}Noch kein Zeitplan eingerichtet.{% endif %}</p>
-</div>
+</section>
 
-<div class="panel">
-  <h2 style="margin-top:0">Daten-Export (CSV / JSON)</h2>
-  <p class="muted">CSV: Semikolon-getrennt, UTF-8 – öffnet sich direkt in Excel oder LibreOffice. JSON: eine Liste von Objekten (Spaltenname → Wert), z. B. für Skripte. Dieselben Daten per API: <code>GET /api/v1/exports/{art}</code>.</p>
-  <form method="get" id="csvform">
-    <div class="fields">
-      <label class="field" style="max-width:320px">Hosts<select name="group"><option value="">alle Hosts</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
-      <label class="field" style="max-width:320px">nur Zeilen mit (optional)<input name="q" placeholder="z. B. ubuntu, 10.0.30., nginx"></label>
+{# Daten-Export als Dateiablage: ein Filter für alle, je Datenart eine Karte mit CSV und JSON #}
+<form method="get" id="csvform">
+  <div class="export-head">
+    <div>
+      <h2 class="section-title" style="margin:0">Daten-Export</h2>
+      <div class="muted" style="font-size:13px">CSV öffnet direkt in Excel oder LibreOffice · JSON für Skripte · per API: <code>GET /api/v1/exports/{art}</code></div>
     </div>
-    <table style="margin-top:10px">
-      {% for k, v in kinds.items() %}<tr><td>{{ v }}</td><td style="white-space:nowrap"><button type="submit" class="secondary small" formaction="/export/{{ k }}.csv">CSV</button> <button type="submit" class="secondary small" formaction="/export/{{ k }}.json">JSON</button></td></tr>{% endfor %}
-      <tr><td>Kennzahlen der Übersicht</td><td style="white-space:nowrap"><button type="submit" class="secondary small" formaction="/export/summary.csv">CSV</button> <button type="submit" class="secondary small" formaction="/export/summary.json">JSON</button></td></tr>
-    </table>
-  </form>
-</div>
+    <div class="export-filter">
+      <select name="group" aria-label="Hosts"><option value="">alle Hosts</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select>
+      <input name="q" placeholder="nur Zeilen mit … (z. B. nginx, 10.0.30.)" aria-label="nur Zeilen mit">
+    </div>
+  </div>
+  {% set icons = {'hosts': '▤', 'updates': '⬆', 'packages': '▦', 'vulns': '⚠', 'health': '♥', 'services': '⚙', 'accounts': '◉', 'network': '⇄', 'containers': '◫'} %}
+  <div class="file-grid">
+    {% for k, v in kinds.items() %}
+    <div class="file-card">
+      <div class="file-icon">{{ icons.get(k, '▤') }}</div>
+      <div class="file-name">{{ v }}</div>
+      <div class="file-actions"><button type="submit" class="small secondary" formaction="/export/{{ k }}.csv">CSV</button><button type="submit" class="small secondary" formaction="/export/{{ k }}.json">JSON</button></div>
+    </div>
+    {% endfor %}
+    <div class="file-card">
+      <div class="file-icon">∑</div>
+      <div class="file-name">Kennzahlen der Übersicht</div>
+      <div class="file-actions"><button type="submit" class="small secondary" formaction="/export/summary.csv">CSV</button><button type="submit" class="small secondary" formaction="/export/summary.json">JSON</button></div>
+    </div>
+  </div>
+</form>
 {% endblock %}

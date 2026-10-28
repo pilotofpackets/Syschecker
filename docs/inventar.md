@@ -16,16 +16,16 @@ Nachschlagen, für die Hardware-Planung und als Export für Excel oder eine Inve
 | **Inventarnummer, Anschaffung, Garantie bis** | von Hand oder per CSV-Import |
 | Agent-Version, Status, erstmals/zuletzt gesehen, Grundschutz, Lücken, veraltete Programme | syschecker |
 
-Oben stehen Kennzahlen: Anzahl je Art, Betriebssysteme, häufigste Modelle, **Garantie endet in ≤ 90 Tagen**,
-**Support-Ende in ≤ 180 Tagen**, Rechner ohne Inventarnummer. Filter: Rolle, System, Suche (Name, Modell,
-Seriennummer, Standort …).
+Oben stehen Kennzahlen: Anzahl je Art, **Garantie endet in ≤ 90 Tagen**, **Support-Ende in ≤ 180 Tagen**, Rechner
+ohne Inventarnummer. Filter über der Tabelle: Rolle (Server/Clients), System (Linux/Windows/macOS) und Suche (Name,
+Modell, Seriennummer, Standort …). Betriebssysteme und häufigste Modelle stehen aufklappbar unter *Verteilung*.
 
 Seriennummer und angemeldeter Benutzer kommen mit Linux-Agent 0.11.0, Windows-Agent 0.13.0-win und macOS-Agent
 0.2.0-mac; ältere Agents zeigen sie nach dem Update.
 
 ## Pflegen
 
-- **Je Zeile** „bearbeiten“: Inventarnummer, Anschaffung, Garantie bis, Standort, Ansprechpartner (Operatoren mit
+- **Je Zeile** über ✎ (rechts): Inventarnummer, Anschaffung, Garantie bis, Standort, Ansprechpartner (Operatoren mit
   Rechten auf den Host). Datum als `JJJJ-MM-TT` oder `TT.MM.JJJJ`.
 - **CSV-Import** (Admins, unten auf der Seite): Kopfzeile mit `Name` oder `Seriennummer` und beliebigen dieser Spalten:
   `Inventarnummer`, `Anschaffung`, `Garantie bis`, `Standort`, `Ansprechpartner`. Semikolon oder Komma. Leere Zellen

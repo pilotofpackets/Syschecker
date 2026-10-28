@@ -155,7 +155,7 @@ def test_page_dashboard_and_settings(app, web, pve):
     r = web.post("/proxmox-health/check")
     assert "Geprüft – 1 Problem(e)" in r.text and "ZFS-Pool rpool auf pve1: FAULTED" in r.text
     assert "pve-manager/8.2.4" in r.text and "local-lvm" in r.text
-    assert "Proxmox-Probleme (Nodes, Storage)" in web.get("/").text
+    assert "Proxmox-Probleme</div>" in web.get("/").text
     r = web.post("/proxmox-health/settings", data={"enabled": "1", "storage_warn": "90", "storage_crit": "80"})
     assert "kritisch muss über Warnung liegen" in r.text
     r = web.post("/proxmox-health/settings", data={"enabled": "1", "storage_warn": "70", "storage_crit": "90",

@@ -131,7 +131,7 @@ def vms_page(request: Request, q: str = "", stage: str = "", user: str = Depends
         rows = [r for r in rows if ql in (r["name"] or "").lower() or ql in (r["hostname"] or "").lower()
                 or ql == str(r["vmid"]) or ql in (r["node"] or "").lower()]
     errors = {c["name"]: db.get_setting(f"pve_sync_error_{c['id']}") for c in proxmox.list_clusters(db)}
-    return render(request, "vms.html", vms=rows, q=q, stage=stage, stages=stages,
+    return render(request, "vms.html", vms=rows, q=q, stage=stage, stages=stages, has_clusters=bool(errors),
                   errors={k: v for k, v in errors.items() if v},
                   last_sync=int(db.get_setting("pve_last_sync") or 0), ACTIONS=vms.ACTIONS)
 

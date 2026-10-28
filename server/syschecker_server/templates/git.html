@@ -6,7 +6,7 @@
 von Hand oder automatisch. Hinzufügen auf der Seite des Servers im Reiter <strong>Git</strong>. Anleitung: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md">docs/git.md</a>.</p>
 <div class="grid">
   {% for key, label, cls in [('current', 'aktuell', 'ok'), ('behind', 'neuer Stand verfügbar', 'warn'), ('dirty', 'lokale Änderungen', 'warn'), ('error', 'Fehler', 'crit'), ('unknown', 'noch nicht geprüft', '')] %}
-  <div class="card {{ cls if counts[key] else '' }}"><div class="num">{{ counts[key] }}</div><div class="label">{{ label }}</div></div>
+  <div class="tile {{ cls if counts[key] else 'zero' }}"><div class="num">{{ counts[key] }}</div><div class="label">{{ label }}</div></div>
   {% endfor %}
 </div>
 <div class="panel">

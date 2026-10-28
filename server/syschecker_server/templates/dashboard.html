@@ -21,54 +21,74 @@
   {% if pending|selectattr('existing_host_id')|list %}<p class="muted">„Bekannter Host“: gleiche Machine-ID wie ein vorhandener Host – normal nach einer Neuinstallation oder erneutem install.sh. Ist das nicht geplant, ablehnen: das kann ein Versuch sein, die Identität des Hosts zu übernehmen.</p>{% endif %}
 </div>
 {% endif %}
-<div class="side-layout">
-  <div>
-<div class="grid">
-  <div class="tile"><div class="num">{{ stats.total }}</div><div class="label">Hosts gesamt</div></div>
-  <div class="tile ok"><div class="num">{{ stats.online }}</div><div class="label">online</div></div>
-  <div class="tile {{ 'crit' if stats.offline }}"><div class="num">{{ stats.offline }}</div><div class="label">offline</div></div>
-  <div class="tile {{ 'warn' if stats.updates }}"><div class="num">{{ stats.updates }}</div><div class="label">mit Updates</div></div>
-  <div class="tile {{ 'crit' if stats.security }}"><div class="num">{{ stats.security }}</div><div class="label">mit Sicherheitsupdates</div></div>
-  <div class="tile {{ 'warn' if stats.reboot }}"><div class="num">{{ stats.reboot }}</div><div class="label">Neustart nötig</div></div>
-  <a class="tile {{ 'crit' if stats.vulns }}" href="/vulns" style="text-decoration:none;color:inherit"><div class="num">{{ stats.vulns }}</div><div class="label">mit bekannten Lücken</div></a>
-  <a class="tile {{ 'crit' if stats.health_crit else 'warn' if stats.health_warn }}" href="/health" style="color:inherit"><div class="num">{{ stats.health_hosts }}</div><div class="label" title="Platte voll, Dienst ausgefallen, Zertifikat läuft ab, Last …">mit Warnungen{% if stats.health_crit %} ({{ stats.health_crit }} kritisch){% endif %}</div></a>
-  <a class="tile {{ 'crit' if stats.patch_overdue }}" href="/health?kind=patch" style="color:inherit"><div class="num">{{ stats.patch_overdue }}</div><div class="label">Sicherheitsupdates zu lange offen</div></a>
-  <a class="tile {{ 'warn' if stats.eol_soon }}" href="/health?kind=eol" style="color:inherit"><div class="num">{{ stats.eol_soon }}</div><div class="label">Betriebssystem bald ohne Updates</div></a>
-  {% if stats.vm_backup %}<a class="tile warn" href="/health?kind=vmbackup" style="color:inherit"><div class="num">{{ stats.vm_backup }}</div><div class="label">VMs ohne aktuelles Backup</div></a>{% endif %}
-  {% if stats.pve_checked %}<a class="tile {{ 'crit' if stats.pve_problems }}" href="/proxmox-health" style="color:inherit"><div class="num">{{ stats.pve_problems }}</div><div class="label">Proxmox-Probleme (Nodes, Storage)</div></a>{% endif %}
-  {% if stats.maintenance %}<div class="tile"><div class="num">{{ stats.maintenance }}</div><div class="label">in Wartung (keine Meldungen)</div></div>{% endif %}
-  <div class="tile {{ 'warn' if stats.drift }}"><div class="num">{{ stats.drift }}</div><div class="label">weichen vom Profil ab</div></div>
-  <div class="tile"><div class="num">{{ stats.pending_jobs }}</div><div class="label">offene Jobs</div></div>
-  <a class="tile {{ 'crit' if stats.below_min }}" href="/min-versions" style="color:inherit"><div class="num">{{ stats.below_min }}</div><div class="label">unter Mindestversion</div></a>
-  {% if stats.containers %}
-  <a class="tile" href="/containers" style="color:inherit"><div class="num">{{ stats.containers }}</div><div class="label">Container</div></a>
-  <a class="tile {{ 'crit' if stats.container_problems }}" href="/containers?filter=problems" style="color:inherit"><div class="num">{{ stats.container_problems }}</div><div class="label">Container mit Problemen</div></a>
-  <a class="tile {{ 'warn' if stats.container_updates }}" href="/containers?filter=updates" style="color:inherit"><div class="num">{{ stats.container_updates }}</div><div class="label">Container-Updates</div></a>
-  {% endif %}
+<div class="action-strip">
+  <span class="strip-label">Aufnehmen</span>
+  {{ m.action_chip('linux', '🐧', 'Linux', 'Einzeiler für bestehende Server', '/provisioning#existing', 'operator') }}
+  {{ m.action_chip('win', '⊞', 'Windows Server', 'Agent per PowerShell installieren', '/settings/windows/agent', 'admin') }}
+  {{ m.action_chip('find', '＋', 'Neuer Server', 'per Bauplan: Proxmox-VM, USB oder PXE', '/plans/new', 'operator') }}
+  {{ m.action_chip('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
+  <span class="strip-label">Verwalten</span>
+  {{ m.action_chip('find', '▶', 'Massenaktion', 'Updates, Neustart, Pakete auf mehreren Servern', '/jobs?role=server#bulk', 'operator') }}
+  {{ m.action_chip('find', '🕑', 'Zeitpläne', 'Updates automatisch nach Plan, Wartungsfenster', '/schedules') }}
+  {{ m.action_chip('find', '⚙', 'Grenzwerte', 'Platte, Last, Fristen für Meldungen', '/settings/health', 'admin') }}
 </div>
-{% set cs = client_stats %}{% if cs.total %}
-<h2 style="margin:18px 0 8px">Clients <a href="/clients" class="muted" style="font-size:13px;font-weight:400">alle Clients</a></h2>
-<div class="grid">
-  <a class="tile" href="/clients" style="color:inherit"><div class="num">{{ cs.total }}</div><div class="label">Clients gesamt</div></a>
-  <a class="tile ok" href="/clients?filter=connected" style="color:inherit"><div class="num">{{ cs.connected }}</div><div class="label">gerade verbunden</div></a>
-  <div class="tile"><div class="num">{{ cs.seen_24h }}</div><div class="label">in den letzten 24 h gesehen</div></div>
-  <a class="tile {{ 'warn' if cs.orphaned }}" href="/clients?filter=orphaned" style="color:inherit"><div class="num">{{ cs.orphaned }}</div><div class="label">verwaist</div></a>
-  <a class="tile {{ 'crit' if cs.security }}" href="/clients?filter=security" style="color:inherit"><div class="num">{{ cs.security }}</div><div class="label">mit Sicherheitsupdates</div></a>
-  <a class="tile {{ 'crit' if cs.vulns }}" href="/clients?filter=vulns" style="color:inherit"><div class="num">{{ cs.vulns }}</div><div class="label">mit bekannten Lücken</div></a>
-</div>
-{% endif %}
+
+{% macro t(value, label, link=None, tone='') -%}
+{% if link %}<a class="tile {{ tone }}" href="{{ link }}" style="color:inherit;text-decoration:none">{% else %}<div class="tile {{ tone }}">{% endif %}<div class="num">{{ value }}</div><div class="label">{{ label }}</div>{% if link %}</a>{% else %}</div>{% endif %}
+{%- endmacro %}
+<div class="tile-groups">
+  <div class="tile-group" style="--n: {{ 4 + (1 if stats.maintenance else 0) }}">
+    <div class="tile-group-title">Zustand</div>
+    <div class="tile-row">
+      {{ t(stats.total, 'Hosts gesamt') }}
+      {{ t(stats.online, 'online', none, 'ok') }}
+      {{ t(stats.offline, 'offline', none, 'crit' if stats.offline) }}
+      <a class="tile {{ 'crit' if stats.health_crit else 'warn' if stats.health_warn }}" href="/health" style="color:inherit;text-decoration:none" title="Platte voll, Dienst ausgefallen, Zertifikat läuft ab, Last …"><div class="num">{{ stats.health_hosts }}</div><div class="label">mit Warnungen{% if stats.health_crit %} ({{ stats.health_crit }} kritisch){% endif %}</div></a>
+      {% if stats.maintenance %}{{ t(stats.maintenance, 'in Wartung') }}{% endif %}
+    </div>
   </div>
-  <aside class="action-card">
-    <div class="action-title">Server aufnehmen</div>
-    {{ m.action_link('linux', '🐧', 'Linux', 'Einzeiler für bestehende Server', '/provisioning#existing', 'operator') }}
-    {{ m.action_link('win', '⊞', 'Windows Server', 'Agent per PowerShell installieren', '/settings/windows/agent', 'admin') }}
-    {{ m.action_link('find', '＋', 'Neuer Server', 'per Bauplan: Proxmox-VM, USB oder PXE', '/plans/new', 'operator') }}
-    {{ m.action_link('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
-    <div class="action-title" style="margin-top:8px">Verwalten</div>
-    {{ m.action_link('find', '▶', 'Massenaktion', 'Updates, Neustart, Pakete auf mehreren Servern', '/jobs?role=server#bulk', 'operator') }}
-    {{ m.action_link('find', '🕑', 'Zeitpläne & Wartungsfenster', 'Updates automatisch nach Plan', '/schedules') }}
-    {{ m.action_link('find', '⚙', 'Grenzwerte', 'Platte, Last, Fristen für Meldungen', '/settings/health', 'admin') }}
-  </aside>
+  <div class="tile-group" style="--n: 5">
+    <div class="tile-group-title">Updates</div>
+    <div class="tile-row">
+      {{ t(stats.updates, 'mit Updates', '/packages?only_updates=1', 'warn' if stats.updates) }}
+      {{ t(stats.security, 'mit Sicherheitsupdates', '/packages?only_updates=1', 'crit' if stats.security) }}
+      {{ t(stats.patch_overdue, 'Sicherheitsupdates zu lange offen', '/health?kind=patch', 'crit' if stats.patch_overdue) }}
+      {{ t(stats.reboot, 'Neustart nötig', '/kernels', 'warn' if stats.reboot) }}
+      {{ t(stats.pending_jobs, 'offene Jobs', '/jobs') }}
+    </div>
+  </div>
+  <div class="tile-group" style="--n: {{ 4 + (1 if stats.vm_backup else 0) + (1 if stats.pve_checked else 0) }}">
+    <div class="tile-group-title">Prüfungen</div>
+    <div class="tile-row">
+      {{ t(stats.vulns, 'mit bekannten Lücken', '/vulns', 'crit' if stats.vulns) }}
+      {{ t(stats.below_min, 'unter Mindestversion', '/min-versions', 'crit' if stats.below_min) }}
+      {{ t(stats.eol_soon, 'OS bald ohne Updates', '/health?kind=eol', 'warn' if stats.eol_soon) }}
+      {{ t(stats.drift, 'weichen vom Profil ab', none, 'warn' if stats.drift) }}
+      {% if stats.vm_backup %}{{ t(stats.vm_backup, 'VMs ohne aktuelles Backup', '/health?kind=vmbackup', 'warn') }}{% endif %}
+      {% if stats.pve_checked %}{{ t(stats.pve_problems, 'Proxmox-Probleme', '/proxmox-health', 'crit' if stats.pve_problems) }}{% endif %}
+    </div>
+  </div>
+  {% if stats.containers %}
+  <div class="tile-group" style="--n: 3">
+    <div class="tile-group-title">Container</div>
+    <div class="tile-row">
+      {{ t(stats.containers, 'Container', '/containers') }}
+      {{ t(stats.container_problems, 'mit Problemen', '/containers?filter=problems', 'crit' if stats.container_problems) }}
+      {{ t(stats.container_updates, 'Updates', '/containers?filter=updates', 'warn' if stats.container_updates) }}
+    </div>
+  </div>
+  {% endif %}
+  {% set cs = client_stats %}{% if cs.total %}
+  <div class="tile-group" style="--n: 4">
+    <div class="tile-group-title">Clients <a href="/clients" class="muted">alle ›</a></div>
+    <div class="tile-row">
+      {{ t(cs.total, 'Clients gesamt', '/clients') }}
+      {{ t(cs.connected, 'gerade verbunden', '/clients?filter=connected', 'ok') }}
+      {{ t(cs.orphaned, 'verwaist', '/clients?filter=orphaned', 'warn' if cs.orphaned) }}
+      {{ t(cs.security, 'mit Sicherheitsupdates', '/clients?filter=security', 'crit' if cs.security) }}
+    </div>
+  </div>
+  {% endif %}
 </div>
 
 {% if not hosts %}

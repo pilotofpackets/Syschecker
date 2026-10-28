@@ -192,7 +192,7 @@ Nicht übersetzt werden Kennungen (Hostnamen, Status- und Art-Werte der API) und
 - **Host-Übersicht**: „Export CSV / JSON“ neben dem Filterfeld – exportiert genau die gefilterten Hosts. **Dashboard**: Kennzahlen als CSV/JSON.
 - **Host-Seite** → „Export“: alles zu einem Host als **ein JSON-Dokument** (Stammdaten, Hardware, Pakete, Updates, Dienste, Konten, Netzwerk, Container, Cron, Lücken, Zustand, Jobs, Bauplan, Proxmox-VM) oder einzelne Bereiche als CSV/JSON. Passwort-Hashes und Tokens nur für Admins.
 - Per API: `GET /api/v1/exports/{art}?format=csv|json&group=&host_id=&q=`, `GET /api/v1/hosts/{id}/export`, `GET /api/v1/summary`. Jeder Export steht im Audit-Log.
-- **Patch-Bericht** je Monat (Seite, PDF, CSV): Quote ohne überfällige Sicherheitsupdates, aktualisierte Pakete, Update-Jobs ok/fehlgeschlagen, wartende Neustarts, bekannte Lücken, Support-Ende – je Host mit Status *aktuell / offen / überfällig*.
+- **Patch-Bericht** je Monat (oben auf der Seite: Monat und Hosts wählen, dann ansehen, PDF oder CSV): Quote ohne überfällige Sicherheitsupdates, aktualisierte Pakete, Update-Jobs ok/fehlgeschlagen, wartende Neustarts, bekannte Lücken, Support-Ende – je Host mit Status *aktuell / offen / überfällig*.
 - **Monatlich per E-Mail**: Zeitplan mit der Aktion „Patch-Bericht des Vormonats“, z. B. Mo–Fr 07:00 → geht am ersten Werktag des Monats einmal raus (PDF im Anhang, Kurzfassung auch an Slack). Hostauswahl „aus Gruppe“ ergibt einen Bericht je Gruppe.
 
 ## Freigabe neuer Hosts

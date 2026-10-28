@@ -8,26 +8,23 @@
 Jobs warten nicht auf Wartungsfenster, sondern gehen raus, sobald sich der Client meldet (nach {{ cfg.job_days }} Tagen ohne Abholung verfallen sie);
 Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts ändern: Host-Seite → „Rolle“.</p>
 
-<div class="side-layout">
-  <div>
-<div class="grid">
-  <div class="tile"><div class="num">{{ cstats.total }}</div><div class="label">Clients</div></div>
-  <div class="tile ok"><div class="num">{{ cstats.connected }}</div><div class="label">gerade verbunden</div></div>
-  <div class="tile {{ 'warn' if cstats.orphaned }}"><div class="num">{{ cstats.orphaned }}</div><div class="label">verwaist</div></div>
-  <div class="tile {{ 'crit' if cstats.security }}"><div class="num">{{ cstats.security }}</div><div class="label">mit Sicherheitsupdates</div></div>
-  {% if cstats.pending %}<a class="tile warn" href="/" style="color:inherit"><div class="num">{{ cstats.pending }}</div><div class="label">warten auf Freigabe</div></a>{% endif %}
+<div class="action-strip">
+  <span class="strip-label">Aufnehmen</span>
+  {{ m.action_chip('win', '⊞', 'Windows', 'per GPO-Skript in der Domäne', '/clients/gpo', 'admin') }}
+  {{ m.action_chip('mac', '⌘', 'macOS', 'Installationsbefehl fürs Terminal', '/clients/gpo#macos', 'admin') }}
+  {{ m.action_chip('linux', '🐧', 'Linux', 'per SSH-Push vom Server aus', '/clients/push', 'operator') }}
+  {{ m.action_chip('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
+  <span class="strip-label">Verwalten</span>
+  {{ m.action_chip('find', '▶', 'Massenaktion', 'Updates, Neustart, Agent aktualisieren', '/jobs?role=client#bulk', 'operator') }}
+  {{ m.action_chip('find', '⚙', 'Einstellungen', 'Client-Netze, Fristen, Automatik', '/settings/clients', 'admin') }}
 </div>
-  </div>
-  <aside class="action-card">
-    <div class="action-title">Clients aufnehmen</div>
-    {{ m.action_link('win', '⊞', 'Windows', 'per GPO-Skript in der Domäne', '/clients/gpo', 'admin') }}
-    {{ m.action_link('mac', '⌘', 'macOS', 'Installationsbefehl fürs Terminal', '/clients/gpo#macos', 'admin') }}
-    {{ m.action_link('linux', '🐧', 'Linux', 'per SSH-Push vom Server aus', '/clients/push', 'operator') }}
-    {{ m.action_link('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
-    <div class="action-title" style="margin-top:8px">Verwalten</div>
-    {{ m.action_link('find', '▶', 'Massenaktion', 'Updates, Neustart, Agent aktualisieren', '/jobs?role=client#bulk', 'operator') }}
-    {{ m.action_link('find', '⚙', 'Einstellungen', 'Client-Netze, Fristen, Automatik', '/settings/clients', 'admin') }}
-  </aside>
+
+<div class="tile-row narrow" style="margin-bottom:18px">
+  <a class="tile" href="/clients" style="color:inherit"><div class="num">{{ cstats.total }}</div><div class="label">Clients</div></a>
+  <a class="tile ok" href="/clients?filter=connected" style="color:inherit"><div class="num">{{ cstats.connected }}</div><div class="label">gerade verbunden</div></a>
+  <a class="tile {{ 'warn' if cstats.orphaned }}" href="/clients?filter=orphaned" style="color:inherit"><div class="num">{{ cstats.orphaned }}</div><div class="label">verwaist</div></a>
+  <a class="tile {{ 'crit' if cstats.security }}" href="/clients?filter=security" style="color:inherit"><div class="num">{{ cstats.security }}</div><div class="label">mit Sicherheitsupdates</div></a>
+  {% if cstats.pending %}<a class="tile warn" href="/" style="color:inherit"><div class="num">{{ cstats.pending }}</div><div class="label">warten auf Freigabe</div></a>{% endif %}
 </div>
 
 <div class="panel">

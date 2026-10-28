@@ -54,6 +54,9 @@ def test_inventory_rows_and_export(app, client, api, web):
     assert any(line.startswith("pc-0815;Client;physisch;LENOVO;20XW00A1GE;PF3K9X2") and "INV-17" in line for line in csv)
     page = web.get("/inventory").text
     assert "PowerEdge R650" in page and "Garantie endet" in page and "INV-17" in page
+    # Rollenfilter zeigt Server/Clients – nicht die Benutzerrollen (globales ROLES im Template)
+    assert 'href="?role=server&amp;os="' in page and "Betrachter" not in page
+    assert "srv01" not in web.get("/inventory?role=client").text
 
 
 def test_inventory_import(app, client, api, web):

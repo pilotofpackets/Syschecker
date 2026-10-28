@@ -1,8 +1,14 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Proxmox-Zustand{% endblock %}
 {% block content %}
 <div class="toolbar"><h1 style="margin:0">Proxmox-Zustand</h1>
-  {% if can('operator') %}<form class="inline" method="post" action="/proxmox-health/check"><button type="submit">jetzt prüfen</button></form>{% endif %}</div>
+  {% if clusters and can('operator') %}<form class="inline" method="post" action="/proxmox-health/check"><button type="submit">jetzt prüfen</button></form>{% endif %}</div>
+{% if not clusters %}
+{{ m.empty_state('▦', 'Proxmox ist nicht eingerichtet',
+    'Hier überwacht syschecker Nodes, Storages, ZFS, Ceph, Quorum und Zertifikate deiner Proxmox-Umgebungen. Dafür eine Umgebung mit API-Token anlegen.',
+    '/settings/proxmox', 'Proxmox einrichten') }}
+{% else %}
 <p class="muted">Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate und Updates der Proxmox-Nodes – alle 5 Minuten über die Proxmox-API gelesen (nur lesend). Neue und behobene Probleme werden gemeldet (Ereignisse „Proxmox: Problem“ / „Proxmox: Problem behoben“ unter Benachrichtigungen).</p>
 {% for c in clusters %}
 <div class="panel">
@@ -45,8 +51,6 @@
     {% for ch in c.data.ceph.checks %}<br><span class="muted" style="font-size:12px">{{ ch }}</span>{% endfor %}</p>
   {% endif %}
 </div>
-{% else %}
-<div class="panel"><p class="muted">Keine Proxmox-Umgebung eingerichtet – <a href="/settings/proxmox">Verwaltung → Proxmox-Umgebungen</a>.</p></div>
 {% endfor %}
 
 {% if can('admin') %}
@@ -66,5 +70,6 @@
   </form>
   <p class="muted" style="font-size:12px">Proxmox-Rechte für das API-Token: <code>Sys.Audit</code> (Node-Status, Updates, Zertifikate, ZFS, Ceph, Cluster) und <code>Datastore.Audit</code> (Storages) – beide in den Rollen <code>PVEAuditor</code> bzw. <code>PVEAdmin</code>; fehlt ein Recht, bleibt der Teil leer.</p>
 </div>
+{% endif %}
 {% endif %}
 {% endblock %}

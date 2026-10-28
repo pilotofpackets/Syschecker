@@ -30,9 +30,10 @@ def _windows_servers(db: Database) -> list[dict]:
 def discovery_page(request: Request, filter: str = "unmanaged", user: str = Depends(require_web_user),
                    db: Database = Depends(get_db)):
     cfg = discovery.config(db)
+    sources = db.query("SELECT * FROM discovery_sources ORDER BY source")
+    configured = any(st["enabled"] for st in _source_state(cfg, sources).values())
     return render(request, "discovery.html", rows=discovery.devices(db, filter), flt=filter, FILTERS=FILTERS,
-                  STATUSES=discovery.STATUSES, cfg=cfg,
-                  sources=db.query("SELECT * FROM discovery_sources ORDER BY source"),
+                  STATUSES=discovery.STATUSES, cfg=cfg, sources=sources, configured=configured,
                   counts={k: len(discovery.devices(db, k)) for k in FILTERS})
 
 
