@@ -71,14 +71,24 @@ sudo dd if={{ plan.hostname }}.iso of=/dev/sdX bs=4M status=progress oflag=sync<
 {% if plan.method == 'proxmox' and row.status == 'installiert' and not row.host_id and plan.managed != false and (now_ts - row.updated_at) > 600 %}
 <div class="panel" style="border-color:var(--warn)">
   <h2 style="margin-top:0">Die VM läuft, aber der Agent meldet sich nicht?</h2>
-  <p>Seit {{ row.updated_at|ago }} keine Rückmeldung. So findest du die Ursache – in der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden und nacheinander:</p>
-  <pre>sudo cloud-init status --long                          # „done“ = cloud-init lief; „error“ = Fehler beim ersten Start
-sudo tail -n 40 /var/log/cloud-init-output.log         # hier steht, warum die Agent-Installation scheiterte
-sudo cat /sys/class/dmi/id/product_serial; echo        # muss eine lange Zeichenkette sein (das Einmal-Token)
+  {% if install_fetched %}
+  <p><span class="badge ok">Netzwerk ok</span> Die VM hat <code>install.sh</code> von syschecker geladen – sie erreicht syschecker also. Die Installation danach ist gescheitert oder der Agent startet nicht.
+  In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden:</p>
+  <pre>sudo tail -n 40 /var/log/cloud-init-output.log         # Ausgabe von install.sh – hier steht der Fehler
+sudo systemctl status syschecker-agent --no-pager      # läuft der Agent?
+sudo journalctl -u syschecker-agent -n 30 --no-pager   # was meldet der Agent?</pre>
+  {% else %}
+  <p><span class="badge warn">keine Verbindung</span> Seit {{ row.updated_at|ago }} hat die VM <code>install.sh</code> nicht geladen – sie hat syschecker nie erreicht.
+  Internet braucht sie dafür nicht, nur eine Verbindung zu <code>{{ base }}</code>. In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden und nacheinander:</p>
+  <pre>ip -br addr; ip route                                  # hat die VM eine Adresse und ein Gateway?
 curl -sS {{ base }}/healthz; echo                      # muss {"ok":true} liefern, sonst erreicht die VM syschecker nicht
-sudo systemctl status syschecker-agent --no-pager      # läuft der Agent?</pre>
-  <p class="muted" style="font-size:13px">Häufige Ursachen: Template ohne Cloud-Init-Laufwerk (kein Cloud-Image) · Firstboot-Snippet nicht auf dem Node oder mit alter syschecker-Adresse · die VM bekommt keine Netzwerkadresse (DHCP/statische IP im Bauplan prüfen) · die VM erreicht <code>{{ base }}</code> nicht (Firewall, anderes Netz/VLAN).
-  Die Verbindung von syschecker zu Proxmox prüft <a href="/settings/proxmox?test=1">Verwaltung → Proxmox-Umgebungen → testen</a>.</p>
+sudo cloud-init status --long                          # „running“ = erster Start läuft noch; „error“ = Fehler
+sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt getan hat
+sudo cat /sys/class/dmi/id/product_serial; echo        # muss eine lange Zeichenkette sein (das Einmal-Token)</pre>
+  <p class="muted" style="font-size:13px">Häufige Ursachen: die VM bekommt keine Adresse (DHCP bzw. statische IP, Bridge oder VLAN im Bauplan prüfen) · eine Firewall oder ein anderes Netz trennt sie von <code>{{ base }}</code> · der Name in der syschecker-Adresse lässt sich in der VM nicht auflösen ·
+  Template ohne Cloud-Init-Laufwerk · Firstboot-Snippet fehlt auf dem Node, hat eine alte syschecker-Adresse oder stammt aus einer älteren syschecker-Version – das alte Snippet installierte vor dem Agent Pakete aus dem Internet und hing ohne Internet viele Minuten. Den aktuellen Befehl unter <a href="/settings/proxmox/setup">Verwaltung → Proxmox → Einrichtung</a> auf jedem Node erneut ausführen.</p>
+  {% endif %}
+  <p class="muted" style="font-size:13px;margin-bottom:0">Die Verbindung von syschecker zu Proxmox prüft <a href="/settings/proxmox?test=1">Verwaltung → Proxmox-Umgebungen → testen</a>.</p>
 </div>
 {% endif %}
 {% if can('operator') and plan.method == 'proxmox' and row.status == 'installiert' and not row.host_id %}

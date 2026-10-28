@@ -16,7 +16,8 @@
   <pre>mkdir -p /var/lib/vz/snippets
 cat &gt; /var/lib/vz/snippets/{{ cfg.snippet_name or 'syschecker-firstboot.yaml' }} &lt;&lt;'SYSCHECKER'
 {{ snippet }}SYSCHECKER</pre>
-  <p class="help">Das Snippet ist für alle VMs gleich und enthält <strong>kein Geheimnis</strong>. Das Einmal-Token bekommt jede VM als SMBIOS-Seriennummer (nur für root lesbar).</p>
+  <p class="help">Das Snippet ist für alle VMs gleich und enthält <strong>kein Geheimnis</strong>. Das Einmal-Token bekommt jede VM als SMBIOS-Seriennummer (nur für root lesbar).
+    Die VM braucht dafür nur eine Verbindung zu syschecker, kein Internet. Nach einem syschecker-Update den Befehl auf jedem Node erneut ausführen.</p>
 </div>
 
 <div class="panel" id="template">

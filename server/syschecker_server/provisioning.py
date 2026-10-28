@@ -532,6 +532,10 @@ def install_sh(request: Request, token: str, profile: str = "", mac: str = "", d
     tplan = db.plan_by_token(token)
     if not tplan and not enrollment.valid_for_install(db, token):
         raise HTTPException(status_code=403, detail="Ungültiges oder abgelaufenes Token")
+    if tplan:
+        # Beleg, dass die Maschine syschecker erreicht – trennt Netzwerkprobleme von Fehlern bei der Installation
+        db.plan_log(tplan["id"], f"Maschine hat install.sh geladen (von {request.client.host if request.client else '?'})"
+                                 " – Installation läuft")
     if tplan and tplan["plan"].get("managed") is False:
         # fremde Maschine: Grundinstallation ohne Agent
         from . import baseinstall

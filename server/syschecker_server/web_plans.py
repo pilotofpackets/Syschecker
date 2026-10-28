@@ -258,7 +258,10 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
     plan = row["plan"]
     profile = db.get_profile(plan.get("profile") or "")
     can_operate = has_role((current_user(request) or {}).get("role"), "operator")
-    return render(request, "plan.html", row=row, plan=plan, summary=hostplan.summary,
+    # Hat die VM seit dem letzten Start install.sh geladen? (Protokoll ist deutsch gespeichert – Abgleich hier,
+    # nicht im Template, dessen Texte beim Kompilieren übersetzt werden)
+    fetched = "install.sh geladen" in (row["log"] or "").split("gestartet (MAC")[-1]
+    return render(request, "plan.html", row=row, plan=plan, summary=hostplan.summary, install_fetched=fetched,
                   installer_net=hostplan.installer_network(plan),
                   users=hostplan.desired_users(profile, plan), packages=hostplan.desired_packages(profile, plan),
                   base=base_url(request), prov=prov_url(request),

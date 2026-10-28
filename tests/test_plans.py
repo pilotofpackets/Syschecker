@@ -402,11 +402,20 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     assert resize == {"disk": "scsi0", "size": "40G"}
     page = web.get(f"/plans/{pid}").text
     assert "VM 123" in page and "gestartet" in page
+    # nach 10 Minuten ohne Abruf von install.sh: Hilfe für „VM erreicht syschecker nicht“
+    db = app.state.db
+    db.execute("UPDATE host_plans SET updated_at = updated_at - 900 WHERE id = ?", (pid,))
+    page = web.get(f"/plans/{pid}").text
+    assert "keine Verbindung" in page and "Internet braucht sie dafür nicht" in page
 
     # VM meldet sich mit dem Token aus der Seriennummer -> Bauplan verbunden, Pakete/Benutzer als Jobs
     assert client.get(f"/install.sh?token=enroll-123&mac={mac}").status_code == 403   # global gesperrt
     sh = client.get(f"/install.sh?token={plan_token}&mac={mac}").text
     assert "ubuntu-24.04" in sh and plan_token in sh
+    assert "Maschine hat install.sh geladen" in db.get_plan(pid)["log"]       # Beleg: VM erreicht syschecker
+    db.execute("UPDATE host_plans SET updated_at = updated_at - 900 WHERE id = ?", (pid,))
+    page = web.get(f"/plans/{pid}").text
+    assert "Netzwerk ok" in page and "keine Verbindung" not in page
     r = client.post("/api/v1/agent/enroll", json={"enroll_token": plan_token, "machine_id": "app01-mid",
                                                   "hostname": "app01"})
     assert r.status_code == 200, r.text
@@ -517,9 +526,14 @@ def test_firstboot_snippet_is_valid_cloud_config():
     assert text.startswith("#cloud-config\n")
     data = yaml.safe_load(text)
     assert "BEGIN CERTIFICATE" in data["ca_certs"]["trusted"][0]
-    cmd = data["runcmd"][1][2]
-    assert cmd.startswith("T=$(cat /sys/class/dmi/id/product_serial)")
+    # zuerst der Agent (braucht nur syschecker), danach der Guest-Agent aus den Paketquellen mit Zeitlimit –
+    # ohne Internet darf das die Agent-Installation nicht aufhalten (kein blockierendes „packages:“)
+    assert "packages" not in data
+    cmd = data["runcmd"][0][2]
+    assert "T=$(cat /sys/class/dmi/id/product_serial)" in cmd
     assert '"https://checker.lan/install.sh?token=$T&mac=$MAC"' in cmd and cmd.endswith("| sh")
+    qga = data["runcmd"][1][2]
+    assert "qemu-guest-agent" in qga and "timeout 300" in qga
 
 
 def test_pxe_uses_plan_token_when_global_enrollment_is_disabled(web, client, app, profiles):

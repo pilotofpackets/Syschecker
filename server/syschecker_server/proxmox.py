@@ -568,12 +568,19 @@ def firstboot_snippet(public_url: str, ca_pem: str = "") -> str:
     lines = ["#cloud-config", "# syschecker: installiert beim ersten Start den Agent mit dem Einmal-Token des Bauplans"]
     if ca_pem:
         lines += ["ca_certs:", "  trusted:", "    - |"] + ["      " + l for l in ca_pem.strip().splitlines()]
-    cmd = ("T=$(cat /sys/class/dmi/id/product_serial); "
+    # Erst der Agent – er braucht nur syschecker (curl und python3 sind in den Cloud-Images). Danach der
+    # QEMU-Guest-Agent aus den Paketquellen: ohne Internet bzw. Spiegel scheitert das nach höchstens 5 Minuten,
+    # ohne die Agent-Installation aufzuhalten (früher blockierte „packages:“ den ganzen ersten Start).
+    cmd = ("command -v curl >/dev/null 2>&1 || { apt-get -qq update && apt-get -qq install -y curl; } "
+           "|| dnf -q -y install curl || true; T=$(cat /sys/class/dmi/id/product_serial); "
            "IF=$(ip route show default | awk '{print $5; exit}'); MAC=$(cat /sys/class/net/$IF/address); "
-           f"curl -fsSL \"{public_url}/install.sh?token=$T&mac=$MAC\" | sh")
-    lines += ["packages: [curl, qemu-guest-agent]", "runcmd:",
-              "  - [sh, -c, 'systemctl enable --now qemu-guest-agent || true']",
-              f"  - [sh, -c, {json.dumps(cmd)}]"]
+           f"curl -fsSL --retry 10 --retry-delay 6 --retry-connrefused \"{public_url}/install.sh?token=$T&mac=$MAC\" | sh")
+    qga = ("command -v qemu-ga >/dev/null 2>&1 || timeout 300 sh -c "
+           "'if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y qemu-guest-agent; "
+           "elif command -v dnf >/dev/null; then dnf -q -y install qemu-guest-agent; "
+           "elif command -v zypper >/dev/null; then zypper -q -n install qemu-guest-agent; fi'; "
+           "systemctl enable --now qemu-guest-agent || true")
+    lines += ["runcmd:", f"  - [sh, -c, {json.dumps(cmd)}]", f"  - [sh, -c, {json.dumps(qga)}]"]
     return "\n".join(lines) + "\n"
 
 
