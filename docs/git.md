@@ -68,6 +68,8 @@ sudo systemctl restart meine-app      # dafür in /etc/sudoers.d/meine-app: depl
 
 Alles, was das Skript tun soll, steht also im Repository und ist im Git-Verlauf nachvollziehbar. syschecker selbst führt keine beliebigen Befehle aus.
 
+Braucht ein Schritt root (z. B. `docker compose`), gibt eine sudoers-Regel genau diesen einen Befehl frei – wie oben. Fertiges Beispiel: syschecker aktualisiert seine eigene Testinstallation mit `tools/test-update.sh` (Einrichtung in [INSTALL.md](../INSTALL.md), Abschnitt „Automatisch aktualisieren mit syschecker selbst“). Meldet das Startskript `Bitte mit sudo starten`, fehlt diese Regel.
+
 ## Automatisch
 
 Je Projekt:

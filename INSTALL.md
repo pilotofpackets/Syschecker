@@ -205,6 +205,15 @@ Alle im Ordner `System-Checker` auf der Test-VM ausführen (vorher `cd System-Ch
 | auf neueste Version aktualisieren | `git pull` (fragt wieder nach Benutzer und Schlüssel), dann `sudo sh tools/test-install.sh` |
 | alles löschen (**alle Daten weg**) | `sudo docker compose -f deploy/docker-compose.test.yml down -v` |
 
+**Automatisch aktualisieren mit syschecker selbst** (Reiter *Git* der Test-VM, siehe [docs/git.md](docs/git.md)): Das Repository als Git-Projekt binden, Startskript `tools/test-update.sh`, Zeitlimit 1200 s. Startskripte laufen nicht als root – das Skript ruft `tools/test-install.sh` deshalb per sudo auf. Dafür einmalig im Ordner `System-Checker` erlauben:
+
+```
+echo "$(stat -c %U .) ALL=(root) NOPASSWD: /bin/sh $(pwd)/tools/test-install.sh" | sudo tee /etc/sudoers.d/syschecker-test
+sudo chmod 440 /etc/sudoers.d/syschecker-test
+```
+
+Danach baut „Aktualisieren“ (oder der automatische Pull) syschecker neu und startet es. Hinweis: Wer das Repository ändern darf, kann damit `tools/test-install.sh` als root ausführen – nur auf einer Test-VM so einrichten, deren Repo-Besitzer ohnehin Admin ist.
+
 Ein Agent auf einer Maschine lässt sich so entfernen: `sudo systemctl disable --now syschecker-agent` und in syschecker beim Host auf **Löschen**.
 
 ---
