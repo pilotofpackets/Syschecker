@@ -195,7 +195,9 @@ def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[
     issues += minversions.host_issues(db, host)
     fw, exposure = firewall_state(db, host)
     if fw is not None:
-        issues += firewall.issues(fw, exposure)
+        accepted = bool(db.one("SELECT 1 AS x FROM baseline_exceptions WHERE host_id = ? AND check_id = 'firewall'",
+                               (host["id"],)))
+        issues += firewall.issues(fw, exposure, accepted)
     failed = db.one("SELECT COUNT(*) AS n FROM services WHERE host_id = ? AND active = 'failed'", (host["id"],))["n"]
     if failed:
         issues.append({"kind": "service_failed", "severity": "warning",

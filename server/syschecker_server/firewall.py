@@ -273,10 +273,14 @@ def analyze(fw: dict | None, listening: list[dict], containers: list[dict]) -> l
     return result
 
 
-def issues(fw: dict | None, exposure: list[dict]) -> list[dict]:
+def issues(fw: dict | None, exposure: list[dict], accepted: bool = False) -> list[dict]:
+    """``accepted``: Grundschutz-Ausnahme „Firewall aktiv“ für den Host – dann keine Warnung für fehlende,
+    inaktive oder offene (default allow) Firewall; Docker-Ports an einer aktiven Firewall vorbei bleiben."""
     out = []
     external = [e for e in exposure if e["exposure"] != LOCAL]
-    if external and (not fw or fw.get("type") == "none"):
+    if accepted:
+        pass
+    elif external and (not fw or fw.get("type") == "none"):
         out.append({"kind": "firewall", "severity": "warning",
                     "message": f"Keine Firewall installiert, {len(external)} Port(s) von außen erreichbar"})
     elif external and not fw.get("active"):

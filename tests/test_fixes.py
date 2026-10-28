@@ -64,3 +64,14 @@ def test_agent_firewall_enable_keeps_ssh_open():
     assert calls[-1] == ["ufw", "--force", "enable"]                     # erst freigeben, dann einschalten
     rc, _, err = agent.firewall_enable({}, run, which=lambda n: False)
     assert rc == 1 and "Keine Firewall" in err
+
+
+def test_baseline_exception_silences_firewall_warning(app, client, web):
+    # Ausnahme „Firewall aktiv“ im Grundschutz: auch die Warnung oben auf der Host-Seite entfällt
+    hid, a = host_with_open_ports(app, client)
+    assert "Firewall (ufw) ist inaktiv" in web.get(f"/hosts/{hid}").text
+    web.post(f"/hosts/{hid}/baseline/exception", data={"check_id": "firewall", "reason": "Firewall davor (pfSense)"})
+    page = web.get(f"/hosts/{hid}").text
+    assert "Firewall (ufw) ist inaktiv" not in page
+    web.post(f"/hosts/{hid}/baseline/exception", data={"check_id": "firewall", "remove": "1"})
+    assert "Firewall (ufw) ist inaktiv" in web.get(f"/hosts/{hid}").text
