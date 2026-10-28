@@ -183,10 +183,10 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
 def prepare_plan(db: Database, raw: dict) -> dict:
     """Bauplan prüfen (Formular und API): Profil-Vorgaben, Katalog, Windows-Regeln, Proxmox eingerichtet.
     Wirft hostplan.PlanError oder ValueError mit verständlicher Meldung."""
-    if raw.get("os") == "windows":
-        raw["profile"] = ""                       # Profile (Pakete, Benutzer …) gelten nur für Linux
     if raw.get("profile"):
         hostplan.with_profile_defaults(raw, db.get_profile(raw["profile"]))
+    if raw.get("os") == "windows":
+        raw["profile"] = ""                       # sonst gelten Profile (Pakete, Benutzer …) nur für Linux
     plan = hostplan.normalize_plan(raw)
     from . import pkgcatalog, windows
     pkgcatalog.check(db, plan["packages"], "Bauplan")

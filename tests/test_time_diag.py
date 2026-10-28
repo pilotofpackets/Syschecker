@@ -92,7 +92,15 @@ def test_hostplan_helpers():
     plan = {"method": "proxmox", "network": {"dns": "", "search": ""}}
     assert hostplan.with_profile_defaults(plan, profile)["network"]["dns"] == ["10.0.0.53"]
     agent_plan = {"method": "agent", "network": {"dns": ""}}
-    assert hostplan.with_profile_defaults(agent_plan, profile)["network"]["dns"] == ""   # bestehende Maschine
+    assert hostplan.with_profile_defaults(agent_plan, profile)["network"]["dns"] == ""   # bestehende Maschine, DHCP
+    static = {"mode": "static", "address": "10.0.0.9/24", "gateway": "10.0.0.1"}
+    agent_static = {"method": "agent", "network": {"dns": "", "ipv4": static}}
+    assert hostplan.with_profile_defaults(agent_static, profile)["network"]["dns"] == ["10.0.0.53"]
+    own = {"method": "agent", "network": {"dns": "10.0.0.1", "ipv4": static}}
+    assert hostplan.with_profile_defaults(own, profile)["network"]["dns"] == "10.0.0.1"   # eigener DNS bleibt
+    listed = {"name": "p", "install": {}, "expected_dns": "10.0.0.53, 10.0.0.54  # intern"}
+    assert hostplan.with_profile_defaults({"method": "proxmox", "network": {"dns": ""}}, listed)["network"]["dns"] \
+        == ["10.0.0.53", "10.0.0.54"]
 
 
 def save_profile(web, **kw):

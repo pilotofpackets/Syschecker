@@ -531,19 +531,23 @@ def desired_time(profile: dict | None, plan: dict | None) -> dict:
 
 
 def with_profile_defaults(plan: dict, profile: dict | None) -> dict:
-    """DNS-Server und Suchdomänen aus dem Profil übernehmen, wenn der Bauplan keine eigenen hat
-    (nicht bei bestehenden Maschinen – deren Netzwerk ändert sich nur auf Knopfdruck)."""
+    """DNS-Server und Suchdomänen aus dem Profil übernehmen, wenn der Bauplan keine eigenen hat. Bestehende
+    Maschinen nur bei statischer IPv4 – dort kommt kein DNS per DHCP, und ohne DNS wäre der Host nach dem
+    Anwenden nicht mehr erreichbar; bei DHCP bleibt deren Soll-Zustand unverändert."""
     inst = (profile or {}).get("install") or {}
     net = plan.get("network")
-    if plan.get("method") == "agent" or not net:
+    if not net:
         return plan
-    if not net.get("dns") and inst.get("dns"):
-        net["dns"] = list(inst["dns"])
-    elif not net.get("dns") and (profile or {}).get("expected_dns"):
-        # sonst die „erwarteten DNS-Server“ des Profils (dieselben Server, nur für die Abweichungsprüfung gedacht)
-        net["dns"] = [x for x in (line.split("#", 1)[0].strip()
-                                  for line in str(profile["expected_dns"]).splitlines()) if x]
-    if not net.get("search") and inst.get("search"):
+    if plan.get("method") == "agent" and ((net.get("ipv4") or {}).get("mode") or "dhcp") != "static":
+        return plan
+    if not _lines(net.get("dns")):
+        if inst.get("dns"):
+            net["dns"] = list(inst["dns"])
+        elif (profile or {}).get("expected_dns"):
+            # sonst die „erwarteten DNS-Server“ des Profils (dieselben Server, nur für die Abweichungsprüfung gedacht)
+            net["dns"] = [x for line in str(profile["expected_dns"]).splitlines()
+                          for x in re.split(r"[\s,;]+", line.split("#", 1)[0]) if x]
+    if not _lines(net.get("search")) and inst.get("search"):
         net["search"] = list(inst["search"])
     return plan
 

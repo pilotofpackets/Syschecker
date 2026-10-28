@@ -87,3 +87,21 @@ def test_change_by_profile_keeps_existing_ssh_password_users(app, client, web):
     job = db.query("SELECT params_json FROM jobs WHERE host_id = ? AND type = 'ssh_password'", (a_id,))[-1]
     assert '"users": ["bob", "anna"]' in job["params_json"]                  # bob bleibt freigeschaltet
     assert "Benutzer ändern" in web.get(r.headers["location"]).text          # Titel automatisch
+
+
+def test_existing_host_static_ip_takes_profile_dns(app, client, web):
+    # Soll-Zustand einer bestehenden Maschine mit statischer IP, DNS-Feld leer: DNS-Server kommen aus dem Profil
+    db = app.state.db
+    hid, _ = agent_for(app, client, "web09", "10.0.0.9")
+    prof = db.get_profile("ubuntu-24.04")
+    db.save_profile(dict(prof, install=dict(prof["install"], dns=["10.0.0.53"])))
+    form = {"hostname": "web09", "profile": "ubuntu-24.04", "method": "agent", "host_id": hid, "net_mode": "direct",
+            "iface": "eth0", "ipv4_mode": "static", "ipv4_address": "10.0.0.9/24", "ipv4_gateway": "10.0.0.1",
+            "ipv6_mode": "auto"}
+    r = web.post("/plans", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    assert db.plan_for_host(hid)["plan"]["network"]["dns"] == ["10.0.0.53"]
+    # bei DHCP bleibt der Soll-Zustand ohne DNS (kommt vom DHCP)
+    r = web.post("/plans", data=dict(form, ipv4_mode="dhcp", ipv4_address="", ipv4_gateway="",
+                                     plan_id=db.plan_for_host(hid)["id"]), follow_redirects=False)
+    assert r.status_code == 303 and db.plan_for_host(hid)["plan"]["network"]["dns"] == []

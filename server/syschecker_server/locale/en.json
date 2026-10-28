@@ -3352,6 +3352,7 @@
   "DHCP-Leases": "DHCP leases",
   "DHCP-Leases nur aus den Client-Netzen übernehmen ([[0]]Clients → Einstellungen[[1]]; ohne Netze: alle)": "Take over DHCP leases only from the client networks ([[0]]Clients → Settings[[1]]; without networks: all)",
   "DHCP-Server": "DHCP servers",
+  "DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil (Installation → DNS-Server für neue Maschinen, sonst die erwarteten DNS-Server), sonst vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.": "Leave DNS empty = DNS servers and search domains from the profile (Installation → DNS servers for new machines, otherwise the expected DNS servers), otherwise from DHCP. Existing machines only take them with a static IPv4 address.",
   "DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil (falls dort eingetragen), sonst vom DHCP.": "Leave DNS empty = DNS servers and search domains from the profile (if entered there), otherwise from DHCP.",
   "DNS setzen": "Set DNS",
   "DNS ändern": "Change DNS",

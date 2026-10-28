@@ -82,7 +82,7 @@
     {{ pm.network_fields(plan.network or {}) }}
     <p class="muted m-pxe m-iso" style="margin-top:10px">Hinweis PXE/USB: Mit VLAN installiert die Maschine im ungetaggten Installationsnetz (per DHCP) –
     die VLAN-Konfiguration stellt danach der Agent ein, mit automatischer Rückabwicklung falls der Server über das VLAN nicht erreichbar ist.</p>
-    <p class="muted" style="margin-top:6px">DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil (falls dort eingetragen), sonst vom DHCP.</p>
+    <p class="muted" style="margin-top:6px">DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil (Installation → DNS-Server für neue Maschinen, sonst die erwarteten DNS-Server), sonst vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.</p>
   </div>
 
   <div class="panel">
