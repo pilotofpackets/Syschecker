@@ -85,3 +85,25 @@ def test_firewall_exception_counts_nowhere(app, client, web, api):
     assert api.get("/api/v1/summary").json()["firewall_inactive"] == 0
     assert "ufw inaktiv (Ausnahme)" in web.get("/dashboard").text
     assert "inaktiv · Ausnahme" in web.get("/network").text
+
+
+def test_firewall_enable_never_locks_out_the_agent():
+    # erreicht der Agent syschecker nach dem Einschalten nicht mehr, wird die Firewall wieder ausgeschaltet
+    calls = []
+
+    def run(cmd, timeout=600, env=None, check=False):
+        calls.append(cmd)
+        if cmd[:2] == ["ufw", "status"]:
+            return 0, "Status: inactive\n", ""
+        return 0, "", ""
+    rc, out, err = agent.firewall_enable({}, run, which=lambda n: n == "ufw", confirm=lambda: False)
+    assert rc == 1 and "erreichte der Agent syschecker nicht mehr" in err
+    assert calls[-1] == ["ufw", "--force", "disable"]
+    calls.clear()
+    rc, _, _ = agent.firewall_enable({}, run, which=lambda n: n == "ufw", confirm=lambda: True)
+    assert rc == 0 and ["ufw", "--force", "disable"] not in calls
+    # war schon an: nicht ausschalten, nur melden
+    calls.clear()
+    rc, _, err = agent.firewall_enable({}, lambda cmd, **kw: (calls.append(cmd), (0, "Status: active\n", ""))[1],
+                                       which=lambda n: n == "ufw", confirm=lambda: False)
+    assert rc == 1 and ["ufw", "--force", "disable"] not in calls and "wie vorher" in err

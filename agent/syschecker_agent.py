@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.5"
+AGENT_VERSION = "0.11.6"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -2336,9 +2336,11 @@ def _ssh_ports(run_cmd) -> list:
     return ports or [22]
 
 
-def firewall_enable(params: dict, run_cmd=None, which=None) -> tuple:
+def firewall_enable(params: dict, run_cmd=None, which=None, confirm=None) -> tuple:
     """Firewall (ufw oder firewalld) einschalten. Vorher werden die SSH-Ports des Hosts und die angegebenen
-    (bisher erreichbaren) Ports freigegeben – so sperrt man sich nicht aus und Dienste bleiben erreichbar."""
+    (bisher erreichbaren) Ports freigegeben – so sperrt man sich nicht aus und Dienste bleiben erreichbar.
+    ``confirm()``: erreicht der Agent syschecker danach noch? Wenn nicht, wird die Firewall wieder in den vorherigen
+    Zustand versetzt – der Agent darf sich nie selbst aussperren."""
     run_cmd = run_cmd or run
     which = which or shutil.which
     allow = []
@@ -2351,6 +2353,8 @@ def firewall_enable(params: dict, run_cmd=None, which=None) -> tuple:
             allow.insert(0, (port, "tcp"))
     log_lines = []
     if which("ufw"):
+        rc0, st, _ = run_cmd(["ufw", "status"], timeout=30)
+        was_active = rc0 == 0 and "Status: active" in st
         for port, proto in allow:
             rc, out, err = run_cmd(["ufw", "allow", "%d/%s" % (port, proto)], timeout=60)
             if rc != 0:
@@ -2362,7 +2366,15 @@ def firewall_enable(params: dict, run_cmd=None, which=None) -> tuple:
         if rc != 0:
             return rc, "\n".join(log_lines), "ufw enable fehlgeschlagen: %s" % (err or out)
         log_lines.append("ufw eingeschaltet (eingehend: alles andere gesperrt, ausgehend: erlaubt)")
+        if confirm and not confirm():
+            if not was_active:
+                run_cmd(["ufw", "--force", "disable"], timeout=60)
+            return 1, "\n".join(log_lines), ("Nach dem Einschalten erreichte der Agent syschecker nicht mehr – ufw "
+                                             "wieder %s. Firewall-Regeln prüfen (ufw status verbose)."
+                                             % ("ausgeschaltet" if not was_active else "wie vorher"))
     elif which("firewall-cmd"):
+        rc0, st, _ = run_cmd(["systemctl", "is-active", "firewalld"], timeout=15)
+        was_active = rc0 == 0 and st.strip() == "active"
         rc, out, err = run_cmd(["systemctl", "enable", "--now", "firewalld"], timeout=120)
         if rc != 0:
             return rc, "", "firewalld starten fehlgeschlagen: %s" % (err or out)
@@ -2371,6 +2383,11 @@ def firewall_enable(params: dict, run_cmd=None, which=None) -> tuple:
             log_lines.append("erlaubt: %d/%s" % (port, proto))
         run_cmd(["firewall-cmd", "--reload"], timeout=60)
         log_lines.append("firewalld eingeschaltet")
+        if confirm and not confirm():
+            if not was_active:
+                run_cmd(["systemctl", "disable", "--now", "firewalld"], timeout=120)
+            return 1, "\n".join(log_lines), ("Nach dem Einschalten erreichte der Agent syschecker nicht mehr – "
+                                             "firewalld wieder %s." % ("ausgeschaltet" if not was_active else "wie vorher"))
     else:
         return 1, "", "Keine Firewall installiert (ufw oder firewalld) – zuerst das Paket installieren"
     return 0, "\n".join(log_lines) + "\n", ""
@@ -5013,7 +5030,9 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
         elif jtype == "user_ensure":
             rc, out, err = ensure_user(params)
         elif jtype == "firewall_enable":
-            rc, out, err = firewall_enable(params)
+            confirm = (lambda: wait_for_server(config, state if state is not None else {}, 60)) \
+                if (config or {}).get("server_url") else None
+            rc, out, err = firewall_enable(params, confirm=confirm)
         elif jtype == "root_set":
             rc, out, err = root_set(params)
         elif jtype == "user_edit":

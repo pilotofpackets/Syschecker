@@ -121,7 +121,7 @@ OS:                ubuntu 24.04
 
 Hosts mit Profil werden laufend dagegen geprüft. Fehlende Pakete lassen sich in der UI direkt per Klick installieren, verbotene direkt entfernen.
 
-Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server und Suchdomänen** fest (z. B. interne Zeitserver, wenn öffentliches NTP gesperrt ist). Ein Bauplan kann eigene NTP-/DNS-Server angeben; leer = Werte aus dem Profil. Gesetzt wird beim Installieren (Autoinstall, cloud-init, Preseed, Kickstart, Proxmox-Nameserver) und nach der Registrierung noch einmal per Agent (`time_set`, chrony oder systemd-timesyncd).
+Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server und Suchdomänen** fest (z. B. interne Zeitserver, wenn öffentliches NTP gesperrt ist). Ein Bauplan kann eigene NTP-/DNS-Server angeben; leer = Werte aus dem Profil (DNS: „DNS-Server für neue Maschinen“, sonst die „Erwarteten DNS-Server“). Gesetzt wird beim Installieren (Autoinstall, cloud-init, Preseed, Kickstart, Proxmox-Nameserver) und nach der Registrierung noch einmal per Agent (`time_set`, chrony oder systemd-timesyncd).
 
 **Später ändern:** Auf der Host-Übersicht gibt es den Bereich **Zeit & DNS**:
 - NTP-Server/Zeitzone setzt der Agent sofort. Gesetzte Server gelten **ausschließlich**: bei systemd-timesyncd ohne Fallback (`FallbackNTP=` leer), bei chrony werden `pool`-, `server`- und `sourcedir`-Zeilen (Ubuntu-Pools, NTP vom DHCP) auskommentiert. Wird später chrony installiert (löst timesyncd ab) oder ein Paket-Update ändert den Zeitdienst, wendet der Agent die Server danach automatisch erneut an (ab Linux-Agent 0.11.4). In den ersten Minuten nach dem allerersten Start – bevor sich der Agent meldet – nutzt ein Cloud-Image noch seinen eigenen Standard (z. B. `ntp.ubuntu.com`).
@@ -277,7 +277,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `user_edit` | Benutzer anlegen oder gezielt ändern: Passwort setzen/sperren, SSH-Keys hinzufügen/ersetzen/exklusiv oder per Fingerprint entfernen, Gruppen hinzufügen/entfernen/genau setzen, sudo, Shell | |
 | `user_remove` | Benutzer sperren (Passwort und SSH-Key-Login, umkehrbar) oder löschen (optional mit Home) – nie root/Systemkonten, nie den letzten Admin | |
 | `nic_apply` / `nic_remove` | zusätzliche Netzwerkkarte einrichten (eigene Datei, Rückabwicklung) bzw. entfernen | |
-| `firewall_enable` | ufw/firewalld einschalten; SSH-Ports und bisher erreichbare Ports bleiben offen | |
+| `firewall_enable` | ufw/firewalld einschalten; SSH-Ports und bisher erreichbare Ports bleiben offen, ausgehend bleibt erlaubt. Erreicht der Agent syschecker danach nicht innerhalb von 60 s, wird die Firewall wieder in den vorherigen Zustand versetzt (ab Linux-Agent 0.11.6) | |
 | `root_set` | root-Passwort setzen/sperren, SSH-Anmeldung als root (aus / nur Schlüssel / Passwort) | |
 | `time_set` | NTP-Server und Zeitzone setzen (chrony oder systemd-timesyncd) | |
 | `win_install` | **Windows-Agent:** Programme aus dem Windows-Programmkatalog installieren, Parameter `programs` (z. B. `winget:Mozilla.Firefox`, `choco:7zip`). Windows-Hosts führen sonst nur `refresh`, `upgrade` (Windows-Updates, optional `security_only`), `reboot`, `verify`, `diagnose`, `win_harden`, `autoupdate_set` und `agent_update` aus | – |

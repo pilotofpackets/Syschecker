@@ -142,7 +142,8 @@ def normalize_network(net: dict | None, require_dns: bool = True) -> dict:
             raise PlanError(f"Ungültige Suchdomäne: {s}")
         out["search"].append(s)
     if mode4 == "static" and not out["dns"] and require_dns:
-        raise PlanError("Bei statischer IPv4-Adresse bitte mindestens einen DNS-Server angeben")
+        raise PlanError("Bei statischer IPv4-Adresse bitte mindestens einen DNS-Server angeben – im Bauplan oder im "
+                        "Profil (Installation → DNS-Server für neue Maschinen)")
     return out
 
 
@@ -538,6 +539,10 @@ def with_profile_defaults(plan: dict, profile: dict | None) -> dict:
         return plan
     if not net.get("dns") and inst.get("dns"):
         net["dns"] = list(inst["dns"])
+    elif not net.get("dns") and (profile or {}).get("expected_dns"):
+        # sonst die „erwarteten DNS-Server“ des Profils (dieselben Server, nur für die Abweichungsprüfung gedacht)
+        net["dns"] = [x for x in (line.split("#", 1)[0].strip()
+                                  for line in str(profile["expected_dns"]).splitlines()) if x]
     if not net.get("search") and inst.get("search"):
         net["search"] = list(inst["search"])
     return plan

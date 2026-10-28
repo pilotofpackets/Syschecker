@@ -303,3 +303,16 @@ def test_apt_waits_for_dpkg_lock(monkeypatch):
     backend.upgrade()
     apt = [c for c in calls if c[0] == "apt-get"]
     assert len(apt) == 3 and all("DPkg::Lock::Timeout=600" in c for c in apt)
+
+
+def test_static_ip_takes_expected_dns_from_profile():
+    # nur „Erwartete DNS-Server“ im Profil eingetragen: Bauplan mit statischer IP übernimmt diese
+    profile = {"expected_dns": "10.20.1.53\n10.20.1.54  # zweiter\n", "install": {}}
+    plan = {"method": "proxmox", "network": {"dns": "", "search": "",
+                                            "ipv4": {"mode": "static", "address": "10.20.1.130/24",
+                                                     "gateway": "10.20.1.1"}}}
+    plan = hostplan.with_profile_defaults(plan, profile)
+    assert plan["network"]["dns"] == ["10.20.1.53", "10.20.1.54"]
+    assert hostplan.normalize_network(plan["network"])["dns"] == ["10.20.1.53", "10.20.1.54"]
+    with pytest.raises(hostplan.PlanError, match="Profil"):
+        hostplan.normalize_network({"ipv4": {"mode": "static", "address": "10.20.1.130/24", "gateway": "10.20.1.1"}})
