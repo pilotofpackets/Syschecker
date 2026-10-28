@@ -61,7 +61,10 @@ async def git_roots(request: Request, host_id: str, user: str = Depends(web_role
         roots = gitprojects.validate_roots((await request.form()).get("roots"))
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab=git", err=str(e))
-    gitprojects.set_roots(db, host, roots, user)
+    try:
+        gitprojects.set_roots(db, host, roots, user, request.app.state.settings)
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}?tab=git", err=str(e))
     return redirect(f"/hosts/{host_id}?tab=git", msg="Agent übernimmt die Verzeichnisse – die gefundenen Repositories "
                                                      "erscheinen gleich hier" if roots else "Git-Projekte werden gesperrt")
 

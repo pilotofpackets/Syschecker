@@ -44,10 +44,23 @@ def _decorate(p: dict) -> dict:
     return p
 
 
+def _job_error(output: str | None) -> str:
+    """Letzte aussagekräftige Zeile eines fehlgeschlagenen Jobs (ohne Status-Zeile des Agents)."""
+    lines = [x.strip() for x in (output or "").splitlines() if x.strip() and not x.startswith(MARK)]
+    return (lines[-1] if lines else "ohne Ausgabe")[:300]
+
+
 def list_projects(db: Database, host_id: str | None = None) -> list[dict]:
-    sql = ("SELECT g.*, h.hostname FROM git_projects g JOIN hosts h ON h.id = g.host_id "
+    """Projekte mit Stand; ist der letzte Job fehlgeschlagen, steht sein Fehler in last_error (für die Karte)."""
+    sql = ("SELECT g.*, h.hostname, j.status AS last_job_status, j.type AS last_job_type, j.output AS last_job_output "
+           "FROM git_projects g JOIN hosts h ON h.id = g.host_id LEFT JOIN jobs j ON j.id = g.last_job_id "
            + ("WHERE g.host_id = ? " if host_id else "") + "ORDER BY h.hostname, g.name")
-    return [_decorate(p) for p in db.query(sql, (host_id,) if host_id else ())]
+    out = []
+    for p in db.query(sql, (host_id,) if host_id else ()):
+        output = p.pop("last_job_output")
+        p["last_error"] = _job_error(output) if p["last_job_status"] == "failed" else ""
+        out.append(_decorate(p))
+    return out
 
 
 def get(db: Database, pid: int) -> dict | None:
@@ -178,8 +191,21 @@ def validate_roots(value) -> list[str]:
     return roots
 
 
-def set_roots(db: Database, host: dict, roots: list[str], user: str) -> int:
-    """Job git_roots_set (Agent schreibt git_roots in seine agent.conf), danach Inventar neu melden."""
+ROOTS_MIN_AGENT = "0.11.1"
+
+
+def set_roots(db: Database, host: dict, roots: list[str], user: str, settings=None) -> int:
+    """Job git_roots_set (Agent schreibt git_roots in seine agent.conf), danach Inventar neu melden. Ist der Agent
+    älter als 0.11.1, kennt er den Job nicht – dann zuerst ein signiertes Agent-Update."""
+    from . import signing
+    if signing.version_tuple(host.get("agent_version") or "") < signing.version_tuple(ROOTS_MIN_AGENT):
+        state = signing.update_state(host, signing.release_for(settings, host)) if settings else "outdated"
+        if state == "reinstall":
+            raise ValueError(f"Der Agent ({host.get('agent_version') or '?'}) kann sich nicht selbst aktualisieren – "
+                             "einmal install.sh auf dem Server ausführen oder git_roots von Hand in agent.conf eintragen")
+        if not db.one("SELECT 1 AS x FROM jobs WHERE host_id = ? AND type = 'agent_update' AND status IN "
+                      "('pending', 'running')", (host["id"],)):
+            db.create_job(host["id"], "agent_update", {}, created_by=user, immediate=True)
     job_id = db.create_job(host["id"], "git_roots_set", {"roots": roots}, created_by=user, immediate=True)
     db.create_job(host["id"], "refresh", {}, created_by=user, immediate=True)
     db.audit(user, "job.git_roots_set", f"{host['hostname']}: {' '.join(roots) or '(gesperrt)'}")

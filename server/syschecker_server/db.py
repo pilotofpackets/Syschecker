@@ -1665,6 +1665,11 @@ class Database:
                 "SELECT id, type, params_json, immediate, pre_snapshot FROM jobs WHERE host_id = ? AND status = 'pending' "
                 "ORDER BY id", (host_id,))]
             rows = [r for r in rows if deliver is None or deliver(r)]
+            # Nach einem Agent-Update startet der Agent neu – spätere Jobs bekommt erst die neue Version
+            # (sonst blieben sie als „läuft“ hängen, weil die alte Version sie nie zurückmeldet)
+            cut = next((i for i, r in enumerate(rows) if r["type"] == "agent_update"), None)
+            if cut is not None:
+                rows = rows[:cut + 1]
             for r in rows:
                 c.execute("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", (now(), r["id"]))
         return [{"id": r["id"], "type": r["type"], "params": json.loads(r["params_json"])} for r in rows]

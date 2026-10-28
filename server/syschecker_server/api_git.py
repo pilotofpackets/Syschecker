@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from . import gitprojects
 from .db import Database
@@ -49,7 +49,7 @@ def projects_of_host(host_id: str, user: str = Depends(api_role("viewer")), db: 
 
 
 @router.put("/hosts/{host_id}/git-roots")
-def roots_set(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+def roots_set(host_id: str, request: Request, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
               db: Database = Depends(get_db)):
     """Freigegebene Verzeichnisse für Git-Projekte setzen: {"roots": ["/srv", "/opt/apps"]} (leer = sperren).
     Der Agent (ab 0.11.1) schreibt sie als git_roots in seine agent.conf und meldet danach die gefundenen
@@ -59,7 +59,10 @@ def roots_set(host_id: str, body: dict[str, Any] = Body(...), user: str = Depend
         roots = gitprojects.validate_roots(body.get("roots"))
     except ValueError as e:
         _bad(e)
-    return {"job_id": gitprojects.set_roots(db, h, roots, user), "roots": roots}
+    try:
+        return {"job_id": gitprojects.set_roots(db, h, roots, user, request.app.state.settings), "roots": roots}
+    except ValueError as e:
+        _bad(e)
 
 
 @router.post("/hosts/{host_id}/git-projects", status_code=201)

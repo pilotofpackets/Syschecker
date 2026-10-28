@@ -197,6 +197,7 @@ def test_tab_explains_git_roots(web, app):
 def test_admin_sets_git_roots_via_agent(web, api, app):
     hid, _ = host(app)
     db = app.state.db
+    db.execute("UPDATE hosts SET agent_version = '0.11.1' WHERE id = ?", (hid,))
     r = web.post(f"/hosts/{hid}/git/roots", data={"roots": "/srv /opt/apps/"}, follow_redirects=False)
     assert "msg=" in r.headers["location"]
     jobs = {j["type"]: j for j in db.list_jobs(hid, 10)}
@@ -206,3 +207,48 @@ def test_admin_sets_git_roots_via_agent(web, api, app):
     assert r.status_code == 200 and r.json()["roots"] == ["/home/administrator/System-Checker"]
     assert api.put(f"/api/v1/hosts/{hid}/git-roots", json={"roots": ["/"]}).status_code == 400
     assert "job.git_roots_set" in {a["action"] for a in db.query("SELECT action FROM audit_log")}
+
+
+def test_failed_job_error_shown_on_card(web, app, git_repo):
+    # Fehler des letzten Auftrags direkt in der Projektkarte, nicht nur hinter „letzter Job“
+    hid, client = host(app, agent.get_git_repos(git_repo["cfg"]))
+    path = os.path.realpath(git_repo["app"])
+    web.post(f"/hosts/{hid}/git", data={"path": path, "interval_min": "0", "action": "off"})
+    db = app.state.db
+    pid = db.one("SELECT id FROM git_projects")["id"]
+    db.execute("UPDATE jobs SET status = 'success' WHERE type = 'git_status'")      # Abgleich nach dem Binden
+    web.post(f"/git/{pid}/keygen", data={})
+    job_id = db.one("SELECT last_job_id AS j FROM git_projects WHERE id = ?", (pid,))["j"]
+    db.execute("UPDATE jobs SET status = 'failed', output = ? WHERE id = ?",
+               ("Fehler: /x liegt nicht unter git_roots (/y)", job_id))
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "Git: Deploy-Key anlegen fehlgeschlagen" in page and "liegt nicht unter git_roots (/y)" in page
+
+
+
+def test_old_agent_is_updated_before_git_roots(web, app):
+    # Agent 0.11.0 kennt git_roots_set nicht: zuerst signiertes Update, die Freigabe bekommt erst die neue Version
+    hid, _ = host(app)
+    db = app.state.db
+    db.execute("UPDATE hosts SET agent_version = '0.11.0' WHERE id = ?", (hid,))
+    db.execute("UPDATE jobs SET status = 'success' WHERE host_id = ?", (hid,))
+    gitprojects.set_roots(db, db.get_host(hid), ["/srv"], "admin")       # ohne settings: Update annehmen
+    types = [j["type"] for j in db.query("SELECT type FROM jobs WHERE host_id = ? AND status = 'pending' ORDER BY id",
+                                         (hid,))]
+    assert types == ["agent_update", "git_roots_set", "refresh"]
+    # erster Abruf: nur bis einschließlich Agent-Update – der Rest bleibt für die neue Version ausstehend
+    assert [j["type"] for j in db.claim_jobs(hid)] == ["agent_update"]
+    assert [j["type"] for j in db.claim_jobs(hid)] == ["git_roots_set", "refresh"]
+
+
+def test_https_remote_hint(web, app, git_repo):
+    # „could not read Username“: Hinweis auf Deploy-Key mit SSH-Umstellung, Haken vorausgewählt
+    hid, client = host(app, agent.get_git_repos(git_repo["cfg"]))
+    web.post(f"/hosts/{hid}/git", data={"path": os.path.realpath(git_repo["app"]), "interval_min": "0", "action": "off"})
+    db = app.state.db
+    db.execute("UPDATE git_projects SET status_json = ?", (
+        '{"remote": "https://github.com/firma/app.git", "fetch_error": "fatal: could not read Username for '
+        "'https://github.com': terminal prompts disabled\"}",))
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "https-Adresse auf SSH umstellen“</strong>" in page
+    assert 'name="ssh_remote" value="1" checked' in page
