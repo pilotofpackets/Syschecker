@@ -150,6 +150,11 @@ if (!window.runExport) {
   {% if can(role) %}<a class="btn" href="{{ href }}">{{ label }}</a>{% else %}<p class="muted">{{ who }}</p>{% endif %}</div>
 {%- endmacro %}
 
+{% macro retry_button(j, allowed) -%}
+{# „Erneut ausführen“ neben fehlgeschlagenen/abgebrochenen Jobs; allowed = can('operator') des Aufrufers #}
+{% if j.status in ('failed', 'cancelled') and allowed %}<form class="inline" method="post" action="/jobs/{{ j.id }}/retry"><button class="small secondary" type="submit" title="Neuer Job mit denselben Parametern">↻ erneut</button></form>{% endif %}
+{%- endmacro %}
+
 {% macro stat(value, label, link=None, tone='', title='') -%}
 {# Kennzahl als Zeile „Bezeichnung … Wert“ in der Übersicht; 0 wird zurückgenommen, sonst nach Ton eingefärbt #}
 {% if link %}<a class="stat-row {{ tone if value else 'zero' }}" href="{{ link }}" title="{{ title }}">{% else %}<div class="stat-row {{ tone if value else 'zero' }}" title="{{ title }}">{% endif %}<span class="stat-label">{{ label }}</span><span class="stat-val">{{ value }}</span>{% if link %}</a>{% else %}</div>{% endif %}

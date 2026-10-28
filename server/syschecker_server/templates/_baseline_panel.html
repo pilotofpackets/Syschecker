@@ -1,17 +1,20 @@
 {% set b = baseline_result %}{% import "_macros.html" as mm %}
 {% set diag = {'ssh_root': 'ssh', 'ssh_password': 'ssh', 'ssh_empty': 'ssh', 'x11': 'ssh', 'firewall': 'firewall',
                'autoupdate': 'updates', 'patches': 'updates', 'ntp': 'ntp', 'insecure_services': 'network',
-               'win_defender': 'defender', 'win_rdp_nla': 'rdp', 'vulns': 'updates'} %}
+               'win_defender': 'defender', 'win_rdp_nla': 'rdp'} %}
 <div class="panel">
   <h2 style="margin-top:0">Sicherheits-Grundcheck {% if b.score is not none %}<span class="badge {{ 'ok' if b.score >= 90 else 'warn' if b.score >= 70 else 'crit' }}">{{ b.score }}/100</span>{% endif %}
     <a href="/baseline" class="muted" style="font-size:12px;font-weight:400">alle Hosts</a></h2>
+  <p class="muted" style="font-size:13px;margin:0 0 8px">Jede Zeile ist eine Anforderung (<strong>Soll</strong>); darunter steht, was der Host tatsächlich hat (<strong>Ist</strong>). „Nicht erfüllt“ heißt: das Ist weicht vom Soll ab.</p>
   <table>
+    <tr><th style="width:110px">Ergebnis</th><th>Soll · Ist</th><th></th></tr>
     {% for c in b.checks %}
     <tr style="{{ 'opacity:.55' if c.excepted }}">
       <td style="width:110px"><span class="badge {{ 'ok' if c.status == 'pass' else 'warn' if c.status == 'partial' else 'crit' if c.status == 'fail' else '' }}">{{ {'pass': 'erfüllt', 'partial': 'teilweise', 'fail': 'nicht erfüllt', 'na': '–'}[c.status] }}</span></td>
-      <td>{{ c.title }}<div class="muted" style="font-size:12px">{{ c.detail }}{% if c.excepted %} · <strong>Ausnahme:</strong> {{ c.excepted }}{% endif %}</div></td>
-      <td style="white-space:nowrap">{% if can('operator') and c.status in ('fail', 'partial') and diag.get(c.id) %}{{ mm.diag_button(host.id, diag[c.id]) }}{% endif %}
-        {% if can('operator') and c.status in ('fail', 'partial') and CHECK_FIX.get(c.id) and c.id != 'ntp' %}{{ mm.fix_button(host.id, CHECK_FIX[c.id]) }}{% endif %}
+      <td>{{ c.title }}<div class="muted" style="font-size:12px">Ist: {{ c.detail }}{% if c.excepted %} · <strong>Ausnahme:</strong> {{ c.excepted }}{% endif %}</div></td>
+      <td style="white-space:nowrap">{% if c.id == 'vulns' and c.status == 'fail' %}<a class="btn small secondary" href="/hosts/{{ host.id }}?tab=vulns">Lücken ansehen</a>{% endif %}
+        {% if can('operator') and c.status in ('fail', 'partial') and diag.get(c.id) %}{{ mm.diag_button(host.id, diag[c.id]) }}{% endif %}
+        {% if can('operator') and c.status in ('fail', 'partial') and CHECK_FIX.get(c.id) and c.id != 'ntp' and not (c.id == 'vulns' and not host.update_count) %}{{ mm.fix_button(host.id, CHECK_FIX[c.id]) }}{% endif %}
         {% if can('operator') and c.id == 'ntp' and c.status in ('fail', 'partial') %}<a class="btn small secondary" href="#zeit-dns">NTP-Server setzen</a>{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') or c.excepted %}
         {% if c.excepted %}<form class="inline" method="post" action="/hosts/{{ host.id }}/baseline/exception"><input type="hidden" name="check_id" value="{{ c.id }}"><input type="hidden" name="remove" value="1"><button class="small secondary" type="submit">Ausnahme aufheben</button></form>

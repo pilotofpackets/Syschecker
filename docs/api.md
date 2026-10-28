@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Zustände bekommen daneben `status_label` bzw. `state_label`. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**364 Endpunkte.**
+**365 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -117,6 +117,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/jobs/bulk` | operator | Create Bulk Jobs |
 | GET | `/api/v1/jobs/{job_id}` | viewer | Get Job |
 | POST | `/api/v1/jobs/{job_id}/cancel` | operator | Cancel Job |
+| POST | `/api/v1/jobs/{job_id}/retry` | operator | Fehlgeschlagenen oder abgebrochenen Job erneut ausführen: neuer Job mit denselben Parametern. |
 | POST | `/api/v1/jobs/{job_id}/run` | operator | Entwurf (z. B. von einem Fix-Knopf oder mit draft=true angelegt) jetzt ausführen. |
 
 ## Änderungen

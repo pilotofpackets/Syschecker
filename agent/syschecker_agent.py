@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.2"
+AGENT_VERSION = "0.11.3"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1129,6 +1129,7 @@ def get_hardening() -> dict:
     if sshd or os.path.exists("/etc/ssh/sshd_config"):
         conf = {}
         if sshd:
+            ensure_sshd_privsep_dir()
             rc, text, _ = run([sshd, "-T"], timeout=20)      # effektive Werte (braucht root)
             if rc == 0:
                 for line in text.splitlines():
@@ -2292,7 +2293,19 @@ def _includes_dropins(main_text: str) -> bool:
     return False
 
 
+def ensure_sshd_privsep_dir() -> None:
+    """sshd -t / -T brauchen /run/sshd. Bei socket-aktiviertem SSH (Ubuntu 24.04: ssh.socket) legt es erst der
+    Dienst beim ersten Verbindungsaufbau an – vorher scheitert die Prüfung mit „Missing privilege separation
+    directory“. Wie systemd (RuntimeDirectory=sshd) mit 0755 anlegen."""
+    try:
+        if os.geteuid() == 0 and os.path.isdir("/run") and not os.path.isdir("/run/sshd"):
+            os.makedirs("/run/sshd", 0o755)
+    except OSError:
+        pass
+
+
 def _ssh_ports(run_cmd) -> list:
+    ensure_sshd_privsep_dir()
     rc, out, _ = run_cmd([shutil.which("sshd") or "/usr/sbin/sshd", "-T"], timeout=30)
     ports = [int(l.split()[1]) for l in (out or "").splitlines() if l.startswith("port ") and l.split()[1].isdigit()]
     return ports or [22]
@@ -2403,6 +2416,7 @@ def ssh_password(params: dict, root: str = "/", run_cmd=None) -> tuple:
     elif os.path.exists(dropin):
         os.remove(dropin)
     sshd = shutil.which("sshd") or "/usr/sbin/sshd"
+    ensure_sshd_privsep_dir()
     rc, out, err = run_cmd([sshd, "-t", "-f", main], timeout=30)
     if rc != 0 and "KbdInteractiveAuthentication" in new_main and "KbdInteractive" in (err or out):
         # ältere sshd kennen die Zeile im Match-Block nicht: ohne sie erneut versuchen
@@ -2493,6 +2507,7 @@ def root_set(params: dict, root: str = "/", run_cmd=None) -> tuple:
     elif os.path.exists(dropin):
         os.remove(dropin)
     sshd = shutil.which("sshd") or "/usr/sbin/sshd"
+    ensure_sshd_privsep_dir()
     rc, out, err = run_cmd([sshd, "-t", "-f", main], timeout=30)
     if rc != 0:
         write(main, old_main)

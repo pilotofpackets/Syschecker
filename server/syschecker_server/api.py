@@ -76,6 +76,33 @@ def job_fits_host(host: dict | None, jtype: str) -> bool:
         return False
 
 
+ADMIN_JOB_TYPES = ("git_roots_set",)
+
+
+def retry_job(db: Database, job: dict, user: str, role: str) -> int:
+    """Fehlgeschlagenen oder abgebrochenen Job mit denselben Parametern neu anlegen (der alte bleibt im Verlauf).
+    Es gelten dieselben Regeln wie beim ersten Mal: Rechte, Job-Typ passt zum Host, Update-Sperre."""
+    if job["status"] not in ("failed", "cancelled"):
+        raise ValueError("Nur fehlgeschlagene oder abgebrochene Jobs lassen sich erneut ausführen")
+    if job["type"] in ADMIN_JOB_TYPES and not has_role(role, "admin"):
+        raise PermissionError("Diesen Job dürfen nur Admins erneut ausführen")
+    host = db.get_host(job["host_id"])
+    if not host:
+        raise ValueError("Den Host gibt es nicht mehr")
+    check_job_for_host(host, job["type"])
+    from .scheduling import update_lock_reason
+    reason = update_lock_reason(host, job["type"])
+    if reason:
+        raise ValueError(f"Paketänderungen gesperrt: {reason}")
+    new_id = db.create_job(host["id"], job["type"], job["params"], created_by=user, immediate=bool(job.get("immediate")))
+    if job["type"].startswith("git_") and job["params"].get("path"):
+        # Git-Karte zeigt den neuen Auftrag als „letzten Job“
+        db.execute("UPDATE git_projects SET last_job_id = ? WHERE host_id = ? AND path = ?",
+                   (new_id, host["id"], job["params"]["path"]))
+    db.audit(user, "job.retry", f"#{new_id} = #{job['id']} {job['type']} auf {host['hostname']}")
+    return new_id
+
+
 def check_job_for_host(host: dict | None, jtype: str) -> None:
     """Windows- und macOS-Hosts kennen nur wenige Job-Typen; win_*/mac_* gibt es nur dort."""
     from .db import MAC_JOB_TYPES, WINDOWS_JOB_TYPES
@@ -947,6 +974,23 @@ def cancel_job(job_id: int, user: str = Depends(api_role("operator")), db: Datab
         raise HTTPException(status_code=409, detail="Job ist nicht mehr ausstehend")
     db.audit(user, "job.cancel", f"#{job_id}")
     return {"ok": True}
+
+
+@router.post("/jobs/{job_id}/retry", tags=["admin"])
+def job_retry(job_id: int, request: Request, user: str = Depends(api_role("operator")),
+              db: Database = Depends(get_db)):
+    """Fehlgeschlagenen oder abgebrochenen Job erneut ausführen: neuer Job mit denselben Parametern."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    require_host(db, user, job["host_id"])
+    try:
+        new_id = retry_job(db, job, user, api_user(request)["role"])
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"job_id": new_id, "retry_of": job_id}
 
 
 @router.post("/jobs/{job_id}/run", tags=["admin"])

@@ -92,3 +92,16 @@ def test_host_root_panel(app, client, web):
     assert r.status_code == 303
     job = db.query("SELECT params_json FROM jobs WHERE host_id = ? AND type = 'root_set'", (hid,))[0]
     assert json.loads(job["params_json"])["ssh"] == "no"
+
+
+def test_sshd_check_creates_privsep_dir(monkeypatch):
+    # Ubuntu 24.04 (ssh.socket): /run/sshd fehlt, bis sich jemand per SSH verbindet – sshd -t scheiterte daran
+    made = []
+    monkeypatch.setattr(agent.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(agent.os.path, "isdir", lambda p: p == "/run")
+    monkeypatch.setattr(agent.os, "makedirs", lambda p, mode=0o777: made.append((p, mode)))
+    agent.ensure_sshd_privsep_dir()
+    assert made == [("/run/sshd", 0o755)]
+    monkeypatch.setattr(agent.os.path, "isdir", lambda p: True)          # schon da: nichts tun
+    agent.ensure_sshd_privsep_dir()
+    assert len(made) == 1

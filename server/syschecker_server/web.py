@@ -886,6 +886,21 @@ def host_fix(host_id: str, key: str = Form(...), user: str = Depends(web_role("o
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
+@router.post("/jobs/{job_id}/retry")
+def job_retry(job_id: int, request: Request, user: str = Depends(web_role("operator")),
+              db: Database = Depends(get_db)):
+    from .api import retry_job
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404)
+    require_host(db, user, job["host_id"])
+    try:
+        new_id = retry_job(db, job, user, (current_user(request) or {}).get("role"))
+    except (ValueError, PermissionError) as e:
+        return redirect(f"/jobs/{job_id}", err=str(e))
+    return redirect(f"/jobs/{new_id}", msg=f"Erneut gestartet (Wiederholung von Job #{job_id})")
+
+
 @router.post("/jobs/{job_id}/run")
 def job_run(job_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     job = db.get_job(job_id)
