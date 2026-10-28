@@ -895,7 +895,7 @@ def job_retry(job_id: int, request: Request, user: str = Depends(web_role("opera
         raise HTTPException(status_code=404)
     require_host(db, user, job["host_id"])
     try:
-        new_id = retry_job(db, job, user, (current_user(request) or {}).get("role"))
+        new_id = retry_job(db, job, user, (current_user(request) or {}).get("role"), request.app.state.settings)
     except (ValueError, PermissionError) as e:
         return redirect(f"/jobs/{job_id}", err=str(e))
     return redirect(f"/jobs/{new_id}", msg=f"Erneut gestartet (Wiederholung von Job #{job_id})")

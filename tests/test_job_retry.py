@@ -46,3 +46,21 @@ def test_retry_respects_admin_only_types(app, client):
     with pytest.raises(PermissionError):
         retry_job(db, db.get_job(jid), "op", "operator")
     assert retry_job(db, db.get_job(jid), "admin", "admin") > jid
+
+
+def test_retry_updates_outdated_agent_first(app, client, web, monkeypatch):
+    # Fehlerbehebungen stecken oft im Agent: ist er veraltet, kommt vor der Wiederholung das signierte Update
+    from syschecker_server import signing
+    hid = host(app, client)
+    db = app.state.db
+    jid = db.create_job(hid, "ssh_password", {"mode": "users", "users": ["ops"]}, created_by="bauplan", immediate=True)
+    db.execute("UPDATE jobs SET status = 'failed' WHERE id = ?", (jid,))
+    monkeypatch.setattr(signing, "update_state", lambda host, release: "outdated")
+    web.post(f"/jobs/{jid}/retry")
+    pending = [j["type"] for j in db.query("SELECT type FROM jobs WHERE status = 'pending' ORDER BY id")]
+    assert pending == ["agent_update", "ssh_password"]
+    assert [j["type"] for j in db.claim_jobs(hid)] == ["agent_update"]       # Wiederholung erst für die neue Version
+    monkeypatch.setattr(signing, "update_state", lambda host, release: "ok")
+    db.execute("UPDATE jobs SET status = 'failed' WHERE type = 'ssh_password'")
+    web.post(f"/jobs/{jid}/retry")
+    assert db.one("SELECT COUNT(*) AS n FROM jobs WHERE type = 'agent_update'")["n"] == 1

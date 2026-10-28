@@ -79,9 +79,10 @@ def job_fits_host(host: dict | None, jtype: str) -> bool:
 ADMIN_JOB_TYPES = ("git_roots_set",)
 
 
-def retry_job(db: Database, job: dict, user: str, role: str) -> int:
+def retry_job(db: Database, job: dict, user: str, role: str, settings=None) -> int:
     """Fehlgeschlagenen oder abgebrochenen Job mit denselben Parametern neu anlegen (der alte bleibt im Verlauf).
-    Es gelten dieselben Regeln wie beim ersten Mal: Rechte, Job-Typ passt zum Host, Update-Sperre."""
+    Es gelten dieselben Regeln wie beim ersten Mal: Rechte, Job-Typ passt zum Host, Update-Sperre. Ist eine neuere
+    signierte Agent-Version verfügbar, kommt zuerst das Agent-Update – Fehlerbehebungen stecken oft im Agent."""
     if job["status"] not in ("failed", "cancelled"):
         raise ValueError("Nur fehlgeschlagene oder abgebrochene Jobs lassen sich erneut ausführen")
     if job["type"] in ADMIN_JOB_TYPES and not has_role(role, "admin"):
@@ -94,6 +95,12 @@ def retry_job(db: Database, job: dict, user: str, role: str) -> int:
     reason = update_lock_reason(host, job["type"])
     if reason:
         raise ValueError(f"Paketänderungen gesperrt: {reason}")
+    if settings is not None and job["type"] != "agent_update":
+        from . import signing
+        if signing.update_state(host, signing.release_for(settings, host)) == "outdated" and not db.one(
+                "SELECT 1 AS x FROM jobs WHERE host_id = ? AND type = 'agent_update' AND status IN "
+                "('pending', 'running')", (host["id"],)):
+            db.create_job(host["id"], "agent_update", {}, created_by=user, immediate=True)
     new_id = db.create_job(host["id"], job["type"], job["params"], created_by=user, immediate=bool(job.get("immediate")))
     if job["type"].startswith("git_") and job["params"].get("path"):
         # Git-Karte zeigt den neuen Auftrag als „letzten Job“
@@ -985,7 +992,7 @@ def job_retry(job_id: int, request: Request, user: str = Depends(api_role("opera
         raise HTTPException(status_code=404, detail="Job nicht gefunden")
     require_host(db, user, job["host_id"])
     try:
-        new_id = retry_job(db, job, user, api_user(request)["role"])
+        new_id = retry_job(db, job, user, api_user(request)["role"], request.app.state.settings)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
