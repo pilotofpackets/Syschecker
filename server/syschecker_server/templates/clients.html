@@ -2,29 +2,49 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Clients{% endblock %}
 {% block content %}
-<h1>Clients</h1>
+<div class="toolbar">
+  <h1 style="margin:0">Clients</h1>
+  <div class="head-actions">
+    <details class="dropdown"><summary class="btn secondary">Verwalten ▾</summary>
+      <div class="dropdown-menu">
+        {{ m.action_link('find', '▶', 'Massenaktion', 'Updates, Neustart, Agent aktualisieren', '/jobs?role=client#bulk', 'operator') }}
+        {{ m.action_link('find', '⚙', 'Einstellungen', 'Client-Netze, Fristen, Automatik', '/settings/clients', 'admin') }}
+      </div></details>
+    <details class="dropdown"><summary class="btn">＋ Clients aufnehmen ▾</summary>
+      <div class="dropdown-menu">
+        {{ m.action_link('win', '⊞', 'Windows', 'per GPO-Skript in der Domäne', '/clients/gpo', 'admin') }}
+        {{ m.action_link('mac', '⌘', 'macOS', 'Installationsbefehl fürs Terminal', '/clients/gpo#macos', 'admin') }}
+        {{ m.action_link('linux', '🐧', 'Linux', 'per SSH-Push vom Server aus', '/clients/push', 'operator') }}
+        {{ m.action_link('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
+      </div></details>
+  </div>
+</div>
 <p class="muted">Arbeitsplätze und Laptops – nicht immer an. Für Clients gibt es keine Offline-Meldung und keinen Ping:
 „nicht verbunden“ ist normal. Gemeldet wird erst, wenn sich ein Client {{ cfg.orphan_days }} Tage nicht gemeldet hat (verwaist).
 Jobs warten nicht auf Wartungsfenster, sondern gehen raus, sobald sich der Client meldet (nach {{ cfg.job_days }} Tagen ohne Abholung verfallen sie);
 Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts ändern: Host-Seite → „Rolle“.</p>
 
-<div class="action-strip">
-  <span class="strip-label">Aufnehmen</span>
-  {{ m.action_chip('win', '⊞', 'Windows', 'per GPO-Skript in der Domäne', '/clients/gpo', 'admin') }}
-  {{ m.action_chip('mac', '⌘', 'macOS', 'Installationsbefehl fürs Terminal', '/clients/gpo#macos', 'admin') }}
-  {{ m.action_chip('linux', '🐧', 'Linux', 'per SSH-Push vom Server aus', '/clients/push', 'operator') }}
-  {{ m.action_chip('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
-  <span class="strip-label">Verwalten</span>
-  {{ m.action_chip('find', '▶', 'Massenaktion', 'Updates, Neustart, Agent aktualisieren', '/jobs?role=client#bulk', 'operator') }}
-  {{ m.action_chip('find', '⚙', 'Einstellungen', 'Client-Netze, Fristen, Automatik', '/settings/clients', 'admin') }}
-</div>
-
-<div class="tile-row narrow" style="margin-bottom:18px">
-  <a class="tile" href="/clients" style="color:inherit"><div class="num">{{ cstats.total }}</div><div class="label">Clients</div></a>
-  <a class="tile ok" href="/clients?filter=connected" style="color:inherit"><div class="num">{{ cstats.connected }}</div><div class="label">gerade verbunden</div></a>
-  <a class="tile {{ 'warn' if cstats.orphaned }}" href="/clients?filter=orphaned" style="color:inherit"><div class="num">{{ cstats.orphaned }}</div><div class="label">verwaist</div></a>
-  <a class="tile {{ 'crit' if cstats.security }}" href="/clients?filter=security" style="color:inherit"><div class="num">{{ cstats.security }}</div><div class="label">mit Sicherheitsupdates</div></a>
-  {% if cstats.pending %}<a class="tile warn" href="/" style="color:inherit"><div class="num">{{ cstats.pending }}</div><div class="label">warten auf Freigabe</div></a>{% endif %}
+<div class="stat-panel">
+  <section class="stat-col">
+    <h3>Erreichbarkeit</h3>
+    {{ m.stat(cstats.total, 'Clients gesamt', '/clients', 'plain') }}
+    {{ m.stat(cstats.connected, 'gerade verbunden', '/clients?filter=connected', 'ok') }}
+    {{ m.stat(cstats.seen_24h, 'in den letzten 24 h gesehen', none, 'plain') }}
+    {{ m.stat(cstats.orphaned, 'verwaist', '/clients?filter=orphaned', 'warn') }}
+    {% if cstats.pending %}{{ m.stat(cstats.pending, 'warten auf Freigabe', '/', 'warn') }}{% endif %}
+  </section>
+  <section class="stat-col">
+    <h3>Sicherheit</h3>
+    {{ m.stat(cstats.security, 'mit Sicherheitsupdates', '/clients?filter=security', 'crit') }}
+    {{ m.stat(cstats.vulns, 'mit bekannten Lücken', '/clients?filter=vulns', 'crit') }}
+    {{ m.stat(cstats.reboot, 'Neustart nötig', '/clients?filter=reboot', 'warn') }}
+  </section>
+  <section class="stat-col">
+    <h3>Systeme</h3>
+    {{ m.stat(cstats.windows, 'Windows', '/clients?filter=windows', 'plain') }}
+    {{ m.stat(cstats.macos, 'macOS', '/clients?filter=macos', 'plain') }}
+    {{ m.stat(cstats.total - cstats.windows - cstats.macos, 'Linux', '/clients?filter=linux', 'plain') }}
+  </section>
 </div>
 
 <div class="panel">

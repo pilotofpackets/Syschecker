@@ -29,7 +29,7 @@
     <select name="ipv6_mode" onchange="document.querySelectorAll('.v6static').forEach(function(e){e.style.display = this.value == 'static' ? '' : 'none'}.bind(this))">
       {% for v, l in [('auto', 'aktiv – automatisch (SLAAC)'), ('dhcp', 'aktiv – DHCPv6'), ('static', 'aktiv – statisch'), ('off', 'deaktiviert')] %}
       <option value="{{ v }}" {{ 'selected' if (v6.mode or 'auto') == v }}>{{ l }}</option>{% endfor %}
-    </select></label>
+    </select><span class="help">Nur aktiv lassen, wenn das Netz IPv6 hat – sonst wartet die VM beim Start bis zu 2 Minuten auf eine IPv6-Adresse („wait-online“).</span></label>
   <label class="field v6static" style="{{ '' if v6.mode == 'static' else 'display:none' }}">IPv6-Adresse mit Präfix<input name="ipv6_address" value="{{ v6.address or '' }}" placeholder="2001:db8:10::25/64"></label>
   <label class="field v6static" style="{{ '' if v6.mode == 'static' else 'display:none' }}">IPv6-Gateway<input name="ipv6_gateway" value="{{ v6.gateway or '' }}" placeholder="2001:db8:10::1 oder fe80::1"></label>
 </div>

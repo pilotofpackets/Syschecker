@@ -217,8 +217,8 @@ function openFold() {
 openFold();
 window.addEventListener("hashchange", openFold);
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
-document.addEventListener("click", e => document.querySelectorAll("details.menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
-document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(d => d.open = false); });
+document.addEventListener("click", e => document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => d.open = false); });
 </script>
 </body>
 </html>

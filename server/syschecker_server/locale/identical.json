@@ -383,6 +383,7 @@
  "curtin in-target -- systemctl enable foo",
  "details.fold",
  "details.menu[open]",
+ "details.menu[open], details.dropdown[open]",
  "details[open]:not(.pagehelp), .modal-backdrop.open",
  "docker, adm",
  "e2scrub_*, systemd-networkd-wait-online.service",

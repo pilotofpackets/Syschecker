@@ -150,9 +150,9 @@ if (!window.runExport) {
   {% if can(role) %}<a class="btn" href="{{ href }}">{{ label }}</a>{% else %}<p class="muted">{{ who }}</p>{% endif %}</div>
 {%- endmacro %}
 
-{% macro action_chip(kind, icon, title, sub, href, role='viewer') -%}
-{# Kompakter Knopf in der Aktionsleiste über den Kacheln; Erklärung als Tooltip. #}
-{% if can(role) %}<a class="action-chip" href="{{ href }}" title="{{ sub }}"><span class="action-icon {{ kind }}">{{ icon }}</span>{{ title }}</a>{% endif %}
+{% macro stat(value, label, link=None, tone='', title='') -%}
+{# Kennzahl als Zeile „Bezeichnung … Wert“ in der Übersicht; 0 wird zurückgenommen, sonst nach Ton eingefärbt #}
+{% if link %}<a class="stat-row {{ tone if value else 'zero' }}" href="{{ link }}" title="{{ title }}">{% else %}<div class="stat-row {{ tone if value else 'zero' }}" title="{{ title }}">{% endif %}<span class="stat-label">{{ label }}</span><span class="stat-val">{{ value }}</span>{% if link %}</a>{% else %}</div>{% endif %}
 {%- endmacro %}
 
 {% macro action_link(kind, icon, title, sub, href, role='viewer') -%}

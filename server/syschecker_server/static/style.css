@@ -298,22 +298,26 @@ details summary { cursor: pointer; color: var(--accent); }
 .badge.os-win { background: var(--win-bg); color: var(--win-text); }
 .badge.os-mac { background: var(--mac-bg); color: var(--mac-text); }
 .themeswitch select { padding: 3px 4px; font-size: 12px; }
-/* Aktionsleiste über den Kacheln (statt hoher Seitenleiste) */
-.action-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 16px; }
-.strip-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 2px 0 4px; }
-.strip-label:not(:first-child) { margin-left: 14px; }
-.action-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--text); font-size: 13px; font-weight: 500; white-space: nowrap; }
-a.action-chip:hover { border-color: var(--accent); text-decoration: none; }
-.action-chip .action-icon { flex: 0 0 24px; height: 24px; border-radius: 50%; font-size: 13px; }
-/* Kachelgruppen: jede Gruppe wächst mit ihrer Kachelzahl, Zeilen füllen sich ohne Lücke */
-.tile-groups { display: flex; flex-wrap: wrap; gap: 14px 18px; margin-bottom: 18px; }
-.tile-group { flex: var(--n, 4) 1 calc(var(--n, 4) * 132px); min-width: 0; display: flex; flex-direction: column; }
-.tile-group > .tile-row { flex: 1; }
-.tile-group-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 6px 2px; }
-.tile-group-title a { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }
-.tile-group .tile-row { flex-wrap: nowrap; gap: 8px; }
-.tile-group .tile-row > .tile { flex: 1 1 0; }
-@media (max-width: 700px) { .tile-group .tile-row { flex-wrap: wrap; } .tile-group .tile-row > .tile { flex-basis: 120px; } }
+/* Server/Clients: Aktionen als Aufklappmenüs neben der Überschrift, Kennzahlen als ruhige Übersicht */
+.head-actions { display: flex; gap: 8px; align-items: center; }
+details.dropdown { position: relative; }
+details.dropdown > summary { list-style: none; user-select: none; }
+details.dropdown > summary::-webkit-details-marker { display: none; }
+.dropdown-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 330px; display: flex; flex-direction: column; gap: 6px;
+  padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .14); }
+.stat-panel { display: flex; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 18px; }
+.stat-col { flex: 1 1 230px; min-width: 0; padding: 14px 18px 12px; box-shadow: -1px 0 0 var(--border), 0 -1px 0 var(--border); }
+.stat-col h3 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+.stat-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 8px; margin: 0 -8px; border-radius: 6px; color: var(--text); font-size: 14px; }
+a.stat-row:hover { background: var(--code-bg); text-decoration: none; }
+.stat-label { min-width: 0; }
+.stat-val { font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat-row.zero { color: var(--muted); }
+.stat-row.zero .stat-val { font-weight: 500; }
+.stat-row.crit .stat-val { color: var(--crit); } .stat-row.warn .stat-val { color: var(--warn); } .stat-row.ok .stat-val { color: var(--ok); }
+.stat-row.crit .stat-label::before, .stat-row.warn .stat-label::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; background: var(--crit); }
+.stat-row.warn .stat-label::before { background: var(--warn); }
+@media (max-width: 640px) { .head-actions { width: 100%; } .dropdown-menu { right: auto; left: 0; width: min(330px, calc(100vw - 32px)); } }
 /* Leerzustand: Funktion noch nicht eingerichtet */
 .empty-state { background: var(--panel); border: 1px dashed var(--border); border-radius: 12px; padding: 40px 24px; text-align: center; max-width: 640px; margin: 24px auto; }
 .empty-state .empty-icon { width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 50%; background: var(--code-bg); color: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 26px; }
