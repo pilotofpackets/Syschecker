@@ -49,13 +49,13 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/git-projects` | viewer | Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown) und Zählern. |
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
-| PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript, Abgleich-Intervall und Aktion ändern (Pfad nicht). |
+| PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall und Aktion ändern (Pfad nicht). |
 | POST | `/api/v1/git-projects/{pid}/check` | operator | Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. |
 | POST | `/api/v1/git-projects/{pid}/clone` | admin | Klonen (nach dem Eintragen des Deploy-Keys bei GitHub). |
 | POST | `/api/v1/git-projects/{pid}/keygen` | admin | Deploy-Key auf dem Host anlegen (bzw. vorhandenen zeigen) und im Repository hinterlegen; {"ssh_remote": true} stellt eine https-Adresse von GitHub/GitLab auf SSH um. Den öffentlichen Schlüssel bei GitHub unter Settings → |
 | POST | `/api/v1/git-projects/{pid}/pull` | operator | git pull --ff-only und – bei neuem Stand oder script_always – das Startskript. Bei lokalen Änderungen oder falschem Branch wird nichts verändert. |
 | GET | `/api/v1/hosts/{host_id}/git-projects` | viewer | Gebundene Projekte eines Hosts und die vom Agent unter git_roots gefundenen Repositories. |
-| POST | `/api/v1/hosts/{host_id}/git-projects` | admin | Vorhandenes Repository binden: {"path": "/srv/app", "name", "run_as" (leer = Besitzer), "branch", "script" (relativ, eingecheckt, ausführbar), "script_always", "script_timeout", "interval_min" (0/5/15/60/360/1440), "acti |
+| POST | `/api/v1/hosts/{host_id}/git-projects` | admin | Vorhandenes Repository binden: {"path": "/srv/app", "name", "run_as" (leer = Besitzer), "branch", "script" (relativ, eingecheckt, ausführbar), "script_always", "script_timeout", "script_root" (Startskript als root, Agent |
 | POST | `/api/v1/hosts/{host_id}/git-projects/clone` | admin | Neues Projekt beziehen: wie „binden“ plus {"url": "git@github.com:firma/app.git"}; das Verzeichnis darf noch nicht existieren. Mit {"keygen": true} legt der Agent zuerst den Deploy-Key an – dann den Schlüssel bei GitHub  |
 
 ## Hosts

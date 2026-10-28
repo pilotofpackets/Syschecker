@@ -28,7 +28,7 @@ def _project(db: Database, pid: int) -> dict:
 async def _form(request: Request) -> dict:
     form = await request.form()
     return {k: form.get(k) for k in ("path", "name", "run_as", "branch", "script", "script_always", "script_timeout",
-                                     "interval_min", "action", "url", "ssh_remote")}
+                                     "script_root", "interval_min", "action", "url", "ssh_remote")}
 
 
 @router.get("/git", response_class=HTMLResponse)
@@ -93,6 +93,7 @@ async def git_edit(request: Request, pid: int, user: str = Depends(web_role("adm
     p = _project(db, pid)
     data = await _form(request)
     data["script_always"] = data.get("script_always") or ""
+    data["script_root"] = data.get("script_root") or ""
     try:
         gitprojects.update(db, p, {k: v for k, v in data.items() if k not in ("path", "url", "ssh_remote")}, user)
     except ValueError as e:

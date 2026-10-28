@@ -171,3 +171,26 @@ def test_forget_enroll_token_keeps_single_note(tmp_path):
     assert agent.forget_enroll_token(str(conf))
     text = conf.read_text()
     assert text.count("Registrierungs-Token") == 1 and "enroll_token =\n" in text and "neu" not in text
+
+
+def test_script_root_runs_only_the_script_as_root(git_repo, monkeypatch):
+    # „als root ausführen“: Git bleibt beim Besitzer des Repos, nur das Startskript läuft als root
+    import pwd
+    seen = []
+    real = agent._git_run
+
+    def spy(cmd, user, **kw):
+        seen.append((os.path.basename(cmd[0]), user.pw_name))
+        return real(cmd, user, **kw)
+    monkeypatch.setattr(agent, "_git_run", spy)
+    owner = pwd.getpwuid(os.stat(git_repo["app"]).st_uid)
+    monkeypatch.setattr(agent, "_git_user", lambda path, params: pwd.struct_passwd(
+        ("deploy",) + tuple(owner)[1:]))                       # Besitzer, der nicht root heißt
+    rc, out, _ = agent.git_pull_job({"path": git_repo["app"], "script": "deploy.sh", "script_always": True,
+                                     "script_root": True}, git_repo["cfg"])
+    assert rc == 0 and status_of(out)["script_rc"] == 0
+    assert ("deploy.sh", "root") in seen and ("git", "deploy") in seen
+    assert all(u == "deploy" for c, u in seen if c == "git")
+    seen.clear()
+    agent.git_pull_job({"path": git_repo["app"], "script": "deploy.sh", "script_always": True}, git_repo["cfg"])
+    assert ("deploy.sh", "deploy") in seen                     # ohne Haken: wie bisher als Besitzer

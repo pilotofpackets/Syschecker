@@ -252,3 +252,25 @@ def test_https_remote_hint(web, app, git_repo):
     page = web.get(f"/hosts/{hid}?tab=git").text
     assert "https-Adresse auf SSH umstellen“</strong>" in page and "Private Repositories gehen nur per SSH" in page
     assert 'name="ssh_remote" value="1" checked' in page
+
+
+def test_script_as_root_option(web, app, git_repo):
+    hid, client = host(app, agent.get_git_repos(git_repo["cfg"]))
+    db = app.state.db
+    path = os.path.realpath(git_repo["app"])
+    web.post(f"/hosts/{hid}/git", data={"path": path, "script": "tools/test-install.sh", "script_root": "1",
+                                       "script_timeout": "1200", "interval_min": "0", "action": "off"})
+    p = db.one("SELECT * FROM git_projects")
+    assert p["script_root"] == 1 and p["script_timeout"] == 1200
+    assert "als root</span>" in web.get(f"/hosts/{hid}?tab=git").text
+    assert "Startskript als root" in db.one("SELECT detail FROM audit_log WHERE action = 'git.project_add'")["detail"]
+    # alter Agent: zuerst Update, dann Pull mit script_root
+    db.execute("UPDATE jobs SET status = 'success'")
+    db.execute("UPDATE hosts SET agent_version = '0.11.1' WHERE id = ?", (hid,))
+    web.post(f"/git/{p['id']}/pull")
+    jobs = db.query("SELECT type, params_json FROM jobs WHERE status = 'pending' ORDER BY id")
+    assert [j["type"] for j in jobs] == ["agent_update", "git_pull"] and '"script_root": true' in jobs[1]["params_json"]
+    # Haken wieder aus (Bearbeiten-Formular ohne Checkbox)
+    web.post(f"/git/{p['id']}", data={"name": "x", "script": "tools/test-install.sh", "interval_min": "0",
+                                      "action": "off", "script_timeout": "1200"})
+    assert db.one("SELECT script_root FROM git_projects")["script_root"] == 0

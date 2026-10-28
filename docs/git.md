@@ -54,7 +54,7 @@ Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt
 Danach läuft das **Startskript**, standardmäßig nur bei neuem Stand, auf Wunsch immer. Regeln:
 
 - eine Datei **im Repository**, relativ angegeben (`deploy.sh`, `scripts/restart.sh`), **eingecheckt** und **ausführbar** (`chmod +x deploy.sh && git add deploy.sh && git commit`);
-- läuft im Repository-Verzeichnis als derselbe Benutzer wie Git, **nicht als root**, mit Zeitlimit (Standard 600 s);
+- läuft im Repository-Verzeichnis als derselbe Benutzer wie Git – oder als root, wenn beim Projekt „als root ausführen“ angehakt ist (siehe unten) –, mit Zeitlimit (Standard 600 s, bis 3600 s);
 - bekommt `SYSCHECKER_OLD_HEAD`, `SYSCHECKER_NEW_HEAD` und `SYSCHECKER_REPO` als Umgebungsvariablen.
 
 Beispiel `deploy.sh` für eine Node.js-Anwendung als systemd-Dienst:
@@ -68,7 +68,7 @@ sudo systemctl restart meine-app      # dafür in /etc/sudoers.d/meine-app: depl
 
 Alles, was das Skript tun soll, steht also im Repository und ist im Git-Verlauf nachvollziehbar. syschecker selbst führt keine beliebigen Befehle aus.
 
-Braucht ein Schritt root (z. B. `docker compose`), gibt eine sudoers-Regel genau diesen einen Befehl frei – wie oben. Fertiges Beispiel: syschecker aktualisiert seine eigene Testinstallation mit `tools/test-update.sh` (Einrichtung in [INSTALL.md](../INSTALL.md), Abschnitt „Automatisch aktualisieren mit syschecker selbst“). Meldet das Startskript `Bitte mit sudo starten`, fehlt diese Regel.
+**Startskript als root:** Braucht das Skript root – z. B. ein Installationsskript mit Docker oder `systemctl` –, beim Projekt **„als root ausführen“** anhaken. Dann läuft nur das Startskript als root, `git` selbst weiter als Besitzer des Repos. Beispiel: syschecker aktualisiert seine eigene Testinstallation mit Startskript `tools/test-install.sh` und diesem Haken. **Achtung:** Wer in das Repository pushen darf, kann damit Befehle als root auf dem Server ausführen – nur für eigene, geschützte Repositories. Der Haken steht im Audit-Log und auf der Projektkarte („als root“).
 
 ## Automatisch
 

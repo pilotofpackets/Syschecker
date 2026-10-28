@@ -16,6 +16,7 @@
  "$($pkg.Label) ($($pkg.Manager) $($pkg.Id)): $(if ($ok) { 'installiert' } else { ",
  "$m – $($_.Exception.Message)",
  "&amp;q={0}",
+ "({0}, max. {1} s)",
  ", IPv6 {0}.",
  ", VLAN {0}",
  "-----BEGIN CERTIFICATE-----",

@@ -103,6 +103,9 @@ def clean(body: dict, partial: bool = False) -> dict:
         out["script"] = script
     if has("script_always"):
         out["script_always"] = 1 if body.get("script_always") else 0
+    if has("script_root"):
+        # Startskript als root (z. B. Installationsskript mit Docker) – Git selbst bleibt beim Besitzer des Repos
+        out["script_root"] = 1 if body.get("script_root") else 0
     if has("script_timeout"):
         try:
             out["script_timeout"] = max(10, min(int(body.get("script_timeout") or 600), 3600))
@@ -129,12 +132,13 @@ def create(db: Database, host: dict, body: dict, user: str) -> dict:
     if db.one("SELECT 1 AS x FROM git_projects WHERE host_id = ? AND path = ?", (host["id"], data["path"])):
         raise ValueError("Dieses Verzeichnis ist auf dem Host schon als Projekt eingetragen")
     cur = db.execute("INSERT INTO git_projects(host_id, name, path, run_as, branch, script, script_always, "
-                     "script_timeout, interval_min, action, created_at, created_by) "
-                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     "script_timeout, script_root, interval_min, action, created_at, created_by) "
+                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (host["id"], data["name"], data["path"], data["run_as"], data["branch"], data["script"],
-                      data["script_always"], data["script_timeout"], data["interval_min"], data["action"], now(),
-                      user))
-    db.audit(user, "git.project_add", f"{host['hostname']}: {data['path']}")
+                      data["script_always"], data["script_timeout"], data["script_root"], data["interval_min"],
+                      data["action"], now(), user))
+    db.audit(user, "git.project_add", f"{host['hostname']}: {data['path']}"
+                                      + (" (Startskript als root)" if data["script_root"] else ""))
     return get(db, cur.lastrowid)
 
 
@@ -144,7 +148,8 @@ def update(db: Database, p: dict, body: dict, user: str) -> dict:
     if data:
         db.execute(f"UPDATE git_projects SET {', '.join(f'{k} = ?' for k in data)} WHERE id = ?",
                    (*data.values(), p["id"]))
-        db.audit(user, "git.project_edit", f"{p['hostname']}: {p['path']}")
+        db.audit(user, "git.project_edit", f"{p['hostname']}: {p['path']}"
+                                           + (" (Startskript als root)" if data.get("script_root") else ""))
     return get(db, p["id"])
 
 
@@ -161,7 +166,7 @@ def job_params(p: dict, jtype: str, extra: dict | None = None) -> dict:
     params = {"path": p["path"], "run_as": p["run_as"]}
     if jtype == "git_pull":
         params.update(branch=p["branch"], script=p["script"], script_always=bool(p["script_always"]),
-                      script_timeout=p["script_timeout"])
+                      script_timeout=p["script_timeout"], script_root=bool(p.get("script_root")))
     params.update(extra or {})
     return params
 
@@ -191,21 +196,30 @@ def validate_roots(value) -> list[str]:
     return roots
 
 
-ROOTS_MIN_AGENT = "0.11.1"
+ROOTS_MIN_AGENT = "0.11.1"           # kennt git_roots_set
+SCRIPT_ROOT_MIN_AGENT = "0.11.2"     # kennt script_root (Startskript als root)
+
+
+def ensure_agent(db: Database, host: dict, minimum: str, user: str, settings=None, why: str = "") -> bool:
+    """Ist der Agent älter als ``minimum``, zuerst ein signiertes Agent-Update einreihen (ein späterer Job geht dann
+    erst an die neue Version, siehe claim_jobs). True, wenn ein Update nötig war."""
+    from . import signing
+    if signing.version_tuple(host.get("agent_version") or "") >= signing.version_tuple(minimum):
+        return False
+    state = signing.update_state(host, signing.release_for(settings, host)) if settings else "outdated"
+    if state == "reinstall":
+        raise ValueError(f"Der Agent ({host.get('agent_version') or '?'}) kann sich nicht selbst aktualisieren – "
+                         f"einmal install.sh auf dem Server ausführen{why}")
+    if not db.one("SELECT 1 AS x FROM jobs WHERE host_id = ? AND type = 'agent_update' AND status IN "
+                  "('pending', 'running')", (host["id"],)):
+        db.create_job(host["id"], "agent_update", {}, created_by=user, immediate=True)
+    return True
 
 
 def set_roots(db: Database, host: dict, roots: list[str], user: str, settings=None) -> int:
     """Job git_roots_set (Agent schreibt git_roots in seine agent.conf), danach Inventar neu melden. Ist der Agent
     älter als 0.11.1, kennt er den Job nicht – dann zuerst ein signiertes Agent-Update."""
-    from . import signing
-    if signing.version_tuple(host.get("agent_version") or "") < signing.version_tuple(ROOTS_MIN_AGENT):
-        state = signing.update_state(host, signing.release_for(settings, host)) if settings else "outdated"
-        if state == "reinstall":
-            raise ValueError(f"Der Agent ({host.get('agent_version') or '?'}) kann sich nicht selbst aktualisieren – "
-                             "einmal install.sh auf dem Server ausführen oder git_roots von Hand in agent.conf eintragen")
-        if not db.one("SELECT 1 AS x FROM jobs WHERE host_id = ? AND type = 'agent_update' AND status IN "
-                      "('pending', 'running')", (host["id"],)):
-            db.create_job(host["id"], "agent_update", {}, created_by=user, immediate=True)
+    ensure_agent(db, host, ROOTS_MIN_AGENT, user, settings, " oder git_roots von Hand in agent.conf eintragen")
     job_id = db.create_job(host["id"], "git_roots_set", {"roots": roots}, created_by=user, immediate=True)
     db.create_job(host["id"], "refresh", {}, created_by=user, immediate=True)
     db.audit(user, "job.git_roots_set", f"{host['hostname']}: {' '.join(roots) or '(gesperrt)'}")
@@ -219,9 +233,11 @@ def validate_params(jtype: str, params: dict) -> dict:
     base = clean({"path": params.get("path"), "run_as": params.get("run_as"), "name": "x"}, partial=True)
     out = {"path": base["path"], "run_as": base.get("run_as", "")}
     if jtype == "git_pull":
-        more = clean({k: params.get(k) for k in ("branch", "script", "script_always", "script_timeout")}, partial=True)
+        more = clean({k: params.get(k) for k in ("branch", "script", "script_always", "script_timeout",
+                                                 "script_root")}, partial=True)
         out.update(branch=more.get("branch", ""), script=more.get("script", ""),
-                   script_always=bool(more.get("script_always")), script_timeout=more.get("script_timeout", 600))
+                   script_always=bool(more.get("script_always")), script_timeout=more.get("script_timeout", 600),
+                   script_root=bool(more.get("script_root")))
     if jtype == "git_keygen":
         out["ssh_remote"] = bool(params.get("ssh_remote"))
     if jtype == "git_clone":
@@ -238,6 +254,9 @@ def validate_params(jtype: str, params: dict) -> dict:
 
 def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = None) -> int:
     """Job für ein Projekt anlegen (sofort, ohne Wartungsfenster)."""
+    if jtype == "git_pull" and p.get("script") and p.get("script_root"):
+        host = db.get_host(p["host_id"]) or {}
+        ensure_agent(db, host, SCRIPT_ROOT_MIN_AGENT, user)        # ältere Agents kennen „als root“ nicht
     job_id = db.create_job(p["host_id"], jtype, validate_params(jtype, job_params(p, jtype, extra)),
                            created_by=user, immediate=True)
     db.execute("UPDATE git_projects SET last_job_id = ? WHERE id = ?", (job_id, p["id"]))

@@ -69,7 +69,8 @@ def roots_set(host_id: str, request: Request, body: dict[str, Any] = Body(...), 
 def project_add(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                 db: Database = Depends(get_db)):
     """Vorhandenes Repository binden: {"path": "/srv/app", "name", "run_as" (leer = Besitzer), "branch",
-    "script" (relativ, eingecheckt, ausführbar), "script_always", "script_timeout", "interval_min" (0/5/15/60/360/1440),
+    "script" (relativ, eingecheckt, ausführbar), "script_always", "script_timeout", "script_root" (Startskript als
+    root, Agent ab 0.11.2), "interval_min" (0/5/15/60/360/1440),
     "action" (off | notify | pull)}. Gleicht danach sofort ab."""
     h = _host(db, host_id)
     try:
@@ -109,7 +110,8 @@ def project_get(pid: int, user: str = Depends(api_role("viewer")), db: Database 
 @router.put("/git-projects/{pid}")
 def project_update(pid: int, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                    db: Database = Depends(get_db)):
-    """Name, Benutzer, Branch, Startskript, Abgleich-Intervall und Aktion ändern (Pfad nicht)."""
+    """Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall und Aktion ändern (Pfad
+    nicht)."""
     try:
         return gitprojects.update(db, _project(db, pid), body, user)
     except ValueError as e:

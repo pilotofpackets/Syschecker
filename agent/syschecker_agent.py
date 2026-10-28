@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.1"
+AGENT_VERSION = "0.11.2"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -4799,6 +4799,11 @@ def _git_script(path: str, user, params: dict, old: str, new: str) -> tuple:
     if not os.access(full, os.X_OK):
         raise ValueError("Startskript %s ist nicht ausführbar (chmod +x und einchecken)" % script)
     timeout = max(10, min(int(params.get("script_timeout") or 600), 3600))
+    if params.get("script_root"):
+        # in syschecker ausdrücklich „als root“ angehakt (z. B. Installationsskript mit Docker); Git bleibt beim
+        # Besitzer des Repos, nur das eingecheckte Skript läuft als root
+        import pwd
+        user = pwd.getpwnam("root")
     return _git_run([full], user, cwd=path, timeout=timeout,
                     env={"SYSCHECKER_OLD_HEAD": old, "SYSCHECKER_NEW_HEAD": new, "SYSCHECKER_REPO": path})
 
