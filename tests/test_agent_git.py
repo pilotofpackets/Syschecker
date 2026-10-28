@@ -137,3 +137,37 @@ def test_execute_job_dispatch(git_repo):
     assert status == "success" and agent.GIT_STATUS_MARK in out
     status, rc, out, _ = agent.execute_job({"type": "git_status", "params": {"path": git_repo["app"]}}, None, {})
     assert status == "failed" and "git_roots" in out
+
+
+def test_root_itself_may_be_the_repository(git_repo):
+    # git_roots = /home/user/app (das Projekt selbst) – früher „liegt nicht unter git_roots“
+    rc, out, _ = agent.git_status_job({"path": git_repo["app"]}, {"git_roots": git_repo["app"]})
+    assert rc == 0 and status_of(out)["branch"] == "main"
+    assert [r["path"] for r in agent.get_git_repos({"git_roots": git_repo["app"]})["repos"]] == [git_repo["app"]]
+
+
+def test_git_roots_set_writes_own_config(tmp_path):
+    conf = tmp_path / "agent.conf"
+    conf.write_text("[agent]\nserver_url = http://x\ngit_roots = /alt\nprofile = p\n")
+    cfg = {"_path": str(conf), "git_roots": "/alt"}
+    status, rc, out, _ = agent.execute_job({"type": "git_roots_set", "params": {"roots": ["/srv/", "/opt/apps"]}},
+                                           None, cfg, {})
+    assert status == "success" and "git_roots = /srv /opt/apps" in out
+    text = conf.read_text()
+    assert text.count("git_roots") == 1 and "git_roots = /srv /opt/apps" in text and "server_url = http://x" in text
+    assert cfg["git_roots"] == "/srv /opt/apps" and oct(conf.stat().st_mode & 0o777) == "0o600"
+    for bad in (["/etc"], ["/"], ["/srv/../etc"], ["relativ"]):
+        assert agent.git_roots_set_job({"roots": bad}, cfg)[0] == 2, bad
+    # per allowed_jobs ausschließbar
+    status, rc, out, _ = agent.execute_job({"type": "git_roots_set", "params": {"roots": ["/srv"]}}, None,
+                                           dict(cfg, allowed_jobs="refresh,git_status"), {})
+    assert status == "failed" and "allowed_jobs" in out
+
+
+def test_forget_enroll_token_keeps_single_note(tmp_path):
+    conf = tmp_path / "agent.conf"
+    note = "# Registrierungs-Token nach erfolgreicher Anmeldung entfernt (keep_enroll_token = true behält es)\n"
+    conf.write_text("[agent]\n" + note * 4 + "enroll_token = neu\nprofile = p\n")
+    assert agent.forget_enroll_token(str(conf))
+    text = conf.read_text()
+    assert text.count("Registrierungs-Token") == 1 and "enroll_token =\n" in text and "neu" not in text

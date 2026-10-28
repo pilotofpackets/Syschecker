@@ -216,6 +216,8 @@ def summary(db: Database, offline_after: int) -> dict:
     hosts = db.query("SELECT id, os_id, kernel, profile, last_seen, last_report, ping_ok_at, ping_checked_at, "
                      "update_count, security_count, reboot_required, fw_type, fw_active, role, maintenance_until, "
                      "container_problems, container_updates FROM hosts")
+    from .baseline import excepted_hosts
+    fw_ok = excepted_hosts(db, "firewall")
     status: dict = {}
     for h in hosts:
         st = host_status(h, offline_after)
@@ -228,7 +230,8 @@ def summary(db: Database, offline_after: int) -> dict:
         "security_hosts": sum(1 for h in hosts if h["security_count"]),
         "update_hosts": sum(1 for h in hosts if h["update_count"]),
         "reboot_required": sum(1 for h in hosts if h["reboot_required"]),
-        "firewall_inactive": sum(1 for h in hosts if h["fw_type"] is not None and not h["fw_active"]),
+        "firewall_inactive": sum(1 for h in hosts if h["fw_type"] is not None and not h["fw_active"]
+                                 and h["id"] not in fw_ok),
         "kernels": len({h["kernel"] for h in hosts if h["kernel"]}),
         "packages": one("SELECT COUNT(DISTINCT name) AS n FROM packages"),
         "containers": one("SELECT COUNT(*) AS n FROM containers"),

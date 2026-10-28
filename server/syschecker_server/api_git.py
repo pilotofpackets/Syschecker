@@ -48,6 +48,20 @@ def projects_of_host(host_id: str, user: str = Depends(api_role("viewer")), db: 
             "actions": gitprojects.ACTIONS, "intervals": gitprojects.INTERVALS}
 
 
+@router.put("/hosts/{host_id}/git-roots")
+def roots_set(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+              db: Database = Depends(get_db)):
+    """Freigegebene Verzeichnisse für Git-Projekte setzen: {"roots": ["/srv", "/opt/apps"]} (leer = sperren).
+    Der Agent (ab 0.11.1) schreibt sie als git_roots in seine agent.conf und meldet danach die gefundenen
+    Repositories. Nur, wenn git_roots_set auf dem Host erlaubt ist (allowed_jobs)."""
+    h = _host(db, host_id)
+    try:
+        roots = gitprojects.validate_roots(body.get("roots"))
+    except ValueError as e:
+        _bad(e)
+    return {"job_id": gitprojects.set_roots(db, h, roots, user), "roots": roots}
+
+
 @router.post("/hosts/{host_id}/git-projects", status_code=201)
 def project_add(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                 db: Database = Depends(get_db)):

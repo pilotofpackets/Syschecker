@@ -413,6 +413,12 @@ def _context(db: Database, host: dict) -> dict:
     }
 
 
+def excepted_hosts(db: Database, check_id: str) -> set:
+    """Hosts mit Grundschutz-Ausnahme für eine Prüfung – z. B. „firewall“: dort zählt eine inaktive Firewall
+    nirgends als Problem (Host-Warnung, Dashboard, Kennzahlen, Metriken)."""
+    return {r["host_id"] for r in db.query("SELECT host_id FROM baseline_exceptions WHERE check_id = ?", (check_id,))}
+
+
 def evaluate(db: Database, host: dict) -> dict:
     """{"score", "checks": [{id, title, weight, status, detail, excepted}]}"""
     ctx = _context(db, host)

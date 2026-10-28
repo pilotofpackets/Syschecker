@@ -6,13 +6,19 @@ Für Anwendungen, die auf einem Server als Git-Repository liegen (z. B. von GitH
 
 ## Einmal auf dem Server freigeben
 
-Der Agent arbeitet nur in Verzeichnissen, die du **auf dem Server selbst** freigibst. Ohne Freigabe lehnt er alle Git-Aufträge ab, auch wenn jemand den syschecker-Server übernommen hätte. In `/etc/syschecker/agent.conf`:
+Der Agent arbeitet nur in **freigegebenen Verzeichnissen** (`git_roots` in `/etc/syschecker/agent.conf`) – im Verzeichnis selbst oder in Repositories darunter. Ohne Freigabe lehnt er alle Git-Aufträge ab.
+
+**In syschecker (Admins):** *Server → Reiter Git → Verzeichnisse freigeben*, z. B. `/srv /opt/apps`. Der Agent (ab Linux-Agent 0.11.1) trägt sie selbst als `git_roots` in seine agent.conf ein und meldet gleich danach die gefundenen Repositories. Ändern oder sperren (leer lassen) unter *Freigegebene Verzeichnisse*. Systemverzeichnisse wie `/`, `/etc`, `/usr`, `/root`, `/var` lassen sich nicht freigeben. Jede Änderung steht im Audit-Log. Per API: `PUT /api/v1/hosts/{id}/git-roots` mit `{"roots": ["/srv"]}`.
+
+**Von Hand auf dem Server** – z. B. wenn die Freigabe nur lokal möglich sein soll:
 
 ```ini
 git_roots = /srv /opt/apps
 ```
 
-Danach `sudo systemctl restart syschecker-agent`. Beim nächsten Bericht (spätestens nach 5 Minuten) zeigt der Server im Reiter **Git** des Servers alle Repositories, die er unter diesen Verzeichnissen findet.
+Danach `sudo systemctl restart syschecker-agent`. Beim nächsten Bericht (spätestens nach 5 Minuten) zeigt der Server im Reiter **Git** alle Repositories unter diesen Verzeichnissen.
+
+Soll der syschecker-Server die Freigabe **nicht** ändern können, auf dem Host `allowed_jobs` ohne `git_roots_set` setzen (z. B. `allowed_jobs = refresh, upgrade, git_status, git_pull`) – dann gilt nur, was lokal in agent.conf steht.
 
 ## Projekt binden oder beziehen
 

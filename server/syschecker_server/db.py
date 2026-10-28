@@ -942,6 +942,7 @@ JOB_TYPES = {
     "git_pull": "Git-Projekt aktualisieren (pull + Startskript)",
     "git_keygen": "Git: Deploy-Key anlegen",
     "git_clone": "Git-Projekt klonen",
+    "git_roots_set": "Git: freigegebene Verzeichnisse setzen (agent.conf)",
     "autoupdate_set": "Automatische OS-Updates ein/aus",
     "win_harden": "Windows härten (Grundschutz-Fix)",
     "verify": "Funktionsprüfung (Dienste, Ports, URLs)",

@@ -74,7 +74,7 @@ Summen (immer):
 | `syschecker_info` | `version` | immer 1; Version des Servers |
 | `syschecker_scrape_timestamp_seconds` | | Zeitpunkt der Auswertung |
 | `syschecker_hosts` | `role`, `os` (linux/windows/macos), `status` | Hosts je Rolle, OS und Status: `online`, `offline`, `away` (Client nicht verbunden – kein Fehler), `new` (noch kein Bericht) |
-| `syschecker_hosts_security_updates` · `_updates` · `_reboot_required` · `_vulnerable` · `_exposed_ports` · `_maintenance` · `_firewall_inactive` | `role` | Anzahl Hosts mit Sicherheitsupdates, Updates, ausstehendem Neustart, bekannten Lücken, von außen erreichbaren Ports, im Wartungsmodus, mit inaktiver Firewall |
+| `syschecker_hosts_security_updates` · `_updates` · `_reboot_required` · `_vulnerable` · `_exposed_ports` · `_maintenance` · `_firewall_inactive` | `role` | Anzahl Hosts mit Sicherheitsupdates, Updates, ausstehendem Neustart, bekannten Lücken, von außen erreichbaren Ports, im Wartungsmodus, mit inaktiver Firewall (ohne Grundschutz-Ausnahme) |
 | `syschecker_baseline_score_avg` / `_min` | `role` | Grundschutz: Durchschnitt und schlechteste Punktzahl |
 | `syschecker_agents_outdated` | `os` | Hosts mit veraltetem Agent |
 | `syschecker_health_issues` | `severity` | aktive Betriebsprobleme (Speicher, Dienste, Zertifikate, Last) |

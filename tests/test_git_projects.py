@@ -190,4 +190,19 @@ def test_web_pages(web, app, git_repo):
 
 def test_tab_explains_git_roots(web, app):
     hid, _ = host(app)
-    assert "git_roots = /srv /opt/apps" in web.get(f"/hosts/{hid}?tab=git").text
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "noch nicht freigegeben" in page and f'action="/hosts/{hid}/git/roots"' in page
+
+
+def test_admin_sets_git_roots_via_agent(web, api, app):
+    hid, _ = host(app)
+    db = app.state.db
+    r = web.post(f"/hosts/{hid}/git/roots", data={"roots": "/srv /opt/apps/"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    jobs = {j["type"]: j for j in db.list_jobs(hid, 10)}
+    assert jobs["git_roots_set"]["params"] == {"roots": ["/srv", "/opt/apps"]} and "refresh" in jobs
+    assert "err=" in web.post(f"/hosts/{hid}/git/roots", data={"roots": "/etc"}, follow_redirects=False).headers["location"]
+    r = api.put(f"/api/v1/hosts/{hid}/git-roots", json={"roots": ["/home/administrator/System-Checker"]})
+    assert r.status_code == 200 and r.json()["roots"] == ["/home/administrator/System-Checker"]
+    assert api.put(f"/api/v1/hosts/{hid}/git-roots", json={"roots": ["/"]}).status_code == 400
+    assert "job.git_roots_set" in {a["action"] for a in db.query("SELECT action FROM audit_log")}

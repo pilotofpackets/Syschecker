@@ -153,8 +153,43 @@ def job_params(p: dict, jtype: str, extra: dict | None = None) -> dict:
     return params
 
 
+ROOT_FORBIDDEN = ("/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys",
+                  "/usr", "/var")
+
+
+def validate_roots(value) -> list[str]:
+    """Freigegebene Verzeichnisse für git_roots: absolut, ohne „..“, keine Systemverzeichnisse, höchstens 10.
+    Leer = Git-Projekte auf dem Host sperren."""
+    items = value if isinstance(value, list) else re.split(r"[\s,]+", str(value or ""))
+    roots: list[str] = []
+    for r in (str(x).strip() for x in items):
+        if not r:
+            continue
+        r = r.rstrip("/") or "/"
+        if r != "/" and (not PATH_RE.match(r) or "/.." in r or "/./" in r):
+            raise ValueError(f"Ungültiges Verzeichnis: {r} (absolut, z. B. /srv/app)")
+        if r in ROOT_FORBIDDEN or any(r.startswith(f + "/") for f in ("/proc", "/sys", "/dev", "/boot")):
+            raise ValueError(f"{r} darf nicht freigegeben werden – ein Verzeichnis mit Anwendungen wählen, "
+                             "z. B. /srv oder /opt/apps")
+        if r not in roots:
+            roots.append(r)
+    if len(roots) > 10:
+        raise ValueError("Höchstens 10 Verzeichnisse")
+    return roots
+
+
+def set_roots(db: Database, host: dict, roots: list[str], user: str) -> int:
+    """Job git_roots_set (Agent schreibt git_roots in seine agent.conf), danach Inventar neu melden."""
+    job_id = db.create_job(host["id"], "git_roots_set", {"roots": roots}, created_by=user, immediate=True)
+    db.create_job(host["id"], "refresh", {}, created_by=user, immediate=True)
+    db.audit(user, "job.git_roots_set", f"{host['hostname']}: {' '.join(roots) or '(gesperrt)'}")
+    return job_id
+
+
 def validate_params(jtype: str, params: dict) -> dict:
     """Für JOB_TYPES/validate_job: nur bekannte, geprüfte Felder."""
+    if jtype == "git_roots_set":
+        return {"roots": validate_roots(params.get("roots"))}
     base = clean({"path": params.get("path"), "run_as": params.get("run_as"), "name": "x"}, partial=True)
     out = {"path": base["path"], "run_as": base.get("run_as", "")}
     if jtype == "git_pull":

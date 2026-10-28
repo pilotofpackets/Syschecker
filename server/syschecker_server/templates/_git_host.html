@@ -3,10 +3,25 @@
 {% if not git_found.enabled %}
 <div class="panel note">
   <strong>Git-Projekte sind auf diesem Host noch nicht freigegeben.</strong>
-  Der Agent arbeitet nur in Verzeichnissen, die du auf dem Host selbst freigibst – in <code>/etc/syschecker/agent.conf</code>:
+  Der Agent arbeitet nur in freigegebenen Verzeichnissen (<code>git_roots</code> in <code>/etc/syschecker/agent.conf</code>) – das Verzeichnis selbst oder Repositories darunter.
+  {% if can('admin') %}
+  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="form-row" style="margin:10px 0 0">
+    <label>Verzeichnisse freigeben (mit Leerzeichen getrennt)<input name="roots" required placeholder="/srv /opt/apps" style="min-width:320px"></label>
+    <button type="submit">Freigeben</button>
+  </form>
+  <p class="help" style="margin-bottom:0">Der Agent trägt sie selbst in seine agent.conf ein (ab Linux-Agent 0.11.1). Wer das auf einem Host nicht möchte, lässt <code>git_roots_set</code> in <code>allowed_jobs</code> weg und trägt <code>git_roots</code> von Hand ein. Anleitung: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md">docs/git.md</a>.</p>
+  {% else %}
   <pre>git_roots = /srv /opt/apps</pre>
-  danach <code>systemctl restart syschecker-agent</code>. Beim nächsten Bericht erscheinen hier die gefundenen Repositories. Anleitung: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md">docs/git.md</a>.
+  danach <code>systemctl restart syschecker-agent</code> – oder ein Admin gibt sie hier frei. Anleitung: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md">docs/git.md</a>.
+  {% endif %}
 </div>
+{% elif can('admin') %}
+<details class="fold"><summary>Freigegebene Verzeichnisse <span class="muted mono">{{ git_found.roots|join(' ') }}</span></summary><div class="fold-body">
+  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="form-row" style="margin:0" data-confirm="Freigegebene Verzeichnisse auf {{ host.hostname }} ändern?">
+    <label>Verzeichnisse (leer = Git-Projekte sperren)<input name="roots" value="{{ git_found.roots|join(' ') }}" style="min-width:320px"></label>
+    <button type="submit" class="secondary">Übernehmen</button>
+  </form>
+</div></details>
 {% endif %}
 
 {% for p in git_projects %}{% set st = p.status %}{% set label = GIT_STATES[p.state] %}

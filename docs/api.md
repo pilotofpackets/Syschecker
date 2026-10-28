@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Zustände bekommen daneben `status_label` bzw. `state_label`. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**363 Endpunkte.**
+**364 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -84,6 +84,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/export` | angemeldet | Alle Daten eines Hosts in einem Dokument (Pakete, Updates, Dienste, Konten, Netzwerk, Container, Cron, Lücken, Zustand, Jobs, Bauplan, Proxmox-VM). Geheimnisse nur für Admins. |
 | GET | `/api/v1/hosts/{host_id}/files` | viewer | Überwachte Konfigurationsdateien und ihre letzten Änderungen. |
 | POST | `/api/v1/hosts/{host_id}/fix` | operator | Fix vorbereiten: passenden Job als Entwurf anlegen. Ausgeführt wird erst mit POST /jobs/{job_id}/run. |
+| PUT | `/api/v1/hosts/{host_id}/git-roots` | admin | Freigegebene Verzeichnisse für Git-Projekte setzen: {"roots": ["/srv", "/opt/apps"]} (leer = sperren). Der Agent (ab 0.11.1) schreibt sie als git_roots in seine agent.conf und meldet danach die gefundenen Repositories. N |
 | GET | `/api/v1/hosts/{host_id}/groups` | viewer | Gruppen des Hosts (über Regeln oder direkt) und die, denen er direkt zugewiesen ist. |
 | PUT | `/api/v1/hosts/{host_id}/groups` | admin | Host direkt genau diesen Gruppen zuweisen (als „fester Host“); Regel-Mitgliedschaften bleiben. |
 | GET | `/api/v1/hosts/{host_id}/health` | viewer | Betriebszustand eines Hosts: Meldungen (auch ignorierte, mit key für .../health/ignore) und Speicherplatz-Prognosen je Mountpoint. |

@@ -124,7 +124,7 @@ Nur für die Jobs `user_ensure` und `network_apply`: `useradd`, `usermod`, `visu
 
 **Nicht möglich:** beliebige Befehle, beliebige Dateien lesen oder schreiben, Pakete aus fremden Quellen, sonstige Konfiguration ändern.
 
-Wer `user_ensure`/`network_apply` auf einem Host nicht möchte, schließt sie per `allowed_jobs` aus (z. B. `allowed_jobs = refresh,update_cache,upgrade,install`).
+Wer `user_ensure`/`network_apply` auf einem Host nicht möchte, schließt sie per `allowed_jobs` aus (z. B. `allowed_jobs = refresh,update_cache,upgrade,install`). Dasselbe gilt für `git_roots_set` (Admins geben Verzeichnisse für Git-Projekte aus syschecker frei, der Agent schreibt sie in seine agent.conf): ohne diesen Job-Typ gilt nur die lokale Freigabe.
 
 **Git-Projekte** (`git_status`, `git_pull`, `git_keygen`, `git_clone`, siehe [git.md](git.md)) laufen nur in Verzeichnissen, die auf dem Host selbst per `git_roots` in der agent.conf freigegeben sind (Standard: keine). Git und das Startskript laufen als Besitzer des Repositorys, nie als root; das Startskript muss eine eingecheckte, ausführbare Datei im Repository sein. Der Server kann also keinen beliebigen Befehl vorgeben. Deploy-Keys werden auf dem Host erzeugt, der private Schlüssel verlässt ihn nie; Zugangsdaten in Repository-Adressen werden abgelehnt bzw. nie gemeldet.
 

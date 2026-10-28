@@ -75,3 +75,13 @@ def test_baseline_exception_silences_firewall_warning(app, client, web):
     assert "Firewall (ufw) ist inaktiv" not in page
     web.post(f"/hosts/{hid}/baseline/exception", data={"check_id": "firewall", "remove": "1"})
     assert "Firewall (ufw) ist inaktiv" in web.get(f"/hosts/{hid}").text
+
+
+def test_firewall_exception_counts_nowhere(app, client, web, api):
+    # Ausnahme gilt auch für Dashboard, Kennzahlen, Metriken und die Firewall-Liste unter Netzwerk
+    hid, a = host_with_open_ports(app, client)
+    assert api.get("/api/v1/summary").json()["firewall_inactive"] == 1
+    web.post(f"/hosts/{hid}/baseline/exception", data={"check_id": "firewall", "reason": "Firewall davor"})
+    assert api.get("/api/v1/summary").json()["firewall_inactive"] == 0
+    assert "ufw inaktiv (Ausnahme)" in web.get("/dashboard").text
+    assert "inaktiv · Ausnahme" in web.get("/network").text

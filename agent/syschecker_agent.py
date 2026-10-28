@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.0"
+AGENT_VERSION = "0.11.1"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -4325,15 +4325,19 @@ def forget_enroll_token(path: str) -> bool:
             lines = fh.readlines()
     except OSError:
         return False
+    note = "# Registrierungs-Token nach erfolgreicher Anmeldung entfernt (keep_enroll_token = true behält es)\n"
     changed = False
     out = []
     for line in lines:
         if re.match(r"^\s*enroll_token\s*=\s*\S", line):
-            out.append("# Registrierungs-Token nach erfolgreicher Anmeldung entfernt (keep_enroll_token = true "
-                       "behält es)\nenroll_token =\n")
+            out.append(note + "enroll_token =\n")
             changed = True
         else:
             out.append(line)
+    if changed:   # ältere Agents haben den Hinweis bei jeder Neuanmeldung erneut eingefügt – nur einen behalten
+        out = [line for line in out if line != note]
+        out = [note + line if line.startswith("enroll_token =") and line.strip() == "enroll_token =" else line
+               for line in out]
     if changed:
         tmp = path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -4341,6 +4345,61 @@ def forget_enroll_token(path: str) -> bool:
             fh.writelines(out)
         os.replace(tmp, path)
     return changed
+
+
+def set_conf_value(path: str, key: str, value: str) -> None:
+    """Setzt genau einen Schlüssel in agent.conf (Zeile ersetzen oder anhängen); alles andere bleibt, wie es ist."""
+    if not re.match(r"^[a-z_]+$", key) or "\n" in value or "\r" in value:
+        raise ValueError("Ungültiger Konfigurationswert")
+    try:
+        with open(path, "r") as fh:
+            lines = fh.readlines()
+    except OSError:
+        lines = ["[agent]\n"]
+    out, done = [], False
+    for line in lines:
+        if re.match(r"^\s*%s\s*=" % key, line):
+            if not done:
+                out.append("%s = %s\n" % (key, value))
+                done = True
+            continue
+        out.append(line)
+    if not done:
+        if out and not out[-1].endswith("\n"):
+            out[-1] += "\n"
+        out.append("%s = %s\n" % (key, value))
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.writelines(out)
+    os.replace(tmp, path)
+
+
+GIT_ROOT_FORBIDDEN = ("/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin",
+                      "/sys", "/usr", "/var")
+
+
+def git_roots_set_job(params: dict, config: dict) -> tuple:
+    """git_roots in agent.conf setzen (vom Server, Job-Typ git_roots_set). Wer das auf einem Host nicht will,
+    lässt git_roots_set in allowed_jobs weg."""
+    roots = []
+    for r in params.get("roots") or []:
+        r = str(r)
+        if not re.match(r"^/[A-Za-z0-9._@+/-]*$", r) or "/.." in r or "/./" in r:
+            return 2, "", "Ungültiges Verzeichnis: %s" % r
+        r = r.rstrip("/") or "/"
+        if r in GIT_ROOT_FORBIDDEN or any(r.startswith(f + "/") for f in ("/proc", "/sys", "/dev", "/boot")):
+            return 2, "", "%s darf nicht freigegeben werden" % r
+        if r not in roots:
+            roots.append(r)
+    value = " ".join(roots)
+    path = (config or {}).get("_path") or DEFAULT_CONFIG
+    set_conf_value(path, "git_roots", value)
+    config["git_roots"] = value
+    if not roots:
+        return 0, "Git-Projekte auf diesem Host gesperrt (git_roots leer).", ""
+    missing = [r for r in roots if not os.path.isdir(r)]
+    return 0, "git_roots = %s%s" % (value, (" – gibt es (noch) nicht: %s" % ", ".join(missing)) if missing else ""), ""
 
 
 def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
@@ -4611,7 +4670,7 @@ def _git_path(params: dict, config: dict, must_exist: bool = True) -> str:
     if not raw.startswith("/") or "\0" in raw:
         raise ValueError("Pfad muss absolut sein")
     path = os.path.realpath(raw)
-    if not any(path != r and path.startswith(r.rstrip("/") + "/") for r in roots):
+    if not any(path == r or path.startswith(r.rstrip("/") + "/") for r in roots):
         raise ValueError("%s liegt nicht unter git_roots (%s)" % (path, " ".join(roots)))
     if must_exist and not os.path.isdir(os.path.join(path, ".git")):
         raise ValueError("%s ist kein Git-Repository" % path)
@@ -4942,6 +5001,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = git_keygen_job(params, config or {})
         elif jtype == "git_clone":
             rc, out, err = git_clone_job(params, config or {})
+        elif jtype == "git_roots_set":
+            rc, out, err = git_roots_set_job(params, config if config is not None else {})
         elif jtype == "agent_update":
             rc, out, err, reloaded = self_update(config or {}, state or {}, params)
             if reloaded:

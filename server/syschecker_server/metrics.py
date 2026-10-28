@@ -59,6 +59,8 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
     agg: dict[str, dict[str, int]] = {}
     scores: dict[str, list[int]] = {}
     outdated: dict[str, int] = {}
+    from .baseline import excepted_hosts
+    fw_ok = excepted_hosts(db, "firewall")
     for h in hosts:
         role = h.get("role") or "server"
         h["status"] = host_status(h, settings.offline_after)
@@ -72,7 +74,7 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
         a["vulns"] += 1 if h["vuln_count"] else 0
         a["exposed"] += 1 if h["exposed_ports"] else 0
         a["maintenance"] += 1 if (h["maintenance_until"] or 0) > at else 0
-        a["firewall_off"] += 1 if h["fw_type"] is not None and not h["fw_active"] else 0
+        a["firewall_off"] += 1 if h["fw_type"] is not None and not h["fw_active"] and h["id"] not in fw_ok else 0
         a["outdated_apps"] += 1 if h["outdated_apps"] else 0
         if h["baseline_score"] is not None:
             scores.setdefault(role, []).append(h["baseline_score"])

@@ -32,6 +32,7 @@
  "/mnt/nas/syschecker",
  "/proxmox/choices?cluster=",
  "/snap/*, /boot/efi",
+ "/srv /opt/apps",
  "/srv/app",
  "10.0.0.1 ntp.intern",
  "10.0.0.1&#10;ntp.intern",

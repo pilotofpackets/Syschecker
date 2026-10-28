@@ -249,8 +249,12 @@ def network_data(db: Database, q: str = "", show_virtual: str = "") -> dict:
                      "GROUP_CONCAT(DISTINCT p.process) AS processes FROM listening_ports p WHERE p.loopback = 0 "
                      "GROUP BY p.port, p.proto ORDER BY p.port")
     duplicates = sorted({r["address"] for r in rows if r["duplicate"]}, key=_sort_key)
+    from .baseline import excepted_hosts
+    fw_ok = excepted_hosts(db, "firewall")
     firewalls = db.query("SELECT id, hostname, fw_type, fw_active, fw_default_in, fw_rule_count, exposed_ports "
                          "FROM hosts ORDER BY (fw_active IS 1), hostname COLLATE NOCASE")
+    for f in firewalls:
+        f["excepted"] = f["id"] in fw_ok
     return {"subnets": subnet_list, "dns_groups": sorted(dns_groups.items(), key=lambda kv: -len(kv[1])),
             "gateways": sorted(gateways.items(), key=lambda kv: -len(kv[1])), "nic_types": nic_types,
             "ports": ports, "duplicates": duplicates, "firewalls": firewalls}
@@ -364,6 +368,8 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
     hosts = db.query("SELECT id, hostname, os_id, os_version, os_pretty, kernel, profile, pkg_manager, agent_version, "
                      "facts_json, last_seen, last_report, ping_ok_at, ping_checked_at, update_count, security_count, "
                      "reboot_required, container_count, fw_type, fw_active, admin_count FROM hosts")
+    from .baseline import excepted_hosts
+    fw_ok = excepted_hosts(db, "firewall")          # Grundschutz-Ausnahme: inaktive Firewall ist so gewollt
     for h in hosts:
         h["status"] = host_status(h, settings.offline_after)
         facts = json.loads(h.pop("facts_json") or "{}")
@@ -371,6 +377,8 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
         h["virt"] = (hw.get("virtualization") or "unbekannt").replace("none", "Bare Metal")
         h["fw"] = ("keine" if h["fw_type"] == "none" else f"{h['fw_type']} {'aktiv' if h['fw_active'] else 'inaktiv'}") \
             if h["fw_type"] else "unbekannt"
+        if h["fw_type"] and not h["fw_active"] and h["id"] in fw_ok:
+            h["fw"] += " (Ausnahme)"
         h["agent"] = h["agent_version"] or "unbekannt"
         h["os"] = h["os_pretty"] or f"{h['os_id'] or '?'} {h['os_version'] or ''}"
     status = Counter(h["status"] for h in hosts)
@@ -390,7 +398,7 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
         "update_hosts": sum(1 for h in hosts if h["update_count"]),
         "reboot": sum(1 for h in hosts if h["reboot_required"]),
         "below_min": one("SELECT COUNT(DISTINCT host_id) AS n FROM min_version_hits"),
-        "fw_missing": sum(1 for h in hosts if h["fw_type"] is not None and not h["fw_active"]),
+        "fw_missing": sum(1 for h in hosts if h["fw_type"] is not None and not h["fw_active"] and h["id"] not in fw_ok),
         "accounts": one("SELECT COUNT(DISTINCT name) AS n FROM host_users WHERE system = 0 AND uid != 0"),
         "admins": one("SELECT COUNT(*) AS n FROM host_users WHERE admin = 1"),
         "subnets": one("SELECT COUNT(DISTINCT network) AS n FROM ip_addresses WHERE virtual = 0 AND scope = 'global'"),

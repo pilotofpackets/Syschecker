@@ -51,6 +51,21 @@ async def git_bind(request: Request, host_id: str, user: str = Depends(web_role(
     return redirect(_back(p), msg=f"{p['name']} gebunden – Abgleich läuft")
 
 
+@router.post("/hosts/{host_id}/git/roots")
+async def git_roots(request: Request, host_id: str, user: str = Depends(web_role("admin")),
+                    db: Database = Depends(get_db)):
+    host = db.get_host(host_id)
+    if not host:
+        raise HTTPException(status_code=404)
+    try:
+        roots = gitprojects.validate_roots((await request.form()).get("roots"))
+    except ValueError as e:
+        return redirect(f"/hosts/{host_id}?tab=git", err=str(e))
+    gitprojects.set_roots(db, host, roots, user)
+    return redirect(f"/hosts/{host_id}?tab=git", msg="Agent übernimmt die Verzeichnisse – die gefundenen Repositories "
+                                                     "erscheinen gleich hier" if roots else "Git-Projekte werden gesperrt")
+
+
 @router.post("/hosts/{host_id}/git/clone")
 async def git_clone(request: Request, host_id: str, user: str = Depends(web_role("admin")),
                     db: Database = Depends(get_db)):

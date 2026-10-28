@@ -13,7 +13,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from . import categories, drift, enrollment, health, minversions, signing, vulns
-from .db import JOB_TYPES, Database
+from .db import JOB_TYPES, Database, has_role
 from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
 from .permissions import allowed_hosts, require_host
 from .security import hash_token, new_token
@@ -771,9 +771,12 @@ class JobRequest(BaseModel):
 
 
 @router.post("/hosts/{host_id}/jobs", tags=["admin"])
-def create_job(host_id: str, req: JobRequest, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+def create_job(host_id: str, req: JobRequest, request: Request, user: str = Depends(api_role("operator")),
+               db: Database = Depends(get_db)):
     host = _host_or_404(db, host_id)
     require_host(db, user, host_id)
+    if req.type == "git_roots_set" and not has_role(api_user(request)["role"], "admin"):
+        raise HTTPException(status_code=403, detail="git_roots setzen dürfen nur Admins")
     try:
         check_job_for_host(host, req.type)
         params = validate_job(req.type, req.params, db)
