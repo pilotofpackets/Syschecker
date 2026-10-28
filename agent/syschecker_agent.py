@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.4"
+AGENT_VERSION = "0.11.5"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -295,7 +295,10 @@ def is_added_deb(pkg: dict, manual: set, initial: set, history: set = None) -> b
 class AptBackend(PackageBackend):
     name = "apt"
     ENV = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"}
-    APT_OPTS = [
+    # Auf den dpkg-Lock warten statt abbrechen: beim ersten Start installiert cloud-init parallel (Guest-Agent),
+    # dazu apt-daily/unattended-upgrades (apt ab 1.9.11, ältere ignorieren die Option)
+    LOCK_WAIT = ["-o", "DPkg::Lock::Timeout=600"]
+    APT_OPTS = LOCK_WAIT + [
         "-y", "-q",
         "-o", "Dpkg::Options::=--force-confdef",
         "-o", "Dpkg::Options::=--force-confold",
@@ -330,7 +333,7 @@ class AptBackend(PackageBackend):
         return [line.strip() for line in out.splitlines() if line.strip()] if rc == 0 else []
 
     def refresh(self):
-        return run(["apt-get", "-q", "update"], timeout=900, env=self.ENV)
+        return run(["apt-get", "-q"] + self.LOCK_WAIT + ["update"], timeout=1500, env=self.ENV)
 
     def upgrade(self, security_only=False, packages=None):
         if packages:

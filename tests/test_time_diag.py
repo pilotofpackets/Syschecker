@@ -292,3 +292,14 @@ def test_time_set_job_remembers_servers(monkeypatch):
     state = {}
     agent.execute_job({"type": "time_set", "params": {"servers": ["10.0.0.1", "bad;x"]}}, None, {}, state)
     assert state["ntp_servers"] == ["10.0.0.1"]
+
+
+def test_apt_waits_for_dpkg_lock(monkeypatch):
+    # erster Start: cloud-init (Guest-Agent) bzw. apt-daily halten den Lock – warten statt „Could not get lock“
+    calls = fake_run(monkeypatch)
+    backend = agent.AptBackend()
+    backend.refresh()
+    backend.install(["chrony"])
+    backend.upgrade()
+    apt = [c for c in calls if c[0] == "apt-get"]
+    assert len(apt) == 3 and all("DPkg::Lock::Timeout=600" in c for c in apt)
