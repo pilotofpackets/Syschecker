@@ -448,7 +448,11 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         h["status"] = host_status(h, settings.offline_after)
         h["offline_reasons"] = offline_reasons(h, settings.offline_after) if h["status"] == "offline" else []
         h["issues"] = drift.host_issues(db, h, settings.offline_after, now)
-        h["drift_count"] = sum(1 for i in h["issues"] if i["kind"] in drift.DRIFT_KINDS)
+        h["drift_count"] = drift.drift_count(h["issues"])
+    from . import gitprojects
+    git_behind = gitprojects.behind_count(db)
+    for h in hosts:
+        h["git_behind"] = git_behind.get(h["id"], 0)
     stats = {
         "total": len(hosts),
         "online": sum(1 for h in hosts if h["status"] == "online"),
@@ -474,6 +478,8 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "containers": sum(h["container_count"] or 0 for h in hosts),
         "container_problems": sum(h["container_problems"] or 0 for h in hosts),
         "container_updates": sum(h["container_updates"] or 0 for h in hosts),
+        "git_behind": sum(git_behind.values()),
+        "git_projects": db.one("SELECT COUNT(*) AS n FROM git_projects")["n"],
     }
     from . import clients
     return render(request, "dashboard.html", hosts=hosts, stats=stats,
@@ -623,7 +629,9 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         # Host liegt außerhalb der Gruppen des Benutzers: nur ansehen, keine Knöpfe zum Steuern
         ctx["can"] = lambda required: has_role(me.get("role"), required) and required == "viewer"
         ctx["readonly_note"] = "Dieser Host gehört zu keiner deiner Gruppen – du kannst ihn ansehen, aber nicht steuern."
-    ctx["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
+    all_issues = drift.host_issues(db, host, settings.offline_after, int(time.time()), include_acked=True)
+    ctx["issues"] = [i for i in all_issues if not i.get("acked")]
+    ctx["acked_issues"] = [i for i in all_issues if i.get("acked")]
     from .groups import groups_of_host
     ctx["host_groups"] = groups_of_host(db, host_id) if tab == "overview" else []
     ctx["all_groups"] = [dict(g, fixed=host["hostname"] in (g["rules"].get("hosts") or [])
@@ -694,7 +702,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if tab == "overview" and host.get("last_report"):
         from . import baseline
         ctx["baseline_result"] = baseline.evaluate(db, host)
-    if tab == "overview":
+    if tab in ("overview", "network"):
         plan_row = db.plan_for_host(host_id)
         ctx["time_wanted"] = hostplan.desired_time(db.get_profile(host.get("profile") or ""),
                                                    plan_row["plan"] if plan_row else None)
@@ -708,6 +716,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["crons"] = db.query("SELECT * FROM host_cron WHERE host_id = ? ORDER BY kind, source, line", (host_id,))
     from . import gitprojects
     ctx["git_count"] = db.one("SELECT COUNT(*) AS n FROM git_projects WHERE host_id = ?", (host_id,))["n"]
+    ctx["git_behind"] = gitprojects.behind_count(db, host_id)
     if tab == "git":
         ctx["git_projects"] = gitprojects.list_projects(db, host_id)
         ctx["git_found"] = gitprojects.found(db, host_id)
@@ -821,27 +830,28 @@ def host_diagnose(host_id: str, topic: str = Form(...), unit: str = Form(""),
 
 
 @router.post("/hosts/{host_id}/time")
-def host_time(host_id: str, servers: str = Form(""), timezone: str = Form(""),
+def host_time(host_id: str, servers: list[str] = Form([]), timezone: str = Form(""),
               user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     host = _host(db, host_id)
     require_host(db, user, host_id)
-    try:
-        job_id = hostactions.set_time(db, host, servers, timezone, user)
+    try:   # ein Feld je Server (Seitenpanel) oder alles in einem Feld, Leerzeichen-getrennt
+        job_id = hostactions.set_time(db, host, " ".join(s.strip() for s in servers if s.strip()), timezone, user)
     except ValueError as e:
-        return redirect(f"/hosts/{host_id}", err=str(e))
+        return redirect(f"/hosts/{host_id}#dlg-time", err=str(e))
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
 @router.post("/hosts/{host_id}/dns")
-def host_dns(host_id: str, dns: str = Form(""), search: str = Form(""),
+def host_dns(host_id: str, dns: list[str] = Form([]), search: list[str] = Form([]),
              user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     """DNS-Server ändern: im Soll-Zustand (Bauplan) speichern und das Netzwerk mit Rückabwicklung anwenden."""
     host = _host(db, host_id)
     require_host(db, user, host_id)
     try:
-        job_id = hostactions.set_dns(db, host, dns, search, user)
+        job_id = hostactions.set_dns(db, host, " ".join(d.strip() for d in dns if d.strip()),
+                                     " ".join(d.strip() for d in search if d.strip()), user)
     except ValueError as e:
-        return redirect(f"/hosts/{host_id}", err=str(e))
+        return redirect(f"/hosts/{host_id}#dlg-dns", err=str(e))
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -857,7 +867,7 @@ async def host_nic_add(host_id: str, request: Request, user: str = Depends(web_r
     try:
         job_id, _ = hostactions.add_nic(db, host, raw, user)
     except ValueError as e:
-        return redirect(f"/hosts/{host_id}#nics", err=str(e))
+        return redirect(f"/hosts/{host_id}?tab=network#nics", err=str(e))
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -869,7 +879,7 @@ def host_nic_remove(host_id: str, mac: str = Form(""), interface: str = Form("")
     try:
         job_id, _ = hostactions.remove_nic(db, host, mac, interface, user)
     except ValueError as e:
-        return redirect(f"/hosts/{host_id}#nics", err=str(e))
+        return redirect(f"/hosts/{host_id}?tab=network#nics", err=str(e))
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -937,14 +947,38 @@ def host_update_lock(host_id: str, lock: str = Form(""), reason: str = Form(""),
     return redirect(f"/hosts/{host_id}?tab=updates", msg="Paketänderungen gesperrt" if lock else "Sperre aufgehoben")
 
 
-@router.post("/hosts/{host_id}/meta")
-def host_meta(host_id: str, profile: str = Form(""), tags: str = Form(""), user: str = Depends(web_role("operator")),
-              db: Database = Depends(get_db)):
-    _host(db, host_id)
+@router.post("/hosts/{host_id}/issues/ack")
+def host_issue_ack(host_id: str, key: str = Form(...), note: str = Form(""), undo: str = Form(""),
+                   user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Abweichung bestätigen (zählt nicht mehr, bis sich die Meldung ändert) bzw. Bestätigung zurücknehmen."""
+    host = _host(db, host_id)
     require_host(db, user, host_id)
+    if undo:
+        drift.unack_issue(db, host_id, key)
+        db.audit(user, "issue.unack", f"{host['hostname']}: {key}")
+        return redirect(f"/hosts/{host_id}?tab=drift", msg="Wieder offen")
+    drift.ack_issue(db, host_id, key, note, user)
+    db.audit(user, "issue.ack", f"{host['hostname']}: {key} {note.strip()[:100]}")
+    return redirect(f"/hosts/{host_id}?tab=drift", msg="Bestätigt – zählt nicht mehr als Abweichung")
+
+
+@router.post("/hosts/{host_id}/meta")
+async def host_meta(host_id: str, request: Request, user: str = Depends(web_role("operator")),
+                    db: Database = Depends(get_db)):
+    """Zuordnung: Profil, Tags und (nur Admins) feste Gruppen – aus dem Seitenpanel „Zuordnung“."""
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    form = await request.form()
+    profile = str(form.get("profile") or "")
+    tags = ", ".join(t.strip() for t in form.getlist("tags") for t in str(t).split(",") if t.strip())
     if profile and not db.get_profile(profile):
-        return redirect(f"/hosts/{host_id}", err="Profil existiert nicht")
-    db.update_host_meta(host_id, profile=profile, tags=tags.strip())
+        return redirect(f"/hosts/{host_id}#dlg-assign", err="Profil existiert nicht")
+    db.update_host_meta(host_id, profile=profile, tags=tags)
+    if form.get("groups_sent") and has_role((current_user(request) or {}).get("role", ""), "admin"):
+        from . import groups
+        wanted = set(form.getlist("groups"))
+        if groups.assign_host(db, host, wanted):
+            db.audit(user, "group.assign", f"{host['hostname']}: {', '.join(sorted(wanted)) or '–'}")
     return redirect(f"/hosts/{host_id}", msg="Gespeichert")
 
 
@@ -953,13 +987,15 @@ def host_delete(host_id: str, delete_vm: str = Form(""), confirm_name: str = For
                 user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     host = _host(db, host_id)
     msg = f"Host {host['hostname']} aus syschecker entfernt"
+    if not delete_vm and confirm_name.strip() != host["hostname"]:
+        return redirect(f"/hosts/{host_id}#dlg-delete", err="Nicht entfernt: zur Bestätigung den Hostnamen exakt eingeben")
     if delete_vm:
         from . import proxmox, vms
         vm = vms.vm_for_host(db, host_id)
         if not vm or vm.get("template"):
-            return redirect(f"/hosts/{host_id}#entfernen", err="Zu diesem Host gibt es keine Proxmox-VM")
+            return redirect(f"/hosts/{host_id}#dlg-delete", err="Zu diesem Host gibt es keine Proxmox-VM")
         if confirm_name.strip() != (vm["name"] or str(vm["vmid"])):
-            return redirect(f"/hosts/{host_id}", err="VM nicht gelöscht: zur Bestätigung den VM-Namen exakt eingeben")
+            return redirect(f"/hosts/{host_id}#dlg-delete", err="VM nicht gelöscht: zur Bestätigung den VM-Namen exakt eingeben")
         try:
             vms.delete(db, vm["cluster_id"], vm["vmid"])
         except proxmox.ProxmoxError as e:

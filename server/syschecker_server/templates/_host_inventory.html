@@ -118,8 +118,10 @@
     <h2 style="margin-top:0">Netzwerkkarten</h2>
     <table>
       <tr><th>Name</th><th>Typ</th><th>Status</th><th>MAC</th><th>Adressen</th><th>Speed</th><th class="num">MTU</th><th>Treiber</th></tr>
-      {% for i in net.interfaces or [] %}
-      <tr><td><strong>{{ i.name }}</strong>{% if i.master %}<br><span class="muted">in {{ i.master }}</span>{% endif %}</td>
+      {% set ifs = net.interfaces or [] %}
+      {# aktive Karten zuerst und hervorgehoben, darunter echte vor virtuellen #}
+      {% for i in (ifs|selectattr('state', 'equalto', 'up')|selectattr('physical')|list) + (ifs|selectattr('state', 'equalto', 'up')|rejectattr('physical')|list) + (ifs|rejectattr('state', 'equalto', 'up')|list) %}
+      <tr class="{{ 'nic-up' if i.state == 'up' else 'nic-down' }}"><td><strong>{{ i.name }}</strong>{% if i.master %}<br><span class="muted">in {{ i.master }}</span>{% endif %}</td>
         <td><span class="badge">{{ i.kind }}</span></td>
         <td><span class="badge {{ 'ok' if i.state == 'up' else 'crit' if i.state == 'down' and i.physical else '' }}">{{ i.state }}</span></td>
         <td class="mono">{{ i.mac }}</td>

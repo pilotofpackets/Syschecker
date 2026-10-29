@@ -9,7 +9,7 @@
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
 <div class="toolbar">
-  <h1 style="margin:0">{{ host.hostname }}{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %} <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
+  <h1 style="margin:0">{{ host.hostname }}{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}{% if git_behind %} <a href="?tab=git"><span class="badge warn" style="font-size:12px;vertical-align:middle">⇣ neue Commits in {{ git_behind }} Git-Projekt(en)</span></a>{% endif %} <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
   {% for r in host.offline_reasons %}<div class="flash error" style="width:100%">{{ r }}</div>{% endfor %}
   <div><details class="menu" style="display:inline-block;position:relative"><summary class="btn secondary" style="cursor:pointer">Export</summary>
       <div class="panel" style="position:absolute;right:0;z-index:20;min-width:240px;margin:4px 0 0;padding:8px 10px">
@@ -41,11 +41,25 @@
 </details>
 {% endif %}
 {% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container', 'user', 'admin', 'service', 'dns', 'firewall_profile', 'min_version'])|list %}
-<div class="tabs">
-  {% for key, label in [('overview', 'Übersicht'), ('updates', 'Updates (' ~ updates|length ~ ')'), ('drift', 'Abweichungen (' ~ drift_issues|length ~ ')'), ('software', 'Software (' ~ (host.added_count or 0) ~ ' zusätzl.)'), ('packages', 'Pakete (' ~ host.package_count ~ ')'), ('containers', 'Container (' ~ containers|length ~ ')'), ('health', 'Zustand' ~ (' (' ~ (host.health_crit + host.health_warn) ~ ')' if host.health_crit + host.health_warn else '')), ('accounts', 'Konten (' ~ (host.user_count or 0) ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ (host.service_count or 0) ~ ')'), ('cron', 'Cron (' ~ (host.cron_count or 0) ~ ')'), ('files', 'Dateien'), ('changes', 'Änderungen'), ('history', 'Verlauf'), ('vulns', 'Lücken (' ~ (host.vuln_count or 0) ~ ')'), ('desired', 'Soll-Zustand'), ('jobs', 'Jobs')] + ([('git', 'Git' ~ (' (' ~ git_count ~ ')' if git_count else ''))] if host.os_id not in ('windows', 'macos') else []) %}
-  <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
-  {% endfor %}
-</div>
+{% set drift_open = drift_issues|rejectattr('severity', 'equalto', 'info')|list %}
+{{ m.tabs('/hosts/' ~ host.id, tab, [
+  ('overview', 'Übersicht', 0, ''),
+  ('updates', 'Updates', updates|length, 'crit' if host.security_count else 'warn'),
+  ('drift', 'Abweichungen', drift_open|length, 'warn'),
+  ('software', 'Software', host.added_count or 0, ''),
+  ('packages', 'Pakete', host.package_count, ''),
+  ('containers', 'Container', containers|length, 'crit' if host.container_problems else ''),
+  ('health', 'Zustand', host.health_crit + host.health_warn, 'crit' if host.health_crit else 'warn'),
+  ('accounts', 'Konten', host.user_count or 0, ''),
+  ('network', 'Netzwerk', 0, ''),
+  ('services', 'Dienste', host.service_count or 0, ''),
+  ('cron', 'Cron', host.cron_count or 0, ''),
+  ('files', 'Dateien', 0, ''),
+  ('changes', 'Änderungen', 0, ''),
+  ('history', 'Verlauf', 0, ''),
+  ('vulns', 'Lücken', host.vuln_count or 0, 'crit'),
+  ('desired', 'Soll-Zustand', 0, ''),
+  ('jobs', 'Jobs', 0, '')] + ([('git', 'Git', git_behind or git_count, 'warn' if git_behind else '')] if host.os_id not in ('windows', 'macos') else [])) }}
 
 {% if tab == 'overview' %}
   {% if issues %}
@@ -131,122 +145,112 @@
     </div>
   </div>
   {% if vm and host.role != 'client' %}{% set back = '/hosts/' ~ host.id %}{% include "_vm_panel.html" %}{% endif %}
-  {% if can('operator') %}
-  <div class="panel">
-    <h2 style="margin-top:0">Zuordnung</h2>
-    <form method="post" action="/hosts/{{ host.id }}/meta" class="form-row">
-      <label>Profil (Soll-Zustand)
-        <select name="profile"><option value="">– keins –</option>
-          {% for p in profiles %}<option {{ 'selected' if p.name == host.profile }}>{{ p.name }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Tags (kommagetrennt)<input name="tags" value="{{ host.tags }}"></label>
-      <button type="submit">Speichern</button>
-    </form>
-    <p class="muted" style="font-size:13px">Gruppen: {% for g in host_groups %}<a class="badge" href="/groups">{{ g }}</a> {% else %}keine{% endfor %}</p>
-    {% if can('admin') and all_groups %}
-    <form method="post" action="/hosts/{{ host.id }}/groups" class="form-row">
-      <div class="field">Direkt zuweisen (feste Mitglieder){{ m.chips('groups', all_groups|map(attribute='name')|list, all_groups|selectattr('fixed')|map(attribute='name')|list) }}</div>
-      <button type="submit" class="secondary">Gruppen speichern</button>
-    </form>
-    <p class="muted" style="font-size:12px">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben unabhängig davon bestehen. <a href="/groups?edit=new">Neue Gruppe</a></p>
-    {% endif %}
-  </div>
-  {% endif %}
-
-  <div class="panel">
-    <h2 style="margin-top:0">Verantwortlich</h2>
-    {% if can('operator') %}
-    <form method="post" action="/hosts/{{ host.id }}/owner">
-      <div class="fields">
-        <label class="field">Team{% if owner_team and owner_team.via != 'direkt' %} <span class="muted" style="font-size:11px">(jetzt: {{ owner_team.name }} über {{ owner_team.via }})</span>{% endif %}<select name="team"><option value="">{{ '– (über Gruppe)' if owner_team and owner_team.via != 'direkt' else '–' }}</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if host.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
-        <label class="field">Ansprechpartner<input name="contact" value="{{ host.contact or '' }}" placeholder="Max Muster, Tel. 123"></label>
-        <label class="field">Standort<input name="location" value="{{ host.location or '' }}" placeholder="RZ1, Rack 4, HE 12"></label>
-        <label class="field">Notiz<input name="notes" value="{{ host.notes or '' }}"></label>
-      </div>
-      <button type="submit" class="secondary" style="margin-top:8px">Speichern</button>
-      {% if not all_teams %}<span class="muted" style="font-size:12px">Teams anlegen: <a href="/teams">Maschinen → Teams</a></span>{% endif %}
-    </form>
-    {% else %}
-    <dl class="facts"><dt>Team</dt><dd>{{ owner_team.name ~ ' (' ~ owner_team.via ~ ')' if owner_team else '–' }}</dd><dt>Ansprechpartner</dt><dd>{{ host.contact or '–' }}</dd>
-      <dt>Standort</dt><dd>{{ host.location or '–' }}</dd><dt>Notiz</dt><dd>{{ host.notes or '–' }}</dd></dl>
-    {% endif %}
-  </div>
   {% set hd = (host.facts.hardening if host.facts else none) or {} %}{% set dnsf = ((host.facts.net if host.facts else none) or {}).dns or {} %}
-  <div class="panel" id="zeit-dns">
-    <div class="toolbar" style="margin:0"><h2 style="margin:0">Zeit &amp; DNS</h2>
-      {% if can('operator') %}<a class="btn small secondary" href="/changes/new?host_id={{ host.id }}" title="NTP, DNS oder Benutzer als Änderung mit Protokoll – auch für mehrere Hosts">Änderung mit Protokoll …</a>{% endif %}</div>
-    <dl class="facts">
-      <dt>Zeit</dt><dd>{% if hd.ntp_synced is sameas true %}<span class="badge ok">synchronisiert</span>{% elif hd.ntp_synced is sameas false %}<span class="badge crit">nicht synchronisiert</span>{% else %}<span class="muted">unbekannt</span>{% endif %}
-        {% if time_wanted and (time_wanted.servers or time_wanted.timezone) %}<span class="muted" style="font-size:12px">Soll: {{ time_wanted.servers|join(', ') or 'Standard-NTP' }}{% if time_wanted.timezone %} · {{ time_wanted.timezone }}{% endif %}</span>{% endif %}</dd>
-      <dt>DNS-Server</dt><dd class="mono">{{ (dnsf.servers or [])|join(', ') or '–' }}{% if dnsf.search %} <span class="muted">· Suche: {{ dnsf.search|join(', ') }}</span>{% endif %}</dd>
-    </dl>
-    {% if can('operator') %}
-    <div class="cols" style="margin-top:10px">
-      <form method="post" action="/hosts/{{ host.id }}/time" data-confirm="NTP-Server/Zeitzone auf diesem Host setzen?">
-        <h3 style="font-size:14px;margin:0 0 6px">NTP ändern</h3>
-        <label class="field">NTP-Server (Leerzeichen-getrennt)<input name="servers" value="{{ (time_wanted.servers if time_wanted else [])|join(' ') }}" placeholder="10.0.0.1 ntp.intern"></label>
-        <label class="field">Zeitzone (leer = unverändert)<input name="timezone" value="{{ time_wanted.timezone if time_wanted else '' }}" placeholder="Europe/Berlin"></label>
-        <button type="submit" class="small" style="margin-top:6px">Zeit setzen</button> {{ m.diag_button(host.id, 'ntp') }}
-      </form>
-      <div>
-        <h3 style="font-size:14px;margin:0 0 6px">DNS ändern</h3>
-        {% if dns_plan %}
-        {% set v4p = dns_plan.ipv4 or {} %}
-        <p class="muted" style="font-size:12px;margin:0 0 6px">Schreibt das Netzwerk laut <a href="?tab=desired">Soll-Zustand</a> neu: IPv4 {{ v4p.address if v4p.mode == 'static' else 'per DHCP' }}{% if dns_plan.vlan %}, VLAN {{ dns_plan.vlan }}{% endif %}, IPv6 {{ (dns_plan.ipv6 or {}).mode or 'auto' }}.</p>
-        <form method="post" action="/hosts/{{ host.id }}/dns" data-confirm="DNS-Server ändern?&#10;&#10;Der Wert wird im Soll-Zustand gespeichert und das Netzwerk des Hosts neu geschrieben. Ist der Server danach 90 Sekunden nicht erreichbar, stellt der Agent die alte Konfiguration automatisch wieder her.">
-          <label class="field">DNS-Server (Leerzeichen-getrennt; leer = vom DHCP)<input name="dns" value="{{ (dns_plan.dns or [])|join(' ') }}" placeholder="10.0.0.53"></label>
-          <label class="field">Suchdomänen<input name="search" value="{{ (dns_plan.search or [])|join(' ') }}" placeholder="intern.example"></label>
-          <button type="submit" class="small" style="margin-top:6px">DNS setzen</button> {{ m.diag_button(host.id, 'dns') }}
-        </form>
-        {% else %}
-        <p class="muted" style="font-size:13px">Für DNS-Änderungen braucht der Host einen Soll-Zustand mit Netzwerk (IP per DHCP oder statisch), damit der Agent die Konfiguration vollständig und mit Rückabwicklung schreiben kann.
-          <a href="/plans/new?host_id={{ host.id }}">Netzwerk festlegen</a></p>
-        {{ m.diag_button(host.id, 'dns') }}
-        {% endif %}
+  <div class="panel" id="eigenschaften">
+    <div class="props">
+      <div class="props-sec">
+        <h3>Zuordnung {% if can('operator') %}<button type="button" class="link-btn" data-open="dlg-assign">Bearbeiten</button>{% endif %}</h3>
+        <dl>
+          <dt>Profil</dt><dd>{% if host.profile %}<a href="/profiles/{{ host.profile }}">{{ host.profile }}</a>{% else %}<span class="muted">keins</span>{% endif %}</dd>
+          <dt>Tags</dt><dd>{% for t in (host.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span> {% else %}<span class="muted">–</span>{% endfor %}</dd>
+          <dt>Gruppen</dt><dd>{% for g in host_groups %}<a class="badge" href="/groups">{{ g }}</a> {% else %}<span class="muted">keine</span>{% endfor %}</dd>
+        </dl>
+      </div>
+      <div class="props-sec">
+        <h3>Verantwortlich {% if can('operator') %}<button type="button" class="link-btn" data-open="dlg-owner">Bearbeiten</button>{% endif %}</h3>
+        <dl>
+          <dt>Team</dt><dd>{{ owner_team.name ~ (' (über ' ~ owner_team.via ~ ')' if owner_team.via != 'direkt' else '') if owner_team else '–' }}</dd>
+          <dt>Ansprechpartner</dt><dd>{{ host.contact or '–' }}</dd>
+          <dt>Standort</dt><dd>{{ host.location or '–' }}</dd>
+          <dt>Notiz</dt><dd>{{ host.notes or '–' }}</dd>
+        </dl>
+      </div>
+      <div class="props-sec" id="zeit-dns">
+        <h3>Zeit &amp; DNS <span style="display:flex;gap:12px">{% if can('operator') %}<button type="button" class="link-btn" data-open="dlg-time">NTP ändern</button><button type="button" class="link-btn" data-open="dlg-dns">DNS ändern</button>{% endif %}</span></h3>
+        <dl>
+          <dt>Zeit</dt><dd>{% if hd.ntp_synced is sameas true %}<span class="badge ok">synchronisiert</span>{% elif hd.ntp_synced is sameas false %}<span class="badge crit">nicht synchronisiert</span>{% else %}<span class="muted">unbekannt</span>{% endif %}</dd>
+          <dt>NTP (Soll)</dt><dd class="mono">{{ (time_wanted.servers if time_wanted else [])|join(', ') or '–' }}{% if time_wanted and time_wanted.timezone %} <span class="muted">· {{ time_wanted.timezone }}</span>{% endif %}</dd>
+          <dt>DNS-Server</dt><dd class="mono">{{ (dnsf.servers or [])|join(', ') or '–' }}</dd>
+          <dt>Suchdomänen</dt><dd class="mono">{{ (dnsf.search or [])|join(', ') or '–' }}</dd>
+        </dl>
+        <div style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap;font-size:13px">{{ m.diag_button(host.id, 'ntp', label='NTP-Log') }} {{ m.diag_button(host.id, 'dns', label='DNS-Log') }}
+          {% if can('operator') %}<a href="/changes/new?host_id={{ host.id }}" title="NTP, DNS oder Benutzer als Änderung mit Protokoll – auch für mehrere Hosts">Änderung mit Protokoll …</a>{% endif %}</div>
       </div>
     </div>
-    {% endif %}
+    {% if can('admin') %}<div style="text-align:right;margin-top:4px"><button type="button" class="link-btn danger" data-open="dlg-delete">Host entfernen …</button></div>{% endif %}
   </div>
+
   {% if can('operator') %}
-  {% import "_plan_macros.html" as pm %}
-  <div class="panel" id="nics">
-    <h2 style="margin-top:0">Weitere Netzwerkkarten</h2>
-    {% if extra_nics %}<table>
-      <tr><th>Karte</th><th>VLAN</th><th>IPv4</th><th>IPv6</th><th></th></tr>
-      {% for n in extra_nics %}<tr><td class="mono">{{ n.interface or '' }} {{ n.mac or '' }}</td><td>{{ n.vlan or '–' }}</td>
-        <td class="mono">{{ n.net.ipv4.address if n.net.ipv4.mode == 'static' else 'DHCP' }}</td><td>{{ n.net.ipv6.mode }}</td>
-        <td><form class="inline" method="post" action="/hosts/{{ host.id }}/nics/remove" data-confirm="Netzwerkkarte {{ n.mac or n.interface }} entfernen?{{ '&#10;&#10;Sie wird auch von der Proxmox-VM abgezogen.' if vm }}">
-          <input type="hidden" name="mac" value="{{ n.mac or '' }}"><input type="hidden" name="interface" value="{{ n.interface or '' }}"><button class="small secondary" type="submit">entfernen</button></form></td></tr>{% endfor %}
-    </table>{% else %}<p class="muted" style="margin-top:0">Keine zusätzlichen Karten über syschecker eingerichtet.</p>{% endif %}
-    <details style="margin-top:8px"><summary>Netzwerkkarte hinzufügen</summary>
-      <form method="post" action="/hosts/{{ host.id }}/nics" style="margin-top:8px" data-confirm="Netzwerkkarte hinzufügen?{{ '&#10;&#10;Sie wird an die laufende Proxmox-VM gehängt (Hotplug) und' if vm }} der Agent richtet sie im System ein – ohne Verbindung zum Server wird das automatisch zurückgenommen.">
-        {{ pm.nic_fieldset(0, {}, vm_bridges or []) }}
-        <p class="muted" style="font-size:12px">{% if vm %}Proxmox-VM {{ vm.vmid }}: die Karte wird als nächste freie net1–net7 angelegt.{% else %}Kein Proxmox: die Karte muss schon vorhanden sein – Namen im System angeben (Netzwerk-Tab zeigt alle Karten).{% endif %}</p>
-        <button type="submit">Hinzufügen</button>
-      </form></details>
-  </div>
+  {% call m.drawer('dlg-assign', 'Zuordnung', host.hostname, '/hosts/' ~ host.id ~ '/meta') %}
+    <label class="dfield"><span class="dlabel">Profil (Soll-Zustand)</span>
+      <select name="profile"><option value="">– keins –</option>{% for p in profiles %}<option {{ 'selected' if p.name == host.profile }}>{{ p.name }}</option>{% endfor %}</select></label>
+    <div class="dfield"><span class="dlabel">Tags</span>
+      {{ m.replist('as-tags', 'tags', (host.tags or '').split(',')|map('trim')|select|list, 'z. B. web, produktion', '+ Tag hinzufügen') }}</div>
+    {% if can('admin') and all_groups %}
+    <div class="dfield"><span class="dlabel">Feste Gruppen</span><input type="hidden" name="groups_sent" value="1">
+      {{ m.chips('groups', all_groups|map(attribute='name')|list, all_groups|selectattr('fixed')|map(attribute='name')|list) }}
+      <span class="help">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben davon unberührt. <a href="/groups?edit=new">Neue Gruppe</a></span></div>
+    {% endif %}
+  {% endcall %}
+
+  {% call m.drawer('dlg-owner', 'Verantwortlich', host.hostname, '/hosts/' ~ host.id ~ '/owner') %}
+    <label class="dfield"><span class="dlabel">Team</span>
+      <select name="team"><option value="">{{ '– (über Gruppe: ' ~ owner_team.name ~ ')' if owner_team and owner_team.via != 'direkt' else '–' }}</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if host.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+      {% if not all_teams %}<span class="help">Teams anlegen: <a href="/teams">Maschinen → Teams</a></span>{% endif %}</label>
+    <label class="dfield"><span class="dlabel">Ansprechpartner</span><input name="contact" value="{{ host.contact or '' }}" placeholder="Max Muster, Tel. 123"></label>
+    <label class="dfield"><span class="dlabel">Standort</span><input name="location" value="{{ host.location or '' }}" placeholder="RZ1, Rack 4, HE 12"></label>
+    <label class="dfield"><span class="dlabel">Notiz</span><textarea name="notes" rows="3">{{ host.notes or '' }}</textarea></label>
+  {% endcall %}
+
+  {% call m.drawer('dlg-time', 'NTP & Zeitzone', 'Setzt die Zeitserver auf ' ~ host.hostname ~ ' (nur diese werden gefragt)', '/hosts/' ~ host.id ~ '/time', 'NTP-Server/Zeitzone auf diesem Host setzen?', 'Zeit setzen') %}
+    <div class="dfield"><span class="dlabel">NTP-Server</span>
+      {{ m.replist('tm-servers', 'servers', time_wanted.servers if time_wanted else [], 'ntp.intern oder 10.0.0.1', '+ Server hinzufügen') }}
+      <span class="help">Ein Server je Zeile. Alle entfernen = Standard der Distribution.</span></div>
+    <label class="dfield"><span class="dlabel">Zeitzone</span><input name="timezone" value="{{ time_wanted.timezone if time_wanted else '' }}" placeholder="Europe/Berlin">
+      <span class="help">Leer = unverändert.</span></label>
+  {% endcall %}
+
+  {% call m.drawer('dlg-dns', 'DNS', 'Ist: ' ~ ((dnsf.servers or [])|join(', ') or 'keine') , '/hosts/' ~ host.id ~ '/dns', 'DNS-Server ändern?\n\nDer Wert wird im Soll-Zustand gespeichert und das Netzwerk des Hosts neu geschrieben. Ist der Server danach 90 Sekunden nicht erreichbar, stellt der Agent die alte Konfiguration automatisch wieder her.', 'DNS setzen' if dns_plan else '') %}
+    {% if dns_plan %}
+    {% set v4p = dns_plan.ipv4 or {} %}
+    <div class="dfield"><span class="dlabel">DNS-Server</span>
+      {{ m.replist('dn-servers', 'dns', dnsf.servers or dns_plan.dns or [], '10.0.0.53', '+ Server hinzufügen') }}
+      <span class="help">Vorbelegt mit dem aktuellen Stand. Alle entfernen = vom DHCP.</span></div>
+    <div class="dfield"><span class="dlabel">Suchdomänen</span>
+      {{ m.replist('dn-search', 'search', dnsf.search or dns_plan.search or [], 'intern.example', '+ Domäne hinzufügen') }}</div>
+    <p class="help" style="margin:0">Schreibt das Netzwerk laut <a href="?tab=desired">Soll-Zustand</a> neu: IPv4 {{ v4p.address if v4p.mode == 'static' else 'per DHCP' }}{% if dns_plan.vlan %}, VLAN {{ dns_plan.vlan }}{% endif %}, IPv6 {{ (dns_plan.ipv6 or {}).mode or 'auto' }} – mit automatischer Rückabwicklung.</p>
+    {% else %}
+    <p style="margin:0">Für DNS-Änderungen braucht der Host einen Soll-Zustand mit Netzwerk (IP per DHCP oder statisch), damit der Agent die Konfiguration vollständig und mit Rückabwicklung schreiben kann.</p>
+    <a class="btn secondary" href="/plans/new?host_id={{ host.id }}" style="align-self:flex-start">Netzwerk festlegen</a>
+    {% endif %}
+  {% endcall %}
   {% endif %}
+
   {% if baseline_result %}{% include "_baseline_panel.html" %}{% endif %}
+
   {% if can('admin') %}
-  <div class="panel" id="entfernen" style="border-color:var(--crit)">
-    <h2 style="margin-top:0">Host entfernen</h2>
-    <form method="post" action="/hosts/{{ host.id }}/delete" data-confirm="Host {{ host.hostname }} entfernen?">
-      {% if vm and not vm.template %}
-      <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="delete_vm" value="" checked onchange="document.getElementById('vmdel').style.display='none'"> nur aus syschecker entfernen – die Proxmox-VM {{ vm.vmid }} ({{ vm.name }}) läuft weiter</label>
-      <label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="radio" name="delete_vm" value="1" onchange="document.getElementById('vmdel').style.display=''"> <strong>auch die Proxmox-VM {{ vm.vmid }} ({{ vm.name }}) löschen</strong></label>
-      <div id="vmdel" style="display:none;margin:8px 0 0 24px">
-        <div class="flash error">Löscht die VM samt Festplatten und Snapshots – <strong>alle Daten auf der Maschine sind danach weg</strong>.
-          {% if vm.backups %}Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
-        <label class="field" style="max-width:320px">Zur Bestätigung den VM-Namen eingeben: <code>{{ vm.name or vm.vmid }}</code><input name="confirm_name" autocomplete="off"></label>
-      </div>
-      {% else %}
-      <p class="muted" style="margin-top:0">Entfernt Inventar und Verlauf aus syschecker. Die Maschine selbst bleibt unverändert.</p>
-      {% endif %}
-      <p class="muted" style="font-size:12px">Läuft der Agent weiter, meldet sich die Maschine beim nächsten Bericht neu an (mit Freigabe, falls eingeschaltet). Dauerhaft weg: Agent auf der Maschine deinstallieren oder die VM löschen.</p>
-      <button class="danger" type="submit">Host entfernen</button>
-    </form>
-  </div>
+  {% call m.drawer('dlg-delete', 'Host entfernen', host.hostname, '/hosts/' ~ host.id ~ '/delete', 'Host ' ~ host.hostname ~ ' wirklich entfernen?', 'Endgültig entfernen', true) %}
+    {% if vm and not vm.template %}
+    <label class="choice"><input type="radio" name="delete_vm" value="" checked onchange="document.getElementById('vmdel').hidden=true">
+      <span><strong>Nur aus syschecker entfernen</strong><br><span class="muted">Die Proxmox-VM {{ vm.vmid }} ({{ vm.name }}) läuft weiter.</span></span></label>
+    <label class="choice danger"><input type="radio" name="delete_vm" value="1" onchange="document.getElementById('vmdel').hidden=false">
+      <span><strong>Auch die Proxmox-VM {{ vm.vmid }} löschen</strong><br><span class="muted">Samt Festplatten und Snapshots.</span></span></label>
+    <div id="vmdel" hidden class="flash error" style="margin:0">Alle Daten auf der Maschine sind danach weg.
+      {% if vm.backups %}Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
+    {% else %}
+    <p style="margin:0">Entfernt Inventar und Verlauf aus syschecker. Die Maschine selbst bleibt unverändert.</p>
+    {% endif %}
+    <label class="dfield"><span class="dlabel">Zur Bestätigung eingeben: <span class="mono" id="del-name" style="text-transform:none;font-size:13px;color:var(--text)">{{ host.hostname }}</span></span>
+      <input name="confirm_name" autocomplete="off" required></label>
+    {% if vm and not vm.template %}<script>
+    (function () {
+      var d = document.getElementById("dlg-delete"), n = document.getElementById("del-name");
+      d.querySelectorAll("input[name=delete_vm]").forEach(function (r) { r.addEventListener("change", function () {
+        n.textContent = r.value ? {{ (vm.name or vm.vmid|string)|tojson }} : {{ host.hostname|tojson }}; }); });
+    })();
+    </script>{% endif %}
+    <p class="help" style="margin:0">Läuft der Agent weiter, meldet sich die Maschine beim nächsten Bericht neu an (mit Freigabe, falls eingeschaltet). Dauerhaft weg: Agent auf der Maschine deinstallieren oder die VM löschen.</p>
+  {% endcall %}
   {% endif %}
 {% elif tab == 'health' %}
   {% include "_host_health.html" %}
@@ -291,10 +295,19 @@
     {% elif drift_issues %}
     {{ catalog_hint(drift_issues|selectattr('kind', 'equalto', 'missing')|map(attribute='package')|list, '?tab=drift') }}
     <table>{% for i in drift_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td>
-      <td>{% if not can('operator') %}{% elif i.kind == 'missing' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="install"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small" type="submit">installieren</button></form>
+      <td style="width:1%;white-space:nowrap">{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/issues/ack" data-prompt="Bestätigen – zählt dann nicht mehr als Abweichung, bis sich die Meldung ändert. Grund (optional):" data-prompt-field="note"><input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="note" value=""><button class="small secondary" type="submit" title="Bewusst so gewollt – nicht mehr als Abweichung zählen">bestätigen</button></form>{% endif %}
+      {% if not can('operator') %}{% elif i.kind == 'missing' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="install"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small" type="submit">installieren</button></form>
       {% elif i.kind == 'forbidden' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Paket entfernen?"><input type="hidden" name="type" value="remove"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small danger" type="submit">entfernen</button></form>{% endif %}</td></tr>{% endfor %}</table>
     {% else %}<p>Entspricht dem Profil <a href="/profiles/{{ host.profile }}">{{ host.profile }}</a>.</p>{% endif %}
   </div>
+  {% if acked_issues %}
+  <div class="panel">
+    <h2 style="margin-top:0">Bestätigt <span class="muted" style="font-size:14px;font-weight:400">– bewusst so gewollt, zählt nicht als Abweichung</span></h2>
+    <table>{% for i in acked_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}{% if i.ack.note %} <span class="muted">– {{ i.ack.note }}</span>{% endif %}</td>
+      <td class="muted" style="white-space:nowrap;font-size:12px">{{ i.ack.by }}, {{ i.ack.at|dt }}</td>
+      <td style="width:1%">{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/issues/ack"><input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="undo" value="1"><button class="small secondary" type="submit">wieder öffnen</button></form>{% endif %}</td></tr>{% endfor %}</table>
+  </div>
+  {% endif %}
 
 {% elif tab == 'containers' %}
   {% set dk = host.facts.docker or {} %}
@@ -338,6 +351,27 @@
 
 {% elif tab in ('software', 'services', 'accounts', 'network') %}
   {% include "_host_inventory.html" %}
+  {% if tab == 'network' %}
+  {% if can('operator') %}
+  {% import "_plan_macros.html" as pm %}
+  <div class="panel" id="nics">
+    <h2 style="margin-top:0">Weitere Netzwerkkarten</h2>
+    {% if extra_nics %}<table>
+      <tr><th>Karte</th><th>VLAN</th><th>IPv4</th><th>IPv6</th><th></th></tr>
+      {% for n in extra_nics %}<tr><td class="mono">{{ n.interface or '' }} {{ n.mac or '' }}</td><td>{{ n.vlan or '–' }}</td>
+        <td class="mono">{{ n.net.ipv4.address if n.net.ipv4.mode == 'static' else 'DHCP' }}</td><td>{{ n.net.ipv6.mode }}</td>
+        <td><form class="inline" method="post" action="/hosts/{{ host.id }}/nics/remove" data-confirm="Netzwerkkarte {{ n.mac or n.interface }} entfernen?{{ '&#10;&#10;Sie wird auch von der Proxmox-VM abgezogen.' if vm }}">
+          <input type="hidden" name="mac" value="{{ n.mac or '' }}"><input type="hidden" name="interface" value="{{ n.interface or '' }}"><button class="small secondary" type="submit">entfernen</button></form></td></tr>{% endfor %}
+    </table>{% else %}<p class="muted" style="margin-top:0">Keine zusätzlichen Karten über syschecker eingerichtet.</p>{% endif %}
+    <details style="margin-top:8px" id="nic-add"><summary>Netzwerkkarte hinzufügen</summary>
+      <form method="post" action="/hosts/{{ host.id }}/nics" style="margin-top:8px" data-confirm="Netzwerkkarte hinzufügen?{{ '&#10;&#10;Sie wird an die laufende Proxmox-VM gehängt (Hotplug) und' if vm }} der Agent richtet sie im System ein – ohne Verbindung zum Server wird das automatisch zurückgenommen.">
+        {{ pm.nic_fieldset(0, {}, vm_bridges or []) }}
+        <p class="muted" style="font-size:12px">{% if vm %}Proxmox-VM {{ vm.vmid }}: die Karte wird als nächste freie net1–net7 angelegt.{% else %}Kein Proxmox: die Karte muss schon vorhanden sein – Namen im System angeben (Netzwerk-Tab zeigt alle Karten).{% endif %}</p>
+        <button type="submit">Hinzufügen</button>
+      </form></details>
+  </div>
+  {% endif %}
+  {% endif %}
 
 {% elif tab == 'packages' %}
   <div class="panel">

@@ -223,11 +223,19 @@ def _decorate(vm: dict) -> dict:
     vm["backups"] = json.loads(vm.pop("backups_json", None) or "[]")
     vm["cpu_pct"] = round(vm["cpu"] * 100, 1) if vm.get("cpu") is not None else None
     vm["mem_pct"] = round(100 * vm["mem"] / vm["maxmem"]) if vm.get("maxmem") else None
+    # Tatsächliches System: vom Agent, sonst vom QEMU-Guest-Agent – der Proxmox-„OS-Typ“ ist bei
+    # Cloud-Image-Templates oft nicht gesetzt
+    try:
+        guest_os = ((json.loads(vm.get("guest_json") or "{}") or {}).get("os") or {})
+    except (TypeError, ValueError):
+        guest_os = {}
+    vm["os_name"] = vm.get("host_os") or guest_os.get("pretty-name") or guest_os.get("name") or ""
     return vm
 
 
 def list_vms(db: Database) -> list[dict]:
-    rows = db.query("SELECT v.*, c.name AS cluster, h.hostname, h.last_seen AS host_last_seen, p.hostname AS plan_name, "
+    rows = db.query("SELECT v.*, c.name AS cluster, h.hostname, h.last_seen AS host_last_seen, h.os_pretty AS host_os, "
+                    "p.hostname AS plan_name, "
                     "p.plan_json FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
                     "LEFT JOIN hosts h ON h.id = v.host_id LEFT JOIN host_plans p ON p.id = v.plan_id "
                     "ORDER BY c.name, v.template, v.name COLLATE NOCASE")
@@ -271,7 +279,8 @@ def set_ip_manual(db: Database, cluster_id: int, vmid: int, ip: str) -> None:
 
 
 def vm_for_host(db: Database, host_id: str) -> dict | None:
-    row = db.one("SELECT v.*, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
+    row = db.one("SELECT v.*, c.name AS cluster, h.os_pretty AS host_os FROM proxmox_vms v "
+                 "JOIN proxmox_clusters c ON c.id = v.cluster_id LEFT JOIN hosts h ON h.id = v.host_id "
                  "WHERE v.host_id = ? ORDER BY v.updated_at DESC LIMIT 1", (host_id,))
     if not row:
         return None
@@ -281,7 +290,8 @@ def vm_for_host(db: Database, host_id: str) -> dict | None:
 
 
 def get_vm(db: Database, cluster_id: int, vmid: int) -> dict | None:
-    row = db.one("SELECT v.*, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c ON c.id = v.cluster_id "
+    row = db.one("SELECT v.*, c.name AS cluster, h.os_pretty AS host_os FROM proxmox_vms v "
+                 "JOIN proxmox_clusters c ON c.id = v.cluster_id LEFT JOIN hosts h ON h.id = v.host_id "
                  "WHERE v.cluster_id = ? AND v.vmid = ?", (cluster_id, vmid))
     if not row:
         return None

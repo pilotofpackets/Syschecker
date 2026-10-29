@@ -715,8 +715,7 @@ def list_hosts(db: Database = Depends(get_db), settings=Depends(get_settings)):
     for h in hosts:
         h["status"] = host_status(h, settings.offline_after)
         h["offline_reasons"] = offline_reasons(h, settings.offline_after) if h["status"] == "offline" else []
-        h["drift_count"] = sum(1 for i in drift.host_issues(db, h, settings.offline_after, now_ts)
-                               if i["kind"] in drift.DRIFT_KINDS)
+        h["drift_count"] = drift.drift_count(drift.host_issues(db, h, settings.offline_after, now_ts))
     return hosts
 
 

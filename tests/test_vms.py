@@ -123,12 +123,12 @@ def test_remove_host_optionally_deletes_vm(app, client, web, pve):
     hid = host_with_mac(app, client, "fremd01", "bc:24:11:aa:00:64")
     vms.sync_all(db, details=True)
     page = web.get(f"/hosts/{hid}").text
-    assert 'id="entfernen"' in page and "auch die Proxmox-VM 100 (fremd01) löschen" in page
+    assert 'id="dlg-delete"' in page and "Auch die Proxmox-VM 100 löschen" in page and "(fremd01) läuft weiter" in page
     # falscher Name: weder VM noch Host gelöscht
     r = web.post(f"/hosts/{hid}/delete", data={"delete_vm": "1", "confirm_name": "falsch"})
     assert "VM-Namen exakt" in r.text and 100 in pve.vms and db.get_host(hid)
     # nur aus syschecker entfernen: VM bleibt
-    web.post(f"/hosts/{hid}/delete", data={"delete_vm": ""})
+    web.post(f"/hosts/{hid}/delete", data={"delete_vm": "", "confirm_name": "fremd01"})
     assert db.get_host(hid) is None and 100 in pve.vms
     # erneut anmelden, dann mit VM löschen
     hid = host_with_mac(app, client, "fremd01", "bc:24:11:aa:00:64")

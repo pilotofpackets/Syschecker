@@ -55,6 +55,7 @@
     {{ m.stat(stats.patch_overdue, 'Sicherheitsupdates zu lange offen', '/health?kind=patch', 'crit') }}
     {{ m.stat(stats.reboot, 'Neustart nötig', '/kernels', 'warn') }}
     {{ m.stat(stats.pending_jobs, 'offene Jobs', '/jobs', 'plain') }}
+    {% if stats.git_projects %}{{ m.stat(stats.git_behind, 'Git-Projekte mit neuen Commits', '/git?filter=behind', 'warn') }}{% endif %}
   </section>
   <section class="stat-col">
     <h3>Prüfungen</h3>
@@ -113,7 +114,7 @@
         <td class="num">{{ h.package_count }}</td>
         <td class="nowrap">{% if h.security_count %}<span class="badge crit" title="Sicherheitsupdates">{{ h.security_count }} Sicherheit</span> {% endif %}
           {% if h.update_count %}<span class="badge warn" title="Updates insgesamt">{{ h.update_count }} Updates</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}
-          {% if h.reboot_required %}<span class="badge warn">Neustart</span>{% endif %}</td>
+          {% if h.reboot_required %}<span class="badge warn">Neustart</span>{% endif %}{% if h.git_behind %} <a href="/hosts/{{ h.id }}?tab=git" title="Git-Projekte mit neuen Commits auf dem Server"><span class="badge warn">⇣ {{ h.git_behind }} Git</span></a>{% endif %}</td>
         <td>{% if h.container_count %}<a href="/hosts/{{ h.id }}?tab=containers">{{ h.container_count }}</a>
           {% if h.container_problems %}<span class="badge crit">{{ h.container_problems }}</span>{% endif %}
           {% if h.container_updates %}<span class="badge warn">{{ h.container_updates }} ↑</span>{% endif %}

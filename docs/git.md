@@ -89,7 +89,9 @@ Je Projekt:
 
 Meldungen (Benachrichtigungen, App, Syslog/SIEM): **neuer Stand** (Info), **aktualisiert** (ok), **fehlgeschlagen** (kritisch, mit den letzten Zeilen der Ausgabe). Ist der Server offline, wartet der Abgleich, bis er wieder da ist; es stapeln sich keine Aufträge.
 
-Übersicht aller Projekte auf allen Servern: *Maschinen → Git-Projekte*.
+Übersicht aller Projekte auf allen Servern: *Maschinen → Git-Projekte*. Die Kacheln oben filtern (z. B. „neuer Stand verfügbar“). Mit den Häkchen und den Knöpfen darüber geht es für mehrere Projekte auf einmal: **Abgleichen**, **Startskript ausführen** (auf dem aktuellen Stand, holt nichts) oder **Aktualisieren + Startskript** (`git pull`, danach das Startskript wie eingestellt). Projekte mit laufendem Git-Job, ohne Startskript oder ohne Berechtigung werden übersprungen und genannt. Per API: `POST /api/v1/git-projects/bulk` mit `{"ids": [1, 2], "action": "pull" | "run-script" | "check"}`.
+
+Neue Commits fallen auch ohne diese Seite auf: In der Server- und Client-Liste steht in der Spalte „Updates“ **⇣ n Git**, auf der Host-Seite oben „neue Commits in n Git-Projekt(en)“ und der Reiter „Git“ ist hervorgehoben. Das Dashboard zeigt die Kachel „Git-Projekte mit neuen Commits“.
 
 ## Rechte
 

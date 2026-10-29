@@ -32,9 +32,32 @@ async def _form(request: Request) -> dict:
 
 
 @router.get("/git", response_class=HTMLResponse)
-def git_overview(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
-    data = gitprojects.overview(db)
+def git_overview(request: Request, filter: str = "", user: str = Depends(require_web_user),
+                 db: Database = Depends(get_db)):
+    data = gitprojects.overview(db, filter if filter in ("current", "behind", "dirty", "error", "unknown",
+                                                         "uncloned") else "")
     return render(request, "git.html", **data, GIT_ACTIONS=gitprojects.ACTIONS, GIT_INTERVALS=gitprojects.INTERVALS)
+
+
+@router.post("/git/bulk")
+async def git_bulk(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Massenaktion: ausgewählte Projekte aktualisieren (+ Startskript), nur Startskript oder abgleichen."""
+    form = await request.form()
+    back = "/git?filter=" + str(form.get("filter") or "") if form.get("filter") else "/git"
+    try:
+        pids = [int(x) for x in form.getlist("pid")]
+    except ValueError:
+        return redirect(back, err="Ungültige Auswahl")
+    if not pids:
+        return redirect(back, err="Keine Projekte ausgewählt")
+    try:
+        started, skipped = gitprojects.bulk_start(db, pids, str(form.get("action") or ""), user,
+                                                  lambda hid: may_operate(db, user, hid))
+    except ValueError as e:
+        return redirect(back, err=str(e))
+    db.audit(user, "git.bulk", f"{form.get('action')}: {started} gestartet, {len(skipped)} übersprungen")
+    msg = f"{started} Projekt(e) gestartet"
+    return redirect(back, msg=msg + (" – übersprungen: " + "; ".join(skipped[:5]) if skipped else ""))
 
 
 @router.post("/hosts/{host_id}/git")

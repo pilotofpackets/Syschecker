@@ -10,7 +10,7 @@ import json
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
 
 from . import hostactions
@@ -242,7 +242,7 @@ def host_issues(host_id: str, db: Database = Depends(get_db), settings=Depends(g
     from . import baseline, drift, fixes
     host = _host(db, host_id)
     issues = [dict(i, fix=fixes.for_issue(i)) for i in drift.host_issues(db, host, settings.offline_after,
-                                                                           int(time.time()))]
+                                                                           int(time.time()), include_acked=True)]
     checks = []
     if host.get("last_report"):
         checks = [{"check_id": c["id"], "title": c["title"], "status": c["status"], "detail": c["detail"],
@@ -250,6 +250,35 @@ def host_issues(host_id: str, db: Database = Depends(get_db), settings=Depends(g
                   for c in baseline.evaluate(db, host)["checks"]
                   if c["status"] in ("fail", "partial") and not c["excepted"]]
     return {"issues": issues, "baseline": checks}
+
+
+@router.post("/hosts/{host_id}/issues/ack", tags=["hosts"])
+def host_issue_ack(host_id: str, body: dict = Body(...), user: str = Depends(api_role("operator")),
+                   db: Database = Depends(get_db)):
+    """Auffälligkeit bestätigen: {"key": "<key aus GET …/issues>", "note": "Grund"}. Sie zählt dann nicht mehr
+    (Zeilenfarbe, Kennzahlen, Abweichungen), bis sich die Meldung ändert (z. B. neue Version)."""
+    from . import drift
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    key = str(body.get("key") or "").strip()
+    if not key or ":" not in key:
+        raise HTTPException(status_code=400, detail="key fehlt (aus GET /hosts/{id}/issues)")
+    drift.ack_issue(db, host_id, key, str(body.get("note") or ""), user)
+    db.audit(user, "issue.ack", f"{host['hostname']}: {key}")
+    return {"ok": True}
+
+
+@router.delete("/hosts/{host_id}/issues/ack", tags=["hosts"])
+def host_issue_unack(host_id: str, key: str, user: str = Depends(api_role("operator")),
+                     db: Database = Depends(get_db)):
+    """Bestätigung zurücknehmen (?key=…) – die Auffälligkeit zählt wieder."""
+    from . import drift
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    if not drift.unack_issue(db, host_id, key):
+        raise HTTPException(status_code=404, detail="Nicht bestätigt")
+    db.audit(user, "issue.unack", f"{host['hostname']}: {key}")
+    return {"ok": True}
 
 
 class FixRequest(BaseModel):

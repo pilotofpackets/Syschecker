@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+import time
 from collections import defaultdict
 
 from . import firewall, minversions, versions
@@ -43,6 +44,21 @@ def parse_requirements(text: str) -> list[tuple[str, str | None, str | None]]:
     return reqs
 
 
+def _ver(v) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or "")))
+
+
+def issue_key(i: dict) -> str:
+    """Schlüssel einer Auffälligkeit für „Bestätigen“ – ändert sich die Meldung (z. B. neue Version), gilt sie
+    wieder als offen."""
+    return f"{i['kind']}:{i['message']}"[:300]
+
+
+def drift_count(issues: list[dict]) -> int:
+    """Abweichungen vom Profil, die zählen (Zeilenfarbe, Kennzahlen): ohne Hinweise und bestätigte."""
+    return sum(1 for i in issues if i["kind"] in DRIFT_KINDS and i["severity"] != "info" and not i.get("acked"))
+
+
 def flavor_for(host: dict) -> str:
     return versions.flavor_for(host.get("pkg_manager"))
 
@@ -75,8 +91,13 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
         issues.append({"kind": "os", "severity": "critical",
                        "message": f"Betriebssystem {host['os_id']} statt {profile['os_id']}"})
     if profile.get("os_version") and host.get("os_version") != profile["os_version"]:
-        issues.append({"kind": "os", "severity": "warning",
-                       "message": f"OS-Version {host.get('os_version')} statt {profile['os_version']}"})
+        if _ver(host.get("os_version")) > _ver(profile["os_version"]):
+            # neuer als im Profil (z. B. 26.04 statt 24.04): kein Problem, nur ein Hinweis
+            issues.append({"kind": "os", "severity": "info",
+                           "message": f"OS-Version {host.get('os_version')} (neuer als {profile['os_version']} im Profil)"})
+        else:
+            issues.append({"kind": "os", "severity": "warning",
+                           "message": f"OS-Version {host.get('os_version')} statt {profile['os_version']}"})
     if profile.get("kernel_pattern") and host.get("kernel") and \
             not fnmatch.fnmatch(host["kernel"], profile["kernel_pattern"]):
         issues.append({"kind": "kernel", "severity": "warning",
@@ -167,8 +188,36 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
     return issues
 
 
-def host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[dict]:
-    """Alle Auffälligkeiten eines Hosts (Profil-Drift + Betriebszustand)."""
+def host_issues(db: Database, host: dict, offline_after: int, now: int, include_acked: bool = False) -> list[dict]:
+    """Alle Auffälligkeiten eines Hosts (Profil-Drift + Betriebszustand). Bestätigte fehlen – außer mit
+    include_acked (dann mit acked=True und ack={note, by, at})."""
+    issues = _host_issues(db, host, offline_after, now)
+    acks = {a["akey"]: a for a in db.query("SELECT akey, note, created_by, created_at FROM drift_acks "
+                                           "WHERE host_id = ?", (host["id"],))} if host.get("id") else {}
+    out = []
+    for i in issues:
+        i["key"] = issue_key(i)
+        a = acks.get(i["key"])
+        if a:
+            if not include_acked:
+                continue
+            i["acked"] = True
+            i["ack"] = {"note": a["note"], "by": a["created_by"], "at": a["created_at"]}
+        out.append(i)
+    return out
+
+
+def ack_issue(db: Database, host_id: str, key: str, note: str, user: str) -> None:
+    db.execute("INSERT INTO drift_acks(host_id, akey, note, created_by, created_at) VALUES(?, ?, ?, ?, ?) "
+               "ON CONFLICT(host_id, akey) DO UPDATE SET note = excluded.note, created_by = excluded.created_by, "
+               "created_at = excluded.created_at", (host_id, key[:300], note.strip()[:300], user, int(time.time())))
+
+
+def unack_issue(db: Database, host_id: str, key: str) -> bool:
+    return bool(db.execute("DELETE FROM drift_acks WHERE host_id = ? AND akey = ?", (host_id, key)).rowcount)
+
+
+def _host_issues(db: Database, host: dict, offline_after: int, now: int) -> list[dict]:
     issues = profile_drift(db, host)
     from .health import host_issues as health_issues
     issues += [{"kind": i["kind"], "severity": i["severity"], "message": i["message"]}

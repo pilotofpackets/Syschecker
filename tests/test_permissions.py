@@ -55,4 +55,4 @@ def test_assign_host_to_group_directly(app, client, web):
     assert set(groups.groups_of_host(db, h)) == {"Proxys", "Wartung Mo"}
     web.post(f"/hosts/{h}/groups", data={})
     assert groups.groups_of_host(db, h) == ["Proxys"]                 # Regel-Mitgliedschaft bleibt
-    assert "Direkt zuweisen" in web.get(f"/hosts/{h}").text
+    assert "Feste Gruppen" in web.get(f"/hosts/{h}").text

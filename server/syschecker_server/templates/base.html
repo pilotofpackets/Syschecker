@@ -108,7 +108,14 @@
 document.addEventListener("submit", e => {
   const f = e.target, b = e.submitter;
   const msg = (b && b.dataset.confirm) || f.dataset.confirm;
-  if (msg && !confirm(msg)) e.preventDefault();
+  if (msg && !confirm(msg)) { e.preventDefault(); return; }
+  // data-prompt: vor dem Absenden nach einem Text fragen (z. B. Grund), landet im Feld data-prompt-field
+  if (f.dataset.prompt) {
+    const v = prompt(f.dataset.prompt, "");
+    if (v === null) { e.preventDefault(); return; }
+    const fld = f.querySelector("[name='" + (f.dataset.promptField || "note") + "']");
+    if (fld) fld.value = v;
+  }
 });
 // Kopieren-Knöpfe: data-copy="Text" oder data-copy-from="id". Über http:// gibt es keine Zwischenablage-API,
 // dann per verstecktem Textfeld.
@@ -216,6 +223,23 @@ function openFold() {
 }
 openFold();
 window.addEventListener("hashchange", openFold);
+// Seitenpanels: Knopf data-open="<dialog-id>" öffnet, data-close oder Klick auf den Hintergrund schließt.
+document.addEventListener("click", e => {
+  const op = e.target.closest("[data-open]"), cl = e.target.closest("[data-close]");
+  if (op) {
+    const d = document.getElementById(op.dataset.open);
+    if (d && d.showModal) { e.preventDefault(); d.showModal(); const f = d.querySelector("input:not([type=hidden]), select, textarea"); if (f) f.focus(); }
+  } else if (cl) {
+    e.preventDefault(); cl.closest("dialog").close();
+  } else if (e.target.matches("dialog.drawer")) {
+    e.target.close();                       // Klick auf den abgedunkelten Hintergrund
+  }
+});
+// Fehler beim Speichern: Seite kommt mit #dlg-… zurück – Panel wieder öffnen
+(function () {
+  const d = location.hash.startsWith("#dlg-") && document.getElementById(location.hash.slice(1));
+  if (d && d.showModal) d.showModal();
+})();
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => d.open = false); });

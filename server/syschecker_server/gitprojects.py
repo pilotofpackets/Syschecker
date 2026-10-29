@@ -287,6 +287,51 @@ def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = Non
     return job_id
 
 
+def behind_count(db: Database, host_id: str | None = None) -> int | dict:
+    """Projekte mit neuen Commits auf dem Server: Anzahl für einen Host, ohne host_id {host_id: Anzahl}."""
+    rows = db.query("SELECT host_id, status_json FROM git_projects" + (" WHERE host_id = ?" if host_id else ""),
+                    (host_id,) if host_id else ())
+    counts: dict = {}
+    for r in rows:
+        try:
+            if (json.loads(r["status_json"] or "{}") or {}).get("behind"):
+                counts[r["host_id"]] = counts.get(r["host_id"], 0) + 1
+        except ValueError:
+            continue
+    return counts.get(host_id, 0) if host_id else counts
+
+
+BULK_ACTIONS = {"pull": "Aktualisieren + Startskript", "run-script": "Startskript ausführen", "check": "Abgleichen"}
+
+
+def bulk_start(db: Database, pids: list[int], action: str, user: str, allowed=None) -> tuple[int, list[str]]:
+    """Mehrere Projekte auf einmal: pull (git pull + Startskript wie eingestellt), run-script (nur Startskript,
+    holt nichts) oder check. -> (gestartet, übersprungen mit Grund). allowed(host_id): darf der Benutzer steuern?"""
+    if action not in BULK_ACTIONS:
+        raise ValueError("Aktion: " + ", ".join(BULK_ACTIONS))
+    started, skipped = 0, []
+    for pid in dict.fromkeys(pids):
+        p = get(db, int(pid))
+        if not p:
+            continue
+        if allowed and not allowed(p["host_id"]):
+            skipped.append(f"{p['hostname']}: {p['name']} (keine Berechtigung)")
+        elif busy(db, p):
+            skipped.append(f"{p['hostname']}: {p['name']} (läuft schon ein Git-Job)")
+        elif action == "run-script" and not p.get("script"):
+            skipped.append(f"{p['hostname']}: {p['name']} (kein Startskript)")
+        else:
+            try:
+                if action == "check":
+                    start(db, p, "git_status", user)
+                else:
+                    start(db, p, "git_pull", user, {"script_only": True} if action == "run-script" else None)
+                started += 1
+            except ValueError as e:
+                skipped.append(f"{p['hostname']}: {p['name']} ({e})")
+    return started, skipped
+
+
 def busy(db: Database, p: dict) -> bool:
     return bool(db.one("SELECT 1 AS x FROM jobs WHERE host_id = ? AND type LIKE 'git_%' AND status IN "
                        "('pending', 'running') AND params_json LIKE ?", (p["host_id"], f'%"{p["path"]}"%')))
@@ -458,8 +503,11 @@ def last_job(db: Database, p: dict) -> dict | None:
     return db.one("SELECT id, type, status, created_at, finished_at FROM jobs WHERE id = ?", (p["last_job_id"],))
 
 
-def overview(db: Database) -> dict:
+def overview(db: Database, flt: str = "") -> dict:
     items = list_projects(db)
-    return {"projects": items, "counts": {s: sum(1 for p in items if p["state"] == s)
-                                          for s in ("current", "behind", "ahead", "dirty", "error", "unknown")},
+    all_items = items
+    if flt:
+        items = [p for p in items if p["state"] == flt]
+    return {"projects": items, "flt": flt, "counts": {s: sum(1 for p in all_items if p["state"] == s)
+                                          for s in ("current", "behind", "ahead", "dirty", "error", "unknown", "uncloned")},
             "checked": int(time.time())}

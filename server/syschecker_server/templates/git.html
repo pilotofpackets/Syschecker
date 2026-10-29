@@ -6,14 +6,26 @@
 von Hand oder automatisch. Hinzufügen auf der Seite des Servers im Reiter <strong>Git</strong>. Anleitung: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md">docs/git.md</a>.</p>
 <div class="grid">
   {% for key, label, cls in [('current', 'aktuell', 'ok'), ('behind', 'neuer Stand verfügbar', 'warn'), ('dirty', 'lokale Änderungen', 'warn'), ('error', 'Fehler', 'crit'), ('unknown', 'noch nicht geprüft', '')] %}
-  <div class="tile {{ cls if counts[key] else 'zero' }}"><div class="num">{{ counts[key] }}</div><div class="label">{{ label }}</div></div>
+  <a class="tile {{ cls if counts[key] else 'zero' }}{{ ' active' if flt == key }}" href="/git{{ '' if flt == key else '?filter=' ~ key }}" title="{{ 'Filter aufheben' if flt == key else 'nur diese anzeigen' }}"><div class="num">{{ counts[key] }}</div><div class="label">{{ label }}</div></a>
   {% endfor %}
 </div>
 <div class="panel">
+  {% if can('operator') and projects %}
+  <form method="post" action="/git/bulk" id="gitbulk" class="toolbar" style="margin:0 0 10px">
+    <input type="hidden" name="filter" value="{{ flt }}">
+    <span class="muted" style="font-size:13px">{% if flt %}Filter: <strong>{{ {'current': 'aktuell', 'behind': 'neuer Stand verfügbar', 'dirty': 'lokale Änderungen', 'error': 'Fehler', 'unknown': 'noch nicht geprüft', 'uncloned': 'nicht geklont'}[flt] }}</strong> · <a href="/git">alle zeigen</a> · {% endif %}<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" onchange="document.querySelectorAll('input[form=gitbulk][name=pid]').forEach(function(c){c.checked=this.checked}.bind(this))"> alle auswählen</label></span>
+    <span style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="small secondary" type="submit" name="action" value="check">Abgleichen</button>
+      <button class="small secondary" type="submit" name="action" value="run-script" data-confirm="Startskript der ausgewählten Projekte auf dem aktuellen Stand ausführen? Neue Commits werden dabei nicht geholt.">Startskript ausführen</button>
+      <button class="small" type="submit" name="action" value="pull" data-confirm="Ausgewählte Projekte aktualisieren (git pull) und – wie eingestellt – das Startskript ausführen?">Aktualisieren + Startskript</button>
+    </span>
+  </form>
+  {% endif %}
   <table>
-    <tr><th>Projekt</th><th>Server</th><th>Branch</th><th>Stand</th><th>Zustand</th><th>Automatisch</th><th></th></tr>
+    <tr>{% if can('operator') %}<th style="width:1%"></th>{% endif %}<th>Projekt</th><th>Server</th><th>Branch</th><th>Stand</th><th>Zustand</th><th>Automatisch</th><th></th></tr>
     {% for p in projects %}{% set st = p.status %}
     <tr class="{{ {'current': 'st-ok', 'behind': 'st-warn', 'dirty': 'st-warn', 'ahead': 'st-warn', 'error': 'st-down'}.get(p.state, '') }}">
+      {% if can('operator') %}<td><input type="checkbox" form="gitbulk" name="pid" value="{{ p.id }}" aria-label="{{ p.name }} auswählen" {{ 'checked' if flt == 'behind' }}></td>{% endif %}
       <td><a href="/hosts/{{ p.host_id }}?tab=git#git-{{ p.id }}">{{ p.name }}</a><div class="sub mono">{{ p.path }}</div></td>
       <td><a href="/hosts/{{ p.host_id }}">{{ p.hostname }}</a></td>
       <td>{{ st.branch or '–' }}</td>
@@ -25,7 +37,7 @@ von Hand oder automatisch. Hinzufügen auf der Seite des Servers im Reiter <stro
         <form class="inline" method="post" action="/git/{{ p.id }}/check"><input type="hidden" name="back" value="/git"><button class="small secondary" type="submit">Abgleichen</button></form>
         {% if p.state == 'behind' %}<form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ p.hostname }} aktualisieren?"><input type="hidden" name="back" value="/git"><button class="small" type="submit">Aktualisieren</button></form>{% endif %}
       {% endif %}</td></tr>
-    {% else %}<tr><td colspan="7" class="muted">Noch keine Git-Projekte. Auf dem Server <code>git_roots</code> in der agent.conf freigeben und im Reiter „Git“ des Servers binden.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="muted">{% if flt %}Keine Projekte in diesem Zustand. <a href="/git">Alle zeigen</a>{% else %}Noch keine Git-Projekte. Auf dem Server <code>git_roots</code> in der agent.conf freigeben und im Reiter „Git“ des Servers binden.{% endif %}</td></tr>{% endfor %}
   </table>
 </div>
 {% endblock %}

@@ -20,11 +20,7 @@
 </div>
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 
-<div class="tabs">
-  {% for key, label in [('overview', 'Übersicht'), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else '')), ('updates', 'Updates (' ~ updates|length ~ ')'), ('software', 'Software (' ~ host.package_count ~ ')'), ('network', 'Netzwerk'), ('services', 'Dienste (' ~ services|length ~ ')'), ('accounts', 'Konten (' ~ users|length ~ ')'), ('changes', 'Änderungen'), ('jobs', 'Jobs')] %}
-  <a href="/hosts/{{ host.id }}?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
-  {% endfor %}
-</div>
+{{ m.tabs('/hosts/' ~ host.id, tab, [('overview', 'Übersicht', 0, ''), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else ''), 0, ''), ('updates', 'Updates', updates|length, 'warn'), ('software', 'Software', host.package_count, ''), ('network', 'Netzwerk', 0, ''), ('services', 'Dienste', services|length, ''), ('accounts', 'Konten', users|length, ''), ('changes', 'Änderungen', 0, ''), ('jobs', 'Jobs', 0, '')]) }}
 
 {% if tab == 'overview' %}
   {% if issues %}<div class="panel"><table>{% for i in issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td></tr>{% endfor %}</table></div>{% endif %}

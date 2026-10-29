@@ -46,7 +46,12 @@ def client_list(db: Database, offline_after: int, flt: str = "", at: float | Non
 @router.get("/clients", response_class=HTMLResponse)
 def clients_page(request: Request, filter: str = "", user: str = Depends(require_web_user),
                  db: Database = Depends(get_db), settings=Depends(get_settings)):
-    return render(request, "clients.html", rows=client_list(db, settings.offline_after, filter), flt=filter,
+    from . import gitprojects
+    rows = client_list(db, settings.offline_after, filter)
+    git_behind = gitprojects.behind_count(db)
+    for h in rows:
+        h["git_behind"] = git_behind.get(h["id"], 0)
+    return render(request, "clients.html", rows=rows, flt=filter,
                   FILTERS=FILTERS, cfg=clients.config(db), cstats=clients.stats(db, settings.offline_after))
 
 

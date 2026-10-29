@@ -22,7 +22,7 @@ Zuordnung zum Host über die MAC-Adresse. Letzter Abgleich {{ last_sync|ago }}.<
     <tr><th>VM</th><th>System</th><th>Umgebung / Node</th><th>Status</th><th class="num">CPU</th><th class="num">RAM</th><th>Host (Agent)</th><th>Backup</th><th></th></tr>
     {% for v in vms if not v.template %}
     <tr><td><a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}">{{ v.vmid }} {{ v.name }}</a></td>
-      <td>{{ m.os_badge(v.ostype, v.kind) }}</td>
+      <td>{{ m.os_badge(v.ostype, v.kind, v.os_name) }}</td>
       <td>{{ v.cluster }} / {{ v.node }} {{ m.stage_badge(v.stage) }}</td>
       <td>{% if v.status == 'running' %}<span class="badge ok">läuft</span>{% elif v.status == 'stopped' %}<span class="badge crit">aus</span>{% else %}<span class="badge warn">{{ v.status }}</span>{% endif %}
         {% if not v.host_id and v.status == 'running' and v.ping_checked_at %}{% if v.ping_ms is not none %}<span class="muted mono" style="font-size:11px" title="Ping (VM ohne Agent)">{{ v.ping_ms }} ms</span>{% elif v.ping_alert %}<span class="badge crit" title="antwortet nicht mehr auf Ping">kein Ping</span>{% else %}<span class="muted" style="font-size:11px" title="hat noch nie auf Ping geantwortet (Firewall?)">kein Ping</span>{% endif %}{% endif %}</td>

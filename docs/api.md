@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Zustände bekommen daneben `status_label` bzw. `state_label`. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**366 Endpunkte.**
+**369 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -47,6 +47,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/git-projects` | viewer | Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown) und Zählern. |
+| POST | `/api/v1/git-projects/bulk` | operator | Massenaktion: {"ids": [1, 2], "action": "pull" / "run-script" / "check"}. pull = git pull und Startskript wie eingestellt; run-script = nur Startskript auf dem aktuellen Stand (holt nichts). Projekte mit laufendem Git-Jo |
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
 | PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall und Aktion ändern (Pfad nicht). |
@@ -93,6 +94,8 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/history` | viewer | Verlauf der Berichte (Updates, Pakete … je Zeitpunkt). |
 | GET | `/api/v1/hosts/{host_id}/inventory-events` | viewer | Änderungen am Inventar (Dienste, Konten, Ports …); Paketänderungen: GET /hosts/{id}/events. |
 | GET | `/api/v1/hosts/{host_id}/issues` | viewer | Auffälligkeiten (Profil-Drift, Betriebszustand …) und nicht erfüllte Grundcheck-Punkte, jeweils mit dem Fix-Schlüssel für POST /hosts/{id}/fix (null = kein automatischer Fix). |
+| DELETE | `/api/v1/hosts/{host_id}/issues/ack` | operator | Bestätigung zurücknehmen (?key=…) – die Auffälligkeit zählt wieder. |
+| POST | `/api/v1/hosts/{host_id}/issues/ack` | operator | Auffälligkeit bestätigen: {"key": "<key aus GET …/issues>", "note": "Grund"}. Sie zählt dann nicht mehr (Zeilenfarbe, Kennzahlen, Abweichungen), bis sich die Meldung ändert (z. B. neue Version). |
 | POST | `/api/v1/hosts/{host_id}/jobs` | operator | Create Job |
 | DELETE | `/api/v1/hosts/{host_id}/maintenance` | operator | Stop Maintenance |
 | POST | `/api/v1/hosts/{host_id}/maintenance` | operator | Wartungsmodus: keine Meldungen für diesen Host bis zum Ende (z. B. aus einem Skript vor Arbeiten). |

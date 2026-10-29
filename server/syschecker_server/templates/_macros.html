@@ -7,7 +7,15 @@
 {%- endmacro %}
 
 {% macro severity(s) -%}
-<span class="badge {{ 'crit' if s == 'critical' else 'warn' if s == 'warning' else '' }}">{{ {'critical': 'kritisch', 'warning': 'Warnung'}.get(s, s) }}</span>
+<span class="badge {{ 'crit' if s == 'critical' else 'warn' if s == 'warning' else '' }}">{{ {'critical': 'kritisch', 'warning': 'Warnung', 'info': 'Hinweis'}.get(s, s) }}</span>
+{%- endmacro %}
+
+{% macro tabs(base, active, items) -%}
+{# Reiter: items = (Schlüssel, Beschriftung, Anzahl, Ton). Ton warn/crit hebt Reiter mit offenen Punkten hervor,
+   ohne Ton ist die Anzahl nur eine graue Zahl. #}
+<div class="tabs">{% for key, label, n, tone in items %}
+  <a href="{{ base }}?tab={{ key }}" class="{{ 'active' if active == key }}{{ ' tab-' ~ tone if tone and n }}">{{ label }}{% if n %} <span class="tab-n{{ ' ' ~ tone if tone }}">{{ n }}</span>{% endif %}</a>{% endfor %}
+</div>
 {%- endmacro %}
 
 {% macro jobstatus(s) -%}
@@ -55,10 +63,12 @@
 {%- elif always %}<span class="badge stage-prod">Produktion</span>{% endif %}
 {%- endmacro %}
 
-{% macro os_badge(ostype, kind='qemu') -%}
-{% set t = ostype or '' %}
+{% macro os_badge(ostype, kind='qemu', name='') -%}
+{# name: tatsächliches System (Agent bzw. Guest-Agent) – zählt vor dem Proxmox-„OS-Typ“, der oft leer ist #}
+{% set t = ostype or '' %}{% set win = 'windows' in (name or '')|lower %}
 {%- if kind == 'lxc' %}<span class="badge os-linux">🐧 Linux (LXC)</span>
-{%- elif t.startswith('win') %}<span class="badge os-win">⊞ Windows</span>
+{%- elif win or (not name and t.startswith('win')) %}<span class="badge os-win" title="{{ name }}">⊞ {{ name or 'Windows' }}</span>
+{%- elif name %}<span class="badge os-linux" title="Proxmox-Typ: {{ t or 'nicht gesetzt' }}">🐧 {{ name }}</span>
 {%- elif t.startswith('l2') or t.startswith('l26') %}<span class="badge os-linux">🐧 Linux</span>
 {%- elif t %}<span class="badge">{{ t }}</span>
 {%- else %}<span class="muted" style="font-size:12px">unbekannt</span>{% endif %}
@@ -163,4 +173,27 @@ if (!window.runExport) {
 {% macro action_link(kind, icon, title, sub, href, role='viewer') -%}
 {# Knopf in einer Aktionskarte (rechts neben den Kacheln); nur sichtbar, wer es auch darf. #}
 {% if can(role) %}<a class="action-btn" href="{{ href }}"><span class="action-icon {{ kind }}">{{ icon }}</span><span class="action-text"><strong>{{ title }}</strong><small>{{ sub }}</small></span><span class="action-arrow">›</span></a>{% endif %}
+{%- endmacro %}
+
+
+{% macro drawer(id, title, sub='', action='', confirm='', submit='Speichern', danger=false) -%}
+{# Seitenpanel mit einheitlichem Formular: Kopf, Felder (caller), Fuß mit Abbrechen/Speichern. #}
+<dialog class="drawer" id="{{ id }}" aria-labelledby="{{ id }}-t">
+  <form method="post" action="{{ action }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+    <div class="drawer-head"><div><h2 id="{{ id }}-t">{{ title }}</h2>{% if sub %}<div class="sub">{{ sub }}</div>{% endif %}</div>
+      <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+    <div class="drawer-body">{{ caller() }}</div>
+    <div class="drawer-foot"><button type="button" class="secondary" data-close>{{ 'Abbrechen' if submit else 'Schließen' }}</button>
+      {% if submit %}<button type="submit" class="{{ 'danger' if danger }}">{{ submit }}</button>{% endif %}</div>
+  </form>
+</dialog>
+{%- endmacro %}
+
+{% macro replist(id, name, values, placeholder='', add='+ hinzufügen') -%}
+{# Liste mit einem Feld je Eintrag: ✕ löscht, „+“ hängt ein leeres Feld an. #}
+<div class="rep-rows" id="{{ id }}">{% for v in values or [''] %}
+  <div class="rep-row"><input name="{{ name }}" value="{{ v }}" placeholder="{{ placeholder }}"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
+</div>
+<button type="button" class="secondary small add-btn" data-add="{{ id }}-tpl" data-into="{{ id }}" style="align-self:flex-start">{{ add }}</button>
+<template id="{{ id }}-tpl"><div class="rep-row"><input name="{{ name }}" placeholder="{{ placeholder }}"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
 {%- endmacro %}

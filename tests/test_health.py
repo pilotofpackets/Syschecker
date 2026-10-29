@@ -162,7 +162,7 @@ def test_disk_units_certs_notify_once(app, client, web, sent):
     assert "unit:nginx.service" not in kinds(db, hid) and "behoben" in notes(db, *EVENTS)[-1]
     # Anzeige
     page = web.get(f"/hosts/{hid}?tab=health").text
-    assert "97 %" in page and "web01.lan" in page and "Zustand (2)" in page
+    assert "97 %" in page and "web01.lan" in page and 'Zustand <span class="tab-n crit">2</span>' in page
     assert "/ zu 97 % voll" in web.get("/health").text
     assert "noch 9 Tage" in web.get("/certs").text and "web01.lan" in web.get("/certs?q=web01").text
     dash = web.get("/").text

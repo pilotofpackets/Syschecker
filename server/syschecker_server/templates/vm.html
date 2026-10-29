@@ -55,7 +55,7 @@
       {% if vm.cputype == 'host' %}<div class="muted" style="font-size:12px;margin-top:4px;font-family:inherit">„host“: schnellste Variante, aber <strong>keine Live-Migration</strong> auf Nodes mit anderer CPU.</div>{% endif %}
       {% if vm.cputype in ('kvm64', 'qemu64', 'kvm32', 'qemu32') %}<div class="flash" style="margin-top:6px;font-family:inherit">Langsam für Verschlüsselung (SSH, TLS): {{ vm.cputype }} hat keine AES-Befehle.
         In Proxmox umstellen: VM → Hardware → Prozessoren → Typ <code>x86-64-v2-AES</code> (bleibt migrierbar) oder <code>host</code> (am schnellsten, keine Live-Migration auf Nodes mit anderer CPU), dann VM neu starten.</div>{% endif %}</dd>{% endif %}
-    <dt>System</dt><dd>{{ m.os_badge(vm.ostype, vm.kind) }} <span class="muted mono" style="font-size:12px">{{ vm.ostype }}</span></dd>
+    <dt>System</dt><dd>{{ m.os_badge(vm.ostype, vm.kind, vm.os_name) }} <span class="muted" style="font-size:12px">Proxmox-Typ: <span class="mono">{{ vm.ostype or 'nicht gesetzt' }}</span></span></dd>
     <dt>Bauplan</dt><dd>{% if plan_row %}<a href="/plans/{{ plan_row.id }}">#{{ plan_row.id }} {{ plan_row.hostname }}</a>{% if plan_row.plan.managed == false %} <span class="badge">ohne Agent</span>{% endif %}{% else %}<span class="muted">nicht von syschecker erstellt</span>{% endif %}</dd>
   </dl>
 </div>

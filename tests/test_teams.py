@@ -48,7 +48,7 @@ def test_teams_assignment_and_routing(app, client, web, api):
     assert db.get_host(web01)["location"] == "RZ1 Rack 4"
     page = web.get("/teams").text
     assert "rp-01" in page and "web01" in page and "db01" in page            # db01 unter „ohne Team“
-    assert "Netzwerk über Gruppe Proxys" in web.get(f"/hosts/{rp}").text
+    assert "Netzwerk (über Gruppe Proxys)" in web.get(f"/hosts/{rp}").text
     # Routing „beide“: global + Team
     mails, slacks, fail = setup_notify(app)
     n = app.state.notifier

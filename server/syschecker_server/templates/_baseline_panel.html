@@ -15,7 +15,7 @@
       <td style="white-space:nowrap">{% if c.id == 'vulns' and c.status == 'fail' %}<a class="btn small secondary" href="/hosts/{{ host.id }}?tab=vulns">Lücken ansehen</a>{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') and diag.get(c.id) %}{{ mm.diag_button(host.id, diag[c.id]) }}{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') and CHECK_FIX.get(c.id) and c.id != 'ntp' and not (c.id == 'vulns' and not host.update_count) %}{{ mm.fix_button(host.id, CHECK_FIX[c.id]) }}{% endif %}
-        {% if can('operator') and c.id == 'ntp' and c.status in ('fail', 'partial') %}<a class="btn small secondary" href="#zeit-dns">NTP-Server setzen</a>{% endif %}
+        {% if can('operator') and c.id == 'ntp' and c.status in ('fail', 'partial') %}<button type="button" class="small secondary" data-open="dlg-time">NTP-Server setzen</button>{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') or c.excepted %}
         {% if c.excepted %}<form class="inline" method="post" action="/hosts/{{ host.id }}/baseline/exception"><input type="hidden" name="check_id" value="{{ c.id }}"><input type="hidden" name="remove" value="1"><button class="small secondary" type="submit">Ausnahme aufheben</button></form>
         {% elif can('operator') %}<details><summary class="muted" style="font-size:12px">Ausnahme</summary><form method="post" action="/hosts/{{ host.id }}/baseline/exception" class="form-row"><input type="hidden" name="check_id" value="{{ c.id }}"><input name="reason" placeholder="Begründung" required style="width:180px"><button class="small" type="submit">eintragen</button></form></details>{% endif %}

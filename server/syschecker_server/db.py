@@ -480,6 +480,16 @@ CREATE TABLE IF NOT EXISTS host_baseline (
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (host_id, check_id)
 );
+-- bestätigte Abweichungen (Reiter „Abweichungen“): zählen nicht mehr, bis sich die Meldung ändert
+CREATE TABLE IF NOT EXISTS drift_acks (
+    host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    akey       TEXT NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (host_id, akey)
+);
+
 CREATE TABLE IF NOT EXISTS baseline_exceptions (
     host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
     check_id   TEXT NOT NULL,

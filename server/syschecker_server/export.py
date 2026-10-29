@@ -261,7 +261,7 @@ def _drift_hosts(db: Database, offline_after: int) -> int:
     from . import drift
     now_ts = int(_time.time())
     return sum(1 for h in db.list_hosts()
-               if any(i["kind"] in drift.DRIFT_KINDS for i in drift.host_issues(db, h, offline_after, now_ts)))
+               if drift.drift_count(drift.host_issues(db, h, offline_after, now_ts)))
 
 
 SUMMARY_LABELS = {

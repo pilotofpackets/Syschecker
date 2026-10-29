@@ -168,7 +168,7 @@ def test_web_pages(web, app, git_repo):
     assert "msg=" in r.headers["location"]
     agent_round(client, git_repo["cfg"])
     page = web.get(f"/hosts/{hid}?tab=git").text
-    assert "aktuell" in page and "deploy.sh" in page and "Jetzt abgleichen" in page and "Git (1)" in page
+    assert "aktuell" in page and "deploy.sh" in page and "Jetzt abgleichen" in page and 'Git <span class="tab-n">1</span>' in page
     pid = app.state.db.one("SELECT id FROM git_projects")["id"]
     r = web.post(f"/git/{pid}", data={"name": "Shop", "run_as": "", "branch": "main", "script": "deploy.sh",
                                       "script_timeout": "120", "interval_min": "60", "action": "pull"},
@@ -361,3 +361,38 @@ def test_commit_list_and_pull_up_to_commit(web, api, app, git_repo):
     types = [j["type"] for j in db.query("SELECT type FROM jobs WHERE host_id = ? AND status = 'pending' ORDER BY id",
                                          (hid,))]
     assert types == ["agent_update", "git_pull"]
+
+
+def test_new_commits_shown_everywhere_and_bulk(web, api, app, git_repo):
+    # neue Commits: Hinweis in der Server-Liste, im Host-Kopf, Kachel im Dashboard; Massenaktion auf /git
+    db = app.state.db
+    inv = agent.get_git_repos(git_repo["cfg"])
+    hid, client = host(app, inv)
+    db.execute("UPDATE hosts SET agent_version = ? WHERE id = ?", (agent.AGENT_VERSION, hid))
+    path = os.path.realpath(git_repo["app"])
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": path, "interval_min": 0, "action": "off",
+                                                              "script": "deploy.sh"}).json()["id"]
+    agent_round(client, git_repo["cfg"])
+    commit(git_repo["work"], "neu.txt", "x", msg="neu")
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
+    api.post(f"/api/v1/git-projects/{pid}/check")
+    agent_round(client, git_repo["cfg"])
+    assert gitprojects.behind_count(db, hid) == 1
+    dash = web.get("/").text
+    assert "⇣ 1 Git" in dash and "Git-Projekte mit neuen Commits" in dash
+    assert "neue Commits in 1 Git-Projekt(en)" in web.get(f"/hosts/{hid}").text
+    page = web.get("/git?filter=behind").text
+    assert f'name="pid" value="{pid}"' in page and 'action="/git/bulk"' in page
+    # Massenaktion: nur Startskript (holt nichts), dann Aktualisieren
+    r = web.post("/git/bulk", data={"pid": [pid], "action": "run-script"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
+    assert gitprojects.behind_count(db, hid) == 1 and os.path.isfile(os.path.join(path, "started.txt"))
+    r = api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "pull"})
+    assert r.json() == {"started": 1, "skipped": []}
+    r = api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "pull"})      # läuft schon
+    assert r.json()["started"] == 0 and "läuft schon" in r.json()["skipped"][0]
+    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
+    assert gitprojects.behind_count(db, hid) == 0 and os.path.isfile(os.path.join(path, "neu.txt"))
+    assert api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "rm"}).status_code == 400
+    assert "err=" in web.post("/git/bulk", data={"action": "pull"}, follow_redirects=False).headers["location"]

@@ -831,6 +831,8 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         if not token:
             raise ProxmoxError("Bauplan hat kein gültiges Einmal-Token (bereits verbunden?)")
         params["smbios1"] = smbios1(vmcfg.get("smbios1", ""), token)
+        if not vmcfg.get("ostype"):          # Cloud-Image-Templates haben oft keinen „OS-Typ“ – sonst „unbekannt“
+            params["ostype"] = "win11" if plan.get("os") == "windows" else "l26"
         client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/config", params)
         disk = next((d for d in ("scsi0", "virtio0", "sata0", "ide0") if d in vmcfg), None)
         if disk and px.get("disk"):

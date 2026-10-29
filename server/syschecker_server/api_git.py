@@ -125,6 +125,23 @@ def project_delete(pid: int, user: str = Depends(api_role("admin")), db: Databas
     return {"ok": True}
 
 
+@router.post("/git-projects/bulk")
+def projects_bulk(body: dict[str, Any] = Body(...), user: str = Depends(api_role("operator")),
+                  db: Database = Depends(get_db)):
+    """Massenaktion: {"ids": [1, 2], "action": "pull" | "run-script" | "check"}. pull = git pull und Startskript wie
+    eingestellt; run-script = nur Startskript auf dem aktuellen Stand (holt nichts). Projekte mit laufendem
+    Git-Job, ohne Startskript (bei run-script) oder ohne Berechtigung werden übersprungen."""
+    from .permissions import may_operate
+    ids = body.get("ids") if isinstance(body.get("ids"), list) else []
+    try:
+        started, skipped = gitprojects.bulk_start(db, [int(i) for i in ids], str(body.get("action") or ""), user,
+                                                  lambda hid: may_operate(db, user, hid))
+    except (TypeError, ValueError) as e:
+        _bad(e)
+    db.audit(user, "git.bulk", f"{body.get('action')}: {started} gestartet, {len(skipped)} übersprungen")
+    return {"started": started, "skipped": skipped}
+
+
 def _action(db: Database, pid: int, user: str, jtype: str, extra: dict | None = None) -> dict:
     p = _project(db, pid)
     require_host(db, user, p["host_id"])
