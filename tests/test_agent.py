@@ -523,3 +523,57 @@ def test_to_yaml_roundtrip():
                                                              "routes": [{"to": "default", "via": "10.0.0.1"}],
                                                              "link-local": []}}}}
     assert yaml.safe_load(agent.to_yaml(data)) == data
+
+
+CLOUD_INIT_NETPLAN = """network:
+  version: 2
+  ethernets:
+    eth0:
+      match:
+        macaddress: "bc:24:11:aa:bb:cc"
+      set-name: "eth0"
+      dhcp4: true
+    eth1:
+      match:
+        macaddress: "bc:24:11:aa:bb:dd"
+      set-name: "eth1"
+      addresses:
+      - "10.30.0.5/24"
+"""
+
+
+def test_netplan_keeps_nic_name_after_reboot(tmp_path):
+    # Ubuntu-Cloud-Image auf Proxmox: cloud-init benennt ens18 -> eth0 per match/set-name in 50-cloud-init.yaml.
+    # Wird diese Datei abgeschaltet, muss die neue Konfiguration die Karte selbst per MAC binden, sonst heißt sie
+    # nach dem Neustart wieder ens18 und bekommt keine IP. Weitere Karten aus der Datei bleiben erhalten.
+    import shutil
+    import subprocess
+    sysfs = tmp_path / "sys"
+    (sysfs / "eth0" / "device").mkdir(parents=True)
+    (sysfs / "eth0" / "address").write_text("BC:24:11:AA:BB:CC\n")
+    (sysfs / "br0").mkdir()
+    (sysfs / "br0" / "address").write_text("bc:24:11:00:00:01\n")
+    assert agent.nic_mac("eth0", str(sysfs)) == "bc:24:11:aa:bb:cc"
+    assert agent.nic_mac("br0", str(sysfs)) == ""          # Bridge: keine Bindung per MAC
+    old = tmp_path / "50-cloud-init.yaml"
+    old.write_text(CLOUD_INIT_NETPLAN)
+    keep = agent.netplan_keep("eth0", [str(old)])
+    assert list(keep["ethernets"]) == ["eth1"]
+    net = {"ipv4": {"mode": "static", "address": "10.20.1.130/24", "gateway": "10.20.1.1"}, "ipv6": {"mode": "off"},
+           "dns": ["10.20.1.53"], "search": []}
+    text = agent.render_netplan(net, "eth0", "networkd", "bc:24:11:aa:bb:cc", keep)
+    import yaml
+    eth = yaml.safe_load(text)["network"]["ethernets"]
+    assert eth["eth0"]["match"] == {"macaddress": "bc:24:11:aa:bb:cc"} and eth["eth0"]["set-name"] == "eth0"
+    assert eth["eth1"]["addresses"] == ["10.30.0.5/24"]
+    if not shutil.which("netplan"):
+        return
+    root = tmp_path / "root"
+    (root / "etc/netplan").mkdir(parents=True)
+    (root / "etc/netplan/60-syschecker.yaml").write_text(text)
+    (root / "etc/netplan/60-syschecker.yaml").chmod(0o600)
+    r = subprocess.run(["netplan", "generate", "--root-dir", str(root)], capture_output=True, text=True)
+    assert r.returncode == 0, text + r.stderr
+    units = "".join(u.read_text() for u in (root / "run/systemd/network").glob("*"))
+    assert "MACAddress=bc:24:11:aa:bb:cc" in units and "Name=eth0" in units      # .link: Umbenennung bleibt
+    assert "Address=10.20.1.130/24" in units and "Address=10.30.0.5/24" in units

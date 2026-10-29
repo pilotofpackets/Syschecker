@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.6"
+AGENT_VERSION = "0.11.7"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -3067,9 +3067,11 @@ def render_networkd(net: dict, iface: str) -> dict:
 
 
 def _yaml_scalar(v) -> str:
+    if v is None:
+        return "null"
     if isinstance(v, bool):
         return "true" if v else "false"
-    if isinstance(v, int):
+    if isinstance(v, (int, float)):
         return str(v)
     s = str(v)
     return '"%s"' % s.replace("\\", "\\\\").replace('"', '\\"')
@@ -3101,22 +3103,33 @@ def to_yaml(data, indent: int = 0) -> str:
                         out.append("%s%s:" % (prefix, k))
                         out.append(to_yaml(v, indent + 2))
                     else:
-                        out.append("%s%s: %s" % (prefix, k, _yaml_scalar(v) if not isinstance(v, list) else "[]"))
+                        out.append("%s%s: %s" % (prefix, k, "[]" if isinstance(v, list) else
+                                                 "{}" if isinstance(v, dict) else _yaml_scalar(v)))
             else:
                 out.append("%s- %s" % (pad, _yaml_scalar(item)))
     return "\n".join(out)
 
 
-def render_netplan(net: dict, iface: str, renderer: str = "networkd") -> str:
+def render_netplan(net: dict, iface: str, renderer: str = "networkd", mac: str = "", keep: dict = None) -> str:
+    """``mac``: Karte über die MAC binden und den Namen festschreiben (match + set-name). Ubuntu-Cloud-Images
+    benennen die Karte über 50-cloud-init.yaml um (ens18 -> eth0) – ohne diese Angabe hieße sie nach dem
+    Abschalten der cloud-init-Datei beim nächsten Boot wieder ens18 und bekäme keine IP.
+    ``keep``: Einträge anderer Karten aus den bisherigen Dateien ({Abschnitt: {ID: Konfiguration}}), die
+    unverändert weiter gelten."""
     eth = {}
+    if mac:
+        eth["match"] = {"macaddress": mac}
+        eth["set-name"] = iface
     if net.get("mtu"):
         eth["mtu"] = net["mtu"]
     cfg = {"network": {"version": 2, "renderer": renderer, "ethernets": {iface: eth}}}
+    for section, entries in (keep or {}).items():
+        cfg["network"].setdefault(section, {}).update(entries)
     target = eth
     if net.get("vlan"):
         eth.update({"dhcp4": False, "dhcp6": False, "link-local": []})
         vlan = {"id": net["vlan"], "link": iface}
-        cfg["network"]["vlans"] = {"%s.%d" % (iface, net["vlan"]): vlan}
+        cfg["network"].setdefault("vlans", {})["%s.%d" % (iface, net["vlan"])] = vlan
         target = vlan
     v4, v6 = net["ipv4"], net["ipv6"]
     target["dhcp4"] = v4["mode"] == "dhcp"
@@ -3232,7 +3245,8 @@ def render_ifupdown(net: dict, iface: str) -> str:
 
 def _net_files(backend: str) -> list:
     if backend == "netplan":
-        return [os.path.join("/etc/netplan", f) for f in sorted(os.listdir("/etc/netplan")) if f.endswith(".yaml")]
+        d = "/etc/netplan"
+        return [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith(".yaml")] if os.path.isdir(d) else []
     if backend == "ifupdown":
         return ["/etc/network/interfaces"]
     if backend == "networkmanager":
@@ -3302,7 +3316,8 @@ def render_extra_nic(backend: str, net: dict, iface: str) -> dict:
     if backend == "netplan":
         nm = shutil.which("nmcli") and run(["systemctl", "is-active", "NetworkManager"], timeout=15)[0] == 0
         return {"/etc/netplan/61-syschecker-%s.yaml" % iface: render_netplan(net, iface,
-                                                                           "NetworkManager" if nm else "networkd")}
+                                                                           "NetworkManager" if nm else "networkd",
+                                                                           nic_mac(iface))}
     if backend == "networkmanager":
         return {os.path.join("/etc/NetworkManager/system-connections", n): c
                 for n, c in render_nm_keyfiles(net, iface).items()}
@@ -3444,11 +3459,59 @@ def validate_net(net: dict) -> dict:
     return out
 
 
+NETPLAN_MAIN = "/etc/netplan/60-syschecker.yaml"
+NETPLAN_SECTIONS = ("ethernets", "vlans", "bonds", "bridges", "wifis", "tunnels", "vrfs", "modems",
+                    "nm-devices", "dummy-devices", "virtual-ethernets")
+
+
+def nic_mac(iface: str, sysfs: str = "/sys/class/net") -> str:
+    """MAC einer echten (bzw. virtuellen VM-)Netzwerkkarte; leer für Bridges, Bonds, VLANs usw."""
+    if not os.path.exists(os.path.join(sysfs, iface, "device")):
+        return ""
+    mac = read_file(os.path.join(sysfs, iface, "address")).strip().lower()
+    return mac if MAC_RE.match(mac) and mac != "00:00:00:00:00:00" else ""
+
+
+def netplan_keep(iface: str, paths: list) -> dict:
+    """Aus den bisherigen netplan-Dateien alles übernehmen, was nicht die Hauptkarte ist (weitere Karten, die
+    cloud-init oder jemand anderes eingerichtet hat) – die Dateien werden danach abgeschaltet.
+    Ohne python3-yaml (auf Ubuntu immer da, netplan braucht es): {}."""
+    try:
+        import yaml
+    except ImportError:
+        return {}
+    keep, main_ids = {}, {iface}
+    docs = []
+    for path in paths:
+        try:
+            with open(path) as fh:
+                docs.append((yaml.safe_load(fh) or {}).get("network") or {})
+        except (OSError, ValueError, AttributeError, yaml.YAMLError):
+            continue
+    for netw in docs:
+        for nid, conf in (netw.get("ethernets") or {}).items():
+            if (conf or {}).get("set-name") == iface or nid == iface:
+                main_ids.add(nid)
+    for netw in docs:
+        for section in NETPLAN_SECTIONS:
+            for nid, conf in (netw.get(section) or {}).items():
+                conf = conf or {}
+                if nid in main_ids or conf.get("set-name") in main_ids:
+                    continue
+                if section == "vlans" and conf.get("link") in main_ids:
+                    continue                      # VLANs der Hauptkarte legt der Bauplan fest
+                keep.setdefault(section, {})[nid] = conf
+    return keep
+
+
 def render_net_config(backend: str, net: dict, iface: str) -> dict:
     """Pfad -> Inhalt der neuen Konfiguration (ohne etwas zu schreiben)."""
     if backend == "netplan":
         nm = shutil.which("nmcli") and run(["systemctl", "is-active", "NetworkManager"], timeout=15)[0] == 0
-        return {"/etc/netplan/60-syschecker.yaml": render_netplan(net, iface, "NetworkManager" if nm else "networkd")}
+        keep = netplan_keep(iface, [p for p in _net_files("netplan") if p != NETPLAN_MAIN
+                                    and not os.path.basename(p).startswith("61-syschecker-")])
+        return {NETPLAN_MAIN: render_netplan(net, iface, "NetworkManager" if nm else "networkd", nic_mac(iface),
+                                             keep)}
     if backend == "networkmanager":
         return {os.path.join("/etc/NetworkManager/system-connections", name): content
                 for name, content in render_nm_keyfiles(net, iface).items()}
@@ -3468,6 +3531,8 @@ def write_net_config(backend: str, files: dict, pending: dict) -> None:
         for path in _net_files(backend):
             if path in files:
                 continue                     # eigene Datei aus einem früheren Lauf wird einfach überschrieben
+            if backend == "netplan" and os.path.basename(path).startswith("61-syschecker-"):
+                continue                     # Zusatzkarten von syschecker bleiben (eigene Datei je Karte)
             os.rename(path, path + ".syschecker-disabled")
             pending["disabled"].append(path)
             save_state(NET_PENDING, pending)
@@ -3481,7 +3546,8 @@ def write_net_config(backend: str, files: dict, pending: dict) -> None:
         os.replace(tmp, path)
         if path not in (pending.get("files") or {}):
             pending["written"].append(path)
-    if backend == "netplan" and os.path.isdir("/etc/cloud/cloud.cfg.d"):
+    if os.path.isdir("/etc/cloud/cloud.cfg.d"):
+        # cloud-init soll das Netz nicht neu schreiben (z. B. wenn sich die Instanz-ID der VM ändert)
         cloud_cfg = "/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg"
         if not os.path.exists(cloud_cfg):
             with open(cloud_cfg, "w") as fh:

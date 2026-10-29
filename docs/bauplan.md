@@ -51,6 +51,8 @@ PXE funktioniert nicht über getaggte VLANs. Die Maschine installiert deshalb im
 2. Er wendet sie an und versucht, den Server zu erreichen.
 3. Klappt das nicht innerhalb von **90 Sekunden**, wird die alte Konfiguration wiederhergestellt. Das funktioniert auch, wenn der Agent dabei neu startet.
 
+Bei netplan (Ubuntu) ersetzt die Datei `/etc/netplan/60-syschecker.yaml` die bisherigen Dateien (z. B. `50-cloud-init.yaml`, umbenannt in `*.syschecker-disabled`). Die Karte wird darin per **MAC-Adresse** gebunden und ihr Name festgeschrieben. Cloud-Images benennen sie sonst nur über die cloud-init-Datei um (`ens18` → `eth0`), und nach dem nächsten Neustart hätte sie keine IP. Weitere Karten aus den bisherigen Dateien werden übernommen. `/etc/cloud/cloud.cfg.d/99-syschecker-network.cfg` verhindert, dass cloud-init das Netz neu schreibt. Ältere Agents (vor 0.11.7) aktualisiert syschecker vor einer Netzwerkänderung zuerst.
+
 Wichtig: Der Server muss über die neue Adresse/das VLAN erreichbar sein (Routing, Firewall). Sonst bleibt der Host auf der alten Konfiguration, und der Job zeigt den Fehler.
 
 ## Soll-Zustand bestehender Hosts

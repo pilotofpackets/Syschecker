@@ -408,6 +408,7 @@ def apply_desired(db: Database, host: dict, what: str, user: str) -> dict:
     elif what == "network":
         if not row or not row["plan"].get("network"):
             raise ActionError("Kein Netzwerk im Bauplan", 409)
+        hostplan.ensure_network_agent(db, host, user)
         job_ids.append(db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(row["plan"])},
                                      created_by=user))
         msg = "Netzwerk wird angewendet – bei Verbindungsverlust automatische Rückabwicklung nach 90 s"

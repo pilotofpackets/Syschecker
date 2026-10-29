@@ -552,6 +552,19 @@ def with_profile_defaults(plan: dict, profile: dict | None) -> dict:
     return plan
 
 
+# ab dieser Version bindet der Agent die Karte per MAC (übersteht die Umbenennung durch cloud-init beim Neustart)
+NETWORK_MIN_AGENT = "0.11.7"
+
+
+def ensure_network_agent(db, host: dict, user: str) -> bool:
+    """Vor einer Netzwerkänderung ältere Linux-Agents zuerst signiert aktualisieren – sonst schreibt der alte
+    Agent eine Konfiguration, die auf Cloud-Images den nächsten Neustart nicht übersteht."""
+    if host.get("os_id") in ("windows", "macos") or not host.get("agent_version"):
+        return False
+    from .gitprojects import ensure_agent
+    return ensure_agent(db, host, NETWORK_MIN_AGENT, user)
+
+
 def agent_network(plan: dict | None) -> dict | None:
     """Netzwerk, wie es der Agent im Betriebssystem einstellen soll. Proxmox-VMs: das VLAN-Tag setzt Proxmox an
     der virtuellen Netzwerkkarte – in der VM selbst gibt es kein VLAN."""

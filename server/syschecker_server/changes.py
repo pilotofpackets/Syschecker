@@ -61,6 +61,7 @@ def dns_change(db: Database, host: dict, dns: list[str], search: list[str], user
                       "sonst würde das Netzwerk umgestellt")
     plan["network"] = hostplan.normalize_network(dict(plan["network"], dns=dns, search=search))
     db.save_plan(plan, user, row["id"])
+    hostplan.ensure_network_agent(db, host, user)
     job_id = db.create_job(host["id"], "network_apply", {"network": hostplan.agent_network(plan)}, created_by=user,
                            immediate=True)
     return job_id, "im Soll-Zustand gespeichert; bei Verbindungsverlust automatische Rückabwicklung nach 90 s"

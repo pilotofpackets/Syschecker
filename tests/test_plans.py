@@ -260,7 +260,9 @@ def test_desired_state_for_existing_host(web, client, app):
         assert r.status_code == 303
     jobs = app.state.db.list_jobs(hid, 50)
     by_type = {j["type"]: j for j in jobs}
-    assert set(by_type) == {"install", "user_ensure", "network_apply"}
+    # Testhost meldet Agent 0.1.0: vor der Netzwerkänderung zuerst signiertes Agent-Update (MAC-Bindung ab 0.11.7)
+    assert set(by_type) == {"install", "user_ensure", "agent_update", "network_apply"}
+    assert by_type["agent_update"]["id"] < by_type["network_apply"]["id"]
     p = by_type["install"]["params"]
     p = json.loads(p) if isinstance(p, str) else p
     assert "htop" in p["packages"] and "nginx" not in p["packages"]    # nginx ist schon installiert

@@ -46,7 +46,8 @@ def test_change_task_with_protocol(app, client, web):
         "e0_password": "geheim123", "e0_sudo": "1", "e0_sshpw": "on", "save_desired": "1"}, follow_redirects=False)
     assert r.status_code == 303, r.text
     cid = int(r.headers["location"].rsplit("/", 1)[1])
-    assert jobs_of(db, a_id) == ["time_set", "network_apply", "user_edit", "ssh_password"]
+    # alter Agent: vor der Netzwerkänderung zuerst signiert aktualisieren (MAC-Bindung ab 0.11.7)
+    assert jobs_of(db, a_id) == ["time_set", "agent_update", "network_apply", "user_edit", "ssh_password"]
     assert jobs_of(db, b_id) == ["time_set", "user_edit", "ssh_password"]           # DNS übersprungen
     plan = db.plan_for_host(a_id)["plan"]
     assert plan["ntp_servers"] == ["10.0.0.1"] and plan["network"]["dns"] == ["10.0.0.53"]
