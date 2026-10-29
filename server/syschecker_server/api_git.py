@@ -144,19 +144,22 @@ def project_check(pid: int, user: str = Depends(api_role("operator")), db: Datab
 
 
 @router.post("/git-projects/{pid}/pull")
-def project_pull(pid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+def project_pull(pid: int, body: dict[str, Any] = Body({}), user: str = Depends(api_role("operator")),
+                 db: Database = Depends(get_db)):
     """git pull --ff-only und – bei neuem Stand oder script_always – das Startskript. Bei lokalen Änderungen oder
-    falschem Branch wird nichts verändert."""
-    return _action(db, pid, user, "git_pull")
+    falschem Branch wird nichts verändert. {"target": "<commit>"} aktualisiert nur bis einschließlich dieses Commits
+    (Fast-Forward; er muss auf dem Server-Branch liegen – die neuen Commits stehen in status.incoming)."""
+    target = str((body or {}).get("target") or "").strip()
+    return _action(db, pid, user, "git_pull", {"target": target} if target else None)
 
 
 @router.post("/git-projects/{pid}/run-script")
 def project_run_script(pid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
-    """Startskript jetzt ausführen – auch ohne neuen Stand (vorher git pull --ff-only wie beim Aktualisieren).
+    """Startskript jetzt auf dem aktuellen Stand ausführen – holt nichts (neue Commits bleiben draußen).
     400, wenn kein Startskript eingestellt ist."""
     if not _project(db, pid).get("script"):
         raise HTTPException(status_code=400, detail="Für dieses Projekt ist kein Startskript eingestellt")
-    return _action(db, pid, user, "git_pull", {"script_always": True})
+    return _action(db, pid, user, "git_pull", {"script_only": True})
 
 
 @router.post("/git-projects/{pid}/keygen")

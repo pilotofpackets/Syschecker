@@ -383,3 +383,12 @@ a.stat-row:hover { background: var(--code-bg); text-decoration: none; }
 .file-actions { display: flex; gap: 6px; }
 .file-actions button { flex: 1; }
 @media (max-width: 760px) { .report-hero { grid-template-columns: 1fr; padding: 20px; } .paper { display: none; } .export-filter input { width: 100%; } }
+
+/* Git: neue Commits eines Projekts */
+.commit-list td { vertical-align: top; }
+.commit-files summary { cursor: pointer; font-size: 12px; }
+.commit-files ul { margin: 4px 0 0; padding-left: 0; list-style: none; font-size: 12px; }
+.file-st { display: inline-block; min-width: 1.4em; text-align: center; border-radius: 4px; font-weight: 600; font-size: 11px; }
+.file-st.st-A { color: var(--ok); }
+.file-st.st-M { color: var(--warn); }
+.file-st.st-D { color: var(--crit); }

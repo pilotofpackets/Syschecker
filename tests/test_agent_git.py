@@ -225,3 +225,31 @@ def test_clone_creates_missing_dirs_inside_git_roots(git_repo, tmp_path, monkeyp
     # leeres, schon vorhandenes Ziel ist erlaubt, ein gefülltes nicht
     (www / "leer").mkdir()
     assert agent._git_make_dirs(str(www / "leer"), cfg, me) == []
+
+
+def test_incoming_commits_and_pull_up_to_one(git_repo):
+    # neue Commits ansehen (mit geänderten Dateien) und nur bis zu einem bestimmten Commit aktualisieren
+    work, app, cfg = git_repo["work"], git_repo["app"], git_repo["cfg"]
+    for i in (1, 2, 3):
+        commit(work, "f%d.txt" % i, "x", msg="Änderung %d" % i)
+    sh("git", "rm", "-q", "f1.txt", cwd=work)
+    sh("git", "commit", "-q", "-m", "f1 weg", cwd=work)
+    sh("git", "push", "-q", "origin", "main", cwd=work)
+    st = status_of(agent.git_status_job({"path": app}, cfg)[1])
+    inc = st["incoming"]
+    assert st["behind"] == 4 and [c["subject"] for c in inc] == ["f1 weg", "Änderung 3", "Änderung 2", "Änderung 1"]
+    assert inc[0]["files"] == [{"status": "D", "path": "f1.txt"}] and inc[3]["files"] == [{"status": "A", "path": "f1.txt"}]
+    assert len(inc[0]["sha"]) == 40 and inc[0]["author"] == "t" and inc[0]["time"] > 0
+    # bis „Änderung 2“: zwei Commits, die neueren bleiben draußen
+    rc, out, _ = agent.git_pull_job({"path": app, "target": inc[2]["sha"]}, cfg)
+    st = status_of(out)
+    assert rc == 0 and st["pulled"] and st["head"]["subject"] == "Änderung 2" and st["behind"] == 2
+    assert os.path.exists(os.path.join(app, "f2.txt")) and not os.path.exists(os.path.join(app, "f3.txt"))
+    # älterer Commit (schon drin) oder fremder Commit: nichts ändern
+    rc, out, _ = agent.git_pull_job({"path": app, "target": inc[3]["sha"]}, cfg)
+    assert rc == 1 and "nicht neuer" in out
+    rc, out, _ = agent.git_pull_job({"path": app, "target": "0" * 40}, cfg)
+    assert rc == 1 and "liegt nicht auf" in out
+    with pytest.raises(ValueError):
+        agent.git_pull_job({"path": app, "target": "HEAD~1; rm -rf /"}, cfg)
+    assert status_of(agent.git_status_job({"path": app}, cfg)[1])["head"]["subject"] == "Änderung 2"

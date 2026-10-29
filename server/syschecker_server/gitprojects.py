@@ -38,6 +38,10 @@ def _decorate(p: dict) -> dict:
     m = re.search(r"github\.com[:/]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(\.git)?/?$",
                   st.get("remote") or p.get("clone_url") or "")
     p["deploy_keys_url"] = f"https://github.com/{m.group(1)}/{m.group(2)}/settings/keys/new" if m else ""
+    # Link je Commit (GitHub, GitLab, Gitea: …/commit/<sha>)
+    w = re.match(r"^(?:git@([A-Za-z0-9.-]+):|https://([A-Za-z0-9.-]+)/)([A-Za-z0-9._/-]+?)(?:\.git)?/?$",
+                 st.get("remote") or p.get("clone_url") or "")
+    p["commit_url"] = f"https://{w.group(1) or w.group(2)}/{w.group(3)}/commit/" if w else ""
     p["state"] = ("uncloned" if p.get("clone_url") and not st.get("head") else
                   "unknown" if not p["checked_at"] else "error" if st.get("fetch_error")
                   else "dirty" if st.get("dirty") else "behind" if st.get("behind")
@@ -203,6 +207,9 @@ def validate_roots(value) -> list[str]:
 
 ROOTS_MIN_AGENT = "0.11.1"           # kennt git_roots_set
 SCRIPT_ROOT_MIN_AGENT = "0.11.2"     # kennt script_root (Startskript als root)
+TARGET_MIN_AGENT = "0.11.9"          # kennt target (nur bis zu einem Commit), script_only, meldet neue Commits
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+TARGET_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
 
 def ensure_agent(db: Database, host: dict, minimum: str, user: str, settings=None, why: str = "") -> bool:
@@ -243,6 +250,13 @@ def validate_params(jtype: str, params: dict) -> dict:
         out.update(branch=more.get("branch", ""), script=more.get("script", ""),
                    script_always=bool(more.get("script_always")), script_timeout=more.get("script_timeout", 600),
                    script_root=bool(more.get("script_root")))
+        if params.get("script_only"):
+            out["script_only"] = True
+        target = str(params.get("target") or "").strip().lower()
+        if target:
+            if not TARGET_RE.match(target):
+                raise ValueError("Commit: 7–40 Hex-Zeichen")
+            out["target"] = target
     if jtype == "git_keygen":
         out["ssh_remote"] = bool(params.get("ssh_remote"))
     if jtype == "git_clone":
@@ -259,11 +273,14 @@ def validate_params(jtype: str, params: dict) -> dict:
 
 def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = None) -> int:
     """Job für ein Projekt anlegen (sofort, ohne Wartungsfenster)."""
+    params = validate_params(jtype, job_params(p, jtype, extra))
     if jtype == "git_pull" and p.get("script") and p.get("script_root"):
         host = db.get_host(p["host_id"]) or {}
         ensure_agent(db, host, SCRIPT_ROOT_MIN_AGENT, user)        # ältere Agents kennen „als root“ nicht
-    job_id = db.create_job(p["host_id"], jtype, validate_params(jtype, job_params(p, jtype, extra)),
-                           created_by=user, immediate=True)
+    if jtype == "git_pull" and (params.get("target") or params.get("script_only")):
+        # ältere Agents kennen „target“/„script_only“ nicht und würden alles holen – zuerst aktualisieren
+        ensure_agent(db, db.get_host(p["host_id"]) or {}, TARGET_MIN_AGENT, user)
+    job_id = db.create_job(p["host_id"], jtype, params, created_by=user, immediate=True)
     db.execute("UPDATE git_projects SET last_job_id = ? WHERE id = ?", (job_id, p["id"]))
     if jtype != "git_status":
         db.audit(user, f"job.{jtype}", f"{p['hostname']}: {p['path']}")
@@ -300,7 +317,27 @@ def _clean_status(st: dict) -> dict:
             "head": head(st.get("head")), "remote_head": head(st.get("remote_head")),
             "fetch_error": str(st.get("fetch_error") or "")[:500], "deploy_key": str(st.get("deploy_key") or "")[:600],
             "run_as": str(st.get("run_as") or "")[:40], "pulled": bool(st.get("pulled")),
-            "script_rc": st.get("script_rc") if isinstance(st.get("script_rc"), int) else None}
+            "script_rc": st.get("script_rc") if isinstance(st.get("script_rc"), int) else None,
+            "incoming": _clean_incoming(st.get("incoming")) if "incoming" in st else None}
+
+
+def _clean_incoming(items) -> list[dict]:
+    """Neue Commits auf dem Server (vom Agent ab 0.11.9), neueste zuerst."""
+    out = []
+    for c in items if isinstance(items, list) else []:
+        if not isinstance(c, dict) or not SHA_RE.match(str(c.get("sha") or "")):
+            continue
+        files = [{"status": str(f.get("status") or "")[:1], "path": str(f.get("path") or "")[:300]}
+                 for f in (c.get("files") if isinstance(c.get("files"), list) else []) if isinstance(f, dict)][:30]
+        total = c.get("files_total")
+        out.append({"sha": str(c["sha"]), "subject": str(c.get("subject") or "")[:200],
+                    "author": str(c.get("author") or "")[:100],
+                    "time": int(c.get("time") or 0) if str(c.get("time") or "0").isdigit() else 0,
+                    "files": files, "files_total": total if isinstance(total, int) and 0 <= total < 10 ** 6
+                    else len(files)})
+        if len(out) >= 50:
+            break
+    return out
 
 
 def on_result(db: Database, notifier, host: dict, job: dict, status: str, output: str) -> bool:

@@ -32,7 +32,7 @@
       {% if can('operator') %}
       <form class="inline" method="post" action="/git/{{ p.id }}/check"><button class="small secondary" type="submit">Jetzt abgleichen</button></form>
       <form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ host.hostname }} aktualisieren (git pull{{ ' und ' ~ p.script if p.script }})?"><button class="small" type="submit">Aktualisieren{% if p.script %} + Startskript{% endif %}</button></form>
-      {% if p.script %}<form class="inline" method="post" action="/git/{{ p.id }}/run-script" data-confirm="{{ p.script }} auf {{ host.hostname }} jetzt ausführen{{ ' (als root)' if p.script_root }} – auch ohne neuen Stand?"><button class="small secondary" type="submit">Startskript ausführen</button></form>{% endif %}
+      {% if p.script %}<form class="inline" method="post" action="/git/{{ p.id }}/run-script" data-confirm="{{ p.script }} auf {{ host.hostname }} jetzt auf dem aktuellen Stand ausführen{{ ' (als root)' if p.script_root }}? Neue Commits werden dabei nicht geholt."><button class="small secondary" type="submit">Startskript ausführen</button></form>{% endif %}
       {% endif %}
     </div>
   </div>
@@ -62,6 +62,30 @@
     <dt>Zuletzt</dt><dd>{% if p.checked_at %}abgeglichen {{ p.checked_at|dt }}{% else %}noch nicht abgeglichen{% endif %}{% if p.last_pull_at %} · aktualisiert {{ p.last_pull_at|dt }} {% if p.last_pull_ok %}<span class="badge ok">ok</span>{% else %}<span class="badge crit">fehlgeschlagen</span>{% endif %}{% endif %}
       {% if p.last_job_id %} · <a href="/jobs/{{ p.last_job_id }}">letzter Job</a>{% endif %}</dd>
   </dl>
+
+  {% if p.state == 'behind' %}
+  <details class="fold" open><summary>Neue Commits auf {{ st.upstream or 'dem Server' }} ({{ st.behind }})</summary><div class="fold-body">
+    {% if st.incoming %}
+    <table class="commit-list">
+      <tr><th>Commit</th><th>Änderung</th><th>Autor</th><th>Zeit</th>{% if can('operator') %}<th></th>{% endif %}</tr>
+      {% for c in st.incoming %}
+      <tr>
+        <td class="mono">{% if p.commit_url %}<a href="{{ p.commit_url }}{{ c.sha }}" target="_blank" rel="noopener">{{ c.sha[:8] }}</a>{% else %}{{ c.sha[:8] }}{% endif %}</td>
+        <td>{{ c.subject }}
+          {% if c.files %}<details class="commit-files"><summary class="muted">{{ c.files_total }} Datei(en)</summary>
+            <ul>{% for f in c.files %}<li><span class="file-st st-{{ f.status }}">{{ f.status }}</span> <span class="mono">{{ f.path }}</span></li>{% endfor %}
+            {% if c.files_total > c.files|length %}<li class="muted">… und {{ c.files_total - c.files|length }} weitere</li>{% endif %}</ul></details>{% endif %}</td>
+        <td>{{ c.author }}</td><td style="white-space:nowrap">{{ c.time|dt }}</td>
+        {% if can('operator') %}<td style="white-space:nowrap"><form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} bis {{ c.sha[:8] }} aktualisieren ({{ loop.revindex }} von {{ st.behind }} Commit(s)){{ ' und ' ~ p.script ~ ' ausführen' if p.script }}?"><input type="hidden" name="target" value="{{ c.sha }}"><button class="small {{ '' if loop.first else 'secondary' }}" type="submit">{{ 'alle holen' if loop.first else 'bis hierher' }}</button></form></td>{% endif %}
+      </tr>
+      {% endfor %}
+    </table>
+    <p class="help" style="margin-bottom:0">Commits bauen aufeinander auf: „bis hierher“ holt diesen Commit und alle älteren darunter, die neueren bleiben vorerst draußen. Danach läuft das Startskript wie beim Aktualisieren.{% if st.behind > st.incoming|length %} Angezeigt werden die neuesten {{ st.incoming|length }}.{% endif %}</p>
+    {% else %}
+    <p class="muted" style="margin:0">Die Liste der neuen Commits meldet der Agent ab Version 0.11.9 – Agent aktualisieren, dann „Jetzt abgleichen“.</p>
+    {% endif %}
+  </div></details>
+  {% endif %}
 
   <details class="fold" {{ 'open' if st.fetch_error and ('Username' in st.fetch_error or 'askpass' in st.fetch_error) }}><summary>Zugang zu GitHub (Deploy-Key)</summary><div class="fold-body">
     <p class="help" style="margin-top:0"><strong>Öffentliches Repository:</strong> https-Adresse reicht, kein Schlüssel nötig. <strong>Privates Repository:</strong> nur per SSH mit Deploy-Key – Benutzername, Passwort oder Token nimmt syschecker nicht an.</p>

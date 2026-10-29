@@ -133,17 +133,19 @@ async def git_check(request: Request, pid: int, user: str = Depends(web_role("op
 @router.post("/git/{pid}/pull")
 async def git_pull(request: Request, pid: int, user: str = Depends(web_role("operator")),
                    db: Database = Depends(get_db)):
-    return _run(db, pid, user, "git_pull", back=(await request.form()).get("back") or "")
+    form = await request.form()
+    target = str(form.get("target") or "").strip()            # nur bis zu diesem Commit
+    return _run(db, pid, user, "git_pull", {"target": target} if target else None, back=form.get("back") or "")
 
 
 @router.post("/git/{pid}/run-script")
 async def git_run_script(request: Request, pid: int, user: str = Depends(web_role("operator")),
                          db: Database = Depends(get_db)):
-    """Startskript jetzt ausführen, auch ohne neuen Stand (vorher Pull wie beim Aktualisieren)."""
+    """Startskript jetzt ausführen, auch ohne neuen Stand – holt nichts (neue Commits bleiben draußen)."""
     p = _project(db, pid)
     if not p.get("script"):
         return redirect(_back(p), err="Kein Startskript eingestellt (Einstellungen → Startskript)")
-    return _run(db, pid, user, "git_pull", {"script_always": True}, back=(await request.form()).get("back") or "")
+    return _run(db, pid, user, "git_pull", {"script_only": True}, back=(await request.form()).get("back") or "")
 
 
 @router.post("/git/{pid}/keygen")

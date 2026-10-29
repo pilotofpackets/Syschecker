@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.8"
+AGENT_VERSION = "0.11.9"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -4880,6 +4880,8 @@ def git_state(path: str, user, fetch: bool = True) -> dict:
         if rc == 0 and out.strip():
             sha, subject, ts, author = (out.strip().split("\x1f") + ["", "", "0", ""])[:4]
             st["remote_head"] = {"sha": sha, "subject": subject[:200], "time": int(ts or 0), "author": author[:100]}
+        if st["behind"]:
+            st["incoming"] = git_incoming(path, user)
     rc, out, _ = _git(path, user, "status", "--porcelain", "--untracked-files=no")
     st["dirty"] = len([line for line in out.splitlines() if line.strip()]) if rc == 0 else 0
     rc, out, _ = _git(path, user, "remote", "get-url", "origin")
@@ -4890,6 +4892,29 @@ def git_state(path: str, user, fetch: bool = True) -> dict:
     if rc == 0 and key in out and os.path.exists(key + ".pub"):
         st["deploy_key"] = read_file(key + ".pub").strip()
     return st
+
+
+GIT_INCOMING_MAX = 50
+
+
+def git_incoming(path: str, user, limit: int = GIT_INCOMING_MAX) -> list:
+    """Neue Commits auf dem Server (HEAD..@{u}), neueste zuerst: Stand, Betreff, Autor, Zeit, geänderte Dateien."""
+    rc, out, _ = _git(path, user, "log", "-n", str(limit), "--name-status", "--no-renames",
+                      "--format=%x1e%H%x1f%s%x1f%ct%x1f%an", "HEAD..@{u}")
+    commits = []
+    if rc != 0:
+        return commits
+    for block in out.split("\x1e")[1:]:
+        lines = block.strip("\n").split("\n")
+        sha, subject, ts, author = (lines[0].split("\x1f") + ["", "", "0", ""])[:4]
+        files = []
+        for line in lines[1:]:
+            parts = line.split("\t", 1)
+            if len(parts) == 2 and parts[0][:1] in "AMDTC":
+                files.append({"status": parts[0][:1], "path": parts[1][:300]})
+        commits.append({"sha": sha, "subject": subject[:200], "time": int(ts or 0) if ts.isdigit() else 0,
+                        "author": author[:100], "files": files[:30], "files_total": len(files)})
+    return commits
 
 
 def _git_result(text: str, st: dict, rc: int = 0) -> tuple:
@@ -4945,10 +4970,39 @@ def git_pull_job(params: dict, config: dict) -> tuple:
         return _git_result("%d lokal geänderte Datei(en) in %s – kein Pull, damit nichts verloren geht. Änderungen "
                            "einchecken oder verwerfen (git status)." % (before["dirty"], path), before, 1)
     old = (before.get("head") or {}).get("sha", "")
-    rc, out, err = _git(path, user, "pull", "--ff-only", "--no-rebase", timeout=900)
-    text = "$ git pull --ff-only\n" + (out or "") + (err or "")
+    if params.get("script_only"):
+        # „Startskript ausführen“: nichts holen, nur das Skript auf dem aktuellen Stand
+        if not params.get("script"):
+            raise ValueError("Kein Startskript eingestellt")
+        src, sout, serr = _git_script(path, user, params, old, old)
+        before["script_rc"] = src
+        text = "$ %s\n%s%s" % (params["script"], sout or "", serr or "")
+        if src != 0:
+            return _git_result(text + "\nStartskript fehlgeschlagen (Exitcode %d)." % src, before, src)
+        return _git_result(text, before, 0)
+    target = str(params.get("target") or "")
+    if target:
+        # nur bis zu diesem Commit (Fast-Forward): er muss auf dem Server-Branch liegen und neuer als der Stand sein
+        if not re.match(r"^[0-9a-f]{7,40}$", target):
+            raise ValueError("Ungültiger Commit")
+        rc, _, err = _git(path, user, "fetch", "--quiet", timeout=300)
+        if rc != 0:
+            return _git_result("git fetch fehlgeschlagen: %s" % (err or "").strip()[-500:], before, rc)
+        if _git(path, user, "merge-base", "--is-ancestor", target, "@{u}")[0] != 0:
+            return _git_result("Commit %s liegt nicht auf %s – nichts geändert" % (
+                target[:10], before.get("upstream") or "dem Server-Branch"), before, 1)
+        if _git(path, user, "merge-base", "--is-ancestor", "HEAD", target)[0] != 0:
+            return _git_result("Commit %s ist nicht neuer als der aktuelle Stand – nichts geändert" % target[:10],
+                               before, 1)
+        rc, out, err = _git(path, user, "merge", "--ff-only", target, timeout=900)
+        text = "$ git merge --ff-only %s\n" % target[:12] + (out or "") + (err or "")
+    else:
+        rc, out, err = _git(path, user, "pull", "--ff-only", "--no-rebase", timeout=900)
+        text = "$ git pull --ff-only\n" + (out or "") + (err or "")
     st = git_state(path, user, fetch=False)
     new = (st.get("head") or {}).get("sha", "")
+    if rc != 0 and target:
+        return _git_result(text + "\nAktualisieren bis %s fehlgeschlagen." % target[:10], st, rc)
     if rc != 0:
         return _git_result(text + "\nPull fehlgeschlagen (z. B. auseinandergelaufene Stände – nur Fast-Forward).",
                            st, rc)

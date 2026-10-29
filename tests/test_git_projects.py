@@ -309,14 +309,55 @@ def test_run_script_without_new_commit(web, api, app, git_repo):
     # „Startskript ausführen“: läuft auch ohne neuen Stand (z. B. direkt nach dem Klonen)
     inv = agent.get_git_repos(git_repo["cfg"])
     hid, client = host(app, inv)
+    app.state.db.execute("UPDATE hosts SET agent_version = ? WHERE id = ?", (agent.AGENT_VERSION, hid))
     path = os.path.realpath(git_repo["app"])
     pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": path, "interval_min": 0, "action": "off"}).json()["id"]
     agent_round(client, git_repo["cfg"])
     assert api.post(f"/api/v1/git-projects/{pid}/run-script").status_code == 400      # noch kein Skript eingestellt
+    commit(git_repo["work"], "neu.txt", "x", msg="noch nicht holen")                    # neuer Stand bleibt draußen
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
     assert api.put(f"/api/v1/git-projects/{pid}", json={"script": "deploy.sh"}).status_code == 200
     assert f'action="/git/{pid}/run-script"' in web.get(f"/hosts/{hid}?tab=git").text
     assert api.post(f"/api/v1/git-projects/{pid}/run-script").status_code == 200
     assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
     assert os.path.isfile(os.path.join(path, "started.txt"))                           # Skript lief ohne neuen Stand
+    assert not os.path.exists(os.path.join(path, "neu.txt"))                             # … und hat nichts geholt
     r = web.post(f"/git/{pid}/run-script", data={}, follow_redirects=False)
     assert "msg=" in r.headers["location"]
+
+
+def test_commit_list_and_pull_up_to_commit(web, api, app, git_repo):
+    # neue Commits auf der Karte (mit Link und Dateien), „bis hierher“ holt nur bis zu diesem Commit
+    db = app.state.db
+    inv = agent.get_git_repos(git_repo["cfg"])
+    hid, client = host(app, inv)
+    db.execute("UPDATE hosts SET agent_version = ? WHERE id = ?", (agent.AGENT_VERSION, hid))
+    path = os.path.realpath(git_repo["app"])
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": path, "interval_min": 0, "action": "off"}).json()["id"]
+    agent_round(client, git_repo["cfg"])
+    db.execute("UPDATE git_projects SET clone_url = 'git@github.com:firma/app.git' WHERE id = ?", (pid,))
+    for i in (1, 2, 3):
+        commit(git_repo["work"], f"f{i}.txt", "x", msg=f"Änderung {i}")
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
+    api.post(f"/api/v1/git-projects/{pid}/check")
+    agent_round(client, git_repo["cfg"])
+    st = api.get(f"/api/v1/git-projects/{pid}").json()["status"]
+    assert [c["subject"] for c in st["incoming"]] == ["Änderung 3", "Änderung 2", "Änderung 1"]
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    sha2 = st["incoming"][1]["sha"]
+    assert "Änderung 2" in page and "f2.txt" in page and f'name="target" value="{sha2}"' in page
+    assert "bis hierher" in page and "alle holen" in page
+    # Weboberfläche: bis Änderung 2
+    r = web.post(f"/git/{pid}/pull", data={"target": sha2}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
+    st = api.get(f"/api/v1/git-projects/{pid}").json()["status"]
+    assert st["head"]["subject"] == "Änderung 2" and st["behind"] == 1
+    # API mit ungültigem Commit
+    assert api.post(f"/api/v1/git-projects/{pid}/pull", json={"target": "main; id"}).status_code == 400
+    # alter Agent: zuerst Update, sonst würde er „target“ ignorieren und alles holen
+    db.execute("UPDATE hosts SET agent_version = '0.11.8' WHERE id = ?", (hid,))
+    assert api.post(f"/api/v1/git-projects/{pid}/pull", json={"target": st["remote_head"]["sha"]}).status_code == 200
+    types = [j["type"] for j in db.query("SELECT type FROM jobs WHERE host_id = ? AND status = 'pending' ORDER BY id",
+                                         (hid,))]
+    assert types == ["agent_update", "git_pull"]
