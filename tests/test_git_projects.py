@@ -122,6 +122,7 @@ def test_scheduler_checks_by_interval(api, client, app):
     tick(time.time())
     assert db.one("SELECT COUNT(*) AS n FROM jobs WHERE type = 'git_status' AND status = 'pending'")["n"] == 0
     db.execute("UPDATE git_projects SET checked_at = ? WHERE id = ?", (int(time.time()) - 16 * 60, pid))
+    db.execute("UPDATE jobs SET created_at = ? WHERE type = 'git_status'", (int(time.time()) - 16 * 60,))
     tick = gitprojects.scheduled_task(db)
     tick(time.time())
     tick2 = gitprojects.scheduled_task(db)
@@ -274,3 +275,48 @@ def test_script_as_root_option(web, app, git_repo):
     web.post(f"/git/{p['id']}", data={"name": "x", "script": "tools/test-install.sh", "interval_min": "0",
                                       "action": "off", "script_timeout": "1200"})
     assert db.one("SELECT script_root FROM git_projects")["script_root"] == 0
+
+
+def test_failed_check_and_uncloned_project_not_retried_every_minute(web, api, app):
+    # gebunden, aber das Verzeichnis ist kein Repository: der Abgleich scheitert, checked_at bleibt leer –
+    # trotzdem erst nach dem Intervall wieder versuchen (sonst jede Minute ein Fehler + Meldung)
+    db = app.state.db
+    hid, client = host(app)
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/var/www/api", "interval_min": 15}).json()["id"]
+    db.execute("UPDATE jobs SET status = 'failed', output = 'Fehler: /var/www/api ist kein Git-Repository' "
+               "WHERE type = 'git_status'")
+    gitprojects.scheduled_task(db)(time.time())
+    assert db.one("SELECT COUNT(*) AS n FROM jobs WHERE type = 'git_status'")["n"] == 1
+    # Karte bietet Adresse + „Jetzt klonen“ an; Adresse nachtragen startet den Klon
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "noch nicht als Repository" in page and f'action="/git/{pid}/clone"' in page
+    assert "err=" in web.post(f"/git/{pid}/clone", data={"url": "https://u:pw@github.com/a/b.git"},
+                              follow_redirects=False).headers["location"]
+    r = web.post(f"/git/{pid}/clone", data={"url": "https://github.com/firma/api.git"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    p = gitprojects.get(db, pid)
+    assert p["clone_url"] == "https://github.com/firma/api.git" and p["state"] == "uncloned"
+    job = db.one("SELECT type, params_json FROM jobs ORDER BY id DESC LIMIT 1")
+    assert job["type"] == "git_clone" and "github.com/firma/api.git" in job["params_json"]
+    # bis zum Klon kein automatischer Abgleich
+    db.execute("UPDATE jobs SET status = 'failed', created_at = ?", (int(time.time()) - 3600,))
+    gitprojects.scheduled_task(db)(time.time())
+    assert db.one("SELECT COUNT(*) AS n FROM jobs WHERE type = 'git_status'")["n"] == 1
+    assert "nicht geklont" in web.get("/git").text
+
+
+def test_run_script_without_new_commit(web, api, app, git_repo):
+    # „Startskript ausführen“: läuft auch ohne neuen Stand (z. B. direkt nach dem Klonen)
+    inv = agent.get_git_repos(git_repo["cfg"])
+    hid, client = host(app, inv)
+    path = os.path.realpath(git_repo["app"])
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": path, "interval_min": 0, "action": "off"}).json()["id"]
+    agent_round(client, git_repo["cfg"])
+    assert api.post(f"/api/v1/git-projects/{pid}/run-script").status_code == 400      # noch kein Skript eingestellt
+    assert api.put(f"/api/v1/git-projects/{pid}", json={"script": "deploy.sh"}).status_code == 200
+    assert f'action="/git/{pid}/run-script"' in web.get(f"/hosts/{hid}?tab=git").text
+    assert api.post(f"/api/v1/git-projects/{pid}/run-script").status_code == 200
+    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
+    assert os.path.isfile(os.path.join(path, "started.txt"))                           # Skript lief ohne neuen Stand
+    r = web.post(f"/git/{pid}/run-script", data={}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]

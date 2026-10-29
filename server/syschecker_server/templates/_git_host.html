@@ -1,5 +1,5 @@
 {# Reiter „Git“ eines Hosts. Erwartet: host, git_projects, git_found, GIT_ACTIONS, GIT_INTERVALS #}
-{% set GIT_STATES = {"current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"), "ahead": ("lokal voraus", "warn"), "dirty": ("lokale Änderungen", "warn"), "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")} %}
+{% set GIT_STATES = {"uncloned": ("noch nicht geklont", "warn"), "current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"), "ahead": ("lokal voraus", "warn"), "dirty": ("lokale Änderungen", "warn"), "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")} %}
 {% if not git_found.enabled %}
 <div class="panel note">
   <strong>Git-Projekte sind auf diesem Host noch nicht freigegeben.</strong>
@@ -32,9 +32,20 @@
       {% if can('operator') %}
       <form class="inline" method="post" action="/git/{{ p.id }}/check"><button class="small secondary" type="submit">Jetzt abgleichen</button></form>
       <form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ host.hostname }} aktualisieren (git pull{{ ' und ' ~ p.script if p.script }})?"><button class="small" type="submit">Aktualisieren{% if p.script %} + Startskript{% endif %}</button></form>
+      {% if p.script %}<form class="inline" method="post" action="/git/{{ p.id }}/run-script" data-confirm="{{ p.script }} auf {{ host.hostname }} jetzt ausführen{{ ' (als root)' if p.script_root }} – auch ohne neuen Stand?"><button class="small secondary" type="submit">Startskript ausführen</button></form>{% endif %}
       {% endif %}
     </div>
   </div>
+  {% if p.missing and can('admin') %}
+  <div class="note" style="margin:0 0 10px">
+    <strong>Auf dem Host gibt es {{ p.path }} noch nicht als Repository.</strong> Adresse eintragen und klonen – fehlende Verzeichnisse unter {{ git_found.roots|join(', ') or 'git_roots' }} legt der Agent selbst an.
+    <form method="post" action="/git/{{ p.id }}/clone" class="form-row" style="margin:8px 0 0">
+      <label>Repository<input name="url" required value="{{ p.clone_url or '' }}" placeholder="git@github.com:firma/app.git" style="min-width:340px"></label>
+      <button type="submit">Jetzt klonen</button>
+    </form>
+    <div class="help">Öffentlich: https-Adresse genügt. Privat: SSH-Adresse und zuerst unter <em>Zugang zu GitHub</em> den Deploy-Key anlegen und bei GitHub eintragen.</div>
+  </div>
+  {% endif %}
   <dl class="facts">
     <dt>Verzeichnis</dt><dd class="mono">{{ p.path }}</dd>
     <dt>Branch</dt><dd>{{ st.branch or '–' }}{% if st.upstream %} <span class="muted">→ {{ st.upstream }}</span>{% endif %}{% if p.branch %} <span class="muted">(erwartet: {{ p.branch }})</span>{% endif %}</dd>
@@ -62,7 +73,6 @@
     <form method="post" action="/git/{{ p.id }}/keygen" class="form-row">
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ssh_remote" value="1" {{ 'checked' if (st.remote or p.clone_url or '').startswith('https://') }}> https-Adresse auf SSH umstellen</label>
       <button class="small secondary" type="submit">{{ 'Schlüssel erneut anzeigen' if st.deploy_key else 'Deploy-Key anlegen' }}</button>
-      {% if p.clone_url and not st.head %}<button class="small" type="submit" formaction="/git/{{ p.id }}/clone">Jetzt klonen</button>{% endif %}
     </form>
     {% endif %}
   </div></details>
@@ -109,7 +119,7 @@
         <div class="help">Öffentlich: https-Adresse (<code>https://github.com/firma/app.git</code>), danach direkt „Jetzt klonen“. Privat: SSH-Adresse (<code>git@github.com:firma/app.git</code>) – zuerst wird der Deploy-Key angelegt, diesen bei GitHub eintragen, dann „Jetzt klonen“.</div></div>
       <label class="lbl" for="g_cpath">Ziel</label>
       <div class="ctl"><input id="g_cpath" name="path" required placeholder="{{ (git_found.roots[0] if git_found.roots else '/srv') }}/app">
-        <div class="help">Neues Verzeichnis unter {{ git_found.roots|join(', ') }}.</div></div>
+        <div class="help">Neues Verzeichnis unter {{ git_found.roots|join(', ') }} – fehlende Verzeichnisse legt der Agent an.</div></div>
       <label class="lbl" for="g_cuser">Benutzer</label>
       <div class="ctl"><input id="g_cuser" name="run_as" placeholder="z. B. deploy (leer = Besitzer des übergeordneten Verzeichnisses)"></div>
       <label class="lbl" for="g_cbranch">Branch</label>

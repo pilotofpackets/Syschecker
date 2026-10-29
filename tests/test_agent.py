@@ -577,3 +577,20 @@ def test_netplan_keeps_nic_name_after_reboot(tmp_path):
     units = "".join(u.read_text() for u in (root / "run/systemd/network").glob("*"))
     assert "MACAddress=bc:24:11:aa:bb:cc" in units and "Name=eth0" in units      # .link: Umbenennung bleibt
     assert "Address=10.20.1.130/24" in units and "Address=10.30.0.5/24" in units
+
+
+def test_heartbeat_while_long_job_runs(monkeypatch):
+    # langer Job (Klonen, Startskript, Updates): der Agent meldet sich trotzdem regelmäßig, sonst gälte er als offline
+    import time as _t
+    pings = []
+    monkeypatch.setattr(agent.Client, "request",
+                        lambda self, method, path, *a, **k: pings.append(path) or {})
+    hb = agent.JobHeartbeat({"server_url": "https://s", "verify_tls": "true", "ca_file": ""}, {}, 30)
+    assert hb.interval == 30
+    hb.interval = 0.05
+    with hb:
+        _t.sleep(0.3)
+    n = len(pings)
+    assert n >= 2 and set(pings) == {"/api/v1/agent/ping"}
+    _t.sleep(0.15)
+    assert len(pings) == n and not hb.thread.is_alive()          # nach dem Job: Schluss

@@ -194,3 +194,34 @@ def test_script_root_runs_only_the_script_as_root(git_repo, monkeypatch):
     seen.clear()
     agent.git_pull_job({"path": git_repo["app"], "script": "deploy.sh", "script_always": True}, git_repo["cfg"])
     assert ("deploy.sh", "deploy") in seen                     # ohne Haken: wie bisher als Besitzer
+
+
+def test_clone_creates_missing_dirs_inside_git_roots(git_repo, tmp_path, monkeypatch):
+    # /var/www fehlt noch: der Agent legt Wurzel und Zwischenverzeichnisse an, aber nichts außerhalb von git_roots
+    import pwd
+    me = pwd.getpwuid(os.getuid())
+    (tmp_path / "var").mkdir()                       # wie /var: gibt es, www darunter fehlt
+    www = tmp_path / "var" / "www"
+    cfg = {"git_roots": str(www)}
+    target = str(www / "intranet" / "api")
+    monkeypatch.setattr(agent, "_git_user", lambda path, params: me)
+    origin = os.path.join(os.path.dirname(git_repo["roots"]), "origin.git")
+    real_run = agent._git_run
+    # Gegenstelle: der lokale Bare-Clone des Fixtures statt GitHub
+    monkeypatch.setattr(agent, "_git_run", lambda cmd, user, **kw: real_run(
+        [origin if c == "git@github.com:firma/api.git" else c for c in cmd], user, **kw))
+    rc, out, _ = agent.git_clone_job({"path": target, "url": "git@github.com:firma/api.git"}, cfg)
+    assert rc == 0 and os.path.isfile(os.path.join(target, "deploy.sh"))
+    assert "Angelegt: %s, %s" % (www, www / "intranet") in out
+    # fehlendes Verzeichnis oberhalb der Freigabe: nichts anlegen
+    with pytest.raises(ValueError, match="außerhalb von git_roots"):
+        agent._git_make_dirs(str(tmp_path / "gibtsnicht" / "www" / "x"), {"git_roots": str(tmp_path / "gibtsnicht" / "www")}, me)
+    assert not (tmp_path / "gibtsnicht").exists()
+    # Klon schlägt fehl: das selbst angelegte Zielverzeichnis verschwindet wieder
+    monkeypatch.setattr(agent, "_git_run", lambda cmd, user, **kw: (128, "", "Permission denied (publickey)"))
+    with pytest.raises(RuntimeError, match="Deploy-Key"):
+        agent.git_clone_job({"path": str(www / "neu"), "url": "git@github.com:firma/neu.git"}, cfg)
+    assert not (www / "neu").exists()
+    # leeres, schon vorhandenes Ziel ist erlaubt, ein gefülltes nicht
+    (www / "leer").mkdir()
+    assert agent._git_make_dirs(str(www / "leer"), cfg, me) == []

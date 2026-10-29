@@ -150,6 +150,15 @@ def project_pull(pid: int, user: str = Depends(api_role("operator")), db: Databa
     return _action(db, pid, user, "git_pull")
 
 
+@router.post("/git-projects/{pid}/run-script")
+def project_run_script(pid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Startskript jetzt ausführen – auch ohne neuen Stand (vorher git pull --ff-only wie beim Aktualisieren).
+    400, wenn kein Startskript eingestellt ist."""
+    if not _project(db, pid).get("script"):
+        raise HTTPException(status_code=400, detail="Für dieses Projekt ist kein Startskript eingestellt")
+    return _action(db, pid, user, "git_pull", {"script_always": True})
+
+
 @router.post("/git-projects/{pid}/keygen")
 def project_keygen(pid: int, body: dict[str, Any] = Body({}), user: str = Depends(api_role("admin")),
                    db: Database = Depends(get_db)):
@@ -160,9 +169,21 @@ def project_keygen(pid: int, body: dict[str, Any] = Body({}), user: str = Depend
 
 
 @router.post("/git-projects/{pid}/clone")
-def project_clone_now(pid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
-    """Klonen (nach dem Eintragen des Deploy-Keys bei GitHub)."""
+def project_clone_now(pid: int, body: dict[str, Any] = Body({}), user: str = Depends(api_role("admin")),
+                      db: Database = Depends(get_db)):
+    """Klonen (nach dem Eintragen des Deploy-Keys bei GitHub). {"url": "…"} trägt die Repository-Adresse nach bzw.
+    ändert sie (z. B. Projekt gebunden, bevor es das Verzeichnis gab). Fehlende Verzeichnisse unter git_roots legt
+    der Agent an."""
     p = _project(db, pid)
+    url = str((body or {}).get("url") or "").strip()
+    if url and url != p.get("clone_url"):
+        try:
+            gitprojects.validate_params("git_clone", {"path": p["path"], "url": url, "branch": p["branch"]})
+        except ValueError as e:
+            _bad(e)
+        db.execute("UPDATE git_projects SET clone_url = ? WHERE id = ?", (url, pid))
+        db.audit(user, "git.clone_url", f"{p['hostname']}: {p['path']} ← {url}")
+        p["clone_url"] = url
     if not p.get("clone_url"):
         raise HTTPException(status_code=400, detail="Für dieses Projekt ist keine Repository-Adresse hinterlegt")
     return _action(db, pid, user, "git_clone", {"url": p["clone_url"], "branch": p["branch"]})

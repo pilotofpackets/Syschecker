@@ -26,6 +26,10 @@ Soll der syschecker-Server die Freigabe **nicht** ändern können, auf dem Host 
 
 **Neu beziehen (klonen):** *Projekt hinzufügen → Neu beziehen*: Repository-Adresse, Zielverzeichnis unter `git_roots` und Benutzer. Öffentlich: `https://github.com/firma/app.git`, danach direkt **Jetzt klonen**. Privat: `git@github.com:firma/app.git` – zuerst legt der Agent den Deploy-Key an, diesen bei GitHub eintragen (siehe unten), dann **Jetzt klonen**.
 
+Fehlende Verzeichnisse legt der Agent beim Klonen selbst an, aber nur innerhalb von `git_roots` (die freigegebene Wurzel eingeschlossen, z. B. `/var/www`). Zwischenverzeichnisse gehören root, das Zielverzeichnis dem Benutzer, als der Git läuft. Ein leeres, schon vorhandenes Zielverzeichnis ist erlaubt. Ist ein Projekt gebunden, das Verzeichnis aber noch kein Repository, zeigt die Karte „noch nicht geklont“ mit Feld für die Adresse und **Jetzt klonen**. Bis zum Klon wird es nicht automatisch abgeglichen, und fehlgeschlagene Abgleiche werden erst nach dem eingestellten Intervall wiederholt.
+
+Lange Jobs (Klonen, Startskript, Updates) sendet der Agent ab Version 0.11.8 währenddessen Lebenszeichen, damit der Host nicht als offline gilt.
+
 ## Zugang zu GitHub: https für öffentliche, SSH für private Repositories
 
 | Repository | Adresse | Zugang |
@@ -51,7 +55,7 @@ Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt
 - ein anderer Branch ausgecheckt ist als eingetragen;
 - die Stände auseinandergelaufen sind (kein Fast-Forward möglich).
 
-Danach läuft das **Startskript**, standardmäßig nur bei neuem Stand, auf Wunsch immer. Regeln:
+Danach läuft das **Startskript**, standardmäßig nur bei neuem Stand, auf Wunsch immer. Unabhängig davon startet der Knopf **Startskript ausführen** auf der Projektkarte (API: `POST /api/v1/git-projects/{id}/run-script`, Rolle Operator) das Skript sofort, auch ohne neuen Stand – z. B. direkt nach dem Klonen oder zum erneuten Ausrollen. Vorher läuft wie beim Aktualisieren ein `git pull --ff-only`. Regeln:
 
 - eine Datei **im Repository**, relativ angegeben (`deploy.sh`, `scripts/restart.sh`), **eingecheckt** und **ausführbar** (`chmod +x deploy.sh && git add deploy.sh && git commit`);
 - läuft im Repository-Verzeichnis als derselbe Benutzer wie Git – oder als root, wenn beim Projekt „als root ausführen“ angehakt ist (siehe unten) –, mit Zeitlimit (Standard 600 s, bis 3600 s);

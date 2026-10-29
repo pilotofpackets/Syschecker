@@ -136,6 +136,16 @@ async def git_pull(request: Request, pid: int, user: str = Depends(web_role("ope
     return _run(db, pid, user, "git_pull", back=(await request.form()).get("back") or "")
 
 
+@router.post("/git/{pid}/run-script")
+async def git_run_script(request: Request, pid: int, user: str = Depends(web_role("operator")),
+                         db: Database = Depends(get_db)):
+    """Startskript jetzt ausführen, auch ohne neuen Stand (vorher Pull wie beim Aktualisieren)."""
+    p = _project(db, pid)
+    if not p.get("script"):
+        return redirect(_back(p), err="Kein Startskript eingestellt (Einstellungen → Startskript)")
+    return _run(db, pid, user, "git_pull", {"script_always": True}, back=(await request.form()).get("back") or "")
+
+
 @router.post("/git/{pid}/keygen")
 async def git_keygen(request: Request, pid: int, user: str = Depends(web_role("admin")),
                      db: Database = Depends(get_db)):
@@ -143,8 +153,19 @@ async def git_keygen(request: Request, pid: int, user: str = Depends(web_role("a
 
 
 @router.post("/git/{pid}/clone")
-def git_clone_now(pid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+async def git_clone_now(request: Request, pid: int, user: str = Depends(web_role("admin")),
+                        db: Database = Depends(get_db)):
     p = _project(db, pid)
+    url = str((await request.form()).get("url") or "").strip()
+    if url and url != p.get("clone_url"):
+        # Adresse nachtragen/ändern (z. B. Projekt wurde gebunden, bevor es das Verzeichnis gab)
+        try:
+            gitprojects.validate_params("git_clone", {"path": p["path"], "url": url, "branch": p["branch"]})
+        except ValueError as e:
+            return redirect(_back(p), err=str(e))
+        db.execute("UPDATE git_projects SET clone_url = ? WHERE id = ?", (url, pid))
+        db.audit(user, "git.clone_url", f"{p['hostname']}: {p['path']} ← {url}")
+        p["clone_url"] = url
     if not p.get("clone_url"):
         return redirect(_back(p), err="Keine Repository-Adresse hinterlegt")
     return _run(db, pid, user, "git_clone", {"url": p["clone_url"], "branch": p["branch"]})

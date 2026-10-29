@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.7"
+AGENT_VERSION = "0.11.8"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -4992,9 +4992,31 @@ def git_keygen_job(params: dict, config: dict) -> tuple:
     return _git_result(text, {"path": path, "run_as": user.pw_name, "deploy_key": pub, "cloned": False})
 
 
+def _git_make_dirs(path: str, config: dict, user) -> list:
+    """Fehlende Verzeichnisse für einen Klon anlegen – nur innerhalb von git_roots (die freigegebene Wurzel selbst
+    eingeschlossen). Zwischenverzeichnisse gehören root (0755), das Zielverzeichnis dem Benutzer, als der Git
+    läuft. -> neu angelegte Verzeichnisse (das Ziel zuletzt)."""
+    root = next((r for r in git_roots(config) if path == r or path.startswith(r.rstrip("/") + "/")), "")
+    missing, probe = [], path
+    while not os.path.isdir(probe):
+        if probe == "/" or not (probe == root or probe.startswith(root.rstrip("/") + "/")):
+            raise ValueError("%s fehlt und liegt außerhalb von git_roots – dort legt der Agent nichts an" % probe)
+        missing.append(probe)
+        probe = os.path.dirname(probe)
+    created = []
+    for d in reversed(missing):
+        os.mkdir(d, 0o755)
+        created.append(d)
+    if not os.path.isdir(path):
+        os.mkdir(path, 0o755)
+        created.append(path)
+    os.chown(path, user.pw_uid, user.pw_gid)          # leeres Ziel: git clone darf hinein
+    return created
+
+
 def git_clone_job(params: dict, config: dict) -> tuple:
     path = _git_path(params, config, must_exist=False)
-    if os.path.exists(path):
+    if os.path.exists(path) and (not os.path.isdir(path) or os.listdir(path)):
         raise ValueError("%s gibt es schon – vorhandenes Repository stattdessen binden" % path)
     url = str(params.get("url") or "")
     if not GIT_URL_RE.match(url) or "@" in url.split("://", 1)[-1].split("/")[0] and url.startswith("https"):
@@ -5003,13 +5025,14 @@ def git_clone_job(params: dict, config: dict) -> tuple:
     if branch and (not GIT_BRANCH_RE.match(branch) or ".." in branch):
         raise ValueError("Ungültiger Branch")
     user = _git_user(path, params)
+    created = _git_make_dirs(path, config, user)
     parent = os.path.dirname(path)
-    if not os.path.isdir(parent):
-        raise ValueError("Übergeordnetes Verzeichnis %s fehlt" % parent)
     key = _git_key_file(user, path)
     env = {"GIT_SSH_COMMAND": _ssh_command(key)} if os.path.exists(key) else {}
     cmd = ["git", "clone", "--quiet"] + (["--branch", branch] if branch else []) + ["--", url, path]
     rc, out, err = _git_run(cmd, user, cwd=parent, timeout=1800, env=env)
+    if rc != 0 and path in created:
+        shutil.rmtree(path, ignore_errors=True)       # selbst angelegtes Zielverzeichnis wieder entfernen
     if rc != 0:
         hint = "\nZugriff verweigert? Zuerst den Deploy-Key anlegen und bei GitHub eintragen." \
             if "denied" in (err or "").lower() or "could not read" in (err or "").lower() else ""
@@ -5018,7 +5041,9 @@ def git_clone_job(params: dict, config: dict) -> tuple:
         _git(path, user, "config", "core.sshCommand", env["GIT_SSH_COMMAND"])
     st = git_state(path, user, fetch=False)
     st["cloned"] = True
-    return _git_result("Geklont nach %s (Benutzer %s)." % (path, user.pw_name), st)
+    made = [d for d in created if d != path]
+    return _git_result("Geklont nach %s (Benutzer %s).%s" % (
+        path, user.pw_name, " Angelegt: %s." % ", ".join(made) if made else ""), st)
 
 
 def get_git_repos(config: dict, limit: int = 60) -> dict:
@@ -5159,6 +5184,33 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
     return ("success" if rc == 0 else "failed"), rc, output, after
 
 
+class JobHeartbeat:
+    """Lebenszeichen, solange ein Job läuft (Klonen, Startskript, Updates …): der Server sähe den Host sonst nach
+    offline_after Sekunden ohne Job-Abfrage als offline an. Eigener Thread mit eigener Verbindung."""
+
+    def __init__(self, cfg: dict, state: dict, interval: int):
+        import threading
+        self.cfg, self.state, self.interval = cfg, dict(state), max(5, int(interval or 15))
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._loop, name="syschecker-heartbeat", daemon=True)
+
+    def _loop(self):
+        while not self.stop.wait(self.interval):
+            try:
+                Client(self.cfg, self.state).request("GET", "/api/v1/agent/ping")
+            except Exception:  # noqa: BLE001 - z. B. während einer Netzwerkänderung: nächster Versuch
+                pass
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        self.thread.join(timeout=5)
+        return False
+
+
 def process_jobs(cfg: dict, state: dict, backend: PackageBackend) -> int:
     client = Client(cfg, state)
     resp = client.request("GET", "/api/v1/agent/jobs")
@@ -5168,7 +5220,8 @@ def process_jobs(cfg: dict, state: dict, backend: PackageBackend) -> int:
     did_work = 0
     for job in jobs:
         log("Job %s: %s" % (job["id"], job["type"]))
-        status, rc, output, after = execute_job(job, backend, cfg, state)
+        with JobHeartbeat(cfg, state, state.get("heartbeat_interval") or cfg.get("job_poll_interval")):
+            status, rc, output, after = execute_job(job, backend, cfg, state)
         client.request("POST", "/api/v1/agent/jobs/%s" % job["id"],
                        {"status": status, "exit_code": rc, "output": output})
         did_work += 1

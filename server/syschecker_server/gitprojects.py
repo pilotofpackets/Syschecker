@@ -38,7 +38,8 @@ def _decorate(p: dict) -> dict:
     m = re.search(r"github\.com[:/]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(\.git)?/?$",
                   st.get("remote") or p.get("clone_url") or "")
     p["deploy_keys_url"] = f"https://github.com/{m.group(1)}/{m.group(2)}/settings/keys/new" if m else ""
-    p["state"] = ("unknown" if not p["checked_at"] else "error" if st.get("fetch_error")
+    p["state"] = ("uncloned" if p.get("clone_url") and not st.get("head") else
+                  "unknown" if not p["checked_at"] else "error" if st.get("fetch_error")
                   else "dirty" if st.get("dirty") else "behind" if st.get("behind")
                   else "ahead" if st.get("ahead") else "current")
     return p
@@ -59,7 +60,11 @@ def list_projects(db: Database, host_id: str | None = None) -> list[dict]:
     for p in db.query(sql, (host_id,) if host_id else ()):
         output = p.pop("last_job_output")
         p["last_error"] = _job_error(output) if p["last_job_status"] == "failed" else ""
-        out.append(_decorate(p))
+        p = _decorate(p)
+        # Verzeichnis ist (noch) kein Repository: Karte bietet Adresse + „Jetzt klonen“ an
+        p["missing"] = not p["status"].get("head") and bool(p.get("clone_url") or "ist kein Git-Repository" in
+                                                             p["last_error"] or "fehlt" in p["last_error"])
+        out.append(p)
     return out
 
 
@@ -357,11 +362,15 @@ def scheduled_task(db: Database):
         if now_ts - last["run"] < 60:
             return
         last["run"] = now_ts
-        for p in db.query("SELECT g.*, h.hostname FROM git_projects g JOIN hosts h ON h.id = g.host_id "
+        for p in db.query("SELECT g.*, h.hostname, j.created_at AS last_job_at FROM git_projects g "
+                          "JOIN hosts h ON h.id = g.host_id LEFT JOIN jobs j ON j.id = g.last_job_id "
                           "WHERE g.interval_min > 0"):
-            if p["checked_at"] and now_ts - p["checked_at"] < p["interval_min"] * 60:
+            since = max(p["checked_at"] or 0, p.pop("last_job_at") or 0)    # auch fehlgeschlagene Versuche zählen
+            if since and now_ts - since < p["interval_min"] * 60:
                 continue
             p = _decorate(p)
+            if p["state"] == "uncloned":
+                continue                          # erst klonen – bis dahin gibt es nichts abzugleichen
             if not busy(db, p):                   # offline: der Job wartet, kein zweiter wird angelegt
                 start(db, p, "git_status", "automatisch")
     return tick
