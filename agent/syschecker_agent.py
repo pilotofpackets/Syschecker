@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.9"
+AGENT_VERSION = "0.11.10"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -4960,15 +4960,6 @@ def git_pull_job(params: dict, config: dict) -> tuple:
     path = _git_path(params, config)
     user = _git_user(path, params)
     before = git_state(path, user, fetch=False)
-    want = str(params.get("branch") or "")
-    if want and (not GIT_BRANCH_RE.match(want) or ".." in want):
-        raise ValueError("Ungültiger Branch")
-    if want and before["branch"] != want:
-        return _git_result("Auf %s ist Branch %s ausgecheckt, erwartet %s – nichts geändert" % (
-            path, before["branch"], want), before, 1)
-    if before["dirty"]:
-        return _git_result("%d lokal geänderte Datei(en) in %s – kein Pull, damit nichts verloren geht. Änderungen "
-                           "einchecken oder verwerfen (git status)." % (before["dirty"], path), before, 1)
     old = (before.get("head") or {}).get("sha", "")
     if params.get("script_only"):
         # „Startskript ausführen“: nichts holen, nur das Skript auf dem aktuellen Stand
@@ -4980,6 +4971,15 @@ def git_pull_job(params: dict, config: dict) -> tuple:
         if src != 0:
             return _git_result(text + "\nStartskript fehlgeschlagen (Exitcode %d)." % src, before, src)
         return _git_result(text, before, 0)
+    want = str(params.get("branch") or "")
+    if want and (not GIT_BRANCH_RE.match(want) or ".." in want):
+        raise ValueError("Ungültiger Branch")
+    if want and before["branch"] != want:
+        return _git_result("Auf %s ist Branch %s ausgecheckt, erwartet %s – nichts geändert" % (
+            path, before["branch"], want), before, 1)
+    if before["dirty"]:
+        return _git_result("%d lokal geänderte Datei(en) in %s – kein Pull, damit nichts verloren geht. Änderungen "
+                           "einchecken oder verwerfen (git status)." % (before["dirty"], path), before, 1)
     target = str(params.get("target") or "")
     if target:
         # nur bis zu diesem Commit (Fast-Forward): er muss auf dem Server-Branch liegen und neuer als der Stand sein
@@ -5208,6 +5208,9 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = git_status_job(params, config or {})
         elif jtype == "git_pull":
             rc, out, err = git_pull_job(params, config or {})
+        elif jtype == "git_script":
+            # nur das Startskript auf dem aktuellen Stand – nie ein Pull
+            rc, out, err = git_pull_job(dict(params, script_only=True, target=""), config or {})
         elif jtype == "git_keygen":
             rc, out, err = git_keygen_job(params, config or {})
         elif jtype == "git_clone":

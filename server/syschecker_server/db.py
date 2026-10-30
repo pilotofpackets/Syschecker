@@ -951,6 +951,7 @@ JOB_TYPES = {
     "cron_set": "Cronjob ändern",
     "git_status": "Git-Projekt abgleichen",
     "git_pull": "Git-Projekt aktualisieren (pull + Startskript)",
+    "git_script": "Git: Startskript ausführen (ohne Pull)",
     "git_keygen": "Git: Deploy-Key anlegen",
     "git_clone": "Git-Projekt klonen",
     "git_roots_set": "Git: freigegebene Verzeichnisse setzen (agent.conf)",
@@ -1677,6 +1678,7 @@ class Database:
                 "SELECT id, type, params_json, immediate, pre_snapshot FROM jobs WHERE host_id = ? AND status = 'pending' "
                 "ORDER BY id", (host_id,))]
             rows = [r for r in rows if deliver is None or deliver(r)]
+            rows = self._gate_min_agent(c, host_id, rows)
             # Nach einem Agent-Update startet der Agent neu – spätere Jobs bekommt erst die neue Version
             # (sonst blieben sie als „läuft“ hängen, weil die alte Version sie nie zurückmeldet)
             cut = next((i for i, r in enumerate(rows) if r["type"] == "agent_update"), None)
@@ -1685,6 +1687,31 @@ class Database:
             for r in rows:
                 c.execute("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", (now(), r["id"]))
         return [{"id": r["id"], "type": r["type"], "params": json.loads(r["params_json"])} for r in rows]
+
+    @staticmethod
+    def _gate_min_agent(c, host_id: str, rows: list[dict]) -> list[dict]:
+        """Jobs mit params.min_agent nur an einen Agent ab dieser Version: ältere ignorieren unbekannte Felder und
+        täten sonst etwas anderes (z. B. alles holen statt nur bis zu einem Commit). Steht ein Agent-Update an,
+        wartet der Job darauf; sonst schlägt er mit Hinweis fehl."""
+        def ver(v):
+            return tuple(int(x) for x in re.findall(r"\d+", str(v or "")))
+        have = (c.execute("SELECT agent_version FROM hosts WHERE id = ?", (host_id,)).fetchone() or [""])[0]
+        updating = any(r["type"] == "agent_update" for r in rows) or c.execute(
+            "SELECT 1 FROM jobs WHERE host_id = ? AND type = 'agent_update' AND status = 'running'",
+            (host_id,)).fetchone()
+        out = []
+        for r in rows:
+            need = (json.loads(r["params_json"] or "{}") or {}).get("min_agent") if r["params_json"] else None
+            if need and ver(have) < ver(need):
+                if not updating:
+                    c.execute("UPDATE jobs SET status = 'failed', exit_code = 3, finished_at = ?, output = ? "
+                              "WHERE id = ?", (now(), f"Agent {have or '?'} ist zu alt für diesen Auftrag – "
+                                               f"mindestens {need} nötig. Agent aktualisieren, dann erneut ausführen. "
+                                               "(Nicht ausgeführt: ein älterer Agent würde etwas anderes tun.)",
+                                               r["id"]))
+                continue
+            out.append(r)
+        return out
 
     def finish_job(self, host_id: str, job_id: int, status: str, exit_code: int | None, output: str) -> bool:
         if status not in ("success", "failed"):

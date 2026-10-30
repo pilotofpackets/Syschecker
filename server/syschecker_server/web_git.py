@@ -142,7 +142,7 @@ def _run(db: Database, pid: int, user: str, jtype: str, extra: dict | None = Non
         gitprojects.start(db, p, jtype, user, extra)
     except ValueError as e:
         return redirect(target, err=str(e))
-    labels = {"git_status": "Abgleich", "git_pull": "Aktualisieren", "git_keygen": "Deploy-Key",
+    labels = {"git_status": "Abgleich", "git_pull": "Aktualisieren", "git_script": "Startskript", "git_keygen": "Deploy-Key",
               "git_clone": "Klonen"}
     return redirect(target, msg=f"{labels[jtype]} für {p['name']} gestartet")
 
@@ -168,7 +168,7 @@ async def git_run_script(request: Request, pid: int, user: str = Depends(web_rol
     p = _project(db, pid)
     if not p.get("script"):
         return redirect(_back(p), err="Kein Startskript eingestellt (Einstellungen → Startskript)")
-    return _run(db, pid, user, "git_pull", {"script_only": True}, back=(await request.form()).get("back") or "")
+    return _run(db, pid, user, "git_script", back=(await request.form()).get("back") or "")
 
 
 @router.post("/git/{pid}/keygen")

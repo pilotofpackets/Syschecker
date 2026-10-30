@@ -319,7 +319,7 @@ def test_run_script_without_new_commit(web, api, app, git_repo):
     assert api.put(f"/api/v1/git-projects/{pid}", json={"script": "deploy.sh"}).status_code == 200
     assert f'action="/git/{pid}/run-script"' in web.get(f"/hosts/{hid}?tab=git").text
     assert api.post(f"/api/v1/git-projects/{pid}/run-script").status_code == 200
-    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
+    assert agent_round(client, git_repo["cfg"]) == [("git_script", "success")]
     assert os.path.isfile(os.path.join(path, "started.txt"))                           # Skript lief ohne neuen Stand
     assert not os.path.exists(os.path.join(path, "neu.txt"))                             # … und hat nichts geholt
     r = web.post(f"/git/{pid}/run-script", data={}, follow_redirects=False)
@@ -386,7 +386,7 @@ def test_new_commits_shown_everywhere_and_bulk(web, api, app, git_repo):
     # Massenaktion: nur Startskript (holt nichts), dann Aktualisieren
     r = web.post("/git/bulk", data={"pid": [pid], "action": "run-script"}, follow_redirects=False)
     assert "msg=" in r.headers["location"]
-    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
+    assert agent_round(client, git_repo["cfg"]) == [("git_script", "success")]
     assert gitprojects.behind_count(db, hid) == 1 and os.path.isfile(os.path.join(path, "started.txt"))
     r = api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "pull"})
     assert r.json() == {"started": 1, "skipped": []}
@@ -396,3 +396,40 @@ def test_new_commits_shown_everywhere_and_bulk(web, api, app, git_repo):
     assert gitprojects.behind_count(db, hid) == 0 and os.path.isfile(os.path.join(path, "neu.txt"))
     assert api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "rm"}).status_code == 400
     assert "err=" in web.post("/git/bulk", data={"action": "pull"}, follow_redirects=False).headers["location"]
+
+
+def test_old_agent_never_gets_script_or_target_job(web, api, app, git_repo):
+    # Ein alter Agent kennt git_script/target nicht und würde einen normalen Pull machen – der Server gibt solche
+    # Jobs nur an einen Agent ab der Mindestversion heraus: Update anstehend -> warten, sonst fehlschlagen.
+    db = app.state.db
+    inv = agent.get_git_repos(git_repo["cfg"])
+    hid, client = host(app, inv)
+    path = os.path.realpath(git_repo["app"])
+    db.execute("UPDATE hosts SET agent_version = ? WHERE id = ?", (agent.AGENT_VERSION, hid))
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": path, "interval_min": 0, "action": "off",
+                                                              "script": "deploy.sh"}).json()["id"]
+    agent_round(client, git_repo["cfg"])
+    commit(git_repo["work"], "neu.txt", "x", msg="neu")
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
+    # aktueller Agent: eigener Job-Typ, holt nichts
+    assert api.post(f"/api/v1/git-projects/{pid}/run-script").status_code == 200
+    assert agent_round(client, git_repo["cfg"]) == [("git_script", "success")]
+    assert not os.path.exists(os.path.join(path, "neu.txt")) and os.path.isfile(os.path.join(path, "started.txt"))
+    # alter Agent: zuerst Update; solange es ansteht, bleibt der Job liegen
+    db.execute("UPDATE hosts SET agent_version = '0.11.8' WHERE id = ?", (hid,))
+    api.post(f"/api/v1/git-projects/{pid}/run-script")
+    jobs = client.get("/api/v1/agent/jobs").json()["jobs"]
+    assert [j["type"] for j in jobs] == ["agent_update"]
+    # Update schlägt fehl -> Job wird nie an den alten Agent gegeben, sondern scheitert mit Hinweis
+    client.post(f"/api/v1/agent/jobs/{jobs[0]['id']}", json={"status": "failed", "exit_code": 1, "output": "x"})
+    assert client.get("/api/v1/agent/jobs").json()["jobs"] == []
+    job = db.one("SELECT status, output FROM jobs WHERE host_id = ? AND type = 'git_script' ORDER BY id DESC", (hid,))
+    assert job["status"] == "failed" and "zu alt" in job["output"]
+    assert not os.path.exists(os.path.join(path, "neu.txt"))
+    # gleiches für „bis hierher“
+    st = api.get(f"/api/v1/git-projects/{pid}").json()["status"]
+    api.post(f"/api/v1/git-projects/{pid}/pull", json={"target": (st.get("remote_head") or {}).get("sha") or "a" * 40})
+    for j in client.get("/api/v1/agent/jobs").json()["jobs"]:
+        client.post(f"/api/v1/agent/jobs/{j['id']}", json={"status": "failed", "exit_code": 1, "output": "x"})
+    assert client.get("/api/v1/agent/jobs").json()["jobs"] == []
+    assert not os.path.exists(os.path.join(path, "neu.txt"))

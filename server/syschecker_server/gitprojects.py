@@ -14,7 +14,7 @@ import time
 from .db import Database, now
 
 MARK = "SYSCHECKER_GIT_STATUS "
-JOBS = ("git_status", "git_pull", "git_keygen", "git_clone")
+JOBS = ("git_status", "git_pull", "git_script", "git_keygen", "git_clone")
 PATH_RE = re.compile(r"^(/[A-Za-z0-9._@+-]+)+$")
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}\$?$")
 SCRIPT_RE = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_./-]{0,199}$")
@@ -173,7 +173,7 @@ def delete(db: Database, p: dict, user: str) -> None:
 
 def job_params(p: dict, jtype: str, extra: dict | None = None) -> dict:
     params = {"path": p["path"], "run_as": p["run_as"]}
-    if jtype == "git_pull":
+    if jtype in ("git_pull", "git_script"):
         params.update(branch=p["branch"], script=p["script"], script_always=bool(p["script_always"]),
                       script_timeout=p["script_timeout"], script_root=bool(p.get("script_root")))
     params.update(extra or {})
@@ -207,7 +207,8 @@ def validate_roots(value) -> list[str]:
 
 ROOTS_MIN_AGENT = "0.11.1"           # kennt git_roots_set
 SCRIPT_ROOT_MIN_AGENT = "0.11.2"     # kennt script_root (Startskript als root)
-TARGET_MIN_AGENT = "0.11.9"          # kennt target (nur bis zu einem Commit), script_only, meldet neue Commits
+TARGET_MIN_AGENT = "0.11.9"          # kennt target (nur bis zu einem Commit), meldet neue Commits
+SCRIPT_JOB_MIN_AGENT = "0.11.10"     # kennt git_script (nur Startskript, kein Pull)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 TARGET_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
@@ -244,16 +245,16 @@ def validate_params(jtype: str, params: dict) -> dict:
         return {"roots": validate_roots(params.get("roots"))}
     base = clean({"path": params.get("path"), "run_as": params.get("run_as"), "name": "x"}, partial=True)
     out = {"path": base["path"], "run_as": base.get("run_as", "")}
-    if jtype == "git_pull":
+    if jtype in ("git_pull", "git_script"):
         more = clean({k: params.get(k) for k in ("branch", "script", "script_always", "script_timeout",
                                                  "script_root")}, partial=True)
         out.update(branch=more.get("branch", ""), script=more.get("script", ""),
                    script_always=bool(more.get("script_always")), script_timeout=more.get("script_timeout", 600),
                    script_root=bool(more.get("script_root")))
-        if params.get("script_only"):
-            out["script_only"] = True
+        if jtype == "git_script" and not out["script"]:
+            raise ValueError("Kein Startskript eingestellt")
         target = str(params.get("target") or "").strip().lower()
-        if target:
+        if target and jtype == "git_pull":
             if not TARGET_RE.match(target):
                 raise ValueError("Commit: 7–40 Hex-Zeichen")
             out["target"] = target
@@ -274,12 +275,19 @@ def validate_params(jtype: str, params: dict) -> dict:
 def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = None) -> int:
     """Job für ein Projekt anlegen (sofort, ohne Wartungsfenster)."""
     params = validate_params(jtype, job_params(p, jtype, extra))
-    if jtype == "git_pull" and p.get("script") and p.get("script_root"):
-        host = db.get_host(p["host_id"]) or {}
-        ensure_agent(db, host, SCRIPT_ROOT_MIN_AGENT, user)        # ältere Agents kennen „als root“ nicht
-    if jtype == "git_pull" and (params.get("target") or params.get("script_only")):
-        # ältere Agents kennen „target“/„script_only“ nicht und würden alles holen – zuerst aktualisieren
-        ensure_agent(db, db.get_host(p["host_id"]) or {}, TARGET_MIN_AGENT, user)
+    # Ältere Agents ignorieren unbekannte Felder (z. B. „target“) und täten dann etwas anderes – deshalb zuerst
+    # ein signiertes Update, und der Server gibt den Job nur an einen Agent ab dieser Version heraus (min_agent,
+    # siehe Database.claim_jobs): klappt das Update nicht, schlägt der Job mit Hinweis fehl statt falsch zu laufen.
+    need = ""
+    if jtype in ("git_pull", "git_script") and p.get("script") and p.get("script_root"):
+        need = SCRIPT_ROOT_MIN_AGENT                               # ältere Agents kennen „als root“ nicht
+    if jtype == "git_pull" and params.get("target"):
+        need = TARGET_MIN_AGENT
+    if jtype == "git_script":
+        need = SCRIPT_JOB_MIN_AGENT
+    if need:
+        ensure_agent(db, db.get_host(p["host_id"]) or {}, need, user)
+        params["min_agent"] = need
     job_id = db.create_job(p["host_id"], jtype, params, created_by=user, immediate=True)
     db.execute("UPDATE git_projects SET last_job_id = ? WHERE id = ?", (job_id, p["id"]))
     if jtype != "git_status":
@@ -325,7 +333,7 @@ def bulk_start(db: Database, pids: list[int], action: str, user: str, allowed=No
                 if action == "check":
                     start(db, p, "git_status", user)
                 else:
-                    start(db, p, "git_pull", user, {"script_only": True} if action == "run-script" else None)
+                    start(db, p, "git_script" if action == "run-script" else "git_pull", user)
                 started += 1
             except ValueError as e:
                 skipped.append(f"{p['hostname']}: {p['name']} ({e})")
@@ -418,7 +426,7 @@ def on_result(db: Database, notifier, host: dict, job: dict, status: str, output
 
 
 def _job_label(jtype: str) -> str:
-    return {"git_status": "Abgleich", "git_pull": "Aktualisieren", "git_keygen": "Deploy-Key",
+    return {"git_status": "Abgleich", "git_pull": "Aktualisieren", "git_script": "Startskript", "git_keygen": "Deploy-Key",
             "git_clone": "Klonen"}.get(jtype, jtype)
 
 

@@ -18,7 +18,7 @@ git_roots = /srv /opt/apps
 
 Danach `sudo systemctl restart syschecker-agent`. Beim nächsten Bericht (spätestens nach 5 Minuten) zeigt der Server im Reiter **Git** alle Repositories unter diesen Verzeichnissen.
 
-Soll der syschecker-Server die Freigabe **nicht** ändern können, auf dem Host `allowed_jobs` ohne `git_roots_set` setzen (z. B. `allowed_jobs = refresh, upgrade, git_status, git_pull`) – dann gilt nur, was lokal in agent.conf steht.
+Soll der syschecker-Server die Freigabe **nicht** ändern können, auf dem Host `allowed_jobs` ohne `git_roots_set` setzen (z. B. `allowed_jobs = refresh, upgrade, git_status, git_pull, git_script`) – dann gilt nur, was lokal in agent.conf steht.
 
 ## Projekt binden oder beziehen
 
@@ -55,7 +55,7 @@ Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt
 - ein anderer Branch ausgecheckt ist als eingetragen;
 - die Stände auseinandergelaufen sind (kein Fast-Forward möglich).
 
-Danach läuft das **Startskript**, standardmäßig nur bei neuem Stand, auf Wunsch immer. Unabhängig davon startet der Knopf **Startskript ausführen** auf der Projektkarte (API: `POST /api/v1/git-projects/{id}/run-script`, Rolle Operator) das Skript sofort auf dem aktuellen Stand, auch ohne neuen Stand – z. B. direkt nach dem Klonen oder zum erneuten Ausrollen. Dabei wird nichts geholt (ab Agent 0.11.9; ältere Agents aktualisiert syschecker vorher).
+Danach läuft das **Startskript**, standardmäßig nur bei neuem Stand, auf Wunsch immer. Unabhängig davon startet der Knopf **Startskript ausführen** auf der Projektkarte (API: `POST /api/v1/git-projects/{id}/run-script`, Rolle Operator) das Skript sofort auf dem aktuellen Stand, auch ohne neuen Stand – z. B. direkt nach dem Klonen oder zum erneuten Ausrollen. Dabei wird **nichts geholt**: eigener Job-Typ `git_script` (ab Agent 0.11.10). Ältere Agents aktualisiert syschecker vorher. Gelingt das nicht, schlägt der Auftrag mit Hinweis fehl – ein alter Agent bekommt ihn nie und kann deshalb nicht versehentlich einen Pull machen. Lokale Änderungen oder ein anderer Branch blockieren das Startskript nicht.
 
 **Neue Commits ansehen und nur bis zu einem Commit aktualisieren:** Hat der Server neue Commits, listet die Projektkarte sie auf (neueste zuerst, bis zu 50): Stand mit Link zu GitHub/GitLab/Gitea, Betreff, Autor, Zeit und geänderte Dateien (A = neu, M = geändert, D = gelöscht). **bis hierher** holt diesen Commit und alle älteren darunter (`git merge --ff-only <commit>`), die neueren bleiben draußen. Ein einzelner Commit aus der Mitte lässt sich nicht allein holen, weil Commits aufeinander aufbauen. Danach läuft das Startskript wie beim Aktualisieren. Per API: `POST /api/v1/git-projects/{id}/pull` mit `{"target": "<commit>"}`, die Liste steht in `status.incoming`. Beides braucht Agent 0.11.9 – ältere Agents aktualisiert syschecker vorher automatisch.
 

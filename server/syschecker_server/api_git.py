@@ -176,7 +176,7 @@ def project_run_script(pid: int, user: str = Depends(api_role("operator")), db: 
     400, wenn kein Startskript eingestellt ist."""
     if not _project(db, pid).get("script"):
         raise HTTPException(status_code=400, detail="Für dieses Projekt ist kein Startskript eingestellt")
-    return _action(db, pid, user, "git_pull", {"script_only": True})
+    return _action(db, pid, user, "git_script")
 
 
 @router.post("/git-projects/{pid}/keygen")
