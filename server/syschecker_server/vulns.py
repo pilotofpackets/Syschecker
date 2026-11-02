@@ -392,3 +392,24 @@ def notify_new(notifier, db: Database, new: list[dict]) -> None:
 
 def severity_rank(s: str) -> int:
     return SEVERITY_ORDER.get((s or "").lower(), 0)
+
+
+def group_hits(rows: list[dict]) -> list[dict]:
+    """Treffer eines Hosts je Meldung zusammenfassen (eine Meldung betrifft oft viele Pakete, z. B. alle
+    linux-*-Pakete eines Kernels): schwerste und neueste zuerst."""
+    groups: dict[str, dict] = {}
+    for r in rows:
+        g = groups.setdefault(r["advisory_id"], {
+            "id": r["advisory_id"], "summary": r.get("summary") or "", "severity": r.get("severity") or "",
+            "url": r.get("url") or "", "published": r.get("published") or "",
+            "cves": [c.strip() for c in (r.get("cves") or "").split(",") if c.strip()], "packages": []})
+        g["packages"].append({"name": r["package"], "installed": r.get("installed") or "", "fixed": r.get("fixed") or ""})
+    out = list(groups.values())
+    for g in out:
+        g["packages"].sort(key=lambda p: p["name"])
+        # gleiche Versionen für alle Pakete (typisch beim Kernel): einmal anzeigen statt je Paket
+        versions = {(p["installed"], p["fixed"]) for p in g["packages"]}
+        g["same_versions"] = versions.pop() if len(versions) == 1 else None
+    out.sort(key=lambda g: g["published"], reverse=True)
+    out.sort(key=lambda g: severity_rank(g["severity"]), reverse=True)
+    return out

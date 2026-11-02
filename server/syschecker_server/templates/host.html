@@ -443,15 +443,28 @@
 {% elif tab == 'vulns' %}
   <div class="panel">
     {% if vuln_hits %}
-    <div class="toolbar" style="margin:0"><p style="margin:0">{{ host.vuln_count }} Sicherheitsmeldung(en) betreffen installierte Pakete.</p>
+    <div class="toolbar" style="margin:0 0 12px"><p style="margin:0"><strong>{{ vuln_groups|length }} Sicherheitsmeldung(en)</strong> betreffen {{ vuln_hits|map(attribute='package')|unique|list|length }} installierte(s) Paket(e).</p>
       {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Sicherheitsupdates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="vulns"><button type="submit">Sicherheitsupdates installieren</button></form>{% endif %}</div>
-    <table>
-      <tr><th>Meldung</th><th>Schwere</th><th>Paket</th><th>installiert</th><th>behoben in</th><th>CVEs</th></tr>
-      {% for v in vuln_hits %}<tr><td><a href="/vulns/{{ v.advisory_id }}">{{ v.advisory_id }}</a><div class="muted" style="font-size:12px">{{ (v.summary or '')[:90] }}</div></td>
-        <td>{% if v.severity %}<span class="badge {{ 'crit' if v.severity in ('critical', 'high', 'important') else 'warn' }}">{{ v.severity }}</span>{% endif %}</td>
-        <td class="mono">{{ v.package }}</td><td class="mono">{{ v.installed }}</td><td class="mono">{{ v.fixed }}</td>
-        <td style="font-size:12px">{{ (v.cves or '').replace(',', ', ')[:120] }}</td></tr>{% endfor %}
-    </table>
+    <div class="vuln-list">
+    {% for g in vuln_groups %}
+      <div class="vuln-item sev-{{ 'crit' if g.severity|lower in ('critical', 'high', 'important') else 'warn' if g.severity else 'none' }}">
+        <div class="vuln-head">
+          <a class="vuln-id" href="/vulns/{{ g.id }}">{{ g.id }}</a>
+          {% if g.severity %}<span class="badge {{ 'crit' if g.severity|lower in ('critical', 'high', 'important') else 'warn' }}">{{ g.severity }}</span>{% endif %}
+          <span class="vuln-sum" title="{{ g.summary }}">{{ g.summary }}</span>
+          {% if g.published %}<span class="muted vuln-date">{{ g.published[:10] }}</span>{% endif %}
+        </div>
+        <div class="vuln-body">
+          <div class="vuln-pkgs">
+            {% if g.same_versions %}<div class="vuln-ver"><span class="mono">{{ g.same_versions[0] }}</span> → <span class="mono ok-text">{{ g.same_versions[1] or 'Update' }}</span></div>{% endif %}
+            {% for p in g.packages %}<span class="pkg-chip mono" {% if not g.same_versions %}title="{{ p.installed }} → {{ p.fixed }}"{% endif %}>{{ p.name }}{% if not g.same_versions %} <span class="muted">{{ p.installed }} → {{ p.fixed }}</span>{% endif %}</span>{% endfor %}
+          </div>
+          {% if g.cves %}<details class="vuln-cves"><summary>{{ g.cves|length }} CVE{{ 's' if g.cves|length != 1 }}</summary>
+            <div>{% for c in g.cves %}<a class="mono" href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a>{% endfor %}</div></details>{% endif %}
+        </div>
+      </div>
+    {% endfor %}
+    </div>
     {% elif vuln_covered %}<p class="muted">Keine bekannten Lücken in den installierten Paketen (Stand des letzten Abgleichs).</p>
     {% else %}<p class="muted">Für dieses System gibt es keine Sicherheitsmeldungen im OSV-Format (z. B. Fedora, Arch, RHEL).</p>{% endif %}
   </div>

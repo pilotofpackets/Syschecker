@@ -4924,6 +4924,7 @@
   "[[0]]wird mitgegeben[[1]] [[2]]ca.crt[[3]][[4]][[5]]SHA256 {0}[[6]]": "[[0]]included[[1]] [[2]]ca.crt[[3]][[4]][[5]]SHA256 {0}[[6]]",
   "[[0]]{0} %[[1]] belegt, {1} von {2} verfügbar": "[[0]]{0} %[[1]] used, {1} of {2} available",
   "[[0]]{0} Adresse(n) belegt": "[[0]]{0} address(es) in use",
+  "[[0]]{0} Sicherheitsmeldung(en)[[1]] betreffen {1} installierte(s) Paket(e).": "[[0]]{0} security advisory(ies)[[1]] affect {1} installed package(s).",
   "[[0]]{0} fehlgeschlagen[[1]] [[2]]{1}[[3]] · [[4]]Details[[5]]": "[[0]]{0} failed[[1]] [[2]]{1}[[3]] · [[4]]Details[[5]]",
   "[[0]]{0} verfügbar[[1]] [[2]]– einmal [[3]]install-agent.ps1[[4]] ausführen (Agent kennt noch keinen Update-Schlüssel)[[5]]": "[[0]]{0} available[[1]] [[2]]– run [[3]]install-agent.ps1[[4]] once (the agent does not know an update key yet)[[5]]",
   "[[0]]{0} verfügbar[[1]] [[2]]– einmal [[3]]install.sh[[4]] ausführen[[5]]": "[[0]]{0} available[[1]] [[2]]– run [[3]]install.sh[[4]] once[[5]]",

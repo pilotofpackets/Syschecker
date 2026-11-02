@@ -727,8 +727,9 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["seclog"] = entries(db, host_id, limit=50)
         ctx["vuln_covered"] = vulns.covered(host)
         ctx["vuln_hits"] = db.query(
-            "SELECT v.*, a.summary, a.severity, a.cves FROM vuln_hits v JOIN vuln_advisories a ON a.id = v.advisory_id "
-            "WHERE v.host_id = ? ORDER BY a.published DESC, v.package", (host_id,))
+            "SELECT v.*, a.summary, a.severity, a.cves, a.url, a.published FROM vuln_hits v JOIN vuln_advisories a "
+            "ON a.id = v.advisory_id WHERE v.host_id = ? ORDER BY a.published DESC, v.package", (host_id,))
+        ctx["vuln_groups"] = vulns.group_hits(ctx["vuln_hits"])
     if tab == "desired":
         from .web_plans import desired_context  # spät importieren (zirkulärer Import)
         ctx["desired"] = desired_context(db, host)

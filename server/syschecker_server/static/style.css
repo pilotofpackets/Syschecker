@@ -449,3 +449,22 @@ tr.nic-down { opacity: .7; }
 a.tile { color: var(--text); display: block; }
 a.tile:hover { border-color: var(--accent); }
 a.tile.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* Sicherheitslücken eines Hosts: eine Karte je Meldung, Pakete als Chips, CVEs aufklappbar */
+.vuln-list { display: flex; flex-direction: column; gap: 10px; }
+.vuln-item { border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 8px; padding: 10px 14px; }
+.vuln-item.sev-crit { border-left-color: var(--crit); }
+.vuln-item.sev-warn { border-left-color: var(--warn); }
+.vuln-item.sev-none { border-left-color: var(--accent); }
+.vuln-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.vuln-id { font-weight: 600; white-space: nowrap; }
+.vuln-sum { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vuln-date { font-size: 12px; white-space: nowrap; }
+.vuln-body { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; margin-top: 8px; flex-wrap: wrap; }
+.vuln-pkgs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1; min-width: 0; }
+.vuln-ver { font-size: 12px; margin-right: 6px; }
+.ok-text { color: var(--ok); }
+.pkg-chip { font-size: 12px; background: var(--code-bg); border-radius: 4px; padding: 2px 7px; }
+.vuln-cves summary { cursor: pointer; font-size: 12px; color: var(--accent); white-space: nowrap; }
+.vuln-cves > div { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 12px; max-width: 560px; }
+@media (max-width: 760px) { .vuln-head { flex-wrap: wrap; } .vuln-sum { white-space: normal; } }

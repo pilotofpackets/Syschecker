@@ -174,3 +174,18 @@ def test_agent_reports_source_packages():
     rpm = agent.parse_rpm_qa("openssl-libs\t1:3.0.7-27.el9\tx86_64\t1700000000\topenssl-3.0.7-27.el9.src.rpm\n"
                              "gpg-pubkey\t0:fd431d51-4ae0493b\tnoarch\t1700000000\t(none)\n")
     assert rpm[0]["source"] == "openssl" and "source" not in rpm[1]
+
+
+def test_hits_grouped_per_advisory():
+    # eine Meldung, viele Kernel-Pakete: eine Karte, Versionen einmal, CVEs als Liste
+    from syschecker_server import vulns as v
+    rows = [{"advisory_id": "USN-8917-1", "summary": "linux, linux-aws", "severity": "", "cves": "CVE-1,CVE-2",
+             "url": "", "published": "2026-10-01", "package": p, "installed": "6.8.0-142.142", "fixed": "6.8.0-147.147"}
+            for p in ("linux-tools-6.8.0-142", "linux-headers-6.8.0-142")]
+    rows.append({"advisory_id": "USN-1-1", "summary": "openssl", "severity": "high", "cves": "CVE-3", "url": "",
+                 "published": "2025-01-01", "package": "libssl3", "installed": "3.0.1", "fixed": "3.0.2"})
+    g = v.group_hits(rows)
+    assert [x["id"] for x in g] == ["USN-1-1", "USN-8917-1"]                  # schwerste zuerst
+    k = g[1]
+    assert [p["name"] for p in k["packages"]] == ["linux-headers-6.8.0-142", "linux-tools-6.8.0-142"]
+    assert k["same_versions"] == ("6.8.0-142.142", "6.8.0-147.147") and k["cves"] == ["CVE-1", "CVE-2"]
