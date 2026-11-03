@@ -7,6 +7,10 @@
   <link rel="stylesheet" href="/static/style.css">
   <script>
   // Intervalle aus Seitenskripten merken: beim Austausch des Seiteninhalts (ohne Neuladen) werden sie beendet
+  if (window.HTMLFormElement && !HTMLFormElement.prototype.requestSubmit) {   // ältere Browser
+    HTMLFormElement.prototype.requestSubmit = function () { var b = document.createElement("button"); b.type = "submit";
+      b.hidden = true; this.appendChild(b); b.click(); b.remove(); };
+  }
   (function () { var si = window.setInterval; window.__pageIntervals = [];
     window.setInterval = function () { var id = si.apply(window, arguments); if (!window.__scBase) window.__pageIntervals.push(id); return id; }; })();
   </script>
@@ -483,12 +487,61 @@ SC.init(function () {
     a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : "download";
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
+  // GET auf dieselbe Seite (Filter, Reiter, Auswahl mit Sofort-Aktualisierung): Inhalt holen und austauschen
+  let loading = 0;
+  SC.load = async function (url, push) {
+    const u = new URL(url, location.href), mine = ++loading;
+    document.body.classList.add("is-loading");
+    try {
+      const r = await fetch(u.toString(), {credentials: "same-origin", headers: {"X-Soft": "1"}});
+      if (mine !== loading) return true;                     // inzwischen schon die nächste Auswahl
+      const ok = r.ok && (r.headers.get("content-type") || "").includes("text/html") && new URL(r.url).pathname === location.pathname;
+      if (ok) {
+        const html = await r.text();
+        if (mine !== loading) return true;
+        if (push) history.pushState({sc: 1}, "", u.pathname + u.search + u.hash);
+        if (swap(html)) {
+          if (u.hash) { const el = document.getElementById(u.hash.slice(1)); if (el && !el.closest(".ptab")) el.scrollIntoView({block: "start"}); }
+          return true;
+        }
+      }
+      location.assign(u.toString()); return false;
+    } catch (e) { location.assign(u.toString()); return false; }
+    finally { if (mine === loading) document.body.classList.remove("is-loading"); }
+  };
+  document.addEventListener("click", e => {
+    const a = e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.target && a.target !== "_self" || a.hasAttribute("download") || a.hasAttribute("data-noboost") || !main.contains(a)) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin !== location.origin || u.pathname !== location.pathname) return;          // andere Seite: normal öffnen
+    if (u.search === location.search && u.hash) return;                                    // nur Anker: Browser/Reiter
+    e.preventDefault();
+    SC.load(u.toString(), true);
+  });
+  let shown = location.pathname + location.search;              // Stand des angezeigten Inhalts
+  SC.swapped = SC.swapped || [];
+  SC.swapped.push(() => { shown = location.pathname + location.search; });
+  window.addEventListener("popstate", () => {                   // Zurück/Vor: nur bei anderem Inhalt nachladen
+    if (location.pathname + location.search !== shown) SC.load(location.href, false);
+  });
   document.addEventListener("submit", async e => {
     const f = e.target, sub = e.submitter;
     if (e.defaultPrevented) return;
     const method = ((sub && sub.getAttribute("formmethod")) || f.getAttribute("method") || "get").toLowerCase();
     const target = (sub && sub.getAttribute("formtarget")) || f.getAttribute("target") || "";
-    if (method !== "post" || f.hasAttribute("data-noboost") || (target && target !== "_self")) return;
+    if (f.hasAttribute("data-noboost") || (target && target !== "_self") || !main.contains(f)) return;
+    if (method === "get") {
+      const u = new URL((sub && sub.getAttribute("formaction")) || f.getAttribute("action") || location.pathname, location.href);
+      if (u.origin !== location.origin || u.pathname !== location.pathname) return;
+      e.preventDefault();
+      const q = new URLSearchParams();
+      new FormData(f, sub).forEach((v, k) => { if (typeof v === "string") q.append(k, v); });
+      u.search = q.toString();
+      SC.load(u.toString(), true);
+      return;
+    }
+    if (method !== "post") return;
     const action = new URL((sub && sub.getAttribute("formaction")) || f.getAttribute("action") || location.href, location.href);
     if (action.origin !== location.origin) return;
     e.preventDefault();
@@ -518,6 +571,7 @@ SC.init(function () {
       if (!swap(html)) { location.assign(r.url); return; }
       const keep = cleanUrl(page.toString());
       history.replaceState(history.state, "", keep.pathname + keep.search + (location.hash || keep.hash));
+      shown = location.pathname + location.search;
       if (!SC.lastError) followUp();               // nach Fehlern nicht nachladen – Eingaben bleiben stehen
     } else if (r.redirected) {
       location.assign(r.url);                      // andere Seite: normal öffnen

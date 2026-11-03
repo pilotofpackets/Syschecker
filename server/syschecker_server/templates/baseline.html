@@ -3,7 +3,7 @@
 {% block content %}
 <div class="toolbar">
   <h1 style="margin:0">Sicherheits-Grundcheck</h1>
-  <form method="get" class="form-row"><select name="group" onchange="this.form.submit()"><option value="">alle Hosts</option>{% for g in host_groups %}<option {{ 'selected' if g.name == group }}>{{ g.name }}</option>{% endfor %}</select></form>
+  <form method="get" class="form-row"><select name="group" onchange="this.form.requestSubmit()"><option value="">alle Hosts</option>{% for g in host_groups %}<option {{ 'selected' if g.name == group }}>{{ g.name }}</option>{% endfor %}</select></form>
 </div>
 <p class="muted">Mindeststandards je Host aus dem, was syschecker ohnehin weiß (SSH-Einstellungen, Firewall, Konten, Updates, Lücken …) – es wird nichts verändert.
 Punktzahl: gewichtete Prüfungen, „teilweise“ zählt halb, nicht anwendbare und begründete Ausnahmen fallen heraus.</p>

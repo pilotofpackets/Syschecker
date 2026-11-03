@@ -83,7 +83,7 @@
 <dt>Rolle</dt><dd>{% if host.role == 'client' %}<span class="badge">Client</span>{% else %}<span class="badge">Server</span>{% endif %}
   <span class="muted" style="font-size:12px">{{ 'von Hand' if host.role_manual else 'automatisch' }}</span>
   {% if operate %}<form class="inline" method="post" action="/hosts/{{ host.id }}/role" title="Clients: keine Offline-Meldung, kein Ping, Jobs ohne Wartungsfenster, verwaist nach N Tagen">
-    <select name="role" onchange="this.form.submit()" aria-label="Rolle ändern"><option value="">ändern …</option><option value="server">Server</option><option value="client">Client</option><option value="auto">automatisch</option></select></form>{% endif %}</dd>
+    <select name="role" onchange="this.form.requestSubmit()" aria-label="Rolle ändern"><option value="">ändern …</option><option value="server">Server</option><option value="client">Client</option><option value="auto">automatisch</option></select></form>{% endif %}</dd>
 {%- endmacro %}
 
 
