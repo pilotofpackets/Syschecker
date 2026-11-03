@@ -60,7 +60,7 @@
 <div id="users">
   {% for u in users %}{{ user_fieldset(loop.index0, u) }}{% endfor %}
 </div>
-<template id="user-template">{{ user_fieldset('__I__', {}) }}</template>
+<template id="user-template" data-into="users" data-counter="nextUser">{{ user_fieldset('__I__', {}) }}</template>
 <button type="button" class="secondary small" onclick="addUser()">+ Benutzer hinzufügen</button>
 <p class="help" style="margin-top:6px">Ohne Passwort wird das Konto gesperrt – Anmeldung nur per SSH-Key, sudo dann ohne Passwort.</p>
 <script>
@@ -110,7 +110,7 @@ function addUser() {
 
 {% macro nics_editor(nics, bridges=[]) -%}
 <div id="nics">{% for n in nics %}{{ nic_fieldset(loop.index0, n, bridges) }}{% endfor %}</div>
-<template id="nic-template">{{ nic_fieldset('__I__', {}, bridges) }}</template>
+<template id="nic-template" data-into="nics" data-counter="nextNic">{{ nic_fieldset('__I__', {}, bridges) }}</template>
 <button type="button" class="secondary small" onclick="var h=document.getElementById('nic-template').innerHTML.replace(/__I__/g, String(nextNic++));document.getElementById('nics').insertAdjacentHTML('beforeend', h)">+ Netzwerkkarte hinzufügen</button>
 <script>var nextNic = {{ nics|length }};</script>
 {%- endmacro %}

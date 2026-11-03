@@ -73,3 +73,15 @@ def test_software_pages(app, client, web):
     # Cron: lesbarer Zeitplan, deaktivierter Host durchgestrichen
     cr = web.get("/cron").text
     assert "alle 12 Stunden zur Minute 0" in cr and 'class="hchip off"' in cr
+
+
+def test_form_drafts_survive_errors(web):
+    """Formulare verlieren bei einem Fehler nie die Eingaben: base.html sichert sie beim Absenden und setzt sie
+    nach einer Fehlermeldung wieder ein; dynamische Zeilen (Benutzer, Netzwerkkarten) werden dafür neu angelegt."""
+    page = web.get("/profiles/_new").text
+    assert "syschecker-draft" in page and "main > .flash.error" in page
+    assert '<template id="user-template" data-into="users" data-counter="nextUser">' in page
+    assert "password" in page.split("var KEY =", 1)[1].split(";", 1)[0]          # Passwörter werden nie gespeichert
+    r = web.post("/profiles/_new", data={"new_name": "web", "u0_name": "deploy"}, follow_redirects=False)
+    assert r.status_code in (302, 303) and "err=" in r.headers["location"]       # Fehler -> zurück aufs Formular
+    assert "/profiles/_new" in r.headers["location"]

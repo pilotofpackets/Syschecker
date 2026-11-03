@@ -3637,6 +3637,8 @@
   "Debian ([[0]]debian-12-genericcloud-amd64.qcow2[[1]]), Rocky ([[2]]Rocky-9-GenericCloud.latest.x86_64.qcow2[[3]]) und Fedora Cloud funktionieren genauso.": "Debian ([[0]]debian-12-genericcloud-amd64.qcow2[[1]]), Rocky ([[2]]Rocky-9-GenericCloud.latest.x86_64.qcow2[[3]]) and Fedora Cloud work the same way.",
   "Debian ([[0]]debian-12-genericcloud-amd64.qcow2[[1]]), Rocky ([[2]]Rocky-9-GenericCloud.latest.x86_64.qcow2[[3]]) und Fedora Cloud gehen genauso. Windows: [[4]]Windows → Template vorbereiten[[5]].": "Debian ([[0]]debian-12-genericcloud-amd64.qcow2[[1]]), Rocky ([[2]]Rocky-9-GenericCloud.latest.x86_64.qcow2[[3]]) and Fedora Cloud work the same way. Windows: [[4]]Windows → Prepare template[[5]].",
   "Default-Gateways": "Default gateways",
+  "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen.": "Your input has been restored – please only re-enter passwords.",
+  "Deine Eingaben sind wiederhergestellt – nur den Fehler korrigieren und erneut speichern.": "Your input has been restored – just fix the error and save again.",
   "Deine Geräte": "Your devices",
   "Dem angemeldeten Benutzer eine Mitteilung mit den ausstehenden Updates schicken?": "Send the signed-in user a notification with the pending updates?",
   "Den Abstand bekommen die Windows-Agents mit der Antwort auf ihren nächsten Bericht (Agent ab 0.13.1-win; ältere fragen alle 6 Stunden). Nach einem Update-Job und „Inventar aktualisieren“ fragt der Agent sofort neu.": "The Windows agents get the interval with the answer to their next report (agent from 0.13.1-win; older ones ask every 6 hours). After an update job and “Refresh inventory” the agent asks again immediately.",

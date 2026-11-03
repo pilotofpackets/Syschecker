@@ -282,6 +282,106 @@ document.addEventListener("click", e => {
     links[0].classList.add("active");
   });
 })();
+// Eingaben gehen bei Fehlern nie verloren: beim Absenden eines Formulars merkt sich der Browser die Felder
+// (sessionStorage, ohne Passwörter). Kommt die Seite mit einer Fehlermeldung zurück, werden sie wieder eingesetzt –
+// auch dynamisch hinzugefügte Zeilen (Benutzer, Netzwerkkarten, Listen). Ohne Fehler wird der Entwurf verworfen.
+(function () {
+  var KEY = "syschecker-draft", SKIP = ["hidden", "file", "password", "submit", "button", "reset", "image"];
+  var SECRET = /private|secret|passphrase|token|sftp_key|_pem$/i;   // geheime Textfelder nie im Browser ablegen
+  function fields(form) {
+    return Array.prototype.filter.call(form.elements, function (el) {
+      return el.name && el.tagName !== "BUTTON" && SKIP.indexOf(el.type) < 0 && !el.closest("template")
+        && !SECRET.test(el.name) && !el.hasAttribute("data-secret");
+    });
+  }
+  function sameAction(form) {
+    var a = form.getAttribute("action") || "";
+    return Array.prototype.filter.call(document.querySelectorAll("form"), function (f) {
+      return (f.getAttribute("action") || "") === a && (f.method || "").toLowerCase() === "post";
+    });
+  }
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (e.defaultPrevented || (form.method || "").toLowerCase() !== "post" || form.hasAttribute("data-nodraft")) return;
+    var vals = [], pw = false;
+    fields(form).forEach(function (el) {
+      if (el.type === "checkbox" || el.type === "radio") vals.push([el.name, el.type, el.value, el.checked]);
+      else if (el.multiple) vals.push([el.name, "multi", Array.prototype.filter.call(el.options, function (o) { return o.selected; }).map(function (o) { return o.value; })]);
+      else vals.push([el.name, "value", el.value]);
+    });
+    Array.prototype.forEach.call(form.querySelectorAll("input[type=password]"), function (el) { if (el.value) pw = true; });
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ action: form.getAttribute("action") || "", idx: sameAction(form).indexOf(form),
+                                                   path: location.pathname, t: Date.now(), vals: vals, pw: pw }));
+    } catch (err) {}
+  });
+  var raw = null;
+  try { raw = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (err) {}
+  var err = document.querySelector("main > .flash.error");
+  if (!raw || !err) return;
+  var d; try { d = JSON.parse(raw); } catch (x) { return; }
+  if (!d || Date.now() - d.t > 30 * 60 * 1000) return;
+  var forms = Array.prototype.filter.call(document.querySelectorAll("form"), function (f) {
+    return (f.getAttribute("action") || "") === d.action && (f.method || "").toLowerCase() === "post";
+  });
+  var form = forms[d.idx] || forms[0];
+  if (!form && d.path === location.pathname) {                 // Formular ohne action-Attribut auf derselben Seite
+    form = Array.prototype.filter.call(document.querySelectorAll("form"), function (f) { return (f.method || "").toLowerCase() === "post"; })[d.idx] || null;
+  }
+  if (!form) return;
+  // fehlende dynamische Zeilen anlegen: <template data-into="…" data-counter="…"> mit __I__ bzw. data-add-Knöpfe
+  var need = {};
+  d.vals.forEach(function (v) { if (v[1] !== "checkbox" && v[1] !== "radio") need[v[0]] = (need[v[0]] || 0) + 1; });
+  Object.keys(need).forEach(function (name) {
+    var have = form.querySelectorAll("[name='" + name.replace(/'/g, "\\'") + "']:not(template *)").length;
+    if (have >= need[name]) return;
+    Array.prototype.forEach.call(form.querySelectorAll("template[data-into]"), function (tpl) {
+      var html = tpl.innerHTML;
+      Array.prototype.forEach.call(tpl.content.querySelectorAll("[name*='__I__']"), function (el) {
+        var re = new RegExp("^" + el.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("__I__", "(\\d+)") + "$"), m = re.exec(name);
+        if (!m || form.querySelector("[name='" + name + "']")) return;
+        document.getElementById(tpl.dataset.into).insertAdjacentHTML("beforeend", html.replace(/__I__/g, m[1]));
+        if (tpl.dataset.counter) window[tpl.dataset.counter] = Math.max(window[tpl.dataset.counter] || 0, +m[1] + 1);
+      });
+    });
+    Array.prototype.forEach.call(form.querySelectorAll("[data-add]"), function (btn) {
+      var tpl = document.getElementById(btn.dataset.add), box = document.getElementById(btn.dataset.into);
+      if (!tpl || !box || !tpl.content.querySelector("[name='" + name + "']")) return;
+      var n = form.querySelectorAll("[name='" + name + "']").length;
+      while (n++ < need[name]) box.appendChild(tpl.content.cloneNode(true));
+    });
+  });
+  var seen = {}, touched = [];
+  d.vals.forEach(function (v) {
+    var els = Array.prototype.filter.call(form.querySelectorAll("[name='" + v[0].replace(/'/g, "\\'") + "']"), function (el) { return !el.closest("template"); });
+    if (v[1] === "checkbox" || v[1] === "radio") {
+      els.forEach(function (el) { if (el.value === v[2] && el.type === v[1]) { el.checked = v[3]; touched.push(el); } });
+      return;
+    }
+    var i = seen[v[0]] = (seen[v[0]] || 0), el = els[i]; seen[v[0]]++;
+    if (!el) return;
+    if (v[1] === "multi") Array.prototype.forEach.call(el.options, function (o) { o.selected = v[2].indexOf(o.value) >= 0; });
+    else el.value = v[2];
+    touched.push(el);
+  });
+  touched.forEach(function (el) { el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+  var note = document.createElement("div");
+  note.className = "flash";
+  note.textContent = d.pw ? "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen."
+                          : "Deine Eingaben sind wiederhergestellt – nur den Fehler korrigieren und erneut speichern.";
+  err.after(note);
+  var dlg = form.closest("dialog");
+  if (dlg && dlg.showModal && !dlg.open) {
+    var body = dlg.querySelector(".drawer-body") || form;           // Fehler auch im Panel zeigen, nicht nur dahinter
+    body.insertBefore(note.cloneNode(true), body.firstChild);
+    body.insertBefore(err.cloneNode(true), body.firstChild);
+    dlg.showModal();
+  }
+  var tab = form.closest(".ptab");
+  if (tab && tab.hidden && tab.id) location.hash = tab.id;
+  var det = form.closest("details");
+  if (det) det.open = true;
+})();
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => d.open = false); });
