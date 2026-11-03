@@ -1,24 +1,30 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Cronjobs{% endblock %}
 {% block content %}
-<h1>Cronjobs &amp; Timer</h1>
-<p class="muted">Alle crontabs (<code>/etc/crontab</code>, <code>/etc/cron.d</code>, Benutzer-crontabs), Skripte in <code>/etc/cron.daily</code> usw. und systemd-Timer.
-Gleiche Einträge auf mehreren Hosts sind zusammengefasst; ändern geht pro Host (Host → Cron).</p>
-<div class="panel">
-  <form method="get" class="form-row">
-    <label>Suche<input name="q" value="{{ q }}" placeholder="Befehl, Datei oder Host"></label>
-    <label>Anzeigen<select name="show"><option value="">Cron + Timer</option><option value="all" {{ 'selected' if show == 'all' }}>alles inkl. cron.daily-Skripte</option><option value="off" {{ 'selected' if show == 'off' }}>nur deaktivierte</option></select></label>
-    <button type="submit" class="secondary">Filtern</button>
-  </form>
-  <table>
-    <tr><th>Wann</th><th>Befehl</th><th>Quelle</th><th>Hosts</th></tr>
-    {% for g in groups %}
-    <tr><td style="white-space:nowrap">{% if g.kind == 'timer' %}systemd-Timer{% else %}{{ g.schedule|cron }}{% endif %}</td>
-      <td class="mono" style="font-size:12px;word-break:break-all">{{ g.command }}{% if g.user %} <span class="muted">({{ g.user }})</span>{% endif %}</td>
-      <td class="mono muted" style="font-size:12px">{{ g.source }}</td>
-      <td>{% for h in g.hosts %}<a href="/hosts/{{ h.host_id }}?tab=cron" style="{{ '' if h.enabled else 'text-decoration:line-through' }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}
-        {% if g.disabled_on %}<span class="muted">({{ g.disabled_on }} aus)</span>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="4" class="muted">Nichts gefunden.</td></tr>{% endfor %}
-  </table>
+{{ m.page_head('Cronjobs & Timer', 'Geplante Aufgaben aller Hosts – gleiche Einträge auf mehreren Hosts stehen zusammen. Ändern geht je Host im Reiter Cron.') }}
+
+{% set qs = '&q=' ~ (q|urlq) if q else '' %}
+<div class="filterbar">
+  <form method="get">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+    <div class="searchbox"><input name="q" value="{{ q }}" placeholder="Befehl, Datei oder Host" aria-label="Suche"></div></form>
+  <nav class="seg" aria-label="Anzeigen">
+    <a href="/cron?{{ qs[1:] }}" class="{{ 'on' if not show }}">Cron + Timer</a>
+    <a href="/cron?show=all{{ qs }}" class="{{ 'on' if show == 'all' }}">alles inkl. cron.daily-Skripte</a>
+    <a href="/cron?show=off{{ qs }}" class="{{ 'on' if show == 'off' }}">nur deaktivierte</a>
+  </nav>
+  <span class="spacer"></span><span class="result-note">{{ groups|length }} Einträge</span>
+</div>
+
+<div class="rowlist" style="--rl-cols: 190px minmax(0, 1.6fr) minmax(0, 1fr)">
+  {% for g in groups %}
+  <div class="rl-row">
+    <div>{% if g.kind == 'timer' %}<span class="when timer">systemd-Timer</span>{% elif g.kind == 'script' %}<span class="when script">Skript</span>{% else %}<span class="when" title="{{ g.schedule }}">{{ g.schedule|cron }}</span>{% endif %}</div>
+    <div class="rl-main"><div class="rl-mono" style="overflow-wrap:anywhere;font-size:12.5px">{{ g.command }}</div>
+      <div class="rl-sub">{{ g.source }}{% if g.user %} · als {{ g.user }}{% endif %}</div></div>
+    <div class="hchips">{% for h in g.hosts %}<a class="hchip{{ '' if h.enabled else ' off' }}" href="/hosts/{{ h.host_id }}?tab=cron" title="{{ '' if h.enabled else 'deaktiviert' }}">{{ h.hostname }}</a>{% endfor %}
+      {% if g.disabled_on %}<span class="muted" style="font-size:12px">{{ g.disabled_on }} aus</span>{% endif %}</div>
+  </div>
+  {% else %}<div class="rl-empty">{% if q or show %}Nichts gefunden.{% else %}Noch keine Cronjobs gemeldet (ab Agent 0.7.0).{% endif %}</div>{% endfor %}
 </div>
 {% endblock %}

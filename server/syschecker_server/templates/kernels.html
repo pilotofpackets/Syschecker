@@ -1,35 +1,53 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Kernel{% endblock %}
 {% block content %}
-<h1>Kernel</h1>
-<div class="panel">
-  <h2 style="margin-top:0">Laufende Kernel</h2>
-  <table>
-    <tr><th>Kernel</th><th class="num">Hosts</th><th>Hosts</th></tr>
-    {% for kernel, hosts in by_kernel %}
-    <tr><td class="mono">{{ kernel }}</td><td class="num">{{ hosts|length }}</td>
-      <td>{% for h in hosts %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>
-    {% endfor %}
-  </table>
+{% call m.page_head('Kernel', 'Welche Kernel in der Flotte laufen, wo ein neuer Kernel bereitliegt und welche Hosts dafür neu starten müssen.') %}
+  {% if reboot_hosts and can('operator') %}<form class="inline" method="post" action="/bulk" data-confirm="{{ reboot_hosts|length }} Hosts neu starten?">
+    <input type="hidden" name="target" value="reboot"><input type="hidden" name="type" value="reboot">
+    <button class="danger" type="submit">Alle {{ reboot_hosts|length }} neu starten</button></form>{% endif %}
+{% endcall %}
+
+{% set n_pending = pending|map(attribute='id')|unique|list|length %}
+<div class="kv-strip">
+  <div class="{{ 'warn' if by_kernel|length > 1 else 'ok' }}"><div class="n">{{ by_kernel|length }}</div><div class="l">verschiedene Kernel</div></div>
+  <div class="{{ 'warn' if n_pending else 'zero' }}"><div class="n">{{ n_pending }}</div><div class="l">Hosts mit Kernel-Update</div></div>
+  <div class="{{ 'crit' if reboot_hosts else 'zero' }}"><div class="n">{{ reboot_hosts|length }}</div><div class="l">Neustart erforderlich</div></div>
 </div>
-<div class="cols">
-  <div class="panel">
-    <h2 style="margin-top:0">Ausstehende Kernel-Updates</h2>
-    <table>
-      <tr><th>Host</th><th>Läuft</th><th>Paket</th><th>Neu</th></tr>
-      {% for p in pending %}<tr><td><a href="/hosts/{{ p.id }}">{{ p.hostname }}</a></td><td class="mono">{{ p.kernel }}</td><td>{{ p.name }}</td><td class="mono">{{ p.new_version }}</td></tr>
-      {% else %}<tr><td colspan="4" class="muted">Keine.</td></tr>{% endfor %}
-    </table>
+
+<section class="panel">
+  {{ m.sec_head('Laufende Kernel', 'Je Version die Hosts, die sie gerade geladen haben – die häufigste zuerst.') }}
+  {% if by_kernel %}
+  {% set top = by_kernel[0][1]|length %}
+  <div class="ver-rows">
+    {% for kernel, hosts in by_kernel %}
+    <div class="ver-row">
+      <div><div class="vname">{{ kernel }}</div><div class="vbar"><i style="width:{{ (hosts|length / top * 100)|round(0) }}%"></i></div></div>
+      <div class="hchips">{% for h in hosts %}<a class="hchip{{ ' crit' if h.reboot_required }}" href="/hosts/{{ h.id }}" title="{{ 'Neustart erforderlich' if h.reboot_required }}">{{ h.hostname }}</a>{% endfor %}</div>
+    </div>
+    {% endfor %}
   </div>
-  <div class="panel">
-    <h2 style="margin-top:0">Neustart erforderlich</h2>
-    {% if reboot_hosts %}
-    <table>{% for h in reboot_hosts %}<tr><td><a href="/hosts/{{ h.id }}">{{ h.hostname }}</a></td><td class="mono">{{ h.kernel }}</td></tr>{% endfor %}</table>
-    {% if can('operator') %}<form method="post" action="/bulk" data-confirm="Alle diese Hosts neu starten?" style="margin-top:12px">
-      <input type="hidden" name="target" value="reboot"><input type="hidden" name="type" value="reboot">
-      <button class="danger" type="submit">Alle neu starten</button>
-    </form>{% endif %}
-    {% else %}<p class="muted">Kein Host wartet auf einen Neustart.</p>{% endif %}
+  {% else %}<p class="muted">Noch keine Hosts gemeldet.</p>{% endif %}
+</section>
+
+<div class="cols">
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) auto">
+    <div class="rl-head"><h2>Kernel-Update bereit</h2><span class="muted">{{ n_pending }}</span></div>
+    {% for p in pending %}
+    <div class="rl-row compact">
+      <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ p.id }}?tab=updates">{{ p.hostname }}</a></div><div class="rl-sub">{{ p.name }}</div></div>
+      <div class="vto"><span class="old">{{ p.kernel }}</span> → <span class="new">{{ p.new_version }}</span></div>
+    </div>
+    {% else %}<div class="rl-empty">Alle Hosts haben den neuesten Kernel installiert.</div>{% endfor %}
+  </div>
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) auto">
+    <div class="rl-head"><h2>Neustart erforderlich</h2><span class="muted">{{ reboot_hosts|length }}</span></div>
+    {% for h in reboot_hosts %}
+    <div class="rl-row compact">
+      <div class="rl-main"><div class="rl-title"><span class="sdot crit"></span><a href="/hosts/{{ h.id }}">{{ h.hostname }}</a></div></div>
+      <div class="vto">{{ h.kernel }}</div>
+    </div>
+    {% else %}<div class="rl-empty">Kein Host wartet auf einen Neustart.</div>{% endfor %}
   </div>
 </div>
 {% endblock %}

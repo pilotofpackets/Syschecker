@@ -110,16 +110,27 @@ def software(request: Request, view: str = "categories", category: str = "", q: 
     categories = db.query("SELECT * FROM categories ORDER BY sort_order, name")
     hosts = db.query("SELECT id, hostname, profile FROM hosts ORDER BY hostname COLLATE NOCASE")
     ctx: dict = {"view": view, "categories": categories, "category": category, "q": q, "hosts": hosts}
-    if view == "categories":
-        matrix: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
-        for r in db.query("SELECT * FROM host_software ORDER BY name"):
-            matrix[r["host_id"]][r["category"]].append(r)
-        ctx["matrix"] = matrix
-        # Pro Kategorie: welche Software in welchen Versionen auf wie vielen Hosts
-        summary: dict[str, dict[str, Counter]] = defaultdict(lambda: defaultdict(Counter))
-        for r in db.query("SELECT category, name, version, host_id FROM host_software"):
-            summary[r["category"]][r["name"]][r["version"] or "?"] += 1
-        ctx["summary"] = summary
+    rows = db.query("SELECT s.*, h.hostname FROM host_software s JOIN hosts h ON h.id = s.host_id "
+                    "ORDER BY s.name, h.hostname COLLATE NOCASE")
+    ctx["cat_hits"] = Counter(r["category"] for r in rows)
+    if view in ("categories", "hosts"):
+        # Nach Kategorie: je Software die Versionen (häufigste zuerst) und wo sie laufen
+        cards: dict[str, dict[str, dict]] = defaultdict(dict)
+        for r in rows:
+            item = cards[r["category"]].setdefault(r["name"], {
+                "name": r["name"], "container": r["source"] != "package", "versions": Counter(), "hosts": []})
+            item["versions"][r["version"] or "?"] += 1
+            item["hosts"].append(r)
+        ctx["cards"] = [{"name": c["name"], "hosts": len({h["host_id"] for i in cards[c["name"]].values() for h in i["hosts"]}),
+                         "entries": sorted(cards[c["name"]].values(), key=lambda i: (-len(i["hosts"]), i["name"]))}
+                        for c in categories if cards.get(c["name"])]
+        ctx["empty_cats"] = [c["name"] for c in categories if not cards.get(c["name"])]
+        # Je Host: Software eines Hosts in Kategorie-Reihenfolge
+        order = {c["name"]: i for i, c in enumerate(categories)}
+        per_host: dict[str, list] = defaultdict(list)
+        for r in sorted(rows, key=lambda r: (order.get(r["category"], 999), r["name"])):
+            per_host[r["host_id"]].append(r)
+        ctx["per_host"] = per_host
     elif view == "added":
         ctx["added"] = db.query(
             "SELECT p.name, COUNT(DISTINCT p.host_id) AS hosts, COUNT(DISTINCT p.version) AS versions, "

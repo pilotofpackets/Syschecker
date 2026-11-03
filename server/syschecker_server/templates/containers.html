@@ -1,46 +1,54 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Container{% endblock %}
 {% block content %}
-<h1>Container</h1>
-<div class="panel">
-  <form method="get" class="form-row">
-    <label>Suche (Name oder Image)<input name="q" value="{{ q }}" placeholder="z. B. frigate"></label>
-    <label>Filter
-      <select name="filter">
-        {% for v, l in [('', 'alle'), ('problems', 'mit Problemen'), ('updates', 'mit Updates'), ('stopped', 'nicht laufend')] %}
-        <option value="{{ v }}" {{ 'selected' if filter == v }}>{{ l }}</option>{% endfor %}
-      </select></label>
-    <button type="submit">Anzeigen</button>
-  </form>
-  <table>
-    <tr><th>Host</th><th>Container</th><th>Image</th><th>Status</th><th>Health</th><th class="num">Restarts</th><th>Update</th></tr>
-    {% for c in rows %}
-    <tr>
-      <td><a href="/hosts/{{ c.host_id }}?tab=containers">{{ c.hostname }}</a></td>
-      <td><strong>{{ c.name }}</strong>{% if c.compose_project %}<br><span class="muted">{{ c.compose_project }}</span>{% endif %}</td>
-      <td class="mono">{{ c.image }}</td>
-      <td><span class="badge {{ 'ok' if c.state == 'running' else 'crit' if c.problem else '' }}">{{ c.state }}</span>
-        {% if c.problem %}<span class="badge crit">{{ c.problem }}</span>{% endif %}</td>
-      <td>{% if c.health %}<span class="badge {{ 'ok' if c.health == 'healthy' else 'crit' if c.health == 'unhealthy' else 'warn' }}">{{ c.health }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-      <td class="num">{{ c.restart_count or 0 }}</td>
-      <td>{% if c.recreate_needed %}<span class="badge warn">neu erstellen</span>{% elif c.update_available %}<span class="badge warn">Update verfügbar</span>{% else %}<span class="muted">aktuell</span>{% endif %}</td>
-    </tr>
-    {% else %}<tr><td colspan="7" class="muted">Keine Container gefunden. Der Agent ab Version 0.2.0 erkennt Docker/Podman automatisch.</td></tr>{% endfor %}
-  </table>
+{{ m.page_head('Container', 'Docker- und Podman-Container aller Hosts: was läuft, was hängt und wo ein neueres Image bereitliegt.') }}
+
+{% set qs = '&q=' ~ (q|urlq) if q else '' %}
+<div class="kv-strip">
+  <a href="/containers?{{ qs[1:] }}" class="{{ 'on' if not filter }}"><div class="n">{{ counts.total or 0 }}</div><div class="l">Container</div></a>
+  <a href="/containers?filter=problems{{ qs }}" class="{{ 'crit' if counts.problems else 'zero' }} {{ 'on' if filter == 'problems' }}"><div class="n">{{ counts.problems or 0 }}</div><div class="l">mit Problemen</div></a>
+  <a href="/containers?filter=updates{{ qs }}" class="{{ 'warn' if counts.updates else 'zero' }} {{ 'on' if filter == 'updates' }}"><div class="n">{{ counts.updates or 0 }}</div><div class="l">mit Update</div></a>
+  <a href="/containers?filter=stopped{{ qs }}" class="{{ '' if counts.stopped else 'zero' }} {{ 'on' if filter == 'stopped' }}"><div class="n">{{ counts.stopped or 0 }}</div><div class="l">nicht laufend</div></a>
 </div>
 
-{% if images %}
-<div class="panel">
-  <h2 style="margin-top:0">Images – welche Version läuft wo?</h2>
-  <table>
-    <tr><th>Image</th><th class="num">Versionen</th><th>Digest → Container</th></tr>
-    {% for image, by_digest in images %}
-    <tr><td class="mono">{{ image }}</td>
-      <td class="num">{% if by_digest|length > 1 %}<span class="badge warn">{{ by_digest|length }}</span>{% else %}1{% endif %}</td>
-      <td>{% for digest, cs in by_digest.items() %}<div><code title="{{ digest }}">{{ digest[7:19] if digest.startswith('sha256:') else digest }}</code>:
-        {% for c in cs %}<a href="/hosts/{{ c.host_id }}?tab=containers">{{ c.hostname }}/{{ c.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endfor %}</td></tr>
+{{ m.ptabs([('liste', 'Container', rows|length), ('images', 'Images', images|length)]) }}
+
+<section class="ptab" id="liste">
+  <div class="filterbar"><form method="get">{% if filter %}<input type="hidden" name="filter" value="{{ filter }}">{% endif %}
+    <div class="searchbox"><input name="q" value="{{ q }}" placeholder="Name oder Image, z. B. frigate" aria-label="Suche"></div></form>
+    {% if filter or q %}<a class="result-note" href="/containers">Filter zurücksetzen</a>{% endif %}</div>
+
+  {% for hostname, cs in rows|groupby('hostname') %}
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1.3fr) 170px 150px">
+    <div class="rl-head"><h2><a href="/hosts/{{ cs[0].host_id }}?tab=containers">{{ hostname }}</a></h2><span class="muted">{{ cs|length }} Container</span></div>
+    {% for c in cs %}
+    <div class="rl-row compact">
+      <div class="rl-main"><div class="rl-title"><span class="sdot {{ 'crit' if c.problem else 'ok' if c.state == 'running' else '' }}" title="{{ c.state }}"></span>{{ c.name }}</div>
+        <div class="rl-sub">{% if c.compose_project %}{{ c.compose_project }} · {% endif %}{{ {'running': 'läuft', 'exited': 'beendet', 'restarting': 'startet neu', 'paused': 'pausiert', 'created': 'angelegt', 'dead': 'tot'}.get(c.state, c.state) }}{% if c.restart_count %} · {{ c.restart_count }}× neu gestartet{% endif %}</div></div>
+      <div class="rl-mono" style="overflow-wrap:anywhere">{{ c.image }}</div>
+      <div>{% if c.problem %}<span class="badge crit">{{ c.problem }}</span>{% elif c.health %}<span class="badge {{ 'ok' if c.health == 'healthy' else 'crit' if c.health == 'unhealthy' else 'warn' }}">{{ c.health }}</span>{% else %}<span class="muted" style="font-size:12.5px">ohne Healthcheck</span>{% endif %}</div>
+      <div class="rl-actions">{% if c.recreate_needed %}<span class="badge warn">neu erstellen</span>{% elif c.update_available %}<span class="badge warn">Update verfügbar</span>{% else %}<span class="muted" style="font-size:12.5px">aktuell</span>{% endif %}</div>
+    </div>
     {% endfor %}
-  </table>
-</div>
-{% endif %}
+  </div>
+  {% else %}
+  {% if filter or q %}<div class="rowlist"><div class="rl-empty">Keine Container passen zum Filter.</div></div>
+  {% else %}{{ m.empty_state('🐳', 'Keine Container gefunden', 'Der Agent erkennt Docker und Podman automatisch (ab Version 0.2.0). Sobald ein Host Container meldet, erscheinen sie hier.', '/provisioning', 'Agent installieren', 'operator') }}{% endif %}
+  {% endfor %}
+</section>
+
+<section class="ptab" id="images">
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) 120px minmax(0, 1.6fr)">
+    {% for image, by_digest in images %}
+    <div class="rl-row compact">
+      <div class="rl-main"><div class="rl-title rl-mono" style="font-weight:600">{{ image }}</div></div>
+      <div>{% if by_digest|length > 1 %}<span class="badge warn">{{ by_digest|length }} Stände</span>{% else %}<span class="muted" style="font-size:12.5px">ein Stand</span>{% endif %}</div>
+      <div style="display:flex;flex-direction:column;gap:5px">{% for digest, cs in by_digest.items() %}
+        <div class="hchips"><code title="{{ digest }}" style="font-size:11px">{{ digest[7:19] if digest.startswith('sha256:') else digest }}</code>
+          {% for c in cs %}<a class="hchip" href="/hosts/{{ c.host_id }}?tab=containers">{{ c.hostname }}<span class="v">{{ c.name }}</span></a>{% endfor %}</div>{% endfor %}</div>
+    </div>
+    {% else %}<div class="rl-empty">Keine Images gemeldet.</div>{% endfor %}
+  </div>
+</section>
 {% endblock %}

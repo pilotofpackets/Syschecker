@@ -1,32 +1,51 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ name }}{% endblock %}
 {% block content %}
-<h1>Paket <code>{{ name }}</code></h1>
-<div class="panel">
-  <h2 style="margin-top:0">Installierte Versionen</h2>
-  <table>
-    <tr><th>Version</th><th class="num">Hosts</th><th>Hosts</th></tr>
+{% set n_sec = rows|selectattr('security')|list|length %}
+{% set n_old = rows|selectattr('new_version')|list|length %}
+{% set n_ok = rows|length - n_old %}
+<p class="muted" style="margin:0 0 4px;font-size:13px"><a href="/packages">Pakete</a> ›</p>
+{% set n_inst = rows|map(attribute='host_id')|unique|list|length %}
+{% set sub %}Installiert auf {{ n_inst }} von {{ n_inst + missing|length }} Hosts.{% endset %}
+{% call m.page_head(name, sub) %}
+  {% if n_old and can('operator') %}<a class="btn" href="/jobs/package-update?packages={{ name|urlq }}">Auf {{ n_old }} Host{{ 's' if n_old != 1 }} aktualisieren …</a>{% endif %}
+{% endcall %}
+
+<div class="kv-strip">
+  <div class="{{ 'ok' if n_ok else 'zero' }}"><div class="n">{{ n_ok }}</div><div class="l">aktuell</div></div>
+  <div class="{{ 'warn' if n_old - n_sec else 'zero' }}"><div class="n">{{ n_old - n_sec }}</div><div class="l">Update verfügbar</div></div>
+  <div class="{{ 'crit' if n_sec else 'zero' }}"><div class="n">{{ n_sec }}</div><div class="l">Sicherheitsupdate offen</div></div>
+  <div class="{{ '' if missing else 'zero' }}"><div class="n">{{ missing|length }}</div><div class="l">nicht installiert</div></div>
+</div>
+
+<section class="panel">
+  {{ m.sec_head('Versionen', 'Wie viele Hosts welche Version haben – die häufigste zuerst.') }}
+  <div class="ver-rows">
+    {% set top = (by_version.values()|map('length')|max) if by_version else 1 %}
     {% for version, hosts in by_version.items() %}
-    <tr><td class="mono">{{ version }}</td><td class="num">{{ hosts|length }}</td>
-      <td>{% for h in hosts %}<a href="/hosts/{{ h.host_id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+    <div class="ver-row {{ 'crit' if hosts|selectattr('security')|list else 'warn' if hosts|selectattr('new_version')|list else 'ok' }}">
+      <div><div class="vname">{{ version }}</div><div class="vbar"><i style="width:{{ (hosts|length / top * 100)|round(0) }}%"></i></div></div>
+      <div class="hchips">{% for h in hosts %}<a class="hchip{{ ' crit' if h.security else ' warn' if h.new_version }}" href="/hosts/{{ h.host_id }}?tab=packages">{{ h.hostname }}</a>{% endfor %}</div>
+    </div>
     {% endfor %}
-  </table>
+  </div>
+</section>
+
+<div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1.4fr) 150px">
+  <div class="rl-head"><h2>Je Host</h2><span class="muted">{{ rows|length }}</span></div>
+  {% for r in rows %}
+  <div class="rl-row compact">
+    <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ r.host_id }}?tab=packages">{{ r.hostname }}</a></div><div class="rl-sub">{{ r.os_pretty }}</div></div>
+    <div class="vto">{% if r.new_version %}<span class="old">{{ r.version }}</span> → <span class="new">{{ r.new_version }}</span>{% else %}{{ r.version }}{% endif %}</div>
+    <div class="rl-actions">{% if r.security %}<span class="badge crit">Sicherheit</span>{% elif r.new_version %}<span class="badge warn">veraltet</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}</div>
+  </div>
+  {% endfor %}
 </div>
-<div class="panel">
-  <h2 style="margin-top:0">Pro Host</h2>
-  <table>
-    <tr><th>Host</th><th>OS</th><th>Installiert</th><th>Verfügbar</th><th></th></tr>
-    {% for r in rows %}
-    <tr><td><a href="/hosts/{{ r.host_id }}">{{ r.hostname }}</a></td><td>{{ r.os_pretty }}</td><td class="mono">{{ r.version }}</td>
-      <td class="mono">{{ r.new_version or '' }}</td>
-      <td>{% if r.security %}<span class="badge crit">Sicherheit</span>{% elif r.new_version %}<span class="badge warn">veraltet</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}</td></tr>
-    {% endfor %}
-  </table>
-</div>
+
 {% if missing %}
-<div class="panel">
-  <h2 style="margin-top:0">Nicht installiert auf</h2>
-  {% for h in missing %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}
-</div>
+<details class="fold" style="margin-top:14px"><summary>Nicht installiert auf {{ missing|length }} Host{{ 's' if missing|length != 1 }}</summary>
+  <div class="fold-body"><div class="hchips">{% for h in missing %}<a class="hchip" href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{% endfor %}</div></div>
+</details>
 {% endif %}
 {% endblock %}

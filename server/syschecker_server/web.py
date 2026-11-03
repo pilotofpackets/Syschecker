@@ -1013,20 +1013,26 @@ def host_delete(host_id: str, delete_vm: str = Form(""), confirm_name: str = For
 # --------------------------------------------------------------------------
 
 @router.get("/packages", response_class=HTMLResponse)
-def packages(request: Request, q: str = "", only_updates: str = "", user: str = Depends(require_web_user),
-             db: Database = Depends(get_db)):
-    if only_updates:
+def packages(request: Request, q: str = "", only_updates: str = "", show: str = "",
+             user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    show = show if show in ("updates", "security") else ("updates" if only_updates else "")
+    if show:
         rows = db.query(
             "SELECT name, COUNT(DISTINCT host_id) AS hosts, COUNT(DISTINCT new_version) AS versions, "
-            "MAX(security) AS security FROM updates WHERE name LIKE ? GROUP BY name "
-            "ORDER BY security DESC, hosts DESC, name LIMIT 1000", (f"%{q}%",))
+            "MAX(security) AS security, MAX(new_version) AS new_version FROM updates WHERE name LIKE ? "
+            + ("AND security = 1 " if show == "security" else "") +
+            "GROUP BY name ORDER BY security DESC, hosts DESC, name LIMIT 1000", (f"%{q}%",))
     else:
         rows = db.query(
             "SELECT p.name, COUNT(DISTINCT p.host_id) AS hosts, COUNT(DISTINCT p.version) AS versions, "
             "(SELECT COUNT(DISTINCT u.host_id) FROM updates u WHERE u.name = p.name) AS outdated, "
             "(SELECT MAX(u.security) FROM updates u WHERE u.name = p.name) AS security "
             "FROM packages p WHERE p.name LIKE ? GROUP BY p.name ORDER BY p.name LIMIT 1000", (f"%{q}%",))
-    return render(request, "packages.html", rows=rows, q=q, only_updates=only_updates)
+    counts = db.one("SELECT (SELECT COUNT(DISTINCT name) FROM packages) AS total, "
+                    "(SELECT COUNT(DISTINCT name) FROM updates) AS updates, "
+                    "(SELECT COUNT(DISTINCT name) FROM updates WHERE security = 1) AS security, "
+                    "(SELECT COUNT(*) FROM hosts) AS hosts")
+    return render(request, "packages.html", rows=rows, q=q, show=show, only_updates=show == "updates", counts=counts)
 
 
 @router.get("/packages/{name}", response_class=HTMLResponse)
@@ -1040,6 +1046,7 @@ def package_detail(request: Request, name: str, user: str = Depends(require_web_
     by_version: dict[str, list] = defaultdict(list)
     for r in rows:
         by_version[r["version"]].append(r)
+    by_version = dict(sorted(by_version.items(), key=lambda kv: -len(kv[1])))   # häufigste Version zuerst
     missing = db.query("SELECT id, hostname FROM hosts WHERE id NOT IN (SELECT host_id FROM packages WHERE name = ?) "
                        "ORDER BY hostname", (name,))
     return render(request, "package.html", name=name, rows=rows, by_version=by_version, missing=missing)
@@ -1061,7 +1068,10 @@ def containers_view(request: Request, q: str = "", filter: str = "", user: str =
     for r in db.query("SELECT c.image, c.image_digest, c.name, c.host_id, h.hostname FROM containers c "
                       "JOIN hosts h ON h.id = c.host_id ORDER BY c.image"):
         images[r["image"] or "?"][r["image_digest"] or "lokal gebaut"].append(r)
-    return render(request, "containers.html", rows=rows, q=q, filter=filter,
+    counts = db.one("SELECT COUNT(*) AS total, SUM(problem != '') AS problems, "
+                    "SUM(update_available = 1 OR recreate_needed = 1) AS updates, SUM(state != 'running') AS stopped "
+                    "FROM containers")
+    return render(request, "containers.html", rows=rows, q=q, filter=filter, counts=counts,
                   images=sorted(images.items()))
 
 

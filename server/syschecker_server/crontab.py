@@ -32,6 +32,8 @@ def describe(schedule: str) -> str:
         return f"alle {minute[2:]} Minuten"
     if minute.isdigit() and hour == "*" and dom == mon == dow == "*":
         return f"stündlich zur Minute {int(minute)}"
+    if minute.isdigit() and hour.startswith("*/") and hour[2:].isdigit() and dom == mon == dow == "*":
+        return f"alle {hour[2:]} Stunden zur Minute {int(minute)}"
     if minute.isdigit() and hour.isdigit() and mon == "*":
         t = f"{int(hour):02d}:{int(minute):02d}"
         if dom == "*" and dow == "*":

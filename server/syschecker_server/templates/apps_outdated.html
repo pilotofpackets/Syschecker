@@ -1,51 +1,68 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Veraltete Programme{% endblock %}
 {% block content %}
-<h1>Veraltete Programme</h1>
-<p class="muted">Programme auf Windows- und macOS-Rechnern, für die es eine neuere Version gibt – Windows laut <strong>winget</strong> (Herstellerkatalog, alle {{ cfg.winget_hours }} Stunde{{ 'n' if cfg.winget_hours != 1 }}),
-  macOS im Vergleich mit dem öffentlichen <strong>Homebrew-Katalog</strong> (neu geladen alle {{ cfg.cask_hours }} Stunde{{ 'n' if cfg.cask_hours != 1 }}, verglichen bei jedem Bericht eines Macs). Apple-eigene Programme und Windows-Updates stehen unter Updates.
-  {% if cfg.scope == 'risky' %}Als <strong>Sicherheitslücke</strong> zählen die riskanten Programme (<span class="badge crit">riskant</span>, Liste unten).{% else %}Jedes veraltete Programm zählt als <strong>Sicherheitslücke</strong>.{% endif %}</p>
+{{ m.page_head('Veraltete Programme', 'Programme auf Windows- und macOS-Rechnern, für die es eine neuere Version gibt. Apple-eigene Programme und Windows-Updates stehen unter Updates.') }}
 
-{% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – siehe „Einstellungen“ unten.</div>{% endif %}
-<div class="note"><strong>Grenzen – nicht jedes Programm wird erfasst:</strong>
-  <ul style="margin:4px 0 0 18px;padding:0">
+{% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – siehe Reiter „Einstellungen“.</div>{% endif %}
+{% set n_hosts = groups|map(attribute='hosts')|sum(start=[])|map(attribute='id')|unique|list|length %}
+{% set n_risky = groups|selectattr('risky')|list|length %}
+<div class="kv-strip">
+  <div class="{{ 'warn' if groups else 'zero' }}"><div class="n">{{ groups|length }}</div><div class="l">veraltete Programme</div></div>
+  <div class="{{ 'crit' if n_risky else 'zero' }}"><div class="n">{{ n_risky }}</div><div class="l">davon riskant</div></div>
+  <div class="{{ '' if n_hosts else 'zero' }}"><div class="n">{{ n_hosts }}</div><div class="l">betroffene Rechner</div></div>
+</div>
+
+{{ m.ptabs([('programme', 'Programme', groups|length), ('erfasst', 'Was wird erfasst?'), ('settings', 'Einstellungen')]) }}
+
+<section class="ptab" id="programme">
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1.6fr) auto">
+    {% for g in groups %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title">{{ g.name }}{% if g.risky %}<span class="badge crit">riskant</span>{% endif %}</div>
+        <div class="rl-sub">neueste Version <span class="vto"><span class="new">{{ g.available }}</span></span></div></div>
+      <div class="hchips">{% for h in g.hosts %}<a class="hchip" href="/hosts/{{ h.id }}?tab=updates">{{ h.hostname }}<span class="v">{{ h.installed }}</span></a>{% endfor %}</div>
+      <div class="rl-actions">{% if can('operator') %}
+        {% if g.hosts|selectattr('os_id', 'equalto', 'windows')|selectattr('app_id')|list %}<form class="inline" method="post" action="/apps/outdated/update" data-confirm="{{ g.name }} auf allen betroffenen Windows-Rechnern per winget aktualisieren?"><input type="hidden" name="name" value="{{ g.name }}"><button class="small" type="submit">Windows aktualisieren</button></form>{% endif %}
+        {% if g.hosts|selectattr('os_id', 'equalto', 'macos')|list %}<form class="inline" method="post" action="/apps/outdated/remind" data-confirm="Die Benutzer der betroffenen Macs per Mitteilung erinnern?"><input type="hidden" name="name" value="{{ g.name }}"><button class="small secondary" type="submit">Mac-Benutzer erinnern</button></form>{% endif %}
+      {% endif %}</div>
+    </div>
+    {% else %}<div class="rl-empty">Keine veralteten Programme gemeldet.</div>{% endfor %}
+  </div>
+</section>
+
+<section class="ptab panel" id="erfasst">
+  {{ m.sec_head('Woher die Daten kommen') }}
+  <p>Windows laut <strong>winget</strong> (Herstellerkatalog, {% if cfg.winget_hours == 1 %}jede Stunde{% else %}alle {{ cfg.winget_hours }} Stunden{% endif %}),
+    macOS im Vergleich mit dem öffentlichen <strong>Homebrew-Katalog</strong> (neu geladen {% if cfg.cask_hours == 1 %}jede Stunde{% else %}alle {{ cfg.cask_hours }} Stunden{% endif %}, verglichen bei jedem Bericht eines Macs).
+    {% if cfg.scope == 'risky' %}Als <strong>Sicherheitslücke</strong> zählen die riskanten Programme (<span class="badge crit">riskant</span>, Liste unter Einstellungen).{% else %}Jedes veraltete Programm zählt als <strong>Sicherheitslücke</strong>.{% endif %}</p>
+  {{ m.sec_head('Grenzen – nicht jedes Programm wird erfasst') }}
+  <ul style="margin:4px 0 8px 18px;padding:0">
     <li><strong>Windows:</strong> Programme, die nur im <strong>Benutzerprofil</strong> installiert sind (z. B. Zoom, Teams oder Chrome „nur für mich“ unter <code>%LOCALAPPDATA%</code>), sieht winget unter dem Systemkonto nicht – sie fehlen hier. Auf Windows Server ohne winget gibt es keine Liste.</li>
     <li><strong>macOS:</strong> Programme, die der <strong>Homebrew-Katalog nicht kennt</strong> (Branchen- und Eigenentwicklungen, manche App-Store-Apps), fehlen hier. Verglichen wird über den Programmnamen.</li>
   </ul>
-  Die vollständige Programmliste steht je Rechner im Reiter „Software“ bzw. „Programme“.</div>
-<div class="panel">
-  <table><tr><th>Programm</th><th>neueste Version</th><th>Rechner</th><th></th></tr>
-    {% for g in groups %}<tr>
-      <td><strong>{{ g.name }}</strong> {% if g.risky %}<span class="badge crit">riskant</span>{% endif %}</td>
-      <td class="mono">{{ g.available }}</td>
-      <td style="font-size:13px">{% for h in g.hosts %}<a href="/hosts/{{ h.id }}?tab=updates">{{ h.hostname }}</a> <span class="muted mono" style="font-size:11px">{{ h.installed }}</span>{{ ', ' if not loop.last }}{% endfor %}</td>
-      <td style="white-space:nowrap">{% if can('operator') %}
-        {% if g.hosts|selectattr('os_id', 'equalto', 'windows')|selectattr('app_id')|list %}<form class="inline" method="post" action="/apps/outdated/update" data-confirm="{{ g.name }} auf allen betroffenen Windows-Rechnern per winget aktualisieren?"><input type="hidden" name="name" value="{{ g.name }}"><button class="small" type="submit">Windows aktualisieren</button></form>{% endif %}
-        {% if g.hosts|selectattr('os_id', 'equalto', 'macos')|list %}<form class="inline" method="post" action="/apps/outdated/remind" data-confirm="Die Benutzer der betroffenen Macs per Mitteilung erinnern?"><input type="hidden" name="name" value="{{ g.name }}"><button class="small secondary" type="submit">Mac-Benutzer erinnern</button></form>{% endif %}
-      {% endif %}</td></tr>
-    {% else %}<tr><td colspan="4" class="muted">Keine veralteten Programme gemeldet.</td></tr>{% endfor %}
-  </table>
-</div>
+  <p class="muted">Die vollständige Programmliste steht je Rechner im Reiter „Software“ bzw. „Programme“.</p>
+</section>
 
-<details class="fold" id="settings"><summary>Einstellungen und Homebrew-Katalog</summary>
-  <div class="fold-body">
-  <p class="muted" style="font-size:12px">Homebrew-Katalog: {% if st.cask_sync %}{{ st.cask_count }} Programme, Stand {{ st.cask_sync|dt }}{% else %}noch nicht geladen{% endif %}{% if st.cask_error %} – <span class="badge crit">Fehler</span> {{ st.cask_error }}{% endif %}
-    {% if not st.macs %}(wird erst geladen, sobald es Macs gibt){% endif %}</p>
+<section class="ptab panel" id="settings">
+  {% set cask %}Homebrew-Katalog: {% if st.cask_sync %}{{ st.cask_count }} Programme{% else %}noch nicht geladen{% endif %}{% if not st.macs %} (wird erst geladen, sobald es Macs gibt){% endif %}{% endset %}
+  {{ m.sec_head('Einstellungen', cask) }}
+  {% if st.cask_sync %}<p class="help">Stand {{ st.cask_sync|dt }}{% if st.cask_error %} – <span class="badge crit">Fehler</span> {{ st.cask_error }}{% endif %}</p>{% endif %}
   {% if can('admin') %}
   <form method="post" action="/settings/appupdates">
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> veraltete Programme erfassen</label></p>
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="cask_sync" value="1" {{ 'checked' if cfg.cask_sync }}> Homebrew-Katalog regelmäßig laden (formulae.brew.sh, für Macs)</label></p>
-    <div class="fields">
-      <label class="field">Windows: winget abfragen alle … Stunden<input name="winget_hours" type="number" min="1" max="24" value="{{ cfg.winget_hours }}"></label>
-      <label class="field">macOS: Homebrew-Katalog laden alle … Stunden<input name="cask_hours" type="number" min="1" max="24" value="{{ cfg.cask_hours }}"></label>
-      <label class="field">Als Sicherheitslücke zählen<select name="scope">{% for k, v in SCOPES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.scope == k }}>{{ v }}</option>{% endfor %}</select></label>
+    <div class="form-grid">
+      <span class="lbl">Erfassen</span><div class="ctl"><label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> veraltete Programme erfassen</label>
+        <label class="check"><input type="checkbox" name="cask_sync" value="1" {{ 'checked' if cfg.cask_sync }}> Homebrew-Katalog regelmäßig laden (formulae.brew.sh, für Macs)</label></div>
+      <label class="lbl" for="ap_wh">Windows: winget abfragen</label><div class="ctl inline-fields"><input id="ap_wh" name="winget_hours" type="number" min="1" max="24" value="{{ cfg.winget_hours }}" style="max-width:90px"><span class="muted">Stunden</span></div>
+      <label class="lbl" for="ap_ch">macOS: Katalog laden</label><div class="ctl inline-fields"><input id="ap_ch" name="cask_hours" type="number" min="1" max="24" value="{{ cfg.cask_hours }}" style="max-width:90px"><span class="muted">Stunden</span></div>
+      <label class="lbl" for="ap_sc">Als Sicherheitslücke zählen</label><div class="ctl"><select id="ap_sc" name="scope">{% for k, v in SCOPES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.scope == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="ap_rp">Riskante Programme</label><div class="ctl"><textarea id="ap_rp" name="risky_patterns" rows="10" class="mono">{{ t(cfg.risky_patterns) }}</textarea>
+        <div class="help">Ein Muster je Zeile: ganzes Wort bzw. Wortfolge im Namen.</div></div>
+      <span class="lbl"></span><div class="ctl"><button type="submit">Speichern</button></div>
     </div>
-    <label class="field" style="margin-top:8px">Riskante Programme (ein Muster je Zeile: ganzes Wort bzw. Wortfolge im Namen)<textarea name="risky_patterns" rows="10" style="font-family:monospace;font-size:12px">{{ t(cfg.risky_patterns) }}</textarea></label>
-    <button type="submit" style="margin-top:8px">Speichern</button>
   </form>
-  <form method="post" action="/apps/catalog/sync" style="margin-top:8px"><button class="secondary" type="submit">Homebrew-Katalog jetzt laden</button></form>
+  <form method="post" action="/apps/catalog/sync" style="margin-top:10px"><button class="secondary" type="submit">Homebrew-Katalog jetzt laden</button></form>
   {% endif %}
-  <p class="muted" style="font-size:12px">Den Abstand bekommen die Windows-Agents mit der Antwort auf ihren nächsten Bericht (Agent ab 0.13.1-win; ältere fragen alle 6 Stunden). Nach einem Update-Job und „Inventar aktualisieren“ fragt der Agent sofort neu.</p>
-  </div>
-</details>
+  <p class="help" style="margin-top:12px">Den Abstand bekommen die Windows-Agents mit der Antwort auf ihren nächsten Bericht (Agent ab 0.13.1-win; ältere fragen alle 6 Stunden). Nach einem Update-Job und „Inventar aktualisieren“ fragt der Agent sofort neu.</p>
+</section>
 {% endblock %}
