@@ -124,7 +124,11 @@ def test_matching_on_report_and_notification(app, client, web):
                     {"advisory_id": "USN-9000-1", "package": "openssl", "fixed": "3.0.13-0ubuntu3.5"}]
     assert db.get_host(creds["host_id"])["vuln_count"] == 1
     # Seiten
-    assert "USN-9000-1" in web.get("/vulns").text and "CVE-2026-1111" in web.get("/vulns").text
+    page = web.get("/vulns").text
+    assert "USN-9000-1" in page and "CVE-2026-1111" in page
+    # Übersicht gruppiert je Meldung: betroffene Hosts als Links, Pakete einmal
+    assert page.count('class="vuln-item') == 1 and f'href="/hosts/{creds["host_id"]}?tab=vulns"' in page
+    assert ">libssl3t64<" in page and ">openssl<" in page
     assert "libssl3t64" in web.get(f"/hosts/{creds['host_id']}?tab=vulns").text
     assert "ubu01" in web.get("/vulns/USN-9000-1").text
     assert "mit bekannten Lücken" in web.get("/").text

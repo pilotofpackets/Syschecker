@@ -16,15 +16,33 @@ Täglicher Abgleich; {{ known }} Meldungen geladen.</p>
     <label>Mindestens<select name="severity"><option value="">alle</option>{% for s in ['low', 'moderate', 'important', 'critical'] %}<option value="{{ s }}" {{ 'selected' if s == severity }}>{{ s }}</option>{% endfor %}</select></label>
     <button type="submit" class="secondary">Filtern</button>
   </form>
-  <table>
-    <tr><th>Meldung</th><th>Schwere</th><th>CVEs</th><th>Pakete</th><th class="num">Hosts</th><th>Bekannt seit</th></tr>
-    {% for a in advisories %}
-    <tr><td><a href="/vulns/{{ a.id }}">{{ a.id }}</a><div class="muted" style="font-size:12px">{{ a.summary[:120] }}</div></td>
-      <td>{% if a.severity in ('critical', 'high', 'important') %}<span class="badge crit">{{ a.severity }}</span>{% elif a.severity %}<span class="badge warn">{{ a.severity }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-      <td style="font-size:12px">{% for c in (a.cves or '').split(',')[:4] if c %}<a href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a> {% endfor %}{% if (a.cves or '').split(',')|length > 4 %}…{% endif %}</td>
-      <td class="mono">{{ a.sources }}</td><td class="num">{{ a.hosts }}</td><td>{{ a.first_seen|dt }}</td></tr>
-    {% else %}<tr><td colspan="6" class="muted">{% if known %}Keine bekannten Lücken auf den Hosts – sehr gut.{% else %}Noch keine Meldungen geladen.{% endif %}</td></tr>{% endfor %}
-  </table>
+  {% if advisories %}<p style="margin:12px 0"><strong>{{ advisories|length }} Sicherheitsmeldung(en)</strong> auf {{ advisories|map(attribute='host_list')|sum(start=[])|map(attribute='id')|unique|list|length }} Host(s).</p>{% endif %}
+  <div class="vuln-list">
+  {% for a in advisories %}
+    <div class="vuln-item sev-{{ 'crit' if (a.severity or '')|lower in ('critical', 'high', 'important') else 'warn' if a.severity else 'none' }}">
+      <div class="vuln-head">
+        <a class="vuln-id" href="/vulns/{{ a.id }}">{{ a.id }}</a>
+        {% if a.severity %}<span class="badge {{ 'crit' if a.severity|lower in ('critical', 'high', 'important') else 'warn' }}">{{ a.severity }}</span>{% endif %}
+        <span class="vuln-sum" title="{{ a.summary }}">{{ a.summary }}</span>
+        <span class="muted vuln-date" title="hier bekannt seit {{ a.first_seen|dt }}">{{ (a.published or '')[:10] }}</span>
+      </div>
+      <div class="vuln-body">
+        <div class="vuln-pkgs">
+          <span class="vuln-ver">{{ a.hosts }} Host(s):</span>
+          {% for h in a.host_list %}<a class="pkg-chip host-chip" href="/hosts/{{ h.id }}?tab=vulns">{{ h.hostname }}</a>{% endfor %}
+        </div>
+        {% if a.cve_list %}<details class="vuln-cves"><summary>{{ a.cve_list|length }} CVE{{ 's' if a.cve_list|length != 1 }}</summary>
+          <div>{% for c in a.cve_list %}<a class="mono" href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a>{% endfor %}</div></details>{% endif %}
+      </div>
+      <div class="vuln-pkgs" style="margin-top:6px">
+        {% if a.same_versions %}<span class="vuln-ver"><span class="mono">{{ a.same_versions[0] }}</span> → <span class="mono ok-text">{{ a.same_versions[1] or 'Update' }}</span></span>
+        {% elif a.fixed_versions %}<span class="vuln-ver">behoben in <span class="mono ok-text">{{ a.fixed_versions|join(', ') }}</span></span>{% endif %}
+        {% for p in a.packages[:12] %}<span class="pkg-chip mono">{{ p }}</span>{% endfor %}
+        {% if a.packages|length > 12 %}<a class="muted" style="font-size:12px" href="/vulns/{{ a.id }}">… und {{ a.packages|length - 12 }} weitere</a>{% endif %}
+      </div>
+    </div>
+  {% else %}<p class="muted">{% if known %}Keine bekannten Lücken auf den Hosts – sehr gut.{% else %}Noch keine Meldungen geladen.{% endif %}</p>{% endfor %}
+  </div>
   <p class="muted">Behebung: meist reicht „Updates installieren“ (nur Sicherheit). Bleibt ein Treffer danach stehen, fehlt die Paketquelle oder das Paket ist gehalten.</p>
 </div>
 

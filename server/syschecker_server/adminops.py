@@ -527,4 +527,18 @@ def vuln_advisories(db: Database, host: str = "", severity: str = "") -> list[di
         rows = [r for r in rows if vulns.severity_rank(r["severity"]) >= vulns.severity_rank(severity)]
     rows.sort(key=lambda r: r["published"], reverse=True)                       # neueste zuerst …
     rows.sort(key=lambda r: (-vulns.severity_rank(r["severity"]), -r["hosts"]))  # … innerhalb von Schwere/Hosts
+    # je Meldung: betroffene Hosts und Pakete (für die Karten der Übersicht)
+    detail: dict[str, list] = {}
+    for h in db.query("SELECT v.advisory_id, v.host_id, v.package, v.installed, v.fixed, hs.hostname FROM vuln_hits v "
+                      "JOIN hosts hs ON hs.id = v.host_id " + ("WHERE v.host_id = ? " if host else "") +
+                      "ORDER BY hs.hostname, v.package", (host,) if host else ()):
+        detail.setdefault(h["advisory_id"], []).append(h)
+    for r in rows:
+        hits = detail.get(r["id"], [])
+        r["host_list"] = list({h["host_id"]: {"id": h["host_id"], "hostname": h["hostname"]} for h in hits}.values())
+        r["packages"] = sorted({h["package"] for h in hits})
+        versions = {(h["installed"], h["fixed"]) for h in hits}
+        r["same_versions"] = versions.pop() if len(versions) == 1 else None
+        r["fixed_versions"] = sorted({h["fixed"] for h in hits if h["fixed"]})
+        r["cve_list"] = [c.strip() for c in (r.get("cves") or "").split(",") if c.strip()]
     return rows
