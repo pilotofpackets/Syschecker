@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -240,6 +241,25 @@ def _start(request: Request, db: Database, plan_id: int, plan: dict, user: str):
                     msg="Bauplan gespeichert")
 
 
+def provision_steps(phase: dict, waited: int) -> list[str]:
+    """Zustand der vier Schritte einer Proxmox-Bereitstellung: done | wait (läuft gerade) | fail | todo.
+    waited = Sekunden seit der letzten Meldung."""
+    reached = [True, phase["firstboot"] or phase["fetched"] or phase["connected"],
+               phase["fetched"] or phase["connected"], phase["connected"]]
+    out, current = [], True
+    for i, ok in enumerate(reached):
+        if ok:
+            out.append("done")
+        elif current:
+            late = phase["failed"] if i >= 2 else False
+            late = late or waited > (600 if i == 3 and phase["fetched"] else 300)
+            out.append("fail" if late else "wait")
+            current = False
+        else:
+            out.append("todo")
+    return out
+
+
 @router.get("/plans/{plan_id}/live")
 def plan_live(plan_id: int, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
     """Status und Protokoll für die Live-Anzeige auf der Bauplan-Seite (ohne Neuladen)."""
@@ -260,8 +280,17 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
     can_operate = has_role((current_user(request) or {}).get("role"), "operator")
     # Hat die VM seit dem letzten Start install.sh geladen? (Protokoll ist deutsch gespeichert – Abgleich hier,
     # nicht im Template, dessen Texte beim Kompilieren übersetzt werden)
-    fetched = "install.sh geladen" in (row["log"] or "").split("gestartet (MAC")[-1]
+    since_start = (row["log"] or "").split("gestartet (MAC")[-1]
+    fetched = "install.sh geladen" in since_start
+    # Schritte der Proxmox-Bereitstellung seit dem letzten Start der VM: erster Start (Meldung des Firstboot-Skripts),
+    # install.sh geladen, Fehler in der VM, Agent registriert
+    phase = {"started": "gestartet (MAC" in (row["log"] or ""),
+             "firstboot": "Firstboot: VM hat den ersten Start erreicht" in since_start,
+             "fetched": fetched, "failed": "Firstboot: FEHLER in der VM" in since_start,
+             "connected": bool(row["host_id"])}
+    phase["steps"] = provision_steps(phase, int(time.time()) - row["updated_at"])
     return render(request, "plan.html", row=row, plan=plan, summary=hostplan.summary, install_fetched=fetched,
+                  phase=phase,
                   installer_net=hostplan.installer_network(plan),
                   users=hostplan.desired_users(profile, plan), packages=hostplan.desired_packages(profile, plan),
                   base=base_url(request), prov=prov_url(request),

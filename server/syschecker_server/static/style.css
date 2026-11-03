@@ -673,3 +673,19 @@ details.sw-item > .hchips { padding: 0 0 10px; }
   header .menu-items { left: 8px !important; right: 8px !important; top: auto; min-width: 0; max-height: 70vh; overflow-y: auto; }
   header .menu-items.wide { grid-template-columns: 1fr; }
 }
+/* Bereitstellung: Schritte mit Status (erledigt / wartet / Problem) */
+.stepper { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.stepper li { position: relative; padding: 6px 0 6px 30px; font-size: 14px; }
+.stepper li::before { content: ""; position: absolute; left: 0; top: 7px; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--border); background: var(--panel); box-sizing: border-box; }
+.stepper li:not(:last-child)::after { content: ""; position: absolute; left: 8px; top: 27px; bottom: -7px; width: 2px; background: var(--border); }
+.stepper li.done::before { background: var(--ok); border-color: var(--ok); }
+.stepper li.done { color: var(--text); }
+.stepper li.done::before { content: "✓"; color: #fff; font-size: 11px; line-height: 14px; text-align: center; font-weight: 700; }
+.stepper li.wait { color: var(--muted); }
+.stepper li.wait::before { border-color: var(--accent); border-top-color: transparent; animation: spin 1s linear infinite; }
+.stepper li.fail { color: var(--crit); font-weight: 600; }
+.stepper li.fail::before { content: "!"; background: var(--crit); border-color: var(--crit); color: #fff; font-size: 12px; line-height: 14px; text-align: center; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .stepper li.wait::before { animation: none; } }
+.stepper li.todo { color: var(--muted); }

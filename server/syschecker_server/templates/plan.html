@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Bauplan {{ plan.hostname }}{% endblock %}
 {% block content %}
 {% set net = plan.network %}{% set px = plan.proxmox or {} %}
@@ -68,27 +69,44 @@ sudo dd if={{ plan.hostname }}.iso of=/dev/sdX bs=4M status=progress oflag=sync<
 </div>
 {% endif %}
 
-{% if plan.method == 'proxmox' and row.status == 'installiert' and not row.host_id and plan.managed != false and (now_ts - row.updated_at) > 600 %}
-<div class="panel" style="border-color:var(--warn)">
-  <h2 style="margin-top:0">Die VM läuft, aber der Agent meldet sich nicht?</h2>
-  {% if install_fetched %}
-  <p><span class="badge ok">Netzwerk ok</span> Die VM hat <code>install.sh</code> von syschecker geladen – sie erreicht syschecker also. Die Installation danach ist gescheitert oder der Agent startet nicht.
-  In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden:</p>
-  <pre>sudo tail -n 40 /var/log/cloud-init-output.log         # Ausgabe von install.sh – hier steht der Fehler
+{% if plan.method == 'proxmox' and plan.managed != false and phase.started %}
+{% set waited = now_ts - row.updated_at %}
+<div class="panel">
+  {{ m.sec_head('Bereitstellung', 'Was die neue VM bisher an syschecker gemeldet hat.') }}
+  <ol class="stepper">
+    <li class="done">VM in Proxmox erstellt und gestartet</li>
+    <li class="{{ phase.steps[1] }}">Erster Start: Firstboot-Skript läuft und erreicht syschecker</li>
+    <li class="{{ phase.steps[2] }}">Installationsskript von syschecker geladen</li>
+    <li class="{{ phase.steps[3] }}">Agent installiert und angemeldet</li>
+  </ol>
+  {% if not phase.connected and row.status == 'installiert' %}
+  {% if phase.failed %}
+  <div class="flash error" style="margin-top:12px">Die Installation in der VM ist gescheitert. Die Ausgabe hat die VM selbst geschickt – sie steht unten im <a href="#planlog">Protokoll</a> („FEHLER in der VM“).</div>
+  {% elif waited > 300 and phase.fetched %}
+  <div class="note" style="margin-top:12px"><strong>Die VM erreicht syschecker</strong> und hat das Installationsskript geladen, der Agent hat sich aber nicht angemeldet. In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden:
+  <pre style="margin:8px 0 0">sudo tail -n 40 /var/log/syschecker-firstboot.log      # Ausgabe der Installation – hier steht der Fehler
 sudo systemctl status syschecker-agent --no-pager      # läuft der Agent?
-sudo journalctl -u syschecker-agent -n 30 --no-pager   # was meldet der Agent?</pre>
+sudo journalctl -u syschecker-agent -n 30 --no-pager   # was meldet der Agent?</pre></div>
+  {% elif waited > 300 and phase.firstboot %}
+  <div class="note" style="margin-top:12px">Die VM hat sich beim ersten Start gemeldet, das Installationsskript aber nicht geladen. Meist ist das Einmal-Token ungültig geworden (Bauplan geändert oder neu erstellt) – „Neu installieren“ erzeugt ein neues. Details: <code>sudo tail -n 40 /var/log/syschecker-firstboot.log</code></div>
+  {% elif waited > 300 %}
+  <div class="note" style="margin-top:12px">
+    <strong>Seit {{ row.updated_at|ago }} keine Meldung aus der VM.</strong> Das Firstboot-Skript meldet sich beim ersten Start sofort bei syschecker – entweder ist es nicht gelaufen oder die VM erreicht <code>{{ base }}</code> nicht.
+    <ol style="margin:8px 0 0 18px;padding:0">
+      <li><strong>Firstboot-Snippet aktualisieren:</strong> Snippets aus früheren syschecker-Versionen melden sich nicht und hingen ohne Verbindung bis zu 20 Minuten. Den Befehl unter <a href="/settings/proxmox/setup#snippet">Einrichtung in Proxmox</a> auf <strong>jedem Node</strong> erneut ausführen, dann „Neu installieren“.</li>
+      <li><strong>Netzwerk der VM:</strong> bekommt sie eine Adresse (DHCP bzw. statische IP, Bridge, VLAN im Bauplan)? Trennt eine Firewall sie von <code>{{ base }}</code>? Lässt sich der Name in der Adresse in der VM auflösen?</li>
+      <li><strong>Template:</strong> muss aus einem Cloud-Image mit Cloud-Init-Laufwerk entstehen (<a href="/settings/proxmox/setup#template">Befehle erzeugen</a>).</li>
+    </ol>
+    <p style="margin:8px 0 4px">In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden und prüfen:</p>
+    <pre style="margin:0">ip -br addr; ip route                                  # Adresse und Gateway?
+curl -sS {{ base }}/healthz; echo                      # muss {"ok":true} liefern
+sudo cloud-init status --long                          # „running“ = läuft noch, „error“ = Fehler
+sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt getan hat</pre>
+  </div>
   {% else %}
-  <p><span class="badge warn">keine Verbindung</span> Seit {{ row.updated_at|ago }} hat die VM <code>install.sh</code> nicht geladen – sie hat syschecker nie erreicht.
-  Internet braucht sie dafür nicht, nur eine Verbindung zu <code>{{ base }}</code>. In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden und nacheinander:</p>
-  <pre>ip -br addr; ip route                                  # hat die VM eine Adresse und ein Gateway?
-curl -sS {{ base }}/healthz; echo                      # muss {"ok":true} liefern, sonst erreicht die VM syschecker nicht
-sudo cloud-init status --long                          # „running“ = erster Start läuft noch; „error“ = Fehler
-sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt getan hat
-sudo cat /sys/class/dmi/id/product_serial; echo        # muss eine lange Zeichenkette sein (das Einmal-Token)</pre>
-  <p class="muted" style="font-size:13px">Häufige Ursachen: die VM bekommt keine Adresse (DHCP bzw. statische IP, Bridge oder VLAN im Bauplan prüfen) · eine Firewall oder ein anderes Netz trennt sie von <code>{{ base }}</code> · der Name in der syschecker-Adresse lässt sich in der VM nicht auflösen ·
-  Template ohne Cloud-Init-Laufwerk · Firstboot-Snippet fehlt auf dem Node, hat eine alte syschecker-Adresse oder stammt aus einer älteren syschecker-Version – das alte Snippet installierte vor dem Agent Pakete aus dem Internet und hing ohne Internet viele Minuten. Den aktuellen Befehl unter <a href="/settings/proxmox/setup">Verwaltung → Proxmox → Einrichtung</a> auf jedem Node erneut ausführen.</p>
+  <p class="muted" style="margin:10px 0 0;font-size:13px">Der erste Start dauert meist 1–3 Minuten. Diese Seite aktualisiert sich selbst.</p>
   {% endif %}
-  <p class="muted" style="font-size:13px;margin-bottom:0">Die Verbindung von syschecker zu Proxmox prüft <a href="/settings/proxmox?test=1">Verwaltung → Proxmox-Umgebungen → testen</a>.</p>
+  {% endif %}
 </div>
 {% endif %}
 {% if can('operator') and plan.method == 'proxmox' and row.status == 'installiert' and not row.host_id %}

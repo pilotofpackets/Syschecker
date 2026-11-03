@@ -554,6 +554,34 @@ def install_sh(request: Request, token: str, profile: str = "", mac: str = "", d
                                                            pubkey)), media_type=TEXT)
 
 
+FIRSTBOOT_MARK = "Firstboot:"   # Kennung im Bauplan-Protokoll (deutsch gespeichert, Abgleich in web_plans)
+
+
+@router.post("/provision/firstboot", tags=["provisioning"])
+async def firstboot_report(request: Request, token: str, step: str, db: Database = Depends(get_db)):
+    """Meldung des Firstboot-Skripts einer Proxmox-VM: „start“ (erster Start erreicht, mit Netzwerkdaten) bzw.
+    „failed“ (Agent nicht installiert, mit der Ausgabe des Skripts). Nur mit gültigem Bauplan-Token; landet im
+    Protokoll des Bauplans."""
+    if step not in ("start", "failed"):
+        raise HTTPException(status_code=400, detail="Unbekannter Schritt")
+    row = db.plan_by_token(token)
+    if not row:
+        raise HTTPException(status_code=404, detail="Ungültiges oder verbrauchtes Token")
+    if (row["log"] or "").count(FIRSTBOOT_MARK) >= 20:      # Schutz vor Endlosschleifen
+        return {"ok": True}
+    body = (await request.body())[:65536].decode("utf-8", "replace")
+    body = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", body)
+    lines = [l.rstrip() for l in body.splitlines() if l.strip()]
+    if step == "start":
+        net = [l for l in lines if not l.startswith("lo ") and ("UP" in l or l.startswith(("default", "nameserver")))]
+        db.plan_log(row["id"], f"{FIRSTBOOT_MARK} VM hat den ersten Start erreicht, syschecker ist erreichbar"
+                               + ("\n    " + "\n    ".join(net[:8]) if net else ""))
+    else:
+        db.plan_log(row["id"], f"{FIRSTBOOT_MARK} FEHLER in der VM – Agent nicht installiert. Ende der Ausgabe:\n    "
+                               + "\n    ".join(lines[-40:]))
+    return {"ok": True}
+
+
 def find_plan_row(db: Database, segment: str) -> dict | None:
     """Bauplan zum Pfadsegment: 'plan-<id>' (USB/ISO) oder eine MAC-Adresse (PXE/Proxmox)."""
     if segment.startswith("plan-") and segment[5:].isdigit():

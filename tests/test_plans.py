@@ -404,11 +404,27 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     assert resize == {"disk": "scsi0", "size": "40G"}
     page = web.get(f"/plans/{pid}").text
     assert "VM 123" in page and "gestartet" in page
-    # nach 10 Minuten ohne Abruf von install.sh: Hilfe für „VM erreicht syschecker nicht“
+    assert '<li class="wait">Erster Start' in page                      # Bereitstellung: Schritt läuft
+    # nach 5 Minuten ohne Meldung aus der VM: Hilfe (Snippet aktualisieren, Netzwerk, Template)
     db = app.state.db
     db.execute("UPDATE host_plans SET updated_at = updated_at - 900 WHERE id = ?", (pid,))
     page = web.get(f"/plans/{pid}").text
-    assert "keine Verbindung" in page and "Internet braucht sie dafür nicht" in page
+    assert "keine Meldung aus der VM" in page and "Firstboot-Snippet aktualisieren" in page
+    assert '<li class="fail">Erster Start' in page and '<li class="todo">Agent' in page
+    from syschecker_server import vms
+    vms.sync_all(db)
+    cid = db.one("SELECT cluster_id FROM proxmox_vms WHERE vmid = 123")["cluster_id"]
+    vm_page = web.get(f"/vms/{cid}/123").text
+    assert "Bereitstellung läuft" in vm_page and f'href="/plans/{pid}"' in vm_page
+    # Firstboot-Skript meldet sich: erster Start mit Netzwerkdaten; falsches Token und Schritt werden abgewiesen
+    assert client.post(f"/provision/firstboot?token=pl_falsch&step=start", content="x").status_code == 404
+    assert client.post(f"/provision/firstboot?token={plan_token}&step=rm", content="x").status_code == 400
+    net = "lo UNKNOWN 127.0.0.1/8\nens18 UP 10.0.10.25/24\ndefault via 10.0.10.1 dev ens18\nnameserver 10.0.10.53\n"
+    assert client.post(f"/provision/firstboot?token={plan_token}&step=start", content=net).json() == {"ok": True}
+    log = db.get_plan(pid)["log"]
+    assert "Firstboot: VM hat den ersten Start erreicht" in log and "ens18 UP 10.0.10.25/24" in log and "lo UNKNOWN" not in log
+    page = web.get(f"/plans/{pid}").text
+    assert '<li class="done">Erster Start' in page
 
     # VM meldet sich mit dem Token aus der Seriennummer -> Bauplan verbunden, Pakete/Benutzer als Jobs
     assert client.get(f"/install.sh?token=enroll-123&mac={mac}").status_code == 403   # global gesperrt
@@ -417,7 +433,14 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     assert "Maschine hat install.sh geladen" in db.get_plan(pid)["log"]       # Beleg: VM erreicht syschecker
     db.execute("UPDATE host_plans SET updated_at = updated_at - 900 WHERE id = ?", (pid,))
     page = web.get(f"/plans/{pid}").text
-    assert "Netzwerk ok" in page and "keine Verbindung" not in page
+    assert "Die VM erreicht syschecker" in page and "keine Meldung aus der VM" not in page
+    # Installation in der VM scheitert: Skript schickt seine Ausgabe, Seite verweist darauf
+    fail = "\n".join(f"Zeile {i}" for i in range(100)) + "\nE: Paket python3 nicht gefunden\n"
+    client.post(f"/provision/firstboot?token={plan_token}&step=failed", content=fail)
+    log = db.get_plan(pid)["log"]
+    assert "FEHLER in der VM" in log and "E: Paket python3 nicht gefunden" in log and "Zeile 10\n" not in log
+    page = web.get(f"/plans/{pid}").text
+    assert "Die Installation in der VM ist gescheitert" in page and '<li class="fail">Agent' in page
     r = client.post("/api/v1/agent/enroll", json={"enroll_token": plan_token, "machine_id": "app01-mid",
                                                   "hostname": "app01"})
     assert r.status_code == 200, r.text
@@ -496,10 +519,10 @@ def test_stuck_vm_can_be_recreated(web, pve, app):
             break
         time.sleep(0.1)
     assert db.get_plan(pid)["status"] == "installiert" and 123 in pve.vms
-    assert "Agent meldet sich nicht" not in web.get(f"/plans/{pid}").text          # noch nicht lange genug
+    assert "keine Meldung aus der VM" not in web.get(f"/plans/{pid}").text          # noch nicht lange genug
     db.execute("UPDATE host_plans SET updated_at = updated_at - 3600 WHERE id = ?", (pid,))
     page = web.get(f"/plans/{pid}").text
-    assert "Agent meldet sich nicht" in page and "cloud-init status" in page and "VM löschen und neu erstellen" in page
+    assert "keine Meldung aus der VM" in page and "cloud-init status" in page and "VM löschen und neu erstellen" in page
     assert "samt Festplatte und Snapshots gelöscht" in page and "vorher Backup" in page
     pve.vms[123]["status"] = "stopped"
     name = db.get_plan(pid)["plan"]["hostname"]
@@ -522,20 +545,55 @@ def test_proxmox_test_shows_all_good(web, pve):
     assert "Cloud-Init</span>" in page and "liegt auf allen Nodes" in page
 
 
-def test_firstboot_snippet_is_valid_cloud_config():
+def test_firstboot_snippet_is_valid_cloud_config(tmp_path):
     text = proxmox.firstboot_snippet("https://checker.lan", "-----BEGIN CERTIFICATE-----\nABC\n"
                                      "-----END CERTIFICATE-----")
     assert text.startswith("#cloud-config\n")
     data = yaml.safe_load(text)
     assert "BEGIN CERTIFICATE" in data["ca_certs"]["trusted"][0]
-    # zuerst der Agent (braucht nur syschecker), danach der Guest-Agent aus den Paketquellen mit Zeitlimit –
-    # ohne Internet darf das die Agent-Installation nicht aufhalten (kein blockierendes „packages:“)
+    # kein blockierendes „packages:“ – der Guest-Agent kommt nach dem Agent, mit Zeitlimit
     assert "packages" not in data
-    cmd = data["runcmd"][0][2]
-    assert "T=$(cat /sys/class/dmi/id/product_serial)" in cmd
-    assert '"https://checker.lan/install.sh?token=$T&mac=$MAC"' in cmd and cmd.endswith("| sh")
-    qga = data["runcmd"][1][2]
-    assert "qemu-guest-agent" in qga and "timeout 300" in qga
+    assert data["runcmd"] == [["sh", "/usr/local/sbin/syschecker-firstboot"]]
+    script = data["write_files"][0]["content"]
+    assert data["write_files"][0]["path"] == "/usr/local/sbin/syschecker-firstboot"
+    assert "U='https://checker.lan'" in script and "/sys/class/dmi/id/product_serial" in script
+    assert '"$U/install.sh?token=$T&mac=$MAC"' in script and "--connect-timeout 10" in script
+    assert "report start" in script and "report failed" in script and "timeout 300" in script
+    p = tmp_path / "fb.sh"
+    p.write_text(script)
+    assert subprocess.run(["sh", "-n", str(p)]).returncode == 0           # gültiges Shell-Skript
+    # Adresse landet in einfachen Anführungszeichen: nichts, was daraus ausbrechen kann
+    assert "U='https://x.lan/areboot'" in proxmox.firstboot_snippet("https://x.lan/a';reboot;'")
+
+
+def test_firstboot_script_reports_to_syschecker(tmp_path):
+    """Das Skript wirklich ausführen (curl/ip/sh als Attrappen): meldet „start“, lädt install.sh, meldet „failed“,
+    wenn install.sh scheitert – und bleibt nie hängen."""
+    script = yaml.safe_load(proxmox.firstboot_snippet("http://srv:8000"))["write_files"][0]["content"]
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    calls = tmp_path / "calls"
+    (bindir / "curl").write_text(f"""#!/bin/sh
+echo "curl $*" >> {calls}
+case "$*" in *install.sh*) out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+  printf 'echo installiere; echo kaputt >&2; exit 3\n' > "$out";; esac
+exit 0
+""")
+    (bindir / "ip").write_text("#!/bin/sh\necho 'default via 10.0.0.1 dev eth0'\n")
+    for name in ("curl", "ip"):
+        (bindir / name).chmod(0o755)
+    body = (script.replace("/var/log/syschecker-firstboot.log", str(tmp_path / "fb.log"))
+            .replace("/run/", str(tmp_path) + "/").replace("/sys/class/dmi/id/product_serial", str(tmp_path / "serial"))
+            .replace("command -v qemu-ga", "true || command -v qemu-ga").replace("systemctl", "true"))
+    (tmp_path / "serial").write_text("pl_TOKEN\n")
+    (tmp_path / "fb.sh").write_text(body)
+    env = {"PATH": f"{bindir}:/usr/bin:/bin"}
+    r = subprocess.run(["sh", str(tmp_path / "fb.sh")], env=env, capture_output=True, text=True, timeout=30)
+    log = calls.read_text()
+    assert "step=start" in log and "token=pl_TOKEN" in log and "install.sh?token=pl_TOKEN" in log
+    assert "step=failed" in log, log
+    assert "kaputt" in (tmp_path / "syschecker-fail.txt").read_text()
+    assert "FEHLER" in r.stdout
 
 
 def test_pxe_uses_plan_token_when_global_enrollment_is_disabled(web, client, app, profiles):

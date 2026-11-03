@@ -562,25 +562,58 @@ def locate(db: Database, vm: dict, client: "ProxmoxClient") -> dict:
 # VM erstellen
 # --------------------------------------------------------------------------
 
+FIRSTBOOT_SCRIPT = r"""#!/bin/sh
+# syschecker: erster Start einer von syschecker erstellten VM. Installiert den Agent mit dem Einmal-Token des
+# Bauplans (SMBIOS-Seriennummer, nur für root lesbar) und meldet den Fortschritt an syschecker – scheitert etwas,
+# steht die Ausgabe dieses Skripts im Protokoll des Bauplans. Protokoll in der VM: /var/log/syschecker-firstboot.log
+U='@URL@'
+LOG=/var/log/syschecker-firstboot.log
+T=$(tr -d ' \n' < /sys/class/dmi/id/product_serial 2>/dev/null)
+IF=$(ip route show default 2>/dev/null | awk '{print $5; exit}')
+MAC=$(cat "/sys/class/net/$IF/address" 2>/dev/null)
+report() {   # $1 = Schritt, $2 = Datei mit Details
+  curl -fsS --connect-timeout 10 --max-time 30 -X POST -H 'Content-Type: text/plain' --data-binary "@$2" \
+    "$U/provision/firstboot?token=$T&step=$1" >/dev/null 2>&1 || true
+}
+main() {
+  echo "$(date '+%F %T') syschecker-firstboot: Start (Server $U)"
+  command -v curl >/dev/null 2>&1 || { apt-get -qq update && apt-get -qq install -y curl; } \
+    || dnf -q -y install curl || zypper -q -n install curl || true
+  { ip -br addr 2>/dev/null || ip addr; ip route; grep -E '^nameserver' /etc/resolv.conf; } > /run/syschecker-net.txt 2>&1
+  report start /run/syschecker-net.txt
+  ok=0
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if curl -fsSL --connect-timeout 10 --max-time 120 -o /run/syschecker-install.sh "$U/install.sh?token=$T&mac=$MAC"; then
+      ok=1; break
+    fi
+    echo "syschecker nicht erreichbar (Versuch $i/10) – neuer Versuch in 6 s"; sleep 6
+  done
+  if [ "$ok" = 1 ] && sh /run/syschecker-install.sh; then
+    echo "$(date '+%F %T') syschecker-firstboot: Agent installiert"
+  else
+    echo "$(date '+%F %T') syschecker-firstboot: FEHLER – Agent nicht installiert"
+    tail -c 60000 "$LOG" > /run/syschecker-fail.txt; report failed /run/syschecker-fail.txt
+  fi
+  # QEMU-Guest-Agent aus den Paketquellen (für IP-Anzeige und Diagnose in Proxmox); ohne Paketquelle nach 5 min Schluss
+  command -v qemu-ga >/dev/null 2>&1 || timeout 300 sh -c 'if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y qemu-guest-agent; elif command -v dnf >/dev/null; then dnf -q -y install qemu-guest-agent; elif command -v zypper >/dev/null; then zypper -q -n install qemu-guest-agent; fi'
+  systemctl enable --now qemu-guest-agent 2>/dev/null || true
+}
+main 2>&1 | tee -a "$LOG"
+"""
+
+
 def firstboot_snippet(public_url: str, ca_pem: str = "") -> str:
     """Generisches Cloud-Init-Vendor-Snippet für alle von syschecker erstellten VMs. Enthält kein Geheimnis:
-    Das Einmal-Token des Bauplans steht in der SMBIOS-Seriennummer der VM (nur für root lesbar)."""
+    Das Einmal-Token des Bauplans steht in der SMBIOS-Seriennummer der VM (nur für root lesbar). Das Skript meldet
+    „erster Start erreicht“ (mit Netzwerkdaten) und bei einem Fehler seine Ausgabe an syschecker."""
+    url = re.sub(r"[^A-Za-z0-9:/._\-\[\]%@]", "", public_url.rstrip("/"))   # landet in einfachen Anführungszeichen
     lines = ["#cloud-config", "# syschecker: installiert beim ersten Start den Agent mit dem Einmal-Token des Bauplans"]
     if ca_pem:
         lines += ["ca_certs:", "  trusted:", "    - |"] + ["      " + l for l in ca_pem.strip().splitlines()]
-    # Erst der Agent – er braucht nur syschecker (curl und python3 sind in den Cloud-Images). Danach der
-    # QEMU-Guest-Agent aus den Paketquellen: ohne Internet bzw. Spiegel scheitert das nach höchstens 5 Minuten,
-    # ohne die Agent-Installation aufzuhalten (früher blockierte „packages:“ den ganzen ersten Start).
-    cmd = ("command -v curl >/dev/null 2>&1 || { apt-get -qq update && apt-get -qq install -y curl; } "
-           "|| dnf -q -y install curl || true; T=$(cat /sys/class/dmi/id/product_serial); "
-           "IF=$(ip route show default | awk '{print $5; exit}'); MAC=$(cat /sys/class/net/$IF/address); "
-           f"curl -fsSL --retry 10 --retry-delay 6 --retry-connrefused \"{public_url}/install.sh?token=$T&mac=$MAC\" | sh")
-    qga = ("command -v qemu-ga >/dev/null 2>&1 || timeout 300 sh -c "
-           "'if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y qemu-guest-agent; "
-           "elif command -v dnf >/dev/null; then dnf -q -y install qemu-guest-agent; "
-           "elif command -v zypper >/dev/null; then zypper -q -n install qemu-guest-agent; fi'; "
-           "systemctl enable --now qemu-guest-agent || true")
-    lines += ["runcmd:", f"  - [sh, -c, {json.dumps(cmd)}]", f"  - [sh, -c, {json.dumps(qga)}]"]
+    lines += ["write_files:", "  - path: /usr/local/sbin/syschecker-firstboot", "    permissions: '0700'",
+              "    content: |"]
+    lines += ["      " + l if l else "" for l in FIRSTBOOT_SCRIPT.replace("@URL@", url).splitlines()]
+    lines += ["runcmd:", "  - [sh, /usr/local/sbin/syschecker-firstboot]"]
     return "\n".join(lines) + "\n"
 
 

@@ -1,8 +1,12 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}VM {{ vm.vmid }}{% endblock %}
 {% block content %}
 <h1>VM {{ vm.vmid }} {{ vm.name }}</h1>
+{% if plan_row and not plan_row.host_id and plan_row.plan.managed != false and plan_row.status == 'installiert' %}
+<div class="note" style="margin-bottom:14px"><strong>Bereitstellung läuft – der syschecker-Agent hat sich noch nicht angemeldet.</strong>
+  Welche Schritte die VM schon gemeldet hat und was zu tun ist: <a href="/plans/{{ plan_row.id }}">Bauplan {{ plan_row.hostname }}</a>.</div>
+{% endif %}
 {% set back = '/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid %}
 {% include "_vm_panel.html" %}
 {% if not vm.template %}
@@ -64,7 +68,10 @@
   <div class="toolbar" style="margin:0"><h2 style="margin:0">Gastsystem <span class="muted" style="font-size:14px;font-weight:normal">(QEMU-Guest-Agent, nur lesend)</span></h2>
     {% if can('operator') %}<form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/guest"><button class="small secondary" type="submit">jetzt lesen</button></form>{% endif %}</div>
   {% if not guest %}<p class="muted">Noch nicht gelesen. Voraussetzung: QEMU-Guest-Agent in der VM (Linux: Paket <code>qemu-guest-agent</code>, Windows: <code>virtio-win-guest-tools</code>) und in Proxmox unter Optionen eingeschaltet. Wird alle 30 Minuten gelesen, solange die VM läuft.</p>
-  {% elif guest.error %}<p class="muted">Guest-Agent antwortet nicht ({{ guest.error }}) – {{ guest.at|ago }}.</p>
+  {% elif guest.error %}<p class="muted">Der QEMU-Guest-Agent läuft in der VM (noch) nicht – zuletzt geprüft {{ guest.at|ago }}.
+    {% if plan_row %}syschecker installiert ihn beim ersten Start nach dem eigenen Agent aus den Paketquellen; ohne Paketquelle (Internet bzw. Spiegel) bleibt er aus. Stand der Bereitstellung: <a href="/plans/{{ plan_row.id }}">Bauplan</a>.
+    {% else %}In der VM das Paket <code>qemu-guest-agent</code> (Windows: <code>virtio-win-guest-tools</code>) installieren und in Proxmox unter Optionen einschalten.{% endif %}
+    <span style="font-size:12px">Technisch: {{ guest.error }}</span></p>
   {% else %}
   <dl class="facts">
     <dt>Betriebssystem</dt><dd>{{ guest.os['pretty-name'] or guest.os.name or '–' }} {% if guest.os['kernel-release'] %}<span class="muted mono" style="font-size:12px">{{ guest.os['kernel-release'] }}</span>{% endif %}</dd>

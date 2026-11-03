@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Zustände bekommen daneben `status_label` bzw. `state_label`. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**369 Endpunkte.**
+**370 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -469,6 +469,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/windows/unattend.xml` | viewer | Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |
 | GET | `/ca.crt` | öffentlich | Öffentliches CA-Zertifikat (falls SYSCHECKER_CA_FILE gesetzt ist). |
 | GET | `/install.sh` | Registrierungs-Token (Parameter) | Install Sh |
+| POST | `/provision/firstboot` | Provisionierungs-/Bauplan-Token im Pfad | Meldung des Firstboot-Skripts einer Proxmox-VM: „start“ (erster Start erreicht, mit Netzwerkdaten) bzw. „failed“ (Agent nicht installiert, mit der Ausgabe des Skripts). Nur mit gültigem Bauplan-Token; landet im Protokoll |
 | POST | `/provision/{token}/base-done` | Provisionierungs-/Bauplan-Token im Pfad | Ergebnis der Grundinstallation einer Maschine ohne Agent; verbraucht das Einmal-Token. |
 | GET | `/provision/{token}/cloud-init/{profile}` | Provisionierungs-/Bauplan-Token im Pfad | Cloud Init |
 | POST | `/provision/{token}/done` | Provisionierungs-/Bauplan-Token im Pfad | Install Done |
