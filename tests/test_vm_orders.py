@@ -150,3 +150,17 @@ def test_template_restricts_agent_mode(app, setup):
                (tpl["id"],))
     r = order(api, hostname="x1", managed=False)
     assert r.status_code == 422 and "nur Maschinen mit Agent" in r.text
+
+
+def test_vm_templates_page_cards_and_edit_sections(web, app, setup):
+    """Übersicht als Karten mit Größen, Bearbeiten als eigene Seite mit Abschnitten und Speichern-Leiste."""
+    tid = catalog.get_template(app.state.db, "ubuntu-klein")["id"]
+    web.post("/vm-templates", data={"id": str(tid), "name": "ubuntu-klein", "title": "Ubuntu klein",
+                                    "cluster": str(proxmox.list_clusters(app.state.db)[0]["id"]),
+                                    "template": "9000", "cores": "2", "memory": "2048", "disk": "20G",
+                                    "max_cores": "4", "max_memory": "8192", "max_disk": "100", "enabled": "0"})
+    page = web.get("/vm-templates").text
+    assert 'class="vt-card off"' in page and "pausiert" in page and "bis 8 GB" in page and "bis 100 GB" in page
+    edit = web.get(f"/vm-templates?edit={tid}").text
+    assert 'id="v-groesse"' in edit and 'class="savebar"' in edit and 'formaction="/vm-templates/%d/delete"' % tid in edit
+    assert 'name="enabled" value="0" checked' in edit and "vt-card" not in edit

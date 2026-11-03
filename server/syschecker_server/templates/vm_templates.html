@@ -2,57 +2,120 @@
 {% import "_macros.html" as m with context %}
 {% block title %}VM-Vorlagen{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">VM-Vorlagen</h1>
-  {% if clusters and can('admin') %}<a class="btn" href="/vm-templates?edit=new">+ Vorlage</a>{% endif %}
+{% if editing and can('admin') %}{% set t = tpl or defaults %}
+{# ---------- Bearbeiten: eigene Seite mit Abschnitten ---------- #}
+<p class="muted" style="margin:0 0 4px;font-size:13px"><a href="/vm-templates">VM-Vorlagen</a> ›</p>
+{{ m.page_head(tpl.title if tpl else 'Neue Vorlage', 'Was eine Bestellung über das Portal bzw. die API bekommt – und wie weit sie davon abweichen darf.') }}
+{% if px and px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
+<div class="settings-layout">
+  {{ m.settings_nav([('v-grund', 'Grunddaten'), ('v-quelle', 'Woher die VM kommt'), ('v-groesse', 'Größe'), ('v-netz', 'Netzwerk & Agent'), ('v-software', 'Software')]) }}
+  <div class="settings-main">
+  <form method="post" action="/vm-templates" id="vtform">
+    <input type="hidden" name="id" value="{{ tpl.id if tpl else '' }}">
+    <section class="panel" id="v-grund">
+      {{ m.sec_head('Grunddaten') }}
+      <div class="form-grid">
+        <label class="lbl" for="v_title">Titel</label><div class="ctl"><input id="v_title" name="title" value="{{ tpl.title if tpl else '' }}" placeholder="Ubuntu 26.04 – klein"><div class="help">So erscheint die Vorlage im Bestellportal.</div></div>
+        <label class="lbl" for="v_name">Kennung</label><div class="ctl"><input id="v_name" name="name" value="{{ tpl.name if tpl else '' }}" required pattern="[a-z0-9][a-z0-9._\-]{1,62}" placeholder="ubuntu-26.04-klein" class="mono"><div class="help">Für die API (<code>POST /api/v1/vms</code>): Kleinbuchstaben, Ziffern, Punkt, Bindestrich.</div></div>
+        <label class="lbl" for="v_desc">Beschreibung</label><div class="ctl"><input id="v_desc" name="description" value="{{ tpl.description if tpl else '' }}" placeholder="z. B. für Test-Webserver"></div>
+        <span class="lbl">Bestellbar</span><div class="ctl"><div class="choices" style="max-width:420px">
+          <label class="choice"><input type="radio" name="enabled" value="1" {{ 'checked' if not tpl or tpl.enabled }}><span><strong>Aktiv</strong><small>kann bestellt werden</small></span></label>
+          <label class="choice"><input type="radio" name="enabled" value="0" {{ 'checked' if tpl and not tpl.enabled }}><span><strong>Pausiert</strong><small>bleibt erhalten, nicht bestellbar</small></span></label></div></div>
+      </div>
+    </section>
+
+    <section class="panel" id="v-quelle">
+      {{ m.sec_head('Woher die VM kommt', 'Umgebung und Cloud-Image-Template in Proxmox. Neues Template anlegen: Einrichtung in Proxmox.') }}
+      <div class="form-grid">
+        <label class="lbl" for="v_cl">Proxmox-Umgebung</label><div class="ctl"><select id="v_cl" name="cluster">{% for c in clusters %}<option value="{{ c.id }}" {{ 'selected' if t.cluster == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
+        <label class="lbl" for="v_tpl">Template</label><div class="ctl"><select id="v_tpl" name="template">{% for x in (px.templates if px else []) %}<option value="{{ x.vmid }}" {{ 'selected' if t.template == x.vmid }}>{{ x.vmid }} – {{ x.name }}{{ ' (' ~ x.node ~ ')' if x.node }}</option>{% else %}<option value="{{ t.template or '' }}">{{ t.template or 'keine Templates gefunden' }}</option>{% endfor %}</select>
+          <div class="help"><a href="/settings/proxmox/setup#template">Neues Template anlegen</a></div></div>
+        <label class="lbl" for="v_node">Node</label><div class="ctl"><input id="v_node" name="node" value="{{ t.node }}" list="v_nodes" placeholder="Standard der Umgebung"><datalist id="v_nodes">{% for n in (px.nodes if px else []) %}<option>{{ n }}</option>{% endfor %}</datalist></div>
+        <label class="lbl" for="v_st">Storage</label><div class="ctl"><input id="v_st" name="storage" value="{{ t.storage }}" list="v_storages" placeholder="wie das Template"><datalist id="v_storages">{% for s in (px.storages if px else []) %}<option>{{ s }}</option>{% endfor %}</datalist></div>
+        <label class="lbl" for="v_br">Bridge</label><div class="ctl"><input id="v_br" name="bridge" value="{{ t.bridge }}" list="v_bridges" placeholder="Standard der Umgebung"><datalist id="v_bridges">{% for b in (px.bridges if px else []) %}<option>{{ b }}</option>{% endfor %}</datalist></div>
+      </div>
+    </section>
+
+    <section class="panel" id="v-groesse">
+      {{ m.sec_head('Größe', 'Standard für jede Bestellung; eine Bestellung darf bis zum Maximum mehr anfordern.') }}
+      <div class="size-grid">
+        <span></span><span class="size-h">Standard</span><span class="size-h">Maximum</span>
+        <label for="v_cores">vCPU</label><input id="v_cores" name="cores" type="number" min="1" value="{{ t.cores }}"><input name="max_cores" type="number" min="1" value="{{ t.max_cores }}" aria-label="vCPU Maximum">
+        <label for="v_mem">RAM (MB)</label><input id="v_mem" name="memory" type="number" min="256" step="256" value="{{ t.memory }}"><input name="max_memory" type="number" min="256" step="256" value="{{ t.max_memory }}" aria-label="RAM Maximum">
+        <label for="v_disk">Festplatte</label><input id="v_disk" name="disk" value="{{ t.disk }}" placeholder="20G"><span class="with-unit"><input name="max_disk" type="number" min="1" value="{{ t.max_disk }}" aria-label="Festplatte Maximum"><span>GB</span></span>
+      </div>
+    </section>
+
+    <section class="panel" id="v-netz">
+      {{ m.sec_head('Netzwerk & Agent') }}
+      <div class="form-grid">
+        <label class="lbl" for="v_vlans">Erlaubte VLANs</label><div class="ctl"><input id="v_vlans" name="vlans" value="{{ t.vlans }}" placeholder="30,40-49" class="mono"><div class="help">Leer = nur ohne VLAN, <code>*</code> = alle, sonst Liste und Bereiche.</div></div>
+        <span class="lbl">Agent</span><div class="ctl"><div class="choices">
+          {% for k, v in MANAGED_MODES.items() %}<label class="choice"><input type="radio" name="managed" value="{{ k }}" {{ 'checked' if t.managed == k }}><span><strong>{{ v }}</strong><small>{{ {'both': 'Bestellung entscheidet', 'managed': 'syschecker überwacht und verwaltet', 'unmanaged': 'nur VM und Grundinstallation'}[k] }}</small></span></label>{% endfor %}</div></div>
+      </div>
+    </section>
+
+    <section class="panel" id="v-software">
+      {{ m.sec_head('Software', 'Profil für Pakete, Benutzer und Soll-Zustand; dazu Pakete für jede bestellte VM.') }}
+      <div class="form-grid">
+        <label class="lbl" for="v_prof">Profil</label><div class="ctl"><select id="v_prof" name="profile"><option value="">– kein Profil –</option>{% for p in profiles %}<option {{ 'selected' if t.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select></div>
+        <span class="lbl">Zusätzliche Pakete</span><div class="ctl" style="max-width:none">{{ m.pkg_picker('packages', t.packages, pkg_groups(request)) }}</div>
+      </div>
+    </section>
+    <div class="savebar"><a class="btn secondary" href="/vm-templates">Abbrechen</a>
+      {% if tpl %}<button type="submit" class="link-btn danger" formaction="/vm-templates/{{ tpl.id }}/delete" formnovalidate data-confirm="Vorlage {{ tpl.title }} löschen? Bestehende VMs bleiben.">Vorlage löschen</button>{% endif %}
+      <span class="spacer" style="flex:1"></span><button type="submit">{{ 'Speichern' if tpl else 'Vorlage anlegen' }}</button></div>
+  </form>
+  </div>
 </div>
-{% if not clusters and not templates_ and not editing %}
+<script>
+// Andere Umgebung gewählt: Templates, Nodes, Storages und Bridges dieser Umgebung nachladen
+document.getElementById("v_cl").addEventListener("change", function () {
+  fetch("/proxmox/choices?cluster=" + encodeURIComponent(this.value), {credentials: "same-origin"}).then(function (r) { return r.json(); }).then(function (d) {
+    var sel = document.getElementById("v_tpl"); sel.innerHTML = "";
+    (d.templates || []).forEach(function (x) { var o = document.createElement("option"); o.value = x.vmid; o.textContent = x.vmid + " – " + x.name + (x.node ? " (" + x.node + ")" : ""); sel.appendChild(o); });
+    [["v_nodes", d.nodes], ["v_storages", d.storages], ["v_bridges", d.bridges]].forEach(function (p) {
+      var dl = document.getElementById(p[0]); dl.innerHTML = "";
+      (p[1] || []).forEach(function (v) { var o = document.createElement("option"); o.value = v; dl.appendChild(o); });
+    });
+  });
+});
+</script>
+
+{% else %}
+{# ---------- Übersicht: eine Karte je Vorlage ---------- #}
+{% call m.page_head('VM-Vorlagen', 'Was bestellt werden darf – über ein Bestellportal bzw. die API (POST /api/v1/vms). Jede Vorlage legt Umgebung, Template und Größe fest.') %}
+  {% if clusters and can('admin') %}<a class="btn" href="/vm-templates?edit=new">＋ Neue Vorlage</a>{% endif %}
+{% endcall %}
+{% if not clusters and not templates_ %}
 {{ m.empty_state('▦', 'Proxmox ist nicht eingerichtet',
     'VM-Vorlagen beschreiben, welche VMs bestellt werden dürfen (Umgebung, Template, Größe). Dafür zuerst eine Proxmox-Umgebung mit API-Token anlegen.',
     '/settings/proxmox', 'Proxmox einrichten') }}
+{% elif not templates_ %}
+{{ m.empty_state('▦', 'Noch keine Vorlagen', 'Eine Vorlage ist ein Angebot im Bestellkatalog: z. B. „Ubuntu 26.04 – klein“ mit 2 vCPU, 2 GB RAM und 20 GB Platte.', '/vm-templates?edit=new', 'Erste Vorlage anlegen') }}
 {% else %}
-<p class="muted">Katalog für Bestellungen – z. B. aus einem Bestellportal über die API (<code>POST /api/v1/vms</code>, siehe <code>docs/api-vms.md</code>).
-Eine Vorlage legt Umgebung, Template und Größe fest; Bestellungen dürfen die Größe bis zu den Grenzen ändern.</p>
-<div class="panel">
-  <table>
-    <tr><th>Kennung</th><th>Titel</th><th>Umgebung / Template</th><th>Standard</th><th>Grenzen</th><th>Agent</th><th></th></tr>
-    {% for t in templates_ %}
-    <tr style="{{ '' if t.enabled else 'opacity:.5' }}"><td class="mono">{{ t.name }}</td><td>{{ t.title }}<div class="muted" style="font-size:12px">{{ t.description }}</div></td>
-      <td>{% for c in clusters if c.id == t.cluster %}{{ c.name }}{% endfor %} / {{ t.node or 'Standard-Node' }} / {{ t.template }}</td>
-      <td>{{ t.cores }} vCPU · {{ t.memory }} MB · {{ t.disk }}{% if t.profile %}<div class="muted" style="font-size:12px">Profil {{ t.profile }}</div>{% endif %}</td>
-      <td class="muted">≤ {{ t.max_cores }} vCPU · {{ t.max_memory }} MB · {{ t.max_disk }} GB</td>
-      <td>{{ MANAGED_MODES[t.managed] }}<div class="muted" style="font-size:12px">VLAN: {{ t.vlans or 'keins' }}</div></td>
-      <td>{% if can('admin') %}<a class="btn secondary small" href="/vm-templates?edit={{ t.id }}">bearbeiten</a>
-        <form class="inline" method="post" action="/vm-templates/{{ t.id }}/delete" data-confirm="Vorlage löschen? Bestehende VMs bleiben."><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="7" class="muted">Noch keine Vorlagen.</td></tr>{% endfor %}
-  </table>
-</div>
-{% if editing and can('admin') %}{% set t = tpl or defaults %}
-<div class="panel">
-  <h2 style="margin-top:0">{{ 'Vorlage bearbeiten' if tpl else 'Neue Vorlage' }}</h2>
-  {% if px and px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
-  <form method="post" action="/vm-templates">
-    <input type="hidden" name="id" value="{{ tpl.id if tpl else '' }}">
-    <div class="fields">
-      <label class="field">Kennung (für die API)<input name="name" value="{{ tpl.name if tpl else '' }}" required pattern="[a-z0-9][a-z0-9._\-]{1,62}" placeholder="ubuntu-24.04-klein"></label>
-      <label class="field">Titel<input name="title" value="{{ tpl.title if tpl else '' }}" placeholder="Ubuntu 24.04 – klein"></label>
-      <label class="field">Beschreibung<input name="description" value="{{ tpl.description if tpl else '' }}"></label>
-      <label class="field">Aktiv<select name="enabled"><option value="1">ja</option><option value="0" {{ 'selected' if tpl and not tpl.enabled }}>nein</option></select></label>
-      <label class="field">Proxmox-Umgebung<select name="cluster">{% for c in clusters %}<option value="{{ c.id }}" {{ 'selected' if t.cluster == c.id }}>{{ c.name }}</option>{% endfor %}</select></label>
-      <label class="field">Node (leer = Standard)<input name="node" value="{{ t.node }}" list="nodes"><datalist id="nodes">{% for n in (px.nodes if px else []) %}<option>{{ n }}</option>{% endfor %}</datalist></label>
-      <label class="field">Template (VMID)<select name="template">{% for x in (px.templates if px else []) %}<option value="{{ x.vmid }}" {{ 'selected' if t.template == x.vmid }}>{{ x.vmid }} – {{ x.name }}</option>{% else %}<option value="{{ t.template or '' }}">{{ t.template or 'keine Templates gefunden' }}</option>{% endfor %}</select></label>
-      <label class="field">Profil (Pakete/Benutzer/Soll-Zustand)<select name="profile"><option value="">–</option>{% for p in profiles %}<option {{ 'selected' if t.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select></label>
-      <label class="field">Erlaubte VLANs (leer = nur ohne VLAN, * = alle, z. B. 30,40-49)<input name="vlans" value="{{ t.vlans }}" placeholder="30,40-49"></label>
-      <label class="field">Agent<select name="managed">{% for k, v in MANAGED_MODES.items() %}<option value="{{ k }}" {{ 'selected' if t.managed == k }}>{{ v }}</option>{% endfor %}</select></label>
-      <label class="field">vCPU (Standard / max.)<span style="display:flex;gap:6px"><input name="cores" type="number" min="1" value="{{ t.cores }}"><input name="max_cores" type="number" min="1" value="{{ t.max_cores }}"></span></label>
-      <label class="field">RAM MB (Standard / max.)<span style="display:flex;gap:6px"><input name="memory" type="number" min="256" step="256" value="{{ t.memory }}"><input name="max_memory" type="number" min="256" step="256" value="{{ t.max_memory }}"></span></label>
-      <label class="field">Platte (Standard, z. B. 20G / max. GB)<span style="display:flex;gap:6px"><input name="disk" value="{{ t.disk }}"><input name="max_disk" type="number" min="1" value="{{ t.max_disk }}"></span></label>
-      <label class="field">Bridge (leer = Standard)<input name="bridge" value="{{ t.bridge }}"></label>
-      <label class="field">Storage (leer = wie Template)<input name="storage" value="{{ t.storage }}"></label>
-      <div class="field" style="grid-column:1/-1">Pakete für jede bestellte VM (zusätzlich zum Profil){{ m.pkg_picker('packages', t.packages, pkg_groups(request)) }}</div>
+<div class="vt-grid">
+  {% for t in templates_ %}
+  <article class="vt-card{{ '' if t.enabled else ' off' }}">
+    <div class="vt-head">
+      <div><h2>{{ t.title }}</h2><code class="vt-id">{{ t.name }}</code></div>
+      {% if t.enabled %}<span class="badge ok">aktiv</span>{% else %}<span class="badge">pausiert</span>{% endif %}
     </div>
-    <button type="submit" style="margin-top:12px">Speichern</button>
-  </form>
+    {% if t.description %}<p class="vt-desc">{{ t.description }}</p>{% endif %}
+    <div class="vt-specs">
+      <div><span class="n">{{ t.cores }}</span><span class="l">vCPU</span><span class="max">bis {{ t.max_cores }}</span></div>
+      <div><span class="n">{{ (t.memory / 1024)|round(1)|string|replace('.0', '') }}</span><span class="l">GB RAM</span><span class="max">bis {{ (t.max_memory / 1024)|round(1)|string|replace('.0', '') }} GB</span></div>
+      <div><span class="n">{{ t.disk|replace('G', '') }}</span><span class="l">GB Platte</span><span class="max">bis {{ t.max_disk }} GB</span></div>
+    </div>
+    <dl class="vt-meta">
+      <dt>Quelle</dt><dd>{% for c in clusters if c.id == t.cluster %}{{ c.name }}{% else %}–{% endfor %} · {{ t.node or 'Standard-Node' }} · Template {{ t.template }}</dd>
+      <dt>Agent</dt><dd>{{ MANAGED_MODES[t.managed] }}</dd>
+      <dt>VLAN</dt><dd>{{ 'alle' if t.vlans == '*' else (t.vlans or 'keins') }}</dd>
+      {% if t.profile or t.packages %}<dt>Software</dt><dd>{% if t.profile %}Profil {{ t.profile }}{% endif %}{% if t.profile and t.packages %} · {% endif %}{% if t.packages|length == 1 %}1 Paket{% elif t.packages %}{{ t.packages|length }} Pakete{% endif %}</dd>{% endif %}
+    </dl>
+    {% if can('admin') %}<div class="vt-actions"><a class="btn small secondary" href="/vm-templates?edit={{ t.id }}">Bearbeiten</a></div>{% endif %}
+  </article>
+  {% endfor %}
 </div>
 {% endif %}
 {% endif %}
