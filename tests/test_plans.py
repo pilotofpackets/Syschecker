@@ -636,13 +636,13 @@ def test_template_commands_follow_cluster(web, pve, app):
     configure_pve(web, pve)
     page = web.get("/settings/proxmox/setup").text
     assert "Ubuntu 26.04 LTS" in page and "resolute-server-cloudimg-amd64.img" in page
-    assert "qm create 9000 " not in page                             # 9000 ist im Fake schon ein Template
+    assert "ID=9000;" not in page                                    # 9000 ist im Fake schon ein Template
     assert 'name="node"' in page and "<option selected>vmbr0</option>" in page and "local-lvm:cloudinit" in page
     taken = web.get("/settings/proxmox/setup?image=debian-13&vmid=9000&bridge=vmbr1&name=deb13").text
     assert "VMID 9000 ist schon belegt" in taken and "debian-13-genericcloud-amd64.qcow2" in taken
     assert "bridge=vmbr1" in taken and "--name deb13" in taken
     free = web.get("/settings/proxmox/setup?vmid=9100").text
-    assert "qm create 9100 " in free and "import-from=/var/tmp/resolute-server-cloudimg-amd64.img" in free
+    assert "ID=9100; IMG=/var/tmp/resolute-server-cloudimg-amd64.img" in free and "import-from=&#34;$IMG&#34;" in free
     bad = web.get("/settings/proxmox/setup?image=custom&url=https://x/a.img;rm%20-rf%20/").text
     assert "Ungültige Image-URL" in bad and "rm -rf" not in bad.split('id="tplcmd"', 1)[1].split("</pre>", 1)[0]
 
@@ -652,8 +652,11 @@ def test_cloudimages_commands():
     assert cloudimages.free_vmid({9000, 9001}) == 9002 and cloudimages.free_vmid({9000}, 123) == 123
     assert cloudimages.free_vmid({9000}, 9000) == 9001
     cmds = cloudimages.commands("ubuntu-24.04", 9005, "zfs-pool", "vmbr2")
-    assert cmds[0] == "wget -N -P /var/tmp https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
-    assert "--scsi0 zfs-pool:0,import-from=/var/tmp/noble-server-cloudimg-amd64.img" in cmds[2] and cmds[-1] == "qm template 9005"
+    text = "\n".join(cmds)
+    assert cmds[0] == "(" and cmds[1] == "set -e" and cmds[-1] == ")"     # Subshell: bricht beim ersten Fehler ab
+    assert "ID=9005; IMG=/var/tmp/noble-server-cloudimg-amd64.img" in text and "/etc/pve/nodes/*/qemu-server/$ID.conf" in text
+    assert "wget -N -P /var/tmp https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img ||" in text
+    assert '--scsi0 zfs-pool:0,import-from="$IMG"' in text and "qm template $ID" in text and "qm destroy $ID" in text
     for bad in (dict(storage="a b"), dict(bridge="vmbr0;reboot"), dict(name="x y"), dict(url="ftp://x")):
         args = {"image": "ubuntu-24.04", "vmid": 9005, "storage": "local", "bridge": "vmbr0", **bad}
         try:
@@ -661,3 +664,49 @@ def test_cloudimages_commands():
             raise AssertionError(bad)
         except ValueError:
             pass
+
+
+@pytest.mark.parametrize("scenario", ["ok", "no_download", "import_fails", "vmid_taken"])
+def test_cloudimage_block_on_proxmox_shell(tmp_path, scenario):
+    """Den erzeugten Block mit nachgebauten qm/wget ausführen: belegte VMID und gescheiterter Download brechen vor
+    dem Anlegen ab, ein Fehler danach entfernt die halbe VM wieder – die Shell bleibt offen."""
+    from syschecker_server import cloudimages
+    script = "\n".join(cloudimages.commands("ubuntu-26.04", 9002, "local-lvm", "vmbr0"))
+    bindir, calls = tmp_path / "bin", tmp_path / "calls"
+    bindir.mkdir(); (tmp_path / "var/tmp").mkdir(parents=True); (tmp_path / "etc/pve/nodes/pve/qemu-server").mkdir(parents=True)
+    if scenario == "vmid_taken":
+        (tmp_path / "etc/pve/nodes/pve/qemu-server/9002.conf").write_text("")
+    (bindir / "qm").write_text(f'#!/bin/sh\necho "qm $*" >> {calls}\n'
+                               f'[ "$1 $3" = "set --scsi0" ] && [ "{scenario}" = import_fails ] && exit 2\nexit 0\n')
+    (bindir / "wget").write_text(f'#!/bin/sh\n[ "{scenario}" = no_download ] && exit 4\n'
+                                 f'echo x > {tmp_path}/var/tmp/resolute-server-cloudimg-amd64.img\n')
+    for f in ("qm", "wget"):
+        (bindir / f).chmod(0o755)
+    body = script.replace("/etc/pve", str(tmp_path / "etc/pve")).replace("/var/tmp", str(tmp_path / "var/tmp"))
+    r = subprocess.run(["bash", "-c", body + "\necho noch-da"], env={"PATH": f"{bindir}:/usr/bin:/bin"},
+                       capture_output=True, text=True, timeout=30)
+    log = calls.read_text() if calls.exists() else ""
+    assert "noch-da" in r.stdout
+    if scenario == "ok":
+        assert "Fertig: Template 9002" in r.stdout and "qm template 9002" in log
+    elif scenario == "no_download":
+        assert "Download gescheitert" in r.stdout and log == ""
+    elif scenario == "import_fails":
+        assert "wird entfernt" in r.stdout and "qm destroy 9002 --purge" in log and "qm template" not in log
+    else:
+        assert "schon vergeben" in r.stdout and log == ""
+
+
+def test_template_without_system_disk_is_blocked():
+    """Template nur mit Cloud-Init-Laufwerk (Import gescheitert): Vorab-Prüfung stoppt, statt eine VM zu bauen, die nie
+    bootet."""
+    class Client:
+        def __init__(self, cfg):
+            self.cfg = cfg
+
+        def request(self, method, path):
+            return self.cfg
+    broken = {"ide2": "local-lvm:vm-9001-cloudinit,media=cdrom", "boot": "order=scsi0", "name": "ubuntu-26.04.01"}
+    assert "keine Systemplatte" in proxmox.check_template(Client(broken), "pve", 9001)
+    ok = dict(broken, scsi0="local-lvm:base-9001-disk-0,size=3584M")
+    assert proxmox.check_template(Client(ok), "pve", 9001) is None

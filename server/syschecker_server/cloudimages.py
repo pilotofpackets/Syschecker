@@ -74,11 +74,22 @@ def commands(image: str, vmid: int, storage: str, bridge: str, name: str = "", u
     fname = url.rsplit("/", 1)[-1] or "cloud-image.img"
     path = f"/var/tmp/{fname}"
     q = shlex.quote
+    # Ein Block in Klammern (Subshell): bricht beim ersten Fehler ab, ohne die Shell zu schließen. Vorher prüfen, ob die
+    # VMID im ganzen Cluster frei ist; scheitert etwas nach dem Anlegen, wird die halbe VM wieder entfernt.
     return [
-        f"wget -N -P /var/tmp {q(url)}",
-        f"qm create {vmid} --name {q(name)} --ostype l26 --memory 2048 --cores 2 "
+        "(",
+        "set -e",
+        f"ID={vmid}; IMG={q(path)}",
+        'if ls /etc/pve/nodes/*/qemu-server/$ID.conf /etc/pve/nodes/*/lxc/$ID.conf 2>/dev/null | grep -q .; then',
+        '  echo "FEHLER: VMID $ID ist im Cluster schon vergeben – in syschecker eine andere VMID wählen"; exit 1; fi',
+        f'wget -N -P /var/tmp {q(url)} || {{ echo "FEHLER: Download gescheitert – Internetzugang des Nodes prüfen"; exit 1; }}',
+        'test -s "$IMG" || { echo "FEHLER: $IMG fehlt – Download prüfen"; exit 1; }',
+        f"qm create $ID --name {q(name)} --ostype l26 --memory 2048 --cores 2 "
         f"--net0 virtio,bridge={bridge} --scsihw virtio-scsi-pci --agent enabled=1",
-        f"qm set {vmid} --scsi0 {storage}:0,import-from={q(path)}",
-        f"qm set {vmid} --ide2 {storage}:cloudinit --boot order=scsi0 --serial0 socket --vga serial0",
-        f"qm template {vmid}",
+        'trap \'echo "FEHLER – halb angelegte VM $ID wird entfernt"; qm destroy $ID --purge >/dev/null 2>&1\' ERR',
+        f'qm set $ID --scsi0 {storage}:0,import-from="$IMG"',
+        f"qm set $ID --ide2 {storage}:cloudinit --boot order=scsi0 --serial0 socket --vga serial0",
+        "qm template $ID",
+        f'echo "Fertig: Template $ID ({name}) – in syschecker jetzt im Bauplan wählbar"',
+        ")",
     ]

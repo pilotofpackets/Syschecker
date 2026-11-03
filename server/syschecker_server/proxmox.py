@@ -674,6 +674,13 @@ def check_template(client: "ProxmoxClient", node: str, template) -> str | None:
                 "muss aus einem Cloud-Image entstehen (z. B. ubuntu-24.04-server-cloudimg), nicht aus einer normal "
                 "installierten VM. Anleitung mit fertigen Befehlen: Verwaltung → Proxmox-Umgebungen → Einrichtung in Proxmox, "
                 "Abschnitt „Cloud-Image-Template“.")
+    disks = [k for k, v in tcfg.items() if re.fullmatch(r"(scsi|virtio|sata|ide)\d+", k)
+             and "cloudinit" not in str(v) and "media=cdrom" not in str(v) and str(v) != "none"]
+    if not disks:
+        return (f"Template {template} hat keine Systemplatte – eine VM daraus bootet nicht und meldet sich nie. Meist "
+                "ist beim Anlegen das Herunterladen oder Einbinden des Cloud-Images gescheitert. Template in Proxmox "
+                "löschen (qm destroy) und mit den Befehlen unter Verwaltung → Proxmox-Umgebungen → Einrichtung in "
+                "Proxmox, Abschnitt „Cloud-Image-Template“, neu anlegen.")
     return None
 
 
