@@ -112,7 +112,7 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
         o.metric("syschecker_health_issues", "Aktive Betriebsprobleme (Speicher, Dienste, Zertifikate, Last)", n,
                  {"severity": sev})
     jobs = {r["status"]: r["n"] for r in db.query("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")}
-    for st in ("draft", "pending", "running", "success", "failed", "cancelled"):
+    for st in ("draft", "pending", "running", "success", "failed", "cancelled", "retry"):
         o.metric("syschecker_jobs", "Jobs nach Status", jobs.get(st, 0), {"status": st})
     day = int(at) - 86400
     o.metric("syschecker_jobs_failed_24h", "In den letzten 24 Stunden fehlgeschlagene Jobs",

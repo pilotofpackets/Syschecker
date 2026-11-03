@@ -15,6 +15,10 @@ from .db import Database, now
 
 MARK = "SYSCHECKER_GIT_STATUS "
 JOBS = ("git_status", "git_pull", "git_script", "git_keygen", "git_clone")
+# Automatischer Abgleich: erst der dritte Fehlschlag in Folge gilt als Fehler (Netz, DNS, Firewall wackeln oft nur
+# kurz); dazwischen nach 1 bzw. 3 Minuten neu versuchen. Von Hand gestartete Jobs melden sofort.
+RETRY_ATTEMPTS = 3
+RETRY_DELAYS = (60, 180)
 PATH_RE = re.compile(r"^(/[A-Za-z0-9._@+-]+)+$")
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}\$?$")
 SCRIPT_RE = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_./-]{0,199}$")
@@ -417,9 +421,22 @@ def on_result(db: Database, notifier, host: dict, job: dict, status: str, output
             sub = (st.get("head") or {}).get("subject", "")
             notifier.emit("git_pulled", f"{title} aktualisiert", f"Neuer Stand: {sub}"
                           + (" – Startskript ausgeführt" if st.get("script_rc") == 0 else ""), host)
+    automatic = job["type"] == "git_status" and job.get("created_by") == "automatisch"
+    if automatic and status != "success":
+        tries = int(p.get("retry_count") or 0) + 1
+        if tries < RETRY_ATTEMPTS:
+            # Netz/DNS/Firewall wackelt oft nur kurz: kein Fehler, kein Hinweis – in Kürze noch einmal versuchen
+            db.execute("UPDATE jobs SET status = 'retry' WHERE id = ?", (job["id"],))
+            db.execute("UPDATE git_projects SET retry_count = ?, retry_at = ? WHERE id = ?",
+                       (tries, now() + RETRY_DELAYS[tries - 1], p["id"]))
+            return True
+        db.execute("UPDATE git_projects SET retry_count = 0, retry_at = 0 WHERE id = ?", (p["id"],))
+    elif job["type"] == "git_status" and status == "success":
+        db.execute("UPDATE git_projects SET retry_count = 0, retry_at = 0 WHERE id = ?", (p["id"],))
     if status != "success" and notifier:
         tail = "\n    ".join((output or "").strip().splitlines()[-6:-1] or ["(keine Ausgabe)"])
-        notifier.emit("git_failed", f"{title}: {_job_label(job['type'])} fehlgeschlagen", tail, host)
+        label = _job_label(job["type"]) + (f" ({RETRY_ATTEMPTS} Versuche)" if automatic else "")
+        notifier.emit("git_failed", f"{title}: {label} fehlgeschlagen", tail, host)
     if job["type"] == "git_status" and st and status == "success":
         _after_check(db, notifier, host, get(db, p["id"]))
     return True
@@ -456,7 +473,8 @@ def scheduled_task(db: Database):
                           "JOIN hosts h ON h.id = g.host_id LEFT JOIN jobs j ON j.id = g.last_job_id "
                           "WHERE g.interval_min > 0"):
             since = max(p["checked_at"] or 0, p.pop("last_job_at") or 0)    # auch fehlgeschlagene Versuche zählen
-            if since and now_ts - since < p["interval_min"] * 60:
+            retry_due = p["retry_at"] and now_ts >= p["retry_at"]          # Wiederholung nach kurzem Fehlschlag
+            if not retry_due and since and now_ts - since < p["interval_min"] * 60:
                 continue
             p = _decorate(p)
             if p["state"] == "uncloned":

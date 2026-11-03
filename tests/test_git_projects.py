@@ -433,3 +433,45 @@ def test_old_agent_never_gets_script_or_target_job(web, api, app, git_repo):
         client.post(f"/api/v1/agent/jobs/{j['id']}", json={"status": "failed", "exit_code": 1, "output": "x"})
     assert client.get("/api/v1/agent/jobs").json()["jobs"] == []
     assert not os.path.exists(os.path.join(path, "neu.txt"))
+
+
+def test_automatic_check_retries_before_reporting(api, web, app):
+    """Automatischer Abgleich scheitert kurz (DNS, Firewall): erst nach 1 bzw. 3 Minuten erneut versuchen, kein
+    Fehler und keine Meldung – erst der dritte Fehlschlag in Folge. Von Hand gestartet: sofort melden."""
+    db = app.state.db
+    hid, client = host(app)
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/srv/app", "interval_min": 15}).json()["id"]
+    client.get("/api/v1/agent/jobs")
+    db.execute("UPDATE jobs SET status = 'success', created_at = ? WHERE type = 'git_status'", (int(time.time()) - 3600,))
+    db.execute("UPDATE git_projects SET checked_at = ? WHERE id = ?", (int(time.time()) - 3600, pid))
+
+    def fail_auto(at):
+        gitprojects.scheduled_task(db)(at)
+        jobs = client.get("/api/v1/agent/jobs").json()["jobs"]
+        assert [j["type"] for j in jobs] == ["git_status"]
+        client.post(f"/api/v1/agent/jobs/{jobs[0]['id']}", json={
+            "status": "failed", "exit_code": 128,
+            "output": "fatal: unable to access 'https://git.firma.de/app.git/': Could not resolve host: git.firma.de\n"})
+        return jobs[0]["id"]
+
+    def events():
+        return [e["kind"] for e in db.query("SELECT kind FROM app_events")]
+    now = time.time()
+    first = fail_auto(now)
+    p = db.one("SELECT retry_count, retry_at FROM git_projects WHERE id = ?", (pid,))
+    assert db.get_job(first)["status"] == "retry" and p["retry_count"] == 1 and 50 < p["retry_at"] - now < 70
+    assert "git_failed" not in events() and "job_failed" not in events()
+    gitprojects.scheduled_task(db)(now + 30)                      # vor der Wartezeit: kein neuer Versuch
+    assert not client.get("/api/v1/agent/jobs").json()["jobs"]
+    second = fail_auto(now + 61)                                  # 2. Versuch nach 1 Minute
+    assert db.get_job(second)["status"] == "retry" and "git_failed" not in events()
+    third = fail_auto(now + 61 + 181)                             # 3. Versuch nach 3 Minuten → jetzt ein Fehler
+    assert db.get_job(third)["status"] == "failed" and events().count("git_failed") == 1
+    assert db.one("SELECT retry_count FROM git_projects WHERE id = ?", (pid,))["retry_count"] == 0
+    page = web.get(f"/hosts/{hid}?tab=jobs").text
+    assert ">wiederholt</span>" in page and "fehlgeschlagen" in page
+    # von Hand gestartet: sofort melden, keine Wiederholung
+    api.post(f"/api/v1/git-projects/{pid}/check")
+    job = client.get("/api/v1/agent/jobs").json()["jobs"][0]
+    client.post(f"/api/v1/agent/jobs/{job['id']}", json={"status": "failed", "exit_code": 128, "output": "fatal: x\n"})
+    assert db.get_job(job["id"])["status"] == "failed" and events().count("git_failed") == 2

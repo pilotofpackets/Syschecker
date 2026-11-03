@@ -24,7 +24,7 @@
 {%- endmacro %}
 
 {% macro jobstatus(s) -%}
-<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}">{{ {'draft': 'Entwurf', 'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen'}.get(s, s) }}</span>
+<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}"{% if s == 'retry' %} title="Kurzer Fehlschlag – wird automatisch erneut versucht, erst der 3. Fehlschlag in Folge gilt als Fehler"{% endif %}>{{ {'draft': 'Entwurf', 'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen', 'retry': 'wiederholt'}.get(s, s) }}</span>
 {%- endmacro %}
 
 {% macro params(p) -%}

@@ -78,7 +78,7 @@ Summen (immer):
 | `syschecker_baseline_score_avg` / `_min` | `role` | Grundschutz: Durchschnitt und schlechteste Punktzahl |
 | `syschecker_agents_outdated` | `os` | Hosts mit veraltetem Agent |
 | `syschecker_health_issues` | `severity` | aktive Betriebsprobleme (Speicher, Dienste, Zertifikate, Last) |
-| `syschecker_jobs` | `status` | Jobs je Status (`draft`, `pending`, `running`, `success`, `failed`, `cancelled`) |
+| `syschecker_jobs` | `status` | Jobs je Status (`draft`, `pending`, `running`, `success`, `failed`, `cancelled`, `retry` = automatisch wiederholt) |
 | `syschecker_jobs_failed_24h` | | in den letzten 24 h fehlgeschlagene Jobs |
 | `syschecker_notifications` | `status` | Benachrichtigungen `pending` (noch nicht zugestellt) und `failed` |
 | `syschecker_pending_approvals` | | Registrierungen, die auf Freigabe warten |

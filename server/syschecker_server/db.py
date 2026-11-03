@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
     type        TEXT NOT NULL,
     params_json TEXT NOT NULL DEFAULT '{}',
-    status      TEXT NOT NULL DEFAULT 'pending', -- draft | pending | running | success | failed | cancelled
+    status      TEXT NOT NULL DEFAULT 'pending', -- draft | pending | running | success | failed | cancelled | retry (automatisch wiederholt)
     created_at  INTEGER NOT NULL,
     created_by  TEXT,
     started_at  INTEGER,
@@ -914,6 +914,8 @@ CREATE TABLE IF NOT EXISTS git_projects (
     last_job_id   INTEGER,
     notified_sha  TEXT NOT NULL DEFAULT '',
     clone_url     TEXT NOT NULL DEFAULT '',
+    retry_count   INTEGER NOT NULL DEFAULT 0,      -- gescheiterte automatische Abgleiche in Folge
+    retry_at      INTEGER NOT NULL DEFAULT 0,      -- nächster Versuch nach einem Fehlschlag (0 = keiner geplant)
     created_at    INTEGER NOT NULL,
     created_by    TEXT NOT NULL DEFAULT '',
     UNIQUE(host_id, path)
@@ -1118,6 +1120,8 @@ class Database:
         ("hosts", "fw_type", "TEXT"),
         ("hosts", "fw_active", "INTEGER"),
         ("git_projects", "script_root", "INTEGER NOT NULL DEFAULT 0"),
+        ("git_projects", "retry_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("git_projects", "retry_at", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "fw_default_in", "TEXT"),
         ("hosts", "fw_rule_count", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "exposed_ports", "INTEGER NOT NULL DEFAULT 0"),
