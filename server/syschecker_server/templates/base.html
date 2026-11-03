@@ -287,7 +287,7 @@ document.addEventListener("click", e => {
 // auch dynamisch hinzugefügte Zeilen (Benutzer, Netzwerkkarten, Listen). Ohne Fehler wird der Entwurf verworfen.
 (function () {
   var KEY = "syschecker-draft", SKIP = ["hidden", "file", "password", "submit", "button", "reset", "image"];
-  var SECRET = /private|secret|passphrase|token|sftp_key|_pem$/i;   // geheime Textfelder nie im Browser ablegen
+  var SECRET = /private|secret|passphrase|token|sftp_key|_pem$/i;   // vertrauliche Textfelder nie im Browser ablegen
   function fields(form) {
     return Array.prototype.filter.call(form.elements, function (el) {
       return el.name && el.tagName !== "BUTTON" && SKIP.indexOf(el.type) < 0 && !el.closest("template")

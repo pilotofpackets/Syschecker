@@ -1,5 +1,6 @@
 """Hostgruppen nach Regeln."""
 
+import re
 from fastapi.testclient import TestClient
 
 from conftest import enroll, make_report
@@ -48,7 +49,8 @@ def test_group_form_choices_preview_and_team(app, client, web):
     assert team.status_code == 303
     page = web.get("/groups?edit=new").text
     # Mehrfachauswahl als Chips/Häkchenliste statt Strg-Klick-Listen
-    assert 'name="tags" value="proxy"' in page and 'class="chip"' in page and "multiple" not in page
+    assert 'name="tags" value="proxy"' in page and 'class="chip"' in page
+    assert not re.search(r"<select[^>]*\bmultiple\b", page)                    # Chips statt Mehrfachauswahl
     assert 'name="os" value="ubuntu"' in page and "Ubuntu (alle Versionen)" in page
     assert 'class="picklist"' in page and 'name="hosts" value="rp-01"' in page
     assert "Wer gehört dazu?" in page and "Einschränken (optional)" in page
