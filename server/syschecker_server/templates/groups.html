@@ -94,7 +94,7 @@ Sie werden für <a href="/schedules">Update-Wellen</a> und für Rechte pro Grupp
   {% if can('admin') and all_teams %}<form method="post" action="/groups/{{ g.id }}/team" class="form-row" style="margin:6px 0">
     <label style="flex-direction:row;align-items:center;gap:6px;font-size:13px">Verantwortliches Team<select name="team" onchange="this.form.submit()"><option value="">–</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if g.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></label><noscript><button class="small" type="submit">setzen</button></noscript></form>
   {% elif g.team_id %}<p style="font-size:13px;margin:6px 0">Team: {{ (all_teams|selectattr('id', 'equalto', g.team_id)|first or {}).name }}</p>{% endif %}
-  <p style="font-size:13px;margin:6px 0">{% for k, v in g.rules.items() if v %}<span class="muted">{{ LABELS[k] }}:</span> {{ v|join(', ') }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+  <p style="font-size:13px;margin:6px 0">{% for k, v in g.rules_display.items() if v %}<span class="muted">{{ LABELS[k] }}:</span> {{ v|join(', ') }}{{ ' · ' if not loop.last }}{% endfor %}</p>
   <div>{% for h in g.members %}<a class="badge" href="/hosts/{{ h.id }}">{{ h.hostname }}{{ ' (Wartung)' if (h.maintenance_until or 0) > now_ts }}</a> {% else %}<span class="muted">keine Hosts</span>{% endfor %}</div>
   {% if can('operator') and g.members %}
   <details style="margin-top:8px"><summary class="muted" style="font-size:13px">Wartungsmodus für alle Hosts der Gruppe</summary>

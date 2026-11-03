@@ -219,6 +219,10 @@ def groups_of_host(db: Database, host_id: str) -> list[str]:
 def overview(db: Database) -> list[dict]:
     groups = list_groups(db)
     idx = _Index(db, groups)
+    by_id = {h["id"]: h["hostname"] for h in idx.hosts}
     for g in groups:
         g["members"] = [h for h in idx.hosts if matches(h, g["rules"], idx)]
+        # zur Anzeige: feste/ausgenommene Hosts mit Namen (früher teils als ID gespeichert)
+        g["rules_display"] = {k: ([by_id.get(x, x) for x in v] if k in ("hosts", "exclude_hosts") else v)
+                              for k, v in g["rules"].items()}
     return groups

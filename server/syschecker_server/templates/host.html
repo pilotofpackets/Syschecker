@@ -46,19 +46,20 @@
   ('overview', 'Übersicht', 0, ''),
   ('updates', 'Updates', updates|length, 'crit' if host.security_count else 'warn'),
   ('drift', 'Abweichungen', drift_open|length, 'warn'),
+  ('baseline', 'Grundcheck', host.baseline_score if host.baseline_score is not none and host.baseline_score < 100 else 0, 'crit' if host.baseline_score is not none and host.baseline_score < 70 else 'warn'),
   ('software', 'Software', host.added_count or 0, ''),
-  ('packages', 'Pakete', host.package_count, ''),
-  ('containers', 'Container', containers|length, 'crit' if host.container_problems else ''),
+  ('packages', 'Pakete', host.package_count, '', 'more'),
+  ('containers', 'Container', containers|length, 'crit' if host.container_problems else '', 'more'),
   ('health', 'Zustand', host.health_crit + host.health_warn, 'crit' if host.health_crit else 'warn'),
-  ('accounts', 'Konten', host.user_count or 0, ''),
+  ('accounts', 'Konten', host.user_count or 0, '', 'more'),
   ('network', 'Netzwerk', 0, ''),
-  ('services', 'Dienste', host.service_count or 0, ''),
-  ('cron', 'Cron', host.cron_count or 0, ''),
-  ('files', 'Dateien', 0, ''),
-  ('changes', 'Änderungen', 0, ''),
-  ('history', 'Verlauf', 0, ''),
+  ('services', 'Dienste', host.service_count or 0, '', 'more'),
+  ('cron', 'Cron', host.cron_count or 0, '', 'more'),
+  ('files', 'Dateien', 0, '', 'more'),
+  ('changes', 'Änderungen', 0, '', 'more'),
+  ('history', 'Verlauf', 0, '', 'more'),
   ('vulns', 'Lücken', host.vuln_count or 0, 'crit'),
-  ('desired', 'Soll-Zustand', 0, ''),
+  ('desired', 'Soll-Zustand', 0, '', 'more'),
   ('jobs', 'Jobs', 0, '')] + ([('git', 'Git', git_behind or git_count, 'warn' if git_behind else '')] if host.os_id not in ('windows', 'macos') else [])) }}
 
 {% if tab == 'overview' %}
@@ -226,7 +227,14 @@
   {% endcall %}
   {% endif %}
 
-  {% if baseline_result %}{% include "_baseline_panel.html" %}{% endif %}
+  {% if baseline_result %}{% set b = baseline_result %}{% set open_checks = b.checks|selectattr('status', 'in', ['fail', 'partial'])|rejectattr('excepted')|list %}
+  <a class="panel summary-card" href="?tab=baseline">
+    <div class="summary-score {{ 'ok' if b.score is not none and b.score >= 90 else 'warn' if b.score is not none and b.score >= 70 else 'crit' if b.score is not none else '' }}">{{ b.score if b.score is not none else '–' }}<small>/100</small></div>
+    <div class="summary-text"><strong>Sicherheits-Grundcheck</strong>
+      <span class="muted">{% if open_checks %}{{ open_checks|length }} Punkt(e) offen: {{ open_checks|map(attribute='title')|list|join(' · ')|truncate(140) }}{% else %}alle Anforderungen erfüllt{% endif %}</span></div>
+    <span class="summary-go">ansehen</span>
+  </a>
+  {% endif %}
 
   {% if can('admin') %}
   {% call m.drawer('dlg-delete', 'Host entfernen', host.hostname, '/hosts/' ~ host.id ~ '/delete', 'Host ' ~ host.hostname ~ ' wirklich entfernen?', 'Endgültig entfernen', true) %}
@@ -288,6 +296,9 @@
     </table>
     {% else %}<p class="muted">Keine ausstehenden Updates. 🎉</p>{% endif %}
   </div>
+
+{% elif tab == 'baseline' %}
+  {% if baseline_result %}{% include "_baseline_panel.html" %}{% else %}<div class="panel"><p class="muted" style="margin:0">Noch kein Bericht vom Agent.</p></div>{% endif %}
 
 {% elif tab == 'drift' %}
   <div class="panel">

@@ -154,7 +154,7 @@ def test_host_buttons_and_routes(app, client, web):
     rep = make_report("web01")
     rep["hardening"] = {"ntp_synced": False}
     a.post("/api/v1/agent/report", json=rep)
-    page = web.get(f"/hosts/{hid}").text
+    page = web.get(f"/hosts/{hid}?tab=baseline").text
     assert 'action="/hosts/%s/diagnose"' % hid in page and "Log anzeigen" in page and "NTP-Server setzen" in page
     assert "Log abrufen" in web.get(f"/hosts/{hid}?tab=jobs").text
 

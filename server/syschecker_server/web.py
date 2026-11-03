@@ -699,7 +699,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         from . import teams
         ctx["all_teams"] = teams.list_teams(db)
         ctx["owner_team"] = teams.team_for_host(db, host_id)
-    if tab == "overview" and host.get("last_report"):
+    if tab in ("overview", "baseline") and host.get("last_report"):
         from . import baseline
         ctx["baseline_result"] = baseline.evaluate(db, host)
     if tab in ("overview", "network"):

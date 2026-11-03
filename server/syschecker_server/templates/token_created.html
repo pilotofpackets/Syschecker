@@ -12,6 +12,6 @@
 openssl x509 -in /tmp/syschecker-ca.crt -noout -fingerprint -sha256
 curl -fsSL --cacert /tmp/syschecker-ca.crt '{{ command.split("'")[1] }}' | sudo sh</pre>{% endif %}
   <p><code>{{ token }}</code></p>
-  <a class="btn" href="/provisioning">Zurück</a>
+  <a class="btn" href="/provisioning#tokens">Zurück</a>
 </div>
 {% endblock %}

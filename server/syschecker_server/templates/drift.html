@@ -1,23 +1,11 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
-{% block title %}Abweichungen<div class="panel">
-  <details>
-    <summary><strong>Dienste-Abgleich</strong> – {{ service_dev|length }} Abweichung(en) innerhalb von Profil- bzw. OS-Gruppen</summary>
-    <p class="muted">Vergleicht aktivierte systemd-Dienste von Hosts derselben Gruppe (ab 3 Hosts).</p>
-    <table>
-      <tr><th>Gruppe</th><th>Dienst</th><th>Abweichung</th><th>betrifft</th></tr>
-      {% for d in service_dev %}
-      <tr><td>{{ d.group }}</td><td><a href="/services/{{ d.service|urlq }}">{{ d.service }}</a></td><td>{{ d.kind }}</td>
-        <td>{% for h in d.hosts %}<a href="/hosts/{{ h.id }}?tab=services">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted">({{ d.hosts|length }}/{{ d.of }})</span></td></tr>
-      {% else %}<tr><td colspan="4" class="muted">Keine Abweichungen.</td></tr>{% endfor %}
-    </table>
-  </details>
-</div>
-{% endblock %}
+{% block title %}Abweichungen{% endblock %}
 {% block content %}
-<h1>Abweichungen</h1>
+{{ m.page_head('Abweichungen', 'Wo Hosts von ihrem Profil abweichen, wo dieselbe OS-Version unterschiedliche Paketstände hat und wo Dienste innerhalb einer Gruppe aus der Reihe tanzen.') }}
+{{ m.ptabs([('profil', 'Vom Profil', host_issues|length, 'warn'), ('streuung', 'Versions-Streuung', spread_total), ('dienste', 'Dienste-Abgleich', service_dev|length)]) }}
+<section class="ptab" id="profil">
 <div class="panel">
-  <h2 style="margin-top:0">Abweichungen vom Profil / Zustand</h2>
   {% if host_issues %}
   <table>
     <tr><th>Host</th><th>Profil</th><th>Abweichungen</th></tr>
@@ -28,6 +16,8 @@
   </table>
   {% else %}<p class="muted">Alle Hosts entsprechen ihrem Profil.</p>{% endif %}
 </div>
+</section>
+<section class="ptab" id="streuung">
 <div class="panel">
   <div class="toolbar">
     <h2 style="margin:0">Versions-Streuung in der Flotte</h2>
@@ -48,10 +38,11 @@
     {% else %}<tr><td colspan="5" class="muted">Keine Abweichungen.</td></tr>{% endfor %}
   </table>
 </div>
+</section>
+<section class="ptab" id="dienste">
 <div class="panel">
-  <details>
-    <summary><strong>Dienste-Abgleich</strong> – {{ service_dev|length }} Abweichung(en) innerhalb von Profil- bzw. OS-Gruppen</summary>
-    <p class="muted">Vergleicht aktivierte systemd-Dienste von Hosts derselben Gruppe (ab 3 Hosts).</p>
+  <div>
+    {{ m.sec_head('Dienste-Abgleich', 'Vergleicht aktivierte systemd-Dienste von Hosts derselben Profil- bzw. OS-Gruppe (ab 3 Hosts).') }}
     <table>
       <tr><th>Gruppe</th><th>Dienst</th><th>Abweichung</th><th>betrifft</th></tr>
       {% for d in service_dev %}
@@ -59,6 +50,7 @@
         <td>{% for h in d.hosts %}<a href="/hosts/{{ h.id }}?tab=services">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted">({{ d.hosts|length }}/{{ d.of }})</span></td></tr>
       {% else %}<tr><td colspan="4" class="muted">Keine Abweichungen.</td></tr>{% endfor %}
     </table>
-  </details>
+  </div>
 </div>
+</section>
 {% endblock %}

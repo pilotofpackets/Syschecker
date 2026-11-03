@@ -474,7 +474,7 @@ a.host-chip:hover { background: color-mix(in srgb, var(--accent) 12%, var(--code
 /* ---------------------------------------------------------------------------------------------
    Seitenaufbau: Kopf mit Zweck und Aktionen, Seiten-Reiter, Einstellungs-Layout, Speichern-Leiste
    --------------------------------------------------------------------------------------------- */
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 4px 0 18px; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 4px 0 18px; }
 .page-head h1 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
 .page-sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; max-width: 78ch; }
 .page-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -530,3 +530,23 @@ a.pick-card:hover { border-color: var(--accent); text-decoration: none; }
 .inline-fields { display: flex; gap: 8px; flex-wrap: wrap; max-width: 560px; }
 .inline-fields > .field { flex: 1 1 130px; }
 .inline-fields > .field { text-align: left; }
+
+/* Seiten ohne m.page_head: gleiche Optik für Titel und Erklärsatz */
+main > h1, main > .toolbar > h1 { font-size: 24px; letter-spacing: -.01em; }
+main > h1 + p.muted { margin-top: -8px; font-size: 14px; max-width: 80ch; }
+
+/* Zusammenfassungs-Karte (z. B. Grundcheck in der Host-Übersicht) */
+a.summary-card { display: flex; align-items: center; gap: 16px; color: var(--text); overflow: hidden; }
+a.summary-card:hover { border-color: var(--accent); text-decoration: none; }
+.summary-score { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 92px; color: var(--muted); }
+.summary-score small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.summary-score.ok { color: var(--ok); } .summary-score.warn { color: var(--warn); } .summary-score.crit { color: var(--crit); }
+.summary-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.summary-text .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary-go { color: var(--accent); font-size: 13px; white-space: nowrap; }
+.tabs-more { align-self: center; }
+.tabs-more > summary { padding: 8px 12px; color: var(--muted); cursor: pointer; }
+.tabs-more > summary:hover { color: var(--text); }
+.tabs-more .dropdown-menu { left: 0; right: auto; width: 220px; gap: 0; padding: 6px; }
+.tabs-more .dropdown-menu a { padding: 7px 10px; border-radius: 6px; color: var(--text); }
+.tabs-more .dropdown-menu a:hover { background: var(--code-bg); text-decoration: none; }

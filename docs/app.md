@@ -74,7 +74,7 @@ syschecker spricht Deutsch und Englisch. Welche Sprache gilt, entscheidet der Se
 3. die Sprache des Kontos (*Mein Konto → Sprache*, im Web auch oben rechts unter *Anzeige*; per API
    `PATCH /api/v1/account` mit `{"language": "en"}`, leer = Standard des Servers)
 4. nicht angemeldet: das Cookie der Anmeldeseite, sonst die Sprache des Browsers
-5. die Standardsprache des Servers (*Verwaltung → Benutzer & Rollen → Sprache* bzw. `SYSCHECKER_LANGUAGE`)
+5. die Standardsprache des Servers (*Verwaltung → Benutzer & Rollen → Richtlinien → Standardsprache* bzw. `SYSCHECKER_LANGUAGE`)
 
 Die App zeigt ihre eigene Oberfläche in der Sprache des Geräts. Die Einstellung *Mein Konto → Sprache* in der App
 legt fest, in welcher Sprache der Server dir E-Mails schickt und Web und Downloads zeigt.

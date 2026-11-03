@@ -2,7 +2,10 @@
 {% import "_macros.html" as m %}
 {% block title %}Jobs{% endblock %}
 {% block content %}
-<h1>Jobs</h1>
+{% call m.page_head('Jobs', 'Aufträge an die Agents – Updates, Neustarts, Pakete, Skripte. Fehlgeschlagene lassen sich mit einem Klick erneut ausführen.') %}
+  {% if can('operator') %}<a class="btn secondary" href="/jobs/package-update">Pakete gezielt aktualisieren</a>
+  <a class="btn" href="#bulk" onclick="document.getElementById('bulk').open=true">▶ Massenaktion</a>{% endif %}
+{% endcall %}
 {% if can('operator') %}
 <details class="fold" id="bulk"><summary>Massenaktion – Job für mehrere Hosts anlegen</summary>
   <div class="fold-body">{% include "_bulk_form.html" %}

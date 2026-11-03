@@ -43,7 +43,7 @@ def test_good_host_scores_high(app, host, web):
     assert all(c[k]["status"] == "pass" for k in ("ssh_root", "ssh_password", "ssh_empty", "firewall", "autoupdate",
                                                    "empty_passwords", "uid0", "patches", "vulns", "ntp", "x11"))
     assert db.get_host(hid)["baseline_score"] == 100
-    page = web.get(f"/hosts/{hid}").text
+    page = web.get(f"/hosts/{hid}?tab=baseline").text
     assert "Sicherheits-Grundcheck" in page and "100/100" in page
     assert "web01" in web.get("/baseline").text
 

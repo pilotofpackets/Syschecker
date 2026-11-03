@@ -11,10 +11,15 @@
 {%- endmacro %}
 
 {% macro tabs(base, active, items) -%}
-{# Reiter: items = (Schlüssel, Beschriftung, Anzahl, Ton). Ton warn/crit hebt Reiter mit offenen Punkten hervor,
-   ohne Ton ist die Anzahl nur eine graue Zahl. #}
-<div class="tabs">{% for key, label, n, tone in items %}
-  <a href="{{ base }}?tab={{ key }}" class="{{ 'active' if active == key }}{{ ' tab-' ~ tone if tone and n }}">{{ label }}{% if n %} <span class="tab-n{{ ' ' ~ tone if tone }}">{{ n }}</span>{% endif %}</a>{% endfor %}
+{# Reiter: items = (Schlüssel, Beschriftung, Anzahl, Ton[, 'more']). Ton warn/crit hebt Reiter mit offenen Punkten
+   hervor, ohne Ton ist die Anzahl nur eine graue Zahl. 'more' = selten gebraucht: steht im Menü „Mehr“, außer er ist
+   geöffnet oder hat offene Punkte. #}
+{% set ns = namespace(more=[]) %}
+<div class="tabs">{% for it in items %}{% set key, label, n, tone = it[0], it[1], it[2], it[3] %}
+  {%- if it|length > 4 and it[4] == 'more' and active != key and not (tone and n) %}{% set ns.more = ns.more + [it] %}
+  {%- else %}<a href="{{ base }}?tab={{ key }}" class="{{ 'active' if active == key }}{{ ' tab-' ~ tone if tone and n }}">{{ label }}{% if n %} <span class="tab-n{{ ' ' ~ tone if tone }}">{{ n }}</span>{% endif %}</a>{% endif %}{% endfor %}
+  {%- if ns.more %}<details class="dropdown tabs-more"><summary>Mehr ▾</summary><div class="dropdown-menu">{% for it in ns.more %}
+    <a href="{{ base }}?tab={{ it[0] }}">{{ it[1] }}{% if it[2] %} <span class="tab-n">{{ it[2] }}</span>{% endif %}</a>{% endfor %}</div></details>{% endif %}
 </div>
 {%- endmacro %}
 

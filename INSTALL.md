@@ -131,8 +131,8 @@ Anmelden mit Benutzer **admin** und dem Passwort. Fertig – du siehst das Dashb
 
 Am einfachsten überwachst du zuerst die **Test-VM selbst**. Danach gehen weitere VMs genauso.
 
-1. In syschecker oben im Menü **Bereitstellen → PXE & USB-Installation** öffnen.
-2. Im Abschnitt **„1 · Bestehende Maschine (Agent nachinstallieren)“** stehen fertige Befehle, je einer pro Profil. Sie sehen so aus: `curl -fsSL 'http://…/install.sh?token=…&profile=ubuntu-24.04' | sudo sh`. Den Befehl mit dem passenden Profil nehmen (für Ubuntu 24.04: die Zeile mit `profile=ubuntu-24.04`) und die **ganze Zeile kopieren**.
+1. In syschecker oben im Menü **Bereitstellen → Maschinen aufnehmen** öffnen.
+2. Im Reiter **„Bestehende Maschine“** stehen fertige Befehle, je einer pro Profil. Sie sehen so aus: `curl -fsSL 'http://…/install.sh?token=…&profile=ubuntu-24.04' | sudo sh`. Den Befehl mit dem passenden Profil nehmen (für Ubuntu 24.04: die Zeile mit `profile=ubuntu-24.04`) und die **ganze Zeile kopieren**.
 3. Auf der Maschine, die überwacht werden soll (z. B. die Test-VM), im Terminal **einfügen** und Enter drücken.
 4. Nach etwa 10–30 Sekunden erscheint die Maschine in syschecker unter **Hosts → Alle Hosts**. Ein Klick darauf zeigt alles: Pakete, Updates, Festplatte, Dienste, Konten …
 
@@ -322,4 +322,4 @@ cd System-Checker && git pull
 sudo docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Die Datenbank wird beim Start automatisch angepasst. Neue Agent-Versionen verteilst du danach unter **Bereitstellen → PXE & USB-Installation → Agent-Updates → Alle aktualisieren** (oder in Wellen über **Änderungen → Rollouts**). Der Agent installiert eine neue Version nur mit gültiger Signatur. Agents älter als 0.6.0 brauchen einmalig den `install.sh`-Befehl.
+Die Datenbank wird beim Start automatisch angepasst. Neue Agent-Versionen verteilst du danach unter **Bereitstellen → Maschinen aufnehmen → Agent-Updates → Alle aktualisieren** (oder in Wellen über **Änderungen → Rollouts**). Der Agent installiert eine neue Version nur mit gültiger Signatur. Agents älter als 0.6.0 brauchen einmalig den `install.sh`-Befehl.

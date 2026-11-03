@@ -89,7 +89,7 @@ Für den Dauerbetrieb gibt es `deploy/syschecker-server.service`.
 
 ### Erste Maschine anbinden
 
-In der Web-UI unter **Provisionierung** steht der fertige Einzeiler:
+In der Web-UI unter **Bereitstellen → Maschinen aufnehmen** (Reiter „Bestehende Maschine“) steht der fertige Einzeiler:
 
 ```bash
 curl -fsSL 'https://syschecker.example.lan/install.sh?token=<TOKEN>&profile=ubuntu-24.04' | sudo sh
@@ -181,7 +181,7 @@ Oben rechts **Design: System / Hell / Dunkel**. „System“ folgt der Einstellu
 
 ## Sprache (Deutsch / Englisch)
 
-syschecker spricht Deutsch und Englisch – **je Benutzer**: oben rechts im Menü unter *Anzeige → Sprache*, unter *Mein Konto* oder in der App (*Mein Konto → Sprache*). Die Wahl gilt für **alles, was dieser Benutzer bekommt**: Weboberfläche, Meldungen und Hinweise, Downloads (CSV, PDF-Berichte, Skripte wie `install-agent.ps1`, GPO- und macOS-Skript, Windows-Vorlage), E-Mails an ihn (Benachrichtigungen, Anmeldecode, monatlicher Patch-Bericht) und die API-Beschreibung unter `/api/docs`. „Standard des Servers“ nimmt die **Standardsprache**, die ein Admin unter *Verwaltung → Benutzer & Rollen → Sprache* festlegt (oder `SYSCHECKER_LANGUAGE`). In der Standardsprache gehen auch Meldungen an Kanäle (Slack, Teams, Matrix, Telegram, ntfy, Webhook), E-Mails an Adressen ohne Benutzerkonto, die Log-Weiterleitung (Syslog/SIEM) und alles, was Maschinen selbst abrufen (`install.sh`, PXE, cloud-init). Die Anmeldeseite folgt dem Browser bzw. der zuletzt gewählten Sprache. Die App zeigt ihre Oberfläche in der Sprache des iPhones.
+syschecker spricht Deutsch und Englisch – **je Benutzer**: oben rechts im Menü unter *Anzeige → Sprache*, unter *Mein Konto* oder in der App (*Mein Konto → Sprache*). Die Wahl gilt für **alles, was dieser Benutzer bekommt**: Weboberfläche, Meldungen und Hinweise, Downloads (CSV, PDF-Berichte, Skripte wie `install-agent.ps1`, GPO- und macOS-Skript, Windows-Vorlage), E-Mails an ihn (Benachrichtigungen, Anmeldecode, monatlicher Patch-Bericht) und die API-Beschreibung unter `/api/docs`. „Standard des Servers“ nimmt die **Standardsprache**, die ein Admin unter *Verwaltung → Benutzer & Rollen → Richtlinien → Standardsprache* festlegt (oder `SYSCHECKER_LANGUAGE`). In der Standardsprache gehen auch Meldungen an Kanäle (Slack, Teams, Matrix, Telegram, ntfy, Webhook), E-Mails an Adressen ohne Benutzerkonto, die Log-Weiterleitung (Syslog/SIEM) und alles, was Maschinen selbst abrufen (`install.sh`, PXE, cloud-init). Die Anmeldeseite folgt dem Browser bzw. der zuletzt gewählten Sprache. Die App zeigt ihre Oberfläche in der Sprache des iPhones.
 
 Nicht übersetzt werden Kennungen (Hostnamen, Status- und Art-Werte der API) und was Benutzer selbst eingeben. Signierte Agent-Dateien bleiben unverändert. Die Anleitungen in `docs/` sind deutsch. Technik und Pflege des Katalogs: [docs/app.md](docs/app.md#sprache).
 
@@ -198,7 +198,7 @@ Nicht übersetzt werden Kennungen (Hostnamen, Status- und Art-Werte der API) und
 
 ## Freigabe neuer Hosts
 
-Unter **Bereitstellen → PXE & USB-Installation → Freigabe neuer Hosts einschalten** (Admin): Hosts, die sich mit dem globalen Registrierungs-Token anmelden, erscheinen zunächst nur oben auf der Hosts-Seite unter „warten auf Freigabe“ – mit Hostname, IP, MAC, System und Absender-IP. Bis zur Freigabe speichert der Server kein Inventar und liefert keine Jobs aus. Meldet sich ein **bekannter** Host neu an (gleiche Machine-ID, z. B. nach Neuinstallation), muss das ebenfalls bestätigt werden. Bauplan- und Einmal-Tokens gelten als freigegeben, weil sie bewusst erzeugt wurden.
+Unter **Bereitstellen → Maschinen aufnehmen → Tokens & Registrierung → Freigabe neuer Hosts einschalten** (Admin): Hosts, die sich mit dem globalen Registrierungs-Token anmelden, erscheinen zunächst nur oben auf der Hosts-Seite unter „warten auf Freigabe“ – mit Hostname, IP, MAC, System und Absender-IP. Bis zur Freigabe speichert der Server kein Inventar und liefert keine Jobs aus. Meldet sich ein **bekannter** Host neu an (gleiche Machine-ID, z. B. nach Neuinstallation), muss das ebenfalls bestätigt werden. Bauplan- und Einmal-Tokens gelten als freigegeben, weil sie bewusst erzeugt wurden.
 
 ## Backup
 
@@ -302,7 +302,7 @@ Paketnamen werden auf Server und Agent gegen ein striktes Muster geprüft. Die K
 Swagger-Dokumentation unter `/api/docs`. Authentifizierung mit `Authorization: Bearer <API-Token>`:
 
 - **Persönliche Tokens** (empfohlen): unter **Mein Konto → API-Tokens** mit Rolle (höchstens die eigene) und Ablaufdatum erzeugen. Admins sehen und widerrufen alle Tokens unter Benutzer.
-- **Globales Token** (Admin-Rechte, unter Provisionierung): für ältere Skripte; unter Benutzer deaktivierbar.
+- **Globales Token** (Admin-Rechte, unter Maschinen aufnehmen → Tokens & Registrierung): für ältere Skripte; unter Benutzer deaktivierbar.
 
 Die aktuellen Versionen von Server, Linux- und Windows-Agent stehen unten auf jeder Seite; *Übersicht → Über syschecker* zeigt zusätzlich Signatur-Status, welche Agent-Versionen im Einsatz sind und was neu ist (`GET /api/v1/about`).
 
@@ -417,7 +417,7 @@ Für `SYSCHECKER_PUBLIC_URL` am besten einen **DNS-Namen** verwenden (z. B. `htt
 | `SYSCHECKER_SECURE_COOKIES` | wie `REQUIRE_HTTPS` | Cookies nur über HTTPS |
 | `SYSCHECKER_ROLE` | `all` | Rolle des Prozesses: `all`, `web` (Oberfläche + API), `ingest` (nur Agent-/Installer-Pfade), `worker` (nur Hintergrundaufgaben, genau einmal) – siehe [docs/architektur.md](docs/architektur.md) |
 | `SYSCHECKER_ADMIN_NETS` | `private_ranges` | nur Docker/Caddy: Netze, aus denen Oberfläche und Benutzer-API erreichbar sind (Leerzeichen-getrennt, z. B. `10.10.0.0/24 10.99.0.0/16`); Agent-Pfade gelten überall |
-| `SYSCHECKER_LANGUAGE` | `de` | Standardsprache (`de` oder `en`), solange ein Admin sie nicht unter *Benutzer & Rollen → Sprache* festlegt |
+| `SYSCHECKER_LANGUAGE` | `de` | Standardsprache (`de` oder `en`), solange ein Admin sie nicht unter *Benutzer & Rollen → Richtlinien* festlegt |
 | `SYSCHECKER_HOST` / `SYSCHECKER_PORT` | `0.0.0.0` / `8000` | Adresse und Port des Servers |
 | `SYSCHECKER_TRUSTED_PROXIES` | `127.0.0.1` | Reverse-Proxys, deren `X-Forwarded-*` gelten (Docker: nur der Caddy-Container). Nie `*`, wenn der Server-Port direkt erreichbar ist |
 | `SYSCHECKER_AGENT_DIR` | `agent/` im Paket | Verzeichnis der ausgelieferten Agent-Dateien (Linux und Windows) |

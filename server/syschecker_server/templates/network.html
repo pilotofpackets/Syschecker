@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Netzwerk{% endblock %}
 {% block content %}
-<h1>Netzwerk</h1>
+{{ m.page_head('Netzwerk', 'IP-Adressen nach Subnetz, Firewalls, DNS und offene Ports über alle Hosts.') }}
 {% if duplicates %}<div class="flash error">Doppelt vergebene IP-Adressen: {{ duplicates|join(', ') }}</div>{% endif %}
+{{ m.ptabs([('adressen', 'IP-Adressen'), ('firewalls', 'Firewalls', firewalls|selectattr('fw_type', 'equalto', 'none')|list|length + firewalls|rejectattr('fw_active')|selectattr('fw_type')|rejectattr('fw_type', 'equalto', 'none')|list|length, 'warn'), ('dns', 'DNS & Gateways'), ('ports', 'Offene Ports', ports|length)], 'adressen') }}
+<section class="ptab" id="firewalls">
 <div class="panel">
-  <h2 style="margin-top:0">Firewalls</h2>
   <table>
     <tr><th>Host</th><th>Firewall</th><th>Status</th><th>Standard eingehend</th><th class="num">Regeln</th><th class="num">von außen erreichbare Ports</th></tr>
     {% for f in firewalls %}
@@ -16,8 +18,10 @@
     {% endfor %}
   </table>
 </div>
+</section>
+<section class="ptab" id="adressen">
 <div class="panel">
-  <form method="get" class="form-row">
+  <form method="get" class="form-row" style="margin:0">
     <label>Suche (IP, MAC, Host, Subnetz)<input name="q" value="{{ q }}" placeholder="10.0.0."></label>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="show_virtual" value="1" {{ 'checked' if show_virtual }}> auch Docker-/VM-Bridges und Link-Local</label>
     <button type="submit">Anzeigen</button>
@@ -37,6 +41,8 @@
   </table>
 </div>
 {% else %}<div class="panel muted">Keine Adressen gefunden (Agent ab 0.3.0).</div>{% endfor %}
+</section>
+<section class="ptab" id="dns">
 <div class="cols">
   <div class="panel">
     <h2 style="margin-top:0">DNS-Konfiguration</h2>
@@ -46,6 +52,10 @@
     <h2>Schnittstellentypen</h2>
     <p>{% for k, n in nic_types.most_common() %}<span class="badge">{{ k }} × {{ n }}</span> {% endfor %}</p>
   </div>
+</div>
+</section>
+<section class="ptab" id="ports">
+<div class="cols">
   <div class="panel">
     <h2 style="margin-top:0">Offene Ports (ohne nur-lokal)</h2>
     <table>
@@ -54,4 +64,5 @@
     </table>
   </div>
 </div>
+</section>
 {% endblock %}
