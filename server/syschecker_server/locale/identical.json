@@ -47,6 +47,7 @@
  "22/tcp&#10;443/tcp",
  "2FA",
  "3.0.13-0ubuntu3.4",
+ ":scope > .flash.error[data-msg]",
  "<option value=\"",
  "<span class=\"badge ",
  "== {0}}: $(if ({1}) {{ 'installiert' }} else {{ ",
