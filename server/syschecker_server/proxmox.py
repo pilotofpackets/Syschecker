@@ -251,8 +251,10 @@ def choices(db: Database, cluster_id: int | None = None, checks: bool = False) -
             out["templates"] = cluster_templates(client)
             out["bridges"] = client.bridges(node)
             out["storages"] = client.storages(node)
+            from .pvemon import template_problems    # ohne Prüfung: Stand der letzten Überwachung (kein API-Aufruf)
+            known = {} if checks else template_problems(db, cfg.get("id"))
             for t in out["templates"]:
-                t["problem"] = check_template(client, t["node"], t["vmid"]) if checks else None
+                t["problem"] = check_template(client, t["node"], t["vmid"]) if checks else known.get(t["vmid"])
         if checks:
             out["snippet_problems"] = [p for p in (check_snippet(client, n, cfg) for n in out["nodes"]) if p]
     except ProxmoxError as e:
@@ -663,17 +665,10 @@ def resolve_template(client: "ProxmoxClient", node: str, template) -> tuple[int,
         f"gemeinsamen Storage (Ceph, NFS) legen. Oder im Bauplan Node {t['node']} wählen.")
 
 
-def check_template(client: "ProxmoxClient", node: str, template) -> str | None:
-    """Ohne Cloud-Init-Laufwerk läuft das Firstboot-Snippet nie – dann kommt kein Agent."""
-    try:
-        tcfg = client.request("GET", f"/nodes/{quote(node)}/qemu/{int(template)}/config") or {}
-    except ProxmoxError as e:
-        return f"Template {template} auf Node {node} nicht lesbar: {e}"
-    if not any("cloudinit" in str(v) for v in tcfg.values()):
-        return (f"Template {template} hat kein Cloud-Init-Laufwerk – so wird der Agent nie installiert. Das Template "
-                "muss aus einem Cloud-Image entstehen (z. B. ubuntu-24.04-server-cloudimg), nicht aus einer normal "
-                "installierten VM. Anleitung mit fertigen Befehlen: Verwaltung → Proxmox-Umgebungen → Einrichtung in Proxmox, "
-                "Abschnitt „Cloud-Image-Template“.")
+def template_problem(template, tcfg: dict) -> str | None:
+    """Was an einem Template fehlt, damit eine VM daraus bootet und ihren Agent bekommt (None = in Ordnung).
+    Ohne Systemplatte bootet nichts; ohne Cloud-Init-Laufwerk läuft das Firstboot-Snippet nie (Windows-Templates
+    bekommen keinen Agent über das Snippet – dort zählt nur die Platte)."""
     disks = [k for k, v in tcfg.items() if re.fullmatch(r"(scsi|virtio|sata|ide)\d+", k)
              and "cloudinit" not in str(v) and "media=cdrom" not in str(v) and str(v) != "none"]
     if not disks:
@@ -681,7 +676,23 @@ def check_template(client: "ProxmoxClient", node: str, template) -> str | None:
                 "ist beim Anlegen das Herunterladen oder Einbinden des Cloud-Images gescheitert. Template in Proxmox "
                 "löschen (qm destroy) und mit den Befehlen unter Verwaltung → Proxmox-Umgebungen → Einrichtung in "
                 "Proxmox, Abschnitt „Cloud-Image-Template“, neu anlegen.")
+    if str(tcfg.get("ostype") or "").startswith("win"):
+        return None
+    if not any("cloudinit" in str(v) for v in tcfg.values()):
+        return (f"Template {template} hat kein Cloud-Init-Laufwerk – so wird der Agent nie installiert. Das Template "
+                "muss aus einem Cloud-Image entstehen (z. B. ubuntu-24.04-server-cloudimg), nicht aus einer normal "
+                "installierten VM. Anleitung mit fertigen Befehlen: Verwaltung → Proxmox-Umgebungen → Einrichtung in Proxmox, "
+                "Abschnitt „Cloud-Image-Template“.")
     return None
+
+
+def check_template(client: "ProxmoxClient", node: str, template) -> str | None:
+    """Vor dem Klonen: Template lesen und prüfen (siehe template_problem)."""
+    try:
+        tcfg = client.request("GET", f"/nodes/{quote(node)}/qemu/{int(template)}/config") or {}
+    except ProxmoxError as e:
+        return f"Template {template} auf Node {node} nicht lesbar: {e}"
+    return template_problem(template, tcfg)
 
 
 def _snippet_cmd(client: "ProxmoxClient", storage: str) -> str:

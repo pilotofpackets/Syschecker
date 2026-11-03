@@ -102,6 +102,8 @@ document.getElementById("v_cl").addEventListener("change", function () {
       {% if t.enabled %}<span class="badge ok">aktiv</span>{% else %}<span class="badge">pausiert</span>{% endif %}
     </div>
     {% if t.description %}<p class="vt-desc">{{ t.description }}</p>{% endif %}
+    {% set tp = (broken.get(t.cluster) or {}).get(t.template) %}
+    {% if tp %}<div class="flash error" style="margin:0;font-size:13px">Proxmox-Template {{ t.template }} ist kaputt: {{ tp.split(' – ')[0] }}. Bestellungen mit dieser Vorlage scheitern – <a href="/settings/proxmox/setup#template">Template neu anlegen</a> und hier auswählen.</div>{% endif %}
     <div class="vt-specs">
       <div><span class="n">{{ t.cores }}</span><span class="l">vCPU</span><span class="max">bis {{ t.max_cores }}</span></div>
       <div><span class="n">{{ (t.memory / 1024)|round(1)|string|replace('.0', '') }}</span><span class="l">GB RAM</span><span class="max">bis {{ (t.max_memory / 1024)|round(1)|string|replace('.0', '') }} GB</span></div>

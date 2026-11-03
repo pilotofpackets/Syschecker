@@ -81,6 +81,8 @@ def proxmox_setup_page(request: Request, cluster: int = 0, node: str = "", image
             names = {int(r["vmid"]): r.get("name", "") for r in res}
             gen["templates"] = sorted(({"vmid": int(r["vmid"]), "name": r.get("name", ""), "node": r.get("node", "")}
                                        for r in res if r.get("template")), key=lambda t: t["vmid"])
+            for t in gen["templates"]:                       # kaputte Templates gleich hier zeigen
+                t["problem"] = proxmox.check_template(client, t["node"], t["vmid"])
             gen["live"] = True
         except proxmox.ProxmoxError as e:
             gen["error"] = str(e)
@@ -391,7 +393,10 @@ def vm_templates(request: Request, edit: str = "", user: str = Depends(web_role(
                  db: Database = Depends(get_db)):
     tpl = catalog.get_template(db, edit) if edit and edit != "new" else None
     cid = (tpl or {}).get("cluster") or (proxmox.get_cluster(db) or {}).get("id")
+    from .pvemon import template_problems
+    broken = {c["id"]: template_problems(db, c["id"]) for c in proxmox.list_clusters(db)}
     return render(request, "vm_templates.html", templates_=catalog.list_templates(db), tpl=tpl, editing=bool(edit),
+                  broken=broken,
                   clusters=proxmox.list_clusters(db), profiles=db.list_profiles(), MANAGED_MODES=catalog.MANAGED_MODES,
                   px=proxmox.choices(db, cid) if edit else None, defaults=catalog.DEFAULTS)
 

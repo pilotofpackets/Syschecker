@@ -78,7 +78,7 @@ def _try(fn, default=None):
 
 def collect(client) -> dict:
     """Rohdaten einer Umgebung (nur lesende Aufrufe)."""
-    data: dict = {"nodes": [], "storages": [], "zfs": [], "ceph": None, "quorum": None}
+    data: dict = {"nodes": [], "storages": [], "zfs": [], "ceph": None, "quorum": None, "templates": []}
     for n in client.request("GET", "/nodes") or []:
         name = str(n.get("node") or "")
         node = {"node": name, "online": n.get("status") == "online", "cpu": float(n.get("cpu") or 0),
@@ -117,6 +117,15 @@ def collect(client) -> dict:
                                  "type": str(s.get("plugintype") or ""), "shared": bool(s.get("shared")),
                                  "active": s.get("status") == "available", "used": int(s.get("disk") or 0),
                                  "total": int(s.get("maxdisk") or 0)})
+    # Templates: kaputte (ohne Systemplatte bzw. Cloud-Init-Laufwerk) früh melden, nicht erst beim Klonen
+    data["templates"] = []
+    for r in _try(lambda: client.request("GET", "/cluster/resources?type=vm"), []) or []:
+        if not r.get("template") or r.get("type") not in (None, "qemu"):
+            continue
+        vmid, node = int(r.get("vmid") or 0), str(r.get("node") or "")
+        tcfg = _try(lambda: client.request("GET", f"/nodes/{quote(node)}/qemu/{vmid}/config"))
+        data["templates"].append({"vmid": vmid, "name": str(r.get("name") or ""), "node": node,
+                                  "problem": proxmox.template_problem(vmid, tcfg) if isinstance(tcfg, dict) else None})
     ceph = _try(lambda: client.request("GET", "/cluster/ceph/status"))
     if isinstance(ceph, dict) and ceph.get("health"):
         h = ceph["health"]
@@ -178,6 +187,11 @@ def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | N
     if ceph and ceph["status"] != "HEALTH_OK":
         sev = "critical" if ceph["status"] == "HEALTH_ERR" else "warning"
         add("ceph", sev, f"Ceph: {ceph['status']}" + (f" – {ceph['checks'][0]}" if ceph.get("checks") else ""))
+    for t in data.get("templates") or []:
+        if t.get("problem"):
+            what = ("keine Systemplatte – VMs daraus booten nicht" if "keine Systemplatte" in t["problem"]
+                    else "kein Cloud-Init-Laufwerk – VMs daraus bekommen keinen Agent")
+            add(f"template:{t['vmid']}", "warning", f"Template {t['vmid']} ({t['name']}) auf {t['node']}: {what}")
     q = data.get("quorum")
     if q and not q["quorate"]:
         add("quorum", "critical", f"Cluster {q['name']} hat kein Quorum")
@@ -274,6 +288,17 @@ def overview(db: Database) -> list[dict]:
                     "stage": proxmox.stage_of(c), "node_stages": node_stages,
                     "checked_at": r["checked_at"] if r else None, "error": r["error"] if r else "",
                     "data": data, "issues": json.loads(r["issues_json"]) if r else []})
+    return out
+
+
+def template_problems(db: Database, cluster_id: int | None = None) -> dict[int, str]:
+    """Kaputte Templates aus der letzten Überwachung (ohne neuen Proxmox-Aufruf): {vmid: Problem}."""
+    out: dict[int, str] = {}
+    q = "SELECT data_json FROM pve_health" + (" WHERE cluster_id = ?" if cluster_id else "")
+    for r in db.query(q, (cluster_id,) if cluster_id else ()):
+        for t in (json.loads(r["data_json"] or "{}") or {}).get("templates") or []:
+            if t.get("problem"):
+                out[int(t["vmid"])] = t["problem"]
     return out
 
 

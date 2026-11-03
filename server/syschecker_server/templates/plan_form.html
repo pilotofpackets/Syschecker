@@ -53,7 +53,8 @@
         <div class="help">Ohne Agent legt syschecker nur die VM mit Grundinstallation an; danach nur Proxmox (Ping, Snapshots, Backups, Gastsystem-Infos).</div></div>
       <label class="lbl" for="px_cluster">Umgebung</label><div class="ctl"><select name="px_cluster" id="px_cluster" onchange="loadPx(this.value)">{% for c in px.clusters %}<option value="{{ c.id }}" {{ 'selected' if c.id == px.cfg.id }}>{{ c.name }}{{ ' (' ~ STAGES[c.stage] ~ ')' if c.stage != 'prod' }}</option>{% endfor %}</select></div>
       <label class="lbl" for="f_node">Node</label><div class="ctl"><select id="f_node" name="px_node">{% for n in px.nodes %}<option value="{{ n }}" {{ 'selected' if (pp.node or px.cfg.node) == n }}>{{ n }}{{ ' (' ~ STAGES[px.node_stages[n]] ~ ')' if px.node_stages.get(n, 'prod') != px.stage }}</option>{% else %}<option value="{{ pp.node or px.cfg.node }}">{{ pp.node or px.cfg.node or '–' }}</option>{% endfor %}</select></div>
-      <label class="lbl" for="f_tpl">Template</label><div class="ctl"><select id="f_tpl" name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }}>{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node and px.nodes|length > 1 }}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select><div class="help">Cloud-Image-Template. <a href="/vm-templates">Templates verwalten</a></div></div>
+      <label class="lbl" for="f_tpl">Template</label><div class="ctl"><select id="f_tpl" name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }} data-problem="{{ t.problem or '' }}">{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node and px.nodes|length > 1 }}{% if t.problem %} – ⚠ kaputt{% endif %}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select><div class="help">Cloud-Image-Template. <a href="/settings/proxmox/setup#template">Neues Template anlegen</a></div>
+          <div class="flash error" id="tplwarn" hidden style="margin-top:8px"></div></div>
       <span class="lbl">Größe</span><div class="ctl inline-fields">
         <label class="field" style="flex:1 1 110px">CPU-Kerne<input name="px_cores" type="number" min="1" max="128" value="{{ pp.cores or 2 }}"></label>
         <label class="field" style="flex:1 1 130px">RAM (MB)<input name="px_memory" type="number" min="256" step="256" value="{{ pp.memory or 2048 }}"></label>
@@ -140,11 +141,23 @@ function fill(name, items, value, label) {
     return '<option value="' + v + '"' + (String(v) === String(value) ? ' selected' : '') + '>' + l + '</option>';
   }).join('');
 }
+// Kaputtes Template gewählt (laut Proxmox-Überwachung): Hinweis direkt unter der Auswahl
+function tplWarn() {
+  var sel = document.querySelector('[name=px_template]'), box = document.getElementById('tplwarn');
+  if (!sel || !box) return;
+  var o = sel.options[sel.selectedIndex], p = o && o.dataset.problem;
+  box.hidden = !p; box.textContent = p || '';
+}
+document.addEventListener('change', function (e) { if (e.target.name === 'px_template') tplWarn(); });
+document.addEventListener('DOMContentLoaded', tplWarn);
 function loadPx(id) {
   fetch('/proxmox/choices?cluster=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (d) {
     if (d.error) { alert('Proxmox: ' + d.error); }
     fill('px_node', d.nodes, d.default_node, function (n) { var st = (d.node_stages || {})[n]; return n + (st && st !== d.stage ? ' (' + ({prod: 'Produktion', test: 'Test', dev: 'Entwicklung'})[st] + ')' : ''); });
-    fill('px_template', d.templates, '', function (t) { return t.vmid + ' – ' + t.name + (t.node && d.nodes.length > 1 ? ' (' + t.node + ')' : ''); });
+    fill('px_template', d.templates, '', function (t) { return t.vmid + ' – ' + t.name + (t.node && d.nodes.length > 1 ? ' (' + t.node + ')' : '') + (t.problem ? ' – ⚠ kaputt' : ''); });
+    var sel = document.querySelector('[name=px_template]');
+    Array.prototype.forEach.call(sel.options, function (o, i) { o.dataset.problem = ((d.templates || [])[i] || {}).problem || ''; });
+    tplWarn();
     fill('px_bridge', d.bridges, d.default_bridge);
     fill('px_storage', d.storages, d.default_storage);
   });

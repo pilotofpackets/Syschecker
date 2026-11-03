@@ -710,3 +710,25 @@ def test_template_without_system_disk_is_blocked():
     assert "keine Systemplatte" in proxmox.check_template(Client(broken), "pve", 9001)
     ok = dict(broken, scsi0="local-lvm:base-9001-disk-0,size=3584M")
     assert proxmox.check_template(Client(ok), "pve", 9001) is None
+
+
+def test_broken_templates_are_monitored_and_marked(web, pve, app):
+    """Kaputte Templates (ohne Systemplatte) meldet die Proxmox-Überwachung; Bauplan und VM-Vorlagen markieren sie,
+    bevor jemand daraus baut."""
+    import json as _json
+    from syschecker_server import pvemon
+    configure_pve(web, pve)
+    db = app.state.db
+    cluster = proxmox.list_clusters(db)[0]
+    data = pvemon.collect(proxmox.ProxmoxClient(cluster))
+    assert [t["vmid"] for t in data["templates"]] == [9000] and data["templates"][0]["problem"] is None
+    broken = dict(data["templates"][0], problem=proxmox.template_problem(9000, {"ide2": "local-lvm:vm-9000-cloudinit"}))
+    issues = pvemon.evaluate(dict(data, templates=[broken]), pvemon.config(db))
+    assert any(i["key"] == "template:9000" and "keine Systemplatte" in i["message"] for i in issues)
+    db.execute("INSERT OR REPLACE INTO pve_health(cluster_id, data_json, issues_json, checked_at, error) "
+               "VALUES(?, ?, ?, 0, '')", (cluster["id"], _json.dumps(dict(data, templates=[broken])), _json.dumps(issues)))
+    assert pvemon.template_problems(db) == {9000: broken["problem"]}
+    page = web.get("/plans/new").text
+    assert "9000 – ubuntu-2404 – ⚠ kaputt" in page and 'id="tplwarn"' in page
+    choices = web.get(f"/proxmox/choices?cluster={cluster['id']}").json()
+    assert "keine Systemplatte" in choices["templates"][0]["problem"]
