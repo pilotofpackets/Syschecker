@@ -553,7 +553,9 @@ def test_firstboot_snippet_is_valid_cloud_config(tmp_path):
     assert "BEGIN CERTIFICATE" in data["ca_certs"]["trusted"][0]
     # kein blockierendes „packages:“ – der Guest-Agent kommt nach dem Agent, mit Zeitlimit
     assert "packages" not in data
-    assert data["runcmd"] == [["sh", "/usr/local/sbin/syschecker-firstboot"]]
+    # losgelöst von Cloud-Init, ohne Konsolenausgabe (sonst wartet der erste Start auf eine geöffnete Konsole)
+    run = data["runcmd"][0][2]
+    assert data["runcmd"][0][:2] == ["sh", "-c"] and "systemd-run --no-block" in run and ">/dev/null 2>&1" in run
     script = data["write_files"][0]["content"]
     assert data["write_files"][0]["path"] == "/usr/local/sbin/syschecker-firstboot"
     assert "U='https://checker.lan'" in script and "/sys/class/dmi/id/product_serial" in script
@@ -593,7 +595,7 @@ exit 0
     assert "step=start" in log and "token=pl_TOKEN" in log and "install.sh?token=pl_TOKEN" in log
     assert "step=failed" in log, log
     assert "kaputt" in (tmp_path / "syschecker-fail.txt").read_text()
-    assert "FEHLER" in r.stdout
+    assert "FEHLER" in (tmp_path / "fb.log").read_text() and r.stdout == ""      # nichts auf die Konsole
 
 
 def test_pxe_uses_plan_token_when_global_enrollment_is_disabled(web, client, app, profiles):
@@ -732,3 +734,22 @@ def test_broken_templates_are_monitored_and_marked(web, pve, app):
     assert "9000 – ubuntu-2404 – ⚠ kaputt" in page and 'id="tplwarn"' in page
     choices = web.get(f"/proxmox/choices?cluster={cluster['id']}").json()
     assert "keine Systemplatte" in choices["templates"][0]["problem"]
+
+
+def test_build_removes_serial_console(web, pve, app):
+    """Template mit serieller Konsole (serial0, vga=serial0): der Klon bekommt normale Grafik – sonst wartet der erste
+    Start, bis jemand die Konsole öffnet. Das erzeugte Template hat gar keine serielle Konsole mehr."""
+    from syschecker_server import cloudimages
+    configure_pve(web, pve)
+    pve.vms[9000].setdefault("config", {}).update(serial0="socket", vga="serial0")
+    r = web.post("/plans", data=plan_form(method="proxmox", px_node="pve1", px_template="9000"), follow_redirects=False)
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    for _ in range(100):
+        if app.state.db.get_plan(pid)["status"] in ("installiert", "fehlgeschlagen"):
+            break
+        time.sleep(0.1)
+    row = app.state.db.get_plan(pid)
+    assert row["status"] == "installiert", row["log"]
+    assert pve.vm_config["vga"] == "std" and pve.vm_config["delete"] == "serial0"
+    assert "Serielle Konsole aus dem Template entfernt" in row["log"]
+    assert "serial" not in "\n".join(cloudimages.commands("ubuntu-26.04", 9002, "local-lvm", "vmbr0"))

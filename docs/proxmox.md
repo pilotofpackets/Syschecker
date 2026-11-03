@@ -265,7 +265,9 @@ Das Skript
 
 1. lädt das Ubuntu-Cloud-Image (Standard: 24.04 „noble“, eigenes Image mit `--image`),
 2. holt die cloud-init-user-data des Profils vom Server nach `local:snippets/syschecker-<profil>.yaml`,
-3. legt die VM an (virtio, qemu-guest-agent, serielle Konsole, DHCP), hängt die Snippets per `cicustom` ein und macht daraus ein Template.
+3. legt die VM an (virtio, qemu-guest-agent, normale Grafik, DHCP), hängt die Snippets per `cicustom` ein und macht daraus ein Template.
+
+**Keine serielle Konsole:** Viele Anleitungen für Cloud-Images setzen `--serial0 socket --vga serial0`. Dann schreiben Kernel und Cloud-Init beim ersten Start auf die serielle Schnittstelle, und der Start wartet, bis jemand die Konsole in Proxmox öffnet – die VM meldet sich scheinbar nie. syschecker entfernt die serielle Konsole deshalb beim Anlegen jeder Linux-VM aus dem Klon (normale Grafik, Hinweis im Bauplan-Protokoll); die erzeugten Template-Befehle legen sie gar nicht erst an. Das Firstboot-Skript läuft zudem als eigene systemd-Einheit ohne Konsolenausgabe.
 
 ## CPU-Typ
 

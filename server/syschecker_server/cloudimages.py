@@ -88,7 +88,7 @@ def commands(image: str, vmid: int, storage: str, bridge: str, name: str = "", u
         f"--net0 virtio,bridge={bridge} --scsihw virtio-scsi-pci --agent enabled=1",
         'trap \'echo "FEHLER – halb angelegte VM $ID wird entfernt"; qm destroy $ID --purge >/dev/null 2>&1\' ERR',
         f'qm set $ID --scsi0 {storage}:0,import-from="$IMG"',
-        f"qm set $ID --ide2 {storage}:cloudinit --boot order=scsi0 --serial0 socket --vga serial0",
+        f"qm set $ID --ide2 {storage}:cloudinit --boot order=scsi0",
         "qm template $ID",
         f'echo "Fertig: Template $ID ({name}) – in syschecker jetzt im Bauplan wählbar"',
         ")",

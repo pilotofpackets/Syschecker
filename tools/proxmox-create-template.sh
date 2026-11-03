@@ -65,8 +65,8 @@ fi
 
 echo ">> Erstelle VM $VMID"
 qm create "$VMID" --name "tpl-${PROFILE//./-}" --ostype l26 --memory "$MEMORY" --cores "$CORES" --cpu host \
-    --net0 "virtio,bridge=$BRIDGE" --scsihw virtio-scsi-single --agent enabled=1 \
-    --serial0 socket --vga serial0
+    --net0 "virtio,bridge=$BRIDGE" --scsihw virtio-scsi-single --agent enabled=1
+# keine serielle Konsole: sonst wartet der erste Start (Cloud-Init-Ausgabe), bis jemand die Konsole öffnet
 qm set "$VMID" --scsi0 "$STORAGE:0,import-from=$IMG,discard=on,ssd=1"
 qm set "$VMID" --ide2 "$STORAGE:cloudinit" --boot order=scsi0
 qm set "$VMID" --ipconfig0 ip=dhcp

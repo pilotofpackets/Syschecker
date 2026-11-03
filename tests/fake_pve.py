@@ -206,7 +206,8 @@ class FakePve:
                             if not any(st["storage"] == disk_st and st.get("shared") for st in fake.storages):
                                 return self._reply(f"can't clone VM to node '{target}' (VM uses local storage)", 500)
                         vms[new] = {"name": form.get("name", ""), "template": 0, "status": "stopped", "node": target,
-                                    "config": {"scsi0": f"local-lvm:vm-{new}-disk-0,size=3G", "smbios1": UUID}}
+                                    "config": {"scsi0": f"local-lvm:vm-{new}-disk-0,size=3G", "smbios1": UUID,
+                                               **{k: v for k, v in vm["config"].items() if k in ("serial0", "vga")}}}
                         fake.next_id = new + 1
                         return self._reply(f"UPID:{node}:clone{new}")
                     if method == "POST" and rest == ["remote_migrate"]:

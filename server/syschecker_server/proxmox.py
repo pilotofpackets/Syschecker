@@ -600,7 +600,7 @@ main() {
   command -v qemu-ga >/dev/null 2>&1 || timeout 300 sh -c 'if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y qemu-guest-agent; elif command -v dnf >/dev/null; then dnf -q -y install qemu-guest-agent; elif command -v zypper >/dev/null; then zypper -q -n install qemu-guest-agent; fi'
   systemctl enable --now qemu-guest-agent 2>/dev/null || true
 }
-main 2>&1 | tee -a "$LOG"
+main >>"$LOG" 2>&1
 """
 
 
@@ -615,7 +615,11 @@ def firstboot_snippet(public_url: str, ca_pem: str = "") -> str:
     lines += ["write_files:", "  - path: /usr/local/sbin/syschecker-firstboot", "    permissions: '0700'",
               "    content: |"]
     lines += ["      " + l if l else "" for l in FIRSTBOOT_SCRIPT.replace("@URL@", url).splitlines()]
-    lines += ["runcmd:", "  - [sh, /usr/local/sbin/syschecker-firstboot]"]
+    # Losgelöst von Cloud-Init starten (eigene systemd-Einheit, ohne Konsolenausgabe): blockiert nichts und wird
+    # nicht beendet, wenn Cloud-Init fertig ist; ohne systemd-run im Hintergrund
+    lines += ["runcmd:", "  - [sh, -c, " + json.dumps(
+        "systemd-run --no-block --collect --unit=syschecker-firstboot /bin/sh /usr/local/sbin/syschecker-firstboot "
+        ">/dev/null 2>&1 || nohup sh /usr/local/sbin/syschecker-firstboot </dev/null >/dev/null 2>&1 &") + "]"]
     return "\n".join(lines) + "\n"
 
 
@@ -885,6 +889,14 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         params["smbios1"] = smbios1(vmcfg.get("smbios1", ""), token)
         if not vmcfg.get("ostype"):          # Cloud-Image-Templates haben oft keinen „OS-Typ“ – sonst „unbekannt“
             params["ostype"] = "win11" if plan.get("os") == "windows" else "l26"
+        if plan.get("os") != "windows" and ("serial0" in vmcfg or str(vmcfg.get("vga", "")).startswith("serial")):
+            # Serielle Konsole (serial0 + vga=serial0, oft in Cloud-Image-Anleitungen): Cloud-Init und Kernel schreiben
+            # dorthin, und der erste Start bleibt hängen, bis jemand die Konsole öffnet. Normale Grafik reicht.
+            params["vga"] = "std"
+            if "serial0" in vmcfg:
+                params["delete"] = "serial0"
+            db.plan_log(plan_id, "Serielle Konsole aus dem Template entfernt (normale Grafik) – sonst wartet der erste "
+                                 "Start, bis jemand die Konsole öffnet")
         client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/config", params)
         disk = next((d for d in ("scsi0", "virtio0", "sata0", "ide0") if d in vmcfg), None)
         if disk and px.get("disk"):

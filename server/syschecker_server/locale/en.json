@@ -2149,6 +2149,7 @@
   "Secure Boot an": "Secure Boot on",
   "Secure Boot aus": "Secure Boot off",
   "Seit": "Since",
+  "Serielle Konsole aus dem Template entfernt (normale Grafik) – sonst wartet der erste Start, bis jemand die Konsole öffnet": "Removed serial console from the template (standard display) – otherwise the first boot waits until someone opens the console",
   "Seriennummer": "Serial number",
   "Server $Server nicht erreichbar – nächster Versuch beim nächsten Start": "Server $Server not reachable – next attempt at the next start",
   "Server bietet ": "Server offers ",
