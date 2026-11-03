@@ -639,7 +639,8 @@ def check_template(client: "ProxmoxClient", node: str, template) -> str | None:
     if not any("cloudinit" in str(v) for v in tcfg.values()):
         return (f"Template {template} hat kein Cloud-Init-Laufwerk – so wird der Agent nie installiert. Das Template "
                 "muss aus einem Cloud-Image entstehen (z. B. ubuntu-24.04-server-cloudimg), nicht aus einer normal "
-                "installierten VM. Anleitung: Proxmox-Seite in syschecker, Abschnitt „3 · Cloud-Image-Template“.")
+                "installierten VM. Anleitung mit fertigen Befehlen: Verwaltung → Proxmox-Umgebungen → Einrichtung in Proxmox, "
+                "Abschnitt „Cloud-Image-Template“.")
     return None
 
 
@@ -681,8 +682,8 @@ def check_snippet(client: "ProxmoxClient", node: str, cfg: dict) -> str | None:
                 "braucht es außerdem die Rolle PVEDatastoreUser.")
     if not any(str(i.get("volid", "")).endswith(f"snippets/{name}") for i in items):
         return (f"Firstboot-Snippet „{name}“ fehlt auf Node {node} (Storage „{storage}“) – ohne Snippet startet die VM, "
-                "installiert aber keinen Agent. Den Befehl von der Proxmox-Seite in syschecker (Abschnitt "
-                "„2 · Firstboot-Snippet“) einmalig auf diesem Node ausführen.")
+                "installiert aber keinen Agent. Den Befehl aus Verwaltung → Proxmox-Umgebungen → Einrichtung in Proxmox "
+                "(Abschnitt „Firstboot-Snippet“) einmalig auf diesem Node ausführen.")
     return None
 
 

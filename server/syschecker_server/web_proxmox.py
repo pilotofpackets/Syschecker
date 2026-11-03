@@ -52,12 +52,55 @@ def proxmox_safety_page(request: Request, user: str = Depends(web_role("admin"))
 
 
 @router.get("/settings/proxmox/setup", response_class=HTMLResponse)
-def proxmox_setup_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    """Einmalige Einrichtung in Proxmox: Firstboot-Snippet und Cloud-Image-Template."""
+def proxmox_setup_page(request: Request, cluster: int = 0, node: str = "", image: str = "", storage: str = "",
+                       bridge: str = "", vmid: int = 0, name: str = "", url: str = "",
+                       user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Einmalige Einrichtung in Proxmox: Firstboot-Snippet und Cloud-Image-Template. Die Befehle für das Template
+    entstehen für die gewählte Umgebung: Nodes, Storages und Bridges kommen aus Proxmox, die VMID wird gegen die im
+    Cluster belegten IDs geprüft."""
+    from . import cloudimages
     clusters = proxmox.list_clusters(db)
-    cfg = clusters[0] if clusters else dict(proxmox.DEFAULT_CONFIG)
-    return render(request, "proxmox_setup.html", cfg=cfg, snippet=proxmox.firstboot_snippet(base_url(request),
-                                                                                         ca_pem(request)))
+    cfg = next((c for c in clusters if c["id"] == cluster), clusters[0] if clusters else dict(proxmox.DEFAULT_CONFIG))
+    image = image if image in cloudimages.IMAGES or (image == "custom" and url) else cloudimages.DEFAULT
+    gen = {"cluster": cfg.get("id") or 0, "node": node, "image": image, "storage": storage, "bridge": bridge,
+           "vmid": vmid or 0, "name": name, "url": url, "nodes": [], "storages": [], "bridges": [], "templates": [],
+           "taken": None, "error": "", "commands": [], "live": False}
+    used: set[int] = set()
+    names: dict[int, str] = {}
+    if clusters and proxmox.configured(cfg):
+        try:
+            client = proxmox.ProxmoxClient(cfg, timeout=10)
+            gen["nodes"] = client.nodes()
+            gen["node"] = node if node in gen["nodes"] else (cfg.get("node") if cfg.get("node") in gen["nodes"]
+                                                             else (gen["nodes"][0] if gen["nodes"] else ""))
+            if gen["node"]:
+                gen["storages"] = client.storages(gen["node"])
+                gen["bridges"] = client.bridges(gen["node"])
+            res = client.resources()
+            used = {int(r["vmid"]) for r in res}
+            names = {int(r["vmid"]): r.get("name", "") for r in res}
+            gen["templates"] = sorted(({"vmid": int(r["vmid"]), "name": r.get("name", ""), "node": r.get("node", "")}
+                                       for r in res if r.get("template")), key=lambda t: t["vmid"])
+            gen["live"] = True
+        except proxmox.ProxmoxError as e:
+            gen["error"] = str(e)
+    if not gen["storage"] or (gen["storages"] and gen["storage"] not in gen["storages"]):
+        gen["storage"] = (cfg.get("storage") if cfg.get("storage") in gen["storages"] else
+                          (gen["storages"][0] if gen["storages"] else (cfg.get("storage") or "local-lvm")))
+    if not gen["bridge"] or (gen["bridges"] and gen["bridge"] not in gen["bridges"]):
+        gen["bridge"] = (cfg.get("bridge") if cfg.get("bridge") in gen["bridges"] else
+                         (gen["bridges"][0] if gen["bridges"] else (cfg.get("bridge") or "vmbr0")))
+    if vmid and vmid in used:
+        gen["taken"] = {"vmid": vmid, "name": names.get(vmid, "")}
+    gen["vmid"] = cloudimages.free_vmid(used, vmid or None)
+    try:
+        gen["commands"] = cloudimages.commands(image if image != "custom" else "", gen["vmid"], gen["storage"],
+                                               gen["bridge"], name, url if image == "custom" else "")
+    except ValueError as e:
+        gen["error"] = gen["error"] or str(e)
+        gen["commands"] = cloudimages.commands(cloudimages.DEFAULT, gen["vmid"], "local-lvm", "vmbr0")
+    return render(request, "proxmox_setup.html", cfg=cfg, clusters=clusters, gen=gen, IMAGES=cloudimages.IMAGES,
+                  snippet=proxmox.firstboot_snippet(base_url(request), ca_pem(request)))
 
 
 @router.post("/settings/proxmox/safety")

@@ -571,3 +571,35 @@ def test_plan_log_is_live(web, client):
     d = web.get(f"/plans/{pid}/live").json()
     assert d["status"] and "badge" in d["status_html"] and d["log"]
     assert client.get(f"/plans/{pid}/live", follow_redirects=False).status_code in (303, 401)   # nur angemeldet
+
+
+def test_template_commands_follow_cluster(web, pve, app):
+    """Einrichtung → Cloud-Image-Template: Befehle je Umgebung/Node, VMID gegen belegte IDs geprüft."""
+    configure_pve(web, pve)
+    page = web.get("/settings/proxmox/setup").text
+    assert "Ubuntu 26.04 LTS" in page and "resolute-server-cloudimg-amd64.img" in page
+    assert "qm create 9000 " not in page                             # 9000 ist im Fake schon ein Template
+    assert 'name="node"' in page and "<option selected>vmbr0</option>" in page and "local-lvm:cloudinit" in page
+    taken = web.get("/settings/proxmox/setup?image=debian-13&vmid=9000&bridge=vmbr1&name=deb13").text
+    assert "VMID 9000 ist schon belegt" in taken and "debian-13-genericcloud-amd64.qcow2" in taken
+    assert "bridge=vmbr1" in taken and "--name deb13" in taken
+    free = web.get("/settings/proxmox/setup?vmid=9100").text
+    assert "qm create 9100 " in free and "import-from=/var/tmp/resolute-server-cloudimg-amd64.img" in free
+    bad = web.get("/settings/proxmox/setup?image=custom&url=https://x/a.img;rm%20-rf%20/").text
+    assert "Ungültige Image-URL" in bad and "rm -rf" not in bad.split('id="tplcmd"', 1)[1].split("</pre>", 1)[0]
+
+
+def test_cloudimages_commands():
+    from syschecker_server import cloudimages
+    assert cloudimages.free_vmid({9000, 9001}) == 9002 and cloudimages.free_vmid({9000}, 123) == 123
+    assert cloudimages.free_vmid({9000}, 9000) == 9001
+    cmds = cloudimages.commands("ubuntu-24.04", 9005, "zfs-pool", "vmbr2")
+    assert cmds[0] == "wget -N -P /var/tmp https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
+    assert "--scsi0 zfs-pool:0,import-from=/var/tmp/noble-server-cloudimg-amd64.img" in cmds[2] and cmds[-1] == "qm template 9005"
+    for bad in (dict(storage="a b"), dict(bridge="vmbr0;reboot"), dict(name="x y"), dict(url="ftp://x")):
+        args = {"image": "ubuntu-24.04", "vmid": 9005, "storage": "local", "bridge": "vmbr0", **bad}
+        try:
+            cloudimages.commands(**args)
+            raise AssertionError(bad)
+        except ValueError:
+            pass

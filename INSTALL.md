@@ -168,14 +168,14 @@ Dann siehst du alle VMs deines Test-Proxmox in syschecker – auch solche ohne A
 
 Damit eine neu angelegte VM **ihren Agent selbst installiert**, braucht Proxmox einmalig zwei Dinge. Fehlt eins davon, startet die VM zwar, meldet sich aber nie bei syschecker. Seit dieser Version prüft syschecker das vor dem Anlegen und sagt im Protokoll, was fehlt.
 
-Alles in syschecker unter **Verwaltung → Proxmox-Umgebungen** – dort stehen die Befehle fertig zum Kopieren. Ausführen in der **Shell des Proxmox-Servers**: in Proxmox links den Node (z. B. `pve`) anklicken → **Shell**.
+Alles in syschecker unter **Verwaltung → Proxmox-Umgebungen → Einrichtung in Proxmox** – dort stehen die Befehle fertig zum Kopieren. Ausführen in der **Shell des Proxmox-Servers**: in Proxmox links den Node (z. B. `pve`) anklicken → **Shell**.
 
 1. **Snippets erlauben** (einmalig, **nicht vergessen**): in Proxmox **Datacenter → Storage → local → Edit** → bei **Content** zusätzlich **Snippets** auswählen → OK. Ohne diesen Haken ignoriert Proxmox die Snippet-Datei – auch wenn sie im Ordner liegt.
-2. **Firstboot-Snippet ablegen** (Abschnitt „2 · Firstboot-Snippet“): den ganzen grauen Kasten kopieren und in der Proxmox-Shell einfügen. Das ist ein kleines Skript, das beim ersten Start jeder neuen VM den Agent installiert.
-3. **Cloud-Image-Template anlegen** (Abschnitt „3 · Cloud-Image-Template“): die fünf Befehle nacheinander in der Proxmox-Shell ausführen. Das lädt ein fertiges Ubuntu-Abbild herunter und macht daraus die Vorlage 9000.
+2. **Firstboot-Snippet ablegen** (Abschnitt „1 · Firstboot-Snippet“): den ganzen grauen Kasten kopieren und in der Proxmox-Shell einfügen. Das ist ein kleines Skript, das beim ersten Start jeder neuen VM den Agent installiert.
+3. **Cloud-Image-Template anlegen** (Abschnitt „2 · Cloud-Image-Template“): Node und System wählen (z. B. Ubuntu 26.04 LTS, 24.04, Debian 13, Rocky/Alma 9/10 oder eine eigene Image-URL), dazu Storage und Bridge aus diesem Node. syschecker schlägt eine **freie VMID** ab 9000 vor – geprüft gegen alle VMs im Cluster. Die fünf Befehle mit „Kopieren“ übernehmen und in der Shell **dieses Nodes** ausführen. Das lädt das offizielle Cloud-Abbild herunter und macht daraus ein Template.
    **Wichtig:** Eine normal von der ISO installierte VM eignet sich **nicht** als Template – es muss ein *Cloud-Image* sein (nur das führt das Snippet beim ersten Start aus).
 4. Auf **„Nur testen“** klicken. Es muss stehen: Template mit grünem **Cloud-Init** und „**Firstboot-Snippet** liegt auf allen Nodes“.
-5. Jetzt **Bereitstellen → Neuer Host / Baupläne** → Weg **Proxmox-VM**, Template 9000 wählen, Netzwerk am einfachsten **DHCP**, einen Benutzer mit Passwort anlegen (damit du dich zur Not in der Konsole anmelden kannst) → speichern. Nach 2–5 Minuten erscheint die VM unter **Hosts**.
+5. Jetzt **Bereitstellen → Neuer Host / Baupläne** → Weg **Proxmox-VM**, das neue Template wählen, Netzwerk am einfachsten **DHCP**, einen Benutzer mit Passwort anlegen (damit du dich zur Not in der Konsole anmelden kannst) → speichern. Nach 2–5 Minuten erscheint die VM unter **Hosts**.
 
 > **Tipp CPU-Typ:** Im Bauplan steht der CPU-Typ standardmäßig auf `x86-64-v2-AES`. Damit nutzt die VM die AES-Befehle des Prozessors – SSH und HTTPS sind spürbar schneller als mit dem alten Proxmox-Standard `kvm64`, und die VM lässt sich weiter zwischen Proxmox-Servern verschieben. `host` ist noch etwas schneller, dann geht das Verschieben (Live-Migration) auf Server mit anderer CPU aber nicht mehr. Für **schon bestehende VMs** ändert syschecker nichts: in Proxmox die VM anklicken → **Hardware → Prozessoren → Bearbeiten → Typ** umstellen und die VM einmal komplett neu starten. Die VM-Seite in syschecker warnt, wenn eine VM noch `kvm64` nutzt.
 
