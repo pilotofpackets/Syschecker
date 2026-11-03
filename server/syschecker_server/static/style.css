@@ -721,3 +721,20 @@ details.sw-item > .hchips { padding: 0 0 10px; }
 .pre-wrap > .pre-copy { position: absolute; top: 6px; right: 6px; opacity: .85; background: var(--panel); }
 .pre-wrap:hover > .pre-copy, .pre-wrap > .pre-copy:focus { opacity: 1; }
 .pre-wrap > pre { padding-right: 90px; }
+/* Hinweise oben rechts (Meldungen nach Aktionen) und Ladeanzeige */
+#toasts { position: fixed; top: 62px; right: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+.toast { pointer-events: auto; position: relative; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--ok);
+  border-radius: 10px; padding: 11px 36px 11px 14px; box-shadow: 0 10px 30px var(--shadow); font-size: 14px; animation: toast-in .18s ease-out;
+  transition: opacity .5s, transform .5s; }
+.toast.error { border-left-color: var(--crit); }
+.toast.gone { opacity: 0; transform: translateY(-6px); }
+.toast-x { position: absolute; top: 6px; right: 6px; background: none; border: none; color: var(--muted); padding: 2px 6px; font-size: 13px; cursor: pointer; }
+.toast-x:hover { color: var(--text); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
+body.is-loading { cursor: progress; }
+body.is-loading::before { content: ""; position: fixed; top: 0; left: 0; height: 3px; z-index: 70; background: var(--accent);
+  animation: loadbar 1.2s ease-in-out infinite; }
+@keyframes loadbar { 0% { left: 0; width: 0; } 50% { left: 20%; width: 50%; } 100% { left: 100%; width: 0; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } body.is-loading::before { animation: none; width: 100%; } }
+.toast { background: color-mix(in srgb, var(--ok-bg) 70%, var(--panel)); }
+.toast.error { background: color-mix(in srgb, var(--crit-bg) 70%, var(--panel)); }

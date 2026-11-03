@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}syschecker{% endblock %} · syschecker</title>
   <link rel="stylesheet" href="/static/style.css">
+  <script>
+  // Intervalle aus Seitenskripten merken: beim Austausch des Seiteninhalts (ohne Neuladen) werden sie beendet
+  (function () { var si = window.setInterval; window.__pageIntervals = [];
+    window.setInterval = function () { var id = si.apply(window, arguments); if (!window.__scBase) window.__pageIntervals.push(id); return id; }; })();
+  </script>
 </head>
 <body>
 {% if user %}
@@ -98,12 +103,15 @@
 </header>
 {% endif %}
 <main>
-  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  {% if flash %}<div class="flash" data-msg>{{ flash }}</div>{% endif %}
+  {% if error %}<div class="flash error" data-msg>{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
   <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }}{% if agent_versions and user %} · Linux-Agent {{ agent_versions[0] }} · Windows-Agent {{ agent_versions[1] }}{% if agent_versions|length > 2 %} · macOS-Agent {{ agent_versions[2] }}{% endif %}{% endif %} · <a href="/about">Über</a> · <a href="/api/docs">API</a></p>
 </main>
 <script>
+window.__scBase = true;
+// Initialisierungen für den Seiteninhalt: laufen beim Laden und nach jedem Austausch des Inhalts (ohne Neuladen)
+window.SC = { inits: [], init: function (fn) { this.inits.push(fn); fn(); } };
 // Sicherheitsabfragen: Text steht als Attribut (wird nie als JavaScript ausgewertet)
 document.addEventListener("submit", e => {
   const f = e.target, b = e.submitter;
@@ -146,10 +154,13 @@ document.addEventListener("click", e => {
   main.addEventListener("input", () => { dirty = true; });
   main.addEventListener("change", () => { dirty = true; });
   const reload = () => {
+    if (window.SC && SC.refresh) { SC.refresh(); return; }      // ohne Neuladen: nur den Inhalt austauschen
     try { sessionStorage.setItem("scroll:" + location.pathname, String(window.scrollY)); } catch (e) {}
     const u = new URL(location.href); u.searchParams.delete("msg"); u.searchParams.delete("err");
     location.replace(u.toString());
   };
+  SC.swapped = SC.swapped || [];
+  SC.swapped.push(() => { dirty = false; arm(); });            // nach einem Austausch: Zähler neu starten
   document.getElementById("refresh-now").addEventListener("click", reload);
   try { const y = sessionStorage.getItem("scroll:" + location.pathname);
         if (y !== null) { window.scrollTo(0, +y); sessionStorage.removeItem("scroll:" + location.pathname); } } catch (e) {}
@@ -162,7 +173,7 @@ document.addEventListener("click", e => {
   arm();
   setInterval(() => {
     if (!until || ownLive) { left.textContent = ""; return; }
-    const busy = dirty || document.querySelector("details[open]:not(.pagehelp), .modal-backdrop.open") ||
+    const busy = dirty || SC.restored || document.querySelector("details[open]:not(.pagehelp), .modal-backdrop.open") ||
       (document.activeElement && main.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const rest = Math.max(0, Math.round((until - Date.now()) / 1000));
     left.textContent = busy ? "pausiert" : rest + " s";
@@ -171,7 +182,7 @@ document.addEventListener("click", e => {
   }, 1000);
 })();
 // Übersichtlicher: Kacheln mit 0 zurücknehmen, lange Erläuterungen oben auf der Seite einklappen (Zustand je Seite gemerkt)
-(function () {
+SC.init(function () {
   const main = document.querySelector("main");
   if (!main) return;
   document.querySelectorAll(".tile .num").forEach(n => {
@@ -191,7 +202,7 @@ document.addEventListener("click", e => {
   intro.forEach(p => d.appendChild(p));
   try { d.open = localStorage.getItem(key) === "1"; } catch (e) {}
   d.addEventListener("toggle", () => { try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
-})();
+});
 // Eigene Dialoge: Knopf data-modal="<id>" öffnet, [data-close], Klick daneben oder Esc schließt.
 function openModal(id) { const m = document.getElementById(id); if (m) { m.classList.add("open"); const f = m.querySelector("input:checked, button, input"); if (f) f.focus(); } }
 function closeModals() { document.querySelectorAll(".modal-backdrop.open").forEach(m => m.classList.remove("open")); }
@@ -242,7 +253,7 @@ document.addEventListener("click", e => {
 })();
 // Seiten-Reiter: <nav class="tabs" data-ptabs> mit Links auf #id, Abschnitte <section class="ptab" id="…">.
 // Ohne JavaScript bleiben alle Abschnitte sichtbar.
-(function () {
+SC.init(function () {
   document.querySelectorAll("[data-ptabs]").forEach(function (nav) {
     var links = Array.prototype.slice.call(nav.querySelectorAll("a[href^='#']"));
     var secs = links.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
@@ -265,9 +276,9 @@ document.addEventListener("click", e => {
     fromHash();
     window.addEventListener("hashchange", fromHash);     // Links auf einen anderen Reiter derselben Seite
   });
-})();
+});
 // Einstellungs-Layout: Navigation hebt den sichtbaren Abschnitt hervor
-(function () {
+SC.init(function () {
   document.querySelectorAll(".settings-nav").forEach(function (nav) {
     var links = Array.prototype.slice.call(nav.querySelectorAll("a[href^='#']"));
     if (!("IntersectionObserver" in window) || !links.length) return;
@@ -281,7 +292,7 @@ document.addEventListener("click", e => {
     Object.keys(byId).forEach(function (id) { var t = document.getElementById(id); if (t) io.observe(t); });
     links[0].classList.add("active");
   });
-})();
+});
 // Eingaben gehen bei Fehlern nie verloren: beim Absenden eines Formulars merkt sich der Browser die Felder
 // (sessionStorage, ohne Passwörter). Kommt die Seite mit einer Fehlermeldung zurück, werden sie wieder eingesetzt –
 // auch dynamisch hinzugefügte Zeilen (Benutzer, Netzwerkkarten, Listen). Ohne Fehler wird der Entwurf verworfen.
@@ -315,6 +326,7 @@ document.addEventListener("click", e => {
                                                    path: location.pathname, t: Date.now(), vals: vals, pw: pw }));
     } catch (err) {}
   });
+  SC.init(function () {
   var raw = null;
   try { raw = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (err) {}
   var err = document.querySelector("main > .flash.error");
@@ -365,8 +377,9 @@ document.addEventListener("click", e => {
     touched.push(el);
   });
   touched.forEach(function (el) { el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+  SC.restored = true;                                  // Auto-Aktualisierung darf das nicht überschreiben
   var note = document.createElement("div");
-  note.className = "flash";
+  note.className = "flash"; note.setAttribute("data-msg", "");
   note.textContent = d.pw ? "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen."
                           : "Deine Eingaben sind wiederhergestellt – nur den Fehler korrigieren und erneut speichern.";
   err.after(note);
@@ -381,10 +394,11 @@ document.addEventListener("click", e => {
   if (tab && tab.hidden && tab.id) location.hash = tab.id;
   var det = form.closest("details");
   if (det) det.open = true;
+  });
 })();
 // Jeder Text-/Befehlskasten (<pre>) bekommt oben rechts „Kopieren“ – außer er hat schon einen eigenen Knopf
 // (data-copy-from) oder data-nocopy.
-(function () {
+SC.init(function () {
   var own = {};
   document.querySelectorAll("[data-copy-from]").forEach(function (b) { own[b.dataset.copyFrom] = true; });
   document.querySelectorAll("main pre").forEach(function (pre, i) {
@@ -395,6 +409,123 @@ document.addEventListener("click", e => {
     btn.type = "button"; btn.className = "small secondary pre-copy"; btn.dataset.copyFrom = pre.id; btn.textContent = "Kopieren";
     pre.parentNode.insertBefore(wrap, pre); wrap.appendChild(pre); wrap.appendChild(btn);
   });
+});
+// Ohne Neuladen: POST-Formulare im Hintergrund abschicken und nur den Inhalt (<main>) austauschen – Scrollposition,
+// Reiter und Adresse bleiben. Meldungen erscheinen als Hinweis oben rechts. Führt die Antwort auf eine andere Seite,
+// öffnet der Browser sie normal. Danach eine Minute lang alle 4 s den Inhalt nachladen (z. B. gestartete Jobs).
+(function () {
+  const main = document.querySelector("main");
+  if (!main || !window.fetch || !window.DOMParser) return;
+  const box = document.createElement("div");
+  box.id = "toasts"; box.setAttribute("aria-live", "polite");
+  document.body.appendChild(box);
+  function toast(html, error) {
+    const t = document.createElement("div");
+    t.className = "toast" + (error ? " error" : "");
+    t.innerHTML = html;
+    const x = document.createElement("button");
+    x.type = "button"; x.className = "toast-x"; x.setAttribute("aria-label", "schließen"); x.textContent = "✕";
+    x.addEventListener("click", () => t.remove());
+    t.appendChild(x); box.appendChild(t);
+    if (!error) { setTimeout(() => t.classList.add("gone"), 7000); setTimeout(() => t.remove(), 7600); }
+  }
+  function toasts() {
+    main.querySelectorAll(":scope > .flash[data-msg]").forEach(f => { toast(f.innerHTML, f.classList.contains("error")); f.remove(); });
+  }
+  SC.toast = toast;
+  function cleanUrl(u) { const x = new URL(u, location.href); x.searchParams.delete("msg"); x.searchParams.delete("err"); return x; }
+  function swap(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html"), nm = doc.querySelector("main");
+    if (!nm) return false;
+    (window.__pageIntervals || []).forEach(clearInterval); window.__pageIntervals = [];
+    document.querySelectorAll("dialog[open]").forEach(d => { try { d.close(); } catch (e) {} });
+    if (doc.title) document.title = doc.title;
+    main.innerHTML = nm.innerHTML;
+    window.__scBase = false;                       // Seitenskripte des neuen Inhalts ausführen
+    main.querySelectorAll("script").forEach(old => {
+      const sc = document.createElement("script"); sc.textContent = old.textContent; old.replaceWith(sc);
+    });
+    window.__scBase = true;
+    SC.restored = false;
+    const hadError = !!main.querySelector(":scope > .flash.error[data-msg]");
+    SC.inits.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
+    try { openFold(); } catch (e) {}
+    SC.lastError = hadError;
+    toasts();
+    (SC.swapped || []).forEach(fn => { try { fn(); } catch (e) {} });
+    return true;
+  }
+  let follow = 0, followTimer = null;
+  function busyUser() {
+    const a = document.activeElement;
+    return document.querySelector("dialog[open], .modal-backdrop.open, details[open]:not(.pagehelp):not(.fold):not(.sw-item)") ||
+      (a && main.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName));
+  }
+  SC.refresh = async function () {
+    try {
+      const r = await fetch(cleanUrl(location.href).toString(), {credentials: "same-origin", headers: {"X-Soft": "1"}});
+      if (r.ok && (r.headers.get("content-type") || "").includes("text/html") && new URL(r.url).pathname === location.pathname
+          && swap(await r.text())) return;
+    } catch (e) {}
+    location.reload();
+  };
+  function followUp() {            // nach einer Aktion: kurz öfter nachladen, damit Jobs live sichtbar werden
+    clearInterval(followTimer); follow = 15;
+    followTimer = setInterval(() => {
+      if (--follow < 0) { clearInterval(followTimer); return; }
+      if (!busyUser() && !SC.restored && !document.hidden && !document.querySelector("[data-live]")) SC.refresh();
+    }, 4000);
+  }
+  async function download(r) {
+    const blob = await r.blob(), cd = r.headers.get("content-disposition") || "";
+    const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : "download";
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  document.addEventListener("submit", async e => {
+    const f = e.target, sub = e.submitter;
+    if (e.defaultPrevented) return;
+    const method = ((sub && sub.getAttribute("formmethod")) || f.getAttribute("method") || "get").toLowerCase();
+    const target = (sub && sub.getAttribute("formtarget")) || f.getAttribute("target") || "";
+    if (method !== "post" || f.hasAttribute("data-noboost") || (target && target !== "_self")) return;
+    const action = new URL((sub && sub.getAttribute("formaction")) || f.getAttribute("action") || location.href, location.href);
+    if (action.origin !== location.origin) return;
+    e.preventDefault();
+    let fd;
+    try { fd = new FormData(f, sub); } catch (err) { fd = new FormData(f); if (sub && sub.name) fd.append(sub.name, sub.value); }
+    if (sub) sub.disabled = true;
+    document.body.classList.add("is-loading");
+    let r;
+    try {
+      r = await fetch(action.toString(), {method: "POST", body: fd, credentials: "same-origin", headers: {"X-Soft": "1"}});
+    } catch (err) {
+      document.body.classList.remove("is-loading"); if (sub) sub.disabled = false;
+      toast("Keine Verbindung zum syschecker-Server – bitte erneut versuchen.", true); return;
+    }
+    document.body.classList.remove("is-loading");
+    if (sub) sub.disabled = false;
+    const ct = r.headers.get("content-type") || "";
+    if (!ct.includes("text/html")) {
+      if (r.ok && (/attachment/i.test(r.headers.get("content-disposition") || "") || !ct.includes("json"))) { download(r); return; }
+      let msg = "Fehler " + r.status;
+      try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : (j.message || msg); } catch (err) {}
+      const t = document.createElement("span"); t.textContent = msg; toast(t.innerHTML, !r.ok); return;
+    }
+    const html = await r.text(), final = new URL(r.url);
+    const page = r.redirected ? final : action;
+    if (page.pathname === location.pathname) {
+      if (!swap(html)) { location.assign(r.url); return; }
+      const keep = cleanUrl(page.toString());
+      history.replaceState(history.state, "", keep.pathname + keep.search + (location.hash || keep.hash));
+      if (!SC.lastError) followUp();               // nach Fehlern nicht nachladen – Eingaben bleiben stehen
+    } else if (r.redirected) {
+      location.assign(r.url);                      // andere Seite: normal öffnen
+    } else {
+      document.open(); document.write(html); document.close();   // Ergebnisseite ohne eigene Adresse (z. B. neues Token)
+    }
+  });
+  toasts();
 })();
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
