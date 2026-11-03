@@ -716,3 +716,8 @@ details.sw-item > .hchips { padding: 0 0 10px; }
 @media (max-width: 640px) { .size-grid { grid-template-columns: 90px 1fr 1fr; } .vt-specs .n { font-size: 18px; } }
 .form-grid > .ctl > .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; max-width: 640px; }
 .form-grid > .ctl > .choices > .choice { display: block; width: auto; margin: 0; }
+/* Kopieren-Knopf in jedem Befehlskasten */
+.pre-wrap { position: relative; }
+.pre-wrap > .pre-copy { position: absolute; top: 6px; right: 6px; opacity: .85; background: var(--panel); }
+.pre-wrap:hover > .pre-copy, .pre-wrap > .pre-copy:focus { opacity: 1; }
+.pre-wrap > pre { padding-right: 90px; }

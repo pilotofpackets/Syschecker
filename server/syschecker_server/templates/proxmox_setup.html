@@ -14,7 +14,8 @@
     <li>In Proxmox <em>Datacenter → Storage → {{ cfg.snippet_storage or 'local' }} → Edit</em> bei <em>Content</em> zusätzlich <strong>Snippets</strong> auswählen.</li>
     <li>Auf <strong>jedem Node</strong> als root in der Shell ausführen:</li>
   </ol>
-  <pre>mkdir -p /var/lib/vz/snippets
+  <div style="display:flex;justify-content:flex-end;margin:-6px 0 6px"><button type="button" class="small secondary" data-copy-from="snipcmd">Kopieren</button></div>
+  <pre id="snipcmd">mkdir -p /var/lib/vz/snippets
 cat &gt; /var/lib/vz/snippets/{{ cfg.snippet_name or 'syschecker-firstboot.yaml' }} &lt;&lt;'SYSCHECKER'
 {{ snippet }}SYSCHECKER</pre>
   <p class="help">Das Snippet ist für alle VMs gleich und enthält <strong>kein Geheimnis</strong>. Das Einmal-Token bekommt jede VM als SMBIOS-Seriennummer (nur für root lesbar).

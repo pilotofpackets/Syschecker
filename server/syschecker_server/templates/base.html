@@ -382,6 +382,20 @@ document.addEventListener("click", e => {
   var det = form.closest("details");
   if (det) det.open = true;
 })();
+// Jeder Text-/Befehlskasten (<pre>) bekommt oben rechts „Kopieren“ – außer er hat schon einen eigenen Knopf
+// (data-copy-from) oder data-nocopy.
+(function () {
+  var own = {};
+  document.querySelectorAll("[data-copy-from]").forEach(function (b) { own[b.dataset.copyFrom] = true; });
+  document.querySelectorAll("main pre").forEach(function (pre, i) {
+    if (pre.hasAttribute("data-nocopy") || (pre.id && own[pre.id]) || !pre.textContent.trim()) return;
+    if (!pre.id) pre.id = "pre-copy-" + i;
+    var wrap = document.createElement("div"), btn = document.createElement("button");
+    wrap.className = "pre-wrap";
+    btn.type = "button"; btn.className = "small secondary pre-copy"; btn.dataset.copyFrom = pre.id; btn.textContent = "Kopieren";
+    pre.parentNode.insertBefore(wrap, pre); wrap.appendChild(pre); wrap.appendChild(btn);
+  });
+})();
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => d.open = false); });
