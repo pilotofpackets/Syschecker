@@ -2,46 +2,41 @@
 
 {% macro network_fields(net) -%}
 {% set v4 = net.ipv4 or {} %}{% set v6 = net.ipv6 or {} %}
-<div class="fields">
-  <label class="field">Anbindung
-    <select name="net_mode" onchange="document.getElementById('vlanbox').style.display = this.value == 'vlan' ? '' : 'none'">
+<div class="form-grid">
+  <label class="lbl" for="nf_mode">Anbindung</label><div class="ctl">
+    <select id="nf_mode" name="net_mode" onchange="document.querySelectorAll('.vlanbox').forEach(function(e){e.style.display = this.value == 'vlan' ? '' : 'none'}.bind(this))">
       <option value="direct" {{ 'selected' if not net.vlan }}>direkt (ohne VLAN)</option>
       <option value="vlan" {{ 'selected' if net.vlan }}>VLAN (getaggt)</option>
-    </select></label>
-  <label class="field" id="vlanbox" style="{{ '' if net.vlan else 'display:none' }}">VLAN-ID (1–4094)<input name="vlan" type="number" min="1" max="4094" value="{{ net.vlan or '' }}"></label>
-  <label class="field">Netzwerkkarte (leer = automatisch)<input name="iface" value="{{ net.interface or '' }}" placeholder="z. B. ens18, eth0"></label>
-  <label class="field">MTU (leer = Standard)<input name="mtu" type="number" min="576" max="9216" value="{{ net.mtu or '' }}"></label>
-</div>
-<h3 style="font-size:14px;margin:16px 0 8px">IPv4</h3>
-<div class="fields">
-  <label class="field">Adressvergabe
-    <select name="ipv4_mode" onchange="document.querySelectorAll('.v4static').forEach(function(e){e.style.display = this.value == 'static' ? '' : 'none'}.bind(this))">
+    </select></div>
+  <label class="lbl vlanbox" for="nf_vlan" style="{{ '' if net.vlan else 'display:none' }}">VLAN-ID</label><div class="ctl vlanbox" id="vlanbox" style="{{ '' if net.vlan else 'display:none' }}"><input id="nf_vlan" name="vlan" type="number" min="1" max="4094" value="{{ net.vlan or '' }}" placeholder="1–4094"></div>
+  <label class="lbl" for="nf_if">Netzwerkkarte</label><div class="ctl"><input id="nf_if" name="iface" value="{{ net.interface or '' }}" placeholder="leer = automatisch (z. B. ens18)"></div>
+  <label class="lbl" for="nf_mtu">MTU</label><div class="ctl"><input id="nf_mtu" name="mtu" type="number" min="576" max="9216" value="{{ net.mtu or '' }}" placeholder="leer = Standard"></div>
+  <div class="sub-sep"></div>
+  <label class="lbl" for="nf_v4">IPv4</label><div class="ctl">
+    <select id="nf_v4" name="ipv4_mode" onchange="document.querySelectorAll('.v4static').forEach(function(e){e.style.display = this.value == 'static' ? '' : 'none'}.bind(this))">
       <option value="dhcp" {{ 'selected' if v4.mode != 'static' }}>DHCP</option>
       <option value="static" {{ 'selected' if v4.mode == 'static' }}>statisch</option>
-    </select></label>
-  <label class="field v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">IP-Adresse<input name="ipv4_address" value="{{ (v4.address or '').split('/')[0] }}" placeholder="10.0.10.25"></label>
-  <label class="field v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Subnetzmaske<input name="ipv4_netmask" value="{{ ('/' ~ v4.address.split('/')[1]) if v4.address and '/' in v4.address else (v4.netmask or '') }}" placeholder="255.255.255.0 oder /24"></label>
-  <label class="field v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Gateway<input name="ipv4_gateway" value="{{ v4.gateway or '' }}" placeholder="10.0.10.1"></label>
-</div>
-<h3 style="font-size:14px;margin:16px 0 8px">IPv6</h3>
-<div class="fields">
-  <label class="field">IPv6
-    <select name="ipv6_mode" onchange="document.querySelectorAll('.v6static').forEach(function(e){e.style.display = this.value == 'static' ? '' : 'none'}.bind(this))">
+    </select></div>
+  <span class="lbl v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Adresse</span><div class="ctl v4static inline-fields" style="{{ '' if v4.mode == 'static' else 'display:none' }}">
+    <label class="field" style="flex:2 1 160px">IP-Adresse<input name="ipv4_address" value="{{ (v4.address or '').split('/')[0] }}" placeholder="10.0.10.25"></label>
+    <label class="field" style="flex:1 1 130px">Maske<input name="ipv4_netmask" value="{{ ('/' ~ v4.address.split('/')[1]) if v4.address and '/' in v4.address else (v4.netmask or '') }}" placeholder="/24"></label>
+    <label class="field" style="flex:2 1 160px">Gateway<input name="ipv4_gateway" value="{{ v4.gateway or '' }}" placeholder="10.0.10.1"></label></div>
+  <label class="lbl" for="nf_v6">IPv6</label><div class="ctl">
+    <select id="nf_v6" name="ipv6_mode" onchange="document.querySelectorAll('.v6static').forEach(function(e){e.style.display = this.value == 'static' ? '' : 'none'}.bind(this))">
       {% for v, l in [('auto', 'aktiv – automatisch (SLAAC)'), ('dhcp', 'aktiv – DHCPv6'), ('static', 'aktiv – statisch'), ('off', 'deaktiviert')] %}
       <option value="{{ v }}" {{ 'selected' if (v6.mode or 'auto') == v }}>{{ l }}</option>{% endfor %}
-    </select><span class="help">Nur aktiv lassen, wenn das Netz IPv6 hat – sonst wartet die VM beim Start bis zu 2 Minuten auf eine IPv6-Adresse („wait-online“).</span></label>
-  <label class="field v6static" style="{{ '' if v6.mode == 'static' else 'display:none' }}">IPv6-Adresse mit Präfix<input name="ipv6_address" value="{{ v6.address or '' }}" placeholder="2001:db8:10::25/64"></label>
-  <label class="field v6static" style="{{ '' if v6.mode == 'static' else 'display:none' }}">IPv6-Gateway<input name="ipv6_gateway" value="{{ v6.gateway or '' }}" placeholder="2001:db8:10::1 oder fe80::1"></label>
-</div>
-<h3 style="font-size:14px;margin:16px 0 8px">DNS</h3>
-<div class="fields">
-  <label class="field">DNS-Server (einer pro Zeile)<textarea name="dns" style="min-height:60px">{{ (net.dns or [])|join('\n') }}</textarea></label>
-  <label class="field">Suchdomänen<textarea name="search" style="min-height:60px">{{ (net.search or [])|join('\n') }}</textarea></label>
+    </select><div class="help">Nur aktiv lassen, wenn das Netz IPv6 hat – sonst wartet die VM beim Start bis zu 2 Minuten auf eine IPv6-Adresse („wait-online“).</div></div>
+  <span class="lbl v6static" style="{{ '' if v6.mode == 'static' else 'display:none' }}">IPv6-Adresse</span><div class="ctl v6static inline-fields" style="{{ '' if v6.mode == 'static' else 'display:none' }}">
+    <label class="field" style="flex:3 1 200px">Adresse mit Präfix<input name="ipv6_address" value="{{ v6.address or '' }}" placeholder="2001:db8:10::25/64"></label>
+    <label class="field" style="flex:2 1 160px">Gateway<input name="ipv6_gateway" value="{{ v6.gateway or '' }}" placeholder="fe80::1"></label></div>
+  <div class="sub-sep"></div>
+  <label class="lbl" for="nf_dns">DNS-Server</label><div class="ctl"><textarea id="nf_dns" name="dns" placeholder="leer = aus dem Profil">{{ (net.dns or [])|join('\n') }}</textarea><div class="help">Einer pro Zeile.</div></div>
+  <label class="lbl" for="nf_srch">Suchdomänen</label><div class="ctl"><textarea id="nf_srch" name="search" placeholder="intern.example">{{ (net.search or [])|join('\n') }}</textarea></div>
 </div>
 {%- endmacro %}
 
 {% macro user_fieldset(i, u, keep_pw=False) -%}
-<fieldset class="userbox" style="border:1px solid var(--border);border-radius:6px;padding:10px;margin:0 0 10px">
+<fieldset class="userbox subcard">
   <div class="fields">
     <label class="field">Benutzername<input name="u{{ i }}_name" value="{{ u.name or '' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" placeholder="ops"></label>
     <label class="field">Passwort {% if u.password_hash %}<span class="badge ok">gesetzt</span>{% endif %}
@@ -66,8 +61,8 @@
   {% for u in users %}{{ user_fieldset(loop.index0, u) }}{% endfor %}
 </div>
 <template id="user-template">{{ user_fieldset('__I__', {}) }}</template>
-<button type="button" class="secondary" onclick="addUser()">+ Benutzer</button>
-<p class="muted" style="font-size:12px">Ohne Passwort wird das Konto gesperrt – Anmeldung nur per SSH-Key, sudo dann ohne Passwort.</p>
+<button type="button" class="secondary small" onclick="addUser()">+ Benutzer hinzufügen</button>
+<p class="help" style="margin-top:6px">Ohne Passwort wird das Konto gesperrt – Anmeldung nur per SSH-Key, sudo dann ohne Passwort.</p>
 <script>
 var nextUser = {{ users|length }};
 function addUser() {
@@ -80,24 +75,23 @@ function addUser() {
 
 {% macro root_fields(r, inherit=False) -%}
 {% set r = r or {} %}
-<fieldset class="userbox" style="border:1px solid var(--border);border-radius:6px;padding:10px;margin:12px 0 10px">
-  <legend style="padding:0 6px"><strong>root</strong> <span class="muted" style="font-size:12px">– Standard: Passwort gesperrt, keine SSH-Anmeldung</span></legend>
-  <div class="fields">
-    <label class="field">SSH-Anmeldung als root<select name="root_ssh">
-      {% if inherit %}<option value="">wie im Profil</option>{% endif %}
-      {% for k, v in ROOT_SSH.items() %}<option value="{{ k }}" {{ 'selected' if r.ssh == k }}>{{ v }}</option>{% endfor %}</select></label>
-    <label class="field">root-Passwort {% if r.password_hash %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge">gesperrt</span>{% endif %}
-      <input name="root_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if r.password_hash else 'leer = gesperrt (empfohlen)' }}"></label>
-  </div>
-  {% if r.password_hash %}<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="root_password_clear" value="1"> root-Passwort wieder sperren</label>{% endif %}
-  <label class="field" style="margin-top:6px">SSH-Schlüssel für root (nur bei „nur mit SSH-Schlüssel“)<textarea name="root_keys" style="min-height:50px">{{ (r.ssh_keys or [])|join('\n') }}</textarea></label>
-</fieldset>
+<h3 style="font-size:14px;margin:18px 0 4px">root</h3>
+<p class="help" style="margin:0 0 10px">Standard: Passwort gesperrt, keine SSH-Anmeldung.</p>
+<div class="form-grid">
+  <label class="lbl" for="rf_ssh">SSH-Anmeldung als root</label><div class="ctl"><select id="rf_ssh" name="root_ssh">
+    {% if inherit %}<option value="">wie im Profil</option>{% endif %}
+    {% for k, v in ROOT_SSH.items() %}<option value="{{ k }}" {{ 'selected' if r.ssh == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <label class="lbl" for="rf_pw">root-Passwort <small>{% if r.password_hash %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge">gesperrt</span>{% endif %}</small></label>
+  <div class="ctl"><input id="rf_pw" name="root_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if r.password_hash else 'leer = gesperrt (empfohlen)' }}">
+    {% if r.password_hash %}<label class="check"><input type="checkbox" name="root_password_clear" value="1"> root-Passwort wieder sperren</label>{% endif %}</div>
+  <label class="lbl" for="rf_keys">SSH-Schlüssel für root</label><div class="ctl"><textarea id="rf_keys" name="root_keys">{{ (r.ssh_keys or [])|join('\n') }}</textarea><div class="help">Nur bei „nur mit SSH-Schlüssel“.</div></div>
+</div>
 {%- endmacro %}
 
 
 {% macro nic_fieldset(i, n, bridges=[]) -%}
 {% set net = n.net or {} %}{% set v4 = net.ipv4 or {} %}{% set v6 = net.ipv6 or {} %}
-<fieldset class="userbox" style="border:1px solid var(--border);border-radius:6px;padding:10px;margin:0 0 10px">
+<fieldset class="userbox subcard">
   <input type="hidden" name="n{{ i }}_mac" value="{{ n.mac or '' }}">
   <div class="fields">
     {% if bridges %}<label class="field m-proxmox">Bridge (Proxmox)<select name="n{{ i }}_bridge"><option value="">wie Hauptkarte</option>{% for b in bridges %}<option {{ 'selected' if n.bridge == b }}>{{ b }}</option>{% endfor %}{% if n.bridge and n.bridge not in bridges %}<option selected>{{ n.bridge }}</option>{% endif %}</select></label>
@@ -117,6 +111,6 @@ function addUser() {
 {% macro nics_editor(nics, bridges=[]) -%}
 <div id="nics">{% for n in nics %}{{ nic_fieldset(loop.index0, n, bridges) }}{% endfor %}</div>
 <template id="nic-template">{{ nic_fieldset('__I__', {}, bridges) }}</template>
-<button type="button" class="secondary" onclick="var h=document.getElementById('nic-template').innerHTML.replace(/__I__/g, String(nextNic++));document.getElementById('nics').insertAdjacentHTML('beforeend', h)">+ Netzwerkkarte</button>
+<button type="button" class="secondary small" onclick="var h=document.getElementById('nic-template').innerHTML.replace(/__I__/g, String(nextNic++));document.getElementById('nics').insertAdjacentHTML('beforeend', h)">+ Netzwerkkarte hinzufügen</button>
 <script>var nextNic = {{ nics|length }};</script>
 {%- endmacro %}

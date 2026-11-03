@@ -1,70 +1,36 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Provisionierung{% endblock %}
 {% block content %}
-<h1>Provisionierung</h1>
+{% call m.page_head('Maschinen aufnehmen', 'Agent auf bestehende Maschinen bringen oder neue Maschinen automatisch installieren lassen.') %}
+  <a class="btn" href="/plans/new">＋ Neuer Host per Bauplan</a>
+{% endcall %}
 {% if not can('admin') %}<div class="flash">Tokens sind nur für Admins sichtbar und hier als &lt;TOKEN&gt; dargestellt.</div>{% endif %}
 {% if not public_url_set %}
 <div class="flash error">SYSCHECKER_PUBLIC_URL ist nicht gesetzt – URLs unten basieren auf der aktuellen Browser-Adresse
 ({{ base }}). Für Installer und Agents sollte die Adresse aus dem Server-Netz erreichbar sein.</div>
 {% endif %}
 
-<div class="panel">
-  <h2 style="margin-top:0">Zugangsdaten</h2>
-  <dl class="facts">
+<div class="panel" style="padding:12px 16px">
+  <dl class="facts" style="grid-template-columns:max-content 1fr max-content 1fr;gap:6px 14px">
     <dt>Server-URL</dt><dd><code>{{ base }}</code></dd>
     <dt>Registrierungs-Token</dt><dd><code>{{ enroll_token }}</code></dd>
-    <dt>API-Token</dt><dd><details><summary>anzeigen</summary><code>{{ api_token }}</code></details>
-      <span class="muted">für <code>Authorization: Bearer …</code> auf <a href="/api/docs">/api/v1</a> und Prometheus <code>/api/v1/metrics</code></span></dd>
   </dl>
 </div>
-
+{{ m.ptabs([('existing', 'Bestehende Maschine'), ('proxmox', 'Proxmox-VM'), ('usb', 'USB / ISO'), ('pxe', 'PXE'), ('tokens', 'Tokens & Registrierung'), ('updates', 'Agent-Updates', (agent_states.outdated or [])|length + (agent_states.reinstall or [])|length, 'warn')]) }}
+<section class="ptab" id="existing">
 <div class="panel">
-  <h2 style="margin-top:0">Registrierung &amp; Verbindung</h2>
-  <p class="muted">Bei der ersten Anmeldung tauscht jeder Agent das Registrierungs-Token gegen ein <strong>eigenes Host-Token</strong>
-  und entfernt das Registrierungs-Token aus seiner Konfiguration. Ein neues Registrierungs-Token betrifft daher nur zukünftige Installationen.</p>
-  <dl class="facts">
-    <dt>HTTPS</dt><dd>{% if require_https %}<span class="badge ok">erzwungen</span>{% else %}<span class="badge crit">nicht erzwungen</span> <span class="muted">(SYSCHECKER_REQUIRE_HTTPS)</span>{% endif %}</dd>
-    <dt>Provisionierungs-URL</dt><dd>{% if provisioning_url %}<code>{{ provisioning_url }}</code> <span class="muted">nur Boot-Dateien und Installer-Konfiguration; Agent immer über {{ base }}</span>{% else %}<span class="muted">wie Server-URL</span>{% endif %}</dd>
-    <dt>Interne CA</dt><dd>{% if ca_fingerprint %}<span class="badge ok">wird mitgegeben</span> <a href="/ca.crt">ca.crt</a><br><span class="mono" style="font-size:11px">SHA256 {{ ca_fingerprint }}</span>{% else %}<span class="muted">keine (öffentliches Zertifikat oder SYSCHECKER_CA_FILE setzen)</span>{% endif %}</dd>
-    <dt>Globales Token</dt><dd>{% if token_from_env %}<span class="badge">per Umgebungsvariable</span>{% else %}<span class="badge">rotierbar</span>{% endif %}
-      {% if global_enroll %}<span class="badge ok">für Agent-Registrierung erlaubt</span>{% else %}<span class="badge warn">nur noch Einmal-Tokens</span>{% endif %}</dd>
-    <dt>Freigabe neuer Hosts</dt><dd>{% if host_approval %}<span class="badge ok">aktiv</span> <span class="muted">per globalem Token registrierte Hosts erscheinen erst nach Freigabe durch einen Admin (Bauplan- und Einmal-Tokens gelten als freigegeben)</span>{% else %}<span class="badge">aus</span> <span class="muted">jeder Host mit gültigem Token wird sofort aufgenommen</span>{% endif %}</dd>
-  </dl>
-  {% if can('admin') %}
-  <div class="form-row" style="margin-top:12px">
-    {% if not token_from_env %}<form method="post" action="/provisioning/tokens/rotate" data-confirm="Neues Registrierungs-Token erzeugen? Bestehende Hosts laufen weiter, aber ISOs, Proxmox-Snippets und PXE-Konfiguration mit dem alten Token funktionieren nicht mehr."><button class="secondary" type="submit">Globales Token neu erzeugen</button></form>{% endif %}
-    <form method="post" action="/provisioning/approval">{% if host_approval %}<button class="secondary" type="submit">Freigabe neuer Hosts ausschalten</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Freigabe neuer Hosts einschalten</button>{% endif %}</form>
-    <form method="post" action="/provisioning/tokens/global">{% if global_enroll %}<button class="secondary" type="submit">Globales Token für Agent-Registrierung sperren</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Globales Token wieder erlauben</button>{% endif %}</form>
-  </div>
-  <h2>Einmal-Tokens</h2>
-  <form method="post" action="/provisioning/tokens" class="form-row">
-    <label>Bezeichnung<input name="label" placeholder="z. B. db02 einrichten"></label>
-    <label>Profil<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
-    <label>Anzahl Registrierungen<input name="uses" type="number" value="1" min="1" max="1000" style="width:90px"></label>
-    <label>gültig (Stunden)<input name="hours" type="number" value="24" min="1" max="2160" style="width:90px"></label>
-    <button type="submit">Token erzeugen</button>
-  </form>
-  {% endif %}
-  <table>
-    <tr><th>Bezeichnung</th><th>Profil</th><th class="num">übrig</th><th>gültig bis</th><th>benutzt von</th><th></th></tr>
-    {% for t in one_time %}
-    {% set active = t.uses_left > 0 and t.expires_at > now %}
-    <tr style="{{ '' if active else 'opacity:.55' }}"><td>{{ t.label or '–' }} <span class="muted">({{ t.created_by }})</span></td><td>{{ t.profile or '–' }}</td>
-      <td class="num">{{ t.uses_left }}</td><td>{{ t.expires_at|dt }}</td><td class="muted">{{ t.used_by }}</td>
-      <td>{% if active and can('admin') %}<form class="inline" method="post" action="/provisioning/tokens/{{ t.id }}/revoke"><button class="small danger" type="submit">widerrufen</button></form>{% elif not active %}<span class="muted">abgelaufen/verbraucht</span>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="6" class="muted">Keine Einmal-Tokens.</td></tr>{% endfor %}
-  </table>
-</div>
-
-<div class="panel" id="existing">
-  <h2 style="margin-top:0">1 · Bestehende Maschine (Agent nachinstallieren)</h2>
+  {{ m.sec_head('Bestehende Linux-Maschine', 'Auf der Maschine als root ausführen – der Agent installiert sich, meldet sich an und erscheint unter Server bzw. Clients.') }}
   {% for p in profiles %}
+  <div class="help" style="margin-top:8px">Profil <strong>{{ p.name }}</strong></div>
   <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ p.name }}' | sudo sh</pre>
   {% endfor %}
 </div>
 
-<div class="panel" id="proxmox">
-  <h2 style="margin-top:0">2 · VM auf Proxmox (cloud-init, schnellster Weg)</h2>
+</section>
+<section class="ptab" id="proxmox">
+<div class="panel">
+  {{ m.sec_head('Proxmox-VM', 'Schnellster Weg: Cloud-Image als Template, die VM ist nach rund einer Minute fertig und registriert.') }}
   <p><strong>Empfohlen:</strong> <a href="/plans/new">Neuer Host → Proxmox-VM</a> erstellt die VM direkt über die Proxmox-API
   inkl. IP/VLAN, Benutzern und Paketen{% if can('admin') %} (API-Token unter <a href="/settings/proxmox">Proxmox</a> hinterlegen){% endif %}.
   Alternativ manuell:</p>
@@ -77,8 +43,10 @@ qm clone 9000 123 --name web01 --full &amp;&amp; qm start 123</pre>
   {% for p in profiles %}<a href="/provision/{{ enroll_token }}/cloud-init/{{ p.name }}" target="_blank">cloud-init {{ p.name }}</a>{{ ' · ' if not loop.last }}{% endfor %}
 </div>
 
-<div class="panel" id="usb">
-  <h2 style="margin-top:0">3 · Bare-Metal per USB-Stick / ISO</h2>
+</section>
+<section class="ptab" id="usb">
+<div class="panel">
+  {{ m.sec_head('USB-Stick / ISO') }}
   <p>Original-ISO (Ubuntu Server, Debian netinst, Rocky/Alma/Fedora) wird um einen Boot-Eintrag ergänzt, der die
   Konfiguration (Autoinstall, Preseed bzw. Kickstart) vom Server lädt. Der Installer-Typ wird am Profil erkannt. Die Maschine
   installiert ohne Rückfrage, registriert sich und <strong>schaltet sich danach aus</strong> (Stick abziehen, einschalten).</p>
@@ -87,8 +55,10 @@ qm clone 9000 123 --name web01 --full &amp;&amp; qm start 123</pre>
 sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sync</pre>
 </div>
 
-<div class="panel" id="pxe">
-  <h2 style="margin-top:0">4 · Bare-Metal per PXE (iPXE)</h2>
+</section>
+<section class="ptab" id="pxe">
+<div class="panel">
+  {{ m.sec_head('PXE (iPXE)', 'Installation über das Netzwerk – ideal für viele physische Maschinen.') }}
   <p>Netboot-Dateien: {% if boot_trees %}{% for b in boot_trees %}<code>/boot/{{ b }}</code> {% endfor %}{% else %}<span class="badge warn">noch keine</span> – <code>./tools/prepare-netboot.sh</code> ausführen{% endif %}</p>
   <p>DHCP so konfigurieren, dass iPXE-Clients diese URL als Bootdatei laden – oder ein iPXE mit eingebettetem Skript bauen
   (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Beispiele: <code>deploy/pxe/dnsmasq.conf</code>, <code>docs/pxe.md</code>.</p>
@@ -103,34 +73,11 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
     <button type="submit">Speichern</button>
   </form>{% endif %}
   <p class="muted">Bereits installierte Maschinen booten per PXE automatisch von der lokalen Platte – keine Installationsschleife.
-  Neuinstallation über „Neu installieren“ unten anstoßen.</p>
+  Neuinstallation über „Neu installieren“ in der Liste der Maschinen anstoßen.</p>
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">Agent-Updates</h2>
-  <p>Aktuelle Agent-Version: <strong>{{ release.version or '–' }}</strong> ·
-  Signatur: {% if release.sig %}<span class="badge ok">gültig</span>{% else %}<span class="badge crit">fehlt</span> {{ release.error }}{% endif %} ·
-  Schlüssel: {% if release.mode == 'offline' %}<span class="badge ok">offline</span> (privater Schlüssel nicht auf dem Server){% else %}<span class="badge">Server-Schlüssel</span>{% endif %}
-  · Fingerprint <code>{{ key_fp or '–' }}</code><br>
-  Windows-Agent: <strong>{{ win_release.version or '–' }}</strong> ·
-  Signatur: {% if win_release.sig %}<span class="badge ok">gültig</span>{% else %}<span class="badge crit">fehlt</span> {{ win_release.error }}{% endif %}
-  <span class="muted">(gleicher Schlüssel; mit Offline-Schlüssel auch <code>syschecker-agent.ps1</code> signieren)</span></p>
-  <table>
-    <tr><td style="width:220px"><span class="badge ok">aktuell</span></td><td>{{ (agent_states.ok or [])|length }} Host(s)</td></tr>
-    <tr><td><span class="badge warn">per Knopfdruck aktualisierbar</span></td><td>{{ (agent_states.outdated or [])|length }} Host(s)
-      {% if agent_states.outdated %}<form class="inline" method="post" action="/bulk" data-confirm="Agent auf allen {{ agent_states.outdated|length }} Hosts aktualisieren?">
-        <input type="hidden" name="target" value="agent_outdated"><input type="hidden" name="type" value="agent_update">
-        <button class="small" type="submit">Alle aktualisieren</button></form> <a class="btn secondary small" href="/rollouts?new=agent_update">in Wellen …</a>{% endif %}</td></tr>
-    <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ (agent_states.reinstall or [])|length }} Host(s)
-      {% for h in agent_states.reinstall or [] %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a> ({{ h.agent_version }}){{ ', ' if not loop.last }}{% endfor %}
-      <div class="muted" style="font-size:12px">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler oben ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>
-  </table>
-  <p class="muted">Der Agent installiert eine neue Version nur, wenn die Ed25519-Signatur zum Schlüssel passt, den er bei der Installation erhalten hat,
-  und nie eine ältere Version. Mehr Sicherheit: Offline-Schlüssel, siehe <code>docs/sicherheit.md</code>.</p>
-</div>
-
-<div class="panel">
-  <h2 style="margin-top:0">Maschinen (MAC → Hostname/Profil)</h2>
+  {{ m.sec_head('Maschinen (MAC → Hostname/Profil)', 'Feste Zuordnung für PXE: welche Maschine welchen Namen und welches Profil bekommt.') }}
   <form method="post" action="/provisioning/machines" class="form-row">
     <label>MAC<input name="mac" required placeholder="52:54:00:12:34:56"></label>
     <label>Hostname<input name="hostname" required placeholder="web01"></label>
@@ -153,4 +100,79 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
     {% else %}<tr><td colspan="7" class="muted">Noch keine Maschinen. Installierte Maschinen tauchen hier automatisch auf.</td></tr>{% endfor %}
   </table>
 </div>
+</section>
+<section class="ptab" id="tokens">
+<div class="panel">
+  {{ m.sec_head('Registrierung & Verbindung') }}
+  <p class="muted">Bei der ersten Anmeldung tauscht jeder Agent das Registrierungs-Token gegen ein <strong>eigenes Host-Token</strong>
+  und entfernt das Registrierungs-Token aus seiner Konfiguration. Ein neues Registrierungs-Token betrifft daher nur zukünftige Installationen.</p>
+  <dl class="facts">
+    <dt>HTTPS</dt><dd>{% if require_https %}<span class="badge ok">erzwungen</span>{% else %}<span class="badge crit">nicht erzwungen</span> <span class="muted">(SYSCHECKER_REQUIRE_HTTPS)</span>{% endif %}</dd>
+    <dt>Provisionierungs-URL</dt><dd>{% if provisioning_url %}<code>{{ provisioning_url }}</code> <span class="muted">nur Boot-Dateien und Installer-Konfiguration; Agent immer über {{ base }}</span>{% else %}<span class="muted">wie Server-URL</span>{% endif %}</dd>
+    <dt>Interne CA</dt><dd>{% if ca_fingerprint %}<span class="badge ok">wird mitgegeben</span> <a href="/ca.crt">ca.crt</a><br><span class="mono" style="font-size:11px">SHA256 {{ ca_fingerprint }}</span>{% else %}<span class="muted">keine (öffentliches Zertifikat oder SYSCHECKER_CA_FILE setzen)</span>{% endif %}</dd>
+    <dt>Globales Token</dt><dd>{% if token_from_env %}<span class="badge">per Umgebungsvariable</span>{% else %}<span class="badge">rotierbar</span>{% endif %}
+      {% if global_enroll %}<span class="badge ok">für Agent-Registrierung erlaubt</span>{% else %}<span class="badge warn">nur noch Einmal-Tokens</span>{% endif %}</dd>
+    <dt>Freigabe neuer Hosts</dt><dd>{% if host_approval %}<span class="badge ok">aktiv</span> <span class="muted">per globalem Token registrierte Hosts erscheinen erst nach Freigabe durch einen Admin (Bauplan- und Einmal-Tokens gelten als freigegeben)</span>{% else %}<span class="badge">aus</span> <span class="muted">jeder Host mit gültigem Token wird sofort aufgenommen</span>{% endif %}</dd>
+  </dl>
+  {% if can('admin') %}
+  <div class="form-row" style="margin-top:12px">
+    {% if not token_from_env %}<form method="post" action="/provisioning/tokens/rotate" data-confirm="Neues Registrierungs-Token erzeugen? Bestehende Hosts laufen weiter, aber ISOs, Proxmox-Snippets und PXE-Konfiguration mit dem alten Token funktionieren nicht mehr."><button class="secondary" type="submit">Globales Token neu erzeugen</button></form>{% endif %}
+    <form method="post" action="/provisioning/approval">{% if host_approval %}<button class="secondary" type="submit">Freigabe neuer Hosts ausschalten</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Freigabe neuer Hosts einschalten</button>{% endif %}</form>
+    <form method="post" action="/provisioning/tokens/global">{% if global_enroll %}<button class="secondary" type="submit">Globales Token für Agent-Registrierung sperren</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Globales Token wieder erlauben</button>{% endif %}</form>
+  </div>
+</div>
+<div class="panel">
+  {{ m.sec_head('Einmal-Tokens', 'Für einzelne Maschinen: gilt nur für die angegebene Anzahl Registrierungen und läuft ab.') }}
+  <form method="post" action="/provisioning/tokens" class="form-row">
+    <label>Bezeichnung<input name="label" placeholder="z. B. db02 einrichten"></label>
+    <label>Profil<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
+    <label>Anzahl Registrierungen<input name="uses" type="number" value="1" min="1" max="1000" style="width:90px"></label>
+    <label>gültig (Stunden)<input name="hours" type="number" value="24" min="1" max="2160" style="width:90px"></label>
+    <button type="submit">Token erzeugen</button>
+  </form>
+  {% endif %}
+  <table>
+    <tr><th>Bezeichnung</th><th>Profil</th><th class="num">übrig</th><th>gültig bis</th><th>benutzt von</th><th></th></tr>
+    {% for t in one_time %}
+    {% set active = t.uses_left > 0 and t.expires_at > now %}
+    <tr style="{{ '' if active else 'opacity:.55' }}"><td>{{ t.label or '–' }} <span class="muted">({{ t.created_by }})</span></td><td>{{ t.profile or '–' }}</td>
+      <td class="num">{{ t.uses_left }}</td><td>{{ t.expires_at|dt }}</td><td class="muted">{{ t.used_by }}</td>
+      <td>{% if active and can('admin') %}<form class="inline" method="post" action="/provisioning/tokens/{{ t.id }}/revoke"><button class="small danger" type="submit">widerrufen</button></form>{% elif not active %}<span class="muted">abgelaufen/verbraucht</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Keine Einmal-Tokens.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="panel">
+  {{ m.sec_head('API-Token') }}
+  <dl class="facts">
+    <dt>Globales API-Token</dt><dd><details><summary>anzeigen</summary><code>{{ api_token }}</code></details>
+      <span class="muted">für <code>Authorization: Bearer …</code> auf <a href="/api/docs">/api/v1</a> und Prometheus <code>/api/v1/metrics</code>. Besser: persönliche Tokens unter <a href="/account">Mein Konto</a>.</span></dd>
+  </dl>
+</div>
+</section>
+<section class="ptab" id="updates">
+<div class="panel">
+  {{ m.sec_head('Agent-Updates', 'Neue Agent-Versionen werden nur mit gültiger Signatur installiert, nie eine ältere Version.') }}
+  <p>Aktuelle Agent-Version: <strong>{{ release.version or '–' }}</strong> ·
+  Signatur: {% if release.sig %}<span class="badge ok">gültig</span>{% else %}<span class="badge crit">fehlt</span> {{ release.error }}{% endif %} ·
+  Schlüssel: {% if release.mode == 'offline' %}<span class="badge ok">offline</span> (privater Schlüssel nicht auf dem Server){% else %}<span class="badge">Server-Schlüssel</span>{% endif %}
+  · Fingerprint <code>{{ key_fp or '–' }}</code><br>
+  Windows-Agent: <strong>{{ win_release.version or '–' }}</strong> ·
+  Signatur: {% if win_release.sig %}<span class="badge ok">gültig</span>{% else %}<span class="badge crit">fehlt</span> {{ win_release.error }}{% endif %}
+  <span class="muted">(gleicher Schlüssel; mit Offline-Schlüssel auch <code>syschecker-agent.ps1</code> signieren)</span></p>
+  <table>
+    <tr><td style="width:220px"><span class="badge ok">aktuell</span></td><td>{{ (agent_states.ok or [])|length }} Host(s)</td></tr>
+    <tr><td><span class="badge warn">per Knopfdruck aktualisierbar</span></td><td>{{ (agent_states.outdated or [])|length }} Host(s)
+      {% if agent_states.outdated %}<form class="inline" method="post" action="/bulk" data-confirm="Agent auf allen {{ agent_states.outdated|length }} Hosts aktualisieren?">
+        <input type="hidden" name="target" value="agent_outdated"><input type="hidden" name="type" value="agent_update">
+        <button class="small" type="submit">Alle aktualisieren</button></form> <a class="btn secondary small" href="/rollouts?new=agent_update">in Wellen …</a>{% endif %}</td></tr>
+    <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ (agent_states.reinstall or [])|length }} Host(s)
+      {% for h in agent_states.reinstall or [] %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a> ({{ h.agent_version }}){{ ', ' if not loop.last }}{% endfor %}
+      <div class="muted" style="font-size:12px">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler aus dem Reiter <a href="#existing">Bestehende Maschine</a> ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>
+  </table>
+  <p class="muted">Der Agent installiert eine neue Version nur, wenn die Ed25519-Signatur zum Schlüssel passt, den er bei der Installation erhalten hat,
+  und nie eine ältere Version. Mehr Sicherheit: Offline-Schlüssel, siehe <code>docs/sicherheit.md</code>.</p>
+</div>
+
+</section>
 {% endblock %}

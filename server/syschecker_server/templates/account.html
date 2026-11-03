@@ -1,9 +1,12 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Mein Konto{% endblock %}
 {% block content %}
-<h1>Mein Konto</h1>
-<div class="cols">
-<div class="panel">
+{{ m.page_head('Mein Konto', user.username ~ ' · ' ~ ROLES[user.role]) }}
+{% set tabs = [('konto', 'Konto')] + ([('sicherheit', 'Zwei-Faktor-Anmeldung')] if (user.source or 'local') != 'oidc' else []) + ([('geraete', 'App & Geräte', devices|length)] if pairing is defined else []) + [('tokens', 'API-Tokens', api_tokens|length)] %}
+{{ m.ptabs(tabs, 'tokens' if created_token else ('sicherheit' if (recovery_codes or totp_pending or request.query_params.get('email_sent') or (mfa_required and not mfa_method)) else '')) }}
+<section class="ptab" id="konto">
+<div class="panel" style="max-width:760px">
   {% set src = user.source or 'local' %}
   <dl class="facts"><dt>Benutzer</dt><dd>{{ user.username }}</dd><dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd>
     <dt>Anmeldung</dt><dd>{{ 'lokales Konto' if src == 'local' else 'Firmenkonto (LDAP) – Rolle und Hostgruppen aus dem Verzeichnis' if src == 'ldap' else 'SSO – Passwort und zweiter Faktor beim Identity Provider' }}</dd></dl>
@@ -24,10 +27,12 @@
   </form>
   {% endif %}
 </div>
+</section>
 
 {% if (user.source or 'local') != 'oidc' %}
-<div class="panel">
-  <h2 style="margin-top:0">Zwei-Faktor-Anmeldung</h2>
+<section class="ptab" id="sicherheit">
+<div class="panel" style="max-width:760px">
+  {{ m.sec_head('Zwei-Faktor-Anmeldung', 'Zusätzlich zum Passwort ein Code aus einer Authenticator-App oder per E-Mail.') }}
   {% if mfa_required and not mfa_method %}<div class="flash error">Für deine Rolle ist die Zwei-Faktor-Anmeldung Pflicht. Bitte jetzt einrichten.</div>{% endif %}
 
   {% if recovery_codes %}
@@ -73,12 +78,13 @@
   {% endif %}
   {% if mfa_method %}</div></details>{% endif %}
 </div>
+</section>
 {% endif %}
-</div>
 
 {% if pairing is defined %}
+<section class="ptab" id="geraete">
 <div class="panel" id="app">
-  <h2 style="margin-top:0">App verbinden</h2>
+  {{ m.sec_head('App verbinden') }}
   <div class="side-layout">
     <div>
       <p class="muted">syschecker-App auf iPhone oder iPad öffnen, „QR-Code scannen“ wählen und diesen Code scannen. Dann mit deinem Benutzer, Passwort
@@ -89,7 +95,7 @@
     </div>
     <div class="qr" style="text-align:center">{{ pairing_qr|safe }}</div>
   </div>
-  <h3>Deine Geräte</h3>
+  <h3 style="font-size:15px;margin:18px 0 8px">Deine Geräte</h3>
   <table>
     <tr><th>Gerät</th><th>App</th><th>Zuletzt</th><th>Mitteilungen</th><th></th></tr>
     {% for d in devices %}
@@ -101,10 +107,12 @@
     {% else %}<tr><td colspan="5" class="muted">Noch kein Gerät gekoppelt.</td></tr>{% endfor %}
   </table>
 </div>
+</section>
 {% endif %}
 
+<section class="ptab" id="tokens">
 <div class="panel">
-  <h2 style="margin-top:0">API-Tokens</h2>
+  {{ m.sec_head('API-Tokens') }}
   <p class="muted">Persönliche Tokens für Skripte und Automatisierung (<code>Authorization: Bearer sc_…</code>). Ein Token hat höchstens deine Rolle,
   läuft ab und gilt nur, solange dein Konto aktiv ist. Ändert sich deine Rolle nach unten, gilt die niedrigere.</p>
   {% if created_token %}<div class="flash">Neues Token – <strong>wird nur jetzt angezeigt</strong>:<pre style="margin:8px 0 0">{{ created_token }}</pre></div>{% endif %}
@@ -124,4 +132,5 @@
     <button type="submit">Token erzeugen</button>
   </form>
 </div>
+</section>
 {% endblock %}

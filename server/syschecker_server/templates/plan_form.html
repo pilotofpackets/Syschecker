@@ -3,120 +3,125 @@
 {% import "_macros.html" as m %}
 {% block title %}{{ 'Bauplan bearbeiten' if plan_id else 'Neuer Host' }}{% endblock %}
 {% block content %}
-<h1>{% if plan_id %}Bauplan {{ plan.hostname }}{% elif host %}Soll-Zustand für {{ host.hostname }}{% else %}Neuer Host{% endif %}</h1>
+{% call m.page_head('Bauplan ' ~ plan.hostname if plan_id else ('Soll-Zustand für ' ~ host.hostname if host else 'Neuer Host'), 'Was die Maschine haben soll: Profil als Basis, dazu Netzwerk, Benutzer und Pakete. Bei neuen Maschinen richtet syschecker alles beim Aufbau ein.' if not host else 'Soll-Zustand einer bestehenden Maschine – angezeigt als Abweichung, angewendet erst auf Knopfdruck.') %}
+  <a class="btn secondary" href="{{ '/hosts/' ~ host.id ~ '?tab=desired' if host else '/plans' }}">Abbrechen</a>
+{% endcall %}
 <form method="post" action="/plans">
   <input type="hidden" name="plan_id" value="{{ plan_id or '' }}">
   <input type="hidden" name="host_id" value="{{ host.id if host else '' }}">
+<div class="settings-layout">
+  <nav class="settings-nav" aria-label="Abschnitte">
+    <a href="#grund">Grunddaten</a>
+    {% if not host %}<a href="#proxmox" class="m-proxmox">Proxmox-VM</a>{% endif %}
+    <a href="#windows" class="os-windows" style="{{ '' if plan.os == 'windows' else 'display:none' }}">Windows</a>
+    <a href="#netz">Netzwerk</a>
+    <a href="#karten">Weitere Netzwerkkarten</a>
+    <a href="#zeit" class="os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">Zeit (NTP)</a>
+    <a href="#benutzer" class="os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">Benutzer</a>
+    <a href="#pakete" class="os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">Pakete</a>
+  </nav>
+  <div class="settings-main">
 
-  <div class="panel">
-    <h2 style="margin-top:0">Grunddaten</h2>
-    <div class="fields">
-      <label class="field">Hostname<input name="hostname" value="{{ plan.hostname or '' }}" required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="web01"></label>
-      <label class="field">Profil (Basis)<select name="profile">{% for p in profiles %}<option {{ 'selected' if plan.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select></label>
-      {% if host %}<input type="hidden" name="method" value="agent">
-      {% else %}
-      <label class="field">Aufbau über
-        <select name="method" id="method" onchange="showMethod()">
-          {% for v, l in [('proxmox', 'Proxmox-VM (automatisch erstellen)'), ('pxe', 'PXE / Netzwerkboot'), ('iso', 'USB-Stick / ISO'), ('agent', 'bestehende Maschine (nur Soll-Zustand)')] %}
-          <option value="{{ v }}" {{ 'selected' if plan.method == v }}>{{ l }}</option>{% endfor %}
-        </select></label>
-      <label class="field m-pxe">MAC-Adresse der Maschine<input name="mac" value="{{ plan.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff"></label>
-      {% endif %}
+  <section class="panel" id="grund">
+    {{ m.sec_head('Grunddaten') }}
+    {% if not host %}
+    <div class="choices" style="margin-bottom:16px">
+      {% for v, l, d in [('proxmox', 'Proxmox-VM', 'VM wird automatisch erstellt'), ('pxe', 'PXE', 'Installation per Netzwerkboot'), ('iso', 'USB-Stick / ISO', 'Installation vom Stick'), ('agent', 'Bestehende Maschine', 'nur Soll-Zustand')] %}
+      <label class="choice"><input type="radio" name="method" value="{{ v }}" {{ 'checked' if (plan.method or 'proxmox') == v }} onchange="showMethod()"><span><strong>{{ l }}</strong><small>{{ d }}</small></span></label>{% endfor %}
     </div>
-  </div>
+    {% else %}<input type="hidden" name="method" value="agent">{% endif %}
+    <div class="form-grid">
+      <label class="lbl" for="f_host">Hostname</label><div class="ctl"><input id="f_host" name="hostname" value="{{ plan.hostname or '' }}" required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="web01"><div class="help">Kleinbuchstaben, Ziffern, Bindestrich.</div></div>
+      <label class="lbl" for="f_prof">Profil</label><div class="ctl"><select id="f_prof" name="profile">{% for p in profiles %}<option {{ 'selected' if plan.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select><div class="help">Basis für Pakete, Benutzer und Soll-Zustand. <a href="/profiles">Profile verwalten</a></div></div>
+      {% if not host %}<label class="lbl m-pxe" for="f_mac">MAC-Adresse</label><div class="ctl m-pxe"><input id="f_mac" name="mac" value="{{ plan.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff"><div class="help">Der Netzwerkkarte, von der die Maschine bootet.</div></div>{% endif %}
+    </div>
+  </section>
 
   {% if not host %}
-  <div class="panel m-proxmox">
-    <h2 style="margin-top:0">Proxmox</h2>
+  <section class="panel m-proxmox" id="proxmox">
+    {{ m.sec_head('Proxmox-VM', 'VLAN wird als Tag an der virtuellen Netzwerkkarte gesetzt – die VM selbst braucht keine VLAN-Konfiguration.') }}
     {% if not px.configured %}<div class="flash error">Proxmox ist noch nicht eingerichtet. {% if can('admin') %}<a href="/settings/proxmox">Jetzt API-Token hinterlegen</a>{% else %}Ein Admin muss den API-Token hinterlegen.{% endif %}</div>
     {% elif px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
     {% set pp = plan.proxmox or {} %}
-    <div class="fields">
-      <label class="field">Betriebssystem<select name="os" onchange="var w=this.value=='windows';document.querySelectorAll('.os-linux').forEach(function(e){e.style.display=w?'none':''});document.querySelectorAll('.os-windows').forEach(function(e){e.style.display=w?'':'none'})">
+    <div class="form-grid">
+      <label class="lbl" for="f_os">Betriebssystem</label><div class="ctl"><select id="f_os" name="os" onchange="var w=this.value=='windows';document.querySelectorAll('.os-linux').forEach(function(e){e.style.display=w?'none':''});document.querySelectorAll('.os-windows').forEach(function(e){e.style.display=w?'':'none'})">
         <option value="linux" {{ 'selected' if plan.os != 'windows' }}>Linux</option>
-        <option value="windows" {{ 'selected' if plan.os == 'windows' }}>Windows (11 Pro, Server)</option></select></label>
-      <label class="field" title="Fremde Maschinen: syschecker legt nur die VM an und richtet die Grundinstallation ein – kein Agent, danach nur Proxmox (Ping, Snapshots, Backups, Gastsystem-Infos).">Verwaltung<select name="managed">
+        <option value="windows" {{ 'selected' if plan.os == 'windows' }}>Windows (11 Pro, Server)</option></select></div>
+      <label class="lbl" for="f_man">Verwaltung</label><div class="ctl"><select id="f_man" name="managed">
         <option value="1" {{ 'selected' if plan.managed != false }}>mit Agent (überwacht und steuerbar)</option>
-        <option value="0" {{ 'selected' if plan.managed == false }}>ohne Agent – fremde Maschine (nur VM + Grundinstallation)</option></select></label>
-      <label class="field">Proxmox-Umgebung<select name="px_cluster" id="px_cluster" onchange="loadPx(this.value)">{% for c in px.clusters %}<option value="{{ c.id }}" {{ 'selected' if c.id == px.cfg.id }}>{{ c.name }}{{ ' (' ~ STAGES[c.stage] ~ ')' if c.stage != 'prod' }}</option>{% endfor %}</select></label>
-      <label class="field">Node<select name="px_node">{% for n in px.nodes %}<option value="{{ n }}" {{ 'selected' if (pp.node or px.cfg.node) == n }}>{{ n }}{{ ' (' ~ STAGES[px.node_stages[n]] ~ ')' if px.node_stages.get(n, 'prod') != px.stage }}</option>{% else %}<option value="{{ pp.node or px.cfg.node }}">{{ pp.node or px.cfg.node or '–' }}</option>{% endfor %}</select></label>
-      <label class="field">Template (Cloud-Image)<select name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }}>{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node and px.nodes|length > 1 }}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select></label>
-      <label class="field">CPU-Kerne<input name="px_cores" type="number" min="1" max="128" value="{{ pp.cores or 2 }}"></label>
-      <label class="field">RAM (MB)<input name="px_memory" type="number" min="256" step="256" value="{{ pp.memory or 2048 }}"></label>
-      <label class="field">Festplatte<input name="px_disk" value="{{ pp.disk or '20G' }}" placeholder="20G"></label>
-      <label class="field">Bridge<select name="px_bridge">{% for b in px.bridges %}<option {{ 'selected' if (pp.bridge or px.cfg.bridge) == b }}>{{ b }}</option>{% else %}<option>{{ pp.bridge or px.cfg.bridge or 'vmbr0' }}</option>{% endfor %}</select></label>
-      <label class="field">CPU-Typ<select name="px_cpu" onchange="document.getElementById('cpuhost').style.display=this.value=='host'?'':'none'">{% for k, v in CPU_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if (pp.cpu if pp.cpu is defined else 'x86-64-v2-AES') == k }}>{{ v }}</option>{% endfor %}</select></label>
-      <div id="cpuhost" class="flash error" style="grid-column:1/-1;margin:0;{{ '' if pp.cpu == 'host' else 'display:none' }}"><strong>Achtung bei „host“:</strong> Diese VM lässt sich dann <strong>nicht mehr live auf einen Proxmox-Node mit anderer CPU migrieren</strong> (nur ausgeschaltet verschieben). Für Cluster mit unterschiedlicher Hardware besser <code>x86-64-v2-AES</code> nehmen.</div>
-      <label class="field">Storage (leer = wie Template)<select name="px_storage"><option value="">–</option>{% for s in px.storages %}<option {{ 'selected' if (pp.storage or px.cfg.storage) == s }}>{{ s }}</option>{% endfor %}</select></label>
+        <option value="0" {{ 'selected' if plan.managed == false }}>ohne Agent – fremde Maschine</option></select>
+        <div class="help">Ohne Agent legt syschecker nur die VM mit Grundinstallation an; danach nur Proxmox (Ping, Snapshots, Backups, Gastsystem-Infos).</div></div>
+      <label class="lbl" for="px_cluster">Umgebung</label><div class="ctl"><select name="px_cluster" id="px_cluster" onchange="loadPx(this.value)">{% for c in px.clusters %}<option value="{{ c.id }}" {{ 'selected' if c.id == px.cfg.id }}>{{ c.name }}{{ ' (' ~ STAGES[c.stage] ~ ')' if c.stage != 'prod' }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="f_node">Node</label><div class="ctl"><select id="f_node" name="px_node">{% for n in px.nodes %}<option value="{{ n }}" {{ 'selected' if (pp.node or px.cfg.node) == n }}>{{ n }}{{ ' (' ~ STAGES[px.node_stages[n]] ~ ')' if px.node_stages.get(n, 'prod') != px.stage }}</option>{% else %}<option value="{{ pp.node or px.cfg.node }}">{{ pp.node or px.cfg.node or '–' }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="f_tpl">Template</label><div class="ctl"><select id="f_tpl" name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }}>{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node and px.nodes|length > 1 }}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select><div class="help">Cloud-Image-Template. <a href="/vm-templates">Templates verwalten</a></div></div>
+      <span class="lbl">Größe</span><div class="ctl inline-fields">
+        <label class="field" style="flex:1 1 110px">CPU-Kerne<input name="px_cores" type="number" min="1" max="128" value="{{ pp.cores or 2 }}"></label>
+        <label class="field" style="flex:1 1 130px">RAM (MB)<input name="px_memory" type="number" min="256" step="256" value="{{ pp.memory or 2048 }}"></label>
+        <label class="field" style="flex:1 1 110px">Festplatte<input name="px_disk" value="{{ pp.disk or '20G' }}" placeholder="20G"></label></div>
+      <label class="lbl" for="f_br">Bridge</label><div class="ctl"><select id="f_br" name="px_bridge">{% for b in px.bridges %}<option {{ 'selected' if (pp.bridge or px.cfg.bridge) == b }}>{{ b }}</option>{% else %}<option>{{ pp.bridge or px.cfg.bridge or 'vmbr0' }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="f_st">Storage</label><div class="ctl"><select id="f_st" name="px_storage"><option value="">wie Template</option>{% for s in px.storages %}<option {{ 'selected' if (pp.storage or px.cfg.storage) == s }}>{{ s }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="f_cpu">CPU-Typ</label><div class="ctl"><select id="f_cpu" name="px_cpu" onchange="document.getElementById('cpuhost').style.display=this.value=='host'?'':'none'">{% for k, v in CPU_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if (pp.cpu if pp.cpu is defined else 'x86-64-v2-AES') == k }}>{{ v }}</option>{% endfor %}</select>
+        <div class="help"><code>x86-64-v2-AES</code> (Standard): schnelle Verschlüsselung, bleibt zwischen Nodes live migrierbar. <code>host</code>: am schnellsten, aber keine Live-Migration auf Nodes mit anderer CPU. Gilt nur für neu erstellte VMs; bestehende VMs in Proxmox umstellen: VM → Hardware → Prozessoren → Typ, danach VM neu starten (nicht nur neu booten im Gast).</div>
+        <div id="cpuhost" class="flash error" style="margin:8px 0 0;{{ '' if pp.cpu == 'host' else 'display:none' }}"><strong>Achtung bei „host“:</strong> Diese VM lässt sich dann nicht mehr live auf einen Proxmox-Node mit anderer CPU migrieren (nur ausgeschaltet verschieben).</div></div>
     </div>
-    <p class="muted">VLAN wird als Tag an der virtuellen Netzwerkkarte gesetzt; die VM selbst braucht keine VLAN-Konfiguration.</p>
-    <p class="muted"><strong>CPU-Typ:</strong> <code>x86-64-v2-AES</code> (Standard) gibt der VM die AES-Befehle der CPU – SSH, TLS und verschlüsselte Platten sind damit deutlich schneller als mit dem alten <code>kvm64</code> – und die VM bleibt zwischen Proxmox-Nodes live migrierbar.
-      <code>host</code> reicht alle Befehle der echten CPU durch (am schnellsten), dann ist aber keine Live-Migration auf Nodes mit anderer CPU möglich – gut für Einzel-Nodes.
-      Gilt nur für neu erstellte VMs; bestehende VMs in Proxmox umstellen: VM → Hardware → Prozessoren → Typ, danach VM neu starten (nicht nur neu booten im Gast).</p>
-    <p class="muted os-windows" style="{{ '' if plan.os == 'windows' else 'display:none' }}">Windows: Template mit cloudbase-init, vorbereitet mit dem syschecker-Skript
-      (<a href="/windows/prepare-template.ps1?edition=win11" download>Windows 11 Pro</a> · <a href="/windows/prepare-template.ps1?edition=server" download>Windows Server</a>) – Anleitung: <code>docs/windows.md</code>.
-      cloudbase-init übernimmt Name, IP und DNS aus diesem Bauplan; Überwachung per Ping (IP aus Bauplan, QEMU-Guest-Agent oder fest an der VM), Snapshots und Backups wie bei allen VMs.</p>
-  </div>
+    <p class="help os-windows" style="margin-top:12px;{{ '' if plan.os == 'windows' else 'display:none' }}">Windows: Template mit cloudbase-init, vorbereitet mit dem syschecker-Skript
+      (<a href="/windows/prepare-template.ps1?edition=win11" download>Windows 11 Pro</a> · <a href="/windows/prepare-template.ps1?edition=server" download>Windows Server</a>). cloudbase-init übernimmt Name, IP und DNS aus diesem Bauplan.</p>
+  </section>
   {% endif %}
 
-
   {% set wp = plan.windows or {} %}{% set wc = win_cfg(request) %}
-  <div class="panel os-windows" style="{{ '' if plan.os == 'windows' else 'display:none' }}">
-    <h2 style="margin-top:0">Windows</h2>
-    <p class="muted" style="margin-top:0">Wird beim ersten Start der VM eingerichtet (syschecker-Bootstrap im Template holt die Einrichtung mit dem Einmal-Token dieses Bauplans). Voreinstellungen: <a href="/settings/windows">Verwaltung → Windows</a>.</p>
-    <div class="fields">
-      <label class="field">Edition<select name="win_edition">{% for k, v in WIN_EDITIONS.items() %}<option value="{{ k }}" {{ 'selected' if (wp.edition or 'server') == k }}>{{ v }}</option>{% endfor %}</select></label>
-      <label class="field" title="Leer = Standard-OU aus Verwaltung → Windows">OU (optional)<input name="win_ou" value="{{ wp.ou or '' }}" placeholder="{{ wc.default_ou or 'OU=Server,DC=firma,DC=local' }}"></label>
+  <section class="panel os-windows" id="windows" style="{{ '' if plan.os == 'windows' else 'display:none' }}">
+    {{ m.sec_head('Windows', 'Wird beim ersten Start der VM eingerichtet. Voreinstellungen unter Verwaltung → Windows.') }}
+    <div class="form-grid">
+      <label class="lbl" for="f_wed">Edition</label><div class="ctl"><select id="f_wed" name="win_edition">{% for k, v in WIN_EDITIONS.items() %}<option value="{{ k }}" {{ 'selected' if (wp.edition or 'server') == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <span class="lbl">Domäne</span><div class="ctl"><label class="check"><input type="checkbox" name="win_domain" value="1" {{ 'checked' if wp.domain or (wp.domain is not defined and wc.domain) }} {{ 'disabled' if not wc.domain }}>
+        beitreten{% if wc.domain %}: <strong>{{ wc.domain }}</strong> (Konto {{ wc.join_user or '–' }}{% if not wc.join_password %}, <span class="badge warn">Passwort fehlt</span>{% endif %}){% else %} – <a href="/settings/windows">erst Domäne und Beitrittskonto hinterlegen</a>{% endif %}</label></div>
+      <label class="lbl" for="f_wou">OU</label><div class="ctl"><input id="f_wou" name="win_ou" value="{{ wp.ou or '' }}" placeholder="{{ wc.default_ou or 'OU=Server,DC=firma,DC=local' }}"><div class="help">Leer = Standard-OU.</div></div>
+      <span class="lbl">Remotedesktop</span><div class="ctl"><label class="check"><input type="checkbox" name="win_rdp" value="1" {{ 'checked' if (wp.rdp if wp.rdp is defined else wc.rdp) }}> aktivieren (mit NLA)</label></div>
+      <label class="lbl" for="f_wadm">Lokale Administratoren</label><div class="ctl"><textarea id="f_wadm" name="win_admins" rows="2" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ (wp.local_admins if wp.local_admins is defined else wc.local_admins)|join('\n') }}</textarea><div class="help">Domänenkonten oder -gruppen, eins pro Zeile.</div></div>
+      <span class="lbl">Programme</span><div class="ctl">{{ m.pkg_picker('win_programs', wp.programs or [], win_groups(request), 'Windows 11: winget. Windows Server 2022: Chocolatey (winget gibt es dort nicht offiziell).') }}</div>
     </div>
-    <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" name="win_domain" value="1" {{ 'checked' if wp.domain or (wp.domain is not defined and wc.domain) }} {{ 'disabled' if not wc.domain }}>
-      Domäne beitreten{% if wc.domain %}: <strong>{{ wc.domain }}</strong> (Konto {{ wc.join_user or '–' }}{% if not wc.join_password %}, <span class="badge warn">Passwort fehlt</span>{% endif %}){% else %} – <a href="/settings/windows">erst Domäne und Beitrittskonto hinterlegen</a>{% endif %}</label>
-    <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="win_rdp" value="1" {{ 'checked' if (wp.rdp if wp.rdp is defined else wc.rdp) }}> Remotedesktop aktivieren (mit NLA)</label>
-    <label class="field" style="margin-top:8px">Lokale Administratoren (Domänenkonten oder -gruppen, eins pro Zeile)<textarea name="win_admins" rows="2" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ (wp.local_admins if wp.local_admins is defined else wc.local_admins)|join('\n') }}</textarea></label>
-    <div style="margin-top:8px"><strong>Programme</strong> (winget/Chocolatey aus dem <a href="/package-catalog#windows">Windows-Programmkatalog</a>)
-      {{ m.pkg_picker('win_programs', wp.programs or [], win_groups(request), 'Windows 11: winget. Windows Server 2022: Chocolatey (winget gibt es dort nicht offiziell).') }}</div>
-    {% if wc.laps and wc.domain %}<p class="muted">Windows LAPS: Nach dem Domänenbeitritt verwaltet LAPS das Passwort des lokalen Administrator-Kontos (in AD gesichert).</p>{% endif %}
-  </div>
+    {% if wc.laps and wc.domain %}<p class="help">Windows LAPS: Nach dem Domänenbeitritt verwaltet LAPS das Passwort des lokalen Administrator-Kontos (in AD gesichert).</p>{% endif %}
+  </section>
 
-  <div class="panel">
-    <h2 style="margin-top:0">Netzwerk</h2>
+  <section class="panel" id="netz">
+    {{ m.sec_head('Netzwerk', 'DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil, sonst vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.') }}
     {{ pm.network_fields(plan.network or {}) }}
-    <p class="muted m-pxe m-iso" style="margin-top:10px">Hinweis PXE/USB: Mit VLAN installiert die Maschine im ungetaggten Installationsnetz (per DHCP) –
-    die VLAN-Konfiguration stellt danach der Agent ein, mit automatischer Rückabwicklung falls der Server über das VLAN nicht erreichbar ist.</p>
-    <p class="muted" style="margin-top:6px">DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil (Installation → DNS-Server für neue Maschinen, sonst die erwarteten DNS-Server), sonst vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.</p>
-  </div>
+    <p class="help m-pxe m-iso" style="margin-top:10px">PXE/USB mit VLAN: Die Maschine installiert im ungetaggten Installationsnetz (per DHCP); die VLAN-Konfiguration stellt danach der Agent ein – mit automatischer Rückabwicklung.</p>
+  </section>
 
-  <div class="panel">
-    <h2 style="margin-top:0">Weitere Netzwerkkarten</h2>
-    <p class="muted" style="margin-top:0">Zusätzlich zur Hauptkarte oben (max. 7). Proxmox-VM: wird als net1, net2 … angelegt und per cloud-init eingerichtet.
-      PXE/USB: der Agent richtet die Karte nach der Installation ein (Name im System angeben). DNS gilt für alle Karten aus dem Abschnitt oben.</p>
+  <section class="panel" id="karten">
+    {{ m.sec_head('Weitere Netzwerkkarten', 'Zusätzlich zur Hauptkarte (max. 7). Proxmox-VM: wird als net1, net2 … angelegt. PXE/USB: der Agent richtet die Karte nach der Installation ein.') }}
     {{ pm.nics_editor(plan.extra_nics or [], px.bridges if px is defined and px else []) }}
-  </div>
+  </section>
 
-  <div class="panel os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">
-    <h2 style="margin-top:0">Zeit (NTP)</h2>
-    <label class="field">NTP-Server (einer pro Zeile, Hostname oder IP)<textarea name="ntp_servers" style="min-height:60px" placeholder="leer = aus dem Profil, sonst Standard der Distribution">{{ (plan.ntp_servers or [])|join('\n') }}</textarea></label>
-    <p class="muted">Nötig, wenn öffentliche Zeitserver (pool.ntp.org, ntp.ubuntu.com) gesperrt sind – dann z. B. den internen Zeitserver oder das Gateway eintragen.
-    Gesetzt wird beim Installieren und nach der Registrierung noch einmal per Agent (chrony oder systemd-timesyncd).
-    {% for p in profiles if (p.install or {}).ntp_servers %}<br>Profil <strong>{{ p.name }}</strong>: {{ p.install.ntp_servers|join(', ') }}{% endfor %}</p>
-  </div>
+  <section class="panel os-linux" id="zeit" style="{{ 'display:none' if plan.os == 'windows' }}">
+    {{ m.sec_head('Zeit (NTP)', 'Nötig, wenn öffentliche Zeitserver gesperrt sind. Gesetzt wird beim Installieren und danach noch einmal per Agent – nur diese Server werden gefragt.') }}
+    <div class="form-grid">
+      <label class="lbl" for="f_ntp">NTP-Server</label><div class="ctl"><textarea id="f_ntp" name="ntp_servers" placeholder="leer = aus dem Profil">{{ (plan.ntp_servers or [])|join('\n') }}</textarea>
+        <div class="help">Einer pro Zeile, Hostname oder IP.{% for p in profiles if (p.install or {}).ntp_servers %} Profil {{ p.name }}: {{ p.install.ntp_servers|join(', ') }}.{% endfor %}</div></div>
+    </div>
+  </section>
 
-  <div class="panel os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">
-    <h2 style="margin-top:0">Benutzer</h2>
-    <p class="muted">Zusätzlich zu den Benutzern aus dem Profil. Gleicher Name überschreibt das Profil.</p>
+  <section class="panel os-linux" id="benutzer" style="{{ 'display:none' if plan.os == 'windows' }}">
+    {{ m.sec_head('Benutzer', 'Zusätzlich zu den Benutzern aus dem Profil; gleicher Name überschreibt das Profil.') }}
     {{ pm.users_editor(plan.users or []) }}
     {{ pm.root_fields(plan.root, inherit=True) }}
-  </div>
+  </section>
 
-  <div class="panel os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">
-    <h2 style="margin-top:0">Pakete</h2>
-    {{ m.pkg_picker('packages', plan.packages, pkg_groups(request), 'Zusätzlich zu den Paketen aus dem Profil.') }}
-  </div>
+  <section class="panel os-linux" id="pakete" style="{{ 'display:none' if plan.os == 'windows' }}">
+    {{ m.sec_head('Pakete', 'Zusätzlich zu den Paketen aus dem Profil.') }}
+    {{ m.pkg_picker('packages', plan.packages, pkg_groups(request), '') }}
+  </section>
 
-  <button type="submit">{% if plan_id %}Speichern{% elif host %}Soll-Zustand speichern{% else %}Host erstellen{% endif %}</button>
+  <div class="savebar"><span class="muted">{% if host %}Wird nur gespeichert und angezeigt – angewendet wird auf dem Host per Knopfdruck.{% else %}Proxmox-VMs entstehen sofort; bei PXE/USB startet der Aufbau mit dem Booten der Maschine.{% endif %}</span>
+    <button type="submit">{% if plan_id %}Speichern{% elif host %}Soll-Zustand speichern{% else %}Host erstellen{% endif %}</button></div>
+  </div>
+</div>
 </form>
 <script>
 function showMethod() {
-  var el = document.getElementById('method');
+  var el = document.querySelector('input[name=method]:checked') || document.querySelector('input[name=method]');
   var m = el ? el.value : 'agent';
   ['proxmox', 'pxe', 'iso'].forEach(function (k) {
     document.querySelectorAll('.m-' + k).forEach(function (e) {

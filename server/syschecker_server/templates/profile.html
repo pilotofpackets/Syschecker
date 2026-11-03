@@ -4,108 +4,128 @@
 {% block title %}Profil {{ profile.name or 'neu' }}{% endblock %}
 {% block content %}
 {% set inst = profile.install %}
-<h1>{% if is_new %}Neues Profil{% else %}Profil {{ profile.name }}{% endif %}</h1>
-<form method="post" action="/profiles/{{ '_new' if is_new else profile.name }}">
-<div class="panel">
-  <h2 style="margin-top:0">Allgemein</h2>
-  <div class="fields">
-    {% if is_new %}<label class="field">Name<input name="new_name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="ubuntu-24.04-web"></label>{% endif %}
-    <label class="field">Beschreibung<input name="description" value="{{ profile.description }}"></label>
-    <label class="field">Distribution
-      <select name="os_id">
+{% call m.page_head('Neues Profil' if is_new else 'Profil ' ~ profile.name, 'Ein Profil ist der Soll-Zustand für Server (Pakete, Konten, Dienste, Netzwerk) und zugleich die Vorlage für neue Maschinen.') %}
+  {% if not is_new %}<a class="btn secondary" href="/profiles">Alle Profile</a>{% endif %}
+{% endcall %}
+<div class="settings-layout">
+  {{ m.settings_nav([('allgemein', 'Allgemein'), ('pakete', 'Pakete'), ('konten', 'Konten & Dienste'), ('netz', 'Netzwerk & Firewall'), ('installation', 'Installation'), ('zugang', 'Benutzer & Zugang'), ('erweitert', 'PXE / ISO / VM')] + ([('bereitstellen', 'Bereitstellen')] if not is_new else [])) }}
+  <div class="settings-main">
+  <form method="post" action="/profiles/{{ '_new' if is_new else profile.name }}">
+  <section class="panel" id="allgemein">
+    {{ m.sec_head('Allgemein') }}
+    <div class="form-grid">
+      {% if is_new %}<label class="lbl" for="p_name">Name</label><div class="ctl"><input id="p_name" name="new_name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="ubuntu-24.04-web"><div class="help">Buchstaben, Ziffern, Punkt, Bindestrich.</div></div>{% endif %}
+      <label class="lbl" for="p_desc">Beschreibung</label><div class="ctl"><input id="p_desc" name="description" value="{{ profile.description }}"></div>
+      <label class="lbl" for="p_os">Distribution</label><div class="ctl"><select id="p_os" name="os_id">
         {% for v, l in [('ubuntu', 'Ubuntu'), ('debian', 'Debian'), ('rocky', 'Rocky Linux'), ('almalinux', 'AlmaLinux'), ('rhel', 'RHEL'), ('fedora', 'Fedora'), ('opensuse-leap', 'openSUSE Leap'), ('opensuse-tumbleweed', 'openSUSE Tumbleweed'), ('sles', 'SUSE Linux Enterprise'), ('arch', 'Arch Linux')] %}
-        <option value="{{ v }}" {{ 'selected' if profile.os_id == v }}>{{ l }}</option>{% endfor %}
-      </select></label>
-    <label class="field">OS-Version<input name="os_version" value="{{ profile.os_version }}" placeholder="24.04, 13, 9 …"></label>
-  </div>
-</div>
-
-<div class="panel">
-  <h2 style="margin-top:0">Soll-Zustand (Abweichungsprüfung)</h2>
-  <div class="fields">
-    <label class="field">Pflichtpakete – eins pro Zeile, optional mit Version (<code>nginx</code>, <code>openssl&gt;=3.0.13</code>, <code>curl=8.5.0-2ubuntu10.6</code>)
-      <textarea name="required_packages">{{ profile.required_packages }}</textarea></label>
-    <label class="field">Verbotene Pakete – eins pro Zeile
-      <textarea name="forbidden_packages">{{ profile.forbidden_packages }}</textarea></label>
-    <label class="field">Pflicht-Container (müssen laufen) – einer pro Zeile, z. B. <code>frigate</code>
-      <textarea name="required_containers">{{ profile.required_containers or '' }}</textarea></label>
-    <label class="field">Pflicht-Konten – eins pro Zeile<textarea name="required_users">{{ profile.required_users or '' }}</textarea></label>
-    <label class="field">Verbotene Konten – eins pro Zeile<textarea name="forbidden_users">{{ profile.forbidden_users or '' }}</textarea></label>
-    <label class="field">Erlaubte Admins (leer = keine Prüfung; root ist immer erlaubt)<textarea name="allowed_admins">{{ profile.allowed_admins or '' }}</textarea></label>
-    <label class="field">Pflicht-Dienste (müssen laufen), z. B. <code>ssh</code>, <code>chrony</code><textarea name="required_services">{{ profile.required_services or '' }}</textarea></label>
-    <label class="field">Verbotene Dienste, z. B. <code>telnet</code>, <code>rpcbind</code><textarea name="forbidden_services">{{ profile.forbidden_services or '' }}</textarea></label>
-    <label class="field">Von außen erlaubte Ports (z. B. <code>22/tcp</code>, <code>443/tcp</code>) – andere erreichbare Ports werden gemeldet
-      <textarea name="allowed_ports">{{ profile.allowed_ports or '' }}</textarea>
-      <span style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="firewall_required" value="1" {{ 'checked' if profile.firewall_required }}> Firewall (ufw/firewalld) muss aktiv sein</span></label>
-    <label class="field">Erwartete DNS-Server (Reihenfolge zählt)<textarea name="expected_dns">{{ profile.expected_dns or '' }}</textarea></label>
-    <label class="field">Kernel-Muster (Wildcard, z. B. <code>6.8.0-*</code>)<input name="kernel_pattern" value="{{ profile.kernel_pattern }}"></label>
-  </div>
-</div>
-
-<div class="panel">
-  <h2 style="margin-top:0">Installation (Zero-Touch)</h2>
-  <div class="fields">
-    <label class="field">Sprache/Locale<input name="locale" value="{{ inst.locale }}" placeholder="de_DE.UTF-8"></label>
-    <label class="field">Tastatur<input name="keyboard" value="{{ inst.keyboard }}" placeholder="de"></label>
-    <label class="field">Zeitzone<input name="timezone" value="{{ inst.timezone }}" placeholder="Europe/Berlin"></label>
-    <label class="field">NTP-Server (einer pro Zeile; leer = Standard der Distribution)<textarea name="ntp_servers" style="min-height:60px" placeholder="ntp.intern.example oder 10.0.0.1">{{ (inst.ntp_servers or [])|join('\n') }}</textarea></label>
-    <label class="field">DNS-Server für neue Maschinen (einer pro Zeile; leer = die erwarteten DNS-Server oben, sonst DHCP)<textarea name="dns" style="min-height:60px" placeholder="10.0.0.53">{{ (inst.dns or [])|join('\n') }}</textarea></label>
-    <label class="field">DNS-Suchdomänen<textarea name="search" style="min-height:60px" placeholder="intern.example">{{ (inst.search or [])|join('\n') }}</textarea></label>
-    <label class="field">Hostname-Präfix (für unbekannte Maschinen: präfix-&lt;MAC&gt;)<input name="hostname_prefix" value="{{ inst.hostname_prefix }}"></label>
-    <label class="field">Benutzer<input name="username" value="{{ inst.username }}"></label>
-    <label class="field">Passwort {% if inst.password_hash %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge warn">keins – nur SSH-Key-Login</span>{% endif %}
-      <input name="password" type="password" autocomplete="new-password" placeholder="leer lassen = unverändert; Klartext oder $6$-Hash"></label>
-    <label class="field" style="flex-direction:row;align-items:center;gap:6px" title="Cloud-Images erlauben per SSH nur Schlüssel. Mit diesem Haken darf sich dieser Benutzer auch mit Passwort anmelden (braucht ein Passwort)."><input type="checkbox" name="main_ssh_password" value="1" {{ 'checked' if inst.ssh_password }}> SSH-Anmeldung mit Passwort für diesen Benutzer</label>
-    <label class="field">Partitionierung
-      <select name="storage_layout">{% for v, l in [('lvm', 'LVM (empfohlen)'), ('direct', 'Direkt (ext4, ohne LVM)'), ('zfs', 'ZFS')] %}<option value="{{ v }}" {{ 'selected' if inst.storage_layout == v }}>{{ l }}</option>{% endfor %}</select></label>
-    <label class="field">Updates während der Installation
-      <select name="updates"><option value="security" {{ 'selected' if inst.updates != 'all' }}>nur Sicherheit</option><option value="all" {{ 'selected' if inst.updates == 'all' }}>alle</option></select></label>
-  </div>
-  <div class="fields" style="margin-top:12px">
-    <label class="field">SSH Public Keys – einer pro Zeile<textarea name="ssh_keys">{{ (inst.ssh_keys or [])|join('\n') }}</textarea></label>
-    <div class="field">Zusätzliche Pakete (bei der Installation){{ m.pkg_picker('extra_packages', inst.extra_packages, pkg_groups(request)) }}</div>
-    <label class="field">Zusätzliche Befehle nach der Installation – einer pro Zeile<textarea name="late_commands" placeholder="curtin in-target -- systemctl enable foo">{{ (inst.late_commands or [])|join('\n') }}</textarea></label>
-  </div>
-  {{ pm.root_fields(inst.root) }}
-  <h3 style="font-size:14px;margin:16px 0 8px">Weitere Benutzer</h3>
-  <p class="muted" style="margin-top:0">Werden nach der Installation bzw. auf Knopfdruck (Host → Soll-Zustand) vom Agent angelegt. Ohne Passwort = nur SSH-Key-Login.</p>
-  {{ pm.users_editor(inst.users or []) }}
-  <details style="margin-top:12px"><summary>Erweitert (PXE / ISO / VM)</summary>
-    <div class="fields" style="margin-top:12px">
-      <label class="field">Netboot-Verzeichnis unter /boot/ (vmlinuz, initrd, live-server.iso)<input name="netboot_path" value="{{ inst.netboot_path }}" placeholder="ubuntu-24.04"></label>
-      <label class="field">ISO-URL für PXE (leer = vom syschecker-Server)<input name="iso_url" value="{{ inst.iso_url }}"></label>
-      <label class="field">Zusätzliche Kernel-Parameter<input name="kernel_params" value="{{ inst.kernel_params }}" placeholder="console=ttyS0"></label>
-      <label class="field">Installationsquelle / Mirror (Debian: http://deb.debian.org/debian, Rocky: …/BaseOS/x86_64/os/)<input name="mirror" value="{{ inst.mirror or '' }}" placeholder="leer = offizieller Mirror"></label>
-      <label class="field">Ziel-Festplatte (leer = automatisch)<input name="disk" value="{{ inst.disk or '' }}" placeholder="/dev/sda"></label>
-      <div class="field">Zusätzliche VM-Pakete (cloud-init){{ m.pkg_picker('vm_packages', inst.vm_packages or ['qemu-guest-agent'], pkg_groups(request)) }}</div>
+        <option value="{{ v }}" {{ 'selected' if profile.os_id == v }}>{{ l }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="p_ver">OS-Version</label><div class="ctl"><input id="p_ver" name="os_version" value="{{ profile.os_version }}" placeholder="24.04, 13, 9 …"><div class="help">Neuere Versionen auf einem Host gelten nur als Hinweis, ältere als Abweichung.</div></div>
     </div>
-  </details>
-</div>
-{% if can('admin') %}<button type="submit">Speichern</button>{% else %}<p class="muted">Nur Admins können Profile ändern.</p>{% endif %}
-</form>
+  </section>
 
-{% if not is_new %}
-<div class="panel" style="margin-top:16px">
-  <h2 style="margin-top:0">Provisionierungs-URLs für dieses Profil</h2>
-  <dl class="facts">
-    <dt>Agent auf bestehender Maschine</dt><dd><code>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ profile.name }}' | sudo sh</code></dd>
-    <dt>Installer</dt><dd><span class="badge">{{ {'autoinstall': 'Ubuntu Autoinstall', 'preseed': 'Debian Preseed', 'kickstart': 'Kickstart', 'cloud-init': 'nur Cloud-Image / bestehende Maschine'}[installer] }}</span>
-      {% if installer == 'cloud-init' %}<span class="muted">USB/ISO und PXE gibt es für diese Distribution nicht – Proxmox-VM aus einem Cloud-Image oder den Einzeiler oben verwenden.</span>{% endif %}</dd>
-    {% if installer == 'cloud-init' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/cloud-init/' ~ profile.name %}
-    {% elif installer == 'autoinstall' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/nocloud/' ~ profile.name ~ '/usb/user-data' %}
-    {% elif installer == 'preseed' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/preseed/' ~ profile.name ~ '/usb' %}
-    {% else %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/kickstart/' ~ profile.name ~ '/usb' %}{% endif %}
-    <dt>Installer-Konfiguration</dt><dd><code>{{ seed }}</code></dd>
-    {% if installer != 'cloud-init' %}<dt>iPXE</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/ipxe/{{ profile.name }}</code></dd>{% endif %}
-    <dt>cloud-init (Proxmox/VM)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}</code></dd>
-  </dl>
-  <p><a href="{{ seed }}" target="_blank">Installer-Vorschau</a> ·
-     <a href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank">cloud-init-Vorschau</a></p>
-  {% if can('admin') %}<div class="form-row">
-    {% if not is_new and (inst.ntp_servers or inst.timezone) %}<form method="post" action="/profiles/{{ profile.name }}/apply-time" data-confirm="NTP-Server und Zeitzone jetzt auf alle Hosts mit dem Profil {{ profile.name }} anwenden?&#10;&#10;Hosts mit eigenen NTP-Servern im Bauplan behalten diese."><button class="secondary small" type="submit" title="Für spätere Änderungen: setzt NTP/Zeitzone auf allen bestehenden Hosts mit diesem Profil">NTP/Zeitzone auf alle Hosts anwenden</button></form>{% endif %}
-    {% if inst.password_hash %}<form method="post" action="/profiles/{{ profile.name }}/clear-password"><button class="secondary small" type="submit">Passwort entfernen</button></form>{% endif %}
-    <form method="post" action="/profiles/{{ profile.name }}/delete" data-confirm="Profil löschen?"><button class="danger small" type="submit">Profil löschen</button></form>
-  </div>{% endif %}
+  <section class="panel" id="pakete">
+    {{ m.sec_head('Pakete', 'Was auf jedem Host mit diesem Profil installiert sein muss – oder nicht sein darf.') }}
+    <div class="form-grid">
+      <label class="lbl" for="p_req">Pflichtpakete</label><div class="ctl"><textarea id="p_req" name="required_packages" placeholder="nginx&#10;openssl>=3.0.13">{{ profile.required_packages }}</textarea>
+        <div class="help">Eins pro Zeile, optional mit Version: <code>nginx</code>, <code>openssl&gt;=3.0.13</code>, <code>curl=8.5.0-2ubuntu10.6</code></div></div>
+      <label class="lbl" for="p_forb">Verbotene Pakete</label><div class="ctl"><textarea id="p_forb" name="forbidden_packages" placeholder="telnetd">{{ profile.forbidden_packages }}</textarea><div class="help">Eins pro Zeile.</div></div>
+      <label class="lbl" for="p_kern">Kernel-Muster</label><div class="ctl"><input id="p_kern" name="kernel_pattern" value="{{ profile.kernel_pattern }}" placeholder="6.8.0-*"><div class="help">Wildcard; leer = keine Prüfung.</div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="konten">
+    {{ m.sec_head('Konten & Dienste', 'Eins pro Zeile. Leere Felder werden nicht geprüft.') }}
+    <div class="form-grid">
+      <label class="lbl" for="p_ru">Pflicht-Konten</label><div class="ctl"><textarea id="p_ru" name="required_users">{{ profile.required_users or '' }}</textarea></div>
+      <label class="lbl" for="p_fu">Verbotene Konten</label><div class="ctl"><textarea id="p_fu" name="forbidden_users">{{ profile.forbidden_users or '' }}</textarea></div>
+      <label class="lbl" for="p_aa">Erlaubte Admins</label><div class="ctl"><textarea id="p_aa" name="allowed_admins">{{ profile.allowed_admins or '' }}</textarea><div class="help">Wer sudo/Admin-Rechte haben darf; root ist immer erlaubt.</div></div>
+      <div class="sub-sep"></div>
+      <label class="lbl" for="p_rs">Pflicht-Dienste</label><div class="ctl"><textarea id="p_rs" name="required_services" placeholder="ssh&#10;chrony">{{ profile.required_services or '' }}</textarea><div class="help">Müssen laufen und beim Start aktiv sein.</div></div>
+      <label class="lbl" for="p_fs">Verbotene Dienste</label><div class="ctl"><textarea id="p_fs" name="forbidden_services" placeholder="telnet&#10;rpcbind">{{ profile.forbidden_services or '' }}</textarea></div>
+      <label class="lbl" for="p_rc">Pflicht-Container</label><div class="ctl"><textarea id="p_rc" name="required_containers" placeholder="frigate">{{ profile.required_containers or '' }}</textarea><div class="help">Docker/Podman-Container, die laufen müssen.</div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="netz">
+    {{ m.sec_head('Netzwerk & Firewall') }}
+    <div class="form-grid">
+      <label class="lbl" for="p_ports">Von außen erlaubte Ports</label><div class="ctl"><textarea id="p_ports" name="allowed_ports" placeholder="22/tcp&#10;443/tcp">{{ profile.allowed_ports or '' }}</textarea><div class="help">Andere von außen erreichbare Ports werden gemeldet.</div></div>
+      <span class="lbl">Firewall</span><div class="ctl"><label class="check"><input type="checkbox" name="firewall_required" value="1" {{ 'checked' if profile.firewall_required }}> ufw/firewalld muss aktiv sein</label></div>
+      <label class="lbl" for="p_edns">Erwartete DNS-Server</label><div class="ctl"><textarea id="p_edns" name="expected_dns" placeholder="10.0.0.53">{{ profile.expected_dns or '' }}</textarea><div class="help">Einer pro Zeile, Reihenfolge zählt.</div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="installation">
+    {{ m.sec_head('Installation', 'Gilt für neue Maschinen (Proxmox, USB/ISO, PXE) und nach der Registrierung per Agent.') }}
+    <div class="form-grid">
+      <label class="lbl" for="p_loc">Sprache</label><div class="ctl"><input id="p_loc" name="locale" value="{{ inst.locale }}" placeholder="de_DE.UTF-8"></div>
+      <label class="lbl" for="p_kb">Tastatur</label><div class="ctl"><input id="p_kb" name="keyboard" value="{{ inst.keyboard }}" placeholder="de"></div>
+      <label class="lbl" for="p_tz">Zeitzone</label><div class="ctl"><input id="p_tz" name="timezone" value="{{ inst.timezone }}" placeholder="Europe/Berlin"></div>
+      <label class="lbl" for="p_ntp">NTP-Server</label><div class="ctl"><textarea id="p_ntp" name="ntp_servers" placeholder="ntp.intern.example">{{ (inst.ntp_servers or [])|join('\n') }}</textarea><div class="help">Einer pro Zeile; leer = Standard der Distribution. Gesetzt werden nur diese.</div></div>
+      <label class="lbl" for="p_dns">DNS-Server für neue Maschinen</label><div class="ctl"><textarea id="p_dns" name="dns" placeholder="10.0.0.53">{{ (inst.dns or [])|join('\n') }}</textarea><div class="help">Einer pro Zeile; leer = die erwarteten DNS-Server, sonst DHCP.</div></div>
+      <label class="lbl" for="p_srch">DNS-Suchdomänen</label><div class="ctl"><textarea id="p_srch" name="search" placeholder="intern.example">{{ (inst.search or [])|join('\n') }}</textarea></div>
+      <label class="lbl" for="p_pre">Hostname-Präfix</label><div class="ctl"><input id="p_pre" name="hostname_prefix" value="{{ inst.hostname_prefix }}"><div class="help">Für unbekannte Maschinen: <code>präfix-&lt;MAC&gt;</code></div></div>
+      <label class="lbl" for="p_part">Partitionierung</label><div class="ctl"><select id="p_part" name="storage_layout">{% for v, l in [('lvm', 'LVM (empfohlen)'), ('direct', 'Direkt (ext4, ohne LVM)'), ('zfs', 'ZFS')] %}<option value="{{ v }}" {{ 'selected' if inst.storage_layout == v }}>{{ l }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="p_upd">Updates beim Installieren</label><div class="ctl"><select id="p_upd" name="updates"><option value="security" {{ 'selected' if inst.updates != 'all' }}>nur Sicherheit</option><option value="all" {{ 'selected' if inst.updates == 'all' }}>alle</option></select></div>
+      <span class="lbl">Zusätzliche Pakete</span><div class="ctl">{{ m.pkg_picker('extra_packages', inst.extra_packages, pkg_groups(request)) }}</div>
+      <label class="lbl" for="p_late">Befehle danach</label><div class="ctl"><textarea id="p_late" name="late_commands" placeholder="curtin in-target -- systemctl enable foo">{{ (inst.late_commands or [])|join('\n') }}</textarea><div class="help">Einer pro Zeile, am Ende der Installation.</div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="zugang">
+    {{ m.sec_head('Benutzer & Zugang', 'Der Hauptbenutzer wird bei der Installation angelegt, weitere Benutzer danach vom Agent.') }}
+    <div class="form-grid">
+      <label class="lbl" for="p_user">Hauptbenutzer</label><div class="ctl"><input id="p_user" name="username" value="{{ inst.username }}"></div>
+      <label class="lbl" for="p_pw">Passwort {% if inst.password_hash %}<small><span class="badge ok">gesetzt</span></small>{% else %}<small><span class="badge warn">keins – nur SSH-Key</span></small>{% endif %}</label>
+      <div class="ctl"><input id="p_pw" name="password" type="password" autocomplete="new-password" placeholder="leer lassen = unverändert">
+        <div class="help">Klartext oder <code>$6$</code>-Hash.</div>
+        <label class="check" title="Cloud-Images erlauben per SSH nur Schlüssel. Mit diesem Haken darf sich dieser Benutzer auch mit Passwort anmelden (braucht ein Passwort)."><input type="checkbox" name="main_ssh_password" value="1" {{ 'checked' if inst.ssh_password }}> SSH-Anmeldung mit Passwort erlauben</label></div>
+      <label class="lbl" for="p_keys">SSH-Schlüssel</label><div class="ctl"><textarea id="p_keys" name="ssh_keys" placeholder="ssh-ed25519 AAAA… name@rechner">{{ (inst.ssh_keys or [])|join('\n') }}</textarea><div class="help">Einer pro Zeile.</div></div>
+    </div>
+    {{ pm.root_fields(inst.root) }}
+    <h3 style="font-size:14px;margin:18px 0 6px">Weitere Benutzer</h3>
+    <p class="help" style="margin:0 0 8px">Werden nach der Installation bzw. auf Knopfdruck (Host → Soll-Zustand) vom Agent angelegt. Ohne Passwort = nur SSH-Key-Login.</p>
+    {{ pm.users_editor(inst.users or []) }}
+  </section>
+
+  <section class="panel" id="erweitert">
+    {{ m.sec_head('PXE / ISO / VM', 'Nur nötig, wenn die Standardwerte nicht passen.') }}
+    <div class="form-grid">
+      <label class="lbl" for="p_nb">Netboot-Verzeichnis</label><div class="ctl"><input id="p_nb" name="netboot_path" value="{{ inst.netboot_path }}" placeholder="ubuntu-24.04"><div class="help">Unter /boot/ (vmlinuz, initrd, live-server.iso).</div></div>
+      <label class="lbl" for="p_iso">ISO-URL für PXE</label><div class="ctl"><input id="p_iso" name="iso_url" value="{{ inst.iso_url }}"><div class="help">Leer = vom syschecker-Server.</div></div>
+      <label class="lbl" for="p_kp">Kernel-Parameter</label><div class="ctl"><input id="p_kp" name="kernel_params" value="{{ inst.kernel_params }}" placeholder="console=ttyS0"></div>
+      <label class="lbl" for="p_mir">Paketquelle (Mirror)</label><div class="ctl"><input id="p_mir" name="mirror" value="{{ inst.mirror or '' }}" placeholder="leer = offizieller Mirror"><div class="help">Debian: <code>http://deb.debian.org/debian</code>, Rocky: <code>…/BaseOS/x86_64/os/</code></div></div>
+      <label class="lbl" for="p_disk">Ziel-Festplatte</label><div class="ctl"><input id="p_disk" name="disk" value="{{ inst.disk or '' }}" placeholder="/dev/sda"><div class="help">Leer = automatisch.</div></div>
+      <span class="lbl">VM-Pakete (cloud-init)</span><div class="ctl">{{ m.pkg_picker('vm_packages', inst.vm_packages or ['qemu-guest-agent'], pkg_groups(request)) }}</div>
+    </div>
+  </section>
+
+  {% if can('admin') %}<div class="savebar"><span class="muted">Änderungen gelten ab dem nächsten Bericht der Hosts bzw. für neue Installationen.</span><button type="submit">{{ 'Profil anlegen' if is_new else 'Speichern' }}</button></div>
+  {% else %}<p class="muted">Nur Admins können Profile ändern.</p>{% endif %}
+  </form>
+
+  {% if not is_new %}
+  <section class="panel" id="bereitstellen">
+    {{ m.sec_head('Bereitstellen', 'Adressen, mit denen Maschinen dieses Profil bekommen.') }}
+    <dl class="facts">
+      <dt>Bestehende Maschine</dt><dd><code>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ profile.name }}' | sudo sh</code></dd>
+      <dt>Installer</dt><dd><span class="badge">{{ {'autoinstall': 'Ubuntu Autoinstall', 'preseed': 'Debian Preseed', 'kickstart': 'Kickstart', 'cloud-init': 'nur Cloud-Image / bestehende Maschine'}[installer] }}</span>
+        {% if installer == 'cloud-init' %}<span class="muted">USB/ISO und PXE gibt es für diese Distribution nicht – Proxmox-VM aus einem Cloud-Image oder den Einzeiler oben verwenden.</span>{% endif %}</dd>
+      {% if installer == 'cloud-init' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/cloud-init/' ~ profile.name %}
+      {% elif installer == 'autoinstall' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/nocloud/' ~ profile.name ~ '/usb/user-data' %}
+      {% elif installer == 'preseed' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/preseed/' ~ profile.name ~ '/usb' %}
+      {% else %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/kickstart/' ~ profile.name ~ '/usb' %}{% endif %}
+      <dt>Installer-Konfiguration</dt><dd><code>{{ seed }}</code> <a href="{{ seed }}" target="_blank" rel="noopener">ansehen</a></dd>
+      {% if installer != 'cloud-init' %}<dt>iPXE</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/ipxe/{{ profile.name }}</code></dd>{% endif %}
+      <dt>cloud-init (VM)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}</code> <a href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank" rel="noopener">ansehen</a></dd>
+    </dl>
+    {% if can('admin') %}<div class="form-actions">
+      {% if inst.ntp_servers or inst.timezone %}<form class="inline" method="post" action="/profiles/{{ profile.name }}/apply-time" data-confirm="NTP-Server und Zeitzone jetzt auf alle Hosts mit dem Profil {{ profile.name }} anwenden?&#10;&#10;Hosts mit eigenen NTP-Servern im Bauplan behalten diese."><button class="secondary small" type="submit" title="Für spätere Änderungen: setzt NTP/Zeitzone auf allen bestehenden Hosts mit diesem Profil">NTP/Zeitzone auf alle Hosts anwenden</button></form>{% endif %}
+      {% if inst.password_hash %}<form class="inline" method="post" action="/profiles/{{ profile.name }}/clear-password"><button class="secondary small" type="submit">Passwort entfernen</button></form>{% endif %}
+      <form class="inline" method="post" action="/profiles/{{ profile.name }}/delete" data-confirm="Profil {{ profile.name }} löschen?" style="margin-left:auto"><button class="danger small" type="submit">Profil löschen</button></form>
+    </div>{% endif %}
+  </section>
+  {% endif %}
+  </div>
 </div>
-{% endif %}
 {% endblock %}

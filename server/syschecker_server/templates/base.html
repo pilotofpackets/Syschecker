@@ -240,6 +240,48 @@ document.addEventListener("click", e => {
   const d = location.hash.startsWith("#dlg-") && document.getElementById(location.hash.slice(1));
   if (d && d.showModal) d.showModal();
 })();
+// Seiten-Reiter: <nav class="tabs" data-ptabs> mit Links auf #id, Abschnitte <section class="ptab" id="…">.
+// Ohne JavaScript bleiben alle Abschnitte sichtbar.
+(function () {
+  document.querySelectorAll("[data-ptabs]").forEach(function (nav) {
+    var links = Array.prototype.slice.call(nav.querySelectorAll("a[href^='#']"));
+    var secs = links.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
+    function show(id, push) {
+      var hit = false;
+      secs.forEach(function (s, i) {
+        if (!s) return;
+        var on = s.id === id; hit = hit || on;
+        s.hidden = !on; links[i].classList.toggle("active", on);
+      });
+      if (!hit && secs[0]) { secs[0].hidden = false; links[0].classList.add("active"); }
+      if (push && history.replaceState) history.replaceState(null, "", "#" + id);
+    }
+    links.forEach(function (a) { a.addEventListener("click", function (e) { e.preventDefault(); show(a.getAttribute("href").slice(1), true); }); });
+    function fromHash() {
+      var h = location.hash.slice(1), el = h && document.getElementById(h);
+      var inTab = el && el.closest(".ptab");               // Anker innerhalb eines Reiters (z. B. #dlg-… oder Formular)
+      show(inTab ? inTab.id : (h || nav.dataset.default || ""), false);
+    }
+    fromHash();
+    window.addEventListener("hashchange", fromHash);     // Links auf einen anderen Reiter derselben Seite
+  });
+})();
+// Einstellungs-Layout: Navigation hebt den sichtbaren Abschnitt hervor
+(function () {
+  document.querySelectorAll(".settings-nav").forEach(function (nav) {
+    var links = Array.prototype.slice.call(nav.querySelectorAll("a[href^='#']"));
+    if (!("IntersectionObserver" in window) || !links.length) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute("href").slice(1)] = a; });
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { links.forEach(function (l) { l.classList.remove("active"); }); (byId[en.target.id] || {}).classList && byId[en.target.id].classList.add("active"); }
+      });
+    }, { rootMargin: "-90px 0px -65% 0px" });
+    Object.keys(byId).forEach(function (id) { var t = document.getElementById(id); if (t) io.observe(t); });
+    links[0].classList.add("active");
+  });
+})();
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => d.open = false); });

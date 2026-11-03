@@ -470,3 +470,63 @@ a.tile.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--a
 @media (max-width: 760px) { .vuln-head { flex-wrap: wrap; } .vuln-sum { white-space: normal; } }
 a.host-chip { font-family: inherit; color: var(--accent); }
 a.host-chip:hover { background: color-mix(in srgb, var(--accent) 12%, var(--code-bg)); }
+
+/* ---------------------------------------------------------------------------------------------
+   Seitenaufbau: Kopf mit Zweck und Aktionen, Seiten-Reiter, Einstellungs-Layout, Speichern-Leiste
+   --------------------------------------------------------------------------------------------- */
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 4px 0 18px; }
+.page-head h1 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
+.page-sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; max-width: 78ch; }
+.page-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.page-actions form { margin: 0; }
+
+/* Seiten-Reiter (ein Thema je Ansicht) – gleiche Optik wie die Host-Reiter */
+.ptab[hidden] { display: none; }
+.tabs[data-ptabs] { margin-bottom: 18px; }
+
+/* Lange Formulare: Abschnittsnavigation links (läuft mit), Abschnitte rechts */
+.settings-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; }
+.settings-nav { position: sticky; top: 72px; display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.settings-nav a { padding: 7px 12px; border-radius: 7px; color: var(--muted); font-size: 14px; line-height: 1.3; }
+.settings-nav a:hover { color: var(--text); background: var(--panel); text-decoration: none; }
+.settings-nav a.active { color: var(--text); background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.settings-nav .nav-note { font-size: 12px; color: var(--muted); padding: 10px 12px 0; }
+.settings-main { min-width: 0; }
+.settings-main > .panel, .settings-main section.panel { scroll-margin-top: 76px; }
+.sec-head { margin: 0 0 14px; }
+.sec-head h2 { margin: 0; font-size: 17px; }
+.sec-head p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; max-width: 80ch; }
+.settings-main .form-grid { grid-template-columns: 230px minmax(0, 1fr); }
+.settings-main .form-grid > .ctl input:not([type=checkbox]):not([type=radio]),
+.settings-main .form-grid > .ctl select, .settings-main .form-grid > .ctl textarea { max-width: 560px; }
+.form-grid > .ctl textarea { min-height: 76px; }
+.form-grid > .lbl small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.form-grid > .ctl .check { display: inline-flex; gap: 8px; align-items: center; padding-top: 7px; }
+.form-grid .help code { white-space: nowrap; }
+.sub-sep { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: 6px 0 2px; }
+
+/* Feste Speichern-Leiste am unteren Rand langer Formulare */
+.savebar { position: sticky; bottom: 0; z-index: 6; display: flex; justify-content: flex-end; align-items: center; gap: 10px;
+  margin: 8px 0 16px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(6px); box-shadow: 0 -6px 18px -12px var(--shadow); }
+.savebar .muted { margin-right: auto; font-size: 13px; }
+
+/* Karten zum Auswählen eines Wegs (z. B. „Maschine aufnehmen“) */
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.pick-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); }
+a.pick-card:hover { border-color: var(--accent); text-decoration: none; }
+.pick-card strong { font-size: 15px; }
+.pick-card small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.pick-card .action-icon { margin-bottom: 4px; }
+
+@media (max-width: 900px) {
+  .settings-layout { grid-template-columns: 1fr; gap: 12px; }
+  .settings-nav { position: static; flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 4px; }
+  .settings-nav a { white-space: nowrap; }
+  .settings-nav .nav-note { display: none; }
+}
+.settings-main .form-grid .help { max-width: 560px; }
+.subcard { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 0 0 10px; background: var(--bg); }
+.inline-fields { display: flex; gap: 8px; flex-wrap: wrap; max-width: 560px; }
+.inline-fields > .field { flex: 1 1 130px; }
+.inline-fields > .field { text-align: left; }
