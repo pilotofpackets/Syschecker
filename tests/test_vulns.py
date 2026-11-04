@@ -248,4 +248,6 @@ def test_vulns_without_available_update_are_separated(app, client, web):
     assert "Neustart nötig" in page and ">Neu starten</button>" in page
     send(pk2, [ossl], kernel="6.8.0-147-generic")
     page = web.get(f"/hosts/{hid}?tab=vulns").text
-    assert "altes Paket – entfernen" in page and ">Alte Pakete entfernen</button>" in page
+    assert "altes Paket – entfernen" in page and ">Alten Kernel entfernen (" in page
+    # entfernt werden genau die Pakete des alten Kernels – nicht per autoremove (behält den Vorgänger-Kernel)
+    assert 'name="type" value="remove"' in page and "linux-image-6.8.0-147" not in page.split("Alten Kernel entfernen")[0].rsplit("<form", 1)[-1]

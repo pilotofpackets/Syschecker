@@ -86,7 +86,8 @@
   </section>
 
   <section class="panel" id="netz">
-    {{ m.sec_head('Netzwerk', 'DNS leer lassen = DNS-Server und Suchdomänen aus dem Profil, sonst vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.') }}
+    {{ m.sec_head('Netzwerk', 'DNS-Server und Suchdomänen kommen aus dem Profil; eigene Einträge hier kommen dahinter dazu. Ohne Angaben: vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.') }}
+    <div class="from-profile" data-kind="dns" hidden></div>
     {{ pm.network_fields(plan.network or {}) }}
     <p class="help m-pxe m-iso" style="margin-top:10px">PXE/USB mit VLAN: Die Maschine installiert im ungetaggten Installationsnetz (per DHCP); die VLAN-Konfiguration stellt danach der Agent ein – mit automatischer Rückabwicklung.</p>
   </section>
@@ -99,19 +100,23 @@
   <section class="panel os-linux" id="zeit" style="{{ 'display:none' if plan.os == 'windows' }}">
     {{ m.sec_head('Zeit (NTP)', 'Nötig, wenn öffentliche Zeitserver gesperrt sind. Gesetzt wird beim Installieren und danach noch einmal per Agent – nur diese Server werden gefragt.') }}
     <div class="form-grid">
-      <label class="lbl" for="f_ntp">NTP-Server</label><div class="ctl"><textarea id="f_ntp" name="ntp_servers" placeholder="leer = aus dem Profil">{{ (plan.ntp_servers or [])|join('\n') }}</textarea>
-        <div class="help">Einer pro Zeile, Hostname oder IP.{% for p in profiles if (p.install or {}).ntp_servers %} Profil {{ p.name }}: {{ p.install.ntp_servers|join(', ') }}.{% endfor %}</div></div>
+      <span class="lbl">Aus dem Profil</span><div class="ctl"><div class="from-profile" data-kind="ntp"></div></div>
+      <label class="lbl" for="f_ntp">Weitere NTP-Server</label><div class="ctl"><textarea id="f_ntp" name="ntp_servers" placeholder="optional – zusätzlich zu denen aus dem Profil">{{ (plan.ntp_servers or [])|join('\n') }}</textarea>
+        <div class="help">Einer pro Zeile, Hostname oder IP. Verwendet werden <strong>ausschließlich</strong> diese und die aus dem Profil – die öffentlichen Standardserver der Distribution (z. B. ntp.ubuntu.com) werden abgeschaltet, schon beim ersten Start.</div></div>
     </div>
   </section>
 
   <section class="panel os-linux" id="benutzer" style="{{ 'display:none' if plan.os == 'windows' }}">
-    {{ m.sec_head('Benutzer', 'Zusätzlich zu den Benutzern aus dem Profil; gleicher Name überschreibt das Profil.') }}
+    {{ m.sec_head('Benutzer', 'Die Benutzer aus dem Profil sind gesetzt und hier nicht änderbar – das geht nur im Profil. Hier kannst du weitere Benutzer ergänzen.') }}
+    <div class="from-profile" data-kind="users"></div>
     {{ pm.users_editor(plan.users or []) }}
-    {{ pm.root_fields(plan.root, inherit=True) }}
+    <div class="from-profile" data-kind="root"></div>
+    <div class="plan-root">{{ pm.root_fields(plan.root, inherit=True) }}</div>
   </section>
 
   <section class="panel os-linux" id="pakete" style="{{ 'display:none' if plan.os == 'windows' }}">
-    {{ m.sec_head('Pakete', 'Zusätzlich zu den Paketen aus dem Profil.') }}
+    {{ m.sec_head('Pakete', 'Die Pakete aus dem Profil sind gesetzt (gesperrt); im Profil verbotene Pakete sind nicht wählbar. Hier kannst du weitere ergänzen.') }}
+    <div class="from-profile" data-kind="packages"></div>
     {{ m.pkg_picker('packages', plan.packages, pkg_groups(request), '') }}
   </section>
 
@@ -121,6 +126,56 @@
 </div>
 </form>
 <script>
+// Werte aus dem Profil: gesperrt anzeigen, der Bauplan ergänzt nur (Profil hat Vorrang)
+var PROFILES = {};
+{% for p in profiles %}PROFILES[{{ p.name|tojson }}] = {{ profile_summary(p)|tojson }};
+{% endfor %}
+function esc(t) { var d = document.createElement('span'); d.textContent = t; return d.innerHTML; }
+function chips(items) {
+  return items.map(function (t) { return '<span class="lchip" title="aus dem Profil – nur dort änderbar">🔒 ' + esc(t) + '</span>'; }).join(' ');
+}
+function showProfile() {
+  var sel = document.getElementById('f_prof'), name = sel ? sel.value : '', p = PROFILES[name] || null;
+  var tag = ' <a class="muted" href="/profiles/' + encodeURIComponent(name) + '">Profil ' + esc(name) + ' bearbeiten</a>';
+  document.querySelectorAll('.from-profile').forEach(function (box) {
+    var k = box.dataset.kind, html = '';
+    if (p && k === 'users' && p.users.length) {
+      html = '<div class="lbl-sm">Aus dem Profil</div>' + chips(p.users.map(function (u) {
+        return u.name + (u.sudo ? ' · Admin' : '') + (u.password ? ' · Passwort' : '') + (u.keys ? ' · ' + u.keys + ' Key(s)' : ''); })) + tag;
+    } else if (p && k === 'root') {
+      html = '<div class="lbl-sm">root (aus dem Profil)</div>' + chips(['SSH: ' + p.root.ssh, p.root.password ? 'Passwort gesetzt' : 'Passwort gesperrt']
+        .concat(p.root.keys ? [p.root.keys + ' SSH-Key(s)'] : [])) + tag;
+    } else if (p && k === 'packages' && (p.packages.length || p.forbidden_packages.length)) {
+      html = (p.packages.length ? '<div class="lbl-sm">Aus dem Profil</div>' + chips(p.packages) : '')
+        + (p.forbidden_packages.length ? '<div class="lbl-sm" style="margin-top:6px">Im Profil verboten</div>' + p.forbidden_packages.map(function (t) { return '<span class="lchip bad">⛔ ' + esc(t) + '</span>'; }).join(' ') : '') + tag;
+    } else if (p && k === 'ntp') {
+      html = (p.ntp.length ? chips(p.ntp) : '<span class="muted">keine – ohne eigene Server gilt der Standard der Distribution</span>')
+        + (p.timezone ? ' ' + chips(['Zeitzone ' + p.timezone]) : '');
+    } else if (p && k === 'dns' && (p.dns.length || p.search.length)) {
+      html = '<div class="lbl-sm">Aus dem Profil</div>' + chips(p.dns.concat(p.search.map(function (s) { return 'Suche: ' + s; }))) + tag;
+    }
+    box.innerHTML = html; box.hidden = !html;
+  });
+  // root kommt aus dem Profil: eigene Felder im Bauplan aus
+  document.querySelectorAll('.plan-root').forEach(function (e) {
+    e.hidden = !!p; e.querySelectorAll('input,select,textarea').forEach(function (i) { i.disabled = !!p; });
+  });
+  // Paketauswahl: Profil-Pakete gesetzt + gesperrt, verbotene nicht wählbar
+  document.querySelectorAll('input[type=checkbox][name=packages]').forEach(function (c) {
+    var lab = c.closest('label');
+    if (c.dataset.was === undefined) c.dataset.was = c.checked ? '1' : '';
+    var fromProf = p && p.packages.indexOf(c.value) >= 0, banned = p && p.forbidden_packages.indexOf(c.value) >= 0;
+    c.disabled = !!(fromProf || banned);
+    c.checked = fromProf ? true : banned ? false : c.dataset.was === '1';
+    if (lab) { lab.classList.toggle('locked', !!fromProf); lab.classList.toggle('banned', !!banned);
+      lab.title = fromProf ? 'aus dem Profil – nur dort änderbar' : banned ? 'im Profil verboten' : (lab.dataset.title0 || lab.title); }
+  });
+}
+document.addEventListener('change', function (e) {
+  if (e.target.id === 'f_prof') showProfile();
+  if (e.target.name === 'packages' && !e.target.disabled) e.target.dataset.was = e.target.checked ? '1' : '';
+});
+showProfile();
 function showMethod() {
   var el = document.querySelector('input[name=method]:checked') || document.querySelector('input[name=method]');
   var m = el ? el.value : 'agent';

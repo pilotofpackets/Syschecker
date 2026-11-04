@@ -150,6 +150,9 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         clean["only_installed"] = True
     if jtype == "upgrade" and params.get("security_only"):
         clean["security_only"] = True
+    if jtype in ("upgrade", "full_upgrade") and params.get("include_phased") and \
+            str(params["include_phased"]).lower() not in ("0", "false", "no"):
+        clean["include_phased"] = True          # apt: von Ubuntu gestaffelt verteilte Updates sofort mitnehmen
     if jtype == "reboot":
         delay = int(params.get("delay_minutes", 1) or 0)
         clean["delay_minutes"] = max(0, min(delay, 1440))
@@ -456,6 +459,18 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         return 0
     profile = db.get_profile(plan.get("profile") or "")
     n = 0
+    # Zuerst Netzwerk/DNS und Uhrzeit: Paketquellen, TLS und Signaturen brauchen beides (falsche Uhrzeit =
+    # „Release file not yet valid“), alle weiteren Jobs laufen dann schon im Zielnetz
+    from .installers import family
+    fam = family(profile) if profile else ""
+    if hostplan.needs_post_install_network(plan, fam):
+        db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(plan)}, created_by="bauplan")
+        n += 1
+        db.plan_log(plan_id, "Netzwerk wird per Agent auf den Bauplan umgestellt (mit Rückabwicklung)")
+    t = hostplan.desired_time(profile, plan)
+    if t["servers"] or t["timezone"]:
+        db.create_job(host_id, "time_set", {k: v for k, v in t.items() if v}, created_by="bauplan")
+        n += 1
     from .drift import lines_of, parse_requirements
     pkgs = hostplan.desired_packages(profile, plan)
     if plan.get("method") == "proxmox" and profile:
@@ -519,12 +534,6 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
             db.create_job(host_id, "nic_apply", {"mac": nic.get("mac") or "", "interface": nic.get("interface") or "",
                                                  "network": hostplan.nic_network(plan, nic)}, created_by="bauplan")
             n += 1
-    t = hostplan.desired_time(profile, plan)
-    if t["servers"] or t["timezone"]:
-        db.create_job(host_id, "time_set", {k: v for k, v in t.items() if v}, created_by="bauplan")
-        n += 1
-    from .installers import family
-    fam = family(profile) if profile else ""
     users = [u["name"] for u in hostplan.desired_users(profile, plan)]
     if plan.get("managed", True):
         # Grundschutz: Cloud-Images bringen ein Standardkonto (ubuntu, debian …) mit „sudo ohne Passwort“ mit –
@@ -555,10 +564,6 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         n += 1
         db.plan_log(plan_id, "Firewall wird eingeschaltet – offen bleiben SSH" + (
             " und " + ", ".join(f"{p['port']}/{p['proto']}" for p in ports) if ports else " (sonst nichts)"))
-    if hostplan.needs_post_install_network(plan, fam):
-        db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(plan)}, created_by="bauplan")
-        n += 1
-        db.plan_log(plan_id, "Netzwerk wird per Agent auf den Bauplan umgestellt (mit Rückabwicklung)")
     if plan.get("managed", True):
         # neue Maschine gleich auf den aktuellen Stand: Paketquellen, Updates, Neustart (nur wenn nötig)
         security = ((profile or {}).get("install") or {}).get("updates") != "all"
@@ -1086,8 +1091,10 @@ def get_job(job_id: int, db: Database = Depends(get_db), user: dict = Depends(ap
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    from .jobhints import explain
     from .scheduling import annotate_jobs
     job = annotate_jobs(db, [job])[0]
+    job["hints"] = explain(job)            # warum nichts passiert ist / was helfen würde
     return job if user["role"] == "admin" else redact(job)
 
 
@@ -1301,6 +1308,10 @@ def put_profile(name: str, profile: dict[str, Any] = Body(...), db: Database = D
     except hostplan.PlanError as e:
         raise HTTPException(status_code=400, detail=str(e))
     profile["name"] = name
+    try:
+        hostplan.check_profile(db, profile)
+    except hostplan.PlanError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     db.save_profile(profile)
     db.audit(user["username"], "profile.save", f"{name} (API)")
     return {"ok": True}

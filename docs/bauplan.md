@@ -39,7 +39,26 @@ Passwörter werden sofort als SHA-512-crypt gespeichert, nie im Klartext. Beim B
 
 Der Agent meldet sich, der Server erkennt den Bauplan an der **MAC-Adresse** (sonst am Hostnamen) und verbindet ihn mit dem Host. Die einmaligen Jobs stehen danach unter *Jobs* des Hosts.
 
-Bei einer Neuinstallation wird **alles aus Bauplan und Profil** umgesetzt, was sich umsetzen lässt. Die einmaligen Jobs laufen in dieser Reihenfolge: Pakete installieren → **verbotene Pakete entfernen** → Benutzer (und SSH-Passwort-Freigaben) → **Pflichtbenutzer anlegen / verbotene Benutzer löschen** → root-Konto → Zusatzkarten → Zeit/NTP → **Grundschutz** → **Sprache/Tastatur** → **Dienste** → **Firewall** → Netzwerk → **Updates** → **Neustart**:
+### Profil und Bauplan: das Profil hat Vorrang
+
+Was das Profil festlegt, gilt – der Bauplan **ergänzt** nur:
+
+| Bereich | Profil | Bauplan |
+|---|---|---|
+| Benutzer | gesetzt (gesperrt angezeigt) | weitere Benutzer; ein Name aus dem Profil wird abgelehnt |
+| Pakete | gesetzt (gesperrt), verbotene nicht wählbar | weitere Pakete; ein im Profil verbotenes wird abgelehnt |
+| root | gilt immer | nur ohne Profil |
+| NTP-Server | zuerst | weitere dahinter; verwendet werden **ausschließlich** diese |
+| Zeitzone | gilt | – |
+| DNS-Server, Suchdomänen | zuerst | weitere dahinter |
+
+Widersprüche werden **beim Speichern abgelehnt** (Formular und API), nichts wird stillschweigend aufgelöst: im Profil ein Paket, das zugleich gewollt und verboten ist, ein Benutzer, der vorgesehen und verboten ist, ein Dienst, der Pflicht und verboten ist – und im Bauplan ein im Profil verbotenes Paket oder ein verbotener Benutzer. Ändert man ein Profil so, dass es einem noch nicht verbundenen Bauplan widerspricht, wird auch das abgelehnt (mit Name des Bauplans).
+
+### Reihenfolge nach der Registrierung
+
+Bei einer Neuinstallation wird **alles aus Bauplan und Profil** umgesetzt, was sich umsetzen lässt. Die einmaligen Jobs laufen in dieser Reihenfolge: **Netzwerk/DNS** → **Zeit/NTP** → Pakete installieren → **verbotene Pakete entfernen** → Benutzer (und SSH-Passwort-Freigaben) → **Pflichtbenutzer anlegen / verbotene Benutzer löschen** → root-Konto → Zusatzkarten → **Grundschutz** → **Sprache/Tastatur** → **Dienste** → **Firewall** → **Updates** → **Neustart**:
+
+- **Netzwerk und Zeit zuerst:** Paketquellen, TLS und Signaturen brauchen beides (eine falsche Uhr führt zu „Release file … is not valid yet“). Die Uhrzeit stellt schon das Installationsskript beim ersten Start um – noch bevor der Agent läuft. Die öffentlichen Standardserver der Distribution (`ntp.ubuntu.com`, Pools) werden dabei abgeschaltet, es gelten nur die Server aus Profil und Bauplan.
 
 - **Pakete:** Pflichtpakete, Zusatzpakete, Bauplan-Pakete und bei Proxmox-VMs die „VM-Pakete“ des Profils. Verbotene Pakete werden danach entfernt, sofern sie installiert sind. Steht ein Paket zugleich als gewollt und als verboten drin, gewinnt „gewollt“, mit Hinweis im Protokoll.
 - **Benutzer:** Hauptbenutzer und weitere Benutzer mit Zugangsdaten. „Pflichtbenutzer“ ohne eigene Zugangsdaten werden als **gesperrtes Konto** angelegt (z. B. Dienstkonto), gibt es sie schon, passiert nichts. „Verbotene Benutzer“ werden gelöscht, außer sie sind in Profil/Bauplan als Benutzer vorgesehen (dann Hinweis im Protokoll). Bekommt ein Benutzer Admin-Rechte, steht aber nicht unter „Erlaubte Admins“, steht ein Hinweis im Protokoll.

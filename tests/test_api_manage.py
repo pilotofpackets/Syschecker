@@ -84,6 +84,11 @@ def test_plans_api_and_redaction(app, api, client):
     r = api.post("/api/v1/plans", json={"hostname": "db01", "method": "iso", "profile": "debian-13",
                                         "network": {"ipv4": {"mode": "dhcp"}},
                                         "users": [{"name": "ops", "password": "Sehr-geheim-1", "sudo": True}]})
+    # „ops“ kommt schon aus dem Profil (Vorrang) – der Bauplan darf nur weitere Benutzer ergänzen
+    assert r.status_code == 400 and "kommt schon aus dem Profil" in r.text
+    r = api.post("/api/v1/plans", json={"hostname": "db01", "method": "iso", "profile": "debian-13",
+                                        "network": {"ipv4": {"mode": "dhcp"}},
+                                        "users": [{"name": "dba", "password": "Sehr-geheim-1", "sudo": True}]})
     assert r.status_code == 200, r.text
     pid = r.json()["plan_id"]
     assert r.json()["enroll_token"].startswith("pl_")

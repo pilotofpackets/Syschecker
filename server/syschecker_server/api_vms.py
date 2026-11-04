@@ -120,6 +120,9 @@ def order_vm(order: VmOrder, request: Request, user: str = Depends(api_role("ope
         from . import pkgcatalog
         pkgcatalog.check(db, order.packages or [], "Bestellung")
         plan = catalog.order_plan(tpl, order.model_dump())
+        conflicts = hostplan.plan_conflicts(db.get_profile(plan.get("profile") or ""), plan)
+        if conflicts:
+            raise hostplan.PlanError("; ".join(conflicts))
     except (hostplan.PlanError, ValueError) as e:
         raise HTTPException(status_code=422, detail=str(e))
     if not proxmox.configured(proxmox.load_config(db, tpl["cluster"])):

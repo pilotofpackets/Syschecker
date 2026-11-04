@@ -1,0 +1,130 @@
+"""Warum ein Update-Job nichts tut: Phasing/zurückgehaltene Updates erkennen und erklären, alte Kernel gezielt
+entfernen; Widersprüche zwischen Profil und Bauplan werden beim Speichern abgelehnt (Profil hat Vorrang)."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+import syschecker_agent as agent
+from conftest import enroll, make_report
+from syschecker_server import hostplan, jobhints
+
+APT_OUT = """Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following upgrades have been deferred due to phasing:
+  base-files motd-news-config vim vim-common vim-runtime vim-tiny xxd
+The following packages have been kept back:
+  linux-generic
+0 upgraded, 0 newly installed, 0 to remove and 8 not upgraded.
+"""
+
+
+def test_agent_parses_held_back_updates():
+    held = agent.parse_apt_held_back(APT_OUT)
+    assert held["vim"] == "phased" and held["xxd"] == "phased" and held["linux-generic"] == "kept_back"
+    assert "Reading" not in " ".join(held)
+
+
+def test_agent_never_removes_running_kernel(monkeypatch):
+    monkeypatch.setattr(agent.platform, "release", lambda: "7.0.0-42-generic")
+    assert agent.running_kernel_packages(["linux-image-7.0.0-42-generic", "linux-headers-7.0.0-38",
+                                          "linux-modules-7.0.0-42-generic", "vim"]) == \
+        ["linux-image-7.0.0-42-generic", "linux-modules-7.0.0-42-generic"]
+
+    class B:
+        name = "apt"
+    st, rc, out, _ = agent.execute_job({"type": "remove", "params": {"packages": ["linux-image-7.0.0-42-generic"]}}, B())
+    assert st == "failed" and "laufenden Kernels" in out
+
+
+def test_job_hints_explain_nothing_happened():
+    hints = jobhints.explain({"type": "upgrade", "status": "success", "output": APT_OUT})
+    text = " ".join(h["text"] for h in hints)
+    assert "nichts geändert" in text and "Phasing" in text and "vim" in text and "kept" not in text
+    assert {h["action"]["type"] for h in hints if h["action"]} == {"upgrade", "full_upgrade"}
+    assert next(h for h in hints if h["action"] and h["action"]["type"] == "upgrade")["action"]["params"] == \
+        {"include_phased": True}
+    auto = jobhints.explain({"type": "autoremove", "status": "success",
+                             "output": "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n"})
+    assert any("Vorgänger-Kernel" in h["text"] for h in auto)
+    assert jobhints.explain({"type": "reboot", "status": "success", "output": "x"}) == []
+    assert any("Uhrzeit" in h["text"] for h in jobhints.explain(
+        {"type": "update_cache", "status": "failed", "output": "Release file for x is not valid yet (invalid for another 2h)"}))
+
+
+def _host(app, client, name="lx01", updates=None, packages=None, kernel="7.0.0-42-generic"):
+    creds = enroll(client, name)
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report(name, kernel=kernel, updates=updates, packages=packages)
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    return creds["host_id"]
+
+
+def test_held_back_updates_shown_with_button(app, client, web):
+    hid = _host(app, client, updates=[
+        {"name": "vim", "current_version": "2:9.1-4.9", "new_version": "2:9.1-4.10", "arch": "amd64",
+         "source": "resolute-updates", "security": False, "held_back": "phased"},
+        {"name": "linux-generic", "current_version": "7.0.0.38.38", "new_version": "7.0.0.42.42", "arch": "amd64",
+         "source": "resolute-updates", "security": False, "held_back": "kept_back"}])
+    page = web.get(f"/hosts/{hid}?tab=updates").text
+    assert "hält Ubuntu noch zurück" in page and 'name="include_phased" value="1"' in page
+    assert ">gestaffelt<" in page and ">zurückgehalten<" in page and 'value="full_upgrade"' in page
+    r = web.post(f"/hosts/{hid}/jobs", data={"type": "upgrade", "include_phased": "1", "back": "updates"},
+                 follow_redirects=False)
+    assert r.status_code in (302, 303)
+    job = app.state.db.list_jobs(hid, 5)[0]
+    assert job["type"] == "upgrade" and job["params"] == {"include_phased": True}
+
+
+def test_job_page_explains(app, client, web):
+    db = app.state.db
+    hid = _host(app, client, name="lx02")
+    jid = db.create_job(hid, "upgrade", {})
+    db.execute("UPDATE jobs SET status = 'success', output = ? WHERE id = ?", (APT_OUT, jid))
+    page = web.get(f"/jobs/{jid}").text
+    assert "Was ist passiert?" in page and "Zurückgehaltene trotzdem installieren" in page
+
+
+def test_old_kernel_cleanup_removes_exact_packages(app, client):
+    from syschecker_server import fixes, vulns
+    db = app.state.db
+    pkgs = [{"name": n, "version": "7.0.0-38.38", "arch": "amd64"} for n in
+            ("linux-headers-7.0.0-38", "linux-modules-7.0.0-38-generic", "linux-image-7.0.0-38-generic")] + \
+        [{"name": n, "version": "7.0.0-42.42", "arch": "amd64"} for n in
+         ("linux-image-7.0.0-42-generic", "linux-modules-7.0.0-42-generic")]
+    hid = _host(app, client, name="lx03", packages=pkgs, updates=[])
+    host = db.get_host(hid)
+    groups = [{"id": "USN-1", "packages": [{"name": "linux-headers-7.0.0-38", "fixed": "7.0.0-42.42", "fix": "cleanup"}]}]
+    got = vulns.cleanup_packages(db, host, groups)
+    assert got == ["linux-headers-7.0.0-38", "linux-image-7.0.0-38-generic", "linux-modules-7.0.0-38-generic"]
+    with pytest.raises(ValueError):
+        fixes.build(db, host, "kernel_cleanup")        # keine Lücken-Treffer gespeichert -> nichts zu tun
+
+
+def test_conflicts_rejected_on_save(app, web):
+    db = app.state.db
+    prof = {"name": "p1", "forbidden_packages": "telnetd", "required_packages": "telnetd", "forbidden_users": "ops",
+            "install": {"username": "ops", "ssh_keys": ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0 a@b"]},
+            "required_services": "ssh", "forbidden_services": "ssh"}
+    msgs = hostplan.profile_conflicts(prof)
+    assert len(msgs) == 3 and "telnetd" in msgs[0] and "ops" in msgs[1] and "ssh" in msgs[2]
+    ok = {"name": "p2", "forbidden_packages": "telnetd", "forbidden_users": "guest",
+          "install": {"username": "ops", "ssh_keys": ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0 a@b"]}}
+    assert hostplan.profile_conflicts(ok) == []
+    plan = {"packages": ["telnetd", "htop"], "users": [{"name": "guest"}, {"name": "ops"}, {"name": "anna"}]}
+    out = " | ".join(hostplan.plan_conflicts(ok, plan))
+    assert "telnetd ist im Profil" in out and "guest ist im Profil" in out and "ops kommt schon aus dem Profil" in out
+    assert "anna" not in out and "htop" not in out
+    # Profil, das einem wartenden Bauplan widerspricht, lässt sich nicht speichern
+    db.save_profile(ok)
+    db.save_plan({"hostname": "x1", "profile": "p2", "method": "proxmox", "packages": ["htop"], "users": []}, "admin")
+    with pytest.raises(hostplan.PlanError, match="Bauplan x1"):
+        hostplan.check_profile(db, dict(ok, forbidden_packages="telnetd\nhtop"))
+
+
+def test_plan_form_shows_profile_values_locked(web):
+    page = web.get("/plans/new").text
+    assert 'class="from-profile" data-kind="users"' in page and "PROFILES[" in page and 'class="plan-root"' in page
+    assert "Weitere NTP-Server" in page and "ausschließlich" in page

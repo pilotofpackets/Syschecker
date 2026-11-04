@@ -476,3 +476,16 @@ def actionable_count(db: Database, host: dict) -> int:
         return 0
     rows = db.query("SELECT v.* FROM vuln_hits v WHERE v.host_id = ?", (host["id"],))
     return sum(1 for g in fix_states(db, host, group_hits(rows)) if g["fix"] != "none")
+
+
+def cleanup_packages(db: Database, host: dict, groups: list[dict]) -> list[str]:
+    """Pakete alter Kernel, die gemeldete Lücken haben und gefahrlos weg können: alle installierten Pakete mit
+    derselben Kernel-ABI (linux-image-…, -modules-, -headers-, -tools- …), nie die des laufenden Kernels.
+    „apt autoremove“ reicht dafür nicht – apt behält den Vorgänger-Kernel absichtlich als Rückfallebene."""
+    running = _abi_of(host.get("kernel") or "")
+    abis = {_abi_of(p["name"]) for g in groups for p in g["packages"] if p.get("fix") == "cleanup"} - {"", running}
+    if not abis or not running:
+        return []
+    names = [r["name"] for r in db.query("SELECT DISTINCT name FROM packages WHERE host_id = ? AND name LIKE 'linux-%'",
+                                         (host["id"],))]
+    return sorted(n for n in names if _abi_of(n) in abis and running not in n)

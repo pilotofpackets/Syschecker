@@ -61,7 +61,7 @@ def test_profile_root_and_main_user_ssh_password(app, client, web):
     assert inst["ssh_password"] and inst["root"] == {"ssh": "no", "password_hash": "", "ssh_keys": []}
     prof = db.get_profile("ubuntu-24.04")
     assert hostplan.ssh_password_users(prof, {}) == ["administrator"]       # Hauptbenutzer mit SSH-Passwort
-    # Bauplan überschreibt root, nach der Registrierung: root_set + ssh_password
+    # root kommt aus dem Profil (Vorrang) – eine Angabe im Bauplan ändert daran nichts; danach root_set + ssh_password
     r = web.post("/plans", data={"hostname": "app05", "profile": "ubuntu-24.04", "method": "iso",
                                  "net_mode": "direct", "ipv4_mode": "dhcp", "ipv6_mode": "auto",
                                  "root_ssh": "keys", "root_keys": KEY}, follow_redirects=False)
@@ -71,7 +71,8 @@ def test_profile_root_and_main_user_ssh_password(app, client, web):
     hid = enroll(client, "app05")["host_id"]
     queue_initial_plan_jobs(db, pid, hid)
     jobs = {j["type"]: json.loads(j["params_json"]) for j in db.query("SELECT * FROM jobs WHERE host_id = ?", (hid,))}
-    assert jobs["root_set"] == {"password_mode": "lock", "password_hash": "", "ssh": "keys", "ssh_keys": [KEY]}
+    assert jobs["root_set"] == {"password_mode": "lock", "password_hash": "", "ssh": "no", "ssh_keys": []}
+    assert hostplan.desired_root(None, {"root": {"ssh": "keys", "ssh_keys": [KEY]}})["ssh"] == "keys"   # ohne Profil
     assert jobs["ssh_password"] == {"mode": "users", "users": ["administrator"]}
 
 

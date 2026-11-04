@@ -741,3 +741,15 @@ body.is-loading::before { content: ""; position: fixed; top: 0; left: 0; height:
 /* Lücken ohne verfügbares Update: sichtbar, aber zurückgenommen */
 .vuln-item.waiting { opacity: .72; }
 .vuln-item.waiting:hover { opacity: 1; }
+
+/* Bauplan: Werte aus dem Profil (gesperrt, nur im Profil änderbar) */
+.from-profile { border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; margin: 0 0 12px;
+  background: color-mix(in srgb, var(--panel, transparent) 92%, var(--text, #000) 4%); }
+.from-profile .lbl-sm { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.from-profile a.muted { font-size: 12px; margin-left: 6px; }
+.lchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 12.5px; font-family: var(--mono, monospace); white-space: nowrap; }
+.lchip.bad { border-color: color-mix(in srgb, var(--crit, #c33) 50%, transparent); color: var(--crit, #c33); }
+.pkgpicker label.locked { opacity: .7; }
+.pkgpicker label.locked .mono::after { content: " · aus Profil"; font-family: inherit; color: var(--muted); font-size: 11px; }
+.pkgpicker label.banned { opacity: .45; text-decoration: line-through; }

@@ -28,6 +28,14 @@
   <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin-top:12px"><button class="danger small" type="submit">Abbrechen</button></form>
   {% endif %}
 </div>
+{% if hints %}<div class="panel">
+  <h2 style="margin-top:0">Was ist passiert?</h2>
+  {% for h in hints %}<div class="flash{{ ' error' if h.level == 'crit' else '' }}" style="margin:0 0 8px">{{ h.text }}
+    {% if h.action and can('operator') %}<form class="inline" method="post" action="/hosts/{{ job.host_id }}/jobs" style="margin-left:6px">
+      <input type="hidden" name="type" value="{{ h.action.type }}"><input type="hidden" name="back" value="updates">
+      {% if h.action.params.include_phased %}<input type="hidden" name="include_phased" value="1">{% endif %}
+      <button class="small" type="submit">{{ h.action.label }}</button></form>{% endif %}</div>{% endfor %}
+</div>{% endif %}
 <div class="panel" id="jobout" style="{{ '' if job.output or job.status in ('pending', 'running') else 'display:none' }}">
   <div class="toolbar" style="margin:0"><h2 style="margin:0">Ausgabe</h2><button type="button" class="small secondary" data-copy-from="joboutput">kopieren</button></div>
   <pre id="joboutput" data-live style="max-height:70vh;overflow:auto">{{ job.output or 'noch keine Ausgabe' }}</pre>
@@ -50,6 +58,7 @@
         clearInterval(t);
         var c = document.querySelector('form[action="/jobs/{{ job.id }}/cancel"]'); if (c) c.remove();
         if (!d.output) document.getElementById("joboutput").textContent = "(keine Ausgabe)";
+        if (window.SC && SC.refresh) SC.refresh();          // Auswertung („Was ist passiert?“) nachladen
       }
     }).catch(function () {});
   }, 2000);

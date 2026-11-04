@@ -199,6 +199,13 @@ def prepare_plan(db: Database, raw: dict) -> dict:
     if plan["profile"] and not db.get_profile(plan["profile"]):
         raise hostplan.PlanError("Profil existiert nicht")
     prof = db.get_profile(plan["profile"]) if plan["profile"] else None
+    conflicts = hostplan.plan_conflicts(prof, plan)
+    if conflicts:
+        raise hostplan.PlanError("; ".join(conflicts))
+    # Pakete, die schon aus dem Profil kommen, nicht doppelt im Bauplan führen
+    if prof:
+        have = set(hostplan.desired_packages(prof, None))
+        plan["packages"] = [p for p in plan.get("packages") or [] if p not in have]
     if prof and plan["method"] in ("pxe", "iso") and installers.installer(prof) == "cloud-init":
         raise hostplan.PlanError(f"{prof.get('os_id')}: Installation per PXE/USB wird nicht unterstützt – "
                                  "Proxmox-VM (Cloud-Image) oder bestehende Maschine wählen")

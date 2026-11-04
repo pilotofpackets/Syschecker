@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.11"
+AGENT_VERSION = "0.11.12"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -234,6 +234,24 @@ def parse_apt_upgradable(text: str) -> list:
     return updates
 
 
+def parse_apt_held_back(text: str) -> dict:
+    """`apt-get -s upgrade`: zurückgehaltene Updates -> {Paket: Grund}. phased = Ubuntu verteilt das Update gestaffelt
+    (kommt automatisch in den nächsten Tagen), kept_back = braucht neue/entfernte Abhängigkeiten (dist-upgrade)."""
+    out, reason = {}, None
+    for line in text.splitlines():
+        low = line.lower()
+        if "deferred due to phasing" in low:
+            reason = "phased"
+        elif "have been kept back" in low:
+            reason = "kept_back"
+        elif line.startswith("  ") and reason:
+            for name in line.split():
+                out.setdefault(name.split(":", 1)[0], reason)
+        else:
+            reason = None
+    return out
+
+
 BASE_PRIORITIES = ("required", "important", "standard")
 
 
@@ -322,11 +340,21 @@ class AptBackend(PackageBackend):
             p["added"] = is_added_deb(p, manual, initial, history)
         return pkgs
 
+    PHASED = ["-o", "APT::Get::Always-Include-Phased-Updates=true"]
+
     def upgradable(self):
         rc, out, _ = run(["apt", "list", "--upgradable"], timeout=300)
         if rc != 0:
             return []
-        return parse_apt_upgradable(out)
+        updates = parse_apt_upgradable(out)
+        if updates:
+            # Warum bleibt ein Update liegen? Simulation ohne Sperre, nur lesend
+            rc, sim, _ = run(["apt-get", "-s", "-q", "-o", "Debug::NoLocking=1", "upgrade"], timeout=300, env=self.ENV)
+            held = parse_apt_held_back(sim) if rc == 0 else {}
+            for u in updates:
+                if u["name"] in held:
+                    u["held_back"] = held[u["name"]]
+        return updates
 
     def held(self):
         rc, out, _ = run(["apt-mark", "showhold"])
@@ -335,9 +363,10 @@ class AptBackend(PackageBackend):
     def refresh(self):
         return run(["apt-get", "-q"] + self.LOCK_WAIT + ["update"], timeout=1500, env=self.ENV)
 
-    def upgrade(self, security_only=False, packages=None):
+    def upgrade(self, security_only=False, packages=None, include_phased=False):
+        opts = self.APT_OPTS + (self.PHASED if include_phased else [])
         if packages:
-            return run(["apt-get"] + self.APT_OPTS + ["install", "--only-upgrade"] + packages,
+            return run(["apt-get"] + opts + ["install", "--only-upgrade"] + packages,
                        timeout=3600, env=self.ENV)
         if security_only:
             if shutil.which("unattended-upgrade"):
@@ -347,10 +376,11 @@ class AptBackend(PackageBackend):
                 return 0, "Keine Sicherheitsupdates verfügbar.\n", ""
             return run(["apt-get"] + self.APT_OPTS + ["install", "--only-upgrade"] + sec,
                        timeout=3600, env=self.ENV)
-        return run(["apt-get"] + self.APT_OPTS + ["upgrade"], timeout=3600, env=self.ENV)
+        return run(["apt-get"] + opts + ["upgrade"], timeout=3600, env=self.ENV)
 
-    def full_upgrade(self):
-        return run(["apt-get"] + self.APT_OPTS + ["dist-upgrade"], timeout=3600, env=self.ENV)
+    def full_upgrade(self, include_phased=False):
+        return run(["apt-get"] + self.APT_OPTS + (self.PHASED if include_phased else []) + ["dist-upgrade"],
+                   timeout=3600, env=self.ENV)
 
     def install(self, packages):
         return run(["apt-get"] + self.APT_OPTS + ["install"] + packages, timeout=3600, env=self.ENV)
@@ -5339,6 +5369,16 @@ def get_git_repos(config: dict, limit: int = 60) -> dict:
     return {"roots": roots, "repos": found}
 
 
+def running_kernel_packages(packages: list) -> list:
+    """Pakete, die zum gerade laufenden Kernel gehören (linux-image-6.8.0-45-generic, linux-modules-6.8.0-45 …)."""
+    m = re.match(r"^(\d+\.\d+\.\d+-\d+)", platform.release())
+    if not m:
+        return []
+    abi = m.group(1)
+    return [p for p in packages or [] if isinstance(p, str) and p.startswith("linux-")
+            and re.search(r"(^|-)%s($|-)" % re.escape(abi), p)]
+
+
 RUNNING_AS_DAEMON = False
 
 DOCKER_JOBS = ("container_start", "container_stop", "container_restart", "compose_update", "image_prune")
@@ -5362,13 +5402,18 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
         elif jtype == "upgrade":
             backend.refresh()
             pkgs = validate_packages(params["packages"]) if params.get("packages") else None
-            rc, out, err = backend.upgrade(security_only=bool(params.get("security_only")), packages=pkgs)
+            kw = {"include_phased": True} if params.get("include_phased") and backend.name == "apt" else {}
+            rc, out, err = backend.upgrade(security_only=bool(params.get("security_only")), packages=pkgs, **kw)
         elif jtype == "full_upgrade":
             backend.refresh()
-            rc, out, err = backend.full_upgrade()
+            rc, out, err = backend.full_upgrade(**({"include_phased": True} if params.get("include_phased")
+                                                    and backend.name == "apt" else {}))
         elif jtype == "install":
             backend.refresh()
             rc, out, err = backend.install(validate_packages(params.get("packages")))
+        elif jtype == "remove" and running_kernel_packages(validate_packages(params.get("packages"))):
+            return "failed", 2, ("Pakete des laufenden Kernels (%s) werden nie entfernt: %s" % (
+                platform.release(), ", ".join(running_kernel_packages(params.get("packages"))))), None
         elif jtype == "remove" and params.get("only_installed"):
             # verbotene Pakete laut Profil: nur entfernen, was wirklich installiert ist
             have = {p.get("name") for p in backend.installed()}

@@ -540,7 +540,10 @@ def install_sh(request: Request, token: str, profile: str = "", mac: str = "", d
         # fremde Maschine: Grundinstallation ohne Agent
         from . import baseinstall
         prof = db.get_profile(tplan["plan"].get("profile") or "")
-        return PlainTextResponse(i18n.script(baseinstall.render(base_url(request), token, tplan["plan"], prof)),
+        script = baseinstall.render(base_url(request), token, tplan["plan"], prof)
+        t = hostplan.desired_time(prof, tplan["plan"])
+        head, _, rest = script.partition("\n")
+        return PlainTextResponse(i18n.script(head + "\n" + time_prelude(t["servers"], t["timezone"]) + rest),
                                  media_type=TEXT)
     if tplan:
         profile = tplan["plan"].get("profile") or ""
@@ -550,8 +553,49 @@ def install_sh(request: Request, token: str, profile: str = "", mac: str = "", d
     if profile:
         get_profile_or_404(db, profile)
     pubkey = signing.agent_release(request.app.state.settings)["pubkey"]
-    return PlainTextResponse(i18n.script(render_install_sh(base_url(request), token, profile, ca_pem(request),
-                                                           pubkey)), media_type=TEXT)
+    script = render_install_sh(base_url(request), token, profile, ca_pem(request), pubkey)
+    if tplan:
+        # neue Maschine aus einem Bauplan: Uhrzeit vor allem anderen auf die eigenen NTP-Server stellen
+        t = hostplan.desired_time(db.get_profile(profile) if profile else None, tplan["plan"])
+        prelude = time_prelude(t["servers"], t["timezone"])
+        if prelude:
+            head, _, rest = script.partition("\n")
+            script = head + "\n" + prelude + rest
+    return PlainTextResponse(i18n.script(script), media_type=TEXT)
+
+
+def time_prelude(servers: list[str], timezone: str = "") -> str:
+    """Zeit als Allererstes (vor Agent und Paketquellen): ausschließlich die NTP-Server aus Profil/Bauplan –
+    die öffentlichen Standardserver der Distribution (ntp.ubuntu.com, Pools) werden abgeschaltet. Der Job
+    time_set des Agents setzt dasselbe danach noch einmal (gleiche Datei bzw. gleicher Block)."""
+    q = shlex.quote
+    servers = [s for s in servers if hostplan.NTP_RE.match(s)][:8]
+    if not servers and not timezone:
+        return ""
+    lines = ["# --- syschecker: Zeit zuerst (nur die NTP-Server aus Profil/Bauplan) ---"]
+    if timezone and hostplan.TZ_RE.match(timezone):
+        lines.append(f"timedatectl set-timezone {q(timezone)} 2>/dev/null || true")
+    if servers:
+        chrony_lines = " ".join(q(f"server {s} iburst") for s in servers)
+        lines += [
+            "SC_CHRONY=''",
+            "for f in /etc/chrony/chrony.conf /etc/chrony.conf; do",
+            "  if [ -f \"$f\" ] && { systemctl is-active -q chrony 2>/dev/null || systemctl is-active -q chronyd 2>/dev/null; }; then",
+            "    sed -i -E '/^# BEGIN syschecker: NTP/,/^# END syschecker: NTP/d; "
+            "s/^[[:space:]]*(pool|server|peer|sourcedir)[[:space:]]/#syschecker-off# &/' \"$f\"",
+            f"    {{ echo; printf '%s\\n' '# BEGIN syschecker: NTP' {chrony_lines} '# END syschecker: NTP'; }} >> \"$f\"",
+            "    systemctl restart chrony 2>/dev/null || systemctl restart chronyd 2>/dev/null || true",
+            "    SC_CHRONY=1; break",
+            "  fi",
+            "done",
+            "if [ -z \"$SC_CHRONY\" ] && [ -d /etc/systemd ]; then",
+            "  mkdir -p /etc/systemd/timesyncd.conf.d",
+            f"  printf '%s\\n' '# von syschecker gesetzt' '[Time]' {q('NTP=' + ' '.join(servers))} 'FallbackNTP=' "
+            "> /etc/systemd/timesyncd.conf.d/50-syschecker.conf",
+            "  systemctl restart systemd-timesyncd 2>/dev/null || true",
+            "fi",
+        ]
+    return "\n".join(lines) + "\n"
 
 
 FIRSTBOOT_MARK = "Firstboot:"   # Kennung im Bauplan-Protokoll (deutsch gespeichert, Abgleich in web_plans)

@@ -420,10 +420,10 @@ def profile_users(profile: dict | None) -> list[dict]:
 
 
 def desired_users(profile: dict | None, plan: dict | None) -> list[dict]:
-    """Profil-Benutzer, überschrieben/ergänzt durch Bauplan-Benutzer (gleicher Name = Bauplan gewinnt)."""
+    """Profil-Benutzer, ergänzt um die Bauplan-Benutzer. Das Profil hat Vorrang: gleicher Name = Profil gilt."""
     merged = {u["name"]: u for u in profile_users(profile)}
     for u in (plan or {}).get("users") or []:
-        merged[u["name"]] = u
+        merged.setdefault(u["name"], u)
     return list(merged.values())
 
 
@@ -505,10 +505,11 @@ def normalize_root(r: dict | None) -> dict:
 
 
 def desired_root(profile: dict | None, plan: dict | None) -> dict:
-    """Profil-Vorgabe für root, im Bauplan überschreibbar. Ohne Angaben: gesperrt, keine SSH-Anmeldung."""
+    """root kommt aus dem Profil (Vorrang); nur ohne Profil zählt die Angabe im Bauplan. Ohne Angaben: gesperrt,
+    keine SSH-Anmeldung."""
     base = dict((profile or {}).get("install", {}).get("root") or {})
     over = (plan or {}).get("root") or {}
-    if over.get("ssh"):
+    if not profile and over.get("ssh"):
         base.update(over)
     try:
         return normalize_root(base)
@@ -522,9 +523,9 @@ def root_job(r: dict) -> dict:
 
 
 def desired_time(profile: dict | None, plan: dict | None) -> dict:
-    """NTP-Server (Bauplan vor Profil) und Zeitzone (Profil) – leer = Standard der Distribution."""
+    """NTP-Server (Profil zuerst, Bauplan ergänzt) und Zeitzone (Profil) – leer = Standard der Distribution."""
     inst = (profile or {}).get("install") or {}
-    servers = list((plan or {}).get("ntp_servers") or []) or list(inst.get("ntp_servers") or [])
+    servers = list(dict.fromkeys(list(inst.get("ntp_servers") or []) + list((plan or {}).get("ntp_servers") or [])))
     servers = [s for s in servers if isinstance(s, str) and NTP_RE.match(s)][:8]
     tz = inst.get("timezone") or ""
     return {"servers": servers, "timezone": tz if TZ_RE.match(tz) else ""}
@@ -540,16 +541,70 @@ def with_profile_defaults(plan: dict, profile: dict | None) -> dict:
         return plan
     if plan.get("method") == "agent" and ((net.get("ipv4") or {}).get("mode") or "dhcp") != "static":
         return plan
-    if not _lines(net.get("dns")):
-        if inst.get("dns"):
-            net["dns"] = list(inst["dns"])
-        elif (profile or {}).get("expected_dns"):
-            # sonst die „erwarteten DNS-Server“ des Profils (dieselben Server, nur für die Abweichungsprüfung gedacht)
-            net["dns"] = [x for line in str(profile["expected_dns"]).splitlines()
-                          for x in re.split(r"[\s,;]+", line.split("#", 1)[0]) if x]
-    if not _lines(net.get("search")) and inst.get("search"):
-        net["search"] = list(inst["search"])
+    # Profil zuerst (Vorrang), eigene Einträge des Bauplans kommen dahinter dazu
+    prof_dns = profile_dns(profile)
+    if prof_dns:
+        net["dns"] = list(dict.fromkeys(prof_dns + _lines(net.get("dns"))))[:3]
+    if inst.get("search"):
+        net["search"] = list(dict.fromkeys(list(inst["search"]) + _lines(net.get("search"))))[:6]
     return plan
+
+
+def profile_dns(profile: dict | None) -> list[str]:
+    """DNS-Server des Profils: „DNS-Server für neue Maschinen“, sonst die „Erwarteten DNS-Server“."""
+    inst = (profile or {}).get("install") or {}
+    if inst.get("dns"):
+        return list(inst["dns"])
+    return [x for line in str((profile or {}).get("expected_dns") or "").splitlines()
+            for x in re.split(r"[\s,;]+", line.split("#", 1)[0]) if x]
+
+
+def plan_conflicts(profile: dict | None, plan: dict) -> list[str]:
+    """Widersprüche zwischen Bauplan und Profil – werden beim Speichern abgelehnt."""
+    from .drift import lines_of, parse_requirements
+    if not profile:
+        return []
+    out = []
+    banned = {n for n, _, _ in parse_requirements(profile.get("forbidden_packages", ""))}
+    bad = [p for p in plan.get("packages") or [] if p.split("=", 1)[0] in banned]
+    if bad:
+        out.append(f"Paket {', '.join(bad)} ist im Profil „{profile['name']}“ verboten")
+    banned_users = set(lines_of(profile.get("forbidden_users")))
+    bad = [u["name"] for u in plan.get("users") or [] if u["name"] in banned_users]
+    if bad:
+        out.append(f"Benutzer {', '.join(bad)} ist im Profil „{profile['name']}“ verboten")
+    own = {u["name"] for u in profile_users(profile)}
+    dup = [u["name"] for u in plan.get("users") or [] if u["name"] in own]
+    if dup:
+        out.append(f"Benutzer {', '.join(dup)} kommt schon aus dem Profil „{profile['name']}“ – dort ändern, "
+                   "der Bauplan kann nur weitere Benutzer ergänzen")
+    return out
+
+
+def profile_conflicts(profile: dict) -> list[str]:
+    """Widersprüche innerhalb eines Profils (gewollt und zugleich verboten)."""
+    from .drift import lines_of, parse_requirements
+    inst = profile.get("install") or {}
+    out = []
+    banned = {n for n, _, _ in parse_requirements(profile.get("forbidden_packages", ""))}
+    wanted = [n for n, _, _ in parse_requirements(profile.get("required_packages", ""))] + \
+        list(inst.get("extra_packages") or []) + list(inst.get("vm_packages") or [])
+    bad = sorted({p for p in wanted if p in banned})
+    if bad:
+        out.append(f"Paket {', '.join(bad)} ist zugleich gewollt und verboten")
+    banned_users = set(lines_of(profile.get("forbidden_users")))
+    users = {u["name"] for u in profile_users(profile)} | {u.get("name") for u in inst.get("users") or []} | \
+        set(lines_of(profile.get("required_users"))) | set(lines_of(profile.get("allowed_admins")))
+    if inst.get("username"):
+        users.add(inst["username"])
+    bad = sorted(u for u in users if u in banned_users)
+    if bad:
+        out.append(f"Benutzer {', '.join(bad)} ist zugleich vorgesehen und verboten")
+    on = set(lines_of(profile.get("required_services")))
+    bad = sorted(s for s in lines_of(profile.get("forbidden_services")) if s in on)
+    if bad:
+        out.append(f"Dienst {', '.join(bad)} ist zugleich Pflicht und verboten")
+    return out
 
 
 # ab dieser Version bindet der Agent die Karte per MAC (übersteht die Umbenennung durch cloud-init beim Neustart)
@@ -839,3 +894,37 @@ def compare(db, host: dict, profile: dict | None, plan: dict | None) -> dict:
     result["ok"] = all(p["ok"] for p in result["packages"]) and all(u["ok"] for u in users) and \
         all(c["ok"] for c in net_checks)
     return result
+
+
+def check_profile(db, profile: dict) -> None:
+    """Profil vor dem Speichern prüfen: keine Widersprüche in sich und keine mit noch nicht verbundenen
+    Bauplänen, die es benutzen. Wirft PlanError mit allen Funden."""
+    problems = profile_conflicts(profile)
+    for row in db.list_plans():
+        plan = row.get("plan") or {}
+        if plan.get("profile") == profile.get("name") and not row.get("host_id"):
+            problems += [f"Bauplan {plan.get('hostname')}: {p}" for p in plan_conflicts(profile, plan)
+                         if "kommt schon aus dem Profil" not in p]
+    if problems:
+        raise PlanError("Widerspruch: " + "; ".join(problems))
+
+
+def profile_summary(profile: dict | None) -> dict:
+    """Was ein Profil für neue Maschinen festlegt – für die gesperrte Anzeige „aus Profil“ im Bauplan."""
+    from .drift import lines_of, parse_requirements
+    if not profile:
+        return {}
+    inst = profile.get("install") or {}
+    root = inst.get("root") or {}
+    return {
+        "users": [{"name": u["name"], "sudo": bool(u.get("sudo")), "password": bool(u.get("password_hash")),
+                   "keys": len(u.get("ssh_keys") or [])} for u in profile_users(profile)],
+        "packages": desired_packages(profile, None),
+        "vm_packages": [p for p in inst.get("vm_packages") or [] if p],
+        "forbidden_packages": [n for n, _, _ in parse_requirements(profile.get("forbidden_packages", ""))],
+        "forbidden_users": lines_of(profile.get("forbidden_users")),
+        "ntp": list(inst.get("ntp_servers") or []), "timezone": inst.get("timezone") or "",
+        "dns": profile_dns(profile), "search": list(inst.get("search") or []),
+        "root": {"ssh": ROOT_SSH.get(root.get("ssh") or "no", root.get("ssh") or "no"),
+                 "password": bool(root.get("password_hash")), "keys": len(root.get("ssh_keys") or [])},
+    }

@@ -86,7 +86,8 @@ def test_hostplan_helpers():
         hostplan.normalize_dns("kein-dns")
     profile = {"install": {"ntp_servers": ["p.ntp"], "timezone": "Europe/Berlin", "dns": ["10.0.0.53"],
                            "search": ["intern"]}}
-    assert hostplan.desired_time(profile, {"ntp_servers": ["b.ntp"]}) == {"servers": ["b.ntp"],
+    # Profil hat Vorrang, der Bauplan ergänzt; nur diese Server (keine Standardserver der Distribution)
+    assert hostplan.desired_time(profile, {"ntp_servers": ["b.ntp"]}) == {"servers": ["p.ntp", "b.ntp"],
                                                                          "timezone": "Europe/Berlin"}
     assert hostplan.desired_time(profile, {})["servers"] == ["p.ntp"]
     plan = {"method": "proxmox", "network": {"dns": "", "search": ""}}
@@ -97,7 +98,7 @@ def test_hostplan_helpers():
     agent_static = {"method": "agent", "network": {"dns": "", "ipv4": static}}
     assert hostplan.with_profile_defaults(agent_static, profile)["network"]["dns"] == ["10.0.0.53"]
     own = {"method": "agent", "network": {"dns": "10.0.0.1", "ipv4": static}}
-    assert hostplan.with_profile_defaults(own, profile)["network"]["dns"] == "10.0.0.1"   # eigener DNS bleibt
+    assert hostplan.with_profile_defaults(own, profile)["network"]["dns"] == ["10.0.0.53", "10.0.0.1"]  # Profil zuerst
     listed = {"name": "p", "install": {}, "expected_dns": "10.0.0.53, 10.0.0.54  # intern"}
     assert hostplan.with_profile_defaults({"method": "proxmox", "network": {"dns": ""}}, listed)["network"]["dns"] \
         == ["10.0.0.53", "10.0.0.54"]
@@ -127,7 +128,7 @@ def test_profile_and_plan_ntp_dns(app, client, web):
     ai = yaml.safe_load(client.get("/provision/enroll-123/nocloud/ubuntu-24.04/usb/user-data").text)
     assert ai["autoinstall"]["user-data"]["ntp"]["servers"] == ["ntp.intern", "10.0.0.1"]
 
-    # Bauplan ohne eigenes DNS (statische IP) übernimmt das Profil; NTP aus dem Bauplan gewinnt
+    # Bauplan ohne eigenes DNS (statische IP) übernimmt das Profil; NTP aus dem Bauplan kommt dazu
     form = {"hostname": "app02", "profile": "ubuntu-24.04", "method": "iso", "net_mode": "direct",
             "ipv4_mode": "static", "ipv4_address": "10.0.10.26", "ipv4_netmask": "24", "ipv4_gateway": "10.0.10.1",
             "ipv6_mode": "off", "dns": "", "search": "", "ntp_servers": "10.9.9.9"}
@@ -141,7 +142,12 @@ def test_profile_and_plan_ntp_dns(app, client, web):
     hid = enroll(client, "app02")["host_id"]
     queue_initial_plan_jobs(db, pid, hid)
     job = db.query("SELECT * FROM jobs WHERE host_id = ? AND type = 'time_set'", (hid,))[0]
-    assert '"servers": ["10.9.9.9"]' in job["params_json"] and '"timezone": "Europe/Berlin"' in job["params_json"]
+    assert '"servers": ["ntp.intern", "10.0.0.1", "10.9.9.9"]' in job["params_json"]
+    assert '"timezone": "Europe/Berlin"' in job["params_json"]
+    # install.sh stellt die Uhr als Allererstes auf genau diese Server (ohne Standardserver der Distribution)
+    sh = client.get(f"/install.sh?token={db.get_plan(pid)['enroll_token'] or 'x'}")
+    if sh.status_code == 200:
+        assert "NTP=ntp.intern 10.0.0.1 10.9.9.9" in sh.text and "FallbackNTP=" in sh.text
 
 
 def test_host_buttons_and_routes(app, client, web):

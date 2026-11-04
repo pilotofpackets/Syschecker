@@ -799,7 +799,7 @@ def vm_config_params(plan: dict, cfg: dict, mac: str, profile: dict | None = Non
         params[f"ipconfig{i}"] = hostplan.proxmox_ipconfig(nic["net"])
     # Erster Benutzer aus Bauplan oder Profil: Cloud-Init legt ihn statt des Standardkontos des Images an (ohne
     # ciuser entstünde „ubuntu“/„debian“ … mit sudo ohne Passwort). Windows: Konten über das sysprep-Template.
-    first = ((plan.get("users") or []) + hostplan.desired_users(profile, plan) + [None])[0]
+    first = (hostplan.desired_users(profile, plan) + [None])[0]        # Profil zuerst (Vorrang)
     if first and plan.get("os") != "windows":
         params["ciuser"] = first["name"]
         if first.get("ssh_keys"):

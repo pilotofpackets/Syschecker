@@ -97,7 +97,8 @@ def _dt_en(ts: int | None) -> str:
 webi18n.EN_FILTERS.update(ago=_ago_en, dt=_dt_en)
 # Englische Seiten: zweite Umgebung (Vorlagen beim Kompilieren übersetzt, eigener Cache), gleiche Globals
 templates_en = Jinja2Templates(env=webi18n.english_environment(templates.env))
-templates.env.globals["t"] = i18n.t           # Daten mit festen Texten (z. B. Kommentar einer Standardliste)
+templates.env.globals["t"] = i18n.t
+templates.env.globals["profile_summary"] = hostplan.profile_summary   # Bauplan: gesperrte Werte „aus Profil“           # Daten mit festen Texten (z. B. Kommentar einer Standardliste)
 
 
 def _fix_globals() -> None:
@@ -730,6 +731,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
             "SELECT v.*, a.summary, a.severity, a.cves, a.url, a.published FROM vuln_hits v JOIN vuln_advisories a "
             "ON a.id = v.advisory_id WHERE v.host_id = ? ORDER BY a.published DESC, v.package", (host_id,))
         ctx["vuln_groups"] = vulns.fix_states(db, host, vulns.group_hits(ctx["vuln_hits"]))
+        ctx["cleanup_pkgs"] = vulns.cleanup_packages(db, host, ctx["vuln_groups"])
     if tab == "desired":
         from .web_plans import desired_context  # spät importieren (zirkulärer Import)
         ctx["desired"] = desired_context(db, host)
@@ -746,7 +748,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), pkg_pick: list[str] = Form([]),
                     win_pick: list[str] = Form([]), app_ids: list[str] = Form([]), app_all: str = Form(""),
                     message: str = Form(""),
-                    security_only: str = Form(""),
+                    security_only: str = Form(""), include_phased: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
                     back: str = Form("jobs"), immediate: str = Form(""), enabled: str = Form(""),
                     checks: str = Form(""), user: str = Depends(web_role("operator")),
@@ -772,6 +774,8 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
             if not (extra["services"] or extra["ports"] or extra["urls"]):
                 extra["services"] = verify.running_services(db, host_id)     # leer = alle laufenden Dienste
             extra["wait_seconds"] = 30
+        if include_phased:
+            extra["include_phased"] = True
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only),
                                      "delay_minutes": delay_minutes, "container": container,
                                      "project": project or container, "enabled": enabled, **extra}, db)
@@ -1138,8 +1142,9 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    from .jobhints import explain
     from .safety import job_note
-    return render(request, "job.html", job=job, snapshot_note=job_note(job))
+    return render(request, "job.html", job=job, snapshot_note=job_note(job), hints=explain(job))
 
 
 @router.get("/jobs/{job_id}/live")
@@ -1275,14 +1280,19 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
     except hostplan.PlanError as e:
         return redirect(f"/profiles/{name}", err=f"Benutzer: {e}")
     install["users"] = extra_users
-    db.save_profile({"name": target, "description": description.strip(), "os_id": os_id.strip(),
-                     "os_version": os_version.strip(), "kernel_pattern": kernel_pattern.strip(),
-                     "required_packages": required_packages, "forbidden_packages": forbidden_packages,
-                     "required_containers": required_containers, "required_users": required_users,
-                     "forbidden_users": forbidden_users, "allowed_admins": allowed_admins,
-                     "required_services": required_services, "forbidden_services": forbidden_services,
-                     "expected_dns": expected_dns, "firewall_required": "1" if firewall_required else "",
-                     "allowed_ports": allowed_ports, "install": install})
+    new_profile = {"name": target, "description": description.strip(), "os_id": os_id.strip(),
+                   "os_version": os_version.strip(), "kernel_pattern": kernel_pattern.strip(),
+                   "required_packages": required_packages, "forbidden_packages": forbidden_packages,
+                   "required_containers": required_containers, "required_users": required_users,
+                   "forbidden_users": forbidden_users, "allowed_admins": allowed_admins,
+                   "required_services": required_services, "forbidden_services": forbidden_services,
+                   "expected_dns": expected_dns, "firewall_required": "1" if firewall_required else "",
+                   "allowed_ports": allowed_ports, "install": install}
+    try:
+        hostplan.check_profile(db, new_profile)
+    except hostplan.PlanError as e:
+        return redirect(f"/profiles/{name}", err=str(e))
+    db.save_profile(new_profile)
     db.audit(user, "profile.save", target)
     return redirect(f"/profiles/{target}", msg="Profil gespeichert")
 

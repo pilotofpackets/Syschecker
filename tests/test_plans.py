@@ -96,7 +96,7 @@ def plan_form(**kw):
             "vlan": "", "iface": "", "mtu": "", "ipv4_mode": "static", "ipv4_address": "10.0.10.25",
             "ipv4_netmask": "255.255.255.0", "ipv4_gateway": "10.0.10.1", "ipv6_mode": "off", "ipv6_address": "",
             "ipv6_gateway": "", "dns": "10.0.10.53", "search": "lan",
-            "u0_name": "ops", "u0_password": "", "u0_keys": KEY, "u0_sudo": "1", "u0_groups": "", "u0_shell": "/bin/bash",
+            "u0_name": "deploy", "u0_password": "", "u0_keys": KEY, "u0_sudo": "1", "u0_groups": "", "u0_shell": "/bin/bash",
             "packages": "htop\nnginx"}
     data.update(kw)
     return data
@@ -393,7 +393,7 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     assert c["net0"] == f"virtio={mac},bridge=vmbr1,tag=20"
     assert c["ipconfig0"] == "ip=10.0.10.25/24,gw=10.0.10.1,ip6=auto"
     assert c["nameserver"] == "10.0.10.53" and c["searchdomain"] == "lan"
-    assert c["cores"] == "4" and c["memory"] == "4096" and c["ciuser"] == "ops"
+    assert c["cores"] == "4" and c["memory"] == "4096" and c["ciuser"] == "deploy"
     assert unquote(c["sshkeys"]) == KEY and "cipassword" not in c
     assert c["cicustom"] == "vendor=local:snippets/syschecker-firstboot.yaml"
     # Einmal-Token als SMBIOS-Seriennummer, UUID des Klons bleibt
@@ -452,9 +452,10 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     types = [j["type"] for j in jobs]
     # root gesperrt, Zeitzone aus dem Profil; Grundschutz nach den Benutzern; zum Schluss Updates + Neustart
     # verbotene Pakete des Profils weg (nur wenn installiert), Sprache/Tastatur fürs Cloud-Image
-    assert types == ["install", "remove", "user_ensure", "root_set", "time_set", "linux_harden", "locale_set",
+    # Zeit zuerst (Paketquellen, TLS), dann Pakete …, zum Schluss Updates und Neustart
+    assert types == ["time_set", "install", "remove", "user_ensure", "root_set", "linux_harden", "locale_set",
                      "upgrade", "reboot"]
-    assert json.loads(jobs[1]["params_json"])["only_installed"] is True
+    assert json.loads(jobs[2]["params_json"])["only_installed"] is True
     harden = json.loads(jobs[5]["params_json"])
     assert harden["actions"] == ["cloud_users", "cloud_sudo", "x11_off"] and "ubuntu" in harden["users"]
     assert not set(harden["keep"]) & set(harden["users"])

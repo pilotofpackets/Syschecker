@@ -1149,6 +1149,7 @@ class Database:
         ("jobs", "pre_snapshot_at", "INTEGER"),
         ("proxmox_vms", "smbios_uuid", "TEXT NOT NULL DEFAULT ''"),
         ("updates", "first_seen", "INTEGER"),                         # seit wann das Update ansteht
+        ("updates", "held_back", "TEXT NOT NULL DEFAULT ''"),        # phased (Ubuntu verteilt gestaffelt) | kept_back
         ("notifications", "done_channels", "TEXT NOT NULL DEFAULT ''"),   # erfolgreich zugestellt über …
         ("schedules", "group_name", "TEXT NOT NULL DEFAULT ''"),
         ("schedules", "waves_json", "TEXT NOT NULL DEFAULT ''"),     # leer = alle auf einmal
@@ -1434,11 +1435,13 @@ class Database:
                 c.execute("DELETE FROM updates WHERE host_id = ?", (host_id,))
             c.executemany(
                 "INSERT OR REPLACE INTO updates(host_id, name, arch, current_version, new_version, source, security, "
-                "first_seen, cves, severity) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "first_seen, cves, severity, held_back) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [(host_id, u["name"], u.get("arch", ""), u.get("current_version"), u.get("new_version", ""),
                   u.get("source"), 1 if u.get("security") else 0,
                   first_seen.get((u["name"], u.get("arch", ""))) or ts, _update_cves(u),
-                  str(u.get("severity") or "")[:20].lower()) for u in updates if u.get("name")]
+                  str(u.get("severity") or "")[:20].lower(),
+                  u.get("held_back") if u.get("held_back") in ("phased", "kept_back") else "")
+                 for u in updates if u.get("name")]
                 if not keep_packages else [])
             c.execute(
                 "UPDATE hosts SET hostname = ?, fqdn = ?, os_id = ?, os_version = ?, os_pretty = ?, kernel = ?, "

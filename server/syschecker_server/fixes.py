@@ -33,7 +33,7 @@ def for_check(db: Database, host: dict, check: dict) -> str | None:
         rows = db.query("SELECT v.* FROM vuln_hits v WHERE v.host_id = ?", (host["id"],))
         states = {g["fix"] for g in vulns.fix_states(db, host, vulns.group_hits(rows))}
         return "security_updates" if "update" in states else "reboot" if "reboot" in states else \
-            "autoremove" if "cleanup" in states else None
+            "kernel_cleanup" if "cleanup" in states else None
     return CHECK_FIX.get(cid)
 
 
@@ -116,8 +116,16 @@ def build(db: Database, host: dict, key: str) -> tuple[str, dict, str]:
     if key.startswith("user_lock:"):
         return "user_remove", {"name": key[10:], "mode": "lock"}, (
             f"Benutzer {key[10:]} sperren (Passwort und SSH-Key-Anmeldung, umkehrbar).")
-    if key == "autoremove":
-        return "autoremove", {}, "Unbenutzte Pakete entfernen – darunter alte Kernel, für die noch Lücken gemeldet werden."
+    if key == "kernel_cleanup":
+        from . import vulns
+        rows = db.query("SELECT v.* FROM vuln_hits v WHERE v.host_id = ?", (host["id"],))
+        pkgs = vulns.cleanup_packages(db, host, vulns.fix_states(db, host, vulns.group_hits(rows)))
+        if not pkgs:
+            raise ValueError("Kein alter Kernel mit gemeldeten Lücken gefunden")
+        return "remove", {"packages": pkgs}, (
+            f"Pakete des alten Kernels entfernen: {', '.join(pkgs)}. Der laufende Kernel {host.get('kernel') or ''} "
+            "bleibt. „apt autoremove“ reicht dafür nicht – apt behält den Vorgänger-Kernel absichtlich als "
+            "Rückfallebene.")
     if key == "firewall_on":
         profile = db.get_profile(host.get("profile") or "") or {}
         if (profile.get("allowed_ports") or "").strip():
