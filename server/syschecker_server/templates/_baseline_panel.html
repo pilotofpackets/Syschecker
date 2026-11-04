@@ -14,7 +14,7 @@
       <td>{{ c.title }}<div class="muted" style="font-size:12px">Ist: {{ c.detail }}{% if c.excepted %} · <strong>Ausnahme:</strong> {{ c.excepted }}{% endif %}</div></td>
       <td style="white-space:nowrap">{% if c.id == 'vulns' and c.status == 'fail' %}<a class="btn small secondary" href="/hosts/{{ host.id }}?tab=vulns">Lücken ansehen</a>{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') and diag.get(c.id) %}{{ mm.diag_button(host.id, diag[c.id]) }}{% endif %}
-        {% if can('operator') and c.status in ('fail', 'partial') and CHECK_FIX.get(c.id) and c.id != 'ntp' and not (c.id == 'vulns' and not host.update_count) %}{{ mm.fix_button(host.id, CHECK_FIX[c.id]) }}{% endif %}
+        {% if can('operator') and c.fix %}{{ mm.fix_button(host.id, c.fix) }}{% elif c.id == 'vulns' and c.status == 'fail' %}<span class="muted" style="font-size:12px" title="Für diese Lücken gibt es in den Paketquellen noch kein Update">noch kein Update verfügbar</span>{% endif %}
         {% if can('operator') and c.id == 'ntp' and c.status in ('fail', 'partial') %}<a class="btn small secondary" href="/hosts/{{ host.id }}#dlg-time">NTP-Server setzen</a>{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') or c.excepted %}
         {% if c.excepted %}<form class="inline" method="post" action="/hosts/{{ host.id }}/baseline/exception"><input type="hidden" name="check_id" value="{{ c.id }}"><input type="hidden" name="remove" value="1"><button class="small secondary" type="submit">Ausnahme aufheben</button></form>

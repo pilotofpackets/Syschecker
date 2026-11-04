@@ -112,6 +112,9 @@ def evaluate(facts: dict, cfg: dict, at: float | None = None) -> list[dict]:
                             "message": f"{d['mount']}: {pct:.0f} % der Inodes belegt (viele kleine Dateien)"})
     if cfg["units"]:
         ignore = _patterns(cfg["ignore_units"])
+        if ((facts.get("hardware") or {}).get("virtualization") or "none") != "none":
+            # VMs haben keine Firmware zum Aktualisieren – fwupd-refresh schlägt dort regelmäßig fehl
+            ignore.append("fwupd-refresh.service")
         for unit in facts.get("failed_units") or []:
             unit = str(unit)
             if not any(fnmatch.fnmatch(unit, p) for p in ignore):

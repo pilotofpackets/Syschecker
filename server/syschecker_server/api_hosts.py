@@ -246,7 +246,7 @@ def host_issues(host_id: str, db: Database = Depends(get_db), settings=Depends(g
     checks = []
     if host.get("last_report"):
         checks = [{"check_id": c["id"], "title": c["title"], "status": c["status"], "detail": c["detail"],
-                   "fix": fixes.CHECK_FIX.get(c["id"])}
+                   "fix": fixes.for_check(db, host, c)}
                   for c in baseline.evaluate(db, host)["checks"]
                   if c["status"] in ("fail", "partial") and not c["excepted"]]
     return {"issues": issues, "baseline": checks}

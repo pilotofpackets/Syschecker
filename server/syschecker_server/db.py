@@ -944,6 +944,7 @@ JOB_TYPES = {
     "user_ensure": "Benutzer anlegen/aktualisieren",
     "user_edit": "Benutzer anlegen/bearbeiten",
     "user_remove": "Benutzer sperren/löschen",
+    "linux_harden": "Grundschutz herstellen (Cloud-Image-Reste, SSH)",
     "root_set": "root-Konto (Passwort, SSH-Anmeldung)",
     "firewall_enable": "Firewall einschalten (erreichbare Ports bleiben offen)",
     "nic_apply": "Zusätzliche Netzwerkkarte einrichten (mit Rückabwicklung)",

@@ -40,6 +40,11 @@ WIN_HARDEN = {"firewall_on": "Windows-Firewall einschalten (alle Profile)", "smb
               "rdp_nla_on": "Remotedesktop nur mit NLA", "guest_off": "Gastkonto deaktivieren",
               "uac_on": "Benutzerkontensteuerung (UAC) einschalten",
               "defender_on": "Defender-Echtzeitschutz einschalten und Signaturen aktualisieren"}
+LINUX_HARDEN = {"cloud_users": "Standardkonten des Cloud-Images löschen (ubuntu, debian …)",
+                "cloud_sudo": "„sudo ohne Passwort“ von Cloud-Init entfernen (90-cloud-init-users)",
+                "x11_off": "SSH: X11-Weiterleitung abschalten"}
+# Standardkonten der Cloud-Images (Cloud-Init legt sie an, wenn kein eigener Benutzer übergeben wird)
+CLOUD_DEFAULT_USERS = ("ubuntu", "debian", "rocky", "almalinux", "cloud-user", "centos", "fedora", "opensuse")
 MAC_HARDEN = {"firewall_on": "macOS-Firewall einschalten", "stealth_on": "Firewall-Tarnmodus einschalten",
               "guest_off": "Gastzugang ausschalten", "gatekeeper_on": "Gatekeeper einschalten",
               "autologin_off": "Automatische Anmeldung ausschalten"}
@@ -120,6 +125,8 @@ def check_job_for_host(host: dict | None, jtype: str) -> None:
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für macOS nicht")
     if os_id != "windows" and jtype in ("win_install", "win_harden", "app_update"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Windows-Hosts")
+    if os_id in ("windows", "macos") and jtype == "linux_harden":
+        raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Linux")
     if os_id != "macos" and jtype in ("mac_harden", "mac_notify"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für macOS")
 
@@ -144,6 +151,17 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
     if jtype == "reboot":
         delay = int(params.get("delay_minutes", 1) or 0)
         clean["delay_minutes"] = max(0, min(delay, 1440))
+        if params.get("only_if_required") and str(params["only_if_required"]).lower() not in ("0", "false", "no"):
+            clean["only_if_required"] = True
+    if jtype == "linux_harden":
+        actions = [a for a in params.get("actions") or [] if a in LINUX_HARDEN]
+        if not actions:
+            raise ValueError("Grundschutz: actions aus " + ", ".join(LINUX_HARDEN))
+        names = [u for u in params.get("users") or [] if isinstance(u, str) and re.match(r"^[a-z_][a-z0-9_-]{0,31}$", u)]
+        keep = [u for u in params.get("keep") or [] if isinstance(u, str) and re.match(r"^[a-z_][a-z0-9_.-]{0,31}$", u)]
+        if "cloud_users" in actions and not names:
+            raise ValueError("Grundschutz: cloud_users braucht users (zu löschende Standardkonten)")
+        clean.update(actions=list(dict.fromkeys(actions)), users=names[:20], keep=keep[:50])
     if jtype in ("container_start", "container_stop", "container_restart"):
         name = str(params.get("container") or "").strip()
         if not CONTAINER_RE.match(name):
@@ -418,6 +436,11 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
     profile = db.get_profile(plan.get("profile") or "")
     n = 0
     pkgs = hostplan.desired_packages(profile, plan)
+    if profile and (profile.get("firewall_required") or "").strip() in ("1", "true", "yes", "on"):
+        from .installers import family as _fam
+        fw_pkg = "firewalld" if _fam(profile) in ("rhel", "suse") else "ufw"
+        if fw_pkg not in pkgs:
+            pkgs.append(fw_pkg)           # Debian-Cloud-Images haben keine Firewall dabei
     if pkgs:
         db.create_job(host_id, "install", {"packages": pkgs}, created_by="bauplan")
         n += 1
@@ -443,11 +466,36 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         db.create_job(host_id, "time_set", {k: v for k, v in t.items() if v}, created_by="bauplan")
         n += 1
     from .installers import family
-    if hostplan.needs_post_install_network(plan, family(profile) if profile else ""):
+    fam = family(profile) if profile else ""
+    users = [u["name"] for u in hostplan.desired_users(profile, plan)]
+    if plan.get("managed", True):
+        # Grundschutz: Cloud-Images bringen ein Standardkonto (ubuntu, debian …) mit „sudo ohne Passwort“ mit –
+        # weg damit, sobald die eigenen Benutzer angelegt sind; X11-Weiterleitung braucht ein Server nicht
+        actions = (["cloud_users", "cloud_sudo"] if plan.get("method") == "proxmox" else []) + ["x11_off"]
+        db.create_job(host_id, "linux_harden", {"actions": actions, "keep": users, "users": [
+            u for u in CLOUD_DEFAULT_USERS if u not in users] if "cloud_users" in actions else []},
+            created_by="bauplan")
+        n += 1
+    if profile and (profile.get("firewall_required") or "").strip() in ("1", "true", "yes", "on"):
+        from .firewall import profile_ports
+        ports = [{"port": int(p), "proto": proto} for p, proto in sorted(profile_ports(profile)) if p.isdigit()]
+        db.create_job(host_id, "firewall_enable", {"ports": ports}, created_by="bauplan")
+        n += 1
+        db.plan_log(plan_id, "Firewall wird eingeschaltet – offen bleiben SSH" + (
+            " und " + ", ".join(f"{p['port']}/{p['proto']}" for p in ports) if ports else " (sonst nichts)"))
+    if hostplan.needs_post_install_network(plan, fam):
         db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(plan)}, created_by="bauplan")
         n += 1
         db.plan_log(plan_id, "Netzwerk wird per Agent auf den Bauplan umgestellt (mit Rückabwicklung)")
-    db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer, Zeit und Netzwerk angelegt")
+    if plan.get("managed", True):
+        # neue Maschine gleich auf den aktuellen Stand: Paketquellen, Updates, Neustart (nur wenn nötig)
+        security = ((profile or {}).get("install") or {}).get("updates") != "all"
+        db.create_job(host_id, "upgrade", {"security_only": True} if security else {}, created_by="bauplan")
+        db.create_job(host_id, "reboot", {"delay_minutes": 1, "only_if_required": True}, created_by="bauplan")
+        n += 2
+        db.plan_log(plan_id, ("Sicherheitsupdates" if security else "Alle Updates") +
+                    " werden installiert, danach Neustart, falls nötig")
+    db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer, Zeit, Grundschutz, Firewall, Netzwerk und Updates angelegt")
     return n
 
 

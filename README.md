@@ -120,7 +120,7 @@ Kernel-Muster:     6.8.0-*
 OS:                ubuntu 24.04
 ```
 
-Hosts mit Profil werden laufend dagegen geprüft. Fehlende Pakete lassen sich in der UI direkt per Klick installieren, verbotene direkt entfernen.
+Hosts mit Profil werden laufend dagegen geprüft. Fehlende Pakete lassen sich in der UI direkt per Klick installieren, verbotene direkt entfernen. Das Kernel-Muster darf auch eine Mindestversion sein (`>=7.0`, ebenso `>`, `<`, `<=`, `=`). Die OS-Version wird so genau verglichen, wie der Host sie meldet: Ubuntu meldet `26.04` ohne Punktstand, ein Profil mit `26.04.1` passt dazu. Pflichtdienste mit Socket-Aktivierung (Ubuntu 24.04+: `ssh` über `ssh.socket`) gelten als laufend, auch wenn der Dienst selbst erst bei der ersten Verbindung startet.
 
 Für neue Maschinen legt das Profil außerdem **Zeitzone, NTP-Server, DNS-Server und Suchdomänen** fest (z. B. interne Zeitserver, wenn öffentliches NTP gesperrt ist). Ein Bauplan kann eigene NTP-/DNS-Server angeben; leer = Werte aus dem Profil (DNS: „DNS-Server für neue Maschinen“, sonst die „Erwarteten DNS-Server“). Der Soll-Zustand einer bestehenden Maschine übernimmt die DNS-Server des Profils nur bei statischer IPv4 – mit DHCP kommen sie weiter vom DHCP. Gesetzt wird beim Installieren (Autoinstall, cloud-init, Preseed, Kickstart, Proxmox-Nameserver) und nach der Registrierung noch einmal per Agent (`time_set`, chrony oder systemd-timesyncd).
 
@@ -265,7 +265,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `full_upgrade` | `apt-get dist-upgrade` | `dnf distro-sync` |
 | `install` / `remove` | `apt-get install/remove` | `dnf install/remove` |
 | `autoremove` | `apt-get autoremove --purge` | `dnf autoremove` |
-| `reboot` | `shutdown -r +N` | |
+| `reboot` | `shutdown -r +N`; mit `only_if_required` nur, wenn ein Neustart aussteht (ab Agent 0.11.11) | |
 | `container_start` / `_stop` / `_restart` | Docker-/Podman-API | |
 | `compose_update` | `docker compose pull && up -d` | |
 | `image_prune` | ungenutzte (dangling) Images entfernen | |
@@ -276,6 +276,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `agent_update` | Agent durch signierte neue Version ersetzen | |
 | `ssh_password` | SSH-Anmeldung mit Passwort für bestimmte Benutzer/alle erlauben oder sperren (mit `sshd -t`-Prüfung) | |
 | `user_edit` | Benutzer anlegen oder gezielt ändern: Passwort setzen/sperren, SSH-Keys hinzufügen/ersetzen/exklusiv oder per Fingerprint entfernen, Gruppen hinzufügen/entfernen/genau setzen, sudo, Shell | |
+| `linux_harden` | Grundschutz: `actions` aus `cloud_users` (Standardkonten des Cloud-Images löschen, Parameter `users`, nie die in `keep` und nie den letzten Admin), `cloud_sudo` (NOPASSWD-Regel `90-cloud-init-users` entfernen, nur wenn der Benutzer Admin bleibt), `x11_off` (`X11Forwarding no`, mit `sshd -t`-Prüfung). Ab Linux-Agent 0.11.11 | |
 | `user_remove` | Benutzer sperren (Passwort und SSH-Key-Login, umkehrbar) oder löschen (optional mit Home) – nie root/Systemkonten, nie den letzten Admin | |
 | `nic_apply` / `nic_remove` | zusätzliche Netzwerkkarte einrichten (eigene Datei, Rückabwicklung) bzw. entfernen | |
 | `firewall_enable` | ufw/firewalld einschalten; SSH-Ports und bisher erreichbare Ports bleiben offen, ausgehend bleibt erlaubt. Erreicht der Agent syschecker danach nicht innerhalb von 60 s, wird die Firewall wieder in den vorherigen Zustand versetzt (ab Linux-Agent 0.11.6) | |

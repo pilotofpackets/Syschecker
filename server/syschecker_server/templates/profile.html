@@ -19,7 +19,7 @@
       <label class="lbl" for="p_os">Distribution</label><div class="ctl"><select id="p_os" name="os_id">
         {% for v, l in [('ubuntu', 'Ubuntu'), ('debian', 'Debian'), ('rocky', 'Rocky Linux'), ('almalinux', 'AlmaLinux'), ('rhel', 'RHEL'), ('fedora', 'Fedora'), ('opensuse-leap', 'openSUSE Leap'), ('opensuse-tumbleweed', 'openSUSE Tumbleweed'), ('sles', 'SUSE Linux Enterprise'), ('arch', 'Arch Linux')] %}
         <option value="{{ v }}" {{ 'selected' if profile.os_id == v }}>{{ l }}</option>{% endfor %}</select></div>
-      <label class="lbl" for="p_ver">OS-Version</label><div class="ctl"><input id="p_ver" name="os_version" value="{{ profile.os_version }}" placeholder="24.04, 13, 9 …"><div class="help">Neuere Versionen auf einem Host gelten nur als Hinweis, ältere als Abweichung.</div></div>
+      <label class="lbl" for="p_ver">OS-Version</label><div class="ctl"><input id="p_ver" name="os_version" value="{{ profile.os_version }}" placeholder="24.04, 13, 9 …"><div class="help">Neuere Versionen auf einem Host gelten nur als Hinweis, ältere als Abweichung. Ubuntu meldet nur „26.04“ (ohne Punktstand) – „26.04.1“ passt dazu.</div></div>
     </div>
   </section>
 
@@ -29,7 +29,7 @@
       <label class="lbl" for="p_req">Pflichtpakete</label><div class="ctl"><textarea id="p_req" name="required_packages" placeholder="nginx&#10;openssl>=3.0.13">{{ profile.required_packages }}</textarea>
         <div class="help">Eins pro Zeile, optional mit Version: <code>nginx</code>, <code>openssl&gt;=3.0.13</code>, <code>curl=8.5.0-2ubuntu10.6</code></div></div>
       <label class="lbl" for="p_forb">Verbotene Pakete</label><div class="ctl"><textarea id="p_forb" name="forbidden_packages" placeholder="telnetd">{{ profile.forbidden_packages }}</textarea><div class="help">Eins pro Zeile.</div></div>
-      <label class="lbl" for="p_kern">Kernel-Muster</label><div class="ctl"><input id="p_kern" name="kernel_pattern" value="{{ profile.kernel_pattern }}" placeholder="6.8.0-*"><div class="help">Wildcard; leer = keine Prüfung.</div></div>
+      <label class="lbl" for="p_kern">Kernel-Muster</label><div class="ctl"><input id="p_kern" name="kernel_pattern" value="{{ profile.kernel_pattern }}" placeholder="6.8.0-*  oder  >=7.0"><div class="help">Muster mit * (z. B. 6.8.0-*) oder Mindestversion wie &gt;=7.0; leer = keine Prüfung.</div></div>
     </div>
   </section>
 

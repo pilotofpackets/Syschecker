@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.10"
+AGENT_VERSION = "0.11.11"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1482,6 +1482,12 @@ def get_services() -> list:
         return []
     units = parse_systemctl_units(units_out)
     files = parse_systemctl_unit_files(files_out)
+    # Socket-Aktivierung (Ubuntu 24.04+: ssh.socket): der Dienst startet erst bei der ersten Verbindung – bis dahin
+    # „inactive“, aber trotzdem erreichbar. Solche Dienste mit sub = „socket“ melden.
+    _, sock_out, _ = run(["systemctl", "list-units", "--type=socket", "--state=active", "--no-legend", "--plain",
+                          "--no-pager"], timeout=60)
+    sockets = {l.split()[0][:-len(".socket")] for l in (sock_out or "").splitlines()
+               if l.split() and l.split()[0].endswith(".socket")}
     services = []
     for name in sorted(set(units) | set(files)):
         if name.endswith("@"):  # Template-Units, nur Instanzen sind interessant
@@ -1492,12 +1498,15 @@ def get_services() -> list:
             state, preset = files.get(name.split("@", 1)[0] + "@", ("", ""))
         if u.get("load") == "not-found" and not state:
             continue
+        active, sub = u.get("active", "inactive"), u.get("sub", "dead")
+        if active == "inactive" and name in sockets:
+            sub = "socket"
         services.append({
             "name": name,
             "enabled": state or "",
             "preset": preset or "",
-            "active": u.get("active", "inactive"),
-            "sub": u.get("sub", "dead"),
+            "active": active,
+            "sub": sub,
             "description": u.get("description", ""),
         })
     return services
@@ -2954,6 +2963,122 @@ def remove_user(params: dict, root: str = "/", run_cmd=None) -> tuple:
         os.unlink(sudo_file)
     return 0, "Benutzer %s gelöscht%s\n" % (name, " (mit Home-Verzeichnis)" if params.get("remove_home")
                                               else " (Home-Verzeichnis bleibt)"), ""
+
+
+CLOUD_SUDOERS = "90-cloud-init-users"
+HARDEN_ACTIONS = ("cloud_users", "cloud_sudo", "x11_off")
+X11_DROPIN = "05-syschecker-hardening.conf"
+
+
+def _usable_password(root: str, name: str) -> bool:
+    sh = _shadow_fields(root, name)
+    return bool(sh and len(sh) > 1 and sh[1] and not sh[1].startswith(("!", "*")))
+
+
+def _cloud_sudo_cleanup(root: str, run_cmd) -> list:
+    """/etc/sudoers.d/90-cloud-init-users: Cloud-Init gibt dem Standardbenutzer „sudo ohne Passwort für alles“.
+    Eine Zeile fällt nur weg, wenn der Benutzer danach weiter Admin bleibt (syschecker-Regel oder Passwort +
+    Admin-Gruppe) oder es ihn nicht mehr gibt – niemand verliert seinen Admin-Zugang."""
+    path = os.path.join(root, "etc/sudoers.d", CLOUD_SUDOERS)
+    if not os.path.exists(path):
+        return ["%s gibt es nicht – nichts zu tun" % path]
+    members = _group_members(root)
+    keep, log = [], []
+    for line in read_file(path).splitlines():
+        rule = line.split("#", 1)[0].strip()
+        if not rule:
+            keep.append(line)
+            continue
+        name = rule.split()[0]
+        if not _passwd_entry(root, name):
+            log.append("Regel für %s entfernt (Benutzer gibt es nicht mehr)" % name)
+        elif os.path.exists(os.path.join(root, "etc/sudoers.d", "90-syschecker-%s" % name)):
+            log.append("Regel für %s entfernt (es gilt die syschecker-Regel)" % name)
+        elif _usable_password(root, name) and any(name in members.get(g, []) for g in ADMIN_GROUPS):
+            log.append("Regel für %s entfernt (sudo jetzt mit Passwort)" % name)
+        else:
+            keep.append(line)
+            log.append("Regel für %s bleibt: der Benutzer hat kein Passwort – sonst wäre er kein Admin mehr. "
+                       "Passwort setzen und erneut ausführen." % name)
+    if any(l.split("#", 1)[0].strip() for l in keep):
+        tmp = path + ".syschecker-tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o440)
+        with os.fdopen(fd, "w") as fh:
+            fh.write("\n".join(keep) + "\n")
+        if root == "/" and shutil.which("visudo"):
+            rc, _, err = run_cmd(["visudo", "-cf", tmp])
+            if rc != 0:
+                os.unlink(tmp)
+                raise RuntimeError("sudoers-Prüfung fehlgeschlagen: %s" % err)
+        os.replace(tmp, path)
+    else:
+        os.unlink(path)
+        log.append("%s entfernt" % path)
+    return log
+
+
+def _x11_off(root: str, run_cmd) -> list:
+    """X11Forwarding no – per Drop-in, wenn sshd_config die Dateien aus sshd_config.d zuerst einliest (Ubuntu,
+    Debian 12+), sonst direkt in sshd_config. Mit sshd -t geprüft, bei Fehler alter Stand."""
+    main = os.path.join(root, "etc/ssh/sshd_config")
+    if not os.path.isfile(main):
+        return ["kein SSH-Server – X11 nichts zu tun"]
+    old = read_file(main)
+    dropin = os.path.join(root, "etc/ssh/sshd_config.d", X11_DROPIN)
+    old_dropin = read_file(dropin) if os.path.exists(dropin) else None
+    if _includes_dropins(old):
+        os.makedirs(os.path.dirname(dropin), exist_ok=True)
+        with open(dropin, "w") as fh:
+            fh.write("# von syschecker gesetzt (Grundschutz)\nX11Forwarding no\n")
+        os.chmod(dropin, 0o644)
+    else:
+        new = re.sub(r"(?im)^\s*X11Forwarding\s+\S+\s*$", "X11Forwarding no", old)
+        if not re.search(r"(?im)^X11Forwarding no$", new):
+            new = "X11Forwarding no\n" + new
+        with open(main, "w") as fh:
+            fh.write(new)
+    if root != "/":
+        return ["X11Forwarding no gesetzt"]
+    ensure_sshd_privsep_dir()
+    rc, out, err = run_cmd([shutil.which("sshd") or "/usr/sbin/sshd", "-t", "-f", main], timeout=30)
+    if rc != 0:
+        with open(main, "w") as fh:
+            fh.write(old)
+        if old_dropin is None and os.path.exists(dropin):
+            os.remove(dropin)
+        elif old_dropin is not None:
+            with open(dropin, "w") as fh:
+                fh.write(old_dropin)
+        raise RuntimeError("SSH-Konfiguration ungültig – alter Stand wiederhergestellt: %s" % (err or out))
+    rc, msg = _reload_sshd(run_cmd)
+    return ["X11Forwarding no gesetzt" + ("" if rc == 0 else " (sshd neu laden fehlgeschlagen: %s)" % msg)]
+
+
+def linux_harden(params: dict, root: str = "/", run_cmd=None) -> tuple:
+    """Grundschutz herstellen (Job linux_harden): cloud_users = Standardkonten des Cloud-Images löschen (ubuntu,
+    debian …, nie die in keep genannten, nie den letzten Admin), cloud_sudo = NOPASSWD-Regel von Cloud-Init
+    entfernen, x11_off = X11-Weiterleitung im SSH-Server aus."""
+    run_ = run_cmd or run
+    actions = [a for a in params.get("actions") or [] if a in HARDEN_ACTIONS]
+    if not actions:
+        raise ValueError("Keine gültige Aktion (%s)" % ", ".join(HARDEN_ACTIONS))
+    keep = {u for u in params.get("keep") or [] if isinstance(u, str)}
+    log = []
+    if "cloud_users" in actions:
+        for name in params.get("users") or []:
+            if not isinstance(name, str) or not USERNAME_RE.match(name) or name in keep:
+                continue
+            if not _passwd_entry(root, name):
+                continue
+            rc, out, err = remove_user({"name": name, "mode": "delete", "remove_home": True}, root, run_)
+            if rc == 8:
+                rc, out, err = remove_user({"name": name, "mode": "lock"}, root, run_)
+            log.append((out or err or "").strip() or "%s: nichts zu tun" % name)
+    if "cloud_sudo" in actions:
+        log += _cloud_sudo_cleanup(root, run_)
+    if "x11_off" in actions:
+        log += _x11_off(root, run_)
+    return 0, "\n".join(log) + "\n", ""
 
 
 def entry_ids(root: str, name: str):
@@ -5163,6 +5288,9 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = backend.remove(validate_packages(params.get("packages")))
         elif jtype == "autoremove":
             rc, out, err = backend.autoremove()
+        elif jtype == "reboot" and params.get("only_if_required") and \
+                not reboot_required(backend, platform.release())[0]:
+            rc, out, err = 0, "Kein Neustart nötig – nichts zu tun.\n", ""
         elif jtype == "reboot":
             delay = max(0, min(int(params.get("delay_minutes") or 1), 1440))
             rc, out, err = 0, "Reboot in %d Minute(n) geplant.\n" % delay, ""
@@ -5184,6 +5312,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = edit_user(params)
         elif jtype == "user_remove":
             rc, out, err = remove_user(params)
+        elif jtype == "linux_harden":
+            rc, out, err = linux_harden(params)
         elif jtype == "ssh_password":
             rc, out, err = ssh_password(params)
         elif jtype == "diagnose":

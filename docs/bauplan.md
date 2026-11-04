@@ -32,12 +32,18 @@ Passwörter werden sofort als SHA-512-crypt gespeichert, nie im Klartext. Beim B
 
 | Weg | Während der Installation | Nach der ersten Meldung des Agents |
 |---|---|---|
-| **Proxmox-VM** | Netzwerk über Proxmox-Cloud-Init (`ipconfig0`, DNS), VLAN als Tag an der VM-NIC, erster Benutzer per `ciuser`/`sshkeys` | Pakete und alle Benutzer einmalig per Agent; bei „IPv6 aus“ zusätzlich das Netzwerk |
+| **Proxmox-VM** | Netzwerk über Proxmox-Cloud-Init (`ipconfig0`, DNS), VLAN als Tag an der VM-NIC, erster Benutzer aus Bauplan **oder Profil** per `ciuser`/`sshkeys` (ersetzt das Standardkonto des Images) | Pakete und alle Benutzer einmalig per Agent; Grundschutz (s. u.); bei „IPv6 aus“ zusätzlich das Netzwerk |
 | **PXE** | Hostname und Netzwerk im Installer (Autoinstall/Kickstart/Preseed), statische IP schon beim Booten (`ip=` bzw. `netcfg/…`), Pakete im Image | Benutzer per Agent; bei VLAN das Netzwerk (s. u.) |
 | **USB/ISO** | wie PXE – ISO pro Host mit `--seed plan-<id>` | wie PXE |
 | **bestehende Maschine** | – | **nichts automatisch** – nur Anzeige unter Host → Soll-Zustand |
 
 Der Agent meldet sich, der Server erkennt den Bauplan an der **MAC-Adresse** (sonst am Hostnamen) und verbindet ihn mit dem Host. Die einmaligen Jobs stehen danach unter *Jobs* des Hosts.
+
+Die einmaligen Jobs laufen in dieser Reihenfolge: Pakete → Benutzer (und SSH-Passwort-Freigaben) → root-Konto → Zusatzkarten → Zeit/NTP → **Grundschutz** → **Firewall** → Netzwerk → **Updates** → **Neustart**:
+
+- **Grundschutz** (`linux_harden`): Cloud-Images bringen ein Standardkonto mit (`ubuntu`, `debian`, `rocky`, `almalinux`, `cloud-user` …) und geben ihm in `/etc/sudoers.d/90-cloud-init-users` „sudo ohne Passwort für alles“. Bei Proxmox-VMs wird dieses Konto gelöscht (nie ein Benutzer aus Profil/Bauplan, nie der letzte Admin) und die Regel entfernt – aber nur für Benutzer, die danach weiter Admin sind (syschecker-Regel oder Passwort + sudo-Gruppe). Außerdem `X11Forwarding no` im SSH-Server (ein Server braucht keine grafische Weiterleitung; gilt für alle Baupläne).
+- **Firewall** (`firewall_enable`), wenn das Profil „Firewall verlangt“: ufw bzw. firewalld wird bei Bedarf installiert und eingeschaltet. Offen bleiben **nur** die SSH-Ports und die Ports aus „Erlaubte Ports“ des Profils – ein Dienst wie nginx auf Port 80 ist danach von außen nicht erreichbar, solange `80/tcp` dort nicht steht.
+- **Updates und Neustart**: Paketquellen aktualisieren und Updates installieren – alle oder nur Sicherheitsupdates, je nach „Updates beim Installieren“ im Profil (Standard: nur Sicherheit). Danach startet die Maschine neu, **wenn** ein Neustart nötig ist (neuer Kernel), sonst nicht.
 
 ### VLAN bei PXE und USB
 

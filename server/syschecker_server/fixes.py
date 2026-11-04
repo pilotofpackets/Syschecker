@@ -17,10 +17,39 @@ CHECK_FIX = {"firewall": "firewall_on", "autoupdate": "autoupdate_on", "patches"
              "mac_gatekeeper": "mac:gatekeeper_on", "mac_guest": "mac:guest_off", "mac_autologin": "mac:autologin_off"}
 
 
+def for_check(db: Database, host: dict, check: dict) -> str | None:
+    """Fix-Schlüssel für einen Grundcheck-Punkt – nur, wenn ein Job ihn wirklich beheben kann."""
+    cid = check.get("id") or check.get("check_id")
+    if check.get("status") not in ("fail", "partial") or cid == "ntp":
+        return None
+    if cid == "sudo_nopasswd":
+        # nur die Regel von Cloud-Init lässt sich gefahrlos entfernen; eigene Regeln ändert man bewusst selbst
+        return "linux:cloud_sudo" if "90-cloud-init-users" in (check.get("detail") or "") else None
+    if cid == "x11" and host.get("os_id") not in ("windows", "macos"):
+        return "linux:x11_off"
+    if cid == "vulns":
+        # nur, wenn es etwas zu tun gibt: Update, Neustart oder alte Kernel aufräumen
+        from . import vulns
+        rows = db.query("SELECT v.* FROM vuln_hits v WHERE v.host_id = ?", (host["id"],))
+        states = {g["fix"] for g in vulns.fix_states(db, host, vulns.group_hits(rows))}
+        return "security_updates" if "update" in states else "reboot" if "reboot" in states else \
+            "autoremove" if "cleanup" in states else None
+    return CHECK_FIX.get(cid)
+
+
+def annotate(db: Database, host: dict, result: dict) -> dict:
+    for c in result.get("checks") or []:
+        c["fix"] = for_check(db, host, c)
+    return result
+
+
 def for_issue(issue: dict) -> str | None:
     kind, msg = issue.get("kind"), issue.get("message") or ""
-    if kind == "firewall" and "inaktiv" in msg:
+    if kind in ("firewall", "firewall_profile") and ("inaktiv" in msg or "fehlt" in msg):
         return "firewall_on"
+    if kind == "admin" and issue.get("user"):
+        from .api import CLOUD_DEFAULT_USERS
+        return ("cloud_user:" if issue["user"] in CLOUD_DEFAULT_USERS else "user_lock:") + issue["user"]
     if kind == "reboot":
         return "reboot"
     if kind == "security":
@@ -49,7 +78,37 @@ def build(db: Database, host: dict, key: str) -> tuple[str, dict, str]:
         if not is_win or key[4:] not in WIN_HARDEN:
             raise ValueError("Diesen Fix gibt es nur für Windows-Hosts")
         return "win_harden", {"action": key[4:]}, WIN_HARDEN[key[4:]] + "."
+    if key.startswith("linux:"):
+        from .api import LINUX_HARDEN
+        if is_win or host.get("os_id") == "macos" or key[6:] not in LINUX_HARDEN:
+            raise ValueError("Diesen Fix gibt es nur für Linux")
+        return "linux_harden", {"actions": [key[6:]]}, LINUX_HARDEN[key[6:]] + "." + (
+            " Regeln für Benutzer ohne Passwort bleiben, damit niemand seine Admin-Rechte verliert."
+            if key == "linux:cloud_sudo" else " Gilt für neue SSH-Verbindungen.")
+    if key.startswith("cloud_user:"):
+        name = key[11:]
+        row = db.plan_for_host(host["id"])
+        keep = [u["name"] for u in hostplan.desired_users(db.get_profile(host.get("profile") or ""),
+                                                          row["plan"] if row else None)]
+        if name in keep:
+            raise ValueError(f"{name} ist im Profil/Bauplan als Benutzer vorgesehen")
+        return "linux_harden", {"actions": ["cloud_users", "cloud_sudo"], "users": [name], "keep": keep}, (
+            f"Standardkonto {name} des Cloud-Images löschen (mit Home-Verzeichnis) und die „sudo ohne Passwort“-Regel "
+            "von Cloud-Init entfernen. Ist es der letzte Admin, bleibt es bestehen.")
+    if key.startswith("user_lock:"):
+        return "user_remove", {"name": key[10:], "mode": "lock"}, (
+            f"Benutzer {key[10:]} sperren (Passwort und SSH-Key-Anmeldung, umkehrbar).")
+    if key == "autoremove":
+        return "autoremove", {}, "Unbenutzte Pakete entfernen – darunter alte Kernel, für die noch Lücken gemeldet werden."
     if key == "firewall_on":
+        profile = db.get_profile(host.get("profile") or "") or {}
+        if (profile.get("allowed_ports") or "").strip():
+            from .firewall import profile_ports
+            ports = [{"port": int(p), "proto": proto} for p, proto in sorted(profile_ports(profile)) if p.isdigit()]
+            listed = ", ".join(f"{p['port']}/{p['proto']}" for p in ports) or "keine"
+            return "firewall_enable", {"ports": ports}, (
+                f"Firewall einschalten. Offen bleiben die SSH-Ports und die im Profil freigegebenen Ports ({listed}); "
+                "alles andere wird eingehend gesperrt.")
         rows = db.query("SELECT DISTINCT proto, port FROM listening_ports WHERE host_id = ? AND loopback = 0 "
                         "AND exposure != ? ORDER BY port", (host["id"], LOCAL))
         ports = [{"port": int(r["port"]), "proto": "udp" if str(r["proto"]).startswith("udp") else "tcp"}

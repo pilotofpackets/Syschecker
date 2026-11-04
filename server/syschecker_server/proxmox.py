@@ -773,7 +773,7 @@ def nic_device(nic: dict, default_bridge: str) -> str:
     return dev
 
 
-def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
+def vm_config_params(plan: dict, cfg: dict, mac: str, profile: dict | None = None) -> dict:
     px = plan["proxmox"]
     net = plan["network"]
     net0 = f"virtio={mac},bridge={px.get('bridge') or cfg.get('bridge') or 'vmbr0'}"
@@ -797,8 +797,10 @@ def vm_config_params(plan: dict, cfg: dict, mac: str) -> dict:
     for i, nic in enumerate(plan.get("extra_nics") or [], start=1):
         params[f"net{i}"] = nic_device(nic, px.get("bridge") or cfg.get("bridge") or "vmbr0")
         params[f"ipconfig{i}"] = hostplan.proxmox_ipconfig(nic["net"])
-    first = (plan.get("users") or [None])[0]
-    if first and plan.get("os") != "windows":    # Windows: Konten/Passwort über das sysprep-Template (unattend.xml)
+    # Erster Benutzer aus Bauplan oder Profil: Cloud-Init legt ihn statt des Standardkontos des Images an (ohne
+    # ciuser entstünde „ubuntu“/„debian“ … mit sudo ohne Passwort). Windows: Konten über das sysprep-Template.
+    first = ((plan.get("users") or []) + hostplan.desired_users(profile, plan) + [None])[0]
+    if first and plan.get("os") != "windows":
         params["ciuser"] = first["name"]
         if first.get("ssh_keys"):
             # Proxmox erwartet die Keys URL-kodiert
@@ -882,7 +884,7 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         client.wait_task(tnode, upid)
         db.plan_log(plan_id, "Klon fertig – setze Hardware, Netzwerk und Cloud-Init")
         vmcfg = client.request("GET", f"/nodes/{quote(node)}/qemu/{vmid}/config") or {}
-        params = vm_config_params(plan, cfg, mac)
+        params = vm_config_params(plan, cfg, mac, db.get_profile(plan.get("profile") or ""))
         token = (db.get_plan(plan_id) or {}).get("enroll_token") or ""
         if not token:
             raise ProxmoxError("Bauplan hat kein gültiges Einmal-Token (bereits verbunden?)")

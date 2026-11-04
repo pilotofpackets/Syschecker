@@ -296,6 +296,17 @@ def issues(fw: dict | None, exposure: list[dict], accepted: bool = False) -> lis
     return out
 
 
+def profile_ports(profile: dict) -> set:
+    """Im Profil freigegebene Ports als {(port, proto)} – Zeilen wie „443/tcp“ oder „53/udp # DNS“."""
+    allowed = set()
+    for line in (profile.get("allowed_ports") or "").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            port, _, proto = line.partition("/")
+            allowed.add((port.strip(), proto.strip().lower() or "tcp"))
+    return allowed
+
+
 def profile_issues(profile: dict, fw: dict | None, exposure: list[dict]) -> list[dict]:
     out = []
     if (profile.get("firewall_required") or "").strip() in ("1", "true", "yes", "on"):
@@ -304,16 +315,14 @@ def profile_issues(profile: dict, fw: dict | None, exposure: list[dict]) -> list
         elif not fw.get("active"):
             out.append({"kind": "firewall", "severity": "critical",
                         "message": f"Firewall {fw.get('type')} ist inaktiv (vom Profil gefordert)"})
-    allowed = set()
-    for line in (profile.get("allowed_ports") or "").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            port, _, proto = line.partition("/")
-            allowed.add((port.strip(), proto.strip() or "tcp"))
+    allowed = profile_ports(profile)
     if allowed:
+        seen = set()
         for e in exposure:
             proto = (e.get("proto") or "tcp").rstrip("6")
-            if e["exposure"] in (OPEN, NO_FIREWALL, DOCKER) and (str(e["port"]), proto) not in allowed:
+            if e["exposure"] in (OPEN, NO_FIREWALL, DOCKER) and (str(e["port"]), proto) not in allowed \
+                    and (e["port"], proto) not in seen:          # IPv4 und IPv6 = eine Meldung
+                seen.add((e["port"], proto))
                 out.append({"kind": "firewall", "severity": "warning",
                             "message": f"Port {e['port']}/{proto} ({e.get('process') or '?'}) ist von außen "
                                        f"erreichbar, aber im Profil nicht freigegeben"})

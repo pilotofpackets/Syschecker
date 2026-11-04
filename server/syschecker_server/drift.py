@@ -63,6 +63,35 @@ def flavor_for(host: dict) -> str:
     return versions.flavor_for(host.get("pkg_manager"))
 
 
+def same_os_version(have: str | None, wanted: str) -> bool:
+    """Gleiche OS-Version – so genau, wie der Host sie meldet: Ubuntu nennt in VERSION_ID nur „24.04“ (ohne
+    Punktstand .1/.2 …), Debian nur „12“. Profil „26.04.1“ passt also zu „26.04“, „24.04“ aber nicht."""
+    if not have:
+        return False
+    if have == wanted:
+        return True
+    h, w = _ver(have), _ver(wanted)
+    return bool(h) and len(h) < len(w) and w[:len(h)] == h
+
+
+KERNEL_OP_RE = re.compile(r"^\s*(>=|<=|>|<|==|=)\s*([0-9][0-9.]*)\s*$")
+
+
+def kernel_matches(kernel: str, pattern: str) -> bool:
+    """Kernel-Vorgabe im Profil: Muster wie „6.8.*“ oder Mindest-/Höchstversion wie „>=7.0“ (verglichen wird der
+    Zahlenanfang des Kernels, z. B. 6.8.0 aus 6.8.0-45-generic)."""
+    m = KERNEL_OP_RE.match(pattern or "")
+    if not m:
+        return fnmatch.fnmatch(kernel, pattern.strip())
+    op, want = m.groups()
+    have = _ver(re.match(r"[0-9.]*", kernel).group(0).strip("."))
+    want_t = _ver(want)
+    n = max(len(have), len(want_t))
+    have, want_t = have + (0,) * (n - len(have)), want_t + (0,) * (n - len(want_t))
+    return {">=": have >= want_t, "<=": have <= want_t, ">": have > want_t, "<": have < want_t,
+            "==": have == want_t, "=": have == want_t}[op]
+
+
 def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list[dict]:
     """Abweichungen eines Hosts gegenüber seinem Profil."""
     if profile is None:
@@ -90,7 +119,7 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
     if profile.get("os_id") and host.get("os_id") and profile["os_id"] != host["os_id"]:
         issues.append({"kind": "os", "severity": "critical",
                        "message": f"Betriebssystem {host['os_id']} statt {profile['os_id']}"})
-    if profile.get("os_version") and host.get("os_version") != profile["os_version"]:
+    if profile.get("os_version") and not same_os_version(host.get("os_version"), profile["os_version"]):
         if _ver(host.get("os_version")) > _ver(profile["os_version"]):
             # neuer als im Profil (z. B. 26.04 statt 24.04): kein Problem, nur ein Hinweis
             issues.append({"kind": "os", "severity": "info",
@@ -99,7 +128,7 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
             issues.append({"kind": "os", "severity": "warning",
                            "message": f"OS-Version {host.get('os_version')} statt {profile['os_version']}"})
     if profile.get("kernel_pattern") and host.get("kernel") and \
-            not fnmatch.fnmatch(host["kernel"], profile["kernel_pattern"]):
+            not kernel_matches(host["kernel"], profile["kernel_pattern"]):
         issues.append({"kind": "kernel", "severity": "warning",
                        "message": f"Kernel {host['kernel']} passt nicht zu {profile['kernel_pattern']}"})
 
@@ -143,17 +172,19 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
         if allowed:
             for name, row in sorted(accounts.items()):
                 if row["admin"] and name != "root" and name not in allowed:
-                    issues.append({"kind": "admin", "severity": "critical",
+                    issues.append({"kind": "admin", "severity": "critical", "user": name,
                                    "message": f"{name} hat Admin-Rechte, ist aber nicht freigegeben"})
 
     if profile.get("required_services") or profile.get("forbidden_services"):
-        svcs = {r["name"]: r for r in db.query("SELECT name, enabled, active FROM services WHERE host_id = ?",
+        svcs = {r["name"]: r for r in db.query("SELECT name, enabled, active, sub FROM services WHERE host_id = ?",
                                                (host["id"],))}
         if svcs:  # nur prüfen, wenn der Agent Dienste meldet
             for name in lines_of(profile.get("required_services")):
                 sv = svcs.get(name)
                 if not sv:
                     issues.append({"kind": "service", "severity": "critical", "message": f"Dienst {name} fehlt"})
+                elif sv["sub"] == "socket":
+                    pass            # Socket-Aktivierung (z. B. ssh.socket): startet bei der ersten Verbindung
                 elif sv["active"] != "active":
                     issues.append({"kind": "service", "severity": "critical",
                                    "message": f"Dienst {name} läuft nicht ({sv['active']})"})

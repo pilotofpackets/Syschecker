@@ -661,8 +661,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
             from .seclog import entries
             ctx["seclog"] = entries(db, host_id, limit=50)
         if ctx["tab"] == "security" and host.get("last_report"):
-            from . import baseline
-            ctx["baseline_result"] = baseline.evaluate(db, host)
+            from . import baseline, fixes
+            ctx["baseline_result"] = fixes.annotate(db, host, baseline.evaluate(db, host))
             ctx["vuln_hits"] = db.query(
                 "SELECT v.*, a.summary, a.severity, a.cves, a.url FROM vuln_hits v JOIN vuln_advisories a "
                 "ON a.id = v.advisory_id WHERE v.host_id = ? ORDER BY a.severity = 'critical' DESC, v.package",
@@ -700,8 +700,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["all_teams"] = teams.list_teams(db)
         ctx["owner_team"] = teams.team_for_host(db, host_id)
     if tab in ("overview", "baseline") and host.get("last_report"):
-        from . import baseline
-        ctx["baseline_result"] = baseline.evaluate(db, host)
+        from . import baseline, fixes
+        ctx["baseline_result"] = fixes.annotate(db, host, baseline.evaluate(db, host))
     if tab in ("overview", "network"):
         plan_row = db.plan_for_host(host_id)
         ctx["time_wanted"] = hostplan.desired_time(db.get_profile(host.get("profile") or ""),
