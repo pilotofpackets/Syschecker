@@ -2111,10 +2111,11 @@ def validate_user_params(p: dict) -> dict:
         listed = [l.strip() for l in read_file("/etc/shells").splitlines() if l.strip().startswith("/")]
         if not os.path.isfile(shell) or (listed and shell not in listed):
             raise ValueError("Shell %s ist nicht installiert bzw. nicht in /etc/shells" % shell)
-    if not pw and not keys:
+    locked = bool(p.get("locked"))
+    if not pw and not keys and not locked:
         raise ValueError("Passwort-Hash oder SSH-Key erforderlich")
     return {"name": name, "groups": groups, "ssh_keys": keys, "password_hash": pw, "shell": shell,
-            "sudo": bool(p.get("sudo"))}
+            "sudo": bool(p.get("sudo")) and not locked, "locked": locked}
 
 
 # --------------------------------------------------------------------------
@@ -2600,6 +2601,9 @@ def ensure_user(params: dict, root: str = "/") -> tuple:
     entry = next((line.split(":") for line in read_file(os.path.join(root, "etc/passwd")).splitlines()
                   if line.split(":", 1)[0] == name), None)
     exists = entry is not None
+    if u.get("locked") and exists:
+        # Pflichtbenutzer laut Profil (ohne Zugangsdaten): nur dafür sorgen, dass es ihn gibt
+        return 0, "Benutzer %s gibt es bereits – nichts zu tun\n" % name, ""
     # root und Systemkonten werden nie angefasst
     if name == "root" or (entry and len(entry) > 2 and entry[2].isdigit() and int(entry[2]) < 1000):
         return 2, "", "Konto %s ist root bzw. ein Systemkonto (UID < 1000) und wird nicht verändert" % name
@@ -2963,6 +2967,87 @@ def remove_user(params: dict, root: str = "/", run_cmd=None) -> tuple:
         os.unlink(sudo_file)
     return 0, "Benutzer %s gelöscht%s\n" % (name, " (mit Home-Verzeichnis)" if params.get("remove_home")
                                               else " (Home-Verzeichnis bleibt)"), ""
+
+
+SERVICE_RE = re.compile(r"^[A-Za-z0-9@._:-]{1,120}$")
+PROTECTED_UNITS = ("syschecker-agent",)
+
+
+def _unit(name: str) -> str:
+    return name if name.endswith((".service", ".socket", ".timer")) else name + ".service"
+
+
+def service_set(params: dict, run_cmd=None) -> tuple:
+    """Pflichtdienste einschalten und starten, verbotene Dienste abschalten und stoppen (Job service_set).
+    Socket-aktivierte Dienste (ssh.socket) gelten als eingeschaltet, solange ihr Socket läuft."""
+    run_ = run_cmd or run
+    enable = [n for n in params.get("enable") or [] if isinstance(n, str) and SERVICE_RE.match(n)]
+    disable = [n for n in params.get("disable") or [] if isinstance(n, str) and SERVICE_RE.match(n)]
+    if not enable and not disable:
+        raise ValueError("Keine gültigen Dienste angegeben")
+    log, failed = [], []
+    for name in enable:
+        unit = _unit(name)
+        base = unit.rsplit(".", 1)[0]
+        rc, out, _ = run_(["systemctl", "is-active", base + ".socket"], timeout=15)
+        if not unit.endswith(".socket") and rc == 0 and out.strip() == "active":
+            run_(["systemctl", "enable", base + ".socket"], timeout=60)
+            log.append("%s: startet über %s.socket bei der ersten Verbindung – eingeschaltet" % (name, base))
+            continue
+        rc, out, err = run_(["systemctl", "enable", "--now", unit], timeout=180)
+        if rc == 0:
+            log.append("%s: eingeschaltet und gestartet" % name)
+        else:
+            failed.append(name)
+            log.append("%s: FEHLER – %s" % (name, (err or out).strip()[-300:] or "systemctl enable --now fehlgeschlagen"))
+    for name in disable:
+        unit = _unit(name)
+        if unit.rsplit(".", 1)[0] in PROTECTED_UNITS:
+            log.append("%s: wird nie abgeschaltet (syschecker-Agent)" % name)
+            continue
+        rc, out, err = run_(["systemctl", "disable", "--now", unit], timeout=180)
+        base = unit.rsplit(".", 1)[0]
+        run_(["systemctl", "disable", "--now", base + ".socket"], timeout=60)
+        if rc == 0 or "not loaded" in (err or "") or "does not exist" in (err or "") or "No such file" in (err or ""):
+            log.append("%s: abgeschaltet und gestoppt" % name if rc == 0 else "%s: gibt es nicht – nichts zu tun" % name)
+        else:
+            failed.append(name)
+            log.append("%s: FEHLER – %s" % (name, (err or out).strip()[-300:]))
+    return (1 if failed else 0), "\n".join(log) + "\n", ""
+
+
+LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(_[A-Z]{2})?(\.[A-Za-z0-9-]{1,20})?(@[a-z]{1,20})?$")
+KEYBOARD_RE = re.compile(r"^[a-z]{2,8}([-_][a-z0-9]{1,20})?$")
+
+
+def locale_set(params: dict, run_cmd=None) -> tuple:
+    """Sprache (LANG) und Tastaturbelegung aus dem Profil setzen (Job locale_set) – wichtig z. B. für die
+    Anmeldung an der Proxmox-Konsole mit deutscher Tastatur."""
+    run_ = run_cmd or run
+    loc, kb = str(params.get("locale") or ""), str(params.get("keyboard") or "")
+    if (loc and not LOCALE_RE.match(loc)) or (kb and not KEYBOARD_RE.match(kb)) or not (loc or kb):
+        raise ValueError("Ungültige Sprache oder Tastatur")
+    log, ok = [], True
+    if loc:
+        if shutil.which("locale-gen"):
+            run_(["locale-gen", loc], timeout=300)
+        rc, out, err = run_(["localectl", "set-locale", "LANG=%s" % loc], timeout=60)
+        if rc != 0 and shutil.which("update-locale"):
+            rc, out, err = run_(["update-locale", "LANG=%s" % loc], timeout=60)
+        ok = ok and rc == 0
+        log.append("Sprache %s gesetzt" % loc if rc == 0 else "Sprache %s: FEHLER – %s" % (loc, (err or out).strip()))
+    if kb:
+        layout, _, variant = kb.replace("_", "-").partition("-")
+        if os.path.exists("/etc/default/keyboard"):     # Debian/Ubuntu: Konsole liest /etc/default/keyboard
+            cmd = ["localectl", "set-x11-keymap", layout, "pc105"] + ([variant] if variant else [])
+            rc, out, err = run_(cmd, timeout=60)
+            if rc == 0 and shutil.which("setupcon"):
+                run_(["setupcon", "--force", "--save"], timeout=120)
+        else:
+            rc, out, err = run_(["localectl", "set-keymap", kb], timeout=60)
+        ok = ok and rc == 0
+        log.append("Tastatur %s gesetzt" % kb if rc == 0 else "Tastatur %s: FEHLER – %s" % (kb, (err or out).strip()))
+    return (0 if ok else 1), "\n".join(log) + "\n", ""
 
 
 CLOUD_SUDOERS = "90-cloud-init-users"
@@ -5284,6 +5369,11 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
         elif jtype == "install":
             backend.refresh()
             rc, out, err = backend.install(validate_packages(params.get("packages")))
+        elif jtype == "remove" and params.get("only_installed"):
+            # verbotene Pakete laut Profil: nur entfernen, was wirklich installiert ist
+            have = {p.get("name") for p in backend.installed()}
+            pkgs = [p for p in validate_packages(params.get("packages")) if p.split("=", 1)[0] in have]
+            rc, out, err = backend.remove(pkgs) if pkgs else (0, "Keines der Pakete ist installiert – nichts zu tun.\n", "")
         elif jtype == "remove":
             rc, out, err = backend.remove(validate_packages(params.get("packages")))
         elif jtype == "autoremove":
@@ -5314,6 +5404,10 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = remove_user(params)
         elif jtype == "linux_harden":
             rc, out, err = linux_harden(params)
+        elif jtype == "service_set":
+            rc, out, err = service_set(params)
+        elif jtype == "locale_set":
+            rc, out, err = locale_set(params)
         elif jtype == "ssh_password":
             rc, out, err = ssh_password(params)
         elif jtype == "diagnose":

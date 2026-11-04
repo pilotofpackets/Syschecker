@@ -263,13 +263,13 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `update_cache` | `apt-get update` | `dnf makecache` |
 | `upgrade` | `apt-get upgrade` (optional nur Sicherheit oder einzelne Pakete) | `dnf upgrade [--security]` |
 | `full_upgrade` | `apt-get dist-upgrade` | `dnf distro-sync` |
-| `install` / `remove` | `apt-get install/remove` | `dnf install/remove` |
+| `install` / `remove` | `apt-get install/remove` (`remove` mit `only_installed`: nur, was installiert ist) | `dnf install/remove` |
 | `autoremove` | `apt-get autoremove --purge` | `dnf autoremove` |
 | `reboot` | `shutdown -r +N`; mit `only_if_required` nur, wenn ein Neustart aussteht (ab Agent 0.11.11) | |
 | `container_start` / `_stop` / `_restart` | Docker-/Podman-API | |
 | `compose_update` | `docker compose pull && up -d` | |
 | `image_prune` | ungenutzte (dangling) Images entfernen | |
-| `user_ensure` | Benutzer anlegen/anpassen (Gruppen, Shell, Passwort-Hash, SSH-Keys, sudo) – nie root/Systemkonten | |
+| `user_ensure` | Benutzer anlegen/anpassen (Gruppen, Shell, Passwort-Hash, SSH-Keys, sudo) – nie root/Systemkonten; mit `locked: true` als gesperrtes Konto ohne Zugangsdaten (Pflichtbenutzer laut Profil) | |
 | `network_apply` | Netzwerk aus dem Bauplan schreiben, mit automatischer Rückabwicklung nach 90 s | |
 | `cron_set` | Cronjob (de)aktivieren, Zeitplan ändern; Befehl nur mit `allow_cron_command_edit` | |
 | `autoupdate_set` | automatische OS-Updates (unattended-upgrades / dnf-automatic) ein/aus | |
@@ -277,6 +277,8 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `ssh_password` | SSH-Anmeldung mit Passwort für bestimmte Benutzer/alle erlauben oder sperren (mit `sshd -t`-Prüfung) | |
 | `user_edit` | Benutzer anlegen oder gezielt ändern: Passwort setzen/sperren, SSH-Keys hinzufügen/ersetzen/exklusiv oder per Fingerprint entfernen, Gruppen hinzufügen/entfernen/genau setzen, sudo, Shell | |
 | `linux_harden` | Grundschutz: `actions` aus `cloud_users` (Standardkonten des Cloud-Images löschen, Parameter `users`, nie die in `keep` und nie den letzten Admin), `cloud_sudo` (NOPASSWD-Regel `90-cloud-init-users` entfernen, nur wenn der Benutzer Admin bleibt), `x11_off` (`X11Forwarding no`, mit `sshd -t`-Prüfung). Ab Linux-Agent 0.11.11 | |
+| `service_set` | Dienste einschalten + starten (`enable`) bzw. abschalten + stoppen (`disable`), z. B. laut Profil; socket-aktivierte Dienste über ihren Socket, nie der syschecker-Agent. Ab Linux-Agent 0.11.11 | |
+| `locale_set` | Sprache (`locale`, z. B. `de_DE.UTF-8`) und Tastatur (`keyboard`, z. B. `de`) über `localectl`. Ab Linux-Agent 0.11.11 | |
 | `user_remove` | Benutzer sperren (Passwort und SSH-Key-Login, umkehrbar) oder löschen (optional mit Home) – nie root/Systemkonten, nie den letzten Admin | |
 | `nic_apply` / `nic_remove` | zusätzliche Netzwerkkarte einrichten (eigene Datei, Rückabwicklung) bzw. entfernen | |
 | `firewall_enable` | ufw/firewalld einschalten; SSH-Ports und bisher erreichbare Ports bleiben offen, ausgehend bleibt erlaubt. Erreicht der Agent syschecker danach nicht innerhalb von 60 s, wird die Firewall wieder in den vorherigen Zustand versetzt (ab Linux-Agent 0.11.6) | |

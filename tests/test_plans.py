@@ -221,14 +221,14 @@ def test_vlan_plan_installs_untagged_then_agent_applies(web, client, app):
     row = app.state.db.get_plan(pid)
     assert row["status"] == "verbunden" and row["host_id"] == creds["host_id"]
     jobs = {j["type"]: j for j in app.state.db.list_jobs(creds["host_id"], 50)}
-    assert set(jobs) == {"install", "user_ensure", "root_set", "time_set", "network_apply", "linux_harden", "upgrade",
-                         "reboot"}
+    assert set(jobs) == {"install", "remove", "user_ensure", "root_set", "time_set", "network_apply", "linux_harden",
+                         "upgrade", "reboot"}
     params = jobs["network_apply"]["params"]
     params = json.loads(params) if isinstance(params, str) else params
     assert params["network"]["vlan"] == 30
     # zweiter Report legt nichts doppelt an
     agent.post("/api/v1/agent/report", json=rep)
-    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 8
+    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 9
 
 
 # --------------------------------------------------------------------------
@@ -451,8 +451,11 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     jobs = app.state.db.query("SELECT type, params_json FROM jobs WHERE host_id = ? ORDER BY id", (creds["host_id"],))
     types = [j["type"] for j in jobs]
     # root gesperrt, Zeitzone aus dem Profil; Grundschutz nach den Benutzern; zum Schluss Updates + Neustart
-    assert types == ["install", "user_ensure", "root_set", "time_set", "linux_harden", "upgrade", "reboot"]
-    harden = json.loads(jobs[4]["params_json"])
+    # verbotene Pakete des Profils weg (nur wenn installiert), Sprache/Tastatur fürs Cloud-Image
+    assert types == ["install", "remove", "user_ensure", "root_set", "time_set", "linux_harden", "locale_set",
+                     "upgrade", "reboot"]
+    assert json.loads(jobs[1]["params_json"])["only_installed"] is True
+    harden = json.loads(jobs[5]["params_json"])
     assert harden["actions"] == ["cloud_users", "cloud_sudo", "x11_off"] and "ubuntu" in harden["users"]
     assert not set(harden["keep"]) & set(harden["users"])
     assert json.loads(jobs[-1]["params_json"]) == {"delay_minutes": 1, "only_if_required": True}
@@ -466,7 +469,7 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     rep = make_report("app01")
     rep["network"][0]["mac"] = mac
     agent.post("/api/v1/agent/report", json=rep)
-    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 7
+    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 9
     # Neu installieren: neue VM mit neuer MAC und neuem Token
     page = web.get(f"/plans/{pid}").text
     assert "Neu installieren" in page and "verbraucht" in page

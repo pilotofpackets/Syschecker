@@ -163,10 +163,11 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
     if accounts:
         for name in lines_of(profile.get("required_users")):
             if name not in accounts:
-                issues.append({"kind": "user", "severity": "critical", "message": f"Benutzerkonto {name} fehlt"})
+                issues.append({"kind": "user", "severity": "critical", "user": name, "missing": True,
+                               "message": f"Benutzerkonto {name} fehlt"})
         for name in lines_of(profile.get("forbidden_users")):
             if name in accounts:
-                issues.append({"kind": "user", "severity": "critical",
+                issues.append({"kind": "user", "severity": "critical", "user": name,
                                "message": f"Unerwünschtes Benutzerkonto {name} vorhanden"})
         allowed = set(lines_of(profile.get("allowed_admins")))
         if allowed:
@@ -182,19 +183,20 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
             for name in lines_of(profile.get("required_services")):
                 sv = svcs.get(name)
                 if not sv:
-                    issues.append({"kind": "service", "severity": "critical", "message": f"Dienst {name} fehlt"})
+                    issues.append({"kind": "service", "severity": "critical", "service": name, "missing": True,
+                                   "message": f"Dienst {name} fehlt"})
                 elif sv["sub"] == "socket":
                     pass            # Socket-Aktivierung (z. B. ssh.socket): startet bei der ersten Verbindung
                 elif sv["active"] != "active":
-                    issues.append({"kind": "service", "severity": "critical",
+                    issues.append({"kind": "service", "severity": "critical", "service": name,
                                    "message": f"Dienst {name} läuft nicht ({sv['active']})"})
                 elif sv["enabled"] not in ("enabled", "static", "alias", "indirect", "generated"):
-                    issues.append({"kind": "service", "severity": "warning",
+                    issues.append({"kind": "service", "severity": "warning", "service": name,
                                    "message": f"Dienst {name} startet nicht automatisch ({sv['enabled']})"})
             for name in lines_of(profile.get("forbidden_services")):
                 sv = svcs.get(name)
                 if sv and (sv["active"] == "active" or sv["enabled"] == "enabled"):
-                    issues.append({"kind": "service", "severity": "critical",
+                    issues.append({"kind": "service", "severity": "critical", "service": name, "forbidden": True,
                                    "message": f"Unerwünschter Dienst {name} ist aktiv/aktiviert"})
 
     expected_dns = lines_of(profile.get("expected_dns"))

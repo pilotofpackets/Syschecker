@@ -47,6 +47,10 @@ def for_issue(issue: dict) -> str | None:
     kind, msg = issue.get("kind"), issue.get("message") or ""
     if kind in ("firewall", "firewall_profile") and ("inaktiv" in msg or "fehlt" in msg):
         return "firewall_on"
+    if kind == "service" and issue.get("service") and not issue.get("missing"):
+        return ("service_off:" if issue.get("forbidden") else "service_on:") + issue["service"]
+    if kind == "user" and issue.get("user"):
+        return ("user_create:" if issue.get("missing") else "user_delete:") + issue["user"]
     if kind == "admin" and issue.get("user"):
         from .api import CLOUD_DEFAULT_USERS
         return ("cloud_user:" if issue["user"] in CLOUD_DEFAULT_USERS else "user_lock:") + issue["user"]
@@ -95,6 +99,20 @@ def build(db: Database, host: dict, key: str) -> tuple[str, dict, str]:
         return "linux_harden", {"actions": ["cloud_users", "cloud_sudo"], "users": [name], "keep": keep}, (
             f"Standardkonto {name} des Cloud-Images löschen (mit Home-Verzeichnis) und die „sudo ohne Passwort“-Regel "
             "von Cloud-Init entfernen. Ist es der letzte Admin, bleibt es bestehen.")
+    if key.startswith(("service_on:", "service_off:")):
+        on = key.startswith("service_on:")
+        name = key.split(":", 1)[1]
+        return "service_set", {"enable": [name]} if on else {"disable": [name]}, (
+            f"Dienst {name} einschalten und starten (Pflichtdienst laut Profil)." if on else
+            f"Dienst {name} abschalten und stoppen (laut Profil verboten).")
+    if key.startswith("user_create:"):
+        name = key[12:]
+        return "user_ensure", {"name": name, "locked": True}, (
+            f"Benutzer {name} als gesperrtes Konto anlegen (Pflichtbenutzer laut Profil, ohne Anmeldung). "
+            "Für Anmeldung mit Passwort oder SSH-Key den Benutzer im Profil unter „Weitere Benutzer“ eintragen.")
+    if key.startswith("user_delete:"):
+        return "user_remove", {"name": key[12:], "mode": "delete"}, (
+            f"Benutzer {key[12:]} löschen (laut Profil verboten; Home-Verzeichnis bleibt). Nie den letzten Admin.")
     if key.startswith("user_lock:"):
         return "user_remove", {"name": key[10:], "mode": "lock"}, (
             f"Benutzer {key[10:]} sperren (Passwort und SSH-Key-Anmeldung, umkehrbar).")

@@ -176,3 +176,86 @@ def test_linux_harden_job_validation(api, client):
     assert r.status_code == 400
     r = api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "linux_harden", "params": {"actions": ["x11_off"]}})
     assert r.status_code in (200, 201), r.text
+
+
+def test_new_vm_applies_whole_profile(app, client):
+    """Neuinstallation: auch verbotene Pakete, Dienste, Pflicht- und verbotene Benutzer, VM-Pakete, Sprache."""
+    from syschecker_server.api import queue_initial_plan_jobs
+    db = app.state.db
+    db.save_profile({"name": "web", "forbidden_packages": "telnetd\nnginx", "required_services": "ssh\nnginx",
+                     "forbidden_services": "apache2\nnginx", "required_users": "svc-backup\ndeploy",
+                     "forbidden_users": "guest\ndeploy", "allowed_admins": "root",
+                     "required_containers": "grafana",
+                     "install": {"username": "deploy", "password_hash": "$6$a$b", "locale": "de_DE.UTF-8",
+                                 "keyboard": "de", "vm_packages": ["qemu-guest-agent"], "extra_packages": ["nginx"]}})
+    pid = db.save_plan({"hostname": "lx09", "profile": "web", "method": "proxmox", "os": "linux", "users": [],
+                        "packages": [], "network": {}, "proxmox": {}}, "admin")
+    hid = enroll(client, "lx09")["host_id"]
+    queue_initial_plan_jobs(db, pid, hid)
+    jobs = [(j["type"], j["params"]) for j in sorted(db.list_jobs(hid, 50), key=lambda j: j["id"])]
+    by = {}
+    for t, p in jobs:
+        by.setdefault(t, []).append(p)
+    assert by["install"][0]["packages"] == ["nginx", "qemu-guest-agent"]             # VM-Pakete auch bei Proxmox
+    assert by["remove"] == [{"packages": ["telnetd"], "only_installed": True}]        # nginx ist gewollt -> bleibt
+    ensured = {p["name"]: p for p in by["user_ensure"]}
+    assert ensured["svc-backup"]["locked"] and "deploy" in ensured and not ensured["deploy"].get("locked")
+    assert [p["name"] for p in by["user_remove"]] == ["guest"]                         # deploy ist vorgesehen
+    assert by["service_set"] == [{"enable": ["ssh", "nginx"], "disable": ["apache2"]}]
+    assert by["locale_set"] == [{"locale": "de_DE.UTF-8", "keyboard": "de"}]
+    log = db.get_plan(pid)["log"]
+    assert "nginx steht in Profil/Bauplan als Paket und zugleich als verboten" in log
+    assert "deploy ist im Profil verboten" in log and "Erlaubte Admins" in log and "Pflicht-Container" in log
+    order = [t for t, _ in jobs]
+    assert order.index("service_set") < order.index("upgrade") < order.index("reboot") == len(order) - 1
+
+
+def test_agent_service_set_and_locale(monkeypatch):
+    calls = []
+
+    def run(cmd, timeout=60):
+        calls.append(cmd)
+        if cmd[:2] == ["systemctl", "is-active"]:
+            return (0, "active\n", "") if cmd[2] == "ssh.socket" else (3, "inactive\n", "")
+        if cmd[:3] == ["systemctl", "disable", "--now"] and cmd[3] == "telnet.service":
+            return 1, "", "Failed to disable unit: Unit file telnet.service does not exist."
+        return 0, "", ""
+    rc, out, _ = agent.service_set({"enable": ["ssh", "nginx"], "disable": ["telnet", "syschecker-agent"]}, run)
+    assert rc == 0 and "ssh.socket" in out and ["systemctl", "enable", "--now", "nginx.service"] in calls
+    assert "gibt es nicht" in out and not any("syschecker-agent" in " ".join(c) for c in calls)
+    calls.clear()
+    monkeypatch.setattr(agent.os.path, "exists", lambda p: p == "/etc/default/keyboard" or os.path.lexists(p))
+    rc, out, _ = agent.locale_set({"locale": "de_DE.UTF-8", "keyboard": "de-nodeadkeys"}, run)
+    assert rc == 0 and ["localectl", "set-locale", "LANG=de_DE.UTF-8"] in calls
+    assert ["localectl", "set-x11-keymap", "de", "pc105", "nodeadkeys"] in calls
+
+
+def test_locked_required_user(tmp_path):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/passwd").write_text("root:x:0:0::/root:/bin/bash\nsvc:x:998:998::/srv:/usr/sbin/nologin\n")
+    (tmp_path / "etc/group").write_text("sudo:x:27:\n")
+    rc, out, _ = agent.ensure_user({"name": "svc", "locked": True}, str(tmp_path))
+    assert rc == 0 and "gibt es bereits" in out                     # auch als Systemkonto: nichts zu tun
+    try:
+        agent.validate_user_params({"name": "x"})
+        raise AssertionError("ohne Zugangsdaten muss es scheitern")
+    except ValueError:
+        pass
+
+
+def test_fix_buttons_for_services_and_users(app, client):
+    db = app.state.db
+    hid = _host(app, client)
+    host = db.get_host(hid)
+    assert fixes.for_issue({"kind": "service", "service": "nginx", "message": "Dienst nginx läuft nicht"}) == \
+        "service_on:nginx"
+    assert fixes.for_issue({"kind": "service", "service": "x", "missing": True, "message": "fehlt"}) is None
+    assert fixes.for_issue({"kind": "service", "service": "telnet", "forbidden": True, "message": "."}) == \
+        "service_off:telnet"
+    assert fixes.for_issue({"kind": "user", "user": "svc", "missing": True, "message": "."}) == "user_create:svc"
+    assert fixes.for_issue({"kind": "user", "user": "guest", "message": "."}) == "user_delete:guest"
+    assert fixes.build(db, host, "service_on:nginx")[:2] == ("service_set", {"enable": ["nginx"]})
+    assert fixes.build(db, host, "user_create:svc")[:2] == ("user_ensure", {"name": "svc", "locked": True})
+    from syschecker_server.hostactions import fix_draft
+    _, jtype, _ = fix_draft(db, host, "user_create:svc", "admin")
+    assert jtype == "user_ensure"

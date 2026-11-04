@@ -125,7 +125,7 @@ def check_job_for_host(host: dict | None, jtype: str) -> None:
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für macOS nicht")
     if os_id != "windows" and jtype in ("win_install", "win_harden", "app_update"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Windows-Hosts")
-    if os_id in ("windows", "macos") and jtype == "linux_harden":
+    if os_id in ("windows", "macos") and jtype in ("linux_harden", "service_set", "locale_set"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Linux")
     if os_id != "macos" and jtype in ("mac_harden", "mac_notify"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für macOS")
@@ -146,6 +146,8 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if bad:
             raise ValueError(f"Ungültige Paketnamen: {', '.join(map(str, bad))}")
         clean["packages"] = list(pkgs)
+    if jtype == "remove" and params.get("only_installed"):
+        clean["only_installed"] = True
     if jtype == "upgrade" and params.get("security_only"):
         clean["security_only"] = True
     if jtype == "reboot":
@@ -153,6 +155,19 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         clean["delay_minutes"] = max(0, min(delay, 1440))
         if params.get("only_if_required") and str(params["only_if_required"]).lower() not in ("0", "false", "no"):
             clean["only_if_required"] = True
+    if jtype == "service_set":
+        svc_re = re.compile(r"^[A-Za-z0-9@._:-]{1,120}$")
+        on = [n for n in params.get("enable") or [] if isinstance(n, str) and svc_re.match(n)]
+        off = [n for n in params.get("disable") or [] if isinstance(n, str) and svc_re.match(n)]
+        if not on and not off or len(on) != len(params.get("enable") or []) or len(off) != len(params.get("disable") or []):
+            raise ValueError("Dienste: enable/disable mit gültigen Unit-Namen angeben")
+        clean.update(enable=on[:50], disable=off[:50])
+    if jtype == "locale_set":
+        loc, kb = str(params.get("locale") or "").strip(), str(params.get("keyboard") or "").strip()
+        if (loc and not re.match(r"^[A-Za-z]{2,3}(_[A-Z]{2})?(\.[A-Za-z0-9-]{1,20})?(@[a-z]{1,20})?$", loc)) or \
+                (kb and not re.match(r"^[a-z]{2,8}([-_][a-z0-9]{1,20})?$", kb)) or not (loc or kb):
+            raise ValueError("Sprache (z. B. de_DE.UTF-8) oder Tastatur (z. B. de) ungültig")
+        clean.update({k: v for k, v in (("locale", loc), ("keyboard", kb)) if v})
     if jtype == "linux_harden":
         actions = [a for a in params.get("actions") or [] if a in LINUX_HARDEN]
         if not actions:
@@ -167,7 +182,13 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if not CONTAINER_RE.match(name):
             raise ValueError("Ungültiger oder fehlender Containername")
         clean["container"] = name
-    if jtype == "user_ensure":
+    if jtype == "user_ensure" and params.get("locked"):
+        from .hostplan import RESERVED_USERS, USERNAME_RE
+        name = str(params.get("name") or "")
+        if not USERNAME_RE.match(name) or name in RESERVED_USERS:
+            raise ValueError(f"Ungültiger Benutzername: {name!r}")
+        clean.update(name=name, locked=True, password_hash="", ssh_keys=[], sudo=False, groups=[], shell="/bin/bash")
+    elif jtype == "user_ensure":
         from .hostplan import PlanError, normalize_user
         try:
             u = normalize_user(dict(params, password=None))
@@ -435,19 +456,56 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         return 0
     profile = db.get_profile(plan.get("profile") or "")
     n = 0
+    from .drift import lines_of, parse_requirements
     pkgs = hostplan.desired_packages(profile, plan)
+    if plan.get("method") == "proxmox" and profile:
+        # „VM-Pakete“ des Profils (z. B. qemu-guest-agent) gelten auch für Proxmox-VMs aus Cloud-Images
+        pkgs += [p for p in (profile.get("install") or {}).get("vm_packages") or [] if p and p not in pkgs]
     if profile and (profile.get("firewall_required") or "").strip() in ("1", "true", "yes", "on"):
         from .installers import family as _fam
         fw_pkg = "firewalld" if _fam(profile) in ("rhel", "suse") else "ufw"
         if fw_pkg not in pkgs:
             pkgs.append(fw_pkg)           # Debian-Cloud-Images haben keine Firewall dabei
+    forbidden = [name for name, _, _ in parse_requirements((profile or {}).get("forbidden_packages", ""))]
+    clash = [p for p in pkgs if p in forbidden]
+    if clash:
+        db.plan_log(plan_id, "Achtung: " + ", ".join(clash) + " steht in Profil/Bauplan als Paket und zugleich "
+                    "als verboten – wird installiert, nicht entfernt")
     if pkgs:
         db.create_job(host_id, "install", {"packages": pkgs}, created_by="bauplan")
         n += 1
-    for u in hostplan.desired_users(profile, plan):
+    if [p for p in forbidden if p not in pkgs]:
+        db.create_job(host_id, "remove", {"packages": [p for p in forbidden if p not in pkgs], "only_installed": True},
+                      created_by="bauplan")
+        n += 1
+    wanted_users = hostplan.desired_users(profile, plan)
+    names = {u["name"] for u in wanted_users}
+    for u in wanted_users:
         if u.get("ssh_keys") or u.get("password_hash"):
             db.create_job(host_id, "user_ensure", u, created_by="bauplan")
             n += 1
+    banned_users = set(lines_of((profile or {}).get("forbidden_users")))
+    for name in lines_of((profile or {}).get("required_users")):
+        # Pflichtbenutzer ohne eigene Zugangsdaten: als gesperrtes Konto anlegen (z. B. Dienstkonto)
+        if name not in names and name not in banned_users and hostplan.USERNAME_RE.match(name) \
+                and name not in hostplan.RESERVED_USERS:
+            db.create_job(host_id, "user_ensure", {"name": name, "locked": True, "password_hash": "", "ssh_keys": [],
+                                                   "sudo": False, "groups": [], "shell": "/bin/bash"},
+                          created_by="bauplan")
+            n += 1
+    for name in sorted(banned_users):
+        if name in names:
+            db.plan_log(plan_id, f"Achtung: {name} ist im Profil verboten, aber als Benutzer vorgesehen – bleibt")
+        elif hostplan.USERNAME_RE.match(name) and name not in hostplan.RESERVED_USERS:
+            db.create_job(host_id, "user_remove", {"name": name, "mode": "delete", "remove_home": True},
+                          created_by="bauplan")
+            n += 1
+    allowed_admins = set(lines_of((profile or {}).get("allowed_admins")))
+    if allowed_admins:
+        for u in wanted_users:
+            if u.get("sudo") and u["name"] not in allowed_admins:
+                db.plan_log(plan_id, f"Achtung: {u['name']} bekommt Admin-Rechte, steht im Profil aber nicht "
+                                     "unter „Erlaubte Admins“ – das wird als Abweichung gemeldet")
     pw_users = hostplan.ssh_password_users(profile, plan)
     if pw_users:                         # erst nach dem Anlegen der Benutzer (Jobs laufen in Reihenfolge)
         db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users}, created_by="bauplan")
@@ -476,6 +534,20 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
             u for u in CLOUD_DEFAULT_USERS if u not in users] if "cloud_users" in actions else []},
             created_by="bauplan")
         n += 1
+    inst = (profile or {}).get("install") or {}
+    if plan.get("method") == "proxmox" and (inst.get("locale") or inst.get("keyboard")):
+        # Cloud-Images sind englisch mit US-Tastatur; PXE/ISO setzt das schon der Installer
+        db.create_job(host_id, "locale_set", {k: inst[k].strip() for k in ("locale", "keyboard") if inst.get(k)},
+                      created_by="bauplan")
+        n += 1
+    svc_on = lines_of((profile or {}).get("required_services"))
+    svc_off = [s for s in lines_of((profile or {}).get("forbidden_services")) if s not in svc_on]
+    if svc_on or svc_off:
+        db.create_job(host_id, "service_set", {"enable": svc_on, "disable": svc_off}, created_by="bauplan")
+        n += 1
+    if lines_of((profile or {}).get("required_containers")):
+        db.plan_log(plan_id, "Hinweis: Pflicht-Container werden nur geprüft – Image und Einstellungen kennt "
+                             "syschecker nicht (z. B. per Git-Projekt mit docker compose ausrollen)")
     if profile and (profile.get("firewall_required") or "").strip() in ("1", "true", "yes", "on"):
         from .firewall import profile_ports
         ports = [{"port": int(p), "proto": proto} for p, proto in sorted(profile_ports(profile)) if p.isdigit()]
