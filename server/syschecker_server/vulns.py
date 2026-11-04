@@ -413,3 +413,66 @@ def group_hits(rows: list[dict]) -> list[dict]:
     out.sort(key=lambda g: g["published"], reverse=True)
     out.sort(key=lambda g: severity_rank(g["severity"]), reverse=True)
     return out
+
+
+# --------------------------------------------------------------------------
+# Lässt sich eine Lücke auf dem Host beheben? (nur anzeigen, was wirklich geht)
+# --------------------------------------------------------------------------
+
+_ABI = re.compile(r"(\d+\.\d+\.\d+-\d+)")          # Kernel-ABI im Paketnamen, z. B. linux-headers-6.8.0-142
+_META = re.compile(r"^linux-(?:image-|headers-|modules-)?[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*$")   # linux-generic …
+FIX_ORDER = {"update": 0, "reboot": 1, "cleanup": 2, "none": 3}
+
+
+def _abi_of(version: str) -> str:
+    """'6.8.0-147.147' oder '6.8.0-147-generic' -> '6.8.0-147'."""
+    m = _ABI.search(version or "")
+    return m.group(1) if m else ""
+
+
+def fix_states(db: Database, host: dict, groups: list[dict]) -> list[dict]:
+    """Ergänzt je Meldung und Paket, was zu tun ist: update (Update in den Paketquellen behebt es), reboot (behobener
+    Kernel installiert, läuft aber noch nicht), cleanup (neuerer Kernel läuft, altes Paket liegt nur noch herum) oder
+    none (noch kein Update verfügbar – z. B. noch nicht veröffentlicht oder nur mit Ubuntu Pro). Nur Linux-Pakete;
+    Windows/macOS-Meldungen gelten als behebbar (Updates/Programme)."""
+    if (host.get("os_id") or "") in ("windows", "macos"):
+        for g in groups:
+            g["fix"] = "update"
+        return groups
+    flavor = (ecosystems_for(host) or ([], [], "deb"))[2]
+    ups = {r["name"]: r["new_version"] for r in db.query("SELECT name, new_version FROM updates WHERE host_id = ?",
+                                                          (host["id"],))}
+    kernels = [r["version"] for r in db.query("SELECT version FROM packages WHERE host_id = ? AND name LIKE "
+                                              "'linux-image-%'", (host["id"],)) if _ABI.search(r["version"] or "")]
+    running = _abi_of(host.get("kernel") or "")
+
+    def ge(a: str, b: str) -> bool:
+        try:
+            return versions.compare(a, b, flavor) >= 0
+        except (ValueError, TypeError):
+            return False
+
+    def state(name: str, fixed: str) -> str:
+        if name in ups and ge(ups[name], fixed):
+            return "update"
+        if _ABI.search(name) and _abi_of(fixed):          # Kernelpaket mit ABI im Namen bekommt nie ein Update
+            if any(ge(k, fixed) for k in kernels):
+                return "cleanup" if running and ge(running, _abi_of(fixed)) else "reboot"
+            meta_fixed = fixed.replace("-", ".", 1)       # Metapakete: 6.8.0.147.147 statt 6.8.0-147.147
+            base = _abi_of(fixed).split("-")[0] + "."     # nur Kernel-Metapakete derselben Linie (nicht linux-firmware)
+            if any(_META.match(n) and v.startswith(base) and ge(v, meta_fixed) for n, v in ups.items()):
+                return "update"
+        return "none"
+    for g in groups:
+        for p in g["packages"]:
+            p["fix"] = state(p["name"], p["fixed"]) if p["fixed"] else "none"
+        g["fix"] = min((p["fix"] for p in g["packages"]), key=FIX_ORDER.get, default="none")
+    return groups
+
+
+def actionable_count(db: Database, host: dict) -> int:
+    """Meldungen, gegen die man auf dem Host jetzt etwas tun kann (für Reiter und Übersichten)."""
+    if not host.get("vuln_count"):
+        return 0
+    rows = db.query("SELECT v.* FROM vuln_hits v WHERE v.host_id = ?", (host["id"],))
+    return sum(1 for g in fix_states(db, host, group_hits(rows)) if g["fix"] != "none")

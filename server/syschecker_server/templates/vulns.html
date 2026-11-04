@@ -19,17 +19,18 @@ Täglicher Abgleich; {{ known }} Meldungen geladen.</p>
   {% if advisories %}<p style="margin:12px 0"><strong>{{ advisories|length }} Sicherheitsmeldung(en)</strong> auf {{ advisories|map(attribute='host_list')|sum(start=[])|map(attribute='id')|unique|list|length }} Host(s).</p>{% endif %}
   <div class="vuln-list">
   {% for a in advisories %}
-    <div class="vuln-item sev-{{ 'crit' if (a.severity or '')|lower in ('critical', 'high', 'important') else 'warn' if a.severity else 'none' }}">
+    <div class="vuln-item sev-{{ 'none' if a.fix == 'none' else 'crit' if (a.severity or '')|lower in ('critical', 'high', 'important') else 'warn' if a.severity else 'none' }}{{ ' waiting' if a.fix == 'none' }}">
       <div class="vuln-head">
         <a class="vuln-id" href="/vulns/{{ a.id }}">{{ a.id }}</a>
-        {% if a.severity %}<span class="badge {{ 'crit' if a.severity|lower in ('critical', 'high', 'important') else 'warn' }}">{{ a.severity }}</span>{% endif %}
+        {% if a.severity %}<span class="badge {{ '' if a.fix == 'none' else 'crit' if a.severity|lower in ('critical', 'high', 'important') else 'warn' }}">{{ a.severity }}</span>{% endif %}
+        {% if a.fix == 'none' %}<span class="badge" title="Auf keinem betroffenen Host gibt es bisher ein Update mit der Korrektur">noch kein Update</span>{% endif %}
         <span class="vuln-sum" title="{{ a.summary }}">{{ a.summary }}</span>
         <span class="muted vuln-date" title="hier bekannt seit {{ a.first_seen|dt }}">{{ (a.published or '')[:10] }}</span>
       </div>
       <div class="vuln-body">
         <div class="vuln-pkgs">
           <span class="vuln-ver">{{ a.hosts }} Host(s):</span>
-          {% for h in a.host_list %}<a class="pkg-chip host-chip" href="/hosts/{{ h.id }}?tab=vulns">{{ h.hostname }}</a>{% endfor %}
+          {% for h in a.host_list %}<a class="pkg-chip host-chip{{ ' muted' if h.fix == 'none' }}" href="/hosts/{{ h.id }}?tab=vulns" title="{{ {'update': 'Update verfügbar', 'reboot': 'Neustart nötig', 'cleanup': 'altes Paket – entfernen', 'none': 'noch kein Update verfügbar'}[h.fix] }}">{{ h.hostname }}{% if h.fix == 'reboot' %} ↻{% elif h.fix == 'none' %} ⏳{% endif %}</a>{% endfor %}
         </div>
         {% if a.cve_list %}<details class="vuln-cves"><summary>{{ a.cve_list|length }} CVE{{ 's' if a.cve_list|length != 1 }}</summary>
           <div>{% for c in a.cve_list %}<a class="mono" href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a>{% endfor %}</div></details>{% endif %}

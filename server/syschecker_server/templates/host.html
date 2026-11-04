@@ -58,7 +58,7 @@
   ('files', 'Dateien', 0, '', 'more'),
   ('changes', 'Änderungen', 0, '', 'more'),
   ('history', 'Verlauf', 0, '', 'more'),
-  ('vulns', 'Lücken', host.vuln_count or 0, 'crit'),
+  ('vulns', 'Lücken', host.vuln_count or 0, 'crit' if vuln_actionable else ''),
   ('desired', 'Soll-Zustand', 0, '', 'more'),
   ('jobs', 'Jobs', 0, '')] + ([('git', 'Git', git_behind or git_count, 'warn' if git_behind else '')] if host.os_id not in ('windows', 'macos') else [])) }}
 
@@ -454,28 +454,46 @@
 {% elif tab == 'vulns' %}
   <div class="panel">
     {% if vuln_hits %}
-    <div class="toolbar" style="margin:0 0 12px"><p style="margin:0"><strong>{{ vuln_groups|length }} Sicherheitsmeldung(en)</strong> betreffen {{ vuln_hits|map(attribute='package')|unique|list|length }} installierte(s) Paket(e).</p>
-      {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Sicherheitsupdates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="vulns"><button type="submit">Sicherheitsupdates installieren</button></form>{% endif %}</div>
-    <div class="vuln-list">
-    {% for g in vuln_groups %}
-      <div class="vuln-item sev-{{ 'crit' if g.severity|lower in ('critical', 'high', 'important') else 'warn' if g.severity else 'none' }}">
+    {% set act = vuln_groups|rejectattr('fix', 'equalto', 'none')|list %}{% set wait = vuln_groups|selectattr('fix', 'equalto', 'none')|list %}
+    {% set fixes = act|map(attribute='fix')|unique|list %}
+    <div class="toolbar" style="margin:0 0 12px"><p style="margin:0"><strong>{{ vuln_groups|length }} Sicherheitsmeldung(en)</strong>, davon
+      {% if act %}<strong>{{ act|length }} jetzt behebbar</strong>{% else %}<strong>keine</strong> jetzt behebbar{% endif %}{% if wait %} · {{ wait|length }} ohne verfügbares Update{% endif %}.</p>
+      {% if can('operator') %}<div class="page-actions">
+        {% if 'update' in fixes %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Sicherheitsupdates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="vulns"><button type="submit">Sicherheitsupdates installieren</button></form>{% endif %}
+        {% if 'reboot' in fixes %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="{{ host.hostname }} jetzt neu starten, damit der neue Kernel läuft?"><input type="hidden" name="type" value="reboot"><input type="hidden" name="back" value="vulns"><button type="submit" class="secondary">Neu starten</button></form>{% endif %}
+        {% if 'cleanup' in fixes %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Nicht mehr benötigte Pakete (alte Kernel) entfernen?"><input type="hidden" name="type" value="autoremove"><input type="hidden" name="back" value="vulns"><button type="submit" class="secondary">Alte Pakete entfernen</button></form>{% endif %}
+      </div>{% endif %}</div>
+    {% macro vuln_card(g) %}
+      <div class="vuln-item sev-{{ 'none' if g.fix == 'none' else 'crit' if g.severity|lower in ('critical', 'high', 'important') else 'warn' if g.severity else 'none' }}{{ ' waiting' if g.fix == 'none' }}">
         <div class="vuln-head">
           <a class="vuln-id" href="/vulns/{{ g.id }}">{{ g.id }}</a>
-          {% if g.severity %}<span class="badge {{ 'crit' if g.severity|lower in ('critical', 'high', 'important') else 'warn' }}">{{ g.severity }}</span>{% endif %}
+          {% if g.severity %}<span class="badge {{ '' if g.fix == 'none' else 'crit' if g.severity|lower in ('critical', 'high', 'important') else 'warn' }}">{{ g.severity }}</span>{% endif %}
+          {% if g.fix == 'update' %}<span class="badge ok">Update verfügbar</span>
+          {% elif g.fix == 'reboot' %}<span class="badge warn" title="Der behobene Kernel ist installiert, läuft aber erst nach einem Neustart">Neustart nötig</span>
+          {% elif g.fix == 'cleanup' %}<span class="badge" title="Ein neuerer Kernel läuft – betroffen ist nur ein altes, nicht mehr benutztes Paket">altes Paket – entfernen</span>
+          {% else %}<span class="badge" title="In den Paketquellen dieser Maschine gibt es noch keine Version mit der Korrektur">noch kein Update</span>{% endif %}
           <span class="vuln-sum" title="{{ g.summary }}">{{ g.summary }}</span>
           {% if g.published %}<span class="muted vuln-date">{{ g.published[:10] }}</span>{% endif %}
         </div>
         <div class="vuln-body">
           <div class="vuln-pkgs">
-            {% if g.same_versions %}<div class="vuln-ver"><span class="mono">{{ g.same_versions[0] }}</span> → <span class="mono ok-text">{{ g.same_versions[1] or 'Update' }}</span></div>{% endif %}
+            {% if g.same_versions %}<div class="vuln-ver"><span class="mono">{{ g.same_versions[0] }}</span> → <span class="mono {{ 'muted' if g.fix == 'none' else 'ok-text' }}">{{ g.same_versions[1] or 'Update' }}</span></div>{% endif %}
             {% for p in g.packages %}<span class="pkg-chip mono" {% if not g.same_versions %}title="{{ p.installed }} → {{ p.fixed }}"{% endif %}>{{ p.name }}{% if not g.same_versions %} <span class="muted">{{ p.installed }} → {{ p.fixed }}</span>{% endif %}</span>{% endfor %}
           </div>
           {% if g.cves %}<details class="vuln-cves"><summary>{{ g.cves|length }} CVE{{ 's' if g.cves|length != 1 }}</summary>
             <div>{% for c in g.cves %}<a class="mono" href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a>{% endfor %}</div></details>{% endif %}
         </div>
       </div>
-    {% endfor %}
-    </div>
+    {% endmacro %}
+    {% if act %}<div class="vuln-list">{% for g in act %}{{ vuln_card(g) }}{% endfor %}</div>{% endif %}
+    {% if wait %}
+    <details class="fold vuln-waiting" {{ 'open' if not act }} style="margin-top:{{ '14px' if act else '0' }}">
+      <summary>Ohne verfügbares Update ({{ wait|length }}) – nur beobachten</summary>
+      <div class="fold-body">
+        <p class="help" style="margin-top:0">Für diese Meldungen gibt es in den Paketquellen dieser Maschine noch keine Version mit der Korrektur – Updates installieren hilft hier nicht. Typisch: die Korrektur ist noch nicht veröffentlicht oder nur mit Ubuntu Pro (ESM) erhältlich. syschecker gleicht täglich ab; sobald ein Update bereitsteht, rückt die Meldung nach oben.</p>
+        <div class="vuln-list">{% for g in wait %}{{ vuln_card(g) }}{% endfor %}</div>
+      </div>
+    </details>{% endif %}
     {% elif vuln_covered %}<p class="muted">Keine bekannten Lücken in den installierten Paketen (Stand des letzten Abgleichs).</p>
     {% else %}<p class="muted">Für dieses System gibt es keine Sicherheitsmeldungen im OSV-Format (z. B. Fedora, Arch, RHEL).</p>{% endif %}
   </div>

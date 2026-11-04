@@ -193,3 +193,59 @@ def test_hits_grouped_per_advisory():
     k = g[1]
     assert [p["name"] for p in k["packages"]] == ["linux-headers-6.8.0-142", "linux-tools-6.8.0-142"]
     assert k["same_versions"] == ("6.8.0-142.142", "6.8.0-147.147") and k["cves"] == ["CVE-1", "CVE-2"]
+
+
+KERNEL_USN = {"id": "USN-8917-1", "summary": "Linux kernel vulnerabilities", "published": "2026-10-13T00:00:00Z",
+              "upstream": ["CVE-2026-9001"],
+              "affected": [{"package": {"name": "linux", "ecosystem": "Ubuntu:24.04:LTS"},
+                            "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "6.8.0-147.147"}]}]}]}
+
+
+def test_vulns_without_available_update_are_separated(app, client, web):
+    """Kernel-Lücke, für die es in den Paketquellen noch kein Update gibt: angezeigt, aber als „noch kein Update“
+    abgesetzt, kein Knopf „Sicherheitsupdates installieren“, Reiter nicht rot. Kommt das Kernel-Metapaket-Update,
+    wird sie behebbar; ist der neue Kernel installiert, aber nicht gestartet: Neustart."""
+    db = app.state.db
+    osv = FakeOsv()
+    osv.add("Ubuntu", USN, "2026-09-01T10:00:00Z")
+    osv.add("Ubuntu", KERNEL_USN, "2026-10-13T10:00:00Z")
+    vulns.sync(db, buckets=["Ubuntu"], fetch=osv)
+    creds = enroll(client, "k01")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    hid = creds["host_id"]
+    pk = [{"name": "linux-headers-6.8.0-142", "version": "6.8.0-142.142", "arch": "all", "source": "linux"},
+          {"name": "linux-image-6.8.0-142-generic", "version": "6.8.0-142.142", "arch": "amd64", "source": "linux"},
+          {"name": "openssl", "version": "3.0.13-0ubuntu3.1", "arch": "amd64"}]
+
+    def send(packages, updates, kernel="6.8.0-142-generic"):
+        r = report_with("k01", "ubuntu", "24.04", packages)
+        r["updates"], r["kernel"] = updates, {"release": kernel, "installed": [kernel]}
+        a.post("/api/v1/agent/report", json=r)
+    send(pk, [])
+    page = web.get(f"/hosts/{hid}?tab=vulns").text
+    assert "Ohne verfügbares Update (2)" in page and "Sicherheitsupdates installieren" not in page
+    assert "<strong>keine</strong> jetzt behebbar" in page and "noch kein Update" in page
+    assert '<span class="tab-n">2</span>' in page                                 # nicht rot
+    over = web.get("/vulns").text
+    assert "noch kein Update" in over and "⏳" in over
+    # openssl-Update verfügbar, Kernel-Metapaket noch nicht: eine behebbar
+    ossl = {"name": "openssl", "current_version": "3.0.13-0ubuntu3.1", "new_version": "3.0.13-0ubuntu3.5",
+            "arch": "amd64", "source": "noble-security", "security": True}
+    send(pk, [ossl])
+    page = web.get(f"/hosts/{hid}?tab=vulns").text
+    assert "<strong>1 jetzt behebbar</strong>" in page and "Sicherheitsupdates installieren" in page
+    assert "Ohne verfügbares Update (1)" in page and 'tab-n crit">2' in page
+    # Kernel-Metapaket kommt: auch der Kernel ist behebbar
+    meta = {"name": "linux-generic", "current_version": "6.8.0.142.142", "new_version": "6.8.0.147.147",
+            "arch": "amd64", "source": "noble-security", "security": True}
+    send(pk, [ossl, meta])
+    assert "Ohne verfügbares Update" not in web.get(f"/hosts/{hid}?tab=vulns").text
+    # neuer Kernel installiert, läuft aber noch der alte: Neustart; danach nur noch altes Paket aufräumen
+    pk2 = pk + [{"name": "linux-image-6.8.0-147-generic", "version": "6.8.0-147.147", "arch": "amd64", "source": "linux"}]
+    send(pk2, [ossl])
+    page = web.get(f"/hosts/{hid}?tab=vulns").text
+    assert "Neustart nötig" in page and ">Neu starten</button>" in page
+    send(pk2, [ossl], kernel="6.8.0-147-generic")
+    page = web.get(f"/hosts/{hid}?tab=vulns").text
+    assert "altes Paket – entfernen" in page and ">Alte Pakete entfernen</button>" in page

@@ -18,6 +18,18 @@ def vulns_page(request: Request, host: str = "", severity: str = "", user: str =
                db: Database = Depends(get_db), settings=Depends(get_settings)):
     rows = adminops.vuln_advisories(db, host, severity)
     hosts = db.list_hosts()
+    # je Host und Meldung: behebbar (Update/Neustart/altes Paket) oder noch kein Update verfügbar
+    states: dict = {}
+    for h in hosts:
+        if h.get("vuln_count"):
+            hits = db.query("SELECT * FROM vuln_hits WHERE host_id = ?", (h["id"],))
+            for g in vulns.fix_states(db, h, vulns.group_hits(hits)):
+                states[(h["id"], g["id"])] = g["fix"]
+    for a in rows:
+        for hh in a["host_list"]:
+            hh["fix"] = states.get((hh["id"], a["id"]), "update")
+        a["fix"] = min((hh["fix"] for hh in a["host_list"]), key=vulns.FIX_ORDER.get, default="none")
+    rows.sort(key=lambda a: a["fix"] == "none")          # behebbare zuerst, Reihenfolge sonst wie gehabt
     uncovered = [h for h in hosts if not vulns.covered(h)]
     return render(request, "vulns.html", advisories=rows, hosts=hosts, uncovered=uncovered, host_filter=host,
                   severity=severity, sync=db.query("SELECT * FROM vuln_sync ORDER BY bucket"),

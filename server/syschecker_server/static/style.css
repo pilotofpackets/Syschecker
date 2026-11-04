@@ -738,3 +738,6 @@ body.is-loading::before { content: ""; position: fixed; top: 0; left: 0; height:
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } body.is-loading::before { animation: none; width: 100%; } }
 .toast { background: color-mix(in srgb, var(--ok-bg) 70%, var(--panel)); }
 .toast.error { background: color-mix(in srgb, var(--crit-bg) 70%, var(--panel)); }
+/* Lücken ohne verfügbares Update: sichtbar, aber zurückgenommen */
+.vuln-item.waiting { opacity: .72; }
+.vuln-item.waiting:hover { opacity: 1; }
