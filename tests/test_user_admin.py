@@ -167,5 +167,5 @@ def test_people_filter_without_root(app, client, web):
                     {"name": "anna", "uid": 1000, "shell": "/bin/bash", "password": "set", "login": True}]
     a.post("/api/v1/agent/report", json=rep)
     page = web.get("/accounts?filter=human").text
-    assert "<strong>anna</strong>" in page and "<strong>root</strong>" not in page
-    assert "<strong>root</strong>" in web.get("/accounts?filter=login").text
+    assert '<div class="rl-title">anna' in page and '<div class="rl-title">root' not in page
+    assert '<div class="rl-title">root' in web.get("/accounts?filter=login").text

@@ -81,7 +81,7 @@ def test_bad_host_and_notification(app, host, web):
     assert db.get_host(hid)["baseline_score"] > score
     assert checks(db, hid)["firewall"]["excepted"] == "Firewall davor (pfSense)"
     page = web.get("/baseline").text
-    assert "pfSense" in page and "Firewall aktiv" in page
+    assert "pfSense" in page and "Firewall eingeschaltet" in page          # verständlicher Titel der Prüfung
     web.post(f"/hosts/{hid}/baseline/exception", data={"check_id": "firewall", "remove": "1"})
     assert checks(db, hid)["firewall"]["excepted"] is None
     # Prüfung global abschalten

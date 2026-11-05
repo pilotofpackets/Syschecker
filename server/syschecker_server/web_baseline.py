@@ -17,8 +17,18 @@ router = APIRouter(include_in_schema=False)
 @router.get("/baseline", response_class=HTMLResponse)
 def baseline_page(request: Request, group: str = "", user: str = Depends(require_web_user),
                   db: Database = Depends(get_db)):
+    data = baseline_overview(db, group)
+    # Prüfungen nach Thema, mit verständlichem Titel, Begründung und für welche Systeme sie gelten
+    topics = {k: {"icon": v[0], "title": v[1], "checks": []} for k, v in baseline.TOPICS.items()}
+    for cid in baseline.ALL_CHECKS:
+        topic, title, why = baseline.plain(cid)
+        st = data["stats"][cid]
+        topics[topic]["checks"].append({"id": cid, "title": title, "why": why, "systems": baseline.systems(cid),
+                                        "fail": st["fail"] or 0, "partial": st["partial"] or 0,
+                                        "off": cid in data["off"], "weight": baseline.ALL_CHECKS[cid][1]})
+    open_checks = sum(1 for t in topics.values() for c in t["checks"] if (c["fail"] or c["partial"]) and not c["off"])
     return render(request, "baseline.html", CHECKS=baseline.ALL_CHECKS, group=group, host_groups=groups.list_groups(db),
-                  **baseline_overview(db, group))
+                  topics=list(topics.values()), open_checks=open_checks, plain=baseline.plain, **data)
 
 
 def baseline_overview(db: Database, group: str = "") -> dict:

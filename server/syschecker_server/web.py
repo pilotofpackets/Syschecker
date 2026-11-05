@@ -98,7 +98,36 @@ webi18n.EN_FILTERS.update(ago=_ago_en, dt=_dt_en)
 # Englische Seiten: zweite Umgebung (Vorlagen beim Kompilieren übersetzt, eigener Cache), gleiche Globals
 templates_en = Jinja2Templates(env=webi18n.english_environment(templates.env))
 templates.env.globals["t"] = i18n.t
-templates.env.globals["profile_summary"] = hostplan.profile_summary   # Bauplan: gesperrte Werte „aus Profil“           # Daten mit festen Texten (z. B. Kommentar einer Standardliste)
+templates.env.globals["profile_summary"] = hostplan.profile_summary   # Bauplan: gesperrte Werte „aus Profil“
+
+
+def sec_counts(request) -> dict:
+    """Kennzahlen für die Unternavigation „Sicherheit“: {Bereich: (Zahl, Ton, Erklärung)}."""
+    db = request.app.state.db
+    day = int(time.time()) - 86400
+    out = {}
+    avg = db.one("SELECT ROUND(AVG(baseline_score)) AS a FROM hosts WHERE baseline_score IS NOT NULL")["a"]
+    if avg is not None:
+        out["baseline"] = (int(avg), "ok" if avg >= 90 else "warn" if avg >= 70 else "crit", "Durchschnitt von 100 Punkten")
+    n = db.one("SELECT COUNT(DISTINCT advisory_id) AS n FROM vuln_hits")["n"]
+    out["vulns"] = (n, "crit", "Sicherheitsmeldungen auf den Maschinen")
+    n = db.one("SELECT COUNT(*) AS n FROM host_seclog WHERE ts >= ? AND severity IN ('critical', 'warning')", (day,))["n"]
+    out["seclog"] = (n, "warn", "auffällige Ereignisse in 24 Stunden")
+    n = db.one("SELECT COUNT(*) AS n FROM host_users WHERE (password = 'empty' AND login = 1) OR "
+               "(system = 1 AND key_count > 0 AND name != 'root')")["n"]
+    out["accounts"] = (n, "crit", "auffällige Konten")
+    n = db.one("SELECT COUNT(*) AS n FROM file_changes WHERE ts >= ?", (day,))["n"]
+    out["files"] = (n, "", "Änderungen in 24 Stunden")
+    n = db.one("SELECT COUNT(DISTINCT host_id || '/' || rule_id) AS n FROM min_version_hits")["n"]
+    out["min"] = (n, "crit", "Maschinen unter einer Mindestversion")
+    from . import health
+    warn = health.config(db)["cert_warn"]
+    n = sum(1 for c in health.fleet_certs(db) if c["days"] <= warn)
+    out["certs"] = (n, "warn", f"laufen in {warn} Tagen ab oder sind abgelaufen")
+    return out
+
+
+templates.env.globals["sec_counts"] = sec_counts           # Daten mit festen Texten (z. B. Kommentar einer Standardliste)
 
 
 def _fix_globals() -> None:

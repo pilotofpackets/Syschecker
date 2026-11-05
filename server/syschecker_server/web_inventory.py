@@ -191,7 +191,14 @@ def accounts_data(db: Database, filter: str = "login", q: str = "") -> dict:
             if k.get("comment"):
                 e["comments"].add(k["comment"])
             e["where"].append({"user": r["name"], "hostname": r["hostname"], "host_id": r["id"]})
-    return {"by_name": sorted(by_name.items()), "host_total": host_total,
+    # Kennzahlen (verschiedene Kontonamen) für die Filter-Leiste
+    counts = db.one("SELECT COUNT(DISTINCT CASE WHEN login = 1 THEN name END) AS login, "
+                    "COUNT(DISTINCT CASE WHEN system = 0 AND uid != 0 THEN name END) AS human, "
+                    "COUNT(DISTINCT CASE WHEN admin = 1 THEN name END) AS admin, "
+                    "COUNT(DISTINCT CASE WHEN key_count > 0 THEN name END) AS keys, "
+                    "COUNT(DISTINCT CASE WHEN (password = 'empty' AND login = 1) OR (system = 1 AND key_count > 0 "
+                    "AND name != 'root') THEN name END) AS risky, COUNT(DISTINCT name) AS \"all\" FROM host_users")
+    return {"by_name": sorted(by_name.items()), "host_total": host_total, "counts": counts,
             "keys": sorted(keys.values(), key=lambda k: -len(k["where"]))}
 
 

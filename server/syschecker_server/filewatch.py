@@ -149,3 +149,34 @@ def notify(notifier, host: dict, changes: list[dict]) -> None:
         if c["diff"]:
             body += [ln for ln in c["diff"].splitlines() if not ln.startswith(("---", "+++"))][:15]
     notifier.emit("config_changed", f"{name}: {paths}{more}", "\n    ".join(body)[:3000], host)
+
+
+# Wofür ist die Datei da? (verständliche Beschreibung auf der Seite „Dateiänderungen“)
+DESCRIPTIONS = (
+    ("/etc/ssh/sshd_config", "Einstellungen der Fernanmeldung (SSH)"),
+    ("/etc/ssh/", "Fernanmeldung (SSH)"),
+    ("/etc/sudoers", "Wer Admin-Rechte bekommt (sudo)"),
+    ("/etc/passwd", "Liste der Benutzerkonten"), ("/etc/shadow", "Passwörter der Benutzerkonten (verschlüsselt)"),
+    ("/etc/group", "Benutzergruppen"), ("/etc/gshadow", "Benutzergruppen (geschützt)"),
+    ("/etc/hosts", "Feste Namen für Adressen im Netz"), ("/etc/resolv.conf", "DNS-Server (Namensauflösung)"),
+    ("/etc/fstab", "Welche Laufwerke beim Start eingebunden werden"),
+    ("/etc/crontab", "Geplante Aufgaben"), ("/etc/cron", "Geplante Aufgaben"),
+    ("/etc/apt/", "Paketquellen (woher Updates kommen)"), ("/etc/yum.repos.d/", "Paketquellen (woher Updates kommen)"),
+    ("/etc/zypp/", "Paketquellen (woher Updates kommen)"),
+    ("/etc/pam.d/", "Regeln für die Anmeldung"), ("/etc/security/", "Regeln für Anmeldung und Grenzen"),
+    ("/etc/systemd/", "Systemdienste"), ("/etc/netplan/", "Netzwerk-Einstellungen"),
+    ("/etc/network/", "Netzwerk-Einstellungen"), ("/etc/NetworkManager/", "Netzwerk-Einstellungen"),
+    ("/etc/ufw/", "Firewall"), ("/etc/firewalld/", "Firewall"), ("/etc/nftables", "Firewall"),
+    ("/etc/nginx/", "Webserver (nginx)"), ("/etc/apache2/", "Webserver (Apache)"), ("/etc/httpd/", "Webserver (Apache)"),
+    ("/etc/docker/", "Docker"), ("/etc/syschecker/", "syschecker-Agent"),
+    ("/etc/chrony", "Zeit-Synchronisierung"), ("/etc/systemd/timesyncd", "Zeit-Synchronisierung"),
+)
+
+
+def describe(path: str) -> str:
+    """Verständliche Beschreibung einer überwachten Datei ('' wenn unbekannt)."""
+    best = ""
+    for prefix, text in DESCRIPTIONS:
+        if path.startswith(prefix) and len(prefix) > len(best.split("\0")[0]):
+            best = prefix + "\0" + text
+    return best.split("\0", 1)[1] if best else ""

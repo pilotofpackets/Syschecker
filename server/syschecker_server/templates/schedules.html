@@ -1,120 +1,207 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
 {% block title %}Zeitpläne{% endblock %}
 {% block content %}
-<h1>Zeitpläne &amp; Wartungsfenster</h1>
-<p class="muted">Zeitzone <strong>{{ tz }}</strong> · jetzt {{ now_local }}.
-Zeitpläne legen Jobs zu festen Zeiten an. Wartungsfenster halten bestimmte Jobarten (z. B. Neustarts) zurück, bis das Fenster offen ist – auch manuell angelegte, außer „sofort“ ist angehakt.</p>
+{% call m.page_head('Zeitpläne & Wartungsfenster', 'Was automatisch passiert – und wann es passieren darf.') %}
+  {% if can('operator') %}<button type="button" data-open="dlg-sched">＋ Zeitplan</button>
+  <button type="button" class="secondary" data-open="dlg-win">＋ Wartungsfenster</button>{% endif %}
+{% endcall %}
 
-<div class="panel">
-  <h2 style="margin-top:0">Update-Steuerung</h2>
-  <dl class="facts">
-    <dt>Automatische Updates (syschecker)</dt><dd>{% if locked %}<span class="badge crit">global gesperrt</span> Zeitpläne, die Pakete ändern, werden übersprungen{% else %}<span class="badge ok">erlaubt</span>{% endif %}
-      {% if can('admin') %}<form class="inline" method="post" action="/updates/lock">{% if locked %}<button class="small secondary" type="submit">wieder erlauben</button>{% else %}<input type="hidden" name="lock" value="1"><button class="small danger" type="submit" data-confirm="Alle automatischen Paketänderungen aus Zeitplänen sperren?">komplett sperren</button>{% endif %}</form>{% endif %}</dd>
-    <dt>Gesperrte Hosts</dt><dd>{% for h in host_locks %}<a href="/hosts/{{ h.id }}?tab=updates">{{ h.hostname }}</a>{% if h.update_lock_reason %} <span class="muted">({{ h.update_lock_reason }})</span>{% endif %}{{ ', ' if not loop.last }}{% else %}<span class="muted">keine – sperren am Host unter „Updates“ (gilt dann auch für manuelle Jobs)</span>{% endfor %}</dd>
-    <dt>Automatische OS-Updates</dt><dd>an: {{ auto.on|length }} · aus: {{ auto.off|length }} · unbekannt: {{ auto.unknown|length }}
-      <span class="muted">(unattended-upgrades bzw. dnf-automatic – laufen unabhängig von syschecker)</span>
-      {% if can('operator') %}<form class="inline" method="post" action="/updates/os-autoupdate" data-confirm="Automatische OS-Updates auf allen Ubuntu/Debian/RHEL-Hosts ausschalten?"><button class="small secondary" type="submit">überall ausschalten</button></form>
-      <form class="inline" method="post" action="/updates/os-autoupdate" data-confirm="Automatische OS-Updates überall einschalten?"><input type="hidden" name="enabled" value="1"><button class="small secondary" type="submit">überall einschalten</button></form>{% endif %}
-      {% if auto.on %}<div class="muted" style="font-size:12px">an auf: {% for h in auto.on %}<a href="/hosts/{{ h.id }}?tab=updates">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}</dd>
-  </dl>
-  <p class="muted" style="font-size:12px">Tipp: „Paketquellen aktualisieren“ nachts um 02:00, „Update-Bericht senden“ um 06:30 und „Updates installieren (nur Sicherheit)“ nach eigenem Zeitplan – oder gar nicht und nur nach Bericht von Hand.</p>
-</div>
+{% call sec.explain('Kurz erklärt') %}
+  <p><strong>Zeitplan</strong> = „Mach das regelmäßig“, z. B. jede Nacht Sicherheitsupdates installieren oder jeden Morgen einen Bericht schicken.<br>
+  <strong>Wartungsfenster</strong> = „Das nur zu dieser Zeit“, z. B. Neustarts nur sonntags zwischen 4 und 6 Uhr. Alles, was in dieser Zeit erlaubt ist, wartet sonst – auch von Hand gestartete Aufträge, außer man wählt „sofort“.</p>
+  <p class="muted" style="margin:0">Uhrzeiten gelten in der Zeitzone <strong>{{ tz }}</strong> – es ist jetzt {{ now_local }} Uhr. Verpasste Termine (Server war aus) werden bis zu 6 Stunden nachgeholt.</p>
+{% endcall %}
 
-{% macro day_boxes() -%}
-<div style="display:flex;gap:10px;flex-wrap:wrap">{% for d in weekdays %}<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" name="days" value="{{ loop.index0 }}" checked> {{ d }}</label>{% endfor %}</div>
+{% if locked %}<div class="flash error"><strong>Automatische Paketänderungen sind gesperrt.</strong> Zeitpläne, die Updates installieren oder Pakete ändern, werden übersprungen. {% if can('admin') %}Aufheben unter „Update-Steuerung“.{% endif %}</div>{% endif %}
+
+<section class="panel week">
+  <div class="week-head"><h2>Die Woche im Überblick</h2>
+    <span class="week-legend"><span><i class="wk-win-key"></i>Wartungsfenster</span><span><i class="wk-run-key"></i>Zeitplan</span><span><i class="wk-now-key"></i>jetzt</span></span></div>
+  <div class="week-grid">
+    <div></div><div class="week-hours">{% for h in [0, 3, 6, 9, 12, 15, 18, 21] %}<span style="left:{{ h / 24 * 100 }}%">{{ '%02d'|format(h) }}:00</span>{% endfor %}</div>
+    {% for d in week %}
+    <div class="week-day{{ ' today' if loop.index0 == today }}">{{ d.label }}</div>
+    <div class="week-lane{{ ' today' if loop.index0 == today }}">
+      {% for w in d.windows %}<span class="wk-win{{ '' if w.on else ' off' }}{{ ' open' if w.open and loop.index0 == today }}" style="left:{{ w.left }}%;width:{{ w.width }}%" title="Wartungsfenster „{{ w.name }}“{{ '' if w.on else ' (aus)' }}"></span>{% endfor %}
+      {% for r in d.runs %}<span class="wk-run{{ '' if r.on else ' off' }}" style="left:{{ r.left }}%" title="{{ r.time }} Uhr – {{ r.name }}{{ '' if r.on else ' (pausiert)' }}">{{ r.icon }}</span>{% endfor %}
+      {% if loop.index0 == today %}<span class="wk-now" style="left:{{ now_pos }}%" title="jetzt"></span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+{{ m.ptabs([('zeitplaene', 'Zeitpläne', schedules|length), ('fenster', 'Wartungsfenster', windows|length), ('steuerung', 'Update-Steuerung', host_locks|length + (1 if locked else 0), 'crit' if locked else '')]) }}
+
+<section class="ptab" id="zeitplaene">
+  <div class="vt-grid">
+    {% for s in schedules %}
+    <div class="vt-card sched-card{{ ' off' if not s.enabled }}">
+      <div class="vt-head"><div style="display:flex;gap:12px;align-items:flex-start">
+          <span class="ev-icon" aria-hidden="true">{{ s.icon }}</span>
+          <div><h2>{{ s.action_plain }}</h2><div class="vt-id">{{ s.name }}</div></div></div>
+        {% if not s.enabled %}<span class="badge">pausiert</span>{% elif s.job_type in ('upgrade', 'full_upgrade', 'install', 'remove', 'autoremove') and locked %}<span class="badge crit">gesperrt</span>{% else %}<span class="badge ok">aktiv</span>{% endif %}</div>
+      <dl class="sched-facts">
+        <dt>Wann</dt><dd>{{ s.when_plain }}</dd>
+        <dt>Für</dt><dd>{{ s.target_plain }}</dd>
+        {% if s.waves %}<dt>Ablauf</dt><dd>in Wellen: {% for w in s.waves %}{{ w.group }} ({{ 'sofort' if loop.first else '+' ~ ('%g'|format(w.delay_hours)) ~ ' h' }}){{ ' → ' if not loop.last }}{% endfor %}{% if s.checks %}<br><span class="muted">mit Funktionsprüfung nach jeder Maschine</span>{% endif %}</dd>{% endif %}
+        <dt>Nächstes Mal</dt><dd>{{ s.next if s.enabled else '– (pausiert)' }}</dd>
+        <dt>Zuletzt</dt><dd>{% if s.last_run %}{{ s.last_run|dt }} <span class="muted">{{ s.last_result }}</span>{% else %}<span class="muted">noch nie</span>{% endif %}</dd>
+      </dl>
+      {% if can('operator') %}<div class="rl-actions" style="justify-content:flex-start;margin-top:auto">
+        <form class="inline" method="post" action="/schedules/{{ s.id }}/run" data-confirm="„{{ s.name }}“ jetzt sofort ausführen?"><button class="small" type="submit">▶ Jetzt ausführen</button></form>
+        <form class="inline" method="post" action="/schedules/{{ s.id }}/toggle"><button class="small secondary" type="submit">{{ 'Pausieren' if s.enabled else 'Fortsetzen' }}</button></form>
+        <form class="inline" method="post" action="/schedules/{{ s.id }}/delete" data-confirm="Zeitplan „{{ s.name }}“ löschen?"><button class="small danger" type="submit">Löschen</button></form>
+      </div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if can('operator') %}
+  {% set presets = [
+      ('Sicherheitsupdates jede Nacht', 'sec_updates', 'security', '03:00', [0,1,2,3,4,5,6], 'Jede Nacht um 3 Uhr, nur auf Maschinen mit offenen Sicherheitsupdates.'),
+      ('Neustart sonntags, wenn nötig', 'reboot', 'reboot', '04:00', [6], 'Sonntag 4 Uhr – nur Maschinen, die nach Updates einen Neustart brauchen.'),
+      ('Update-Bericht werktags', 'update_report', 'all', '07:00', [0,1,2,3,4], 'Montag bis Freitag um 7 Uhr eine Übersicht offener Updates.'),
+      ('Paketquellen nachts aktualisieren', 'update_cache', 'all', '02:00', [0,1,2,3,4,5,6], 'Damit die Update-Anzeige morgens aktuell ist – installiert nichts.')] %}
+  {% set missing = presets|rejectattr('0', 'in', existing)|list %}
+  {% if missing %}
+  <h3 class="sub-title">{{ 'Vorschläge zum Start' if not schedules else 'Weitere Vorschläge' }} <span class="muted" style="font-weight:400;font-size:13px">– mit einem Klick anlegen, später jederzeit änderbar</span></h3>
+  <div class="preset-grid">
+    {% for name, act, target, t, days, text in missing %}
+    <form method="post" action="/schedules" class="preset">
+      <input type="hidden" name="name" value="{{ name }}"><input type="hidden" name="action" value="{{ act }}">
+      <input type="hidden" name="target" value="{{ target }}"><input type="hidden" name="time" value="{{ t }}">
+      {% for d in days %}<input type="hidden" name="days" value="{{ d }}">{% endfor %}
+      <span class="ev-icon" aria-hidden="true">{{ ACTIONS[act][0] }}</span>
+      <span class="preset-text"><strong>{{ name }}</strong><small>{{ text }}</small></span>
+      <button type="submit" class="small secondary">Anlegen</button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endif %}
+  {% if not schedules and not can('operator') %}<div class="rowlist"><div class="rl-empty">Noch keine Zeitpläne.</div></div>{% endif %}
+</section>
+
+<section class="ptab" id="fenster">
+  <div class="vt-grid">
+    {% for w in windows %}
+    <div class="vt-card{{ ' off' if not w.enabled }}">
+      <div class="vt-head"><div style="display:flex;gap:12px;align-items:flex-start"><span class="ev-icon" aria-hidden="true">🕓</span>
+          <div><h2>{{ w.name }}</h2><div class="vt-id">{{ ('für Maschinen mit Profil „' ~ w.profile ~ '“') if w.profile else 'für alle Maschinen' }}</div></div></div>
+        {% if not w.enabled %}<span class="badge">aus</span>{% elif w.open %}<span class="badge ok">jetzt offen</span>{% else %}<span class="badge warn">geschlossen</span>{% endif %}</div>
+      <dl class="sched-facts">
+        <dt>Wann</dt><dd>{{ w.when_plain }}</dd>
+        <dt>Wartet bis dahin</dt><dd><div class="hchips">{% for t in w.job_types.split(',') %}<span class="hchip">{{ JOB_TYPES.get(t, t) }}</span>{% endfor %}</div></dd>
+        <dt>Öffnet wieder</dt><dd>{{ ('jetzt offen' if w.open else w.next) if w.enabled else '– (aus)' }}</dd>
+      </dl>
+      {% if can('operator') %}<div class="rl-actions" style="justify-content:flex-start;margin-top:auto">
+        <form class="inline" method="post" action="/windows/{{ w.id }}/toggle"><button class="small secondary" type="submit">{{ 'Ausschalten' if w.enabled else 'Einschalten' }}</button></form>
+        <form class="inline" method="post" action="/windows/{{ w.id }}/delete" data-confirm="Wartungsfenster „{{ w.name }}“ löschen? Zurückgehaltene Aufträge laufen dann sofort."><button class="small danger" type="submit">Löschen</button></form>
+      </div>{% endif %}
+    </div>
+    {% else %}
+    <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Keine Wartungsfenster – alle Aufträge laufen sofort.{% if can('operator') %} Mit „＋ Wartungsfenster“ legst du z. B. fest, dass Neustarts nur sonntags früh passieren.{% endif %}</div></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="ptab" id="steuerung">
+  <div class="vt-grid">
+    <div class="vt-card">
+      <div class="vt-head"><h2>Automatische Änderungen durch syschecker</h2>{% if locked %}<span class="badge crit">gesperrt</span>{% else %}<span class="badge ok">erlaubt</span>{% endif %}</div>
+      <p class="vt-desc">Notbremse: Gesperrt werden alle Zeitpläne übersprungen, die Updates installieren oder Pakete ändern – z. B. während einer heiklen Phase. Berichte laufen weiter.</p>
+      {% if can('admin') %}<form method="post" action="/updates/lock">{% if locked %}<button class="small" type="submit">Wieder erlauben</button>{% else %}<input type="hidden" name="lock" value="1"><button class="small danger" type="submit" data-confirm="Alle automatischen Paketänderungen aus Zeitplänen sperren?">Komplett sperren</button>{% endif %}</form>{% endif %}
+    </div>
+    <div class="vt-card">
+      <div class="vt-head"><h2>Gesperrte Maschinen</h2><span class="badge {{ 'warn' if host_locks }}">{{ host_locks|length }}</span></div>
+      <p class="vt-desc">Auf diesen Maschinen ändert syschecker gar keine Pakete – auch nicht von Hand. Sperren und entsperren am Host im Reiter „Updates“.</p>
+      <div class="hchips">{% for h in host_locks %}<a class="hchip warn" href="/hosts/{{ h.id }}?tab=updates" title="{{ h.update_lock_reason or '' }}">{{ h.hostname }}</a>{% else %}<span class="muted" style="font-size:13px">keine</span>{% endfor %}</div>
+    </div>
+    <div class="vt-card">
+      <div class="vt-head"><h2>Updates direkt vom Betriebssystem</h2></div>
+      <p class="vt-desc">Linux kann Sicherheitsupdates auch selbst installieren (unattended-upgrades bzw. dnf-automatic) – unabhängig von syschecker. Entweder das oder ein syschecker-Zeitplan, beides gleichzeitig ist meist unnötig.</p>
+      <div class="kv-strip" style="margin:0">
+        <div class="{{ 'zero' if not auto.on }}"><div class="n">{{ auto.on|length }}</div><div class="l">an</div></div>
+        <div class="{{ 'zero' if not auto.off }}"><div class="n">{{ auto.off|length }}</div><div class="l">aus</div></div>
+        <div class="zero"><div class="n">{{ auto.unknown|length }}</div><div class="l">unbekannt</div></div>
+      </div>
+      {% if can('operator') %}<div class="rl-actions" style="justify-content:flex-start">
+        <form class="inline" method="post" action="/updates/os-autoupdate" data-confirm="Automatische Updates des Betriebssystems überall einschalten?"><input type="hidden" name="enabled" value="1"><button class="small secondary" type="submit">Überall einschalten</button></form>
+        <form class="inline" method="post" action="/updates/os-autoupdate" data-confirm="Automatische Updates des Betriebssystems überall ausschalten?"><button class="small secondary" type="submit">Überall ausschalten</button></form></div>{% endif %}
+    </div>
+    {% if can('admin') %}
+    <div class="vt-card">
+      <div class="vt-head"><h2>Zeitzone</h2></div>
+      <p class="vt-desc">Gilt für alle Uhrzeiten auf dieser Seite.</p>
+      <form method="post" action="/schedules-timezone" class="form-row"><input name="timezone" value="{{ tz }}" placeholder="Europe/Berlin" aria-label="Zeitzone"><button type="submit" class="small secondary">Speichern</button></form>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+{% macro day_pills(checked) -%}
+<div class="daypick">{% for d in weekdays %}<label><input type="checkbox" name="days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in checked }}><span>{{ d }}</span></label>{% endfor %}</div>
+<div class="day-quick"><button type="button" class="small secondary" data-days="0123456">täglich</button><button type="button" class="small secondary" data-days="01234">Mo–Fr</button><button type="button" class="small secondary" data-days="56">Wochenende</button></div>
 {%- endmacro %}
 
-<div class="panel">
-  <h2 style="margin-top:0">Wartungsfenster</h2>
-  <table>
-    <tr><th>Name</th><th>Gilt für</th><th>Wann</th><th>Hält zurück</th><th>Status</th><th>Nächstes</th><th></th></tr>
-    {% for w in windows %}
-    <tr><td><strong>{{ w.name }}</strong></td><td>{{ ('Profil ' ~ w.profile) if w.profile else 'alle Hosts' }}</td><td>{{ w.when }}</td>
-      <td>{% for t in w.job_types.split(',') %}<span class="badge">{{ JOB_TYPES.get(t, t) }}</span> {% endfor %}</td>
-      <td>{% if not w.enabled %}<span class="badge">aus</span>{% elif w.open %}<span class="badge ok">offen</span>{% else %}<span class="badge warn">geschlossen</span>{% endif %}</td>
-      <td>{{ w.next }}</td>
-      <td>{% if can('operator') %}<form class="inline" method="post" action="/windows/{{ w.id }}/toggle"><button class="small secondary" type="submit">{{ 'deaktivieren' if w.enabled else 'aktivieren' }}</button></form>
-        <form class="inline" method="post" action="/windows/{{ w.id }}/delete" data-confirm="Wartungsfenster löschen? Zurückgehaltene Jobs laufen dann sofort."><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="7" class="muted">Keine Wartungsfenster – alle Jobs laufen sofort.</td></tr>{% endfor %}
-  </table>
-  {% if can('operator') %}
-  <details style="margin-top:12px"><summary>Neues Wartungsfenster</summary>
-  <form method="post" action="/windows" style="margin-top:12px">
+{% if can('operator') %}
+{% call m.drawer('dlg-sched', 'Neuer Zeitplan', 'In drei Schritten: was, wann, für welche Maschinen', action='/schedules', submit='Zeitplan anlegen') %}
+  <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Was soll passieren?</div>
+    <div class="choices">
+      {% for key, (icon, label, text, jt, extra) in ACTIONS.items() %}
+      <label class="choice"><input type="radio" name="action" value="{{ key }}" {{ 'checked' if key == 'sec_updates' }}><span><strong>{{ icon }} {{ label }}</strong><small>{{ text }}</small></span></label>
+      {% endfor %}
+      <label class="choice"><input type="radio" name="action" value="other"><span><strong>⚙️ Andere Aktion …</strong><small>Unter „Erweitert“ auswählen.</small></span></label>
+    </div></div></div>
+  <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Wann?</div>
+    <label class="field">Uhrzeit<input name="time" type="time" value="03:00" required></label>
+    {{ day_pills([0,1,2,3,4,5,6]) }}</div></div>
+  <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Für welche Maschinen?</div>
+    <div class="choices">
+      {% for k, l, t in [('security', 'mit offenen Sicherheitsupdates', 'Empfohlen für Updates: nur wo es etwas zu tun gibt.'), ('updates', 'mit offenen Updates', ''), ('reboot', 'die einen Neustart brauchen', 'Empfohlen für Neustarts.'), ('all', 'alle Maschinen', ''), ('group', 'aus einer Gruppe', ''), ('profile', 'mit einem Profil', ''), ('agent_outdated', 'mit veraltetem Agent', '')] %}
+      <label class="choice"><input type="radio" name="target" value="{{ k }}" {{ 'checked' if k == 'security' }}><span><strong>{{ l }}</strong>{% if t %}<small>{{ t }}</small>{% endif %}</span></label>
+      {% endfor %}
+    </div>
     <div class="fields">
-      <label class="field">Name<input name="name" required placeholder="Sonntag früh"></label>
-      <label class="field">Gilt für<select name="profile"><option value="">alle Hosts</option>{% for p in profiles %}<option value="{{ p.name }}">Profil {{ p.name }}</option>{% endfor %}</select></label>
-      <label class="field">Beginn<input name="start" type="time" value="04:00" required></label>
-      <label class="field">Dauer (Stunden)<input name="duration_hours" value="2" required></label>
-    </div>
-    <p style="margin:12px 0 6px">Tage</p>{{ day_boxes() }}
-    <p style="margin:12px 0 6px">Diese Jobarten nur im Fenster ausführen</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap">{% for t in gateable %}<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" name="job_types" value="{{ t }}" {{ 'checked' if t == 'reboot' }}> {{ JOB_TYPES[t] }}</label>{% endfor %}</div>
-    <button type="submit" style="margin-top:12px">Anlegen</button>
-  </form></details>{% endif %}
-</div>
+      <label class="field">Gruppe (bei „aus einer Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
+      <label class="field">Profil (bei „mit einem Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Nur …<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+    </div></div></div>
+  <details class="fold"><summary>Erweitert (Name, andere Aktionen, Wellen, Prüfungen)</summary><div class="fold-body" style="display:flex;flex-direction:column;gap:12px">
+    <label class="field">Name (leer = automatisch)<input name="name" placeholder="z. B. Sicherheitsupdates nachts"></label>
+    <label class="field">Andere Aktion (bei „Andere Aktion …“)<select name="job_type">{% for k, v in JOB_TYPES.items() %}{% if k not in ('user_ensure', 'network_apply', 'container_start', 'container_stop', 'container_restart', 'compose_update', 'cron_set', 'autoupdate_set', 'verify', 'ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove', 'linux_harden', 'service_set', 'locale_set') %}<option value="{{ k }}" {{ 'selected' if k == 'full_upgrade' }}>{{ v }}</option>{% endif %}{% endfor %}</select></label>
+    <label class="field">Pakete (für „Pakete entfernen“)<input name="packages" placeholder="z. B. telnetd"></label>
+    <div class="field">Zu installierende Pakete (für „Pakete installieren“){{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</div>
+    <label class="field">Neustart nach … Minuten (gibt angemeldeten Benutzern Zeit)<input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
+    <label class="check"><input type="checkbox" name="always" value="1"> Bericht auch senden, wenn alles aktuell ist</label>
+    <label class="field">In Wellen ausrollen – je Zeile: <code>Gruppe | Wartezeit in Stunden | gleichzeitig</code> (<code>*</code> = alle übrigen)
+      <textarea name="waves" rows="3" placeholder="Testgruppe | 0 | alle&#10;* | 24 | 5"></textarea></label>
+    <label class="check"><input type="checkbox" name="verify_auto" value="1" checked> Bei Wellen nach jeder Maschine prüfen, ob die Dienste wieder laufen</label>
+    <label class="field">Zusätzliche Prüfungen – je Zeile „service NAME“, „port NUMMER“ oder „url ADRESSE“<textarea name="checks" rows="2" placeholder="service nginx&#10;url https://localhost/health"></textarea></label>
+    <label class="field">Prüfung bis zu … Sekunden wiederholen<input name="verify_wait" type="number" value="180" min="0" max="900"></label>
+  </div></details>
+{% endcall %}
 
-<div class="panel">
-  <h2 style="margin-top:0">Zeitpläne</h2>
-  <table>
-    <tr><th>Name</th><th>Aktion</th><th>Hosts</th><th>Wann</th><th>Nächster Lauf</th><th>Letzter Lauf</th><th></th></tr>
-    {% for s in schedules %}
-    <tr><td><strong>{{ s.name }}</strong>{% if not s.enabled %} <span class="badge">pausiert</span>{% endif %}</td>
-      <td>{{ SERVER_ACTIONS.get(s.job_type) or JOB_TYPES.get(s.job_type, s.job_type) }}{% if '"security_only": true' in s.params_json %} (nur Sicherheit){% endif %}{% if s.job_type in ('upgrade', 'full_upgrade', 'install', 'remove', 'autoremove') and locked %} <span class="badge crit">gesperrt</span>{% endif %}</td>
-      <td>{{ targets.get(s.target, s.target) }}{% if s.profile %} {{ s.profile }}{% endif %}{% if s.group_name %} „{{ s.group_name }}“{% endif %}{% if s.role %} <span class="badge">{{ ROLE_FILTERS[s.role] }}</span>{% endif %}
-        {% if s.waves %}<div class="muted" style="font-size:12px">in Wellen: {% for w in s.waves %}{{ w.group }} ({{ 'sofort' if loop.first else '+' ~ ('%g'|format(w.delay_hours)) ~ ' h' }}, {{ w.batch or 'alle' }} gleichzeitig){{ ' → ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
-        {% if s.checks %}<div class="muted" style="font-size:12px">mit Funktionsprüfung nach jedem Host</div>{% endif %}
-      <td>{{ s.when }}</td><td>{{ s.next }}</td>
-      <td>{{ s.last_run|dt }} <span class="muted">{{ s.last_result }}</span></td>
-      <td>{% if can('operator') %}<form class="inline" method="post" action="/schedules/{{ s.id }}/run" data-confirm="Jetzt ausführen?"><button class="small secondary" type="submit">jetzt</button></form>
-        <form class="inline" method="post" action="/schedules/{{ s.id }}/toggle"><button class="small secondary" type="submit">{{ 'pausieren' if s.enabled else 'aktivieren' }}</button></form>
-        <form class="inline" method="post" action="/schedules/{{ s.id }}/delete" data-confirm="Zeitplan löschen?"><button class="small danger" type="submit">löschen</button></form>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="7" class="muted">Noch keine Zeitpläne.</td></tr>{% endfor %}
-  </table>
-  {% if can('operator') %}
-  <details style="margin-top:12px"><summary>Neuer Zeitplan</summary>
-  <form method="post" action="/schedules" style="margin-top:12px">
-    <div class="fields">
-      <label class="field">Name<input name="name" required placeholder="Sicherheitsupdates nachts"></label>
-      <label class="field">Aktion<select name="job_type">{% for k, v in SERVER_ACTIONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}{% for k, v in JOB_TYPES.items() %}{% if k not in ('user_ensure', 'network_apply', 'container_start', 'container_stop', 'container_restart', 'compose_update', 'cron_set', 'autoupdate_set', 'verify', 'ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove') %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ v }}</option>{% endif %}{% endfor %}</select></label>
-      <label class="field">Hosts<select name="target">{% for k, v in targets.items() %}<option value="{{ k }}" {{ 'selected' if k == 'security' }}>{{ v }}</option>{% endfor %}</select></label>
-      <label class="field">Rolle<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == '' }}>{{ v }}</option>{% endfor %}</select></label>
-      <label class="field">Profil (bei „mit Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
-      <label class="field">Gruppe (bei „aus Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
-      <label class="field">Uhrzeit<input name="time" type="time" value="03:00" required></label>
-      <label class="field">Pakete (für Entfernen)<input name="packages" placeholder="z. B. openssl"></label>
-      <div class="field" style="grid-column:1/-1">Zu installierende Pakete (Paketkatalog){{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</div>
-      <label class="field">Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
-    </div>
-    <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" name="security_only" value="1" checked> nur Sicherheitsupdates</label>
-    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="always" value="1"> Bericht auch senden, wenn alles aktuell ist</label>
-    <p class="muted" style="font-size:12px;margin:4px 0">Patch-Bericht: geht einmal im Monat für den Vormonat raus – z. B. Mo–Fr 07:00 → am ersten Werktag des Monats. Vorschau und Download: <a href="/reports">Berichte &amp; Export</a>.</p>
-    <p style="margin:12px 0 6px">Tage</p>{{ day_boxes() }}
-    <label class="field" style="margin-top:12px">In Wellen ausrollen (optional) – je Zeile: <code>Gruppe | Wartezeit in h | gleichzeitig</code>, <code>*</code> = alle übrigen
-      <textarea name="waves" rows="4" placeholder="Testgruppe | 0 | alle&#10;Reverse-Proxys | 24 | 1&#10;* | 24 | 5"></textarea></label>
-    <div style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:6px">
-      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="verify_auto" value="1" checked> Bei Wellen nach jedem Host prüfen: Dienste, die vorher liefen, laufen wieder</label>
-      <div class="fields" style="margin-top:8px">
-        <label class="field">Zusätzliche Prüfungen – je Zeile „service NAME“, „port NUMMER“ oder „url ADRESSE“<textarea name="checks" rows="3" placeholder="service haproxy&#10;port 443&#10;url https://localhost/health"></textarea></label>
-        <label class="field">Prüfung bis zu … Sekunden wiederholen (Dienste brauchen nach dem Boot)<input name="verify_wait" type="number" value="180" min="0" max="900"></label>
-      </div>
-      <p class="muted" style="font-size:12px;margin:4px 0 0">Schlägt die Prüfung fehl, hält der Rollout an – die nächsten Hosts bleiben unberührt.</p>
-    </div>
-    <p class="muted" style="font-size:12px;margin:4px 0">Leer = alle Hosts sofort. Mit Wellen startet die nächste Welle erst nach der Wartezeit und nur, wenn in der vorherigen nichts fehlgeschlagen ist.
-      „1 gleichzeitig“ heißt: ein Host nach dem anderen – beim Neustart erst, wenn der vorige wieder online ist. Gruppen: <a href="/groups">Maschinen → Gruppen</a>, Verlauf: <a href="/rollouts">Updates & Jobs → Rollouts in Wellen</a>.</p>
-    <button type="submit" style="margin-top:12px">Anlegen</button>
-  </form></details>
-  <p class="muted" style="margin-top:12px">Beispiele: „Updates installieren · mit Sicherheitsupdates · täglich 03:00, nur Sicherheit“ und
-  „Neustart · mit ausstehendem Neustart · So 04:00“. Verpasste Termine (Server war aus) werden bis zu 6 Stunden nachgeholt.</p>
-  {% endif %}
-</div>
-
-{% if can('admin') %}
-<div class="panel">
-  <form method="post" action="/schedules-timezone" class="form-row">
-    <label>Zeitzone für Zeitpläne und Wartungsfenster<input name="timezone" value="{{ tz }}" placeholder="Europe/Berlin"></label>
-    <button type="submit" class="secondary">Speichern</button>
-  </form>
-</div>
+{% call m.drawer('dlg-win', 'Neues Wartungsfenster', 'Bestimmte Aufträge nur zu dieser Zeit erlauben', action='/windows', submit='Wartungsfenster anlegen') %}
+  <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Wann ist Wartung erlaubt?</div>
+    <div class="fields"><label class="field">Beginn<input name="start" type="time" value="04:00" required></label>
+      <label class="field">Dauer<select name="duration_hours">{% for h in [1, 2, 3, 4, 6, 8, 12] %}<option value="{{ h }}" {{ 'selected' if h == 2 }}>{{ h }} Stunde{{ 'n' if h != 1 }}</option>{% endfor %}</select></label></div>
+    {{ day_pills([6]) }}</div></div>
+  <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Was soll bis dahin warten?</div>
+    <div class="pillpick">{% for t in gateable %}<label><input type="checkbox" name="job_types" value="{{ t }}" {{ 'checked' if t in ('reboot', 'upgrade', 'full_upgrade') }}><span>{{ JOB_TYPES[t] }}</span></label>{% endfor %}</div></div></div>
+  <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Für welche Maschinen?</div>
+    <select name="profile" aria-label="Maschinen"><option value="">alle Maschinen</option>{% for p in profiles %}<option value="{{ p.name }}">Maschinen mit Profil „{{ p.name }}“</option>{% endfor %}</select>
+    <label class="field" style="margin-top:10px">Name (leer = automatisch)<input name="name" placeholder="z. B. Sonntag früh"></label></div></div>
+{% endcall %}
 {% endif %}
+<script>
+// Schnellwahl der Tage (täglich, Mo–Fr, Wochenende)
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('.day-quick [data-days]');
+  if (!b) return;
+  var box = b.closest('.step-body').querySelector('.daypick');
+  box.querySelectorAll('input').forEach(function (i) { i.checked = b.dataset.days.indexOf(i.value) >= 0; });
+});
+</script>
 {% endblock %}

@@ -38,7 +38,8 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Benachrichtigungen**: E-Mail und Slack bei Sicherheitsupdates, Offline-Hosts, fehlgeschlagenen Jobs, Container-Problemen … – gezielt an das **verantwortliche Team** des Hosts (Teams mit Mitgliedern, weiteren Adressen und eigenen Kanälen – Slack, Microsoft Teams, Webhook –, Ansprechpartner und Standort je Host)
 - **Veraltete Programme** auf Windows- und macOS-Rechnern (Browser, PDF-Reader, Java, Zoom, VPN-Clients …): Windows über winget mit Aktualisieren per Knopf, macOS gegen den Homebrew-Katalog mit Erinnerung an den Benutzer; riskante Programme zählen als Sicherheitslücke – siehe [docs/clients.md](docs/clients.md#veraltete-programme)
 - **Inventar**: Aufstellung aller Rechner mit Hersteller, Modell, Seriennummer, CPU/RAM/Speicher, Betriebssystem, Support-Ende, Inventarnummer, Anschaffung, Garantie, Standort – CSV (Excel), JSON, CSV-Import, siehe [docs/inventar.md](docs/inventar.md)
-- **Sicherheitsprotokolle der Hosts**: fehlgeschlagene Anmeldungen, Sperren, Konten, Admin-Rechte, gelöschte Protokolle, Schadsoftware – von Linux, Windows und macOS, mit Meldung und Weiterleitung an Splunk/SIEM, siehe [docs/log-weiterleitung.md](docs/log-weiterleitung.md#sicherheitsprotokolle-der-hosts)
+- **Bereich Sicherheit** mit eigener Navigation (Grundschutz, Sicherheitslücken, Anmeldungen & Ereignisse, Benutzerkonten, Zertifikate, Dateiänderungen, Mindestversionen): jede Seite erklärt oben in Alltagssprache, worum es geht („Kurz erklärt“, einklappbar), Kennzahlen dienen als Filter, Prüfungen und Ereignisse haben verständliche Titel und eine Begründung, warum sie wichtig sind.
+- **Anmeldungen & Ereignisse** (Sicherheitsprotokolle der Hosts): fehlgeschlagene Anmeldungen, Sperren, Konten, Admin-Rechte, gelöschte Protokolle, Schadsoftware – von Linux, Windows und macOS, mit Meldung und Weiterleitung an Splunk/SIEM, siehe [docs/log-weiterleitung.md](docs/log-weiterleitung.md#sicherheitsprotokolle-der-hosts)
 - **Prometheus/Grafana**: `/api/v1/metrics` mit Hosts, Updates, Lücken, Grundschutz, Jobs, Meldungen, Proxmox, Backups und dem Zustand von syschecker selbst; Beispiel-Alarme und fertiges Grafana-Dashboard, siehe [docs/monitoring.md](docs/monitoring.md)
 - **Log-Weiterleitung**: Audit-Log und alle Ereignisse an **Syslog** (UDP/TCP/TLS, JSON oder CEF), **Splunk HEC** und SIEM per HTTP/JSON – mit Warteschlange, die bei Ausfällen nachholt, siehe [docs/log-weiterleitung.md](docs/log-weiterleitung.md)
 - **Schnittstellen**: REST-API (`/api/docs`) und Prometheus-Metriken (`/api/v1/metrics`)
@@ -143,14 +144,14 @@ Der Agent erkennt `/var/run/docker.sock` bzw. `/run/podman/podman.sock` automati
 
 ## Zeitpläne & Wartungsfenster
 
-Menü **Updates & Jobs → Zeitpläne & Wartungsfenster**:
+Menü **Updates & Jobs → Zeitpläne & Wartungsfenster**. Oben zeigt eine **Wochenübersicht**, wann Zeitpläne laufen (Punkte) und wann Wartungsfenster offen sind (Balken). Neue Zeitpläne entstehen in drei Schritten – *Was soll passieren?* (z. B. Sicherheitsupdates installieren, Neu starten, Update-Bericht), *Wann?* (Uhrzeit, Wochentage), *Für welche Maschinen?* – oder mit einem Klick aus den **Vorschlägen** (Sicherheitsupdates jede Nacht, Neustart sonntags wenn nötig, Update-Bericht werktags, Paketquellen nachts). Jeder Zeitplan steht als Karte in Klartext da („Jeden Tag um 03:00 Uhr – für Maschinen mit offenen Sicherheitsupdates“) mit *Jetzt ausführen*, *Pausieren* und *Löschen*; seltene Optionen (eigener Name, andere Aktionen, Wellen, Prüfungen) stehen unter „Erweitert“.
 
 - **Zeitplan**: legt zu festen Zeiten Jobs an, z. B. *Updates installieren (nur Sicherheit) · Hosts mit Sicherheitsupdates · täglich 03:00* oder *Neustart · Hosts mit ausstehendem Neustart · So 04:30*. Verpasste Termine (Server aus) werden bis zu 6 h nachgeholt.
 - **Wartungsfenster**: Jobarten wie Neustart oder Updates werden nur innerhalb des Fensters an den Agent ausgeliefert (für alle Hosts oder ein Profil). Außerhalb warten sie – auch manuell angelegte, außer „sofort (Wartungsfenster ignorieren)“ ist angehakt. Wartende Jobs zeigen, wann ihr Fenster öffnet.
 
 Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 
-**Update-Steuerung** (gleiche Seite):
+**Update-Steuerung** (gleiche Seite, Reiter „Update-Steuerung“):
 
 - **Update-Bericht senden**: Aktion für Zeitpläne – schickt per E-Mail/Slack, welche Hosts veraltete Pakete und Sicherheitsupdates haben (optional auch, wenn alles aktuell ist). Typisch: nachts „Paketquellen aktualisieren“, morgens „Update-Bericht senden“, installiert wird nach eigenem Zeitplan oder von Hand.
 - **Automatische Updates komplett sperren** (Admin): Zeitpläne, die Pakete ändern, werden übersprungen; Bericht und Paketquellen laufen weiter.

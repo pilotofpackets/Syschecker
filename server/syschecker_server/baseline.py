@@ -467,15 +467,109 @@ def update(db: Database, host: dict, notifier=None) -> dict:
 def fleet(db: Database, host_ids: set | None = None) -> list[dict]:
     rows = db.query("SELECT id, hostname, os_pretty, baseline_score FROM hosts WHERE last_report IS NOT NULL "
                     "ORDER BY baseline_score IS NULL, baseline_score, hostname COLLATE NOCASE")
-    fails = {}
-    for r in db.query("SELECT b.host_id, b.check_id FROM host_baseline b WHERE b.status = 'fail' AND NOT EXISTS ("
-                      "SELECT 1 FROM baseline_exceptions e WHERE e.host_id = b.host_id AND e.check_id = b.check_id)"):
-        fails.setdefault(r["host_id"], []).append(r["check_id"])
+    fails, partial = {}, {}
+    for r in db.query("SELECT b.host_id, b.check_id, b.status FROM host_baseline b WHERE b.status IN ('fail', 'partial') "
+                      "AND NOT EXISTS (SELECT 1 FROM baseline_exceptions e WHERE e.host_id = b.host_id AND "
+                      "e.check_id = b.check_id)"):
+        (fails if r["status"] == "fail" else partial).setdefault(r["host_id"], []).append(r["check_id"])
     off = disabled(db)
     out = []
     for r in rows:
         if host_ids is not None and r["id"] not in host_ids:
             continue
         r["fails"] = [ALL_CHECKS[c][0] for c in fails.get(r["id"], []) if c in ALL_CHECKS and c not in off]
+        # offene Punkte für die Anzeige: nicht erfüllt zuerst, dann teilweise (mit verständlichem Titel)
+        r["open"] = [{"id": c, "status": st, "title": PROBLEM.get(c) or plain(c)[1]}
+                     for st, src in (("fail", fails), ("partial", partial))
+                     for c in src.get(r["id"], []) if c in ALL_CHECKS and c not in off]
         out.append(r)
     return out
+
+
+# --------------------------------------------------------------------------
+# Erklärungen in Alltagssprache (Grundschutz-Seite): Thema, verständlicher Titel, warum es wichtig ist
+# --------------------------------------------------------------------------
+TOPICS = {"access": ("🔑", "Zugang & Anmeldung"), "updates": ("🔄", "Updates & Lücken"),
+          "network": ("🌐", "Netzwerk"), "system": ("🛡️", "Schutz des Systems")}
+PLAIN = {
+    "ssh_root": ("access", "Kein Zugang als Administrator „root“ per Passwort",
+                 "Angreifer probieren im Internet ständig root-Passwörter durch. Ohne Passwort-Anmeldung für root läuft das ins Leere."),
+    "ssh_password": ("access", "Fernanmeldung nur mit Schlüssel statt Passwort",
+                     "Ein Schlüssel lässt sich nicht erraten – ein Passwort schon."),
+    "ssh_empty": ("access", "Fernanmeldung nie ohne Passwort",
+                  "Ein Konto ohne Passwort wäre für jeden offen."),
+    "empty_passwords": ("access", "Kein Konto ohne Passwort",
+                        "Konten ohne Passwort kann jeder benutzen, der an die Maschine kommt."),
+    "uid0": ("access", "Nur ein Hauptadministrator",
+             "Versteckte zweite Administrator-Konten sind ein typisches Zeichen für einen Einbruch."),
+    "sudo_nopasswd": ("access", "Admin-Rechte nur mit Passwort",
+                      "Wer Admin-Befehle ohne Passwort ausführen darf, braucht nach einem Einbruch keine weitere Hürde."),
+    "win_rdp_nla": ("access", "Remotedesktop nur mit vorheriger Anmeldung (NLA)",
+                    "So sieht ein Angreifer nicht einmal den Anmeldebildschirm, ohne gültige Zugangsdaten."),
+    "win_guest": ("access", "Gastkonto ausgeschaltet",
+                  "Das Gastkonto braucht kein Passwort – jeder könnte sich damit anmelden."),
+    "win_admin": ("access", "Eingebauter Administrator aus oder mit wechselndem Passwort (LAPS)",
+                  "Gleiche Administrator-Passwörter auf vielen Rechnern öffnen nach einem Fund alle Türen."),
+    "mac_guest": ("access", "Gastzugang aus", "Ohne Gastzugang kommt niemand ohne eigenes Konto an den Mac."),
+    "mac_autologin": ("access", "Keine automatische Anmeldung",
+                      "Sonst ist der Mac nach dem Einschalten für jeden offen, der davor sitzt."),
+    "autoupdate": ("updates", "Sicherheitsupdates kommen automatisch",
+                   "Lücken werden oft schon wenige Tage nach Bekanntwerden ausgenutzt."),
+    "patches": ("updates", "Sicherheitsupdates sind installiert",
+                "Ein offenes Sicherheitsupdate heißt: Die Lücke ist bekannt und noch offen."),
+    "reboot": ("updates", "Kein Neustart offen",
+               "Manche Updates (z. B. am Systemkern) wirken erst nach einem Neustart."),
+    "eol": ("updates", "Betriebssystem bekommt noch Updates",
+            "Für ein System ohne Herstellerunterstützung werden neue Lücken nicht mehr geschlossen."),
+    "vulns": ("updates", "Keine bekannten Sicherheitslücken",
+              "Die installierte Software hat keine veröffentlichten Schwachstellen."),
+    "firewall": ("network", "Firewall eingeschaltet",
+                 "Die Firewall lässt nur die Verbindungen herein, die wirklich gebraucht werden."),
+    "insecure_services": ("network", "Keine unverschlüsselten Fernzugänge (Telnet, FTP, rsh)",
+                          "Diese alten Dienste übertragen Passwörter lesbar durchs Netz."),
+    "x11": ("network", "Keine grafische Weiterleitung über SSH (X11)",
+            "Ein Server braucht keine Fenster-Weiterleitung – abgeschaltet ist eine Angriffsfläche weniger."),
+    "win_smb1": ("network", "Veraltetes Dateifreigabe-Protokoll SMBv1 aus",
+                 "Über SMBv1 haben sich Erpressungstrojaner wie WannaCry verbreitet."),
+    "ntp": ("system", "Uhrzeit stimmt",
+            "Eine falsche Uhr stört Anmeldungen, Zertifikate und macht Protokolle unbrauchbar."),
+    "win_defender": ("system", "Virenschutz aktiv", "Erkennt und blockiert bekannte Schadsoftware."),
+    "win_uac": ("system", "Benutzerkontensteuerung an",
+                "Programme bekommen Admin-Rechte nur nach Rückfrage."),
+    "win_bitlocker": ("system", "Festplatte verschlüsselt (BitLocker)",
+                      "Bei Diebstahl des Geräts bleiben die Daten unlesbar."),
+    "win_secureboot": ("system", "Sicherer Start (Secure Boot)",
+                       "Verhindert, dass sich Schadsoftware schon vor Windows einnistet."),
+    "mac_filevault": ("system", "Festplatte verschlüsselt (FileVault)",
+                      "Bei Diebstahl des Geräts bleiben die Daten unlesbar."),
+    "mac_gatekeeper": ("system", "Nur geprüfte Programme (Gatekeeper)",
+                       "macOS startet nur Programme bekannter Entwickler ohne Rückfrage."),
+    "mac_sip": ("system", "Systemschutz (SIP) an", "Schützt die Systemdateien vor Veränderung – auch durch Admins."),
+}
+
+
+def plain(cid: str) -> tuple[str, str, str]:
+    """-> (Thema, verständlicher Titel, warum wichtig); unbekannte Prüfungen mit ihrem technischen Titel."""
+    return PLAIN.get(cid) or ("system", ALL_CHECKS.get(cid, (cid,))[0], "")
+
+
+def systems(cid: str) -> list[str]:
+    """Für welche Systeme es die Prüfung gibt (Linux, Windows, macOS)."""
+    return [n for n, d in (("Linux", CHECKS), ("Windows", WINDOWS_CHECKS), ("macOS", MAC_CHECKS)) if cid in d]
+
+
+# Kurzform eines nicht erfüllten Punkts (Chips in der Maschinenliste)
+PROBLEM = {
+    "ssh_root": "root darf sich per Passwort anmelden", "ssh_password": "Fernanmeldung mit Passwort möglich",
+    "ssh_empty": "Fernanmeldung ohne Passwort möglich", "empty_passwords": "Konto ohne Passwort",
+    "uid0": "weiteres Administrator-Konto", "sudo_nopasswd": "Admin-Rechte ohne Passwort",
+    "win_rdp_nla": "Remotedesktop ohne NLA", "win_guest": "Gastkonto an", "win_admin": "Administrator-Konto aktiv",
+    "mac_guest": "Gastzugang an", "mac_autologin": "automatische Anmeldung an",
+    "autoupdate": "keine automatischen Updates", "patches": "Sicherheitsupdates offen", "reboot": "Neustart offen",
+    "eol": "System ohne Updates (Support-Ende)", "vulns": "bekannte Sicherheitslücken",
+    "firewall": "Firewall aus", "insecure_services": "unverschlüsselter Fernzugang offen", "x11": "X11-Weiterleitung an",
+    "win_smb1": "SMBv1 an", "ntp": "Uhrzeit nicht synchron", "win_defender": "Virenschutz aus",
+    "win_uac": "Benutzerkontensteuerung aus", "win_bitlocker": "Festplatte unverschlüsselt",
+    "win_secureboot": "Secure Boot aus", "mac_filevault": "Festplatte unverschlüsselt",
+    "mac_gatekeeper": "Gatekeeper aus", "mac_sip": "Systemschutz aus",
+}

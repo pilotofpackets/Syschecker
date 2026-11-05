@@ -1,0 +1,18 @@
+{# Bausteine für den Bereich „Sicherheit“: Unternavigation und Erklär-Kasten. #}
+{% macro secnav(active) -%}
+{% set sc = sec_counts(request) %}
+<nav class="secnav" aria-label="Bereich Sicherheit">
+  {% for key, href, icon, label in [('baseline', '/baseline', '🛡️', 'Grundschutz'), ('vulns', '/vulns', '🩹', 'Sicherheitslücken'),
+      ('seclog', '/seclog', '🔔', 'Anmeldungen & Ereignisse'), ('accounts', '/accounts', '👤', 'Benutzerkonten'),
+      ('certs', '/certs', '🔒', 'Zertifikate'), ('files', '/files', '📄', 'Dateiänderungen'), ('min', '/min-versions', '📏', 'Mindestversionen')] %}
+  {% set c = sc.get(key) %}
+  <a href="{{ href }}" class="{{ 'on' if active == key }}"{% if active == key %} aria-current="page"{% endif %}><span class="si" aria-hidden="true">{{ icon }}</span>{{ label }}{% if c and c[0] %}<span class="sn {{ c[1] }}" title="{{ c[2] }}">{{ c[0] }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+{%- endmacro %}
+
+{% macro explain(title, icon='💡') -%}
+{# Kurze Erklärung in Alltagssprache – einklappbar, der Zustand bleibt je Seite gemerkt. #}
+<details class="explain" data-remember="explain" open><summary><span aria-hidden="true">{{ icon }}</span> {{ title }}</summary>
+  <div class="explain-body">{{ caller() }}</div></details>
+{%- endmacro %}

@@ -101,7 +101,8 @@ def test_os_autoupdate_display_and_jobs(app, client, web):
     assert db.list_jobs(hid)[0]["params"] == {"enabled": False}
     web.post("/updates/os-autoupdate", data={})
     assert len(db.list_jobs(hid)) == 2
-    assert "an: 1" in web.get("/schedules").text
+    page = web.get("/schedules").text
+    assert '<div class="n">1</div><div class="l">an</div>' in page
 
 
 def test_agent_autoupdate_unsupported_backend():

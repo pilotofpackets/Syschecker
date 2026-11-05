@@ -1,21 +1,47 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
 {% block title %}Zertifikate{% endblock %}
 {% block content %}
-<h1>TLS-Zertifikate</h1>
-<p class="muted">Alle Zertifikate, die die Agents auf ihren Hosts finden – in Dateien (Let's Encrypt, nginx, Apache, HAProxy, Postfix, Dovecot, /etc/pki, /etc/ssl, eigene Pfade)
-und an lokalen TLS-Ports. Zuerst die, die am frühesten ablaufen. Zertifizierungsstellen (CA) werden nicht aufgeführt. Warnung {{ cfg.cert_warn }} Tage, kritisch {{ cfg.cert_crit }} Tage vor Ablauf.</p>
-<form method="get" class="form-row"><label>Suche<input name="q" value="{{ q }}" placeholder="Name, Host, Aussteller"></label><button class="secondary" type="submit">Filtern</button></form>
-<div class="panel">
-  <table>
-    <tr><th>Gültig bis</th><th>Host</th><th>Name</th><th>Weitere Namen</th><th>Aussteller</th><th>Fundort</th></tr>
-    {% for c in certs %}
-    {% set days = c.days|round(0, 'floor')|int %}
-    <tr><td style="white-space:nowrap">{{ c.not_after|dt }}<br><span class="badge {{ 'crit' if days <= cfg.cert_crit else 'warn' if days <= cfg.cert_warn else 'ok' }}">{{ 'abgelaufen' if days < 0 else 'noch ' ~ days ~ ' Tage' }}</span></td>
-      <td><a href="/hosts/{{ c.host_id }}?tab=health">{{ c.hostname }}</a></td><td>{{ c.subject or '–' }}</td>
-      <td class="mono" style="font-size:12px">{{ (c.names or [])[:6]|join(', ') }}{% if (c.names or [])|length > 6 %} …{% endif %}</td>
-      <td>{{ c.issuer }}{% if c.issuer == c.subject %} <span class="muted">(selbst signiert)</span>{% endif %}</td>
-      <td class="mono" style="font-size:12px">{{ c.source }}</td></tr>
-    {% else %}<tr><td colspan="6" class="muted">Keine Zertifikate gefunden{{ ' für „' ~ q ~ '“' if q }}.</td></tr>{% endfor %}
-  </table>
+{{ sec.secnav('certs') }}
+{{ m.page_head('Zertifikate', 'Zertifikate sorgen für verschlüsselte Verbindungen – das Schloss im Browser. Läuft eines ab, zeigen Browser und Programme Warnungen oder verbinden sich gar nicht mehr.') }}
+
+{% call sec.explain('Kurz erklärt') %}
+  <p>Die Maschinen suchen Zertifikate in den üblichen Ordnern (Let's Encrypt, Webserver, Mailserver …) und an ihren verschlüsselten Diensten. Zuerst stehen die, die am frühesten ablaufen.
+  <span class="badge warn">gelb</span> = läuft in höchstens {{ cfg.cert_warn }} Tagen ab, <span class="badge crit">rot</span> = in höchstens {{ cfg.cert_crit }} Tagen oder schon abgelaufen.</p>
+  <p class="muted" style="margin:0">„Selbst signiert“ heißt: niemand Fremdes bestätigt die Echtheit – für interne Dienste oft in Ordnung, im Internet führt es zu Warnungen.</p>
+{% endcall %}
+
+<div class="kv-strip">
+  <a href="/certs?show=expired" class="{{ 'on' if show == 'expired' }} {{ 'crit' if counts.expired else 'zero' }}"><div class="n">{{ counts.expired }}</div><div class="l">abgelaufen</div></a>
+  <a href="/certs?show=soon" class="{{ 'on' if show == 'soon' }} {{ 'warn' if counts.soon else 'zero' }}"><div class="n">{{ counts.soon }}</div><div class="l">laufen bald ab ({{ cfg.cert_warn }} Tage)</div></a>
+  <a href="/certs" class="{{ 'on' if not show }} {{ 'ok' if counts.ok else 'zero' }}"><div class="n">{{ counts.ok }}</div><div class="l">noch lange gültig</div></a>
+  <div class="{{ 'zero' if not counts.self }}"><div class="n">{{ counts.self }}</div><div class="l">selbst signiert</div></div>
+</div>
+
+<div class="filterbar">
+  <form method="get">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}<div class="searchbox"><input name="q" value="{{ q }}" placeholder="Name, Maschine oder Aussteller" aria-label="Suche"></div></form>
+  <nav class="seg" aria-label="Anzeigen">
+    <a href="/certs{{ '?q=' ~ (q|urlq) if q }}" class="{{ 'on' if not show }}">alle</a>
+    <a href="/certs?show=soon{{ '&q=' ~ (q|urlq) if q }}" class="{{ 'on' if show == 'soon' }}">bald fällig</a>
+    <a href="/certs?show=expired{{ '&q=' ~ (q|urlq) if q }}" class="{{ 'on' if show == 'expired' }}">abgelaufen</a>
+  </nav>
+  <span class="spacer"></span><span class="result-note">{{ certs|length }} Zertifikat(e)</span>
+</div>
+
+<div class="rowlist" style="--rl-cols: 96px minmax(0, 1.6fr) minmax(0, 1.2fr)">
+  {% for c in certs %}
+  {% set days = c.days|round(0, 'floor')|int %}
+  {% set tone = 'crit' if days <= cfg.cert_crit else 'warn' if days <= cfg.cert_warn else '' %}
+  <div class="rl-row">
+    <div class="days-pill {{ tone }}" title="gültig bis {{ c.not_after|dt }}">{% if days < 0 %}<b>✕</b><small>abgelaufen</small>{% else %}<b>{{ days }}</b><small>{{ 'Tag' if days == 1 else 'Tage' }}</small>{% endif %}</div>
+    <div class="rl-main"><div class="rl-title">{{ c.subject or (c.names or ['–'])[0] }}</div>
+      <div class="rl-sub">{% if c.names %}auch für <span class="rl-mono">{{ (c.names or [])[:5]|join(', ') }}</span>{% if c.names|length > 5 %} … (+{{ c.names|length - 5 }}){% endif %}{% endif %}</div>
+      <div class="rl-sub">gültig bis {{ c.not_after|dt }}</div></div>
+    <div class="rl-main"><a href="/hosts/{{ c.host_id }}?tab=health">{{ c.hostname }}</a>
+      <div class="rl-sub">ausgestellt von {{ c.issuer or '?' }}{% if c.issuer and c.issuer == c.subject %} <span class="badge">selbst signiert</span>{% endif %}</div>
+      <div class="rl-sub rl-mono" title="Fundort">{{ c.source }}</div></div>
+  </div>
+  {% else %}<div class="rl-empty">{% if q or show %}Keine Zertifikate für diese Auswahl.{% else %}Noch keine Zertifikate gefunden.{% endif %}</div>{% endfor %}
 </div>
 {% endblock %}

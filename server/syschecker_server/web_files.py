@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 
@@ -22,7 +24,13 @@ def files_overview(db: Database, q: str = "") -> dict:
     changes = db.query(f"SELECT c.*, h.hostname FROM file_changes c JOIN hosts h ON h.id = c.host_id {where} "
                        "ORDER BY c.id DESC LIMIT 300", tuple(params))
     own = filewatch.patterns(db)
+    for c in changes:
+        c["about"] = filewatch.describe(c["path"])
+    day = int(time.time()) - 86400
+    recent = {"day": db.one("SELECT COUNT(*) AS n FROM file_changes WHERE ts >= ?", (day,))["n"],
+              "week": db.one("SELECT COUNT(*) AS n FROM file_changes WHERE ts >= ?", (day - 6 * 86400,))["n"]}
     return {"file_changes": changes, "patterns": list(own or filewatch.DEFAULT_PATTERNS), "custom": own is not None,
+            "recent": recent,
             "watched": db.one("SELECT COUNT(DISTINCT host_id) AS hosts, COUNT(*) AS files FROM host_files")}
 
 

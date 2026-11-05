@@ -126,7 +126,8 @@ def test_schedule_ui(app, client, web):
                                    "days": ["5", "6"], "job_types": ["reboot", "upgrade"]}, follow_redirects=False)
     assert "msg=" in r.headers["location"]
     page = web.get("/schedules").text
-    assert "Neustart Sonntag" in page and "So 04:30" in page and "Sa, So 22:00 für 6 h" in page
+    assert "Neustart Sonntag" in page and "Jeden Sonntag um 04:30 Uhr" in page
+    assert "Am Wochenende von 22:00 bis 04:00 Uhr" in page
     sid = db.one("SELECT id FROM schedules")["id"]
     web.post(f"/schedules/{sid}/run")
     assert db.list_jobs()[0]["type"] == "reboot" and db.list_jobs()[0]["params"] == {"delay_minutes": 5}

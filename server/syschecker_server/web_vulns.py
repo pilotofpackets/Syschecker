@@ -13,9 +13,16 @@ from .web import redirect, render
 router = APIRouter(include_in_schema=False)
 
 
+SEVERITY_PLAIN = {"critical": ("kritisch", "crit"), "high": ("hoch", "crit"), "important": ("hoch", "crit"),
+                  "moderate": ("mittel", "warn"), "medium": ("mittel", "warn"), "low": ("gering", ""),
+                  "negligible": ("gering", "")}
+FIX_PLAIN = {"update": "Update installieren", "reboot": "neu starten", "cleanup": "alten Kernel entfernen",
+             "none": "abwarten – noch kein Update"}
+
+
 @router.get("/vulns", response_class=HTMLResponse)
-def vulns_page(request: Request, host: str = "", severity: str = "", user: str = Depends(require_web_user),
-               db: Database = Depends(get_db), settings=Depends(get_settings)):
+def vulns_page(request: Request, host: str = "", severity: str = "", show: str = "",
+               user: str = Depends(require_web_user), db: Database = Depends(get_db), settings=Depends(get_settings)):
     rows = adminops.vuln_advisories(db, host, severity)
     hosts = db.list_hosts()
     # je Host und Meldung: behebbar (Update/Neustart/altes Paket) oder noch kein Update verfügbar
@@ -30,8 +37,18 @@ def vulns_page(request: Request, host: str = "", severity: str = "", user: str =
             hh["fix"] = states.get((hh["id"], a["id"]), "update")
         a["fix"] = min((hh["fix"] for hh in a["host_list"]), key=vulns.FIX_ORDER.get, default="none")
     rows.sort(key=lambda a: a["fix"] == "none")          # behebbare zuerst, Reihenfolge sonst wie gehabt
+    counts = {"all": len(rows), "fixable": sum(1 for a in rows if a["fix"] != "none"),
+              "waiting": sum(1 for a in rows if a["fix"] == "none"),
+              "hosts": len({h["id"] for a in rows for h in a["host_list"]})}
+    if show == "fixable":
+        rows = [a for a in rows if a["fix"] != "none"]
+    elif show == "waiting":
+        rows = [a for a in rows if a["fix"] == "none"]
+    for a in rows:
+        a["sev_plain"] = SEVERITY_PLAIN.get((a.get("severity") or "").lower(), (a.get("severity") or "", ""))
     uncovered = [h for h in hosts if not vulns.covered(h)]
     return render(request, "vulns.html", advisories=rows, hosts=hosts, uncovered=uncovered, host_filter=host,
+                  show=show, counts=counts, FIX_PLAIN=FIX_PLAIN,
                   severity=severity, sync=db.query("SELECT * FROM vuln_sync ORDER BY bucket"),
                   cfg=vulns.config(db, settings), running=vulns.running(),
                   needed=vulns.needed_buckets(db), known=db.one("SELECT COUNT(*) AS n FROM vuln_advisories")["n"])

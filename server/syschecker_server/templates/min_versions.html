@@ -1,47 +1,51 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
 {% block title %}Mindestversionen{% endblock %}
 {% block content %}
-<h1>Mindestversionen</h1>
-<p class="muted">Vorgaben wie „openssl mindestens 3.0.13-0ubuntu3.4“, z. B. nach einer Sicherheitslücke. Es wird nur
-abgeglichen und gemeldet, nichts automatisch installiert. Versionsnummern unterscheiden sich je Distribution –
-deshalb den OS-Filter nutzen.</p>
-{% if can('admin') %}
-<div class="panel">
-  <h2 style="margin-top:0">Neue Mindestversion</h2>
-  <form method="post" action="/min-versions">
-    <div class="form-row">
-      <label>Paket<input name="package" required placeholder="openssl"></label>
-      <label>Mindestversion<input name="min_version" required placeholder="3.0.13-0ubuntu3.4"></label>
-      <label>Gilt für (leer = alle)<input name="os_filter" list="oslist" placeholder="ubuntu 24.04"></label>
-      <datalist id="oslist">{% for o in os_list %}<option value="{{ o }}">{% endfor %}</datalist>
-      <label>Schweregrad<select name="severity"><option value="critical">kritisch</option><option value="warning">Warnung</option></select></label>
-    </div>
-    <div class="form-row">
-      <label style="flex:1">Grund / Verweis<input name="reason" placeholder="CVE-2024-12345, https://ubuntu.com/security/notices/…" style="width:100%"></label>
-      <button type="submit">Anlegen</button>
-    </div>
-  </form>
+{{ sec.secnav('min') }}
+{% call m.page_head('Mindestversionen', 'Eigene Vorgaben wie „openssl muss mindestens Version 3.0.13 haben“ – z. B. nach einer Warnung des Herstellers.') %}
+  {% if can('admin') %}<button type="button" data-open="dlg-min-new">＋ Neue Vorgabe</button>{% endif %}
+{% endcall %}
+
+{% call sec.explain('Kurz erklärt') %}
+  <p>Mit einer Mindestversion legst du fest, welche Version eines Programms mindestens installiert sein muss. syschecker zeigt dann jede Maschine, die darunter liegt, und meldet sie – installiert wird nichts von selbst. Mit „Betroffene aktualisieren“ wird das Programm auf genau diesen Maschinen aktualisiert.</p>
+  <p class="muted" style="margin:0">Tipp: Versionsnummern sehen je Linux-Variante anders aus (z. B. <code>3.0.13-0ubuntu3.4</code> bei Ubuntu). Deshalb kann eine Vorgabe auf ein System beschränkt werden.</p>
+{% endcall %}
+
+{% set broken = rules|selectattr('affected')|list %}
+<div class="kv-strip">
+  <div><div class="n">{{ rules|length }}</div><div class="l">Vorgaben</div></div>
+  <div class="{{ 'crit' if broken else 'zero' }}"><div class="n">{{ broken|length }}</div><div class="l">nicht überall erfüllt</div></div>
+  <div class="{{ 'crit' if broken else 'zero' }}"><div class="n">{{ broken|map(attribute='affected')|map('length')|sum }}</div><div class="l">Maschinen darunter</div></div>
 </div>
-{% endif %}
-{% for r in rules %}
-<div class="panel">
-  <div class="toolbar">
-    <div><strong class="mono">{{ r.package }} ≥ {{ r.min_version }}</strong>
-      <span class="badge {{ 'crit' if r.severity == 'critical' else 'warn' }}">{{ 'kritisch' if r.severity == 'critical' else 'Warnung' }}</span>
-      <span class="muted">{{ r.os_filter or 'alle Distributionen' }}</span>
-      {% if r.reason %}<div class="muted">{% if r.reason.startswith('http') %}<a href="{{ r.reason }}" target="_blank" rel="noopener">{{ r.reason }}</a>{% else %}{{ r.reason }}{% endif %}</div>{% endif %}
-      <div class="muted" style="font-size:12px">angelegt {{ r.created_at|dt }} von {{ r.created_by or '?' }}</div></div>
-    <div class="form-row" style="margin:0">
-      {% if r.affected and can('operator') %}<form method="post" action="/min-versions/{{ r.id }}/upgrade" data-confirm="Paket auf allen betroffenen Hosts aktualisieren?"><button type="submit">Betroffene aktualisieren</button></form>{% endif %}
-      {% if can('admin') %}<form method="post" action="/min-versions/{{ r.id }}/delete" data-confirm="Mindestversion löschen?"><button class="small danger" type="submit">Löschen</button></form>{% endif %}
+
+<div class="rowlist" style="--rl-cols: minmax(0, 1.3fr) minmax(0, 1.7fr) auto">
+  {% for r in rules %}
+  <div class="rl-row" style="align-items:start">
+    <div class="rl-main"><div class="rl-title"><span class="rl-mono" style="font-size:13.5px">{{ r.package }} ≥ {{ r.min_version }}</span>
+        <span class="badge {{ 'crit' if r.severity == 'critical' else 'warn' }}">{{ 'kritisch' if r.severity == 'critical' else 'Warnung' }}</span></div>
+      <div class="rl-sub">gilt für {{ r.os_filter or 'alle Systeme' }} · angelegt {{ r.created_at|dt }} von {{ r.created_by or '?' }}</div>
+      {% if r.reason %}<div class="rl-sub">{% if r.reason.startswith('http') %}<a href="{{ r.reason }}" target="_blank" rel="noopener">{{ r.reason }}</a>{% else %}{{ r.reason }}{% endif %}</div>{% endif %}</div>
+    <div>{% if r.affected %}<div class="crit-text" style="font-size:13px;margin-bottom:4px">{{ r.affected|length }} Maschine{{ 'n' if r.affected|length != 1 }} darunter:</div>
+      <div class="hchips">{% for v in r.affected %}<a class="hchip crit" href="/hosts/{{ v.host_id }}" title="{{ v.os_id }} {{ v.os_version }}">{{ v.hostname }} <span class="v">{{ v.installed }}</span></a>{% endfor %}</div>
+      {% else %}<span class="ok-text" style="font-size:13px">✓ überall erfüllt</span>{% endif %}</div>
+    <div class="rl-actions">
+      {% if r.affected and can('operator') %}<form class="inline" method="post" action="/min-versions/{{ r.id }}/upgrade" data-confirm="{{ r.package }} auf {{ r.affected|length }} Maschine(n) aktualisieren?"><button type="submit" class="small">Betroffene aktualisieren</button></form>{% endif %}
+      {% if can('admin') %}<form class="inline" method="post" action="/min-versions/{{ r.id }}/delete" data-confirm="Vorgabe „{{ r.package }} ≥ {{ r.min_version }}“ löschen?"><button class="small danger" type="submit" title="Vorgabe löschen">Löschen</button></form>{% endif %}
     </div>
   </div>
-  {% if r.affected %}
-  <table>
-    <tr><th>Host</th><th>OS</th><th>installiert</th></tr>
-    {% for v in r.affected %}<tr><td><a href="/hosts/{{ v.host_id }}">{{ v.hostname }}</a></td><td>{{ v.os_id }} {{ v.os_version }}</td><td class="mono"><span class="badge crit">{{ v.installed }}</span></td></tr>{% endfor %}
-  </table>
-  {% else %}<p><span class="badge ok">erfüllt</span> <span class="muted">kein Host liegt darunter</span></p>{% endif %}
+  {% else %}<div class="rl-empty">Noch keine Vorgaben. {% if can('admin') %}Mit „＋ Neue Vorgabe“ legst du die erste an.{% endif %}</div>{% endfor %}
 </div>
-{% else %}<div class="panel muted">Noch keine Mindestversionen festgelegt.</div>{% endfor %}
+
+{% if can('admin') %}
+{% call m.drawer('dlg-min-new', 'Neue Mindestversion', 'Welche Version muss mindestens installiert sein?', action='/min-versions', submit='Anlegen') %}
+  <label class="field">Programm (Paketname)<input name="package" required placeholder="openssl"></label>
+  <label class="field">Mindestens Version<input name="min_version" required placeholder="3.0.13-0ubuntu3.4"></label>
+  <label class="field">Gilt für (leer = alle Systeme)<input name="os_filter" list="oslist" placeholder="ubuntu 24.04"></label>
+  <datalist id="oslist">{% for o in os_list %}<option value="{{ o }}">{% endfor %}</datalist>
+  <label class="field">Wie wichtig?<select name="severity"><option value="critical">kritisch – rot markieren</option><option value="warning">Warnung – gelb markieren</option></select></label>
+  <label class="field">Grund oder Verweis (optional)<input name="reason" placeholder="CVE-2024-12345 oder Link zur Herstellermeldung"></label>
+{% endcall %}
+{% endif %}
 {% endblock %}

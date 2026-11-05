@@ -1,68 +1,92 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
 {% block title %}Sicherheitslücken{% endblock %}
 {% block content %}
 {% if running %}<meta http-equiv="refresh" content="10">{% endif %}
-<div class="toolbar">
-  <h1 style="margin:0">Bekannte Sicherheitslücken</h1>
-  {% if can('operator') %}<form class="inline" method="post" action="/vulns/sync"><button type="submit" {{ 'disabled' if running }}>{{ 'Abgleich läuft …' if running else 'Jetzt abgleichen' }}</button></form>{% endif %}
-</div>
-<p class="muted">Installierte Pakete im Vergleich mit den Sicherheitsmeldungen der Distributionen (Ubuntu USN, Debian DSA/DLA, Rocky RLSA,
-Alma ALSA, SUSE/openSUSE) aus <a href="https://osv.dev" target="_blank" rel="noopener">OSV</a>. Treffer = installierte Version ist älter als die korrigierte. <strong>Windows:</strong> jede fehlende Sicherheitsaktualisierung (KB) ist eine Lücke – mit CVEs und Schweregrad von Windows Update.
-Täglicher Abgleich; {{ known }} Meldungen geladen.</p>
+{{ sec.secnav('vulns') }}
+{% call m.page_head('Sicherheitslücken', 'Bekannte Schwachstellen in der installierten Software – und ob es schon eine Lösung gibt.') %}
+  {% if can('operator') %}<form class="inline" method="post" action="/vulns/sync"><button type="submit" class="secondary" {{ 'disabled' if running }}>{{ 'Abgleich läuft …' if running else '↻ Jetzt abgleichen' }}</button></form>{% endif %}
+{% endcall %}
 
-<div class="panel">
-  <form method="get" class="form-row">
-    <label>Host<select name="host"><option value="">alle</option>{% for h in hosts %}<option value="{{ h.id }}" {{ 'selected' if h.id == host_filter }}>{{ h.hostname }}{% if h.vuln_count %} ({{ h.vuln_count }}){% endif %}</option>{% endfor %}</select></label>
-    <label>Mindestens<select name="severity"><option value="">alle</option>{% for s in ['low', 'moderate', 'important', 'critical'] %}<option value="{{ s }}" {{ 'selected' if s == severity }}>{{ s }}</option>{% endfor %}</select></label>
-    <button type="submit" class="secondary">Filtern</button>
-  </form>
-  {% if advisories %}<p style="margin:12px 0"><strong>{{ advisories|length }} Sicherheitsmeldung(en)</strong> auf {{ advisories|map(attribute='host_list')|sum(start=[])|map(attribute='id')|unique|list|length }} Host(s).</p>{% endif %}
+{% call sec.explain('Kurz erklärt') %}
+  <p>Hersteller veröffentlichen Sicherheitsmeldungen, wenn in ihrer Software eine Schwachstelle gefunden wurde. syschecker vergleicht sie täglich mit dem, was auf den Maschinen installiert ist ({{ known }} Meldungen geladen).</p>
+  <div class="legend-row">
+    <span><span class="badge crit">behebbar</span> Es gibt schon ein Update – installieren (oder neu starten) und die Lücke ist zu.</span>
+    <span><span class="badge">⏳ noch kein Update</span> Der Hersteller hat noch keine Lösung veröffentlicht – nur beobachten, syschecker meldet sich, sobald es eine gibt.</span>
+  </div>
+{% endcall %}
+
+{% set qh = ('&host=' ~ host_filter) if host_filter else '' %}
+<div class="kv-strip">
+  <a href="/vulns?{{ qh[1:] }}" class="{{ 'on' if not show }} {{ 'crit' if counts.all else 'zero' }}"><div class="n">{{ counts.all }}</div><div class="l">Sicherheitsmeldungen</div></a>
+  <a href="/vulns?show=fixable{{ qh }}" class="{{ 'on' if show == 'fixable' }} {{ 'crit' if counts.fixable else 'zero' }}"><div class="n">{{ counts.fixable }}</div><div class="l">jetzt behebbar</div></a>
+  <a href="/vulns?show=waiting{{ qh }}" class="{{ 'on' if show == 'waiting' }} {{ 'zero' if not counts.waiting }}"><div class="n">{{ counts.waiting }}</div><div class="l">warten auf den Hersteller</div></a>
+  <div class="{{ 'warn' if counts.hosts else 'zero' }}"><div class="n">{{ counts.hosts }}</div><div class="l">betroffene Maschinen</div></div>
+</div>
+
+{{ m.ptabs([('meldungen', 'Meldungen', advisories|length), ('quelle', 'Datenquelle')]) }}
+
+<section class="ptab" id="meldungen">
+  <div class="filterbar">
+    <form method="get">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+      <select name="host" aria-label="Maschine" onchange="this.form.requestSubmit()"><option value="">alle Maschinen</option>{% for h in hosts if h.vuln_count or h.id == host_filter %}<option value="{{ h.id }}" {{ 'selected' if h.id == host_filter }}>{{ h.hostname }} ({{ h.vuln_count }})</option>{% endfor %}</select>
+      <select name="severity" aria-label="Schwere" onchange="this.form.requestSubmit()"><option value="">jede Schwere</option>{% for s, l in [('moderate', 'ab mittel'), ('important', 'ab hoch'), ('critical', 'nur kritisch')] %}<option value="{{ s }}" {{ 'selected' if s == severity }}>{{ l }}</option>{% endfor %}</select>
+    </form>
+    <span class="spacer"></span><span class="result-note">{{ advisories|length }} Meldung(en)</span>
+  </div>
   <div class="vuln-list">
   {% for a in advisories %}
-    <div class="vuln-item sev-{{ 'none' if a.fix == 'none' else 'crit' if (a.severity or '')|lower in ('critical', 'high', 'important') else 'warn' if a.severity else 'none' }}{{ ' waiting' if a.fix == 'none' }}">
+    <div class="vuln-item sev-{{ 'none' if a.fix == 'none' else a.sev_plain[1] or 'none' }}{{ ' waiting' if a.fix == 'none' }}">
       <div class="vuln-head">
-        <a class="vuln-id" href="/vulns/{{ a.id }}">{{ a.id }}</a>
-        {% if a.severity %}<span class="badge {{ '' if a.fix == 'none' else 'crit' if a.severity|lower in ('critical', 'high', 'important') else 'warn' }}">{{ a.severity }}</span>{% endif %}
-        {% if a.fix == 'none' %}<span class="badge" title="Auf keinem betroffenen Host gibt es bisher ein Update mit der Korrektur">noch kein Update</span>{% endif %}
-        <span class="vuln-sum" title="{{ a.summary }}">{{ a.summary }}</span>
+        {% if a.sev_plain[0] %}<span class="badge {{ '' if a.fix == 'none' else a.sev_plain[1] }}" title="Schwere laut Hersteller: {{ a.severity }}">{{ a.sev_plain[0] }}</span>{% endif %}
+        <span class="vuln-sum" title="{{ a.summary }}" style="font-weight:600;color:var(--text)">{{ a.summary or a.id }}</span>
+        <a class="vuln-id muted" href="/vulns/{{ a.id }}" style="font-size:12px">{{ a.id }}</a>
         <span class="muted vuln-date" title="hier bekannt seit {{ a.first_seen|dt }}">{{ (a.published or '')[:10] }}</span>
       </div>
-      <div class="vuln-body">
+      <div class="vuln-body" style="margin-top:6px">
         <div class="vuln-pkgs">
-          <span class="vuln-ver">{{ a.hosts }} Host(s):</span>
-          {% for h in a.host_list %}<a class="pkg-chip host-chip{{ ' muted' if h.fix == 'none' }}" href="/hosts/{{ h.id }}?tab=vulns" title="{{ {'update': 'Update verfügbar', 'reboot': 'Neustart nötig', 'cleanup': 'altes Paket – entfernen', 'none': 'noch kein Update verfügbar'}[h.fix] }}">{{ h.hostname }}{% if h.fix == 'reboot' %} ↻{% elif h.fix == 'none' %} ⏳{% endif %}</a>{% endfor %}
+          <span class="vuln-ver">{% if a.fix == 'none' %}⏳ <strong>Noch kein Update</strong> – betrifft{% else %}<strong>Was tun:</strong> {{ FIX_PLAIN[a.fix] }} auf{% endif %}</span>
+          {% for h in a.host_list %}<a class="pkg-chip host-chip{{ ' muted' if h.fix == 'none' }}" href="/hosts/{{ h.id }}?tab=vulns" title="{{ FIX_PLAIN[h.fix] }}">{{ h.hostname }}{% if h.fix == 'reboot' %} ↻{% elif h.fix == 'none' %} ⏳{% endif %}</a>{% endfor %}
         </div>
         {% if a.cve_list %}<details class="vuln-cves"><summary>{{ a.cve_list|length }} CVE{{ 's' if a.cve_list|length != 1 }}</summary>
           <div>{% for c in a.cve_list %}<a class="mono" href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a>{% endfor %}</div></details>{% endif %}
       </div>
       <div class="vuln-pkgs" style="margin-top:6px">
+        <span class="vuln-ver muted">Betroffene Software:</span>
+        {% for p in a.packages[:8] %}<span class="pkg-chip mono">{{ p }}</span>{% endfor %}
+        {% if a.packages|length > 8 %}<a class="muted" style="font-size:12px" href="/vulns/{{ a.id }}">… und {{ a.packages|length - 8 }} weitere</a>{% endif %}
         {% if a.same_versions %}<span class="vuln-ver"><span class="mono">{{ a.same_versions[0] }}</span> → <span class="mono ok-text">{{ a.same_versions[1] or 'Update' }}</span></span>
         {% elif a.fixed_versions %}<span class="vuln-ver">behoben in <span class="mono ok-text">{{ a.fixed_versions|join(', ') }}</span></span>{% endif %}
-        {% for p in a.packages[:12] %}<span class="pkg-chip mono">{{ p }}</span>{% endfor %}
-        {% if a.packages|length > 12 %}<a class="muted" style="font-size:12px" href="/vulns/{{ a.id }}">… und {{ a.packages|length - 12 }} weitere</a>{% endif %}
       </div>
     </div>
-  {% else %}<p class="muted">{% if known %}Keine bekannten Lücken auf den Hosts – sehr gut.{% else %}Noch keine Meldungen geladen.{% endif %}</p>{% endfor %}
+  {% else %}
+    <div class="rowlist"><div class="rl-empty">{% if show or host_filter or severity %}Keine Meldungen für diese Auswahl.{% elif known %}✓ Keine bekannten Lücken auf den Maschinen – sehr gut.{% else %}Noch keine Meldungen geladen – „Jetzt abgleichen“ startet den ersten Abgleich.{% endif %}</div></div>
+  {% endfor %}
   </div>
-  <p class="muted">Behebung: meist reicht „Updates installieren“ (nur Sicherheit). Bleibt ein Treffer danach stehen, fehlt die Paketquelle oder das Paket ist gehalten.</p>
-</div>
+</section>
 
-<div class="panel">
-  <h2 style="margin-top:0">Datenquelle</h2>
-  <table>
-    <tr><th>Distribution</th><th>Letzter Abgleich</th><th class="num">zuletzt geladen</th><th>Stand</th><th>Hinweis</th></tr>
-    {% for s in sync %}<tr><td>{{ s.bucket }}</td><td>{{ s.last_sync|dt }}</td><td class="num">{{ s.fetched }}</td><td class="mono" style="font-size:12px">{{ (s.last_modified or '–')[:19] }}</td>
-      <td>{% if s.error %}<span class="badge warn">{{ s.error }}</span>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="5" class="muted">Noch kein Abgleich. Benötigt: {{ needed|join(', ') or 'keine (noch keine passenden Hosts)' }}</td></tr>{% endfor %}
-  </table>
-  {% if uncovered %}<p class="muted">Ohne Daten (Fedora, Arch, RHEL u. a.): {% for h in uncovered %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} – dort helfen Mindestversionen und die Update-Anzeige.</p>{% endif %}
+<section class="ptab" id="quelle">
+  <p class="muted" style="margin:0 0 12px">Woher die Meldungen kommen: die Sicherheitsmeldungen der Linux-Distributionen (Ubuntu, Debian, Rocky, Alma, SUSE) über <a href="https://osv.dev" target="_blank" rel="noopener">OSV</a>. Bei Windows zählt jedes fehlende Sicherheitsupdate als Lücke, bei Windows und macOS außerdem riskante veraltete Programme (Browser, PDF-Reader …).</p>
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1fr) auto">
+    <div class="rl-head"><h2>Abgleich je Distribution</h2></div>
+    {% for s in sync %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title">{{ s.bucket }}</div><div class="rl-sub">Stand {{ (s.last_modified or '–')[:19] }}</div></div>
+      <div class="rl-main"><div>zuletzt {{ s.last_sync|dt }}</div><div class="rl-sub">{{ s.fetched }} Meldungen geladen</div></div>
+      <div>{% if s.error %}<span class="badge warn">{{ s.error }}</span>{% else %}<span class="badge ok">ok</span>{% endif %}</div>
+    </div>
+    {% else %}<div class="rl-empty">Noch kein Abgleich. Benötigt: {{ needed|join(', ') or 'keine (noch keine passenden Maschinen)' }}</div>{% endfor %}
+  </div>
+  {% if uncovered %}<p class="muted" style="margin-top:12px">Für diese Maschinen gibt es keine Meldungen (Fedora, Arch, RHEL u. a.): {% for h in uncovered %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} – dort helfen <a href="/min-versions">Mindestversionen</a> und die Update-Anzeige.</p>{% endif %}
   {% if can('admin') %}
-  <form method="post" action="/vulns/settings" class="form-row" style="margin-top:12px">
-    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled == '1' }}> täglich abgleichen</label>
-    <label>Quelle (leer = osv.dev; interner Spiegel: https://… oder file:///…)<input name="url" value="{{ cfg.url if cfg.url != 'https://osv-vulnerabilities.storage.googleapis.com' else '' }}" placeholder="https://osv-vulnerabilities.storage.googleapis.com" style="width:380px"></label>
-    <button type="submit" class="secondary">Speichern</button>
+  <form method="post" action="/vulns/settings" class="panel" style="margin-top:14px">
+    <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="enabled" value="1" {{ 'checked' if cfg.enabled == '1' }}> <span><strong>Täglich abgleichen</strong><br><span class="muted" style="font-size:13px">Der Server lädt dafür die Meldungen von <code>osv-vulnerabilities.storage.googleapis.com</code> (oder einem Spiegel). Erster Abgleich: einige tausend kleine Dateien, danach nur Änderungen.</span></span></label>
+    <div class="form-row" style="margin-top:12px">
+      <label style="flex:1">Eigene Quelle (optional – interner Spiegel: https://… oder file:///…)<input name="url" value="{{ cfg.url if cfg.url != 'https://osv-vulnerabilities.storage.googleapis.com' else '' }}" placeholder="https://osv-vulnerabilities.storage.googleapis.com"></label>
+      <button type="submit">Speichern</button>
+    </div>
   </form>
-  <p class="muted" style="font-size:12px">Der Server braucht dafür HTTPS-Zugriff auf <code>osv-vulnerabilities.storage.googleapis.com</code> (oder den Spiegel). Erster Abgleich: einige tausend kleine Dateien, danach nur Änderungen.</p>
   {% endif %}
-</div>
+</section>
 {% endblock %}

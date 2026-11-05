@@ -108,5 +108,7 @@ def test_plan_edit_keeps_vm_binding(app, web, pve):
     form["plan_id"] = str(pid)
     web.post("/plans", data=form)
     after = db.get_plan(pid)["plan"]["proxmox"]
-    assert {k: after[k] for k in ("vmid", "cluster", "node", "template")} == \
-        {k: before[k] for k in ("vmid", "cluster", "node", "template")}
+    # VMID, Umgebung und Node bleiben (sonst zeigte die VMID auf eine fremde VM); das Template gilt beim Neu-Aufsetzen
+    assert {k: after[k] for k in ("vmid", "cluster", "node")} == {k: before[k] for k in ("vmid", "cluster", "node")}
+    assert str(after["template"]) == "9001" and str(after["built_template"]) == str(before["template"])
+    assert "Template geändert" in db.get_plan(pid)["log"]

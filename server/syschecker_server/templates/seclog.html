@@ -1,48 +1,55 @@
 {% extends "base.html" %}
-{% block title %}Sicherheitsprotokolle{% endblock %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
+{% block title %}Anmeldungen & Ereignisse{% endblock %}
 {% block content %}
-<h1>Sicherheitsprotokolle der Hosts{% if host %} – {{ host.hostname }}{% endif %}</h1>
-<p class="muted">Ausgewählte, sicherheitsrelevante Einträge aus den Protokollen der Rechner: fehlgeschlagene Anmeldungen und Sperren, Anmeldungen aus der Ferne (SSH, RDP),
-  Konten angelegt/gelöscht, Admin-Rechte vergeben, Protokoll gelöscht, Dienst installiert, Schadsoftware, Virenschutz aus. Die Agents liefern sie mit jedem Bericht (alle 5 Minuten);
-  {% if cfg.forward %}alles geht zusätzlich über die <a href="/settings/log-forwarding">Log-Weiterleitung</a> an Syslog/Splunk/SIEM (Typ <code>hostlog</code>).{% else %}die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %}
-  Kein Ersatz für einen vollständigen Log-Forwarder.</p>
-{% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – siehe „Einstellungen“ unten.</div>{% endif %}
+{{ sec.secnav('seclog') }}
+{% call m.page_head('Anmeldungen & Ereignisse' ~ (' – ' ~ host.hostname if host else ''), 'Was auf den Maschinen sicherheitsrelevant passiert ist: Anmeldungen, neue Konten, Admin-Rechte, Virenschutz …') %}
+  <a class="btn small secondary" href="/api/v1/seclog?days={{ days }}{{ '&kind=' ~ kind if kind }}{{ '&host_id=' ~ host.id if host }}" title="Für Skripte und Auswertungen">JSON</a>
+  {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-seclog">⚙ Einstellungen</button>{% endif %}
+{% endcall %}
 
-<div class="grid">
-  {% for k, (label, sev) in SECLOG_KINDS.items() if counts.get(k) %}
-  <a class="tile {{ 'crit' if sev == 'critical' else 'warn' if sev == 'warning' else '' }}" href="/seclog?kind={{ k }}&days={{ days }}{{ '&host_id=' ~ host.id if host }}" style="color:inherit"><div class="num">{{ counts[k] }}</div><div class="label">{{ label }}</div></a>
-  {% else %}<div class="tile ok"><div class="num">0</div><div class="label">Einträge ({{ RANGES[days] }})</div></div>{% endfor %}
+{% if not cfg.enabled %}<div class="flash error">Das Sammeln ist ausgeschaltet – es kommen keine neuen Einträge. {% if can('admin') %}Unter „Einstellungen“ wieder einschalten.{% endif %}</div>{% endif %}
+
+{% call sec.explain('Kurz erklärt') %}
+  <p>Die Maschinen melden alle 5 Minuten ausgewählte Einträge aus ihren Protokollen. <strong>Rot</strong> markierte Ereignisse (z. B. „Admin-Rechte vergeben“, „Protokoll gelöscht“, „Schadsoftware gefunden“) sollte man sich immer ansehen. <strong>Gelbe</strong> wie einzelne fehlgeschlagene Anmeldungen sind meist harmlos – erst viele in kurzer Zeit deuten auf einen Angriff hin.</p>
+  <p class="muted" style="margin:0">{% if cfg.forward %}Alles geht zusätzlich an die <a href="/settings/log-forwarding">Log-Weiterleitung</a> (Syslog, Splunk, SIEM).{% else %}Die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %} Kein Ersatz für eine vollständige Protokollsammlung.</p>
+{% endcall %}
+
+{% set base = '/seclog?days=' ~ days ~ ('&host_id=' ~ host.id if host else '') %}
+<div class="filterbar">
+  <nav class="seg" aria-label="Zeitraum">{% for k, v in RANGES.items() %}<a href="/seclog?days={{ k }}{{ '&kind=' ~ kind if kind }}{{ '&host_id=' ~ host.id if host }}" class="{{ 'on' if days == k }}">{{ v }}</a>{% endfor %}</nav>
+  <span class="spacer"></span><span class="result-note">{{ rows|length }} Einträge{% if serious %} · <span class="crit-text">{{ serious }} wichtige</span>{% endif %}</span>
+</div>
+<div class="hchips" style="margin:0 0 14px">
+  <a class="hchip {{ 'on-chip' if not kind }}" href="{{ base }}">alle <span class="v">{{ counts.values()|sum }}</span></a>
+  {% for k, (label, sevr) in SECLOG_KINDS.items() if counts.get(k) %}
+  <a class="hchip {{ 'crit' if sevr == 'critical' else 'warn' if sevr == 'warning' else '' }} {{ 'on-chip' if kind == k }}" href="{{ base }}&kind={{ k }}" title="{{ HINTS.get(k, '') }}">{{ ICONS.get(k, '•') }} {{ label }} <span class="v">{{ counts[k] }}</span></a>
+  {% endfor %}
 </div>
 
-<div class="panel">
-  <form method="get" class="form-row" style="margin:0">
-    {% if host %}<input type="hidden" name="host_id" value="{{ host.id }}">{% endif %}
-    <label>Art<select name="kind"><option value="">alle</option>{% for k, (label, sev) in SECLOG_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if kind == k }}>{{ label }}</option>{% endfor %}</select></label>
-    <label>Zeitraum<select name="days">{% for k, v in RANGES.items() %}<option value="{{ k }}" {{ 'selected' if days == k }}>{{ v }}</option>{% endfor %}</select></label>
-    <button class="secondary" type="submit">Anzeigen</button>
-    <a class="btn small secondary" href="/api/v1/seclog?days={{ days }}{{ '&kind=' ~ kind if kind }}{{ '&host_id=' ~ host.id if host }}">JSON</a>
-  </form>
-  <table style="margin-top:10px;font-size:13px"><tr><th>Zeit</th><th>Host</th><th>Art</th><th>Konto</th><th>Quelle</th><th>Eintrag</th></tr>
-    {% for e in rows %}<tr><td style="white-space:nowrap">{{ e.ts|dt }}</td><td><a href="/hosts/{{ e.host_id }}">{{ e.hostname }}</a></td>
-      <td><span class="badge {{ 'crit' if e.severity == 'critical' else 'warn' if e.severity == 'warning' else '' }}">{{ SECLOG_KINDS[e.kind][0] if e.kind in SECLOG_KINDS else e.kind }}</span></td>
-      <td class="mono" style="font-size:12px">{{ e.user }}</td><td class="mono" style="font-size:12px">{{ e.source }}</td><td class="muted" style="font-size:12px">{{ e.message[:200] }}</td></tr>
-    {% else %}<tr><td colspan="6" class="muted">Keine Einträge im Zeitraum.</td></tr>{% endfor %}</table>
-</div>
-
-<details class="fold" id="settings"><summary>Einstellungen</summary>
-  <div class="fold-body">
-  {% if can('admin') %}
-  <form method="post" action="/settings/seclog">
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> Sicherheitsprotokolle von den Agents sammeln</label></p>
-    <p><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="forward" value="1" {{ 'checked' if cfg.forward }}> an die Log-Weiterleitung geben (Syslog, Splunk HEC, SIEM)</label></p>
-    <div class="fields">
-      <label class="field">Aufbewahren (Tage)<input name="keep_days" type="number" min="1" max="365" value="{{ cfg.keep_days }}"></label>
-      <label class="field">Melden ab … Fehlanmeldungen je Bericht<input name="failed_threshold" type="number" min="1" max="1000" value="{{ cfg.failed_threshold }}"></label>
-    </div>
-    <button type="submit" style="margin-top:8px">Speichern</button>
-  </form>
-  {% endif %}
-  <p class="muted" style="font-size:12px">Gemeldet wird (Ereignis „Sicherheitsprotokoll“, einstellbar unter Benachrichtigungen): Admin-Rechte vergeben, Protokoll gelöscht, Schadsoftware, Virenschutz aus, Konto gesperrt – und wenn ein Rechner seit dem letzten Bericht mindestens so viele fehlgeschlagene Anmeldungen hat wie eingestellt.</p>
+{% if kind and HINTS.get(kind) %}<p class="muted" style="margin:-4px 0 12px">{{ ICONS.get(kind, '') }} {{ HINTS[kind] }}</p>{% endif %}
+<div class="rowlist" style="--rl-cols: auto minmax(0, 1.6fr) minmax(0, 1fr) auto">
+  {% for e in rows %}
+  {% set tone = 'crit' if e.severity == 'critical' else 'warn' if e.severity == 'warning' else '' %}
+  <div class="rl-row">
+    <span class="ev-icon {{ tone }}" aria-hidden="true">{{ ICONS.get(e.kind, '•') }}</span>
+    <div class="rl-main"><div class="rl-title" style="font-weight:600">{{ SECLOG_KINDS[e.kind][0] if e.kind in SECLOG_KINDS else e.kind }}</div>
+      <div class="rl-sub" title="{{ e.message }}">{{ e.message[:180] }}</div></div>
+    <div class="rl-main"><a href="/hosts/{{ e.host_id }}?tab=security">{{ e.hostname }}</a>
+      <div class="rl-sub">{% if e.user %}Konto <span class="rl-mono">{{ e.user }}</span>{% endif %}{% if e.user and e.source %} · {% endif %}{% if e.source %}von <span class="rl-mono">{{ e.source }}</span>{% endif %}</div></div>
+    <div class="ev-time" title="{{ e.ts|dt }}">{{ e.ts|ago }}</div>
   </div>
-</details>
+  {% else %}<div class="rl-empty">✓ Keine Einträge im gewählten Zeitraum.</div>{% endfor %}
+</div>
+
+{% if can('admin') %}
+{% call m.drawer('dlg-seclog', 'Einstellungen', 'Was gesammelt und wie lange es aufbewahrt wird', action='/settings/seclog') %}
+  <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> Ereignisse von den Maschinen sammeln</label>
+  <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="forward" value="1" {{ 'checked' if cfg.forward }}> an die Log-Weiterleitung geben (Syslog, Splunk, SIEM)</label>
+  <label class="field">Aufbewahren (Tage)<input name="keep_days" type="number" min="1" max="365" value="{{ cfg.keep_days }}"></label>
+  <label class="field">Melden ab so vielen fehlgeschlagenen Anmeldungen je Bericht<input name="failed_threshold" type="number" min="1" max="1000" value="{{ cfg.failed_threshold }}"></label>
+  <p class="muted" style="font-size:12.5px;margin:0">Eine Benachrichtigung („Sicherheitsprotokoll“, einstellbar unter Benachrichtigungen) gibt es bei: Admin-Rechte vergeben, Protokoll gelöscht, Schadsoftware, Virenschutz aus, Konto gesperrt – und wenn eine Maschine seit dem letzten Bericht mindestens so viele fehlgeschlagene Anmeldungen hat wie eingestellt.</p>
+{% endcall %}
+{% endif %}
 {% endblock %}

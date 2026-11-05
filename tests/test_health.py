@@ -164,7 +164,7 @@ def test_disk_units_certs_notify_once(app, client, web, sent):
     page = web.get(f"/hosts/{hid}?tab=health").text
     assert "97 %" in page and "web01.lan" in page and 'Zustand <span class="tab-n crit">2</span>' in page
     assert "/ zu 97 % voll" in web.get("/health").text
-    assert "noch 9 Tage" in web.get("/certs").text and "web01.lan" in web.get("/certs?q=web01").text
+    assert "<b>9</b><small>Tage</small>" in web.get("/certs").text and "web01.lan" in web.get("/certs?q=web01").text
     dash = web.get("/").text
     assert "mit Warnungen" in dash and f'/hosts/{hid}?tab=health' in dash
     assert "/ zu 97 % voll" in web.get(f"/hosts/{hid}").text                # auch in der Übersicht

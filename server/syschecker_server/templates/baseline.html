@@ -1,44 +1,102 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
 {% block title %}Grundschutz{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Sicherheits-Grundcheck</h1>
-  <form method="get" class="form-row"><select name="group" onchange="this.form.requestSubmit()"><option value="">alle Hosts</option>{% for g in host_groups %}<option {{ 'selected' if g.name == group }}>{{ g.name }}</option>{% endfor %}</select></form>
-</div>
-<p class="muted">Mindeststandards je Host aus dem, was syschecker ohnehin weiß (SSH-Einstellungen, Firewall, Konten, Updates, Lücken …) – es wird nichts verändert.
-Punktzahl: gewichtete Prüfungen, „teilweise“ zählt halb, nicht anwendbare und begründete Ausnahmen fallen heraus.</p>
-<div class="grid">
-  <div class="tile {{ 'ok' if avg is not none and avg >= 90 else 'warn' if avg is not none and avg >= 70 else 'crit' if avg is not none }}"><div class="num">{{ avg if avg is not none else '–' }}</div><div class="label">Durchschnitt</div></div>
-  <div class="tile"><div class="num">{{ rows|selectattr('baseline_score', 'ne', none)|selectattr('baseline_score', 'ge', 90)|list|length }}</div><div class="label">Hosts ab 90 Punkten</div></div>
-  <div class="tile {{ 'crit' if rows|selectattr('fails')|list }}"><div class="num">{{ rows|selectattr('fails')|list|length }}</div><div class="label">mit nicht erfüllten Prüfungen</div></div>
-</div>
-<div class="panel">
-  <table>
-    <tr><th>Host</th><th>System</th><th class="num">Punkte</th><th>nicht erfüllt</th></tr>
+{{ sec.secnav('baseline') }}
+{% call m.page_head('Grundschutz', 'Sind die Maschinen gegen typische Angriffe abgesichert? syschecker prüft nur – von selbst wird nichts verändert.') %}
+  <form method="get" class="inline"><select name="group" aria-label="Gruppe" onchange="this.form.requestSubmit()"><option value="">alle Maschinen</option>{% for g in host_groups %}<option {{ 'selected' if g.name == group }}>{{ g.name }}</option>{% endfor %}</select></form>
+{% endcall %}
+
+{% set scored = rows|selectattr('baseline_score', 'ne', none)|list %}
+{% set good = scored|selectattr('baseline_score', 'ge', 90)|list|length %}
+{% set weak = scored|selectattr('baseline_score', 'lt', 70)|list|length %}
+{% set tone = 'ok' if avg is not none and avg >= 90 else 'warn' if avg is not none and avg >= 70 else 'crit' if avg is not none else 'zero' %}
+<section class="score-hero">
+  <div class="ring {{ tone }}" style="--p: {{ avg or 0 }}" role="img" aria-label="Durchschnitt {{ avg if avg is not none else '–' }} von 100 Punkten"><span>{{ avg if avg is not none else '–' }}</span><small>von 100</small></div>
+  <div class="score-text">
+    <h2>{% if avg is none %}Noch keine Bewertung{% elif avg >= 90 %}Gut abgesichert{% elif avg >= 70 %}Solide – mit Luft nach oben{% else %}Hier gibt es einiges zu tun{% endif %}</h2>
+    <p>{% if avg is none %}Die Punkte kommen mit dem nächsten Bericht der Maschinen.{% else %}Im Schnitt erreichen die Maschinen <strong>{{ avg }} von 100 Punkten</strong>. Jede Prüfung zählt je nach Wichtigkeit; „teilweise“ zählt halb, begründete Ausnahmen zählen nicht.{% endif %}</p>
+    <div class="score-legend">
+      <span><i class="sdot ok"></i>{{ good }} gut <small>(ab 90)</small></span>
+      <span><i class="sdot warn"></i>{{ scored|length - good - weak }} ausbaufähig <small>(70–89)</small></span>
+      <span><i class="sdot crit"></i>{{ weak }} dringend ansehen <small>(unter 70)</small></span>
+      {% if rows|length > scored|length %}<span><i class="sdot"></i>{{ rows|length - scored|length }} noch ohne Bewertung</span>{% endif %}
+    </div>
+  </div>
+</section>
+
+{{ m.ptabs([('maschinen', 'Maschinen', rows|length), ('pruefungen', 'Prüfungen', open_checks, 'warn' if open_checks else ''), ('ausnahmen', 'Ausnahmen', exceptions|length)] + ([('einstellungen', 'Einstellungen')] if can('admin') else [])) }}
+
+<section class="ptab" id="maschinen">
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) 170px minmax(0, 2fr) auto">
     {% for r in rows %}
-    <tr><td><a href="/hosts/{{ r.id }}">{{ r.hostname }}</a></td><td class="muted">{{ r.os_pretty or '' }}</td>
-      <td class="num">{% if r.baseline_score is not none %}<span class="badge {{ 'ok' if r.baseline_score >= 90 else 'warn' if r.baseline_score >= 70 else 'crit' }}">{{ r.baseline_score }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-      <td style="font-size:13px">{{ r.fails|join(', ') }}</td></tr>
-    {% else %}<tr><td colspan="4" class="muted">Noch keine Hosts bewertet – kommt mit dem nächsten Bericht.</td></tr>{% endfor %}
-  </table>
-</div>
-<div class="panel">
-  <h2 style="margin-top:0">Prüfungen</h2>
+    {% set s = r.baseline_score %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ r.id }}?tab=baseline">{{ r.hostname }}</a></div><div class="rl-sub">{{ r.os_pretty or '' }}</div></div>
+      <div>{% if s is not none %}<div class="meter {{ 'ok' if s >= 90 else 'warn' if s >= 70 else 'crit' }}"><i style="width:{{ s }}%"></i></div><div class="meter-l">{{ s }} Punkte</div>{% else %}<span class="muted">noch keine Bewertung</span>{% endif %}</div>
+      <div class="hchips">{% for o in r.open[:5] %}<span class="hchip {{ 'crit' if o.status == 'fail' else 'warn' }}" title="{{ 'nicht erfüllt' if o.status == 'fail' else 'teilweise erfüllt' }}">{{ o.title }}</span>{% else %}{% if s is not none %}<span class="ok-text" style="font-size:13px">✓ alles erfüllt</span>{% endif %}{% endfor %}
+        {% if r.open|length > 5 %}<span class="muted" style="font-size:12px">+{{ r.open|length - 5 }} weitere</span>{% endif %}</div>
+      <div class="rl-actions"><a class="btn small secondary" href="/hosts/{{ r.id }}?tab=baseline">Details</a></div>
+    </div>
+    {% else %}<div class="rl-empty">Noch keine Maschinen bewertet – kommt mit dem nächsten Bericht.</div>{% endfor %}
+  </div>
+</section>
+
+<section class="ptab" id="pruefungen">
+  <p class="muted" style="margin:0 0 12px">Was geprüft wird – und warum. Bei offenen Punkten führt die Maschine in der Liste zu den Details, dort gibt es meist einen Knopf „Fix vorbereiten“.</p>
+  <div class="topic-grid">
+  {% for t in topics if t.checks %}
+    <div class="rowlist">
+      <div class="rl-head"><h2><span aria-hidden="true">{{ t.icon }}</span> {{ t.title }}</h2></div>
+      {% for c in t.checks %}
+      <div class="rl-row" style="--rl-cols: minmax(0, 1fr) auto">
+        <div class="rl-main"><div class="rl-title" style="font-weight:600">{{ c.title }}</div>
+          <div class="rl-sub">{{ c.why }}</div>
+          <div class="rl-sub" style="margin-top:4px">{% for sname in c.systems %}<span class="os-tag">{{ sname }}</span>{% endfor %}{% if c.off %}<span class="os-tag off">abgeschaltet</span>{% endif %}</div></div>
+        <div style="text-align:right;font-size:13px;white-space:nowrap">{% if c.off %}<span class="muted">wird nicht geprüft</span>
+          {% elif c.fail or c.partial %}{% if c.fail %}<div class="crit-text">{{ c.fail }} nicht erfüllt</div>{% endif %}{% if c.partial %}<div class="warn-text">{{ c.partial }} teilweise</div>{% endif %}
+          {% else %}<span class="ok-text">✓ überall erfüllt</span>{% endif %}</div>
+      </div>
+      {% endfor %}
+    </div>
+  {% endfor %}
+  </div>
+</section>
+
+<section class="ptab" id="ausnahmen">
+  <p class="muted" style="margin:0 0 12px">Manchmal ist eine Prüfung auf einer Maschine bewusst nicht erfüllt (z. B. die Firewall sitzt davor). Dann trägt man an der Maschine eine Ausnahme mit Begründung ein – sie zählt dann nicht mehr.</p>
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr)">
+    {% for e in exceptions %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ e.host_id }}?tab=baseline">{{ e.hostname }}</a></div></div>
+      <div>{{ plain(e.check_id)[1] }}</div>
+      <div class="rl-main"><div>„{{ e.reason }}“</div><div class="rl-sub">{{ e.created_by }}, {{ e.created_at|dt }}</div></div>
+    </div>
+    {% else %}<div class="rl-empty">Keine Ausnahmen – alle Prüfungen zählen überall.</div>{% endfor %}
+  </div>
+</section>
+
+{% if can('admin') %}
+<section class="ptab" id="einstellungen">
   <form method="post" action="/baseline/settings">
-  <table>
-    <tr><th>aktiv</th><th>Prüfung</th><th class="num">Gewicht</th><th class="num">nicht erfüllt</th><th class="num">teilweise</th></tr>
-    {% for cid, c in CHECKS.items() %}
-    <tr><td><input type="checkbox" name="enabled" value="{{ cid }}" {{ 'checked' if cid not in off }} {{ 'disabled' if not can('admin') }}></td><td>{{ c[0] }}</td><td class="num">{{ c[1] }}</td>
-      <td class="num">{{ stats[cid].fail or 0 }}</td><td class="num">{{ stats[cid].partial or 0 }}</td></tr>
-    {% endfor %}
-  </table>
-  {% if can('admin') %}<button type="submit" style="margin-top:10px">Speichern</button>{% endif %}
+  <p class="muted" style="margin:0 0 12px">Abgeschaltete Prüfungen zählen auf keiner Maschine. Gewicht = wie stark eine Prüfung in die Punkte eingeht (1 gering … 3 hoch).</p>
+  <div class="topic-grid">
+  {% for t in topics if t.checks %}
+    <div class="rowlist">
+      <div class="rl-head"><h2><span aria-hidden="true">{{ t.icon }}</span> {{ t.title }}</h2></div>
+      {% for c in t.checks %}
+      <label class="rl-row toggle-row" style="--rl-cols: auto minmax(0, 1fr) auto">
+        <input type="checkbox" class="switch" name="enabled" value="{{ c.id }}" {{ 'checked' if not c.off }}>
+        <span class="rl-main"><span class="rl-title" style="font-weight:500">{{ c.title }}</span><span class="rl-sub" style="display:block">{{ c.systems|join(' · ') }}</span></span>
+        <span class="muted" style="font-size:12px" title="Gewicht">{{ '●' * c.weight }}{{ '○' * (3 - c.weight) }}</span>
+      </label>
+      {% endfor %}
+    </div>
+  {% endfor %}
+  </div>
+  <div class="savebar"><span class="muted">Gilt sofort für die Punkte aller Maschinen.</span><button type="submit">Speichern</button></div>
   </form>
-</div>
-{% if exceptions %}
-<div class="panel">
-  <h2 style="margin-top:0">Ausnahmen</h2>
-  <table>{% for e in exceptions %}<tr><td><a href="/hosts/{{ e.host_id }}">{{ e.hostname }}</a></td><td>{{ CHECKS[e.check_id][0] if e.check_id in CHECKS else e.check_id }}</td><td>{{ e.reason }}</td><td class="muted">{{ e.created_by }}, {{ e.created_at|dt }}</td></tr>{% endfor %}</table>
-</div>
+</section>
 {% endif %}
 {% endblock %}

@@ -40,7 +40,7 @@ Benötigte Verbindungen (vom syschecker-Server aus): Syslog-Server 514/udp, 514 
 
 ## Sicherheitsprotokolle der Hosts
 
-*Sicherheit → Sicherheitsprotokolle.* Die Agents liefern mit jedem Bericht (alle 5 Minuten) ausgewählte, sicherheitsrelevante Einträge aus den Protokollen der Rechner – seit dem letzten bestätigten Bericht, höchstens 300 je Bericht. syschecker speichert sie (Standard 30 Tage), zeigt sie an (Seite und je Host im Reiter Sicherheit/Lücken) und leitet sie an alle eingeschalteten Ziele weiter (`"type": "hostlog"`, `action` = Art, `host`, `user` = Konto, `detail` = Quelle/IP).
+*Sicherheit → Anmeldungen & Ereignisse* (früher „Sicherheitsprotokolle“). Die Agents liefern mit jedem Bericht (alle 5 Minuten) ausgewählte, sicherheitsrelevante Einträge aus den Protokollen der Rechner – seit dem letzten bestätigten Bericht, höchstens 300 je Bericht. syschecker speichert sie (Standard 30 Tage), zeigt sie an (Seite und je Host im Reiter Sicherheit/Lücken) und leitet sie an alle eingeschalteten Ziele weiter (`"type": "hostlog"`, `action` = Art, `host`, `user` = Konto, `detail` = Quelle/IP).
 
 | Art (`action`) | Linux (journald bzw. auth.log/secure) | Windows (Ereignisanzeige) | macOS (`log show`) |
 |---|---|---|---|

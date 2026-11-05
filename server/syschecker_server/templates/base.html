@@ -39,8 +39,8 @@
     ("Sicherheit", "viewer", [
         ("Bewertung", [("Grundschutz", "/baseline", "viewer"), ("Sicherheitslücken", "/vulns", "viewer"),
                        ("Mindestversionen", "/min-versions", "viewer")]),
-        ("Überwachung", [("Sicherheitsprotokolle", "/seclog", "viewer"), ("Benutzerkonten", "/accounts", "viewer"),
-                         ("Dateiänderungen", "/files", "viewer"), ("Zertifikate", "/certs", "viewer")])], false),
+        ("Überwachung", [("Anmeldungen & Ereignisse", "/seclog", "viewer"), ("Benutzerkonten", "/accounts", "viewer"),
+                         ("Zertifikate", "/certs", "viewer"), ("Dateiänderungen", "/files", "viewer")])], false),
     ("Updates & Jobs", "viewer", [
         ("Ausführen", [("Jobs", "/jobs", "viewer"), ("Rollouts in Wellen", "/rollouts", "viewer"),
                        ("Änderungen (NTP, DNS, Benutzer)", "/changes", "viewer")]),
@@ -206,6 +206,14 @@ SC.init(function () {
   intro.forEach(p => d.appendChild(p));
   try { d.open = localStorage.getItem(key) === "1"; } catch (e) {}
   d.addEventListener("toggle", () => { try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
+});
+// Erklär-Kästen („Kurz erklärt“): auf- oder zugeklappt bleibt je Seite gemerkt
+SC.init(function () {
+  document.querySelectorAll("details.explain[data-remember]").forEach(function (d) {
+    var k = "explain:" + location.pathname;
+    try { var v = localStorage.getItem(k); if (v !== null) d.open = v === "1"; } catch (e) {}
+    d.addEventListener("toggle", function () { try { localStorage.setItem(k, d.open ? "1" : "0"); } catch (e) {} });
+  });
 });
 // Eigene Dialoge: Knopf data-modal="<id>" öffnet, [data-close], Klick daneben oder Esc schließt.
 function openModal(id) { const m = document.getElementById(id); if (m) { m.classList.add("open"); const f = m.querySelector("input:checked, button, input"); if (f) f.focus(); } }

@@ -35,6 +35,23 @@ KINDS = {  # Art: (Bezeichnung, Schwere)
     "malware": ("Schadsoftware gefunden", "critical"),
     "av_disabled": ("Virenschutz ausgeschaltet", "critical"),
 }
+# Symbol und kurze Erklärung in Alltagssprache je Art (Seite „Anmeldungen & Ereignisse“)
+ICONS = {"login_failed": "🚫", "login_remote": "🖥️", "sudo_failed": "⚠️", "account_locked": "🔒", "user_created": "👤",
+         "user_deleted": "🗑️", "user_changed": "👤", "password_changed": "🔑", "admin_added": "⭐", "group_added": "👥",
+         "log_cleared": "🧹", "audit_policy": "📋", "service_installed": "⚙️", "malware": "🦠", "av_disabled": "🛡️"}
+HINTS = {
+    "login_failed": "Jemand hat sich mit falschem Passwort oder unbekanntem Namen angemeldet. Einzelne sind Tippfehler, viele in kurzer Zeit deuten auf Passwort-Raten hin.",
+    "login_remote": "Eine Anmeldung über das Netz (SSH oder Remotedesktop). Normal bei Wartung – ungewöhnlich zu seltsamen Zeiten oder von fremden Adressen.",
+    "sudo_failed": "Jemand wollte Admin-Rechte und hat das Passwort falsch eingegeben.",
+    "account_locked": "Ein Konto wurde nach zu vielen Fehlversuchen gesperrt.",
+    "user_created": "Ein neues Benutzerkonto wurde angelegt.", "user_deleted": "Ein Benutzerkonto wurde gelöscht.",
+    "user_changed": "Ein Konto wurde aktiviert oder deaktiviert.", "password_changed": "Ein Passwort wurde geändert.",
+    "admin_added": "Ein Konto hat Administrator-Rechte bekommen – sollte immer bekannt und gewollt sein.",
+    "group_added": "Ein Konto wurde einer Gruppe hinzugefügt.",
+    "log_cleared": "Ein Protokoll wurde gelöscht – Angreifer verwischen so ihre Spuren.",
+    "audit_policy": "Was protokolliert wird, wurde geändert.", "service_installed": "Ein neuer Systemdienst wurde installiert.",
+    "malware": "Der Virenschutz hat Schadsoftware gefunden.", "av_disabled": "Der Virenschutz wurde ausgeschaltet.",
+}
 NOTIFY_KINDS = ("admin_added", "log_cleared", "malware", "av_disabled", "account_locked")
 DEFAULTS = {"enabled": True, "forward": True, "keep_days": 30, "failed_threshold": 10}
 MAX_PER_REPORT = 300

@@ -1,22 +1,58 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
 {% block title %}Dateiänderungen{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Änderungen an Konfigurationsdateien</h1>
-  <form method="get" class="form-row"><input name="q" value="{{ q }}" placeholder="Host oder Datei"><button class="secondary" type="submit">Filtern</button></form>
+{{ sec.secnav('files') }}
+{{ m.page_head('Dateiänderungen', 'Wichtige Einstellungsdateien werden beobachtet. Ändert sich eine, steht hier was, wann und auf welcher Maschine.') }}
+
+{% call sec.explain('Kurz erklärt') %}
+  <p>Dateien wie die Einstellungen der Fernanmeldung, die Liste der Admins oder die Paketquellen ändern sich selten. Eine unerwartete Änderung kann ein Hinweis auf einen Einbruch oder eine vergessene Umstellung sein. Zu jeder Änderung gibt es die genauen Unterschiede (<span class="ok-text">grün</span> = hinzugefügt, <span class="crit-text">rot</span> = entfernt). Kam sie vermutlich von einem syschecker-Job, steht das dabei.</p>
+  <p class="muted" style="margin:0">Geheimnisse (Passwörter, Schlüssel) werden nie übertragen – dort sieht syschecker nur, <em>dass</em> sich etwas geändert hat.</p>
+{% endcall %}
+
+<div class="kv-strip">
+  <div class="{{ 'warn' if recent.day else 'zero' }}"><div class="n">{{ recent.day }}</div><div class="l">Änderungen in 24 Stunden</div></div>
+  <div class="{{ 'zero' if not recent.week }}"><div class="n">{{ recent.week }}</div><div class="l">in 7 Tagen</div></div>
+  <div><div class="n">{{ watched.files }}</div><div class="l">überwachte Dateien</div></div>
+  <div><div class="n">{{ watched.hosts }}</div><div class="l">Maschinen</div></div>
 </div>
-<p class="muted">Wichtige Dateien wie <code>sshd_config</code>, <code>sudoers</code>, <code>passwd</code>, Cron und Paketquellen – {{ watched.files }} Datei(en) auf {{ watched.hosts }} Host(s).
-Jede Änderung wird mit Unterschieden festgehalten und gemeldet (Ereignis „Konfigurationsdatei geändert“). Stammt sie vermutlich von einem syschecker-Job, steht das dabei.</p>
-<div class="panel">{% include "_file_changes.html" %}</div>
-<div class="panel">
-  <h2 style="margin-top:0">Überwachte Dateien</h2>
+
+{{ m.ptabs([('aenderungen', 'Änderungen', file_changes|length), ('liste', 'Überwachte Dateien')]) }}
+
+<section class="ptab" id="aenderungen">
+  <div class="filterbar">
+    <form method="get"><div class="searchbox"><input name="q" value="{{ q }}" placeholder="Maschine oder Datei" aria-label="Suche"></div></form>
+    <span class="spacer"></span><span class="result-note">{{ file_changes|length }} Änderung(en){{ ' (die letzten 300)' if file_changes|length >= 300 }}</span>
+  </div>
+  <div class="rowlist" style="--rl-cols: 120px minmax(0, 1.6fr) minmax(0, 1fr)">
+    {% for c in file_changes %}
+    <div class="rl-row" style="align-items:start">
+      <div class="ev-time" title="{{ c.ts|dt }}" style="padding-top:2px">{{ c.ts|ago }}</div>
+      <div class="rl-main"><div class="rl-title">{{ c.about or 'Einstellungsdatei' }}
+          <span class="badge {{ 'warn' if c.kind in ('changed', 'permissions') else 'crit' if c.kind == 'removed' else 'ok' }}">{{ {'changed': 'geändert', 'added': 'neu', 'removed': 'gelöscht', 'permissions': 'Rechte/Besitzer'}.get(c.kind, c.kind) }}</span></div>
+        <div class="rl-sub rl-mono">{{ c.path }}</div>
+        {% if c.cause %}<div class="rl-sub">{{ c.cause }}</div>{% endif %}
+        {% if c.diff %}<details style="margin-top:4px"><summary class="muted" style="font-size:12.5px;cursor:pointer">Unterschiede ansehen</summary><pre class="diff" style="max-height:400px;overflow:auto">{% for ln in c.diff.splitlines() %}<span style="{{ 'color:var(--ok)' if ln.startswith('+') and not ln.startswith('+++') else 'color:var(--crit)' if ln.startswith('-') and not ln.startswith('---') else '' }}">{{ ln }}</span>
+{% endfor %}</pre></details>{% endif %}</div>
+      <div><a class="hchip" href="/hosts/{{ c.host_id }}?tab=files">{{ c.hostname }}</a></div>
+    </div>
+    {% else %}<div class="rl-empty">{% if q %}Keine Änderungen für „{{ q }}“.{% else %}✓ Keine Änderungen gemeldet.{% endif %}</div>{% endfor %}
+  </div>
+</section>
+
+<section class="ptab" id="liste">
   {% if can('admin') %}
-  <form method="post" action="/files/patterns">
-    <label class="field">Muster, je Zeile – nur unter <code>/etc/</code> ({{ 'eigene Liste' if custom else 'Standardliste' }})<textarea name="patterns" rows="12" class="mono">{{ patterns }}</textarea></label>
-    <p class="muted" style="font-size:12px">Inhalt wird nur bei Änderungen übertragen und nie für Geheimnisse (<code>shadow</code>, <code>*.key</code>, <code>*.pem</code>, <code>*/private/*</code>, Namen mit „secret“, „password“, „token“ …) – dort nur die Prüfsumme. Weitere Pfade außerhalb von /etc nur lokal am Host in <code>agent.conf</code> (<code>watch_files = /opt/app/config.yml</code>).</p>
-    <button type="submit">Speichern</button>
-    {% if custom %}<button type="submit" name="reset" value="1" class="secondary">Standardliste wiederherstellen</button>{% endif %}
+  <form method="post" action="/files/patterns" class="panel">
+    <h2 style="margin-top:0">Welche Dateien beobachtet werden</h2>
+    <p class="muted" style="margin-top:0">Ein Muster pro Zeile, nur unter <code>/etc/</code>; <code>*</code> steht für beliebige Namen. Gerade gilt die {{ 'eigene Liste' if custom else 'Standardliste' }}.</p>
+    <textarea name="patterns" rows="14" class="mono" aria-label="Muster">{{ patterns }}</textarea>
+    <p class="muted" style="font-size:12px">Dateien außerhalb von /etc nur direkt an der Maschine in <code>agent.conf</code> (<code>watch_files = /opt/app/config.yml</code>). Für Geheimnisse (<code>shadow</code>, <code>*.key</code>, <code>*.pem</code>, <code>*/private/*</code>, Namen mit „secret“, „password“, „token“) nur die Prüfsumme.</p>
+    <div class="form-row"><button type="submit">Speichern</button>
+      {% if custom %}<button type="submit" name="reset" value="1" class="secondary">Standardliste wiederherstellen</button>{% endif %}</div>
   </form>
-  {% else %}<pre>{{ patterns }}</pre>{% endif %}
-</div>
+  {% else %}
+  <div class="panel"><h2 style="margin-top:0">Welche Dateien beobachtet werden</h2><pre>{{ patterns }}</pre></div>
+  {% endif %}
+</section>
 {% endblock %}

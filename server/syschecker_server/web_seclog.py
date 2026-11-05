@@ -31,8 +31,11 @@ def seclog_page(request: Request, host_id: str = "", kind: str = "", days: str =
     _check(kind, days)
     since = int(time.time()) - int(days) * 86400
     host = db.get_host(host_id) if host_id else None
+    counts = seclog.counts(db, since)
+    serious = sum(n for k, n in counts.items() if seclog.KINDS.get(k, ("", ""))[1] == "critical")
     return render(request, "seclog.html", rows=seclog.entries(db, host_id, kind, since, 1000), host=host,
-                  kind=kind, days=days, RANGES=RANGES, counts=seclog.counts(db, since), cfg=seclog.config(db))
+                  kind=kind, days=days, RANGES=RANGES, counts=counts, serious=serious, cfg=seclog.config(db),
+                  ICONS=seclog.ICONS, HINTS=seclog.HINTS)
 
 
 @router.post("/settings/seclog")

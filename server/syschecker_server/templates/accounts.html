@@ -1,42 +1,62 @@
 {% extends "base.html" %}
-{% block title %}Konten{% endblock %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
+{% block title %}Benutzerkonten{% endblock %}
 {% block content %}
-<h1>Benutzerkonten auf den Hosts</h1>
-<div class="panel">
-  <form method="get" class="form-row">
-    <label>Konto<input name="q" value="{{ q }}" placeholder="z. B. admin"></label>
-    <label>Anzeigen
-      <select name="filter">
-        {% for v, l in [('login', 'mit Login-Shell'), ('human', 'Personen (UID ≥ 1000, ohne root)'), ('admin', 'mit Admin-Rechten'), ('keys', 'mit SSH-Keys'), ('risky', 'auffällig (leeres Passwort, Key bei Systemkonto)'), ('all', 'ALLE Konten inkl. System')] %}
-        <option value="{{ v }}" {{ 'selected' if filter == v }}>{{ l }}</option>{% endfor %}
-      </select></label>
-    <button type="submit">Anzeigen</button>
-  </form>
-  <table>
-    <tr><th>Konto</th><th class="num">Hosts</th><th>wo / Details</th></tr>
+{{ sec.secnav('accounts') }}
+{{ m.page_head('Benutzerkonten', 'Wer kann sich auf welcher Maschine anmelden – und wer hat Administrator-Rechte?') }}
+
+{% call sec.explain('Kurz erklärt') %}
+  <p><strong>Admin</strong> heißt: darf auf der Maschine alles. Je weniger Admin-Konten, desto besser. <strong>Auffällig</strong> sind Konten ohne Passwort und technische Systemkonten, bei denen jemand einen Anmelde-Schlüssel hinterlegt hat – beides sollte es normalerweise nicht geben.</p>
+  <p class="muted" style="margin:0">Ein <strong>SSH-Schlüssel</strong> ist ein digitaler Schlüssel zum Anmelden ohne Passwort. Unter „SSH-Schlüssel“ siehst du, welcher Schlüssel auf welchen Maschinen hinterlegt ist – praktisch, wenn ein Mitarbeiter geht.</p>
+{% endcall %}
+
+{% set c = counts %}
+<div class="kv-strip">
+  <a href="/accounts?filter=human" class="{{ 'on' if filter == 'human' }}"><div class="n">{{ c.human or 0 }}</div><div class="l">Personen-Konten</div></a>
+  <a href="/accounts?filter=admin" class="{{ 'on' if filter == 'admin' }} {{ 'warn' if c.admin else 'zero' }}"><div class="n">{{ c.admin or 0 }}</div><div class="l">mit Admin-Rechten</div></a>
+  <a href="/accounts?filter=risky" class="{{ 'on' if filter == 'risky' }} {{ 'crit' if c.risky else 'ok' }}"><div class="n">{{ c.risky or 0 }}</div><div class="l">auffällig</div></a>
+  <a href="/accounts?filter=keys" class="{{ 'on' if filter == 'keys' }}"><div class="n">{{ keys|length }}</div><div class="l">verschiedene SSH-Schlüssel</div></a>
+</div>
+
+{{ m.ptabs([('konten', 'Konten', by_name|length), ('schluessel', 'SSH-Schlüssel', keys|length)]) }}
+
+<section class="ptab" id="konten">
+  <div class="filterbar">
+    <form method="get"><input type="hidden" name="filter" value="{{ filter }}"><div class="searchbox"><input name="q" value="{{ q }}" placeholder="Kontoname, z. B. admin" aria-label="Konto suchen"></div></form>
+    <nav class="seg" aria-label="Anzeigen">
+      {% for v, l in [('login', 'können sich anmelden'), ('human', 'Personen'), ('admin', 'Admins'), ('keys', 'mit Schlüssel'), ('risky', 'auffällig'), ('all', 'alle inkl. System')] %}
+      <a href="/accounts?filter={{ v }}{{ '&q=' ~ (q|urlq) if q }}" class="{{ 'on' if filter == v }}">{{ l }}{% if c[v] %}<span class="n{{ ' crit' if v == 'risky' }}">{{ c[v] }}</span>{% endif %}</a>{% endfor %}
+    </nav>
+  </div>
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) 110px minmax(0, 2.4fr)">
     {% for name, rows in by_name %}
     {% set uids = rows|map(attribute='uid')|unique|list %}
-    <tr><td><strong>{{ name }}</strong>
-        {% if rows|selectattr('admin')|list %}<span class="badge crit">Admin</span>{% endif %}
-        {% if uids|length > 1 %}<span class="badge warn" title="Gleiches Konto mit unterschiedlichen UIDs">UIDs {{ uids|join('/') }}</span>{% endif %}</td>
-      <td class="num">{{ rows|length }}</td>
-      <td>{% for r in rows %}<div><a href="/hosts/{{ r.host_id }}?tab=accounts">{{ r.hostname }}</a>
-        <span class="muted">uid {{ r.uid }}</span>
-        {% if r.admin %}<span class="badge crit">Admin</span>{% endif %}
-        <span class="badge {{ 'crit' if r.password == 'empty' else '' }}">{{ {'set': 'Passwort gesetzt', 'locked': 'gesperrt', 'empty': 'LEERES Passwort', 'unknown': '?'}.get(r.password, r.password) }}</span>
-        {% if r.key_count %}<span class="badge">{{ r.key_count }} Key(s)</span>{% endif %}
-        {% if not r.login %}<span class="muted">kein Login</span>{% endif %}</div>{% endfor %}</td></tr>
-    {% else %}<tr><td colspan="3" class="muted">Keine Konten gefunden.</td></tr>{% endfor %}
-  </table>
-</div>
-<div class="panel">
-  <h2 style="margin-top:0">SSH-Keys – welcher Schlüssel ist wo hinterlegt?</h2>
-  <table>
-    <tr><th>Fingerprint</th><th>Typ</th><th>Kommentar</th><th>hinterlegt bei</th></tr>
+    {% set admins = rows|selectattr('admin')|list|length %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title">{{ name }}
+        {% if admins %}<span class="badge crit" title="darf auf der Maschine alles">Admin</span>{% endif %}
+        {% if uids|length > 1 %}<span class="badge warn" title="Gleicher Name, aber auf den Maschinen unterschiedliche Kennnummern (UID)">UIDs {{ uids|join('/') }}</span>{% endif %}</div></div>
+      <div class="muted" style="font-size:13px">auf {{ rows|length }} Maschine{{ 'n' if rows|length != 1 }}</div>
+      <div class="hchips">{% for r in rows %}
+        {% set bad = r.password == 'empty' and r.login %}
+        <a class="hchip {{ 'crit' if bad else 'warn' if r.admin else '' }}" href="/hosts/{{ r.host_id }}?tab=accounts"
+           title="{{ 'Admin · ' if r.admin }}{{ {'set': 'Passwort gesetzt', 'locked': 'Passwort gesperrt', 'empty': 'KEIN Passwort', 'unknown': 'Passwort unbekannt'}.get(r.password, r.password) }}{{ ' · ' ~ r.key_count ~ ' Schlüssel' if r.key_count }}{{ ' · keine Anmeldung möglich' if not r.login }}">{{ r.hostname }}{% if bad %} ⚠{% endif %}{% if r.key_count %} <span class="v">🔑{{ r.key_count }}</span>{% endif %}</a>{% endfor %}</div>
+    </div>
+    {% else %}<div class="rl-empty">Keine Konten gefunden{{ ' für „' ~ q ~ '“' if q }}.</div>{% endfor %}
+  </div>
+  <p class="muted" style="font-size:12.5px;margin-top:8px">Farben: <span class="hchip warn">Admin</span> <span class="hchip crit">kein Passwort</span> · 🔑 = Anzahl hinterlegter SSH-Schlüssel. Ändern geht je Maschine im Reiter „Konten“.</p>
+</section>
+
+<section class="ptab" id="schluessel">
+  <div class="rowlist" style="--rl-cols: minmax(0, 1.2fr) minmax(0, 2fr)">
     {% for k in keys %}
-    <tr><td class="mono">{{ k.fingerprint }}</td><td>{{ k.type }}</td><td class="muted">{{ k.comments|join(', ') }}</td>
-      <td>{% for w in k.where %}<a href="/hosts/{{ w.host_id }}?tab=accounts">{{ w.user }}@{{ w.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>
-    {% else %}<tr><td colspan="4" class="muted">Keine SSH-Keys gemeldet.</td></tr>{% endfor %}
-  </table>
-</div>
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title">🔑 {{ (k.comments|list|first) or 'ohne Namen' }}{% if k.comments|length > 1 %} <span class="muted" style="font-weight:400;font-size:12px">+{{ k.comments|length - 1 }} weitere Namen</span>{% endif %}</div>
+        <div class="rl-sub"><span class="rl-mono">{{ k.type }}</span> · <span class="rl-mono" title="Fingerabdruck">{{ k.fingerprint }}</span></div></div>
+      <div class="hchips">{% for w in k.where %}<a class="hchip" href="/hosts/{{ w.host_id }}?tab=accounts">{{ w.user }}<span class="v">@{{ w.hostname }}</span></a>{% endfor %}</div>
+    </div>
+    {% else %}<div class="rl-empty">Keine SSH-Schlüssel gemeldet.</div>{% endfor %}
+  </div>
+</section>
 {% endblock %}

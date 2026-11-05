@@ -33,8 +33,19 @@ def health_page(request: Request, kind: str = "", user: str = Depends(require_we
 
 
 @router.get("/certs", response_class=HTMLResponse)
-def certs_page(request: Request, q: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
-    return render(request, "certs.html", certs=fleet_certs(db, q), q=q, cfg=health.config(db))
+def certs_page(request: Request, q: str = "", show: str = "", user: str = Depends(require_web_user),
+               db: Database = Depends(get_db)):
+    cfg = health.config(db)
+    certs = fleet_certs(db, q)
+    counts = {"expired": sum(1 for c in certs if c["days"] < 0),
+              "soon": sum(1 for c in certs if 0 <= c["days"] <= cfg["cert_warn"]),
+              "ok": sum(1 for c in certs if c["days"] > cfg["cert_warn"]),
+              "self": sum(1 for c in certs if c.get("issuer") and c.get("issuer") == c.get("subject"))}
+    if show == "soon":
+        certs = [c for c in certs if c["days"] <= cfg["cert_warn"]]
+    elif show == "expired":
+        certs = [c for c in certs if c["days"] < 0]
+    return render(request, "certs.html", certs=certs, q=q, show=show, counts=counts, cfg=cfg)
 
 
 def fleet_certs(db: Database, q: str = "") -> list[dict]:
