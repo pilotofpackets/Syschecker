@@ -166,10 +166,7 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         return render(request, "plan_form.html", plan=_rehydrate(raw), plan_id=plan_id,
                       host=db.get_host(host_id) if host_id else None, profiles=db.list_profiles(),
                       px=proxmox.choices(db, int(form.get("px_cluster") or 0) or None), error=str(e))
-    if old and old["plan"].get("proxmox", {}).get("vmid") and plan.get("proxmox"):
-        # VM existiert schon: Umgebung, Node und Template bleiben – sonst zeigt die VMID auf eine fremde VM
-        for key in ("vmid", "cluster", "node", "template"):
-            plan["proxmox"][key] = old["plan"]["proxmox"].get(key)
+    note = keep_vm_location(db, old, plan) if old else ""
     if old:
         for key in ("reference", "order_template"):         # Bestelldaten aus der API behalten
             if old["plan"].get(key) is not None:
@@ -177,8 +174,26 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
     plan_id = db.save_plan(plan, user, plan_id, host_id=host_id)
     db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']})")
     if old:
-        return redirect(f"/plans/{plan_id}", msg="Bauplan gespeichert")
+        return redirect(f"/plans/{plan_id}", msg="Bauplan gespeichert" + (f" – {note}" if note else ""))
     return _start(request, db, plan_id, plan, user)
+
+
+def keep_vm_location(db: Database, old: dict, plan: dict) -> str:
+    """Bauplan mit vorhandener VM speichern: Umgebung, Node und VMID bleiben (sonst zeigte die VMID auf eine fremde
+    VM). Ein anderes Template gilt beim nächsten „Neu aufsetzen“ – das steht im Protokoll und in der Meldung."""
+    opx = (old.get("plan") or {}).get("proxmox") or {}
+    if not opx.get("vmid") or not plan.get("proxmox"):
+        return ""
+    for key in ("vmid", "cluster", "node", "built_template"):
+        if opx.get(key) is not None:
+            plan["proxmox"][key] = opx.get(key)
+    built = opx.get("built_template") or opx.get("template")
+    if str(plan["proxmox"].get("template") or "") != str(opx.get("template") or ""):
+        msg = (f"Template geändert: {opx.get('template')} → {plan['proxmox'].get('template')}. Die vorhandene VM "
+               f"{opx['vmid']} läuft weiter mit Template {built} – „Neu aufsetzen“ erstellt sie mit dem neuen Template")
+        db.plan_log(old["id"], msg)
+        return msg
+    return ""
 
 
 def prepare_plan(db: Database, raw: dict) -> dict:
@@ -296,8 +311,15 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
              "fetched": fetched, "failed": "Firstboot: FEHLER in der VM" in since_start,
              "connected": bool(row["host_id"])}
     phase["steps"] = provision_steps(phase, int(time.time()) - row["updated_at"])
+    # Läuft auf der Maschine das System, das das Profil verlangt? Sonst stammt die VM aus einem falschen Template
+    os_mismatch = None
+    host = db.get_host(row["host_id"]) if row.get("host_id") else None
+    if host and profile and profile.get("os_version") and host.get("os_version"):
+        from .drift import same_os_version
+        if not same_os_version(host["os_version"], profile["os_version"]):
+            os_mismatch = {"have": host.get("os_pretty") or host["os_version"], "want": profile["os_version"]}
     return render(request, "plan.html", row=row, plan=plan, summary=hostplan.summary, install_fetched=fetched,
-                  phase=phase,
+                  phase=phase, os_mismatch=os_mismatch,
                   installer_net=hostplan.installer_network(plan),
                   users=hostplan.desired_users(profile, plan), packages=hostplan.desired_packages(profile, plan),
                   base=base_url(request), prov=prov_url(request),

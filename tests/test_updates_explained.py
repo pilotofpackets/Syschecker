@@ -128,3 +128,19 @@ def test_plan_form_shows_profile_values_locked(web):
     page = web.get("/plans/new").text
     assert 'class="from-profile" data-kind="users"' in page and "PROFILES[" in page and 'class="plan-root"' in page
     assert "Weitere NTP-Server" in page and "ausschließlich" in page
+
+
+def test_template_change_on_existing_vm_is_kept(app, web):
+    """Template eines Bauplans mit vorhandener VM ändern: wird gespeichert (gilt beim Neu-Aufsetzen), VMID/Node
+    bleiben; die Bauplan-Seite zeigt den Unterschied."""
+    from syschecker_server.web_plans import keep_vm_location
+    db = app.state.db
+    pid = db.save_plan({"hostname": "lxws01", "method": "proxmox", "proxmox": {"vmid": 120, "cluster": 1,
+                        "node": "pve1", "template": 9000, "built_template": 9000}}, "admin")
+    old = db.get_plan(pid)
+    new = {"hostname": "lxws01", "method": "proxmox", "proxmox": {"vmid": None, "cluster": 2, "node": "pve2",
+                                                                   "template": 9001}}
+    msg = keep_vm_location(db, old, new)
+    assert new["proxmox"]["template"] == 9001 and new["proxmox"]["vmid"] == 120 and new["proxmox"]["node"] == "pve1"
+    assert new["proxmox"]["built_template"] == 9000 and "Neu aufsetzen" in msg
+    assert "Template geändert: 9000 → 9001" in db.get_plan(pid)["log"]

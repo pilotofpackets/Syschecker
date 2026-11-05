@@ -438,9 +438,8 @@ def plan_update(plan_id: int, body: dict[str, Any] = Body(...), user: str = Depe
         plan = prepare_plan(db, raw)
     except (hostplan.PlanError, ValueError) as e:
         _bad(e)
-    if old["plan"].get("proxmox", {}).get("vmid") and plan.get("proxmox"):
-        for key in ("vmid", "cluster", "node", "template"):
-            plan["proxmox"][key] = old["plan"]["proxmox"].get(key)
+    from .web_plans import keep_vm_location
+    keep_vm_location(db, old, plan)
     for key in ("reference", "order_template"):             # Bestelldaten aus der API behalten
         if old["plan"].get(key) is not None:
             plan[key] = old["plan"][key]

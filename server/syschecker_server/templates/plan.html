@@ -18,6 +18,9 @@
 </div>
 {% if plan.managed == false %}<div class="flash">Fremde Maschine: syschecker legt nur die VM an und richtet beim ersten Start Hostname, Pakete und Benutzer ein (Protokoll unten). Es wird kein Agent installiert – danach nur noch Proxmox-Sicht und -Aktionen (Menü VMs).</div>{% endif %}
 {% if plan.method != 'agent' %}<p class="muted">Einmal-Token: {% if row.enroll_token %}<span class="badge ok">gültig</span> – nur für diesen Bauplan, verfällt bei der Registrierung{% else %}<span class="badge">verbraucht</span>{% endif %}</p>{% endif %}
+{% if plan.method == 'proxmox' and px.built_template and px.built_template|string != px.template|string %}
+<div class="flash error">Die VM {{ px.vmid }} wurde aus Template <strong>{{ px.built_template }}</strong> erstellt, im Bauplan steht jetzt <strong>{{ px.template }}</strong>. Ein geändertes Template gilt erst für eine neu erstellte VM – „Neu aufsetzen“ (VM-Seite) bzw. „Neu installieren“ verwenden.</div>{% endif %}
+{% if os_mismatch %}<div class="flash error">Die Maschine meldet <strong>{{ os_mismatch.have }}</strong>, das Profil verlangt <strong>{{ os_mismatch.want }}</strong>. Das Betriebssystem kommt aus dem Template{% if px.template %} ({{ px.built_template or px.template }}){% endif %} – das enthält offenbar ein anderes Abbild. Template prüfen (Verwaltung → Proxmox → Einrichtung, „Cloud-Image-Template“), im Bauplan auswählen und neu aufsetzen.</div>{% endif %}
 {% if row.host_id %}<div class="flash">Verbunden mit Host <a href="/hosts/{{ row.host_id }}?tab=desired">{{ plan.hostname }}</a> – Soll/Ist-Vergleich im Tab „Soll-Zustand“.</div>{% endif %}
 
 <div class="cols">

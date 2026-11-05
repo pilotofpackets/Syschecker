@@ -878,8 +878,9 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         if storage:
             clone["storage"] = storage
         upid = client.request("POST", f"/nodes/{quote(tnode)}/qemu/{template}/clone", clone)
-        # VMID sofort merken: schlägt ein späterer Schritt fehl, findet „Neu aufsetzen“/„Löschen“ die VM trotzdem
-        plan["proxmox"].update(vmid=vmid, node=node, cluster=cfg["id"])
+        # VMID sofort merken: schlägt ein späterer Schritt fehl, findet „Neu aufsetzen“/„Löschen“ die VM trotzdem;
+        # built_template = woraus die VM wirklich entstanden ist (Anzeige, wenn das Template später geändert wird)
+        plan["proxmox"].update(vmid=vmid, node=node, cluster=cfg["id"], built_template=px["template"])
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
         client.wait_task(tnode, upid)
         db.plan_log(plan_id, "Klon fertig – setze Hardware, Netzwerk und Cloud-Init")
