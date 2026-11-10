@@ -194,6 +194,27 @@ if (!window.runExport) {
 </dialog>
 {%- endmacro %}
 
+{% macro open_panel(id, title, sub='', close_to='', wide=true) -%}
+{# Seitenpanel um ein vorhandenes Formular (Anlegen/Bearbeiten): öffnet sofort; beim Schließen zurück zur Liste
+   (Adresse ohne ?edit=…). Das Formular im Inhalt bringt seine Knöpfe selbst mit (bleiben unten sichtbar). #}
+<dialog class="drawer{{ ' wide' if wide }}" id="{{ id }}" aria-labelledby="{{ id }}-t">
+  <div class="drawer-head"><div><h2 id="{{ id }}-t">{{ title }}</h2>{% if sub %}<div class="sub">{{ sub }}</div>{% endif %}</div>
+    <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+  <div class="drawer-body">{{ caller() }}</div>
+</dialog>
+<script>
+(function () {
+  var d = document.getElementById({{ id|tojson }}); if (!d || !d.showModal) return;
+  if (!d.open) d.showModal();
+  d.addEventListener('close', function () {
+    {% if close_to %}if (location.pathname + location.search !== {{ close_to|tojson }}) {
+      if (window.SC && SC.load) SC.load({{ close_to|tojson }}, true); else location.assign({{ close_to|tojson }});
+    }{% endif %}
+  });
+})();
+</script>
+{%- endmacro %}
+
 {% macro replist(id, name, values, placeholder='', add='+ hinzufügen') -%}
 {# Liste mit einem Feld je Eintrag: ✕ löscht, „+“ hängt ein leeres Feld an. #}
 <div class="rep-rows" id="{{ id }}">{% for v in values or [''] %}

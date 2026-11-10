@@ -4,15 +4,14 @@
 {% block title %}Teams{% endblock %}
 {% block content %}
 {% call m.page_head('Teams & Verantwortliche', 'Wer kümmert sich um welche Maschinen? Ein Team bekommt die Meldungen „seiner“ Maschinen – per E-Mail und/oder in eigene Kanäle (Slack, Microsoft Teams, Webhook).') %}
-  {% if can('admin') and not editing %}<a class="btn" href="/teams?edit=new">＋ Neues Team</a>{% endif %}
+  {% if can('admin') %}<a class="btn" href="/teams?edit=new">＋ Neues Team</a>{% endif %}
 {% endcall %}
 {% call sec.explain('So ordnest du Maschinen zu') %}
   <p style="margin:0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich) oder für alle Maschinen einer Gruppe (<a href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings/notifications">Benachrichtigungen</a> ein.</p>
 {% endcall %}
 
 {% if editing and can('admin') %}
-<div class="panel">
-  <h2 style="margin-top:0">{{ 'Team „' ~ team.name ~ '“ bearbeiten' if team else 'Neues Team anlegen' }}</h2>
+{% call m.open_panel('dlg-team', ('Team „' ~ team.name ~ '“ bearbeiten') if team else 'Neues Team', 'Wer welche Meldungen bekommt – per E-Mail und in eigenen Kanälen', '/teams') %}
   <form method="post" action="/teams" class="form-sheet">
     <input type="hidden" name="id" value="{{ team.id if team else '' }}">
 
@@ -49,14 +48,14 @@
         <div class="help">Eigener Kanal des Teams: Slack (Incoming Webhook), Microsoft Teams (Workflow „Post to a channel when a webhook request is received“) oder eigener JSON-Webhook. Welche Ereignisse wohin gehen, steht unter <a href="/settings/notifications">Benachrichtigungen</a>.</div></div>
     </div>
 
-    <div class="form-actions"><button type="submit">Speichern</button><a class="btn secondary" href="/teams">Abbrechen</a></div>
+    <div class="form-actions"><button type="submit">Speichern</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
   </form>
   <template id="tpl_email"><div class="rep-row"><input type="email" name="emails" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
   <template id="tpl_hook"><div class="rep-row"><select name="webhook_type">{% for k, v in WEBHOOK_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><input name="webhook_url" placeholder="https://…"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
-</div>
+{% endcall %}
 {% endif %}
 
-{% if not editing or teams_ %}
+{% if true %}
 <div class="vt-grid">
 {% for t in teams_ %}
   <article class="vt-card team-card">

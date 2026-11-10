@@ -3,13 +3,9 @@
 {% block title %}VM-Vorlagen{% endblock %}
 {% block content %}
 {% if editing and can('admin') %}{% set t = tpl or defaults %}
-{# ---------- Bearbeiten: eigene Seite mit Abschnitten ---------- #}
-<p class="muted" style="margin:0 0 4px;font-size:13px"><a href="/vm-templates">VM-Vorlagen</a> ›</p>
-{{ m.page_head(tpl.title if tpl else 'Neue Vorlage', 'Was eine Bestellung über das Portal bzw. die API bekommt – und wie weit sie davon abweichen darf.') }}
+{# ---------- Anlegen/Bearbeiten im Seitenpanel über der Übersicht ---------- #}
+{% call m.open_panel('dlg-vt', tpl.title if tpl else 'Neue Vorlage', 'Was eine Bestellung über das Portal bzw. die API bekommt – und wie weit sie davon abweichen darf.', '/vm-templates') %}
 {% if px and px.error %}<div class="flash error">Proxmox: {{ px.error }}</div>{% endif %}
-<div class="settings-layout">
-  {{ m.settings_nav([('v-grund', 'Grunddaten'), ('v-quelle', 'Woher die VM kommt'), ('v-groesse', 'Größe'), ('v-netz', 'Netzwerk & Agent'), ('v-software', 'Software')]) }}
-  <div class="settings-main">
   <form method="post" action="/vm-templates" id="vtform">
     <input type="hidden" name="id" value="{{ tpl.id if tpl else '' }}">
     <section class="panel" id="v-grund">
@@ -62,12 +58,10 @@
         <span class="lbl">Zusätzliche Pakete</span><div class="ctl" style="max-width:none">{{ m.pkg_picker('packages', t.packages, pkg_groups(request)) }}</div>
       </div>
     </section>
-    <div class="savebar"><a class="btn secondary" href="/vm-templates">Abbrechen</a>
+    <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button>
       {% if tpl %}<button type="submit" class="link-btn danger" formaction="/vm-templates/{{ tpl.id }}/delete" formnovalidate data-confirm="Vorlage {{ tpl.title }} löschen? Bestehende VMs bleiben.">Vorlage löschen</button>{% endif %}
       <span class="spacer" style="flex:1"></span><button type="submit">{{ 'Speichern' if tpl else 'Vorlage anlegen' }}</button></div>
   </form>
-  </div>
-</div>
 <script>
 // Andere Umgebung gewählt: Templates, Nodes, Storages und Bridges dieser Umgebung nachladen
 document.getElementById("v_cl").addEventListener("change", function () {
@@ -81,8 +75,8 @@ document.getElementById("v_cl").addEventListener("change", function () {
   });
 });
 </script>
-
-{% else %}
+{% endcall %}
+{% endif %}
 {# ---------- Übersicht: eine Karte je Vorlage ---------- #}
 {% call m.page_head('VM-Vorlagen', 'Was bestellt werden darf – über ein Bestellportal bzw. die API (POST /api/v1/vms). Jede Vorlage legt Umgebung, Template und Größe fest.') %}
   {% if clusters and can('admin') %}<a class="btn" href="/vm-templates?edit=new">＋ Neue Vorlage</a>{% endif %}
@@ -119,6 +113,5 @@ document.getElementById("v_cl").addEventListener("change", function () {
   </article>
   {% endfor %}
 </div>
-{% endif %}
 {% endif %}
 {% endblock %}

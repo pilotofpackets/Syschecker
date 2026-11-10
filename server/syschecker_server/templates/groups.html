@@ -3,12 +3,11 @@
 {% block title %}Gruppen{% endblock %}
 {% block content %}
 {% call m.page_head('Hostgruppen', 'Gruppen fassen Maschinen nach Regeln zusammen – z. B. alle Reverse-Proxys. Sie dienen für Updates in Wellen und für Rechte pro Gruppe; die Mitglieder werden laufend neu bestimmt.') %}
-  {% if can('admin') and not editing %}<a class="btn" href="/groups?edit=new">＋ Neue Gruppe</a>{% endif %}
+  {% if can('admin') %}<a class="btn" href="/groups?edit=new">＋ Neue Gruppe</a>{% endif %}
 {% endcall %}
 
 {% if editing and can('admin') %}
-<div class="panel">
-  <h2 style="margin-top:0">{{ 'Gruppe „' ~ group.name ~ '“ bearbeiten' if group else 'Neue Gruppe anlegen' }}</h2>
+{% call m.open_panel('dlg-group', ('Gruppe „' ~ group.name ~ '“ bearbeiten') if group else 'Neue Gruppe', 'Welche Maschinen dazugehören – die Vorschau zeigt sofort, wen die Regeln treffen', '/groups') %}
   <form method="post" action="/groups" class="form-sheet" id="groupform">
     <input type="hidden" name="id" value="{{ group.id if group else '' }}">
 
@@ -58,9 +57,9 @@
     <div class="form-sec">Vorschau</div>
     <div class="preview" id="g_preview"><span class="muted">Mitglieder werden berechnet, sobald ein Merkmal gewählt ist.</span></div>
 
-    <div class="form-actions"><button type="submit">Speichern</button><a class="btn secondary" href="/groups">Abbrechen</a></div>
+    <div class="form-actions"><button type="submit">Speichern</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
   </form>
-</div>
+{% endcall %}
 <script>
 (function () {
   var f = document.getElementById('groupform'), out = document.getElementById('g_preview'), t = null;
@@ -79,21 +78,19 @@
 </script>
 {% endif %}
 
+<div class="vt-grid">
 {% for g in groups_ %}
-<div class="panel">
-  <div class="toolbar" style="margin:0">
-    <h2 style="margin:0">{{ g.name }} <span class="badge">{{ g.members|length }} Host(s)</span></h2>
-    {% if can('admin') %}<div><a class="btn secondary small" href="/groups?edit={{ g.id }}">bearbeiten</a>
-      <form class="inline" method="post" action="/groups/{{ g.id }}/delete" data-confirm="Gruppe {{ g.name }} löschen?"><button class="small danger" type="submit">löschen</button></form></div>{% endif %}
-  </div>
-  {% if g.description %}<p class="muted" style="margin:6px 0">{{ g.description }}</p>{% endif %}
-  {% if can('admin') and all_teams %}<form method="post" action="/groups/{{ g.id }}/team" class="form-row" style="margin:6px 0">
-    <label style="flex-direction:row;align-items:center;gap:6px;font-size:13px">Verantwortliches Team<select name="team" onchange="this.form.requestSubmit()"><option value="">–</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if g.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></label><noscript><button class="small" type="submit">setzen</button></noscript></form>
-  {% elif g.team_id %}<p style="font-size:13px;margin:6px 0">Team: {{ (all_teams|selectattr('id', 'equalto', g.team_id)|first or {}).name }}</p>{% endif %}
-  <p style="font-size:13px;margin:6px 0">{% for k, v in g.rules_display.items() if v %}<span class="muted">{{ LABELS[k] }}:</span> {{ v|join(', ') }}{{ ' · ' if not loop.last }}{% endfor %}</p>
-  <div>{% for h in g.members %}<a class="badge" href="/hosts/{{ h.id }}">{{ h.hostname }}{{ ' (Wartung)' if (h.maintenance_until or 0) > now_ts }}</a> {% else %}<span class="muted">keine Hosts</span>{% endfor %}</div>
-  {% if can('operator') and g.members %}
-  <details style="margin-top:8px"><summary class="muted" style="font-size:13px">Wartungsmodus für alle Hosts der Gruppe</summary>
+  <article class="vt-card team-card">
+    <div class="vt-head"><span class="avatar" aria-hidden="true">▦</span>
+      <div style="min-width:0;flex:1"><h2 class="vt-name">{{ g.name }}</h2>{% if g.description %}<div class="vt-sub">{{ g.description }}</div>{% endif %}</div>
+      <span class="badge">{{ g.members|length }} Maschine(n)</span></div>
+    <dl class="sched-facts">
+      <dt>Regeln</dt><dd>{% for k, v in g.rules_display.items() if v %}<div><span class="muted">{{ LABELS[k] }}:</span> {{ v|join(', ') }}</div>{% else %}–{% endfor %}</dd>
+      <dt>Team</dt><dd>{% if can('admin') and all_teams %}<form method="post" action="/groups/{{ g.id }}/team" style="margin:0"><select name="team" aria-label="Verantwortliches Team" onchange="this.form.requestSubmit()"><option value="">– keins –</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if t.id == g.team_id }}>{{ t.name }}</option>{% endfor %}</select></form>{% else %}{{ (all_teams|selectattr('id', 'equalto', g.team_id)|first or {}).name or '–' }}{% endif %}</dd>
+    </dl>
+    <div class="chip-wrap">{% for h in g.members %}<a class="hchip{{ ' warn' if (h.maintenance_until or 0) > now_ts }}" href="/hosts/{{ h.id }}" title="{{ 'im Wartungsmodus' if (h.maintenance_until or 0) > now_ts }}">{{ h.hostname }}</a>{% else %}<span class="muted" style="font-size:13px">Trifft derzeit auf keine Maschine zu.</span>{% endfor %}</div>
+    {% if can('operator') and g.members %}
+  <details class="fold" style="margin:0"><summary>Wartungsmodus für alle Hosts der Gruppe</summary>
     <form method="post" action="/groups/{{ g.id }}/maintenance" class="form-row" style="margin-top:8px">
       <label>Dauer<select name="duration">{% for v, l in [('60', '1 h'), ('2h', '2 h'), ('4h', '4 h'), ('8h', '8 h'), ('1d', '1 Tag')] %}<option value="{{ v }}" {{ 'selected' if v == '2h' }}>{{ l }}</option>{% endfor %}</select></label>
       <label>Grund<input name="reason" style="width:220px"></label>
@@ -102,8 +99,11 @@
     </form>
   </details>
   {% endif %}
-</div>
+    {% if can('admin') %}<div class="vt-foot"><a class="btn secondary small" href="/groups?edit={{ g.id }}">Bearbeiten</a>
+      <form class="inline" method="post" action="/groups/{{ g.id }}/delete" data-confirm="Gruppe {{ g.name }} löschen?"><button class="small secondary danger-text" type="submit">Löschen</button></form></div>{% endif %}
+  </article>
 {% else %}
-{% if not editing %}<div class="panel"><p class="muted">Noch keine Gruppen.</p></div>{% endif %}
+  <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Gruppen.{% if can('admin') %} Mit „＋ Neue Gruppe“ fasst du Maschinen nach Regeln zusammen, z. B. alle mit dem Paket nginx.{% endif %}</div></div>
 {% endfor %}
+</div>
 {% endblock %}

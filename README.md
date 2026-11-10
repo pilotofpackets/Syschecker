@@ -184,6 +184,8 @@ Oben rechts **Design: System / Hell / Dunkel**. „System“ folgt der Einstellu
 
 **Aktualisierung im Hintergrund:** Listen und Übersichten aktualisieren sich von selbst (Takt im Benutzermenü oben rechts unter *Anzeige → Automatisch aktualisieren*; ↻ aktualisiert sofort). Dabei werden nur die Bereiche ausgetauscht, die sich geändert haben – aufgeklappte Abschnitte, Scrollposition, Suchfelder und angefangene Eingaben bleiben erhalten; solange ein Dialog offen ist, wartet die Aktualisierung.
 
+**Anlegen und Bearbeiten im Seitenpanel:** Neue Gruppen, Teams, Änderungen, VM-Vorlagen, Sicherungsziele und -pläne, Zeitpläne, Wartungsfenster, Massenaktionen und Inventardaten öffnen ein Panel von rechts – die Liste bleibt dahinter sichtbar, Schließen (✕, Esc, Klick daneben) führt zurück. Große Editoren mit eigener Gliederung (Bauplan, Profil) bleiben eigene Seiten.
+
 **Bedienung per Tastatur und Screenreader:** „Zum Inhalt springen“ als erster Tab-Stopp, sichtbarer Fokus-Rahmen, beschriftete Navigationen, Suchfelder und Filter, Hinweise werden vorgelesen (`role="status"`). Wer im System „Bewegung reduzieren“ eingestellt hat, bekommt keine Animationen.
 
 ## Sprache (Deutsch / Englisch)

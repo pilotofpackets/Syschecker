@@ -61,8 +61,8 @@ def change_new(request: Request, host_id: str = "", user_name: str = "", op: str
                      "existing_keys": json.loads(row.get("ssh_keys") or "[]") if row else [], "shell": "",
                      "sudo": ""}]
         form = {"do_users": "1", "title": f"Benutzer {user_name}: {hostplan.USER_ACTIONS.get(op, op)}"}
-    return render(request, "change_form.html", **_form_ctx(db, user, selected=[host_id], form=form,
-                                                            user_ops=user_ops or [{}]))
+    return render(request, "changes.html", items=changes.list_changes(db), describe=changes.describe, new=True,
+                  **_form_ctx(db, user, selected=[host_id] if host_id else [], form=form, user_ops=user_ops or [{}]))
 
 
 @router.post("/changes")
@@ -84,8 +84,10 @@ async def change_create(request: Request, user: str = Depends(web_role("operator
             raise ValueError("Keine Hosts ausgewählt")
         actions = changes.parse_actions(form, user_ops_from_form(form) if form.get("do_users") else [])
     except (ValueError, hostplan.PlanError) as e:
-        return render(request, "change_form.html", **_form_ctx(db, user, selected=form.getlist("host_ids"),
-                                                                form=form, error=str(e), user_ops=[{}]))
+        return render(request, "changes.html", items=changes.list_changes(db), describe=changes.describe, new=True,
+                      **_form_ctx(db, user, selected=form.getlist("host_ids"), form=form, error=str(e),
+                                  user_ops=[dict(u, groups=[g.strip() for g in u["groups"].split(",") if g.strip()])
+                                            for u in user_ops_from_form(form)] or [{}]))
     title = str(form.get("title") or "").strip()[:120] or ", ".join(
         changes.ACTIONS[k] for k in ("time", "dns", "users") if k in actions) + " ändern"
     cid = changes.start(db, title, str(form.get("note") or "").strip()[:2000], actions, hosts, user)

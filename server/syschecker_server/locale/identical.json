@@ -33,6 +33,7 @@
  "./tools/build-autoinstall-iso.sh --iso &lt;original.iso&gt; \\",
  "./tools/proxmox-create-template.sh --server {0} --token {1} --profile {2} --vmid 9000 --storage local-lvm",
  ".drawer-foot button[type=submit]",
+ ".drawer-head .sub",
  ".modal-backdrop.open",
  ".tile .num",
  "/account?err=Bitte%20zuerst%20die%20Zwei-Faktor-Anmeldung%20einrichten",
@@ -579,6 +580,7 @@
  "⊞ Windows",
  "⤓ CSV",
  "⤓ PDF",
+ "🌐 DNS",
  "🐧 Linux",
  "🐧 Linux (LXC)"
 ]

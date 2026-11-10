@@ -952,3 +952,12 @@ button.danger-text:hover { border-color: var(--crit); }
 .target-card .avatar { flex: none; width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
   background: color-mix(in srgb, var(--accent) 12%, var(--panel)); font-size: 18px; }
 .target-card .vt-head { align-items: center; }
+/* Panel um vorhandene Formulare: breiter, Knöpfe bleiben unten sichtbar */
+dialog.drawer.wide { width: min(760px, 100vw); }
+.drawer-body .form-actions { position: sticky; bottom: -16px; margin: 8px -20px -16px; padding: 12px 20px;
+  background: var(--bg); border-top: 1px solid var(--border); display: flex; gap: 8px; justify-content: flex-end; z-index: 2; }
+.drawer-body > .panel, .drawer-body .form-sheet { border: 0; box-shadow: none; padding: 0; background: transparent; }
+.drawer-body > .panel > h2:first-child { display: none; }      /* Überschrift steht schon im Panel-Kopf */
+.drawer-body form { flex: none; min-height: auto; gap: 14px; }   /* Formulare im Inhalt nicht stauchen */
+.drawer-body form > * { flex-shrink: 0; }
+.drawer .choice:has(> input + span) { padding: 0; border: 0; background: none; }   /* Karte zeichnet der span */

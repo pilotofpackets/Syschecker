@@ -17,4 +17,5 @@
   </div>
   {% else %}<div class="rl-empty">Noch keine Änderungen.</div>{% endfor %}
 </div>
+{% if new %}{% include "_change_form.html" %}{% endif %}
 {% endblock %}

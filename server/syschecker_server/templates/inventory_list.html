@@ -6,7 +6,7 @@
 {% call m.page_head('Inventar', 'Hardware, Seriennummer, System und Support-Ende melden die Agents. Inventarnummer, Garantie und Standort pflegst du hier (✎ je Zeile) oder per CSV-Import.') %}
   <a class="btn small secondary" href="/inventory.csv?role={{ role }}&amp;os={{ os_f }}&amp;q={{ q|urlencode }}" title="Semikolon-getrennt, öffnet direkt in Excel; mit IP, MAC, Domäne, Benutzer, Agent, Grundschutz, Lücken u. a.">⤓ CSV</a>
   <a class="btn small secondary" href="/api/v1/inventory?role={{ role }}&amp;os={{ os_f }}&amp;q={{ q|urlencode }}" title="Für Skripte und Auswertungen">JSON</a>
-  {% if can('admin') %}<a class="btn small secondary" href="#import" onclick="document.getElementById('import').open = true">CSV-Import</a>{% endif %}
+  {% if can('admin') %}<button type="button" class="small secondary" data-open="dlg-import">CSV-Import</button>{% endif %}
 {% endcall %}
 
 <div class="kv-strip">
@@ -36,15 +36,7 @@
       <td>{{ r.location or '–' }}{% if r.contact or r.team %}<div class="sub">{{ r.contact }}{% if r.contact and r.team %} · {% endif %}{% if r.team %}Team {{ r.team }}{% endif %}</div>{% endif %}</td>
       <td><span class="mono">{{ r.inventory_no or '–' }}</span><div class="sub">{% if r.warranty_until %}Garantie <span class="badge {{ 'crit' if r.warranty_days is not none and r.warranty_days < 0 else 'warn' if r.warranty_days is not none and r.warranty_days <= 90 else '' }}">{{ r.warranty_until }}</span>{% else %}keine Garantie hinterlegt{% endif %}</div></td>
       <td class="nowrap">{{ r.last_seen[:10] }}<div class="sub">{{ r.status }}</div></td>
-      <td>{% if can('operator') %}<details class="row-edit"><summary title="Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner bearbeiten">✎</summary>
-          <form method="post" action="/inventory/{{ r.id }}/asset">
-            <strong>{{ r.hostname }}</strong>
-            <input name="inventory_no" value="{{ r.inventory_no }}" placeholder="Inventarnummer">
-            <input name="purchase_date" value="{{ r.purchase_date }}" placeholder="Anschaffung (JJJJ-MM-TT)">
-            <input name="warranty_until" value="{{ r.warranty_until }}" placeholder="Garantie bis (JJJJ-MM-TT)">
-            <input name="location" value="{{ r.location }}" placeholder="Standort">
-            <input name="contact" value="{{ r.contact }}" placeholder="Ansprechpartner">
-            <button class="small" type="submit">Speichern</button></form></details>{% endif %}</td>
+      <td>{% if can('operator') %}<button type="button" class="iconbtn small" data-asset="{{ {'id': r.id, 'hostname': r.hostname, 'inventory_no': r.inventory_no, 'purchase_date': r.purchase_date, 'warranty_until': r.warranty_until, 'location': r.location, 'contact': r.contact}|tojson|forceescape }}" title="Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner bearbeiten" aria-label="{{ r.hostname }} bearbeiten">✎</button>{% endif %}</td>
     </tr>{% else %}<tr><td colspan="8" class="muted">Keine Rechner.</td></tr>{% endfor %}
   </table>
   </div>
@@ -60,17 +52,40 @@
 </div></details>
 
 {% if can('admin') %}
-<details class="fold" id="import"><summary>CSV-Import <span class="muted">Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner</span></summary>
-  <div class="fold-body">
+<dialog class="drawer wide" id="dlg-import" aria-labelledby="dlg-import-t">
+  <div class="drawer-head"><div><h2 id="dlg-import-t">CSV-Import</h2><div class="sub">Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner aus einer Tabelle übernehmen</div></div>
+    <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+  <div class="drawer-body">
   <p class="muted" style="font-size:12px;margin-top:0">Der CSV-Export oben lässt sich auch in Snipe-IT oder GLPI importieren (Spalten zuordnen).</p>
   <p class="muted" style="font-size:12px">Kopfzeile mit „Name“ oder „Seriennummer“ und beliebigen dieser Spalten: Inventarnummer, Anschaffung, Garantie bis, Standort, Ansprechpartner. Datum als JJJJ-MM-TT oder TT.MM.JJJJ. Leere Zellen ändern nichts.</p>
-  <form method="post" action="/inventory/import" enctype="multipart/form-data" class="form-row">
+  <form method="post" action="/inventory/import" enctype="multipart/form-data" class="form-row" style="flex-direction:row">
     <input type="file" name="file" accept=".csv,text/csv">
     <button type="submit">Importieren</button>
   </form>
   <pre style="font-size:12px">Name;Inventarnummer;Anschaffung;Garantie bis;Standort
 pc-0815;INV-2024-017;01.03.2024;01.03.2027;Berlin, Raum 2.14</pre>
   </div>
-</details>
+</dialog>
+{% endif %}
+{% if can('operator') %}
+{% call m.drawer('dlg-asset', 'Inventardaten', 'von Hand gepflegt', action='', submit='Speichern') %}
+  <label class="field">Inventarnummer<input name="inventory_no" placeholder="z. B. INV-2024-017"></label>
+  <div class="fields">
+    <label class="field">Anschaffung<input name="purchase_date" type="date"></label>
+    <label class="field">Garantie bis<input name="warranty_until" type="date"></label>
+  </div>
+  <label class="field">Standort<input name="location" placeholder="z. B. Berlin, Raum 2.14"></label>
+  <label class="field">Ansprechpartner<input name="contact" placeholder="z. B. Anna Muster"></label>
+{% endcall %}
+<script>
+document.addEventListener('click', function (e) {     // ✎ in der Tabelle: Panel mit den Werten dieser Zeile öffnen
+  var b = e.target.closest('[data-asset]'); if (!b) return;
+  var d = JSON.parse(b.getAttribute('data-asset')), dlg = document.getElementById('dlg-asset'), f = dlg.querySelector('form');
+  f.action = '/inventory/' + d.id + '/asset';
+  dlg.querySelector('.drawer-head .sub').textContent = d.hostname;
+  ['inventory_no', 'purchase_date', 'warranty_until', 'location', 'contact'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
+  dlg.showModal(); f.elements.inventory_no.focus();
+});
+</script>
 {% endif %}
 {% endblock %}

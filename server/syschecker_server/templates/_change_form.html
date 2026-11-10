@@ -1,0 +1,100 @@
+{# Neue Änderung: geführtes Seitenpanel über der Änderungsliste (Seite /changes/new und nach Fehlern). #}
+{% import "_macros.html" as m with context %}
+{% macro user_op(i, u) -%}
+<fieldset class="userbox" style="border:1px solid var(--border);border-radius:6px;padding:10px;margin:0 0 10px">
+  <div class="fields">
+    <label class="field">Benutzername<input name="e{{ i }}_name" value="{{ u.name or '' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" placeholder="anna"></label>
+    <label class="field">Aktion<select name="e{{ i }}_action">{% for k, v in USER_ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if k == (u.action or 'edit') }}>{{ v }}</option>{% endfor %}</select></label>
+    <label class="field">Passwort (leer = unverändert)<input name="e{{ i }}_password" type="password" autocomplete="new-password" placeholder="mind. 8 Zeichen"></label>
+    <label class="field">Shell<select name="e{{ i }}_shell"><option value="">unverändert (neu: /bin/bash)</option>{% for sh in SHELLS %}<option {{ 'selected' if u.shell == sh }}>{{ sh }}</option>{% endfor %}</select></label>
+    <label class="field">sudo / Admin<select name="e{{ i }}_sudo">{% for v, l in [('', 'unverändert (neu: nein)'), ('1', 'ja'), ('0', 'nein')] %}<option value="{{ v }}" {{ 'selected' if (u.sudo or '') == v }}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="field">SSH-Anmeldung mit Passwort<select name="e{{ i }}_sshpw">{% for v, l in [('', 'unverändert'), ('on', 'erlauben'), ('off', 'nicht erlauben')] %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+  </div>
+  <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="e{{ i }}_lockpw" value="1"> Passwort sperren (Anmeldung nur noch per SSH-Key)</label>
+  <div class="fields" style="margin-top:8px">
+    <label class="field">Gruppen (kommagetrennt)<input name="e{{ i }}_groups" value="{{ (u.groups or [])|join(', ') }}" placeholder="docker, adm"></label>
+    <label class="field">Gruppen-Modus<select name="e{{ i }}_groups_mode">{% for k, v in GROUP_MODES.items() %}<option value="{{ k }}" {{ 'selected' if k == (u.groups_mode or 'add') }}>{{ v }}</option>{% endfor %}</select></label>
+  </div>
+  <div class="fields" style="margin-top:8px">
+    <label class="field">SSH Public Keys (einer pro Zeile)<textarea name="e{{ i }}_keys" style="min-height:60px">{{ u.ssh_keys or '' }}</textarea></label>
+    <label class="field">Key-Modus<select name="e{{ i }}_keys_mode">{% for k, v in KEY_MODES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  </div>
+  {% if u.existing_keys %}<div style="margin-top:8px"><span class="muted" style="font-size:12px">Vorhandene Keys auf dem Host – anhaken zum Entfernen:</span>
+    {% for k in u.existing_keys %}<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="e{{ i }}_keys_remove" value="{{ k.fingerprint }}"> <span class="mono">{{ k.type }} {{ k.fingerprint[7:23] }}…</span> <span class="muted">{{ k.comment }}</span></label>{% endfor %}</div>
+  {% else %}<label class="field" style="margin-top:8px">Keys entfernen (Fingerprint SHA256:… oder kompletter Key, einer pro Zeile)<textarea name="e{{ i }}_keys_remove" style="min-height:40px"></textarea></label>{% endif %}
+  <div style="text-align:right;margin-top:6px"><button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">entfernen</button></div>
+</fieldset>
+{%- endmacro %}
+{% call m.open_panel('dlg-change', 'Neue Änderung', 'NTP, DNS oder Benutzer auf vielen Maschinen ändern – mit Protokoll je Maschine', '/changes') %}
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+<form method="post" action="/changes" id="changeform" class="change-form">
+  <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Was soll sich ändern?</div>
+    <div class="choices">
+      <label class="choice"><input type="checkbox" name="do_time" value="1" {{ 'checked' if form.get('do_time') }}><span><strong>🕒 Zeit / NTP</strong><small>Zeitserver und Zeitzone setzen.</small></span></label>
+      <label class="choice"><input type="checkbox" name="do_dns" value="1" {{ 'checked' if form.get('do_dns') }}><span><strong>🌐 DNS</strong><small>Namensserver und Suchdomänen.</small></span></label>
+      <label class="choice"><input type="checkbox" name="do_users" value="1" {{ 'checked' if form.get('do_users') }}><span><strong>👤 Benutzer</strong><small>Anlegen, bearbeiten, sperren oder löschen.</small></span></label>
+    </div>
+  </div></div>
+
+  <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Für welche Maschinen?</div>
+    {% set target = form.get('target', 'hosts') %}
+    <div class="pillpick" role="radiogroup" aria-label="Auswahl">{% for k, v in TARGETS.items() %}<label><input type="radio" name="target" value="{{ k }}" {{ 'checked' if k == target }}><span>{{ v }}</span></label>{% endfor %}</div>
+    <div class="pillpick" role="radiogroup" aria-label="Rolle">{% for k, v in ROLE_FILTERS.items() %}<label><input type="radio" name="role" value="{{ k }}" {{ 'checked' if k == (form.get('role') or '') }}><span>{{ v }}</span></label>{% endfor %}</div>
+    {% set host_opts = [] %}{% for h in hosts %}{% set _ = host_opts.append((h.id, h.hostname ~ (' (' ~ h.profile ~ ')' if h.profile else ''))) %}{% endfor %}
+    <div class="field" data-target="hosts">Maschinen{{ m.picklist('host_ids', host_opts, selected, 'Maschine suchen …') }}</div>
+    <label class="field" data-target="group">Gruppe<select name="group_name"><option value="">– bitte wählen –</option>{% for g in host_groups %}<option {{ 'selected' if g.name == form.get('group_name') }}>{{ g.name }}</option>{% endfor %}</select></label>
+    <label class="field" data-target="profile">Profil<select name="profile"><option value="">– bitte wählen –</option>{% for p in profiles %}<option {{ 'selected' if p.name == form.get('profile') }}>{{ p.name }}</option>{% endfor %}</select></label>
+  </div></div>
+
+  <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Neue Einstellungen</div>
+    <p class="muted change-none" style="margin:0">Oben auswählen, was sich ändern soll.</p>
+    <div class="change-sec" data-do="time"><h3 class="sub-title">🕒 Zeit / NTP</h3>
+      <div class="fields">
+        <label class="field">NTP-Server (einer pro Zeile)<textarea name="ntp_servers" rows="2" placeholder="10.0.0.1&#10;ntp.intern">{{ form.get('ntp_servers', '') }}</textarea></label>
+        <label class="field">Zeitzone (leer = unverändert)<input name="timezone" value="{{ form.get('timezone', '') }}" placeholder="Europe/Berlin"></label>
+      </div>
+      <p class="help" style="margin:0">Es gelten danach ausschließlich diese Server – ohne Ausweich-Server des Betriebssystems.</p></div>
+    <div class="change-sec" data-do="dns"><h3 class="sub-title">🌐 DNS</h3>
+      <div class="fields">
+        <label class="field">DNS-Server (einer pro Zeile; leer = vom DHCP)<textarea name="dns" rows="2" placeholder="10.0.0.53">{{ form.get('dns', '') }}</textarea></label>
+        <label class="field">Suchdomänen<textarea name="search" rows="2" placeholder="intern.example">{{ form.get('search', '') }}</textarea></label>
+      </div>
+      <p class="help" style="margin:0">Wird im Soll-Zustand der Maschine gespeichert; der Agent schreibt das Netzwerk neu und stellt es nach 90 s automatisch wieder her, wenn der Server nicht mehr erreichbar ist. Maschinen ohne Soll-Zustand mit Netzwerk oder mit abweichender IP/Gateway/VLAN werden übersprungen (steht im Protokoll).</p></div>
+    <div class="change-sec" data-do="users"><h3 class="sub-title">👤 Benutzer</h3>
+      <p class="help" style="margin:0 0 8px">Gleicher Name = vorhandenen Benutzer anpassen (Gruppen, Shell, Passwort, SSH-Keys, sudo) – geändert wird nur, was du angibst. root und Systemkonten werden nie angefasst, den letzten Admin einer Maschine sperrt oder löscht der Agent nicht.</p>
+      <div id="userops">{% for u in user_ops %}{{ user_op(loop.index0, u) }}{% endfor %}</div>
+      <template id="userop-template">{{ user_op('__I__', {}) }}</template>
+      <button type="button" class="secondary small" id="add-userop">＋ Weiterer Benutzer</button></div>
+  </div></div>
+
+  <div class="step"><div class="step-n">4</div><div class="step-body"><div class="step-t">Wofür? <span class="muted" style="font-weight:400;font-size:13px">(steht im Protokoll)</span></div>
+    <div class="fields">
+      <label class="field">Titel (leer = automatisch)<input name="title" value="{{ form.get('title', '') }}" placeholder="z. B. interner Zeitserver / neuer Admin-Benutzer"></label>
+      <label class="field">Anlass / Ticket<input name="note" value="{{ form.get('note', '') }}" placeholder="z. B. CHG-1234: öffentliches NTP wird gesperrt"></label>
+    </div>
+    <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="save_desired" value="1" {{ 'checked' if (form.get('save_desired') if form else True) }}> Auch im Soll-Zustand der Maschinen speichern (NTP-Server und Benutzer) – sonst meldet der Abgleich die Änderung später als Abweichung</label>
+  </div></div>
+  <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Änderung ausführen</button></div>
+</form>
+<script>
+(function () {
+  var f = document.getElementById('changeform'); if (!f) return;
+  var next = {{ user_ops|length }};
+  function sync() {
+    var any = false;
+    ['time', 'dns', 'users'].forEach(function (k) {
+      var on = f.elements['do_' + k].checked; any = any || on;
+      f.querySelectorAll('[data-do="' + k + '"]').forEach(function (e) { e.hidden = !on; });
+    });
+    f.querySelector('.change-none').hidden = any;
+    var t = (f.querySelector('input[name=target]:checked') || {}).value;
+    f.querySelectorAll('[data-target]').forEach(function (e) { e.hidden = e.getAttribute('data-target') !== t; });
+  }
+  f.addEventListener('change', sync); sync();
+  document.getElementById('add-userop').addEventListener('click', function () {
+    var h = document.getElementById('userop-template').innerHTML.replace(/__I__/g, String(next++));
+    document.getElementById('userops').insertAdjacentHTML('beforeend', h);
+  });
+})();
+</script>
+{% endcall %}

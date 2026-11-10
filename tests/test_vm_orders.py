@@ -162,5 +162,5 @@ def test_vm_templates_page_cards_and_edit_sections(web, app, setup):
     page = web.get("/vm-templates").text
     assert 'class="vt-card off"' in page and "pausiert" in page and "bis 8 GB" in page and "bis 100 GB" in page
     edit = web.get(f"/vm-templates?edit={tid}").text
-    assert 'id="v-groesse"' in edit and 'class="savebar"' in edit and 'formaction="/vm-templates/%d/delete"' % tid in edit
-    assert 'name="enabled" value="0" checked' in edit and "vt-card" not in edit
+    assert 'id="v-groesse"' in edit and 'id="dlg-vt"' in edit and 'class="form-actions"' in edit and 'formaction="/vm-templates/%d/delete"' % tid in edit
+    assert 'name="enabled" value="0" checked' in edit and "id=\"dlg-vt\"" in edit
