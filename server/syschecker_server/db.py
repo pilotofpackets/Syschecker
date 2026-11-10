@@ -1365,6 +1365,7 @@ class Database:
             ct["problem"] = container_problem(ct)
 
         security_count = sum(1 for u in updates if u.get("security"))
+        update_count = sum(1 for u in updates if update_counts(u))
         changes: dict[str, Any] = {"installed": 0, "removed": 0, "changed": 0, "events": []}
 
         with self.tx() as c:
@@ -1391,8 +1392,10 @@ class Database:
             if keep_packages:
                 new = old
                 updates = [dict(r) for r in c.execute("SELECT name, arch, current_version, new_version, source, "
-                                                      "security FROM updates WHERE host_id = ?", (host_id,))]
+                                                      "security, cves, held_back FROM updates WHERE host_id = ?",
+                                                      (host_id,))]
                 security_count = sum(1 for u in updates if u["security"])
+                update_count = sum(1 for u in updates if update_counts(u))
                 changes["packages_kept"] = True
 
             if had_inventory and not keep_packages:
@@ -1451,7 +1454,7 @@ class Database:
                 (report.get("hostname") or "unknown", report.get("fqdn"), os_info.get("id"),
                  os_info.get("version_id"), os_info.get("pretty_name"), kernel, report.get("arch"),
                  report.get("package_manager"), report.get("agent_version"), primary_ip,
-                 report.get("uptime_seconds"), 1 if report.get("reboot_required") else 0, len(new), len(updates),
+                 report.get("uptime_seconds"), 1 if report.get("reboot_required") else 0, len(new), update_count,
                  security_count, json.dumps(facts), ts, ts, report.get("profile") or "", host_id))
             if "docker" in report:  # ältere Agents senden das Feld nicht
                 c.execute("DELETE FROM containers WHERE host_id = ?", (host_id,))
@@ -1494,10 +1497,10 @@ class Database:
                              "WHERE host_id = ? ORDER BY ts DESC LIMIT 1", (host_id,)).fetchone()
             if not last or ts - last["ts"] >= 6 * 3600 or \
                     (last["kernel"], last["package_count"], last["update_count"], last["security_count"]) != \
-                    (kernel, len(new), len(updates), security_count):
+                    (kernel, len(new), update_count, security_count):
                 c.execute("INSERT INTO report_history(host_id, ts, kernel, package_count, update_count, "
                           "security_count) VALUES(?, ?, ?, ?, ?, ?)",
-                          (host_id, ts, kernel, len(new), len(updates), security_count))
+                          (host_id, ts, kernel, len(new), update_count, security_count))
             # Historie auf ~90 Tage begrenzen
             c.execute("DELETE FROM report_history WHERE host_id = ? AND ts < ?", (host_id, ts - 90 * 86400))
         return changes
@@ -2079,6 +2082,16 @@ def _str(value, limit: int = 300) -> str:
 
 
 _CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
+
+
+def update_counts(u: dict) -> bool:
+    """Zählt ein Update als „offen“ (Übersicht, Filter, Zeitpläne, Kennzahlen)? Nicht, solange Ubuntu es noch gestaffelt
+    zurückhält („Phasing“) – es kommt in den nächsten Tagen von selbst und ist kein Handlungsbedarf. Ausnahmen:
+    Sicherheitsupdates und Updates mit bekannten Lücken (CVE) zählen immer."""
+    if u.get("held_back") != "phased":
+        return True
+    cves = u.get("cves")
+    return bool(u.get("security")) or bool(cves if isinstance(cves, list) else (cves or "").strip("[] "))
 
 
 def _update_cves(u: dict) -> str:

@@ -137,10 +137,17 @@ def c_insecure_services(ctx):
         (PASS, "kein Telnet/FTP/rsh offen")
 
 
+NTP_GRACE = 10 * 60          # so lange nach dem Start gilt „nicht synchronisiert“ noch nicht als Fehler
+
+
 def c_ntp(ctx):
     v = (ctx["facts"].get("hardening") or {}).get("ntp_synced")
     if v is None:
         return NA, "unbekannt (kein systemd-timedated)"
+    if not v and (ctx["host"].get("uptime_seconds") or 0) < NTP_GRACE:
+        # direkt nach dem Start meldet der Agent, bevor der Zeitdienst den Server erreicht hat (meist 10–60 s) –
+        # das ist kein Fehler; erst wenn es nach einigen Minuten noch so ist
+        return NA, "Uhrzeit wird nach dem Start noch abgeglichen"
     return (PASS, "Uhrzeit synchronisiert") if v else (FAIL, "Uhrzeit nicht synchronisiert (NTP)")
 
 

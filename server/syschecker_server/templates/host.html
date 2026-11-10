@@ -44,7 +44,7 @@
 {% set drift_open = drift_issues|rejectattr('severity', 'equalto', 'info')|list %}
 {{ m.tabs('/hosts/' ~ host.id, tab, [
   ('overview', 'Übersicht', 0, ''),
-  ('updates', 'Updates', updates|length, 'crit' if host.security_count else 'warn'),
+  ('updates', 'Updates', host.update_count, 'crit' if host.security_count else 'warn'),
   ('drift', 'Abweichungen', drift_open|length, 'warn'),
   ('baseline', 'Grundcheck', host.baseline_score if host.baseline_score is not none and host.baseline_score < 100 else 0, 'crit' if host.baseline_score is not none and host.baseline_score < 70 else 'warn'),
   ('software', 'Software', host.added_count or 0, ''),
@@ -288,7 +288,7 @@
       <button type="submit">Updates installieren</button>
     </form>{% endif %}
     {% if phased %}<div class="flash" style="margin:10px 0"><strong>{{ phased|length }} Update(s) hält Ubuntu noch zurück (gestaffelte Verteilung).</strong>
-      Ubuntu gibt manche Updates erst nach und nach für alle Rechner frei, um Fehler früh zu erkennen („Phasing“). „Updates installieren“ überspringt sie deshalb – sie kommen in den nächsten Tagen von selbst.
+      Ubuntu gibt manche Updates erst nach und nach für alle Rechner frei, um Fehler früh zu erkennen („Phasing“). „Updates installieren“ überspringt sie deshalb – sie kommen in den nächsten Tagen von selbst. Sie zählen deshalb nicht als offene Updates, außer es sind Sicherheitsupdates oder sie schließen eine bekannte Lücke.
       {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Zurückgehaltene Updates jetzt sofort installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="include_phased" value="1"><input type="hidden" name="back" value="updates"><button class="small secondary" type="submit">trotzdem jetzt installieren</button></form>{% endif %}</div>{% endif %}
     {% if kept %}<div class="flash" style="margin:10px 0"><strong>{{ kept|length }} Update(s) zurückgehalten:</strong> Sie brauchen neue Pakete oder entfernen alte – das macht „Updates installieren“ nicht.
       {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Vollständiges Upgrade (dist-upgrade) ausführen? Dabei können Pakete hinzukommen oder entfernt werden."><input type="hidden" name="type" value="full_upgrade"><input type="hidden" name="back" value="updates"><button class="small secondary" type="submit">Vollständiges Upgrade</button></form>{% endif %}</div>{% endif %}

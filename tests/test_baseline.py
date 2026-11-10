@@ -114,3 +114,13 @@ def test_agent_sshd_config_parsing(tmp_path, monkeypatch):
                     "Match User backup\n  PasswordAuthentication yes\n")
     conf = agent._sshd_from_files(str(main))
     assert conf == {"permitrootlogin": "no", "passwordauthentication": "no", "x11forwarding": "yes"}   # erster gewinnt
+
+
+def test_ntp_grace_after_boot():
+    """Direkt nach dem Start ist die Uhr oft noch nicht abgeglichen – erst nach einigen Minuten ein Fehler."""
+    ctx = {"facts": {"hardening": {"ntp_synced": False}}, "host": {"uptime_seconds": 25}}
+    assert baseline.c_ntp(ctx)[0] == baseline.NA
+    ctx["host"]["uptime_seconds"] = 3600
+    assert baseline.c_ntp(ctx)[0] == baseline.FAIL
+    ctx["facts"]["hardening"]["ntp_synced"] = True
+    assert baseline.c_ntp(ctx)[0] == baseline.PASS

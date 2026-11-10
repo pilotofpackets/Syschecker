@@ -144,3 +144,17 @@ def test_template_change_on_existing_vm_is_kept(app, web):
     assert new["proxmox"]["template"] == 9001 and new["proxmox"]["vmid"] == 120 and new["proxmox"]["node"] == "pve1"
     assert new["proxmox"]["built_template"] == 9000 and "Neu aufsetzen" in msg
     assert "Template geändert: 9000 → 9001" in db.get_plan(pid)["log"]
+
+
+def test_phased_updates_do_not_count_as_open(app, client, web):
+    """Gestaffelt zurückgehaltene Updates sind kein Handlungsbedarf – außer Sicherheitsupdates oder mit CVE."""
+    db = app.state.db
+    phased = {"name": "vim", "current_version": "2:9.1-4.9", "new_version": "2:9.1-4.10", "arch": "amd64",
+              "source": "resolute-updates", "security": False, "held_back": "phased"}
+    hid = _host(app, client, updates=[phased, dict(phased, name="xxd")])
+    host = db.get_host(hid)
+    assert host["update_count"] == 0 and db.one("SELECT COUNT(*) AS n FROM updates WHERE host_id = ?", (hid,))["n"] == 2
+    assert "gestaffelt" in web.get(f"/hosts/{hid}?tab=updates").text          # weiter sichtbar, nur nicht „offen“
+    hid2 = _host(app, client, name="web02", updates=[phased, dict(phased, name="openssl", security=True),
+                                                       dict(phased, name="curl", held_back="kept_back")])
+    assert db.get_host(hid2)["update_count"] == 2                              # Sicherheit + kept_back zählen
