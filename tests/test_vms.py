@@ -47,7 +47,7 @@ def test_inventory_and_host_view(app, client, web, pve):
     db.execute("UPDATE hosts SET last_seen = 0 WHERE id = ?", (hid,))
     assert "Proxmox-VM" in web.get(f"/hosts/{hid}").text
     listing = web.get("/vms").text
-    assert "fremd01" in listing and "Templates:" in listing and "9000 ubuntu-2404" in listing
+    assert "fremd01" in listing and 'id="templates"' in listing and "ubuntu-2404" in listing and "/vms/1/9000" in listing
     r = web.post("/vms/sync")
     assert "Abgleich fertig – Standort A: 1 VM(s) und 1 Template(s)" in r.text      # Template nicht als VM zählen
 
