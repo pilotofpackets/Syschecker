@@ -117,8 +117,9 @@ def build() -> str:
            "`409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.", "",
            "Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des "
            "Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, "
-           "Status, Art …) bleiben unverändert; deutsche Zustände bekommen daneben `status_label` bzw. "
-           "`state_label`. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: "
+           "Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in "
+           "`<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei "
+           "eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: "
            "[app.md](app.md#sprache).", "",
            f"**{len(ops)} Endpunkte.**", ""]
     used = set()

@@ -1,22 +1,20 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Baupläne{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Baupläne</h1>
-  {% if can('operator') %}<a class="btn" href="/plans/new">+ Neuer Host</a>{% endif %}
-</div>
-<p class="muted">Ein Bauplan beschreibt einen Host vollständig: Name, Netzwerk (IP, VLAN, DNS, IPv6), Benutzer, Pakete –
-für neue Maschinen (Proxmox, PXE, USB/ISO) oder als Soll-Zustand bestehender Hosts.</p>
-<div class="panel">
-  <table>
-    <tr><th>#</th><th>Hostname</th><th>Aufbau</th><th>Netzwerk</th><th>Profil</th><th>Status</th><th>Host</th><th>Geändert</th></tr>
-    {% for r in plans %}
-    <tr><td><a href="/plans/{{ r.id }}">{{ r.id }}</a></td><td><a href="/plans/{{ r.id }}">{{ r.hostname }}</a></td>
-      <td>{{ METHODS.get(r.method, r.method) }}</td><td class="mono">{{ summary(r.plan) }}</td><td>{{ r.plan.profile or '–' }}</td>
-      <td>{{ plan_status(r.status) }}</td>
-      <td>{% if r.host_id %}<a href="/hosts/{{ r.host_id }}?tab=desired">{{ r.linked_hostname or r.host_id }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
-      <td>{{ r.updated_at|ago }}</td></tr>
-    {% else %}<tr><td colspan="8" class="muted">Noch keine Baupläne.</td></tr>{% endfor %}
-  </table>
+{% call m.page_head('Baupläne', 'Ein Bauplan beschreibt eine Maschine vollständig – Name, Netzwerk, Benutzer, Pakete. Für neue Maschinen (Proxmox, PXE, USB) oder als Soll-Zustand bestehender.') %}
+  {% if can('operator') %}<a class="btn" href="/plans/new">＋ Neuer Host</a>{% endif %}
+{% endcall %}
+<div class="rowlist" style="--rl-cols: minmax(0, 1.2fr) minmax(0, 1.4fr) 170px minmax(0, .8fr) 110px">
+  {% for r in plans %}
+  <div class="rl-row">
+    <div class="rl-main"><div class="rl-title"><a href="/plans/{{ r.id }}">{{ r.hostname }}</a></div>
+      <div class="rl-sub">{{ METHODS.get(r.method, r.method) }}{% if r.plan.profile %} · Profil {{ r.plan.profile }}{% endif %}</div></div>
+    <div class="rl-sub rl-mono">{{ summary(r.plan) }}</div>
+    <div>{{ plan_status(r.status) }}</div>
+    <div>{% if r.host_id %}<a class="hchip" href="/hosts/{{ r.host_id }}?tab=desired">{{ r.linked_hostname or r.host_id }}</a>{% else %}<span class="muted" style="font-size:13px">noch nicht verbunden</span>{% endif %}</div>
+    <div class="ev-time" title="geändert">{{ r.updated_at|ago }}</div>
+  </div>
+  {% else %}<div class="rl-empty">Noch keine Baupläne. {% if can('operator') %}<a href="/plans/new">Ersten Host anlegen</a>{% endif %}</div>{% endfor %}
 </div>
 {% endblock %}

@@ -12,7 +12,7 @@ Maschinen ohne Benutzer nehmen die Standardsprache (`default_language`).
 
 API: Die Middleware übersetzt die Texte der JSON-Antworten. Nicht übersetzt werden Werte unter Schlüsseln, die
 Kennungen tragen (Name, Status, Art, Pfade …) – Clients vergleichen damit und schicken sie zurück. Für deutsche
-Zustände („geplant“, „läuft“) steht die Übersetzung daneben in `status_label` bzw. `state_label`.
+Kennungen („geplant“, „physisch“, „eingebaut“) steht die Übersetzung daneben in `<schlüssel>_label` (LABEL_KEYS).
 Weboberfläche: `webi18n.py`. Unbekannte Texte bleiben deutsch; `tools/i18n_check.py` findet sie.
 """
 
@@ -48,6 +48,7 @@ IDENT_KEYS = frozenset({
 })
 
 _WORD = re.compile(r"[A-Za-zÄÖÜäöüß][\wÄÖÜäöüß-]{3,}")
+_SHORT = re.compile(r"[A-Za-zÄÖÜäöüß]{2,}")      # Muster nur aus kurzen Wörtern („{0} um {1} Uhr“, „{0} auf {1}“)
 _PLACEHOLDER = re.compile(r"\{(\d+)\}")
 
 
@@ -147,11 +148,15 @@ class Catalog:
         self.patterns: list[tuple[re.Pattern, str, int]] = []
         self.index: dict[str, list[int]] = {}
         self._cache: dict[str, str] = {}
+        self.short: set[str] = set()                   # Index-Wörter von Mustern ohne längeres Wort
         for src, dst in sorted((data.get("patterns") or {}).items(), key=lambda kv: -len(kv[0])):
             literal = _PLACEHOLDER.sub("\x00", src)
             words = [w for w in _WORD.findall(literal.replace("\x00", " "))]
             if not words:
-                continue
+                words = _SHORT.findall(literal.replace("\x00", " "))
+                if not words:
+                    continue
+                self.short.update(words)
             parts = re.split(r"(\{\d+\})", src)
             rx = "".join(f"(?P<p{m.group(1)}>.*?)" if (m := _PLACEHOLDER.fullmatch(p)) else re.escape(p.replace(
                 "{{", "{").replace("}}", "}")) for p in parts if p)
@@ -169,7 +174,11 @@ class Catalog:
     def whole(self, text: str) -> str | None:
         """Nur ganze Treffer (fester Text oder Muster) – ohne Zerlegen an Trennzeichen."""
         hit = self.strings.get(text)
-        return hit if hit is not None else self._pattern(text) if _WORD.search(text) else None
+        return hit if hit is not None else self._pattern(text) if self._wordy(text) else None
+
+    def _wordy(self, text: str) -> bool:
+        """Lohnt das Übersetzen? Längere Wörter, Wörter kurzer Muster oder kurze Einträge („Mo, Di“)."""
+        return bool(_WORD.search(text)) or any(w in self.short or w in self.strings for w in _SHORT.findall(text))
 
     def translate(self, text: str) -> str:
         if not text or len(text) < 2:
@@ -177,7 +186,7 @@ class Catalog:
         hit = self.strings.get(text)
         if hit is not None:
             return hit
-        if not _WORD.search(text):
+        if not self._wordy(text):
             return text
         core = text.strip()
         if core != text:                                  # Einrückung/Leerzeichen bleiben
@@ -192,9 +201,18 @@ class Catalog:
         return hit
 
     def _translate(self, text: str) -> str:
-        hit = self._pattern(text)
-        if hit is not None:
-            return hit
+        best = self._best(text)
+        head, sep, tail = text.partition(": ")
+        if sep and head and " " not in head and len(head) <= 64:     # „web02: …“ – der Text ohne Namen passt genauer
+            exact = self.strings.get(tail)
+            sub = (len(tail), exact) if exact is not None else self._best(tail)
+            if sub and (best is None or sub[0] > best[0]):
+                return f"{head}: {sub[1]}"
+        pieced = self._pieces(text)
+        if pieced is not None and (best is None or pieced[0] > best[0]):
+            return pieced[1]
+        if best is not None:
+            return best[1]
         if "\n" in text:                                 # mehrzeilig (Ausgaben, Skripte): Zeile für Zeile
             done = "\n".join(_script_line(line, self) for line in text.split("\n"))
             return done
@@ -206,9 +224,40 @@ class Catalog:
                     return sep.join(done)
         return text
 
+    def _pieces(self, text: str) -> tuple[int, str] | None:
+        """Zusammengesetzte Meldungen („Zum Einschalten fehlt: " + Liste, Liste + „ ändern“): bekannter Anfang bzw.
+        bekanntes Ende aus dem Katalog übersetzen, den Rest für sich. Gewicht = Länge des bekannten Stücks."""
+        def known(piece: str, patterns: bool) -> tuple[int, str] | None:
+            hit = self.strings.get(piece)
+            if hit is not None:
+                return len(piece), hit
+            if patterns:
+                found = self._best(piece)
+                return (found[0], found[1]) if found else None
+            return None
+        best: tuple[int, str] | None = None
+        for i in range(len(text) - 1, 3, -1):                    # längster bekannter Anfang (endet mit Leerzeichen)
+            if text[i - 1] == " ":
+                hit = known(text[:i], text[:i].endswith((": ", "– ")))
+                if hit and (best is None or hit[0] > best[0]):
+                    best = (hit[0], hit[1] + self.translate(text[i:]))
+                    break
+        for i in range(1, len(text) - 3):                         # längstes bekanntes Ende
+            if text[i] == " " or text[i:i + 2] == ", ":
+                hit = known(text[i:], text[i:i + 2] in (", ", " –", " ("))
+                if hit and (best is None or hit[0] > best[0]):
+                    best = (hit[0], self.translate(text[:i]) + hit[1])
+                    break
+        return best
+
     def _pattern(self, text: str) -> str | None:
+        best = self._best(text)
+        return best[1] if best else None
+
+    def _best(self, text: str) -> tuple[int, str] | None:
+        """Bestes Muster für den ganzen Text: (Gewicht = Länge des festen Textes, Übersetzung)."""
         candidates: set[int] = set()
-        for w in set(_WORD.findall(text)):
+        for w in set(_WORD.findall(text)) | {w for w in _SHORT.findall(text) if w in self.short}:
             candidates.update(self.index.get(w, ()))
         best: tuple[int, str] | None = None
         for n in candidates:
@@ -221,7 +270,7 @@ class Catalog:
                 except (KeyError, IndexError):
                     continue
                 best = (weight, out)
-        return best[1] if best else None
+        return best
 
 
 @lru_cache(maxsize=None)
@@ -238,6 +287,12 @@ def t(text: str, lang: str | None = None) -> str:
     """Einen Text in die Sprache der Anfrage (bzw. `lang`) bringen."""
     cat = catalog(lang or current())
     return cat.translate(text) if cat and isinstance(text, str) else text
+
+
+def labels(mapping: dict, lang: str | None = None) -> dict:
+    """Bezeichnungs-Liste {Kennung: Text} für die API: die Texte übersetzen, die Kennungen nicht. Nötig, weil die
+    Antwort-Übersetzung Werte unter Kennungs-Schlüsseln (z. B. „team“, „mode“, „packages“) bewusst unverändert lässt."""
+    return {k: t(v, lang) if isinstance(v, str) else v for k, v in mapping.items()}
 
 
 def translate(obj, lang: str | None = None):
@@ -349,7 +404,7 @@ def translate_openapi(spec: dict, lang: str) -> dict:
 
 
 # Zustände mit deutschen Kennungen („geplant“, „läuft“ …): der Wert bleibt, daneben kommt `<schlüssel>_label`
-LABEL_KEYS = ("status", "state")
+LABEL_KEYS = ("status", "state", "kind", "source", "category", "mode", "stage", "name", "severity", "action", "target")
 
 
 def _walk(obj, cat: Catalog):

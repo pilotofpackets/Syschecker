@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 
-from . import adminops, health
+from . import adminops, health, i18n
 from .db import Database
 from .deps import api_role, get_db, require_web_user, web_role
 from .permissions import require_host
@@ -123,4 +123,4 @@ def api_fleet_health(kind: str = "", user: str = Depends(api_role("viewer")), db
     counts = {k: sum(1 for r in rows if r["kind"] == k) for k in health.KINDS}
     if kind in health.KINDS:
         rows = [r for r in rows if r["kind"] == kind]
-    return {"kinds": health.KINDS, "counts": counts, "issues": rows, "vm_backup": vmbackup.evaluate(db)}
+    return {"kinds": i18n.labels(health.KINDS), "counts": counts, "issues": rows, "vm_backup": vmbackup.evaluate(db)}

@@ -9,7 +9,7 @@ import sys
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
-from . import __version__, signing
+from . import __version__, i18n, signing
 from .db import Database
 from .deps import api_role, get_db, require_web_user
 from .web import render
@@ -57,7 +57,7 @@ def about(request: Request, db: Database) -> dict:
                        "hosts": r["n"], "state": _cmp(r["agent_version"] or "", want)})
     release = lambda rel: {"version": rel.get("version") or "", "sha256": rel.get("sha256") or "",  # noqa: E731
                            "signed": bool(rel.get("sig")), "error": rel.get("error") or "",
-                           "mode": {"offline": "Offline-Schlüssel", "server": "Server-Schlüssel"}.get(rel.get("mode"), "")}
+                           "mode": i18n.t({"offline": "Offline-Schlüssel", "server": "Server-Schlüssel"}.get(rel.get("mode"), ""))}
     return {
         "server": {"version": __version__, "python": platform.python_version(), "sqlite": sqlite3.sqlite_version,
                    "system": f"{platform.system()} {platform.release()}", "executable": sys.executable},

@@ -20,11 +20,10 @@
 </div>
 </section>
 <section class="ptab" id="adressen">
-<div class="panel">
-  <form method="get" class="form-row" style="margin:0">
-    <label>Suche (IP, MAC, Host, Subnetz)<input name="q" value="{{ q }}" placeholder="10.0.0."></label>
-    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="show_virtual" value="1" {{ 'checked' if show_virtual }}> auch Docker-/VM-Bridges und Link-Local</label>
-    <button type="submit">Anzeigen</button>
+<div class="filterbar">
+  <form method="get">
+    <div class="searchbox"><input name="q" value="{{ q }}" placeholder="IP, MAC, Maschine oder Subnetz" aria-label="Adressen durchsuchen"></div>
+    <label class="check" style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="show_virtual" value="1" {{ 'checked' if show_virtual }} onchange="this.form.requestSubmit()"> auch Docker-/VM-Bridges und Link-Local</label>
   </form>
 </div>
 {% for s in subnets %}

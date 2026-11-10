@@ -122,3 +122,24 @@ def test_unknown_client_language_is_german(app):
     c = TestClient(app)
     r = c.get("/api/v1/hosts", headers={"Accept-Language": "fr"})
     assert r.status_code == 401 and r.headers["content-language"] == "de"
+
+
+def test_composed_and_short_texts():
+    """Zusammengesetzte Meldungen, Muster nur aus kurzen Wörtern und „Name: Meldung“ werden vollständig übersetzt."""
+    t = lambda s: i18n.t(s, "en")  # noqa: E731
+    assert t("Jeden Tag um 03:00 Uhr") == "Every day at 03:00"
+    assert t("So 04:00 für 2 h") == "Sun 04:00 for 2 h"
+    assert t("Mo, Di um 03:00 Uhr") == "Mon, Tue at 03:00"
+    assert t("web02: Dienst nginx.service ist fehlgeschlagen") == "web02: Service nginx.service failed"
+    assert t("Zum Einschalten fehlt: Team-ID, Schlüssel") == "Missing to turn on: Team ID, Key"
+    assert t("nur von 10.0.0.0/8, 192.168.1.0/24") == "only from 10.0.0.0/8, 192.168.1.0/24"
+    assert t("2 Job(s) angelegt, 1 gesperrte(r) Host(s) übersprungen") == "2 job(s) created, 1 locked host(s) skipped"
+    assert t("web01") == "web01" and t("Ubuntu 24.04 LTS") == "Ubuntu 24.04 LTS"
+
+
+def test_label_maps_translated(api):
+    """Bezeichnungs-Listen, deren Kennungen wie Feldnamen heißen („team“, „packages“, „unit“), kommen übersetzt."""
+    h = EN
+    assert api.get("/api/v1/settings/notify", headers=h).json()["route_modes"]["team"].startswith("only to")
+    assert api.get("/api/v1/exports", headers=h).json()["packages"] == "Installed packages per host"
+    assert api.get("/api/v1/diagnose-topics", headers=h).json()["unit"] == "Service"

@@ -1,9 +1,8 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Paketkatalog{% endblock %}
 {% block content %}
-<h1>Paketkatalog</h1>
-<p class="muted">Pakete, die installiert werden dürfen. Profile, Baupläne, VM-Vorlagen und Installations-Jobs wählen daraus aus – kein Freitext.
-Heißt ein Paket auf RPM-Systemen (Rocky, Alma, Fedora, SUSE) anders, den RPM-Namen eintragen; der Job bekommt je Host den passenden Namen.</p>
+{{ m.page_head('Paketkatalog', 'Pakete, die installiert werden dürfen. Profile, Baupläne, VM-Vorlagen und Installations-Aufträge wählen daraus aus – kein Freitext. Heißt ein Paket auf Rocky/Alma/SUSE anders, den RPM-Namen eintragen.') }}
 
 <div class="panel">
   <form method="post" action="/package-catalog/settings" class="form-row">

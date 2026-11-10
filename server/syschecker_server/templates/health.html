@@ -1,40 +1,39 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Zustand{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Zustand</h1>
-  {% if can('admin') %}<a class="btn secondary" href="/settings/health">Grenzwerte</a>{% endif %}
-</div>
-<p class="muted">Speicherplatz, fehlgeschlagene Dienste, ablaufende TLS-Zertifikate sowie anhaltend knapper Arbeitsspeicher oder hohe Last – aus den Meldungen der Agents (alle 5 Minuten).
-Einzelne Probleme lassen sich am Host ignorieren.</p>
-<div class="tabs">
-  <a href="/health" class="{{ 'active' if not kind }}">Alle ({{ counts.values()|sum }})</a>
-  {% for k, label in KINDS.items() %}<a href="/health?kind={{ k }}" class="{{ 'active' if kind == k }}">{{ label }} ({{ counts[k] }})</a>{% endfor %}
-  <a href="/health?kind=vmbackup" class="{{ 'active' if kind == 'vmbackup' }}">VM-Backups ({{ vm_rows|length }})</a>
-</div>
+{% call m.page_head('Zustand', 'Volle Platten, ausgefallene Dienste, ablaufende Zertifikate, knapper Speicher – was die Maschinen alle 5 Minuten melden. Einzelne Probleme lassen sich an der Maschine ignorieren.') %}
+  {% if can('admin') %}<a class="btn secondary" href="/settings/health">⚙ Grenzwerte</a>{% endif %}
+{% endcall %}
+{% set total = counts.values()|sum %}
+<nav class="seg" aria-label="Art des Problems" style="margin-bottom:14px;flex-wrap:wrap">
+  <a href="/health" class="{{ 'on' if not kind }}">Alle<span class="n{{ ' crit' if total }}">{{ total }}</span></a>
+  {% for k, label in KINDS.items() %}<a href="/health?kind={{ k }}" class="{{ 'on' if kind == k }}">{{ label }}{% if counts[k] %}<span class="n warn">{{ counts[k] }}</span>{% endif %}</a>{% endfor %}
+  <a href="/health?kind=vmbackup" class="{{ 'on' if kind == 'vmbackup' }}">VM-Backups{% if vm_rows %}<span class="n warn">{{ vm_rows|length }}</span>{% endif %}</a>
+</nav>
 {% if kind != 'vmbackup' %}
-<div class="panel">
-  <table>
-    <tr><th>Schwere</th><th>Host</th><th>Problem</th><th>seit</th></tr>
-    {% for r in rows %}
-    <tr><td style="width:110px">{{ m.severity(r.severity) }}</td><td><a href="/hosts/{{ r.host_id }}?tab=health">{{ r.hostname }}</a></td>
-      <td>{{ r.message }}</td><td class="muted" style="white-space:nowrap" title="{{ r.since|dt }}">{{ r.since|ago }}</td></tr>
-    {% else %}<tr><td colspan="4" class="muted">Keine Probleme.</td></tr>{% endfor %}
-  </table>
+<div class="rowlist" style="--rl-cols: 110px minmax(0, 2fr) minmax(0, 1fr) 110px">
+  {% for r in rows %}
+  <div class="rl-row">
+    <div>{{ m.severity(r.severity) }}</div>
+    <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ r.message }}</div></div>
+    <div><a class="hchip" href="/hosts/{{ r.host_id }}?tab=health">{{ r.hostname }}</a></div>
+    <div class="ev-time" title="seit {{ r.since|dt }}">seit {{ r.since|ago }}</div>
+  </div>
+  {% else %}<div class="rl-empty">✓ Keine Probleme{{ ' dieser Art' if kind }}.</div>{% endfor %}
 </div>
 {% endif %}
 {% if vm_rows and (not kind or kind == 'vmbackup') or kind == 'vmbackup' %}
-<div class="panel">
-  <h2 style="margin-top:0">VMs ohne aktuelles Backup</h2>
-  <p class="muted" style="margin-top:0">Aus Proxmox, auch für VMs ohne Agent. Ausnahmen: Proxmox-Tag <code>no-backup</code> oder Namensmuster unter <a href="/settings/health">Grenzwerte</a>.</p>
-  <table>
-    <tr><th>Schwere</th><th>VM</th><th>Umgebung / Node</th><th>Status</th><th>letztes Backup</th></tr>
-    {% for v in vm_rows %}
-    <tr><td style="width:110px">{{ m.severity(v.severity) }}</td><td><a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}">{{ v.name }}</a> <span class="muted">#{{ v.vmid }}</span>{% if v.host_id %} · <a href="/hosts/{{ v.host_id }}" class="muted">Host</a>{% endif %}</td>
-      <td>{{ v.cluster }} / {{ v.node }}</td><td>{{ v.status }}</td><td>{{ (v.last|dt ~ ' (vor ' ~ ('%.0f'|format(v.age_days)) ~ ' Tagen)') if v.last else 'noch nie' }}</td></tr>
-    {% else %}<tr><td colspan="5" class="muted">Alle VMs haben ein aktuelles Backup.</td></tr>{% endfor %}
-  </table>
+<div class="rowlist" style="--rl-cols: 110px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)">
+  <div class="rl-head"><h2>VMs ohne aktuelles Backup</h2><span class="muted">aus Proxmox, auch ohne Agent · Ausnahme: Tag <code>no-backup</code> oder Muster unter <a href="/settings/health">Grenzwerte</a></span></div>
+  {% for v in vm_rows %}
+  <div class="rl-row">
+    <div>{{ m.severity(v.severity) }}</div>
+    <div class="rl-main"><div class="rl-title"><a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}">{{ v.name }}</a> <span class="muted" style="font-weight:400">#{{ v.vmid }}</span></div><div class="rl-sub">{{ v.status }}</div></div>
+    <div class="rl-sub">{{ v.cluster }} / {{ v.node }}</div>
+    <div class="rl-sub">{{ ('letztes Backup vor ' ~ ('%.0f'|format(v.age_days)) ~ ' Tagen') if v.last else 'noch nie gesichert' }}</div>
+  </div>
+  {% else %}<div class="rl-empty">✓ Alle VMs haben ein aktuelles Backup.</div>{% endfor %}
 </div>
 {% endif %}
 {% endblock %}

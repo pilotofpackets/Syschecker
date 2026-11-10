@@ -16,6 +16,7 @@
   </script>
 </head>
 <body>
+<a class="skip-link" href="#inhalt">Zum Inhalt springen</a>
 {% if user %}
 <header>
   <a class="brand" href="/">syschecker</a>
@@ -63,7 +64,7 @@
     {{- 'active' if (href == '/' and (path == '/' or path.startswith('/hosts'))) or (href == '/settings' and path == '/settings')
         or (href not in ('/', '/settings') and path.startswith(href)) -}}
   {%- endmacro %}
-  <nav>
+  <nav aria-label="Hauptmenü">
     {% for title, role, sections, wide in nav_groups if can(role) %}
     <details class="menu">
       {% set nav_ns = namespace(active=false) %}
@@ -106,7 +107,7 @@
   </div>
 </header>
 {% endif %}
-<main>
+<main id="inhalt" tabindex="-1">
   {% if flash %}<div class="flash" data-msg>{{ flash }}</div>{% endif %}
   {% if error %}<div class="flash error" data-msg>{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
@@ -116,6 +117,19 @@
 window.__scBase = true;
 // Initialisierungen für den Seiteninhalt: laufen beim Laden und nach jedem Austausch des Inhalts (ohne Neuladen)
 window.SC = { inits: [], init: function (fn) { this.inits.push(fn); fn(); } };
+// Teil-Aktualisierung: Bereiche des Inhalts (bis 4 Ebenen tief) bekommen eine Positionsmarke (data-sk); der Server-
+// Stand wird gemerkt, damit beim Nachladen nur geänderte Bereiche ersetzt werden (Aufgeklapptes, Reiter, Eingaben
+// und Scrollposition in unveränderten Bereichen bleiben).
+SC.tag = function (root) {
+  (function walk(el, path, depth) {
+    Array.prototype.forEach.call(el.children, function (c, i) {
+      var p = path ? path + "." + i : String(i);
+      c.setAttribute("data-sk", p);
+      if (depth < 3) walk(c, p, depth + 1);
+    });
+  })(root, "", 0);
+};
+(function () { var m = document.querySelector("main"); if (m) { SC.srv = m.innerHTML; SC.tag(m); } })();
 // Sicherheitsabfragen: Text steht als Attribut (wird nie als JavaScript ausgewertet)
 document.addEventListener("submit", e => {
   const f = e.target, b = e.submitter;
@@ -165,6 +179,8 @@ document.addEventListener("click", e => {
   };
   SC.swapped = SC.swapped || [];
   SC.swapped.push(() => { dirty = false; arm(); });            // nach einem Austausch: Zähler neu starten
+  SC.patched = SC.patched || [];
+  SC.patched.push(() => arm());                                // nach einer Teil-Aktualisierung ebenso
   document.getElementById("refresh-now").addEventListener("click", reload);
   try { const y = sessionStorage.getItem("scroll:" + location.pathname);
         if (y !== null) { window.scrollTo(0, +y); sessionStorage.removeItem("scroll:" + location.pathname); } } catch (e) {}
@@ -177,7 +193,7 @@ document.addEventListener("click", e => {
   arm();
   setInterval(() => {
     if (!until || ownLive) { left.textContent = ""; return; }
-    const busy = dirty || SC.restored || document.querySelector("details[open]:not(.pagehelp), .modal-backdrop.open") ||
+    const busy = dirty || SC.restored || document.querySelector("dialog[open], .modal-backdrop.open, header details[open]") ||
       (document.activeElement && main.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const rest = Math.max(0, Math.round((until - Date.now()) / 1000));
     left.textContent = busy ? "pausiert" : rest + " s";
@@ -429,7 +445,7 @@ SC.init(function () {
   const main = document.querySelector("main");
   if (!main || !window.fetch || !window.DOMParser) return;
   const box = document.createElement("div");
-  box.id = "toasts"; box.setAttribute("aria-live", "polite");
+  box.id = "toasts"; box.setAttribute("aria-live", "polite"); box.setAttribute("role", "status");
   document.body.appendChild(box);
   function toast(html, error) {
     const t = document.createElement("div");
@@ -452,12 +468,10 @@ SC.init(function () {
     (window.__pageIntervals || []).forEach(clearInterval); window.__pageIntervals = [];
     document.querySelectorAll("dialog[open]").forEach(d => { try { d.close(); } catch (e) {} });
     if (doc.title) document.title = doc.title;
+    SC.srv = nm.innerHTML;
     main.innerHTML = nm.innerHTML;
-    window.__scBase = false;                       // Seitenskripte des neuen Inhalts ausführen
-    main.querySelectorAll("script").forEach(old => {
-      const sc = document.createElement("script"); sc.textContent = old.textContent; old.replaceWith(sc);
-    });
-    window.__scBase = true;
+    SC.tag(main);
+    runScripts(main.querySelectorAll("script"));
     SC.restored = false;
     const hadError = !!main.querySelector(":scope > .flash.error[data-msg]");
     SC.inits.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
@@ -467,17 +481,70 @@ SC.init(function () {
     (SC.swapped || []).forEach(fn => { try { fn(); } catch (e) {} });
     return true;
   }
+  function runScripts(list) {                      // Seitenskripte des (neuen) Inhalts ausführen
+    window.__scBase = false;
+    Array.prototype.forEach.call(list, old => {
+      const sc = document.createElement("script"); sc.textContent = old.textContent; old.replaceWith(sc);
+    });
+    window.__scBase = true;
+  }
+  function startTag(el) {
+    return el.tagName + Array.prototype.map.call(el.attributes, a => a.name + "=" + a.value).sort().join(" ");
+  }
+  function ownText(el) {
+    return Array.prototype.some.call(el.childNodes, n => n.nodeType === 3 && n.nodeValue.trim());
+  }
+  // Unterschiede zweier Server-Stände (gleich markiert): geänderte Bereiche sammeln; false = Aufbau anders
+  function diff(o, n, depth, out) {
+    if (o.children.length !== n.children.length) return false;
+    for (let i = 0; i < n.children.length; i++) {
+      const a = o.children[i], b = n.children[i];
+      if (a.outerHTML === b.outerHTML) continue;
+      if (depth < 3 && startTag(a) === startTag(b) && !ownText(a) && !ownText(b) && b.tagName !== "SCRIPT"
+          && diff(a, b, depth + 1, out)) continue;
+      out.push(b);
+    }
+    return true;
+  }
+  // Nur geänderte Bereiche austauschen; sonst (anderer Aufbau) false -> ganzer Inhalt
+  function patch(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html"), nm = doc.querySelector("main");
+    if (!nm || SC.srv === undefined) return false;
+    if (nm.innerHTML === SC.srv) return true;                  // nichts geändert
+    const od = new DOMParser().parseFromString("<main>" + SC.srv + "</main>", "text/html").querySelector("main");
+    SC.tag(od); SC.tag(nm);
+    const changed = [];
+    if (!diff(od, nm, 0, changed)) return false;
+    const targets = changed.map(b => main.querySelector('[data-sk="' + b.getAttribute("data-sk") + '"]'));
+    if (targets.some(t => !t)) return false;
+    const scripts = [];
+    changed.forEach((b, i) => {
+      const fresh = document.importNode(b, true);
+      targets[i].replaceWith(fresh);
+      fresh.querySelectorAll("script").forEach(x => scripts.push(x));
+      if (fresh.tagName === "SCRIPT") scripts.push(fresh);
+    });
+    SC.srv = new DOMParser().parseFromString(html, "text/html").querySelector("main").innerHTML;
+    if (doc.title) document.title = doc.title;
+    runScripts(scripts);
+    SC.inits.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
+    toasts();
+    (SC.patched || []).forEach(fn => { try { fn(); } catch (e) {} });   // Eingaben bleiben „ungespeichert“ markiert
+    return true;
+  }
   let follow = 0, followTimer = null;
   function busyUser() {
     const a = document.activeElement;
-    return document.querySelector("dialog[open], .modal-backdrop.open, details[open]:not(.pagehelp):not(.fold):not(.sw-item)") ||
+    return document.querySelector("dialog[open], .modal-backdrop.open, header details[open]") ||
       (a && main.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName));
   }
   SC.refresh = async function () {
     try {
       const r = await fetch(cleanUrl(location.href).toString(), {credentials: "same-origin", headers: {"X-Soft": "1"}});
-      if (r.ok && (r.headers.get("content-type") || "").includes("text/html") && new URL(r.url).pathname === location.pathname
-          && swap(await r.text())) return;
+      if (r.ok && (r.headers.get("content-type") || "").includes("text/html") && new URL(r.url).pathname === location.pathname) {
+        const html = await r.text();
+        if (patch(html) || swap(html)) return;
+      }
     } catch (e) {}
     location.reload();
   };

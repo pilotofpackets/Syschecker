@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import hostactions
+from . import hostactions, i18n
 from .api import DIAG_TOPICS, check_job_for_host, redact
 from .db import Database
 from .deps import api_role, api_user, get_db, get_settings
@@ -109,7 +109,7 @@ def host_root(host_id: str, req: RootRequest, user: str = Depends(api_role("oper
 def diagnose_topics():
     """Themen für POST /hosts/{id}/diagnose (Kennung -> Bezeichnung); "unit" braucht zusätzlich einen Dienstnamen
     (systemd-Unit bzw. Windows-Dienstname). Nur Linux: ssh, cloud-init; nur Windows: defender, rdp."""
-    return DIAG_TOPICS
+    return i18n.labels(DIAG_TOPICS)
 
 
 class DiagnoseRequest(BaseModel):

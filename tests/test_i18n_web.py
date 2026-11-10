@@ -22,7 +22,7 @@ def test_identical_without_catalog(web, app, monkeypatch):
     webmod.templates_en.env.cache.clear() if webmod.templates_en.env.cache else None
     db = app.state.db
     page = web.get("/dashboard").text
-    nav = page.split("<nav>", 1)[1].split("</nav>", 1)[0]
+    nav = page.split("<nav aria-label=", 1)[1].split("</nav>", 1)[0]
     links = sorted(set(re.findall(r'href="(/[^"]*)"', nav))) + ["/account", "/users"]
     diffs = []
     for href in links:

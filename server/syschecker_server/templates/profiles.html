@@ -1,16 +1,17 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Profile{% endblock %}
 {% block content %}
-<div class="toolbar"><h1 style="margin:0">Profile</h1>{% if can('admin') %}<a class="btn" href="/profiles/_new">Neues Profil</a>{% endif %}</div>
-<p class="muted">Ein Profil beschreibt den <strong>Soll-Zustand</strong> (OS, Pflicht- und verbotene Pakete, Kernel)
-und gleichzeitig die <strong>Installationsvorgaben</strong> für Zero-Touch (Sprache, Benutzer, SSH-Keys, Partitionierung, Pakete).</p>
-<div class="panel">
-  <table>
-    <tr><th>Name</th><th>Beschreibung</th><th>OS</th><th class="num">Hosts</th></tr>
-    {% for p in profiles %}
-    <tr><td><a href="/profiles/{{ p.name }}"><strong>{{ p.name }}</strong></a></td><td>{{ p.description }}</td>
-      <td>{{ p.os_id }} {{ p.os_version }}</td><td class="num">{{ counts.get(p.name, 0) }}</td></tr>
-    {% else %}<tr><td colspan="4" class="muted">Noch keine Profile.</td></tr>{% endfor %}
-  </table>
+{% call m.page_head('Profile', 'Ein Profil ist die Vorlage für Maschinen: wie sie installiert werden (Sprache, Benutzer, Pakete …) und wie sie sein sollen (Soll-Zustand).') %}
+  {% if can('admin') %}<a class="btn" href="/profiles/_new">＋ Neues Profil</a>{% endif %}
+{% endcall %}
+<div class="vt-grid">
+  {% for p in profiles %}
+  <a class="vt-card profile-card" href="/profiles/{{ p.name }}">
+    <div class="vt-head"><div><h2>{{ p.name }}</h2><div class="vt-id">{{ p.os_id }} {{ p.os_version }}</div></div>
+      <span class="badge {{ 'ok' if counts.get(p.name) }}">{{ counts.get(p.name, 0) }} Maschine(n)</span></div>
+    <p class="vt-desc">{{ p.description or 'ohne Beschreibung' }}</p>
+  </a>
+  {% else %}<div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Profile.</div></div>{% endfor %}
 </div>
 {% endblock %}

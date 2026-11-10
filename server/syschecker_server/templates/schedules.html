@@ -186,7 +186,7 @@
 {% call m.drawer('dlg-win', 'Neues Wartungsfenster', 'Bestimmte Aufträge nur zu dieser Zeit erlauben', action='/windows', submit='Wartungsfenster anlegen') %}
   <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Wann ist Wartung erlaubt?</div>
     <div class="fields"><label class="field">Beginn<input name="start" type="time" value="04:00" required></label>
-      <label class="field">Dauer<select name="duration_hours">{% for h in [1, 2, 3, 4, 6, 8, 12] %}<option value="{{ h }}" {{ 'selected' if h == 2 }}>{{ h }} Stunde{{ 'n' if h != 1 }}</option>{% endfor %}</select></label></div>
+      <label class="field">Dauer<select name="duration_hours">{% for h in [1, 2, 3, 4, 6, 8, 12] %}<option value="{{ h }}" {{ 'selected' if h == 2 }}>{% if h == 1 %}1 Stunde{% else %}{{ h }} Stunden{% endif %}</option>{% endfor %}</select></label></div>
     {{ day_pills([6]) }}</div></div>
   <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Was soll bis dahin warten?</div>
     <div class="pillpick">{% for t in gateable %}<label><input type="checkbox" name="job_types" value="{{ t }}" {{ 'checked' if t in ('reboot', 'upgrade', 'full_upgrade') }}><span>{{ JOB_TYPES[t] }}</span></label>{% endfor %}</div></div></div>

@@ -5,7 +5,7 @@ import re
 
 def test_menu_groups_and_links(web):
     page = web.get("/dashboard").text
-    nav = page.split("<nav>", 1)[1].split("</nav>", 1)[0]
+    nav = page.split("<nav aria-label=", 1)[1].split("</nav>", 1)[0]
     groups = re.findall(r"<summary[^>]*>([^<]+)</summary>", nav)
     assert groups == ["Übersicht", "Maschinen", "Software", "Sicherheit", "Updates &amp; Jobs", "Proxmox", "Bereitstellen",
                       "Verwaltung"]
@@ -15,7 +15,7 @@ def test_menu_groups_and_links(web):
     for href in links:
         r = web.get(href)
         assert r.status_code == 200, href
-        assert "<nav>" in r.text, href                       # Menü auf jeder Seite
+        assert "<nav aria-label=" in r.text, href                       # Menü auf jeder Seite
 
 
 def test_viewer_sees_no_admin_menu(app):
@@ -26,7 +26,7 @@ def test_viewer_sees_no_admin_menu(app):
     c = TestClient(app)
     c.post("/login", data={"username": "leser", "password": "leser-passwort-1", "next": "/"})
     page = c.get("/dashboard").text
-    nav = page.split("<nav>", 1)[1].split("</nav>", 1)[0]
+    nav = page.split("<nav aria-label=", 1)[1].split("</nav>", 1)[0]
     assert ">Verwaltung<" not in nav and "/plans" not in nav and "/settings/proxmox" not in nav
     assert 'href="/vms"' in nav and 'href="/jobs"' in nav
 
@@ -39,4 +39,4 @@ def test_folded_sections_open_by_anchor(web):
     r = web.post("/clients/settings", data={"networks": "", "orphan_days": "30", "job_days": "14", "reboot_warn": "5"},
                  follow_redirects=False)
     assert r.headers["location"].startswith("/settings/clients")          # eigene Seite unter Verwaltung
-    assert 'href="/settings/clients"' in web.get("/dashboard").text.split("<nav>", 1)[1].split("</nav>", 1)[0]
+    assert 'href="/settings/clients"' in web.get("/dashboard").text.split("<nav aria-label=", 1)[1].split("</nav>", 1)[0]

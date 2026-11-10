@@ -1,12 +1,11 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Git-Projekte{% endblock %}
 {% block content %}
-<h1>Git-Projekte</h1>
-<p class="muted">Anwendungen, die auf Servern als Git-Repository liegen (z. B. von GitHub): Stand abgleichen, mit <code>git pull</code> aktualisieren und danach ein Startskript ausführen –
-von Hand oder automatisch. Hinzufügen auf der Seite des Servers im Reiter <strong>Git</strong>. Anleitung: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md">docs/git.md</a>.</p>
-<div class="grid">
+{{ m.page_head('Git-Projekte', 'Anwendungen, die auf Servern als Git-Repository liegen: Stand abgleichen, mit git pull aktualisieren und danach ein Startskript ausführen – von Hand oder automatisch. Hinzufügen am Server im Reiter „Git“.') }}
+<div class="kv-strip">
   {% for key, label, cls in [('current', 'aktuell', 'ok'), ('behind', 'neuer Stand verfügbar', 'warn'), ('dirty', 'lokale Änderungen', 'warn'), ('error', 'Fehler', 'crit'), ('unknown', 'noch nicht geprüft', '')] %}
-  <a class="tile {{ cls if counts[key] else 'zero' }}{{ ' active' if flt == key }}" href="/git{{ '' if flt == key else '?filter=' ~ key }}" title="{{ 'Filter aufheben' if flt == key else 'nur diese anzeigen' }}"><div class="num">{{ counts[key] }}</div><div class="label">{{ label }}</div></a>
+  <a class="{{ cls if counts[key] else 'zero' }}{{ ' on' if flt == key }}" href="/git{{ '' if flt == key else '?filter=' ~ key }}" title="{{ 'Filter aufheben' if flt == key else 'nur diese anzeigen' }}"><div class="n">{{ counts[key] }}</div><div class="l">{{ label }}</div></a>
   {% endfor %}
 </div>
 <div class="panel">

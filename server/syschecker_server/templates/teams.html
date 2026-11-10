@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
 {% block title %}Teams{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Teams &amp; Verantwortliche</h1>
-  {% if can('admin') and not editing %}<a class="btn" href="/teams?edit=new">+ Neues Team</a>{% endif %}
-</div>
-<p class="muted">Ein Team bekommt die Meldungen „seiner“ Hosts – per E-Mail an seine Mitglieder und weitere Adressen und/oder in eigene Kanäle (Slack, Microsoft Teams, Webhook).
-Zuordnung direkt am Host (Reiter Übersicht → Verantwortlich) oder für alle Hosts einer Gruppe (<a href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings/notifications">Benachrichtigungen</a> ein.</p>
+{% call m.page_head('Teams & Verantwortliche', 'Wer kümmert sich um welche Maschinen? Ein Team bekommt die Meldungen „seiner“ Maschinen – per E-Mail und/oder in eigene Kanäle (Slack, Microsoft Teams, Webhook).') %}
+  {% if can('admin') and not editing %}<a class="btn" href="/teams?edit=new">＋ Neues Team</a>{% endif %}
+{% endcall %}
+{% call sec.explain('So ordnest du Maschinen zu') %}
+  <p style="margin:0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich) oder für alle Maschinen einer Gruppe (<a href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings/notifications">Benachrichtigungen</a> ein.</p>
+{% endcall %}
 
 {% if editing and can('admin') %}
 <div class="panel">
@@ -55,23 +56,31 @@ Zuordnung direkt am Host (Reiter Übersicht → Verantwortlich) oder für alle H
 </div>
 {% endif %}
 
+{% if not editing or teams_ %}
+<div class="vt-grid">
 {% for t in teams_ %}
-<div class="panel">
-  <div class="toolbar" style="margin:0">
-    <h2 style="margin:0">{{ t.name }} <span class="badge">{{ t.members|length }} Host(s)</span></h2>
-    {% if can('admin') %}<div><a class="btn secondary small" href="/teams?edit={{ t.id }}">bearbeiten</a>
-      <form class="inline" method="post" action="/teams/{{ t.id }}/delete" data-confirm="Team {{ t.name }} löschen? Die Zuordnungen werden entfernt."><button class="small danger" type="submit">löschen</button></form></div>{% endif %}
-  </div>
-  {% if t.description %}<p class="muted" style="margin:6px 0">{{ t.description }}</p>{% endif %}
-  <p style="font-size:13px;margin:6px 0">Meldungen an: {{ t.recipients|join(', ') or '–' }}{% if t.user_list %} <span class="muted">(Mitglieder: {{ t.user_list|join(', ') }})</span>{% endif %}{% for h in t.webhooks %} · <span class="badge">{{ WEBHOOK_TYPES[h.type] }}</span>{% endfor %}</p>
-  <div>{% for h in t.members %}<a class="badge" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a> {% else %}<span class="muted">keine Hosts</span>{% endfor %}</div>
+  <article class="vt-card team-card">
+    <div class="vt-head"><span class="avatar" aria-hidden="true">{{ t.name[:1]|upper }}</span>
+      <div style="min-width:0;flex:1"><h2 class="vt-name">{{ t.name }}</h2>{% if t.description %}<div class="vt-sub">{{ t.description }}</div>{% endif %}</div>
+      <span class="badge">{{ t.members|length }} Maschine(n)</span></div>
+    <dl class="sched-facts">
+      <dt>Meldungen an</dt><dd>{{ t.recipients|join(', ') or '–' }}{% if t.user_list %}<div class="muted" style="font-size:12.5px">Mitglieder: {{ t.user_list|join(', ') }}</div>{% endif %}</dd>
+      {% if t.webhooks %}<dt>Kanäle</dt><dd>{% for h in t.webhooks %}<span class="badge">{{ WEBHOOK_TYPES[h.type] }}</span> {% endfor %}</dd>{% endif %}
+    </dl>
+    <div class="chip-wrap">{% for h in t.members %}<a class="hchip" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a>{% else %}<span class="muted" style="font-size:13px">Noch keine Maschinen zugeordnet.</span>{% endfor %}</div>
+    {% if can('admin') %}<div class="vt-foot"><a class="btn secondary small" href="/teams?edit={{ t.id }}">Bearbeiten</a>
+      <form class="inline" method="post" action="/teams/{{ t.id }}/delete" data-confirm="Team {{ t.name }} löschen? Die Zuordnungen werden entfernt."><button class="small secondary danger-text" type="submit">Löschen</button></form></div>{% endif %}
+  </article>
+{% else %}
+  <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Teams.{% if can('admin') %} Mit „＋ Neues Team“ legst du eins an, z. B. „Netzwerk“ oder „Webserver“.{% endif %}</div></div>
+{% endfor %}
 </div>
-{% else %}{% if not editing %}<div class="panel muted">Noch keine Teams.</div>{% endif %}{% endfor %}
+{% endif %}
 
 {% if teams_ %}
-<div class="panel">
-  <h2 style="margin-top:0">Hosts ohne Team ({{ without|length }})</h2>
-  <div>{% for h in without %}<a class="badge" href="/hosts/{{ h.id }}">{{ h.hostname }}</a> {% else %}<span class="muted">keine</span>{% endfor %}</div>
+<div class="rowlist" style="margin-top:16px">
+  <div class="rl-head"><h2>Maschinen ohne Team</h2><span class="tab-n">{{ without|length }}</span></div>
+  <div class="rl-row" style="--rl-cols: 1fr"><div class="chip-wrap">{% for h in without %}<a class="hchip" href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{% else %}<span class="muted">✓ Alle Maschinen haben ein Team.</span>{% endfor %}</div></div>
 </div>
 {% endif %}
 {% endblock %}

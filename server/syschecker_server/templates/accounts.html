@@ -37,7 +37,7 @@
       <div class="rl-main"><div class="rl-title">{{ name }}
         {% if admins %}<span class="badge crit" title="darf auf der Maschine alles">Admin</span>{% endif %}
         {% if uids|length > 1 %}<span class="badge warn" title="Gleicher Name, aber auf den Maschinen unterschiedliche Kennnummern (UID)">UIDs {{ uids|join('/') }}</span>{% endif %}</div></div>
-      <div class="muted" style="font-size:13px">auf {{ rows|length }} Maschine{{ 'n' if rows|length != 1 }}</div>
+      <div class="muted" style="font-size:13px">auf {{ rows|length }} Maschine(n)</div>
       <div class="hchips">{% for r in rows %}
         {% set bad = r.password == 'empty' and r.login %}
         <a class="hchip {{ 'crit' if bad else 'warn' if r.admin else '' }}" href="/hosts/{{ r.host_id }}?tab=accounts"

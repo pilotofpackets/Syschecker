@@ -1,14 +1,10 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Gruppen{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Hostgruppen</h1>
-  {% if can('admin') and not editing %}<a class="btn" href="/groups?edit=new">+ Neue Gruppe</a>{% endif %}
-</div>
-<p class="muted">Gruppen fassen Hosts nach Regeln zusammen – z. B. alle Reverse-Proxys (Paket <code>haproxy</code> oder Tag <code>proxy</code>).
-Sie werden für <a href="/schedules">Update-Wellen</a> und für Rechte pro Gruppe (Benutzer) verwendet. Ein Host gehört dazu, wenn er <strong>eine</strong> der Regeln erfüllt;
-„nur mit Tag“ schränkt zusätzlich ein. Die Mitglieder werden laufend neu bestimmt.</p>
+{% call m.page_head('Hostgruppen', 'Gruppen fassen Maschinen nach Regeln zusammen – z. B. alle Reverse-Proxys. Sie dienen für Updates in Wellen und für Rechte pro Gruppe; die Mitglieder werden laufend neu bestimmt.') %}
+  {% if can('admin') and not editing %}<a class="btn" href="/groups?edit=new">＋ Neue Gruppe</a>{% endif %}
+{% endcall %}
 
 {% if editing and can('admin') %}
 <div class="panel">

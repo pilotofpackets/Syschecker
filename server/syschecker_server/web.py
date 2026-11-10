@@ -1159,10 +1159,21 @@ BULK_TYPES = [("Updates", ["upgrade", "full_upgrade", "update_cache"]),
 
 
 @router.get("/jobs", response_class=HTMLResponse)
-def jobs(request: Request, role: str = "server", user: str = Depends(require_web_user),
+def jobs(request: Request, role: str = "server", status: str = "", q: str = "", user: str = Depends(require_web_user),
          db: Database = Depends(get_db)):
     from .scheduling import annotate_jobs
-    return render(request, "jobs.html", jobs=annotate_jobs(db, db.list_jobs(limit=300)), profiles=db.list_profiles(),
+    rows = annotate_jobs(db, db.list_jobs(limit=300))
+    groups = {"open": ("pending", "running", "draft", "retry"), "failed": ("failed",), "success": ("success",),
+              "cancelled": ("cancelled",)}
+    counts = {k: sum(1 for j in rows if j["status"] in v) for k, v in groups.items()}
+    counts["all"] = len(rows)
+    if status in groups:
+        rows = [j for j in rows if j["status"] in groups[status]]
+    if q:
+        ql = q.lower()
+        rows = [j for j in rows if ql in (j.get("hostname") or "").lower() or ql in j["type"].lower()
+                or ql in JOB_TYPES.get(j["type"], "").lower() or ql == str(j["id"])]
+    return render(request, "jobs.html", jobs=rows, counts=counts, status=status, q=q, profiles=db.list_profiles(),
                   bulk_role=role if role in ROLE_FILTERS else "server", BULK_TYPES=BULK_TYPES)
 
 

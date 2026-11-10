@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from . import export, scheduling
+from . import export, i18n, scheduling
 from .db import Database
 from .deps import api_role, api_user, get_db
 
@@ -22,7 +22,7 @@ def _download(data: bytes, filename: str, mime: str) -> Response:
 @router.get("/exports")
 def export_kinds(user: str = Depends(api_role("viewer"))):
     """Verfügbare Exporte (Kennung -> Beschreibung)."""
-    return export.KINDS
+    return i18n.labels(export.KINDS)
 
 
 @router.get("/exports/{kind}")

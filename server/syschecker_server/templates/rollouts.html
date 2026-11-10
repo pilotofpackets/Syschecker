@@ -1,25 +1,23 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Rollouts{% endblock %}
 {% block content %}
-<h1>Rollouts (in Wellen)</h1>
-<p class="muted">Jobs nicht auf allen Hosts gleichzeitig, sondern Welle für Welle – z. B. erst eine Testgruppe, 24 h später die Reverse-Proxys einzeln nacheinander, dann der Rest.
-Schlägt etwas fehl, hält der Rollout an. Rollouts entstehen per Zeitplan (Feld „In Wellen ausrollen“) oder hier von Hand.</p>
-<div class="panel">
-  <table>
-    <tr><th>#</th><th>Name</th><th>Aktion</th><th>Status</th><th>Fortschritt</th><th>Gestartet</th></tr>
-    {% for r in rollouts_ %}
-    <tr><td><a href="/rollouts/{{ r.id }}">{{ r.id }}</a></td><td><a href="/rollouts/{{ r.id }}">{{ r.name }}</a></td><td>{{ JOB_TYPES.get(r.job_type, r.job_type) }}</td>
-      <td><span class="badge {{ 'crit' if r.state == 'paused' else 'ok' if r.state == 'done' else 'warn' if r.state in ('running', 'waiting') else '' }}">{{ STATES.get(r.state, r.state) }}</span>
-        {% if r.state in ('running', 'waiting') %}<span class="muted" style="font-size:12px">Welle {{ r.current_wave + 1 }}/{{ r.waves|length }}</span>{% endif %}</td>
-      <td>{{ r.done }}/{{ r.total }}</td><td>{{ r.created_at|dt }} <span class="muted">{{ r.created_by }}</span></td></tr>
-    {% else %}<tr><td colspan="6" class="muted">Noch keine Rollouts.</td></tr>{% endfor %}
-  </table>
+{% call m.page_head('Rollouts in Wellen', 'Aufträge nicht überall gleichzeitig, sondern Welle für Welle – erst eine Testgruppe, später der Rest. Schlägt etwas fehl, hält der Rollout an.') %}
+  {% if can('operator') %}<button type="button" data-open="dlg-rollout">＋ Neuer Rollout</button>{% endif %}
+{% endcall %}
+<div class="rowlist" style="--rl-cols: minmax(0, 1.6fr) 150px minmax(0, 1fr) 150px">
+  {% for r in rollouts_ %}
+  <div class="rl-row">
+    <div class="rl-main"><div class="rl-title"><a href="/rollouts/{{ r.id }}">{{ r.name }}</a></div><div class="rl-sub">{{ JOB_TYPES.get(r.job_type, r.job_type) }} · #{{ r.id }}</div></div>
+    <div><span class="badge {{ 'crit' if r.state == 'paused' else 'ok' if r.state == 'done' else 'warn' if r.state in ('running', 'waiting') else '' }}">{{ STATES.get(r.state, r.state) }}</span>
+      {% if r.state in ('running', 'waiting') %}<div class="rl-sub">Welle {{ r.current_wave + 1 }}/{{ r.waves|length }}</div>{% endif %}</div>
+    <div>{% set pct = (r.done / r.total * 100)|round(0) if r.total else 0 %}<div class="meter {{ 'ok' if r.state == 'done' else '' }}"><i style="width:{{ pct }}%"></i></div><div class="meter-l">{{ r.done }} von {{ r.total }} Maschinen</div></div>
+    <div class="rl-main"><div class="ev-time" title="{{ r.created_at|dt }}">{{ r.created_at|ago }}</div><div class="rl-sub">{{ r.created_by }}</div></div>
+  </div>
+  {% else %}<div class="rl-empty">Noch keine Rollouts. Sie entstehen per Zeitplan („In Wellen ausrollen“) oder hier mit „＋ Neuer Rollout“.</div>{% endfor %}
 </div>
 {% if can('operator') %}
-<div class="panel">
-  <details {{ 'open' if new }}><summary>Neuer Rollout (sofort starten)</summary>
-  <form method="post" action="/rollouts" style="margin-top:12px">
+{% call m.drawer('dlg-rollout', 'Neuer Rollout', 'Startet sofort – Welle für Welle', action='/rollouts', submit='Rollout starten') %}
     <div class="fields">
       <label class="field">Name<input name="name" placeholder="Kernel-Updates Oktober"></label>
       <label class="field">Aktion<select name="job_type">{% for k in ROLLOUT_JOBS %}<option value="{{ k }}" {{ 'selected' if k == (new or 'upgrade') }}>{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
@@ -42,8 +40,7 @@ Schlägt etwas fehl, hält der Rollout an. Rollouts entstehen per Zeitplan (Feld
       </div>
       <p class="muted" style="font-size:12px;margin:4px 0 0">Schlägt die Prüfung fehl, hält der Rollout an – die nächsten Hosts bleiben unberührt.</p>
     </div>
-    <button type="submit" style="margin-top:10px">Starten</button>
-  </form></details>
-</div>
+    {% endcall %}
+{% if new %}<script>(function () { var d = document.getElementById('dlg-rollout'); if (d && !d.open) d.showModal(); })();</script>{% endif %}
 {% endif %}
 {% endblock %}

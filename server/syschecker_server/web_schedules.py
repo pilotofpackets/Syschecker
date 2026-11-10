@@ -8,7 +8,7 @@ import time
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import groups, scheduling
+from . import groups, i18n, scheduling
 from .db import JOB_TYPES, Database
 from .deps import get_db, get_settings, require_web_user, web_role
 from .web import redirect, render
@@ -103,7 +103,7 @@ def schedules(request: Request, user: str = Depends(require_web_user), db: Datab
         s["waves"] = json.loads(s.get("waves_json") or "[]")
         s["checks"] = json.loads(s.get("checks_json") or "null")
         nxt = scheduling.next_run(s, db)
-        s["next"] = f"{scheduling.WEEKDAYS[nxt.weekday()]} {nxt:%d.%m. %H:%M}" if nxt else "–"
+        s["next"] = f"{i18n.t(scheduling.WEEKDAYS[nxt.weekday()])} {nxt:%d.%m. %H:%M}" if nxt else "–"
         s["when"] = f"{scheduling.days_label(s['days'])} {s['time']}"
         s["when_plain"] = when_plain(s["days"], s["time"])
         s["target_plain"] = target_plain(s)
@@ -117,7 +117,7 @@ def schedules(request: Request, user: str = Depends(require_web_user), db: Datab
         w["when"] = f"{scheduling.days_label(w['days'])} {w['start']} für {w['duration'] / 60:g} h"
         w["open"] = bool(w["enabled"]) and scheduling.window_open(w, local)
         nxt = scheduling.window_next(w, local)
-        w["next"] = f"{scheduling.WEEKDAYS[nxt.weekday()]} {nxt:%d.%m. %H:%M}" if nxt else "–"
+        w["next"] = f"{i18n.t(scheduling.WEEKDAYS[nxt.weekday()])} {nxt:%d.%m. %H:%M}" if nxt else "–"
         end = (int(w["start"][:2]) * 60 + int(w["start"][3:]) + w["duration"]) % 1440
         w["when_plain"] = f"{day_text(w['days'])} von {w['start']} bis {end // 60:02d}:{end % 60:02d} Uhr"
     hosts = db.list_hosts()

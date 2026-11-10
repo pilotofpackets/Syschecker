@@ -432,7 +432,7 @@ def notify_get(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
     from .teams import ROUTE_MODES
     return {**adminops.notify_masked(notify.load_config(db)), "events_available": {k: v[0] for k, v in
                                                                                    notify.EVENTS.items()},
-            "channels": notify.CHANNELS, "route_modes": ROUTE_MODES}
+            "channels": i18n.labels(notify.CHANNELS), "route_modes": i18n.labels(ROUTE_MODES)}
 
 
 @router.put("/settings/notify")
@@ -587,7 +587,7 @@ def backup_get(user: str = Depends(ADMIN), db: Database = Depends(get_db), setti
     import os
     cfg = backup.config(db)
     return {"enabled": cfg["enabled"] == "1", "time": cfg["time"], "keep_days": int(cfg["keep_days"]),
-            "encrypt": cfg["encrypt"], "encrypt_modes": backup.ENCRYPT_MODES,
+            "encrypt": cfg["encrypt"], "encrypt_modes": i18n.labels(backup.ENCRYPT_MODES),
             "passphrase_set": bool(db.get_setting("backup_passphrase")),
             "passphrase_env": bool(os.environ.get("SYSCHECKER_BACKUP_PASSPHRASE")),
             "last": int(db.get_setting("backup_last") or 0), "last_result": db.get_setting("backup_last_result") or "",
@@ -647,7 +647,7 @@ def backups_delete(name: str, user: str = Depends(ADMIN), db: Database = Depends
 
 @router.get("/settings/backup/offsite")
 def offsite_get(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
-    return {**_mask(offsite.config(db), offsite.SECRETS), "types": offsite.TYPES,
+    return {**_mask(offsite.config(db), offsite.SECRETS), "types": i18n.labels(offsite.TYPES),
             "last": int(db.get_setting("offsite_last") or 0), "last_result": db.get_setting("offsite_last_result") or ""}
 
 
@@ -729,7 +729,7 @@ def forward_get(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
     except ValueError:
         status = {}
     return {**_mask(forward.config(db), forward.SECRETS), "status": status, "pending": forward.pending(db),
-            "facilities": forward.FACILITIES, "server": forward.server_name()}
+            "facilities": i18n.labels(forward.FACILITIES), "server": forward.server_name()}
 
 
 @router.put("/settings/forward")
@@ -947,7 +947,7 @@ def server_reset(user: str = Depends(ADMIN), db: Database = Depends(get_db), set
 
 @router.get("/settings/windows")
 def windows_get(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
-    return {**_mask(windows.config(db), ("join_password",)), "editions": windows.EDITIONS,
+    return {**_mask(windows.config(db), ("join_password",)), "editions": i18n.labels(windows.EDITIONS),
             "domain_ready": windows.domain_ready(windows.config(db))}
 
 

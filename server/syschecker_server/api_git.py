@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from . import gitprojects
+from . import gitprojects, i18n
 from .db import Database
 from .deps import api_role, get_db
 from .permissions import require_host
@@ -45,7 +45,7 @@ def projects_of_host(host_id: str, user: str = Depends(api_role("viewer")), db: 
     """Gebundene Projekte eines Hosts und die vom Agent unter git_roots gefundenen Repositories."""
     _host(db, host_id)
     return {"projects": gitprojects.list_projects(db, host_id), "found": gitprojects.found(db, host_id),
-            "actions": gitprojects.ACTIONS, "intervals": gitprojects.INTERVALS}
+            "actions": i18n.labels(gitprojects.ACTIONS), "intervals": i18n.labels(gitprojects.INTERVALS)}
 
 
 @router.put("/hosts/{host_id}/git-roots")

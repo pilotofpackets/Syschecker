@@ -83,8 +83,10 @@ legt fest, in welcher Sprache der Server dir E-Mails schickt und Web und Downloa
 
 - JSON-Antworten der API: Fehlermeldungen, Bezeichnungen, Begründungen, Meldungen im Feed und im Live-Stream – auch
   solche, die vorher auf Deutsch gespeichert wurden. Kennungen bleiben (Namen, Status- und Art-Werte wie
-  `status: "geplant"`), weil App und Skripte damit vergleichen; für deutsche Zustände steht die Übersetzung daneben
-  (`status_label: "planned"`).
+  `status: "geplant"`), weil App und Skripte damit vergleichen; für deutsche Kennungen steht die Übersetzung daneben
+  in `<feld>_label` (`status_label: "planned"`, ebenso `state_label`, `kind_label`, `source_label`, `category_label`,
+  `mode_label`, `name_label` bei eingebauten Einträgen wie den Software-Kategorien). Listen von Bezeichnungen
+  (`{Kennung: Text}`, z. B. `route_modes`, `kinds`) kommen vollständig übersetzt.
 - Die Weboberfläche: Die Vorlagen werden beim ersten Aufruf einmal in eine englische Fassung übersetzt
   (`webi18n.py`); Texte aus dem Server (Meldungen, Tabellenwerte, Ausgaben der Agents) übersetzt die Ausgabe.
 - Downloads: CSV (Spaltenköpfe und feste Werte), PDF-Berichte, Skripte und Konfigurationsdateien (Kommentare und
