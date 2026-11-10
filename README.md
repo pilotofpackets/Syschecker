@@ -158,6 +158,8 @@ Zeitzone: Standard `Europe/Berlin`, als Admin auf der Seite änderbar.
 - **Sperre je Host** (Host → Updates): keinerlei Paketänderungen, auch nicht manuell, per Massenaktion, API oder Zeitplan – bereits angelegte Jobs werden zurückgehalten.
 - **Automatische OS-Updates** (unattended-upgrades, dnf-automatic): Status je Host, ein-/ausschalten pro Host oder überall.
 
+
+**Bearbeiten:** Jede Karte unter *Zeitpläne* und *Wartungsfenster* hat *Bearbeiten* – es öffnet dasselbe Panel wie beim Anlegen, mit allen Einstellungen vorausgefüllt (auch Wellen, Prüfungen und Pakete unter *Erweitert*). Per API: `PUT /api/v1/schedules/{id}` bzw. `PUT /api/v1/maintenance-windows/{id}`.
 ## Hostgruppen, Wellen und Rechte
 
 **Maschinen → Gruppen**: Eine Gruppe fasst Hosts nach Regeln zusammen (ein Host gehört dazu, wenn er *eine* Regel erfüllt): Tags, Profile, Software-Kategorien, Pakete bzw. laufende Dienste (`haproxy`, `nginx*`), Hostnamen-Muster (`rp-*`), Betriebssystem oder fest zugewiesene Hosts (auch direkt auf der Host-Seite). „Nur mit Tag“ schränkt zusätzlich ein, einzelne Hosts lassen sich ausschließen. Die Mitglieder werden laufend neu bestimmt.

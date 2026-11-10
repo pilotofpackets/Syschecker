@@ -51,8 +51,9 @@
       </dl>
       {% if can('operator') %}<div class="rl-actions" style="justify-content:flex-start;margin-top:auto">
         <form class="inline" method="post" action="/schedules/{{ s.id }}/run" data-confirm="„{{ s.name }}“ jetzt sofort ausführen?"><button class="small" type="submit">▶ Jetzt ausführen</button></form>
+        <a class="btn small secondary" href="/schedules?edit={{ s.id }}">Bearbeiten</a>
         <form class="inline" method="post" action="/schedules/{{ s.id }}/toggle"><button class="small secondary" type="submit">{{ 'Pausieren' if s.enabled else 'Fortsetzen' }}</button></form>
-        <form class="inline" method="post" action="/schedules/{{ s.id }}/delete" data-confirm="Zeitplan „{{ s.name }}“ löschen?"><button class="small danger" type="submit">Löschen</button></form>
+        <form class="inline" method="post" action="/schedules/{{ s.id }}/delete" data-confirm="Zeitplan „{{ s.name }}“ löschen?"><button class="small secondary danger-text" type="submit">Löschen</button></form>
       </div>{% endif %}
     </div>
     {% endfor %}
@@ -96,8 +97,9 @@
         <dt>Öffnet wieder</dt><dd>{{ ('jetzt offen' if w.open else w.next) if w.enabled else '– (aus)' }}</dd>
       </dl>
       {% if can('operator') %}<div class="rl-actions" style="justify-content:flex-start;margin-top:auto">
+        <a class="btn small secondary" href="/schedules?window={{ w.id }}">Bearbeiten</a>
         <form class="inline" method="post" action="/windows/{{ w.id }}/toggle"><button class="small secondary" type="submit">{{ 'Ausschalten' if w.enabled else 'Einschalten' }}</button></form>
-        <form class="inline" method="post" action="/windows/{{ w.id }}/delete" data-confirm="Wartungsfenster „{{ w.name }}“ löschen? Zurückgehaltene Aufträge laufen dann sofort."><button class="small danger" type="submit">Löschen</button></form>
+        <form class="inline" method="post" action="/windows/{{ w.id }}/delete" data-confirm="Wartungsfenster „{{ w.name }}“ löschen? Zurückgehaltene Aufträge laufen dann sofort."><button class="small secondary danger-text" type="submit">Löschen</button></form>
       </div>{% endif %}
     </div>
     {% else %}
@@ -145,55 +147,74 @@
 <div class="day-quick"><button type="button" class="small secondary" data-days="0123456">täglich</button><button type="button" class="small secondary" data-days="01234">Mo–Fr</button><button type="button" class="small secondary" data-days="56">Wochenende</button></div>
 {%- endmacro %}
 
-{% if can('operator') %}
-{% call m.drawer('dlg-sched', 'Neuer Zeitplan', 'In drei Schritten: was, wann, für welche Maschinen', action='/schedules', submit='Zeitplan anlegen') %}
+{% macro sched_drawer(dlg, v) %}
+{% call m.drawer(dlg, 'Zeitplan bearbeiten' if v.id else 'Neuer Zeitplan', 'In drei Schritten: was, wann, für welche Maschinen', action='/schedules', submit='Speichern' if v.id else 'Zeitplan anlegen') %}
+  {% if v.id %}<input type="hidden" name="id" value="{{ v.id }}">{% endif %}
   <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Was soll passieren?</div>
     <div class="choices">
       {% for key, (icon, label, text, jt, extra) in ACTIONS.items() %}
-      <label class="choice"><input type="radio" name="action" value="{{ key }}" {{ 'checked' if key == 'sec_updates' }}><span><strong>{{ icon }} {{ label }}</strong><small>{{ text }}</small></span></label>
+      <label class="choice"><input type="radio" name="action" value="{{ key }}" {{ 'checked' if key == v.action }}><span><strong>{{ icon }} {{ label }}</strong><small>{{ text }}</small></span></label>
       {% endfor %}
-      <label class="choice"><input type="radio" name="action" value="other"><span><strong>⚙️ Andere Aktion …</strong><small>Unter „Erweitert“ auswählen.</small></span></label>
+      <label class="choice"><input type="radio" name="action" value="other" {{ 'checked' if v.action == 'other' }}><span><strong>⚙️ Andere Aktion …</strong><small>Unter „Erweitert“ auswählen.</small></span></label>
     </div></div></div>
   <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Wann?</div>
-    <label class="field">Uhrzeit<input name="time" type="time" value="03:00" required></label>
-    {{ day_pills([0,1,2,3,4,5,6]) }}</div></div>
+    <label class="field">Uhrzeit<input name="time" type="time" value="{{ v.time }}" required></label>
+    {{ day_pills(v.days) }}</div></div>
   <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Für welche Maschinen?</div>
     <div class="choices">
       {% for k, l, t in [('security', 'mit offenen Sicherheitsupdates', 'Empfohlen für Updates: nur wo es etwas zu tun gibt.'), ('updates', 'mit offenen Updates', ''), ('reboot', 'die einen Neustart brauchen', 'Empfohlen für Neustarts.'), ('all', 'alle Maschinen', ''), ('group', 'aus einer Gruppe', ''), ('profile', 'mit einem Profil', ''), ('agent_outdated', 'mit veraltetem Agent', '')] %}
-      <label class="choice"><input type="radio" name="target" value="{{ k }}" {{ 'checked' if k == 'security' }}><span><strong>{{ l }}</strong>{% if t %}<small>{{ t }}</small>{% endif %}</span></label>
+      <label class="choice"><input type="radio" name="target" value="{{ k }}" {{ 'checked' if k == v.target }}><span><strong>{{ l }}</strong>{% if t %}<small>{{ t }}</small>{% endif %}</span></label>
       {% endfor %}
     </div>
     <div class="fields">
-      <label class="field">Gruppe (bei „aus einer Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select></label>
-      <label class="field">Profil (bei „mit einem Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
-      <label class="field">Nur …<select name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label class="field">Gruppe (bei „aus einer Gruppe“)<select name="group_name"><option value="">–</option>{% for g in host_groups %}<option {{ 'selected' if g.name == v.group_name }}>{{ g.name }}</option>{% endfor %}</select></label>
+      <label class="field">Profil (bei „mit einem Profil“)<select name="profile"><option value="">–</option>{% for p in profiles %}<option {{ 'selected' if p.name == v.profile }}>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Nur …<select name="role">{% for k, l in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == v.role }}>{{ l }}</option>{% endfor %}</select></label>
     </div></div></div>
-  <details class="fold"><summary>Erweitert (Name, andere Aktionen, Wellen, Prüfungen)</summary><div class="fold-body" style="display:flex;flex-direction:column;gap:12px">
-    <label class="field">Name (leer = automatisch)<input name="name" placeholder="z. B. Sicherheitsupdates nachts"></label>
-    <label class="field">Andere Aktion (bei „Andere Aktion …“)<select name="job_type">{% for k, v in JOB_TYPES.items() %}{% if k not in ('user_ensure', 'network_apply', 'container_start', 'container_stop', 'container_restart', 'compose_update', 'cron_set', 'autoupdate_set', 'verify', 'ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove', 'linux_harden', 'service_set', 'locale_set') %}<option value="{{ k }}" {{ 'selected' if k == 'full_upgrade' }}>{{ v }}</option>{% endif %}{% endfor %}</select></label>
-    <label class="field">Pakete (für „Pakete entfernen“)<input name="packages" placeholder="z. B. telnetd"></label>
-    <div class="field">Zu installierende Pakete (für „Pakete installieren“){{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</div>
-    <label class="field">Neustart nach … Minuten (gibt angemeldeten Benutzern Zeit)<input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
-    <label class="check"><input type="checkbox" name="always" value="1"> Bericht auch senden, wenn alles aktuell ist</label>
+  <details class="fold" {{ 'open' if v.advanced }}><summary>Erweitert (Name, andere Aktionen, Wellen, Prüfungen)</summary><div class="fold-body" style="display:flex;flex-direction:column;gap:12px">
+    <label class="field">Name (leer = automatisch)<input name="name" value="{{ v.name }}" placeholder="z. B. Sicherheitsupdates nachts"></label>
+    <label class="field">Andere Aktion (bei „Andere Aktion …“)<select name="job_type">{% for k, l in JOB_TYPES.items() %}{% if k not in ('user_ensure', 'network_apply', 'container_start', 'container_stop', 'container_restart', 'compose_update', 'cron_set', 'autoupdate_set', 'verify', 'ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove', 'linux_harden', 'service_set', 'locale_set') %}<option value="{{ k }}" {{ 'selected' if k == v.job_type }}>{{ l }}</option>{% endif %}{% endfor %}</select></label>
+    <label class="field">Pakete (für „Pakete entfernen“)<input name="packages" value="{{ v.packages }}" placeholder="z. B. telnetd"></label>
+    <div class="field">Zu installierende Pakete (für „Pakete installieren“){{ m.pkg_picker('pkg_pick', v.pkg_pick, pkg_groups(request)) }}</div>
+    <label class="field">Neustart nach … Minuten (gibt angemeldeten Benutzern Zeit)<input name="delay_minutes" type="number" value="{{ v.delay_minutes }}" min="0" max="1440"></label>
+    <label class="check"><input type="checkbox" name="always" value="1" {{ 'checked' if v.always }}> Bericht auch senden, wenn alles aktuell ist</label>
     <label class="field">In Wellen ausrollen – je Zeile: <code>Gruppe | Wartezeit in Stunden | gleichzeitig</code> (<code>*</code> = alle übrigen)
-      <textarea name="waves" rows="3" placeholder="Testgruppe | 0 | alle&#10;* | 24 | 5"></textarea></label>
-    <label class="check"><input type="checkbox" name="verify_auto" value="1" checked> Bei Wellen nach jeder Maschine prüfen, ob die Dienste wieder laufen</label>
-    <label class="field">Zusätzliche Prüfungen – je Zeile „service NAME“, „port NUMMER“ oder „url ADRESSE“<textarea name="checks" rows="2" placeholder="service nginx&#10;url https://localhost/health"></textarea></label>
-    <label class="field">Prüfung bis zu … Sekunden wiederholen<input name="verify_wait" type="number" value="180" min="0" max="900"></label>
+      <textarea name="waves" rows="3" placeholder="Testgruppe | 0 | alle&#10;* | 24 | 5">{{ v.waves }}</textarea></label>
+    <label class="check"><input type="checkbox" name="verify_auto" value="1" {{ 'checked' if v.verify_auto }}> Bei Wellen nach jeder Maschine prüfen, ob die Dienste wieder laufen</label>
+    <label class="field">Zusätzliche Prüfungen – je Zeile „service NAME“, „port NUMMER“ oder „url ADRESSE“<textarea name="checks" rows="2" placeholder="service nginx&#10;url https://localhost/health">{{ v.checks }}</textarea></label>
+    <label class="field">Prüfung bis zu … Sekunden wiederholen<input name="verify_wait" type="number" value="{{ v.verify_wait }}" min="0" max="900"></label>
   </div></details>
 {% endcall %}
+{% endmacro %}
 
-{% call m.drawer('dlg-win', 'Neues Wartungsfenster', 'Bestimmte Aufträge nur zu dieser Zeit erlauben', action='/windows', submit='Wartungsfenster anlegen') %}
+{% macro win_drawer(dlg, v) %}
+{% call m.drawer(dlg, 'Wartungsfenster bearbeiten' if v.id else 'Neues Wartungsfenster', 'Bestimmte Aufträge nur zu dieser Zeit erlauben', action='/windows', submit='Speichern' if v.id else 'Wartungsfenster anlegen') %}
+  {% if v.id %}<input type="hidden" name="id" value="{{ v.id }}">{% endif %}
   <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Wann ist Wartung erlaubt?</div>
-    <div class="fields"><label class="field">Beginn<input name="start" type="time" value="04:00" required></label>
-      <label class="field">Dauer<select name="duration_hours">{% for h in [1, 2, 3, 4, 6, 8, 12] %}<option value="{{ h }}" {{ 'selected' if h == 2 }}>{% if h == 1 %}1 Stunde{% else %}{{ h }} Stunden{% endif %}</option>{% endfor %}</select></label></div>
-    {{ day_pills([6]) }}</div></div>
+    <div class="fields"><label class="field">Beginn<input name="start" type="time" value="{{ v.start }}" required></label>
+      <label class="field">Dauer<select name="duration_hours">{% for h in ([1, 2, 3, 4, 6, 8, 12] + ([v.hours] if v.hours not in [1, 2, 3, 4, 6, 8, 12] else []))|sort %}<option value="{{ h }}" {{ 'selected' if h == v.hours }}>{% if h == 1 %}1 Stunde{% else %}{{ h }} Stunden{% endif %}</option>{% endfor %}</select></label></div>
+    {{ day_pills(v.days) }}</div></div>
   <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Was soll bis dahin warten?</div>
-    <div class="pillpick">{% for t in gateable %}<label><input type="checkbox" name="job_types" value="{{ t }}" {{ 'checked' if t in ('reboot', 'upgrade', 'full_upgrade') }}><span>{{ JOB_TYPES[t] }}</span></label>{% endfor %}</div></div></div>
+    <div class="pillpick">{% for t in gateable %}<label><input type="checkbox" name="job_types" value="{{ t }}" {{ 'checked' if t in v.job_types }}><span>{{ JOB_TYPES[t] }}</span></label>{% endfor %}</div></div></div>
   <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Für welche Maschinen?</div>
-    <select name="profile" aria-label="Maschinen"><option value="">alle Maschinen</option>{% for p in profiles %}<option value="{{ p.name }}">Maschinen mit Profil „{{ p.name }}“</option>{% endfor %}</select>
-    <label class="field" style="margin-top:10px">Name (leer = automatisch)<input name="name" placeholder="z. B. Sonntag früh"></label></div></div>
+    <select name="profile" aria-label="Maschinen"><option value="">alle Maschinen</option>{% for p in profiles %}<option value="{{ p.name }}" {{ 'selected' if p.name == v.profile }}>Maschinen mit Profil „{{ p.name }}“</option>{% endfor %}</select>
+    <label class="field" style="margin-top:10px">Name (leer = automatisch)<input name="name" value="{{ v.name }}" placeholder="z. B. Sonntag früh"></label></div></div>
 {% endcall %}
+{% endmacro %}
+
+{% if can('operator') %}
+{{ sched_drawer('dlg-sched', new_sched) }}
+
+{{ win_drawer('dlg-win', new_win) }}
+{% if edit_sched %}{{ sched_drawer('dlg-sched-edit', edit_sched) }}{% endif %}
+{% if edit_win %}{{ win_drawer('dlg-win-edit', edit_win) }}{% endif %}
+{% if edit_sched or edit_win %}<script>
+(function () {   // Bearbeiten: Panel gleich öffnen; beim Schließen die Adresse wieder ohne ?edit
+  var d = document.getElementById('{{ 'dlg-sched-edit' if edit_sched else 'dlg-win-edit' }}'); if (!d) return;
+  if (!d.open) d.showModal();
+  d.addEventListener('close', function () { if (/[?&](edit|window)=/.test(location.search)) history.replaceState(history.state, '', '/schedules#{{ 'zeitplaene' if edit_sched else 'fenster' }}'); });
+})();
+</script>{% endif %}
 {% endif %}
 <script>
 // Schnellwahl der Tage (täglich, Mo–Fr, Wochenende)

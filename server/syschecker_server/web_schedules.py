@@ -95,8 +95,50 @@ def week_view(schedules: list[dict], windows: list[dict]) -> list[dict]:
     return days
 
 
+NEW_SCHEDULE = {"id": None, "action": "sec_updates", "job_type": "full_upgrade", "time": "03:00", "days": [0, 1, 2, 3, 4, 5, 6],
+                "target": "security", "group_name": "", "profile": "", "role": "", "name": "", "packages": "",
+                "pkg_pick": [], "delay_minutes": 1, "always": False, "waves": "", "verify_auto": True, "checks": "",
+                "verify_wait": 180, "advanced": False}
+NEW_WINDOW = {"id": None, "start": "04:00", "hours": 2, "days": [6], "job_types": ["reboot", "upgrade", "full_upgrade"],
+              "profile": "", "name": ""}
+
+
+def _checks_text(c: dict | None) -> str:
+    c = c or {}
+    return "\n".join([f"service {x}" for x in c.get("services") or []] + [f"port {x}" for x in c.get("ports") or []]
+                     + [f"url {x}" for x in c.get("urls") or []])
+
+
+def schedule_values(row: dict) -> dict:
+    """Gespeicherter Zeitplan -> Werte für das Formular (Bearbeiten im selben Panel wie beim Anlegen)."""
+    from .rollouts import format_waves
+    params = json.loads(row.get("params_json") or "{}")
+    action = next((k for k, a in ACTIONS.items() if a[3] == row["job_type"]
+                   and bool(params.get("security_only")) == bool(a[4].get("security_only"))), "other")
+    checks = json.loads(row.get("checks_json") or "null")
+    waves = json.loads(row.get("waves_json") or "[]")
+    pk = params.get("packages") or []
+    pk = pk if isinstance(pk, list) else str(pk).split()
+    v = dict(NEW_SCHEDULE, id=row["id"], action=action, job_type=row["job_type"], time=row["time"],
+             days=scheduling.parse_days(row["days"]), target=row["target"], group_name=row.get("group_name") or "",
+             profile=row.get("profile") or "", role=row.get("role") or "", name=row["name"],
+             packages=" ".join(pk) if row["job_type"] == "remove" else "", pkg_pick=pk if row["job_type"] == "install" else [],
+             delay_minutes=params.get("delay_minutes", 1), always=bool(params.get("always")),
+             waves=format_waves(waves), verify_auto=bool((checks or {}).get("auto_services", True)),
+             checks=_checks_text(checks), verify_wait=(checks or {}).get("wait_seconds", 180))
+    v["advanced"] = bool(action == "other" or waves or row["job_type"] in ("install", "remove"))
+    return v
+
+
+def window_values(row: dict) -> dict:
+    return {"id": row["id"], "start": row["start"], "hours": round(row["duration"] / 60, 2) if row["duration"] % 60
+            else row["duration"] // 60, "days": scheduling.parse_days(row["days"]),
+            "job_types": (row.get("job_types") or "").split(","), "profile": row.get("profile") or "", "name": row["name"]}
+
+
 @router.get("/schedules", response_class=HTMLResponse)
-def schedules(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def schedules(request: Request, edit: str = "", window: str = "", user: str = Depends(require_web_user),
+              db: Database = Depends(get_db)):
     tz = scheduling.timezone(db)
     rows = db.query("SELECT * FROM schedules ORDER BY name")
     for s in rows:
@@ -129,7 +171,9 @@ def schedules(request: Request, user: str = Depends(require_web_user), db: Datab
                   tz=str(tz.key), now_local=f"{local:%d.%m.%Y %H:%M}", JOB_TYPES=JOB_TYPES,
                   host_groups=groups.list_groups(db), ACTIONS=ACTIONS, week=week_view(rows, wins),
                   now_pos=(local.hour * 60 + local.minute) / 14.4, today=local.weekday(),
-                  existing={s["name"] for s in rows})
+                  existing={s["name"] for s in rows}, new_sched=NEW_SCHEDULE, new_win=NEW_WINDOW,
+                  edit_sched=next((schedule_values(s) for s in rows if str(s["id"]) == edit), None),
+                  edit_win=next((window_values(w) for w in wins if str(w["id"]) == window), None))
 
 
 @router.post("/schedules")
@@ -147,14 +191,18 @@ async def schedule_create(request: Request, user: str = Depends(web_role("operat
             data["name"] = f"{label} – {scheduling.days_label(data.get('days') or [])} {data.get('time') or ''}".strip()
         except ValueError:
             data["name"] = "Zeitplan"
+    sid = int(data.get("id") or 0) or None
+    if sid and not db.one("SELECT id FROM schedules WHERE id = ?", (sid,)):
+        raise HTTPException(status_code=404)
+    back = f"/schedules?edit={sid}" if sid else "/schedules#dlg-sched"
     try:
         s = scheduling.clean_schedule(data, db)
         scheduling.check_schedule_scope(db, user, s)
     except ValueError as e:
-        return redirect("/schedules", err=str(e))
-    scheduling.save_schedule(db, s, user)
-    db.audit(user, "schedule.create", f"{s['name']}: {s['job_type']} {s['days']} {s['time']}")
-    return redirect("/schedules", msg=f"Zeitplan „{s['name']}“ angelegt")
+        return redirect(back, err=str(e))
+    scheduling.save_schedule(db, s, user, sid)
+    db.audit(user, "schedule.update" if sid else "schedule.create", f"{s['name']}: {s['job_type']} {s['days']} {s['time']}")
+    return redirect("/schedules#zeitplaene", msg=f"Zeitplan „{s['name']}“ gespeichert" if sid else f"Zeitplan „{s['name']}“ angelegt")
 
 
 @router.post("/schedules/{sid}/{action}")
@@ -186,13 +234,17 @@ async def window_create(request: Request, user: str = Depends(web_role("operator
             data["name"] = f"Wartung {scheduling.days_label(data.get('days') or [])} {data.get('start') or ''}".strip()
         except ValueError:
             data["name"] = "Wartungsfenster"
+    wid = int(data.get("id") or 0) or None
+    if wid and not db.one("SELECT id FROM maintenance_windows WHERE id = ?", (wid,)):
+        raise HTTPException(status_code=404)
     try:
         w = scheduling.clean_window(data)
     except ValueError as e:
-        return redirect("/schedules", err=str(e))
-    scheduling.save_window(db, w, user)
-    db.audit(user, "window.create", f"{w['name']}: {w['days']} {w['start']} {w['duration']} min")
-    return redirect("/schedules", msg=f"Wartungsfenster „{w['name']}“ angelegt")
+        return redirect(f"/schedules?window={wid}" if wid else "/schedules#dlg-win", err=str(e))
+    scheduling.save_window(db, w, user, wid)
+    db.audit(user, "window.update" if wid else "window.create", f"{w['name']}: {w['days']} {w['start']} {w['duration']} min")
+    return redirect("/schedules#fenster", msg=f"Wartungsfenster „{w['name']}“ gespeichert" if wid
+                    else f"Wartungsfenster „{w['name']}“ angelegt")
 
 
 @router.post("/windows/{wid}/{action}")

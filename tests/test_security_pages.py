@@ -85,3 +85,32 @@ def test_guided_schedule_and_window(app, web):
     assert "Jeden Sonntag von 22:00 bis 02:00 Uhr" in page                 # über Mitternacht
     assert page.count('<span class="wk-win') == 2                                 # So 22–24 Uhr und Mo 0–2 Uhr
     assert "Sicherheitsupdates jede Nacht" not in page.split("Weitere Vorschläge")[-1].split("</section>")[0]
+
+
+def test_edit_schedule_and_window(app, web):
+    """Zeitpläne und Wartungsfenster lassen sich im selben Panel bearbeiten (vorausgefüllt)."""
+    db = app.state.db
+    web.post("/schedules", data={"name": "Nachts", "action": "sec_updates", "target": "security", "time": "03:00",
+                                 "days": [str(d) for d in range(7)]})
+    sid = db.one("SELECT id FROM schedules")["id"]
+    page = web.get(f"/schedules?edit={sid}").text
+    assert 'id="dlg-sched-edit"' in page and f'name="id" value="{sid}"' in page and 'value="Nachts"' in page
+    assert 'href="/schedules?edit=%d"' % sid in page
+    r = web.post("/schedules", data={"id": str(sid), "name": "Nachts", "action": "all_updates", "target": "updates",
+                                     "time": "02:30", "days": ["5", "6"]}, follow_redirects=False)
+    assert r.status_code == 303 and "gespeichert" in r.headers["location"]
+    s = db.one("SELECT * FROM schedules")
+    assert (s["time"], s["days"], s["target"], s["job_type"]) == ("02:30", "5,6", "updates", "upgrade")
+    assert db.one("SELECT COUNT(*) AS n FROM schedules")["n"] == 1 and not json.loads(s["params_json"]).get("security_only")
+    r = web.post("/schedules", data={"id": str(sid), "name": "Nachts", "action": "all_updates", "target": "group",
+                                     "time": "02:30", "days": ["5"]}, follow_redirects=False)
+    assert r.headers["location"].startswith(f"/schedules?edit={sid}&err=")          # Fehler: Panel wieder offen
+    web.post("/windows", data={"name": "So", "start": "04:00", "duration_hours": "2", "days": ["6"],
+                               "job_types": ["reboot"]})
+    wid = db.one("SELECT id FROM maintenance_windows")["id"]
+    page = web.get(f"/schedules?window={wid}").text
+    assert 'id="dlg-win-edit"' in page and 'value="So"' in page
+    web.post("/windows", data={"id": str(wid), "name": "Samstag", "start": "22:00", "duration_hours": "3",
+                               "days": ["5"], "job_types": ["reboot", "upgrade"]})
+    w = db.one("SELECT * FROM maintenance_windows")
+    assert (w["name"], w["start"], w["duration"], w["days"], w["job_types"]) == ("Samstag", "22:00", 180, "5", "reboot,upgrade")
