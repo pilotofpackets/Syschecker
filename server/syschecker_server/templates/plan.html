@@ -129,7 +129,7 @@ sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt 
   <p class="muted">Angelegt {{ row.created_at|dt }} von {{ row.created_by }} · geändert {{ row.updated_at|ago }} · <span id="planlive">Protokoll wird live aktualisiert</span></p>
 </div>
 <script>
-// Live-Anzeige: Protokoll und Status alle 3 s holen; ändert sich der Status, Seite einmal neu laden (andere Knöpfe)
+// Live-Anzeige: Protokoll und Status alle 3 s holen; ändert sich der Status, geänderte Bereiche nachladen (andere Knöpfe)
 (function () {
   var status = {{ row.status|tojson }}, host = {{ (row.host_id or '')|tojson }}, idle = 0;
   var pre = document.getElementById("planlog"), live = document.getElementById("planlive");
@@ -141,7 +141,11 @@ sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt 
         pre.textContent = d.log; idle = 0;
         if (atEnd) pre.scrollTop = pre.scrollHeight;
       } else { idle++; }
-      if (d.status !== status || (d.host_id || '') !== host) { location.reload(); return; }
+      if (d.status !== status || (d.host_id || '') !== host) {          // neuer Status: nur Geändertes nachladen
+        status = d.status; host = d.host_id || '';
+        if (window.SC && SC.refresh) SC.refresh("soft"); else location.reload();
+        return;
+      }
       // fertige Zustände: nach ~2 min ohne Änderung aufhören (spart Anfragen)
       if (["verbunden", "fertig", "fehlgeschlagen"].indexOf(d.status) >= 0 && idle > 40) {
         clearInterval(timer); live.textContent = "Live-Aktualisierung pausiert – Seite neu laden für den neuesten Stand";

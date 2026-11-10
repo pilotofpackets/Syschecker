@@ -58,7 +58,7 @@
         clearInterval(t);
         var c = document.querySelector('form[action="/jobs/{{ job.id }}/cancel"]'); if (c) c.remove();
         if (!d.output) document.getElementById("joboutput").textContent = "(keine Ausgabe)";
-        if (window.SC && SC.refresh) SC.refresh();          // Auswertung („Was ist passiert?“) nachladen
+        if (window.SC && SC.refresh) SC.refresh("soft");      // Auswertung („Was ist passiert?“) nachladen
       }
     }).catch(function () {});
   }, 2000);

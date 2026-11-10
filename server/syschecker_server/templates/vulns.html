@@ -3,7 +3,7 @@
 {% import "_security.html" as sec with context %}
 {% block title %}Sicherheitslücken{% endblock %}
 {% block content %}
-{% if running %}<meta http-equiv="refresh" content="10">{% endif %}
+{% if running %}<meta name="sc-refresh" content="10">{% endif %}
 {{ sec.secnav('vulns') }}
 {% call m.page_head('Sicherheitslücken', 'Bekannte Schwachstellen in der installierten Software – und ob es schon eine Lösung gibt.') %}
   {% if can('operator') %}<form class="inline" method="post" action="/vulns/sync"><button type="submit" class="secondary" {{ 'disabled' if running }}>{{ 'Abgleich läuft …' if running else '↻ Jetzt abgleichen' }}</button></form>{% endif %}

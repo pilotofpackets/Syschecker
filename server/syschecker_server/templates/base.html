@@ -12,7 +12,8 @@
       b.hidden = true; this.appendChild(b); b.click(); b.remove(); };
   }
   (function () { var si = window.setInterval; window.__pageIntervals = [];
-    window.setInterval = function () { var id = si.apply(window, arguments); if (!window.__scBase) window.__pageIntervals.push(id); return id; }; })();
+    window.setInterval = function () { var id = si.apply(window, arguments);
+      if (!window.__scBase) window.__pageIntervals.push({id: id, owner: window.__scOwner || document.currentScript}); return id; }; })();
   </script>
 </head>
 <body>
@@ -117,7 +118,7 @@
 window.__scBase = true;
 // Initialisierungen für den Seiteninhalt: laufen beim Laden und nach jedem Austausch des Inhalts (ohne Neuladen)
 window.SC = { inits: [], init: function (fn) { this.inits.push(fn); fn(); } };
-// Teil-Aktualisierung: Bereiche des Inhalts (bis 4 Ebenen tief) bekommen eine Positionsmarke (data-sk); der Server-
+// Teil-Aktualisierung: Bereiche des Inhalts (bis 7 Ebenen tief) bekommen eine Positionsmarke (data-sk); der Server-
 // Stand wird gemerkt, damit beim Nachladen nur geänderte Bereiche ersetzt werden (Aufgeklapptes, Reiter, Eingaben
 // und Scrollposition in unveränderten Bereichen bleiben).
 SC.tag = function (root) {
@@ -125,11 +126,25 @@ SC.tag = function (root) {
     Array.prototype.forEach.call(el.children, function (c, i) {
       var p = path ? path + "." + i : String(i);
       c.setAttribute("data-sk", p);
-      if (depth < 3) walk(c, p, depth + 1);
+      if (depth < 6) walk(c, p, depth + 1);
     });
   })(root, "", 0);
 };
 (function () { var m = document.querySelector("main"); if (m) { SC.srv = m.innerHTML; SC.tag(m); } })();
+// Wer gerade klickt, tippt, scrollt, die Maus bewegt oder Text markiert, wird nie von einer Aktualisierung gestört:
+// SC.idle(ms) = so lange keine Aktivität (Maustaste gedrückt zählt immer als aktiv).
+(function () {
+  var act = 0, move = 0, pressed = false, opt = {passive: true, capture: true};
+  ["keydown", "wheel", "touchstart", "scroll"].forEach(function (t) { window.addEventListener(t, function () { act = Date.now(); }, opt); });
+  window.addEventListener("pointerdown", function () { act = Date.now(); pressed = true; }, opt);
+  window.addEventListener("pointerup", function () { act = Date.now(); pressed = false; }, opt);
+  window.addEventListener("pointercancel", function () { pressed = false; }, opt);
+  window.addEventListener("pointermove", function () { move = Date.now(); }, opt);
+  SC.idle = function (ms) {
+    var sel = window.getSelection && String(window.getSelection() || "");
+    return !pressed && !sel && Date.now() - act >= ms && Date.now() - move >= Math.min(ms, 1500);
+  };
+})();
 // Sicherheitsabfragen: Text steht als Attribut (wird nie als JavaScript ausgewertet)
 document.addEventListener("submit", e => {
   const f = e.target, b = e.submitter;
@@ -167,12 +182,14 @@ document.addEventListener("click", e => {
   if (!sel) return;
   const key = "refresh:" + location.pathname, left = document.getElementById("refresh-left");
   const main = document.querySelector("main");
-  const ownLive = document.querySelector('meta[http-equiv="refresh"], [data-live]');
+  const ownLive = document.querySelector("[data-live]");
+  // Seiten mit laufendem Vorgang (Abgleich, Rollout, Änderung) geben ihren Takt vor: <meta name="sc-refresh" content="10">
+  const forced = () => { const m = main.querySelector('meta[name="sc-refresh"]'); return m ? Math.max(5, +m.content || 10) : 0; };
   let dirty = false, until = 0;
   main.addEventListener("input", () => { dirty = true; });
   main.addEventListener("change", () => { dirty = true; });
-  const reload = () => {
-    if (window.SC && SC.refresh) { SC.refresh(); return; }      // ohne Neuladen: nur den Inhalt austauschen
+  const reload = (auto) => {
+    if (window.SC && SC.refresh) { SC.refresh(auto === true); return; }   // ohne Neuladen: nur Geändertes austauschen
     try { sessionStorage.setItem("scroll:" + location.pathname, String(window.scrollY)); } catch (e) {}
     const u = new URL(location.href); u.searchParams.delete("msg"); u.searchParams.delete("err");
     location.replace(u.toString());
@@ -181,24 +198,29 @@ document.addEventListener("click", e => {
   SC.swapped.push(() => { dirty = false; arm(); });            // nach einem Austausch: Zähler neu starten
   SC.patched = SC.patched || [];
   SC.patched.push(() => arm());                                // nach einer Teil-Aktualisierung ebenso
-  document.getElementById("refresh-now").addEventListener("click", reload);
+  document.getElementById("refresh-now").addEventListener("click", () => reload(false));
   try { const y = sessionStorage.getItem("scroll:" + location.pathname);
         if (y !== null) { window.scrollTo(0, +y); sessionStorage.removeItem("scroll:" + location.pathname); } } catch (e) {}
   let stored = null;
   try { stored = localStorage.getItem(key); } catch (e) {}
   sel.value = stored !== null ? stored : (ownLive ? "0" : "15");
   if (ownLive) { sel.disabled = true; sel.title = "Diese Seite aktualisiert sich selbst"; }
-  const arm = () => { until = +sel.value ? Date.now() + +sel.value * 1000 : 0; };
+  const every = () => forced() || +sel.value;
+  const arm = () => { until = every() ? Date.now() + every() * 1000 : 0; };
   sel.addEventListener("change", () => { try { localStorage.setItem(key, sel.value); } catch (e) {} dirty = false; arm(); });
   arm();
   setInterval(() => {
+    if (!until && forced()) arm();
     if (!until || ownLive) { left.textContent = ""; return; }
     const busy = dirty || SC.restored || document.querySelector("dialog[open], .modal-backdrop.open, header details[open]") ||
       (document.activeElement && main.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const rest = Math.max(0, Math.round((until - Date.now()) / 1000));
     left.textContent = busy ? "pausiert" : rest + " s";
-    if (busy) { until = Date.now() + +sel.value * 1000; return; }
-    if (!rest && !document.hidden) reload();
+    if (busy) { until = Date.now() + every() * 1000; return; }
+    if (!rest && !document.hidden) {
+      if (!SC.idle || SC.idle(2500)) { reload(true); arm(); }  // gerade aktiv (Klick, Maus, Scrollen): kurz warten
+      else until = Date.now() + 1000;
+    }
   }, 1000);
 })();
 // Übersichtlicher: Kacheln mit 0 zurücknehmen, lange Erläuterungen oben auf der Seite einklappen (Zustand je Seite gemerkt)
@@ -465,7 +487,7 @@ SC.init(function () {
   function swap(html) {
     const doc = new DOMParser().parseFromString(html, "text/html"), nm = doc.querySelector("main");
     if (!nm) return false;
-    (window.__pageIntervals || []).forEach(clearInterval); window.__pageIntervals = [];
+    (window.__pageIntervals || []).forEach(x => clearInterval(x.id)); window.__pageIntervals = [];
     document.querySelectorAll("dialog[open]").forEach(d => { try { d.close(); } catch (e) {} });
     if (doc.title) document.title = doc.title;
     SC.srv = nm.innerHTML;
@@ -484,7 +506,8 @@ SC.init(function () {
   function runScripts(list) {                      // Seitenskripte des (neuen) Inhalts ausführen
     window.__scBase = false;
     Array.prototype.forEach.call(list, old => {
-      const sc = document.createElement("script"); sc.textContent = old.textContent; old.replaceWith(sc);
+      const sc = document.createElement("script"); sc.textContent = old.textContent;
+      window.__scOwner = sc; old.replaceWith(sc); window.__scOwner = null;
     });
     window.__scBase = true;
   }
@@ -500,11 +523,29 @@ SC.init(function () {
     for (let i = 0; i < n.children.length; i++) {
       const a = o.children[i], b = n.children[i];
       if (a.outerHTML === b.outerHTML) continue;
-      if (depth < 3 && startTag(a) === startTag(b) && !ownText(a) && !ownText(b) && b.tagName !== "SCRIPT"
+      if (depth < 6 && startTag(a) === startTag(b) && !ownText(a) && !ownText(b) && b.tagName !== "SCRIPT"
           && diff(a, b, depth + 1, out)) continue;
       out.push(b);
     }
     return true;
+  }
+  // Was der Benutzer im ersetzten Bereich eingestellt hat, bleibt: Aufgeklapptes, Scrollposition, Reiter, Fokus
+  function keepState(old, fresh) {
+    const list = el => [el].concat(Array.prototype.slice.call(el.querySelectorAll("*")));
+    const a = list(old), b = list(fresh);
+    if (a.length === b.length) {
+      a.forEach((x, i) => {
+        const y = b[i]; if (x.tagName !== y.tagName) return;
+        if (x.tagName === "DETAILS") y.open = x.open;
+        if (x.classList.contains("ptab") || x.hasAttribute("data-keep-hidden")) y.hidden = x.hidden;
+        if (x.scrollTop || x.scrollLeft) requestAnimationFrame(() => { y.scrollTop = x.scrollTop; y.scrollLeft = x.scrollLeft; });
+      });
+    } else {
+      const open = new Set(Array.prototype.filter.call(old.querySelectorAll("details[open][id]"), d => d.id).map(d => d.id));
+      fresh.querySelectorAll("details[id]").forEach(d => { if (open.has(d.id)) d.open = true; });
+    }
+    const f = document.activeElement;
+    if (f && old.contains(f) && f.id) requestAnimationFrame(() => { const n = document.getElementById(f.id); if (n) n.focus({preventScroll: true}); });
   }
   // Nur geänderte Bereiche austauschen; sonst (anderer Aufbau) false -> ganzer Inhalt
   function patch(html) {
@@ -520,6 +561,11 @@ SC.init(function () {
     const scripts = [];
     changed.forEach((b, i) => {
       const fresh = document.importNode(b, true);
+      keepState(targets[i], fresh);
+      window.__pageIntervals = (window.__pageIntervals || []).filter(x => {   // Live-Skripte im alten Bereich beenden
+        if (x.owner && targets[i].contains(x.owner)) { clearInterval(x.id); return false; }
+        return true;
+      });
       targets[i].replaceWith(fresh);
       fresh.querySelectorAll("script").forEach(x => scripts.push(x));
       if (fresh.tagName === "SCRIPT") scripts.push(fresh);
@@ -538,21 +584,27 @@ SC.init(function () {
     return document.querySelector("dialog[open], .modal-backdrop.open, header details[open]") ||
       (a && main.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName));
   }
-  SC.refresh = async function () {
+  // auto=true (Auto-Aktualisierung): nur Geändertes austauschen, nie die Seite neu laden; passt der Aufbau nicht mehr,
+  // den ganzen Inhalt erst tauschen, wenn der Benutzer eine Weile nichts getan hat. auto="soft" (Live-Anzeige meldet
+  // „fertig“): sofort nachladen, aber ebenfalls nie die ganze Seite neu laden.
+  SC.refresh = async function (auto) {
     try {
       const r = await fetch(cleanUrl(location.href).toString(), {credentials: "same-origin", headers: {"X-Soft": "1"}});
       if (r.ok && (r.headers.get("content-type") || "").includes("text/html") && new URL(r.url).pathname === location.pathname) {
         const html = await r.text();
-        if (patch(html) || swap(html)) return;
+        if (auto === true && (!SC.idle(1500) || busyUser())) return;   // während des Ladens geklickt: auslassen
+        if (patch(html)) return;
+        if (auto === true && !SC.idle(8000)) return;
+        if (swap(html)) return;
       }
     } catch (e) {}
-    location.reload();
+    if (!auto) location.reload();
   };
   function followUp() {            // nach einer Aktion: kurz öfter nachladen, damit Jobs live sichtbar werden
     clearInterval(followTimer); follow = 15;
     followTimer = setInterval(() => {
       if (--follow < 0) { clearInterval(followTimer); return; }
-      if (!busyUser() && !SC.restored && !document.hidden && !document.querySelector("[data-live]")) SC.refresh();
+      if (!busyUser() && !SC.restored && !document.hidden && !document.querySelector("[data-live]") && SC.idle(1500)) SC.refresh(true);
     }, 4000);
   }
   async function download(r) {

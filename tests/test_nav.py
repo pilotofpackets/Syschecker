@@ -40,3 +40,13 @@ def test_folded_sections_open_by_anchor(web):
                  follow_redirects=False)
     assert r.headers["location"].startswith("/settings/clients")          # eigene Seite unter Verwaltung
     assert 'href="/settings/clients"' in web.get("/dashboard").text.split("<nav aria-label=", 1)[1].split("</nav>", 1)[0]
+
+
+def test_no_full_page_reloads(web):
+    """Aktualisieren tauscht nur Geändertes aus: keine <meta http-equiv="refresh"> mehr, Takt per sc-refresh,
+    und die Auto-Aktualisierung wartet, solange der Benutzer klickt, tippt oder scrollt."""
+    from pathlib import Path
+    tpl = Path(__file__).resolve().parents[1] / "server" / "syschecker_server" / "templates"
+    assert not [p.name for p in tpl.glob("*.html") if 'http-equiv="refresh"' in p.read_text(encoding="utf-8")]
+    page = web.get("/jobs").text
+    assert "SC.idle = function" in page and "keepState(targets[i], fresh)" in page and "if (!auto) location.reload()" in page
