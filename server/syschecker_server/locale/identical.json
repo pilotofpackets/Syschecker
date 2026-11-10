@@ -31,6 +31,7 @@
  "--server {0} --token {1} --profile {2} --seed plan-{3} --out {4}.iso",
  "./tools/build-autoinstall-iso.sh --iso &lt;original.iso&gt; \\",
  "./tools/proxmox-create-template.sh --server {0} --token {1} --profile {2} --vmid 9000 --storage local-lvm",
+ ".drawer-foot button[type=submit]",
  ".modal-backdrop.open",
  ".tile .num",
  "/account?err=Bitte%20zuerst%20die%20Zwei-Faktor-Anmeldung%20einrichten",

@@ -34,7 +34,7 @@ def test_viewer_sees_no_admin_menu(app):
 def test_folded_sections_open_by_anchor(web):
     """Einstellungen und Massenaktionen sind eingeklappt; Weiterleitungen springen per Anker hinein."""
     page = web.get("/jobs").text
-    assert '<details class="fold" id="bulk">' in page and "openFold" in page
+    assert '<dialog class="drawer" id="dlg-bulk"' in page and 'data-open="dlg-bulk"' in page
     assert '<section class="ptab panel" id="settings">' in web.get("/apps/outdated").text
     r = web.post("/clients/settings", data={"networks": "", "orphan_days": "30", "job_days": "14", "reboot_warn": "5"},
                  follow_redirects=False)

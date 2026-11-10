@@ -1,54 +1,69 @@
-{# Massenaktion: einen Job für mehrere Hosts anlegen (Seite Jobs). Erwartet: profiles, bulk_role, BULK_TYPES. #}
-{% import "_macros.html" as m %}
-<form method="post" action="/bulk" class="form-sheet" id="bulkform" data-confirm="Job für alle ausgewählten Hosts anlegen?">
-  <input type="hidden" name="back" value="/jobs">
-  <div class="form-sec">Welche Hosts?</div>
-  <div class="form-grid">
-    <label class="lbl" for="b_role">Rolle</label>
-    <div class="ctl"><select id="b_role" name="role">{% for k, v in ROLE_FILTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == bulk_role }}>{{ v }}</option>{% endfor %}</select>
-      <div class="help">Clients bekommen den Job, sobald sie sich melden (ohne Wartungsfenster); Server im nächsten Wartungsfenster, außer „sofort“ ist gesetzt.</div></div>
-    <label class="lbl" for="b_target">Auswahl</label>
-    <div class="ctl"><select id="b_target" name="target">
-      <option value="security">mit Sicherheitsupdates</option>
-      <option value="updates">mit Updates</option>
-      <option value="reboot">mit ausstehendem Neustart</option>
-      <option value="agent_outdated">mit veraltetem Agent</option>
-      <option value="profile">mit Profil …</option>
-      <option value="all">alle</option>
-    </select></div>
-    <label class="lbl b-profile" for="b_profile">Profil</label>
-    <div class="ctl b-profile"><select id="b_profile" name="profile"><option value="">– bitte wählen –</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></div>
+{# Massenaktion (Inhalt des Seitenpanels auf der Seite Jobs): was, für welche Maschinen, wann – mit Live-Vorschau.
+   Erwartet: profiles, bulk_role, BULK_ACTIONS, BULK_MORE, BULK_TARGETS. #}
+{% import "_macros.html" as m with context %}
+<input type="hidden" name="back" value="/jobs">
+<div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Was soll passieren?</div>
+  <div class="choices">
+    {% for key, (icon, label, text, tgt) in BULK_ACTIONS.items() %}
+    <label class="choice"><input type="radio" name="type" value="{{ key }}" data-target="{{ tgt }}" {{ 'checked' if key == 'sec_upgrade' }}><span><strong>{{ icon }} {{ label }}</strong><small>{{ text }}</small></span></label>
+    {% endfor %}
   </div>
-  <div class="form-sec">Was soll passieren?</div>
-  <div class="form-grid">
-    <label class="lbl" for="b_type">Aktion</label>
-    <div class="ctl"><select id="b_type" name="type">{% for grp, keys in BULK_TYPES %}<optgroup label="{{ grp }}">{% for k in keys %}<option value="{{ k }}" {{ 'selected' if k == 'upgrade' }}>{{ JOB_TYPES[k] }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
-    <div class="lbl b-sec">Umfang</div>
-    <div class="ctl b-sec"><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label></div>
-    <label class="lbl b-pkgs" for="b_pkgs">Pakete</label>
-    <div class="ctl b-pkgs"><input id="b_pkgs" name="packages" placeholder="z. B. openssl nginx">
-      <div class="help b-upgrade-help">Leer = alle Updates; sonst nur diese Pakete (mit Leerzeichen getrennt).</div></div>
-    <div class="lbl b-install">Pakete aus dem Katalog</div>
-    <div class="ctl b-install">{{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</div>
-    <div class="lbl">Zeitpunkt</div>
-    <div class="ctl"><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label></div>
+  <details class="fold bulk-more"><summary>Weitere Aktionen</summary><div class="fold-body">
+    <div class="pillpick">{% for k in BULK_MORE %}<label><input type="radio" name="type" value="{{ k }}" data-target="all"><span>{{ JOB_TYPES[k] }}</span></label>{% endfor %}</div>
+  </div></details>
+  <div class="b-pkgs"><label class="field">Pakete (mit Leerzeichen getrennt)<input name="packages" placeholder="z. B. telnet rsh-client" autocomplete="off"></label></div>
+  <div class="b-install"><div class="field">Pakete aus dem Katalog{{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</div></div>
+</div></div>
+
+<div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Für welche Maschinen?</div>
+  <div class="pillpick" role="radiogroup" aria-label="Rolle">{% for k, v in [('server', 'Server'), ('client', 'Clients'), ('', 'Server und Clients')] %}<label><input type="radio" name="role" value="{{ k }}" {{ 'checked' if k == bulk_role }}><span>{{ v }}</span></label>{% endfor %}</div>
+  <div class="pillpick" role="radiogroup" aria-label="Auswahl">{% for k, v in BULK_TARGETS.items() %}<label><input type="radio" name="target" value="{{ k }}" {{ 'checked' if k == 'security' }}><span>{{ v }}</span></label>{% endfor %}</div>
+  <div class="b-profile"><label class="field">Profil<select name="profile"><option value="">– bitte wählen –</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label></div>
+  <div class="bulk-preview" aria-live="polite"><span class="bp-text">…</span><span class="bp-notes muted"></span></div>
+</div></div>
+
+<div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Wann?</div>
+  <div class="choices">
+    <label class="choice"><input type="radio" name="immediate" value="" checked><span><strong>🕒 Im Wartungsfenster</strong><small>Server warten auf ihr Wartungsfenster (falls eins gilt), Clients bekommen den Job, sobald sie sich melden.</small></span></label>
+    <label class="choice"><input type="radio" name="immediate" value="1"><span><strong>⚡ Sofort</strong><small>Wartungsfenster ignorieren – beim nächsten Kontakt der Maschine.</small></span></label>
   </div>
-  <div class="form-actions"><button type="submit">Jobs anlegen</button></div>
-</form>
+  <p class="muted" style="margin:0;font-size:12.5px">Nur bestimmte Pakete überall aktualisieren (z. B. Node.js nach einer Lücke): <a href="/jobs/package-update">Pakete gezielt aktualisieren</a>.</p>
+</div></div>
 <script>
 (function () {
-  var f = document.getElementById('bulkform');
-  function show(cls, on) { f.querySelectorAll('.' + cls).forEach(function (e) { e.style.display = on ? '' : 'none'; }); }
-  function sync() {
-    var t = f.type.value;
-    show('b-profile', f.target.value === 'profile');
-    show('b-sec', t === 'upgrade' || t === 'full_upgrade');
-    show('b-pkgs', t === 'upgrade' || t === 'remove');
-    show('b-upgrade-help', t === 'upgrade');
-    show('b-install', t === 'install');
-    f.packages.placeholder = t === 'remove' ? 'Paketname(n), z. B. telnet' : 'z. B. openssl nginx';
+  var dlg = document.getElementById('dlg-bulk'); if (!dlg) return;
+  var f = dlg.querySelector('form');
+  var box = f.querySelector('.bulk-preview'), touched = false, timer = null;
+  function val(n) { var e = f.querySelector('[name="' + n + '"]:checked') || f.elements[n]; return e ? e.value : ''; }
+  function show(sel, on) { f.querySelectorAll(sel).forEach(function (e) { e.hidden = !on; }); }
+  function preview() {
+    var q = new URLSearchParams({target: val('target'), type: val('type'), profile: f.elements.profile.value, role: val('role'), lang: document.documentElement.lang || 'de'});
+    box.classList.add('loading');
+    fetch('/bulk/preview?' + q, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.json(); }).then(function (d) {
+        box.classList.remove('loading'); box.classList.toggle('empty', !d.count);
+        box.querySelector('.bp-text').textContent = d.text;
+        box.querySelector('.bp-notes').textContent = (d.notes || []).join(' · ');
+        var btn = dlg.querySelector('.drawer-foot button[type=submit]');   // Fuß steht erst nach diesem Skript
+        if (btn) { btn.textContent = d.button; btn.disabled = !d.count; }
+      }).catch(function () { box.classList.remove('loading'); });
+  }
+  function sync(e) {
+    var t = val('type');
+    if (e && e.target.name === 'target') touched = true;
+    if (e && e.target.name === 'type' && !touched) {            // passende Auswahl vorschlagen, solange nicht selbst gewählt
+      var want = e.target.getAttribute('data-target'), r = f.querySelector('input[name=target][value="' + want + '"]');
+      if (r) r.checked = true;
+    }
+    if (e && e.target.name === 'type' && e.target.closest('.choices')) f.querySelector('.bulk-more').open = false;
+    show('.b-pkgs', t === 'remove');
+    show('.b-install', t === 'install');
+    show('.b-profile', val('target') === 'profile');
+    f.elements.packages.required = t === 'remove';
+    clearTimeout(timer); timer = setTimeout(preview, 150);
   }
   f.addEventListener('change', sync);
+  dlg.addEventListener('focusin', function once() { dlg.removeEventListener('focusin', once); sync(); });
   sync();
 })();
 </script>

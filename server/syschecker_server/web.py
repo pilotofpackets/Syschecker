@@ -517,6 +517,56 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
                   pending=db.list_pending())
 
 
+# Massenaktion: Aktionen zum Anklicken (Symbol, Text, Erklärung, passende Auswahl der Maschinen)
+BULK_ACTIONS = {
+    "sec_upgrade": ("🛡️", "Sicherheitsupdates installieren", "Nur Updates, die Lücken schließen – empfohlen.", "security"),
+    "upgrade": ("⬆️", "Alle Updates installieren", "Wie apt upgrade, ohne neue Abhängigkeiten.", "updates"),
+    "reboot": ("🔁", "Neu starten", "Z. B. nach Kernel-Updates.", "reboot"),
+    "install": ("📦", "Pakete installieren", "Aus dem Paketkatalog auswählen.", "all"),
+    "remove": ("🗑️", "Pakete entfernen", "Paketnamen angeben.", "all"),
+    "agent_update": ("🤖", "Agent aktualisieren", "Auf die neueste signierte Version.", "agent_outdated"),
+}
+BULK_MORE = ["refresh", "full_upgrade", "update_cache", "autoremove", "image_prune"]
+BULK_TARGETS = {"security": "mit Sicherheitsupdates", "updates": "mit Updates", "reboot": "mit ausstehendem Neustart",
+                "agent_outdated": "mit veraltetem Agent", "profile": "mit Profil …", "all": "alle"}
+
+
+def _bulk_selection(request: Request, db: Database, user: str, target: str, type: str, profile: str, role: str):
+    """Maschinen einer Massenaktion: (bekommen den Job, gesperrt, anderes Betriebssystem)."""
+    from .api import job_fits_host
+    from .scheduling import update_lock_reason
+    if target == "profile" and not profile:
+        raise ValueError("Bitte ein Profil wählen")
+    hosts = select_hosts(db, target, profile or None, signing.releases(request.app.state.settings), role)
+    hosts = allowed_hosts(db, user, hosts)
+    locked = [h for h in hosts if update_lock_reason(h, type)]
+    other_os = [h for h in hosts if not update_lock_reason(h, type) and not job_fits_host(h, type)]
+    return [h for h in hosts if not update_lock_reason(h, type) and job_fits_host(h, type)], locked, other_os
+
+
+@router.get("/bulk/preview")
+def bulk_preview(request: Request, target: str = "security", type: str = "upgrade", profile: str = "",
+                 role: str = "", user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Vorschau für das Panel „Massenaktion“: welche Maschinen den Job bekommen würden."""
+    type = "upgrade" if type == "sec_upgrade" else type
+    if type not in JOB_TYPES:
+        return {"count": 0, "text": i18n.t("Bitte eine Aktion wählen"), "button": i18n.t("Jobs anlegen")}
+    try:
+        hosts, locked, other_os = _bulk_selection(request, db, user, target, type, profile, role)
+    except ValueError as e:
+        return {"count": 0, "text": i18n.t(str(e)), "button": i18n.t("Jobs anlegen")}
+    names = sorted(h["hostname"] for h in hosts)
+    if names:
+        shown = ", ".join(names[:8]) + (f" … (+{len(names) - 8})" if len(names) > 8 else "")
+        text = i18n.t(f"Betrifft {len(names)} Maschine(n): {shown}")
+    else:
+        text = i18n.t("Keine passende Maschine – es würde kein Job angelegt.")
+    notes = ([i18n.t(f"{len(locked)} mit Update-Sperre ausgelassen")] if locked else []) + \
+        ([i18n.t(f"{len(other_os)} mit anderem Betriebssystem ausgelassen")] if other_os else [])
+    return {"count": len(names), "text": text, "notes": notes,
+            "button": i18n.t(f"{len(names)} Job(s) anlegen") if names else i18n.t("Jobs anlegen")}
+
+
 @router.post("/bulk")
 def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), profile: str = Form(""),
              packages: str = Form(""), pkg_pick: list[str] = Form([]), security_only: str = Form(""),
@@ -524,20 +574,20 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
              user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     back = back if back in ("/", "/clients", "/jobs") else "/jobs"
     if back == "/jobs":
-        back = f"/jobs?role={role}#bulk"
+        back = "/jobs#dlg-bulk"
+    if type == "sec_upgrade":
+        type, security_only = "upgrade", "1"
     if type == "install":                 # installiert wird nur, was im Katalog ausgewählt wurde
         packages = " ".join(pkg_pick)
     try:
+        if type not in JOB_TYPES:
+            raise ValueError("Bitte eine Aktion wählen")
         params = validate_job(type, {"packages": packages, "security_only": bool(security_only)}, db)
-        hosts = select_hosts(db, target, profile or None, signing.releases(request.app.state.settings), role)
-        hosts = allowed_hosts(db, user, hosts)
+        hosts, locked, other_os = _bulk_selection(request, db, user, target, type, profile, role)
     except ValueError as e:
         return redirect(back, err=str(e))
-    from .api import job_fits_host
-    from .scheduling import update_lock_reason
-    locked = [h for h in hosts if update_lock_reason(h, type)]
-    other_os = [h for h in hosts if not job_fits_host(h, type)]
-    hosts = [h for h in hosts if not update_lock_reason(h, type) and job_fits_host(h, type)]
+    if not hosts:
+        return redirect(back, err="Keine passende Maschine – es wurde kein Job angelegt.")
     for h in hosts:
         db.create_job(h["id"], type, params, created_by=user, immediate=bool(immediate))
     db.audit(user, "job.bulk", f"{type} auf {len(hosts)} Host(s), Auswahl {target}")
@@ -1152,10 +1202,6 @@ def drift_view(request: Request, os: str = "", user: str = Depends(require_web_u
 # --------------------------------------------------------------------------
 
 # Massenaktion: Jobs, die ohne weitere Angaben für viele Hosts sinnvoll sind
-BULK_TYPES = [("Updates", ["upgrade", "full_upgrade", "update_cache"]),
-              ("Pakete", ["install", "remove", "autoremove"]),
-              ("System", ["reboot", "refresh", "agent_update"]),
-              ("Container", ["image_prune"])]
 
 
 @router.get("/jobs", response_class=HTMLResponse)
@@ -1163,7 +1209,8 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
          db: Database = Depends(get_db)):
     from .scheduling import annotate_jobs
     rows = annotate_jobs(db, db.list_jobs(limit=300))
-    groups = {"open": ("pending", "running", "draft", "retry"), "failed": ("failed",), "success": ("success",),
+    # „retry“ = kurzer Fehlschlag eines automatischen Abrufs, der neue Versuch ist ein eigener Job – also erledigt
+    groups = {"open": ("pending", "running", "draft"), "failed": ("failed",), "success": ("success",),
               "cancelled": ("cancelled",)}
     counts = {k: sum(1 for j in rows if j["status"] in v) for k, v in groups.items()}
     counts["all"] = len(rows)
@@ -1174,7 +1221,8 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
         rows = [j for j in rows if ql in (j.get("hostname") or "").lower() or ql in j["type"].lower()
                 or ql in JOB_TYPES.get(j["type"], "").lower() or ql == str(j["id"])]
     return render(request, "jobs.html", jobs=rows, counts=counts, status=status, q=q, profiles=db.list_profiles(),
-                  bulk_role=role if role in ROLE_FILTERS else "server", BULK_TYPES=BULK_TYPES)
+                  bulk_role=role if role in ROLE_FILTERS else "server", BULK_ACTIONS=BULK_ACTIONS,
+                  BULK_MORE=BULK_MORE, BULK_TARGETS=BULK_TARGETS)
 
 
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)

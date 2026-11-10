@@ -260,6 +260,8 @@ Tokens, Passwörter und Webhook-URLs werden nie wieder angezeigt (auch nicht per
 
 ## Jobs
 
+**Massenaktion** (*Jobs → ▶ Massenaktion*, auch von Übersicht und Clients aus): ein Seitenpanel in drei Schritten – *Was soll passieren?* (z. B. Sicherheitsupdates installieren, alle Updates, Neustart, Pakete installieren/entfernen, Agent aktualisieren; weitere Aktionen aufklappbar), *Für welche Maschinen?* (Server/Clients und Auswahl wie „mit Sicherheitsupdates“ oder „mit ausstehendem Neustart“ – passend zur Aktion vorgeschlagen) und *Wann?* (im Wartungsfenster oder sofort). Eine Vorschau zeigt schon beim Auswählen, welche Maschinen den Job bekommen und welche wegen Update-Sperre oder anderem Betriebssystem ausgelassen werden; ohne Treffer wird nichts angelegt. Die Zahl *wartend oder laufend* zählt nur Jobs, die noch ausgeführt werden – kurz fehlgeschlagene automatische Abrufe (*wird wiederholt*) sind erledigt und stehen nur unter *alle*.
+
 Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehle sind bewusst nicht vorgesehen:
 
 | Typ | apt | dnf |

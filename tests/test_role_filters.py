@@ -46,15 +46,15 @@ def test_select_hosts_and_bulk(app, client, api, web):
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [ids["pc-0815"]]
     db.execute("DELETE FROM jobs")
     # Jobs → Massenaktion: standardmäßig nur Server; von der Clients-Seite aus vorgewählt nur Clients
-    assert 'value="server" selected' in web.get("/jobs").text
+    assert 'name="role" value="server" checked' in web.get("/jobs").text
     page = web.get("/").text
-    assert 'id="bulk"' not in page and 'href="/jobs?role=server#bulk"' in page and "Server aufnehmen" in page
+    assert 'id="dlg-bulk"' not in page and 'href="/jobs?role=server#dlg-bulk"' in page and "Server aufnehmen" in page
     assert 'href="/provisioning#existing"' in page and 'href="/settings/windows/agent"' in page
     web.post("/bulk", data={"target": "security", "type": "upgrade", "role": "server"})
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [ids["web01"]]
     db.execute("DELETE FROM jobs")
-    assert "/jobs?role=client#bulk" in web.get("/clients").text
-    assert 'value="client" selected' in web.get("/jobs?role=client").text
+    assert "/jobs?role=client#dlg-bulk" in web.get("/clients").text
+    assert 'name="role" value="client" checked' in web.get("/jobs?role=client").text
     r = web.post("/bulk", data={"target": "security", "type": "upgrade", "role": "client", "back": "/jobs"},
                  follow_redirects=False)
     assert r.headers["location"].startswith("/jobs")
@@ -129,3 +129,33 @@ def test_desktop_notify(monkeypatch):
                      "notify-send", "-u", "critical", "-a", "syschecker", "Neustart in 10 Minute(n)", "Bitte speichern"]]
     monkeypatch.setattr(syschecker_agent.shutil, "which", lambda name: None)
     assert syschecker_agent.desktop_notify("x", "y") == 0
+
+
+def test_bulk_preview_and_guided_actions(app, client, web):
+    """Massenaktion: Vorschau der betroffenen Maschinen, „nur Sicherheitsupdates“ als eigene Aktion, ohne Treffer kein Job."""
+    db = app.state.db
+    enroll(client, "web01")
+    p = web.get("/bulk/preview", params={"target": "all", "type": "refresh", "role": ""}).json()
+    assert p["count"] == 1 and "web01" in p["text"] and p["button"] == "1 Job(s) anlegen"
+    assert web.get("/bulk/preview", params={"target": "profile", "type": "refresh"}).json()["text"] == \
+        "Bitte ein Profil wählen"
+    en = web.get("/bulk/preview", params={"target": "all", "type": "refresh", "lang": "en"}).json()
+    assert en["text"].startswith("Affects 1 machine(s)") and en["button"] == "Create 1 job(s)"
+    web.post("/bulk", data={"target": "all", "type": "sec_upgrade", "role": ""})
+    job = db.one("SELECT type, params_json FROM jobs")
+    assert job["type"] == "upgrade" and '"security_only": true' in job["params_json"]
+    r = web.post("/bulk", data={"target": "reboot", "type": "reboot", "role": "", "back": "/jobs"},
+                 follow_redirects=False)
+    assert r.headers["location"].startswith("/jobs?err=") and r.headers["location"].endswith("#dlg-bulk")
+
+
+def test_retried_jobs_not_listed_as_open(app, client, web):
+    """„retry“ = kurzer Fehlschlag eines automatischen Abrufs, der neue Versuch ist ein eigener Job – nicht „wartend“."""
+    db = app.state.db
+    hid = enroll(client, "web01")["host_id"]
+    jid = db.create_job(hid, "refresh", {})
+    db.execute("UPDATE jobs SET status = 'retry' WHERE id = ?", (jid,))
+    db.create_job(hid, "refresh", {})
+    page = web.get("/jobs?status=open").text
+    assert page.count('<div class="rl-row">') == 1 and f'href="/jobs/{jid}"' not in page
+    assert f'href="/jobs/{jid}"' in web.get("/jobs").text                      # unter „alle“ weiter sichtbar

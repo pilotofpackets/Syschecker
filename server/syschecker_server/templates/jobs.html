@@ -4,7 +4,7 @@
 {% block content %}
 {% call m.page_head('Jobs', 'Aufträge an die Maschinen – Updates, Neustarts, Pakete, Skripte. Fehlgeschlagene lassen sich mit einem Klick erneut ausführen.') %}
   {% if can('operator') %}<a class="btn secondary" href="/jobs/package-update">Pakete gezielt aktualisieren</a>
-  <a class="btn" href="#bulk" onclick="document.getElementById('bulk').open=true">▶ Massenaktion</a>{% endif %}
+  <button type="button" data-open="dlg-bulk">▶ Massenaktion</button>{% endif %}
 {% endcall %}
 
 {% set qs = '&q=' ~ (q|urlq) if q else '' %}
@@ -16,10 +16,7 @@
 </div>
 
 {% if can('operator') %}
-<details class="fold" id="bulk"><summary>Massenaktion – Job für mehrere Maschinen anlegen</summary>
-  <div class="fold-body">{% include "_bulk_form.html" %}
-    <p class="muted" style="margin-top:12px">Nur bestimmte Pakete (z. B. Node.js oder PHP nach einer Sicherheitslücke) überall aktualisieren: <a href="/jobs/package-update">Pakete gezielt aktualisieren</a>.</p></div>
-</details>
+{% call m.drawer('dlg-bulk', 'Massenaktion', 'Einen Auftrag für viele Maschinen auf einmal – in drei Schritten', action='/bulk', submit='Jobs anlegen') %}{% include "_bulk_form.html" %}{% endcall %}
 {% endif %}
 
 <div class="filterbar">
@@ -29,7 +26,7 @@
 </div>
 <div class="rowlist" style="--rl-cols: 140px minmax(0, 1.5fr) minmax(0, 1fr) 150px auto">
   {% for j in jobs %}
-  {% set tone = 'ok' if j.status == 'success' else 'crit' if j.status == 'failed' else 'warn' if j.status in ('pending', 'running', 'retry') else '' %}
+  {% set tone = 'ok' if j.status == 'success' else 'crit' if j.status == 'failed' else 'warn' if j.status in ('pending', 'running') else '' %}
   <div class="rl-row">
     <div>{{ m.jobstatus(j.status) }}</div>
     <div class="rl-main"><div class="rl-title"><a href="/jobs/{{ j.id }}">{{ JOB_TYPES.get(j.type, j.type) }}</a>

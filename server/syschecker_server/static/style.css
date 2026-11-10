@@ -926,3 +926,14 @@ main > .toolbar { margin: 4px 0 12px; }
 .vt-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: auto; padding-top: 4px; border-top: 1px solid var(--border); padding-top: 12px; }
 button.danger-text, .btn.danger-text { color: var(--crit); }
 button.danger-text:hover { border-color: var(--crit); }
+/* Massenaktion: Vorschau der betroffenen Maschinen */
+.bulk-preview { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); }
+.bulk-preview.empty { background: var(--code-bg); border-color: var(--border); color: var(--muted); }
+.bulk-preview.loading { opacity: .6; }
+.bulk-preview .bp-notes { font-size: 12.5px; }
+.bulk-preview .bp-notes:empty { display: none; }
+.drawer .bulk-more { margin: 0; }
+.drawer .bulk-more > summary { font-size: 13px; }
+#dlg-bulk .step .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 560px) { #dlg-bulk .step .choices { grid-template-columns: 1fr; } }
