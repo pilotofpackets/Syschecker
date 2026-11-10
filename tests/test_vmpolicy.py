@@ -174,3 +174,58 @@ def test_target_encryption_switch(app, web, pve):
     web.post("/vm-backup-targets", data=dict(base, id=str(t["id"]), s3_secret_key="", encrypt="off"))
     assert backuptargets.get(db, t["id"])["cfg"]["encrypt_pass"] == ""
     assert "unverschlüsselt" in web.get("/vm-policies").text
+
+
+def test_borg_restic_rclone_targets(app, web, pve):
+    """Borg (eigene Verschlüsselung), Restic (immer verschlüsselt) und Rclone (beliebiges Ziel) als zweiter Ort."""
+    from syschecker_server import backuptargets
+    db = app.state.db
+    key = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"
+    pw = {"encrypt": "on", "encrypt_pass": "p" * 16, "encrypt_pass2": "p" * 16}
+    add_target(web, name="Borg B", type="borg", via_storage="stage-borg", keep="10", borg_host="borg.lan", borg_port="22",
+               borg_user="borg", borg_path="backups/pve", borg_key=key, borg_known_host="ssh-ed25519 AAAAC3x", **pw)
+    t = backuptargets.by_name(db, "Borg B")
+    sh = backuptargets.install_script(t)
+    assert "apt-get install -y borgbackup" in sh and "borg init --encryption=repokey-blake2" in sh
+    assert "ssh://borg@borg.lan:22/./backups/pve" in sh and "MODE=borg" in sh and "borg key export" in sh
+    assert "🔒 verschlüsselt" in web.get("/vm-policies").text
+    # Restic: ohne Passwort abgelehnt, auch wenn „unverschlüsselt“ gewählt wird
+    base = {"name": "Restic S3", "type": "restic", "via_storage": "stage-restic", "keep": "5",
+            "restic_repo": "s3:https://s3.example.com/firma", "restic_env": "AWS_ACCESS_KEY_ID=AK\nAWS_SECRET_ACCESS_KEY=SK"}
+    assert "Restic verschlüsselt immer" in web.post("/vm-backup-targets", data=dict(base, encrypt="off")).text
+    add_target(web, **base, **pw)
+    sh = backuptargets.install_script(backuptargets.by_name(db, "Restic S3"))
+    assert "apt-get install -y restic" in sh and "restic init" in sh and "AWS_SECRET_ACCESS_KEY=SK" in sh
+    assert "ENVFILE=" in sh and "MODE=restic" in sh
+    assert "Umgebungsvariablen" in web.post("/vm-backup-targets", data=dict(base, name="X", restic_env="kaputt", **pw)).text
+    # Rclone: Abschnitt aus „rclone config show“
+    add_target(web, name="B2", type="rclone", via_storage="stage-rclone", keep="7", encrypt="off",
+               rclone_config="[meins]\ntype = b2\naccount = 123\nkey = geheim", rclone_path="bucket/pve")
+    t = backuptargets.by_name(db, "B2")
+    sh = backuptargets.install_script(t)
+    assert f"[syschecker{t['id']}]\ntype = b2" in sh and "[meins]" not in sh and f"syschecker{t['id']}:bucket/pve" in sh
+    assert "geheim" not in web.get(f"/vm-policies?target={t['id']}").text
+    hook = backuptargets.HOOK_SCRIPT
+    assert '--group-by tags --keep-last "$KEEP"' in hook and 'borg prune --keep-last "$KEEP"' in hook
+
+
+def test_borg_target_dumps_uncompressed(app, web, pve):
+    """Borg/Restic deduplizieren nur unkomprimierte Sicherungen gut: die Zwischenablage bekommt compress=0."""
+    from syschecker_server import vms
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    key = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"
+    t1 = add_target(web, name="PBS", type="pve", storage="pbs")
+    t2 = add_target(web, name="Storage Box", type="borg", via_storage="nas-b", keep="30", borg_host="u1.your-storagebox.de",
+                    borg_port="23", borg_user="u1", borg_path="backups/pve", borg_key=key,
+                    borg_known_host="ssh-ed25519 AAAAC3x", encrypt="on", encrypt_pass="p" * 16, encrypt_pass2="p" * 16)
+    web.post("/vm-policies", data={"name": "Box", "kind": "backup", "target": "all", "target1_id": t1, "keep": "7",
+                                   "target2_id": t2, "time": "01:00", "days": list("1234567"), "enabled": "1"})
+    pve.upload_hook.add("nas-b")
+    p = db.one("SELECT * FROM vm_policies WHERE name = 'Box'")
+    assert vmpolicy.run(db, p) == (1, 0)
+    dumps = [f for m, path, f in pve.calls if path == "/nodes/pve1/vzdump"]
+    assert [(d["storage"], d.get("compress")) for d in dumps[-2:]] == [("pbs", None), ("nas-b", "0")]
+    from syschecker_server import backuptargets
+    sh = backuptargets.install_script(backuptargets.by_name(db, "Storage Box"))
+    assert "ssh://u1@u1.your-storagebox.de:23/./backups/pve" in sh and "[u1.your-storagebox.de]:23 ssh-ed25519" in sh

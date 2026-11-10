@@ -3,7 +3,8 @@
 Typen:
 - ``pve``  – ein Proxmox-Backup-Storage (Proxmox Backup Server, NFS, SMB/CIFS, Verzeichnis …): vzdump schreibt direkt
   dorthin, Proxmox räumt mit prune-backups keep-last=N auf.
-- ``s3``, ``sftp``, ``ftp`` – externe Ziele. Proxmox kann dorthin nicht selbst sichern; vzdump schreibt deshalb in einen
+- ``s3``, ``sftp``, ``ftp``, ``rclone`` (beliebiges rclone-Ziel), ``borg`` (Borg-Repository per SSH), ``restic``
+  (Restic-Repository: SFTP, S3, REST-Server, B2 …) – externe Ziele. Proxmox kann dorthin nicht selbst sichern; vzdump schreibt deshalb in einen
   Proxmox-Storage als Zwischenablage (``via_storage``, Verzeichnis-Typ, nicht PBS), und ein Hook-Skript auf den
   Proxmox-Nodes lädt die fertige Datei per rclone hoch (optional mit openssl verschlüsselt) und behält am Ziel je VM
   die letzten ``keep`` Sicherungen. Das Hook-Skript schreibt eine Zeile ins Aufgabenprotokoll; syschecker prüft sie
@@ -20,15 +21,25 @@ import shlex
 
 from .db import Database, now
 
-TYPES = {"pve": "Proxmox-Storage (PBS, NFS, SMB …)", "s3": "S3-kompatibel", "sftp": "SFTP", "ftp": "FTP / FTPS"}
-REMOTE = ("s3", "sftp", "ftp")
-SECRETS = ("s3_secret_key", "sftp_key", "ftp_pass", "encrypt_pass")
+TYPES = {"pve": "Proxmox-Storage (PBS, NFS, SMB …)", "s3": "S3-kompatibel", "sftp": "SFTP", "ftp": "FTP / FTPS",
+         "borg": "Borg-Repository", "restic": "Restic-Repository", "rclone": "Rclone (beliebiges Ziel)"}
+REMOTE = ("s3", "sftp", "ftp", "borg", "restic", "rclone")
+# Eigene Verschlüsselung des Werkzeugs (Borg: repokey, Restic: immer); sonst openssl vor dem Upload
+NATIVE_CRYPT = ("borg", "restic")
+SECRETS = ("s3_secret_key", "sftp_key", "ftp_pass", "encrypt_pass", "borg_key", "restic_key", "restic_env",
+           "rclone_config")
 FIELDS = {
     "pve": ("storage",),
     "s3": ("s3_endpoint", "s3_region", "s3_bucket", "s3_prefix", "s3_access_key", "s3_secret_key"),
     "sftp": ("sftp_host", "sftp_port", "sftp_user", "sftp_path", "sftp_key", "sftp_known_host"),
     "ftp": ("ftp_host", "ftp_port", "ftp_user", "ftp_pass", "ftp_path", "ftp_tls"),
+    "borg": ("borg_host", "borg_port", "borg_user", "borg_path", "borg_key", "borg_known_host"),
+    "restic": ("restic_repo", "restic_env", "restic_key", "restic_known_host"),
+    "rclone": ("rclone_config", "rclone_path"),
 }
+RESTIC_REPO_RE = re.compile(r"^(sftp:|s3:|rest:|b2:|azure:|gs:|swift:|rclone:)[^\s'\"`$;|&<>]{2,300}$")
+ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}=[^\n'`$]{0,500}$")
+MULTILINE = ("sftp_key", "borg_key", "restic_key", "restic_env", "rclone_config")
 STORAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$|^\[?[0-9A-Fa-f:]{2,45}\]?$")
 USER_RE = re.compile(r"^[A-Za-z0-9._@\\-]{1,128}$")
@@ -47,11 +58,34 @@ phase="${1:-}"; vmid="${3:-}"
 [ "$phase" = "backup-end" ] || exit 0
 conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 [ -f "$conf" ] || exit 0
-REMOTE=""; KEEP=7; PASSFILE=""
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""
 # shellcheck source=/dev/null
 . "$conf"
 file="${TARGET:-${TARFILE:-}}"
 if [ -z "$file" ] || [ ! -f "$file" ]; then echo "syschecker-upload: FEHLER Sicherungsdatei nicht gefunden"; exit 1; fi
+ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
+if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, verschlüsselt mit repokey (falls Passphrase)
+  export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+  [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+  arch="$(basename "$file")"; arch="${arch%%.*}"
+  if ! borg create --compression auto,zstd,3 "::$arch" "$file"; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
+  borg prune --keep-last "$KEEP" --glob-archives "vzdump-*-$vmid-*" || true
+  borg compact >/dev/null 2>&1 || true
+  # unkomprimierte Datei in der Zwischenablage nicht aufheben (die Sicherung liegt dedupliziert im Repository)
+  rm -f "$file"
+  echo "syschecker-upload: OK $arch -> $REPO (Borg, dedupliziert)"; exit 0
+fi
+if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die letzten KEEP Stände
+  export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+  if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+  ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+  if ! restic "${ro[@]}" backup --quiet --tag syschecker --tag "vmid-$vmid" "$file"; then
+    echo "syschecker-upload: FEHLER Restic-Sicherung nach $REPO"; exit 1
+  fi
+  restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by tags --keep-last "$KEEP" --prune || true
+  rm -f "$file"
+  echo "syschecker-upload: OK $(basename "$file") -> $REPO (Restic, dedupliziert)"; exit 0
+fi
 rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
 name="$(basename "$file")"; src="$file"; tmp=""
 trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
@@ -97,15 +131,35 @@ def remote_name(t: dict) -> str:
 
 def remote_path(t: dict) -> str:
     c = t["cfg"]
+    if t["type"] == "rclone":
+        return f"{remote_name(t)}:{c.get('rclone_path', '').strip('/')}"
+    if t["type"] in ("borg", "restic"):
+        return repo(t)
     if t["type"] == "s3":
         return f"{remote_name(t)}:{c['s3_bucket']}/{c.get('s3_prefix', '').strip('/')}".rstrip("/")
     return f"{remote_name(t)}:{c.get(t['type'] + '_path', '').rstrip('/')}"
+
+
+def repo(t: dict) -> str:
+    """Repository-Adresse für Borg/Restic."""
+    c = t["cfg"]
+    if t["type"] == "borg":
+        path = c.get("borg_path") or "."
+        return f"ssh://{c['borg_user']}@{c['borg_host']}:{c['borg_port']}/{path if path.startswith(('/', '~', '.')) else './' + path}"
+    return c.get("restic_repo", "")
+
+
+def encrypted(t: dict) -> bool:
+    return t["type"] == "restic" or bool(t["cfg"].get("encrypt_pass"))
 
 
 def describe(t: dict) -> str:
     c = t["cfg"]
     if t["type"] == "pve":
         return f"Proxmox-Storage {c['storage']}"
+    if t["type"] in ("borg", "restic", "rclone"):
+        where = repo(t) if t["type"] != "rclone" else f"rclone {_rclone_type(c)}:{c.get('rclone_path', '')}"
+        return f"{where} über {c['via_storage']}, letzte {c['keep']} je VM" + (", verschlüsselt" if encrypted(t) else "")
     where = {"s3": lambda: f"s3://{c['s3_bucket']}/{c.get('s3_prefix', '')}",
              "sftp": lambda: f"sftp://{c['sftp_user']}@{c['sftp_host']}/{c.get('sftp_path', '')}",
              "ftp": lambda: f"ftp{'s' if c.get('ftp_tls') else ''}://{c['ftp_user']}@{c['ftp_host']}/"
@@ -139,7 +193,7 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
         val = str(form.get(key) or "").strip()
         if key in SECRETS and not val:
             val = prev.get(key, "")
-        if "\n" in val and key != "sftp_key":
+        if "\n" in val and key not in MULTILINE:
             raise ValueError(f"{key}: keine Zeilenumbrüche")
         cfg[key] = val
     if typ == "pve":
@@ -207,7 +261,69 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
         cfg["ftp_tls"] = bool(form.get("ftp_tls"))
         if not cfg["ftp_pass"]:
             raise ValueError("FTP: Passwort angeben")
+    if typ == "borg":
+        if not HOST_RE.match(cfg["borg_host"]):
+            raise ValueError("Borg: Server (Hostname oder IP) angeben")
+        if not USER_RE.match(cfg["borg_user"]):
+            raise ValueError("Borg: Benutzer ungültig")
+        try:
+            cfg["borg_port"] = int(cfg["borg_port"] or 22)
+        except ValueError:
+            raise ValueError("Port: Zahl")
+        if not PATH_RE.match(cfg["borg_path"]) or ".." in cfg["borg_path"] or not cfg["borg_path"].strip():
+            raise ValueError("Borg: Pfad des Repositorys angeben (z. B. backups/proxmox)")
+        _check_ssh(cfg, "borg")
+    if typ == "restic":
+        if not RESTIC_REPO_RE.match(cfg["restic_repo"]):
+            raise ValueError("Restic: Repository wie „sftp:benutzer@server:/pfad“, „s3:https://…/bucket“, "
+                             "„rest:https://…“ oder „b2:bucket:pfad“")
+        env = [x.strip() for x in cfg["restic_env"].replace("\r", "").split("\n") if x.strip()]
+        if any(not ENV_RE.match(x) for x in env):
+            raise ValueError("Restic: Umgebungsvariablen je Zeile als NAME=Wert (z. B. AWS_ACCESS_KEY_ID=…)")
+        cfg["restic_env"] = "\n".join(env)
+        if cfg["restic_repo"].startswith("sftp:"):
+            _check_ssh(cfg, "restic")
+        if not cfg["encrypt_pass"]:
+            raise ValueError("Restic verschlüsselt immer: Passwort für das Repository angeben (mindestens 12 Zeichen)")
+    if typ == "rclone":
+        cfg["rclone_config"] = cfg["rclone_config"].replace("\r\n", "\n").strip()
+        lines = [x.strip() for x in cfg["rclone_config"].split("\n") if x.strip() and not x.strip().startswith(("#", ";"))]
+        if lines and lines[0].startswith("["):
+            lines = lines[1:]                          # Abschnittsname vergibt syschecker selbst
+        if not lines or any(not re.match(r"^[a-z0-9_]{1,64}\s*=\s*[^\n]{0,2000}$", x) for x in lines) \
+                or not any(re.match(r"^type\s*=\s*[a-z0-9]+$", x) for x in lines):
+            raise ValueError("Rclone: Abschnitt aus „rclone config show“ einfügen (Zeilen „schlüssel = wert“, mit „type = …“)")
+        cfg["rclone_config"] = "\n".join(lines)
+        if not PATH_RE.match(cfg["rclone_path"]) or ".." in cfg["rclone_path"]:
+            raise ValueError("Pfad: nur Buchstaben, Ziffern, . _ - / und Leerzeichen")
     return {"name": name, "type": typ, "cfg": cfg}
+
+
+def _check_ssh(cfg: dict, p: str) -> None:
+    """SSH-Schlüssel und geprüfter Server-Schlüssel für Borg/Restic per SFTP."""
+    cfg[p + "_key"] = cfg[p + "_key"].replace("\r\n", "\n").strip() + "\n" if cfg[p + "_key"].strip() else ""
+    if "PRIVATE KEY" not in cfg[p + "_key"]:
+        raise ValueError("Privaten SSH-Schlüssel (ohne Passphrase) einfügen")
+    line = cfg[p + "_known_host"].split()
+    if len(line) < 2 or not line[-2].startswith(("ssh-", "ecdsa-")):
+        raise ValueError("Server-Schlüssel fehlt – „Server-Schlüssel abrufen“ klicken und Fingerabdruck prüfen")
+    cfg[p + "_known_host"] = " ".join(line[-2:])
+
+
+def _rclone_type(c: dict) -> str:
+    m = re.search(r"^type\s*=\s*([a-z0-9]+)$", c.get("rclone_config") or "", re.M)
+    return m.group(1) if m else "?"
+
+
+def ssh_target(typ: str, form) -> tuple[str, int]:
+    """(Server, Port) für „Server-Schlüssel abrufen“ je Zieltyp."""
+    if typ == "restic":
+        m = re.match(r"^sftp:(?://)?(?:[^@/]+@)?([^:/]+)(?::(\d+))?", str(form.get("restic_repo") or ""))
+        if not m:
+            raise ValueError("Restic: Server-Schlüssel gibt es nur für sftp:-Repositorys")
+        return m.group(1), int(m.group(2) or 22)
+    p = "borg" if typ == "borg" else "sftp"
+    return str(form.get(p + "_host") or ""), int(form.get(p + "_port") or 22)
 
 
 def save(db: Database, data: dict, tid: int | None = None) -> int:
@@ -266,6 +382,8 @@ def install_script(t: dict) -> str:
     """Shell-Befehle für jeden Proxmox-Node (als root). Enthält Zugangsdaten – nur Admins zeigen."""
     if t["type"] not in REMOTE:
         return ""
+    if t["type"] in NATIVE_CRYPT:
+        return _install_repo(t)
     c, rn, q = t["cfg"], remote_name(t), shlex.quote
     conf = f"{CONF_DIR}/{c['via_storage']}"
     rcl = f"rclone config create --config {RCLONE_CONF} --non-interactive {rn}"
@@ -280,6 +398,11 @@ def install_script(t: dict) -> str:
                  + _heredoc(f"{conf}.known_hosts", f"{_known_host_name(c)} {c['sftp_known_host']}", "600"))
         create = (f"{rcl} sftp host={q(c['sftp_host'])} port={c['sftp_port']} user={q(c['sftp_user'])} "
                   f"key_file={conf}.key known_hosts_file={conf}.known_hosts >/dev/null\n")
+    elif t["type"] == "rclone":
+        files = ""
+        lines = c["rclone_config"].split("\n")
+        create = (f"cat >> {RCLONE_CONF} <<'SYSCHECKER_EOF'\n[{rn}]\n" + "\n".join(lines) + "\nSYSCHECKER_EOF\n")
+        assert "SYSCHECKER_EOF" not in c["rclone_config"]
     else:
         files = ""
         create = (f"{rcl} ftp host={q(c['ftp_host'])} port={c['ftp_port']} user={q(c['ftp_user'])} "
@@ -308,15 +431,71 @@ def install_script(t: dict) -> str:
         f"&& echo 'syschecker: Verbindung zu „{t['name']}“ ok' || echo 'syschecker: Ziel nicht erreichbar – Angaben prüfen'\n")
 
 
-def _known_host_name(c: dict) -> str:
-    return c["sftp_host"] if int(c["sftp_port"]) == 22 else f"[{c['sftp_host']}]:{c['sftp_port']}"
+def _known_host_name(c: dict, p: str = "sftp") -> str:
+    return c[p + "_host"] if int(c[p + "_port"]) == 22 else f"[{c[p + '_host']}]:{c[p + '_port']}"
+
+
+def _install_repo(t: dict) -> str:
+    """Borg/Restic: Werkzeug installieren, Schlüssel und Passwort ablegen, Repository bei Bedarf anlegen."""
+    c, q = t["cfg"], shlex.quote
+    conf = f"{CONF_DIR}/{c['via_storage']}"
+    borg = t["type"] == "borg"
+    files, settings = "", f"MODE={t['type']}\nREPO={q(repo(t))}\nKEEP={int(c['keep'])}\n"
+    key = c.get("borg_key" if borg else "restic_key") or ""
+    if key:
+        if borg:
+            known = f"{_known_host_name(c, 'borg')} {c['borg_known_host']}"
+        else:
+            host, port = ssh_target("restic", c)
+            known = f"{host if port == 22 else f'[{host}]:{port}'} {c['restic_known_host']}"
+        files += _heredoc(f"{conf}.key", key, "600") + _heredoc(f"{conf}.known_hosts", known, "600")
+        settings += f"SSHKEY={conf}.key\nKNOWN={conf}.known_hosts\n"
+    if c.get("encrypt_pass"):
+        files += _heredoc(f"{conf}.pass", c["encrypt_pass"], "600")
+        settings += f"PASSFILE={conf}.pass\n"
+    if not borg and c.get("restic_env"):
+        files += _heredoc(f"{conf}.env", c["restic_env"], "600")
+        settings += f"ENVFILE={conf}.env\n"
+    ssh = f"ssh -i {conf}.key -o UserKnownHostsFile={conf}.known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes"
+    if borg:
+        env = (f"export BORG_REPO={q(repo(t))} BORG_RSH={q(ssh)} BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes"
+               + (f" BORG_PASSCOMMAND={q('cat ' + conf + '.pass')}" if c.get("encrypt_pass") else "") + "\n")
+        init = ("borg info >/dev/null 2>&1 || borg init --encryption="
+                + ("repokey-blake2" if c.get("encrypt_pass") else "none") + "\n"
+                + "borg info >/dev/null && echo 'syschecker: Verbindung zu „" + t["name"] + "“ ok' "
+                "|| echo 'syschecker: Repository nicht erreichbar – Angaben prüfen'\n"
+                + ("borg key export :: /etc/syschecker/borg-key-" + c["via_storage"] + ".txt 2>/dev/null && "
+                   "echo 'syschecker: Borg-Schlüssel gesichert in /etc/syschecker/borg-key-" + c["via_storage"]
+                   + ".txt – zusätzlich zur Passphrase sicher aufheben'\n" if c.get("encrypt_pass") else ""))
+        pkg = "command -v borg >/dev/null || apt-get install -y borgbackup\n"
+    else:
+        sftp = f" -o sftp.args={q(ssh[4:])}" if key else ""
+        env = (f"export RESTIC_REPOSITORY={q(repo(t))} RESTIC_PASSWORD_FILE={conf}.pass\n"
+               + (f"set -a; . {conf}.env; set +a\n" if c.get("restic_env") else ""))
+        init = (f"restic{sftp} cat config >/dev/null 2>&1 || restic{sftp} init\n"
+                f"restic{sftp} cat config >/dev/null && echo 'syschecker: Verbindung zu „{t['name']}“ ok' "
+                "|| echo 'syschecker: Repository nicht erreichbar – Angaben prüfen'\n")
+        pkg = "command -v restic >/dev/null || apt-get install -y restic\n"
+    return (
+        f"# syschecker: {TYPES[t['type']]} „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
+        "set -e\n" + pkg
+        + f"install -d -m 700 /etc/syschecker {CONF_DIR}\n"
+        "install -d -m 755 /usr/local/lib/syschecker\n"
+        + _heredoc(HOOK_PATH, HOOK_SCRIPT, "755")
+        + files
+        + _heredoc(f"{conf}.conf", settings, "600")
+        + "if grep -q '^script:' /etc/vzdump.conf 2>/dev/null; then\n"
+        f"  grep -q '^script: {HOOK_PATH}$' /etc/vzdump.conf || "
+        "echo 'ACHTUNG: /etc/vzdump.conf hat schon ein anderes Hook-Skript (script:) – bitte zusammenführen'\n"
+        f"else\n  echo 'script: {HOOK_PATH}' >> /etc/vzdump.conf\nfi\n"
+        "set +e\n" + env + init)
 
 
 def uninstall_script(t: dict) -> str:
     if t["type"] not in REMOTE:
         return ""
     conf = f"{CONF_DIR}/{t['cfg']['via_storage']}"
-    return (f"rm -f {conf}.conf {conf}.key {conf}.known_hosts {conf}.pass\n"
+    return (f"rm -f {conf}.conf {conf}.key {conf}.known_hosts {conf}.pass {conf}.env\n"
             f"rclone config delete --config {RCLONE_CONF} {remote_name(t)} 2>/dev/null || true\n")
 
 
@@ -326,7 +505,8 @@ def check_upload(log_lines: list[str]) -> str:
     if OK_MARK in text:
         return ""
     for line in log_lines:
-        if FAIL_MARK in line:
-            return line.split(FAIL_MARK, 1)[1].strip() or "Upload fehlgeschlagen"
+        for mark in (FAIL_MARK, "syschecker-upload: ERROR"):        # auch englisch eingerichtete Nodes
+            if mark in line:
+                return line.split(mark, 1)[1].strip() or "Upload fehlgeschlagen"
     return ("kein Upload – Hook-Skript auf diesem Proxmox-Node nicht eingerichtet? "
             "(Proxmox → Sicherung → Ziel → Einrichtung)")

@@ -182,13 +182,13 @@ def _backup(db: Database, client, vm: dict, p: dict) -> list[str]:
         raise ValueError("Plan hat kein Backup-Ziel (Sicherungsziel gelöscht?)")
     storages = {s["storage"]: s for s in client.backup_storages(vm["node"])}
 
-    def dump(storage: str, keep: int) -> list[str]:
+    def dump(storage: str, keep: int, compress: str = "zstd") -> list[str]:
         st = storages.get(storage)
         if not st:
             raise proxmox.ProxmoxError(f"Storage {storage} auf Node {vm['node']} nicht gefunden "
                                        "(Inhaltstyp „VZDump backup file“ oder PBS)")
         upid = client.vzdump(vm["node"], vm["vmid"], storage, f"syschecker-Plan {p['name']}",
-                             pbs=st["type"] == "pbs", prune=f"keep-last={keep}")
+                             pbs=st["type"] == "pbs", prune=f"keep-last={keep}", compress=compress)
         client.wait_task(vm["node"], upid, timeout=6 * 3600)
         return client.task_log(vm["node"], upid)
 
@@ -203,7 +203,9 @@ def _backup(db: Database, client, vm: dict, p: dict) -> list[str]:
         if storages.get(via, {}).get("type") == "pbs":
             raise ValueError(f"Zwischenablage {via} ist ein PBS – für externe Ziele einen Verzeichnis-Storage nehmen")
         # Ist die Zwischenablage zugleich Ziel 1, hat der Hook schon beim ersten Lauf hochgeladen.
-        log = log1 if via == t1["cfg"]["storage"] else dump(via, 1)
+        # Borg/Restic deduplizieren nur unkomprimierte Sicherungen gut: dann belegt jeder Lauf nur die Änderungen
+        dedup = t2["type"] in backuptargets.NATIVE_CRYPT
+        log = log1 if via == t1["cfg"]["storage"] else dump(via, 1, "0" if dedup else "zstd")
         err = backuptargets.check_upload(log)
         if err:
             raise ValueError(f"{t2['name']}: {err}")

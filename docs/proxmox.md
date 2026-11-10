@@ -189,18 +189,28 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 | **S3** (AWS, Wasabi, MinIO, Ceph, Hetzner …) | vzdump schreibt in eine *Zwischenablage* (Proxmox-Storage), ein Hook-Skript lädt per `rclone` hoch | die letzten N je VM, im Ziel eingestellt |
 | **SFTP** (SSH-Schlüssel, Server-Schlüssel gepinnt) | wie S3 | wie S3 |
 | **FTP / FTPS** (explizites TLS empfohlen) | wie S3 | wie S3 |
+| **Borg** (SSH, z. B. Hetzner Storage Box, BorgBase, eigener Server) | vzdump schreibt **unkomprimiert** in die Zwischenablage, der Hook legt mit `borg create` ein Archiv an (Kompression zstd, Verschlüsselung `repokey-blake2`) und löscht die Datei danach | `borg prune --keep-last N` je VM; **dedupliziert** |
+| **Restic** (`sftp:`, `s3:`, `rest:`, `b2:` …) | wie Borg, mit `restic backup` – **immer verschlüsselt** | `restic forget --keep-last N --prune` je VM; **dedupliziert** |
+| **Rclone** (jedes rclone-Ziel: B2, Google Drive, OneDrive, WebDAV …) | wie S3, Konfiguration aus `rclone config show` | wie S3 |
 
-### Externe Ziele (S3, SFTP, FTP) einrichten
+**Platz sparen mit Borg oder Restic:** Beide verschlüsseln vor dem Upload und **deduplizieren** – nach der ersten Sicherung überträgt und belegt jeder weitere Lauf nur die geänderten Teile, nicht jedes Mal die volle VM. Damit das klappt, sichert vzdump für diese Ziele unkomprimiert (komprimierte Archive lassen sich kaum deduplizieren); Borg und Restic komprimieren selbst. Bei S3/SFTP/FTP/Rclone wird dagegen jede Sicherung vollständig übertragen und gespeichert.
+
+**Hetzner Storage Box:** Borg – Server `uXXXXXX.your-storagebox.de`, Port `23`, Benutzer `uXXXXXX`, Pfad z. B. `backups/proxmox`. Restic – Repository `sftp://uXXXXXX@uXXXXXX.your-storagebox.de:23//home/restic`. Vorher den öffentlichen Teil des SSH-Schlüssels in der Storage Box hinterlegen (SSH-Support und „Externe Erreichbarkeit“ einschalten), dann *Server-Schlüssel abrufen*.
+
+### Externe Ziele (S3, SFTP, FTP, Borg, Restic, Rclone) einrichten
 
 1. In Proxmox einen Storage als **Zwischenablage** anlegen: Rechenzentrum → Storage → Hinzufügen → *Verzeichnis* (oder NFS/SMB), Inhalt „VZDump backup file“, z. B. `offsite-upload` auf `/var/lib/vz/offsite`. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung (je VM bleibt dort nur die letzte).
 2. In syschecker **Neues Ziel** → Typ S3/SFTP/FTP, Zugangsdaten, Zwischenablage, Aufbewahrung, und im Schritt **🔒 Verschlüsselung** *Verschlüsseln (empfohlen)* mit Passphrase (mindestens 12 Zeichen, zweimal eingeben oder *Sichere Passphrase erzeugen*) – verschlüsselt wird auf dem Node vor dem Upload mit `openssl enc -aes-256-cbc -pbkdf2 -iter 200000`, die Dateien enden auf `.enc`, der Anbieter sieht nur verschlüsselte Daten. *Unverschlüsselt* nur für Ziele im eigenen, geschützten Netz. Die Ziel-Karten zeigen *🔒 verschlüsselt* bzw. *unverschlüsselt*. Per API: `encrypt_pass` (leer = unverschlüsselt).
 
    **Zwischenablage:** Dort bleibt je VM nur die letzte Sicherung liegen (unverschlüsselt, in deinem Netz), ältere löscht Proxmox. Mit Verschlüsselung entsteht während des Uploads kurz eine verschlüsselte Kopie daneben, die danach gelöscht wird – Platzbedarf etwa doppelte Größe der größten VM-Sicherung plus je VM eine Sicherung.
-   SFTP: privaten Schlüssel ohne Passphrase einfügen, „Server-Schlüssel abrufen“ und den Fingerabdruck mit dem Server vergleichen.
+   SFTP, Borg und Restic per SFTP: privaten Schlüssel ohne Passphrase einfügen, „Server-Schlüssel abrufen“ und den Fingerabdruck mit dem Server vergleichen.
+   **Borg** verschlüsselt selbst (`repokey-blake2`, Schlüssel im Repository, geschützt durch die Passphrase; die Einrichtung exportiert ihn zusätzlich nach `/etc/syschecker/borg-key-<Zwischenablage>.txt` – mit der Passphrase sicher aufheben). **Restic** verschlüsselt immer, das Passwort ist Pflicht; Zugangsdaten für S3/B2 usw. als Umgebungsvariablen (`AWS_ACCESS_KEY_ID=…`). **Rclone**: Ziel auf einem beliebigen Rechner mit `rclone config` einrichten, Abschnitt aus `rclone config show NAME` einfügen; verschlüsselt wird wie bei S3 mit openssl.
+   Bei Borg und Restic wird die (unkomprimierte) Datei in der Zwischenablage nach dem erfolgreichen Upload gelöscht – dort reicht Platz für die größte VM.
 3. Nach dem Speichern zeigt syschecker die **Befehle zum Einrichten**. Auf **jedem** Proxmox-Node als root ausführen (Node → Shell). Sie
-   - installieren `rclone` (Debian-Paket),
+   - installieren `rclone`, `borgbackup` bzw. `restic` (Debian-Pakete),
    - legen das Hook-Skript `/usr/local/lib/syschecker/vzdump-upload.sh` und die Ziel-Einstellungen unter `/etc/syschecker/` an (nur root lesbar),
    - tragen `script: /usr/local/lib/syschecker/vzdump-upload.sh` in `/etc/vzdump.conf` ein (gibt es dort schon ein anderes Hook-Skript, meldet der Befehl das – dann von Hand zusammenführen),
+   - legen bei Borg/Restic das Repository an, falls es noch fehlt,
    - testen am Ende die Verbindung vom Node zum Ziel.
 4. Im Plan das Ziel als **zweiten Ort** wählen. Ist die Zwischenablage derselbe Storage wie Ziel 1, lädt der Hook schon beim ersten Lauf hoch (kein zweiter vzdump).
 
@@ -221,6 +231,18 @@ rclone --config /etc/syschecker/rclone.conf copyto syscheckerN:bucket/präfix/DA
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /var/lib/vz/dump/DATEI.enc -out /var/lib/vz/dump/DATEI
 ```
 Danach in Proxmox: Storage `local` → Backups → Wiederherstellen. Den Namen `syscheckerN:…` zeigt syschecker auf der Einrichtungsseite des Ziels.
+
+Borg und Restic (auf einem Proxmox-Node, Einstellungen aus `/etc/syschecker/vzdump-upload.d/<Zwischenablage>.conf`):
+```
+# Borg: Archive auflisten und eines auspacken (legt die Datei unter ihrem ursprünglichen Pfad ab)
+export BORG_REPO='ssh://…' BORG_RSH='ssh -i /etc/syschecker/vzdump-upload.d/ZWISCHENABLAGE.key' BORG_PASSCOMMAND='cat /etc/syschecker/vzdump-upload.d/ZWISCHENABLAGE.pass'
+borg list
+cd / && borg extract ::vzdump-qemu-100-2026_11_10-01_30_00
+# Restic: Stände einer VM auflisten und den neuesten zurückholen
+export RESTIC_REPOSITORY='…' RESTIC_PASSWORD_FILE=/etc/syschecker/vzdump-upload.d/ZWISCHENABLAGE.pass
+restic snapshots --tag vmid-100
+restic restore latest --tag vmid-100 --target /
+```
 
 ### Wiederherstellungstest (geht das Backup wirklich?)
 

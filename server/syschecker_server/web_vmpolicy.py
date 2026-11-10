@@ -59,7 +59,7 @@ async def target_save(request: Request, user: str = Depends(web_role("admin")), 
     tid = int(form.get("id") or 0) or None
     if form.get("action") == "hostkey":
         try:
-            key = offsite.sftp_host_key(str(form.get("sftp_host") or ""), int(form.get("sftp_port") or 22))
+            key = offsite.sftp_host_key(*backuptargets.ssh_target(str(form.get("type") or "sftp"), form))
         except (offsite.OffsiteError, ValueError) as e:
             return redirect(f"/vm-policies?target={tid or 'new'}", err=f"Server-Schlüssel: {e}")
         return redirect(f"/vm-policies?target={tid or 'new'}",

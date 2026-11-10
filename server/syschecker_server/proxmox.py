@@ -506,12 +506,13 @@ class ProxmoxClient:
         return self.request("DELETE", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/snapshot/{quote(name)}")
 
     def vzdump(self, node: str, vmid: int, storage: str, notes: str = "", pbs: bool = False,
-               prune: str = "keep-all=1") -> str:
+               prune: str = "keep-all=1", compress: str = "zstd") -> str:
         """Sicherung. Standard prune-backups=keep-all (einmalig, die Aufbewahrung des Storages löscht nichts);
-        Sicherungspläne geben keep-last=N mit."""
+        Sicherungspläne geben keep-last=N mit. compress="0": unkomprimiert – für Borg/Restic, die nur so gut
+        deduplizieren (sie komprimieren selbst)."""
         data = {"vmid": str(int(vmid)), "storage": storage, "mode": "snapshot", "prune-backups": prune}
         if not pbs:
-            data["compress"] = "zstd"
+            data["compress"] = compress
         if notes:
             data["notes-template"] = notes
         return self.request("POST", f"/nodes/{quote(node)}/vzdump", data)
