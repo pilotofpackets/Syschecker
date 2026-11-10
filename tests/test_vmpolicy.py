@@ -56,7 +56,7 @@ def test_backup_policy_to_two_locations(app, web, pve):
     assert [(d["storage"], d["prune-backups"]) for d in dumps] == [("pbs", "keep-last=7"), ("nas-b", "keep-last=30")]
     page = web.get("/vm-policies").text
     assert "gesichert auf pbs (letzte 7) und nas-b (letzte 30)" in page and "alle VMs" in page
-    assert "Nachts" in page.split(">Sicherungsziele</h2>")[1].split("</table>")[0]     # „verwendet in“
+    assert "Nachts" in page.split('id="ziele"')[1].split("</section>")[0]                # „Verwendet in“
     assert "noch verwendet" in web.post(f"/vm-backup-targets/{t1}/delete").text
 
 
@@ -74,7 +74,8 @@ def test_remote_target_s3_with_upload_hook(app, web, pve):
     script = backuptargets.install_script(t)
     assert "secret_access_key=geheim/+key " in script and "syschecker" + str(t["id"]) + ":firma-backup/pve" in script
     assert "script: /usr/local/lib/syschecker/vzdump-upload.sh" in script and "nas-b.pass" in script
-    assert "geheim" not in web.get(f"/vm-policies?target={t['id']}").text            # Geheimnisse nicht im Formular
+    form = web.get(f"/vm-policies?target={t['id']}").text
+    assert "geheim" not in form and 'id="dlg-target"' in form                      # Geheimnisse nicht im Formular
     setup = web.get(f"/vm-backup-targets/{t['id']}/setup").text
     assert "jedem Proxmox-Node" in setup.replace("JEDEM", "jedem") and "openssl enc -d" in setup
     web.post("/vm-policies", data={"name": "Extern", "kind": "backup", "target": "all", "target1_id": t1, "keep": "3",
@@ -152,3 +153,24 @@ def test_due(app):
     assert not vmpolicy.due(db, dict(p, last_run=monday_3 - 60), monday_3)       # schon gelaufen
     assert not vmpolicy.due(db, dict(p, days="2"), monday_3)                     # anderer Tag
     assert not vmpolicy.due(db, dict(p, enabled=0), monday_3)
+
+
+def test_target_encryption_switch(app, web, pve):
+    """Verschlüsselung als eigener Schritt: an = Passphrase nötig (und gleich wiederholt), aus = Passphrase entfernt."""
+    from syschecker_server import backuptargets
+    db = app.state.db
+    base = {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": "7", "s3_bucket": "firma-backup",
+            "s3_prefix": "pve/", "s3_access_key": "AK", "s3_secret_key": "geheim", "s3_region": "eu-central-1"}
+    assert "Passphrase angeben" in web.post("/vm-backup-targets", data=dict(base, encrypt="on")).text
+    assert "stimmen nicht" in web.post("/vm-backup-targets", data=dict(base, encrypt="on", encrypt_pass="a" * 16,
+                                                                          encrypt_pass2="b" * 16)).text
+    web.post("/vm-backup-targets", data=dict(base, encrypt="on", encrypt_pass="a" * 16, encrypt_pass2="a" * 16))
+    t = backuptargets.by_name(db, "Wasabi")
+    assert t["cfg"]["encrypt_pass"] == "a" * 16
+    page = web.get("/vm-policies").text
+    assert "🔒 verschlüsselt" in page and "Zwischenablage" in page
+    form = web.get(f"/vm-policies?target={t['id']}").text
+    assert "Wo wird zwischengespeichert?" in form and 'name="encrypt" value="on" checked' in form
+    web.post("/vm-backup-targets", data=dict(base, id=str(t["id"]), s3_secret_key="", encrypt="off"))
+    assert backuptargets.get(db, t["id"])["cfg"]["encrypt_pass"] == ""
+    assert "unverschlüsselt" in web.get("/vm-policies").text

@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }   /* ausgeblendet bleibt ausgeblendet – auch bei .fields, .choices usw. */
 :root {
   color-scheme: light;
   --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --border: #e2e5ea;
@@ -937,3 +938,17 @@ button.danger-text:hover { border-color: var(--crit); }
 .drawer .bulk-more > summary { font-size: 13px; }
 #dlg-bulk .step .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 560px) { #dlg-bulk .step .choices { grid-template-columns: 1fr; } }
+/* Ablauf in Schritten (Erklärungen) und Hinweis-Kasten in Panels */
+.flow { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.flow-step { flex: 1 1 160px; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--border); }
+.flow-step small { color: var(--muted); font-size: 12.5px; }
+.flow-arrow { align-self: center; color: var(--muted); font-size: 18px; }
+@media (max-width: 760px) { .flow-arrow { display: none; } }
+.note-box { padding: 10px 12px; border-radius: 10px; font-size: 13.5px; line-height: 1.5;
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border)); }
+.note-box ul { margin: 6px 0 0; padding-left: 18px; }
+.note-box li + li { margin-top: 3px; }
+.target-card .avatar { flex: none; width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel)); font-size: 18px; }
+.target-card .vt-head { align-items: center; }

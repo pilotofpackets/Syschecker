@@ -157,6 +157,16 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
             raise ValueError("Aufbewahrung: Zahl")
         if not 1 <= cfg["keep"] <= 365:
             raise ValueError("Aufbewahrung: 1–365")
+        if "encrypt" in form:                # Formular mit Schalter „Verschlüsseln / Unverschlüsselt“
+            if form.get("encrypt") == "off":
+                cfg["encrypt_pass"] = ""
+            else:
+                new_pass = str(form.get("encrypt_pass") or "")
+                if new_pass and new_pass != str(form.get("encrypt_pass2") or ""):
+                    raise ValueError("Die beiden Passphrasen stimmen nicht überein")
+                if not cfg["encrypt_pass"]:
+                    raise ValueError("Verschlüsselung: Passphrase angeben (mindestens 12 Zeichen) – oder „Unverschlüsselt“ "
+                                     "wählen")
         if cfg["encrypt_pass"] and len(cfg["encrypt_pass"]) < 12:
             raise ValueError("Passphrase zum Verschlüsseln: mindestens 12 Zeichen")
     if typ == "s3":

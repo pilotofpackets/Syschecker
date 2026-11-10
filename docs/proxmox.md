@@ -193,7 +193,9 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 ### Externe Ziele (S3, SFTP, FTP) einrichten
 
 1. In Proxmox einen Storage als **Zwischenablage** anlegen: Rechenzentrum → Storage → Hinzufügen → *Verzeichnis* (oder NFS/SMB), Inhalt „VZDump backup file“, z. B. `offsite-upload` auf `/var/lib/vz/offsite`. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung (je VM bleibt dort nur die letzte).
-2. In syschecker **Neues Ziel** → Typ S3/SFTP/FTP, Zugangsdaten, Zwischenablage, Aufbewahrung, optional **Passphrase** (Verschlüsselung mit `openssl enc -aes-256-cbc -pbkdf2` vor dem Upload; Dateien enden auf `.enc`).
+2. In syschecker **Neues Ziel** → Typ S3/SFTP/FTP, Zugangsdaten, Zwischenablage, Aufbewahrung, und im Schritt **🔒 Verschlüsselung** *Verschlüsseln (empfohlen)* mit Passphrase (mindestens 12 Zeichen, zweimal eingeben oder *Sichere Passphrase erzeugen*) – verschlüsselt wird auf dem Node vor dem Upload mit `openssl enc -aes-256-cbc -pbkdf2 -iter 200000`, die Dateien enden auf `.enc`, der Anbieter sieht nur verschlüsselte Daten. *Unverschlüsselt* nur für Ziele im eigenen, geschützten Netz. Die Ziel-Karten zeigen *🔒 verschlüsselt* bzw. *unverschlüsselt*. Per API: `encrypt_pass` (leer = unverschlüsselt).
+
+   **Zwischenablage:** Dort bleibt je VM nur die letzte Sicherung liegen (unverschlüsselt, in deinem Netz), ältere löscht Proxmox. Mit Verschlüsselung entsteht während des Uploads kurz eine verschlüsselte Kopie daneben, die danach gelöscht wird – Platzbedarf etwa doppelte Größe der größten VM-Sicherung plus je VM eine Sicherung.
    SFTP: privaten Schlüssel ohne Passphrase einfügen, „Server-Schlüssel abrufen“ und den Fingerabdruck mit dem Server vergleichen.
 3. Nach dem Speichern zeigt syschecker die **Befehle zum Einrichten**. Auf **jedem** Proxmox-Node als root ausführen (Node → Shell). Sie
    - installieren `rclone` (Debian-Paket),
