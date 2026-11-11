@@ -198,3 +198,22 @@ def test_scheduled_task_respects_enabled(app, pve, monkeypatch):
     pvemon.save_config(db, {"enabled": True})
     tick(time.time())
     assert pvemon._last["run"] > 0
+
+
+def test_node_disks_smart_and_wearout(app, web, pve):
+    """Festplatten der Nodes: SMART-Fehler kritisch, SSD-Abnutzung ab 80 % Warnung / 95 % kritisch."""
+    db = app.state.db
+    c = proxmox.get_cluster(db)
+    r = pvemon.check_cluster(db, c)
+    disks = {d["dev"]: d for d in r["data"]["disks"]}
+    assert disks["/dev/nvme0n1"]["used"] == 3 and disks["/dev/sda"]["used"] is None        # wearout = Restlebensdauer
+    assert not [i for i in r["issues"] if i["key"].startswith("disk:")]
+    pve.disks[0]["wearout"] = 15                                                       # 85 % abgenutzt
+    pve.disks[1]["health"] = "FAILED"
+    issues = {i["key"]: i for i in pvemon.check_cluster(db, c)["issues"] if i["key"].startswith("disk:")}
+    assert issues["disk:pve1/S5GXNX0R:wear"]["severity"] == "warning" and "85 %" in issues["disk:pve1/S5GXNX0R:wear"]["message"]
+    assert issues["disk:pve1/WD-WCC7K"]["severity"] == "critical"
+    pvemon.save_config(db, {"wear_warn": "90", "wear_crit": "99"})
+    assert "disk:pve1/S5GXNX0R:wear" not in {i["key"] for i in pvemon.check_cluster(db, c)["issues"]}
+    page = web.get("/proxmox-health").text
+    assert "Festplatten" in page and "SMART-Fehler" in page and "85 % abgenutzt" in page and 'name="wear_warn"' in page

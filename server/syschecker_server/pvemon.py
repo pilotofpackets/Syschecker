@@ -5,6 +5,7 @@ Alle 5 Minuten (und auf Knopfdruck) liest syschecker je Umgebung über die Proxm
 - ``/nodes/{node}/apt/update``: ausstehende Updates des Nodes (Liste von Proxmox, kein Refresh)
 - ``/nodes/{node}/certificates/info``: Zertifikate (Ablaufdatum)
 - ``/nodes/{node}/disks/zfs``: ZFS-Pools (Zustand, Belegung)
+- ``/nodes/{node}/disks/list``: Festplatten mit SMART-Ergebnis und Abnutzung (SSD/NVMe)
 - ``/cluster/resources?type=storage``: alle Storages inkl. Proxmox Backup Server (Belegung, verfügbar?)
 - ``/cluster/ceph/status``: Ceph-Zustand (nur wenn Ceph eingerichtet ist)
 - ``/cluster/status``: Quorum
@@ -28,7 +29,7 @@ from .db import Database
 log = logging.getLogger("syschecker.pvemon")
 CHECK_EVERY = 300
 DEFAULTS = {"enabled": True, "storage_warn": 85, "storage_crit": 95, "forecast_days": 14, "cert_days": 30,
-            "mem_warn": 95, "load_factor": 2.0}
+            "mem_warn": 95, "load_factor": 2.0, "wear_warn": 80, "wear_crit": 95}
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 notifier = None                         # wird in main.py gesetzt
 _last = {"run": 0.0}
@@ -50,7 +51,8 @@ def save_config(db: Database, data: dict) -> dict:
         cfg["enabled"] = str(data["enabled"]).lower() not in ("", "0", "false", "no", "none")
     for key, low, high, kind in (("storage_warn", 50, 99, int), ("storage_crit", 51, 100, int),
                                  ("forecast_days", 0, 365, int), ("cert_days", 1, 365, int),
-                                 ("mem_warn", 50, 100, int), ("load_factor", 0.5, 20, float)):
+                                 ("mem_warn", 50, 100, int), ("load_factor", 0.5, 20, float),
+                                 ("wear_warn", 10, 99, int), ("wear_crit", 11, 100, int)):
         if key in data and str(data[key]).strip() != "":
             try:
                 value = kind(str(data[key]).replace(",", "."))
@@ -61,6 +63,8 @@ def save_config(db: Database, data: dict) -> dict:
             cfg[key] = value
     if cfg["storage_crit"] <= cfg["storage_warn"]:
         raise ValueError("Storage: kritisch muss über Warnung liegen")
+    if cfg["wear_crit"] <= cfg["wear_warn"]:
+        raise ValueError("Abnutzung: kritisch muss über Warnung liegen")
     db.set_setting("pve_health", json.dumps(cfg))
     return cfg
 
@@ -76,9 +80,23 @@ def _try(fn, default=None):
         return default
 
 
+def _disk(node: str, d: dict) -> dict:
+    """Platte aus /disks/list. Proxmox meldet bei SSD/NVMe „wearout“ als verbleibende Lebensdauer in Prozent
+    (100 = neu); syschecker zeigt wie die Proxmox-Oberfläche die Abnutzung (100 - wearout)."""
+    try:
+        left = int(d.get("wearout"))
+    except (TypeError, ValueError):
+        left = None
+    health = str(d.get("health") or "").upper()
+    return {"node": node, "dev": str(d.get("devpath") or ""), "model": str(d.get("model") or "")[:80],
+            "serial": str(d.get("serial") or "")[:60], "size": int(d.get("size") or 0),
+            "type": str(d.get("type") or ""), "health": health if health not in ("", "N/A") else "UNKNOWN",
+            "used": None if left is None or not 0 <= left <= 100 else 100 - left, "used_by": str(d.get("used") or "")}
+
+
 def collect(client) -> dict:
     """Rohdaten einer Umgebung (nur lesende Aufrufe)."""
-    data: dict = {"nodes": [], "storages": [], "zfs": [], "ceph": None, "quorum": None, "templates": []}
+    data: dict = {"nodes": [], "storages": [], "zfs": [], "disks": [], "ceph": None, "quorum": None, "templates": []}
     for n in client.request("GET", "/nodes") or []:
         name = str(n.get("node") or "")
         node = {"node": name, "online": n.get("status") == "online", "cpu": float(n.get("cpu") or 0),
@@ -101,6 +119,8 @@ def collect(client) -> dict:
             certs = _try(lambda: client.request("GET", f"/nodes/{quote(name)}/certificates/info"), []) or []
             node["certs"] = [{"filename": str(c.get("filename") or ""), "subject": str(c.get("subject") or "")[:200],
                               "notafter": int(c.get("notafter") or 0)} for c in certs if c.get("notafter")]
+            for d in _try(lambda: client.request("GET", f"/nodes/{quote(name)}/disks/list"), []) or []:
+                data["disks"].append(_disk(name, d))
             for z in _try(lambda: client.request("GET", f"/nodes/{quote(name)}/disks/zfs"), []) or []:
                 data["zfs"].append({"node": name, "name": str(z.get("name") or ""), "health": str(z.get("health") or ""),
                                     "size": int(z.get("size") or 0), "alloc": int(z.get("alloc") or 0)})
@@ -180,6 +200,15 @@ def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | N
         f = (forecasts or {}).get(key[len("storage:"):])
         if f and f.get("days") is not None and cfg["forecast_days"] and f["days"] <= cfg["forecast_days"]:
             add(key + ":forecast", "warning", f"Storage {label} ist voraussichtlich in {f['days']:.0f} Tag(en) voll")
+    for d in data.get("disks") or []:
+        key = f"disk:{d['node']}/{d['serial'] or d['dev']}"
+        label = f"Platte {d['dev']} ({d['model'] or d['type']}) auf {d['node']}"
+        if d["health"] in ("FAILED", "FAILING"):
+            add(key, "critical", f"{label}: SMART meldet einen Fehler – Platte bald tauschen")
+        if d["used"] is not None and d["used"] >= cfg.get("wear_crit", 95):
+            add(key + ":wear", "critical", f"{label}: zu {d['used']} % abgenutzt – tauschen")
+        elif d["used"] is not None and d["used"] >= cfg.get("wear_warn", 80):
+            add(key + ":wear", "warning", f"{label}: zu {d['used']} % abgenutzt – Ersatz einplanen")
     for z in data.get("zfs") or []:
         if z["health"].upper() != "ONLINE":
             add(f"zfs:{z['node']}/{z['name']}", "critical", f"ZFS-Pool {z['name']} auf {z['node']}: {z['health']}")

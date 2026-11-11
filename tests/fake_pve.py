@@ -49,6 +49,10 @@ class FakePve:
                           "status": "available", "disk": 40 << 30, "maxdisk": 100 << 30},
                          {"storage": "pbs", "node": "pve1", "plugintype": "pbs", "shared": 1,
                           "status": "available", "disk": 300 << 30, "maxdisk": 1000 << 30}]
+        self.disks = [{"devpath": "/dev/nvme0n1", "model": "Samsung SSD 980 PRO 1TB", "serial": "S5GXNX0R", "size": 1000 << 30,
+                       "type": "nvme", "health": "PASSED", "wearout": 97, "used": "ZFS"},
+                      {"devpath": "/dev/sda", "model": "WDC WD40EFRX", "serial": "WD-WCC7K", "size": 4000 << 30,
+                       "type": "hdd", "health": "PASSED", "wearout": "N/A"}]
         self.ceph = None          # z. B. {"health": {"status": "HEALTH_WARN", "checks": {...}}}
         self.quorate = 1
         self.backups = [{"volid": "pbs:backup/vm/100/2026-10-08T02:00:00Z", "vmid": 100, "ctime": 1759888800,
@@ -127,6 +131,8 @@ class FakePve:
                                                    "total": fake.node_status["maxmem"]}})
                 if (method, path) == ("GET", "/nodes/pve1/apt/update"):
                     return self._reply(fake.apt_updates)
+                if method == "GET" and len(parts) == 4 and parts[0] == "nodes" and parts[2:] == ["disks", "list"]:
+                    return self._reply(fake.disks)
                 if (method, path) == ("GET", "/nodes/pve1/certificates/info"):
                     return self._reply(fake.certs)
                 if (method, path) == ("GET", "/nodes/pve1/disks/zfs"):

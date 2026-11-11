@@ -75,6 +75,19 @@
     {% endfor %}
   </div>
   {% endif %}
+  {% if d.disks %}
+  <h3 class="sub-title">Festplatten <span class="muted" style="font-weight:400;font-size:13px">SMART und Abnutzung</span></h3>
+  <div class="rowlist" style="--rl-cols: minmax(0, 1.4fr) minmax(0, 0.6fr) auto minmax(0, 1.2fr)">
+    {% for k in d.disks|sort(attribute='node') %}
+    <div class="rl-row compact">
+      <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ k.model or k.dev }}</div><div class="rl-sub">{{ k.node }} · <span class="mono">{{ k.dev }}</span>{% if k.serial %} · {{ k.serial }}{% endif %}{% if k.used_by %} · {{ k.used_by }}{% endif %}</div></div>
+      <div class="rl-sub">{{ k.type|upper if k.type else '–' }} · {{ k.size|bytes }}</div>
+      <div>{% if k.health in ('PASSED', 'OK') %}<span class="badge ok">SMART ok</span>{% elif k.health in ('FAILED', 'FAILING') %}<span class="badge crit">SMART-Fehler</span>{% else %}<span class="badge">SMART unbekannt</span>{% endif %}</div>
+      <div>{% if k.used is not none %}<div class="meter {{ 'crit' if k.used >= cfg.wear_crit else 'warn' if k.used >= cfg.wear_warn else 'ok' }}"><i style="width:{{ [k.used, 2]|max }}%"></i></div><div class="meter-l">{{ k.used }} % abgenutzt</div>{% else %}<span class="muted" style="font-size:13px">keine Abnutzungsangabe</span>{% endif %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
   {% if d.zfs %}
   <h3 class="sub-title">ZFS</h3>
   <div class="rowlist" style="--rl-cols: minmax(0, 1fr) auto minmax(0, 1.4fr)">
@@ -172,6 +185,8 @@
     <label class="field">Zertifikat: warnen ab (Tage vor Ablauf)<input name="cert_days" type="number" min="1" max="365" value="{{ cfg.cert_days }}"></label>
     <label class="field">Node-RAM: Warnung ab (%)<input name="mem_warn" type="number" min="50" max="100" value="{{ cfg.mem_warn }}"></label>
     <label class="field">Last: Warnung ab (× CPUs)<input name="load_factor" type="number" step="0.5" min="0.5" max="20" value="{{ cfg.load_factor }}"></label>
+    <label class="field">SSD-Abnutzung: Warnung ab (%)<input name="wear_warn" type="number" min="10" max="99" value="{{ cfg.wear_warn }}"></label>
+    <label class="field">SSD-Abnutzung: kritisch ab (%)<input name="wear_crit" type="number" min="11" max="100" value="{{ cfg.wear_crit }}"></label>
   </div>
   <p class="help" style="margin:0">Proxmox-Rechte für das API-Token: <code>Sys.Audit</code> (Node-Status, Updates, Zertifikate, ZFS, Ceph, Cluster) und <code>Datastore.Audit</code> (Storages) – beide in den Rollen <code>PVEAuditor</code> bzw. <code>PVEAdmin</code>; fehlt ein Recht, bleibt der Teil leer.</p>
 {% endcall %}

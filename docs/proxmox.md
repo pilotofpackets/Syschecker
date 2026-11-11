@@ -125,6 +125,7 @@ Rechte: `VM.Snapshot` (Snapshots anlegen/löschen), `VM.Backup` und `Datastore.A
 | Updates der Nodes | `/nodes/{node}/apt/update` | Hinweis mit Anzahl (nur Anzeige, keine Meldung). Die Liste aktualisiert Proxmox selbst (täglicher `pveupdate`), syschecker stößt nichts an |
 | Zertifikate der Nodes | `/nodes/{node}/certificates/info` | läuft in < 30 Tagen ab (Warnung), < 7 Tagen oder abgelaufen (kritisch) |
 | Storages inkl. Proxmox Backup Server, NFS, Ceph-RBD …; gemeinsame Storages nur einmal | `/cluster/resources?type=storage` | nicht verfügbar (kritisch); ≥ 85 % (Warnung), ≥ 95 % (kritisch); **voraussichtlich voll in < 14 Tagen** (Warnung) |
+| Festplatten der Nodes: Modell, Seriennummer, Typ, SMART-Ergebnis, Abnutzung (SSD/NVMe) | `/nodes/{node}/disks/list` | SMART meldet einen Fehler (kritisch); SSD-Abnutzung ≥ 80 % (Warnung), ≥ 95 % (kritisch) – Grenzwerte einstellbar. Proxmox liefert die verbleibende Lebensdauer, syschecker zeigt wie die Proxmox-Oberfläche die Abnutzung |
 | ZFS-Pools | `/nodes/{node}/disks/zfs` | Zustand nicht `ONLINE` (z. B. `DEGRADED`, `FAULTED`) – kritisch |
 | Ceph (nur wenn eingerichtet) | `/cluster/ceph/status` | `HEALTH_WARN` (Warnung), `HEALTH_ERR` (kritisch), mit der ersten Ursache |
 | Quorum | `/cluster/status` | Cluster ohne Quorum (kritisch) |
