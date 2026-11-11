@@ -10,10 +10,10 @@
     {% if plan.series %}<button type="button" class="secondary" data-open="dlg-more">＋ Weitere Hosts dieser Serie</button>{% endif %}
     {% if plan.method == 'proxmox' and row.status in ('fehlgeschlagen', 'geplant') %}
     <form class="inline" method="post" action="/plans/{{ row.id }}/rebuild" data-confirm="VM in Proxmox (erneut) erstellen?{{ '&#10;&#10;Eine beim letzten Versuch halb angelegte VM ' ~ plan.proxmox.vmid ~ ' wird dabei gelöscht.' if row.status == 'fehlgeschlagen' and plan.proxmox and plan.proxmox.vmid }}"><button type="submit">VM erstellen</button></form>
-    {% elif plan.method == 'proxmox' and row.status == 'installiert' and not row.host_id %}
-    <a class="btn secondary" href="#neu-erstellen">VM löschen und neu erstellen …</a>
-    {% elif plan.method != 'agent' and (row.host_id or not row.enroll_token) %}
-    <form class="inline" method="post" action="/plans/{{ row.id }}/reinstall" data-confirm="{{ 'Neue VM nach diesem Bauplan erstellen? Die bisherige VM bleibt unverändert.' if plan.method == 'proxmox' else 'Neues Einmal-Token erzeugen und die Maschine neu installieren?' }}"><button class="secondary" type="submit">Neu installieren</button></form>{% endif %}
+    {% elif plan.method == 'proxmox' and row.status in ('installiert', 'verbunden') %}
+    {% if can('admin') %}<a class="btn secondary" href="#neu-erstellen">Komplett neu aufsetzen …</a>{% endif %}
+    {% elif plan.method in ('pxe', 'iso') and (row.host_id or not row.enroll_token) %}
+    <form class="inline" method="post" action="/plans/{{ row.id }}/reinstall" data-confirm="Neues Einmal-Token erzeugen und die Maschine neu installieren?"><button class="secondary" type="submit">Neu installieren</button></form>{% endif %}
     <form class="inline" method="post" action="/plans/{{ row.id }}/delete" data-confirm="Bauplan löschen? Die Maschine selbst bleibt unverändert."><button class="danger" type="submit">Löschen</button></form>
   {% endif %}</div>
 </div>
@@ -29,7 +29,7 @@
 {% if plan.managed == false %}<div class="flash">Fremde Maschine: syschecker legt nur die VM an und richtet beim ersten Start Hostname, Pakete und Benutzer ein (Protokoll unten). Es wird kein Agent installiert – danach nur noch Proxmox-Sicht und -Aktionen (Menü VMs).</div>{% endif %}
 {% if plan.method != 'agent' %}<p class="muted">Einmal-Token: {% if row.enroll_token %}<span class="badge ok">gültig</span> – nur für diesen Bauplan, verfällt bei der Registrierung{% else %}<span class="badge">verbraucht</span>{% endif %}</p>{% endif %}
 {% if plan.method == 'proxmox' and px.built_template and px.built_template|string != px.template|string %}
-<div class="flash error">Die VM {{ px.vmid }} wurde aus Template <strong>{{ px.built_template }}</strong> erstellt, im Bauplan steht jetzt <strong>{{ px.template }}</strong>. Ein geändertes Template gilt erst für eine neu erstellte VM – „Neu aufsetzen“ (VM-Seite) bzw. „Neu installieren“ verwenden.</div>{% endif %}
+<div class="flash error">Die VM {{ px.vmid }} wurde aus Template <strong>{{ px.built_template }}</strong> erstellt, im Bauplan steht jetzt <strong>{{ px.template }}</strong>. Ein geändertes Template gilt erst für eine neu erstellte VM – „Komplett neu aufsetzen“ verwenden.</div>{% endif %}
 {% if os_mismatch %}<div class="flash error">Die Maschine meldet <strong>{{ os_mismatch.have }}</strong>, das Profil verlangt <strong>{{ os_mismatch.want }}</strong>. Das Betriebssystem kommt aus dem Template{% if px.template %} ({{ px.built_template or px.template }}){% endif %} – das enthält offenbar ein anderes Abbild. Template prüfen (Verwaltung → Proxmox → Einrichtung, „Cloud-Image-Template“), im Bauplan auswählen und neu aufsetzen.</div>{% endif %}
 {% if row.host_id %}<div class="flash">Verbunden mit Host <a href="/hosts/{{ row.host_id }}?tab=desired">{{ plan.hostname }}</a> – Soll/Ist-Vergleich im Tab „Soll-Zustand“.</div>{% endif %}
 
@@ -109,12 +109,12 @@ sudo dd if={{ plan.hostname }}.iso of=/dev/sdX bs=4M status=progress oflag=sync<
 sudo systemctl status syschecker-agent --no-pager      # läuft der Agent?
 sudo journalctl -u syschecker-agent -n 30 --no-pager   # was meldet der Agent?</pre></div>
   {% elif waited > 300 and phase.firstboot %}
-  <div class="note" style="margin-top:12px">Die VM hat sich beim ersten Start gemeldet, das Installationsskript aber nicht geladen. Meist ist das Einmal-Token ungültig geworden (Bauplan geändert oder neu erstellt) – „Neu installieren“ erzeugt ein neues. Details: <code>sudo tail -n 40 /var/log/syschecker-firstboot.log</code></div>
+  <div class="note" style="margin-top:12px">Die VM hat sich beim ersten Start gemeldet, das Installationsskript aber nicht geladen. Meist ist das Einmal-Token ungültig geworden (Bauplan geändert oder neu erstellt) – „Komplett neu aufsetzen“ baut die VM mit neuem Token neu. Details: <code>sudo tail -n 40 /var/log/syschecker-firstboot.log</code></div>
   {% elif waited > 300 %}
   <div class="note" style="margin-top:12px">
     <strong>Seit {{ row.updated_at|ago }} keine Meldung aus der VM.</strong> Das Firstboot-Skript meldet sich beim ersten Start sofort bei syschecker – entweder ist es nicht gelaufen oder die VM erreicht <code>{{ base }}</code> nicht.
     <ol style="margin:8px 0 0 18px;padding:0">
-      <li><strong>Firstboot-Snippet aktualisieren:</strong> Snippets aus früheren syschecker-Versionen melden sich nicht und hingen ohne Verbindung bis zu 20 Minuten. Den Befehl unter <a href="/settings/proxmox/setup#snippet">Einrichtung in Proxmox</a> auf <strong>jedem Node</strong> erneut ausführen, dann „Neu installieren“.</li>
+      <li><strong>Firstboot-Snippet aktualisieren:</strong> Snippets aus früheren syschecker-Versionen melden sich nicht und hingen ohne Verbindung bis zu 20 Minuten. Den Befehl unter <a href="/settings/proxmox/setup#snippet">Einrichtung in Proxmox</a> auf <strong>jedem Node</strong> erneut ausführen, dann „Komplett neu aufsetzen“.</li>
       <li><strong>Netzwerk der VM:</strong> bekommt sie eine Adresse (DHCP bzw. statische IP, Bridge, VLAN im Bauplan)? Trennt eine Firewall sie von <code>{{ base }}</code>? Lässt sich der Name in der Adresse in der VM auflösen?</li>
       <li><strong>Template:</strong> muss aus einem Cloud-Image mit Cloud-Init-Laufwerk entstehen (<a href="/settings/proxmox/setup#template">Befehle erzeugen</a>).</li>
     </ol>
@@ -130,14 +130,15 @@ sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt 
   {% endif %}
 </div>
 {% endif %}
-{% if can('operator') and plan.method == 'proxmox' and row.status == 'installiert' and not row.host_id %}
+{% if can('admin') and plan.method == 'proxmox' and row.status in ('installiert', 'verbunden') %}
 <div class="panel" id="neu-erstellen" style="border-color:var(--crit)">
-  <h2 style="margin-top:0">VM löschen und neu erstellen</h2>
+  <h2 style="margin-top:0">Komplett neu aufsetzen</h2>
+  <p class="muted" style="margin-top:0">Die Maschine wird nach diesem Bauplan frisch gebaut – gleicher Name, gleiche IP, neue VM: alte VM{% if plan.proxmox.vmid %} {{ plan.proxmox.vmid }}{% endif %} {{ 'sichern, ' if safety.backup_rebuild }}löschen{% if row.host_id %}, Host aus syschecker entfernen (die neue Maschine meldet sich neu an){% endif %}, neu erstellen und komplett einrichten (Pakete, Benutzer, alle Updates, Neustart).</p>
   <div class="flash error"><strong>Achtung:</strong> Die bisherige VM{% if plan.proxmox.vmid %} {{ plan.proxmox.vmid }}{% endif %} wird in Proxmox <strong>samt Festplatte und Snapshots gelöscht</strong>. Alles, was du auf dieser VM gespeichert oder eingerichtet hast, ist danach weg – außer du machst vorher ein Backup.</div>
   <form method="post" action="/plans/{{ row.id }}/rebuild" class="form-row" data-confirm="VM {{ plan.hostname }} wirklich löschen und neu erstellen?&#10;&#10;Alle Daten auf der bisherigen VM gehen verloren{{ ' (außer im Backup)' if safety.backup_rebuild }}.">
     <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ plan.hostname }}" autocomplete="off" required></label>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="backup" value="1" {{ 'checked' if safety.backup_rebuild }}> vorher Backup (vzdump) – empfohlen, wenn auf der VM schon etwas eingerichtet ist</label>
-    <button class="danger" type="submit">Löschen und neu erstellen</button>
+    <button class="danger" type="submit">Komplett neu aufsetzen</button>
   </form>
 </div>
 {% endif %}

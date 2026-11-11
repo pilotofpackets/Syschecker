@@ -20,7 +20,7 @@ Jeder Bauplan bekommt ein eigenes Token (`pl_…`). Es
 - registriert genau **einen** Agent und verfällt dabei,
 - funktioniert auch, wenn das globale Registrierungs-Token für Agents gesperrt ist (empfohlen).
 
-Wo es landet: im ISO-Befehl (USB), in der iPXE-Antwort für die MAC des Bauplans (die DHCP-Bootadresse bleibt global), bei Proxmox als SMBIOS-Seriennummer der VM. **Neu installieren** auf der Bauplan-Seite erzeugt ein neues Token (bei PXE wird die Maschine zur Neuinstallation vorgemerkt, bei Proxmox eine neue VM erstellt; die alte bleibt unangetastet).
+Wo es landet: im ISO-Befehl (USB), in der iPXE-Antwort für die MAC des Bauplans (die DHCP-Bootadresse bleibt global), bei Proxmox als SMBIOS-Seriennummer der VM. **Neu installieren** auf der Bauplan-Seite (PXE/USB) erzeugt ein neues Token; bei PXE wird die Maschine zur Neuinstallation vorgemerkt. Proxmox-VMs setzt man **komplett neu auf** (siehe unten).
 
 ## Benutzer ohne Passwort
 
@@ -54,6 +54,16 @@ Was das Profil festlegt, gilt – der Bauplan **ergänzt** nur:
 | Proxmox-Template | je Proxmox-Umgebung hinterlegt | **vorausgewählt**, ein anderes ist wählbar; ohne Angabe (auch per API) gilt das des Profils |
 
 Widersprüche werden **beim Speichern abgelehnt** (Formular und API), nichts wird stillschweigend aufgelöst: im Profil ein Paket, das zugleich gewollt und verboten ist, ein Benutzer, der vorgesehen und verboten ist, ein Dienst, der Pflicht und verboten ist – und im Bauplan ein im Profil verbotenes Paket oder ein verbotener Benutzer. Ändert man ein Profil so, dass es einem noch nicht verbundenen Bauplan widerspricht, wird auch das abgelehnt (mit Name des Bauplans).
+
+### Maschine komplett neu aufsetzen
+
+Eine Proxmox-VM, die aus einem Bauplan entstanden ist, lässt sich jederzeit frisch nach diesem Bauplan bauen – gleicher Name, gleiche IP, gleiche Einstellungen:
+
+1. Bauplan öffnen (*Bereitstellen → Baupläne* bzw. auf der VM- oder Host-Seite der Link zum Bauplan) → **Komplett neu aufsetzen …** (oben), oder auf der VM-Seite unter *Löschen* → **Komplett neu aufsetzen**.
+2. Zum Bestätigen den Namen der Maschine eintippen; Haken **vorher Backup** (vzdump), wenn auf der VM noch etwas gebraucht wird.
+3. syschecker sichert die VM (falls gewählt), löscht sie samt Festplatte und Snapshots, entfernt den Host aus syschecker, erstellt die VM neu und richtet sie **komplett** ein (Pakete, Benutzer, Grundschutz, alle Updates, Neustart – ohne Wartungsfenster). Die neue Maschine meldet sich als neuer Host an; *Verantwortlich* aus dem Bauplan wird wieder eingetragen.
+
+Nur Admins dürfen eine laufende Maschine neu aufsetzen (alle Daten darauf gehen verloren); eine halb erstellte oder fehlgeschlagene VM darf auch ein Operator neu versuchen (*VM erstellen*). Wer vorher Einstellungen ändern will (Template, Größe, Pakete …), ändert erst den Bauplan unter *Bearbeiten* – sie gelten beim Neu-Aufsetzen. Per API: `POST /api/v1/plans/{id}/rebuild` mit `{"confirm_name": "lxws01", "backup": true}`.
 
 ### Verantwortlich: Team, Ansprechpartner, Standort, Notiz
 

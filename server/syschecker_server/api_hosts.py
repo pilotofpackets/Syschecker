@@ -805,12 +805,16 @@ def _plan_state(db: Database, plan_id: int, msg: str) -> dict:
 
 @router.post("/plans/{plan_id}/rebuild", tags=["plans"])
 def plan_rebuild(plan_id: int, req: RebuildRequest | None = None, user: str = Depends(api_role("operator")),
-                 db: Database = Depends(get_db)):
-    """Proxmox-Bauplan neu versuchen: halb erstellte/hängende VM löschen und nach dem Bauplan neu erstellen."""
+                 ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Proxmox-Maschine nach ihrem Bauplan komplett neu aufsetzen: alte VM (mit "backup": true vorher gesichert)
+    löschen, Host entfernen, neu erstellen und komplett einrichten – gleicher Name, gleiche IP. Bei einer
+    bestehenden Maschine "confirm_name" = Hostname und Rolle Admin; eine halb erstellte/fehlgeschlagene VM darf
+    auch ein Operator neu versuchen."""
+    from .db import has_role
     from .web_plans import rebuild_plan
     req = req or RebuildRequest()
     try:
-        msg = rebuild_plan(db, plan_id, req.confirm_name, req.backup, user)
+        msg = rebuild_plan(db, plan_id, req.confirm_name, req.backup, user, has_role(ident.get("role"), "admin"))
     except ValueError as e:
         _fail(e)
     return _plan_state(db, plan_id, msg)
@@ -818,8 +822,8 @@ def plan_rebuild(plan_id: int, req: RebuildRequest | None = None, user: str = De
 
 @router.post("/plans/{plan_id}/reinstall", tags=["plans"])
 def plan_reinstall(plan_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
-    """Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl),
-    Proxmox: VM neu erstellen. Nicht für bestehende Hosts (Methode agent)."""
+    """PXE/USB-Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl).
+    Proxmox-VMs: …/rebuild (löscht die alte VM und baut sie neu). Nicht für bestehende Hosts (Methode agent)."""
     from .web_plans import reinstall_plan
     try:
         msg = reinstall_plan(db, plan_id, user)

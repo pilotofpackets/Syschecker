@@ -503,7 +503,8 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
                   safety=safety.config(db))
 
 
-def rebuild_plan(db: Database, plan_id: int, confirm_name: str, backup: bool, user: str) -> str:
+def rebuild_plan(db: Database, plan_id: int, confirm_name: str, backup: bool, user: str,
+                 may_replace: bool = True) -> str:
     """Proxmox-Bauplan neu aufsetzen (Web und API). -> Meldung; wirft hostactions.ActionError."""
     row = db.get_plan(plan_id)
     if not row or row["plan"]["method"] != "proxmox":
@@ -511,21 +512,30 @@ def rebuild_plan(db: Database, plan_id: int, confirm_name: str, backup: bool, us
     if row["status"] in ("wird erstellt",) or proxmox.is_building(db, plan_id):
         raise ActionError("VM wird gerade erstellt", 409)
     old_vm = None
-    stuck = row["status"] == "installiert" and not row.get("host_id")    # VM läuft, Agent kam nie
-    if stuck and confirm_name.strip() != row["plan"]["hostname"]:
-        raise ActionError("Zum Löschen und Neu-Erstellen den Namen der VM exakt eingeben – die Daten auf der VM "
+    # bestehende Maschine (VM erstellt, mit oder ohne verbundenen Agent): komplett neu aufsetzen = alte VM (nach
+    # Wunsch gesichert) löschen, Host entfernen, nach dem Bauplan neu bauen – nie eine zweite VM daneben
+    replace = row["status"] in ("installiert", "verbunden") and bool((row["plan"].get("proxmox") or {}).get("vmid")
+                                                                     or row.get("host_id"))
+    if replace and not may_replace:
+        raise ActionError("Eine bestehende Maschine komplett neu aufsetzen dürfen nur Admins (alle Daten gehen verloren)",
+                          403)
+    if replace and confirm_name.strip() != row["plan"]["hostname"]:
+        raise ActionError("Zum Löschen und Neu-Aufsetzen den Namen der VM exakt eingeben – die Daten auf der VM "
                           "gehen verloren")
-    if row["status"] in ("fehlgeschlagen", "geplant") or stuck:
+    if row["status"] in ("fehlgeschlagen", "geplant") or replace:
         try:
             old_vm = vms.plan_vm(db, row["plan"])
         except proxmox.ProxmoxError as e:
             raise ActionError(f"Proxmox nicht erreichbar: {e}", 502)
-    if old_vm:
-        # halb erstellte VM eines fehlgeschlagenen Versuchs zuerst löschen, sonst bleibt sie verwaist liegen
-        with_backup = stuck and bool(backup)
+    if old_vm or replace:
+        # alte bzw. halb erstellte VM zuerst löschen, sonst bleibt sie verwaist liegen
+        with_backup = replace and bool(backup) and bool(old_vm)
         if not vms.rebuild(db, old_vm, plan_id, row.get("host_id"), user, backup=with_backup):
             raise ActionError("VM wird gerade erstellt", 409)
-        db.audit(user, "vm.rebuild", f"Bauplan #{plan_id}: VM {old_vm['vmid']}{' mit Backup' if with_backup else ''}")
+        what = f"VM {old_vm['vmid']}" if old_vm else "VM (in Proxmox nicht mehr vorhanden)"
+        db.audit(user, "vm.rebuild", f"Bauplan #{plan_id}: {what}{' mit Backup' if with_backup else ''}")
+        if not old_vm:
+            return "Die alte VM gibt es in Proxmox nicht mehr – VM wird nach dem Bauplan neu erstellt …"
         return f"Alte VM {old_vm['vmid']} wird {'gesichert, ' if with_backup else ''}gelöscht und neu erstellt …"
     if not row["enroll_token"] or row["host_id"]:
         reset_for_reinstall(db, row)
@@ -536,9 +546,10 @@ def rebuild_plan(db: Database, plan_id: int, confirm_name: str, backup: bool, us
 
 
 @router.post("/plans/{plan_id}/rebuild")
-def plan_rebuild(plan_id: int, confirm_name: str = Form(""), backup: str = Form(""),
+def plan_rebuild(request: Request, plan_id: int, confirm_name: str = Form(""), backup: str = Form(""),
                  user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    return _plan_redirect(plan_id, lambda: rebuild_plan(db, plan_id, confirm_name, bool(backup), user))
+    admin = has_role((current_user(request) or {}).get("role"), "admin")
+    return _plan_redirect(plan_id, lambda: rebuild_plan(db, plan_id, confirm_name, bool(backup), user, admin))
 
 
 def _plan_redirect(plan_id: int, action):
@@ -568,7 +579,7 @@ def reinstall_plan(db: Database, plan_id: int, user: str) -> str:
     if not row or row["plan"]["method"] == "agent":
         raise ActionError("Bauplan nicht gefunden oder bestehender Host", 404)
     if row["plan"]["method"] == "proxmox":
-        return rebuild_plan(db, plan_id, "", False, user)
+        raise ActionError("Proxmox-VMs: „Komplett neu aufsetzen“ verwenden (löscht die alte VM und baut sie neu)", 400)
     reset_for_reinstall(db, row)
     msg = "Neues Einmal-Token erzeugt"
     if row["plan"]["method"] == "pxe":

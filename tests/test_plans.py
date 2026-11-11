@@ -476,9 +476,28 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     rep["network"][0]["mac"] = mac
     agent.post("/api/v1/agent/report", json=rep)
     assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 9
-    # Neu installieren: neue VM mit neuer MAC und neuem Token
+    # verbundene Maschine: „Komplett neu aufsetzen“ (alte VM weg, neu bauen) statt einer zweiten VM daneben
     page = web.get(f"/plans/{pid}").text
-    assert "Neu installieren" in page and "verbraucht" in page
+    assert "Komplett neu aufsetzen" in page and "verbraucht" in page and "Neu installieren" not in page
+    assert "Host aus syschecker entfernen" in page
+    r = web.post(f"/plans/{pid}/rebuild", data={"confirm_name": "falsch"})
+    assert "Namen der VM exakt eingeben" in r.text
+    r = web.post(f"/plans/{pid}/reinstall")
+    assert "Komplett neu aufsetzen" in r.text                         # Proxmox: kein „zweite VM daneben“ mehr
+    vmid_before = app.state.db.get_plan(pid)["plan"]["proxmox"]["vmid"]
+    from syschecker_server.hostactions import ActionError
+    from syschecker_server.web_plans import rebuild_plan
+    with pytest.raises(ActionError, match="nur Admins"):                 # Operator: keine laufende Maschine löschen
+        rebuild_plan(app.state.db, pid, "app01", False, "op", may_replace=False)
+    web.post(f"/plans/{pid}/rebuild", data={"confirm_name": "app01"})
+    for _ in range(100):
+        row = app.state.db.get_plan(pid)
+        if row["plan"]["proxmox"].get("vmid") not in (None, vmid_before) and row["status"] == "installiert":
+            break
+        time.sleep(0.1)
+    row = app.state.db.get_plan(pid)
+    assert row["plan"]["proxmox"]["vmid"] != vmid_before and vmid_before not in pve.vms, row["log"]
+    assert app.state.db.get_host(creds["host_id"]) is None              # alter Host entfernt, neuer meldet sich
 
 
 def test_proxmox_build_failure_is_logged(web, pve, app):
@@ -538,7 +557,7 @@ def test_stuck_vm_can_be_recreated(web, pve, app):
     assert "keine Meldung aus der VM" not in web.get(f"/plans/{pid}").text          # noch nicht lange genug
     db.execute("UPDATE host_plans SET updated_at = updated_at - 3600 WHERE id = ?", (pid,))
     page = web.get(f"/plans/{pid}").text
-    assert "keine Meldung aus der VM" in page and "cloud-init status" in page and "VM löschen und neu erstellen" in page
+    assert "keine Meldung aus der VM" in page and "cloud-init status" in page and "Komplett neu aufsetzen" in page
     assert "samt Festplatte und Snapshots gelöscht" in page and "vorher Backup" in page
     pve.vms[123]["status"] = "stopped"
     name = db.get_plan(pid)["plan"]["hostname"]

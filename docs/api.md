@@ -260,8 +260,8 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
 | PUT | `/api/v1/plans/{plan_id}` | operator | Bauplan ändern wie im Formular „Bauplan bearbeiten“ (Aufbau wie POST /plans bzw. GET /plans/{id}). Nichts wird neu installiert (dafür …/rebuild bzw. …/reinstall). Passwörter: ohne neues `password` bleibt der bisherige Ha |
 | POST | `/api/v1/plans/{plan_id}/more` | operator | Weitere Hosts derselben Serie anlegen und starten: {"count": 2} – gleicher Bauplan, nächste Nummern und IPs. |
-| POST | `/api/v1/plans/{plan_id}/rebuild` | operator | Proxmox-Bauplan neu versuchen: halb erstellte/hängende VM löschen und nach dem Bauplan neu erstellen. |
-| POST | `/api/v1/plans/{plan_id}/reinstall` | operator | Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl), Proxmox: VM neu erstellen. Nicht für bestehende Hosts (Methode agent). |
+| POST | `/api/v1/plans/{plan_id}/rebuild` | operator | Proxmox-Maschine nach ihrem Bauplan komplett neu aufsetzen: alte VM (mit "backup": true vorher gesichert) löschen, Host entfernen, neu erstellen und komplett einrichten – gleicher Name, gleiche IP. Bei einer bestehenden  |
+| POST | `/api/v1/plans/{plan_id}/reinstall` | operator | PXE/USB-Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl). Proxmox-VMs: …/rebuild (löscht die alte VM und baut sie neu). Nicht für bestehende Hosts (Methode agent). |
 
 ## Proxmox
 
