@@ -74,6 +74,8 @@ Die **Nummer** vergibt syschecker: die nächste nach der höchsten schon vergebe
 
 Jeder Host der Serie bekommt einen eigenen, ganz normalen Bauplan (eigenes Einmal-Token, eigene VM). Proxmox-VMs entstehen parallel; syschecker hält dabei die VMIDs auseinander. Auf der Bauplan-Seite steht die Serie, und **„Weitere Hosts dieser Serie“** öffnet ein Panel: Anzahl wählen, Vorschau ansehen, erstellen – gleicher Bauplan, nächste Nummer(n), nächste freie IP(s). Serien gibt es für Proxmox-VMs und USB/ISO; bei PXE braucht jede Maschine ihre eigene MAC-Adresse.
 
+**Bearbeiten:** Auch ein bestehender Bauplan zeigt *Benennung* – Präfix, Name, Stellen und **Nummer** (leer = bisherige bzw. nächste freie) sowie den **IP-Bereich der Serie** für weitere Hosts; die IP dieses Hosts steht wie gewohnt unter *Netzwerk*. *Einzelner Host* nimmt den Bauplan aus der Serie. Ein Bauplan, dessen Maschine sich schon gemeldet hat, bleibt beim Bearbeiten ein Bauplan mit Installationsweg und Proxmox-Angaben (bis Version 0.12 stellte „Bearbeiten“ ihn auf „bestehende Maschine“ um – solche Baupläne repariert syschecker beim Start selbst, Hinweis im Protokoll).
+
 Per API: `POST /api/v1/plans` mit `series` statt `hostname`; die Antwort enthält zusätzlich `plans` (je Host `plan_id`, `hostname`, `ip`, `status`, `enroll_token`):
 
 ```bash

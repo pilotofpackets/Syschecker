@@ -1,11 +1,13 @@
 """Serien-Baupläne: Präfix + Name + laufende Nummer (lxws01, lxws02 …), IPs aus einem Bereich, weitere Hosts."""
 
+import json
 import shutil
 import time
 from urllib.parse import unquote
 
 import pytest
 
+from conftest import enroll
 from fake_pve import FakePve
 from syschecker_server import hostplan, series
 from test_plans import configure_pve, plan_form
@@ -110,3 +112,68 @@ def test_series_api_iso(app, api):
                                              "network": {"ipv4": {"mode": "dhcp"}}})
     assert single.status_code == 200 and "plans" not in single.json()
     assert api.post(f"/api/v1/plans/{single.json()['plan_id']}/more", json={}).status_code == 400
+
+
+def test_edit_series_plan_and_linked_plan_keeps_method(app, web, client):
+    db = app.state.db
+    form = dict(SERIES, ipv4_range_end="10.0.10.49")
+    r = web.post("/plans", data=plan_form(method="iso", hostname="", s_count="2", **form), follow_redirects=False)
+    assert r.status_code == 303, r.text[:2000]
+    rows = {r["hostname"]: r for r in db.list_plans()}
+    pid = rows["lxws01"]["id"]
+    page = web.get(f"/plans/{pid}/edit").text
+    assert 'name="name_mode"' in page and 'name="s_number"' in page and 'value="ws"' in page
+    assert 'name="s_ip_start" value="10.0.10.20"' in page and 'name="s_ip_end" value="10.0.10.49"' in page
+    base = plan_form(plan_id=str(pid), method="iso", hostname="", name_mode="series", s_prefix="lx", s_name="ws",
+                     s_digits="2", s_ip_start="10.0.10.20", s_ip_end="10.0.10.49", ipv4_address="10.0.10.20",
+                     ipv4_netmask="/24", ipv4_gateway="10.0.10.1")
+    # Nummer ändern -> neuer Hostname, Serie bleibt
+    r = web.post("/plans", data=dict(base, s_number="7"), follow_redirects=False)
+    assert r.status_code == 303, r.text[:2000]
+    row = db.get_plan(pid)
+    assert row["hostname"] == "lxws07" and row["plan"]["series"]["number"] == 7
+    # schon vergebener Name (lxws02) -> abgelehnt, Eingaben bleiben
+    r = web.post("/plans", data=dict(base, s_number="2"))
+    assert "lxws02 ist schon vergeben" in r.text and 'value="ws"' in r.text
+    # leere Nummer -> bisherige bleibt
+    web.post("/plans", data=dict(base, s_number=""), follow_redirects=False)
+    assert db.get_plan(pid)["hostname"] == "lxws07"
+    # IP-Bereich halb angegeben -> abgelehnt
+    assert "Anfang und Ende" in web.post("/plans", data=dict(base, s_ip_end="")).text
+    # „Einzelner Host“: nicht mehr Teil der Serie
+    r = web.post("/plans", data=dict(base, name_mode="single", hostname="einzel01"), follow_redirects=False)
+    row = db.get_plan(pid)
+    assert row["hostname"] == "einzel01" and "series" not in row["plan"]
+    # verbundener Bauplan (neue Maschine hat sich gemeldet): bleibt Bauplan mit Installationsweg
+    hid = enroll(client, "einzel01")["host_id"]
+    db.execute("UPDATE host_plans SET host_id = ? WHERE id = ?", (hid, pid))
+    page = web.get(f"/plans/{pid}/edit").text
+    assert 'type="radio" name="method" value="iso"' in page and 'name="s_name"' in page and "Verbunden mit" in page
+    web.post("/plans", data=dict(base, name_mode="single", hostname="einzel01"), follow_redirects=False)
+    assert db.get_plan(pid)["plan"]["method"] == "iso" and db.get_plan(pid)["host_id"] == hid
+
+
+def test_repair_plan_converted_by_old_edit(app, web):
+    """Früher stellte „Bearbeiten“ einen verbundenen Bauplan auf „bestehende Maschine“ um – Reparatur beim Start."""
+    from syschecker_server.web_plans import repair_converted_plans
+    db = app.state.db
+    r = web.post("/plans", data=plan_form(method="iso", hostname="", s_count="1", **dict(SERIES, ipv4_range_end="10.0.10.49")),
+                 follow_redirects=False)
+    assert r.status_code == 303
+    row = next(r for r in db.list_plans() if r["hostname"] == "lxws01")
+    plan = dict(row["plan"], method="agent")
+    plan.pop("proxmox", None)
+    db.execute("UPDATE host_plans SET method = 'agent', plan_json = ? WHERE id = ?", (json.dumps(plan), row["id"]))
+    db.plan_log(row["id"], "Klone Template 9001 auf pve als VM 101 (lxws01)")
+    db.execute("INSERT INTO proxmox_clusters(name, config_json, created_at) VALUES('A', '{}', 0)")
+    cid = db.one("SELECT id FROM proxmox_clusters")["id"]
+    db.execute("INSERT INTO proxmox_vms(cluster_id, vmid, node, name, status, maxcpu, maxmem, maxdisk, updated_at) "
+               "VALUES(?, 101, 'pve', 'lxws01', 'running', 4, ?, ?, 0)", (cid, 4096 * 1048576, 40 * 1024 ** 3))
+    assert repair_converted_plans(db) == 1 and repair_converted_plans(db) == 0
+    fixed = db.get_plan(row["id"])
+    px = fixed["plan"]["proxmox"]
+    assert fixed["method"] == "proxmox" and fixed["plan"]["method"] == "proxmox"
+    assert (px["template"], px["vmid"], px["node"], px["cluster"], px["cores"], px["memory"], px["disk"]) == \
+        (9001, 101, "pve", cid, 4, 4096, "40G")
+    assert "Repariert" in fixed["log"]
+    assert series.from_plan(fixed["plan"])["name"] == "ws"                  # „Weitere Hosts“ geht wieder

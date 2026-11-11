@@ -93,7 +93,9 @@ def plan_from_form(form) -> dict:
                     "programs": form.getlist("win_programs") if hasattr(form, "getlist") else []},
         "series": {"prefix": form.get("s_prefix") or "", "name": form.get("s_name") or "",
                    "digits": form.get("s_digits") or 2, "count": form.get("s_count") or 1,
-                   "ip_end": form.get("ipv4_range_end") or ""} if form.get("name_mode") == "series" else None,
+                   "number": form.get("s_number") or "", "ip_start": form.get("s_ip_start") or "",
+                   "ip_end": form.get("s_ip_end") or form.get("ipv4_range_end") or ""}
+        if form.get("name_mode") == "series" else ({} if form.get("name_mode") == "single" else None),
         "proxmox": {"node": form.get("px_node"), "template": form.get("px_template") or 0,
                     "cores": form.get("px_cores") or 2, "memory": form.get("px_memory") or 2048,
                     "disk": form.get("px_disk") or "20G", "bridge": form.get("px_bridge") or "",
@@ -148,8 +150,12 @@ def plan_edit(request: Request, plan_id: int, user: str = Depends(web_role("oper
     row = db.get_plan(plan_id)
     if not row:
         raise HTTPException(status_code=404)
-    host = db.get_host(row["host_id"]) if row["host_id"] else None
+    # „host“ = Soll-Zustand einer bestehenden Maschine (Weg „agent“). Ein Bauplan für eine neue Maschine bleibt auch
+    # nach dem Verbinden ein Bauplan (Installationsweg, Proxmox, Serie) – sonst würde er beim Speichern umgestellt.
+    linked = db.get_host(row["host_id"]) if row["host_id"] else None
+    host = linked if row["plan"].get("method") == "agent" else None
     return render(request, "plan_form.html", all_teams=_teams(db), plan=row["plan"], plan_id=plan_id, host=host,
+                  linked=linked,
                   profiles=db.list_profiles(), px=proxmox.choices(db, _cluster_of(request) or (row["plan"].get("proxmox") or {}).get("cluster")))
 
 
@@ -178,7 +184,13 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
                 _start(None, db, pid, p, user)
             return redirect("/plans", msg=f"{len(created)} Hosts der Serie angelegt: "
                             + ", ".join(p["hostname"] for _, p in created))
-        raw.pop("series", None)
+        series_info = None
+        if old and raw.get("series"):            # Bearbeiten: Hostname aus Präfix + Name + Nummer
+            from . import series as series_mod
+            series_info = series_mod.edit_info(db, raw["series"], old, raw.get("method") or "agent",
+                                               raw.get("os") or "linux")
+            raw["hostname"] = series_mod.hostname(series_info, series_info["number"])
+        wanted_series = raw.pop("series", None)
         plan = prepare_plan(db, raw)
     except (hostplan.PlanError, ValueError) as e:
         return render(request, "plan_form.html", all_teams=_teams(db), plan=_rehydrate(raw), plan_id=plan_id,
@@ -189,6 +201,10 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         for key in ("reference", "order_template", "series"):   # Bestelldaten und Serie behalten
             if old["plan"].get(key) is not None:
                 plan[key] = old["plan"][key]
+        if series_info:
+            plan["series"] = series_info
+        elif wanted_series == {}:                # „Einzelner Host“ gewählt: nicht mehr Teil einer Serie
+            plan.pop("series", None)
     plan_id = db.save_plan(plan, user, plan_id, host_id=host_id)
     owner_to_host(db, plan_id, plan, host_id or (old or {}).get("host_id"))
     db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']})")
@@ -227,6 +243,38 @@ def profile_template(db: Database, raw: dict) -> None:
     vmid = hostplan.profile_template(db.get_profile(raw["profile"]), cluster)
     if vmid:
         px["template"] = vmid
+
+
+CLONE_LOG_RE = re.compile(r"Klone Template (\d+) auf (\S+) als VM (\d+)")
+
+
+def repair_converted_plans(db: Database) -> int:
+    """Reparatur (einmalig beim Start): Bis 0.12 stellte „Bearbeiten“ einen schon verbundenen Bauplan auf den Weg
+    „bestehende Maschine“ um – Proxmox-Angaben und damit „Weitere Hosts“, „Neu aufsetzen“ gingen verloren. Solche
+    Baupläne erkennt man am Protokoll („Klone Template … als VM …“); Template, Node, VMID und Größe kommen aus dem
+    Protokoll und der VM in Proxmox zurück. -> Anzahl reparierter Baupläne"""
+    fixed = 0
+    for row in db.query("SELECT id, hostname, plan_json, log FROM host_plans WHERE method = 'agent'"):
+        found = CLONE_LOG_RE.findall(row["log"] or "")
+        if not found:
+            continue
+        template, node, vmid = found[-1]
+        plan = json.loads(row["plan_json"])
+        vm = db.one("SELECT * FROM proxmox_vms WHERE vmid = ? AND (plan_id = ? OR name = ?) ORDER BY plan_id = ? DESC",
+                    (int(vmid), row["id"], row["hostname"], row["id"])) or {}
+        plan["method"] = "proxmox"
+        plan["proxmox"] = {
+            "node": vm.get("node") or node, "template": int(template), "vmid": int(vmid),
+            "cluster": vm.get("cluster_id"), "built_template": int(template),
+            "cores": int(vm.get("maxcpu") or 2), "memory": int((vm.get("maxmem") or 2048 * 1048576) // 1048576),
+            "disk": f"{max(1, round((vm.get('maxdisk') or 20 * 1024 ** 3) / 1024 ** 3))}G",
+            "bridge": "", "storage": "", "cpu": "x86-64-v2-AES"}
+        db.execute("UPDATE host_plans SET method = 'proxmox', plan_json = ? WHERE id = ?", (json.dumps(plan), row["id"]))
+        db.plan_log(row["id"], f"Repariert: Bauplan war durch „Bearbeiten“ auf „bestehende Maschine“ umgestellt – "
+                               f"wieder Proxmox-VM (Template {template}, VM {vmid}). Größe, Bridge und Storage bitte "
+                               f"unter „Bearbeiten“ prüfen.")
+        fixed += 1
+    return fixed
 
 
 def owner_to_host(db: Database, plan_id: int, plan: dict, host_id: str | None) -> None:

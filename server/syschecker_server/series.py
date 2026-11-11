@@ -166,6 +166,40 @@ def expand(db: Database, raw: dict, series: dict, count: int | None = None) -> l
     return out
 
 
+def edit_info(db: Database, raw: dict, old: dict, method: str, os_name: str) -> dict:
+    """Serie beim Bearbeiten eines Bauplans: Präfix, Name, Stellen, Nummer (leer = bisherige bzw. nächste freie) und
+    IP-Bereich für weitere Hosts. -> gespeicherte Serie (wie bei „expand“)."""
+    ser = normalize(dict(raw, count=1), method, os_name)
+    if not ser:
+        raise PlanError("Serie: Name angeben (z. B. ws für lxws01)")
+    before = (old.get("plan") or {}).get("series") or {}
+    number = str(raw.get("number") or "").strip()
+    if number:
+        if not number.isdigit() or not 1 <= int(number) < 10 ** ser["digits"]:
+            raise PlanError(f"Serie: Nummer 1 bis {10 ** ser['digits'] - 1}")
+        number = int(number)
+    elif before.get("prefix") == ser["prefix"] and before.get("name") == ser["name"] and before.get("number"):
+        number = int(before["number"])
+    else:
+        number = next_numbers(db, ser, 1)[0]
+    name = hostname(ser, number)
+    own = (old.get("hostname") or "").lower()
+    if name != own and name in taken_names(db):
+        raise PlanError(f"Serie: {name} ist schon vergeben – andere Nummer wählen oder leer lassen")
+    start = str(raw.get("ip_start") or "").strip().split("/")[0]
+    if start or ser["ip_end"]:
+        if not (start and ser["ip_end"]):
+            raise PlanError("Serie: IP-Bereich mit Anfang und Ende angeben (oder beide leer)")
+        try:
+            a, b = ipaddress.IPv4Address(start), ipaddress.IPv4Address(ser["ip_end"])
+        except ValueError:
+            raise PlanError("Serie: IP-Bereich mit zwei IPv4-Adressen angeben (von … bis)") from None
+        if b < a:
+            raise PlanError(f"Serie: IP-Bereich {a}–{b} – das Ende liegt vor dem Anfang")
+    return {"prefix": ser["prefix"], "name": ser["name"], "digits": ser["digits"], "number": number,
+            "ip_start": start, "ip_end": ser["ip_end"]}
+
+
 def from_plan(plan: dict) -> dict | None:
     """Serie eines vorhandenen Bauplans (für „Weitere Hosts dieser Serie“)."""
     s = plan.get("series")
