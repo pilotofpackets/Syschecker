@@ -101,8 +101,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     db = Database(settings.db_path)
     bootstrap(db, settings)
     try:
-        from .web_plans import repair_converted_plans
+        from .web_plans import release_plan_jobs, repair_converted_plans
         repair_converted_plans(db)        # Baupläne, die „Bearbeiten“ früher auf „bestehende Maschine“ umstellte
+        release_plan_jobs(db)             # Einrichtungs-Jobs neuer Maschinen nicht ans Wartungsfenster binden
     except Exception:  # noqa: BLE001 – Reparatur darf den Start nie verhindern
         logging.getLogger("syschecker").exception("Reparatur der Baupläne")
     # Server-Adresse aus der Weboberfläche (Server-Umzug) hat Vorrang vor SYSCHECKER_PUBLIC_URL

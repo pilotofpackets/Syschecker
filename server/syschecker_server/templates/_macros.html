@@ -165,6 +165,11 @@ if (!window.runExport) {
   {% if can(role) %}<a class="btn" href="{{ href }}">{{ label }}</a>{% else %}<p class="muted">{{ who }}</p>{% endif %}</div>
 {%- endmacro %}
 
+{% macro now_button(j, allowed, back='') -%}
+{# Wartet auf ein Wartungsfenster: sofort ausführen #}
+{% if j.status == 'pending' and j.held_until and 'Wartungsfenster' in j.held_until and allowed %}<form class="inline" method="post" action="/jobs/{{ j.id }}/now" data-confirm="Job #{{ j.id }} jetzt ausführen – ohne auf das Wartungsfenster zu warten?"><input type="hidden" name="back" value="{{ back }}"><button class="small secondary" type="submit">▶ jetzt</button></form>{% endif %}
+{%- endmacro %}
+
 {% macro retry_button(j, allowed) -%}
 {# „Erneut ausführen“ neben fehlgeschlagenen/abgebrochenen Jobs; allowed = can('operator') des Aufrufers #}
 {% if j.status in ('failed', 'cancelled') and allowed %}<form class="inline" method="post" action="/jobs/{{ j.id }}/retry"><button class="small secondary" type="submit" title="Neuer Job mit denselben Parametern">↻ erneut</button></form>{% endif %}

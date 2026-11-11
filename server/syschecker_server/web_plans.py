@@ -248,6 +248,13 @@ def profile_template(db: Database, raw: dict) -> None:
 CLONE_LOG_RE = re.compile(r"Klone Template (\d+) auf (\S+) als VM (\d+)")
 
 
+def release_plan_jobs(db: Database) -> int:
+    """Einmalig beim Start: Einrichtungs-Jobs neuer Maschinen (Bauplan), die noch auf ein Wartungsfenster warten,
+    sofort ausliefern – neue Maschinen werden komplett fertig gebaut (bis 0.12 warteten Updates und Neustart)."""
+    return db.execute("UPDATE jobs SET immediate = 1 WHERE status = 'pending' AND created_by = 'bauplan' "
+                      "AND immediate = 0").rowcount
+
+
 def repair_converted_plans(db: Database) -> int:
     """Reparatur (einmalig beim Start): Bis 0.12 stellte „Bearbeiten“ einen schon verbundenen Bauplan auf den Weg
     „bestehende Maschine“ um – Proxmox-Angaben und damit „Weitere Hosts“, „Neu aufsetzen“ gingen verloren. Solche

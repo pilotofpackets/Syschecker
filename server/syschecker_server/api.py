@@ -468,12 +468,12 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
     from .installers import family
     fam = family(profile) if profile else ""
     if hostplan.needs_post_install_network(plan, fam):
-        db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(plan)}, created_by="bauplan")
+        db.create_job(host_id, "network_apply", {"network": hostplan.agent_network(plan)}, created_by="bauplan", immediate=True)
         n += 1
         db.plan_log(plan_id, "Netzwerk wird per Agent auf den Bauplan umgestellt (mit Rückabwicklung)")
     t = hostplan.desired_time(profile, plan)
     if t["servers"] or t["timezone"]:
-        db.create_job(host_id, "time_set", {k: v for k, v in t.items() if v}, created_by="bauplan")
+        db.create_job(host_id, "time_set", {k: v for k, v in t.items() if v}, created_by="bauplan", immediate=True)
         n += 1
     from .drift import lines_of, parse_requirements
     pkgs = hostplan.desired_packages(profile, plan)
@@ -491,17 +491,17 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         db.plan_log(plan_id, "Achtung: " + ", ".join(clash) + " steht in Profil/Bauplan als Paket und zugleich "
                     "als verboten – wird installiert, nicht entfernt")
     if pkgs:
-        db.create_job(host_id, "install", {"packages": pkgs}, created_by="bauplan")
+        db.create_job(host_id, "install", {"packages": pkgs}, created_by="bauplan", immediate=True)
         n += 1
     if [p for p in forbidden if p not in pkgs]:
         db.create_job(host_id, "remove", {"packages": [p for p in forbidden if p not in pkgs], "only_installed": True},
-                      created_by="bauplan")
+                      created_by="bauplan", immediate=True)
         n += 1
     wanted_users = hostplan.desired_users(profile, plan)
     names = {u["name"] for u in wanted_users}
     for u in wanted_users:
         if u.get("ssh_keys") or u.get("password_hash"):
-            db.create_job(host_id, "user_ensure", u, created_by="bauplan")
+            db.create_job(host_id, "user_ensure", u, created_by="bauplan", immediate=True)
             n += 1
     banned_users = set(lines_of((profile or {}).get("forbidden_users")))
     for name in lines_of((profile or {}).get("required_users")):
@@ -510,14 +510,14 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
                 and name not in hostplan.RESERVED_USERS:
             db.create_job(host_id, "user_ensure", {"name": name, "locked": True, "password_hash": "", "ssh_keys": [],
                                                    "sudo": False, "groups": [], "shell": "/bin/bash"},
-                          created_by="bauplan")
+                          created_by="bauplan", immediate=True)
             n += 1
     for name in sorted(banned_users):
         if name in names:
             db.plan_log(plan_id, f"Achtung: {name} ist im Profil verboten, aber als Benutzer vorgesehen – bleibt")
         elif hostplan.USERNAME_RE.match(name) and name not in hostplan.RESERVED_USERS:
             db.create_job(host_id, "user_remove", {"name": name, "mode": "delete", "remove_home": True},
-                          created_by="bauplan")
+                          created_by="bauplan", immediate=True)
             n += 1
     allowed_admins = set(lines_of((profile or {}).get("allowed_admins")))
     if allowed_admins:
@@ -527,16 +527,16 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
                                      "unter „Erlaubte Admins“ – das wird als Abweichung gemeldet")
     pw_users = hostplan.ssh_password_users(profile, plan)
     if pw_users:                         # erst nach dem Anlegen der Benutzer (Jobs laufen in Reihenfolge)
-        db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users}, created_by="bauplan")
+        db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users}, created_by="bauplan", immediate=True)
         n += 1
     if plan.get("managed", True):          # root: Standard gesperrt und keine SSH-Anmeldung – ausdrücklich setzen
         db.create_job(host_id, "root_set", hostplan.root_job(hostplan.desired_root(profile, plan)),
-                      created_by="bauplan")
+                      created_by="bauplan", immediate=True)
         n += 1
     if plan.get("method") in ("pxe", "iso"):     # Proxmox: Zusatzkarten richtet cloud-init ein
         for nic in plan.get("extra_nics") or []:
             db.create_job(host_id, "nic_apply", {"mac": nic.get("mac") or "", "interface": nic.get("interface") or "",
-                                                 "network": hostplan.nic_network(plan, nic)}, created_by="bauplan")
+                                                 "network": hostplan.nic_network(plan, nic)}, created_by="bauplan", immediate=True)
             n += 1
     users = [u["name"] for u in hostplan.desired_users(profile, plan)]
     if plan.get("managed", True):
@@ -545,18 +545,18 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         actions = (["cloud_users", "cloud_sudo"] if plan.get("method") == "proxmox" else []) + ["x11_off"]
         db.create_job(host_id, "linux_harden", {"actions": actions, "keep": users, "users": [
             u for u in CLOUD_DEFAULT_USERS if u not in users] if "cloud_users" in actions else []},
-            created_by="bauplan")
+            created_by="bauplan", immediate=True)
         n += 1
     inst = (profile or {}).get("install") or {}
     if plan.get("method") == "proxmox" and (inst.get("locale") or inst.get("keyboard")):
         # Cloud-Images sind englisch mit US-Tastatur; PXE/ISO setzt das schon der Installer
         db.create_job(host_id, "locale_set", {k: inst[k].strip() for k in ("locale", "keyboard") if inst.get(k)},
-                      created_by="bauplan")
+                      created_by="bauplan", immediate=True)
         n += 1
     svc_on = lines_of((profile or {}).get("required_services"))
     svc_off = [s for s in lines_of((profile or {}).get("forbidden_services")) if s not in svc_on]
     if svc_on or svc_off:
-        db.create_job(host_id, "service_set", {"enable": svc_on, "disable": svc_off}, created_by="bauplan")
+        db.create_job(host_id, "service_set", {"enable": svc_on, "disable": svc_off}, created_by="bauplan", immediate=True)
         n += 1
     if lines_of((profile or {}).get("required_containers")):
         db.plan_log(plan_id, "Hinweis: Pflicht-Container werden nur geprüft – Image und Einstellungen kennt "
@@ -564,18 +564,17 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
     if profile and (profile.get("firewall_required") or "").strip() in ("1", "true", "yes", "on"):
         from .firewall import profile_ports
         ports = [{"port": int(p), "proto": proto} for p, proto in sorted(profile_ports(profile)) if p.isdigit()]
-        db.create_job(host_id, "firewall_enable", {"ports": ports}, created_by="bauplan")
+        db.create_job(host_id, "firewall_enable", {"ports": ports}, created_by="bauplan", immediate=True)
         n += 1
         db.plan_log(plan_id, "Firewall wird eingeschaltet – offen bleiben SSH" + (
             " und " + ", ".join(f"{p['port']}/{p['proto']}" for p in ports) if ports else " (sonst nichts)"))
     if plan.get("managed", True):
-        # neue Maschine gleich auf den aktuellen Stand: Paketquellen, Updates, Neustart (nur wenn nötig)
-        security = ((profile or {}).get("install") or {}).get("updates") != "all"
-        db.create_job(host_id, "upgrade", {"security_only": True} if security else {}, created_by="bauplan")
-        db.create_job(host_id, "reboot", {"delay_minutes": 1, "only_if_required": True}, created_by="bauplan")
+        # Neue Maschine komplett fertig bauen: alle Updates (auch zurückgehaltene mit neuen Abhängigkeiten), danach
+        # Neustart – sofort, ohne Wartungsfenster (auf der Maschine läuft noch nichts, was gestört werden könnte)
+        db.create_job(host_id, "full_upgrade", {}, created_by="bauplan", immediate=True)
+        db.create_job(host_id, "reboot", {"delay_minutes": 1}, created_by="bauplan", immediate=True)
         n += 2
-        db.plan_log(plan_id, ("Sicherheitsupdates" if security else "Alle Updates") +
-                    " werden installiert, danach Neustart, falls nötig")
+        db.plan_log(plan_id, "Alle Updates werden installiert, danach Neustart – sofort, ohne Wartungsfenster")
     db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer, Zeit, Grundschutz, Firewall, Netzwerk und Updates angelegt")
     return n
 

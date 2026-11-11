@@ -1011,6 +1011,21 @@ def job_run(job_id: int, user: str = Depends(web_role("operator")), db: Database
     return redirect(f"/jobs/{job_id}", msg="Wird ausgeführt")
 
 
+@router.post("/jobs/{job_id}/now")
+def job_now(job_id: int, back: str = Form(""), user: str = Depends(web_role("operator")),
+            db: Database = Depends(get_db)):
+    """Wartenden Job sofort ausliefern – ohne auf das Wartungsfenster zu warten (Update-Sperren gelten weiter)."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404)
+    require_host(db, user, job["host_id"])
+    if db.execute("UPDATE jobs SET immediate = 1 WHERE id = ? AND status = 'pending'", (job_id,)).rowcount != 1:
+        return redirect(f"/jobs/{job_id}", err="Job wartet nicht mehr")
+    db.audit(user, "job.now", f"#{job_id} {job['type']} (ohne Wartungsfenster)")
+    target = back if back.startswith("/") and not back.startswith("//") else f"/jobs/{job_id}"
+    return redirect(target, msg=f"Job #{job_id} wird sofort ausgeführt")
+
+
 @router.post("/hosts/{host_id}/root")
 def host_root(host_id: str, ssh: str = Form("no"), password: str = Form(""), lock: str = Form(""),
               keys: str = Form(""), user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):

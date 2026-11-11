@@ -222,7 +222,7 @@ def test_vlan_plan_installs_untagged_then_agent_applies(web, client, app):
     assert row["status"] == "verbunden" and row["host_id"] == creds["host_id"]
     jobs = {j["type"]: j for j in app.state.db.list_jobs(creds["host_id"], 50)}
     assert set(jobs) == {"install", "remove", "user_ensure", "root_set", "time_set", "network_apply", "linux_harden",
-                         "upgrade", "reboot"}
+                         "full_upgrade", "reboot"}
     params = jobs["network_apply"]["params"]
     params = json.loads(params) if isinstance(params, str) else params
     assert params["network"]["vlan"] == 30
@@ -456,12 +456,15 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     # verbotene Pakete des Profils weg (nur wenn installiert), Sprache/Tastatur fürs Cloud-Image
     # Zeit zuerst (Paketquellen, TLS), dann Pakete …, zum Schluss Updates und Neustart
     assert types == ["time_set", "install", "remove", "user_ensure", "root_set", "linux_harden", "locale_set",
-                     "upgrade", "reboot"]
+                     "full_upgrade", "reboot"]
     assert json.loads(jobs[2]["params_json"])["only_installed"] is True
     harden = json.loads(jobs[5]["params_json"])
     assert harden["actions"] == ["cloud_users", "cloud_sudo", "x11_off"] and "ubuntu" in harden["users"]
     assert not set(harden["keep"]) & set(harden["users"])
-    assert json.loads(jobs[-1]["params_json"]) == {"delay_minutes": 1, "only_if_required": True}
+    assert json.loads(jobs[-1]["params_json"]) == {"delay_minutes": 1}               # immer neu starten
+    # neue Maschine: alles sofort, kein Wartungsfenster
+    assert all(r["immediate"] for r in app.state.db.query("SELECT immediate FROM jobs WHERE host_id = ?",
+                                                          (creds["host_id"],)))
     # Token ist verbraucht: weder Registrierung noch Installer-Daten
     r = client.post("/api/v1/agent/enroll", json={"enroll_token": plan_token, "machine_id": "evil", "hostname": "x"})
     assert r.status_code == 403
@@ -790,3 +793,18 @@ def test_vm_start_waits_for_lock_and_retries(web, pve, app, monkeypatch):
     pve.vms[123]["status"] = "stopped"
     with pytest.raises(proxmox.ProxmoxError, match="start worker failed"):
         proxmox.start_vm(proxmox.ProxmoxClient(proxmox.get_cluster(app.state.db)), "pve1", 123, sleep=lambda s: None)
+
+
+def test_plan_jobs_ignore_maintenance_window_and_run_now(app, web, client):
+    """Neue Maschine: Einrichtung inkl. Updates und Neustart sofort – alte, noch wartende Jobs werden freigegeben;
+    einzelne wartende Jobs lassen sich mit „▶ jetzt“ sofort ausführen."""
+    from syschecker_server.web_plans import release_plan_jobs
+    db = app.state.db
+    hid = enroll(client, "neu01")["host_id"]
+    old = db.create_job(hid, "upgrade", {"security_only": True}, created_by="bauplan")       # wie vor 0.12
+    other = db.create_job(hid, "upgrade", {}, created_by="admin")
+    assert release_plan_jobs(db) == 1
+    assert db.get_job(old)["immediate"] and not db.get_job(other)["immediate"]
+    r = web.post(f"/jobs/{other}/now", data={"back": "/jobs"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/jobs")
+    assert db.get_job(other)["immediate"]
