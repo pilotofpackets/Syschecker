@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.14"
+AGENT_VERSION = "0.11.15"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -3057,7 +3057,56 @@ LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(_[A-Z]{2})?(\.[A-Za-z0-9-]{1,20})?(@[a-z
 KEYBOARD_RE = re.compile(r"^[a-z]{2,8}([-_][a-z0-9]{1,20})?$")
 
 
-def locale_set(params: dict, run_cmd=None) -> tuple:
+def _write_keyboard(path: str, layout: str, variant: str) -> None:
+    """/etc/default/keyboard (Debian/Ubuntu) setzen – vorhandene weitere Einstellungen bleiben."""
+    want = {"XKBMODEL": "pc105", "XKBLAYOUT": layout, "XKBVARIANT": variant, "XKBOPTIONS": "", "BACKSPACE": "guess"}
+    lines, seen = [], set()
+    for line in (read_file(path) or "").splitlines():
+        key = line.split("=", 1)[0].strip()
+        if key in ("XKBLAYOUT", "XKBVARIANT"):
+            lines.append('%s="%s"' % (key, want[key]))
+        else:
+            lines.append(line)
+        seen.add(key)
+    if not lines:
+        lines = ["# KEYBOARD CONFIGURATION FILE", "# gesetzt von syschecker (Profil: Tastatur)", ""]
+    lines += ['%s="%s"' % (k, v) for k, v in want.items() if k not in seen]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".syschecker"
+    with open(tmp, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def _debian_keyboard(layout: str, variant: str, run_, root: str = "/") -> tuple:
+    """Tastatur auf Debian/Ubuntu: die Konsole liest /etc/default/keyboard (console-setup). Cloud-Images haben
+    console-setup oft nicht – dann ist die Datei nicht da und „localectl set-keymap“ scheitert („Access denied“).
+    Deshalb: Datei selbst schreiben, console-setup bei Bedarf nachinstallieren, Belegung sofort anwenden."""
+    path = os.path.join(root, "etc/default/keyboard")
+    notes = []
+    _write_keyboard(path, layout, variant)
+    rc, out, err = run_(["localectl", "set-x11-keymap", layout, "pc105"] + ([variant] if variant else []), timeout=60)
+    if rc != 0:
+        notes.append("localectl: %s" % (err or out).strip()[:120])
+    if root == "/" and not shutil.which("setupcon") and shutil.which("apt-get"):
+        rc, out, err = run_(["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "-q",
+                             "-o", "DPkg::Lock::Timeout=600",
+                             "-o", "Dpkg::Options::=--force-confold", "console-setup"], timeout=900)
+        if rc == 0:
+            notes.append("console-setup installiert")
+            _write_keyboard(path, layout, variant)     # Paket-Einrichtung könnte die Datei neu geschrieben haben
+        else:
+            notes.append("console-setup nicht installiert: %s" % (err or out).strip()[-160:])
+    if shutil.which("setupcon"):
+        run_(["setupcon", "--force", "--save"], timeout=120)
+    elif shutil.which("loadkeys"):
+        run_(["loadkeys", layout + ("-" + variant if variant else "")], timeout=60)
+    return 0, "Tastatur %s gesetzt (/etc/default/keyboard%s)" % (
+        layout + ("-" + variant if variant else ""), ("; " + "; ".join(notes)) if notes else "")
+
+
+def locale_set(params: dict, run_cmd=None, root: str = "/") -> tuple:
     """Sprache (LANG) und Tastaturbelegung aus dem Profil setzen (Job locale_set) – wichtig z. B. für die
     Anmeldung an der Proxmox-Konsole mit deutscher Tastatur."""
     run_ = run_cmd or run
@@ -3075,15 +3124,17 @@ def locale_set(params: dict, run_cmd=None) -> tuple:
         log.append("Sprache %s gesetzt" % loc if rc == 0 else "Sprache %s: FEHLER – %s" % (loc, (err or out).strip()))
     if kb:
         layout, _, variant = kb.replace("_", "-").partition("-")
-        if os.path.exists("/etc/default/keyboard"):     # Debian/Ubuntu: Konsole liest /etc/default/keyboard
-            cmd = ["localectl", "set-x11-keymap", layout, "pc105"] + ([variant] if variant else [])
-            rc, out, err = run_(cmd, timeout=60)
-            if rc == 0 and shutil.which("setupcon"):
-                run_(["setupcon", "--force", "--save"], timeout=120)
+        debian = any(os.path.exists(os.path.join(root, p)) for p in ("etc/default/keyboard", "etc/debian_version"))
+        if debian:                                      # Debian/Ubuntu: Konsole liest /etc/default/keyboard
+            try:
+                rc, text = _debian_keyboard(layout, variant, run_, root)
+            except OSError as e:
+                rc, text = 1, "Tastatur %s: FEHLER – %s" % (kb, e)
+            log.append(text)
         else:
             rc, out, err = run_(["localectl", "set-keymap", kb], timeout=60)
+            log.append("Tastatur %s gesetzt" % kb if rc == 0 else "Tastatur %s: FEHLER – %s" % (kb, (err or out).strip()))
         ok = ok and rc == 0
-        log.append("Tastatur %s gesetzt" % kb if rc == 0 else "Tastatur %s: FEHLER – %s" % (kb, (err or out).strip()))
     return (0 if ok else 1), "\n".join(log) + "\n", ""
 
 

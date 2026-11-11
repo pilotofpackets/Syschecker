@@ -210,7 +210,7 @@ def test_new_vm_applies_whole_profile(app, client):
     assert order.index("service_set") < order.index("upgrade") < order.index("reboot") == len(order) - 1
 
 
-def test_agent_service_set_and_locale(monkeypatch):
+def test_agent_service_set_and_locale(monkeypatch, tmp_path):
     calls = []
 
     def run(cmd, timeout=60):
@@ -224,10 +224,31 @@ def test_agent_service_set_and_locale(monkeypatch):
     assert rc == 0 and "ssh.socket" in out and ["systemctl", "enable", "--now", "nginx.service"] in calls
     assert "gibt es nicht" in out and not any("syschecker-agent" in " ".join(c) for c in calls)
     calls.clear()
-    monkeypatch.setattr(agent.os.path, "exists", lambda p: p == "/etc/default/keyboard" or os.path.lexists(p))
-    rc, out, _ = agent.locale_set({"locale": "de_DE.UTF-8", "keyboard": "de-nodeadkeys"}, run)
+    (tmp_path / "etc/default").mkdir(parents=True)
+    (tmp_path / "etc/default/keyboard").write_text('XKBMODEL="pc105"\nXKBLAYOUT="us"\nXKBVARIANT=""\nBACKSPACE="guess"\n')
+    rc, out, _ = agent.locale_set({"locale": "de_DE.UTF-8", "keyboard": "de-nodeadkeys"}, run, root=str(tmp_path))
     assert rc == 0 and ["localectl", "set-locale", "LANG=de_DE.UTF-8"] in calls
     assert ["localectl", "set-x11-keymap", "de", "pc105", "nodeadkeys"] in calls
+    kb = (tmp_path / "etc/default/keyboard").read_text()
+    assert 'XKBLAYOUT="de"' in kb and 'XKBVARIANT="nodeadkeys"' in kb and kb.count("XKBMODEL") == 1
+
+
+def test_keyboard_on_cloud_image_without_console_setup(tmp_path):
+    """Ubuntu-Cloud-Image: kein /etc/default/keyboard, localectl verweigert („Access denied“) – trotzdem gesetzt."""
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/debian_version").write_text("trixie/sid\n")
+    calls = []
+
+    def run(cmd, timeout=60):
+        calls.append(cmd)
+        if cmd[:2] == ["localectl", "set-x11-keymap"]:
+            return 1, "", "Failed to set X11 keyboard layout: Access denied"
+        return 0, "", ""
+    rc, out, _ = agent.locale_set({"keyboard": "de"}, run, root=str(tmp_path))
+    assert rc == 0 and "Tastatur de gesetzt (/etc/default/keyboard; localectl: Failed" in out, out
+    kb = (tmp_path / "etc/default/keyboard").read_text()
+    assert 'XKBLAYOUT="de"' in kb and 'XKBMODEL="pc105"' in kb
+    assert not any(c[:2] == ["localectl", "set-keymap"] for c in calls)
 
 
 def test_locked_required_user(tmp_path):
