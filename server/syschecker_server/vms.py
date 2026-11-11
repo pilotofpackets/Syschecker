@@ -319,7 +319,7 @@ def action(db: Database, cluster_id: int, vmid: int, what: str, client=None) -> 
     expected = {"start": "running", "stop": "stopped", "shutdown": "stopped"}.get(what)
     if expected:
         db.execute("UPDATE proxmox_vms SET status = ? WHERE cluster_id = ? AND vmid = ?",
-                   (expected if what != "shutdown" else "wird heruntergefahren", cluster_id, vmid))
+                   (expected if what != "shutdown" else "shutting_down", cluster_id, vmid))   # bis zum Abgleich
     return upid
 
 

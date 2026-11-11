@@ -14,7 +14,11 @@ from .provisioning import base_url, ca_pem
 from .web import redirect, render, templates
 
 router = APIRouter(include_in_schema=False)
-templates.env.globals.update(STAGES=proxmox.STAGES)
+# Zustand einer VM (Proxmox bzw. Zwischenstand nach einer Aktion bis zum nächsten Abgleich) -> (Text, Farbe)
+VM_STATUS = {"running": ("läuft", "ok"), "stopped": ("aus", "crit"), "paused": ("pausiert", "warn"),
+             "suspended": ("angehalten", "warn"), "shutting_down": ("fährt herunter", "warn"),
+             "wird heruntergefahren": ("fährt herunter", "warn")}
+templates.env.globals.update(STAGES=proxmox.STAGES, VM_STATUS=VM_STATUS)
 
 
 @router.get("/proxmox/choices")

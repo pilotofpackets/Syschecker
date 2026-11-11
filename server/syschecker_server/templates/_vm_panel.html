@@ -11,7 +11,7 @@
       {% endfor %}</div>{% endif %}
   </div>
   <dl class="facts" style="margin-top:10px">
-    <dt>Status</dt><dd>{% if vm.status == 'running' %}<span class="badge ok">läuft</span> seit {{ vm.uptime|duration }}{% elif vm.status == 'stopped' %}<span class="badge crit">aus</span>{% else %}<span class="badge warn">{{ vm.status or 'unbekannt' }}</span>{% endif %}
+    <dt>Status</dt><dd>{% if vm.status == 'running' %}<span class="badge ok">läuft</span> seit {{ vm.uptime|duration }}{% else %}{% set vs = VM_STATUS.get(vm.status, (vm.status or 'unbekannt', 'warn')) %}<span class="badge {{ vs[1] }}">{{ vs[0] }}</span>{% endif %}
       <span class="muted" style="font-size:12px">Stand {{ vm.updated_at|ago }} – direkt von Proxmox, unabhängig vom Agent</span></dd>
     <dt>Umgebung / Node</dt><dd>{{ vm.cluster }} / {{ vm.node }} {{ m.stage_badge(vm.stage) }}{% if vm.kind == 'lxc' %} <span class="badge">Container (LXC)</span>{% endif %}</dd>
     <dt>CPU</dt><dd>{% if vm.status == 'running' %}{{ vm.cpu_pct }} % von {% endif %}{{ vm.maxcpu }} vCPU</dd>

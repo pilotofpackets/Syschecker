@@ -753,6 +753,7 @@ body.is-loading::before { content: ""; position: fixed; top: 0; left: 0; height:
 .series-preview { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 26px; }
 .series-preview .lbl-sm { font-size: 12px; color: var(--muted); }
 .series-preview .sp-err { color: var(--crit); font-size: 13px; }
+.badge.vm-state { white-space: normal; text-align: center; line-height: 1.25; }
 .vt-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tpl-prof { margin-top: 6px; color: var(--warn); }
 .tpl-prof.ok { color: var(--ok); }
