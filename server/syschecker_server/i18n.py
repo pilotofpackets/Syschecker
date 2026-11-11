@@ -203,6 +203,8 @@ class Catalog:
     def _translate(self, text: str) -> str:
         best = self._best(text)
         head, sep, tail = text.partition(": ")
+        if sep and head in self.strings and tail:          # „Außer Haus: …“ – bekannte Bezeichnung, Rest für sich
+            return f"{self.strings[head]}: {self.translate(tail)}"
         if sep and head and " " not in head and len(head) <= 64:     # „web02: …“ – der Text ohne Namen passt genauer
             exact = self.strings.get(tail)
             sub = (len(tail), exact) if exact is not None else self._best(tail)

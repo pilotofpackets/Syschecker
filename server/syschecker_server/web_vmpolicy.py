@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import backuptargets, groups, offsite, proxmox, restoretest, vmpolicy
+from . import backupcover, backuptargets, groups, offsite, proxmox, restoretest, vmpolicy
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -128,3 +128,18 @@ def policy_delete(pid: int, user: str = Depends(web_role("admin")), db: Database
     db.execute("DELETE FROM vm_policies WHERE id = ?", (pid,))
     db.audit(user, "vm_policy.delete", str(pid))
     return redirect("/vm-policies", msg="Plan gelöscht (vorhandene Backups/Snapshots bleiben)")
+
+
+@router.get("/backups", response_class=HTMLResponse)
+def backups_page(request: Request, show: str = "", q: str = "", user: str = Depends(require_web_user),
+                 db: Database = Depends(get_db)):
+    """Sicherungs-Übersicht: jede VM nach der 3-2-1-Regel bewertet."""
+    data = backupcover.overview(db)
+    rows = data["vms"]
+    if show in backupcover.STATUS:
+        rows = [r for r in rows if r["state"] == show]
+    if q:
+        ql = q.lower()
+        rows = [r for r in rows if ql in r["name"].lower() or ql == str(r["vmid"]) or ql in r["cluster"].lower()]
+    return render(request, "backups.html", data=data, rows=rows, show=show, q=q, STATUS=backupcover.STATUS,
+                  clusters=proxmox.list_clusters(db))

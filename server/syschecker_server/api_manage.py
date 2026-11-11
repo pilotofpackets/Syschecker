@@ -206,6 +206,14 @@ def _policy_out(db: Database, p: dict) -> dict:
             "vm_count": len(vmpolicy.vms_for(db, p["target"]))}
 
 
+@router.get("/backups/coverage", tags=["vm-backup"], dependencies=[viewer])
+def backup_coverage(db: Database = Depends(get_db)):
+    """Sicherungs-Übersicht: jede VM nach der 3-2-1-Regel – state ok | warn | crit | exempt | unknown, die einzelnen
+    Prüfungen (plan, fresh, places, offsite, verified, restored) mit Begründung, Lücken als Text und Summen."""
+    from . import backupcover
+    return backupcover.overview(db)
+
+
 @router.get("/vm-policies", tags=["vm-backup"], dependencies=[viewer])
 def policies_list(db: Database = Depends(get_db)):
     return [_policy_out(db, p) for p in vmpolicy.policies(db)]

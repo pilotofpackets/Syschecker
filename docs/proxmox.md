@@ -224,6 +224,21 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 
 **Hetzner Storage Box:** Borg – Server `uXXXXXX.your-storagebox.de`, Port `23`, Benutzer `uXXXXXX`, Pfad z. B. `backups/proxmox`. Restic – Repository `sftp://uXXXXXX@uXXXXXX.your-storagebox.de:23//home/restic`. Vorher den öffentlichen Teil des SSH-Schlüssels in der Storage Box hinterlegen (SSH-Support und „Externe Erreichbarkeit“ einschalten), dann *Server-Schlüssel abrufen*.
 
+### Sicherungs-Übersicht: Ist jede VM wirklich gesichert?
+
+**Proxmox → Sicherungs-Übersicht** bewertet jede VM nach der **3-2-1-Regel** (3 Kopien – Original und zwei Sicherungen –, auf 2 verschiedenen Speichern, 1 davon außer Haus) und zeigt je VM sechs Punkte:
+
+| Punkt | grün, wenn … | sonst |
+|---|---|---|
+| **Plan** | in einem aktiven Sicherungsplan | gelb, wenn es nur Proxmox-eigene Sicherungen gibt; rot ohne jede Sicherung |
+| **Aktuell** | letzte Sicherung jünger als die Warnschwelle (*Zustand → Grenzwerte → VM-Backups*) | gelb ab Warnschwelle, rot ab kritischer Schwelle oder nie gesichert |
+| **2 Orte** | Sicherungen auf mindestens zwei Speichern (bzw. Speicher und zweiter Ort) | gelb |
+| **Außer Haus** | der zweite Ort eines Plans hatte einen erfolgreichen Lauf | gelb (kein zweiter Ort, oder noch nie / zu lange nicht erfolgreich) |
+| **Geprüft** | Sicherung auf einem angebundenen Proxmox Backup Server verifiziert | rot bei fehlgeschlagener Prüfung, sonst nur Hinweis |
+| **Getestet** | Wiederherstellung in den letzten 90 Tagen erfolgreich getestet | rot bei fehlgeschlagenem Test, sonst nur Hinweis |
+
+Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie außer Haus haben, geprüft und getestet sind; die Kacheln filtern nach *vollständig*, *mit Lücken*, *ungesichert/kritisch* und *ausgenommen* (Proxmox-Tag `no-backup` bzw. Ausnahme-Muster). VMs ohne Plan haben direkt den Knopf *In Plan aufnehmen*. API: `GET /api/v1/backups/coverage`.
+
 ### Externe Ziele (S3, SFTP, FTP, Borg, Restic, Rclone) einrichten
 
 1. In Proxmox einen Storage als **Zwischenablage** anlegen: Rechenzentrum → Storage → Hinzufügen → *Verzeichnis* (oder NFS/SMB), Inhalt „VZDump backup file“, z. B. `offsite-upload` auf `/var/lib/vz/offsite`. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung (je VM bleibt dort nur die letzte).

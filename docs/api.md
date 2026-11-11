@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**375 Endpunkte.**
+**376 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -424,6 +424,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 |---|---|---|---|
 | GET | `/api/v1/backups` | admin | Backups List |
 | POST | `/api/v1/backups` | admin | Backup sofort erstellen (inkl. Kopie an den zweiten Ort, falls eingerichtet). |
+| GET | `/api/v1/backups/coverage` | viewer | Sicherungs-Übersicht: jede VM nach der 3-2-1-Regel – state ok / warn / crit / exempt / unknown, die einzelnen Prüfungen (plan, fresh, places, offsite, verified, restored) mit Begründung, Lücken als Text und Summen. |
 | DELETE | `/api/v1/backups/{name}` | admin | Backups Delete |
 | GET | `/api/v1/backups/{name}` | admin | Backups Download |
 

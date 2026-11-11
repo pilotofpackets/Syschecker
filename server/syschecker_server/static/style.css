@@ -974,3 +974,12 @@ a.rl-row:hover .rl-title { color: var(--accent); }
 .rl-chev { color: var(--muted); font-size: 20px; line-height: 1; }
 .hchip.ok { background: color-mix(in srgb, var(--ok) 12%, var(--panel)); color: var(--ok); }
 pre.cmd { margin: 0; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; word-break: break-all; border-radius: 8px; }
+/* Sicherungs-Übersicht */
+.cover-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 18px; }
+.cpills { display: flex; flex-wrap: wrap; gap: 5px; }
+.cpill { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap;
+  background: var(--code-bg); color: var(--muted); border: 1px solid transparent; }
+.cpill.ok { background: color-mix(in srgb, var(--ok) 12%, var(--panel)); color: var(--ok); }
+.cpill.warn { background: color-mix(in srgb, var(--warn) 14%, var(--panel)); color: var(--warn); }
+.cpill.crit { background: color-mix(in srgb, var(--crit) 12%, var(--panel)); color: var(--crit); font-weight: 600; }
+.cover-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 16px; font-size: 13px; }

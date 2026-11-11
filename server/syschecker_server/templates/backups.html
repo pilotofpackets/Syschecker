@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
+{% block title %}Sicherungs-Übersicht{% endblock %}
+{% block content %}
+{% call m.page_head('Sicherungs-Übersicht', 'Ist jede VM wirklich gesichert? Plan, Alter, zweiter Ort, Prüfung und Wiederherstellungstest – je VM auf einen Blick.') %}
+  <a class="btn small secondary" href="/api/v1/backups/coverage" title="Für Skripte und Auswertungen">JSON</a>
+  <a class="btn secondary" href="/vm-policies">Pläne und Ziele</a>
+{% endcall %}
+{% if not clusters %}
+{{ m.empty_state('▦', 'Proxmox ist nicht eingerichtet',
+    'Die Sicherungs-Übersicht bewertet die Backups deiner Proxmox-VMs. Dafür zuerst eine Proxmox-Umgebung mit API-Token anlegen.',
+    '/settings/proxmox', 'Proxmox einrichten') }}
+{% else %}
+{% set c = data.counts %}
+{% set pct = ((c.ok / c.rated * 100)|round|int) if c.rated else none %}
+<section class="score-hero">
+  <div class="ring {{ 'ok' if pct is not none and pct >= 90 else 'warn' if pct is not none and pct >= 60 else 'crit' if pct is not none else '' }}" style="--p: {{ pct or 0 }}" role="img" aria-label="{{ pct if pct is not none else '–' }} % vollständig gesichert"><span>{{ pct if pct is not none else '–' }}{% if pct is not none %}<small style="font-size:16px">%</small>{% endif %}</span><small>vollständig</small></div>
+  <div style="flex:1;min-width:0">
+    <h2 style="margin:0 0 4px">{% if not c.rated %}Noch keine Aussage möglich{% elif c.crit %}{{ c.crit }} VM(s) ungesichert oder kritisch{% elif c.warn %}{{ c.warn }} VM(s) mit Lücken{% else %}Alle VMs vollständig gesichert{% endif %}</h2>
+    <p class="muted" style="margin:0 0 10px">Bewertet nach der 3-2-1-Regel: <strong>3</strong> Kopien (Original und zwei Sicherungen) auf <strong>2</strong> verschiedenen Speichern, <strong>1</strong> davon außer Haus. Grenzwerte für das Alter: Warnung ab {{ data.warn_days }}, kritisch ab {{ data.crit_days }} Tagen (<a href="/health">Zustand → Grenzwerte</a>).</p>
+    <div class="cover-bars">
+      {% for key, label in [('offsite', 'mit Kopie außer Haus'), ('verified', 'auf dem PBS geprüft'), ('restored', 'Wiederherstellung getestet')] %}
+      {% set n = c[key] %}{% set p = ((n / c.rated * 100)|round|int) if c.rated else 0 %}
+      <div><div class="pve-ml"><span>{{ label }}</span><span>{{ n }} von {{ c.rated }}</span></div><div class="meter {{ 'ok' if p >= 90 else 'warn' if p >= 50 else 'crit' }}"><i style="width:{{ p }}%"></i></div></div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+{% set qh = ('&q=' ~ q|urlq) if q else '' %}
+<div class="kv-strip">
+  <a href="/backups?{{ qh[1:] }}" class="{{ 'on' if not show }}"><div class="n">{{ c.all }}</div><div class="l">VMs</div></a>
+  <a href="/backups?show=ok{{ qh }}" class="{{ 'on' if show == 'ok' }} {{ 'ok' if c.ok else 'zero' }}"><div class="n">{{ c.ok }}</div><div class="l">vollständig</div></a>
+  <a href="/backups?show=warn{{ qh }}" class="{{ 'on' if show == 'warn' }} {{ 'warn' if c.warn else 'zero' }}"><div class="n">{{ c.warn }}</div><div class="l">mit Lücken</div></a>
+  <a href="/backups?show=crit{{ qh }}" class="{{ 'on' if show == 'crit' }} {{ 'crit' if c.crit else 'zero' }}"><div class="n">{{ c.crit }}</div><div class="l">ungesichert / kritisch</div></a>
+  <a href="/backups?show=exempt{{ qh }}" class="{{ 'on' if show == 'exempt' }} zero"><div class="n">{{ c.exempt }}</div><div class="l">ausgenommen</div></a>
+</div>
+
+{% call sec.explain('So wird bewertet') %}
+  <div class="cover-legend">
+    <span><span class="cpill ok">Plan</span> in einem aktiven Sicherungsplan</span>
+    <span><span class="cpill ok">Aktuell</span> letzte Sicherung jünger als {{ data.warn_days }} Tage</span>
+    <span><span class="cpill ok">2 Orte</span> Sicherungen auf mindestens zwei Speichern</span>
+    <span><span class="cpill ok">Außer Haus</span> zweiter Ort eines Plans mit erfolgreichem Lauf</span>
+    <span><span class="cpill ok">Geprüft</span> auf dem Proxmox Backup Server verifiziert</span>
+    <span><span class="cpill ok">Getestet</span> Wiederherstellung in den letzten 90 Tagen getestet</span>
+  </div>
+  <p class="muted" style="margin:8px 0 0">Die ersten vier entscheiden über grün, gelb oder rot. „Geprüft“ und „Getestet“ zählen nur, wenn sie fehlschlagen – sonst sind sie ein Hinweis. VMs mit dem Proxmox-Tag <code>no-backup</code> gelten als bewusst ausgenommen.</p>
+{% endcall %}
+
+<div class="filterbar">
+  <form method="get" role="search">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+    <div class="searchbox"><input type="search" name="q" value="{{ q }}" placeholder="VM, VMID oder Umgebung" aria-label="VMs durchsuchen"></div></form>
+  <span class="spacer"></span><span class="result-note">{{ rows|length }} VM(s)</span>
+</div>
+<div class="rowlist" style="--rl-cols: auto minmax(0, 1.1fr) minmax(0, 2.2fr) minmax(0, 0.9fr) auto">
+  {% for r in rows %}
+  {% set tone = {'ok': 'ok', 'warn': 'warn', 'crit': 'crit'}.get(r.state, '') %}
+  <div class="rl-row">
+    <span class="ev-icon {{ tone }}" aria-hidden="true">{{ {'ok': '✓', 'warn': '!', 'crit': '✕', 'exempt': '–', 'unknown': '?'}[r.state] }}</span>
+    <div class="rl-main"><div class="rl-title"><a href="/vms/{{ r.cluster_id }}/{{ r.vmid }}">{{ r.name }}</a> <span class="muted mono" style="font-weight:400;font-size:12px">{{ r.vmid }}</span></div>
+      <div class="rl-sub">{{ r.cluster }} / {{ r.node }} · <span class="{{ 'ok-text' if r.state == 'ok' else 'crit-text' if r.state == 'crit' else '' }}">{{ STATUS[r.state] }}</span></div></div>
+    <div class="rl-main">
+      {% if r.checks %}<div class="cpills">{% for ch in r.checks %}<span class="cpill {{ ch.state or 'none' }}" title="{{ ch.label }}: {{ ch.detail }}">{{ {'ok': '✓', 'warn': '!', 'crit': '✕'}.get(ch.state, '·') }} {{ 'Getestet' if ch.key == 'restored' else ch.label }}</span>{% endfor %}</div>{% endif %}
+      {% if r.gaps %}<div class="rl-sub" style="margin-top:4px">{{ r.gaps|join(' · ') }}</div>{% endif %}
+    </div>
+    <div class="rl-main"><div class="ev-time" title="{{ r.last|dt if r.last }}">{{ r.last|ago if r.last else 'nie gesichert' }}</div>
+      <div class="rl-sub">{% if r.last %}{{ r.last_storage }}{% if r.last_size %} · {{ r.last_size|bytes }}{% endif %}{% endif %}</div></div>
+    <div class="rl-actions">{% if r.state in ('crit', 'warn') and not r.plans and can('admin') %}<a class="btn small" href="/vm-policies?edit=new">In Plan aufnehmen</a>{% else %}<a class="btn small secondary" href="/vms/{{ r.cluster_id }}/{{ r.vmid }}">Details</a>{% endif %}</div>
+  </div>
+  {% else %}<div class="rl-empty">{% if show or q %}Keine VMs für diese Auswahl.{% else %}Noch keine VMs – Proxmox abgleichen.{% endif %}</div>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}
