@@ -85,6 +85,8 @@ def plan_from_form(form) -> dict:
         "root": {"ssh": form.get("root_ssh") or "", "password": form.get("root_password") or None,
                  "ssh_keys": form.get("root_keys") or ""},
         "managed": form.get("managed", "1") != "0" or form.get("method") != "proxmox",
+        "owner": {"team": form.get("owner_team") or None, "contact": form.get("owner_contact") or "",
+                  "location": form.get("owner_location") or "", "notes": form.get("owner_notes") or ""},
         "windows": {"edition": form.get("win_edition") or "server", "domain": bool(form.get("win_domain")),
                     "ou": form.get("win_ou") or "", "local_admins": form.get("win_admins") or "",
                     "rdp": bool(form.get("win_rdp")),
@@ -98,6 +100,10 @@ def plan_from_form(form) -> dict:
                     "storage": form.get("px_storage") or "", "cluster": form.get("px_cluster") or None,
                     "cpu": form.get("px_cpu", "x86-64-v2-AES")},
     }
+
+
+def _teams(db: Database) -> list[dict]:
+    return db.query("SELECT id, name FROM teams ORDER BY name COLLATE NOCASE")
 
 
 def _cluster_of(request: Request) -> int | None:
@@ -132,7 +138,7 @@ def plan_new(request: Request, host_id: str = "", user: str = Depends(web_role("
     existing = db.plan_for_host(host_id) if host_id else None
     if existing:
         return redirect(f"/plans/{existing['id']}/edit")
-    return render(request, "plan_form.html", plan=_empty_plan(db, host), plan_id=None, host=host,
+    return render(request, "plan_form.html", all_teams=_teams(db), plan=_empty_plan(db, host), plan_id=None, host=host,
                   profiles=db.list_profiles(), px=proxmox.choices(db, _cluster_of(request)))
 
 
@@ -143,7 +149,7 @@ def plan_edit(request: Request, plan_id: int, user: str = Depends(web_role("oper
     if not row:
         raise HTTPException(status_code=404)
     host = db.get_host(row["host_id"]) if row["host_id"] else None
-    return render(request, "plan_form.html", plan=row["plan"], plan_id=plan_id, host=host,
+    return render(request, "plan_form.html", all_teams=_teams(db), plan=row["plan"], plan_id=plan_id, host=host,
                   profiles=db.list_profiles(), px=proxmox.choices(db, _cluster_of(request) or (row["plan"].get("proxmox") or {}).get("cluster")))
 
 
@@ -175,7 +181,7 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         raw.pop("series", None)
         plan = prepare_plan(db, raw)
     except (hostplan.PlanError, ValueError) as e:
-        return render(request, "plan_form.html", plan=_rehydrate(raw), plan_id=plan_id,
+        return render(request, "plan_form.html", all_teams=_teams(db), plan=_rehydrate(raw), plan_id=plan_id,
                       host=db.get_host(host_id) if host_id else None, profiles=db.list_profiles(),
                       px=proxmox.choices(db, int(form.get("px_cluster") or 0) or None), error=str(e))
     note = keep_vm_location(db, old, plan) if old else ""
@@ -184,6 +190,7 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
             if old["plan"].get(key) is not None:
                 plan[key] = old["plan"][key]
     plan_id = db.save_plan(plan, user, plan_id, host_id=host_id)
+    owner_to_host(db, plan_id, plan, host_id or (old or {}).get("host_id"))
     db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']})")
     if old:
         return redirect(f"/plans/{plan_id}", msg="Bauplan gespeichert" + (f" – {note}" if note else ""))
@@ -220,6 +227,15 @@ def profile_template(db: Database, raw: dict) -> None:
     vmid = hostplan.profile_template(db.get_profile(raw["profile"]), cluster)
     if vmid:
         px["template"] = vmid
+
+
+def owner_to_host(db: Database, plan_id: int, plan: dict, host_id: str | None) -> None:
+    """Bauplan mit schon verbundenem Host: geänderte Verantwortung gleich übernehmen (neue Maschinen bekommen sie,
+    sobald sich ihr Agent meldet)."""
+    if host_id:
+        changed = hostplan.apply_owner(db, plan, host_id)
+        if changed:
+            db.plan_log(plan_id, "Verantwortlich übernommen: " + ", ".join(changed))
 
 
 def create_series(db: Database, raw: dict, user: str, count: int | None = None) -> list[tuple[int, dict]]:
@@ -268,6 +284,12 @@ def prepare_plan(db: Database, raw: dict) -> dict:
                                      "Beitrittskonto (mit Passwort) hinterlegen")
     if plan["profile"] and not db.get_profile(plan["profile"]):
         raise hostplan.PlanError("Profil existiert nicht")
+    if plan["owner"].get("team"):
+        from . import teams
+        team = teams.get_team(db, plan["owner"]["team"])
+        if not team:
+            raise hostplan.PlanError(f"Verantwortlich: Team „{plan['owner']['team']}“ gibt es nicht")
+        plan["owner"]["team"] = team["id"]
     prof = db.get_profile(plan["profile"]) if plan["profile"] else None
     conflicts = hostplan.plan_conflicts(prof, plan)
     if conflicts:
@@ -413,7 +435,10 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
         from .drift import same_os_version
         if not same_os_version(host["os_version"], profile["os_version"]):
             os_mismatch = {"have": host.get("os_pretty") or host["os_version"], "want": profile["os_version"]}
+    from .teams import get_team
+    owner_team = get_team(db, (plan.get("owner") or {}).get("team")) if (plan.get("owner") or {}).get("team") else None
     return render(request, "plan.html", row=row, plan=plan, summary=hostplan.summary, install_fetched=fetched,
+                  owner_team=owner_team,
                   phase=phase, os_mismatch=os_mismatch,
                   installer_net=hostplan.installer_network(plan),
                   users=hostplan.desired_users(profile, plan), packages=hostplan.desired_packages(profile, plan),

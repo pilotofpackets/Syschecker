@@ -327,6 +327,42 @@ def normalize_packages(value) -> list[str]:
     return list(dict.fromkeys(pkgs))
 
 
+OWNER_FIELDS = {"contact": 200, "location": 200, "notes": 2000}
+
+
+def normalize_owner(owner) -> dict:
+    """Verantwortlich (für jede Maschine des Bauplans): Team (ID oder Name), Ansprechpartner, Standort, Notiz."""
+    if not owner:
+        return {}
+    if not isinstance(owner, dict):
+        raise PlanError("Verantwortlich: Angaben als Objekt (team, contact, location, notes)")
+    out = {k: str(owner.get(k) or "").strip()[:n] for k, n in OWNER_FIELDS.items() if str(owner.get(k) or "").strip()}
+    team = owner.get("team")
+    if team not in (None, "", 0, "0"):
+        out["team"] = int(team) if str(team).isdigit() else str(team).strip()
+    return out
+
+
+def apply_owner(db, plan: dict, host_id: str) -> list[str]:
+    """Verantwortung aus dem Bauplan auf den Host übertragen – nur, was im Bauplan steht (leere Felder lassen den
+    Host, wie er ist). -> geänderte Felder (für das Protokoll)."""
+    from . import teams
+    owner = plan.get("owner") or {}
+    host = db.get_host(host_id) if owner else None
+    if not host:
+        return []
+    team = teams.get_team(db, owner.get("team")) if owner.get("team") else None
+    current = teams.get_team(db, host.get("team_id")) if host.get("team_id") else None
+    new = {k: owner.get(k) or host.get(k) or "" for k in OWNER_FIELDS}
+    changed = [label for key, label in (("contact", "Ansprechpartner"), ("location", "Standort"), ("notes", "Notiz"))
+               if owner.get(key) and owner[key] != (host.get(key) or "")]
+    if team and (not current or current["id"] != team["id"]):
+        changed.insert(0, f"Team {team['name']}")
+    if changed:
+        teams.set_host_owner(db, host_id, team or current, new["contact"], new["location"], new["notes"])
+    return changed
+
+
 def normalize_plan(plan: dict) -> dict:
     hostname = (plan.get("hostname") or "").strip().lower()
     if not HOSTNAME_RE.match(hostname):
@@ -347,6 +383,7 @@ def normalize_plan(plan: dict) -> dict:
         "extra_nics": [normalize_nic(n) for n in plan.get("extra_nics") or []],
         # False = fremde Maschine: nur Proxmox + Grundinstallation, kein Agent
         "managed": plan.get("managed", True) not in (False, "0", "false", "no", ""),
+        "owner": normalize_owner(plan.get("owner")),
     }
     out["os"] = "windows" if plan.get("os") == "windows" else "linux"
     if out["os"] == "windows":

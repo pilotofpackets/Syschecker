@@ -19,6 +19,7 @@
     <a href="#zeit" class="os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">Zeit (NTP)</a>
     <a href="#benutzer" class="os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">Benutzer</a>
     <a href="#pakete" class="os-linux" style="{{ 'display:none' if plan.os == 'windows' }}">Pakete</a>
+    <a href="#verantwortlich">Verantwortlich</a>
   </nav>
   <div class="settings-main">
 
@@ -133,6 +134,18 @@
     {{ m.sec_head('Pakete', 'Die Pakete aus dem Profil sind gesetzt (gesperrt); im Profil verbotene Pakete sind nicht wählbar. Hier kannst du weitere ergänzen.') }}
     <div class="from-profile" data-kind="packages"></div>
     {{ m.pkg_picker('packages', plan.packages, pkg_groups(request), '') }}
+  </section>
+
+  <section class="panel" id="verantwortlich">
+    {% set ow = plan.owner or {} %}
+    {{ m.sec_head('Verantwortlich', 'Wird bei jeder Maschine dieses Bauplans eingetragen (bei einer Serie bei allen), sobald sie sich meldet – wie unter Host → Verantwortlich. Leere Felder lassen den Host, wie er ist.') }}
+    <div class="form-grid">
+      <label class="lbl" for="ow_team">Team</label><div class="ctl"><select id="ow_team" name="owner_team"><option value="">–</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if ow.team|string == t.id|string }}>{{ t.name }}</option>{% endfor %}</select>
+        {% if not all_teams %}<div class="help">Noch keine Teams – <a href="/teams">Maschinen → Teams</a></div>{% endif %}</div>
+      <label class="lbl" for="ow_contact">Ansprechpartner</label><div class="ctl"><input id="ow_contact" name="owner_contact" value="{{ ow.contact or '' }}" placeholder="Max Muster, Tel. 123"></div>
+      <label class="lbl" for="ow_loc">Standort</label><div class="ctl"><input id="ow_loc" name="owner_location" value="{{ ow.location or '' }}" placeholder="RZ1, Rack 4"></div>
+      <label class="lbl" for="ow_notes">Notiz</label><div class="ctl"><textarea id="ow_notes" name="owner_notes" rows="2">{{ ow.notes or '' }}</textarea></div>
+    </div>
   </section>
 
   <div class="savebar"><span class="muted">{% if host %}Wird nur gespeichert und angezeigt – angewendet wird auf dem Host per Knopfdruck.{% else %}Proxmox-VMs entstehen sofort; bei PXE/USB startet der Aufbau mit dem Booten der Maschine.{% endif %}</span>

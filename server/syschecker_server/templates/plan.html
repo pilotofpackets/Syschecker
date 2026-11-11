@@ -56,6 +56,14 @@
   </table>
   <p><strong>Pakete:</strong> {% for p in packages %}<code>{{ p }}</code> {% else %}<span class="muted">keine</span>{% endfor %}</p>
   <p class="muted">Profil: {% if plan.profile %}<a href="/profiles/{{ plan.profile }}">{{ plan.profile }}</a>{% else %}–{% endif %}</p>
+  {% set ow = plan.owner or {} %}{% if ow %}
+  <h2 style="margin:14px 0 6px;font-size:15px">Verantwortlich</h2>
+  <table>
+    {% if ow.team %}<tr><th>Team</th><td>{{ owner_team.name if owner_team else ow.team }}</td></tr>{% endif %}
+    {% if ow.contact %}<tr><th>Ansprechpartner</th><td>{{ ow.contact }}</td></tr>{% endif %}
+    {% if ow.location %}<tr><th>Standort</th><td>{{ ow.location }}</td></tr>{% endif %}
+    {% if ow.notes %}<tr><th>Notiz</th><td>{{ ow.notes }}</td></tr>{% endif %}
+  </table>{% endif %}
 </div>
 </div>
 

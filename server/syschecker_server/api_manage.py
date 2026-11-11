@@ -397,7 +397,8 @@ def plan_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("
      "proxmox": {"template": 9000, "node": "pve1"}}. Windows: "os": "windows", "windows": {…}.
     Serie statt Hostname: "series": {"prefix": "lx", "name": "ws", "digits": 2, "count": 3, "ip_end": "10.0.10.49"}
     -> lxws01, lxws02 … (nächste freie Nummern; bei fester IPv4 ist network.ipv4.address der Anfang des Bereichs);
-    Antwort dann zusätzlich "plans": [{plan_id, hostname, ip, status}]."""
+    Antwort dann zusätzlich "plans": [{plan_id, hostname, ip, status}]. Verantwortlich für jede Maschine:
+    "owner": {"team": "Web" (Name oder ID), "contact", "location", "notes"}."""
     from .web_plans import _start, create_series, prepare_plan
     if body.get("series"):
         try:
@@ -413,6 +414,8 @@ def plan_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("
     if host_id and not db.get_host(host_id):
         raise HTTPException(status_code=400, detail="host_id unbekannt")
     plan_id = db.save_plan(plan, user, None, host_id=host_id)
+    from .web_plans import owner_to_host
+    owner_to_host(db, plan_id, plan, host_id)
     db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']}, API)")
     _start(None, db, plan_id, plan, user)
     row = db.get_plan(plan_id)
@@ -511,6 +514,8 @@ def plan_update(plan_id: int, body: dict[str, Any] = Body(...), user: str = Depe
         if old["plan"].get(key) is not None:
             plan[key] = old["plan"][key]
     db.save_plan(plan, user, plan_id, host_id=old["host_id"])
+    from .web_plans import owner_to_host
+    owner_to_host(db, plan_id, plan, old["host_id"])
     db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']}, API)")
     return plan_get(plan_id, db, ident)
 

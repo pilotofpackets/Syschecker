@@ -451,6 +451,10 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
     """Nach der Neuinstallation: Pakete und Benutzer aus Profil + Bauplan einmalig per Agent herstellen."""
     from . import hostplan
     row = db.get_plan(plan_id)
+    if row:
+        changed = hostplan.apply_owner(db, row["plan"], host_id)    # Verantwortlich: Team, Ansprechpartner …
+        if changed:
+            db.plan_log(plan_id, "Verantwortlich aus dem Bauplan übernommen: " + ", ".join(changed))
     if not row or row["plan"].get("method") == "agent":
         return 0
     plan = row["plan"]

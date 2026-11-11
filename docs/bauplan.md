@@ -55,6 +55,12 @@ Was das Profil festlegt, gilt – der Bauplan **ergänzt** nur:
 
 Widersprüche werden **beim Speichern abgelehnt** (Formular und API), nichts wird stillschweigend aufgelöst: im Profil ein Paket, das zugleich gewollt und verboten ist, ein Benutzer, der vorgesehen und verboten ist, ein Dienst, der Pflicht und verboten ist – und im Bauplan ein im Profil verbotenes Paket oder ein verbotener Benutzer. Ändert man ein Profil so, dass es einem noch nicht verbundenen Bauplan widerspricht, wird auch das abgelehnt (mit Name des Bauplans).
 
+### Verantwortlich: Team, Ansprechpartner, Standort, Notiz
+
+Im Bauplan unter *Verantwortlich* lassen sich Team, Ansprechpartner, Standort und Notiz vorgeben. Sobald sich eine Maschine des Bauplans meldet, trägt syschecker die Werte beim Host ein – genau wie unter *Host → Verantwortlich*; bei einer Serie bei jeder Maschine. Ist der Host schon verbunden (bestehende Maschine oder späteres Bearbeiten), gilt eine Änderung sofort. Leere Felder lassen den Host, wie er ist; was am Host von Hand geändert wurde, bleibt, bis der Bauplan es wieder setzt. Das Protokoll des Bauplans nennt, was übernommen wurde.
+
+API: Feld `owner` beim Bauplan, z. B. `"owner": {"team": "Web", "contact": "Anna Muster", "location": "RZ1", "notes": "Shop"}` – Team als Name oder ID; ein unbekanntes Team wird abgelehnt.
+
 ### Serien: mehrere gleiche Hosts (lxws01, lxws02 …)
 
 Unter *Grunddaten → Benennung* „Serie – fortlaufend nummeriert“ wählen. Der Hostname setzt sich dann zusammen aus **Präfix + Name + Nummer**, z. B. `lx` + `ws` + `01` = `lxws01` (Linux-Webserver 01):
