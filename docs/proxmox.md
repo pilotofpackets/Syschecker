@@ -81,6 +81,8 @@ Node, Template, Kerne, RAM, Platte, Bridge, Storage wählen; Netzwerk und Benutz
 
 **VLAN:** wird als Tag an der virtuellen Netzwerkkarte gesetzt – die VM selbst sieht ein ungetaggtes Netz.
 
+**Start direkt nach dem Klonen:** Proxmox erledigt Konfiguration und Vergrößern der Platte teils als eigene Aufgaben und sperrt die VM so lange. syschecker wartet diese Aufgaben ab und startet erst, wenn die VM nicht mehr gesperrt ist. Antwortet Proxmox trotzdem mit „got no worker upid - start worker failed“ oder „VM is locked“ – häufig, wenn mehrere VMs einer Serie gleichzeitig entstehen –, versucht syschecker den Start bis zu fünfmal innerhalb von knapp einer Minute erneut (steht im Protokoll des Bauplans). Dasselbe gilt beim Wiederherstellen, beim Wiederherstellungstest und nach dem Zurückspielen eines geprüften Updates.
+
 **Template aus dem Profil:** Ist im Profil unter *Proxmox-Template* für die Umgebung ein Template hinterlegt, ist es im Bauplan vorausgewählt (änderbar); ein Bauplan per API ohne Template nimmt es ebenfalls. Siehe [Profil an ein Template binden](bauplan.md#profil-an-ein-template-binden).
 
 ### 6. VMs im Blick und steuern

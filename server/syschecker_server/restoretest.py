@@ -117,7 +117,7 @@ def test_vm(client, vm: dict, p: dict) -> dict:
             change["smbios1"] = re.sub(r"uuid=[0-9A-Fa-f-]+", new_uuid, smbios) if "uuid=" in smbios \
                 else f"{smbios},{new_uuid}"
         client.request("POST", f"/nodes/{quote(node)}/qemu/{newid}/config", change)
-        client.wait_task(node, client.vm_action(node, newid, "start"), timeout=300)
+        proxmox.start_vm(client, node, newid)
         agent = _agent_enabled(cfg)
         wait = int(p.get("restore_timeout") or 300)
         deadline = time.time() + wait

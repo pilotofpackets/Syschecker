@@ -127,7 +127,7 @@ def run(db: Database, rid: int, vm: dict, opts: dict, client=None) -> None:
             target = vmid
             if was_running or opts["start"]:
                 _step(db, rid, "Starte die VM …")
-                client.wait_task(node, client.vm_action(node, vmid, "start", kind), timeout=300)
+                proxmox.start_vm(client, node, vmid, lambda m: _step(db, rid, m), kind)
         else:
             target = proxmox.allocate_vmid(client, vm["cluster_id"], ("restore", rid))
             db.execute("UPDATE vm_restores SET new_vmid = ? WHERE id = ?", (target, rid))
@@ -151,7 +151,7 @@ def run(db: Database, rid: int, vm: dict, opts: dict, client=None) -> None:
             client.request("PUT" if kind == "lxc" else "POST", f"/nodes/{quote(node)}/{kind}/{target}/config", change)
             if opts["start"]:
                 _step(db, rid, "Starte die neue VM …")
-                client.wait_task(node, client.vm_action(node, target, "start", kind), timeout=300)
+                proxmox.start_vm(client, node, target, lambda m: _step(db, rid, m), kind)
         msg = (f"VM {target} wiederhergestellt aus {opts['volid']}" if opts["mode"] == "replace"
                else f"Neue VM {target} „{opts['name']}“ aus {opts['volid']}")
         _step(db, rid, "Fertig.")

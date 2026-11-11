@@ -384,7 +384,7 @@ def _rollback(db: Database, gid: int) -> None:
                       ).get("status")
             if status != "running":
                 _log(db, gid, "Starte die VM …")
-                client.wait_task(vm["node"], client.vm_action(vm["node"], vm["vmid"], "start", vm["kind"]), timeout=300)
+                proxmox.start_vm(client, vm["node"], vm["vmid"], lambda m: _log(db, gid, m), vm["kind"])
         _log(db, gid, "Zurückgespielt – prüfe noch einmal")
         if g["job_type"] == "git_pull":
             _block_git(db, g)

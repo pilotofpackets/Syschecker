@@ -15,6 +15,8 @@ class FakePve:
     def __init__(self, tmp_path):
         self.calls = []
         self.fail = set()        # z. B. {"snapshot", "vzdump"}: Aufgabe schlägt fehl
+        self.start_busy = 0      # so oft antwortet „start“ wie ein gerade gesperrter VM-Start (HTTP 500)
+        self.config_upid = False  # POST config liefert eine Aufgabe (UPID) wie neuere Proxmox-Versionen
         self.tasks = {}          # UPID -> exitstatus
         self.task_logs = {}      # UPID -> Zeilen
         self.guest = {}          # vmid -> {Befehl: Ergebnis} des QEMU-Guest-Agents
@@ -244,6 +246,10 @@ class FakePve:
                     if rest == ["config"] and method == "POST":
                         fake.vm_config = form
                         vm["config"].update(form)
+                        if fake.config_upid:
+                            upid = f"UPID:pve1:qmconfig{vmid}"
+                            fake.tasks[upid] = "OK"
+                            return self._reply(upid)
                         return self._reply(None)
                     if rest == ["status", "current"] and method == "GET":
                         return self._reply({"status": "stopped" if "crash" in fake.fail else vm["status"]})
@@ -273,6 +279,10 @@ class FakePve:
                     if len(rest) == 2 and rest[0] == "snapshot" and method == "DELETE":
                         vm["snapshots"] = [s for s in vm.get("snapshots", []) if s["name"] != rest[1]]
                         return self._reply(f"UPID:pve1:delsnap{vmid}")
+                    if len(rest) == 2 and rest[0] == "status" and method == "POST" and rest[1] == "start" \
+                            and fake.start_busy:
+                        fake.start_busy -= 1
+                        return self._reply("got no worker upid - start worker failed", 500)
                     if len(rest) == 2 and rest[0] == "status" and method == "POST":
                         vm["status"] = {"start": "running", "stop": "stopped", "shutdown": "stopped",
                                         "reboot": "running"}[rest[1]]

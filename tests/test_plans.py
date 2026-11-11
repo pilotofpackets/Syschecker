@@ -384,9 +384,11 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     assert mac.startswith("02:") and row["plan"]["proxmox"]["vmid"] == 123
 
     seq = [(m, p) for m, p, _ in pve.calls if not p.startswith("/nodes/pve1/tasks/")]
-    assert seq[-6:] == [("GET", "/cluster/nextid"), ("POST", "/nodes/pve1/qemu/9000/clone"),
+    assert seq[-7:] == [("GET", "/cluster/nextid"), ("POST", "/nodes/pve1/qemu/9000/clone"),
                         ("GET", "/nodes/pve1/qemu/123/config"), ("POST", "/nodes/pve1/qemu/123/config"),
-                        ("PUT", "/nodes/pve1/qemu/123/resize"), ("POST", "/nodes/pve1/qemu/123/status/start")]
+                        ("PUT", "/nodes/pve1/qemu/123/resize"),
+                        ("GET", "/nodes/pve1/qemu/123/config"),       # noch gesperrt? (Sperre vor dem Start)
+                        ("POST", "/nodes/pve1/qemu/123/status/start")]
     clone = next(f for m, p, f in pve.calls if p.endswith("/clone"))
     assert clone == {"newid": "123", "name": "app01", "full": "1", "storage": "local-lvm"}
     c = pve.vm_config
@@ -764,3 +766,27 @@ def test_build_removes_serial_console(web, pve, app):
     assert pve.vm_config["vga"] == "std" and pve.vm_config["delete"] == "serial0"
     assert "Serielle Konsole aus dem Template entfernt" in row["log"]
     assert "serial" not in "\n".join(cloudimages.commands("ubuntu-26.04", 9002, "local-lvm", "vmbr0"))
+
+
+def test_vm_start_waits_for_lock_and_retries(web, pve, app, monkeypatch):
+    """„got no worker upid - start worker failed“ direkt nach dem Klonen: warten, erneut versuchen, nicht scheitern."""
+    monkeypatch.setattr(proxmox, "START_RETRY", (0, 0, 0, 0, 0))
+    configure_pve(web, pve)
+    pve.start_busy, pve.config_upid = 2, True
+    r = web.post("/plans", data=plan_form(method="proxmox", hostname="app09", px_node="pve1", px_template="9000"),
+                 follow_redirects=False)
+    pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    for _ in range(100):
+        if app.state.db.get_plan(pid)["status"] in ("installiert", "fehlgeschlagen"):
+            break
+        time.sleep(0.1)
+    row = app.state.db.get_plan(pid)
+    assert row["status"] == "installiert", row["log"]
+    assert row["log"].count("Start noch nicht möglich") == 2 and "start worker failed" in row["log"]
+    paths = [p for _, p, _ in pve.calls]
+    assert any("qmconfig" in p for p in paths)                      # Konfigurations-Aufgabe abgewartet
+    # bleibt es gesperrt: nach allen Versuchen ehrlich scheitern
+    pve.start_busy = 99
+    pve.vms[123]["status"] = "stopped"
+    with pytest.raises(proxmox.ProxmoxError, match="start worker failed"):
+        proxmox.start_vm(proxmox.ProxmoxClient(proxmox.get_cluster(app.state.db)), "pve1", 123, sleep=lambda s: None)

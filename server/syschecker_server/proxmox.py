@@ -940,21 +940,64 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
                 params["delete"] = "serial0"
             db.plan_log(plan_id, "Serielle Konsole aus dem Template entfernt (normale Grafik) – sonst wartet der erste "
                                  "Start, bis jemand die Konsole öffnet")
-        client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/config", params)
+        # POST config und resize laufen je nach Proxmox-Version als eigene Aufgabe (UPID) – erst abwarten, sonst hält
+        # sie noch die Sperre der VM und der Start scheitert („start worker failed“)
+        wait_upid(client, node, client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/config", params))
         disk = next((d for d in ("scsi0", "virtio0", "sata0", "ide0") if d in vmcfg), None)
         if disk and px.get("disk"):
             try:
-                client.request("PUT", f"/nodes/{quote(node)}/qemu/{vmid}/resize", {"disk": disk, "size": px["disk"]})
+                wait_upid(client, node, client.request("PUT", f"/nodes/{quote(node)}/qemu/{vmid}/resize",
+                                                       {"disk": disk, "size": px["disk"]}))
             except ProxmoxError as e:
                 db.plan_log(plan_id, f"Hinweis: Festplatte nicht vergrößert ({e})")
-        upid = client.request("POST", f"/nodes/{quote(node)}/qemu/{vmid}/status/start", {})
-        client.wait_task(node, upid, timeout=120)
+        start_vm(client, node, vmid, lambda msg: db.plan_log(plan_id, msg))
         waiting = ("Windows-VM ohne Agent – Überwachung per Ping, Snapshots und Backups über Proxmox"
                    if plan.get("os") == "windows" else
                    "warte auf die Grundinstallation (ohne Agent)" if plan.get("managed") is False else "warte auf den Agent")
         db.plan_log(plan_id, f"VM {vmid} gestartet (MAC {mac}) – {waiting}", "installiert")
     except (ProxmoxError, ValueError, KeyError) as e:
         db.plan_log(plan_id, f"Fehler: {e}", "fehlgeschlagen")
+
+
+def wait_upid(client: "ProxmoxClient", node: str, result, timeout: int = 600) -> None:
+    """Antwort einer Proxmox-Anfrage: ist es eine Aufgabe (UPID), auf ihr Ende warten."""
+    if isinstance(result, str) and result.startswith("UPID:"):
+        client.wait_task(node, result, timeout=timeout)
+
+
+START_RETRY = (3, 5, 10, 15, 20)        # Sekunden zwischen den Versuchen (zusammen knapp eine Minute)
+START_BUSY = ("start worker failed", "got no worker upid", "locked", "can't lock file", "timeout")
+
+
+def start_vm(client: "ProxmoxClient", node: str, vmid: int, note=None, kind: str = "qemu",
+             sleep=time.sleep) -> None:
+    """VM starten – direkt nach Klonen/Konfigurieren ist sie oft noch kurz gesperrt (Sperre „clone“/„config“,
+    Platte wird noch vergrößert, viele VMs gleichzeitig). Dann wartet syschecker auf das Ende der Sperre und versucht
+    es erneut, statt den Bauplan scheitern zu lassen."""
+    for attempt in range(len(START_RETRY) + 1):
+        try:
+            cfg = client.request("GET", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/config") or {}
+            if cfg.get("lock") and attempt < len(START_RETRY):
+                if note:
+                    note(f"VM {vmid} ist noch gesperrt ({cfg['lock']}) – warte {START_RETRY[attempt]} s")
+                sleep(START_RETRY[attempt])
+                continue
+            upid = client.request("POST", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/status/start", {})
+            client.wait_task(node, upid, timeout=120)
+            return
+        except ProxmoxError as e:
+            busy = any(k in str(e).lower() for k in START_BUSY)
+            if not busy or attempt >= len(START_RETRY):
+                raise
+            try:                              # Start doch angekommen (nur das Warten scheiterte)? Dann fertig.
+                st = client.request("GET", f"/nodes/{quote(node)}/{kind}/{int(vmid)}/status/current") or {}
+                if st.get("status") == "running":
+                    return
+            except ProxmoxError:
+                pass
+            if note:
+                note(f"Start noch nicht möglich ({str(e)[:160]}) – neuer Versuch in {START_RETRY[attempt]} s")
+            sleep(START_RETRY[attempt])
 
 
 def build_vm_async(db: Database, plan_id: int) -> bool:
