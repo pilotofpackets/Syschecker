@@ -37,6 +37,7 @@ def policies_page(request: Request, edit: str = "", target: str = "", user: str 
     for t in tmap.values():
         t["text"] = backuptargets.describe(t)
         t["users"] = backuptargets.used_by(db, t["id"])
+        t["check"] = backuptargets.last_check(db, t["id"]) if t["type"] != "pve" else None
     for p in items:
         p["target_text"] = vmpolicy.describe_target(db, p["target"])
         p["vm_count"] = len(vmpolicy.vms_for(db, p["target"]))

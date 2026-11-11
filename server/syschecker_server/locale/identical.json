@@ -534,6 +534,7 @@
  "syschecker",
  "syschecker nicht erreichbar (Versuch $i/10) – neuer Versuch in 6 s",
  "syschecker {0}",
+ "syschecker-check: FEHLER",
  "syschecker-server restore {0}/{1} --force",
  "syschecker-upload: FEHLER",
  "syschecker: erster Start einer von syschecker erstellten VM. Installiert den Agent mit dem Einmal-Token des",

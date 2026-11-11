@@ -66,6 +66,7 @@ def overview(db: Database, at: float | None = None) -> dict:
             k = (r["policy_id"], m.group(1))
             runs[k] = max(runs.get(k, 0), r["ts"])
     tests = restoretest.last_tests(db)
+    checks = {tid: backuptargets.last_check(db, tid) for tid, t in targets.items() if t["type"] != "pve"}
     rows = db.query("SELECT v.cluster_id, v.vmid, v.name, v.node, v.status, v.tags, v.backups_json, v.details_at, "
                     "v.host_id, v.kind, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c "
                     "ON c.id = v.cluster_id WHERE v.template = 0 ORDER BY c.name, v.vmid")
@@ -81,8 +82,11 @@ def overview(db: Database, at: float | None = None) -> dict:
             t2 = targets.get(p.get("target2_id"))
             if t2:
                 ts = runs.get((p["id"], f"{vm['cluster']}/{vm['vmid']}"))
+                chk = checks.get(t2["id"])
                 offsite.append({"plan": p["name"], "target": t2["name"], "type": t2["type"], "last": ts,
-                                "encrypted": t2["type"] != "pve" and backuptargets.encrypted(t2)})
+                                "encrypted": t2["type"] != "pve" and backuptargets.encrypted(t2),
+                                "check": {"ts": chk["ts"], "ok": bool(chk["ok"]), "message": chk["message"]}
+                                if chk else None})
         pbs_state = pbs.vm_backup_state(db, vm["vmid"])
         newest_pbs = max(pbs_state, key=lambda p: p["last"] or 0, default=None)
         if newest_pbs and newest_pbs["last"] and newest_pbs["last"] > ((last or {}).get("time") or 0):
@@ -142,9 +146,13 @@ def _rate(row: dict, at: float, warn: float, crit: float) -> dict:
     add("places", "ok" if places >= 2 else "warn",
         f"{places} Ort(e): " + ", ".join(row["storages"] + [o["target"] for o in good_offsite]) if places
         else "keine Sicherung vorhanden")
-    if good_offsite:
+    bad_check = next((o for o in row["offsite"] if o["check"] and not o["check"]["ok"]), None)
+    if bad_check:
+        add("offsite", "crit", f"{bad_check['target']}: Prüfung am Ziel fehlgeschlagen – {bad_check['check']['message'][:120]}")
+    elif good_offsite:
         o = good_offsite[0]
-        add("offsite", "ok", f"{o['target']} vor {_ago(_days(o['last'], at))}" + (" · verschlüsselt" if o["encrypted"] else ""))
+        add("offsite", "ok", f"{o['target']} vor {_ago(_days(o['last'], at))}" + (" · verschlüsselt" if o["encrypted"] else "")
+            + (f" · am Ziel geprüft vor {_ago(_days(o['check']['ts'], at))}" if o["check"] else ""))
     elif row["offsite"]:
         o = row["offsite"][0]
         add("offsite", "warn", f"{o['target']}: " + (f"letzter erfolgreicher Lauf vor {_ago(_days(o['last'], at))}"

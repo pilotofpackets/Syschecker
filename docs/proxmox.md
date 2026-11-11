@@ -264,6 +264,15 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
 - Nach Änderungen am Ziel (Zugangsdaten, Aufbewahrung, Passphrase) die Befehle erneut auf allen Nodes ausführen.
 - Für S3 entweder einen eigenen Bucket nehmen oder einen Präfix; Versionierung/Object-Lock des Buckets bleiben unberührt.
 
+### Prüfung der Kopien außer Haus
+
+Damit eine kaputte Kopie nicht erst im Ernstfall auffällt, prüft das Hook-Skript auf dem Node die Kopie am Ziel:
+
+- **Nach jedem Upload** (S3, SFTP, FTP, Rclone): Die Datei am Ziel muss genau so groß sein wie die hochgeladene – sonst gilt der Upload als fehlgeschlagen („Datei am Ziel unvollständig“).
+- **Gründlich alle N Tage** (je Ziel einstellbar, Standard 7; beim nächsten Sicherungslauf danach): Borg mit `borg check --repository-only` und `borg check --archives-only --last 3`, Restic mit `restic check --read-data-subset=5%` (liest jedes Mal einen anderen Teil, über die Wochen alle Daten), bei S3/SFTP/FTP/Rclone, ob die Sicherungen am Ziel vorhanden und lesbar sind.
+
+Das Ergebnis steht im Aufgabenprotokoll von Proxmox (`syschecker-check: OK …` bzw. `FEHLER …`); syschecker übernimmt es, zeigt es auf der Ziel-Karte (*Am Ziel geprüft*) und in der Sicherungs-Übersicht (*Außer Haus* wird rot, wenn die Prüfung fehlschlägt). Fehler melden das Ereignis „Backup oder Backup-Kopie fehlgeschlagen“, die Behebung „Kopie außer Haus wieder in Ordnung“. Ältere Einrichtungen prüfen erst, nachdem die *Einrichtung auf den Nodes* einmal erneut ausgeführt wurde.
+
 ### Wiederherstellen von einem externen Ziel
 
 ```

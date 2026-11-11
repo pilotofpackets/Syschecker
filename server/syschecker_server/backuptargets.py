@@ -48,22 +48,53 @@ HOOK_PATH = "/usr/local/lib/syschecker/vzdump-upload.sh"
 CONF_DIR = "/etc/syschecker/vzdump-upload.d"
 RCLONE_CONF = "/etc/syschecker/rclone.conf"
 OK_MARK = "syschecker-upload: OK"
+CHECK_OK = "syschecker-check: OK"
+CHECK_FAIL = ("syschecker-check: FEHLER", "syschecker-check: ERROR")
 FAIL_MARK = "syschecker-upload: FEHLER"
 
 HOOK_SCRIPT = r"""#!/bin/bash
 # syschecker: vzdump-Hook (von syschecker erzeugt – nicht von Hand ändern).
 # Lädt Sicherungen der Storages, für die es /etc/syschecker/vzdump-upload.d/<Storage>.conf gibt, per rclone an ein
-# externes Ziel (S3, SFTP, FTP) hoch – optional mit openssl verschlüsselt – und behält dort je VM die letzten KEEP.
+# externes Ziel (S3, SFTP, FTP, Rclone, Borg, Restic) – optional verschlüsselt –, behält dort je VM die letzten KEEP
+# und prüft die Kopien am Ziel (nach jedem Upload die Größe, alle CHECKDAYS Tage gründlich).
 phase="${1:-}"; vmid="${3:-}"
-[ "$phase" = "backup-end" ] || exit 0
+case "$phase" in backup-end|job-end) ;; *) exit 0 ;; esac
 conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 [ -f "$conf" ] || exit 0
-REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7
 # shellcheck source=/dev/null
 . "$conf"
+rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
+ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
+if [ "$phase" = job-end ]; then        # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
+  state="/var/lib/syschecker/check-${STOREID}"
+  mkdir -p /var/lib/syschecker
+  [ -f "$state" ] && [ -z "$(find "$state" -mmin +$((CHECKDAYS * 1440 - 60)) 2>/dev/null)" ] && exit 0
+  if [ "$MODE" = borg ]; then
+    export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+    [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+    if out="$(borg check --repository-only 2>&1 && borg check --archives-only --last 3 2>&1)"; then
+      n="$(borg list --short 2>/dev/null | grep -c .)"
+      echo "syschecker-check: OK Borg-Repository geprüft ($n Archive, Datenblöcke und die letzten 3 Archive)"; touch "$state"
+    else echo "syschecker-check: FEHLER Borg: $(printf '%s' "$out" | tail -n 1)"; fi
+  elif [ "$MODE" = restic ]; then
+    export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+    if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+    ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+    if out="$(restic "${ro[@]}" check --read-data-subset=5% 2>&1)"; then
+      echo "syschecker-check: OK Restic-Repository geprüft (Struktur und 5 % der Daten gelesen)"; touch "$state"
+    else echo "syschecker-check: FEHLER Restic: $(printf '%s' "$out" | tail -n 1)"; fi
+  else
+    if list="$($rc lsjson --files-only "$REMOTE" 2>&1)"; then
+      n="$(printf '%s' "$list" | grep -o '"Size": *[0-9]*' | grep -vc ' *0$')"
+      if [ "$n" -gt 0 ]; then echo "syschecker-check: OK $n Sicherung(en) am Ziel vorhanden und lesbar"; touch "$state"
+      else echo "syschecker-check: FEHLER keine Sicherungen am Ziel gefunden"; fi
+    else echo "syschecker-check: FEHLER Ziel nicht lesbar: $(printf '%s' "$list" | tail -n 1)"; fi
+  fi
+  exit 0
+fi
 file="${TARGET:-${TARFILE:-}}"
 if [ -z "$file" ] || [ ! -f "$file" ]; then echo "syschecker-upload: FEHLER Sicherungsdatei nicht gefunden"; exit 1; fi
-ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
 if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, verschlüsselt mit repokey (falls Passphrase)
   export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
   [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
@@ -86,7 +117,6 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   rm -f "$file"
   echo "syschecker-upload: OK $(basename "$file") -> $REPO (Restic, dedupliziert)"; exit 0
 fi
-rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
 name="$(basename "$file")"; src="$file"; tmp=""
 trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
 if [ -n "$PASSFILE" ]; then
@@ -98,6 +128,9 @@ if [ -n "$PASSFILE" ]; then
 fi
 dir="$REMOTE"; case "$dir" in *:) ;; *) dir="$dir/" ;; esac
 if ! $rc copyto "$src" "$dir$name"; then echo "syschecker-upload: FEHLER Upload nach $REMOTE"; exit 1; fi
+want="$(stat -c %s "$src")"            # Kopie am Ziel vollständig? (gleiche Größe)
+got="$($rc lsjson --files-only "$dir$name" 2>/dev/null | grep -o '"Size": *[0-9]*' | head -n 1 | grep -o '[0-9]*$')"
+if [ "$got" != "$want" ]; then echo "syschecker-upload: FEHLER Datei am Ziel unvollständig (${got:-0} von $want Bytes)"; exit 1; fi
 old="$($rc lsf --files-only --include "vzdump-{qemu,lxc}-$vmid-*" "$REMOTE" | sort | head -n -"$KEEP")"
 for f in $old; do $rc deletefile "$dir$f" || true; done
 echo "syschecker-upload: OK $name -> $REMOTE ($(printf '%s' "$old" | grep -c .) alte entfernt)"
@@ -189,7 +222,7 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
         raise ValueError("Der Typ eines Ziels lässt sich nicht ändern – neues Ziel anlegen")
     prev = old["cfg"] if old else {}
     cfg: dict = {}
-    for key in FIELDS[typ] + (("via_storage", "keep", "encrypt_pass") if typ in REMOTE else ()):
+    for key in FIELDS[typ] + (("via_storage", "keep", "encrypt_pass", "check_days") if typ in REMOTE else ()):
         val = str(form.get(key) or "").strip()
         if key in SECRETS and not val:
             val = prev.get(key, "")
@@ -211,6 +244,12 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
             raise ValueError("Aufbewahrung: Zahl")
         if not 1 <= cfg["keep"] <= 365:
             raise ValueError("Aufbewahrung: 1–365")
+        try:
+            cfg["check_days"] = int(cfg.get("check_days") or 7)
+        except ValueError:
+            raise ValueError("Prüfung am Ziel: Zahl (Tage)")
+        if not 1 <= cfg["check_days"] <= 90:
+            raise ValueError("Prüfung am Ziel: alle 1–90 Tage")
         if "encrypt" in form:                # Formular mit Schalter „Verschlüsseln / Unverschlüsselt“
             if form.get("encrypt") == "off":
                 cfg["encrypt_pass"] = ""
@@ -409,7 +448,7 @@ def install_script(t: dict) -> str:
                   f"pass={q(c['ftp_pass'])} explicit_tls={'true' if c['ftp_tls'] else 'false'} --obscure >/dev/null\n")
     if c.get("encrypt_pass"):
         files += _heredoc(f"{conf}.pass", c["encrypt_pass"], "600")
-    settings = (f"REMOTE={q(remote_path(t))}\nKEEP={int(c['keep'])}\n"
+    settings = (f"REMOTE={q(remote_path(t))}\nKEEP={int(c['keep'])}\nCHECKDAYS={int(c.get('check_days') or 7)}\n"
                 + (f"PASSFILE={conf}.pass\n" if c.get("encrypt_pass") else ""))
     return (
         f"# syschecker: Upload-Hook für Ziel „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
@@ -440,7 +479,8 @@ def _install_repo(t: dict) -> str:
     c, q = t["cfg"], shlex.quote
     conf = f"{CONF_DIR}/{c['via_storage']}"
     borg = t["type"] == "borg"
-    files, settings = "", f"MODE={t['type']}\nREPO={q(repo(t))}\nKEEP={int(c['keep'])}\n"
+    files, settings = "", (f"MODE={t['type']}\nREPO={q(repo(t))}\nKEEP={int(c['keep'])}\n"
+                           f"CHECKDAYS={int(c.get('check_days') or 7)}\n")
     key = c.get("borg_key" if borg else "restic_key") or ""
     if key:
         if borg:
@@ -510,3 +550,33 @@ def check_upload(log_lines: list[str]) -> str:
                 return line.split(mark, 1)[1].strip() or "Upload fehlgeschlagen"
     return ("kein Upload – Hook-Skript auf diesem Proxmox-Node nicht eingerichtet? "
             "(Proxmox → Sicherung → Ziel → Einrichtung)")
+
+
+# --------------------------------------------------------------------------
+# Prüfung der Kopien am Ziel (das Hook-Skript prüft auf dem Node, syschecker liest das Aufgabenprotokoll)
+# --------------------------------------------------------------------------
+
+def check_result(log_lines: list[str]) -> tuple[bool, str] | None:
+    """Ergebnis einer Prüfung am Ziel aus dem Aufgabenprotokoll -> (ok, Text) oder None (keine Prüfung fällig)."""
+    for line in log_lines:
+        if CHECK_OK in line:
+            return True, line.split(CHECK_OK, 1)[1].strip()
+        for mark in CHECK_FAIL:
+            if mark in line:
+                return False, line.split(mark, 1)[1].strip() or "Prüfung fehlgeschlagen"
+    return None
+
+
+def record_check(db: Database, t: dict, ok: bool, message: str, notifier=None) -> None:
+    prev = last_check(db, t["id"])
+    db.execute("INSERT INTO backup_target_checks(target_id, ts, ok, message) VALUES(?, ?, ?, ?)",
+               (t["id"], now(), 1 if ok else 0, message[:500]))
+    db.execute("DELETE FROM backup_target_checks WHERE target_id = ? AND ts < ?", (t["id"], now() - 400 * 86400))
+    if notifier and not ok and (prev is None or prev["ok"]):
+        notifier.emit("backup_failed", f"Kopie außer Haus „{t['name']}“: Prüfung am Ziel fehlgeschlagen", message)
+    elif notifier and ok and prev is not None and not prev["ok"]:
+        notifier.emit("backup_check_ok", f"Kopie außer Haus „{t['name']}“: Prüfung am Ziel wieder in Ordnung", message)
+
+
+def last_check(db: Database, tid: int) -> dict | None:
+    return db.one("SELECT * FROM backup_target_checks WHERE target_id = ? ORDER BY id DESC LIMIT 1", (tid,))

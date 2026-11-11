@@ -726,6 +726,13 @@ CREATE TABLE IF NOT EXISTS pve_health (
     checked_at  INTEGER NOT NULL,
     error       TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS backup_target_checks (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id INTEGER NOT NULL,
+    ts        INTEGER NOT NULL,
+    ok        INTEGER NOT NULL,
+    message   TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS pbs_servers (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL UNIQUE,
