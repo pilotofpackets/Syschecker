@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**376 Endpunkte.**
+**377 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -435,6 +435,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/audit` | admin | Audit-Log (neueste zuerst), optional gefiltert nach Aktion (Präfix, z. B. `job.`) oder Benutzer. |
 | GET | `/api/v1/exports` | viewer | Verfügbare Exporte (Kennung -> Beschreibung). |
 | GET | `/api/v1/exports/{kind}` | viewer | Export als JSON (Spalten + Zeilen) oder CSV (`format=csv`), optional nur eine Hostgruppe (`group`), ein Host (`host_id`), nur Server bzw. Clients (`role=server/client`) oder Zeilen mit einem Suchtext (`q`). |
+| GET | `/api/v1/reports/backup` | viewer | Sicherungsbericht eines Monats (`YYYY-MM`, Standard: Vormonat) als JSON oder PDF: Bewertung jeder VM nach der 3-2-1-Regel (Stand bei Erstellung), Sicherungsläufe, Prüfungen am Ziel und Wiederherstellungstests im Monat. |
 | GET | `/api/v1/reports/patch` | viewer | Patch-Bericht eines Monats (`YYYY-MM`, Standard: Vormonat) als JSON, CSV oder PDF; `role` = server oder client (leer = beide, getrennt ausgewiesen in `by_role`). |
 
 ## Weitere

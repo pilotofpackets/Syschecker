@@ -37,7 +37,27 @@ def reports(request: Request, user: str = Depends(require_web_user), db: Databas
         y, m = (y, m - 1) if m > 1 else (y - 1, 12)
     return render(request, "reports.html", kinds=export.KINDS, months=months,
                   default_month=export.previous_month(now, tz), host_groups=groups.list_groups(db),
-                  schedules=db.query("SELECT * FROM schedules WHERE job_type = 'patch_report' ORDER BY name"))
+                  schedules=db.query("SELECT * FROM schedules WHERE job_type = 'patch_report' ORDER BY name"),
+                  backup_schedules=db.query("SELECT * FROM schedules WHERE job_type = 'backup_report' ORDER BY name"))
+
+
+@router.get("/reports/backup")
+def backup_report(month: str = "", format: str = "pdf", user: str = Depends(require_web_user),
+                  db: Database = Depends(get_db)):
+    """Sicherungsbericht eines Monats als PDF oder JSON (Stand der VMs bei Erstellung)."""
+    from . import backupreport
+    tz = scheduling.timezone(db)
+    month = month or export.previous_month(time.time(), tz)
+    try:
+        rep = backupreport.report(db, month, tz)
+    except ValueError as e:
+        return redirect("/reports", err=str(e))
+    db.audit(user, "export.backup_report", f"{month} {format.upper()}")
+    if format == "json":
+        return _json_download(rep, f"sicherungsbericht-{month}.json")
+    if format != "pdf":
+        raise HTTPException(status_code=404)
+    return _download(backupreport.pdf(rep, tz), f"sicherungsbericht-{month}.pdf", "application/pdf")
 
 
 @router.get("/reports/patch")

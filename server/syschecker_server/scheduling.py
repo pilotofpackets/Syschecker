@@ -32,7 +32,8 @@ TARGETS = {"all": "alle Hosts", "security": "mit Sicherheitsupdates", "updates":
 CATCH_UP = 6 * 3600   # verpasste Termine (Server war aus) werden bis zu 6 h nachgeholt
 # Aktionen, die der Server selbst ausführt (kein Job auf den Hosts)
 SERVER_ACTIONS = {"update_report": "Update-Bericht senden (E-Mail/Slack)",
-                  "patch_report": "Patch-Bericht des Vormonats (PDF per E-Mail, einmal im Monat)"}
+                  "patch_report": "Patch-Bericht des Vormonats (PDF per E-Mail, einmal im Monat)",
+                  "backup_report": "Sicherungsbericht des Vormonats (PDF per E-Mail, einmal im Monat)"}
 
 
 # --------------------------------------------------------------------------
@@ -240,6 +241,11 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
     except ValueError as e:
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), f"Fehler: {e}",
                                                                                       sched["id"]))
+        return 0
+    if jtype == "backup_report":
+        from . import backupreport
+        result = backupreport.send_monthly(db, sched, notifier, now, force)
+        db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
         return 0
     if jtype == "patch_report":
         from .export import send_monthly

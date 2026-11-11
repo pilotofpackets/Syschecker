@@ -240,6 +240,10 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 
 Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie außer Haus haben, geprüft und getestet sind; die Kacheln filtern nach *vollständig*, *mit Lücken*, *ungesichert/kritisch* und *ausgenommen* (Proxmox-Tag `no-backup` bzw. Ausnahme-Muster). VMs ohne Plan haben direkt den Knopf *In Plan aufnehmen*. API: `GET /api/v1/backups/coverage`.
 
+### Monatlicher Sicherungsbericht (PDF)
+
+*Verwaltung → Berichte → Sicherungsbericht* (Monat wählen, PDF oder JSON) bzw. automatisch per E-Mail: unter *Zeitpläne* die Aktion **Monatlicher Sicherungsbericht** anlegen (z. B. werktags 07:00 – verschickt wird einmal im Monat, am ersten Lauf nach Monatswechsel; fehlgeschlagene Kanäle werden beim nächsten Lauf erneut versucht). Der Bericht enthält die Bewertung jeder VM nach der 3-2-1-Regel (Stand bei Erstellung, wie die Sicherungs-Übersicht), die Sicherungsläufe der Pläne im Monat (erfolgreich/fehlgeschlagen je VM), Prüfungen der Kopien außer Haus und Wiederherstellungstests – fehlgeschlagene einzeln aufgeführt. E-Mails gehen je Empfänger in seiner Sprache, das PDF ebenso. API: `GET /api/v1/reports/backup?month=JJJJ-MM&format=json|pdf`.
+
 ### Externe Ziele (S3, SFTP, FTP, Borg, Restic, Rclone) einrichten
 
 1. In Proxmox einen Storage als **Zwischenablage** anlegen: Rechenzentrum → Storage → Hinzufügen → *Verzeichnis* (oder NFS/SMB), Inhalt „VZDump backup file“, z. B. `offsite-upload` auf `/var/lib/vz/offsite`. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung (je VM bleibt dort nur die letzte).

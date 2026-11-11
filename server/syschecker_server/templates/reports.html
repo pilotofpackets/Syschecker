@@ -36,6 +36,33 @@
   </form>
 </section>
 
+{# Sicherungsbericht: Monat wählen, PDF oder JSON; live: Sicherungs-Übersicht #}
+<section class="report-hero">
+  <div class="paper" aria-hidden="true">
+    <div class="paper-head"></div>
+    <div class="paper-kpis"><span></span><span></span><span></span></div>
+    <div class="paper-line"></div><div class="paper-line short"></div><div class="paper-line"></div><div class="paper-line short"></div>
+    <span class="paper-stamp">PDF</span>
+  </div>
+  <form class="hero-body" method="get" action="/reports/backup">
+    <div class="eyebrow">Monatsbericht</div>
+    <h2>Sicherungsbericht</h2>
+    <p class="muted">Ist jede VM gesichert, außer Haus kopiert, geprüft und testweise wiederhergestellt? Dazu die Sicherungsläufe, Prüfungen und Tests des Monats – als Nachweis für Audits (z. B. ISO 27001, NIS2). Den aktuellen Stand zeigt die <a href="/backups">Sicherungs-Übersicht</a>.</p>
+    <div class="hero-label">Monat</div>
+    <div class="month-strip">
+      {% for m in months %}<label class="month-chip"><input type="radio" name="month" value="{{ m }}" {{ 'checked' if m == default_month }}><span>{{ m }}{% if loop.first %} <small>läuft</small>{% endif %}</span></label>{% endfor %}
+    </div>
+    <div class="hero-actions">
+      <button type="submit" name="format" value="pdf">⤓ PDF</button>
+      <button type="submit" name="format" value="json" class="secondary">⤓ JSON</button>
+    </div>
+    <div class="hero-foot">
+      {% if backup_schedules %}<span class="badge ok">per E-Mail</span> monatlich über {% for s in backup_schedules %}<strong>{{ s.name }}</strong>{% if s.last_result %} <span class="muted">({{ s.last_result }})</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %}
+      {% else %}<span class="badge">nicht automatisch</span> Monatlich als PDF per E-Mail: unter <a href="/schedules">Zeitpläne</a> die Aktion „Monatlicher Sicherungsbericht“ anlegen.{% endif %}
+    </div>
+  </form>
+</section>
+
 {# Daten-Export als Dateiablage: ein Filter für alle, je Datenart eine Karte mit CSV und JSON #}
 <form method="get" id="csvform">
   <div class="export-head">

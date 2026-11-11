@@ -69,6 +69,26 @@ def patch_report(month: str = "", group: str = "", format: str = "json", role: s
     return rep
 
 
+@router.get("/reports/backup")
+def backup_report(month: str = "", format: str = "json", user: str = Depends(api_role("viewer")),
+                  db: Database = Depends(get_db)):
+    """Sicherungsbericht eines Monats (`YYYY-MM`, Standard: Vormonat) als JSON oder PDF: Bewertung jeder VM nach der
+    3-2-1-Regel (Stand bei Erstellung), Sicherungsläufe, Prüfungen am Ziel und Wiederherstellungstests im Monat."""
+    from . import backupreport
+    tz = scheduling.timezone(db)
+    month = month or export.previous_month(time.time(), tz)
+    try:
+        rep = backupreport.report(db, month, tz)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if format == "pdf":
+        db.audit(user, "export.backup_report", f"{month} PDF (API)")
+        return _download(backupreport.pdf(rep, tz), f"sicherungsbericht-{month}.pdf", "application/pdf")
+    if format != "json":
+        raise HTTPException(status_code=400, detail="format: json oder pdf")
+    return rep
+
+
 @router.get("/audit")
 def audit_log(limit: int = 200, action: str = "", username: str = "", user: str = Depends(api_role("admin")),
               db: Database = Depends(get_db)):

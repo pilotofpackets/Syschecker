@@ -36,6 +36,8 @@ ACTIONS = {
     "update_report": ("📨", "Update-Bericht senden", "Übersicht offener Updates per E-Mail/Chat – ändert nichts.",
                       "update_report", {}),
     "patch_report": ("📄", "Monatlicher Patch-Bericht", "PDF für den Vormonat, einmal im Monat.", "patch_report", {}),
+    "backup_report": ("🗄️", "Monatlicher Sicherungsbericht", "PDF: Ist jede VM gesichert, geprüft, getestet?",
+                      "backup_report", {}),
     "agent_update": ("⬆️", "Agent aktualisieren", "Hält den syschecker-Agent auf den Maschinen aktuell.", "agent_update", {}),
 }
 ICONS = {a[3]: a[0] for a in ACTIONS.values()} | {"full_upgrade": "🔄", "install": "📦", "remove": "🗑️", "refresh": "📡"}
