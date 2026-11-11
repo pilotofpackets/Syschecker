@@ -94,7 +94,10 @@ def test_safety_settings(app, api):
     assert cfg["snapshot"] is True and cfg["keep"] == 3 and "block" in cfg["on_error_choices"]
     r = api.put("/api/v1/proxmox/safety", json={"keep": 50, "on_error": "continue", "backup_rebuild": False})
     assert r.status_code == 200 and r.json() == {"snapshot": True, "keep": 20, "max_days": 14, "on_error": "continue",
-                                                 "backup_rebuild": False}
+                                                 "backup_rebuild": False, "guard": True, "guard_rollback": True,
+                                                 "guard_wait": 180}
+    r = api.put("/api/v1/proxmox/safety", json={"guard_rollback": False, "guard_wait": 5000})
+    assert r.json()["guard_rollback"] is False and r.json()["guard_wait"] == 900 and r.json()["guard"] is True
     assert api.get("/api/v1/proxmox/safety").json()["backup_rebuild"] is False
     assert api.put("/api/v1/proxmox/safety", json={"on_error": "egal"}).status_code == 400
     assert api.put("/api/v1/proxmox/safety", json={"keep": "viele"}).status_code == 422

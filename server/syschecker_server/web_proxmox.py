@@ -48,7 +48,9 @@ def proxmox_settings(request: Request, cluster: str = "", test: str = "", user: 
 
 @router.get("/settings/proxmox/safety", response_class=HTMLResponse)
 def proxmox_safety_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
-    return render(request, "proxmox_safety.html", safety=safety.config(db), ON_ERROR=safety.ON_ERROR)
+    from . import updateguard
+    return render(request, "proxmox_safety.html", safety=safety.config(db), ON_ERROR=safety.ON_ERROR,
+                  guards=updateguard.recent(db, limit=30))
 
 
 @router.get("/settings/proxmox/setup", response_class=HTMLResponse)

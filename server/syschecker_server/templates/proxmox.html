@@ -29,7 +29,8 @@
     <span class="action-icon find">⛑</span>
     <span class="service-text"><strong>Sicherheitsnetz</strong><small>Snapshot vor Updates, Backup vor dem Neu-Aufsetzen</small>
       <span class="service-state">Snapshot vor Updates: {% if safety.snapshot %}<span class="badge ok">an</span>{% else %}<span class="muted">aus</span>{% endif %}
-        · Backup vor Neu-Aufsetzen: {% if safety.backup_rebuild %}<span class="badge ok">an</span>{% else %}<span class="muted">aus</span>{% endif %}</span></span>
+        · Backup vor Neu-Aufsetzen: {% if safety.backup_rebuild %}<span class="badge ok">an</span>{% else %}<span class="muted">aus</span>{% endif %}
+        · Docker/Git geprüft: {% if safety.guard %}<span class="badge ok">an</span>{% else %}<span class="muted">aus</span>{% endif %}</span></span>
     <span class="action-arrow">›</span>
   </a>
   <a class="service-card" href="/settings/proxmox/setup">

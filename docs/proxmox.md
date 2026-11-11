@@ -117,6 +117,25 @@ Zurückrollen: an der VM (*Proxmox → VMs → VM → Snapshots*) per „zurück
 
 Rechte: `VM.Snapshot` (Snapshots anlegen/löschen), `VM.Backup` und `Datastore.AllocateSpace` auf dem Backup-Storage – in den Rollen `PVEVMAdmin` + `PVEDatastoreUser` enthalten.
 
+#### Geprüftes Update für Docker und Git (Snapshot, Funktionsprüfung, zurückspielen)
+
+Für **Compose-Updates** (`compose_update`: pull + up) und **Git-Projekte** (`git_pull`: pull + Startskript) geht syschecker einen Schritt weiter – eine klassische Funktionsprüfung des Updates (Einstellung *Docker- und Git-Updates prüfen*, Standard an):
+
+1. **Vorher festhalten, was laufen muss:** alle Dienste, die gerade laufen und beim Booten starten; bei Compose die laufenden Container des Projekts; bei Git-Projekten zusätzlich die beim Projekt eingetragenen Prüfungen (*Funktionsprüfung*: `url …`, `service …`, `port …`, `container …`).
+2. **Snapshot:** Ist der Host eine Proxmox-VM, entsteht ein **eigener** Snapshot `sc-guard-JJJJMMTT-HHMMSS` (nie mit anderen Updates geteilt). Schlägt er fehl, gilt *Wenn er fehlschlägt* von oben.
+3. **Update** wie gewohnt.
+4. **Funktionsprüfung:** Danach – auch wenn das Update selbst fehlschlug – prüft der Agent alles aus Schritt 1 und wiederholt das bis zur *Wartezeit der Prüfung* (Standard 180 s). Container gelten als in Ordnung, wenn sie laufen und – falls sie einen Healthcheck haben – nicht „unhealthy“ oder noch „starting“ sind (ab Linux-Agent 0.11.13; ältere Agents prüfen Container nicht).
+5. **Bestanden → Snapshot löschen.** Ist nur das Update fehlgeschlagen, die Funktion aber gegeben (z. B. Registry nicht erreichbar, alte Container laufen weiter), bleibt es bei der normalen Meldung „Job fehlgeschlagen“.
+6. **Nicht bestanden → Snapshot zurückspielen** (Haken *Snapshot automatisch zurückspielen*): VM auf den Snapshot zurücksetzen, wieder starten, falls sie lief, und **noch einmal prüfen**. Meldung **„Update zurückgespielt“** (kritisch) mit dem, was fehlte, und ob danach wieder alles läuft. Der Snapshot bleibt bis zum Aufräumen nach *Höchstens Tage* stehen.
+
+Ohne Haken bei *zurückspielen* wird nur gemeldet („Funktionsprüfung nach Update fehlgeschlagen“), der Snapshot bleibt zum Zurücksetzen von Hand. Hosts, die **keine Proxmox-VM** sind, werden genauso geprüft und gemeldet – zurückspielen geht dort nicht.
+
+**Git:** Ein Stand, der zurückgespielt wurde, wird bei *automatisch aktualisieren* **nicht** erneut gezogen (sonst: pull, Fehler, zurück, pull …). Es gibt einmal die Meldung „wird nicht automatisch aktualisiert“; erst ein neuerer Commit oder *Aktualisieren* von Hand hebt die Sperre auf (Projektkarte: „Stand … gesperrt“).
+
+**Achtung:** Zurückspielen setzt die **ganze VM** zurück. Was sie seit dem Snapshot geschrieben hat, ist weg – meist nur die Minuten von Update und Prüfung, bei Datenbanken aber auch deren neue Einträge aus dieser Zeit. Wer das nicht will, nimmt den Haken *zurückspielen* heraus und entscheidet selbst.
+
+Ablauf und Ergebnis stehen am Job (*Geprüftes Update* mit Links zu Update, Prüfung und Prüfung nach dem Zurückspielen) und gesammelt unter *Sicherheitsnetz → Geprüfte Updates*. API: `GET /api/v1/update-guards` (optional `host_id`), Einstellungen über `PUT /api/v1/proxmox/safety` mit `guard`, `guard_rollback`, `guard_wait`.
+
 ### 8. Proxmox selbst überwachen (Nodes, Storage, ZFS, Ceph)
 
 **Proxmox → Zustand** zeigt je Umgebung, wie es Proxmox selbst geht – alle 5 Minuten über die Proxmox-API gelesen, ausschließlich lesend (kein Agent auf den Nodes nötig):

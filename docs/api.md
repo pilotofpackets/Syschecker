@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**382 Endpunkte.**
+**383 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -50,7 +50,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/git-projects/bulk` | operator | Massenaktion: {"ids": [1, 2], "action": "pull" / "run-script" / "check"}. pull = git pull und Startskript wie eingestellt; run-script = nur Startskript auf dem aktuellen Stand (holt nichts). Projekte mit laufendem Git-Jo |
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
-| PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall und Aktion ändern (Pfad nicht). |
+| PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall, Aktion und checks (Funktionsprüfung nach dem Update) ändern (Pfad nicht). |
 | POST | `/api/v1/git-projects/{pid}/check` | operator | Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. |
 | POST | `/api/v1/git-projects/{pid}/clone` | admin | Klonen (nach dem Eintragen des Deploy-Keys bei GitHub). {"url": "…"} trägt die Repository-Adresse nach bzw. ändert sie (z. B. Projekt gebunden, bevor es das Verzeichnis gab). Fehlende Verzeichnisse unter git_roots legt d |
 | POST | `/api/v1/git-projects/{pid}/keygen` | admin | Deploy-Key auf dem Host anlegen (bzw. vorhandenen zeigen) und im Repository hinterlegen; {"ssh_remote": true} stellt eine https-Adresse von GitHub/GitLab auf SSH um. Den öffentlichen Schlüssel bei GitHub unter Settings → |
@@ -476,6 +476,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | PUT | `/api/v1/pbs/{sid}` | admin | Ändern; ein leeres token_secret behält das gespeicherte, fetch_fingerprint=true übernimmt den Fingerprint neu. |
 | POST | `/api/v1/pbs/{sid}/check` | operator | Jetzt prüfen (sonst alle 5 Minuten mit der Proxmox-Überwachung). |
 | GET | `/api/v1/seclog` | viewer | Sicherheitsprotokoll-Einträge der Hosts (neueste zuerst). Filter: host_id, kind, days (1, 7, 30). |
+| GET | `/api/v1/update-guards` | viewer | Geprüfte Docker-/Git-Updates (neueste zuerst): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, dazu Snapshot, Prüfungen, Job-IDs (Update, Prüfung, Prüfung nach dem Zurücks |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
 | GET | `/api/v1/windows/prepare-template.ps1` | viewer | Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |
 | GET | `/api/v1/windows/unattend.xml` | viewer | Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |

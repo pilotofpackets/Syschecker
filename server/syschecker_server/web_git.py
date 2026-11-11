@@ -28,7 +28,7 @@ def _project(db: Database, pid: int) -> dict:
 async def _form(request: Request) -> dict:
     form = await request.form()
     return {k: form.get(k) for k in ("path", "name", "run_as", "branch", "script", "script_always", "script_timeout",
-                                     "script_root", "interval_min", "action", "url", "ssh_remote")}
+                                     "script_root", "interval_min", "action", "checks", "url", "ssh_remote")}
 
 
 @router.get("/git", response_class=HTMLResponse)

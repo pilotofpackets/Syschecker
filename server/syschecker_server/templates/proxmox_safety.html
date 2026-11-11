@@ -24,6 +24,19 @@
     </div>
     <p class="form-sec-note" style="margin-top:10px">Aufgeräumt werden nur Snapshots, deren Name mit <code>sc-auto-</code> beginnt. Der Storage muss Snapshots können (LVM-thin, ZFS, Ceph, qcow2).</p>
 
+    <div class="form-sec">Docker- und Git-Updates prüfen</div>
+    <div class="form-grid">
+      <span class="lbl">Geprüftes Update</span>
+      <div class="ctl"><label><input type="checkbox" name="guard" value="1" {{ 'checked' if safety.guard }}> Vor jedem Compose-Update und Git-Pull einen eigenen Snapshot <code>sc-guard-…</code>, danach Funktionsprüfung</label>
+        <div class="help">Geprüft wird, was vorher lief: alle aktiven Dienste, bei Compose die Container des Projekts, bei Git-Projekten zusätzlich deren eingetragene Prüfungen (URL, Port, Dienst, Container). Bestanden → Snapshot wird gelöscht. Ohne Proxmox-VM wird nur geprüft und gemeldet.</div></div>
+      <span class="lbl">Nicht bestanden</span>
+      <div class="ctl"><label><input type="checkbox" name="guard_rollback" value="1" {{ 'checked' if safety.guard_rollback }}> Snapshot automatisch zurückspielen (VM startet wieder), danach noch einmal prüfen und melden</label>
+        <div class="help">Ohne Haken: nur melden, der Snapshot bleibt zum Zurücksetzen von Hand. Achtung: Beim Zurückspielen geht verloren, was die VM seit dem Snapshot geschrieben hat – meist nur die Minuten von Update und Prüfung, bei Datenbanken aber auch neue Einträge.</div></div>
+      <label class="lbl" for="sf_gw">Wartezeit der Prüfung</label>
+      <div class="ctl"><input id="sf_gw" type="number" name="guard_wait" min="0" max="900" value="{{ safety.guard_wait }}" style="max-width:120px"> s
+        <div class="help">So lange wiederholt der Agent die Prüfung, bis alles läuft (Container und Dienste brauchen nach dem Update etwas).</div></div>
+    </div>
+
     <div class="form-sec">Neu aufsetzen</div>
     <div class="form-grid">
       <span class="lbl">Backup vorher</span>
@@ -34,4 +47,20 @@
 </div>
 <div class="form-row"><button type="submit">Speichern</button></div>
 </form>
+
+<section class="panel" id="gepruefte-updates">
+  <h2 style="margin-top:0">Geprüfte Updates</h2>
+  {% if guards %}
+  <div class="rowlist">
+    {% for g in guards %}
+    <div class="rl-row">
+      <div><strong>{{ g.hostname or g.host_id }}</strong> · {{ g.label }}<div class="muted" style="font-size:12.5px">{{ g.created_at|dt }}{% if g.snapshot %} · Snapshot <span class="mono">{{ g.snapshot }}</span>{% else %} · ohne Snapshot{% endif %}</div>
+        {% if g.message %}<div style="font-size:13px;margin-top:2px">{{ g.message }}</div>{% endif %}</div>
+      <div style="text-align:right"><span class="badge {{ g.color }}">{{ g.state_label }}</span>
+        <div style="font-size:12.5px;margin-top:4px"><a href="/jobs/{{ g.job_id }}">Update</a>{% if g.verify_job_id %} · <a href="/jobs/{{ g.verify_job_id }}">Prüfung</a>{% endif %}{% if g.recheck_job_id %} · <a href="/jobs/{{ g.recheck_job_id }}">Prüfung danach</a>{% endif %}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted" style="margin:0">Noch keine geprüften Updates – sie erscheinen hier, sobald ein Compose-Projekt oder Git-Projekt aktualisiert wird.</p>{% endif %}
+</section>
 {% endblock %}

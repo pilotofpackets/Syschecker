@@ -400,6 +400,27 @@ CREATE TABLE IF NOT EXISTS host_groups (
 );
 
 -- Rollouts: Jobs in Wellen (siehe rollouts.py)
+CREATE TABLE IF NOT EXISTS update_guards (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id         INTEGER NOT NULL UNIQUE,         -- das geprüfte Update (compose_update, git_pull)
+    host_id        TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    job_type       TEXT NOT NULL,
+    label          TEXT NOT NULL DEFAULT '',        -- z. B. „Compose-Projekt shop“, „Git-Projekt api“
+    cluster_id     INTEGER,
+    vmid           INTEGER,
+    snapshot       TEXT NOT NULL DEFAULT '',        -- leer = keine Proxmox-VM bzw. Snapshot abgeschaltet
+    was_running    INTEGER NOT NULL DEFAULT 1,
+    state          TEXT NOT NULL,                   -- snapshot | update | verify | rollback | recheck | ok | rolled_back | failed | cancelled
+    checks_json    TEXT NOT NULL DEFAULT '{}',
+    verify_job_id  INTEGER,
+    recheck_job_id INTEGER,
+    detail_json    TEXT NOT NULL DEFAULT '{}',
+    message        TEXT NOT NULL DEFAULT '',
+    log            TEXT NOT NULL DEFAULT '',
+    created_at     INTEGER NOT NULL,
+    finished_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_update_guards_state ON update_guards(state);
 CREATE TABLE IF NOT EXISTS rollouts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     name         TEXT NOT NULL,
@@ -1191,6 +1212,8 @@ class Database:
         ("users", "host_groups", "TEXT NOT NULL DEFAULT ''"),      # leer = alle Hosts; sonst nur diese Gruppen
         ("users", "source", "TEXT NOT NULL DEFAULT 'local'"),     # local | ldap | oidc
         ("rollouts", "checks_json", "TEXT NOT NULL DEFAULT ''"),  # Funktionsprüfung nach jedem Host
+        ("git_projects", "checks", "TEXT NOT NULL DEFAULT ''"),    # Funktionsprüfung nach dem Update (Zeilen)
+        ("git_projects", "guard_block_sha", "TEXT NOT NULL DEFAULT ''"),  # zurückgespielter Stand: nicht automatisch erneut
         ("rollout_hosts", "verify_job_id", "INTEGER"),
         ("rollout_hosts", "verify_params", "TEXT NOT NULL DEFAULT ''"),
         ("schedules", "checks_json", "TEXT NOT NULL DEFAULT ''"),

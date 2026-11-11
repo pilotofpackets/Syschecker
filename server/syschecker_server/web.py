@@ -1233,7 +1233,9 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
         raise HTTPException(status_code=404, detail="Job nicht gefunden")
     from .jobhints import explain
     from .safety import job_note
-    return render(request, "job.html", job=job, snapshot_note=job_note(job), hints=explain(job))
+    from .updateguard import for_job
+    return render(request, "job.html", job=job, snapshot_note=job_note(job), hints=explain(job),
+                  guard=for_job(db, job_id))
 
 
 @router.get("/jobs/{job_id}/live")

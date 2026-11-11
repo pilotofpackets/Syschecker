@@ -172,6 +172,9 @@ class SafetyIn(BaseModel):
     max_days: int | None = Field(None, description="Höchstalter automatischer Snapshots in Tagen (0–365, 0 = egal)")
     on_error: str | None = Field(None, description="block | continue")
     backup_rebuild: bool | None = Field(None, description="vor dem Neu-Aufsetzen per vzdump sichern")
+    guard: bool | None = Field(None, description="Docker-/Git-Updates prüfen: Snapshot, Funktionsprüfung, aufräumen")
+    guard_rollback: bool | None = Field(None, description="nicht bestandene Prüfung: Snapshot zurückspielen")
+    guard_wait: int | None = Field(None, description="Wartezeit der Funktionsprüfung in Sekunden (0–900)")
 
 
 @router.get("/proxmox/safety")
@@ -190,6 +193,16 @@ def set_safety(body: SafetyIn, user: str = Depends(api_role("admin")), db: Datab
         raise _bad(str(e))
     db.audit(user, "proxmox.safety", json.dumps(cfg))
     return cfg
+
+
+@router.get("/update-guards")
+def list_update_guards(host_id: str = "", limit: int = 50, user: str = Depends(api_role("viewer")),
+                       db: Database = Depends(get_db)):
+    """Geprüfte Docker-/Git-Updates (neueste zuerst): state = snapshot | update | verify | rollback | recheck | ok |
+    rolled_back | failed | cancelled, dazu Snapshot, Prüfungen, Job-IDs (Update, Prüfung, Prüfung nach dem
+    Zurückspielen), Meldung und Ablauf."""
+    from . import updateguard
+    return updateguard.recent(db, host_id or None, max(1, min(limit, 500)))
 
 
 # --------------------------------------------------------------------------

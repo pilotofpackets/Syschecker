@@ -22,4 +22,7 @@
   <label class="lbl" for="g_act{{ g.id }}">Bei neuem Stand</label>
   <div class="ctl"><select id="g_act{{ g.id }}" name="action">{% for k, v in GIT_ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if k == g.action }}>{{ v }}</option>{% endfor %}</select>
     <div class="help">„Automatisch aktualisieren“ macht <code>git pull --ff-only</code> und startet danach das Skript – nur, wenn es keine lokalen Änderungen gibt.</div></div>
+  <label class="lbl" for="g_chk{{ g.id }}">Funktionsprüfung</label>
+  <div class="ctl"><textarea id="g_chk{{ g.id }}" name="checks" rows="3" placeholder="url https://localhost/health&#10;service nginx&#10;port 443&#10;container app-1">{{ g.checks or '' }}</textarea>
+    <div class="help">Was nach jedem Aktualisieren funktionieren muss – zusätzlich zu allen Diensten, die vorher liefen. Eine Prüfung pro Zeile: <code>url …</code>, <code>service …</code>, <code>port …</code>, <code>container …</code>. Ist der Server eine Proxmox-VM, legt syschecker vorher einen Snapshot an: bestanden → Snapshot weg, nicht bestanden → Snapshot zurückgespielt und gemeldet.</div></div>
 </div>

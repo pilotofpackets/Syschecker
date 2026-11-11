@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.12"
+AGENT_VERSION = "0.11.13"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -4975,10 +4975,31 @@ def _check_url(url: str):
         return False, str(getattr(e, "reason", e))[:200]
 
 
-def verify(params: dict, sleep=time.sleep, clock=time.time):
-    """Funktionsprüfung nach Updates/Neustart: Dienste aktiv, Ports offen, URLs antworten.
-    Wiederholt bis ``wait_seconds`` (Dienste brauchen nach dem Boot etwas). Ändert nichts."""
+def _container_states(names: list, config: dict) -> dict:
+    """{Name: (Zustand, Health)} der Container – Health aus dem Status-Text („(healthy)“, „(health: starting)“)."""
+    path = find_docker_socket(config or {})
+    if not path:
+        return {}
+    try:
+        data = DockerClient(path, timeout=30).get("/containers/json?all=1") or []
+    except Exception:  # noqa: BLE001 – Docker gerade nicht erreichbar: Container gelten als nicht gefunden
+        return {}
+    out = {}
+    for c in data:
+        status = str(c.get("Status") or "")
+        health = ("unhealthy" if "(unhealthy)" in status else "starting" if "health: starting" in status
+                  else "healthy" if "(healthy)" in status else "")
+        for n in c.get("Names") or []:
+            out[str(n).lstrip("/")] = (str(c.get("State") or ""), health)
+    return out
+
+
+def verify(params: dict, sleep=time.sleep, clock=time.time, config: dict = None):
+    """Funktionsprüfung nach Updates/Neustart: Dienste aktiv, Ports offen, URLs antworten, Container laufen (und
+    sind gesund, falls sie einen Healthcheck haben). Wiederholt bis ``wait_seconds`` (Dienste brauchen nach dem Boot
+    etwas). Ändert nichts."""
     services = [s for s in params.get("services") or [] if isinstance(s, str) and SERVICE_RE.match(s)]
+    containers = [c for c in params.get("containers") or [] if isinstance(c, str) and CONTAINER_RE.match(c)]
     ports = [int(p) for p in params.get("ports") or [] if str(p).isdigit() and 0 < int(p) < 65536]
     urls = [u for u in params.get("urls") or [] if isinstance(u, str) and re.match(r"^https?://", u)]
     deadline = clock() + max(0, min(int(params.get("wait_seconds") or 0), 900))
@@ -4997,6 +5018,14 @@ def verify(params: dict, sleep=time.sleep, clock=time.time):
             ok, text = _check_url(url)
             failed += not ok
             lines.append("%s %s: %s" % ("OK  " if ok else "FEHLER", url, text))
+        states = _container_states(containers, config) if containers else {}
+        for name in containers:
+            state, health = states.get(name, ("", ""))
+            ok = state == "running" and health not in ("unhealthy", "starting")
+            failed += not ok
+            text = ("läuft" + (" (%s)" % health if health else "")) if state == "running" else \
+                (state or "nicht gefunden")
+            lines.append("%s Container %s: %s" % ("OK  " if ok else "FEHLER", name, text))
         if not failed or clock() >= deadline:
             break
         sleep(10)
@@ -5396,7 +5425,7 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
         if jtype == "refresh":
             rc, out, err = 0, "Inventar wird neu gemeldet.\n", ""
         elif jtype == "verify":
-            rc, out, err = verify(params)
+            rc, out, err = verify(params, config=config)
         elif jtype == "update_cache":
             rc, out, err = backend.refresh()
         elif jtype == "upgrade":

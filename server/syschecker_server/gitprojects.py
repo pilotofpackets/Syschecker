@@ -132,6 +132,10 @@ def clean(body: dict, partial: bool = False) -> dict:
         if iv not in INTERVALS:
             raise ValueError("Abgleich: " + ", ".join(f"{k} ({v})" for k, v in INTERVALS.items()))
         out["interval_min"] = iv
+    if has("checks"):
+        from .verify import format_checks, parse
+        checks = str(body.get("checks") or "").strip()
+        out["checks"] = format_checks(parse(checks)) if checks else ""    # prüft und vereinheitlicht die Zeilen
     if has("action"):
         action = body.get("action") or "notify"
         if action not in ACTIONS:
@@ -145,11 +149,11 @@ def create(db: Database, host: dict, body: dict, user: str) -> dict:
     if db.one("SELECT 1 AS x FROM git_projects WHERE host_id = ? AND path = ?", (host["id"], data["path"])):
         raise ValueError("Dieses Verzeichnis ist auf dem Host schon als Projekt eingetragen")
     cur = db.execute("INSERT INTO git_projects(host_id, name, path, run_as, branch, script, script_always, "
-                     "script_timeout, script_root, interval_min, action, created_at, created_by) "
-                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     "script_timeout, script_root, interval_min, action, checks, created_at, created_by) "
+                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (host["id"], data["name"], data["path"], data["run_as"], data["branch"], data["script"],
                       data["script_always"], data["script_timeout"], data["script_root"], data["interval_min"],
-                      data["action"], now(), user))
+                      data["action"], data["checks"], now(), user))
     db.audit(user, "git.project_add", f"{host['hostname']}: {data['path']}"
                                       + (" (Startskript als root)" if data["script_root"] else ""))
     return get(db, cur.lastrowid)
@@ -452,7 +456,14 @@ def _after_check(db: Database, notifier, host: dict, p: dict) -> None:
     remote = (st.get("remote_head") or {}).get("sha", "")
     if not st.get("behind") or not remote or p["action"] == "off":
         return
-    if p["action"] == "pull" and not st.get("dirty") and not busy(db, p):
+    if p["action"] == "pull" and p.get("guard_block_sha") and p["guard_block_sha"] == remote:
+        # dieser Stand wurde nach fehlgeschlagener Funktionsprüfung zurückgespielt – nicht erneut automatisch ziehen
+        if p["notified_sha"] != remote and notifier:
+            notifier.emit("git_update", f"{host['hostname']}: {p['name']} wird nicht automatisch aktualisiert",
+                          "Dieser Stand wurde nach fehlgeschlagener Funktionsprüfung zurückgespielt. Erst ein neuerer "
+                          "Stand wird wieder automatisch gezogen – oder „Aktualisieren“ von Hand.", host)
+            db.execute("UPDATE git_projects SET notified_sha = ? WHERE id = ?", (remote, p["id"]))
+    elif p["action"] == "pull" and not st.get("dirty") and not busy(db, p):
         start(db, p, "git_pull", "automatisch")
     elif p["action"] == "notify" and p["notified_sha"] != remote and notifier:
         notifier.emit("git_update", f"{host['hostname']}: neuer Stand für {p['name']}",

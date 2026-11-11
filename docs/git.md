@@ -78,6 +78,8 @@ Alles, was das Skript tun soll, steht also im Repository und ist im Git-Verlauf 
 
 **Startskript als root:** Braucht das Skript root – z. B. ein Installationsskript mit Docker oder `systemctl` –, beim Projekt **„als root ausführen“** anhaken. Dann läuft nur das Startskript als root, `git` selbst weiter als Besitzer des Repos. Beispiel: syschecker aktualisiert seine eigene Testinstallation mit Startskript `tools/test-install.sh` und diesem Haken. **Achtung:** Wer in das Repository pushen darf, kann damit Befehle als root auf dem Server ausführen – nur für eigene, geschützte Repositories. Der Haken steht im Audit-Log und auf der Projektkarte („als root“).
 
+**Funktionsprüfung nach dem Aktualisieren:** Beim Projekt unter *Funktionsprüfung* eintragen, was danach funktionieren muss – eine Prüfung pro Zeile: `url https://localhost/health` (Antwort unter 400), `service meine-app`, `port 443`, `container meine-app-1`. Zusätzlich prüft syschecker immer alle Dienste, die vorher liefen. Ist der Server eine Proxmox-VM, entsteht vor dem Pull ein Snapshot: Prüfung bestanden → Snapshot gelöscht; nicht bestanden → Snapshot zurückgespielt, noch einmal geprüft und gemeldet, und dieser Stand wird nicht automatisch erneut gezogen. Details: [Geprüftes Update](proxmox.md#geprüftes-update-für-docker-und-git-snapshot-funktionsprüfung-zurückspielen). Per API: Feld `checks` beim Anlegen/Ändern des Projekts.
+
 ## Automatisch
 
 Je Projekt:

@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, i18n, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, vmbackup,
+from . import (__version__, api, i18n, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup,
                vmmove, vmpolicy, pvemon,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
@@ -111,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     notifier = Notifier(db, settings.offline_after)
     safety.notifier = notifier
     rollouts.notifier = notifier
+    updateguard.notifier = notifier
     backup.notifier = notifier
     vmbackup.notifier = notifier
     vmpolicy.notifier = notifier
@@ -128,6 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(vms.scheduled_task(db))
     scheduler.tasks.append(cleanup.scheduled_task(db))
     scheduler.tasks.append(rollouts.scheduled_task(db))
+    scheduler.tasks.append(updateguard.scheduled_task(db))
     scheduler.tasks.append(eol.scheduled_task(db))
     scheduler.tasks.append(appupdates.scheduled_task(db))
     scheduler.tasks.append(vmbackup.scheduled_task(db))

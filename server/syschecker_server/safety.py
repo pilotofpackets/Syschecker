@@ -23,11 +23,13 @@ from .db import JOB_TYPES, UPDATE_JOB_TYPES, Database, now
 log = logging.getLogger("syschecker.safety")
 
 SNAP_PREFIX = "sc-auto-"
+GUARD_PREFIX = "sc-guard-"           # geprüfte Updates (updateguard)
 SNAPSHOT_JOB_TYPES = UPDATE_JOB_TYPES
 REUSE = 30 * 60
 SNAPSHOT_TIMEOUT = 15 * 60
 BACKUP_TIMEOUT = 4 * 3600
-DEFAULTS = {"snapshot": True, "keep": 3, "max_days": 14, "on_error": "block", "backup_rebuild": True}
+DEFAULTS = {"snapshot": True, "keep": 3, "max_days": 14, "on_error": "block", "backup_rebuild": True,
+            "guard": True, "guard_rollback": True, "guard_wait": 180}
 ON_ERROR = {"block": "Update nicht ausführen (Job schlägt fehl)", "continue": "Update trotzdem ausführen"}
 
 notifier = None            # wird in main.py gesetzt
@@ -57,7 +59,9 @@ def save_config(db: Database, form: dict) -> dict:
     cfg = {"snapshot": bool(form.get("snapshot")), "keep": number("keep", 1, 20),
            "max_days": number("max_days", 0, 365),
            "on_error": form.get("on_error") if form.get("on_error") in ON_ERROR else "block",
-           "backup_rebuild": bool(form.get("backup_rebuild"))}
+           "backup_rebuild": bool(form.get("backup_rebuild")),
+           "guard": bool(form.get("guard")), "guard_rollback": bool(form.get("guard_rollback")),
+           "guard_wait": number("guard_wait", 0, 900)}
     db.set_setting("pve_safety", json.dumps(cfg))
     return cfg
 
@@ -68,6 +72,9 @@ def save_config(db: Database, form: dict) -> dict:
 
 def gate(db: Database, host: dict, job: dict) -> bool:
     """Für deliver_filter: False hält einen Update-Job zurück, bis der Snapshot fertig ist."""
+    from . import updateguard
+    if job["type"] in updateguard.GUARD_TYPES:
+        return updateguard.gate(db, host, job)       # Docker/Git: Snapshot, Prüfung, löschen oder zurückspielen
     if job["type"] not in SNAPSHOT_JOB_TYPES:
         return True
     state = job.get("pre_snapshot") or ""
@@ -158,6 +165,8 @@ def prune(db: Database, vm: dict, cfg: dict, client=None) -> list[str]:
     if cfg["max_days"]:
         limit = time.time() - cfg["max_days"] * 86400
         doomed += [s for s in auto[-cfg["keep"]:] if s["time"] and s["time"] < limit]
+        # übrig gebliebene Snapshots geprüfter Updates (zurückgespielt oder Löschen fehlgeschlagen)
+        doomed += [s for s in snaps if (s["name"] or "").startswith(GUARD_PREFIX) and s["time"] and s["time"] < limit]
     deleted = []
     for s in doomed:
         upid = client.snapshot_delete(vm["node"], vm["vmid"], s["name"], vm["kind"])
@@ -178,7 +187,7 @@ def prune_expired(db: Database) -> int:
     limit = time.time() - cfg["max_days"] * 86400
     count = 0
     for vm in vms.list_vms(db):
-        if any((s["name"] or "").startswith(SNAP_PREFIX) and s["time"] and s["time"] < limit for s in vm["snapshots"]):
+        if any((s["name"] or "").startswith((SNAP_PREFIX, GUARD_PREFIX)) and s["time"] and s["time"] < limit for s in vm["snapshots"]):
             try:
                 count += len(prune(db, vm, cfg))
             except (proxmox.ProxmoxError, OSError) as e:
@@ -197,6 +206,8 @@ def job_note(job: dict) -> str | None:
         return f"Snapshot vorher: {state[7:]} (gemeinsam mit vorherigem Update)"
     if state.startswith("failed:"):
         return f"Snapshot fehlgeschlagen: {state[7:]}"
+    if state.startswith("guard:"):
+        return f"Snapshot vorher: {state[6:]} (geprüftes Update)" if state[6:] else None
     return None
 
 

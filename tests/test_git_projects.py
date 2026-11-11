@@ -85,7 +85,8 @@ def test_auto_pull_and_failure_event(api, client, app, git_repo):
     with open(os.path.join(git_repo["app"], "deploy.sh"), "a") as f:
         f.write("# lokal\n")
     api.post(f"/api/v1/git-projects/{pid}/pull")
-    assert agent_round(client, git_repo["cfg"]) == [("git_pull", "failed")]
+    # dazu die Funktionsprüfung des vorigen (geprüften) Updates
+    assert [r for r in agent_round(client, git_repo["cfg"]) if r[0] != "verify"] == [("git_pull", "failed")]
     kinds = [e["kind"] for e in app.state.db.query("SELECT kind FROM app_events")]
     assert "git_failed" in kinds and "job_failed" not in kinds
     assert api.get(f"/api/v1/git-projects/{pid}").json()["state"] == "dirty"
@@ -358,8 +359,8 @@ def test_commit_list_and_pull_up_to_commit(web, api, app, git_repo):
     # alter Agent: zuerst Update, sonst würde er „target“ ignorieren und alles holen
     db.execute("UPDATE hosts SET agent_version = '0.11.8' WHERE id = ?", (hid,))
     assert api.post(f"/api/v1/git-projects/{pid}/pull", json={"target": st["remote_head"]["sha"]}).status_code == 200
-    types = [j["type"] for j in db.query("SELECT type FROM jobs WHERE host_id = ? AND status = 'pending' ORDER BY id",
-                                         (hid,))]
+    types = [j["type"] for j in db.query("SELECT type FROM jobs WHERE host_id = ? AND status = 'pending' "
+                                         "AND type != 'verify' ORDER BY id", (hid,))]   # verify: geprüftes Update
     assert types == ["agent_update", "git_pull"]
 
 

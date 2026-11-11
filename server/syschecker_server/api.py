@@ -358,8 +358,8 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
     if jtype == "verify":
         from .verify import clean as clean_checks
         clean.update(clean_checks(params))
-        if not (clean["services"] or clean["ports"] or clean["urls"]):
-            raise ValueError("Mindestens eine Prüfung angeben (Dienst, Port oder URL)")
+        if not (clean["services"] or clean["ports"] or clean["urls"] or clean.get("containers")):
+            raise ValueError("Mindestens eine Prüfung angeben (Dienst, Port, URL oder Container)")
     if jtype == "compose_update":
         project = str(params.get("project") or "").strip()
         if not CONTAINER_RE.match(project):
@@ -803,6 +803,8 @@ def agent_job_result(job_id: int, result: JobResult, request: Request, host: dic
     if host.get("pending") or not db.finish_job(host["id"], job_id, result.status, result.exit_code, result.output):
         raise HTTPException(status_code=404, detail="Job nicht gefunden oder nicht in Ausführung")
     job = db.get_job(job_id) or {}
+    from . import updateguard
+    updateguard.on_job_result(db, job_id)              # geprüftes Update: Prüfung starten bzw. auswerten
     if (job.get("type") or "").startswith("git_"):
         from . import gitprojects
         if gitprojects.on_result(db, request.app.state.notifier, host, job, result.status, result.output or ""):

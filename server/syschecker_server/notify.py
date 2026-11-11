@@ -76,6 +76,8 @@ EVENTS = {
     "git_update": ("Git-Projekt: neuer Stand auf dem Server (z. B. GitHub)", True),
     "git_pulled": ("Git-Projekt aktualisiert (pull + Startskript)", True),
     "git_failed": ("Git-Projekt: Abgleich, Pull oder Startskript fehlgeschlagen", True),
+    "update_rolled_back": ("Docker-/Git-Update nicht in Ordnung – Snapshot zurückgespielt", True),
+    "update_check_failed": ("Funktionsprüfung nach Docker-/Git-Update fehlgeschlagen (nicht zurückgespielt)", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -91,7 +93,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "restore_test_failed": "critical", "restore_test_ok": "ok",
             "client_orphaned": "warning", "device_discovered": "info", "host_security": "critical",
             "vm_moved": "info", "vm_move_failed": "critical", "vm_restored": "ok", "vm_restore_failed": "critical",
-            "git_update": "info", "git_pulled": "ok", "git_failed": "critical"}
+            "git_update": "info", "git_pulled": "ok", "git_failed": "critical",
+            "update_rolled_back": "critical", "update_check_failed": "critical"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
