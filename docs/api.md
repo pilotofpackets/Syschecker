@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**377 Endpunkte.**
+**380 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -277,6 +277,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/proxmox/health/check` | operator | Jetzt prüfen (sonst alle 5 Minuten); liefert die Probleme je Umgebung. |
 | GET | `/api/v1/proxmox/health/settings` | viewer | Api Health Settings |
 | PUT | `/api/v1/proxmox/health/settings` | admin | Grenzwerte: storage_warn/storage_crit (%), forecast_days, cert_days, mem_warn (%), load_factor, enabled. |
+| GET | `/api/v1/proxmox/restores/{rid}` | viewer | Restore Status |
 | GET | `/api/v1/proxmox/safety` | admin | Get Safety |
 | PUT | `/api/v1/proxmox/safety` | admin | Set Safety |
 | GET | `/api/v1/proxmox/sync` | viewer | Zeitpunkt des letzten Abgleichs und Fehler je Umgebung. |
@@ -298,6 +299,8 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/migrate` | operator | Auf einen anderen Node derselben Umgebung verschieben (laufende VMs live, lokale Platten werden mitkopiert; Container mit kurzem Neustart). Läuft im Hintergrund; Stand unter GET /proxmox/vm-moves/{move_id}. |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/move` | admin | In eine andere Proxmox-Umgebung verschieben, z. B. von Test nach Produktion (Proxmox-Remote-Migration, von Proxmox als experimentell gekennzeichnet). Der Quell-Cluster verbindet sich dazu selbst mit dem Ziel-Node (Port 8 |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/rebuild` | admin | VM löschen und nach ihrem Bauplan neu erstellen (im Hintergrund, Fortschritt im Bauplan). |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/restore` | operator | VM aus einem Backup wiederherstellen (läuft im Hintergrund; Stand: GET /api/v1/proxmox/restores/{id}). |
+| GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/restores` | viewer | Letzte Wiederherstellungen dieser VM (auch als neue VM) mit Schritten und Ergebnis. |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots` | operator | Snapshot Create |
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}` | admin | Snapshot Delete |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}/rollback` | admin | VM auf einen Snapshot zurücksetzen – alles danach Geänderte geht verloren. |

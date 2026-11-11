@@ -726,6 +726,21 @@ CREATE TABLE IF NOT EXISTS pve_health (
     checked_at  INTEGER NOT NULL,
     error       TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS vm_restores (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    cluster_id  INTEGER NOT NULL,
+    vmid        INTEGER NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',
+    volid       TEXT NOT NULL,
+    mode        TEXT NOT NULL,                  -- new | replace
+    new_vmid    INTEGER,
+    status      TEXT NOT NULL,                  -- running | ok | failed
+    message     TEXT NOT NULL DEFAULT '',
+    log         TEXT NOT NULL DEFAULT '',
+    started_at  INTEGER NOT NULL,
+    finished_at INTEGER,
+    created_by  TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS backup_target_checks (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     target_id INTEGER NOT NULL,

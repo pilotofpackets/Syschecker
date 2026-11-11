@@ -277,6 +277,17 @@ Damit eine kaputte Kopie nicht erst im Ernstfall auffällt, prüft das Hook-Skri
 
 Das Ergebnis steht im Aufgabenprotokoll von Proxmox (`syschecker-check: OK …` bzw. `FEHLER …`); syschecker übernimmt es, zeigt es auf der Ziel-Karte (*Am Ziel geprüft*) und in der Sicherungs-Übersicht (*Außer Haus* wird rot, wenn die Prüfung fehlschlägt). Fehler melden das Ereignis „Backup oder Backup-Kopie fehlgeschlagen“, die Behebung „Kopie außer Haus wieder in Ordnung“. Ältere Einrichtungen prüfen erst, nachdem die *Einrichtung auf den Nodes* einmal erneut ausgeführt wurde.
 
+### Wiederherstellen aus syschecker
+
+Auf der Seite jeder VM unter **Wiederherstellen → ↺ Aus Backup wiederherstellen**: Stand auswählen (alle Backups, die Proxmox für die VM kennt – Proxmox-Storages und Proxmox Backup Server), dann:
+
+- **Als neue VM** (Operator): neben der bestehenden, mit der nächsten freien VMID, eigenem Name (Standard `<Name>-restore`), neuen MAC-Adressen und neuer Hardware-UUID. Die Netzwerkkarten sind getrennt und die VM bleibt aus, solange du nichts anderes wählst – so kommt keine IP doppelt ins Netz. Gut, um Dateien herauszuholen oder einen alten Stand anzusehen.
+- **Bestehende VM ersetzen** (nur Admin, Name der VM zur Bestätigung): sichert auf Wunsch zuerst den aktuellen Stand (Sicherheitsnetz, Standard an – so lässt sich das Zurückspielen rückgängig machen), fährt die VM herunter (reagiert sie nicht, wird sie gestoppt), spielt das Backup über dieselbe VMID und startet sie wieder, wenn sie lief. Alles auf der VM nach dem Backup geht verloren.
+
+Die Wiederherstellung läuft im Hintergrund; Schritte und Ergebnis stehen auf der VM-Seite (aktualisiert sich selbst), Meldungen „VM aus einem Backup wiederhergestellt“ bzw. „Wiederherstellung einer VM fehlgeschlagen“. API: `POST /api/v1/proxmox/vms/{cluster_id}/{vmid}/restore` (202, läuft im Hintergrund), `GET /api/v1/proxmox/restores/{id}`, `GET /api/v1/proxmox/vms/{cluster_id}/{vmid}/restores`. Nötige Rechte im Proxmox-Token: `VM.Allocate`, `VM.Config.*`, `VM.PowerMgmt`, `Datastore.AllocateSpace` und `Datastore.Audit` auf dem Backup-Storage.
+
+Sicherungen, die nur außer Haus liegen (S3, Borg, Restic …), erst wie unten beschrieben auf einen Proxmox-Storage zurückholen – dann erscheinen sie in der Liste.
+
 ### Wiederherstellen von einem externen Ziel
 
 ```

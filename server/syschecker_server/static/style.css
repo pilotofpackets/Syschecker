@@ -983,3 +983,4 @@ pre.cmd { margin: 0; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; 
 .cpill.warn { background: color-mix(in srgb, var(--warn) 14%, var(--panel)); color: var(--warn); }
 .cpill.crit { background: color-mix(in srgb, var(--crit) 12%, var(--panel)); color: var(--crit); font-weight: 600; }
 .cover-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 16px; font-size: 13px; }
+.restore-list { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; padding-right: 4px; }

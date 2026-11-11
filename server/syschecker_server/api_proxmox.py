@@ -20,9 +20,9 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import catalog, proxmox, safety, vmmove, vms
+from . import catalog, proxmox, restore, safety, vmmove, vms
 from .db import Database
-from .deps import api_role, get_db
+from .deps import api_role, api_user, get_db
 from .provisioning import base_url, ca_pem
 from .web_proxmox import _require_vm
 
@@ -634,3 +634,49 @@ def delete_template(tid: int, user: str = Depends(api_role("admin")), db: Databa
     catalog.delete(db, tid)
     db.audit(user, "vm_template.delete", str(tid))
     return {"deleted": True, "name": tpl["name"]}
+
+
+class RestoreIn(BaseModel):
+    volid: str = Field(description="Backup (volid aus GET /api/v1/proxmox/vms/{cluster_id}/{vmid}, Feld backups)")
+    mode: str = Field("new", description="new = als neue VM (Netz getrennt, nicht gestartet), replace = bestehende VM "
+                                         "überschreiben (nur Admin, confirm_name nötig)")
+    name: str = Field("", description="nur new: Name der neuen VM (leer = <Name>-restore)")
+    storage: str = Field("", description="Ziel-Storage für die Platten (leer = wie im Backup)")
+    start: bool | None = Field(None, description="danach starten (Standard: new nein, replace ja wenn sie lief)")
+    network: bool | None = Field(None, description="nur new: Netzwerkkarten verbunden lassen (Standard: getrennt)")
+    backup_first: bool = Field(True, description="nur replace: vorher den aktuellen Stand sichern")
+    confirm_name: str = Field("", description="nur replace: Name der VM zur Bestätigung")
+
+
+@router.post("/proxmox/vms/{cluster_id}/{vmid}/restore", status_code=202)
+def vm_restore(cluster_id: int, vmid: int, body: RestoreIn, request: Request, user: str = Depends(api_role("operator")),
+               db: Database = Depends(get_db)):
+    """VM aus einem Backup wiederherstellen (läuft im Hintergrund; Stand: GET /api/v1/proxmox/restores/{id})."""
+    from .db import has_role
+    vm = _vm_or_404(db, cluster_id, vmid)
+    _require_vm(db, user, cluster_id, vmid)
+    data = {k: v for k, v in body.model_dump().items() if v is not None}
+    try:
+        opts = restore.validate(vm, data)
+        if opts["mode"] == "replace" and not has_role(api_user(request)["role"], "admin"):
+            raise HTTPException(status_code=403, detail="Eine VM ersetzen dürfen nur Admins")
+        rid = restore.start(db, vm, opts, user)
+    except ValueError as e:
+        raise _bad(str(e))
+    db.audit(user, f"vm.restore_{opts['mode']}", f"{cluster_id}/{vmid} {opts['volid']} (API)")
+    return restore.get(db, rid)
+
+
+@router.get("/proxmox/vms/{cluster_id}/{vmid}/restores")
+def vm_restores(cluster_id: int, vmid: int, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Letzte Wiederherstellungen dieser VM (auch als neue VM) mit Schritten und Ergebnis."""
+    _vm_or_404(db, cluster_id, vmid)
+    return restore.history(db, cluster_id, vmid, limit=50)
+
+
+@router.get("/proxmox/restores/{rid}")
+def restore_status(rid: int, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    r = restore.get(db, rid)
+    if not r:
+        raise HTTPException(status_code=404, detail="Wiederherstellung nicht gefunden")
+    return r

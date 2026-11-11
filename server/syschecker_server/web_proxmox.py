@@ -7,7 +7,7 @@ import json
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import catalog, proxmox, safety, vmmove, vms
+from . import catalog, proxmox, restore, safety, vmmove, vms
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem
@@ -222,7 +222,8 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
                   safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX, move_nodes=nodes,
                   node_stages={n: proxmox.stage_of(cluster, n) for n in nodes}, node_error=node_error,
                   move_clusters=others, moves=vmmove.moves(db, cluster_id, vmid, limit=10),
-                  move_running=vmmove.running(db, cluster_id, vmid))
+                  move_running=vmmove.running(db, cluster_id, vmid),
+                  restores=restore.history(db, cluster_id, vmid), RESTORE_MODES=restore.MODES)
 
 
 def can_operate(db: Database, user: str) -> bool:
@@ -418,3 +419,27 @@ def vm_template_delete(tid: int, user: str = Depends(web_role("admin")), db: Dat
     catalog.delete(db, tid)
     db.audit(user, "vm_template.delete", str(tid))
     return redirect("/vm-templates", msg="Vorlage gelöscht")
+
+
+@router.post("/vms/{cluster_id}/{vmid}/restore")
+async def vm_restore(cluster_id: int, vmid: int, request: Request, user: str = Depends(web_role("operator")),
+                     db: Database = Depends(get_db)):
+    """Aus einem Backup wiederherstellen: als neue VM (Operator) oder die bestehende ersetzen (Admin)."""
+    from .db import has_role
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm:
+        raise HTTPException(status_code=404)
+    _require_vm(db, user, cluster_id, vmid)
+    form = dict(await request.form())
+    for k in ("start", "network", "backup_first"):
+        form.setdefault(k, "")
+    try:
+        opts = restore.validate(vm, form)
+        if opts["mode"] == "replace" and not has_role((db.get_user(user) or {}).get("role") or "viewer", "admin"):
+            raise ValueError("Eine VM ersetzen dürfen nur Admins – „Als neue VM“ geht auch für Operatoren")
+        rid = restore.start(db, vm, opts, user)
+    except ValueError as e:
+        return redirect(f"/vms/{cluster_id}/{vmid}#dlg-restore", err=str(e))
+    db.audit(user, f"vm.restore_{opts['mode']}", f"{cluster_id}/{vmid} {opts['volid']}")
+    return redirect(f"/vms/{cluster_id}/{vmid}#wiederherstellen",
+                    msg=f"Wiederherstellung #{rid} gestartet – Fortschritt unter „Wiederherstellen“")

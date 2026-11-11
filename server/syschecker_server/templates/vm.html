@@ -43,6 +43,71 @@
     Snapshots mit <code>sc-auto-</code> legt das Sicherheitsnetz vor Updates an. Nötiges Recht im Proxmox-Token: <code>VM.Snapshot</code> bzw. <code>VM.Snapshot.Rollback</code>.</p>
 </div>
 {% endif %}
+{% if not vm.template %}
+<div class="panel" id="wiederherstellen">
+  <div class="toolbar" style="margin:0"><h2 style="margin:0">Wiederherstellen</h2>
+    {% if can('operator') and vm.backups %}<button type="button" data-open="dlg-restore">↺ Aus Backup wiederherstellen</button>{% endif %}</div>
+  {% if restores|selectattr('status', 'equalto', 'running')|list %}<meta name="sc-refresh" content="5">{% endif %}
+  {% if not vm.backups %}<p class="muted" style="margin:8px 0 0">Keine Backups dieser VM in Proxmox gefunden. Sicherungen einrichten: <a href="/vm-policies">Proxmox → Sicherung</a>.</p>
+  {% elif not restores %}<p class="muted" style="margin:8px 0 0">{{ vm.backups|length }} Backup(s) vorhanden, zuletzt {{ vm.backups[-1].time|ago }}. Zurückspielen geht als neue VM (die bestehende bleibt unberührt) oder über die bestehende VM.</p>{% endif %}
+  {% if restores %}
+  <div class="rowlist" style="--rl-cols: auto minmax(0, 1.3fr) minmax(0, 1.6fr) auto; margin-top:10px">
+    {% for r in restores %}
+    <div class="rl-row compact">
+      <span class="ev-icon {{ 'ok' if r.status == 'ok' else 'crit' if r.status == 'failed' else 'warn' }}" aria-hidden="true">{{ {'ok': '✓', 'failed': '✕'}.get(r.status, '…') }}</span>
+      <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ RESTORE_MODES[r.mode] }}{% if r.new_vmid and r.new_vmid != vm.vmid %} → <a href="/vms/{{ r.cluster_id }}/{{ r.new_vmid }}">VM {{ r.new_vmid }}</a>{% endif %}</div>
+        <div class="rl-sub mono" title="{{ r.volid }}">{{ r.volid[-60:] }}</div></div>
+      <div class="rl-main"><div class="rl-sub">{{ r.message or ('läuft …' if r.status == 'running' else '') }}</div>
+        {% if r.log %}<details style="margin-top:2px"><summary class="muted" style="font-size:12px">Schritte</summary><pre style="font-size:11.5px;margin:4px 0 0">{{ r.log }}</pre></details>{% endif %}</div>
+      <div class="ev-time" title="{{ r.started_at|dt }}">{{ r.started_at|ago }}<div class="rl-sub">{{ r.created_by }}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% if can('operator') and vm.backups %}
+{% call m.drawer('dlg-restore', 'Aus Backup wiederherstellen', vm.name ~ ' (' ~ vm.vmid ~ ')', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/restore', submit='Wiederherstellen') %}
+  <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Welcher Stand?</div>
+    <div class="restore-list">
+      {% for b in vm.backups|reverse %}
+      <label class="choice"><input type="radio" name="volid" value="{{ b.volid }}" {{ 'checked' if loop.first }}><span><strong>{{ b.time|dt }}{% if loop.first %} <b class="badge ok">neuester</b>{% endif %}</strong><small>{{ b.storage }} · {{ b.size|bytes }} · {{ b.time|ago }}</small></span></label>
+      {% endfor %}
+    </div>
+  </div></div>
+  <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Wie?</div>
+    <div class="choices">
+      <label class="choice"><input type="radio" name="mode" value="new" checked><span><strong>➕ Als neue VM</strong><small>Neben der bestehenden – z. B. um Dateien herauszuholen. Neue VMID, neue MAC-Adressen; die bestehende VM bleibt unberührt.</small></span></label>
+      <label class="choice danger"><input type="radio" name="mode" value="replace" {{ 'disabled' if not can('admin') }}><span><strong>↺ Bestehende VM ersetzen</strong><small>Fährt die VM herunter und spielt den Stand darüber. Alles nach dem Backup geht verloren.{% if not can('admin') %} Nur für Admins.{% endif %}</small></span></label>
+    </div>
+  </div></div>
+  <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Optionen</div>
+    <div class="r-new fields">
+      <label class="field">Name der neuen VM<input name="name" placeholder="{{ vm.name or vm.vmid }}-restore"></label>
+      <label class="field">Ziel-Storage (leer = wie im Backup)<input name="storage" placeholder="z. B. local-lvm"></label>
+    </div>
+    <label class="r-new toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="network" value="1"> Netzwerk verbunden lassen <span class="muted" style="font-size:12.5px">(Vorsicht: gleiche IP wie die Original-VM)</span></label>
+    <label class="r-new toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="start" value="1"> Danach starten</label>
+    <label class="r-replace toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="backup_first" value="1" checked> Vorher den aktuellen Stand sichern (empfohlen – so lässt sich das Zurückspielen rückgängig machen)</label>
+    <label class="r-replace field">Zum Bestätigen den Namen der VM eintragen: <strong>{{ vm.name or vm.vmid }}</strong><input name="confirm_name" autocomplete="off"></label>
+  </div></div>
+  <script>
+  (function () {
+    var d = document.getElementById('dlg-restore'); if (!d) return;
+    var f = d.querySelector('form');
+    function sync() {
+      var rep = (f.querySelector('input[name=mode]:checked') || {}).value === 'replace';
+      f.querySelectorAll('.r-new').forEach(function (e) { e.hidden = rep; });
+      f.querySelectorAll('.r-replace').forEach(function (e) { e.hidden = !rep; });
+      f.elements.confirm_name.required = rep;
+      var b = d.querySelector('.drawer-foot button[type=submit]'); if (b) b.classList.toggle('danger', rep);
+    }
+    f.addEventListener('change', sync); sync();
+  })();
+  </script>
+{% endcall %}
+{% endif %}
+{% endif %}
+
 <div class="panel">
   <h2 style="margin-top:0">Zuordnung</h2>
   <dl class="facts">
