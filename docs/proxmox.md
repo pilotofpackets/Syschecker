@@ -128,6 +128,8 @@ Für **Compose-Updates** (`compose_update`: pull + up) und **Git-Projekte** (`gi
 5. **Bestanden → Snapshot löschen.** Ist nur das Update fehlgeschlagen, die Funktion aber gegeben (z. B. Registry nicht erreichbar, alte Container laufen weiter), bleibt es bei der normalen Meldung „Job fehlgeschlagen“.
 6. **Nicht bestanden → Snapshot zurückspielen** (Haken *Snapshot automatisch zurückspielen*): VM auf den Snapshot zurücksetzen, wieder starten, falls sie lief, und **noch einmal prüfen**. Meldung **„Update zurückgespielt“** (kritisch) mit dem, was fehlte, und ob danach wieder alles läuft. Der Snapshot bleibt bis zum Aufräumen nach *Höchstens Tage* stehen.
 
+**Der Server von syschecker selbst** (z. B. syschecker aktualisiert sich per Git-Projekt mit `tools/test-install.sh`) bekommt **keinen** Snapshot und wird **nie** zurückgespielt – syschecker würde sich sonst mitten im Vorgang samt Datenbank selbst zurücksetzen und das Update danach erneut anstoßen. Dort wird nur geprüft und gemeldet. Erkannt wird der eigene Server an der öffentlichen Adresse (`SYSCHECKER_PUBLIC_URL` bzw. *Benachrichtigungen → Adresse*: IP oder Name passt zum Host) und – ohne Docker – an der machine-id.
+
 Ohne Haken bei *zurückspielen* wird nur gemeldet („Funktionsprüfung nach Update fehlgeschlagen“), der Snapshot bleibt zum Zurücksetzen von Hand. Hosts, die **keine Proxmox-VM** sind, werden genauso geprüft und gemeldet – zurückspielen geht dort nicht.
 
 **Git:** Ein Stand, der zurückgespielt wurde, wird bei *automatisch aktualisieren* **nicht** erneut gezogen (sonst: pull, Fehler, zurück, pull …). Es gibt einmal die Meldung „wird nicht automatisch aktualisiert“; erst ein neuerer Commit oder *Aktualisieren* von Hand hebt die Sperre auf (Projektkarte: „Stand … gesperrt“).

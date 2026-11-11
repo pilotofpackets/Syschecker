@@ -39,6 +39,7 @@ STATES = {"snapshot": "Snapshot wird erstellt", "update": "Update läuft", "veri
           "cancelled": "abgebrochen"}
 STATE_COLOR = {"ok": "ok", "rolled_back": "warn", "failed": "crit", "cancelled": "muted"}
 notifier = None                 # wird in main.py gesetzt
+server_url = ""                 # öffentliche Adresse von syschecker (main.py) – erkennt den eigenen Server
 _busy: set = set()               # Job-IDs, für die gerade ein Snapshot entsteht
 _working: set = set()            # Einträge, bei denen gerade zurückgespielt bzw. aufgeräumt wird
 _lock = threading.Lock()
@@ -161,20 +162,25 @@ def gate(db: Database, host: dict, job: dict) -> bool:
         vm = vms.vm_for_host(db, host["id"]) if cfg.get("snapshot", True) else None
         if vm and vm.get("template"):
             vm = None
+        own = bool(vm) and is_server_host(db, host)
+        if own:
+            vm = None
         wait = int(cfg.get("guard_wait") or verify.DEFAULT_WAIT)
         checks = checks_for(db, host["id"], job, wait)
         gid = int(db.execute(
             "INSERT INTO update_guards(job_id, host_id, job_type, label, cluster_id, vmid, was_running, state, "
-            "checks_json, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "checks_json, detail_json, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (job["id"], host["id"], job["type"], label(db, host["id"], job), vm["cluster_id"] if vm else None,
              vm["vmid"] if vm else None, 0 if vm and vm.get("status") == "stopped" else 1,
-             "snapshot" if vm else "update", json.dumps(checks), now())).lastrowid)
+             "snapshot" if vm else "update", json.dumps(checks), json.dumps({"own_server": own} if own else {}),
+             now())).lastrowid)
         n = sum(len(checks.get(k) or []) for k in ("services", "ports", "urls", "containers"))
         _log(db, gid, f"Funktionsprüfung festgelegt: {n} Prüfung(en)" + (
             f" (Container: {', '.join(checks['containers'])})" if checks.get("containers") else ""))
         if not vm:
-            _log(db, gid, "Keine Proxmox-VM (oder Snapshot abgeschaltet): es wird nur geprüft – zurückspielen ist "
-                          "nicht möglich")
+            _log(db, gid, "Server von syschecker selbst: kein Snapshot und kein Zurückspielen (syschecker würde sich "
+                          "selbst zurücksetzen) – es wird nur geprüft und gemeldet" if own else
+                 "Keine Proxmox-VM (oder Snapshot abgeschaltet): es wird nur geprüft – zurückspielen ist nicht möglich")
             db.execute("UPDATE jobs SET pre_snapshot = 'guard:' WHERE id = ?", (job["id"],))
             with _lock:
                 _busy.discard(job["id"])
@@ -186,6 +192,37 @@ def gate(db: Database, host: dict, job: dict) -> bool:
         raise
     threading.Thread(target=_snapshot, args=(db, gid, dict(job), dict(host), vm, cfg),
                      name=f"guard-snapshot-{job['id']}", daemon=True).start()
+    return False
+
+
+def is_server_host(db: Database, host: dict) -> bool:
+    """Ist das der Server, auf dem syschecker selbst läuft? Dort kein Snapshot und kein Zurückspielen: syschecker
+    würde sich mitten im Vorgang selbst (samt Datenbank) zurücksetzen und das Update danach erneut anstoßen.
+    Erkannt an der öffentlichen Adresse (IP oder Name) und – ohne Docker – an der machine-id."""
+    import ipaddress
+    import urllib.parse
+    from .notify import load_config
+    urls = [server_url, (load_config(db) or {}).get("public_url") or ""]
+    names = {(urllib.parse.urlsplit(u).hostname or "").lower() for u in urls if u}
+    names.discard("")
+    ips = {r["address"] for r in db.query("SELECT address FROM ip_addresses WHERE host_id = ?", (host["id"],))}
+    hostname = (host.get("hostname") or "").lower()
+    for n in names:
+        try:
+            ipaddress.ip_address(n)
+            if n in ips:
+                return True
+        except ValueError:
+            if hostname and n.split(".")[0] == hostname.split(".")[0]:
+                return True
+    try:
+        with open("/etc/machine-id") as f:
+            mid = f.read().strip()
+        row = db.one("SELECT machine_id FROM hosts WHERE id = ?", (host["id"],)) or {}
+        if mid and mid == (row.get("machine_id") or ""):
+            return True
+    except OSError:
+        pass
     return False
 
 
@@ -324,7 +361,8 @@ def _failed(db: Database, g: dict, why: str) -> None:
                                                     f"bestanden ({why}) – Snapshot {g['snapshot']} zurückgespielt.")
         threading.Thread(target=_rollback, args=(db, g["id"]), name=f"guard-rollback-{g['id']}", daemon=True).start()
         return
-    reason = ("keine Proxmox-VM bzw. kein Snapshot" if not g["snapshot"] else
+    reason = ("Server von syschecker selbst" if g["detail"].get("own_server") else
+              "keine Proxmox-VM bzw. kein Snapshot" if not g["snapshot"] else
               "automatisches Zurückspielen ist abgeschaltet")
     msg = f"{g['label']}: Funktionsprüfung nach dem Update nicht bestanden ({why}). Nicht zurückgespielt ({reason})" + \
         (f" – Snapshot {g['snapshot']} bleibt zum Zurücksetzen von Hand." if g["snapshot"] else ".")

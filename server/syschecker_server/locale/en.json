@@ -2637,6 +2637,8 @@
   "Server und Clients": "Servers and clients",
   "Server und Clients getrennt steuern: Massen-Jobs, Zeitpläne, Rollouts, Patch-Bericht je Rolle": "Control servers and clients separately: bulk jobs, schedules, rollouts, patch report per role",
   "Server und Clients: Rolle je Host, eigene Regeln für Clients (nicht verbunden statt offline, verwaist nach 30 Tagen)": "Servers and clients: role per host, separate rules for clients (not connected instead of offline, orphaned after 30 days)",
+  "Server von syschecker selbst": "syschecker's own server",
+  "Server von syschecker selbst: kein Snapshot und kein Zurückspielen (syschecker würde sich selbst zurücksetzen) – es wird nur geprüft und gemeldet": "syschecker's own server: no snapshot and no rollback (syschecker would roll itself back) – only checking and reporting",
   "Server-Adresse & Umzug": "Server address & move",
   "Server-Adresse umgestellt: ": "Server address switched: ",
   "Server-Schlüssel": "Server key",

@@ -112,6 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     safety.notifier = notifier
     rollouts.notifier = notifier
     updateguard.notifier = notifier
+    updateguard.server_url = settings.public_url
     backup.notifier = notifier
     vmbackup.notifier = notifier
     vmpolicy.notifier = notifier

@@ -203,3 +203,28 @@ def test_interrupted_snapshot_and_rollback_recover(app, client, pve):
     updateguard.advance_all(db)
     g = updateguard.get(db, g["id"])
     assert g["state"] == "failed" and "unterbrochen" in g["message"]
+
+
+def test_own_server_is_never_rolled_back(app, client, pve, monkeypatch):
+    """syschecker aktualisiert sich selbst (Git-Projekt auf seiner eigenen VM): kein Snapshot, kein Zurückspielen."""
+    db = app.state.db
+    hid, a = vm_host(app, client)
+    db.execute("INSERT INTO ip_addresses(host_id, iface, family, address) VALUES(?, 'ens18', 'inet', '10.20.1.124')",
+               (hid,))
+    monkeypatch.setattr(updateguard, "server_url", "http://10.20.1.124:8000")
+    jid = db.create_job(hid, "compose_update", {"project": "shop"}, "admin")
+    assert [j["id"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == [jid]     # sofort, ohne Snapshot
+    g = updateguard.for_job(db, jid)
+    assert g["snapshot"] == "" and g["detail"]["own_server"] and "Server von syschecker selbst" in g["log"]
+    assert not [n for n in snap_names(pve) if n.startswith("sc-guard-")]
+    answer(a, jid)
+    g = updateguard.get(db, g["id"])
+    a.get("/api/v1/agent/jobs")
+    answer(a, g["verify_job_id"], ok=False, output="FEHLER Dienst docker: failed\n")
+    g = updateguard.get(db, g["id"])
+    assert g["state"] == "failed" and "Server von syschecker selbst" in g["message"] and not pve.rolled_back
+    # über den Namen in der Adresse
+    monkeypatch.setattr(updateguard, "server_url", "https://fremd01.lan")
+    assert updateguard.is_server_host(db, db.get_host(hid))
+    monkeypatch.setattr(updateguard, "server_url", "https://anderer.lan")
+    assert not updateguard.is_server_host(db, db.get_host(hid))
