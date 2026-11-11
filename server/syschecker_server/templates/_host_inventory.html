@@ -38,7 +38,7 @@
       <tr><th>Dienst</th><th>Autostart</th><th>Status</th><th>Beschreibung</th></tr>
       {% for s in services %}
       <tr><td><a href="/services/{{ s.name|urlq }}">{{ s.name }}</a></td>
-        <td><span class="badge {{ 'ok' if s.enabled == 'enabled' else 'crit' if s.enabled == 'masked' else '' }}">{{ s.enabled or '–' }}</span>
+        <td><span class="badge {{ 'ok' if s.enabled in ('enabled', 'socket') else 'crit' if s.enabled == 'masked' else '' }}"{% if s.enabled == 'socket' %} title="startet über Socket-Aktivierung bei der ersten Verbindung (z. B. ssh.socket)"{% endif %}>{{ 'über Socket' if s.enabled == 'socket' else s.enabled or '–' }}</span>
           {% if s.enabled == 'enabled' and s.preset == 'disabled' %}<span class="badge warn" title="Distribution liefert den Dienst deaktiviert aus">nicht Standard</span>{% endif %}</td>
         <td><span class="badge {{ 'ok' if s.active == 'active' else 'crit' if s.active == 'failed' else '' }}">{{ s.active }}</span> <span class="muted">{{ s.sub }}</span></td>
         <td class="muted">{{ s.description }}</td></tr>

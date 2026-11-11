@@ -63,6 +63,13 @@ def flavor_for(host: dict) -> str:
     return versions.flavor_for(host.get("pkg_manager"))
 
 
+def socket_activated(host: dict, name: str, sv: dict) -> bool:
+    """Dienst startet über Socket-Aktivierung, obwohl der Agent das (vor 0.11.14) nicht meldet: SSH ab Ubuntu 22.10
+    läuft über ssh.socket – ssh.service ist dort absichtlich „disabled“ und startet bei der ersten Verbindung."""
+    return (name == "ssh" and sv.get("enabled") == "disabled" and (host.get("os_id") or "") == "ubuntu"
+            and _ver(host.get("os_version")) >= (22, 10))
+
+
 def same_os_version(have: str | None, wanted: str) -> bool:
     """Gleiche OS-Version – so genau, wie der Host sie meldet: Ubuntu nennt in VERSION_ID nur „24.04“ (ohne
     Punktstand .1/.2 …), Debian nur „12“. Profil „26.04.1“ passt also zu „26.04“, „24.04“ aber nicht."""
@@ -190,12 +197,13 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
                 elif sv["active"] != "active":
                     issues.append({"kind": "service", "severity": "critical", "service": name,
                                    "message": f"Dienst {name} läuft nicht ({sv['active']})"})
-                elif sv["enabled"] not in ("enabled", "static", "alias", "indirect", "generated"):
+                elif sv["enabled"] not in ("enabled", "static", "alias", "indirect", "generated", "socket") \
+                        and not socket_activated(host, name, sv):
                     issues.append({"kind": "service", "severity": "warning", "service": name,
                                    "message": f"Dienst {name} startet nicht automatisch ({sv['enabled']})"})
             for name in lines_of(profile.get("forbidden_services")):
                 sv = svcs.get(name)
-                if sv and (sv["active"] == "active" or sv["enabled"] == "enabled"):
+                if sv and (sv["active"] == "active" or sv["enabled"] in ("enabled", "socket") or sv["sub"] == "socket"):
                     issues.append({"kind": "service", "severity": "critical", "service": name, "forbidden": True,
                                    "message": f"Unerwünschter Dienst {name} ist aktiv/aktiviert"})
 

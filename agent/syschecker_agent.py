@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.13"
+AGENT_VERSION = "0.11.14"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1518,6 +1518,11 @@ def get_services() -> list:
                           "--no-pager"], timeout=60)
     sockets = {l.split()[0][:-len(".socket")] for l in (sock_out or "").splitlines()
                if l.split() and l.split()[0].endswith(".socket")}
+    # Socket-Units, die beim Booten starten (ssh.socket „enabled“): der zugehörige Dienst ist dann absichtlich
+    # „disabled“ und startet bei der ersten Verbindung – als enabled = „socket“ melden, nicht als „disabled“
+    _, sfiles_out, _ = run(["systemctl", "list-unit-files", "--type=socket", "--no-legend", "--no-pager"], timeout=60)
+    socket_files = {l.split()[0][:-len(".socket")] for l in (sfiles_out or "").splitlines()
+                    if len(l.split()) > 1 and l.split()[0].endswith(".socket") and l.split()[1] == "enabled"}
     services = []
     for name in sorted(set(units) | set(files)):
         if name.endswith("@"):  # Template-Units, nur Instanzen sind interessant
@@ -1531,6 +1536,8 @@ def get_services() -> list:
         active, sub = u.get("active", "inactive"), u.get("sub", "dead")
         if active == "inactive" and name in sockets:
             sub = "socket"
+        if state == "disabled" and (name in socket_files or name in sockets):
+            state = "socket"
         services.append({
             "name": name,
             "enabled": state or "",
