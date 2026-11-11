@@ -3,10 +3,11 @@
 {% block title %}Proxmox-Zustand{% endblock %}
 {% block content %}
 {% call m.page_head('Proxmox-Zustand', 'Nodes, Storages, ZFS, Ceph, Quorum, Zertifikate und Updates – alle 5 Minuten über die Proxmox-API gelesen (nur lesend).') %}
-  {% if clusters and can('admin') %}<button type="button" class="secondary" data-open="dlg-pvecfg">⚙ Grenzwerte</button>{% endif %}
-  {% if clusters and can('operator') %}<form class="inline" method="post" action="/proxmox-health/check"><button type="submit">↻ Jetzt prüfen</button></form>{% endif %}
+  {% if can('admin') %}<a class="btn secondary" href="/proxmox-health?pbs=new">＋ Backup Server</a>{% endif %}
+  {% if (clusters or pbs_servers) and can('admin') %}<button type="button" class="secondary" data-open="dlg-pvecfg">⚙ Grenzwerte</button>{% endif %}
+  {% if (clusters or pbs_servers) and can('operator') %}<form class="inline" method="post" action="/proxmox-health/check"><button type="submit">↻ Jetzt prüfen</button></form>{% endif %}
 {% endcall %}
-{% if not clusters %}
+{% if not clusters and not pbs_servers %}
 {{ m.empty_state('▦', 'Proxmox ist nicht eingerichtet',
     'Hier überwacht syschecker Nodes, Storages, ZFS, Ceph, Quorum und Zertifikate deiner Proxmox-Umgebungen. Dafür eine Umgebung mit API-Token anlegen.',
     '/settings/proxmox', 'Proxmox einrichten') }}
@@ -91,6 +92,76 @@
 </section>
 {% endfor %}
 
+
+{% for b in pbs_servers %}
+{% set d = b.data or {} %}
+{% set stores = d.datastores or [] %}
+{% set crit = b.issues|selectattr('severity', 'equalto', 'critical')|list %}
+<section class="pve-cluster" id="{{ 'pbs' if loop.first }}">
+  <div class="pve-head">
+    <div><h2>🗄️ {{ b.name }} <span class="muted" style="font-size:13px;font-weight:400">Proxmox Backup Server</span></h2>
+      <div class="muted" style="font-size:13px"><span class="mono">{{ b.url }}</span>{% if d.version %} · Version {{ d.version }}{% if d.release %}.{{ d.release }}{% endif %}{% endif %} · {% if b.checked_at %}geprüft {{ b.checked_at|ago }}{% else %}noch nicht geprüft{% endif %}</div></div>
+    <div style="display:flex;gap:8px;align-items:center">
+      {% if not b.checked_at %}<span class="badge">ausstehend</span>{% elif crit %}<span class="badge crit">{{ crit|length }} kritisch</span>{% elif b.issues|rejectattr('severity', 'equalto', 'info')|list %}<span class="badge warn">{{ b.issues|rejectattr('severity', 'equalto', 'info')|list|length }} Warnung(en)</span>{% else %}<span class="badge ok">alles in Ordnung</span>{% endif %}
+      {% if can('admin') %}<a class="btn small secondary" href="/proxmox-health?pbs={{ b.id }}">Bearbeiten</a>{% endif %}</div>
+  </div>
+  {% if b.checked_at and not b.error %}
+  <div class="kv-strip">
+    <div><div class="n">{{ stores|length }}</div><div class="l">Datastores</div></div>
+    <div><div class="n">{{ stores|sum(attribute='snapshots') }}</div><div class="l">Sicherungen</div></div>
+    <div class="{{ 'ok' if stores|sum(attribute='verified_ok') else 'zero' }}"><div class="n">{{ stores|sum(attribute='verified_ok') }}</div><div class="l">geprüft ok</div></div>
+    <div class="{{ 'crit' if stores|sum(attribute='verify_failed') else 'zero' }}"><div class="n">{{ stores|sum(attribute='verify_failed') }}</div><div class="l">Prüfung fehlgeschlagen</div></div>
+    <div class="{{ 'warn' if stores|sum(attribute='unverified') else 'zero' }}"><div class="n">{{ stores|sum(attribute='unverified') }}</div><div class="l">noch nicht geprüft</div></div>
+  </div>
+  {% endif %}
+  {% if b.issues %}
+  <div class="rowlist" style="--rl-cols: auto minmax(0, 1fr)">
+    {% for i in b.issues %}<div class="rl-row compact"><span class="ev-icon {{ 'crit' if i.severity == 'critical' else 'warn' if i.severity == 'warning' else '' }}" aria-hidden="true">{{ {'critical': '!', 'warning': '⚠', 'info': 'ℹ'}[i.severity] }}</span><div class="rl-main">{{ i.message }}</div></div>{% endfor %}
+  </div>
+  {% endif %}
+  {% if stores %}
+  <h3 class="sub-title">Datastores</h3>
+  <div class="rowlist" style="--rl-cols: minmax(0, 0.8fr) minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(0, 1fr)">
+    {% for st in stores %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title">{{ st.store }}</div><div class="rl-sub">{{ st.snapshots }} Sicherung(en) · {{ st.groups|length }} Gruppe(n)</div></div>
+      <div>{% if st.error %}<span class="badge crit">{{ st.error }}</span>{% elif st.pct is not none %}
+        <div class="meter {{ 'crit' if st.pct >= cfg.storage_crit else 'warn' if st.pct >= cfg.storage_warn else 'ok' }}"><i style="width:{{ st.pct }}%"></i></div>
+        <div class="meter-l">{{ st.pct|round|int }} % · {{ st.used|bytes }} von {{ st.total|bytes }}{% if st.full_days is not none %} · voll in ~{{ st.full_days }} Tagen{% endif %}</div>{% endif %}</div>
+      <div class="chip-wrap">{% if st.verified_ok %}<span class="hchip ok">✓ {{ st.verified_ok }} geprüft</span>{% endif %}{% if st.verify_failed %}<span class="hchip crit">✕ {{ st.verify_failed }} fehlgeschlagen</span>{% endif %}{% if st.unverified %}<span class="hchip">{{ st.unverified }} ungeprüft</span>{% endif %}</div>
+      <div class="rl-main"><div style="font-size:13px">Aufräumen (GC): {% if not st.gc.state %}<span class="muted">–</span>{% elif st.gc.state == 'ok' %}<span class="ok-text">ok</span>{% else %}<span class="crit-text">{{ st.gc.state }}</span>{% endif %}</div>
+        <div class="rl-sub">{% if st.gc.end %}zuletzt {{ st.gc.end|ago }}{% endif %}{% if st.gc.pending %} · {{ st.gc.pending|bytes }} freigebbar{% endif %}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if d.verify_jobs or d.sync_jobs %}
+  <h3 class="sub-title">Aufträge</h3>
+  <div class="rowlist" style="--rl-cols: minmax(0, 1.2fr) minmax(0, 1fr) auto minmax(0, 1fr)">
+    {% for j in d.verify_jobs %}<div class="rl-row compact"><div class="rl-main"><div class="rl-title" style="font-weight:500">🔍 Prüfen: {{ j.id }}</div><div class="rl-sub">Datastore {{ j.store }}</div></div>
+      <div class="rl-sub">{{ j.schedule or 'ohne Zeitplan' }}</div>
+      <div>{% if not j.state %}<span class="badge">noch nie</span>{% elif j.state == 'ok' %}<span class="badge ok">ok</span>{% else %}<span class="badge crit" title="{{ j.state }}">Fehler</span>{% endif %}</div>
+      <div class="rl-sub">{% if j.end %}zuletzt {{ j.end|ago }}{% endif %}</div></div>{% endfor %}
+    {% for j in d.sync_jobs %}<div class="rl-row compact"><div class="rl-main"><div class="rl-title" style="font-weight:500">🔁 Sync: {{ j.id }}</div><div class="rl-sub">{{ j.remote }}:{{ j.remote_store }} → {{ j.store }}</div></div>
+      <div class="rl-sub">{{ j.schedule or 'ohne Zeitplan' }}</div>
+      <div>{% if not j.state %}<span class="badge">noch nie</span>{% elif j.state == 'ok' %}<span class="badge ok">ok</span>{% else %}<span class="badge crit" title="{{ j.state }}">Fehler</span>{% endif %}</div>
+      <div class="rl-sub">{% if j.end %}zuletzt {{ j.end|ago }}{% endif %}</div></div>{% endfor %}
+  </div>
+  {% endif %}
+  {% set groups = [] %}{% for st in stores %}{% for g in st.groups %}{% set _ = groups.append(dict(g, store=st.store)) %}{% endfor %}{% endfor %}
+  {% if groups %}
+  <details class="fold" style="margin:0"><summary>Sicherungen je VM <span class="muted">{{ groups|length }} Gruppe(n) – letzte Sicherung und Prüf-Status</span></summary><div class="fold-body">
+    <div class="rowlist" style="--rl-cols: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1fr) auto">
+      {% for g in groups|sort(attribute='last') %}
+      <div class="rl-row compact"><div class="rl-main"><div class="rl-title" style="font-weight:500">{{ g.group }}{% if g.name %} <span class="muted" style="font-weight:400">{{ g.name }}</span>{% endif %}</div><div class="rl-sub">Datastore {{ g.store }} · {{ g.count }} Sicherung(en)</div></div>
+        <div class="rl-sub">{{ g.size|bytes }}</div>
+        <div class="ev-time" title="{{ g.last|dt }}">{{ g.last|ago }}</div>
+        <div>{% if g.last_state == 'ok' %}<span class="badge ok">geprüft</span>{% elif g.last_state == 'failed' %}<span class="badge crit">Prüfung fehlgeschlagen</span>{% else %}<span class="badge">ungeprüft</span>{% endif %}</div></div>
+      {% endfor %}
+    </div></div></details>
+  {% endif %}
+</section>
+{% endfor %}
 {% if can('admin') %}
 {% call m.drawer('dlg-pvecfg', 'Grenzwerte', 'Ab wann syschecker warnt – neue und behobene Probleme werden gemeldet („Proxmox: Problem“)', action='/proxmox-health/settings') %}
   <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> Überwachung aktiv (alle 5 Minuten)</label>
@@ -105,5 +176,46 @@
   <p class="help" style="margin:0">Proxmox-Rechte für das API-Token: <code>Sys.Audit</code> (Node-Status, Updates, Zertifikate, ZFS, Ceph, Cluster) und <code>Datastore.Audit</code> (Storages) – beide in den Rollen <code>PVEAuditor</code> bzw. <code>PVEAdmin</code>; fehlt ein Recht, bleibt der Teil leer.</p>
 {% endcall %}
 {% endif %}
+{% endif %}
+{% if pbs_edit is not none and can('admin') %}
+{% call m.open_panel('dlg-pbs', ('Backup Server „' ~ pbs_edit.name ~ '“') if pbs_edit.id else 'Proxmox Backup Server anbinden', 'Nur lesend: Belegung, Prüf-Status und Aufträge des Backup Servers in syschecker', '/proxmox-health', wide=false) %}
+<form method="post" action="/pbs-servers" id="pbsform">
+  {% if pbs_edit.id %}<input type="hidden" name="id" value="{{ pbs_edit.id }}">{% endif %}
+  {% if pbs_suggest %}
+  <div class="note-box"><strong>In Proxmox eingetragen</strong> – zum Übernehmen anklicken:
+    <div class="chip-wrap" style="margin-top:6px">{% for x in pbs_suggest %}<button type="button" class="small secondary" data-pbs="{{ x|tojson|forceescape }}">{{ x.url }} ({{ x.storage }})</button>{% endfor %}</div></div>
+  {% endif %}
+  <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Wo?</div>
+    <label class="field">Name<input name="name" value="{{ pbs_edit.name or '' }}" required maxlength="60" placeholder="z. B. PBS Standort A"></label>
+    <label class="field">Adresse<input name="url" value="{{ pbs_edit.url or '' }}" required placeholder="https://pbs.lan:8007"></label>
+  </div></div>
+  <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">API-Token (nur lesen)</div>
+    <p class="help" style="margin:0">Im PBS unter <em>Konfiguration → Zugriffskontrolle → API-Token</em> ein Token anlegen (z. B. <code>root@pam!syschecker</code>) und ihm unter <em>Berechtigungen</em> auf <code>/</code> die Rolle <strong>Audit</strong> geben – damit kann syschecker nur lesen. Oder in der Shell des PBS:</p>
+    <pre class="cmd">proxmox-backup-manager user generate-token root@pam syschecker
+proxmox-backup-manager acl update / Audit --auth-id 'root@pam!syschecker'</pre>
+    <label class="field">Token-ID<input name="token_id" value="{{ pbs_edit.token_id or '' }}" required placeholder="root@pam!syschecker"></label>
+    <label class="field">Geheimnis{% if pbs_edit.token_secret_set %} <span class="badge ok">gesetzt</span>{% endif %}<input name="token_secret" type="password" autocomplete="new-password" placeholder="{{ 'unverändert lassen' if pbs_edit.token_secret_set else 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' }}"></label>
+  </div></div>
+  <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Zertifikat</div>
+    <label class="field">Fingerprint (SHA-256)<input name="fingerprint" value="{{ pbs_edit.fingerprint or '' }}" class="mono" placeholder="leer = beim Speichern vom Server übernehmen"></label>
+    {% if pbs_edit.id %}<label class="check"><input type="checkbox" name="fetch_fingerprint" value="1"> Fingerprint neu vom Server übernehmen (nach einem Zertifikatswechsel)</label>{% endif %}
+    <p class="help" style="margin:0">Zum Vergleichen: Dashboard des PBS → <em>Fingerprint anzeigen</em>. Die Verbindung wird nur mit genau diesem Zertifikat aufgebaut.</p>
+  </div></div>
+  <div class="step"><div class="step-n">4</div><div class="step-body"><div class="step-t">Wann warnen?</div>
+    <label class="field">Warnen, wenn eine VM so viele Tage nicht gesichert wurde<input name="stale_days" type="number" min="1" max="60" value="{{ pbs_edit.stale_days or 2 }}"></label>
+    <p class="help" style="margin:0">Belegung und Prognose nutzen die Grenzwerte der Proxmox-Überwachung (⚙ Grenzwerte). Fehlgeschlagene Prüfungen sind immer kritisch.</p>
+  </div></div>
+  <div class="form-actions">{% if pbs_edit.id %}<button type="submit" class="secondary danger-text" formaction="/pbs-servers/{{ pbs_edit.id }}/delete" formnovalidate data-confirm="Backup Server „{{ pbs_edit.name }}“ aus syschecker entfernen? Am PBS ändert sich nichts.">Entfernen</button><span class="spacer" style="flex:1"></span>{% endif %}
+    <button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Speichern und prüfen</button></div>
+</form>
+<script>
+document.addEventListener('click', function (e) {     // Vorschlag aus Proxmox übernehmen
+  var b = e.target.closest('[data-pbs]'); if (!b) return;
+  var x = JSON.parse(b.getAttribute('data-pbs')), f = document.getElementById('pbsform');
+  f.elements.name.value = f.elements.name.value || x.name; f.elements.url.value = x.url; f.elements.fingerprint.value = x.fingerprint || '';
+  f.elements.token_id.focus();
+});
+</script>
+{% endcall %}
 {% endif %}
 {% endblock %}

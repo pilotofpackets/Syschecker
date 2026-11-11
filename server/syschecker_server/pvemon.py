@@ -259,10 +259,14 @@ def check_cluster(db: Database, cluster: dict, client=None, at: float | None = N
 
 
 def check_all(db: Database) -> dict:
+    """Alle Proxmox-Umgebungen und Backup Server (PBS) prüfen."""
+    from . import pbs
     out = {}
     for c in proxmox.list_clusters(db):
         if proxmox.configured(c):
             out[c["name"]] = check_cluster(db, c)
+    for name, r in pbs.check_all(db).items():
+        out[f"PBS {name}"] = r
     return out
 
 
@@ -303,7 +307,8 @@ def template_problems(db: Database, cluster_id: int | None = None) -> dict[int, 
 
 
 def problem_count(db: Database) -> int:
-    n = 0
+    from . import pbs
+    n = pbs.problem_count(db)
     for r in db.query("SELECT issues_json FROM pve_health"):
         n += sum(1 for i in json.loads(r["issues_json"] or "[]") if i["severity"] != "info")
     return n
@@ -311,7 +316,8 @@ def problem_count(db: Database) -> int:
 
 def scheduled_task(db: Database):
     def tick(now_ts: float) -> None:
-        if now_ts - _last["run"] < CHECK_EVERY or not config(db)["enabled"] or not proxmox.list_clusters(db):
+        if now_ts - _last["run"] < CHECK_EVERY or not config(db)["enabled"] or \
+                not (proxmox.list_clusters(db) or db.one("SELECT 1 FROM pbs_servers")):
             return
         _last["run"] = now_ts
 

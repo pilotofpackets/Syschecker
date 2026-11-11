@@ -972,3 +972,5 @@ dialog.drawer.wide { width: min(760px, 100vw); }
 a.rl-row { color: inherit; text-decoration: none; }
 a.rl-row:hover .rl-title { color: var(--accent); }
 .rl-chev { color: var(--muted); font-size: 20px; line-height: 1; }
+.hchip.ok { background: color-mix(in srgb, var(--ok) 12%, var(--panel)); color: var(--ok); }
+pre.cmd { margin: 0; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; word-break: break-all; border-radius: 8px; }

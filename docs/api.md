@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**370 Endpunkte.**
+**375 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -463,6 +463,11 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/health` | viewer | Betriebszustand aller Hosts wie die Seite Zustand → Betriebszustand: Meldungen (ohne ignorierte), Zähler je Art (kinds: disk, unit, cert, resource, patch, eol) und VMs ohne aktuelles Backup. |
 | GET | `/api/v1/inventory` | viewer | Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon, Excel). |
 | POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"} – zugeordnet über Name oder Seriennummer. |
+| GET | `/api/v1/pbs` | viewer | Backup Server mit letztem Stand: Datastores (Belegung, Prognose, Prüf-Status, Gruppen mit letzter Sicherung), Prüf- und Sync-Aufträge, Probleme. Das Token-Geheimnis wird nie ausgegeben. |
+| POST | `/api/v1/pbs` | admin | Backup Server anlegen: name, url (https://pbs:8007), token_id (benutzer@pbs!name), token_secret, optional fingerprint (sonst vom Server übernommen) und stale_days (Warnung, wenn eine VM so viele Tage nicht gesichert wurd |
+| DELETE | `/api/v1/pbs/{sid}` | admin | Api Pbs Delete |
+| PUT | `/api/v1/pbs/{sid}` | admin | Ändern; ein leeres token_secret behält das gespeicherte, fetch_fingerprint=true übernimmt den Fingerprint neu. |
+| POST | `/api/v1/pbs/{sid}/check` | operator | Jetzt prüfen (sonst alle 5 Minuten mit der Proxmox-Überwachung). |
 | GET | `/api/v1/seclog` | viewer | Sicherheitsprotokoll-Einträge der Hosts (neueste zuerst). Filter: host_id, kind, days (1, 7, 30). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
 | GET | `/api/v1/windows/prepare-template.ps1` | viewer | Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |

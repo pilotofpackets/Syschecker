@@ -73,6 +73,7 @@ Hinter einem Proxy: `sudo systemctl edit syschecker-agent` → `Environment=HTTP
 | Wer | Ziel | Port | wofür |
 |---|---|---|---|
 | syschecker-Server | Proxmox-API | 8006/tcp | siehe oben (API-Token, Fingerprint gepinnt oder Cluster-CA) – im Cluster zu **jeder** hinterlegten Node-Adresse (Ausweich-Adressen) |
+| syschecker-Server | Proxmox Backup Server (PBS) | 8007/tcp | nur wenn unter *Proxmox → Zustand* ein Backup Server angebunden ist: alle 5 Minuten lesend (Belegung, Prüf-Status, Aufträge), API-Token mit Rolle Audit, Fingerprint gepinnt |
 | Proxmox-Nodes der Quell-Umgebung | Proxmox-Nodes der Ziel-Umgebung | 8006/tcp | nur für „VM in andere Umgebung verschieben“ (Proxmox-Remote-Migration, z. B. Test → Produktion); die Platten laufen über diese Verbindung |
 | neue VM (cloud-init) | syschecker-Server | 443/tcp | Firstboot: `install.sh` mit Einmal-Token aus der SMBIOS-Seriennummer, danach Agent bzw. Grundinstallation |
 | neue VM | Paketquellen (Internet oder eigener Spiegel) | 80/443 | **nicht nötig für den Agent**: `qemu-guest-agent` beim ersten Start (nach dem Agent, bricht nach 5 min ab) und später Pakete/Updates aus dem Bauplan bzw. Profil |

@@ -140,6 +140,33 @@ Die **Prognose** rechnet wie bei den Host-Festplatten (siehe [zustand.md](zustan
 
 ---
 
+### 8a. Proxmox Backup Server (PBS) überwachen
+
+Proxmox selbst zeigt vom PBS nur die Belegung des Storages. Ob die Sicherungen **geprüft** sind (Verify), ob Aufräumen und Sync laufen und wann eine VM zuletzt gesichert wurde, liest syschecker direkt aus der API des Backup Servers – ausschließlich lesend, zusammen mit der Proxmox-Überwachung alle 5 Minuten.
+
+**Anbinden:** *Proxmox → Zustand → ＋ Backup Server*. Ist der PBS in Proxmox als Storage eingetragen, schlägt syschecker Adresse und Fingerprint zum Übernehmen vor. Dann ein API-Token nur zum Lesen anlegen – in der Oberfläche des PBS (*Konfiguration → Zugriffskontrolle → API-Token*, danach unter *Berechtigungen* auf `/` die Rolle **Audit**) oder in der Shell des PBS:
+
+```
+proxmox-backup-manager user generate-token root@pam syschecker
+proxmox-backup-manager acl update / Audit --auth-id 'root@pam!syschecker'
+```
+
+Token-ID (`root@pam!syschecker`) und das einmal angezeigte Geheimnis eintragen. Ohne Fingerprint übernimmt syschecker ihn beim Speichern vom Server – mit dem Dashboard des PBS (*Fingerprint anzeigen*) vergleichen; danach wird nur noch mit genau diesem Zertifikat verbunden. Der syschecker-Server braucht dafür Zugang zum PBS auf **Port 8007** (siehe [netzwerk.md](netzwerk.md)).
+
+| Was | Quelle (PBS-API) | Problem, wenn … |
+|---|---|---|
+| Datastores: Belegung und Prognose von PBS („voll am …“) | `/status/datastore-usage` | ≥ 85 % (Warnung), ≥ 95 % (kritisch), voll in ≤ 14 Tagen (Warnung) – Grenzwerte wie bei Proxmox (*⚙ Grenzwerte*); Datastore nicht verfügbar (kritisch) |
+| Sicherungen mit Prüf-Status, auch in Namensräumen | `/admin/datastore/{store}/namespace`, `…/snapshots` | Prüfung fehlgeschlagen (**kritisch**, mit den betroffenen VMs); ungeprüfte Sicherungen älter als 7 Tage oder kein Prüfauftrag für den Datastore (Hinweis) |
+| Letzte Sicherung je VM/Container | aus den Sicherungen | eine VM wurde länger als *N Tage* nicht gesichert (Warnung, je Backup Server einstellbar, Standard 2). Gruppen ohne Sicherung seit über 30 Tagen gelten als stillgelegt |
+| Prüfaufträge (Verify), Sync-Aufträge, Aufräumen (GC) | `/admin/verify`, `/admin/sync`, `/admin/gc` | letzter Lauf mit Fehler (Warnung) |
+| Version, CPU, RAM, Systemplatte | `/version`, `/nodes/localhost/status` | – (Anzeige); API nicht erreichbar oder Fingerprint passt nicht (kritisch) |
+
+Neue und behobene Probleme kommen als „Proxmox: Problem“ / „Proxmox: Problem behoben“ (Titel beginnt mit „PBS …“). Auf der Seite jeder VM steht zusätzlich, wann sie zuletzt auf welchem Backup Server gesichert wurde und ob diese Sicherung geprüft ist.
+
+**API:** `GET /api/v1/pbs` (Stand aller Backup Server, das Token-Geheimnis wird nie ausgegeben), `POST /api/v1/pbs` (anlegen und sofort prüfen), `PUT`/`DELETE /api/v1/pbs/{id}` (Admin), `POST /api/v1/pbs/{id}/check` (jetzt prüfen, Operator).
+
+**Empfehlung:** PBS als erstes Sicherungsziel (Proxmox-Storage vom Typ PBS – inkrementell, dedupliziert, clientseitig verschlüsselt, mit Prüfaufträgen), dazu ein zweiter Ort außer Haus (zweiter PBS per Sync-Auftrag, oder Borg/Restic, siehe unten).
+
 ### 9. VMs verschieben (anderer Node, andere Umgebung)
 
 Auf der VM-Seite unter **Verschieben**:

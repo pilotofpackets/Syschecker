@@ -726,6 +726,19 @@ CREATE TABLE IF NOT EXISTS pve_health (
     checked_at  INTEGER NOT NULL,
     error       TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS pbs_servers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    created_at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pbs_health (
+    server_id   INTEGER PRIMARY KEY,
+    data_json   TEXT NOT NULL DEFAULT '{}',
+    issues_json TEXT NOT NULL DEFAULT '[]',
+    checked_at  INTEGER NOT NULL,
+    error       TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS pve_storage_samples (
     cluster_id INTEGER NOT NULL,
     storage    TEXT NOT NULL,           -- Name (gemeinsamer Storage) bzw. node/name

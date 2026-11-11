@@ -268,6 +268,8 @@ def random_mac() -> str:
 
 
 class ProxmoxClient:
+    DEFAULT_PORT = 8006
+
     def __init__(self, cfg: dict, timeout: int = 30):
         self.cfg = cfg
         self.endpoints = []
@@ -275,7 +277,7 @@ class ProxmoxClient:
             parts = urlsplit(url)
             if parts.scheme != "https" or not parts.hostname:
                 raise ProxmoxError("Proxmox-URL muss mit https:// beginnen")
-            self.endpoints.append((url, parts.hostname, parts.port or 8006))
+            self.endpoints.append((url, parts.hostname, parts.port or self.DEFAULT_PORT))
         self.url, self.host, self.port = self.endpoints[0]
         self.timeout = timeout
         self._key = f"{cfg.get('id')}|{self.endpoints[0][0]}"
@@ -362,11 +364,13 @@ class ProxmoxClient:
                 errors.append(f"{url}: {e}")
         return found, errors
 
+    def _auth(self) -> str:
+        return f"PVEAPIToken={self.cfg['token_id']}={self.cfg['token_secret']}"
+
     def request(self, method: str, path: str, data: dict | None = None):
         conn = self._connect()
         try:
-            headers = {"Authorization": f"PVEAPIToken={self.cfg['token_id']}={self.cfg['token_secret']}",
-                       "Accept": "application/json"}
+            headers = {"Authorization": self._auth(), "Accept": "application/json"}
             body = None
             if data is not None:
                 body = urlencode({k: v for k, v in data.items() if v is not None})

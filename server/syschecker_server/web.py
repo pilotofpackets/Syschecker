@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pvemon, signing, webi18n
+from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, webi18n
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
@@ -141,7 +141,8 @@ def _fix_globals() -> None:
                                  win_cfg=lambda request: windows.masked(windows.config(request.app.state.db)),
                                  fix_for=fixes.for_issue, CHECK_FIX=fixes.CHECK_FIX,
                                  pkg_groups=lambda request: pkgcatalog.grouped(request.app.state.db),
-                                 pkg_unlisted=lambda request, pkgs: pkgcatalog.unlisted(request.app.state.db, pkgs))
+                                 pkg_unlisted=lambda request, pkgs: pkgcatalog.unlisted(request.app.state.db, pkgs),
+                                 pbs_state=lambda request, vmid: pbs.vm_backup_state(request.app.state.db, vmid))
 
 
 _fix_globals()
