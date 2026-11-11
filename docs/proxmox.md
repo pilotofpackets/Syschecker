@@ -81,6 +81,8 @@ Node, Template, Kerne, RAM, Platte, Bridge, Storage wählen; Netzwerk und Benutz
 
 **VLAN:** wird als Tag an der virtuellen Netzwerkkarte gesetzt – die VM selbst sieht ein ungetaggtes Netz.
 
+**Template aus dem Profil:** Ist im Profil unter *Proxmox-Template* für die Umgebung ein Template hinterlegt, ist es im Bauplan vorausgewählt (änderbar); ein Bauplan per API ohne Template nimmt es ebenfalls. Siehe [Profil an ein Template binden](bauplan.md#profil-an-ein-template-binden).
+
 ### 6. VMs im Blick und steuern
 
 Menü **Proxmox → VMs**: alle VMs und Container aller Umgebungen – Status, CPU, RAM, Festplatte, Node, Laufzeit (jede Minute direkt von Proxmox, auch wenn der Agent nicht erreichbar ist), vorhandene Snapshots und Backups (vzdump/PBS; die Liste wird alle 30 Minuten gelesen – die regelmäßigen Backups macht weiter Proxmox bzw. PBS; syschecker legt nur die Sicherheitsnetz-Snapshots und -Backups aus Abschnitt 7 an). Über die MAC-Adresse wird jede VM ihrem Host zugeordnet; auf der Host-Seite erscheint dann der Kasten „Proxmox-VM“.

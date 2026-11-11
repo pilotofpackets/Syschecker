@@ -7,6 +7,7 @@
   <h1 style="margin:0">{{ plan.hostname }} <span style="font-size:14px;font-weight:400">{{ METHODS.get(plan.method, plan.method) }} · <span id="planstatus">{{ plan_status(row.status) }}</span>{% if plan.method == 'proxmox' %} · {% if plan.os == 'windows' %}<span class="badge os-win">⊞ Windows</span>{% else %}<span class="badge os-linux">🐧 Linux</span>{% endif %}{% endif %}{% if plan.managed == false %} · <span class="badge">ohne Agent</span>{% endif %}</span></h1>
   <div>{% if can('operator') %}
     <a class="btn secondary" href="/plans/{{ row.id }}/edit">Bearbeiten</a>
+    {% if plan.series %}<button type="button" class="secondary" data-open="dlg-more">＋ Weitere Hosts dieser Serie</button>{% endif %}
     {% if plan.method == 'proxmox' and row.status in ('fehlgeschlagen', 'geplant') %}
     <form class="inline" method="post" action="/plans/{{ row.id }}/rebuild" data-confirm="VM in Proxmox (erneut) erstellen?{{ '&#10;&#10;Eine beim letzten Versuch halb angelegte VM ' ~ plan.proxmox.vmid ~ ' wird dabei gelöscht.' if row.status == 'fehlgeschlagen' and plan.proxmox and plan.proxmox.vmid }}"><button type="submit">VM erstellen</button></form>
     {% elif plan.method == 'proxmox' and row.status == 'installiert' and not row.host_id %}
@@ -16,6 +17,15 @@
     <form class="inline" method="post" action="/plans/{{ row.id }}/delete" data-confirm="Bauplan löschen? Die Maschine selbst bleibt unverändert."><button class="danger" type="submit">Löschen</button></form>
   {% endif %}</div>
 </div>
+{% if plan.series %}{% set ser = plan.series %}
+<p class="muted">Serie <strong>{{ ser.prefix }}{{ ser.name }}</strong> · Nummer {{ '%0*d' % (ser.digits, ser.number) }}{% if ser.ip_end %} · IP-Bereich <span class="mono">{{ ser.ip_start }}–{{ ser.ip_end }}</span>{% endif %}</p>
+{% if can('operator') %}{% call m.drawer('dlg-more', 'Weitere Hosts dieser Serie', 'Gleicher Bauplan, nächste freie Nummer' ~ (' und IP aus dem Bereich' if ser.ip_end else ''), '/plans/' ~ row.id ~ '/more', submit='Hosts erstellen') %}
+  <div class="form-grid">
+    <label class="lbl" for="more_n">Anzahl</label><div class="ctl"><input id="more_n" name="count" type="number" min="1" max="50" value="1" data-series="{{ {'prefix': ser.prefix, 'name': ser.name, 'digits': ser.digits, 'ip_start': ser.ip_start, 'ip_end': ser.ip_end, 'method': plan.method, 'os': plan.os or 'linux'}|tojson|forceescape }}">
+      <div class="help">Höchstens 50 auf einmal. Profil, Template, Größe, Netzwerk, Benutzer und Pakete wie bei {{ plan.hostname }}.</div></div>
+    <span class="lbl">Entsteht</span><div class="ctl"><div class="series-preview" id="more_prev" data-nolabel><span class="muted">…</span></div></div>
+  </div>
+{% endcall %}{% endif %}{% endif %}
 {% if plan.managed == false %}<div class="flash">Fremde Maschine: syschecker legt nur die VM an und richtet beim ersten Start Hostname, Pakete und Benutzer ein (Protokoll unten). Es wird kein Agent installiert – danach nur noch Proxmox-Sicht und -Aktionen (Menü VMs).</div>{% endif %}
 {% if plan.method != 'agent' %}<p class="muted">Einmal-Token: {% if row.enroll_token %}<span class="badge ok">gültig</span> – nur für diesen Bauplan, verfällt bei der Registrierung{% else %}<span class="badge">verbraucht</span>{% endif %}</p>{% endif %}
 {% if plan.method == 'proxmox' and px.built_template and px.built_template|string != px.template|string %}
@@ -129,6 +139,14 @@ sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt 
   <p class="muted">Angelegt {{ row.created_at|dt }} von {{ row.created_by }} · geändert {{ row.updated_at|ago }} · <span id="planlive">Protokoll wird live aktualisiert</span></p>
 </div>
 <script>
+(function () {
+  var n = document.getElementById('more_n'), box = document.getElementById('more_prev');
+  if (!n || !box) return;
+  var base = JSON.parse(n.dataset.series), t = null;
+  function upd() { clearTimeout(t); t = setTimeout(function () { SC.seriesPreview(Object.assign({}, base, {count: n.value}), box); }, 200); }
+  n.addEventListener('input', upd);
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-open="dlg-more"]')) upd(); });
+})();
 // Live-Anzeige: Protokoll und Status alle 3 s holen; ändert sich der Status, geänderte Bereiche nachladen (andere Knöpfe)
 (function () {
   var status = {{ row.status|tojson }}, host = {{ (row.host_id or '')|tojson }}, idle = 0;

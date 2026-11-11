@@ -96,7 +96,8 @@ def test_vm(client, vm: dict, p: dict) -> dict:
         return out
     b = max(backups, key=lambda x: x["time"] or 0)
     out["volid"], out["backup_time"] = b["volid"], b["time"] or None
-    newid = client.next_vmid()
+    owner = ("restoretest", vm.get("cluster_id"), vmid)
+    newid = proxmox.allocate_vmid(client, vm.get("cluster_id"), owner)   # parallel entstehende VMs: keine doppelte ID
     out["test_vmid"] = newid
     data = {"vmid": newid, "archive": b["volid"], "unique": 1}
     if p.get("restore_storage"):
@@ -140,6 +141,7 @@ def test_vm(client, vm: dict, p: dict) -> dict:
     except proxmox.ProxmoxError as e:
         out["message"] = f"Fehler bei der Test-VM: {e}"
     finally:
+        proxmox.release_vmids(owner)
         err = _cleanup(client, node, newid)
         if err:
             out["ok"] = False

@@ -1,0 +1,193 @@
+"""Serien-Baupläne: mehrere gleiche Maschinen aus einem Bauplan – fortlaufend nummeriert, IPs aus einem Bereich.
+
+Hostname = Präfix + Name + laufende Nummer, z. B. ``lx`` + ``ws`` + ``01`` = ``lxws01`` (Linux-Webserver 01).
+Das Präfix kommt aus dem Betriebssystem (Linux ``lx``, Windows ``win``) und ist änderbar. Die Nummer ist die nächste
+nach der höchsten schon vergebenen (Baupläne, Hosts, VMs in Proxmox) – Lücken werden nicht aufgefüllt, damit ein
+gelöschter Name nicht plötzlich eine andere Maschine bezeichnet. Bei fester IPv4 gibt der Bauplan einen Bereich vor
+(von … bis); jede Maschine bekommt die nächste freie Adresse daraus (frei = in keinem Bauplan und auf keinem Host).
+
+Jeder Bauplan der Serie ist ein ganz normaler Bauplan; die Serie steht zusätzlich in ``plan["series"]``.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+
+from .db import Database
+from .hostplan import HOSTNAME_RE, PlanError
+
+PREFIX_RE = re.compile(r"^[a-z0-9]{0,10}$")
+NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$")
+DEFAULT_PREFIX = {"linux": "lx", "windows": "win"}
+MAX_COUNT = 50
+METHODS = ("proxmox", "iso")                 # PXE braucht je Maschine eine eigene MAC, bestehende Hosts gibt es schon
+
+
+def default_prefix(os_name: str) -> str:
+    return DEFAULT_PREFIX.get(os_name or "linux", "lx")
+
+
+def normalize(raw: dict | None, method: str = "proxmox", os_name: str = "linux") -> dict | None:
+    """Angaben zur Serie prüfen -> {"prefix", "name", "digits", "count", "ip_end"} oder None (keine Serie)."""
+    if not raw or not raw.get("name"):
+        return None
+    if method not in METHODS:
+        raise PlanError("Serie: nur für Proxmox-VMs und USB/ISO – bei PXE braucht jede Maschine ihre eigene MAC")
+    prefix = str(raw.get("prefix") if raw.get("prefix") is not None else default_prefix(os_name)).strip().lower()
+    name = str(raw.get("name") or "").strip().lower()
+    if not PREFIX_RE.match(prefix):
+        raise PlanError("Serie: Präfix nur Kleinbuchstaben und Ziffern (höchstens 10), z. B. lx")
+    if not NAME_RE.match(name):
+        raise PlanError("Serie: Name aus Kleinbuchstaben, Ziffern und Bindestrich, z. B. ws")
+    try:
+        digits = int(raw.get("digits") or 2)
+        count = int(raw.get("count") or 1)
+    except (TypeError, ValueError):
+        raise PlanError("Serie: Stellen und Anzahl als Zahl angeben") from None
+    if not 1 <= digits <= 4:
+        raise PlanError("Serie: 1 bis 4 Stellen für die Nummer")
+    if not 1 <= count <= MAX_COUNT:
+        raise PlanError(f"Serie: 1 bis {MAX_COUNT} Maschinen auf einmal")
+    ip_end = str(raw.get("ip_end") or "").strip()
+    if ip_end:
+        try:
+            ipaddress.IPv4Address(ip_end.split("/")[0])
+        except ValueError:
+            raise PlanError(f"Serie: „{ip_end}“ ist keine IPv4-Adresse (Ende des IP-Bereichs)") from None
+        ip_end = ip_end.split("/")[0]
+    return {"prefix": prefix, "name": name, "digits": digits, "count": count, "ip_end": ip_end}
+
+
+def hostname(series: dict, number: int) -> str:
+    return f"{series['prefix']}{series['name']}{number:0{series['digits']}d}"
+
+
+def _plans(db: Database) -> list[dict]:
+    rows = db.query("SELECT hostname, status, plan_json FROM host_plans WHERE status != 'gelöscht'")
+    for r in rows:
+        r["plan"] = json.loads(r.pop("plan_json") or "{}")
+    return rows
+
+
+def taken_names(db: Database) -> set[str]:
+    names = {r["hostname"].lower() for r in db.query("SELECT hostname FROM host_plans WHERE status != 'gelöscht'")}
+    names |= {(r["hostname"] or "").lower() for r in db.query("SELECT hostname FROM hosts")}
+    names |= {(r["name"] or "").lower() for r in db.query("SELECT name FROM proxmox_vms")}
+    return {n for n in names if n}
+
+
+def next_numbers(db: Database, series: dict, count: int | None = None) -> list[int]:
+    """Die nächsten freien Nummern: nach der höchsten schon vergebenen der Serie (ohne Lücken aufzufüllen)."""
+    count = count or series["count"]
+    pat = re.compile(rf"^{re.escape(series['prefix'] + series['name'])}(\d+)$")
+    taken = taken_names(db)
+    used = [int(m.group(1)) for n in taken if (m := pat.match(n))]
+    start = (max(used) if used else 0) + 1
+    out, n = [], start
+    while len(out) < count:
+        if n >= 10 ** series["digits"]:
+            raise PlanError(f"Serie {series['prefix']}{series['name']}: mit {series['digits']} Stelle(n) sind keine "
+                            f"Nummern mehr frei – mehr Stellen wählen")
+        if hostname(series, n) not in taken:
+            out.append(n)
+        n += 1
+    for n in out:
+        if not HOSTNAME_RE.match(hostname(series, n)):
+            raise PlanError(f"Serie: „{hostname(series, n)}“ ist kein gültiger Hostname")
+    return out
+
+
+def taken_ips(db: Database) -> set[str]:
+    ips = {r["address"] for r in db.query("SELECT address FROM ip_addresses WHERE address NOT LIKE '%:%'")}
+    for r in _plans(db):
+        net = r["plan"].get("network") or {}
+        for v4 in [net.get("ipv4") or {}] + [(n.get("ipv4") or {}) for n in r["plan"].get("extra_nics") or []]:
+            if v4.get("mode") == "static" and v4.get("address"):
+                ips.add(str(v4["address"]).split("/")[0])
+    return ips
+
+
+def next_ips(db: Database, start: str, end: str, count: int) -> list[str]:
+    """Die nächsten freien IPv4-Adressen im Bereich start…end (inklusive)."""
+    try:
+        a, b = ipaddress.IPv4Address(start.split("/")[0]), ipaddress.IPv4Address(end.split("/")[0])
+    except ValueError:
+        raise PlanError("Serie: IP-Bereich mit zwei IPv4-Adressen angeben (von … bis)") from None
+    if b < a:
+        raise PlanError(f"Serie: IP-Bereich {a}–{b} – das Ende liegt vor dem Anfang")
+    if int(b) - int(a) > 4096:
+        raise PlanError("Serie: IP-Bereich höchstens 4096 Adressen")
+    taken = taken_ips(db)
+    free = []
+    ip = a
+    while ip <= b and len(free) < count:
+        if str(ip) not in taken:
+            free.append(str(ip))
+        ip += 1
+    if len(free) < count:
+        raise PlanError(f"Serie: IP-Bereich {a}–{b} reicht nicht – nur noch {len(free)} Adresse(n) frei, "
+                        f"{count} gebraucht")
+    return free
+
+
+def preview(db: Database, series: dict, ip_start: str = "", count: int | None = None) -> list[dict]:
+    """Was entstehen würde: [{"hostname", "ip"}] – ohne etwas anzulegen."""
+    count = count or series["count"]
+    numbers = next_numbers(db, series, count)
+    ips = next_ips(db, ip_start, series["ip_end"], count) if ip_start and series.get("ip_end") else [""] * count
+    return [{"hostname": hostname(series, n), "number": n, "ip": ip} for n, ip in zip(numbers, ips)]
+
+
+def expand(db: Database, raw: dict, series: dict, count: int | None = None) -> list[dict]:
+    """Rohdaten eines Bauplans je Maschine der Serie kopieren: Hostname und (bei fester IPv4 mit Bereich) Adresse."""
+    v4 = ((raw.get("network") or {}).get("ipv4") or {})
+    static = v4.get("mode") == "static"
+    start = str(v4.get("address") or "").split("/")[0] if static else ""
+    if static and not series.get("ip_end"):
+        if (count or series["count"]) > 1:
+            raise PlanError("Serie mit fester IPv4: IP-Bereich angeben (bis …) – sonst bekämen alle dieselbe Adresse")
+    items = preview(db, series, start if static else "", count)
+    out = []
+    suffix = ""
+    addr = str(v4.get("address") or "")
+    if "/" in addr:
+        suffix = "/" + addr.split("/", 1)[1]
+    for it in items:
+        r = json.loads(json.dumps(raw))
+        r["hostname"] = it["hostname"]
+        if static and it["ip"]:
+            r["network"]["ipv4"]["address"] = it["ip"] + suffix
+        r["series"] = {"prefix": series["prefix"], "name": series["name"], "digits": series["digits"],
+                       "number": it["number"], "ip_start": start if static else "",
+                       "ip_end": series.get("ip_end", "") if static else ""}
+        out.append(r)
+    return out
+
+
+def from_plan(plan: dict) -> dict | None:
+    """Serie eines vorhandenen Bauplans (für „Weitere Hosts dieser Serie“)."""
+    s = plan.get("series")
+    if not s or not s.get("name"):
+        return None
+    return {"prefix": s.get("prefix", ""), "name": s["name"], "digits": int(s.get("digits") or 2), "count": 1,
+            "ip_end": s.get("ip_end", "")}
+
+
+def clone_raw(plan: dict) -> dict:
+    """Bauplan als Vorlage für die nächste Maschine der Serie: ohne VM, MAC, Bestelldaten."""
+    r = json.loads(json.dumps(plan))
+    for key in ("reference", "order_template", "series"):
+        r.pop(key, None)
+    r["mac"] = ""
+    px = r.get("proxmox")
+    if isinstance(px, dict):
+        for key in ("vmid", "built_template"):
+            px.pop(key, None)
+    s = plan.get("series") or {}
+    v4 = (r.get("network") or {}).get("ipv4") or {}
+    if v4.get("mode") == "static" and s.get("ip_start"):
+        addr = str(v4.get("address") or "")
+        v4["address"] = s["ip_start"] + ("/" + addr.split("/", 1)[1] if "/" in addr else "")
+    return r

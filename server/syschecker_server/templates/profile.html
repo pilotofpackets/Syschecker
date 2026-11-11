@@ -8,7 +8,7 @@
   {% if not is_new %}<a class="btn secondary" href="/profiles">Alle Profile</a>{% endif %}
 {% endcall %}
 <div class="settings-layout">
-  {{ m.settings_nav([('allgemein', 'Allgemein'), ('pakete', 'Pakete'), ('konten', 'Konten & Dienste'), ('netz', 'Netzwerk & Firewall'), ('installation', 'Installation'), ('zugang', 'Benutzer & Zugang'), ('erweitert', 'PXE / ISO / VM')] + ([('bereitstellen', 'Bereitstellen')] if not is_new else [])) }}
+  {{ m.settings_nav([('allgemein', 'Allgemein'), ('pakete', 'Pakete'), ('konten', 'Konten & Dienste'), ('netz', 'Netzwerk & Firewall'), ('installation', 'Installation'), ('template', 'Proxmox-Template'), ('zugang', 'Benutzer & Zugang'), ('erweitert', 'PXE / ISO / VM')] + ([('bereitstellen', 'Bereitstellen')] if not is_new else [])) }}
   <div class="settings-main">
   <form method="post" action="/profiles/{{ '_new' if is_new else profile.name }}">
   <section class="panel" id="allgemein">
@@ -70,6 +70,24 @@
       <span class="lbl">Zusätzliche Pakete</span><div class="ctl">{{ m.pkg_picker('extra_packages', inst.extra_packages, pkg_groups(request)) }}</div>
       <label class="lbl" for="p_late">Befehle danach</label><div class="ctl"><textarea id="p_late" name="late_commands" placeholder="curtin in-target -- systemctl enable foo">{{ (inst.late_commands or [])|join('\n') }}</textarea><div class="help">Einer pro Zeile, am Ende der Installation.</div></div>
     </div>
+  </section>
+
+  <section class="panel" id="template">
+    {{ m.sec_head('Proxmox-Template', 'Aus welchem Template neue Proxmox-VMs mit diesem Profil entstehen – im Bauplan dann vorausgewählt (dort änderbar).') }}
+    {% if pve %}
+    <div class="form-grid">
+      {% for c in pve %}
+      <label class="lbl" for="p_tpl{{ c.id }}">{{ c.name }}</label><div class="ctl"><select id="p_tpl{{ c.id }}" name="pve_template_{{ c.id }}">
+        <option value="">kein Template vorgeben</option>
+        {% for t in c.templates %}<option value="{{ t.vmid }}" {{ 'selected' if c.current == t.vmid }}>{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node }}{{ ' – passt zum Profil' if t.fits }}{{ ' ⚠' if t.missing }}</option>{% endfor %}
+      </select>
+        {% if c.templates|selectattr('missing')|list %}<div class="help" style="color:var(--warn)">Das hinterlegte Template {{ c.current }} ist in dieser Umgebung nicht (mehr) vorhanden – neues wählen oder unter VMs → Jetzt abgleichen aktualisieren.</div>
+        {% elif not c.templates %}<div class="help">Noch keine Templates bekannt – die Liste füllt sich beim VM-Abgleich (VMs → Jetzt abgleichen). <a href="/settings/proxmox/setup#template">Template anlegen</a></div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="help" style="margin:10px 0 0">Je Proxmox-Umgebung ein Template, z. B. das Cloud-Image „Ubuntu {{ profile.os_version or '26.04' }}“. Ein Bauplan ohne eigenes Template (auch per API) nimmt dieses.</p>
+    {% else %}<p class="muted" style="margin:0">Keine Proxmox-Umgebung eingerichtet. {% if can('admin') %}<a href="/settings/proxmox">Proxmox einrichten</a>{% endif %}</p>{% endif %}
   </section>
 
   <section class="panel" id="zugang">

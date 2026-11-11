@@ -51,8 +51,50 @@ Was das Profil festlegt, gilt – der Bauplan **ergänzt** nur:
 | NTP-Server | zuerst | weitere dahinter; verwendet werden **ausschließlich** diese |
 | Zeitzone | gilt | – |
 | DNS-Server, Suchdomänen | zuerst | weitere dahinter |
+| Proxmox-Template | je Proxmox-Umgebung hinterlegt | **vorausgewählt**, ein anderes ist wählbar; ohne Angabe (auch per API) gilt das des Profils |
 
 Widersprüche werden **beim Speichern abgelehnt** (Formular und API), nichts wird stillschweigend aufgelöst: im Profil ein Paket, das zugleich gewollt und verboten ist, ein Benutzer, der vorgesehen und verboten ist, ein Dienst, der Pflicht und verboten ist – und im Bauplan ein im Profil verbotenes Paket oder ein verbotener Benutzer. Ändert man ein Profil so, dass es einem noch nicht verbundenen Bauplan widerspricht, wird auch das abgelehnt (mit Name des Bauplans).
+
+### Serien: mehrere gleiche Hosts (lxws01, lxws02 …)
+
+Unter *Grunddaten → Benennung* „Serie – fortlaufend nummeriert“ wählen. Der Hostname setzt sich dann zusammen aus **Präfix + Name + Nummer**, z. B. `lx` + `ws` + `01` = `lxws01` (Linux-Webserver 01):
+
+- **Präfix** – kommt aus dem Betriebssystem des Bauplans (Linux `lx`, Windows `win`), änderbar (auch leer). Das Betriebssystem selbst kommt aus Profil und Template.
+- **Name** – frei, z. B. `ws`, `db`, `app`.
+- **Stellen** – wie viele Ziffern die Nummer hat (2 = `01` … `99`).
+- **Anzahl** – wie viele Hosts jetzt entstehen (bis 50).
+
+Die **Nummer** vergibt syschecker: die nächste nach der höchsten schon vergebenen der Serie – gezählt werden Baupläne, Hosts und VMs in Proxmox. Lücken werden nicht aufgefüllt, damit ein gelöschter Name nicht plötzlich eine andere Maschine bezeichnet. Bei **fester IPv4** ist die IP-Adresse der Anfang des Bereichs, dazu kommt „bis (IP-Bereich)“; jeder Host bekommt die nächste freie Adresse daraus (frei = in keinem Bauplan und auf keinem Host gemeldet). Unter den Feldern steht live, welche Hosts mit welchen IPs entstehen. Reicht der Bereich nicht oder passt etwas anderes nicht, wird **keiner** angelegt und die Eingaben bleiben stehen.
+
+Jeder Host der Serie bekommt einen eigenen, ganz normalen Bauplan (eigenes Einmal-Token, eigene VM). Proxmox-VMs entstehen parallel; syschecker hält dabei die VMIDs auseinander. Auf der Bauplan-Seite steht die Serie, und **„Weitere Hosts dieser Serie“** öffnet ein Panel: Anzahl wählen, Vorschau ansehen, erstellen – gleicher Bauplan, nächste Nummer(n), nächste freie IP(s). Serien gibt es für Proxmox-VMs und USB/ISO; bei PXE braucht jede Maschine ihre eigene MAC-Adresse.
+
+Per API: `POST /api/v1/plans` mit `series` statt `hostname`; die Antwort enthält zusätzlich `plans` (je Host `plan_id`, `hostname`, `ip`, `status`, `enroll_token`):
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"method": "proxmox", "profile": "ubuntu-26.04", "proxmox": {"node": "pve1"},
+       "series": {"prefix": "lx", "name": "ws", "digits": 2, "count": 3, "ip_end": "10.0.10.49"},
+       "network": {"ipv4": {"mode": "static", "address": "10.0.10.20/24", "gateway": "10.0.10.1"}}}' \
+  https://syschecker.lan/api/v1/plans
+```
+
+Vorschau ohne anzulegen: `GET /api/v1/plans/series/preview?prefix=lx&name=ws&count=3&ip_start=10.0.10.20&ip_end=10.0.10.49`. Weitere Hosts einer Serie: `POST /api/v1/plans/{id}/more` mit `{"count": 2}`.
+
+### Profil an ein Template binden
+
+Unter *Profile → Profil → Proxmox-Template* wird je Proxmox-Umgebung das Template hinterlegt, aus dem neue VMs mit diesem Profil entstehen – etwa das Cloud-Image „ubuntu-2604“ für das Profil *ubuntu-26.04*. Zur Auswahl stehen die Templates aus dem letzten VM-Abgleich; die zur Distribution und Version des Profils passenden stehen oben („passt zum Profil“). Ist ein hinterlegtes Template in Proxmox nicht mehr vorhanden, steht ein Hinweis dabei.
+
+Im Bauplan ist das Template dann **vorausgewählt** – beim Wechsel von Profil oder Umgebung ebenso. Unter der Auswahl steht „Vorausgewählt aus dem Profil …“; wählt man ein anderes, steht dort „Abweichend vom Profil“ mit einem Link zurück zum Profil-Template. Ein Bauplan per API ohne `proxmox.template` nimmt das Template des Profils für die gewählte (sonst die erste) Umgebung. Hat das Profil keins hinterlegt, muss der Bauplan eins angeben. Wird eine Proxmox-Umgebung gelöscht, verschwindet auch ihre Template-Bindung aus den Profilen.
+
+Per API steht die Bindung im Profil unter `install.pve_templates` (Umgebungs-ID → VMID):
+
+```bash
+curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"os_id": "ubuntu", "os_version": "26.04", "install": {"pve_templates": {"1": 9000}}}' \
+  https://syschecker.lan/api/v1/profiles/ubuntu-26.04
+```
+
+Eine unbekannte Umgebungs-ID oder eine ungültige VMID lehnt der Server ab. Achtung: `PUT` ersetzt das ganze Profil – zum Ändern erst `GET`, dann den Wert setzen und alles zurückschicken.
 
 ### Reihenfolge nach der Registrierung
 

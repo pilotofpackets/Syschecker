@@ -86,6 +86,7 @@ def start(db: Database, vm: dict, opts: dict, user: str, client=None, background
         try:
             run(db, rid, vm, opts, client)
         finally:
+            proxmox.release_vmids(("restore", rid))
             with _lock:
                 _running.discard(key)
     if background:
@@ -128,7 +129,7 @@ def run(db: Database, rid: int, vm: dict, opts: dict, client=None) -> None:
                 _step(db, rid, "Starte die VM …")
                 client.wait_task(node, client.vm_action(node, vmid, "start", kind), timeout=300)
         else:
-            target = client.next_vmid()
+            target = proxmox.allocate_vmid(client, vm["cluster_id"], ("restore", rid))
             db.execute("UPDATE vm_restores SET new_vmid = ? WHERE id = ?", (target, rid))
             _step(db, rid, f"Spiele {opts['volid']} als neue VM {target} zurück …")
             client.wait_task(node, client.request("POST", f"/nodes/{quote(node)}/{kind}",

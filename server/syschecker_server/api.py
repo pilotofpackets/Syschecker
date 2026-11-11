@@ -1296,7 +1296,8 @@ def profile_passwords(profile: dict, old_install: dict) -> None:
 @router.put("/profiles/{name}", tags=["admin"], dependencies=admin_only)
 def put_profile(name: str, profile: dict[str, Any] = Body(...), db: Database = Depends(get_db),
                 user: dict = Depends(api_user)):
-    """Profil anlegen oder ersetzen (Aufbau wie GET). Passwörter wie im Formular: `install.password`,
+    """Profil anlegen oder ersetzen (Aufbau wie GET; `install.pve_templates` = Proxmox-Template je Umgebung,
+    z. B. {"1": 9000}). Passwörter wie im Formular: `install.password`,
     `install.users[].password`, `install.root.password` als Klartext (wird gehasht); fehlt es oder steht dort
     „***“, bleibt das bisherige; `password_clear: true` entfernt es."""
     if not PROFILE_NAME_RE.match(name):

@@ -1267,7 +1267,9 @@ def _lines(text: str) -> list[str]:
 @router.get("/profiles", response_class=HTMLResponse)
 def profiles(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
     counts = Counter(h["profile"] for h in db.list_hosts())
-    return render(request, "profiles.html", profiles=db.list_profiles(), counts=counts)
+    from . import proxmox
+    return render(request, "profiles.html", profiles=db.list_profiles(), counts=counts,
+                  pve_names={c["id"]: c["name"] for c in proxmox.list_clusters(db)})
 
 
 @router.get("/profiles/{name}", response_class=HTMLResponse)
@@ -1284,9 +1286,34 @@ def profile_edit(request: Request, name: str, user: str = Depends(require_web_us
         if not profile:
             raise HTTPException(status_code=404, detail="Profil nicht gefunden")
         is_new = False
-    return render(request, "profile.html", profile=profile, is_new=is_new,
+    return render(request, "profile.html", profile=profile, is_new=is_new, pve=_profile_templates(db, profile),
                   installer=installers.installer(profile), family=installers.family(profile),
                   enroll_token=_visible_token(request, db.get_setting("enroll_token")), base=base_url(request))
+
+
+def _profile_templates(db: Database, profile: dict) -> list[dict]:
+    """Proxmox-Umgebungen mit ihren Templates (Stand des letzten VM-Abgleichs) für die Auswahl im Profil.
+    Templates, deren Name zur Distribution/Version des Profils passt, stehen oben und sind markiert."""
+    from . import proxmox
+    want = ((profile.get("install") or {}).get("pve_templates") or {})
+    osid = (profile.get("os_id") or "").lower()
+    ver = (profile.get("os_version") or "").lower()
+    keys = [k for k in (ver, ver.replace(".", "")) if k]
+
+    def fits(name: str) -> bool:
+        n = name.lower()
+        return bool(osid and osid in n and (not keys or any(k in n for k in keys)))
+    out = []
+    for c in proxmox.list_clusters(db):
+        tpls = [{"vmid": r["vmid"], "name": r["name"], "node": r["node"], "fits": fits(r["name"] or "")}
+                for r in db.query("SELECT vmid, name, node FROM proxmox_vms WHERE cluster_id = ? AND template = 1 "
+                                  "ORDER BY vmid", (c["id"],))]
+        tpls.sort(key=lambda t: (not t["fits"], t["vmid"]))
+        cur = int(want.get(str(c["id"])) or 0)
+        if cur and not any(t["vmid"] == cur for t in tpls):
+            tpls.insert(0, {"vmid": cur, "name": "nicht (mehr) gefunden", "node": "", "fits": False, "missing": True})
+        out.append({"id": c["id"], "name": c["name"], "current": cur, "templates": tpls})
+    return out
 
 
 def _pkgs(values: list[str]) -> list[str]:
@@ -1369,6 +1396,9 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
     except hostplan.PlanError as e:
         return redirect(f"/profiles/{name}", err=f"Benutzer: {e}")
     install["users"] = extra_users
+    # Proxmox-Template je Umgebung (Vorauswahl im Bauplan)
+    install["pve_templates"] = {k[len("pve_template_"):]: str(v).strip() for k, v in form.items()
+                                if k.startswith("pve_template_") and str(v).strip()}
     new_profile = {"name": target, "description": description.strip(), "os_id": os_id.strip(),
                    "os_version": os_version.strip(), "kernel_pattern": kernel_pattern.strip(),
                    "required_packages": required_packages, "forbidden_packages": forbidden_packages,

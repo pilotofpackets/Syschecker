@@ -11,6 +11,7 @@
     <div class="vt-head"><div><h2>{{ p.name }}</h2><div class="vt-id">{{ p.os_id }} {{ p.os_version }}</div></div>
       <span class="badge {{ 'ok' if counts.get(p.name) }}">{{ counts.get(p.name, 0) }} Maschine(n)</span></div>
     <p class="vt-desc">{{ p.description or 'ohne Beschreibung' }}</p>
+    {% set tpls = (p.install or {}).get('pve_templates') or {} %}{% if tpls %}<div class="vt-tags">{% for cid, vmid in tpls.items() %}<span class="hchip">Template {{ vmid }}{{ ' · ' ~ pve_names.get(cid|int, cid) if pve_names|length > 1 }}</span>{% endfor %}</div>{% endif %}
   </a>
   {% else %}<div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Profile.</div></div>{% endfor %}
 </div>

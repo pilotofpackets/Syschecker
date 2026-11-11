@@ -1,6 +1,6 @@
 {# Wiederverwendbare Formularteile: Netzwerk und Benutzer #}
 
-{% macro network_fields(net) -%}
+{% macro network_fields(net, range_end=none) -%}
 {% set v4 = net.ipv4 or {} %}{% set v6 = net.ipv6 or {} %}
 <div class="form-grid">
   <label class="lbl" for="nf_mode">Anbindung</label><div class="ctl">
@@ -18,7 +18,8 @@
       <option value="static" {{ 'selected' if v4.mode == 'static' }}>statisch</option>
     </select></div>
   <span class="lbl v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Adresse</span><div class="ctl v4static inline-fields" style="{{ '' if v4.mode == 'static' else 'display:none' }}">
-    <label class="field" style="flex:2 1 160px">IP-Adresse<input name="ipv4_address" value="{{ (v4.address or '').split('/')[0] }}" placeholder="10.0.10.25"></label>
+    <label class="field" style="flex:2 1 160px">IP-Adresse<input name="ipv4_address" value="{{ (v4.address or '').split('/')[0] }}" placeholder="10.0.10.25"></label>{% if range_end is not none %}
+    <label class="field series-only" style="flex:2 1 160px">bis (IP-Bereich)<input name="ipv4_range_end" value="{{ range_end }}" placeholder="10.0.10.49"></label>{% endif %}
     <label class="field" style="flex:1 1 130px">Maske<input name="ipv4_netmask" value="{{ ('/' ~ v4.address.split('/')[1]) if v4.address and '/' in v4.address else (v4.netmask or '') }}" placeholder="/24"></label>
     <label class="field" style="flex:2 1 160px">Gateway<input name="ipv4_gateway" value="{{ v4.gateway or '' }}" placeholder="10.0.10.1"></label></div>
   <label class="lbl" for="nf_v6">IPv6</label><div class="ctl">

@@ -394,8 +394,17 @@ def plan_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("
                 db: Database = Depends(get_db)):
     """Bauplan anlegen und starten – Aufbau wie im Formular (docs/bauplan.md), z. B.
     {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}},
-     "proxmox": {"template": 9000, "node": "pve1"}}. Windows: "os": "windows", "windows": {…}."""
-    from .web_plans import _start, prepare_plan
+     "proxmox": {"template": 9000, "node": "pve1"}}. Windows: "os": "windows", "windows": {…}.
+    Serie statt Hostname: "series": {"prefix": "lx", "name": "ws", "digits": 2, "count": 3, "ip_end": "10.0.10.49"}
+    -> lxws01, lxws02 … (nächste freie Nummern; bei fester IPv4 ist network.ipv4.address der Anfang des Bereichs);
+    Antwort dann zusätzlich "plans": [{plan_id, hostname, ip, status}]."""
+    from .web_plans import _start, create_series, prepare_plan
+    if body.get("series"):
+        try:
+            created = create_series(db, dict(body), user)
+        except (hostplan.PlanError, ValueError) as e:
+            _bad(e)
+        return _series_out(db, created, user)
     try:
         plan = prepare_plan(db, dict(body))
     except (hostplan.PlanError, ValueError) as e:
@@ -409,6 +418,56 @@ def plan_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("
     row = db.get_plan(plan_id)
     return {"plan_id": plan_id, "status": row["status"], "enroll_token": row["enroll_token"]
             if plan["method"] in ("pxe", "iso", "agent") else ""}
+
+
+def _series_out(db: Database, created: list, user: str) -> dict:
+    from .web_plans import _start
+    out = []
+    for pid, plan in created:
+        _start(None, db, pid, plan, user)
+        row = db.get_plan(pid)
+        v4 = (plan.get("network") or {}).get("ipv4") or {}
+        out.append({"plan_id": pid, "hostname": plan["hostname"], "status": row["status"],
+                    "ip": str(v4.get("address") or "").split("/")[0] if v4.get("mode") == "static" else "",
+                    "enroll_token": row["enroll_token"] if plan["method"] in ("pxe", "iso", "agent") else ""})
+    first = out[0]
+    return {**first, "plans": out}
+
+
+@router.get("/plans/series/preview", tags=["plans"], dependencies=[viewer])
+def plan_series_preview(prefix: str = "lx", name: str = "", digits: int = 2, count: int = 1, ip_start: str = "",
+                        ip_end: str = "", method: str = "proxmox", os: str = "linux", db: Database = Depends(get_db)):
+    """Welche Hostnamen und IPs eine Serie bekäme (nächste freie Nummern und Adressen) – legt nichts an."""
+    from . import series
+    try:
+        ser = series.normalize({"prefix": prefix, "name": name, "digits": digits, "count": count, "ip_end": ip_end},
+                               method, os)
+        if not ser:
+            raise hostplan.PlanError("Serie: Name angeben")
+        return series.preview(db, ser, ip_start if ip_end else "")
+    except hostplan.PlanError as e:
+        _bad(e)
+
+
+@router.post("/plans/{plan_id}/more", tags=["plans"])
+def plan_more(plan_id: int, body: dict[str, Any] = Body(default={}), user: str = Depends(api_role("operator")),
+              db: Database = Depends(get_db)):
+    """Weitere Hosts derselben Serie anlegen und starten: {"count": 2} – gleicher Bauplan, nächste Nummern und IPs."""
+    from . import series
+    from .web_plans import create_series
+    row = db.get_plan(plan_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Bauplan nicht gefunden")
+    ser = series.from_plan(row["plan"])
+    if not ser:
+        raise HTTPException(status_code=400, detail="Dieser Bauplan gehört zu keiner Serie")
+    raw = series.clone_raw(row["plan"])
+    raw["series"] = dict(ser, count=body.get("count") or 1)
+    try:
+        created = create_series(db, raw, user)
+    except (hostplan.PlanError, ValueError) as e:
+        _bad(e)
+    return _series_out(db, created, user)
 
 
 @router.put("/plans/{plan_id}", tags=["plans"])
@@ -448,7 +507,7 @@ def plan_update(plan_id: int, body: dict[str, Any] = Body(...), user: str = Depe
         _bad(e)
     from .web_plans import keep_vm_location
     keep_vm_location(db, old, plan)
-    for key in ("reference", "order_template"):             # Bestelldaten aus der API behalten
+    for key in ("reference", "order_template", "series"):   # Bestelldaten und Serie behalten
         if old["plan"].get(key) is not None:
             plan[key] = old["plan"][key]
     db.save_plan(plan, user, plan_id, host_id=old["host_id"])

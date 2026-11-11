@@ -118,6 +118,16 @@
 window.__scBase = true;
 // Initialisierungen für den Seiteninhalt: laufen beim Laden und nach jedem Austausch des Inhalts (ohne Neuladen)
 window.SC = { inits: [], init: function (fn) { this.inits.push(fn); fn(); } };
+// Serien-Baupläne: Vorschau der Hostnamen/IPs, die entstehen würden (Bauplan-Formular, „Weitere Hosts“)
+SC.seriesPreview = function (params, box) {
+  if (!params.name) { box.innerHTML = '<span class="muted">Name eingeben – dann steht hier, welche Hosts entstehen.</span>'; return; }
+  fetch('/plans/series-preview?' + new URLSearchParams(params)).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.error) { box.innerHTML = '<span class="sp-err"></span>'; box.firstChild.textContent = d.error; return; }
+    box.innerHTML = (box.hasAttribute('data-nolabel') ? '' : '<span class="lbl-sm">Entsteht:</span> ') + d.items.map(function (i) {
+      var c = document.createElement('span'); c.className = 'hchip ok';
+      c.textContent = i.hostname + (i.ip ? ' · ' + i.ip : ''); return c.outerHTML; }).join(' ');
+  }).catch(function () { box.textContent = ''; });
+};
 // Teil-Aktualisierung: Bereiche des Inhalts (bis 7 Ebenen tief) bekommen eine Positionsmarke (data-sk); der Server-
 // Stand wird gemerkt, damit beim Nachladen nur geänderte Bereiche ersetzt werden (Aufgeklapptes, Reiter, Eingaben
 // und Scrollposition in unveränderten Bereichen bleiben).
@@ -358,12 +368,13 @@ SC.init(function () {
   function sameAction(form) {
     var a = form.getAttribute("action") || "";
     return Array.prototype.filter.call(document.querySelectorAll("form"), function (f) {
-      return (f.getAttribute("action") || "") === a && (f.method || "").toLowerCase() === "post";
+      return (f.getAttribute("action") || "") === a && (f.getAttribute("method") || "").toLowerCase() === "post";
     });
   }
   document.addEventListener("submit", function (e) {
     var form = e.target;
-    if (e.defaultPrevented || (form.method || "").toLowerCase() !== "post" || form.hasAttribute("data-nodraft")) return;
+    // getAttribute: ein Feld namens „method“ (Bauplan) verdeckt sonst form.method
+    if (e.defaultPrevented || (form.getAttribute("method") || "").toLowerCase() !== "post" || form.hasAttribute("data-nodraft")) return;
     var vals = [], pw = false;
     fields(form).forEach(function (el) {
       if (el.type === "checkbox" || el.type === "radio") vals.push([el.name, el.type, el.value, el.checked]);
@@ -384,11 +395,11 @@ SC.init(function () {
   var d; try { d = JSON.parse(raw); } catch (x) { return; }
   if (!d || Date.now() - d.t > 30 * 60 * 1000) return;
   var forms = Array.prototype.filter.call(document.querySelectorAll("form"), function (f) {
-    return (f.getAttribute("action") || "") === d.action && (f.method || "").toLowerCase() === "post";
+    return (f.getAttribute("action") || "") === d.action && (f.getAttribute("method") || "").toLowerCase() === "post";
   });
   var form = forms[d.idx] || forms[0];
   if (!form && d.path === location.pathname) {                 // Formular ohne action-Attribut auf derselben Seite
-    form = Array.prototype.filter.call(document.querySelectorAll("form"), function (f) { return (f.method || "").toLowerCase() === "post"; })[d.idx] || null;
+    form = Array.prototype.filter.call(document.querySelectorAll("form"), function (f) { return (f.getAttribute("method") || "").toLowerCase() === "post"; })[d.idx] || null;
   }
   if (!form) return;
   // fehlende dynamische Zeilen anlegen: <template data-into="…" data-counter="…"> mit __I__ bzw. data-add-Knöpfe

@@ -386,7 +386,7 @@ def normalize_plan(plan: dict) -> dict:
             "cpu": px.get("cpu") if px.get("cpu") in CPU_TYPES else "x86-64-v2-AES",
         }
         if not out["proxmox"]["template"]:
-            raise PlanError("Proxmox: Template (VMID) auswählen")
+            raise PlanError("Proxmox: Template (VMID) auswählen – oder im Profil ein Template hinterlegen")
         if not re.match(r"^\d+[GM]$", out["proxmox"]["disk"]):
             raise PlanError("Proxmox: Festplattengröße wie 20G angeben")
         if out["proxmox"]["bridge"] and not re.match(r"^[A-Za-z0-9_.-]+$", out["proxmox"]["bridge"]):
@@ -896,9 +896,50 @@ def compare(db, host: dict, profile: dict | None, plan: dict | None) -> dict:
     return result
 
 
+def normalize_pve_templates(value) -> dict[str, int]:
+    """Proxmox-Templates eines Profils: {Umgebungs-ID: VMID} – je Proxmox-Umgebung höchstens eins. Leere fallen weg."""
+    if not value:
+        return {}
+    if not isinstance(value, dict):
+        raise PlanError("Proxmox-Templates: Zuordnung Umgebungs-ID → VMID, z. B. {\"1\": 9000}")
+    out: dict[str, int] = {}
+    for key, vmid in value.items():
+        if vmid in (None, "", 0, "0"):
+            continue
+        if not str(key).strip().isdigit():
+            raise PlanError(f"Proxmox-Template: „{key}“ ist keine Umgebungs-ID")
+        try:
+            vmid = int(str(vmid).strip())
+        except ValueError:
+            raise PlanError(f"Proxmox-Template: „{vmid}“ ist keine VMID") from None
+        if not 100 <= vmid <= 999999999:
+            raise PlanError("Proxmox-Template: VMID zwischen 100 und 999999999")
+        out[str(int(key))] = vmid
+    return out
+
+
+def profile_template(profile: dict | None, cluster_id) -> int:
+    """Template (VMID), das ein Profil für eine Proxmox-Umgebung vorgibt – 0, wenn keins hinterlegt ist."""
+    if not cluster_id:
+        return 0
+    tpls = ((profile or {}).get("install") or {}).get("pve_templates") or {}
+    try:
+        return int(tpls.get(str(int(cluster_id))) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def check_profile(db, profile: dict) -> None:
     """Profil vor dem Speichern prüfen: keine Widersprüche in sich und keine mit noch nicht verbundenen
     Bauplänen, die es benutzen. Wirft PlanError mit allen Funden."""
+    inst = profile.setdefault("install", {})
+    inst["pve_templates"] = normalize_pve_templates(inst.get("pve_templates"))
+    if inst["pve_templates"]:
+        from . import proxmox
+        known = {str(c["id"]) for c in proxmox.list_clusters(db)}
+        for cid in inst["pve_templates"]:
+            if cid not in known:
+                raise PlanError(f"Proxmox-Template: Umgebung {cid} existiert nicht")
     problems = profile_conflicts(profile)
     for row in db.list_plans():
         plan = row.get("plan") or {}
@@ -921,6 +962,7 @@ def profile_summary(profile: dict | None) -> dict:
                    "keys": len(u.get("ssh_keys") or [])} for u in profile_users(profile)],
         "packages": desired_packages(profile, None),
         "vm_packages": [p for p in inst.get("vm_packages") or [] if p],
+        "templates": {str(k): int(v) for k, v in (inst.get("pve_templates") or {}).items() if v},
         "forbidden_packages": [n for n, _, _ in parse_requirements(profile.get("forbidden_packages", ""))],
         "forbidden_users": lines_of(profile.get("forbidden_users")),
         "ntp": list(inst.get("ntp_servers") or []), "timezone": inst.get("timezone") or "",

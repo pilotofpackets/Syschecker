@@ -31,7 +31,20 @@
     </div>
     {% else %}<input type="hidden" name="method" value="agent">{% endif %}
     <div class="form-grid">
-      <label class="lbl" for="f_host">Hostname</label><div class="ctl"><input id="f_host" name="hostname" value="{{ plan.hostname or '' }}" required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="web01"><div class="help">Kleinbuchstaben, Ziffern, Bindestrich.</div></div>
+      {% set ser = plan.series or {} %}{% set can_series = not plan_id and not host %}
+      {% if can_series %}<span class="lbl">Benennung</span><div class="ctl"><div class="pillpick" role="radiogroup" aria-label="Benennung">
+        <label><input type="radio" name="name_mode" value="single" {{ 'checked' if not ser.name }}><span>Einzelner Host</span></label>
+        <label><input type="radio" name="name_mode" value="series" {{ 'checked' if ser.name }}><span>Serie – fortlaufend nummeriert</span></label></div></div>{% endif %}
+      <label class="lbl name-single" for="f_host">Hostname</label><div class="ctl name-single"><input id="f_host" name="hostname" value="{{ plan.hostname or '' }}" required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="web01"><div class="help">Kleinbuchstaben, Ziffern, Bindestrich.{% if plan.series and plan.series.name %} Teil der Serie <strong>{{ plan.series.prefix }}{{ plan.series.name }}</strong> (Nummer {{ plan.series.number }}).{% endif %}</div></div>
+      {% if can_series %}<span class="lbl name-series">Name</span><div class="ctl name-series">
+        <div class="inline-fields series-name">
+          <label class="field" style="flex:0 1 90px">Präfix<input name="s_prefix" id="s_prefix" value="{{ ser.prefix if ser.prefix is defined else ('win' if plan.os == 'windows' else 'lx') }}" maxlength="10" pattern="[a-z0-9]{0,10}" data-auto="{{ '' if ser.prefix is defined else '1' }}"></label>
+          <label class="field" style="flex:2 1 140px">Name<input name="s_name" id="s_name" value="{{ ser.name or '' }}" placeholder="ws" pattern="[a-z0-9]([a-z0-9\-]{0,38}[a-z0-9])?"></label>
+          <label class="field" style="flex:0 1 90px">Stellen<select name="s_digits">{% for d in [1, 2, 3, 4] %}<option {{ 'selected' if (ser.digits or 2)|int == d }}>{{ d }}</option>{% endfor %}</select></label>
+          <label class="field" style="flex:0 1 90px">Anzahl<input name="s_count" type="number" min="1" max="50" value="{{ ser.count or 1 }}"></label>
+        </div>
+        <div class="help">Hostname = Präfix + Name + Nummer, z. B. <code>lx</code> + <code>ws</code> + <code>01</code> = <code>lxws01</code>. Das Präfix kommt aus dem Betriebssystem (Linux <code>lx</code>, Windows <code>win</code>) und ist änderbar; die Nummer vergibt syschecker – die nächste nach der höchsten vorhandenen. Bei fester IPv4 unten den IP-Bereich angeben.</div>
+        <div class="series-preview" id="s_prev" aria-live="polite"></div></div>{% endif %}
       <label class="lbl" for="f_prof">Profil</label><div class="ctl"><select id="f_prof" name="profile">{% for p in profiles %}<option {{ 'selected' if plan.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select><div class="help">Basis für Pakete, Benutzer und Soll-Zustand. <a href="/profiles">Profile verwalten</a></div></div>
       {% if not host %}<label class="lbl m-pxe" for="f_mac">MAC-Adresse</label><div class="ctl m-pxe"><input id="f_mac" name="mac" value="{{ plan.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff"><div class="help">Der Netzwerkkarte, von der die Maschine bootet.</div></div>{% endif %}
     </div>
@@ -55,6 +68,7 @@
       <label class="lbl" for="f_node">Node</label><div class="ctl"><select id="f_node" name="px_node">{% for n in px.nodes %}<option value="{{ n }}" {{ 'selected' if (pp.node or px.cfg.node) == n }}>{{ n }}{{ ' (' ~ STAGES[px.node_stages[n]] ~ ')' if px.node_stages.get(n, 'prod') != px.stage }}</option>{% else %}<option value="{{ pp.node or px.cfg.node }}">{{ pp.node or px.cfg.node or '–' }}</option>{% endfor %}</select></div>
       <label class="lbl" for="f_tpl">Template</label><div class="ctl"><select id="f_tpl" name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }} data-problem="{{ t.problem or '' }}">{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node and px.nodes|length > 1 }}{% if t.problem %} – ⚠ kaputt{% endif %}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select><div class="help">Cloud-Image-Template – daraus kommt das Betriebssystem (z. B. Ubuntu 26.04). <a href="/settings/proxmox/setup#template">Neues Template anlegen</a></div>
           {% if pp.vmid %}<div class="help" style="color:var(--warn)">Die VM {{ pp.vmid }} existiert schon{% if pp.built_template %} (erstellt aus Template {{ pp.built_template }}){% endif %}. Ein anderes Template gilt erst, wenn die VM neu aufgesetzt wird.</div>{% endif %}
+          <div class="help tpl-prof" id="tplprof" hidden></div>
           <div class="flash error" id="tplwarn" hidden style="margin-top:8px"></div></div>
       <span class="lbl">Größe</span><div class="ctl inline-fields">
         <label class="field" style="flex:1 1 110px">CPU-Kerne<input name="px_cores" type="number" min="1" max="128" value="{{ pp.cores or 2 }}"></label>
@@ -89,7 +103,7 @@
   <section class="panel" id="netz">
     {{ m.sec_head('Netzwerk', 'DNS-Server und Suchdomänen kommen aus dem Profil; eigene Einträge hier kommen dahinter dazu. Ohne Angaben: vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.') }}
     <div class="from-profile" data-kind="dns" hidden></div>
-    {{ pm.network_fields(plan.network or {}) }}
+    {{ pm.network_fields(plan.network or {}, range_end=((plan.series or {}).ip_end or '') if not plan_id and not host else none) }}
     <p class="help m-pxe m-iso" style="margin-top:10px">PXE/USB mit VLAN: Die Maschine installiert im ungetaggten Installationsnetz (per DHCP); die VLAN-Konfiguration stellt danach der Agent ein – mit automatischer Rückabwicklung.</p>
   </section>
 
@@ -177,6 +191,39 @@ document.addEventListener('change', function (e) {
   if (e.target.name === 'packages' && !e.target.disabled) e.target.dataset.was = e.target.checked ? '1' : '';
 });
 showProfile();
+// Serie: Felder umschalten, Präfix aus dem Betriebssystem (solange nicht selbst geändert), Vorschau vom Server
+function seriesMode() {
+  var on = !!document.querySelector('input[name=name_mode][value=series]:checked');
+  document.querySelectorAll('.name-single').forEach(function (e) { e.style.display = on ? 'none' : ''; });
+  document.querySelectorAll('.name-series, .series-only').forEach(function (e) { e.style.display = on ? '' : 'none'; });
+  var h = document.getElementById('f_host'); if (h) { h.required = !on; h.disabled = on; }
+  if (on) seriesUpdate();
+}
+var seriesTimer = null;
+function seriesUpdate() {
+  clearTimeout(seriesTimer);
+  seriesTimer = setTimeout(function () {
+    var box = document.getElementById('s_prev'), f = document.querySelector('form[action="/plans"]');
+    if (!box || !f) return;
+    var m = f.querySelector('input[name=method]:checked'), os = f.querySelector('[name=os]');
+    var v4 = f.querySelector('[name=ipv4_mode]');
+    var st = v4 && v4.value === 'static';
+    SC.seriesPreview({prefix: f.s_prefix.value, name: f.s_name.value, digits: f.s_digits.value, count: f.s_count.value,
+      ip_start: st ? f.ipv4_address.value : '', ip_end: st ? f.ipv4_range_end.value : '',
+      method: m ? m.value : 'proxmox', os: os ? os.value : 'linux'}, box);
+  }, 250);
+}
+document.addEventListener('input', function (e) {
+  if (e.target.id === 's_prefix') e.target.dataset.auto = '';
+  if (/^(s_|ipv4_)/.test(e.target.name || '')) seriesUpdate();
+});
+document.addEventListener('change', function (e) {
+  if (e.target.name === 'name_mode') seriesMode();
+  if (e.target.name === 'os') { var p = document.getElementById('s_prefix');
+    if (p && p.dataset.auto) p.value = e.target.value === 'windows' ? 'win' : 'lx'; }
+  if (/^(s_|ipv4_|method$|os$)/.test(e.target.name || '')) seriesUpdate();
+});
+document.addEventListener('DOMContentLoaded', seriesMode);
 function showMethod() {
   var el = document.querySelector('input[name=method]:checked') || document.querySelector('input[name=method]');
   var m = el ? el.value : 'agent';
@@ -204,7 +251,31 @@ function tplWarn() {
   var o = sel.options[sel.selectedIndex], p = o && o.dataset.problem;
   box.hidden = !p; box.textContent = p || '';
 }
-document.addEventListener('change', function (e) { if (e.target.name === 'px_template') tplWarn(); });
+// Template aus dem Profil vorauswählen (je Proxmox-Umgebung); selbst gewähltes bleibt, bis das Profil wechselt
+var tplTouched = {{ 'true' if (plan.proxmox or {}).template else 'false' }};
+function profileTemplate(apply) {
+  var sel = document.querySelector('[name=px_template]'), box = document.getElementById('tplprof');
+  var prof = document.getElementById('f_prof'), cl = document.getElementById('px_cluster');
+  if (!sel || !box) return;
+  var name = prof ? prof.value : '', p = PROFILES[name] || null;
+  var want = p && p.templates && cl ? p.templates[cl.value] : (p && p.templates ? p.templates[Object.keys(p.templates)[0]] : 0);
+  if (!want) { box.hidden = true; return; }
+  if (apply && !tplTouched) {
+    var o = Array.prototype.find.call(sel.options, function (x) { return String(x.value) === String(want); });
+    if (!o) { o = new Option(want + ' – aus dem Profil (in Proxmox nicht gefunden)', want); sel.add(o, 0); }
+    sel.value = String(want); tplWarn();
+  }
+  var same = String(sel.value) === String(want);
+  box.innerHTML = same ? '✓ Vorausgewählt aus dem Profil ' + esc(name) + ' (Template ' + want + ')'
+    : 'Abweichend vom Profil ' + esc(name) + ' (dort: Template ' + want + ') – <a href="#" onclick="tplTouched=false;profileTemplate(true);return false">Profil-Template nehmen</a>';
+  box.classList.toggle('ok', same);
+  box.hidden = false;
+}
+document.addEventListener('change', function (e) {
+  if (e.target.name === 'px_template') { tplTouched = true; tplWarn(); profileTemplate(false); }
+  if (e.target.id === 'f_prof') { tplTouched = false; profileTemplate(true); }
+});
+document.addEventListener('DOMContentLoaded', function () { profileTemplate(true); });
 document.addEventListener('DOMContentLoaded', tplWarn);
 function loadPx(id) {
   fetch('/proxmox/choices?cluster=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (d) {
@@ -213,7 +284,7 @@ function loadPx(id) {
     fill('px_template', d.templates, '', function (t) { return t.vmid + ' – ' + t.name + (t.node && d.nodes.length > 1 ? ' (' + t.node + ')' : '') + (t.problem ? ' – ⚠ kaputt' : ''); });
     var sel = document.querySelector('[name=px_template]');
     Array.prototype.forEach.call(sel.options, function (o, i) { o.dataset.problem = ((d.templates || [])[i] || {}).problem || ''; });
-    tplWarn();
+    tplWarn(); tplTouched = false; profileTemplate(true);
     fill('px_bridge', d.bridges, d.default_bridge);
     fill('px_storage', d.storages, d.default_storage);
   });

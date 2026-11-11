@@ -187,7 +187,8 @@ def start_cluster_move(db: Database, vm: dict, dst_cluster_id: int, target_node:
                          "anspricht – Adresse dieses Nodes dort unter „Weitere Node-Adressen“ eintragen.")
     host, port, fingerprint = addresses[target_node]
     used = {int(r["vmid"]) for r in dst_client.resources()}
-    dst_vmid = int(vm["vmid"]) if int(vm["vmid"]) not in used else dst_client.next_vmid()
+    owner = ("move", dst["id"], int(vm["vmid"]), vm["cluster_id"])
+    dst_vmid = int(vm["vmid"]) if int(vm["vmid"]) not in used else proxmox.allocate_vmid(dst_client, dst["id"], owner)
     kind = vm.get("kind") or "qemu"
     live = vm.get("status") == "running"
     options = {"target-storage": storage, "target-bridge": bridge, "target-vmid": dst_vmid,
@@ -203,6 +204,7 @@ def start_cluster_move(db: Database, vm: dict, dst_cluster_id: int, target_node:
         upid = client.request("POST", f"/nodes/{quote(vm['node'])}/{kind}/{int(vm['vmid'])}/remote_migrate",
                               dict(options, **{"target-endpoint": endpoint}))
     except proxmox.ProxmoxError as e:
+        proxmox.release_vmids(owner)
         _finish(db, move_id, False, f"Proxmox hat den Umzug abgelehnt: {e}")
         raise
 
@@ -212,6 +214,8 @@ def start_cluster_move(db: Database, vm: dict, dst_cluster_id: int, target_node:
         except proxmox.ProxmoxError as e:
             _finish(db, move_id, False, f"Umzug nach {dst['name']} fehlgeschlagen: {e}")
             return
+        finally:
+            proxmox.release_vmids(owner)
         # Status „Abgleich“: der Abgleich danach trennt so die stehengebliebene Quell-VM schon vom Host
         db.execute("UPDATE vm_moves SET status = 'Abgleich' WHERE id = ?", (move_id,))
         _after_cluster_move(db, vm, dst, dst_vmid, target_node, delete_source)

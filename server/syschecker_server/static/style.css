@@ -750,6 +750,12 @@ body.is-loading::before { content: ""; position: fixed; top: 0; left: 0; height:
 /* Bauplan: Werte aus dem Profil (gesperrt, nur im Profil änderbar) */
 .from-profile { border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; margin: 0 0 12px;
   background: color-mix(in srgb, var(--panel, transparent) 92%, var(--text, #000) 4%); }
+.series-preview { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 26px; }
+.series-preview .lbl-sm { font-size: 12px; color: var(--muted); }
+.series-preview .sp-err { color: var(--crit); font-size: 13px; }
+.vt-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tpl-prof { margin-top: 6px; color: var(--warn); }
+.tpl-prof.ok { color: var(--ok); }
 .from-profile .lbl-sm { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .from-profile a.muted { font-size: 12px; margin-left: 6px; }
 .lchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 999px;

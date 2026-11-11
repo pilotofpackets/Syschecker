@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**380 Endpunkte.**
+**382 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -206,7 +206,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/profiles` | angemeldet | List Profiles |
 | DELETE | `/api/v1/profiles/{name}` | admin | Delete Profile |
 | GET | `/api/v1/profiles/{name}` | angemeldet | Get Profile |
-| PUT | `/api/v1/profiles/{name}` | admin | Profil anlegen oder ersetzen (Aufbau wie GET). Passwörter wie im Formular: `install.password`, `install.users[].password`, `install.root.password` als Klartext (wird gehasht); fehlt es oder steht dort „***“, bleibt das b |
+| PUT | `/api/v1/profiles/{name}` | admin | Profil anlegen oder ersetzen (Aufbau wie GET; `install.pve_templates` = Proxmox-Template je Umgebung, z. B. {"1": 9000}). Passwörter wie im Formular: `install.password`, `install.users[].password`, `install.root.password |
 | POST | `/api/v1/profiles/{name}/apply-time` | admin | NTP-Server und Zeitzone des Profils auf alle Hosts mit diesem Profil anwenden (Bauplan-NTP hat Vorrang). |
 | POST | `/api/v1/profiles/{name}/clear-password` | admin | Passwort des Hauptbenutzers entfernen (Login nur noch per SSH-Key). |
 | GET | `/api/v1/software` | viewer | Software nach Kategorie auf allen Hosts (optional nur eine Kategorie). |
@@ -255,9 +255,11 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 |---|---|---|---|
 | GET | `/api/v1/plans` | viewer | Plans List |
 | POST | `/api/v1/plans` | operator | Bauplan anlegen und starten – Aufbau wie im Formular (docs/bauplan.md), z. B. {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}},  "proxmox": {"template": 9000, "n |
+| GET | `/api/v1/plans/series/preview` | viewer | Welche Hostnamen und IPs eine Serie bekäme (nächste freie Nummern und Adressen) – legt nichts an. |
 | DELETE | `/api/v1/plans/{plan_id}` | operator | Nur den Bauplan löschen – VM/Maschine bleiben unverändert (VM löschen: DELETE /vms/{id}). |
 | GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
 | PUT | `/api/v1/plans/{plan_id}` | operator | Bauplan ändern wie im Formular „Bauplan bearbeiten“ (Aufbau wie POST /plans bzw. GET /plans/{id}). Nichts wird neu installiert (dafür …/rebuild bzw. …/reinstall). Passwörter: ohne neues `password` bleibt der bisherige Ha |
+| POST | `/api/v1/plans/{plan_id}/more` | operator | Weitere Hosts derselben Serie anlegen und starten: {"count": 2} – gleicher Bauplan, nächste Nummern und IPs. |
 | POST | `/api/v1/plans/{plan_id}/rebuild` | operator | Proxmox-Bauplan neu versuchen: halb erstellte/hängende VM löschen und nach dem Bauplan neu erstellen. |
 | POST | `/api/v1/plans/{plan_id}/reinstall` | operator | Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl), Proxmox: VM neu erstellen. Nicht für bestehende Hosts (Methode agent). |
 

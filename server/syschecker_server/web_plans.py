@@ -89,6 +89,9 @@ def plan_from_form(form) -> dict:
                     "ou": form.get("win_ou") or "", "local_admins": form.get("win_admins") or "",
                     "rdp": bool(form.get("win_rdp")),
                     "programs": form.getlist("win_programs") if hasattr(form, "getlist") else []},
+        "series": {"prefix": form.get("s_prefix") or "", "name": form.get("s_name") or "",
+                   "digits": form.get("s_digits") or 2, "count": form.get("s_count") or 1,
+                   "ip_end": form.get("ipv4_range_end") or ""} if form.get("name_mode") == "series" else None,
         "proxmox": {"node": form.get("px_node"), "template": form.get("px_template") or 0,
                     "cores": form.get("px_cores") or 2, "memory": form.get("px_memory") or 2048,
                     "disk": form.get("px_disk") or "20G", "bridge": form.get("px_bridge") or "",
@@ -161,6 +164,15 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         if raw["root"]["ssh"] and not raw["root"]["password"] and form.get("root_password_clear") != "1":
             raw["root"]["password_hash"] = old_root.get("password_hash") or ""
     try:
+        if raw.get("series") and not old:
+            created = create_series(db, raw, user)
+            if len(created) == 1:
+                return _start(request, db, created[0][0], created[0][1], user)
+            for pid, p in created:
+                _start(None, db, pid, p, user)
+            return redirect("/plans", msg=f"{len(created)} Hosts der Serie angelegt: "
+                            + ", ".join(p["hostname"] for _, p in created))
+        raw.pop("series", None)
         plan = prepare_plan(db, raw)
     except (hostplan.PlanError, ValueError) as e:
         return render(request, "plan_form.html", plan=_rehydrate(raw), plan_id=plan_id,
@@ -168,7 +180,7 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
                       px=proxmox.choices(db, int(form.get("px_cluster") or 0) or None), error=str(e))
     note = keep_vm_location(db, old, plan) if old else ""
     if old:
-        for key in ("reference", "order_template"):         # Bestelldaten aus der API behalten
+        for key in ("reference", "order_template", "series"):   # Bestelldaten und Serie behalten
             if old["plan"].get(key) is not None:
                 plan[key] = old["plan"][key]
     plan_id = db.save_plan(plan, user, plan_id, host_id=host_id)
@@ -196,6 +208,48 @@ def keep_vm_location(db: Database, old: dict, plan: dict) -> str:
     return ""
 
 
+def profile_template(db: Database, raw: dict) -> None:
+    """Proxmox-VM ohne gewähltes Template: das im Profil für diese Umgebung hinterlegte nehmen (Vorauswahl).
+    Ein im Bauplan ausdrücklich gewähltes Template bleibt – das Profil gibt nur den Standard vor."""
+    px = raw.get("proxmox")
+    if raw.get("method") != "proxmox" or not isinstance(px, dict) or not raw.get("profile"):
+        return
+    if str(px.get("template") or "0").strip() not in ("", "0"):
+        return
+    cluster = px.get("cluster") or (proxmox.get_cluster(db) or {}).get("id")
+    vmid = hostplan.profile_template(db.get_profile(raw["profile"]), cluster)
+    if vmid:
+        px["template"] = vmid
+
+
+def create_series(db: Database, raw: dict, user: str, count: int | None = None) -> list[tuple[int, dict]]:
+    """Mehrere Baupläne einer Serie anlegen (Formular, API, „Weitere Hosts“): alle prüfen, dann alle speichern –
+    ein Fehler bei einem legt keinen an. -> [(Bauplan-ID, Bauplan)]; gestartet wird danach mit _start."""
+    from . import series as series_mod
+    ser = series_mod.normalize(raw.get("series"), raw.get("method") or "agent", raw.get("os") or "linux")
+    if not ser:
+        raise hostplan.PlanError("Serie: Name angeben (z. B. ws für lxws01, lxws02 …)")
+    raws = series_mod.expand(db, raw, ser, count)
+    plans = []
+    for r in raws:
+        info = r.pop("series")
+        try:
+            plan = prepare_plan(db, r)
+        except (hostplan.PlanError, ValueError) as e:
+            raise hostplan.PlanError(f"{r['hostname']}: {e}") from None
+        plan["series"] = info
+        plans.append(plan)
+    out = []
+    for plan in plans:
+        pid = db.save_plan(plan, user)
+        db.plan_log(pid, f"Serie {plan['series']['prefix']}{plan['series']['name']}: Nummer "
+                         f"{plan['series']['number']}" + (f", IP aus dem Bereich {plan['series']['ip_start']}–"
+                                                          f"{plan['series']['ip_end']}" if plan['series']['ip_end'] else ""))
+        db.audit(user, "plan.save", f"{plan['hostname']} ({plan['method']}, Serie)")
+        out.append((pid, plan))
+    return out
+
+
 def prepare_plan(db: Database, raw: dict) -> dict:
     """Bauplan prüfen (Formular und API): Profil-Vorgaben, Katalog, Windows-Regeln, Proxmox eingerichtet.
     Wirft hostplan.PlanError oder ValueError mit verständlicher Meldung."""
@@ -203,6 +257,7 @@ def prepare_plan(db: Database, raw: dict) -> dict:
         hostplan.with_profile_defaults(raw, db.get_profile(raw["profile"]))
     if raw.get("os") == "windows":
         raw["profile"] = ""                       # sonst gelten Profile (Pakete, Benutzer …) nur für Linux
+    profile_template(db, raw)
     plan = hostplan.normalize_plan(raw)
     from . import pkgcatalog, windows
     pkgcatalog.check(db, plan["packages"], "Bauplan")
@@ -290,6 +345,46 @@ def plan_live(plan_id: int, user: str = Depends(require_web_user), db: Database 
         raise HTTPException(status_code=404)
     return {"status": row["status"], "status_html": str(plan_status(row["status"])),
             "log": row["log"] or "noch keine Einträge", "host_id": row["host_id"]}
+
+
+@router.get("/plans/series-preview")
+def plan_series_preview(prefix: str = "", name: str = "", digits: int = 2, count: int = 1, ip_start: str = "",
+                        ip_end: str = "", method: str = "proxmox", os: str = "linux",
+                        user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Vorschau im Formular: welche Namen und IPs die Serie bekäme (legt nichts an)."""
+    from . import series
+    try:
+        ser = series.normalize({"prefix": prefix, "name": name, "digits": digits, "count": count, "ip_end": ip_end},
+                               method, os)
+        if not ser:
+            return {"items": [], "error": ""}
+        return {"items": series.preview(db, ser, ip_start if ip_end else ""), "error": ""}
+    except hostplan.PlanError as e:
+        return {"items": [], "error": str(e)}
+
+
+@router.post("/plans/{plan_id}/more")
+def plan_more(plan_id: int, count: int = Form(1), user: str = Depends(web_role("operator")),
+              db: Database = Depends(get_db)):
+    """Weitere Hosts derselben Serie: gleicher Bauplan, nächste Nummer(n), nächste freie IP(s)."""
+    from . import series
+    row = db.get_plan(plan_id)
+    if not row:
+        raise HTTPException(status_code=404)
+    ser = series.from_plan(row["plan"])
+    if not ser:
+        return redirect(f"/plans/{plan_id}", err="Dieser Bauplan gehört zu keiner Serie")
+    raw = series.clone_raw(row["plan"])
+    raw["series"] = dict(ser, count=count)
+    try:
+        created = create_series(db, raw, user)
+    except (hostplan.PlanError, ValueError) as e:
+        return redirect(f"/plans/{plan_id}", err=str(e))
+    for pid, p in created:
+        _start(None, db, pid, p, user)
+    if len(created) == 1:
+        return redirect(f"/plans/{created[0][0]}", msg=f"{created[0][1]['hostname']} wird erstellt")
+    return redirect("/plans", msg=f"{len(created)} Hosts der Serie angelegt: " + ", ".join(p["hostname"] for _, p in created))
 
 
 @router.get("/plans/{plan_id}", response_class=HTMLResponse)
