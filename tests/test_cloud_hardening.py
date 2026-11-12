@@ -207,7 +207,7 @@ def test_new_vm_applies_whole_profile(app, client):
     assert "nginx steht in Profil/Bauplan als Paket und zugleich als verboten" in log
     assert "deploy ist im Profil verboten" in log and "Erlaubte Admins" in log and "Pflicht-Container" in log
     order = [t for t, _ in jobs]
-    assert order.index("service_set") < order.index("upgrade") < order.index("reboot") == len(order) - 1
+    assert order.index("service_set") < order.index("full_upgrade") < order.index("reboot") == len(order) - 1
 
 
 def test_agent_service_set_and_locale(monkeypatch, tmp_path):
