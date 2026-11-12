@@ -222,13 +222,13 @@ def test_vlan_plan_installs_untagged_then_agent_applies(web, client, app):
     assert row["status"] == "verbunden" and row["host_id"] == creds["host_id"]
     jobs = {j["type"]: j for j in app.state.db.list_jobs(creds["host_id"], 50)}
     assert set(jobs) == {"install", "remove", "user_ensure", "root_set", "time_set", "network_apply", "linux_harden",
-                         "full_upgrade", "reboot"}
+                         "full_upgrade", "reboot", "autoremove"}
     params = jobs["network_apply"]["params"]
     params = json.loads(params) if isinstance(params, str) else params
     assert params["network"]["vlan"] == 30
     # zweiter Report legt nichts doppelt an
     agent.post("/api/v1/agent/report", json=rep)
-    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 9
+    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 10
 
 
 # --------------------------------------------------------------------------
@@ -456,12 +456,14 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     # verbotene Pakete des Profils weg (nur wenn installiert), Sprache/Tastatur fürs Cloud-Image
     # Zeit zuerst (Paketquellen, TLS), dann Pakete …, zum Schluss Updates und Neustart
     assert types == ["time_set", "install", "remove", "user_ensure", "root_set", "linux_harden", "locale_set",
-                     "full_upgrade", "reboot"]
+                     "full_upgrade", "reboot", "autoremove"]
     assert json.loads(jobs[2]["params_json"])["only_installed"] is True
     harden = json.loads(jobs[5]["params_json"])
     assert harden["actions"] == ["cloud_users", "cloud_sudo", "x11_off"] and "ubuntu" in harden["users"]
     assert not set(harden["keep"]) & set(harden["users"])
-    assert json.loads(jobs[-1]["params_json"]) == {"delay_minutes": 1}               # immer neu starten
+    assert json.loads(jobs[-2]["params_json"]) == {"delay_minutes": 1}               # immer neu starten
+    cleanup = json.loads(jobs[-1]["params_json"])                                    # danach alte Kernel weg
+    assert cleanup["old_kernels"] and cleanup["after_reboot_job"]
     # neue Maschine: alles sofort, kein Wartungsfenster
     assert all(r["immediate"] for r in app.state.db.query("SELECT immediate FROM jobs WHERE host_id = ?",
                                                           (creds["host_id"],)))
@@ -475,7 +477,7 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
     rep = make_report("app01")
     rep["network"][0]["mac"] = mac
     agent.post("/api/v1/agent/report", json=rep)
-    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 9
+    assert len(app.state.db.list_jobs(creds["host_id"], 50)) == 10
     # verbundene Maschine: „Komplett neu aufsetzen“ (alte VM weg, neu bauen) statt einer zweiten VM daneben
     page = web.get(f"/plans/{pid}").text
     assert "Komplett neu aufsetzen" in page and "verbraucht" in page and "Neu installieren" not in page

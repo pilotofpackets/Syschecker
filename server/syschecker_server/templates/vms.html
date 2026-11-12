@@ -31,7 +31,7 @@
     {% if stages|length > 1 or stage %}<nav class="seg" aria-label="Zweck">{% for k in [''] + stages %}<a href="/vms?stage={{ k }}{{ '&q=' ~ q|urlencode if q }}" class="{{ 'on' if stage == k }}">{{ STAGES[k] if k else 'alle' }}</a>{% endfor %}</nav>{% endif %}
     <span class="spacer"></span><span class="result-note">{{ machines|length }} VM(s)</span>
   </div>
-  <div class="rowlist" style="--rl-cols: minmax(0, 1.4fr) minmax(0, 1fr) minmax(76px, max-content) minmax(0, 1fr) minmax(0, 1fr) 100px auto">
+  <div class="rowlist" style="--rl-cols: minmax(0, 1.4fr) minmax(0, 1fr) minmax(76px, max-content) minmax(84px, max-content) minmax(0, 1fr) minmax(0, 1fr) 100px auto">
     {% for v in machines %}
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title"><a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}">{{ v.name }}</a> <span class="muted mono" style="font-weight:400;font-size:12px">{{ v.vmid }}</span></div>
@@ -40,6 +40,7 @@
         <div class="rl-sub">{% if v.moved_to %}<a class="badge" href="/vms/{{ v.moved_to.dst_cluster_id }}/{{ v.moved_to.dst_vmid }}" title="alte Kopie – die VM läuft jetzt dort">umgezogen nach {{ v.moved_to.dst_cluster }}</a>{% elif v.hostname %}<a href="/hosts/{{ v.host_id }}">{{ v.hostname }}</a>{% elif v.managed == false %}<span class="badge">ohne Agent (fremd)</span>{% elif v.plan_id %}<a href="/plans/{{ v.plan_id }}">Bauplan {{ v.plan_name }}</a>{% else %}ohne Agent{% endif %}</div></div>
       <div>{% set vs = VM_STATUS.get(v.status, (v.status or 'unbekannt', 'warn')) %}<span class="badge {{ vs[1] }} vm-state">{{ vs[0] }}</span>
         {% if not v.host_id and v.status == 'running' and v.ping_checked_at %}<div>{% if v.ping_ms is not none %}<span class="muted mono" style="font-size:11px" title="Ping (VM ohne Agent)">{{ v.ping_ms }} ms</span>{% elif v.ping_alert %}<span class="badge crit" title="antwortet nicht mehr auf Ping">kein Ping</span>{% else %}<span class="muted" style="font-size:11px" title="hat noch nie auf Ping geantwortet (Firewall?)">kein Ping</span>{% endif %}</div>{% endif %}</div>
+      <div class="rl-main"><div class="muted" style="font-size:12px">Laufzeit</div><div style="font-size:13px" {% if v.status == 'running' and v.uptime %}title="läuft seit {{ (now_ts - v.uptime)|dt }}"{% endif %}>{% if v.status == 'running' and v.uptime %}{{ v.uptime|duration }}{% else %}<span class="muted">–</span>{% endif %}</div></div>
       <div>{% if v.status == 'running' %}<div class="meter {{ 'crit' if (v.cpu_pct or 0) >= 90 else 'warn' if (v.cpu_pct or 0) >= 75 else 'ok' }}"><i style="width:{{ v.cpu_pct }}%"></i></div>{% endif %}<div class="meter-l">CPU {% if v.status == 'running' %}{{ v.cpu_pct }} % · {% endif %}{{ v.maxcpu }} Kern(e)</div></div>
       <div>{% if v.status == 'running' %}<div class="meter {{ 'crit' if (v.mem_pct or 0) >= 95 else 'warn' if (v.mem_pct or 0) >= 85 else 'ok' }}"><i style="width:{{ v.mem_pct }}%"></i></div>{% endif %}<div class="meter-l">RAM {% if v.status == 'running' %}{{ v.mem_pct }} % · {% endif %}{{ v.maxmem|bytes }}</div></div>
       <div class="rl-main"><div class="muted" style="font-size:12px">Backup</div><div style="font-size:13px">{% if v.backups %}{{ v.backups[-1].time|ago }}{% else %}<span class="muted">–</span>{% endif %}</div></div>

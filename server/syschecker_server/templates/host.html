@@ -63,6 +63,7 @@
   ('jobs', 'Jobs', 0, '')] + ([('git', 'Git', git_behind or git_count, 'warn' if git_behind else '')] if host.os_id not in ('windows', 'macos') else [])) }}
 
 {% if tab == 'overview' %}
+  {% if setup %}<div class="flash" role="status"><strong>Wird eingerichtet</strong> – die neue Maschine wird gerade nach ihrem Bauplan fertig gebaut{% if setup.open %} ({{ setup.open }} Job(s) offen: Pakete, Benutzer, Firewall, Updates, Neustart){% else %} (Neustart und erste Meldung danach){% endif %}. Hinweise wie „Firewall inaktiv“ oder „Neustart erforderlich“ sind bis dahin normale Zwischenstände – Prüfungen und Meldungen starten {% if setup.until %}gegen {{ setup.until|dt }}{% else %}danach{% endif %}. <a href="?tab=jobs">Jobs ansehen</a></div>{% endif %}
   {% if issues %}
   <div class="panel">
     <table>{% for i in issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td>

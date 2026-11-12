@@ -150,6 +150,9 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         clean["only_installed"] = True
     if jtype == "upgrade" and params.get("security_only"):
         clean["security_only"] = True
+    if jtype == "autoremove" and params.get("old_kernels") and \
+            str(params["old_kernels"]).lower() not in ("0", "false", "no"):
+        clean["old_kernels"] = True             # alte Kernel gezielt entfernen (Agent ab 0.11.16, sonst autoremove)
     if jtype in ("upgrade", "full_upgrade") and params.get("include_phased") and \
             str(params["include_phased"]).lower() not in ("0", "false", "no"):
         clean["include_phased"] = True          # apt: von Ubuntu gestaffelt verteilte Updates sofort mitnehmen
@@ -572,9 +575,13 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         # Neue Maschine komplett fertig bauen: alle Updates (auch zurückgehaltene mit neuen Abhängigkeiten), danach
         # Neustart – sofort, ohne Wartungsfenster (auf der Maschine läuft noch nichts, was gestört werden könnte)
         db.create_job(host_id, "full_upgrade", {}, created_by="bauplan", immediate=True)
-        db.create_job(host_id, "reboot", {"delay_minutes": 1}, created_by="bauplan", immediate=True)
-        n += 2
-        db.plan_log(plan_id, "Alle Updates werden installiert, danach Neustart – sofort, ohne Wartungsfenster")
+        rid = db.create_job(host_id, "reboot", {"delay_minutes": 1}, created_by="bauplan", immediate=True)
+        # nach dem Neustart (dann läuft der neue Kernel): alte Kernel und nicht mehr benötigte Pakete entfernen
+        db.create_job(host_id, "autoremove", {"old_kernels": True, "after_reboot_job": rid}, created_by="bauplan",
+                      immediate=True)
+        n += 3
+        db.plan_log(plan_id, "Alle Updates werden installiert, danach Neustart und Aufräumen (alte Kernel) – sofort, "
+                             "ohne Wartungsfenster")
     db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer, Zeit, Grundschutz, Firewall, Netzwerk und Updates angelegt")
     return n
 

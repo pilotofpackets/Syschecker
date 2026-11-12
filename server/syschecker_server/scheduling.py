@@ -141,6 +141,32 @@ def hold(db: Database, host: dict, jtype: str, now: float | None = None) -> date
     return min(nexts) if nexts else None
 
 
+REBOOT_WAIT = 30 * 60      # so lange höchstens auf den Neustart warten, dann trotzdem ausliefern
+
+
+def after_reboot(db: Database, host: dict, job: dict) -> bool:
+    """Job mit „after_reboot_job“ erst ausliefern, wenn der Neustart-Job fertig ist und der Host danach neu gebootet
+    hat (boot_time nach dem Job). Scheitert der Neustart oder dauert es zu lange, geht er trotzdem raus – der Agent
+    entfernt ohnehin nie den laufenden oder einen neueren Kernel."""
+    params = job.get("params")
+    if params is None:
+        try:
+            params = json.loads(job.get("params_json") or "{}")
+        except ValueError:
+            params = {}
+    rid = (params or {}).get("after_reboot_job")
+    if not rid:
+        return True
+    rj = db.get_job(int(rid))
+    if not rj or rj["status"] in ("failed", "cancelled"):
+        return True
+    if rj["status"] in ("pending", "running"):
+        return False
+    fresh = db.get_host(host["id"]) or host
+    boot = int(((fresh.get("facts") or {}).get("boot_time")) or 0)
+    return boot > (rj["finished_at"] or 0) or time.time() - (rj["finished_at"] or 0) > REBOOT_WAIT
+
+
 def deliver_filter(db: Database, host: dict, now: float | None = None):
     """Für Database.claim_jobs: hält Jobs außerhalb ihres Wartungsfensters zurück und – bei Proxmox-VMs –
     Update-Jobs, bis der Snapshot davor fertig ist."""
@@ -149,6 +175,8 @@ def deliver_filter(db: Database, host: dict, now: float | None = None):
     def deliver(job: dict) -> bool:
         if update_lock_reason(host, job["type"]):
             return False                      # Sperre gilt auch für "sofort"
+        if not after_reboot(db, host, job):
+            return False                      # z. B. alte Kernel entfernen: erst nach dem Neustart
         # Clients: keine Wartungsfenster – Jobs gehen raus, sobald der Client sich meldet
         if not job.get("immediate") and host.get("role") != "client" and hold(db, host, job["type"], now) is not None:
             return False

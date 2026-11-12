@@ -527,7 +527,29 @@ BULK_ACTIONS = {
     "remove": ("🗑️", "Pakete entfernen", "Paketnamen angeben.", "all"),
     "agent_update": ("🤖", "Agent aktualisieren", "Auf die neueste signierte Version.", "agent_outdated"),
 }
-BULK_MORE = ["refresh", "full_upgrade", "update_cache", "autoremove", "image_prune"]
+# weitere Aktionen: Schlüssel -> (Job-Typ, Parameter, Beschriftung)
+BULK_MORE = {"refresh": ("refresh", {}, JOB_TYPES["refresh"]), "full_upgrade": ("full_upgrade", {}, JOB_TYPES["full_upgrade"]),
+             "update_cache": ("update_cache", {}, JOB_TYPES["update_cache"]),
+             "kernel_cleanup": ("autoremove", {"old_kernels": True}, "Alte Kernel entfernen"),
+             "autoremove": ("autoremove", {}, JOB_TYPES["autoremove"]),
+             "image_prune": ("image_prune", {}, JOB_TYPES["image_prune"])}
+DOCKER_TYPES = ("image_prune", "compose_update", "container_start", "container_stop", "container_restart")
+
+
+def _bulk_type(key: str) -> tuple[str, dict]:
+    """Auswahl im Panel -> (Job-Typ, feste Parameter)."""
+    if key == "sec_upgrade":
+        return "upgrade", {"security_only": True}
+    if key in BULK_MORE:
+        return BULK_MORE[key][0], dict(BULK_MORE[key][1])
+    return key, {}
+
+
+def _has_docker(db: Database, host: dict) -> bool:
+    if host.get("container_count"):
+        return True
+    facts = (db.get_host(host["id"]) or {}).get("facts") or {}
+    return bool((facts.get("docker") or {}).get("available"))
 BULK_TARGETS = {"security": "mit Sicherheitsupdates", "updates": "mit Updates", "reboot": "mit ausstehendem Neustart",
                 "agent_outdated": "mit veraltetem Agent", "profile": "mit Profil …", "all": "alle"}
 
@@ -542,14 +564,17 @@ def _bulk_selection(request: Request, db: Database, user: str, target: str, type
     hosts = allowed_hosts(db, user, hosts)
     locked = [h for h in hosts if update_lock_reason(h, type)]
     other_os = [h for h in hosts if not update_lock_reason(h, type) and not job_fits_host(h, type)]
-    return [h for h in hosts if not update_lock_reason(h, type) and job_fits_host(h, type)], locked, other_os
+    if type in DOCKER_TYPES:              # Docker-Jobs nur an Maschinen mit Docker/Podman
+        other_os += [h for h in hosts if not update_lock_reason(h, type) and job_fits_host(h, type)
+                     and not _has_docker(db, h)]
+    return [h for h in hosts if h not in locked and h not in other_os], locked, other_os
 
 
 @router.get("/bulk/preview")
 def bulk_preview(request: Request, target: str = "security", type: str = "upgrade", profile: str = "",
                  role: str = "", user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     """Vorschau für das Panel „Massenaktion“: welche Maschinen den Job bekommen würden."""
-    type = "upgrade" if type == "sec_upgrade" else type
+    type, _ = _bulk_type(type)
     if type not in JOB_TYPES:
         return {"count": 0, "text": i18n.t("Bitte eine Aktion wählen"), "button": i18n.t("Jobs anlegen")}
     try:
@@ -563,7 +588,8 @@ def bulk_preview(request: Request, target: str = "security", type: str = "upgrad
     else:
         text = i18n.t("Keine passende Maschine – es würde kein Job angelegt.")
     notes = ([i18n.t(f"{len(locked)} mit Update-Sperre ausgelassen")] if locked else []) + \
-        ([i18n.t(f"{len(other_os)} mit anderem Betriebssystem ausgelassen")] if other_os else [])
+        ([i18n.t(f"{len(other_os)} ohne passendes System ausgelassen (anderes Betriebssystem bzw. ohne Docker)")]
+         if other_os else [])
     return {"count": len(names), "text": text, "notes": notes,
             "button": i18n.t(f"{len(names)} Job(s) anlegen") if names else i18n.t("Jobs anlegen")}
 
@@ -576,14 +602,15 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
     back = back if back in ("/", "/clients", "/jobs") else "/jobs"
     if back == "/jobs":
         back = "/jobs#dlg-bulk"
-    if type == "sec_upgrade":
-        type, security_only = "upgrade", "1"
+    type, fixed = _bulk_type(type)
+    if fixed.get("security_only"):
+        security_only = "1"
     if type == "install":                 # installiert wird nur, was im Katalog ausgewählt wurde
         packages = " ".join(pkg_pick)
     try:
         if type not in JOB_TYPES:
             raise ValueError("Bitte eine Aktion wählen")
-        params = validate_job(type, {"packages": packages, "security_only": bool(security_only)}, db)
+        params = validate_job(type, {"packages": packages, "security_only": bool(security_only), **fixed}, db)
         hosts, locked, other_os = _bulk_selection(request, db, user, target, type, profile, role)
     except ValueError as e:
         return redirect(back, err=str(e))
@@ -592,9 +619,10 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
     for h in hosts:
         db.create_job(h["id"], type, params, created_by=user, immediate=bool(immediate))
     db.audit(user, "job.bulk", f"{type} auf {len(hosts)} Host(s), Auswahl {target}")
-    return redirect("/jobs", msg=f"{len(hosts)} Job(s) angelegt: {JOB_TYPES[type]}"
+    label = "Alte Kernel entfernen" if params.get("old_kernels") else JOB_TYPES[type]
+    return redirect("/jobs", msg=f"{len(hosts)} Job(s) angelegt: {label}"
                     + (f" – {len(locked)} gesperrte(r) Host(s) ausgelassen" if locked else "")
-                    + (f" – {len(other_os)} Host(s) mit anderem Betriebssystem ausgelassen" if other_os else ""))
+                    + (f" – {len(other_os)} Host(s) ohne passendes System ausgelassen" if other_os else ""))
 
 
 @router.get("/jobs/package-update", response_class=HTMLResponse)
@@ -710,6 +738,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         # Host liegt außerhalb der Gruppen des Benutzers: nur ansehen, keine Knöpfe zum Steuern
         ctx["can"] = lambda required: has_role(me.get("role"), required) and required == "viewer"
         ctx["readonly_note"] = "Dieser Host gehört zu keiner deiner Gruppen – du kannst ihn ansehen, aber nicht steuern."
+    ctx["setup"] = drift.setup_phase(db, host_id)
     all_issues = drift.host_issues(db, host, settings.offline_after, int(time.time()), include_acked=True)
     ctx["issues"] = [i for i in all_issues if not i.get("acked")]
     ctx["acked_issues"] = [i for i in all_issues if i.get("acked")]

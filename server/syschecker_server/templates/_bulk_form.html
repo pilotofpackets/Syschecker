@@ -9,7 +9,7 @@
     {% endfor %}
   </div>
   <details class="fold bulk-more"><summary>Weitere Aktionen</summary><div class="fold-body">
-    <div class="pillpick">{% for k in BULK_MORE %}<label><input type="radio" name="type" value="{{ k }}" data-target="all"><span>{{ JOB_TYPES[k] }}</span></label>{% endfor %}</div>
+    <div class="pillpick">{% for k, (jt, jp, label) in BULK_MORE.items() %}<label{% if k == 'kernel_cleanup' %} title="Entfernt die Pakete aller Kernel, die älter sind als der laufende (nach Kernel-Update und Neustart) – apt autoremove behält den Vorgänger absichtlich. Läuft der neueste Kernel noch nicht, bleibt alles."{% endif %}><input type="radio" name="type" value="{{ k }}" data-target="all"><span>{{ label }}</span></label>{% endfor %}</div>
   </div></details>
   <div class="b-pkgs"><label class="field">Pakete (mit Leerzeichen getrennt)<input name="packages" placeholder="z. B. telnet rsh-client" autocomplete="off"></label></div>
   <div class="b-install"><div class="field">Pakete aus dem Katalog{{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</div></div>

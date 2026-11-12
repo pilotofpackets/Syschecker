@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.15"
+AGENT_VERSION = "0.11.16"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -181,6 +181,10 @@ class PackageBackend:
 
     def autoremove(self):
         raise NotImplementedError
+
+    def remove_old_kernels(self):
+        """Alte Kernel entfernen (nach Update und Neustart). Standard: was die Paketverwaltung selbst aufräumt."""
+        return self.autoremove()
 
     def installed_kernels(self) -> list:
         return []
@@ -390,6 +394,33 @@ class AptBackend(PackageBackend):
 
     def autoremove(self):
         return run(["apt-get"] + self.APT_OPTS + ["autoremove", "--purge"], timeout=3600, env=self.ENV)
+
+    def remove_old_kernels(self):
+        """Nach Update + Neustart: Pakete aller Kernel, die älter als der laufende sind, entfernen (apt autoremove
+        behält den Vorgänger absichtlich), danach aufräumen. Läuft nicht der neueste installierte Kernel (Neustart
+        steht noch aus), wird nichts entfernt."""
+        running = kernel_abi(platform.release())
+        if not running:
+            return 0, "Laufender Kernel nicht erkennbar (%s) – nichts entfernt.\n" % platform.release(), ""
+        rc, out, _ = run(["dpkg-query", "-W", "-f", "${Package}\t${db:Status-Abbrev}\n", "linux-*"])
+        pkgs = [l.split("\t")[0] for l in (out or "").splitlines() if "\t" in l and l.split("\t")[1].startswith("ii")]
+        versions = {p: kernel_abi(p) for p in pkgs}
+        newer = sorted({v for v in versions.values() if v and _abi_key(v) > _abi_key(running)}, key=_abi_key)
+        if newer:
+            return 0, ("Laufender Kernel %s ist nicht der neueste (installiert: %s) – erst nach dem Neustart "
+                       "aufräumen, nichts entfernt.\n" % (running, ", ".join(newer))), ""
+        old = sorted(p for p, v in versions.items() if v and _abi_key(v) < _abi_key(running))
+        text = ""
+        if old:
+            rc, o, e = run(["apt-get"] + self.APT_OPTS + ["purge"] + old, timeout=3600, env=self.ENV)
+            text = "Alte Kernel entfernt (%s): %s\n%s%s" % (", ".join(sorted({versions[p] for p in old})),
+                                                            " ".join(old), o, e)
+            if rc != 0:
+                return rc, text, ""
+        else:
+            text = "Keine älteren Kernel als %s installiert.\n" % running
+        rc, o, e = self.autoremove()
+        return rc, text + o, e
 
     def installed_kernels(self):
         kernels = []
@@ -656,6 +687,14 @@ class ZypperBackend(PackageBackend):
 
     def remove(self, packages):
         return self._run(["remove"] + packages)
+
+    def remove_old_kernels(self):
+        """zypper purge-kernels: behält laufenden und neuesten Kernel (multiversion.kernels in zypp.conf)."""
+        rc, out, err = self._run(["purge-kernels"])
+        if rc != 0:
+            return rc, out, err
+        rc2, out2, err2 = self.autoremove()
+        return rc2, out + out2, err + err2
 
     def autoremove(self):
         rc, out, err = run(self.BASE + ["packages", "--unneeded"], env=self.ENV)
@@ -4152,6 +4191,8 @@ def compose_command():
 
 def docker_job(jtype: str, params: dict, config: dict) -> tuple:
     path = find_docker_socket(config)
+    if not path and jtype == "image_prune":
+        return 0, "Kein Docker/Podman auf diesem Host – nichts zu entfernen.\n", ""
     if not path:
         return 2, "", "Kein Docker/Podman-Socket gefunden"
     client = DockerClient(path, timeout=120)
@@ -5456,6 +5497,16 @@ def get_git_repos(config: dict, limit: int = 60) -> dict:
     return {"roots": roots, "repos": found}
 
 
+def kernel_abi(name: str) -> str:
+    """„6.8.0-45“ aus linux-image-6.8.0-45-generic, linux-headers-6.8.0-45, 6.8.0-45-generic …; sonst „“."""
+    m = re.search(r"(?:^|-)(\d+\.\d+\.\d+-\d+)(?:-|$|\.)", name or "")
+    return m.group(1) if m else ""
+
+
+def _abi_key(abi: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", abi))
+
+
 def running_kernel_packages(packages: list) -> list:
     """Pakete, die zum gerade laufenden Kernel gehören (linux-image-6.8.0-45-generic, linux-modules-6.8.0-45 …)."""
     m = re.match(r"^(\d+\.\d+\.\d+-\d+)", platform.release())
@@ -5508,6 +5559,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = backend.remove(pkgs) if pkgs else (0, "Keines der Pakete ist installiert – nichts zu tun.\n", "")
         elif jtype == "remove":
             rc, out, err = backend.remove(validate_packages(params.get("packages")))
+        elif jtype == "autoremove" and params.get("old_kernels"):
+            rc, out, err = backend.remove_old_kernels()
         elif jtype == "autoremove":
             rc, out, err = backend.autoremove()
         elif jtype == "reboot" and params.get("only_if_required") and \

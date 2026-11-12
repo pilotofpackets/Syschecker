@@ -95,6 +95,11 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "vm_moved": "info", "vm_move_failed": "critical", "vm_restored": "ok", "vm_restore_failed": "critical",
             "git_update": "info", "git_pulled": "ok", "git_failed": "critical",
             "update_rolled_back": "critical", "update_check_failed": "critical"}
+# Während der Einrichtung einer neuen Maschine (Bauplan) erwartete Zwischenstände – nicht melden
+SETUP_QUIET = {"offline", "online", "reboot", "firewall", "port_opened", "baseline", "security", "security_overdue",
+               "unit_failed", "resources", "health_recovered", "min_version", "config_changed", "ssh_key",
+               "user_change", "admin_added", "cron_added", "ip_changed", "vulnerability", "container_problem",
+               "container_recovered", "disk_full"}
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
@@ -316,6 +321,10 @@ class Notifier:
             log.exception("Weiterleitung des Ereignisses")
         from .maintenance import active_id
         in_maintenance = bool(host and active_id(self.db, host.get("id")))
+        if host and kind in SETUP_QUIET:
+            from .drift import setup_phase
+            if setup_phase(self.db, host.get("id")):
+                return False                                 # neue Maschine wird gerade eingerichtet
         if not in_maintenance:                               # App: Feed, Push, Stream – unabhängig von den Kanälen
             try:
                 from . import appdevices

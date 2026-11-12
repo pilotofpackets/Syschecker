@@ -229,9 +229,33 @@ def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list
     return issues
 
 
+SETUP_GRACE = 10 * 60          # nach dem letzten Einrichtungs-Job (Neustart, erste Meldung danach)
+SETUP_MAX = 6 * 3600           # hängt die Einrichtung länger, gelten wieder alle Prüfungen
+
+
+def setup_phase(db: Database, host_id: str | None, now: int | None = None) -> dict | None:
+    """Neue Maschine wird gerade nach ihrem Bauplan eingerichtet (Pakete, Benutzer, Firewall, Updates, Neustart)?
+    Dann sind Firewall aus, Neustart nötig, fehlende Pakete usw. erwartete Zwischenstände – keine Auffälligkeiten.
+    -> {"open": offene Jobs, "until": Ende der Phase} oder None."""
+    if not host_id:
+        return None
+    now = now or int(time.time())
+    r = db.one("SELECT SUM(status IN ('pending', 'running')) AS open, MIN(created_at) AS started, "
+               "MAX(finished_at) AS last FROM jobs WHERE host_id = ? AND created_by = 'bauplan'", (host_id,))
+    if not r or r["started"] is None or now - r["started"] > SETUP_MAX:
+        return None
+    if r["open"]:
+        return {"open": int(r["open"]), "until": None}
+    until = (r["last"] or 0) + SETUP_GRACE
+    return {"open": 0, "until": until} if now < until else None
+
+
 def host_issues(db: Database, host: dict, offline_after: int, now: int, include_acked: bool = False) -> list[dict]:
     """Alle Auffälligkeiten eines Hosts (Profil-Drift + Betriebszustand). Bestätigte fehlen – außer mit
-    include_acked (dann mit acked=True und ack={note, by, at})."""
+    include_acked (dann mit acked=True und ack={note, by, at}). Während der Einrichtung einer neuen Maschine
+    (setup_phase) gibt es keine – die Zwischenstände sind erwartet."""
+    if setup_phase(db, host.get("id"), now):
+        return []
     issues = _host_issues(db, host, offline_after, now)
     acks = {a["akey"]: a for a in db.query("SELECT akey, note, created_by, created_at FROM drift_acks "
                                            "WHERE host_id = ?", (host["id"],))} if host.get("id") else {}

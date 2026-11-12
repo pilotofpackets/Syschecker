@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -183,6 +184,7 @@ def vms_page(request: Request, q: str = "", stage: str = "", user: str = Depends
                 or ql == str(r["vmid"]) or ql in (r["node"] or "").lower()]
     errors = {c["name"]: db.get_setting(f"pve_sync_error_{c['id']}") for c in proxmox.list_clusters(db)}
     return render(request, "vms.html", vms=rows, q=q, stage=stage, stages=stages, has_clusters=bool(errors),
+                  now_ts=int(time.time()),
                   errors={k: v for k, v in errors.items() if v},
                   last_sync=int(db.get_setting("pve_last_sync") or 0), ACTIONS=vms.ACTIONS)
 

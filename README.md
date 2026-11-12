@@ -275,7 +275,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `upgrade` | `apt-get upgrade` (optional nur Sicherheit oder einzelne Pakete; `include_phased`: von Ubuntu gestaffelt verteilte Updates sofort mitnehmen) | `dnf upgrade [--security]` |
 | `full_upgrade` | `apt-get dist-upgrade` | `dnf distro-sync` |
 | `install` / `remove` | `apt-get install/remove` (`remove` mit `only_installed`: nur, was installiert ist; Pakete des laufenden Kernels werden nie entfernt) | `dnf install/remove` |
-| `autoremove` | `apt-get autoremove --purge` | `dnf autoremove` |
+| `autoremove` | `apt-get autoremove --purge`; mit `old_kernels`: zuerst alle Kernel-Pakete älter als der laufende entfernen (nur wenn der neueste Kernel läuft; ab Agent 0.11.16, Massenaktion „Alte Kernel entfernen“) | `dnf autoremove` (zypper: `purge-kernels`) |
 | `reboot` | `shutdown -r +N`; mit `only_if_required` nur, wenn ein Neustart aussteht (ab Agent 0.11.11) | |
 | `container_start` / `_stop` / `_restart` | Docker-/Podman-API | |
 | `compose_update` | `docker compose pull && up -d` | |

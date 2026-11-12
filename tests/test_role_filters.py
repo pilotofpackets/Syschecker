@@ -159,3 +159,27 @@ def test_retried_jobs_not_listed_as_open(app, client, web):
     page = web.get("/jobs?status=open").text
     assert page.count('<div class="rl-row">') == 1 and f'href="/jobs/{jid}"' not in page
     assert f'href="/jobs/{jid}"' in web.get("/jobs").text                      # unter „alle“ weiter sichtbar
+
+
+def test_bulk_kernel_cleanup_and_docker_only(app, client, web, monkeypatch):
+    """„Alte Kernel entfernen“ als Massenaktion; Docker-Aktionen nur auf Maschinen mit Docker."""
+    import syschecker_agent as agent
+    db = app.state.db
+    h1 = enroll(client, "web01")["host_id"]
+    h2 = enroll(client, "dock01")["host_id"]
+    db.execute("UPDATE hosts SET container_count = 3 WHERE id = ?", (h2,))
+    assert "Alte Kernel entfernen" in web.get("/jobs").text
+    p = web.get("/bulk/preview", params={"target": "all", "type": "kernel_cleanup", "role": ""}).json()
+    assert p["count"] == 2
+    web.post("/bulk", data={"target": "all", "type": "kernel_cleanup", "role": "", "immediate": "1"})
+    jobs = db.query("SELECT host_id, type, params_json FROM jobs ORDER BY id")
+    assert {j["type"] for j in jobs} == {"autoremove"} and all('"old_kernels": true' in j["params_json"] for j in jobs)
+    p = web.get("/bulk/preview", params={"target": "all", "type": "image_prune", "role": ""}).json()
+    assert p["count"] == 1 and "dock01" in p["text"] and "ohne Docker" in " ".join(p["notes"])
+    db.execute("DELETE FROM jobs")
+    web.post("/bulk", data={"target": "all", "type": "image_prune", "role": ""})
+    assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs")] == [h2]
+    assert h1 != h2
+    # Agent ohne Docker: „nichts zu entfernen“ statt Fehler
+    monkeypatch.setattr(agent, "find_docker_socket", lambda config: None)
+    assert agent.docker_job("image_prune", {}, {})[0] == 0
