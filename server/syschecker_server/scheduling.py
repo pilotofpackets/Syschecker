@@ -145,8 +145,8 @@ REBOOT_WAIT = 30 * 60      # so lange höchstens auf den Neustart warten, dann t
 
 
 def after_reboot(db: Database, host: dict, job: dict) -> bool:
-    """Job mit „after_reboot_job“ erst ausliefern, wenn der Neustart-Job fertig ist und der Host danach neu gebootet
-    hat (boot_time nach dem Job). Scheitert der Neustart oder dauert es zu lange, geht er trotzdem raus – der Agent
+    """Job mit „after_job“ erst ausliefern, wenn jener Job erledigt ist; mit „after_reboot_job“ erst, wenn der
+    Neustart-Job fertig ist und der Host danach neu gebootet hat (boot_time nach dem Job). Scheitert der Neustart oder dauert es zu lange, geht er trotzdem raus – der Agent
     entfernt ohnehin nie den laufenden oder einen neueren Kernel."""
     params = job.get("params")
     if params is None:
@@ -154,6 +154,11 @@ def after_reboot(db: Database, host: dict, job: dict) -> bool:
             params = json.loads(job.get("params_json") or "{}")
         except ValueError:
             params = {}
+    after = (params or {}).get("after_job")         # erst, wenn dieser Job erledigt ist (Reihenfolge)
+    if after:
+        prev = db.get_job(int(after))
+        if prev and prev["status"] in ("pending", "running"):
+            return False
     rid = (params or {}).get("after_reboot_job")
     if not rid:
         return True

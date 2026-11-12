@@ -577,11 +577,14 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         db.create_job(host_id, "full_upgrade", {}, created_by="bauplan", immediate=True)
         rid = db.create_job(host_id, "reboot", {"delay_minutes": 1}, created_by="bauplan", immediate=True)
         # nach dem Neustart (dann läuft der neue Kernel): alte Kernel und nicht mehr benötigte Pakete entfernen
-        db.create_job(host_id, "autoremove", {"old_kernels": True, "after_reboot_job": rid}, created_by="bauplan",
-                      immediate=True)
-        n += 3
-        db.plan_log(plan_id, "Alle Updates werden installiert, danach Neustart und Aufräumen (alte Kernel) – sofort, "
-                             "ohne Wartungsfenster")
+        cid = db.create_job(host_id, "autoremove", {"old_kernels": True, "after_reboot_job": rid},
+                            created_by="bauplan", immediate=True)
+        # zum Schluss noch einmal neu starten – nur, wenn das Aufräumen das nötig gemacht hat
+        db.create_job(host_id, "reboot", {"delay_minutes": 1, "only_if_required": True, "after_job": cid},
+                      created_by="bauplan", immediate=True)
+        n += 4
+        db.plan_log(plan_id, "Alle Updates werden installiert, danach Neustart, Aufräumen (alte Kernel) und bei "
+                             "Bedarf ein weiterer Neustart – sofort, ohne Wartungsfenster")
     db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer, Zeit, Grundschutz, Firewall, Netzwerk und Updates angelegt")
     return n
 

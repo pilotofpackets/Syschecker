@@ -208,7 +208,7 @@ def test_new_vm_applies_whole_profile(app, client):
     assert "deploy ist im Profil verboten" in log and "Erlaubte Admins" in log and "Pflicht-Container" in log
     order = [t for t, _ in jobs]
     assert order.index("service_set") < order.index("full_upgrade") < order.index("reboot") < order.index("autoremove")
-    assert order[-1] == "autoremove"
+    assert order[-2:] == ["autoremove", "reboot"]
 
 
 def test_agent_service_set_and_locale(monkeypatch, tmp_path):

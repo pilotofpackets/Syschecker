@@ -52,6 +52,8 @@ def test_cleanup_job_waits_for_reboot(app, client):
     rid = db.create_job(hid, "reboot", {"delay_minutes": 1}, created_by="bauplan", immediate=True)
     cid = db.create_job(hid, "autoremove", {"old_kernels": True, "after_reboot_job": rid}, created_by="bauplan",
                         immediate=True)
+    fid = db.create_job(hid, "reboot", {"delay_minutes": 1, "only_if_required": True, "after_job": cid},
+                        created_by="bauplan", immediate=True)
     assert [j["id"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == [rid]       # erst der Neustart
     a.post(f"/api/v1/agent/jobs/{rid}", json={"status": "success", "exit_code": 0, "output": "Neustart in 1 min"})
     assert a.get("/api/v1/agent/jobs").json()["jobs"] == []                            # noch nicht neu gebootet
@@ -64,3 +66,6 @@ def test_cleanup_job_waits_for_reboot(app, client):
         db.execute("UPDATE hosts SET facts_json = json_set(facts_json, '$.boot_time', ?) WHERE id = ?",
                    (int(time.time()), hid))
     assert [j["id"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == [cid]       # jetzt aufräumen
+    assert a.get("/api/v1/agent/jobs").json()["jobs"] == []                            # Neustart erst danach
+    a.post(f"/api/v1/agent/jobs/{cid}", json={"status": "success", "exit_code": 0, "output": "aufgeräumt"})
+    assert [j["id"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == [fid]       # bei Bedarf neu starten

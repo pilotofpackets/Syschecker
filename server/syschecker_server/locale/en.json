@@ -1220,6 +1220,7 @@
   "Alle Updates installieren": "Install all updates",
   "Alle Updates werden installiert, danach Neustart und Aufräumen (alte Kernel) – sofort, ohne Wartungsfenster": "Installing all updates, then reboot and cleanup (old kernels) – right away, without a maintenance window",
   "Alle Updates werden installiert, danach Neustart – sofort, ohne Wartungsfenster": "Installing all updates, then reboot – right away, without a maintenance window",
+  "Alle Updates werden installiert, danach Neustart, Aufräumen (alte Kernel) und bei Bedarf ein weiterer Neustart – sofort, ohne Wartungsfenster": "Installing all updates, then reboot, cleanup (old kernels) and another reboot if needed – right away, without a maintenance window",
   "Alle VM-Vorlagen samt Konfiguration (auch abgeschaltete).": "All VM templates including configuration (also disabled ones).",
   "Alle VMs und Container der Proxmox-Umgebungen – Status jede Minute direkt von Proxmox, Snapshots und Backups alle 30 Minuten. Zuordnung zur Maschine über die MAC-Adresse.": "All VMs and containers of the Proxmox environments – status every minute directly from Proxmox, snapshots and backups every 30 minutes. Matched to machines by MAC address.",
   "Alle VMs und Templates aller Umgebungen (auch fremde, nicht bestellte VMs) aus dem Inventar.": "All VMs and templates of all environments (also foreign, not ordered VMs) from the inventory.",
