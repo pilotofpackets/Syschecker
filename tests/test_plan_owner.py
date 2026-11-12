@@ -48,6 +48,7 @@ def test_owner_via_api_and_series(app, api):
     assert r.status_code == 200, r.text
     for p in r.json()["plans"]:                                   # jede Maschine der Serie
         assert db.get_plan(p["plan_id"])["plan"]["owner"] == {"team": tid, "contact": "DB-Team"}
+    assert api.get(f"/api/v1/plans/{r.json()['plan_id']}").json()["owner_team"] == "Datenbank"
     body["owner"] = {"team": "gibtsnicht"}
     r = api.post("/api/v1/plans", json=body)
     assert r.status_code == 400 and "Team „gibtsnicht“ gibt es nicht" in r.json()["detail"]

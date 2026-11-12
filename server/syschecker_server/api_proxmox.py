@@ -220,7 +220,7 @@ def _vm_out(vm: dict, detail: bool = False) -> dict:
     out["macs"] = [m for m in (out.get("macs") or "").split(",") if m]
     out["ping_alert"] = bool(out.get("ping_alert"))
     out["ip"] = out.get("ip_manual") or out.get("ip_guest") or ""
-    out["snapshots"] = [dict(s, auto=str(s.get("name") or "").startswith(safety.SNAP_PREFIX))
+    out["snapshots"] = [dict(s, auto=str(s.get("name") or "").startswith((safety.SNAP_PREFIX, safety.GUARD_PREFIX)))
                         for s in out.get("snapshots") or []]
     if detail:
         try:

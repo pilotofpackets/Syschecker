@@ -15,7 +15,7 @@
   <table>
     <tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th><th></th></tr>
     {% for s in vm.snapshots|reverse %}
-    <tr><td class="mono">{{ s.name }}{% if s.name.startswith('sc-auto-') %} <span class="badge">automatisch</span>{% endif %}</td><td>{{ s.time|dt }}</td>
+    <tr><td class="mono">{{ s.name }}{% if s.name.startswith('sc-auto-') %} <span class="badge">automatisch</span>{% elif s.name.startswith('sc-guard-') %} <span class="badge" title="vor einem Docker-/Git-Update; wird nach bestandener Funktionsprüfung gelöscht">geprüftes Update</span>{% endif %}</td><td>{{ s.time|dt }}</td>
       <td class="muted">{{ s.description }}</td>
       <td style="white-space:nowrap">{% if can('admin') %}
         <details style="display:inline-block"><summary class="btn small secondary" style="display:inline-block">zurücksetzen …</summary>
@@ -40,7 +40,7 @@
   </form>
   {% endif %}
   <p class="muted" style="font-size:12px">Zurücksetzen stellt die Festplatten (und ggf. den Arbeitsspeicher) auf den Stand des Snapshots – Admin, mit Namensbestätigung.
-    Snapshots mit <code>sc-auto-</code> legt das Sicherheitsnetz vor Updates an. Nötiges Recht im Proxmox-Token: <code>VM.Snapshot</code> bzw. <code>VM.Snapshot.Rollback</code>.</p>
+    Snapshots mit <code>sc-auto-</code> legt das Sicherheitsnetz vor Updates an, <code>sc-guard-</code> vor Docker-/Git-Updates (geprüftes Update). Nötiges Recht im Proxmox-Token: <code>VM.Snapshot</code> bzw. <code>VM.Snapshot.Rollback</code>.</p>
 </div>
 {% endif %}
 {% if not vm.template %}

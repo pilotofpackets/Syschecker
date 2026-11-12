@@ -22,7 +22,7 @@
       <label class="lbl" for="sf_err">Wenn er fehlschlägt</label>
       <div class="ctl"><select id="sf_err" name="on_error">{% for k, v in ON_ERROR.items() %}<option value="{{ k }}" {{ 'selected' if safety.on_error == k }}>{{ v }}</option>{% endfor %}</select></div>
     </div>
-    <p class="form-sec-note" style="margin-top:10px">Aufgeräumt werden nur Snapshots, deren Name mit <code>sc-auto-</code> beginnt. Der Storage muss Snapshots können (LVM-thin, ZFS, Ceph, qcow2).</p>
+    <p class="form-sec-note" style="margin-top:10px">Aufgeräumt werden nur Snapshots, deren Name mit <code>sc-auto-</code> (bzw. nach Ablauf der Tage <code>sc-guard-</code>) beginnt. Der Storage muss Snapshots können (LVM-thin, ZFS, Ceph, qcow2).</p>
 
     <div class="form-sec">Docker- und Git-Updates prüfen</div>
     <div class="form-grid">

@@ -533,7 +533,7 @@ BULK_MORE = {"refresh": ("refresh", {}, JOB_TYPES["refresh"]), "full_upgrade": (
              "kernel_cleanup": ("autoremove", {"old_kernels": True}, "Alte Kernel entfernen"),
              "autoremove": ("autoremove", {}, JOB_TYPES["autoremove"]),
              "image_prune": ("image_prune", {}, JOB_TYPES["image_prune"])}
-DOCKER_TYPES = ("image_prune", "compose_update", "container_start", "container_stop", "container_restart")
+
 
 
 def _bulk_type(key: str) -> tuple[str, dict]:
@@ -546,10 +546,8 @@ def _bulk_type(key: str) -> tuple[str, dict]:
 
 
 def _has_docker(db: Database, host: dict) -> bool:
-    if host.get("container_count"):
-        return True
-    facts = (db.get_host(host["id"]) or {}).get("facts") or {}
-    return bool((facts.get("docker") or {}).get("available"))
+    from .api import has_docker
+    return has_docker(db, host)
 BULK_TARGETS = {"security": "mit Sicherheitsupdates", "updates": "mit Updates", "reboot": "mit ausstehendem Neustart",
                 "agent_outdated": "mit veraltetem Agent", "profile": "mit Profil …", "all": "alle"}
 
@@ -564,6 +562,7 @@ def _bulk_selection(request: Request, db: Database, user: str, target: str, type
     hosts = allowed_hosts(db, user, hosts)
     locked = [h for h in hosts if update_lock_reason(h, type)]
     other_os = [h for h in hosts if not update_lock_reason(h, type) and not job_fits_host(h, type)]
+    from .api import DOCKER_TYPES
     if type in DOCKER_TYPES:              # Docker-Jobs nur an Maschinen mit Docker/Podman
         other_os += [h for h in hosts if not update_lock_reason(h, type) and job_fits_host(h, type)
                      and not _has_docker(db, h)]

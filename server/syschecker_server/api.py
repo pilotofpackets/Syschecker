@@ -73,6 +73,17 @@ def validate_job(jtype: str, params: dict[str, Any] | None, db: Database | None 
     return clean
 
 
+DOCKER_TYPES = ("image_prune", "compose_update", "container_start", "container_stop", "container_restart")
+
+
+def has_docker(db: Database, host: dict) -> bool:
+    """Docker/Podman vorhanden (Container gemeldet oder der Agent hat Docker gefunden)?"""
+    if host.get("container_count"):
+        return True
+    facts = host.get("facts") if isinstance(host.get("facts"), dict) else (db.get_host(host["id"]) or {}).get("facts")
+    return bool(((facts or {}).get("docker") or {}).get("available"))
+
+
 def job_fits_host(host: dict | None, jtype: str) -> bool:
     try:
         check_job_for_host(host, jtype)
@@ -1021,8 +1032,9 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
         raise HTTPException(status_code=400, detail=str(e))
     from .scheduling import update_lock_reason
     skipped = [h["hostname"] for h in hosts if update_lock_reason(h, req.type)]
-    other_os = [h["hostname"] for h in hosts if not job_fits_host(h, req.type)]
-    hosts = [h for h in hosts if not update_lock_reason(h, req.type) and job_fits_host(h, req.type)]
+    other_os = [h["hostname"] for h in hosts if not job_fits_host(h, req.type)
+                or (req.type in DOCKER_TYPES and not has_docker(db, h))]      # Docker-Jobs nur mit Docker
+    hosts = [h for h in hosts if not update_lock_reason(h, req.type) and h["hostname"] not in other_os]
     ids = [db.create_job(h["id"], req.type, params, created_by=user, immediate=req.immediate) for h in hosts]
     db.audit(user, "job.bulk", f"{req.type} auf {len(hosts)} Host(s) (API)")
     return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts], "skipped_locked": skipped,
@@ -1121,6 +1133,19 @@ def cancel_job(job_id: int, user: str = Depends(api_role("operator")), db: Datab
     if not db.cancel_job(job_id):
         raise HTTPException(status_code=409, detail="Job ist nicht mehr ausstehend")
     db.audit(user, "job.cancel", f"#{job_id}")
+    return {"ok": True}
+
+
+@router.post("/jobs/{job_id}/now", tags=["admin"])
+def job_now(job_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Wartenden Job sofort ausliefern – ohne auf das Wartungsfenster zu warten (Update-Sperren gelten weiter)."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    require_host(db, user, job["host_id"])
+    if db.execute("UPDATE jobs SET immediate = 1 WHERE id = ? AND status = 'pending'", (job_id,)).rowcount != 1:
+        raise HTTPException(status_code=409, detail="Job wartet nicht mehr")
+    db.audit(user, "job.now", f"#{job_id} {job['type']} (ohne Wartungsfenster)")
     return {"ok": True}
 
 

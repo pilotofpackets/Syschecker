@@ -376,9 +376,19 @@ def _plan_out(row: dict, role: str) -> dict:
     return out
 
 
+def _with_team(db: Database, out: dict) -> dict:
+    """Name des Teams aus „Verantwortlich“ (im Bauplan steht nur die ID)."""
+    team = ((out.get("plan") or {}).get("owner") or {}).get("team")
+    if team:
+        from .teams import get_team
+        t = get_team(db, team)
+        out["owner_team"] = t["name"] if t else ""
+    return out
+
+
 @router.get("/plans", tags=["plans"], dependencies=[viewer])
 def plans_list(db: Database = Depends(get_db), user: dict = Depends(api_user)):
-    return [_plan_out(dict(r, plan=db.get_plan(r["id"])["plan"]), user["role"]) for r in db.list_plans()]
+    return [_with_team(db, _plan_out(dict(r, plan=db.get_plan(r["id"])["plan"]), user["role"])) for r in db.list_plans()]
 
 
 @router.get("/plans/{plan_id}", tags=["plans"], dependencies=[viewer])
@@ -386,7 +396,7 @@ def plan_get(plan_id: int, db: Database = Depends(get_db), user: dict = Depends(
     row = db.get_plan(plan_id)
     if not row:
         raise HTTPException(status_code=404, detail="Bauplan nicht gefunden")
-    return _plan_out(row, user["role"])
+    return _with_team(db, _plan_out(row, user["role"]))
 
 
 @router.post("/plans", tags=["plans"])

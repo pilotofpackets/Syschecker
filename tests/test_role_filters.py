@@ -183,3 +183,20 @@ def test_bulk_kernel_cleanup_and_docker_only(app, client, web, monkeypatch):
     # Agent ohne Docker: „nichts zu entfernen“ statt Fehler
     monkeypatch.setattr(agent, "find_docker_socket", lambda config: None)
     assert agent.docker_job("image_prune", {}, {})[0] == 0
+
+
+def test_api_bulk_docker_only_and_job_now(app, client, api):
+    db = app.state.db
+    h1 = enroll(client, "web01")["host_id"]
+    h2 = enroll(client, "dock01")["host_id"]
+    db.execute("UPDATE hosts SET container_count = 1 WHERE id = ?", (h2,))
+    r = api.post("/api/v1/jobs/bulk", json={"type": "image_prune", "target": "all"}).json()
+    assert r["hosts"] == ["dock01"] and r["skipped_other_os"] == ["web01"]
+    r = api.post("/api/v1/jobs/bulk", json={"type": "autoremove", "target": "all", "params": {"old_kernels": True}})
+    assert all('"old_kernels": true' in j["params_json"] for j in db.query("SELECT params_json FROM jobs "
+                                                                            "WHERE type = 'autoremove'"))
+    jid = r.json()["job_ids"][0]
+    assert api.post(f"/api/v1/jobs/{jid}/now").json() == {"ok": True} and db.get_job(jid)["immediate"]
+    db.execute("UPDATE jobs SET status = 'success' WHERE id = ?", (jid,))
+    assert api.post(f"/api/v1/jobs/{jid}/now").status_code == 409
+    assert h1 != h2
