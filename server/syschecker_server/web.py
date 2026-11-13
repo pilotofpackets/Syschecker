@@ -71,6 +71,7 @@ def _duration(seconds: int | None) -> str:
 
 templates.env.filters.update(ago=_ago, dt=_dt, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""))
 templates.env.globals.update(harmless_unit=drift.harmless_failed_unit)
+templates.env.tests["harmless_for"] = lambda unit, host: drift.harmless_failed_unit(host, unit)
 templates.env.globals.update(JOB_TYPES=JOB_TYPES, DIAG_TOPICS=DIAG_TOPICS, diag_topics_for=diag_topics_for,
                              ROLE_FILTERS=ROLE_FILTERS, SECLOG_KINDS=SECLOG_KINDS,
                              version=__version__)

@@ -1,6 +1,6 @@
 # Zustand: Speicherplatz, Dienste, Zertifikate, Last/RAM
 
-Jeder Agent meldet alle 5 Minuten Datenträger (inkl. Inodes), fehlgeschlagene systemd-Units, Last und Arbeitsspeicher sowie stündlich die gefundenen TLS-Zertifikate. Der Server bewertet das gegen die **Grenzwerte** (Menü *Verwaltung → Grenzwerte*). In VMs zählt ein fehlgeschlagenes `fwupd-refresh.service` nicht – dort gibt es keine Firmware zu aktualisieren, der Dienst scheitert dort regelmäßig.
+Jeder Agent meldet alle 5 Minuten Datenträger (inkl. Inodes), fehlgeschlagene systemd-Units, Last und Arbeitsspeicher sowie stündlich die gefundenen TLS-Zertifikate. Der Server bewertet das gegen die **Grenzwerte** (Menü *Verwaltung → Grenzwerte*). In VMs zählt ein fehlgeschlagenes `fwupd-refresh.service` nicht – dort gibt es keine Firmware zu aktualisieren, der Dienst scheitert dort regelmäßig. Es wird auch nicht angezeigt (Host-Seite, API, App), und der Server schaltet den Timer auf der VM automatisch ab (Agent ab 0.11.17).
 
 | Prüfung | Standard | Schwere |
 |---|---|---|

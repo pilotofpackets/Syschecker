@@ -728,6 +728,21 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         if plan_id:
             queue_initial_plan_jobs(db, plan_id, host["id"])
     step("plan", link_plan)
+
+    def fwupd_off():
+        # VM mit fehlgeschlagenem Firmware-Abgleich (fwupd-refresh): einmalig abschalten – eine VM hat keine Firmware
+        # zum Aktualisieren. Nur mit Agent ab 0.11.17 (kennt die Aktion) und nur, wenn es noch nie versucht wurde.
+        fresh = db.get_host(host["id"]) or {}
+        if "fwupd-refresh.service" not in ((fresh.get("facts") or {}).get("failed_units") or []):
+            return
+        from . import drift as drift_mod, signing as signing_mod
+        if not drift_mod.is_vm(fresh) or signing_mod.version_tuple(fresh.get("agent_version") or "0") < (0, 11, 17):
+            return
+        if db.one("SELECT 1 AS x FROM jobs WHERE host_id = ? AND type = 'linux_harden' AND params_json LIKE ?",
+                  (host["id"], "%fwupd_off%")):
+            return
+        db.create_job(host["id"], "linux_harden", {"actions": ["fwupd_off"]}, created_by="automatisch", immediate=True)
+    step("fwupd", fwupd_off)
     step("minversions", lambda: minversions.notify_new(notifier, minversions.refresh_hits(db, host["id"])))
 
     def outdated_apps():
@@ -890,6 +905,9 @@ def get_host(host_id: str, db: Database = Depends(get_db), settings=Depends(get_
                                "WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
     host["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY name", (host_id,))
     host["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
+    facts = host.get("facts") if isinstance(host.get("facts"), dict) else None
+    if facts and facts.get("failed_units"):      # fwupd-refresh auf VMs: ohne Bedeutung (auch für ältere Apps)
+        facts["failed_units"] = [u for u in facts["failed_units"] if not drift.harmless_failed_unit(host, u)]
     return host
 
 

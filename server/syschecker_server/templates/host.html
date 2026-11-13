@@ -83,7 +83,8 @@
         <dt>Uptime</dt><dd>{{ host.uptime_seconds|duration }}</dd>
         <dt>Neustart nötig</dt><dd>{% if host.reboot_required %}<span class="badge warn">ja</span> <span class="muted">{{ (host.facts.reboot_reasons or [])|join('; ') }}</span>{% else %}nein{% endif %}</dd>
         <dt>Gehaltene Pakete</dt><dd>{{ (host.facts.held_packages or [])|join(', ') or '–' }}</dd>
-        <dt>Fehlgeschlagene Units</dt><dd>{% for u in host.facts.failed_units or [] %}{% if harmless_unit(host, u) %}<span class="badge" title="fwupd lädt täglich die Firmware-Liste (LVFS) – auf einer VM gibt es keine Firmware zum Aktualisieren, der Abruf scheitert dort oft. Ohne Bedeutung.">{{ u }} (VM, ohne Bedeutung)</span>{% if can('operator') %} {{ m.fix_button(host.id, 'linux:fwupd_off', 'abschalten') }}{% endif %}{% else %}<span class="badge crit">{{ u }}</span>{% endif %} {% else %}–{% endfor %}</dd>
+        {# fwupd-refresh auf einer VM: ohne Bedeutung (keine Firmware), syschecker schaltet ihn selbst ab – nicht anzeigen #}
+        <dt>Fehlgeschlagene Units</dt><dd>{% for u in (host.facts.failed_units or [])|reject('harmless_for', host) %}<span class="badge crit">{{ u }}</span> {% else %}–{% endfor %}</dd>
         <dt>Agent</dt><dd>{{ host.agent_version or '–' }}
           {% if agent_state == 'ok' %}<span class="badge ok">aktuell</span>
           {% elif agent_state == 'outdated' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span>

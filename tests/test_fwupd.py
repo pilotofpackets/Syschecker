@@ -51,7 +51,15 @@ def test_fwupd_failure_on_vm_is_harmless(app, client, api, web):
     assert not any("fehlgeschlagen" in m for m in msgs), msgs
     assert drift.harmless_failed_unit({"id": hid}, "fwupd-refresh.service", db)        # auch ohne Fakten (Liste)
     page = web.get(f"/hosts/{hid}").text
-    assert "VM, ohne Bedeutung" in page and "linux:fwupd_off" in page
+    assert "fwupd-refresh.service" not in page                         # auf VMs nicht als Fehler angezeigt
+    assert api.get(f"/api/v1/hosts/{hid}").json()["facts"]["failed_units"] == []   # auch nicht in der App
+    # automatisch abschalten, sobald der Agent die Aktion kennt – nur einmal
+    rep["agent_version"] = "0.11.17"
+    a.post("/api/v1/agent/report", json=rep)
+    a.post("/api/v1/agent/report", json=rep)
+    auto = db.query("SELECT params_json, created_by FROM jobs WHERE host_id = ? AND created_by = 'automatisch'", (hid,))
+    assert len(auto) == 1 and "fwupd_off" in auto[0]["params_json"]
+    # von Hand (Fix-Knopf) geht es weiterhin
     r = web.post(f"/hosts/{hid}/fix", data={"key": "linux:fwupd_off"}, follow_redirects=False)
     job = db.get_job(int(r.headers["location"].rsplit("/", 1)[1]))
     assert job["type"] == "linux_harden" and job["params"]["actions"] == ["fwupd_off"]
