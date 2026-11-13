@@ -45,6 +45,9 @@ def to_csv(header: list[str], rows) -> bytes:
 
 
 def _dt(ts, tz=None) -> str:
+    if tz is None:
+        from .usertz import current
+        tz = current()
     return datetime.fromtimestamp(ts, tz).strftime("%Y-%m-%d %H:%M") if ts else ""
 
 

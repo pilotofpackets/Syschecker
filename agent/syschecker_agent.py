@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.17"
+AGENT_VERSION = "0.11.18"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -4857,7 +4857,10 @@ def set_conf_value(path: str, key: str, value: str) -> None:
 
 
 GIT_ROOT_FORBIDDEN = ("/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin",
-                      "/sys", "/usr", "/var")
+                      "/sys", "/usr")
+# Beim Suchen nach Repositories überspringen (große Systemdaten, z. B. wenn /var freigegeben ist)
+GIT_SCAN_SKIP = ("/var/lib/docker", "/var/lib/containers", "/var/lib/apt", "/var/lib/dpkg", "/var/lib/snapd",
+                 "/var/lib/lxcfs", "/var/cache", "/var/log", "/var/tmp", "/var/spool", "/var/crash")
 
 
 def git_roots_set_job(params: dict, config: dict) -> tuple:
@@ -5510,7 +5513,8 @@ def get_git_repos(config: dict, limit: int = 60) -> dict:
                 if len(found) >= limit:
                     return {"roots": roots, "repos": found}
                 continue
-            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in ("node_modules", "vendor")]
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in ("node_modules", "vendor")
+                           and os.path.join(dirpath, d) not in GIT_SCAN_SKIP]
             if dirpath.count("/") - base_depth >= 3:
                 dirnames[:] = []
     return {"roots": roots, "repos": found}

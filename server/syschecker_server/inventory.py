@@ -34,7 +34,8 @@ STATUS_LABEL = {"online": "online", "offline": "offline", "away": "nicht verbund
 
 
 def _date(ts) -> str:
-    return date.fromtimestamp(ts).isoformat() if ts else ""
+    from .usertz import local
+    return local(ts).date().isoformat() if ts else ""
 
 
 def rows(db: Database, settings, role: str = "", os_family: str = "", q: str = "") -> list[dict]:

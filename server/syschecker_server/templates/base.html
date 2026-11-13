@@ -112,12 +112,20 @@
   {% if flash %}<div class="flash" data-msg>{{ flash }}</div>{% endif %}
   {% if error %}<div class="flash error" data-msg>{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
-  <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }}{% if agent_versions and user %} · Linux-Agent {{ agent_versions[0] }} · Windows-Agent {{ agent_versions[1] }}{% if agent_versions|length > 2 %} · macOS-Agent {{ agent_versions[2] }}{% endif %}{% endif %} · <a href="/about">Über</a> · <a href="/api/docs">API</a></p>
+  <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }}{% if agent_versions and user %} · Linux-Agent {{ agent_versions[0] }} · Windows-Agent {{ agent_versions[1] }}{% if agent_versions|length > 2 %} · macOS-Agent {{ agent_versions[2] }}{% endif %}{% endif %} · <a href="/about">Über</a> · <a href="/api/docs">API</a>{% if user and user_tz %} · <a href="/account" title="Zeitzone im Konto ändern">Zeiten: {{ tz_label(user_tz) }}</a>{% endif %}</p>
 </main>
 <script>
 window.__scBase = true;
 // Initialisierungen für den Seiteninhalt: laufen beim Laden und nach jedem Austausch des Inhalts (ohne Neuladen)
 window.SC = { inits: [], init: function (fn) { this.inits.push(fn); fn(); } };
+// Zeitzone des Browsers für die Anzeige (gilt, solange im Konto keine eigene eingestellt ist)
+(function () {
+  try {
+    var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && document.cookie.indexOf("syschecker_tz=" + encodeURIComponent(tz)) < 0)
+      document.cookie = "syschecker_tz=" + encodeURIComponent(tz) + "; path=/; max-age=31536000; samesite=strict" + (location.protocol === "https:" ? "; secure" : "");
+  } catch (e) {}
+})();
 // Serien-Baupläne: Vorschau der Hostnamen/IPs, die entstehen würden (Bauplan-Formular, „Weitere Hosts“)
 SC.seriesPreview = function (params, box) {
   if (!params.name) { box.innerHTML = '<span class="muted">Name eingeben – dann steht hier, welche Hosts entstehen.</span>'; return; }

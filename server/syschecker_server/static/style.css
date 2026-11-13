@@ -991,3 +991,13 @@ pre.cmd { margin: 0; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; 
 .cpill.crit { background: color-mix(in srgb, var(--crit) 12%, var(--panel)); color: var(--crit); font-weight: 600; }
 .cover-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 16px; font-size: 13px; }
 .restore-list { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; padding-right: 4px; }
+/* Anleitungen im Seitenpanel (z. B. Git): Fließtext statt Formularabstand */
+.drawer-body.guide { display: block; line-height: 1.55; }
+.drawer-body.guide h3 { font-size: 15px; margin: 22px 0 6px; }
+.drawer-body.guide h3:first-child { margin-top: 0; }
+.drawer-body.guide p, .drawer-body.guide ul, .drawer-body.guide ol { margin: 0 0 8px; }
+.drawer-body.guide ul { padding-left: 20px; }
+.drawer-body.guide li { margin: 3px 0; }
+.drawer-body.guide table { margin: 4px 0 10px; }
+.roots-form { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
+.roots-form .rep-row input { font-family: var(--mono, ui-monospace, monospace); }

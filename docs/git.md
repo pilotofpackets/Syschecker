@@ -8,7 +8,11 @@ Für Anwendungen, die auf einem Server als Git-Repository liegen (z. B. von GitH
 
 Der Agent arbeitet nur in **freigegebenen Verzeichnissen** (`git_roots` in `/etc/syschecker/agent.conf`) – im Verzeichnis selbst oder in Repositories darunter. Ohne Freigabe lehnt er alle Git-Aufträge ab.
 
-**In syschecker (Admins):** *Server → Reiter Git → Verzeichnisse freigeben*, z. B. `/srv /opt/apps`. Der Agent (ab Linux-Agent 0.11.1) trägt sie selbst als `git_roots` in seine agent.conf ein und meldet gleich danach die gefundenen Repositories. Ändern oder sperren (leer lassen) unter *Freigegebene Verzeichnisse*. Systemverzeichnisse wie `/`, `/etc`, `/usr`, `/root`, `/var` lassen sich nicht freigeben. Jede Änderung steht im Audit-Log. Per API: `PUT /api/v1/hosts/{id}/git-roots` mit `{"roots": ["/srv"]}`.
+**Empfohlen: `/srv`** – laut Linux-Standard (FHS) der Ort für die Daten der Dienste, die der Server anbietet. Das Formular schlägt es vor. Das Verzeichnis muss **nicht existieren**: Fehlende Verzeichnisse legt der Agent beim Klonen selbst an (siehe unten).
+
+**In syschecker (Admins):** *Server → Reiter Git → Verzeichnisse freigeben*, z. B. `/srv` oder mehrere – bis zu 10, je Verzeichnis ein Feld (*+ weiteres Verzeichnis*), z. B. `/srv`, `/var/www`, `/opt/apps`. Der Agent (ab Linux-Agent 0.11.1) trägt sie selbst als `git_roots` in seine agent.conf ein und meldet gleich danach die gefundenen Repositories. Ändern oder sperren (leer lassen) unter *Freigegebene Verzeichnisse*. Auch `/var` selbst lässt sich freigeben (ab Linux-Agent 0.11.18, ältere Agents aktualisiert syschecker vorher); beim Suchen nach Repositories überspringt der Agent dort Systemdaten wie `/var/lib/docker`, `/var/cache` und `/var/log`. Systemverzeichnisse wie `/`, `/etc`, `/usr`, `/root` lassen sich nicht freigeben. Jede Änderung steht im Audit-Log. Per API: `PUT /api/v1/hosts/{id}/git-roots` mit `{"roots": ["/srv", "/var/www"]}`; die Empfehlung steht in `GET /api/v1/hosts/{id}/git-projects` unter `found.recommended_root`.
+
+Eine Kurzanleitung gibt es auch direkt in syschecker: Knopf **? So geht's** auf der Seite *Git-Projekte* und im Reiter *Git* jedes Servers.
 
 **Von Hand auf dem Server** – z. B. wenn die Freigabe nur lokal möglich sein soll:
 
@@ -24,7 +28,7 @@ Soll der syschecker-Server die Freigabe **nicht** ändern können, auf dem Host 
 
 **Vorhandenes Repository:** *Server → Reiter Git → Gefundene Repositories → Binden*, oder unter *Projekt hinzufügen* das Verzeichnis eintragen. syschecker gleicht sofort ab und zeigt Branch, aktuellen Stand, ob es neue Commits gibt (`3 neu`) und ob lokal Dateien geändert wurden.
 
-**Neu beziehen (klonen):** *Projekt hinzufügen → Neu beziehen*: Repository-Adresse, Zielverzeichnis unter `git_roots` und Benutzer. Öffentlich: `https://github.com/firma/app.git`, danach direkt **Jetzt klonen**. Privat: `git@github.com:firma/app.git` – zuerst legt der Agent den Deploy-Key an, diesen bei GitHub eintragen (siehe unten), dann **Jetzt klonen**.
+**Neu beziehen (klonen):** *Projekt hinzufügen → Neu beziehen*: Repository-Adresse, Zielverzeichnis unter `git_roots` und Benutzer. **Ziel leer lassen** = erste Freigabe plus Name des Repositorys (`git@github.com:firma/shop.git` → `/srv/shop`); das Formular zeigt den Vorschlag im Feld, die API macht es genauso, wenn `path` fehlt. Als **Benutzer** am besten einen eigenen für die Anwendung (z. B. `deploy`); leer = Besitzer des übergeordneten Verzeichnisses, bei `/srv` also root. Öffentlich: `https://github.com/firma/app.git` – **Jetzt klonen** klont sofort, ohne Schlüssel. Privat: `git@github.com:firma/app.git` – zuerst legt der Agent den Deploy-Key an, diesen bei GitHub eintragen (siehe unten), dann auf der Projektkarte **Jetzt klonen**.
 
 Fehlende Verzeichnisse legt der Agent beim Klonen selbst an, aber nur innerhalb von `git_roots` (die freigegebene Wurzel eingeschlossen, z. B. `/var/www`). Zwischenverzeichnisse gehören root, das Zielverzeichnis dem Benutzer, als der Git läuft. Ein leeres, schon vorhandenes Zielverzeichnis ist erlaubt. Ist ein Projekt gebunden, das Verzeichnis aber noch kein Repository, zeigt die Karte „noch nicht geklont“ mit Feld für die Adresse und **Jetzt klonen**. Bis zum Klon wird es nicht automatisch abgeglichen, und fehlgeschlagene Abgleiche werden erst nach dem eingestellten Intervall wiederholt.
 

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from . import (adminops, auth_ext, backup, baseline, enrollment, eol, forward, health, i18n, mfa, notify, offsite, vulns,
-               web_server, windows)
+               usertz, web_server, windows)
 from .db import ROLES, Database
 from .deps import api_role, api_user, get_db, get_settings
 from .provisioning import base_url, default_profile_name
@@ -234,12 +234,15 @@ def tokens_revoke_any(token_id: int, user: str = Depends(ADMIN), db: Database = 
 
 
 @router.get("/account")
-def account_get(ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+def account_get(request: Request, ident: dict = Depends(api_user), db: Database = Depends(get_db)):
+    """Eigenes Konto. `timezone`: eingestellte Zeitzone ("" = automatisch: Browser bzw. Gerät),
+    `effective_timezone`: für diese Anfrage gültige (Konto → Browser-Cookie → Server)."""
     row = _own_account(db, ident)
     return {"username": row["username"], "role": row["role"], "effective_role": ident["role"],
             "email": row["email"], "source": row.get("source") or "local", "mfa_method": row["mfa_method"] or "",
             "theme": row.get("theme") or "", "language": row.get("language") or "",
-            "effective_language": i18n.user_language(db, row), "mfa_required": mfa.required_for(db, row["role"]), "recovery_codes_left": mfa.recovery_codes_left(
+            "effective_language": i18n.user_language(db, row), "timezone": row.get("timezone") or "",
+            "effective_timezone": getattr(usertz.of(request), "key", "UTC"), "mfa_required": mfa.required_for(db, row["role"]), "recovery_codes_left": mfa.recovery_codes_left(
                 db, row["username"]), "created_at": row["created_at"], "last_login": row["last_login"]}
 
 
@@ -247,7 +250,8 @@ def account_get(ident: dict = Depends(api_user), db: Database = Depends(get_db))
 def account_update(body: dict = Body(...), ident: dict = Depends(api_user), db: Database = Depends(get_db)):
     """E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions
     (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") und `language` (Sprache für
-    Weboberfläche, E-Mails und Downloads: "de", "en" oder "" = Standard des Servers) gehen ohne Passwort."""
+    Weboberfläche, E-Mails und Downloads: "de", "en" oder "" = Standard des Servers) gehen ohne Passwort, ebenso
+    `timezone` (IANA-Name wie "Europe/Berlin" für MEZ/MESZ oder "" = automatisch)."""
     from .web import THEMES, _confirm_password
     row = _own_account(db, ident)
     if "theme" in body:                                   # Design: '' (System), light, dark – ohne Passwort
@@ -259,9 +263,15 @@ def account_update(body: dict = Body(...), ident: dict = Depends(api_user), db: 
             adminops.set_user_language(db, row["username"], row["username"], _str(body, "language"))
         except ValueError as e:
             raise _bad(e)
-    if ("theme" in body or "language" in body) and not any(k in body for k in ("new_password", "email")):
+    if "timezone" in body:                                # Zeitzone für die Anzeige – ohne Passwort
+        tz = _str(body, "timezone").strip()
+        if tz and not usertz.valid(tz):
+            raise HTTPException(status_code=400, detail=f"Unbekannte Zeitzone: {tz} (z. B. Europe/Berlin)")
+        db.update_user(row["username"], timezone=tz)
+        body = dict(body, timezone=tz)
+    if any(k in body for k in ("theme", "language", "timezone")) and not any(k in body for k in ("new_password", "email")):
         out = {"ok": True, "password_changed": False}
-        out.update({k: body[k] for k in ("theme", "language") if k in body})
+        out.update({k: body[k] for k in ("theme", "language", "timezone") if k in body})
         return out
     try:
         changed = adminops.update_own_account(db, row["username"], _str(body, "current_password"),

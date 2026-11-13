@@ -18,6 +18,14 @@
       </select></label>
     <button type="submit" class="secondary">Übernehmen</button>
   </form>
+  <form method="post" action="/account/timezone" class="form-row" style="margin-top:12px">
+    <label>Zeitzone (alle Zeiten auf den Seiten und in Downloads)
+      <input name="timezone" list="tz-names" value="{{ user.timezone or '' }}" placeholder="automatisch (Browser) – z. B. Europe/Berlin" autocomplete="off" style="min-width:300px"></label>
+    <datalist id="tz-names">{% for n in TZ_NAMES() %}<option value="{{ n }}">{% endfor %}</datalist>
+    <button type="submit" class="secondary">Übernehmen</button>
+  </form>
+  <p class="help" style="margin:4px 0 0">{% if user.timezone %}Eingestellt: <strong>{{ tz_label(user_tz) }}</strong>.{% else %}Automatisch aus dem Browser: <strong>{{ tz_label(user_tz) }}</strong>.{% endif %}</p>
+  <p class="help" style="margin:2px 0 0">Leer = automatisch. MEZ/MESZ (CET/CEST): <code>Europe/Berlin</code>. Wann Zeitpläne und Wartungsfenster laufen, richtet sich weiter nach der Zeitzone des Servers.</p>
   {% if src != 'oidc' %}
   <form method="post" action="/account" style="margin-top:16px">
     <p><label class="field">E-Mail (für Benachrichtigungen und 2FA-Codes)<input name="email" type="email" value="{{ user.email }}"></label></p>

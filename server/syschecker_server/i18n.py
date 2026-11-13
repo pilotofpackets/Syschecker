@@ -471,10 +471,13 @@ async def middleware(request, call_next):
             _lang.reset(token)
     lang = resolve(request, _request_user(request))
     token = set_current(lang)
+    from . import usertz
+    tz_token = usertz.set_current(usertz.resolve(request, None))      # Browser bzw. Server; Konto setzt deps
     try:
         response = await call_next(request)
     finally:
         _lang.reset(token)
+        usertz.reset(tz_token)
     lang = getattr(request.state, "lang", lang)             # nach der Anmeldung: Sprache des Kontos
     response.headers["Content-Language"] = lang
     vary = response.headers.get("vary")

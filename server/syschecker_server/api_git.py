@@ -86,9 +86,12 @@ def project_add(host_id: str, body: dict[str, Any] = Body(...), user: str = Depe
 def project_clone(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                   db: Database = Depends(get_db)):
     """Neues Projekt beziehen: wie „binden“ plus {"url": "git@github.com:firma/app.git"}; das Verzeichnis darf noch
-    nicht existieren. Mit {"keygen": true} legt der Agent zuerst den Deploy-Key an – dann den Schlüssel bei GitHub
-    eintragen und POST /git-projects/{id}/clone aufrufen."""
+    nicht existieren (fehlende Verzeichnisse unter git_roots legt der Agent an). Ohne "path" = erste Freigabe + Name
+    des Repositorys (z. B. /srv/app). Mit {"keygen": true} legt der Agent zuerst den Deploy-Key an – dann den
+    Schlüssel bei GitHub eintragen und POST /git-projects/{id}/clone aufrufen."""
     h = _host(db, host_id)
+    if not str(body.get("path") or "").strip() and body.get("url"):
+        body = dict(body, path=gitprojects.default_target(gitprojects.found(db, host_id)["roots"], body["url"]))
     try:
         gitprojects.validate_params("git_clone", {"path": body.get("path"), "url": body.get("url"),
                                                   "branch": body.get("branch")})

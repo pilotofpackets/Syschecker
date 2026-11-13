@@ -81,7 +81,7 @@ async def git_roots(request: Request, host_id: str, user: str = Depends(web_role
     if not host:
         raise HTTPException(status_code=404)
     try:
-        roots = gitprojects.validate_roots((await request.form()).get("roots"))
+        roots = gitprojects.validate_roots(" ".join((await request.form()).getlist("roots")))   # ein Feld je Verzeichnis
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab=git", err=str(e))
     try:
@@ -100,12 +100,18 @@ async def git_clone(request: Request, host_id: str, user: str = Depends(web_role
         raise HTTPException(status_code=404)
     data = await _form(request)
     data.update(interval_min=15, action="notify")
+    if not str(data.get("path") or "").strip() and data.get("url"):
+        data["path"] = gitprojects.default_target(gitprojects.found(db, host_id)["roots"], data["url"])
     try:
         gitprojects.validate_params("git_clone", {"path": data["path"], "url": data["url"], "branch": data["branch"]})
         p = gitprojects.create(db, host, data, user)
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab=git", err=str(e))
-    db.execute("UPDATE git_projects SET clone_url = ? WHERE id = ?", (str(data["url"]).strip(), p["id"]))
+    url = str(data["url"]).strip()
+    db.execute("UPDATE git_projects SET clone_url = ? WHERE id = ?", (url, p["id"]))
+    if url.startswith("https://"):                    # öffentlich: kein Schlüssel nötig, gleich klonen
+        gitprojects.start(db, p, "git_clone", user, {"url": url, "branch": p["branch"]})
+        return redirect(_back(p), msg=f"{p['path']} wird geklont")
     gitprojects.start(db, p, "git_keygen", user)
     return redirect(_back(p), msg="Deploy-Key wird angelegt – gleich unter „Zugang zu GitHub“ eintragen, dann "
                                   "„Jetzt klonen“")

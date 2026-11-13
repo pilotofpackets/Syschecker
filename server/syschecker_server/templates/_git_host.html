@@ -1,13 +1,18 @@
 {# Reiter „Git“ eines Hosts. Erwartet: host, git_projects, git_found, GIT_ACTIONS, GIT_INTERVALS #}
+{% import "_macros.html" as m with context %}
 {% set GIT_STATES = {"uncloned": ("noch nicht geklont", "warn"), "current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"), "ahead": ("lokal voraus", "warn"), "dirty": ("lokale Änderungen", "warn"), "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")} %}
+<div class="toolbar" style="margin:0 0 10px;justify-content:flex-end"><button type="button" class="small secondary" data-open="dlg-git-help">? So geht's: Git-Projekt auf diesen Server bringen</button></div>
+{% include "_git_help.html" %}
 {% if not git_found.enabled %}
 <div class="panel note">
   <strong>Git-Projekte sind auf diesem Host noch nicht freigegeben.</strong>
   Der Agent arbeitet nur in freigegebenen Verzeichnissen (<code>git_roots</code> in <code>/etc/syschecker/agent.conf</code>) – das Verzeichnis selbst oder Repositories darunter.
   {% if can('admin') %}
-  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="form-row" style="margin:10px 0 0">
-    <label>Verzeichnisse freigeben (mit Leerzeichen getrennt)<input name="roots" required placeholder="/srv /opt/apps" style="min-width:320px"></label>
-    <button type="submit">Freigeben</button>
+  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="roots-form" style="margin:12px 0 0">
+    <div class="lbl">Verzeichnisse freigeben</div>
+    {{ m.replist('git-roots-new', 'roots', [git_found.recommended_root or '/srv'], '/var/www', '+ weiteres Verzeichnis') }}
+    <p class="help" style="margin:2px 0 0">Empfohlen: <code>{{ git_found.recommended_root or '/srv' }}</code> – laut Linux-Standard der Ort für die Daten der Dienste, die der Server anbietet. Bis zu 10 Verzeichnisse, z. B. zusätzlich <code>/var/www</code> oder <code>/opt/apps</code>. Sie müssen noch nicht existieren: Fehlende Verzeichnisse legt der Agent beim Klonen selbst an.</p>
+    <div><button type="submit">Freigeben</button></div>
   </form>
   <p class="help" style="margin-bottom:0">Der Agent trägt sie selbst in seine agent.conf ein (ab Linux-Agent 0.11.1). Wer das auf einem Host nicht möchte, lässt <code>git_roots_set</code> in <code>allowed_jobs</code> weg und trägt <code>git_roots</code> von Hand ein. Anleitung: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md">docs/git.md</a>.</p>
   {% else %}
@@ -17,9 +22,10 @@
 </div>
 {% elif can('admin') %}
 <details class="fold"><summary>Freigegebene Verzeichnisse <span class="muted mono">{{ git_found.roots|join(' ') }}</span></summary><div class="fold-body">
-  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="form-row" style="margin:0" data-confirm="Freigegebene Verzeichnisse auf {{ host.hostname }} ändern?">
-    <label>Verzeichnisse (leer = Git-Projekte sperren)<input name="roots" value="{{ git_found.roots|join(' ') }}" style="min-width:320px"></label>
-    <button type="submit" class="secondary">Übernehmen</button>
+  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="roots-form" style="margin:0" data-confirm="Freigegebene Verzeichnisse auf {{ host.hostname }} ändern?">
+    {{ m.replist('git-roots', 'roots', git_found.roots, '/var/www', '+ weiteres Verzeichnis') }}
+    <p class="help" style="margin:2px 0 0">Bis zu 10 Verzeichnisse. Sie müssen noch nicht existieren. Alle entfernen = Git-Projekte auf diesem Server sperren.</p>
+    <div><button type="submit" class="secondary">Übernehmen</button></div>
   </form>
 </div></details>
 {% endif %}
@@ -143,14 +149,30 @@
       <div class="ctl"><input id="g_url" name="url" required placeholder="git@github.com:firma/app.git">
         <div class="help">Öffentlich: https-Adresse (<code>https://github.com/firma/app.git</code>), danach direkt „Jetzt klonen“. Privat: SSH-Adresse (<code>git@github.com:firma/app.git</code>) – zuerst wird der Deploy-Key angelegt, diesen bei GitHub eintragen, dann „Jetzt klonen“.</div></div>
       <label class="lbl" for="g_cpath">Ziel</label>
-      <div class="ctl"><input id="g_cpath" name="path" required placeholder="{{ (git_found.roots[0] if git_found.roots else '/srv') }}/app">
-        <div class="help">Neues Verzeichnis unter {{ git_found.roots|join(', ') }} – fehlende Verzeichnisse legt der Agent an.</div></div>
+      <div class="ctl"><input id="g_cpath" name="path" data-root="{{ (git_found.roots[0] if git_found.roots else git_found.recommended_root or '/srv')|trim('/') }}" placeholder="{{ (git_found.roots[0] if git_found.roots else git_found.recommended_root or '/srv') }}/app">
+        <div class="help">Leer lassen = erste Freigabe plus Name des Repositorys (Vorschlag steht im Feld). Das Verzeichnis darf es noch nicht geben – fehlende Verzeichnisse unter {{ git_found.roots|join(', ') }} legt der Agent an.</div></div>
       <label class="lbl" for="g_cuser">Benutzer</label>
-      <div class="ctl"><input id="g_cuser" name="run_as" placeholder="z. B. deploy (leer = Besitzer des übergeordneten Verzeichnisses)"></div>
+      <div class="ctl"><input id="g_cuser" name="run_as" placeholder="z. B. deploy (leer = Besitzer des übergeordneten Verzeichnisses)">
+        <div class="help">Am besten ein eigener Benutzer für die Anwendung. Leer = Besitzer des übergeordneten Verzeichnisses – bei /srv ist das root.</div></div>
       <label class="lbl" for="g_cbranch">Branch</label>
       <div class="ctl"><input id="g_cbranch" name="branch" placeholder="leer = Standard-Branch"></div>
     </div>
-    <div class="form-actions"><button type="submit">Deploy-Key anlegen</button></div>
+    <div class="form-actions"><button type="submit" id="g_cgo">Deploy-Key anlegen</button></div>
   </form>
+  <script>
+  (function () {   // Ziel aus der Adresse vorschlagen; https = öffentlich, gleich klonen
+    var url = document.getElementById("g_url"), path = document.getElementById("g_cpath"), go = document.getElementById("g_cgo");
+    if (!url || !path) return;
+    function name(u) {
+      var t = u.trim().replace(/\/+$/, "").split(/[\/:]/).pop().replace(/\.git$/, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "");
+      return t || "app";
+    }
+    function upd() {
+      path.placeholder = "/" + path.dataset.root + "/" + name(url.value);
+      if (go) go.textContent = /^https:\/\//.test(url.value.trim()) ? "Jetzt klonen" : "Deploy-Key anlegen";
+    }
+    url.addEventListener("input", upd); upd();
+  })();
+  </script>
 </div></details>
 {% endif %}

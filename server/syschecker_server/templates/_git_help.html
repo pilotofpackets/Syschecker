@@ -1,0 +1,52 @@
+{# Anleitung „Git-Projekt auf einen Server bringen“ als Seitenpanel. Öffnen mit data-open="dlg-git-help". #}
+<dialog class="drawer wide" id="dlg-git-help" aria-labelledby="dlg-git-help-t">
+  <div class="drawer-head"><div><h2 id="dlg-git-help-t">So bringst du ein Git-Projekt auf einen Server</h2>
+    <div class="sub">Nur Linux-Server mit syschecker-Agent. Freigeben, Klonen und Deploy-Key: Rolle Admin.</div></div>
+    <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+  <div class="drawer-body guide">
+    <h3>1. Verzeichnis freigeben – einmal je Server</h3>
+    <p>Der Agent arbeitet nur in freigegebenen Verzeichnissen. Am Server: Reiter <em>Git</em> → <em>Verzeichnisse freigeben</em>.</p>
+    <p><strong>Empfohlen: <code>/srv</code></strong> – laut Linux-Standard (FHS) der Ort für die Daten der Dienste, die der Server anbietet. Das Verzeichnis muss noch nicht existieren: Fehlende Verzeichnisse legt der Agent beim Klonen selbst an.</p>
+    <p><strong>Mehrere Verzeichnisse:</strong> bis zu 10 – je Verzeichnis ein Feld, weitere mit <em>+ weiteres Verzeichnis</em>, z. B. <code>/srv</code>, <code>/var/www</code>, <code>/opt/apps</code>. Auch <code>/var</code> selbst geht (ab Linux-Agent 0.11.18 – ältere Agents aktualisiert syschecker vorher); beim Suchen nach Repositories überspringt der Agent dort Systemdaten wie <code>/var/lib/docker</code> und <code>/var/log</code>.</p>
+    <p class="muted">Systemverzeichnisse wie <code>/</code>, <code>/etc</code>, <code>/usr</code> und <code>/root</code> lassen sich nicht freigeben. Freigeben braucht Linux-Agent ab 0.11.1.</p>
+
+    <h3>2. Projekt neu beziehen (klonen)</h3>
+    <p>Reiter <em>Git</em> → <em>Projekt hinzufügen</em> → <em>Neu beziehen</em>:</p>
+    <ul>
+      <li><strong>Repository</strong> – die Adresse (siehe Schritt 3).</li>
+      <li><strong>Ziel</strong> – leer lassen: syschecker nimmt die erste Freigabe plus den Namen des Repositorys, z. B. <code>/srv/shop</code>. Das Verzeichnis darf es noch nicht geben (oder es ist leer).</li>
+      <li><strong>Benutzer</strong> – am besten ein eigener Benutzer für die Anwendung, z. B. <code>deploy</code>. Leer = Besitzer des übergeordneten Verzeichnisses; bei <code>/srv</code> ist das root.</li>
+      <li><strong>Branch</strong> – leer = Standard-Branch des Repositorys.</li>
+    </ul>
+
+    <h3>3. Öffentlich oder privat?</h3>
+    <table>
+      <tr><th>Repository</th><th>Adresse</th><th>Ablauf</th></tr>
+      <tr><td>öffentlich</td><td class="mono">https://github.com/firma/app.git</td><td>wird sofort geklont, kein Schlüssel nötig</td></tr>
+      <tr><td>privat</td><td class="mono">git@github.com:firma/app.git</td><td>zuerst Deploy-Key, dann klonen</td></tr>
+    </table>
+    <p><strong>Privat mit Deploy-Key:</strong></p>
+    <ol>
+      <li>Nach dem Anlegen erzeugt der Agent auf dem Server einen eigenen SSH-Schlüssel für das Projekt. Der private Schlüssel verlässt den Server nie.</li>
+      <li>Den öffentlichen Schlüssel von der Projektkarte (<em>Zugang zu GitHub</em>) bei GitHub eintragen: <em>Repository → Settings → Deploy keys → Add deploy key</em>, <strong>ohne</strong> „Allow write access“.</li>
+      <li>Auf der Projektkarte <em>Jetzt klonen</em>.</li>
+    </ol>
+    <p class="muted">Benutzername, Passwort oder Token nimmt syschecker nicht an – auch nicht in der Adresse (<code>https://user:token@…</code>). GitLab, Gitea und Bitbucket funktionieren genauso.</p>
+
+    <h3>4. Danach</h3>
+    <ul>
+      <li><strong>Aktualisieren</strong> macht <code>git pull --ff-only</code> – nicht bei lokalen Änderungen oder anderem Branch.</li>
+      <li><strong>Startskript</strong> (z. B. <code>deploy.sh</code>, eingecheckt und ausführbar) läuft nach dem Aktualisieren oder per Knopf.</li>
+      <li><strong>Funktionsprüfung</strong> (z. B. <code>url https://localhost/health</code>): Auf einer Proxmox-VM entsteht vorher ein Snapshot, der bei einem Fehler zurückgespielt wird.</li>
+      <li><strong>Automatisch</strong>: regelmäßig abgleichen und neuen Stand melden oder gleich aktualisieren.</li>
+    </ul>
+
+    <h3>Schon auf dem Server?</h3>
+    <p>Liegt das Repository schon unter einer Freigabe, steht es im Reiter <em>Git</em> unter <em>Gefundene Repositories</em> → <em>Binden</em>.</p>
+
+    <h3>Netzwerk</h3>
+    <p>Der Server mit dem Projekt braucht ausgehend Zugang zum Git-Server: GitHub per SSH <code>github.com:22</code> (oder <code>ssh.github.com:443</code>), per HTTPS <code>github.com:443</code>. Der syschecker-Server selbst spricht nicht mit GitHub.</p>
+    <p>Ausführlich: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md" target="_blank" rel="noopener">docs/git.md</a></p>
+  </div>
+  <div class="drawer-foot"><button type="button" class="secondary" data-close>Schließen</button></div>
+</dialog>

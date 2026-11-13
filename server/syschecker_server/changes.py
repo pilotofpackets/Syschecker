@@ -7,7 +7,6 @@ merkt sich, was wo passiert ist, und schreibt daraus ein Protokoll (Text/Markdow
 from __future__ import annotations
 
 import json
-from datetime import datetime
 
 from . import hostplan
 from .db import JOB_TYPES, Database, now
@@ -190,7 +189,8 @@ def get(db: Database, cid: int) -> dict | None:
 
 
 def _ts(ts) -> str:
-    return datetime.fromtimestamp(ts).strftime("%d.%m.%Y %H:%M") if ts else "–"
+    from .usertz import fmt
+    return fmt(ts, "%d.%m.%Y %H:%M")
 
 
 def describe(actions: dict) -> list[str]:

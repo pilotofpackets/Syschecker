@@ -58,7 +58,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/git-projects/{pid}/run-script` | operator | Startskript jetzt auf dem aktuellen Stand ausführen – holt nichts (neue Commits bleiben draußen). 400, wenn kein Startskript eingestellt ist. |
 | GET | `/api/v1/hosts/{host_id}/git-projects` | viewer | Gebundene Projekte eines Hosts und die vom Agent unter git_roots gefundenen Repositories. |
 | POST | `/api/v1/hosts/{host_id}/git-projects` | admin | Vorhandenes Repository binden: {"path": "/srv/app", "name", "run_as" (leer = Besitzer), "branch", "script" (relativ, eingecheckt, ausführbar), "script_always", "script_timeout", "script_root" (Startskript als root, Agent |
-| POST | `/api/v1/hosts/{host_id}/git-projects/clone` | admin | Neues Projekt beziehen: wie „binden“ plus {"url": "git@github.com:firma/app.git"}; das Verzeichnis darf noch nicht existieren. Mit {"keygen": true} legt der Agent zuerst den Deploy-Key an – dann den Schlüssel bei GitHub  |
+| POST | `/api/v1/hosts/{host_id}/git-projects/clone` | admin | Neues Projekt beziehen: wie „binden“ plus {"url": "git@github.com:firma/app.git"}; das Verzeichnis darf noch nicht existieren (fehlende Verzeichnisse unter git_roots legt der Agent an). Ohne "path" = erste Freigabe + Nam |
 
 ## Hosts
 
@@ -351,7 +351,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
-| GET | `/api/v1/account` | angemeldet | Account Get |
+| GET | `/api/v1/account` | angemeldet | Eigenes Konto. `timezone`: eingestellte Zeitzone ("" = automatisch: Browser bzw. Gerät), `effective_timezone`: für diese Anfrage gültige (Konto → Browser-Cookie → Server). |
 | PATCH | `/api/v1/account` | angemeldet | E-Mail und Passwort ändern; braucht immer das aktuelle Passwort. Ein neues Passwort beendet alle Sessions (persönliche API-Tokens bleiben gültig). `theme` (Design: "", "light", "dark") und `language` (Sprache für Webober |
 | GET | `/api/v1/account/2fa` | angemeldet | Stand der eigenen Zwei-Faktor-Anmeldung: method ("", totp, email), Pflicht für die Rolle, Wiederherstellungscodes. |
 | POST | `/api/v1/account/2fa/disable` | angemeldet | Zwei-Faktor-Anmeldung ausschalten ({"password"}) – nicht, wenn sie für die Rolle Pflicht ist. |

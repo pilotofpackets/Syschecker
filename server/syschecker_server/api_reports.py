@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from . import export, i18n, scheduling
+from . import export, i18n, scheduling, usertz
 from .db import Database
 from .deps import api_role, api_user, get_db
 
@@ -26,14 +26,14 @@ def export_kinds(user: str = Depends(api_role("viewer"))):
 
 
 @router.get("/exports/{kind}")
-def export_data(kind: str, group: str = "", host_id: str = "", q: str = "", role: str = "", format: str = "json",
-                user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+def export_data(request: Request, kind: str, group: str = "", host_id: str = "", q: str = "", role: str = "",
+                format: str = "json", user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
     """Export als JSON (Spalten + Zeilen) oder CSV (`format=csv`), optional nur eine Hostgruppe (`group`),
     ein Host (`host_id`), nur Server bzw. Clients (`role=server|client`) oder Zeilen mit einem Suchtext (`q`)."""
     if kind not in export.KINDS:
         raise HTTPException(status_code=404, detail="Unbekannter Export")
     try:
-        header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db),
+        header, rows = export.dataset(db, kind, group or None, usertz.of(request),
                                       host_ids=[host_id] if host_id else None, q=q.strip(), role=role)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

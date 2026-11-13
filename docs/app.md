@@ -65,6 +65,20 @@ Die App kann in festgelegten WLANs (SSIDs) eine dauerhafte Verbindung zu `GET /a
 
 Hinweis zum Betrieb: Jede Verbindung fragt alle 2 Sekunden die Datenbank nach neuen Ereignissen. Bei wenigen hundert Geräten ist das unkritisch.
 
+## Zeitzone
+
+Gespeichert wird immer UTC. **Angezeigt** werden alle Zeiten in der Zeitzone des angemeldeten Benutzers – auf den
+Webseiten, in CSV/JSON-Downloads und in der App:
+
+1. die Zeitzone des Kontos (*Mein Konto → Zeitzone*, im Web und in der App; z. B. `Europe/Berlin` für MEZ/MESZ bzw.
+   CET/CEST; per API `PATCH /api/v1/account` mit `{"timezone": "Europe/Berlin"}`, leer = automatisch)
+2. automatisch: die Zeitzone des Browsers (Cookie `syschecker_tz`) bzw. in der App die des iPhones
+3. die Zeitzone des Servers (*Zeitpläne*, Standard `Europe/Berlin`)
+
+Die Fußzeile jeder Webseite zeigt, welche gerade gilt („Zeiten: Europe/Berlin (CEST)“). `GET /api/v1/account`
+liefert `timezone` (eingestellt) und `effective_timezone` (gültig). **Wann** Zeitpläne, Wartungsfenster und die
+Monatsberichte laufen (und welcher Monat ein Bericht ist), richtet sich weiterhin nach der Zeitzone des Servers.
+
 ## Sprache
 
 syschecker spricht Deutsch und Englisch. Welche Sprache gilt, entscheidet der Server je Anfrage:

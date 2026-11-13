@@ -457,6 +457,8 @@ def set_timezone(db: Database, name: str) -> str:
     except (ZoneInfoNotFoundError, ValueError):
         raise ValueError(f"Unbekannte Zeitzone: {name}") from None
     db.set_setting("timezone", name)
+    from .usertz import set_server_zone
+    set_server_zone(ZoneInfo(name))
     return name
 
 

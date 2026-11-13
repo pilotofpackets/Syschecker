@@ -1122,6 +1122,7 @@ class Database:
         ("teams", "webhooks_json", "TEXT NOT NULL DEFAULT '[]'"),     # [{type: slack|teams|webhook, url}]
         ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
         ("users", "language", "TEXT NOT NULL DEFAULT ''"),              # '' = Standardsprache des Servers, de, en
+        ("users", "timezone", "TEXT NOT NULL DEFAULT ''"),              # '' = automatisch (Browser), sonst IANA-Name
         ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
         ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity
         ("schedules", "role", "TEXT NOT NULL DEFAULT ''"),               # nur server / client / leer = beide
@@ -1861,9 +1862,11 @@ class Database:
 
     def update_user(self, username: str, *, role: str | None = None, email: str | None = None,
                     disabled: bool | None = None, password_hash: str | None = None,
-                    language: str | None = None) -> None:
+                    language: str | None = None, timezone: str | None = None) -> None:
         if language is not None:
             self.execute("UPDATE users SET language = ? WHERE username = ?", (language, username))
+        if timezone is not None:
+            self.execute("UPDATE users SET timezone = ? WHERE username = ?", (timezone, username))
         if role is not None:
             if role not in ROLES:
                 raise ValueError(f"Unbekannte Rolle: {role}")

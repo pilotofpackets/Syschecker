@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import time
 from collections import Counter, defaultdict
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -13,7 +12,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, webi18n
+from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, usertz, webi18n
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
@@ -50,7 +49,7 @@ def _ago(ts: int | None) -> str:
 
 
 def _dt(ts: int | None) -> str:
-    return datetime.fromtimestamp(ts).strftime("%d.%m.%Y %H:%M") if ts else "–"
+    return usertz.fmt(ts, "%d.%m.%Y %H:%M")             # Zeitzone des Benutzers (Konto → Browser → Server)
 
 
 def _bytes(n: int | None) -> str:
@@ -93,13 +92,15 @@ def _ago_en(ts: int | None) -> str:
 
 
 def _dt_en(ts: int | None) -> str:
-    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else "–"
+    return usertz.fmt(ts, "%Y-%m-%d %H:%M")
 
 
 webi18n.EN_FILTERS.update(ago=_ago_en, dt=_dt_en)
 # Englische Seiten: zweite Umgebung (Vorlagen beim Kompilieren übersetzt, eigener Cache), gleiche Globals
 templates_en = Jinja2Templates(env=webi18n.english_environment(templates.env))
 templates.env.globals["t"] = i18n.t
+templates.env.globals["tz_label"] = usertz.label       # Fußzeile/Konto: „Europe/Berlin (CEST)“
+templates.env.globals["TZ_NAMES"] = usertz.names
 templates.env.globals["profile_summary"] = hostplan.profile_summary   # Bauplan: gesperrte Werte „aus Profil“
 
 
@@ -194,6 +195,7 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     theme = (ctx["user"] or {}).get("theme") if ctx["user"] else request.cookies.get("theme", "")
     ctx.setdefault("theme", theme if theme in THEMES else "")
     lang = i18n.remember(request, ctx["user"])        # Konto → Cookie/Browser (Anmeldeseite) → Standard des Servers
+    ctx["user_tz"] = usertz.remember(request, ctx["user"])   # Konto → Browser → Server
     ctx["lang"] = lang
     ctx["LANG_NAMES"] = i18n.NAMES
     ctx.setdefault("default_language", i18n.default_language(request.app.state.db))
@@ -226,6 +228,20 @@ def account_language(request: Request, language: str = Form(""), db: Database = 
     else:
         resp.delete_cookie(i18n.LANG_COOKIE)
     return resp
+
+
+@router.post("/account/timezone")
+def account_timezone(request: Request, timezone: str = Form(""), db: Database = Depends(get_db)):
+    """Zeitzone für die Anzeige: IANA-Name (z. B. Europe/Berlin = MEZ/MESZ) oder leer = automatisch (Browser)."""
+    user = current_user(request)
+    if not user:
+        raise HTTPException(status_code=401)
+    timezone = timezone.strip()
+    if timezone and not usertz.valid(timezone):
+        return RedirectResponse(_back(request) + ("&" if "?" in _back(request) else "?") + "err=" +
+                                quote(f"Unbekannte Zeitzone: {timezone} (z. B. Europe/Berlin)"), status_code=303)
+    db.update_user(user["username"], timezone=timezone)
+    return RedirectResponse(_back(request), status_code=303)
 
 
 def _back(request: Request) -> str:
@@ -411,7 +427,7 @@ def _ip_locked_message(until: int) -> str:
 def _count_ip_failure(request: Request, db: Database, settings, ip: str) -> None:
     until = db.ip_failed(ip, settings.ip_lock_after, settings.ip_lock_minutes)
     if until:
-        db.audit(None, "login.ip_lock", f"{ip}, bis {datetime.fromtimestamp(until):%H:%M}")
+        db.audit(None, "login.ip_lock", f"{ip}, bis {usertz.fmt(until, '%H:%M', usertz.server_zone(db))}")
         request.app.state.notifier.emit("account_locked", f"Adresse {ip} für Anmeldungen gesperrt",
                                         f"{settings.ip_lock_after} Fehlversuche innerhalb einer Stunde. "
                                         f"Gesperrt für {settings.ip_lock_minutes} min.")
@@ -423,7 +439,7 @@ def _count_failure(request: Request, db: Database, row: dict, settings, ip: str)
         return                      # bekannte Adresse während einer Sperre: Sperre nicht verlängern
     until = db.login_failed(row["username"], settings.lock_after, settings.lock_minutes)
     if until:
-        db.audit(row["username"], "login.lock", f"{ip}, bis {datetime.fromtimestamp(until):%H:%M}")
+        db.audit(row["username"], "login.lock", f"{ip}, bis {usertz.fmt(until, '%H:%M', usertz.server_zone(db))}")
         request.app.state.notifier.emit("account_locked", f"Web-Konto {row['username']} gesperrt",
                                         f"Zu viele Fehlversuche, zuletzt von {ip or 'unbekannt'}. "
                                         f"Gesperrt für {settings.lock_minutes} min.")
@@ -915,8 +931,7 @@ def host_maintenance(host_id: str, action: str = Form(...), duration: str = Form
         until = maintenance.start(db, host_id, maintenance.parse_duration(duration), reason, user)
     except ValueError as e:
         return redirect(target, err=str(e))
-    from .scheduling import timezone
-    when = f"{datetime.fromtimestamp(until, timezone(db)):%d.%m. %H:%M}"
+    when = usertz.fmt(until, "%d.%m. %H:%M")
     db.audit(user, "host.maintenance", f"{host['hostname']} bis {when} {reason.strip()[:200]}")
     return redirect(target, msg=f"Wartungsmodus bis {when}")
 

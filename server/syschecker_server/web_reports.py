@@ -8,7 +8,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from . import export, groups, scheduling
+from . import export, groups, scheduling, usertz
 from .db import Database
 from .deps import get_db, require_web_user
 from .web import redirect, render
@@ -109,7 +109,7 @@ def export_file(request: Request, kind: str, fmt: str, group: str = "", q: str =
         if role == "client" and filter:                       # Filterknopf der Clients-Seite (verbunden, verwaist …)
             from .web_clients import client_list
             host_ids = [h["id"] for h in client_list(db, request.app.state.settings.offline_after, filter)]
-        header, rows = export.dataset(db, kind, group or None, scheduling.timezone(db), host_ids=host_ids,
+        header, rows = export.dataset(db, kind, group or None, usertz.of(request), host_ids=host_ids,
                                       q=q.strip(), role=role)
     except ValueError as e:
         return redirect("/reports", err=str(e))
@@ -133,13 +133,13 @@ def host_export_json(host_id: str, user: str = Depends(require_web_user), db: Da
 
 
 @router.get("/hosts/{host_id}/export/{kind}.{fmt}")
-def host_export_part(host_id: str, kind: str, fmt: str, user: str = Depends(require_web_user),
+def host_export_part(request: Request, host_id: str, kind: str, fmt: str, user: str = Depends(require_web_user),
                      db: Database = Depends(get_db)):
     """Ein Bereich eines Hosts (Pakete, Updates, Dienste, Konten, Netzwerk, …) als CSV oder JSON."""
     host = db.get_host(host_id)
     if not host or kind not in export.KINDS or fmt not in ("csv", "json"):
         raise HTTPException(status_code=404)
-    header, rows = export.dataset(db, kind, None, scheduling.timezone(db), host_ids=[host_id])
+    header, rows = export.dataset(db, kind, None, usertz.of(request), host_ids=[host_id])
     db.audit(user, f"export.{fmt}", f"{kind} {host['hostname']}")
     name = f"syschecker-{host['hostname']}-{kind}-{_stamp(db)}"
     if fmt == "json":

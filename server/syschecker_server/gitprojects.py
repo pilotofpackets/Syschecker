@@ -188,8 +188,25 @@ def job_params(p: dict, jtype: str, extra: dict | None = None) -> dict:
     return params
 
 
+RECOMMENDED_ROOT = "/srv"     # FHS: Daten der Dienste, die dieser Server anbietet – muss noch nicht existieren
+
+
+def repo_name(url: str) -> str:
+    """Verzeichnisname aus der Repository-Adresse: git@github.com:firma/shop.git -> shop."""
+    tail = re.split(r"[/:]", str(url or "").strip().rstrip("/"))[-1]
+    tail = tail[:-4] if tail.endswith(".git") else tail
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", tail).strip(".-")
+    return name or "app"
+
+
+def default_target(roots: list[str] | None, url: str) -> str:
+    """Vorschlag fürs Zielverzeichnis eines Klons: erste Freigabe (sonst /srv) + Name des Repositorys."""
+    root = (roots or [RECOMMENDED_ROOT])[0].rstrip("/") or RECOMMENDED_ROOT
+    return f"{root}/{repo_name(url)}"
+
+
 ROOT_FORBIDDEN = ("/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys",
-                  "/usr", "/var")
+                  "/usr")
 
 
 def validate_roots(value) -> list[str]:
@@ -214,6 +231,7 @@ def validate_roots(value) -> list[str]:
 
 
 ROOTS_MIN_AGENT = "0.11.1"           # kennt git_roots_set
+VAR_ROOT_MIN_AGENT = "0.11.18"       # erlaubt /var selbst als Freigabe (Unterverzeichnisse wie /var/www schon vorher)
 SCRIPT_ROOT_MIN_AGENT = "0.11.2"     # kennt script_root (Startskript als root)
 TARGET_MIN_AGENT = "0.11.9"          # kennt target (nur bis zu einem Commit), meldet neue Commits
 SCRIPT_JOB_MIN_AGENT = "0.11.10"     # kennt git_script (nur Startskript, kein Pull)
@@ -240,7 +258,8 @@ def ensure_agent(db: Database, host: dict, minimum: str, user: str, settings=Non
 def set_roots(db: Database, host: dict, roots: list[str], user: str, settings=None) -> int:
     """Job git_roots_set (Agent schreibt git_roots in seine agent.conf), danach Inventar neu melden. Ist der Agent
     älter als 0.11.1, kennt er den Job nicht – dann zuerst ein signiertes Agent-Update."""
-    ensure_agent(db, host, ROOTS_MIN_AGENT, user, settings, " oder git_roots von Hand in agent.conf eintragen")
+    ensure_agent(db, host, VAR_ROOT_MIN_AGENT if "/var" in roots else ROOTS_MIN_AGENT, user, settings,
+                 " oder git_roots von Hand in agent.conf eintragen")
     job_id = db.create_job(host["id"], "git_roots_set", {"roots": roots}, created_by=user, immediate=True)
     db.create_job(host["id"], "refresh", {}, created_by=user, immediate=True)
     db.audit(user, "job.git_roots_set", f"{host['hostname']}: {' '.join(roots) or '(gesperrt)'}")
@@ -518,15 +537,16 @@ def store_inventory(db: Database, host_id: str, data) -> None:
 
 
 def found(db: Database, host_id: str) -> dict:
-    """{"enabled": git_roots gesetzt, "roots", "repos" (mit bound=True, wenn schon gebunden)}"""
+    """{"enabled": git_roots gesetzt, "roots", "repos" (mit bound=True, wenn schon gebunden),
+    "recommended_root": empfohlene Freigabe (/srv)}"""
     row = db.one("SELECT data_json, updated_at FROM git_found WHERE host_id = ?", (host_id,))
     if not row:
-        return {"enabled": False, "roots": [], "repos": [], "updated_at": None}
+        return {"enabled": False, "roots": [], "repos": [], "updated_at": None, "recommended_root": RECOMMENDED_ROOT}
     data = json.loads(row["data_json"])
     bound = {r["path"] for r in db.query("SELECT path FROM git_projects WHERE host_id = ?", (host_id,))}
     for r in data["repos"]:
         r["bound"] = r["path"] in bound
-    return {"enabled": True, **data, "updated_at": row["updated_at"]}
+    return {"enabled": True, **data, "updated_at": row["updated_at"], "recommended_root": RECOMMENDED_ROOT}
 
 
 STATE_LABELS = {"current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"),

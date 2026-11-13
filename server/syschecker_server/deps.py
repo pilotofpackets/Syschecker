@@ -6,7 +6,7 @@ import hmac
 
 from fastapi import Depends, HTTPException, Request
 
-from . import i18n
+from . import i18n, usertz
 from .config import Settings
 from .db import Database, has_role
 from .security import hash_token, verify_session
@@ -51,7 +51,7 @@ def current_user(request: Request) -> dict | None:
         if row and not row["disabled"] and str(row["session_gen"]) == gen:
             user = {"username": row["username"], "role": row["role"], "email": row["email"],
                     "mfa_method": row["mfa_method"], "theme": row.get("theme") or "",
-                    "language": row.get("language") or ""}
+                    "language": row.get("language") or "", "timezone": row.get("timezone") or ""}
             req = request.app.state.db.get_setting("mfa_required_role") or ""
             user["source"] = row.get("source") or "local"
             # SSO: der zweite Faktor liegt beim Identity Provider
@@ -59,6 +59,7 @@ def current_user(request: Request) -> dict | None:
                 and user["source"] != "oidc"
     request.state.user = user
     i18n.remember(request, user)
+    usertz.remember(request, user)
     return user
 
 
@@ -85,6 +86,7 @@ def api_user(request: Request) -> dict:
         req = db.get_setting("mfa_required_role") or ""
         row = db.get_user(ident["username"])
         i18n.remember(request, row or {"language": ""})
+        usertz.remember(request, row)
         if req and row and has_role(row["role"], req) and not row["mfa_method"]:
             raise HTTPException(status_code=403, detail="Zwei-Faktor-Anmeldung des Kontos muss zuerst eingerichtet "
                                                         "werden")
