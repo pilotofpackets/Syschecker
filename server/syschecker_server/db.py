@@ -2079,7 +2079,8 @@ class Database:
         return rows
 
     def plan_log(self, plan_id: int, message: str, status: str | None = None) -> None:
-        line = time.strftime("%H:%M:%S") + " " + message + "\n"
+        from .usertz import stamp
+        line = stamp() + message + "\n"                 # angezeigt in der Zeitzone des Benutzers (usertz.log_text)
         if status:
             self.execute("UPDATE host_plans SET log = log || ?, status = ?, updated_at = ? WHERE id = ?",
                          (line, status, now(), plan_id))

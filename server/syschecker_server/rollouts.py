@@ -16,9 +16,8 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 
-from . import verify
+from . import usertz, verify
 from .db import JOB_TYPES, Database, now
 
 log = logging.getLogger("syschecker.rollouts")
@@ -150,7 +149,7 @@ def create(db: Database, settings, who: str, form) -> tuple[int, dict]:
 
 def _log(db: Database, rid: int, text: str) -> None:
     db.execute("UPDATE rollouts SET log = log || ? WHERE id = ?",
-               (time.strftime("%d.%m. %H:%M ") + text + "\n", rid))
+               (usertz.stamp(with_date=True) + text + "\n", rid))
 
 
 # --------------------------------------------------------------------------

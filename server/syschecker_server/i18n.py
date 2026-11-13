@@ -453,7 +453,7 @@ def _request_user(request) -> dict | None:
         if not token.startswith("sc_"):
             return None
         import hashlib
-        return db.one("SELECT u.language FROM api_tokens t JOIN users u ON u.username = t.username "
+        return db.one("SELECT u.language, u.timezone FROM api_tokens t JOIN users u ON u.username = t.username "
                       "WHERE t.token_hash = ?", (hashlib.sha256(token.encode()).hexdigest(),))
     from .deps import current_user
     return current_user(request)
@@ -469,10 +469,11 @@ async def middleware(request, call_next):
             return await call_next(request)
         finally:
             _lang.reset(token)
-    lang = resolve(request, _request_user(request))
+    account = _request_user(request)
+    lang = resolve(request, account)
     token = set_current(lang)
     from . import usertz
-    tz_token = usertz.set_current(usertz.resolve(request, None))      # Browser bzw. Server; Konto setzt deps
+    tz_token = usertz.set_current(usertz.resolve(request, account))   # Konto → Browser → Server, gilt im Endpunkt
     try:
         response = await call_next(request)
     finally:

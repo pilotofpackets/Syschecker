@@ -357,6 +357,45 @@ def test(db: Database) -> str:
     return f"Verbindung ok – Testdatei geschrieben, gelesen und gelöscht ({TYPES[cfg['type']]})"
 
 
+def sftp_host_keys(host: str, port: int = 22) -> str:
+    """Alle Server-Schlüssel (ed25519, ECDSA, RSA) als Zeilen „typ schlüssel“. Alle zu hinterlegen ist nötig, weil
+    rclone (Go) einen anderen Schlüsseltyp aushandelt als OpenSSH – mit nur einem Typ meldet es „key mismatch“."""
+    hint = (f"{host} antwortet nicht mit SSH auf Port {int(port)} – Server und Port prüfen (Hetzner Storage Box: "
+            "Port 23, „SSH-Support“ und „Externe Erreichbarkeit“ einschalten), sonst Firewall")
+    try:
+        out = _run(["ssh-keyscan", "-T", "10", "-p", str(int(port)), "-t", "ed25519,ecdsa,rsa", host], timeout=30)
+    except OffsiteError as e:
+        if not str(e).startswith("ssh-keyscan:"):
+            raise
+        raise OffsiteError(hint) from None
+    keys = []
+    for line in out.splitlines():
+        parts = line.split()
+        if line.startswith("#") or len(parts) < 3:
+            continue
+        k = f"{parts[-2]} {parts[-1]}"
+        if parts[-2].startswith(("ssh-", "ecdsa-")) and k not in keys:
+            keys.append(k)
+    if not keys:
+        raise OffsiteError(hint)
+    order = {"ssh-ed25519": 0, "ecdsa": 1, "ssh-rsa": 2}
+    keys.sort(key=lambda k: next((v for p, v in order.items() if k.startswith(p)), 3))
+    return "\n".join(keys)
+
+
+def fingerprint(key_line: str) -> str:
+    """„ED25519 SHA256:…“ wie ``ssh-keygen -lf`` – zum Vergleichen mit den Angaben des Anbieters."""
+    import base64
+    import hashlib
+    parts = key_line.split()
+    try:
+        typ, blob = parts[-2], base64.b64decode(parts[-1])
+    except (IndexError, ValueError):
+        return ""
+    name = {"ssh-ed25519": "ED25519", "ssh-rsa": "RSA"}.get(typ, "ECDSA" if typ.startswith("ecdsa") else typ)
+    return f"{name} SHA256:{base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip('=')}"
+
+
 def sftp_host_key(host: str, port: int = 22) -> str:
     """Server-Schlüssel per ssh-keyscan holen (zum Vergleichen/Pinnen)."""
     hint = (f"{host} antwortet nicht mit SSH auf Port {int(port)} – Server und Port prüfen (Hetzner Storage Box: "

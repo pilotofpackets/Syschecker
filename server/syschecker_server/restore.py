@@ -16,11 +16,10 @@ from __future__ import annotations
 import logging
 import re
 import threading
-import time
 import uuid
 from urllib.parse import quote
 
-from . import proxmox, safety
+from . import proxmox, safety, usertz
 from .db import Database, now
 
 log = logging.getLogger("syschecker.restore")
@@ -99,7 +98,7 @@ def start(db: Database, vm: dict, opts: dict, user: str, client=None, background
 def _step(db: Database, rid: int, text: str) -> None:
     row = get(db, rid) or {}
     db.execute("UPDATE vm_restores SET log = ? WHERE id = ?",
-               (((row.get("log") or "") + time.strftime("%H:%M:%S ") + text + "\n")[-8000:], rid))
+               (((row.get("log") or "") + usertz.stamp() + text + "\n")[-8000:], rid))
 
 
 def run(db: Database, rid: int, vm: dict, opts: dict, client=None) -> None:

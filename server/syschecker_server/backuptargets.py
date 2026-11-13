@@ -39,7 +39,8 @@ FIELDS = {
 }
 RESTIC_REPO_RE = re.compile(r"^(sftp:|s3:|rest:|b2:|azure:|gs:|swift:|rclone:)[^\s'\"`$;|&<>]{2,300}$")
 ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}=[^\n'`$]{0,500}$")
-MULTILINE = ("sftp_key", "borg_key", "restic_key", "restic_env", "rclone_config")
+MULTILINE = ("sftp_key", "borg_key", "restic_key", "restic_env", "rclone_config", "sftp_known_host",
+             "borg_known_host", "restic_known_host")
 STORAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$|^\[?[0-9A-Fa-f:]{2,45}\]?$")
 USER_RE = re.compile(r"^[A-Za-z0-9._@\\-]{1,128}$")
@@ -292,10 +293,7 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
         cfg["sftp_key"] = cfg["sftp_key"].replace("\r\n", "\n").strip() + "\n" if cfg["sftp_key"].strip() else ""
         if "PRIVATE KEY" not in cfg["sftp_key"]:
             raise ValueError("SFTP: privaten SSH-Schlüssel (ohne Passphrase) einfügen")
-        line = cfg["sftp_known_host"].split()
-        if len(line) < 2 or not line[-2].startswith(("ssh-", "ecdsa-")):
-            raise ValueError("SFTP: Server-Schlüssel fehlt – „Server-Schlüssel abrufen“ klicken und Fingerabdruck prüfen")
-        cfg["sftp_known_host"] = " ".join(line[-2:])
+        _pin(cfg, "sftp_known_host")
     if typ == "ftp":
         cfg["ftp_tls"] = bool(form.get("ftp_tls"))
         if not cfg["ftp_pass"]:
@@ -328,11 +326,7 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
                 if not sftp_parts(cfg["restic_repo"])[0]:
                     raise ValueError("Restic mit Passwort: Benutzer in die Adresse schreiben, z. B. "
                                      "sftp://u123456@u123456.your-storagebox.de:23//home/restic")
-                line = cfg["restic_known_host"].split()
-                if len(line) < 2 or not line[-2].startswith(("ssh-", "ecdsa-")):
-                    raise ValueError("Server-Schlüssel fehlt – „Server-Schlüssel abrufen“ klicken und Fingerabdruck "
-                                     "prüfen")
-                cfg["restic_known_host"] = " ".join(line[-2:])
+                _pin(cfg, "restic_known_host")
         else:
             cfg["restic_key"] = cfg["restic_sftp_pass"] = ""
         if not cfg["encrypt_pass"]:
@@ -356,10 +350,41 @@ def _check_ssh(cfg: dict, p: str) -> None:
     cfg[p + "_key"] = cfg[p + "_key"].replace("\r\n", "\n").strip() + "\n" if cfg[p + "_key"].strip() else ""
     if "PRIVATE KEY" not in cfg[p + "_key"]:
         raise ValueError("Privaten SSH-Schlüssel (ohne Passphrase) einfügen")
-    line = cfg[p + "_known_host"].split()
-    if len(line) < 2 or not line[-2].startswith(("ssh-", "ecdsa-")):
+    _pin(cfg, p + "_known_host")
+
+
+def known_keys(value: str) -> list[str]:
+    """Server-Schlüssel aus dem Feld: je Zeile „typ schlüssel“ (auch „host typ schlüssel“ aus ssh-keyscan)."""
+    keys = []
+    for line in (value or "").replace("\r", "").split("\n"):
+        parts = line.split()
+        if len(parts) >= 2 and parts[-2].startswith(("ssh-", "ecdsa-")) and re.match(r"^[A-Za-z0-9+/=]{4,}$", parts[-1]):
+            k = f"{parts[-2]} {parts[-1]}"
+            if k not in keys:
+                keys.append(k)
+    return keys
+
+
+def _pin(cfg: dict, field: str) -> None:
+    keys = known_keys(cfg[field])
+    if not keys:
         raise ValueError("Server-Schlüssel fehlt – „Server-Schlüssel abrufen“ klicken und Fingerabdruck prüfen")
-    cfg[p + "_known_host"] = " ".join(line[-2:])
+    cfg[field] = "\n".join(keys)
+
+
+def missing_key_types(t: dict) -> bool:
+    """Ziel über rclone (SFTP, Restic mit Passwort) mit nur einem Server-Schlüssel – rclone (Go) handelt oft einen
+    anderen Typ aus und meldet „knownhosts: key mismatch“. Dann Server-Schlüssel neu abrufen."""
+    c = t.get("cfg") or {}
+    field = "sftp_known_host" if t.get("type") == "sftp" else \
+        "restic_known_host" if t.get("type") == "restic" and restic_password_mode(c) else ""
+    return bool(field) and len(known_keys(c.get(field, ""))) < 2
+
+
+def _known_file(hostname: str, value: str) -> str:
+    """Inhalt der known_hosts-Datei: alle hinterlegten Schlüssel (rclone/Go handelt einen anderen Typ aus als
+    OpenSSH – mit allen Typen passt jeder)."""
+    return "\n".join(f"{hostname} {k}" for k in known_keys(value))
 
 
 def _rclone_type(c: dict) -> str:
@@ -479,7 +504,7 @@ def install_script(t: dict) -> str:
         files = ""
     elif t["type"] == "sftp":
         files = (_heredoc(f"{conf}.key", c["sftp_key"], "600")
-                 + _heredoc(f"{conf}.known_hosts", f"{_known_host_name(c)} {c['sftp_known_host']}", "600"))
+                 + _heredoc(f"{conf}.known_hosts", _known_file(_known_host_name(c), c["sftp_known_host"]), "600"))
         create = (f"{rcl} sftp host={q(c['sftp_host'])} port={c['sftp_port']} user={q(c['sftp_user'])} "
                   f"key_file={conf}.key known_hosts_file={conf}.known_hosts >/dev/null\n")
     elif t["type"] == "rclone":
@@ -531,7 +556,7 @@ def _install_repo(t: dict) -> str:
         user, host, port, path = sftp_parts(c["restic_repo"])
         rn = remote_name(t)
         repo_url = f"rclone:{rn}:{path}"
-        known = f"{host if port == 22 else f'[{host}]:{port}'} {c['restic_known_host']}"
+        known = _known_file(host if port == 22 else f"[{host}]:{port}", c["restic_known_host"])
         rclone_setup = (_heredoc(f"{conf}.known_hosts", known, "600")
                         + f"touch {RCLONE_CONF} && chmod 600 {RCLONE_CONF}\n"
                         + f"rclone config delete --config {RCLONE_CONF} {rn} 2>/dev/null || true\n"
@@ -543,10 +568,10 @@ def _install_repo(t: dict) -> str:
     key = c.get("borg_key" if borg else "restic_key") or ""
     if key:
         if borg:
-            known = f"{_known_host_name(c, 'borg')} {c['borg_known_host']}"
+            known = _known_file(_known_host_name(c, "borg"), c["borg_known_host"])
         else:
             host, port = ssh_target("restic", c)
-            known = f"{host if port == 22 else f'[{host}]:{port}'} {c['restic_known_host']}"
+            known = _known_file(host if port == 22 else f"[{host}]:{port}", c["restic_known_host"])
         files += _heredoc(f"{conf}.key", key, "600") + _heredoc(f"{conf}.known_hosts", known, "600")
         settings += f"SSHKEY={conf}.key\nKNOWN={conf}.known_hosts\n"
     if c.get("encrypt_pass"):

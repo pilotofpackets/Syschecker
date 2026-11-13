@@ -14,7 +14,7 @@ from datetime import datetime
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import groups, maintenance, rollouts, scheduling, teams
+from . import groups, maintenance, rollouts, scheduling, teams, usertz
 from .db import Database, has_role
 from .deps import api_role, api_user, get_db, get_settings
 from .permissions import require_host
@@ -353,6 +353,8 @@ def _rollout_out(r: dict) -> dict:
     out["state_label"] = rollouts.STATES.get(r["state"], r["state"])
     if "params" not in out:
         out["params"] = json.loads(r["params_json"] or "{}")
+    if out.get("log"):
+        out["log"] = usertz.log_text(out["log"], r.get("created_at"))
     return out
 
 

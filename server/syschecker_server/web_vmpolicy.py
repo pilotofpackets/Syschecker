@@ -74,14 +74,15 @@ async def target_save(request: Request, user: str = Depends(web_role("admin")), 
     if form.get("action") == "hostkey":
         typ = str(form.get("type") or "sftp")
         try:
-            key = offsite.sftp_host_key(*backuptargets.ssh_target(typ, form))
+            key = offsite.sftp_host_keys(*backuptargets.ssh_target(typ, form))
         except (offsite.OffsiteError, ValueError) as e:
             return _page(request, db, target=back, form=form, error=f"Server-Schlüssel: {e}")
         field = {"borg": "borg_known_host", "restic": "restic_known_host"}.get(typ, "sftp_known_host")
         form = {**{k: form.get(k) for k in form.keys()}, field: key}
+        prints = " · ".join(offsite.fingerprint(k) for k in key.split("\n"))
         return _page(request, db, target=back, form=form,
-                     flash="Server-Schlüssel abgerufen und eingetragen – bitte den Fingerabdruck mit dem Anbieter "
-                           f"vergleichen (z. B. Hetzner-Dokumentation), dann speichern: {key}")
+                     flash="Server-Schlüssel abgerufen und eingetragen – bitte die Fingerabdrücke mit dem Anbieter "
+                           f"vergleichen (z. B. Hetzner-Dokumentation), dann speichern: {prints}")
     try:
         data = backuptargets.clean(db, form, tid)
     except ValueError as e:
@@ -101,6 +102,7 @@ def target_setup(request: Request, tid: int, user: str = Depends(web_role("admin
         raise HTTPException(status_code=404)
     db.audit(user, "vm_backup_target.setup_shown", t["name"])
     return render(request, "vm_target_setup.html", t=t, text=backuptargets.describe(t),
+                  key_warning=backuptargets.missing_key_types(t),
                   script=backuptargets.install_script(t), uninstall=backuptargets.uninstall_script(t))
 
 

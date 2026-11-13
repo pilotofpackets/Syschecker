@@ -3,6 +3,7 @@
 {% block content %}
 <h1>Sicherungsziel „{{ t.name }}“ einrichten</h1>
 <p class="muted">{{ text }}</p>
+{% if key_warning %}<div class="flash error">Für dieses Ziel ist nur <strong>ein</strong> Server-Schlüssel hinterlegt. rclone wählt oft einen anderen Schlüsseltyp und bricht dann mit „knownhosts: key mismatch“ ab. Bitte <a href="/vm-policies?target={{ t.id }}">Ziel bearbeiten</a> → „Server-Schlüssel abrufen“ (trägt alle Typen ein) → Speichern, danach die Befehle unten neu ausführen.</div>{% endif %}
 <div class="panel">
   <h2 style="margin-top:0">1. Auf jedem Proxmox-Node einrichten</h2>
   <p>Proxmox kann nicht direkt nach S3/SFTP/FTP sichern. Die folgenden Befehle installieren auf einem Node <code>rclone</code> und ein Hook-Skript für vzdump. Das Skript lädt jede Sicherung, die auf dem Storage <strong>{{ t.cfg.via_storage }}</strong> fertig wird, an das Ziel hoch{% if t.cfg.encrypt_pass %} (vorher mit openssl verschlüsselt){% endif %} und behält dort je VM die letzten {{ t.cfg.keep }}.</p>

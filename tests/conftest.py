@@ -78,3 +78,10 @@ def enroll(client, hostname="web01", profile=""):
                                                    "hostname": hostname, "profile": profile})
     assert r.status_code == 200, r.text
     return r.json()
+
+
+@pytest.fixture(autouse=True)
+def _no_gateway_ping(monkeypatch):
+    """Bauten in Tests pingen keine echten Gateways (test_firstboot_wait.py prüft die Warnung gezielt)."""
+    from syschecker_server import proxmox
+    monkeypatch.setattr(proxmox, "gateway_answers", lambda address: True)

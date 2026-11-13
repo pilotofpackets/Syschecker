@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import backuptargets, changes, hostplan, pkgcatalog, vmpolicy, windows
+from . import backuptargets, changes, hostplan, pkgcatalog, usertz, vmpolicy, windows
 from .api import redact, select_hosts
 from .db import Database
 from .deps import api_role, api_user, get_db
@@ -374,7 +374,7 @@ def _plan_out(row: dict, role: str) -> dict:
     out = {k: row.get(k) for k in ("id", "hostname", "method", "status", "host_id", "created_by", "created_at",
                                    "updated_at")}
     out["plan"] = row["plan"] if role == "admin" else redact(row["plan"])
-    out["log"] = row.get("log") or ""
+    out["log"] = usertz.log_text(row.get("log"), row.get("created_at"))   # Uhrzeiten in der Zeitzone des Kontos
     return out
 
 

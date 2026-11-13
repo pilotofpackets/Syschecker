@@ -13,6 +13,7 @@ Wartungsfenster und Zeitpläne laufen, bestimmt weiterhin die Zeitzone des Serve
 from __future__ import annotations
 
 import re
+import time
 from contextvars import ContextVar
 from datetime import datetime, tzinfo
 from functools import lru_cache
@@ -103,6 +104,52 @@ def local(ts: int | float, tz: tzinfo | None = None) -> datetime:
 
 def fmt(ts: int | float | None, pattern: str = "%d.%m.%Y %H:%M", tz: tzinfo | None = None, empty: str = "–") -> str:
     return local(ts, tz).strftime(pattern) if ts else empty
+
+
+STAMP_RE = re.compile(r"^@(\d{9,11})(d?) ")
+LEGACY_TIME_RE = re.compile(r"^(\d\d):(\d\d):(\d\d) ")
+LEGACY_DATE_RE = re.compile(r"^(\d\d)\.(\d\d)\. (\d\d):(\d\d) ")
+
+
+def stamp(with_date: bool = False) -> str:
+    """Anfang einer Protokollzeile: Zeitpunkt in UTC (Unix-Zeit) – erst die Anzeige rechnet in die Zeitzone des
+    Benutzers um (``log_text``). ``with_date``: Anzeige mit Datum („13.11. 19:16“), sonst nur Uhrzeit."""
+    return f"@{int(time.time())}{'d' if with_date else ''} "
+
+
+def log_text(text: str | None, ref_ts: int | float | None = None, tz: tzinfo | None = None) -> str:
+    """Protokoll für die Anzeige: „@<Unix-Zeit> …“ wird zur Uhrzeit in der Zeitzone des Benutzers. Ältere Zeilen
+    („19:16:42 …“) wurden in der Zeitzone des Server-Prozesses geschrieben; sie werden um den Unterschied zur
+    Zeitzone des Benutzers verschoben (Stichtag ``ref_ts``, z. B. Anlage des Bauplans)."""
+    if not text:
+        return text or ""
+    tz = tz or current()
+    ref = ref_ts or time.time()
+    try:
+        here = datetime.fromtimestamp(ref).astimezone()
+        delta = datetime.fromtimestamp(ref, tz).utcoffset() - here.utcoffset()
+    except (OverflowError, OSError, ValueError):
+        delta = None
+    out = []
+    for line in text.split("\n"):
+        m = STAMP_RE.match(line)
+        if m:
+            when = datetime.fromtimestamp(int(m.group(1)), tz)
+            line = when.strftime("%d.%m. %H:%M" if m.group(2) else "%H:%M:%S") + " " + line[m.end():]
+        elif delta:
+            m = LEGACY_TIME_RE.match(line)
+            d = LEGACY_DATE_RE.match(line) if not m else None
+            try:
+                if m:
+                    t = datetime(2000, 1, 1, int(m.group(1)), int(m.group(2)), int(m.group(3))) + delta
+                    line = t.strftime("%H:%M:%S") + " " + line[m.end():]
+                elif d:
+                    t = datetime(here.year, int(d.group(2)), int(d.group(1)), int(d.group(3)), int(d.group(4))) + delta
+                    line = t.strftime("%d.%m. %H:%M") + " " + line[d.end():]
+            except ValueError:
+                pass
+        out.append(line)
+    return "\n".join(out)
 
 
 def label(tz: tzinfo | None = None) -> str:

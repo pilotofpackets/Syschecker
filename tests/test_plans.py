@@ -594,7 +594,8 @@ def test_firstboot_snippet_is_valid_cloud_config(tmp_path):
     assert "packages" not in data
     # losgelöst von Cloud-Init, ohne Konsolenausgabe (sonst wartet der erste Start auf eine geöffnete Konsole)
     run = data["runcmd"][0][2]
-    assert data["runcmd"][0][:2] == ["sh", "-c"] and "systemd-run --no-block" in run and ">/dev/null 2>&1" in run
+    assert data["runcmd"][0][:2] == ["sh", "-c"] and "systemctl start --no-block syschecker-firstboot" in run \
+        and ">/dev/null 2>&1" in run
     script = data["write_files"][0]["content"]
     assert data["write_files"][0]["path"] == "/usr/local/sbin/syschecker-firstboot"
     assert "U='https://checker.lan'" in script and "/sys/class/dmi/id/product_serial" in script
@@ -625,16 +626,34 @@ exit 0
         (bindir / name).chmod(0o755)
     body = (script.replace("/var/log/syschecker-firstboot.log", str(tmp_path / "fb.log"))
             .replace("/run/", str(tmp_path) + "/").replace("/sys/class/dmi/id/product_serial", str(tmp_path / "serial"))
-            .replace("command -v qemu-ga", "true || command -v qemu-ga").replace("systemctl", "true"))
+            .replace("command -v qemu-ga", "true || command -v qemu-ga").replace("systemctl", "true")
+            .replace("/var/lib/syschecker", str(tmp_path / "state")).replace("sleep 120", "sleep 0")
+            .replace('sleep "$pause"', "sleep 0"))
     (tmp_path / "serial").write_text("pl_TOKEN\n")
     (tmp_path / "fb.sh").write_text(body)
     env = {"PATH": f"{bindir}:/usr/bin:/bin"}
     r = subprocess.run(["sh", str(tmp_path / "fb.sh")], env=env, capture_output=True, text=True, timeout=30)
     log = calls.read_text()
     assert "step=start" in log and "token=pl_TOKEN" in log and "install.sh?token=pl_TOKEN" in log
-    assert "step=failed" in log, log
+    assert "step=failed" in log and log.count("install.sh?token") == 3, log    # 3 Versuche, dann Fehler
     assert "kaputt" in (tmp_path / "syschecker-fail.txt").read_text()
     assert "FEHLER" in (tmp_path / "fb.log").read_text() and r.stdout == ""      # nichts auf die Konsole
+    assert (tmp_path / "state" / "firstboot.done").exists()                     # nach einem Neustart nicht nochmal
+    # ohne Netz (VLAN fehlt): wartet, statt aufzugeben – geht weiter, sobald syschecker erreichbar ist
+    (tmp_path / "state" / "firstboot.done").unlink()
+    calls.write_text("")
+    (bindir / "curl").write_text(f"""#!/bin/sh
+echo "curl $*" >> {calls}
+case "$*" in *healthz*) n=$(grep -c healthz {calls}); [ "$n" -le 4 ] && {{ echo "Failed to connect" >&2; exit 7; }};; esac
+case "$*" in *install.sh*) out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+  printf 'echo ok\n' > "$out";; esac
+exit 0
+""")
+    subprocess.run(["sh", str(tmp_path / "fb.sh")], env=env, capture_output=True, text=True, timeout=30)
+    log = calls.read_text()
+    assert log.count("healthz") == 5 and "step=start" in log and "step=failed" not in log
+    assert "syschecker nicht erreichbar" in (tmp_path / "fb.log").read_text()
+    assert "Agent installiert" in (tmp_path / "fb.log").read_text()
 
 
 def test_pxe_uses_plan_token_when_global_enrollment_is_disabled(web, client, app, profiles):

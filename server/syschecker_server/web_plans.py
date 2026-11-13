@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from markupsafe import Markup
 
-from . import hostplan, installers, proxmox, safety, vms
+from . import hostplan, installers, proxmox, safety, usertz, vms
 from .db import Database, has_role, normalize_mac
 from .deps import current_user, get_db, require_web_user, web_role
 from .hostactions import ActionError
@@ -421,7 +421,7 @@ def plan_live(plan_id: int, user: str = Depends(require_web_user), db: Database 
     if not row:
         raise HTTPException(status_code=404)
     return {"status": row["status"], "status_html": str(plan_status(row["status"])),
-            "log": row["log"] or "noch keine Einträge", "host_id": row["host_id"]}
+            "log": usertz.log_text(row["log"], row["created_at"]) or "noch keine Einträge", "host_id": row["host_id"]}
 
 
 @router.get("/plans/series-preview")
@@ -481,7 +481,8 @@ def plan_detail(request: Request, plan_id: int, user: str = Depends(require_web_
     phase = {"started": "gestartet (MAC" in (row["log"] or ""),
              "firstboot": "Firstboot: VM hat den ersten Start erreicht" in since_start,
              "fetched": fetched, "failed": "Firstboot: FEHLER in der VM" in since_start,
-             "connected": bool(row["host_id"])}
+             "connected": bool(row["host_id"]),
+             "gateway_warn": "Warnung: Gateway" in since_start}
     phase["steps"] = provision_steps(phase, int(time.time()) - row["updated_at"])
     # Läuft auf der Maschine das System, das das Profil verlangt? Sonst stammt die VM aus einem falschen Template
     os_mismatch = None

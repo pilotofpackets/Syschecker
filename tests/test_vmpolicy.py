@@ -269,3 +269,36 @@ def test_target_form_keeps_everything_on_error(app, web, pve):
                                              "s3_secret_key": "SK-geheim", "encrypt": "off", "via_storage": ""})
     assert r.status_code == 200 and "Zwischenablage" in r.text
     assert 'value="SK-geheim"' in r.text and 'value="AK"' in r.text and 'id="dlg-target"' in r.text
+
+
+def test_all_host_key_types_pinned(app, web, pve, monkeypatch):
+    """rclone (Go) handelt einen anderen Schlüsseltyp aus als OpenSSH: alle Typen hinterlegen, sonst „key mismatch“."""
+    from syschecker_server import backuptargets, offsite
+    db = app.state.db
+    import base64
+    b = {t: base64.b64encode(t.encode() + b"-schluessel").decode() for t in ("ed", "ec", "rsa")}
+    scan = ("# u1.your-storagebox.de:23 SSH-2.0\n"
+            f"[u1.your-storagebox.de]:23 ssh-ed25519 {b['ed']}\n"
+            f"[u1.your-storagebox.de]:23 ecdsa-sha2-nistp256 {b['ec']}\n"
+            f"[u1.your-storagebox.de]:23 ssh-rsa {b['rsa']}\n")
+    monkeypatch.setattr(offsite, "_run", lambda cmd, stdin=None, timeout=600: scan)
+    keys = offsite.sftp_host_keys("u1.your-storagebox.de", 23)
+    assert keys.split("\n")[0].startswith("ssh-ed25519") and len(keys.split("\n")) == 3
+    assert offsite.fingerprint(keys.split("\n")[0]).startswith("ED25519 SHA256:")
+    form = {"name": "SB", "type": "restic", "via_storage": "stage-x", "keep": "7",
+            "restic_repo": "sftp://u1@u1.your-storagebox.de:23//home/restic", "restic_sftp_pass": "pw-box",
+            "encrypt": "on", "encrypt_pass": "q" * 16, "encrypt_pass2": "q" * 16}
+    r = web.post("/vm-backup-targets", data=dict(form, action="hostkey"))
+    assert "ECDSA SHA256:" in r.text and f"ecdsa-sha2-nistp256 {b['ec']}" in r.text and 'value="pw-box"' in r.text
+    add_target(web, **form, restic_known_host=keys)
+    t = backuptargets.by_name(db, "SB")
+    sh = backuptargets.install_script(t)
+    for typ in ("ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-rsa"):
+        assert f"[u1.your-storagebox.de]:23 {typ} " in sh
+    assert not backuptargets.missing_key_types(t)
+    # Altbestand mit nur einem Schlüssel: Hinweis auf der Einrichtungsseite
+    backuptargets.save(db, {"name": t["name"], "type": t["type"],
+                            "cfg": dict(t["cfg"], restic_known_host=f"ssh-ed25519 {b['ed']}")}, t["id"])
+    t = backuptargets.by_name(db, "SB")
+    assert backuptargets.missing_key_types(t)
+    assert "key mismatch" in web.get(f"/vm-backup-targets/{t['id']}/setup").text

@@ -25,7 +25,7 @@ import logging
 import threading
 import time
 
-from . import proxmox, verify
+from . import proxmox, usertz, verify
 from .db import JOB_TYPES, Database, now
 
 log = logging.getLogger("syschecker.updateguard")
@@ -76,12 +76,13 @@ def _decorate(r: dict) -> dict:
     r["detail"] = json.loads(r.pop("detail_json") or "{}")
     r["state_label"] = STATES.get(r["state"], r["state"])
     r["color"] = STATE_COLOR.get(r["state"], "")
+    r["log"] = usertz.log_text(r.get("log"), r.get("created_at"))      # nur Anzeige; geschrieben wird per SQL
     return r
 
 
 def _log(db: Database, gid: int, text: str) -> None:
     db.execute("UPDATE update_guards SET log = substr(log || ?, -8000) WHERE id = ?",
-               (time.strftime("%H:%M:%S ") + text + "\n", gid))
+               (usertz.stamp() + text + "\n", gid))
 
 
 def _set(db: Database, gid: int, **fields) -> None:

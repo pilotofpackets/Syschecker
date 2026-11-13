@@ -112,10 +112,11 @@ sudo journalctl -u syschecker-agent -n 30 --no-pager   # was meldet der Agent?</
   <div class="note" style="margin-top:12px">Die VM hat sich beim ersten Start gemeldet, das Installationsskript aber nicht geladen. Meist ist das Einmal-Token ungültig geworden (Bauplan geändert oder neu erstellt) – „Komplett neu aufsetzen“ baut die VM mit neuem Token neu. Details: <code>sudo tail -n 40 /var/log/syschecker-firstboot.log</code></div>
   {% elif waited > 300 %}
   <div class="note" style="margin-top:12px">
-    <strong>Seit {{ row.updated_at|ago }} keine Meldung aus der VM.</strong> Das Firstboot-Skript meldet sich beim ersten Start sofort bei syschecker – entweder ist es nicht gelaufen oder die VM erreicht <code>{{ base }}</code> nicht.
+    <strong>Seit {{ row.updated_at|ago }} keine Meldung aus der VM.</strong> Das Firstboot-Skript meldet sich, sobald die VM <code>{{ base }}</code> erreicht – bis dahin wartet es (auch über Neustarts hinweg) und macht dann von selbst weiter.
+    {% if phase.gateway_warn %}<p style="margin:8px 0 0"><strong>Beim Bau hat das Gateway nicht geantwortet</strong> (siehe Protokoll): Ist das VLAN auf Switch und Router eingerichtet? Sobald das Netz steht, meldet sich die VM innerhalb einer Minute.</p>{% endif %}
     <ol style="margin:8px 0 0 18px;padding:0">
-      <li><strong>Firstboot-Snippet aktualisieren:</strong> Snippets aus früheren syschecker-Versionen melden sich nicht und hingen ohne Verbindung bis zu 20 Minuten. Den Befehl unter <a href="/settings/proxmox/setup#snippet">Einrichtung in Proxmox</a> auf <strong>jedem Node</strong> erneut ausführen, dann „Komplett neu aufsetzen“.</li>
-      <li><strong>Netzwerk der VM:</strong> bekommt sie eine Adresse (DHCP bzw. statische IP, Bridge, VLAN im Bauplan)? Trennt eine Firewall sie von <code>{{ base }}</code>? Lässt sich der Name in der Adresse in der VM auflösen?</li>
+      <li><strong>Netzwerk der VM:</strong> bekommt sie eine Adresse (DHCP bzw. statische IP, Bridge, VLAN im Bauplan)? Ist das VLAN auf Switch/Router angelegt und das Gateway erreichbar? Trennt eine Firewall sie von <code>{{ base }}</code>? Lässt sich der Name in der Adresse in der VM auflösen?</li>
+      <li><strong>Firstboot-Snippet aktualisieren:</strong> Snippets aus früheren syschecker-Versionen geben nach etwa 3 Minuten ohne Netz auf – dann geht es auch nach der Reparatur des Netzes nicht weiter. Den Befehl unter <a href="/settings/proxmox/setup#snippet">Einrichtung in Proxmox</a> auf <strong>jedem Node</strong> erneut ausführen, dann „Komplett neu aufsetzen“.</li>
       <li><strong>Template:</strong> muss aus einem Cloud-Image mit Cloud-Init-Laufwerk entstehen (<a href="/settings/proxmox/setup#template">Befehle erzeugen</a>).</li>
     </ol>
     <p style="margin:8px 0 4px">In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden und prüfen:</p>
@@ -144,7 +145,7 @@ sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt 
 {% endif %}
 <div class="panel">
   <h2 style="margin-top:0">Protokoll</h2>
-  <pre id="planlog" data-live style="max-height:320px;overflow:auto">{{ row.log or 'noch keine Einträge' }}</pre>
+  <pre id="planlog" data-live style="max-height:320px;overflow:auto">{{ row.log|logtime(row.created_at) or 'noch keine Einträge' }}</pre>
   <p class="muted">Angelegt {{ row.created_at|dt }} von {{ row.created_by }} · geändert {{ row.updated_at|ago }} · <span id="planlive">Protokoll wird live aktualisiert</span></p>
 </div>
 <script>

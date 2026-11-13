@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import catalog, hostplan, proxmox, safety, vms
+from . import catalog, hostplan, proxmox, safety, usertz, vms
 from .api import offline_reasons
 from .db import Database, has_role
 from .deps import api_role, api_user, get_db, get_settings
@@ -70,7 +70,7 @@ def describe(db: Database, row: dict, settings) -> dict:
         "network": dict(plan.get("network") or {}, mac=plan.get("mac") or None),
         "size": {k: px.get(k) for k in ("cores", "memory", "disk")},
         "proxmox": None, "host": None,
-        "log": (row.get("log") or "").strip().splitlines()[-20:],
+        "log": usertz.log_text((row.get("log") or "").strip(), row.get("created_at")).splitlines()[-20:],
     }
     if px.get("vmid") or vm:
         out["proxmox"] = {"cluster": (cluster or {}).get("name"), "node": (vm or {}).get("node") or px.get("node"),

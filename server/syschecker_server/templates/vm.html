@@ -58,7 +58,7 @@
       <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ RESTORE_MODES[r.mode] }}{% if r.new_vmid and r.new_vmid != vm.vmid %} → <a href="/vms/{{ r.cluster_id }}/{{ r.new_vmid }}">VM {{ r.new_vmid }}</a>{% endif %}</div>
         <div class="rl-sub mono" title="{{ r.volid }}">{{ r.volid[-60:] }}</div></div>
       <div class="rl-main"><div class="rl-sub">{{ r.message or ('läuft …' if r.status == 'running' else '') }}</div>
-        {% if r.log %}<details style="margin-top:2px"><summary class="muted" style="font-size:12px">Schritte</summary><pre style="font-size:11.5px;margin:4px 0 0">{{ r.log }}</pre></details>{% endif %}</div>
+        {% if r.log %}<details style="margin-top:2px"><summary class="muted" style="font-size:12px">Schritte</summary><pre style="font-size:11.5px;margin:4px 0 0">{{ r.log|logtime(r.created_at or r.started_at) }}</pre></details>{% endif %}</div>
       <div class="ev-time" title="{{ r.started_at|dt }}">{{ r.started_at|ago }}<div class="rl-sub">{{ r.created_by }}</div></div>
     </div>
     {% endfor %}

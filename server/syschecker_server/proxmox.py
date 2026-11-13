@@ -575,43 +575,77 @@ def locate(db: Database, vm: dict, client: "ProxmoxClient") -> dict:
 # VM erstellen
 # --------------------------------------------------------------------------
 
+FIRSTBOOT_VERSION = 2
 FIRSTBOOT_SCRIPT = r"""#!/bin/sh
-# syschecker: erster Start einer von syschecker erstellten VM. Installiert den Agent mit dem Einmal-Token des
-# Bauplans (SMBIOS-Seriennummer, nur für root lesbar) und meldet den Fortschritt an syschecker – scheitert etwas,
-# steht die Ausgabe dieses Skripts im Protokoll des Bauplans. Protokoll in der VM: /var/log/syschecker-firstboot.log
+# syschecker: erster Start einer von syschecker erstellten VM (Fassung @VERSION@). Installiert den Agent mit dem
+# Einmal-Token des Bauplans (SMBIOS-Seriennummer, nur für root lesbar) und meldet den Fortschritt an syschecker –
+# scheitert etwas, steht die Ausgabe dieses Skripts im Protokoll des Bauplans. Ist syschecker nicht erreichbar
+# (VLAN/Gateway noch nicht eingerichtet, Firewall …), wartet es ohne Zeitlimit – auch über Neustarts hinweg
+# (systemd-Dienst syschecker-firstboot) – und macht weiter, sobald das Netz steht.
+# Protokoll in der VM: /var/log/syschecker-firstboot.log
 U='@URL@'
 LOG=/var/log/syschecker-firstboot.log
+DONE=/var/lib/syschecker/firstboot.done
 T=$(tr -d ' \n' < /sys/class/dmi/id/product_serial 2>/dev/null)
-IF=$(ip route show default 2>/dev/null | awk '{print $5; exit}')
-MAC=$(cat "/sys/class/net/$IF/address" 2>/dev/null)
 report() {   # $1 = Schritt, $2 = Datei mit Details
   curl -fsS --connect-timeout 10 --max-time 30 -X POST -H 'Content-Type: text/plain' --data-binary "@$2" \
     "$U/provision/firstboot?token=$T&step=$1" >/dev/null 2>&1 || true
 }
+finish() { mkdir -p /var/lib/syschecker; touch "$DONE"; systemctl disable syschecker-firstboot.service >/dev/null 2>&1 || true; }
 main() {
+  [ -f "$DONE" ] && return 0
   echo "$(date '+%F %T') syschecker-firstboot: Start (Server $U)"
-  command -v curl >/dev/null 2>&1 || { apt-get -qq update && apt-get -qq install -y curl; } \
-    || dnf -q -y install curl || zypper -q -n install curl || true
-  { ip -br addr 2>/dev/null || ip addr; ip route; grep -E '^nameserver' /etc/resolv.conf; } > /run/syschecker-net.txt 2>&1
-  report start /run/syschecker-net.txt
-  ok=0
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    if curl -fsSL --connect-timeout 10 --max-time 120 -o /run/syschecker-install.sh "$U/install.sh?token=$T&mac=$MAC"; then
-      ok=1; break
+  begin=$(date +%s); n=0; pause=5
+  # auf syschecker warten – ohne Zeitlimit; curl fehlt in manchen Images und kommt erst mit dem Netz
+  while :; do
+    command -v curl >/dev/null 2>&1 || { apt-get -qq update && apt-get -qq install -y curl; } >/dev/null 2>&1 \
+      || dnf -q -y install curl >/dev/null 2>&1 || zypper -q -n install curl >/dev/null 2>&1 || true
+    err=$(curl -sS --connect-timeout 10 --max-time 20 -o /dev/null "$U/healthz" 2>&1) && break
+    n=$((n + 1))
+    if [ "$n" -le 3 ] || [ $((n % 20)) = 0 ]; then
+      echo "$(date '+%F %T') syschecker nicht erreichbar ($err) – Netzwerk prüfen: Adresse, Gateway, VLAN, DNS, Firewall."
+      ip -br addr 2>/dev/null | grep -v '^lo'; ip route 2>/dev/null
+      echo "  versuche es weiter (Versuch $n) – die Einrichtung läuft von selbst weiter, sobald das Netz steht"
     fi
-    echo "syschecker nicht erreichbar (Versuch $i/10) – neuer Versuch in 6 s"; sleep 6
+    sleep "$pause"; [ "$pause" -lt 60 ] && pause=$((pause * 2)); [ "$pause" -gt 60 ] && pause=60
   done
-  if [ "$ok" = 1 ] && sh /run/syschecker-install.sh; then
-    echo "$(date '+%F %T') syschecker-firstboot: Agent installiert"
-  else
-    echo "$(date '+%F %T') syschecker-firstboot: FEHLER – Agent nicht installiert"
-    tail -c 60000 "$LOG" > /run/syschecker-fail.txt; report failed /run/syschecker-fail.txt
-  fi
+  IF=$(ip route show default 2>/dev/null | awk '{print $5; exit}')
+  MAC=$(cat "/sys/class/net/$IF/address" 2>/dev/null)
+  waited=$(( ($(date +%s) - begin) / 60 ))
+  { echo "syschecker-firstboot @VERSION@"; [ "$waited" -gt 0 ] && echo "syschecker-wait $waited";
+    ip -br addr 2>/dev/null || ip addr; ip route; grep -E '^nameserver' /etc/resolv.conf; } > /run/syschecker-net.txt 2>&1
+  report start /run/syschecker-net.txt
+  for try in 1 2 3; do
+    if curl -fsSL --connect-timeout 10 --max-time 120 -o /run/syschecker-install.sh "$U/install.sh?token=$T&mac=$MAC" \
+        && sh /run/syschecker-install.sh; then
+      echo "$(date '+%F %T') syschecker-firstboot: Agent installiert"; finish; break
+    fi
+    if [ "$try" = 3 ]; then
+      echo "$(date '+%F %T') syschecker-firstboot: FEHLER – Agent nicht installiert"
+      tail -c 60000 "$LOG" > /run/syschecker-fail.txt; report failed /run/syschecker-fail.txt; finish
+    else
+      echo "$(date '+%F %T') Installation fehlgeschlagen (Versuch $try/3) – neuer Versuch in 2 min"; sleep 120
+    fi
+  done
   # QEMU-Guest-Agent aus den Paketquellen (für IP-Anzeige und Diagnose in Proxmox); ohne Paketquelle nach 5 min Schluss
   command -v qemu-ga >/dev/null 2>&1 || timeout 300 sh -c 'if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y qemu-guest-agent; elif command -v dnf >/dev/null; then dnf -q -y install qemu-guest-agent; elif command -v zypper >/dev/null; then zypper -q -n install qemu-guest-agent; fi'
   systemctl enable --now qemu-guest-agent 2>/dev/null || true
 }
 main >>"$LOG" 2>&1
+""".replace("@VERSION@", f"v{FIRSTBOOT_VERSION}")
+
+FIRSTBOOT_UNIT = """[Unit]
+Description=syschecker: Einrichtung beim ersten Start (wartet, bis syschecker erreichbar ist)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=!/var/lib/syschecker/firstboot.done
+
+[Service]
+Type=simple
+ExecStart=/bin/sh /usr/local/sbin/syschecker-firstboot
+
+[Install]
+WantedBy=multi-user.target
 """
 
 
@@ -626,11 +660,15 @@ def firstboot_snippet(public_url: str, ca_pem: str = "") -> str:
     lines += ["write_files:", "  - path: /usr/local/sbin/syschecker-firstboot", "    permissions: '0700'",
               "    content: |"]
     lines += ["      " + l if l else "" for l in FIRSTBOOT_SCRIPT.replace("@URL@", url).splitlines()]
-    # Losgelöst von Cloud-Init starten (eigene systemd-Einheit, ohne Konsolenausgabe): blockiert nichts und wird
-    # nicht beendet, wenn Cloud-Init fertig ist; ohne systemd-run im Hintergrund
+    lines += ["  - path: /etc/systemd/system/syschecker-firstboot.service", "    permissions: '0644'",
+              "    content: |"]
+    lines += ["      " + l if l else "" for l in FIRSTBOOT_UNIT.splitlines()]
+    # Als eigener systemd-Dienst: blockiert Cloud-Init nicht, läuft nach einem Neustart weiter, bis die Einrichtung
+    # geschafft ist (dann schaltet er sich ab); ohne systemd im Hintergrund
     lines += ["runcmd:", "  - [sh, -c, " + json.dumps(
-        "systemd-run --no-block --collect --unit=syschecker-firstboot /bin/sh /usr/local/sbin/syschecker-firstboot "
-        ">/dev/null 2>&1 || nohup sh /usr/local/sbin/syschecker-firstboot </dev/null >/dev/null 2>&1 &") + "]"]
+        "{ systemctl daemon-reload && systemctl enable syschecker-firstboot.service "
+        "&& systemctl start --no-block syschecker-firstboot.service; } >/dev/null 2>&1 "
+        "|| nohup sh /usr/local/sbin/syschecker-firstboot </dev/null >/dev/null 2>&1 &") + "]"]
     return "\n".join(lines) + "\n"
 
 
@@ -768,6 +806,30 @@ def preflight(client: "ProxmoxClient", node: str, template, cfg: dict, windows: 
     return [p for p in (check_template(client, tnode, template), check_snippet(client, node, cfg)) if p]
 
 
+def gateway_answers(address: str) -> bool | None:
+    """Ping vom syschecker-Server: True/False, None = Ping hier nicht möglich."""
+    from . import pinger
+    method = pinger.detect_method()
+    if not method:
+        return None
+    return any(pinger.ping(address, method, timeout=1.0) is not None for _ in range(2))
+
+
+def gateway_warning(plan: dict) -> str:
+    """Antwortet das Gateway einer festen IPv4 vom syschecker-Server aus? Sonst Warnung (VLAN/Netz noch nicht
+    eingerichtet?). Kein Abbruch: Firewalls blocken Ping manchmal, und die VM wartet ohnehin, bis das Netz steht."""
+    v4 = (plan.get("network") or {}).get("ipv4") or {}
+    gw = str(v4.get("gateway") or "").strip()
+    if v4.get("mode") != "static" or not gw:
+        return ""
+    if gateway_answers(gw) is not False:
+        return ""
+    vlan = (plan.get("network") or {}).get("vlan")
+    return (f"Gateway {gw} antwortet nicht auf Ping vom syschecker-Server – ist das Netz{f' (VLAN {vlan})' if vlan else ''}"
+            " auf Switch/Router schon eingerichtet? Die VM wird trotzdem gebaut und wartet, bis sie syschecker "
+            "erreicht; danach läuft die Einrichtung von selbst weiter.")
+
+
 def smbios1(existing: str, token: str) -> str:
     """SMBIOS-Typ-1 mit dem Bauplan-Token als Seriennummer; die UUID des Klons bleibt erhalten."""
     uuid = next((p.split("=", 1)[1] for p in (existing or "").split(",") if p.startswith("uuid=")), "")
@@ -899,6 +961,9 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         if note:
             db.plan_log(plan_id, note)
         problems = preflight(client, node, template, cfg, windows=plan.get("os") == "windows", template_node=tnode)
+        gw = gateway_warning(plan)
+        if gw:
+            db.plan_log(plan_id, f"Warnung: {gw}")
         if problems:
             for p in problems:
                 db.plan_log(plan_id, f"Vorab-Prüfung: {p}")

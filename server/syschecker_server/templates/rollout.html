@@ -25,6 +25,6 @@
   </table>
 </div>
 {% endfor %}
-<div class="panel"><h2 style="margin-top:0">Protokoll</h2><pre>{{ r.log }}</pre></div>
+<div class="panel"><h2 style="margin-top:0">Protokoll</h2><pre>{{ r.log|logtime(r.created_at) }}</pre></div>
 {% if r.state in ('running', 'waiting') %}<meta name="sc-refresh" content="20">{% endif %}
 {% endblock %}

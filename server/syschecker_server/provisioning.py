@@ -618,8 +618,15 @@ async def firstboot_report(request: Request, token: str, step: str, db: Database
     lines = [l.rstrip() for l in body.splitlines() if l.strip()]
     if step == "start":
         net = [l for l in lines if not l.startswith("lo ") and ("UP" in l or l.startswith(("default", "nameserver")))]
+        waited = next((int(m.group(1)) for l in lines if (m := re.match(r"^syschecker-wait (\d+)$", l))), 0)
         db.plan_log(row["id"], f"{FIRSTBOOT_MARK} VM hat den ersten Start erreicht, syschecker ist erreichbar"
+                               + (f" (hat {waited} min auf das Netz gewartet)" if waited else "")
                                + ("\n    " + "\n    ".join(net[:8]) if net else ""))
+        if not any(l.startswith("syschecker-firstboot v") for l in lines):
+            db.plan_log(row["id"], "Hinweis: Das Firstboot-Snippet auf dem Proxmox-Node ist veraltet – es gibt nach "
+                                   "etwa 3 Minuten ohne Netz auf. Den Befehl unter Verwaltung → Proxmox-Umgebungen → "
+                                   "Einrichtung in Proxmox (Abschnitt „Firstboot-Snippet“) auf jedem Node erneut "
+                                   "ausführen; neuere VMs warten dann, bis das Netz steht.")
     else:
         db.plan_log(row["id"], f"{FIRSTBOOT_MARK} FEHLER in der VM – Agent nicht installiert. Ende der Ausgabe:\n    "
                                + "\n    ".join(lines[-40:]))
