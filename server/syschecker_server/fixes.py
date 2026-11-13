@@ -86,9 +86,14 @@ def build(db: Database, host: dict, key: str) -> tuple[str, dict, str]:
         from .api import LINUX_HARDEN
         if is_win or host.get("os_id") == "macos" or key[6:] not in LINUX_HARDEN:
             raise ValueError("Diesen Fix gibt es nur für Linux")
-        return "linux_harden", {"actions": [key[6:]]}, LINUX_HARDEN[key[6:]] + "." + (
+        params = {"actions": [key[6:]]}
+        if key == "linux:fwupd_off":
+            params["min_agent"] = "0.11.17"        # ältere Agents kennen die Aktion nicht
+        return "linux_harden", params, LINUX_HARDEN[key[6:]] + "." + (
             " Regeln für Benutzer ohne Passwort bleiben, damit niemand seine Admin-Rechte verliert."
-            if key == "linux:cloud_sudo" else " Gilt für neue SSH-Verbindungen.")
+            if key == "linux:cloud_sudo" else
+            " Nur auf virtuellen Maschinen; auf echter Hardware bleibt der Firmware-Abgleich an." if key == "linux:fwupd_off"
+            else " Gilt für neue SSH-Verbindungen.")
     if key.startswith("cloud_user:"):
         name = key[11:]
         row = db.plan_for_host(host["id"])

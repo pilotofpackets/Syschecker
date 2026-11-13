@@ -233,6 +233,20 @@ SETUP_GRACE = 10 * 60          # nach dem letzten Einrichtungs-Job (Neustart, er
 SETUP_MAX = 6 * 3600           # hängt die Einrichtung länger, gelten wieder alle Prüfungen
 
 
+def is_vm(host: dict) -> bool:
+    facts = host.get("facts") if isinstance(host.get("facts"), dict) else {}
+    return ((facts.get("hardware") or {}).get("virtualization") or "none") not in ("none", "unknown", "")
+
+
+def harmless_failed_unit(host: dict, unit: str, db: Database | None = None) -> bool:
+    """Fehlgeschlagene Unit ohne Bedeutung: fwupd-refresh auf einer VM (keine Firmware zum Aktualisieren)."""
+    if str(unit).removesuffix(".service") != "fwupd-refresh":
+        return False
+    if not isinstance(host.get("facts"), dict) and db is not None:      # Host-Liste: Fakten nachladen
+        host = db.get_host(host["id"]) or host
+    return is_vm(host)
+
+
 def setup_phase(db: Database, host_id: str | None, now: int | None = None) -> dict | None:
     """Neue Maschine wird gerade nach ihrem Bauplan eingerichtet (Pakete, Benutzer, Firewall, Updates, Neustart)?
     Dann sind Firewall aus, Neustart nötig, fehlende Pakete usw. erwartete Zwischenstände – keine Auffälligkeiten.
@@ -311,7 +325,8 @@ def _host_issues(db: Database, host: dict, offline_after: int, now: int) -> list
     if fw is not None:
         from .baseline import excepted_hosts
         issues += firewall.issues(fw, exposure, host["id"] in excepted_hosts(db, "firewall"))
-    failed = db.one("SELECT COUNT(*) AS n FROM services WHERE host_id = ? AND active = 'failed'", (host["id"],))["n"]
+    failed = len([r for r in db.query("SELECT name FROM services WHERE host_id = ? AND active = 'failed'", (host["id"],))
+                  if not harmless_failed_unit(host, r["name"], db)])
     if failed:
         issues.append({"kind": "service_failed", "severity": "warning",
                        "message": f"{failed} fehlgeschlagene(r) Dienst(e)"})

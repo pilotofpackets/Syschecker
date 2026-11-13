@@ -459,7 +459,7 @@ def test_proxmox_build_vm_end_to_end(web, client, pve, app, monkeypatch):
                      "full_upgrade", "reboot", "autoremove", "reboot"]
     assert json.loads(jobs[2]["params_json"])["only_installed"] is True
     harden = json.loads(jobs[5]["params_json"])
-    assert harden["actions"] == ["cloud_users", "cloud_sudo", "x11_off"] and "ubuntu" in harden["users"]
+    assert harden["actions"] == ["cloud_users", "cloud_sudo", "fwupd_off", "x11_off"] and "ubuntu" in harden["users"]
     assert not set(harden["keep"]) & set(harden["users"])
     assert json.loads(jobs[-3]["params_json"]) == {"delay_minutes": 1}               # immer neu starten
     cleanup = json.loads(jobs[-2]["params_json"])                                    # danach alte Kernel weg

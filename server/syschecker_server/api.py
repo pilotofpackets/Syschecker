@@ -42,7 +42,8 @@ WIN_HARDEN = {"firewall_on": "Windows-Firewall einschalten (alle Profile)", "smb
               "defender_on": "Defender-Echtzeitschutz einschalten und Signaturen aktualisieren"}
 LINUX_HARDEN = {"cloud_users": "Standardkonten des Cloud-Images löschen (ubuntu, debian …)",
                 "cloud_sudo": "„sudo ohne Passwort“ von Cloud-Init entfernen (90-cloud-init-users)",
-                "x11_off": "SSH: X11-Weiterleitung abschalten"}
+                "x11_off": "SSH: X11-Weiterleitung abschalten",
+                "fwupd_off": "Firmware-Abgleich (fwupd-refresh) auf VMs abschalten"}
 # Standardkonten der Cloud-Images (Cloud-Init legt sie an, wenn kein eigener Benutzer übergeben wird)
 CLOUD_DEFAULT_USERS = ("ubuntu", "debian", "rocky", "almalinux", "cloud-user", "centos", "fedora", "opensuse")
 MAC_HARDEN = {"firewall_on": "macOS-Firewall einschalten", "stealth_on": "Firewall-Tarnmodus einschalten",
@@ -379,6 +380,8 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if not CONTAINER_RE.match(project):
             raise ValueError("Ungültiges oder fehlendes Compose-Projekt")
         clean["project"] = project
+    if re.match(r"^\d+(\.\d+){1,3}$", str(params.get("min_agent") or "")):
+        clean["min_agent"] = str(params["min_agent"])   # nur an Agents ab dieser Version (Database.claim_jobs)
     return clean
 
 
@@ -556,7 +559,8 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
     if plan.get("managed", True):
         # Grundschutz: Cloud-Images bringen ein Standardkonto (ubuntu, debian …) mit „sudo ohne Passwort“ mit –
         # weg damit, sobald die eigenen Benutzer angelegt sind; X11-Weiterleitung braucht ein Server nicht
-        actions = (["cloud_users", "cloud_sudo"] if plan.get("method") == "proxmox" else []) + ["x11_off"]
+        # VMs: keine Firmware zum Aktualisieren – der tägliche fwupd-Abruf schlägt dort oft fehl (Agent ab 0.11.17)
+        actions = (["cloud_users", "cloud_sudo", "fwupd_off"] if plan.get("method") == "proxmox" else []) + ["x11_off"]
         db.create_job(host_id, "linux_harden", {"actions": actions, "keep": users, "users": [
             u for u in CLOUD_DEFAULT_USERS if u not in users] if "cloud_users" in actions else []},
             created_by="bauplan", immediate=True)

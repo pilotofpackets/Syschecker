@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.16"
+AGENT_VERSION = "0.11.17"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -3178,7 +3178,7 @@ def locale_set(params: dict, run_cmd=None, root: str = "/") -> tuple:
 
 
 CLOUD_SUDOERS = "90-cloud-init-users"
-HARDEN_ACTIONS = ("cloud_users", "cloud_sudo", "x11_off")
+HARDEN_ACTIONS = ("cloud_users", "cloud_sudo", "x11_off", "fwupd_off")
 X11_DROPIN = "05-syschecker-hardening.conf"
 
 
@@ -3266,10 +3266,27 @@ def _x11_off(root: str, run_cmd) -> list:
     return ["X11Forwarding no gesetzt" + ("" if rc == 0 else " (sshd neu laden fehlgeschlagen: %s)" % msg)]
 
 
+def _fwupd_off(run_cmd) -> list:
+    """Firmware-Abgleich (fwupd-refresh.timer) auf VMs abschalten: eine VM hat keine Firmware zum Aktualisieren,
+    der tägliche Abruf von LVFS scheitert dort oft (kein Internet, Proxy) und hinterlässt eine fehlgeschlagene Unit.
+    Auf echter Hardware bleibt alles, wie es ist."""
+    rc, out, _ = run_cmd(["systemd-detect-virt", "--vm"], timeout=30)
+    virt = (out or "").strip()
+    if rc != 0 or not virt or virt == "none":
+        return ["Firmware-Abgleich (fwupd): echte Hardware – bleibt eingeschaltet"]
+    rc, out, _ = run_cmd(["systemctl", "list-unit-files", "fwupd-refresh.timer", "--no-legend"], timeout=30)
+    if "fwupd-refresh.timer" not in (out or ""):
+        return ["Firmware-Abgleich (fwupd): nicht installiert – nichts zu tun"]
+    run_cmd(["systemctl", "disable", "--now", "fwupd-refresh.timer"], timeout=60)
+    run_cmd(["systemctl", "reset-failed", "fwupd-refresh.service"], timeout=30)
+    return ["Firmware-Abgleich (fwupd-refresh) auf der VM (%s) abgeschaltet – VMs haben keine Firmware zum "
+            "Aktualisieren" % virt]
+
+
 def linux_harden(params: dict, root: str = "/", run_cmd=None) -> tuple:
     """Grundschutz herstellen (Job linux_harden): cloud_users = Standardkonten des Cloud-Images löschen (ubuntu,
     debian …, nie die in keep genannten, nie den letzten Admin), cloud_sudo = NOPASSWD-Regel von Cloud-Init
-    entfernen, x11_off = X11-Weiterleitung im SSH-Server aus."""
+    entfernen, x11_off = X11-Weiterleitung im SSH-Server aus, fwupd_off = Firmware-Abgleich auf VMs aus."""
     run_ = run_cmd or run
     actions = [a for a in params.get("actions") or [] if a in HARDEN_ACTIONS]
     if not actions:
@@ -3290,6 +3307,8 @@ def linux_harden(params: dict, root: str = "/", run_cmd=None) -> tuple:
         log += _cloud_sudo_cleanup(root, run_)
     if "x11_off" in actions:
         log += _x11_off(root, run_)
+    if "fwupd_off" in actions and root == "/":
+        log += _fwupd_off(run_)
     return 0, "\n".join(log) + "\n", ""
 
 
