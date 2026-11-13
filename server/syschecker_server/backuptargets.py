@@ -27,14 +27,14 @@ REMOTE = ("s3", "sftp", "ftp", "borg", "restic", "rclone")
 # Eigene Verschlüsselung des Werkzeugs (Borg: repokey, Restic: immer); sonst openssl vor dem Upload
 NATIVE_CRYPT = ("borg", "restic")
 SECRETS = ("s3_secret_key", "sftp_key", "ftp_pass", "encrypt_pass", "borg_key", "restic_key", "restic_env",
-           "rclone_config")
+           "rclone_config", "restic_sftp_pass")
 FIELDS = {
     "pve": ("storage",),
     "s3": ("s3_endpoint", "s3_region", "s3_bucket", "s3_prefix", "s3_access_key", "s3_secret_key"),
     "sftp": ("sftp_host", "sftp_port", "sftp_user", "sftp_path", "sftp_key", "sftp_known_host"),
     "ftp": ("ftp_host", "ftp_port", "ftp_user", "ftp_pass", "ftp_path", "ftp_tls"),
     "borg": ("borg_host", "borg_port", "borg_user", "borg_path", "borg_key", "borg_known_host"),
-    "restic": ("restic_repo", "restic_env", "restic_key", "restic_known_host"),
+    "restic": ("restic_repo", "restic_env", "restic_key", "restic_sftp_pass", "restic_known_host"),
     "rclone": ("rclone_config", "rclone_path"),
 }
 RESTIC_REPO_RE = re.compile(r"^(sftp:|s3:|rest:|b2:|azure:|gs:|swift:|rclone:)[^\s'\"`$;|&<>]{2,300}$")
@@ -321,7 +321,20 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
             raise ValueError("Restic: Umgebungsvariablen je Zeile als NAME=Wert (z. B. AWS_ACCESS_KEY_ID=…)")
         cfg["restic_env"] = "\n".join(env)
         if cfg["restic_repo"].startswith("sftp:"):
-            _check_ssh(cfg, "restic")
+            if cfg["restic_key"].strip() or not cfg["restic_sftp_pass"]:
+                cfg["restic_sftp_pass"] = ""                 # Schlüssel hat Vorrang
+                _check_ssh(cfg, "restic")
+            else:                                            # Benutzer + Passwort (z. B. Storage Box) über rclone
+                if not sftp_parts(cfg["restic_repo"])[0]:
+                    raise ValueError("Restic mit Passwort: Benutzer in die Adresse schreiben, z. B. "
+                                     "sftp://u123456@u123456.your-storagebox.de:23//home/restic")
+                line = cfg["restic_known_host"].split()
+                if len(line) < 2 or not line[-2].startswith(("ssh-", "ecdsa-")):
+                    raise ValueError("Server-Schlüssel fehlt – „Server-Schlüssel abrufen“ klicken und Fingerabdruck "
+                                     "prüfen")
+                cfg["restic_known_host"] = " ".join(line[-2:])
+        else:
+            cfg["restic_key"] = cfg["restic_sftp_pass"] = ""
         if not cfg["encrypt_pass"]:
             raise ValueError("Restic verschlüsselt immer: Passwort für das Repository angeben (mindestens 12 Zeichen)")
     if typ == "rclone":
@@ -354,13 +367,45 @@ def _rclone_type(c: dict) -> str:
     return m.group(1) if m else "?"
 
 
+def sftp_parts(repo_url: str) -> tuple[str, str, int, str]:
+    """(Benutzer, Server, Port, Pfad) aus „sftp:user@host:/pfad“ oder „sftp://user@host:port//pfad“."""
+    m = re.match(r"^sftp://(?:([^@/:]+)@)?([^:/]+)(?::(\d+))?/(.*)$", repo_url or "")
+    if m:
+        return m.group(1) or "", m.group(2), int(m.group(3) or 22), m.group(4)
+    m = re.match(r"^sftp:(?:([^@/:]+)@)?([^:/]+):(.*)$", repo_url or "")
+    if m:
+        return m.group(1) or "", m.group(2), 22, m.group(3)
+    return "", "", 22, ""
+
+
+def restic_password_mode(c: dict) -> bool:
+    """Restic per SFTP mit Benutzer und Passwort statt Schlüssel – läuft über rclone (Restic-Backend rclone:)."""
+    return (c.get("restic_repo") or "").startswith("sftp:") and bool(c.get("restic_sftp_pass")) \
+        and not c.get("restic_key")
+
+
+def form_state(stored: dict | None, form) -> tuple[dict, dict, dict]:
+    """Abgeschicktes Formular für die erneute Anzeige -> (t, tcfg, tin): t wie ein Ziel, tcfg die sichtbaren Werte,
+    tin die eingetippten Geheimnisse (Passwörter, Schlüssel), damit nach einem Fehler nichts neu einzugeben ist."""
+    get = (lambda k: str(form.get(k) or ""))
+    typ = stored["type"] if stored else get("type") or "pve"
+    t = {"id": stored["id"] if stored else None, "type": typ, "name": get("name")}
+    tcfg = masked(stored)
+    for key in {k for keys in FIELDS.values() for k in keys} | {"via_storage", "keep", "check_days"}:
+        if key not in SECRETS and key in form:
+            tcfg[key] = get(key)
+    tcfg["ftp_tls"] = bool(form.get("ftp_tls"))
+    tin = {k: get(k) for k in SECRETS + ("encrypt_pass2", "encrypt")}
+    return t, tcfg, tin
+
+
 def ssh_target(typ: str, form) -> tuple[str, int]:
     """(Server, Port) für „Server-Schlüssel abrufen“ je Zieltyp."""
     if typ == "restic":
-        m = re.match(r"^sftp:(?://)?(?:[^@/]+@)?([^:/]+)(?::(\d+))?", str(form.get("restic_repo") or ""))
-        if not m:
+        _, host, port, _ = sftp_parts(str(form.get("restic_repo") or ""))
+        if not host:
             raise ValueError("Restic: Server-Schlüssel gibt es nur für sftp:-Repositorys")
-        return m.group(1), int(m.group(2) or 22)
+        return host, port
     p = "borg" if typ == "borg" else "sftp"
     return str(form.get(p + "_host") or ""), int(form.get(p + "_port") or 22)
 
@@ -479,8 +524,22 @@ def _install_repo(t: dict) -> str:
     c, q = t["cfg"], shlex.quote
     conf = f"{CONF_DIR}/{c['via_storage']}"
     borg = t["type"] == "borg"
-    files, settings = "", (f"MODE={t['type']}\nREPO={q(repo(t))}\nKEEP={int(c['keep'])}\n"
-                           f"CHECKDAYS={int(c.get('check_days') or 7)}\n")
+    pw_mode = not borg and restic_password_mode(c)
+    repo_url = repo(t)
+    rclone_setup = ""
+    if pw_mode:                     # Benutzer + Passwort: Restic spricht über rclone (sftp mit Passwort) mit dem Ziel
+        user, host, port, path = sftp_parts(c["restic_repo"])
+        rn = remote_name(t)
+        repo_url = f"rclone:{rn}:{path}"
+        known = f"{host if port == 22 else f'[{host}]:{port}'} {c['restic_known_host']}"
+        rclone_setup = (_heredoc(f"{conf}.known_hosts", known, "600")
+                        + f"touch {RCLONE_CONF} && chmod 600 {RCLONE_CONF}\n"
+                        + f"rclone config delete --config {RCLONE_CONF} {rn} 2>/dev/null || true\n"
+                        + f"rclone config create --config {RCLONE_CONF} --non-interactive {rn} sftp host={q(host)} "
+                          f"port={port} user={q(user)} pass={q(c['restic_sftp_pass'])} "
+                          f"known_hosts_file={conf}.known_hosts --obscure >/dev/null\n")
+    files, settings = rclone_setup, (f"MODE={t['type']}\nREPO={q(repo_url)}\nKEEP={int(c['keep'])}\n"
+                                     f"CHECKDAYS={int(c.get('check_days') or 7)}\n")
     key = c.get("borg_key" if borg else "restic_key") or ""
     if key:
         if borg:
@@ -493,8 +552,11 @@ def _install_repo(t: dict) -> str:
     if c.get("encrypt_pass"):
         files += _heredoc(f"{conf}.pass", c["encrypt_pass"], "600")
         settings += f"PASSFILE={conf}.pass\n"
-    if not borg and c.get("restic_env"):
-        files += _heredoc(f"{conf}.env", c["restic_env"], "600")
+    env_lines = (c.get("restic_env") or "") if not borg else ""
+    if pw_mode:
+        env_lines = (env_lines + "\n" if env_lines else "") + f"RCLONE_CONFIG={RCLONE_CONF}"
+    if env_lines:
+        files += _heredoc(f"{conf}.env", env_lines, "600")
         settings += f"ENVFILE={conf}.env\n"
     ssh = f"ssh -i {conf}.key -o UserKnownHostsFile={conf}.known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes"
     if borg:
@@ -510,12 +572,13 @@ def _install_repo(t: dict) -> str:
         pkg = "command -v borg >/dev/null || apt-get install -y borgbackup\n"
     else:
         sftp = f" -o sftp.args={q(ssh[4:])}" if key else ""
-        env = (f"export RESTIC_REPOSITORY={q(repo(t))} RESTIC_PASSWORD_FILE={conf}.pass\n"
-               + (f"set -a; . {conf}.env; set +a\n" if c.get("restic_env") else ""))
+        env = (f"export RESTIC_REPOSITORY={q(repo_url)} RESTIC_PASSWORD_FILE={conf}.pass\n"
+               + (f"set -a; . {conf}.env; set +a\n" if env_lines else ""))
         init = (f"restic{sftp} cat config >/dev/null 2>&1 || restic{sftp} init\n"
                 f"restic{sftp} cat config >/dev/null && echo 'syschecker: Verbindung zu „{t['name']}“ ok' "
                 "|| echo 'syschecker: Repository nicht erreichbar – Angaben prüfen'\n")
-        pkg = "command -v restic >/dev/null || apt-get install -y restic\n"
+        pkg = "command -v restic >/dev/null || apt-get install -y restic\n" + (
+            "command -v rclone >/dev/null || apt-get install -y rclone\n" if pw_mode else "")
     return (
         f"# syschecker: {TYPES[t['type']]} „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
         "set -e\n" + pkg

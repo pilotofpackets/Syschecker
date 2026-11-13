@@ -449,15 +449,16 @@ SC.init(function () {
   SC.restored = true;                                  // Auto-Aktualisierung darf das nicht überschreiben
   var note = document.createElement("div");
   note.className = "flash"; note.setAttribute("data-msg", "");
-  note.textContent = d.pw ? "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen."
+  var pwMissing = d.pw && Array.prototype.some.call(form.querySelectorAll("input[type=password]"), function (el) { return !el.value && !el.disabled; });
+  note.textContent = pwMissing ? "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen."
                           : "Deine Eingaben sind wiederhergestellt – nur den Fehler korrigieren und erneut speichern.";
   err.after(note);
   var dlg = form.closest("dialog");
-  if (dlg && dlg.showModal && !dlg.open) {
+  if (dlg && dlg.showModal) {
     var body = dlg.querySelector(".drawer-body") || form;           // Fehler auch im Panel zeigen, nicht nur dahinter
-    body.insertBefore(note.cloneNode(true), body.firstChild);
-    body.insertBefore(err.cloneNode(true), body.firstChild);
-    dlg.showModal();
+    if (!body.querySelector(".flash.error")) body.insertBefore(err.cloneNode(true), body.firstChild);
+    body.insertBefore(note.cloneNode(true), body.firstChild.nextSibling);
+    if (!dlg.open) dlg.showModal();
   }
   var tab = form.closest(".ptab");
   if (tab && tab.hidden && tab.id) location.hash = tab.id;
@@ -465,7 +466,20 @@ SC.init(function () {
   if (det) det.open = true;
   });
 })();
-// Jeder Text-/Befehlskasten (<pre>) bekommt oben rechts „Kopieren“ – außer er hat schon einen eigenen Knopf
+// Meldungen zu einem offenen Seitenpanel gehören ins Panel – hinter dem abgedunkelten Hintergrund sieht sie keiner.
+SC.init(function () {
+  var dlg = document.querySelector("dialog.drawer[open]");
+  var body = dlg && dlg.querySelector(".drawer-body");
+  if (!body) return;
+  Array.prototype.forEach.call(document.querySelectorAll("main > .flash"), function (f) {
+    var dup = Array.prototype.some.call(body.querySelectorAll(".flash"), function (x) { return x.textContent === f.textContent; });
+    if (!dup) body.insertBefore(f.cloneNode(true), body.firstChild);
+  });
+});
+{% if replace_url %}// Seite kam direkt als Antwort auf ein Formular (mit allen Eingaben): Adresse wie beim normalen Aufruf, und die
+// automatische Aktualisierung darf die Eingaben nicht überschreiben.
+history.replaceState(history.state, "", {{ replace_url|tojson }}); SC.restored = true;
+{% endif %}// Jeder Text-/Befehlskasten (<pre>) bekommt oben rechts „Kopieren“ – außer er hat schon einen eigenen Knopf
 // (data-copy-from) oder data-nocopy.
 SC.init(function () {
   var own = {};

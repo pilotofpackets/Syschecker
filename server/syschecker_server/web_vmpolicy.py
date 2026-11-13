@@ -32,6 +32,12 @@ def _storages(db: Database) -> list[str]:
 @router.get("/vm-policies", response_class=HTMLResponse)
 def policies_page(request: Request, edit: str = "", target: str = "", user: str = Depends(require_web_user),
                   db: Database = Depends(get_db)):
+    return _page(request, db, edit, target)
+
+
+def _page(request: Request, db: Database, edit: str = "", target: str = "", form=None, **ctx) -> HTMLResponse:
+    """Seite VM-Sicherung. Mit ``form`` (abgeschicktes Ziel-Formular): das Panel kommt mit allen Eingaben zurück –
+    auch Zugangsdaten, die der Browser nicht zwischenspeichern darf –, damit bei einem Fehler nichts verloren geht."""
     items = vmpolicy.policies(db)
     tmap = {t["id"]: t for t in backuptargets.targets(db)}
     for t in tmap.values():
@@ -47,28 +53,39 @@ def policies_page(request: Request, edit: str = "", target: str = "", user: str 
     runs = db.query("SELECT r.*, p.name AS policy FROM vm_policy_runs r JOIN vm_policies p ON p.id = r.policy_id "
                     "ORDER BY r.id DESC LIMIT 100")
     tests = sorted(restoretest.last_tests(db).values(), key=lambda r: (r["ok"], -r["ts"]))
+    t, tcfg, tin = ctarget or {}, backuptargets.masked(ctarget), {}
+    if form is not None:
+        t, tcfg, tin = backuptargets.form_state(ctarget, form)
+        ctx.setdefault("replace_url", f"/vm-policies?target={target}")
     return render(request, "vm_policies.html", items=items, edit=edit, p=current or {}, runs=runs, tests=tests,
                   KINDS=vmpolicy.KINDS, DAY_NAMES=vmpolicy.DAY_NAMES, clusters=proxmox.list_clusters(db),
                   host_groups=groups.list_groups(db), targets=list(tmap.values()), TTYPES=backuptargets.TYPES,
-                  target_edit=target, t=ctarget or {}, tcfg=backuptargets.masked(ctarget),
-                  storages=_storages(db) if target else [])
+                  target_edit=target, t=t, tcfg=tcfg, tin=tin,
+                  storages=_storages(db) if target else [], **ctx)
 
 
 @router.post("/vm-backup-targets")
 async def target_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     form = await request.form()
     tid = int(form.get("id") or 0) or None
+    back = str(tid or "new")
+    # Bei Fehlern und beim Abrufen des Server-Schlüssels kein Redirect: die Seite kommt direkt mit allen Eingaben
+    # zurück (auch Passwörter und Schlüssel), nichts muss neu eingetippt werden.
     if form.get("action") == "hostkey":
+        typ = str(form.get("type") or "sftp")
         try:
-            key = offsite.sftp_host_key(*backuptargets.ssh_target(str(form.get("type") or "sftp"), form))
+            key = offsite.sftp_host_key(*backuptargets.ssh_target(typ, form))
         except (offsite.OffsiteError, ValueError) as e:
-            return redirect(f"/vm-policies?target={tid or 'new'}", err=f"Server-Schlüssel: {e}")
-        return redirect(f"/vm-policies?target={tid or 'new'}",
-                        msg=f"Server-Schlüssel (bitte mit dem Server vergleichen und eintragen): {key}")
+            return _page(request, db, target=back, form=form, error=f"Server-Schlüssel: {e}")
+        field = {"borg": "borg_known_host", "restic": "restic_known_host"}.get(typ, "sftp_known_host")
+        form = {**{k: form.get(k) for k in form.keys()}, field: key}
+        return _page(request, db, target=back, form=form,
+                     flash="Server-Schlüssel abgerufen und eingetragen – bitte den Fingerabdruck mit dem Anbieter "
+                           f"vergleichen (z. B. Hetzner-Dokumentation), dann speichern: {key}")
     try:
         data = backuptargets.clean(db, form, tid)
     except ValueError as e:
-        return redirect(f"/vm-policies?target={tid or 'new'}", err=str(e))
+        return _page(request, db, target=back, form=form, error=str(e))
     tid = backuptargets.save(db, data, tid)
     db.audit(user, "vm_backup_target.save", f"#{tid} {data['name']} ({data['type']})")
     if data["type"] in backuptargets.REMOTE:

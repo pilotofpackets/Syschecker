@@ -359,8 +359,15 @@ def test(db: Database) -> str:
 
 def sftp_host_key(host: str, port: int = 22) -> str:
     """Server-Schlüssel per ssh-keyscan holen (zum Vergleichen/Pinnen)."""
-    out = _run(["ssh-keyscan", "-T", "10", "-p", str(int(port)), "-t", "ed25519,ecdsa,rsa", host], timeout=30)
+    hint = (f"{host} antwortet nicht mit SSH auf Port {int(port)} – Server und Port prüfen (Hetzner Storage Box: "
+            "Port 23, „SSH-Support“ und „Externe Erreichbarkeit“ einschalten), sonst Firewall")
+    try:
+        out = _run(["ssh-keyscan", "-T", "10", "-p", str(int(port)), "-t", "ed25519,ecdsa,rsa", host], timeout=30)
+    except OffsiteError as e:
+        if not str(e).startswith("ssh-keyscan:"):          # Programm fehlt oder Zeitüberschreitung: so melden
+            raise
+        raise OffsiteError(hint) from None
     lines = [line for line in out.splitlines() if line and not line.startswith("#")]
     if not lines:
-        raise OffsiteError("Kein Schlüssel erhalten")
+        raise OffsiteError(hint)
     return lines[0]

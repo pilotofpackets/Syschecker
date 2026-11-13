@@ -229,3 +229,43 @@ def test_borg_target_dumps_uncompressed(app, web, pve):
     from syschecker_server import backuptargets
     sh = backuptargets.install_script(backuptargets.by_name(db, "Storage Box"))
     assert "ssh://u1@u1.your-storagebox.de:23/./backups/pve" in sh and "[u1.your-storagebox.de]:23 ssh-ed25519" in sh
+
+
+def test_restic_storage_box_with_password(app, web, pve):
+    """Restic per SFTP mit Benutzer und Passwort (Hetzner Storage Box): läuft über rclone, Server-Schlüssel geprüft."""
+    from syschecker_server import backuptargets
+    db = app.state.db
+    pw = {"encrypt": "on", "encrypt_pass": "r" * 16, "encrypt_pass2": "r" * 16}
+    base = {"name": "Storage Box Restic", "type": "restic", "via_storage": "stage-sb", "keep": "14",
+            "restic_repo": "sftp://u123456@u123456.your-storagebox.de:23//home/restic", "restic_sftp_pass": "BoxPW-geheim"}
+    # ohne Server-Schlüssel: Fehler – und alle Eingaben (auch Passwörter) kommen zurück
+    r = web.post("/vm-backup-targets", data=dict(base, **pw))
+    assert r.status_code == 200 and "Server-Schlüssel fehlt" in r.text
+    assert 'value="BoxPW-geheim"' in r.text and 'value="' + "r" * 16 + '"' in r.text
+    assert "u123456.your-storagebox.de:23//home/restic" in r.text and '"/vm-policies?target=new"' in r.text
+    add_target(web, **base, restic_known_host="ssh-ed25519 AAAAC3box", **pw)
+    t = backuptargets.by_name(db, "Storage Box Restic")
+    assert backuptargets.restic_password_mode(t["cfg"])
+    sh = backuptargets.install_script(t)
+    rn = backuptargets.remote_name(t)
+    assert "apt-get install -y rclone" in sh and "apt-get install -y restic" in sh
+    assert f"rclone config create --config /etc/syschecker/rclone.conf --non-interactive {rn} sftp " \
+           "host=u123456.your-storagebox.de port=23 user=u123456 pass=BoxPW-geheim" in sh and "--obscure" in sh
+    assert f"REPO=rclone:{rn}:/home/restic" in sh and "RCLONE_CONFIG=/etc/syschecker/rclone.conf" in sh
+    assert "[u123456.your-storagebox.de]:23 ssh-ed25519 AAAAC3box" in sh and "SSHKEY=/etc" not in sh
+    assert "BoxPW-geheim" not in web.get(f"/vm-policies?target={t['id']}").text          # nie wieder angezeigt
+    # mit SSH-Schlüssel hat der Schlüssel Vorrang (kein rclone nötig)
+    key = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"
+    add_target(web, **dict(base, name="SB Key", via_storage="stage-sb2"), restic_key=key,
+               restic_known_host="ssh-ed25519 AAAAC3box", **pw)
+    t2 = backuptargets.by_name(db, "SB Key")
+    assert not backuptargets.restic_password_mode(t2["cfg"]) and t2["cfg"]["restic_sftp_pass"] == ""
+    assert "SSHKEY=/etc" in backuptargets.install_script(t2)
+
+
+def test_target_form_keeps_everything_on_error(app, web, pve):
+    """Fehler beim Speichern: keine Weiterleitung, das Panel kommt mit allen Eingaben zurück (auch geheimen)."""
+    r = web.post("/vm-backup-targets", data={"name": "Wasabi", "type": "s3", "s3_bucket": "b", "s3_access_key": "AK",
+                                             "s3_secret_key": "SK-geheim", "encrypt": "off", "via_storage": ""})
+    assert r.status_code == 200 and "Zwischenablage" in r.text
+    assert 'value="SK-geheim"' in r.text and 'value="AK"' in r.text and 'id="dlg-target"' in r.text

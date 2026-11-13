@@ -149,8 +149,10 @@ def targets_list(user: str = Depends(api_role("admin")), db: Database = Depends(
 @router.post("/vm-backup-targets", tags=["vm-backup"])
 def target_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                   db: Database = Depends(get_db)):
-    """Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"} oder
-    {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …}."""
+    """Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"},
+    {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …} oder Restic auf einer
+    Storage Box mit Passwort: {"type": "restic", "restic_repo": "sftp://u1@u1.your-storagebox.de:23//home/restic",
+    "restic_sftp_pass": …, "restic_known_host": "ssh-ed25519 …", "encrypt_pass": …} (statt Passwort: restic_key)."""
     try:
         data = backuptargets.clean(db, body)
     except ValueError as e:

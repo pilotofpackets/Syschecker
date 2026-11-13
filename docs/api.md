@@ -320,7 +320,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/vm-backup-targets` | admin | Sicherungsziele (Zugangsdaten nur als gesetzt/nicht gesetzt). |
-| POST | `/api/v1/vm-backup-targets` | admin | Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"} oder {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …}. |
+| POST | `/api/v1/vm-backup-targets` | admin | Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"}, {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …} oder Restic auf einer Storage Box mit Passwort: {"typ |
 | DELETE | `/api/v1/vm-backup-targets/{tid}` | admin | Target Delete |
 | PUT | `/api/v1/vm-backup-targets/{tid}` | admin | Leere Geheimnisse behalten ihren bisherigen Wert. |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Befehle zum Einrichten des Upload-Hooks auf den Proxmox-Nodes (enthalten Zugangsdaten). |

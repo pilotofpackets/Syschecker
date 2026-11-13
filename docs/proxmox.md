@@ -248,7 +248,13 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 
 **Platz sparen mit Borg oder Restic:** Beide verschlüsseln vor dem Upload und **deduplizieren** – nach der ersten Sicherung überträgt und belegt jeder weitere Lauf nur die geänderten Teile, nicht jedes Mal die volle VM. Damit das klappt, sichert vzdump für diese Ziele unkomprimiert (komprimierte Archive lassen sich kaum deduplizieren); Borg und Restic komprimieren selbst. Bei S3/SFTP/FTP/Rclone wird dagegen jede Sicherung vollständig übertragen und gespeichert.
 
-**Hetzner Storage Box:** Borg – Server `uXXXXXX.your-storagebox.de`, Port `23`, Benutzer `uXXXXXX`, Pfad z. B. `backups/proxmox`. Restic – Repository `sftp://uXXXXXX@uXXXXXX.your-storagebox.de:23//home/restic`. Vorher den öffentlichen Teil des SSH-Schlüssels in der Storage Box hinterlegen (SSH-Support und „Externe Erreichbarkeit“ einschalten), dann *Server-Schlüssel abrufen*.
+**Hetzner Storage Box:** In der Storage Box (Hetzner Robot bzw. Console) *SSH-Support* und *Externe Erreichbarkeit* einschalten.
+
+- **Borg** – Server `uXXXXXX.your-storagebox.de`, Port `23`, Benutzer `uXXXXXX`, Pfad z. B. `backups/proxmox`. Borg braucht einen SSH-Schlüssel: `ssh-keygen -t ed25519 -N "" -f proxmox-borg`, den öffentlichen Teil mit `cat proxmox-borg.pub | ssh -p 23 uXXXXXX@uXXXXXX.your-storagebox.de install-ssh-key` hinterlegen, den privaten Teil ins Feld einfügen.
+- **Restic** – Repository `sftp://uXXXXXX@uXXXXXX.your-storagebox.de:23//home/restic`. Anmeldung **entweder** mit SSH-Schlüssel (wie bei Borg, empfohlen) **oder** mit dem **Passwort der Storage Box** im Feld *Passwort für den SSH-Zugang*. Mit Passwort spricht Restic über rclone mit der Storage Box (Restic-Backend `rclone:`); die Einrichtung auf den Nodes installiert rclone mit und legt das Passwort verschleiert in `/etc/syschecker/rclone.conf` ab (nur root lesbar). Das Passwort der Storage Box ist **nicht** das Repository-Passwort aus Schritt 4 – das verschlüsselt die Daten und muss sicher aufgehoben werden.
+- In beiden Fällen danach *Server-Schlüssel abrufen* und den Fingerabdruck mit den von Hetzner veröffentlichten vergleichen.
+
+Kommt beim Speichern ein Fehler, zeigt das Panel ihn oben an und behält alle Eingaben – auch Passwörter und Schlüssel, die der Browser sonst nicht zwischenspeichert. Jedes Feld hat eine kurze Erklärung mit Beispielen.
 
 ### Sicherungs-Übersicht: Ist jede VM wirklich gesichert?
 
@@ -275,7 +281,7 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
 2. In syschecker **Neues Ziel** → Typ S3/SFTP/FTP, Zugangsdaten, Zwischenablage, Aufbewahrung, und im Schritt **🔒 Verschlüsselung** *Verschlüsseln (empfohlen)* mit Passphrase (mindestens 12 Zeichen, zweimal eingeben oder *Sichere Passphrase erzeugen*) – verschlüsselt wird auf dem Node vor dem Upload mit `openssl enc -aes-256-cbc -pbkdf2 -iter 200000`, die Dateien enden auf `.enc`, der Anbieter sieht nur verschlüsselte Daten. *Unverschlüsselt* nur für Ziele im eigenen, geschützten Netz. Die Ziel-Karten zeigen *🔒 verschlüsselt* bzw. *unverschlüsselt*. Per API: `encrypt_pass` (leer = unverschlüsselt).
 
    **Zwischenablage:** Dort bleibt je VM nur die letzte Sicherung liegen (unverschlüsselt, in deinem Netz), ältere löscht Proxmox. Mit Verschlüsselung entsteht während des Uploads kurz eine verschlüsselte Kopie daneben, die danach gelöscht wird – Platzbedarf etwa doppelte Größe der größten VM-Sicherung plus je VM eine Sicherung.
-   SFTP, Borg und Restic per SFTP: privaten Schlüssel ohne Passphrase einfügen, „Server-Schlüssel abrufen“ und den Fingerabdruck mit dem Server vergleichen.
+   SFTP, Borg und Restic per SFTP: privaten Schlüssel ohne Passphrase einfügen (Restic per SFTP alternativ Benutzer im Repository und Passwort, siehe Storage Box oben), „Server-Schlüssel abrufen“ und den Fingerabdruck mit dem Server vergleichen.
    **Borg** verschlüsselt selbst (`repokey-blake2`, Schlüssel im Repository, geschützt durch die Passphrase; die Einrichtung exportiert ihn zusätzlich nach `/etc/syschecker/borg-key-<Zwischenablage>.txt` – mit der Passphrase sicher aufheben). **Restic** verschlüsselt immer, das Passwort ist Pflicht; Zugangsdaten für S3/B2 usw. als Umgebungsvariablen (`AWS_ACCESS_KEY_ID=…`). **Rclone**: Ziel auf einem beliebigen Rechner mit `rclone config` einrichten, Abschnitt aus `rclone config show NAME` einfügen; verschlüsselt wird wie bei S3 mit openssl.
    Bei Borg und Restic wird die (unkomprimierte) Datei in der Zwischenablage nach dem erfolgreichen Upload gelöscht – dort reicht Platz für die größte VM.
 3. Nach dem Speichern zeigt syschecker die **Befehle zum Einrichten**. Auf **jedem** Proxmox-Node als root ausführen (Node → Shell). Sie
