@@ -10,17 +10,12 @@
   <p><strong>Auf jedem Node</strong>, der VMs aus Sicherungsplänen hat, als root in der Shell ausführen (Proxmox-Oberfläche → Node → Shell). Die Befehle enthalten Zugangsdaten – nicht weitergeben.</p>
   <pre class="mono" style="white-space:pre-wrap;max-height:420px;overflow:auto" id="setup">{{ script }}</pre>
   <button type="button" class="secondary small" onclick="navigator.clipboard.writeText(document.getElementById('setup').textContent)">kopieren</button>
-  <p class="muted">Die letzte Zeile prüft die Verbindung vom Node zum Ziel. Erneut ausführen, wenn du das Ziel änderst (Zugangsdaten, Aufbewahrung, Passphrase).</p>
+  <p class="muted">Gibt es den Proxmox-Storage <strong>{{ t.cfg.via_storage }}</strong> (Zwischenablage) noch nicht, legen die Befehle ihn an (Verzeichnis <code>/var/lib/vz/{{ t.cfg.via_storage }}</code>); ein vorhandener Storage, z. B. ein NFS-Share, bleibt unverändert. Die letzte Zeile prüft die Verbindung vom Node zum Ziel. Erneut ausführen, wenn du das Ziel änderst (Zugangsdaten, Aufbewahrung, Passphrase).</p>
 </div>
 <div class="panel">
-  <h2 style="margin-top:0">2. Storage „{{ t.cfg.via_storage }}“ in Proxmox</h2>
-  <p>Den Storage gibt es in Proxmox unter Rechenzentrum → Storage (Typ Verzeichnis, NFS oder SMB, Inhalt „VZDump backup file“), z. B. ein Verzeichnis <code>/var/lib/vz/offsite</code> mit genug Platz für die größte Sicherung. syschecker behält dort je VM nur die letzte Sicherung.</p>
-</div>
-<div class="panel">
-  <h2 style="margin-top:0">3. Prüfung</h2>
+  <h2 style="margin-top:0">2. Prüfung und Zurückholen</h2>
   <p>Nach jedem Lauf prüft syschecker das Aufgabenprotokoll von Proxmox: fehlt die Zeile „syschecker-upload: OK“, ist der Lauf fehlgeschlagen (z. B. Hook auf einem Node nicht eingerichtet). Ergebnis unter Proxmox → Sicherung → Letzte Läufe.</p>
-  {% if t.cfg.encrypt_pass %}<p><strong>Wiederherstellen</strong> einer verschlüsselten Sicherung: Datei vom Ziel holen, auf dem Node entschlüsseln und in den Backup-Storage legen:<br>
-  <code>openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in DATEI.enc -out /var/lib/vz/dump/DATEI</code> (fragt nach der Passphrase), dann in Proxmox wiederherstellen.</p>{% endif %}
+  <p><strong>Zurückholen:</strong> Was am Ziel liegt, meldet der Node nach jedem Sicherungslauf. Unter <a href="/vm-backup-targets/{{ t.id }}/restore">Zurückholen</a> siehst du alle Stände je VM und bekommst für jeden die fertigen Befehle, um ihn auf den Node zu holen{% if t.cfg.encrypt_pass and t.type not in ('borg', 'restic') %} (inklusive Entschlüsseln){% endif %}.</p>
   <p><strong>Ziel entfernen</strong> (auf jedem Node): <code>{{ uninstall|replace('\n', '; ') }}</code></p>
 </div>
 <a href="/vm-policies">← zurück zu VM-Sicherung</a>

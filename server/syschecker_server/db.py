@@ -769,6 +769,11 @@ CREATE TABLE IF NOT EXISTS backup_target_checks (
     ok        INTEGER NOT NULL,
     message   TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS backup_target_items (
+    target_id  INTEGER PRIMARY KEY,               -- Inhalt eines externen Ziels (nach jedem Sicherungslauf gemeldet)
+    ts         INTEGER NOT NULL,
+    items_json TEXT NOT NULL DEFAULT '[]'
+);
 CREATE TABLE IF NOT EXISTS pbs_servers (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL UNIQUE,

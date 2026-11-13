@@ -22,6 +22,7 @@ class FakePve:
         self.guest = {}          # vmid -> {Befehl: Ergebnis} des QEMU-Guest-Agents
         self.restores = []      # Formulare der Wiederherstellungen (qmrestore)
         self.upload_hook = set()  # Storages, für die der syschecker-Upload-Hook „eingerichtet“ ist
+        self.target_listing = {}  # Storage -> Zeilen, die der Hook bei job-end ausgibt (Inhalt am Ziel)
         self.rolled_back = []
         self.vm_config = {}
         self.next_id = 123
@@ -113,6 +114,7 @@ class FakePve:
                     fake.task_logs[upid] = [f"INFO: starting new backup job: vzdump {vmid} --storage {form['storage']}"]
                     if form["storage"] in fake.upload_hook:
                         fake.task_logs[upid].append("syschecker-upload: OK vzdump-qemu-100-x.vma.zst -> syschecker1:b")
+                        fake.task_logs[upid] += fake.target_listing.get(form["storage"], [])
                     if "vzdump" in fake.fail:
                         fake.tasks[upid] = "job errors"
                     else:

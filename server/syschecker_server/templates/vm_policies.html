@@ -43,7 +43,8 @@
         <dt>Verwendet in</dt><dd>{{ t.users|join(', ') or '– noch in keinem Plan' }}</dd>
       </dl>
       {% if can('admin') %}<div class="vt-foot">
-        {% if remote %}<a class="btn small secondary" href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a>{% endif %}
+        {% if remote %}<a class="btn small secondary" href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a>
+        <a class="btn small secondary" href="/vm-backup-targets/{{ t.id }}/restore">Zurückholen</a>{% endif %}
         <a class="btn small secondary" href="/vm-policies?target={{ t.id }}">Bearbeiten</a>
         <form class="inline" method="post" action="/vm-backup-targets/{{ t.id }}/delete" data-confirm="Ziel „{{ t.name }}“ löschen? Vorhandene Sicherungen bleiben."><button class="small secondary danger-text" type="submit">Löschen</button></form></div>{% endif %}
     </article>
@@ -223,7 +224,7 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
     </div>
     <div class="fields">
       <label class="field">Zwischenablage (Proxmox-Storage)<input name="via_storage" value="{{ tcfg.via_storage or '' }}" list="vmstorages" placeholder="offsite-upload">
-        <span class="fhint">Eigener Proxmox-Storage (Verzeichnis, NFS oder SMB) nur für dieses Ziel, z. B. <code>offsite-upload</code> mit Pfad <code>/var/lib/vz/offsite</code> – in Proxmox unter <em>Rechenzentrum → Storage → Hinzufügen → Verzeichnis</em>, Inhalt „VZDump backup file“.</span></label>
+        <span class="fhint">Name eines Proxmox-Storages nur für dieses Ziel, z. B. <code>offsite-upload</code>. Gibt es ihn noch nicht, legt die Einrichtung auf den Nodes ihn an (Verzeichnis <code>/var/lib/vz/offsite-upload</code>). Soll er auf einer anderen Platte oder einem NFS/SMB-Share liegen, vorher selbst unter <em>Rechenzentrum → Storage</em> anlegen (Inhalt „VZDump backup file“).</span></label>
       <label class="field">Am Ziel aufbewahren (Sicherungen je VM)<input name="keep" type="number" min="1" max="365" value="{{ tcfg.keep or 7 }}">
         <span class="fhint">z. B. <code>7</code> bei täglicher Sicherung = eine Woche, <code>30</code> = ein Monat.</span></label>
       <label class="field">Am Ziel gründlich prüfen alle … Tage<input name="check_days" type="number" min="1" max="90" value="{{ tcfg.check_days or 7 }}">

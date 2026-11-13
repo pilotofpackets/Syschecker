@@ -206,6 +206,9 @@ def _backup(db: Database, client, vm: dict, p: dict) -> list[str]:
         # Borg/Restic deduplizieren nur unkomprimierte Sicherungen gut: dann belegt jeder Lauf nur die Änderungen
         dedup = t2["type"] in backuptargets.NATIVE_CRYPT
         log = log1 if via == t1["cfg"]["storage"] else dump(via, 1, "0" if dedup else "zstd")
+        items = backuptargets.parse_inventory(log)      # was am Ziel liegt (Seite „Zurückholen“)
+        if items is not None:
+            backuptargets.save_inventory(db, t2["id"], items)
         checked = backuptargets.check_result(log)       # gründliche Prüfung am Ziel (alle paar Tage im Hook)
         if checked:
             backuptargets.record_check(db, t2, *checked, notifier=notifier)

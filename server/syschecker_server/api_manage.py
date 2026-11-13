@@ -177,6 +177,21 @@ def target_update(tid: int, body: dict[str, Any] = Body(...), user: str = Depend
     return _target_out(backuptargets.get(db, tid))
 
 
+@router.get("/vm-backup-targets/{tid}/items", tags=["vm-backup"])
+def target_items(tid: int, vmid: int | None = None, user: str = Depends(api_role("admin")),
+                 db: Database = Depends(get_db)):
+    """Was am externen Ziel liegt (vom Proxmox-Node nach jedem Sicherungslauf gemeldet): {"ts": Stand, "items":
+    [{vmid, id, ts, name, size, restore_commands}]}, neueste zuerst; optional nur eine VM. restore_commands holt den
+    Stand auf einem Node (als root) in die Zwischenablage – danach POST /proxmox/vms/{cluster}/{vmid}/restore.
+    "ts": null, solange das Ziel noch nichts gemeldet hat."""
+    t = backuptargets.get(db, tid)
+    if not t or t["type"] not in backuptargets.REMOTE:
+        raise HTTPException(status_code=404, detail="Externes Ziel nicht gefunden")
+    inv = backuptargets.inventory(db, tid) or {"ts": None, "items": []}
+    items = [i for i in inv["items"] if vmid is None or i.get("vmid") == vmid]
+    return {"ts": inv["ts"], "items": [dict(i, restore_commands=backuptargets.restore_commands(t, i)) for i in items]}
+
+
 @router.get("/vm-backup-targets/{tid}/setup", tags=["vm-backup"])
 def target_setup(tid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
     """Befehle zum Einrichten des Upload-Hooks auf den Proxmox-Nodes (enthalten Zugangsdaten)."""

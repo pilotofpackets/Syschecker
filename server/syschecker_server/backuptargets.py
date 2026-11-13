@@ -67,7 +67,23 @@ REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFI
 . "$conf"
 rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
 ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
-if [ "$phase" = job-end ]; then        # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
+if [ "$phase" = job-end ]; then
+  # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
+  echo "syschecker-list-begin $MODE"
+  if [ "$MODE" = borg ]; then
+    ( export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+      borg list --json 2>/dev/null )
+  elif [ "$MODE" = restic ]; then
+    ( export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+      restic "${ro[@]}" snapshots --tag syschecker --json 2>/dev/null )
+  else
+    $rc lsjson --files-only "$REMOTE" 2>/dev/null
+  fi | tr -d '\n' | fold -w 2000 | sed 's/^/syschecker-list: /'
+  echo; echo "syschecker-list-end"
+  # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
   state="/var/lib/syschecker/check-${STOREID}"
   mkdir -p /var/lib/syschecker
   [ -f "$state" ] && [ -z "$(find "$state" -mmin +$((CHECKDAYS * 1440 - 60)) 2>/dev/null)" ] && exit 0
@@ -524,6 +540,7 @@ def install_script(t: dict) -> str:
         f"# syschecker: Upload-Hook für Ziel „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
         "set -e\n"
         "command -v rclone >/dev/null || apt-get install -y rclone\n"
+        + storage_setup(c) + 
         f"install -d -m 700 /etc/syschecker {CONF_DIR}\n"
         "install -d -m 755 /usr/local/lib/syschecker\n"
         + _heredoc(HOOK_PATH, HOOK_SCRIPT, "755")
@@ -538,6 +555,18 @@ def install_script(t: dict) -> str:
         f"else\n  echo 'script: {HOOK_PATH}' >> /etc/vzdump.conf\nfi\n"
         f"rclone --config {RCLONE_CONF} lsf --max-depth 1 {q(remote_path(t))} >/dev/null "
         f"&& echo 'syschecker: Verbindung zu „{t['name']}“ ok' || echo 'syschecker: Ziel nicht erreichbar – Angaben prüfen'\n")
+
+
+def storage_setup(c: dict) -> str:
+    """Zwischenablage anlegen, falls es den Proxmox-Storage noch nicht gibt: Verzeichnis-Storage unter
+    /var/lib/vz/<Name>, Inhalt „VZDump backup file“, je VM nur die letzte Sicherung. Ein vorhandener Storage (z. B.
+    NFS/SMB) bleibt unverändert. Die Storage-Liste gilt im ganzen Cluster – auf weiteren Nodes ist er dann schon da."""
+    name = c["via_storage"]
+    return (f"if ! pvesm status --storage {name} >/dev/null 2>&1; then\n"
+            f"  install -d -m 700 /var/lib/vz/{name}\n"
+            f"  pvesm add dir {name} --path /var/lib/vz/{name} --content backup --prune-backups keep-last=1 "
+            f"&& echo 'syschecker: Proxmox-Storage „{name}“ angelegt (/var/lib/vz/{name})'\n"
+            "fi\n")
 
 
 def _known_host_name(c: dict, p: str = "sftp") -> str:
@@ -606,7 +635,7 @@ def _install_repo(t: dict) -> str:
             "command -v rclone >/dev/null || apt-get install -y rclone\n" if pw_mode else "")
     return (
         f"# syschecker: {TYPES[t['type']]} „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
-        "set -e\n" + pkg
+        "set -e\n" + pkg + storage_setup(c)
         + f"install -d -m 700 /etc/syschecker {CONF_DIR}\n"
         "install -d -m 755 /usr/local/lib/syschecker\n"
         + _heredoc(HOOK_PATH, HOOK_SCRIPT, "755")
@@ -653,6 +682,129 @@ def check_result(log_lines: list[str]) -> tuple[bool, str] | None:
             if mark in line:
                 return False, line.split(mark, 1)[1].strip() or "Prüfung fehlgeschlagen"
     return None
+
+
+LIST_BEGIN, LIST_LINE, LIST_END = "syschecker-list-begin", "syschecker-list: ", "syschecker-list-end"
+DUMP_RE = re.compile(r"vzdump-(qemu|lxc)-(\d+)-(\d{4})_(\d\d)_(\d\d)-(\d\d)_(\d\d)_(\d\d)")
+
+
+def _iso_ts(value) -> int:
+    from datetime import datetime, timezone
+    try:
+        d = datetime.fromisoformat(str(value).replace("Z", "+00:00")[:32])
+    except ValueError:
+        return 0
+    return int((d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp())
+
+
+def _dump_info(name: str) -> tuple[int | None, int, str]:
+    """(VMID, Zeitpunkt, Art) aus einem vzdump-Dateinamen."""
+    m = DUMP_RE.search(name or "")
+    if not m:
+        return None, 0, ""
+    from datetime import datetime
+    try:
+        ts = int(datetime(*(int(x) for x in m.groups()[2:])).timestamp())
+    except ValueError:
+        ts = 0
+    return int(m.group(2)), ts, m.group(1)
+
+
+def parse_inventory(log_lines: list[str]) -> list[dict] | None:
+    """Inhalt am Ziel aus dem Aufgabenprotokoll (Hook, job-end) -> [{vmid, id, ts, name, size, kind}], neueste zuerst;
+    None, wenn der Lauf keine Liste enthält."""
+    mode, chunks, inside = "", [], False
+    for line in log_lines:
+        if LIST_BEGIN in line:
+            mode, chunks, inside = line.split(LIST_BEGIN, 1)[1].strip(), [], True
+        elif inside and LIST_LINE in line:
+            chunks.append(line.split(LIST_LINE, 1)[1])
+        elif inside and LIST_END in line:
+            inside = False
+            break
+    else:
+        if not mode:
+            return None
+    raw = "".join(chunks).strip()
+    if not raw:
+        return [] if mode else None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    items = []
+    if mode == "restic":
+        for s in data if isinstance(data, list) else []:
+            vmid = next((int(t[5:]) for t in s.get("tags") or [] if str(t).startswith("vmid-") and t[5:].isdigit()), None)
+            path = (s.get("paths") or [""])[0]
+            items.append({"vmid": vmid, "id": s.get("id") or s.get("short_id") or "", "ts": _iso_ts(s.get("time")),
+                          "name": path.rsplit("/", 1)[-1], "path": path, "kind": _dump_info(path)[2],
+                          "size": ((s.get("summary") or {}).get("total_bytes_processed"))})
+    elif mode == "borg":
+        for a in (data.get("archives") if isinstance(data, dict) else None) or []:
+            vmid, ts, kind = _dump_info(a.get("name") or a.get("archive") or "")
+            items.append({"vmid": vmid, "id": a.get("name") or a.get("archive") or "", "kind": kind,
+                          "ts": _iso_ts(a.get("start") or a.get("time")) or ts, "name": a.get("name") or "",
+                          "size": None})
+    else:
+        for f in data if isinstance(data, list) else []:
+            name = f.get("Name") or f.get("Path") or ""
+            vmid, ts, kind = _dump_info(name)
+            if vmid is None:
+                continue
+            items.append({"vmid": vmid, "id": f.get("Path") or name, "name": name, "kind": kind,
+                          "ts": ts or _iso_ts(f.get("ModTime")), "size": f.get("Size")})
+    items = [i for i in items if i["id"]]
+    items.sort(key=lambda i: (-(i["ts"] or 0), i["vmid"] or 0))
+    return items
+
+
+def save_inventory(db: Database, tid: int, items: list[dict]) -> None:
+    db.execute("INSERT INTO backup_target_items(target_id, ts, items_json) VALUES(?, ?, ?) ON CONFLICT(target_id) "
+               "DO UPDATE SET ts = excluded.ts, items_json = excluded.items_json", (tid, now(), json.dumps(items)))
+
+
+def inventory(db: Database, tid: int) -> dict | None:
+    """{"ts": Stand, "items": [...]} – oder None, wenn das Ziel noch nichts gemeldet hat."""
+    row = db.one("SELECT ts, items_json FROM backup_target_items WHERE target_id = ?", (tid,))
+    return {"ts": row["ts"], "items": json.loads(row["items_json"] or "[]")} if row else None
+
+
+def restore_commands(t: dict, item: dict) -> str:
+    """Befehle für einen Proxmox-Node (root): diesen Stand vom Ziel in die Zwischenablage zurückholen. Danach kennt
+    Proxmox die Sicherung und sie lässt sich in syschecker auf der VM-Seite zurückspielen."""
+    c, q = t["cfg"], shlex.quote
+    via = c["via_storage"]
+    conf = f"{CONF_DIR}/{via}"
+    head = f"# syschecker: Stand „{item.get('name') or item['id']}“ von „{t['name']}“ zurückholen – auf einem Proxmox-Node als root\n"
+    if t["type"] == "restic":
+        pw = restic_password_mode(c)
+        repo_url = f"rclone:{remote_name(t)}:{sftp_parts(c['restic_repo'])[3]}" if pw else repo(t)
+        lines = [f"export RESTIC_REPOSITORY={q(repo_url)} RESTIC_PASSWORD_FILE={conf}.pass"]
+        if c.get("restic_env") or pw:
+            lines.append(f"set -a; . {conf}.env; set +a")
+        ssh = (f"-i {conf}.key -o UserKnownHostsFile={conf}.known_hosts -o StrictHostKeyChecking=yes "
+               "-o BatchMode=yes") if c.get("restic_key") else ""
+        lines.append("restic" + (f" -o {q('sftp.args=' + ssh)}" if ssh else "") + f" restore {q(item['id'])} --target /")
+        if item.get("path"):
+            lines.append(f"ls -l {q(item['path'])}")
+        return head + "\n".join(lines) + "\n"
+    if t["type"] == "borg":
+        ssh = f"ssh -i {conf}.key -o UserKnownHostsFile={conf}.known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes"
+        lines = [f"export BORG_REPO={q(repo(t))} BORG_RSH={q(ssh)} BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes"]
+        if c.get("encrypt_pass"):
+            lines.append(f"export BORG_PASSCOMMAND={q('cat ' + conf + '.pass')}")
+        lines.append(f"cd / && borg extract ::{q(item['id'])}")
+        return head + "\n".join(lines) + "\n"
+    name = item["name"]
+    plain = name[:-4] if name.endswith(".enc") else name
+    lines = [f"DIR=\"$(pvesh get /storage/{via} --output-format json | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')/dump\"",
+             f"rclone --config {RCLONE_CONF} copyto {q(remote_path(t) + ('' if remote_path(t).endswith(':') else '/') + item['id'])} \"$DIR/{name}\""]
+    if name.endswith(".enc"):
+        lines += [f"openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:{conf}.pass -in \"$DIR/{name}\" "
+                  f"-out \"$DIR/{plain}\" && rm -f \"$DIR/{name}\""]
+    lines.append(f"ls -l \"$DIR/{plain}\"")
+    return head + "\n".join(lines) + "\n"
 
 
 def record_check(db: Database, t: dict, ok: bool, message: str, notifier=None) -> None:

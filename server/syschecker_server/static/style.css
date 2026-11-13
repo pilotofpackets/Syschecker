@@ -1005,3 +1005,23 @@ pre.cmd { margin: 0; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; 
 .field .fhint { display: block; margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
 .field .fhint code { font-size: 11.5px; overflow-wrap: anywhere; }
 .drawer-body .help code { overflow-wrap: anywhere; }
+/* Zurückholen von externen Zielen: ein Stand je Zeile, Befehle klappen über die volle Breite auf */
+.restore-vm { margin: 20px 0 8px; font-size: 16px; }
+.restore-vm .muted { font-size: 13px; font-weight: 400; }
+.restore-list-ext { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.restore-item + .restore-item { border-top: 1px solid var(--border); }
+.restore-item > summary { list-style: none; display: grid; grid-template-columns: 210px minmax(0, 1fr) 90px auto; gap: 12px; align-items: center; padding: 10px 14px; cursor: pointer; }
+.restore-item > summary::-webkit-details-marker { display: none; }
+.restore-item > summary:hover { background: var(--hover, rgba(127, 127, 127, .06)); }
+.restore-item[open] > summary { background: var(--hover, rgba(127, 127, 127, .06)); }
+.restore-item .ri-name { font-size: 12px; overflow-wrap: anywhere; color: var(--muted); }
+.restore-item .ri-size { text-align: right; white-space: nowrap; }
+.restore-item .ri-body { padding: 4px 14px 14px; }
+.restore-item .ri-body p { margin: 8px 0; }
+.restore-item .ri-body pre { white-space: pre-wrap; font-size: 12px; margin: 0 0 10px; }
+@media (max-width: 720px) {
+  .restore-item > summary { grid-template-columns: 1fr auto; }
+  .restore-item .ri-name { grid-column: 1 / -1; order: 3; }
+  .restore-item .ri-size { text-align: left; }
+}
+.restore-item > summary .ri-when, .restore-item > summary .ri-size { color: var(--text); }

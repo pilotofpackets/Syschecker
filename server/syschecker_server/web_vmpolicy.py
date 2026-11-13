@@ -106,6 +106,29 @@ def target_setup(request: Request, tid: int, user: str = Depends(web_role("admin
                   script=backuptargets.install_script(t), uninstall=backuptargets.uninstall_script(t))
 
 
+@router.get("/vm-backup-targets/{tid}/restore", response_class=HTMLResponse)
+def target_restore(request: Request, tid: int, vmid: str = "", user: str = Depends(web_role("admin")),
+                   db: Database = Depends(get_db)):
+    """Was am externen Ziel liegt (vom Node nach jedem Sicherungslauf gemeldet) – je Stand die Befehle zum
+    Zurückholen auf einen Proxmox-Node."""
+    t = backuptargets.get(db, tid)
+    if not t or t["type"] not in backuptargets.REMOTE:
+        raise HTTPException(status_code=404)
+    inv = backuptargets.inventory(db, tid)
+    items = (inv or {}).get("items") or []
+    if vmid.strip().isdigit():
+        items = [i for i in items if i.get("vmid") == int(vmid)]
+    groups: dict = {}
+    for it in items:
+        groups.setdefault(it.get("vmid"), []).append(it)
+    vms = {}
+    for r in db.query("SELECT cluster_id, vmid, name FROM proxmox_vms"):
+        vms.setdefault(r["vmid"], r)                       # gleiche VMID in mehreren Umgebungen: erste
+    return render(request, "vm_target_restore.html", t=t, text=backuptargets.describe(t), inv=inv,
+                  groups=sorted(groups.items(), key=lambda g: (g[0] is None, g[0] or 0)), vms=vms,
+                  vmid=vmid.strip(), commands=lambda it: backuptargets.restore_commands(t, it))
+
+
 @router.post("/vm-backup-targets/{tid}/delete")
 def target_delete(tid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     t = backuptargets.get(db, tid)

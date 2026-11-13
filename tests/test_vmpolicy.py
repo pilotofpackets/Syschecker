@@ -32,9 +32,11 @@ def wait_done(db, pid):
 
 def add_target(web, **data):
     r = web.post("/vm-backup-targets", data=data)
-    assert "gespeichert" in r.text, r.text[:3000]
     from syschecker_server import backuptargets
-    return backuptargets.by_name(web.app.state.db, data["name"])["id"]
+    t = backuptargets.by_name(web.app.state.db, data["name"])
+    import re
+    assert t, re.findall(r'class="flash error"[^>]*>([^<]*)<', r.text)
+    return t["id"]
 
 
 def test_backup_policy_to_two_locations(app, web, pve):
@@ -77,7 +79,7 @@ def test_remote_target_s3_with_upload_hook(app, web, pve):
     form = web.get(f"/vm-policies?target={t['id']}").text
     assert "geheim" not in form and 'id="dlg-target"' in form                      # Geheimnisse nicht im Formular
     setup = web.get(f"/vm-backup-targets/{t['id']}/setup").text
-    assert "jedem Proxmox-Node" in setup.replace("JEDEM", "jedem") and "openssl enc -d" in setup
+    assert "jedem Proxmox-Node" in setup.replace("JEDEM", "jedem") and "/restore" in setup
     web.post("/vm-policies", data={"name": "Extern", "kind": "backup", "target": "all", "target1_id": t1, "keep": "3",
                                    "target2_id": t["id"], "time": "01:30", "days": ["1"], "enabled": "1"})
     p = db.one("SELECT * FROM vm_policies")
@@ -302,3 +304,74 @@ def test_all_host_key_types_pinned(app, web, pve, monkeypatch):
     t = backuptargets.by_name(db, "SB")
     assert backuptargets.missing_key_types(t)
     assert "key mismatch" in web.get(f"/vm-backup-targets/{t['id']}/setup").text
+
+
+def test_setup_creates_staging_storage(app, web, pve):
+    """Die Einrichtung legt die Zwischenablage an, falls es den Proxmox-Storage noch nicht gibt."""
+    from syschecker_server import backuptargets
+    add_target(web, name="Wasabi Z", type="s3", via_storage="offsite-upload", keep="7", s3_bucket="firma-backup",
+               s3_access_key="AK", s3_secret_key="SK", encrypt="off")
+    sh = backuptargets.install_script(backuptargets.by_name(app.state.db, "Wasabi Z"))
+    assert "pvesm status --storage offsite-upload" in sh
+    assert "pvesm add dir offsite-upload --path /var/lib/vz/offsite-upload --content backup" in sh
+    page = web.get(f"/vm-backup-targets/{backuptargets.by_name(app.state.db, 'Wasabi Z')['id']}/setup").text
+    assert "legen die Befehle ihn an" in page
+
+
+def test_target_inventory_and_restore_commands(app, web, pve, api):
+    """Der Node meldet nach jedem Lauf, was am Ziel liegt; syschecker zeigt es je VM mit Befehlen zum Zurückholen."""
+    import json
+    from syschecker_server import backuptargets, vms
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    pw = {"encrypt": "on", "encrypt_pass": "r" * 16, "encrypt_pass2": "r" * 16}
+    t1 = add_target(web, name="PBS", type="pve", storage="pbs")
+    t2 = add_target(web, name="Box", type="restic", via_storage="nas-b", keep="7",
+                    restic_repo="sftp://u1@u1.your-storagebox.de:23//home/restic", restic_sftp_pass="pw",
+                    restic_known_host="ssh-ed25519 AAAAC3x\necdsa-sha2-nistp256 AAAAE2y", **pw)
+    snaps = [{"id": "a" * 64, "short_id": "aaaaaaaa", "time": "2026-11-12T01:00:05.1+01:00",
+              "paths": ["/var/lib/vz/nas-b/dump/vzdump-qemu-100-2026_11_12-01_00_00.vma"],
+              "tags": ["syschecker", "vmid-100"], "summary": {"total_bytes_processed": 2147483648}},
+             {"id": "b" * 64, "time": "2026-11-13T01:00:05+01:00",
+              "paths": ["/var/lib/vz/nas-b/dump/vzdump-qemu-100-2026_11_13-01_00_00.vma"], "tags": ["syschecker", "vmid-100"]}]
+    raw = json.dumps(snaps)
+    pve.upload_hook.add("nas-b")
+    pve.target_listing["nas-b"] = (["INFO: syschecker-list-begin restic"]
+                                     + [f"INFO: syschecker-list: {raw[i:i + 300]}" for i in range(0, len(raw), 300)]
+                                     + ["INFO: syschecker-list-end"])
+    web.post("/vm-policies", data={"name": "Box", "kind": "backup", "target": "all", "target1_id": t1, "keep": "7",
+                                   "target2_id": t2, "time": "01:00", "days": list("1234567"), "enabled": "1"})
+    p = db.one("SELECT * FROM vm_policies WHERE name = 'Box'")
+    res = vmpolicy.run(db, p)
+    inv = backuptargets.inventory(db, t2)
+    assert inv, [r.get("message") or r.get("result") or r for r in db.query("SELECT * FROM vm_policy_runs")]
+    assert [i["id"][:1] for i in inv["items"]] == ["b", "a"] and inv["items"][1]["vmid"] == 100
+    page = web.get(f"/vm-backup-targets/{t2}/restore").text
+    assert "VM 100" in page and "neuester" in page and "2.0 GB" in page and "2 Stände" in page
+    assert f"restore {'b' * 64} --target /" in page and "RESTIC_REPOSITORY=rclone:syschecker" in page
+    assert "/vms/sync" in page and "#dlg-restore" in page
+    r = api.get(f"/api/v1/vm-backup-targets/{t2}/items?vmid=100").json()
+    assert len(r["items"]) == 2 and "restic restore" in r["items"][0]["restore_commands"]
+    assert api.get(f"/api/v1/vm-backup-targets/{t2}/items?vmid=999").json()["items"] == []
+    assert "Zurückholen" in web.get("/vm-policies").text
+
+
+def test_inventory_parsers_borg_and_rclone():
+    import json
+    from syschecker_server import backuptargets
+    borg = json.dumps({"archives": [{"name": "vzdump-qemu-101-2026_11_10-01_30_00", "start": "2026-11-10T01:31:00"}]})
+    items = backuptargets.parse_inventory(["syschecker-list-begin borg", "syschecker-list: " + borg, "syschecker-list-end"])
+    assert items[0]["vmid"] == 101 and items[0]["id"] == "vzdump-qemu-101-2026_11_10-01_30_00"
+    t = {"id": 3, "name": "B", "type": "borg", "cfg": {"via_storage": "s", "borg_user": "u", "borg_host": "h",
+                                                       "borg_port": 23, "borg_path": "p", "encrypt_pass": "x"}}
+    sh = backuptargets.restore_commands(t, items[0])
+    assert "borg extract ::vzdump-qemu-101-2026_11_10-01_30_00" in sh and "BORG_PASSCOMMAND" in sh
+    files = json.dumps([{"Path": "vzdump-lxc-102-2026_11_11-02_00_00.tar.zst.enc", "Name": "vzdump-lxc-102-2026_11_11-02_00_00.tar.zst.enc", "Size": 1024},
+                        {"Path": "notes.txt", "Name": "notes.txt", "Size": 3}])
+    items = backuptargets.parse_inventory(["syschecker-list-begin rclone", "syschecker-list: " + files, "syschecker-list-end"])
+    assert len(items) == 1 and items[0]["vmid"] == 102 and items[0]["kind"] == "lxc"
+    t = {"id": 4, "name": "S3", "type": "s3", "cfg": {"via_storage": "off", "s3_bucket": "b", "s3_prefix": "pve/",
+                                                     "encrypt_pass": "x"}}
+    sh = backuptargets.restore_commands(t, items[0])
+    assert "copyto syschecker4:b/pve/vzdump-lxc-102" in sh and "openssl enc -d" in sh and "-pass file:" in sh
+    assert backuptargets.parse_inventory(["nichts"]) is None

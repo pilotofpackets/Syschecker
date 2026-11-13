@@ -277,7 +277,7 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
 
 ### Externe Ziele (S3, SFTP, FTP, Borg, Restic, Rclone) einrichten
 
-1. In Proxmox einen Storage als **Zwischenablage** anlegen: Rechenzentrum → Storage → Hinzufügen → *Verzeichnis* (oder NFS/SMB), Inhalt „VZDump backup file“, z. B. `offsite-upload` auf `/var/lib/vz/offsite`. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung (je VM bleibt dort nur die letzte).
+1. **Zwischenablage** wählen: ein Proxmox-Storage nur für dieses Ziel, z. B. `offsite-upload`. **Die Einrichtung (Schritt 3) legt ihn selbst an**, falls es ihn noch nicht gibt – als Verzeichnis `/var/lib/vz/<Name>`, Inhalt „VZDump backup file“, je VM nur die letzte Sicherung (`pvesm add dir … --prune-backups keep-last=1`); die Storage-Liste gilt im ganzen Cluster. Soll er auf einer anderen Platte oder einem NFS/SMB-Share liegen, ihn vorher selbst anlegen (Rechenzentrum → Storage → Hinzufügen, Inhalt „VZDump backup file“) – ein vorhandener Storage bleibt unverändert. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung (je VM bleibt dort nur die letzte).
 2. In syschecker **Neues Ziel** → Typ S3/SFTP/FTP, Zugangsdaten, Zwischenablage, Aufbewahrung, und im Schritt **🔒 Verschlüsselung** *Verschlüsseln (empfohlen)* mit Passphrase (mindestens 12 Zeichen, zweimal eingeben oder *Sichere Passphrase erzeugen*) – verschlüsselt wird auf dem Node vor dem Upload mit `openssl enc -aes-256-cbc -pbkdf2 -iter 200000`, die Dateien enden auf `.enc`, der Anbieter sieht nur verschlüsselte Daten. *Unverschlüsselt* nur für Ziele im eigenen, geschützten Netz. Die Ziel-Karten zeigen *🔒 verschlüsselt* bzw. *unverschlüsselt*. Per API: `encrypt_pass` (leer = unverschlüsselt).
 
    **Zwischenablage:** Dort bleibt je VM nur die letzte Sicherung liegen (unverschlüsselt, in deinem Netz), ältere löscht Proxmox. Mit Verschlüsselung entsteht während des Uploads kurz eine verschlüsselte Kopie daneben, die danach gelöscht wird – Platzbedarf etwa doppelte Größe der größten VM-Sicherung plus je VM eine Sicherung.
@@ -317,30 +317,36 @@ Auf der Seite jeder VM unter **Wiederherstellen → ↺ Aus Backup wiederherstel
 
 Die Wiederherstellung läuft im Hintergrund; Schritte und Ergebnis stehen auf der VM-Seite (aktualisiert sich selbst), Meldungen „VM aus einem Backup wiederhergestellt“ bzw. „Wiederherstellung einer VM fehlgeschlagen“. API: `POST /api/v1/proxmox/vms/{cluster_id}/{vmid}/restore` (202, läuft im Hintergrund), `GET /api/v1/proxmox/restores/{id}`, `GET /api/v1/proxmox/vms/{cluster_id}/{vmid}/restores`. Nötige Rechte im Proxmox-Token: `VM.Allocate`, `VM.Config.*`, `VM.PowerMgmt`, `Datastore.AllocateSpace` und `Datastore.Audit` auf dem Backup-Storage.
 
-Sicherungen, die nur außer Haus liegen (S3, Borg, Restic …), erst wie unten beschrieben auf einen Proxmox-Storage zurückholen – dann erscheinen sie in der Liste.
+Sicherungen, die nur außer Haus liegen (S3, Borg, Restic …), erst auf einen Proxmox-Storage zurückholen (nächster Abschnitt) – dann erscheinen sie in der Liste.
 
 ### Wiederherstellen von einem externen Ziel
 
-```
-# auf einem Proxmox-Node: Datei holen (Name aus „rclone lsf“)
-rclone --config /etc/syschecker/rclone.conf lsf syscheckerN:bucket/präfix
-rclone --config /etc/syschecker/rclone.conf copyto syscheckerN:bucket/präfix/DATEI /var/lib/vz/dump/DATEI
-# nur bei verschlüsselten Zielen (fragt nach der Passphrase):
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /var/lib/vz/dump/DATEI.enc -out /var/lib/vz/dump/DATEI
-```
-Danach in Proxmox: Storage `local` → Backups → Wiederherstellen. Den Namen `syscheckerN:…` zeigt syschecker auf der Einrichtungsseite des Ziels.
+*Proxmox → Sicherung → Ziel → **Zurückholen*** zeigt, was am Ziel liegt – alle Stände je VM mit Zeitpunkt und Größe (VM-Filter oben). Die Liste meldet der Proxmox-Node nach **jedem** Sicherungslauf mit diesem Ziel (Hook, Ende des Laufs: `restic snapshots`, `borg list` bzw. `rclone lsjson`); nach einem syschecker-Update dazu die *Einrichtung auf den Nodes* einmal erneut ausführen. Per API: `GET /api/v1/vm-backup-targets/{id}/items?vmid=100`.
 
-Borg und Restic (auf einem Proxmox-Node, Einstellungen aus `/etc/syschecker/vzdump-upload.d/<Zwischenablage>.conf`):
+Ein Stand wird in zwei Schritten zurückgespielt:
+
+1. **Zurückholen** beim gewünschten Stand aufklappen und die angezeigten Befehle auf einem Proxmox-Node als root ausführen (*Node → Shell*). syschecker kann das nicht selbst tun: Die Proxmox-API führt keine Befehle aus. Die Befehle sind für genau dieses Ziel fertig – Repository bzw. Bucket, Schlüssel, Passwortdatei, bei Restic mit Passwort die rclone-Konfiguration, bei verschlüsselten S3/SFTP/FTP/Rclone-Zielen das Entschlüsseln mit openssl. Die Datei landet in der Zwischenablage (`…/dump/`).
+2. **Backups in Proxmox neu einlesen** – öffnet direkt *Aus Backup wiederherstellen* auf der Seite der VM. Dort den Stand wählen: als neue VM oder anstelle der bestehenden (siehe oben). Am besten vor dem nächsten Sicherungslauf zurückspielen: Proxmox behält in der Zwischenablage je VM nur die letzte Sicherung.
+
+Ohne syschecker (z. B. wenn der syschecker-Server selbst fehlt) auf einem Node mit eingerichtetem Ziel – die Werte stehen in `/etc/syschecker/vzdump-upload.d/<Zwischenablage>.conf`:
 ```
+# S3, SFTP, FTP, Rclone: Datei holen (Name aus „rclone lsf“)
+rclone --config /etc/syschecker/rclone.conf lsf syscheckerN:bucket/präfix
+rclone --config /etc/syschecker/rclone.conf copyto syscheckerN:bucket/präfix/DATEI /var/lib/vz/ZWISCHENABLAGE/dump/DATEI
+# nur bei verschlüsselten Zielen:
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:/etc/syschecker/vzdump-upload.d/ZWISCHENABLAGE.pass \
+  -in DATEI.enc -out DATEI
 # Borg: Archive auflisten und eines auspacken (legt die Datei unter ihrem ursprünglichen Pfad ab)
 export BORG_REPO='ssh://…' BORG_RSH='ssh -i /etc/syschecker/vzdump-upload.d/ZWISCHENABLAGE.key' BORG_PASSCOMMAND='cat /etc/syschecker/vzdump-upload.d/ZWISCHENABLAGE.pass'
 borg list
 cd / && borg extract ::vzdump-qemu-100-2026_11_10-01_30_00
 # Restic: Stände einer VM auflisten und den neuesten zurückholen
 export RESTIC_REPOSITORY='…' RESTIC_PASSWORD_FILE=/etc/syschecker/vzdump-upload.d/ZWISCHENABLAGE.pass
+set -a; . /etc/syschecker/vzdump-upload.d/ZWISCHENABLAGE.env; set +a     # falls vorhanden (S3-Zugang, rclone bei Passwort)
 restic snapshots --tag vmid-100
 restic restore latest --tag vmid-100 --target /
 ```
+Bei Restic mit Passwort-Anmeldung steht im `REPO=` der `.conf`-Datei `rclone:syscheckerN:/pfad`. Ohne Proxmox-Node braucht es das Repository-Passwort und den Zugang zum Ziel (Passwort bzw. SSH-Schlüssel) – deshalb beides außerhalb von Proxmox aufheben.
 
 ### Wiederherstellungstest (geht das Backup wirklich?)
 

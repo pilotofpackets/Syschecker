@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Zurückholen{% endblock %}
+{% block content %}
+{{ m.page_head('Zurückholen von „' ~ t.name ~ '“', text) }}
+<div class="panel">
+  {% if inv is none %}
+  <p><strong>Noch keine Liste.</strong> Was am Ziel liegt, meldet der Proxmox-Node nach jedem Sicherungslauf mit diesem Ziel. Nach dem nächsten Lauf stehen hier alle Stände. Voraussetzung: Die <a href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a> ist auf dem aktuellen Stand (Befehle nach einem syschecker-Update erneut ausführen).</p>
+  {% else %}
+  <div class="toolbar" style="margin:0 0 10px">
+    <span class="muted" style="font-size:13px">{{ inv['items']|length }} {{ 'Stand' if inv['items']|length == 1 else 'Stände' }} am Ziel · gemeldet {{ inv.ts|ago }} (nach jedem Sicherungslauf aktualisiert)</span>
+    <form method="get" class="inline"><label style="display:inline-flex;gap:6px;align-items:center">VM<input name="vmid" value="{{ vmid or '' }}" inputmode="numeric" placeholder="alle" style="width:90px"></label> <button class="small secondary" type="submit">Filtern</button>{% if vmid %} <a href="?">alle</a>{% endif %}</form>
+  </div>
+  {% for vm_id, rows in groups %}
+  <h2 class="restore-vm">VM {{ vm_id if vm_id is not none else '?' }}{% if vms.get(vm_id) %} · {{ vms[vm_id].name }}{% endif %} <span class="muted">{{ rows|length }} {{ 'Stand' if rows|length == 1 else 'Stände' }}</span></h2>
+  <div class="restore-list-ext">
+    {% for it in rows %}
+    <details class="restore-item">
+      <summary>
+        <span class="ri-when">{{ it.ts|dt }}{% if loop.first %} <span class="badge ok">neuester</span>{% endif %}</span>
+        <span class="ri-name mono">{{ it.name or it.id }}</span>
+        <span class="ri-size">{{ it.size|bytes if it.size else '–' }}</span>
+        <span class="btn small secondary ri-btn">Zurückholen</span>
+      </summary>
+      <div class="ri-body">
+        <p>Auf einem Proxmox-Node als root ausführen (Proxmox → Node → Shell). Die Sicherung landet in der Zwischenablage <strong>{{ t.cfg.via_storage }}</strong>:</p>
+        <pre class="mono">{{ commands(it) }}</pre>
+        <form method="post" action="/vms/sync" class="inline"><input type="hidden" name="back" value="{{ ('/vms/' ~ vms[vm_id].cluster_id ~ '/' ~ vm_id ~ '#dlg-restore') if vms.get(vm_id) else '/vms' }}"><button class="small" type="submit">Backups in Proxmox neu einlesen{{ ' und Wiederherstellen öffnen' if vms.get(vm_id) }}</button></form>
+        <p class="muted">Danach{% if vms.get(vm_id) %} auf der <a href="/vms/{{ vms[vm_id].cluster_id }}/{{ vm_id }}#dlg-restore">Seite der VM</a>{% else %} auf der Seite der VM{% endif %} unter <strong>Wiederherstellen → Aus Backup wiederherstellen</strong> diesen Stand wählen – als neue VM oder anstelle der bestehenden. Am besten vor dem nächsten Sicherungslauf: Proxmox behält in der Zwischenablage je VM nur die letzte Sicherung.</p>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">{% if vmid %}Für VM {{ vmid }} liegt am Ziel nichts.{% else %}Am Ziel liegt noch keine Sicherung.{% endif %}</p>
+  {% endfor %}
+  {% endif %}
+</div>
+<a href="/vm-policies#ziele">← zurück zu VM-Sicherung</a>
+{% endblock %}

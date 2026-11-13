@@ -295,9 +295,11 @@ def vm_guest_refresh(cluster_id: int, vmid: int, user: str = Depends(web_role("o
 
 
 @router.post("/vms/sync")
-def vms_sync(user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+def vms_sync(back: str = Form(""), user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     result = vms.sync_all(db, details=True)
     db.audit(user, "vms.sync", str(result)[:200])
+    if back.startswith("/vms/") and not back.startswith("//"):      # z. B. nach dem Zurückholen: VM-Seite öffnen
+        return redirect(back, msg="Backups neu eingelesen")
     if not result:
         return redirect("/vms", msg="Keine Proxmox-Umgebung eingerichtet")
     parts = []
