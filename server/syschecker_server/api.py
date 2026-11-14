@@ -8,7 +8,7 @@ import re
 import time
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -922,6 +922,22 @@ def get_host(host_id: str, db: Database = Depends(get_db), settings=Depends(get_
     if facts and facts.get("failed_units"):      # fwupd-refresh auf VMs: ohne Bedeutung (auch für ältere Apps)
         facts["failed_units"] = [u for u in facts["failed_units"] if not drift.harmless_failed_unit(host, u)]
     return host
+
+
+@router.get("/hosts/{host_id}/trends", tags=["admin"], dependencies=admin)
+def get_host_trends(host_id: str, range_: str = Query("1d", alias="range",
+                                                       description="1d | 7d | 30d | 90d | 1y"),
+                    db: Database = Depends(get_db)):
+    """Verlauf von CPU, Systemlast je Kern, Arbeitsspeicher, Platte (am vollsten belegtes Laufwerk) und Antwortzeit.
+
+    Je Abschnitt Mittelwert und Spitze (``cpu_max``, ``mem_max``, ``ping_max``), ``up`` = Anteil der Pings mit
+    Antwort in %. ``summary`` fasst den Zeitraum zusammen (``availability`` = Erreichbarkeit in %)."""
+    _host_or_404(db, host_id)
+    from . import trends
+    try:
+        return trends.series(db, host_id, range_)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.get("/hosts/{host_id}/packages", tags=["admin"], dependencies=admin)

@@ -10,6 +10,11 @@
 {% set back = '/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid %}
 {% include "_vm_panel.html" %}
 {% if not vm.template %}
+{% set trends_url = '/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/trends.json' %}
+{% set trends_note = 'Werte des Agents auf ' ~ host.hostname ~ ', alle 5 Minuten gemessen.' if host else 'Ohne Agent: CPU und Arbeitsspeicher aus Proxmox (bei Containern auch die Platte) und die Antwortzeit auf Ping, alle 5 Minuten.' %}
+{% include "_trends.html" %}
+{% endif %}
+{% if not vm.template %}
 <div class="panel" id="snapshots">
   <h2 style="margin-top:0">Snapshots</h2>
   <table>

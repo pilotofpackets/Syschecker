@@ -774,9 +774,13 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     ctx["jobs"] = annotate_jobs(db, db.list_jobs(host_id, 50))
     ctx["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY compose_project, name",
                                  (host_id,))
+    if tab == "perf":                                       # Verläufe: Grenzwerte als Linien im Diagramm
+        from . import health
+        hc = health.config(db)
+        ctx["trends_limits"] = {"mem": hc.get("mem_warn"), "disk": hc.get("disk_warn"), "disk_crit": hc.get("disk_crit")}
     if host.get("os_id") in ("windows", "macos"):          # eigene, schlankere Seiten für Windows und macOS
         ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
-                                    "changes", "jobs") else "overview"
+                                    "changes", "jobs", "perf") else "overview"
         ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
                                    "ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
         ctx["services"] = db.query("SELECT * FROM services WHERE host_id = ? ORDER BY name COLLATE NOCASE", (host_id,))
@@ -870,6 +874,18 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["vuln_actionable"] = _v.actionable_count(db, host)
     return render(request, "host.html", **ctx)
 
+
+
+@router.get("/hosts/{host_id}/trends.json")
+def host_trends(host_id: str, range: str = "1d", user: str = Depends(require_web_user),
+                db: Database = Depends(get_db)):
+    """Verlauf für die Diagramme im Reiter „Leistung“ (wie ``GET /api/v1/hosts/{id}/trends``)."""
+    _host(db, host_id)
+    from . import trends
+    try:
+        return trends.series(db, host_id, range)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 @router.post("/hosts/{host_id}/jobs")
 def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""), pkg_pick: list[str] = Form([]),

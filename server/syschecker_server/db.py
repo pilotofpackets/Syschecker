@@ -541,6 +541,26 @@ CREATE TABLE IF NOT EXISTS disk_samples (
     PRIMARY KEY (host_id, mount, ts)
 );
 
+-- Verläufe: CPU, RAM, Platte, Antwortzeit je Host bzw. fremder VM (siehe trends.py)
+CREATE TABLE IF NOT EXISTS metric_samples (
+    subject TEXT NOT NULL,              -- Host-ID oder vm:<Umgebung>:<VMID>
+    ts      INTEGER NOT NULL,
+    cpu     REAL,                       -- CPU-Auslastung in %
+    load    REAL,                       -- Systemlast (1 min) je Kern
+    mem     REAL,                       -- Arbeitsspeicher belegt in %
+    disk    REAL,                       -- am vollsten belegtes Laufwerk in %
+    ping    REAL,                       -- Antwortzeit in ms
+    up      INTEGER,                    -- 1 = auf Ping geantwortet, 0 = nicht, NULL = nicht gepingt
+    PRIMARY KEY (subject, ts)
+);
+CREATE TABLE IF NOT EXISTS metric_hourly (
+    subject  TEXT NOT NULL,
+    hour     INTEGER NOT NULL,
+    cpu      REAL, cpu_max REAL, load REAL, mem REAL, mem_max REAL, disk REAL, ping REAL, ping_max REAL, up REAL,
+    n        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (subject, hour)
+);
+
 -- Anmeldeschutz pro Adresse und bekannte Adressen je Benutzer (Kontosperre gilt dort nicht)
 CREATE TABLE IF NOT EXISTS login_ip_failures (
     ip           TEXT PRIMARY KEY,
@@ -2248,6 +2268,9 @@ def clean_health_facts(report: dict) -> dict:
                                                "swap_free_kb")}
     resources["load"] = [x for x in (res.get("load") if isinstance(res.get("load"), list) else [])
                          if _num(x, 0, 1e6) is not None][:3]
+    cpu_pct = _num(res.get("cpu_pct"), 0, 100)              # Linux-Agent ab 0.11.20, Windows-Agent
+    if cpu_pct is not None:
+        resources["cpu_pct"] = round(float(cpu_pct), 1)
     hard = report.get("hardening") if isinstance(report.get("hardening"), dict) else {}
     sshd = hard.get("sshd") if isinstance(hard.get("sshd"), dict) else None
     hardening = {"sshd": {_str(k, 50): _str(v, 100) for k, v in list(sshd.items())[:30] if isinstance(v, str)}

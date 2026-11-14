@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**391 Endpunkte.**
+**393 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -111,6 +111,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/software` | viewer | Software nach Kategorie und nachträglich installierte Pakete (nicht aus der Grundinstallation). |
 | POST | `/api/v1/hosts/{host_id}/ssh-password` | operator | SSH-Anmeldung per Passwort ein-/ausschalten (für alle, keinen oder bestimmte Benutzer). |
 | POST | `/api/v1/hosts/{host_id}/time` | operator | NTP-Server und/oder Zeitzone setzen. |
+| GET | `/api/v1/hosts/{host_id}/trends` | viewer | Verlauf von CPU, Systemlast je Kern, Arbeitsspeicher, Platte (am vollsten belegtes Laufwerk) und Antwortzeit. |
 | GET | `/api/v1/hosts/{host_id}/vulns` | viewer | Bekannte Sicherheitslücken der installierten Pakete (covered = Ökosystem wird abgeglichen). |
 
 ## Jobs und Massen-Jobs
@@ -307,6 +308,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots` | operator | Snapshot Create |
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}` | admin | Snapshot Delete |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}/rollback` | admin | VM auf einen Snapshot zurücksetzen – alles danach Geänderte geht verloren. |
+| GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/trends` | viewer | Verlauf einer VM. Mit Agent: die Werte des Hosts (wie ``/hosts/{id}/trends``); fremde VM ohne Agent: CPU und Arbeitsspeicher aus Proxmox, bei Containern auch die Platte, dazu die Antwortzeit. |
 | GET | `/api/v1/vm-templates` | viewer | List Vm Templates |
 | GET | `/api/v1/vms` | viewer | List Vm Orders |
 | POST | `/api/v1/vms` | operator | Order Vm |

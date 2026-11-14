@@ -11,6 +11,13 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - **Abnahmetest** `tools/abnahme.py` gegen eine echte Test-Installation mit Test-Proxmox: Bauplan bis Agent,
   Einrichtung, Jobs, Abbrechen, Neustart mitten im Job, Sicherung mit Zurückholen, Aufräumen
   ([docs/abnahme.md](docs/abnahme.md)).
+- **Verläufe** (Reiter „Leistung“ auf Host- und VM-Seiten, API, App): CPU-Auslastung, Arbeitsspeicher, Platte und
+  Antwortzeit samt Erreichbarkeit für 1 Tag bis 1 Jahr, mit Grenzwert-Linien, Tabellenansicht und Tastaturbedienung.
+  Auch für fremde VMs ohne Agent (Werte aus Proxmox). Rohwerte 14 Tage, Stundenwerte 400 Tage
+  ([docs/zustand.md](docs/zustand.md#verläufe-reiter-leistung)).
+
+### Agent
+- Linux-Agent **0.11.20**: meldet die CPU-Auslastung (`resources.cpu_pct`).
 
 ## [0.13.0] – 2026-11-14
 

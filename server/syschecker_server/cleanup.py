@@ -84,6 +84,8 @@ def cleanup(db: Database, at: int | None = None) -> dict:
     result["stuck_jobs"] = reap_stuck_jobs(db, at)
     from .forecast import prune as prune_disks
     result["disk_samples"] = prune_disks(db, at)
+    from .trends import prune as prune_trends
+    result["metric_samples"] = prune_trends(db, at)
     from .seclog import cleanup as prune_seclog
     result["host_seclog"] = prune_seclog(db)
     return result

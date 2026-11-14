@@ -19,7 +19,7 @@
 </div>
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 
-{{ m.tabs('/hosts/' ~ host.id, tab, [('overview', 'Übersicht', 0, ''), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else ''), 0, ''), ('updates', 'Updates', updates|length, 'warn'), ('software', 'Programme', host.package_count, ''), ('network', 'Netzwerk', 0, ''), ('accounts', 'Konten', users|length, ''), ('changes', 'Änderungen', 0, ''), ('jobs', 'Jobs', 0, '')]) }}
+{{ m.tabs('/hosts/' ~ host.id, tab, [('overview', 'Übersicht', 0, ''), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else ''), 0, ''), ('updates', 'Updates', updates|length, 'warn'), ('software', 'Programme', host.package_count, ''), ('network', 'Netzwerk', 0, ''), ('accounts', 'Konten', users|length, ''), ('perf', 'Leistung', 0, ''), ('changes', 'Änderungen', 0, ''), ('jobs', 'Jobs', 0, '')]) }}
 
 {% macro onoff(v, good=true, on='an', off='aus') %}{% if v is none %}<span class="muted">unbekannt</span>{% elif v %}<span class="badge {{ 'ok' if good else 'warn' }}">{{ on }}</span>{% else %}<span class="badge {{ 'crit' if good else 'ok' }}">{{ off }}</span>{% endif %}{% endmacro %}
 
@@ -159,6 +159,8 @@
       {% else %}<tr><td colspan="4" class="muted">Noch keine Änderungen.</td></tr>{% endfor %}</table>
   </div>
 
+{% elif tab == 'perf' %}
+  {% set trends_url = '/hosts/' ~ host.id ~ '/trends.json' %}{% include "_trends.html" %}
 {% elif tab == 'jobs' %}
   {% if can('operator') %}
   <div class="panel">

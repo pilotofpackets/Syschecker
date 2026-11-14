@@ -20,6 +20,30 @@ Ausnahmen: Mounts wie `/snap/*` und `/boot/efi` sowie Units per Muster (z. B. `e
 - **Sicherheit → Zertifikate** (`/certs`): alle Zertifikate aller Hosts, zuerst die, die am frühesten ablaufen
 - Dashboard: Kachel „mit Zustandsproblemen“ und Spalte *Zustand* in der Hostliste; die Probleme erscheinen auch in der Übersicht jedes Hosts
 
+## Verläufe (Reiter „Leistung“)
+
+**Host → Leistung** (Linux, Windows, macOS) und die **VM-Seite** (*Proxmox → VMs → VM*) zeigen, wie sich die Werte
+über die Zeit entwickelt haben – vier kleine Diagramme mit gemeinsamer Zeitachse:
+
+| Diagramm | Woher | Hinweis |
+|---|---|---|
+| **CPU-Auslastung** in % | Linux-Agent ab **0.11.20** (aus `/proc/stat`, gemittelt zwischen zwei Berichten), Windows-Agent, fremde VM: Proxmox | Ältere Linux-Agents und macOS: stattdessen **Systemlast je Kern** (1-min-Mittel) |
+| **Arbeitsspeicher** belegt in % | Agent (wie `free`, Spalte „available“), fremde VM: Proxmox | gestrichelt: RAM-Grenzwert |
+| **Platte** in % | das am vollsten belegte Laufwerk; fremde VM nur bei Containern (LXC) | gestrichelt: Grenzwerte Warnung/kritisch |
+| **Antwortzeit** in ms | Ping von syschecker | rote Marken am Boden = Abschnitte ohne Antwort; oben steht die **Erreichbarkeit** in % |
+
+- **Zeitraum:** 1 Tag, 7 Tage, 30 Tage, 90 Tage, 1 Jahr (die Auswahl merkt sich der Browser). Je Abschnitt (5 min,
+  30 min, 2 h, 6 h, 1 Tag) zeigt die Linie den **Mittelwert**; beim Zeigen mit der Maus (oder Tastatur: Diagramm
+  anwählen, ←/→, Pos1/Ende) stehen über allen vier Diagrammen Zeitpunkt, Wert und – wo höher – die **Spitze**.
+- **Lücken** in der Linie: In der Zeit kam kein Bericht (Host aus, Agent gestoppt, VM aus) – syschecker erfindet keine
+  Werte. **Als Tabelle** zeigt alle Abschnitte zum Nachlesen.
+- **Gemessen** wird alle 5 Minuten auf dem Server, aus dem, was ohnehin gemeldet wird – keine zusätzliche Last auf den
+  Maschinen. **Fremde VMs** (ohne Agent) bekommen nur Werte aus Proxmox und den Ping, es meldet sich nichts auf der
+  Maschine an. Eine VM mit Agent zeigt auf der VM-Seite die Werte ihres Hosts.
+- **Aufbewahrung:** Rohwerte 14 Tage, stündliche Mittel- und Spitzenwerte 400 Tage (tägliches Aufräumen).
+- **API:** `GET /api/v1/hosts/{id}/trends?range=7d` bzw. `GET /api/v1/proxmox/vms/{cluster}/{vmid}/trends?range=7d`
+  (ab Rolle *viewer*), siehe [api.md](api.md). Die App zeigt dieselben Diagramme.
+
 ## Benachrichtigungen
 
 Neue Ereignisarten unter *Verwaltung → Benachrichtigungen*: „Festplatte fast voll“, „Dienst fehlgeschlagen“, „TLS-Zertifikat läuft ab“, „Arbeitsspeicher knapp / hohe Last“ (alle an) und „Zustandsproblem behoben“ (aus).

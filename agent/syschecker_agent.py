@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.19"
+AGENT_VERSION = "0.11.20"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -917,7 +917,27 @@ def get_disks() -> list:
     return disks
 
 
-def get_resources() -> dict:
+def cpu_percent(state: dict = None):
+    """CPU-Auslastung in % seit dem letzten Bericht (Differenz der Zähler in /proc/stat, Stand im Zustand gemerkt)."""
+    parts = (read_file("/proc/stat").splitlines() or [""])[0].split()
+    if len(parts) < 5 or parts[0] != "cpu":
+        return None
+    try:
+        nums = [int(x) for x in parts[1:9]]
+    except ValueError:
+        return None
+    total, idle = sum(nums), nums[3] + (nums[4] if len(nums) > 4 else 0)   # idle + iowait
+    if state is None:
+        return None
+    prev = state.get("cpu_stat")
+    state["cpu_stat"] = [total, idle]
+    if not (isinstance(prev, list) and len(prev) == 2) or total <= prev[0]:
+        return None
+    busy = 1 - (idle - prev[1]) / (total - prev[0])
+    return round(max(0.0, min(100.0, 100 * busy)), 1)
+
+
+def get_resources(state: dict = None) -> dict:
     mem = {}
     for line in read_file("/proc/meminfo").splitlines():
         parts = line.split()
@@ -930,9 +950,13 @@ def get_resources() -> dict:
         load = [round(x, 2) for x in os.getloadavg()]
     except OSError:
         load = []
-    return {"load": load, "cores": os.cpu_count() or 1, "mem_total_kb": mem.get("MemTotal", 0),
-            "mem_available_kb": mem.get("MemAvailable"), "swap_total_kb": mem.get("SwapTotal", 0),
-            "swap_free_kb": mem.get("SwapFree", 0)}
+    out = {"load": load, "cores": os.cpu_count() or 1, "mem_total_kb": mem.get("MemTotal", 0),
+           "mem_available_kb": mem.get("MemAvailable"), "swap_total_kb": mem.get("SwapTotal", 0),
+           "swap_free_kb": mem.get("SwapFree", 0)}
+    cpu = cpu_percent(state)
+    if cpu is not None:
+        out["cpu_pct"] = cpu
+    return out
 
 
 # -- TLS-Zertifikate ------------------------------------------------------------
@@ -1498,7 +1522,7 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "cron_command_edit": str(config.get("allow_cron_command_edit", "false")).lower() in ("1", "true", "yes"),
         "users": safe("users", lambda: get_users(), []),
         "failed_units": safe("failed_units", lambda: get_failed_units(), []),
-        "resources": safe("resources", lambda: get_resources(), {}),
+        "resources": safe("resources", lambda: get_resources(state), {}),
         "certs": safe("certs", lambda: get_certs(config, state, (net or {}).get("listening")), []),
         "package_manager": backend.name,
         "packages": packages,

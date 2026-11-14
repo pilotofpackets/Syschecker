@@ -51,6 +51,7 @@
   ('packages', 'Pakete', host.package_count, '', 'more'),
   ('containers', 'Container', containers|length, 'crit' if host.container_problems else '', 'more'),
   ('health', 'Zustand', host.health_crit + host.health_warn, 'crit' if host.health_crit else 'warn'),
+  ('perf', 'Leistung', 0, ''),
   ('accounts', 'Konten', host.user_count or 0, '', 'more'),
   ('network', 'Netzwerk', 0, ''),
   ('services', 'Dienste', host.service_count or 0, '', 'more'),
@@ -264,6 +265,8 @@
   {% endif %}
 {% elif tab == 'health' %}
   {% include "_host_health.html" %}
+{% elif tab == 'perf' %}
+  {% set trends_url = '/hosts/' ~ host.id ~ '/trends.json' %}{% include "_trends.html" %}
 {% elif tab == 'updates' %}
   <div class="panel">
     <h2 style="margin-top:0">Update-Steuerung</h2>

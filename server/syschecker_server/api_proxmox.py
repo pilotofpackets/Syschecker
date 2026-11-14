@@ -17,7 +17,7 @@ import json
 import threading
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from . import catalog, proxmox, restore, safety, vmmove, vms
@@ -304,6 +304,20 @@ def get_vm(cluster_id: int, vmid: int, user: str = Depends(api_role("viewer")), 
     out["backup_job"] = _backup_jobs.get((cluster_id, vmid))
     out["actions"] = list(vms.ACTIONS)
     return out
+
+
+@router.get("/proxmox/vms/{cluster_id}/{vmid}/trends")
+def get_vm_trends(cluster_id: int, vmid: int, range_: str = Query("1d", alias="range",
+                                                                  description="1d | 7d | 30d | 90d | 1y"),
+                  user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Verlauf einer VM. Mit Agent: die Werte des Hosts (wie ``/hosts/{id}/trends``); fremde VM ohne Agent: CPU und
+    Arbeitsspeicher aus Proxmox, bei Containern auch die Platte, dazu die Antwortzeit."""
+    vm = _vm_or_404(db, cluster_id, vmid)
+    from . import trends
+    try:
+        return trends.series(db, trends.vm_series_subject(vm), range_)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 class ActionIn(BaseModel):

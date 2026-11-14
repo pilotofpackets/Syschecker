@@ -1,0 +1,230 @@
+{# Verläufe als Diagramme: CPU, Arbeitsspeicher, Platte, Antwortzeit. Erwartet trends_url (JSON-Endpunkt),
+   optional trends_limits = {'mem': 90, 'disk': 80, 'disk_crit': 95} und trends_note (Hinweis unter der Überschrift). #}
+{% set lim = trends_limits or {} %}
+<section class="panel trends" data-trends="{{ trends_url }}" data-tz="{{ user_tz }}" data-mem-warn="{{ lim.mem or '' }}" data-disk-warn="{{ lim.disk or '' }}" data-disk-crit="{{ lim.disk_crit or '' }}" aria-labelledby="trends-h">
+  <div class="trends-head">
+    <div>
+      <h2 id="trends-h" style="margin:0">Leistung</h2>
+      <p class="help" style="margin:4px 0 0">{{ trends_note or 'syschecker misst alle 5 Minuten. Linie = Mittelwert je Abschnitt, beim Zeigen auch die Spitze.' }}</p>
+    </div>
+    <div class="seg" role="group" aria-label="Zeitraum">
+      <button type="button" class="seg-b" data-range="1d" aria-pressed="true">1 Tag</button>
+      <button type="button" class="seg-b" data-range="7d" aria-pressed="false">7 Tage</button>
+      <button type="button" class="seg-b" data-range="30d" aria-pressed="false">30 Tage</button>
+      <button type="button" class="seg-b" data-range="90d" aria-pressed="false">90 Tage</button>
+      <button type="button" class="seg-b" data-range="1y" aria-pressed="false">1 Jahr</button>
+    </div>
+  </div>
+  <div class="trend-grid">
+    <figure class="trend" data-metric="cpu"><figcaption><span class="trend-t" data-label="Systemlast je Kern">CPU-Auslastung</span><span class="trend-v" aria-live="polite"></span></figcaption><div class="trend-plot"></div></figure>
+    <figure class="trend" data-metric="mem"><figcaption><span class="trend-t">Arbeitsspeicher</span><span class="trend-v" aria-live="polite"></span></figcaption><div class="trend-plot"></div></figure>
+    <figure class="trend" data-metric="disk"><figcaption><span class="trend-t" title="Das am vollsten belegte Laufwerk">Platte</span><span class="trend-v" aria-live="polite"></span></figcaption><div class="trend-plot"></div></figure>
+    <figure class="trend" data-metric="ping"><figcaption><span class="trend-t">Antwortzeit</span><span class="trend-v" aria-live="polite"></span></figcaption><div class="trend-plot"></div></figure>
+  </div>
+  <p class="trend-empty muted" hidden>Für diesen Zeitraum gibt es noch keine Messwerte. Der erste Punkt erscheint wenige Minuten nach dem nächsten Bericht bzw. Ping.</p>
+  <details class="fold trend-table"><summary>Als Tabelle</summary><div class="fold-body"><div class="table-scroll" style="max-height:360px;overflow:auto">
+    <table><thead><tr><th>Zeit</th><th class="num">CPU</th><th class="num">Last je Kern</th><th class="num">Arbeitsspeicher</th><th class="num">Platte</th><th class="num">Antwortzeit</th><th class="num">Erreichbar</th></tr></thead><tbody></tbody></table>
+  </div></div></details>
+</section>
+<script>
+(function () {
+  const L = {
+    avg: "Ø", peak: "Spitze", now: "jetzt", reach: "erreichbar", noAnswer: "ohne Antwort", none: "keine Werte",
+    loadOld: "CPU-Auslastung ab Agent 0.11.20 – bis dahin die Systemlast", warn: "Warnung", crit: "kritisch",
+    error: "Verlauf konnte nicht geladen werden"
+  };
+  const UNIT = {cpu: " %", mem: " %", disk: " %", ping: " ms", load: ""};
+  const lang = document.documentElement.lang || "de";
+  document.querySelectorAll("[data-trends]").forEach(box => {
+    if (box.__trends) return; box.__trends = true;
+    const tz = box.dataset.tz || undefined, url = box.dataset.trends;
+    const nf1 = new Intl.NumberFormat(lang, {maximumFractionDigits: 1});
+    const nf2 = new Intl.NumberFormat(lang, {maximumFractionDigits: 2});
+    const fmt = (k, v) => v == null ? "–" : ((k === "ping" || k === "load") ? nf2 : nf1).format(v) + UNIT[k];
+    let data = null, range = "1d", hover = null;
+    try { range = localStorage.getItem("sc-trends-range") || "1d"; } catch (e) {}
+    const dtf = o => { try { return new Intl.DateTimeFormat(lang, Object.assign({timeZone: tz}, o)); } catch (e) { return new Intl.DateTimeFormat(lang, o); } };
+    const fTime = dtf({hour: "2-digit", minute: "2-digit"}), fDay = dtf({weekday: "short", day: "2-digit", month: "2-digit"}),
+          fDate = dtf({day: "2-digit", month: "2-digit"}), fMonth = dtf({month: "short"}),
+          fFull = dtf({weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}),
+          fDateY = dtf({day: "2-digit", month: "2-digit", year: "numeric"});
+    function offset(ts) {                       // Abstand der Zeitzone zu UTC in Sekunden (für Achsen auf Mitternacht)
+      try {
+        const p = {}; dtf({year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23"})
+          .formatToParts(new Date(ts * 1000)).forEach(x => p[x.type] = x.value);
+        return (Date.UTC(+p.year, p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) / 1000) - ts;
+      } catch (e) { return 0; }
+    }
+    function ticks(from, to) {
+      const steps = [3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400, 14 * 86400, 30 * 86400, 61 * 86400];
+      const step = steps.find(s => (to - from) / s <= 6) || 91 * 86400, off = offset(to), out = [];
+      for (let t = Math.ceil((from + off) / step) * step - off; t <= to; t += step) out.push(t);
+      return {list: out, step: step};
+    }
+    function label(t, step) {
+      const d = new Date(t * 1000);
+      if (step < 86400) return fTime.format(d);
+      if (step < 7 * 86400) return fDay.format(d);
+      if (step < 30 * 86400) return fDate.format(d);
+      return fMonth.format(d);
+    }
+    function niceMax(v) {
+      if (!(v > 0)) return 1;
+      const e = Math.pow(10, Math.floor(Math.log10(v))), n = v / e;
+      return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * e;
+    }
+    const NS = "http://www.w3.org/2000/svg";
+    function el(name, attrs, parent) {
+      const n = document.createElementNS(NS, name);
+      for (const k in attrs) n.setAttribute(k, attrs[k]);
+      if (parent) parent.appendChild(n);
+      return n;
+    }
+    function draw() {
+      if (!data) return;
+      const pts = data.points, gap = Math.max(2.5 * data.bucket, 2400), has = data.has || {};
+      box.querySelector(".trend-empty").hidden = pts.length > 0;
+      box.querySelectorAll(".trend").forEach(fig => {
+        let key = fig.dataset.metric;
+        const title = fig.querySelector(".trend-t");
+        if (key === "cpu") {
+          if (!title.dataset.main) title.dataset.main = title.textContent;
+          key = (!has.cpu && has.load) ? "load" : "cpu";
+          title.textContent = key === "load" ? title.dataset.label : title.dataset.main;
+          title.title = key === "load" ? L.loadOld : "";
+        }
+        fig.dataset.key = key;
+        const plot = fig.querySelector(".trend-plot");
+        plot.textContent = "";
+        const W = Math.max(240, plot.clientWidth || 320), H = 132, ml = 40, mr = 8, mt = 8, mb = 22;
+        const iw = W - ml - mr, ih = H - mt - mb;
+        const vals = pts.filter(p => p[key] != null);
+        let max = key === "ping" ? niceMax(Math.max(1, ...vals.map(p => p.ping))) :
+                  key === "load" ? niceMax(Math.max(1, ...vals.map(p => p.load))) : 100;
+        const x = t => ml + (t - data.from) / (data.to - data.from) * iw, y = v => mt + ih - Math.min(v, max) / max * ih;
+        const svg = el("svg", {viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", tabindex: "0", "class": "trend-svg"}, plot);
+        const sum = data.summary[key];
+        svg.setAttribute("aria-label", title.textContent + ": " + (sum ? L.avg + " " + fmt(key, sum.avg) + ", " + L.peak + " " + fmt(key, sum.max) + ", " + L.now + " " + fmt(key, sum.last) : L.none));
+        [0, max / 2, max].forEach(v => {
+          el("line", {x1: ml, x2: W - mr, y1: y(v), y2: y(v), "class": v ? "tg" : "tb"}, svg);
+          el("text", {x: ml - 6, y: y(v) + 4, "text-anchor": "end", "class": "tl"}, svg).textContent = (key === "load" || key === "ping" ? nf2.format(v) : nf1.format(v)) + (v === max ? UNIT[key] : "");
+        });
+        const tk = ticks(data.from, data.to);
+        tk.list.forEach(t => {
+          el("line", {x1: x(t), x2: x(t), y1: mt + ih, y2: mt + ih + 4, "class": "tb"}, svg);
+          el("text", {x: x(t), y: H - 6, "text-anchor": "middle", "class": "tl"}, svg).textContent = label(t, tk.step);
+        });
+        const limits = key === "mem" ? [[box.dataset.memWarn, "warn"]] : key === "disk" ? [[box.dataset.diskWarn, "warn"], [box.dataset.diskCrit, "crit"]] : [];
+        limits.forEach(([v, cls]) => {
+          v = parseFloat(v); if (!(v > 0 && v < 100)) return;
+          el("line", {x1: ml, x2: W - mr, y1: y(v), y2: y(v), "class": "tlim " + cls}, svg);
+          el("text", {x: W - mr - 2, y: cls === "warn" && limits.length > 1 ? y(v) + 11 : y(v) - 3, "text-anchor": "end", "class": "tl"}, svg).textContent = (cls === "crit" ? L.crit : L.warn) + " " + v + " %";
+        });
+        if (key === "ping") pts.forEach(p => {        // Abschnitte ohne Antwort: rote Marke am Boden
+          if (p.up == null || p.up >= 99.5) return;
+          const w = Math.max(2, data.bucket / (data.to - data.from) * iw);
+          el("rect", {x: x(p.ts), y: mt + ih - 4, width: w, height: 4, rx: 1, "class": "tdown", opacity: (0.35 + 0.65 * (100 - p.up) / 100).toFixed(2)}, svg);
+        });
+        // Linie mit Fläche, unterbrochen bei Lücken (Host aus, Agent gestoppt)
+        let seg = [];
+        const flush = () => {
+          if (seg.length === 1) el("circle", {cx: x(seg[0].ts), cy: y(seg[0][key]), r: 2.5, "class": "tdot"}, svg);
+          else if (seg.length > 1) {
+            const d = seg.map((p, i) => (i ? "L" : "M") + x(p.ts).toFixed(1) + " " + y(p[key]).toFixed(1)).join(" ");
+            el("path", {d: d + " L" + x(seg[seg.length - 1].ts).toFixed(1) + " " + (mt + ih) + " L" + x(seg[0].ts).toFixed(1) + " " + (mt + ih) + " Z", "class": "tarea"}, svg);
+            el("path", {d: d, "class": "tline"}, svg);
+          }
+          seg = [];
+        };
+        vals.forEach((p, i) => { if (i && p.ts - vals[i - 1].ts > gap) flush(); seg.push(p); });
+        flush();
+        const cross = el("line", {y1: mt, y2: mt + ih, "class": "tcross", visibility: "hidden"}, svg);
+        const dot = el("circle", {r: 4, "class": "tpoint", visibility: "hidden"}, svg);
+        fig.__geo = {x: x, y: y, cross: cross, dot: dot, key: key, ml: ml, iw: iw};
+        const pick = cx => {
+          const rect = svg.getBoundingClientRect(), sx = (cx - rect.left) * W / rect.width;
+          const t = data.from + (sx - ml) / iw * (data.to - data.from);
+          let best = null;
+          pts.forEach(p => { if (!best || Math.abs(p.ts - t) < Math.abs(best.ts - t)) best = p; });
+          return best;
+        };
+        svg.addEventListener("pointermove", e => setHover(pick(e.clientX)));
+        svg.addEventListener("pointerleave", () => setHover(null));
+        svg.addEventListener("keydown", e => {
+          if (!pts.length || !/^(ArrowLeft|ArrowRight|Home|End|Escape)$/.test(e.key)) return;
+          e.preventDefault();
+          let i = hover ? pts.indexOf(hover) : pts.length;
+          i = e.key === "ArrowLeft" ? i - 1 : e.key === "ArrowRight" ? i + 1 : e.key === "Home" ? 0 : pts.length - 1;
+          setHover(e.key === "Escape" ? null : pts[Math.max(0, Math.min(pts.length - 1, i))]);
+        });
+        svg.addEventListener("blur", () => setHover(null));
+      });
+      setHover(null);
+      table();
+    }
+    function caption(fig, p) {
+      const key = fig.dataset.key, v = fig.querySelector(".trend-v"), sum = data && data.summary[key];
+      if (p) {
+        const peak = p[key + "_max"];
+        let s = fFull.format(new Date(p.ts * 1000)) + " · " + fmt(key, p[key]);
+        if (peak != null && p[key] != null && peak - p[key] >= (key === "ping" ? 0.5 : 1)) s += " · " + L.peak + " " + fmt(key, peak);
+        if (key === "ping" && p.up != null && p.up < 99.5) s += " · " + nf1.format(100 - p.up) + " % " + L.noAnswer;
+        v.textContent = s;
+      } else if (sum) {
+        let s = L.avg + " " + fmt(key, sum.avg) + " · " + L.peak + " " + fmt(key, sum.max) + " · " + L.now + " " + fmt(key, sum.last);
+        if (key === "ping" && data.summary.availability != null) s += " · " + nf2.format(data.summary.availability) + " % " + L.reach;
+        v.textContent = s;
+      } else {
+        v.textContent = key === "ping" && data && data.summary.availability != null ? nf2.format(data.summary.availability) + " % " + L.reach : L.none;
+      }
+    }
+    function setHover(p) {
+      hover = p;
+      box.querySelectorAll(".trend").forEach(fig => {
+        const g = fig.__geo; caption(fig, p);
+        if (!g) return;
+        const show = p && p[g.key] != null;
+        g.cross.setAttribute("visibility", p ? "visible" : "hidden");
+        g.dot.setAttribute("visibility", show ? "visible" : "hidden");
+        if (p) { const cx = g.x(p.ts); g.cross.setAttribute("x1", cx); g.cross.setAttribute("x2", cx); }
+        if (show) { g.dot.setAttribute("cx", g.x(p.ts)); g.dot.setAttribute("cy", g.y(p[g.key])); }
+      });
+    }
+    function table() {
+      const tb = box.querySelector(".trend-table tbody"), f = data.bucket >= 86400 ? fDateY : fFull;
+      tb.textContent = "";
+      data.points.slice().reverse().forEach(p => {
+        const tr = document.createElement("tr");
+        [f.format(new Date(p.ts * 1000)), fmt("cpu", p.cpu), fmt("load", p.load), fmt("mem", p.mem), fmt("disk", p.disk), fmt("ping", p.ping),
+         p.up == null ? "–" : nf1.format(p.up) + " %"].forEach((s, i) => {
+          const td = document.createElement("td"); td.textContent = s; if (i) td.className = "num"; tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+    }
+    async function load() {
+      box.querySelectorAll(".seg-b").forEach(b => b.setAttribute("aria-pressed", b.dataset.range === range ? "true" : "false"));
+      box.setAttribute("aria-busy", "true");
+      try {
+        const r = await fetch(url + (url.includes("?") ? "&" : "?") + "range=" + encodeURIComponent(range), {credentials: "same-origin"});
+        if (!r.ok) throw new Error(r.status);
+        data = await r.json();
+        draw();
+      } catch (e) {
+        box.querySelector(".trend-empty").hidden = false;
+        box.querySelector(".trend-empty").textContent = L.error + " (" + e.message + ")";
+      }
+      box.removeAttribute("aria-busy");
+    }
+    box.querySelectorAll(".seg-b").forEach(b => b.addEventListener("click", () => {
+      range = b.dataset.range;
+      try { localStorage.setItem("sc-trends-range", range); } catch (e) {}
+      load();
+    }));
+    let rt = null;
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 150); });
+    load();
+    const iv = setInterval(() => { if (!document.hidden && document.body.contains(box) && !hover) load(); else if (!document.body.contains(box)) clearInterval(iv); }, 300000);
+  });
+})();
+</script>
