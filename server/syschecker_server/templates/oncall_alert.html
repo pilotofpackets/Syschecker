@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Alarm #{{ alert.id }}{% endblock %}
+{% block content %}
+<p class="muted" style="margin:0 0 6px"><a href="/oncall">← Bereitschaft</a></p>
+{% call m.page_head(alert.title, 'Alarm #' ~ alert.id ~ ' · seit ' ~ (alert.opened_at|dt) ~ ((' · ' ~ alert.count ~ '× gemeldet') if alert.count > 1 else '')) %}
+  {% if may_handle and alert.status == 'open' %}<form class="inline" method="post" action="/oncall/alerts/{{ alert.id }}/ack"><button type="submit">Bestätigen – ich kümmere mich</button></form>{% endif %}
+{% endcall %}
+
+<div class="cols">
+<section class="panel">
+  <h2 style="margin-top:0">Stand</h2>
+  <dl class="facts">
+    <dt>Status</dt><dd>{% if alert.status == 'open' %}<span class="badge crit">offen</span>{% elif alert.status == 'acked' %}<span class="badge warn">bestätigt</span> von {{ alert.acked_by }} · {{ alert.acked_at|dt }}{% else %}<span class="badge ok">erledigt</span> von {{ alert.resolved_by }} · {{ alert.resolved_at|dt }}{% endif %}</dd>
+    {% if alert.hostname %}<dt>Host</dt><dd><a href="/hosts/{{ alert.host_id }}">{{ alert.hostname }}</a></dd>{% endif %}
+    {% if alert.body %}<dt>Meldung</dt><dd style="white-space:pre-wrap">{{ alert.body }}</dd>{% endif %}
+    <dt>Zuletzt gemeldet</dt><dd>{{ alert.last_at|dt }}</dd>
+    {% if alert.paged %}<dt>Gerufen</dt><dd>{{ alert.paged|join(', ') }}</dd>{% endif %}
+    {% if alert.status == 'open' and alert.next_at %}<dt>Nächste Stufe</dt><dd>{{ alert.next_at|dt }}</dd>{% endif %}
+    {% if alert.resolve_note %}<dt>Notiz</dt><dd style="white-space:pre-wrap">{{ alert.resolve_note }}</dd>{% endif %}
+  </dl>
+  {% if may_handle and alert.status != 'resolved' %}
+  <form method="post" action="/oncall/alerts/{{ alert.id }}/resolve" style="margin-top:14px">
+    <label class="lbl" for="res_note">Erledigt – was war los? (optional)</label>
+    <textarea id="res_note" name="note" rows="3" maxlength="1000" placeholder="z. B. Dienst neu gestartet, Platte aufgeräumt"></textarea>
+    <div style="margin-top:8px"><button class="secondary" type="submit">Als erledigt schließen</button></div>
+  </form>
+  {% elif not may_handle %}<p class="muted">Bestätigen und Erledigen dürfen Operatoren und wer im Bereitschaftsplan steht.</p>{% endif %}
+</section>
+<section class="panel">
+  <h2 style="margin-top:0">Ablauf</h2>
+  <table>
+    {% for l in alert.log %}
+    <tr><td class="muted" style="white-space:nowrap">{{ l.ts|dt }}</td>
+      <td>{{ {'opened': 'Alarm ausgelöst', 'paged': 'Gerufen', 'acked': 'Bestätigt', 'resolved': 'Erledigt'}.get(l.action, l.action) }}{% if l.username %} · {{ l.username }}{% endif %}{% if l.detail %}<div class="muted" style="font-size:12.5px">{{ l.detail }}</div>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+</div>
+{% endblock %}

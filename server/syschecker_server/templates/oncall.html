@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Bereitschaft{% endblock %}
+{% block content %}
+{% call m.page_head('Bereitschaft', 'Wer gerade Dienst hat, welche Alarme offen sind und wer gerufen wird, wenn niemand bestätigt.') %}
+  {% if cfg.enabled and may_handle %}<a class="btn secondary" href="/oncall?edit=override">＋ Vertretung eintragen</a>{% endif %}
+  {% if can('admin') %}<a class="btn{{ ' secondary' if cfg.enabled }}" href="/oncall?edit=settings">{{ 'Einstellungen' if cfg.enabled else 'Bereitschaft einrichten' }}</a>{% endif %}
+{% endcall %}
+
+{% if not cfg.enabled %}
+<div class="empty-state">
+  <div style="font-size:34px" aria-hidden="true">🚨</div>
+  <h2>Bereitschaft ist aus</h2>
+  <p class="muted">Kritische Meldungen gehen nur über die normalen Benachrichtigungen. Mit Bereitschaft wird daraus ein Alarm, den jemand bestätigen muss – sonst ruft syschecker nach und nach weitere Personen: erst die Bereitschaft, dann die Vertretung, dann die Admins.</p>
+  {% if can('admin') %}<a class="btn" href="/oncall?edit=settings">Bereitschaft einrichten</a>{% else %}<p class="muted">Einrichten kann ein Admin.</p>{% endif %}
+</div>
+{% else %}
+
+<div class="oc-hero">
+  <div class="oc-now">
+    <div class="oc-label">Jetzt im Dienst</div>
+    <div class="oc-name">{{ who.user or 'niemand eingeteilt' }}{% if who.user and who.user == me %} <span class="badge ok">du</span>{% endif %}</div>
+    <div class="muted">{% if who.until %}bis {{ who.until|dt }}{% endif %}{% if who.override %} · Vertretung für {{ who.rotation_user or 'den Plan' }}{% if who.override.note %} ({{ who.override.note }}){% endif %}{% endif %}</div>
+  </div>
+  <div class="oc-side">
+    <div><span class="oc-label">Vertretung</span> <strong>{{ who.backup or '–' }}</strong></div>
+    <div class="oc-steps">{% for s in cfg.steps %}<span class="oc-step"><b>{{ 'sofort' if s.after == 0 else 'nach ' ~ s.after ~ ' min' }}</b> {{ TARGETS.get(s.to) or s.to[5:] }}</span>{% endfor %}{% if cfg.repeat %}<span class="oc-step"><b>alle {{ cfg.repeat }} min</b> Erinnerung</span>{% endif %}</div>
+  </div>
+</div>
+{% if users_no_email %}<div class="note" style="margin-bottom:14px">Ohne E-Mail-Adresse im Konto: {{ users_no_email|join(', ') }} – sie erreicht syschecker nur über die App oder ein ntfy-Thema.</div>{% endif %}
+
+<section class="panel" aria-labelledby="oc-alerts">
+  <div class="toolbar" style="margin:0 0 10px"><h2 id="oc-alerts" style="margin:0">Alarme</h2>
+    <nav class="seg" aria-label="Alarme filtern"><a href="/oncall" class="{{ 'on' if show != 'resolved' }}">offen & bestätigt</a><a href="/oncall?show=resolved" class="{{ 'on' if show == 'resolved' }}">erledigt</a></nav></div>
+  <div class="rowlist" style="--rl-cols: minmax(0, 2.4fr) minmax(0, 1.2fr) auto">
+    {% for a in alerts %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title"><a href="/oncall/alerts/{{ a.id }}">{{ a.title }}</a>{% if a.count > 1 %} <span class="badge" title="so oft gemeldet">×{{ a.count }}</span>{% endif %}</div>
+        <div class="rl-sub">{% if a.hostname %}<a href="/hosts/{{ a.host_id }}">{{ a.hostname }}</a> · {% endif %}seit {{ a.opened_at|ago }}{% if a.paged %} · gerufen: {{ a.paged|join(', ') }}{% endif %}</div></div>
+      <div>{% if a.status == 'open' %}<span class="badge crit">offen</span>{% elif a.status == 'acked' %}<span class="badge warn">bestätigt</span> <span class="muted" style="font-size:13px">{{ a.acked_by }}, {{ a.acked_at|ago }}</span>{% else %}<span class="badge ok">erledigt</span> <span class="muted" style="font-size:13px">{{ a.resolved_by }}, {{ a.resolved_at|ago }}</span>{% endif %}</div>
+      <div style="white-space:nowrap">{% if may_handle and a.status != 'resolved' %}
+        {% if a.status == 'open' %}<form class="inline" method="post" action="/oncall/alerts/{{ a.id }}/ack"><input type="hidden" name="back" value="/oncall"><button class="small" type="submit">Alarm bestätigen</button></form>{% endif %}
+        <form class="inline" method="post" action="/oncall/alerts/{{ a.id }}/resolve" data-confirm="Alarm als erledigt schließen?"><input type="hidden" name="back" value="/oncall"><button class="small secondary" type="submit">Erledigen</button></form>{% endif %}</div>
+    </div>
+    {% else %}<div class="rl-empty">{{ 'Keine erledigten Alarme.' if show == 'resolved' else 'Keine offenen Alarme – alles ruhig.' }}</div>{% endfor %}
+  </div>
+</section>
+
+<div class="cols">
+<section class="panel" aria-labelledby="oc-plan">
+  {% set handover = ('Dienstwechsel wöchentlich, ' ~ WEEKDAYS[cfg.handover_day|int] ~ ' um ' ~ cfg.handover_time ~ ' (Zeitzone des Servers); Zeiten unten in deiner Zeitzone') if cfg.period == 'week' else ('Dienstwechsel täglich um ' ~ cfg.handover_time ~ ' (Zeitzone des Servers); Zeiten unten in deiner Zeitzone') %}
+  {{ m.sec_head('Plan', handover if cfg.members else 'Noch niemand im Plan – Einstellungen öffnen.') }}
+  {% if shifts %}
+  <div style="overflow-x:auto"><table>
+    <tr><th>Zeitraum</th><th>Bereitschaft</th></tr>
+    {% for s in shifts %}
+    <tr{% if loop.first %} class="oc-current"{% endif %}><td>{{ s.starts_at|dt }} –<wbr> {{ s.ends_at|dt }}</td>
+      <td><strong>{{ s.user }}</strong>{% for o in s.overrides %}<div class="muted" style="font-size:12.5px">Vertretung {{ o.username }}: {{ o.starts_at|dt }} – {{ o.ends_at|dt }}</div>{% endfor %}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% endif %}
+</section>
+<section class="panel" aria-labelledby="oc-ov">
+  <h2 id="oc-ov" style="margin-top:0">Vertretungen</h2>
+  <div style="overflow-x:auto"><table>
+    {% for o in overrides %}
+    <tr><td><strong>{{ o.username }}</strong>{% if o.note %}<div class="muted" style="font-size:12.5px">{{ o.note }}</div>{% endif %}</td>
+      <td>{{ o.starts_at|dt }} –<wbr> {{ o.ends_at|dt }}</td>
+      <td style="width:1%">{% if can('admin') or o.created_by == me or o.username == me %}<form class="inline" method="post" action="/oncall/overrides/{{ o.id }}/delete" data-confirm="Vertretung löschen?"><button class="small secondary" type="submit">löschen</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td class="muted">Keine – es gilt der Plan.</td></tr>{% endfor %}
+  </table></div>
+</section>
+</div>
+{% endif %}
+
+{% if edit == 'override' %}
+{% set d = draft_override or {} %}
+{% call m.open_panel('dlg-override', 'Vertretung eintragen', 'Übernimmt in dieser Zeit die Bereitschaft – z. B. bei Urlaub oder Tausch', '/oncall', false) %}
+  <form method="post" action="/oncall/overrides" class="form-sheet">
+    <div class="form-grid">
+      <label class="lbl" for="ov_user">Wer <span class="req">*</span></label>
+      <div class="ctl"><select id="ov_user" name="username" required>{% for u in users_ %}<option value="{{ u.username }}" {{ 'selected' if u.username == (d.username or me) }}>{{ u.username }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="ov_from">Von <span class="req">*</span></label>
+      <div class="ctl"><input id="ov_from" type="datetime-local" name="starts" value="{{ d.starts or '' }}" required></div>
+      <label class="lbl" for="ov_to">Bis <span class="req">*</span></label>
+      <div class="ctl"><input id="ov_to" type="datetime-local" name="ends" value="{{ d.ends or '' }}" required>
+        <div class="help">In deiner Zeitzone ({{ user_tz }}). Höchstens 90 Tage.</div></div>
+      <label class="lbl" for="ov_note">Notiz</label>
+      <div class="ctl"><input id="ov_note" name="note" value="{{ d.note or '' }}" maxlength="200" placeholder="optional, z. B. Tausch mit Anna"></div>
+    </div>
+    <div class="form-actions"><button type="submit">Eintragen</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+  </form>
+{% endcall %}
+{% endif %}
+
+{% if edit == 'settings' and can('admin') %}
+{% call m.open_panel('dlg-oncall', 'Bereitschaft einrichten', 'Plan, Eskalation und welche Meldungen ein Alarm werden', '/oncall') %}
+  <form method="post" action="/oncall/settings" class="form-sheet">
+    <div class="form-sec">Allgemein</div>
+    <div class="form-grid">
+      <div class="lbl">Bereitschaft</div>
+      <div class="ctl"><label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> eingeschaltet</label>
+        <div class="help">Kritische Meldungen werden zum Alarm, den jemand bestätigen muss. Die normalen Benachrichtigungen laufen unverändert weiter.</div></div>
+    </div>
+
+    <div class="form-sec">Plan</div>
+    <div class="form-grid">
+      <div class="lbl">Reihenfolge</div>
+      <div class="ctl">
+        <div class="rep-rows" id="oc_members">{% for mbr in cfg.members or [''] %}
+          <div class="rep-row"><select name="member" aria-label="Person"><option value="">– Person –</option>{% for u in users_ %}<option value="{{ u.username }}" {{ 'selected' if u.username == mbr }}>{{ u.username }}{{ ' · keine E-Mail' if not u.email }}</option>{% endfor %}</select><input name="member_ntfy" value="{{ ((cfg.contacts or {}).get(mbr) or {}).get('ntfy', '') }}" placeholder="ntfy-Thema, optional: https://ntfy.sh/…" aria-label="ntfy-Thema"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
+        </div>
+        <button type="button" class="secondary small add-btn" data-add="tpl_member" data-into="oc_members">+ Person hinzufügen</button>
+        <div class="help">Die erste Person hat ab dem Beginn der Rotation Dienst, dann die nächste. Gerufen wird per E-Mail an die Adresse im Konto, per App (Mitteilungen erlauben) und – wenn eingetragen – über ein eigenes <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a>-Thema (dringend, auch bei „Nicht stören“ einstellbar). Das Thema ist wie ein Passwort: schwer zu erraten wählen.</div></div>
+      <label class="lbl" for="oc_period">Dienstwechsel</label>
+      <div class="ctl" style="display:flex;gap:8px;flex-wrap:wrap">
+        <select id="oc_period" name="period">{% for k, v in PERIODS.items() %}<option value="{{ k }}" {{ 'selected' if cfg.period == k }}>{{ v }}</option>{% endfor %}</select>
+        <select name="handover_day" aria-label="Wochentag">{% for d in WEEKDAYS %}<option value="{{ loop.index0 }}" {{ 'selected' if cfg.handover_day|int == loop.index0 }}>{{ d }}</option>{% endfor %}</select>
+        <input type="time" name="handover_time" value="{{ cfg.handover_time }}" aria-label="Uhrzeit" style="width:auto">
+      </div>
+      <label class="lbl" for="oc_anchor">Beginn der Rotation</label>
+      <div class="ctl"><input id="oc_anchor" type="date" name="anchor" value="{{ cfg.anchor }}" style="width:auto">
+        <div class="help">Ab dem Dienstwechsel an diesem Tag hat die erste Person Dienst. Leer: fester Bezugstag (Plan bleibt stabil).</div></div>
+    </div>
+
+    <div class="form-sec">Eskalation</div>
+    <div class="form-grid">
+      <div class="lbl">Stufen</div>
+      <div class="ctl">
+        <div class="rep-rows" id="oc_steps">{% for s in cfg.steps %}
+          <div class="rep-row"><input type="number" name="step_after" min="0" max="1440" value="{{ s.after }}" aria-label="nach Minuten" style="flex:0 0 90px"><span class="muted">min →</span><select name="step_to" aria-label="wen rufen" style="flex:1">{% for k, v in TARGETS.items() %}<option value="{{ k }}" {{ 'selected' if s.to == k }}>{{ v }}</option>{% endfor %}{% for u in users_ %}<option value="user:{{ u.username }}" {{ 'selected' if s.to == 'user:' ~ u.username }}>Person: {{ u.username }}</option>{% endfor %}</select><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
+        </div>
+        <button type="button" class="secondary small add-btn" data-add="tpl_step" data-into="oc_steps">+ Stufe hinzufügen</button>
+        <div class="help">Minuten ab Beginn des Alarms. Höchstens {{ STEP_COUNT }} Stufen. Nach dem Bestätigen ruft syschecker niemanden mehr und sagt den anderen Gerufenen, wer übernommen hat.</div></div>
+      <label class="lbl" for="oc_repeat">Erinnerung</label>
+      <div class="ctl"><input id="oc_repeat" type="number" name="repeat" min="0" max="1440" value="{{ cfg.repeat }}" style="width:110px"> Minuten
+        <div class="help">Nach der letzten Stufe alle Gerufenen erneut rufen, bis jemand bestätigt. 0 = keine Erinnerung.</div></div>
+    </div>
+
+    <div class="form-sec">Was wird ein Alarm?</div>
+    <div class="form-grid">
+      <div class="lbl">Ereignisse</div>
+      <div class="ctl">{{ m.chips('kinds', critical_events, selected_kinds) }}
+        <div class="help">Kritische Ereignisse. Host im Wartungsmodus oder gerade im Aufbau: kein Alarm. Host wieder online, Container oder Zustand wieder in Ordnung: der Alarm schließt sich selbst.</div></div>
+    </div>
+    <div class="form-actions"><button type="submit">Speichern</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+  </form>
+  <template id="tpl_member"><div class="rep-row"><select name="member" aria-label="Person"><option value="">– Person –</option>{% for u in users_ %}<option value="{{ u.username }}">{{ u.username }}{{ ' · keine E-Mail' if not u.email }}</option>{% endfor %}</select><input name="member_ntfy" placeholder="ntfy-Thema, optional: https://ntfy.sh/…" aria-label="ntfy-Thema"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
+  <template id="tpl_step"><div class="rep-row"><input type="number" name="step_after" min="0" max="1440" value="60" aria-label="nach Minuten" style="flex:0 0 90px"><span class="muted">min →</span><select name="step_to" aria-label="wen rufen" style="flex:1">{% for k, v in TARGETS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}{% for u in users_ %}<option value="user:{{ u.username }}">Person: {{ u.username }}</option>{% endfor %}</select><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
+{% endcall %}
+{% endif %}
+{% endblock %}

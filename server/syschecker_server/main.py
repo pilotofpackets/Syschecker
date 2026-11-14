@@ -13,11 +13,11 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, api, i18n, usertz, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup,
-               vmmove, vmpolicy, pvemon, trends,
+               vmmove, vmpolicy, pvemon, trends, oncall, api_oncall,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
                appupdates, macos, roles, web_about, web_app, web_git, web_apps, web_inventory_list, web_seclog, web_clients, web_discovery, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
-               web_vulns)
+               web_vulns, web_oncall)
 from .config import Settings
 from .db import Database
 from .deps import LoginRequired, MfaSetupRequired
@@ -146,6 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(discovery.scheduled_task(db))
     scheduler.tasks.append(gitprojects.scheduled_task(db))
     scheduler.tasks.append(trends.scheduled_task(db))
+    scheduler.tasks.append(oncall.scheduled_task(db, notifier))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -287,6 +288,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_forward.router)
     app.include_router(web_cron.router)
     app.include_router(web_proxmox.router)
+    app.include_router(web_oncall.router)
+    app.include_router(api_oncall.router)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     boot_dir = Path(settings.boot_dir)

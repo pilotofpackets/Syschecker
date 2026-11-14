@@ -561,6 +561,50 @@ CREATE TABLE IF NOT EXISTS metric_hourly (
     PRIMARY KEY (subject, hour)
 );
 
+-- Bereitschaft: Alarme mit Bestätigen/Erledigen, Verlauf je Alarm und Vertretungen (siehe oncall.py)
+CREATE TABLE IF NOT EXISTS alerts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    dedup_key    TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    severity     TEXT NOT NULL,
+    host_id      TEXT,
+    hostname     TEXT,
+    title        TEXT NOT NULL,
+    body         TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'open',   -- open | acked | resolved
+    opened_at    INTEGER NOT NULL,
+    last_at      INTEGER NOT NULL,
+    count        INTEGER NOT NULL DEFAULT 1,
+    level        INTEGER NOT NULL DEFAULT 0,      -- nächste Eskalationsstufe
+    next_at      INTEGER,                         -- wann die nächste Stufe/Erinnerung fällig ist
+    paged        TEXT NOT NULL DEFAULT '[]',      -- bisher gerufene Benutzer
+    acked_by     TEXT,
+    acked_at     INTEGER,
+    announced    INTEGER NOT NULL DEFAULT 0,
+    resolved_by  TEXT,
+    resolved_at  INTEGER,
+    resolve_note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS alerts_status ON alerts(status, next_at);
+CREATE INDEX IF NOT EXISTS alerts_key ON alerts(dedup_key, status);
+CREATE TABLE IF NOT EXISTS alert_log (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id INTEGER NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+    ts       INTEGER NOT NULL,
+    action   TEXT NOT NULL,                       -- opened | paged | acked | resolved
+    username TEXT NOT NULL DEFAULT '',
+    detail   TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS oncall_overrides (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    username   TEXT NOT NULL,
+    starts_at  INTEGER NOT NULL,
+    ends_at    INTEGER NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+);
+
 -- Anmeldeschutz pro Adresse und bekannte Adressen je Benutzer (Kontosperre gilt dort nicht)
 CREATE TABLE IF NOT EXISTS login_ip_failures (
     ip           TEXT PRIMARY KEY,

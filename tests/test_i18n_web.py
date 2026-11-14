@@ -13,13 +13,15 @@ def _norm(t):
     t = re.sub(r"\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}", "", t)
     return re.sub(r"\d{2}:\d{2}(:\d{2})?|\d+ s\b|vor \d+ \w+|\d+ \w+ ago", "", t)
 
-def test_identical_without_catalog(web, app, monkeypatch):
+def test_identical_without_catalog(web, app, monkeypatch, request):
     """Ohne Übersetzungen müssen deutsche und englische Seiten gleich sein: das Umschreiben der Vorlagen
     (Platzhalter, `_keep`) ändert nichts an Logik und Formularwerten."""
     empty = i18n.Catalog({})
     monkeypatch.setattr(i18n, "catalog", lambda lang: empty if lang == "en" else None)
     monkeypatch.setattr(webmod.templates_en.env, "i18n_table", {})
     webmod.templates_en.env.cache.clear() if webmod.templates_en.env.cache else None
+    # danach: ohne Katalog kompilierte Vorlagen verwerfen, sonst bleiben sie für spätere Tests deutsch
+    request.addfinalizer(lambda: webmod.templates_en.env.cache.clear() if webmod.templates_en.env.cache else None)
     db = app.state.db
     page = web.get("/dashboard").text
     nav = page.split("<nav aria-label=", 1)[1].split("</nav>", 1)[0]

@@ -329,6 +329,12 @@ class Notifier:
             from .drift import setup_phase
             if setup_phase(self.db, host.get("id")):
                 return False                                 # neue Maschine wird gerade eingerichtet
+        if not in_maintenance:                               # Bereitschaft: Alarm öffnen oder per Entwarnung schließen
+            try:
+                from . import oncall
+                oncall.on_event(self.db, kind, SEVERITY.get(kind, "info"), title, body, host)
+            except Exception:  # noqa: BLE001
+                log.exception("Alarm für die Bereitschaft")
         if not in_maintenance:                               # App: Feed, Push, Stream – unabhängig von den Kanälen
             try:
                 from . import appdevices

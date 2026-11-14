@@ -1055,3 +1055,15 @@ pre.changelog { white-space: pre-wrap; font-family: inherit; font-size: 14px; li
 .trend-empty { margin: 12px 0 0; }
 .trend-table { margin-top: 14px; }
 @media (forced-colors: active) { .trend-svg .tline { stroke: CanvasText; } .trend-svg .tarea { display: none; } }
+
+/* Bereitschaft */
+.oc-hero { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: flex-end; justify-content: space-between; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+.oc-label { font-size: 12px; color: var(--muted); }
+.oc-name { font-size: 26px; font-weight: 700; line-height: 1.2; margin: 2px 0; }
+.oc-side { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.oc-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.oc-step { font-size: 12.5px; background: var(--code-bg); border-radius: 999px; padding: 3px 10px; color: var(--text); }
+.oc-step b { font-weight: 600; }
+tr.oc-current td { background: var(--ok-bg); }
+.hdr-alarm { display: inline-flex; align-items: center; gap: 6px; background: var(--crit); color: #fff; border-radius: 999px; padding: 4px 11px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.hdr-alarm:hover { text-decoration: none; filter: brightness(1.08); }

@@ -25,7 +25,8 @@
   {# Menü: (Titel, Mindestrolle, [(Abschnitt oder "", [(Text, Pfad, Mindestrolle)])], zweispaltig) #}
   {% set nav_groups = [
     ("Übersicht", "viewer", [("", [("Dashboard", "/dashboard", "viewer"), ("Berichte & Export", "/reports", "viewer"),
-                                   ("Über syschecker", "/about", "viewer")])], false),
+                                   ("Über syschecker", "/about", "viewer")]),
+                                   ("Betrieb", [("Bereitschaft & Alarme", "/oncall", "viewer")])], false),
     ("Maschinen", "viewer", [
         ("Alle Maschinen", [("Server", "/", "viewer"), ("Clients", "/clients", "viewer"), ("Inventar", "/inventory", "viewer")]),
         ("Ordnen", [("Gruppen", "/groups", "viewer"), ("Teams", "/teams", "viewer")]),
@@ -81,6 +82,7 @@
     {% endfor %}
   </nav>
   <div class="hdr-tools">
+    {% if open_alerts %}<a class="hdr-alarm" href="/oncall" title="Offene Alarme – bestätigen">🚨 {{ open_alerts }} {{ 'Alarm' if open_alerts == 1 else 'Alarme' }}</a>{% endif %}
     <form method="get" action="/search" class="hdr-search"><input type="search" name="q" placeholder="Suchen …" title="Host, IP, MAC, Paket, Konto, Seriennummer …" aria-label="Suchen" value="{{ request.query_params.get('q', '') if path == '/search' else '' }}"></form>
     <button type="button" class="iconbtn" id="refresh-now" title="Seite aktualisieren" aria-label="Seite aktualisieren">↻<span id="refresh-left"></span></button>
     <details class="menu usermenu">

@@ -15,6 +15,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Antwortzeit samt Erreichbarkeit für 1 Tag bis 1 Jahr, mit Grenzwert-Linien, Tabellenansicht und Tastaturbedienung.
   Auch für fremde VMs ohne Agent (Werte aus Proxmox). Rohwerte 14 Tage, Stundenwerte 400 Tage
   ([docs/zustand.md](docs/zustand.md#verläufe-reiter-leistung)).
+- **Bereitschaft** (Übersicht → Bereitschaft & Alarme, API, App): kritische Meldungen werden zu Alarmen zum
+  Bestätigen und Erledigen; Bereitschaftsplan (wöchentlich/täglich) mit Vertretungen; Eskalation in Stufen mit
+  Erinnerung, persönlich per E-Mail, App-Push und ntfy; „Übernommen von …“ an die anderen; Entwarnung schließt den
+  Alarm; Hinweis „🚨 Alarm“ in der Kopfzeile ([docs/bereitschaft.md](docs/bereitschaft.md)).
 
 ### Agent
 - Linux-Agent **0.11.20**: meldet die CPU-Auslastung (`resources.cpu_pct`).

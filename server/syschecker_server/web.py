@@ -187,6 +187,12 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     ctx.setdefault("flash", request.query_params.get("msg"))
     ctx.setdefault("error", request.query_params.get("err"))
     ctx.setdefault("now_ts", int(time.time()))
+    if ctx["user"] and "open_alerts" not in ctx:          # Kopfzeile: offene (unbestätigte) Alarme
+        try:
+            from . import oncall
+            ctx["open_alerts"] = oncall.open_count(request.app.state.db)
+        except Exception:  # noqa: BLE001
+            ctx["open_alerts"] = 0
     ctx.setdefault("ACTIONS", VM_ACTIONS)
     if "agent_versions" not in ctx:           # Fußzeile: aktuelle Versionen auf jeder Seite
         st = request.app.state.settings

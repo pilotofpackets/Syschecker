@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**393 Endpunkte.**
+**401 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -452,6 +452,10 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/v1/about` | viewer | Versionen: Server, Linux-, Windows- und macOS-Agent (mit Signatur-Status), Agent-Versionen im Einsatz. |
+| GET | `/api/v1/alerts` | viewer | Alarme: ``status`` = active (offen und bestätigt) / open / acked / resolved / all. |
+| GET | `/api/v1/alerts/{aid}` | viewer | Ein Alarm mit Ablauf (``log``: ausgelöst, gerufen, bestätigt, erledigt). |
+| POST | `/api/v1/alerts/{aid}/ack` | viewer | Bestätigen („ich kümmere mich“): keine weitere Eskalation; die anderen Gerufenen erfahren, wer übernommen hat. |
+| POST | `/api/v1/alerts/{aid}/resolve` | viewer | Als erledigt schließen (auch ohne vorheriges Bestätigen). |
 | POST | `/api/v1/apps/catalog/sync` | admin | Homebrew-Katalog jetzt laden (sonst täglich, sobald es Macs gibt). |
 | GET | `/api/v1/apps/outdated` | viewer | Veraltete Programme flottenweit, je Programm mit den betroffenen Rechnern (riskante zuerst). |
 | POST | `/api/v1/apps/outdated/remind` | operator | {"name": "Google Chrome"}: die Benutzer aller Macs mit diesem veralteten Programm per Mitteilung erinnern. |
@@ -474,6 +478,10 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/health` | viewer | Betriebszustand aller Hosts wie die Seite Zustand → Betriebszustand: Meldungen (ohne ignorierte), Zähler je Art (kinds: disk, unit, cert, resource, patch, eol) und VMs ohne aktuelles Backup. |
 | GET | `/api/v1/inventory` | viewer | Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon, Excel). |
 | POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"} – zugeordnet über Name oder Seriennummer. |
+| GET | `/api/v1/oncall` | viewer | Wer gerade Dienst hat (``now``: Person, bis wann, Vertretung), die nächsten Schichten, Vertretungen, Zahl der offenen Alarme und die Einstellungen (ntfy-Themen nur für Admins). ``can_handle``: darf der Aufrufer bestätige |
+| PUT | `/api/v1/oncall` | admin | Bereitschaft einrichten (nur angegebene Felder ändern sich). |
+| POST | `/api/v1/oncall/overrides` | viewer | Vertretung eintragen (Operatoren und Mitglieder des Plans). |
+| DELETE | `/api/v1/oncall/overrides/{oid}` | viewer | Vertretung löschen: Admins, wer sie eingetragen hat, oder die vertretende Person. |
 | GET | `/api/v1/pbs` | viewer | Backup Server mit letztem Stand: Datastores (Belegung, Prognose, Prüf-Status, Gruppen mit letzter Sicherung), Prüf- und Sync-Aufträge, Probleme. Das Token-Geheimnis wird nie ausgegeben. |
 | POST | `/api/v1/pbs` | admin | Backup Server anlegen: name, url (https://pbs:8007), token_id (benutzer@pbs!name), token_secret, optional fingerprint (sonst vom Server übernommen) und stale_days (Warnung, wenn eine VM so viele Tage nicht gesichert wurd |
 | DELETE | `/api/v1/pbs/{sid}` | admin | Api Pbs Delete |
