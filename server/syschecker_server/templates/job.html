@@ -29,6 +29,11 @@
   {% endif %}
   {% if job.status == 'pending' and can('operator') %}
   <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin-top:12px"><button class="danger small" type="submit">Abbrechen</button></form>
+  {% elif job.status == 'running' %}
+  <div class="form-row" style="margin-top:12px;align-items:center">
+    {% if can('operator') %}<form method="post" action="/jobs/{{ job.id }}/cancel" data-confirm="Laufenden Job #{{ job.id }} auf {{ job.hostname }} abbrechen?&#10;&#10;Der Agent beendet ihn beim nächsten Lebenszeichen (ab Agent 0.11.19), ein späteres Ergebnis wird verworfen.{{ ' Beim geprüften Update entscheidet danach die Funktionsprüfung, ob der Snapshot zurückgespielt wird.' if guard }}"><button class="danger small" type="submit">Abbrechen</button></form>{% endif %}
+    {% if job_deadline %}<span class="muted" style="font-size:13px">Zeitlimit: endet spätestens {{ job_deadline|dt }}{% if job.heartbeat_at %} · letztes Lebenszeichen {{ job.heartbeat_at|ago }}{% endif %} – danach gilt der Job als fehlgeschlagen.</span>{% endif %}
+  </div>
   {% endif %}
 </div>
 {% if hints %}<div class="panel">

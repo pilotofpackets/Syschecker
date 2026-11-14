@@ -1295,7 +1295,9 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
     from .jobhints import explain
     from .safety import job_note
     from .updateguard import for_job
+    from .cleanup import job_limit
     return render(request, "job.html", job=job, snapshot_note=job_note(job), hints=explain(job),
+                  job_deadline=(job["started_at"] + job_limit(job)) if job.get("started_at") else None,
                   guard=for_job(db, job_id))
 
 
@@ -1314,9 +1316,13 @@ def job_cancel(job_id: int, user: str = Depends(web_role("operator")), db: Datab
     job = db.get_job(job_id)
     if job:
         require_host(db, user, job["host_id"])
-    if db.cancel_job(job_id):
-        return redirect(f"/jobs/{job_id}", msg="Job abgebrochen")
-    return redirect(f"/jobs/{job_id}", err="Job läuft bereits oder ist abgeschlossen")
+    if db.cancel_job(job_id, running=True, by=user):
+        from . import updateguard
+        updateguard.on_job_result(db, job_id)               # geprüftes Update: Funktionsprüfung entscheidet
+        db.audit(user, "job.cancel", f"#{job_id} {(job or {}).get('type', '')}")
+        return redirect(f"/jobs/{job_id}", msg="Job abgebrochen" + (
+            " – der Agent beendet ihn beim nächsten Lebenszeichen" if (job or {}).get("status") == "running" else ""))
+    return redirect(f"/jobs/{job_id}", err="Job ist schon abgeschlossen")
 
 
 # --------------------------------------------------------------------------

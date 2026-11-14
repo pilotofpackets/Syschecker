@@ -807,12 +807,16 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
 
 
 @router.get("/agent/ping", tags=["agent"])
-def agent_ping(host: dict = Depends(require_agent), db: Database = Depends(get_db)):
-    """Verbindungstest des Agents (z. B. nach einer Netzwerkänderung); zählt als Lebenszeichen."""
+def agent_ping(job: int | None = None, host: dict = Depends(require_agent), db: Database = Depends(get_db)):
+    """Verbindungstest des Agents (z. B. nach einer Netzwerkänderung); zählt als Lebenszeichen. Mit ``job``:
+    Lebenszeichen zu einem laufenden Job – „cancel“: true, wenn er abgebrochen wurde (Agent beendet ihn dann)."""
     if host.get("pending"):
         db.touch_pending(host["id"])
         return {"ok": True, "pending": True}
     db.touch_host(host["id"])
+    if job:
+        status = db.job_heartbeat(host["id"], job)
+        return {"ok": True, "cancel": status == "cancelled"}
     return {"ok": True}
 
 
@@ -824,6 +828,15 @@ def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Databa
         return {"jobs": [], "pending": True, "heartbeat_interval": settings.heartbeat_interval,
                 "report_interval": settings.report_interval}
     db.touch_host(host["id"])
+    # Linux-Agent arbeitet Jobs nacheinander ab: fragt er neu, ist ein noch „laufender“ Job verwaist (Ergebnis
+    # verloren). Windows/macOS führen Jobs im Hintergrund aus und fragen währenddessen weiter – dort gelten die Zeitlimits.
+    orphaned = [] if host.get("os_id") in ("windows", "macos") else db.orphan_running_jobs(host["id"])
+    for jid in orphaned:                                     # Ergebnis verloren: weiter wie bei einem Fehlschlag
+        try:
+            from . import updateguard
+            updateguard.on_job_result(db, jid)
+        except Exception:  # noqa: BLE001
+            log.exception("Geprüftes Update nach verlorenem Ergebnis von Job %s", jid)
     from .scheduling import deliver_filter
     jobs = db.claim_jobs(host["id"], deliver_filter(db, host))
     if host.get("role") == "client" and jobs:
@@ -1149,13 +1162,17 @@ def get_job(job_id: int, db: Database = Depends(get_db), user: dict = Depends(ap
 
 @router.post("/jobs/{job_id}/cancel", tags=["admin"])
 def cancel_job(job_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Wartenden oder laufenden Job abbrechen. Einen laufenden beendet der Agent (ab 0.11.19) beim nächsten
+    Lebenszeichen; ein späteres Ergebnis wird verworfen. Geprüftes Update: danach entscheidet die Funktionsprüfung."""
     job = db.get_job(job_id)
     if job:
         require_host(db, user, job["host_id"])
-    if not db.cancel_job(job_id):
-        raise HTTPException(status_code=409, detail="Job ist nicht mehr ausstehend")
+    if not db.cancel_job(job_id, running=True, by=user):
+        raise HTTPException(status_code=409, detail="Job ist schon abgeschlossen")
+    from . import updateguard
+    updateguard.on_job_result(db, job_id)
     db.audit(user, "job.cancel", f"#{job_id}")
-    return {"ok": True}
+    return {"ok": True, "was_running": (job or {}).get("status") == "running"}
 
 
 @router.post("/jobs/{job_id}/now", tags=["admin"])

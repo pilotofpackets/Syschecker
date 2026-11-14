@@ -16,7 +16,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/agent/enroll` | Registrierungs-Token | Agent Enroll |
 | GET | `/api/v1/agent/jobs` | Agent-Token | Agent Jobs |
 | POST | `/api/v1/agent/jobs/{job_id}` | Agent-Token | Agent Job Result |
-| GET | `/api/v1/agent/ping` | Agent-Token | Verbindungstest des Agents (z. B. nach einer Netzwerkänderung); zählt als Lebenszeichen. |
+| GET | `/api/v1/agent/ping` | Agent-Token | Verbindungstest des Agents (z. B. nach einer Netzwerkänderung); zählt als Lebenszeichen. Mit ``job``: Lebenszeichen zu einem laufenden Job – „cancel“: true, wenn er abgebrochen wurde (Agent beendet ihn dann). |
 | POST | `/api/v1/agent/report` | Agent-Token | Agent Report |
 | POST | `/api/v1/windows/setup` | Bauplan-Token | Einrichtungsskript (PowerShell) für die VM mit diesem Bauplan-Token. Wird nach Neustarts erneut geholt, bis die Einrichtung fertig ist. Enthält ggf. das Passwort des Domänen-Beitrittskontos. |
 | POST | `/api/v1/windows/setup/log` | Bauplan-Token | Fortschritt der Einrichtung ins Bauplan-Protokoll; Schritt „fertig“ schließt sie ab. |
@@ -120,7 +120,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/jobs` | viewer | List Jobs |
 | POST | `/api/v1/jobs/bulk` | operator | Create Bulk Jobs |
 | GET | `/api/v1/jobs/{job_id}` | viewer | Get Job |
-| POST | `/api/v1/jobs/{job_id}/cancel` | operator | Cancel Job |
+| POST | `/api/v1/jobs/{job_id}/cancel` | operator | Wartenden oder laufenden Job abbrechen. Einen laufenden beendet der Agent (ab 0.11.19) beim nächsten Lebenszeichen; ein späteres Ergebnis wird verworfen. Geprüftes Update: danach entscheidet die Funktionsprüfung. |
 | POST | `/api/v1/jobs/{job_id}/now` | operator | Wartenden Job sofort ausliefern – ohne auf das Wartungsfenster zu warten (Update-Sperren gelten weiter). |
 | POST | `/api/v1/jobs/{job_id}/retry` | operator | Fehlgeschlagenen oder abgebrochenen Job erneut ausführen: neuer Job mit denselben Parametern. |
 | POST | `/api/v1/jobs/{job_id}/run` | operator | Entwurf (z. B. von einem Fix-Knopf oder mit draft=true angelegt) jetzt ausführen. |

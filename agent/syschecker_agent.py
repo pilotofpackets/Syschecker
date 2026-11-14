@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.18"
+AGENT_VERSION = "0.11.19"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -5673,20 +5673,65 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
     return ("success" if rc == 0 else "failed"), rc, output, after
 
 
+def _descendants(pid: int) -> list:
+    """Alle Nachfahren-Prozesse (aus /proc) – zum Beenden eines abgebrochenen Jobs."""
+    children = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % entry) as fh:
+                ppid = int(fh.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        children.setdefault(ppid, []).append(int(entry))
+    out, todo = [], list(children.get(pid, []))
+    while todo:
+        p = todo.pop()
+        out.append(p)
+        todo.extend(children.get(p, []))
+    return out
+
+
+def kill_job_processes() -> int:
+    """Laufenden Job beenden: alle Kindprozesse des Agents erst mit SIGTERM, nach 5 s mit SIGKILL."""
+    import signal
+    procs = _descendants(os.getpid())
+    for p in procs:
+        try:
+            os.kill(p, signal.SIGTERM)
+        except OSError:
+            pass
+    time.sleep(5)
+    for p in _descendants(os.getpid()):
+        try:
+            os.kill(p, signal.SIGKILL)
+        except OSError:
+            pass
+    return len(procs)
+
+
 class JobHeartbeat:
     """Lebenszeichen, solange ein Job läuft (Klonen, Startskript, Updates …): der Server sähe den Host sonst nach
-    offline_after Sekunden ohne Job-Abfrage als offline an. Eigener Thread mit eigener Verbindung."""
+    offline_after Sekunden ohne Job-Abfrage als offline an. Eigener Thread mit eigener Verbindung. Mit ``job_id``
+    meldet es sich zu diesem Job – hat syschecker ihn abgebrochen, beendet es seine Prozesse."""
 
-    def __init__(self, cfg: dict, state: dict, interval: int):
+    def __init__(self, cfg: dict, state: dict, interval: int, job_id=None):
         import threading
         self.cfg, self.state, self.interval = cfg, dict(state), max(5, int(interval or 15))
+        self.job_id, self.cancelled = job_id, False
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._loop, name="syschecker-heartbeat", daemon=True)
 
     def _loop(self):
         while not self.stop.wait(self.interval):
             try:
-                Client(self.cfg, self.state).request("GET", "/api/v1/agent/ping")
+                path = "/api/v1/agent/ping" + ("?job=%s" % int(self.job_id) if self.job_id else "")
+                resp = Client(self.cfg, self.state).request("GET", path) or {}
+                if resp.get("cancel") and not self.cancelled:
+                    self.cancelled = True
+                    log("Job %s von syschecker abgebrochen – beende ihn" % self.job_id)
+                    kill_job_processes()
             except Exception:  # noqa: BLE001 - z. B. während einer Netzwerkänderung: nächster Versuch
                 pass
 
@@ -5700,8 +5745,47 @@ class JobHeartbeat:
         return False
 
 
+def send_pending_results(cfg: dict, state: dict, client) -> bool:
+    """Ergebnisse, die beim ersten Versuch nicht ankamen (Host kurz offline), nachliefern. False = noch offen."""
+    pending = list(state.get("pending_results") or [])
+    while pending:
+        item = pending[0]
+        try:
+            client.request("POST", "/api/v1/agent/jobs/%s" % item["id"], item["result"])
+        except ApiError as e:
+            if getattr(e, "status", 0) and 400 <= int(e.status) < 500:
+                pending.pop(0)                    # Job gibt es nicht mehr o. Ä.: nicht ewig wiederholen
+                continue
+            break
+        except Exception:  # noqa: BLE001 - Netz noch weg
+            break
+        log("Ergebnis von Job %s nachgeliefert" % item["id"])
+        pending.pop(0)
+    state["pending_results"] = pending
+    save_state(cfg["state_file"], state)
+    return not pending
+
+
+def deliver_result(cfg: dict, state: dict, client, job_id, result: dict) -> None:
+    try:
+        client.request("POST", "/api/v1/agent/jobs/%s" % job_id, result)
+    except ApiError as e:
+        if getattr(e, "status", 0) and 400 <= int(e.status) < 500:
+            log("Ergebnis von Job %s abgelehnt (%s) – z. B. abgebrochen" % (job_id, e))
+            return
+        log("Ergebnis von Job %s nicht zugestellt (%s) – wird nachgeliefert" % (job_id, e))
+        state.setdefault("pending_results", []).append({"id": job_id, "result": result})
+        save_state(cfg["state_file"], state)
+    except Exception as e:  # noqa: BLE001 - Netz weg: Ergebnis aufheben und später nachliefern
+        log("Ergebnis von Job %s nicht zugestellt (%s) – wird nachgeliefert" % (job_id, e))
+        state.setdefault("pending_results", []).append({"id": job_id, "result": result})
+        save_state(cfg["state_file"], state)
+
+
 def process_jobs(cfg: dict, state: dict, backend: PackageBackend) -> int:
     client = Client(cfg, state)
+    if state.get("pending_results") and not send_pending_results(cfg, state, client):
+        return 0                                  # erst die alten Ergebnisse loswerden, sonst keine neuen Jobs
     resp = client.request("GET", "/api/v1/agent/jobs")
     if resp.get("heartbeat_interval"):
         state["heartbeat_interval"] = int(resp["heartbeat_interval"])
@@ -5709,10 +5793,13 @@ def process_jobs(cfg: dict, state: dict, backend: PackageBackend) -> int:
     did_work = 0
     for job in jobs:
         log("Job %s: %s" % (job["id"], job["type"]))
-        with JobHeartbeat(cfg, state, state.get("heartbeat_interval") or cfg.get("job_poll_interval")):
+        with JobHeartbeat(cfg, state, state.get("heartbeat_interval") or cfg.get("job_poll_interval"),
+                          job["id"]) as hb:
             status, rc, output, after = execute_job(job, backend, cfg, state)
-        client.request("POST", "/api/v1/agent/jobs/%s" % job["id"],
-                       {"status": status, "exit_code": rc, "output": output})
+        if hb.cancelled:
+            status, after = "failed", None
+            output = "[Agent] Job auf Anforderung von syschecker abgebrochen.\n" + (output or "")
+        deliver_result(cfg, state, client, job["id"], {"status": status, "exit_code": rc, "output": output})
         did_work += 1
         if after and after[0] == "reboot":
             run(["shutdown", "-r", "+%d" % after[1], "syschecker: geplanter Neustart"])

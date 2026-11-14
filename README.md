@@ -266,6 +266,11 @@ Tokens, Passwörter und Webhook-URLs werden nie wieder angezeigt (auch nicht per
 
 **Massenaktion** (*Jobs → ▶ Massenaktion*, auch von Übersicht und Clients aus): ein Seitenpanel in drei Schritten – *Was soll passieren?* (z. B. Sicherheitsupdates installieren, alle Updates, Neustart, Pakete installieren/entfernen, Agent aktualisieren; weitere Aktionen aufklappbar), *Für welche Maschinen?* (Server/Clients und Auswahl wie „mit Sicherheitsupdates“ oder „mit ausstehendem Neustart“ – passend zur Aktion vorgeschlagen) und *Wann?* (im Wartungsfenster oder sofort). Eine Vorschau zeigt schon beim Auswählen, welche Maschinen den Job bekommen und welche wegen Update-Sperre oder anderem Betriebssystem ausgelassen werden; ohne Treffer wird nichts angelegt. Die Zahl *wartend oder laufend* zählt nur Jobs, die noch ausgeführt werden – kurz fehlgeschlagene automatische Abrufe (*wird wiederholt*) sind erledigt und stehen nur unter *alle*.
 
+**Abbrechen und Zeitlimit:** Wartende **und laufende** Jobs lassen sich abbrechen (Job-Seite, Jobliste in der App, `POST /api/v1/jobs/{id}/cancel`). Einen laufenden Job beendet der Linux-Agent ab 0.11.19 beim nächsten Lebenszeichen (alle paar Sekunden während des Jobs); ein späteres Ergebnis wird verworfen. Bei einem geprüften Update entscheidet danach die Funktionsprüfung, ob der Snapshot gelöscht oder zurückgespielt wird. Hängt ein Job, beendet syschecker ihn selbst als fehlgeschlagen:
+- **Ergebnis verloren:** War der Host gerade kurz offline, als der Job fertig wurde, liefert der Agent ab 0.11.19 das Ergebnis nach, sobald er wieder erreichbar ist. Fragt ein älterer Linux-Agent nach neuen Jobs, obwohl noch einer „läuft“, ist dessen Ergebnis verloren – der Job wird sofort als „Ergebnis nicht angekommen“ beendet.
+- **Kein Lebenszeichen** zu einem laufenden Job seit 10 Minuten (Agent ab 0.11.19).
+- **Zeitlimit je Art:** Git-Update/Startskript: Zeitlimit des Startskripts + 15 min; Updates 3–4 h; Pakete installieren/entfernen 2 h; Inventar, Neustart, Agent-Update 30 min; sonst 6 h. Die Job-Seite zeigt, wann ein laufender Job spätestens endet.
+
 Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehle sind bewusst nicht vorgesehen:
 
 | Typ | apt | dnf |

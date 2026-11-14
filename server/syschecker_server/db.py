@@ -1128,6 +1128,7 @@ class Database:
         ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
         ("users", "language", "TEXT NOT NULL DEFAULT ''"),              # '' = Standardsprache des Servers, de, en
         ("users", "timezone", "TEXT NOT NULL DEFAULT ''"),              # '' = automatisch (Browser), sonst IANA-Name
+        ("jobs", "heartbeat_at", "INTEGER"),                           # letztes Lebenszeichen des Agents zu diesem Job
         ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
         ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity
         ("schedules", "role", "TEXT NOT NULL DEFAULT ''"),               # nur server / client / leer = beide
@@ -1798,11 +1799,38 @@ class Database:
                            (status, exit_code, output[:100000] if output else "", now(), job_id, host_id))
         return cur.rowcount > 0
 
-    def cancel_job(self, job_id: int) -> bool:
-        cur = self.execute("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE id = ? "
-                           "AND status IN ('pending', 'draft')",
-                           (now(), job_id))
+    def cancel_job(self, job_id: int, running: bool = False, by: str = "") -> bool:
+        """Wartenden Job verwerfen; mit ``running`` auch einen laufenden abbrechen (der Agent ab 0.11.19 beendet ihn
+        beim nächsten Lebenszeichen, ein späteres Ergebnis wird verworfen)."""
+        states = ("pending", "draft", "running", "retry") if running else ("pending", "draft")
+        note = f"\n[syschecker] Abgebrochen{' von ' + by if by else ''}."
+        cur = self.execute(f"UPDATE jobs SET status = 'cancelled', finished_at = ?, "
+                           f"output = CASE WHEN status = 'running' THEN COALESCE(output, '') || ? ELSE output END "
+                           f"WHERE id = ? AND status IN ({','.join('?' * len(states))})",
+                           (now(), note, job_id, *states))
         return cur.rowcount > 0
+
+    def orphan_running_jobs(self, host_id: str) -> list[int]:
+        """Der Agent arbeitet Jobs nacheinander ab und fragt erst danach wieder nach neuen. Steht bei der Abfrage noch
+        ein Job auf „läuft“, ist sein Ergebnis nie angekommen (Verbindung weg, Agent neu gestartet) – nicht 6 h
+        hängen lassen."""
+        # erst nach 60 s: eine abgebrochene und sofort wiederholte Abfrage ist kein verlorenes Ergebnis
+        rows = self.query("SELECT id FROM jobs WHERE host_id = ? AND status = 'running' AND started_at < ?",
+                          (host_id, now() - 60))
+        for r in rows:
+            self.execute("UPDATE jobs SET status = 'failed', finished_at = ?, output = COALESCE(output, '') || ? "
+                         "WHERE id = ? AND status = 'running'",
+                         (now(), "\n[syschecker] Ergebnis nicht angekommen – der Agent hat schon neue Jobs abgefragt "
+                                 "(Verbindung unterbrochen oder Agent neu gestartet). Ob der Job gelaufen ist, ist "
+                                 "unbekannt.", r["id"]))
+        return [r["id"] for r in rows]
+
+    def job_heartbeat(self, host_id: str, job_id: int) -> str | None:
+        """Lebenszeichen des Agents zu einem laufenden Job -> aktueller Status (z. B. „cancelled“)."""
+        self.execute("UPDATE jobs SET heartbeat_at = ? WHERE id = ? AND host_id = ? AND status = 'running'",
+                     (now(), job_id, host_id))
+        row = self.one("SELECT status FROM jobs WHERE id = ? AND host_id = ?", (job_id, host_id))
+        return row["status"] if row else None
 
     def list_jobs(self, host_id: str | None = None, limit: int = 200) -> list[dict]:
         sql = ("SELECT j.id, j.host_id, h.hostname, j.type, j.params_json, j.status, j.created_at, j.created_by, "
