@@ -3,7 +3,7 @@
 Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Installation.
 
 > **Neu hier?** Die Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Änderungen je Version: [CHANGELOG.md](CHANGELOG.md); Releases erstellt `tools/release.sh`, installierte Server aktualisieren sich per Knopf (*Verwaltung → syschecker aktualisieren*, [INSTALL.md → B6](INSTALL.md#b6-syschecker-aktualisieren)).
-> **Abnahmetest** gegen ein echtes Test-Proxmox: [docs/abnahme.md](docs/abnahme.md).
+> **Abnahmetest** gegen ein echtes Test-Proxmox: [docs/abnahme.md](docs/abnahme.md). Was als Nächstes kommt: [ROADMAP.md](ROADMAP.md).
 > **Sicherheit:** Rechte des Agents, Firewall-Ports und Kommunikationswege stehen in [docs/sicherheit.md](docs/sicherheit.md), alle Netzwerkzugriffe kompakt in [docs/netzwerk.md](docs/netzwerk.md).
 
 - **Inventar**: installierte Pakete inkl. Version, Kernel (laufend und installiert), OS, Hardware, Datenträger, Netzwerk, fehlgeschlagene systemd-Units
