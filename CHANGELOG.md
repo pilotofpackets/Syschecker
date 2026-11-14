@@ -1,0 +1,45 @@
+# Changelog
+
+Alle nennenswerten Änderungen an syschecker. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
+Versionen nach [Semantic Versioning](https://semver.org/lang/de/). Ein Release ist ein Git-Tag `vX.Y.Z`
+(`tools/release.sh`); installierte Server zeigen neue Releases unter *Verwaltung → syschecker aktualisieren*.
+Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
+
+## [Unveröffentlicht]
+
+## [0.13.0] – 2026-11-14
+
+Erstes Release mit Versionsnummer, Changelog und Update-Knopf. Es fasst die Entwicklung bis hierher zusammen.
+
+### Neu
+- **syschecker aktualisieren:** Releases als Git-Tags, `CHANGELOG.md`, `tools/release.sh` (Tag, Quellarchiv mit
+  Prüfsummen, Docker-Image). Der Updater auf dem syschecker-Host (`tools/install-updater.sh`) meldet neue Releases
+  samt Changelog; *Verwaltung → syschecker aktualisieren* installiert sie auf Knopfdruck – Datenbank sichern, neu
+  bauen und starten, prüfen, bei einem Fehler automatisch zurück auf die vorige Version. Meldungen „Neue
+  syschecker-Version verfügbar“, „aktualisiert“, „Update fehlgeschlagen“.
+- **Jobs abbrechen**, auch laufende; Zeitlimit je Job-Art; verlorene Ergebnisse werden erkannt bzw. vom Agent
+  nachgeliefert.
+- **Baupläne:** Serien (`lxws01`, `lxws02` …) mit IP-Bereich, Profil an Proxmox-Template gebunden, Verantwortliche
+  vorgeben, neue Maschinen komplett fertig bauen (alle Updates, Neustart, alte Kernel, ohne Wartungsfenster),
+  Einrichtungsphase ohne Fehlalarme, „Komplett neu aufsetzen“, Gateway-Prüfung vor dem Bau; die VM wartet ohne
+  Zeitlimit, bis das Netz steht.
+- **VM-Sicherung:** Ziele Proxmox-Storage, PBS, S3, SFTP, FTP, Borg, Restic (auch Storage Box mit Passwort) und
+  Rclone, verschlüsselt; Zwischenablage wird angelegt; Kopien am Ziel regelmäßig geprüft; Sicherungs-Übersicht nach
+  der 3-2-1-Regel; Wiederherstellungstest; Wiederherstellen direkt aus syschecker; Inhalt externer Ziele anzeigen und
+  einzelne Stände zurückholen; monatlicher Sicherungsbericht als PDF.
+- **Proxmox:** PBS-Anbindung, SMART/SSD-Abnutzung der Nodes, VM-Laufzeit, Templates als eigene Liste.
+- **Geprüftes Update für Docker und Git:** Snapshot, Funktionsprüfung, bei Fehlern zurückspielen.
+- **Git-Projekte:** Verzeichnisse als einzelne Felder freigeben (Empfehlung `/srv`, auch `/var`), Klonen mit
+  Zielvorschlag, Anleitung „So geht's“.
+- **Zeitzone je Benutzer** für alle Zeiten (Seiten, Downloads, Protokolle, App).
+- **Oberfläche:** alle Seiten modern, Anlegen und Bearbeiten im Seitenpanel, Teil-Aktualisierung ohne Unterbrechung,
+  Eingaben gehen bei Fehlern nie verloren, Barrierefreiheit, Deutsch und Englisch.
+
+### Geändert
+- Sicherungsziele: alle Server-Schlüssel (ed25519, ECDSA, RSA) werden hinterlegt – rclone scheiterte sonst mit
+  „knownhosts: key mismatch“.
+- `fwupd-refresh` auf VMs wird abgeschaltet und nicht mehr als Fehler gemeldet.
+
+### Agent
+- Linux-Agent **0.11.19**: Lebenszeichen je Job, Abbruch auf Anforderung, Ergebnisse werden nachgeliefert, wenn der
+  Server kurz nicht erreichbar war; `/var` als Git-Freigabe; alte Kernel aufräumen; Tastatur auf Ubuntu-Cloud-Images.

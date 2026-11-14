@@ -108,3 +108,34 @@ def server_save(request: Request, url: str = Form(""), action: str = Form("save"
     set_url(db, settings, user, url)
     return redirect("/settings/server", msg=f"Neue Adresse {url} gilt ab sofort; Agents stellen beim nächsten "
                                             "Bericht um (spätestens nach dem Berichtsintervall)")
+
+
+# --------------------------------------------------------------------------
+# syschecker aktualisieren (Updater auf dem Host, siehe selfupdate.py)
+# --------------------------------------------------------------------------
+
+@router.get("/settings/update", response_class=HTMLResponse)
+def update_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    from . import selfupdate
+    from .provisioning import base_url
+    return render(request, "settings_update.html", st=selfupdate.status(db), token=None, url=base_url(request))
+
+
+@router.post("/settings/update")
+def update_request(version: str = Form(...), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    from . import selfupdate
+    try:
+        selfupdate.request_update(db, version.strip(), user)
+    except ValueError as e:
+        return redirect("/settings/update", err=str(e))
+    return redirect("/settings/update", msg=f"Update auf {version} angefordert – der Updater beginnt innerhalb einer "
+                                            "Minute. syschecker ist währenddessen kurz nicht erreichbar.")
+
+
+@router.post("/settings/update/token", response_class=HTMLResponse)
+def update_token(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    from . import selfupdate
+    token = selfupdate.new_token(db)
+    db.audit(user, "system.updater_token", "neu erzeugt")
+    from .provisioning import base_url
+    return render(request, "settings_update.html", st=selfupdate.status(db), token=token, url=base_url(request))

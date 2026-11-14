@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**385 Endpunkte.**
+**391 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -478,7 +478,13 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | PUT | `/api/v1/pbs/{sid}` | admin | Ändern; ein leeres token_secret behält das gespeicherte, fetch_fingerprint=true übernimmt den Fingerprint neu. |
 | POST | `/api/v1/pbs/{sid}/check` | operator | Jetzt prüfen (sonst alle 5 Minuten mit der Proxmox-Überwachung). |
 | GET | `/api/v1/seclog` | viewer | Sicherheitsprotokoll-Einträge der Hosts (neueste zuerst). Filter: host_id, kind, days (1, 7, 30). |
+| GET | `/api/v1/system/update` | admin | Installierte Version, neuere Releases mit Changelog, ob der Updater läuft, Zustand eines Updates. |
+| POST | `/api/v1/system/update` | admin | Update auf ein neueres Release anfordern: {"version": "0.14.0"}. Der Updater holt es innerhalb einer Minute ab (Datenbank sichern, Tag auschecken, neu starten, prüfen – bei einem Fehler zurück auf die vorige Version). |
+| POST | `/api/v1/system/updater-token` | admin | Neues Token für den Updater (ersetzt ein altes) – nur einmal im Klartext; für tools/install-updater.sh. |
 | GET | `/api/v1/update-guards` | viewer | Geprüfte Docker-/Git-Updates (neueste zuerst): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, dazu Snapshot, Prüfungen, Job-IDs (Update, Prüfung, Prüfung nach dem Zurücks |
+| POST | `/api/v1/updater/backup` | angemeldet | Für den Updater: vor dem Update die Datenbank sichern (wie Verwaltung → Sicherung). |
+| GET | `/api/v1/updater/poll` | angemeldet | Für den Updater: ist ein Update angefordert? -> {"update": "0.14.0" / null, "current": "0.13.0"} |
+| POST | `/api/v1/updater/status` | angemeldet | Für den Updater: Modus, verfügbare Releases mit Changelog und Fortschritt eines Updates ({"state": "running" / "ok" / "failed" / "rolled_back", "target", "message", "log"}). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
 | GET | `/api/v1/windows/prepare-template.ps1` | viewer | Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |
 | GET | `/api/v1/windows/unattend.xml` | viewer | Antwortdatei für sysprep (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |

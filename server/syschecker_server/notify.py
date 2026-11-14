@@ -78,6 +78,9 @@ EVENTS = {
     "git_failed": ("Git-Projekt: Abgleich, Pull oder Startskript fehlgeschlagen", True),
     "update_rolled_back": ("Docker-/Git-Update nicht in Ordnung – Snapshot zurückgespielt", True),
     "update_check_failed": ("Funktionsprüfung nach Docker-/Git-Update fehlgeschlagen (nicht zurückgespielt)", True),
+    "system_update_available": ("Neue syschecker-Version verfügbar", True),
+    "system_update_ok": ("syschecker aktualisiert", True),
+    "system_update_failed": ("syschecker-Update fehlgeschlagen", True),
 }
 SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warning", "container_problem": "critical",
             "reboot": "warning", "container_update": "info", "online": "ok", "container_recovered": "ok",
@@ -94,7 +97,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "client_orphaned": "warning", "device_discovered": "info", "host_security": "critical",
             "vm_moved": "info", "vm_move_failed": "critical", "vm_restored": "ok", "vm_restore_failed": "critical",
             "git_update": "info", "git_pulled": "ok", "git_failed": "critical",
-            "update_rolled_back": "critical", "update_check_failed": "critical"}
+            "update_rolled_back": "critical", "update_check_failed": "critical",
+            "system_update_available": "info", "system_update_ok": "ok", "system_update_failed": "critical"}
 # Während der Einrichtung einer neuen Maschine (Bauplan) erwartete Zwischenstände – nicht melden
 SETUP_QUIET = {"offline", "online", "reboot", "firewall", "port_opened", "baseline", "security", "security_overdue",
                "unit_failed", "resources", "health_recovered", "min_version", "config_changed", "ssh_key",

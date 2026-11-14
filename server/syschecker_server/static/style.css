@@ -1025,3 +1025,5 @@ pre.cmd { margin: 0; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; 
   .restore-item .ri-size { text-align: left; }
 }
 .restore-item > summary .ri-when, .restore-item > summary .ri-size { color: var(--text); }
+/* Changelog eines Releases (Markdown als Text) */
+pre.changelog { white-space: pre-wrap; font-family: inherit; font-size: 14px; line-height: 1.55; background: transparent; border: 0; padding: 0; margin: 0; }

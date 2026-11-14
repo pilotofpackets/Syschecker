@@ -971,3 +971,71 @@ def windows_save(body: dict = Body(...), user: str = Depends(ADMIN), db: Databas
     db.audit(user, "windows.settings", f"Domäne {cfg['domain'] or '–'}, Konto {cfg['join_user'] or '–'}")
     return windows_get(user, db)
 
+
+
+# --------------------------------------------------------------------------
+# syschecker selbst aktualisieren (Updater auf dem syschecker-Host, siehe selfupdate.py)
+# --------------------------------------------------------------------------
+
+@router.get("/system/update")
+def system_update_status(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Installierte Version, neuere Releases mit Changelog, ob der Updater läuft, Zustand eines Updates."""
+    from . import selfupdate
+    return selfupdate.status(db)
+
+
+@router.post("/system/update")
+def system_update_request(body: dict = Body(...), user: str = Depends(api_role("admin")),
+                          db: Database = Depends(get_db)):
+    """Update auf ein neueres Release anfordern: {"version": "0.14.0"}. Der Updater holt es innerhalb einer Minute ab
+    (Datenbank sichern, Tag auschecken, neu starten, prüfen – bei einem Fehler zurück auf die vorige Version)."""
+    from . import selfupdate
+    try:
+        selfupdate.request_update(db, str(body.get("version") or ""), user)
+    except ValueError as e:
+        raise _bad(e)
+    return selfupdate.status(db)
+
+
+@router.post("/system/updater-token")
+def system_updater_token(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Neues Token für den Updater (ersetzt ein altes) – nur einmal im Klartext; für tools/install-updater.sh."""
+    from . import selfupdate
+    token = selfupdate.new_token(db)
+    db.audit(user, "system.updater_token", "neu erzeugt")
+    return {"token": token}
+
+
+def _updater(request: Request, db: Database = Depends(get_db)) -> bool:
+    from . import selfupdate
+    auth = request.headers.get("authorization", "")
+    if not (auth.lower().startswith("bearer ") and selfupdate.check_token(db, auth[7:].strip())):
+        raise HTTPException(status_code=401, detail="Updater-Token ungültig")
+    return True
+
+
+@router.get("/updater/poll", tags=["updater"])
+def updater_poll(ok: bool = Depends(_updater), db: Database = Depends(get_db)):
+    """Für den Updater: ist ein Update angefordert? -> {"update": "0.14.0" | null, "current": "0.13.0"}"""
+    from . import selfupdate
+    return selfupdate.poll(db)
+
+
+@router.post("/updater/status", tags=["updater"])
+def updater_status(request: Request, body: dict = Body(...), ok: bool = Depends(_updater),
+                   db: Database = Depends(get_db)):
+    """Für den Updater: Modus, verfügbare Releases mit Changelog und Fortschritt eines Updates
+    ({"state": "running" | "ok" | "failed" | "rolled_back", "target", "message", "log"})."""
+    from . import selfupdate
+    selfupdate.report(db, body, getattr(request.app.state, "notifier", None))
+    return {"ok": True}
+
+
+@router.post("/updater/backup", tags=["updater"])
+def updater_backup(request: Request, ok: bool = Depends(_updater), db: Database = Depends(get_db)):
+    """Für den Updater: vor dem Update die Datenbank sichern (wie Verwaltung → Sicherung)."""
+    try:
+        info = backup.create_backup(db, request.app.state.settings, reason="vor syschecker-Update")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"Sicherung fehlgeschlagen: {e}")
+    return {"ok": True, "name": info.get("name") if isinstance(info, dict) else str(info)}

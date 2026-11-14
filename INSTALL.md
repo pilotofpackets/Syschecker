@@ -317,8 +317,28 @@ HTTPS dann über einen vorhandenen Reverse-Proxy oder direkt im Server (`SYSCHEC
 
 ### B6. syschecker aktualisieren
 
+syschecker erscheint in **Releases** (Git-Tags `v0.13.0`, `v0.14.0` …, Änderungen in [CHANGELOG.md](CHANGELOG.md)).
+
+**Mit dem Update-Knopf (empfohlen):** Einmal den Updater einrichten – *Verwaltung → syschecker aktualisieren →
+Updater einrichten* zeigt den Befehl mit Adresse und Token:
+
 ```bash
-cd System-Checker && git pull
+cd System-Checker
+sudo sh tools/install-updater.sh --url https://syschecker.firma.lan --token upd_…
+```
+
+Er läuft danach als systemd-Timer jede Minute (`systemctl status syschecker-updater.timer`), holt die Tags aus dem
+Repository (mit dem Git-Zugang der Installation) und meldet neue Releases samt Changelog. Auf der Seite dann
+**Auf 0.14.0 aktualisieren**: Der Updater sichert die Datenbank, checkt das Release aus, baut und startet neu und
+wartet, bis syschecker die neue Version meldet. Klappt das nicht innerhalb von 5 Minuten, geht er automatisch auf die
+vorige Version zurück. Ablauf und Ergebnis stehen auf der Seite und als Meldung („syschecker aktualisiert“ bzw.
+„Update fehlgeschlagen“). Er erkennt selbst, ob syschecker mit Docker Compose oder als systemd-Dienst läuft
+(B5); sonst `--mode compose|systemd` angeben. Protokoll: `journalctl -u syschecker-updater`.
+
+**Von Hand:**
+
+```bash
+cd System-Checker && git fetch --tags && git checkout v0.14.0
 sudo docker compose -f deploy/docker-compose.yml up -d --build
 ```
 

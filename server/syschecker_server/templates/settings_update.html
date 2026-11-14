@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}syschecker aktualisieren{% endblock %}
+{% block content %}
+{{ m.page_head('syschecker aktualisieren', 'Installiert ist Version ' ~ st.version ~ '. Neue Releases installiert der Updater auf dem syschecker-Host – mit Sicherung vorher und automatischem Zurückgehen, wenn etwas nicht klappt.') }}
+
+{% if token %}
+<div class="panel">
+  {{ m.sec_head('Updater einrichten', 'Einmal auf dem syschecker-Host als root ausführen, im Ordner der Installation.') }}
+  <pre class="mono" style="white-space:pre-wrap">cd System-Checker
+sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
+  <p class="help" style="margin:6px 0 0">Das Token steht nur jetzt im Klartext da. Es darf nur Releases melden und angeforderte Updates abholen. Der Updater läuft als systemd-Timer jede Minute (<code>systemctl status syschecker-updater.timer</code>) und erkennt selbst, ob syschecker mit Docker Compose oder als Dienst läuft.</p>
+</div>
+{% endif %}
+
+<div class="panel">
+  {% if not st.configured %}
+  {{ m.sec_head('Updater noch nicht eingerichtet', 'Der Updater ist ein kleines Programm auf dem syschecker-Host (tools/syschecker-updater.py). Er holt die Releases aus dem Git-Repository der Installation und spielt Updates ein – der Server selbst kann sich nicht neu bauen.') }}
+  <form method="post" action="/settings/update/token"><button type="submit">Updater einrichten</button></form>
+  {% elif st.state in ('requested', 'running') %}
+  {{ m.sec_head('Update auf ' ~ st.target ~ ' ' ~ st.state_label, 'Datenbank sichern → Release auschecken → neu bauen und starten → prüfen. syschecker ist dabei kurz nicht erreichbar; diese Seite lädt danach von selbst neu.') }}
+  <pre class="mono" style="white-space:pre-wrap;max-height:360px;overflow:auto" data-live>{{ st.log or 'Warte auf den Updater …' }}</pre>
+  {% elif st.latest %}
+  {{ m.sec_head('Version ' ~ st.latest ~ ' ist verfügbar', 'Installiert ist ' ~ st.version ~ '. Was sich ändert:') }}
+  {% for a in st.available %}
+  <details class="fold"{% if loop.first %} open{% endif %}><summary>{{ a.version }}{% if a.date %} <span class="muted">· {{ a.date }}</span>{% endif %}</summary>
+    <div class="fold-body"><pre class="changelog">{{ a.notes or 'Kein Changelog-Eintrag.' }}</pre></div></details>
+  {% endfor %}
+  {% if st.connected %}
+  <form method="post" action="/settings/update" style="margin-top:14px" data-confirm="syschecker auf {{ st.latest }} aktualisieren?&#10;&#10;Vorher wird die Datenbank gesichert. syschecker ist ein bis zwei Minuten nicht erreichbar. Klappt der Start nicht, geht der Updater automatisch auf {{ st.version }} zurück.">
+    <input type="hidden" name="version" value="{{ st.latest }}">
+    <button type="submit">Auf {{ st.latest }} aktualisieren</button>
+  </form>
+  {% endif %}
+  {% else %}
+  {{ m.sec_head('syschecker ist aktuell', 'Version ' ~ st.version ~ ' – es gibt kein neueres Release.') }}
+  {% endif %}
+
+  {% if st.configured %}
+  <dl class="facts" style="margin-top:16px">
+    <dt>Updater</dt><dd>{% if st.connected %}<span class="badge ok">verbunden</span> zuletzt {{ st.seen_at|ago }}{% if st.mode %} · {{ {'compose': 'Docker Compose', 'systemd': 'systemd-Dienst'}.get(st.mode, st.mode) }}{% endif %}{% elif st.seen_at %}<span class="badge crit">meldet sich nicht</span> zuletzt {{ st.seen_at|ago }} – <code>systemctl status syschecker-updater.timer</code> auf dem Host prüfen{% else %}<span class="badge warn">noch nicht gemeldet</span> – Befehl zum Einrichten ausgeführt?{% endif %}</dd>
+    {% if st.finished_at and st.state in ('ok', 'failed', 'rolled_back') %}<dt>Letztes Update</dt><dd><span class="badge {{ 'ok' if st.state == 'ok' else 'crit' }}">{{ st.state_label }}</span> {{ st.target }} · {{ st.finished_at|dt }}{% if st.message %}<div class="muted" style="font-size:13px;margin-top:4px">{{ st.message }}</div>{% endif %}</dd>{% endif %}
+  </dl>
+  {% if st.log and st.state in ('failed', 'rolled_back') %}<details class="fold"><summary>Ablauf des letzten Updates</summary><div class="fold-body"><pre class="mono" style="white-space:pre-wrap;max-height:360px;overflow:auto">{{ st.log }}</pre></div></details>{% endif %}
+  <details class="fold"><summary>Updater neu einrichten</summary><div class="fold-body">
+    <p class="help" style="margin-top:0">Erzeugt ein neues Token; das alte gilt dann nicht mehr. Danach den angezeigten Befehl auf dem Host erneut ausführen.</p>
+    <form method="post" action="/settings/update/token" data-confirm="Neues Updater-Token erzeugen? Das alte gilt dann nicht mehr."><button class="secondary small" type="submit">Neues Token</button></form>
+  </div></details>
+  {% endif %}
+</div>
+{% endblock %}
