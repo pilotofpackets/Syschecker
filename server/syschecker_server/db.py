@@ -1101,6 +1101,14 @@ def now() -> int:
     return int(time.time())
 
 
+# Fehlgeschlagene Jobs, die später auf demselben Host mit derselben Aktion und denselben Parametern erfolgreich liefen
+# (z. B. „↻ erneut“), gelten als erledigt: nicht mehr als Fehlschlag zählen, nicht mehr rot zeigen.
+RESOLVE_SQL = ("UPDATE jobs AS f SET resolved_by = (SELECT MIN(s.id) FROM jobs s WHERE s.host_id = f.host_id "
+               "AND s.type = f.type AND s.params_json = f.params_json AND s.status = 'success' AND s.id > f.id) "
+               "WHERE f.status = 'failed' AND EXISTS (SELECT 1 FROM jobs s WHERE s.host_id = f.host_id "
+               "AND s.type = f.type AND s.params_json = f.params_json AND s.status = 'success' AND s.id > f.id)")
+
+
 class Database:
     def __init__(self, path: str):
         if path != ":memory:":
@@ -1129,6 +1137,7 @@ class Database:
         ("users", "language", "TEXT NOT NULL DEFAULT ''"),              # '' = Standardsprache des Servers, de, en
         ("users", "timezone", "TEXT NOT NULL DEFAULT ''"),              # '' = automatisch (Browser), sonst IANA-Name
         ("jobs", "heartbeat_at", "INTEGER"),                           # letztes Lebenszeichen des Agents zu diesem Job
+        ("jobs", "resolved_by", "INTEGER"),                            # fehlgeschlagen, aber später erfolgreich wiederholt
         ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
         ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity
         ("schedules", "role", "TEXT NOT NULL DEFAULT ''"),               # nur server / client / leer = beide
@@ -1246,6 +1255,8 @@ class Database:
             cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
             if column not in cols:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        # Fehlschläge, die schon vor dieser Version erfolgreich wiederholt wurden, als erledigt markieren
+        self.conn.execute(RESOLVE_SQL + " AND f.resolved_by IS NULL", ())
 
     # -- Grundfunktionen ---------------------------------------------------
 
@@ -1797,7 +1808,18 @@ class Database:
         cur = self.execute("UPDATE jobs SET status = ?, exit_code = ?, output = ?, finished_at = ? "
                            "WHERE id = ? AND host_id = ? AND status = 'running'",
                            (status, exit_code, output[:100000] if output else "", now(), job_id, host_id))
+        if cur.rowcount and status == "success":
+            self.resolve_failed_by(job_id)
         return cur.rowcount > 0
+
+    def resolve_failed_by(self, job_id: int) -> int:
+        """Frühere Fehlschläge derselben Aktion auf demselben Host als erledigt markieren (Wiederholung erfolgreich)."""
+        job = self.one("SELECT host_id, type, params_json FROM jobs WHERE id = ?", (job_id,))
+        if not job:
+            return 0
+        return self.execute("UPDATE jobs SET resolved_by = ? WHERE host_id = ? AND type = ? AND params_json = ? "
+                            "AND status = 'failed' AND id < ? AND resolved_by IS NULL",
+                            (job_id, job["host_id"], job["type"], job["params_json"], job_id)).rowcount
 
     def cancel_job(self, job_id: int, running: bool = False, by: str = "") -> bool:
         """Wartenden Job verwerfen; mit ``running`` auch einen laufenden abbrechen (der Agent ab 0.11.19 beendet ihn
@@ -1834,7 +1856,8 @@ class Database:
 
     def list_jobs(self, host_id: str | None = None, limit: int = 200) -> list[dict]:
         sql = ("SELECT j.id, j.host_id, h.hostname, j.type, j.params_json, j.status, j.created_at, j.created_by, "
-               "j.started_at, j.finished_at, j.exit_code, j.immediate, j.pre_snapshot FROM jobs j JOIN hosts h ON h.id = j.host_id ")
+               "j.started_at, j.finished_at, j.exit_code, j.immediate, j.pre_snapshot, j.resolved_by "
+               "FROM jobs j JOIN hosts h ON h.id = j.host_id ")
         params: tuple = ()
         if host_id:
             sql += "WHERE j.host_id = ? "

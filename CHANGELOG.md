@@ -18,7 +18,8 @@ Erstes Release mit Versionsnummer, Changelog und Update-Knopf. Es fasst die Entw
   bauen und starten, prüfen, bei einem Fehler automatisch zurück auf die vorige Version. Meldungen „Neue
   syschecker-Version verfügbar“, „aktualisiert“, „Update fehlgeschlagen“.
 - **Jobs abbrechen**, auch laufende; Zeitlimit je Job-Art; verlorene Ergebnisse werden erkannt bzw. vom Agent
-  nachgeliefert.
+  nachgeliefert. Ein fehlgeschlagener Job, der später mit derselben Aktion erfolgreich wiederholt wurde, gilt als
+  erledigt (zählt nicht mehr unter „fehlgeschlagen“).
 - **Baupläne:** Serien (`lxws01`, `lxws02` …) mit IP-Bereich, Profil an Proxmox-Template gebunden, Verantwortliche
   vorgeben, neue Maschinen komplett fertig bauen (alle Updates, Neustart, alte Kernel, ohne Wartungsfenster),
   Einrichtungsphase ohne Fehlalarme, „Komplett neu aufsetzen“, Gateway-Prüfung vor dem Bau; die VM wartet ohne

@@ -26,9 +26,9 @@
 </div>
 <div class="rowlist" style="--rl-cols: 140px minmax(0, 1.5fr) minmax(0, 1fr) 150px auto">
   {% for j in jobs %}
-  {% set tone = 'ok' if j.status == 'success' else 'crit' if j.status == 'failed' else 'warn' if j.status in ('pending', 'running') else '' %}
+  {% set tone = 'ok' if j.status == 'success' else '' if j.resolved_by else 'crit' if j.status == 'failed' else 'warn' if j.status in ('pending', 'running') else '' %}
   <div class="rl-row">
-    <div>{{ m.jobstatus(j.status) }}</div>
+    <div>{{ m.jobstatus(j.status, j.resolved_by) }}</div>
     <div class="rl-main"><div class="rl-title"><a href="/jobs/{{ j.id }}">{{ JOB_TYPES.get(j.type, j.type) }}</a>
         {% if j.exit_code is not none and j.status == 'failed' %}<span class="muted" style="font-weight:400;font-size:12px">Exit {{ j.exit_code }}</span>{% endif %}</div>
       <div class="rl-sub">{% if j.params %}{{ m.params(j.params) }}{% endif %}

@@ -116,7 +116,8 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
         o.metric("syschecker_jobs", "Jobs nach Status", jobs.get(st, 0), {"status": st})
     day = int(at) - 86400
     o.metric("syschecker_jobs_failed_24h", "In den letzten 24 Stunden fehlgeschlagene Jobs",
-             db.one("SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND finished_at >= ?", (day,))["n"])
+             db.one("SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND resolved_by IS NULL "
+                    "AND finished_at >= ?", (day,))["n"])
     notes = {r["status"]: r["n"] for r in db.query("SELECT status, COUNT(*) AS n FROM notifications GROUP BY status")}
     for st in ("pending", "failed"):
         o.metric("syschecker_notifications", "Benachrichtigungen, die noch nicht oder nicht zugestellt wurden",

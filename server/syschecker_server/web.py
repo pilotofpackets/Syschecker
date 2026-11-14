@@ -1274,10 +1274,12 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
     # „retry“ = kurzer Fehlschlag eines automatischen Abrufs, der neue Versuch ist ein eigener Job – also erledigt
     groups = {"open": ("pending", "running", "draft"), "failed": ("failed",), "success": ("success",),
               "cancelled": ("cancelled",)}
-    counts = {k: sum(1 for j in rows if j["status"] in v) for k, v in groups.items()}
+    # Fehlschläge, die später erfolgreich wiederholt wurden, sind erledigt: nicht mehr unter „fehlgeschlagen“
+    in_group = (lambda j, k: j["status"] in groups[k] and not (k == "failed" and j.get("resolved_by")))
+    counts = {k: sum(1 for j in rows if in_group(j, k)) for k in groups}
     counts["all"] = len(rows)
     if status in groups:
-        rows = [j for j in rows if j["status"] in groups[status]]
+        rows = [j for j in rows if in_group(j, status)]
     if q:
         ql = q.lower()
         rows = [j for j in rows if ql in (j.get("hostname") or "").lower() or ql in j["type"].lower()

@@ -133,3 +133,33 @@ def test_descendants_found():
         assert p.pid in agent._descendants(__import__("os").getpid())
     finally:
         p.kill()
+
+
+def test_failed_job_resolved_by_successful_retry(app, client, web, api):
+    db = app.state.db
+    hid, a = _agent(app, client)
+    jid = db.create_job(hid, "upgrade", {"security_only": True}, "admin", immediate=True)
+    a.get("/api/v1/agent/jobs")
+    a.post(f"/api/v1/agent/jobs/{jid}", json={"status": "failed", "exit_code": 100, "output": "dpkg gesperrt"})
+    assert "fehlgeschlagen" in web.get("/jobs?status=failed").text and f"/jobs/{jid}" in web.get("/jobs?status=failed").text
+    r = web.post(f"/jobs/{jid}/retry", follow_redirects=False)
+    new = int(r.headers["location"].split("/jobs/")[1].split("?")[0])
+    db.execute("UPDATE jobs SET started_at = started_at WHERE id = ?", (new,))
+    a.get("/api/v1/agent/jobs")
+    a.post(f"/api/v1/agent/jobs/{new}", json={"status": "success", "exit_code": 0, "output": "ok"})
+    assert db.get_job(jid)["resolved_by"] == new
+    page = web.get("/jobs?status=failed").text
+    assert f'href="/jobs/{jid}"' not in page                                  # nicht mehr unter „fehlgeschlagen“
+    assert "fehlgeschlagen, erledigt" in web.get(f"/hosts/{hid}?tab=jobs").text
+    assert f"Job #{new}" in web.get(f"/jobs/{jid}").text
+    assert api.get(f"/api/v1/jobs/{jid}").json()["resolved_by"] == new
+    from syschecker_server import export
+    assert export.summary(db, 300)["jobs_failed_24h"] == 0
+    # andere Parameter: kein Erledigen
+    j2 = db.create_job(hid, "install", {"packages": ["htop"]}, "admin", immediate=True)
+    a.get("/api/v1/agent/jobs")
+    a.post(f"/api/v1/agent/jobs/{j2}", json={"status": "failed", "exit_code": 1})
+    j3 = db.create_job(hid, "install", {"packages": ["curl"]}, "admin", immediate=True)
+    a.get("/api/v1/agent/jobs")
+    a.post(f"/api/v1/agent/jobs/{j3}", json={"status": "success", "exit_code": 0})
+    assert db.get_job(j2)["resolved_by"] is None

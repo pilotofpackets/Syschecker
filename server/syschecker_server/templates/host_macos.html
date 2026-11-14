@@ -185,7 +185,7 @@
   <div class="panel">
     <table><tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
       {% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
-        <td>{{ m.jobstatus(j.status) }} {{ m.retry_button(j, can('operator')) }}{% if j.held_until %} <span class="badge">wartet {{ j.held_until }}</span> {{ m.now_button(j, can('operator'), '/hosts/' ~ host.id ~ '?tab=jobs') }}{% endif %}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
+        <td>{{ m.jobstatus(j.status, j.resolved_by) }} {{ m.retry_button(j, can('operator')) }}{% if j.held_until %} <span class="badge">wartet {{ j.held_until }}</span> {{ m.now_button(j, can('operator'), '/hosts/' ~ host.id ~ '?tab=jobs') }}{% endif %}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
       {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}</table>
   </div>
 {% endif %}

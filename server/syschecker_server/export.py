@@ -244,7 +244,8 @@ def summary(db: Database, offline_after: int) -> dict:
         "proxmox_vms": one("SELECT COUNT(*) AS n FROM proxmox_vms WHERE template = 0"),
         "proxmox_problems": _pve_problems(db),
         "jobs_pending": one("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')"),
-        "jobs_failed_24h": one(f"SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND finished_at > "
+        "jobs_failed_24h": one(f"SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND resolved_by IS NULL "
+                               f"AND finished_at > "
                                f"{int(_time.time()) - 86400}"),
         # weitere Kacheln der Übersicht
         "patch_overdue": one("SELECT COUNT(DISTINCT host_id) AS n FROM host_health WHERE kind = 'patch'"),
