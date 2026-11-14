@@ -7,6 +7,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Abnahmetest** `tools/abnahme.py` gegen eine echte Test-Installation mit Test-Proxmox: Bauplan bis Agent,
+  Einrichtung, Jobs, Abbrechen, Neustart mitten im Job, Sicherung mit Zurückholen, Aufräumen
+  ([docs/abnahme.md](docs/abnahme.md)).
+
 ## [0.13.0] – 2026-11-14
 
 Erstes Release mit Versionsnummer, Changelog und Update-Knopf. Es fasst die Entwicklung bis hierher zusammen.
