@@ -55,7 +55,7 @@ git archive --format=tar --prefix="syschecker-$VERSION/" "$TAG" | gzip -n > "dis
 (cd dist && sha256sum "syschecker-$VERSION.tar.gz" > SHA256SUMS)
 say "dist/syschecker-$VERSION.tar.gz und dist/SHA256SUMS"
 
-if command -v docker >/dev/null 2>&1; then
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     say "Docker-Image bauen"
     docker build -t "syschecker:$VERSION" .
     if [ -n "$IMAGE" ]; then
@@ -67,7 +67,7 @@ if command -v docker >/dev/null 2>&1; then
         fi
     fi
 else
-    echo "(Docker nicht vorhanden – kein Image gebaut; die Installationen bauen es beim Update selbst)"
+    echo "(Docker nicht verfügbar – kein Image gebaut; die Installationen bauen es beim Update selbst)"
 fi
 
 say "Fertig. Jetzt veröffentlichen:  git push origin HEAD --tags"

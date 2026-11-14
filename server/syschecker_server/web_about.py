@@ -18,6 +18,38 @@ router = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1", tags=["reports"])
 
 # Neu in dieser Version (kurz, für die Seite „Über“)
+def _changelog_text() -> str:
+    """CHANGELOG.md der Installation: Repository (git-Installation) bzw. /app im Docker-Image."""
+    from pathlib import Path
+    for p in (Path(__file__).resolve().parents[2] / "CHANGELOG.md", Path.cwd() / "CHANGELOG.md",
+              Path("/app/CHANGELOG.md")):
+        try:
+            return p.read_text(encoding="utf-8")
+        except OSError:
+            continue
+    return ""
+
+
+def release_notes(version: str, text: str | None = None) -> list[str]:
+    """Punkte des Abschnitts „## [version]“ aus CHANGELOG.md als einfache Sätze (ohne Markdown)."""
+    import re
+    text = _changelog_text() if text is None else text
+    items, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if inside:
+                break
+            inside = line.startswith(f"## [{version}]")
+            continue
+        if not inside:
+            continue
+        if line.startswith("- "):
+            items.append(line[2:].strip())
+        elif line.startswith("  ") and items and line.strip():
+            items[-1] += " " + line.strip()
+    return [re.sub(r"\*\*|`", "", i) for i in items]
+
+
 CHANGES = [
     "Veraltete Programme (Browser, PDF-Reader, Java, Zoom …) als Sicherheitslücke – Windows über winget, macOS über Homebrew",
     "Inventar: Hardware, Seriennummer, Support-Ende, Inventarnummer, Garantie – mit CSV-Export und -Import",
@@ -63,7 +95,7 @@ def about(request: Request, db: Database) -> dict:
                    "system": f"{platform.system()} {platform.release()}", "executable": sys.executable},
         "linux_agent": release(lin), "windows_agent": release(win), "macos_agent": release(mac),
         "update_key": signing.key_fingerprint(lin.get("pubkey") or ""),
-        "agents_in_use": agents, "changes": CHANGES,
+        "agents_in_use": agents, "changes": release_notes(__version__) or CHANGES,
     }
 
 

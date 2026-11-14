@@ -306,7 +306,8 @@ def test_single_instance_settings_migrate(app, api):
 def test_about_page_and_footer(app, api, web, client):
     from syschecker_server import __version__, signing
     a = api.get("/api/v1/about").json()
-    assert a["server"]["version"] == __version__ == "0.12.0"
+    assert a["server"]["version"] == __version__
+    assert any("syschecker aktualisieren" in c for c in a["changes"])           # aus CHANGELOG.md
     assert a["linux_agent"]["version"] == signing.agent_release(app.state.settings)["version"]
     assert a["windows_agent"]["version"].endswith("-win") and a["windows_agent"]["signed"] is True
     creds = enroll(client, "web01")
@@ -318,7 +319,7 @@ def test_about_page_and_footer(app, api, web, client):
     assert {"os": "Linux", "version": "0.1.0", "hosts": 1, "state": "veraltet"} in api.get(
         "/api/v1/about").json()["agents_in_use"]
     page = web.get("/about").text
-    assert "Neu in 0.12.0" in page and a["windows_agent"]["version"] in page and "veraltet" in page
+    assert f"Neu in {__version__}" in page and a["windows_agent"]["version"] in page and "veraltet" in page
     dash = web.get("/").text
     assert f"Linux-Agent {a['linux_agent']['version']}" in dash and 'href="/about"' in dash
     assert "Windows-Agent" not in client.get("/login").text                # Versionen der Agents nur angemeldet

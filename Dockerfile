@@ -13,6 +13,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY server ./server
 COPY agent ./agent
+COPY CHANGELOG.md ./
 RUN pip install --no-cache-dir . && useradd -r -u 10001 syschecker && mkdir -p /data && chown syschecker /data
 
 USER syschecker
