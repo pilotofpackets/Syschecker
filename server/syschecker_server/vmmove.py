@@ -72,13 +72,24 @@ def _record(db: Database, vm: dict, kind: str, dst_cluster: int, dst_vmid: int, 
                      "dst_cluster_id, dst_vmid, dst_node, options_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (kind, user, now(), vm.get("name") or "", vm["cluster_id"], vm["vmid"], vm.get("node") or "",
                       dst_cluster, dst_vmid, dst_node, json.dumps(options)))
-    return int(cur.lastrowid)
+    move_id = int(cur.lastrowid)
+    from . import tasks
+    where = f"Node {dst_node}" if kind == "node" else f"Umgebung {dst_cluster}, Node {dst_node}"
+    tid = tasks.start(db, "vm_move", f"VM {vm['vmid']} {vm.get('name') or ''} → {where}".replace("  ", " "), user,
+                      f"{vm.get('cluster') or vm['cluster_id']}/{vm['vmid']}", f"/vms/{vm['cluster_id']}/{vm['vmid']}",
+                      {"move_id": move_id})
+    db.execute("UPDATE vm_moves SET task_id = ? WHERE id = ?", (tid, move_id))
+    return move_id
 
 
 def _finish(db: Database, move_id: int, ok: bool, message: str) -> None:
     db.execute("UPDATE vm_moves SET status = ?, message = ?, finished_at = ? WHERE id = ?",
                ("fertig" if ok else "fehlgeschlagen", message[:1000], now(), move_id))
     m = get_move(db, move_id)
+    if m and m.get("task_id"):
+        from . import tasks
+        tasks.log_line(db, m["task_id"], message)
+        tasks.finish(db, m["task_id"], ok, message)
     if notifier and m:
         title = (f"VM {m['name'] or m['src_vmid']} verschoben" if ok else
                  f"VM {m['name'] or m['src_vmid']} verschieben fehlgeschlagen")

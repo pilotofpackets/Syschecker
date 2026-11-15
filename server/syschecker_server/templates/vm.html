@@ -58,7 +58,7 @@
     <div class="rl-row compact">
       <span class="ev-icon {{ 'ok' if backup_once.state == 'ok' else 'crit' if backup_once.state == 'failed' else 'warn' }}" aria-hidden="true">{{ {'ok': '✓', 'failed': '✕'}.get(backup_once.state, '⏳') }}</span>
       <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ {'ok': 'Einmalige Sicherung fertig', 'failed': 'Einmalige Sicherung fehlgeschlagen'}.get(backup_once.state, 'Einmalige Sicherung läuft …') }}</div>
-        <div class="rl-sub">{{ backup_once.message }}</div></div>
+        <div class="rl-sub">{{ backup_once.message }}{% if backup_once.task_id %} · <a href="/tasks/{{ backup_once.task_id }}">Protokoll</a>{% endif %}</div></div>
       <div class="ev-time" title="{{ backup_once.started_at|dt }}">{{ (backup_once.finished_at or backup_once.started_at)|ago }}<div class="rl-sub">{{ backup_once.by_user }}</div></div>
     </div>
   </div>

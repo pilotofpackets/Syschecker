@@ -123,10 +123,16 @@ def report(db: Database, body: dict, notifier=None) -> None:
                            for a in body["available"][:30] if isinstance(a, dict)
                            and VERSION_RE.match(str(a.get("version", "")))]
     state = str(body.get("state") or "")
+    from . import tasks
     if state in ("running", "ok", "failed", "rolled_back"):
         if state == "running" and st.get("state") != "running":
             st["started_at"] = now()
             st["log"] = ""
+            req = json.loads(db.get_setting("updater_request") or "{}")
+            st["task_id"] = tasks.start(db, "system_update", f"syschecker auf {body.get('target') or '?'} aktualisieren",
+                                        req.get("by") or "Updater", "syschecker", "/settings/update")
+        if body.get("log"):
+            tasks.log_line(db, st.get("task_id"), str(body["log"]).rstrip("\n"))
         st["state"] = state
         st["target"] = str(body.get("target") or st.get("target") or "")[:20]
         st["message"] = str(body.get("message") or "")[:2000]
@@ -134,6 +140,8 @@ def report(db: Database, body: dict, notifier=None) -> None:
             st["log"] = (str(st.get("log") or "") + str(body["log"]))[-20000:]
         if state != "running":
             st["finished_at"] = now()
+            tasks.finish(db, st.pop("task_id", None), state == "ok", str(body.get("message") or "")[:500],
+                         None if state in ("ok", "failed") else "failed")
             db.set_setting("updater_request", "{}")
             db.audit("updater", "system.update", f"{st['target']}: {state} {st['message'][:200]}")
             if notifier:

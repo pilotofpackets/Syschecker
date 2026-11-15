@@ -549,7 +549,13 @@ class ProxmoxClient:
             st = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/status") or {}
             if st.get("status") == "stopped":
                 if st.get("exitstatus") != "OK":
-                    raise ProxmoxError(f"Proxmox-Aufgabe fehlgeschlagen: {st.get('exitstatus')}")
+                    tail = ""
+                    try:                     # letzte Zeilen des Proxmox-Protokolls: dort steht der eigentliche Grund
+                        lines = [x for x in self.task_log(node, upid, limit=500) if x.strip()]
+                        tail = "\n" + "\n".join(lines[-15:]) if lines else ""
+                    except ProxmoxError:
+                        pass
+                    raise ProxmoxError(f"Proxmox-Aufgabe fehlgeschlagen: {st.get('exitstatus')}{tail}")
                 return
             time.sleep(2)
         raise ProxmoxError("Zeitüberschreitung bei Proxmox-Aufgabe")

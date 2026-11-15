@@ -924,6 +924,30 @@ def get_host(host_id: str, db: Database = Depends(get_db), settings=Depends(get_
     return host
 
 
+@router.get("/tasks", tags=["admin"], dependencies=admin)
+def list_tasks(limit: int = 100, status: str = "", db: Database = Depends(get_db)):
+    """Server-Aufgaben: was syschecker selbst ausführt (VM-Sicherungspläne, „Jetzt sichern“, Wiederherstellen, Umzug,
+    VM-Aktionen, Snapshots, Backup von syschecker, Updates) – ohne Protokoll; ``status`` = running | success |
+    failed | cancelled. Unter Jobs in der Oberfläche zusammen mit den Agent-Jobs."""
+    from . import tasks
+    rows = tasks.recent(db, max(1, min(limit, 500)))
+    if status:
+        rows = [t for t in rows if t["status"] == status]
+    for t in rows:
+        t.pop("output", None)
+    return rows
+
+
+@router.get("/tasks/{task_id}", tags=["admin"], dependencies=admin)
+def get_task(task_id: int, db: Database = Depends(get_db)):
+    """Eine Server-Aufgabe mit Ablauf-Protokoll (``output``)."""
+    from . import tasks
+    t = tasks.get(db, task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+    return t
+
+
 @router.get("/hosts/{host_id}/trends", tags=["admin"], dependencies=admin)
 def get_host_trends(host_id: str, range_: str = Query("1d", alias="range",
                                                        description="1d | 7d | 30d | 90d | 1y"),

@@ -374,7 +374,7 @@ def vm_action(cluster_id: int, vmid: int, what: str = Form(...), back: str = For
         raise HTTPException(status_code=404)
     _require_vm(db, user, cluster_id, vmid)
     try:
-        vms.action(db, cluster_id, vmid, what)
+        vms.action(db, cluster_id, vmid, what, by=user)
     except proxmox.ProxmoxError as e:
         return redirect(_back(back, cluster_id, vmid), err=str(e))
     vms.refresh_soon(db)
@@ -401,13 +401,13 @@ def vm_snapshot(cluster_id: int, vmid: int, action: str = Form(...), name: str =
     try:
         if action == "create":
             vms.snapshot(db, vm, name.strip(), description.strip()[:200] or f"von {user} über syschecker",
-                         bool(vmstate))
+                         bool(vmstate), by=user)
             msg = f"Snapshot {name.strip()} erstellt"
         elif action == "delete":
-            vms.snapshot_delete(db, vm, name)
+            vms.snapshot_delete(db, vm, name, by=user)
             msg = f"Snapshot {name} gelöscht"
         else:
-            vms.rollback(db, vm, name, bool(start))
+            vms.rollback(db, vm, name, bool(start), by=user)
             msg = f"VM auf Snapshot {name} zurückgesetzt" + (" und gestartet" if start else "")
     except proxmox.ProxmoxError as e:
         return redirect(back, err=str(e))
@@ -424,7 +424,7 @@ def vm_delete(cluster_id: int, vmid: int, confirm_name: str = Form(""), delete_h
     if confirm_name.strip() != (vm["name"] or str(vmid)):
         return redirect(f"/vms/{cluster_id}/{vmid}", err="Zum Löschen den Namen der VM exakt eingeben")
     try:
-        vms.delete(db, cluster_id, vmid)
+        vms.delete(db, cluster_id, vmid, by=user)
     except proxmox.ProxmoxError as e:
         return redirect(f"/vms/{cluster_id}/{vmid}", err=f"Löschen fehlgeschlagen: {e}")
     if delete_host and vm.get("host_id"):

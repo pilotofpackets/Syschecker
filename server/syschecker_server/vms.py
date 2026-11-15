@@ -306,7 +306,17 @@ def get_vm(db: Database, cluster_id: int, vmid: int) -> dict | None:
 # Aktionen
 # --------------------------------------------------------------------------
 
-def action(db: Database, cluster_id: int, vmid: int, what: str, client=None) -> str:
+def action(db: Database, cluster_id: int, vmid: int, what: str, client=None, by: str = "") -> str:
+    from . import tasks
+    vm = get_vm(db, cluster_id, vmid) or {}
+    with tasks.track(db, "vm_action", f"VM {vmid} {vm.get('name') or ''}: {ACTIONS.get(what, what)}".replace("  ", " "),
+                     by, f"{vm.get('cluster') or cluster_id}/{vmid}", f"/vms/{cluster_id}/{vmid}") as tid:
+        upid = _action(db, cluster_id, vmid, what, client)
+        tasks.log_line(db, tid, f"Proxmox-Aufgabe {upid}")
+        return upid
+
+
+def _action(db: Database, cluster_id: int, vmid: int, what: str, client=None) -> str:
     vm = get_vm(db, cluster_id, vmid)
     if not vm:
         raise proxmox.ProxmoxError("VM nicht (mehr) im Inventar")
@@ -323,8 +333,16 @@ def action(db: Database, cluster_id: int, vmid: int, what: str, client=None) -> 
     return upid
 
 
-def delete(db: Database, cluster_id: int, vmid: int, client=None, wait: bool = True) -> None:
+def delete(db: Database, cluster_id: int, vmid: int, client=None, wait: bool = True, by: str = "") -> None:
     """VM stoppen (falls nötig) und samt Disks löschen."""
+    from . import tasks
+    vm = get_vm(db, cluster_id, vmid) or {}
+    with tasks.track(db, "vm_action", f"VM {vmid} {vm.get('name') or ''}: löschen".replace("  ", " "), by,
+                     f"{vm.get('cluster') or cluster_id}/{vmid}", f"/vms/{cluster_id}/{vmid}"):
+        _delete(db, cluster_id, vmid, client, wait)
+
+
+def _delete(db: Database, cluster_id: int, vmid: int, client=None, wait: bool = True) -> None:
     vm = get_vm(db, cluster_id, vmid)
     if not vm:
         raise proxmox.ProxmoxError("VM nicht (mehr) im Inventar")
@@ -460,7 +478,19 @@ def refresh_backups(db: Database, vm: dict, client=None) -> list[dict]:
     return backups
 
 
-def snapshot(db: Database, vm: dict, name: str, description: str, vmstate: bool = False, client=None) -> None:
+def _snap_task(db: Database, vm: dict, title: str, by: str):
+    from . import tasks
+    return tasks.track(db, "vm_snapshot", f"VM {vm['vmid']} {vm.get('name') or ''}: {title}".replace("  ", " "), by,
+                       f"{vm.get('cluster') or vm['cluster_id']}/{vm['vmid']}", f"/vms/{vm['cluster_id']}/{vm['vmid']}")
+
+
+def snapshot(db: Database, vm: dict, name: str, description: str, vmstate: bool = False, client=None,
+             by: str = "") -> None:
+    with _snap_task(db, vm, f"Snapshot {name} anlegen", by):
+        _snapshot(db, vm, name, description, vmstate, client)
+
+
+def _snapshot(db: Database, vm: dict, name: str, description: str, vmstate: bool = False, client=None) -> None:
     if not SNAP_NAME_RE.match(name or ""):
         raise proxmox.ProxmoxError("Snapshot-Name: Buchstabe am Anfang, dann Buchstaben, Ziffern, _ und - (2–40)")
     client = client or _client_for(db, vm)
@@ -470,7 +500,12 @@ def snapshot(db: Database, vm: dict, name: str, description: str, vmstate: bool 
     _refresh_snapshots(db, vm, client)
 
 
-def snapshot_delete(db: Database, vm: dict, name: str, client=None) -> None:
+def snapshot_delete(db: Database, vm: dict, name: str, client=None, by: str = "") -> None:
+    with _snap_task(db, vm, f"Snapshot {name} löschen", by):
+        _snapshot_delete(db, vm, name, client)
+
+
+def _snapshot_delete(db: Database, vm: dict, name: str, client=None) -> None:
     if name not in {s["name"] for s in vm["snapshots"]}:
         raise proxmox.ProxmoxError("Snapshot nicht (mehr) vorhanden")
     client = client or _client_for(db, vm)
@@ -480,8 +515,13 @@ def snapshot_delete(db: Database, vm: dict, name: str, client=None) -> None:
     _refresh_snapshots(db, vm, client)
 
 
-def rollback(db: Database, vm: dict, name: str, start: bool, client=None) -> None:
+def rollback(db: Database, vm: dict, name: str, start: bool, client=None, by: str = "") -> None:
     """VM auf einen Snapshot zurücksetzen. Alles danach Geänderte geht verloren."""
+    with _snap_task(db, vm, f"auf Snapshot {name} zurücksetzen", by):
+        _rollback(db, vm, name, start, client)
+
+
+def _rollback(db: Database, vm: dict, name: str, start: bool, client=None) -> None:
     if name not in {s["name"] for s in vm["snapshots"]}:
         raise proxmox.ProxmoxError("Snapshot nicht (mehr) vorhanden")
     client = client or _client_for(db, vm)

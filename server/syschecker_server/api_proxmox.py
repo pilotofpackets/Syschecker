@@ -334,7 +334,7 @@ def vm_action(cluster_id: int, vmid: int, body: ActionIn, user: str = Depends(ap
     _require_vm(db, user, cluster_id, vmid)
     _no_template(vm)
     try:
-        upid = vms.action(db, cluster_id, vmid, body.action)
+        upid = vms.action(db, cluster_id, vmid, body.action, by=user)
     except proxmox.ProxmoxError as e:
         raise _pve_error(e)
     vms.refresh_soon(db)
@@ -365,7 +365,7 @@ def snapshot_create(cluster_id: int, vmid: int, body: SnapshotIn, user: str = De
     if name in {s["name"] for s in vm["snapshots"]}:
         raise HTTPException(status_code=409, detail=f"Snapshot {name} gibt es schon")
     try:
-        vms.snapshot(db, vm, name, body.description.strip()[:200] or f"von {user} über syschecker", body.vmstate)
+        vms.snapshot(db, vm, name, body.description.strip()[:200] or f"von {user} über syschecker", body.vmstate, by=user)
     except proxmox.ProxmoxError as e:
         raise _pve_error(e)
     db.audit(user, "vm.snapshot.create", f"{vm['cluster']}/{vmid} {vm['name']}: {name}")
@@ -384,7 +384,7 @@ def snapshot_delete(cluster_id: int, vmid: int, name: str, user: str = Depends(a
     _require_vm(db, user, cluster_id, vmid)
     _snapshot_or_404(vm, name)
     try:
-        vms.snapshot_delete(db, vm, name)
+        vms.snapshot_delete(db, vm, name, by=user)
     except proxmox.ProxmoxError as e:
         raise _pve_error(e)
     db.audit(user, "vm.snapshot.delete", f"{vm['cluster']}/{vmid} {vm['name']}: {name}")
@@ -400,7 +400,7 @@ def snapshot_rollback(cluster_id: int, vmid: int, name: str, body: RollbackIn,
     _check_name(vm, body.confirm_name, "Zurücksetzen")
     _snapshot_or_404(vm, name)
     try:
-        vms.rollback(db, vm, name, body.start)
+        vms.rollback(db, vm, name, body.start, by=user)
     except proxmox.ProxmoxError as e:
         raise _pve_error(e)
     db.audit(user, "vm.snapshot.rollback", f"{vm['cluster']}/{vmid} {vm['name']}: {name}")
@@ -580,7 +580,7 @@ def delete_vm(cluster_id: int, vmid: int, confirm_name: str = "", delete_host: b
     if vm["template"]:
         raise HTTPException(status_code=409, detail="Templates werden nicht gelöscht")
     try:
-        vms.delete(db, cluster_id, vmid)
+        vms.delete(db, cluster_id, vmid, by=user)
     except proxmox.ProxmoxError as e:
         raise HTTPException(status_code=502, detail=f"Löschen fehlgeschlagen: {e}")
     host_deleted = bool(delete_host and vm.get("host_id"))

@@ -106,8 +106,20 @@ def list_backups(settings) -> list[dict]:
     return out
 
 
-def create_backup(db: Database, settings, reason: str = "manuell") -> dict:
-    """Konsistente Kopie der laufenden Datenbank, Integritätsprüfung, dann packen."""
+def create_backup(db: Database, settings, reason: str = "manuell", by: str = "") -> dict:
+    """Konsistente Kopie der laufenden Datenbank, Integritätsprüfung, dann packen – als Server-Aufgabe unter Jobs."""
+    from . import tasks
+    with tasks.track(db, "server_backup", f"Backup von syschecker ({reason})", by or "Zeitplan",
+                     "Datenbank", "/settings/backup") as tid:
+        result = _create_backup(db, settings, reason)
+        tasks.log_line(db, tid, f"Backup {result['name']} ({result['size']} Bytes)")
+        tasks.log_line(db, tid, f"Kopie am zweiten Ort: {result['offsite'] or 'nicht eingerichtet'}")
+        if str(result.get("offsite") or "").startswith("Fehler"):
+            tasks.finish(db, tid, False, result["offsite"])
+        return result
+
+
+def _create_backup(db: Database, settings, reason: str = "manuell") -> dict:
     d = backup_dir(settings)
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)

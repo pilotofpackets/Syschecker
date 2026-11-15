@@ -250,7 +250,12 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
   `backup_job` in `GET /api/v1/proxmox/vms/{cluster}/{vmid}`. Ab Rolle *operator*.
 - **Wo sehe ich das Ergebnis?** Nach *▶ Jetzt* steht oben auf der Seite **⏳ Läuft gerade** mit Fortschritt („VM 2 von
   5: 104 db02“); die Seite holt den Stand alle 10 Sekunden selbst. Das Ergebnis je VM (✓/✕ mit Meldung) steht im
-  Reiter **Letzte Läufe**, das Gesamtergebnis in der Spalte des Plans (*Pläne*).
+  Reiter **Letzte Läufe**, das Gesamtergebnis in der Spalte des Plans (*Pläne*) mit Link **Protokoll des Laufs**.
+- **Alles auch unter Jobs:** Jeder Lauf eines Plans, „Jetzt sichern“, Wiederherstellen, Umzüge, VM-Aktionen und
+  Snapshots sind **Server-Aufgaben** unter *Updates & Jobs → Jobs* (Filter *Server-Aufgaben*), mit Status, wer sie
+  ausgelöst hat, und vollständigem Protokoll. Schlägt etwas in Proxmox fehl, steht der Grund aus dem
+  Proxmox-Protokoll direkt dabei (z. B. „ERROR: Backup of VM 101 failed – no space left on device“). API:
+  `GET /api/v1/tasks`, `GET /api/v1/tasks/{id}`.
 
 | Typ | Wie gesichert wird | Aufbewahrung |
 |---|---|---|

@@ -78,7 +78,8 @@
         {% elif x.kind == 'restore_test' %}<div>{{ x.restore_count }} VM(s) je Lauf</div><div class="rl-sub">auf {{ x.restore_storage or 'Storage wie im Backup' }}, bis {{ x.restore_timeout }} s warten</div>
         {% else %}<div>letzte {{ x.keep }} Snapshots</div>{% endif %}</div>
       <div class="rl-main"><div><span class="when">{{ x.time }}</span></div><div class="rl-sub">{% for d in x.days %}{{ DAY_NAMES[d] }} {% endfor %}</div></div>
-      <div class="rl-main"><div class="ev-time">{{ x.last_run|ago if x.last_run else 'noch nie' }}</div><div class="rl-sub" title="{{ x.last_result }}">{{ (x.last_result or '')[:80] }}</div></div>
+      <div class="rl-main"><div class="ev-time">{{ x.last_run|ago if x.last_run else 'noch nie' }}</div><div class="rl-sub" title="{{ x.last_result }}">{{ (x.last_result or '')[:80] }}</div>
+        {% if x.last_task_id %}<a class="rl-sub" href="/tasks/{{ x.last_task_id }}">Protokoll des Laufs</a>{% endif %}</div>
       <div class="rl-actions">{% if can('operator') %}<form class="inline" method="post" action="/vm-policies/{{ x.id }}/run" data-confirm="Plan „{{ x.name }}“ jetzt für {{ x.vm_count }} VM(s) ausführen?"><button class="small" type="submit">▶ Jetzt</button></form>{% endif %}
         {% if can('admin') %}<a class="btn small secondary" href="/vm-policies?edit={{ x.id }}">Bearbeiten</a>
         <form class="inline" method="post" action="/vm-policies/{{ x.id }}/delete" data-confirm="Plan löschen? Vorhandene Backups und Snapshots bleiben."><button class="small secondary danger-text" type="submit" aria-label="Plan löschen">✕</button></form>{% endif %}</div>

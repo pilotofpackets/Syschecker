@@ -117,6 +117,7 @@ class FakePve:
                         fake.task_logs[upid] += fake.target_listing.get(form["storage"], [])
                     if "vzdump" in fake.fail:
                         fake.tasks[upid] = "job errors"
+                        fake.task_logs[upid].append(f"ERROR: Backup of VM {vmid} failed - no space left on device")
                     else:
                         fake.tasks[upid] = "OK"
                         fake.backups.append({"volid": f"{form['storage']}:backup/vm/{vmid}/new", "vmid": vmid,

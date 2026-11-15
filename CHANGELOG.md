@@ -30,6 +30,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   ([docs/releases.md](docs/releases.md)). Unterlagen für einen Sicherheitstest ([docs/sicherheitstest.md](docs/sicherheitstest.md)),
   automatisch erzeugte Liste aller Routen mit Anmeldung ([docs/angriffsflaeche.md](docs/angriffsflaeche.md)),
   [SECURITY.md](SECURITY.md) zum vertraulichen Melden von Schwachstellen.
+- **Alle Aktivitäten unter Jobs:** Server-Aufgaben (VM-Sicherungspläne, Jetzt sichern, Wiederherstellungstests,
+  Wiederherstellen, Umzüge, VM-Aktionen, Snapshots, Backup von syschecker, Updates) stehen unter *Jobs* neben den
+  Agent-Jobs – mit Filter, Status, Auslöser und Protokoll (`/tasks/<id>`, API `/api/v1/tasks`). Fehlgeschlagene
+  Proxmox-Aufgaben melden den Grund aus dem Proxmox-Protokoll.
 
 ### Agent
 - Linux-Agent **0.11.20**: meldet die CPU-Auslastung (`resources.cpu_pct`).

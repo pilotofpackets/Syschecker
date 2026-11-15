@@ -724,6 +724,22 @@ CREATE TABLE IF NOT EXISTS vm_policy_runs (
     ok        INTEGER NOT NULL,
     message   TEXT NOT NULL DEFAULT ''
 );
+-- Server-Aufgaben: was syschecker selbst ausführt (VM-Sicherung, Wiederherstellen, Umzug …) – unter Jobs (tasks.py)
+CREATE TABLE IF NOT EXISTS tasks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    target      TEXT NOT NULL DEFAULT '',
+    target_url  TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'running',   -- running | success | failed | cancelled
+    created_by  TEXT NOT NULL DEFAULT '',
+    started_at  INTEGER NOT NULL,
+    finished_at INTEGER,
+    params_json TEXT NOT NULL DEFAULT '{}',
+    message     TEXT NOT NULL DEFAULT '',
+    output      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS tasks_started ON tasks(started_at);
 -- Einmalige Sicherung einer VM („Jetzt sichern“) – an ein beliebiges Ziel (vmpolicy.backup_once)
 CREATE TABLE IF NOT EXISTS vm_backup_now (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1230,6 +1246,10 @@ class Database:
         ("vm_policies", "restore_count", "INTEGER NOT NULL DEFAULT 1"),   # … VMs je Lauf
         ("vm_policies", "restore_timeout", "INTEGER NOT NULL DEFAULT 300"),  # … Wartezeit auf das Gastsystem (s)               # Design: '' = wie System, light, dark
         ("vm_policies", "target1_id", "INTEGER"),
+        ("vm_policies", "last_task_id", "INTEGER"),                     # letzter Lauf als Server-Aufgabe
+        ("vm_backup_now", "task_id", "INTEGER"),
+        ("vm_restores", "task_id", "INTEGER"),
+        ("vm_moves", "task_id", "INTEGER"),
         ("proxmox_vms", "guest_json", "TEXT"),                       # QEMU-Guest-Agent (nur lesend)
         ("vm_policies", "target2_id", "INTEGER"),
         ("hosts", "agent_server_url", "TEXT"),

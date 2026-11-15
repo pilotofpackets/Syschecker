@@ -308,7 +308,7 @@ def policy_run(pid: int, user: str = Depends(api_role("operator")), db: Database
     p = db.one("SELECT * FROM vm_policies WHERE id = ?", (pid,))
     if not p:
         raise HTTPException(status_code=404, detail="Plan nicht gefunden")
-    if not vmpolicy.start(db, p):
+    if not vmpolicy.start(db, p, by=user):
         raise HTTPException(status_code=409, detail="Plan läuft bereits")
     db.audit(user, "vm_policy.run", p["name"])
     return {"ok": True, "started": True}

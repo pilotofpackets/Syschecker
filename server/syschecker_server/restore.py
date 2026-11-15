@@ -80,11 +80,17 @@ def start(db: Database, vm: dict, opts: dict, user: str, client=None, background
         "INSERT INTO vm_restores(cluster_id, vmid, name, volid, mode, status, message, log, started_at, created_by) "
         "VALUES(?, ?, ?, ?, ?, 'running', '', '', ?, ?)",
         (vm["cluster_id"], vm["vmid"], vm.get("name") or "", opts["volid"], opts["mode"], now(), user)).lastrowid)
+    from . import tasks
+    tid = tasks.start(db, "vm_restore", f"VM {vm['vmid']} {vm.get('name') or ''}: {MODES.get(opts['mode'], opts['mode'])}"
+                      .replace("  ", " "), user, f"{vm.get('cluster') or vm['cluster_id']}/{vm['vmid']}",
+                      f"/vms/{vm['cluster_id']}/{vm['vmid']}#wiederherstellen", {"volid": opts["volid"]})
+    db.execute("UPDATE vm_restores SET task_id = ? WHERE id = ?", (tid, rid))
 
     def go():
         try:
             run(db, rid, vm, opts, client)
         finally:
+            _task_done(db, rid)
             proxmox.release_vmids(("restore", rid))
             with _lock:
                 _running.discard(key)
@@ -99,6 +105,17 @@ def _step(db: Database, rid: int, text: str) -> None:
     row = get(db, rid) or {}
     db.execute("UPDATE vm_restores SET log = ? WHERE id = ?",
                (((row.get("log") or "") + usertz.stamp() + text + "\n")[-8000:], rid))
+    from . import tasks
+    tasks.log_line(db, row.get("task_id"), text)
+
+
+def _task_done(db: Database, rid: int) -> None:
+    """Ergebnis der Wiederherstellung in die Server-Aufgabe übernehmen."""
+    from . import tasks
+    row = get(db, rid) or {}
+    if row.get("task_id"):
+        tasks.finish(db, row["task_id"], row.get("status") == "ok", row.get("message") or "",
+                     None if row.get("status") in ("ok", "failed") else "cancelled")
 
 
 def run(db: Database, rid: int, vm: dict, opts: dict, client=None) -> None:

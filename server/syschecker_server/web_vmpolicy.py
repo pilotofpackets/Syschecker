@@ -185,7 +185,7 @@ def policy_run(pid: int, user: str = Depends(web_role("operator")), db: Database
     p = db.one("SELECT * FROM vm_policies WHERE id = ?", (pid,))
     if not p:
         raise HTTPException(status_code=404)
-    if not vmpolicy.start(db, p):
+    if not vmpolicy.start(db, p, by=user):
         return redirect("/vm-policies", err="Plan läuft bereits")
     db.audit(user, "vm_policy.run", p["name"])
     return redirect("/vm-policies#laeufe", msg=f"Plan „{p['name']}“ läuft – Fortschritt und Ergebnis je VM unter "

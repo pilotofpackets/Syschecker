@@ -1168,7 +1168,7 @@ def host_delete(host_id: str, delete_vm: str = Form(""), confirm_name: str = For
         if confirm_name.strip() != (vm["name"] or str(vm["vmid"])):
             return redirect(f"/hosts/{host_id}#dlg-delete", err="VM nicht gelöscht: zur Bestätigung den VM-Namen exakt eingeben")
         try:
-            vms.delete(db, vm["cluster_id"], vm["vmid"])
+            vms.delete(db, vm["cluster_id"], vm["vmid"], by=user)
         except proxmox.ProxmoxError as e:
             return redirect(f"/hosts/{host_id}", err=f"VM-Löschen fehlgeschlagen, Host bleibt: {e}")
         db.audit(user, "vm.delete", f"{vm['cluster']}/{vm['vmid']} {vm['name']} (mit Host)")
@@ -1289,10 +1289,19 @@ def drift_view(request: Request, os: str = "", user: str = Depends(require_web_u
 
 
 @router.get("/jobs", response_class=HTMLResponse)
-def jobs(request: Request, role: str = "server", status: str = "", q: str = "", user: str = Depends(require_web_user),
-         db: Database = Depends(get_db)):
+def jobs(request: Request, role: str = "server", status: str = "", q: str = "", area: str = "",
+         user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    """Alle Aktivitäten: Aufträge an die Agents und Server-Aufgaben (VM-Sicherung, Wiederherstellen, Umzug …)."""
+    from . import tasks as tasks_mod
     from .scheduling import annotate_jobs
-    rows = annotate_jobs(db, db.list_jobs(limit=300))
+    rows = annotate_jobs(db, db.list_jobs(limit=300)) if area != "server" else []
+    if area != "hosts":
+        for t in tasks_mod.recent(db, 300):
+            rows.append({"task": True, "id": t["id"], "type": t["kind"], "title": t["title"], "status": t["status"],
+                         "created_at": t["started_at"], "finished_at": t["finished_at"], "created_by": t["created_by"],
+                         "hostname": t["target"], "target_url": t["target_url"], "message": t["message"],
+                         "kind_label": t["kind_label"], "params": {}, "resolved_by": None, "exit_code": None})
+        rows.sort(key=lambda j: -(j["created_at"] or 0))
     # „retry“ = kurzer Fehlschlag eines automatischen Abrufs, der neue Versuch ist ein eigener Job – also erledigt
     groups = {"open": ("pending", "running", "draft"), "failed": ("failed",), "success": ("success",),
               "cancelled": ("cancelled",)}
@@ -1305,8 +1314,10 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
     if q:
         ql = q.lower()
         rows = [j for j in rows if ql in (j.get("hostname") or "").lower() or ql in j["type"].lower()
-                or ql in JOB_TYPES.get(j["type"], "").lower() or ql == str(j["id"])]
-    return render(request, "jobs.html", jobs=rows, counts=counts, status=status, q=q, profiles=db.list_profiles(),
+                or ql in JOB_TYPES.get(j["type"], "").lower() or ql == str(j["id"])
+                or ql in (j.get("title") or "").lower() or ql in (j.get("kind_label") or "").lower()]
+    return render(request, "jobs.html", jobs=rows, counts=counts, status=status, q=q, area=area,
+                  profiles=db.list_profiles(),
                   bulk_role=role if role in ROLE_FILTERS else "server", BULK_ACTIONS=BULK_ACTIONS,
                   BULK_MORE=BULK_MORE, BULK_TARGETS=BULK_TARGETS)
 
@@ -1323,6 +1334,16 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
     return render(request, "job.html", job=job, snapshot_note=job_note(job), hints=explain(job),
                   job_deadline=(job["started_at"] + job_limit(job)) if job.get("started_at") else None,
                   guard=for_job(db, job_id))
+
+
+@router.get("/tasks/{task_id}", response_class=HTMLResponse)
+def task_detail(request: Request, task_id: int, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    """Server-Aufgabe mit Ablauf-Protokoll (aktualisiert sich, solange sie läuft)."""
+    from . import tasks as tasks_mod
+    t = tasks_mod.get(db, task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+    return render(request, "task.html", t=t)
 
 
 @router.get("/jobs/{job_id}/live")

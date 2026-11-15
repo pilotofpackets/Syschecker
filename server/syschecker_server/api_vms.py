@@ -184,7 +184,7 @@ def vm_order_action(plan_id: int, body: VmAction, user: str = Depends(api_role("
     row = _plan_or_404(db, plan_id)
     vm = _ensure_inventory(db, row)
     try:
-        vms.action(db, vm["cluster_id"], vm["vmid"], body.action)
+        vms.action(db, vm["cluster_id"], vm["vmid"], body.action, by=user)
     except proxmox.ProxmoxError as e:
         raise HTTPException(status_code=502, detail=str(e))
     vms.refresh_soon(db)
@@ -206,7 +206,7 @@ def delete_vm_order(plan_id: int, request: Request, db: Database = Depends(get_d
             vm = None
         if vm:
             try:
-                vms.delete(db, vm["cluster_id"], vm["vmid"])
+                vms.delete(db, vm["cluster_id"], vm["vmid"], by=user)
             except proxmox.ProxmoxError as e:
                 raise HTTPException(status_code=502, detail=f"Löschen fehlgeschlagen: {e}")
     if row.get("host_id"):

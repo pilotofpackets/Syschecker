@@ -13,7 +13,7 @@ import re
 import threading
 from datetime import datetime
 
-from . import backuptargets, proxmox, restoretest
+from . import backuptargets, proxmox, restoretest, tasks
 from .db import Database, now
 
 log = logging.getLogger("syschecker.vmpolicy")
@@ -131,12 +131,35 @@ def _record(db: Database, pid: int, vm: dict, ok: bool, message: str) -> None:
                (pid, now(), f"{vm['cluster']}/{vm['vmid']} {vm['name'] or ''}".strip(), 1 if ok else 0, message[:500]))
 
 
-def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
-    """Plan einmal ausführen (blockierend). -> (erfolgreich, fehlgeschlagen)"""
+TASK_KINDS = {"backup": "vm_backup_plan", "snapshot": "vm_snapshot_plan", "restore_test": "vm_restore_test"}
+
+
+def run(db: Database, p: dict, client_for=None, by: str = "") -> tuple[int, int]:
+    """Plan einmal ausführen (blockierend). -> (erfolgreich, fehlgeschlagen). Der Lauf ist eine Server-Aufgabe
+    (tasks.py) mit Protokoll je VM – zu finden unter Jobs."""
+    tid = tasks.start(db, TASK_KINDS.get(p["kind"], "vm_backup_plan"), f"Plan „{p['name']}“", by or "Zeitplan",
+                      describe_target(db, p["target"]), "/vm-policies#plaene", {"policy_id": p["id"]})
+    db.execute("UPDATE vm_policies SET last_task_id = ? WHERE id = ?", (tid, p["id"]))
+    try:
+        ok, bad = _run(db, p, client_for, tid)
+    except Exception as e:
+        tasks.log_line(db, tid, f"Abgebrochen: {e}")
+        tasks.finish(db, tid, False, f"Abgebrochen: {e}")
+        raise
+    tasks.finish(db, tid, not bad, f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else ""))
+    return ok, bad
+
+
+def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     from .vms import _client_for
     client_for = client_for or (lambda vm: _client_for(db, vm, timeout=60))
     if p["kind"] == "restore_test":
+        tasks.log_line(db, tid, "Wiederherstellungstest beginnt")
         ok, bad = restoretest.run(db, p, client_for)
+        for r in db.query("SELECT vmid, name, ok, message FROM vm_restore_tests WHERE ts >= ? ORDER BY id",
+                          (int(db.one("SELECT started_at FROM tasks WHERE id = ?", (tid,))["started_at"]),)):
+            tasks.log_line(db, tid, f"VM {r['vmid']} {r['name'] or ''}: {'startet' if r['ok'] else 'FEHLER'} – "
+                                    f"{r['message'] or ''}")
         db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?",
                    (f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})",
                     p["id"]))
@@ -144,9 +167,12 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
     ok = bad = 0
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     todo = vms_for(db, p["target"])
+    tasks.log_line(db, tid, f"{len(todo)} VM(s): " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
+                                                             for v in todo) or "keine – Auswahl des Plans prüfen"))
     for i, vm in enumerate(todo, 1):
         db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?",
                    (f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip(), p["id"]))
+        tasks.log_line(db, tid, f"VM {vm['vmid']} {vm.get('name') or ''} ({i}/{len(todo)}) beginnt")
         try:
             client = client_for(vm)
             proxmox.locate(db, vm, client)
@@ -171,16 +197,18 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
                     removed.append(s["name"])
                 msg = f"Snapshot {name}" + (f", {len(removed)} alte entfernt" if removed else "")
             _record(db, p["id"], vm, True, msg)
+            tasks.log_line(db, tid, f"VM {vm['vmid']}: OK – {msg}")
             ok += 1
         except (proxmox.ProxmoxError, OSError, ValueError) as e:
             _record(db, p["id"], vm, False, str(e))
+            tasks.log_line(db, tid, f"VM {vm['vmid']}: FEHLER – {e}")
             bad += 1
     result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})" \
         if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
         notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {bad} VM(s) fehlgeschlagen",
-                      "Details: Proxmox → Sicherung")
+                      f"Details und Protokoll: Jobs → Server-Aufgabe #{tid}")
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
     db.execute("DELETE FROM vm_backup_now WHERE started_at < ?", (now() - 90 * 86400,))
     return ok, bad
@@ -263,6 +291,11 @@ def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None,
                       f"{vm.get('name') or ''}".strip(), t1["id"], t2["id"] if t2 else None, user, now())).lastrowid
     p = {"name": f"einmalig ({user})", "target1_id": t1["id"], "target2_id": t2["id"] if t2 else None,
          "keep": 1, "keep2": 1}
+    tid = tasks.start(db, "vm_backup", f"VM {vm['vmid']} {vm.get('name') or ''} sichern".replace("  ", " "), user,
+                      f"{vm.get('cluster') or vm['cluster_id']}/{vm['vmid']}", f"/vms/{vm['cluster_id']}/{vm['vmid']}",
+                      {"target1_id": t1["id"], "target2_id": t2["id"] if t2 else None})
+    db.execute("UPDATE vm_backup_now SET task_id = ? WHERE id = ?", (tid, rid))
+    tasks.log_line(db, tid, f"Ziel: {t1['name']}" + (f", zweiter Ort: {t2['name']}" if t2 else ""))
 
     def go():
         from .vms import _client_for, refresh_backups
@@ -272,6 +305,8 @@ def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None,
             msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, one_off=True))
             db.execute("UPDATE vm_backup_now SET state = 'ok', message = ?, finished_at = ? WHERE id = ?",
                        (msg, now(), rid))
+            tasks.log_line(db, tid, msg)
+            tasks.finish(db, tid, True, msg)
             try:
                 refresh_backups(db, vm)
             except proxmox.ProxmoxError:
@@ -279,6 +314,8 @@ def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None,
         except Exception as e:  # noqa: BLE001 - jeder Fehler gehört ins Ergebnis
             db.execute("UPDATE vm_backup_now SET state = 'failed', message = ?, finished_at = ? WHERE id = ?",
                        (str(e)[:500], now(), rid))
+            tasks.log_line(db, tid, f"FEHLER – {e}")
+            tasks.finish(db, tid, False, str(e).splitlines()[0][:300])
             if notifier:
                 notifier.emit("backup_failed", f"Sicherung von VM {vm['vmid']} {vm.get('name') or ''} fehlgeschlagen",
                               str(e)[:300])
@@ -302,7 +339,7 @@ def last_once(db: Database, cluster_id: int, vmid: int) -> dict | None:
     return row
 
 
-def start(db: Database, p: dict) -> bool:
+def start(db: Database, p: dict, by: str = "") -> bool:
     """Im Hintergrund ausführen; False, wenn der Plan gerade läuft."""
     with _lock:
         if p["id"] in _running:
@@ -312,7 +349,7 @@ def start(db: Database, p: dict) -> bool:
 
     def go():
         try:
-            run(db, p)
+            run(db, p, by=by)
         except Exception:  # noqa: BLE001
             log.exception("VM-Sicherungsplan %s", p["name"])
         finally:

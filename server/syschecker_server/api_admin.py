@@ -1035,7 +1035,7 @@ def updater_status(request: Request, body: dict = Body(...), ok: bool = Depends(
 def updater_backup(request: Request, ok: bool = Depends(_updater), db: Database = Depends(get_db)):
     """Für den Updater: vor dem Update die Datenbank sichern (wie Verwaltung → Sicherung)."""
     try:
-        info = backup.create_backup(db, request.app.state.settings, reason="vor syschecker-Update")
+        info = backup.create_backup(db, request.app.state.settings, reason="vor syschecker-Update", by="Updater")
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Sicherung fehlgeschlagen: {e}")
     return {"ok": True, "name": info.get("name") if isinstance(info, dict) else str(info)}

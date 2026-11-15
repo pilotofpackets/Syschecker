@@ -379,7 +379,7 @@ BACKUP_ERRORS = (OSError, RuntimeError, sqlite3.Error)
 def run_backup(db: Database, settings, actor: str) -> dict:
     """Backup sofort; Fehler (BACKUP_ERRORS) werden als letztes Ergebnis vermerkt und weitergereicht."""
     try:
-        info = backup.create_backup(db, settings, f"manuell ({actor})")
+        info = backup.create_backup(db, settings, f"manuell ({actor})", by=actor)
     except BACKUP_ERRORS as e:
         db.set_setting("backup_last_result", f"Fehler: {e}")
         raise
