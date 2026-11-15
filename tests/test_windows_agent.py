@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import time
 import subprocess
 
 import pytest
@@ -108,6 +109,11 @@ def test_managed_windows_plan_installs_agent_and_links(app, web, client, pve):  
     setup_windows(web)
     r = web.post("/plans", data=win_form(managed="1"), follow_redirects=False)
     pid = int(r.headers["location"].split("/")[2].split("?")[0])
+    from syschecker_server import proxmox
+    for _ in range(200):                      # die VM entsteht im Hintergrund; erst danach startet Windows
+        if not proxmox.is_building(db, pid):
+            break
+        time.sleep(0.05)
     token = db.get_plan(pid)["enroll_token"]
     script = client.post("/api/v1/windows/setup", json={"token": token}).text
     assert "install-agent.ps1" in script and "-Token $Token" in script
