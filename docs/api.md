@@ -1,13 +1,13 @@
 # REST-API – alle Endpunkte
 
-Automatisch erzeugt aus der OpenAPI-Beschreibung (`python tools/gen_api_doc.py`) – nicht von Hand ändern.
+Automatisch erzeugt aus der OpenAPI-Beschreibung (`python tools/gen_api_doc.py`) – nicht von Hand ändern. English: [en/api.md](en/api.md).
 Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.
 
 Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro Hostgruppe gelten auch hier. Geheimnisse (Passwörter, Tokens, Schlüssel) liefert die API nie zurück, nur `…_set: true/false`; leere Geheimnis-Felder beim Speichern behalten den alten Wert. Schreibende Aufrufe stehen im Audit-Log. Fehler: `400` ungültig, `403` Rolle/Hostgruppe, `404` unbekannt, `409` Konflikt/belegt, `502` Gegenstelle (Proxmox, Mail …) nicht erreichbar.
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**401 Endpunkte.**
+**402 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -297,7 +297,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | admin | VM samt Festplatten und Snapshots löschen (läuft sie, wird sie erst gestoppt). confirm_name = Name der VM. |
 | GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | viewer | Details einer VM: Status, Snapshots, Backups, Guest-Agent-Infos, Ping, Host und Bauplan. |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/actions` | operator | Vm Action |
-| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/backup` | operator | Einmalige Sicherung per vzdump auf den Backup-Storage der Umgebung (Standard: erster Backup-Storage des Nodes). Läuft im Hintergrund; Fortschritt unter GET /proxmox/vms/{cluster_id}/{vmid} → backup_job. |
+| POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/backup` | operator | Einmalige Sicherung per vzdump: mit ``target1_id`` an dieses Sicherungsziel (auch extern, z. B. Restic auf der Storage Box; optional ``target2_id`` zusätzlich), sonst auf den Backup-Storage der Umgebung (Standard: erster |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/guest` | operator | Guest-Agent-Infos jetzt lesen – nur lesend, daher auch für fremde VMs. |
 | PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/ip` | operator | Set Ip |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/migrate` | operator | Auf einen anderen Node derselben Umgebung verschieben (laufende VMs live, lokale Platten werden mitkopiert; Container mit kurzem Neustart). Läuft im Hintergrund; Stand unter GET /proxmox/vm-moves/{move_id}. |
@@ -488,6 +488,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | PUT | `/api/v1/pbs/{sid}` | admin | Ändern; ein leeres token_secret behält das gespeicherte, fetch_fingerprint=true übernimmt den Fingerprint neu. |
 | POST | `/api/v1/pbs/{sid}/check` | operator | Jetzt prüfen (sonst alle 5 Minuten mit der Proxmox-Überwachung). |
 | GET | `/api/v1/seclog` | viewer | Sicherheitsprotokoll-Einträge der Hosts (neueste zuerst). Filter: host_id, kind, days (1, 7, 30). |
+| GET | `/api/v1/setup` | admin | Einrichtung: Schritte mit erkanntem Stand (``done``), optionale Schritte, Fortschritt der Pflichtschritte und ob der Hinweis auf dem Dashboard ausgeblendet ist. |
 | GET | `/api/v1/system/update` | admin | Installierte Version, neuere Releases mit Changelog, ob der Updater läuft, Zustand eines Updates. |
 | POST | `/api/v1/system/update` | admin | Update auf ein neueres Release anfordern: {"version": "0.14.0"}. Der Updater holt es innerhalb einer Minute ab (Datenbank sichern, Tag auschecken, neu starten, prüfen – bei einem Fehler zurück auf die vorige Version). |
 | POST | `/api/v1/system/updater-token` | admin | Neues Token für den Updater (ersetzt ein altes) – nur einmal im Klartext; für tools/install-updater.sh. |

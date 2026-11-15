@@ -232,7 +232,39 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
                   move_clusters=others, moves=vmmove.moves(db, cluster_id, vmid, limit=10),
                   move_running=vmmove.running(db, cluster_id, vmid),
                   restores=restore.history(db, cluster_id, vmid), RESTORE_MODES=restore.MODES,
-                  trends_limits=_trend_limits(db))
+                  trends_limits=_trend_limits(db), **_backup_ctx(db, vm))
+
+
+def _backup_ctx(db: Database, vm: dict) -> dict:
+    """Abschnitt „Sichern“ der VM-Seite: Ziele, Pläne mit dieser VM, letzte einmalige Sicherung."""
+    from . import backuptargets, vmpolicy
+    targets = backuptargets.targets(db)
+    names = {t["id"]: t for t in targets}
+    plans = []
+    for p in vmpolicy.policies(db):
+        if p["kind"] == "backup" and any(v["cluster_id"] == vm["cluster_id"] and v["vmid"] == vm["vmid"]
+                                         for v in vmpolicy.vms_for(db, p["target"])):
+            plans.append(dict(p, t1=names.get(p["target1_id"]), t2=names.get(p["target2_id"])))
+    return {"backup_targets": targets, "backup_plans": plans, "TTYPES": backuptargets.TYPES,
+            "backup_once": vmpolicy.last_once(db, vm["cluster_id"], vm["vmid"])}
+
+
+@router.post("/vms/{cluster_id}/{vmid}/backup")
+def vm_backup_now(cluster_id: int, vmid: int, target1_id: int = Form(...), target2_id: str = Form(""),
+                  user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Diese VM jetzt einmalig sichern – an ein beliebiges Ziel, optional zusätzlich an einen zweiten Ort."""
+    from . import vmpolicy
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm or vm["template"]:
+        raise HTTPException(status_code=404)
+    _require_vm(db, user, cluster_id, vmid)
+    try:
+        vmpolicy.backup_once(db, vm, target1_id, int(target2_id) if target2_id.isdigit() else None, user)
+    except ValueError as e:
+        return redirect(f"/vms/{cluster_id}/{vmid}#sichern", err=str(e))
+    db.audit(user, "vm.backup", f"{vm['cluster']}/{vmid} {vm['name']} → Ziel {target1_id}"
+                                + (f" + {target2_id}" if target2_id else ""))
+    return redirect(f"/vms/{cluster_id}/{vmid}#sichern", msg="Sicherung läuft – der Stand steht unter „Sichern“")
 
 
 def _trend_limits(db: Database) -> dict:

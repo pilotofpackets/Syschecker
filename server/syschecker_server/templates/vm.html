@@ -49,6 +49,37 @@
 </div>
 {% endif %}
 {% if not vm.template %}
+<div class="panel" id="sichern">
+  <div class="toolbar" style="margin:0"><h2 style="margin:0">Sichern</h2>
+    {% if can('operator') and backup_targets %}<button type="button" data-open="dlg-backup"{{ ' disabled' if backup_once and backup_once.state == 'running' }}>💾 Jetzt sichern</button>{% endif %}</div>
+  {% if backup_once %}
+  {% if backup_once.state == 'running' %}<meta name="sc-refresh" content="10">{% endif %}
+  <div class="rowlist" style="--rl-cols: auto minmax(0, 1fr) auto; margin-top:10px">
+    <div class="rl-row compact">
+      <span class="ev-icon {{ 'ok' if backup_once.state == 'ok' else 'crit' if backup_once.state == 'failed' else 'warn' }}" aria-hidden="true">{{ {'ok': '✓', 'failed': '✕'}.get(backup_once.state, '⏳') }}</span>
+      <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ {'ok': 'Einmalige Sicherung fertig', 'failed': 'Einmalige Sicherung fehlgeschlagen'}.get(backup_once.state, 'Einmalige Sicherung läuft …') }}</div>
+        <div class="rl-sub">{{ backup_once.message }}</div></div>
+      <div class="ev-time" title="{{ backup_once.started_at|dt }}">{{ (backup_once.finished_at or backup_once.started_at)|ago }}<div class="rl-sub">{{ backup_once.by_user }}</div></div>
+    </div>
+  </div>
+  {% endif %}
+  {% if backup_plans %}
+  <p class="muted" style="margin:10px 0 0;font-size:13px">Automatisch gesichert durch {% for x in backup_plans %}<a href="/vm-policies#plaene">„{{ x.name }}“</a> ({{ x.time }}{{ ', aus' if not x.enabled }}) → {{ x.t1.name if x.t1 else '?' }}{% if x.t2 %} + {{ x.t2.name }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}.</p>
+  {% else %}
+  <p class="muted" style="margin:10px 0 0;font-size:13px">Kein Sicherungsplan enthält diese VM. {% if can('admin') %}<a href="/vm-policies?edit=new">Plan anlegen</a> – auch nur für diese eine VM („einzelne VMs auswählen“).{% endif %}</p>
+  {% endif %}
+  {% if not backup_targets %}<p class="muted" style="margin:6px 0 0;font-size:13px">Noch keine Sicherungsziele – {% if can('admin') %}<a href="/vm-policies?target=new">Ziel anlegen</a>{% else %}ein Admin legt sie unter Proxmox → Sicherung an{% endif %}.</p>{% endif %}
+</div>
+{% if can('operator') and backup_targets %}
+{% call m.drawer('dlg-backup', 'VM ' ~ vm.vmid ~ ' jetzt sichern', 'Einmalig, zusätzlich zu den Plänen – nichts Vorhandenes wird aufgeräumt', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/backup', submit='Jetzt sichern') %}
+  <div class="fields">
+    <label class="field">Ziel<select name="target1_id" required>{% for t in backup_targets %}<option value="{{ t.id }}">{{ t.name }} ({{ TTYPES[t.type] }}{{ ', verschlüsselt' if t.type != 'pve' and (t.cfg.encrypt_pass or t.type == 'restic') }})</option>{% endfor %}</select>
+      <span class="fhint">Auch direkt extern, z. B. Restic auf der Storage Box: Proxmox sichert auf die Zwischenablage des Ziels, der Node lädt hoch (Einrichtung auf den Nodes muss gelaufen sein).</span></label>
+    <label class="field">Zusätzlich an einen zweiten Ort (optional)<select name="target2_id"><option value="">– nein –</option>{% for t in backup_targets %}<option value="{{ t.id }}">{{ t.name }} ({{ TTYPES[t.type] }})</option>{% endfor %}</select></label>
+  </div>
+  <p class="help" style="margin:8px 0 0">Die VM läuft während der Sicherung weiter (Snapshot-Modus). Auf Proxmox-Storages bleibt die Sicherung, bis du sie löschst; externe Ziele behalten wie immer die letzten N je VM.</p>
+{% endcall %}
+{% endif %}
 <div class="panel" id="wiederherstellen">
   <div class="toolbar" style="margin:0"><h2 style="margin:0">Wiederherstellen</h2>
     {% if can('operator') and vm.backups %}<button type="button" data-open="dlg-restore">↺ Aus Backup wiederherstellen</button>{% endif %}</div>

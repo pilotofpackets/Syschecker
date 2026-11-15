@@ -19,6 +19,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Bestätigen und Erledigen; Bereitschaftsplan (wöchentlich/täglich) mit Vertretungen; Eskalation in Stufen mit
   Erinnerung, persönlich per E-Mail, App-Push und ntfy; „Übernommen von …“ an die anderen; Entwarnung schließt den
   Alarm; Hinweis „🚨 Alarm“ in der Kopfzeile ([docs/bereitschaft.md](docs/bereitschaft.md)).
+- **VM-Sicherung:** Jedes Ziel kann Ziel 1 sein – auch nur extern (z. B. Restic auf der Hetzner Storage Box). Pläne
+  für einzelne VMs per Auswahlliste. **Jetzt sichern** auf der VM-Seite an ein frei gewähltes Ziel (auch Cloud),
+  optional mit zweitem Ort (Web, API). Laufende Pläne zeigen ihren Fortschritt oben auf der Seite und aktualisieren
+  sich selbst; das Ergebnis je VM steht unter „Letzte Läufe“. Fehler beim Speichern eines Plans behalten alle
+  Eingaben.
 
 ### Agent
 - Linux-Agent **0.11.20**: meldet die CPU-Auslastung (`resources.cpu_pct`).

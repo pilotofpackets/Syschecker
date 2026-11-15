@@ -12,7 +12,7 @@ oder täglich, in der Zeitzone des Servers – plus **Vertretungen** für einzel
 **Eskalation:** Stufen mit Wartezeit ab Alarmbeginn, z. B. sofort die Bereitschaft, nach 15 min die Vertretung (nächste
 Person im Plan), nach 30 min alle Admins. Danach Erinnerung in festem Abstand an alle bisher Gerufenen, bis jemand
 bestätigt. Gerufen wird persönlich: E-Mail an die Adresse des Kontos, Push an die App-Geräte des Benutzers (auch wenn
-die Mitteilungen dort gefiltert sind) und, falls hinterlegt, ein eigenes ntfy-Thema (dringend, mit Knopf zum Alarm).
+die Mitteilungen dort gefiltert sind; wie jeder Push ohne Inhalt) und, falls hinterlegt, ein eigenes ntfy-Thema (dringend, mit Knopf zum Alarm).
 Nach dem Bestätigen erfahren die anderen Gerufenen, wer übernommen hat.
 """
 
@@ -415,9 +415,12 @@ def _send_ntfy(url: str, title: str, body: str, link: str, urgent: bool) -> None
         resp.read()
 
 
-def _page_payload(title: str, body: str, alert_id: int) -> dict:
-    return {"aps": {"alert": {"title": title, "body": body[:400]}, "sound": "default", "thread-id": "syschecker-alarm",
-                    "interruption-level": "time-sensitive", "category": "SC_ALERT"},
+def _page_payload(alert_id: int, urgent: bool) -> dict:
+    """Ruf per Apple Push – wie alle Pushes ohne Inhalt: feste Texte aus dem String-Katalog der App, nur die
+    Alarm-ID. Die Details sieht die gerufene Person in der App (Bereitschaft & Alarme)."""
+    return {"aps": {"alert": {"title-loc-key": "PAGE_TITLE", "loc-key": "PAGE_BODY" if urgent else "PAGE_ACKED"},
+                    "sound": "default", "thread-id": "syschecker-alarm",
+                    "interruption-level": "time-sensitive" if urgent else "active", "category": "SC_ALERT"},
             "sc": {"alert": alert_id}}
 
 
@@ -452,7 +455,7 @@ def page(db: Database, alert: dict, users: list[str], reason: str, notifier=None
                 errors.append(f"{user} E-Mail: {e}")
         if apppush.active(push_cfg):
             for dev in db.query("SELECT * FROM devices WHERE username = ? AND apns_token != ''", (user,)):
-                err = apppush.send(db, push_cfg, dev, _page_payload(title, body, alert["id"]))
+                err = apppush.send(db, push_cfg, dev, _page_payload(alert["id"], urgent))
                 if err:
                     errors.append(f"{user} App ({dev['name']}): {err}")
                 else:

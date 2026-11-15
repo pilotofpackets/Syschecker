@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from . import minversions
 from .db import Database
 from .deps import get_db, require_web_user, web_role
-from .web import redirect, render
+from .web import current_user, redirect, render
 
 router = APIRouter(include_in_schema=False)
 
@@ -446,4 +446,7 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
     top_updates = {"items": [{"label": p["name"], "security": bool(p["sec"]), "value": p["n"],
                               "link": f"/packages/{q(p['name'])}"} for p in pending],
                    "max": max([p["n"] for p in pending] or [1]), "distinct": total_pending}
-    return render(request, "stats.html", kpi=kpi, dists=dists, top_updates=top_updates)
+    from . import setupwizard
+    me = current_user(request) or {}
+    setup = setupwizard.banner(db, settings, me.get("username", "")) if me.get("role") == "admin" else None
+    return render(request, "stats.html", kpi=kpi, dists=dists, top_updates=top_updates, setup=setup)

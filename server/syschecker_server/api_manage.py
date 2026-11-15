@@ -260,7 +260,7 @@ class PolicyRequest(BaseModel):
     name: str
     kind: str = "backup"              # backup | snapshot | restore_test
     target: str = "all"               # all | cluster:<id> | group:<name> | tag:<tag> | vms:<cid>/<vmid>,…
-    target1_id: int | None = None     # Sicherungsziel (Proxmox-Storage), nur bei backup
+    target1_id: int | None = None     # Sicherungsziel (Proxmox-Storage oder extern, z. B. Restic), nur bei backup
     target2_id: int | None = None     # zweiter Ort (optional)
     keep: int = 7
     keep2: int = 7

@@ -301,7 +301,8 @@ def get_vm(cluster_id: int, vmid: int, user: str = Depends(api_role("viewer")), 
     plan = db.get_plan(vm["plan_id"]) if vm.get("plan_id") else None
     out["host"] = {"id": host["id"], "hostname": host["hostname"], "last_seen": host["last_seen"]} if host else None
     out["plan"] = {"id": plan["id"], "hostname": plan["hostname"], "status": plan["status"]} if plan else None
-    out["backup_job"] = _backup_jobs.get((cluster_id, vmid))
+    jobs = [j for j in (_backup_jobs.get((cluster_id, vmid)), _once_job(db, cluster_id, vmid)) if j]
+    out["backup_job"] = max(jobs, key=lambda j: j.get("started_at") or 0) if jobs else None   # der jüngere zählt
     out["actions"] = list(vms.ACTIONS)
     return out
 
@@ -406,8 +407,23 @@ def snapshot_rollback(cluster_id: int, vmid: int, name: str, body: RollbackIn,
     return {"rolled_back": name, "started": body.start}
 
 
+def _once_job(db: Database, cluster_id: int, vmid: int) -> dict | None:
+    """Letzte einmalige Sicherung an ein Ziel – im Format von backup_job (state, storage, error …)."""
+    from . import vmpolicy
+    o = vmpolicy.last_once(db, cluster_id, vmid)
+    if not o:
+        return None
+    return {"state": o["state"], "started_at": o["started_at"], "finished_at": o["finished_at"], "by": o["by_user"],
+            "storage": o["message"] if o["state"] == "ok" else None,
+            "error": o["message"] if o["state"] == "failed" else None,
+            "target1_id": o["target1_id"], "target2_id": o["target2_id"]}
+
+
 class BackupIn(BaseModel):
     notes: str = Field("", max_length=200, description="Notiz am Backup (Standard: Benutzer und Zeitpunkt)")
+    target1_id: int | None = Field(None, description="Sicherungsziel (GET /vm-backup-targets) – auch extern, z. B. "
+                                                     "Restic. Ohne: Backup-Storage der Umgebung")
+    target2_id: int | None = Field(None, description="optional zusätzlich an einen zweiten Ort")
 
 
 def _run_backup(db: Database, vm: dict, notes: str, key: tuple[int, int]) -> None:
@@ -426,12 +442,21 @@ def _run_backup(db: Database, vm: dict, notes: str, key: tuple[int, int]) -> Non
 @router.post("/proxmox/vms/{cluster_id}/{vmid}/backup", status_code=202)
 def backup_now(cluster_id: int, vmid: int, body: BackupIn | None = None, user: str = Depends(api_role("operator")),
                db: Database = Depends(get_db)):
-    """Einmalige Sicherung per vzdump auf den Backup-Storage der Umgebung (Standard: erster Backup-Storage des
-    Nodes). Läuft im Hintergrund; Fortschritt unter GET /proxmox/vms/{cluster_id}/{vmid} → backup_job."""
+    """Einmalige Sicherung per vzdump: mit ``target1_id`` an dieses Sicherungsziel (auch extern, z. B. Restic auf der
+    Storage Box; optional ``target2_id`` zusätzlich), sonst auf den Backup-Storage der Umgebung (Standard: erster
+    Backup-Storage des Nodes). Läuft im Hintergrund; Stand unter GET /proxmox/vms/{cluster_id}/{vmid} → backup_job."""
     vm = _vm_or_404(db, cluster_id, vmid)
     _require_vm(db, user, cluster_id, vmid)
     _no_template(vm)
     key = (cluster_id, vmid)
+    if body and body.target1_id:                       # an ein Sicherungsziel (Stand in der Datenbank)
+        from . import vmpolicy
+        try:
+            vmpolicy.backup_once(db, vm, body.target1_id, body.target2_id, user)
+        except ValueError as e:
+            raise HTTPException(status_code=409 if "läuft bereits" in str(e) else 422, detail=str(e))
+        db.audit(user, "vm.backup", f"{vm['cluster']}/{vmid} {vm['name']} → Ziel {body.target1_id}")
+        return dict(_once_job(db, cluster_id, vmid), cluster_id=cluster_id, vmid=vmid)
     with _backup_lock:
         if (_backup_jobs.get(key) or {}).get("state") == "running":
             raise HTTPException(status_code=409, detail="Für diese VM läuft bereits eine Sicherung")

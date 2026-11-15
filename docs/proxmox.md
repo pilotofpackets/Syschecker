@@ -236,6 +236,22 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 
 **Proxmox → Sicherung.** Erst die **Sicherungsziele** anlegen, dann **Pläne**, die ein Ziel (und optional einen zweiten Ort) auswählen.
 
+- **Jedes Ziel kann Ziel 1 sein** – auch ein externes (S3, SFTP, FTP, Borg, Restic, Rclone), z. B. *nur* Restic auf der
+  Hetzner Storage Box. Proxmox sichert dann auf die Zwischenablage des Ziels, der Hook auf dem Node lädt hoch; ein
+  zweiter Ort ist optional. Die Aufbewahrung im Plan gilt für Proxmox-Storages, bei externen Zielen die des Ziels.
+- **Welche VMs:** alle, eine Proxmox-Umgebung, eine Hostgruppe, ein Proxmox-Tag (`tag:produktiv`) oder **einzelne
+  VMs** – im Plan unter *Oder einzelne VMs auswählen* (durchsuchbare Liste; gespeichert als `vms:<Umgebung>/<VMID>,…`).
+  Ein Plan für genau eine VM ist damit kein Sonderfall.
+- **Eine VM jetzt sichern:** auf der VM-Seite (*Proxmox → VMs → VM*) Abschnitt **Sichern → 💾 Jetzt sichern**: Ziel
+  frei wählen (auch extern, z. B. direkt in die Cloud) und optional zusätzlich einen zweiten Ort. Die Sicherung ist
+  einmalig: Auf Proxmox-Storages räumt syschecker dabei nichts auf (`prune-backups keep-all`), externe Ziele behalten
+  wie immer die letzten N je VM. Der Stand steht auf der VM-Seite (aktualisiert sich selbst) und unter *Letzte Läufe*.
+  API: `POST /api/v1/proxmox/vms/{cluster}/{vmid}/backup` mit `{"target1_id": …, "target2_id": …}`, Stand unter
+  `backup_job` in `GET /api/v1/proxmox/vms/{cluster}/{vmid}`. Ab Rolle *operator*.
+- **Wo sehe ich das Ergebnis?** Nach *▶ Jetzt* steht oben auf der Seite **⏳ Läuft gerade** mit Fortschritt („VM 2 von
+  5: 104 db02“); die Seite holt den Stand alle 10 Sekunden selbst. Das Ergebnis je VM (✓/✕ mit Meldung) steht im
+  Reiter **Letzte Läufe**, das Gesamtergebnis in der Spalte des Plans (*Pläne*).
+
 | Typ | Wie gesichert wird | Aufbewahrung |
 |---|---|---|
 | **Proxmox-Storage** (PBS, NFS, SMB, Verzeichnis) | vzdump schreibt direkt auf den Storage | `prune-backups keep-last=N` je Plan |
@@ -290,7 +306,7 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
    - tragen `script: /usr/local/lib/syschecker/vzdump-upload.sh` in `/etc/vzdump.conf` ein (gibt es dort schon ein anderes Hook-Skript, meldet der Befehl das – dann von Hand zusammenführen),
    - legen bei Borg/Restic das Repository an, falls es noch fehlt,
    - testen am Ende die Verbindung vom Node zum Ziel.
-4. Im Plan das Ziel als **zweiten Ort** wählen. Ist die Zwischenablage derselbe Storage wie Ziel 1, lädt der Hook schon beim ersten Lauf hoch (kein zweiter vzdump).
+4. Im Plan das Ziel als **Ziel 1** (allein) oder als **zweiten Ort** wählen. Ist die Zwischenablage derselbe Storage wie Ziel 1, lädt der Hook schon beim ersten Lauf hoch (kein zweiter vzdump). Ist die Zwischenablage selbst ein Sicherungsziel, räumt syschecker dort nichts auf (`keep-all`), sonst bleibt je VM nur die letzte Sicherung (`keep-last=1`).
 
 **Wichtig:**
 - Der Hook lädt **jede** Sicherung hoch, die auf der Zwischenablage fertig wird – auch die aus Proxmox-eigenen Backup-Jobs.

@@ -40,7 +40,7 @@ def test_backup_targets_and_policies_api(app, api, pve):  # noqa: F811
     r = api.put(f"/api/v1/vm-backup-targets/{s3['id']}", json={"name": "S3", "type": "s3", "via_storage": "nas-b",
                                                                  "keep": 9, "s3_bucket": "bk", "s3_access_key": "AK"})
     assert r.status_code == 200 and r.json()["config"]["keep"] == 9                    # Secret bleibt
-    assert api.post("/api/v1/vm-policies", json={"name": "x", "target1_id": s3["id"]}).status_code == 400
+    assert api.post("/api/v1/vm-policies", json={"name": "x", "target1_id": 999999}).status_code == 400
     r = api.post("/api/v1/vm-policies", json={"name": "Nachts", "target1_id": t1["id"], "target2_id": s3["id"],
                                               "keep": 3, "days": ["1", "3"], "time": "02:15"})
     assert r.status_code == 200, r.text

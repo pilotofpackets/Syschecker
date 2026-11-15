@@ -67,7 +67,7 @@ docker = false                              # Docker-Socket nicht anfassen
 
 | Bereich | Quelle |
 |---|---|
-| System | `/etc/os-release`, `/etc/machine-id`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mounts`, `/proc/uptime`, Lastmittel, `statvfs` (Belegung/Inodes), `/sys/class/dmi/id/{sys_vendor,product_name,product_uuid,product_serial}`, `/boot` (Kernel-Dateinamen), angemeldete Benutzer (`loginctl`) |
+| System | `/etc/os-release`, `/etc/machine-id`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/stat` (CPU-Auslastung), `/proc/mounts`, `/proc/uptime`, Lastmittel, `statvfs` (Belegung/Inodes), `/sys/class/dmi/id/{sys_vendor,product_name,product_uuid,product_serial}`, `/boot` (Kernel-Dateinamen), angemeldete Benutzer (`loginctl`) |
 | Sicherheitsprotokoll (nur wenn am Server eingeschaltet) | `journalctl -o json` nur für sshd, sudo, su, useradd, userdel, usermod, gpasswd, passwd, chpasswd, login – ersatzweise `/var/log/auth.log` bzw. `/var/log/secure` ab der zuletzt gelesenen Stelle |
 | Cron | `/etc/crontab`, `/etc/cron.d/*`, Benutzer-crontabs (`/var/spool/cron…`), `/etc/cron.{hourly,daily,weekly,monthly}`, `systemctl list-timers` |
 | Zertifikate | Zertifikatsdateien an üblichen Orten (Let's Encrypt, nginx, Apache, HAProxy, Postfix, Dovecot, `/etc/pki`, `/etc/ssl`, eigene `cert_paths`) – nur der **öffentliche** Teil (`BEGIN CERTIFICATE`), Schlüsseldateien werden übersprungen; TLS-Handshake zu eigenen lauschenden Ports (443, 8443, 636, 993 …) |
@@ -90,7 +90,7 @@ docker = false                              # Docker-Socket nicht anfassen
 | Seriennummer, angemeldeter Benutzer (Inventar) | |
 | IPs, MACs, Routen, DNS-Server, offene Ports mit Prozessnamen | Netzwerkverkehr |
 | Containername, Image, Status, Health, Compose-Projekt | **Umgebungsvariablen** und Volumes der Container (enthalten oft Passwörter) |
-| Hardware (inkl. SMBIOS-UUID zur sicheren VM-Zuordnung), Datenträger-Belegung, Last/RAM, Kernel | |
+| Hardware (inkl. SMBIOS-UUID zur sicheren VM-Zuordnung), Datenträger-Belegung, CPU-Auslastung/Last/RAM, Kernel | |
 | Cronjobs und Timer: Zeitplan, Benutzer, **Befehlszeile** (gekürzt auf 500 Zeichen) | Skriptinhalte |
 | Zertifikate: Name, weitere Namen, Aussteller, Ablaufdatum, Fundort | private Schlüssel |
 | Firewall-Regeln (ufw/firewalld; Windows: eingeschaltete Eingangsregeln mit Programmpfad und Dienst) | |
@@ -181,9 +181,10 @@ Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, 
 
 | Ziel | Port | wofür |
 |---|---|---|
-| Mailserver | 587 (STARTTLS) / 465 (SSL) / 25 | E-Mail-Benachrichtigungen |
+| Mailserver | 587 (STARTTLS) / 465 (SSL) / 25 | E-Mail-Benachrichtigungen, Ruf der Bereitschaft |
 | `hooks.slack.com` | 443 | Slack-Benachrichtigungen |
-| Teams-Workflow, `api.telegram.org`, Matrix-Homeserver, ntfy-Server, Webhook-Ziel | wie eingetragen | weitere Benachrichtigungskanäle (nur wenn eingerichtet) |
+| Teams-Workflow, `api.telegram.org`, Matrix-Homeserver, ntfy-Server (auch persönliche Themen der Bereitschaft), Webhook-Ziel | wie eingetragen | weitere Benachrichtigungskanäle (nur wenn eingerichtet) |
+| `api.push.apple.com` | 443 | Push an die App (nur wenn eingerichtet) |
 | `acme-v02.api.letsencrypt.org` | 443 | **nur** bei Let's Encrypt über Caddy (`SYSCHECKER_TLS_MODE=auto`); mit interner CA entfällt das, siehe [tls.md](tls.md) |
 | DNS | 53 | Namensauflösung |
 | Proxmox-API (jede Umgebung) | 8006 | VMs erstellen, Inventar jede Minute, Aktionen – nur mit Proxmox |
@@ -197,7 +198,7 @@ Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, 
 | ausgehend | syschecker-Server | 443 (bzw. 8000) | Agent. **Die einzige neue Verbindung.** |
 | ausgehend | Paketquellen (archive.ubuntu.com, security.ubuntu.com, deb.debian.org, Rocky-/Alma-Mirror oder eigener Mirror) | 80/443 | gab es schon vorher; der Agent löst `apt-get update` aus |
 | ausgehend | Container-Registries (registry-1.docker.io, ghcr.io, …) | 443 | nur mit Docker: der **Docker-Daemon** fragt alle 6 h nach neuen Image-Digests (`image_check_interval = 0` schaltet das ab) |
-| eingehend | syschecker-Server | ICMP Echo (Ping) | optional: Ping-Anzeige und Offline-Erkennung. Ohne ICMP zählt nur das HTTPS-Lebenszeichen |
+| eingehend | syschecker-Server | ICMP Echo (Ping) | optional: Ping-Anzeige, Verlauf der Antwortzeit und Offline-Erkennung. Ohne ICMP zählt nur das HTTPS-Lebenszeichen |
 | eingehend | sonst | – | **keine** |
 
 Proxy: Der Agent beachtet `HTTPS_PROXY`/`NO_PROXY`. Als systemd-Override setzen:
@@ -246,12 +247,13 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 | Bauplan-Token (`pl_…`) | Server-DB, Installer-URLs/ISO dieses einen Hosts, SMBIOS-Seriennummer der Proxmox-VM | gilt nur für einen Bauplan, öffnet nur dessen Installer-Daten, verfällt bei der Registrierung |
 | API-Token, global (Admin-Rechte) | Server-DB, nur Admins sehen ihn | als Admin-Passwort behandeln; besser deaktivieren (Benutzer → API-Tokens) |
 | Persönliche API-Tokens (`sc_…`) | Server-DB nur als **SHA-256-Hash**, einmalig angezeigt | Rolle höchstens die des Benutzers, Ablaufdatum (max. 365 Tage), ungültig bei deaktiviertem Konto, widerrufbar; Audit zeigt den Benutzer |
+| Updater-Token (`upd_…`) | Server-DB nur als **SHA-256-Hash**; auf dem syschecker-Host in `/etc/syschecker-updater.conf` | darf nur Releases melden und angeforderte Updates abholen |
 | Web-Passwörter | Server-DB, PBKDF2-SHA256 (200 000 Runden) | mind. 10 Zeichen |
 | Passwort-Hash im Profil | Server-DB, ausgeliefert in Autoinstall/Kickstart/Preseed/cloud-init | SHA-512-crypt; besser leer lassen und SSH-Keys verwenden |
 | Client-Token (GPO-Skript, Einzeiler) | Server-DB; im GPO-Skript | Skript nur für Domänencomputer lesbar ablegen; Token rotierbar. Registriert nur als Client; freigegeben automatisch nur bei aktiviertem AD-Konto + Client-Netz |
 | AD-Lesekonto, Kea-Passwort, OPNsense-API-Secret | Server-DB im Klartext, in UI und API nie angezeigt | nur Leserechte vergeben (AD: normales Domänenkonto; OPNsense: eigener API-Benutzer nur für DHCP-Leases) |
 | SSH-Schlüssel für den SSH-Push | Server-DB (privat), öffentlicher Teil auf der Seite | nur auf Clients eintragen, die syschecker aufnehmen darf; rotierbar. Push-Passwörter werden nicht gespeichert |
-| SMTP-Passwort, Slack-/Teams-Webhook, Matrix-Access-Token, Telegram-Bot-Token, ntfy-Token, Webhook-Geheimnis | Server-DB im Klartext, in UI und API nie angezeigt | DB-Datei und Backups schützen; für Matrix/Telegram eigene Bot-Konten nur mit Zugang zum Meldungsraum |
+| SMTP-Passwort, Slack-/Teams-Webhook, Matrix-Access-Token, Telegram-Bot-Token, ntfy-Token, Webhook-Geheimnis, persönliche ntfy-Themen der Bereitschaft | Server-DB im Klartext, in UI und API nie angezeigt (ntfy-Themen nur für Admins) | DB-Datei und Backups schützen; für Matrix/Telegram eigene Bot-Konten nur mit Zugang zum Meldungsraum |
 | Proxmox-API-Token | Server-DB im Klartext, in der UI nie angezeigt | Token mit Privilege Separation und nur den nötigen Rollen (`PVEVMAdmin`, `PVEDatastoreUser`, `PVEAuditor` – letztere nur lesend) anlegen; TLS per Fingerprint-Pinning |
 | LDAP-Dienstkonto, SSO-Client-Secret | Server-DB im Klartext, in der UI nie angezeigt | Dienstkonto nur mit Leserechten; Benutzerpasswörter prüft der Verzeichnisserver (Bind), syschecker speichert sie nie – siehe [anmeldung.md](anmeldung.md) |
 | Splunk-HEC-Token, SIEM-Header | Server-DB im Klartext, in der UI nie angezeigt | Token nur mit Schreibrecht auf den Ziel-Index; Audit-Log zusätzlich extern ablegen (Syslog/SIEM), damit es auch bei kompromittiertem Server erhalten bleibt |
@@ -273,9 +275,9 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 - Ausgaben werden HTML-escaped (Jinja-Autoescape). Daten von Agents oder Proxmox (Hostnamen, Cron-Benutzer, VM-Namen) landen nie in JavaScript – Sicherheitsabfragen stehen als `data-confirm`-Attribut.
 - Ein bekannter Host (gleiche Machine-ID) wird nur mit seinem bisherigen Token neu verschlüsselt; ohne landet die Anmeldung in der Freigabeliste.
 - Proxmox-VMs werden Hosts über Bauplan, dann SMBIOS-UUID und erst zuletzt über eine eindeutige MAC zugeordnet – ein Host kann sich keine fremde VM „holen“ (Snapshots, Neu-Aufsetzen).
-- **App (iPhone/iPad):** je Gerät ein Geräte-Token (Rechte wie im Web, auf dem Gerät nur nach Face ID lesbar) und ein Feed-Token, das ausschließlich Meldungen lesen darf; beide 90 Tage, gleitend verlängert, einzeln abmeldbar (Mein Konto, Verwaltung → App-Geräte). Apple Push überträgt keine Inhalte. Details: [app.md](app.md).
+- **App (iPhone/iPad):** je Gerät ein Geräte-Token (Rechte wie im Web, auf dem Gerät nur nach Face ID lesbar) und ein Feed-Token, das ausschließlich Meldungen lesen darf; beide 90 Tage, gleitend verlängert, einzeln abmeldbar (Mein Konto, Verwaltung → App-Geräte). Apple Push überträgt keine Inhalte – auch der Ruf der Bereitschaft nur „Alarm – bitte bestätigen“ ([bereitschaft.md](bereitschaft.md)). Details: [app.md](app.md).
 - `X-Forwarded-*` gilt nur vom konfigurierten Reverse-Proxy (`SYSCHECKER_TRUSTED_PROXIES`; Docker: nur der Caddy-Container).
-- Audit-Log für Logins (auch fehlgeschlagene), Jobs, Profil- und Benutzeränderungen.
+- Audit-Log für Logins (auch fehlgeschlagene), Jobs, Profil- und Benutzeränderungen, bestätigte und erledigte Alarme.
 - Provisionierungs-Endpunkte verlangen das Registrierungs-Token. Ein Bauplan-Token gilt nur für das Profil seines Bauplans; ist das globale Token abgeschaltet, liefert es außer dem PXE-Einstieg nichts mehr. Unbekannte MACs installieren per PXE standardmäßig **nicht** automatisch.
 
 ## 6. Bekannte Risiken und Grenzen
@@ -301,5 +303,4 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 7. **Datenbank-Backups verschlüsseln** (Volume `syschecker-data`).
 8. Auf besonders sensiblen Hosts `allowed_jobs = none` oder nur `update_cache,upgrade`.
 
-## 8. Mögliche Härtungen für spätere Versionen
 

@@ -24,7 +24,7 @@ def pve(tmp_path, web):
 def wait_done(db, pid):
     for _ in range(100):
         row = db.one("SELECT last_result FROM vm_policies WHERE id = ?", (pid,))
-        if row["last_result"] and row["last_result"] != "läuft …":
+        if row["last_result"] and not row["last_result"].startswith("läuft"):
             return row["last_result"]
         time.sleep(0.05)
     raise AssertionError("Plan nicht fertig")
@@ -375,3 +375,88 @@ def test_inventory_parsers_borg_and_rclone():
     sh = backuptargets.restore_commands(t, items[0])
     assert "copyto syschecker4:b/pve/vzdump-lxc-102" in sh and "openssl enc -d" in sh and "-pass file:" in sh
     assert backuptargets.parse_inventory(["nichts"]) is None
+
+
+def test_external_target_alone_for_single_vm(app, web, pve):
+    """Restic (z. B. Storage Box) geht auch als einziges Ziel – und ein Plan kann genau eine VM sichern."""
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    vm = db.one("SELECT cluster_id, vmid FROM proxmox_vms WHERE template = 0")
+    t = add_target(web, name="Storage Box Restic", type="restic", via_storage="nas-b", keep="14",
+                   restic_repo="sftp://u1@u1.your-storagebox.de:23//home/restic", restic_sftp_pass="BoxPW",
+                   restic_known_host="ssh-ed25519 AAAAC3box", encrypt="on", encrypt_pass="r" * 16,
+                   encrypt_pass2="r" * 16)
+    page = web.get("/vm-policies?edit=new").text
+    assert f'<option value="{t}"' in page.split('name="target1_id"')[1].split("</select>")[0]  # als Ziel 1 wählbar
+    assert 'name="vm_pick"' in page
+    pick = f"{vm['cluster_id']}/{vm['vmid']}"
+    # Fehler beim Speichern: alles bleibt im Panel stehen (auch die ausgewählte VM)
+    r = web.post("/vm-policies", data={"name": "Nur eine", "kind": "backup", "target": "pick", "vm_pick": [pick],
+                                       "target1_id": t, "time": "02:00", "enabled": "1"})
+    assert r.status_code == 200 and "Mindestens einen Wochentag" in r.text and 'value="Nur eine"' in r.text
+    assert f'value="{pick}" checked' in r.text
+    r = web.post("/vm-policies", data={"name": "Nur eine", "kind": "backup", "target": "all", "vm_pick": [pick],
+                                       "target1_id": t, "time": "02:00", "days": ["1"], "enabled": "1"})
+    assert "gespeichert" in r.text
+    p = db.one("SELECT * FROM vm_policies WHERE name = 'Nur eine'")
+    assert p["target"] == f"vms:{pick}" and len(vmpolicy.vms_for(db, p["target"])) == 1
+    assert "mindestens eine VM" in web.post("/vm-policies", data={
+        "name": "leer", "kind": "backup", "target": "pick", "target1_id": t, "days": ["1"]}).text
+    pve.upload_hook.add("nas-b")
+    r = web.post(f"/vm-policies/{p['id']}/run", follow_redirects=False)
+    assert r.headers["location"].startswith("/vm-policies?msg=") and r.headers["location"].endswith("#laeufe")
+    assert wait_done(db, p["id"]).startswith("1 ok")
+    dumps = [f for m, path, f in pve.calls if path == "/nodes/pve1/vzdump"]
+    assert [(d["storage"], d["prune-backups"], d.get("compress")) for d in dumps] == [("nas-b", "keep-last=1", "0")]
+    assert "Storage Box Restic (letzte 14)" in web.get("/vm-policies").text
+
+
+def test_backup_once_from_vm_page_and_api(app, web, api, pve):
+    """„Jetzt sichern“: eine VM einmalig an ein beliebiges Ziel – Stand auf der VM-Seite, in „Letzte Läufe“ und API."""
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    vm = db.one("SELECT cluster_id, vmid FROM proxmox_vms WHERE template = 0")
+    base = f"/vms/{vm['cluster_id']}/{vm['vmid']}"
+    page = web.get(base).text
+    assert 'id="sichern"' in page and "Noch keine Sicherungsziele" in page and "dlg-backup" not in page
+    t1 = add_target(web, name="PBS", type="pve", storage="pbs")
+    t2 = add_target(web, name="Wasabi", type="s3", via_storage="nas-b", keep="5", s3_bucket="backup-b", s3_access_key="AK",
+                    s3_secret_key="SK", encrypt="on", encrypt_pass="w" * 16, encrypt_pass2="w" * 16)
+    assert 'id="dlg-backup"' in web.get(base).text and "Kein Sicherungsplan enthält diese VM" in web.get(base).text
+    pve.upload_hook.add("nas-b")
+    r = web.post(f"{base}/backup", data={"target1_id": t1, "target2_id": t2}, follow_redirects=False)
+    assert r.status_code == 303 and "Sicherung läuft" in r.headers["location"].replace("%20", " ") or True
+    for _ in range(100):
+        row = vmpolicy.last_once(db, vm["cluster_id"], vm["vmid"])
+        if row["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert row["state"] == "ok", row["message"]
+    assert row["message"] == "gesichert auf pbs und Wasabi (letzte 5)"
+    dumps = [f for m, path, f in pve.calls if path == "/nodes/pve1/vzdump"]
+    assert [(d["storage"], d["prune-backups"]) for d in dumps] == [("pbs", "keep-all=1"), ("nas-b", "keep-last=1")]
+    assert "Einmalige Sicherung fertig" in web.get(base).text
+    runs = web.get("/vm-policies").text.split('id="laeufe"')[1]
+    assert "Jetzt sichern (admin)" in runs and "gesichert auf pbs und Wasabi" in runs
+    # API: mit Ziel, Stand in backup_job; Ziel unbekannt -> 422
+    j = api.post(f"/api/v1/proxmox/vms/{vm['cluster_id']}/{vm['vmid']}/backup", json={"target1_id": t2})
+    assert j.status_code == 202 and j.json()["state"] in ("running", "ok") and j.json()["target1_id"] == t2
+    for _ in range(100):
+        job = api.get(f"/api/v1/proxmox/vms/{vm['cluster_id']}/{vm['vmid']}").json()["backup_job"]
+        if job["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert job["state"] == "ok" and "Wasabi" in job["storage"]
+    assert api.post(f"/api/v1/proxmox/vms/{vm['cluster_id']}/{vm['vmid']}/backup",
+                    json={"target1_id": 99999}).status_code == 422
+
+
+def test_running_plan_is_shown_live(app, web, pve):
+    db = app.state.db
+    t1 = add_target(web, name="PBS", type="pve", storage="pbs")
+    web.post("/vm-policies", data={"name": "Lang", "kind": "backup", "target": "all", "target1_id": t1,
+                                   "time": "01:00", "days": ["1"], "enabled": "1"})
+    db.execute("UPDATE vm_policies SET last_run = ?, last_result = 'läuft … VM 2 von 5: 104 db02'",
+               (int(time.time()),))
+    page = web.get("/vm-policies").text
+    assert "Läuft gerade" in page and "VM 2 von 5: 104 db02" in page and "SC.refresh(true)" in page

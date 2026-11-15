@@ -34,14 +34,19 @@ def clean(form, db: Database | None = None) -> dict:
     kind = form.get("kind") or "backup"
     if kind not in KINDS:
         raise ValueError("Art: Backup, Snapshot oder Wiederherstellungstest")
-    target = str(form.get("target_custom") or "").strip() or str(form.get("target") or "all").strip()
+    picked = [v for v in (form.getlist("vm_pick") if hasattr(form, "getlist") else form.get("vm_pick") or [])
+              if re.fullmatch(r"\d+/\d+", str(v))]
+    target = (f"vms:{','.join(picked)}" if picked else "") or str(form.get("target_custom") or "").strip() \
+        or str(form.get("target") or "all").strip()
+    if target == "pick":
+        raise ValueError("Einzelne VMs: mindestens eine VM in der Liste auswählen")
     if not TARGET_RE.match(target):
         raise ValueError("Ungültige Auswahl der VMs")
     t1 = t2 = None
     if kind == "backup":
         t1 = backuptargets.get(db, form.get("target1_id") or 0) if db else None
-        if not t1 or t1["type"] != "pve":
-            raise ValueError("Backup-Ziel wählen (ein Proxmox-Storage – vorher unter „Sicherungsziele“ anlegen)")
+        if not t1:
+            raise ValueError("Backup-Ziel wählen (vorher unter „Ziele“ anlegen)")
         if form.get("target2_id"):
             t2 = backuptargets.get(db, form.get("target2_id"))
             if not t2:
@@ -138,7 +143,10 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
         return ok, bad
     ok = bad = 0
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    for vm in vms_for(db, p["target"]):
+    todo = vms_for(db, p["target"])
+    for i, vm in enumerate(todo, 1):
+        db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?",
+                   (f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip(), p["id"]))
         try:
             client = client_for(vm)
             proxmox.locate(db, vm, client)
@@ -167,56 +175,131 @@ def run(db: Database, p: dict, client_for=None) -> tuple[int, int]:
         except (proxmox.ProxmoxError, OSError, ValueError) as e:
             _record(db, p["id"], vm, False, str(e))
             bad += 1
-    result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})"
+    result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})" \
+        if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
         notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {bad} VM(s) fehlgeschlagen",
                       "Details: Proxmox → Sicherung")
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
+    db.execute("DELETE FROM vm_backup_now WHERE started_at < ?", (now() - 90 * 86400,))
     return ok, bad
 
 
-def _backup(db: Database, client, vm: dict, p: dict) -> list[str]:
+def _staging_prune(db: Database, via: str) -> str:
+    """Aufbewahrung auf der Zwischenablage: nur die neueste Sicherung je VM – außer der Storage ist selbst ein
+    Sicherungsziel (dann bleiben dessen Sicherungen unangetastet)."""
+    own = {t["cfg"].get("storage") for t in backuptargets.targets(db) if t["type"] == "pve"}
+    return "keep-all=1" if via in own else "keep-last=1"
+
+
+def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False) -> list[str]:
+    """Eine VM an Ziel 1 und optional den zweiten Ort sichern. Jedes Ziel kann ein Proxmox-Storage oder ein externes
+    Ziel sein (S3, SFTP, FTP, Borg, Restic, Rclone – über die Zwischenablage). one_off: einmalige Sicherung, auf
+    Proxmox-Storages wird dabei nichts aufgeräumt."""
     t1, t2 = backuptargets.get(db, p.get("target1_id")), backuptargets.get(db, p.get("target2_id"))
     if not t1:
         raise ValueError("Plan hat kein Backup-Ziel (Sicherungsziel gelöscht?)")
     storages = {s["storage"]: s for s in client.backup_storages(vm["node"])}
+    dumped: dict[str, list[str]] = {}
 
-    def dump(storage: str, keep: int, compress: str = "zstd") -> list[str]:
+    def dump(storage: str, prune: str, compress: str = "zstd") -> list[str]:
         st = storages.get(storage)
         if not st:
             raise proxmox.ProxmoxError(f"Storage {storage} auf Node {vm['node']} nicht gefunden "
                                        "(Inhaltstyp „VZDump backup file“ oder PBS)")
         upid = client.vzdump(vm["node"], vm["vmid"], storage, f"syschecker-Plan {p['name']}",
-                             pbs=st["type"] == "pbs", prune=f"keep-last={keep}", compress=compress)
+                             pbs=st["type"] == "pbs", prune=prune, compress=compress)
         client.wait_task(vm["node"], upid, timeout=6 * 3600)
-        return client.task_log(vm["node"], upid)
+        dumped[storage] = client.task_log(vm["node"], upid)
+        return dumped[storage]
 
-    done = []
-    log1 = dump(t1["cfg"]["storage"], p["keep"])
-    done.append(f"{t1['cfg']['storage']} (letzte {p['keep']})")
-    if t2 and t2["type"] == "pve":
-        dump(t2["cfg"]["storage"], p["keep2"])
-        done.append(f"{t2['cfg']['storage']} (letzte {p['keep2']})")
-    elif t2:
-        via = t2["cfg"]["via_storage"]
+    def send(t: dict, keep: int) -> str:
+        if t["type"] == "pve":
+            st = t["cfg"]["storage"]
+            dump(st, "keep-all=1" if one_off else f"keep-last={keep}")
+            return st if one_off else f"{st} (letzte {keep})"
+        via = t["cfg"]["via_storage"]
         if storages.get(via, {}).get("type") == "pbs":
             raise ValueError(f"Zwischenablage {via} ist ein PBS – für externe Ziele einen Verzeichnis-Storage nehmen")
-        # Ist die Zwischenablage zugleich Ziel 1, hat der Hook schon beim ersten Lauf hochgeladen.
+        # Liegt die Sicherung schon auf der Zwischenablage (Ziel 1), hat der Hook dabei hochgeladen.
         # Borg/Restic deduplizieren nur unkomprimierte Sicherungen gut: dann belegt jeder Lauf nur die Änderungen
-        dedup = t2["type"] in backuptargets.NATIVE_CRYPT
-        log = log1 if via == t1["cfg"]["storage"] else dump(via, 1, "0" if dedup else "zstd")
+        dedup = t["type"] in backuptargets.NATIVE_CRYPT
+        log = dumped.get(via) or dump(via, _staging_prune(db, via), "0" if dedup else "zstd")
         items = backuptargets.parse_inventory(log)      # was am Ziel liegt (Seite „Zurückholen“)
         if items is not None:
-            backuptargets.save_inventory(db, t2["id"], items)
+            backuptargets.save_inventory(db, t["id"], items)
         checked = backuptargets.check_result(log)       # gründliche Prüfung am Ziel (alle paar Tage im Hook)
         if checked:
-            backuptargets.record_check(db, t2, *checked, notifier=notifier)
+            backuptargets.record_check(db, t, *checked, notifier=notifier)
         err = backuptargets.check_upload(log)
         if err:
-            raise ValueError(f"{t2['name']}: {err}")
-        done.append(f"{t2['name']} (letzte {t2['cfg']['keep']})")
+            raise ValueError(f"{t['name']}: {err}")
+        return f"{t['name']} (letzte {t['cfg']['keep']})"
+
+    done = [send(t1, int(p.get("keep") or 7))]
+    if t2:
+        done.append(send(t2, int(p.get("keep2") or 7)))
     return done
+
+
+def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None, user: str,
+                client_for=None) -> int:
+    """Eine VM jetzt einmalig sichern – an ein beliebiges Ziel (auch extern, z. B. Restic/Storage Box) und optional
+    zusätzlich an einen zweiten Ort. Läuft im Hintergrund; Stand in vm_backup_now (für Web, API und App)."""
+    t1 = backuptargets.get(db, target1_id)
+    if not t1:
+        raise ValueError("Sicherungsziel unbekannt")
+    t2 = backuptargets.get(db, target2_id) if target2_id else None
+    if target2_id and not t2:
+        raise ValueError("Zweiter Ort: unbekanntes Sicherungsziel")
+    if t2 and t2["id"] == t1["id"]:
+        raise ValueError("Zweiter Ort muss ein anderes Ziel sein")
+    if running_once(db, vm["cluster_id"], vm["vmid"]):
+        raise ValueError("Für diese VM läuft bereits eine Sicherung")
+    rid = db.execute("INSERT INTO vm_backup_now(cluster_id, vmid, vm, target1_id, target2_id, state, message, "
+                     "by_user, started_at) VALUES(?, ?, ?, ?, ?, 'running', '', ?, ?)",
+                     (vm["cluster_id"], vm["vmid"], f"{vm.get('cluster') or vm['cluster_id']}/{vm['vmid']} "
+                      f"{vm.get('name') or ''}".strip(), t1["id"], t2["id"] if t2 else None, user, now())).lastrowid
+    p = {"name": f"einmalig ({user})", "target1_id": t1["id"], "target2_id": t2["id"] if t2 else None,
+         "keep": 1, "keep2": 1}
+
+    def go():
+        from .vms import _client_for, refresh_backups
+        try:
+            client = (client_for or (lambda v: _client_for(db, v, timeout=60)))(vm)
+            proxmox.locate(db, vm, client)
+            msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, one_off=True))
+            db.execute("UPDATE vm_backup_now SET state = 'ok', message = ?, finished_at = ? WHERE id = ?",
+                       (msg, now(), rid))
+            try:
+                refresh_backups(db, vm)
+            except proxmox.ProxmoxError:
+                pass
+        except Exception as e:  # noqa: BLE001 - jeder Fehler gehört ins Ergebnis
+            db.execute("UPDATE vm_backup_now SET state = 'failed', message = ?, finished_at = ? WHERE id = ?",
+                       (str(e)[:500], now(), rid))
+            if notifier:
+                notifier.emit("backup_failed", f"Sicherung von VM {vm['vmid']} {vm.get('name') or ''} fehlgeschlagen",
+                              str(e)[:300])
+    threading.Thread(target=go, name=f"vm-backup-once-{vm['cluster_id']}-{vm['vmid']}", daemon=True).start()
+    return rid
+
+
+RUN_STALE = 7 * 3600                 # länger „läuft“ = Prozess wurde neu gestartet
+
+
+def running_once(db: Database, cluster_id: int, vmid: int) -> dict | None:
+    return db.one("SELECT * FROM vm_backup_now WHERE cluster_id = ? AND vmid = ? AND state = 'running' AND "
+                  "started_at > ? ORDER BY id DESC LIMIT 1", (cluster_id, vmid, now() - RUN_STALE))
+
+
+def last_once(db: Database, cluster_id: int, vmid: int) -> dict | None:
+    row = db.one("SELECT * FROM vm_backup_now WHERE cluster_id = ? AND vmid = ? ORDER BY id DESC LIMIT 1",
+                 (cluster_id, vmid))
+    if row and row["state"] == "running" and row["started_at"] <= now() - RUN_STALE:
+        row["state"], row["message"] = "failed", "abgebrochen (syschecker wurde während der Sicherung neu gestartet)"
+    return row
 
 
 def start(db: Database, p: dict) -> bool:

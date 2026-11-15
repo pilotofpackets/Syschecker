@@ -724,6 +724,21 @@ CREATE TABLE IF NOT EXISTS vm_policy_runs (
     ok        INTEGER NOT NULL,
     message   TEXT NOT NULL DEFAULT ''
 );
+-- Einmalige Sicherung einer VM („Jetzt sichern“) – an ein beliebiges Ziel (vmpolicy.backup_once)
+CREATE TABLE IF NOT EXISTS vm_backup_now (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    cluster_id  INTEGER NOT NULL,
+    vmid        INTEGER NOT NULL,
+    vm          TEXT NOT NULL DEFAULT '',
+    target1_id  INTEGER,
+    target2_id  INTEGER,
+    state       TEXT NOT NULL DEFAULT 'running',   -- running | ok | failed
+    message     TEXT NOT NULL DEFAULT '',
+    by_user     TEXT NOT NULL DEFAULT '',
+    started_at  INTEGER NOT NULL,
+    finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS vm_backup_now_vm ON vm_backup_now(cluster_id, vmid, id);
 -- Gefundene Geräte (AD, DHCP) – nur aufgelistet, nie angefasst (discovery.py)
 CREATE TABLE IF NOT EXISTS discovered_devices (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,

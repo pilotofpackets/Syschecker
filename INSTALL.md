@@ -1,5 +1,7 @@
 # Installation
 
+English version: [docs/en/INSTALL.md](docs/en/INSTALL.md).
+
 Diese Anleitung hat zwei Teile:
 
 - **[Teil A – Ausprobieren auf einer Test-VM](#teil-a--ausprobieren-auf-einer-test-vm)**: Schritt für Schritt, ohne Vorkenntnisse. In etwa 15 Minuten läuft syschecker und überwacht die erste Maschine.
@@ -269,6 +271,8 @@ sudo docker compose -f deploy/docker-compose.yml exec web syschecker-server rese
 ```
 
 ### B3. Einrichten
+
+**Verwaltung → Einrichtung (Schritt für Schritt)** führt durch den Rest und zeigt, was schon erledigt ist (syschecker erkennt es selbst). Kurz:
 
 1. **Profile** → Profil `ubuntu-24.04` öffnen, SSH-Key eintragen, Sprache/Zeitzone prüfen, speichern. Weitere Profile (Debian, Rocky …) über **Neues Profil**.
 2. **Verwaltung → Benutzer & Rollen** → Kolleg:innen anlegen (Betrachter / Operator / Admin) – oder Anmeldung über LDAP/SSO einrichten ([docs/anmeldung.md](docs/anmeldung.md)).

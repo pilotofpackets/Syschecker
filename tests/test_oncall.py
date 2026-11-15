@@ -210,3 +210,21 @@ def test_api(app, api, db):
     ov = api.post("/api/v1/oncall/overrides", json={"username": "carl", "starts_at": 4_000_000_000,
                                                     "ends_at": 4_000_086_400}).json()
     assert api.delete(f"/api/v1/oncall/overrides/{ov['id']}").json() == {"ok": True}
+
+
+def test_page_push_has_no_content(app, db, monkeypatch):
+    """Apple Push trägt auch beim Ruf keinen Inhalt – nur feste Texte der App und die Alarm-ID."""
+    from syschecker_server import apppush
+    setup(db, members=["anna"], contacts={})
+    sent = []
+    monkeypatch.setattr(apppush, "active", lambda cfg: True)
+    monkeypatch.setattr(apppush, "send", lambda db_, cfg, dev, body: sent.append(body) or "")
+    tid = db.execute("INSERT INTO api_tokens(username, name, token_hash, prefix, role, expires_at, created_at) "
+                     "VALUES('anna', 'App', 'h', 'sc_x', 'operator', 9999999999, 0)").lastrowid
+    db.execute("INSERT INTO devices(username, name, platform, token_id, apns_token, apns_env, created_at) "
+               "VALUES('anna', 'iPhone', 'ios', ?, 'tok', 'production', 0)", (tid,))
+    app.state.notifier.emit("unit_failed", "geheim01: nginx.service fehlgeschlagen", "Details", None)
+    aid = db.one("SELECT id FROM alerts")["id"]
+    oncall.escalate(db, db.one("SELECT opened_at FROM alerts")["opened_at"], app.state.notifier)
+    assert sent and sent[0]["sc"] == {"alert": aid}
+    assert "geheim01" not in str(sent[0]) and sent[0]["aps"]["alert"]["loc-key"] == "PAGE_BODY"

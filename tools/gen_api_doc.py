@@ -1,7 +1,9 @@
-"""docs/api.md aus der OpenAPI-Beschreibung des Servers erzeugen (alle REST-Endpunkte mit Rolle und Zweck).
+"""docs/api.md (Deutsch) und docs/en/api.md (Englisch) aus der OpenAPI-Beschreibung des Servers erzeugen.
 
-    python tools/gen_api_doc.py            # schreibt docs/api.md
-    python tools/gen_api_doc.py --check    # Exitcode 1, wenn docs/api.md veraltet ist (Test/CI)
+    python tools/gen_api_doc.py            # schreibt docs/api.md und docs/en/api.md
+    python tools/gen_api_doc.py --check    # Exitcode 1, wenn eine der beiden veraltet ist (Test/CI)
+
+Die englische Fassung nimmt die übersetzte OpenAPI-Beschreibung (/openapi.json mit Accept-Language: en).
 """
 
 from __future__ import annotations
@@ -66,7 +68,44 @@ def role_of(op: dict, path: str) -> str:
     return m.group(1) if m else ""
 
 
-def build() -> str:
+GROUPS_EN = {
+    "Agents und Einrichtung": "Agents and setup",
+    "App (iPhone/iPad) – Anmeldung, Geräte, Meldungen": "App (iPhone/iPad) – sign-in, devices, events",
+    "Git-Projekte": "Git projects", "Hosts": "Hosts", "Jobs und Massen-Jobs": "Jobs and bulk jobs",
+    "Änderungen": "Changes", "Zeitpläne, Wartungsfenster, Update-Steuerung": "Schedules, maintenance windows, update control",
+    "Rollouts": "Rollouts", "Hostgruppen und Teams": "Host groups and teams",
+    "Profile, Mindestversionen, Kataloge": "Profiles, minimum versions, catalogs",
+    "Inventar (gesamter Bestand)": "Inventory (whole fleet)",
+    "Grundschutz, Sicherheitslücken, Zustand": "Baseline, vulnerabilities, health", "Baupläne": "Blueprints",
+    "Proxmox": "Proxmox", "VM-Sicherung": "VM backup", "Bereitstellung (PXE, Tokens, Freigabe)":
+    "Provisioning (PXE, tokens, approval)", "Benutzer, Konto, Tokens": "Users, account, tokens",
+    "Einstellungen": "Settings", "Backups des Servers": "Server backups",
+    "Berichte, Exporte, Audit-Log": "Reports, exports, audit log", "Weitere": "Other",
+}
+ROLES_EN = {"angemeldet": "signed in", "öffentlich": "public", "Agent-Token": "agent token",
+            "Registrierungs-Token": "enrollment token", "Bauplan-Token": "blueprint token",
+            "Provisionierungs-/Bauplan-Token im Pfad": "provisioning/blueprint token in the path",
+            "Registrierungs-Token (Parameter)": "enrollment token (parameter)",
+            "angemeldet (auch Feed-Token)": "signed in (feed token too)",
+            "admin oder Besteller (operator)": "admin or requester (operator)"}
+HEAD_EN = [
+    "# REST API – all endpoints", "",
+    "Generated from the OpenAPI description (`python tools/gen_api_doc.py`) – do not edit by hand. "
+    "German version: [../api.md](../api.md).",
+    "Interactive, with all fields and examples: `https://<syschecker>/api/docs` (in the language of the request).", "",
+    "Authentication: `Authorization: Bearer <API token>` (personal token under *My account → API tokens* or the "
+    "global token). Roles: **viewer** reads, **operator** triggers, **admin** configures; permissions per host group "
+    "apply here as well. The API never returns secrets (passwords, tokens, keys), only `…_set: true/false`; empty "
+    "secret fields keep the old value when saving. Write calls are recorded in the audit log. Errors: `400` invalid, "
+    "`403` role/host group, `404` unknown, `409` conflict/busy, `502` remote side (Proxmox, mail …) unreachable.", "",
+    "Language: texts in responses (error messages, labels, events) come in English with the account language set to "
+    "English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German "
+    "identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).",
+    "",
+]
+
+
+def build(lang: str = "de") -> str:
     from fastapi.testclient import TestClient
 
     from syschecker_server.config import Settings
@@ -99,15 +138,17 @@ def build() -> str:
                         and getattr(fn, "__qualname__", "").startswith(api_role.__qualname__):
                     for m in r.methods:
                         roles[(m, prefix + r.path)] = c.cell_contents
-    spec = TestClient(app).get("/openapi.json").json()
+    spec = TestClient(app).get("/openapi.json", headers={"Accept-Language": lang}).json()
     ops = []
     for path, methods in spec["paths"].items():
         for method, op in methods.items():
             doc = (op.get("description") or "").strip().split("\n\n")[0].replace("\n", " ")
-            ops.append((path, method.upper(), roles.get((method.upper(), path)) or role_of(op, path) or "angemeldet",
+            role = roles.get((method.upper(), path)) or role_of(op, path) or "angemeldet"
+            ops.append((path, method.upper(), ROLES_EN.get(role, role) if lang == "en" else role,
                         doc or op.get("summary", "")))
     out = ["# REST-API – alle Endpunkte", "",
-           "Automatisch erzeugt aus der OpenAPI-Beschreibung (`python tools/gen_api_doc.py`) – nicht von Hand ändern.",
+           "Automatisch erzeugt aus der OpenAPI-Beschreibung (`python tools/gen_api_doc.py`) – nicht von Hand ändern. "
+           "English: [en/api.md](en/api.md).",
            "Interaktiv mit allen Feldern und Beispielen: `https://<syschecker>/api/docs`.", "",
            "Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein Konto → API-Tokens* oder "
            "das globale Token). Rollen: **viewer** liest, **operator** löst aus, **admin** richtet ein; Rechte pro "
@@ -122,12 +163,17 @@ def build() -> str:
            "eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: "
            "[app.md](app.md#sprache).", "",
            f"**{len(ops)} Endpunkte.**", ""]
+    if lang == "en":
+        out = HEAD_EN + [f"**{len(ops)} endpoints.**", ""]
     used = set()
     for title, prefixes in GROUPS + [("Weitere", ("/",))]:
         rows = [o for o in ops if o[:2] not in used and o[0].startswith(prefixes)]
         if not rows:
             continue
-        out += [f"## {title}", "", "| Methode | Pfad | Rolle | Zweck |", "|---|---|---|---|"]
+        if lang == "en":
+            out += [f"## {GROUPS_EN.get(title, title)}", "", "| Method | Path | Role | Purpose |", "|---|---|---|---|"]
+        else:
+            out += [f"## {title}", "", "| Methode | Pfad | Rolle | Zweck |", "|---|---|---|---|"]
         for path, method, role, doc in sorted(rows, key=lambda o: (o[0], o[1])):
             used.add((path, method))
             out.append(f"| {method} | `{path}` | {role} | {doc.replace('|', '/')[:220]} |")
@@ -136,11 +182,19 @@ def build() -> str:
 
 
 if __name__ == "__main__":
-    target = os.path.join(ROOT, "docs", "api.md")
-    text = build()
-    if "--check" in sys.argv:
-        current = open(target, encoding="utf-8").read() if os.path.exists(target) else ""
-        sys.exit(0 if current == text else 1)
-    with open(target, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    print(f"{target} geschrieben")
+    targets = {"de": os.path.join(ROOT, "docs", "api.md"), "en": os.path.join(ROOT, "docs", "en", "api.md")}
+    stale = []
+    for lang, target in targets.items():
+        text = build(lang)
+        if "--check" in sys.argv:
+            current = open(target, encoding="utf-8").read() if os.path.exists(target) else ""
+            if current != text:
+                stale.append(target)
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print(f"{target} geschrieben")
+    if stale:
+        print("veraltet: " + ", ".join(stale), file=sys.stderr)
+        sys.exit(1)

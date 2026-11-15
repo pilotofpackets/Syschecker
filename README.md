@@ -2,7 +2,8 @@
 
 Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Installation.
 
-> **Neu hier?** Die Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Änderungen je Version: [CHANGELOG.md](CHANGELOG.md); Releases erstellt `tools/release.sh`, installierte Server aktualisieren sich per Knopf (*Verwaltung → syschecker aktualisieren*, [INSTALL.md → B6](INSTALL.md#b6-syschecker-aktualisieren)).
+> **English:** [docs/en/README.md](docs/en/README.md) (overview, installation, security, architecture, on call, API).
+> **Neu hier?** Die Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Nach der Installation zeigt *Verwaltung → Einrichtung (Schritt für Schritt)*, was noch zu tun ist. Änderungen je Version: [CHANGELOG.md](CHANGELOG.md); Releases erstellt `tools/release.sh`, installierte Server aktualisieren sich per Knopf (*Verwaltung → syschecker aktualisieren*, [INSTALL.md → B6](INSTALL.md#b6-syschecker-aktualisieren)).
 > **Abnahmetest** gegen ein echtes Test-Proxmox: [docs/abnahme.md](docs/abnahme.md). Was als Nächstes kommt: [ROADMAP.md](ROADMAP.md).
 > **Sicherheit:** Rechte des Agents, Firewall-Ports und Kommunikationswege stehen in [docs/sicherheit.md](docs/sicherheit.md), alle Netzwerkzugriffe kompakt in [docs/netzwerk.md](docs/netzwerk.md).
 

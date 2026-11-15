@@ -28,11 +28,15 @@ Persönlich, an jede gerufene Person – unabhängig von den Kanälen unter *Ben
 
 - **E-Mail** an die Adresse im Benutzerkonto (SMTP wie unter *Benachrichtigungen* eingerichtet),
 - **App** (iPhone/iPad): Push an alle Geräte der Person, auch wenn dort Mitteilungen gefiltert sind (Apple Push muss
-  eingerichtet sein, siehe [app.md](app.md)),
+  eingerichtet sein, siehe [app.md](app.md)). Wie jeder Push **ohne Inhalt**: an Apple geht nur „Alarm – bitte
+  bestätigen“ bzw. „Alarm übernommen“; Details zeigt die App unter *Bereitschaft & Alarme*,
 - **ntfy**, wenn für die Person ein Thema eingetragen ist, z. B. `https://ntfy.sh/bereitschaft-anna-7f3k`: Nachricht mit
   Priorität *dringend* und Knopf „Alarm öffnen“. In der ntfy-App lässt sich für dringende Meldungen „Nicht stören“
   übergehen – gut für nachts. Das Thema ist wie ein Passwort: Wer es kennt, liest mit. Ein eigener ntfy-Server geht
   genauso (`https://ntfy.firma.de/thema`).
+
+E-Mail und ntfy enthalten Titel, Meldung und Host des Alarms sowie den Link zur Alarmseite – bei ntfy.sh liegt das
+beim Anbieter; wer das nicht möchte, nimmt einen eigenen ntfy-Server oder nur E-Mail und App.
 
 Die Seite warnt, wenn jemand im Plan keine E-Mail-Adresse hat. Jeder Ruf steht im **Ablauf** des Alarms – auch, wenn
 eine Person nicht erreichbar war und warum.

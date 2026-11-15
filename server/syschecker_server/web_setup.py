@@ -1,0 +1,41 @@
+"""Web und API: Einrichtung Schritt für Schritt (setupwizard.py)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
+
+from . import setupwizard
+from .db import Database
+from .deps import api_role, get_db, web_role
+from .web import redirect, render
+
+router = APIRouter(include_in_schema=False)
+api_router = APIRouter(prefix="/api/v1", tags=["admin"])
+
+
+@router.get("/setup", response_class=HTMLResponse)
+def setup_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    items = setupwizard.steps(db, request.app.state.settings, user)
+    return render(request, "setup.html", steps=items, progress=setupwizard.progress(items),
+                  dismissed=setupwizard.dismissed(db))
+
+
+@router.post("/setup/dismiss")
+def setup_dismiss(user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    setupwizard.set_dismissed(db, True, user)
+    return redirect("/dashboard", msg="Hinweis ausgeblendet – die Einrichtung findest du unter Verwaltung → Einrichtung")
+
+
+@router.post("/setup/show")
+def setup_show(user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    setupwizard.set_dismissed(db, False, user)
+    return redirect("/setup", msg="Hinweis auf dem Dashboard wieder an")
+
+
+@api_router.get("/setup")
+def api_setup(request: Request, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Einrichtung: Schritte mit erkanntem Stand (``done``), optionale Schritte, Fortschritt der Pflichtschritte und
+    ob der Hinweis auf dem Dashboard ausgeblendet ist."""
+    items = setupwizard.steps(db, request.app.state.settings, user)
+    return {"steps": items, "progress": setupwizard.progress(items), "dismissed": setupwizard.dismissed(db)}

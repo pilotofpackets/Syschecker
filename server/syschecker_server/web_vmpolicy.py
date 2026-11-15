@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from . import backupcover, backuptargets, groups, offsite, proxmox, restoretest, vmpolicy
-from .db import Database
+from .db import Database, now
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
 
@@ -35,7 +35,8 @@ def policies_page(request: Request, edit: str = "", target: str = "", user: str 
     return _page(request, db, edit, target)
 
 
-def _page(request: Request, db: Database, edit: str = "", target: str = "", form=None, **ctx) -> HTMLResponse:
+def _page(request: Request, db: Database, edit: str = "", target: str = "", form=None, plan_draft=None,
+          picked_draft=None, **ctx) -> HTMLResponse:
     """Seite VM-Sicherung. Mit ``form`` (abgeschicktes Ziel-Formular): das Panel kommt mit allen Eingaben zurück –
     auch Zugangsdaten, die der Browser nicht zwischenspeichern darf –, damit bei einem Fehler nichts verloren geht."""
     items = vmpolicy.policies(db)
@@ -48,10 +49,24 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
         p["target_text"] = vmpolicy.describe_target(db, p["target"])
         p["vm_count"] = len(vmpolicy.vms_for(db, p["target"]))
         p["t1"], p["t2"] = tmap.get(p["target1_id"]), tmap.get(p["target2_id"])
-    current = next((p for p in items if str(p["id"]) == edit), None)
+    current = plan_draft or next((p for p in items if str(p["id"]) == edit), None)
     ctarget = tmap.get(int(target)) if target.isdigit() else None
     runs = db.query("SELECT r.*, p.name AS policy FROM vm_policy_runs r JOIN vm_policies p ON p.id = r.policy_id "
                     "ORDER BY r.id DESC LIMIT 100")
+    # einmalige Sicherungen („Jetzt sichern“ auf der VM-Seite) gehören mit in „Letzte Läufe“
+    once = db.query("SELECT * FROM vm_backup_now ORDER BY id DESC LIMIT 50")
+    runs = sorted(runs + [{"policy": f"Jetzt sichern ({o['by_user']})", "vm": o["vm"], "ok": o["state"] == "ok",
+                           "running": o["state"] == "running" and o["started_at"] > now() - vmpolicy.RUN_STALE,
+                           "message": o["message"] or ("läuft …" if o["state"] == "running" else ""),
+                           "ts": o["finished_at"] or o["started_at"]} for o in once],
+                  key=lambda r: -r["ts"])[:100]
+    running = [p for p in items if (p.get("last_result") or "").startswith("läuft")
+               and (p.get("last_run") or 0) > now() - vmpolicy.RUN_STALE]
+    running_once = [r for r in runs if r.get("running")]
+    vm_opts = [(f"{v['cluster_id']}/{v['vmid']}", f"{v['cluster']} · {v['vmid']} {v['name'] or ''}".strip())
+               for v in vmpolicy.vms_for(db, "all")] if edit else []
+    picked = picked_draft if picked_draft is not None else \
+        [x.strip() for x in current["target"][4:].split(",")] if current and current["target"].startswith("vms:") else []
     tests = sorted(restoretest.last_tests(db).values(), key=lambda r: (r["ok"], -r["ts"]))
     t, tcfg, tin = ctarget or {}, backuptargets.masked(ctarget), {}
     if form is not None:
@@ -60,7 +75,8 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
     return render(request, "vm_policies.html", items=items, edit=edit, p=current or {}, runs=runs, tests=tests,
                   KINDS=vmpolicy.KINDS, DAY_NAMES=vmpolicy.DAY_NAMES, clusters=proxmox.list_clusters(db),
                   host_groups=groups.list_groups(db), targets=list(tmap.values()), TTYPES=backuptargets.TYPES,
-                  target_edit=target, t=t, tcfg=tcfg, tin=tin,
+                  target_edit=target, t=t, tcfg=tcfg, tin=tin, running=running, running_once=running_once,
+                  vm_opts=vm_opts, picked=picked,
                   storages=_storages(db) if target else [], **ctx)
 
 
@@ -149,7 +165,16 @@ async def policy_save(request: Request, user: str = Depends(web_role("admin")), 
     try:
         data = vmpolicy.clean(form, db)
     except ValueError as e:
-        return redirect(f"/vm-policies?edit={pid or 'new'}", err=str(e))
+        # Eingaben bleiben: Panel mit allem, was eingegeben war, erneut zeigen
+        num = lambda k: int(form.get(k)) if str(form.get(k) or "").isdigit() else None  # noqa: E731
+        draft = {"id": pid, "name": form.get("name") or "", "enabled": 1 if form.get("enabled") else 0,
+                 "kind": form.get("kind") or "backup", "target": form.get("target") or "all",
+                 "target1_id": num("target1_id"), "target2_id": num("target2_id"), "keep": num("keep") or 7,
+                 "keep2": num("keep2") or 7, "time": form.get("time") or "01:30", "days": "".join(form.getlist("days")),
+                 "restore_storage": form.get("restore_storage") or "", "restore_count": num("restore_count") or 1,
+                 "restore_timeout": num("restore_timeout") or 300, "custom": form.get("target_custom") or ""}
+        return _page(request, db, edit=str(pid or "new"), plan_draft=draft, picked_draft=form.getlist("vm_pick"),
+                     error=str(e), replace_url=f"/vm-policies?edit={pid or 'new'}")
     pid = vmpolicy.save(db, data, pid)
     db.audit(user, "vm_policy.save", f"#{pid} {data['name']}")
     return redirect("/vm-policies", msg=f"Plan „{data['name']}“ gespeichert")
@@ -163,7 +188,8 @@ def policy_run(pid: int, user: str = Depends(web_role("operator")), db: Database
     if not vmpolicy.start(db, p):
         return redirect("/vm-policies", err="Plan läuft bereits")
     db.audit(user, "vm_policy.run", p["name"])
-    return redirect("/vm-policies", msg=f"Plan „{p['name']}“ läuft – Ergebnis unten")
+    return redirect("/vm-policies#laeufe", msg=f"Plan „{p['name']}“ läuft – Fortschritt und Ergebnis je VM unter "
+                                               "„Letzte Läufe“")
 
 
 @router.post("/vm-policies/{pid}/delete")

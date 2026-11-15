@@ -21,6 +21,16 @@
   </div>
 {% endmacro %}
 
+{% if setup %}
+<div class="setup-banner">
+  <div class="setup-ring" style="--p: {{ (100 * setup.done / setup.total)|round|int }}" aria-hidden="true"><span>{{ setup.done }}/{{ setup.total }}</span></div>
+  <div class="setup-text"><strong>Einrichtung: {{ setup.done }} von {{ setup.total }} Schritten erledigt</strong>
+    <div class="muted">Als Nächstes: {{ setup.next_step.title }}</div></div>
+  <div class="setup-act"><a class="btn" href="/setup">Weiter einrichten</a>
+    <form class="inline" method="post" action="/setup/dismiss"><button class="secondary" type="submit">Ausblenden</button></form></div>
+</div>
+{% endif %}
+
 {# Oben, was Aufmerksamkeit braucht: Zustand und ausstehende Updates #}
 <div class="dash-top">
   <div class="dash-left">
