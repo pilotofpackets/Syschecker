@@ -24,6 +24,12 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   optional mit zweitem Ort (Web, API). Laufende Pläne zeigen ihren Fortschritt oben auf der Seite und aktualisieren
   sich selbst; das Ergebnis je VM steht unter „Letzte Läufe“. Fehler beim Speichern eines Plans behalten alle
   Eingaben.
+- **Vertrauen:** SBOM (CycloneDX) jeder Installation (*Über syschecker*, `GET /api/v1/system/sbom`,
+  `syschecker-server sbom`) und je Release; **signierte Releases** (SSH-signierter Tag und `SHA256SUMS.sig`,
+  `tools/verify-release.sh`), der Updater installiert mit `--signers` nur noch signierte Releases
+  ([docs/releases.md](docs/releases.md)). Unterlagen für einen Sicherheitstest ([docs/sicherheitstest.md](docs/sicherheitstest.md)),
+  automatisch erzeugte Liste aller Routen mit Anmeldung ([docs/angriffsflaeche.md](docs/angriffsflaeche.md)),
+  [SECURITY.md](SECURITY.md) zum vertraulichen Melden von Schwachstellen.
 
 ### Agent
 - Linux-Agent **0.11.20**: meldet die CPU-Auslastung (`resources.cpu_pct`).

@@ -5,7 +5,9 @@
 #   cd System-Checker && sudo sh tools/install-updater.sh --url https://syschecker.firma.lan --token upd_…
 #
 # Optional: --mode compose|systemd (sonst erkannt), --compose-file deploy/docker-compose.yml, --venv /opt/…/venv,
-#           --service syschecker-server, --ca deploy/tls/ca.crt
+#           --service syschecker-server, --ca deploy/tls/ca.crt,
+#           --signers datei  nur signierte Releases installieren (allowed_signers mit den Release-Schlüsseln, siehe
+#                            docs/releases.md) – die Datei wird nach /etc/syschecker-release-signers kopiert
 # Entfernen: systemctl disable --now syschecker-updater.timer; rm /etc/systemd/system/syschecker-updater.*
 #            /etc/syschecker-updater.conf
 set -eu
@@ -16,7 +18,7 @@ cd "$(dirname "$0")/.."
 REPO_DIR=$(pwd)
 [ -d .git ] || fail "Kein Git-Repository – der Updater braucht eine Installation aus dem Repository (git clone)"
 
-URL=""; TOKEN=""; MODE=""; COMPOSE_FILE=""; VENV=""; SERVICE="syschecker-server"; CA=""
+URL=""; TOKEN=""; MODE=""; COMPOSE_FILE=""; VENV=""; SERVICE="syschecker-server"; CA=""; SIGNERS=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --url) URL=$2; shift 2 ;;
@@ -26,6 +28,7 @@ while [ $# -gt 0 ]; do
         --venv) VENV=$2; shift 2 ;;
         --service) SERVICE=$2; shift 2 ;;
         --ca) CA=$2; shift 2 ;;
+        --signers) SIGNERS=$2; shift 2 ;;
         *) fail "Unbekannte Option: $1" ;;
     esac
 done
@@ -56,6 +59,14 @@ if [ "$MODE" = systemd ] && [ -z "$VENV" ]; then
 fi
 [ -z "$CA" ] && [ -f deploy/tls/ca.crt ] && CA="$REPO_DIR/deploy/tls/ca.crt"
 
+ALLOWED_SIGNERS=""
+if [ -n "$SIGNERS" ]; then
+    [ -f "$SIGNERS" ] || fail "Datei $SIGNERS nicht gefunden"
+    grep -q 'ssh-' "$SIGNERS" || fail "$SIGNERS enthält keinen SSH-Schlüssel (Format: allowed_signers, siehe docs/releases.md)"
+    install -m 644 "$SIGNERS" /etc/syschecker-release-signers
+    ALLOWED_SIGNERS=/etc/syschecker-release-signers
+fi
+
 umask 077
 cat > /etc/syschecker-updater.conf <<CONF
 # syschecker-Updater (tools/install-updater.sh) – enthält das Updater-Token
@@ -67,6 +78,7 @@ COMPOSE_FILE=$COMPOSE_FILE
 VENV=$VENV
 SERVICE=$SERVICE
 CA_FILE=$CA
+ALLOWED_SIGNERS=$ALLOWED_SIGNERS
 CONF
 chmod 600 /etc/syschecker-updater.conf
 umask 022

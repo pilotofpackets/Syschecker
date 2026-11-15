@@ -66,6 +66,8 @@ def status(db: Database) -> dict:
         "connected": bool(seen) and now() - seen <= OFFLINE_AFTER,
         "seen_at": seen or None,
         "mode": st.get("mode") or "",
+        "signatures": bool(st.get("signatures")),           # Updater installiert nur signierte Releases
+        "notice": st.get("notice") or "",
         "available": newer,
         "latest": newer[0]["version"] if newer else None,
         "state": state, "state_label": STATES.get(state, state),
@@ -110,9 +112,14 @@ def report(db: Database, body: dict, notifier=None) -> None:
     before_latest = status(db)["latest"]
     st["seen_at"] = now()
     st["mode"] = str(body.get("mode") or st.get("mode") or "")[:20]
+    if "signatures" in body:
+        st["signatures"] = bool(body.get("signatures"))
+    if "available" in body and not body.get("state"):           # regelmäßige Meldung: Hinweis ersetzen (oder leeren)
+        st["notice"] = str(body.get("message") or "")[:500]    # z. B. git fetch fehlgeschlagen, unsignierte Tags
     if isinstance(body.get("available"), list):
         st["available"] = [{"version": str(a.get("version", ""))[:20], "date": str(a.get("date") or "")[:32],
-                            "notes": str(a.get("notes") or "")[:20000]}
+                            "notes": str(a.get("notes") or "")[:20000],
+                            "signed": a.get("signed") if isinstance(a.get("signed"), bool) else None}
                            for a in body["available"][:30] if isinstance(a, dict)
                            and VERSION_RE.match(str(a.get("version", "")))]
     state = str(body.get("state") or "")

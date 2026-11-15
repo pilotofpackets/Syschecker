@@ -302,7 +302,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 def cli(argv: list[str]) -> int:
     """Verwaltungsbefehle: reset-password <benutzer> | create-admin <benutzer> |
-    agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei] | restore <backup> [--force]"""
+    agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei] | restore <backup> [--force] |
+    sbom [--no-os] [--out datei]"""
     from . import signing
     if len(argv) in (2, 3) and argv[0] == "restore":
         try:
@@ -320,6 +321,9 @@ def cli(argv: list[str]) -> int:
             return 1
         print(f"Entschlüsselt: {argv[2]}")
         return 0
+    if argv and argv[0] == "sbom":
+        from . import sbom
+        return sbom.cli(argv[1:])
     if len(argv) == 2 and argv[0] == "agent-keygen":
         return signing.cli_keygen(argv[1])
     if len(argv) in (2, 3) and argv[0] == "sign-agent":

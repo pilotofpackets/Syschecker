@@ -8,7 +8,7 @@ LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 
 def test_relative_links_exist():
-    files = [ROOT / "README.md", ROOT / "INSTALL.md", *sorted((ROOT / "docs").rglob("*.md"))]
+    files = [ROOT / "README.md", ROOT / "INSTALL.md", ROOT / "SECURITY.md", *sorted((ROOT / "docs").rglob("*.md"))]
     broken = []
     for f in files:
         for target in LINK.findall(f.read_text(encoding="utf-8")):

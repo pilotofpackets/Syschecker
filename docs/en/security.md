@@ -382,6 +382,8 @@ open ports, versions with known vulnerabilities.
 
 ## 7. Recommendations (order = priority)
 
+*For an external security test:* [../sicherheitstest.md](../sicherheitstest.md) and the list of all routes [../angriffsflaeche.md](../angriffsflaeche.md) (German). *Verifying releases, SBOM:* [../releases.md](../releases.md).
+
 1. **HTTPS everywhere**: ideally with a certificate from your internal CA and `SYSCHECKER_CA_FILE` – then all new
    machines get the CA automatically, and mail servers/Proxmox with certificates of your own CA are verified too
    ([../tls.md](../tls.md)). Plus `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_SECURE_COOKIES=true`.

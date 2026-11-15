@@ -9,6 +9,11 @@ Eingerichtet mit ``sudo sh tools/install-updater.sh --url https://… --token up
    Datenbank sichern → Tag auschecken → neu bauen/starten → warten, bis syschecker die neue Version meldet.
    Klappt das nicht innerhalb von 5 Minuten: zurück auf den vorigen Stand, neu starten, Fehler melden.
 
+Signierte Releases: Steht ``ALLOWED_SIGNERS=/etc/syschecker-release-signers`` in der Konfiguration (install-updater.sh
+--signers), meldet und installiert der Updater nur Tags mit gültiger SSH-Signatur eines der dort eingetragenen
+Schlüssel (``git verify-tag``) und checkt genau den geprüften Commit aus. Die Datei liegt auf dem Host, nicht im
+Repository – wer das Repository verändert, kann sie nicht austauschen.
+
 Nur Python-Standardbibliothek. Konfiguration: /etc/syschecker-updater.conf (KEY=Wert).
 """
 
@@ -49,6 +54,7 @@ class Updater:
         self.run = runner or self._run
         self.sleep = sleep
         self.log_buf = []
+        self.unsigned = []
         ctx = None
         if conf.get("CA_FILE") and os.path.exists(conf["CA_FILE"]):
             ctx = ssl.create_default_context(cafile=conf["CA_FILE"])
@@ -90,6 +96,24 @@ class Updater:
         except (urllib.error.URLError, OSError, ValueError):
             return False
 
+    # -- Signaturen -------------------------------------------------------
+    @property
+    def signers(self):
+        return self.conf.get("ALLOWED_SIGNERS") or ""
+
+    def verify(self, tag):
+        """(geprüft, Commit) – geprüft ist True/False mit ALLOWED_SIGNERS, sonst None (keine Prüfung)."""
+        if not self.signers:
+            return None, None
+        if not os.path.isfile(self.signers):
+            return False, None
+        rc, _ = self.git("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen",
+                         "-c", "gpg.ssh.allowedSignersFile=" + self.signers, "verify-tag", tag)
+        if rc != 0:
+            return False, None
+        rc, sha = self.git("rev-parse", tag + "^{commit}")
+        return (True, sha.strip()) if rc == 0 else (False, None)
+
     # -- Releases --------------------------------------------------------
     def releases(self, current):
         rc, out = self.git("tag", "-l", "v*")
@@ -105,7 +129,12 @@ class Updater:
             version = tag[1:]
             _, date = self.git("log", "-1", "--format=%cs", tag)
             _, changelog = self.git("show", "%s:CHANGELOG.md" % tag)
-            out_list.append({"version": version, "date": date.strip()[:10], "notes": section(changelog, version)})
+            signed, _ = self.verify(tag)
+            if signed is False:                 # Signatur verlangt, aber fehlt/ungültig: nicht anbieten
+                self.unsigned.append(version)
+                continue
+            out_list.append({"version": version, "date": date.strip()[:10], "notes": section(changelog, version),
+                             "signed": signed})
         return out_list
 
     # -- ein Lauf ----------------------------------------------------------
@@ -113,9 +142,13 @@ class Updater:
         rc, out = self.git("fetch", "--tags", "--quiet", "--force")
         poll = self.api("GET", "/api/v1/updater/poll")
         current = poll.get("current") or ""
-        body = {"available": self.releases(current)}
+        self.unsigned = []
+        body = {"available": self.releases(current), "signatures": bool(self.signers)}
         if rc != 0:
             body["message"] = "git fetch fehlgeschlagen: " + out.strip()[-300:]
+        elif self.unsigned:
+            body["message"] = ("Nicht angeboten, weil ohne gültige Signatur: " + ", ".join(self.unsigned) +
+                               (" (Datei %s fehlt)" % self.signers if not os.path.isfile(self.signers) else ""))
         self.report(**body)
         if poll.get("update"):
             self.update(poll["update"], current)
@@ -160,10 +193,18 @@ class Updater:
                         message="Im Repository der Installation sind Dateien geändert – erst einchecken oder verwerfen "
                                 "(git status), dann erneut versuchen")
             return
+        signed, commit = self.verify(tag)
+        if signed is False:
+            self.say("Signatur von %s fehlt oder ist ungültig (%s) – Update abgelehnt" % (tag, self.signers))
+            self.report(state="failed", target=version,
+                        message="Release %s ist nicht mit einem erlaubten Schlüssel signiert – Update abgelehnt" % tag)
+            return
+        if signed:
+            self.say("Signatur von %s geprüft (Commit %s)" % (tag, commit[:12]))
         _, prev = self.git("rev-parse", "HEAD")
         _, branch = self.git("symbolic-ref", "-q", "--short", "HEAD")
         prev, branch = prev.strip(), branch.strip()
-        rc, out = self.git("checkout", "-q", tag)
+        rc, out = self.git("checkout", "-q", commit or tag)      # genau der geprüfte Commit
         if rc != 0:
             self.say(out)
             self.report(state="failed", target=version, message="git checkout %s fehlgeschlagen" % tag)

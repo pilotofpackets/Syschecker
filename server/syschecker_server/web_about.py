@@ -7,11 +7,11 @@ import sqlite3
 import sys
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from . import __version__, i18n, signing
 from .db import Database
-from .deps import api_role, get_db, require_web_user
+from .deps import api_role, get_db, require_web_user, web_role
 from .web import render
 
 router = APIRouter(include_in_schema=False)
@@ -108,3 +108,24 @@ def about_page(request: Request, user: str = Depends(require_web_user), db: Data
 def api_about(request: Request, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
     """Versionen: Server, Linux-, Windows- und macOS-Agent (mit Signatur-Status), Agent-Versionen im Einsatz."""
     return about(request, db)
+
+
+def _sbom(request: Request) -> JSONResponse:
+    from . import sbom
+    doc = sbom.build(request.app.state.settings.agent_dir)
+    return JSONResponse(doc, media_type="application/vnd.cyclonedx+json", headers={
+        "Content-Disposition": f'attachment; filename="syschecker-{__version__}.cdx.json"'})
+
+
+@router.get("/about/sbom.json")
+def about_sbom(request: Request, user: str = Depends(web_role("admin"))):
+    """SBOM (CycloneDX) dieser Installation zum Herunterladen."""
+    return _sbom(request)
+
+
+@api.get("/system/sbom")
+def api_sbom(request: Request, user: str = Depends(api_role("admin"))):
+    """Software-Stückliste (SBOM, CycloneDX 1.5 JSON) dieser Installation: Python-Pakete der Laufzeitumgebung,
+    Betriebssystem-Pakete (Debian im Docker-Image) und die ausgelieferten Agents mit SHA-256 – für Grype, Trivy,
+    Dependency-Track."""
+    return _sbom(request)

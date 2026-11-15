@@ -23,7 +23,7 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
   {% elif st.latest %}
   {{ m.sec_head('Version ' ~ st.latest ~ ' ist verfügbar', 'Installiert ist ' ~ st.version ~ '. Was sich ändert:') }}
   {% for a in st.available %}
-  <details class="fold"{% if loop.first %} open{% endif %}><summary>{{ a.version }}{% if a.date %} <span class="muted">· {{ a.date }}</span>{% endif %}</summary>
+  <details class="fold"{% if loop.first %} open{% endif %}><summary>{{ a.version }}{% if a.date %} <span class="muted">· {{ a.date }}</span>{% endif %}{% if a.signed %} <span class="badge ok" title="Tag mit einem erlaubten Release-Schlüssel signiert (git verify-tag)">signiert</span>{% endif %}</summary>
     <div class="fold-body"><pre class="changelog">{{ a.notes or 'Kein Changelog-Eintrag.' }}</pre></div></details>
   {% endfor %}
   {% if st.connected %}
@@ -38,6 +38,8 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
 
   {% if st.configured %}
   <dl class="facts" style="margin-top:16px">
+    <dt>Signaturen</dt><dd>{% if st.signatures %}<span class="badge ok">nur signierte Releases</span>{% else %}<span class="badge warn">nicht geprüft</span> <span class="muted" style="font-size:13px">– Updater mit <code>--signers</code> einrichten, siehe <code>docs/releases.md</code></span>{% endif %}</dd>
+    {% if st.notice %}<dt>Hinweis</dt><dd class="muted" style="font-size:13px">{{ st.notice }}</dd>{% endif %}
     <dt>Updater</dt><dd>{% if st.connected %}<span class="badge ok">verbunden</span> zuletzt {{ st.seen_at|ago }}{% if st.mode %} · {{ {'compose': 'Docker Compose', 'systemd': 'systemd-Dienst'}.get(st.mode, st.mode) }}{% endif %}{% elif st.seen_at %}<span class="badge crit">meldet sich nicht</span> zuletzt {{ st.seen_at|ago }} – <code>systemctl status syschecker-updater.timer</code> auf dem Host prüfen{% else %}<span class="badge warn">noch nicht gemeldet</span> – Befehl zum Einrichten ausgeführt?{% endif %}</dd>
     {% if st.finished_at and st.state in ('ok', 'failed', 'rolled_back') %}<dt>Letztes Update</dt><dd><span class="badge {{ 'ok' if st.state == 'ok' else 'crit' }}">{{ st.state_label }}</span> {{ st.target }} · {{ st.finished_at|dt }}{% if st.message %}<div class="muted" style="font-size:13px;margin-top:4px">{{ st.message }}</div>{% endif %}</dd>{% endif %}
   </dl>

@@ -78,6 +78,7 @@ In English:
 | [architecture.md](architecture.md) | containers `web`, `ingest`, `worker`, Caddy, scaling limits |
 | [oncall.md](oncall.md) | on call: alerts, acknowledging, escalation, rotation, overrides |
 | [api.md](api.md) | all REST endpoints with role and purpose (generated) |
+| [../../SECURITY.md](../../SECURITY.md) | reporting a vulnerability (German/English) |
 
 In German (the interface itself is fully available in English):
 
@@ -100,3 +101,6 @@ In German (the interface itself is fully available in English):
 | [../pxe.md](../pxe.md), [../zero-touch.md](../zero-touch.md) | network boot and USB/ISO installation |
 | [../api-vms.md](../api-vms.md) | VM ordering API with templates and limits |
 | [../abnahme.md](../abnahme.md) | acceptance test against a real test Proxmox |
+| [../releases.md](../releases.md) | signed releases (SSH), verifying, SBOM (CycloneDX) |
+| [../sicherheitstest.md](../sicherheitstest.md) | documents for a penetration test: trust boundaries, test setup, focus areas |
+| [../angriffsflaeche.md](../angriffsflaeche.md) | every HTTP route with container, authentication and role (generated) |

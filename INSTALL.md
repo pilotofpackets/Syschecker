@@ -339,6 +339,8 @@ vorige Version zurück. Ablauf und Ergebnis stehen auf der Seite und als Meldung
 „Update fehlgeschlagen“). Er erkennt selbst, ob syschecker mit Docker Compose oder als systemd-Dienst läuft
 (B5); sonst `--mode compose|systemd` angeben. Protokoll: `journalctl -u syschecker-updater`.
 
+**Nur signierte Releases installieren:** zusätzlich `--signers <datei>` mit den öffentlichen Release-Schlüsseln angeben – dann meldet und installiert der Updater nur Tags mit gültiger Signatur ([docs/releases.md](docs/releases.md)).
+
 **Von Hand:**
 
 ```bash

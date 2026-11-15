@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**402 endpoints.**
+**403 endpoints.**
 
 ## Agents and setup
 
@@ -489,6 +489,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/pbs/{sid}/check` | operator | Check now (otherwise every 5 minutes with the Proxmox monitoring). |
 | GET | `/api/v1/seclog` | viewer | Security log entries of the hosts (newest first). Filters: host_id, kind, days (1, 7, 30). |
 | GET | `/api/v1/setup` | admin | Setup: steps with their detected state (``done``), optional steps, progress of the required steps and whether the dashboard hint is hidden. |
+| GET | `/api/v1/system/sbom` | admin | Software bill of materials (SBOM, CycloneDX 1.5 JSON) of this installation: Python packages of the runtime, operating system packages (Debian in the Docker image) and the shipped agents with SHA-256 – for Grype, Trivy, D |
 | GET | `/api/v1/system/update` | admin | Installed version, newer releases with changelog, whether the updater is running, state of an update. |
 | POST | `/api/v1/system/update` | admin | Request an update to a newer release: {"version": "0.14.0"}. The updater picks it up within a minute (back up the database, check out the tag, restart, check – on failure back to the previous version). |
 | POST | `/api/v1/system/updater-token` | admin | New token for the updater (replaces an old one) – shown in plain text only once; for tools/install-updater.sh. |

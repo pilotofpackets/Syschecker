@@ -294,6 +294,8 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 
 ## 7. Empfehlungen (Reihenfolge = Priorität)
 
+*Für einen externen Sicherheitstest:* [sicherheitstest.md](sicherheitstest.md) und die Liste aller Routen [angriffsflaeche.md](angriffsflaeche.md). *Releases prüfen, SBOM:* [releases.md](releases.md).
+
 1. **HTTPS überall**: am besten mit einem Zertifikat aus eurer internen CA und `SYSCHECKER_CA_FILE` – dann bekommen alle neuen Maschinen die CA automatisch, und auch Mailserver/Proxmox mit Zertifikaten der eigenen CA werden geprüft ([tls.md](tls.md)). Dazu `SYSCHECKER_PUBLIC_URL=https://…`, `SYSCHECKER_SECURE_COOKIES=true`.
 2. **Port 8000 nur im Installationsnetz** freigeben bzw. ganz schließen, wenn du kein PXE/ISO nutzt.
 3. **Web-UI nicht öffentlich**, sondern nur über VPN oder Management-Netz erreichbar machen – in Docker mit `SYSCHECKER_ADMIN_NETS` (Standard: nur private Netze), siehe [architektur.md](architektur.md).

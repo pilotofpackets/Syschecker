@@ -16,6 +16,7 @@
       <dt>Update-Schlüssel</dt><dd class="mono">{{ a.update_key or '–' }}</dd>
       <dt>Python</dt><dd>{{ a.server.python }} <span class="muted">· SQLite {{ a.server.sqlite }} · {{ a.server.system }}</span></dd>
     </dl>
+    {% if can('admin') %}<p style="margin:10px 0 6px"><a class="btn small secondary" href="/about/sbom.json" download>SBOM herunterladen (CycloneDX)</a> <span class="muted" style="font-size:12px">alle Pakete und Agents dieser Installation – für Grype, Trivy oder Dependency-Track</span></p>{% endif %}
     <p class="muted" style="font-size:12px">Agents im Einsatz aktualisieren: Hosts per Knopf auf der Host-Seite, alle unter <em>Bereitstellen → Maschinen aufnehmen → Agent-Updates</em>; Clients aktualisieren sich selbst.</p>
   </div>
   <div class="panel">
