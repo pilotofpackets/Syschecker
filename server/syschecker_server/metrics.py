@@ -159,10 +159,18 @@ def collect(db: Database, settings, per_host: bool = True, at: float | None = No
     o.metric("syschecker_backup_last_timestamp_seconds", "Letzte erfolgreiche Sicherung der Server-Datenbank "
              "(0 = noch keine)", last)
     try:
-        size = os.path.getsize(settings.db_path)
-    except OSError:
+        size = (db.one("SELECT pg_database_size(current_database()) AS n")["n"] if db.pg
+                else os.path.getsize(settings.db_path))
+    except Exception:  # noqa: BLE001 – Größe ist nur eine Zusatzinfo
         size = None
     o.metric("syschecker_db_size_bytes", "Größe der Datenbank", size)
+    if db.pg:
+        from . import standby
+        for n in standby.status(db)["nodes"]:
+            o.metric("syschecker_server_node_up", "syschecker-Server mit Lebenszeichen (Standby-Betrieb, 1/0)",
+                     n["online"], {"node": n["node"], "role": n["role"]})
+            o.metric("syschecker_server_node_active", "Führt die Hintergrund-Dienste aus (genau einer sollte 1 sein)",
+                     n["active"], {"node": n["node"], "role": n["role"]})
     if per_host:
         _per_host(o, db, hosts)
     return o.text()

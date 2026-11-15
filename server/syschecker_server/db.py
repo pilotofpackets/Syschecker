@@ -1,4 +1,4 @@
-"""SQLite-Datenhaltung."""
+"""Datenhaltung: SQLite (Standard) oder PostgreSQL (pgsql.py)."""
 
 from __future__ import annotations
 
@@ -17,9 +17,28 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import firewall
+from . import firewall, pgsql
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS server_nodes (
+    key        TEXT PRIMARY KEY,                -- Server/Rolle/Prozess
+    node       TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    version    TEXT NOT NULL DEFAULT '',
+    pid        INTEGER NOT NULL DEFAULT 0,
+    started_at INTEGER NOT NULL,
+    seen_at    INTEGER NOT NULL,
+    active     INTEGER NOT NULL DEFAULT 0        -- 1 = führt die Hintergrund-Dienste aus (standby.py)
+);
+
+CREATE TABLE IF NOT EXISTS run_locks (
+    name        TEXT PRIMARY KEY,               -- z. B. policy:3, restore:1/101, snapshot-host:<id> (runlock.py)
+    owner       TEXT NOT NULL DEFAULT '',
+    process     TEXT NOT NULL,
+    acquired_at INTEGER NOT NULL,
+    expires_at  INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -1192,6 +1211,9 @@ def container_problem(c: dict) -> str:
     return ""
 
 
+_PG_SCHEMA = pgsql.Schema(SCHEMA)       # Spalten aus MIGRATIONS kommen nach der Klasse dazu
+
+
 def now() -> int:
     return int(time.time())
 
@@ -1205,15 +1227,33 @@ RESOLVE_SQL = ("UPDATE jobs AS f SET resolved_by = (SELECT MIN(s.id) FROM jobs s
 
 
 class Database:
+    """Datenhaltung: SQLite-Datei (Standard) oder PostgreSQL (``SYSCHECKER_DATABASE_URL``, siehe pgsql.py)."""
+
     def __init__(self, path: str):
+        self.lock = threading.RLock()
+        self.path = path
+        self._ro = None                     # zweite, nur lesende Verbindung für große Auswertungen
+        self._ro_lock = threading.Lock()
+        self.pg = pgsql.is_url(path)
+        self.backend = "postgresql" if self.pg else "sqlite"
+        if self.pg:
+            self.conn = pgsql.Connection(path, _PG_SCHEMA)
+            with self.lock:
+                # mehrere Container/Server starten gleichzeitig: Schema nur einer auf einmal anlegen
+                self.conn.execute(f"SELECT pg_advisory_lock({pgsql.TX_LOCK})")
+                try:
+                    for stmt in pgsql.HELPERS:
+                        self.conn._raw(stmt)
+                    self.conn.executescript(SCHEMA)
+                    self.conn.execute("CREATE INDEX IF NOT EXISTS idx_hosts_token ON hosts(token_hash)")
+                    self._migrate()
+                finally:
+                    self.conn.execute(f"SELECT pg_advisory_unlock({pgsql.TX_LOCK})")
+            return
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
         self.conn.row_factory = sqlite3.Row
-        self.lock = threading.RLock()
-        self.path = path
-        self._ro = None                     # zweite, nur lesende Verbindung für große Auswertungen (WAL)
-        self._ro_lock = threading.Lock()
         with self.lock:
             self.conn.execute("PRAGMA foreign_keys = ON")
             if path != ":memory:":
@@ -1222,6 +1262,23 @@ class Database:
             self.conn.executescript(SCHEMA)
             self.conn.execute("CREATE INDEX IF NOT EXISTS idx_hosts_token ON hosts(token_hash)")
             self._migrate()
+
+    def columns(self, table: str) -> set[str]:
+        if self.pg:
+            return self.conn.columns(table)
+        return {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+
+    def tables(self) -> list[str]:
+        if self.pg:
+            return self.conn.tables()
+        return [r[0] for r in self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+
+    def version(self) -> str:
+        """Datenbank und Version, z. B. „PostgreSQL 16.4“ oder „SQLite 3.45.1“."""
+        if self.pg:
+            return "PostgreSQL " + self.conn.version().split()[0]
+        return "SQLite " + sqlite3.sqlite_version
 
     # Spalten, die nach der ersten Version hinzugekommen sind (für bestehende Datenbanken)
     MIGRATIONS = [
@@ -1350,10 +1407,15 @@ class Database:
     ]
 
     def _migrate(self) -> None:
+        known: dict[str, set[str]] = {}
         for table, column, decl in self.MIGRATIONS:
-            cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            cols = known.setdefault(table, self.columns(table))
             if column not in cols:
-                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+                if self.pg:
+                    self.conn._raw(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {pgsql.column_type(decl)}")
+                else:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+                cols.add(column)
         # Fehlschläge, die schon vor dieser Version erfolgreich wiederholt wurden, als erledigt markieren
         self.conn.execute(RESOLVE_SQL + " AND f.resolved_by IS NULL", ())
 
@@ -1362,6 +1424,16 @@ class Database:
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
         with self.lock:
+            if self.pg:
+                self.conn.begin()
+                try:
+                    yield self.conn
+                except BaseException:
+                    self.conn.rollback()
+                    raise
+                else:
+                    self.conn.commit()
+                return
             self.conn.execute("BEGIN")
             try:
                 yield self.conn
@@ -1381,6 +1453,8 @@ class Database:
         if self.path == ":memory:":
             return self.query(sql, params)
         with self._ro_lock:
+            if self._ro is None and self.pg:
+                self._ro = pgsql.Connection(self.path, _PG_SCHEMA, readonly=True)
             if self._ro is None:
                 self._ro = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False, timeout=30)
                 self._ro.row_factory = sqlite3.Row
@@ -2366,3 +2440,6 @@ def normalize_mac(mac: str) -> str:
     if len(hexchars) != 12:
         return ""
     return ":".join(hexchars[i:i + 2] for i in range(0, 12, 2))
+
+
+_PG_SCHEMA.add_columns(Database.MIGRATIONS)

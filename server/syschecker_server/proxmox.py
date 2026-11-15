@@ -27,7 +27,7 @@ import threading
 import time
 from urllib.parse import quote, urlencode, urlsplit
 
-from . import hostplan, tlsctx
+from . import hostplan, runlock, tlsctx
 from .db import Database
 
 log = logging.getLogger("syschecker.proxmox")
@@ -889,22 +889,39 @@ def vm_config_params(plan: dict, cfg: dict, mac: str, profile: dict | None = Non
     return params
 
 
-_building: set = set()
-_building_lock = threading.Lock()
 _vmid_lock = threading.Lock()
-_vmid_reserved: dict = {}            # (Umgebung, VMID) -> Zeitpunkt; mehrere VMs gleichzeitig (Serie, API-Bestellungen)
+_vmid_reserved: dict = {}            # (Umgebung, VMID) -> (Zeitpunkt, Auftrag) – nur ohne Datenbank (Tests, Werkzeuge)
 VMID_RESERVE = 900
+_building = runlock.Guard("plan-build", ttl=1800)      # Baupläne, deren VM gerade entsteht
 
 
-def allocate_vmid(client: "ProxmoxClient", cluster_id, owner=None) -> int:
+def _owner(owner) -> str:
+    return "vmid-owner:" + "/".join(str(x) for x in (owner if isinstance(owner, tuple) else (owner,)))
+
+
+def allocate_vmid(client: "ProxmoxClient", cluster_id, owner=None, db: Database | None = None) -> int:
     """Nächste freie VMID – auch wenn gerade mehrere VMs parallel entstehen: Proxmox' nextid kennt eine VMID erst,
-    wenn ihr Klon angelegt ist; bis dahin bleibt sie hier reserviert (freigegeben mit release_vmids(owner), spätestens
-    nach VMID_RESERVE Sekunden)."""
+    wenn ihr Klon angelegt ist; bis dahin bleibt sie reserviert (freigegeben mit release_vmids(owner), spätestens
+    nach VMID_RESERVE Sekunden). Mit ``db`` gilt die Reservierung für alle Prozesse und Server (runlock)."""
     with _vmid_lock:
+        vmid = client.next_vmid()
+        if db is not None:
+            prefix = f"vmid:{cluster_id}:"
+            mine = {int(n[len(prefix):]) for n in runlock.names(db, prefix)} | {
+                v for (c, v), (t, _) in _vmid_reserved.items() if c == cluster_id and time.time() - t <= VMID_RESERVE}
+            used = None
+            while True:
+                if vmid in mine or (used is not None and vmid in used):
+                    if used is None:
+                        used = {int(r["vmid"]) for r in client.resources() if r.get("vmid") is not None} | mine
+                    vmid += 1
+                    continue
+                if runlock.acquire(db, f"{prefix}{vmid}", VMID_RESERVE, _owner(owner)):
+                    return vmid
+                mine.add(vmid)                  # gerade von einem anderen Prozess reserviert
         now_ = time.time()
         for key in [k for k, (t, _) in _vmid_reserved.items() if now_ - t > VMID_RESERVE]:
             _vmid_reserved.pop(key, None)
-        vmid = client.next_vmid()
         mine = {v for (c, v) in _vmid_reserved if c == cluster_id}
         if vmid in mine:
             used = {int(r["vmid"]) for r in client.resources() if r.get("vmid") is not None} | mine
@@ -914,8 +931,10 @@ def allocate_vmid(client: "ProxmoxClient", cluster_id, owner=None) -> int:
         return vmid
 
 
-def release_vmids(owner) -> None:
+def release_vmids(owner, db: Database | None = None) -> None:
     """Reservierungen eines Auftrags freigeben – der Klon existiert jetzt in Proxmox (oder es gibt keinen)."""
+    if db is not None:
+        runlock.release_owner(db, _owner(owner))
     with _vmid_lock:
         for key in [k for k, (_, o) in _vmid_reserved.items() if o == owner]:
             _vmid_reserved.pop(key, None)
@@ -923,20 +942,15 @@ def release_vmids(owner) -> None:
 
 def claim_build(db: Database, plan_id: int) -> bool:
     """Pro Bauplan läuft höchstens ein Erstellen/Neu-Aufsetzen (sonst entstehen doppelte VMs)."""
-    with _building_lock:
-        if (id(db), plan_id) in _building:
-            return False
-        _building.add((id(db), plan_id))
-        return True
+    return _building.add(db, plan_id)
 
 
 def release_build(db: Database, plan_id: int) -> None:
-    with _building_lock:
-        _building.discard((id(db), plan_id))
+    _building.discard(db, plan_id)
 
 
 def is_building(db: Database, plan_id: int) -> bool:
-    return (id(db), plan_id) in _building
+    return _building.has(db, plan_id)
 
 
 def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None, claimed: bool = False) -> None:
@@ -947,7 +961,7 @@ def build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None, cl
     try:
         _build_vm(db, plan_id, client)
     finally:
-        release_vmids((id(db), plan_id))
+        release_vmids(('plan', plan_id), db)
         release_build(db, plan_id)
 
 
@@ -979,7 +993,7 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         for nic in plan.get("extra_nics") or []:
             nic["mac"] = nic.get("mac") or random_mac()
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
-        vmid = allocate_vmid(client, cfg["id"], (id(db), plan_id))
+        vmid = allocate_vmid(client, cfg["id"], ("plan", plan_id), db)
         db.plan_log(plan_id, f"Klone Template {template} auf {node} als VM {vmid} ({plan['hostname']})",
                     "wird erstellt")
         clone = {"newid": vmid, "name": plan["hostname"], "full": 1}

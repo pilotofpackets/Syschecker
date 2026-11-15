@@ -158,7 +158,7 @@ def counts(db: Database, since: int) -> dict:
 def cleanup(db: Database) -> int:
     cfg = config(db)
     n = db.execute("DELETE FROM host_seclog WHERE ts < ?", (now() - cfg["keep_days"] * 86400,)).rowcount
-    for h in db.query("SELECT host_id, COUNT(*) AS n FROM host_seclog GROUP BY host_id HAVING n > ?", (MAX_PER_HOST,)):
+    for h in db.query("SELECT host_id, COUNT(*) AS n FROM host_seclog GROUP BY host_id HAVING COUNT(*) > ?", (MAX_PER_HOST,)):
         n += db.execute("DELETE FROM host_seclog WHERE host_id = ? AND id NOT IN (SELECT id FROM host_seclog WHERE "
                         "host_id = ? ORDER BY ts DESC LIMIT ?)", (h["host_id"], h["host_id"], MAX_PER_HOST)).rowcount
     return n

@@ -21,6 +21,7 @@ from urllib.parse import quote
 from typing import Any
 
 from . import i18n, tlsctx
+from . import standby
 from .db import Database, now
 
 log = logging.getLogger("syschecker.notify")
@@ -587,7 +588,8 @@ class Notifier:
 
         def loop():
             while not self._stop.wait(interval):
-                self.run_once()
+                if standby.active():
+                    self.run_once()
 
         self._thread = threading.Thread(target=loop, name="syschecker-notify", daemon=True)
         self._thread.start()

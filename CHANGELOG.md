@@ -8,6 +8,18 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **PostgreSQL und Standby-Server:** `SYSCHECKER_DATABASE_URL` setzt PostgreSQL statt SQLite ein
+  (`deploy/docker-compose.postgres.yml` für den Einstieg). Umzug mit `syschecker-server migrate-db`. Ein zweiter
+  syschecker-Server an derselben Datenbank läuft als Standby: Zeitpläne, Sicherungen, Benachrichtigungen und Ping
+  laufen nur auf dem aktiven Server (Sperre in der Datenbank), fällt er aus, übernimmt der andere nach etwa 30 s.
+  Mehrere Datenbank-Server über eine Adresse mit mehreren Hosts (`target_session_attrs=read-write`). Anzeige unter
+  *Über syschecker → Server und Datenbank* mit Replikation, `GET /api/v1/system/nodes`,
+  `syschecker-server standby-status`. Backups behalten ihr Format und lassen sich auf beiden Datenbanken
+  wiederherstellen; neu `syschecker-server backup-now` ([docs/standby.md](docs/standby.md)).
+- Zustände „läuft gerade“ (Sicherungsplan, Wiederherstellung, Snapshot vor einem Update, geprüftes Update,
+  Bauplan-Erstellung, reservierte VMIDs) liegen jetzt in der Datenbank statt im Speicher eines Prozesses – nichts
+  startet doppelt, auch nicht zwischen den Containern `web`, `ingest` und `worker`; nach einem Absturz werden sie von
+  selbst frei.
 - **Abnahmetest** `tools/abnahme.py` gegen eine echte Test-Installation mit Test-Proxmox: Bauplan bis Agent,
   Einrichtung, Jobs, Abbrechen, Neustart mitten im Job, Sicherung mit Zurückholen, Aufräumen
   ([docs/abnahme.md](docs/abnahme.md)).

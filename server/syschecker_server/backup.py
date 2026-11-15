@@ -26,6 +26,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import pgsql
 from .db import Database
 
 log = logging.getLogger("syschecker.backup")
@@ -127,10 +128,15 @@ def _create_backup(db: Database, settings, reason: str = "manuell") -> dict:
     target = d / f"syschecker-{stamp}.tar.gz"
     with tempfile.TemporaryDirectory(dir=d) as tmp:
         copy = Path(tmp) / "syschecker.db"
-        dst = sqlite3.connect(str(copy))
-        try:
+        if db.pg:                       # PostgreSQL: Stand als SQLite-Datei (gleiches Format, auf beiden wiederherstellbar)
+            from . import dbcopy
+            dbcopy.to_sqlite(db, str(copy))
+            dst = sqlite3.connect(str(copy))
+        else:
+            dst = sqlite3.connect(str(copy))
             with db.lock:
                 db.conn.backup(dst)
+        try:
             check = dst.execute("PRAGMA integrity_check").fetchone()[0]
         finally:
             dst.close()
@@ -144,7 +150,8 @@ def _create_backup(db: Database, settings, reason: str = "manuell") -> dict:
             if key.is_file():
                 tar.add(str(key), arcname="agent-signing.key")
             info = tarfile.TarInfo("BACKUP-INFO.txt")
-            text = (f"syschecker-Backup {stamp} ({reason})\nDatenbank: {settings.db_path}\n"
+            text = (f"syschecker-Backup {stamp} ({reason})\nDatenbank: {db.version()}, "
+                    f"{pgsql.redact(settings.database)}\n"
                     f"Wiederherstellen: syschecker-server restore {target.name}\n").encode()
             info.size, info.mtime, info.mode = len(text), int(time.time()), 0o600
             tar.addfile(info, io.BytesIO(text))
@@ -217,7 +224,9 @@ def scheduled_task(db: Database, settings):
 
 
 def restore(archive: str, settings, force: bool = False) -> str:
-    """Stellt Datenbank und Signaturschlüssel aus einem Backup wieder her (Server muss gestoppt sein)."""
+    """Stellt Datenbank und Signaturschlüssel aus einem Backup wieder her (Server muss gestoppt sein).
+
+    Mit PostgreSQL (``SYSCHECKER_DATABASE_URL``) werden die Tabellen dort ersetzt; sonst die SQLite-Datei."""
     db_path = Path(settings.db_path)
     key_path = Path(settings.agent_signing_key)
     if open(archive, "rb").read(len(ENC_MAGIC)) == ENC_MAGIC:
@@ -232,6 +241,8 @@ def restore(archive: str, settings, force: bool = False) -> str:
         names = tar.getnames()
         if "syschecker.db" not in names:
             raise RuntimeError("Kein syschecker-Backup (syschecker.db fehlt)")
+        if settings.database_url:
+            return _restore_pg(tar, names, settings, force, key_path)
         if db_path.exists() and not force:
             raise RuntimeError(f"{db_path} existiert – mit --force überschreiben (die alte Datei wird umbenannt)")
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -255,3 +266,30 @@ def restore(archive: str, settings, force: bool = False) -> str:
     finally:
         conn.close()
     return f"Wiederhergestellt nach {db_path} (Integrität: {check})"
+
+
+def _restore_key(tar, names, key_path: Path) -> None:
+    if "agent-signing.key" in names:
+        key_path.parent.mkdir(parents=True, exist_ok=True)
+        with tar.extractfile("agent-signing.key") as src:
+            data = src.read()
+        fd = os.open(str(key_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+
+
+def _restore_pg(tar, names, settings, force: bool, key_path: Path) -> str:
+    from . import dbcopy
+    target = Database(settings.database_url)
+    if not dbcopy.is_empty(target) and not force:
+        raise RuntimeError(f"{pgsql.redact(settings.database_url)} enthält Daten – mit --force ersetzen")
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = Path(tmp) / "syschecker.db"
+        with tar.extractfile("syschecker.db") as src, open(plain, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        counts = dbcopy.from_sqlite(str(plain), target, replace=True)
+    if key_path.exists():
+        key_path.rename(key_path.with_name(key_path.name + f".vor-restore-{datetime.now():%Y%m%d-%H%M%S}"))
+    _restore_key(tar, names, key_path)
+    rows = sum(v for k, v in counts.items() if not k.startswith("_"))
+    return f"Wiederhergestellt nach {pgsql.redact(settings.database_url)} ({rows} Zeilen)"

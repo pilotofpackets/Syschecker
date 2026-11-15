@@ -17,7 +17,7 @@ import logging
 import threading
 import time
 
-from . import proxmox
+from . import proxmox, runlock
 from .db import JOB_TYPES, UPDATE_JOB_TYPES, Database, now
 
 log = logging.getLogger("syschecker.safety")
@@ -33,8 +33,7 @@ DEFAULTS = {"snapshot": True, "keep": 3, "max_days": 14, "on_error": "block", "b
 ON_ERROR = {"block": "Update nicht ausführen (Job schlägt fehl)", "continue": "Update trotzdem ausführen"}
 
 notifier = None            # wird in main.py gesetzt
-_running: dict[int, str] = {}   # Job-ID -> Host-ID, Snapshot läuft gerade
-_lock = threading.Lock()
+_running = runlock.Guard("snapshot-host", ttl=1800)    # Host-IDs, für die gerade ein Snapshot entsteht
 
 
 # --------------------------------------------------------------------------
@@ -87,17 +86,17 @@ def gate(db: Database, host: dict, job: dict) -> bool:
     vm = vms.vm_for_host(db, host["id"])
     if not vm or vm["template"]:
         return True
-    with _lock:
-        if job["id"] in _running or host["id"] in _running.values():
-            return False                  # läuft schon (für diesen oder einen anderen Job des Hosts)
-        recent = db.one("SELECT pre_snapshot FROM jobs WHERE host_id = ? AND pre_snapshot LIKE 'ok:%' "
-                        "AND pre_snapshot_at >= ? ORDER BY pre_snapshot_at DESC LIMIT 1",
-                        (host["id"], now() - REUSE))
-        if recent:
-            db.execute("UPDATE jobs SET pre_snapshot = ?, pre_snapshot_at = ? WHERE id = ?",
-                       ("reused:" + recent["pre_snapshot"][3:], now(), job["id"]))
-            return True
-        _running[job["id"]] = host["id"]
+    # eine Sperre je Host: läuft schon (für diesen oder einen anderen Job des Hosts) -> warten
+    if not _running.add(db, host["id"], owner=str(job["id"])):
+        return False
+    recent = db.one("SELECT pre_snapshot FROM jobs WHERE host_id = ? AND pre_snapshot LIKE 'ok:%' "
+                    "AND pre_snapshot_at >= ? ORDER BY pre_snapshot_at DESC LIMIT 1",
+                    (host["id"], now() - REUSE))
+    if recent:
+        _running.discard(db, host["id"])
+        db.execute("UPDATE jobs SET pre_snapshot = ?, pre_snapshot_at = ? WHERE id = ?",
+                   ("reused:" + recent["pre_snapshot"][3:], now(), job["id"]))
+        return True
     db.execute("UPDATE jobs SET pre_snapshot = 'pending' WHERE id = ?", (job["id"],))
     threading.Thread(target=_take, args=(db, dict(job), dict(host), vm, cfg), name=f"snapshot-{job['id']}",
                      daemon=True).start()
@@ -129,8 +128,7 @@ def _take(db: Database, job: dict, host: dict, vm: dict, cfg: dict) -> None:
         db.execute("UPDATE jobs SET pre_snapshot = ?, pre_snapshot_at = ? WHERE id = ?",
                    (f"ok:{name}", now(), job["id"]))
         log.info("Snapshot %s für %s (VM %s) vor Job %s", name, host.get("hostname"), vm["vmid"], job["id"])
-        with _lock:
-            _running.pop(job["id"], None)  # weitere Update-Jobs dürfen schon los, Aufräumen läuft nebenher
+        _running.discard(db, host["id"])  # weitere Update-Jobs dürfen schon los, Aufräumen läuft nebenher
         try:
             prune(db, vm, cfg, client)
         except proxmox.ProxmoxError as e:
@@ -150,8 +148,7 @@ def _take(db: Database, job: dict, host: dict, vm: dict, cfg: dict) -> None:
                           msg + ("" if cfg["on_error"] == "continue" else "\nDas Update wurde nicht ausgeführt."),
                           host=host)
     finally:
-        with _lock:
-            _running.pop(job["id"], None)
+        _running.discard(db, host["id"])
 
 
 def prune(db: Database, vm: dict, cfg: dict, client=None) -> list[str]:

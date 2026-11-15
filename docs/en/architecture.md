@@ -15,7 +15,7 @@ routes requests by path. Without Docker (systemd) or for testing, everything sta
                                                                             worker  schedules, ping, notifications,
                                                                                     log forwarding, Proxmox sync,
                                                                                     trends, on-call escalation
-                          web, ingest, worker share the volume syschecker-data (SQLite, WAL)
+                          web, ingest, worker share the database: SQLite in the volume syschecker-data (WAL) or PostgreSQL
 ```
 
 ## Why this – and not "backend and frontend"?
@@ -26,9 +26,9 @@ becoming more secure. What makes sense is splitting by **who talks to the server
 
 | Container | Who accesses it | What it answers | Can there be several? |
 |---|---|---|---|
-| `web` | admins in the browser, scripts, the mobile app | interface, REST API (`/api/v1/…` except agent paths), `/api/docs` | currently **one** (see [Scaling](#scaling)) |
-| `ingest` | agents, installers, PXE, GPO/MDM scripts | only the paths below, everything else is `404` | currently **one** |
-| `worker` | nobody | only `/healthz` – works in the background | **exactly one** |
+| `web` | admins in the browser, scripts, the mobile app | interface, REST API (`/api/v1/…` except agent paths), `/api/docs` | one per server (see [Scaling](#scaling)) |
+| `ingest` | agents, installers, PXE, GPO/MDM scripts | only the paths below, everything else is `404` | one per server |
+| `worker` | nobody | only `/healthz` – works in the background | **exactly one active** (with PostgreSQL: one per server, only one works) |
 
 ### What this gives you for security
 
@@ -108,15 +108,23 @@ longer slow down the interface, and long background runs (Proxmox sync, OSV sync
 SQLite database runs in WAL mode: reads in parallel, writes one after the other. Each process waits up to 30 s for a
 write lock instead of failing immediately with "database is locked".
 
-**Limits, honestly:**
+**Limits with SQLite:**
 
 - **One host:** SQLite lives on a volume, all containers must run on the same machine.
-- **One instance each of `web` and `ingest`:** some runtime state is still kept in process memory, for example the
-  progress of a VM backup started in the interface and the lock "snapshot before update is running". With two
-  instances a snapshot could run twice.
-- **`worker` always exactly once:** otherwise schedules, pings and notifications run twice.
+- **`worker` exactly once:** otherwise schedules, pings and notifications run twice.
 
-This is enough for a few hundred to a few thousand machines. **Next step** if more is needed (planned, see
-[../../ROADMAP.md](../../ROADMAP.md)): PostgreSQL instead of SQLite and the remaining runtime state in the database.
-After that `web` and `ingest` may run any number of times and on several hosts. The `worker` would stay single,
-secured via a lock in the database.
+This is enough for a few hundred to a few thousand machines.
+
+**With PostgreSQL** (`SYSCHECKER_DATABASE_URL`, [standby.md](standby.md)) these limits go away:
+
+- Several syschecker servers on the same database – for example a **standby** that takes over when the first one
+  fails. Each server runs `web`, `ingest` and `worker`.
+- The background services still run on **one** server only: whoever holds the lock `pg_try_advisory_lock` in the
+  database is active; the others wait and take over after about 30 s if it fails (`standby.py`).
+- The "running right now" state (backup plan, restore, snapshot before an update, blueprint build, reserved VMIDs) is
+  kept in the database (`run_locks`, `runlock.py`) and applies to all processes and servers – with SQLite too, for the
+  three containers.
+- Write transactions run one after the other as with SQLite (a second lock in the database); reads run in parallel.
+
+syschecker still writes its queries in the SQLite dialect; `pgsql.py` translates them for PostgreSQL. The test suite
+runs against both databases (`SYSCHECKER_TEST_PG=postgresql://… python -m pytest`).

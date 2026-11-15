@@ -14,7 +14,8 @@
       <dt>macOS-Agent</dt><dd><strong>{{ a.macos_agent.version or '–' }}</strong> <span class="muted" style="font-size:12px">nur Clients</span>
         {% if a.macos_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.macos_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.macos_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
       <dt>Update-Schlüssel</dt><dd class="mono">{{ a.update_key or '–' }}</dd>
-      <dt>Python</dt><dd>{{ a.server.python }} <span class="muted">· SQLite {{ a.server.sqlite }} · {{ a.server.system }}</span></dd>
+      <dt>Python</dt><dd>{{ a.server.python }} <span class="muted">· {{ a.server.system }}</span></dd>
+      <dt>Datenbank</dt><dd>{{ a.server.database }}</dd>
     </dl>
     {% if can('admin') %}<p style="margin:10px 0 6px"><a class="btn small secondary" href="/about/sbom.json" download>SBOM herunterladen (CycloneDX)</a> <span class="muted" style="font-size:12px">alle Pakete und Agents dieser Installation – für Grype, Trivy oder Dependency-Track</span></p>{% endif %}
     <p class="muted" style="font-size:12px">Agents im Einsatz aktualisieren: Hosts per Knopf auf der Host-Seite, alle unter <em>Bereitstellen → Maschinen aufnehmen → Agent-Updates</em>; Clients aktualisieren sich selbst.</p>
@@ -26,6 +27,28 @@
         <td>{% if r.state == 'aktuell' %}<span class="badge ok">aktuell</span>{% elif r.state == 'veraltet' %}<span class="badge warn">veraltet</span>{% else %}<span class="badge">{{ r.state }}</span>{% endif %}</td></tr>
       {% else %}<tr><td colspan="4" class="muted">Noch keine Hosts.</td></tr>{% endfor %}</table>
   </div>
+</div>
+{% set c = a.cluster %}
+<div class="panel" id="server">
+  <h2 style="margin-top:0">Server und Datenbank</h2>
+  {% if not c.standby %}
+  <p class="muted" style="margin:0">{{ a.server.database }} – ein Server. Für einen zweiten Server als Standby wird PostgreSQL gebraucht: <code>docs/standby.md</code>.</p>
+  {% else %}
+  <p style="margin:0 0 8px">{{ a.server.database }}{% if c.in_recovery %} <span class="badge warn">nur lesend (Standby-Datenbank)</span>{% endif %} ·
+    aktiver Server: {% if c.active_node %}<strong>{{ c.active_node }}</strong>{% else %}<span class="badge crit">keiner</span>{% endif %}
+    <span class="muted" style="font-size:12px">– führt Zeitpläne, Sicherungen, Benachrichtigungen und Ping aus; die anderen übernehmen, wenn er ausfällt.</span></p>
+  <table><tr><th>Server</th><th>Rolle</th><th>Version</th><th>Zustand</th><th>Lebenszeichen</th></tr>
+    {% for n in c.nodes %}<tr><td>{{ n.node }}</td><td>{{ n.role }}</td><td class="mono">{{ n.version }}</td>
+      <td>{% if n.active %}<span class="badge ok">aktiv</span>{% elif n.online %}<span class="badge">bereit</span>{% else %}<span class="badge warn">nicht erreichbar</span>{% endif %}</td>
+      <td>{{ n.seen_at|ago }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Noch keine Lebenszeichen.</td></tr>{% endfor %}</table>
+  <h3>Replikation</h3>
+  {% if c.replication %}
+  <table><tr><th>Standby-Datenbank</th><th>Zustand</th><th>Art</th><th class="num">Verzögerung</th></tr>
+    {% for r in c.replication %}<tr><td>{{ r.name or r.address }}</td><td>{{ r.state }}</td><td>{{ r.sync_state }}</td>
+      <td class="num">{% if r.lag_seconds is not none %}{{ '%.1f'|format(r.lag_seconds) }} s{% else %}–{% endif %}</td></tr>{% endfor %}</table>
+  {% else %}<p class="muted" style="margin:0">{{ c.replication_error or 'Keine Standby-Datenbank verbunden – die Daten liegen nur auf einem Datenbank-Server.' }}</p>{% endif %}
+  {% endif %}
 </div>
 <div class="panel">
   <h2 style="margin-top:0">Neu in {{ a.server.version }}</h2>

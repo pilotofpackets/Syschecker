@@ -19,7 +19,7 @@ import threading
 import uuid
 from urllib.parse import quote
 
-from . import proxmox, safety, usertz
+from . import proxmox, runlock, safety, usertz
 from .db import Database, now
 
 log = logging.getLogger("syschecker.restore")
@@ -28,8 +28,6 @@ NET_RE = re.compile(r"^net\d+$")
 STORAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,63}$")
 SHUTDOWN_WAIT = 300
 notifier = None                       # wird in main.py gesetzt
-_running: set = set()
-_lock = threading.Lock()
 
 
 def history(db: Database, cluster_id: int, vmid: int, limit: int = 10) -> list[dict]:
@@ -71,11 +69,9 @@ def validate(vm: dict, data: dict) -> dict:
 
 def start(db: Database, vm: dict, opts: dict, user: str, client=None, background: bool = True) -> int:
     """Wiederherstellung anlegen und (im Hintergrund) ausführen. -> ID"""
-    key = (vm["cluster_id"], vm["vmid"])
-    with _lock:
-        if key in _running:
-            raise ValueError("Für diese VM läuft schon eine Wiederherstellung")
-        _running.add(key)
+    key = f"restore:{vm['cluster_id']}/{vm['vmid']}"
+    if not runlock.acquire(db, key):
+        raise ValueError("Für diese VM läuft schon eine Wiederherstellung")
     rid = int(db.execute(
         "INSERT INTO vm_restores(cluster_id, vmid, name, volid, mode, status, message, log, started_at, created_by) "
         "VALUES(?, ?, ?, ?, ?, 'running', '', '', ?, ?)",
@@ -91,9 +87,8 @@ def start(db: Database, vm: dict, opts: dict, user: str, client=None, background
             run(db, rid, vm, opts, client)
         finally:
             _task_done(db, rid)
-            proxmox.release_vmids(("restore", rid))
-            with _lock:
-                _running.discard(key)
+            proxmox.release_vmids(("restore", rid), db)
+            runlock.release(db, key)
     if background:
         threading.Thread(target=go, name=f"restore-{rid}", daemon=True).start()
     else:
@@ -145,7 +140,7 @@ def run(db: Database, rid: int, vm: dict, opts: dict, client=None) -> None:
                 _step(db, rid, "Starte die VM …")
                 proxmox.start_vm(client, node, vmid, lambda m: _step(db, rid, m), kind)
         else:
-            target = proxmox.allocate_vmid(client, vm["cluster_id"], ("restore", rid))
+            target = proxmox.allocate_vmid(client, vm["cluster_id"], ("restore", rid), db)
             db.execute("UPDATE vm_restores SET new_vmid = ? WHERE id = ?", (target, rid))
             _step(db, rid, f"Spiele {opts['volid']} als neue VM {target} zurück …")
             client.wait_task(node, client.request("POST", f"/nodes/{quote(node)}/{kind}",

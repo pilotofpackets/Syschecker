@@ -1,0 +1,47 @@
+# PostgreSQL statt SQLite – zusätzlich zu docker-compose.yml (docs/standby.md, Variante A):
+#
+#   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+#
+# Bestehende Daten vorher umziehen: docs/standby.md, Teil 3 (syschecker-server migrate-db).
+# Für einen zweiten syschecker-Server als Standby einen eigenen PostgreSQL-Server nutzen (Variante B).
+
+x-database: &database
+  SYSCHECKER_DATABASE_URL: postgresql://syschecker:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD in .env setzen}@postgres:5432/syschecker
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: syschecker
+      POSTGRES_DB: syschecker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD in .env setzen}
+    volumes:
+      - syschecker-postgres:/var/lib/postgresql/data
+    networks:
+      syschecker:
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U syschecker -d syschecker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Kein Port nach außen: nur die syschecker-Container sprechen mit der Datenbank.
+
+  worker:
+    environment:
+      <<: *database
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    environment:
+      <<: *database
+
+  ingest:
+    environment:
+      <<: *database
+
+volumes:
+  syschecker-postgres:

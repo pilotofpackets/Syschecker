@@ -77,6 +77,7 @@ In English:
 | [security.md](security.md) | security analysis: agent rights, what is sent, jobs, ports, secrets, risks, recommendations |
 | [architecture.md](architecture.md) | containers `web`, `ingest`, `worker`, Caddy, scaling limits |
 | [oncall.md](oncall.md) | on call: alerts, acknowledging, escalation, rotation, overrides |
+| [standby.md](standby.md) | PostgreSQL instead of SQLite, moving data, a second server as standby, database replication |
 | [api.md](api.md) | all REST endpoints with role and purpose (generated) |
 | [../../SECURITY.md](../../SECURITY.md) | reporting a vulnerability (German/English) |
 

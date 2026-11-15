@@ -339,7 +339,9 @@ passphrase the backups are encrypted before upload.
 **The database (`/data/syschecker.db`) is the most valuable target** – and so is every backup
 (`/data/backups/*.tar.gz`, which also contains the signing key). Backups are 0600; if you store them elsewhere,
 protect them just as well. Besides the secrets the database contains a complete map of your infrastructure: accounts,
-open ports, versions with known vulnerabilities.
+open ports, versions with known vulnerabilities. With PostgreSQL ([standby.md](standby.md)) the same applies to the database server: access only from the
+syschecker servers (`pg_hba.conf`), connection with TLS (`sslmode=verify-full`); the password is in
+`SYSCHECKER_DATABASE_URL` (`deploy/.env`, 0600).
 
 ## 5. Protection mechanisms in the server
 

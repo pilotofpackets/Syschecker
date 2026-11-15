@@ -13,6 +13,9 @@ ROLES = ("all", "web", "ingest", "worker")
 @dataclass
 class Settings:
     db_path: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_DB", "data/syschecker.db"))
+    # PostgreSQL statt SQLite (postgresql://benutzer:passwort@host:5432/syschecker); leer = SQLite-Datei db_path.
+    # db_path bleibt das Datenverzeichnis (Schlüssel, Backups).
+    database_url: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_DATABASE_URL", "").strip())
     # Öffentliche URL, unter der Agents und Installer den Server erreichen.
     public_url: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_PUBLIC_URL", "").rstrip("/"))
     admin_user: str = field(default_factory=lambda: os.environ.get("SYSCHECKER_ADMIN_USER", "admin"))
@@ -74,6 +77,11 @@ class Settings:
             self.agent_signing_key = str(data / "agent-signing.key")
         if not self.backup_dir:
             self.backup_dir = str(data / "backups")
+
+    @property
+    def database(self) -> str:
+        """Ziel für ``Database``: PostgreSQL-Adresse oder Pfad der SQLite-Datei."""
+        return self.database_url or self.db_path
 
     def ca_pem(self) -> str:
         if not self.ca_file:

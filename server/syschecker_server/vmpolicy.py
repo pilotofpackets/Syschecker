@@ -13,7 +13,7 @@ import re
 import threading
 from datetime import datetime
 
-from . import backuptargets, proxmox, restoretest, tasks
+from . import backuptargets, proxmox, restoretest, runlock, tasks
 from .db import Database, now
 
 log = logging.getLogger("syschecker.vmpolicy")
@@ -22,8 +22,6 @@ DAYS = "1234567"
 DAY_NAMES = {"1": "Mo", "2": "Di", "3": "Mi", "4": "Do", "5": "Fr", "6": "Sa", "7": "So"}
 TARGET_RE = re.compile(r"^(all|cluster:\d+|group:[^\n]{1,80}|tag:[A-Za-z0-9_.-]{1,40}|vms:[\d/,\s]{1,2000})$")
 notifier = None                       # wird in main.py gesetzt
-_running: set = set()
-_lock = threading.Lock()
 
 
 def clean(form, db: Database | None = None) -> dict:
@@ -341,10 +339,8 @@ def last_once(db: Database, cluster_id: int, vmid: int) -> dict | None:
 
 def start(db: Database, p: dict, by: str = "") -> bool:
     """Im Hintergrund ausführen; False, wenn der Plan gerade läuft."""
-    with _lock:
-        if p["id"] in _running:
-            return False
-        _running.add(p["id"])
+    if not runlock.acquire(db, f"policy:{p['id']}"):
+        return False
     db.execute("UPDATE vm_policies SET last_run = ?, last_result = 'läuft …' WHERE id = ?", (now(), p["id"]))
 
     def go():
@@ -353,8 +349,7 @@ def start(db: Database, p: dict, by: str = "") -> bool:
         except Exception:  # noqa: BLE001
             log.exception("VM-Sicherungsplan %s", p["name"])
         finally:
-            with _lock:
-                _running.discard(p["id"])
+            runlock.release(db, f"policy:{p['id']}")
     threading.Thread(target=go, name=f"vm-policy-{p['id']}", daemon=True).start()
     return True
 

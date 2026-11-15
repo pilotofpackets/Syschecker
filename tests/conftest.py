@@ -1,3 +1,6 @@
+import os
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,10 +11,32 @@ from ldap_server import slapd  # noqa: F401 - Fixture für die LDAP-Tests (echte
 from test_agent_git import git_repo  # noqa: F401 - Fixture: Git-Repositories für die Git-Projekt-Tests
 
 
+# Testlauf gegen PostgreSQL: SYSCHECKER_TEST_PG=postgresql://postgres@/postgres?host=/tmp&port=55432
+# Jeder Test bekommt ein eigenes, leeres Schema (danach gelöscht).
+TEST_PG = os.environ.get("SYSCHECKER_TEST_PG", "")
+
+
+def pg_url(request) -> str:
+    if not TEST_PG:
+        return ""
+    import psycopg
+    name = "t_" + uuid.uuid4().hex[:16]
+    with psycopg.connect(TEST_PG, autocommit=True) as c:
+        c.execute(f"CREATE SCHEMA {name}")
+    url = TEST_PG + ("&" if "?" in TEST_PG else "?") + f"options=-csearch_path%3D{name}"
+
+    def drop():
+        with psycopg.connect(TEST_PG, autocommit=True) as c:
+            c.execute(f"DROP SCHEMA IF EXISTS {name} CASCADE")
+    request.addfinalizer(drop)
+    return url
+
+
 @pytest.fixture
-def app(tmp_path):
+def app(tmp_path, request):
     settings = Settings(
         db_path=str(tmp_path / "test.db"),
+        database_url=pg_url(request),
         public_url="http://checker.test",
         admin_user="admin",
         admin_password="secret",
@@ -22,7 +47,15 @@ def app(tmp_path):
         require_https=False,
         secure_cookies=False,
     )
-    return create_app(settings)
+    application = create_app(settings)
+    if TEST_PG:
+        def close():
+            db = application.state.db
+            for conn in (db.conn, db._ro):
+                if conn is not None:
+                    conn.close()
+        request.addfinalizer(close)
+    return application
 
 
 @pytest.fixture

@@ -25,7 +25,7 @@ import logging
 import threading
 import time
 
-from . import proxmox, usertz, verify
+from . import proxmox, runlock, usertz, verify
 from .db import JOB_TYPES, Database, now
 
 log = logging.getLogger("syschecker.updateguard")
@@ -40,9 +40,8 @@ STATES = {"snapshot": "Snapshot wird erstellt", "update": "Update läuft", "veri
 STATE_COLOR = {"ok": "ok", "rolled_back": "warn", "failed": "crit", "cancelled": "muted"}
 notifier = None                 # wird in main.py gesetzt
 server_url = ""                 # öffentliche Adresse von syschecker (main.py) – erkennt den eigenen Server
-_busy: set = set()               # Job-IDs, für die gerade ein Snapshot entsteht
-_working: set = set()            # Einträge, bei denen gerade zurückgespielt bzw. aufgeräumt wird
-_lock = threading.Lock()
+_busy = runlock.Guard("guard-snapshot", ttl=1800)       # Job-IDs, für die gerade ein Snapshot entsteht
+_working = runlock.Guard("guard-working", ttl=1800)     # Einträge, bei denen gerade zurückgespielt bzw. aufgeräumt wird
 
 
 def config(db: Database) -> dict:
@@ -149,15 +148,14 @@ def gate(db: Database, host: dict, job: dict) -> bool:
     state = job.get("pre_snapshot") or ""
     if state.startswith(("guard:", "failed:")):
         return True
-    with _lock:
-        if job["id"] in _busy:
-            return False
-        old = db.one("SELECT id, state FROM update_guards WHERE job_id = ?", (job["id"],))
-        if old and not (state == "pending" and old["state"] == "snapshot"):
-            return state != "pending"
-        if old:                       # Snapshot wurde unterbrochen (Server-Neustart): von vorn
-            db.execute("DELETE FROM update_guards WHERE id = ?", (old["id"],))
-        _busy.add(job["id"])
+    if not _busy.add(db, job["id"]):
+        return False
+    old = db.one("SELECT id, state FROM update_guards WHERE job_id = ?", (job["id"],))
+    if old and not (state == "pending" and old["state"] == "snapshot"):
+        _busy.discard(db, job["id"])
+        return state != "pending"
+    if old:                           # Snapshot wurde unterbrochen (Server-Neustart): von vorn
+        db.execute("DELETE FROM update_guards WHERE id = ?", (old["id"],))
     try:
         from . import vms
         vm = vms.vm_for_host(db, host["id"]) if cfg.get("snapshot", True) else None
@@ -183,13 +181,11 @@ def gate(db: Database, host: dict, job: dict) -> bool:
                           "selbst zurücksetzen) – es wird nur geprüft und gemeldet" if own else
                  "Keine Proxmox-VM (oder Snapshot abgeschaltet): es wird nur geprüft – zurückspielen ist nicht möglich")
             db.execute("UPDATE jobs SET pre_snapshot = 'guard:' WHERE id = ?", (job["id"],))
-            with _lock:
-                _busy.discard(job["id"])
+            _busy.discard(db, job["id"])
             return True
         db.execute("UPDATE jobs SET pre_snapshot = 'pending' WHERE id = ?", (job["id"],))
     except Exception:
-        with _lock:
-            _busy.discard(job["id"])
+        _busy.discard(db, job["id"])
         raise
     threading.Thread(target=_snapshot, args=(db, gid, dict(job), dict(host), vm, cfg),
                      name=f"guard-snapshot-{job['id']}", daemon=True).start()
@@ -274,8 +270,7 @@ def _snapshot(db: Database, gid: int, job: dict, host: dict, vm: dict, cfg: dict
         if notifier:
             notifier.emit("job_failed", f"{host.get('hostname')}: Snapshot vor {jtype} fehlgeschlagen", msg, host=host)
     finally:
-        with _lock:
-            _busy.discard(job["id"])
+        _busy.discard(db, job["id"])
 
 
 # --------------------------------------------------------------------------
@@ -284,7 +279,7 @@ def _snapshot(db: Database, gid: int, job: dict, host: dict, vm: dict, cfg: dict
 
 def advance(db: Database, gid: int) -> None:
     g = get(db, gid)
-    if not g or g["id"] in _working:
+    if not g or _working.has(db, g["id"]):
         return
     if g["state"] == "update":
         job = db.get_job(g["job_id"])
@@ -356,8 +351,7 @@ def _failed(db: Database, g: dict, why: str) -> None:
     cfg = config(db)
     _log(db, g["id"], f"Funktionsprüfung nicht bestanden: {why}")
     if g["snapshot"] and cfg.get("guard_rollback", True):
-        with _lock:
-            _working.add(g["id"])            # vor dem Zustand: der Scheduler hielte es sonst für unterbrochen
+        _working.add(db, g["id"])            # vor dem Zustand: der Scheduler hielte es sonst für unterbrochen
         _set(db, g["id"], state="rollback", message=f"{g['label']}: Funktionsprüfung nach dem Update nicht "
                                                     f"bestanden ({why}) – Snapshot {g['snapshot']} zurückgespielt.")
         threading.Thread(target=_rollback, args=(db, g["id"]), name=f"guard-rollback-{g['id']}", daemon=True).start()
@@ -400,8 +394,7 @@ def _rollback(db: Database, gid: int) -> None:
         _set(db, gid, state="failed", message=msg[:1000])
         _notify(db, g, "update_check_failed", msg)
     finally:
-        with _lock:
-            _working.discard(gid)
+        _working.discard(db, gid)
 
 
 def _block_git(db: Database, g: dict) -> None:
@@ -420,8 +413,7 @@ def _block_git(db: Database, g: dict) -> None:
 def _cleanup_snapshot(db: Database, g: dict) -> None:
     if not g.get("snapshot"):
         return
-    with _lock:
-        _working.add(g["id"])
+    _working.add(db, g["id"])
 
     def go():
         try:
@@ -437,8 +429,7 @@ def _cleanup_snapshot(db: Database, g: dict) -> None:
             _log(db, g["id"], f"Snapshot {g['snapshot']} nicht gelöscht ({e}) – das Aufräumen alter Snapshots "
                               f"erledigt das später")
         finally:
-            with _lock:
-                _working.discard(g["id"])
+            _working.discard(db, g["id"])
     threading.Thread(target=go, name=f"guard-cleanup-{g['id']}", daemon=True).start()
 
 
@@ -460,7 +451,7 @@ def on_job_result(db: Database, job_id: int) -> None:
 def advance_all(db: Database) -> None:
     # Zurückspielen unterbrochen (Server-Neustart mitten im Vorgang): melden statt ewig „läuft“
     for r in db.query("SELECT id FROM update_guards WHERE state = 'rollback'"):
-        if r["id"] not in _working:
+        if not _working.has(db, r["id"]):
             g = get(db, r["id"])
             msg = (f"{g['label']}: Zurückspielen von {g['snapshot']} wurde unterbrochen – VM in Proxmox prüfen und "
                    f"den Snapshot bei Bedarf von Hand zurücksetzen")

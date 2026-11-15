@@ -5,7 +5,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 > **English:** [docs/en/README.md](docs/en/README.md) (overview, installation, security, architecture, on call, API).
 > **Neu hier?** Die Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Nach der Installation zeigt *Verwaltung → Einrichtung (Schritt für Schritt)*, was noch zu tun ist. Änderungen je Version: [CHANGELOG.md](CHANGELOG.md); Releases erstellt `tools/release.sh`, installierte Server aktualisieren sich per Knopf (*Verwaltung → syschecker aktualisieren*, [INSTALL.md → B6](INSTALL.md#b6-syschecker-aktualisieren)).
 > **Abnahmetest** gegen ein echtes Test-Proxmox: [docs/abnahme.md](docs/abnahme.md). Was als Nächstes kommt: [ROADMAP.md](ROADMAP.md).
-> **Sicherheit:** Rechte des Agents, Firewall-Ports und Kommunikationswege stehen in [docs/sicherheit.md](docs/sicherheit.md), alle Netzwerkzugriffe kompakt in [docs/netzwerk.md](docs/netzwerk.md). Sicherheitstest: [docs/sicherheitstest.md](docs/sicherheitstest.md), Schwachstellen melden: [SECURITY.md](SECURITY.md). Signierte Releases und SBOM: [docs/releases.md](docs/releases.md).
+> **Sicherheit:** Rechte des Agents, Firewall-Ports und Kommunikationswege stehen in [docs/sicherheit.md](docs/sicherheit.md), alle Netzwerkzugriffe kompakt in [docs/netzwerk.md](docs/netzwerk.md). Sicherheitstest: [docs/sicherheitstest.md](docs/sicherheitstest.md), Schwachstellen melden: [SECURITY.md](SECURITY.md). Signierte Releases und SBOM: [docs/releases.md](docs/releases.md). PostgreSQL und Standby-Server: [docs/standby.md](docs/standby.md).
 
 - **Inventar**: installierte Pakete inkl. Version, Kernel (laufend und installiert), OS, Hardware, Datenträger, Netzwerk, fehlgeschlagene systemd-Units
 - **Updates**: welche Pakete veraltet sind, welche davon Sicherheitsupdates sind, wo ein Neustart nötig ist
@@ -79,7 +79,7 @@ cp deploy/.env.example deploy/.env      # Domain, Passwort, PUBLIC_URL anpassen
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Die Web-UI läuft dann unter `https://<SYSCHECKER_DOMAIN>`. Caddy kümmert sich um TLS, mit Zertifikat aus eurer internen CA, Let's Encrypt oder hinter einem vorhandenen Proxy ([docs/tls.md](docs/tls.md)). Erreichbar ist sie nur aus privaten Netzen bzw. `SYSCHECKER_ADMIN_NETS`. Der Server läuft als drei Container aus einem Image: `web` (Oberfläche und API), `ingest` (nur Agent- und Installer-Pfade, auch über `http://<server>:8000` für PXE) und `worker` (Hintergrundaufgaben). Details: [docs/architektur.md](docs/architektur.md).
+Die Web-UI läuft dann unter `https://<SYSCHECKER_DOMAIN>`. Caddy kümmert sich um TLS, mit Zertifikat aus eurer internen CA, Let's Encrypt oder hinter einem vorhandenen Proxy ([docs/tls.md](docs/tls.md)). Erreichbar ist sie nur aus privaten Netzen bzw. `SYSCHECKER_ADMIN_NETS`. Der Server läuft als drei Container aus einem Image: `web` (Oberfläche und API), `ingest` (nur Agent- und Installer-Pfade, auch über `http://<server>:8000` für PXE) und `worker` (Hintergrundaufgaben). Details: [docs/architektur.md](docs/architektur.md). Mit PostgreSQL statt SQLite läuft auf Wunsch ein zweiter Server als Standby: [docs/standby.md](docs/standby.md).
 
 ### Server ohne Docker
 
@@ -421,7 +421,9 @@ Für `SYSCHECKER_PUBLIC_URL` am besten einen **DNS-Namen** verwenden (z. B. `htt
 | `SYSCHECKER_ADMIN_USER` / `_PASSWORD` | `admin` / generiert | Erster Admin, wird **nur beim ersten Start** angelegt. Ein generiertes Passwort steht im Log |
 | `SYSCHECKER_ENROLL_TOKEN` | generiert | Registrierungs-Token für Agents und Provisionierung |
 | `SYSCHECKER_API_TOKEN` | generiert | Bearer-Token für die Admin-API |
-| `SYSCHECKER_DB` | `data/syschecker.db` | SQLite-Datenbank |
+| `SYSCHECKER_DB` | `data/syschecker.db` | SQLite-Datenbank; ihr Ordner ist auch das Datenverzeichnis (Schlüssel, Backups) |
+| `SYSCHECKER_DATABASE_URL` | – | PostgreSQL statt SQLite, z. B. `postgresql://syschecker:…@db1:5432/syschecker?sslmode=verify-full` – Voraussetzung für einen Standby-Server, siehe [docs/standby.md](docs/standby.md) |
+| `SYSCHECKER_NODE_NAME` | Hostname | Name dieses Servers im Standby-Betrieb (*Über syschecker → Server und Datenbank*) |
 | `SYSCHECKER_BOOT_DIR` | `data/boot` | Netboot-Dateien, ausgeliefert unter `/boot/` |
 | `SYSCHECKER_OFFLINE_AFTER` | `30` | Sekunden ohne HTTPS-Lebenszeichen **oder** ohne Ping-Antwort bis „offline“ |
 | `SYSCHECKER_REPORT_INTERVAL` | `300` | vollständiges Inventar (Sekunden) |
@@ -440,7 +442,7 @@ Für `SYSCHECKER_PUBLIC_URL` am besten einen **DNS-Namen** verwenden (z. B. `htt
 | `SYSCHECKER_AGENT_PUBKEY` | – | öffentlicher Schlüssel eines **offline** verwahrten Signaturschlüssels; dann signiert der Server nicht selbst (siehe `docs/sicherheit.md`) |
 | `SYSCHECKER_PROVISIONING_URL` | – | optionale HTTP-Adresse **nur** für Boot-Dateien/Installer-Konfiguration (PXE) |
 | `SYSCHECKER_SECURE_COOKIES` | wie `REQUIRE_HTTPS` | Cookies nur über HTTPS |
-| `SYSCHECKER_ROLE` | `all` | Rolle des Prozesses: `all`, `web` (Oberfläche + API), `ingest` (nur Agent-/Installer-Pfade), `worker` (nur Hintergrundaufgaben, genau einmal) – siehe [docs/architektur.md](docs/architektur.md) |
+| `SYSCHECKER_ROLE` | `all` | Rolle des Prozesses: `all`, `web` (Oberfläche + API), `ingest` (nur Agent-/Installer-Pfade), `worker` (nur Hintergrundaufgaben, genau einmal; mit PostgreSQL einer je Server, aktiv ist nur einer) – siehe [docs/architektur.md](docs/architektur.md) |
 | `SYSCHECKER_ADMIN_NETS` | `private_ranges` | nur Docker/Caddy: Netze, aus denen Oberfläche und Benutzer-API erreichbar sind (Leerzeichen-getrennt, z. B. `10.10.0.0/24 10.99.0.0/16`); Agent-Pfade gelten überall |
 | `SYSCHECKER_LANGUAGE` | `de` | Standardsprache (`de` oder `en`), solange ein Admin sie nicht unter *Benutzer & Rollen → Richtlinien* festlegt |
 | `SYSCHECKER_HOST` / `SYSCHECKER_PORT` | `0.0.0.0` / `8000` | Adresse und Port des Servers |

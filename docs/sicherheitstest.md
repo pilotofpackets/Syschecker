@@ -20,7 +20,7 @@ angebundenen Maschinen Pakete installieren, Container steuern und neu starten** 
 
 | Komponente | Technik | Wo |
 |---|---|---|
-| Server (`web`, `ingest`, `worker`) | Python 3.12, FastAPI, Jinja2, SQLite (WAL) | Docker hinter Caddy (TLS) |
+| Server (`web`, `ingest`, `worker`) | Python 3.12, FastAPI, Jinja2, SQLite (WAL) oder PostgreSQL | Docker hinter Caddy (TLS) |
 | Linux-Agent | eine Python-Datei, läuft als root, nur ausgehend | `agent/syschecker_agent.py` |
 | Windows-Agent | PowerShell, geplante Aufgabe als SYSTEM | `agent/syschecker-agent.ps1` |
 | macOS-Agent | JavaScript for Automation, LaunchDaemon als root | `agent/syschecker-agent-macos.js` |
@@ -31,8 +31,8 @@ angebundenen Maschinen Pakete installieren, Container steuern und neu starten** 
 
 ```
  Admins (Browser, App, Skripte) ──HTTPS──► web  (nur aus SYSCHECKER_ADMIN_NETS)  ─┐
- Maschinen (Agents, Installer)  ──HTTPS──► ingest (nur Agent-/Installer-Pfade)    ─┼─► SQLite ◄─ worker ──► Proxmox-API,
- PXE/Installer                  ──HTTP───► ingest :8000 (nur Installationsnetz)  ─┘                         Mail, ntfy, APNs …
+ Maschinen (Agents, Installer)  ──HTTPS──► ingest (nur Agent-/Installer-Pfade)    ─┼─► Datenbank ◄─ worker ──► Proxmox-API,
+ PXE/Installer                  ──HTTP───► ingest :8000 (nur Installationsnetz)  ─┘                            Mail, ntfy, APNs …
 ```
 
 1. **Maschinennetz → ingest:** Agents und Installer sind nicht vertrauenswürdig. Ein übernommener Host darf nur seine

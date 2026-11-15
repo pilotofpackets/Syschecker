@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import standby
 from .db import JOB_TYPES, UPDATE_JOB_TYPES, Database
 
 log = logging.getLogger("syschecker.scheduler")
@@ -518,4 +519,5 @@ class Scheduler:
 
     def _loop(self) -> None:
         while not self._stop.wait(self.interval):
-            self.run_once()
+            if standby.active():
+                self.run_once()

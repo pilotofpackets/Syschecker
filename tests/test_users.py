@@ -112,6 +112,7 @@ def test_api_token_is_admin(api):
 def test_cli_reset_password(app, tmp_path, monkeypatch, capsys):
     from syschecker_server import main
     monkeypatch.setenv("SYSCHECKER_DB", app.state.settings.db_path)
+    monkeypatch.setenv("SYSCHECKER_DATABASE_URL", app.state.settings.database_url)   # Testlauf gegen PostgreSQL
     assert main.cli(["reset-password", "admin"]) == 0
     new_pw = capsys.readouterr().out.strip().rsplit(" ", 1)[-1]
     login(app, "admin", new_pw)

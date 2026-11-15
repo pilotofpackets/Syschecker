@@ -394,6 +394,12 @@ sudo systemctl enable --now syschecker-server
 HTTPS then via an existing reverse proxy or directly in the server (`SYSCHECKER_TLS_CERT`/`SYSCHECKER_TLS_KEY`), see
 [../tls.md](../tls.md).
 
+### B5b. PostgreSQL and a second server as standby (optional)
+
+By default everything is kept in an SQLite file – enough for one server. If a second syschecker server should take
+over when the first one fails, add PostgreSQL as the database (`SYSCHECKER_DATABASE_URL`). Setup, moving the existing
+data (`syschecker-server migrate-db`), virtual IP and failure test: [standby.md](standby.md).
+
 ### B6. Update syschecker
 
 syschecker is published as **releases** (Git tags `v0.13.0`, `v0.14.0` …, changes in

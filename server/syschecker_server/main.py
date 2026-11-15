@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,7 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, i18n, usertz, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup,
+from . import (__version__, api, standby, i18n, usertz, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup,
                vmmove, vmpolicy, pvemon, trends, oncall, api_oncall, web_setup,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
@@ -98,7 +99,7 @@ def bootstrap(db: Database, settings: Settings) -> None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     tlsctx.configure(settings.ca_file)
-    db = Database(settings.db_path)
+    db = Database(settings.database)
     bootstrap(db, settings)
     try:
         from .web_plans import release_plan_jobs, repair_converted_plans
@@ -150,6 +151,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        coordinator = None
+        if db.pg and settings.background_tasks:
+            # Standby-Betrieb: nur ein Server führt die Hintergrund-Dienste aus (standby.py)
+            coordinator = standby.Coordinator(db, settings.role, roles.background(settings.role))
+            coordinator.start()
         if settings.background_tasks and roles.background(settings.role):
             log.info("Rolle %s: Hintergrundaufgaben gestartet", settings.role)
             notifier.start(interval=min(30, max(5, settings.heartbeat_interval)))
@@ -161,6 +167,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         notifier.stop()
         pinger.stop()
         scheduler.stop()
+        if coordinator:
+            coordinator.stop()
 
     app = FastAPI(title="syschecker", version=__version__, docs_url="/api/docs", redoc_url=None, lifespan=lifespan)
     app.state.db = db
@@ -303,12 +311,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 def cli(argv: list[str]) -> int:
     """Verwaltungsbefehle: reset-password <benutzer> | create-admin <benutzer> |
     agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei] | restore <backup> [--force] |
-    sbom [--no-os] [--out datei]"""
+    sbom [--no-os] [--out datei] | backup-now | migrate-db [--from datei.db] [--to postgresql://…] [--force] |
+    standby-status"""
     from . import signing
+    if argv and argv[0] == "standby-status":
+        from . import standby as _standby
+        return _standby.cli_status()
+    if argv and argv[0] == "migrate-db":
+        from . import dbcopy
+        return dbcopy.cli_migrate(argv[1:])
     if len(argv) in (2, 3) and argv[0] == "restore":
         try:
             print(backup.restore(argv[1], Settings(), force="--force" in argv[2:]))
-        except (OSError, RuntimeError) as e:
+        except (OSError, RuntimeError, sqlite3.Error) as e:
             print(f"Wiederherstellung fehlgeschlagen: {e}")
             return 1
         return 0
@@ -330,7 +345,7 @@ def cli(argv: list[str]) -> int:
         agent = argv[2] if len(argv) == 3 else str(Path(Settings().agent_dir) / signing.AGENT_FILE)
         return signing.cli_sign(argv[1], agent)
     settings = Settings()
-    db = Database(settings.db_path)
+    db = Database(settings.database)
     if len(argv) == 2 and argv[0] in ("reset-password", "create-admin"):
         username = argv[1]
         password = new_token(12)
@@ -348,9 +363,18 @@ def cli(argv: list[str]) -> int:
         db.audit("cli", f"user.{argv[0]}", username)
         print(f"Neues Passwort für {username}: {password}")
         return 0
+    if argv == ["backup-now"]:
+        try:
+            result = backup.create_backup(db, settings, "manuell (Kommandozeile)", by="cli")
+        except (OSError, RuntimeError, sqlite3.Error) as e:
+            print(f"Backup fehlgeschlagen: {e}")
+            return 1
+        print(f"Backup erstellt: {result['name']} ({result['size']} Bytes)")
+        return 0
     print("Verwendung: syschecker-server [reset-password <benutzer> | create-admin <benutzer> | "
-          "agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei] | "
-          "restore <backup.tar.gz[.enc]> [--force] | decrypt-backup <datei.enc> <ziel.tar.gz>]")
+          "agent-keygen <schlüsseldatei> | sign-agent <schlüsseldatei> [agent-datei] | backup-now | "
+          "restore <backup.tar.gz[.enc]> [--force] | decrypt-backup <datei.enc> <ziel.tar.gz> | "
+          "migrate-db [--from datei.db] [--to postgresql://…] [--force] | standby-status | sbom]")
     return 2
 
 

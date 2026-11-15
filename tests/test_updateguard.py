@@ -25,7 +25,7 @@ def answer(a, job_id, ok=True, output=""):
 def wait(db, gid, states, tries=200):
     for _ in range(tries):
         g = updateguard.get(db, gid)
-        if g["state"] in states and g["id"] not in updateguard._working:
+        if g["state"] in states and not updateguard._working.has(db, g["id"]):
             return g
         time.sleep(0.05)
     return updateguard.get(db, gid)

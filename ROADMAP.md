@@ -7,11 +7,14 @@ Was als Nächstes kommt – damit nichts verloren geht. Erledigtes steht in [CHA
   Protokoll `abnahme-*.log` auswerten. Voraussetzung: Test-Installation auf dem aktuellen Stand, Agents auf 0.11.20.
 
 ## Geplant
-- **Datenbank und Ausfallsicherheit:** PostgreSQL statt SQLite, zweiter syschecker-Server als Standby.
+- **Mehr Last verteilen:** mehrere `web`/`ingest` hinter einem Load Balancer gleichzeitig aktiv (heute: alle Server
+  antworten, empfohlen ist eine virtuelle IP auf einem). Fortschrittsanzeigen, die noch im Speicher eines Prozesses
+  liegen (z. B. „Jetzt sichern“ über die alte API), dafür in die Datenbank.
 
 ## Erledigt (seit 0.13.0, siehe CHANGELOG „Unveröffentlicht“)
 Verläufe · Bereitschaft · Einrichtung Schritt für Schritt und englische Doku · SBOM, signierte Releases und
-Unterlagen für einen Sicherheitstest · VM-Sicherung an jedes Ziel und einzelne VMs.
+Unterlagen für einen Sicherheitstest · VM-Sicherung an jedes Ziel und einzelne VMs · alle Aktivitäten unter Jobs ·
+PostgreSQL und Standby-Server.
 
 ## App
 - Bauen, auf Geräten testen und über TestFlight verteilen (läuft).

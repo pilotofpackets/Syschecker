@@ -10,7 +10,7 @@ syschecker läuft in Docker als **drei Prozesse aus demselben Image**, mit einer
  PXE/Installer (HTTP) ─────────────── Port 8000 ─────────────────────────▶ ingest  (nur Agent-/Installer-Pfade)
                                                                             worker  Zeitpläne, Ping, Benachrichtigungen,
                                                                                     Log-Weiterleitung, Proxmox-Abgleich
-                          web, ingest, worker teilen sich das Volume syschecker-data (SQLite, WAL)
+                          web, ingest, worker teilen sich die Datenbank: SQLite im Volume syschecker-data (WAL) oder PostgreSQL
 ```
 
 ## Warum so – und nicht „Backend und Frontend“?
@@ -19,9 +19,9 @@ Die Oberfläche wird auf dem Server erzeugt (HTML-Vorlagen) und nutzt dieselben 
 
 | Container | Wer greift zu | Was er beantwortet | Darf es mehrere geben? |
 |---|---|---|---|
-| `web` | Admins im Browser, Skripte, die Handy-App | Oberfläche, REST-API (`/api/v1/…` außer Agent-Pfaden), `/api/docs` | derzeit **einer** (siehe [Skalieren](#skalieren)) |
-| `ingest` | Agents, Installer, PXE, GPO-/MDM-Skripte | nur die Pfade unten, alles andere ist `404` | derzeit **einer** |
-| `worker` | niemand | nur `/healthz` – arbeitet im Hintergrund | **genau einer** |
+| `web` | Admins im Browser, Skripte, die Handy-App | Oberfläche, REST-API (`/api/v1/…` außer Agent-Pfaden), `/api/docs` | einer je Server (siehe [Skalieren](#skalieren)) |
+| `ingest` | Agents, Installer, PXE, GPO-/MDM-Skripte | nur die Pfade unten, alles andere ist `404` | einer je Server |
+| `worker` | niemand | nur `/healthz` – arbeitet im Hintergrund | **genau einer aktiv** (mit PostgreSQL: einer je Server, nur einer arbeitet) |
 
 ### Was das für die Sicherheit bringt
 
@@ -79,10 +79,23 @@ Apple Push verschickt der `worker`: Er braucht dafür **ausgehend** `api.push.ap
 
 Was die Aufteilung heute schon bringt: Lastspitzen der Agents (viele Clients morgens um 8, ISO-Downloads beim PXE) bremsen die Oberfläche nicht mehr aus, und lange Hintergrundläufe (Proxmox-Abgleich, OSV-Abgleich, Backups) blockieren keine Anfragen. Die SQLite-Datenbank läuft im WAL-Modus: Lesen geht parallel, Schreiben nacheinander. Jeder Prozess wartet bis zu 30 s auf eine Schreibsperre statt sofort mit „database is locked“ abzubrechen.
 
-**Grenzen, ehrlich:**
+**Grenzen mit SQLite:**
 
 - **Ein Host:** SQLite liegt auf einem Volume, alle Container müssen auf derselben Maschine laufen.
-- **Je eine Instanz von `web` und `ingest`:** Ein paar Laufzeit-Zustände liegen noch im Speicher des Prozesses, zum Beispiel der Fortschritt eines VM-Backups, das in der Oberfläche gestartet wurde, und die Sperre „Snapshot vor Update läuft gerade“. Mit zwei Instanzen könnte ein Snapshot doppelt laufen.
-- **`worker` immer genau einmal:** Sonst laufen Zeitpläne, Pings und Benachrichtigungen doppelt.
+- **`worker` genau einmal:** Sonst laufen Zeitpläne, Pings und Benachrichtigungen doppelt.
 
-Für einige hundert bis wenige tausend Maschinen reicht das. **Nächster Schritt**, wenn mehr nötig ist (nicht umgesetzt): PostgreSQL statt SQLite und die restlichen Laufzeit-Zustände in die Datenbank. Danach dürfen `web` und `ingest` beliebig oft und auf mehreren Hosts laufen. Der `worker` bliebe einmalig, abgesichert über eine Sperre in der Datenbank.
+Für einige hundert bis wenige tausend Maschinen reicht das.
+
+**Mit PostgreSQL** (`SYSCHECKER_DATABASE_URL`, [standby.md](standby.md)) fallen diese Grenzen:
+
+- Mehrere syschecker-Server an derselben Datenbank – zum Beispiel ein **Standby**, der übernimmt, wenn der erste
+  ausfällt. Jeder Server betreibt `web`, `ingest` und `worker`.
+- Die Hintergrund-Dienste laufen trotzdem nur auf **einem** Server: Wer die Sperre `pg_try_advisory_lock` in der
+  Datenbank hält, ist aktiv; die anderen warten und übernehmen nach etwa 30 s, wenn er ausfällt (`standby.py`).
+- Die Zustände „läuft gerade“ (Sicherungsplan, Wiederherstellung, Snapshot vor einem Update, Bauplan-Erstellung,
+  reservierte VMIDs) liegen in der Datenbank (`run_locks`, `runlock.py`) und gelten für alle Prozesse und Server – auch
+  schon mit SQLite für die drei Container.
+- Schreibende Transaktionen laufen wie bei SQLite nacheinander (zweite Sperre in der Datenbank); Lesen geht parallel.
+
+syschecker schreibt seine Abfragen weiter im SQLite-Dialekt; `pgsql.py` übersetzt sie für PostgreSQL. Die Testsuite
+läuft gegen beide Datenbanken (`SYSCHECKER_TEST_PG=postgresql://… python -m pytest`).

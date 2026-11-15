@@ -263,7 +263,7 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 | Zugangsdaten externer Sicherungsziele (S3-Secret, SFTP-Schlüssel, FTP-Passwort, Passphrase) | Server-DB und `/etc/syschecker/` auf den Proxmox-Nodes (0600) | Rechte am Ziel auf Schreiben/Löschen im eigenen Bereich beschränken |
 | Windows-Agent-Token | Windows: `agent.json`, DPAPI-verschlüsselt · Server: nur **SHA-256-Hash** | Host im UI löschen = Token ungültig |
 
-**Die Datenbank (`/data/syschecker.db`) ist das wertvollste Ziel** – und damit auch jedes Backup (`/data/backups/*.tar.gz`, enthält zusätzlich den Signaturschlüssel). Backups sind 0600; wer sie woanders ablegt, muss sie dort genauso schützen. Neben den Geheimnissen enthält sie eine vollständige Landkarte deiner Infrastruktur: Konten, offene Ports, Versionen mit bekannten Lücken.
+**Die Datenbank (`/data/syschecker.db`) ist das wertvollste Ziel** – und damit auch jedes Backup (`/data/backups/*.tar.gz`, enthält zusätzlich den Signaturschlüssel). Backups sind 0600; wer sie woanders ablegt, muss sie dort genauso schützen. Mit PostgreSQL ([standby.md](standby.md)) gilt dasselbe für den Datenbank-Server: Zugriff nur von den syschecker-Servern (`pg_hba.conf`), Verbindung mit TLS (`sslmode=verify-full`), das Passwort steht in `SYSCHECKER_DATABASE_URL` (`deploy/.env`, 0600). Neben den Geheimnissen enthält sie eine vollständige Landkarte deiner Infrastruktur: Konten, offene Ports, Versionen mit bekannten Lücken.
 
 ## 5. Schutzmechanismen im Server
 

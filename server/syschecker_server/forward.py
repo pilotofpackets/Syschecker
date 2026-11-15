@@ -30,6 +30,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from . import __version__, i18n, tlsctx
+from . import standby
 from .db import Database, now
 
 log = logging.getLogger("syschecker.forward")
@@ -415,7 +416,8 @@ class Forwarder:
         def loop():
             while not self._stop.wait(self.interval):
                 try:
-                    run_once(self.db)
+                    if standby.active():
+                        run_once(self.db)
                 except Exception:  # noqa: BLE001 – Thread darf nicht sterben
                     log.exception("Weiterleitung")
         self._thread = threading.Thread(target=loop, name="syschecker-forward", daemon=True)

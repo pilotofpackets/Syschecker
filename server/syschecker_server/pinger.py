@@ -18,6 +18,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from . import standby
 from .db import Database
 
 log = logging.getLogger("syschecker.ping")
@@ -182,7 +183,8 @@ class Pinger:
         def loop():
             while not self._stop.wait(self.interval):
                 try:
-                    self.run_once()
+                    if standby.active():
+                        self.run_once()
                 except Exception:  # noqa: BLE001 - Thread darf nicht sterben
                     log.exception("Fehler beim Ping")
 

@@ -93,7 +93,9 @@ Summen (immer):
 | `syschecker_seclog_events_24h` | `kind` | Einträge in den Sicherheitsprotokollen der Hosts (24 h) je Art |
 | `syschecker_log_forward_backlog` | | noch nicht weitergeleitete Audit-/Ereigniseinträge (Syslog, Splunk, HTTP) |
 | `syschecker_backup_last_timestamp_seconds` | | letzte erfolgreiche Sicherung der Server-Datenbank (0 = keine) |
-| `syschecker_db_size_bytes` | | Größe der Datenbank |
+| `syschecker_db_size_bytes` | | Größe der Datenbank (SQLite-Datei bzw. PostgreSQL-Datenbank) |
+| `syschecker_server_node_up` | `node`, `role` | nur PostgreSQL: Server mit Lebenszeichen der letzten 90 s (1/0) – [standby.md](standby.md) |
+| `syschecker_server_node_active` | `node`, `role` | nur PostgreSQL: dieser Server führt die Hintergrund-Dienste aus; genau einer sollte 1 sein |
 
 Je Host (Labels `host`, `id`; ohne `?hosts=0`):
 

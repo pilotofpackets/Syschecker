@@ -92,6 +92,8 @@ def cleanup(db: Database, at: int | None = None) -> dict:
     result["alerts"] = prune_alerts(db, at)
     from .seclog import cleanup as prune_seclog
     result["host_seclog"] = prune_seclog(db)
+    from .runlock import prune as prune_locks
+    result["run_locks"] = prune_locks(db)
     return result
 
 

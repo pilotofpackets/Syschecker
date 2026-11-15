@@ -9,7 +9,7 @@ import sys
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import __version__, i18n, signing
+from . import __version__, i18n, signing, standby
 from .db import Database
 from .deps import api_role, get_db, require_web_user, web_role
 from .web import render
@@ -81,9 +81,10 @@ def about(request: Request, db: Database) -> dict:
     settings = request.app.state.settings
     lin, win, mac = signing.agent_release(settings), signing.windows_release(settings), signing.macos_release(settings)
     agents = []
-    for r in db.query("SELECT CASE os_id WHEN 'windows' THEN 'Windows' WHEN 'macos' THEN 'macOS' ELSE 'Linux' END AS os, "
-                      "agent_version, COUNT(*) AS n FROM hosts WHERE last_report IS NOT NULL GROUP BY 1, 2 "
-                      "ORDER BY os = 'Linux' DESC, os, agent_version"):
+    rows = db.query("SELECT CASE os_id WHEN 'windows' THEN 'Windows' WHEN 'macos' THEN 'macOS' ELSE 'Linux' END AS os, "
+                      "agent_version, COUNT(*) AS n FROM hosts WHERE last_report IS NOT NULL GROUP BY 1, 2")
+    rows.sort(key=lambda r: (r["os"] != "Linux", r["os"], r["agent_version"] or ""))
+    for r in rows:
         want = {"Windows": win, "macOS": mac}.get(r["os"], lin).get("version") or ""
         agents.append({"os": r["os"], "version": r["agent_version"] or "–",
                        "hosts": r["n"], "state": _cmp(r["agent_version"] or "", want)})
@@ -92,7 +93,9 @@ def about(request: Request, db: Database) -> dict:
                            "mode": i18n.t({"offline": "Offline-Schlüssel", "server": "Server-Schlüssel"}.get(rel.get("mode"), ""))}
     return {
         "server": {"version": __version__, "python": platform.python_version(), "sqlite": sqlite3.sqlite_version,
-                   "system": f"{platform.system()} {platform.release()}", "executable": sys.executable},
+                   "database": db.version(), "system": f"{platform.system()} {platform.release()}",
+                   "executable": sys.executable},
+        "cluster": standby.status(db),
         "linux_agent": release(lin), "windows_agent": release(win), "macos_agent": release(mac),
         "update_key": signing.key_fingerprint(lin.get("pubkey") or ""),
         "agents_in_use": agents, "changes": release_notes(__version__) or CHANGES,
@@ -115,6 +118,14 @@ def _sbom(request: Request) -> JSONResponse:
     doc = sbom.build(request.app.state.settings.agent_dir)
     return JSONResponse(doc, media_type="application/vnd.cyclonedx+json", headers={
         "Content-Disposition": f'attachment; filename="syschecker-{__version__}.cdx.json"'})
+
+
+@api.get("/system/nodes")
+def api_nodes(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Server und Datenbank: SQLite oder PostgreSQL, alle syschecker-Server mit Rolle, Version und Lebenszeichen,
+    welcher davon aktiv ist (führt Zeitpläne und Sicherungen aus) und – bei PostgreSQL – die Replikation zur
+    Standby-Datenbank."""
+    return standby.status(db)
 
 
 @router.get("/about/sbom.json")
