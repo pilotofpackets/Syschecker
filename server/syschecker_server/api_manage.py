@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import backuptargets, changes, hostplan, pkgcatalog, usertz, vmpolicy, windows
 from .api import redact, select_hosts
@@ -199,7 +199,30 @@ def target_setup(tid: int, user: str = Depends(api_role("admin")), db: Database 
     if not t or t["type"] not in backuptargets.REMOTE:
         raise HTTPException(status_code=404, detail="Kein externes Ziel")
     db.audit(user, "vm_backup_target.setup_shown", t["name"])
-    return {"install": backuptargets.install_script(t), "uninstall": backuptargets.uninstall_script(t)}
+    from . import pvenodes
+    return {"install": backuptargets.install_script(t), "uninstall": backuptargets.uninstall_script(t),
+            "nodes": pvenodes.status(db, t)}
+
+
+class NodeSetupIn(BaseModel):
+    host_ids: list[str] | None = Field(None, description="nur diese Proxmox-Nodes (Host-IDs); leer = alle mit Agent")
+
+
+@router.post("/vm-backup-targets/{tid}/nodes", tags=["vm-backup"])
+def target_nodes(tid: int, body: NodeSetupIn = Body(NodeSetupIn()), user: str = Depends(api_role("admin")),
+                 db: Database = Depends(get_db)):
+    """Ziel per syschecker-Agent auf den Proxmox-Nodes einrichten – statt den Befehl zu kopieren. Je Node ein Job
+    „Sicherungsziel auf dem Proxmox-Node einrichten“ (installiert höchstens rclone/restic/borgbackup, nie Updates).
+    Stand je Node: GET …/setup → nodes (ok, running, failed, outdated, never)."""
+    from . import pvenodes
+    t = backuptargets.get(db, tid)
+    if not t or t["type"] not in backuptargets.REMOTE:
+        raise HTTPException(status_code=404, detail="Kein externes Ziel")
+    try:
+        ids = pvenodes.apply(db, t, user, body.host_ids)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"job_ids": ids}
 
 
 @router.delete("/vm-backup-targets/{tid}", tags=["vm-backup"])
@@ -211,6 +234,8 @@ def target_delete(tid: int, user: str = Depends(api_role("admin")), db: Database
         backuptargets.delete(db, tid)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
+    from .web_vmpolicy import _remove_from_nodes
+    _remove_from_nodes(db, t, user)
     db.audit(user, "vm_backup_target.delete", t["name"])
     return {"ok": True}
 

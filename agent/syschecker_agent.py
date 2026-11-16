@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.20"
+AGENT_VERSION = "0.11.21"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1318,6 +1318,16 @@ def get_failed_units() -> list:
     return [line.split()[0] for line in out.splitlines() if line.strip()]
 
 
+# Proxmox-Node: hier laufen die VMs (womöglich auch der syschecker-Server). Der Agent führt dort nur lesende Aufträge
+# aus, dazu – vom Admin für diesen Node ausgelöst – die Einrichtung eines Sicherungsziels und ein Agent-Update.
+# Updates, Neustarts, Paket- und Systemänderungen lehnt er ab, egal was der Server schickt.
+PVE_ALLOWED_JOBS = ("refresh", "verify", "diagnose", "pve_backup_setup", "agent_update")
+
+
+def is_proxmox_node() -> bool:
+    return os.path.isdir("/etc/pve") or os.path.exists("/usr/bin/pveversion")
+
+
 def get_virtualization() -> str:
     rc, out, _ = run(["systemd-detect-virt"])
     return out.strip() if out.strip() else "unknown"
@@ -1525,6 +1535,7 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "resources": safe("resources", lambda: get_resources(state), {}),
         "certs": safe("certs", lambda: get_certs(config, state, (net or {}).get("listening")), []),
         "package_manager": backend.name,
+        "proxmox_node": is_proxmox_node(),
         "packages": packages,
         "updates": updates,
         "held_packages": backend.held(),
@@ -5039,6 +5050,342 @@ def _version_tuple(v: str) -> tuple:
     return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-+]", v or "0"))
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Sicherungsziel auf einem Proxmox-Node einrichten (Job pve_backup_setup)
+#
+# Der Server schickt nur Daten (Ziel, Zwischenablage, Zugangsdaten) – keine Befehle. Was ausgeführt wird, steht hier
+# im signierten Agent: Programme aus einer festen Liste installieren (nie Updates), Proxmox-Storage anlegen, Dateien
+# schreiben, Upload-Hook für vzdump ablegen, Verbindung prüfen. Gleicher Ablauf wie der Befehl zum Kopieren.
+# ---------------------------------------------------------------------------------------------------------------
+
+PVE_HOOK_PATH = "/usr/local/lib/syschecker/vzdump-upload.sh"
+PVE_CONF_DIR = "/etc/syschecker/vzdump-upload.d"
+PVE_RCLONE_CONF = "/etc/syschecker/rclone.conf"
+PVE_VZDUMP_CONF = "/etc/vzdump.conf"
+PVE_VZ_DIR = "/var/lib/vz"
+PVE_PACKAGES = {"rclone": "rclone", "restic": "restic", "borgbackup": "borg"}
+PVE_RCLONE_OPTIONS = ("provider", "env_auth", "access_key_id", "secret_access_key", "region", "no_check_bucket",
+                      "endpoint", "host", "port", "user", "pass", "explicit_tls")
+_PVE_STORAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+_PVE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_PVE_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}=[^\n'`$]{0,500}$")
+_PVE_RAW_RE = re.compile(r"^[a-z0-9_]{1,64}\s*=\s*[^\n\[\]]{0,1000}$")
+
+# Upload-Hook für vzdump – identisch mit backuptargets.HOOK_SCRIPT auf dem Server (ein Test prüft das)
+VZDUMP_HOOK = r"""#!/bin/bash
+# syschecker: vzdump-Hook (von syschecker erzeugt – nicht von Hand ändern).
+# Lädt Sicherungen der Storages, für die es /etc/syschecker/vzdump-upload.d/<Storage>.conf gibt, per rclone an ein
+# externes Ziel (S3, SFTP, FTP, Rclone, Borg, Restic) – optional verschlüsselt –, behält dort je VM die letzten KEEP
+# und prüft die Kopien am Ziel (nach jedem Upload die Größe, alle CHECKDAYS Tage gründlich).
+phase="${1:-}"; vmid="${3:-}"
+case "$phase" in backup-end|job-end) ;; *) exit 0 ;; esac
+conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
+[ -f "$conf" ] || exit 0
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7
+# shellcheck source=/dev/null
+. "$conf"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+need=""
+case "$MODE" in borg) need="borg" ;; restic) need="restic"; case "$REPO" in rclone:*) need="restic rclone" ;; esac ;;
+  *) need="rclone" ;; esac
+for p in $need; do                      # fehlt ein Programm, installiert der Node es selbst nach
+  if ! command -v "$p" >/dev/null 2>&1; then
+    pkg="$p"; [ "$p" = borg ] && pkg=borgbackup
+    echo "syschecker-upload: $p fehlt auf Node $(hostname) – wird installiert"
+    export DEBIAN_FRONTEND=noninteractive
+    apt="apt-get -q -y -o DPkg::Lock::Timeout=300"
+    $apt install "$pkg" >/dev/null 2>&1 || { $apt update >/dev/null 2>&1; $apt install "$pkg" >/dev/null 2>&1; }
+    if ! command -v "$p" >/dev/null 2>&1; then
+      echo "syschecker-upload: FEHLER $p fehlt auf Node $(hostname) und ließ sich nicht installieren (apt-get install $pkg)"
+      exit 1
+    fi
+  fi
+done
+rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
+ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
+if [ "$phase" = job-end ]; then
+  # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
+  echo "syschecker-list-begin $MODE"
+  if [ "$MODE" = borg ]; then
+    ( export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+      borg list --json 2>/dev/null )
+  elif [ "$MODE" = restic ]; then
+    ( export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+      restic "${ro[@]}" snapshots --tag syschecker --json 2>/dev/null )
+  else
+    $rc lsjson --files-only "$REMOTE" 2>/dev/null
+  fi | tr -d '\n' | fold -w 2000 | sed 's/^/syschecker-list: /'
+  echo; echo "syschecker-list-end"
+  # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
+  state="/var/lib/syschecker/check-${STOREID}"
+  mkdir -p /var/lib/syschecker
+  [ -f "$state" ] && [ -z "$(find "$state" -mmin +$((CHECKDAYS * 1440 - 60)) 2>/dev/null)" ] && exit 0
+  if [ "$MODE" = borg ]; then
+    export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+    [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+    if out="$(borg check --repository-only 2>&1 && borg check --archives-only --last 3 2>&1)"; then
+      n="$(borg list --short 2>/dev/null | grep -c .)"
+      echo "syschecker-check: OK Borg-Repository geprüft ($n Archive, Datenblöcke und die letzten 3 Archive)"; touch "$state"
+    else echo "syschecker-check: FEHLER Borg: $(printf '%s' "$out" | tail -n 1)"; fi
+  elif [ "$MODE" = restic ]; then
+    export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+    if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+    ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+    if out="$(restic "${ro[@]}" check --read-data-subset=5% 2>&1)"; then
+      echo "syschecker-check: OK Restic-Repository geprüft (Struktur und 5 % der Daten gelesen)"; touch "$state"
+    else echo "syschecker-check: FEHLER Restic: $(printf '%s' "$out" | tail -n 1)"; fi
+  else
+    if list="$($rc lsjson --files-only "$REMOTE" 2>&1)"; then
+      n="$(printf '%s' "$list" | grep -o '"Size": *[0-9]*' | grep -vc ' *0$')"
+      if [ "$n" -gt 0 ]; then echo "syschecker-check: OK $n Sicherung(en) am Ziel vorhanden und lesbar"; touch "$state"
+      else echo "syschecker-check: FEHLER keine Sicherungen am Ziel gefunden"; fi
+    else echo "syschecker-check: FEHLER Ziel nicht lesbar: $(printf '%s' "$list" | tail -n 1)"; fi
+  fi
+  exit 0
+fi
+file="${TARGET:-${TARFILE:-}}"
+if [ -z "$file" ] || [ ! -f "$file" ]; then echo "syschecker-upload: FEHLER Sicherungsdatei nicht gefunden"; exit 1; fi
+if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, verschlüsselt mit repokey (falls Passphrase)
+  export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+  [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+  arch="$(basename "$file")"; arch="${arch%%.*}"
+  echo "syschecker-progress: Upload läuft (Borg, $(du -h "$file" | cut -f1))"
+  borg create --stats --compression auto,zstd,3 "::$arch" "$file" 2>&1 | awk '
+    /^This archive:/ { print "syschecker-stats: neu übertragen " $(NF-1) " " $NF " von " $3 " " $4 " (nur Änderungen)"; fflush() }
+    { print; fflush() }'
+  if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
+  borg prune --keep-last "$KEEP" --glob-archives "vzdump-*-$vmid-*" || true
+  borg compact >/dev/null 2>&1 || true
+  # unkomprimierte Datei in der Zwischenablage nicht aufheben (die Sicherung liegt dedupliziert im Repository)
+  rm -f "$file"
+  echo "syschecker-upload: OK $arch -> $REPO (Borg, dedupliziert)"; exit 0
+fi
+if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die letzten KEEP Stände
+  export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+  if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+  ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+  echo "syschecker-progress: Upload beginnt"
+  # Fortschritt alle 10 s als „syschecker-progress: Restic 15 % geprüft …“ (syschecker zeigt ihn beim laufenden Plan an).
+  # Restic liest die ganze Sicherung, überträgt aber nur Blöcke, die am Ziel fehlen; die Menge steht danach in
+  # „syschecker-stats: neu übertragen … von …“.
+  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json --tag syschecker --tag "vmid-$vmid" "$file" 2>&1 | awk '
+    /"message_type":"status"/ { if (match($0, /"percent_done":[0-9.eE+-]+/)) { p = int(substr($0, RSTART + 15, RLENGTH - 15) * 100)
+        if (p != last) { print "syschecker-progress: Restic " p " % geprüft (überträgt nur Änderungen)"; fflush(); last = p } } next }
+    /"message_type":"summary"/ { a = t = -1
+      if (match($0, /"data_added":[0-9]+/)) a = substr($0, RSTART + 13, RLENGTH - 13)
+      if (match($0, /"total_bytes_processed":[0-9]+/)) t = substr($0, RSTART + 24, RLENGTH - 24)
+      if (a >= 0 && t >= 0) { print "syschecker-stats: neu übertragen " h(a) " von " h(t) " (nur Änderungen)"; fflush() }
+      next }
+    { print; fflush() }
+    function h(b,  u, i) { split("B KiB MiB GiB TiB", u, " "); i = 1; while (b >= 1024 && i < 5) { b /= 1024; i++ }
+      return sprintf("%.1f %s", b, u[i]) }'
+  if [ "${PIPESTATUS[0]}" != 0 ]; then
+    echo "syschecker-upload: FEHLER Restic-Sicherung nach $REPO"; exit 1
+  fi
+  restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by tags --keep-last "$KEEP" --prune || true
+  rm -f "$file"
+  echo "syschecker-upload: OK $(basename "$file") -> $REPO (Restic, dedupliziert)"; exit 0
+fi
+name="$(basename "$file")"; src="$file"; tmp=""
+trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
+if [ -n "$PASSFILE" ]; then
+  tmp="$(mktemp "$(dirname "$file")/.syschecker-upload.XXXXXX")"
+  if ! openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$PASSFILE" -in "$file" -out "$tmp"; then
+    echo "syschecker-upload: FEHLER Verschlüsselung"; exit 1
+  fi
+  src="$tmp"; name="$name.enc"
+fi
+dir="$REMOTE"; case "$dir" in *:) ;; *) dir="$dir/" ;; esac
+echo "syschecker-progress: Upload beginnt"
+$rc copyto --stats 10s --stats-one-line --stats-log-level NOTICE "$src" "$dir$name" 2>&1 | awk '
+  /[0-9]+%,/ { if (match($0, /[0-9.]+ ?[KMGT]?i?B \/ [0-9.]+ ?[KMGT]?i?B, [0-9]+%/)) { s = substr($0, RSTART, RLENGTH)
+      n = split(s, a, ", "); print "syschecker-progress: Upload " a[n] " (" a[1] ")"; fflush() } next }
+  { print; fflush() }'
+if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Upload nach $REMOTE"; exit 1; fi
+echo "syschecker-stats: ganze Sicherung übertragen ($(du -h "$src" | cut -f1))"
+want="$(stat -c %s "$src")"            # Kopie am Ziel vollständig? (gleiche Größe)
+got="$($rc lsjson --files-only "$dir$name" 2>/dev/null | grep -o '"Size": *[0-9]*' | head -n 1 | grep -o '[0-9]*$')"
+if [ "$got" != "$want" ]; then echo "syschecker-upload: FEHLER Datei am Ziel unvollständig (${got:-0} von $want Bytes)"; exit 1; fi
+old="$($rc lsf --files-only --include "vzdump-{qemu,lxc}-$vmid-*" "$REMOTE" | sort | head -n -"$KEEP")"
+for f in $old; do $rc deletefile "$dir$f" || true; done
+echo "syschecker-upload: OK $name -> $REMOTE ($(printf '%s' "$old" | grep -c .) alte entfernt)"
+"""
+
+
+def _pve_text(value, what: str, limit: int = 20000) -> str:
+    value = "" if value is None else str(value)
+    if "\x00" in value or len(value) > limit:
+        raise ValueError("%s ungültig" % what)
+    return value
+
+
+def _pve_line(value, what: str, limit: int = 600) -> str:
+    value = _pve_text(value, what, limit)
+    if "\n" in value or "\r" in value:
+        raise ValueError("%s ungültig (Zeilenumbruch)" % what)
+    return value
+
+
+def _pve_write(path: str, content: str, mode: int) -> None:
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(content.rstrip("\n") + "\n")
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def _pve_install(packages: list, out: list) -> None:
+    """Fehlende Programme aus der festen Liste installieren – nur installieren, nie aktualisieren."""
+    missing = [p for p in packages if not shutil.which(PVE_PACKAGES[p])]
+    if not missing:
+        return
+    env = {"DEBIAN_FRONTEND": "noninteractive"}
+    cmd = ["apt-get", "-q", "-y", "-o", "DPkg::Lock::Timeout=300", "install", "--no-install-recommends"] + missing
+    rc, so, se = run(cmd, timeout=900, env=env)
+    if rc != 0:
+        run(["apt-get", "-q", "-o", "DPkg::Lock::Timeout=300", "update"], timeout=600, env=env)
+        rc, so, se = run(cmd, timeout=900, env=env)
+    still = [p for p in missing if not shutil.which(PVE_PACKAGES[p])]
+    if still:
+        raise RuntimeError("konnte nicht installieren: %s (%s)" % (", ".join(still), (se or so).strip()[-500:]))
+    out.append("installiert: %s" % ", ".join(missing))
+
+
+def pve_backup_setup(params: dict) -> tuple:
+    """Ziel einrichten (action=install) oder entfernen (action=remove). -> (rc, out, err)"""
+    import shlex
+    out = []
+    storage = _pve_line(params.get("storage"), "Zwischenablage", 64)
+    if not _PVE_STORAGE_RE.match(storage):
+        raise ValueError("Zwischenablage (Storage-Name) ungültig")
+    conf = "%s/%s" % (PVE_CONF_DIR, storage)
+    rcl = params.get("rclone") or {}
+    rname = _pve_line(rcl.get("name") or "", "rclone-Name", 64)
+    if rname and not _PVE_NAME_RE.match(rname):
+        raise ValueError("rclone-Name ungültig")
+    if params.get("action") == "remove":
+        for ext in (".conf", ".key", ".known_hosts", ".pass", ".env"):
+            if os.path.exists(conf + ext):
+                os.remove(conf + ext)
+        if rname and shutil.which("rclone"):
+            run(["rclone", "config", "delete", "--config", PVE_RCLONE_CONF, rname])
+        return 0, "Ziel auf diesem Node entfernt (%s)\n" % storage, ""
+    mode = params.get("mode")
+    if mode not in ("rclone", "restic", "borg"):
+        raise ValueError("Art des Ziels ungültig")
+    packages = list(params.get("packages") or [])
+    if any(p not in PVE_PACKAGES for p in packages):
+        raise ValueError("Paket nicht erlaubt")
+    keep, check_days = int(params.get("keep") or 7), int(params.get("check_days") or 7)
+    if not (1 <= keep <= 1000 and 1 <= check_days <= 365):
+        raise ValueError("Aufbewahrung ungültig")
+    files = params.get("files") or {}
+    if any(k not in ("key", "known_hosts", "pass", "env") for k in files):
+        raise ValueError("Datei nicht erlaubt")
+    env_lines = [x for x in _pve_text(files.get("env"), "Umgebung").split("\n") if x.strip()]
+    if any(not _PVE_ENV_RE.match(x) for x in env_lines):
+        raise ValueError("Umgebungsvariable ungültig")
+
+    _pve_install(packages, out)
+    rc, _, _ = run(["pvesm", "status", "--storage", storage])
+    if rc != 0:                      # Zwischenablage anlegen (ein vorhandener Storage bleibt unverändert)
+        path = PVE_VZ_DIR + "/" + storage
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        rc, so, se = run(["pvesm", "add", "dir", storage, "--path", path, "--content", "backup",
+                          "--prune-backups", "keep-last=1"])
+        out.append("Proxmox-Storage „%s“ angelegt (%s)" % (storage, path) if rc == 0
+                   else "Storage %s nicht angelegt: %s" % (storage, (se or so).strip()))
+    for d, m in ((os.path.dirname(PVE_CONF_DIR), 0o700), (PVE_CONF_DIR, 0o700), (os.path.dirname(PVE_HOOK_PATH), 0o755)):
+        os.makedirs(d, mode=m, exist_ok=True)
+    _pve_write(PVE_HOOK_PATH, VZDUMP_HOOK, 0o755)
+    if files.get("key"):
+        _pve_write(conf + ".key", _pve_text(files["key"], "Schlüssel"), 0o600)
+    if files.get("known_hosts"):
+        _pve_write(conf + ".known_hosts", _pve_text(files["known_hosts"], "Server-Schlüssel"), 0o600)
+    if files.get("pass"):
+        _pve_write(conf + ".pass", _pve_text(files["pass"], "Passwort"), 0o600)
+    if env_lines:
+        _pve_write(conf + ".env", "\n".join(env_lines), 0o600)
+    if rname:                         # rclone-Ziel bzw. Restic über rclone (Anmeldung mit Passwort)
+        if not os.path.exists(PVE_RCLONE_CONF):
+            _pve_write(PVE_RCLONE_CONF, "", 0o600)
+        os.chmod(PVE_RCLONE_CONF, 0o600)
+        run(["rclone", "config", "delete", "--config", PVE_RCLONE_CONF, rname])
+        if rcl.get("raw"):
+            lines = [x.strip() for x in _pve_text(rcl["raw"], "rclone-Konfiguration").split("\n") if x.strip()]
+            if any(not _PVE_RAW_RE.match(x) for x in lines):
+                raise ValueError("rclone-Konfiguration ungültig")
+            with open(PVE_RCLONE_CONF, "a") as fh:
+                fh.write("\n[%s]\n%s\n" % (rname, "\n".join(lines)))
+        else:
+            backend = rcl.get("backend")
+            if backend not in ("s3", "sftp", "ftp"):
+                raise ValueError("rclone-Art ungültig")
+            args = ["rclone", "config", "create", "--config", PVE_RCLONE_CONF, "--non-interactive", rname, backend]
+            for k, v in sorted((rcl.get("options") or {}).items()):
+                if k not in PVE_RCLONE_OPTIONS:
+                    raise ValueError("rclone-Option %s nicht erlaubt" % k)
+                args.append("%s=%s" % (k, _pve_line(v, "rclone-Option " + k)))
+            if files.get("key"):
+                args.append("key_file=%s.key" % conf)
+            if files.get("known_hosts"):
+                args.append("known_hosts_file=%s.known_hosts" % conf)
+            if rcl.get("obscure"):
+                args.append("--obscure")
+            rc, so, se = run(args)
+            if rc != 0:
+                raise RuntimeError("rclone config: %s" % (se or so).strip()[-500:])
+    settings = ["MODE=%s" % mode, "KEEP=%d" % keep, "CHECKDAYS=%d" % check_days]
+    if mode == "rclone":
+        settings.append("REMOTE=%s" % shlex.quote(_pve_line(params.get("remote"), "Ziel")))
+    else:
+        settings.append("REPO=%s" % shlex.quote(_pve_line(params.get("repo"), "Repository")))
+    if files.get("pass"):
+        settings.append("PASSFILE=%s.pass" % conf)
+    if files.get("key"):
+        settings += ["SSHKEY=%s.key" % conf, "KNOWN=%s.known_hosts" % conf]
+    if env_lines:
+        settings.append("ENVFILE=%s.env" % conf)
+    _pve_write(conf + ".conf", "\n".join(settings), 0o600)
+    vz = read_file(PVE_VZDUMP_CONF)
+    scripts = [x for x in vz.splitlines() if x.startswith("script:")]
+    if not scripts:
+        with open(PVE_VZDUMP_CONF, "a") as fh:
+            fh.write(("" if not vz or vz.endswith("\n") else "\n") + "script: %s\n" % PVE_HOOK_PATH)
+    elif scripts[0].split(":", 1)[1].strip() != PVE_HOOK_PATH:
+        out.append("ACHTUNG: /etc/vzdump.conf hat schon ein anderes Hook-Skript (script:) – bitte zusammenführen")
+    # Verbindung prüfen (Repository bei Bedarf anlegen)
+    ssh = "ssh -i %s.key -o UserKnownHostsFile=%s.known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes" % (conf, conf)
+    env = dict(x.split("=", 1) for x in env_lines)
+    if mode == "restic":
+        env.update({"RESTIC_REPOSITORY": params["repo"], "RESTIC_PASSWORD_FILE": conf + ".pass"})
+        extra = ["-o", "sftp.args=" + ssh[4:]] if files.get("key") else []
+        if run(["restic"] + extra + ["cat", "config"], timeout=300, env=env)[0] != 0:
+            run(["restic"] + extra + ["init"], timeout=300, env=env)
+        rc, so, se = run(["restic"] + extra + ["cat", "config"], timeout=300, env=env)
+    elif mode == "borg":
+        env.update({"BORG_REPO": params["repo"], "BORG_RSH": ssh, "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "yes"})
+        if files.get("pass"):
+            env["BORG_PASSCOMMAND"] = "cat %s.pass" % conf
+        if run(["borg", "info"], timeout=300, env=env)[0] != 0:
+            run(["borg", "init", "--encryption=" + ("repokey-blake2" if files.get("pass") else "none")],
+                timeout=300, env=env)
+        rc, so, se = run(["borg", "info"], timeout=300, env=env)
+    else:
+        rc, so, se = run(["rclone", "--config", PVE_RCLONE_CONF, "lsf", "--max-depth", "1", params["remote"]],
+                         timeout=300)
+    if rc == 0:
+        out.append("Verbindung zu „%s“ ok" % _pve_line(params.get("name") or storage, "Name", 200))
+        out.append("syschecker-setup: OK %s" % params.get("hook_sha", ""))
+        return 0, "\n".join(out) + "\n", ""
+    out.append("Ziel nicht erreichbar – Angaben prüfen")
+    return 1, "\n".join(out) + "\n", (se or so).strip()[-2000:]
+
+
 def self_update(cfg: dict, state: dict, params: dict, target: str = None, fetch=None) -> tuple:
     """Lädt die Agent-Datei samt Signatur vom Server, prüft sie gegen den bei der Installation hinterlegten
     öffentlichen Schlüssel (update_pubkey) und ersetzt die eigene Datei. Liefert (rc, out, err, neu_geladen)."""
@@ -5577,6 +5924,11 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
     allowed = [j.strip() for j in ((config or {}).get("allowed_jobs") or "all").split(",") if j.strip()]
     if "all" not in allowed and jtype not in allowed and jtype not in ("refresh", "verify", "diagnose"):
         return "failed", 3, "Job-Typ '%s' ist auf diesem Host per allowed_jobs deaktiviert" % jtype, None
+    if is_proxmox_node() and jtype not in PVE_ALLOWED_JOBS:
+        return "failed", 3, ("Abgelehnt: Proxmox-Node – geschützt. Der Agent führt hier keine Updates, Neustarts oder "
+                             "Änderungen aus (Auftrag '%s').") % jtype, None
+    if jtype == "pve_backup_setup" and not is_proxmox_node():
+        return "failed", 3, "Abgelehnt: kein Proxmox-Node (/etc/pve fehlt)", None
     try:
         if jtype == "refresh":
             rc, out, err = 0, "Inventar wird neu gemeldet.\n", ""
@@ -5673,6 +6025,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = git_clone_job(params, config or {})
         elif jtype == "git_roots_set":
             rc, out, err = git_roots_set_job(params, config if config is not None else {})
+        elif jtype == "pve_backup_setup":
+            rc, out, err = pve_backup_setup(params)
         elif jtype == "agent_update":
             rc, out, err, reloaded = self_update(config or {}, state or {}, params)
             if reloaded:

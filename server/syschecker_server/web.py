@@ -54,6 +54,19 @@ def _dt(ts: int | None) -> str:
     return usertz.fmt(ts, "%d.%m.%Y %H:%M")             # Zeitzone des Benutzers (Konto → Browser → Server)
 
 
+def _clock(ts: int | None) -> str:
+    """Genaue Uhrzeit in der Zeitzone des Benutzers: heute „14:32:05“, gestern „gestern 14:32“, sonst „12.11. 14:32“
+    (anderes Jahr mit Jahr)."""
+    if not ts:
+        return "–"
+    when, today = usertz.local(ts), usertz.local(time.time())
+    if when.date() == today.date():
+        return when.strftime("%H:%M:%S")
+    if (today.date() - when.date()).days == 1:
+        return i18n.t("gestern") + " " + when.strftime("%H:%M")
+    return when.strftime("%d.%m. %H:%M" if when.year == today.year else "%d.%m.%Y %H:%M")
+
+
 def _bytes(n: int | None) -> str:
     n = float(n or 0)
     for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -70,7 +83,7 @@ def _duration(seconds: int | None) -> str:
     return f"{d} d {h} h" if d else f"{h} h {s // 60} min"
 
 
-templates.env.filters.update(ago=_ago, dt=_dt, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""),
+templates.env.filters.update(ago=_ago, dt=_dt, clock=_clock, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""),
                              logtime=usertz.log_text)         # Protokolle: Uhrzeiten in der Zeitzone des Benutzers
 templates.env.globals.update(harmless_unit=drift.harmless_failed_unit)
 templates.env.tests["harmless_for"] = lambda unit, host: drift.harmless_failed_unit(host, unit)
@@ -784,6 +797,11 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         # Host liegt außerhalb der Gruppen des Benutzers: nur ansehen, keine Knöpfe zum Steuern
         ctx["can"] = lambda required: has_role(me.get("role"), required) and required == "viewer"
         ctx["readonly_note"] = "Dieser Host gehört zu keiner deiner Gruppen – du kannst ihn ansehen, aber nicht steuern."
+    elif host.get("pve_node"):
+        # Proxmox-Node: nie Updates, Neustarts oder Änderungen – nur ansehen (Inventar, Agent-Update von Hand)
+        ctx["can"] = lambda required: has_role(me.get("role"), required) and required == "viewer"
+        ctx["pve_protected"] = True
+        ctx["may_refresh"] = has_role(me.get("role"), "operator")
     ctx["setup"] = drift.setup_phase(db, host_id)
     all_issues = drift.host_issues(db, host, settings.offline_after, int(time.time()), include_acked=True)
     ctx["issues"] = [i for i in all_issues if not i.get("acked")]
@@ -953,10 +971,10 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
     except ValueError as e:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=str(e))
     from .scheduling import update_lock_reason
-    reason = update_lock_reason(db.get_host(host_id), type)
+    reason = update_lock_reason(db.get_host(host_id), type, explicit=True)
     if reason:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=f"Paketänderungen gesperrt: {reason}")
-    job_id = db.create_job(host_id, type, params, created_by=user, immediate=bool(immediate))
+    job_id = db.create_job(host_id, type, params, created_by=user, immediate=bool(immediate), explicit=True)
     db.audit(user, "job.create", f"#{job_id} {type} auf {host_id}{' (sofort)' if immediate else ''}")
     return redirect(f"/hosts/{host_id}?tab={tab}", msg=f"Job angelegt: {JOB_TYPES[type]}")
 

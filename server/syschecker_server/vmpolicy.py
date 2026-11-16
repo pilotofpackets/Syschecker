@@ -264,7 +264,8 @@ def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, prog
         err = backuptargets.check_upload(log)
         if err:
             raise ValueError(f"{t['name']}: {err}")
-        return f"{t['name']} (letzte {t['cfg']['keep']})"
+        stats = backuptargets.upload_stats(log)       # nur Änderungen bzw. ganze Sicherung, mit Menge
+        return f"{t['name']} (letzte {t['cfg']['keep']}" + (f"; {stats}" if stats else "") + ")"
 
     done = [send(t1, int(p.get("keep") or 7))]
     if t2:

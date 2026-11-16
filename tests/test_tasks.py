@@ -74,3 +74,20 @@ def test_backup_once_is_a_task(app, web, pve):
             break
         time.sleep(0.05)
     assert t["status"] == "success" and t["created_by"] == "anna" and "gesichert auf pbs" in t["output"]
+
+
+def test_jobs_show_exact_time_in_user_zone(app, web):
+    """Jobs zeigen die genaue Uhrzeit (Zeitzone des Benutzers) statt „vor x min“."""
+    import time as _t
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from syschecker_server import tasks
+    db = app.state.db
+    tid = tasks.record(db, "vm_action", "VM 101 starten", True, "ok", by="admin")
+    ts = db.one("SELECT started_at FROM tasks WHERE id = ?", (tid,))["started_at"]
+    db.execute("UPDATE users SET timezone = 'Asia/Tokyo' WHERE username = 'admin'")
+    page = web.get("/jobs?area=server").text
+    want = datetime.fromtimestamp(ts, ZoneInfo("Asia/Tokyo"))
+    today = datetime.fromtimestamp(_t.time(), ZoneInfo("Asia/Tokyo"))
+    shown = want.strftime("%H:%M:%S") if want.date() == today.date() else want.strftime("%H:%M")
+    assert shown in page and "gerade eben</div>" not in page

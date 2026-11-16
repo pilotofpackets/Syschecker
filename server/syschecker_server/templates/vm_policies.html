@@ -52,7 +52,9 @@
         <dt>Ziel</dt><dd class="mono" style="font-size:12.5px;overflow-wrap:anywhere">{% if remote %}{{ t.text.split(' über ')[0] }}{% else %}{{ t.text }}{% endif %}</dd>
         {% if remote %}<dt>Zwischenablage</dt><dd>Proxmox-Storage <span class="mono">{{ t.cfg.via_storage }}</span></dd>
         <dt>Aufbewahren</dt><dd>die letzten {{ t.cfg.keep }} je VM</dd>
+        <dt>Überträgt</dt><dd>{{ transfer_mode(t) }}</dd>
         <dt>Am Ziel geprüft</dt><dd>{% if not t.check %}<span class="muted">noch nicht – beim nächsten Sicherungslauf (Einrichtung auf den Nodes aktuell?)</span>{% elif t.check.ok %}<span class="ok-text">✓ vor {{ t.check.ts|ago }}</span><div class="muted" style="font-size:12px">{{ t.check.message }}</div>{% else %}<span class="crit-text">✕ Fehler, {{ t.check.ts|ago }}</span><div class="muted" style="font-size:12px">{{ t.check.message }}</div>{% endif %}</dd>{% endif %}
+        {% if remote and t.nodes %}{% set done = t.nodes|selectattr('state', 'equalto', 'ok')|list|length %}<dt>Auf den Nodes</dt><dd>{% if done == t.nodes|length %}<span class="ok-text">✓ {{ done }}/{{ t.nodes|length }} eingerichtet</span>{% elif t.nodes|selectattr('state', 'equalto', 'failed')|list %}<span class="crit-text">✕ {{ done }}/{{ t.nodes|length }} eingerichtet – Fehler</span>{% elif t.nodes|selectattr('state', 'equalto', 'running')|list %}⏳ läuft …{% else %}<span class="warn-text">{{ done }}/{{ t.nodes|length }} eingerichtet</span>{% endif %}</dd>{% endif %}
         <dt>Verwendet in</dt><dd>{{ t.users|join(', ') or '– noch in keinem Plan' }}</dd>
       </dl>
       {% if can('admin') %}<div class="vt-foot">

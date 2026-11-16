@@ -109,16 +109,17 @@ def retry_job(db: Database, job: dict, user: str, role: str, settings=None) -> i
         raise ValueError("Den Host gibt es nicht mehr")
     check_job_for_host(host, job["type"])
     from .scheduling import update_lock_reason
-    reason = update_lock_reason(host, job["type"])
+    reason = update_lock_reason(host, job["type"], explicit=True)
     if reason:
         raise ValueError(f"Paketänderungen gesperrt: {reason}")
-    if settings is not None and job["type"] != "agent_update":
+    if settings is not None and job["type"] != "agent_update" and not host.get("pve_node"):
         from . import signing
         if signing.update_state(host, signing.release_for(settings, host)) == "outdated" and not db.one(
                 "SELECT 1 AS x FROM jobs WHERE host_id = ? AND type = 'agent_update' AND status IN "
                 "('pending', 'running')", (host["id"],)):
             db.create_job(host["id"], "agent_update", {}, created_by=user, immediate=True)
-    new_id = db.create_job(host["id"], job["type"], job["params"], created_by=user, immediate=bool(job.get("immediate")))
+    new_id = db.create_job(host["id"], job["type"], job["params"], created_by=user, immediate=bool(job.get("immediate")),
+                           explicit=True)
     if job["type"].startswith("git_") and job["params"].get("path"):
         # Git-Karte zeigt den neuen Auftrag als „letzten Job“
         db.execute("UPDATE git_projects SET last_job_id = ? WHERE host_id = ? AND path = ?",
@@ -839,6 +840,9 @@ def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Databa
             log.exception("Geprüftes Update nach verlorenem Ergebnis von Job %s", jid)
     from .scheduling import deliver_filter
     jobs = db.claim_jobs(host["id"], deliver_filter(db, host))
+    if any(j["type"] == "pve_backup_setup" for j in jobs):
+        from . import pvenodes                 # Zugangsdaten erst jetzt einsetzen (stehen nie im Job)
+        jobs = [pvenodes.expand(db, j) for j in jobs]
     if host.get("role") == "client" and jobs:
         from . import clients
         ccfg = clients.config(db)
@@ -1042,10 +1046,11 @@ def create_job(host_id: str, req: JobRequest, request: Request, user: str = Depe
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     from .scheduling import update_lock_reason
-    reason = update_lock_reason(db.get_host(host_id), req.type)
+    reason = update_lock_reason(db.get_host(host_id), req.type, explicit=True)
     if reason:
         raise HTTPException(status_code=409, detail=f"Paketänderungen gesperrt: {reason}")
-    job_id = db.create_job(host_id, req.type, params, created_by=user, immediate=req.immediate, draft=req.draft)
+    job_id = db.create_job(host_id, req.type, params, created_by=user, immediate=req.immediate, draft=req.draft,
+                           explicit=True)
     db.audit(user, "job.create", f"#{job_id} {req.type} auf {host['hostname']}{' (Entwurf)' if req.draft else ''}")
     return {"job_id": job_id, "status": "draft" if req.draft else "pending"}
 

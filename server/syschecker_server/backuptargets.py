@@ -145,7 +145,10 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
   [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
   arch="$(basename "$file")"; arch="${arch%%.*}"
   echo "syschecker-progress: Upload läuft (Borg, $(du -h "$file" | cut -f1))"
-  if ! borg create --compression auto,zstd,3 "::$arch" "$file"; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
+  borg create --stats --compression auto,zstd,3 "::$arch" "$file" 2>&1 | awk '
+    /^This archive:/ { print "syschecker-stats: neu übertragen " $(NF-1) " " $NF " von " $3 " " $4 " (nur Änderungen)"; fflush() }
+    { print; fflush() }'
+  if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
   borg prune --keep-last "$KEEP" --glob-archives "vzdump-*-$vmid-*" || true
   borg compact >/dev/null 2>&1 || true
   # unkomprimierte Datei in der Zwischenablage nicht aufheben (die Sicherung liegt dedupliziert im Repository)
@@ -157,12 +160,20 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
   ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
   echo "syschecker-progress: Upload beginnt"
-  # Fortschritt alle 10 s als „syschecker-progress: Upload 15 %“ (syschecker zeigt ihn beim laufenden Plan an)
+  # Fortschritt alle 10 s als „syschecker-progress: Restic 15 % geprüft …“ (syschecker zeigt ihn beim laufenden Plan an).
+  # Restic liest die ganze Sicherung, überträgt aber nur Blöcke, die am Ziel fehlen; die Menge steht danach in
+  # „syschecker-stats: neu übertragen … von …“.
   RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json --tag syschecker --tag "vmid-$vmid" "$file" 2>&1 | awk '
     /"message_type":"status"/ { if (match($0, /"percent_done":[0-9.eE+-]+/)) { p = int(substr($0, RSTART + 15, RLENGTH - 15) * 100)
-        if (p != last) { print "syschecker-progress: Upload " p " %"; fflush(); last = p } } next }
-    /"message_type":"summary"/ { next }
-    { print; fflush() }'
+        if (p != last) { print "syschecker-progress: Restic " p " % geprüft (überträgt nur Änderungen)"; fflush(); last = p } } next }
+    /"message_type":"summary"/ { a = t = -1
+      if (match($0, /"data_added":[0-9]+/)) a = substr($0, RSTART + 13, RLENGTH - 13)
+      if (match($0, /"total_bytes_processed":[0-9]+/)) t = substr($0, RSTART + 24, RLENGTH - 24)
+      if (a >= 0 && t >= 0) { print "syschecker-stats: neu übertragen " h(a) " von " h(t) " (nur Änderungen)"; fflush() }
+      next }
+    { print; fflush() }
+    function h(b,  u, i) { split("B KiB MiB GiB TiB", u, " "); i = 1; while (b >= 1024 && i < 5) { b /= 1024; i++ }
+      return sprintf("%.1f %s", b, u[i]) }'
   if [ "${PIPESTATUS[0]}" != 0 ]; then
     echo "syschecker-upload: FEHLER Restic-Sicherung nach $REPO"; exit 1
   fi
@@ -186,6 +197,7 @@ $rc copyto --stats 10s --stats-one-line --stats-log-level NOTICE "$src" "$dir$na
       n = split(s, a, ", "); print "syschecker-progress: Upload " a[n] " (" a[1] ")"; fflush() } next }
   { print; fflush() }'
 if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Upload nach $REMOTE"; exit 1; fi
+echo "syschecker-stats: ganze Sicherung übertragen ($(du -h "$src" | cut -f1))"
 want="$(stat -c %s "$src")"            # Kopie am Ziel vollständig? (gleiche Größe)
 got="$($rc lsjson --files-only "$dir$name" 2>/dev/null | grep -o '"Size": *[0-9]*' | head -n 1 | grep -o '[0-9]*$')"
 if [ "$got" != "$want" ]; then echo "syschecker-upload: FEHLER Datei am Ziel unvollständig (${got:-0} von $want Bytes)"; exit 1; fi
@@ -694,6 +706,27 @@ def uninstall_script(t: dict) -> str:
     conf = f"{CONF_DIR}/{t['cfg']['via_storage']}"
     return (f"rm -f {conf}.conf {conf}.key {conf}.known_hosts {conf}.pass {conf}.env\n"
             f"rclone config delete --config {RCLONE_CONF} {remote_name(t)} 2>/dev/null || true\n")
+
+
+STATS_RE = re.compile(r"syschecker-stats: (.+)$")
+
+
+def upload_stats(log_lines: list[str]) -> str:
+    """„neu übertragen 120.0 MiB von 4.5 GiB (nur Änderungen)“ bzw. „ganze Sicherung übertragen (4.5G)“."""
+    for line in reversed(log_lines or []):
+        m = STATS_RE.search(line)
+        if m:
+            return m.group(1).strip()[:160]
+    return ""
+
+
+def transfer_mode(t: dict) -> str:
+    """Was bei jedem Lauf zum Ziel geht."""
+    if t["type"] in NATIVE_CRYPT:
+        return "nur Änderungen (dedupliziert) – nach der ersten Sicherung meist nur ein Bruchteil der VM"
+    if t["type"] in REMOTE:
+        return "jedes Mal die ganze Sicherung (komprimiert)"
+    return ""
 
 
 def check_upload(log_lines: list[str]) -> str:

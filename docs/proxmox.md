@@ -305,7 +305,16 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
    SFTP, Borg und Restic per SFTP: privaten Schlüssel ohne Passphrase einfügen (Restic per SFTP alternativ Benutzer im Repository und Passwort, siehe Storage Box oben), „Server-Schlüssel abrufen“ und den Fingerabdruck mit dem Server vergleichen.
    **Borg** verschlüsselt selbst (`repokey-blake2`, Schlüssel im Repository, geschützt durch die Passphrase; die Einrichtung exportiert ihn zusätzlich nach `/etc/syschecker/borg-key-<Zwischenablage>.txt` – mit der Passphrase sicher aufheben). **Restic** verschlüsselt immer, das Passwort ist Pflicht; Zugangsdaten für S3/B2 usw. als Umgebungsvariablen (`AWS_ACCESS_KEY_ID=…`). **Rclone**: Ziel auf einem beliebigen Rechner mit `rclone config` einrichten, Abschnitt aus `rclone config show NAME` einfügen; verschlüsselt wird wie bei S3 mit openssl.
    Bei Borg und Restic wird die (unkomprimierte) Datei in der Zwischenablage nach dem erfolgreichen Upload gelöscht – dort reicht Platz für die größte VM.
-3. Nach dem Speichern zeigt syschecker die **Befehle zum Einrichten**. Auf **jedem** Proxmox-Node als root ausführen (Node → Shell). Sie
+3. Nach dem Speichern kommt die Seite **Nodes einrichten**. Zwei Wege:
+   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.21, siehe
+     [Geschützte Proxmox-Nodes](#geschützte-proxmox-nodes)): **Auf allen Nodes einrichten** bzw. je Node
+     **Einrichten**. Der Agent erledigt dasselbe wie die Befehle unten. Die Seite und die Ziel-Karte zeigen den Stand je
+     Node: *eingerichtet*, *läuft*, *Fehler* (mit Protokoll unter Jobs) oder *veraltet*. Veraltet heißt: Das Ziel wurde
+     geändert oder syschecker hat ein neues Upload-Skript, also einmal *Erneut einrichten*. Die Zugangsdaten stehen nie
+     im Job; der Server gibt sie erst bei der Übergabe an den Agent mit. Wird das Ziel gelöscht, entfernt der Agent es
+     auch wieder vom Node. Per API: `POST /api/v1/vm-backup-targets/{id}/nodes`, Stand unter `GET …/setup` → `nodes`.
+   - **Von Hand:** Die **Befehle zum Einrichten** auf **jedem** Proxmox-Node als root ausführen (Node → Shell, Knopf
+     *Kopieren* oben rechts im Kasten). Sie
    - installieren `rclone`, `borgbackup` bzw. `restic` (Debian-Pakete),
    - legen das Hook-Skript `/usr/local/lib/syschecker/vzdump-upload.sh` und die Ziel-Einstellungen unter `/etc/syschecker/` an (nur root lesbar),
    - tragen `script: /usr/local/lib/syschecker/vzdump-upload.sh` in `/etc/vzdump.conf` ein (gibt es dort schon ein anderes Hook-Skript, meldet der Befehl das – dann von Hand zusammenführen),
@@ -317,7 +326,13 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
 - Der Hook lädt **jede** Sicherung hoch, die auf der Zwischenablage fertig wird – auch die aus Proxmox-eigenen Backup-Jobs.
 - syschecker prüft nach jedem Lauf das Aufgabenprotokoll von Proxmox. Fehlt dort „syschecker-upload: OK“, gilt der Lauf als fehlgeschlagen und wird gemeldet (z. B. Hook auf einem Node nicht eingerichtet, Ziel nicht erreichbar).
 - syschecker selbst braucht keinen Zugang zum Ziel, nur die Proxmox-Nodes (siehe [netzwerk.md](netzwerk.md#3-proxmox)).
-- Nach Änderungen am Ziel (Zugangsdaten, Aufbewahrung, Passphrase) die Befehle erneut auf allen Nodes ausführen.
+- Nach Änderungen am Ziel (Zugangsdaten, Aufbewahrung, Passphrase) erneut einrichten – per Knopf oder die Befehle
+  erneut auf allen Nodes ausführen.
+- Fehlt beim Sicherungslauf ein Programm (`rclone`, `restic`, `borg`), installiert der Node es selbst nach
+  (`apt-get install`, nie Updates). Lässt es sich nicht installieren, steht oben in der Fehlermeldung, was fehlt und
+  was zu tun ist.
+- Während eines Laufs zeigt *VM-Sicherung* den Fortschritt: erst die Sicherung („Sicherung 45 % (2,0 GiB von
+  4,5 GiB)“), dann den Upload („Upload 15 %“) mit Balken. Das gilt auch für *Jetzt sichern* auf der VM-Seite.
 - Für S3 entweder einen eigenen Bucket nehmen oder einen Präfix; Versionierung/Object-Lock des Buckets bleiben unberührt.
 
 ### Prüfung der Kopien außer Haus
@@ -382,6 +397,24 @@ Ein Backup ist erst etwas wert, wenn es sich zurückspielen lässt. Plan-Art **�
 Ergebnis je VM: Seite *VM-Sicherung* („Wiederherstellungstests“, letzter Test je VM), auf der VM-Seite („Wiederherstellung“) und per `GET /api/v1/vm-restore-tests`. Fehlschläge lösen die Meldung **„Wiederherstellungstest fehlgeschlagen“** aus; erfolgreiche Tests können zusätzlich gemeldet werden (Ereignis „… erfolgreich“, standardmäßig aus).
 
 Hinweise: Der Test braucht Platz für eine vollständige Kopie der VM auf dem Test-Storage und belastet Backup-Server und Storage für die Dauer des Zurückspielens – Uhrzeit entsprechend wählen. Rechte im Token: `VM.Allocate`, `VM.Config.*`, `VM.PowerMgmt`, `Datastore.AllocateSpace` auf dem Test-Storage, `Datastore.Audit` auf den Backup-Storages und für den Agent-Ping `VM.Monitor` (PVE 8) bzw. `VM.GuestAgent.Audit` (PVE 9) – alles in `PVEVMAdmin` + `PVEDatastoreUser`.
+
+### Geschützte Proxmox-Nodes
+
+Den syschecker-Agent kannst du auch auf den Proxmox-Nodes selbst installieren (*Bereitstellen → Maschinen aufnehmen*,
+wie auf jedem Debian-Server). syschecker erkennt einen Node am Agent (er meldet `/etc/pve`) bzw. am Paket
+`pve-manager` und zeigt ihn mit **🛡 Proxmox-Node**. Weil auf dem Node die VMs laufen, womöglich auch syschecker
+selbst, ist er **hart geschützt**:
+
+- syschecker führt dort **nie** Updates, Neustarts, Paket- oder Systemänderungen aus: nicht über Zeitpläne, Rollouts,
+  Massenaktionen oder automatische Agent-Updates, nicht über die Host-Seite und nicht über die API.
+- Erlaubt sind nur lesende Aufträge (Inventar, Funktionsprüfung, Diagnose-Log). Dazu kommen zwei Aufträge, die ein Admin
+  **ausdrücklich für diesen Node** auslöst: *Sicherungsziel einrichten* (VM-Sicherung → Ziel → Nodes einrichten) und
+  *Nur den Agent aktualisieren* (Host-Seite). Ein Agent-Update tauscht nur den syschecker-Agent; das System bleibt
+  unverändert.
+- Die Sperre gilt dreifach: Der Server legt verbotene Aufträge gar nicht erst an. Stand vorher schon einer an, liefert
+  er ihn nicht aus. Und der Agent selbst lehnt auf einem Proxmox-Node alles andere ab, egal was der Server schickt. Jeder
+  abgelehnte Auftrag steht unter **Jobs** als „Nicht ausgeführt“ mit Grund.
+- Die Host-Seite zeigt nur an (keine Knöpfe für Updates oder Neustart). Updates des Nodes bitte direkt in Proxmox.
 
 ### Ältere Pläne
 

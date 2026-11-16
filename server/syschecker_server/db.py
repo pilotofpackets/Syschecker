@@ -1100,6 +1100,16 @@ CREATE TABLE IF NOT EXISTS git_found (
     data_json  TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pve_target_nodes (
+    target_id   INTEGER NOT NULL,                -- Sicherungsziel (vm_backup_targets.id)
+    host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    job_id      INTEGER,
+    fingerprint TEXT NOT NULL DEFAULT '',        -- Stand der Einstellungen beim Einrichten (pvenodes.fingerprint)
+    action      TEXT NOT NULL DEFAULT 'install',
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (target_id, host_id)
+);
 """
 
 JOB_TYPES = {
@@ -1145,6 +1155,7 @@ JOB_TYPES = {
     "mac_harden": "macOS härten (Grundschutz-Fix)",
     "app_update": "Veraltete Programme aktualisieren (winget)",
     "mac_notify": "Benutzer am Mac erinnern (Mitteilung)",
+    "pve_backup_setup": "Sicherungsziel auf dem Proxmox-Node einrichten",
 }
 
 # Jobs, die der Windows-Agent kennt (andere lehnt er mit Begründung ab)
@@ -1220,6 +1231,20 @@ def now() -> int:
 
 # Fehlgeschlagene Jobs, die später auf demselben Host mit derselben Aktion und denselben Parametern erfolgreich liefen
 # (z. B. „↻ erneut“), gelten als erledigt: nicht mehr als Fehlschlag zählen, nicht mehr rot zeigen.
+# Proxmox-Nodes (Host, auf dem die VMs laufen – auch die von syschecker selbst) sind geschützt: syschecker führt dort
+# nie Updates, Neustarts, Paket- oder Systemänderungen aus. Erlaubt sind nur lesende Aufträge; die Einrichtung von
+# Sicherungszielen und ein Agent-Update nur, wenn ein Admin sie für diesen Node ausdrücklich auslöst.
+PVE_SAFE_JOBS = ("refresh", "verify", "diagnose")
+PVE_EXPLICIT_JOBS = ("pve_backup_setup", "agent_update")
+PVE_REASON = ("Proxmox-Node – geschützt: syschecker führt hier keine Updates, Neustarts oder Änderungen aus "
+              "(nur Inventar und, von Hand ausgelöst, die Einrichtung von Sicherungszielen)")
+PVE_PACKAGES = ("pve-manager", "proxmox-ve")
+
+
+def pve_job_allowed(jtype: str, explicit: bool = False) -> bool:
+    return jtype in PVE_SAFE_JOBS or (explicit and jtype in PVE_EXPLICIT_JOBS)
+
+
 RESOLVE_SQL = ("UPDATE jobs AS f SET resolved_by = (SELECT MIN(s.id) FROM jobs s WHERE s.host_id = f.host_id "
                "AND s.type = f.type AND s.params_json = f.params_json AND s.status = 'success' AND s.id > f.id) "
                "WHERE f.status = 'failed' AND EXISTS (SELECT 1 FROM jobs s WHERE s.host_id = f.host_id "
@@ -1404,6 +1429,7 @@ class Database:
         ("hosts", "inventory_no", "TEXT NOT NULL DEFAULT ''"),              # Inventarnummer
         ("hosts", "purchase_date", "TEXT NOT NULL DEFAULT ''"),             # JJJJ-MM-TT
         ("hosts", "warranty_until", "TEXT NOT NULL DEFAULT ''"),            # JJJJ-MM-TT
+        ("hosts", "pve_node", "INTEGER NOT NULL DEFAULT 0"),               # 1 = Proxmox-Node: geschützt (s. o.)
     ]
 
     def _migrate(self) -> None:
@@ -1565,7 +1591,7 @@ class Database:
                           "update_count, security_count, container_count, container_problems, container_updates, "
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
                           "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
-                          "health_crit, health_warn, update_lock, update_lock_reason, autoupdate_tool, autoupdate_enabled, "
+                          "health_crit, health_warn, update_lock, update_lock_reason, pve_node, autoupdate_tool, autoupdate_enabled, "
                           "maintenance_until, maintenance_reason, baseline_score, team_id, contact, location, "
                           "role, role_manual, first_seen, last_seen, last_report FROM hosts "
                           "ORDER BY hostname COLLATE NOCASE")
@@ -1705,6 +1731,9 @@ class Database:
                  report.get("package_manager"), report.get("agent_version"), primary_ip,
                  report.get("uptime_seconds"), 1 if report.get("reboot_required") else 0, len(new), update_count,
                  security_count, json.dumps(facts), ts, ts, report.get("profile") or "", host_id))
+            # Proxmox-Node? Der Agent meldet es selbst; sonst am Paket erkennbar. Bleibt gesetzt (Schutz).
+            if report.get("proxmox_node") or any((p or {}).get("name") in PVE_PACKAGES for p in packages):
+                c.execute("UPDATE hosts SET pve_node = 1 WHERE id = ? AND pve_node = 0", (host_id,))
             if "docker" in report:  # ältere Agents senden das Feld nicht
                 c.execute("DELETE FROM containers WHERE host_id = ?", (host_id,))
                 c.executemany(
@@ -1913,10 +1942,21 @@ class Database:
     # -- Jobs --------------------------------------------------------------
 
     def create_job(self, host_id: str, jtype: str, params: dict | None = None, created_by: str = "",
-                   immediate: bool = False, draft: bool = False) -> int:
-        """draft=True: Entwurf – wird erst nach „Ausführen“ (run_draft) an den Agent ausgeliefert."""
+                   immediate: bool = False, draft: bool = False, explicit: bool = False) -> int:
+        """draft=True: Entwurf – wird erst nach „Ausführen“ (run_draft) an den Agent ausgeliefert.
+        explicit=True: ein Admin hat den Auftrag für genau diesen Host ausgelöst (für geschützte Proxmox-Nodes)."""
         if jtype not in JOB_TYPES:
             raise ValueError(f"Unbekannter Job-Typ: {jtype}")
+        pve = self.one("SELECT pve_node FROM hosts WHERE id = ?", (host_id,)) or {}
+        if pve.get("pve_node") and not pve_job_allowed(jtype, explicit):
+            # nie ausliefern – aber sichtbar unter Jobs, damit niemand rätselt
+            cur = self.execute(
+                "INSERT INTO jobs(host_id, type, params_json, created_at, created_by, immediate, status, finished_at, "
+                "exit_code, output) VALUES(?, ?, ?, ?, ?, 0, 'failed', ?, 3, ?)",
+                (host_id, jtype, json.dumps(params or {}), now(), created_by, now(), "Nicht ausgeführt. " + PVE_REASON))
+            logging.getLogger("syschecker.db").warning("Auftrag %s für geschützten Proxmox-Node %s abgelehnt (%s)",
+                                                       jtype, host_id, created_by)
+            return int(cur.lastrowid)
         if jtype == "install" and (params or {}).get("packages"):
             # Katalog: RPM-Systeme bekommen den dort hinterlegten Paketnamen
             from .pkgcatalog import resolve
@@ -1939,6 +1979,12 @@ class Database:
             rows = [dict(r) for r in c.execute(
                 "SELECT id, type, params_json, immediate, pre_snapshot FROM jobs WHERE host_id = ? AND status = 'pending' "
                 "ORDER BY id", (host_id,))]
+            pve = (c.execute("SELECT pve_node FROM hosts WHERE id = ?", (host_id,)).fetchone() or [0])[0]
+            if pve:                  # zweite Sicherung: was nicht erlaubt ist, wird nie ausgeliefert
+                for r in [r for r in rows if r["type"] not in PVE_SAFE_JOBS + PVE_EXPLICIT_JOBS]:
+                    c.execute("UPDATE jobs SET status = 'failed', exit_code = 3, finished_at = ?, output = ? WHERE id = ?",
+                              (now(), "Nicht ausgeführt. " + PVE_REASON, r["id"]))
+                rows = [r for r in rows if r["type"] in PVE_SAFE_JOBS + PVE_EXPLICIT_JOBS]
             rows = [r for r in rows if deliver is None or deliver(r)]
             rows = self._gate_min_agent(c, host_id, rows)
             # Nach einem Agent-Update startet der Agent neu – spätere Jobs bekommt erst die neue Version

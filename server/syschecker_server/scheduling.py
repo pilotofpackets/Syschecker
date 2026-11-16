@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import standby
-from .db import JOB_TYPES, UPDATE_JOB_TYPES, Database
+from .db import JOB_TYPES, PVE_REASON, UPDATE_JOB_TYPES, Database, pve_job_allowed
 
 log = logging.getLogger("syschecker.scheduler")
 
@@ -46,8 +46,11 @@ def updates_locked_globally(db: Database) -> bool:
     return db.get_setting("updates_locked") == "1"
 
 
-def update_lock_reason(host: dict, jtype: str) -> str | None:
-    """Sperre eines Hosts für Paketänderungen (gilt auch für manuell angelegte Jobs)."""
+def update_lock_reason(host: dict, jtype: str, explicit: bool = False) -> str | None:
+    """Sperre eines Hosts für Paketänderungen (gilt auch für manuell angelegte Jobs). Proxmox-Nodes sind für alles
+    gesperrt außer lesenden Aufträgen (explicit: ein Admin löst einen erlaubten Auftrag für genau diesen Node aus)."""
+    if host and host.get("pve_node") and not pve_job_allowed(jtype, explicit):
+        return PVE_REASON
     if jtype in UPDATE_JOB_TYPES and host.get("update_lock"):
         return host.get("update_lock_reason") or "Updates für diesen Host gesperrt"
     return None
@@ -179,7 +182,8 @@ def deliver_filter(db: Database, host: dict, now: float | None = None):
     from . import safety
 
     def deliver(job: dict) -> bool:
-        if update_lock_reason(host, job["type"]):
+        # erlaubte Aufträge an Proxmox-Nodes wurden beim Anlegen schon geprüft (nur ausdrücklich vom Admin)
+        if update_lock_reason(host, job["type"], explicit=True):
             return False                      # Sperre gilt auch für "sofort"
         if not after_reboot(db, host, job):
             return False                      # z. B. alte Kernel entfernen: erst nach dem Neustart
@@ -199,7 +203,7 @@ def annotate_jobs(db: Database, jobs: list[dict]) -> list[dict]:
         if j.get("status") != "pending":
             continue
         host = hosts.setdefault(j["host_id"], db.get_host(j["host_id"]) or {})
-        reason = update_lock_reason(host, j["type"])
+        reason = update_lock_reason(host, j["type"], explicit=True)
         if reason:
             j["held_until"] = f"– Host gesperrt: {reason}"
             continue

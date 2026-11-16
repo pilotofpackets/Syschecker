@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**406 endpoints.**
+**407 endpoints.**
 
 ## Agents and setup
 
@@ -326,6 +326,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/vm-backup-targets/{tid}` | admin | Target Delete |
 | PUT | `/api/v1/vm-backup-targets/{tid}` | admin | Empty secrets keep their previous value. |
 | GET | `/api/v1/vm-backup-targets/{tid}/items` | admin | What lies at the external target (reported by the Proxmox node after every backup run): {"ts": as of, "items": [{vmid, id, ts, name, size, restore_commands}]}, newest first; optionally only one VM. restore_commands fetch |
+| POST | `/api/v1/vm-backup-targets/{tid}/nodes` | admin | Set up the target on the Proxmox nodes via the syschecker agent – instead of copying the command. One job per node “Set up backup target on the Proxmox node” (installs at most rclone/restic/borgbackup, never updates). St |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Commands for setting up the upload hook on the Proxmox nodes (contain credentials). |
 | GET | `/api/v1/vm-policies` | viewer | Policies List |
 | POST | `/api/v1/vm-policies` | admin | Policy Create |

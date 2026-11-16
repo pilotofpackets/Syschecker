@@ -4,7 +4,7 @@ Was als Nächstes kommt – damit nichts verloren geht. Erledigtes steht in [CHA
 
 ## Vereinbart, später
 - **Abnahmetest auf dem Test-Proxmox ausführen** (`tools/abnahme.py`, [docs/abnahme.md](docs/abnahme.md)) und das
-  Protokoll `abnahme-*.log` auswerten. Voraussetzung: Test-Installation auf dem aktuellen Stand, Agents auf 0.11.20.
+  Protokoll `abnahme-*.log` auswerten. Voraussetzung: Test-Installation auf dem aktuellen Stand, Agents auf 0.11.21.
 
 ## Geplant
 - **Mehr Last verteilen:** mehrere `web`/`ingest` hinter einem Load Balancer gleichzeitig aktiv (heute: alle Server

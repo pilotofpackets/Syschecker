@@ -124,6 +124,13 @@ Nur für die Jobs `user_ensure`, `user_remove`, `linux_harden` und `network_appl
 | `cron_set` | Cronjob deaktivieren/aktivieren (Zeile wird mit `#syschecker-off#` auskommentiert), Zeitplan ändern; cron.daily-Skripte per Ausführungsrecht, systemd-Timer per `systemctl enable/disable` | Nur der Zeitplan ist frei änderbar. **Befehle ändern** entspricht beliebigem Code als root und ist deshalb nur mit `allow_cron_command_edit = true` in agent.conf möglich (Standard: aus). Änderung nur, wenn die Zeile noch exakt so aussieht wie gemeldet |
 | `autoupdate_set` | unattended-upgrades bzw. dnf-automatic ein-/ausschalten (eigene Datei `/etc/apt/apt.conf.d/52syschecker-auto-upgrades` bzw. `systemctl enable/disable` der dnf-automatic-Timer) | installiert das Werkzeug beim Einschalten bei Bedarf aus den konfigurierten Quellen |
 | `agent_update` | eigene Agent-Datei durch die Version vom Server ersetzen und neu laden | nur mit gültiger Ed25519-Signatur zum bei der Installation hinterlegten Schlüssel, nie ein Downgrade (siehe unten) |
+| `pve_backup_setup` | nur auf Proxmox-Nodes: Sicherungsziel einrichten oder entfernen – `rclone`/`restic`/`borgbackup` installieren falls fehlend (nie Updates), Zwischenablage per `pvesm add dir` anlegen, Konfiguration unter `/etc/syschecker/` (0600), Upload-Hook in `/etc/vzdump.conf`, Verbindung prüfen | Der Server schickt nur Daten; jedes Feld wird geprüft (Storage-Name, Paketliste, erlaubte rclone-Optionen, Umgebungsvariablen), Programme laufen ohne Shell. Das Upload-Skript steckt im signierten Agent. Nur ausdrücklich von einem Admin ausgelöst |
+
+**Proxmox-Nodes sind geschützt:** Auf einem Host mit `/etc/pve` führt der Agent nur `refresh`, `verify`, `diagnose`,
+`pve_backup_setup` und `agent_update` aus und lehnt alles andere ab – auch wenn der Server es schickt. Der Server legt
+für erkannte Proxmox-Nodes ohnehin nur lesende Aufträge an; Sicherungsziel und Agent-Update nur, wenn ein Admin sie für
+genau diesen Node auslöst. Zeitpläne, Rollouts und Massenaktionen lassen Proxmox-Nodes aus
+([proxmox.md](proxmox.md#geschützte-proxmox-nodes)).
 
 **Nicht möglich:** beliebige Befehle, beliebige Dateien lesen oder schreiben, Pakete aus fremden Quellen, sonstige Konfiguration ändern.
 

@@ -9,7 +9,7 @@
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
 <div class="toolbar">
-  <h1 style="margin:0">{{ host.hostname }}{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}{% if git_behind %} <a href="?tab=git"><span class="badge warn" style="font-size:12px;vertical-align:middle">⇣ neue Commits in {{ git_behind }} Git-Projekt(en)</span></a>{% endif %} <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
+  <h1 style="margin:0">{{ host.hostname }}{% if host.pve_node %} <span class="badge" title="Proxmox-Node – geschützt">🛡 Proxmox-Node</span>{% endif %}{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}{% if git_behind %} <a href="?tab=git"><span class="badge warn" style="font-size:12px;vertical-align:middle">⇣ neue Commits in {{ git_behind }} Git-Projekt(en)</span></a>{% endif %} <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
   {% for r in host.offline_reasons %}<div class="flash error" style="width:100%">{{ r }}</div>{% endfor %}
   <div><details class="menu" style="display:inline-block;position:relative"><summary class="btn secondary" style="cursor:pointer">Export</summary>
       <div class="panel" style="position:absolute;right:0;z-index:20;min-width:240px;margin:4px 0 0;padding:8px 10px">
@@ -24,6 +24,10 @@
 </div>
 
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
+{% if pve_protected %}<div class="note pve-guard" role="note"><strong>🛡 Proxmox-Node – geschützt.</strong> Auf diesem Host laufen die VMs (womöglich auch syschecker selbst). syschecker führt hier deshalb <strong>nie</strong> Updates, Neustarts, Paket- oder Systemänderungen aus – auch nicht über Zeitpläne, Rollouts oder Massenaktionen. Es liest nur das Inventar. Sicherungsziele richtet ein Admin unter <a href="/vm-policies#ziele">VM-Sicherung → Ziele</a> ausdrücklich ein; Updates des Nodes selbst bitte direkt in Proxmox.
+  {% if may_refresh %}<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary small" type="submit">Inventar aktualisieren</button></form>
+  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Nur den syschecker-Agent auf diesem Node aktualisieren (signiert)? Das System selbst bleibt unverändert."><input type="hidden" name="type" value="agent_update"><button class="secondary small" type="submit">Nur den Agent aktualisieren</button></form></div>{% endif %}
+</div>{% endif %}
 {% set in_maint = (host.maintenance_until or 0) > now_ts %}
 {% if in_maint %}
 <div class="flash" style="display:flex;justify-content:space-between;align-items:center;gap:12px">

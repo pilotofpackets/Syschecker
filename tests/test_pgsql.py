@@ -288,3 +288,13 @@ def test_runlock_and_concurrent_writers_on_postgres(pg_url):
     for t in threads:
         t.join()
     assert not errors and db1.get_setting("n") == "40"
+
+
+def test_schema_order_referenced_tables_first():
+    """PostgreSQL legt Fremdschlüssel sofort an: eine referenzierte Tabelle muss im Schema vorher stehen."""
+    import re
+    seen = set()
+    for m in re.finditer(r"CREATE TABLE IF NOT EXISTS (\w+)\s*\((.*?)\n\);", SCHEMA, re.S):
+        for ref in set(re.findall(r"REFERENCES (\w+)", m.group(2))) - {m.group(1)}:
+            assert ref in seen, f"{m.group(1)} verweist auf {ref}, das erst später angelegt wird"
+        seen.add(m.group(1))

@@ -281,9 +281,19 @@ _DUMP_PCT = re.compile(r"INFO:\s+(\d{1,3})% \(([^)]*)\)")
 _HOOK_PROGRESS = re.compile(r"syschecker-progress: (.+)$")
 
 
+_PHASES = [            # ohne Prozentzeilen (Container, älteres Upload-Skript): wenigstens die Phase
+    (re.compile(r"archive file size: (\S+)"), "Sicherung fertig ({0}) – Upload läuft"),
+    (re.compile(r"Total bytes written: \d+ \(([^,)]+)"), "Sicherung fertig ({0}) – Upload läuft"),
+    (re.compile(r"(?:starting first sync|starting final sync|creating vzdump archive|creating archive)"),
+     "Sicherung läuft (Archiv wird geschrieben)"),
+    (re.compile(r"(?:create storage snapshot|suspend vm|backup mode: snapshot|starting kvm to execute backup)"),
+     "Sicherung beginnt"),
+]
+
+
 def progress_text(lines: list[str]) -> str:
-    """Letzter Stand aus dem vzdump-Protokoll: „Sicherung 45 % (2.0 GiB von 4.5 GiB)“ oder vom Upload-Hook
-    „Upload 15 %“."""
+    """Letzter Stand aus dem vzdump-Protokoll: „Sicherung 45 % (2.0 GiB von 4.5 GiB)“, vom Upload-Hook
+    „Upload 15 %“ – sonst die Phase („Sicherung fertig (4.5GB) – Upload läuft“)."""
     for line in reversed(lines or []):
         m = _HOOK_PROGRESS.search(line)
         if m:
@@ -291,6 +301,10 @@ def progress_text(lines: list[str]) -> str:
         m = _DUMP_PCT.search(line)
         if m:
             return f"Sicherung {m.group(1)} % ({m.group(2).replace(' of ', ' von ')})"[:120]
+        for rx, text in _PHASES:
+            m = rx.search(line)
+            if m:
+                return text.format(*m.groups())[:120]
     return ""
 
 

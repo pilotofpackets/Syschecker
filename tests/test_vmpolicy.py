@@ -508,3 +508,28 @@ def test_wait_task_reports_progress():
     seen = []
     C().wait_task("pve1", "UPID:x", on_progress=seen.append)
     assert seen == ["Sicherung 50 % (1 GiB von 2 GiB)"]
+
+
+def test_progress_phases_without_percent():
+    """Container (LXC) und älteres Upload-Skript: keine Prozente – trotzdem die Phase."""
+    from syschecker_server import proxmox
+    assert proxmox.progress_text(["INFO: starting new backup job", "INFO: create storage snapshot 'vzdump'"]) == \
+        "Sicherung beginnt"
+    assert proxmox.progress_text(["INFO: starting first sync /proc/1/root/ to /var/tmp"]) == \
+        "Sicherung läuft (Archiv wird geschrieben)"
+    assert proxmox.progress_text(["INFO: creating vzdump archive '/x.tar'", "INFO: Total bytes written: 4844 "
+                                  "(4.6GiB, 120MiB/s)"]) == "Sicherung fertig (4.6GiB) – Upload läuft"
+    assert proxmox.progress_text(["INFO:  99% (4.4 GiB of 4.5 GiB)", "INFO: archive file size: 4.51GB"]) == \
+        "Sicherung fertig (4.51GB) – Upload läuft"
+
+
+def test_transfer_stats_and_mode():
+    from syschecker_server import backuptargets
+    log = ["INFO: syschecker-progress: Upload 100 %",
+           "INFO: syschecker-stats: neu übertragen 120.0 MiB von 4.5 GiB (nur Änderungen)",
+           "INFO: syschecker-upload: OK vzdump-qemu-101.vma -> rclone:sc1:/home/restic (Restic, dedupliziert)"]
+    assert backuptargets.upload_stats(log) == "neu übertragen 120.0 MiB von 4.5 GiB (nur Änderungen)"
+    assert backuptargets.upload_stats(["INFO: nichts"]) == ""
+    assert "nur Änderungen" in backuptargets.transfer_mode({"type": "restic"})
+    assert "ganze Sicherung" in backuptargets.transfer_mode({"type": "s3"})
+    assert backuptargets.transfer_mode({"type": "pve"}) == ""

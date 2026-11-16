@@ -145,6 +145,13 @@ Only for the jobs `user_ensure`, `user_remove`, `linux_harden` and `network_appl
 | `cron_set` | disable/enable a cron job (the line is commented out with `#syschecker-off#`), change the schedule; cron.daily scripts via the execute bit, systemd timers via `systemctl enable/disable` | only the schedule can be changed freely. **Changing commands** amounts to arbitrary code as root and is therefore only possible with `allow_cron_command_edit = true` in agent.conf (default: off). Changes only if the line still looks exactly as reported |
 | `autoupdate_set` | switch unattended-upgrades or dnf-automatic on/off (own file `/etc/apt/apt.conf.d/52syschecker-auto-upgrades` or `systemctl enable/disable` of the dnf-automatic timers) | installs the tool from the configured sources when switching on, if needed |
 | `agent_update` | replace the agent's own file with the version from the server and reload | only with a valid Ed25519 signature for the key stored at installation, never a downgrade (see below) |
+| `pve_backup_setup` | Proxmox nodes only: set up or remove a backup target – install `rclone`/`restic`/`borgbackup` if missing (never updates), create the staging storage with `pvesm add dir`, configuration under `/etc/syschecker/` (0600), upload hook in `/etc/vzdump.conf`, test the connection | The server sends data only; every field is validated (storage name, package list, allowed rclone options, environment variables), programs run without a shell. The upload script is part of the signed agent. Only when an admin triggers it explicitly |
+
+**Proxmox nodes are protected:** on a host with `/etc/pve` the agent only runs `refresh`, `verify`, `diagnose`,
+`pve_backup_setup` and `agent_update` and refuses everything else – even if the server sends it. For detected Proxmox
+nodes the server only creates read-only jobs anyway; backup target setup and agent update only when an admin triggers
+them for exactly this node. Schedules, rollouts and bulk actions skip Proxmox nodes (details in
+[../proxmox.md](../proxmox.md#geschützte-proxmox-nodes), German).
 
 **Not possible:** arbitrary commands, reading or writing arbitrary files, packages from foreign sources, changing other
 configuration.

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import backupcover, backuptargets, groups, offsite, proxmox, restoretest, vmpolicy
+from . import pvenodes, backupcover, backuptargets, groups, offsite, proxmox, restoretest, vmpolicy
 from .db import Database, now
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -45,6 +45,7 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
         t["text"] = backuptargets.describe(t)
         t["users"] = backuptargets.used_by(db, t["id"])
         t["check"] = backuptargets.last_check(db, t["id"]) if t["type"] != "pve" else None
+        t["nodes"] = pvenodes.status(db, t) if t["type"] in backuptargets.REMOTE else []
     for p in items:
         p["target_text"] = vmpolicy.describe_target(db, p["target"])
         p["vm_count"] = len(vmpolicy.vms_for(db, p["target"]))
@@ -73,6 +74,7 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
         t, tcfg, tin = backuptargets.form_state(ctarget, form)
         ctx.setdefault("replace_url", f"/vm-policies?target={target}")
     return render(request, "vm_policies.html", items=items, edit=edit, p=current or {}, runs=runs, tests=tests,
+                  transfer_mode=backuptargets.transfer_mode,
                   KINDS=vmpolicy.KINDS, DAY_NAMES=vmpolicy.DAY_NAMES, clusters=proxmox.list_clusters(db),
                   host_groups=groups.list_groups(db), targets=list(tmap.values()), TTYPES=backuptargets.TYPES,
                   target_edit=target, t=t, tcfg=tcfg, tin=tin, running=running, running_once=running_once,
@@ -117,9 +119,28 @@ def target_setup(request: Request, tid: int, user: str = Depends(web_role("admin
     if not t or t["type"] not in backuptargets.REMOTE:
         raise HTTPException(status_code=404)
     db.audit(user, "vm_backup_target.setup_shown", t["name"])
+    from . import pvenodes
+    nodes = pvenodes.status(db, t)
     return render(request, "vm_target_setup.html", t=t, text=backuptargets.describe(t),
-                  key_warning=backuptargets.missing_key_types(t),
+                  key_warning=backuptargets.missing_key_types(t), nodes=nodes,
+                  nodes_running=any(n["state"] == "running" for n in nodes),
                   script=backuptargets.install_script(t), uninstall=backuptargets.uninstall_script(t))
+
+
+@router.post("/vm-backup-targets/{tid}/nodes")
+def target_nodes(tid: int, host_id: str = Form(""), user: str = Depends(web_role("admin")),
+                 db: Database = Depends(get_db)):
+    """Ziel per syschecker-Agent auf den Proxmox-Nodes einrichten (ausdrücklich vom Admin ausgelöst)."""
+    from . import pvenodes
+    t = backuptargets.get(db, tid)
+    if not t or t["type"] not in backuptargets.REMOTE:
+        raise HTTPException(status_code=404)
+    try:
+        ids = pvenodes.apply(db, t, user, [host_id] if host_id else None)
+    except ValueError as e:
+        return redirect(f"/vm-backup-targets/{tid}/setup", err=str(e))
+    return redirect(f"/vm-backup-targets/{tid}/setup", msg=f"Einrichtung auf {len(ids)} Node(s) gestartet – "
+                    "Ergebnis erscheint hier und unter Jobs")
 
 
 @router.get("/vm-backup-targets/{tid}/restore", response_class=HTMLResponse)
@@ -154,6 +175,7 @@ def target_delete(tid: int, user: str = Depends(web_role("admin")), db: Database
         backuptargets.delete(db, tid)
     except ValueError as e:
         return redirect("/vm-policies", err=str(e))
+    _remove_from_nodes(db, t, user)
     db.audit(user, "vm_backup_target.delete", t["name"])
     return redirect("/vm-policies", msg=f"Ziel „{t['name']}“ gelöscht (vorhandene Sicherungen bleiben)")
 
@@ -212,3 +234,14 @@ def backups_page(request: Request, show: str = "", q: str = "", user: str = Depe
         rows = [r for r in rows if ql in r["name"].lower() or ql == str(r["vmid"]) or ql in r["cluster"].lower()]
     return render(request, "backups.html", data=data, rows=rows, show=show, q=q, STATUS=backupcover.STATUS,
                   clusters=proxmox.list_clusters(db))
+
+
+def _remove_from_nodes(db: Database, t: dict, user: str) -> None:
+    """Wurde das Ziel per Agent eingerichtet, dort auch wieder entfernen (Konfiguration und Zugangsdaten)."""
+    from . import pvenodes
+    hosts = pvenodes.installed_on(db, t["id"])
+    if hosts and t["type"] in backuptargets.REMOTE:
+        try:
+            pvenodes.apply(db, t, user, hosts, action="remove")
+        except ValueError:
+            pass

@@ -8,6 +8,17 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Proxmox-Nodes geschützt:** Läuft der Agent auf einem Proxmox-Node, führt syschecker dort nie Updates, Neustarts,
+  Paket- oder Systemänderungen aus – nicht per Zeitplan, Rollout, Massenaktion, Host-Seite oder API. Der Agent lehnt
+  auf dem Node selbst alles außer lesenden Aufträgen ab; abgelehnte Aufträge stehen unter Jobs. Host-Seite mit
+  „🛡 Proxmox-Node“ nur zum Ansehen ([docs/proxmox.md](docs/proxmox.md#geschützte-proxmox-nodes)).
+- **Sicherungsziele per Knopf auf den Nodes einrichten** (Nodes mit Agent): Stand je Node (eingerichtet, läuft,
+  Fehler, veraltet) auf der Ziel-Karte und der Einrichtungsseite; Zugangsdaten stehen nie im Job; beim Löschen eines
+  Ziels räumt der Agent es wieder ab; API `POST /api/v1/vm-backup-targets/{id}/nodes`. Der Befehl zum Kopieren bleibt.
+- **Fortschritt** laufender Sicherungen: „Sicherung 45 % (2,0 GiB von 4,5 GiB)“, dann „Upload 15 %“ mit Balken
+  (Pläne und „Jetzt sichern“).
+- **Fehlt rclone/restic/borg** auf einem Node, installiert der Upload-Hook es selbst nach; Fehlermeldungen sagen oben
+  in einem Satz, was los ist und was zu tun ist.
 - **Installation mit einem Befehl** für den echten Betrieb: `sudo sh tools/install.sh` fragt nur nach dem Namen
   des Servers, installiert Docker, legt `deploy/.env` mit Admin-Passwort an, nimmt ein vorhandenes Zertifikat aus
   `deploy/tls/` oder stellt mit einer eigenen kleinen CA eins aus, startet syschecker und zeigt Adresse und Passwort.
@@ -52,6 +63,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Proxmox-Aufgaben melden den Grund aus dem Proxmox-Protokoll.
 
 ### Agent
+- Linux-Agent **0.11.21**: erkennt Proxmox-Nodes und führt dort nur lesende Aufträge, die Einrichtung von
+  Sicherungszielen (`pve_backup_setup`) und Agent-Updates aus; alles andere lehnt er ab.
 - Linux-Agent **0.11.20**: meldet die CPU-Auslastung (`resources.cpu_pct`).
 
 ## [0.13.0] – 2026-11-14
