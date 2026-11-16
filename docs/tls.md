@@ -1,6 +1,10 @@
 # HTTPS und Zertifikate
 
-Agents, Installer, neue VMs und Browser sprechen mit syschecker nur über HTTPS – Agents lehnen unverschlüsselte Verbindungen ab. Der Server braucht also ein Zertifikat, dem die Hosts vertrauen. Drei Wege, empfohlen ist der erste:
+Agents, Installer, neue VMs und Browser sprechen mit syschecker nur über HTTPS – Agents lehnen unverschlüsselte Verbindungen ab. Der Server braucht also ein Zertifikat, dem die Hosts vertrauen.
+
+**Am einfachsten:** `sudo sh tools/install.sh` ([INSTALL.md](../INSTALL.md), Teil B0). Liegt in `deploy/tls/` schon ein Zertifikat, nimmt der Installer es (Weg A); sonst legt er eine eigene kleine CA an (`deploy/tls/ca.crt`, Schlüssel `ca.key`) und stellt damit das Serverzertifikat aus – das ist ebenfalls Weg A, nur mit einer CA nur für syschecker. Neue Maschinen bekommen die CA automatisch mit; im Browser importiert man sie einmal (`https://<name>/ca.crt`). Bei erneutem Ausführen erneuert der Installer das Zertifikat, wenn es in weniger als 30 Tagen abläuft.
+
+Die Wege im Einzelnen, empfohlen ist der erste:
 
 | | Wann | Was du brauchst |
 |---|---|---|

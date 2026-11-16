@@ -5,7 +5,7 @@ English version: [docs/en/INSTALL.md](docs/en/INSTALL.md).
 Diese Anleitung hat zwei Teile:
 
 - **[Teil A – Ausprobieren auf einer Test-VM](#teil-a--ausprobieren-auf-einer-test-vm)**: Schritt für Schritt, ohne Vorkenntnisse. In etwa 15 Minuten läuft syschecker und überwacht die erste Maschine.
-- **[Teil B – Echter Betrieb](#teil-b--echter-betrieb-mit-https)**: mit verschlüsselter Verbindung (HTTPS) und Zertifikat eurer Firma.
+- **[Teil B – Echter Betrieb](#teil-b--echter-betrieb-mit-https)**: mit verschlüsselter Verbindung (HTTPS) – ebenfalls mit einem einzigen Befehl ([B0](#b0-der-einfache-weg-ein-befehl)).
 
 ---
 
@@ -215,15 +215,38 @@ Ein Agent auf einer Maschine lässt sich so entfernen: `sudo systemctl disable -
 
 ## Teil B – Echter Betrieb (mit HTTPS)
 
-Für den Betrieb läuft syschecker verschlüsselt (HTTPS) hinter **Caddy**, einem kleinen Webserver, der sich um das Zertifikat kümmert. Bitte vorher kurz [docs/sicherheit.md](docs/sicherheit.md) lesen: was der Agent darf, welche Ports nötig sind und wohin kommuniziert wird.
+Für den Betrieb läuft syschecker verschlüsselt (HTTPS) hinter **Caddy**, einem kleinen Webserver. Bitte vorher kurz [docs/sicherheit.md](docs/sicherheit.md) lesen: was der Agent darf, welche Ports nötig sind und wohin kommuniziert wird.
 
 **Du brauchst:**
-- einen Linux-Server (oder eine VM) für syschecker, z. B. Ubuntu 24.04 mit Docker (Installation: `curl -fsSL https://get.docker.com | sudo sh`)
-- einen **Namen** für den Server im DNS, z. B. `syschecker.firma.lan`
-- ein **Zertifikat** für diesen Namen, am besten aus eurer internen CA (siehe [docs/tls.md](docs/tls.md))
+- einen Linux-Server (oder eine VM) für syschecker, z. B. Ubuntu 24.04 – Docker installiert das Skript selbst
+- am besten einen **Namen** für den Server im DNS, z. B. `syschecker.firma.lan` (die IP-Adresse geht auch)
 - Maschinen, die diesen Server per HTTPS erreichen (der Server muss die Maschinen **nicht** erreichen)
 
-### B1. Herunterladen und einstellen
+### B0. Der einfache Weg: ein Befehl
+
+Herunterladen wie in [A3](#a3-zugangsschlüssel-bei-github-erstellen) und [A4](#a4-syschecker-herunterladen) beschrieben, dann:
+
+```bash
+cd System-Checker
+sudo sh tools/install.sh
+```
+
+Das Skript fragt nur nach dem **Namen** des Servers (Vorschlag mit Enter übernehmen) und erledigt den Rest:
+
+1. installiert Docker, falls es fehlt,
+2. legt `deploy/.env` mit einem Admin-Passwort an,
+3. **Zertifikat:** Liegt in `deploy/tls/` schon eines (`server.crt` + `server.key`, z. B. aus eurer Firmen-CA, dazu `ca.crt`), nimmt es dieses. Sonst legt es eine **eigene kleine CA** an und stellt damit das Zertifikat aus – neue Maschinen bekommen diese CA von syschecker automatisch mit,
+4. baut und startet syschecker und wartet, bis es antwortet.
+
+Am Ende stehen Adresse, Benutzer und Passwort im Kasten. Mit eigener CA steht dort auch, wie du deren Zertifikat einmal im Browser importierst (`https://<name>/ca.crt`), damit er nicht warnt. **`deploy/tls/ca.key` gut aufheben** – damit stellt das Skript später neue Zertifikate aus.
+
+Weiter mit [B3. Einrichten](#b3-einrichten). **Aktualisieren** später mit dem Update-Knopf ([B6](#b6-syschecker-aktualisieren)) oder von Hand: `git pull && sudo sh tools/install.sh` – erneut ausführen ist harmlos, Einstellungen, Passwort und Daten bleiben; ein eigenes Zertifikat, das bald abläuft, wird dabei erneuert.
+
+Sonderfälle: Let's Encrypt (nur mit öffentlichem DNS-Namen) mit `sudo SYSCHECKER_TLS=auto sh tools/install.sh`. Später auf ein Zertifikat der Firmen-CA wechseln: `server.crt`, `server.key`, `ca.crt` nach `deploy/tls/` legen, die Datei `deploy/tls/.syschecker-ca` löschen und das Skript erneut ausführen.
+
+Die folgenden Schritte B1 und B2 beschreiben dasselbe **von Hand** – nur nötig, wenn du alles selbst einstellen willst.
+
+### B1. Von Hand: herunterladen und einstellen
 
 ```bash
 git clone https://github.com/pilotofpackets/System-Checker.git    # Benutzer + Schlüssel wie in A3/A4

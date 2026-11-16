@@ -274,18 +274,47 @@ syschecker.
 
 ## Part B – Production (with HTTPS)
 
-In production syschecker runs encrypted (HTTPS) behind **Caddy**, a small web server that takes care of the
-certificate. Please read [security.md](security.md) first: what the agent may do, which ports are needed and where it
-communicates to.
+In production syschecker runs encrypted (HTTPS) behind **Caddy**, a small web server. Please read
+[security.md](security.md) first: what the agent may do, which ports are needed and where it communicates to.
 
 **You need:**
-- a Linux server (or VM) for syschecker, e.g. Ubuntu 24.04 with Docker (installation:
-  `curl -fsSL https://get.docker.com | sudo sh`)
-- a **name** for the server in DNS, e.g. `syschecker.example.lan`
-- a **certificate** for this name, ideally from your internal CA (see [../tls.md](../tls.md), German)
+- a Linux server (or VM) for syschecker, e.g. Ubuntu 24.04 – the script installs Docker by itself
+- ideally a **name** for the server in DNS, e.g. `syschecker.example.lan` (the IP address works too)
 - machines that reach this server via HTTPS (the server does **not** need to reach the machines)
 
-### B1. Download and configure
+### B0. The easy way: one command
+
+Download as described in [A3](#a3-create-an-access-token-on-github) and [A4](#a4-download-syschecker), then:
+
+```bash
+cd System-Checker
+sudo sh tools/install.sh
+```
+
+The script only asks for the server's **name** (press Enter to accept the suggestion) and does the rest:
+
+1. installs Docker if it is missing,
+2. creates `deploy/.env` with an admin password,
+3. **certificate:** if `deploy/tls/` already contains one (`server.crt` + `server.key`, e.g. from your company CA,
+   plus `ca.crt`), it uses it. Otherwise it creates a **small CA of its own** and issues the certificate with it –
+   syschecker hands this CA to new machines automatically,
+4. builds and starts syschecker and waits until it answers.
+
+At the end the box shows address, user and password. With its own CA it also shows how to import the CA certificate in
+the browser once (`https://<name>/ca.crt`) so that it does not warn. **Keep `deploy/tls/ca.key` safe** – the script
+issues new certificates with it later.
+
+Continue with [B3. Set up](#b3-set-up). **Update** later with the update button ([B6](#b6-update-syschecker)) or by
+hand: `git pull && sudo sh tools/install.sh` – running it again is harmless, settings, password and data stay; its own
+certificate is renewed when it expires soon.
+
+Special cases: Let's Encrypt (public DNS name only) with `sudo SYSCHECKER_TLS=auto sh tools/install.sh`. Switching to a
+certificate from your company CA later: put `server.crt`, `server.key`, `ca.crt` into `deploy/tls/`, delete
+`deploy/tls/.syschecker-ca` and run the script again.
+
+Steps B1 and B2 describe the same **by hand** – only needed if you want to configure everything yourself.
+
+### B1. By hand: download and configure
 
 ```bash
 git clone https://github.com/pilotofpackets/System-Checker.git    # user + token as in A3/A4

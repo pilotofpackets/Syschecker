@@ -8,6 +8,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Installation mit einem Befehl** für den echten Betrieb: `sudo sh tools/install.sh` fragt nur nach dem Namen
+  des Servers, installiert Docker, legt `deploy/.env` mit Admin-Passwort an, nimmt ein vorhandenes Zertifikat aus
+  `deploy/tls/` oder stellt mit einer eigenen kleinen CA eins aus, startet syschecker und zeigt Adresse und Passwort.
+  Erneut ausführen = Update, das eigene Zertifikat wird rechtzeitig erneuert ([INSTALL.md](INSTALL.md), Teil B0).
 - **PostgreSQL und Standby-Server:** `SYSCHECKER_DATABASE_URL` setzt PostgreSQL statt SQLite ein
   (`deploy/docker-compose.postgres.yml` für den Einstieg). Umzug mit `syschecker-server migrate-db`. Ein zweiter
   syschecker-Server an derselben Datenbank läuft als Standby: Zeitpläne, Sicherungen, Benachrichtigungen und Ping
