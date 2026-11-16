@@ -99,8 +99,8 @@
     </form>
   </details>
   {% endif %}
-    {% if can('admin') %}<div class="vt-foot"><a class="btn secondary small" href="/groups?edit={{ g.id }}">Bearbeiten</a>
-      <form class="inline" method="post" action="/groups/{{ g.id }}/delete" data-confirm="Gruppe {{ g.name }} löschen?"><button class="small secondary danger-text" type="submit">Löschen</button></form></div>{% endif %}
+    {% if can('admin') %}<div class="vt-foot"><a class="act quiet" href="/groups?edit={{ g.id }}">{{ m.icon('edit') }}Bearbeiten</a>
+      {{ m.delete_action('/groups/' ~ g.id ~ '/delete', 'Gruppe ' ~ g.name ~ ' löschen?', 'Gruppe löschen') }}</div>{% endif %}
   </article>
 {% else %}
   <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Gruppen.{% if can('admin') %} Mit „＋ Neue Gruppe“ fasst du Maschinen nach Regeln zusammen, z. B. alle mit dem Paket nginx.{% endif %}</div></div>

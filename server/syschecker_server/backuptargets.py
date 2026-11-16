@@ -48,6 +48,17 @@ PATH_RE = re.compile(r"^[A-Za-z0-9._/ -]{0,200}$")
 HOOK_PATH = "/usr/local/lib/syschecker/vzdump-upload.sh"
 CONF_DIR = "/etc/syschecker/vzdump-upload.d"
 RCLONE_CONF = "/etc/syschecker/rclone.conf"
+
+
+def _pkg(cmd: str, package: str) -> str:
+    """Programm auf dem Node installieren – notfalls mit aktualisierten Paketlisten; klappt es nicht, klar abbrechen."""
+    apt = "DEBIAN_FRONTEND=noninteractive apt-get -q -y -o DPkg::Lock::Timeout=300"
+    return (f"command -v {cmd} >/dev/null || {apt} install {package} || {{ {apt} update || true; "
+            f"{apt} install {package} || true; }}\n"
+            f"command -v {cmd} >/dev/null || {{ echo 'syschecker: FEHLER – {cmd} konnte nicht installiert werden "
+            f"(apt-get install {package} von Hand prüfen)'; exit 1; }}\n")
+
+
 OK_MARK = "syschecker-upload: OK"
 CHECK_OK = "syschecker-check: OK"
 CHECK_FAIL = ("syschecker-check: FEHLER", "syschecker-check: ERROR")
@@ -65,6 +76,23 @@ conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7
 # shellcheck source=/dev/null
 . "$conf"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+need=""
+case "$MODE" in borg) need="borg" ;; restic) need="restic"; case "$REPO" in rclone:*) need="restic rclone" ;; esac ;;
+  *) need="rclone" ;; esac
+for p in $need; do                      # fehlt ein Programm, installiert der Node es selbst nach
+  if ! command -v "$p" >/dev/null 2>&1; then
+    pkg="$p"; [ "$p" = borg ] && pkg=borgbackup
+    echo "syschecker-upload: $p fehlt auf Node $(hostname) – wird installiert"
+    export DEBIAN_FRONTEND=noninteractive
+    apt="apt-get -q -y -o DPkg::Lock::Timeout=300"
+    $apt install "$pkg" >/dev/null 2>&1 || { $apt update >/dev/null 2>&1; $apt install "$pkg" >/dev/null 2>&1; }
+    if ! command -v "$p" >/dev/null 2>&1; then
+      echo "syschecker-upload: FEHLER $p fehlt auf Node $(hostname) und ließ sich nicht installieren (apt-get install $pkg)"
+      exit 1
+    fi
+  fi
+done
 rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
 ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
 if [ "$phase" = job-end ]; then
@@ -539,7 +567,7 @@ def install_script(t: dict) -> str:
     return (
         f"# syschecker: Upload-Hook für Ziel „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
         "set -e\n"
-        "command -v rclone >/dev/null || apt-get install -y rclone\n"
+        + _pkg("rclone", "rclone")
         + storage_setup(c) + 
         f"install -d -m 700 /etc/syschecker {CONF_DIR}\n"
         "install -d -m 755 /usr/local/lib/syschecker\n"
@@ -623,7 +651,7 @@ def _install_repo(t: dict) -> str:
                 + ("borg key export :: /etc/syschecker/borg-key-" + c["via_storage"] + ".txt 2>/dev/null && "
                    "echo 'syschecker: Borg-Schlüssel gesichert in /etc/syschecker/borg-key-" + c["via_storage"]
                    + ".txt – zusätzlich zur Passphrase sicher aufheben'\n" if c.get("encrypt_pass") else ""))
-        pkg = "command -v borg >/dev/null || apt-get install -y borgbackup\n"
+        pkg = _pkg("borg", "borgbackup")
     else:
         sftp = f" -o sftp.args={q(ssh[4:])}" if key else ""
         env = (f"export RESTIC_REPOSITORY={q(repo_url)} RESTIC_PASSWORD_FILE={conf}.pass\n"
@@ -631,8 +659,7 @@ def _install_repo(t: dict) -> str:
         init = (f"restic{sftp} cat config >/dev/null 2>&1 || restic{sftp} init\n"
                 f"restic{sftp} cat config >/dev/null && echo 'syschecker: Verbindung zu „{t['name']}“ ok' "
                 "|| echo 'syschecker: Repository nicht erreichbar – Angaben prüfen'\n")
-        pkg = "command -v restic >/dev/null || apt-get install -y restic\n" + (
-            "command -v rclone >/dev/null || apt-get install -y rclone\n" if pw_mode else "")
+        pkg = _pkg("restic", "restic") + (_pkg("rclone", "rclone") if pw_mode else "")
     return (
         f"# syschecker: {TYPES[t['type']]} „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
         "set -e\n" + pkg + storage_setup(c)

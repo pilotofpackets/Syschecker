@@ -188,7 +188,7 @@ def test_borg_restic_rclone_targets(app, web, pve):
                borg_user="borg", borg_path="backups/pve", borg_key=key, borg_known_host="ssh-ed25519 AAAAC3x", **pw)
     t = backuptargets.by_name(db, "Borg B")
     sh = backuptargets.install_script(t)
-    assert "apt-get install -y borgbackup" in sh and "borg init --encryption=repokey-blake2" in sh
+    assert "install borgbackup" in sh and "borg init --encryption=repokey-blake2" in sh
     assert "ssh://borg@borg.lan:22/./backups/pve" in sh and "MODE=borg" in sh and "borg key export" in sh
     assert "🔒 verschlüsselt" in web.get("/vm-policies").text
     # Restic: ohne Passwort abgelehnt, auch wenn „unverschlüsselt“ gewählt wird
@@ -197,7 +197,7 @@ def test_borg_restic_rclone_targets(app, web, pve):
     assert "Restic verschlüsselt immer" in web.post("/vm-backup-targets", data=dict(base, encrypt="off")).text
     add_target(web, **base, **pw)
     sh = backuptargets.install_script(backuptargets.by_name(db, "Restic S3"))
-    assert "apt-get install -y restic" in sh and "restic init" in sh and "AWS_SECRET_ACCESS_KEY=SK" in sh
+    assert "install restic" in sh and "restic init" in sh and "AWS_SECRET_ACCESS_KEY=SK" in sh
     assert "ENVFILE=" in sh and "MODE=restic" in sh
     assert "Umgebungsvariablen" in web.post("/vm-backup-targets", data=dict(base, name="X", restic_env="kaputt", **pw)).text
     # Rclone: Abschnitt aus „rclone config show“
@@ -250,7 +250,7 @@ def test_restic_storage_box_with_password(app, web, pve):
     assert backuptargets.restic_password_mode(t["cfg"])
     sh = backuptargets.install_script(t)
     rn = backuptargets.remote_name(t)
-    assert "apt-get install -y rclone" in sh and "apt-get install -y restic" in sh
+    assert "install rclone" in sh and "install restic" in sh and "apt-get -q -y -o DPkg::Lock::Timeout=300 update" in sh
     assert f"rclone config create --config /etc/syschecker/rclone.conf --non-interactive {rn} sftp " \
            "host=u123456.your-storagebox.de port=23 user=u123456 pass=BoxPW-geheim" in sh and "--obscure" in sh
     assert f"REPO=rclone:{rn}:/home/restic" in sh and "RCLONE_CONFIG=/etc/syschecker/rclone.conf" in sh
@@ -460,3 +460,15 @@ def test_running_plan_is_shown_live(app, web, pve):
                (int(time.time()),))
     page = web.get("/vm-policies").text
     assert "Läuft gerade" in page and "VM 2 von 5: 104 db02" in page and "SC.refresh(true)" in page
+
+
+def test_missing_tool_is_installed_and_explained():
+    from syschecker_server import backuptargets, proxmox
+    hook = backuptargets.HOOK_SCRIPT
+    assert "wird installiert" in hook and 'install "$pkg"' in hook        # fehlendes Programm: Node installiert nach
+    log = ('INFO: Fatal: unable to open repository at rclone:sc1:/home/restic: exec: "rclone": executable file not '
+           'found in $PATH\nINFO: syschecker-upload: FEHLER Restic-Sicherung nach rclone:sc1')
+    hint = proxmox.explain_failure(log, "pve1")
+    assert "pve1" in hint and "rclone" in hint and "Nodes einrichten" in hint
+    assert "Anmeldung" in proxmox.explain_failure("ssh: handshake failed: Permission denied")
+    assert proxmox.explain_failure("INFO: alles gut") == ""

@@ -250,3 +250,17 @@ if (!window.runExport) {
 {# Seiten-Reiter: items = (Anker, Beschriftung[, Anzahl[, Ton warn/crit]]). Abschnitte: <section class="ptab" id="Anker">. #}
 <nav class="tabs" data-ptabs{% if default %} data-default="{{ default }}"{% endif %}>{% for it in items %}<a href="#{{ it[0] }}">{{ it[1] }}{% if it|length > 2 and it[2] %} <span class="tab-n{{ ' ' ~ it[3] if it|length > 3 and it[3] }}">{{ it[2] }}</span>{% endif %}</a>{% endfor %}</nav>
 {%- endmacro %}
+
+{% macro icon(name) -%}
+{%- set p = {
+  'setup': '<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  'restore': '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  'edit': '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  'trash': '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>',
+} -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ p.get(name, '')|safe }}</svg>
+{%- endmacro %}
+
+{% macro delete_action(action, confirm, label='Löschen') -%}
+<form class="inline push-end" method="post" action="{{ action }}" data-confirm="{{ confirm }}"><button class="act del icon" type="submit" title="{{ label }}" aria-label="{{ label }}">{{ icon('trash') }}</button></form>
+{%- endmacro %}

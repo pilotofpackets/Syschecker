@@ -56,10 +56,10 @@
         <dt>Verwendet in</dt><dd>{{ t.users|join(', ') or '– noch in keinem Plan' }}</dd>
       </dl>
       {% if can('admin') %}<div class="vt-foot">
-        {% if remote %}<a class="btn small secondary" href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a>
-        <a class="btn small secondary" href="/vm-backup-targets/{{ t.id }}/restore">Zurückholen</a>{% endif %}
-        <a class="btn small secondary" href="/vm-policies?target={{ t.id }}">Bearbeiten</a>
-        <form class="inline" method="post" action="/vm-backup-targets/{{ t.id }}/delete" data-confirm="Ziel „{{ t.name }}“ löschen? Vorhandene Sicherungen bleiben."><button class="small secondary danger-text" type="submit">Löschen</button></form></div>{% endif %}
+        {% if remote %}<a class="act" href="/vm-backup-targets/{{ t.id }}/setup" title="Befehl, der das Ziel auf jedem Proxmox-Node einrichtet (nach Änderungen und syschecker-Updates erneut ausführen)">{{ m.icon('setup') }}Nodes einrichten</a>
+        <a class="act quiet" href="/vm-backup-targets/{{ t.id }}/restore" title="Stände am Ziel ansehen und zurückholen">{{ m.icon('restore') }}Zurückholen</a>{% endif %}
+        <a class="act quiet" href="/vm-policies?target={{ t.id }}">{{ m.icon('edit') }}Bearbeiten</a>
+        {{ m.delete_action('/vm-backup-targets/' ~ t.id ~ '/delete', 'Ziel „' ~ t.name ~ '“ löschen? Vorhandene Sicherungen bleiben.', 'Ziel löschen') }}</div>{% endif %}
     </article>
   {% else %}
     <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Ziele.{% if can('admin') %} Mit „＋ Neues Ziel“ zuerst festlegen, wohin gesichert wird – z. B. den Proxmox Backup Server.{% endif %}</div></div>

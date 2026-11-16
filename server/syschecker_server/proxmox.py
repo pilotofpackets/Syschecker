@@ -273,6 +273,37 @@ def random_mac() -> str:
     return "02:" + ":".join(f"{b:02x}" for b in secrets.token_bytes(5))
 
 
+SETUP_HINT = ("Lösung: einmal VM-Sicherung → Ziele → „Nodes einrichten“ öffnen und den Befehl auf jedem Proxmox-Node "
+              "als root ausführen – danach installiert der Node fehlende Programme selbst nach.")
+
+
+def explain_failure(log_text: str, node: str = "") -> str:
+    """Verständliche Erklärung zu bekannten Fehlern im Proxmox-Protokoll (Sicherung, Upload ans externe Ziel)."""
+    t = log_text or ""
+    on = f" „{node}“" if node else ""
+    m = (re.search(r'exec: "(\w+)": executable file not found', t)
+         or re.search(r"syschecker-upload: FEHLER (\w+) fehlt auf Node", t, re.I)
+         or re.search(r"\b(rclone|restic|borg): (?:command )?not found", t))
+    if m:
+        return f"Auf dem Proxmox-Node{on} fehlt das Programm {m.group(1)}. {SETUP_HINT}"
+    if re.search(r"wrong password or no key found|Wrong password|passphrase supplied.*incorrect", t, re.I):
+        return ("Das Passwort der Verschlüsselung passt nicht zum Repository am Ziel – im Ziel das richtige "
+                "Passwort eintragen, dann die Einrichtung auf den Nodes erneut ausführen.")
+    if re.search(r"Permission denied|unable to authenticate|ssh: handshake failed|Login incorrect|"
+                 r"AccessDenied|SignatureDoesNotMatch|InvalidAccessKeyId", t, re.I):
+        return ("Das externe Ziel lehnt die Anmeldung ab – Benutzer, Passwort bzw. Schlüssel im Ziel prüfen, "
+                "dann die Einrichtung auf den Nodes erneut ausführen.")
+    if re.search(r"No space left on device|disk quota exceeded|QuotaExceeded|insufficient space", t, re.I):
+        return "Kein Platz mehr – am Ziel oder auf dem Proxmox-Storage der Zwischenablage aufräumen bzw. erweitern."
+    if re.search(r"host key|knownhosts|REMOTE HOST IDENTIFICATION HAS CHANGED", t, re.I):
+        return ("Der Server-Schlüssel des Ziels passt nicht zum hinterlegten – im Ziel „Server-Schlüssel abrufen“ "
+                "und die Einrichtung auf den Nodes erneut ausführen.")
+    if "syschecker-upload: FEHLER" in t:
+        return ("Die Sicherung ist entstanden, aber das Hochladen zum externen Ziel ist fehlgeschlagen "
+                "(Einzelheiten unten im Protokoll).")
+    return ""
+
+
 class ProxmoxClient:
     DEFAULT_PORT = 8006
 
@@ -555,7 +586,9 @@ class ProxmoxClient:
                         tail = "\n" + "\n".join(lines[-15:]) if lines else ""
                     except ProxmoxError:
                         pass
-                    raise ProxmoxError(f"Proxmox-Aufgabe fehlgeschlagen: {st.get('exitstatus')}{tail}")
+                    hint = explain_failure(tail, node)
+                    raise ProxmoxError((hint + "\n\n" if hint else "")
+                                       + f"Proxmox-Aufgabe fehlgeschlagen: {st.get('exitstatus')}{tail}")
                 return
             time.sleep(2)
         raise ProxmoxError("Zeitüberschreitung bei Proxmox-Aufgabe")

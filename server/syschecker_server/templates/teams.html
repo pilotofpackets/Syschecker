@@ -67,8 +67,8 @@
       {% if t.webhooks %}<dt>Kanäle</dt><dd>{% for h in t.webhooks %}<span class="badge">{{ WEBHOOK_TYPES[h.type] }}</span> {% endfor %}</dd>{% endif %}
     </dl>
     <div class="chip-wrap">{% for h in t.members %}<a class="hchip" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a>{% else %}<span class="muted" style="font-size:13px">Noch keine Maschinen zugeordnet.</span>{% endfor %}</div>
-    {% if can('admin') %}<div class="vt-foot"><a class="btn secondary small" href="/teams?edit={{ t.id }}">Bearbeiten</a>
-      <form class="inline" method="post" action="/teams/{{ t.id }}/delete" data-confirm="Team {{ t.name }} löschen? Die Zuordnungen werden entfernt."><button class="small secondary danger-text" type="submit">Löschen</button></form></div>{% endif %}
+    {% if can('admin') %}<div class="vt-foot"><a class="act quiet" href="/teams?edit={{ t.id }}">{{ m.icon('edit') }}Bearbeiten</a>
+      {{ m.delete_action('/teams/' ~ t.id ~ '/delete', 'Team ' ~ t.name ~ ' löschen? Die Zuordnungen werden entfernt.', 'Team löschen') }}</div>{% endif %}
   </article>
 {% else %}
   <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Teams.{% if can('admin') %} Mit „＋ Neues Team“ legst du eins an, z. B. „Netzwerk“ oder „Webserver“.{% endif %}</div></div>
