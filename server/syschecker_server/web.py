@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from collections import Counter, defaultdict
@@ -100,6 +101,17 @@ webi18n.EN_FILTERS.update(ago=_ago_en, dt=_dt_en)
 # Englische Seiten: zweite Umgebung (Vorlagen beim Kompilieren übersetzt, eigener Cache), gleiche Globals
 templates_en = Jinja2Templates(env=webi18n.english_environment(templates.env))
 templates.env.globals["t"] = i18n.t
+
+
+def _asset_version() -> str:
+    """Kennung der Stil-Datei: ändert sich mit ihrem Inhalt – nach einem Update lädt der Browser sicher die neue."""
+    try:
+        return hashlib.sha256((Path(__file__).parent / "static" / "style.css").read_bytes()).hexdigest()[:10]
+    except OSError:
+        return __version__
+
+
+templates.env.globals["ASSET_V"] = _asset_version()
 templates.env.globals["tz_label"] = usertz.label       # Fußzeile/Konto: „Europe/Berlin (CEST)“
 templates.env.globals["TZ_NAMES"] = usertz.names
 templates.env.globals["profile_summary"] = hostplan.profile_summary   # Bauplan: gesperrte Werte „aus Profil“

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}syschecker{% endblock %} · syschecker</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v={{ ASSET_V }}">
   <script>
   // Intervalle aus Seitenskripten merken: beim Austausch des Seiteninhalts (ohne Neuladen) werden sie beendet
   if (window.HTMLFormElement && !HTMLFormElement.prototype.requestSubmit) {   // ältere Browser
