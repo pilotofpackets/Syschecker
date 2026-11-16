@@ -76,7 +76,7 @@ conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7
 # shellcheck source=/dev/null
 . "$conf"
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # fehlende Systempfade hinten anhängen
 need=""
 case "$MODE" in borg) need="borg" ;; restic) need="restic"; case "$REPO" in rclone:*) need="restic rclone" ;; esac ;;
   *) need="rclone" ;; esac
@@ -192,7 +192,7 @@ if [ -n "$PASSFILE" ]; then
 fi
 dir="$REMOTE"; case "$dir" in *:) ;; *) dir="$dir/" ;; esac
 echo "syschecker-progress: Upload beginnt"
-$rc copyto --stats 10s --stats-one-line --stats-log-level NOTICE "$src" "$dir$name" 2>&1 | awk '
+$rc copyto --stats=10s --stats-one-line --stats-log-level=NOTICE "$src" "$dir$name" 2>&1 | awk '
   /[0-9]+%,/ { if (match($0, /[0-9.]+ ?[KMGT]?i?B \/ [0-9.]+ ?[KMGT]?i?B, [0-9]+%/)) { s = substr($0, RSTART, RLENGTH)
       n = split(s, a, ", "); print "syschecker-progress: Upload " a[n] " (" a[1] ")"; fflush() } next }
   { print; fflush() }'

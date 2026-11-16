@@ -104,7 +104,6 @@ def test_alert_escalation_ack_and_announce(app, client, db, mails):
 
     t0 = a["opened_at"]
     on_duty = oncall.who(db, t0)["user"]
-    backup = oncall.who(db, t0)["backup"]
     oncall.escalate(db, t0, notifier)                                        # Stufe 1: Bereitschaft
     assert {r[0] for r, *_ in sent} <= {"anna@example.org", "ben@example.org"}
     first = oncall.get_alert(db, a["id"])
@@ -113,6 +112,8 @@ def test_alert_escalation_ack_and_announce(app, client, db, mails):
     assert oncall.get_alert(db, a["id"])["level"] == 1
     oncall.escalate(db, t0 + 15 * 60, notifier)                              # Stufe 2: Vertretung
     second = oncall.get_alert(db, a["id"])
+    # Stufe 2 holt die Vertretung, die *dann* gilt (der Test kann kurz vor einer Übergabe laufen)
+    backup = oncall.who(db, t0 + 15 * 60)["backup"]
     assert second["paged"] == [on_duty, backup] and second["level"] == 2
     oncall.escalate(db, t0 + 30 * 60, notifier)                              # Stufe 3: Admins
     third = oncall.get_alert(db, a["id"])
