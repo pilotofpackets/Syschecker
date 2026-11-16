@@ -144,6 +144,7 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
   export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
   [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
   arch="$(basename "$file")"; arch="${arch%%.*}"
+  echo "syschecker-progress: Upload läuft (Borg, $(du -h "$file" | cut -f1))"
   if ! borg create --compression auto,zstd,3 "::$arch" "$file"; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
   borg prune --keep-last "$KEEP" --glob-archives "vzdump-*-$vmid-*" || true
   borg compact >/dev/null 2>&1 || true
@@ -155,7 +156,14 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
   if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
   ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
-  if ! restic "${ro[@]}" backup --quiet --tag syschecker --tag "vmid-$vmid" "$file"; then
+  echo "syschecker-progress: Upload beginnt"
+  # Fortschritt alle 10 s als „syschecker-progress: Upload 15 %“ (syschecker zeigt ihn beim laufenden Plan an)
+  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json --tag syschecker --tag "vmid-$vmid" "$file" 2>&1 | awk '
+    /"message_type":"status"/ { if (match($0, /"percent_done":[0-9.eE+-]+/)) { p = int(substr($0, RSTART + 15, RLENGTH - 15) * 100)
+        if (p != last) { print "syschecker-progress: Upload " p " %"; fflush(); last = p } } next }
+    /"message_type":"summary"/ { next }
+    { print; fflush() }'
+  if [ "${PIPESTATUS[0]}" != 0 ]; then
     echo "syschecker-upload: FEHLER Restic-Sicherung nach $REPO"; exit 1
   fi
   restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by tags --keep-last "$KEEP" --prune || true
@@ -172,7 +180,12 @@ if [ -n "$PASSFILE" ]; then
   src="$tmp"; name="$name.enc"
 fi
 dir="$REMOTE"; case "$dir" in *:) ;; *) dir="$dir/" ;; esac
-if ! $rc copyto "$src" "$dir$name"; then echo "syschecker-upload: FEHLER Upload nach $REMOTE"; exit 1; fi
+echo "syschecker-progress: Upload beginnt"
+$rc copyto --stats 10s --stats-one-line --stats-log-level NOTICE "$src" "$dir$name" 2>&1 | awk '
+  /[0-9]+%,/ { if (match($0, /[0-9.]+ ?[KMGT]?i?B \/ [0-9.]+ ?[KMGT]?i?B, [0-9]+%/)) { s = substr($0, RSTART, RLENGTH)
+      n = split(s, a, ", "); print "syschecker-progress: Upload " a[n] " (" a[1] ")"; fflush() } next }
+  { print; fflush() }'
+if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Upload nach $REMOTE"; exit 1; fi
 want="$(stat -c %s "$src")"            # Kopie am Ziel vollständig? (gleiche Größe)
 got="$($rc lsjson --files-only "$dir$name" 2>/dev/null | grep -o '"Size": *[0-9]*' | head -n 1 | grep -o '[0-9]*$')"
 if [ "$got" != "$want" ]; then echo "syschecker-upload: FEHLER Datei am Ziel unvollständig (${got:-0} von $want Bytes)"; exit 1; fi

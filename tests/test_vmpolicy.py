@@ -472,3 +472,39 @@ def test_missing_tool_is_installed_and_explained():
     assert "pve1" in hint and "rclone" in hint and "Nodes einrichten" in hint
     assert "Anmeldung" in proxmox.explain_failure("ssh: handshake failed: Permission denied")
     assert proxmox.explain_failure("INFO: alles gut") == ""
+
+
+def test_progress_from_task_log_and_bar(app, web, pve):
+    from syschecker_server import proxmox
+    log = ["INFO: starting new backup job", "INFO:  12% (540.0 MiB of 4.5 GiB) in 3s, read: 180 MiB/s",
+           "INFO:  45% (2.0 GiB of 4.5 GiB) in 10s, read: 200 MiB/s"]
+    assert proxmox.progress_text(log) == "Sicherung 45 % (2.0 GiB von 4.5 GiB)"
+    log += ["INFO: syschecker-progress: Upload beginnt", "INFO: syschecker-progress: Upload 15 %"]
+    assert proxmox.progress_text(log) == "Upload 15 %"
+    assert proxmox.progress_text(["INFO: nichts"]) == ""
+    db = app.state.db
+    t1 = add_target(web, name="PBS", type="pve", storage="pbs")
+    web.post("/vm-policies", data={"name": "Lang", "kind": "backup", "target": "all", "target1_id": t1,
+                                   "time": "01:00", "days": ["1"], "enabled": "1"})
+    db.execute("UPDATE vm_policies SET last_run = ?, last_result = 'läuft … VM 1 von 1: 101 lxws01 – Upload 15 %'",
+               (int(time.time()),))
+    page = web.get("/vm-policies").text
+    assert "Upload 15 %" in page and 'class="run-progress" max="100" value="15"' in page
+
+
+def test_wait_task_reports_progress():
+    from syschecker_server import proxmox
+
+    class C(proxmox.ProxmoxClient):
+        def __init__(self):
+            self.calls = 0
+
+        def task_log(self, node, upid, limit=5000):
+            return ["INFO:  50% (1 GiB of 2 GiB) in 5s"]
+
+        def request(self, method, path, **kw):
+            self.calls += 1
+            return {"status": "stopped", "exitstatus": "OK"}
+    seen = []
+    C().wait_task("pve1", "UPID:x", on_progress=seen.append)
+    assert seen == ["Sicherung 50 % (1 GiB von 2 GiB)"]

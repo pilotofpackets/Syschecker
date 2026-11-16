@@ -1104,3 +1104,11 @@ tr.oc-current td { background: var(--ok-bg); }
 .act.del { background: transparent; color: var(--muted); }
 .act.del:hover { background: var(--crit-bg); color: var(--crit); }
 @media (prefers-reduced-motion: reduce) { .act { transition: none; } }
+
+/* Fortschritt laufender Sicherungen (Sicherung 45 %, Upload 15 %) */
+progress.run-progress { display: block; width: 100%; max-width: 420px; height: 6px; margin: 6px 0 2px; border: 0; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); overflow: hidden; appearance: none; -webkit-appearance: none; }
+progress.run-progress::-webkit-progress-bar { background: transparent; }
+progress.run-progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; transition: width .4s; }
+progress.run-progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) { progress.run-progress::-webkit-progress-value { transition: none; } }

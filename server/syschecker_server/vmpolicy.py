@@ -168,14 +168,17 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     tasks.log_line(db, tid, f"{len(todo)} VM(s): " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
                                                              for v in todo) or "keine – Auswahl des Plans prüfen"))
     for i, vm in enumerate(todo, 1):
-        db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?",
-                   (f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip(), p["id"]))
+        base = f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip()
+        db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (base, p["id"]))
+
+        def progress(text, base=base):
+            db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (f"{base} – {text}", p["id"]))
         tasks.log_line(db, tid, f"VM {vm['vmid']} {vm.get('name') or ''} ({i}/{len(todo)}) beginnt")
         try:
             client = client_for(vm)
             proxmox.locate(db, vm, client)
             if p["kind"] == "backup":
-                msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p))
+                msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, progress=progress))
             else:
                 prefix = f"auto{p['id']}_"
                 existing = {s["name"] for s in client.snapshots(vm["node"], vm["vmid"], vm.get("kind") or "qemu")}
@@ -219,7 +222,7 @@ def _staging_prune(db: Database, via: str) -> str:
     return "keep-all=1" if via in own else "keep-last=1"
 
 
-def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False) -> list[str]:
+def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, progress=None) -> list[str]:
     """Eine VM an Ziel 1 und optional den zweiten Ort sichern. Jedes Ziel kann ein Proxmox-Storage oder ein externes
     Ziel sein (S3, SFTP, FTP, Borg, Restic, Rclone – über die Zwischenablage). one_off: einmalige Sicherung, auf
     Proxmox-Storages wird dabei nichts aufgeräumt."""
@@ -236,7 +239,7 @@ def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False) -> l
                                        "(Inhaltstyp „VZDump backup file“ oder PBS)")
         upid = client.vzdump(vm["node"], vm["vmid"], storage, f"syschecker-Plan {p['name']}",
                              pbs=st["type"] == "pbs", prune=prune, compress=compress)
-        client.wait_task(vm["node"], upid, timeout=6 * 3600)
+        client.wait_task(vm["node"], upid, timeout=6 * 3600, on_progress=progress)
         dumped[storage] = client.task_log(vm["node"], upid)
         return dumped[storage]
 
@@ -300,7 +303,9 @@ def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None,
         try:
             client = (client_for or (lambda v: _client_for(db, v, timeout=60)))(vm)
             proxmox.locate(db, vm, client)
-            msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, one_off=True))
+            msg = "gesichert auf " + " und ".join(_backup(
+                db, client, vm, p, one_off=True,
+                progress=lambda text: db.execute("UPDATE vm_backup_now SET message = ? WHERE id = ?", (text, rid))))
             db.execute("UPDATE vm_backup_now SET state = 'ok', message = ?, finished_at = ? WHERE id = ?",
                        (msg, now(), rid))
             tasks.log_line(db, tid, msg)

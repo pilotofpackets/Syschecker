@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -112,6 +113,15 @@ def _asset_version() -> str:
 
 
 templates.env.globals["ASSET_V"] = _asset_version()
+
+
+def _percent(text) -> int | None:
+    """„… Upload 15 %“ -> 15 (für Fortschrittsbalken), sonst None."""
+    m = re.search(r"(\d{1,3}) ?%", str(text or ""))
+    return min(100, int(m.group(1))) if m else None
+
+
+templates.env.filters["percent"] = _percent
 templates.env.globals["tz_label"] = usertz.label       # Fußzeile/Konto: „Europe/Berlin (CEST)“
 templates.env.globals["TZ_NAMES"] = usertz.names
 templates.env.globals["profile_summary"] = hostplan.profile_summary   # Bauplan: gesperrte Werte „aus Profil“

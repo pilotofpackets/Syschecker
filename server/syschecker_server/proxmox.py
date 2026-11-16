@@ -277,6 +277,23 @@ SETUP_HINT = ("Lösung: einmal VM-Sicherung → Ziele → „Nodes einrichten“
               "als root ausführen – danach installiert der Node fehlende Programme selbst nach.")
 
 
+_DUMP_PCT = re.compile(r"INFO:\s+(\d{1,3})% \(([^)]*)\)")
+_HOOK_PROGRESS = re.compile(r"syschecker-progress: (.+)$")
+
+
+def progress_text(lines: list[str]) -> str:
+    """Letzter Stand aus dem vzdump-Protokoll: „Sicherung 45 % (2.0 GiB von 4.5 GiB)“ oder vom Upload-Hook
+    „Upload 15 %“."""
+    for line in reversed(lines or []):
+        m = _HOOK_PROGRESS.search(line)
+        if m:
+            return m.group(1).strip()[:120]
+        m = _DUMP_PCT.search(line)
+        if m:
+            return f"Sicherung {m.group(1)} % ({m.group(2).replace(' of ', ' von ')})"[:120]
+    return ""
+
+
 def explain_failure(log_text: str, node: str = "") -> str:
     """Verständliche Erklärung zu bekannten Fehlern im Proxmox-Protokoll (Sicherung, Upload ans externe Ziel)."""
     t = log_text or ""
@@ -574,9 +591,21 @@ class ProxmoxClient:
         rows = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/log?limit={int(limit)}") or []
         return [str(r.get("t", "")) for r in rows]
 
-    def wait_task(self, node: str, upid: str, timeout: int = 600) -> None:
+    def wait_task(self, node: str, upid: str, timeout: int = 600, on_progress=None) -> None:
+        """Auf eine Proxmox-Aufgabe warten. on_progress(text): Fortschritt aus dem Protokoll (Sicherung 45 %,
+        Upload 15 % …), höchstens alle 8 s."""
         deadline = time.time() + timeout
+        shown, last_poll = "", 0.0
         while time.time() < deadline:
+            if on_progress and time.time() - last_poll >= 8:
+                last_poll = time.time()
+                try:
+                    text = progress_text(self.task_log(node, upid, limit=5000))
+                    if text and text != shown:
+                        shown = text
+                        on_progress(text)
+                except Exception:  # noqa: BLE001 – Fortschritt ist nur eine Anzeige
+                    pass
             st = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/status") or {}
             if st.get("status") == "stopped":
                 if st.get("exitstatus") != "OK":
