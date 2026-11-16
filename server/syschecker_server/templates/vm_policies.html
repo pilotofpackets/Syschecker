@@ -258,7 +258,7 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
     <div class="enc-fields fields">
       <label class="field"><span class="enc-label">Passphrase</span>{% if tcfg.encrypt_pass %} <span class="badge ok">gesetzt</span>{% endif %}<input name="encrypt_pass" type="password" autocomplete="new-password" minlength="12" value="{{ tin.encrypt_pass or '' }}" placeholder="{{ 'unverändert lassen' if tcfg.encrypt_pass else 'mindestens 12 Zeichen' }}"></label>
       <label class="field">Passphrase wiederholen<input name="encrypt_pass2" type="password" autocomplete="new-password" value="{{ tin.encrypt_pass2 or '' }}" placeholder="{{ 'nur bei neuer Passphrase' if tcfg.encrypt_pass else '' }}"></label>
-      <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="secondary small" id="gen-pass">Sichere Passphrase erzeugen</button><code id="gen-out" class="mono" style="display:none"></code><button type="button" class="secondary small" id="gen-copy" style="display:none">kopieren</button></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="secondary small" id="gen-pass">Sichere Passphrase erzeugen</button><code id="gen-out" class="mono" style="display:none"></code><button type="button" class="secondary small" id="gen-copy" data-copy-from="gen-out" style="display:none">Kopieren</button></div>
       <p class="help" style="grid-column:1/-1;margin:0"><strong>Gut aufheben</strong> (z. B. im Passwort-Manager) – ohne Passphrase lässt sich keine Sicherung wiederherstellen, auch nicht von uns. Verfahren: AES-256 (<code>openssl enc -aes-256-cbc -pbkdf2 -iter 200000</code>). Entschlüsseln: <code>openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in DATEI.enc -out DATEI</code>. Nach einer Änderung „Einrichtung auf den Nodes“ erneut ausführen.</p>
     </div>
   </div></div>
@@ -288,9 +288,6 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
       f.elements.encrypt_pass.value = s; f.elements.encrypt_pass2.value = s;
       var o = document.getElementById('gen-out'); o.textContent = s; o.style.display = '';
       document.getElementById('gen-copy').style.display = '';
-    });
-    document.getElementById('gen-copy').addEventListener('click', function () {
-      if (navigator.clipboard) navigator.clipboard.writeText(document.getElementById('gen-out').textContent);
     });
     if (!dlg.open) dlg.showModal();
     dlg.addEventListener('close', function () { if (/[?&]target=/.test(location.search)) history.replaceState(history.state, '', '/vm-policies#ziele'); });
