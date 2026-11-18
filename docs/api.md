@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**407 Endpunkte.**
+**408 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -277,7 +277,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | PUT | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Update Cluster |
 | POST | `/api/v1/proxmox/clusters/{cluster_id}/test` | admin | Verbindungstest wie „Speichern“ in der Weboberfläche. Fehler der Verbindung stehen in error (ok = false); endpoints prüft jede Node-Adresse einzeln ([{url, ok, error}]). |
 | GET | `/api/v1/proxmox/firstboot-snippet` | admin | Cloud-Init-Snippet, das auf dem Snippet-Storage der Nodes liegen muss (enthält kein Geheimnis). |
-| GET | `/api/v1/proxmox/health` | viewer | Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme. |
+| GET | `/api/v1/proxmox/health` | viewer | Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme. Je Node ausstehende Updates nur zur Anzeige: ``updates`` (Anzahl), ``update_list`` (package, old, new, origin, k |
 | POST | `/api/v1/proxmox/health/check` | operator | Jetzt prüfen (sonst alle 5 Minuten); liefert die Probleme je Umgebung. |
 | GET | `/api/v1/proxmox/health/settings` | viewer | Api Health Settings |
 | PUT | `/api/v1/proxmox/health/settings` | admin | Grenzwerte: storage_warn/storage_crit (%), forecast_days, cert_days, mem_warn (%), load_factor, enabled. |
@@ -321,13 +321,14 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
-| GET | `/api/v1/vm-backup-targets` | admin | Sicherungsziele (Zugangsdaten nur als gesetzt/nicht gesetzt). |
+| GET | `/api/v1/vm-backup-targets` | admin | Sicherungsziele (Zugangsdaten nur als gesetzt/nicht gesetzt), mit „transfer“ (was je Lauf übertragen wird), „limits“ (Bandbreite, Upload-Zeitfenster) und bei externen Zielen dem Stand auf den Proxmox-Nodes mit Agent (nod |
 | POST | `/api/v1/vm-backup-targets` | admin | Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"}, {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …} oder Restic auf einer Storage Box mit Passwort: {"typ |
 | DELETE | `/api/v1/vm-backup-targets/{tid}` | admin | Target Delete |
 | PUT | `/api/v1/vm-backup-targets/{tid}` | admin | Leere Geheimnisse behalten ihren bisherigen Wert. |
 | GET | `/api/v1/vm-backup-targets/{tid}/items` | admin | Was am externen Ziel liegt (vom Proxmox-Node nach jedem Sicherungslauf gemeldet): {"ts": Stand, "items": [{vmid, id, ts, name, size, restore_commands}]}, neueste zuerst; optional nur eine VM. restore_commands holt den St |
 | POST | `/api/v1/vm-backup-targets/{tid}/nodes` | admin | Ziel per syschecker-Agent auf den Proxmox-Nodes einrichten – statt den Befehl zu kopieren. Je Node ein Job „Sicherungsziel auf dem Proxmox-Node einrichten“ (installiert höchstens rclone/restic/borgbackup, nie Updates). S |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Befehle zum Einrichten des Upload-Hooks auf den Proxmox-Nodes (enthalten Zugangsdaten). |
+| GET | `/api/v1/vm-backup-targets/{tid}/space` | admin | Platz am externen Ziel (vom Proxmox-Node nach jedem Sicherungslauf gemeldet, Agent ab 0.11.22): ``state`` mit used (von den Sicherungen belegt), total/free (null, wenn das Ziel es nicht meldet, z. B. S3), pct, forecast_d |
 | GET | `/api/v1/vm-policies` | viewer | Policies List |
 | POST | `/api/v1/vm-policies` | admin | Policy Create |
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |

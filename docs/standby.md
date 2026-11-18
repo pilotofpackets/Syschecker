@@ -9,9 +9,9 @@ English version: [en/standby.md](en/standby.md)
 | | SQLite (Standard) | PostgreSQL |
 |---|---|---|
 | Einrichtung | nichts zu tun | Datenbank-Server, `SYSCHECKER_DATABASE_URL` |
-| syschecker-Server | einer | mehrere an derselben Datenbank (einer aktiv, die anderen Standby) |
+| syschecker-Server | einer | mehrere an derselben Datenbank – als Standby oder alle gleichzeitig hinter einem Load Balancer |
 | Ausfall des syschecker-Servers | Ausfall, bis er wieder läuft bzw. aus dem Backup neu aufgesetzt ist | der Standby übernimmt nach etwa 30 s |
-| Ausfall der Datenbank | – | mit einer Standby-Datenbank (Streaming-Replikation): umschalten, siehe [Teil 4](#4-ausfall-der-datenbank) |
+| Ausfall der Datenbank | – | mit einer Standby-Datenbank (Streaming-Replikation): umschalten, siehe [Teil 5](#5-ausfall-der-datenbank) |
 | Backups | wie bisher | wie bisher (gleiches Format), zusätzlich gerne `pg_dump`/pgBackRest |
 
 ## 1. Wie es funktioniert
@@ -36,7 +36,8 @@ English version: [en/standby.md](en/standby.md)
   Verbindung, gibt PostgreSQL die Sperre nach etwa 30 Sekunden frei, und der Standby übernimmt. Es gibt also nie zwei
   gleichzeitig laufende Zeitpläne – auch nicht, wenn beide Server noch leben, sich aber nicht sehen.
 - **Weboberfläche, API und Agents** beantworten beide Server. Damit Admins und Agents immer einen erreichen, zeigt ein
-  gemeinsamer Name auf beide: eine **virtuelle IP** mit keepalived (empfohlen, Beispiel unten) oder ein Load Balancer.
+  gemeinsamer Name auf beide: eine **virtuelle IP** mit keepalived (empfohlen, Beispiel unten) oder ein
+  [Load Balancer](#mehrere-server-gleichzeitig-hinter-einem-load-balancer), der die Anfragen auf alle verteilt.
 - Schreibende Transaktionen laufen nacheinander (wie bei SQLite), über eine zweite Sperre in der Datenbank.
 
 Welcher Server gerade aktiv ist: **Über syschecker → Server und Datenbank**, per API `GET /api/v1/system/nodes`
@@ -165,6 +166,62 @@ Voraussetzung: PostgreSQL nach Variante B, beide syschecker-Server erreichen die
 VM-Sicherung oder ein Snapshot), brechen ab. Unter **Jobs** erscheinen sie als abgebrochen; ihre Sperren werden nach
 spätestens 30 Minuten frei, danach startet der Plan beim nächsten Termin wieder. Ein Update-Job an einen Agent
 läuft auf dem Host weiter und wird an den anderen Server gemeldet.
+
+### Mehrere Server gleichzeitig hinter einem Load Balancer
+
+Statt der virtuellen IP kann ein Load Balancer (HAProxy, nginx, eine Appliance oder der Load Balancer eines
+Rechenzentrums) die Anfragen auf **alle** syschecker-Server verteilen: Oberfläche, API, App und Agents beantwortet
+dann jeder Server. Die Hintergrund-Dienste laufen weiterhin nur auf dem aktiven Server (siehe oben). Das bringt mehr
+Leistung für viele gleichzeitige Admins und Agents und übersteht den Ausfall eines Servers ohne Umschalten.
+
+1. **Server einrichten** wie oben in Schritt 1 und 2 (dieselbe `deploy/.env`, dieselben Dateien), beliebig viele.
+2. **Gemeinsamer Name:** `SYSCHECKER_DOMAIN` und `SYSCHECKER_PUBLIC_URL` zeigen auf den Load Balancer.
+3. **Echte Absender-Adresse durchreichen.** Caddy lässt Oberfläche und API nur aus `SYSCHECKER_ADMIN_NETS` zu, und
+   syschecker sperrt Adressen nach Fehlversuchen. Sieht der Server nur die Adresse des Load Balancers, greift beides
+   nicht mehr (der Load Balancer steht meist in einem privaten Netz – dann käme jeder durch). Zwei Wege:
+   - **Load Balancer auf HTTP-Ebene** (HAProxy `mode http`, nginx `proxy_pass`): Er setzt `X-Forwarded-For`. Auf
+     **allen** syschecker-Servern in `deploy/.env` seine Adressen eintragen, mit Leerzeichen getrennt:
+     `SYSCHECKER_LB_NETS=10.10.0.5 10.10.0.6`. Nur von diesen Adressen glauben Caddy und syschecker dem Kopf; von
+     allen anderen zählt weiter der Absender der Verbindung.
+   - **Load Balancer auf TCP-Ebene, der die Absender-Adresse behält** (Linux IPVS/LVS im Modus DR oder NAT, z. B.
+     keepalived `virtual_server`): nichts weiter einzustellen, `SYSCHECKER_LB_NETS` leer lassen.
+
+   **Nicht geeignet** ist ein TCP-Load-Balancer, der die Verbindung selbst neu aufbaut (HAProxy `mode tcp`, nginx
+   `stream`) – alle Anfragen kämen von seiner Adresse.
+4. **Gesundheitsprüfung:** `GET /healthz` – antwortet nur mit 200, wenn syschecker läuft **und** die Datenbank
+   erreicht. Prüfen über HTTPS mit dem gemeinsamen Namen (SNI), denn Caddy liefert das Zertifikat nur für diesen Namen.
+5. **Lange Verbindungen erlauben:** Der Live-Stream der App (`/api/v1/app/stream`) bleibt offen, große Downloads
+   (Installer-ISO beim PXE) dauern. Zeitlimits des Load Balancers mindestens 30 Minuten, Antworten nicht puffern.
+
+„Sticky Sessions“ sind **nicht** nötig: Die Anmeldung steckt in einem signierten Cookie, dessen Schlüssel in der
+Datenbank liegt; Zustände wie „Sicherung läuft gerade“ und alle Sperren liegen ebenfalls in der Datenbank, der
+Live-Stream liest neue Ereignisse aus ihr. Jede Anfrage kann also an einen anderen Server gehen.
+
+Beispiel HAProxy (`/etc/haproxy/haproxy.cfg`, Auszug). Der Load Balancer nimmt TLS mit demselben Zertifikat an
+(`deploy/tls/server.crt` und `server.key` zusammen in einer Datei) und spricht mit den Servern wieder über TLS, geprüft
+gegen eure CA:
+
+```
+frontend syschecker
+    bind :443 ssl crt /etc/haproxy/syschecker.pem
+    mode http
+    option forwardfor
+    timeout client 1h
+    default_backend syschecker
+
+backend syschecker
+    mode http
+    balance roundrobin
+    timeout server 1h
+    option httpchk
+    http-check send meth GET uri /healthz hdr Host syschecker.firma.lan
+    default-server check ssl verify required ca-file /etc/haproxy/syschecker-ca.crt sni str(syschecker.firma.lan) check-sni syschecker.firma.lan
+    server a 10.10.0.11:443
+    server b 10.10.0.12:443
+```
+
+Auf den syschecker-Servern dazu `SYSCHECKER_LB_NETS=<Adresse des HAProxy>`. Port 8000 (nur PXE und Installer) kann
+direkt auf einen der Server zeigen oder ebenfalls über den Load Balancer laufen.
 
 ## 5. Ausfall der Datenbank
 

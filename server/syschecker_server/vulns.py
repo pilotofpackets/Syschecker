@@ -28,7 +28,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
-from . import tlsctx, versions
+from . import runlock, tlsctx, versions
 from .db import Database, now, update_counts
 
 log = logging.getLogger("syschecker.vulns")
@@ -161,7 +161,7 @@ def needed_buckets(db: Database) -> list[str]:
 
 
 _lock = threading.Lock()
-_state = {"running": False}
+RUNLOCK = "vulns:sync"
 
 
 def sync(db: Database, settings=None, buckets: list[str] | None = None, fetch=None, workers: int = 16) -> dict:
@@ -238,30 +238,35 @@ def _record(db: Database, bucket: str, last_modified: str | None, count: int, er
 
 
 def sync_and_match(db: Database, settings, notifier=None) -> None:
+    # Sperre in der Datenbank: läuft auch nur einmal, wenn mehrere Prozesse oder Server ihn anstoßen
     if not _lock.acquire(blocking=False):
         return
-    _state["running"] = True
     try:
-        sync(db, settings)
-        new = match_all(db)
-        if notifier is not None:
-            notify_new(notifier, db, new)
-    except Exception:  # noqa: BLE001 - Hintergrund-Thread
-        log.exception("Abgleich der Sicherheitsmeldungen")
+        if not runlock.acquire(db, RUNLOCK):
+            return
+        try:
+            sync(db, settings)
+            new = match_all(db)
+            if notifier is not None:
+                notify_new(notifier, db, new)
+        except Exception:  # noqa: BLE001 - Hintergrund-Thread
+            log.exception("Abgleich der Sicherheitsmeldungen")
+        finally:
+            runlock.release(db, RUNLOCK)
     finally:
-        _state["running"] = False
         _lock.release()
 
 
 def start_background(db: Database, settings, notifier=None) -> bool:
-    if _state["running"]:
+    if running(db):
         return False
     threading.Thread(target=sync_and_match, args=(db, settings, notifier), name="vuln-sync", daemon=True).start()
     return True
 
 
-def running() -> bool:
-    return _state["running"]
+def running(db: Database) -> bool:
+    """Läuft gerade ein Abgleich – in irgendeinem Prozess oder auf irgendeinem syschecker-Server?"""
+    return _lock.locked() or runlock.held(db, RUNLOCK)
 
 
 def scheduled_task(db: Database, settings, notifier=None):

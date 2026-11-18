@@ -36,6 +36,7 @@ services:
       # Nur Caddy (feste Adresse unten) darf X-Forwarded-* setzen – sonst könnte jemand HTTPS oder seine IP
       # in Audit-Log, Kontosperre und Freigabe vortäuschen.
       SYSCHECKER_TRUSTED_PROXIES: "172.30.53.2"
+      SYSCHECKER_LB_NETS: ${SYSCHECKER_LB_NETS:-}
     depends_on:
       worker:
         condition: service_healthy
@@ -48,6 +49,7 @@ services:
     environment:
       SYSCHECKER_ROLE: ingest
       SYSCHECKER_TRUSTED_PROXIES: "172.30.53.2"
+      SYSCHECKER_LB_NETS: ${SYSCHECKER_LB_NETS:-}
     depends_on:
       worker:
         condition: service_healthy
@@ -75,6 +77,8 @@ services:
       SYSCHECKER_TLS_MODE: ${SYSCHECKER_TLS_MODE:-files}
       # Netze, aus denen Oberfläche und Benutzer-API erreichbar sind (Admin-LAN, VPN). Agent-Pfade gelten überall.
       SYSCHECKER_ADMIN_NETS: ${SYSCHECKER_ADMIN_NETS:-private_ranges}
+      # Load Balancer vor mehreren syschecker-Servern (docs/standby.md) – ohne Load Balancer nicht setzen
+      SYSCHECKER_LB_NETS: ${SYSCHECKER_LB_NETS:-127.0.0.1/32}
     depends_on:
       - web
       - ingest

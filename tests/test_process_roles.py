@@ -133,3 +133,23 @@ def test_refresh_soon_reaches_other_process(tmp_path, monkeypatch):
     task(time.time())                              # … die Datenbank schon
     task(time.time())                              # danach wieder im normalen Takt
     assert len(started) == 2
+
+
+def test_trusted_proxies_include_load_balancers():
+    """Hinter einem Load Balancer zählt dessen X-Forwarded-For auch für syschecker selbst (Kontosperre, Audit);
+    Tippfehler werden ignoriert statt alles freizugeben."""
+    from syschecker_server.main import trusted_proxies
+    assert trusted_proxies({}) == "127.0.0.1"
+    assert trusted_proxies({"SYSCHECKER_TRUSTED_PROXIES": "172.30.53.2",
+                            "SYSCHECKER_LB_NETS": "10.0.0.5 10.0.1.0/24,172.30.53.2"}) == \
+        "172.30.53.2,10.0.0.5,10.0.1.0/24"
+    assert trusted_proxies({"SYSCHECKER_TRUSTED_PROXIES": "172.30.53.2", "SYSCHECKER_LB_NETS": "lb.example"}) == \
+        "172.30.53.2"
+
+
+def test_caddy_trusts_only_configured_load_balancers():
+    text = (ROOT / "deploy" / "Caddyfile").read_text()
+    assert "trusted_proxies static {$SYSCHECKER_LB_NETS:127.0.0.1/32}" in text
+    assert "@outside not client_ip {$SYSCHECKER_ADMIN_NETS:private_ranges}" in text and "remote_ip" not in text
+    compose = (ROOT / "deploy" / "docker-compose.yml").read_text()
+    assert "SYSCHECKER_LB_NETS: ${SYSCHECKER_LB_NETS:-127.0.0.1/32}" in compose     # Caddy nie mit leerer Liste

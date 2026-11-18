@@ -217,3 +217,24 @@ def test_node_disks_smart_and_wearout(app, web, pve):
     assert "disk:pve1/S5GXNX0R:wear" not in {i["key"] for i in pvemon.check_cluster(db, c)["issues"]}
     page = web.get("/proxmox-health").text
     assert "Festplatten" in page and "SMART-Fehler" in page and "85 % abgenutzt" in page and 'name="wear_warn"' in page
+
+
+def test_node_updates_listed_read_only(app, web, api, pve):
+    """Updates der Nodes: Paketliste mit Kernel-/QEMU-Hinweis – nur Anzeige, syschecker stößt nichts an."""
+    pve.apt_updates = [
+        {"Package": "pve-manager", "OldVersion": "8.2.4", "Version": "8.2.7", "Origin": "Proxmox"},
+        {"Package": "proxmox-kernel-6.8", "OldVersion": "6.8.12-1", "Version": "6.8.12-4", "Origin": "Proxmox"},
+        {"Package": "pve-qemu-kvm", "OldVersion": "9.0.2-2", "Version": "9.0.2-4", "Origin": "Proxmox"},
+        {"Package": "openssl", "OldVersion": "3.0.14-1~deb12u1", "Version": "3.0.15-1~deb12u1", "Origin": "Debian"}]
+    node = pvemon.collect(proxmox.ProxmoxClient(cluster(app), timeout=10))["nodes"][0]
+    assert node["updates"] == 4 and node["update_kernel"] and node["update_qemu"]
+    assert [(u["package"], u["kind"]) for u in node["update_list"]] == [
+        ("proxmox-kernel-6.8", "kernel"), ("pve-qemu-kvm", "qemu"), ("pve-manager", "pve"), ("openssl", "other")]
+    assert node["update_list"][3] == {"package": "openssl", "old": "3.0.14-1~deb12u1", "new": "3.0.15-1~deb12u1",
+                                      "origin": "Debian", "kind": "other"}
+    pvemon.check_all(app.state.db)
+    issue = next(i for i in api.get("/api/v1/proxmox/health").json()[0]["issues"] if i["key"] == "node:pve1:updates")
+    assert issue["severity"] == "info" and "Neustart des Nodes" in issue["message"]
+    page = web.get("/proxmox-health").text
+    assert "proxmox-kernel-6.8" in page and "nie Updates" in page and "neuer Kernel" in page
+    assert {m for m, _, _ in pve.calls} == {"GET"}                       # nichts installiert, nichts angestoßen

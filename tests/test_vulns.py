@@ -251,3 +251,18 @@ def test_vulns_without_available_update_are_separated(app, client, web):
     assert "altes Paket – entfernen" in page and ">Alten Kernel entfernen (" in page
     # entfernt werden genau die Pakete des alten Kernels – nicht per autoremove (behält den Vorgänger-Kernel)
     assert 'name="type" value="remove"' in page and "linux-image-6.8.0-147" not in page.split("Alten Kernel entfernen")[0].rsplit("<form", 1)[-1]
+
+
+def test_sync_runs_once_across_processes(app):
+    """Der Abgleich hält eine Sperre in der Datenbank: läuft er in einem anderen Prozess oder auf einem anderen
+    syschecker-Server, startet kein zweiter."""
+    from syschecker_server import runlock
+    db = app.state.db
+    assert not vulns.running(db)
+    assert runlock.acquire(db, vulns.RUNLOCK)
+    try:
+        assert vulns.running(db)
+        assert vulns.start_background(db, None) is False
+    finally:
+        runlock.release(db, vulns.RUNLOCK)
+    assert not vulns.running(db)

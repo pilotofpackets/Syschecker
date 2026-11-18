@@ -533,3 +533,67 @@ def test_transfer_stats_and_mode():
     assert "nur Änderungen" in backuptargets.transfer_mode({"type": "restic"})
     assert "ganze Sicherung" in backuptargets.transfer_mode({"type": "s3"})
     assert backuptargets.transfer_mode({"type": "pve"}) == ""
+
+
+def test_umlauts_from_proxmox_log_repaired(app, web, pve):
+    """Proxmox liefert Protokollzeilen doppelt kodiert („geprÃ¼ft“) – syschecker zeigt „geprüft“."""
+    from syschecker_server import backuptargets, proxmox
+    assert proxmox.fix_mojibake("Restic-Repository geprÃ¼ft") == "Restic-Repository geprüft"
+    assert proxmox.fix_mojibake("schon richtig: geprüft") == "schon richtig: geprüft"
+    db = app.state.db
+    tid = add_target(web, name="Box", type="restic", via_storage="stage", keep="7",
+                     restic_repo="sftp://u1@u1.your-storagebox.de:23//home/restic", restic_sftp_pass="pw",
+                     restic_known_host="ssh-ed25519 AAAAC3box\nssh-rsa AAAAB3box", encrypt="on",
+                     encrypt_pass="r" * 16, encrypt_pass2="r" * 16)
+    db.execute("INSERT INTO backup_target_checks(target_id, ts, ok, message) VALUES(?, ?, 1, ?)",
+               (tid, int(time.time()) - 7200, "Restic-Repository geprÃ¼ft (Struktur und 5 % der Daten gelesen)"))
+    page = web.get("/vm-policies").text
+    assert "Restic-Repository geprüft" in page and "vor vor" not in page
+    assert backuptargets.last_check(db, tid)["message"].startswith("Restic-Repository geprüft")
+
+
+def test_upload_window_and_bandwidth(app, web, api, pve, monkeypatch):
+    """Bandbreite (Mbit/s -> KiB/s für die Werkzeuge) und Upload-Zeitfenster je Ziel: geplante Läufe warten, bis das
+    Fenster offen ist; von Hand gestartete laufen sofort."""
+    from syschecker_server import backuptargets, pvenodes
+    from syschecker_server.scheduling import timezone
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    base = {"name": "Box", "type": "restic", "via_storage": "box-up", "keep": "7",
+            "restic_repo": "s3:https://s3.example/b", "restic_key": "", "encrypt_pass": "ein-langes-passwort"}
+    for bad, err in (({"bwlimit": "-1"}, "Bandbreite"), ({"window": "22-6"}, "Upload-Zeitfenster"),
+                     ({"window": "22:00-22:00"}, "verschieden")):
+        r = web.post("/vm-backup-targets", data=dict(base, **bad))
+        assert err in r.text and backuptargets.by_name(db, "Box") is None
+        assert 'value="ein-langes-passwort"' in r.text or "ein-langes-passwort" in r.text      # nichts verloren
+    tid = add_target(web, **dict(base, bwlimit="50", window=" 22:00 – 6:00 "))
+    t = backuptargets.get(db, tid)
+    assert t["cfg"]["bwlimit"] == 50 and t["cfg"]["window"] == "22:00-06:00"
+    assert backuptargets.bw_kib(t) == 6104 and "BWLIMIT=6104" in backuptargets.install_script(t)
+    assert pvenodes.params(t)["bwlimit"] == 6104
+    assert backuptargets.limits_text(t) == "max. 50 Mbit/s, geplante Uploads 22:00–06:00 Uhr"
+    out = next(x for x in api.get("/api/v1/vm-backup-targets").json() if x["id"] == tid)
+    assert out["limits"].startswith("max. 50") and out["config"]["window"] == "22:00-06:00"
+    assert "höchstens 50 Mbit/s" in web.get("/vm-policies").text
+    tz = timezone(db)
+    at = lambda h, m=0: datetime(2026, 10, 12, h, m, tzinfo=tz)                    # noqa: E731 – Montag
+    for h, inside in ((21, False), (22, True), (23, True), (3, True), (6, False), (12, False)):
+        assert backuptargets.window_open(t, at(h)) is inside, h
+    assert backuptargets.window_open(backuptargets.get(db, add_target(web, name="PBS", type="pve", storage="pbs")),
+                                     at(12))                                         # Proxmox-Storage: immer
+    web.post("/vm-policies", data={"name": "Tag", "kind": "backup", "target": "all", "target1_id": tid,
+                                   "keep": "7", "time": "12:00", "days": ["1"], "enabled": "1"})
+    p = db.one("SELECT * FROM vm_policies WHERE name = 'Tag'")
+    started = []
+    monkeypatch.setattr(vmpolicy, "start", lambda db_, p_, by="": started.append(p_["id"]) or True)
+    tick = vmpolicy.scheduled_task(db)
+    tick(at(12, 1).timestamp())                                                      # fällig, Fenster zu -> wartet
+    row = db.one("SELECT * FROM vm_policies WHERE id = ?", (p["id"],))
+    assert not started and row["waiting_since"] and "wartet auf das Upload-Zeitfenster (22:00–06:00 Uhr)" in \
+        row["last_result"]
+    assert next(x for x in api.get("/api/v1/vm-policies").json() if x["id"] == p["id"])["waiting"] is True
+    assert "⏸ wartet auf das Upload-Zeitfenster" in web.get("/vm-policies").text
+    tick(at(20).timestamp())                                                         # nach CATCH_UP: wartet weiter
+    assert not started
+    tick(at(22, 1).timestamp())                                                      # Fenster offen -> Start
+    assert started == [p["id"]]

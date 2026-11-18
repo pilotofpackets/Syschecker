@@ -76,3 +76,32 @@ def test_page_and_api(app, web, api, pve):
     data = api.get("/api/v1/backups/coverage").json()
     assert data["counts"]["all"] == 1 and data["vms"][0]["checks"][0]["key"] == "plan"
     assert 'href="/backups"' in web.get("/dashboard").text                       # im Menü
+
+
+def test_external_target_only_counts(app, web, pve):
+    """Restic als einziges Ziel: die Datei in der Zwischenablage ist nach dem Upload weg, Proxmox kennt keine
+    Sicherung – trotzdem ist die VM gesichert und außer Haus (nicht „nie gesichert“)."""
+    from syschecker_server import backuptargets, vmbackup
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    vm = _vm(db)
+    _set_backups(db, vm)                                   # in Proxmox: nichts
+    web.post("/vm-backup-targets", data={
+        "name": "Storage Box", "type": "restic", "via_storage": "cloud-backup", "keep": "7",
+        "restic_repo": "sftp://u1@u1.your-storagebox.de:23//home/restic", "restic_sftp_pass": "pw",
+        "restic_known_host": "ssh-ed25519 AAAAC3box\nssh-rsa AAAAB3box", "encrypt": "on",
+        "encrypt_pass": "r" * 16, "encrypt_pass2": "r" * 16})
+    tid = backuptargets.by_name(db, "Storage Box")["id"]
+    web.post("/vm-policies", data={"name": "test", "kind": "backup", "target": "all", "target1_id": str(tid),
+                                   "keep": "7", "time": "01:30", "days": list("1234567"), "enabled": "1"})
+    pid = db.one("SELECT id FROM vm_policies")["id"]
+    row = backupcover.overview(db)["vms"][0]
+    assert {c["key"]: c["state"] for c in row["checks"]}["fresh"] == "crit"         # noch kein Lauf
+    db.execute("INSERT INTO vm_policy_runs(policy_id, ts, vm, ok, message) VALUES(?, ?, ?, 1, 'ok')",
+               (pid, int(time.time()) - 18 * 3600, f"Standort A/{vm['vmid']} {vm['name']}"))
+    row = backupcover.overview(db)["vms"][0]
+    states = {c["key"]: c["state"] for c in row["checks"]}
+    assert states["fresh"] == "ok" and states["offsite"] == "ok", row["gaps"]
+    assert row["last_storage"] == "Storage Box" and "noch nie gesichert" not in " ".join(row["gaps"])
+    assert not any(v["vmid"] == vm["vmid"] for v in vmbackup.evaluate(db, dict(vmbackup.health.config(db),
+                                                                               vm_backup_days=2)))

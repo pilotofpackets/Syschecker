@@ -127,3 +127,64 @@ def test_check_recorded_and_shown(app, web):
     backuptargets.record_check(db, t, False, "Ziel nicht lesbar: 403")
     last = backuptargets.last_check(db, t["id"])
     assert not last["ok"] and last["message"] == "Ziel nicht lesbar: 403"
+
+
+def test_bandwidth_limit_passed_to_tools(env, tmp_path):
+    """BWLIMIT (KiB/s) aus der Ziel-Einstellung: rclone --bwlimit, restic --limit-upload, borg --upload-ratelimit
+    (ältere Borg: --remote-ratelimit); ohne Grenze kein Schalter."""
+    log = tmp_path / "args.log"
+    bindir = tmp_path / "bin"
+    real_rclone = (bindir / "rclone").read_text()
+    (bindir / "rclone").write_text(real_rclone.replace("import json, os, shutil, sys\n", "import json, os, shutil, sys\n"
+                                   f"open({str(log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n", 1))
+    rc, out = env["run"]("backup-end", RCLONE_CONF + "BWLIMIT=6104\n")
+    assert rc == 0 and "höchstens 50 Mbit/s" in out, out
+    assert all("--bwlimit=6104K" in line for line in log.read_text().splitlines())
+    log.unlink()
+    rc, out = env["run"]("backup-end", RCLONE_CONF)
+    assert rc == 0 and "--bwlimit" not in log.read_text() and "höchstens" not in out
+    # Restic und Borg: Aufrufe mitschreiben
+    for tool, help_text in (("restic", ""), ("borg", "--upload-ratelimit RATE")):
+        (bindir / tool).write_text(f"#!/bin/bash\necho \"{tool} $*\" >> {log}\n"
+                                   f"[ \"$1\" = create ] && [ \"$2\" = --help ] && echo '{help_text}'\nexit 0\n")
+        (bindir / tool).chmod(0o755)
+    env["run"]("backup-end", "MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\nBWLIMIT=512\n",
+               storage="stage-restic")
+    assert any(line.startswith("restic --limit-upload 512 backup") for line in log.read_text().splitlines()), \
+        log.read_text()
+    backup = tmp_path / "dump" / "vzdump-qemu-100-2026_11_11-01_00_00.vma.zst"
+    backup.write_bytes(b"x" * 4096)               # Restic/Borg löschen die Datei nach dem Upload
+    env["run"]("backup-end", "MODE=borg\nREPO=ssh://u@h:23/./b\nKEEP=7\nBWLIMIT=512\n", storage="stage-borg")
+    assert any(line.startswith("borg create --upload-ratelimit 512 --stats") for line in log.read_text().splitlines())
+    (bindir / "borg").write_text(f"#!/bin/bash\necho \"borg $*\" >> {log}\nexit 0\n")      # Borg 1.1
+    backup.write_bytes(b"x" * 4096)
+    env["run"]("backup-end", "MODE=borg\nREPO=ssh://u@h:23/./b\nKEEP=7\nBWLIMIT=512\n", storage="stage-borg")
+    assert any(line.startswith("borg create --remote-ratelimit 512 --stats") for line in log.read_text().splitlines())
+
+
+def test_space_reported_at_job_end(env, tmp_path):
+    """Am Ende des Laufs meldet der Hook den Platz: belegt (rclone size / borg info / restic stats), gesamt und frei
+    (rclone about) – unbekannte Werte als „-“."""
+    bindir = tmp_path / "bin"
+    real = (bindir / "rclone").read_text()
+    (bindir / "rclone").write_text(real.replace('cmd = args[0]\n', 'cmd = args[0]\n'
+        'if cmd == "size": print(\'{"count": 2, "bytes": 8192}\'); sys.exit(0)\n'
+        'if cmd == "about": print(\'{"total": 1000000, "used": 400000, "free": 600000}\'); sys.exit(0)\n', 1))
+    rc, out = env["run"]("job-end", RCLONE_CONF)
+    assert "syschecker-space: used=8192 total=1000000 free=600000" in out, out
+    from syschecker_server import targetspace
+    assert targetspace.parse(out.splitlines()) == {"used": 8192, "total": 1000000, "free": 600000}
+    # Restic mit SSH-Schlüssel: Platz per „rclone about“ über SFTP mit genau geprüften Teilen
+    log = tmp_path / "about.log"
+    (bindir / "rclone").write_text(real.replace('cmd = args[0]\n', 'cmd = args[0]\n'
+        f'if cmd == "about": open({str(log)!r}, "w").write(args[1]); print(\'{{"total": 10, "free": 4}}\'); sys.exit(0)\n', 1))
+    (bindir / "restic").write_text('#!/bin/bash\n[ "$1" = stats ] || [ "$3" = stats ] && echo \'{"total_size": 77}\'\n'
+                                   'exit 0\n')
+    (bindir / "restic").chmod(0o755)
+    rc, out = env["run"]("job-end", "MODE=restic\nREPO=sftp://u1@u1.your-storagebox.de:23//home/restic\nKEEP=7\n"
+                         "PASSFILE=/dev/null\nSSHKEY=/k\nKNOWN=/kh\n", storage="stage-restic")
+    assert "syschecker-space: used=77 total=10 free=4" in out, out
+    assert log.read_text() == ":sftp,host=u1.your-storagebox.de,user=u1,port=23,key_file=/k,known_hosts_file=/kh:/home/restic"
+    rc, out = env["run"]("job-end", "MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\n", storage="stage-s3")
+    assert "syschecker-space: used=77 total=- free=-" in out                     # S3: kein freier Platz
+    assert targetspace.parse(out.splitlines()) == {"used": 77, "total": None, "free": None}

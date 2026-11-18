@@ -283,7 +283,8 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 - Ein bekannter Host (gleiche Machine-ID) wird nur mit seinem bisherigen Token neu verschlüsselt; ohne landet die Anmeldung in der Freigabeliste.
 - Proxmox-VMs werden Hosts über Bauplan, dann SMBIOS-UUID und erst zuletzt über eine eindeutige MAC zugeordnet – ein Host kann sich keine fremde VM „holen“ (Snapshots, Neu-Aufsetzen).
 - **App (iPhone/iPad):** je Gerät ein Geräte-Token (Rechte wie im Web, auf dem Gerät nur nach Face ID lesbar) und ein Feed-Token, das ausschließlich Meldungen lesen darf; beide 90 Tage, gleitend verlängert, einzeln abmeldbar (Mein Konto, Verwaltung → App-Geräte). Apple Push überträgt keine Inhalte – auch der Ruf der Bereitschaft nur „Alarm – bitte bestätigen“ ([bereitschaft.md](bereitschaft.md)). Details: [app.md](app.md).
-- `X-Forwarded-*` gilt nur vom konfigurierten Reverse-Proxy (`SYSCHECKER_TRUSTED_PROXIES`; Docker: nur der Caddy-Container).
+- `X-Forwarded-*` gilt nur vom konfigurierten Reverse-Proxy (`SYSCHECKER_TRUSTED_PROXIES`; Docker: nur der Caddy-Container)
+  und von Load Balancern, die ausdrücklich in `SYSCHECKER_LB_NETS` stehen ([standby.md](standby.md#mehrere-server-gleichzeitig-hinter-einem-load-balancer)).
 - Audit-Log für Logins (auch fehlgeschlagene), Jobs, Profil- und Benutzeränderungen, bestätigte und erledigte Alarme.
 - Provisionierungs-Endpunkte verlangen das Registrierungs-Token. Ein Bauplan-Token gilt nur für das Profil seines Bauplans; ist das globale Token abgeschaltet, liefert es außer dem PXE-Einstieg nichts mehr. Unbekannte MACs installieren per PXE standardmäßig **nicht** automatisch.
 

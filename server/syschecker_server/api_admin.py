@@ -885,7 +885,7 @@ def vulns_sync(request: Request, user: str = Depends(api_role("operator")), db: 
     """Abgleich der Sicherheitsmeldungen im Hintergrund starten."""
     started = vulns.start_background(db, settings, request.app.state.notifier)
     db.audit(user, "vulns.sync", "")
-    return {"started": started, "running": vulns.running()}
+    return {"started": started, "running": vulns.running(db)}
 
 
 @router.get("/vulns")
@@ -896,7 +896,7 @@ def vulns_list(host: str = "", severity: str = "", user: str = Depends(api_role(
     return {"advisories": adminops.vuln_advisories(db, host, severity),
             "uncovered_hosts": [{"id": h["id"], "hostname": h["hostname"]} for h in hosts
                                 if not vulns.covered(h)],
-            "sync": db.query("SELECT * FROM vuln_sync ORDER BY bucket"), "running": vulns.running(),
+            "sync": db.query("SELECT * FROM vuln_sync ORDER BY bucket"), "running": vulns.running(db),
             "known": db.one("SELECT COUNT(*) AS n FROM vuln_advisories")["n"],
             "enabled": vulns.config(db, settings)["enabled"] == "1"}
 

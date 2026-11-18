@@ -6,6 +6,15 @@
 # Verteilung (docs/architektur.md): Agent- und Installer-Pfade -> ingest, alles andere -> web.
 # Die Liste entspricht server/syschecker_server/roles.py (INGEST_PREFIXES/INGEST_PATHS) – beide gemeinsam ändern.
 
+{
+	servers {
+		# Load Balancer vor mehreren syschecker-Servern (SYSCHECKER_LB_NETS, docs/standby.md): Nur von dort gilt
+		# X-Forwarded-For, damit die Sperre auf die Admin-Netze unten die echte Adresse sieht. Ohne Load Balancer
+		# steht hier 127.0.0.1/32 – von außen setzt dann niemand die Adresse.
+		trusted_proxies static {$SYSCHECKER_LB_NETS:127.0.0.1/32}
+	}
+}
+
 (tls-files) {
 	tls /tls/server.crt /tls/server.key
 }
@@ -31,7 +40,8 @@
 
 	handle {
 		# Oberfläche und Benutzer-API nur aus den Admin-Netzen (SYSCHECKER_ADMIN_NETS), sonst wie nicht vorhanden
-		@outside not remote_ip {$SYSCHECKER_ADMIN_NETS:private_ranges}
+		# client_ip = Absender; hinter einem Load Balancer aus SYSCHECKER_LB_NETS dessen X-Forwarded-For
+		@outside not client_ip {$SYSCHECKER_ADMIN_NETS:private_ranges}
 		respond @outside 404
 		reverse_proxy web:8000
 	}

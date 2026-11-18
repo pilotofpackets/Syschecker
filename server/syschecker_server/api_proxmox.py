@@ -20,7 +20,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from . import catalog, proxmox, restore, safety, vmmove, vms
+from . import catalog, proxmox, restore, runlock, safety, vmmove, vms
 from .db import Database
 from .deps import api_role, api_user, get_db
 from .provisioning import base_url, ca_pem
@@ -209,8 +209,26 @@ def list_update_guards(host_id: str = "", limit: int = 50, user: str = Depends(a
 # VM-Inventar
 # --------------------------------------------------------------------------
 
-_backup_jobs: dict[tuple[int, int], dict] = {}
-_backup_lock = threading.Lock()
+# „Jetzt sichern“ ohne Ziel (Backup-Storage der Umgebung): Stand in der Datenbank, Sperre über runlock – gilt so
+# für alle Prozesse und für mehrere syschecker-Server hinter einem Load Balancer
+def _api_backup_names(cluster_id: int, vmid: int) -> tuple[str, str]:
+    return f"vm_backup_api:{cluster_id}:{vmid}", f"vmbackup:{cluster_id}:{vmid}"
+
+
+def _api_backup_job(db: Database, cluster_id: int, vmid: int) -> dict | None:
+    setting, lock = _api_backup_names(cluster_id, vmid)
+    try:
+        job = json.loads(db.get_setting(setting) or "null")
+    except ValueError:
+        job = None
+    if not isinstance(job, dict):
+        return None
+    if job.get("state") == "running" and not runlock.held(db, lock):
+        # der Prozess, der sie ausführte, gibt es nicht mehr (Neustart, Ausfall eines Servers)
+        job.update(state="failed", error="abgebrochen – syschecker wurde währenddessen neu gestartet",
+                   finished_at=job.get("finished_at") or int(time.time()))
+        db.set_setting(setting, json.dumps(job))
+    return job
 
 
 def _vm_out(vm: dict, detail: bool = False) -> dict:
@@ -301,7 +319,7 @@ def get_vm(cluster_id: int, vmid: int, user: str = Depends(api_role("viewer")), 
     plan = db.get_plan(vm["plan_id"]) if vm.get("plan_id") else None
     out["host"] = {"id": host["id"], "hostname": host["hostname"], "last_seen": host["last_seen"]} if host else None
     out["plan"] = {"id": plan["id"], "hostname": plan["hostname"], "status": plan["status"]} if plan else None
-    jobs = [j for j in (_backup_jobs.get((cluster_id, vmid)), _once_job(db, cluster_id, vmid)) if j]
+    jobs = [j for j in (_api_backup_job(db, cluster_id, vmid), _once_job(db, cluster_id, vmid)) if j]
     out["backup_job"] = max(jobs, key=lambda j: j.get("started_at") or 0) if jobs else None   # der jüngere zählt
     out["actions"] = list(vms.ACTIONS)
     return out
@@ -416,7 +434,9 @@ def _once_job(db: Database, cluster_id: int, vmid: int) -> dict | None:
     return {"state": o["state"], "started_at": o["started_at"], "finished_at": o["finished_at"], "by": o["by_user"],
             "storage": o["message"] if o["state"] == "ok" else None,
             "error": o["message"] if o["state"] == "failed" else None,
-            "target1_id": o["target1_id"], "target2_id": o["target2_id"]}
+            "target1_id": o["target1_id"], "target2_id": o["target2_id"],
+            "progress": o["message"] if o["state"] == "running" else None,
+            "progress_percent": vmpolicy.progress_percent(o["message"]) if o["state"] == "running" else None}
 
 
 class BackupIn(BaseModel):
@@ -426,8 +446,8 @@ class BackupIn(BaseModel):
     target2_id: int | None = Field(None, description="optional zusätzlich an einen zweiten Ort")
 
 
-def _run_backup(db: Database, vm: dict, notes: str, key: tuple[int, int]) -> None:
-    job = _backup_jobs[key]
+def _run_backup(db: Database, vm: dict, notes: str, job: dict) -> None:
+    setting, lock = _api_backup_names(vm["cluster_id"], vm["vmid"])
     try:
         storage = safety.backup_vm(db, vm, notes)
         try:
@@ -437,6 +457,12 @@ def _run_backup(db: Database, vm: dict, notes: str, key: tuple[int, int]) -> Non
         job.update(storage=storage, finished_at=int(time.time()), state="ok")
     except (proxmox.ProxmoxError, OSError) as e:
         job.update(error=str(e), finished_at=int(time.time()), state="failed")
+    finally:
+        if job["state"] == "running":            # unerwarteter Fehler
+            job.update(error="unerwarteter Fehler, siehe Server-Protokoll", finished_at=int(time.time()),
+                       state="failed")
+        db.set_setting(setting, json.dumps(job))
+        runlock.release(db, lock)
 
 
 @router.post("/proxmox/vms/{cluster_id}/{vmid}/backup", status_code=202)
@@ -448,7 +474,6 @@ def backup_now(cluster_id: int, vmid: int, body: BackupIn | None = None, user: s
     vm = _vm_or_404(db, cluster_id, vmid)
     _require_vm(db, user, cluster_id, vmid)
     _no_template(vm)
-    key = (cluster_id, vmid)
     if body and body.target1_id:                       # an ein Sicherungsziel (Stand in der Datenbank)
         from . import vmpolicy
         try:
@@ -457,17 +482,18 @@ def backup_now(cluster_id: int, vmid: int, body: BackupIn | None = None, user: s
             raise HTTPException(status_code=409 if "läuft bereits" in str(e) else 422, detail=str(e))
         db.audit(user, "vm.backup", f"{vm['cluster']}/{vmid} {vm['name']} → Ziel {body.target1_id}")
         return dict(_once_job(db, cluster_id, vmid), cluster_id=cluster_id, vmid=vmid)
-    with _backup_lock:
-        if (_backup_jobs.get(key) or {}).get("state") == "running":
-            raise HTTPException(status_code=409, detail="Für diese VM läuft bereits eine Sicherung")
-        _backup_jobs[key] = {"state": "running", "started_at": int(time.time()), "by": user, "storage": None,
-                             "error": None, "finished_at": None}
+    setting, lock = _api_backup_names(cluster_id, vmid)
+    if not runlock.acquire(db, lock, owner=user):
+        raise HTTPException(status_code=409, detail="Für diese VM läuft bereits eine Sicherung")
+    job = {"state": "running", "started_at": int(time.time()), "by": user, "storage": None, "error": None,
+           "finished_at": None}
+    db.set_setting(setting, json.dumps(job))
     notes = ((body.notes if body else "").strip()
              or f"syschecker: Sicherung von {{{{guestname}}}} über API ({user})")
-    threading.Thread(target=_run_backup, args=(db, vm, notes, key), name=f"vm-backup-{cluster_id}-{vmid}",
+    threading.Thread(target=_run_backup, args=(db, vm, notes, dict(job)), name=f"vm-backup-{cluster_id}-{vmid}",
                      daemon=True).start()
     db.audit(user, "vm.backup", f"{vm['cluster']}/{vmid} {vm['name']}")
-    return dict(_backup_jobs[key], cluster_id=cluster_id, vmid=vmid)
+    return dict(job, cluster_id=cluster_id, vmid=vmid)
 
 
 class MigrateIn(BaseModel):

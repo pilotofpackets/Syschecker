@@ -235,7 +235,7 @@ If a VM does not report after 10 minutes, the blueprint page shows help with tro
 > **Careful when deleting:** "Delete VM", "Rebuild completely" and "Delete and recreate VM" remove the VM **including
 > disk and snapshots** – everything you stored or set up on it is gone afterwards. For safety you have to type the
 > name of the VM each time. If you still need the data, tick **"backup first"**: Proxmox then backs up the VM first
-> (the backup is kept and can be restored in Proxmox). More details (German): [../proxmox.md](../proxmox.md).
+> (the backup is kept and can be restored in Proxmox). More details: [proxmox.md](proxmox.md).
 
 ### A9. What to try next
 
@@ -387,7 +387,7 @@ users and packages and choose the way (Proxmox, PXE, USB/ISO). → [../bauplan.m
 
 | You have … | Then … | Guide |
 |---|---|---|
-| Proxmox VMs | store an API token under **Administration → Proxmox environments**, create template + snippet once, then "New host → Proxmox VM" | [../proxmox.md](../proxmox.md) |
+| Proxmox VMs | store an API token under **Administration → Proxmox environments**, create template + snippet once, then "New host → Proxmox VM" | [proxmox.md](proxmox.md) |
 | single physical computers | build a zero-touch USB stick | below |
 | many physical computers in the LAN | PXE network boot | [../pxe.md](../pxe.md) |
 

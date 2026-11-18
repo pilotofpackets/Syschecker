@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**407 endpoints.**
+**408 endpoints.**
 
 ## Agents and setup
 
@@ -277,7 +277,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | PUT | `/api/v1/proxmox/clusters/{cluster_id}` | admin | Update Cluster |
 | POST | `/api/v1/proxmox/clusters/{cluster_id}/test` | admin | Connection test like “Save” in the web interface. Connection errors are in error (ok = false); endpoints checks each node address individually ([{url, ok, error}]). |
 | GET | `/api/v1/proxmox/firstboot-snippet` | admin | Cloud-init snippet that must be on the snippet storage of the nodes (contains no secret). |
-| GET | `/api/v1/proxmox/health` | viewer | Status of all Proxmox environments: nodes, storages (with forecast), ZFS, Ceph, quorum, certificates, problems. |
+| GET | `/api/v1/proxmox/health` | viewer | State of all Proxmox environments: nodes, storages (with forecast), ZFS, Ceph, quorum, certificates, problems. Per node pending updates for display only: ``updates`` (count), ``update_list`` (package, old, new, origin, k |
 | POST | `/api/v1/proxmox/health/check` | operator | Check now (otherwise every 5 minutes); returns the problems per environment. |
 | GET | `/api/v1/proxmox/health/settings` | viewer | Api Health Settings |
 | PUT | `/api/v1/proxmox/health/settings` | admin | Thresholds: storage_warn/storage_crit (%), forecast_days, cert_days, mem_warn (%), load_factor, enabled. |
@@ -321,13 +321,14 @@ Language: texts in responses (error messages, labels, events) come in English wi
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/vm-backup-targets` | admin | Backup targets (credentials only as set/not set). |
+| GET | `/api/v1/vm-backup-targets` | admin | Backup targets (credentials only as set/not set), with “transfer” (what each run transfers), “limits” (bandwidth, upload window) and for external targets the state on the Proxmox nodes with agent (nodes_total, nodes_ok,  |
 | POST | `/api/v1/vm-backup-targets` | admin | Fields as in the form, e.g. {"name": "PBS", "type": "pve", "storage": "pbs"}, {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …} or Restic on a Storage Box with password: {"type": "res |
 | DELETE | `/api/v1/vm-backup-targets/{tid}` | admin | Target Delete |
 | PUT | `/api/v1/vm-backup-targets/{tid}` | admin | Empty secrets keep their previous value. |
 | GET | `/api/v1/vm-backup-targets/{tid}/items` | admin | What lies at the external target (reported by the Proxmox node after every backup run): {"ts": as of, "items": [{vmid, id, ts, name, size, restore_commands}]}, newest first; optionally only one VM. restore_commands fetch |
 | POST | `/api/v1/vm-backup-targets/{tid}/nodes` | admin | Set up the target on the Proxmox nodes via the syschecker agent – instead of copying the command. One job per node “Set up backup target on the Proxmox node” (installs at most rclone/restic/borgbackup, never updates). St |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Commands for setting up the upload hook on the Proxmox nodes (contain credentials). |
+| GET | `/api/v1/vm-backup-targets/{tid}/space` | admin | Space at the external target (reported by the Proxmox node after every backup run, agent 0.11.22 or later): ``state`` with used (taken by the backups), total/free (null if the target does not report it, e.g. S3), pct, fo |
 | GET | `/api/v1/vm-policies` | viewer | Policies List |
 | POST | `/api/v1/vm-policies` | admin | Policy Create |
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |

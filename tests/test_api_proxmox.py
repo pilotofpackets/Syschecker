@@ -230,6 +230,25 @@ def test_backup_now(app, api, pve):
     assert len(audits(db, "vm.backup")) == 2
 
 
+def test_backup_now_state_shared(app, api, pve):
+    """Stand und Sperre liegen in der Datenbank: ein anderer Prozess (Server hinter dem Load Balancer) sieht die
+    laufende Sicherung und startet keine zweite; stirbt der ausführende Prozess, gilt sie als abgebrochen."""
+    import json
+    from syschecker_server import runlock
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    cid = cid_of(app)
+    base = f"/api/v1/proxmox/vms/{cid}/100"
+    assert runlock.acquire(db, f"vmbackup:{cid}:100")          # läuft „woanders“
+    db.set_setting(f"vm_backup_api:{cid}:100", json.dumps({"state": "running", "started_at": 1, "by": "b"}))
+    assert api.post(base + "/backup").status_code == 409
+    assert api.get(base).json()["backup_job"]["state"] == "running"
+    runlock.release(db, f"vmbackup:{cid}:100")                  # Prozess weg, Sperre frei
+    job = api.get(base).json()["backup_job"]
+    assert job["state"] == "failed" and "neu gestartet" in job["error"]
+    assert api.post(base + "/backup").status_code == 202
+
+
 def test_rebuild_requires_plan_and_name(app, api, pve):
     db = app.state.db
     vms.sync_all(db, details=True)

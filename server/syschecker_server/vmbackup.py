@@ -33,6 +33,8 @@ def evaluate(db: Database, cfg: dict | None = None, at: float | None = None) -> 
     if not warn:
         return []
     ignore = _patterns(cfg.get("vm_backup_ignore", ""))
+    from .backuptargets import external_times          # Sicherungen, die nur am externen Ziel liegen (Restic …)
+    ext_runs, ext_stored = external_times(db)
     out = []
     for vm in db.query("SELECT v.cluster_id, v.vmid, v.name, v.node, v.status, v.tags, v.backups_json, v.host_id, "
                        "v.details_at, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c "
@@ -45,7 +47,8 @@ def evaluate(db: Database, cfg: dict | None = None, at: float | None = None) -> 
         if cfg.get("vm_backup_running_only") and vm["status"] != "running":
             continue
         backups = json.loads(vm["backups_json"] or "[]")
-        last = max((b.get("time") or 0 for b in backups), default=0)
+        last = max([b.get("time") or 0 for b in backups] + [ext_runs.get((vm["cluster_id"], vm["vmid"]), 0),
+                                                            ext_stored.get(vm["vmid"], 0)])
         age = (at - last) / DAY if last else None
         if age is not None and age < warn:
             continue

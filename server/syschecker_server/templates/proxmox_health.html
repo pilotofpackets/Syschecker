@@ -56,6 +56,15 @@
         <dt>Updates</dt><dd>{% if n.updates is none %}–{% elif n.updates %}<span class="badge warn">{{ n.updates }} offen</span>{% else %}<span class="ok-text">aktuell</span>{% endif %}</dd>
         <dt>Zertifikat</dt><dd>{% for ct in n.certs if ct.filename.endswith(('pve-ssl.pem', 'pveproxy-ssl.pem')) %}bis {{ ct.notafter|dt }}{% if not loop.last %}<br>{% endif %}{% else %}–{% endfor %}</dd>
       </dl>
+      {% if n.update_list %}
+      <details class="pve-upd">
+        <summary>{{ n.updates }} Update(s) ansehen{% if n.update_kernel %} <span class="badge warn">neuer Kernel</span>{% endif %}{% if n.update_qemu %} <span class="badge">QEMU</span>{% endif %}</summary>
+        <ul class="pve-upd-list">
+          {% for u in n.update_list %}<li><span class="mono">{{ u.package }}</span> <span class="muted mono">{{ u.old or '–' }} → {{ u.new }}</span>{% if u.kind == 'kernel' %} <span class="badge warn">Kernel</span>{% elif u.kind == 'qemu' %} <span class="badge">QEMU</span>{% elif u.kind == 'pve' %} <span class="badge">Proxmox</span>{% endif %}</li>{% endfor %}
+        </ul>
+        <p class="muted pve-upd-note">syschecker installiert auf Proxmox-Nodes nie Updates – das bleibt bewusst bei dir. In Proxmox: <em>Node → Updates → Upgrade</em>.{% if n.update_kernel %} Danach den Node neu starten; laufende VMs vorher auf einen anderen Node migrieren oder herunterfahren.{% endif %}{% if n.update_qemu %} Laufende VMs nutzen die neue QEMU-Version erst nach einem Neustart der VM oder einer Migration.{% endif %}</p>
+      </details>
+      {% endif %}
       {% endif %}
     </article>
     {% endfor %}

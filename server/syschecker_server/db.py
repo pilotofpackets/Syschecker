@@ -1110,6 +1110,16 @@ CREATE TABLE IF NOT EXISTS pve_target_nodes (
     created_at  INTEGER NOT NULL,
     PRIMARY KEY (target_id, host_id)
 );
+-- Platz am Sicherungsziel je Ziel und Tag (targetspace.py): belegt von den Sicherungen, gesamt, frei (Bytes)
+CREATE TABLE IF NOT EXISTS backup_target_space (
+    target_id INTEGER NOT NULL,
+    day       INTEGER NOT NULL,
+    ts        INTEGER NOT NULL,
+    used      INTEGER,
+    total     INTEGER,
+    free      INTEGER,
+    PRIMARY KEY (target_id, day)
+);
 """
 
 JOB_TYPES = {
@@ -1334,6 +1344,7 @@ class Database:
         ("vm_moves", "task_id", "INTEGER"),
         ("proxmox_vms", "guest_json", "TEXT"),                       # QEMU-Guest-Agent (nur lesend)
         ("vm_policies", "target2_id", "INTEGER"),
+        ("vm_policies", "waiting_since", "INTEGER NOT NULL DEFAULT 0"),   # wartet auf das Upload-Zeitfenster
         ("hosts", "agent_server_url", "TEXT"),
         ("proxmox_vms", "ostype", "TEXT NOT NULL DEFAULT ''"),      # z. B. l26, win11, win2k22
         ("proxmox_vms", "cputype", "TEXT NOT NULL DEFAULT ''"),      # leer = Proxmox-Standard (kvm64 bzw. ab PVE 8 x86-64-v2-AES)

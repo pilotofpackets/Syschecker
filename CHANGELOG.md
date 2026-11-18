@@ -8,6 +8,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- Meldung **„VM-Sicherung fertig“** (Push, E-Mail …) mit der übertragenen Menge je VM; Fehlschläge listen die VMs.
+- API: Fortschritt laufender Sicherungen (`running`, `progress_percent` bei Plänen, `progress` bei „Jetzt sichern“),
+  je Ziel `transfer` und Stand der Nodes – die App zeigt Balken, geschützte Nodes und „Nodes einrichten“.
+
 - **Proxmox-Nodes geschützt:** Läuft der Agent auf einem Proxmox-Node, führt syschecker dort nie Updates, Neustarts,
   Paket- oder Systemänderungen aus – nicht per Zeitplan, Rollout, Massenaktion, Host-Seite oder API. Der Agent lehnt
   auf dem Node selbst alles außer lesenden Aufträgen ab; abgelehnte Aufträge stehen unter Jobs. Host-Seite mit
@@ -62,7 +66,31 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Agent-Jobs – mit Filter, Status, Auslöser und Protokoll (`/tasks/<id>`, API `/api/v1/tasks`). Fehlgeschlagene
   Proxmox-Aufgaben melden den Grund aus dem Proxmox-Protokoll.
 
+- **Mehrere syschecker-Server gleichzeitig hinter einem Load Balancer** (mit PostgreSQL): Oberfläche, API und Agents
+  beantwortet jeder Server, ohne „Sticky Sessions“; `SYSCHECKER_LB_NETS` reicht die echte Absender-Adresse durch
+  (Admin-Netze, Kontosperre, Audit). „Jetzt sichern“ auf den Backup-Storage und der Abgleich der Sicherheitsmeldungen
+  laufen jetzt auch über mehrere Prozesse und Server nur einmal
+  ([docs/standby.md](docs/standby.md#mehrere-server-gleichzeitig-hinter-einem-load-balancer)).
+- **Bandbreite und Upload-Zeitfenster je Sicherungsziel:** höchstens N Mbit/s (rclone, Restic, Borg); geplante Läufe
+  starten nur im Zeitfenster (z. B. 22:00–06:00) und warten sonst, von Hand gestartete laufen sofort
+  ([docs/proxmox.md](docs/proxmox.md#bandbreite-und-upload-zeitfenster)). Danach das Ziel auf den Nodes erneut
+  einrichten.
+- **Platz am Sicherungsziel:** belegt (Borg/Restic dedupliziert), gesamt und frei, Verlauf, Prognose „voll in ~N
+  Tagen“, Bedarf je VM und Meldung „Sicherungsziel wird voll“; API `GET /api/v1/vm-backup-targets/{id}/space`
+  ([docs/proxmox.md](docs/proxmox.md#platz-am-ziel)).
+- **Updates der Proxmox-Nodes** unter *Proxmox → Zustand* mit Paketliste und Hinweis auf neuen Kernel (Neustart
+  nötig) bzw. QEMU – nur zur Anzeige, syschecker installiert dort weiterhin nichts. API: `update_list`,
+  `update_kernel`, `update_qemu` je Node in `GET /api/v1/proxmox/health`.
+- Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
+
+### Behoben
+- Sicherungs-Übersicht und „VM ohne aktuelles Backup“ zählen Sicherungen, die nur am externen Ziel liegen (Restic/
+  Borg als Ziel 1, „Jetzt sichern“): keine falsche Meldung „noch nie gesichert“ mehr.
+- Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
+
 ### Agent
+- Linux-Agent **0.11.22**: Upload-Hook mit Bandbreiten-Grenze und Meldung des Platzes am Ziel. Auf Proxmox-Nodes über *Nur den Agent aktualisieren*
+  (Host-Seite) einspielen, dann das Ziel erneut einrichten.
 - Linux-Agent **0.11.21**: erkennt Proxmox-Nodes und führt dort nur lesende Aufträge, die Einrichtung von
   Sicherungszielen (`pve_backup_setup`) und Agent-Updates aus; alles andere lehnt er ab.
 - Linux-Agent **0.11.20**: meldet die CPU-Auslastung (`resources.cpu_pct`).

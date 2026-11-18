@@ -36,7 +36,8 @@ German version (more detail): [../standby.md](../standby.md)
   and the standby takes over. Schedules never run twice – not even when both servers are alive but cannot see each
   other.
 - **Web interface, API and agents** are answered by both servers. A shared name points to both so that admins and
-  agents always reach one: a **virtual IP** with keepalived (recommended, example below) or a load balancer.
+  agents always reach one: a **virtual IP** with keepalived (recommended, example below) or a
+  [load balancer](#several-active-servers-behind-a-load-balancer) that spreads requests across all of them.
 - Write transactions run one after the other (as with SQLite), via a second lock in the database.
 
 Which server is active: **About syschecker → Servers and database**, via API `GET /api/v1/system/nodes`, or on the
@@ -143,6 +144,62 @@ stays **ready** (the active one does not hand over by itself).
 **What is lost in a failure:** tasks running on the failed server at that moment (e.g. a VM backup) are aborted and
 show as cancelled under **Jobs**; their locks are released after at most 30 minutes and the plan starts again at its
 next time. An update job sent to an agent keeps running on the host and is reported to the other server.
+
+### Several active servers behind a load balancer
+
+Instead of the virtual IP, a load balancer (HAProxy, nginx, an appliance or your data centre's load balancer) can
+spread requests across **all** syschecker servers: every server then answers the web interface, API, app and agents.
+The background services still run on the active server only (see above). This gives more capacity for many admins and
+agents at once and survives the failure of a server without switching over.
+
+1. **Set up the servers** as in steps 1 and 2 above (the same `deploy/.env`, the same files), as many as you like.
+2. **Shared name:** `SYSCHECKER_DOMAIN` and `SYSCHECKER_PUBLIC_URL` point to the load balancer.
+3. **Pass the real client address on.** Caddy only allows the interface and API from `SYSCHECKER_ADMIN_NETS`, and
+   syschecker locks addresses after failed sign-ins. If the server only sees the load balancer's address, neither works
+   (the load balancer usually sits in a private network – then everyone would get through). Two ways:
+   - **Load balancer at HTTP level** (HAProxy `mode http`, nginx `proxy_pass`): it sets `X-Forwarded-For`. On **all**
+     syschecker servers enter its addresses in `deploy/.env`, separated by spaces:
+     `SYSCHECKER_LB_NETS=10.10.0.5 10.10.0.6`. Caddy and syschecker trust the header only from these addresses; for
+     everyone else the sender of the connection still counts.
+   - **Load balancer at TCP level that keeps the client address** (Linux IPVS/LVS in DR or NAT mode, e.g. keepalived
+     `virtual_server`): nothing else to set, leave `SYSCHECKER_LB_NETS` empty.
+
+   **Not suitable** is a TCP load balancer that opens its own connection (HAProxy `mode tcp`, nginx `stream`) – all
+   requests would come from its address.
+4. **Health check:** `GET /healthz` – returns 200 only if syschecker runs **and** reaches the database. Check over
+   HTTPS with the shared name (SNI), because Caddy only serves the certificate for that name.
+5. **Allow long connections:** the app's live stream (`/api/v1/app/stream`) stays open, large downloads (installer ISO
+   during PXE) take time. Load balancer timeouts at least 30 minutes, no response buffering.
+
+**Sticky sessions are not needed:** the sign-in is a signed cookie whose key is in the database; states like "backup
+running right now" and all locks are in the database as well, and the live stream reads new events from it. Every
+request can go to a different server.
+
+Example HAProxy (`/etc/haproxy/haproxy.cfg`, excerpt). The load balancer accepts TLS with the same certificate
+(`deploy/tls/server.crt` and `server.key` together in one file) and talks TLS to the servers again, verified against
+your CA:
+
+```
+frontend syschecker
+    bind :443 ssl crt /etc/haproxy/syschecker.pem
+    mode http
+    option forwardfor
+    timeout client 1h
+    default_backend syschecker
+
+backend syschecker
+    mode http
+    balance roundrobin
+    timeout server 1h
+    option httpchk
+    http-check send meth GET uri /healthz hdr Host syschecker.example.lan
+    default-server check ssl verify required ca-file /etc/haproxy/syschecker-ca.crt sni str(syschecker.example.lan) check-sni syschecker.example.lan
+    server a 10.10.0.11:443
+    server b 10.10.0.12:443
+```
+
+On the syschecker servers additionally `SYSCHECKER_LB_NETS=<address of the HAProxy>`. Port 8000 (PXE and installers
+only) can point directly to one of the servers or also go through the load balancer.
 
 ## 5. Database failure
 

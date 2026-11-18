@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import pvenodes, backupcover, backuptargets, groups, offsite, proxmox, restoretest, vmpolicy
+from . import pvenodes, backupcover, backuptargets, groups, offsite, proxmox, restoretest, targetspace, vmpolicy
 from .db import Database, now
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -46,6 +46,7 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
         t["users"] = backuptargets.used_by(db, t["id"])
         t["check"] = backuptargets.last_check(db, t["id"]) if t["type"] != "pve" else None
         t["nodes"] = pvenodes.status(db, t) if t["type"] in backuptargets.REMOTE else []
+        t["space"] = targetspace.state(db, t["id"]) if t["type"] in backuptargets.REMOTE else None
     for p in items:
         p["target_text"] = vmpolicy.describe_target(db, p["target"])
         p["vm_count"] = len(vmpolicy.vms_for(db, p["target"]))
@@ -61,6 +62,9 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
                            "message": o["message"] or ("läuft …" if o["state"] == "running" else ""),
                            "ts": o["finished_at"] or o["started_at"]} for o in once],
                   key=lambda r: -r["ts"])[:100]
+    from .proxmox import fix_mojibake               # ältere Ergebnisse: Umlaute aus dem Proxmox-Protokoll
+    for r in runs:
+        r["message"] = fix_mojibake(r.get("message") or "")
     running = [p for p in items if (p.get("last_result") or "").startswith("läuft")
                and (p.get("last_run") or 0) > now() - vmpolicy.RUN_STALE]
     running_once = [r for r in runs if r.get("running")]
@@ -163,7 +167,9 @@ def target_restore(request: Request, tid: int, vmid: str = "", user: str = Depen
         vms.setdefault(r["vmid"], r)                       # gleiche VMID in mehreren Umgebungen: erste
     return render(request, "vm_target_restore.html", t=t, text=backuptargets.describe(t), inv=inv,
                   groups=sorted(groups.items(), key=lambda g: (g[0] is None, g[0] or 0)), vms=vms,
-                  vmid=vmid.strip(), commands=lambda it: backuptargets.restore_commands(t, it))
+                  vmid=vmid.strip(), commands=lambda it: backuptargets.restore_commands(t, it),
+                  space=targetspace.state(db, tid), space_hist=list(reversed(targetspace.history(db, tid, 90))),
+                  per_vm=targetspace.per_vm(db, tid))
 
 
 @router.post("/vm-backup-targets/{tid}/delete")

@@ -7,7 +7,8 @@ Proxmox Backup Server, die Läufe an den zweiten Ort und die Wiederherstellungst
 1. ``plan``     – in einem aktiven Sicherungsplan (sonst sichert sie niemand verlässlich)
 2. ``fresh``    – letzte Sicherung nicht älter als die Grenzwerte unter Zustand → Grenzwerte (VM-Backups)
 3. ``places``   – Sicherungen an mindestens zwei Orten (zwei Storages bzw. Storage und zweiter Ort)
-4. ``offsite``  – Kopie außer Haus (zweiter Ort eines Plans) mit erfolgreichem Lauf
+4. ``offsite``  – Kopie außer Haus (externes Ziel eines Plans – Ziel 1 oder zweiter Ort –, „Jetzt sichern“ oder was
+                   der Node vom Ziel meldet) mit erfolgreichem Lauf
 5. ``verified`` – auf dem PBS geprüft (Verify); fehlgeschlagen = kritisch
 6. ``restored`` – Wiederherstellung getestet (Plan „Wiederherstellungstest“) in den letzten 90 Tagen
 
@@ -67,6 +68,19 @@ def overview(db: Database, at: float | None = None) -> dict:
             runs[k] = max(runs.get(k, 0), r["ts"])
     tests = restoretest.last_tests(db)
     checks = {tid: backuptargets.last_check(db, tid) for tid, t in targets.items() if t["type"] != "pve"}
+    # Externe Ziele: was dort je VM liegt (meldet der Node nach jedem Lauf) – bei Restic/Borg wird die Datei in der
+    # Zwischenablage nach dem Upload gelöscht, Proxmox kennt die Sicherung dann nicht mehr
+    stored: dict[tuple, int] = {}               # (Ziel, VMID) -> neuester Stand am Ziel
+    for tid, t in targets.items():
+        if t["type"] in backuptargets.REMOTE:
+            for it in (backuptargets.inventory(db, tid) or {}).get("items") or []:
+                if it.get("vmid") is not None and it.get("ts"):
+                    k = (tid, int(it["vmid"]))
+                    stored[k] = max(stored.get(k, 0), int(it["ts"]))
+    once: dict[tuple, list] = {}                # „Jetzt sichern“ (einmalig) an ein Ziel
+    for o in db.query("SELECT cluster_id, vmid, target1_id, target2_id, MAX(finished_at) AS ts FROM vm_backup_now "
+                      "WHERE state = 'ok' GROUP BY cluster_id, vmid, target1_id, target2_id"):
+        once.setdefault((o["cluster_id"], o["vmid"]), []).append(o)
     rows = db.query("SELECT v.cluster_id, v.vmid, v.name, v.node, v.status, v.tags, v.backups_json, v.details_at, "
                     "v.host_id, v.kind, c.name AS cluster FROM proxmox_vms v JOIN proxmox_clusters c "
                     "ON c.id = v.cluster_id WHERE v.template = 0 ORDER BY c.name, v.vmid")
@@ -77,20 +91,41 @@ def overview(db: Database, at: float | None = None) -> dict:
         last = backups[-1] if backups else None
         storages = sorted({b.get("storage") for b in backups if b.get("storage")})
         my_plans = covered.get(key, [])
-        offsite = []
+        # Kopien außer Haus: jedes externe Ziel (Ziel 1 oder zweiter Ort) eines Plans bzw. von „Jetzt sichern“
+        found: dict[int, dict] = {}
+
+        def external(t, plan_name, ts, second=False):
+            # zweiter Ort zählt immer (wie bisher); Ziel 1 und „Jetzt sichern“ nur, wenn extern
+            if not t or (t["type"] not in backuptargets.REMOTE and not second):
+                return
+            ts = max(ts or 0, stored.get((t["id"], vm["vmid"]), 0)) or None
+            cur = found.get(t["id"])
+            if cur:
+                cur["last"] = max(cur["last"] or 0, ts or 0) or None
+                return
+            chk = checks.get(t["id"])
+            found[t["id"]] = {"plan": plan_name, "target": t["name"], "type": t["type"], "last": ts,
+                              "encrypted": t["type"] != "pve" and backuptargets.encrypted(t),
+                              "check": {"ts": chk["ts"], "ok": bool(chk["ok"]), "message": chk["message"]}
+                              if chk else None}
         for p in my_plans:
-            t2 = targets.get(p.get("target2_id"))
-            if t2:
-                ts = runs.get((p["id"], f"{vm['cluster']}/{vm['vmid']}"))
-                chk = checks.get(t2["id"])
-                offsite.append({"plan": p["name"], "target": t2["name"], "type": t2["type"], "last": ts,
-                                "encrypted": t2["type"] != "pve" and backuptargets.encrypted(t2),
-                                "check": {"ts": chk["ts"], "ok": bool(chk["ok"]), "message": chk["message"]}
-                                if chk else None})
+            ts = runs.get((p["id"], f"{vm['cluster']}/{vm['vmid']}"))
+            external(targets.get(p.get("target1_id")), p["name"], ts)
+            external(targets.get(p.get("target2_id")), p["name"], ts, second=True)
+        for o in once.get(key, []):
+            for tid in (o["target1_id"], o["target2_id"]):
+                external(targets.get(tid), "Jetzt sichern", o["ts"])
+        for (tid, vmid), ts in stored.items():          # auch ohne Plan (z. B. Proxmox-eigener Job über den Hook)
+            if vmid == vm["vmid"]:
+                external(targets.get(tid), "", ts)
+        offsite = list(found.values())
+        newest_ext = max(offsite, key=lambda o: o["last"] or 0, default=None)
         pbs_state = pbs.vm_backup_state(db, vm["vmid"])
         newest_pbs = max(pbs_state, key=lambda p: p["last"] or 0, default=None)
         if newest_pbs and newest_pbs["last"] and newest_pbs["last"] > ((last or {}).get("time") or 0):
             last = {"time": newest_pbs["last"], "storage": f"{newest_pbs['server']} / {newest_pbs['store']}"}
+        if newest_ext and newest_ext["last"] and newest_ext["last"] > ((last or {}).get("time") or 0):
+            last = {"time": newest_ext["last"], "storage": newest_ext["target"]}
         test = tests.get(key)
         row = {"cluster_id": vm["cluster_id"], "cluster": vm["cluster"], "vmid": vm["vmid"], "kind": vm["kind"],
                "name": vm["name"] or f"VM {vm['vmid']}", "node": vm["node"], "status": vm["status"],
@@ -158,7 +193,7 @@ def _rate(row: dict, at: float, warn: float, crit: float) -> dict:
         add("offsite", "warn", f"{o['target']}: " + (f"letzter erfolgreicher Lauf vor {_ago(_days(o['last'], at))}"
                                                       if o["last"] else "noch kein erfolgreicher Lauf"))
     else:
-        add("offsite", "warn", "keine Kopie außer Haus (im Plan keinen zweiten Ort gewählt)")
+        add("offsite", "warn", "keine Kopie außer Haus (kein externes Ziel im Plan)")
     if row["pbs"]:
         newest = max(row["pbs"], key=lambda p: p["last"] or 0)
         state = {"ok": "ok", "failed": "crit"}.get(newest["last_state"], "")

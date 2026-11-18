@@ -9,7 +9,7 @@
 <div class="panel">
   <h2 style="margin-top:0">Automatisch über den syschecker-Agent</h2>
   {% if nodes_running %}<meta name="sc-refresh" content="5">{% endif %}
-  <p style="margin-top:0">Läuft auf einem Proxmox-Node der syschecker-Agent (ab 0.11.21), richtet syschecker das Ziel dort selbst ein – mit einem Klick, ohne Kopieren. Der Node bleibt dabei <strong>geschützt</strong>: Es werden höchstens die nötigen Programme installiert, nie Updates oder Neustarts. Ausgelöst wird es nur von dir.</p>
+  <p style="margin-top:0">Läuft auf einem Proxmox-Node der syschecker-Agent (ab 0.11.22), richtet syschecker das Ziel dort selbst ein – mit einem Klick, ohne Kopieren. Der Node bleibt dabei <strong>geschützt</strong>: Es werden höchstens die nötigen Programme installiert, nie Updates oder Neustarts. Ausgelöst wird es nur von dir.</p>
   {% if nodes %}
   <div class="rowlist">
     {% for n in nodes %}{% set st = states.get(n.state) %}

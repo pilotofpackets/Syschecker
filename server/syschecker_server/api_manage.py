@@ -135,15 +135,29 @@ def win_program_delete(manager: str, package_id: str, user: str = Depends(api_ro
 # Sicherungsziele und VM-Sicherungspläne
 # --------------------------------------------------------------------------
 
-def _target_out(t: dict) -> dict:
-    return {"id": t["id"], "name": t["name"], "type": t["type"], "description": backuptargets.describe(t),
-            "config": backuptargets.masked(t), "used_by": t.get("used_by", [])}
+def _target_out(t: dict, db: Database | None = None) -> dict:
+    out = {"id": t["id"], "name": t["name"], "type": t["type"], "description": backuptargets.describe(t),
+           "config": backuptargets.masked(t), "used_by": t.get("used_by", []),
+           "transfer": backuptargets.transfer_mode(t),
+           # Bandbreite (Mbit/s, 0 = unbegrenzt) und Upload-Zeitfenster für geplante Läufe ("" = jederzeit)
+           "limits": backuptargets.limits_text(t)}
+    if db is not None and t["type"] in backuptargets.REMOTE:
+        from . import pvenodes                     # Stand auf den Proxmox-Nodes mit Agent (Zusammenfassung)
+        nodes = pvenodes.status(db, t)
+        out["nodes_total"] = len(nodes)
+        out["nodes_ok"] = sum(1 for n in nodes if n["state"] == "ok")
+        out["nodes_failed"] = sum(1 for n in nodes if n["state"] == "failed")
+        from . import targetspace                  # Platz am Ziel (Zusammenfassung), Einzelheiten unter …/space
+        out["space"] = targetspace.state(db, t["id"])
+    return out
 
 
 @router.get("/vm-backup-targets", tags=["vm-backup"])
 def targets_list(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
-    """Sicherungsziele (Zugangsdaten nur als gesetzt/nicht gesetzt)."""
-    return [_target_out(dict(t, used_by=backuptargets.used_by(db, t["id"]))) for t in backuptargets.targets(db)]
+    """Sicherungsziele (Zugangsdaten nur als gesetzt/nicht gesetzt), mit „transfer“ (was je Lauf übertragen wird),
+    „limits“ (Bandbreite, Upload-Zeitfenster) und bei externen Zielen dem Stand auf den Proxmox-Nodes mit Agent
+    (nodes_total, nodes_ok, nodes_failed). In ``config``: bwlimit (Mbit/s, 0 = unbegrenzt), window ("22:00-06:00")."""
+    return [_target_out(dict(t, used_by=backuptargets.used_by(db, t["id"])), db) for t in backuptargets.targets(db)]
 
 
 @router.post("/vm-backup-targets", tags=["vm-backup"])
@@ -190,6 +204,20 @@ def target_items(tid: int, vmid: int | None = None, user: str = Depends(api_role
     inv = backuptargets.inventory(db, tid) or {"ts": None, "items": []}
     items = [i for i in inv["items"] if vmid is None or i.get("vmid") == vmid]
     return {"ts": inv["ts"], "items": [dict(i, restore_commands=backuptargets.restore_commands(t, i)) for i in items]}
+
+
+@router.get("/vm-backup-targets/{tid}/space", tags=["vm-backup"])
+def target_space(tid: int, days: int = 90, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Platz am externen Ziel (vom Proxmox-Node nach jedem Sicherungslauf gemeldet, Agent ab 0.11.22): ``state``
+    mit used (von den Sicherungen belegt), total/free (null, wenn das Ziel es nicht meldet, z. B. S3), pct,
+    forecast_days, level (ok | warn | crit) und reason; ``history`` je Tag; ``per_vm`` mit Ständen, Größe der
+    letzten Sicherung und Summe (ursprüngliche Größen). state ist null, solange nichts gemeldet wurde."""
+    from . import targetspace
+    t = backuptargets.get(db, tid)
+    if not t or t["type"] not in backuptargets.REMOTE:
+        raise HTTPException(status_code=404, detail="Externes Ziel nicht gefunden")
+    return {"state": targetspace.state(db, tid), "history": targetspace.history(db, tid, max(1, min(days, 400))),
+            "per_vm": targetspace.per_vm(db, tid)}
 
 
 @router.get("/vm-backup-targets/{tid}/setup", tags=["vm-backup"])
@@ -245,7 +273,12 @@ def _policy_out(db: Database, p: dict) -> dict:
                                  "keep2", "time", "days", "last_run", "last_result", "restore_storage",
                                  "restore_count", "restore_timeout")},
             "target_text": vmpolicy.describe_target(db, p["target"]),
-            "vm_count": len(vmpolicy.vms_for(db, p["target"]))}
+            "vm_count": len(vmpolicy.vms_for(db, p["target"])),
+            # läuft gerade? Fortschritt in Prozent (Sicherung bzw. Upload), sonst null
+            "running": vmpolicy.is_running(p),
+            "progress_percent": vmpolicy.progress_percent(p.get("last_result")) if vmpolicy.is_running(p) else None,
+            # geplanter Lauf wartet auf das Upload-Zeitfenster eines Ziels (Text in last_result)
+            "waiting": bool(p.get("waiting_since"))}
 
 
 @router.get("/backups/coverage", tags=["vm-backup"], dependencies=[viewer])

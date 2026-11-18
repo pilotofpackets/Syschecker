@@ -36,5 +36,34 @@
   {% endfor %}
   {% endif %}
 </div>
+<section class="panel" id="platz" aria-labelledby="platz-h">
+  <h2 id="platz-h" style="margin-top:0">Platz am Ziel</h2>
+  {% if not space %}
+  <p class="muted">Noch nicht gemeldet. Der Proxmox-Node meldet den Platz am Ende jedes Sicherungslaufs mit diesem Ziel – Voraussetzung ist die <a href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a> auf dem aktuellen Stand (Agent ab 0.11.22).</p>
+  {% else %}
+  <dl class="sched-facts">
+    <dt>Sicherungen belegen</dt><dd>{{ space.used|bytes if space.used is not none else '–' }}{% if t.type in ('borg', 'restic') %} <span class="muted">(dedupliziert und komprimiert)</span>{% endif %}</dd>
+    <dt>Speicher am Ziel</dt><dd>{% if space.total %}{{ space.pct|round|int }} % belegt · frei {{ space.free|bytes }} von {{ space.total|bytes }}{% else %}<span class="muted">Gesamtgröße und freien Platz meldet dieses Ziel nicht (z. B. S3)</span>{% endif %}</dd>
+    <dt>Prognose</dt><dd>{% if space.forecast_days is not none %}<span class="{{ 'warn-text' if space.level != 'ok' else '' }}">voll in ~{{ space.forecast_days|round|int }} Tagen</span>{% elif space.total %}<span class="muted">stabil oder noch zu wenig Daten (ab 3 Tagen)</span>{% else %}–{% endif %}</dd>
+    <dt>Stand</dt><dd>{{ space.ts|dt }}</dd>
+  </dl>
+  {% if space.level != 'ok' %}<p class="note warn-text" role="status">⚠ {{ space.reason }} – ältere Stände aufräumen (Aufbewahrung im Ziel senken) oder den Speicher vergrößern.</p>{% endif %}
+  {% if space_hist|length > 1 %}
+  <h3 class="sub-title">Verlauf (90 Tage, je Tag der letzte Stand)</h3>
+  <table>
+    <thead><tr><th scope="col">Tag</th><th scope="col">Sicherungen</th><th scope="col">belegt am Ziel</th><th scope="col">frei</th></tr></thead>
+    <tbody>{% for r in space_hist[:30] %}<tr><td>{{ r.ts|dt }}</td><td>{{ r.used|bytes if r.used is not none else '–' }}</td><td>{{ (r.total - r.free)|bytes if r.total and r.free is not none else '–' }}</td><td>{{ r.free|bytes if r.free is not none else '–' }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  {% endif %}
+  {% if per_vm %}
+  <h3 class="sub-title">Bedarf je VM</h3>
+  <p class="muted" style="margin-top:0;font-size:13px">{% if t.type in ('borg', 'restic') %}Ursprüngliche Größe der Sicherungen – am Ziel liegt dank Deduplizierung deutlich weniger.{% else %}Jede Sicherung liegt vollständig am Ziel – die Summe ist der tatsächliche Platzbedarf.{% endif %}</p>
+  <table>
+    <thead><tr><th scope="col">VM</th><th scope="col">Stände</th><th scope="col">letzte Sicherung</th><th scope="col">alle Stände</th></tr></thead>
+    <tbody>{% for v in per_vm %}<tr><td>{{ v.vmid }}{% if v.name %} · {{ v.name }}{% endif %}</td><td>{{ v.count }}</td><td>{{ v.last_size|bytes if v.last_size else '–' }}</td><td>{{ v.sum|bytes if v.sum else '–' }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+</section>
 <a href="/vm-policies#ziele">← zurück zu VM-Sicherung</a>
 {% endblock %}

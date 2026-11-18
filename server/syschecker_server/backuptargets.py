@@ -73,9 +73,11 @@ phase="${1:-}"; vmid="${3:-}"
 case "$phase" in backup-end|job-end) ;; *) exit 0 ;; esac
 conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 [ -f "$conf" ] || exit 0
-REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0
 # shellcheck source=/dev/null
 . "$conf"
+case "$BWLIMIT" in ''|*[!0-9]*) BWLIMIT=0 ;; esac   # Bandbreite in KiB/s (0 = unbegrenzt)
+lim=""; [ "$BWLIMIT" -gt 0 ] && lim=" – höchstens $((BWLIMIT * 8192 / 1000000)) Mbit/s"
 export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # fehlende Systempfade hinten anhängen
 need=""
 case "$MODE" in borg) need="borg" ;; restic) need="restic"; case "$REPO" in rclone:*) need="restic rclone" ;; esac ;;
@@ -94,6 +96,7 @@ for p in $need; do                      # fehlt ein Programm, installiert der No
   fi
 done
 rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
+[ "$BWLIMIT" -gt 0 ] && rc="$rc --bwlimit=${BWLIMIT}K"
 ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
 if [ "$phase" = job-end ]; then
   # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
@@ -111,6 +114,39 @@ if [ "$phase" = job-end ]; then
     $rc lsjson --files-only "$REMOTE" 2>/dev/null
   fi | tr -d '\n' | fold -w 2000 | sed 's/^/syschecker-list: /'
   echo; echo "syschecker-list-end"
+  # Platz am Ziel: belegt von den Sicherungen, dazu gesamt und frei, wenn das Ziel es verrät (rclone about)
+  used=""; about=""; num='s/.*:[[:space:]]*//'
+  if [ "$MODE" = borg ]; then
+    used="$( (export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+      borg info --json 2>/dev/null) | grep -o '"unique_csize": *[0-9]*' | head -n 1 | sed "$num")"
+  elif [ "$MODE" = restic ]; then
+    used="$( (export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+      restic "${ro[@]}" stats --mode raw-data --json 2>/dev/null) | grep -o '"total_size": *[0-9]*' | head -n 1 | sed "$num")"
+  else
+    used="$($rc size --json "$REMOTE" 2>/dev/null | grep -o '"bytes": *[0-9]*' | head -n 1 | sed "$num")"
+    about="$REMOTE"
+  fi
+  case "$REPO" in rclone:*) about="${REPO#rclone:}" ;; esac
+  if [ -z "$about" ] && [ -n "$SSHKEY" ]; then        # SFTP mit Schlüssel: Server direkt fragen (nur gültige Teile)
+    re_borg='^ssh://([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+)(:([0-9]+))?/(\./)?([A-Za-z0-9._/~-]*)$'
+    re_restic='^sftp:(//)?([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):(([0-9]+)/)?([A-Za-z0-9._/~-]*)$'
+    if [[ "$REPO" =~ $re_borg ]]; then
+      p="${BASH_REMATCH[6]}"; [ -z "${BASH_REMATCH[5]}" ] && p="/$p"          # ssh://u@h/abs, ssh://u@h/./rel
+      about=":sftp,host=${BASH_REMATCH[2]},user=${BASH_REMATCH[1]},port=${BASH_REMATCH[4]:-22},key_file=$SSHKEY,known_hosts_file=$KNOWN:$p"
+    elif [[ "$REPO" =~ $re_restic ]]; then
+      about=":sftp,host=${BASH_REMATCH[3]},user=${BASH_REMATCH[2]},port=${BASH_REMATCH[5]:-22},key_file=$SSHKEY,known_hosts_file=$KNOWN:${BASH_REMATCH[6]}"
+    fi
+  fi
+  total=""; free=""
+  if [ -n "$about" ] && command -v rclone >/dev/null 2>&1; then
+    a="$(timeout 120 $rc about --json "$about" 2>/dev/null | tr -d '\n')"
+    total="$(printf '%s' "$a" | grep -o '"total": *[0-9]*' | sed "$num")"
+    free="$(printf '%s' "$a" | grep -o '"free": *[0-9]*' | sed "$num")"
+  fi
+  echo "syschecker-space: used=${used:--} total=${total:--} free=${free:--}"
   # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
   state="/var/lib/syschecker/check-${STOREID}"
   mkdir -p /var/lib/syschecker
@@ -144,8 +180,13 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
   export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
   [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
   arch="$(basename "$file")"; arch="${arch%%.*}"
-  echo "syschecker-progress: Upload läuft (Borg, $(du -h "$file" | cut -f1))"
-  borg create --stats --compression auto,zstd,3 "::$arch" "$file" 2>&1 | awk '
+  echo "syschecker-progress: Upload läuft (Borg, $(du -h "$file" | cut -f1))$lim"
+  bl=()                                  # Bandbreite: Borg 1.2+ --upload-ratelimit, ältere --remote-ratelimit
+  if [ "$BWLIMIT" -gt 0 ]; then
+    if borg create --help 2>/dev/null | grep -q -- --upload-ratelimit; then bl=(--upload-ratelimit "$BWLIMIT")
+    else bl=(--remote-ratelimit "$BWLIMIT"); fi
+  fi
+  borg create "${bl[@]}" --stats --compression auto,zstd,3 "::$arch" "$file" 2>&1 | awk '
     /^This archive:/ { print "syschecker-stats: neu übertragen " $(NF-1) " " $NF " von " $3 " " $4 " (nur Änderungen)"; fflush() }
     { print; fflush() }'
   if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
@@ -159,7 +200,8 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
   if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
   ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
-  echo "syschecker-progress: Upload beginnt"
+  [ "$BWLIMIT" -gt 0 ] && ro+=(--limit-upload "$BWLIMIT")
+  echo "syschecker-progress: Upload beginnt$lim"
   # Fortschritt alle 10 s als „syschecker-progress: Restic 15 % geprüft …“ (syschecker zeigt ihn beim laufenden Plan an).
   # Restic liest die ganze Sicherung, überträgt aber nur Blöcke, die am Ziel fehlen; die Menge steht danach in
   # „syschecker-stats: neu übertragen … von …“.
@@ -191,7 +233,7 @@ if [ -n "$PASSFILE" ]; then
   src="$tmp"; name="$name.enc"
 fi
 dir="$REMOTE"; case "$dir" in *:) ;; *) dir="$dir/" ;; esac
-echo "syschecker-progress: Upload beginnt"
+echo "syschecker-progress: Upload beginnt$lim"
 $rc copyto --stats=10s --stats-one-line --stats-log-level=NOTICE "$src" "$dir$name" 2>&1 | awk '
   /[0-9]+%,/ { if (match($0, /[0-9.]+ ?[KMGT]?i?B \/ [0-9.]+ ?[KMGT]?i?B, [0-9]+%/)) { s = substr($0, RSTART, RLENGTH)
       n = split(s, a, ", "); print "syschecker-progress: Upload " a[n] " (" a[1] ")"; fflush() } next }
@@ -276,6 +318,50 @@ def masked(t: dict | None) -> dict:
     return {k: (bool(v) if k in SECRETS else v) for k, v in t["cfg"].items()}
 
 
+WINDOW_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)\s*[-–]\s*([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def normalize_window(value: str) -> str:
+    """Upload-Zeitfenster „22:00-06:00“ (leer = jederzeit) prüfen und einheitlich schreiben."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    m = WINDOW_RE.match(value)
+    if not m:
+        raise ValueError("Upload-Zeitfenster: von–bis wie 22:00-06:00 (leer = jederzeit)")
+    h1, m1, h2, m2 = (int(x) for x in m.groups())
+    if (h1, m1) == (h2, m2):
+        raise ValueError("Upload-Zeitfenster: Anfang und Ende müssen verschieden sein (leer = jederzeit)")
+    return f"{h1:02d}:{m1:02d}-{h2:02d}:{m2:02d}"
+
+
+def window_open(t: dict | None, local) -> bool:
+    """Liegt die Ortszeit ``local`` (datetime) im Upload-Zeitfenster des Ziels? Ohne Fenster immer."""
+    w = ((t or {}).get("cfg") or {}).get("window") or ""
+    if t is None or t.get("type") not in REMOTE or not w:
+        return True
+    a, b = ((int(x[:2]) * 60 + int(x[3:])) for x in w.split("-"))
+    cur = local.hour * 60 + local.minute
+    return a <= cur < b if a < b else cur >= a or cur < b          # über Mitternacht
+
+
+def bw_kib(t: dict) -> int:
+    """Bandbreiten-Grenze des Ziels in KiB/s für rclone/restic/borg (0 = unbegrenzt); im Formular Mbit/s."""
+    mbit = int((t.get("cfg") or {}).get("bwlimit") or 0)
+    return max(1, round(mbit * 1_000_000 / 8 / 1024)) if mbit > 0 else 0
+
+
+def limits_text(t: dict) -> str:
+    """„max. 50 Mbit/s, geplante Uploads 22:00–06:00 Uhr“ für API und Protokolle (leer ohne Grenzen)."""
+    c = t.get("cfg") or {}
+    bw, w = int(c.get("bwlimit") or 0), (c.get("window") or "").replace("-", "–")
+    if bw and w:
+        return f"max. {bw} Mbit/s, geplante Uploads {w} Uhr"
+    if bw:
+        return f"max. {bw} Mbit/s"
+    return f"geplante Uploads {w} Uhr" if w else ""
+
+
 def clean(db: Database, form, tid: int | None = None) -> dict:
     """Formular prüfen -> {name, type, cfg}. Leere Geheimnisse behalten beim Bearbeiten den alten Wert."""
     old = get(db, tid) if tid else None
@@ -292,7 +378,8 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
         raise ValueError("Der Typ eines Ziels lässt sich nicht ändern – neues Ziel anlegen")
     prev = old["cfg"] if old else {}
     cfg: dict = {}
-    for key in FIELDS[typ] + (("via_storage", "keep", "encrypt_pass", "check_days") if typ in REMOTE else ()):
+    for key in FIELDS[typ] + (("via_storage", "keep", "encrypt_pass", "check_days", "bwlimit", "window")
+                              if typ in REMOTE else ()):
         val = str(form.get(key) or "").strip()
         if key in SECRETS and not val:
             val = prev.get(key, "")
@@ -320,6 +407,13 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
             raise ValueError("Prüfung am Ziel: Zahl (Tage)")
         if not 1 <= cfg["check_days"] <= 90:
             raise ValueError("Prüfung am Ziel: alle 1–90 Tage")
+        try:
+            cfg["bwlimit"] = int(cfg.get("bwlimit") or 0)
+        except ValueError:
+            raise ValueError("Bandbreite: Zahl in Mbit/s (leer = unbegrenzt)")
+        if not 0 <= cfg["bwlimit"] <= 100000:
+            raise ValueError("Bandbreite: 1–100000 Mbit/s (leer = unbegrenzt)")
+        cfg["window"] = normalize_window(cfg.get("window") or "")
         if "encrypt" in form:                # Formular mit Schalter „Verschlüsseln / Unverschlüsselt“
             if form.get("encrypt") == "off":
                 cfg["encrypt_pass"] = ""
@@ -485,7 +579,8 @@ def form_state(stored: dict | None, form) -> tuple[dict, dict, dict]:
     typ = stored["type"] if stored else get("type") or "pve"
     t = {"id": stored["id"] if stored else None, "type": typ, "name": get("name")}
     tcfg = masked(stored)
-    for key in {k for keys in FIELDS.values() for k in keys} | {"via_storage", "keep", "check_days"}:
+    for key in {k for keys in FIELDS.values() for k in keys} | {"via_storage", "keep", "check_days", "bwlimit",
+                                                                "window"}:
         if key not in SECRETS and key in form:
             tcfg[key] = get(key)
     tcfg["ftp_tls"] = bool(form.get("ftp_tls"))
@@ -523,6 +618,8 @@ def delete(db: Database, tid: int) -> None:
     if users:
         raise ValueError("Ziel wird noch verwendet von: " + ", ".join(users))
     db.execute("DELETE FROM vm_backup_targets WHERE id = ?", (tid,))
+    from . import targetspace
+    targetspace.delete(db, tid)
 
 
 def ensure_pve(db: Database, storage: str) -> int:
@@ -588,6 +685,7 @@ def install_script(t: dict) -> str:
     if c.get("encrypt_pass"):
         files += _heredoc(f"{conf}.pass", c["encrypt_pass"], "600")
     settings = (f"REMOTE={q(remote_path(t))}\nKEEP={int(c['keep'])}\nCHECKDAYS={int(c.get('check_days') or 7)}\n"
+                f"BWLIMIT={bw_kib(t)}\n"
                 + (f"PASSFILE={conf}.pass\n" if c.get("encrypt_pass") else ""))
     return (
         f"# syschecker: Upload-Hook für Ziel „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
@@ -646,7 +744,7 @@ def _install_repo(t: dict) -> str:
                           f"port={port} user={q(user)} pass={q(c['restic_sftp_pass'])} "
                           f"known_hosts_file={conf}.known_hosts --obscure >/dev/null\n")
     files, settings = rclone_setup, (f"MODE={t['type']}\nREPO={q(repo_url)}\nKEEP={int(c['keep'])}\n"
-                                     f"CHECKDAYS={int(c.get('check_days') or 7)}\n")
+                                     f"CHECKDAYS={int(c.get('check_days') or 7)}\nBWLIMIT={bw_kib(t)}\n")
     key = c.get("borg_key" if borg else "restic_key") or ""
     if key:
         if borg:
@@ -891,5 +989,38 @@ def record_check(db: Database, t: dict, ok: bool, message: str, notifier=None) -
         notifier.emit("backup_check_ok", f"Kopie außer Haus „{t['name']}“: Prüfung am Ziel wieder in Ordnung", message)
 
 
+def external_times(db: Database) -> tuple[dict, dict]:
+    """Letzte erfolgreiche Sicherung je VM an ein externes Ziel – für „VM ohne aktuelles Backup“ und die
+    Sicherungs-Übersicht. Bei Restic/Borg liegt sie nur am Ziel (die Datei in der Zwischenablage wird gelöscht).
+    -> ({(cluster_id, vmid): ts} aus Plan-Läufen und „Jetzt sichern“, {vmid: ts} aus dem Inhalt der Ziele)"""
+    remote = {t["id"] for t in targets(db) if t["type"] in REMOTE}
+    by_vm: dict = {}
+    if remote:
+        clusters = {r["name"]: r["id"] for r in db.query("SELECT id, name FROM proxmox_clusters")}
+        pols = {p["id"] for p in db.query("SELECT id, target1_id, target2_id FROM vm_policies")
+                if p["target1_id"] in remote or p["target2_id"] in remote}
+        for r in db.query("SELECT policy_id, vm, MAX(ts) AS ts FROM vm_policy_runs WHERE ok = 1 "
+                          "GROUP BY policy_id, vm"):
+            m = re.match(r"^(.*?)/(\d+)(?: |$)", r["vm"] or "")
+            if r["policy_id"] in pols and m and m.group(1) in clusters:
+                k = (clusters[m.group(1)], int(m.group(2)))
+                by_vm[k] = max(by_vm.get(k, 0), r["ts"])
+        for o in db.query("SELECT cluster_id, vmid, target1_id, target2_id, MAX(finished_at) AS ts FROM vm_backup_now "
+                          "WHERE state = 'ok' GROUP BY cluster_id, vmid, target1_id, target2_id"):
+            if o["target1_id"] in remote or o["target2_id"] in remote:
+                k = (o["cluster_id"], o["vmid"])
+                by_vm[k] = max(by_vm.get(k, 0), o["ts"] or 0)
+    stored: dict = {}
+    for tid in remote:
+        for it in (inventory(db, tid) or {}).get("items") or []:
+            if it.get("vmid") is not None and it.get("ts"):
+                stored[int(it["vmid"])] = max(stored.get(int(it["vmid"]), 0), int(it["ts"]))
+    return by_vm, stored
+
+
 def last_check(db: Database, tid: int) -> dict | None:
-    return db.one("SELECT * FROM backup_target_checks WHERE target_id = ? ORDER BY id DESC LIMIT 1", (tid,))
+    r = db.one("SELECT * FROM backup_target_checks WHERE target_id = ? ORDER BY id DESC LIMIT 1", (tid,))
+    if r and r.get("message"):
+        from .proxmox import fix_mojibake          # ältere Einträge: Umlaute aus dem Proxmox-Protokoll reparieren
+        r["message"] = fix_mojibake(r["message"])
+    return r

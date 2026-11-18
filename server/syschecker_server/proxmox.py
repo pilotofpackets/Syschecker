@@ -277,6 +277,17 @@ SETUP_HINT = ("Lösung: einmal VM-Sicherung → Ziele → „Nodes einrichten“
               "als root ausführen – danach installiert der Node fehlende Programme selbst nach.")
 
 
+def fix_mojibake(text: str) -> str:
+    """Proxmox liefert Protokollzeilen mit Umlauten doppelt kodiert (UTF-8-Bytes als Latin-1 gelesen: „geprÃ¼ft“).
+    Lässt sich der Text so zurückverwandeln, ist er repariert – sonst bleibt er unverändert."""
+    if not text or not any("\u0080" <= ch <= "\u00ff" for ch in text):
+        return text
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
 _DUMP_PCT = re.compile(r"INFO:\s+(\d{1,3})% \(([^)]*)\)")
 _HOOK_PROGRESS = re.compile(r"syschecker-progress: (.+)$")
 
@@ -603,7 +614,7 @@ class ProxmoxClient:
 
     def task_log(self, node: str, upid: str, limit: int = 5000) -> list[str]:
         rows = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/log?limit={int(limit)}") or []
-        return [str(r.get("t", "")) for r in rows]
+        return [fix_mojibake(str(r.get("t", ""))) for r in rows]
 
     def wait_task(self, node: str, upid: str, timeout: int = 600, on_progress=None) -> None:
         """Auf eine Proxmox-Aufgabe warten. on_progress(text): Fortschritt aus dem Protokoll (Sicherung 45 %,

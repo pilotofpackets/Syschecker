@@ -976,6 +976,11 @@ dialog.drawer.wide { width: min(760px, 100vw); }
 .pve-head h2 { margin: 0 0 2px; font-size: 18px; }
 .pve-cluster .sub-title { margin: 6px 0 0; }
 .pve-meters { display: flex; flex-direction: column; gap: 10px; }
+.pve-upd { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 13px; }
+.pve-upd summary { cursor: pointer; font-weight: 600; }
+.pve-upd-list { list-style: none; margin: 8px 0; padding: 0; max-height: 240px; overflow: auto; display: grid; gap: 4px; }
+.pve-upd-list li { overflow-wrap: anywhere; }
+.pve-upd-note { margin: 6px 0 0; line-height: 1.45; }
 .pve-ml { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
 a.rl-row { color: inherit; text-decoration: none; }
 a.rl-row:hover .rl-title { color: var(--accent); }

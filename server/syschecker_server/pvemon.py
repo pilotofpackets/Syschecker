@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from urllib.parse import quote
@@ -80,6 +81,21 @@ def _try(fn, default=None):
         return default
 
 
+_KERNEL_PKG = re.compile(r"^(proxmox-kernel-|pve-kernel-|linux-image-)")
+
+
+def _update(u: dict) -> dict:
+    """Ein ausstehendes Update eines Nodes (aus ``apt/update``) – nur zur Anzeige. ``kind``: kernel (danach Neustart
+    des Nodes), qemu (laufende VMs nutzen die neue Version erst nach Neustart oder Migration), pve (Proxmox-Paket),
+    other."""
+    pkg = str(u.get("Package") or "")[:100]
+    origin = str(u.get("Origin") or "")[:40]
+    kind = ("kernel" if _KERNEL_PKG.match(pkg) else "qemu" if pkg == "pve-qemu-kvm"
+            else "pve" if origin.lower() == "proxmox" else "other")
+    return {"package": pkg, "old": str(u.get("OldVersion") or "")[:60], "new": str(u.get("Version") or "")[:60],
+            "origin": origin, "kind": kind}
+
+
 def _disk(node: str, d: dict) -> dict:
     """Platte aus /disks/list. Proxmox meldet bei SSD/NVMe „wearout“ als verbleibende Lebensdauer in Prozent
     (100 = neu); syschecker zeigt wie die Proxmox-Oberfläche die Abnutzung (100 - wearout)."""
@@ -116,6 +132,11 @@ def collect(client) -> dict:
                 node["mem"], node["maxmem"] = int(mem.get("used") or 0), int(mem["total"])
             upd = _try(lambda: client.request("GET", f"/nodes/{quote(name)}/apt/update"))
             node["updates"] = len(upd) if isinstance(upd, list) else None
+            items = sorted((_update(u) for u in upd if isinstance(u, dict)), key=lambda u: (
+                ("kernel", "qemu", "pve", "other").index(u["kind"]), u["package"])) if isinstance(upd, list) else []
+            node["update_list"] = items[:300]
+            node["update_kernel"] = any(u["kind"] == "kernel" for u in items)
+            node["update_qemu"] = any(u["kind"] == "qemu" for u in items)
             certs = _try(lambda: client.request("GET", f"/nodes/{quote(name)}/certificates/info"), []) or []
             node["certs"] = [{"filename": str(c.get("filename") or ""), "subject": str(c.get("subject") or "")[:200],
                               "notafter": int(c.get("notafter") or 0)} for c in certs if c.get("notafter")]
@@ -177,7 +198,8 @@ def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | N
         if n.get("load") is not None and n["maxcpu"] and n["load"] > n["maxcpu"] * cfg["load_factor"]:
             add(f"node:{name}:load", "warning", f"Node {name}: hohe Last {n['load']:.1f} bei {n['maxcpu']} CPUs")
         if n.get("updates"):
-            add(f"node:{name}:updates", "info", f"Node {name}: {n['updates']} Update(s) verfügbar")
+            add(f"node:{name}:updates", "info", f"Node {name}: {n['updates']} Update(s) verfügbar"
+                + (" – mit neuem Kernel, danach ist ein Neustart des Nodes nötig" if n.get("update_kernel") else ""))
         for c in n.get("certs") or []:
             days = (c["notafter"] - at) / 86400
             if days < cfg["cert_days"]:

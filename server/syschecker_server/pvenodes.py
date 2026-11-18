@@ -18,7 +18,7 @@ from . import backuptargets
 from .backuptargets import HOOK_SCRIPT, RCLONE_CONF
 from .db import Database, now
 
-MIN_AGENT = "0.11.21"          # kennt pve_backup_setup und lehnt auf Proxmox-Nodes alles andere ab
+MIN_AGENT = "0.11.22"          # kennt pve_backup_setup (mit Bandbreite) und lehnt auf Proxmox-Nodes alles andere ab
 HOOK_SHA = hashlib.sha256(HOOK_SCRIPT.encode()).hexdigest()[:12]
 
 
@@ -33,7 +33,8 @@ def params(t: dict, action: str = "install") -> dict:
     c, typ = t["cfg"], t["type"]
     storage = c["via_storage"]
     p: dict = {"action": action, "name": t["name"], "storage": storage, "keep": int(c.get("keep") or 7),
-               "check_days": int(c.get("check_days") or 7), "files": {}, "hook_sha": HOOK_SHA}
+               "check_days": int(c.get("check_days") or 7), "bwlimit": backuptargets.bw_kib(t), "files": {},
+               "hook_sha": HOOK_SHA}
     rn = backuptargets.remote_name(t)
     if action == "remove":
         p["rclone"] = {"name": rn}

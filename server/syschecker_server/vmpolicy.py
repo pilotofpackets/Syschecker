@@ -13,7 +13,7 @@ import re
 import threading
 from datetime import datetime
 
-from . import backuptargets, proxmox, restoretest, runlock, tasks
+from . import backuptargets, proxmox, restoretest, runlock, targetspace, tasks
 from .db import Database, now
 
 log = logging.getLogger("syschecker.vmpolicy")
@@ -163,6 +163,7 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
                     p["id"]))
         return ok, bad
     ok = bad = 0
+    lines: list[str] = []                         # Ergebnis je VM (für die Meldung)
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     todo = vms_for(db, p["target"])
     tasks.log_line(db, tid, f"{len(todo)} VM(s): " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
@@ -199,20 +200,34 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
                 msg = f"Snapshot {name}" + (f", {len(removed)} alte entfernt" if removed else "")
             _record(db, p["id"], vm, True, msg)
             tasks.log_line(db, tid, f"VM {vm['vmid']}: OK – {msg}")
+            lines.append(f"✓ {vm['vmid']} {vm.get('name') or ''}: {msg}")
             ok += 1
         except (proxmox.ProxmoxError, OSError, ValueError) as e:
             _record(db, p["id"], vm, False, str(e))
             tasks.log_line(db, tid, f"VM {vm['vmid']}: FEHLER – {e}")
+            lines.append(f"✕ {vm['vmid']} {vm.get('name') or ''}: {str(e).splitlines()[0][:300]}")
             bad += 1
     result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})" \
         if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
         notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {bad} VM(s) fehlgeschlagen",
-                      f"Details und Protokoll: Jobs → Server-Aufgabe #{tid}")
+                      "\n".join(lines) + f"\n\nDetails und Protokoll: Jobs → Server-Aufgabe #{tid}")
+    elif ok and notifier and p["kind"] == "backup":
+        notifier.emit("backup_ok", f"VM-Sicherungsplan „{p['name']}“: {ok} VM(s) gesichert", "\n".join(lines))
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
     db.execute("DELETE FROM vm_backup_now WHERE started_at < ?", (now() - 90 * 86400,))
     return ok, bad
+
+
+def progress_percent(text) -> int | None:
+    """„… Upload 15 %“ -> 15 (für Fortschrittsbalken in Web, API und App), sonst None."""
+    m = re.search(r"(\d{1,3}) ?%", str(text or ""))
+    return min(100, int(m.group(1))) if m else None
+
+
+def is_running(p: dict) -> bool:
+    return (p.get("last_result") or "").startswith("läuft") and (p.get("last_run") or 0) > now() - RUN_STALE
 
 
 def _staging_prune(db: Database, via: str) -> str:
@@ -261,6 +276,9 @@ def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, prog
         checked = backuptargets.check_result(log)       # gründliche Prüfung am Ziel (alle paar Tage im Hook)
         if checked:
             backuptargets.record_check(db, t, *checked, notifier=notifier)
+        space = targetspace.parse(log)                   # Platz am Ziel (belegt, gesamt, frei)
+        if space:
+            targetspace.record(db, t, space, notifier=notifier)
         err = backuptargets.check_upload(log)
         if err:
             raise ValueError(f"{t['name']}: {err}")
@@ -311,6 +329,8 @@ def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None,
                        (msg, now(), rid))
             tasks.log_line(db, tid, msg)
             tasks.finish(db, tid, True, msg)
+            if notifier:
+                notifier.emit("backup_ok", f"VM {vm['vmid']} {vm.get('name') or ''} gesichert", msg)
             try:
                 refresh_backups(db, vm)
             except proxmox.ProxmoxError:
@@ -343,11 +363,26 @@ def last_once(db: Database, cluster_id: int, vmid: int) -> dict | None:
     return row
 
 
+def window_closed(db: Database, p: dict, at: float) -> str:
+    """Hat ein externes Ziel des Plans ein Upload-Zeitfenster, das gerade zu ist? -> „22:00–06:00“, sonst leer.
+    Nur für geplante Sicherungen; von Hand gestartete laufen sofort."""
+    from .scheduling import timezone
+    if p.get("kind") != "backup":
+        return ""
+    local = datetime.fromtimestamp(at, timezone(db))
+    for tid in (p.get("target1_id"), p.get("target2_id")):
+        t = backuptargets.get(db, tid) if tid else None
+        if t and not backuptargets.window_open(t, local):
+            return t["cfg"]["window"].replace("-", "–")
+    return ""
+
+
 def start(db: Database, p: dict, by: str = "") -> bool:
     """Im Hintergrund ausführen; False, wenn der Plan gerade läuft."""
     if not runlock.acquire(db, f"policy:{p['id']}"):
         return False
-    db.execute("UPDATE vm_policies SET last_run = ?, last_result = 'läuft …' WHERE id = ?", (now(), p["id"]))
+    db.execute("UPDATE vm_policies SET last_run = ?, last_result = 'läuft …', waiting_since = 0 WHERE id = ?",
+               (now(), p["id"]))
 
     def go():
         try:
@@ -363,8 +398,19 @@ def start(db: Database, p: dict, by: str = "") -> bool:
 def scheduled_task(db: Database):
     def tick(at: float) -> None:
         for p in policies(db):
-            if due(db, p, at):
-                start(db, p)
+            waiting = bool(p.get("waiting_since"))
+            if waiting and not p["enabled"]:
+                db.execute("UPDATE vm_policies SET waiting_since = 0, last_result = '' WHERE id = ?", (p["id"],))
+                continue
+            if not (waiting or due(db, p, at)):
+                continue
+            closed = window_closed(db, p, at)
+            if closed:                         # geplanter Lauf wartet, bis das Upload-Zeitfenster offen ist
+                if not waiting:
+                    db.execute("UPDATE vm_policies SET waiting_since = ?, last_result = ? WHERE id = ?",
+                               (int(at), f"wartet auf das Upload-Zeitfenster ({closed} Uhr)", p["id"]))
+                continue
+            start(db, p)
     return tick
 
 

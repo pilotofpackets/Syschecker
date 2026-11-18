@@ -1,5 +1,7 @@
 # Proxmox: VMs per cloud-init
 
+*English: [en/proxmox.md](en/proxmox.md)*
+
 Zwei Wege:
 
 1. **Direkt aus syschecker (empfohlen):** „Neuer Host → Proxmox-VM“. syschecker klont das Template über die Proxmox-API, setzt CPU/RAM/Platte, Netzwerk (VLAN-Tag, IP, Gateway, DNS) und Benutzer und startet die VM.
@@ -147,7 +149,7 @@ Ablauf und Ergebnis stehen am Job (*Geprüftes Update* mit Links zu Update, Prü
 | Was | Quelle (API) | Problem, wenn … |
 |---|---|---|
 | Nodes: online, CPU, RAM, Last, Laufzeit, PVE- und Kernel-Version | `/nodes`, `/nodes/{node}/status` | Node offline (kritisch); RAM ≥ 95 %; Last > 2 × CPUs (Warnung) |
-| Updates der Nodes | `/nodes/{node}/apt/update` | Hinweis mit Anzahl (nur Anzeige, keine Meldung). Die Liste aktualisiert Proxmox selbst (täglicher `pveupdate`), syschecker stößt nichts an |
+| Updates der Nodes | `/nodes/{node}/apt/update` | Hinweis mit Anzahl und aufklappbarer Paketliste (alte → neue Version). Markiert sind **neuer Kernel** (danach Node neu starten, VMs vorher migrieren) und **QEMU** (laufende VMs nutzen die neue Version erst nach Neustart oder Migration). Nur Anzeige, keine Meldung: syschecker installiert auf Proxmox-Nodes nie Updates (siehe [Geschützte Proxmox-Nodes](#geschützte-proxmox-nodes)). Die Liste aktualisiert Proxmox selbst (täglicher `pveupdate`), syschecker stößt nichts an |
 | Zertifikate der Nodes | `/nodes/{node}/certificates/info` | läuft in < 30 Tagen ab (Warnung), < 7 Tagen oder abgelaufen (kritisch) |
 | Storages inkl. Proxmox Backup Server, NFS, Ceph-RBD …; gemeinsame Storages nur einmal | `/cluster/resources?type=storage` | nicht verfügbar (kritisch); ≥ 85 % (Warnung), ≥ 95 % (kritisch); **voraussichtlich voll in < 14 Tagen** (Warnung) |
 | Festplatten der Nodes: Modell, Seriennummer, Typ, SMART-Ergebnis, Abnutzung (SSD/NVMe) | `/nodes/{node}/disks/list` | SMART meldet einen Fehler (kritisch); SSD-Abnutzung ≥ 80 % (Warnung), ≥ 95 % (kritisch) – Grenzwerte einstellbar. Proxmox liefert die verbleibende Lebensdauer, syschecker zeigt wie die Proxmox-Oberfläche die Abnutzung |
@@ -306,7 +308,7 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
    **Borg** verschlüsselt selbst (`repokey-blake2`, Schlüssel im Repository, geschützt durch die Passphrase; die Einrichtung exportiert ihn zusätzlich nach `/etc/syschecker/borg-key-<Zwischenablage>.txt` – mit der Passphrase sicher aufheben). **Restic** verschlüsselt immer, das Passwort ist Pflicht; Zugangsdaten für S3/B2 usw. als Umgebungsvariablen (`AWS_ACCESS_KEY_ID=…`). **Rclone**: Ziel auf einem beliebigen Rechner mit `rclone config` einrichten, Abschnitt aus `rclone config show NAME` einfügen; verschlüsselt wird wie bei S3 mit openssl.
    Bei Borg und Restic wird die (unkomprimierte) Datei in der Zwischenablage nach dem erfolgreichen Upload gelöscht – dort reicht Platz für die größte VM.
 3. Nach dem Speichern kommt die Seite **Nodes einrichten**. Zwei Wege:
-   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.21, siehe
+   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.22, siehe
      [Geschützte Proxmox-Nodes](#geschützte-proxmox-nodes)): **Auf allen Nodes einrichten** bzw. je Node
      **Einrichten**. Der Agent erledigt dasselbe wie die Befehle unten. Die Seite und die Ziel-Karte zeigen den Stand je
      Node: *eingerichtet*, *läuft*, *Fehler* (mit Protokoll unter Jobs) oder *veraltet*. Veraltet heißt: Das Ziel wurde
@@ -334,6 +336,42 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
 - Während eines Laufs zeigt *VM-Sicherung* den Fortschritt: erst die Sicherung („Sicherung 45 % (2,0 GiB von
   4,5 GiB)“), dann den Upload („Upload 15 %“) mit Balken. Das gilt auch für *Jetzt sichern* auf der VM-Seite.
 - Für S3 entweder einen eigenen Bucket nehmen oder einen Präfix; Versionierung/Object-Lock des Buckets bleiben unberührt.
+
+### Bandbreite und Upload-Zeitfenster
+
+Je externem Ziel (Schritt 3 im Ziel-Formular, per API `bwlimit` und `window`):
+
+- **Bandbreite begrenzen (Mbit/s):** Der Node lädt höchstens so schnell hoch – rclone mit `--bwlimit`, Restic mit
+  `--limit-upload`, Borg mit `--upload-ratelimit` (Borg vor 1.2: `--remote-ratelimit`). Leer = unbegrenzt. Im
+  Proxmox-Protokoll steht dann „Upload beginnt – höchstens 50 Mbit/s“.
+- **Upload-Zeitfenster für geplante Läufe**, z. B. `22:00-06:00` (über Mitternacht geht): Ein Plan mit diesem Ziel
+  startet nur in diesem Zeitraum. Liegt seine Uhrzeit davor, wartet der Lauf („⏸ wartet auf das Upload-Zeitfenster“)
+  und startet, sobald das Fenster offen ist. Ein begonnener Lauf wird nicht abgebrochen, auch wenn er länger dauert.
+  Von Hand gestartete Sicherungen (*▶ Jetzt*, *Jetzt sichern*) laufen sofort. Sicherungen, die Proxmox selbst auf die
+  Zwischenablage schreibt (eigene Backup-Jobs), lädt der Hook wie immer gleich hoch – mit der Bandbreiten-Grenze.
+
+Die Ziel-Karte zeigt beides unter *Grenzen*. Die Bandbreite gilt erst, nachdem das Ziel auf den Nodes **erneut
+eingerichtet** wurde (die Karte zeigt die Nodes dann als *veraltet*). Für die automatische Einrichtung braucht der
+Node den Agent ab 0.11.22 – vorher auf der Host-Seite des Nodes *Nur den Agent aktualisieren*.
+
+### Platz am Ziel
+
+Am Ende jedes Sicherungslaufs meldet der Node, wie viel Platz am Ziel belegt ist (Agent bzw. Einrichtung ab
+0.11.22):
+
+- **Sicherungen belegen** – bei Borg der deduplizierte, komprimierte Platz (`borg info`), bei Restic
+  `restic stats --mode raw-data`, sonst die Summe der Dateien am Ziel (`rclone size`).
+- **Speicher am Ziel** (gesamt, frei, Prozent) – nur wenn das Ziel es verrät (`rclone about`: SFTP, Hetzner Storage
+  Box, viele Cloud-Speicher; bei Borg/Restic über SFTP mit Schlüssel fragt der Node den Server direkt). S3 meldet
+  keinen freien Platz – dann steht nur die Belegung da.
+
+Die Ziel-Karte zeigt den Stand mit Balken und **Prognose** („voll in ~40 Tagen“, gleiches Verfahren wie bei
+Festplatten, ab 3 Tagen Daten). *Zurückholen → Platz am Ziel* zeigt den **Verlauf** (je Tag der letzte Stand, 400
+Tage aufbewahrt) und den **Bedarf je VM** (Stände, Größe der letzten Sicherung, Summe; bei Borg/Restic die
+ursprünglichen Größen – am Ziel liegt dank Deduplizierung weniger). Die Grenzwerte sind die der Proxmox-Überwachung
+(*Proxmox → Zustand → Grenzwerte*: Belegung Warnung/kritisch, Tage bis voll). Wird es schlechter, kommt die Meldung
+**„Sicherungsziel wird voll“** (unter *Benachrichtigungen* wählbar). API: `space` je Ziel in
+`GET /api/v1/vm-backup-targets`, Einzelheiten unter `GET /api/v1/vm-backup-targets/{id}/space`.
 
 ### Prüfung der Kopien außer Haus
 

@@ -378,6 +378,32 @@ def cli(argv: list[str]) -> int:
     return 2
 
 
+def trusted_proxies(env=None) -> str:
+    """Adressen, deren X-Forwarded-For/-Proto gilt: der Reverse-Proxy (``SYSCHECKER_TRUSTED_PROXIES``, Docker: Caddy)
+    und – mit mehreren syschecker-Servern – die Load Balancer davor (``SYSCHECKER_LB_NETS``, docs/standby.md).
+    Ungültige Einträge werden mit Warnung ignoriert, damit ein Tippfehler nicht still alles freigibt."""
+    import ipaddress
+    import re
+
+    env = os.environ if env is None else env
+    out = []
+    for name, default in (("SYSCHECKER_TRUSTED_PROXIES", "127.0.0.1"), ("SYSCHECKER_LB_NETS", "")):
+        for item in re.split(r"[\s,]+", env.get(name, default) or ""):
+            if not item:
+                continue
+            if item == "*":                       # ausdrücklich alle (nur hinter einer Firewall sinnvoll)
+                out.append(item)
+                continue
+            try:
+                ipaddress.ip_network(item, strict=False)
+            except ValueError:
+                log.warning("%s: %r ist keine IP-Adresse bzw. kein Netz – ignoriert", name, item)
+                continue
+            if item not in out:
+                out.append(item)
+    return ",".join(out) or "127.0.0.1"
+
+
 def run() -> None:
     import sys
 
@@ -391,7 +417,7 @@ def run() -> None:
         if settings.tls_cert and settings.tls_key else {}
     uvicorn.run(create_app(settings), host=os.environ.get("SYSCHECKER_HOST", "0.0.0.0"),
                 port=int(os.environ.get("SYSCHECKER_PORT", "8000")), proxy_headers=True,
-                forwarded_allow_ips=os.environ.get("SYSCHECKER_TRUSTED_PROXIES", "127.0.0.1"), **tls)
+                forwarded_allow_ips=trusted_proxies(), **tls)
 
 
 if __name__ == "__main__":

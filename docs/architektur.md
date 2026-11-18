@@ -90,6 +90,9 @@ Für einige hundert bis wenige tausend Maschinen reicht das.
 
 - Mehrere syschecker-Server an derselben Datenbank – zum Beispiel ein **Standby**, der übernimmt, wenn der erste
   ausfällt. Jeder Server betreibt `web`, `ingest` und `worker`.
+- Oder **alle Server gleichzeitig hinter einem Load Balancer**: Oberfläche, API und Agents beantwortet jeder,
+  ohne „Sticky Sessions“ ([standby.md](standby.md#mehrere-server-gleichzeitig-hinter-einem-load-balancer),
+  `SYSCHECKER_LB_NETS`).
 - Die Hintergrund-Dienste laufen trotzdem nur auf **einem** Server: Wer die Sperre `pg_try_advisory_lock` in der
   Datenbank hält, ist aktiv; die anderen warten und übernehmen nach etwa 30 s, wenn er ausfällt (`standby.py`).
 - Die Zustände „läuft gerade“ (Sicherungsplan, Wiederherstellung, Snapshot vor einem Update, Bauplan-Erstellung,

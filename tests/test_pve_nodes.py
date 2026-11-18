@@ -16,7 +16,7 @@ PVE_PKGS = [{"name": "pve-manager", "version": "8.2.4", "arch": "amd64"},
             {"name": "openssl", "version": "3.0.13", "arch": "amd64"}]
 
 
-def pve_node(client, name="pve1", version="0.11.21"):
+def pve_node(client, name="pve1", version="0.11.22"):
     creds = enroll(client, name)
     from fastapi.testclient import TestClient
     a = TestClient(client.app)
@@ -154,7 +154,7 @@ def fake_node(tmp_path, monkeypatch):
 def test_agent_sets_up_restic_with_password(fake_node):
     tmp, calls = fake_node
     p = {"action": "install", "name": "Box", "storage": "stage-sb", "mode": "restic", "keep": 14, "check_days": 7,
-         "packages": ["restic", "rclone"], "repo": "rclone:syschecker3:/home/restic",
+         "bwlimit": 6104, "packages": ["restic", "rclone"], "repo": "rclone:syschecker3:/home/restic",
          "rclone": {"name": "syschecker3", "backend": "sftp", "obscure": True,
                     "options": {"host": "u1.your-storagebox.de", "port": "23", "user": "u1", "pass": "x;y $(z)"}},
          "files": {"known_hosts": "[u1.your-storagebox.de]:23 ssh-ed25519 AAAA", "pass": "geheim",
@@ -163,6 +163,7 @@ def test_agent_sets_up_restic_with_password(fake_node):
     assert st == "success", out
     conf = (tmp / "etc" / "vzdump-upload.d" / "stage-sb.conf").read_text()
     assert "MODE=restic" in conf and "REPO=rclone:syschecker3:/home/restic" in conf and "KEEP=14" in conf
+    assert "BWLIMIT=6104" in conf                                       # Bandbreite in KiB/s
     assert oct((tmp / "etc" / "vzdump-upload.d" / "stage-sb.pass").stat().st_mode)[-3:] == "600"
     assert (tmp / "lib" / "vzdump-upload.sh").read_text() == agent.VZDUMP_HOOK
     assert "script: " + str(tmp / "lib" / "vzdump-upload.sh") in (tmp / "vzdump.conf").read_text()
@@ -173,6 +174,8 @@ def test_agent_sets_up_restic_with_password(fake_node):
     restic = [e for c, e in calls if c[0] == "restic"]
     assert restic and restic[0]["RESTIC_PASSWORD_FILE"].endswith("stage-sb.pass")
     assert "Verbindung zu „Box“ ok" in out
+    st, _, out2, _ = agent.execute_job({"type": "pve_backup_setup", "params": dict(p, bwlimit=-5)}, None, {}, {})
+    assert st == "failed" and "Bandbreite" in out2                                                # ungültige Grenze wird abgelehnt
 
 
 def test_agent_validates_everything(fake_node):

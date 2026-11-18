@@ -53,7 +53,14 @@
         {% if remote %}<dt>Zwischenablage</dt><dd>Proxmox-Storage <span class="mono">{{ t.cfg.via_storage }}</span></dd>
         <dt>Aufbewahren</dt><dd>die letzten {{ t.cfg.keep }} je VM</dd>
         <dt>Überträgt</dt><dd>{{ transfer_mode(t) }}</dd>
-        <dt>Am Ziel geprüft</dt><dd>{% if not t.check %}<span class="muted">noch nicht – beim nächsten Sicherungslauf (Einrichtung auf den Nodes aktuell?)</span>{% elif t.check.ok %}<span class="ok-text">✓ vor {{ t.check.ts|ago }}</span><div class="muted" style="font-size:12px">{{ t.check.message }}</div>{% else %}<span class="crit-text">✕ Fehler, {{ t.check.ts|ago }}</span><div class="muted" style="font-size:12px">{{ t.check.message }}</div>{% endif %}</dd>{% endif %}
+        {% if t.cfg.bwlimit or t.cfg.window %}<dt>Grenzen</dt><dd>{% if t.cfg.bwlimit %}<div>höchstens {{ t.cfg.bwlimit }} Mbit/s</div>{% endif %}{% if t.cfg.window %}<div>geplante Uploads {{ t.cfg.window|replace('-', '–') }} Uhr</div>{% endif %}</dd>{% endif %}
+        <dt>Platz am Ziel</dt><dd>{% set sp = t.space %}{% if not sp %}<span class="muted">noch nicht gemeldet – nach dem nächsten Sicherungslauf</span>{% else %}
+          {% if sp.pct is not none %}<div class="meter {{ 'crit' if sp.level == 'crit' else 'warn' if sp.level == 'warn' else 'ok' }}" title="{{ sp.pct }} %"><i style="width:{{ sp.pct }}%"></i></div>
+          <div class="{{ 'crit-text' if sp.level == 'crit' else 'warn-text' if sp.level == 'warn' else '' }}" style="font-size:13px">{{ sp.pct|round|int }} % belegt · frei {{ sp.free|bytes }} von {{ sp.total|bytes }}</div>{% endif %}
+          {% if sp.used is not none %}<div class="muted" style="font-size:12.5px">Sicherungen belegen {{ sp.used|bytes }}</div>{% endif %}
+          {% if sp.forecast_days is not none %}<div class="{{ 'warn-text' if sp.level != 'ok' else 'muted' }}" style="font-size:12.5px">voll in ~{{ sp.forecast_days|round|int }} Tagen</div>{% elif sp.total is none %}<div class="muted" style="font-size:12px">freien Platz meldet dieses Ziel nicht</div>{% endif %}
+          <a class="muted" style="font-size:12.5px" href="/vm-backup-targets/{{ t.id }}/restore#platz">Verlauf und Bedarf je VM</a>{% endif %}</dd>
+        <dt>Am Ziel geprüft</dt><dd>{% if not t.check %}<span class="muted">noch nicht – beim nächsten Sicherungslauf (Einrichtung auf den Nodes aktuell?)</span>{% elif t.check.ok %}<span class="ok-text" title="{{ t.check.ts|dt }}">✓ {{ t.check.ts|ago }}</span><div class="muted" style="font-size:12px">{{ t.check.message }}</div>{% else %}<span class="crit-text">✕ Fehler, {{ t.check.ts|ago }}</span><div class="muted" style="font-size:12px">{{ t.check.message }}</div>{% endif %}</dd>{% endif %}
         {% if remote and t.nodes %}{% set done = t.nodes|selectattr('state', 'equalto', 'ok')|list|length %}<dt>Auf den Nodes</dt><dd>{% if done == t.nodes|length %}<span class="ok-text">✓ {{ done }}/{{ t.nodes|length }} eingerichtet</span>{% elif t.nodes|selectattr('state', 'equalto', 'failed')|list %}<span class="crit-text">✕ {{ done }}/{{ t.nodes|length }} eingerichtet – Fehler</span>{% elif t.nodes|selectattr('state', 'equalto', 'running')|list %}⏳ läuft …{% else %}<span class="warn-text">{{ done }}/{{ t.nodes|length }} eingerichtet</span>{% endif %}</dd>{% endif %}
         <dt>Verwendet in</dt><dd>{{ t.users|join(', ') or '– noch in keinem Plan' }}</dd>
       </dl>
@@ -80,7 +87,7 @@
         {% elif x.kind == 'restore_test' %}<div>{{ x.restore_count }} VM(s) je Lauf</div><div class="rl-sub">auf {{ x.restore_storage or 'Storage wie im Backup' }}, bis {{ x.restore_timeout }} s warten</div>
         {% else %}<div>letzte {{ x.keep }} Snapshots</div>{% endif %}</div>
       <div class="rl-main"><div><span class="when">{{ x.time }}</span></div><div class="rl-sub">{% for d in x.days %}{{ DAY_NAMES[d] }} {% endfor %}</div></div>
-      <div class="rl-main"><div class="ev-time">{{ x.last_run|ago if x.last_run else 'noch nie' }}</div><div class="rl-sub" title="{{ x.last_result }}">{{ (x.last_result or '')[:80] }}</div>
+      <div class="rl-main"><div class="ev-time">{{ x.last_run|ago if x.last_run else 'noch nie' }}</div>{% if x.waiting_since %}<div class="rl-sub warn-text" title="{{ x.last_result }}">⏸ {{ x.last_result }}</div>{% else %}<div class="rl-sub" title="{{ x.last_result }}">{{ (x.last_result or '')[:80] }}</div>{% endif %}
         {% if x.last_task_id %}<a class="rl-sub" href="/tasks/{{ x.last_task_id }}">Protokoll des Laufs</a>{% endif %}</div>
       <div class="rl-actions">{% if can('operator') %}<form class="inline" method="post" action="/vm-policies/{{ x.id }}/run" data-confirm="Plan „{{ x.name }}“ jetzt für {{ x.vm_count }} VM(s) ausführen?"><button class="small" type="submit">▶ Jetzt</button></form>{% endif %}
         {% if can('admin') %}<a class="btn small secondary" href="/vm-policies?edit={{ x.id }}">Bearbeiten</a>
@@ -245,6 +252,10 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
         <span class="fhint">z. B. <code>7</code> bei täglicher Sicherung = eine Woche, <code>30</code> = ein Monat.</span></label>
       <label class="field">Am Ziel gründlich prüfen alle … Tage<input name="check_days" type="number" min="1" max="90" value="{{ tcfg.check_days or 7 }}">
         <span class="fhint">Wie oft die Kopie am Ziel vollständig geprüft wird – <code>7</code> ist ein guter Wert.</span></label>
+      <label class="field">Bandbreite begrenzen (Mbit/s)<input name="bwlimit" type="number" min="0" max="100000" value="{{ tcfg.bwlimit or '' }}" placeholder="unbegrenzt">
+        <span class="fhint">Höchstens so schnell lädt der Node hoch – z. B. <code>50</code>, damit die Leitung tagsüber frei bleibt. Leer = unbegrenzt.</span></label>
+      <label class="field">Upload-Zeitfenster für geplante Läufe<input name="window" value="{{ tcfg.window or '' }}" placeholder="jederzeit" pattern="\s*([01]?\d|2[0-3]):[0-5]\d\s*(-|–)\s*([01]?\d|2[0-3]):[0-5]\d\s*">
+        <span class="fhint">z. B. <code>22:00-06:00</code>: Pläne mit diesem Ziel starten nur in diesem Zeitraum; liegt die Plan-Uhrzeit davor, wartet der Lauf bis 22:00. Von Hand gestartete Sicherungen („▶ Jetzt“, „Jetzt sichern“) laufen sofort, ein begonnener Lauf wird nicht abgebrochen. Leer = jederzeit.</span></label>
     </div>
     <p class="help" style="margin:0"><strong>Prüfung der Kopie:</strong> Nach jedem Upload vergleicht der Node die Größe der Datei am Ziel. Alle paar Tage prüft er gründlich – Borg mit <code>borg check</code>, Restic mit <code>restic check</code> (liest jedes Mal 5 % der Daten, über die Wochen alles), bei den übrigen Zielen, ob die Sicherungen vorhanden und lesbar sind. Fehler meldet syschecker („Backup oder Backup-Kopie fehlgeschlagen“).</p>
   </div></div>

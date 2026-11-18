@@ -96,7 +96,9 @@ async def health_settings(request: Request, user: str = Depends(web_role("admin"
 
 @api.get("/proxmox/health")
 def api_health(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
-    """Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme."""
+    """Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme.
+    Je Node ausstehende Updates nur zur Anzeige: ``updates`` (Anzahl), ``update_list`` (package, old, new, origin,
+    kind = kernel | qemu | pve | other), ``update_kernel`` (danach Neustart nötig), ``update_qemu``."""
     return pvemon.overview(db)
 
 

@@ -78,6 +78,7 @@ In English:
 | [architecture.md](architecture.md) | containers `web`, `ingest`, `worker`, Caddy, scaling limits |
 | [oncall.md](oncall.md) | on call: alerts, acknowledging, escalation, rotation, overrides |
 | [standby.md](standby.md) | PostgreSQL instead of SQLite, moving data, a second server as standby, database replication |
+| [proxmox.md](proxmox.md) | Proxmox environments, clusters, VM backup and backup targets, restore, PBS, node health |
 | [api.md](api.md) | all REST endpoints with role and purpose (generated) |
 | [../../SECURITY.md](../../SECURITY.md) | reporting a vulnerability (German/English) |
 
@@ -85,7 +86,6 @@ In German (the interface itself is fully available in English):
 
 | Document | Content |
 |---|---|
-| [../proxmox.md](../proxmox.md) | Proxmox environments, clusters, VM backup and backup targets, restore, PBS, node health |
 | [../bauplan.md](../bauplan.md) | blueprints for new hosts: network, users, packages, series, foreign machines |
 | [../zustand.md](../zustand.md) | health checks, thresholds, performance trends, forecast, maintenance mode, baseline score |
 | [../windows.md](../windows.md) | Windows agent, templates, domain join, Windows Update, hardening |

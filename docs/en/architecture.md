@@ -119,6 +119,8 @@ This is enough for a few hundred to a few thousand machines.
 
 - Several syschecker servers on the same database – for example a **standby** that takes over when the first one
   fails. Each server runs `web`, `ingest` and `worker`.
+- Or **all servers at once behind a load balancer**: each one answers the interface, API and agents, without sticky
+  sessions ([standby.md](standby.md#several-active-servers-behind-a-load-balancer), `SYSCHECKER_LB_NETS`).
 - The background services still run on **one** server only: whoever holds the lock `pg_try_advisory_lock` in the
   database is active; the others wait and take over after about 30 s if it fails (`standby.py`).
 - The "running right now" state (backup plan, restore, snapshot before an update, blueprint build, reserved VMIDs) is

@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.21"
+AGENT_VERSION = "0.11.22"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -5081,9 +5081,11 @@ phase="${1:-}"; vmid="${3:-}"
 case "$phase" in backup-end|job-end) ;; *) exit 0 ;; esac
 conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 [ -f "$conf" ] || exit 0
-REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0
 # shellcheck source=/dev/null
 . "$conf"
+case "$BWLIMIT" in ''|*[!0-9]*) BWLIMIT=0 ;; esac   # Bandbreite in KiB/s (0 = unbegrenzt)
+lim=""; [ "$BWLIMIT" -gt 0 ] && lim=" – höchstens $((BWLIMIT * 8192 / 1000000)) Mbit/s"
 export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # fehlende Systempfade hinten anhängen
 need=""
 case "$MODE" in borg) need="borg" ;; restic) need="restic"; case "$REPO" in rclone:*) need="restic rclone" ;; esac ;;
@@ -5102,6 +5104,7 @@ for p in $need; do                      # fehlt ein Programm, installiert der No
   fi
 done
 rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
+[ "$BWLIMIT" -gt 0 ] && rc="$rc --bwlimit=${BWLIMIT}K"
 ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
 if [ "$phase" = job-end ]; then
   # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
@@ -5119,6 +5122,39 @@ if [ "$phase" = job-end ]; then
     $rc lsjson --files-only "$REMOTE" 2>/dev/null
   fi | tr -d '\n' | fold -w 2000 | sed 's/^/syschecker-list: /'
   echo; echo "syschecker-list-end"
+  # Platz am Ziel: belegt von den Sicherungen, dazu gesamt und frei, wenn das Ziel es verrät (rclone about)
+  used=""; about=""; num='s/.*:[[:space:]]*//'
+  if [ "$MODE" = borg ]; then
+    used="$( (export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+      borg info --json 2>/dev/null) | grep -o '"unique_csize": *[0-9]*' | head -n 1 | sed "$num")"
+  elif [ "$MODE" = restic ]; then
+    used="$( (export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+      restic "${ro[@]}" stats --mode raw-data --json 2>/dev/null) | grep -o '"total_size": *[0-9]*' | head -n 1 | sed "$num")"
+  else
+    used="$($rc size --json "$REMOTE" 2>/dev/null | grep -o '"bytes": *[0-9]*' | head -n 1 | sed "$num")"
+    about="$REMOTE"
+  fi
+  case "$REPO" in rclone:*) about="${REPO#rclone:}" ;; esac
+  if [ -z "$about" ] && [ -n "$SSHKEY" ]; then        # SFTP mit Schlüssel: Server direkt fragen (nur gültige Teile)
+    re_borg='^ssh://([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+)(:([0-9]+))?/(\./)?([A-Za-z0-9._/~-]*)$'
+    re_restic='^sftp:(//)?([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):(([0-9]+)/)?([A-Za-z0-9._/~-]*)$'
+    if [[ "$REPO" =~ $re_borg ]]; then
+      p="${BASH_REMATCH[6]}"; [ -z "${BASH_REMATCH[5]}" ] && p="/$p"          # ssh://u@h/abs, ssh://u@h/./rel
+      about=":sftp,host=${BASH_REMATCH[2]},user=${BASH_REMATCH[1]},port=${BASH_REMATCH[4]:-22},key_file=$SSHKEY,known_hosts_file=$KNOWN:$p"
+    elif [[ "$REPO" =~ $re_restic ]]; then
+      about=":sftp,host=${BASH_REMATCH[3]},user=${BASH_REMATCH[2]},port=${BASH_REMATCH[5]:-22},key_file=$SSHKEY,known_hosts_file=$KNOWN:${BASH_REMATCH[6]}"
+    fi
+  fi
+  total=""; free=""
+  if [ -n "$about" ] && command -v rclone >/dev/null 2>&1; then
+    a="$(timeout 120 $rc about --json "$about" 2>/dev/null | tr -d '\n')"
+    total="$(printf '%s' "$a" | grep -o '"total": *[0-9]*' | sed "$num")"
+    free="$(printf '%s' "$a" | grep -o '"free": *[0-9]*' | sed "$num")"
+  fi
+  echo "syschecker-space: used=${used:--} total=${total:--} free=${free:--}"
   # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
   state="/var/lib/syschecker/check-${STOREID}"
   mkdir -p /var/lib/syschecker
@@ -5152,8 +5188,13 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
   export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
   [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
   arch="$(basename "$file")"; arch="${arch%%.*}"
-  echo "syschecker-progress: Upload läuft (Borg, $(du -h "$file" | cut -f1))"
-  borg create --stats --compression auto,zstd,3 "::$arch" "$file" 2>&1 | awk '
+  echo "syschecker-progress: Upload läuft (Borg, $(du -h "$file" | cut -f1))$lim"
+  bl=()                                  # Bandbreite: Borg 1.2+ --upload-ratelimit, ältere --remote-ratelimit
+  if [ "$BWLIMIT" -gt 0 ]; then
+    if borg create --help 2>/dev/null | grep -q -- --upload-ratelimit; then bl=(--upload-ratelimit "$BWLIMIT")
+    else bl=(--remote-ratelimit "$BWLIMIT"); fi
+  fi
+  borg create "${bl[@]}" --stats --compression auto,zstd,3 "::$arch" "$file" 2>&1 | awk '
     /^This archive:/ { print "syschecker-stats: neu übertragen " $(NF-1) " " $NF " von " $3 " " $4 " (nur Änderungen)"; fflush() }
     { print; fflush() }'
   if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
@@ -5167,7 +5208,8 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
   if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
   ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
-  echo "syschecker-progress: Upload beginnt"
+  [ "$BWLIMIT" -gt 0 ] && ro+=(--limit-upload "$BWLIMIT")
+  echo "syschecker-progress: Upload beginnt$lim"
   # Fortschritt alle 10 s als „syschecker-progress: Restic 15 % geprüft …“ (syschecker zeigt ihn beim laufenden Plan an).
   # Restic liest die ganze Sicherung, überträgt aber nur Blöcke, die am Ziel fehlen; die Menge steht danach in
   # „syschecker-stats: neu übertragen … von …“.
@@ -5199,7 +5241,7 @@ if [ -n "$PASSFILE" ]; then
   src="$tmp"; name="$name.enc"
 fi
 dir="$REMOTE"; case "$dir" in *:) ;; *) dir="$dir/" ;; esac
-echo "syschecker-progress: Upload beginnt"
+echo "syschecker-progress: Upload beginnt$lim"
 $rc copyto --stats=10s --stats-one-line --stats-log-level=NOTICE "$src" "$dir$name" 2>&1 | awk '
   /[0-9]+%,/ { if (match($0, /[0-9.]+ ?[KMGT]?i?B \/ [0-9.]+ ?[KMGT]?i?B, [0-9]+%/)) { s = substr($0, RSTART, RLENGTH)
       n = split(s, a, ", "); print "syschecker-progress: Upload " a[n] " (" a[1] ")"; fflush() } next }
@@ -5281,8 +5323,11 @@ def pve_backup_setup(params: dict) -> tuple:
     if any(p not in PVE_PACKAGES for p in packages):
         raise ValueError("Paket nicht erlaubt")
     keep, check_days = int(params.get("keep") or 7), int(params.get("check_days") or 7)
+    bwlimit = int(params.get("bwlimit") or 0)              # KiB/s, 0 = unbegrenzt
     if not (1 <= keep <= 1000 and 1 <= check_days <= 365):
         raise ValueError("Aufbewahrung ungültig")
+    if not 0 <= bwlimit <= 100000000:
+        raise ValueError("Bandbreite ungültig")
     files = params.get("files") or {}
     if any(k not in ("key", "known_hosts", "pass", "env") for k in files):
         raise ValueError("Datei nicht erlaubt")
@@ -5339,7 +5384,7 @@ def pve_backup_setup(params: dict) -> tuple:
             rc, so, se = run(args)
             if rc != 0:
                 raise RuntimeError("rclone config: %s" % (se or so).strip()[-500:])
-    settings = ["MODE=%s" % mode, "KEEP=%d" % keep, "CHECKDAYS=%d" % check_days]
+    settings = ["MODE=%s" % mode, "KEEP=%d" % keep, "CHECKDAYS=%d" % check_days, "BWLIMIT=%d" % bwlimit]
     if mode == "rclone":
         settings.append("REMOTE=%s" % shlex.quote(_pve_line(params.get("remote"), "Ziel")))
     else:

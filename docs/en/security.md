@@ -371,7 +371,8 @@ syschecker servers (`pg_hba.conf`), connection with TLS (`sslmode=verify-full`);
   Administration → App devices). Apple Push transmits no content – on-call pages too only say "alert – please
   acknowledge" ([oncall.md](oncall.md)). Details: [../app.md](../app.md).
 - `X-Forwarded-*` only counts from the configured reverse proxy (`SYSCHECKER_TRUSTED_PROXIES`; Docker: only the Caddy
-  container).
+  container) and from load balancers explicitly listed in `SYSCHECKER_LB_NETS`
+  ([standby.md](standby.md#several-active-servers-behind-a-load-balancer)).
 - Audit log for sign-ins (failed ones too), jobs, profile and user changes, alert acknowledgements.
 - Provisioning endpoints require the enrollment token. A blueprint token is valid only for the profile of its
   blueprint; if the global token is switched off, it delivers nothing except the PXE entry. Unknown MACs do **not**

@@ -50,7 +50,7 @@ def vulns_page(request: Request, host: str = "", severity: str = "", show: str =
     return render(request, "vulns.html", advisories=rows, hosts=hosts, uncovered=uncovered, host_filter=host,
                   show=show, counts=counts, FIX_PLAIN=FIX_PLAIN,
                   severity=severity, sync=db.query("SELECT * FROM vuln_sync ORDER BY bucket"),
-                  cfg=vulns.config(db, settings), running=vulns.running(),
+                  cfg=vulns.config(db, settings), running=vulns.running(db),
                   needed=vulns.needed_buckets(db), known=db.one("SELECT COUNT(*) AS n FROM vuln_advisories")["n"])
 
 
