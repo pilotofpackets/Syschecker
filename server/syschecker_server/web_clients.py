@@ -195,7 +195,7 @@ def api_clients(filter: str = "", user: str = Depends(api_role("viewer")), db: D
     if filter not in FILTERS:
         raise HTTPException(status_code=400, detail="filter: " + ", ".join(k for k in FILTERS if k))
     keys = ("id", "hostname", "fqdn", "os_id", "os_pretty", "primary_ip", "agent_version", "status", "orphaned",
-            "last_seen", "update_count", "security_count", "vuln_count", "reboot_required", "baseline_score",
+            "last_seen", "update_count", "held_count", "security_count", "vuln_count", "reboot_required", "baseline_score",
             "role_manual")
     return [{k: h.get(k) for k in keys} for h in client_list(db, settings.offline_after, filter)]
 

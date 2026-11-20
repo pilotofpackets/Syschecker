@@ -67,7 +67,14 @@ def clean(form, db: Database | None = None) -> dict:
         raise ValueError("Wiederherstellungstest: Zahl erwartet") from None
     if not (1 <= count <= 20 and 60 <= wait <= 3600):
         raise ValueError("Wiederherstellungstest: 1–20 VMs je Lauf, Wartezeit 60–3600 s")
-    return {"restore_storage": restore_storage, "restore_count": count, "restore_timeout": wait,"name": name, "enabled": 1 if form.get("enabled") else 0, "kind": kind, "target": target,
+    source = 0
+    if kind == "restore_test" and str(form.get("restore_source") or "0") not in ("", "0"):
+        src = backuptargets.get(db, form.get("restore_source")) if db else None
+        if not src or src["type"] not in backuptargets.REMOTE:
+            raise ValueError("Wiederherstellungstest: Quelle muss ein externes Sicherungsziel sein")
+        source = src["id"]
+    return {"restore_storage": restore_storage, "restore_count": count, "restore_timeout": wait,
+            "restore_source": source, "name": name, "enabled": 1 if form.get("enabled") else 0, "kind": kind, "target": target,
             "target1_id": t1["id"] if t1 else None, "keep": keep,
             "target2_id": t2["id"] if t2 else None, "keep2": keep2,
             "time": f"{h:02d}:{m:02d}", "days": days}
@@ -75,7 +82,7 @@ def clean(form, db: Database | None = None) -> dict:
 
 def save(db: Database, p: dict, pid: int | None = None) -> int:
     cols = ("name", "enabled", "kind", "target", "target1_id", "keep", "target2_id", "keep2", "time", "days",
-            "restore_storage", "restore_count", "restore_timeout")
+            "restore_storage", "restore_count", "restore_timeout", "restore_source")
     if pid:
         db.execute(f"UPDATE vm_policies SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
                    tuple(p[c] for c in cols) + (pid,))

@@ -652,6 +652,16 @@ Result per VM: page *VM backup* ("Restore tests", last test per VM), on the VM p
 `GET /api/v1/vm-restore-tests`. Failures trigger the notification **"Restore test failed"**; successful tests can also
 be reported (event "… successful", off by default).
 
+**Testing from an external target** (Restic, Borg, S3, SFTP, FTP, Rclone): in the plan choose the target under
+*Backups from* (API: `restore_source` = ID of the target). Per VM, a Proxmox node with syschecker agent (0.11.23 or
+later, target set up there – preferably the VM's node) fetches the **newest backup** from the target into the staging
+storage (job *Fetch backup from the external target*, visible under Jobs). The agent checks the space first: if at
+least 5 GiB or 10 % of the file system would not stay free afterwards, it fetches nothing and the test fails with the
+reason. It runs at low priority (`nice`/`ionice`), the node keeps running normally. The test VM is created from the
+fetched file as above, afterwards syschecker deletes the file again via the Proxmox API. Credentials are never part of
+the job – the agent uses the setup on the node. syschecker knows the available backups from the list the node reports
+after every backup run.
+
 Notes: the test needs space for a full copy of the VM on the test storage and loads backup server and storage while
 restoring – choose the time accordingly. Token rights: `VM.Allocate`, `VM.Config.*`, `VM.PowerMgmt`,
 `Datastore.AllocateSpace` on the test storage, `Datastore.Audit` on the backup storages and for the agent ping
@@ -668,6 +678,10 @@ as **🛡 Proxmox node**. Because the node runs the VMs, possibly syschecker its
 - Only read-only jobs are allowed (inventory, function check, diagnostic log). In addition two jobs that an admin
   triggers **explicitly for this node**: *Set up backup target* (VM backup → target → Set up nodes) and *Update the
   agent only* (host page). An agent update only replaces the syschecker agent; the system stays unchanged.
+- In addition, a restore test with an external source (set up as a plan by an admin) may automatically *fetch one
+  backup from the target*: the agent writes exactly one file into the staging storage – only if at least 5 GiB or 10 %
+  of the file system stay free afterwards, at low priority. Nothing is installed, updated or restarted, the node keeps
+  running normally.
 - The lock applies three times: the server does not create forbidden jobs at all. If one was already queued, it is not
   delivered. And the agent itself refuses everything else on a Proxmox node, whatever the server sends. Every refused
   job is listed under **Jobs** as "Not run" with the reason.

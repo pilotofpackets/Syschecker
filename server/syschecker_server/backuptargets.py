@@ -609,8 +609,8 @@ def save(db: Database, data: dict, tid: int | None = None) -> int:
 
 
 def used_by(db: Database, tid: int) -> list[str]:
-    return [r["name"] for r in db.query("SELECT name FROM vm_policies WHERE target1_id = ? OR target2_id = ?",
-                                        (tid, tid))]
+    return [r["name"] for r in db.query("SELECT name FROM vm_policies WHERE target1_id = ? OR target2_id = ? OR "
+                                        "restore_source = ?", (tid, tid, tid))]
 
 
 def delete(db: Database, tid: int) -> None:

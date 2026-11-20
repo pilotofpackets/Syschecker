@@ -81,6 +81,21 @@ Eine Prognose gibt es ab 3 Tagen Daten; wächst die Belegung praktisch nicht (< 
 
 > **Warum kein Machine Learning?** Für „wann ist die Platte voll“ reicht ein robuster Trend – und er ist nachvollziehbar („+1,2 GB pro Tag seit 9 Tagen“). Lernende Modelle bräuchten Monate an Daten je Host, wären schwer zu erklären und würden bei den typischen Mustern (gleichmäßiges Wachstum, gelegentliches Aufräumen) nicht besser treffen. Wochenrhythmen (z. B. sonntags Vollbackup) ließen sich später ergänzen, falls nötig.
 
+### Zurückgestellte Updates (gestaffelt, zurückgehalten)
+
+Manche Updates bleiben bei „Updates installieren“ absichtlich liegen – das System ist trotzdem gepatcht:
+
+- **gestaffelt** („Phasing“): Ubuntu gibt das Update erst nach und nach für alle Rechner frei. Es kommt in den nächsten
+  Tagen von selbst; auf der Host-Seite lässt es sich mit *trotzdem jetzt installieren* vorziehen.
+- **zurückgehalten** (apt „kept back“): Das Update braucht neue Pakete oder entfernt alte. Typisch sind die
+  Kernel-Metapakete (`linux-generic`, `linux-headers-generic`, `linux-image-generic`) – sie kommen mit dem nächsten
+  *Vollständigen Upgrade*.
+
+Beide zählen **nicht** als offene Updates: Die Übersicht zeigt den Host als *aktuell* und daneben grau
+„⏳ N zurückgestellt“; Filter, Zeitpläne und Kennzahlen zählen sie nicht mit. **Ausnahme:** Sicherheitsupdates und
+Updates, die eine bekannte Lücke (CVE) schließen, zählen immer als offen. API: `held_count` je Host, `held_back`
+(`phased` | `kept_back`) je Update in `GET /api/v1/hosts/{id}`.
+
 ## VMs ohne aktuelles Backup (Proxmox)
 
 Aus den Backup-Listen der Proxmox-Umgebungen (alle 30 Minuten gelesen) – funktioniert also auch für **fremde VMs ohne Agent**. Standard: Warnung, wenn das letzte Backup älter als 2 Tage ist, kritisch ab 7 Tagen oder wenn es noch nie eins gab (*Verwaltung → Grenzwerte*, 0 = aus). Ausgenommen sind Vorlagen, VMs mit dem Proxmox-Tag `no-backup` und Namen nach Muster (z. B. `test-*`); optional nur laufende VMs. Anzeige: *Maschinen → Betriebszustand → VM-Backups* und Kachel auf dem Dashboard; Ereignis „VM ohne aktuelles Backup“.

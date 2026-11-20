@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.22"
+AGENT_VERSION = "0.11.23"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1321,7 +1321,7 @@ def get_failed_units() -> list:
 # Proxmox-Node: hier laufen die VMs (womöglich auch der syschecker-Server). Der Agent führt dort nur lesende Aufträge
 # aus, dazu – vom Admin für diesen Node ausgelöst – die Einrichtung eines Sicherungsziels und ein Agent-Update.
 # Updates, Neustarts, Paket- und Systemänderungen lehnt er ab, egal was der Server schickt.
-PVE_ALLOWED_JOBS = ("refresh", "verify", "diagnose", "pve_backup_setup", "agent_update")
+PVE_ALLOWED_JOBS = ("refresh", "verify", "diagnose", "pve_backup_setup", "pve_restore_fetch", "agent_update")
 
 
 def is_proxmox_node() -> bool:
@@ -5431,6 +5431,138 @@ def pve_backup_setup(params: dict) -> tuple:
     return 1, "\n".join(out) + "\n", (se or so).strip()[-2000:]
 
 
+_PVE_DUMP_RE = re.compile(r"^vzdump-(qemu|lxc)-\d{1,9}-\d{4}_\d\d_\d\d-\d\d_\d\d_\d\d"
+                          r"\.(vma|tar)(\.(zst|lzo|gz))?(\.enc)?$")
+_PVE_ID_RE = re.compile(r"^[0-9a-f]{8,64}$")
+PVE_FETCH_RESERVE = 5 * 1024 ** 3          # so viel bleibt mindestens frei …
+PVE_FETCH_RESERVE_PCT = 10                 # … bzw. so viel Prozent des Dateisystems
+
+
+def _pve_conf(storage: str) -> dict:
+    """Ziel-Einstellungen, die die Einrichtung auf dem Node abgelegt hat (KEY=Wert, Shell-Quoting)."""
+    path = os.path.join(PVE_CONF_DIR, storage + ".conf")
+    if not os.path.isfile(path):
+        raise ValueError("Ziel ist auf diesem Node nicht eingerichtet (%s fehlt)" % path)
+    import shlex
+    out = {}
+    for line in read_file(path).splitlines():
+        if "=" in line and re.match(r"^[A-Z][A-Z0-9_]*=", line):
+            key, _, value = line.partition("=")
+            parts = shlex.split(value) if value.strip() else [""]
+            out[key] = parts[0] if parts else ""
+    return out
+
+
+def pve_restore_fetch(params: dict) -> tuple:
+    """Eine Sicherung vom externen Ziel in die Zwischenablage holen – für den Wiederherstellungstest von syschecker.
+
+    Nur lesend am Ziel, schreibt genau eine Datei in den Dump-Ordner der Zwischenablage (Proxmox findet sie dort als
+    Backup). Zugangsdaten nimmt der Agent aus der Einrichtung auf dem Node, der Server schickt nur, welcher Stand.
+    Der Node läuft dabei normal weiter: niedrige Priorität (nice/ionice), und vorher wird geprüft, dass danach noch
+    mindestens 5 GiB bzw. 10 % des Dateisystems frei bleiben – sonst wird gar nichts geholt."""
+    storage = str(params.get("storage") or "")
+    if not _PVE_STORAGE_RE.match(storage):
+        raise ValueError("Storage-Name ungültig")
+    item = params.get("item") or {}
+    name = str(item.get("name") or "")
+    conf = _pve_conf(storage)
+    mode = conf.get("MODE") or "rclone"
+    env = {}
+    ssh = ""
+    if conf.get("SSHKEY"):
+        ssh = "ssh -i %s -o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes -o BatchMode=yes" % (
+            conf["SSHKEY"], conf.get("KNOWN") or "/dev/null")
+    if conf.get("ENVFILE") and os.path.isfile(conf["ENVFILE"]):
+        for line in read_file(conf["ENVFILE"]).splitlines():
+            if _PVE_ENV_RE.match(line.strip()):
+                k, _, v = line.strip().partition("=")
+                env[k] = v
+    arch = ""
+    if mode == "borg":                 # Archivname ohne Endung – die Datei im Archiv verrät den echten Namen
+        arch = name
+        if not re.match(r"^vzdump-(qemu|lxc)-\d{1,9}-\d{4}_\d\d_\d\d-\d\d_\d\d_\d\d$", arch):
+            raise ValueError("Borg-Archiv ungültig")
+        env.update({"BORG_REPO": conf.get("REPO", ""), "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "yes"})
+        if ssh:
+            env["BORG_RSH"] = ssh
+        if conf.get("PASSFILE"):
+            env["BORG_PASSCOMMAND"] = "cat %s" % conf["PASSFILE"]
+        rc, so, se = run(["borg", "list", "--short", "::" + arch], timeout=600, env=env)
+        inner = [x for x in (so or "").splitlines() if x.strip()] if rc == 0 else []
+        if len(inner) != 1:
+            raise RuntimeError("Borg-Archiv %s nicht lesbar: %s" % (arch, (se or so).strip()[-300:]))
+        name = os.path.basename(inner[0].strip())
+    if not _PVE_DUMP_RE.match(name):
+        raise ValueError("Name der Sicherung ungültig")
+    final_name = name[:-4] if name.endswith(".enc") else name
+    rc, so, se = run(["pvesm", "path", "%s:backup/%s" % (storage, final_name)], timeout=60)
+    target = (so or "").strip().splitlines()[-1] if rc == 0 and (so or "").strip() else ""
+    if not target.startswith("/") or os.path.basename(target) != final_name:
+        raise RuntimeError("Pfad der Zwischenablage unbekannt: %s" % (se or so).strip()[-300:])
+    folder = os.path.dirname(target)
+    os.makedirs(folder, exist_ok=True)
+    if os.path.exists(target):
+        return 0, "syschecker-fetch: OK %s %d (lag schon in der Zwischenablage)\n" % (
+            final_name, os.path.getsize(target)), ""
+    size = item.get("size") if isinstance(item.get("size"), int) and item.get("size") > 0 else None
+    if mode == "restic":
+        sid = str(item.get("id") or "")
+        path = str(item.get("path") or "")
+        if not _PVE_ID_RE.match(sid) or not path.startswith("/") or os.path.basename(path) != name:
+            raise ValueError("Restic-Stand ungültig")
+        env.update({"RESTIC_REPOSITORY": conf.get("REPO", ""), "RESTIC_PASSWORD_FILE": conf.get("PASSFILE", "")})
+        extra = ["-o", "sftp.args=" + ssh[4:]] if ssh else []
+        cmd = ["restic"] + extra + ["dump", sid, path]
+    elif mode == "borg":
+        if size is None:
+            rc, so, _ = run(["borg", "info", "--json", "::" + arch], timeout=600, env=env)
+            try:
+                size = int(json.loads(so)["archives"][0]["stats"]["original_size"]) if rc == 0 else None
+            except (ValueError, KeyError, IndexError, TypeError):
+                size = None
+        cmd = ["borg", "extract", "--stdout", "::" + arch]
+    else:
+        remote = conf.get("REMOTE", "")
+        cmd = ["rclone", "--config", PVE_RCLONE_CONF, "cat", remote + ("" if remote.endswith(":") else "/") + name]
+    if size is None:
+        raise RuntimeError("Größe der Sicherung unbekannt – ohne Platzprüfung wird nichts geholt")
+    st = os.statvfs(folder)
+    free, total = st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
+    reserve = max(PVE_FETCH_RESERVE, total * PVE_FETCH_RESERVE_PCT // 100)
+    need = size * (2 if name.endswith(".enc") else 1) + reserve
+    if free < need:
+        raise RuntimeError("zu wenig Platz in der Zwischenablage %s: frei %.1f GiB, nötig %.1f GiB (Sicherung %.1f GiB "
+                           "plus Reserve) – nichts geholt, der Node bleibt unberührt"
+                           % (storage, free / 1024 ** 3, need / 1024 ** 3, size / 1024 ** 3))
+    nice = ["nice", "-n", "10"] + (["ionice", "-c2", "-n7"] if shutil.which("ionice") else [])
+    tmp = os.path.join(folder, ".syschecker-fetch-%d" % os.getpid())
+    full_env = dict(os.environ, LC_ALL="C", **env)
+    try:
+        with open(tmp, "wb") as fh:
+            proc = subprocess.run(nice + cmd, stdout=fh, stderr=subprocess.PIPE, env=full_env, timeout=6 * 3600)
+        if proc.returncode != 0:
+            raise RuntimeError("Holen fehlgeschlagen: %s" % proc.stderr.decode("utf-8", "replace").strip()[-500:])
+        if name.endswith(".enc"):
+            if not conf.get("PASSFILE"):
+                raise RuntimeError("verschlüsselte Sicherung, aber keine Passphrase auf dem Node")
+            dec = tmp + ".dec"
+            rc, so, se = run(nice + ["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-pass",
+                                     "file:" + conf["PASSFILE"], "-in", tmp, "-out", dec], timeout=6 * 3600)
+            if rc != 0:
+                if os.path.exists(dec):
+                    os.remove(dec)
+                raise RuntimeError("Entschlüsseln fehlgeschlagen: %s" % (se or so).strip()[-300:])
+            os.replace(dec, tmp)
+        got = os.path.getsize(tmp)
+        if got == 0:
+            raise RuntimeError("leere Datei geholt")
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return 0, "syschecker-fetch: OK %s %d\n" % (final_name, got), ""
+
+
 def self_update(cfg: dict, state: dict, params: dict, target: str = None, fetch=None) -> tuple:
     """Lädt die Agent-Datei samt Signatur vom Server, prüft sie gegen den bei der Installation hinterlegten
     öffentlichen Schlüssel (update_pubkey) und ersetzt die eigene Datei. Liefert (rc, out, err, neu_geladen)."""
@@ -5972,7 +6104,7 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
     if is_proxmox_node() and jtype not in PVE_ALLOWED_JOBS:
         return "failed", 3, ("Abgelehnt: Proxmox-Node – geschützt. Der Agent führt hier keine Updates, Neustarts oder "
                              "Änderungen aus (Auftrag '%s').") % jtype, None
-    if jtype == "pve_backup_setup" and not is_proxmox_node():
+    if jtype in ("pve_backup_setup", "pve_restore_fetch") and not is_proxmox_node():
         return "failed", 3, "Abgelehnt: kein Proxmox-Node (/etc/pve fehlt)", None
     try:
         if jtype == "refresh":
@@ -6072,6 +6204,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = git_roots_set_job(params, config if config is not None else {})
         elif jtype == "pve_backup_setup":
             rc, out, err = pve_backup_setup(params)
+        elif jtype == "pve_restore_fetch":
+            rc, out, err = pve_restore_fetch(params)
         elif jtype == "agent_update":
             rc, out, err, reloaded = self_update(config or {}, state or {}, params)
             if reloaded:

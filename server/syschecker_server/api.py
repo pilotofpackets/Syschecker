@@ -918,8 +918,10 @@ def get_host(host_id: str, db: Database = Depends(get_db), settings=Depends(get_
     host = _host_or_404(db, host_id)
     host.pop("token_hash", None)
     host["status"] = host_status(host, settings.offline_after)
-    host["updates"] = db.query("SELECT name, arch, current_version, new_version, source, security FROM updates "
-                               "WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
+    # held_back: phased (Ubuntu verteilt gestaffelt) | kept_back (braucht neue Pakete) | "" – zählt dann nicht in
+    # update_count, sondern in held_count (außer Sicherheitsupdates und Updates mit CVE)
+    host["updates"] = db.query("SELECT name, arch, current_version, new_version, source, security, held_back "
+                               "FROM updates WHERE host_id = ? ORDER BY security DESC, name", (host_id,))
     host["containers"] = db.query("SELECT * FROM containers WHERE host_id = ? ORDER BY name", (host_id,))
     host["issues"] = drift.host_issues(db, host, settings.offline_after, int(time.time()))
     facts = host.get("facts") if isinstance(host.get("facts"), dict) else None

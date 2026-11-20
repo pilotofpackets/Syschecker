@@ -1166,6 +1166,7 @@ JOB_TYPES = {
     "app_update": "Veraltete Programme aktualisieren (winget)",
     "mac_notify": "Benutzer am Mac erinnern (Mitteilung)",
     "pve_backup_setup": "Sicherungsziel auf dem Proxmox-Node einrichten",
+    "pve_restore_fetch": "Sicherung vom externen Ziel holen (Wiederherstellungstest)",
 }
 
 # Jobs, die der Windows-Agent kennt (andere lehnt er mit Begründung ab)
@@ -1245,7 +1246,9 @@ def now() -> int:
 # nie Updates, Neustarts, Paket- oder Systemänderungen aus. Erlaubt sind nur lesende Aufträge; die Einrichtung von
 # Sicherungszielen und ein Agent-Update nur, wenn ein Admin sie für diesen Node ausdrücklich auslöst.
 PVE_SAFE_JOBS = ("refresh", "verify", "diagnose")
-PVE_EXPLICIT_JOBS = ("pve_backup_setup", "agent_update")
+# nur auf ausdrücklichen Auftrag eines Admins bzw. eines vom Admin angelegten Wiederherstellungstests; holt höchstens
+# eine Sicherung in die Zwischenablage (mit Platzprüfung) – nie Updates, Neustarts oder Systemänderungen
+PVE_EXPLICIT_JOBS = ("pve_backup_setup", "pve_restore_fetch", "agent_update")
 PVE_REASON = ("Proxmox-Node – geschützt: syschecker führt hier keine Updates, Neustarts oder Änderungen aus "
               "(nur Inventar und, von Hand ausgelöst, die Einrichtung von Sicherungszielen)")
 PVE_PACKAGES = ("pve-manager", "proxmox-ve")
@@ -1345,6 +1348,8 @@ class Database:
         ("proxmox_vms", "guest_json", "TEXT"),                       # QEMU-Guest-Agent (nur lesend)
         ("vm_policies", "target2_id", "INTEGER"),
         ("vm_policies", "waiting_since", "INTEGER NOT NULL DEFAULT 0"),   # wartet auf das Upload-Zeitfenster
+        ("hosts", "held_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("vm_policies", "restore_source", "INTEGER NOT NULL DEFAULT 0"),  # Wiederherstellungstest: 0 = Proxmox, sonst Ziel   # Updates zurückgestellt (gestaffelt/zurückgehalten)
         ("hosts", "agent_server_url", "TEXT"),
         ("proxmox_vms", "ostype", "TEXT NOT NULL DEFAULT ''"),      # z. B. l26, win11, win2k22
         ("proxmox_vms", "cputype", "TEXT NOT NULL DEFAULT ''"),      # leer = Proxmox-Standard (kvm64 bzw. ab PVE 8 x86-64-v2-AES)
@@ -1599,7 +1604,7 @@ class Database:
     def list_hosts(self) -> list[dict]:
         return self.query("SELECT id, hostname, fqdn, profile, tags, os_id, os_version, os_pretty, kernel, arch, "
                           "pkg_manager, agent_version, primary_ip, uptime_seconds, reboot_required, package_count, "
-                          "update_count, security_count, container_count, container_problems, container_updates, "
+                          "update_count, held_count, security_count, container_count, container_problems, container_updates, "
                           "added_count, user_count, admin_count, service_count, fw_type, fw_active, fw_default_in, "
                           "fw_rule_count, exposed_ports, ping_ms, ping_ok_at, ping_checked_at, vuln_count, "
                           "health_crit, health_warn, update_lock, update_lock_reason, pve_node, autoupdate_tool, autoupdate_enabled, "
@@ -1652,6 +1657,7 @@ class Database:
 
         security_count = sum(1 for u in updates if u.get("security"))
         update_count = sum(1 for u in updates if update_counts(u))
+        held_count = len(updates) - update_count            # zurückgestellt (gestaffelt bzw. zurückgehalten)
         changes: dict[str, Any] = {"installed": 0, "removed": 0, "changed": 0, "events": []}
 
         with self.tx() as c:
@@ -1682,6 +1688,7 @@ class Database:
                                                       (host_id,))]
                 security_count = sum(1 for u in updates if u["security"])
                 update_count = sum(1 for u in updates if update_counts(u))
+                held_count = len(updates) - update_count
                 changes["packages_kept"] = True
 
             if had_inventory and not keep_packages:
@@ -1742,6 +1749,7 @@ class Database:
                  report.get("package_manager"), report.get("agent_version"), primary_ip,
                  report.get("uptime_seconds"), 1 if report.get("reboot_required") else 0, len(new), update_count,
                  security_count, json.dumps(facts), ts, ts, report.get("profile") or "", host_id))
+            c.execute("UPDATE hosts SET held_count = ? WHERE id = ?", (held_count, host_id))
             # Proxmox-Node? Der Agent meldet es selbst; sonst am Paket erkennbar. Bleibt gesetzt (Schutz).
             if report.get("proxmox_node") or any((p or {}).get("name") in PVE_PACKAGES for p in packages):
                 c.execute("UPDATE hosts SET pve_node = 1 WHERE id = ? AND pve_node = 0", (host_id,))
@@ -2433,10 +2441,12 @@ _CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 
 
 def update_counts(u: dict) -> bool:
-    """Zählt ein Update als „offen“ (Übersicht, Filter, Zeitpläne, Kennzahlen)? Nicht, solange Ubuntu es noch gestaffelt
-    zurückhält („Phasing“) – es kommt in den nächsten Tagen von selbst und ist kein Handlungsbedarf. Ausnahmen:
-    Sicherheitsupdates und Updates mit bekannten Lücken (CVE) zählen immer."""
-    if u.get("held_back") != "phased":
+    """Zählt ein Update als „offen“ (Übersicht, Filter, Zeitpläne, Kennzahlen)? Nicht, solange es zurückgestellt ist:
+    Ubuntu verteilt es noch gestaffelt („Phasing“, kommt in den nächsten Tagen von selbst) oder apt hält es zurück,
+    weil es neue Pakete braucht (typisch: Kernel-Metapakete wie linux-generic – kommt mit dem nächsten vollständigen
+    Upgrade). Das ist kein ungepatchtes System. Ausnahmen: Sicherheitsupdates und Updates mit bekannten Lücken (CVE)
+    zählen immer."""
+    if u.get("held_back") not in ("phased", "kept_back"):
         return True
     cves = u.get("cves")
     return bool(u.get("security")) or bool(cves if isinstance(cves, list) else (cves or "").strip("[] "))

@@ -439,7 +439,8 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
         ("Container-Images", _dist(containers, "image", link=lambda k: f"/containers?q={q(k)}", limit=6)),
     ]
     dists = [(t, d) for t, d in dists if d["items"]]              # leere Karten (z. B. keine Container) weglassen
-    waiting = "NOT (held_back = 'phased' AND security = 0 AND cves = '')"     # gestaffelt zurückgehalten zählt nicht
+    # zurückgestellt (gestaffelt bzw. zurückgehalten, ohne Sicherheitsbezug) zählt nicht – wie db.update_counts
+    waiting = "NOT (held_back IN ('phased', 'kept_back') AND security = 0 AND cves = '')"
     pending = db.query(f"SELECT name, COUNT(DISTINCT host_id) AS n, MAX(security) AS sec FROM updates WHERE {waiting} "
                        "GROUP BY name ORDER BY sec DESC, n DESC, name LIMIT 10")
     total_pending = one(f"SELECT COUNT(DISTINCT name) AS n FROM updates WHERE {waiting}")

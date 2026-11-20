@@ -71,6 +71,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   (Admin-Netze, Kontosperre, Audit). „Jetzt sichern“ auf den Backup-Storage und der Abgleich der Sicherheitsmeldungen
   laufen jetzt auch über mehrere Prozesse und Server nur einmal
   ([docs/standby.md](docs/standby.md#mehrere-server-gleichzeitig-hinter-einem-load-balancer)).
+- **Wiederherstellungstest von externen Zielen** (Restic, Borg, S3 …), automatisch per Plan: Ein Proxmox-Node mit
+  Agent holt den neuesten Stand in die Zwischenablage (Platzprüfung, niedrige Priorität, der Node läuft weiter), daraus
+  entsteht die Test-VM, danach wird die Datei gelöscht. Plan-Feld *Sicherungen von* bzw. API `restore_source`
+  ([docs/proxmox.md](docs/proxmox.md#wiederherstellungstest-geht-das-backup-wirklich)).
 - **Bandbreite und Upload-Zeitfenster je Sicherungsziel:** höchstens N Mbit/s (rclone, Restic, Borg); geplante Läufe
   starten nur im Zeitfenster (z. B. 22:00–06:00) und warten sonst, von Hand gestartete laufen sofort
   ([docs/proxmox.md](docs/proxmox.md#bandbreite-und-upload-zeitfenster)). Danach das Ziel auf den Nodes erneut
@@ -84,11 +88,16 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
 
 ### Behoben
+- Zurückgehaltene Updates (z. B. Kernel-Metapakete wie `linux-headers-generic`) färben Hosts nicht mehr orange: Wie
+  gestaffelte Updates zählen sie nicht als offen und stehen ruhig als „⏳ N zurückgestellt“ neben „aktuell“ –
+  Sicherheitsupdates und Updates mit CVE zählen weiter ([docs/zustand.md](docs/zustand.md#zurückgestellte-updates-gestaffelt-zurückgehalten)).
 - Sicherungs-Übersicht und „VM ohne aktuelles Backup“ zählen Sicherungen, die nur am externen Ziel liegen (Restic/
   Borg als Ziel 1, „Jetzt sichern“): keine falsche Meldung „noch nie gesichert“ mehr.
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.23**: Auftrag `pve_restore_fetch` (Sicherung vom externen Ziel für den Wiederherstellungstest
+  holen, nur auf Proxmox-Nodes, mit Platzprüfung). Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.
 - Linux-Agent **0.11.22**: Upload-Hook mit Bandbreiten-Grenze und Meldung des Platzes am Ziel. Auf Proxmox-Nodes über *Nur den Agent aktualisieren*
   (Host-Seite) einspielen, dann das Ziel erneut einrichten.
 - Linux-Agent **0.11.21**: erkennt Proxmox-Nodes und führt dort nur lesende Aufträge, die Einrichtung von

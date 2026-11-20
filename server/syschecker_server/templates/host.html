@@ -299,7 +299,7 @@
     {% if phased %}<div class="flash" style="margin:10px 0"><strong>{{ phased|length }} Update(s) hält Ubuntu noch zurück (gestaffelte Verteilung).</strong>
       Ubuntu gibt manche Updates erst nach und nach für alle Rechner frei, um Fehler früh zu erkennen („Phasing“). „Updates installieren“ überspringt sie deshalb – sie kommen in den nächsten Tagen von selbst. Sie zählen deshalb nicht als offene Updates, außer es sind Sicherheitsupdates oder sie schließen eine bekannte Lücke.
       {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Zurückgehaltene Updates jetzt sofort installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="include_phased" value="1"><input type="hidden" name="back" value="updates"><button class="small secondary" type="submit">trotzdem jetzt installieren</button></form>{% endif %}</div>{% endif %}
-    {% if kept %}<div class="flash" style="margin:10px 0"><strong>{{ kept|length }} Update(s) zurückgehalten:</strong> Sie brauchen neue Pakete oder entfernen alte – das macht „Updates installieren“ nicht.
+    {% if kept %}<div class="flash" style="margin:10px 0"><strong>{{ kept|length }} Update(s) zurückgehalten:</strong> Sie brauchen neue Pakete oder entfernen alte – das macht „Updates installieren“ nicht. Bei Ubuntu ist das für Kernel-Metapakete (z. B. <code>linux-generic</code>, <code>linux-headers-generic</code>) normal: Sie kommen mit dem nächsten vollständigen Upgrade. Sie zählen deshalb nicht als offene Updates, außer es sind Sicherheitsupdates oder sie schließen eine bekannte Lücke.
       {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Vollständiges Upgrade (dist-upgrade) ausführen? Dabei können Pakete hinzukommen oder entfernt werden."><input type="hidden" name="type" value="full_upgrade"><input type="hidden" name="back" value="updates"><button class="small secondary" type="submit">Vollständiges Upgrade</button></form>{% endif %}</div>{% endif %}
     <table>
       <tr><th>Paket</th><th>Installiert</th><th>Verfügbar</th><th>Quelle</th><th></th></tr>
@@ -308,7 +308,7 @@
         <td class="mono">{{ u.current_version }}</td><td class="mono">{{ u.new_version }}</td>
         <td class="muted">{{ u.source }}</td>
         <td>{% if u.security %}<span class="badge crit">Sicherheit</span>{% endif %}
-          {% if u.held_back == 'phased' %}<span class="badge" title="Ubuntu verteilt dieses Update gestaffelt – kommt in den nächsten Tagen von selbst">gestaffelt</span>{% elif u.held_back == 'kept_back' %}<span class="badge warn" title="Braucht neue oder entfernt alte Pakete – nur mit „Vollständiges Upgrade“">zurückgehalten</span>{% endif %}</td></tr>
+          {% if u.held_back == 'phased' %}<span class="badge" title="Ubuntu verteilt dieses Update gestaffelt – kommt in den nächsten Tagen von selbst">gestaffelt</span>{% elif u.held_back == 'kept_back' %}<span class="badge" title="Braucht neue oder entfernt alte Pakete – kommt mit dem nächsten „Vollständigen Upgrade“">zurückgehalten</span>{% endif %}</td></tr>
       {% endfor %}
     </table>
     {% else %}<p class="muted">Keine ausstehenden Updates. 🎉</p>{% endif %}

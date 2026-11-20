@@ -22,6 +22,7 @@ class FakePve:
         self.guest = {}          # vmid -> {Befehl: Ergebnis} des QEMU-Guest-Agents
         self.restores = []      # Formulare der Wiederherstellungen (qmrestore)
         self.upload_hook = set()  # Storages, für die der syschecker-Upload-Hook „eingerichtet“ ist
+        self.deleted_volumes = []  # DELETE /nodes/…/storage/…/content/<volid>
         self.target_listing = {}  # Storage -> Zeilen, die der Hook bei job-end ausgibt (Inhalt am Ziel)
         self.rolled_back = []
         self.vm_config = {}
@@ -123,6 +124,9 @@ class FakePve:
                         fake.backups.append({"volid": f"{form['storage']}:backup/vm/{vmid}/new", "vmid": vmid,
                                              "ctime": 1760000000, "size": 1 << 30})
                     return self._reply(upid)
+                if method == "DELETE" and path.startswith("/nodes/pve1/storage/") and "/content/" in path:
+                    fake.deleted_volumes.append(unquote(path.split("/content/", 1)[1]))
+                    return self._reply("UPID:pve1:imgdel")
                 if (method, path) == ("GET", "/storage/local"):
                     return self._reply({"storage": "local", "content": "iso,vztmpl,backup,import"})
                 if (method, path) == ("GET", "/version"):
@@ -184,7 +188,8 @@ class FakePve:
                 if (method, path) == ("POST", "/nodes/pve1/qemu") and form.get("archive"):   # qmrestore
                     import re as _re
                     new = int(form["vmid"])
-                    src = int(_re.search(r"/vm/(\d+)/", form["archive"]).group(1))
+                    src = int(_re.search(r"/vm/(\d+)/|vzdump-(?:qemu|lxc)-(\d+)-", form["archive"]).group(1) or
+                              _re.search(r"vzdump-(?:qemu|lxc)-(\d+)-", form["archive"]).group(1))
                     upid = f"UPID:pve1:qmrestore{new}"
                     fake.restores.append(dict(form))
                     if "restore" in fake.fail:

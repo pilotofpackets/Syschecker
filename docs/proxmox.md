@@ -434,6 +434,16 @@ Ein Backup ist erst etwas wert, wenn es sich zurückspielen lässt. Plan-Art **�
 
 Ergebnis je VM: Seite *VM-Sicherung* („Wiederherstellungstests“, letzter Test je VM), auf der VM-Seite („Wiederherstellung“) und per `GET /api/v1/vm-restore-tests`. Fehlschläge lösen die Meldung **„Wiederherstellungstest fehlgeschlagen“** aus; erfolgreiche Tests können zusätzlich gemeldet werden (Ereignis „… erfolgreich“, standardmäßig aus).
 
+**Von einem externen Ziel testen** (Restic, Borg, S3, SFTP, FTP, Rclone): Im Plan unter *Sicherungen von* das Ziel
+wählen (API: `restore_source` = ID des Ziels). Je VM holt ein Proxmox-Node mit syschecker-Agent (ab 0.11.23, das Ziel
+ist dort eingerichtet – bevorzugt der Node der VM) den **neuesten Stand** vom Ziel in die Zwischenablage (Auftrag
+*Sicherung vom externen Ziel holen*, unter Jobs zu sehen). Vorher prüft der Agent den Platz: Bleiben danach nicht
+mindestens 5 GiB bzw. 10 % des Dateisystems frei, holt er nichts und der Test schlägt mit Begründung fehl. Er arbeitet
+mit niedriger Priorität (`nice`/`ionice`), der Node läuft normal weiter. Aus der geholten Datei entsteht die Test-VM wie
+oben, danach löscht syschecker die Datei wieder über die Proxmox-API. Die Zugangsdaten stehen nie im Auftrag – der Agent
+nimmt die Einrichtung auf dem Node. Welche Stände es gibt, kennt syschecker aus der Liste, die der Node nach jedem
+Sicherungslauf meldet.
+
 Hinweise: Der Test braucht Platz für eine vollständige Kopie der VM auf dem Test-Storage und belastet Backup-Server und Storage für die Dauer des Zurückspielens – Uhrzeit entsprechend wählen. Rechte im Token: `VM.Allocate`, `VM.Config.*`, `VM.PowerMgmt`, `Datastore.AllocateSpace` auf dem Test-Storage, `Datastore.Audit` auf den Backup-Storages und für den Agent-Ping `VM.Monitor` (PVE 8) bzw. `VM.GuestAgent.Audit` (PVE 9) – alles in `PVEVMAdmin` + `PVEDatastoreUser`.
 
 ### Geschützte Proxmox-Nodes
@@ -449,6 +459,10 @@ selbst, ist er **hart geschützt**:
   **ausdrücklich für diesen Node** auslöst: *Sicherungsziel einrichten* (VM-Sicherung → Ziel → Nodes einrichten) und
   *Nur den Agent aktualisieren* (Host-Seite). Ein Agent-Update tauscht nur den syschecker-Agent; das System bleibt
   unverändert.
+- Außerdem darf ein Wiederherstellungstest mit externer Quelle (den ein Admin als Plan angelegt hat) automatisch
+  *eine Sicherung vom Ziel holen*: Der Agent schreibt genau eine Datei in die Zwischenablage – nur wenn danach noch
+  mindestens 5 GiB bzw. 10 % des Dateisystems frei bleiben, mit niedriger Priorität. Nichts wird installiert,
+  aktualisiert oder neu gestartet, der Node läuft normal weiter.
 - Die Sperre gilt dreifach: Der Server legt verbotene Aufträge gar nicht erst an. Stand vorher schon einer an, liefert
   er ihn nicht aus. Und der Agent selbst lehnt auf einem Proxmox-Node alles andere ab, egal was der Server schickt. Jeder
   abgelehnte Auftrag steht unter **Jobs** als „Nicht ausgeführt“ mit Grund.

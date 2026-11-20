@@ -155,6 +155,29 @@ def test_phased_updates_do_not_count_as_open(app, client, web):
     host = db.get_host(hid)
     assert host["update_count"] == 0 and db.one("SELECT COUNT(*) AS n FROM updates WHERE host_id = ?", (hid,))["n"] == 2
     assert "gestaffelt" in web.get(f"/hosts/{hid}?tab=updates").text          # weiter sichtbar, nur nicht „offen“
+    assert host["held_count"] == 2
     hid2 = _host(app, client, name="web02", updates=[phased, dict(phased, name="openssl", security=True),
                                                        dict(phased, name="curl", held_back="kept_back")])
-    assert db.get_host(hid2)["update_count"] == 2                              # Sicherheit + kept_back zählen
+    assert db.get_host(hid2)["update_count"] == 1                              # nur das Sicherheitsupdate zählt
+    assert db.get_host(hid2)["held_count"] == 2
+
+
+def test_kept_back_kernel_meta_is_calm(app, client, web, api):
+    """Zurückgehaltene Kernel-Metapakete (z. B. linux-headers-generic) sind kein ungepatchtes System: Übersicht zeigt
+    „aktuell“ und ruhig „zurückgestellt“; mit Sicherheitsbezug zählen sie weiter als offen."""
+    db = app.state.db
+    kept = {"name": "linux-headers-generic", "current_version": "7.0.0-43.43", "new_version": "7.0.0-44.44",
+            "arch": "amd64", "source": "resolute-updates", "security": False, "held_back": "kept_back"}
+    hid = _host(app, client, updates=[kept, dict(kept, name="linux-generic")])
+    h = db.get_host(hid)
+    assert h["update_count"] == 0 and h["held_count"] == 2
+    dash = web.get("/").text
+    row = dash[dash.index(f'href="/hosts/{hid}"'):][:3000]
+    assert "aktuell" in row and "⏳ 2 zurückgestellt" in row and "2 Updates" not in row
+    page = web.get(f"/hosts/{hid}?tab=updates").text
+    assert "Kernel-Metapakete" in page and 'class="badge warn" title="Braucht neue' not in page
+    detail = api.get(f"/api/v1/hosts/{hid}").json()
+    assert detail["held_count"] == 2 and {u["held_back"] for u in detail["updates"]} == {"kept_back"}
+    # Sicherheitsupdate bleibt offen, auch wenn apt es zurückhält
+    hid2 = _host(app, client, name="web03", updates=[dict(kept, security=True)])
+    assert db.get_host(hid2)["update_count"] == 1 and db.get_host(hid2)["held_count"] == 0

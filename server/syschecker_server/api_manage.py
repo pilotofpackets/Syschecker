@@ -271,7 +271,7 @@ def target_delete(tid: int, user: str = Depends(api_role("admin")), db: Database
 def _policy_out(db: Database, p: dict) -> dict:
     return {**{k: p[k] for k in ("id", "name", "enabled", "kind", "target", "target1_id", "keep", "target2_id",
                                  "keep2", "time", "days", "last_run", "last_result", "restore_storage",
-                                 "restore_count", "restore_timeout")},
+                                 "restore_count", "restore_timeout", "restore_source")},
             "target_text": vmpolicy.describe_target(db, p["target"]),
             "vm_count": len(vmpolicy.vms_for(db, p["target"])),
             # läuft gerade? Fortschritt in Prozent (Sicherung bzw. Upload), sonst null
@@ -328,6 +328,7 @@ class PolicyRequest(BaseModel):
     restore_storage: str = ""         # nur restore_test: Storage für die Test-VM (leer = wie im Backup)
     restore_count: int = 1            # nur restore_test: VMs je Lauf (rollierend, 1–20)
     restore_timeout: int = 300        # nur restore_test: Wartezeit auf das Gastsystem in Sekunden (60–3600)
+    restore_source: int = 0           # nur restore_test: 0 = Proxmox-Backups, sonst ID eines externen Ziels (Agent 0.11.23)
 
 
 def _policy_form(req: PolicyRequest) -> dict:
