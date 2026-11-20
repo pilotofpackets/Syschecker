@@ -597,3 +597,25 @@ def test_upload_window_and_bandwidth(app, web, api, pve, monkeypatch):
     assert not started
     tick(at(22, 1).timestamp())                                                      # Fenster offen -> Start
     assert started == [p["id"]]
+
+
+def test_restic_times_with_any_fraction_digits(app):
+    """Restic/Go schreibt 0–9 Nachkommastellen; bei 7 Stellen ging die Zeit verloren („–“, Stand ganz unten)."""
+    import json
+    from syschecker_server import backuptargets
+    snaps = [{"id": "aa", "time": "2026-11-18T01:47:12.1234567+01:00", "tags": ["syschecker", "vmid-101"],
+              "paths": ["/var/lib/vz/box/dump/vzdump-qemu-101-2026_11_18-01_30_15.vma"]},
+             {"id": "bb", "time": "2026-11-19T01:30:06.123456789+01:00", "tags": ["vmid-101"],
+              "paths": ["/var/lib/vz/box/dump/vzdump-qemu-101-2026_11_19-01_30_06.vma"]},
+             {"id": "cc", "time": "kaputt", "tags": ["vmid-101"],
+              "paths": ["/var/lib/vz/box/dump/vzdump-qemu-101-2026_11_17-01_30_04.vma"]}]
+    items = backuptargets.parse_inventory(["syschecker-list-begin restic", "syschecker-list: " + json.dumps(snaps),
+                                           "syschecker-list-end"])
+    assert [i["id"] for i in items] == ["bb", "aa", "cc"] and all(i["ts"] for i in items)
+    # schon gespeicherte Liste ohne Zeit wird beim Lesen korrigiert und richtig sortiert
+    db = app.state.db
+    db.execute("INSERT INTO vm_backup_targets(name, type, config, created_at) VALUES('Box', 'restic', '{}', 1)")
+    tid = db.one("SELECT id FROM vm_backup_targets WHERE name = 'Box'")["id"]
+    backuptargets.save_inventory(db, tid, [dict(items[1], ts=0), items[0]])
+    got = backuptargets.inventory(db, tid)["items"]
+    assert [i["id"] for i in got] == ["bb", "aa"] and got[1]["ts"]

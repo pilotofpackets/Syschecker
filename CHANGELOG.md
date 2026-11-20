@@ -88,6 +88,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
 
 ### Behoben
+- „Zurückholen“: Restic-Stände, deren Zeit 7 Nachkommastellen hatte, standen ohne Datum ganz unten – die Zeit wird
+  jetzt immer gelesen (sonst aus dem Dateinamen). Hinweis, was die Größe bei Restic/Borg bedeutet.
 - Zähler offener Updates an einer Stelle berechnet: Der Abgleich der Sicherheitsmeldungen zählte zurückgestellte
   Updates wieder als offen, und Hosts ohne neues Inventar behielten den alten Zähler – beim Start rechnet syschecker
   jetzt alle Hosts neu. Der Reiter „Updates“ ist bei nur zurückgestellten Updates nicht mehr orange.

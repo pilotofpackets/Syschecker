@@ -860,9 +860,12 @@ DUMP_RE = re.compile(r"vzdump-(qemu|lxc)-(\d+)-(\d{4})_(\d\d)_(\d\d)-(\d\d)_(\d\
 
 
 def _iso_ts(value) -> int:
+    """ISO-Zeit (Restic, Borg, rclone) -> Unixzeit. Restic/Go schreiben 0–9 Nachkommastellen (ohne Nullen am Ende) –
+    auf Mikrosekunden kürzen, die Zeitzone bleibt erhalten. Unlesbar -> 0."""
     from datetime import datetime, timezone
+    text = re.sub(r"(\.\d{1,6})\d*", r"\1", str(value or "").strip().replace("Z", "+00:00"))
     try:
-        d = datetime.fromisoformat(str(value).replace("Z", "+00:00")[:32])
+        d = datetime.fromisoformat(text)
     except ValueError:
         return 0
     return int((d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp())
@@ -908,7 +911,8 @@ def parse_inventory(log_lines: list[str]) -> list[dict] | None:
         for s in data if isinstance(data, list) else []:
             vmid = next((int(t[5:]) for t in s.get("tags") or [] if str(t).startswith("vmid-") and t[5:].isdigit()), None)
             path = (s.get("paths") or [""])[0]
-            items.append({"vmid": vmid, "id": s.get("id") or s.get("short_id") or "", "ts": _iso_ts(s.get("time")),
+            items.append({"vmid": vmid, "id": s.get("id") or s.get("short_id") or "",
+                          "ts": _iso_ts(s.get("time")) or _dump_info(path)[1],
                           "name": path.rsplit("/", 1)[-1], "path": path, "kind": _dump_info(path)[2],
                           "size": ((s.get("summary") or {}).get("total_bytes_processed"))})
     elif mode == "borg":
@@ -938,7 +942,14 @@ def save_inventory(db: Database, tid: int, items: list[dict]) -> None:
 def inventory(db: Database, tid: int) -> dict | None:
     """{"ts": Stand, "items": [...]} – oder None, wenn das Ziel noch nichts gemeldet hat."""
     row = db.one("SELECT ts, items_json FROM backup_target_items WHERE target_id = ?", (tid,))
-    return {"ts": row["ts"], "items": json.loads(row["items_json"] or "[]")} if row else None
+    if not row:
+        return None
+    items = json.loads(row["items_json"] or "[]")
+    for i in items:                   # ältere Listen: Zeit fehlte bei manchen Restic-Ständen -> aus dem Dateinamen
+        if not i.get("ts"):
+            i["ts"] = _dump_info(i.get("name") or i.get("path") or "")[1] or None
+    items.sort(key=lambda i: (-(i.get("ts") or 0), i.get("vmid") or 0))
+    return {"ts": row["ts"], "items": items}
 
 
 def restore_commands(t: dict, item: dict) -> str:

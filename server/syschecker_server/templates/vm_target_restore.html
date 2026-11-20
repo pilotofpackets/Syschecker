@@ -9,6 +9,7 @@
   {% else %}
   <div class="toolbar" style="margin:0 0 10px">
     <span class="muted" style="font-size:13px">{{ inv['items']|length }} {{ 'Stand' if inv['items']|length == 1 else 'Stände' }} am Ziel · gemeldet {{ inv.ts|ago }} (nach jedem Sicherungslauf aktualisiert)</span>
+    {% if t.type in ('borg', 'restic') %}<span class="muted" style="font-size:13px;flex-basis:100%">Größe = ursprüngliche Sicherung (die belegten Blöcke der VM-Platten, wächst mit den Daten in der VM). Am Ziel liegt je Stand nur, was sich geändert hat – siehe „Platz am Ziel“ unten.</span>{% endif %}
     <form method="get" class="inline"><label style="display:inline-flex;gap:6px;align-items:center">VM<input name="vmid" value="{{ vmid or '' }}" inputmode="numeric" placeholder="alle" style="width:90px"></label> <button class="small secondary" type="submit">Filtern</button>{% if vmid %} <a href="?">alle</a>{% endif %}</form>
   </div>
   {% for vm_id, rows in groups %}
