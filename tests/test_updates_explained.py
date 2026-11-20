@@ -181,3 +181,23 @@ def test_kept_back_kernel_meta_is_calm(app, client, web, api):
     # Sicherheitsupdate bleibt offen, auch wenn apt es zurückhält
     hid2 = _host(app, client, name="web03", updates=[dict(kept, security=True)])
     assert db.get_host(hid2)["update_count"] == 1 and db.get_host(hid2)["held_count"] == 0
+
+
+def test_deferred_updates_stay_deferred_after_vuln_match_and_restart(app, client, web):
+    """Abgleich der Sicherheitsmeldungen und Serverstart zählen nach derselben Regel wie der Bericht – ein alter oder
+    anders gerechneter Zähler darf zurückgehaltene Kernel-Metapakete nicht wieder als offen zeigen."""
+    from syschecker_server import vulns
+    db = app.state.db
+    kept = {"name": "linux-virtual", "current_version": "7.0.0-43.43", "new_version": "7.0.0-44.44",
+            "arch": "amd64", "source": "resolute-updates", "security": False, "held_back": "kept_back"}
+    hid = _host(app, client, name="lxrvp01", updates=[kept, dict(kept, name="linux-image-virtual")])
+    vulns.match_host(db, db.get_host(hid))
+    h = db.get_host(hid)
+    assert (h["update_count"], h["held_count"]) == (0, 2)
+    db.execute("UPDATE hosts SET update_count = 2, held_count = 0 WHERE id = ?", (hid,))   # Stand vor dem Update
+    assert db.recount_all_updates() >= 1
+    h = db.get_host(hid)
+    assert (h["update_count"], h["held_count"]) == (0, 2)
+    page = web.get(f"/hosts/{hid}?tab=updates").text
+    assert "tab-warn" not in page.split('class="tabs"')[1].split("</div>")[0]           # Reiter nicht orange
+    assert '<div class="note" style="margin:10px 0"><strong>2 Update(s) zurückgehalten' in page

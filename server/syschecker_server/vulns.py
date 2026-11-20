@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from . import runlock, tlsctx, versions
-from .db import Database, now, update_counts
+from .db import Database, now, recount_updates
 
 log = logging.getLogger("syschecker.vulns")
 
@@ -367,12 +367,8 @@ def match_host(db: Database, host: dict) -> list[dict]:
                         old[k]["first_seen"] if k in old else now()) for k, h in hits.items()])
         c.execute("UPDATE hosts SET vuln_count = ? WHERE id = ?",
                   (len({h["advisory_id"] for h in hits.values()}), host["id"]))
-        # gestaffelt zurückgehaltene Updates zählen nur mit, wenn sie eine bekannte Lücke schließen
-        affected = {h["package"] for h in hits.values()}
-        ups = [dict(r) for r in c.execute("SELECT name, security, cves, held_back FROM updates WHERE host_id = ?",
-                                          (host["id"],))]
-        c.execute("UPDATE hosts SET update_count = ? WHERE id = ?",
-                  (sum(1 for u in ups if update_counts(u) or u["name"] in affected), host["id"]))
+        # zurückgestellte Updates (gestaffelt/zurückgehalten) zählen nur mit, wenn sie eine bekannte Lücke betreffen
+        recount_updates(c, host["id"])
         # Windows-, macOS- und Programm-Meldungen gibt es nur, solange ein Host sie braucht
         c.execute("DELETE FROM vuln_advisories WHERE bucket IN (?, ?, ?) AND id NOT IN "
                   "(SELECT advisory_id FROM vuln_hits)", (WINDOWS_BUCKET, MAC_BUCKET, "Veraltetes Programm"))

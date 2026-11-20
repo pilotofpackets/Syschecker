@@ -88,6 +88,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
 
 ### Behoben
+- Zähler offener Updates an einer Stelle berechnet: Der Abgleich der Sicherheitsmeldungen zählte zurückgestellte
+  Updates wieder als offen, und Hosts ohne neues Inventar behielten den alten Zähler – beim Start rechnet syschecker
+  jetzt alle Hosts neu. Der Reiter „Updates“ ist bei nur zurückgestellten Updates nicht mehr orange.
 - Zurückgehaltene Updates (z. B. Kernel-Metapakete wie `linux-headers-generic`) färben Hosts nicht mehr orange: Wie
   gestaffelte Updates zählen sie nicht als offen und stehen ruhig als „⏳ N zurückgestellt“ neben „aktuell“ –
   Sicherheitsupdates und Updates mit CVE zählen weiter ([docs/zustand.md](docs/zustand.md#zurückgestellte-updates-gestaffelt-zurückgehalten)).

@@ -1601,6 +1601,15 @@ class Database:
             host["facts"] = json.loads(host.pop("facts_json") or "{}")
         return host
 
+    def recount_all_updates(self) -> int:
+        """Beim Start: Zähler aller Hosts nach der aktuellen Regel (sonst bliebe ein alter Stand stehen, bis der Host
+        das nächste Mal ein geändertes Inventar meldet)."""
+        ids = [r["id"] for r in self.query("SELECT id FROM hosts")]
+        with self.tx() as c:
+            for hid in ids:
+                recount_updates(c, hid)
+        return len(ids)
+
     def list_hosts(self) -> list[dict]:
         return self.query("SELECT id, hostname, fqdn, profile, tags, os_id, os_version, os_pretty, kernel, arch, "
                           "pkg_manager, agent_version, primary_ip, uptime_seconds, reboot_required, package_count, "
@@ -1750,6 +1759,8 @@ class Database:
                  report.get("uptime_seconds"), 1 if report.get("reboot_required") else 0, len(new), update_count,
                  security_count, json.dumps(facts), ts, ts, report.get("profile") or "", host_id))
             c.execute("UPDATE hosts SET held_count = ? WHERE id = ?", (held_count, host_id))
+            if not keep_packages:
+                recount_updates(c, host_id)          # gleiche Regel wie beim Abgleich der Sicherheitsmeldungen
             # Proxmox-Node? Der Agent meldet es selbst; sonst am Paket erkennbar. Bleibt gesetzt (Schutz).
             if report.get("proxmox_node") or any((p or {}).get("name") in PVE_PACKAGES for p in packages):
                 c.execute("UPDATE hosts SET pve_node = 1 WHERE id = ? AND pve_node = 0", (host_id,))
@@ -2438,6 +2449,20 @@ def _str(value, limit: int = 300) -> str:
 
 
 _CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
+
+
+def recount_updates(c, host_id: str) -> tuple[int, int]:
+    """update_count und held_count eines Hosts aus seinen Updates neu berechnen – an einer Stelle, damit Bericht,
+    Abgleich der Sicherheitsmeldungen und Serverstart dasselbe zählen. Zurückgestellte Updates (gestaffelt bzw.
+    zurückgehalten) zählen als offen, wenn sie Sicherheitsupdates sind, eine CVE schließen oder ein Paket mit einer
+    bekannten Lücke betreffen (vuln_hits). -> (offen, zurückgestellt)"""
+    affected = {r["package"] for r in c.execute("SELECT DISTINCT package FROM vuln_hits WHERE host_id = ?",
+                                                (host_id,))}
+    ups = [dict(r) for r in c.execute("SELECT name, security, cves, held_back FROM updates WHERE host_id = ?",
+                                      (host_id,))]
+    n = sum(1 for u in ups if update_counts(u) or u["name"] in affected)
+    c.execute("UPDATE hosts SET update_count = ?, held_count = ? WHERE id = ?", (n, len(ups) - n, host_id))
+    return n, len(ups) - n
 
 
 def update_counts(u: dict) -> bool:

@@ -74,6 +74,8 @@ def bootstrap(db: Database, settings: Settings) -> None:
     if not db.get_setting("session_secret"):
         db.set_setting("session_secret", new_token(32))
 
+    db.recount_all_updates()          # Zählregel für offene/zurückgestellte Updates auf alle Hosts anwenden
+
     if not db.list_users():
         # Erster Start (oder Upgrade von einer Version ohne Benutzerverwaltung): ersten Admin anlegen.
         legacy = db.get_setting("admin_password_hash")
