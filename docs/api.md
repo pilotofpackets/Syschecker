@@ -328,7 +328,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/vm-backup-targets/{tid}/items` | admin | Was am externen Ziel liegt (vom Proxmox-Node nach jedem Sicherungslauf gemeldet): {"ts": Stand, "items": [{vmid, id, ts, name, size, restore_commands}]}, neueste zuerst; optional nur eine VM. restore_commands holt den St |
 | POST | `/api/v1/vm-backup-targets/{tid}/nodes` | admin | Ziel per syschecker-Agent auf den Proxmox-Nodes einrichten – statt den Befehl zu kopieren. Je Node ein Job „Sicherungsziel auf dem Proxmox-Node einrichten“ (installiert höchstens rclone/restic/borgbackup, nie Updates). S |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Befehle zum Einrichten des Upload-Hooks auf den Proxmox-Nodes (enthalten Zugangsdaten). |
-| GET | `/api/v1/vm-backup-targets/{tid}/space` | admin | Platz am externen Ziel (vom Proxmox-Node nach jedem Sicherungslauf gemeldet, Agent ab 0.11.22): ``state`` mit used (von den Sicherungen belegt), total/free (null, wenn das Ziel es nicht meldet, z. B. S3), pct, forecast_d |
+| GET | `/api/v1/vm-backup-targets/{tid}/space` | admin | Platz am externen Ziel (vom Proxmox-Node nach jedem Sicherungslauf gemeldet, Agent ab 0.11.24): ``state`` mit used (von den Sicherungen belegt), total/free (null, wenn das Ziel es nicht meldet, z. B. S3), pct, forecast_d |
 | GET | `/api/v1/vm-policies` | viewer | Policies List |
 | POST | `/api/v1/vm-policies` | admin | Policy Create |
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |

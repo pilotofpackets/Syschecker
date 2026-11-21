@@ -1333,6 +1333,12 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
     from . import tasks as tasks_mod
     from .scheduling import annotate_jobs
     rows = annotate_jobs(db, db.list_jobs(limit=300)) if area != "server" else []
+    hide_git = db.get_setting(f"jobs_hide_git:{user}") == "1"   # „Git-Projekt abgleichen“ ausblenden (je Benutzer)
+    if hide_git:
+        hidden_git = sum(1 for j in rows if j["type"] == "git_status")
+        rows = [j for j in rows if j["type"] != "git_status"]
+    else:
+        hidden_git = 0
     if area != "hosts":
         for t in tasks_mod.recent(db, 300):
             rows.append({"task": True, "id": t["id"], "type": t["kind"], "title": t["title"], "status": t["status"],
@@ -1355,9 +1361,19 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
                 or ql in JOB_TYPES.get(j["type"], "").lower() or ql == str(j["id"])
                 or ql in (j.get("title") or "").lower() or ql in (j.get("kind_label") or "").lower()]
     return render(request, "jobs.html", jobs=rows, counts=counts, status=status, q=q, area=area,
-                  profiles=db.list_profiles(),
+                  profiles=db.list_profiles(), hide_git=hide_git, hidden_git=hidden_git,
                   bulk_role=role if role in ROLE_FILTERS else "server", BULK_ACTIONS=BULK_ACTIONS,
                   BULK_MORE=BULK_MORE, BULK_TARGETS=BULK_TARGETS)
+
+
+@router.post("/jobs/hide-git")
+def jobs_hide_git(hide: str = Form(""), back: str = Form("/jobs"), user: str = Depends(require_web_user),
+                  db: Database = Depends(get_db)):
+    """Git-Abgleiche (Job-Art git_status) in der Job-Liste aus- bzw. wieder einblenden – nur die Anzeige, die
+    Abgleiche laufen weiter."""
+    db.set_setting(f"jobs_hide_git:{user}", "1" if hide == "1" else "")
+    return redirect(back if back.startswith("/jobs") else "/jobs",
+                    msg="Git-Abgleiche ausgeblendet – sie laufen weiter" if hide == "1" else "Git-Abgleiche werden wieder angezeigt")
 
 
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)

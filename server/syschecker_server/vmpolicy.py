@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from datetime import datetime
 
 from . import backuptargets, proxmox, restoretest, runlock, targetspace, tasks
@@ -175,8 +176,16 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     todo = vms_for(db, p["target"])
     tasks.log_line(db, tid, f"{len(todo)} VM(s): " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
                                                              for v in todo) or "keine – Auswahl des Plans prüfen"))
+    # Restzeit schätzen: Gewicht je VM = Plattengröße (ohne Angabe 1 GiB); nach der ersten VM aus der bisherigen Dauer
+    weights = [max(int(v.get("maxdisk") or 0), 1 << 30) for v in todo]
+    if p["kind"] == "backup" and todo:
+        tasks.log_line(db, tid, f"Platten zusammen {_gib(sum(weights))} – die Restzeit wird nach der ersten VM "
+                                "geschätzt")
+    loop_start, done_w = time.time(), 0
     for i, vm in enumerate(todo, 1):
-        base = f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip()
+        eta = eta_text(time.time() - loop_start, done_w, sum(weights)) if p["kind"] == "backup" else ""
+        base = (f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip()
+                + (f" (noch ca. {eta})" if eta else ""))
         db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (base, p["id"]))
 
         def progress(text, base=base):
@@ -214,6 +223,7 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
             tasks.log_line(db, tid, f"VM {vm['vmid']}: FEHLER – {e}")
             lines.append(f"✕ {vm['vmid']} {vm.get('name') or ''}: {str(e).splitlines()[0][:300]}")
             bad += 1
+        done_w += weights[i - 1]
     result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})" \
         if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
@@ -225,6 +235,20 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
     db.execute("DELETE FROM vm_backup_now WHERE started_at < ?", (now() - 90 * 86400,))
     return ok, bad
+
+
+def _gib(b: int) -> str:
+    return f"{b / 1024 ** 3:.0f} GiB"
+
+
+def eta_text(elapsed: float, done: int, total: int) -> str:
+    """Restzeit aus der bisherigen Dauer und dem erledigten Anteil (nach Plattengröße) – „1 h 10 min“, „25 min“.
+    Leer, solange noch keine VM fertig ist oder alles erledigt ist."""
+    if done <= 0 or total <= done or elapsed < 30:
+        return ""
+    rest = elapsed / done * (total - done)
+    minutes = max(1, round(rest / 60))
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
 
 
 def progress_percent(text) -> int | None:

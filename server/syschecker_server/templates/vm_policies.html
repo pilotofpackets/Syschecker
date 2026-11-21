@@ -103,7 +103,9 @@
     <div class="rl-row">
       <span class="ev-icon {{ '' if r.ok else 'crit' }}" aria-hidden="true">{{ '✓' if r.ok else '✕' }}</span>
       <div class="rl-main"><div class="rl-title"><a href="/vms/{{ r.cluster_id }}/{{ r.vmid }}">{{ r.vmid }} {{ r.name }}</a></div><div class="rl-sub">{% if r.ok %}<span class="ok-text">startet</span>{% else %}<span class="crit-text">fehlgeschlagen</span>{% endif %}</div></div>
-      <div class="rl-main"><div class="rl-sub" title="{{ r.message }}">{{ r.message }}</div></div>
+      <div class="rl-main"><div class="rl-sub" title="{{ r.message }}">{{ r.message }}</div>
+        {% if r.fix and can('admin') %}{% if r.fix.setup %}<form class="inline" method="post" action="/vm-backup-targets/{{ r.fix.target_id }}/nodes" data-confirm="Sicherungsziel jetzt auf allen Proxmox-Nodes mit syschecker-Agent einrichten? Es werden höchstens rclone/restic/borg installiert – keine Updates, kein Neustart."><button class="small" type="submit">Beheben: auf allen Nodes einrichten</button></form>
+        {% else %}<a class="btn small" href="/provisioning">Beheben: Agent auf dem Proxmox-Node installieren</a> <span class="muted" style="font-size:12px">Befehl in der Shell des Nodes ausführen, danach hier „auf allen Nodes einrichten“.</span>{% endif %}{% endif %}</div>
       <div class="rl-main"><div>Backup vom {{ r.backup_time|dt if r.backup_time else '–' }}</div><div class="rl-sub rl-mono" title="{{ r.volid }}">{{ r.volid[-48:] }}</div></div>
       <div class="rl-main" style="text-align:right"><div class="ev-time" title="{{ r.ts|dt }}">{{ r.ts|ago }}</div><div class="rl-sub">{{ r.duration|duration }}</div></div>
     </div>

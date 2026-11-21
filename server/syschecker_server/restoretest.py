@@ -166,8 +166,14 @@ def _fetch_host(db: Database, client, vm: dict, t: dict) -> tuple[dict, str]:
     ready = {n["host_id"] for n in pvenodes.status(db, t) if n["state"] == "ok"}
     hosts = [h for h in pvenodes.nodes(db) if h["id"] in ready]
     if not hosts:
-        raise ValueError(f"Kein Proxmox-Node mit syschecker-Agent, auf dem „{t['name']}“ eingerichtet ist "
-                         "(VM-Sicherung → Ziel → Nodes einrichten)")
+        if not pvenodes.nodes(db):
+            raise ValueError(f"Kein Proxmox-Node mit syschecker-Agent – den Agent auf einem Node installieren "
+                             f"(Bereitstellen → Maschinen aufnehmen, Befehl in der Shell des Nodes), danach "
+                             f"„{t['name']}“ dort einrichten. Knopf „Beheben“ unter Proxmox → Sicherung (Pläne, "
+                             "Ziele) → Wiederherstellungstests")
+        raise ValueError(f"Kein Proxmox-Node mit syschecker-Agent, auf dem „{t['name']}“ eingerichtet ist – "
+                         "Knopf „Beheben“ unter Proxmox → Sicherung (Pläne, Ziele) → Wiederherstellungstests "
+                         "richtet es auf allen Nodes ein")
     cluster_nodes = {_short(n.get("node")): n.get("node") for n in client.request("GET", "/nodes") or []
                      if n.get("status", "online") == "online"}
     hosts = [h for h in hosts if _short(h["hostname"]) in cluster_nodes]

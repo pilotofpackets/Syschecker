@@ -328,7 +328,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/vm-backup-targets/{tid}/items` | admin | What lies at the external target (reported by the Proxmox node after every backup run): {"ts": as of, "items": [{vmid, id, ts, name, size, restore_commands}]}, newest first; optionally only one VM. restore_commands fetch |
 | POST | `/api/v1/vm-backup-targets/{tid}/nodes` | admin | Set up the target on the Proxmox nodes via the syschecker agent – instead of copying the command. One job per node “Set up backup target on the Proxmox node” (installs at most rclone/restic/borgbackup, never updates). St |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Commands for setting up the upload hook on the Proxmox nodes (contain credentials). |
-| GET | `/api/v1/vm-backup-targets/{tid}/space` | admin | Space at the external target (reported by the Proxmox node after every backup run, agent 0.11.22 or later): ``state`` with used (taken by the backups), total/free (null if the target does not report it, e.g. S3), pct, fo |
+| GET | `/api/v1/vm-backup-targets/{tid}/space` | admin | Space at the external target (reported by the Proxmox node after every backup run, agent 0.11.24 or later): ``state`` with used (taken by the backups), total/free (null if the target does not report it, e.g. S3), pct, fo |
 | GET | `/api/v1/vm-policies` | viewer | Policies List |
 | POST | `/api/v1/vm-policies` | admin | Policy Create |
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |

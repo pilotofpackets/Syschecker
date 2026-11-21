@@ -73,6 +73,12 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
     picked = picked_draft if picked_draft is not None else \
         [x.strip() for x in current["target"][4:].split(",")] if current and current["target"].startswith("vms:") else []
     tests = sorted(restoretest.last_tests(db).values(), key=lambda r: (r["ok"], -r["ts"]))
+    have_nodes = bool(pvenodes.nodes(db))
+    sources = {p["id"]: p.get("restore_source") for p in items}
+    for r in tests:                    # direkt behebbar: Ziel fehlt auf den Nodes bzw. Agent fehlt auf dem Node
+        tid = sources.get(r.get("policy_id"))
+        if not r["ok"] and tid and "Kein Proxmox-Node mit syschecker-Agent" in str(r.get("message") or ""):
+            r["fix"] = {"target_id": tid, "setup": have_nodes}
     t, tcfg, tin = ctarget or {}, backuptargets.masked(ctarget), {}
     if form is not None:
         t, tcfg, tin = backuptargets.form_state(ctarget, form)

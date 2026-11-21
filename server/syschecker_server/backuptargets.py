@@ -205,7 +205,10 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   # Fortschritt alle 10 s als „syschecker-progress: Restic 15 % geprüft …“ (syschecker zeigt ihn beim laufenden Plan an).
   # Restic liest die ganze Sicherung, überträgt aber nur Blöcke, die am Ziel fehlen; die Menge steht danach in
   # „syschecker-stats: neu übertragen … von …“.
-  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json --tag syschecker --tag "vmid-$vmid" "$file" 2>&1 | awk '
+  tags=(--tag syschecker --tag "vmid-$vmid")
+  vmname="$(printf '%s' "${HOSTNAME:-}" | tr -cd 'A-Za-z0-9._-' | cut -c1-60)"   # VM-Name (setzt vzdump)
+  [ -n "$vmname" ] && tags+=(--tag "name-$vmname")
+  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json "${tags[@]}" "$file" 2>&1 | awk '
     /"message_type":"status"/ { if (match($0, /"percent_done":[0-9.eE+-]+/)) { p = int(substr($0, RSTART + 15, RLENGTH - 15) * 100)
         if (p != last) { print "syschecker-progress: Restic " p " % geprüft (überträgt nur Änderungen)"; fflush(); last = p } } next }
     /"message_type":"summary"/ { a = t = -1
@@ -219,7 +222,8 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   if [ "${PIPESTATUS[0]}" != 0 ]; then
     echo "syschecker-upload: FEHLER Restic-Sicherung nach $REPO"; exit 1
   fi
-  restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by tags --keep-last "$KEEP" --prune || true
+  # alle Stände dieser VM als eine Gruppe (der Name-Tag kann sich ändern, ältere Stände haben keinen)
+  restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by '' --keep-last "$KEEP" --prune || true
   rm -f "$file"
   echo "syschecker-upload: OK $(basename "$file") -> $REPO (Restic, dedupliziert)"; exit 0
 fi
@@ -814,8 +818,28 @@ def upload_stats(log_lines: list[str]) -> str:
     for line in reversed(log_lines or []):
         m = STATS_RE.search(line)
         if m:
-            return m.group(1).strip()[:160]
+            return _stats_text(m.group(1).strip())[:160]
     return ""
+
+
+_UNITS = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "TiB": 1024 ** 4}
+_NEW_RE = re.compile(r"^neu übertragen ([\d.]+) (B|KiB|MiB|GiB|TiB) von ([\d.]+) (B|KiB|MiB|GiB|TiB)")
+
+
+def _stats_text(text: str) -> str:
+    """Hook-Zeile Borg/Restic verständlich machen: Beim ersten Lauf ist fast alles neu – dann nicht „nur Änderungen“,
+    sondern was wirklich passiert ist. Den Rest kannte das Ziel schon (gleiche Blöcke, auch von anderen VMs)."""
+    m = _NEW_RE.match(text)
+    if not m:
+        return text
+    new, total = float(m.group(1)) * _UNITS[m.group(2)], float(m.group(3)) * _UNITS[m.group(4)]
+    a, b = f"{m.group(1)} {m.group(2)}", f"{m.group(3)} {m.group(4)}"
+    if total <= 0:
+        return text
+    share = new / total
+    if share >= 0.9:
+        return f"{a} von {b} neu übertragen – fast alles neu (erste Sicherung oder viel verändert)"
+    return f"neu übertragen {a} von {b} – {round((1 - share) * 100)} % lagen schon am Ziel"
 
 
 def transfer_mode(t: dict) -> str:

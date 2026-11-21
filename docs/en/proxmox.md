@@ -481,7 +481,7 @@ the PDF as well. API: `GET /api/v1/reports/backup?month=YYYY-MM&format=json|pdf`
    With Borg and Restic the (uncompressed) file in the staging storage is deleted after a successful upload – space for
    the largest VM is enough there.
 3. After saving, the page **Set up nodes** opens. Two ways:
-   - **Automatic** (recommended) if the syschecker agent runs on the Proxmox nodes (0.11.22 and later, see
+   - **Automatic** (recommended) if the syschecker agent runs on the Proxmox nodes (0.11.24 and later, see
      [Protected Proxmox nodes](#protected-proxmox-nodes)): **Set up on all nodes** or **Set up** per node. The agent does
      the same as the commands below. The page and the target card show the state per node: *set up*, *running*,
      *error* (with log under Jobs) or *outdated*. Outdated means: the target was changed or syschecker has a new upload
@@ -530,12 +530,12 @@ Per external target (step 3 of the target form, via API `bwlimit` and `window`):
   are uploaded by the hook right away as always – with the bandwidth limit.
 
 The target card shows both under *Limits*. The bandwidth applies only after the target has been **set up again** on the
-nodes (the card then shows the nodes as *outdated*). Automatic setup needs agent 0.11.22 or later on the node – first
+nodes (the card then shows the nodes as *outdated*). Automatic setup needs agent 0.11.24 or later on the node – first
 use *Update the agent only* on the node's host page.
 
 ### Space at the target
 
-At the end of every backup run the node reports how much space is used at the target (agent or setup 0.11.22 or
+At the end of every backup run the node reports how much space is used at the target (agent or setup 0.11.24 or
 later):
 
 - **Backups take** – for Borg the deduplicated, compressed space (`borg info`), for Restic

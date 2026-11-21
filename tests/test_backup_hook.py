@@ -188,3 +188,18 @@ def test_space_reported_at_job_end(env, tmp_path):
     rc, out = env["run"]("job-end", "MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\n", storage="stage-s3")
     assert "syschecker-space: used=77 total=- free=-" in out                     # S3: kein freier Platz
     assert targetspace.parse(out.splitlines()) == {"used": 77, "total": None, "free": None}
+
+
+def test_restic_tags_vm_name_and_prunes_per_vm(env, tmp_path):
+    """Restic-Stände tragen den VM-Namen (vzdump setzt HOSTNAME) als Tag; Aufräumen fasst alle Stände einer VM
+    zusammen, auch ältere ohne Namen."""
+    log = tmp_path / "restic.log"
+    bindir = tmp_path / "bin"
+    (bindir / "restic").write_text(f"#!/bin/bash\necho \"$*\" >> {log}\nexit 0\n")
+    (bindir / "restic").chmod(0o755)
+    rc, out = env["run"]("backup-end", "MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\n",
+                         storage="stage-restic", HOSTNAME="lxws01; rm -rf /")
+    calls = log.read_text().splitlines()
+    backup = next(c for c in calls if c.startswith("backup"))
+    assert "--tag syschecker --tag vmid-100 --tag name-lxws01rm-rf" in backup     # nur erlaubte Zeichen
+    assert any(c.startswith("forget") and "--group-by  --keep-last 7" in c for c in calls), calls

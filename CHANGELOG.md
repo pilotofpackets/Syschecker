@@ -87,7 +87,16 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   `update_kernel`, `update_qemu` je Node in `GET /api/v1/proxmox/health`.
 - Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
 
+- Laufende Sicherungspläne zeigen die **geschätzte Restzeit** („noch ca. 1 h 10 min“, nach Plattengröße, ab der
+  zweiten VM).
+- Restic-Stände tragen zusätzlich den **VM-Namen** als Tag (`name-lxws01`); aufgeräumt wird weiter je VM.
+- Job-Liste: **Git-Abgleiche ausblenden** (je Benutzer, nur die Anzeige).
+- Wiederherstellungstest: fehlt das Ziel auf den Nodes, steht beim Ergebnis ein Knopf **„Beheben“** (richtet es auf
+  allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
+
 ### Behoben
+- Übertragungs-Statistik: Beim ersten Lauf stand „nur Änderungen“, obwohl fast alles neu war – jetzt „fast alles neu“
+  bzw. „… % lagen schon am Ziel“.
 - „Zurückholen“: Restic-Stände, deren Zeit 7 Nachkommastellen hatte, standen ohne Datum ganz unten – die Zeit wird
   jetzt immer gelesen (sonst aus dem Dateinamen). Hinweis, was die Größe bei Restic/Borg bedeutet.
 - Zähler offener Updates an einer Stelle berechnet: Der Abgleich der Sicherheitsmeldungen zählte zurückgestellte
@@ -101,6 +110,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.24**: Upload-Hook taggt Restic-Stände mit dem VM-Namen. Auf Proxmox-Nodes über *Nur den Agent
+  aktualisieren* einspielen, dann das Ziel erneut einrichten.
 - Linux-Agent **0.11.23**: Auftrag `pve_restore_fetch` (Sicherung vom externen Ziel für den Wiederherstellungstest
   holen, nur auf Proxmox-Nodes, mit Platzprüfung). Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.
 - Linux-Agent **0.11.22**: Upload-Hook mit Bandbreiten-Grenze und Meldung des Platzes am Ziel. Auf Proxmox-Nodes über *Nur den Agent aktualisieren*

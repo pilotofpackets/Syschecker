@@ -208,7 +208,7 @@ def target_items(tid: int, vmid: int | None = None, user: str = Depends(api_role
 
 @router.get("/vm-backup-targets/{tid}/space", tags=["vm-backup"])
 def target_space(tid: int, days: int = 90, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
-    """Platz am externen Ziel (vom Proxmox-Node nach jedem Sicherungslauf gemeldet, Agent ab 0.11.22): ``state``
+    """Platz am externen Ziel (vom Proxmox-Node nach jedem Sicherungslauf gemeldet, Agent ab 0.11.24): ``state``
     mit used (von den Sicherungen belegt), total/free (null, wenn das Ziel es nicht meldet, z. B. S3), pct,
     forecast_days, level (ok | warn | crit) und reason; ``history`` je Tag; ``per_vm`` mit Ständen, Größe der
     letzten Sicherung und Summe (ursprüngliche Größen). state ist null, solange nichts gemeldet wurde."""

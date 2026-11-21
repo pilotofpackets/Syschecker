@@ -78,6 +78,8 @@ def test_external_restore_test_without_node_or_old_agent(app, web, client, pve, 
     p = plan(db, tid)
     assert vmpolicy.run(db, p) == (0, 1)                                            # Ziel auf keinem Node eingerichtet
     assert "Kein Proxmox-Node" in db.one("SELECT message FROM vm_restore_tests ORDER BY id DESC")["message"]
+    page = web.get("/vm-policies").text                                             # direkt behebbar
+    assert f'action="/vm-backup-targets/{tid}/nodes"' in page and "Beheben: auf allen Nodes einrichten" in page
     mark_set_up(db, tid, hid)
     monkeypatch.setattr(restoretest, "_wait_job", lambda db_, jid, timeout=0: (a.get("/api/v1/agent/jobs"),
                                                                                 db_.get_job(jid))[1])

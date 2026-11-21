@@ -528,7 +528,10 @@ def test_transfer_stats_and_mode():
     log = ["INFO: syschecker-progress: Upload 100 %",
            "INFO: syschecker-stats: neu übertragen 120.0 MiB von 4.5 GiB (nur Änderungen)",
            "INFO: syschecker-upload: OK vzdump-qemu-101.vma -> rclone:sc1:/home/restic (Restic, dedupliziert)"]
-    assert backuptargets.upload_stats(log) == "neu übertragen 120.0 MiB von 4.5 GiB (nur Änderungen)"
+    assert backuptargets.upload_stats(log) == "neu übertragen 120.0 MiB von 4.5 GiB – 97 % lagen schon am Ziel"
+    first = ["INFO: syschecker-stats: neu übertragen 14.7 GiB von 15.2 GiB (nur Änderungen)"]
+    assert backuptargets.upload_stats(first) == \
+        "14.7 GiB von 15.2 GiB neu übertragen – fast alles neu (erste Sicherung oder viel verändert)"
     assert backuptargets.upload_stats(["INFO: nichts"]) == ""
     assert "nur Änderungen" in backuptargets.transfer_mode({"type": "restic"})
     assert "ganze Sicherung" in backuptargets.transfer_mode({"type": "s3"})
@@ -619,3 +622,11 @@ def test_restic_times_with_any_fraction_digits(app):
     backuptargets.save_inventory(db, tid, [dict(items[1], ts=0), items[0]])
     got = backuptargets.inventory(db, tid)["items"]
     assert [i["id"] for i in got] == ["bb", "aa"] and got[1]["ts"]
+
+
+def test_eta_for_running_plan():
+    """Restzeit nach Plattengröße: 1 von 3 gleich großen VMs in 10 min -> noch ca. 20 min; vor der ersten VM leer."""
+    assert vmpolicy.eta_text(600, 1, 3) == "20 min"
+    assert vmpolicy.eta_text(3000, 1, 3) == "1 h 40 min"
+    assert vmpolicy.eta_text(600, 0, 3) == "" and vmpolicy.eta_text(600, 3, 3) == ""
+    assert vmpolicy.progress_percent("läuft … VM 2 von 9: 101 lxws01 (noch ca. 45 min) – Upload 15 %") == 15

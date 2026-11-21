@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.23"
+AGENT_VERSION = "0.11.24"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -5213,7 +5213,10 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   # Fortschritt alle 10 s als „syschecker-progress: Restic 15 % geprüft …“ (syschecker zeigt ihn beim laufenden Plan an).
   # Restic liest die ganze Sicherung, überträgt aber nur Blöcke, die am Ziel fehlen; die Menge steht danach in
   # „syschecker-stats: neu übertragen … von …“.
-  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json --tag syschecker --tag "vmid-$vmid" "$file" 2>&1 | awk '
+  tags=(--tag syschecker --tag "vmid-$vmid")
+  vmname="$(printf '%s' "${HOSTNAME:-}" | tr -cd 'A-Za-z0-9._-' | cut -c1-60)"   # VM-Name (setzt vzdump)
+  [ -n "$vmname" ] && tags+=(--tag "name-$vmname")
+  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json "${tags[@]}" "$file" 2>&1 | awk '
     /"message_type":"status"/ { if (match($0, /"percent_done":[0-9.eE+-]+/)) { p = int(substr($0, RSTART + 15, RLENGTH - 15) * 100)
         if (p != last) { print "syschecker-progress: Restic " p " % geprüft (überträgt nur Änderungen)"; fflush(); last = p } } next }
     /"message_type":"summary"/ { a = t = -1
@@ -5227,7 +5230,8 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   if [ "${PIPESTATUS[0]}" != 0 ]; then
     echo "syschecker-upload: FEHLER Restic-Sicherung nach $REPO"; exit 1
   fi
-  restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by tags --keep-last "$KEEP" --prune || true
+  # alle Stände dieser VM als eine Gruppe (der Name-Tag kann sich ändern, ältere Stände haben keinen)
+  restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by '' --keep-last "$KEEP" --prune || true
   rm -f "$file"
   echo "syschecker-upload: OK $(basename "$file") -> $REPO (Restic, dedupliziert)"; exit 0
 fi
