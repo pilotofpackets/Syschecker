@@ -271,7 +271,7 @@ def running(db: Database) -> bool:
 
 def scheduled_task(db: Database, settings, notifier=None):
     def vuln_sync_if_due(now_ts: float) -> None:
-        if config(db, settings)["enabled"] != "1" or running():
+        if config(db, settings)["enabled"] != "1" or running(db):
             return
         last = int(db.get_setting("vuln_last_sync") or 0)
         if now_ts - last >= 24 * 3600 and needed_buckets(db):

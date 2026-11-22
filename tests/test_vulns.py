@@ -266,3 +266,15 @@ def test_sync_runs_once_across_processes(app):
     finally:
         runlock.release(db, vulns.RUNLOCK)
     assert not vulns.running(db)
+
+
+def test_scheduled_sync_does_not_crash(app, monkeypatch):
+    """Der Zeitplan prüft die Sperre in der Datenbank (Fehler aus dem Umbau für mehrere Server)."""
+    db = app.state.db
+    started = []
+    monkeypatch.setattr(vulns, "start_background", lambda *a, **k: started.append(1) or True)
+    monkeypatch.setattr(vulns, "needed_buckets", lambda db_: ["Ubuntu"])
+    monkeypatch.setattr(vulns, "config", lambda db_, s=None: {"enabled": "1", "url": "http://x"})
+    tick = vulns.scheduled_task(db, None)
+    tick(10 ** 10)
+    assert started == [1]

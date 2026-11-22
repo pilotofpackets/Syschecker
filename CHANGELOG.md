@@ -97,6 +97,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- Der tägliche automatische Abgleich der Sicherheitsmeldungen lief seit dem Umbau für mehrere Server nicht mehr (Fehler
+  im Zeitplan); von Hand ging er. Ein neuer Test führt jetzt alle Hintergrund-Aufgaben einmal aus.
 - Übertragungs-Statistik: Beim ersten Lauf stand „nur Änderungen“, obwohl fast alles neu war – jetzt „fast alles neu“
   bzw. „… % lagen schon am Ziel“.
 - „Zurückholen“: Restic-Stände, deren Zeit 7 Nachkommastellen hatte, standen ohne Datum ganz unten – die Zeit wird
