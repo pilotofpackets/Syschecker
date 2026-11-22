@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**408 Endpunkte.**
+**410 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -105,6 +105,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/owner` | viewer | Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen. |
 | PUT | `/api/v1/hosts/{host_id}/owner` | operator | Team, Ansprechpartner, Standort und Notizen des Hosts setzen (ersetzt alle vier Felder). |
 | GET | `/api/v1/hosts/{host_id}/packages` | viewer | Get Host Packages |
+| POST | `/api/v1/hosts/{host_id}/remind` | operator | iPhone/iPad (Gerätemodus der App): Erinnerung per Apple Push an das Gerät – ohne Inhalt („Für dieses Gerät gibt es offene Punkte“); was zu tun ist, zeigt die App. 409, wenn das Gerät kein Push-Token gemeldet hat oder App |
 | POST | `/api/v1/hosts/{host_id}/role` | operator | Rolle setzen (server/client) oder wieder automatisch bestimmen lassen (auto). |
 | POST | `/api/v1/hosts/{host_id}/root` | operator | root-Konto: Passwort setzen/sperren, SSH-Anmeldung als root. |
 | GET | `/api/v1/hosts/{host_id}/services` | viewer | Dienste des Hosts und Vergleich mit ähnlichen Hosts (gleiches Profil bzw. gleiche OS-Version). |
@@ -346,6 +347,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/provisioning/machines` | operator | Maschine anlegen oder ändern (gleiche MAC = ändern). |
 | DELETE | `/api/v1/provisioning/machines/{mac}` | operator | Machine Delete |
 | POST | `/api/v1/provisioning/machines/{mac}/reinstall` | operator | Neuinstallation beim nächsten PXE-Boot vormerken (enable=false: aufheben). |
+| POST | `/api/v1/provisioning/mobile-enroll` | operator | iPhone/iPad aufnehmen: Inhalt für einen QR-Code (``payload``, JSON mit Server-Adresse, CA-Fingerabdruck und Einmal-Token ``device_token``; ein Gerät, 7 Tage, Rolle Client). Die syschecker-App scannt ihn und wechselt in d |
 | GET | `/api/v1/provisioning/tokens` | admin | Einmal-Registrierungstokens (ohne Token-Wert). |
 | POST | `/api/v1/provisioning/tokens` | admin | Einmal-Token (label, profile, uses, hours) – der Wert steht nur in dieser Antwort. |
 | POST | `/api/v1/provisioning/tokens/global/reveal` | admin | Globales Registrierungs-Token anzeigen (wie für Admins auf der Provisionierungs-Seite; wird protokolliert). |

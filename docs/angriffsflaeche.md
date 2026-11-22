@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**719 Routen**, davon 405 schreibend · 4 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 378 API · 286 Weboberfläche.
+**724 Routen**, davon 410 schreibend · 4 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 380 API · 289 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -207,6 +207,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/api/v1/hosts/{host_id}/owner` | web | viewer |
 | PUT | `/api/v1/hosts/{host_id}/owner` | web | operator |
 | GET | `/api/v1/hosts/{host_id}/packages` | web | viewer |
+| POST | `/api/v1/hosts/{host_id}/remind` | web | operator |
 | POST | `/api/v1/hosts/{host_id}/role` | web | operator |
 | POST | `/api/v1/hosts/{host_id}/root` | web | operator |
 | GET | `/api/v1/hosts/{host_id}/services` | web | viewer |
@@ -279,6 +280,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/provisioning/machines` | web | operator |
 | DELETE | `/api/v1/provisioning/machines/{mac}` | web | operator |
 | POST | `/api/v1/provisioning/machines/{mac}/reinstall` | web | operator |
+| POST | `/api/v1/provisioning/mobile-enroll` | web | operator |
 | GET | `/api/v1/provisioning/tokens` | web | admin |
 | POST | `/api/v1/provisioning/tokens` | web | admin |
 | POST | `/api/v1/provisioning/tokens/global/reveal` | web | admin |
@@ -545,6 +547,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/hosts/{host_id}/nics` | web | operator |
 | POST | `/hosts/{host_id}/nics/remove` | web | operator |
 | POST | `/hosts/{host_id}/owner` | web | operator |
+| POST | `/hosts/{host_id}/remind` | web | operator |
 | POST | `/hosts/{host_id}/role` | web | operator |
 | POST | `/hosts/{host_id}/root` | web | operator |
 | POST | `/hosts/{host_id}/ssh-password` | web | operator |
@@ -614,6 +617,8 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/provisioning/machines` | web | operator |
 | POST | `/provisioning/machines/{mac}/delete` | web | operator |
 | POST | `/provisioning/machines/{mac}/reinstall` | web | operator |
+| POST | `/provisioning/mobile-qr` | web | operator |
+| POST | `/provisioning/mobile-settings` | web | admin |
 | POST | `/provisioning/settings` | web | admin |
 | POST | `/provisioning/tokens` | web | admin |
 | POST | `/provisioning/tokens/global` | web | admin |

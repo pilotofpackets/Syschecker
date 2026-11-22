@@ -10,7 +10,7 @@ import json
 import time
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from . import hostactions, i18n
@@ -830,3 +830,30 @@ def plan_reinstall(plan_id: int, user: str = Depends(api_role("operator")), db: 
     except ValueError as e:
         _fail(e)
     return _plan_state(db, plan_id, msg)
+
+
+@router.post("/hosts/{host_id}/remind", tags=["hosts"])
+def host_remind(host_id: str, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """iPhone/iPad (Gerätemodus der App): Erinnerung per Apple Push an das Gerät – ohne Inhalt („Für dieses Gerät
+    gibt es offene Punkte“); was zu tun ist, zeigt die App. 409, wenn das Gerät kein Push-Token gemeldet hat oder
+    Apple Push nicht eingerichtet ist."""
+    from . import mobile
+    host = db.get_host(host_id)
+    if not host or not mobile.is_mobile(host):
+        raise HTTPException(status_code=404, detail="Kein iPhone/iPad mit dieser ID")
+    require_host(db, user, host_id)
+    error = mobile.remind(db, host, user)
+    if error:
+        raise HTTPException(status_code=409, detail=error)
+    return {"sent": True}
+
+
+@router.post("/provisioning/mobile-enroll", tags=["hosts"])
+def mobile_enroll(request: Request, user: str = Depends(api_role("operator")), body: dict[str, Any] = Body(default={}),
+                  db: Database = Depends(get_db), settings=Depends(get_settings)):
+    """iPhone/iPad aufnehmen: Inhalt für einen QR-Code (``payload``, JSON mit Server-Adresse, CA-Fingerabdruck und
+    Einmal-Token ``device_token``; ein Gerät, 7 Tage, Rolle Client). Die syschecker-App scannt ihn und wechselt in
+    den Gerätemodus. Optional ``label``."""
+    from . import mobile
+    from .provisioning import base_url
+    return mobile.enroll_qr(db, settings, base_url(request), user, str(body.get("label") or "")[:60])

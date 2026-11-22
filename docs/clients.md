@@ -93,6 +93,9 @@ Ohne SSH: `curl -fsSL 'https://<syschecker>/install.sh?token=<Client-Token>' | s
 
 Einzeiler im Terminal oder dasselbe Skript per MDM (Jamf, Intune …): `curl -fsSL https://<syschecker>/macos/install.sh | sudo sh -s -- --token <Client-Token>`. Macs sind immer Clients; automatische Freigabe wie bei Windows (aktiviert im AD + Client-Netz). Alles Weitere: [macos.md](macos.md).
 
+**iPhone und iPad** nimmt der Gerätemodus der syschecker-App auf (QR-Code unter *Maschinen aufnehmen*): iOS-Version,
+Code-Sperre, Erinnerung per Mitteilung – [ios.md](ios.md).
+
 ## Veraltete Programme
 
 *Software → Veraltete Programme* listet für Windows- und macOS-Rechner Programme, für die es eine neuere Version gibt – flottenweit je Programm und auf jeder Host-Seite (Reiter „Updates“).

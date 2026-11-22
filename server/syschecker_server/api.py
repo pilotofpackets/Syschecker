@@ -132,6 +132,9 @@ def check_job_for_host(host: dict | None, jtype: str) -> None:
     """Windows- und macOS-Hosts kennen nur wenige Job-Typen; win_*/mac_* gibt es nur dort."""
     from .db import MAC_JOB_TYPES, WINDOWS_JOB_TYPES
     os_id = (host or {}).get("os_id")
+    if os_id in ("ios", "ipados"):
+        raise ValueError("iPhone und iPad führen keine Aufträge aus – stattdessen „Erinnerung senden“ auf der "
+                         "Geräteseite")
     if os_id == "windows" and jtype not in WINDOWS_JOB_TYPES:
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für Windows-Hosts nicht")
     if os_id == "macos" and jtype not in MAC_JOB_TYPES:
@@ -685,6 +688,10 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
                 "heartbeat_interval": settings.heartbeat_interval}
     if not isinstance(report.get("packages", []), list) or not isinstance(report.get("updates", []), list):
         raise HTTPException(status_code=422, detail="packages/updates müssen Listen sein")
+    from . import mobile
+    if isinstance(report.get("os"), dict) and report["os"].get("id") in mobile.OS_IDS:
+        report = mobile.clean_report(report)            # iPhone/iPad (Gerätemodus der App): nur Erwartetes
+        mobile.take_push(db, host["id"], report)
     try:
         changes = db.store_report(host["id"], report)
     except (TypeError, AttributeError, KeyError, ValueError) as e:     # Transaktion ist zurückgerollt
@@ -804,6 +811,8 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
         resp["app_check_hours"] = apps_cfg["winget_hours"]
     if db.get_setting("public_url"):        # Server-Umzug: Agents auf die neue Adresse umstellen
         resp["server_url"] = settings.public_url
+    if mobile.is_mobile(db.get_host(host["id"])):   # Gerätemodus der App: was ist zu tun?
+        resp["device"] = mobile.device_status(db, host["id"])
     return resp
 
 

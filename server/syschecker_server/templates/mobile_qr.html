@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}iPhone/iPad aufnehmen{% endblock %}
+{% block content %}
+{{ m.page_head('iPhone oder iPad aufnehmen', 'QR-Code mit der syschecker-App auf dem Gerät scannen') }}
+<div class="cols">
+  <div class="panel" style="text-align:center">
+    <div style="max-width:280px;margin:0 auto" aria-label="QR-Code zum Aufnehmen">{{ qr_svg|safe }}</div>
+    <p class="muted" style="font-size:13px">Gilt für <strong>ein</strong> Gerät bis {{ qr.expires_at|dt }}{% if label %} · {{ label }}{% endif %}</p>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">So geht's</h2>
+    <ol style="margin:0;padding-left:20px;line-height:1.6">
+      <li>Die <strong>syschecker-App</strong> auf dem iPhone/iPad installieren und öffnen.</li>
+      <li><strong>„QR-Code scannen“</strong> wählen und diesen Code scannen – die App erkennt, dass sie dieses Gerät melden soll (Gerätemodus), und braucht keinen Benutzer.</li>
+      <li><strong>Mitteilungen erlauben</strong>, damit Erinnerungen ankommen.</li>
+      <li>Für eine tägliche Meldung in der App <strong>„Täglich melden“</strong> antippen und die Kurzbefehl-Automation anlegen.</li>
+    </ol>
+    <p class="muted" style="font-size:13px">Das Gerät erscheint danach unter <a href="/clients">Clients</a>. Gemeldet werden nur Modell, iOS-Version, Code-Sperre ja/nein, Face ID/Touch ID und Akku – kein Standort, keine Apps, keine Inhalte. Nutzt syschecker eine interne CA, prüft die App deren Fingerabdruck aus dem QR-Code.</p>
+    <form method="post" action="/provisioning/mobile-qr" class="inline"><input type="hidden" name="label" value="{{ label }}"><button class="secondary" type="submit">Weiteren QR-Code erzeugen</button></form>
+    <a href="/provisioning#existing" style="margin-left:10px">zurück</a>
+  </div>
+</div>
+{% endblock %}

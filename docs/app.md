@@ -15,6 +15,9 @@ Die syschecker-App (SwiftUI, eigenes Repository [System-Checker-APP](https://git
 | Geräte | **Mein Konto** (eigene) und **Verwaltung → Zugang → App-Geräte** (alle, für Admins): ansehen und abmelden |
 | Meldungen | 1. Abruf im Hintergrund, 2. Apple Push ohne Inhalt, 3. Local Push im Firmen-WLAN – alles parallel möglich |
 
+Dieselbe App hat außerdem einen **Gerätemodus** für Mitarbeiter-iPhones und -iPads: Mit einem QR-Code aus *Maschinen
+aufnehmen* meldet sie das Gerät selbst (iOS-Version, Code-Sperre …) – siehe [ios.md](ios.md).
+
 ## Einrichten
 
 1. **Interne CA hinterlegen** (empfohlen): `SYSCHECKER_CA_FILE` setzen ([tls.md](tls.md)). Dann enthält der QR-Code den Fingerabdruck der CA, und die App vertraut genau dieser CA, ohne dass auf dem iPhone ein Zertifikatsprofil installiert werden muss. Ohne CA-Datei zeigt die App das Zertifikat beim ersten Verbinden zur Bestätigung an.

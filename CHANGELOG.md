@@ -87,6 +87,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   `update_kernel`, `update_qemu` je Node in `GET /api/v1/proxmox/health`.
 - Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
 
+- **iPhone und iPad im Gerätemodus der App:** QR-Code unter *Maschinen aufnehmen* (Einmal-Token), die App meldet
+  Modell, iOS-Version, Code-Sperre und Akku – beim Öffnen, im Hintergrund und per Kurzbefehl. syschecker warnt
+  bei veraltetem iOS (Vergleich mit dem SOFA-Feed), fehlender Code-Sperre und Geräten, die sich nicht melden; „Erinnerung
+  senden“ per Apple Push ohne Inhalt. Kein Standort, keine App-Liste ([docs/ios.md](docs/ios.md)).
 - *Maschinen aufnehmen → Bestehende Maschine* zeigt neben Linux auch die fertigen Befehle für **Windows** (Server mit
   Registrierungs-Token, Arbeitsplätze mit Client-Token) und **Mac**, dazu einen Hinweis zu iPhone/iPad und Proxmox-Nodes.
 - Laufende Sicherungspläne zeigen die **geschätzte Restzeit** („noch ca. 1 h 10 min“, nach Plattengröße, ab der

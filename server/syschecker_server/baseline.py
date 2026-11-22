@@ -369,6 +369,8 @@ ALL_CHECKS = {**CHECKS, **{k: v for k, v in {**WINDOWS_CHECKS, **MAC_CHECKS}.ite
 
 def checks_for(host: dict) -> dict:
     os_id = host.get("os_id") or ""
+    if os_id in ("ios", "ipados"):                 # iPhone/iPad: eigene Prüfpunkte (mobile.py), kein Grundcheck
+        return {}
     return WINDOWS_CHECKS if os_id == "windows" else MAC_CHECKS if os_id == "macos" else CHECKS
 
 

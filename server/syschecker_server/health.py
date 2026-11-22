@@ -20,9 +20,9 @@ DEFAULTS = {"disk_warn": 85, "disk_crit": 95, "inode_warn": 85, "inode_crit": 95
             "forecast_warn": 14, "forecast_crit": 3, "vm_backup_days": 2, "vm_backup_crit": 7,
             "vm_backup_ignore": "", "vm_backup_running_only": False}
 KINDS = {"disk": "Speicherplatz", "unit": "Dienst", "cert": "Zertifikat", "resource": "Last/RAM",
-         "patch": "Sicherheitsupdates offen", "eol": "Betriebssystem-Ende"}
+         "patch": "Sicherheitsupdates offen", "eol": "Betriebssystem-Ende", "mobile": "iPhone/iPad"}
 EVENT = {"disk": "disk_full", "unit": "unit_failed", "cert": "cert_expiring", "resource": "resources",
-         "patch": "security_overdue", "eol": "os_eol"}
+         "patch": "security_overdue", "eol": "os_eol", "mobile": "mobile_issue"}
 SUSTAINED = ("resource",)
 RANK = {"warning": 1, "critical": 2}
 
@@ -191,6 +191,8 @@ def host_level_issues(db: Database, host_id: str, cfg: dict, at: float | None = 
             elif left <= cfg["eol_days"]:
                 out.append({"key": "eol", "kind": "eol", "severity": "warning",
                             "message": f"{name}: Sicherheitsupdates enden am {when} (in {left} Tagen)"})
+    from . import mobile                     # iPhone/iPad: iOS veraltet, Code-Sperre, meldet sich nicht
+    out += mobile.issues(db, host_id, at)
     return out
 
 

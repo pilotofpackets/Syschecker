@@ -45,8 +45,19 @@ powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token 
 </div>
 
 <div class="panel">
-  {{ m.sec_head('iPhone und iPad') }}
-  <p style="margin:0">Auf iPhone und iPad lässt Apple keinen Hintergrund-Agent zu – sie lassen sich deshalb nicht als Maschine aufnehmen (das ginge nur über ein MDM). Die <strong>syschecker-App</strong> fürs iPhone/iPad ist zum Verwalten gedacht: verbinden unter <a href="/account#geraete">Mein Konto → App verbinden</a>.</p>
+  {{ m.sec_head('iPhone und iPad', 'Gerätemodus der syschecker-App: meldet iOS-Version, Code-Sperre und Akku. Erscheint unter Clients.') }}
+  <p style="margin-top:0">Einen richtigen Agent lässt Apple auf iPhone und iPad nicht zu (installieren oder Apps sehen ginge nur über ein MDM). Die <strong>syschecker-App</strong> prüft das Gerät stattdessen im Gerätemodus: Sie meldet beim Öffnen, im Hintergrund und per Kurzbefehl; syschecker warnt bei veraltetem iOS, fehlender Code-Sperre oder wenn sich das Gerät nicht mehr meldet, und kann den Besitzer per Mitteilung erinnern.</p>
+  {% if can('operator') %}<form method="post" action="/provisioning/mobile-qr" class="form-row">
+    <label>Für wen / welches Gerät (optional)<input name="label" maxlength="60" placeholder="z. B. iPhone Max Muster"></label>
+    <button type="submit">QR-Code für ein Gerät erzeugen</button></form>{% endif %}
+  <p class="muted" style="font-size:13px">Der QR-Code gilt für ein Gerät, 7 Tage. So aufgenommene Geräte gelten als freigegeben. Die App fürs Verwalten (für dich als Admin) verbindest du dagegen unter <a href="/account#geraete">Mein Konto → App verbinden</a>.</p>
+  {% if can('admin') %}<details><summary>Einstellungen: iOS-Versionen, „meldet sich nicht“</summary>
+    <form method="post" action="/provisioning/mobile-settings" class="form-row" style="margin-top:8px">
+      <label>Feed mit aktuellen iOS-Versionen<input name="feed_url" value="{{ mobile_cfg.feed_url }}" style="min-width:340px"></label>
+      <label>„Meldet sich nicht“ nach … Tagen<input name="stale_days" type="number" min="1" max="365" value="{{ mobile_cfg.stale_days }}"></label>
+      <button class="secondary" type="submit">Speichern und Feed laden</button></form>
+    <p class="muted" style="font-size:12.5px;margin:4px 0 0">{% if mobile_feed.fetched_at %}Feed geladen {{ mobile_feed.fetched_at|ago }}: aktuell {{ mobile_feed.newest }}{% for k, v in mobile_feed.latest|dictsort(reverse=true) %}{{ ' · ' if loop.first else ', ' }}iOS {{ k }} → {{ v }}{% endfor %}{% else %}Feed noch nicht geladen{% endif %}{% if mobile_feed.error %} · <span class="warn-text">letzter Versuch: {{ mobile_feed.error }}</span>{% endif %}. Ohne Feed vergleicht syschecker mit der neuesten Version, die eure Geräte melden. Standard ist der öffentliche SOFA-Feed von Mac Admins; ein eigener Spiegel mit gleichem Aufbau geht auch.</p>
+  </details>{% endif %}
 </div>
 
 </section>

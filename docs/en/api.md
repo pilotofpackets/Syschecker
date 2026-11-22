@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**408 endpoints.**
+**410 endpoints.**
 
 ## Agents and setup
 
@@ -105,6 +105,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/hosts/{host_id}/owner` | viewer | Ownership: directly assigned team, effective team (possibly via group), contact, location, notes. |
 | PUT | `/api/v1/hosts/{host_id}/owner` | operator | Set team, contact, location and notes of the host (replaces all four fields). |
 | GET | `/api/v1/hosts/{host_id}/packages` | viewer | Get Host Packages |
+| POST | `/api/v1/hosts/{host_id}/remind` | operator | iPhone/iPad (device mode of the app): reminder via Apple Push to the device – without content (“There are open items for this device”); the app shows what to do. 409 if the device has not reported a push token or Apple P |
 | POST | `/api/v1/hosts/{host_id}/role` | operator | Set the role (server/client) or let it be determined automatically again (auto). |
 | POST | `/api/v1/hosts/{host_id}/root` | operator | root account: set/lock password, SSH login as root. |
 | GET | `/api/v1/hosts/{host_id}/services` | viewer | Services of the host and comparison with similar hosts (same profile or same OS version). |
@@ -346,6 +347,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/provisioning/machines` | operator | Create or change a machine (same MAC = change). |
 | DELETE | `/api/v1/provisioning/machines/{mac}` | operator | Machine Delete |
 | POST | `/api/v1/provisioning/machines/{mac}/reinstall` | operator | Schedule a reinstallation at the next PXE boot (enable=false: cancel). |
+| POST | `/api/v1/provisioning/mobile-enroll` | operator | Add an iPhone/iPad: content for a QR code (``payload``, JSON with server address, CA fingerprint and one-time token ``device_token``; one device, 7 days, role client). The syschecker app scans it and switches to device m |
 | GET | `/api/v1/provisioning/tokens` | admin | One-time enrollment tokens (without token value). |
 | POST | `/api/v1/provisioning/tokens` | admin | One-time token (label, profile, uses, hours) – the value is only in this response. |
 | POST | `/api/v1/provisioning/tokens/global/reveal` | admin | Show the global enrollment token (as for admins on the provisioning page; is logged). |

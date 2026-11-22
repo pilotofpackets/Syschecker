@@ -90,6 +90,7 @@ In German (the interface itself is fully available in English):
 | [../zustand.md](../zustand.md) | health checks, thresholds, performance trends, forecast, maintenance mode, baseline score |
 | [../windows.md](../windows.md) | Windows agent, templates, domain join, Windows Update, hardening |
 | [../macos.md](../macos.md) | macOS agent, MDM, software updates, hardening |
+| [../ios.md](../ios.md) | iPhone and iPad: device mode of the app (iOS version, passcode, reminders) |
 | [../clients.md](../clients.md) | client onboarding (GPO, MDM, SSH push), outdated programs |
 | [../git.md](../git.md) | Git projects on servers: roots, clone, pull, start script, deploy keys |
 | [../netzwerk.md](../netzwerk.md) | every network connection of server, agents, Proxmox, PXE |

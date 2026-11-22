@@ -1648,7 +1648,8 @@ class Database:
 
         facts = {k: report.get(k) for k in (
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
-            "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs", "windows", "macos", "console_user")}
+            "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs", "windows", "macos", "console_user",
+            "mobile")}
         facts.update(clean_health_facts(report))
         facts["os"] = os_info
         net = report.get("net") if isinstance(report.get("net"), dict) else None

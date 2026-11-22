@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ host.hostname }}{% endblock %}
+{% block content %}
+{% set mob = host.facts.mobile or {} %}
+<div class="toolbar">
+  <h1 style="margin:0">{{ host.hostname }} <span class="badge">{{ '▭ iPadOS' if host.os_id == 'ipados' else '▯ iOS' }}</span>
+    <span style="font-size:14px;font-weight:400">zuletzt gemeldet {{ host.last_report|ago if host.last_report else 'noch nie' }}</span></h1>
+  <div>{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/remind" data-confirm="Erinnerung an {{ host.hostname }} schicken? Das Gerät zeigt „Für dieses Gerät gibt es offene Punkte“ – was zu tun ist, steht in der App."><button type="submit" {{ 'disabled' if not has_push }} title="{{ '' if has_push else 'Das Gerät hat noch kein Push-Token gemeldet (App öffnen, Mitteilungen erlauben)' }}">Erinnerung senden</button></form>{% endif %}</div>
+</div>
+{% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
+
+{% if health_issues %}<div class="panel"><table>{% for i in health_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td></tr>{% endfor %}</table></div>
+{% elif host.last_report %}<div class="panel"><span class="badge ok">alles in Ordnung</span> <span class="muted">iOS aktuell, Code-Sperre an, meldet sich regelmäßig</span></div>{% endif %}
+
+<div class="cols">
+  <div class="panel">
+    <h2 style="margin-top:0">Gerät</h2>
+    <dl class="facts">
+      <dt>Modell</dt><dd>{{ mob.model_name or mob.model or '–' }}{% if mob.model and mob.model_name %} <span class="muted mono" style="font-size:12px">{{ mob.model }}</span>{% endif %}</dd>
+      <dt>Name auf dem Gerät</dt><dd>{{ mob.device_name or '–' }}</dd>
+      <dt>{{ 'iPadOS' if host.os_id == 'ipados' else 'iOS' }}</dt><dd>{{ host.os_version or '–' }}
+        {% if os_state.state == 'current' %} <span class="badge ok">aktuell</span>{% elif os_state.state == 'outdated' %} <span class="badge warn">veraltet – {{ os_state.target }} verfügbar</span>{% elif os_state.state == 'unsupported' %} <span class="badge crit">keine Sicherheitsupdates mehr</span>{% endif %}</dd>
+      <dt>Code-Sperre</dt><dd>{% if mob.passcode is sameas true %}<span class="badge ok">an</span>{% elif mob.passcode is sameas false %}<span class="badge crit">aus</span>{% else %}<span class="muted">unbekannt</span>{% endif %}</dd>
+      <dt>Face ID / Touch ID</dt><dd>{{ {'faceID': 'Face ID', 'touchID': 'Touch ID', 'opticID': 'Optic ID', 'none': 'nicht eingerichtet'}.get(mob.biometry, mob.biometry or '–') }}</dd>
+      <dt>Akku</dt><dd>{% if mob.battery_level is not none %}{{ (mob.battery_level * 100)|round|int }} %{% else %}–{% endif %}{% if mob.battery_state %} <span class="muted">{{ {'charging': 'lädt', 'full': 'voll', 'unplugged': 'nicht angeschlossen'}.get(mob.battery_state, mob.battery_state) }}</span>{% endif %}{% if mob.low_power %} <span class="badge">Stromsparmodus</span>{% endif %}</dd>
+      <dt>App</dt><dd>syschecker {{ mob.app_version or '–' }}{% if mob.via %} <span class="muted">· zuletzt {{ {'open': 'beim Öffnen', 'background': 'im Hintergrund', 'shortcut': 'per Kurzbefehl', 'button': 'per Knopf'}.get(mob.via, mob.via) }} gemeldet</span>{% endif %}</dd>
+      {{ m.role(host, false) }}
+    </dl>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">So funktioniert es</h2>
+    <p style="margin-top:0">Auf iPhone und iPad gibt es keinen Agent wie auf Rechnern: Die syschecker-App meldet beim Öffnen, im Hintergrund (wenn iOS es zulässt) und per Kurzbefehl ein paar Eckdaten. syschecker kann deshalb nichts installieren – <strong>„Erinnerung senden“</strong> bittet den Besitzer per Mitteilung, die offenen Punkte zu erledigen.</p>
+    <p class="muted" style="font-size:13px;margin-bottom:0">Gemeldet werden nur Modell, iOS-Version, Code-Sperre ja/nein, Face ID/Touch ID und Akku – kein Standort, keine Apps, keine Inhalte. Zuverlässig täglich: in der App unter „Täglich melden“ die Kurzbefehl-Automation einrichten.</p>
+  </div>
+</div>
+{% if can('admin') %}<div class="panel">
+  <form method="post" action="/hosts/{{ host.id }}/delete" class="form-row" data-confirm="{{ host.hostname }} aus syschecker entfernen? Die App auf dem Gerät meldet sich danach nicht mehr an.">
+    <label>Zur Bestätigung den Namen eingeben<input name="confirm_name" autocomplete="off" placeholder="{{ host.hostname }}"></label>
+    <button class="secondary danger-text" type="submit">Gerät entfernen</button></form>
+</div>{% endif %}
+{% endblock %}

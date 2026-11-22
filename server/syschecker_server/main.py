@@ -150,6 +150,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(gitprojects.scheduled_task(db))
     scheduler.tasks.append(trends.scheduled_task(db))
     scheduler.tasks.append(oncall.scheduled_task(db, notifier))
+    from . import mobile
+    mobile.notifier = notifier
+    scheduler.tasks.append(mobile.scheduled_task(db))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

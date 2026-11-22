@@ -822,6 +822,12 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         from . import health
         hc = health.config(db)
         ctx["trends_limits"] = {"mem": hc.get("mem_warn"), "disk": hc.get("disk_warn"), "disk_crit": hc.get("disk_crit")}
+    if host.get("os_id") in ("ios", "ipados"):             # iPhone/iPad (Gerätemodus der App): nur Eckdaten
+        from . import health, mobile
+        ctx["os_state"] = mobile.version_state(db, host.get("os_version"))
+        ctx["health_issues"] = health.host_issues(db, host_id)
+        ctx["has_push"] = bool(mobile.push_target(db, host_id))
+        return render(request, "host_mobile.html", **ctx)
     if host.get("os_id") in ("windows", "macos"):          # eigene, schlankere Seiten für Windows und macOS
         ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
                                     "changes", "jobs", "perf") else "overview"
@@ -1189,6 +1195,40 @@ async def host_meta(host_id: str, request: Request, user: str = Depends(web_role
         if groups.assign_host(db, host, wanted):
             db.audit(user, "group.assign", f"{host['hostname']}: {', '.join(sorted(wanted)) or '–'}")
     return redirect(f"/hosts/{host_id}", msg="Gespeichert")
+
+
+@router.post("/hosts/{host_id}/remind")
+def host_remind(host_id: str, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """iPhone/iPad: Erinnerung per Apple Push (ohne Inhalt) – das Gerät zeigt, was zu tun ist."""
+    from . import mobile
+    from .permissions import may_operate
+    host = _host(db, host_id)
+    if not mobile.is_mobile(host) or not may_operate(db, user, host_id):
+        raise HTTPException(status_code=404)
+    error = mobile.remind(db, host, user)
+    return redirect(f"/hosts/{host_id}", err=error) if error else \
+        redirect(f"/hosts/{host_id}", msg="Erinnerung gesendet")
+
+
+@router.post("/provisioning/mobile-qr", response_class=HTMLResponse)
+def provisioning_mobile_qr(request: Request, label: str = Form(""), user: str = Depends(web_role("operator")),
+                           db: Database = Depends(get_db), settings=Depends(get_settings)):
+    """QR-Code für ein iPhone/iPad (Einmal-Token, 7 Tage)."""
+    from . import mobile
+    qr = mobile.enroll_qr(db, settings, base_url(request), user, label.strip()[:60])
+    return render(request, "mobile_qr.html", qr=qr, qr_svg=mfa.qr_svg(qr["payload"]), label=label.strip()[:60])
+
+
+@router.post("/provisioning/mobile-settings")
+def provisioning_mobile_settings(feed_url: str = Form(""), stale_days: int = Form(7),
+                                 user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    from . import mobile
+    try:
+        mobile.save_config(db, feed_url, stale_days)
+    except ValueError as e:
+        return redirect("/provisioning#existing", err=str(e))
+    mobile.refresh_feed(db)
+    return redirect("/provisioning#existing", msg="Einstellungen für iPhone/iPad gespeichert")
 
 
 @router.post("/hosts/{host_id}/delete")
@@ -1618,6 +1658,7 @@ def profile_delete(name: str, user: str = Depends(web_role("admin")), db: Databa
 @router.get("/provisioning", response_class=HTMLResponse)
 def provisioning_view(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db),
                       settings=Depends(get_settings)):
+    from . import mobile
     boot_dir = Path(settings.boot_dir)
     boot_trees = sorted(p.name for p in boot_dir.iterdir() if p.is_dir()) if boot_dir.is_dir() else []
     release = signing.agent_release(settings)
@@ -1630,6 +1671,7 @@ def provisioning_view(request: Request, user: str = Depends(web_role("operator")
                   key_fp=signing.key_fingerprint(release.get("pubkey", "")),
                   enroll_token=_visible_token(request, db.get_setting("enroll_token")),
                   client_token=_visible_token(request, enrollment.client_token(db)),
+                  mobile_cfg=mobile.config(db), mobile_feed=mobile.feed(db),
                   api_token=_visible_token(request, request.app.state.api_token), base=base_url(request), profiles=db.list_profiles(),
                   machines=db.list_machines(), default_profile=default_profile_name(db),
                   pxe_unknown_action=db.get_setting("pxe_unknown_action") or "menu", boot_trees=boot_trees,
