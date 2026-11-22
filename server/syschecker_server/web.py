@@ -1629,6 +1629,7 @@ def provisioning_view(request: Request, user: str = Depends(web_role("operator")
                   agent_states=agent_states,
                   key_fp=signing.key_fingerprint(release.get("pubkey", "")),
                   enroll_token=_visible_token(request, db.get_setting("enroll_token")),
+                  client_token=_visible_token(request, enrollment.client_token(db)),
                   api_token=_visible_token(request, request.app.state.api_token), base=base_url(request), profiles=db.list_profiles(),
                   machines=db.list_machines(), default_profile=default_profile_name(db),
                   pxe_unknown_action=db.get_setting("pxe_unknown_action") or "menu", boot_trees=boot_trees,

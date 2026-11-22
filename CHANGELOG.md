@@ -87,6 +87,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   `update_kernel`, `update_qemu` je Node in `GET /api/v1/proxmox/health`.
 - Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
 
+- *Maschinen aufnehmen → Bestehende Maschine* zeigt neben Linux auch die fertigen Befehle für **Windows** (Server mit
+  Registrierungs-Token, Arbeitsplätze mit Client-Token) und **Mac**, dazu einen Hinweis zu iPhone/iPad und Proxmox-Nodes.
 - Laufende Sicherungspläne zeigen die **geschätzte Restzeit** („noch ca. 1 h 10 min“, nach Plattengröße, ab der
   zweiten VM).
 - Restic-Stände tragen zusätzlich den **VM-Namen** als Tag (`name-lxws01`); aufgeräumt wird weiter je VM.

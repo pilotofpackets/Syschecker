@@ -20,11 +20,33 @@
 {{ m.ptabs([('existing', 'Bestehende Maschine'), ('proxmox', 'Proxmox-VM'), ('usb', 'USB / ISO'), ('pxe', 'PXE'), ('tokens', 'Tokens & Registrierung'), ('updates', 'Agent-Updates', (agent_states.outdated or [])|length + (agent_states.reinstall or [])|length, 'warn')]) }}
 <section class="ptab" id="existing">
 <div class="panel">
-  {{ m.sec_head('Bestehende Linux-Maschine', 'Auf der Maschine als root ausführen – der Agent installiert sich, meldet sich an und erscheint unter Server bzw. Clients.') }}
+  {{ m.sec_head('Bestehende Linux-Maschine', 'Auf der Maschine als root ausführen – der Agent installiert sich, meldet sich an und erscheint unter Server bzw. Clients. Auch für Proxmox-Nodes (Shell des Nodes): syschecker erkennt sie und schützt sie – nie Updates oder Neustarts.') }}
   {% for p in profiles %}
   <div class="help" style="margin-top:8px">Profil <strong>{{ p.name }}</strong></div>
   <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ p.name }}' | sudo sh</pre>
   {% endfor %}
+</div>
+
+<div class="panel">
+  {{ m.sec_head('Bestehender Windows-Rechner oder -Server', 'Windows 10/11 und Server 2016–2025: in einer PowerShell „Als Administrator ausführen“. Der Agent läuft als geplante Aufgabe, kein offener Port.') }}
+  <div class="help" style="margin-top:8px"><strong>Server</strong> (erscheint unter Server, Registrierungs-Token)</div>
+  <pre>Invoke-WebRequest '{{ base }}/windows/install-agent.ps1' -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
+powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token '{{ enroll_token }}'</pre>
+  <div class="help" style="margin-top:8px"><strong>Arbeitsplatz-Rechner</strong> (erscheint unter Clients, Client-Token)</div>
+  <pre>Invoke-WebRequest '{{ base }}/windows/install-agent.ps1' -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
+powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token '{{ client_token }}'</pre>
+  <p class="muted" style="font-size:13px;margin-bottom:0">Viele Rechner auf einmal: <a href="/clients/gpo">Clients → per GPO-Skript</a> (Computer-Startskript in der Domäne). Nutzt syschecker eine interne CA, muss sie vorher auf dem Rechner vertrauenswürdig sein (GPO oder <code>certutil -addstore Root ca.crt</code>, CA unter <a href="{{ base }}/ca.crt">/ca.crt</a>). Mehr: <code>docs/windows.md</code>.</p>
+</div>
+
+<div class="panel">
+  {{ m.sec_head('Bestehender Mac', 'macOS 12 oder neuer: im Terminal ausführen (fragt nach dem Admin-Passwort). Macs erscheinen unter Clients.') }}
+  <pre>curl -fsSL '{{ base }}/macos/install.sh' | sudo sh -s -- --token '{{ client_token }}'</pre>
+  <p class="muted" style="font-size:13px;margin-bottom:0">Per MDM (Jamf Pro, Intune, Mosyle, Kandji …): <code>{{ base }}/macos/install.sh</code> als Skript hinterlegen, Parameter <code>--token</code> wie oben, als root ausführen. Mehr: <code>docs/macos.md</code>.</p>
+</div>
+
+<div class="panel">
+  {{ m.sec_head('iPhone und iPad') }}
+  <p style="margin:0">Auf iPhone und iPad lässt Apple keinen Hintergrund-Agent zu – sie lassen sich deshalb nicht als Maschine aufnehmen (das ginge nur über ein MDM). Die <strong>syschecker-App</strong> fürs iPhone/iPad ist zum Verwalten gedacht: verbinden unter <a href="/account#geraete">Mein Konto → App verbinden</a>.</p>
 </div>
 
 </section>
