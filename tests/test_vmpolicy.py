@@ -208,7 +208,7 @@ def test_borg_restic_rclone_targets(app, web, pve):
     assert f"[syschecker{t['id']}]\ntype = b2" in sh and "[meins]" not in sh and f"syschecker{t['id']}:bucket/pve" in sh
     assert "geheim" not in web.get(f"/vm-policies?target={t['id']}").text
     hook = backuptargets.HOOK_SCRIPT
-    assert '--group-by tags --keep-last "$KEEP"' in hook and 'borg prune --keep-last "$KEEP"' in hook
+    assert "--group-by '' --keep-last \"$KEEP\"" in hook and 'borg prune --keep-last "$KEEP"' in hook
 
 
 def test_borg_target_dumps_uncompressed(app, web, pve):
