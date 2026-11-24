@@ -87,6 +87,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   `update_kernel`, `update_qemu` je Node in `GET /api/v1/proxmox/health`.
 - Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
 
+- **CIS-Abgleich für Linux** (*Sicherheit → CIS-Abgleich*, Reiter *CIS* je Maschine): OpenSCAP mit den CIS-Profilen von
+  ComplianceAsCode (Level 1/2, Server/Workstation) für Ubuntu 22.04/24.04, Debian 12/13, RHEL 8/9 und AlmaLinux 9.
+  Prüfinhalt per Knopf (SHA-512 geprüft) oder Upload, Erfüllungsgrad, Regeln mit CIS-Nummer, Begründung und
+  Behebungs-Skript (wird nicht ausgeführt), Ausnahmen mit Begründung, Verlauf, CSV-Bericht, Meldung „Regel nicht mehr
+  erfüllt“, wöchentlich automatisch. Nur prüfen; nie auf Proxmox-Nodes ([docs/cis.md](docs/cis.md)).
 - **iPhone und iPad im Gerätemodus der App:** QR-Code unter *Maschinen aufnehmen* (Einmal-Token), die App meldet
   Modell, iOS-Version, Code-Sperre und Akku – beim Öffnen, im Hintergrund und per Kurzbefehl. syschecker warnt
   bei veraltetem iOS (Vergleich mit dem SOFA-Feed), fehlender Code-Sperre und Geräten, die sich nicht melden; „Erinnerung
@@ -118,6 +123,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.25**: Auftrag `cis_scan` – CIS-Abgleich mit OpenSCAP (installiert bei Bedarf `openscap-scanner`,
+  prüft mit niedriger Priorität, ändert nichts).
 - Linux-Agent **0.11.24**: Upload-Hook taggt Restic-Stände mit dem VM-Namen. Auf Proxmox-Nodes über *Nur den Agent
   aktualisieren* einspielen, dann das Ziel erneut einrichten.
 - Linux-Agent **0.11.23**: Auftrag `pve_restore_fetch` (Sicherung vom externen Ziel für den Wiederherstellungstest

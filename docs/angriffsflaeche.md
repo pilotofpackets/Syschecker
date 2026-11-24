@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**724 Routen**, davon 410 schreibend · 4 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 380 API · 289 Weboberfläche.
+**752 Routen**, davon 429 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 397 API · 298 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -66,6 +66,8 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 | Methode | Pfad | erreichbar über | Rolle |
 |---|---|---|---|
+| POST | `/api/v1/agent/cis` | ingest + web | Host |
+| GET | `/api/v1/agent/cis/content/{product}` | ingest + web | Host |
 | GET | `/api/v1/agent/jobs` | ingest + web | Host |
 | POST | `/api/v1/agent/jobs/{job_id}` | ingest + web | Host |
 | GET | `/api/v1/agent/ping` | ingest + web | Host |
@@ -117,6 +119,16 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/api/v1/changes` | web | viewer |
 | POST | `/api/v1/changes` | web | operator |
 | GET | `/api/v1/changes/{cid}` | web | viewer |
+| GET | `/api/v1/cis` | web | viewer |
+| GET | `/api/v1/cis.csv` | web | viewer |
+| POST | `/api/v1/cis/content/download` | web | admin |
+| POST | `/api/v1/cis/content/upload` | web | admin |
+| DELETE | `/api/v1/cis/content/{product}` | web | admin |
+| GET | `/api/v1/cis/exceptions` | web | viewer |
+| DELETE | `/api/v1/cis/exceptions/{rule}` | web | admin |
+| PUT | `/api/v1/cis/exceptions/{rule}` | web | admin |
+| GET | `/api/v1/cis/rules/{product}/{rule}` | web | viewer |
+| POST | `/api/v1/cis/scan-all` | web | operator |
 | GET | `/api/v1/clients` | web | viewer |
 | GET | `/api/v1/clients/enroll` | web | admin |
 | GET | `/api/v1/clients/gpo-script` | web | admin |
@@ -175,6 +187,11 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/api/v1/hosts/{host_id}/baseline` | web | viewer |
 | POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | web | operator |
 | DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | web | operator |
+| GET | `/api/v1/hosts/{host_id}/cis` | web | viewer |
+| GET | `/api/v1/hosts/{host_id}/cis.csv` | web | viewer |
+| DELETE | `/api/v1/hosts/{host_id}/cis/exceptions/{rule}` | web | operator |
+| PUT | `/api/v1/hosts/{host_id}/cis/exceptions/{rule}` | web | operator |
+| POST | `/api/v1/hosts/{host_id}/cis/scan` | web | operator |
 | GET | `/api/v1/hosts/{host_id}/cron` | web | viewer |
 | POST | `/api/v1/hosts/{host_id}/cron/{entry_id}` | web | operator |
 | GET | `/api/v1/hosts/{host_id}/desired` | web | viewer |
@@ -361,6 +378,8 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/settings/backup/offsite/{action}` | web | admin |
 | GET | `/api/v1/settings/baseline` | web | admin |
 | PUT | `/api/v1/settings/baseline` | web | admin |
+| GET | `/api/v1/settings/cis` | web | viewer |
+| PUT | `/api/v1/settings/cis` | web | admin |
 | GET | `/api/v1/settings/clients` | web | viewer |
 | PUT | `/api/v1/settings/clients` | web | admin |
 | GET | `/api/v1/settings/discovery` | web | admin |
@@ -490,6 +509,13 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/changes/new` | web | operator |
 | GET | `/changes/{cid}` | web | viewer |
 | GET | `/changes/{cid}/protokoll.md` | web | viewer |
+| GET | `/cis` | web | viewer |
+| POST | `/cis/content/download` | web | admin |
+| POST | `/cis/content/remove` | web | admin |
+| POST | `/cis/content/upload` | web | admin |
+| POST | `/cis/exception/remove` | web | operator |
+| POST | `/cis/scan-all` | web | operator |
+| POST | `/cis/settings` | web | admin |
 | GET | `/clients` | web | viewer |
 | GET | `/clients/gpo` | web | admin |
 | GET | `/clients/gpo/syschecker-gpo.ps1` | web | admin |
@@ -528,6 +554,8 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/hosts/{host_id}` | web | viewer |
 | POST | `/hosts/{host_id}/apply/{what}` | web | operator |
 | POST | `/hosts/{host_id}/baseline/exception` | web | operator |
+| POST | `/hosts/{host_id}/cis/exception` | web | operator |
+| POST | `/hosts/{host_id}/cis/scan` | web | operator |
 | POST | `/hosts/{host_id}/cron/{entry_id}` | web | operator |
 | POST | `/hosts/{host_id}/delete` | web | admin |
 | POST | `/hosts/{host_id}/diagnose` | web | operator |

@@ -2,7 +2,7 @@
 {% macro secnav(active) -%}
 {% set sc = sec_counts(request) %}
 <nav class="secnav" aria-label="Bereich Sicherheit">
-  {% for key, href, icon, label in [('baseline', '/baseline', '🛡️', 'Grundschutz'), ('vulns', '/vulns', '🩹', 'Sicherheitslücken'),
+  {% for key, href, icon, label in [('baseline', '/baseline', '🛡️', 'Grundschutz'), ('cis', '/cis', '📋', 'CIS-Abgleich'), ('vulns', '/vulns', '🩹', 'Sicherheitslücken'),
       ('seclog', '/seclog', '🔔', 'Anmeldungen & Ereignisse'), ('accounts', '/accounts', '👤', 'Benutzerkonten'),
       ('certs', '/certs', '🔒', 'Zertifikate'), ('files', '/files', '📄', 'Dateiänderungen'), ('min', '/min-versions', '📏', 'Mindestversionen')] %}
   {% set c = sc.get(key) %}

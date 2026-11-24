@@ -141,7 +141,7 @@ def check_job_for_host(host: dict | None, jtype: str) -> None:
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es für macOS nicht")
     if os_id != "windows" and jtype in ("win_install", "win_harden", "app_update"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Windows-Hosts")
-    if os_id in ("windows", "macos") and jtype in ("linux_harden", "service_set", "locale_set"):
+    if os_id in ("windows", "macos") and jtype in ("linux_harden", "service_set", "locale_set", "cis_scan"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für Linux")
     if os_id != "macos" and jtype in ("mac_harden", "mac_notify"):
         raise ValueError(f"„{JOB_TYPES.get(jtype, jtype)}“ gibt es nur für macOS")
@@ -190,6 +190,12 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
                 (kb and not re.match(r"^[a-z]{2,8}([-_][a-z0-9]{1,20})?$", kb)) or not (loc or kb):
             raise ValueError("Sprache (z. B. de_DE.UTF-8) oder Tastatur (z. B. de) ungültig")
         clean.update({k: v for k, v in (("locale", loc), ("keyboard", kb)) if v})
+    if jtype == "cis_scan":                     # Parameter setzt cis.scan_params (Prüfinhalt, Profil, Prüfsumme)
+        if not (re.match(r"^[a-z0-9]{3,20}$", str(params.get("product") or ""))
+                and re.match(r"^[a-z0-9_]{2,40}$", str(params.get("profile") or ""))
+                and re.match(r"^[0-9a-f]{64}$", str(params.get("sha256") or ""))):
+            raise ValueError("CIS-Abgleich bitte über die CIS-Seite des Hosts starten (POST /hosts/{id}/cis/scan)")
+        clean.update(product=params["product"], profile=params["profile"], sha256=params["sha256"])
     if jtype == "linux_harden":
         actions = [a for a in params.get("actions") or [] if a in LINUX_HARDEN]
         if not actions:

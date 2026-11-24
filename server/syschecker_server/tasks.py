@@ -31,6 +31,7 @@ KINDS = {
     "vm_snapshot": "Snapshot",
     "server_backup": "Backup von syschecker",
     "system_update": "syschecker aktualisieren",
+    "cis_content": "CIS-Prüfinhalt laden",
 }
 STATUS = {"running": "läuft", "success": "erfolgreich", "failed": "fehlgeschlagen", "cancelled": "abgebrochen"}
 STALE = 8 * 3600

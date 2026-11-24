@@ -153,6 +153,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from . import mobile
     mobile.notifier = notifier
     scheduler.tasks.append(mobile.scheduled_task(db))
+    from . import cis
+    cis.notifier = notifier
+    scheduler.tasks.append(cis.scheduled_task(db))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -256,6 +259,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api_manage.router)
     app.include_router(api_admin.router)
     app.include_router(api_hosts.router)
+    from . import api_cis, web_cis
+    app.include_router(api_cis.router)
+    app.include_router(web_cis.router)
     app.include_router(api_schedules.router)
     app.include_router(api_proxmox.router)
     app.include_router(api_reports.router)

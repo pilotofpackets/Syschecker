@@ -32,6 +32,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | **osv-vulnerabilities.storage.googleapis.com** | 443/tcp | Sicherheitsmeldungen der Distributionen, 1× täglich, nur Download (erster Abgleich einige tausend kleine Dateien, danach nur Änderungen) | Sicherheitslücken → Datenquelle → „täglich abgleichen“ aus, oder interner Spiegel (`https://…` / `file:///…`) |
 | Backup-Ziel (optional) | 22 (SFTP) / 445 (SMB) / 443 (S3) | Kopie jedes Backups an einen zweiten Ort | nur wenn unter Backup eingerichtet |
 | `formulae.brew.sh` | 443/tcp | Homebrew-Katalog: aktuelle Versionen der Mac-Programme (veraltete Programme), standardmäßig alle 2 h (einstellbar), nur Download, nur wenn es Macs gibt | *Veraltete Programme* → „Homebrew-Katalog täglich laden“ aus |
+| `github.com`, `objects.githubusercontent.com` | 443/tcp | CIS-Prüfinhalt (Release von ComplianceAsCode, ~175 MB, SHA-512 geprüft) – nur wenn ein Admin „Prüfinhalt laden“ drückt, siehe [cis.md](cis.md) | Archiv hochladen oder eigenen Spiegel eintragen |
 | `endoflife.date` | 443/tcp | Support-Ende der Betriebssysteme, 1× täglich, nur Download | Verwaltung → Grenzwerte → „täglich abgleichen“ aus (dann eingebaute Tabelle) |
 | LDAP-/AD-Server (optional) | 636/tcp (ldaps) bzw. 389 mit StartTLS | Anmeldung mit Firmenkonto, siehe [anmeldung.md](anmeldung.md) | nur wenn LDAP eingeschaltet |
 | Identity Provider (optional) | 443/tcp | SSO (OpenID Connect): Discovery, Token, Userinfo | nur wenn SSO eingeschaltet |

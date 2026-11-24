@@ -51,6 +51,7 @@
   ('updates', 'Updates', host.update_count or host.held_count, ('crit' if host.security_count else 'warn') if host.update_count else ''),
   ('drift', 'Abweichungen', drift_open|length, 'warn'),
   ('baseline', 'Grundcheck', host.baseline_score if host.baseline_score is not none and host.baseline_score < 100 else 0, 'crit' if host.baseline_score is not none and host.baseline_score < 70 else 'warn'),
+  ('cis', 'CIS', cis_head.failed if cis_head and cis_head.scanned else 0, 'warn', 'more'),
   ('software', 'Software', host.added_count or 0, ''),
   ('packages', 'Pakete', host.package_count, '', 'more'),
   ('containers', 'Container', containers|length, 'crit' if host.container_problems else '', 'more'),
@@ -313,6 +314,9 @@
     </table>
     {% else %}<p class="muted">Keine ausstehenden Updates. 🎉</p>{% endif %}
   </div>
+
+{% elif tab == 'cis' %}
+  {% include "_cis_host.html" %}
 
 {% elif tab == 'baseline' %}
   {% if baseline_result %}{% include "_baseline_panel.html" %}{% else %}<div class="panel"><p class="muted" style="margin:0">Noch kein Bericht vom Agent.</p></div>{% endif %}

@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
+{% block title %}CIS-Abgleich{% endblock %}
+{% block content %}
+{{ sec.secnav('cis') }}
+{% call m.page_head('CIS-Abgleich', 'Erfüllen die Linux-Maschinen den CIS-Benchmark? Geprüft wird mit OpenSCAP und den CIS-Profilen von ComplianceAsCode – nur prüfen, nichts ändern.') %}
+  {% if content and can('operator') %}<form method="post" action="/cis/scan-all" class="inline" data-confirm="Alle erreichbaren Linux-Maschinen jetzt prüfen? Der Agent installiert bei Bedarf openscap-scanner (nie auf Proxmox-Nodes) und prüft mit niedriger Priorität."><button type="submit">Alle jetzt prüfen</button></form>{% endif %}
+  {% if hosts|selectattr('scanned')|list %}<a class="btn secondary" href="/api/v1/cis.csv">Bericht als CSV</a>{% endif %}
+{% endcall %}
+
+{% set scanned = hosts|selectattr('scanned')|list %}
+{% set tone = 'zero' if average is none else 'ok' if average >= 90 else 'warn' if average >= 70 else 'crit' %}
+{% if not content %}
+  {{ m.empty_state('📋', 'Noch kein Prüfinhalt geladen', 'Für den Abgleich braucht syschecker einmal die CIS-Profile von ComplianceAsCode (frei verfügbar, ~175 MB). Danach prüft jeder Linux-Agent selbst – mit OpenSCAP, das er bei Bedarf installiert.', '#einstellungen', 'Prüfinhalt laden') }}
+{% else %}
+<section class="score-hero">
+  <div class="ring {{ tone }}" style="--p: {{ average or 0 }}" role="img" aria-label="Durchschnitt {{ average if average is not none else '–' }} Prozent"><span>{{ average if average is not none else '–' }}</span><small>%</small></div>
+  <div class="score-text">
+    <h2>{% if average is none %}Noch keine Maschine geprüft{% elif average >= 90 %}Weitgehend nach CIS gehärtet{% elif average >= 70 %}Auf gutem Weg{% else %}Deutlich vom CIS-Benchmark entfernt{% endif %}</h2>
+    <p>{% if average is none %}Starte den ersten Abgleich mit „Alle jetzt prüfen“ oder am Reiter „CIS“ einer Maschine.{% else %}{% if scanned|length == 1 %}Die geprüfte Maschine erfüllt{% else %}Im Schnitt erfüllen die {{ scanned|length }} geprüften Maschinen{% endif %} <strong>{{ average }} %</strong> der Regeln ihres Profils (Level {{ cfg.level }}). Frisch installierte Systeme liegen oft bei 50–70 % – CIS verlangt deutlich mehr als die Standardinstallation.{% endif %}</p>
+    <p class="muted" style="font-size:13px">{% if cfg.auto %}Automatisch alle {{ cfg.interval_days }} Tage gegen {{ cfg.hour }}:00 Uhr.{% else %}Kein automatischer Abgleich.{% endif %} Proxmox-Nodes sind ausgenommen.</p>
+  </div>
+</section>
+{% endif %}
+
+{{ m.ptabs([('maschinen', 'Maschinen', hosts|length), ('regeln', 'Häufigste Abweichungen', top|length, 'warn' if top else ''), ('ausnahmen', 'Ausnahmen', exceptions|length)] + ([('einstellungen', 'Einstellungen & Inhalt')] if can('admin') else [])) }}
+
+<section class="ptab" id="maschinen">
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) 170px 170px minmax(0, 1fr) auto">
+    {% for h in hosts %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ h.host_id }}?tab=cis">{{ h.hostname }}</a></div><div class="rl-sub">{{ h.os_pretty }}{% if h.role == 'client' %} · Client{% endif %}</div></div>
+      <div>{% if h.scanned %}<div class="meter {{ 'ok' if h.score >= 90 else 'warn' if h.score >= 70 else 'crit' }}"><i style="width:{{ h.score or 0 }}%"></i></div><div class="meter-l">{{ h.score|round|int if h.score is not none else '–' }} % · {{ h.failed }} offen</div>{% else %}<span class="muted">nicht geprüft</span>{% endif %}</div>
+      <div style="font-size:13px">{% if h.scanned %}{{ h.profile_name }}<div class="muted">{{ h.scanned_at|dt }}</div>{% elif h.eligible %}{{ h.target_profile_name }}{% endif %}</div>
+      <div style="font-size:13px">{% if h.job %}<a href="/jobs/{{ h.job.id }}">Abgleich {{ 'läuft' if h.job.status == 'running' else 'wartet' }}</a>{% elif not h.eligible %}<span class="muted">{{ h.reason }}</span>{% endif %}</div>
+      <div class="rl-actions"><a class="btn small secondary" href="/hosts/{{ h.host_id }}?tab=cis">Details</a></div>
+    </div>
+    {% else %}<div class="rl-empty">Keine Linux-Maschinen.</div>{% endfor %}
+  </div>
+</section>
+
+<section class="ptab" id="regeln">
+  <p class="muted" style="margin:0 0 12px">Regeln, die auf den meisten Maschinen nicht erfüllt sind – meist lohnt es sich, die im Profil bzw. in der Vorlage zu beheben. Details und Behebungs-Skript am Reiter „CIS“ einer Maschine.</p>
+  <div class="rowlist" style="--rl-cols: 90px minmax(0, 1fr) 90px 120px">
+    {% for r in top %}
+    <div class="rl-row">
+      <div class="mono" style="font-size:13px">{{ r.cis|join(', ') or '–' }}</div>
+      <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ r.title or r.id }}</div><div class="rl-sub mono">{{ r.id }}</div></div>
+      <div><span class="badge {{ 'crit' if r.severity == 'high' else 'warn' if r.severity == 'medium' else '' }}">{{ r.severity_label }}</span></div>
+      <div style="font-size:13px">auf {{ r.hosts }} Maschine(n)</div>
+    </div>
+    {% else %}<div class="rl-empty">{% if scanned %}Keine offenen Regeln.{% else %}Noch keine Maschine geprüft.{% endif %}</div>{% endfor %}
+  </div>
+</section>
+
+<section class="ptab" id="ausnahmen">
+  <p class="muted" style="margin:0 0 12px">Eine Regel passt bewusst nicht (z. B. „AIDE setzen wir nicht ein, wir haben Wazuh“)? Am Reiter „CIS“ der Maschine die Regel öffnen und eine Ausnahme mit Begründung eintragen – für diese Maschine oder (Admin) für alle. Sie zählt dann nicht mehr; im CSV-Bericht steht die Begründung.</p>
+  <div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr) auto">
+    {% for e in exceptions %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title">{% if e.host_id %}<a href="/hosts/{{ e.host_id }}?tab=cis&show=exceptions">{{ e.hostname or e.host_id }}</a>{% else %}<strong>alle Maschinen</strong>{% endif %}</div></div>
+      <div class="mono" style="font-size:13px">{{ e.rule }}</div>
+      <div class="rl-main"><div>„{{ e.reason }}“</div><div class="rl-sub">{{ e.created_by }}, {{ e.created_at|dt }}</div></div>
+      <div class="rl-actions">{% if (e.host_id and can('operator')) or can('admin') %}<form method="post" action="/cis/exception/remove" class="inline" data-confirm="Ausnahme aufheben? Die Regel zählt dann wieder."><input type="hidden" name="host_id" value="{{ e.host_id }}"><input type="hidden" name="rule" value="{{ e.rule }}"><button class="small secondary" type="submit">aufheben</button></form>{% endif %}</div>
+    </div>
+    {% else %}<div class="rl-empty">Keine Ausnahmen – alle Regeln zählen überall.</div>{% endfor %}
+  </div>
+</section>
+
+{% if can('admin') %}
+<section class="ptab" id="einstellungen">
+  <div class="panel">
+    {{ m.sec_head('Prüfinhalt', 'Die CIS-Profile kommen aus dem offenen Projekt ComplianceAsCode (SCAP Security Guide). syschecker lädt das Release einmal, prüft die SHA-512 und verteilt je System nur den passenden Teil an die Agents.') }}
+    <div class="rowlist" style="--rl-cols: minmax(0, 1fr) 110px minmax(0, 1.6fr) 150px auto;margin-bottom:14px">
+      {% for c in content %}
+      <div class="rl-row">
+        <div class="rl-main"><div class="rl-title">{{ c.name }}</div><div class="rl-sub mono">{{ c.product }}</div></div>
+        <div style="font-size:13px">Inhalt {{ c.version }}</div>
+        <div style="font-size:13px">{% for p in c.profiles %}<span class="os-tag">{{ PROFILE_NAMES.get(p, p) }}</span>{% endfor %}</div>
+        <div class="muted" style="font-size:13px">{{ c.imported_at|dt }}</div>
+        <div class="rl-actions"><form method="post" action="/cis/content/remove" class="inline" data-confirm="Prüfinhalt für {{ c.name }} entfernen? Maschinen mit diesem System werden dann nicht mehr geprüft (Ergebnisse bleiben)."><input type="hidden" name="product" value="{{ c.product }}"><button class="small secondary" type="submit">entfernen</button></form></div>
+      </div>
+      {% else %}<div class="rl-empty">Noch kein Prüfinhalt.</div>{% endfor %}
+    </div>
+    {% if last_task %}<p style="font-size:13px;margin:0 0 12px">Zuletzt: <a href="/tasks/{{ last_task.id }}">{{ {'running': 'lädt gerade', 'success': 'geladen', 'failed': 'fehlgeschlagen'}.get(last_task.status, last_task.status) }}</a>{% if last_task.message and last_task.status == 'failed' %} – {{ last_task.message }}{% endif %}</p>{% endif %}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <form method="post" action="/cis/content/download" class="inline" data-confirm="Prüfinhalt {{ cfg.version }} von ComplianceAsCode laden (~175 MB, braucht Internet)?"><button type="submit" {{ 'disabled' if loading }}>{% if loading %}Wird geladen …{% elif content %}Prüfinhalt {{ cfg.version }} neu laden{% else %}Prüfinhalt {{ cfg.version }} laden{% endif %}</button></form>
+      <form method="post" action="/cis/content/upload" enctype="multipart/form-data" class="form-row" style="margin:0">
+        <label class="field">Ohne Internet: Archiv oder Datastream hochladen<input type="file" name="file" accept=".zip,.xml,.gz" required></label>
+        <button type="submit" class="secondary">Hochladen</button>
+      </form>
+    </div>
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Unterstützt: Ubuntu 22.04/24.04, Debian 12/13, RHEL 8/9, AlmaLinux 9 (je nach Inhalt auch Ubuntu 20.04). Datei: <code>scap-security-guide-&lt;version&gt;.zip</code> von github.com/ComplianceAsCode/content/releases oder einzelne <code>ssg-&lt;system&gt;-ds.xml</code>.</p>
+  </div>
+
+  <form method="post" action="/cis/settings" class="panel" style="margin-top:16px">
+    {{ m.sec_head('Profil und Zeitplan', 'Level 1 = grundlegende Härtung mit wenig Einfluss auf den Betrieb (empfohlen); Level 2 = strenger, für besonders schützenswerte Systeme.') }}
+    <div class="form-grid">
+      <span class="lbl">Level</span><div class="ctl"><select name="level" aria-label="Level"><option value="1" {{ 'selected' if cfg.level == 1 }}>Level 1 (empfohlen)</option><option value="2" {{ 'selected' if cfg.level == 2 }}>Level 2 (streng)</option></select></div>
+      <span class="lbl">Clients</span><div class="ctl"><label class="check"><input type="checkbox" class="switch" name="workstation_for_clients" value="1" {{ 'checked' if cfg.workstation_for_clients }}> Arbeitsplätze (Rolle Client) mit dem Workstation-Profil prüfen</label></div>
+      <span class="lbl">Automatisch</span><div class="ctl inline-fields">
+        <label class="check"><input type="checkbox" class="switch" name="auto" value="1" {{ 'checked' if cfg.auto }}> regelmäßig prüfen</label>
+        <label class="field">alle … Tage<input type="number" name="interval_days" min="1" max="90" value="{{ cfg.interval_days }}"></label>
+        <label class="field">gegen … Uhr<input type="number" name="hour" min="0" max="23" value="{{ cfg.hour }}"></label></div>
+      <label class="lbl" for="cis_v">Version des Inhalts</label><div class="ctl"><input id="cis_v" name="version" value="{{ cfg.version }}" pattern="\d+\.\d+\.\d+"><div class="help">Release von ComplianceAsCode, z. B. 0.1.82. Nach dem Ändern „Prüfinhalt laden“.</div></div>
+      <label class="lbl" for="cis_u">Download-Adresse</label><div class="ctl"><input id="cis_u" name="url" value="{{ cfg.url }}" style="width:100%"><div class="help"><code>{v}</code> steht für die Version. Eigener Spiegel möglich; daneben muss <code>….zip.sha512</code> liegen.</div></div>
+    </div>
+    <div class="savebar"><span class="muted">Profil gilt ab dem nächsten Abgleich.</span><button type="submit">Speichern</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

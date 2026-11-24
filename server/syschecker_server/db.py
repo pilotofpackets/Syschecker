@@ -1120,6 +1120,46 @@ CREATE TABLE IF NOT EXISTS backup_target_space (
     free      INTEGER,
     PRIMARY KEY (target_id, day)
 );
+-- CIS-Abgleich (cis.py): Prüfinhalt je Produkt (Datastream gzip + Regel-Index), letztes Ergebnis je Host, Verlauf,
+-- Ausnahmen (host_id '' = für alle Hosts)
+CREATE TABLE IF NOT EXISTS cis_content (
+    product     TEXT PRIMARY KEY,
+    version     TEXT NOT NULL,
+    sha256      TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    data        BLOB NOT NULL,
+    rules       BLOB,
+    profiles    TEXT NOT NULL DEFAULT '[]',
+    imported_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cis_results (
+    host_id     TEXT PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+    scanned_at  INTEGER NOT NULL,
+    product     TEXT NOT NULL,
+    profile     TEXT NOT NULL,
+    version     TEXT NOT NULL DEFAULT '',
+    duration    INTEGER,
+    job_id      INTEGER,
+    counts_json TEXT NOT NULL DEFAULT '{}',
+    rules_json  TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS cis_history (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    scanned_at INTEGER NOT NULL,
+    profile    TEXT NOT NULL,
+    passed     INTEGER NOT NULL,
+    failed     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cis_history_host ON cis_history(host_id, scanned_at);
+CREATE TABLE IF NOT EXISTS cis_exceptions (
+    host_id    TEXT NOT NULL DEFAULT '',
+    rule       TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (host_id, rule)
+);
 """
 
 JOB_TYPES = {
@@ -1140,6 +1180,7 @@ JOB_TYPES = {
     "user_edit": "Benutzer anlegen/bearbeiten",
     "user_remove": "Benutzer sperren/löschen",
     "linux_harden": "Grundschutz herstellen (Cloud-Image-Reste, SSH)",
+    "cis_scan": "CIS-Abgleich (OpenSCAP, nur prüfen)",
     "service_set": "Dienste ein-/abschalten (laut Profil)",
     "locale_set": "Sprache und Tastatur setzen",
     "root_set": "root-Konto (Passwort, SSH-Anmeldung)",

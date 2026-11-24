@@ -7,12 +7,14 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**410 Endpunkte.**
+**429 Endpunkte.**
 
 ## Agents und Einrichtung
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
+| POST | `/api/v1/agent/cis` | Agent-Token | Ergebnis eines CIS-Abgleichs (Agent ab 0.11.25): ``product``, ``profile``, ``version``, ``rules`` [{id, t, r, s, c}], ``counts``, ``duration``, ``job_id``. |
+| GET | `/api/v1/agent/cis/content/{product}` | Agent-Token | Datastream (gzip) für den Abgleich; der Agent prüft die SHA-256 aus dem Job. |
 | POST | `/api/v1/agent/enroll` | Registrierungs-Token | Agent Enroll |
 | GET | `/api/v1/agent/jobs` | Agent-Token | Agent Jobs |
 | POST | `/api/v1/agent/jobs/{job_id}` | Agent-Token | Agent Job Result |
@@ -76,6 +78,11 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Grundcheck eines Hosts: Punktzahl und Ergebnis je Prüfung (excepted = Begründung der Ausnahme). |
 | POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | operator | Ausnahme für eine Prüfung eintragen (Begründung Pflicht) – zählt dann nicht mehr in die Punktzahl. |
 | DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | operator | Baseline Exception Remove |
+| GET | `/api/v1/hosts/{host_id}/cis` | viewer | Ergebnis des letzten CIS-Abgleichs eines Hosts mit allen Regeln (``result`` pass / fail / notapplicable / notchecked / error …, ``cis`` = Nummer(n) im Benchmark, ``excepted``) und dem Verlauf. |
+| GET | `/api/v1/hosts/{host_id}/cis.csv` | viewer | Cis Host Csv |
+| DELETE | `/api/v1/hosts/{host_id}/cis/exceptions/{rule}` | operator | Cis Exception Remove |
+| PUT | `/api/v1/hosts/{host_id}/cis/exceptions/{rule}` | operator | Ausnahme für eine Regel auf diesem Host (``reason`` Pflicht) – zählt dann nicht mehr. |
+| POST | `/api/v1/hosts/{host_id}/cis/scan` | operator | CIS-Abgleich starten (Job ``cis_scan``): installiert bei Bedarf openscap-scanner, prüft nur. 409 mit Grund, wenn der Host nicht geht (Proxmox-Node, System nicht unterstützt, Prüfinhalt fehlt). |
 | GET | `/api/v1/hosts/{host_id}/cron` | viewer | Cronjobs und systemd-Timer des Hosts; cron_edit = Befehle dürfen geändert werden (agent.conf). |
 | POST | `/api/v1/hosts/{host_id}/cron/{entry_id}` | operator | Cron-Eintrag/Timer deaktivieren, aktivieren, Zeitplan oder (falls freigegeben) Befehl ändern. |
 | GET | `/api/v1/hosts/{host_id}/desired` | viewer | Soll-Ist-Vergleich: Pakete, Benutzer, Netzwerk (ok/Probleme) und der zugehörige Bauplan. |
@@ -399,6 +406,8 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/settings/backup/offsite/{action}` | admin | keyscan (SFTP-Server-Schlüssel übernehmen) / test / copy_latest |
 | GET | `/api/v1/settings/baseline` | admin | Baseline Get |
 | PUT | `/api/v1/settings/baseline` | admin | {"disabled": [Prüfungen]} oder {"enabled": [Prüfungen]}; danach werden alle Hosts neu bewertet. |
+| GET | `/api/v1/settings/cis` | viewer | ``level`` 1/2, ``workstation_for_clients`` (Clients mit dem Workstation-Profil), ``auto`` + ``interval_days`` + ``hour`` (Zeitplan), ``version`` und ``url`` des ComplianceAsCode-Releases; dazu der geladene Inhalt. |
+| PUT | `/api/v1/settings/cis` | admin | Cis Settings Save |
 | GET | `/api/v1/settings/clients` | viewer | Api Client Settings |
 | PUT | `/api/v1/settings/clients` | admin | networks (Client-Netze, je Zeile/Komma ein CIDR), orphan_days (verwaist nach, Tage), job_days (Jobs verfallen nach, Tage), reboot_warn (Neustart-Vorwarnung, Minuten), auto_agent_update, ad_auto_approve. |
 | GET | `/api/v1/settings/discovery` | admin | Einstellungen der Quellen, Geheimnisse nur als …_set. |
@@ -464,6 +473,16 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/apps/outdated` | viewer | Veraltete Programme flottenweit, je Programm mit den betroffenen Rechnern (riskante zuerst). |
 | POST | `/api/v1/apps/outdated/remind` | operator | {"name": "Google Chrome"}: die Benutzer aller Macs mit diesem veralteten Programm per Mitteilung erinnern. |
 | POST | `/api/v1/apps/outdated/update` | operator | {"name": "Google Chrome"}: auf allen Windows-Rechnern mit diesem veralteten Programm per winget aktualisieren. |
+| GET | `/api/v1/cis` | viewer | Flotte: je Linux-Host Erfüllungsgrad (``score`` in %, Ausnahmen zählen nicht), Profil, letzter Abgleich bzw. ``reason``, warum keiner möglich ist; ``top_failing`` = Regeln, die auf den meisten Hosts nicht erfüllt sind; ` |
+| GET | `/api/v1/cis.csv` | viewer | Alle Regeln aller geprüften Hosts als Tabelle (Semikolon, Excel) – für Audits. |
+| POST | `/api/v1/cis/content/download` | admin | Prüfinhalt der eingestellten Version von ComplianceAsCode laden (im Hintergrund, Fortschritt unter Jobs → Server). Archiv ~175 MB, SHA-512 wird geprüft. |
+| POST | `/api/v1/cis/content/upload` | admin | Ohne Internet: ``scap-security-guide-<version>.zip`` oder ``ssg-<produkt>-ds.xml`` hochladen (Feld ``file``). |
+| DELETE | `/api/v1/cis/content/{product}` | admin | Cis Content Remove |
+| GET | `/api/v1/cis/exceptions` | viewer | Ausnahmen für alle Hosts (z. B. „AIDE setzen wir nicht ein“). |
+| DELETE | `/api/v1/cis/exceptions/{rule}` | admin | Cis Global Exception Remove |
+| PUT | `/api/v1/cis/exceptions/{rule}` | admin | Cis Global Exception Set |
+| GET | `/api/v1/cis/rules/{product}/{rule}` | viewer | Regel im Detail: Beschreibung, Begründung, CIS-Nummer, Schwere und Behebungs-Skript (``fix``, Shell, aus ComplianceAsCode – erst prüfen, dann von Hand ausführen; syschecker führt es nicht aus). |
+| POST | `/api/v1/cis/scan-all` | operator | Alle Linux-Hosts prüfen, die gehen und erreichbar sind (nicht doppelt; nie Proxmox-Nodes). |
 | GET | `/api/v1/clients` | viewer | Clients mit Status (online / away = nicht verbunden), zuletzt gesehen und verwaist. Filter: connected, away, orphaned, security, vulns, reboot, windows, macos, linux. |
 | GET | `/api/v1/clients/enroll` | admin | Client-Token und wie man es nutzt: GPO-Skript (Windows), Einzeiler (Linux, macOS – auch als MDM-Skript). |
 | GET | `/api/v1/clients/gpo-script` | admin | GPO-Startskript (PowerShell, UTF-8 mit BOM) mit Server-Adresse, Client-Token und ggf. interner CA. |

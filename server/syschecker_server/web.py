@@ -146,6 +146,13 @@ def sec_counts(request) -> dict:
     avg = db.one("SELECT ROUND(AVG(baseline_score)) AS a FROM hosts WHERE baseline_score IS NOT NULL")["a"]
     if avg is not None:
         out["baseline"] = (int(avg), "ok" if avg >= 90 else "warn" if avg >= 70 else "crit", "Durchschnitt von 100 Punkten")
+    rows = db.query("SELECT host_id FROM cis_results")
+    if rows:
+        from . import cis
+        scores = [s["score"] for s in (cis.host_summary(db, r["host_id"]) for r in rows) if s["score"] is not None]
+        if scores:
+            a = round(sum(scores) / len(scores))
+            out["cis"] = (a, "ok" if a >= 90 else "warn" if a >= 70 else "crit", "Durchschnitt erfüllter CIS-Regeln in %")
     n = db.one("SELECT COUNT(DISTINCT advisory_id) AS n FROM vuln_hits")["n"]
     out["vulns"] = (n, "crit", "Sicherheitsmeldungen auf den Maschinen")
     n = db.one("SELECT COUNT(*) AS n FROM host_seclog WHERE ts >= ? AND severity IN ('critical', 'warning')", (day,))["n"]
@@ -919,6 +926,21 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if tab == "history":
         ctx["history"] = db.query("SELECT * FROM report_history WHERE host_id = ? ORDER BY ts DESC LIMIT 500",
                                   (host_id,))
+    from . import cis
+    ctx["cis_head"] = cis.host_summary(db, host_id)                       # Zahl am Reiter „CIS“
+    if tab == "cis":
+        from .api_cis import host_view
+        ctx["cis"] = host_view(db, host)
+        ctx["cis_show"] = request.query_params.get("show") or "open"
+        rule = request.query_params.get("rule") or ""
+        product = ctx["cis"].get("product") or ctx["cis"].get("target_product") or ""
+        if rule and product:
+            detail = cis.rule_detail(db, product, rule)
+            mine = next((r for r in ctx["cis"].get("rules") or [] if r["id"] == rule), None)
+            if detail or mine:
+                ctx["cis_rule"] = dict(detail or {"id": rule, "title": (mine or {}).get("title", rule)},
+                                       mine=mine, global_exc=next((e for e in cis.global_exceptions(db)
+                                                                   if e["rule"] == rule), None))
     if host.get("vuln_count"):
         from . import vulns as _v
         ctx["vuln_actionable"] = _v.actionable_count(db, host)

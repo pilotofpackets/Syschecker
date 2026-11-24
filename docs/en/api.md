@@ -7,12 +7,14 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**410 endpoints.**
+**429 endpoints.**
 
 ## Agents and setup
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
+| POST | `/api/v1/agent/cis` | agent token | Result of a CIS check (agent 0.11.25 or later): ``product``, ``profile``, ``version``, ``rules`` [{id, t, r, s, c}], ``counts``, ``duration``, ``job_id``. |
+| GET | `/api/v1/agent/cis/content/{product}` | agent token | Datastream (gzip) for the check; the agent verifies the SHA-256 from the job. |
 | POST | `/api/v1/agent/enroll` | enrollment token | Agent Enroll |
 | GET | `/api/v1/agent/jobs` | agent token | Agent Jobs |
 | POST | `/api/v1/agent/jobs/{job_id}` | agent token | Agent Job Result |
@@ -76,6 +78,11 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Baseline check of a host: score and result per check (excepted = reason for the exception). |
 | POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | operator | Add an exception for a check (reason required) – it then no longer counts toward the score. |
 | DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | operator | Baseline Exception Remove |
+| GET | `/api/v1/hosts/{host_id}/cis` | viewer | Result of a host's last CIS check with all rules (``result`` pass / fail / notapplicable / notchecked / error …, ``cis`` = number(s) in the benchmark, ``excepted``) and the history. |
+| GET | `/api/v1/hosts/{host_id}/cis.csv` | viewer | CIS host CSV |
+| DELETE | `/api/v1/hosts/{host_id}/cis/exceptions/{rule}` | operator | Cis Exception Remove |
+| PUT | `/api/v1/hosts/{host_id}/cis/exceptions/{rule}` | operator | Exception for a rule on this host (``reason`` required) – it then no longer counts. |
+| POST | `/api/v1/hosts/{host_id}/cis/scan` | operator | Start a CIS check (job ``cis_scan``): installs openscap-scanner if needed, only checks. 409 with a reason if the host is not possible (Proxmox node, system not supported, content missing). |
 | GET | `/api/v1/hosts/{host_id}/cron` | viewer | Cron jobs and systemd timers of the host; cron_edit = commands may be changed (agent.conf). |
 | POST | `/api/v1/hosts/{host_id}/cron/{entry_id}` | operator | Disable or enable a cron entry/timer, change the schedule or (if allowed) the command. |
 | GET | `/api/v1/hosts/{host_id}/desired` | viewer | Desired/actual comparison: packages, users, network (ok/problems) and the associated blueprint. |
@@ -399,6 +406,8 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/settings/backup/offsite/{action}` | admin | keyscan (adopt SFTP server key) / test / copy_latest |
 | GET | `/api/v1/settings/baseline` | admin | Baseline Get |
 | PUT | `/api/v1/settings/baseline` | admin | {"disabled": [checks]} or {"enabled": [checks]}; afterwards all hosts are re-evaluated. |
+| GET | `/api/v1/settings/cis` | viewer | ``level`` 1/2, ``workstation_for_clients`` (clients with the workstation profile), ``auto`` + ``interval_days`` + ``hour`` (schedule), ``version`` and ``url`` of the ComplianceAsCode release; plus the loaded content. |
+| PUT | `/api/v1/settings/cis` | admin | Cis Settings Save |
 | GET | `/api/v1/settings/clients` | viewer | Api Client Settings |
 | PUT | `/api/v1/settings/clients` | admin | networks (client networks, one CIDR per line/comma), orphan_days (orphaned after, days), job_days (jobs expire after, days), reboot_warn (reboot warning, minutes), auto_agent_update, ad_auto_approve. |
 | GET | `/api/v1/settings/discovery` | admin | Settings of the sources, secrets only as …_set. |
@@ -464,6 +473,16 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/apps/outdated` | viewer | Outdated programs fleet-wide, per program with the affected computers (risky ones first). |
 | POST | `/api/v1/apps/outdated/remind` | operator | {"name": "Google Chrome"}: remind the users of all Macs with this outdated program via notification. |
 | POST | `/api/v1/apps/outdated/update` | operator | {"name": "Google Chrome"}: update via winget on all Windows computers with this outdated program. |
+| GET | `/api/v1/cis` | viewer | Fleet: per Linux host the compliance (``score`` in %, exceptions do not count), profile, last check or ``reason`` why none is possible; ``top_failing`` = rules not met on most hosts; ``content`` = loaded content per syst |
+| GET | `/api/v1/cis.csv` | viewer | All rules of all checked hosts as a table (semicolon, Excel) – for audits. |
+| POST | `/api/v1/cis/content/download` | admin | Load the configured version of the ComplianceAsCode content (in the background, progress under Jobs → Server). Archive ~175 MB, SHA-512 is verified. |
+| POST | `/api/v1/cis/content/upload` | admin | Without internet: upload ``scap-security-guide-<version>.zip`` or ``ssg-<product>-ds.xml`` (field ``file``). |
+| DELETE | `/api/v1/cis/content/{product}` | admin | Cis Content Remove |
+| GET | `/api/v1/cis/exceptions` | viewer | Exceptions for all hosts (e.g. "we do not use AIDE"). |
+| DELETE | `/api/v1/cis/exceptions/{rule}` | admin | Cis Global Exception Remove |
+| PUT | `/api/v1/cis/exceptions/{rule}` | admin | Cis Global Exception Set |
+| GET | `/api/v1/cis/rules/{product}/{rule}` | viewer | Rule in detail: description, rationale, CIS number, severity and remediation script (``fix``, shell, from ComplianceAsCode – review first, then run by hand; syschecker does not run it). |
+| POST | `/api/v1/cis/scan-all` | operator | Check all Linux hosts that are supported and reachable (no duplicates; never Proxmox nodes). |
 | GET | `/api/v1/clients` | viewer | Clients with status (online / away = not connected), last seen and orphaned. Filters: connected, away, orphaned, security, vulns, reboot, windows, macos, linux. |
 | GET | `/api/v1/clients/enroll` | admin | Client token and how to use it: GPO script (Windows), one-liner (Linux, macOS – also as MDM script). |
 | GET | `/api/v1/clients/gpo-script` | admin | GPO startup script (PowerShell, UTF-8 with BOM) with server address, client token and internal CA if applicable. |

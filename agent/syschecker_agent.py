@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.24"
+AGENT_VERSION = "0.11.25"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -3318,6 +3318,149 @@ def _fwupd_off(run_cmd) -> list:
             "Aktualisieren" % virt]
 
 
+# --------------------------------------------------------------------------
+# CIS-Abgleich (OpenSCAP mit den CIS-Profilen von ComplianceAsCode) – nur lesend
+# --------------------------------------------------------------------------
+
+CIS_DIR = "/var/lib/syschecker/cis"
+CIS_PACKAGES = {"apt": ["openscap-scanner"], "dnf": ["openscap-scanner"], "yum": ["openscap-scanner"],
+                "zypper": ["openscap-utils"]}
+CIS_RULE_PREFIX = "xccdf_org.ssgproject.content_rule_"
+CIS_PROFILE_PREFIX = "xccdf_org.ssgproject.content_profile_"
+_XCCDF = "{http://checklists.nist.gov/xccdf/1.2}"
+
+
+def cis_parse(path: str) -> dict:
+    """Ergebnis von `oscap xccdf eval --results` lesen: je Regel Titel, Ergebnis, Schwere und die Nummer(n) im
+    CIS-Benchmark (Verweise auf cisecurity.org/benchmark). Speicherschonend per iterparse."""
+    rules, results = {}, []
+    out = {"score": None, "version": "", "profile": ""}
+    for _ev, el in ElementTree.iterparse(path, events=("end",)):
+        tag = el.tag
+        if tag == _XCCDF + "Rule":
+            refs = [r.text.strip() for r in el.findall(_XCCDF + "reference")
+                    if r.text and "cisecurity.org/benchmark" in (r.get("href") or "")]
+            title = el.find(_XCCDF + "title")
+            rules[el.get("id")] = (" ".join((title.text or "").split()) if title is not None else "", refs)
+            el.clear()
+        elif tag == _XCCDF + "rule-result":
+            res = el.find(_XCCDF + "result")
+            results.append((el.get("idref") or "", (res.text or "").strip() if res is not None else "",
+                            el.get("severity") or ""))
+            el.clear()
+        elif tag == _XCCDF + "score" and out["score"] is None:
+            try:
+                out["score"] = round(float(el.text), 1)
+            except (TypeError, ValueError):
+                pass
+        elif tag == _XCCDF + "profile" and el.get("idref"):
+            out["profile"] = el.get("idref").replace(CIS_PROFILE_PREFIX, "")
+        elif tag == _XCCDF + "version" and not out["version"]:
+            out["version"] = (el.text or "").strip()[:30]
+        elif tag == _XCCDF + "Group":
+            el.clear()
+    items, counts = [], {}
+    for rid, res, sev in results:
+        if res == "notselected":
+            continue
+        counts[res] = counts.get(res, 0) + 1
+        title, refs = rules.get(rid, ("", []))
+        items.append({"id": rid.replace(CIS_RULE_PREFIX, "")[:120], "t": title[:200], "r": res[:20],
+                      "s": sev[:10], "c": refs[:4]})
+    out["counts"] = counts
+    out["rules"] = items
+    return out
+
+
+def _cis_content(params: dict, client) -> tuple:
+    """Datastream des Servers (gzip) holen bzw. aus dem Zwischenspeicher nehmen; Prüfsumme muss passen.
+    -> (Pfad, Meldung) oder (None, Fehler)"""
+    product, sha = params["product"], params["sha256"]
+    path = os.path.join(CIS_DIR, "ssg-%s-%s-ds.xml" % (product, sha[:16]))
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() == sha:
+                return path, "Prüfinhalt aus dem Zwischenspeicher (%s)\n" % os.path.basename(path)
+    if client is None:
+        return None, "kein Server für den Prüfinhalt"
+    import gzip
+    data = client.fetch("/api/v1/agent/cis/content/%s" % product, limit=80 * 1024 * 1024, auth=True)
+    raw = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+    if hashlib.sha256(raw).hexdigest() != sha:
+        return None, "Prüfinhalt vom Server passt nicht zur Prüfsumme – abgebrochen"
+    for name in listdir(CIS_DIR):              # ältere Stände dieses Produkts entfernen
+        if name.startswith("ssg-%s-" % product) and name.endswith("-ds.xml"):
+            try:
+                os.remove(os.path.join(CIS_DIR, name))
+            except OSError:
+                pass
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(raw)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    return path, "Prüfinhalt geladen: %s (%d MB)\n" % (product, len(raw) // (1024 * 1024))
+
+
+def cis_scan(params: dict, backend, client=None, job_id=None) -> tuple:
+    """CIS-Abgleich: OpenSCAP (falls nötig installieren), Prüfinhalt vom Server, `oscap xccdf eval` mit niedriger
+    Priorität, Ergebnis an den Server. Ändert am System nichts außer dem Paket openscap-scanner."""
+    product, profile, sha = str(params.get("product") or ""), str(params.get("profile") or ""), \
+        str(params.get("sha256") or "")
+    if not re.match(r"^[a-z0-9]{3,20}$", product) or not re.match(r"^[a-z0-9_]{2,40}$", profile) or \
+            not re.match(r"^[0-9a-f]{64}$", sha):
+        return 2, "", "Ungültige Parameter für den CIS-Abgleich"
+    out = ""
+    oscap = shutil.which("oscap")
+    if not oscap:
+        pkgs = CIS_PACKAGES.get(backend.name)
+        if not pkgs:
+            return 1, out, "OpenSCAP fehlt und kann mit %s nicht installiert werden" % backend.name
+        out += "OpenSCAP fehlt – installiere %s …\n" % " ".join(pkgs)
+        backend.refresh()
+        rc, o, e = backend.install(pkgs)
+        out += o[-2000:]
+        oscap = shutil.which("oscap")
+        if not oscap:
+            return rc or 1, out, (e or "")[-2000:] + "\nOpenSCAP konnte nicht installiert werden"
+    try:
+        os.makedirs(CIS_DIR, mode=0o700, exist_ok=True)
+        path, msg = _cis_content(params, client)
+    except (ApiError, OSError, ValueError, EOFError) as e:
+        return 1, out, "Prüfinhalt nicht geladen: %s" % e
+    out += msg
+    if not path:
+        return 1, out, msg
+    results = os.path.join(CIS_DIR, "results.xml")
+    cmd = ["nice", "-n", "19"] + (["ionice", "-c3"] if shutil.which("ionice") else []) + \
+        [oscap, "xccdf", "eval", "--profile", CIS_PROFILE_PREFIX + profile, "--results", results, path]
+    started = time.time()
+    rc, o, e = run(cmd, timeout=max(600, min(int(params.get("timeout") or 5400), 14400)))
+    if rc not in (0, 2) or not os.path.exists(results):    # 0 = alles erfüllt, 2 = mindestens eine Regel nicht
+        return rc or 1, out + o[-3000:], (e or "")[-3000:] or "oscap ohne Ergebnis"
+    try:
+        data = cis_parse(results)
+    finally:
+        try:
+            os.remove(results)
+        except OSError:
+            pass
+    data.update(product=product, content_sha256=sha, duration=int(time.time() - started), job_id=job_id,
+                scanner=(run([oscap, "--version"], timeout=30)[1].splitlines() or [""])[0][:80])
+    c = data["counts"]
+    out += "CIS-Abgleich %s (%s, Inhalt %s) in %d s: %d erfüllt, %d nicht erfüllt, %d nicht anwendbar, " \
+           "%d nicht prüfbar, %d Fehler\n" % (profile, product, data["version"] or "?", data["duration"],
+                                             c.get("pass", 0), c.get("fail", 0), c.get("notapplicable", 0),
+                                             c.get("notchecked", 0), c.get("error", 0) + c.get("unknown", 0))
+    if client is None:
+        return 0, out, ""
+    try:
+        client.request("POST", "/api/v1/agent/cis", data)
+    except (ApiError, OSError, ValueError) as ex:
+        return 1, out, "Ergebnis nicht an den Server übertragen: %s" % ex
+    return 0, out + "Ergebnis an syschecker übertragen.\n", ""
+
+
 def linux_harden(params: dict, root: str = "/", run_cmd=None) -> tuple:
     """Grundschutz herstellen (Job linux_harden): cloud_users = Standardkonten des Cloud-Images löschen (ubuntu,
     debian …, nie die in keep genannten, nie den letzten Admin), cloud_sudo = NOPASSWD-Regel von Cloud-Init
@@ -4762,8 +4905,11 @@ class Client:
         body = self._exchange(method, path, data, headers).decode("utf-8")
         return json.loads(body) if body else {}
 
-    def fetch(self, path: str, limit: int = 10 * 1024 * 1024) -> bytes:
-        data = self._exchange("GET", path, None, {"User-Agent": "syschecker-agent/%s" % AGENT_VERSION}, limit)
+    def fetch(self, path: str, limit: int = 10 * 1024 * 1024, auth: bool = False) -> bytes:
+        headers = {"User-Agent": "syschecker-agent/%s" % AGENT_VERSION}
+        if auth and self.state.get("agent_token"):
+            headers["Authorization"] = "Bearer %s" % self.state["agent_token"]
+        data = self._exchange("GET", path, None, headers, limit)
         if len(data) > limit:
             raise ValueError("Datei zu groß")
         return data
@@ -6169,6 +6315,9 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = remove_user(params)
         elif jtype == "linux_harden":
             rc, out, err = linux_harden(params)
+        elif jtype == "cis_scan":
+            rc, out, err = cis_scan(params, backend, Client(config, state if state is not None else {})
+                                    if (config or {}).get("server_url") else None, job.get("id"))
         elif jtype == "service_set":
             rc, out, err = service_set(params)
         elif jtype == "locale_set":
