@@ -523,7 +523,7 @@ def host_summary(db: Database, host_id: str, with_rules: bool = False) -> dict:
 
 def history(db: Database, host_id: str, limit: int = 60) -> list[dict]:
     rows = db.query("SELECT scanned_at, profile, passed, failed FROM cis_history WHERE host_id = ? "
-                    "ORDER BY scanned_at DESC LIMIT ?", (host_id, limit))
+                    "ORDER BY scanned_at DESC, id DESC LIMIT ?", (host_id, limit))
     for r in rows:
         total = r["passed"] + r["failed"]
         r["score"] = round(r["passed"] * 100 / total, 1) if total else None
