@@ -208,3 +208,28 @@ def test_agent_installs_only_missing_tools(fake_node, monkeypatch):
     assert apt == [["apt-get", "-q", "-y", "-o", "DPkg::Lock::Timeout=300", "install", "--no-install-recommends",
                     "rclone"]]
     assert not any("upgrade" in c for c in apt)
+
+
+def test_fixed_category_without_profile(app, client, web, api):
+    """Proxmox-Node: feste Kategorie statt Profil – keins setzbar (Web, API, Agent), keine Profil-Abweichungen."""
+    db = app.state.db
+    db.save_profile({"name": "basis", "required_packages": "nginx"})
+    hid, a = pve_node(client)
+    db.execute("UPDATE hosts SET profile = 'basis' WHERE id = ?", (hid,))      # alter Stand vor der Kategorie
+    db._migrate()
+    assert db.get_host(hid)["profile"] is None
+    r = api.patch(f"/api/v1/hosts/{hid}", json={"profile": "basis"})
+    assert r.status_code == 400 and "Proxmox-Node" in r.json()["detail"]
+    r = web.post(f"/hosts/{hid}/meta", data={"profile": "basis", "tags": "rz"}, follow_redirects=True)
+    assert "feste Kategorie ohne Profil" in r.text
+    assert db.get_host(hid)["profile"] is None
+    rep = make_report("pve1", packages=PVE_PKGS)
+    rep["profile"] = "basis"                                                    # Profil aus der Agent-Konfiguration
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    host = db.get_host(hid)
+    assert host["profile"] is None
+    from syschecker_server import drift
+    assert drift.profile_drift(db, dict(host, profile="basis")) == []
+    page = web.get(f"/hosts/{hid}").text
+    assert "nur Abgleich" in page
+    assert "Proxmox-Node" in web.get(f"/hosts/{hid}?tab=drift").text

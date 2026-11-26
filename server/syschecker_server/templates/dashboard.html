@@ -106,7 +106,7 @@
         <td class="hostname-cell"><div class="line1"><a href="/hosts/{{ h.id }}"><strong>{{ h.hostname }}</strong></a>
           <span class="badge st-{{ st[0] }}" title="{{ st[2] }}{% if st[0] == 'maint' %} – bis {{ h.maintenance_until|dt }}{% endif %}">{{ st[1] }}</span>
           {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</div>
-          <div class="line2"><span class="mono">{{ h.primary_ip or '' }}</span>{% if h.profile %} · Profil <a href="/profiles/{{ h.profile }}">{{ h.profile }}</a>{% endif %}{% if h.location %} · {{ h.location }}{% endif %}</div></td>
+          <div class="line2"><span class="mono">{{ h.primary_ip or '' }}</span>{% if h.pve_node %} · Proxmox-Node{% elif h.profile %} · Profil <a href="/profiles/{{ h.profile }}">{{ h.profile }}</a>{% endif %}{% if h.location %} · {{ h.location }}{% endif %}</div></td>
         <td class="nowrap">{{ m.status(h) }}
           <div class="sub">{% if h.ping_ms is not none or h.ping_ok_at %}{{ m.ping(h) }} · {% endif %}<span title="{{ h.last_seen|dt }}">{{ h.last_seen|ago }}</span></div>
           {% for r in h.offline_reasons %}<div class="sub">{{ r }}</div>{% endfor %}</td>

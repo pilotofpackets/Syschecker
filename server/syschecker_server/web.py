@@ -1210,6 +1210,9 @@ async def host_meta(host_id: str, request: Request, user: str = Depends(web_role
     tags = ", ".join(t.strip() for t in form.getlist("tags") for t in str(t).split(",") if t.strip())
     if profile and not db.get_profile(profile):
         return redirect(f"/hosts/{host_id}#dlg-assign", err="Profil existiert nicht")
+    if profile and host.get("pve_node"):
+        return redirect(f"/hosts/{host_id}", err="Proxmox-Node: feste Kategorie ohne Profil – syschecker gleicht dort "
+                                                 "nur ab und ändert nichts")
     db.update_host_meta(host_id, profile=profile, tags=tags)
     if form.get("groups_sent") and has_role((current_user(request) or {}).get("role", ""), "admin"):
         from . import groups

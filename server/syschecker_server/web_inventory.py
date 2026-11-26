@@ -429,8 +429,9 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
     dists = [
         ("Betriebssysteme", _dist(hosts, "os", link=lambda k: f"/search?q={q(k.split(' ')[0])}", limit=6)),
         ("Kernel", _dist(hosts, "kernel", link=lambda k: "/kernels", limit=6)),
-        ("Profile", _dist([dict(h, profile=h["profile"] or "ohne Profil") for h in hosts], "profile",
-                          link=lambda k: f"/profiles/{q(k)}" if k != "ohne Profil" else None, limit=6)),
+        ("Profile", _dist([dict(h, profile="Proxmox-Node" if h.get("pve_node") else h["profile"] or "ohne Profil")
+                           for h in hosts], "profile",
+                          link=lambda k: f"/profiles/{q(k)}" if k not in ("ohne Profil", "Proxmox-Node") else None, limit=6)),
         ("Virtualisierung", _dist(hosts, "virt", limit=6)),
         ("Firewall", _dist(hosts, "fw", link=lambda k: "/network", limit=6)),
         ("Agent-Versionen", _dist(hosts, "agent", limit=6)),

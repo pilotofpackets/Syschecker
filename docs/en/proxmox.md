@@ -684,6 +684,10 @@ You can also install the syschecker agent on the Proxmox nodes themselves (*Depl
 server). syschecker recognises a node by the agent (it reports `/etc/pve`) or by the package `pve-manager` and shows it
 as **🛡 Proxmox node**. Because the node runs the VMs, possibly syschecker itself, it is **strictly protected**:
 
+- **Fixed category instead of a profile:** a node gets no target profile – syschecker only compares there. It shows
+  as *Proxmox node* everywhere (assignment, "Profiles" distribution, deviations); a profile can be set neither on the
+  host page nor via the API (`PATCH /api/v1/hosts/{id}` → 400) nor via the agent configuration; a previously assigned
+  profile is removed on detection or on upgrade.
 - syschecker **never** runs updates, reboots, package or system changes there: not via schedules, rollouts, bulk
   actions or automatic agent updates, not from the host page and not via the API.
 - Only read-only jobs are allowed (inventory, function check, diagnostic log). In addition two jobs that an admin

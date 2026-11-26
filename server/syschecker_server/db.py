@@ -1503,6 +1503,8 @@ class Database:
                 cols.add(column)
         # Fehlschläge, die schon vor dieser Version erfolgreich wiederholt wurden, als erledigt markieren
         self.conn.execute(RESOLVE_SQL + " AND f.resolved_by IS NULL", ())
+        # Proxmox-Nodes: feste Kategorie ohne Profil (nur Abgleich) – früher zugeordnete Profile entfernen
+        self.conn.execute("UPDATE hosts SET profile = NULL WHERE pve_node = 1 AND profile IS NOT NULL", ())
 
     # -- Grundfunktionen ---------------------------------------------------
 
@@ -1668,8 +1670,8 @@ class Database:
         self.execute("DELETE FROM hosts WHERE id = ?", (host_id,))
 
     def update_host_meta(self, host_id: str, profile: str | None = None, tags: str | None = None) -> None:
-        if profile is not None:
-            self.execute("UPDATE hosts SET profile = ? WHERE id = ?", (profile or None, host_id))
+        if profile is not None:          # Proxmox-Nodes: feste Kategorie ohne Profil (nur Abgleich)
+            self.execute("UPDATE hosts SET profile = ? WHERE id = ? AND pve_node = 0", (profile or None, host_id))
         if tags is not None:
             self.execute("UPDATE hosts SET tags = ? WHERE id = ?", (tags, host_id))
 
@@ -1796,7 +1798,8 @@ class Database:
                 "UPDATE hosts SET hostname = ?, fqdn = ?, os_id = ?, os_version = ?, os_pretty = ?, kernel = ?, "
                 "arch = ?, pkg_manager = ?, agent_version = ?, primary_ip = ?, uptime_seconds = ?, "
                 "reboot_required = ?, package_count = ?, update_count = ?, security_count = ?, facts_json = ?, "
-                "last_seen = ?, last_report = ?, profile = COALESCE(profile, NULLIF(?, '')) WHERE id = ?",
+                "last_seen = ?, last_report = ?, profile = CASE WHEN pve_node = 1 THEN NULL "
+                "ELSE COALESCE(profile, NULLIF(?, '')) END WHERE id = ?",
                 (report.get("hostname") or "unknown", report.get("fqdn"), os_info.get("id"),
                  os_info.get("version_id"), os_info.get("pretty_name"), kernel, report.get("arch"),
                  report.get("package_manager"), report.get("agent_version"), primary_ip,
@@ -1807,7 +1810,8 @@ class Database:
                 recount_updates(c, host_id)          # gleiche Regel wie beim Abgleich der Sicherheitsmeldungen
             # Proxmox-Node? Der Agent meldet es selbst; sonst am Paket erkennbar. Bleibt gesetzt (Schutz).
             if report.get("proxmox_node") or any((p or {}).get("name") in PVE_PACKAGES for p in packages):
-                c.execute("UPDATE hosts SET pve_node = 1 WHERE id = ? AND pve_node = 0", (host_id,))
+                # feste Kategorie „Proxmox-Node“: nur Abgleich, kein Soll-Profil
+                c.execute("UPDATE hosts SET pve_node = 1, profile = NULL WHERE id = ? AND pve_node = 0", (host_id,))
             if "docker" in report:  # ältere Agents senden das Feld nicht
                 c.execute("DELETE FROM containers WHERE host_id = ?", (host_id,))
                 c.executemany(

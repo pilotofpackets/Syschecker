@@ -100,7 +100,9 @@ def kernel_matches(kernel: str, pattern: str) -> bool:
 
 
 def profile_drift(db: Database, host: dict, profile: dict | None = None) -> list[dict]:
-    """Abweichungen eines Hosts gegenüber seinem Profil."""
+    """Abweichungen eines Hosts gegenüber seinem Profil. Proxmox-Nodes haben keins (feste Kategorie, nur Abgleich)."""
+    if host.get("pve_node"):
+        return []
     if profile is None:
         if not host.get("profile"):
             return []

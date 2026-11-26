@@ -846,7 +846,9 @@ def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Databa
     db.touch_host(host["id"])
     # Linux-Agent arbeitet Jobs nacheinander ab: fragt er neu, ist ein noch „laufender“ Job verwaist (Ergebnis
     # verloren). Windows/macOS führen Jobs im Hintergrund aus und fragen währenddessen weiter – dort gelten die Zeitlimits.
-    orphaned = [] if host.get("os_id") in ("windows", "macos") else db.orphan_running_jobs(host["id"])
+    # Vor dem ersten Inventar ist os_id noch leer – dann verrät die Machine-ID („win-…“/„mac-…“) den Agent
+    background = host.get("os_id") in ("windows", "macos") or (host.get("machine_id") or "").startswith(("win-", "mac-"))
+    orphaned = [] if background else db.orphan_running_jobs(host["id"])
     for jid in orphaned:                                     # Ergebnis verloren: weiter wie bei einem Fehlschlag
         try:
             from . import updateguard
@@ -1016,6 +1018,9 @@ def patch_host(host_id: str, patch: HostPatch, user: str = Depends(api_role("ope
     require_host(db, user, host_id)
     if patch.profile and not db.get_profile(patch.profile):
         raise HTTPException(status_code=400, detail="Profil existiert nicht")
+    if patch.profile and (db.get_host(host_id) or {}).get("pve_node"):
+        raise HTTPException(status_code=400, detail="Proxmox-Node: feste Kategorie ohne Profil – syschecker gleicht "
+                                                    "dort nur ab und ändert nichts")
     db.update_host_meta(host_id, profile=patch.profile, tags=patch.tags)
     if patch.team is not None:
         from .teams import get_team

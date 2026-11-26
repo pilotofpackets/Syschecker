@@ -55,6 +55,14 @@ def test_lost_result_is_detected_on_next_poll(app, client):
     db.execute("UPDATE jobs SET started_at = started_at - 120 WHERE id = ?", (jw,))
     w.get("/api/v1/agent/jobs")
     assert db.get_job(jw)["status"] == "running"
+    # Mac vor seinem ersten Inventar (os_id noch leer): die Machine-ID „mac-…“ zählt
+    hm, mac = _agent(app, client, "mac01")
+    db.execute("UPDATE hosts SET os_id = NULL, machine_id = 'mac-0000-test' WHERE id = ?", (hm,))
+    jm = db.create_job(hm, "refresh", {}, "admin", immediate=True)
+    mac.get("/api/v1/agent/jobs")
+    db.execute("UPDATE jobs SET started_at = started_at - 120 WHERE id = ?", (jm,))
+    mac.get("/api/v1/agent/jobs")
+    assert db.get_job(jm)["status"] == "running"
 
 
 def test_timeouts_per_type_and_heartbeat(app, client):

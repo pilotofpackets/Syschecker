@@ -10,7 +10,7 @@
   <table>
     <tr><th>Host</th><th>Profil</th><th>Abweichungen</th></tr>
     {% for h, issues in host_issues %}
-    <tr><td><a href="/hosts/{{ h.id }}?tab=drift">{{ h.hostname }}</a></td><td>{{ h.profile or '–' }}</td>
+    <tr><td><a href="/hosts/{{ h.id }}?tab=drift">{{ h.hostname }}</a></td><td>{{ 'Proxmox-Node' if h.pve_node else h.profile or '–' }}</td>
       <td>{% for i in issues %}<div>{{ m.severity(i.severity) }} {{ i.message }}</div>{% endfor %}</td></tr>
     {% endfor %}
   </table>

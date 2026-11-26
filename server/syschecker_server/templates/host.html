@@ -160,7 +160,7 @@
       <div class="props-sec">
         <h3>Zuordnung {% if can('operator') %}<button type="button" class="link-btn" data-open="dlg-assign">Bearbeiten</button>{% endif %}</h3>
         <dl>
-          <dt>Profil</dt><dd>{% if host.profile %}<a href="/profiles/{{ host.profile }}">{{ host.profile }}</a>{% else %}<span class="muted">keins</span>{% endif %}</dd>
+          <dt>Profil</dt><dd>{% if host.pve_node %}<span class="badge" title="Feste Kategorie: syschecker gleicht auf Proxmox-Nodes nur ab und ändert nichts – deshalb kein Soll-Profil">🛡 Proxmox-Node</span> <span class="muted">nur Abgleich</span>{% elif host.profile %}<a href="/profiles/{{ host.profile }}">{{ host.profile }}</a>{% else %}<span class="muted">keins</span>{% endif %}</dd>
           <dt>Tags</dt><dd>{% for t in (host.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span> {% else %}<span class="muted">–</span>{% endfor %}</dd>
           <dt>Gruppen</dt><dd>{% for g in host_groups %}<a class="badge" href="/groups">{{ g }}</a> {% else %}<span class="muted">keine</span>{% endfor %}</dd>
         </dl>
@@ -323,7 +323,8 @@
 
 {% elif tab == 'drift' %}
   <div class="panel">
-    {% if not host.profile %}<p class="muted">Diesem Host ist kein Profil zugeordnet – ohne Soll-Zustand gibt es keine Abweichungsprüfung.</p>
+    {% if host.pve_node %}<p class="muted">Proxmox-Node: feste Kategorie ohne Soll-Profil – syschecker gleicht hier nur ab und ändert nichts. Was auffällt, steht unter <a href="?tab=health">Zustand</a>, die Node-Updates unter <a href="/proxmox-health">Proxmox → Zustand</a>.</p>
+    {% elif not host.profile %}<p class="muted">Diesem Host ist kein Profil zugeordnet – ohne Soll-Zustand gibt es keine Abweichungsprüfung.</p>
     {% elif drift_issues %}
     {{ catalog_hint(drift_issues|selectattr('kind', 'equalto', 'missing')|map(attribute='package')|list, '?tab=drift') }}
     <table>{% for i in drift_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td>

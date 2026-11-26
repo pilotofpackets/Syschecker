@@ -44,7 +44,7 @@
     {% for h in hosts %}{% set sw = per_host[h.id] %}
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ h.id }}?tab=software">{{ h.hostname }}</a></div>
-        {% if h.profile %}<div class="rl-sub">{{ h.profile }}</div>{% endif %}</div>
+        {% if h.pve_node %}<div class="rl-sub">Proxmox-Node</div>{% elif h.profile %}<div class="rl-sub">{{ h.profile }}</div>{% endif %}</div>
       <div class="hchips">{% for s in sw %}<span class="hchip" title="{{ s.category }}{{ ' · Container' if s.source != 'package' }}">{{ s.name }}<span class="v">{{ (s.version or '')[:18] }}</span></span>{% else %}<span class="muted" style="font-size:13px">keine bekannte Server-Software</span>{% endfor %}</div>
     </div>
     {% endfor %}

@@ -464,6 +464,10 @@ wie auf jedem Debian-Server). syschecker erkennt einen Node am Agent (er meldet 
 `pve-manager` und zeigt ihn mit **🛡 Proxmox-Node**. Weil auf dem Node die VMs laufen, womöglich auch syschecker
 selbst, ist er **hart geschützt**:
 
+- **Feste Kategorie statt Profil:** Ein Node bekommt kein Soll-Profil – syschecker gleicht dort nur ab. Er erscheint
+  überall als *Proxmox-Node* (Zuordnung, Verteilung „Profile“, Abweichungen), ein Profil lässt sich weder auf der
+  Host-Seite noch per API (`PATCH /api/v1/hosts/{id}` → 400) noch über die Agent-Konfiguration setzen; ein früher
+  zugeordnetes Profil entfernt syschecker beim Erkennen bzw. beim Update.
 - syschecker führt dort **nie** Updates, Neustarts, Paket- oder Systemänderungen aus: nicht über Zeitpläne, Rollouts,
   Massenaktionen oder automatische Agent-Updates, nicht über die Host-Seite und nicht über die API.
 - Erlaubt sind nur lesende Aufträge (Inventar, Funktionsprüfung, Diagnose-Log). Dazu kommen zwei Aufträge, die ein Admin

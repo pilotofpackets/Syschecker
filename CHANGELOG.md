@@ -8,6 +8,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Proxmox-Nodes als feste Kategorie** statt Profil: überall „Proxmox-Node“ statt „ohne Profil“, kein Profil
+  setzbar (Web, API, Agent-Konfiguration), keine Profil-Abweichungen; früher zugeordnete Profile werden entfernt.
 - Meldung **„VM-Sicherung fertig“** (Push, E-Mail …) mit der übertragenen Menge je VM; Fehlschläge listen die VMs.
 - API: Fortschritt laufender Sicherungen (`running`, `progress_percent` bei Plänen, `progress` bei „Jetzt sichern“),
   je Ziel `transfer` und Stand der Nodes – die App zeigt Balken, geschützte Nodes und „Nodes einrichten“.
@@ -115,6 +117,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- macOS/Windows vor dem ersten Inventar: laufende Jobs galten nach 60 s als „Ergebnis nicht angekommen“ (der Server
+  erkannte den Mac erst am Inventar) – jetzt schon an der Machine-ID (`mac-…`, `win-…`).
 - Der tägliche automatische Abgleich der Sicherheitsmeldungen lief seit dem Umbau für mehrere Server nicht mehr (Fehler
   im Zeitplan); von Hand ging er. Ein neuer Test führt jetzt alle Hintergrund-Aufgaben einmal aus.
 - Übertragungs-Statistik: Beim ersten Lauf stand „nur Änderungen“, obwohl fast alles neu war – jetzt „fast alles neu“
