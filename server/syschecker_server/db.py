@@ -2150,7 +2150,8 @@ class Database:
 
     def list_jobs(self, host_id: str | None = None, limit: int = 200) -> list[dict]:
         sql = ("SELECT j.id, j.host_id, h.hostname, j.type, j.params_json, j.status, j.created_at, j.created_by, "
-               "j.started_at, j.finished_at, j.exit_code, j.immediate, j.pre_snapshot, j.resolved_by "
+               "j.started_at, j.finished_at, j.exit_code, j.immediate, j.pre_snapshot, j.pre_snapshot_at, "
+               "j.lock_wait_since, j.resolved_by "
                "FROM jobs j JOIN hosts h ON h.id = j.host_id ")
         params: tuple = ()
         if host_id:

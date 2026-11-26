@@ -32,6 +32,9 @@ def test_update_waits_for_backup_then_runs(app, client, web, pve):
     assert not [n for n in snap_names(pve) if n.startswith("sc-auto-")]          # nichts angefasst
     assert "VM gesperrt (Backup läuft)" in safety.job_note(job)
     assert "Update folgt automatisch" in web.get(f"/jobs/{jid}").text
+    listed = next(j for j in web.get(f"/api/v1/jobs?host_id={hid}").json() if j["id"] == jid)   # für die App
+    assert listed["pre_snapshot"] == "waiting:backup" and listed["lock_wait_since"] and \
+        "seit" in listed["snapshot_note"]
     # gleich wieder gefragt: noch nicht neu versuchen (alle 2 min), auch wenn die Sperre schon weg ist
     del pve.vms[100]["config"]["lock"]
     assert a.get("/api/v1/agent/jobs").json()["jobs"] == []
