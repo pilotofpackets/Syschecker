@@ -73,6 +73,7 @@ In English:
 
 | Document | Content |
 |---|---|
+| [features.md](features.md) | **all features by area, briefly summarised** – start here |
 | [INSTALL.md](INSTALL.md) | installation: test VM in 15 minutes, production with HTTPS, updating |
 | [security.md](security.md) | security analysis: agent rights, what is sent, jobs, ports, secrets, risks, recommendations |
 | [architecture.md](architecture.md) | containers `web`, `ingest`, `worker`, Caddy, scaling limits |
@@ -80,6 +81,7 @@ In English:
 | [standby.md](standby.md) | PostgreSQL instead of SQLite, moving data, a second server as standby, database replication |
 | [proxmox.md](proxmox.md) | Proxmox environments, clusters, VM backup and backup targets, restore, PBS, node health |
 | [api.md](api.md) | all REST endpoints with role and purpose (generated) |
+| [cis.md](cis.md) | CIS check for Linux with OpenSCAP and the ComplianceAsCode CIS profiles |
 | [../../SECURITY.md](../../SECURITY.md) | reporting a vulnerability (German/English) |
 
 In German (the interface itself is fully available in English):
@@ -91,8 +93,6 @@ In German (the interface itself is fully available in English):
 | [../windows.md](../windows.md) | Windows agent, templates, domain join, Windows Update, hardening |
 | [../macos.md](../macos.md) | macOS agent, MDM, software updates, hardening |
 | [../ios.md](../ios.md) | iPhone and iPad: device mode of the app (iOS version, passcode, reminders) |
-| [../funktionen.md](../funktionen.md) | All features by area (German) |
-| [cis.md](cis.md) | CIS check for Linux with OpenSCAP and the ComplianceAsCode CIS profiles |
 | [../clients.md](../clients.md) | client onboarding (GPO, MDM, SSH push), outdated programs |
 | [../git.md](../git.md) | Git projects on servers: roots, clone, pull, start script, deploy keys |
 | [../netzwerk.md](../netzwerk.md) | every network connection of server, agents, Proxmox, PXE |

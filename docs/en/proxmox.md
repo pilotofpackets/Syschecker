@@ -194,6 +194,17 @@ as before – the snapshot is only created when the job is really allowed to run
 Retention: per VM at most *n* automatic snapshots (default 3) and at most *x* days (default 14, checked during the sync
 every 30 minutes). **Only** snapshots whose name starts with `sc-auto-` are cleaned up.
 
+**VM locked (backup running):** if the VM is locked at that moment – usually because a backup is running (vzdump/PBS,
+also syschecker's VM backup), otherwise snapshot, move, clone –, the job does **not** fail. syschecker asks Proxmox for
+the lock before the snapshot, holds the job back ("waiting: VM locked (Backup running) since 02:45 – the update follows
+automatically …") and tries again every 2 minutes. As soon as the lock is gone, the snapshot is taken and the update
+runs – backup and update do not get in each other's way. Maintenance windows still apply: if the window ends first,
+the update runs in the next window. After 8 hours of lock syschecker gives up with an explanation (job "failed",
+notification). The same applies to checked Docker/Git updates. Update jobs that failed earlier because of a locked VM
+("VM is locked (backup)", up to 7 days back) are **created again once automatically** (maintenance windows apply); the
+old job shows "Retried automatically with job #…" and counts as resolved after success. Nothing is retried if the
+same job has already run or is pending since.
+
 If the snapshot fails (e.g. storage without snapshot support like LVM-thick or raw on directory storage, not enough
 space), the update is **not** run by default: the job fails with the reason and the notification "Job failed" is sent.
 Alternatively "run the update anyway".
