@@ -49,9 +49,11 @@ PAGES = [
     ("13-inventar", "/inventory", "Inventar aller Rechner"),
     ("14-proxmox-vms", "/vms", "Proxmox: VMs aller Umgebungen"),
     ("15-proxmox-zustand", "/proxmox-health", "Proxmox: Nodes, Storage, Updates der Nodes"),
-    ("16-bauplan", "/plans/new", "Neuer Host per Bauplan"),
-    ("17-aufnehmen", "/provisioning", "Maschinen aufnehmen (Linux, Windows, Mac, iPhone/iPad)"),
-    ("18-berichte", "/reports", "Berichte & Export"),
+    ("16-vm-sicherung", "/vm-policies", "VM-Sicherung: Pläne und Sicherungsziele (PBS, Restic, Borg …)"),
+    ("17-sicherungs-uebersicht", "/backups", "Sicherungs-Übersicht: Ist jede VM gesichert (3-2-1)?"),
+    ("18-bauplan", "/plans/new", "Neuer Host per Bauplan"),
+    ("19-aufnehmen", "/provisioning", "Maschinen aufnehmen (Linux, Windows, Mac, iPhone/iPad)"),
+    ("20-berichte", "/reports", "Berichte & Export"),
 ]
 
 
@@ -307,7 +309,70 @@ def seed(app, tmp: Path) -> dict:  # noqa: C901 - Beispieldaten am Stück
         configure_pve(web, pve, name="Rechenzentrum Berlin")
         api.post("/api/v1/proxmox/sync")
         api.post("/api/v1/proxmox/health/check")
+        seed_backup(app, web, db, pve)
     return {"host": hosts["web01"][0], "client": hosts["lxws01"][0], "pve": pve}
+
+
+def seed_backup(app, web, db, pve) -> None:
+    """Sicherungsziele (PBS, Restic auf einer Storage Box), Pläne (nachts, Snapshots, Wiederherstellungstest) und
+    ein Lauf gegen die nachgebaute Proxmox-API."""
+    from syschecker_server import backuptargets, vmpolicy, vms
+    vms.sync_all(db, details=True)
+    pw = {"encrypt": "on", "encrypt_pass": "demo-passphrase-1234", "encrypt_pass2": "demo-passphrase-1234"}
+    web.post("/vm-backup-targets", data={"name": "PBS Berlin", "type": "pve", "storage": "pbs"})
+    web.post("/vm-backup-targets", data={"name": "Storage Box (außer Haus)", "type": "restic", "via_storage": "stage-sb",
+                                         "keep": "30", "restic_repo": "sftp://u123456@u123456.your-storagebox.de:23"
+                                         "//home/restic", "restic_sftp_pass": "demo", "restic_known_host":
+                                         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemo", "bwlimit": "200",
+                                         "upload_window": "22:00-06:00", **pw})
+    t1, t2 = backuptargets.by_name(db, "PBS Berlin"), backuptargets.by_name(db, "Storage Box (außer Haus)")
+    if not (t1 and t2):
+        print("Sicherungsziele nicht angelegt – VM-Sicherung ohne Daten", file=sys.stderr)
+        return
+    days = ["1", "2", "3", "4", "5", "6", "7"]
+    for form in ({"name": "Nachts sichern", "kind": "backup", "target": "all", "target1_id": t1["id"], "keep": "7",
+                  "target2_id": t2["id"], "keep2": "30", "time": "01:30", "days": days, "enabled": "1"},
+                 {"name": "Snapshots tagsüber", "kind": "snapshot", "target": "all", "keep": "4", "time": "12:00",
+                  "days": ["1", "2", "3", "4", "5"], "enabled": "1"},
+                 {"name": "Wiederherstellungstest", "kind": "restore_test", "target": "all", "time": "05:00",
+                  "days": ["7"], "enabled": "1", "restore_count": "2"}):
+        web.post("/vm-policies", data=form)
+    # Ergebnisse wie nach einer Woche Betrieb: nächtliche Sicherungen auf dem PBS, Kopie auf der Storage Box,
+    # Wiederherstellungstests am Sonntag; test-alt (ausgeschaltet) nur mit alter Sicherung
+    now = int(time.time())
+    night = now - (now - 3600) % 86400 + 1800 - 86400            # letzte Nacht ~01:30 UTC
+    pve.backups = []
+    plan = db.one("SELECT id FROM vm_policies WHERE name = 'Nachts sichern'")["id"]
+    test_plan = db.one("SELECT id FROM vm_policies WHERE kind = 'restore_test'")["id"]
+    cluster = db.one("SELECT id, name FROM proxmox_clusters")
+    runs, tests = [], []
+    for vmid, vm in sorted(pve.vms.items()):
+        if vm.get("template"):
+            continue
+        size = (2 + vmid % 7) << 30
+        days = range(9, 12) if vm.get("status") == "stopped" else range(0, 7)
+        for d in days:
+            ts = night - d * 86400 + vmid * 40
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+            pve.backups.append({"volid": f"pbs:backup/vm/{vmid}/{stamp}", "vmid": vmid, "ctime": ts, "size": size,
+                                "format": "pbs-vm", "content": "backup"})
+            if vm.get("status") != "stopped":
+                runs.append((plan, ts + 600, f"{cluster['name']}/{vmid} {vm['name']}", 1,
+                             f"gesichert auf PBS Berlin, Kopie auf Storage Box (außer Haus) ({size >> 30} GB)"))
+        if vm.get("status") != "stopped" and vmid % 3 != 2:
+            ts = night - (now // 86400 % 7) * 86400 + 12600 + vmid * 90
+            tests.append((cluster["id"], vmid, vm["name"], test_plan, ts, 1, f"pbs:backup/vm/{vmid}/latest",
+                          ts - 12600, 140 + vmid % 60, "Test-VM gestartet, Gastagent antwortet – danach gelöscht"))
+    with db.tx() as c:
+        c.executemany("INSERT INTO vm_policy_runs(policy_id, ts, vm, ok, message) VALUES(?, ?, ?, ?, ?)", runs)
+        c.executemany("INSERT INTO vm_restore_tests(cluster_id, vmid, name, policy_id, ts, ok, volid, backup_time, "
+                      "duration, message) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tests)
+        c.execute("INSERT INTO backup_target_checks(target_id, ts, ok, message) VALUES(?, ?, 1, ?)",
+                  (t2["id"], night + 7200, "restic check: keine Fehler gefunden"))
+        c.execute("UPDATE vm_policies SET last_run = ?, last_result = ? WHERE id = ?",
+                  (night + 2400, f"{len(pve.vms) - 1} VM(s) gesichert, 0 Fehler", plan))
+    vms.sync_all(db, details=True)
+    del vmpolicy
 
 
 def make_app(tmp: Path, port: int):
@@ -315,7 +380,7 @@ def make_app(tmp: Path, port: int):
     from syschecker_server.main import create_app
     settings = Settings(db_path=str(tmp / "demo.db"), public_url="https://syschecker.firma.lan", admin_user=ADMIN,
                         admin_password=PASSWORD, enroll_token="enroll-demo", api_token="api-demo",
-                        boot_dir=str(tmp / "boot"), background_tasks=False, require_https=False, secure_cookies=False)
+                        boot_dir=str(tmp / "boot"), background_tasks=False, offline_after=10 ** 6, require_https=False, secure_cookies=False)
     return create_app(settings)
 
 
@@ -351,7 +416,8 @@ def main() -> None:
     ap.add_argument("--out", default=str(REPO / "docs" / "screenshots" / f"v{version}"))
     ap.add_argument("--port", type=int, default=8777)
     ap.add_argument("--serve", action="store_true", help="nur Server mit Beispieldaten starten")
-    ap.add_argument("--theme", choices=("light", "dark"), default="light")
+    ap.add_argument("--theme", choices=("both", "light", "dark"), default="both",
+                    help="hell (Dateien wie 01-dashboard.png), dunkel (Unterordner dunkel/) oder beides")
     args = ap.parse_args()
 
     import uvicorn
@@ -371,6 +437,8 @@ def main() -> None:
         time.sleep(0.1)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    for old in list(out.glob("*.png")) + list(out.glob("dunkel/*.png")):
+        old.unlink()                                           # alte Aufnahmen dieser Version ersetzen
     pages = [(f, p.format(**ids)) for f, p, _ in PAGES]
     script = tmp / "shots.js"
     script.write_text(SHOT_JS)
@@ -379,9 +447,14 @@ def main() -> None:
                NODE_PATH=os.environ.get("NODE_PATH") or subprocess.run(["npm", "root", "-g"], capture_output=True,
                                                                        text=True).stdout.strip())
     try:
-        subprocess.run(["node", str(script), base, str(out), json.dumps(pages), args.theme], check=True, env=env)
-        shrink(out)
-        (out / "README.md").write_text(index(version, args.theme))
+        themes = ("light", "dark") if args.theme == "both" else (args.theme,)
+        for theme in themes:
+            target = out / "dunkel" if theme == "dark" else out
+            target.mkdir(parents=True, exist_ok=True)
+            print(f"{'dunkles' if theme == 'dark' else 'helles'} Design:", flush=True)
+            subprocess.run(["node", str(script), base, str(target), json.dumps(pages), theme], check=True, env=env)
+            shrink(target)
+        (out / "README.md").write_text(index(version, (out / "dunkel").is_dir() and any((out / "dunkel").glob("*.png"))))
     finally:
         server.should_exit = True
         if ids.get("pve"):
@@ -400,14 +473,19 @@ def shrink(out: Path) -> None:
                                               dither=Image.Dither.NONE).save(f, optimize=True)
 
 
-def index(version: str, theme: str) -> str:
+def index(version: str, dark: bool) -> str:
     lines = [f"# Screenshots – syschecker {version}", "",
-             f"Erzeugt mit `python3 tools/screenshots.py` am {time.strftime('%d.%m.%Y')} "
-             f"({'helles' if theme == 'light' else 'dunkles'} Design, 1440 × 900, Retina). Alle Daten sind erfunden "
-             "(Beispieldaten, nachgebaute Proxmox-API). Funktionen im Überblick: [../../funktionen.md](../../funktionen.md).",
-             ""]
+             f"Erzeugt mit `python3 tools/screenshots.py` am {time.strftime('%d.%m.%Y')} (1440 × 900, Retina"
+             + ("; helles Design, dunkles im Unterordner [dunkel/](dunkel/01-dashboard.png)" if dark else "")
+             + "). Alle Daten sind "
+             "erfunden (Beispieldaten, nachgebaute Proxmox-API). Funktionen im Überblick: "
+             "[../../funktionen.md](../../funktionen.md).", ""]
     for f, _, desc in PAGES:
-        lines += [f"## {desc}", "", f"![{desc}]({f}.png)", ""]
+        lines += [f"## {desc}", ""]
+        if dark:
+            lines += ["| hell | dunkel |", "|---|---|", f"| ![{desc}]({f}.png) | ![{desc} – dunkel](dunkel/{f}.png) |", ""]
+        else:
+            lines += [f"![{desc}]({f}.png)", ""]
     return "\n".join(lines)
 
 

@@ -87,8 +87,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   `update_kernel`, `update_qemu` je Node in `GET /api/v1/proxmox/health`.
 - Englische Anleitung für Proxmox, VM-Sicherung und Sicherungsziele ([docs/en/proxmox.md](docs/en/proxmox.md)).
 
-- **Screenshots** der wichtigsten Seiten je Version unter `docs/screenshots/v<version>/`, erzeugt mit Beispieldaten
-  von `tools/screenshots.py` (Playwright); Funktionsübersicht auf Deutsch und Englisch
+- **Screenshots** der wichtigsten Seiten je Version unter `docs/screenshots/v<version>/` (hell, dunkles Design unter
+  `dunkel/`; mit VM-Sicherung und Sicherungs-Übersicht), erzeugt mit Beispieldaten von `tools/screenshots.py`
+  (Playwright); Funktionsübersicht auf Deutsch und Englisch
   ([docs/funktionen.md](docs/funktionen.md), [docs/en/features.md](docs/en/features.md)).
 - **Update wartet, solange die VM gesperrt ist:** Läuft auf einer Proxmox-VM gerade ein Backup (oder Snapshot,
   Verschieben …), schlägt ein Update-Job nicht mehr mit „VM is locked (backup)“ fehl. syschecker wartet, versucht es

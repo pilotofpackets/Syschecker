@@ -1,75 +1,123 @@
 # Screenshots – syschecker 0.13.0
 
-Erzeugt mit `python3 tools/screenshots.py` am 26.11.2026 (helles Design, 1440 × 900, Retina). Alle Daten sind erfunden (Beispieldaten, nachgebaute Proxmox-API). Funktionen im Überblick: [../../funktionen.md](../../funktionen.md).
+Erzeugt mit `python3 tools/screenshots.py` am 26.11.2026 (1440 × 900, Retina; helles Design, dunkles im Unterordner [dunkel/](dunkel/01-dashboard.png)). Alle Daten sind erfunden (Beispieldaten, nachgebaute Proxmox-API). Funktionen im Überblick: [../../funktionen.md](../../funktionen.md).
 
 ## Übersicht: Lage der Flotte
 
-![Übersicht: Lage der Flotte](01-dashboard.png)
+| hell | dunkel |
+|---|---|
+| ![Übersicht: Lage der Flotte](01-dashboard.png) | ![Übersicht: Lage der Flotte – dunkel](dunkel/01-dashboard.png) |
 
 ## Maschinen: Server mit Zustand, Updates, Lücken
 
-![Maschinen: Server mit Zustand, Updates, Lücken](02-server.png)
+| hell | dunkel |
+|---|---|
+| ![Maschinen: Server mit Zustand, Updates, Lücken](02-server.png) | ![Maschinen: Server mit Zustand, Updates, Lücken – dunkel](dunkel/02-server.png) |
 
 ## Eine Maschine: Zustand, Schnellaktionen, Reiter
 
-![Eine Maschine: Zustand, Schnellaktionen, Reiter](03-host.png)
+| hell | dunkel |
+|---|---|
+| ![Eine Maschine: Zustand, Schnellaktionen, Reiter](03-host.png) | ![Eine Maschine: Zustand, Schnellaktionen, Reiter – dunkel](dunkel/03-host.png) |
 
 ## Updates einer Maschine
 
-![Updates einer Maschine](04-host-updates.png)
+| hell | dunkel |
+|---|---|
+| ![Updates einer Maschine](04-host-updates.png) | ![Updates einer Maschine – dunkel](dunkel/04-host-updates.png) |
 
 ## Verläufe: CPU, RAM, Platte, Antwortzeit
 
-![Verläufe: CPU, RAM, Platte, Antwortzeit](05-host-leistung.png)
+| hell | dunkel |
+|---|---|
+| ![Verläufe: CPU, RAM, Platte, Antwortzeit](05-host-leistung.png) | ![Verläufe: CPU, RAM, Platte, Antwortzeit – dunkel](dunkel/05-host-leistung.png) |
 
 ## Updates & Jobs: alle Aktivitäten
 
-![Updates & Jobs: alle Aktivitäten](06-jobs.png)
+| hell | dunkel |
+|---|---|
+| ![Updates & Jobs: alle Aktivitäten](06-jobs.png) | ![Updates & Jobs: alle Aktivitäten – dunkel](dunkel/06-jobs.png) |
 
 ## Zeitpläne und Wartungsfenster
 
-![Zeitpläne und Wartungsfenster](07-zeitplaene.png)
+| hell | dunkel |
+|---|---|
+| ![Zeitpläne und Wartungsfenster](07-zeitplaene.png) | ![Zeitpläne und Wartungsfenster – dunkel](dunkel/07-zeitplaene.png) |
 
 ## Sicherheit: Grundschutz
 
-![Sicherheit: Grundschutz](08-grundschutz.png)
+| hell | dunkel |
+|---|---|
+| ![Sicherheit: Grundschutz](08-grundschutz.png) | ![Sicherheit: Grundschutz – dunkel](dunkel/08-grundschutz.png) |
 
 ## Sicherheit: CIS-Abgleich der Flotte
 
-![Sicherheit: CIS-Abgleich der Flotte](09-cis.png)
+| hell | dunkel |
+|---|---|
+| ![Sicherheit: CIS-Abgleich der Flotte](09-cis.png) | ![Sicherheit: CIS-Abgleich der Flotte – dunkel](dunkel/09-cis.png) |
 
 ## CIS-Abgleich einer Maschine
 
-![CIS-Abgleich einer Maschine](10-cis-host.png)
+| hell | dunkel |
+|---|---|
+| ![CIS-Abgleich einer Maschine](10-cis-host.png) | ![CIS-Abgleich einer Maschine – dunkel](dunkel/10-cis-host.png) |
 
 ## Sicherheit: bekannte Sicherheitslücken
 
-![Sicherheit: bekannte Sicherheitslücken](11-luecken.png)
+| hell | dunkel |
+|---|---|
+| ![Sicherheit: bekannte Sicherheitslücken](11-luecken.png) | ![Sicherheit: bekannte Sicherheitslücken – dunkel](dunkel/11-luecken.png) |
 
 ## Clients (Arbeitsplätze)
 
-![Clients (Arbeitsplätze)](12-clients.png)
+| hell | dunkel |
+|---|---|
+| ![Clients (Arbeitsplätze)](12-clients.png) | ![Clients (Arbeitsplätze) – dunkel](dunkel/12-clients.png) |
 
 ## Inventar aller Rechner
 
-![Inventar aller Rechner](13-inventar.png)
+| hell | dunkel |
+|---|---|
+| ![Inventar aller Rechner](13-inventar.png) | ![Inventar aller Rechner – dunkel](dunkel/13-inventar.png) |
 
 ## Proxmox: VMs aller Umgebungen
 
-![Proxmox: VMs aller Umgebungen](14-proxmox-vms.png)
+| hell | dunkel |
+|---|---|
+| ![Proxmox: VMs aller Umgebungen](14-proxmox-vms.png) | ![Proxmox: VMs aller Umgebungen – dunkel](dunkel/14-proxmox-vms.png) |
 
 ## Proxmox: Nodes, Storage, Updates der Nodes
 
-![Proxmox: Nodes, Storage, Updates der Nodes](15-proxmox-zustand.png)
+| hell | dunkel |
+|---|---|
+| ![Proxmox: Nodes, Storage, Updates der Nodes](15-proxmox-zustand.png) | ![Proxmox: Nodes, Storage, Updates der Nodes – dunkel](dunkel/15-proxmox-zustand.png) |
+
+## VM-Sicherung: Pläne und Sicherungsziele (PBS, Restic, Borg …)
+
+| hell | dunkel |
+|---|---|
+| ![VM-Sicherung: Pläne und Sicherungsziele (PBS, Restic, Borg …)](16-vm-sicherung.png) | ![VM-Sicherung: Pläne und Sicherungsziele (PBS, Restic, Borg …) – dunkel](dunkel/16-vm-sicherung.png) |
+
+## Sicherungs-Übersicht: Ist jede VM gesichert (3-2-1)?
+
+| hell | dunkel |
+|---|---|
+| ![Sicherungs-Übersicht: Ist jede VM gesichert (3-2-1)?](17-sicherungs-uebersicht.png) | ![Sicherungs-Übersicht: Ist jede VM gesichert (3-2-1)? – dunkel](dunkel/17-sicherungs-uebersicht.png) |
 
 ## Neuer Host per Bauplan
 
-![Neuer Host per Bauplan](16-bauplan.png)
+| hell | dunkel |
+|---|---|
+| ![Neuer Host per Bauplan](18-bauplan.png) | ![Neuer Host per Bauplan – dunkel](dunkel/18-bauplan.png) |
 
 ## Maschinen aufnehmen (Linux, Windows, Mac, iPhone/iPad)
 
-![Maschinen aufnehmen (Linux, Windows, Mac, iPhone/iPad)](17-aufnehmen.png)
+| hell | dunkel |
+|---|---|
+| ![Maschinen aufnehmen (Linux, Windows, Mac, iPhone/iPad)](19-aufnehmen.png) | ![Maschinen aufnehmen (Linux, Windows, Mac, iPhone/iPad) – dunkel](dunkel/19-aufnehmen.png) |
 
 ## Berichte & Export
 
-![Berichte & Export](18-berichte.png)
+| hell | dunkel |
+|---|---|
+| ![Berichte & Export](20-berichte.png) | ![Berichte & Export – dunkel](dunkel/20-berichte.png) |
