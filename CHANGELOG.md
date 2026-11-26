@@ -119,6 +119,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ### Behoben
 - macOS/Windows vor dem ersten Inventar: laufende Jobs galten nach 60 s als „Ergebnis nicht angekommen“ (der Server
   erkannte den Mac erst am Inventar) – jetzt schon an der Machine-ID (`mac-…`, `win-…`).
+- Dashboard: gerade aufgenommene Maschinen ohne erstes Inventar erscheinen als „noch kein Inventar“ statt mit
+  Fragezeichen und zählen nicht als eigenes Betriebssystem, Kernel oder Agent-Version.
 - Der tägliche automatische Abgleich der Sicherheitsmeldungen lief seit dem Umbau für mehrere Server nicht mehr (Fehler
   im Zeitplan); von Hand ging er. Ein neuer Test führt jetzt alle Hintergrund-Aufgaben einmal aus.
 - Übertragungs-Statistik: Beim ersten Lauf stand „nur Änderungen“, obwohl fast alles neu war – jetzt „fast alles neu“

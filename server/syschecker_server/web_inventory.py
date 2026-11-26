@@ -365,6 +365,9 @@ def service_detail(request: Request, name: str, user: str = Depends(require_web_
 # Dashboard
 # --------------------------------------------------------------------------
 
+NO_INVENTORY = "noch kein Inventar"
+
+
 def _dist(rows: list[dict], key: str, label=None, link=None, limit: int = 12, counts: dict | None = None) -> dict:
     """Verteilung als sortierte Balkenliste; der Rest wird zu 'Weitere' zusammengefasst. Statt rows/key gehen auch
     fertige Zähler (counts)."""
@@ -374,7 +377,8 @@ def _dist(rows: list[dict], key: str, label=None, link=None, limit: int = 12, co
     out = [{"label": label(k) if label else k, "value": v, "link": link(k) if link else None} for k, v in head]
     if tail:
         out.append({"label": f"{len(tail)} weitere", "value": sum(v for _, v in tail), "link": None})
-    return {"items": out, "max": max([i["value"] for i in out] or [1]), "distinct": len(items)}
+    distinct = sum(1 for k, _ in items if k not in (NO_INVENTORY, "unbekannt"))   # Platzhalter zählen nicht mit
+    return {"items": out, "max": max([i["value"] for i in out] or [1]), "distinct": distinct}
 
 
 @router.get("/dashboard", response_class=HTMLResponse)
@@ -398,7 +402,8 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
         if h["fw_type"] and not h["fw_active"] and h["id"] in fw_ok:
             h["fw"] += " (Ausnahme)"
         h["agent"] = h["agent_version"] or "unbekannt"
-        h["os"] = h["os_pretty"] or f"{h['os_id'] or '?'} {h['os_version'] or ''}"
+        h["os"] = h["os_pretty"] or (f"{h['os_id']} {h['os_version'] or ''}".strip() if h["os_id"] else
+                                     NO_INVENTORY if not h["last_report"] else "unbekannt")
     status = Counter(h["status"] for h in hosts)
     containers = db.query("SELECT image, state, problem FROM containers")
     one = lambda sql, params=(): db.one(sql, params)["n"]
@@ -406,7 +411,7 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
         "hosts": len(hosts),
         "online": status.get("online", 0), "offline": status.get("offline", 0), "new": status.get("new", 0),
         "kernels": len({h["kernel"] for h in hosts if h["kernel"]}),
-        "os_versions": len({h["os"] for h in hosts}),
+        "os_versions": len({h["os"] for h in hosts if h["os"] not in (NO_INVENTORY, "unbekannt")}),
         "packages": one("SELECT COUNT(DISTINCT name) AS n FROM packages"),
         "package_installs": one("SELECT COUNT(*) AS n FROM packages"),
         "containers": len(containers),
@@ -426,15 +431,19 @@ def dashboard_stats(request: Request, user: str = Depends(require_web_user), db:
     q = lambda v: quote(str(v), safe="")
     # Verteilungen als gleich hohe Karten: je höchstens 6 Einträge, der Rest als „n weitere“
     sw = db.query("SELECT category, COUNT(DISTINCT host_id) AS n FROM host_software GROUP BY category")
+    # Maschinen ohne erstes Inventar (gerade aufgenommen) nur bei den Betriebssystemen – als „noch kein Inventar“
+    # statt Fragezeichen; Kernel, Virtualisierung, Firewall usw. kennt syschecker erst mit dem Inventar
+    reported = [h for h in hosts if h["last_report"]]
     dists = [
-        ("Betriebssysteme", _dist(hosts, "os", link=lambda k: f"/search?q={q(k.split(' ')[0])}", limit=6)),
-        ("Kernel", _dist(hosts, "kernel", link=lambda k: "/kernels", limit=6)),
+        ("Betriebssysteme", _dist(hosts, "os", link=lambda k: f"/search?q={q(k.split(' ')[0])}"
+                                  if k not in (NO_INVENTORY, "unbekannt") else None, limit=6)),
+        ("Kernel", _dist(reported, "kernel", link=lambda k: "/kernels", limit=6)),
         ("Profile", _dist([dict(h, profile="Proxmox-Node" if h.get("pve_node") else h["profile"] or "ohne Profil")
                            for h in hosts], "profile",
                           link=lambda k: f"/profiles/{q(k)}" if k not in ("ohne Profil", "Proxmox-Node") else None, limit=6)),
-        ("Virtualisierung", _dist(hosts, "virt", limit=6)),
-        ("Firewall", _dist(hosts, "fw", link=lambda k: "/network", limit=6)),
-        ("Agent-Versionen", _dist(hosts, "agent", limit=6)),
+        ("Virtualisierung", _dist(reported, "virt", limit=6)),
+        ("Firewall", _dist(reported, "fw", link=lambda k: "/network", limit=6)),
+        ("Agent-Versionen", _dist(reported, "agent", limit=6)),
         ("Software-Kategorien", _dist([], "", counts={r["category"]: r["n"] for r in sw},
                                       link=lambda k: "/software", limit=6)),
         ("Container-Images", _dist(containers, "image", link=lambda k: f"/containers?q={q(k)}", limit=6)),

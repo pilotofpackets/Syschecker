@@ -1504,7 +1504,8 @@ class Database:
         # Fehlschläge, die schon vor dieser Version erfolgreich wiederholt wurden, als erledigt markieren
         self.conn.execute(RESOLVE_SQL + " AND f.resolved_by IS NULL", ())
         # Proxmox-Nodes: feste Kategorie ohne Profil (nur Abgleich) – früher zugeordnete Profile entfernen
-        self.conn.execute("UPDATE hosts SET profile = NULL WHERE pve_node = 1 AND profile IS NOT NULL", ())
+        if {"profile", "pve_node"} <= known.get("hosts", set()):
+            self.conn.execute("UPDATE hosts SET profile = NULL WHERE pve_node = 1 AND profile IS NOT NULL", ())
 
     # -- Grundfunktionen ---------------------------------------------------
 

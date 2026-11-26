@@ -233,3 +233,11 @@ def test_fixed_category_without_profile(app, client, web, api):
     page = web.get(f"/hosts/{hid}").text
     assert "nur Abgleich" in page
     assert "Proxmox-Node" in web.get(f"/hosts/{hid}?tab=drift").text
+
+
+def test_dashboard_without_first_inventory(app, client, web):
+    """Gerade aufgenommene Maschine ohne Inventar: „noch kein Inventar“ statt Fragezeichen, zählt nicht als OS."""
+    enroll(client, "neu01")
+    page = web.get("/dashboard").text
+    assert "noch kein Inventar" in page
+    assert ">? <" not in page and ">?<" not in page
