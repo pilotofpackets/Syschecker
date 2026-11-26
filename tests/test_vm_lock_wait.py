@@ -99,3 +99,39 @@ def test_checked_update_waits_for_lock(app, client, pve):
     db.execute("UPDATE jobs SET pre_snapshot_at = pre_snapshot_at - ? WHERE id = ?", (safety.LOCK_RETRY + 5, jid))
     assert [j["id"] for j in poll(a)] == [jid]
     assert db.get_job(jid)["pre_snapshot"].startswith("guard:sc-guard-")
+
+
+def test_old_lock_failures_are_retried_once(app, client, web, pve):
+    """Vor dem Warten gescheiterte Updates („VM is locked (backup)“) legt syschecker einmal neu an."""
+    db = app.state.db
+    hid, a = vm_host(app, client)
+    msg = "Proxmox-Aufgabe fehlgeschlagen: VM is locked (backup)\nTASK ERROR: VM is locked (backup)"
+
+    def failed_job(params, pre=None):
+        jid = db.create_job(hid, "upgrade", params, "Zeitplan: Sicherheitsupdates jede Nacht")
+        db.execute("UPDATE jobs SET status = 'failed', finished_at = ?, pre_snapshot = ?, output = ? WHERE id = ?",
+                   (int(time.time()) - 3600, pre or f"failed:{msg}", "Snapshot vor dem Update fehlgeschlagen – "
+                    f"das Update wurde NICHT ausgeführt.\n\n{msg}", jid))
+        return jid
+    old = failed_job({"security_only": True})
+    other = failed_job({"packages": ["htop"]}, pre="failed:snapshot feature is not available")   # anderer Grund
+    other_out = db.get_job(other)
+    db.execute("UPDATE jobs SET output = 'snapshot feature is not available' WHERE id = ?", (other,))
+    expired = failed_job({"security_only": False}, pre="failed:VM gesperrt (backup)")             # nach 8 h aufgegeben
+    db.execute("UPDATE jobs SET output = 'Die VM war 8 Stunden lang gesperrt (Backup läuft)' WHERE id = ?", (expired,))
+    assert other_out
+    new = safety.retry_locked_failures(db)
+    assert len(new) == 1
+    job = db.get_job(new[0])
+    assert job["status"] == "pending" and job["params"] == {"security_only": True} and f"#{old}" in job["created_by"]
+    assert db.get_job(old)["auto_retry_id"] == new[0]
+    assert "automatisch mit" in web.get(f"/jobs/{old}").text
+    assert safety.retry_locked_failures(db) == []                             # nur einmal
+    # läuft die Wiederholung durch, gilt der alte Fehlschlag als erledigt
+    assert [j["id"] for j in poll(a)] == new
+    a.post(f"/api/v1/agent/jobs/{new[0]}", json={"status": "success", "exit_code": 0, "output": "ok"})
+    assert db.get_job(old)["resolved_by"] == new[0]
+    # schon nachgeholt (z. B. Zeitplan der nächsten Nacht): kein weiterer Job
+    old2 = failed_job({"security_only": True, "x": 1})
+    later = db.create_job(hid, "upgrade", {"security_only": True, "x": 1}, "Zeitplan")
+    assert safety.retry_locked_failures(db) == [] and db.get_job(old2)["auto_retry_id"] == later

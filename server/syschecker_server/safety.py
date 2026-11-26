@@ -136,6 +136,62 @@ def _wait_gate(db: Database, host: dict, job: dict) -> bool | None:
     return None
 
 
+RETRY_DAYS = 7                       # so alte Fehlschläge wegen gesperrter VM noch automatisch wiederholen
+
+
+def retry_locked_failures(db: Database, at: float | None = None) -> list[int]:
+    """Update-Jobs, die an einer gesperrten VM gescheitert sind („VM is locked (backup)“ – vor dem Warten auf die
+    Sperre), einmal automatisch neu anlegen. Der neue Job wartet bei Bedarf auf die Sperre und auf das Wartungsfenster.
+    Nicht, wenn danach schon derselbe Auftrag gelaufen ist oder ansteht; nicht nach dem Aufgeben (8 h gesperrt);
+    nie auf Proxmox-Nodes. -> neue Job-IDs"""
+    from . import updateguard
+    at = at or now()
+    types = tuple(SNAPSHOT_JOB_TYPES) + tuple(updateguard.GUARD_TYPES)
+    marks = ",".join("?" * len(types))
+    rows = db.query(
+        f"SELECT j.id, j.host_id, j.type, j.params_json, j.immediate, j.pre_snapshot, j.output, h.hostname, h.pve_node "
+        f"FROM jobs j JOIN hosts h ON h.id = j.host_id WHERE j.status = 'failed' AND j.resolved_by IS NULL "
+        f"AND j.auto_retry_id IS NULL AND j.finished_at >= ? AND j.type IN ({marks}) "
+        f"AND (j.pre_snapshot LIKE 'failed:%is locked (%' OR j.output LIKE '%is locked (%') ORDER BY j.id",
+        (int(at - RETRY_DAYS * 86400),) + types)
+    created = []
+    for r in rows:
+        if r["pve_node"] or not lock_from_error((r["pre_snapshot"] or "") + "\n" + (r["output"] or "")):
+            continue
+        newer = db.one("SELECT id FROM jobs WHERE host_id = ? AND type = ? AND params_json = ? AND id > ? "
+                       "AND status IN ('pending', 'running', 'success', 'draft') ORDER BY id LIMIT 1",
+                       (r["host_id"], r["type"], r["params_json"], r["id"]))
+        if newer:                          # schon nachgeholt (z. B. Zeitplan der nächsten Nacht)
+            db.execute("UPDATE jobs SET auto_retry_id = ? WHERE id = ? AND auto_retry_id IS NULL", (newer["id"], r["id"]))
+            continue
+        # erst markieren (nur ein Server legt den neuen Job an), dann anlegen
+        if db.execute("UPDATE jobs SET auto_retry_id = 0 WHERE id = ? AND auto_retry_id IS NULL", (r["id"],)).rowcount != 1:
+            continue
+        try:
+            new_id = db.create_job(r["host_id"], r["type"], json.loads(r["params_json"] or "{}"),
+                                   created_by=f"automatisch: Wiederholung von #{r['id']} (VM war gesperrt)",
+                                   immediate=bool(r["immediate"]))
+        except ValueError as e:
+            log.info("Job %s nicht wiederholt: %s", r["id"], e)
+            continue
+        db.execute("UPDATE jobs SET auto_retry_id = ? WHERE id = ?", (new_id, r["id"]))
+        db.audit("syschecker", "job.retry", f"#{new_id} = #{r['id']} {r['type']} auf {r['hostname']} (VM war gesperrt)")
+        created.append(new_id)
+    return created
+
+
+def retry_task(db: Database):
+    """Scheduler: alle 10 Minuten wegen VM-Sperre gescheiterte Updates nachholen."""
+    last = {"at": 0.0}
+
+    def lock_retry_tick(at: float) -> None:
+        if at - last["at"] < 600:
+            return
+        last["at"] = at
+        retry_locked_failures(db, at)
+    return lock_retry_tick
+
+
 def gate(db: Database, host: dict, job: dict) -> bool:
     """Für deliver_filter: False hält einen Update-Job zurück, bis der Snapshot fertig ist."""
     from . import updateguard

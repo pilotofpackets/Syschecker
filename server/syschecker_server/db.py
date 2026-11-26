@@ -1457,7 +1457,8 @@ class Database:
         ("users", "locked_until", "INTEGER"),
         ("jobs", "pre_snapshot", "TEXT NOT NULL DEFAULT ''"),   # Proxmox-Snapshot vor Updates: pending|ok:…|reused:…|failed:…
         ("jobs", "pre_snapshot_at", "INTEGER"),
-        ("jobs", "lock_wait_since", "INTEGER"),                        # VM gesperrt (Backup …): wartet seit
+        ("jobs", "lock_wait_since", "INTEGER"),
+        ("jobs", "auto_retry_id", "INTEGER"),                          # wegen VM-Sperre gescheitert: automatisch neu als                        # VM gesperrt (Backup …): wartet seit
         ("proxmox_vms", "smbios_uuid", "TEXT NOT NULL DEFAULT ''"),
         ("updates", "first_seen", "INTEGER"),                         # seit wann das Update ansteht
         ("updates", "held_back", "TEXT NOT NULL DEFAULT ''"),        # phased (Ubuntu verteilt gestaffelt) | kept_back

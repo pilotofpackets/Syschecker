@@ -90,7 +90,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - **Update wartet, solange die VM gesperrt ist:** Läuft auf einer Proxmox-VM gerade ein Backup (oder Snapshot,
   Verschieben …), schlägt ein Update-Job nicht mehr mit „VM is locked (backup)“ fehl. syschecker wartet, versucht es
   alle 2 Minuten erneut und führt Snapshot und Update aus, sobald das Backup fertig ist (Wartungsfenster gelten weiter,
-  höchstens 8 Stunden). Am Job steht „wartet: VM gesperrt (Backup läuft) seit …“.
+  höchstens 8 Stunden). Am Job steht „wartet: VM gesperrt (Backup läuft) seit …“. Bereits so gescheiterte Jobs der
+  letzten 7 Tage legt syschecker einmal automatisch neu an.
 - **CIS-Abgleich für Linux** (*Sicherheit → CIS-Abgleich*, Reiter *CIS* je Maschine): OpenSCAP mit den CIS-Profilen von
   ComplianceAsCode (Level 1/2, Server/Workstation) für Ubuntu 22.04/24.04, Debian 12/13, RHEL 8/9 und AlmaLinux 9.
   Prüfinhalt per Knopf (SHA-512 geprüft) oder Upload, Erfüllungsgrad, Regeln mit CIS-Nummer, Begründung und

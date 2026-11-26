@@ -12,6 +12,7 @@
     <dt>Gestartet</dt><dd>{{ job.started_at|dt }}</dd>
     <dt>Beendet</dt><dd>{{ job.finished_at|dt }}</dd>
     {% if snapshot_note %}<dt>Proxmox-Snapshot</dt><dd>{{ snapshot_note }}</dd>{% endif %}
+    {% if job.status == 'failed' and job.auto_retry_id %}<dt>Wiederholt</dt><dd>automatisch mit <a href="/jobs/{{ job.auto_retry_id }}">Job #{{ job.auto_retry_id }}</a> (VM war gesperrt – der neue Job wartet, bis das Backup fertig ist)</dd>{% endif %}
     {% if guard %}<dt>Geprüftes Update</dt><dd><span class="badge {{ guard.color }}">{{ guard.state_label }}</span> {{ guard.label }}{% if guard.message %}<div style="font-size:13px;margin-top:4px">{{ guard.message }}</div>{% endif %}
       <div style="font-size:12.5px;margin-top:4px">{% if guard.job_id != job.id %}<a href="/jobs/{{ guard.job_id }}">Update</a> · {% endif %}{% if guard.verify_job_id and guard.verify_job_id != job.id %}<a href="/jobs/{{ guard.verify_job_id }}">Prüfung</a> · {% endif %}{% if guard.recheck_job_id and guard.recheck_job_id != job.id %}<a href="/jobs/{{ guard.recheck_job_id }}">Prüfung nach dem Zurückspielen</a> · {% endif %}<a href="/settings/proxmox/safety#gepruefte-updates">alle geprüften Updates</a></div>
       {% if guard.log %}<details class="fold"><summary>Ablauf</summary><pre class="cmd" style="font-size:12px">{{ guard.log }}</pre></details>{% endif %}</dd>{% endif %}

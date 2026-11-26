@@ -153,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from . import mobile
     mobile.notifier = notifier
     scheduler.tasks.append(mobile.scheduled_task(db))
+    scheduler.tasks.append(safety.retry_task(db))
     from . import cis
     cis.notifier = notifier
     scheduler.tasks.append(cis.scheduled_task(db))

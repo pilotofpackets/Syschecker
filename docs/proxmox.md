@@ -119,7 +119,10 @@ vor dem Snapshot die Sperre bei Proxmox ab, hält den Job zurück („wartet: VM
 Update folgt automatisch …“) und versucht es alle 2 Minuten erneut. Sobald die Sperre weg ist, entsteht der Snapshot und
 das Update läuft – Backup und Update kommen sich so nicht in die Quere. Wartungsfenster gelten weiter: Endet das
 Fenster vorher, läuft das Update im nächsten Fenster. Nach 8 Stunden Sperre gibt syschecker mit Hinweis auf (Job
-„fehlgeschlagen“, Meldung). Dasselbe gilt für geprüfte Docker-/Git-Updates.
+„fehlgeschlagen“, Meldung). Dasselbe gilt für geprüfte Docker-/Git-Updates. Update-Jobs, die früher an einer
+gesperrten VM gescheitert sind („VM is locked (backup)“, bis 7 Tage zurück), legt syschecker **einmal automatisch neu
+an** (Wartungsfenster gelten); der alte Job zeigt „Wiederholt automatisch mit Job #…“ und gilt nach Erfolg als
+erledigt. Nicht wiederholt wird, wenn derselbe Auftrag danach schon lief oder ansteht.
 
 Schlägt der Snapshot fehl (z. B. Storage ohne Snapshot-Fähigkeit wie LVM-thick oder raw auf Verzeichnis-Storage, zu wenig Platz), wird das Update standardmäßig **nicht** ausgeführt: Der Job schlägt mit Begründung fehl, es gibt eine Benachrichtigung „Job fehlgeschlagen“. Alternativ „Update trotzdem ausführen“.
 
