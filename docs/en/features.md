@@ -3,7 +3,8 @@
 Everything syschecker can do – grouped by area, each briefly summarised, with a link to the detailed guide. As of
 syschecker 0.13, Linux agent 0.11.25. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
 Links marked *(German)* lead to guides that only exist in German so far. German version of this page:
-[../funktionen.md](../funktionen.md).
+[../funktionen.md](../funktionen.md). **Screenshots** of the main pages (German interface):
+[../screenshots/v0.13.0](../screenshots/v0.13.0/README.md), regenerated with `python3 tools/screenshots.py`.
 
 **In one sentence:** syschecker inventories, monitors and controls Linux, Windows and macOS machines as well as
 iPhones/iPads, builds new machines from a blueprint (Proxmox, PXE, USB), backs up Proxmox VMs and checks security –
