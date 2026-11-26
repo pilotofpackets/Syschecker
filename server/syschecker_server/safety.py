@@ -5,6 +5,9 @@
   und liefert den Job erst danach aus. Mehrere Update-Jobs innerhalb von 30 Minuten teilen sich einen Snapshot.
   Alte automatische Snapshots werden aufgeräumt (Anzahl und Höchstalter); andere Snapshots bleiben unberührt.
   Schlägt der Snapshot fehl, wird das Update standardmäßig nicht ausgeführt.
+  Ist die VM gerade **gesperrt** (Backup läuft, Snapshot, Verschieben, Klonen …), schlägt der Job nicht fehl: Er
+  wartet, syschecker versucht es alle ``LOCK_RETRY`` Sekunden erneut und liefert das Update aus, sobald die Sperre weg
+  ist (Wartungsfenster gelten weiter). Nach ``LOCK_WAIT`` gibt er mit Hinweis auf.
 - **Backup vor dem Neu-Aufsetzen**: Ein Snapshot würde beim Löschen der VM mit verschwinden, deshalb sichert
   syschecker die VM vorher einmalig per vzdump auf einen Backup-Storage (auch PBS). Schlägt das fehl, bleibt die
   alte VM unangetastet.
@@ -14,10 +17,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 
-from . import proxmox, runlock
+from . import proxmox, runlock, usertz
 from .db import JOB_TYPES, UPDATE_JOB_TYPES, Database, now
 
 log = logging.getLogger("syschecker.safety")
@@ -31,6 +35,12 @@ BACKUP_TIMEOUT = 4 * 3600
 DEFAULTS = {"snapshot": True, "keep": 3, "max_days": 14, "on_error": "block", "backup_rebuild": True,
             "guard": True, "guard_rollback": True, "guard_wait": 180}
 ON_ERROR = {"block": "Update nicht ausführen (Job schlägt fehl)", "continue": "Update trotzdem ausführen"}
+LOCK_RETRY = 120                     # gesperrte VM: alle 2 min erneut versuchen
+LOCK_WAIT = 8 * 3600                 # … höchstens so lange, dann aufgeben
+LOCK_TEXT = {"backup": "Backup läuft", "snapshot": "Snapshot wird erstellt", "snapshot-delete": "Snapshot wird gelöscht",
+             "rollback": "wird auf einen Snapshot zurückgesetzt", "migrate": "wird verschoben", "clone": "wird geklont",
+             "create": "wird angelegt", "disk": "Platte wird geändert", "suspending": "wird angehalten",
+             "suspended": "angehalten", "copy": "wird kopiert", "mounted": "Platte eingehängt", "config": "Konfiguration gesperrt"}
 
 notifier = None            # wird in main.py gesetzt
 _running = runlock.Guard("snapshot-host", ttl=1800)    # Host-IDs, für die gerade ein Snapshot entsteht
@@ -69,9 +79,68 @@ def save_config(db: Database, form: dict) -> dict:
 # Snapshot vor Updates
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Gesperrte VM (Backup läuft …): warten statt scheitern
+# --------------------------------------------------------------------------
+
+def lock_from_error(msg: str) -> str:
+    """„VM is locked (backup)“ -> "backup"; Sperrdatei-Timeout -> "config"; sonst ""."""
+    m = re.search(r"\bis locked \(([\w-]+)\)", msg or "")
+    if m:
+        return m.group(1)
+    return "config" if re.search(r"can't lock file|got timeout", msg or "", re.I) else ""
+
+
+def lock_text(lock: str) -> str:
+    return LOCK_TEXT.get(lock, lock or "gesperrt")
+
+
+def waiting(state: str) -> str | None:
+    """pre_snapshot = "waiting:<sperre>" -> Sperre (z. B. "backup"), sonst None"""
+    return state[8:] if (state or "").startswith("waiting:") else None
+
+
+def mark_waiting(db: Database, job: dict, lock: str) -> None:
+    """Job bleibt ausstehend; beim nächsten Abruf des Agents (frühestens nach LOCK_RETRY) neuer Versuch.
+    lock_wait_since bleibt beim ersten Mal stehen (für die Höchstdauer)."""
+    db.execute("UPDATE jobs SET pre_snapshot = ?, pre_snapshot_at = ?, lock_wait_since = COALESCE(lock_wait_since, ?) "
+               "WHERE id = ? AND status = 'pending'", (f"waiting:{lock}", now(), now(), job["id"]))
+    log.info("VM von Job %s gesperrt (%s) – Update wartet", job["id"], lock)
+
+
+def vm_lock(client, vm: dict) -> str:
+    """Aktuelle Sperre der VM laut Proxmox ("" = frei)."""
+    try:
+        return str((client.vm_config(vm["node"], vm["vmid"], vm.get("kind") or "qemu") or {}).get("lock") or "")
+    except proxmox.ProxmoxError:
+        return ""                         # Abfrage klappt nicht: der Snapshot selbst meldet die Sperre
+
+
+def _wait_gate(db: Database, host: dict, job: dict) -> bool | None:
+    """Wartender Job (VM war gesperrt): None = jetzt neu versuchen, False = weiter warten (oder aufgegeben)."""
+    lock = waiting(job.get("pre_snapshot") or "")
+    if lock is None:
+        return None
+    since = int(job.get("lock_wait_since") or job.get("pre_snapshot_at") or now())
+    if now() - since > LOCK_WAIT:
+        msg = (f"Die VM war {LOCK_WAIT // 3600} Stunden lang gesperrt ({lock_text(lock)}) – das Update wurde NICHT "
+               f"ausgeführt. Läuft das Backup so lange? Job später „erneut ausführen“.")
+        db.execute("UPDATE jobs SET status = 'failed', pre_snapshot = ?, finished_at = ?, output = ? "
+                   "WHERE id = ? AND status = 'pending'", (f"failed:VM gesperrt ({lock})", now(), msg, job["id"]))
+        if notifier:
+            notifier.emit("job_failed", f"{host.get('hostname')}: Update nicht ausgeführt – VM gesperrt",
+                          msg, host=host)
+        return False
+    if now() - int(job.get("pre_snapshot_at") or since) < LOCK_RETRY:
+        return False
+    return None
+
+
 def gate(db: Database, host: dict, job: dict) -> bool:
     """Für deliver_filter: False hält einen Update-Job zurück, bis der Snapshot fertig ist."""
     from . import updateguard
+    if _wait_gate(db, host, job) is False:
+        return False                      # VM gesperrt (Backup …): später erneut versuchen
     if job["type"] in updateguard.GUARD_TYPES:
         return updateguard.gate(db, host, job)       # Docker/Git: Snapshot, Prüfung, löschen oder zurückspielen
     if job["type"] not in SNAPSHOT_JOB_TYPES:
@@ -124,6 +193,12 @@ def _take(db: Database, job: dict, host: dict, vm: dict, cfg: dict) -> None:
     try:
         cluster = proxmox.get_cluster(db, vm["cluster_id"])
         client = proxmox.ProxmoxClient(cluster, timeout=60) if cluster else None
+        if client:
+            proxmox.locate(db, vm, client)
+            lock = vm_lock(client, vm)
+            if lock:                      # Backup o. Ä. läuft: nicht dazwischenfunken, später erneut
+                mark_waiting(db, job, lock)
+                return
         name = take_snapshot(db, vm, f"syschecker: vor {jtype} (Job #{job['id']})", client)
         db.execute("UPDATE jobs SET pre_snapshot = ?, pre_snapshot_at = ? WHERE id = ?",
                    (f"ok:{name}", now(), job["id"]))
@@ -135,6 +210,9 @@ def _take(db: Database, job: dict, host: dict, vm: dict, cfg: dict) -> None:
             log.info("Alte Snapshots von VM %s nicht aufgeräumt: %s", vm["vmid"], e)
     except (proxmox.ProxmoxError, OSError) as e:
         msg = str(e)[:300]
+        if lock_from_error(msg):          # in der Zwischenzeit gesperrt (Backup gestartet): warten statt scheitern
+            mark_waiting(db, job, lock_from_error(msg))
+            return
         if cfg["on_error"] == "continue":
             db.execute("UPDATE jobs SET pre_snapshot = ? WHERE id = ?", (f"failed:{msg}", job["id"]))
         else:
@@ -203,6 +281,12 @@ def job_note(job: dict) -> str | None:
         return f"Snapshot vorher: {state[7:]} (gemeinsam mit vorherigem Update)"
     if state.startswith("failed:"):
         return f"Snapshot fehlgeschlagen: {state[7:]}"
+    if state.startswith("waiting:"):
+        since = job.get("lock_wait_since") or job.get("pre_snapshot_at")
+        if since:
+            return (f"wartet: VM gesperrt ({lock_text(waiting(state))}) seit {usertz.fmt(since, '%H:%M')} – Update "
+                    f"folgt automatisch, sobald die Sperre weg ist")
+        return f"wartet: VM gesperrt ({lock_text(waiting(state))}) – Update folgt automatisch, sobald die Sperre weg ist"
     if state.startswith("guard:"):
         return f"Snapshot vorher: {state[6:]} (geprüftes Update)" if state[6:] else None
     return None

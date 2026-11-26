@@ -243,10 +243,17 @@ def _vm(db: Database, g: dict) -> dict:
 
 
 def _snapshot(db: Database, gid: int, job: dict, host: dict, vm: dict, cfg: dict) -> None:
+    from . import safety
     jtype = JOB_TYPES.get(job["type"], job["type"])
     try:
         client = _client(db, vm)
         proxmox.locate(db, vm, client)
+        lock = safety.vm_lock(client, vm)
+        if lock:                          # Backup o. Ä. läuft: später von vorn (neuer Eintrag, neuer Snapshot)
+            _log(db, gid, f"VM gesperrt ({safety.lock_text(lock)}) – Update wartet, neuer Versuch in 2 min")
+            db.execute("DELETE FROM update_guards WHERE id = ?", (gid,))
+            safety.mark_waiting(db, job, lock)
+            return
         name = snapshot_name()
         upid = client.snapshot_create(vm["node"], vm["vmid"], name,
                                       f"syschecker: vor {jtype} (Job #{job['id']}) – wird nach bestandener "
@@ -257,6 +264,10 @@ def _snapshot(db: Database, gid: int, job: dict, host: dict, vm: dict, cfg: dict
         _log(db, gid, f"Snapshot {name} von VM {vm['vmid']} angelegt – Update wird ausgeliefert")
     except (proxmox.ProxmoxError, OSError) as e:
         msg = str(e)[:300]
+        if safety.lock_from_error(msg):
+            db.execute("DELETE FROM update_guards WHERE id = ?", (gid,))
+            safety.mark_waiting(db, job, safety.lock_from_error(msg))
+            return
         if cfg.get("on_error") == "continue":
             _set(db, gid, state="update")
             _log(db, gid, f"Snapshot fehlgeschlagen ({msg}) – Update läuft trotzdem, ohne Rückfallebene")

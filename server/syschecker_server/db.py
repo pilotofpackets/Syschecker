@@ -1457,6 +1457,7 @@ class Database:
         ("users", "locked_until", "INTEGER"),
         ("jobs", "pre_snapshot", "TEXT NOT NULL DEFAULT ''"),   # Proxmox-Snapshot vor Updates: pending|ok:…|reused:…|failed:…
         ("jobs", "pre_snapshot_at", "INTEGER"),
+        ("jobs", "lock_wait_since", "INTEGER"),                        # VM gesperrt (Backup …): wartet seit
         ("proxmox_vms", "smbios_uuid", "TEXT NOT NULL DEFAULT ''"),
         ("updates", "first_seen", "INTEGER"),                         # seit wann das Update ansteht
         ("updates", "held_back", "TEXT NOT NULL DEFAULT ''"),        # phased (Ubuntu verteilt gestaffelt) | kept_back
@@ -2049,7 +2050,9 @@ class Database:
         """Ausstehende Jobs übernehmen. deliver(job) -> False hält einen Job zurück (Wartungsfenster)."""
         with self.tx() as c:
             rows = [dict(r) for r in c.execute(
-                "SELECT id, type, params_json, immediate, pre_snapshot FROM jobs WHERE host_id = ? AND status = 'pending' "
+                "SELECT id, type, params_json, immediate, pre_snapshot, pre_snapshot_at, lock_wait_since FROM jobs "
+                "WHERE host_id = ? "
+                "AND status = 'pending' "
                 "ORDER BY id", (host_id,))]
             pve = (c.execute("SELECT pve_node FROM hosts WHERE id = ?", (host_id,)).fetchone() or [0])[0]
             if pve:                  # zweite Sicherung: was nicht erlaubt ist, wird nie ausgeliefert

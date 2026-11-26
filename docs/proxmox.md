@@ -113,6 +113,14 @@ Weitere Update-Jobs desselben Hosts innerhalb von 30 Minuten nutzen denselben Sn
 
 Aufbewahrung: je VM höchstens *n* automatische Snapshots (Standard 3) und höchstens *x* Tage (Standard 14, wird beim Abgleich alle 30 Minuten geprüft). Aufgeräumt werden **nur** Snapshots, deren Name mit `sc-auto-` beginnt.
 
+**VM gesperrt (Backup läuft):** Ist die VM gerade gesperrt – meist weil ein Backup läuft (vzdump/PBS, auch die
+VM-Sicherung von syschecker), sonst Snapshot, Verschieben, Klonen –, schlägt der Job **nicht** fehl. syschecker fragt
+vor dem Snapshot die Sperre bei Proxmox ab, hält den Job zurück („wartet: VM gesperrt (Backup läuft) seit 02:45 –
+Update folgt automatisch …“) und versucht es alle 2 Minuten erneut. Sobald die Sperre weg ist, entsteht der Snapshot und
+das Update läuft – Backup und Update kommen sich so nicht in die Quere. Wartungsfenster gelten weiter: Endet das
+Fenster vorher, läuft das Update im nächsten Fenster. Nach 8 Stunden Sperre gibt syschecker mit Hinweis auf (Job
+„fehlgeschlagen“, Meldung). Dasselbe gilt für geprüfte Docker-/Git-Updates.
+
 Schlägt der Snapshot fehl (z. B. Storage ohne Snapshot-Fähigkeit wie LVM-thick oder raw auf Verzeichnis-Storage, zu wenig Platz), wird das Update standardmäßig **nicht** ausgeführt: Der Job schlägt mit Begründung fehl, es gibt eine Benachrichtigung „Job fehlgeschlagen“. Alternativ „Update trotzdem ausführen“.
 
 Zurückrollen: an der VM (*Proxmox → VMs → VM → Snapshots*) per „zurücksetzen …“ (Admin, Name der VM bestätigen, optional danach starten) – oder in Proxmox selbst. Dort lassen sich auch eigene Snapshots anlegen (Operator, optional mit Arbeitsspeicher) und löschen (Admin). Recht im Token: `VM.Snapshot.Rollback` (in `PVEVMAdmin` enthalten).
