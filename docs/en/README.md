@@ -91,6 +91,7 @@ In German (the interface itself is fully available in English):
 | [../windows.md](../windows.md) | Windows agent, templates, domain join, Windows Update, hardening |
 | [../macos.md](../macos.md) | macOS agent, MDM, software updates, hardening |
 | [../ios.md](../ios.md) | iPhone and iPad: device mode of the app (iOS version, passcode, reminders) |
+| [../funktionen.md](../funktionen.md) | All features by area (German) |
 | [cis.md](cis.md) | CIS check for Linux with OpenSCAP and the ComplianceAsCode CIS profiles |
 | [../clients.md](../clients.md) | client onboarding (GPO, MDM, SSH push), outdated programs |
 | [../git.md](../git.md) | Git projects on servers: roots, clone, pull, start script, deploy keys |
