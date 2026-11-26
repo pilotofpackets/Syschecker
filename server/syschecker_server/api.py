@@ -316,6 +316,21 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
             raise ValueError("Nachricht fehlt")
         clean["message"] = text
         clean["title"] = re.sub(r"[\x00-\x1f\x7f]", " ", str(params.get("title") or "IT-Hinweis")).strip()[:80]
+        # optional: mehrere kurze Mitteilungen (z. B. je Programm eine) – macOS kürzt lange Mitteilungen ab;
+        # ältere Agents zeigen weiter „message“
+        items = params.get("items") or []
+        if not isinstance(items, list) or len(items) > 10:
+            raise ValueError("items: Liste mit höchstens 10 Mitteilungen")
+        clean_items = []
+        for it in items:
+            if not isinstance(it, dict):
+                raise ValueError("items: je Eintrag {title, message}")
+            t = re.sub(r"[\x00-\x1f\x7f]", " ", str(it.get("title") or "")).strip()[:80]
+            m = re.sub(r"[\x00-\x1f\x7f]", " ", str(it.get("message") or "")).strip()[:200]
+            if t or m:
+                clean_items.append({"title": t or clean["title"], "message": m})
+        if clean_items:
+            clean["items"] = clean_items
     if jtype == "mac_harden":
         if params.get("action") not in MAC_HARDEN:
             raise ValueError("Härtung: action " + ", ".join(MAC_HARDEN))

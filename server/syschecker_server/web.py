@@ -981,8 +981,10 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
         if type == "app_update":
             extra = {"all": True} if app_all else {"ids": app_ids}
         if type == "mac_notify":
-            from .appupdates import reminder_text
+            from .appupdates import reminder_items, reminder_text
             extra = {"title": "IT-Hinweis: Updates", "message": message or reminder_text(db, host_id)}
+            if not message:                      # Erinnerung: je Programm eine Mitteilung (Agent ab 0.2.1-mac)
+                extra["items"] = reminder_items(db, host_id)
         if type == "verify":
             from . import verify
             extra = verify.parse(checks)

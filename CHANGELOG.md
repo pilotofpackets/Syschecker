@@ -8,6 +8,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Mac-Erinnerung je Programm:** „Benutzer erinnern“ schickt je veraltetem Programm eine kurze Mitteilung
+  (macOS kürzt lange ab); aus *Veraltete Programme* nur für das gewählte Programm. API: `mac_notify` mit `items`.
 - **Proxmox-Nodes als feste Kategorie** statt Profil: überall „Proxmox-Node“ statt „ohne Profil“, kein Profil
   setzbar (Web, API, Agent-Konfiguration), keine Profil-Abweichungen; früher zugeordnete Profile werden entfernt.
 - Meldung **„VM-Sicherung fertig“** (Push, E-Mail …) mit der übertragenen Menge je VM; Fehlschläge listen die VMs.
@@ -119,6 +121,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ### Behoben
 - macOS/Windows vor dem ersten Inventar: laufende Jobs galten nach 60 s als „Ergebnis nicht angekommen“ (der Server
   erkannte den Mac erst am Inventar) – jetzt schon an der Machine-ID (`mac-…`, `win-…`).
+- **macOS-Agent 0.2.1-mac:** Jobs starteten unter launchd nicht (`nohup` bricht ohne Konsole ab) und blieben auf
+  „läuft“ – jetzt eigener Prozess per NSTask (Rückfall: Shell ohne nohup), Ausgabe je Job in `jobs/job-<Nr>.log`,
+  Job-Prozesse ohne Ergebnis werden nach 2 Minuten mit dieser Ausgabe als fehlgeschlagen gemeldet. Von 0.2.0-mac
+  einmal von Hand aktualisieren (`install.sh` ohne `--token`, siehe docs/macos.md).
 - Dashboard: gerade aufgenommene Maschinen ohne erstes Inventar erscheinen als „noch kein Inventar“ statt mit
   Fragezeichen und zählen nicht als eigenes Betriebssystem, Kernel oder Agent-Version.
 - Der tägliche automatische Abgleich der Sicherheitsmeldungen lief seit dem Umbau für mehrere Server nicht mehr (Fehler

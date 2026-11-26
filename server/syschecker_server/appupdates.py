@@ -305,6 +305,29 @@ def by_app(db: Database) -> list[dict]:
     return sorted(groups.values(), key=lambda g: (not g["risky"], -len(g["hosts"]), g["name"].lower()))
 
 
+NOTIFY_MAX = 8          # höchstens so viele Einzelmitteilungen je Erinnerung, der Rest als Sammelmitteilung
+
+
+def reminder_items(db: Database, host_id: str, only: str | None = None) -> list[dict]:
+    """Je Programm eine kurze Mitteilung (macOS kürzt lange Mitteilungen ab, Aufklappen geht bei Skript-Mitteilungen
+    nicht): „Update: Firefox“ – „128.0 → 131.0 · bitte aktualisieren“. ``only``: nur dieses Programm."""
+    apps = [r for r in outdated(db, host_id) if only is None or r["name"] == only]
+    items = [{"title": f"Update: {r['name']}"[:80],
+              "message": (f"{r['installed']} → {r['available']} · " if r.get("installed") and r.get("available")
+                          else "") + "bitte aktualisieren"} for r in apps]
+    if only is None:
+        os_ups = [r["name"] for r in db.query("SELECT name FROM updates WHERE host_id = ? ORDER BY security DESC, name",
+                                              (host_id,))]
+        if os_ups:
+            items.insert(0, {"title": "macOS-Update", "message": "Systemeinstellungen → Allgemein → Softwareupdate: "
+                             + ", ".join(os_ups[:2]) + (" …" if len(os_ups) > 2 else "")})
+    if len(items) > NOTIFY_MAX:
+        rest = items[NOTIFY_MAX - 1:]
+        items = items[:NOTIFY_MAX - 1] + [{"title": f"{len(rest)} weitere Updates",
+                                           "message": ", ".join(i["title"].removeprefix("Update: ") for i in rest)}]
+    return [{"title": i["title"][:80], "message": i["message"][:200]} for i in items]
+
+
 def reminder_text(db: Database, host_id: str) -> str:
     """Mitteilung an den Mac-Benutzer: was bitte zu aktualisieren ist."""
     apps = [r["name"] for r in outdated(db, host_id)]

@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.0-mac';
+const AGENT_VERSION = '0.2.1-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -672,6 +672,24 @@ function notifyUser(title, message) {
     return sh('/bin/launchctl asuser ' + q(u.uid) + ' /usr/bin/sudo -u ' + q(u.name) + ' /usr/bin/osascript -e ' + q(script)).code === 0;
 }
 
+// Mitteilungen: macOS kürzt lange Texte ab, und ein Klick auf eine Skript-Mitteilung öffnet nur den Skripteditor –
+// deshalb mehrere kurze (z. B. je Programm eine) statt einer langen
+function jobNotify(p) {
+    const items = Array.isArray(p.items) && p.items.length
+        ? p.items.slice(0, 10).map(i => ({ title: String(i.title || p.title || 'IT-Hinweis').slice(0, 80),
+                                           message: String(i.message || '').slice(0, 200) }))
+        : [{ title: String(p.title || 'IT-Hinweis').slice(0, 80), message: String(p.message || '').slice(0, 400) }];
+    const shown = [];
+    for (const [n, i] of items.entries()) {
+        if (n) sys.sleep(1);                         // sonst fasst macOS sie zu einer zusammen
+        if (!notifyUser(i.title, i.message)) break;
+        shown.push(i.title);
+    }
+    if (!shown.length) return { ok: false, output: 'Niemand angemeldet – Mitteilung nicht angezeigt' };
+    return { ok: true, output: shown.length === 1 ? 'Mitteilung angezeigt: ' + shown[0]
+                                                   : shown.length + ' Mitteilungen angezeigt:\n' + shown.join('\n') };
+}
+
 function jobUpgrade(params) {
     const before = getUpdates(true);
     const flag = params.security_only ? '--recommended' : '--all';
@@ -822,12 +840,7 @@ function runJobFile(file) {
             case 'autoupdate_set': res = jobAutoUpdate(!!(job.params || {}).enabled); break;
             case 'diagnose': res = jobDiagnose(job.params || {}); break;
             case 'mac_harden': res = jobHarden(job.params || {}); break;
-            case 'mac_notify': {
-                const p = job.params || {};
-                const shown = notifyUser(String(p.title || 'IT-Hinweis').slice(0, 80), String(p.message || '').slice(0, 400));
-                res = { ok: shown, output: shown ? 'Mitteilung angezeigt' : 'Niemand angemeldet – Mitteilung nicht angezeigt' };
-                break;
-            }
+            case 'mac_notify': res = jobNotify(job.params || {}); break;
             default: res = { ok: false, output: 'Job-Typ ' + job.type + ' gibt es für macOS nicht' };
         }
     } catch (e) { res = { ok: false, output: e.message }; }
@@ -839,12 +852,48 @@ function runJobFile(file) {
 function startJob(job) {
     sh('mkdir -p ' + q(JOB_DIR) + ' && chmod 700 ' + q(JOB_DIR));
     const file = JOB_DIR + '/job-' + job.id + '.json';
+    const logFile = JOB_DIR + '/job-' + job.id + '.log';
     writePrivate(file, JSON.stringify(job));
-    sh('/usr/bin/nohup /usr/bin/osascript -l JavaScript ' + q(PROG) + ' --run-job ' + q(file) + ' >/dev/null 2>&1 &');
-    log('Job ' + job.id + ' (' + job.type + ') gestartet');
+    writePrivate(logFile, '');
+    const args = ['-l', 'JavaScript', PROG, '--run-job', file];
+    // Eigener Prozess je Job, damit lange Jobs (softwareupdate) das Abfragen nicht aufhalten. Nicht über nohup:
+    // unter launchd (ohne Konsole) bricht nohup ab („can't detach from console“) – der Job lief dann nie.
+    // Ausgabe in job-<id>.log statt /dev/null, damit ein Fehlstart sichtbar wird.
+    let how = 'NSTask';
+    try {
+        if (!sys.spawn) throw new Error('kein spawn');
+        sys.spawn('/usr/bin/osascript', args, logFile);
+    } catch (e) {
+        how = 'Shell';
+        sh('( trap "" HUP; exec /usr/bin/osascript ' + args.map(q).join(' ') + ' ) </dev/null >>' + q(logFile) + ' 2>&1 &');
+    }
+    log('Job ' + job.id + ' (' + job.type + ') gestartet (' + how + ')');
+}
+
+// Job-Prozess beendet, aber kein Ergebnis (Absturz, Fehlstart): nicht ewig „läuft“ – als fehlgeschlagen melden,
+// mit dem Ende seiner Ausgabe
+const JOB_START_GRACE = 120;
+
+function reapStaleJobs() {
+    const names = out('ls ' + q(JOB_DIR) + ' 2>/dev/null').split('\n');
+    for (const f of names.filter(n => /^job-\d+\.json$/.test(n))) {
+        const path = JOB_DIR + '/' + f;
+        const res = path.replace(/\.json$/, '.result.json');
+        if (names.includes(f.replace(/\.json$/, '.result.json'))) continue;
+        const age = nowSec() - parseInt(out('stat -f %m ' + q(path)) || '0', 10);
+        // „[j]ob-…“: das Muster passt nicht auf die Befehlszeile der Shell, die pgrep startet
+        if (age < JOB_START_GRACE || out('/usr/bin/pgrep -f ' + q('[' + f[0] + ']' + f.slice(1)))) continue;
+        const job = readJson(path, null);
+        if (!job) continue;
+        const tail = out('tail -n 20 ' + q(path.replace(/\.json$/, '.log')));
+        writePrivate(res, JSON.stringify({ id: job.id, type: job.type, status: 'failed', exit_code: 1, restart: false,
+            output: 'Job-Prozess ohne Ergebnis beendet' + (tail ? ':\n' + tail : ' (keine Ausgabe)') }));
+        log('Job ' + job.id + ': ohne Ergebnis beendet – als fehlgeschlagen gemeldet');
+    }
 }
 
 function sendJobResults(state) {
+    reapStaleJobs();
     const files = out('ls ' + q(JOB_DIR) + ' 2>/dev/null').split('\n').filter(f => /^job-\d+\.result\.json$/.test(f));
     for (const f of files) {
         const path = JOB_DIR + '/' + f;
@@ -856,7 +905,8 @@ function sendJobResults(state) {
         } catch (e) {
             if (e.status !== 404) continue;            // später erneut; 404 = Job dort nicht mehr offen -> verwerfen
         }
-        sh('rm -f ' + q(path) + ' ' + q(path.replace(/\.result\.json$/, '.json')));
+        sh('rm -f ' + q(path) + ' ' + q(path.replace(/\.result\.json$/, '.json')) + ' ' +
+           q(path.replace(/\.result\.json$/, '.log')));
         if (['upgrade', 'refresh', 'autoupdate_set', 'mac_harden'].includes(r.type)) state.nextReport = 0;
         if (r.restart) { log('Neustart nach Agent-Update'); state.exit = true; return; }   // launchd startet neu
     }
@@ -938,6 +988,20 @@ function jxaSys() {
             return d.isNil() ? '' : d.base64EncodedStringWithOptions(0).js;
         },
         write(path, text) { $(text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null); },
+        // Prozess direkt starten (ohne Shell); Ausgabe an logPath (muss existieren)
+        spawn(path, args, logPath) {
+            const task = $.NSTask.alloc.init;
+            task.launchPath = path;
+            task.arguments = args;
+            const fh = $.NSFileHandle.fileHandleForWritingAtPath(logPath);
+            if (fh.isNil()) throw new Error('Protokoll ' + logPath + ' nicht beschreibbar');
+            fh.seekToEndOfFile;
+            task.standardOutput = fh;
+            task.standardError = fh;
+            task.standardInput = $.NSFileHandle.fileHandleWithNullDevice;
+            task.launch;
+            return task.processIdentifier;
+        },
         now() { return Date.now(); },
         sleep(s) { delay(s); },
     };
@@ -955,5 +1019,5 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseSwap, parseDf, parseIfconfig, parseRoute, parseScutilDns, parsePs, parseLsof, parseFirewall,
         parseSoftwareUpdate, parseDsclUsers, parseApps, parseHardware, autoUpdateState, sha512, verifyEd25519,
         parseSecurityLog, logTime,
-        b64decode, compareVersion, getReport, runJobFile, mainLoop, q, AGENT_VERSION };
+        b64decode, compareVersion, getReport, runJobFile, startJob, sendJobResults, mainLoop, q, AGENT_VERSION };
 }

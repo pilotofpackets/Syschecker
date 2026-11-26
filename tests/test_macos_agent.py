@@ -221,7 +221,7 @@ process.stdout.write(JSON.stringify(r));
 def test_signature_check_matches_server(app, client):
     """Der Agent prüft die Signatur des ausgelieferten Agents mit dem Server-Schlüssel – und lehnt Änderungen ab."""
     rel = signing.macos_release(app.state.settings)
-    assert rel["version"] == "0.2.0-mac" and rel["sig"]
+    assert rel["version"] == "0.2.1-mac" and rel["sig"]
     code = client.get("/macos/syschecker-agent.js").content
     sig = client.get("/macos/syschecker-agent.js.sig").text.strip()
     assert signing.verify(base64.b64decode(rel["pubkey"]), code, base64.b64decode(sig))
@@ -234,7 +234,7 @@ process.stdout.write(JSON.stringify([a.verifyEd25519(pub, msg, sig), a.verifyEd2
     r = subprocess.run([NODE, "-e", script, AGENT, rel["pubkey"], sig, base64.b64encode(code).decode()],
                        capture_output=True, text=True, timeout=60)
     assert json.loads(r.stdout) == [True, False], r.stderr
-    assert client.get("/macos/agent-version").json() == {"version": "0.2.0-mac"}
+    assert client.get("/macos/agent-version").json() == {"version": "0.2.1-mac"}
 
 
 @needs_node
@@ -250,8 +250,86 @@ def test_jobs_in_agent(tmp_path):
     assert any("/sbin/shutdown -r +10" in c for c in out["calls"])
     out = run_node(tmp_path, job={"id": 10, "type": "diagnose", "params": {"topic": "unit", "unit": "x; rm -rf /"}})
     assert out["result"]["status"] == "failed" and "Ungültiger Dienstname" in out["result"]["output"]
+    out = run_node(tmp_path, job={"id": 12, "type": "mac_notify", "params": {"title": "IT", "message": "lang …", "items": [
+        {"title": "Update: Firefox", "message": "128 → 131 · bitte aktualisieren"},
+        {"title": "Update: VLC", "message": "3.0.20 → 3.0.21 · bitte aktualisieren"}]}})
+    notes = [c for c in out["calls"] if "display notification" in c]
+    assert len(notes) == 2 and "Update: Firefox" in notes[0] and "Update: VLC" in notes[1]
+    assert out["result"]["status"] == "success" and "2 Mitteilungen angezeigt" in out["result"]["output"]
+    out = run_node(tmp_path, job={"id": 13, "type": "mac_notify", "params": {"title": "IT", "message": "Bitte neu starten"}})
+    assert sum("display notification" in c for c in out["calls"]) == 1 and out["result"]["status"] == "success"
     out = run_node(tmp_path, job={"id": 11, "type": "autoupdate_set", "params": {"enabled": True}})
     assert sum("defaults write" in c for c in out["calls"]) == 6
+
+
+SPAWN_HARNESS = r"""
+// startJob/sendJobResults mit echter Shell: Pfade auf tmp umgebogen, osascript durch ein Skript ersetzt
+const fs = require('fs'), cp = require('child_process');
+const [agentPath, dir, mode] = process.argv.slice(2);
+let src = fs.readFileSync(agentPath, 'utf8').replace("'/Library/Application Support/syschecker'", JSON.stringify(dir))
+    .split('/usr/bin/osascript').join(dir + '/osascript').split('/usr/bin/pgrep').join('pgrep');
+src = src.replace("stat -f %m", "stat -c %Y");          // Linux-stat statt BSD-stat
+fs.writeFileSync(dir + '/agent.js', src);
+const a = require(dir + '/agent.js');
+const posted = [];
+const sys = {
+  sh(cmd) { try { return { code: 0, out: cp.execSync(cmd, { shell: '/bin/sh', encoding: 'utf8' }) }; }
+            catch (e) { return { code: e.status || 1, out: String(e.stdout || '') }; } },
+  read(p) { try { return fs.readFileSync(p, 'utf8'); } catch (e) { return ''; } },
+  readBase64() { return ''; }, write(p, t) { fs.writeFileSync(p, t); }, now() { return Date.now(); }, sleep() {},
+};
+if (mode === 'spawn') sys.spawn = (path, args, log) => {
+  const fd = fs.openSync(log, 'a');
+  cp.spawn(path, args, { detached: true, stdio: ['ignore', fd, fd] }).unref();
+};
+a.setSys(sys, { server_url: 'https://sc.lan', token: 't' });
+a.startJob({ id: 41, type: 'refresh', params: {} });
+a.startJob({ id: 42, type: 'mac_notify', params: {} });   // dieser Prozess stirbt ohne Ergebnis
+cp.execSync('sleep 1');
+const results = fs.readdirSync(dir + '/jobs').sort();
+process.stdout.write(JSON.stringify({ results, log: fs.readFileSync(dir + '/agent.log', 'utf8') }));
+"""
+
+FAKE_OSASCRIPT = """#!/bin/sh
+# Ersatz für osascript: Job 41 schreibt sein Ergebnis, Job 42 stürzt mit Meldung ab
+file="$5"
+case "$file" in
+  *job-41.json) printf '{"id": 41, "type": "refresh", "status": "success", "exit_code": 0, "output": "ok"}' \
+                  > "${file%.json}.result.json" ;;
+  *) echo "execution error: Error: kaputt (-2700)" >&2; exit 1 ;;
+esac
+"""
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["spawn", "shell"])
+def test_jobs_start_in_background_and_report_crashes(tmp_path, mode):
+    """Jobs laufen als eigener Prozess (NSTask bzw. Shell ohne nohup – nohup bricht unter launchd ab); ein Prozess
+    ohne Ergebnis wird nach der Wartezeit mit seiner Ausgabe als fehlgeschlagen gemeldet."""
+    (tmp_path / "osascript").write_text(FAKE_OSASCRIPT)
+    (tmp_path / "osascript").chmod(0o755)
+    (tmp_path / "h.js").write_text(SPAWN_HARNESS)
+    r = subprocess.run([NODE, str(tmp_path / "h.js"), AGENT, str(tmp_path), mode], capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert "job-41.result.json" in out["results"] and "job-42.result.json" not in out["results"]
+    assert "nohup" not in open(AGENT).read().split("function startJob")[1].split("function reapStaleJobs")[0] \
+        .replace("Nicht über nohup", "").replace("bricht nohup ab", "")
+    assert ("(NSTask)" if mode == "spawn" else "(Shell)") in out["log"]
+    assert "kaputt" in (tmp_path / "jobs" / "job-42.log").read_text()
+    # nach der Wartezeit: Job 42 hat kein Ergebnis und keinen Prozess mehr -> als fehlgeschlagen gemeldet
+    old = 1_000_000_000
+    os.utime(tmp_path / "jobs" / "job-42.json", (old, old))
+    reap = (f"const a = require({json.dumps(str(tmp_path / 'agent.js'))}); const fs = require('fs'), cp = "
+            "require('child_process'); a.setSys({ sh(c) { try { return { code: 0, out: cp.execSync(c, { shell: "
+            "'/bin/sh', encoding: 'utf8' }) }; } catch (e) { return { code: e.status || 1, out: '' }; } }, "
+            "read(p) { try { return fs.readFileSync(p, 'utf8'); } catch (e) { return ''; } }, write(p, t) { "
+            "fs.writeFileSync(p, t); }, now() { return Date.now(); } }, { server_url: 'http://127.0.0.1:9', "
+            "token: 't' }); a.sendJobResults({});")
+    subprocess.run([NODE, "-e", reap], capture_output=True, text=True, timeout=60)
+    res = json.loads((tmp_path / "jobs" / "job-42.result.json").read_text())
+    assert res["status"] == "failed" and "ohne Ergebnis beendet" in res["output"] and "kaputt" in res["output"]
 
 
 def mac_report(tmp_path):
@@ -310,9 +388,9 @@ def test_server_side(app, client, api, web, tmp_path):
     assert "macbook-anna" not in web.get("/clients?filter=linux").text
     # Über-Seite und Fußzeile
     about = api.get("/api/v1/about").json()
-    assert about["macos_agent"]["version"] == "0.2.0-mac" and about["macos_agent"]["signed"]
-    assert {"os": "macOS", "version": "0.2.0-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
-    assert "macOS-Agent 0.2.0-mac" in web.get("/").text
+    assert about["macos_agent"]["version"] == "0.2.1-mac" and about["macos_agent"]["signed"]
+    assert {"os": "macOS", "version": "0.2.1-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
+    assert "macOS-Agent 0.2.1-mac" in web.get("/").text
     # Metriken
     assert 'syschecker_hosts{role="client",os="macos",status="online"} 1' in api.get("/api/v1/metrics").text
     # Support-Ende: macOS 13 eingebaut abgelaufen

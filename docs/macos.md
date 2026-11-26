@@ -4,7 +4,7 @@ Macs (Notebooks, Arbeitsplätze) bindet syschecker **nur als Client** ein: keine
 statt offline, Jobs ohne Wartungsfenster, verwaist nach N Tagen – wie Windows- und Linux-Clients (siehe
 [clients.md](clients.md)). Eine Server-Rolle für Macs gibt es nicht.
 
-> **Stand:** Der macOS-Agent ist neu (0.2.0-mac). Die Auswertung der Befehlsausgaben, die Signaturprüfung und das
+> **Stand:** Der macOS-Agent ist neu (0.2.1-mac). Die Auswertung der Befehlsausgaben, die Signaturprüfung und das
 > Installationsskript sind mit nachgebildeten macOS-Befehlen getestet – **auf einem echten Mac ist er noch nicht
 > gelaufen**. Bitte erst auf einem Test-Mac ausprobieren.
 
@@ -43,7 +43,14 @@ Aktualisieren (Registrierung bleibt): dasselbe ohne `--token`. Entfernen: `… |
 Danach aktualisiert sich der Agent selbst (signiert, wie Linux und Windows; bei Clients automatisch).
 
 Prüfen am Mac: `sudo launchctl print system/de.syschecker.agent`, Protokoll
-`/Library/Application Support/syschecker/agent.log`.
+`/Library/Application Support/syschecker/agent.log`. Jeder Job läuft als eigener Prozess; seine Ausgabe steht bis zur
+Rückmeldung in `jobs/job-<Nr>.log`. Endet ein Job-Prozess ohne Ergebnis, meldet der Agent ihn nach 2 Minuten mit
+dieser Ausgabe als fehlgeschlagen.
+
+**Agent 0.2.0-mac aktualisieren:** Dort starteten Jobs unter launchd nicht (sie blieben auf „läuft“, auch
+„Inventar neu melden“ und Mitteilungen). Weil auch das automatische Agent-Update ein Job ist, einmal von Hand
+aktualisieren – derselbe Befehl wie bei der Installation, **ohne** `--token` (die Registrierung bleibt):
+`curl -fsSL https://<server>/macos/install.sh | sudo sh`. Hängende Jobs danach unter *Jobs* abbrechen.
 
 ## Was gemeldet wird
 
@@ -79,7 +86,11 @@ Prüfen am Mac: `sudo launchctl print system/de.syschecker.agent`, Protokoll
   Bestätigung eines Benutzers oder ein MDM – der Job installiert, was ohne geht (Safari, XProtect …), und meldet den
   Rest. Für macOS-Updates auf Apple-Chip-Macs ist das MDM (Declarative Device Management) der richtige Weg.
 - **Neustart:** der angemeldete Benutzer bekommt vorher eine Mitteilung (Vorwarnzeit aus den Client-Einstellungen).
-- **Ohne MDM bleibt es analog:** macOS-Updates auf Apple-Chip-Macs und Programm-Updates installiert der Benutzer. Damit es nicht liegen bleibt: Knopf **„Benutzer erinnern“** (Reiter Updates, oder flottenweit unter *Veraltete Programme*) schickt ihm eine Mitteilung mit den ausstehenden Updates (Job `mac_notify`).
+- **Ohne MDM bleibt es analog:** macOS-Updates auf Apple-Chip-Macs und Programm-Updates installiert der Benutzer. Damit es nicht liegen bleibt: Knopf **„Benutzer erinnern“** (Reiter Updates, oder flottenweit unter *Veraltete Programme*) schickt ihm eine Mitteilung mit den ausstehenden Updates (Job `mac_notify`) – ab Agent 0.2.1-mac **je Programm eine
+  kurze Mitteilung** („Update: Firefox – 128.0 → 131.0 · bitte aktualisieren“, macOS-Updates als eigene, höchstens 8,
+  der Rest gesammelt). macOS kürzt lange Mitteilungen ab, und ein Klick auf eine Skript-Mitteilung öffnet nur den
+  (leeren) Skripteditor – das lässt sich ohne eigene, signierte App nicht ändern. Per API: `mac_notify` mit
+  `message` und optional `items` (bis 10 × `{title, message}`).
 - **Veraltete Programme** (Chrome, Firefox, Zoom, VLC …) erkennt der Server über den öffentlichen Homebrew-Katalog (neu geladen standardmäßig alle 2 Stunden, einstellbar; Programme, die Homebrew nicht kennt, fehlen) – siehe [clients.md](clients.md#veraltete-programme).
 - **Automatische Updates einschalten** (Job/Fix): setzt prüfen, laden, Sicherheits-Antworten, macOS-Updates und
   App-Store-Updates. Ein MDM-Profil überschreibt das.

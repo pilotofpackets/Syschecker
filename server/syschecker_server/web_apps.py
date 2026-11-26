@@ -47,7 +47,8 @@ def _jobs(db: Database, user: str, name: str, jtype: str) -> int:
                 params = validate_job(jtype, {"ids": [r["app_id"]]}, db)
             else:
                 params = validate_job(jtype, {"title": "IT-Hinweis: Updates",
-                                              "message": appupdates.reminder_text(db, r["host_id"])}, db)
+                                              "message": appupdates.reminder_text(db, r["host_id"]),
+                                              "items": appupdates.reminder_items(db, r["host_id"], only=name)}, db)
         except ValueError:
             continue
         db.create_job(r["host_id"], jtype, params, created_by=user, immediate=True)

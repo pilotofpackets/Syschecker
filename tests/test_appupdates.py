@@ -129,8 +129,25 @@ def test_macos_outdated_apps(app, client, api, web):
     job = db.one("SELECT * FROM jobs WHERE type = 'mac_notify'")
     msg = json.loads(job["params_json"])["message"]
     assert "Google Chrome" in msg and "VLC" in msg
+    # je Programm eine kurze Mitteilung (macOS kürzt lange ab)
+    items = json.loads(job["params_json"])["items"]
+    assert [i["title"] for i in items] == ["Update: Google Chrome", "Update: VLC"]
+    assert "129.0.6668.90 → " in items[0]["message"] and items[0]["message"].endswith("bitte aktualisieren")
+    # „Erinnern“ aus der Programmliste: nur dieses Programm
+    api.post("/api/v1/apps/outdated/remind", json={"name": "VLC"})
+    last = db.one("SELECT params_json FROM jobs WHERE type = 'mac_notify' ORDER BY id DESC LIMIT 1")
+    assert [i["title"] for i in json.loads(last["params_json"])["items"]] == ["Update: VLC"]
+    db.execute("DELETE FROM jobs WHERE type = 'mac_notify'")
+    # Validierung: höchstens 10, Steuerzeichen raus
+    r = api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "mac_notify", "params": {
+        "message": "x", "items": [{"title": "a", "message": "b"}] * 11}})
+    assert r.status_code == 400
+    r = api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "mac_notify", "params": {
+        "message": "x", "items": [{"title": "Up\ndate", "message": "neu"}]}})
+    assert r.status_code == 200
+    stored = db.one("SELECT params_json FROM jobs WHERE id = ?", (r.json()["job_id"],))["params_json"]
+    assert json.loads(stored)["items"] == [{"title": "Up date", "message": "neu"}]
     assert api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "app_update", "params": {"all": True}}).status_code == 400
-    assert api.post("/api/v1/apps/outdated/remind", json={"name": "VLC"}).json() == {"jobs": 1}
     # Katalog neu: VLC aktuell
     appupdates.sync_casks(db, fetch=lambda url: json.dumps(CASKS[:2]).encode())
     assert {r["name"] for r in appupdates.outdated(db, hid)} == {"Google Chrome"}
