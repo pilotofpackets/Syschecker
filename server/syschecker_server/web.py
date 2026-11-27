@@ -838,8 +838,13 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if host.get("os_id") in ("windows", "macos"):          # eigene, schlankere Seiten für Windows und macOS
         ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
                                     "changes", "jobs", "perf") else "overview"
-        ctx["packages"] = db.query("SELECT name, arch, version FROM packages WHERE host_id = ? AND name LIKE ? "
+        ctx["packages"] = db.query("SELECT name, arch, version, source FROM packages WHERE host_id = ? AND name LIKE ? "
                                    "ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
+        if host.get("os_id") == "macos":
+            # Herkunft laut system_profiler (obtained_from): Apple-Systemprogramme getrennt von nachträglich
+            # installierten (App Store, identifizierte Entwickler, unbekannt)
+            ctx["mac_user_apps"] = [p for p in ctx["packages"] if (p["source"] or "") != "apple"]
+            ctx["mac_apple_apps"] = [p for p in ctx["packages"] if (p["source"] or "") == "apple"]
         ctx["services"] = db.query("SELECT * FROM services WHERE host_id = ? ORDER BY name COLLATE NOCASE", (host_id,))
         ctx["users"] = db.query("SELECT * FROM host_users WHERE host_id = ? ORDER BY admin DESC, name", (host_id,))
         ctx["ips"] = db.query("SELECT * FROM ip_addresses WHERE host_id = ? ORDER BY iface, family", (host_id,))

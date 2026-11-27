@@ -8,6 +8,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Mac-Programme nach Herkunft:** Reiter *Programme* zeigt zuerst die vom Benutzer installierten (App Store,
+  identifizierter Entwickler, unbekannte Herkunft), die Apple-Systemprogramme eingeklappt darunter.
 - **Mac-Erinnerung je Programm:** „Benutzer erinnern“ schickt je veraltetem Programm eine kurze Mitteilung
   (macOS kürzt lange ab); aus *Veraltete Programme* nur für das gewählte Programm. API: `mac_notify` mit `items`.
 - **Proxmox-Nodes als feste Kategorie** statt Profil: überall „Proxmox-Node“ statt „ohne Profil“, kein Profil

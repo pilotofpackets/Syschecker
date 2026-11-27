@@ -58,7 +58,7 @@ aktualisieren – derselbe Befehl wie bei der Installation, **ohne** `--token` (
 |---|---|
 | macOS-Version, Build, Kernel, Uptime | `sw_vers`, `uname`, `sysctl kern.boottime` |
 | Modell, Chip, Seriennummer, RAM | `system_profiler SPHardwareDataType` |
-| Programme | `system_profiler SPApplicationsDataType` (stündlich) |
+| Programme | `system_profiler SPApplicationsDataType` (stündlich); Reiter *Programme* trennt nach Herkunft (`obtained_from`): **vom Benutzer installiert** (App Store, identifizierter Entwickler, unbekannte Herkunft) und eingeklappt die **Apple-Systemprogramme** |
 | Ausstehende Updates | `softwareupdate -l` (alle 6 Stunden und nach Update-Jobs) |
 | Netzwerk, DNS, Gateway | `ifconfig`, `ipconfig getpacket` (DHCP), `route`, `scutil --dns` |
 | Lauschende Ports mit Programm | `lsof -iTCP -sTCP:LISTEN -iUDP`, `ps` |

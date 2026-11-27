@@ -382,6 +382,11 @@ def test_server_side(app, client, api, web, tmp_path):
     assert "Apple-Sicherheitshinweise" in web.get(f"/hosts/{hid}?tab=security").text
     net = web.get(f"/hosts/{hid}?tab=network").text
     assert "/Applications/zoom.us.app" in net and "Programm zugelassen" in net
+    # Programme: nachträglich installiert getrennt von Apple-Systemprogrammen (Herkunft laut system_profiler)
+    sw = web.get(f"/hosts/{hid}?tab=software").text
+    user_part, apple_part = sw.split("Apple-Systemprogramme", 1)
+    assert "zoom.us" in user_part and "identifizierter Entwickler" in user_part and "Safari" not in user_part
+    assert "Safari" in apple_part
     jobs = web.get(f"/hosts/{hid}?tab=jobs").text
     assert "com.openssh.sshd" in jobs and "Defender" not in jobs
     assert "macbook-anna" in web.get("/clients?filter=macos").text

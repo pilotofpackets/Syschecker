@@ -109,8 +109,16 @@
   <div class="panel">
     <form method="get" class="form-row"><input type="hidden" name="tab" value="software"><input type="search" name="q" value="{{ q }}" placeholder="Programm suchen"><button class="secondary" type="submit">Suchen</button></form>
     <p class="muted" style="font-size:12px">Programme laut <code>system_profiler</code> (stündlich). Installieren: über euer MDM oder den App Store – syschecker installiert auf Macs keine Programme.</p>
-    <table><tr><th>Programm</th><th>Version</th></tr>
-      {% for p in packages %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td></tr>{% else %}<tr><td colspan="2" class="muted">Keine Programme gemeldet.</td></tr>{% endfor %}</table>
+    {% set ORIGIN = {'mac_app_store': ('App Store', 'ok'), 'identified_developer': ('identifizierter Entwickler', ''), 'unknown': ('unbekannte Herkunft', 'warn')} %}
+    <h2 style="font-size:16px;margin:14px 0 6px">Vom Benutzer installiert <span class="muted" style="font-weight:400">{{ mac_user_apps|length }}</span></h2>
+    <p class="muted" style="font-size:12px;margin-top:0">Nachträglich installierte Programme – „unbekannte Herkunft“ heißt: nicht aus dem App Store und nicht von einem bei Apple registrierten Entwickler signiert.</p>
+    <table><tr><th>Programm</th><th>Version</th><th>Herkunft</th></tr>
+      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td></tr>
+      {% else %}<tr><td colspan="3" class="muted">{{ 'Keine Treffer.' if q else 'Keine nachträglich installierten Programme gemeldet.' }}</td></tr>{% endfor %}</table>
+    <details style="margin-top:14px"{% if q and mac_apple_apps %} open{% endif %}><summary><strong>Apple-Systemprogramme</strong> <span class="muted">{{ mac_apple_apps|length }} – mit macOS ausgeliefert, aktualisiert über Softwareupdate</span></summary>
+      <table style="margin-top:6px"><tr><th>Programm</th><th>Version</th></tr>
+        {% for p in mac_apple_apps %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td></tr>{% else %}<tr><td colspan="2" class="muted">Keine.</td></tr>{% endfor %}</table>
+    </details>
   </div>
 
 {% elif tab == 'network' %}
