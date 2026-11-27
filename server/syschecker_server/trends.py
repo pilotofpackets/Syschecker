@@ -10,8 +10,14 @@ Gesammelt wird alle 5 Minuten aus dem, was ohnehin da ist – keine zusätzliche
   auch die Platte. Keine Anmeldung an der Maschine.
 * **Antwortzeit** aus dem Ping von syschecker; „keine Antwort“ zählt in die Erreichbarkeit.
 
-Rohwerte bleiben 14 Tage, stündliche Mittel- und Spitzenwerte 400 Tage (``cleanup``). Abgefragt wird je Zeitraum in
-festen Abschnitten (1 Tag → 5 min … 1 Jahr → 1 Tag), höchstens rund 370 Punkte je Kurve.
+* **Minutenwerte vom Agent** (Linux ab 0.11.26, Windows ab 0.14.0-win, macOS ab 0.2.2-mac): der Agent misst alle
+  10 s (Windows/macOS 30 s), fasst je Minute Mittel und Spitze zusammen (CPU, Arbeitsspeicher, Last) und liefert sie
+  mit dem Bericht – auch nachträglich, wenn der Server eine Weile nicht erreichbar war (bis 24 h). Kurze Spitzen,
+  die im 5-Minuten-Mittel verschwinden, bleiben so sichtbar (``cpu_max``/``mem_max``).
+
+Rohwerte bleiben 14 Tage (Minutenwerte 2 Tage), stündliche Mittel- und Spitzenwerte 400 Tage (``cleanup``). Abgefragt
+wird je Zeitraum in festen Abschnitten (6 Stunden → 1 min, 1 Tag → 5 min … 1 Jahr → 1 Tag), höchstens rund 370 Punkte
+je Kurve.
 """
 
 from __future__ import annotations
@@ -25,10 +31,13 @@ log = logging.getLogger("syschecker.trends")
 
 SAMPLE_EVERY = 300
 RAW_DAYS = 14
+FINE_DAYS = 2               # Minutenwerte vom Agent
+FINE_BACKFILL = 26 * 3600   # so alt dürfen nachgelieferte Minutenwerte sein
 HOURLY_DAYS = 400
 PING_FRESH = 180            # Ping-Ergebnis zählt, wenn es höchstens 3 min alt ist
 PVE_FRESH = 900             # Proxmox-Inventar höchstens 15 min alt
 RANGES = {                  # Zeitraum: (Spanne, Abschnitt)
+    "6h": (6 * 3600, 60),
     "1d": (86400, 300),
     "7d": (7 * 86400, 1800),
     "30d": (30 * 86400, 7200),
@@ -96,6 +105,43 @@ def _ping(row: dict, at: int) -> tuple[float | None, int | None]:
     return round(float(row["ping_ms"]), 2), 1
 
 
+def _num(v, hi: float) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v:
+        return None
+    return round(max(0.0, min(hi, float(v))), 2)
+
+
+def ingest(db: Database, host_id: str, metrics, at: int | None = None) -> int:
+    """Minutenwerte aus dem Bericht übernehmen: [{ts, cpu, cpu_max, mem, mem_max, load}] (ts = Minutenbeginn).
+    Zu alte, zukünftige und unplausible Einträge fallen weg; höchstens 1500 je Bericht."""
+    if not isinstance(metrics, list) or not metrics:
+        return 0
+    at = int(at or now())
+    rows = []
+    for m in metrics[-1500:]:
+        if not isinstance(m, dict) or isinstance(m.get("ts"), bool) or not isinstance(m.get("ts"), (int, float)):
+            continue
+        ts = int(m["ts"]) // 60 * 60
+        if ts < at - FINE_BACKFILL or ts > at + 120:
+            continue
+        cpu, mem = _num(m.get("cpu"), 100), _num(m.get("mem"), 100)
+        cpu_max, mem_max = _num(m.get("cpu_max"), 100), _num(m.get("mem_max"), 100)
+        load = _num(m.get("load"), 1000)
+        if cpu is None and mem is None and load is None:
+            continue
+        rows.append((host_id, ts, cpu, max(cpu, cpu_max or 0) if cpu is not None else cpu_max, load, mem,
+                     max(mem, mem_max or 0) if mem is not None else mem_max))
+    if rows:
+        with db.tx() as c:
+            for r in rows:
+                # Upsert: fällt eine Minute auf dieselbe Sekunde wie eine 5-Minuten-Messung (Ping), bleibt deren Rest
+                c.execute("INSERT INTO metric_samples(subject, ts, cpu, cpu_max, load, mem, mem_max) "
+                          "VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(subject, ts) DO UPDATE SET cpu = excluded.cpu, "
+                          "cpu_max = excluded.cpu_max, load = excluded.load, mem = excluded.mem, "
+                          "mem_max = excluded.mem_max", r)
+    return len(rows)
+
+
 def sample(db: Database, at: int | None = None, seen: dict | None = None) -> int:
     """Eine Messung für alle Hosts und fremden VMs. ``seen`` merkt sich je Host den zuletzt übernommenen Bericht."""
     at = int(at or now())
@@ -123,8 +169,11 @@ def sample(db: Database, at: int | None = None, seen: dict | None = None) -> int
                          ping, up))
     with db.tx() as c:
         for r in rows:
-            c.execute("INSERT OR REPLACE INTO metric_samples(subject, ts, cpu, load, mem, disk, ping, up) "
-                      "VALUES(?, ?, ?, ?, ?, ?, ?, ?)", r)
+            c.execute("INSERT INTO metric_samples(subject, ts, cpu, load, mem, disk, ping, up) "
+                      "VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(subject, ts) DO UPDATE SET "
+                      "cpu = COALESCE(excluded.cpu, metric_samples.cpu), load = COALESCE(excluded.load, "
+                      "metric_samples.load), mem = COALESCE(excluded.mem, metric_samples.mem), disk = excluded.disk, "
+                      "ping = excluded.ping, up = excluded.up", r)
     return len(rows)
 
 
@@ -138,7 +187,8 @@ def rollup(db: Database, at: int | None = None) -> int:
         return 0
     cur = db.execute(
         "INSERT OR REPLACE INTO metric_hourly(subject, hour, cpu, cpu_max, load, mem, mem_max, disk, ping, ping_max, "
-        "up, n) SELECT subject, (ts / 3600) * 3600, AVG(cpu), MAX(cpu), AVG(load), AVG(mem), MAX(mem), MAX(disk), "
+        "up, n) SELECT subject, (ts / 3600) * 3600, AVG(cpu), MAX(COALESCE(cpu_max, cpu)), AVG(load), AVG(mem), "
+        "MAX(COALESCE(mem_max, mem)), MAX(disk), "
         "AVG(ping), MAX(ping), AVG(up), COUNT(*) FROM metric_samples WHERE ts >= ? AND ts < ? "
         "GROUP BY subject, (ts / 3600)", (start, upto))
     db.set_setting("trends_rollup_until", str(upto))
@@ -148,6 +198,9 @@ def rollup(db: Database, at: int | None = None) -> int:
 def prune(db: Database, at: int | None = None) -> int:
     at = int(at or now())
     n = db.execute("DELETE FROM metric_samples WHERE ts < ?", (at - RAW_DAYS * 86400,)).rowcount
+    # Minutenwerte nur 2 Tage – danach tragen die 5-Minuten-Werte und die Stundenwerte (mit Spitzen) den Verlauf
+    n += db.execute("DELETE FROM metric_samples WHERE ts < ? AND (cpu_max IS NOT NULL OR mem_max IS NOT NULL)",
+                    (at - FINE_DAYS * 86400,)).rowcount
     n += db.execute("DELETE FROM metric_hourly WHERE hour < ?", (at - HOURLY_DAYS * 86400,)).rowcount
     # gelöschte Hosts und VMs
     for table in ("metric_samples", "metric_hourly"):
@@ -171,8 +224,8 @@ def series(db: Database, subject: str, range_: str = "1d", at: int | None = None
     since = at - span
     if span <= RAW_DAYS * 86400 // 2:
         rows = db.query(
-            "SELECT (ts / ?) * ? AS t, AVG(cpu) AS cpu, MAX(cpu) AS cpu_max, AVG(load) AS load, AVG(mem) AS mem, "
-            "MAX(mem) AS mem_max, MAX(disk) AS disk, AVG(ping) AS ping, MAX(ping) AS ping_max, AVG(up) AS up, "
+            "SELECT (ts / ?) * ? AS t, AVG(cpu) AS cpu, MAX(COALESCE(cpu_max, cpu)) AS cpu_max, AVG(load) AS load, "
+            "AVG(mem) AS mem, MAX(COALESCE(mem_max, mem)) AS mem_max, MAX(disk) AS disk, AVG(ping) AS ping, MAX(ping) AS ping_max, AVG(up) AS up, "
             "COUNT(*) AS n FROM metric_samples WHERE subject = ? AND ts >= ? GROUP BY t ORDER BY t",
             (bucket, bucket, subject, since))
     else:

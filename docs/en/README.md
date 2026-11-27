@@ -21,7 +21,7 @@ installation. The web interface, API texts, e-mails and the app are available in
   DSA/DLA, Rocky, Alma, SUSE; data from osv.dev or an internal mirror) with CVEs and what helps per host.
 - **Health**: disks filling up (with a forecast when they will be full), failed services, expiring TLS certificates,
   memory/load, end of OS support, VMs without a recent backup; **performance trends** of CPU, memory, disk and response
-  time for 1 day to 1 year, also for foreign VMs without agent.
+  time for 6 hours to 1 year (per-minute values with peaks), also for foreign VMs without agent.
 - **On call**: critical events become alerts that someone has to acknowledge; rotation with overrides, escalation
   (on call → backup → admins) via e-mail, app push and ntfy – [oncall.md](oncall.md).
 - **Baseline security**: score per host (SSH root/password login, firewall, automatic updates, accounts without

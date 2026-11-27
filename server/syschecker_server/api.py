@@ -794,6 +794,12 @@ def agent_report(request: Request, report: dict[str, Any] = Body(...), host: dic
                 vulns.notify_new(notifier, db, new_vulns)
     step("vulns", match_vulns)
 
+    def fine_metrics():
+        # Minutenwerte (Mittel und Spitze), auch nachgeliefert nach einer Unterbrechung
+        from . import trends
+        trends.ingest(db, host["id"], report.get("metrics"))
+    step("metrics", fine_metrics)
+
     def role():
         from . import clients
         clients.update_role(db, host["id"])
@@ -988,12 +994,12 @@ def get_task(task_id: int, db: Database = Depends(get_db)):
 
 @router.get("/hosts/{host_id}/trends", tags=["admin"], dependencies=admin)
 def get_host_trends(host_id: str, range_: str = Query("1d", alias="range",
-                                                       description="1d | 7d | 30d | 90d | 1y"),
+                                                       description="6h | 1d | 7d | 30d | 90d | 1y"),
                     db: Database = Depends(get_db)):
     """Verlauf von CPU, Systemlast je Kern, Arbeitsspeicher, Platte (am vollsten belegtes Laufwerk) und Antwortzeit.
 
     Je Abschnitt Mittelwert und Spitze (``cpu_max``, ``mem_max``, ``ping_max``), ``up`` = Anteil der Pings mit
-    Antwort in %. ``summary`` fasst den Zeitraum zusammen (``availability`` = Erreichbarkeit in %)."""
+    Antwort in %. Spitzen aus den Minutenwerten der Agents (alle 10–30 s gemessen); ``6h`` in Minuten-Abschnitten. ``summary`` fasst den Zeitraum zusammen (``availability`` = Erreichbarkeit in %)."""
     _host_or_404(db, host_id)
     from . import trends
     try:

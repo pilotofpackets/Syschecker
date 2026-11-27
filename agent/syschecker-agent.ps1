@@ -12,7 +12,7 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.13.1-win'
+$AgentVersion = '0.14.0-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
@@ -988,6 +988,76 @@ function Send-JobResults {
 }
 
 # --------------------------------------------------------------------------
+# Auslastung: alle 30 s messen (im Akkubetrieb alle 2 min), je Minute Mittel und Spitze; der Bericht nimmt die
+# fertigen Minuten mit, was nicht ankam, bleibt bis zu 24 h im Puffer
+# --------------------------------------------------------------------------
+
+$script:MetricMinutes = New-Object System.Collections.ArrayList
+$script:MetricCur = $null
+$script:LastSample = [datetime]::MinValue
+
+function Add-MetricSample([int64]$At, [hashtable]$Values) {
+    $minute = [int64]([Math]::Floor($At / 60) * 60)
+    if ($script:MetricCur -and $script:MetricCur.ts -ne $minute) { Close-MetricMinute }
+    if (-not $script:MetricCur) { $script:MetricCur = @{ ts = $minute; acc = @{} } }
+    foreach ($k in $Values.Keys) {
+        $v = [double]$Values[$k]
+        if (-not $script:MetricCur.acc.ContainsKey($k)) { $script:MetricCur.acc[$k] = @(0.0, $v, 0) }
+        $a = $script:MetricCur.acc[$k]
+        $script:MetricCur.acc[$k] = @(($a[0] + $v), [Math]::Max($a[1], $v), ($a[2] + 1))
+    }
+}
+
+function Close-MetricMinute {
+    $cur = $script:MetricCur
+    $script:MetricCur = $null
+    if (-not $cur -or $cur.acc.Count -eq 0) { return }
+    $item = @{ ts = $cur.ts }
+    foreach ($k in $cur.acc.Keys) {
+        $a = $cur.acc[$k]
+        $item[$k] = [Math]::Round($a[0] / $a[2], 2)
+        $item["$($k)_max"] = [Math]::Round($a[1], 2)
+    }
+    [void]$script:MetricMinutes.Add($item)
+    while ($script:MetricMinutes.Count -gt 1440) { $script:MetricMinutes.RemoveAt(0) }
+}
+
+function Measure-Load {
+    $since = ((Get-Date) - $script:LastSample).TotalSeconds
+    if ($since -lt 30) { return }
+    if ($since -lt 120) {                         # Akkubetrieb (Notebook entlädt): nur alle 2 min messen
+        try {
+            if (@(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Where-Object { $_.BatteryStatus -eq 1 }).Count) { return }
+        } catch { }
+    }
+    $script:LastSample = Get-Date
+    try {
+        $vals = @{}
+        $p = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction Stop
+        $vals.cpu = [Math]::Min(100.0, [Math]::Max(0.0, [double]$p.PercentProcessorTime))
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        if ([double]$os.TotalVisibleMemorySize -gt 0) {
+            $vals.mem = 100.0 * ([double]$os.TotalVisibleMemorySize - [double]$os.FreePhysicalMemory) / [double]$os.TotalVisibleMemorySize
+        }
+        Add-MetricSample ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) $vals
+    } catch { }
+}
+
+function Get-MetricMinutes {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    if ($script:MetricCur -and $script:MetricCur.ts -lt [Math]::Floor($now / 60) * 60) { Close-MetricMinute }
+    return @($script:MetricMinutes.ToArray())
+}
+
+function Confirm-MetricMinutes($Items) {
+    $sent = @{}
+    foreach ($i in @($Items)) { if ($i) { $sent[[string]$i.ts] = $true } }
+    $keep = @($script:MetricMinutes.ToArray() | Where-Object { -not $sent.ContainsKey([string]$_.ts) })
+    $script:MetricMinutes = New-Object System.Collections.ArrayList
+    foreach ($k in $keep) { [void]$script:MetricMinutes.Add($k) }
+}
+
+# --------------------------------------------------------------------------
 # Hauptschleife
 # --------------------------------------------------------------------------
 
@@ -1006,10 +1076,14 @@ while ($true) {
         Write-Log "Aufgewacht nach $([int]((Get-Date) - $lastLoop).TotalSeconds) s – melde sofort"
         $script:NextReport = [datetime]::MinValue
     }
+    Measure-Load
     try {
         Send-JobResults
         if ((Get-Date) -ge $script:NextReport) {
-            $resp = Invoke-Api 'POST' '/api/v1/agent/report' (Get-Report)
+            $rep = Get-Report
+            $rep.metrics = @(Get-MetricMinutes)
+            $resp = Invoke-Api 'POST' '/api/v1/agent/report' $rep
+            Confirm-MetricMinutes $rep.metrics
             if ($resp.report_interval) { $reportEvery = [int]$resp.report_interval }
             if ($resp.heartbeat_interval) { $heartbeat = [int]$resp.heartbeat_interval }
             $script:CollectDhcp = [bool]$resp.collect_dhcp

@@ -638,6 +638,7 @@
  "test -s \"$IMG\" || { echo \"FEHLER: $IMG fehlt – Download prüfen\"; exit 1; }",
  "test-*, *-tmp",
  "tline",
+ "tpeak",
  "tpoint",
  "trap 'echo \"FEHLER – halb angelegte VM $ID wird entfernt\"; qm destroy $ID --purge >/dev/null 2>&1' ERR",
  "true",

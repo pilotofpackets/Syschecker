@@ -2,7 +2,7 @@
 
 Alles, was syschecker kann – nach Bereichen geordnet, je kurz zusammengefasst, mit Verweis auf die ausführliche
 Anleitung. English: [en/features.md](en/features.md). **Screenshots** der wichtigsten Seiten:
-[screenshots/v0.13.0](screenshots/v0.13.0/README.md) (neu erzeugen mit `python3 tools/screenshots.py`). Stand: syschecker 0.13, Linux-Agent 0.11.25. Was wann dazukam, steht im [CHANGELOG](../CHANGELOG.md).
+[screenshots/v0.13.0](screenshots/v0.13.0/README.md) (neu erzeugen mit `python3 tools/screenshots.py`). Stand: syschecker 0.13, Linux-Agent 0.11.26. Was wann dazukam, steht im [CHANGELOG](../CHANGELOG.md).
 
 **In einem Satz:** syschecker inventarisiert, überwacht und steuert Linux-, Windows- und macOS-Maschinen sowie
 iPhones/iPads, baut neue Maschinen per Bauplan (Proxmox, PXE, USB), sichert Proxmox-VMs und prüft die Sicherheit –
@@ -103,7 +103,8 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
 - Festplatte/Inodes fast voll mit **Prognose „voll in N Tagen“**, fehlgeschlagene systemd-Dienste, ablaufende
   **TLS-Zertifikate** (Dateien und lokale Ports), anhaltend knapper RAM oder hohe Last, Sicherheitsupdates zu lange
   offen, **Support-Ende des Betriebssystems**, VMs ohne aktuelles Backup. [zustand.md](zustand.md)
-- **Verläufe** von CPU, RAM, Platte und Antwortzeit (1 Tag bis 1 Jahr, auch für VMs ohne Agent).
+- **Verläufe** von CPU, RAM, Platte und Antwortzeit (6 Stunden bis 1 Jahr, auch für VMs ohne Agent); der Agent misst
+  alle 10–30 s und liefert Minutenwerte mit **Spitzen**, bei Ausfall bis 24 h nachgeliefert.
 - **Wartungsmodus** je Host oder Gruppe (keine Meldungen), Grenzwerte einstellbar, „ignorieren“ je Host.
 - Erreichbarkeit per Ping und Lebenszeichen; Offline-Gründe werden angezeigt.
 

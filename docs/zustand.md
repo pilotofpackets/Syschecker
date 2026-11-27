@@ -27,21 +27,31 @@ Ausnahmen: Mounts wie `/snap/*` und `/boot/efi` sowie Units per Muster (z. B. `e
 
 | Diagramm | Woher | Hinweis |
 |---|---|---|
-| **CPU-Auslastung** in % | Linux-Agent ab **0.11.20** (aus `/proc/stat`, gemittelt zwischen zwei Berichten), Windows-Agent, fremde VM: Proxmox | Ältere Linux-Agents und macOS: stattdessen **Systemlast je Kern** (1-min-Mittel) |
+| **CPU-Auslastung** in % | Linux-Agent ab **0.11.20** (aus `/proc/stat`), Windows-Agent, macOS-Agent ab **0.2.2-mac** (Summe aus `ps`), fremde VM: Proxmox | Ältere Linux- und macOS-Agents: stattdessen **Systemlast je Kern** (1-min-Mittel) |
 | **Arbeitsspeicher** belegt in % | Agent (wie `free`, Spalte „available“), fremde VM: Proxmox | gestrichelt: RAM-Grenzwert |
 | **Platte** in % | das am vollsten belegte Laufwerk; fremde VM nur bei Containern (LXC) | gestrichelt: Grenzwerte Warnung/kritisch |
 | **Antwortzeit** in ms | Ping von syschecker | rote Marken am Boden = Abschnitte ohne Antwort; oben steht die **Erreichbarkeit** in % |
 
-- **Zeitraum:** 1 Tag, 7 Tage, 30 Tage, 90 Tage, 1 Jahr (die Auswahl merkt sich der Browser). Je Abschnitt (5 min,
-  30 min, 2 h, 6 h, 1 Tag) zeigt die Linie den **Mittelwert**; beim Zeigen mit der Maus (oder Tastatur: Diagramm
-  anwählen, ←/→, Pos1/Ende) stehen über allen vier Diagrammen Zeitpunkt, Wert und – wo höher – die **Spitze**.
+- **Zeitraum:** 6 Stunden, 1 Tag, 7 Tage, 30 Tage, 90 Tage, 1 Jahr (die Auswahl merkt sich der Browser). Je Abschnitt
+  (1 min, 5 min, 30 min, 2 h, 6 h, 1 Tag) zeigt die Linie den **Mittelwert**, die dünne gestrichelte Linie bei CPU und
+  Arbeitsspeicher die **Spitze**, wo sie sich abhebt; beim Zeigen mit der Maus (oder Tastatur: Diagramm anwählen, ←/→,
+  Pos1/Ende) stehen über allen vier Diagrammen Zeitpunkt, Wert und – wo höher – die Spitze.
 - **Lücken** in der Linie: In der Zeit kam kein Bericht (Host aus, Agent gestoppt, VM aus) – syschecker erfindet keine
   Werte. **Als Tabelle** zeigt alle Abschnitte zum Nachlesen.
-- **Gemessen** wird alle 5 Minuten auf dem Server, aus dem, was ohnehin gemeldet wird – keine zusätzliche Last auf den
-  Maschinen. **Fremde VMs** (ohne Agent) bekommen nur Werte aus Proxmox und den Ping, es meldet sich nichts auf der
-  Maschine an. Eine VM mit Agent zeigt auf der VM-Seite die Werte ihres Hosts.
-- **Aufbewahrung:** Rohwerte 14 Tage, stündliche Mittel- und Spitzenwerte 400 Tage (tägliches Aufräumen).
-- **API:** `GET /api/v1/hosts/{id}/trends?range=7d` bzw. `GET /api/v1/proxmox/vms/{cluster}/{vmid}/trends?range=7d`
+- **Gemessen** wird auf zwei Wegen:
+  - **Minutenwerte vom Agent** (Linux ab **0.11.26**, Windows ab **0.14.0-win**, macOS ab **0.2.2-mac**): der Agent
+    misst CPU, Arbeitsspeicher und Last alle **10 s** (Linux; `metrics_interval` in der agent.conf) bzw. **30 s**
+    (Windows, macOS; im Akkubetrieb alle 2 min), bildet je Minute **Mittel und Spitze** und liefert die Minuten mit
+    dem nächsten Bericht. Kurze Spitzen, die im 5-Minuten-Mittel verschwinden, bleiben so sichtbar. Nur lesen
+    (`/proc`, Leistungsindikatoren, `ps`/`vm_stat`), auf Proxmox-Nodes genauso. Ist der Server nicht erreichbar (VPN
+    weg, Notebook unterwegs), hebt der Agent die Minuten **bis zu 24 h** auf (Linux auch über einen Neustart des
+    Dienstes) und liefert sie nach – keine Lücke im Verlauf.
+  - **Alle 5 Minuten auf dem Server** aus dem, was ohnehin gemeldet wird (Bericht, Ping, Proxmox). **Fremde VMs**
+    (ohne Agent) bekommen nur Werte aus Proxmox und den Ping, es meldet sich nichts auf der Maschine an. Eine VM mit
+    Agent zeigt auf der VM-Seite die Werte ihres Hosts.
+- **Aufbewahrung:** Minutenwerte 2 Tage, übrige Rohwerte 14 Tage, stündliche Mittel- und Spitzenwerte 400 Tage
+  (tägliches Aufräumen) – die Spitzen der Minutenwerte stecken in den Stundenwerten.
+- **API:** `GET /api/v1/hosts/{id}/trends?range=7d` (`range`: `6h`, `1d`, `7d`, `30d`, `90d`, `1y`) bzw. `GET /api/v1/proxmox/vms/{cluster}/{vmid}/trends?range=7d`
   (ab Rolle *viewer*), siehe [api.md](api.md). Die App zeigt dieselben Diagramme.
 
 ## Benachrichtigungen

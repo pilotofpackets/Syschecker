@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.25"
+AGENT_VERSION = "0.11.26"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -957,6 +957,112 @@ def get_resources(state: dict = None) -> dict:
     if cpu is not None:
         out["cpu_pct"] = cpu
     return out
+
+
+class MetricSampler:
+    """Auslastung alle ``interval`` Sekunden messen und je Minute Mittel und Spitze bilden (CPU, Arbeitsspeicher,
+    Last je Kern). Der Bericht nimmt die fertigen Minuten mit (``take``/``ack``); was nicht ankam, bleibt bis zu 24 h
+    im Puffer und geht mit dem nächsten Bericht mit. Nur lesen (``/proc``), eigener Thread – Jobs halten ihn nicht auf."""
+
+    KEEP = 1440
+
+    def __init__(self, interval: int = 10):
+        import threading
+        self.interval = max(5, int(interval))
+        self.lock = threading.Lock()
+        self.minutes: list = []
+        self.cur = None                 # [Minute, {Kennzahl: [Summe, Spitze, Anzahl]}]
+        self.prev_cpu = None
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._loop, name="syschecker-metrics", daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def _loop(self):
+        while not self.stop.wait(self.interval):
+            try:
+                self.sample()
+            except Exception:  # noqa: BLE001 - eine fehlende Messung ist kein Grund, den Thread zu beenden
+                pass
+
+    def read(self) -> dict:
+        vals = {}
+        parts = (read_file("/proc/stat").splitlines() or [""])[0].split()
+        if len(parts) >= 5 and parts[0] == "cpu":
+            try:
+                nums = [int(x) for x in parts[1:9]]
+                total, idle = sum(nums), nums[3] + nums[4]
+                if self.prev_cpu and total > self.prev_cpu[0]:
+                    vals["cpu"] = max(0.0, min(100.0, 100 * (1 - (idle - self.prev_cpu[1]) / (total - self.prev_cpu[0]))))
+                self.prev_cpu = (total, idle)
+            except (ValueError, IndexError):
+                pass
+        mem = {}
+        for line in read_file("/proc/meminfo").splitlines():
+            p = line.split()
+            if len(p) >= 2 and p[0] in ("MemTotal:", "MemAvailable:"):
+                try:
+                    mem[p[0]] = int(p[1])
+                except ValueError:
+                    pass
+        if mem.get("MemTotal:") and "MemAvailable:" in mem:
+            vals["mem"] = 100.0 * (mem["MemTotal:"] - mem["MemAvailable:"]) / mem["MemTotal:"]
+        try:
+            vals["load"] = os.getloadavg()[0] / (os.cpu_count() or 1)
+        except OSError:
+            pass
+        return vals
+
+    def sample(self, at: float = None, vals: dict = None):
+        at = time.time() if at is None else at
+        vals = self.read() if vals is None else vals
+        minute = int(at) // 60 * 60
+        with self.lock:
+            if self.cur and self.cur[0] != minute:
+                self._close()
+            if not self.cur:
+                self.cur = [minute, {}]
+            for k, v in vals.items():
+                acc = self.cur[1].setdefault(k, [0.0, v, 0])
+                acc[0] += v
+                acc[1] = max(acc[1], v)
+                acc[2] += 1
+
+    def _close(self):
+        minute, acc = self.cur
+        self.cur = None
+        if not acc:
+            return
+        item = {"ts": minute}
+        for k, (total, peak, n) in acc.items():
+            item[k] = round(total / n, 2)
+            if k in ("cpu", "mem"):
+                item[k + "_max"] = round(peak, 2)
+        self.minutes.append(item)
+        del self.minutes[:-self.KEEP]
+
+    def take(self) -> list:
+        """Fertige Minuten (die laufende nicht)."""
+        with self.lock:
+            if self.cur and self.cur[0] < int(time.time()) // 60 * 60:
+                self._close()
+            return list(self.minutes)
+
+    def ack(self, items: list):
+        """Diese Minuten sind beim Server angekommen."""
+        sent = {m["ts"] for m in items}
+        with self.lock:
+            self.minutes = [m for m in self.minutes if m["ts"] not in sent]
+
+    def restore(self, items):
+        if isinstance(items, list):
+            with self.lock:
+                self.minutes = [m for m in items if isinstance(m, dict) and m.get("ts")][-self.KEEP:] + self.minutes
+
+
+METRICS = None              # MetricSampler im Dienst (bei --once nicht: dann nur der Wert seit dem letzten Bericht)
 
 
 # -- TLS-Zertifikate ------------------------------------------------------------
@@ -4752,6 +4858,7 @@ def load_config(path: str) -> dict:
     cfg.setdefault("report_interval", "300")
     cfg.setdefault("job_poll_interval", "10")
     cfg.setdefault("refresh_interval", "21600")
+    cfg.setdefault("metrics_interval", "10")
     cfg.setdefault("state_file", DEFAULT_STATE)
     cfg.setdefault("allowed_jobs", "all")
     cfg.setdefault("allow_http", "false")
@@ -5076,6 +5183,8 @@ def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
             pass
     client = Client(cfg, state)
     inventory["agent_server_url"] = client.urls()[0]
+    if METRICS is not None:
+        inventory["metrics"] = METRICS.take()
     try:
         resp = client.request("POST", "/api/v1/agent/report", inventory)
     except ApiError as e:
@@ -5088,6 +5197,10 @@ def report(cfg: dict, state: dict, inventory: dict = None) -> dict:
         enroll(cfg, state, inventory)
         resp = Client(cfg, state).request("POST", "/api/v1/agent/report", inventory)
     _after_report(cfg, state, inventory, resp or {})
+    if METRICS is not None and inventory.get("metrics"):
+        METRICS.ack(inventory["metrics"])
+        if state.pop("metrics_buffer", None) is not None:
+            save_state(cfg["state_file"], state)
     return resp
 
 
@@ -6544,8 +6657,15 @@ def cmd_daemon(cfg, state):
     failures = 0          # aufeinanderfolgende Fehlschläge -> längere Pausen, kein Inventar im 10-s-Takt
     planned = 0.0         # geplante Pause der letzten Runde – viel länger weg = Ruhezustand (Laptop/Client)
     last_loop = time.time()
-    global RUNNING_AS_DAEMON
+    global RUNNING_AS_DAEMON, METRICS
     RUNNING_AS_DAEMON = True
+    try:
+        metrics_iv = int(cfg.get("metrics_interval") or 10)
+    except ValueError:
+        metrics_iv = 10
+    METRICS = MetricSampler(metrics_iv)
+    METRICS.restore(state.get("metrics_buffer"))          # nach Neustart: noch nicht gemeldete Minuten
+    METRICS.start()
     log("Daemon gestartet (Report alle %ss, Job-Abfrage alle %ss)" % (report_iv, poll_iv))
     try:
         recover_pending_network(cfg, state)
@@ -6582,6 +6702,11 @@ def cmd_daemon(cfg, state):
         except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
             failures += 1
             log("Verbindungsfehler: %s" % e)
+            try:                             # Minutenwerte über einen Neustart retten (Server länger weg)
+                state["metrics_buffer"] = METRICS.take()
+                save_state(cfg["state_file"], state)
+            except Exception:  # noqa: BLE001
+                pass
         except SystemExit as e:              # z. B. 401 ohne Registrierungs-Token: weiter versuchen statt beenden
             failures += 1
             log("%s" % e)

@@ -5,9 +5,10 @@
   <div class="trends-head">
     <div>
       <h2 id="trends-h" style="margin:0">Leistung</h2>
-      <p class="help" style="margin:4px 0 0">{{ trends_note or 'syschecker misst alle 5 Minuten. Linie = Mittelwert je Abschnitt, beim Zeigen auch die Spitze.' }}</p>
+      <p class="help" style="margin:4px 0 0">{{ trends_note or 'Der Agent misst alle 10–30 s, syschecker alle 5 Minuten. Linie = Mittelwert je Abschnitt, gestrichelt die Spitze.' }}</p>
     </div>
     <div class="seg" role="group" aria-label="Zeitraum">
+      <button type="button" class="seg-b" data-range="6h" aria-pressed="false">6 Stunden</button>
       <button type="button" class="seg-b" data-range="1d" aria-pressed="true">1 Tag</button>
       <button type="button" class="seg-b" data-range="7d" aria-pressed="false">7 Tage</button>
       <button type="button" class="seg-b" data-range="30d" aria-pressed="false">30 Tage</button>
@@ -136,6 +137,19 @@
           }
           seg = [];
         };
+        // Spitzen (Minutenwerte vom Agent): dünne, hellere Linie über dem Mittel – nur wo sie sich abhebt
+        if (key === "cpu" || key === "mem") {
+          const peaks = vals.filter(p => p[key + "_max"] != null);
+          if (peaks.some(p => p[key + "_max"] - p[key] >= 2)) {
+            let pk = [];
+            const pflush = () => {
+              if (pk.length > 1) el("path", {d: pk.map((p, i) => (i ? "L" : "M") + x(p.ts).toFixed(1) + " " + y(p[key + "_max"]).toFixed(1)).join(" "), "class": "tpeak"}, svg);
+              pk = [];
+            };
+            peaks.forEach((p, i) => { if (i && p.ts - peaks[i - 1].ts > gap) pflush(); pk.push(p); });
+            pflush();
+          }
+        }
         vals.forEach((p, i) => { if (i && p.ts - vals[i - 1].ts > gap) flush(); seg.push(p); });
         flush();
         const cross = el("line", {y1: mt, y2: mt + ih, "class": "tcross", visibility: "hidden"}, svg);

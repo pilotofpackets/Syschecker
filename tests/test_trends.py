@@ -120,7 +120,7 @@ def test_api_web_and_pages(client, api, web):
     r = api.get(f"/api/v1/hosts/{host_id}/trends", params={"range": "7d"})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["range"] == "7d" and body["ranges"] == ["1d", "7d", "30d", "90d", "1y"]
+    assert body["range"] == "7d" and body["ranges"] == ["6h", "1d", "7d", "30d", "90d", "1y"]
     assert body["summary"]["cpu"]["last"] == 40.0 and body["summary"]["mem"]["last"] == 75.0
     assert api.get(f"/api/v1/hosts/{host_id}/trends", params={"range": "2w"}).status_code == 422
     assert api.get("/api/v1/hosts/nope/trends").status_code == 404

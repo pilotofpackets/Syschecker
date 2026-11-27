@@ -8,6 +8,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Feinere Auslastung:** Agents messen CPU, Arbeitsspeicher und Last alle 10 s (Linux, `metrics_interval`) bzw.
+  30 s (Windows, macOS; im Akkubetrieb 2 min) und liefern je Minute Mittel und Spitze mit dem Bericht – bei Ausfall
+  bis 24 h gepuffert und nachgeliefert. Diagramme: neuer Zeitraum **6 Stunden** (Minuten-Abschnitte), gestrichelte
+  Spitzen-Linie bei CPU und RAM; Stundenwerte behalten die Spitzen. Minutenwerte 2 Tage. macOS zeigt jetzt auch die
+  CPU-Auslastung. API: `range=6h`, Bericht-Feld `metrics`. Agents: Linux 0.11.26, Windows 0.14.0-win, macOS 0.2.2-mac.
 - **Mac-Programme nach Herkunft:** Reiter *Programme* zeigt zuerst die vom Benutzer installierten (App Store,
   identifizierter Entwickler, unbekannte Herkunft), die Apple-Systemprogramme eingeklappt darunter.
 - **Mac-Erinnerung je Programm:** „Benutzer erinnern“ schickt je veraltetem Programm eine kurze Mitteilung

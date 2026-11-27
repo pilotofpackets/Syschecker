@@ -1053,6 +1053,7 @@ pre.changelog { white-space: pre-wrap; font-family: inherit; font-size: 14px; li
 .trend-svg .tline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .trend-svg .tarea { fill: var(--accent); opacity: .12; stroke: none; }
 .trend-svg .tdot { fill: var(--accent); }
+.trend-svg .tpeak { fill: none; stroke: var(--accent); stroke-width: 1; opacity: .45; stroke-dasharray: 3 2; }
 .trend-svg .tlim { stroke-width: 1; stroke-dasharray: 5 4; }
 .trend-svg .tlim.warn { stroke: var(--warn); } .trend-svg .tlim.crit { stroke: var(--crit); }
 .trend-svg .tdown { fill: var(--crit); }
@@ -1060,7 +1061,7 @@ pre.changelog { white-space: pre-wrap; font-family: inherit; font-size: 14px; li
 .trend-svg .tpoint { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
 .trend-empty { margin: 12px 0 0; }
 .trend-table { margin-top: 14px; }
-@media (forced-colors: active) { .trend-svg .tline { stroke: CanvasText; } .trend-svg .tarea { display: none; } }
+@media (forced-colors: active) { .trend-svg .tline, .trend-svg .tpeak { stroke: CanvasText; } .trend-svg .tarea { display: none; } }
 
 /* Bereitschaft */
 .oc-hero { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: flex-end; justify-content: space-between; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }

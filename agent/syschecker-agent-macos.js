@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.1-mac';
+const AGENT_VERSION = '0.2.2-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -122,6 +122,72 @@ function parseVmStat(text) {
     const page = parseInt((/page size of (\d+) bytes/.exec(text || '') || [0, 4096])[1], 10);
     const val = (k) => { const m = new RegExp('Pages ' + k + ':\\s+(\\d+)').exec(text || ''); return m ? parseInt(m[1], 10) : 0; };
     return Math.floor((val('free') + val('inactive') + val('speculative') + val('purgeable')) * page / 1024);
+}
+
+// --------------------------------------------------------------------------
+// Auslastung: alle 30 s messen (im Akkubetrieb alle 2 min), je Minute Mittel und Spitze; der Bericht nimmt die
+// fertigen Minuten mit, was nicht ankam, bleibt bis zu 24 h im Puffer
+// --------------------------------------------------------------------------
+
+const METRIC_KEEP = 1440;
+const metrics = { minutes: [], cur: null, last: 0, cpu: null };
+
+function parseCpuSum(text, cores) {
+    // „ps -A -o %cpu=“: Anteil je Prozess (100 % = ein Kern) – Summe durch Kerne = Auslastung des Rechners
+    const sum = String(text || '').split('\n').map(parseFloat).filter(x => !isNaN(x)).reduce((a, b) => a + b, 0);
+    return Math.max(0, Math.min(100, sum / Math.max(1, cores || 1)));
+}
+
+function metricAdd(at, vals) {
+    const minute = Math.floor(at / 60) * 60;
+    if (metrics.cur && metrics.cur.ts !== minute) metricClose();
+    if (!metrics.cur) metrics.cur = { ts: minute, acc: {} };
+    for (const k of Object.keys(vals)) {
+        const v = vals[k];
+        if (typeof v !== 'number' || isNaN(v)) continue;
+        const a = metrics.cur.acc[k] || (metrics.cur.acc[k] = [0, v, 0]);
+        a[0] += v; a[1] = Math.max(a[1], v); a[2] += 1;
+    }
+}
+
+function metricClose() {
+    const cur = metrics.cur;
+    metrics.cur = null;
+    if (!cur || !Object.keys(cur.acc).length) return;
+    const item = { ts: cur.ts };
+    for (const k of Object.keys(cur.acc)) {
+        const [total, peak, n] = cur.acc[k];
+        item[k] = Math.round(total / n * 100) / 100;
+        if (k === 'cpu' || k === 'mem') item[k + '_max'] = Math.round(peak * 100) / 100;
+    }
+    metrics.minutes.push(item);
+    if (metrics.minutes.length > METRIC_KEEP) metrics.minutes.splice(0, metrics.minutes.length - METRIC_KEEP);
+}
+
+function metricTake() {
+    if (metrics.cur && metrics.cur.ts < Math.floor(nowSec() / 60) * 60) metricClose();
+    return metrics.minutes.slice();
+}
+
+function metricAck(items) {
+    const sent = {};
+    for (const i of items || []) sent[i.ts] = true;
+    metrics.minutes = metrics.minutes.filter(m => !sent[m.ts]);
+}
+
+function measureLoad() {
+    const since = nowSec() - metrics.last;
+    if (since < 30) return;
+    if (since < 120 && /discharging/.test(out('/usr/bin/pmset -g batt'))) return;   // Akkubetrieb: seltener
+    metrics.last = nowSec();
+    const cores = parseInt(out('/usr/sbin/sysctl -n hw.ncpu') || '1', 10);
+    const memKb = Math.floor(parseInt(out('/usr/sbin/sysctl -n hw.memsize') || '0', 10) / 1024);
+    const vals = { cpu: parseCpuSum(out('/bin/ps -A -o %cpu='), cores) };
+    metrics.cpu = vals.cpu;
+    if (memKb > 0) vals.mem = Math.max(0, Math.min(100, 100 * (memKb - parseVmStat(out('/usr/bin/vm_stat'))) / memKb));
+    const load = parseLoadavg(out('/usr/sbin/sysctl -n vm.loadavg'))[0];
+    if (load || load === 0) vals.load = load / Math.max(1, cores);
+    metricAdd(nowSec(), vals);
 }
 
 function parseSwap(text) {
@@ -927,11 +993,16 @@ function mainLoop(once) {
             log('Aufgewacht nach ' + Math.round((sys.now() - lastLoop) / 1000) + ' s – melde sofort');
             state.nextReport = 0;
         }
+        try { measureLoad(); } catch (e) { /* eine fehlende Messung ist kein Fehler */ }
         try {
             sendJobResults(state);
             if (state.exit) return;
             if (sys.now() >= state.nextReport) {
-                const resp = api('POST', '/api/v1/agent/report', getReport(state)) || {};
+                const body = getReport(state);
+                body.metrics = metricTake();
+                if (metrics.cpu !== null && body.resources) body.resources.cpu_pct = Math.round(metrics.cpu * 10) / 10;
+                const resp = api('POST', '/api/v1/agent/report', body) || {};
+                metricAck(body.metrics);
                 if (state.seclogPending) {                   // erst nach bestätigtem Bericht weiterlesen
                     writePrivate(SECLOG_STATE, JSON.stringify({ since: state.seclogPending }));
                     state.seclogPending = 0;
@@ -1019,5 +1090,6 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseSwap, parseDf, parseIfconfig, parseRoute, parseScutilDns, parsePs, parseLsof, parseFirewall,
         parseSoftwareUpdate, parseDsclUsers, parseApps, parseHardware, autoUpdateState, sha512, verifyEd25519,
         parseSecurityLog, logTime,
-        b64decode, compareVersion, getReport, runJobFile, startJob, sendJobResults, mainLoop, q, AGENT_VERSION };
+        b64decode, compareVersion, getReport, runJobFile, startJob, sendJobResults, mainLoop, q, AGENT_VERSION,
+        parseCpuSum, metricAdd, metricTake, metricAck, measureLoad };
 }

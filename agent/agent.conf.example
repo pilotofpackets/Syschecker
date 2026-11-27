@@ -13,6 +13,8 @@ ca_file =
 # (SYSCHECKER_REPORT_INTERVAL = 300, SYSCHECKER_HEARTBEAT_INTERVAL = 10)
 report_interval = 300
 job_poll_interval = 10
+# Auslastung (CPU, Arbeitsspeicher, Last) alle N Sekunden messen; je Minute Mittel und Spitze an den Server
+metrics_interval = 10
 # Zustandsdatei (Host-ID, Token, Zwischenspeicher)
 state_file = /var/lib/syschecker/state.json
 # Wie oft die Paketquellen aktualisiert werden (apt update / dnf makecache)
