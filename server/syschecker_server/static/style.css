@@ -100,6 +100,7 @@ pre { background: var(--code-bg); padding: 12px; border-radius: 6px; overflow-x:
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--code-bg); color: var(--muted); }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
+.badge.info { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
 .badge.crit { background: var(--crit-bg); color: var(--crit); }
 .muted { color: var(--muted); }
 .flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }

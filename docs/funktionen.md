@@ -2,7 +2,7 @@
 
 Alles, was syschecker kann – nach Bereichen geordnet, je kurz zusammengefasst, mit Verweis auf die ausführliche
 Anleitung. English: [en/features.md](en/features.md). **Screenshots** der wichtigsten Seiten:
-[screenshots/v0.13.0](screenshots/v0.13.0/README.md) (neu erzeugen mit `python3 tools/screenshots.py`). Stand: syschecker 0.13, Linux-Agent 0.11.26. Was wann dazukam, steht im [CHANGELOG](../CHANGELOG.md).
+[screenshots/v0.13.0](screenshots/v0.13.0/README.md) (neu erzeugen mit `python3 tools/screenshots.py`). Stand: syschecker 0.13, Linux-Agent 0.11.27. Was wann dazukam, steht im [CHANGELOG](../CHANGELOG.md).
 
 **In einem Satz:** syschecker inventarisiert, überwacht und steuert Linux-, Windows- und macOS-Maschinen sowie
 iPhones/iPads, baut neue Maschinen per Bauplan (Proxmox, PXE, USB), sichert Proxmox-VMs und prüft die Sicherheit –
@@ -107,6 +107,8 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
   alle 10–30 s und liefert Minutenwerte mit **Spitzen**, bei Ausfall bis 24 h nachgeliefert.
 - **Wartungsmodus** je Host oder Gruppe (keine Meldungen), Grenzwerte einstellbar, „ignorieren“ je Host.
 - Erreichbarkeit per Ping und Lebenszeichen; Offline-Gründe werden angezeigt.
+- **Netzwerk auf einen Blick** (Übersicht jeder Maschine): aktive Karte, IP, Gateway, DNS-Server und Suchdomänen –
+  jeweils ob **automatisch (DHCP)** oder **statisch**.
 
 ## 6. Sicherheit
 

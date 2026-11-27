@@ -8,6 +8,12 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Netzwerk-Kachel** auf der Übersicht (Linux, Windows, macOS): aktive Karte (Standardroute) mit IP, MAC, Gateway,
+  DNS-Servern und Suchdomänen – jeweils **automatisch (DHCP)**, **statisch** oder gemischt. Die Herkunft melden die
+  Agents: Linux 0.11.27 aus den DHCP-Leases (systemd-networkd, NetworkManager, dhclient), Windows 0.14.1-win aus der
+  Registry (`NameServer`/`DhcpNameServer`), macOS 0.2.3-mac aus `ipconfig getpacket`; Bericht-Felder
+  `net.dns.servers_source`/`search_source`.
+- **Mac-Programme:** Pfad je Programm, sortierbar nach Name oder Herkunft; Deinstallationshelfer ausgeblendet.
 - **Feinere Auslastung:** Agents messen CPU, Arbeitsspeicher und Last alle 10 s (Linux, `metrics_interval`) bzw.
   30 s (Windows, macOS; im Akkubetrieb 2 min) und liefern je Minute Mittel und Spitze mit dem Bericht – bei Ausfall
   bis 24 h gepuffert und nachgeliefert. Diagramme: neuer Zeitraum **6 Stunden** (Minuten-Abschnitte), gestrichelte
@@ -126,6 +132,12 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- macOS: Programme-Liste ohne Helfer aus Datencontainern (`group.is.workflow`, `com.apple.ctcategories`) und ohne
+  in Apps eingebettete Hilfs-Apps (Agent 0.2.3-mac; der Server blendet solche Kennungen auch bei älteren Agents aus).
+- Doppelte Programmnamen (macOS: Siri/Tipps in `/System/Applications` und CoreServices) wechselten bei jedem Bericht
+  die Version („aktualisiert 1.0 → 3605 …“ hin und her) – jetzt zählt immer derselbe Eintrag (Programme-Ordner, dann
+  höhere Version).
+- Mac-Seriennummer in normaler Schrift mit „kopieren“.
 - macOS/Windows vor dem ersten Inventar: laufende Jobs galten nach 60 s als „Ergebnis nicht angekommen“ (der Server
   erkannte den Mac erst am Inventar) – jetzt schon an der Machine-ID (`mac-…`, `win-…`).
 - **macOS-Agent 0.2.1-mac:** Jobs starteten unter launchd nicht (`nohup` bricht ohne Konsole ab) und blieben auf

@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.26"
+AGENT_VERSION = "0.11.27"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1966,6 +1966,76 @@ def get_dns() -> dict:
     return dns
 
 
+DHCP_LEASES_KV = ("/run/systemd/netif/leases/*", "/var/lib/NetworkManager/internal-*.lease")
+DHCP_LEASES_DHCLIENT = ("/var/lib/dhcp/dhclient*.lease*", "/var/lib/dhclient/*.lease*",
+                        "/var/lib/NetworkManager/dhclient-*.lease")
+
+
+def parse_dhcp_lease(text: str) -> dict:
+    """DNS-Server und Suchdomänen aus einer DHCP-Lease: systemd-networkd/NetworkManager (``DNS=…``) oder dhclient
+    (``option domain-name-servers …;`` – nur die letzte Lease der Datei)."""
+    servers, search = [], []
+    if "lease {" in text:
+        last = text.rsplit("lease {", 1)[1]
+        m = re.search(r"option domain-name-servers ([^;]+);", last)
+        if m:
+            servers += [x.strip() for x in m.group(1).split(",") if x.strip()]
+        for key in ("domain-name", "domain-search"):
+            m = re.search(r"option %s ([^;]+);" % key, last)
+            if m:
+                search += [x.strip().strip('"').rstrip(".") for x in m.group(1).split(",") if x.strip().strip('"')]
+    else:
+        for line in text.splitlines():
+            key, _, value = line.partition("=")
+            if key == "DNS":
+                servers += value.split()
+            elif key in ("DOMAINNAME", "DOMAIN_SEARCH_LIST"):
+                search += [v.rstrip(".") for v in value.split()]
+    return {"servers": servers, "search": search}
+
+
+def dhcp_dns() -> dict:
+    """Was die DHCP-Server vorgeben (alle Leases zusammen); ``found`` = mindestens eine Lease gelesen."""
+    import glob
+    out = {"servers": [], "search": [], "found": False}
+    for pattern in DHCP_LEASES_KV + DHCP_LEASES_DHCLIENT:
+        for path in glob.glob(pattern):
+            text = read_file(path)
+            if not text.strip():
+                continue
+            lease = parse_dhcp_lease(text)
+            out["found"] = True
+            out["servers"] += lease["servers"]
+            out["search"] += lease["search"]
+    return out
+
+
+def dns_source(values: list, from_dhcp) -> str:
+    """dhcp (alle aus DHCP), static (keiner), mixed – leer, wenn es sich nicht sagen lässt."""
+    if not values or from_dhcp is None:
+        return ""
+    n = sum(1 for v in values if str(v).rstrip(".") in from_dhcp)
+    return "dhcp" if n == len(values) else "static" if n == 0 else "mixed"
+
+
+def dns_with_source(dns: dict, interfaces: list, lease: dict = None) -> dict:
+    """Herkunft der DNS-Server und Suchdomänen ergänzen. Ohne Lease: kein DHCP-Interface -> statisch, sonst
+    unbekannt (dann nicht raten)."""
+    lease = dhcp_dns() if lease is None else lease
+    dhcp_iface = any(a.get("dynamic") and a.get("family") == "inet"
+                     for i in interfaces for a in i.get("addresses") or [])
+    if lease["found"]:
+        servers, search = lease["servers"], lease["search"]
+    elif not dhcp_iface:
+        servers, search = [], []
+    else:
+        servers = search = None
+    out = dict(dns)
+    out["servers_source"] = dns_source(dns.get("servers") or [], servers)
+    out["search_source"] = dns_source(dns.get("search") or [], search)
+    return out
+
+
 TCP_STATES_LISTEN = "0A"
 
 
@@ -2271,7 +2341,11 @@ def get_network() -> dict:
         routes = []
     if rc4 != 0:
         routes += parse_proc_routes(read_file("/proc/net/route"))
-    return {"interfaces": interfaces, "routes": routes, "dns": get_dns(), "listening": get_listening_ports(),
+    try:
+        dns = dns_with_source(get_dns(), interfaces)
+    except Exception:  # noqa: BLE001 - Herkunft ist Zusatz, DNS selbst bleibt
+        dns = get_dns()
+    return {"interfaces": interfaces, "routes": routes, "dns": dns, "listening": get_listening_ports(),
             "firewall": get_firewall()}
 
 

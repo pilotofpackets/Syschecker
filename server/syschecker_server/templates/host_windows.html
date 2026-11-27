@@ -53,6 +53,7 @@
         {% if vm and host.role != 'client' %}<dt>Proxmox-VM</dt><dd><a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}">{{ vm.vmid }} {{ vm.name }}</a></dd>{% endif %}
       </dl>
     </div>
+    <div>
     <div class="panel">
       <h2 style="margin-top:0">Hardware</h2>
       <dl class="facts">
@@ -62,6 +63,8 @@
       </dl>
       <h2>Laufwerke</h2>
       <table>{% for d in host.facts.disks or [] %}<tr><td class="mono">{{ d.mount }}</td><td>{{ d.fstype }}</td><td>{{ d.used|bytes }} von {{ d.total|bytes }} ({{ (100 * d.used / d.total)|round|int if d.total else 0 }} %)</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table>
+    </div>
+    {% set ns = net_summary %}{% include "_net_card.html" %}
     </div>
   </div>
 

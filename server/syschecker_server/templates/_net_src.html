@@ -1,0 +1,2 @@
+{# Herkunft eines Netzwerkwerts: automatisch (DHCP), statisch oder gemischt (leer = unbekannt) #}
+{% macro src(kind) %}{% if kind == 'dhcp' %}<span class="badge" title="vom DHCP-Server vorgegeben">automatisch (DHCP)</span>{% elif kind == 'static' %}<span class="badge info" title="fest eingetragen">statisch</span>{% elif kind == 'mixed' %}<span class="badge warn" title="ein Teil kommt vom DHCP-Server, ein Teil ist fest eingetragen">teils DHCP, teils statisch</span>{% endif %}{% endmacro %}

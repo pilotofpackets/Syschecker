@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -795,7 +796,9 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     host = _host(db, host_id)
     host["status"] = host_status(host, settings.offline_after)
     host["offline_reasons"] = offline_reasons(host, settings.offline_after) if host["status"] == "offline" else []
-    ctx: dict = {"host": host, "tab": tab, "q": q, "profiles": db.list_profiles()}
+    from .netinfo import summary as net_summary
+    ctx: dict = {"host": host, "tab": tab, "q": q, "profiles": db.list_profiles(),
+                 "net_summary": net_summary(host.get("facts"))}
     from .permissions import may_operate
     me = current_user(request) or {}
     if not may_operate(db, me.get("username", ""), host_id):
@@ -838,12 +841,28 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if host.get("os_id") in ("windows", "macos"):          # eigene, schlankere Seiten für Windows und macOS
         ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
                                     "changes", "jobs", "perf") else "overview"
-        ctx["packages"] = db.query("SELECT name, arch, version, source FROM packages WHERE host_id = ? AND name LIKE ? "
-                                   "ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
+        ctx["packages"] = db.query("SELECT name, arch, version, source, path FROM packages WHERE host_id = ? "
+                                   "AND name LIKE ? ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
         if host.get("os_id") == "macos":
             # Herkunft laut system_profiler (obtained_from): Apple-Systemprogramme getrennt von nachträglich
             # installierten (App Store, identifizierte Entwickler, unbekannt)
-            ctx["mac_user_apps"] = [p for p in ctx["packages"] if (p["source"] or "") != "apple"]
+            # Deinstallationshelfer („Uninstall JDownloader“, „… Uninstaller“) gehören zum Programm – ausblenden;
+            # interne Kennungen ohne eigenen Programmnamen (com.apple.ctcategories, group.is.workflow – Helfer in
+            # Datencontainern, meldet der Agent ab 0.2.3-mac nicht mehr) ebenso
+            helper = re.compile(r"^(uninstall|deinstall)\b|\b(uninstaller|deinstallieren)$", re.I)
+            internal = re.compile(r"^(com\.apple\.|group\.)[\w.-]+$")
+            user_apps = [p for p in ctx["packages"] if (p["source"] or "") != "apple"
+                         and not internal.match(p["name"] or "")]
+            order = {"mac_app_store": 0, "identified_developer": 1, "unknown": 2}
+            sort = request.query_params.get("sort", "")
+            if sort in ("origin", "-origin"):
+                user_apps.sort(key=lambda p: (order.get(p["source"] or "unknown", 3), (p["name"] or "").lower()),
+                               reverse=sort == "-origin")
+            elif sort == "-name":
+                user_apps.reverse()
+            ctx["sort"] = sort
+            ctx["mac_user_apps"] = [p for p in user_apps if not helper.search(p["name"] or "")]
+            ctx["mac_uninstallers"] = [p["name"] for p in user_apps if helper.search(p["name"] or "")]
             ctx["mac_apple_apps"] = [p for p in ctx["packages"] if (p["source"] or "") == "apple"]
         ctx["services"] = db.query("SELECT * FROM services WHERE host_id = ? ORDER BY name COLLATE NOCASE", (host_id,))
         ctx["users"] = db.query("SELECT * FROM host_users WHERE host_id = ? ORDER BY admin DESC, name", (host_id,))

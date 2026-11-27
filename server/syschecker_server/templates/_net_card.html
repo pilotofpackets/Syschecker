@@ -1,0 +1,21 @@
+{# Netzwerk auf einen Blick: aktive Netzwerkkarte (Standardroute) mit Adressen, Gateway, DNS und Suchdomänen –
+   je Wert „automatisch (DHCP)“ oder „statisch“, soweit der Agent es meldet. Erwartet ns = netinfo.summary(...) #}
+{% from "_net_src.html" import src %}
+<div class="panel" id="netzwerk">
+  <div class="toolbar" style="margin:0 0 8px"><h2 style="margin:0">Netzwerk</h2><a href="?tab=network" style="font-size:13px">alle Schnittstellen</a></div>
+  {% if ns %}
+  <dl class="facts">
+    <dt>Aktive Karte</dt><dd><strong>{{ ns.iface }}</strong>{% if ns.description and ns.description != ns.iface %} <span class="muted">{{ ns.description }}</span>{% endif %}{% if ns.speed %} <span class="muted">· {{ ns.speed }}</span>{% endif %}</dd>
+    {% for a in ns.v4 %}<dt>{{ 'IPv4' if loop.first }}</dt><dd><span class="mono">{{ a.address }}{{ '/' ~ a.prefix if a.prefix is not none }}</span> {{ src('dhcp' if a.dhcp else 'static') }} <button type="button" class="small secondary" data-copy="{{ a.address }}">kopieren</button></dd>{% endfor %}
+    {% for a in ns.v6 %}<dt>{{ 'IPv6' if loop.first }}</dt><dd><span class="mono" style="word-break:break-all">{{ a.address }}{{ '/' ~ a.prefix if a.prefix is not none }}</span>{% if a.dhcp %} <span class="badge" title="automatisch (DHCPv6 oder SLAAC)">automatisch</span>{% endif %}</dd>{% endfor %}
+    {% if ns.mac %}<dt>MAC</dt><dd class="mono">{{ ns.mac }}</dd>{% endif %}
+    <dt>Gateway</dt><dd class="mono">{{ ns.gateway4 or '–' }}{% if ns.gateway6 %}<br>{{ ns.gateway6 }}{% endif %}</dd>
+    <dt>DNS-Server</dt><dd>{% if ns.dns %}<span class="mono">{{ ns.dns|join(', ') }}</span> {{ src(ns.dns_source) }}{% else %}–{% endif %}</dd>
+    <dt>Suchdomänen</dt><dd>{% if ns.search %}<span class="mono">{{ ns.search|join(', ') }}</span> {{ src(ns.search_source) }}{% else %}–{% endif %}</dd>
+    {% if ns.others %}<dt>Weitere aktiv</dt><dd class="muted">{{ ns.others|join(', ') }}</dd>{% endif %}
+  </dl>
+  {% if ns.dns and not ns.dns_source %}<p class="muted" style="font-size:12px;margin:6px 0 0">Ob DNS per DHCP kommt oder fest eingetragen ist, meldet der Agent ab Linux 0.11.27, Windows 0.14.1-win bzw. macOS 0.2.3-mac.</p>{% endif %}
+  {% else %}
+  <p class="muted" style="margin:0">Noch keine Netzwerkdaten vom Agent.</p>
+  {% endif %}
+</div>

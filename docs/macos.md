@@ -4,9 +4,9 @@ Macs (Notebooks, Arbeitsplätze) bindet syschecker **nur als Client** ein: keine
 statt offline, Jobs ohne Wartungsfenster, verwaist nach N Tagen – wie Windows- und Linux-Clients (siehe
 [clients.md](clients.md)). Eine Server-Rolle für Macs gibt es nicht.
 
-> **Stand:** Der macOS-Agent ist neu (0.2.1-mac). Die Auswertung der Befehlsausgaben, die Signaturprüfung und das
-> Installationsskript sind mit nachgebildeten macOS-Befehlen getestet – **auf einem echten Mac ist er noch nicht
-> gelaufen**. Bitte erst auf einem Test-Mac ausprobieren.
+> **Stand:** macOS-Agent 0.2.3-mac. Läuft auf einem ersten echten Mac (macOS 15, Apple-Chip): Installation, Inventar,
+> Jobs, Mitteilungen. Auswertung der Befehlsausgaben, Signaturprüfung und Installationsskript sind zusätzlich mit
+> nachgebildeten macOS-Befehlen getestet. Neue Funktionen bitte erst auf einem Test-Mac ausprobieren.
 
 ## Was der Agent braucht
 
@@ -58,9 +58,9 @@ aktualisieren – derselbe Befehl wie bei der Installation, **ohne** `--token` (
 |---|---|
 | macOS-Version, Build, Kernel, Uptime | `sw_vers`, `uname`, `sysctl kern.boottime` |
 | Modell, Chip, Seriennummer, RAM | `system_profiler SPHardwareDataType` |
-| Programme | `system_profiler SPApplicationsDataType` (stündlich); Reiter *Programme* trennt nach Herkunft (`obtained_from`): **vom Benutzer installiert** (App Store, identifizierter Entwickler, unbekannte Herkunft) und eingeklappt die **Apple-Systemprogramme** |
+| Programme | `system_profiler SPApplicationsDataType` (stündlich); Reiter *Programme* trennt nach Herkunft (`obtained_from`): **vom Benutzer installiert** (App Store, identifizierter Entwickler, unbekannte Herkunft; mit Pfad, sortierbar nach Name oder Herkunft) und eingeklappt die **Apple-Systemprogramme**. Gezählt werden nur Apps aus `/Applications`, `~/Applications`, `/System/Applications` und CoreServices – keine Helfer in Datencontainern (`group.is.workflow`, `com.apple.…`) und keine in andere Apps eingebetteten; Deinstallationshelfer („Uninstall …“, „… Uninstaller“) sind ausgeblendet. Gibt es eine App doppelt (Siri, Tipps), zählt die aus dem Programme-Ordner (ab 0.2.3-mac) |
 | Ausstehende Updates | `softwareupdate -l` (alle 6 Stunden und nach Update-Jobs) |
-| Netzwerk, DNS, Gateway | `ifconfig`, `ipconfig getpacket` (DHCP), `route`, `scutil --dns` |
+| Netzwerk, DNS, Gateway | `ifconfig`, `ipconfig getpacket` (DHCP – auch, ob DNS-Server und Suchdomänen vom DHCP-Server kommen oder fest eingetragen sind), `route`, `scutil --dns`; Kachel **Netzwerk** auf der Übersicht |
 | Lauschende Ports mit Programm | `lsof -iTCP -sTCP:LISTEN -iUDP`, `ps` |
 | Firewall | `socketfilterfw` (an/aus, alles blockieren, Tarnmodus, signierte Software, Programmregeln) |
 | FileVault, Gatekeeper, SIP, Gastzugang, automatische Anmeldung | `fdesetup`, `spctl`, `csrutil`, `defaults` |

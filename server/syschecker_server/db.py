@@ -1305,6 +1305,42 @@ RESOLVE_SQL = ("UPDATE jobs AS f SET resolved_by = (SELECT MIN(s.id) FROM jobs s
                "AND s.type = f.type AND s.params_json = f.params_json AND s.status = 'success' AND s.id > f.id)")
 
 
+def _natural(version: str) -> list:
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.findall(r"\d+|[A-Za-z]+", str(version or ""))]
+
+
+def _one_per_name(packages: list) -> list:
+    """Gleicher Name doppelt (macOS: Siri in /System/Applications und in CoreServices) – sonst gewänne je nach
+    Reihenfolge mal der eine, mal der andere, und die Änderungsliste zeigte ständig „aktualisiert“ hin und her.
+    Bevorzugt: Programme-Ordner, dann höhere Version, dann Pfad – immer derselbe Eintrag."""
+    seen: dict = {}
+    dup = False
+    for p in packages:
+        if isinstance(p, dict) and p.get("name"):
+            k = (p["name"], p.get("arch", ""))
+            dup = dup or k in seen
+            seen.setdefault(k, []).append(p)
+    if not dup:
+        return packages
+
+    def rank(p) -> int:
+        path = str(p.get("path") or "")
+        if re.match(r"^/(System/)?Applications/", path):
+            return 0
+        if re.match(r"^/Users/[^/]+/Applications/", path):
+            return 1
+        return 2 if path else 3
+    out = []
+    for group in seen.values():
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        top_rank = min(rank(p) for p in group)
+        top = [p for p in group if rank(p) == top_rank]
+        out.append(max(top, key=lambda p: (_natural(p.get("version")), str(p.get("path") or ""))))
+    return out
+
+
 class Database:
     """Datenhaltung: SQLite-Datei (Standard) oder PostgreSQL (``SYSCHECKER_DATABASE_URL``, siehe pgsql.py)."""
 
@@ -1489,6 +1525,7 @@ class Database:
         ("hosts", "purchase_date", "TEXT NOT NULL DEFAULT ''"),             # JJJJ-MM-TT
         ("hosts", "warranty_until", "TEXT NOT NULL DEFAULT ''"),            # JJJJ-MM-TT
         ("hosts", "pve_node", "INTEGER NOT NULL DEFAULT 0"),               # 1 = Proxmox-Node: geschützt (s. o.)
+        ("packages", "path", "TEXT"),                  # macOS: Ort der App (system_profiler)
         ("metric_samples", "cpu_max", "REAL"),          # Minutenwerte vom Agent (alle 10–30 s gemessen): Spitze
         ("metric_samples", "mem_max", "REAL"),
     ]
@@ -1729,10 +1766,12 @@ class Database:
                 "SELECT name, problem, update_available FROM containers WHERE host_id = ?", (host_id,))}
             old = {(r["name"], r["arch"]): r["version"] for r in
                    c.execute("SELECT name, arch, version FROM packages WHERE host_id = ?", (host_id,))}
+            packages = _one_per_name(packages)
             new = {(p["name"], p.get("arch", "")): p["version"] for p in packages if p.get("name")}
             pkg_flags = {(p["name"], p.get("arch", "")): (p.get("manual"), 1 if p.get("added") else 0,
                                                            str(p.get("source") or "")[:128] or None,
-                                                           str(p.get("source_version") or "")[:128] or None)
+                                                           str(p.get("source_version") or "")[:128] or None,
+                                                           str(p.get("path") or "")[:300] or None)
                          for p in packages if p.get("name")}
             had_inventory = c.execute("SELECT last_report FROM hosts WHERE id = ?",
                                       (host_id,)).fetchone()["last_report"] is not None
@@ -1768,10 +1807,10 @@ class Database:
             if not keep_packages:
                 c.execute("DELETE FROM packages WHERE host_id = ?", (host_id,))
                 c.executemany("INSERT OR REPLACE INTO packages(host_id, name, arch, version, manual, added, source, "
-                              "source_version) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                              "source_version, path) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
                               [(host_id, k[0], k[1], v,
                                 None if pkg_flags[k][0] is None else (1 if pkg_flags[k][0] else 0), pkg_flags[k][1],
-                                pkg_flags[k][2], pkg_flags[k][3])
+                                pkg_flags[k][2], pkg_flags[k][3], pkg_flags[k][4])
                                for k, v in new.items()])
                 c.execute("UPDATE hosts SET added_count = ? WHERE id = ?",
                           (sum(1 for f in pkg_flags.values() if f[1]), host_id))

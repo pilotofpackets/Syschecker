@@ -65,7 +65,11 @@ Software Update found the following new or updated software:
 APPS = json.dumps({"SPApplicationsDataType": [
     {"_name": "Safari", "version": "17.6", "obtained_from": "apple", "path": "/Applications/Safari.app"},
     {"_name": "zoom.us", "version": "6.2.5", "obtained_from": "identified_developer"},
-    {"_name": "zoom.us", "version": "6.2.5"}]})
+    {"_name": "zoom.us", "version": "6.2.5"},
+    {"_name": "group.is.workflow", "obtained_from": "unknown",
+     "path": "/Users/anna/Library/Group Containers/group.is.workflow.my.app/x.app"},
+    {"_name": "Simulator", "obtained_from": "apple",
+     "path": "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app"}]})
 HARDWARE = json.dumps({"SPHardwareDataType": [{"machine_model": "Mac14,2", "machine_name": "MacBook Air",
                                                "chip_type": "Apple M2", "serial_number": "C02XYZ123",
                                                "platform_UUID": "1A2B3C4D-0000-1111-2222-333344445555"}]})
@@ -102,7 +106,8 @@ CMDS = [
                "/dev/disk3s6 482797652 2097152 290000000 1% /System/Volumes/VM\n"
                "/dev/disk3s5 482797652 180000000 290000000 39% /System/Volumes/Data\n"
                "/dev/disk5s1 976762584 500000000 476762584 52% /Volumes/Backup"),
-    ("ifconfig -a", IFCONFIG), ("ipconfig getpacket 'en0'", "op = BOOTREPLY"),
+    ("ifconfig -a", IFCONFIG), ("ipconfig getpacket 'en0'", "op = BOOTREPLY\ndomain_name_server (ip_mult): {10.20.0.10, 10.20.0.11}\n"
+                                  "router (ip_mult): {10.20.0.1}"),
     ("route -n get -inet6 default", ""), ("route -n get default", "   route to: default\n    gateway: 10.20.0.1\n  interface: en0"),
     ("ps -axo", PS), ("lsof", LSOF),
     ("--getglobalstate", "Firewall is enabled. (State = 1)"), ("--getblockall", "Firewall has block all state set to disabled."),
@@ -169,7 +174,9 @@ def test_report_from_macos_commands(tmp_path):
     assert ifs["en0"]["addresses"][1] == {"family": "inet", "address": "10.20.0.42", "prefix": 24, "scope": "global",
                                           "dynamic": True}
     assert rep["net"]["routes"] == [{"dst": "default", "gateway": "10.20.0.1", "dev": "en0", "family": "inet"}]
-    assert rep["net"]["dns"] == {"servers": ["10.20.0.10", "10.20.0.11"], "search": ["firma.lan"]}
+    # DNS-Server kommen per DHCP, die Suchdomäne ist fest eingetragen (nicht im DHCP-Paket)
+    assert rep["net"]["dns"] == {"servers": ["10.20.0.10", "10.20.0.11"], "search": ["firma.lan"],
+                                 "servers_source": "dhcp", "search_source": "static"}
     ports = {(p["proto"], p["port"]): p for p in rep["net"]["listening"]}
     assert set(ports) == {("tcp", 22), ("tcp6", 22), ("tcp", 49152), ("tcp", 3000), ("udp", 5353), ("tcp", 8801)}
     assert ports[("tcp", 8801)]["path"] == "/Applications/zoom.us.app/Contents/MacOS/zoom.us"
@@ -182,8 +189,10 @@ def test_report_from_macos_commands(tmp_path):
     assert ups["macOS Sonoma 14.7.1-23H222"]["security"] and ups["macOS Sonoma 14.7.1-23H222"]["restart"]
     assert ups["Safari18.1SonomaAuto-18.1"]["name"] == "Safari 18.1" and ups["Safari18.1SonomaAuto-18.1"]["security"]
     assert not ups["Command Line Tools for Xcode-16.1"]["security"]
-    assert rep["packages"] == [{"name": "Safari", "version": "17.6", "arch": "", "source": "apple"},
-                               {"name": "zoom.us", "version": "6.2.5", "arch": "", "source": "identified_developer"}]
+    assert rep["packages"] == [{"name": "Safari", "version": "17.6", "arch": "", "source": "apple",
+                                "path": "/Applications/Safari.app"},
+                               {"name": "zoom.us", "version": "6.2.5", "arch": "", "source": "identified_developer",
+                                "path": ""}]
     assert [(u["name"], u["admin"]) for u in rep["users"]] == [("anna", False), ("it-admin", True)]
     mac = rep["macos"]
     assert mac["filevault"] and mac["gatekeeper"] and mac["sip"] and not mac["guest"] and mac["mdm"]
@@ -221,7 +230,7 @@ process.stdout.write(JSON.stringify(r));
 def test_signature_check_matches_server(app, client):
     """Der Agent prüft die Signatur des ausgelieferten Agents mit dem Server-Schlüssel – und lehnt Änderungen ab."""
     rel = signing.macos_release(app.state.settings)
-    assert rel["version"] == "0.2.2-mac" and rel["sig"]
+    assert rel["version"] == "0.2.3-mac" and rel["sig"]
     code = client.get("/macos/syschecker-agent.js").content
     sig = client.get("/macos/syschecker-agent.js.sig").text.strip()
     assert signing.verify(base64.b64decode(rel["pubkey"]), code, base64.b64decode(sig))
@@ -234,7 +243,7 @@ process.stdout.write(JSON.stringify([a.verifyEd25519(pub, msg, sig), a.verifyEd2
     r = subprocess.run([NODE, "-e", script, AGENT, rel["pubkey"], sig, base64.b64encode(code).decode()],
                        capture_output=True, text=True, timeout=60)
     assert json.loads(r.stdout) == [True, False], r.stderr
-    assert client.get("/macos/agent-version").json() == {"version": "0.2.2-mac"}
+    assert client.get("/macos/agent-version").json() == {"version": "0.2.3-mac"}
 
 
 @needs_node
@@ -393,9 +402,9 @@ def test_server_side(app, client, api, web, tmp_path):
     assert "macbook-anna" not in web.get("/clients?filter=linux").text
     # Über-Seite und Fußzeile
     about = api.get("/api/v1/about").json()
-    assert about["macos_agent"]["version"] == "0.2.2-mac" and about["macos_agent"]["signed"]
-    assert {"os": "macOS", "version": "0.2.2-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
-    assert "macOS-Agent 0.2.2-mac" in web.get("/").text
+    assert about["macos_agent"]["version"] == "0.2.3-mac" and about["macos_agent"]["signed"]
+    assert {"os": "macOS", "version": "0.2.3-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
+    assert "macOS-Agent 0.2.3-mac" in web.get("/").text
     # Metriken
     assert 'syschecker_hosts{role="client",os="macos",status="online"} 1' in api.get("/api/v1/metrics").text
     # Support-Ende: macOS 13 eingebaut abgelaufen

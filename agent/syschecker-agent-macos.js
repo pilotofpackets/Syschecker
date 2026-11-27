@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.2-mac';
+const AGENT_VERSION = '0.2.3-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -260,6 +260,24 @@ function parseScutilDns(text) {
     return { servers: servers.slice(0, 10), search: search.slice(0, 10) };
 }
 
+// DHCP-Antwort („ipconfig getpacket en0“): welche DNS-Server und Suchdomänen der DHCP-Server vorgibt
+function parseDhcpPacket(text) {
+    const t = String(text || '');
+    const list = (key) => {
+        const m = new RegExp('^' + key + ' \\([^)]*\\): (.+)$', 'm').exec(t);
+        if (!m) return [];
+        return m[1].replace(/[{}]/g, ' ').split(/[,\s]+/).map(x => x.trim().replace(/\.$/, '')).filter(Boolean);
+    };
+    return { servers: list('domain_name_server'), search: list('domain_search').concat(list('domain_name')) };
+}
+
+// Herkunft einer Liste: alle aus DHCP → dhcp, keiner → static, sonst mixed; unbekannt (null) → ''
+function dnsSource(values, fromDhcp) {
+    if (!values || !values.length || !fromDhcp) return '';
+    const n = values.filter(v => fromDhcp.includes(String(v).replace(/\.$/, ''))).length;
+    return n === values.length ? 'dhcp' : n === 0 ? 'static' : 'mixed';
+}
+
 function parsePs(text) {
     const paths = {};
     for (const line of String(text || '').split('\n')) {
@@ -365,21 +383,40 @@ function parseDsclUsers(text, adminText) {
     return users;
 }
 
+// Nur Programme, die man im Finder unter „Programme“ sieht: /Applications, ~/Applications, /System/Applications
+// (und die Apple-Dienstprogramme in CoreServices) – nicht Helfer in Datencontainern (~/Library/Group Containers/
+// group.is.workflow…), Caches, Frameworks oder in anderen Apps eingebettete Hilfs-Apps
+function isRealApp(path) {
+    if (!path) return true;                                  // ältere Ausgaben ohne Pfad: wie bisher
+    if (/\.app\/.+\.app$/i.test(path)) return false;          // eingebettet (Foo.app/Contents/…/Bar.app)
+    return /^(\/Applications\/|\/System\/Applications\/|\/Users\/[^/]+\/Applications\/|\/System\/Library\/CoreServices\/(Applications\/)?[^/]+\.app$)/.test(path);
+}
+
+// Rang des Ortes: Programme-Ordner vor Benutzer-Programmen vor CoreServices – gibt es eine App doppelt (Siri, Tipps:
+// /System/Applications und /System/Library/CoreServices), zählt eine, immer dieselbe
+function appRank(path) {
+    if (/^\/(System\/)?Applications\//.test(path)) return 0;
+    if (/^\/Users\/[^/]+\/Applications\//.test(path)) return 1;
+    return path ? 2 : 3;
+}
+
 function parseApps(json) {
     let items = [];
     try { items = (JSON.parse(json || '{}').SPApplicationsDataType) || []; } catch (e) { items = []; }
-    const seen = {}, pkgs = [];
+    const best = {}, order = [];
     for (const a of items) {
         const name = String(a._name || '').trim();
-        if (!name) continue;
-        const ver = String(a.version || '').trim();
-        const key = name + '|' + ver;
-        if (seen[key]) continue;
-        seen[key] = true;
-        pkgs.push({ name: name, version: ver, arch: '', source: String(a.obtained_from || '') });
-        if (pkgs.length >= 3000) break;
+        const path = String(a.path || '');
+        if (!name || !isRealApp(path)) continue;
+        const item = { name: name, version: String(a.version || '').trim(), arch: '', source: String(a.obtained_from || ''),
+                       path: path.slice(0, 300) };
+        const cur = best[name];
+        if (!cur) { best[name] = item; order.push(name); continue; }
+        const r = appRank(item.path) - appRank(cur.path);
+        if (r < 0 || (r === 0 && (compareVersion(item.version, cur.version) > 0 ||
+                                  (compareVersion(item.version, cur.version) === 0 && item.path < cur.path)))) best[name] = item;
     }
-    return pkgs;
+    return order.slice(0, 3000).map(n => best[n]);
 }
 
 function parseHardware(json) {
@@ -489,8 +526,15 @@ function getApps() {
 function getNet() {
     const ifaces = parseIfconfig(out('/sbin/ifconfig -a'));
     const flat = [];
+    const fromDhcp = { servers: [], search: [] };
     for (const i of ifaces) {
-        const dhcp = i.addresses.some(a => a.family === 'inet') && sh('/usr/sbin/ipconfig getpacket ' + q(i.name)).code === 0;
+        const pkt = i.addresses.some(a => a.family === 'inet') ? sh('/usr/sbin/ipconfig getpacket ' + q(i.name)) : { code: 1 };
+        const dhcp = pkt.code === 0;
+        if (dhcp) {
+            const p = parseDhcpPacket(pkt.out);
+            fromDhcp.servers.push(...p.servers);
+            fromDhcp.search.push(...p.search);
+        }
         for (const a of i.addresses) {
             if (a.family === 'inet' && dhcp) a.dynamic = true;
             flat.push({ iface: i.name, address: a.address, family: a.family, mac: i.mac });
@@ -505,8 +549,10 @@ function getNet() {
     const listening = parseLsof(out('/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN -iUDP -F pcPtn'), paths);
     const fw = parseFirewall(out(ALF + ' --getglobalstate'), out(ALF + ' --getblockall'), out(ALF + ' --getallowsigned'),
                              out(ALF + ' --getstealthmode'), out(ALF + ' --listapps'));
-    return { flat: flat, net: { interfaces: ifaces, routes: routes, listening: listening,
-                                dns: parseScutilDns(out('/usr/sbin/scutil --dns')), firewall: fw } };
+    const dns = parseScutilDns(out('/usr/sbin/scutil --dns'));
+    dns.servers_source = dnsSource(dns.servers, fromDhcp.servers);
+    dns.search_source = dnsSource(dns.search, fromDhcp.search);
+    return { flat: flat, net: { interfaces: ifaces, routes: routes, listening: listening, dns: dns, firewall: fw } };
 }
 
 function readPref(domain, key) {
@@ -1091,5 +1137,5 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseSoftwareUpdate, parseDsclUsers, parseApps, parseHardware, autoUpdateState, sha512, verifyEd25519,
         parseSecurityLog, logTime,
         b64decode, compareVersion, getReport, runJobFile, startJob, sendJobResults, mainLoop, q, AGENT_VERSION,
-        parseCpuSum, metricAdd, metricTake, metricAck, measureLoad };
+        parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp };
 }

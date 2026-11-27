@@ -52,16 +52,19 @@
           {% elif agent_state == 'reinstall' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span> <span class="muted" style="font-size:12px">– einmal <code>install.sh</code> ausführen</span>{% endif %}</dd>
       </dl>
     </div>
+    <div>
     <div class="panel">
       <h2 style="margin-top:0">Hardware</h2>
       <dl class="facts">
         <dt>Modell</dt><dd>{{ mac.model_name or 'Mac' }} <span class="muted">{{ mac.model or hw.product or '' }}</span></dd>
         <dt>Chip / CPU</dt><dd>{{ (hw.cpu or {}).model or mac.chip or '–' }} ({{ (hw.cpu or {}).cores or '?' }} Kerne)</dd>
         <dt>RAM</dt><dd>{{ ((hw.memory_kb or 0) * 1024)|bytes }}</dd>
-        <dt>Seriennummer</dt><dd class="mono">{{ mac.serial or '–' }}</dd>
+        <dt>Seriennummer</dt><dd>{% if mac.serial %}<span style="letter-spacing:.04em;font-variant-numeric:tabular-nums">{{ mac.serial }}</span> <button type="button" class="small secondary" data-copy="{{ mac.serial }}">kopieren</button>{% else %}–{% endif %}</dd>
       </dl>
       <h2>Laufwerke</h2>
       <table>{% for d in host.facts.disks or [] %}<tr><td class="mono">{{ d.mount }}</td><td>{{ d.fstype }}</td><td>{{ d.used|bytes }} von {{ d.total|bytes }} ({{ (100 * d.used / d.total)|round|int if d.total else 0 }} %)</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table>
+    </div>
+    {% set ns = net_summary %}{% include "_net_card.html" %}
     </div>
   </div>
 
@@ -107,17 +110,20 @@
 
 {% elif tab == 'software' %}
   <div class="panel">
-    <form method="get" class="form-row"><input type="hidden" name="tab" value="software"><input type="search" name="q" value="{{ q }}" placeholder="Programm suchen"><button class="secondary" type="submit">Suchen</button></form>
+    <form method="get" class="form-row"><input type="hidden" name="tab" value="software">{% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}<input type="search" name="q" value="{{ q }}" placeholder="Programm suchen"><button class="secondary" type="submit">Suchen</button></form>
     <p class="muted" style="font-size:12px">Programme laut <code>system_profiler</code> (stündlich). Installieren: über euer MDM oder den App Store – syschecker installiert auf Macs keine Programme.</p>
     {% set ORIGIN = {'mac_app_store': ('App Store', 'ok'), 'identified_developer': ('identifizierter Entwickler', ''), 'unknown': ('unbekannte Herkunft', 'warn')} %}
     <h2 style="font-size:16px;margin:14px 0 6px">Vom Benutzer installiert <span class="muted" style="font-weight:400">{{ mac_user_apps|length }}</span></h2>
     <p class="muted" style="font-size:12px;margin-top:0">Nachträglich installierte Programme – „unbekannte Herkunft“ heißt: nicht aus dem App Store und nicht von einem bei Apple registrierten Entwickler signiert.</p>
-    <table><tr><th>Programm</th><th>Version</th><th>Herkunft</th></tr>
-      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td></tr>
+    {% set base = '?tab=software' ~ ('&q=' ~ q|urlencode if q else '') %}
+    <table><tr><th><a href="{{ base }}&sort={{ '-name' if sort == '' else '' }}" title="nach Name sortieren">Programm{{ ' ↑' if sort == '' else ' ↓' if sort == '-name' }}</a></th><th>Version</th>
+      <th><a href="{{ base }}&sort={{ '-origin' if sort == 'origin' else 'origin' }}" title="nach Herkunft sortieren">Herkunft{{ ' ↑' if sort == 'origin' else ' ↓' if sort == '-origin' }}</a></th></tr>
+      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td></tr>
       {% else %}<tr><td colspan="3" class="muted">{{ 'Keine Treffer.' if q else 'Keine nachträglich installierten Programme gemeldet.' }}</td></tr>{% endfor %}</table>
+    {% if mac_uninstallers %}<p class="muted" style="font-size:12px;margin:6px 0 0" title="{{ mac_uninstallers|join(', ') }}">{{ mac_uninstallers|length }} Deinstallationsprogramm(e) ausgeblendet – sie gehören zum jeweiligen Programm.</p>{% endif %}
     <details style="margin-top:14px"{% if q and mac_apple_apps %} open{% endif %}><summary><strong>Apple-Systemprogramme</strong> <span class="muted">{{ mac_apple_apps|length }} – mit macOS ausgeliefert, aktualisiert über Softwareupdate</span></summary>
       <table style="margin-top:6px"><tr><th>Programm</th><th>Version</th></tr>
-        {% for p in mac_apple_apps %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td></tr>{% else %}<tr><td colspan="2" class="muted">Keine.</td></tr>{% endfor %}</table>
+        {% for p in mac_apple_apps %}<tr><td>{{ p.name }}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td></tr>{% else %}<tr><td colspan="2" class="muted">Keine.</td></tr>{% endfor %}</table>
     </details>
   </div>
 

@@ -1,7 +1,7 @@
 # Feature overview
 
 Everything syschecker can do – grouped by area, each briefly summarised, with a link to the detailed guide. As of
-syschecker 0.13, Linux agent 0.11.26. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
+syschecker 0.13, Linux agent 0.11.27. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
 Links marked *(German)* lead to guides that only exist in German so far. German version of this page:
 [../funktionen.md](../funktionen.md). **Screenshots** of the main pages (German interface):
 [../screenshots/v0.13.0](../screenshots/v0.13.0/README.md), regenerated with `python3 tools/screenshots.py`.
@@ -105,6 +105,8 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 - Disk/inodes almost full with a **forecast "full in N days"**, failed systemd services, expiring **TLS
   certificates** (files and local ports), persistently low RAM or high load, security updates open for too long,
   **end of support of the operating system**, VMs without a recent backup. [zustand.md](../zustand.md) *(German)*
+- **Network at a glance** (overview of every machine): active adapter, IP, gateway, DNS servers and search domains –
+  each marked **automatic (DHCP)** or **static**.
 - **Trends** of CPU, RAM, disk and response time (6 hours to 1 year, also for VMs without an agent); the agent
   measures every 10–30 s and sends per-minute values with **peaks**, backfilled for up to 24 h after an outage.
 - **Maintenance mode** per host or group (no notifications), configurable thresholds, "ignore" per host.
