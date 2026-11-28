@@ -133,3 +133,25 @@ def test_mac_pages_show_extras(app, client, web, tmp_path):
     db.execute("UPDATE hosts SET facts_json = ? WHERE id = ?", (json.dumps(facts), hid))
     priv = web.get(f"/hosts/{hid}?tab=privacy").text
     assert "nicht lesbar" in priv and "jedes" in priv and "authorization denied" in priv
+
+
+def test_uninstaller_only_hidden_when_program_exists(app, client, web):
+    creds = enroll(client, "mac02")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("mac02")
+    rep["os"] = {"id": "macos", "version_id": "15.1", "pretty_name": "macOS Sequoia 15.1"}
+    rep["packages"] = [
+        {"name": "JDownloader2", "version": "2.0", "source": "identified_developer",
+         "path": "/Applications/JDownloader 2.0/JDownloader2.app"},
+        {"name": "Uninstall JDownloader", "version": "2.0", "source": "identified_developer",
+         "path": "/Applications/JDownloader 2.0/Uninstall JDownloader.app"},
+        {"name": "TeamViewer Uninstaller", "version": "15.73.5", "source": "identified_developer",
+         "path": "/Applications/TeamViewer Uninstaller.app"}]
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    page = web.get(f"/hosts/{creds['host_id']}?tab=software").text
+    user_part = page.split("Apple-Systemprogramme", 1)[0]
+    assert "JDownloader2" in user_part and "<td>Uninstall JDownloader" not in user_part
+    assert "1 Deinstallationsprogramm(e) ausgeblendet" in page
+    # TeamViewer selbst fehlt: unter seinem Namen, mit Hinweis
+    assert ">TeamViewer <span" in user_part and "nur Deinstallationsprogramm gefunden" in user_part

@@ -18,7 +18,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Agents: Linux 0.11.27 aus den DHCP-Leases (systemd-networkd, NetworkManager, dhclient), Windows 0.14.1-win aus der
   Registry (`NameServer`/`DhcpNameServer`), macOS 0.2.3-mac aus `ipconfig getpacket`; Bericht-Felder
   `net.dns.servers_source`/`search_source`.
-- **Mac-Programme:** Pfad je Programm, sortierbar nach Name oder Herkunft; Deinstallationshelfer ausgeblendet.
+- **Mac-Programme:** Pfad je Programm, sortierbar nach Name oder Herkunft; Deinstallationshelfer nur ausgeblendet, wenn
+  das Programm selbst da ist (gleicher Ordner oder passender Name) – sonst unter dem Programmnamen mit Hinweis „nur
+  Deinstallationsprogramm gefunden“.
 - **Feinere Auslastung:** Agents messen CPU, Arbeitsspeicher und Last alle 10 s (Linux, `metrics_interval`) bzw.
   30 s (Windows, macOS; im Akkubetrieb 2 min) und liefern je Minute Mittel und Spitze mit dem Bericht – bei Ausfall
   bis 24 h gepuffert und nachgeliefert. Diagramme: neuer Zeitraum **6 Stunden** (Minuten-Abschnitte), gestrichelte

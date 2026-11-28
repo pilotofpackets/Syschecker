@@ -727,6 +727,35 @@ def package_update_run(packages: str = Form(...), role: str = Form(""), security
 # Hosts
 # --------------------------------------------------------------------------
 
+def _split_uninstallers(apps: list[dict], helper) -> tuple[list[dict], list[str]]:
+    """Deinstallationshelfer nur ausblenden, wenn das Programm selbst da ist (gleicher Ordner oder passender Name:
+    „Uninstall JDownloader“ ↔ „JDownloader2“). Sonst steht es unter seinem Namen ohne „Uninstall“ in der Liste –
+    mit Hinweis, dass nur das Deinstallationsprogramm gefunden wurde. Reihenfolge (Sortierung) bleibt."""
+    def norm(name: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+    programs = [p for p in apps if not helper.search(p["name"] or "")]
+    out, hidden = [], []
+    for p in apps:
+        name = p["name"] or ""
+        if not helper.search(name):
+            out.append(p)
+            continue
+        base = re.sub(r"^(uninstall|deinstall)(ieren)?\s*|\s*(uninstaller|deinstallieren)$", "", name, flags=re.I).strip()
+        path = p.get("path") or ""
+        folder = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
+        same_folder = folder not in ("", "/Applications/", "/System/Applications/")
+        nb = norm(base)
+        has = any((same_folder and (q.get("path") or "").startswith(folder))
+                  or (nb and norm(q["name"]) and (norm(q["name"]).startswith(nb) or nb.startswith(norm(q["name"]))))
+                  for q in programs)
+        if has:
+            hidden.append(name)
+        else:
+            out.append(dict(p, name=base or name, only_uninstaller=True))
+    return out, hidden
+
+
 def host_nics(host: dict) -> list[dict]:
     """Netzwerkkarten für die Übersicht: je Karte MAC, IPv4 und IPv6 (globale zuerst), ohne lo/Container-Brücken."""
     facts = host.get("facts") or {}
@@ -861,8 +890,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
             elif sort == "-name":
                 user_apps.reverse()
             ctx["sort"] = sort
-            ctx["mac_user_apps"] = [p for p in user_apps if not helper.search(p["name"] or "")]
-            ctx["mac_uninstallers"] = [p["name"] for p in user_apps if helper.search(p["name"] or "")]
+            ctx["mac_user_apps"], ctx["mac_uninstallers"] = _split_uninstallers(user_apps, helper)
             ctx["mac_apple_apps"] = [p for p in ctx["packages"] if (p["source"] or "") == "apple"]
         ctx["services"] = db.query("SELECT * FROM services WHERE host_id = ? ORDER BY name COLLATE NOCASE", (host_id,))
         ctx["users"] = db.query("SELECT * FROM host_users WHERE host_id = ? ORDER BY admin DESC, name", (host_id,))
