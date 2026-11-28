@@ -2,6 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Jobs{% endblock %}
 {% block content %}
+{% macro took(j) %}{% set start = j.started_at or j.created_at %}{% if j.finished_at and start %} <span class="muted" title="Dauer">· {{ (j.finished_at - start)|took }}</span>{% elif j.status == 'running' and start %} <span class="muted" title="läuft seit">· läuft {{ (now_ts - start)|took }}</span>{% endif %}{% endmacro %}
 {% call m.page_head('Jobs', 'Alle Aktivitäten: Aufträge an die Maschinen (Updates, Neustarts, Pakete, Skripte) und was syschecker selbst erledigt – VM-Sicherung, Snapshots, Wiederherstellen, Umzüge, Backups. Jeder Eintrag hat ein Protokoll.') %}
   {% if can('operator') %}<a class="btn secondary" href="/jobs/package-update">Pakete gezielt aktualisieren</a>
   <button type="button" data-open="dlg-bulk">▶ Massenaktion</button>{% endif %}
@@ -27,7 +28,7 @@
   <span class="spacer"></span><span class="result-note">{{ jobs|length }} Eintrag/Einträge</span>{% if hide_git and hidden_git %}<span class="result-note">· {{ hidden_git }} Git-Abgleich(e) ausgeblendet</span>{% endif %}
   <form method="post" action="/jobs/hide-git" class="inline"><input type="hidden" name="hide" value="{{ '' if hide_git else '1' }}"><input type="hidden" name="back" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}"><button class="small secondary" type="submit" title="Nur die Anzeige – die Git-Abgleiche laufen weiter">{{ 'Git-Abgleiche anzeigen' if hide_git else 'Git-Abgleiche ausblenden' }}</button></form>
 </div>
-<div class="rowlist" style="--rl-cols: 140px minmax(0, 1.5fr) minmax(0, 1fr) 150px auto">
+<div class="rowlist" style="--rl-cols: 140px minmax(0, 1.5fr) minmax(0, 1fr) 190px auto">
   {% for j in jobs %}
   {% if j.task %}
   <div class="rl-row">
@@ -35,7 +36,7 @@
     <div class="rl-main"><div class="rl-title"><a href="/tasks/{{ j.id }}">{{ j.title }}</a></div>
       <div class="rl-sub"><span class="badge" title="Server-Aufgabe: syschecker führt sie selbst aus">{{ j.kind_label }}</span>{% if j.message %} {{ j.message[:140] }}{% endif %}</div></div>
     <div class="rl-main">{% if j.hostname %}{% if j.target_url %}<a class="hchip" href="{{ j.target_url }}">{{ j.hostname }}</a>{% else %}<span class="hchip">{{ j.hostname }}</span>{% endif %}{% endif %}</div>
-    <div class="rl-main"><div class="ev-time" title="begonnen {{ j.created_at|dt }} ({{ j.created_at|ago }}){{ ' · beendet ' ~ (j.finished_at|clock) if j.finished_at }}">{{ j.created_at|clock }}</div>
+    <div class="rl-main"><div class="ev-time" title="begonnen {{ j.created_at|dt }} ({{ j.created_at|ago }}){{ ' · beendet ' ~ (j.finished_at|clock) if j.finished_at }}">{{ j.created_at|clock }}{{ took(j) }}</div>
       <div class="rl-sub">{% if j.created_by %}{{ j.created_by }} · {% endif %}S{{ j.id }}</div></div>
     <div class="rl-actions"><a class="btn small secondary" href="/tasks/{{ j.id }}">Protokoll</a></div>
   </div>
@@ -49,7 +50,7 @@
         {% if j.held_until %}<span class="badge">wartet {{ j.held_until }}</span> {{ m.now_button(j, can('operator'), '/jobs') }}{% endif %}
         {% if j.snapshot_note %}<span class="badge {{ 'warn' if 'fehlgeschlagen' in j.snapshot_note }}">{{ j.snapshot_note }}</span>{% endif %}</div></div>
     <div class="rl-main"><a class="hchip" href="/hosts/{{ j.host_id }}?tab=jobs">{{ j.hostname }}</a></div>
-    <div class="rl-main"><div class="ev-time" title="angelegt {{ j.created_at|dt }} ({{ j.created_at|ago }}){{ ' · beendet ' ~ (j.finished_at|clock) if j.finished_at }}">{{ j.created_at|clock }}</div>
+    <div class="rl-main"><div class="ev-time" title="angelegt {{ j.created_at|dt }} ({{ j.created_at|ago }}){{ ' · beendet ' ~ (j.finished_at|clock) if j.finished_at }}">{{ j.created_at|clock }}{{ took(j) }}</div>
       <div class="rl-sub">{% if j.created_by %}{{ j.created_by }} · {% endif %}#{{ j.id }}</div></div>
     <div class="rl-actions">{{ m.retry_button(j, can('operator')) }}<a class="btn small secondary" href="/jobs/{{ j.id }}">Details</a></div>
   </div>

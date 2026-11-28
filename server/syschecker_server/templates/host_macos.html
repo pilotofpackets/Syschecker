@@ -69,16 +69,30 @@
         <dt>Chip / CPU</dt><dd>{{ (hw.cpu or {}).model or mac.chip or '–' }} ({{ (hw.cpu or {}).cores or '?' }} Kerne)</dd>
         <dt>RAM</dt><dd>{{ ((hw.memory_kb or 0) * 1024)|bytes }}</dd>
         <dt>Seriennummer</dt><dd>{% if mac.serial %}<span style="letter-spacing:.04em;font-variant-numeric:tabular-nums">{{ mac.serial }}</span> <button type="button" class="small secondary" data-copy="{{ mac.serial }}">kopieren</button>{% else %}–{% endif %}</dd>
-        {% set bat = ex.battery %}{% if bat %}
-        <dt>Akku</dt><dd><span class="badge {{ 'ok' if bat.condition in ('Good', 'Normal') else 'warn' }}">{{ {'Good': 'gut', 'Normal': 'gut', 'Fair': 'mittel', 'Poor': 'schlecht', 'Service Recommended': 'Wartung empfohlen', 'Check Battery': 'prüfen'}.get(bat.condition, bat.condition or '?') }}</span>
-          {% if bat.get('max_capacity') is not none %} {{ bat.max_capacity }} % Kapazität{% endif %} · {{ bat.cycles }} Ladezyklen{% if bat.charge %} · geladen {{ bat.charge }} %{{ ' (lädt)' if bat.charging }}{% endif %}</dd>{% endif %}
-        {% set bt = ex.bluetooth %}{% if bt %}
-        <dt>Bluetooth</dt><dd>{% if bt.get('on') is not none %}{{ 'an' if bt.on else 'aus' }}{% endif %}{% if bt.connected %} verbunden: {{ bt.connected|join(', ') }}{% endif %}{% if bt.paired %} <span class="muted">· gekoppelt: {{ bt.paired|join(', ') }}</span>{% endif %}</dd>{% endif %}
-        {% if ex.printers %}<dt>Drucker</dt><dd>{% for p in ex.printers %}<div>{{ p.name }}{% if p.default %} <span class="badge">Standard</span>{% endif %} <span class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.uri }}</span></div>{% endfor %}</dd>{% endif %}
       </dl>
       <h2>Laufwerke</h2>
       <table>{% for d in host.facts.disks or [] %}<tr><td class="mono">{{ d.mount }}</td><td>{{ d.fstype }}</td><td>{{ d.used|bytes }} von {{ d.total|bytes }} ({{ (100 * d.used / d.total)|round|int if d.total else 0 }} %){% if d.purgeable %} <span class="muted" title="iCloud-Dateien, Caches, lokale Time-Machine-Snapshots – gibt macOS bei Bedarf frei; der Finder zählt das als verfügbar">· dazu {{ d.purgeable|bytes }} löschbar</span>{% endif %}</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table>
     </div>
+    {% set dev = mac_dev or {} %}{% if dev.battery or dev.bt_devices or dev.printers or dev.bt_on is not none %}
+    <div class="panel">
+      <h2 style="margin-top:0">Akku &amp; Zubehör</h2>
+      {% set bat = dev.battery %}{% if bat %}
+      {% set good = bat.condition in ('Good', 'Normal') %}{% set cap = bat.get('max_capacity') %}
+      <div class="dev-head"><span>🔋 Akku</span><span class="badge {{ 'ok' if good else 'warn' }}">{{ {'Good': 'gut', 'Normal': 'gut', 'Fair': 'mittel', 'Poor': 'schlecht', 'Service Recommended': 'Wartung empfohlen', 'Check Battery': 'prüfen'}.get(bat.condition, bat.condition or '?') }}</span></div>
+      {% if cap is not none %}<div class="meter" title="{{ cap }} % der ursprünglichen Kapazität" style="margin:6px 0 4px"><i style="width:{{ [cap, 100]|min }}%;{{ '' if cap >= 80 else 'background:var(--warn)' }}"></i></div>{% endif %}
+      <div class="dev-facts">{% if cap is not none %}<span><strong>{{ cap }} %</strong> Kapazität</span>{% endif %}<span><strong>{{ bat.cycles }}</strong> Ladezyklen</span>{% if bat.charge %}<span>geladen <strong>{{ bat.charge }} %</strong>{{ ' · lädt' if bat.charging }}</span>{% endif %}</div>
+      {% endif %}
+      {% if dev.bt_devices or dev.bt_on is not none %}
+      <div class="dev-head" style="margin-top:14px"><span>Bluetooth</span>{% if dev.bt_on is not none %}<span class="muted" style="font-size:13px">{{ 'an' if dev.bt_on else 'aus' }}</span>{% endif %}</div>
+      {% if dev.bt_devices %}<div class="devchips">{% for d in dev.bt_devices %}<span class="devchip{{ ' on' if d.connected }}" title="{{ 'verbunden' if d.connected else 'gekoppelt' }}"><span aria-hidden="true">{{ d.icon }}</span> {{ d.name }}</span>{% endfor %}</div>
+      <div class="muted" style="font-size:12px;margin-top:4px"><span class="devchip on" style="padding:0 6px">verbunden</span> · sonst gekoppelt</div>{% endif %}
+      {% endif %}
+      {% if dev.printers %}
+      <div class="dev-head" style="margin-top:14px"><span>Drucker</span></div>
+      {% for p in dev.printers %}<div class="devrow" title="{{ p.queue }} – {{ p.uri }}"><span>🖨 {{ p.name }}</span><span class="muted" style="font-size:12px">{{ p.via }}</span>{% if p.default %}<span class="badge ok">Standard</span>{% endif %}</div>{% endfor %}
+      {% endif %}
+    </div>
+    {% endif %}
     {% set ns = net_summary %}{% include "_net_card.html" %}
     </div>
   </div>
@@ -132,27 +146,29 @@
   </div>
 
 {% elif tab == 'software' %}
+  {% macro rm(cmd) %}{% if cmd %}<details class="uninst"><summary>entfernen</summary><pre>{{ cmd }}</pre><button type="button" class="small secondary" data-copy="{{ cmd }}">kopieren</button>
+    <div class="muted" style="font-size:11.5px;margin-top:4px">Im Terminal des Macs als angemeldeter Benutzer ausführen, Programm vorher beenden. Löscht ohne Papierkorb – erst prüfen.</div></details>{% endif %}{% endmacro %}
   <div class="panel">
-    <form method="get" class="form-row"><input type="hidden" name="tab" value="software">{% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}<input type="search" name="q" value="{{ q }}" placeholder="Programm suchen"><button class="secondary" type="submit">Suchen</button></form>
-    <p class="muted" style="font-size:12px">Programme laut <code>system_profiler</code> (stündlich). Installieren: über euer MDM oder den App Store – syschecker installiert auf Macs keine Programme.</p>
+    <form method="get" class="form-row"><input type="hidden" name="tab" value="software">{% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}<input type="search" name="q" id="sw-q" value="{{ q }}" placeholder="In allen Listen suchen – Programm, Paket, Erweiterung …" style="flex:1;min-width:220px" autocomplete="off"><button class="secondary" type="submit">Suchen</button></form>
+    <p class="muted" style="font-size:12px">Programme laut <code>system_profiler</code> und den Programme-Ordnern (stündlich). Installieren: über euer MDM oder den App Store – syschecker installiert auf Macs keine Programme.</p>
     {% set ORIGIN = {'mac_app_store': ('App Store', 'ok'), 'identified_developer': ('identifizierter Entwickler', ''), 'unknown': ('unbekannte Herkunft', 'warn')} %}
     <h2 style="font-size:16px;margin:14px 0 6px">Vom Benutzer installiert <span class="muted" style="font-weight:400">{{ mac_user_apps|length }}</span></h2>
     <p class="muted" style="font-size:12px;margin-top:0">Nachträglich installierte Programme – „unbekannte Herkunft“ heißt: nicht aus dem App Store und nicht von einem bei Apple registrierten Entwickler signiert.</p>
     {% set base = '?tab=software' ~ ('&q=' ~ q|urlencode if q else '') %}
-    <table><tr><th><a href="{{ base }}&sort={{ '-name' if sort == '' else '' }}" title="nach Name sortieren">Programm{{ ' ↑' if sort == '' else ' ↓' if sort == '-name' }}</a></th><th>Version</th>
-      <th><a href="{{ base }}&sort={{ '-origin' if sort == 'origin' else 'origin' }}" title="nach Herkunft sortieren">Herkunft{{ ' ↑' if sort == 'origin' else ' ↓' if sort == '-origin' }}</a></th></tr>
-      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}{% if p.only_uninstaller %} <span class="badge warn" title="Das Programm selbst wurde nicht gefunden – nur sein Deinstallationsprogramm. Vielleicht schon gelöscht, aber nicht ganz entfernt.">nur Deinstallationsprogramm gefunden</span>{% endif %}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td></tr>
-      {% else %}<tr><td colspan="3" class="muted">{{ 'Keine Treffer.' if q else 'Keine nachträglich installierten Programme gemeldet.' }}</td></tr>{% endfor %}</table>
+    <table class="sw"><tr><th><a href="{{ base }}&sort={{ '-name' if sort == '' else '' }}" title="nach Name sortieren">Programm{{ ' ↑' if sort == '' else ' ↓' if sort == '-name' }}</a></th><th>Version</th>
+      <th><a href="{{ base }}&sort={{ '-origin' if sort == 'origin' else 'origin' }}" title="nach Herkunft sortieren">Herkunft{{ ' ↑' if sort == 'origin' else ' ↓' if sort == '-origin' }}</a></th><th></th></tr>
+      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}{% if p.path and '/Library/Application Support/' in p.path %} <span class="badge" title="Installiert sich nicht in den Programme-Ordner, sondern in den Herstellerordner unter Application Support">außerhalb der Programme-Ordner</span>{% endif %}{% if p.only_uninstaller %} <span class="badge warn" title="Das Programm selbst wurde nicht gefunden – nur sein Deinstallationsprogramm. Vielleicht schon gelöscht, aber nicht ganz entfernt.">nur Deinstallationsprogramm gefunden</span>{% endif %}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td><td style="width:1%">{{ rm(mac_uninstall(p)) }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">{{ 'Keine Treffer.' if q else 'Keine nachträglich installierten Programme gemeldet.' }}</td></tr>{% endfor %}</table>
     {% if mac_uninstallers %}<p class="muted" style="font-size:12px;margin:6px 0 0" title="{{ mac_uninstallers|join(', ') }}">{{ mac_uninstallers|length }} Deinstallationsprogramm(e) ausgeblendet – sie gehören zum jeweiligen Programm.</p>{% endif %}
     {% if mac_dev_apps %}
     <h2 style="font-size:16px;margin:18px 0 6px">Selbst gebaut (Entwicklung) <span class="muted" style="font-weight:400">{{ mac_dev_apps|length }}</span></h2>
     <p class="muted" style="font-size:12px;margin-top:0">Nicht installiert, sondern auf diesem Mac gebaut – liegen im Xcode-Build-Ordner oder sind mit einem Entwicklungszertifikat bzw. nur lokal signiert. Zählen nicht als installierte Programme und nicht für „veraltete Programme“.</p>
-    <table><tr><th>App</th><th>Version</th><th>Erkannt an</th></tr>
+    <table class="sw"><tr><th>App</th><th>Version</th><th>Erkannt an</th><th></th></tr>
       {% for p in mac_dev_apps %}<tr><td>{{ p.name }}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td>
-        <td>{% if p.path and ('/DerivedData/' in p.path or '/Build/Products/' in p.path or '/Xcode/Archives/' in p.path) %}Xcode-Build-Ordner{% elif (p.source or '') == 'development' %}Entwicklungs-Signatur{% else %}Testläufer{% endif %}</td></tr>{% endfor %}</table>
+        <td>{% if p.path and ('/DerivedData/' in p.path or '/Build/Products/' in p.path or '/Xcode/Archives/' in p.path) %}Xcode-Build-Ordner{% elif (p.source or '') == 'development' %}Entwicklungs-Signatur{% else %}Testläufer{% endif %}</td><td style="width:1%">{{ rm(mac_uninstall(p)) }}</td></tr>{% endfor %}</table>
     {% endif %}
     <details style="margin-top:14px"{% if q and mac_apple_apps %} open{% endif %}><summary><strong>Apple-Systemprogramme</strong> <span class="muted">{{ mac_apple_apps|length }} – mit macOS ausgeliefert, aktualisiert über Softwareupdate</span></summary>
-      <table style="margin-top:6px"><tr><th>Programm</th><th>Version</th></tr>
+      <table class="sw" style="margin-top:6px"><tr><th>Programm</th><th>Version</th></tr>
         {% for p in mac_apple_apps %}<tr><td>{{ p.name }}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td></tr>{% else %}<tr><td colspan="2" class="muted">Keine.</td></tr>{% endfor %}</table>
     </details>
   </div>
@@ -162,37 +178,57 @@
     {% if brew %}
     <p class="muted" style="font-size:12px">Gelesen aus <code>{{ brew.prefix }}</code> (Cellar/Caskroom) – <code>brew</code> selbst führt der Agent nicht aus. „Dienst“: per <code>brew services</code> eingerichtet und startet automatisch.</p>
     {% set wanted = (brew.formulae or [])|selectattr('requested')|list %}{% set deps = (brew.formulae or [])|rejectattr('requested')|list %}
-    {% if wanted %}<table><tr><th>Paket</th><th>Version</th><th></th></tr>
-      {% for f in wanted %}<tr><td class="mono">{{ f.name }}</td><td class="mono">{{ f.version }}</td><td>{% if f.service %}<span class="badge warn" title="startet automatisch {{ 'als root (System)' if f.service == 'system' else 'beim Anmelden' }}">Dienst{{ ' (System)' if f.service == 'system' }}</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+    {% if wanted %}<table class="sw"><tr><th>Paket</th><th>Version</th><th></th><th></th></tr>
+      {% for f in wanted %}<tr><td class="mono">{{ f.name }}</td><td class="mono">{{ f.version }}</td><td>{% if f.service %}<span class="badge warn" title="startet automatisch {{ 'als root (System)' if f.service == 'system' else 'beim Anmelden' }}">Dienst{{ ' (System)' if f.service == 'system' }}</span>{% endif %}</td><td style="width:1%">{{ rm(brew_uninstall(f.name)) }}</td></tr>{% endfor %}</table>{% endif %}
     {% if deps %}<details style="margin-top:8px"><summary class="muted">{{ deps|length }} Abhängigkeiten (automatisch mitinstalliert)</summary><p class="mono" style="font-size:12px">{% for f in deps %}{{ f.name }} {{ f.version }}{{ ', ' if not loop.last }}{% endfor %}</p></details>{% endif %}
-    {% if brew.casks %}<h3 style="margin:12px 0 4px">Casks (Programme über Homebrew)</h3><table><tr><th>Cask</th><th>Version</th><th></th></tr>
-      {% for c in brew.casks %}{% set latest = cask_latest.get(c.name) %}<tr><td class="mono">{{ c.name }}</td><td class="mono">{{ c.version }}</td><td>{% if latest and latest != c.version and c.version != 'latest' %}<span class="badge warn">neuer: {{ latest }}</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+    {% if brew.casks %}<h3 style="margin:12px 0 4px">Casks (Programme über Homebrew)</h3><table class="sw"><tr><th>Cask</th><th>Version</th><th></th><th></th></tr>
+      {% for c in brew.casks %}{% set latest = cask_latest.get(c.name) %}<tr><td class="mono">{{ c.name }}</td><td class="mono">{{ c.version }}</td><td>{% if latest and latest != c.version and c.version != 'latest' %}<span class="badge warn">neuer: {{ latest }}</span>{% endif %}</td><td style="width:1%">{{ rm(brew_uninstall(c.name, true)) }}</td></tr>{% endfor %}</table>{% endif %}
     {% else %}<p class="muted" style="margin:0">{{ 'Kein Homebrew installiert.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
   </div>
   <div class="panel">
     <h2 style="margin-top:0">Mit Installer installiert (.pkg) <span class="muted" style="font-weight:400">{{ (ex.installer_packages or [])|length }}</span></h2>
     <p class="muted" style="font-size:12px">Pakete, die über den macOS-Installer kamen (z. B. MySQL, Treiber, VPN- oder Sicherheits-Agenten) – laut Quittung (<code>pkgutil</code>), ohne Apples eigene. Läuft etwas davon als Dienst, steht es auch unter <a href="?tab=autostart">Autostart</a>.</p>
-    {% if ex.installer_packages %}<table><tr><th>Paket</th><th>Version</th><th>Installiert</th><th>Ort</th></tr>
-      {% for p in ex.installer_packages|sort(attribute='id') %}<tr><td class="mono" style="word-break:break-all">{{ p.id }}</td><td class="mono">{{ p.version }}</td><td class="muted">{{ p.installed|dt if p.installed else '' }}</td><td class="mono muted" style="font-size:12px;word-break:break-all">/{{ p.location }}</td></tr>{% endfor %}</table>
+    {% if ex.installer_packages %}<table class="sw"><tr><th>Paket</th><th>Version</th><th>Installiert</th><th>Ort</th><th></th></tr>
+      {% for p in ex.installer_packages|sort(attribute='id') %}<tr><td class="mono" style="word-break:break-all">{{ p.id }}</td><td class="mono">{{ p.version }}</td><td class="muted">{{ p.installed|dt if p.installed else '' }}</td><td class="mono muted" style="font-size:12px;word-break:break-all">/{{ p.location }}</td><td style="width:1%">{{ rm(pkg_uninstall(p)) }}</td></tr>{% endfor %}</table>
     {% else %}<p class="muted" style="margin:0">{{ 'Keine.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
   </div>
   <div class="panel">
     <h2 style="margin-top:0">Browser-Erweiterungen <span class="muted" style="font-weight:400">{{ (ex.browser_extensions or [])|length }}</span></h2>
     <p class="muted" style="font-size:12px">Safari, Chrome, Edge, Brave, Firefox, Vivaldi, Arc, Opera und Chromium – je Benutzer und Profil. Erweiterungen sehen oft alles, was im Browser passiert; Unbekanntes lohnt einen Blick.</p>
     {% set exts = ex.browser_extensions or [] %}
-    {% if exts %}<table><tr><th>Erweiterung</th><th>Browser</th><th>Benutzer · Profil</th><th>Version</th><th></th></tr>
+    {% if exts %}<table class="sw"><tr><th>Erweiterung</th><th>Browser</th><th>Benutzer · Profil</th><th>Version</th><th></th></tr>
       {% for e in exts|sort(attribute='name') %}<tr><td>{{ e.name or e.id }}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ e.id }}</div></td><td>{{ e.browser }}</td>
         <td>{{ e.user }}{% if e.profile %} <span class="muted">· {{ e.profile }}</span>{% endif %}</td><td class="mono">{{ e.version }}</td>
         <td>{% if e.enabled is sameas false %}<span class="badge">aus</span>{% endif %}</td></tr>{% endfor %}</table>
     {% else %}<p class="muted" style="margin:0">{{ 'Keine Erweiterungen gefunden.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
   </div>
+  <script>
+  (function () {
+    var q = document.getElementById("sw-q");
+    if (!q) return;
+    function apply() {
+      var v = q.value.trim().toLowerCase();
+      document.querySelectorAll("table.sw").forEach(function (t) {
+        var any = false;
+        t.querySelectorAll("tr").forEach(function (tr) {
+          if (tr.querySelector("th")) return;
+          var hit = !v || tr.textContent.toLowerCase().indexOf(v) >= 0;
+          tr.hidden = !hit; any = any || hit;
+        });
+        var d = t.closest("details"); if (d && v && any) d.open = true;
+      });
+    }
+    q.addEventListener("input", apply);
+    apply();
+  })();
+  </script>
 
 {% elif tab == 'autostart' %}
   <div class="panel">
     <h2 style="margin-top:0">Anmelde- und Hintergrundobjekte</h2>
     <p class="muted" style="font-size:12px">Was macOS unter <em>Systemeinstellungen → Allgemein → Anmeldeobjekte</em> zeigt (<code>sfltool dumpbtm</code>): Programme, die beim Anmelden öffnen oder im Hintergrund laufen dürfen.</p>
     <table><tr><th>Name</th><th>Art</th><th>Entwickler</th><th>Status</th></tr>
-      {% for b in ex.background_items or [] %}<tr><td>{{ b.name }}{% if b.url or b.executable %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ b.url or b.executable }}</div>{% endif %}</td>
+      {% for b in mac_bg_items or [] %}<tr><td>{{ b.name }}{% if b.url or b.executable %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ b.url or b.executable }}</div>{% endif %}</td>
         <td>{{ {'app': 'App', 'login item': 'Anmeldeobjekt', 'agent': 'Agent', 'daemon': 'Dienst', 'legacy agent': 'Agent (alt)', 'legacy daemon': 'Dienst (alt)'}.get(b.type, b.type) }}{% if b.uid and b.uid != '0' %} <span class="muted" style="font-size:12px">UID {{ b.uid }}</span>{% endif %}</td>
         <td>{{ b.developer or '–' }}</td>
         <td>{% if b.enabled and b.allowed %}<span class="badge ok">aktiv</span>{% elif not b.allowed %}<span class="badge">nicht erlaubt</span>{% else %}<span class="badge">aus</span>{% endif %}</td></tr>

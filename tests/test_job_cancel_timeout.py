@@ -171,3 +171,14 @@ def test_failed_job_resolved_by_successful_retry(app, client, web, api):
     a.get("/api/v1/agent/jobs")
     a.post(f"/api/v1/agent/jobs/{j3}", json={"status": "success", "exit_code": 0})
     assert db.get_job(j2)["resolved_by"] is None
+
+
+def test_job_list_shows_duration(app, client, web):
+    db = app.state.db
+    hid, a = _agent(app, client, "web77")
+    jid = db.create_job(hid, "refresh", {}, "admin", immediate=True)
+    db.execute("UPDATE jobs SET status = 'success', started_at = 1000, finished_at = 1880 WHERE id = ?", (jid,))
+    run = db.create_job(hid, "upgrade", {}, "admin", immediate=True)
+    db.execute("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", (int(time.time()) - 75, run))
+    page = web.get("/jobs").text
+    assert "14 min 40 s" in page and "läuft 1 min" in page

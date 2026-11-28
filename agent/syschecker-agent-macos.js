@@ -429,10 +429,15 @@ function parseDsclUsers(text, adminText) {
 // Nur Programme, die man im Finder unter „Programme“ sieht: /Applications, ~/Applications, /System/Applications
 // (und die Apple-Dienstprogramme in CoreServices) – nicht Helfer in Datencontainern (~/Library/Group Containers/
 // group.is.workflow…), Caches, Frameworks oder in anderen Apps eingebettete Hilfs-Apps
+// Programme, die sich im Herstellerordner unter „Application Support“ installieren (z. B. JDownloader:
+// ~/Library/Application Support/JDownloader 2/JDownloader2.app) – nur direkt dort, nicht tiefer
+const APP_SUPPORT_APP = /^(\/Users\/[^/]+)?\/Library\/Application Support\/[^/]+\/[^/]+\.app$/;
+
 function isRealApp(path) {
     if (!path) return true;                                  // ältere Ausgaben ohne Pfad: wie bisher
     if (/\.app\/.+\.app$/i.test(path)) return false;          // eingebettet (Foo.app/Contents/…/Bar.app)
-    return /^(\/Applications\/|\/System\/Applications\/|\/Users\/[^/]+\/Applications\/|\/System\/Library\/CoreServices\/(Applications\/)?[^/]+\.app$)/.test(path);
+    return /^(\/Applications\/|\/System\/Applications\/|\/Users\/[^/]+\/Applications\/|\/System\/Library\/CoreServices\/(Applications\/)?[^/]+\.app$)/.test(path)
+        || APP_SUPPORT_APP.test(path);
 }
 
 // Rang des Ortes: Programme-Ordner vor Benutzer-Programmen vor CoreServices – gibt es eine App doppelt (Siri, Tipps:
@@ -580,22 +585,61 @@ function getUpdates(force) {
     }, force);
 }
 
+// system_profiler kennt nur, was macOS registriert hat – manche Programme (z. B. JDownloader mit eigenem Installer)
+// fehlen dort. Deshalb die Programme-Ordner zusätzlich direkt durchsuchen (bis 2 Ebenen tief, keine eingebetteten Apps).
+function scanAppFolders(apps, users, run, read) {
+    const known = {};
+    for (const a of apps) if (a.path) known[a.path] = true;
+    const dirs = ['/Applications', '/Library/Application Support'].concat(
+        users.map(u => u.home + '/Applications'), users.map(u => u.home + '/Library/Application Support'));
+    const found = run('/usr/bin/find ' + dirs.map(q).join(' ') + ' -maxdepth 3 -name "*.app" -prune -type d 2>/dev/null')
+        .split('\n').filter(p => p && !known[p] && isRealApp(p) && !/\.app\/.+\.app$/i.test(p)).slice(0, 150);
+    for (const path of found) {
+        let info = {};
+        try { info = JSON.parse(run('/usr/bin/plutil -convert json -o - ' + q(path + '/Contents/Info.plist')) || '{}'); } catch (e) { info = {}; }
+        const name = String(info.CFBundleDisplayName || info.CFBundleName || path.split('/').pop().replace(/\.app$/i, '')).trim();
+        const store = read(path + '/Contents/_MASReceipt/receipt') !== '';
+        apps.push({ name: name, version: String(info.CFBundleShortVersionString || info.CFBundleVersion || '').trim(), arch: '',
+                    source: store ? 'mac_app_store' : '', path: path.slice(0, 300), bundle_id: String(info.CFBundleIdentifier || ''),
+                    found_by: 'folder' });
+    }
+    return apps;
+}
+
+// Bundle-ID je Programm (für den Deinstallations-Befehl: Einstellungen, Caches unter ~/Library); Apples eigene nicht
+function addBundleIds(apps, run) {
+    let n = 0;
+    for (const a of apps) {
+        if (a.bundle_id || !a.path || a.source === 'apple' || n >= 300) continue;
+        n += 1;
+        const id = run('/usr/bin/plutil -extract CFBundleIdentifier raw -o - ' + q(a.path + '/Contents/Info.plist')).trim();
+        if (/^[A-Za-z0-9.-]{3,200}$/.test(id)) a.bundle_id = id;
+    }
+    return apps;
+}
+
 function markDevBuilds(apps, codesign) {
     // Apps ohne bekannte Herkunft außerhalb der Build-Ordner: Signatur prüfen (höchstens 40)
     let n = 0;
     for (const a of apps) {
-        if (a.dev || !a.path || !/^(unknown|)$/.test(a.source) || n >= 40) continue;
+        if (a.dev || !a.path || !/^(unknown|)$/.test(a.source) || n >= 60) continue;
         n += 1;
-        const kind = devSignature(codesign(a.path));
+        const sig = codesign(a.path);
+        const kind = devSignature(sig);
         if (kind) { a.source = 'development'; a.dev = kind; }
+        else if (!a.source) a.source = /^Authority=Developer ID Application/m.test(sig) ? 'identified_developer'
+            : /^Authority=Apple Mac OS Application Signing/m.test(sig) ? 'mac_app_store' : /^Authority=Software Signing/m.test(sig) ? 'apple' : 'unknown';
     }
     return apps;
 }
 
 function getApps() {
-    return cached(APPS_CACHE, 3600, () => markDevBuilds(
-        parseApps(out('/usr/sbin/system_profiler -json -detailLevel mini SPApplicationsDataType')),
-        path => sh('/usr/bin/codesign -dv --verbose=2 ' + q(path), { stderr: true }).out));
+    return cached(APPS_CACHE, 3600, () => {
+        const run = (cmd) => out(cmd);
+        const apps = scanAppFolders(parseApps(out('/usr/sbin/system_profiler -json -detailLevel mini SPApplicationsDataType')),
+                                    homes(), run, path => sys.read(path));
+        return addBundleIds(markDevBuilds(apps, path => sh('/usr/bin/codesign -dv --verbose=2 ' + q(path), { stderr: true }).out), run);
+    });
 }
 
 function getNet() {
@@ -1599,6 +1643,6 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp,
         parseCodesign, parseLaunchPlist, parseBtm, parseTcc, parseBattery, parseTmDestinations, lastTmBackup,
         parseProfiles, chromeName, parseFirefoxAddons, parsePluginkit, launchdEnabled, parseBluetooth, parsePrinters,
-        collectExtras, addPurgeable, isDevBuildPath, devSignature, markDevBuilds, parseBrewTree, parsePkgInfo, parseServiceOrder,
+        collectExtras, addPurgeable, isDevBuildPath, devSignature, markDevBuilds, parseBrewTree, parsePkgInfo, scanAppFolders, addBundleIds, parseServiceOrder,
         parseManualList, sourceOf };
 }

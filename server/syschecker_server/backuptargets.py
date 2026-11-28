@@ -826,6 +826,14 @@ _UNITS = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "TiB": 1024 *
 _NEW_RE = re.compile(r"^neu übertragen ([\d.]+) (B|KiB|MiB|GiB|TiB) von ([\d.]+) (B|KiB|MiB|GiB|TiB)")
 
 
+def _human(n: float) -> str:
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if abs(n) < 1024:
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} TiB"
+
+
 def _stats_text(text: str) -> str:
     """Hook-Zeile Borg/Restic verständlich machen: Beim ersten Lauf ist fast alles neu – dann nicht „nur Änderungen“,
     sondern was wirklich passiert ist. Den Rest kannte das Ziel schon (gleiche Blöcke, auch von anderen VMs)."""
@@ -833,7 +841,7 @@ def _stats_text(text: str) -> str:
     if not m:
         return text
     new, total = float(m.group(1)) * _UNITS[m.group(2)], float(m.group(3)) * _UNITS[m.group(4)]
-    a, b = f"{m.group(1)} {m.group(2)}", f"{m.group(3)} {m.group(4)}"
+    a, b = _human(new), _human(total)          # einheitlich lesbar – der Node meldet mal „10070919680.0 B“
     if total <= 0:
         return text
     share = new / total

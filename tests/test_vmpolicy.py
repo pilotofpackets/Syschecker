@@ -630,3 +630,10 @@ def test_eta_for_running_plan():
     assert vmpolicy.eta_text(3000, 1, 3) == "1 h 40 min"
     assert vmpolicy.eta_text(600, 0, 3) == "" and vmpolicy.eta_text(600, 3, 3) == ""
     assert vmpolicy.progress_percent("läuft … VM 2 von 9: 101 lxws01 (noch ca. 45 min) – Upload 15 %") == 15
+
+
+def test_upload_stats_sizes_always_readable():
+    """Der Node meldet die Gesamtgröße manchmal in Byte („10070919680.0 B“) – angezeigt wird immer lesbar."""
+    from syschecker_server import backuptargets
+    log = ["syschecker-stats: neu übertragen 5.8 GiB von 10070919680.0 B"]
+    assert backuptargets.upload_stats(log) == "neu übertragen 5.8 GiB von 9.4 GiB – 38 % lagen schon am Ziel"

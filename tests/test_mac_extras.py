@@ -261,3 +261,66 @@ def test_purgeable_space_shown(app, client, web):
     assert a.post("/api/v1/agent/report", json=rep).status_code == 200
     page = web.get(f"/hosts/{creds['host_id']}").text
     assert "zu 97 % voll" in page and "löschbar (iCloud, Caches, Snapshots" in page and "· dazu" in page
+
+
+@pytest.mark.skipif(not NODE, reason="node nicht installiert")
+def test_agent_finds_apps_in_folders(tmp_path):
+    """Programme, die system_profiler nicht kennt (JDownloader mit eigenem Installer), kommen aus den Programme-Ordnern."""
+    script = """
+const a = require(%s);
+const apps = [{name: 'Safari', path: '/Applications/Safari.app', source: 'apple'}];
+const run = c => c.startsWith('/usr/bin/find') ? '/Applications/Safari.app\\n/Users/n/Library/Application Support/JDownloader 2/JDownloader2.app\\n' +
+                                                '/Applications/Foo.app/Contents/Helpers/Bar.app\\n/Users/n/Library/Application Support/X/deep/Y.app'
+  : c.includes('-convert json') && c.includes('JDownloader2.app') ? JSON.stringify({CFBundleName: 'JDownloader2',
+      CFBundleShortVersionString: '2.0', CFBundleIdentifier: 'org.jdownloader.launcher'})
+  : c.includes('-extract CFBundleIdentifier') ? 'com.apple.Safari' : '';
+a.scanAppFolders(apps, [], run, p => '');
+a.markDevBuilds(apps, p => p.includes('JDownloader') ? 'Authority=Developer ID Application: AppWork GmbH (X)' : '');
+a.addBundleIds(apps, run);
+process.stdout.write(JSON.stringify(apps));
+""" % json.dumps(os.path.abspath(AGENT))
+    (tmp_path / "s.js").write_text(script)
+    r = subprocess.run([NODE, str(tmp_path / "s.js")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    apps = json.loads(r.stdout)
+    assert [a["name"] for a in apps] == ["Safari", "JDownloader2"]
+    assert apps[1]["source"] == "identified_developer" and apps[1]["bundle_id"] == "org.jdownloader.launcher"
+    assert "bundle_id" not in apps[0]                                   # Apples eigene: keine Abfrage
+
+
+def test_software_page_uninstall_commands_and_order(app, client, web):
+    creds = enroll(client, "mac05")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("mac05")
+    rep["os"] = {"id": "macos", "version_id": "15.1", "pretty_name": "macOS Sequoia 15.1"}
+    rep["packages"] = [{"name": "JDownloader2", "version": "2.0", "source": "identified_developer",
+                        "path": "/Applications/JDownloader 2.0/JDownloader2.app", "bundle_id": "org.jdownloader.launcher"},
+                       {"name": "Evil", "version": "1", "source": "unknown", "path": "/Applications/Evil.app",
+                        "bundle_id": "x; rm -rf /"}]
+    rep["macos"] = {"extra": {
+        "homebrew": {"prefix": "/opt/homebrew", "formulae": [{"name": "nginx", "version": "1.27", "requested": True}],
+                     "casks": []},
+        "installer_packages": [{"id": "com.mysql.mysql", "version": "8.4.3", "location": "usr/local/mysql"}],
+        "background_items": [{"name": "Zoom", "type": "app", "enabled": False, "allowed": True},
+                             {"name": "Alt", "type": "agent", "enabled": True, "allowed": False},
+                             {"name": "Docker", "type": "app", "enabled": True, "allowed": True}],
+        "printers": [{"name": "HP_OfficeJet_Pro_7740_series__B3D0F6__20260208185652", "uri": "ipp://10.10.10.5/ipp/print"}],
+        "bluetooth": {"on": True, "connected": ["MX Master 3S"], "paired": ["Niklas’s AirPods Pro"]}}}
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    hid = creds["host_id"]
+    sw = web.get(f"/hosts/{hid}?tab=software").text
+    assert "sudo rm -rf &#39;/Applications/JDownloader 2.0&#39;" in sw
+    assert "Library/Preferences/org.jdownloader.launcher.plist" in sw
+    assert "x; rm" not in sw.split("Evil")[1][:2000]                   # ungültige Bundle-ID: keine Reste-Pfade
+    assert "brew uninstall nginx" in sw and "sudo pkgutil --forget com.mysql.mysql" in sw
+    # Programm im Herstellerordner unter Application Support (JDownloader): aufgeführt, Ordner ohne sudo entfernen
+    from syschecker_server.web import mac_uninstall
+    cmd = mac_uninstall({"name": "JDownloader2", "bundle_id": "org.jdownloader.launcher",
+                         "path": "/Users/n/Library/Application Support/JDownloader 2/JDownloader2.app"})
+    assert cmd.startswith("rm -rf '/Users/n/Library/Application Support/JDownloader 2'\n")
+    assert 'id="sw-q"' in sw and 'class="sw"' in sw
+    auto = web.get(f"/hosts/{hid}?tab=autostart").text
+    assert auto.index(">Docker<") < auto.index(">Zoom<") < auto.index(">Alt<")    # aktiv, aus, nicht erlaubt
+    ov = web.get(f"/hosts/{hid}").text
+    assert "HP OfficeJet Pro 7740 series" in ov and "Netzwerk 10.10.10.5" in ov and "🖱" in ov and "🎧" in ov

@@ -83,6 +83,17 @@ def _duration(seconds: int | None) -> str:
     return f"{d} d {h} h" if d else f"{h} h {s // 60} min"
 
 
+def _took(seconds) -> str:
+    """Laufzeit eines Jobs: „42 s“, „14 min 40 s“, „1 h 03 min“."""
+    s = max(0, int(seconds or 0))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min {s % 60:02d} s"
+    return f"{s // 3600} h {s % 3600 // 60:02d} min"
+
+
+templates.env.filters.update(took=_took)
 templates.env.filters.update(ago=_ago, dt=_dt, clock=_clock, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""),
                              logtime=usertz.log_text)         # Protokolle: Uhrzeiten in der Zeitzone des Benutzers
 templates.env.globals.update(harmless_unit=drift.harmless_failed_unit)
@@ -727,6 +738,92 @@ def package_update_run(packages: str = Form(...), role: str = Form(""), security
 # Hosts
 # --------------------------------------------------------------------------
 
+_SAFE_NAME = re.compile(r"^[\w .()+&,-]{1,80}$")
+
+
+def mac_uninstall(p: dict) -> str:
+    """Befehl zum Entfernen eines Mac-Programms samt typischer Reste unter ~/Library (als angemeldeter Benutzer im
+    Terminal; sudo nur für die App selbst). Liegt die App in einem eigenen Ordner des Herstellers
+    (/Applications/JDownloader 2.0/…), wird der ganze Ordner entfernt – samt Deinstallationshelfer."""
+    import shlex
+    path = str(p.get("path") or "")
+    if not path.endswith(".app") or not path.startswith(("/Applications/", "/Users/", "/Library/Application Support/")) \
+            or "/../" in path:
+        return ""
+    parent = path.rsplit("/", 1)[0]
+    if re.fullmatch(r"/Users/[^/]+/Library/Application Support/[^/]+", parent):
+        lines = [f"rm -rf {shlex.quote(parent)}"]          # eigener Herstellerordner im Benutzerverzeichnis: ganz weg
+    else:
+        target = parent if re.fullmatch(r"/Applications/[^/]+|/Users/[^/]+/Applications/[^/]+", parent) else path
+        lines = [f"sudo rm -rf {shlex.quote(target)}"]
+    home = []
+    bid = str(p.get("bundle_id") or "")
+    if re.fullmatch(r"[A-Za-z0-9.-]{3,200}", bid):
+        home += [f"Library/Preferences/{bid}.plist", f"Library/Caches/{bid}", f"Library/HTTPStorages/{bid}",
+                 f"Library/Saved Application State/{bid}.savedState", f"Library/WebKit/{bid}",
+                 f"Library/Containers/{bid}", f"Library/Application Scripts/{bid}"]
+    name = str(p.get("name") or "")
+    if _SAFE_NAME.match(name):
+        home += [f"Library/Application Support/{name}", f"Library/Logs/{name}"]
+    if home:
+        lines.append("rm -rf " + " ".join(f'"$HOME/{h}"' for h in home))
+    return "\n".join(lines)
+
+
+def brew_uninstall(name: str, cask: bool = False) -> str:
+    import shlex
+    return f"brew uninstall {'--cask ' if cask else ''}{shlex.quote(name)}" if re.fullmatch(r"[\w@.+-]{1,100}", name) else ""
+
+
+def pkg_uninstall(p: dict) -> str:
+    """Installer-Paket: Dateien laut Quittung löschen, dann die Quittung (Ordner bleiben – ggf. von Hand)."""
+    import shlex
+    pid, loc = str(p.get("id") or ""), "/" + str(p.get("location") or "").strip("/")
+    if not re.fullmatch(r"[A-Za-z0-9._-]{3,200}", pid) or "/.." in loc:
+        return ""
+    return (f"cd {shlex.quote(loc)} && pkgutil --only-files --files {pid} | while IFS= read -r f; do sudo rm -f \"$f\"; done\n"
+            f"sudo pkgutil --forget {pid}")
+
+
+def mac_devices(extra: dict) -> dict:
+    """Akku, Bluetooth und Drucker eines Macs für die Kachel „Akku & Zubehör“ aufbereiten."""
+    from urllib.parse import unquote, urlparse
+
+    def bt_icon(name: str) -> str:
+        n = name.lower()
+        for keys, icon in ((("airpods", "beats", "headphone", "kopfhörer", "buds"), "🎧"),
+                           (("keyboard", "tastatur", "keys"), "⌨️"), (("mouse", "maus", "mx master", "trackpad"), "🖱"),
+                           (("watch",), "⌚"), (("iphone", "phone", "pixel", "galaxy"), "📱"), (("ipad",), "📲"),
+                           (("speaker", "lautsprecher", "boom", "sonos", "homepod"), "🔊")):
+            if any(k in n for k in keys):
+                return icon
+        return "🔵"
+
+    bt = extra.get("bluetooth") or {}
+    devices = [{"name": d, "icon": bt_icon(d), "connected": True} for d in bt.get("connected") or []] + \
+              [{"name": d, "icon": bt_icon(d), "connected": False} for d in bt.get("paired") or []]
+    printers = []
+    for p in extra.get("printers") or []:
+        uri = str(p.get("uri") or "")
+        u = urlparse(uri)
+        scheme = u.scheme.lower()
+        if scheme in ("ippusb", "usb"):
+            via = "USB"
+        elif scheme == "dnssd":
+            via = "Bonjour (automatisch gefunden)"
+        elif scheme in ("ipp", "ipps", "http", "https", "socket", "lpd", "smb"):
+            via = f"Netzwerk {u.hostname or ''}".strip()
+        else:
+            via = scheme or "?"
+        # „HP_OfficeJet_Pro_7740_series__B3D0F6__20260208185652“ -> „HP OfficeJet Pro 7740 series“
+        name = re.sub(r"(__[0-9A-Fa-f]{6}_*)(_\d{8,})?$", "", str(p.get("name") or "")).replace("_", " ").strip()
+        if scheme == "dnssd" and u.netloc:
+            name = unquote(u.netloc).split("._", 1)[0] or name
+        printers.append({"name": re.sub(r"\s*\[[0-9A-Fa-f]{6}\]$", "", name) or p.get("name"), "queue": p.get("name"),
+                         "via": via, "uri": uri, "default": bool(p.get("default"))})
+    return {"battery": extra.get("battery"), "bt_on": bt.get("on"), "bt_devices": devices, "printers": printers}
+
+
 def _split_uninstallers(apps: list[dict], helper) -> tuple[list[dict], list[str]]:
     """Deinstallationshelfer nur ausblenden, wenn das Programm selbst da ist (gleicher Ordner oder passender Name:
     „Uninstall JDownloader“ ↔ „JDownloader2“). Sonst steht es unter seinem Namen ohne „Uninstall“ in der Liste –
@@ -870,9 +967,16 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if host.get("os_id") in ("windows", "macos"):          # eigene, schlankere Seiten für Windows und macOS
         ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
                                     "changes", "jobs", "perf", "autostart", "privacy") else "overview"
-        ctx["packages"] = db.query("SELECT name, arch, version, source, path FROM packages WHERE host_id = ? "
+        ctx["packages"] = db.query("SELECT name, arch, version, source, path, bundle_id FROM packages WHERE host_id = ? "
                                    "AND name LIKE ? ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
         if host.get("os_id") == "macos":
+            ctx["mac_uninstall"], ctx["brew_uninstall"], ctx["pkg_uninstall"] = mac_uninstall, brew_uninstall, pkg_uninstall
+            # Anmelde-/Hintergrundobjekte: aktiv zuerst, dann ausgeschaltet, dann nicht erlaubt – je Gruppe nach Name
+            bg = (((host.get("facts") or {}).get("macos") or {}).get("extra") or {}).get("background_items") or []
+            ctx["mac_bg_items"] = sorted((b for b in bg if isinstance(b, dict)), key=lambda b: (
+                0 if b.get("enabled") and b.get("allowed") else 2 if not b.get("allowed") else 1,
+                str(b.get("name") or "").lower()))
+            ctx["mac_dev"] = mac_devices(((host.get("facts") or {}).get("macos") or {}).get("extra") or {})
             # Herkunft laut system_profiler (obtained_from): Apple-Systemprogramme getrennt von nachträglich
             # installierten (App Store, identifizierte Entwickler, unbekannt)
             # Deinstallationshelfer („Uninstall JDownloader“, „… Uninstaller“) gehören zum Programm – ausblenden;

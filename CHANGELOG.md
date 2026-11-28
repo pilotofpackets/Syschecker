@@ -8,6 +8,14 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Mac-Programme vollständig:** Der Agent durchsucht zusätzlich die Programme-Ordner und die Herstellerordner unter
+  `Application Support` (z. B. JDownloader) – auch was `system_profiler` nicht kennt; Herkunft über die Signatur.
+  Je Programm ein Befehl **„entfernen“** zum Kopieren (App/Herstellerordner und Reste unter `~/Library`; Homebrew
+  `brew uninstall`; Installer-Pakete per Quittung); die Suche filtert alle Listen der Seite.
+- **Akku & Zubehör** als eigene Kachel: Kapazität als Balken, Bluetooth-Geräte als Chips mit Symbol (verbunden
+  hervorgehoben), Drucker mit lesbarem Namen und Anschluss (USB, Netzwerk mit Adresse, Bonjour).
+- **Jobs:** Dauer in der Liste („14 min 40 s“, laufende: „läuft …“).
+- **Anmelde- und Hintergrundobjekte** nach Status sortiert (aktiv, aus, nicht erlaubt).
 - **Aufnehmen:** eigener Block **„Proxmox-Node“** mit dem Befehl für die Node-Shell (ohne Profil, feste Kategorie,
   Schutz erklärt) und für Linux ein Befehl **ohne Profil** – vorher gab es nur Befehle je Profil.
 - **Mac: löschbarer Speicher** (iCloud-Dateien, Caches, lokale Snapshots) wird mitgemeldet und bei „Platte voll“ sowie
@@ -158,6 +166,7 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- VM-Sicherung: übertragene Menge wurde teils in Byte angezeigt („von 10070919680.0 B“) – jetzt immer lesbar (9.4 GiB).
 - macOS: Programme-Liste ohne Helfer aus Datencontainern (`group.is.workflow`, `com.apple.ctcategories`) und ohne
   in Apps eingebettete Hilfs-Apps (Agent 0.2.3-mac; der Server blendet solche Kennungen auch bei älteren Agents aus).
 - Doppelte Programmnamen (macOS: Siri/Tipps in `/System/Applications` und CoreServices) wechselten bei jedem Bericht
