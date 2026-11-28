@@ -323,4 +323,15 @@ def test_software_page_uninstall_commands_and_order(app, client, web):
     auto = web.get(f"/hosts/{hid}?tab=autostart").text
     assert auto.index(">Docker<") < auto.index(">Zoom<") < auto.index(">Alt<")    # aktiv, aus, nicht erlaubt
     ov = web.get(f"/hosts/{hid}").text
-    assert "HP OfficeJet Pro 7740 series" in ov and "Netzwerk 10.10.10.5" in ov and "🖱" in ov and "🎧" in ov
+    assert "HP OfficeJet Pro 7740 series" in ov and ">Netzwerk <span class=\"mono\">10.10.10.5</span>" in ov \
+        and 'class="ico"' in ov and "🖱" not in ov
+
+
+def test_simulator_volumes_are_not_disks():
+    """Xcode-Simulatoren sind schreibgeschützte Images und immer fast voll – kein Laufwerk, keine Warnung."""
+    from syschecker_server import db as dbm
+    rep = {"disks": [{"mount": "/", "used": 400, "free": 100},
+                     {"mount": "/Library/Developer/CoreSimulator/Volumes/iOS_23F77", "used": 97, "free": 3},
+                     {"mount": "/Library/Developer/CoreSimulator/Cryptex/Images/bundle/SimRuntimeBundle-1", "used": 9,
+                      "free": 1}]}
+    assert [d["mount"] for d in dbm.clean_health_facts(rep)["disks"]] == ["/"]

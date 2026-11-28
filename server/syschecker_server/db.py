@@ -2590,13 +2590,17 @@ def _update_cves(u: dict) -> str:
     return ",".join(sorted({c for c in cves if isinstance(c, str) and _CVE_RE.match(c)}))[:4000]
 
 
+# macOS: Xcode-Simulatoren und ihre Laufzeit-Images (schreibgeschützt, immer randvoll) – kein echter Datenträger
+DEV_MOUNTS = ("/Library/Developer/",)
+
+
 def clean_health_facts(report: dict) -> dict:
     """Datenträger, Dienste, Zertifikate und Ressourcen typgerecht übernehmen – kaputte Einträge verwerfen,
     damit eine fehlerhafte Meldung keine Seite (Zustand, Zertifikate, Host) dauerhaft unbrauchbar macht."""
     disks = []
     for d in report.get("disks") if isinstance(report.get("disks"), list) else []:
         if isinstance(d, dict) and isinstance(d.get("mount"), str) and _num(d.get("used")) is not None \
-                and _num(d.get("free")) is not None:
+                and _num(d.get("free")) is not None and not d["mount"].startswith(DEV_MOUNTS):
             disk = {"mount": _str(d["mount"], 500), "device": _str(d.get("device"), 200),
                     "fstype": _str(d.get("fstype"), 50), "used": d["used"], "free": d["free"],
                     "total": _num(d.get("total")) or d["used"] + d["free"]}

@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.4-mac';
+const AGENT_VERSION = '0.2.5-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -205,6 +205,7 @@ function parseDf(text) {
         const [, dev, blocks, used, avail, mount] = m;
         if (!dev.startsWith('/dev/')) continue;
         if (mount.startsWith('/System/Volumes/') && mount !== '/System/Volumes/Data') continue;
+        if (mount.startsWith('/Library/Developer/')) continue;     // Xcode-Simulatoren: schreibgeschützt, immer voll
         if (mount === '/' && hasData) continue;              // versiegeltes System; belegt wird das Daten-Volume
         disks.push({ device: dev, mount: mount === '/System/Volumes/Data' ? '/' : mount, fstype: 'apfs',
                      total: parseInt(blocks, 10) * 1024, used: parseInt(used, 10) * 1024, free: parseInt(avail, 10) * 1024 });

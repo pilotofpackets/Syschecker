@@ -812,12 +812,17 @@ html[lang="en"] details.explain:not([open]) > summary::after { content: "show"; 
 .meter { height: 8px; border-radius: 999px; background: var(--code-bg); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .dev-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.dev-title { display: inline-flex; align-items: center; gap: 8px; }
+.dev-title .ico { color: var(--muted); }
+.ico { flex: none; vertical-align: -2px; }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--code-bg); color: var(--muted); white-space: nowrap; }
 .dev-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
 .dev-facts strong { color: var(--text); font-weight: 600; }
 .devchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.devchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; background: var(--panel); color: var(--muted); }
+.devchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; background: var(--panel); color: var(--muted); }
 .devchip.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
-.devrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.devchip .ico { color: var(--muted); } .devchip.on .ico { color: var(--accent); }
+.devrow { display: flex; align-items: center; gap: 10px; padding: 8px 0 8px 24px; border-top: 1px solid var(--border); font-size: 14px; }
 .devrow:first-of-type { border-top: 0; }
 .devrow > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 details.uninst > summary { cursor: pointer; font-size: 12.5px; color: var(--accent); white-space: nowrap; list-style: none; }

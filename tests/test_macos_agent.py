@@ -105,7 +105,8 @@ CMDS = [
                "devfs 205 205 0 100% /dev\n"
                "/dev/disk3s6 482797652 2097152 290000000 1% /System/Volumes/VM\n"
                "/dev/disk3s5 482797652 180000000 290000000 39% /System/Volumes/Data\n"
-               "/dev/disk5s1 976762584 500000000 476762584 52% /Volumes/Backup"),
+               "/dev/disk5s1 976762584 500000000 476762584 52% /Volumes/Backup\n"
+               "/dev/disk9s1 17000000 16500000 480000 97% /Library/Developer/CoreSimulator/Volumes/iOS_22A3351"),
     ("ifconfig -a", IFCONFIG), ("ipconfig getpacket 'en0'", "op = BOOTREPLY\ndomain_name_server (ip_mult): {10.20.0.10, 10.20.0.11}\n"
                                   "router (ip_mult): {10.20.0.1}"),
     ("route -n get -inet6 default", ""), ("route -n get default", "   route to: default\n    gateway: 10.20.0.1\n  interface: en0"),
@@ -231,7 +232,7 @@ process.stdout.write(JSON.stringify(r));
 def test_signature_check_matches_server(app, client):
     """Der Agent prüft die Signatur des ausgelieferten Agents mit dem Server-Schlüssel – und lehnt Änderungen ab."""
     rel = signing.macos_release(app.state.settings)
-    assert rel["version"] == "0.2.4-mac" and rel["sig"]
+    assert rel["version"] == "0.2.5-mac" and rel["sig"]
     code = client.get("/macos/syschecker-agent.js").content
     sig = client.get("/macos/syschecker-agent.js.sig").text.strip()
     assert signing.verify(base64.b64decode(rel["pubkey"]), code, base64.b64decode(sig))
@@ -244,7 +245,7 @@ process.stdout.write(JSON.stringify([a.verifyEd25519(pub, msg, sig), a.verifyEd2
     r = subprocess.run([NODE, "-e", script, AGENT, rel["pubkey"], sig, base64.b64encode(code).decode()],
                        capture_output=True, text=True, timeout=60)
     assert json.loads(r.stdout) == [True, False], r.stderr
-    assert client.get("/macos/agent-version").json() == {"version": "0.2.4-mac"}
+    assert client.get("/macos/agent-version").json() == {"version": "0.2.5-mac"}
 
 
 @needs_node
@@ -403,9 +404,9 @@ def test_server_side(app, client, api, web, tmp_path):
     assert "macbook-anna" not in web.get("/clients?filter=linux").text
     # Über-Seite und Fußzeile
     about = api.get("/api/v1/about").json()
-    assert about["macos_agent"]["version"] == "0.2.4-mac" and about["macos_agent"]["signed"]
-    assert {"os": "macOS", "version": "0.2.4-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
-    assert "macOS-Agent 0.2.4-mac" in web.get("/").text
+    assert about["macos_agent"]["version"] == "0.2.5-mac" and about["macos_agent"]["signed"]
+    assert {"os": "macOS", "version": "0.2.5-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
+    assert "macOS-Agent 0.2.5-mac" in web.get("/").text
     # Metriken
     assert 'syschecker_hosts{role="client",os="macos",status="online"} 1' in api.get("/api/v1/metrics").text
     # Support-Ende: macOS 13 eingebaut abgelaufen

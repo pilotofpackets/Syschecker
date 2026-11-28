@@ -166,6 +166,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- macOS: Xcode-Simulatoren (`/Library/Developer/CoreSimulator/…`, schreibgeschützte Images, immer „zu 97 % voll“)
+  zählen nicht mehr als Laufwerke – keine Warnungen, keine Prognose, keine Liste (Agent 0.2.5-mac; der Server
+  verwirft solche Einträge auch von älteren Agents).
+- Akku & Zubehör: einheitliche Linien-Symbole statt Emoji; Druckeranschluss als eigene Plakette.
 - VM-Sicherung: übertragene Menge wurde teils in Byte angezeigt („von 10070919680.0 B“) – jetzt immer lesbar (9.4 GiB).
 - macOS: Programme-Liste ohne Helfer aus Datencontainern (`group.is.workflow`, `com.apple.ctcategories`) und ohne
   in Apps eingebettete Hilfs-Apps (Agent 0.2.3-mac; der Server blendet solche Kennungen auch bei älteren Agents aus).

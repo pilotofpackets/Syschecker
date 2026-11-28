@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
 {% set mac = host.facts.macos or {} %}{% set ex = mac.extra or {} %}{% set hw = host.facts.hardware or {} %}{% set net = host.facts.net or {} %}{% set fw = net.firewall or {} %}
@@ -78,18 +79,18 @@
       <h2 style="margin-top:0">Akku &amp; Zubehör</h2>
       {% set bat = dev.battery %}{% if bat %}
       {% set good = bat.condition in ('Good', 'Normal') %}{% set cap = bat.get('max_capacity') %}
-      <div class="dev-head"><span>🔋 Akku</span><span class="badge {{ 'ok' if good else 'warn' }}">{{ {'Good': 'gut', 'Normal': 'gut', 'Fair': 'mittel', 'Poor': 'schlecht', 'Service Recommended': 'Wartung empfohlen', 'Check Battery': 'prüfen'}.get(bat.condition, bat.condition or '?') }}</span></div>
+      <div class="dev-head"><span class="dev-title">{{ icon('battery') }} Akku</span><span class="badge {{ 'ok' if good else 'warn' }}">{{ {'Good': 'gut', 'Normal': 'gut', 'Fair': 'mittel', 'Poor': 'schlecht', 'Service Recommended': 'Wartung empfohlen', 'Check Battery': 'prüfen'}.get(bat.condition, bat.condition or '?') }}</span></div>
       {% if cap is not none %}<div class="meter" title="{{ cap }} % der ursprünglichen Kapazität" style="margin:6px 0 4px"><i style="width:{{ [cap, 100]|min }}%;{{ '' if cap >= 80 else 'background:var(--warn)' }}"></i></div>{% endif %}
       <div class="dev-facts">{% if cap is not none %}<span><strong>{{ cap }} %</strong> Kapazität</span>{% endif %}<span><strong>{{ bat.cycles }}</strong> Ladezyklen</span>{% if bat.charge %}<span>geladen <strong>{{ bat.charge }} %</strong>{{ ' · lädt' if bat.charging }}</span>{% endif %}</div>
       {% endif %}
       {% if dev.bt_devices or dev.bt_on is not none %}
-      <div class="dev-head" style="margin-top:14px"><span>Bluetooth</span>{% if dev.bt_on is not none %}<span class="muted" style="font-size:13px">{{ 'an' if dev.bt_on else 'aus' }}</span>{% endif %}</div>
-      {% if dev.bt_devices %}<div class="devchips">{% for d in dev.bt_devices %}<span class="devchip{{ ' on' if d.connected }}" title="{{ 'verbunden' if d.connected else 'gekoppelt' }}"><span aria-hidden="true">{{ d.icon }}</span> {{ d.name }}</span>{% endfor %}</div>
+      <div class="dev-head" style="margin-top:16px"><span class="dev-title">{{ icon('bluetooth') }} Bluetooth</span>{% if dev.bt_on is not none %}<span class="badge {{ 'ok' if dev.bt_on else '' }}">{{ 'an' if dev.bt_on else 'aus' }}</span>{% endif %}</div>
+      {% if dev.bt_devices %}<div class="devchips">{% for d in dev.bt_devices %}<span class="devchip{{ ' on' if d.connected }}" title="{{ 'verbunden' if d.connected else 'gekoppelt' }}">{{ icon(d.icon, 14) }}{{ d.name }}</span>{% endfor %}</div>
       <div class="muted" style="font-size:12px;margin-top:4px"><span class="devchip on" style="padding:0 6px">verbunden</span> · sonst gekoppelt</div>{% endif %}
       {% endif %}
       {% if dev.printers %}
-      <div class="dev-head" style="margin-top:14px"><span>Drucker</span></div>
-      {% for p in dev.printers %}<div class="devrow" title="{{ p.queue }} – {{ p.uri }}"><span>🖨 {{ p.name }}</span><span class="muted" style="font-size:12px">{{ p.via }}</span>{% if p.default %}<span class="badge ok">Standard</span>{% endif %}</div>{% endfor %}
+      <div class="dev-head" style="margin-top:16px"><span class="dev-title">{{ icon('printer') }} Drucker</span></div>
+      {% for p in dev.printers %}<div class="devrow" title="{{ p.queue }} – {{ p.uri }}"><span>{{ p.name }}</span>{% if p.default %}<span class="badge ok">Standard</span>{% endif %}<span class="pill" title="{{ 'im Netz automatisch gefunden (Bonjour)' if p.via == 'Bonjour' else '' }}">{{ p.via }}{% if p.addr %} <span class="mono">{{ p.addr }}</span>{% endif %}</span></div>{% endfor %}
       {% endif %}
     </div>
     {% endif %}

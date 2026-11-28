@@ -791,13 +791,13 @@ def mac_devices(extra: dict) -> dict:
 
     def bt_icon(name: str) -> str:
         n = name.lower()
-        for keys, icon in ((("airpods", "beats", "headphone", "kopfhörer", "buds"), "🎧"),
-                           (("keyboard", "tastatur", "keys"), "⌨️"), (("mouse", "maus", "mx master", "trackpad"), "🖱"),
-                           (("watch",), "⌚"), (("iphone", "phone", "pixel", "galaxy"), "📱"), (("ipad",), "📲"),
-                           (("speaker", "lautsprecher", "boom", "sonos", "homepod"), "🔊")):
+        for keys, icon in ((("airpods", "beats", "headphone", "kopfhörer", "buds"), "headphones"),
+                           (("keyboard", "tastatur", "keys"), "keyboard"), (("mouse", "maus", "mx master", "trackpad"), "mouse"),
+                           (("watch",), "watch"), (("iphone", "phone", "pixel", "galaxy"), "phone"), (("ipad",), "tablet"),
+                           (("speaker", "lautsprecher", "boom", "sonos", "homepod"), "speaker")):
             if any(k in n for k in keys):
                 return icon
-        return "🔵"
+        return "bluetooth"
 
     bt = extra.get("bluetooth") or {}
     devices = [{"name": d, "icon": bt_icon(d), "connected": True} for d in bt.get("connected") or []] + \
@@ -807,12 +807,13 @@ def mac_devices(extra: dict) -> dict:
         uri = str(p.get("uri") or "")
         u = urlparse(uri)
         scheme = u.scheme.lower()
+        addr = ""
         if scheme in ("ippusb", "usb"):
             via = "USB"
         elif scheme == "dnssd":
-            via = "Bonjour (automatisch gefunden)"
+            via = "Bonjour"                       # im Netz automatisch gefunden
         elif scheme in ("ipp", "ipps", "http", "https", "socket", "lpd", "smb"):
-            via = f"Netzwerk {u.hostname or ''}".strip()
+            via, addr = "Netzwerk", u.hostname or ""
         else:
             via = scheme or "?"
         # „HP_OfficeJet_Pro_7740_series__B3D0F6__20260208185652“ -> „HP OfficeJet Pro 7740 series“
@@ -820,7 +821,7 @@ def mac_devices(extra: dict) -> dict:
         if scheme == "dnssd" and u.netloc:
             name = unquote(u.netloc).split("._", 1)[0] or name
         printers.append({"name": re.sub(r"\s*\[[0-9A-Fa-f]{6}\]$", "", name) or p.get("name"), "queue": p.get("name"),
-                         "via": via, "uri": uri, "default": bool(p.get("default"))})
+                         "via": via, "addr": addr, "uri": uri, "default": bool(p.get("default"))})
     return {"battery": extra.get("battery"), "bt_on": bt.get("on"), "bt_devices": devices, "printers": printers}
 
 
