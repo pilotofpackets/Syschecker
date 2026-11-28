@@ -87,6 +87,7 @@ Stündlich liest der Agent zusätzlich – nur lesend, nichts wird geändert:
 | **Homebrew**: Pakete (auf Wunsch installiert, Abhängigkeiten eingeklappt), Dienste per `brew services`, Casks mit Hinweis auf neuere Version (Homebrew-Katalog) | Reiter *Programme* | Ordner `/opt/homebrew` bzw. `/usr/local` (`Cellar`, `Caskroom`, `INSTALL_RECEIPT.json`) – `brew` selbst wird nicht ausgeführt |
 | **Mit dem Installer installiert** (`.pkg`, z. B. MySQL, Treiber, VPN-/Sicherheits-Agenten) mit Version, Datum, Ort – ohne Apples eigene | Reiter *Programme* | `pkgutil --pkgs`, `pkgutil --pkg-info` |
 | **Freigaben**: SSH, Bildschirmfreigabe, Entfernte Verwaltung, Datei-, Internet- und Druckerfreigabe | Übersicht → System | `launchctl print-disabled`, `cupsctl`, NAT-Einstellung |
+| **Löschbarer Speicher** (iCloud-Dateien, Caches, lokale Time-Machine-Snapshots): „dazu X löschbar“ bei Laufwerke und in der Meldung „Platte voll“ – die Warnung richtet sich weiter nach dem wirklich freien Platz | Übersicht → Laufwerke, Zustand | macOS-Volumenwerte (verfügbar für wichtige Daten minus verfügbar) |
 | **Bluetooth** (an/aus, verbundene und gekoppelte Geräte) und **Drucker** (Standarddrucker, Adresse ohne Zugangsdaten) | Übersicht → Hardware | `system_profiler SPBluetoothDataType`, `lpstat` |
 
 ### Berechtigungen und Festplattenvollzugriff – abwägen

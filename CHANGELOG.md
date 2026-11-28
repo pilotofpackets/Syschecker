@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Mac: löschbarer Speicher** (iCloud-Dateien, Caches, lokale Snapshots) wird mitgemeldet und bei „Platte voll“ sowie
+  unter Laufwerke als „dazu X löschbar“ angezeigt – der Finder zählt ihn als verfügbar, die Warnung richtet sich
+  weiter nach dem wirklich freien Platz (Agent 0.2.4-mac).
 - **Clients: nach dem Wiederkommen kurz warten.** War ein Client offline, als ein Zeitplan- oder Rollout-Job fällig
   wurde, läuft der Job erst 5 Minuten nach dem Wiederkommen (Einstellung *Clients → Nach dem Wiederkommen*, API
   `reconnect_delay`); die Jobliste zeigt „Client offline“ bzw. „startet um …“.

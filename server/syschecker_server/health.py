@@ -101,8 +101,10 @@ def evaluate(facts: dict, cfg: dict, at: float | None = None) -> list[dict]:
             pct = 100 * used / (used + free)          # wie df: reservierte Blöcke zählen nicht als frei
             sev = "critical" if pct >= cfg["disk_crit"] else "warning" if pct >= cfg["disk_warn"] else None
             if sev:
-                out.append({"key": f"disk:{d['mount']}", "kind": "disk", "severity": sev,
-                            "message": f"{d['mount']} zu {pct:.0f} % voll (noch {_gib(free)} frei)"})
+                msg = f"{d['mount']} zu {pct:.0f} % voll (noch {_gib(free)} frei)"
+                if d.get("purgeable"):
+                    msg += f" – dazu {_gib(d['purgeable'])} löschbar (iCloud, Caches, Snapshots; gibt macOS bei Bedarf frei)"
+                out.append({"key": f"disk:{d['mount']}", "kind": "disk", "severity": sev, "message": msg})
         total, ifree = d.get("inodes_total") or 0, d.get("inodes_free")
         if total and ifree is not None:
             pct = 100 * (total - ifree) / total

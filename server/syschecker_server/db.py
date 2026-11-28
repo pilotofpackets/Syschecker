@@ -2598,6 +2598,8 @@ def clean_health_facts(report: dict) -> dict:
                     "total": _num(d.get("total")) or d["used"] + d["free"]}
             if _num(d.get("inodes_total")) and _num(d.get("inodes_free")) is not None:
                 disk["inodes_total"], disk["inodes_free"] = d["inodes_total"], d["inodes_free"]
+            if _num(d.get("purgeable")):              # macOS: löschbarer Speicher (iCloud, Caches, Snapshots)
+                disk["purgeable"] = d["purgeable"]
             disks.append(disk)
     units = [_str(u, 200) for u in (report.get("failed_units") if isinstance(report.get("failed_units"), list)
                                     else []) if isinstance(u, str) and u][:500]

@@ -212,6 +212,15 @@ function parseDf(text) {
     return disks;
 }
 
+// löschbarer Speicher (iCloud-Dateien, Caches, lokale Snapshots): „für wichtige Daten verfügbar“ minus wirklich frei
+function addPurgeable(disks, cap) {
+    if (!cap || !(cap.important > 0) || !(cap.available >= 0)) return disks;
+    const root = disks.find(d => d.mount === '/');
+    const purgeable = cap.important - cap.available;
+    if (root && purgeable > 512 * 1024 * 1024) root.purgeable = purgeable;     // unter 0,5 GB: nicht erwähnen
+    return disks;
+}
+
 function maskToPrefix(mask) {
     const n = parseInt(mask, 16);
     let bits = 0;
@@ -1053,7 +1062,7 @@ function getReport(state) {
                     memory_kb: memKb, virtualization: /VirtualMac/i.test(hw.model) ? 'apple' : '', vendor: 'Apple',
                     uuid: hw.uuid, product: hw.model, serial: hw.serial },
         console_user: (consoleUser() || {}).name || '',
-        disks: parseDf(out('/bin/df -kP')), network: net.flat, net: net.net,
+        disks: addPurgeable(parseDf(out('/bin/df -kP')), sys.volumeCapacity ? (() => { try { return sys.volumeCapacity('/'); } catch (e) { return null; } })() : null), network: net.flat, net: net.net,
         services: [], failed_units: [],
         users: parseDsclUsers(out('/usr/bin/dscl . -readall /Users RecordName UniqueID UserShell'),
                               out('/usr/bin/dscl . -read /Groups/admin GroupMembership')),
@@ -1546,6 +1555,15 @@ function jxaSys() {
             return d.isNil() ? '' : d.base64EncodedStringWithOptions(0).js;
         },
         write(path, text) { $(text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null); },
+        // freier Platz laut macOS: „für wichtige Daten verfügbar“ zählt löschbaren Speicher mit (wie der Finder)
+        volumeCapacity(path) {
+            const keys = $(['NSURLVolumeAvailableCapacityForImportantUsageKey', 'NSURLVolumeAvailableCapacityKey']);
+            const vals = $.NSURL.fileURLWithPath(path).resourceValuesForKeysError(keys, null);
+            if (!vals || vals.isNil()) return null;
+            const num = (k) => { const v = vals.objectForKey(k); return v && !v.isNil() ? Number(v.js) : null; };
+            return { important: num('NSURLVolumeAvailableCapacityForImportantUsageKey'),
+                     available: num('NSURLVolumeAvailableCapacityKey') };
+        },
         // Prozess direkt starten (ohne Shell); Ausgabe an logPath (muss existieren)
         spawn(path, args, logPath) {
             const task = $.NSTask.alloc.init;
@@ -1581,6 +1599,6 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp,
         parseCodesign, parseLaunchPlist, parseBtm, parseTcc, parseBattery, parseTmDestinations, lastTmBackup,
         parseProfiles, chromeName, parseFirefoxAddons, parsePluginkit, launchdEnabled, parseBluetooth, parsePrinters,
-        collectExtras, isDevBuildPath, devSignature, markDevBuilds, parseBrewTree, parsePkgInfo, parseServiceOrder,
+        collectExtras, addPurgeable, isDevBuildPath, devSignature, markDevBuilds, parseBrewTree, parsePkgInfo, parseServiceOrder,
         parseManualList, sourceOf };
 }

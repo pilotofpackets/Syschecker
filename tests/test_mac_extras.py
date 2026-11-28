@@ -247,3 +247,17 @@ process.stdout.write(JSON.stringify([svc.en0, svc.en7, a.sourceOf(['10.20.32.11'
     r = subprocess.run([NODE, str(tmp_path / "n.js")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == ["Wi-Fi", "USB LAN", "static", "dhcp", []]
+
+
+def test_purgeable_space_shown(app, client, web):
+    creds = enroll(client, "mac04")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("mac04")
+    rep["os"] = {"id": "macos", "version_id": "15.1", "pretty_name": "macOS Sequoia 15.1"}
+    gb = 1000 ** 3
+    rep["disks"] = [{"device": "/dev/disk3s5", "mount": "/", "fstype": "apfs", "total": 495 * gb, "used": 480 * gb,
+                     "free": 15 * gb, "purgeable": 16 * gb}]
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    page = web.get(f"/hosts/{creds['host_id']}").text
+    assert "zu 97 % voll" in page and "löschbar (iCloud, Caches, Snapshots" in page and "· dazu" in page
