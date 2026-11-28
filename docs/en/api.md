@@ -409,7 +409,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/settings/cis` | viewer | ``level`` 1/2, ``workstation_for_clients`` (clients with the workstation profile), ``auto`` + ``interval_days`` + ``hour`` (schedule), ``version`` and ``url`` of the ComplianceAsCode release; plus the loaded content. |
 | PUT | `/api/v1/settings/cis` | admin | Cis Settings Save |
 | GET | `/api/v1/settings/clients` | viewer | Api Client Settings |
-| PUT | `/api/v1/settings/clients` | admin | networks (client networks, one CIDR per line/comma), orphan_days (orphaned after, days), job_days (jobs expire after, days), reboot_warn (reboot warning, minutes), auto_agent_update, ad_auto_approve. |
+| PUT | `/api/v1/settings/clients` | admin | networks (client networks, one CIDR per line/comma), orphan_days (orphaned after, days), job_days (jobs expire after, days), reboot_warn (reboot warning, minutes), reconnect_delay (minutes after reconnecting until a job  |
 | GET | `/api/v1/settings/discovery` | admin | Settings of the sources, secrets only as …_set. |
 | PUT | `/api/v1/settings/discovery` | admin | Partial change, e.g. {"ad": {"enabled": true, "urls": "ldaps://dc1.corp.lan", "bind_dn": "…", "bind_password": "…", "base_dn": "DC=corp,DC=lan"}, "kea": [{"name": "dhcp-berlin", "url": "http://dhcp1.berlin:8000"}, {"name |
 | POST | `/api/v1/settings/discovery/test/{source}` | admin | Test the connection of a source (ad, kea:<name>, opnsense:<name>; kea/opnsense alone with exactly one instance): reads, but imports nothing. |

@@ -26,7 +26,7 @@ from .db import Database, now
 log = logging.getLogger("syschecker.clients")
 ROLES = {"server": "Server", "client": "Client"}
 DEFAULTS = {"networks": "", "orphan_days": 30, "job_days": 14, "reboot_warn": 10, "auto_agent_update": True,
-            "ad_auto_approve": True}
+            "ad_auto_approve": True, "reconnect_delay": 5}
 notifier = None                       # wird in main.py gesetzt
 _last = {"run": 0.0}
 
@@ -55,7 +55,8 @@ def save_config(db: Database, data: dict, user: str) -> dict:
     if "networks" in data:
         nets = parse_networks(data["networks"])
         cfg["networks"] = "\n".join(str(n) for n in nets)
-    for key, low, high in (("orphan_days", 1, 365), ("job_days", 1, 90), ("reboot_warn", 0, 120)):
+    for key, low, high in (("orphan_days", 1, 365), ("job_days", 1, 90), ("reboot_warn", 0, 120),
+                           ("reconnect_delay", 0, 120)):
         if key in data and str(data[key]).strip() != "":
             try:
                 value = int(data[key])
@@ -239,6 +240,21 @@ def check(db: Database, at: float | None = None) -> dict:
         "(SELECT id FROM hosts WHERE role = 'client')",
         (now(), cfg["job_days"], int(at - cfg["job_days"] * 86400))).rowcount
     return {"orphans": found, "expired_jobs": expired}
+
+
+def reconnect_wait(db: Database, host: dict, job: dict, at: float | None = None) -> int | None:
+    """Client war offline, als der Job fällig wurde (Zeitplan, Rollout …): erst N Minuten nach dem Wiederkommen
+    ausliefern – Anmeldung, WLAN/VPN und Start sollen erst durch sein. -> Startzeitpunkt oder None (sofort).
+    Gilt nicht für „sofort“-Aufträge."""
+    if host.get("role") != "client" or job.get("immediate"):
+        return None
+    delay = int(config(db).get("reconnect_delay") or 0) * 60
+    row = db.one("SELECT online_since FROM hosts WHERE id = ?", (host["id"],)) or {}
+    since = row.get("online_since")
+    if not delay or not since or not job.get("created_at") or int(job["created_at"]) >= int(since):
+        return None                       # Job entstand, während der Client online war
+    start = int(since) + delay
+    return start if (at or time.time()) < start else None
 
 
 def scheduled_task(db: Database):

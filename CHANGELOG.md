@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Clients: nach dem Wiederkommen kurz warten.** War ein Client offline, als ein Zeitplan- oder Rollout-Job fällig
+  wurde, läuft der Job erst 5 Minuten nach dem Wiederkommen (Einstellung *Clients → Nach dem Wiederkommen*, API
+  `reconnect_delay`); die Jobliste zeigt „Client offline“ bzw. „startet um …“.
 - **Mac im Detail (Agent 0.2.4-mac):** neue Reiter *Autostart* (Anmelde- und Hintergrundobjekte, LaunchAgents/
   Daemons mit Signatur) und *Berechtigungen* (TCC – nur lesbar mit Festplattenvollzugriff für `osascript`, Abwägung in
   docs/macos.md); Übersicht mit Akku, Time Machine, Startsicherheit, Freigaben (Datei-, Internet-, Druckerfreigabe,

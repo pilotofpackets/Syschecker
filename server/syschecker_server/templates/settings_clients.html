@@ -22,6 +22,9 @@
       <label class="lbl" for="c_warn">Neustart-Vorwarnung</label>
       <div class="ctl"><select id="c_warn" name="reboot_warn">{% for d in [0, 5, 10, 15, 30, 60, 120] %}<option value="{{ d }}" {{ 'selected' if cfg.reboot_warn == d }}>{{ 'keine' if d == 0 else d ~ ' Minuten' }}</option>{% endfor %}{% if cfg.reboot_warn not in [0, 5, 10, 15, 30, 60, 120] %}<option value="{{ cfg.reboot_warn }}" selected>{{ cfg.reboot_warn }} Minuten</option>{% endif %}</select>
         <div class="help">So lange vorher bekommt der angemeldete Benutzer eine Mitteilung.</div></div>
+      <label class="lbl" for="c_reconnect">Nach dem Wiederkommen</label>
+      <div class="ctl"><select id="c_reconnect" name="reconnect_delay">{% for d in [0, 2, 5, 10, 15, 30, 60] %}<option value="{{ d }}" {{ 'selected' if cfg.reconnect_delay == d }}>{{ 'sofort' if d == 0 else d ~ ' Minuten warten' }}</option>{% endfor %}{% if cfg.reconnect_delay not in [0, 2, 5, 10, 15, 30, 60] %}<option value="{{ cfg.reconnect_delay }}" selected>{{ cfg.reconnect_delay }} Minuten warten</option>{% endif %}</select>
+        <div class="help">War ein Client offline, als ein Zeitplan- oder Rollout-Job fällig wurde, läuft der Job erst so lange nach dem Wiederkommen – Anmeldung, WLAN und VPN sollen erst stehen. Jobs mit „sofort“ gehen direkt raus.</div></div>
     </div>
     <div class="form-sec">Automatik</div>
     <div class="form-grid">

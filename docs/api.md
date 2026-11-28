@@ -409,7 +409,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/settings/cis` | viewer | ``level`` 1/2, ``workstation_for_clients`` (Clients mit dem Workstation-Profil), ``auto`` + ``interval_days`` + ``hour`` (Zeitplan), ``version`` und ``url`` des ComplianceAsCode-Releases; dazu der geladene Inhalt. |
 | PUT | `/api/v1/settings/cis` | admin | Cis Settings Save |
 | GET | `/api/v1/settings/clients` | viewer | Api Client Settings |
-| PUT | `/api/v1/settings/clients` | admin | networks (Client-Netze, je Zeile/Komma ein CIDR), orphan_days (verwaist nach, Tage), job_days (Jobs verfallen nach, Tage), reboot_warn (Neustart-Vorwarnung, Minuten), auto_agent_update, ad_auto_approve. |
+| PUT | `/api/v1/settings/clients` | admin | networks (Client-Netze, je Zeile/Komma ein CIDR), orphan_days (verwaist nach, Tage), job_days (Jobs verfallen nach, Tage), reboot_warn (Neustart-Vorwarnung, Minuten), reconnect_delay (Minuten nach dem Wiederkommen, bis e |
 | GET | `/api/v1/settings/discovery` | admin | Einstellungen der Quellen, Geheimnisse nur als …_set. |
 | PUT | `/api/v1/settings/discovery` | admin | Teiländerung, z. B. {"ad": {"enabled": true, "urls": "ldaps://dc1.firma.lan", "bind_dn": "…", "bind_password": "…", "base_dn": "DC=firma,DC=lan"}, "kea": [{"name": "dhcp-berlin", "url": "http://dhcp1.berlin:8000"}, {"nam |
 | POST | `/api/v1/settings/discovery/test/{source}` | admin | Verbindung einer Quelle testen (ad, kea:<name>, opnsense:<name>; kea/opnsense allein bei genau einer Instanz): liest, übernimmt aber nichts. |

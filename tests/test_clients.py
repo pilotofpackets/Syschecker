@@ -159,3 +159,40 @@ def test_client_agent_auto_update(app, client, api):
     db.execute("DELETE FROM jobs")
     b.post("/api/v1/agent/report", json=rep)
     assert not db.query("SELECT id FROM jobs")
+
+
+def test_scheduled_job_waits_after_reconnect(app, client, api, web):
+    """Client war offline, als ein Zeitplan-Job fällig wurde: nach dem Wiederkommen erst N Minuten warten."""
+    db = app.state.db
+    hid, a = agent(app, client, "pc-4711")
+    a.post("/api/v1/agent/report", json=win11("pc-4711"))
+    assert db.get_host(hid)["role"] == "client"
+    now = int(time.time())
+    # vor 2 Stunden zuletzt gesehen (zugeklappt), in der Pause wurde der Zeitplan fällig
+    db.execute("UPDATE hosts SET last_seen = ?, online_since = ? WHERE id = ?", (now - 7200, now - 9000, hid))
+    jid = db.create_job(hid, "refresh", {}, created_by="Zeitplan: Inventar")
+    db.execute("UPDATE jobs SET created_at = ? WHERE id = ?", (now - 3600, jid))
+    sofort = db.create_job(hid, "refresh", {}, created_by="admin", immediate=True)
+    db.execute("UPDATE jobs SET created_at = ? WHERE id = ?", (now - 3600, sofort))
+    page = web.get("/jobs").text
+    assert "Client offline, läuft nach dem Wiederkommen" in page
+    # wieder da: der Sofort-Auftrag geht raus, der Zeitplan-Job wartet 5 Minuten
+    got = [j["id"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]]
+    assert got == [sofort]
+    host = db.get_host(hid)
+    assert host["online_since"] >= now
+    assert "Client wieder online, startet um" in web.get("/jobs").text
+    # 5 Minuten später: raus
+    db.execute("UPDATE hosts SET online_since = ? WHERE id = ?", (now - 301, hid))
+    assert [j["id"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == [jid]
+    # Job, der angelegt wurde, während der Client online war: sofort
+    j2 = db.create_job(hid, "refresh", {}, created_by="Zeitplan: Inventar")
+    assert [j["id"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == [j2]
+    # Einstellung 0 = sofort; ungültige Werte abgelehnt
+    assert api.put("/api/v1/settings/clients", json={"reconnect_delay": 0}).json()["reconnect_delay"] == 0
+    assert api.put("/api/v1/settings/clients", json={"reconnect_delay": 500}).status_code == 400
+    assert "Nach dem Wiederkommen" in web.get("/settings/clients").text
+    # kurze Pause (< 5 min) beginnt keine neue Verbindung
+    db.execute("UPDATE hosts SET last_seen = ?, online_since = ? WHERE id = ?", (now - 60, now - 4000, hid))
+    db.touch_host(hid)
+    assert db.get_host(hid)["online_since"] == now - 4000

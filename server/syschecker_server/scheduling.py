@@ -187,8 +187,12 @@ def deliver_filter(db: Database, host: dict, now: float | None = None):
             return False                      # Sperre gilt auch für "sofort"
         if not after_reboot(db, host, job):
             return False                      # z. B. alte Kernel entfernen: erst nach dem Neustart
-        # Clients: keine Wartungsfenster – Jobs gehen raus, sobald der Client sich meldet
+        # Clients: keine Wartungsfenster – Jobs gehen raus, sobald der Client sich meldet; war er offline, als der
+        # Job fällig wurde, erst ein paar Minuten nach dem Wiederkommen (Einstellung „Clients“)
         if not job.get("immediate") and host.get("role") != "client" and hold(db, host, job["type"], now) is not None:
+            return False
+        from .clients import reconnect_wait
+        if reconnect_wait(db, host, job, now) is not None:
             return False
         return safety.gate(db, host, job)
     return deliver
@@ -208,6 +212,14 @@ def annotate_jobs(db: Database, jobs: list[dict]) -> list[dict]:
             j["held_until"] = f"– Host gesperrt: {reason}"
             continue
         if j.get("immediate"):
+            continue
+        if host.get("role") == "client":
+            from .clients import reconnect_wait
+            start = reconnect_wait(db, host, j)
+            if start:
+                j["held_until"] = f"– Client wieder online, startet um {datetime.fromtimestamp(start):%H:%M}"
+            elif time.time() - (host.get("last_seen") or 0) > 300:
+                j["held_until"] = "– Client offline, läuft nach dem Wiederkommen"
             continue
         when = hold(db, host, j["type"])
         if when:

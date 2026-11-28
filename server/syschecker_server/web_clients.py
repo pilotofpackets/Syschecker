@@ -216,7 +216,8 @@ def api_client_settings(user: str = Depends(api_role("viewer")), db: Database = 
 def api_client_settings_put(body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                             db: Database = Depends(get_db)):
     """networks (Client-Netze, je Zeile/Komma ein CIDR), orphan_days (verwaist nach, Tage), job_days (Jobs verfallen
-    nach, Tage), reboot_warn (Neustart-Vorwarnung, Minuten), auto_agent_update, ad_auto_approve."""
+    nach, Tage), reboot_warn (Neustart-Vorwarnung, Minuten), reconnect_delay (Minuten nach dem Wiederkommen, bis
+    ein in der Pause fälliger Job läuft; 0 = sofort), auto_agent_update, ad_auto_approve."""
     try:
         return clients.save_config(db, body, user)
     except ValueError as e:

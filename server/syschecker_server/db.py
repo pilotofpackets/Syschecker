@@ -1305,6 +1305,13 @@ RESOLVE_SQL = ("UPDATE jobs AS f SET resolved_by = (SELECT MIN(s.id) FROM jobs s
                "AND s.type = f.type AND s.params_json = f.params_json AND s.status = 'success' AND s.id > f.id)")
 
 
+# Clients: Beginn der aktuellen Verbindung. Kam länger als SESSION_GAP kein Lebenszeichen (zugeklappt, VPN weg),
+# beginnt mit dem nächsten eine neue – Zeitplan-Jobs, die in der Pause fällig wurden, warten danach noch kurz
+SESSION_GAP = 300
+ONLINE_SINCE_SQL = ("online_since = CASE WHEN last_seen IS NULL OR last_seen < ? THEN ? "
+                    "ELSE COALESCE(online_since, last_seen) END")
+
+
 def _natural(version: str) -> list:
     return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.findall(r"\d+|[A-Za-z]+", str(version or ""))]
 
@@ -1525,7 +1532,8 @@ class Database:
         ("hosts", "purchase_date", "TEXT NOT NULL DEFAULT ''"),             # JJJJ-MM-TT
         ("hosts", "warranty_until", "TEXT NOT NULL DEFAULT ''"),            # JJJJ-MM-TT
         ("hosts", "pve_node", "INTEGER NOT NULL DEFAULT 0"),               # 1 = Proxmox-Node: geschützt (s. o.)
-        ("packages", "path", "TEXT"),                  # macOS: Ort der App (system_profiler)
+        ("packages", "path", "TEXT"),
+        ("hosts", "online_since", "INTEGER"),          # Beginn der aktuellen Verbindung (nach > 5 min Pause neu)                  # macOS: Ort der App (system_profiler)
         ("metric_samples", "cpu_max", "REAL"),          # Minutenwerte vom Agent (alle 10–30 s gemessen): Spitze
         ("metric_samples", "mem_max", "REAL"),
     ]
@@ -1716,7 +1724,8 @@ class Database:
             self.execute("UPDATE hosts SET tags = ? WHERE id = ?", (tags, host_id))
 
     def touch_host(self, host_id: str) -> None:
-        self.execute("UPDATE hosts SET last_seen = ? WHERE id = ?", (now(), host_id))
+        t = now()
+        self.execute(f"UPDATE hosts SET {ONLINE_SINCE_SQL}, last_seen = ? WHERE id = ?", (t - SESSION_GAP, t, t, host_id))
 
     def store_report(self, host_id: str, report: dict[str, Any]) -> dict[str, Any]:
         """Speichert einen Agent-Report, protokolliert Paketänderungen und liefert Zustandswechsel
@@ -1836,6 +1845,7 @@ class Database:
                   u.get("held_back") if u.get("held_back") in ("phased", "kept_back") else "")
                  for u in updates if u.get("name")]
                 if not keep_packages else [])
+            c.execute(f"UPDATE hosts SET {ONLINE_SINCE_SQL} WHERE id = ?", (ts - SESSION_GAP, ts, host_id))
             c.execute(
                 "UPDATE hosts SET hostname = ?, fqdn = ?, os_id = ?, os_version = ?, os_pretty = ?, kernel = ?, "
                 "arch = ?, pkg_manager = ?, agent_version = ?, primary_ip = ?, uptime_seconds = ?, "
@@ -2097,8 +2107,8 @@ class Database:
         """Ausstehende Jobs übernehmen. deliver(job) -> False hält einen Job zurück (Wartungsfenster)."""
         with self.tx() as c:
             rows = [dict(r) for r in c.execute(
-                "SELECT id, type, params_json, immediate, pre_snapshot, pre_snapshot_at, lock_wait_since FROM jobs "
-                "WHERE host_id = ? "
+                "SELECT id, type, params_json, immediate, pre_snapshot, pre_snapshot_at, lock_wait_since, created_at, "
+                "created_by FROM jobs WHERE host_id = ? "
                 "AND status = 'pending' "
                 "ORDER BY id", (host_id,))]
             pve = (c.execute("SELECT pve_node FROM hosts WHERE id = ?", (host_id,)).fetchone() or [0])[0]

@@ -26,7 +26,7 @@ Die **Client-Netze** stehen unten auf der Seite *Clients* (Admins), z. B. `10.20
 | Offline | Meldung nach `SYSCHECKER_OFFLINE_AFTER` | keine Meldung – Status „nicht verbunden“ ist normal |
 | Ping | ja | nein (wechselnde Adressen per DHCP, Laptops unterwegs) |
 | lange nicht gemeldet | – | **verwaist** nach 30 Tagen (einstellbar): eine Meldung „Client hat sich lange nicht gemeldet“, wieder scharf, sobald er sich meldet |
-| Jobs | warten auf das Wartungsfenster | gehen raus, **sobald sich der Client meldet**; nach 14 Tagen ohne Abholung verfallen sie (Status „abgebrochen“, Grund im Job) |
+| Jobs | warten auf das Wartungsfenster | gehen raus, **sobald sich der Client meldet**. War er offline, als ein Zeitplan- oder Rollout-Job fällig wurde (zugeklappt, unterwegs), läuft der Job erst **5 Minuten nach dem Wiederkommen** (einstellbar: *Einstellungen → Clients → Nach dem Wiederkommen*, 0 = sofort; „sofort“-Aufträge immer direkt); die Jobliste zeigt „Client offline“ bzw. „startet um …“. Nach 14 Tagen ohne Abholung verfallen sie (Status „abgebrochen“, Grund im Job) |
 | Neustart | wie geplant | mindestens **10 Minuten Vorwarnung** (einstellbar). Windows zeigt die Meldung als Hinweisfenster, Linux als Desktop-Benachrichtigung und in Terminals |
 | Updates nach Plan | Zeitplan, ggf. mit Snapshot | derselbe Zeitplan – der Job wartet, bis der Client online ist |
 | Agent-Updates | per Knopf, Zeitplan oder Welle | **automatisch** (abschaltbar), sobald eine neue signierte Version da ist |
@@ -152,7 +152,7 @@ Gibt es höchstens eine Instanz, geht weiter die Kurzform als einzelnes Objekt (
 |---|---|
 | `GET /api/v1/clients?filter=…` | Clients mit Status (`online`/`away`), zuletzt gesehen, verwaist; Filter `connected`, `away`, `orphaned`, `security`, `vulns`, `reboot`, `windows`, `linux` |
 | `GET /api/v1/clients/stats` | Kennzahlen wie die Kacheln |
-| `GET`/`PUT /api/v1/settings/clients` | Client-Netze, verwaist nach, Jobs verfallen nach, Neustart-Vorwarnung, automatische Agent-Updates, automatische Freigabe |
+| `GET`/`PUT /api/v1/settings/clients` | Client-Netze, verwaist nach, Jobs verfallen nach, Neustart-Vorwarnung, Wartezeit nach dem Wiederkommen (`reconnect_delay`, Minuten), automatische Agent-Updates, automatische Freigabe |
 | `POST /api/v1/hosts/{id}/role` | Rolle setzen (`server`, `client`, `auto`) |
 | `GET /api/v1/clients/enroll` · `GET /api/v1/clients/gpo-script` · `POST /api/v1/clients/token/rotate` | Client-Token, GPO-Skript, Token neu erzeugen (Admin) |
 | `GET /api/v1/clients/push/key` · `POST /api/v1/clients/push/hostkey` · `POST /api/v1/clients/push` · `GET /api/v1/clients/pushes[/{id}]` | SSH-Push: syschecker-Schlüssel, Server-Schlüssel abrufen, Push starten, Ergebnis |
