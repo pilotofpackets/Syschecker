@@ -146,14 +146,6 @@ def _percent(text) -> int | None:
 
 templates.env.filters["percent"] = _percent
 
-
-def _bytes(n) -> str:
-    """Größe lesbar: 1.2 GiB, 340.5 MiB; leer, wenn unbekannt."""
-    from .backuptargets import _human
-    return _human(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0 else ""
-
-
-templates.env.filters["bytes"] = _bytes
 templates.env.globals["tz_label"] = usertz.label       # Fußzeile/Konto: „Europe/Berlin (CEST)“
 templates.env.globals["TZ_NAMES"] = usertz.names
 templates.env.globals["profile_summary"] = hostplan.profile_summary   # Bauplan: gesperrte Werte „aus Profil“

@@ -408,7 +408,7 @@ def test_program_sizes_stored_shown_and_sorted(app, client, web):
                                                              (creds["host_id"],))}
     assert rows == {"Klein": 5 * 1024 ** 2, "Xcode": 12 * 1024 ** 3, "Ohne": None, "Kaputt": None}
     page = web.get(f"/hosts/{creds['host_id']}?tab=software&sort=size").text
-    assert "12.0 GiB" in page and "5.0 MiB" in page
+    assert "12.0 GB" in page and "5.0 MB" in page
     assert page.index("<td>Xcode") < page.index("<td>Klein") < page.index("<td>Ohne")       # größte zuerst, unbekannte am Ende
     page = web.get(f"/hosts/{creds['host_id']}?tab=software&sort=-size").text
     assert page.index("<td>Klein") < page.index("<td>Xcode")
