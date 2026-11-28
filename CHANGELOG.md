@@ -26,6 +26,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   MySQL) – im Reiter *Programme*. `brew` selbst wird nicht ausgeführt.
 - **DNS gemischt:** bei „teils DHCP, teils statisch“ steht jetzt je Server die Herkunft und was der DHCP-Server gemeldet
   hat (Bericht-Feld `net.dns.servers_dhcp`).
+- **DNS-Herkunft:** fest eingetragene DNS-Server/Suchdomänen haben Vorrang – vorher wurde „teils DHCP, teils statisch“
+  gemeldet, wenn ein fest eingetragener Server zufällig auch in der DHCP-Vorgabe stand. macOS liest die Einstellung der
+  aktiven Verbindung (`networksetup -getdnsservers`), Windows `NameServer` (Registry), Linux netplan, systemd-networkd
+  und NetworkManager (Agents macOS 0.2.4, Windows 0.14.2, Linux 0.11.28; Bericht-Feld `servers_static`).
 - **Mac: selbst gebaute Apps** (Xcode-Build-Ordner, Entwicklungs- oder Ad-hoc-Signatur) als eigene Liste
   „Selbst gebaut (Entwicklung)“ – nicht als installierte Programme, nicht für veraltete Programme.
 - **Mac-Programme:** Pfad je Programm, sortierbar nach Name oder Herkunft; Deinstallationshelfer nur ausgeblendet, wenn

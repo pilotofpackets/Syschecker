@@ -12,7 +12,7 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.14.1-win'
+$AgentVersion = '0.14.2-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
@@ -161,11 +161,12 @@ function Get-Net {
     $search = @((Get-DnsClientGlobalSetting -ErrorAction SilentlyContinue).SuffixSearchList)
     # Herkunft: je Netzwerkkarte steht in der Registry, was fest eingetragen ist (NameServer, Domain) und was der
     # DHCP-Server vorgibt (DhcpNameServer, DhcpDomain)
-    $dhcpDns = @(); $dhcpDomains = @(); $staticDomains = @()
+    $dhcpDns = @(); $staticDns = @(); $dhcpDomains = @(); $staticDomains = @()
     foreach ($a in @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })) {
         try {
             $reg = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($a.InterfaceGuid)" -ErrorAction Stop
             if ($reg.DhcpNameServer) { $dhcpDns += ([string]$reg.DhcpNameServer -split '[ ,]+' | Where-Object { $_ }) }
+            if ($reg.NameServer) { $staticDns += ([string]$reg.NameServer -split '[ ,]+' | Where-Object { $_ }) }
             if ($reg.DhcpDomain) { $dhcpDomains += [string]$reg.DhcpDomain }
             if ($reg.Domain) { $staticDomains += [string]$reg.Domain }
         } catch { }
@@ -174,10 +175,15 @@ function Get-Net {
     if ($search.Count -gt 0) { $searchSource = 'static' }                 # Suchliste fest eingetragen bzw. per GPO
     elseif ($dhcpDomains.Count -gt 0) { $search = @($dhcpDomains | Select-Object -Unique); $searchSource = 'dhcp' }
     elseif ($staticDomains.Count -gt 0) { $search = @($staticDomains | Select-Object -Unique); $searchSource = 'static' }
+    # fest eingetragen (NameServer) hat Vorrang – ersetzt die DHCP-Vorgabe; ein Server kann zufällig in beiden stehen
     $serverSource = ''
     if ($servers.Count -gt 0) {
-        $n = @($servers | Where-Object { $dhcpDns -contains $_ }).Count
-        if ($n -eq $servers.Count) { $serverSource = 'dhcp' } elseif ($n -eq 0) { $serverSource = 'static' } else { $serverSource = 'mixed' }
+        $nStatic = @($servers | Where-Object { $staticDns -contains $_ }).Count
+        $nDhcp = @($servers | Where-Object { $staticDns -notcontains $_ -and $dhcpDns -contains $_ }).Count
+        if ($nStatic -eq $servers.Count) { $serverSource = 'static' }
+        elseif ($nDhcp -eq $servers.Count) { $serverSource = 'dhcp' }
+        elseif ($nStatic + $nDhcp -eq $servers.Count) { $serverSource = 'mixed' }
+        elseif ($staticDns.Count -eq 0 -and $nDhcp -eq 0) { $serverSource = 'static' }
     }
     $fw = @{}; $defaultIn = 'deny'; $profDefault = @{}; $profRules = @{}
     foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction SilentlyContinue)) {
@@ -196,7 +202,8 @@ function Get-Net {
     }
     return @{ flat = $flat; net = @{ interfaces = $interfaces; routes = $routes; listening = @(Get-Listening)
                                      dns = @{ servers = $servers; search = $search; servers_source = $serverSource
-                                              search_source = $searchSource; servers_dhcp = @($dhcpDns | Select-Object -Unique) }
+                                              search_source = $searchSource; servers_dhcp = @($dhcpDns | Select-Object -Unique)
+                                              servers_static = @($staticDns | Select-Object -Unique) }
                                      firewall = @{ type = 'windows'; tool = 'windows'; active = $active; profiles = $fw
                                                    default_incoming = $defaultIn; profile_default_in = $profDefault
                                                    profile_allow_rules = $profRules; active_profiles = $netProfiles

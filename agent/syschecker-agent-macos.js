@@ -272,6 +272,39 @@ function parseDhcpPacket(text) {
     return { servers: list('domain_name_server'), search: list('domain_search').concat(list('domain_name')) };
 }
 
+// „networksetup -listnetworkserviceorder“: Gerät (en0) -> Dienstname („Wi-Fi“, „USB 10/100/1000 LAN“)
+function parseServiceOrder(text) {
+    const map = {};
+    let name = '';
+    for (const line of String(text || '').split('\n')) {
+        const n = /^\((\d+|\*)\)\s+(.+)$/.exec(line.trim());
+        if (n) { name = n[2].replace(/^\*/, '').trim(); continue; }
+        const d = /Device:\s*([\w.]+)\)/.exec(line);
+        if (d && name) map[d[1]] = name;
+    }
+    return map;
+}
+
+// „networksetup -getdnsservers <Dienst>“ / „-getsearchdomains“: fest eingetragene Werte; „There aren't any …“ = keine
+function parseManualList(text) {
+    const t = String(text || '');
+    if (/aren't any|not a recognized/i.test(t)) return [];
+    return t.split('\n').map(x => x.trim()).filter(x => x && !/\s/.test(x));
+}
+
+// Herkunft je Wert: fest eingetragen hat Vorrang (ersetzt die DHCP-Vorgabe ganz), dann DHCP; nicht zuzuordnen → ''
+function sourceOf(values, manual, fromDhcp) {
+    if (!values || !values.length) return '';
+    if (manual && manual.length) {
+        const n = values.filter(v => manual.includes(v)).length;
+        if (n === values.length) return 'static';
+        if (!fromDhcp) return '';
+        const rest = values.filter(v => !manual.includes(v));
+        return rest.every(v => fromDhcp.includes(String(v).replace(/\.$/, ''))) ? (n ? 'mixed' : 'dhcp') : '';
+    }
+    return dnsSource(values, fromDhcp);
+}
+
 // Herkunft einer Liste: alle aus DHCP → dhcp, keiner → static, sonst mixed; unbekannt (null) → ''
 function dnsSource(values, fromDhcp) {
     if (!values || !values.length || !fromDhcp) return '';
@@ -583,9 +616,14 @@ function getNet() {
     const fw = parseFirewall(out(ALF + ' --getglobalstate'), out(ALF + ' --getblockall'), out(ALF + ' --getallowsigned'),
                              out(ALF + ' --getstealthmode'), out(ALF + ' --listapps'));
     const dns = parseScutilDns(out('/usr/sbin/scutil --dns'));
-    dns.servers_source = dnsSource(dns.servers, fromDhcp.servers);
+    // fest eingetragene DNS-Server/Suchdomänen der aktiven Verbindung (Systemeinstellungen → Netzwerk → DNS)
+    const service = r4 ? parseServiceOrder(out('/usr/sbin/networksetup -listnetworkserviceorder'))[r4.dev] : '';
+    const manualServers = service ? parseManualList(out('/usr/sbin/networksetup -getdnsservers ' + q(service))) : [];
+    const manualSearch = service ? parseManualList(out('/usr/sbin/networksetup -getsearchdomains ' + q(service))) : [];
+    dns.servers_source = sourceOf(dns.servers, manualServers, fromDhcp.servers);
+    dns.search_source = sourceOf(dns.search, manualSearch, fromDhcp.search);
     dns.servers_dhcp = fromDhcp.servers.filter((v, i, l) => l.indexOf(v) === i).slice(0, 10);
-    dns.search_source = dnsSource(dns.search, fromDhcp.search);
+    dns.servers_static = manualServers.slice(0, 10);
     return { flat: flat, net: { interfaces: ifaces, routes: routes, listening: listening, dns: dns, firewall: fw } };
 }
 
@@ -1543,5 +1581,6 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp,
         parseCodesign, parseLaunchPlist, parseBtm, parseTcc, parseBattery, parseTmDestinations, lastTmBackup,
         parseProfiles, chromeName, parseFirefoxAddons, parsePluginkit, launchdEnabled, parseBluetooth, parsePrinters,
-        collectExtras, isDevBuildPath, devSignature, markDevBuilds, parseBrewTree, parsePkgInfo };
+        collectExtras, isDevBuildPath, devSignature, markDevBuilds, parseBrewTree, parsePkgInfo, parseServiceOrder,
+        parseManualList, sourceOf };
 }

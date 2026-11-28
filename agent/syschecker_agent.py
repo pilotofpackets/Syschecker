@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.27"
+AGENT_VERSION = "0.11.28"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -2010,12 +2010,62 @@ def dhcp_dns() -> dict:
     return out
 
 
+def static_dns() -> dict:
+    """Fest eingetragene DNS-Server und Suchdomänen: netplan (nameservers), systemd-networkd (.network: DNS=,
+    Domains=), NetworkManager (Keyfiles: dns=, dns-search=). Gelesen werden nur Dateien, nichts wird ausgeführt."""
+    import glob
+    servers, search = [], []
+    for path in glob.glob("/etc/netplan/*.yaml") + glob.glob("/etc/netplan/*.yml"):
+        text = read_file(path)
+        for block in re.findall(r"nameservers:\s*\n((?:[ \t]+.*\n?)+)", text):
+            m = re.search(r"addresses:\s*\[([^\]]*)\]", block)
+            if m:
+                servers += [x.strip().strip("'\"") for x in m.group(1).split(",") if x.strip()]
+            else:
+                m = re.search(r"addresses:\s*\n((?:[ \t]+-.*\n?)+)", block)
+                if m:
+                    servers += [x.strip()[1:].strip().strip("'\"") for x in m.group(1).splitlines() if x.strip()]
+            m = re.search(r"search:\s*\[([^\]]*)\]", block)
+            if m:
+                search += [x.strip().strip("'\"") for x in m.group(1).split(",") if x.strip()]
+    for path in glob.glob("/etc/systemd/network/*.network"):
+        for line in read_file(path).splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "DNS":
+                servers += value.split()
+            elif key.strip() == "Domains":
+                search += [d.lstrip("~") for d in value.split() if d != "~."]
+    for path in glob.glob("/etc/NetworkManager/system-connections/*.nmconnection"):
+        for line in read_file(path).splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "dns":
+                servers += [x for x in re.split(r"[;,\s]+", value) if x]
+            elif key.strip() == "dns-search":
+                search += [x for x in re.split(r"[;,\s]+", value) if x]
+    return {"servers": servers, "search": search}
+
+
 def dns_source(values: list, from_dhcp) -> str:
     """dhcp (alle aus DHCP), static (keiner), mixed – leer, wenn es sich nicht sagen lässt."""
     if not values or from_dhcp is None:
         return ""
     n = sum(1 for v in values if str(v).rstrip(".") in from_dhcp)
     return "dhcp" if n == len(values) else "static" if n == 0 else "mixed"
+
+
+def source_of(values: list, manual: list, from_dhcp) -> str:
+    """Fest eingetragen hat Vorrang (ein Server kann zufällig auch in der DHCP-Vorgabe stehen), dann DHCP."""
+    if not values:
+        return ""
+    if manual:
+        n = sum(1 for v in values if v in manual)
+        if n == len(values):
+            return "static"
+        rest = [v for v in values if v not in manual]
+        if from_dhcp is not None and all(str(v).rstrip(".") in from_dhcp for v in rest):
+            return "mixed" if n else "dhcp"
+        return ""
+    return dns_source(values, from_dhcp)
 
 
 def dns_with_source(dns: dict, interfaces: list, lease: dict = None) -> dict:
@@ -2031,8 +2081,14 @@ def dns_with_source(dns: dict, interfaces: list, lease: dict = None) -> dict:
     else:
         servers = search = None
     out = dict(dns)
-    out["servers_source"] = dns_source(dns.get("servers") or [], servers)
-    out["search_source"] = dns_source(dns.get("search") or [], search)
+    try:
+        manual = static_dns()
+    except Exception:  # noqa: BLE001 - nur Zusatz
+        manual = {"servers": [], "search": []}
+    out["servers_source"] = source_of(dns.get("servers") or [], manual["servers"], servers)
+    out["search_source"] = source_of(dns.get("search") or [], manual["search"], search)
+    if manual["servers"]:
+        out["servers_static"] = sorted(set(manual["servers"]))[:10]
     if servers is not None:
         out["servers_dhcp"] = sorted(set(servers))[:10]          # was der DHCP-Server vorgibt (zur Anzeige je Server)
     return out
