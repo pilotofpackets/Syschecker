@@ -21,10 +21,22 @@
 <section class="ptab" id="existing">
 <div class="panel">
   {{ m.sec_head('Bestehende Linux-Maschine', 'Auf der Maschine als root ausführen – der Agent installiert sich, meldet sich an und erscheint unter Server bzw. Clients. Auch für Proxmox-Nodes (Shell des Nodes): syschecker erkennt sie und schützt sie – nie Updates oder Neustarts.') }}
+  <div class="help" style="margin-top:8px"><strong>Ohne Profil</strong> (nur Abgleich und Inventar, kein Soll-Zustand)</div>
+  <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}' | sudo sh</pre>
   {% for p in profiles %}
   <div class="help" style="margin-top:8px">Profil <strong>{{ p.name }}</strong></div>
   <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ p.name }}' | sudo sh</pre>
   {% endfor %}
+</div>
+
+<div class="panel" id="proxmox-node">
+  {{ m.sec_head('🛡 Proxmox-Node', 'In der Shell des Nodes (Weboberfläche → Node → Shell, oder per SSH als root) ausführen – je Node einmal. Ohne Profil: syschecker erkennt den Node selbst, ordnet ihn der festen Kategorie „Proxmox-Node“ zu und gleicht nur ab.') }}
+  <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}' | sh</pre>
+  <ul class="muted" style="font-size:13px;margin:8px 0 0;padding-left:18px">
+    <li><strong>Hart geschützt:</strong> nie Updates, Neustarts, Paket- oder Systemänderungen – weder per Zeitplan, Rollout, Massenaktion noch automatischem Agent-Update. Erlaubt sind nur lesende Aufträge (Inventar, Funktionsprüfung, Diagnose) und, ausdrücklich für diesen Node, „Sicherungsziel einrichten“ und „nur den Agent aktualisieren“.</li>
+    <li>Sichtbar unter <em>Maschinen → Server</em> mit <span class="badge">🛡 Proxmox-Node</span>; Updates des Nodes zeigt <a href="/proxmox-health">Proxmox → Zustand</a> nur an.</li>
+    <li>Die Freigabe funktioniert wie bei jedem Server: steht sie auf Bestätigen, erscheint der Node erst unter <em>Maschinen → Server → Freigabe</em>.</li>
+  </ul>
 </div>
 
 <div class="panel">

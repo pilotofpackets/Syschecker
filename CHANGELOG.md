@@ -8,6 +8,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Aufnehmen:** eigener Block **„Proxmox-Node“** mit dem Befehl für die Node-Shell (ohne Profil, feste Kategorie,
+  Schutz erklärt) und für Linux ein Befehl **ohne Profil** – vorher gab es nur Befehle je Profil.
 - **Mac: löschbarer Speicher** (iCloud-Dateien, Caches, lokale Snapshots) wird mitgemeldet und bei „Platte voll“ sowie
   unter Laufwerke als „dazu X löschbar“ angezeigt – der Finder zählt ihn als verfügbar, die Warnung richtet sich
   weiter nach dem wirklich freien Platz (Agent 0.2.4-mac).

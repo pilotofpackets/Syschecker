@@ -241,3 +241,11 @@ def test_dashboard_without_first_inventory(app, client, web):
     page = web.get("/dashboard").text
     assert "noch kein Inventar" in page
     assert ">? <" not in page and ">?<" not in page
+
+
+def test_provisioning_shows_node_and_no_profile_commands(app, web):
+    """Aufnehmen: eigener Block „Proxmox-Node“ und ein Linux-Befehl ohne Profil (auch ganz ohne angelegte Profile)."""
+    page = web.get("/provisioning").text
+    assert 'id="proxmox-node"' in page and "festen Kategorie" in page
+    assert "/install.sh?token=" in page and "&amp;profile=" not in page.split('id="proxmox-node"')[1].split("</div>")[0]
+    assert "Ohne Profil" in page

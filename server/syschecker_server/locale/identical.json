@@ -510,6 +510,8 @@
  "console=ttyS0",
  "crit",
  "curl -fsSL '{0}/install.sh?token={1}&amp;profile={2}' | sudo sh",
+ "curl -fsSL '{0}/install.sh?token={1}' | sh",
+ "curl -fsSL '{0}/install.sh?token={1}' | sudo sh",
  "curl -fsSL '{0}/macos/install.sh' | sudo sh -s -- --token '{1}'",
  "curl -fsSL --cacert /tmp/syschecker-ca.crt '{0}' | sudo sh",
  "curl -fsSL --insecure -o /tmp/syschecker-ca.crt {0}/ca.crt",
