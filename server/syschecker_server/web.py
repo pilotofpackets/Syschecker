@@ -880,7 +880,14 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
             # Datencontainern, meldet der Agent ab 0.2.3-mac nicht mehr) ebenso
             helper = re.compile(r"^(uninstall|deinstall)\b|\b(uninstaller|deinstallieren)$", re.I)
             internal = re.compile(r"^(com\.apple\.|group\.)[\w.-]+$")
-            user_apps = [p for p in ctx["packages"] if (p["source"] or "") != "apple"
+            # selbst gebaut (Xcode): Agent meldet source „development“ (Build-Ordner oder Entwicklungs-Signatur);
+            # ältere Agents: am Pfad bzw. am Testläufer-Namen erkennen
+            dev_path = re.compile(r"/Library/Developer/Xcode/(DerivedData|Archives)/|/Build/Products/")
+            def is_dev(p):
+                return (p["source"] or "") == "development" or bool(dev_path.search(p["path"] or "")) \
+                    or bool(re.search(r"Tests-Runner$", p["name"] or ""))
+            ctx["mac_dev_apps"] = [p for p in ctx["packages"] if is_dev(p)]
+            user_apps = [p for p in ctx["packages"] if (p["source"] or "") != "apple" and not is_dev(p)
                          and not internal.match(p["name"] or "")]
             order = {"mac_app_store": 0, "identified_developer": 1, "unknown": 2}
             sort = request.query_params.get("sort", "")
@@ -891,7 +898,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                 user_apps.reverse()
             ctx["sort"] = sort
             ctx["mac_user_apps"], ctx["mac_uninstallers"] = _split_uninstallers(user_apps, helper)
-            ctx["mac_apple_apps"] = [p for p in ctx["packages"] if (p["source"] or "") == "apple"]
+            ctx["mac_apple_apps"] = [p for p in ctx["packages"] if (p["source"] or "") == "apple" and not is_dev(p)]
         ctx["services"] = db.query("SELECT * FROM services WHERE host_id = ? ORDER BY name COLLATE NOCASE", (host_id,))
         ctx["users"] = db.query("SELECT * FROM host_users WHERE host_id = ? ORDER BY admin DESC, name", (host_id,))
         ctx["ips"] = db.query("SELECT * FROM ip_addresses WHERE host_id = ? ORDER BY iface, family", (host_id,))

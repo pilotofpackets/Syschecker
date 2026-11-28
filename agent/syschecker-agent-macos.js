@@ -401,6 +401,22 @@ function appRank(path) {
     return path ? 2 : 3;
 }
 
+// Selbst gebaute Apps (Xcode): Build-Ordner (DerivedData, Archives, …/Build/Products/) – nicht installiert, nur gebaut
+const DEV_BUILD_PATH = /\/Library\/Developer\/Xcode\/(DerivedData|Archives)\/|\/Build\/Products\/|\/Index\.noindex\//;
+
+function isDevBuildPath(path) {
+    return DEV_BUILD_PATH.test(path) && !/\.app\/.+\.app$/i.test(path);      // eingebettete Helfer weiter nicht
+}
+
+// Signatur einer App ohne bekannte Herkunft: Entwicklungszertifikat („Apple Development“, „Mac Developer“) oder nur
+// lokal signiert (ad hoc) = selbst gebaut; „Developer ID“ = verteilt (installiert)
+function devSignature(codesignText) {
+    const t = String(codesignText || '');
+    if (/^Authority=(Apple Development|Mac Developer):/m.test(t)) return 'dev_certificate';
+    if (/Signature=adhoc/.test(t) || /^Authority=Sign to Run Locally/m.test(t)) return 'adhoc';
+    return '';
+}
+
 function parseApps(json) {
     let items = [];
     try { items = (JSON.parse(json || '{}').SPApplicationsDataType) || []; } catch (e) { items = []; }
@@ -408,9 +424,11 @@ function parseApps(json) {
     for (const a of items) {
         const name = String(a._name || '').trim();
         const path = String(a.path || '');
-        if (!name || !isRealApp(path)) continue;
-        const item = { name: name, version: String(a.version || '').trim(), arch: '', source: String(a.obtained_from || ''),
-                       path: path.slice(0, 300) };
+        const dev = isDevBuildPath(path);
+        if (!name || !(dev || isRealApp(path))) continue;
+        const item = { name: name, version: String(a.version || '').trim(), arch: '',
+                       source: dev ? 'development' : String(a.obtained_from || ''), path: path.slice(0, 300) };
+        if (dev) item.dev = 'build_folder';
         const cur = best[name];
         if (!cur) { best[name] = item; order.push(name); continue; }
         const r = appRank(item.path) - appRank(cur.path);
@@ -520,8 +538,22 @@ function getUpdates(force) {
     }, force);
 }
 
+function markDevBuilds(apps, codesign) {
+    // Apps ohne bekannte Herkunft außerhalb der Build-Ordner: Signatur prüfen (höchstens 40)
+    let n = 0;
+    for (const a of apps) {
+        if (a.dev || !a.path || !/^(unknown|)$/.test(a.source) || n >= 40) continue;
+        n += 1;
+        const kind = devSignature(codesign(a.path));
+        if (kind) { a.source = 'development'; a.dev = kind; }
+    }
+    return apps;
+}
+
 function getApps() {
-    return cached(APPS_CACHE, 3600, () => parseApps(out('/usr/sbin/system_profiler -json -detailLevel mini SPApplicationsDataType')));
+    return cached(APPS_CACHE, 3600, () => markDevBuilds(
+        parseApps(out('/usr/sbin/system_profiler -json -detailLevel mini SPApplicationsDataType')),
+        path => sh('/usr/bin/codesign -dv --verbose=2 ' + q(path), { stderr: true }).out));
 }
 
 function getNet() {
@@ -1459,5 +1491,5 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp,
         parseCodesign, parseLaunchPlist, parseBtm, parseTcc, parseBattery, parseTmDestinations, lastTmBackup,
         parseProfiles, chromeName, parseFirefoxAddons, parsePluginkit, launchdEnabled, parseBluetooth, parsePrinters,
-        collectExtras };
+        collectExtras, isDevBuildPath, devSignature, markDevBuilds };
 }

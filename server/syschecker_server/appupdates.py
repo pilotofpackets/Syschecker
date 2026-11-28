@@ -252,7 +252,8 @@ def compute_macos(db: Database, host_id: str) -> int:
         return 0
     rows = []
     for p in db.query("SELECT p.name, p.version, c.version AS latest, c.token FROM packages p JOIN cask_catalog c "
-                      "ON c.app = lower(p.name) WHERE p.host_id = ?", (host_id,)):
+                      "ON c.app = lower(p.name) WHERE p.host_id = ? AND COALESCE(p.source, '') != 'development'",
+                      (host_id,)):
         if is_older(p["version"], p["latest"]):
             rows.append({"name": p["name"], "app_id": p["token"], "installed": p["version"],
                          "available": p["latest"], "source": "homebrew"})

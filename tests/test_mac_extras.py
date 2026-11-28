@@ -155,3 +155,50 @@ def test_uninstaller_only_hidden_when_program_exists(app, client, web):
     assert "1 Deinstallationsprogramm(e) ausgeblendet" in page
     # TeamViewer selbst fehlt: unter seinem Namen, mit Hinweis
     assert ">TeamViewer <span" in user_part and "nur Deinstallationsprogramm gefunden" in user_part
+
+
+@pytest.mark.skipif(not NODE, reason="node nicht installiert")
+def test_dev_builds_detected_in_agent(tmp_path):
+    script = """
+const a = require(%s);
+const j = JSON.stringify({SPApplicationsDataType: [
+  {_name: 'Gluecksglas', version: '1.0', obtained_from: 'unknown',
+   path: '/Users/n/Library/Developer/Xcode/DerivedData/G-abc/Build/Products/Debug/Gluecksglas.app'},
+  {_name: 'GluecksglasUITests-Runner', version: '1.0', obtained_from: 'unknown',
+   path: '/Users/n/Library/Developer/Xcode/DerivedData/G-abc/Build/Products/Debug/GluecksglasUITests-Runner.app'},
+  {_name: 'Pingscape', version: '0.3', obtained_from: 'unknown', path: '/Applications/Pingscape.app'},
+  {_name: 'Tool', version: '1', obtained_from: 'unknown', path: '/Applications/Tool.app'},
+  {_name: 'Firefox', version: '133', obtained_from: 'identified_developer', path: '/Applications/Firefox.app'}]});
+const apps = a.markDevBuilds(a.parseApps(j), p => p.includes('Pingscape') ? 'Authority=Apple Development: N (X)' :
+                                                  p.includes('Tool') ? 'Signature=adhoc' : 'Authority=Developer ID Application: M');
+process.stdout.write(JSON.stringify(apps.map(x => [x.name, x.source, x.dev || ''])));
+""" % json.dumps(os.path.abspath(AGENT))
+    (tmp_path / "d.js").write_text(script)
+    r = subprocess.run([NODE, str(tmp_path / "d.js")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [["Gluecksglas", "development", "build_folder"],
+                                    ["GluecksglasUITests-Runner", "development", "build_folder"],
+                                    ["Pingscape", "development", "dev_certificate"], ["Tool", "development", "adhoc"],
+                                    ["Firefox", "identified_developer", ""]]
+
+
+def test_dev_builds_listed_separately(app, client, web):
+    creds = enroll(client, "mac03")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("mac03")
+    rep["os"] = {"id": "macos", "version_id": "15.1", "pretty_name": "macOS Sequoia 15.1"}
+    rep["packages"] = [
+        {"name": "Pingscape", "version": "0.3", "source": "development", "path": "/Applications/Pingscape.app"},
+        {"name": "GluecksglasUITests-Runner", "version": "1.0", "source": "unknown"},        # älterer Agent ohne Pfad
+        {"name": "Gluecksglas", "version": "1.0", "source": "unknown",
+         "path": "/Users/n/Library/Developer/Xcode/DerivedData/G/Build/Products/Debug/Gluecksglas.app"},
+        {"name": "Firefox", "version": "133", "source": "identified_developer", "path": "/Applications/Firefox.app"}]
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    page = web.get(f"/hosts/{creds['host_id']}?tab=software").text
+    user_part, rest = page.split("Selbst gebaut (Entwicklung)", 1)
+    assert "Firefox" in user_part and "Pingscape" not in user_part and "Gluecksglas" not in user_part
+    dev_part = rest.split("Apple-Systemprogramme", 1)[0]
+    for name in ("Pingscape", "GluecksglasUITests-Runner", "Gluecksglas"):
+        assert name in dev_part
+    assert "Xcode-Build-Ordner" in dev_part and "Entwicklungs-Signatur" in dev_part and "Testläufer" in dev_part
