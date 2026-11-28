@@ -825,6 +825,9 @@ html[lang="en"] details.explain:not([open]) > summary::after { content: "show"; 
 .devrow { display: flex; align-items: center; gap: 10px; padding: 8px 0 8px 24px; border-top: 1px solid var(--border); font-size: 14px; }
 .devrow:first-of-type { border-top: 0; }
 .devrow > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+details.pkgs > summary { cursor: pointer; }
+.pkglist { margin: 6px 0 2px; padding-left: 18px; font-size: 12px; line-height: 1.6; }
+.pkglist .mono { word-break: break-all; }
 details.uninst > summary { cursor: pointer; font-size: 12.5px; color: var(--accent); white-space: nowrap; list-style: none; }
 details.uninst > summary::-webkit-details-marker { display: none; }
 details.uninst[open] { position: relative; }

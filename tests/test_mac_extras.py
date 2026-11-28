@@ -296,12 +296,19 @@ def test_software_page_uninstall_commands_and_order(app, client, web):
     rep["os"] = {"id": "macos", "version_id": "15.1", "pretty_name": "macOS Sequoia 15.1"}
     rep["packages"] = [{"name": "JDownloader2", "version": "2.0", "source": "identified_developer",
                         "path": "/Applications/JDownloader 2.0/JDownloader2.app", "bundle_id": "org.jdownloader.launcher"},
+                       {"name": "TeamViewer Uninstaller", "version": "15.73.5", "source": "identified_developer",
+                        "path": "/Library/Application Support/TeamViewer/TeamViewer Uninstaller.app"},
                        {"name": "Evil", "version": "1", "source": "unknown", "path": "/Applications/Evil.app",
                         "bundle_id": "x; rm -rf /"}]
     rep["macos"] = {"extra": {
         "homebrew": {"prefix": "/opt/homebrew", "formulae": [{"name": "nginx", "version": "1.27", "requested": True}],
                      "casks": []},
-        "installer_packages": [{"id": "com.mysql.mysql", "version": "8.4.3", "location": "usr/local/mysql"}],
+        "installer_packages": [{"id": "com.mysql.mysql", "version": "8.4.3", "location": "usr/local/mysql"},
+                               {"id": "com.teamviewer.teamviewer", "version": "15.73.5", "location": "Applications/",
+                                "installed": 1768495020},
+                               {"id": "com.teamviewer.remoteaudiodriver", "version": "1.0.4",
+                                "location": "Library/Audio/Plug-Ins/HAL", "installed": 1768495020},
+                               {"id": "bad id; rm -rf /", "version": "1", "location": "/"}],
         "background_items": [{"name": "Zoom", "type": "app", "enabled": False, "allowed": True},
                              {"name": "Alt", "type": "agent", "enabled": True, "allowed": False},
                              {"name": "Docker", "type": "app", "enabled": True, "allowed": True}],
@@ -313,7 +320,12 @@ def test_software_page_uninstall_commands_and_order(app, client, web):
     assert "sudo rm -rf &#39;/Applications/JDownloader 2.0&#39;" in sw
     assert "Library/Preferences/org.jdownloader.launcher.plist" in sw
     assert "x; rm" not in sw.split("Evil")[1][:2000]                   # ungültige Bundle-ID: keine Reste-Pfade
-    assert "brew uninstall nginx" in sw and "sudo pkgutil --forget com.mysql.mysql" in sw
+    assert "brew uninstall nginx" in sw and "for id in com.mysql.mysql; do" in sw
+    # Installer-Pakete je Hersteller: ein Eintrag, ein Befehl, fehlende Quittung wird übersprungen statt Fehler
+    assert "com.teamviewer</span> <span class=\"muted\">· 2 Pakete" in sw
+    assert "for id in com.teamviewer.remoteaudiodriver com.teamviewer.teamviewer; do" in sw
+    assert "schon entfernt" in sw and "sudo pkgutil --forget &#34;$id&#34;" in sw and "bad id" not in sw
+    assert "open &#39;/Library/Application Support/TeamViewer/TeamViewer Uninstaller.app&#39;" in sw
     # Programm im Herstellerordner unter Application Support (JDownloader): aufgeführt, Ordner ohne sudo entfernen
     from syschecker_server.web import mac_uninstall
     cmd = mac_uninstall({"name": "JDownloader2", "bundle_id": "org.jdownloader.launcher",

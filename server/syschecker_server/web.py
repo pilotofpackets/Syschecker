@@ -775,14 +775,52 @@ def brew_uninstall(name: str, cask: bool = False) -> str:
     return f"brew uninstall {'--cask ' if cask else ''}{shlex.quote(name)}" if re.fullmatch(r"[\w@.+-]{1,100}", name) else ""
 
 
-def pkg_uninstall(p: dict) -> str:
-    """Installer-Paket: Dateien laut Quittung löschen, dann die Quittung (Ordner bleiben – ggf. von Hand)."""
-    import shlex
-    pid, loc = str(p.get("id") or ""), "/" + str(p.get("location") or "").strip("/")
-    if not re.fullmatch(r"[A-Za-z0-9._-]{3,200}", pid) or "/.." in loc:
+_PKG_ID = re.compile(r"[A-Za-z0-9._-]{3,200}")
+
+
+def pkg_uninstall(pkgs: list[dict], vendor: str = "") -> str:
+    """Installer-Pakete entfernen: je Kennung erst prüfen, ob die Quittung noch da ist (sonst „schon entfernt“ statt
+    Fehler), dann die Dateien laut Quittung löschen, leere Ordner des Herstellers aufräumen und die Quittung
+    vergessen. Den Ort liest der Befehl selbst aus der Quittung – stimmt also auch, wenn die Liste älter ist."""
+    ids = [str(p.get("id") or "") for p in pkgs if isinstance(p, dict)]
+    ids = [i for i in ids if _PKG_ID.fullmatch(i)]
+    if not ids:
         return ""
-    return (f"cd {shlex.quote(loc)} && pkgutil --only-files --files {pid} | while IFS= read -r f; do sudo rm -f \"$f\"; done\n"
-            f"sudo pkgutil --forget {pid}")
+    word = re.sub(r"[^a-z0-9]", "", (vendor or (ids[0].split(".") + [""])[1]).lower())
+    tidy = (f"  pkgutil --only-dirs --files \"$id\" | grep -i '{word}' | sort -r | "
+            f"while IFS= read -r d; do sudo rmdir \"/$base/$d\" 2>/dev/null; done\n") if len(word) >= 4 else ""
+    return (f"for id in {' '.join(ids)}; do\n"
+            "  info=$(pkgutil --pkg-info \"$id\" 2>/dev/null) || { echo \"$id: keine Quittung mehr – schon entfernt\"; continue; }\n"
+            "  base=$(printf '%s\\n' \"$info\" | sed -n 's/^location: *//p')\n"
+            "  pkgutil --only-files --files \"$id\" | while IFS= read -r f; do sudo rm -f \"/$base/$f\"; done\n"
+            + tidy +
+            "  sudo pkgutil --forget \"$id\"\n"
+            "done")
+
+
+def pkg_groups(pkgs: list, apps: list[dict] | None = None) -> list[dict]:
+    """Quittungen eines Herstellers (gleiche Kennung bis zum zweiten Punkt, z. B. com.teamviewer) zu einem Eintrag
+    zusammenfassen – mit einem Befehl für alle und, wenn vorhanden, dem Deinstallationsprogramm des Herstellers."""
+    groups: dict[str, list[dict]] = {}
+    for p in pkgs or []:
+        if isinstance(p, dict) and _PKG_ID.fullmatch(str(p.get("id") or "")):
+            groups.setdefault(".".join(p["id"].split(".")[:2]), []).append(p)
+    import shlex
+    helper = re.compile(r"\b(uninstall|deinstall)", re.I)
+    out = []
+    for key, items in sorted(groups.items(), key=lambda kv: kv[0].lower()):
+        items.sort(key=lambda p: p["id"].lower())
+        word = re.sub(r"[^a-z0-9]", "", key.split(".")[-1].lower())
+        unin = next((a.get("path") for a in apps or [] if a.get("path") and helper.search(a.get("name") or "")
+                     and len(word) >= 4 and word in re.sub(r"[^a-z0-9]", "", ((a.get("name") or "") + (a.get("path") or "")).lower())),
+                    "")
+        times = [p.get("installed") for p in items if isinstance(p.get("installed"), (int, float))]
+        versions = sorted({str(p.get("version") or "") for p in items} - {""})
+        out.append({"key": key, "packages": items, "installed": max(times) if times else None,
+                    "version": versions[0] if len(versions) == 1 else "", "uninstaller": unin,
+                    "open_cmd": f"open {shlex.quote(unin)}" if unin else "",
+                    "cmd": pkg_uninstall(items, key.split(".")[-1])})
+    return out
 
 
 def mac_devices(extra: dict) -> dict:
@@ -971,7 +1009,9 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["packages"] = db.query("SELECT name, arch, version, source, path, bundle_id FROM packages WHERE host_id = ? "
                                    "AND name LIKE ? ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
         if host.get("os_id") == "macos":
-            ctx["mac_uninstall"], ctx["brew_uninstall"], ctx["pkg_uninstall"] = mac_uninstall, brew_uninstall, pkg_uninstall
+            ctx["mac_uninstall"], ctx["brew_uninstall"] = mac_uninstall, brew_uninstall
+            ctx["mac_pkg_groups"] = pkg_groups(((((host.get("facts") or {}).get("macos") or {}).get("extra") or {})
+                                                .get("installer_packages")), ctx["packages"])
             # Anmelde-/Hintergrundobjekte: aktiv zuerst, dann ausgeschaltet, dann nicht erlaubt – je Gruppe nach Name
             bg = (((host.get("facts") or {}).get("macos") or {}).get("extra") or {}).get("background_items") or []
             ctx["mac_bg_items"] = sorted((b for b in bg if isinstance(b, dict)), key=lambda b: (

@@ -166,6 +166,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- macOS, Installer-Pakete: je Hersteller **ein** Eintrag mit **einem** Befehl (TeamViewer: acht Pakete). Der Befehl
+  liest den Ort aus der Quittung, überspringt schon entfernte Pakete („keine Quittung mehr“) statt abzubrechen und
+  räumt leere Herstellerordner auf; liegt ein Deinstallationsprogramm des Herstellers bei, steht es daneben.
 - macOS: Xcode-Simulatoren (`/Library/Developer/CoreSimulator/…`, schreibgeschützte Images, immer „zu 97 % voll“)
   zählen nicht mehr als Laufwerke – keine Warnungen, keine Prognose, keine Liste (Agent 0.2.5-mac; der Server
   verwirft solche Einträge auch von älteren Agents).

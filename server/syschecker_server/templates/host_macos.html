@@ -188,9 +188,12 @@
   </div>
   <div class="panel">
     <h2 style="margin-top:0">Mit Installer installiert (.pkg) <span class="muted" style="font-weight:400">{{ (ex.installer_packages or [])|length }}</span></h2>
-    <p class="muted" style="font-size:12px">Pakete, die über den macOS-Installer kamen (z. B. MySQL, Treiber, VPN- oder Sicherheits-Agenten) – laut Quittung (<code>pkgutil</code>), ohne Apples eigene. Läuft etwas davon als Dienst, steht es auch unter <a href="?tab=autostart">Autostart</a>.</p>
-    {% if ex.installer_packages %}<table class="sw"><tr><th>Paket</th><th>Version</th><th>Installiert</th><th>Ort</th><th></th></tr>
-      {% for p in ex.installer_packages|sort(attribute='id') %}<tr><td class="mono" style="word-break:break-all">{{ p.id }}</td><td class="mono">{{ p.version }}</td><td class="muted">{{ p.installed|dt if p.installed else '' }}</td><td class="mono muted" style="font-size:12px;word-break:break-all">/{{ p.location }}</td><td style="width:1%">{{ rm(pkg_uninstall(p)) }}</td></tr>{% endfor %}</table>
+    <p class="muted" style="font-size:12px">Pakete, die über den macOS-Installer kamen (z. B. MySQL, Treiber, VPN- oder Sicherheits-Agenten) – laut Quittung (<code>pkgutil</code>), ohne Apples eigene, je Hersteller zusammengefasst. Läuft etwas davon als Dienst, steht es auch unter <a href="?tab=autostart">Autostart</a>. Bringt der Hersteller ein eigenes Deinstallationsprogramm mit, ist das der bessere Weg – es beendet auch Dienste und Erweiterungen.</p>
+    {% if mac_pkg_groups %}<table class="sw"><tr><th>Hersteller / Paket</th><th>Version</th><th>Installiert</th><th></th></tr>
+      {% for g in mac_pkg_groups %}<tr><td>{% if g.packages|length == 1 %}<span class="mono" style="word-break:break-all">{{ g.packages[0].id }}</span> <span class="mono muted" style="font-size:12px;word-break:break-all">/{{ g.packages[0].location|trim('/') }}</span>{% else %}<details class="pkgs"><summary><span class="mono">{{ g.key }}</span> <span class="muted">· {{ g.packages|length }} Pakete</span></summary>
+        <ul class="pkglist">{% for p in g.packages %}<li><span class="mono">{{ p.id }}</span> <span class="mono muted">{{ p.version }}</span> <span class="mono muted" style="word-break:break-all">/{{ p.location|trim('/') }}</span></li>{% endfor %}</ul></details>{% endif %}
+        {% if g.uninstaller %}<div style="font-size:12px;margin-top:4px"><span class="badge ok">Deinstallationsprogramm des Herstellers</span> <code style="word-break:break-all">{{ g.open_cmd }}</code> <button type="button" class="small secondary" data-copy="{{ g.open_cmd }}">kopieren</button></div>{% endif %}</td>
+        <td class="mono">{{ g.version }}</td><td class="muted">{{ g.installed|dt if g.installed else '' }}</td><td style="width:1%">{{ rm(g.cmd) }}</td></tr>{% endfor %}</table>
     {% else %}<p class="muted" style="margin:0">{{ 'Keine.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
   </div>
   <div class="panel">
