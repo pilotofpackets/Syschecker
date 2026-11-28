@@ -840,7 +840,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         return render(request, "host_mobile.html", **ctx)
     if host.get("os_id") in ("windows", "macos"):          # eigene, schlankere Seiten für Windows und macOS
         ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
-                                    "changes", "jobs", "perf") else "overview"
+                                    "changes", "jobs", "perf", "autostart", "privacy") else "overview"
         ctx["packages"] = db.query("SELECT name, arch, version, source, path FROM packages WHERE host_id = ? "
                                    "AND name LIKE ? ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
         if host.get("os_id") == "macos":

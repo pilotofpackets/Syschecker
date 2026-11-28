@@ -2,7 +2,7 @@
 {% import "_macros.html" as m %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
-{% set mac = host.facts.macos or {} %}{% set hw = host.facts.hardware or {} %}{% set net = host.facts.net or {} %}{% set fw = net.firewall or {} %}
+{% set mac = host.facts.macos or {} %}{% set ex = mac.extra or {} %}{% set hw = host.facts.hardware or {} %}{% set net = host.facts.net or {} %}{% set fw = net.firewall or {} %}
 <div class="toolbar">
   <h1 style="margin:0">{{ host.hostname }} <span class="badge os-mac">⌘ macOS</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}
     <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
@@ -19,7 +19,7 @@
 </div>
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 
-{{ m.tabs('/hosts/' ~ host.id, tab, [('overview', 'Übersicht', 0, ''), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else ''), 0, ''), ('updates', 'Updates', updates|length, 'warn'), ('software', 'Programme', host.package_count, ''), ('network', 'Netzwerk', 0, ''), ('accounts', 'Konten', users|length, ''), ('perf', 'Leistung', 0, ''), ('changes', 'Änderungen', 0, ''), ('jobs', 'Jobs', 0, '')]) }}
+{{ m.tabs('/hosts/' ~ host.id, tab, [('overview', 'Übersicht', 0, ''), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else ''), 0, ''), ('updates', 'Updates', updates|length, 'warn'), ('software', 'Programme', host.package_count, ''), ('autostart', 'Autostart', (ex.autostart or [])|length + (ex.background_items or [])|length, ''), ('privacy', 'Berechtigungen', (ex.permissions or {}).get('items', [])|length, ''), ('network', 'Netzwerk', 0, ''), ('accounts', 'Konten', users|length, ''), ('perf', 'Leistung', 0, ''), ('changes', 'Änderungen', 0, ''), ('jobs', 'Jobs', 0, '')]) }}
 
 {% macro onoff(v, good=true, on='an', off='aus') %}{% if v is none %}<span class="muted">unbekannt</span>{% elif v %}<span class="badge {{ 'ok' if good else 'warn' }}">{{ on }}</span>{% else %}<span class="badge {{ 'crit' if good else 'ok' }}">{{ off }}</span>{% endif %}{% endmacro %}
 
@@ -41,7 +41,16 @@
         <dt>Systemintegritätsschutz</dt><dd>{{ onoff(mac.sip) }}</dd>
         <dt>Gastzugang</dt><dd>{{ onoff(mac.guest, good=false) }}</dd>
         <dt>Automatische Anmeldung</dt><dd>{% if mac.auto_login %}<span class="badge warn">{{ mac.auto_login }}</span>{% else %}aus{% endif %}</dd>
-        <dt>Entfernte Anmeldung / Bildschirmfreigabe</dt><dd>SSH {{ 'an' if mac.ssh else 'aus' }} · Bildschirmfreigabe {{ 'an' if mac.screen_sharing else 'aus' }}</dd>
+        {% set sh = ex.sharing or {} %}{% set shared = [] %}
+        {% for key, label in [('remote_login', 'Entfernte Anmeldung (SSH)'), ('screen_sharing', 'Bildschirmfreigabe'), ('remote_management', 'Entfernte Verwaltung'), ('file_sharing', 'Dateifreigabe'), ('internet_sharing', 'Internetfreigabe'), ('printer_sharing', 'Druckerfreigabe')] %}{% if sh.get(key) or (key == 'remote_login' and mac.ssh and sh.get(key) is none) or (key == 'screen_sharing' and mac.screen_sharing and sh.get(key) is none) %}{% set _ = shared.append(label) %}{% endif %}{% endfor %}
+        <dt>Freigaben</dt><dd>{% for s in shared %}<span class="badge warn">{{ s }}</span> {% else %}<span class="badge ok">keine</span>{% endfor %}{% if not ex.sharing %} <span class="muted" style="font-size:12px">(Datei-, Internet-, Druckerfreigabe ab Agent 0.2.4-mac)</span>{% endif %}</dd>
+        {% if ex %}{% set tm = ex.time_machine or {} %}
+        <dt>Time Machine</dt><dd>{% if tm.last_backup %}{% set age = (now_ts - tm.last_backup) / 86400 %}<span class="badge {{ 'ok' if age < 2 else 'warn' if age < 7 else 'crit' }}">zuletzt {{ tm.last_backup|ago }}</span>{% elif tm.configured %}<span class="badge warn">eingerichtet, noch keine Sicherung gefunden</span>{% else %}<span class="badge warn">nicht eingerichtet</span>{% endif %}
+          {% for d in tm.destinations or [] %} <span class="muted">{{ d.name }}{{ ' (' ~ d.kind ~ ')' if d.kind }}</span>{% endfor %}{% if tm.configured and not tm.auto %} <span class="muted">· automatisch aus</span>{% endif %}</dd>
+        {% set sb = ex.startup_security or {} %}
+        <dt>Startsicherheit</dt><dd>{% if sb.security_mode %}<span class="badge {{ 'ok' if sb.security_mode == 'full' else 'warn' }}">{{ {'full': 'volle Sicherheit', 'reduced': 'reduzierte Sicherheit', 'permissive': 'eingeschränkt (permissive)', 'medium': 'mittlere Sicherheit', 'none': 'keine Sicherheit'}.get(sb.security_mode, sb.security_mode) }}</span>{% else %}<span class="muted">unbekannt</span>{% endif %}
+          {% if sb.get('firmware_password') is not none %} · Firmware-Passwort {{ onoff(sb.firmware_password) }}{% endif %}</dd>
+        {% endif %}
         <dt>MDM</dt><dd>{% if mac.mdm %}<span class="badge ok">verwaltet</span>{% else %}<span class="muted">nicht eingeschrieben</span>{% endif %} <span class="muted" style="font-size:12px">{{ mac.mdm_detail or '' }}</span></dd>
         <dt>Grundschutz</dt><dd><a href="/hosts/{{ host.id }}?tab=security">{% if host.baseline_score is not none %}<span class="badge {{ 'ok' if host.baseline_score >= 90 else 'warn' if host.baseline_score >= 70 else 'crit' }}">{{ host.baseline_score }}/100</span>{% else %}–{% endif %}</a>
           {% if host.vuln_count %} · <a href="/hosts/{{ host.id }}?tab=security"><span class="badge crit">{{ host.vuln_count }} fehlende Sicherheitsupdates</span></a>{% endif %}</dd>
@@ -60,6 +69,12 @@
         <dt>Chip / CPU</dt><dd>{{ (hw.cpu or {}).model or mac.chip or '–' }} ({{ (hw.cpu or {}).cores or '?' }} Kerne)</dd>
         <dt>RAM</dt><dd>{{ ((hw.memory_kb or 0) * 1024)|bytes }}</dd>
         <dt>Seriennummer</dt><dd>{% if mac.serial %}<span style="letter-spacing:.04em;font-variant-numeric:tabular-nums">{{ mac.serial }}</span> <button type="button" class="small secondary" data-copy="{{ mac.serial }}">kopieren</button>{% else %}–{% endif %}</dd>
+        {% set bat = ex.battery %}{% if bat %}
+        <dt>Akku</dt><dd><span class="badge {{ 'ok' if bat.condition in ('Good', 'Normal') else 'warn' }}">{{ {'Good': 'gut', 'Normal': 'gut', 'Fair': 'mittel', 'Poor': 'schlecht', 'Service Recommended': 'Wartung empfohlen', 'Check Battery': 'prüfen'}.get(bat.condition, bat.condition or '?') }}</span>
+          {% if bat.get('max_capacity') is not none %} {{ bat.max_capacity }} % Kapazität{% endif %} · {{ bat.cycles }} Ladezyklen{% if bat.charge %} · geladen {{ bat.charge }} %{{ ' (lädt)' if bat.charging }}{% endif %}</dd>{% endif %}
+        {% set bt = ex.bluetooth %}{% if bt %}
+        <dt>Bluetooth</dt><dd>{% if bt.get('on') is not none %}{{ 'an' if bt.on else 'aus' }}{% endif %}{% if bt.connected %} verbunden: {{ bt.connected|join(', ') }}{% endif %}{% if bt.paired %} <span class="muted">· gekoppelt: {{ bt.paired|join(', ') }}</span>{% endif %}</dd>{% endif %}
+        {% if ex.printers %}<dt>Drucker</dt><dd>{% for p in ex.printers %}<div>{{ p.name }}{% if p.default %} <span class="badge">Standard</span>{% endif %} <span class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.uri }}</span></div>{% endfor %}</dd>{% endif %}
       </dl>
       <h2>Laufwerke</h2>
       <table>{% for d in host.facts.disks or [] %}<tr><td class="mono">{{ d.mount }}</td><td>{{ d.fstype }}</td><td>{{ d.used|bytes }} von {{ d.total|bytes }} ({{ (100 * d.used / d.total)|round|int if d.total else 0 }} %)</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table>
@@ -77,6 +92,14 @@
     <table><tr><th>Update</th><th>Version</th><th></th></tr>
       {% for v in vuln_hits or [] %}<tr><td>{{ v.package }}</td><td class="mono">{{ v.fixed }}</td><td>{% if v.url %}<a href="{{ v.url }}" target="_blank" rel="noopener">Apple-Sicherheitshinweise</a>{% endif %}</td></tr>
       {% else %}<tr><td colspan="3" class="muted">Keine fehlenden Sicherheitsupdates.</td></tr>{% endfor %}</table>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Konfigurationsprofile <span class="muted" style="font-weight:400">{{ (ex.profiles or [])|length }}</span></h2>
+    <p class="muted" style="font-size:12px">Installierte Profile (<code>profiles show</code>) – per MDM oder von Hand. Sie können WLAN, VPN, Zertifikate, Einschränkungen und Berechtigungen setzen; ein unbekanntes Profil genauer ansehen.</p>
+    {% if ex.profiles %}<table><tr><th>Profil</th><th>Organisation</th><th>Für</th><th>Installiert</th></tr>
+      {% for p in ex.profiles %}<tr><td>{{ p.name or p.identifier }}<div class="muted mono" style="font-size:11.5px">{{ p.identifier }}</div></td><td>{{ p.organization or '–' }}</td>
+        <td>{{ 'Gerät' if p.scope == 'device' else 'Benutzer ' ~ p.user }}</td><td class="muted">{{ p.installed or '' }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted" style="margin:0">{{ 'Keine Profile installiert.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
   </div>
 
   {% include "_seclog_panel.html" %}
@@ -125,6 +148,59 @@
       <table style="margin-top:6px"><tr><th>Programm</th><th>Version</th></tr>
         {% for p in mac_apple_apps %}<tr><td>{{ p.name }}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td></tr>{% else %}<tr><td colspan="2" class="muted">Keine.</td></tr>{% endfor %}</table>
     </details>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Browser-Erweiterungen <span class="muted" style="font-weight:400">{{ (ex.browser_extensions or [])|length }}</span></h2>
+    <p class="muted" style="font-size:12px">Safari, Chrome, Edge, Brave, Firefox, Vivaldi, Arc, Opera und Chromium – je Benutzer und Profil. Erweiterungen sehen oft alles, was im Browser passiert; Unbekanntes lohnt einen Blick.</p>
+    {% set exts = ex.browser_extensions or [] %}
+    {% if exts %}<table><tr><th>Erweiterung</th><th>Browser</th><th>Benutzer · Profil</th><th>Version</th><th></th></tr>
+      {% for e in exts|sort(attribute='name') %}<tr><td>{{ e.name or e.id }}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ e.id }}</div></td><td>{{ e.browser }}</td>
+        <td>{{ e.user }}{% if e.profile %} <span class="muted">· {{ e.profile }}</span>{% endif %}</td><td class="mono">{{ e.version }}</td>
+        <td>{% if e.enabled is sameas false %}<span class="badge">aus</span>{% endif %}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted" style="margin:0">{{ 'Keine Erweiterungen gefunden.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
+  </div>
+
+{% elif tab == 'autostart' %}
+  <div class="panel">
+    <h2 style="margin-top:0">Anmelde- und Hintergrundobjekte</h2>
+    <p class="muted" style="font-size:12px">Was macOS unter <em>Systemeinstellungen → Allgemein → Anmeldeobjekte</em> zeigt (<code>sfltool dumpbtm</code>): Programme, die beim Anmelden öffnen oder im Hintergrund laufen dürfen.</p>
+    <table><tr><th>Name</th><th>Art</th><th>Entwickler</th><th>Status</th></tr>
+      {% for b in ex.background_items or [] %}<tr><td>{{ b.name }}{% if b.url or b.executable %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ b.url or b.executable }}</div>{% endif %}</td>
+        <td>{{ {'app': 'App', 'login item': 'Anmeldeobjekt', 'agent': 'Agent', 'daemon': 'Dienst', 'legacy agent': 'Agent (alt)', 'legacy daemon': 'Dienst (alt)'}.get(b.type, b.type) }}{% if b.uid and b.uid != '0' %} <span class="muted" style="font-size:12px">UID {{ b.uid }}</span>{% endif %}</td>
+        <td>{{ b.developer or '–' }}</td>
+        <td>{% if b.enabled and b.allowed %}<span class="badge ok">aktiv</span>{% elif not b.allowed %}<span class="badge">nicht erlaubt</span>{% else %}<span class="badge">aus</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">{{ 'Keine Einträge.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</td></tr>{% endfor %}</table>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">LaunchAgents und LaunchDaemons</h2>
+    <p class="muted" style="font-size:12px">Startdateien in <code>/Library/LaunchDaemons</code> (Dienste, als root), <code>/Library/LaunchAgents</code> (für jeden Benutzer) und <code>~/Library/LaunchAgents</code>; Apples eigene unter <code>/System</code> fehlen. Signatur laut <code>codesign</code> – „nicht signiert“ genauer ansehen.</p>
+    <table><tr><th>Label</th><th>Wo</th><th>Start</th><th>Signatur</th></tr>
+      {% for a in ex.autostart or [] %}{% set sig = a.signature or {} %}<tr><td>{{ a.label }}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ a.program or a.file }}{% if a.args %} {{ a.args|join(' ') }}{% endif %}</div></td>
+        <td>{% if a.scope == 'system_daemon' %}Dienst (System){% elif a.scope == 'system_agent' %}Agent (alle Benutzer){% elif a.scope.startswith('user:') %}Agent von {{ a.scope[5:] }}{% else %}{{ a.scope }}{% endif %}</td>
+        <td>{% if a.disabled %}<span class="badge">abgeschaltet</span>{% else %}{{ 'beim Start' if a.run_at_load else 'bei Bedarf' }}{{ ', hält am Laufen' if a.keep_alive }}{% endif %}</td>
+        <td>{% if sig.signed is sameas true %}<span class="badge ok" title="{{ sig.authority }}">{{ 'Apple' if sig.apple else (sig.authority|replace('Developer ID Application: ', '') or 'signiert') }}</span>{% elif sig.signed is sameas false %}<span class="badge crit">nicht signiert</span>{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">{{ 'Keine Startdateien.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</td></tr>{% endfor %}</table>
+  </div>
+
+{% elif tab == 'privacy' %}
+  {% set perm = ex.permissions or {} %}
+  {% set SVC = {'full_disk': 'Festplattenvollzugriff', 'accessibility': 'Bedienungshilfen', 'screen_recording': 'Bildschirmaufnahme', 'camera': 'Kamera', 'microphone': 'Mikrofon', 'automation': 'Automation', 'input_monitoring': 'Eingabeüberwachung', 'input_control': 'Steuerung per Eingabe', 'desktop': 'Schreibtisch-Ordner', 'documents': 'Dokumente-Ordner', 'downloads': 'Downloads-Ordner', 'removable': 'Wechselmedien', 'network_volumes': 'Netzwerkvolumes', 'contacts': 'Kontakte', 'calendar': 'Kalender', 'reminders': 'Erinnerungen', 'photos': 'Fotos', 'developer_tools': 'Entwicklertools', 'app_management': 'App-Verwaltung'} %}
+  <div class="panel">
+    <h2 style="margin-top:0">Berechtigungen (Datenschutz &amp; Sicherheit)</h2>
+    {% if perm.readable %}
+    <p class="muted" style="font-size:12px">Welche Programme was dürfen – wie unter <em>Systemeinstellungen → Datenschutz &amp; Sicherheit</em>. Festplattenvollzugriff, Bedienungshilfen, Bildschirmaufnahme und Eingabeüberwachung erlauben einem Programm sehr viel.</p>
+    {% for key, label in SVC.items() %}{% set rows = perm['items']|selectattr('service', 'equalto', key)|list %}{% if rows %}
+    <h3 style="margin:12px 0 4px">{{ label }} <span class="muted" style="font-weight:400">{{ rows|length }}</span>{% if key in ('full_disk', 'accessibility', 'screen_recording', 'input_monitoring') %} <span class="badge warn">heikel</span>{% endif %}</h3>
+    <table>{% for r in rows %}<tr><td class="mono" style="word-break:break-all">{{ r.client }}</td><td style="width:180px">{{ ('Benutzer ' ~ r.user) if r.user else 'alle Benutzer' }}{% if r.limited %} <span class="muted">eingeschränkt</span>{% endif %}</td><td style="width:150px" class="muted">{{ r.since|dt if r.since else '' }}</td></tr>{% endfor %}</table>
+    {% endif %}{% endfor %}
+    {% if not perm['items'] %}<p class="muted">Keine freigegebenen Berechtigungen.</p>{% endif %}
+    {% elif ex %}
+    <p><span class="badge warn">nicht lesbar</span> macOS schützt die Berechtigungsdatenbank (TCC) auch vor root. Lesen kann der Agent sie nur mit <strong>Festplattenvollzugriff</strong>.</p>
+    <p class="muted" style="font-size:13px">Abwägen: Der Agent ist ein Skript, das über <code>/usr/bin/osascript</code> läuft – macOS vergibt den Zugriff an <code>osascript</code>, nicht an das Skript. Damit hätte <strong>jedes</strong> osascript auf diesem Mac Festplattenvollzugriff, auch eines, das ein Schadprogramm startet. Empfehlung: nur auf verwalteten Macs per MDM (Profil „Privacy Preferences Policy Control“ für <code>/usr/bin/osascript</code>, Dienst <code>SystemPolicyAllFiles</code>) und nur, wenn ihr die Berechtigungen wirklich zentral sehen müsst. Siehe <code>docs/macos.md</code>.</p>
+    {% if perm.error %}<p class="muted mono" style="font-size:12px">{{ perm.error }}</p>{% endif %}
+    {% else %}
+    <p class="muted">Meldet der Agent ab 0.2.4-mac.</p>
+    {% endif %}
   </div>
 
 {% elif tab == 'network' %}

@@ -107,6 +107,9 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
   alle 10–30 s und liefert Minutenwerte mit **Spitzen**, bei Ausfall bis 24 h nachgeliefert.
 - **Wartungsmodus** je Host oder Gruppe (keine Meldungen), Grenzwerte einstellbar, „ignorieren“ je Host.
 - Erreichbarkeit per Ping und Lebenszeichen; Offline-Gründe werden angezeigt.
+- **Mac im Detail:** Autostart (Anmelde-/Hintergrundobjekte, LaunchAgents/Daemons mit Signatur), Berechtigungen
+  (Festplattenvollzugriff, Bildschirmaufnahme …), Akku, Time Machine, Startsicherheit, Konfigurationsprofile,
+  Browser-Erweiterungen (Safari, Chrome, Edge, Firefox …), Freigaben, Bluetooth, Drucker. [macos.md](macos.md)
 - **Netzwerk auf einen Blick** (Übersicht jeder Maschine): aktive Karte, IP, Gateway, DNS-Server und Suchdomänen –
   jeweils ob **automatisch (DHCP)** oder **statisch**.
 

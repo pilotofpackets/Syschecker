@@ -8,6 +8,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Mac im Detail (Agent 0.2.4-mac):** neue Reiter *Autostart* (Anmelde- und Hintergrundobjekte, LaunchAgents/
+  Daemons mit Signatur) und *Berechtigungen* (TCC – nur lesbar mit Festplattenvollzugriff für `osascript`, Abwägung in
+  docs/macos.md); Übersicht mit Akku, Time Machine, Startsicherheit, Freigaben (Datei-, Internet-, Druckerfreigabe,
+  Entfernte Verwaltung), Bluetooth und Druckern; Konfigurationsprofile im Reiter *Sicherheit*; Browser-Erweiterungen
+  von Safari, Chrome, Edge, Brave, Chromium, Vivaldi, Arc, Opera und Firefox im Reiter *Programme*. Stündlich, nur lesend.
 - **Netzwerk-Kachel** auf der Übersicht (Linux, Windows, macOS): aktive Karte (Standardroute) mit IP, MAC, Gateway,
   DNS-Servern und Suchdomänen – jeweils **automatisch (DHCP)**, **statisch** oder gemischt. Die Herkunft melden die
   Agents: Linux 0.11.27 aus den DHCP-Leases (systemd-networkd, NetworkManager, dhclient), Windows 0.14.1-win aus der

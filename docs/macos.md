@@ -4,7 +4,7 @@ Macs (Notebooks, Arbeitsplätze) bindet syschecker **nur als Client** ein: keine
 statt offline, Jobs ohne Wartungsfenster, verwaist nach N Tagen – wie Windows- und Linux-Clients (siehe
 [clients.md](clients.md)). Eine Server-Rolle für Macs gibt es nicht.
 
-> **Stand:** macOS-Agent 0.2.3-mac. Läuft auf einem ersten echten Mac (macOS 15, Apple-Chip): Installation, Inventar,
+> **Stand:** macOS-Agent 0.2.4-mac. Läuft auf einem ersten echten Mac (macOS 15, Apple-Chip): Installation, Inventar,
 > Jobs, Mitteilungen. Auswertung der Befehlsausgaben, Signaturprüfung und Installationsskript sind zusätzlich mit
 > nachgebildeten macOS-Befehlen getestet. Neue Funktionen bitte erst auf einem Test-Mac ausprobieren.
 
@@ -69,6 +69,37 @@ aktualisieren – derselbe Befehl wie bei der Installation, **ohne** `--token` (
 | Automatische Updates | `defaults read com.apple.SoftwareUpdate` (verwaltete MDM-Einstellung hat Vorrang) |
 | Angemeldeter Benutzer | `stat -f %Su /dev/console` |
 | Sicherheitsprotokoll (nur wenn am Server eingeschaltet) | `log show --style ndjson` mit festem Filter: sshd, sudo, fehlgeschlagene Anmeldung (opendirectoryd), Konten (sysadminctl) – siehe [log-weiterleitung.md](log-weiterleitung.md#sicherheitsprotokolle-der-hosts) |
+
+## Autostart, Berechtigungen und mehr (ab 0.2.4-mac)
+
+Stündlich liest der Agent zusätzlich – nur lesend, nichts wird geändert:
+
+| Was | Wo zu sehen | Quelle |
+|---|---|---|
+| **Anmelde- und Hintergrundobjekte** (wie *Systemeinstellungen → Allgemein → Anmeldeobjekte*) | Reiter *Autostart* | `sfltool dumpbtm` (macOS 13+) |
+| **LaunchAgents/LaunchDaemons** in `/Library/LaunchDaemons`, `/Library/LaunchAgents`, `~/Library/LaunchAgents` mit Programm, Startart und **Signatur** (Entwickler, Team-ID, „nicht signiert“) – Apples eigene unter `/System` nicht | Reiter *Autostart* | `plutil`, `codesign -dv` |
+| **Berechtigungen** (Festplattenvollzugriff, Bedienungshilfen, Bildschirmaufnahme, Eingabeüberwachung, Kamera, Mikrofon, Automation, Ordner, Kontakte …) je Programm und Benutzer | Reiter *Berechtigungen* | TCC-Datenbanken mit `sqlite3` – **nur mit Festplattenvollzugriff**, siehe unten |
+| **Akku**: Zustand, maximale Kapazität, Ladezyklen, Ladestand | Übersicht → Hardware | `system_profiler SPPowerDataType` |
+| **Time Machine**: eingerichtet, automatisch, Ziele, letzte Sicherung (grün < 2 Tage, gelb < 7, rot älter) | Übersicht → System | `defaults read com.apple.TimeMachine`, `tmutil` |
+| **Startsicherheit**: Apple-Chip *volle/reduzierte/eingeschränkte Sicherheit*; Intel Secure Boot und Firmware-Passwort | Übersicht → System | `bputil -d` bzw. `nvram`, `firmwarepasswd -check` |
+| **Konfigurationsprofile** (Gerät und Benutzer) mit Organisation und Kennung | Reiter *Sicherheit* | `profiles show -all` |
+| **Browser-Erweiterungen**: Safari (inkl. Inhaltsblocker), Chrome, Edge, Brave, Chromium, Vivaldi, Arc, Opera, **Firefox** – je Benutzer und Profil, mit Version | Reiter *Programme* | `pluginkit` (Safari, als angemeldeter Benutzer), `manifest.json` der Chromium-Browser, `extensions.json` von Firefox (ohne eingebaute) |
+| **Freigaben**: SSH, Bildschirmfreigabe, Entfernte Verwaltung, Datei-, Internet- und Druckerfreigabe | Übersicht → System | `launchctl print-disabled`, `cupsctl`, NAT-Einstellung |
+| **Bluetooth** (an/aus, verbundene und gekoppelte Geräte) und **Drucker** (Standarddrucker, Adresse ohne Zugangsdaten) | Übersicht → Hardware | `system_profiler SPBluetoothDataType`, `lpstat` |
+
+### Berechtigungen und Festplattenvollzugriff – abwägen
+
+macOS schützt die Berechtigungsdatenbank (TCC) auch vor root. Der Agent kann sie nur lesen, wenn er
+**Festplattenvollzugriff** hat. Der Agent ist aber ein Skript, das über `/usr/bin/osascript` läuft – macOS vergibt
+den Zugriff an **`osascript`**, nicht an das Skript. Dann hätte **jedes** `osascript` auf dem Mac Festplattenvollzugriff,
+auch eines, das ein Schadprogramm startet. Ohne den Zugriff zeigt der Reiter *Berechtigungen* „nicht lesbar“ – alles
+andere funktioniert trotzdem.
+
+Wer die Berechtigungen zentral sehen muss: nur auf **verwalteten Macs per MDM** mit einem Profil *Privacy Preferences
+Policy Control* (PPPC) – Identifier `/usr/bin/osascript`, Identifier-Typ *path*, Code Requirement
+`identifier "com.apple.osascript" and anchor apple`, Dienst `SystemPolicyAllFiles` = erlauben. Von Hand ginge es unter
+*Systemeinstellungen → Datenschutz & Sicherheit → Festplattenvollzugriff* (+, `/usr/bin/osascript` mit ⌘⇧G) – davon raten
+wir ab.
 
 ## Sicherheit und Updates
 

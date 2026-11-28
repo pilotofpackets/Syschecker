@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.3-mac';
+const AGENT_VERSION = '0.2.4-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -19,6 +19,7 @@ const JOB_DIR = DIR + '/jobs';
 const LOG_FILE = DIR + '/agent.log';
 const UPDATES_CACHE = DIR + '/updates.json';
 const APPS_CACHE = DIR + '/apps.json';
+const EXTRA_CACHE = DIR + '/extra.json';
 const REBOOT_FLAG = DIR + '/reboot-required';
 const HEADER_FILE = DIR + '/.auth-header';
 const SECLOG_STATE = DIR + '/seclog.json';
@@ -577,7 +578,325 @@ function getMacFacts(hw) {
              guest: guest, auto_login: auto || '',
              ssh: sh('/bin/launchctl print system/com.openssh.sshd').code === 0,
              screen_sharing: sh('/bin/launchctl print system/com.apple.screensharing').code === 0,
-             mdm: /MDM enrollment: Yes/i.test(mdm), mdm_detail: mdm.split('\n').filter(Boolean).join('; ').slice(0, 200) };
+             mdm: /MDM enrollment: Yes/i.test(mdm), mdm_detail: mdm.split('\n').filter(Boolean).join('; ').slice(0, 200),
+             extra: cached(EXTRA_CACHE, 3600, collectExtras) };
+}
+
+// --------------------------------------------------------------------------
+// Zusatzinfos (stündlich): Autostart, Hintergrundobjekte, Berechtigungen, Akku, Time Machine, Startsicherheit,
+// Konfigurationsprofile, Browser-Erweiterungen, Freigaben, Bluetooth, Drucker – alles nur lesen
+// --------------------------------------------------------------------------
+
+function parseCodesign(text) {
+    const t = String(text || '');
+    if (/not signed at all|code object is not signed/i.test(t)) return { signed: false, authority: '', team: '' };
+    const auth = (/^Authority=(.+)$/m.exec(t) || [])[1] || '';
+    const team = (/^TeamIdentifier=(.+)$/m.exec(t) || [])[1] || '';
+    if (!auth && !team) return { signed: null, authority: '', team: '' };
+    return { signed: true, authority: auth.trim(), team: team === 'not set' ? '' : team.trim(),
+             apple: /^Software Signing$|Apple/.test(auth) && !/Developer ID/.test(auth) };
+}
+
+function parseLaunchPlist(json, file, scope) {
+    let p = {};
+    try { p = JSON.parse(json || '{}'); } catch (e) { return null; }
+    const args = Array.isArray(p.ProgramArguments) ? p.ProgramArguments : [];
+    const program = String(p.Program || args[0] || '');
+    return { label: String(p.Label || file.split('/').pop().replace(/\.plist$/, '')), program: program.slice(0, 300),
+             args: args.slice(1, 6).map(a => String(a).slice(0, 120)), run_at_load: !!p.RunAtLoad,
+             keep_alive: !!p.KeepAlive, disabled: !!p.Disabled, scope: scope, file: file };
+}
+
+// „sfltool dumpbtm“: Anmelde- und Hintergrundobjekte (Systemeinstellungen → Allgemein → Anmeldeobjekte)
+function parseBtm(text) {
+    const items = [], seen = {};
+    let uid = '', cur = null;
+    const flush = () => {
+        if (!cur || !cur.name) return;
+        const key = uid + '|' + (cur.identifier || cur.name);
+        if (seen[key]) return;
+        seen[key] = true;
+        items.push(cur);
+    };
+    for (const line of String(text || '').split('\n')) {
+        const u = /Records for UID (-?\d+)/.exec(line);
+        if (u) { flush(); cur = null; uid = u[1]; continue; }
+        if (/^\s*#\d+:\s*$/.test(line)) { flush(); cur = { uid: uid }; continue; }
+        const m = /^\s*([A-Za-z ]+):\s*(.*)$/.exec(line);
+        if (!m || !cur) continue;
+        const k = m[1].trim(), v = m[2].trim();
+        if (k === 'Name') cur.name = v.replace(/^\(null\)$/, '');
+        else if (k === 'Developer Name') cur.developer = v.replace(/^\(null\)$/, '');
+        else if (k === 'Type') cur.type = v.replace(/\s*\(0x[0-9a-f]+\)$/i, '');
+        else if (k === 'Disposition') { cur.enabled = /\benabled\b/.test(v); cur.allowed = /\ballowed\b/.test(v); }
+        else if (k === 'Identifier') cur.identifier = v;
+        else if (k === 'URL') cur.url = v.replace(/^file:\/\//, '');
+        else if (k === 'Executable Path') cur.executable = v;
+    }
+    flush();
+    return items.filter(i => i.type && !/^(developer|container)/.test(i.type)).slice(0, 200);
+}
+
+const TCC_SERVICES = {
+    kTCCServiceSystemPolicyAllFiles: 'full_disk', kTCCServiceAccessibility: 'accessibility',
+    kTCCServiceScreenCapture: 'screen_recording', kTCCServiceCamera: 'camera', kTCCServiceMicrophone: 'microphone',
+    kTCCServiceAppleEvents: 'automation', kTCCServiceListenEvent: 'input_monitoring', kTCCServicePostEvent: 'input_control',
+    kTCCServiceSystemPolicyDesktopFolder: 'desktop', kTCCServiceSystemPolicyDocumentsFolder: 'documents',
+    kTCCServiceSystemPolicyDownloadsFolder: 'downloads', kTCCServiceSystemPolicyRemovableVolumes: 'removable',
+    kTCCServiceSystemPolicyNetworkVolumes: 'network_volumes', kTCCServiceAddressBook: 'contacts',
+    kTCCServiceCalendar: 'calendar', kTCCServiceReminders: 'reminders', kTCCServicePhotos: 'photos',
+    kTCCServiceDeveloperTool: 'developer_tools', kTCCServiceSystemPolicyAppBundles: 'app_management',
+};
+
+function parseTcc(json, user) {
+    let rows = [];
+    try { rows = JSON.parse(json || '[]'); } catch (e) { return []; }
+    return rows.filter(r => TCC_SERVICES[r.service] && (r.auth_value === 2 || r.auth_value === 3))
+        .map(r => ({ service: TCC_SERVICES[r.service], client: String(r.client || '').slice(0, 200),
+                     path: Number(r.client_type) === 1, user: user, since: Number(r.last_modified) || 0,
+                     limited: r.auth_value === 3 }));
+}
+
+function parseBattery(json) {
+    let items = [];
+    try { items = JSON.parse(json || '{}').SPPowerDataType || []; } catch (e) { return null; }
+    const b = items.find(i => i.sppower_battery_health_info || i.sppower_battery_charge_info);
+    if (!b) return null;
+    const h = b.sppower_battery_health_info || {}, c = b.sppower_battery_charge_info || {};
+    const cap = parseInt(String(h.sppower_battery_health_maximum_capacity || '').replace('%', ''), 10);
+    return { cycles: Number(h.sppower_battery_cycle_count) || 0, condition: String(h.sppower_battery_health || ''),
+             max_capacity: isNaN(cap) ? null : cap,
+             charge: Number(c.sppower_battery_state_of_charge) || null,
+             charging: /TRUE|yes/i.test(String(c.sppower_battery_is_charging || '')) };
+}
+
+function parseTmDestinations(text) {
+    const dests = [];
+    let cur = null;
+    for (const line of String(text || '').split('\n')) {
+        const m = /^(\w[\w ]*?)\s*:\s*(.*)$/.exec(line.trim());
+        if (/^=+$/.test(line.trim())) { if (cur) dests.push(cur); cur = {}; continue; }
+        if (!m) continue;
+        cur = cur || {};
+        if (m[1] === 'Name') cur.name = m[2];
+        else if (m[1] === 'Kind') cur.kind = m[2];
+        else if (m[1] === 'Mount Point') cur.mount = m[2];
+    }
+    if (cur && cur.name) dests.push(cur);
+    return dests.filter(d => d.name);
+}
+
+// letzte Sicherung: größtes Datum aus „defaults read … Destinations“ (SnapshotDates) bzw. „tmutil latestbackup“
+function lastTmBackup(prefsText, latest) {
+    let best = 0;
+    const re = /(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})( ?[+-]\d{4}|Z)?/g;
+    let m;
+    while ((m = re.exec(String(prefsText || '')))) {
+        const iso = m[1] + 'T' + m[2] + (m[3] ? m[3].trim().replace(/^([+-]\d{2})(\d{2})$/, '$1:$2') : 'Z');
+        const t = Date.parse(iso);
+        if (!isNaN(t)) best = Math.max(best, Math.floor(t / 1000));
+    }
+    const l = /(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(String(latest || ''));
+    if (l) {
+        const t = Date.parse(l[1] + '-' + l[2] + '-' + l[3] + 'T' + l[4] + ':' + l[5] + ':' + l[6]);
+        if (!isNaN(t)) best = Math.max(best, Math.floor(t / 1000));
+    }
+    return best || null;
+}
+
+function parseProfiles(text) {
+    const byKey = {};
+    for (const line of String(text || '').split('\n')) {
+        const m = /^(\S+?\[\d+\])\s+attribute:\s*(\w+):\s*(.*)$/.exec(line.trim());
+        if (!m) continue;
+        const p = byKey[m[1]] || (byKey[m[1]] = { scope: m[1].startsWith('_computerlevel') ? 'device' : 'user',
+                                                    user: m[1].startsWith('_computerlevel') ? '' : m[1].replace(/\[\d+\]$/, '') });
+        if (m[2] === 'name') p.name = m[3];
+        else if (m[2] === 'organization') p.organization = m[3];
+        else if (m[2] === 'profileIdentifier') p.identifier = m[3];
+        else if (m[2] === 'installationDate') p.installed = m[3];
+    }
+    return Object.values(byKey).filter(p => p.name || p.identifier).slice(0, 100);
+}
+
+function chromeName(manifest, messages) {
+    let name = String(manifest.name || '');
+    const m = /^__MSG_(.+)__$/.exec(name);
+    if (m && messages) {
+        const key = Object.keys(messages).find(k => k.toLowerCase() === m[1].toLowerCase());
+        if (key && messages[key] && messages[key].message) name = String(messages[key].message);
+    }
+    return name;
+}
+
+function parseFirefoxAddons(json) {
+    let d = {};
+    try { d = JSON.parse(json || '{}'); } catch (e) { return []; }
+    return (d.addons || []).filter(a => a.type === 'extension' && a.location !== 'app-system-defaults'
+                                         && a.location !== 'app-builtin' && !(a.id || '').endsWith('@mozilla.org'))
+        .map(a => ({ id: String(a.id || ''), name: String((a.defaultLocale || {}).name || a.id || ''),
+                     version: String(a.version || ''), enabled: !!a.active && !a.userDisabled }));
+}
+
+// „pluginkit -mAvvv -p com.apple.Safari.web-extension“: + = eingeschaltet, - = ausgeschaltet
+function parsePluginkit(text) {
+    const out = [];
+    let cur = null;
+    for (const line of String(text || '').split('\n')) {
+        const h = /^\s*([+\-=!?]?)\s+(\S+)\((.*)\)\s*$/.exec(line);
+        if (h && !/=\s/.test(line)) { cur = { id: h[2], version: h[3], enabled: h[1] !== '-', name: '' }; out.push(cur); continue; }
+        const m = /^\s*(Display Name|Path)\s*=\s*(.*)$/.exec(line);
+        if (m && cur) { if (m[1] === 'Display Name') cur.name = m[2]; else cur.path = m[2]; }
+    }
+    return out.map(e => ({ id: e.id, name: e.name || e.id, version: e.version, enabled: e.enabled }));
+}
+
+function launchdEnabled(text, label) {
+    const m = new RegExp('"' + label.replace(/\./g, '\\.') + '"\\s*=>\\s*(\\w+)').exec(String(text || ''));
+    if (!m) return null;
+    return /^(enabled|false)$/.test(m[1]);              // print-disabled: „=> disabled/true“ heißt aus
+}
+
+function parseBluetooth(json) {
+    let d = {};
+    try { d = (JSON.parse(json || '{}').SPBluetoothDataType || [])[0] || {}; } catch (e) { return null; }
+    const names = (list) => (list || []).map(x => Object.keys(x)[0]).filter(Boolean);
+    const props = d.controller_properties || {};
+    return { on: props.controller_state ? /on/i.test(props.controller_state) : null,
+             connected: names(d.device_connected).slice(0, 30), paired: names(d.device_not_connected).slice(0, 30) };
+}
+
+function parsePrinters(text, defText) {
+    const def = (/destination: (\S+)/.exec(String(defText || '')) || [])[1] || '';
+    return String(text || '').split('\n').map(l => /^device for (\S+): (.+)$/.exec(l.trim())).filter(Boolean)
+        .map(m => ({ name: m[1], uri: m[2].replace(/\/\/[^@/]*@/, '//').slice(0, 200), default: m[1] === def })).slice(0, 50);
+}
+
+function homes() {
+    return parseDsclUsers(out('/usr/bin/dscl . -readall /Users RecordName UniqueID UserShell'), '')
+        .map(u => ({ name: u.name, uid: u.uid, home: '/Users/' + u.name }))
+        .filter(u => sh('/bin/test -d ' + q(u.home)).code === 0);
+}
+
+function collectAutostart(users) {
+    const items = [];
+    const dirs = [['/Library/LaunchDaemons', 'system_daemon'], ['/Library/LaunchAgents', 'system_agent']]
+        .concat(users.map(u => [u.home + '/Library/LaunchAgents', 'user:' + u.name]));
+    const sigs = {};
+    for (const [dir, scope] of dirs) {
+        for (const f of out('/bin/ls ' + q(dir) + ' 2>/dev/null').split('\n').filter(n => /\.plist$/.test(n))) {
+            const file = dir + '/' + f;
+            const it = parseLaunchPlist(out('/usr/bin/plutil -convert json -o - ' + q(file)), file, scope);
+            if (!it) continue;
+            if (it.program && items.length < 80) {
+                sigs[it.program] = sigs[it.program] || parseCodesign(sh('/usr/bin/codesign -dv --verbose=2 ' + q(it.program), { stderr: true }).out);
+                it.signature = sigs[it.program];
+            }
+            items.push(it);
+        }
+    }
+    return items.slice(0, 150);
+}
+
+function collectBrowserExtensions(users, user) {
+    const out_ = [];
+    const chromium = [['Chrome', 'Google/Chrome'], ['Edge', 'Microsoft Edge'], ['Brave', 'BraveSoftware/Brave-Browser'],
+                      ['Chromium', 'Chromium'], ['Vivaldi', 'Vivaldi'], ['Arc', 'Arc/User Data'], ['Opera', 'com.operasoftware.Opera']];
+    for (const u of users) {
+        const base = u.home + '/Library/Application Support/';
+        for (const [browser, dir] of chromium) {
+            const found = out('/usr/bin/find ' + q(base + dir) + ' -maxdepth 5 -path "*/Extensions/*/manifest.json" 2>/dev/null');
+            const seen = {};
+            for (const mf of found.split('\n').filter(Boolean).slice(0, 200)) {
+                const m = /\/([^/]+)\/Extensions\/([a-p]{32})\/([^/]+)\/manifest\.json$/.exec(mf);
+                if (!m || seen[m[1] + m[2]]) continue;
+                seen[m[1] + m[2]] = true;
+                let man = {};
+                try { man = JSON.parse(sys.read(mf) || '{}'); } catch (e) { continue; }
+                let msgs = null;
+                if (/^__MSG_/.test(String(man.name || ''))) {
+                    const dirp = mf.replace(/manifest\.json$/, '_locales/');
+                    for (const loc of [man.default_locale, 'de', 'en'].filter(Boolean)) {
+                        try { msgs = JSON.parse(sys.read(dirp + loc + '/messages.json') || 'null'); } catch (e) { msgs = null; }
+                        if (msgs) break;
+                    }
+                }
+                out_.push({ browser: browser, user: u.name, profile: m[1], id: m[2], name: chromeName(man, msgs).slice(0, 120),
+                            version: String(man.version || '').slice(0, 40) });
+            }
+        }
+        const ffProfiles = out('/bin/ls -d ' + q(base + 'Firefox/Profiles') + '/*/ 2>/dev/null').split('\n').filter(Boolean);
+        for (const prof of ffProfiles.slice(0, 10)) {
+            for (const a of parseFirefoxAddons(sys.read(prof + 'extensions.json'))) {
+                out_.push(Object.assign({ browser: 'Firefox', user: u.name, profile: prof.replace(/\/$/, '').split('/').pop() }, a));
+            }
+        }
+    }
+    if (user) {                                       // Safari: Erweiterungen kennt nur der angemeldete Benutzer
+        const run = (p) => out('/bin/launchctl asuser ' + q(user.uid) + ' /usr/bin/sudo -u ' + q(user.name) +
+                               ' /usr/bin/pluginkit -mAvvv -p ' + p);
+        for (const e of parsePluginkit(run('com.apple.Safari.web-extension')).concat(parsePluginkit(run('com.apple.Safari.content-blocker')))) {
+            out_.push(Object.assign({ browser: 'Safari', user: user.name, profile: '' }, e));
+        }
+    }
+    return out_.slice(0, 300);
+}
+
+function collectExtras() {
+    const users = homes();
+    const user = consoleUser();
+    // Berechtigungen: TCC-Datenbanken – lesbar nur mit Festplattenvollzugriff für osascript
+    const tcc = { readable: false, items: [] };
+    const sys1 = sh('/usr/bin/sqlite3 -json ' + q('/Library/Application Support/com.apple.TCC/TCC.db') +
+                    ' "SELECT service, client, client_type, auth_value, last_modified FROM access"', { stderr: true });
+    if (sys1.code === 0) {
+        tcc.readable = true;
+        tcc.items = parseTcc(sys1.out, '');
+        for (const u of users) {
+            const r = sh('/usr/bin/sqlite3 -json ' + q(u.home + '/Library/Application Support/com.apple.TCC/TCC.db') +
+                         ' "SELECT service, client, client_type, auth_value, last_modified FROM access"');
+            if (r.code === 0) tcc.items = tcc.items.concat(parseTcc(r.out, u.name));
+        }
+        tcc.items = tcc.items.slice(0, 400);
+    } else {
+        tcc.error = (sys1.out || '').split('\n')[0].slice(0, 160);
+    }
+    const arch = out('/usr/bin/uname -m');
+    const boot = {};
+    if (arch === 'arm64') {
+        const b = out('/usr/bin/bputil -d </dev/null');
+        const m = /Security Mode:\s*(\w+)/i.exec(b) || /(Full|Reduced|Permissive) Security/i.exec(b);
+        boot.security_mode = m ? m[1].toLowerCase() : '';
+    } else {
+        const fw = out('/usr/sbin/firmwarepasswd -check');
+        boot.firmware_password = fw ? /Password Enabled: Yes/i.test(fw) : null;
+        const sb = out('/usr/sbin/nvram 94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootPolicy');
+        boot.security_mode = /%02/.test(sb) ? 'full' : /%01/.test(sb) ? 'medium' : /%00/.test(sb) ? 'none' : '';
+    }
+    const disabled = out('/bin/launchctl print-disabled system');
+    const tmPrefs = out('/usr/bin/defaults read /Library/Preferences/com.apple.TimeMachine');
+    return {
+        autostart: collectAutostart(users),
+        background_items: parseBtm(out('/usr/bin/sfltool dumpbtm')),
+        permissions: tcc,
+        battery: parseBattery(out('/usr/sbin/system_profiler -json SPPowerDataType')),
+        startup_security: boot,
+        time_machine: { configured: /Destinations/.test(tmPrefs),
+                        auto: /AutoBackup = 1/.test(tmPrefs),
+                        destinations: parseTmDestinations(out('/usr/bin/tmutil destinationinfo')),
+                        last_backup: lastTmBackup(tmPrefs, out('/usr/bin/tmutil latestbackup')) },
+        profiles: parseProfiles(out('/usr/bin/profiles show -all')),
+        browser_extensions: collectBrowserExtensions(users, user),
+        sharing: { file_sharing: launchdEnabled(disabled, 'com.apple.smbd'),
+                   screen_sharing: launchdEnabled(disabled, 'com.apple.screensharing'),
+                   remote_login: launchdEnabled(disabled, 'com.openssh.sshd'),
+                   remote_management: sh('/usr/bin/pgrep -x ARDAgent').code === 0,
+                   internet_sharing: /Enabled = 1/.test(out('/usr/bin/defaults read /Library/Preferences/SystemConfiguration/com.apple.nat NAT')),
+                   printer_sharing: /_share_printers=1/.test(out('/usr/sbin/cupsctl')) },
+        bluetooth: parseBluetooth(out('/usr/sbin/system_profiler -json SPBluetoothDataType')),
+        printers: parsePrinters(out('/usr/bin/lpstat -v'), out('/usr/bin/lpstat -d')),
+        collected_at: nowSec(),
+    };
 }
 
 function rebootState(bootTime) {
@@ -1137,5 +1456,8 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseSoftwareUpdate, parseDsclUsers, parseApps, parseHardware, autoUpdateState, sha512, verifyEd25519,
         parseSecurityLog, logTime,
         b64decode, compareVersion, getReport, runJobFile, startJob, sendJobResults, mainLoop, q, AGENT_VERSION,
-        parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp };
+        parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp,
+        parseCodesign, parseLaunchPlist, parseBtm, parseTcc, parseBattery, parseTmDestinations, lastTmBackup,
+        parseProfiles, chromeName, parseFirefoxAddons, parsePluginkit, launchdEnabled, parseBluetooth, parsePrinters,
+        collectExtras };
 }

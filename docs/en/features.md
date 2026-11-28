@@ -105,6 +105,9 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 - Disk/inodes almost full with a **forecast "full in N days"**, failed systemd services, expiring **TLS
   certificates** (files and local ports), persistently low RAM or high load, security updates open for too long,
   **end of support of the operating system**, VMs without a recent backup. [zustand.md](../zustand.md) *(German)*
+- **Mac in detail:** autostart (login/background items, LaunchAgents/Daemons with signature), permissions (full disk
+  access, screen recording …), battery, Time Machine, startup security, configuration profiles, browser extensions
+  (Safari, Chrome, Edge, Firefox …), sharing, Bluetooth, printers. [../macos.md](../macos.md) (German)
 - **Network at a glance** (overview of every machine): active adapter, IP, gateway, DNS servers and search domains –
   each marked **automatic (DHCP)** or **static**.
 - **Trends** of CPU, RAM, disk and response time (6 hours to 1 year, also for VMs without an agent); the agent

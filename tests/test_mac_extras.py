@@ -1,0 +1,135 @@
+"""macOS-Zusatzinfos (Agent 0.2.4-mac): Autostart, Hintergrundobjekte, Berechtigungen, Akku, Time Machine,
+Startsicherheit, Profile, Browser-Erweiterungen (Safari, Chrome, Firefox …), Freigaben, Bluetooth, Drucker."""
+
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import enroll, make_report
+
+NODE = shutil.which("node")
+AGENT = os.path.join(os.path.dirname(__file__), "..", "agent", "syschecker-agent-macos.js")
+
+BTM = """ Records for UID 501 : 1234
+ #1:
+                 Name: Docker
+       Developer Name: Docker Inc
+                 Type: app (0x2)
+          Disposition: [enabled, allowed, visible, notified] (0xb)
+           Identifier: 2.com.docker.docker
+                  URL: file:///Applications/Docker.app/
+"""
+POWER = {"SPPowerDataType": [{"sppower_battery_charge_info": {"sppower_battery_state_of_charge": 81},
+                              "sppower_battery_health_info": {"sppower_battery_cycle_count": 213,
+                                                              "sppower_battery_health": "Good",
+                                                              "sppower_battery_health_maximum_capacity": "89%"}}]}
+HARNESS = r"""
+const a = require(process.argv[2]);
+const spec = JSON.parse(require('fs').readFileSync(process.argv[3], 'utf8'));
+const files = spec.files;
+a.setSys({
+  sh(cmd) { for (const [k, v] of spec.cmds) if (cmd.includes(k)) return { code: v === null ? 1 : 0, out: v || '' };
+            return { code: 1, out: '' }; },
+  read(p) { return files[p] || ''; }, write() {}, now() { return 1795800000000; }, sleep() {} }, {});
+process.stdout.write(JSON.stringify(a.collectExtras()));
+"""
+
+
+@pytest.mark.skipif(not NODE, reason="node nicht installiert")
+def test_collect_extras(tmp_path):
+    chrome = "/Users/anna/Library/Application Support/Google/Chrome/Default/Extensions/cjpalhdlnbpafiamejdnhcphjbkeiagm/1.60_0/manifest.json"
+    ff = "/Users/anna/Library/Application Support/Firefox/Profiles/abc.default-release/"
+    cmds = [
+        ["dscl . -readall", "RecordName: anna\nUniqueID: 501\nUserShell: /bin/zsh"],
+        ["test -d '/Users/anna'", ""],
+        ["stat -f %Su /dev/console", "anna"], ["id -u 'anna'", "501"],
+        ["ls '/Library/LaunchDaemons'", "com.docker.vmnetd.plist\nnotes.txt"],
+        ["plutil -convert json -o - '/Library/LaunchDaemons/com.docker.vmnetd.plist'",
+         json.dumps({"Label": "com.docker.vmnetd", "Program": "/Library/PrivilegedHelperTools/com.docker.vmnetd",
+                     "RunAtLoad": True, "KeepAlive": True})],
+        ["codesign -dv", "Authority=Developer ID Application: Docker Inc (9BNSXJN65R)\nTeamIdentifier=9BNSXJN65R"],
+        ["sfltool dumpbtm", BTM],
+        ["sqlite3 -json '/Library/Application Support/com.apple.TCC/TCC.db'", None],   # ohne Festplattenvollzugriff
+        ["uname -m", "arm64"], ["bputil -d", "Local policy:\n Security Mode: Full"],
+        ["defaults read /Library/Preferences/com.apple.TimeMachine",
+         'AutoBackup = 1;\nDestinations = ( { SnapshotDates = ( "2026-11-27 10:15:02 +0000" ); } );'],
+        ["tmutil destinationinfo", "====\nName          : Backup\nKind          : Local\n"],
+        ["profiles show -all", "_computerlevel[1] attribute: name: WLAN Firma\n_computerlevel[1] attribute: profileIdentifier: com.firma.wifi"],
+        ["find '/Users/anna/Library/Application Support/Google/Chrome'", chrome],
+        ["ls -d '/Users/anna/Library/Application Support/Firefox/Profiles'/*/", ff],
+        ["com.apple.Safari.web-extension", "+    com.agilebits.onepassword7.safari(7.9.3)\n            Display Name = 1Password"],
+        ["print-disabled system", '"com.apple.smbd" => enabled\n"com.openssh.sshd" => disabled'],
+        ["SPPowerDataType", json.dumps(POWER)],
+        ["SPBluetoothDataType", json.dumps({"SPBluetoothDataType": [{"controller_properties": {"controller_state": "attrib_on"},
+                                                                     "device_connected": [{"AirPods Pro": {}}]}]})],
+        ["lpstat -v", "device for HP_LaserJet: ipp://drucker.firma.lan/ipp/print"], ["lpstat -d", "system default destination: HP_LaserJet"],
+    ]
+    files = {chrome: json.dumps({"name": "__MSG_extName__", "version": "1.60.0", "default_locale": "en"}),
+             chrome.replace("manifest.json", "_locales/en/messages.json"): json.dumps({"extName": {"message": "uBlock Origin"}}),
+             ff + "extensions.json": json.dumps({"addons": [
+                 {"id": "{446900e4-71c2-419f-a6a7-df9c091e268b}", "type": "extension", "location": "app-profile",
+                  "version": "2024.11", "active": True, "defaultLocale": {"name": "Bitwarden"}},
+                 {"id": "formautofill@mozilla.org", "type": "extension", "location": "app-builtin"}]})}
+    (tmp_path / "h.js").write_text(HARNESS)
+    (tmp_path / "spec.json").write_text(json.dumps({"cmds": cmds, "files": files}))
+    r = subprocess.run([NODE, str(tmp_path / "h.js"), os.path.abspath(AGENT), str(tmp_path / "spec.json")],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    ex = json.loads(r.stdout)
+    auto = ex["autostart"]
+    assert [a["label"] for a in auto] == ["com.docker.vmnetd"] and auto[0]["signature"]["team"] == "9BNSXJN65R"
+    assert ex["background_items"][0]["name"] == "Docker" and ex["background_items"][0]["enabled"]
+    assert ex["permissions"]["readable"] is False
+    assert ex["battery"] == {"cycles": 213, "condition": "Good", "max_capacity": 89, "charge": 81, "charging": False}
+    assert ex["startup_security"]["security_mode"] == "full"
+    tm = ex["time_machine"]
+    assert tm["auto"] and tm["configured"] and tm["destinations"][0]["name"] == "Backup" and tm["last_backup"] == 1795774502
+    assert ex["profiles"][0]["identifier"] == "com.firma.wifi"
+    names = {(e["browser"], e["name"]) for e in ex["browser_extensions"]}
+    assert names == {("Chrome", "uBlock Origin"), ("Firefox", "Bitwarden"), ("Safari", "1Password")}
+    assert ex["sharing"]["file_sharing"] is True and ex["sharing"]["remote_login"] is False
+    assert ex["bluetooth"]["connected"] == ["AirPods Pro"] and ex["printers"][0]["default"]
+
+
+def test_mac_pages_show_extras(app, client, web, tmp_path):
+    extra = {
+        "autostart": [{"label": "com.evil.helper", "program": "/Users/anna/.x/helper", "scope": "user:anna",
+                       "run_at_load": True, "signature": {"signed": False}}],
+        "background_items": [{"name": "Docker", "developer": "Docker Inc", "type": "app", "enabled": True, "allowed": True}],
+        "permissions": {"readable": True, "items": [{"service": "full_disk", "client": "com.apple.Terminal", "user": "anna"}]},
+        "battery": {"cycles": 213, "condition": "Service Recommended", "max_capacity": 71, "charge": 50},
+        "startup_security": {"security_mode": "reduced"},
+        "time_machine": {"configured": True, "auto": True, "destinations": [{"name": "Backup"}], "last_backup": 1},
+        "profiles": [{"name": "WLAN Firma", "identifier": "com.firma.wifi", "scope": "device"}],
+        "browser_extensions": [{"browser": "Firefox", "name": "Bitwarden", "user": "anna", "id": "x", "version": "1"}],
+        "sharing": {"file_sharing": True, "remote_login": False},
+        "bluetooth": {"on": True, "connected": ["AirPods Pro"]},
+        "printers": [{"name": "HP_LaserJet", "uri": "ipp://drucker", "default": True}]}
+    creds = enroll(client, "mac01")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("mac01")
+    rep["os"] = {"id": "macos", "version_id": "15.1", "pretty_name": "macOS Sequoia 15.1"}
+    rep["macos"] = {"serial": "C02X", "extra": extra}
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    hid = creds["host_id"]
+    ov = web.get(f"/hosts/{hid}").text
+    assert "Dateifreigabe" in ov and "Wartung empfohlen" in ov and "reduzierte Sicherheit" in ov and "AirPods Pro" in ov
+    assert "HP_LaserJet" in ov and "Ladezyklen" in ov
+    auto = web.get(f"/hosts/{hid}?tab=autostart").text
+    assert "com.evil.helper" in auto and "nicht signiert" in auto and "Docker Inc" in auto
+    priv = web.get(f"/hosts/{hid}?tab=privacy").text
+    assert "Festplattenvollzugriff" in priv and "com.apple.Terminal" in priv and "heikel" in priv
+    assert "Bitwarden" in web.get(f"/hosts/{hid}?tab=software").text
+    assert "com.firma.wifi" in web.get(f"/hosts/{hid}?tab=security").text
+    # ohne Festplattenvollzugriff: klarer Hinweis samt Abwägung
+    db = app.state.db
+    facts = db.get_host(hid)["facts"]
+    facts["macos"]["extra"]["permissions"] = {"readable": False, "items": [], "error": "authorization denied"}
+    db.execute("UPDATE hosts SET facts_json = ? WHERE id = ?", (json.dumps(facts), hid))
+    priv = web.get(f"/hosts/{hid}?tab=privacy").text
+    assert "nicht lesbar" in priv and "jedes" in priv and "authorization denied" in priv
