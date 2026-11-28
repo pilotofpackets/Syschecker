@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.5-mac';
+const AGENT_VERSION = '0.2.6-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -619,6 +619,33 @@ function addBundleIds(apps, run) {
     return apps;
 }
 
+// Größe je Programm (du -sk). Teuer bei großen Apps (Xcode) – daher je Pfad mit Änderungszeit zwischengespeichert:
+// neu gemessen wird nur, was neu ist oder sich geändert hat, höchstens 60 je Lauf (der Rest kommt beim nächsten).
+const SIZES_CACHE = DIR + '/appsizes.json';
+function addAppSizes(apps, run, cache) {
+    const paths = apps.filter(a => a.path && a.source !== 'apple' && !/^\/System\//.test(a.path)).map(a => a.path);
+    const mtimes = {};
+    for (let i = 0; i < paths.length; i += 40) {
+        for (const line of run('/usr/bin/stat -f "%m %N" ' + paths.slice(i, i + 40).map(q).join(' ') + ' 2>/dev/null').split('\n')) {
+            const m = /^(\d+) (.+)$/.exec(line.trim());
+            if (m) mtimes[m[2]] = parseInt(m[1], 10);
+        }
+    }
+    const next = {};
+    let measured = 0;
+    for (const p of paths) {
+        if (!(p in mtimes)) continue;
+        const c = cache[p];
+        if (c && c[0] === mtimes[p]) { next[p] = c; continue; }
+        if (measured >= 60) { if (c) next[p] = c; continue; }
+        measured += 1;
+        const m = /^(\d+)/.exec(run('/usr/bin/nice -n 19 /usr/bin/du -sk ' + q(p) + ' 2>/dev/null').trim());
+        if (m) next[p] = [mtimes[p], parseInt(m[1], 10) * 1024];
+    }
+    for (const a of apps) if (next[a.path]) a.size = next[a.path][1];
+    return { apps: apps, cache: next };
+}
+
 function markDevBuilds(apps, codesign) {
     // Apps ohne bekannte Herkunft außerhalb der Build-Ordner: Signatur prüfen (höchstens 40)
     let n = 0;
@@ -639,7 +666,10 @@ function getApps() {
         const run = (cmd) => out(cmd);
         const apps = scanAppFolders(parseApps(out('/usr/sbin/system_profiler -json -detailLevel mini SPApplicationsDataType')),
                                     homes(), run, path => sys.read(path));
-        return addBundleIds(markDevBuilds(apps, path => sh('/usr/bin/codesign -dv --verbose=2 ' + q(path), { stderr: true }).out), run);
+        const done = addBundleIds(markDevBuilds(apps, path => sh('/usr/bin/codesign -dv --verbose=2 ' + q(path), { stderr: true }).out), run);
+        const sized = addAppSizes(done, run, readJson(SIZES_CACHE, {}));
+        writePrivate(SIZES_CACHE, JSON.stringify(sized.cache));
+        return sized.apps;
     });
 }
 
@@ -1638,7 +1668,7 @@ function run(argv) {
 if (typeof module !== 'undefined') {                 // node (Tests)
     module.exports = { setSys: (s, c) => { sys = s; conf = c || conf; }, parseSysctlSec, parseLoadavg, parseVmStat,
         parseSwap, parseDf, parseIfconfig, parseRoute, parseScutilDns, parsePs, parseLsof, parseFirewall,
-        parseSoftwareUpdate, parseDsclUsers, parseApps, parseHardware, autoUpdateState, sha512, verifyEd25519,
+        parseSoftwareUpdate, parseDsclUsers, parseApps, addAppSizes, parseHardware, autoUpdateState, sha512, verifyEd25519,
         parseSecurityLog, logTime,
         b64decode, compareVersion, getReport, runJobFile, startJob, sendJobResults, mainLoop, q, AGENT_VERSION,
         parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp,

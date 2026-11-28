@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Programmgröße:** Mac (Agent 0.2.6-mac: `du` je App, zwischengespeichert – neu gemessen wird nur, was sich
+  geändert hat) und Windows (Agent 0.14.3-win: Größe laut Installer). Spalte *Größe*, auf dem Mac sortierbar.
+- **Browser-Erweiterungen** nach Browser gruppiert, der Browser als hervorgehobene Überschrift mit Anzahl.
 - **Mac: mehrere Programme auf einmal entfernen.** Unter *Programme* je Eintrag ein Häkchen; die Leiste unten fasst
   alle gewählten Befehle zu **einem** zusammen (Programme, Homebrew, Installer-Pakete, Deinstallationsprogramme) –
   einmal Passwort (`sudo -v`), dann nacheinander mit Überschrift je Eintrag.
@@ -210,6 +213,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- macOS-Agent **0.2.6-mac**: Größe je Programm. **0.2.5-mac**: keine Xcode-Simulatoren als Laufwerke.
+- Windows-Agent **0.14.3-win**: Größe je Programm (`EstimatedSize`).
 - Linux-Agent **0.11.25**: Auftrag `cis_scan` – CIS-Abgleich mit OpenSCAP (installiert bei Bedarf `openscap-scanner`,
   prüft mit niedriger Priorität, ändert nichts).
 - Linux-Agent **0.11.24**: Upload-Hook taggt Restic-Stände mit dem VM-Namen. Auf Proxmox-Nodes über *Nur den Agent

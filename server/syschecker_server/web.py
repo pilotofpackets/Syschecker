@@ -145,6 +145,15 @@ def _percent(text) -> int | None:
 
 
 templates.env.filters["percent"] = _percent
+
+
+def _bytes(n) -> str:
+    """Größe lesbar: 1.2 GiB, 340.5 MiB; leer, wenn unbekannt."""
+    from .backuptargets import _human
+    return _human(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0 else ""
+
+
+templates.env.filters["bytes"] = _bytes
 templates.env.globals["tz_label"] = usertz.label       # Fußzeile/Konto: „Europe/Berlin (CEST)“
 templates.env.globals["TZ_NAMES"] = usertz.names
 templates.env.globals["profile_summary"] = hostplan.profile_summary   # Bauplan: gesperrte Werte „aus Profil“
@@ -1012,7 +1021,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if host.get("os_id") in ("windows", "macos"):          # eigene, schlankere Seiten für Windows und macOS
         ctx["tab"] = tab if tab in ("overview", "security", "updates", "software", "network", "services", "accounts",
                                     "changes", "jobs", "perf", "autostart", "privacy") else "overview"
-        ctx["packages"] = db.query("SELECT name, arch, version, source, path, bundle_id FROM packages WHERE host_id = ? "
+        ctx["packages"] = db.query("SELECT name, arch, version, source, path, bundle_id, size FROM packages WHERE host_id = ? "
                                    "AND name LIKE ? ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
         if host.get("os_id") == "macos":
             ctx["mac_uninstall"], ctx["brew_uninstall"], ctx["open_cmd"] = mac_uninstall, brew_uninstall, open_cmd
@@ -1045,6 +1054,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
             if sort in ("origin", "-origin"):
                 user_apps.sort(key=lambda p: (order.get(p["source"] or "unknown", 3), (p["name"] or "").lower()),
                                reverse=sort == "-origin")
+            elif sort in ("size", "-size"):                   # „size“ = größte zuerst, unbekannte ans Ende
+                user_apps.sort(key=lambda p: (p["size"] is None, -(p["size"] or 0) if sort == "size" else (p["size"] or 0)))
             elif sort == "-name":
                 user_apps.reverse()
             ctx["sort"] = sort

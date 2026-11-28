@@ -354,3 +354,61 @@ def test_simulator_volumes_are_not_disks():
                      {"mount": "/Library/Developer/CoreSimulator/Cryptex/Images/bundle/SimRuntimeBundle-1", "used": 9,
                       "free": 1}]}
     assert [d["mount"] for d in dbm.clean_health_facts(rep)["disks"]] == ["/"]
+
+
+@pytest.mark.skipif(not NODE, reason="node nicht installiert")
+def test_agent_app_sizes_cached(tmp_path):
+    """Größe je Programm per du – nur neu messen, was neu ist oder sich geändert hat; Apples eigene nicht."""
+    script = """
+const a = require(%s);
+const calls = [];
+const apps = () => [{name: 'Safari', path: '/System/Applications/Safari.app', source: 'apple'},
+                    {name: 'Xcode', path: '/Applications/Xcode.app', source: 'mac_app_store'},
+                    {name: 'JD', path: '/Users/n/Library/Application Support/JDownloader 2/JDownloader2.app', source: ''},
+                    {name: 'Weg', path: '/Applications/Weg.app', source: ''}];
+let mt = '1700000000 /Applications/Xcode.app\\n1700000001 /Users/n/Library/Application Support/JDownloader 2/JDownloader2.app';
+const run = c => { calls.push(c);
+  if (c.startsWith('/usr/bin/stat')) return mt;
+  if (c.includes('du -sk')) return c.includes('Xcode') ? '12582912\\t/Applications/Xcode.app' : '204800\\tx';
+  return ''; };
+const r1 = a.addAppSizes(apps(), run, {});
+const du1 = calls.filter(c => c.includes('du -sk')).length;
+const r2 = a.addAppSizes(apps(), run, r1.cache);                      // unverändert: kein du
+const du2 = calls.filter(c => c.includes('du -sk')).length - du1;
+mt = mt.replace('1700000001', '1700000099');                          // JDownloader aktualisiert
+a.addAppSizes(apps(), run, r2.cache);
+const du3 = calls.filter(c => c.includes('du -sk')).length - du1 - du2;
+process.stdout.write(JSON.stringify({sizes: r1.apps.map(x => x.size || null), du1, du2, du3,
+  apple: calls.some(c => c.includes('Safari'))}));
+""" % json.dumps(os.path.abspath(AGENT))
+    (tmp_path / "z.js").write_text(script)
+    r = subprocess.run([NODE, str(tmp_path / "z.js")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert out["sizes"] == [None, 12 * 1024 ** 3, 200 * 1024 ** 2, None]  # nicht mehr vorhandene App: keine Größe
+    assert out["du1"] == 2 and out["du2"] == 0 and out["du3"] == 1 and not out["apple"]
+
+
+def test_program_sizes_stored_shown_and_sorted(app, client, web):
+    creds = enroll(client, "mac07")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("mac07")
+    rep["os"] = {"id": "macos", "version_id": "15.1", "pretty_name": "macOS Sequoia 15.1"}
+    rep["packages"] = [{"name": "Klein", "version": "1", "source": "identified_developer", "path": "/Applications/Klein.app",
+                        "size": 5 * 1024 ** 2},
+                       {"name": "Xcode", "version": "16", "source": "mac_app_store", "path": "/Applications/Xcode.app",
+                        "size": 12 * 1024 ** 3},
+                       {"name": "Ohne", "version": "1", "source": "unknown", "path": "/Applications/Ohne.app",
+                        "size": "viel"},
+                       {"name": "Kaputt", "version": "1", "source": "unknown", "path": "/Applications/Kaputt.app",
+                        "size": -5}]
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    rows = {r["name"]: r["size"] for r in app.state.db.query("SELECT name, size FROM packages WHERE host_id = ?",
+                                                             (creds["host_id"],))}
+    assert rows == {"Klein": 5 * 1024 ** 2, "Xcode": 12 * 1024 ** 3, "Ohne": None, "Kaputt": None}
+    page = web.get(f"/hosts/{creds['host_id']}?tab=software&sort=size").text
+    assert "12.0 GiB" in page and "5.0 MiB" in page
+    assert page.index("<td>Xcode") < page.index("<td>Klein") < page.index("<td>Ohne")       # größte zuerst, unbekannte am Ende
+    page = web.get(f"/hosts/{creds['host_id']}?tab=software&sort=-size").text
+    assert page.index("<td>Klein") < page.index("<td>Xcode")

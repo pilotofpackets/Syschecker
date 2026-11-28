@@ -130,8 +130,8 @@
   {% endif %}
   <div class="panel">
     <form method="get" class="form-row"><input type="hidden" name="tab" value="software"><input type="search" name="q" value="{{ q }}" placeholder="Programm suchen"><button class="secondary" type="submit">Suchen</button></form>
-    <table><tr><th>Programm</th><th>Version</th><th>Architektur</th></tr>
-      {% for p in packages %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td><td>{{ p.arch }}</td></tr>{% else %}<tr><td colspan="3" class="muted">Keine Programme gemeldet.</td></tr>{% endfor %}</table>
+    <table><tr><th>Programm</th><th>Version</th><th style="text-align:right" title="laut Installer (EstimatedSize) – nicht jeder Hersteller trägt sie ein">Größe</th><th>Architektur</th></tr>
+      {% for p in packages %}<tr><td>{{ p.name }}</td><td class="mono">{{ p.version }}</td><td class="mono muted" style="text-align:right;white-space:nowrap">{{ p.size|bytes }}</td><td>{{ p.arch }}</td></tr>{% else %}<tr><td colspan="4" class="muted">Keine Programme gemeldet.</td></tr>{% endfor %}</table>
   </div>
 
 {% elif tab == 'network' %}

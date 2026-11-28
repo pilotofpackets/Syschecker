@@ -12,7 +12,7 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.14.2-win'
+$AgentVersion = '0.14.3-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
@@ -80,8 +80,12 @@ function Get-Programs {
             if (-not $v -or -not $v.DisplayName -or $v.SystemComponent -eq 1 -or $v.ParentKeyName) { continue }
             if ($v.ReleaseType -in @('Update', 'Hotfix', 'Security Update')) { continue }
             $name = ([string]$v.DisplayName).Trim()
-            $seen["$name|$($r.Arch)"] = @{ name = $name.Substring(0, [Math]::Min(200, $name.Length))
-                                           version = [string]$v.DisplayVersion; arch = $r.Arch }
+            $entry = @{ name = $name.Substring(0, [Math]::Min(200, $name.Length))
+                        version = [string]$v.DisplayVersion; arch = $r.Arch }
+            # Größe laut Hersteller-Eintrag (EstimatedSize in KB) – nicht jeder Installer setzt sie
+            $kb = $v.EstimatedSize -as [int64]
+            if ($kb -gt 0) { $entry.size = $kb * 1024 }
+            $seen["$name|$($r.Arch)"] = $entry
         }
     }
     return @($seen.Values)

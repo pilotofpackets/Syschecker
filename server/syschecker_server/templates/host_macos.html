@@ -157,9 +157,10 @@
     <p class="muted" style="font-size:12px;margin-top:0">Nachträglich installierte Programme – „unbekannte Herkunft“ heißt: nicht aus dem App Store und nicht von einem bei Apple registrierten Entwickler signiert.</p>
     {% set base = '?tab=software' ~ ('&q=' ~ q|urlencode if q else '') %}
     <table class="sw"><tr><th><a href="{{ base }}&sort={{ '-name' if sort == '' else '' }}" title="nach Name sortieren">Programm{{ ' ↑' if sort == '' else ' ↓' if sort == '-name' }}</a></th><th>Version</th>
+      <th style="text-align:right"><a href="{{ base }}&sort={{ '-size' if sort == 'size' else 'size' }}" title="nach Größe sortieren">Größe{{ ' ↓' if sort == 'size' else ' ↑' if sort == '-size' }}</a></th>
       <th><a href="{{ base }}&sort={{ '-origin' if sort == 'origin' else 'origin' }}" title="nach Herkunft sortieren">Herkunft{{ ' ↑' if sort == 'origin' else ' ↓' if sort == '-origin' }}</a></th><th></th></tr>
-      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}{% if p.path and '/Library/Application Support/' in p.path %} <span class="badge" title="Installiert sich nicht in den Programme-Ordner, sondern in den Herstellerordner unter Application Support">außerhalb der Programme-Ordner</span>{% endif %}{% if p.only_uninstaller %} <span class="badge warn" title="Das Programm selbst wurde nicht gefunden – nur sein Deinstallationsprogramm. Vielleicht schon gelöscht, aber nicht ganz entfernt.">nur Deinstallationsprogramm gefunden</span>{% endif %}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td><td style="width:1%">{% if p.only_uninstaller and p.path %}{{ rm(open_cmd(p.path), 'deinstallieren', 'Startet das Deinstallationsprogramm des Herstellers – es entfernt das Programm samt Diensten, Treibern und Anmelde-Plugins und zuletzt sich selbst. Nicht einfach löschen: dann bleiben diese Reste zurück.') }}{% else %}{{ rm(mac_uninstall(p)) }}{% endif %}</td></tr>
-      {% else %}<tr><td colspan="4" class="muted">{{ 'Keine Treffer.' if q else 'Keine nachträglich installierten Programme gemeldet.' }}</td></tr>{% endfor %}</table>
+      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}{% if p.path and '/Library/Application Support/' in p.path %} <span class="badge" title="Installiert sich nicht in den Programme-Ordner, sondern in den Herstellerordner unter Application Support">außerhalb der Programme-Ordner</span>{% endif %}{% if p.only_uninstaller %} <span class="badge warn" title="Das Programm selbst wurde nicht gefunden – nur sein Deinstallationsprogramm. Vielleicht schon gelöscht, aber nicht ganz entfernt.">nur Deinstallationsprogramm gefunden</span>{% endif %}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td><td class="mono muted" style="text-align:right;white-space:nowrap">{{ p.size|bytes }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td><td style="width:1%">{% if p.only_uninstaller and p.path %}{{ rm(open_cmd(p.path), 'deinstallieren', 'Startet das Deinstallationsprogramm des Herstellers – es entfernt das Programm samt Diensten, Treibern und Anmelde-Plugins und zuletzt sich selbst. Nicht einfach löschen: dann bleiben diese Reste zurück.') }}{% else %}{{ rm(mac_uninstall(p)) }}{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5" class="muted">{{ 'Keine Treffer.' if q else 'Keine nachträglich installierten Programme gemeldet.' }}</td></tr>{% endfor %}</table>
     {% if mac_uninstallers %}<p class="muted" style="font-size:12px;margin:6px 0 0" title="{{ mac_uninstallers|join(', ') }}">{{ mac_uninstallers|length }} Deinstallationsprogramm(e) ausgeblendet – sie gehören zum jeweiligen Programm.</p>{% endif %}
     {% if mac_dev_apps %}
     <h2 style="font-size:16px;margin:18px 0 6px">Selbst gebaut (Entwicklung) <span class="muted" style="font-weight:400">{{ mac_dev_apps|length }}</span></h2>
@@ -200,10 +201,11 @@
     <h2 style="margin-top:0">Browser-Erweiterungen <span class="muted" style="font-weight:400">{{ (ex.browser_extensions or [])|length }}</span></h2>
     <p class="muted" style="font-size:12px">Safari, Chrome, Edge, Brave, Firefox, Vivaldi, Arc, Opera und Chromium – je Benutzer und Profil. Erweiterungen sehen oft alles, was im Browser passiert; Unbekanntes lohnt einen Blick.</p>
     {% set exts = ex.browser_extensions or [] %}
-    {% if exts %}<table class="sw"><tr><th>Erweiterung</th><th>Browser</th><th>Benutzer · Profil</th><th>Version</th><th></th></tr>
-      {% for e in exts|sort(attribute='name') %}<tr><td>{{ e.name or e.id }}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ e.id }}</div></td><td>{{ e.browser }}</td>
+    {% if exts %}<table class="sw"><tr><th>Erweiterung</th><th>Benutzer · Profil</th><th>Version</th><th></th></tr>
+      {% for g in exts|groupby('browser', default='Unbekannt') %}<tr class="grp"><td colspan="4"><span class="bchip">{{ icon('browser', 14) }}{{ g.grouper }}</span> <span class="muted">{{ g.list|length }}</span></td></tr>
+      {% for e in g.list|sort(attribute='name') %}<tr><td>{{ e.name or e.id }}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ e.id }}</div></td>
         <td>{{ e.user }}{% if e.profile %} <span class="muted">· {{ e.profile }}</span>{% endif %}</td><td class="mono">{{ e.version }}</td>
-        <td>{% if e.enabled is sameas false %}<span class="badge">aus</span>{% endif %}</td></tr>{% endfor %}</table>
+        <td>{% if e.enabled is sameas false %}<span class="badge">aus</span>{% endif %}</td></tr>{% endfor %}{% endfor %}</table>
     {% else %}<p class="muted" style="margin:0">{{ 'Keine Erweiterungen gefunden.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
   </div>
   <div id="unbar" class="unbar" hidden>
@@ -258,11 +260,16 @@
       var v = q.value.trim().toLowerCase();
       document.querySelectorAll("table.sw").forEach(function (t) {
         var any = false;
+        var grp = null, grpHit = false;
+        function closeGrp() { if (grp) grp.hidden = !(grpHit || !v); }
         t.querySelectorAll("tr").forEach(function (tr) {
           if (tr.querySelector("th")) return;
           var hit = !v || tr.textContent.toLowerCase().indexOf(v) >= 0;
-          tr.hidden = !hit; any = any || hit;
+          if (tr.classList.contains("grp")) { closeGrp(); grp = tr; grpHit = hit; tr.dataset.self = hit ? "1" : ""; return; }
+          if (grp && grp.dataset.self) hit = true;          // Suche nach dem Browsernamen zeigt alle seine Zeilen
+          tr.hidden = !hit; any = any || hit; grpHit = grpHit || hit;
         });
+        closeGrp();
         var d = t.closest("details"); if (d && v && any) d.open = true;
       });
     }

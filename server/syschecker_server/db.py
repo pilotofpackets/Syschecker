@@ -1534,6 +1534,7 @@ class Database:
         ("hosts", "pve_node", "INTEGER NOT NULL DEFAULT 0"),               # 1 = Proxmox-Node: geschützt (s. o.)
         ("packages", "path", "TEXT"),                  # macOS: Ort der App (system_profiler)
         ("packages", "bundle_id", "TEXT"),             # macOS: CFBundleIdentifier (für den Befehl zum Entfernen)
+        ("packages", "size", "BIGINT"),                # Größe in Byte (macOS: du der App, Windows: EstimatedSize)
         ("hosts", "online_since", "INTEGER"),          # Beginn der aktuellen Verbindung (nach > 5 min Pause neu)
         ("metric_samples", "cpu_max", "REAL"),          # Minutenwerte vom Agent (alle 10–30 s gemessen): Spitze
         ("metric_samples", "mem_max", "REAL"),
@@ -1784,7 +1785,8 @@ class Database:
                                                            str(p.get("path") or "")[:300] or None,
                                                            (str(p.get("bundle_id") or "")[:200] or None)
                                                            if re.fullmatch(r"[A-Za-z0-9.-]{3,200}", str(p.get("bundle_id") or ""))
-                                                           else None)
+                                                           else None,
+                                                           _size(p.get("size")))
                          for p in packages if p.get("name")}
             had_inventory = c.execute("SELECT last_report FROM hosts WHERE id = ?",
                                       (host_id,)).fetchone()["last_report"] is not None
@@ -1820,10 +1822,10 @@ class Database:
             if not keep_packages:
                 c.execute("DELETE FROM packages WHERE host_id = ?", (host_id,))
                 c.executemany("INSERT OR REPLACE INTO packages(host_id, name, arch, version, manual, added, source, "
-                              "source_version, path, bundle_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              "source_version, path, bundle_id, size) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                               [(host_id, k[0], k[1], v,
                                 None if pkg_flags[k][0] is None else (1 if pkg_flags[k][0] else 0), pkg_flags[k][1],
-                                pkg_flags[k][2], pkg_flags[k][3], pkg_flags[k][4], pkg_flags[k][5])
+                                pkg_flags[k][2], pkg_flags[k][3], pkg_flags[k][4], pkg_flags[k][5], pkg_flags[k][6])
                                for k, v in new.items()])
                 c.execute("UPDATE hosts SET added_count = ? WHERE id = ?",
                           (sum(1 for f in pkg_flags.values() if f[1]), host_id))
@@ -2592,6 +2594,13 @@ def _update_cves(u: dict) -> str:
 
 # macOS: Xcode-Simulatoren und ihre Laufzeit-Images (schreibgeschützt, immer randvoll) – kein echter Datenträger
 DEV_MOUNTS = ("/Library/Developer/",)
+
+
+def _size(v) -> int | None:
+    """Größe in Byte aus einem Agent-Bericht: ganze Zahl zwischen 1 Byte und 100 TB, sonst nichts."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 100 * 1024 ** 4:
+        return None
+    return int(v)
 
 
 def clean_health_facts(report: dict) -> dict:

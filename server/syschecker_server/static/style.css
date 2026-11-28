@@ -826,6 +826,9 @@ html[lang="en"] details.explain:not([open]) > summary::after { content: "show"; 
 .devrow:first-of-type { border-top: 0; }
 .devrow > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 details.pkgs > summary { cursor: pointer; }
+.sw tr.grp > td { padding-top: 14px; border-bottom: 1px solid var(--border); background: transparent; }
+.bchip { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 999px; padding: 2px 10px 2px 8px; }
 .unrow { display: inline-flex; align-items: flex-start; gap: 6px; }
 .unrow > input.unpick { margin: 2px 0 0; width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
 .unbar { position: sticky; bottom: 12px; z-index: 25; margin-top: 14px; background: var(--panel); border: 1px solid var(--accent);

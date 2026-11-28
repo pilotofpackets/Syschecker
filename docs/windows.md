@@ -183,7 +183,7 @@ Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\
   Agents, die vor dieser Funktion installiert wurden, kennen den Schlüssel noch nicht: einmal `install-agent.ps1` **ohne** `-Token` ausführen (die Registrierung bleibt), danach geht es per Knopf.
 - **Entfernen:** `install-agent.ps1 -Uninstall`, danach den Host in syschecker löschen.
 - **Gemeldet** (Host-Seite mit eigenen Reitern für Windows):
-  - Programme (Registry „Programme und Features“, 64 und 32 Bit);
+  - Programme (Registry „Programme und Features“, 64 und 32 Bit; mit Größe laut Installer ab 0.14.3-win);
   - ausstehende Windows-Updates mit Sicherheits-Kennzeichnung, Schweregrad und CVE-Nummern (Windows-Update-Abfrage höchstens alle 6 Stunden);
   - Neustart nötig;
   - Netzwerkkarten mit Adressen, DHCP/statisch, MTU, Gateway, DNS; lauschende Ports (TCP/UDP) mit Prozess, Pfad und Dienst; eingeschaltete Eingangsregeln der Firewall (ab 0.12.0-win);
