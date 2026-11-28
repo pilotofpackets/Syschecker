@@ -108,6 +108,8 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 - **Mac in detail:** autostart (login/background items, LaunchAgents/Daemons with signature), permissions (full disk
   access, screen recording …), battery, Time Machine, startup security, configuration profiles, browser extensions
   (Safari, Chrome, Edge, Firefox …), sharing, Bluetooth, printers. [../macos.md](../macos.md) (German)
+- **Clean up Mac software:** a removal command per app, Homebrew package and installer package (grouped by
+  vendor); tick several → **one combined command**. No remote deletion – you run it by hand in Terminal.
 - **Network at a glance** (overview of every machine): active adapter, IP, gateway, DNS servers and search domains –
   each marked **automatic (DHCP)** or **static**.
 - **Trends** of CPU, RAM, disk and response time (6 hours to 1 year, also for VMs without an agent); the agent

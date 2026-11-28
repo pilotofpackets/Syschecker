@@ -147,8 +147,8 @@
   </div>
 
 {% elif tab == 'software' %}
-  {% macro rm(cmd) %}{% if cmd %}<details class="uninst"><summary>entfernen</summary><pre>{{ cmd }}</pre><button type="button" class="small secondary" data-copy="{{ cmd }}">kopieren</button>
-    <div class="muted" style="font-size:11.5px;margin-top:4px">Im Terminal des Macs als angemeldeter Benutzer ausführen, Programm vorher beenden. Löscht ohne Papierkorb – erst prüfen.</div></details>{% endif %}{% endmacro %}
+  {% macro rm(cmd, label='entfernen', note='') %}{% if cmd %}<span class="unrow"><input type="checkbox" class="unpick" data-uncmd="{{ cmd }}" title="Für den Sammelbefehl auswählen" aria-label="Für den Sammelbefehl auswählen"><details class="uninst"><summary>{{ label }}</summary><pre>{{ cmd }}</pre><button type="button" class="small secondary" data-copy="{{ cmd }}">kopieren</button>
+    <div class="muted" style="font-size:11.5px;margin-top:4px">{{ note or 'Im Terminal des Macs als angemeldeter Benutzer ausführen, Programm vorher beenden. Löscht ohne Papierkorb – erst prüfen.' }}</div></details></span>{% endif %}{% endmacro %}
   <div class="panel">
     <form method="get" class="form-row"><input type="hidden" name="tab" value="software">{% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}<input type="search" name="q" id="sw-q" value="{{ q }}" placeholder="In allen Listen suchen – Programm, Paket, Erweiterung …" style="flex:1;min-width:220px" autocomplete="off"><button class="secondary" type="submit">Suchen</button></form>
     <p class="muted" style="font-size:12px">Programme laut <code>system_profiler</code> und den Programme-Ordnern (stündlich). Installieren: über euer MDM oder den App Store – syschecker installiert auf Macs keine Programme.</p>
@@ -158,7 +158,7 @@
     {% set base = '?tab=software' ~ ('&q=' ~ q|urlencode if q else '') %}
     <table class="sw"><tr><th><a href="{{ base }}&sort={{ '-name' if sort == '' else '' }}" title="nach Name sortieren">Programm{{ ' ↑' if sort == '' else ' ↓' if sort == '-name' }}</a></th><th>Version</th>
       <th><a href="{{ base }}&sort={{ '-origin' if sort == 'origin' else 'origin' }}" title="nach Herkunft sortieren">Herkunft{{ ' ↑' if sort == 'origin' else ' ↓' if sort == '-origin' }}</a></th><th></th></tr>
-      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}{% if p.path and '/Library/Application Support/' in p.path %} <span class="badge" title="Installiert sich nicht in den Programme-Ordner, sondern in den Herstellerordner unter Application Support">außerhalb der Programme-Ordner</span>{% endif %}{% if p.only_uninstaller %} <span class="badge warn" title="Das Programm selbst wurde nicht gefunden – nur sein Deinstallationsprogramm. Vielleicht schon gelöscht, aber nicht ganz entfernt.">nur Deinstallationsprogramm gefunden</span>{% endif %}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td><td style="width:1%">{{ rm(mac_uninstall(p)) }}</td></tr>
+      {% for p in mac_user_apps %}{% set o = ORIGIN.get(p.source or 'unknown', (p.source or 'unbekannte Herkunft', 'warn')) %}<tr><td>{{ p.name }}{% if p.path and '/Library/Application Support/' in p.path %} <span class="badge" title="Installiert sich nicht in den Programme-Ordner, sondern in den Herstellerordner unter Application Support">außerhalb der Programme-Ordner</span>{% endif %}{% if p.only_uninstaller %} <span class="badge warn" title="Das Programm selbst wurde nicht gefunden – nur sein Deinstallationsprogramm. Vielleicht schon gelöscht, aber nicht ganz entfernt.">nur Deinstallationsprogramm gefunden</span>{% endif %}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td><td><span class="badge {{ o[1] }}">{{ o[0] }}</span></td><td style="width:1%">{% if p.only_uninstaller and p.path %}{{ rm(open_cmd(p.path), 'deinstallieren', 'Startet das Deinstallationsprogramm des Herstellers – es entfernt das Programm samt Diensten, Treibern und Anmelde-Plugins und zuletzt sich selbst. Nicht einfach löschen: dann bleiben diese Reste zurück.') }}{% else %}{{ rm(mac_uninstall(p)) }}{% endif %}</td></tr>
       {% else %}<tr><td colspan="4" class="muted">{{ 'Keine Treffer.' if q else 'Keine nachträglich installierten Programme gemeldet.' }}</td></tr>{% endfor %}</table>
     {% if mac_uninstallers %}<p class="muted" style="font-size:12px;margin:6px 0 0" title="{{ mac_uninstallers|join(', ') }}">{{ mac_uninstallers|length }} Deinstallationsprogramm(e) ausgeblendet – sie gehören zum jeweiligen Programm.</p>{% endif %}
     {% if mac_dev_apps %}
@@ -206,6 +206,50 @@
         <td>{% if e.enabled is sameas false %}<span class="badge">aus</span>{% endif %}</td></tr>{% endfor %}</table>
     {% else %}<p class="muted" style="margin:0">{{ 'Keine Erweiterungen gefunden.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
   </div>
+  <div id="unbar" class="unbar" hidden>
+    <div class="unbar-head"><span><strong id="un-n">0</strong> ausgewählt: <span id="un-names" class="muted"></span></span>
+      <span class="unbar-actions"><button type="button" class="small secondary" id="un-show">Befehl anzeigen</button><button type="button" class="small" data-copy-from="un-cmd">Sammelbefehl kopieren</button><button type="button" class="small secondary" id="un-clear">Auswahl aufheben</button></span></div>
+    <pre id="un-cmd" hidden></pre>
+    <div class="muted" style="font-size:11.5px">Ein Befehl für alles: fragt einmal nach dem Passwort (<code>sudo -v</code>), dann nacheinander je Eintrag. Im Terminal des Macs als angemeldeter Benutzer ausführen, Programme vorher beenden. Löscht ohne Papierkorb – erst prüfen.</div>
+  </div>
+  <script>
+  (function () {
+    var bar = document.getElementById("unbar");
+    if (!bar) return;
+    function q1(s) { return "'" + s.replace(/'/g, "'\\''") + "'"; }
+    function label(cb) {
+      var tr = cb.closest("tr"), cell = tr && tr.cells[0];
+      var t = "", n = cell && cell.firstChild;
+      if (cell) t = (n && n.nodeType === 3 && n.textContent.trim()) ? n.textContent
+        : (cell.querySelector("summary .mono") || cell.firstElementChild || cell).textContent;
+      return t.replace(/\s+/g, " ").trim().slice(0, 80) || "Eintrag";
+    }
+    function update() {
+      var picked = Array.prototype.slice.call(document.querySelectorAll("input.unpick:checked"));
+      var names = picked.map(label), seen = {}, lines = ["sudo -v"];
+      picked.forEach(function (cb, i) {
+        var c = cb.dataset.uncmd;
+        if (seen[c]) return; seen[c] = 1;
+        lines.push("echo " + q1("== " + names[i]));
+        lines.push(c);
+      });
+      lines.push("echo " + q1("== fertig"));
+      document.getElementById("un-n").textContent = picked.length;
+      document.getElementById("un-names").textContent = names.join(", ");
+      document.getElementById("un-cmd").textContent = lines.join("\n");
+      bar.hidden = picked.length === 0;
+    }
+    document.addEventListener("change", function (e) { if (e.target.classList && e.target.classList.contains("unpick")) update(); });
+    document.getElementById("un-show").addEventListener("click", function () {
+      var pre = document.getElementById("un-cmd"); pre.hidden = !pre.hidden;
+      this.textContent = pre.hidden ? "Befehl anzeigen" : "Befehl ausblenden";
+    });
+    document.getElementById("un-clear").addEventListener("click", function () {
+      document.querySelectorAll("input.unpick:checked").forEach(function (cb) { cb.checked = false; }); update();
+    });
+    update();
+  })();
+  </script>
   <script>
   (function () {
     var q = document.getElementById("sw-q");

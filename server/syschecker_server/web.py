@@ -770,6 +770,13 @@ def mac_uninstall(p: dict) -> str:
     return "\n".join(lines)
 
 
+def open_cmd(path: str) -> str:
+    """Deinstallationsprogramm eines Herstellers starten statt löschen – es räumt Dienste, Treiber und Plugins mit ab."""
+    import shlex
+    path = str(path or "")
+    return f"open {shlex.quote(path)}" if path.endswith(".app") and path.startswith("/") and "/../" not in path else ""
+
+
 def brew_uninstall(name: str, cask: bool = False) -> str:
     import shlex
     return f"brew uninstall {'--cask ' if cask else ''}{shlex.quote(name)}" if re.fullmatch(r"[\w@.+-]{1,100}", name) else ""
@@ -805,8 +812,7 @@ def pkg_groups(pkgs: list, apps: list[dict] | None = None) -> list[dict]:
     for p in pkgs or []:
         if isinstance(p, dict) and _PKG_ID.fullmatch(str(p.get("id") or "")):
             groups.setdefault(".".join(p["id"].split(".")[:2]), []).append(p)
-    import shlex
-    helper = re.compile(r"\b(uninstall|deinstall)", re.I)
+    helper = re.compile(r"uninstall|deinstall", re.I)
     out = []
     for key, items in sorted(groups.items(), key=lambda kv: kv[0].lower()):
         items.sort(key=lambda p: p["id"].lower())
@@ -818,7 +824,7 @@ def pkg_groups(pkgs: list, apps: list[dict] | None = None) -> list[dict]:
         versions = sorted({str(p.get("version") or "") for p in items} - {""})
         out.append({"key": key, "packages": items, "installed": max(times) if times else None,
                     "version": versions[0] if len(versions) == 1 else "", "uninstaller": unin,
-                    "open_cmd": f"open {shlex.quote(unin)}" if unin else "",
+                    "open_cmd": open_cmd(unin),
                     "cmd": pkg_uninstall(items, key.split(".")[-1])})
     return out
 
@@ -1009,7 +1015,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["packages"] = db.query("SELECT name, arch, version, source, path, bundle_id FROM packages WHERE host_id = ? "
                                    "AND name LIKE ? ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
         if host.get("os_id") == "macos":
-            ctx["mac_uninstall"], ctx["brew_uninstall"] = mac_uninstall, brew_uninstall
+            ctx["mac_uninstall"], ctx["brew_uninstall"], ctx["open_cmd"] = mac_uninstall, brew_uninstall, open_cmd
             ctx["mac_pkg_groups"] = pkg_groups(((((host.get("facts") or {}).get("macos") or {}).get("extra") or {})
                                                 .get("installer_packages")), ctx["packages"])
             # Anmelde-/Hintergrundobjekte: aktiv zuerst, dann ausgeschaltet, dann nicht erlaubt – je Gruppe nach Name
@@ -1023,7 +1029,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
             # Deinstallationshelfer („Uninstall JDownloader“, „… Uninstaller“) gehören zum Programm – ausblenden;
             # interne Kennungen ohne eigenen Programmnamen (com.apple.ctcategories, group.is.workflow – Helfer in
             # Datencontainern, meldet der Agent ab 0.2.3-mac nicht mehr) ebenso
-            helper = re.compile(r"^(uninstall|deinstall)\b|\b(uninstaller|deinstallieren)$", re.I)
+            helper = re.compile(r"^(uninstall|deinstall)\b|(uninstaller|deinstallieren)$", re.I)
             internal = re.compile(r"^(com\.apple\.|group\.)[\w.-]+$")
             # selbst gebaut (Xcode): Agent meldet source „development“ (Build-Ordner oder Entwicklungs-Signatur);
             # ältere Agents: am Pfad bzw. am Testläufer-Namen erkennen

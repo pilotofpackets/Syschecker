@@ -181,6 +181,10 @@ def test_uninstaller_only_hidden_when_program_exists(app, client, web):
     assert "1 Deinstallationsprogramm(e) ausgeblendet" in page
     # TeamViewer selbst fehlt: unter seinem Namen, mit Hinweis
     assert ">TeamViewer <span" in user_part and "nur Deinstallationsprogramm gefunden" in user_part
+    # … und dann wird das Deinstallationsprogramm gestartet, nicht gelöscht (es räumt Dienste und Plugins mit ab)
+    row = user_part.split(">TeamViewer <span", 1)[1].split("</tr>", 1)[0]
+    assert "<summary>deinstallieren</summary>" in row and "open &#39;/Applications/TeamViewer Uninstaller.app&#39;" in row
+    assert "rm -rf" not in row
 
 
 @pytest.mark.skipif(not NODE, reason="node nicht installiert")
@@ -326,6 +330,9 @@ def test_software_page_uninstall_commands_and_order(app, client, web):
     assert "for id in com.teamviewer.remoteaudiodriver com.teamviewer.teamviewer; do" in sw
     assert "schon entfernt" in sw and "sudo pkgutil --forget &#34;$id&#34;" in sw and "bad id" not in sw
     assert "open &#39;/Library/Application Support/TeamViewer/TeamViewer Uninstaller.app&#39;" in sw
+    # mehrere anhaken: je Befehl ein Häkchen mit dem Befehl, eine Leiste für den Sammelbefehl
+    assert sw.count('class="unpick"') >= 4 and 'id="unbar"' in sw and 'data-copy-from="un-cmd"' in sw
+    assert 'data-uncmd="brew uninstall nginx"' in sw
     # Programm im Herstellerordner unter Application Support (JDownloader): aufgeführt, Ordner ohne sudo entfernen
     from syschecker_server.web import mac_uninstall
     cmd = mac_uninstall({"name": "JDownloader2", "bundle_id": "org.jdownloader.launcher",

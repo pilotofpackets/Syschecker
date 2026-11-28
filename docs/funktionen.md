@@ -110,6 +110,8 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
 - **Mac im Detail:** Autostart (Anmelde-/Hintergrundobjekte, LaunchAgents/Daemons mit Signatur), Berechtigungen
   (Festplattenvollzugriff, Bildschirmaufnahme …), Akku, Time Machine, Startsicherheit, Konfigurationsprofile,
   Browser-Erweiterungen (Safari, Chrome, Edge, Firefox …), Freigaben, Bluetooth, Drucker. [macos.md](macos.md)
+- **Mac-Programme aufräumen:** je Programm, Homebrew-Paket und Installer-Paket (je Hersteller) ein Befehl zum
+  Entfernen; mehrere anhaken → **ein Sammelbefehl**. Kein Fernlöschen – ausgeführt wird von Hand im Terminal.
 - **Netzwerk auf einen Blick** (Übersicht jeder Maschine): aktive Karte, IP, Gateway, DNS-Server und Suchdomänen –
   jeweils ob **automatisch (DHCP)** oder **statisch**.
 

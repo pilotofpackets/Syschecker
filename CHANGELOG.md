@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Mac: mehrere Programme auf einmal entfernen.** Unter *Programme* je Eintrag ein Häkchen; die Leiste unten fasst
+  alle gewählten Befehle zu **einem** zusammen (Programme, Homebrew, Installer-Pakete, Deinstallationsprogramme) –
+  einmal Passwort (`sudo -v`), dann nacheinander mit Überschrift je Eintrag.
 - **Mac-Programme vollständig:** Der Agent durchsucht zusätzlich die Programme-Ordner und die Herstellerordner unter
   `Application Support` (z. B. JDownloader) – auch was `system_profiler` nicht kennt; Herkunft über die Signatur.
   Je Programm ein Befehl **„entfernen“** zum Kopieren (App/Herstellerordner und Reste unter `~/Library`; Homebrew
@@ -166,6 +169,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- macOS: Ist von einem Programm nur noch das Deinstallationsprogramm da (z. B. TeamViewer), bietet die Liste
+  **„deinstallieren“** (`open …`) an statt es zu löschen – sonst blieben Dienste, Treiber und Anmelde-Plugins zurück.
 - macOS, Installer-Pakete: je Hersteller **ein** Eintrag mit **einem** Befehl (TeamViewer: acht Pakete). Der Befehl
   liest den Ort aus der Quittung, überspringt schon entfernte Pakete („keine Quittung mehr“) statt abzubrechen und
   räumt leere Herstellerordner auf; liegt ein Deinstallationsprogramm des Herstellers bei, steht es daneben.
