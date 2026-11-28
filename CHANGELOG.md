@@ -21,6 +21,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Agents: Linux 0.11.27 aus den DHCP-Leases (systemd-networkd, NetworkManager, dhclient), Windows 0.14.1-win aus der
   Registry (`NameServer`/`DhcpNameServer`), macOS 0.2.3-mac aus `ipconfig getpacket`; Bericht-Felder
   `net.dns.servers_source`/`search_source`.
+- **Mac: Homebrew und Installer-Pakete** (Agent 0.2.4-mac): Homebrew-Pakete (gewünscht/Abhängigkeit, als Dienst
+  eingerichtet), Casks mit Hinweis auf neuere Version; über den macOS-Installer installierte Pakete (`.pkg`, z. B.
+  MySQL) – im Reiter *Programme*. `brew` selbst wird nicht ausgeführt.
+- **DNS gemischt:** bei „teils DHCP, teils statisch“ steht jetzt je Server die Herkunft und was der DHCP-Server gemeldet
+  hat (Bericht-Feld `net.dns.servers_dhcp`).
 - **Mac: selbst gebaute Apps** (Xcode-Build-Ordner, Entwicklungs- oder Ad-hoc-Signatur) als eigene Liste
   „Selbst gebaut (Entwicklung)“ – nicht als installierte Programme, nicht für veraltete Programme.
 - **Mac-Programme:** Pfad je Programm, sortierbar nach Name oder Herkunft; Deinstallationshelfer nur ausgeblendet, wenn

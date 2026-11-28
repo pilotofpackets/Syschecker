@@ -584,6 +584,7 @@ function getNet() {
                              out(ALF + ' --getstealthmode'), out(ALF + ' --listapps'));
     const dns = parseScutilDns(out('/usr/sbin/scutil --dns'));
     dns.servers_source = dnsSource(dns.servers, fromDhcp.servers);
+    dns.servers_dhcp = fromDhcp.servers.filter((v, i, l) => l.indexOf(v) === i).slice(0, 10);
     dns.search_source = dnsSource(dns.search, fromDhcp.search);
     return { flat: flat, net: { interfaces: ifaces, routes: routes, listening: listening, dns: dns, firewall: fw } };
 }
@@ -804,6 +805,54 @@ function parsePrinters(text, defText) {
         .map(m => ({ name: m[1], uri: m[2].replace(/\/\/[^@/]*@/, '//').slice(0, 200), default: m[1] === def })).slice(0, 50);
 }
 
+// Homebrew: nur die Installationsordner lesen (brew als root ist verboten und würde sich ggf. selbst aktualisieren).
+// „find …/Cellar -mindepth 2 -maxdepth 2“ liefert …/Cellar/<formel>/<version>
+function parseBrewTree(text, base) {
+    const out = {};
+    for (const line of String(text || '').split('\n')) {
+        if (!line.startsWith(base + '/')) continue;
+        const parts = line.slice(base.length + 1).split('/');
+        if (parts.length !== 2 || parts[0].startsWith('.') || parts[1].startsWith('.')) continue;
+        (out[parts[0]] = out[parts[0]] || []).push(parts[1]);
+    }
+    return Object.keys(out).sort().map(n => ({ name: n, version: out[n].sort(compareVersion).pop() }));
+}
+
+function collectHomebrew(autostart) {
+    const prefix = ['/opt/homebrew', '/usr/local'].find(p => sh('/bin/test -d ' + q(p + '/Cellar')).code === 0 ||
+                                                               sh('/bin/test -d ' + q(p + '/Caskroom')).code === 0);
+    if (!prefix) return null;
+    const cellar = prefix + '/Cellar', caskroom = prefix + '/Caskroom';
+    const formulae = parseBrewTree(out('/usr/bin/find ' + q(cellar) + ' -mindepth 2 -maxdepth 2 -type d'), cellar).slice(0, 500);
+    const services = {};
+    for (const a of autostart || []) {
+        const m = /^homebrew\.mxcl\.(.+)$/.exec(a.label || '');
+        if (m) services[m[1]] = a.scope === 'system_daemon' ? 'system' : 'user';
+    }
+    for (const f of formulae) {
+        let r = {};
+        try { r = JSON.parse(sys.read(cellar + '/' + f.name + '/' + f.version + '/INSTALL_RECEIPT.json') || '{}'); } catch (e) { r = {}; }
+        f.requested = r.installed_on_request !== false;        // ohne Quittung: als gewünscht zählen
+        if (services[f.name]) f.service = services[f.name];
+    }
+    const casks = parseBrewTree(out('/usr/bin/find ' + q(caskroom) + ' -mindepth 2 -maxdepth 2 -type d'), caskroom).slice(0, 300);
+    return { prefix: prefix, formulae: formulae, casks: casks };
+}
+
+// Mit dem macOS-Installer installierte Pakete (.pkg, z. B. MySQL, Treiber, Agenten): Quittungen von pkgutil,
+// ohne Apples eigene
+function parsePkgInfo(text) {
+    const get = (k) => ((new RegExp('^' + k + ':\\s*(.*)$', 'm')).exec(String(text || '')) || [])[1] || '';
+    const t = parseInt(get('install-time'), 10);
+    return { id: get('package-id'), version: get('version'), location: get('location'), installed: isNaN(t) ? null : t };
+}
+
+function collectPkgReceipts() {
+    const ids = out('/usr/sbin/pkgutil --pkgs').split('\n').map(x => x.trim())
+        .filter(x => x && !/^com\.apple\./.test(x)).slice(0, 150);
+    return ids.map(id => Object.assign(parsePkgInfo(out('/usr/sbin/pkgutil --pkg-info ' + q(id))), { id: id }));
+}
+
 function homes() {
     return parseDsclUsers(out('/usr/bin/dscl . -readall /Users RecordName UniqueID UserShell'), '')
         .map(u => ({ name: u.name, uid: u.uid, home: '/Users/' + u.name }))
@@ -876,6 +925,7 @@ function collectBrowserExtensions(users, user) {
 
 function collectExtras() {
     const users = homes();
+    const autostart = collectAutostart(users);
     const user = consoleUser();
     // Berechtigungen: TCC-Datenbanken – lesbar nur mit Festplattenvollzugriff für osascript
     const tcc = { readable: false, items: [] };
@@ -908,7 +958,9 @@ function collectExtras() {
     const disabled = out('/bin/launchctl print-disabled system');
     const tmPrefs = out('/usr/bin/defaults read /Library/Preferences/com.apple.TimeMachine');
     return {
-        autostart: collectAutostart(users),
+        autostart: autostart,
+        homebrew: collectHomebrew(autostart),
+        installer_packages: collectPkgReceipts(),
         background_items: parseBtm(out('/usr/bin/sfltool dumpbtm')),
         permissions: tcc,
         battery: parseBattery(out('/usr/sbin/system_profiler -json SPPowerDataType')),
@@ -1491,5 +1543,5 @@ if (typeof module !== 'undefined') {                 // node (Tests)
         parseCpuSum, metricAdd, metricTake, metricAck, measureLoad, parseDhcpPacket, dnsSource, isRealApp,
         parseCodesign, parseLaunchPlist, parseBtm, parseTcc, parseBattery, parseTmDestinations, lastTmBackup,
         parseProfiles, chromeName, parseFirefoxAddons, parsePluginkit, launchdEnabled, parseBluetooth, parsePrinters,
-        collectExtras, isDevBuildPath, devSignature, markDevBuilds };
+        collectExtras, isDevBuildPath, devSignature, markDevBuilds, parseBrewTree, parsePkgInfo };
 }

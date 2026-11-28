@@ -49,6 +49,7 @@ def summary(facts: dict | None) -> dict | None:
             "gateway4": gw4, "gateway6": gw6,
             "dns": [s for s in dns.get("servers") or [] if isinstance(s, str)][:8],
             "dns_source": dns.get("servers_source") if dns.get("servers_source") in SOURCES else "",
+            "dns_dhcp": [s for s in dns.get("servers_dhcp") or [] if isinstance(s, str)][:10],
             "search": [s for s in dns.get("search") or [] if isinstance(s, str)][:8],
             "search_source": dns.get("search_source") if dns.get("search_source") in SOURCES else "",
             "others": others[:6]}

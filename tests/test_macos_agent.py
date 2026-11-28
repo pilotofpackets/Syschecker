@@ -176,7 +176,8 @@ def test_report_from_macos_commands(tmp_path):
     assert rep["net"]["routes"] == [{"dst": "default", "gateway": "10.20.0.1", "dev": "en0", "family": "inet"}]
     # DNS-Server kommen per DHCP, die Suchdomäne ist fest eingetragen (nicht im DHCP-Paket)
     assert rep["net"]["dns"] == {"servers": ["10.20.0.10", "10.20.0.11"], "search": ["firma.lan"],
-                                 "servers_source": "dhcp", "search_source": "static"}
+                                 "servers_source": "dhcp", "search_source": "static",
+                                 "servers_dhcp": ["10.20.0.10", "10.20.0.11"]}
     ports = {(p["proto"], p["port"]): p for p in rep["net"]["listening"]}
     assert set(ports) == {("tcp", 22), ("tcp6", 22), ("tcp", 49152), ("tcp", 3000), ("udp", 5353), ("tcp", 8801)}
     assert ports[("tcp", 8801)]["path"] == "/Applications/zoom.us.app/Contents/MacOS/zoom.us"

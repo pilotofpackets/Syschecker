@@ -898,6 +898,11 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                 user_apps.reverse()
             ctx["sort"] = sort
             ctx["mac_user_apps"], ctx["mac_uninstallers"] = _split_uninstallers(user_apps, helper)
+            brew = ((host.get("facts") or {}).get("macos") or {}).get("extra", {}).get("homebrew") or {}
+            tokens = [c.get("name") for c in brew.get("casks") or [] if isinstance(c, dict) and c.get("name")]
+            ctx["cask_latest"] = {r["token"]: r["version"] for r in db.query(
+                "SELECT token, version FROM cask_catalog WHERE token IN (%s)" % ",".join("?" * len(tokens)),
+                tuple(tokens))} if tokens else {}
             ctx["mac_apple_apps"] = [p for p in ctx["packages"] if (p["source"] or "") == "apple" and not is_dev(p)]
         ctx["services"] = db.query("SELECT * FROM services WHERE host_id = ? ORDER BY name COLLATE NOCASE", (host_id,))
         ctx["users"] = db.query("SELECT * FROM host_users WHERE host_id = ? ORDER BY admin DESC, name", (host_id,))

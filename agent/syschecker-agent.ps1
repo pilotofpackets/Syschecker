@@ -196,7 +196,7 @@ function Get-Net {
     }
     return @{ flat = $flat; net = @{ interfaces = $interfaces; routes = $routes; listening = @(Get-Listening)
                                      dns = @{ servers = $servers; search = $search; servers_source = $serverSource
-                                              search_source = $searchSource }
+                                              search_source = $searchSource; servers_dhcp = @($dhcpDns | Select-Object -Unique) }
                                      firewall = @{ type = 'windows'; tool = 'windows'; active = $active; profiles = $fw
                                                    default_incoming = $defaultIn; profile_default_in = $profDefault
                                                    profile_allow_rules = $profRules; active_profiles = $netProfiles

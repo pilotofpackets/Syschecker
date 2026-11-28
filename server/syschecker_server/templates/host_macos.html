@@ -156,6 +156,26 @@
         {% for p in mac_apple_apps %}<tr><td>{{ p.name }}{% if p.path %}<div class="muted mono" style="font-size:11.5px;word-break:break-all">{{ p.path }}</div>{% endif %}</td><td class="mono">{{ p.version }}</td></tr>{% else %}<tr><td colspan="2" class="muted">Keine.</td></tr>{% endfor %}</table>
     </details>
   </div>
+  {% set brew = ex.homebrew %}
+  <div class="panel">
+    <h2 style="margin-top:0">Homebrew{% if brew %} <span class="muted" style="font-weight:400">{{ (brew.formulae or [])|selectattr('requested')|list|length }} Pakete · {{ (brew.casks or [])|length }} Casks</span>{% endif %}</h2>
+    {% if brew %}
+    <p class="muted" style="font-size:12px">Gelesen aus <code>{{ brew.prefix }}</code> (Cellar/Caskroom) – <code>brew</code> selbst führt der Agent nicht aus. „Dienst“: per <code>brew services</code> eingerichtet und startet automatisch.</p>
+    {% set wanted = (brew.formulae or [])|selectattr('requested')|list %}{% set deps = (brew.formulae or [])|rejectattr('requested')|list %}
+    {% if wanted %}<table><tr><th>Paket</th><th>Version</th><th></th></tr>
+      {% for f in wanted %}<tr><td class="mono">{{ f.name }}</td><td class="mono">{{ f.version }}</td><td>{% if f.service %}<span class="badge warn" title="startet automatisch {{ 'als root (System)' if f.service == 'system' else 'beim Anmelden' }}">Dienst{{ ' (System)' if f.service == 'system' }}</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+    {% if deps %}<details style="margin-top:8px"><summary class="muted">{{ deps|length }} Abhängigkeiten (automatisch mitinstalliert)</summary><p class="mono" style="font-size:12px">{% for f in deps %}{{ f.name }} {{ f.version }}{{ ', ' if not loop.last }}{% endfor %}</p></details>{% endif %}
+    {% if brew.casks %}<h3 style="margin:12px 0 4px">Casks (Programme über Homebrew)</h3><table><tr><th>Cask</th><th>Version</th><th></th></tr>
+      {% for c in brew.casks %}{% set latest = cask_latest.get(c.name) %}<tr><td class="mono">{{ c.name }}</td><td class="mono">{{ c.version }}</td><td>{% if latest and latest != c.version and c.version != 'latest' %}<span class="badge warn">neuer: {{ latest }}</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+    {% else %}<p class="muted" style="margin:0">{{ 'Kein Homebrew installiert.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Mit Installer installiert (.pkg) <span class="muted" style="font-weight:400">{{ (ex.installer_packages or [])|length }}</span></h2>
+    <p class="muted" style="font-size:12px">Pakete, die über den macOS-Installer kamen (z. B. MySQL, Treiber, VPN- oder Sicherheits-Agenten) – laut Quittung (<code>pkgutil</code>), ohne Apples eigene. Läuft etwas davon als Dienst, steht es auch unter <a href="?tab=autostart">Autostart</a>.</p>
+    {% if ex.installer_packages %}<table><tr><th>Paket</th><th>Version</th><th>Installiert</th><th>Ort</th></tr>
+      {% for p in ex.installer_packages|sort(attribute='id') %}<tr><td class="mono" style="word-break:break-all">{{ p.id }}</td><td class="mono">{{ p.version }}</td><td class="muted">{{ p.installed|dt if p.installed else '' }}</td><td class="mono muted" style="font-size:12px;word-break:break-all">/{{ p.location }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted" style="margin:0">{{ 'Keine.' if ex else 'Meldet der Agent ab 0.2.4-mac.' }}</p>{% endif %}
+  </div>
   <div class="panel">
     <h2 style="margin-top:0">Browser-Erweiterungen <span class="muted" style="font-weight:400">{{ (ex.browser_extensions or [])|length }}</span></h2>
     <p class="muted" style="font-size:12px">Safari, Chrome, Edge, Brave, Firefox, Vivaldi, Arc, Opera und Chromium – je Benutzer und Profil. Erweiterungen sehen oft alles, was im Browser passiert; Unbekanntes lohnt einen Blick.</p>

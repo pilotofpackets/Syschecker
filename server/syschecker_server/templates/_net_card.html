@@ -10,7 +10,7 @@
     {% for a in ns.v6 %}<dt>{{ 'IPv6' if loop.first }}</dt><dd><span class="mono" style="word-break:break-all">{{ a.address }}{{ '/' ~ a.prefix if a.prefix is not none }}</span>{% if a.dhcp %} <span class="badge" title="automatisch (DHCPv6 oder SLAAC)">automatisch</span>{% endif %}</dd>{% endfor %}
     {% if ns.mac %}<dt>MAC</dt><dd class="mono">{{ ns.mac }}</dd>{% endif %}
     <dt>Gateway</dt><dd class="mono">{{ ns.gateway4 or '–' }}{% if ns.gateway6 %}<br>{{ ns.gateway6 }}{% endif %}</dd>
-    <dt>DNS-Server</dt><dd>{% if ns.dns %}<span class="mono">{{ ns.dns|join(', ') }}</span> {{ src(ns.dns_source) }}{% else %}–{% endif %}</dd>
+    <dt>DNS-Server</dt><dd>{% if ns.dns and ns.dns_source == 'mixed' %}{% for d in ns.dns %}<div><span class="mono">{{ d }}</span> {{ src('dhcp' if d in ns.dns_dhcp else 'static') }}</div>{% endfor %}{% if ns.dns_dhcp %}<div class="muted" style="font-size:12px">vom DHCP-Server gemeldet: <span class="mono">{{ ns.dns_dhcp|join(', ') }}</span></div>{% endif %}{% elif ns.dns %}<span class="mono">{{ ns.dns|join(', ') }}</span> {{ src(ns.dns_source) }}{% else %}–{% endif %}</dd>
     <dt>Suchdomänen</dt><dd>{% if ns.search %}<span class="mono">{{ ns.search|join(', ') }}</span> {{ src(ns.search_source) }}{% else %}–{% endif %}</dd>
     {% if ns.others %}<dt>Weitere aktiv</dt><dd class="muted">{{ ns.others|join(', ') }}</dd>{% endif %}
   </dl>

@@ -67,9 +67,21 @@ def test_collect_extras(tmp_path):
         ["SPBluetoothDataType", json.dumps({"SPBluetoothDataType": [{"controller_properties": {"controller_state": "attrib_on"},
                                                                      "device_connected": [{"AirPods Pro": {}}]}]})],
         ["lpstat -v", "device for HP_LaserJet: ipp://drucker.firma.lan/ipp/print"], ["lpstat -d", "system default destination: HP_LaserJet"],
+        ["test -d '/opt/homebrew/Cellar'", ""],
+        ["find '/opt/homebrew/Cellar'", "/opt/homebrew/Cellar/nginx/1.27.2\n/opt/homebrew/Cellar/nginx/1.27.3\n"
+                                        "/opt/homebrew/Cellar/pcre2/10.44"],
+        ["find '/opt/homebrew/Caskroom'", "/opt/homebrew/Caskroom/firefox/133.0"],
+        ["ls '/Users/anna/Library/LaunchAgents'", "homebrew.mxcl.nginx.plist"],
+        ["plutil -convert json -o - '/Users/anna/Library/LaunchAgents/homebrew.mxcl.nginx.plist'",
+         json.dumps({"Label": "homebrew.mxcl.nginx", "ProgramArguments": ["/opt/homebrew/opt/nginx/bin/nginx"]})],
+        ["pkgutil --pkgs", "com.apple.pkg.Core\ncom.mysql.mysql\n"],
+        ["pkgutil --pkg-info 'com.mysql.mysql'", "package-id: com.mysql.mysql\nversion: 8.4.3\nlocation: usr/local/mysql\n"
+                                                  "install-time: 1732000000"],
     ]
     files = {chrome: json.dumps({"name": "__MSG_extName__", "version": "1.60.0", "default_locale": "en"}),
              chrome.replace("manifest.json", "_locales/en/messages.json"): json.dumps({"extName": {"message": "uBlock Origin"}}),
+             "/opt/homebrew/Cellar/pcre2/10.44/INSTALL_RECEIPT.json": json.dumps({"installed_on_request": False}),
+             "/opt/homebrew/Cellar/nginx/1.27.3/INSTALL_RECEIPT.json": json.dumps({"installed_on_request": True}),
              ff + "extensions.json": json.dumps({"addons": [
                  {"id": "{446900e4-71c2-419f-a6a7-df9c091e268b}", "type": "extension", "location": "app-profile",
                   "version": "2024.11", "active": True, "defaultLocale": {"name": "Bitwarden"}},
@@ -81,7 +93,8 @@ def test_collect_extras(tmp_path):
     assert r.returncode == 0, r.stderr
     ex = json.loads(r.stdout)
     auto = ex["autostart"]
-    assert [a["label"] for a in auto] == ["com.docker.vmnetd"] and auto[0]["signature"]["team"] == "9BNSXJN65R"
+    assert [a["label"] for a in auto] == ["com.docker.vmnetd", "homebrew.mxcl.nginx"]
+    assert auto[0]["signature"]["team"] == "9BNSXJN65R" and auto[1]["scope"] == "user:anna"
     assert ex["background_items"][0]["name"] == "Docker" and ex["background_items"][0]["enabled"]
     assert ex["permissions"]["readable"] is False
     assert ex["battery"] == {"cycles": 213, "condition": "Good", "max_capacity": 89, "charge": 81, "charging": False}
@@ -93,6 +106,12 @@ def test_collect_extras(tmp_path):
     assert names == {("Chrome", "uBlock Origin"), ("Firefox", "Bitwarden"), ("Safari", "1Password")}
     assert ex["sharing"]["file_sharing"] is True and ex["sharing"]["remote_login"] is False
     assert ex["bluetooth"]["connected"] == ["AirPods Pro"] and ex["printers"][0]["default"]
+    brew = ex["homebrew"]
+    assert brew["prefix"] == "/opt/homebrew" and brew["casks"] == [{"name": "firefox", "version": "133.0"}]
+    assert brew["formulae"] == [{"name": "nginx", "version": "1.27.3", "requested": True, "service": "user"},
+                                {"name": "pcre2", "version": "10.44", "requested": False}]
+    assert ex["installer_packages"] == [{"id": "com.mysql.mysql", "version": "8.4.3", "location": "usr/local/mysql",
+                                         "installed": 1732000000}]
 
 
 def test_mac_pages_show_extras(app, client, web, tmp_path):
@@ -108,7 +127,12 @@ def test_mac_pages_show_extras(app, client, web, tmp_path):
         "browser_extensions": [{"browser": "Firefox", "name": "Bitwarden", "user": "anna", "id": "x", "version": "1"}],
         "sharing": {"file_sharing": True, "remote_login": False},
         "bluetooth": {"on": True, "connected": ["AirPods Pro"]},
-        "printers": [{"name": "HP_LaserJet", "uri": "ipp://drucker", "default": True}]}
+        "printers": [{"name": "HP_LaserJet", "uri": "ipp://drucker", "default": True}],
+        "homebrew": {"prefix": "/opt/homebrew", "formulae": [{"name": "nginx", "version": "1.27.3", "requested": True,
+                                                             "service": "user"},
+                                                            {"name": "pcre2", "version": "10.44", "requested": False}],
+                     "casks": [{"name": "firefox", "version": "131.0"}]},
+        "installer_packages": [{"id": "com.mysql.mysql", "version": "8.4.3", "location": "usr/local/mysql"}]}
     creds = enroll(client, "mac01")
     a = TestClient(app)
     a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
@@ -124,7 +148,9 @@ def test_mac_pages_show_extras(app, client, web, tmp_path):
     assert "com.evil.helper" in auto and "nicht signiert" in auto and "Docker Inc" in auto
     priv = web.get(f"/hosts/{hid}?tab=privacy").text
     assert "Festplattenvollzugriff" in priv and "com.apple.Terminal" in priv and "heikel" in priv
-    assert "Bitwarden" in web.get(f"/hosts/{hid}?tab=software").text
+    sw = web.get(f"/hosts/{hid}?tab=software").text
+    assert "Bitwarden" in sw and "nginx" in sw and "1 Abhängigkeiten" in sw and "com.mysql.mysql" in sw
+    assert ">Dienst<" in sw
     assert "com.firma.wifi" in web.get(f"/hosts/{hid}?tab=security").text
     # ohne Festplattenvollzugriff: klarer Hinweis samt Abwägung
     db = app.state.db

@@ -2033,6 +2033,8 @@ def dns_with_source(dns: dict, interfaces: list, lease: dict = None) -> dict:
     out = dict(dns)
     out["servers_source"] = dns_source(dns.get("servers") or [], servers)
     out["search_source"] = dns_source(dns.get("search") or [], search)
+    if servers is not None:
+        out["servers_dhcp"] = sorted(set(servers))[:10]          # was der DHCP-Server vorgibt (zur Anzeige je Server)
     return out
 
 

@@ -84,6 +84,8 @@ Stündlich liest der Agent zusätzlich – nur lesend, nichts wird geändert:
 | **Startsicherheit**: Apple-Chip *volle/reduzierte/eingeschränkte Sicherheit*; Intel Secure Boot und Firmware-Passwort | Übersicht → System | `bputil -d` bzw. `nvram`, `firmwarepasswd -check` |
 | **Konfigurationsprofile** (Gerät und Benutzer) mit Organisation und Kennung | Reiter *Sicherheit* | `profiles show -all` |
 | **Browser-Erweiterungen**: Safari (inkl. Inhaltsblocker), Chrome, Edge, Brave, Chromium, Vivaldi, Arc, Opera, **Firefox** – je Benutzer und Profil, mit Version | Reiter *Programme* | `pluginkit` (Safari, als angemeldeter Benutzer), `manifest.json` der Chromium-Browser, `extensions.json` von Firefox (ohne eingebaute) |
+| **Homebrew**: Pakete (auf Wunsch installiert, Abhängigkeiten eingeklappt), Dienste per `brew services`, Casks mit Hinweis auf neuere Version (Homebrew-Katalog) | Reiter *Programme* | Ordner `/opt/homebrew` bzw. `/usr/local` (`Cellar`, `Caskroom`, `INSTALL_RECEIPT.json`) – `brew` selbst wird nicht ausgeführt |
+| **Mit dem Installer installiert** (`.pkg`, z. B. MySQL, Treiber, VPN-/Sicherheits-Agenten) mit Version, Datum, Ort – ohne Apples eigene | Reiter *Programme* | `pkgutil --pkgs`, `pkgutil --pkg-info` |
 | **Freigaben**: SSH, Bildschirmfreigabe, Entfernte Verwaltung, Datei-, Internet- und Druckerfreigabe | Übersicht → System | `launchctl print-disabled`, `cupsctl`, NAT-Einstellung |
 | **Bluetooth** (an/aus, verbundene und gekoppelte Geräte) und **Drucker** (Standarddrucker, Adresse ohne Zugangsdaten) | Übersicht → Hardware | `system_profiler SPBluetoothDataType`, `lpstat` |
 

@@ -71,7 +71,14 @@ def test_overview_tiles(app, client, web):
     rep["net"] = NET
     assert a.post("/api/v1/agent/report", json=rep).status_code == 200
     page = web.get(f"/hosts/{creds['host_id']}").text
-    assert "10.20.1.1" in page and "teils DHCP, teils statisch" in page and "automatisch (DHCP)" in page
+    assert "10.20.1.1" in page and "automatisch (DHCP)" in page
+    # gemischt: je Server die Herkunft und was der DHCP-Server gemeldet hat (statt nur „teils, teils“)
+    import json as _json
+    db.execute("UPDATE hosts SET facts_json = REPLACE(facts_json, '\"servers_source\": \"mixed\"', "
+               "'\"servers_source\": \"mixed\", \"servers_dhcp\": [\"10.20.0.10\"]') WHERE id = ?", (creds["host_id"],))
+    assert _json.loads(db.one("SELECT facts_json FROM hosts WHERE id = ?", (creds["host_id"],))["facts_json"])["net"]["dns"]["servers_dhcp"]
+    page = web.get(f"/hosts/{creds['host_id']}").text
+    assert "vom DHCP-Server gemeldet" in page and ">statisch<" in page
     # macOS und Windows: eigene Kachel „Netzwerk“ neben der Hardware
     for os_id, name in (("macos", "mac01"), ("windows", "win01")):
         c2 = enroll(client, name)
