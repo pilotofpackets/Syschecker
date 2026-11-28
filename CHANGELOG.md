@@ -172,6 +172,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- Veraltete Programme (Mac): Apples eigene Programme (Herkunft „apple“ oder unter `/System/`) werden nicht mehr
+  gegen gleichnamige Fremdprogramme im Homebrew-Katalog verglichen – z. B. „Batteries 1.0 → 3.1.5“ war falsch.
 - macOS: Ist von einem Programm nur noch das Deinstallationsprogramm da (z. B. TeamViewer), bietet die Liste
   **„deinstallieren“** (`open …`) an statt es zu löschen – sonst blieben Dienste, Treiber und Anmelde-Plugins zurück.
 - macOS, Installer-Pakete: je Hersteller **ein** Eintrag mit **einem** Befehl (TeamViewer: acht Pakete). Der Befehl

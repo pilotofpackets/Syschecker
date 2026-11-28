@@ -126,7 +126,7 @@ wir ab.
   der Rest gesammelt). macOS kürzt lange Mitteilungen ab, und ein Klick auf eine Skript-Mitteilung öffnet nur den
   (leeren) Skripteditor – das lässt sich ohne eigene, signierte App nicht ändern. Per API: `mac_notify` mit
   `message` und optional `items` (bis 10 × `{title, message}`).
-- **Veraltete Programme** (Chrome, Firefox, Zoom, VLC …) erkennt der Server über den öffentlichen Homebrew-Katalog (neu geladen standardmäßig alle 2 Stunden, einstellbar; Programme, die Homebrew nicht kennt, fehlen) – siehe [clients.md](clients.md#veraltete-programme).
+- **Veraltete Programme** (Chrome, Firefox, Zoom, VLC …) erkennt der Server über den öffentlichen Homebrew-Katalog (neu geladen standardmäßig alle 2 Stunden, einstellbar; Programme, die Homebrew nicht kennt, fehlen; Abgleich über den Programmnamen – Apples eigene Programme bleiben außen vor, die kommen über die Softwareupdates) – siehe [clients.md](clients.md#veraltete-programme).
 - **Automatische Updates einschalten** (Job/Fix): setzt prüfen, laden, Sicherheits-Antworten, macOS-Updates und
   App-Store-Updates. Ein MDM-Profil überschreibt das.
 - **Firewall-Auswertung:** die macOS-Firewall arbeitet je Programm. „Von außen“ wertet „alle blockieren“, die

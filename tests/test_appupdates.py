@@ -148,6 +148,13 @@ def test_macos_outdated_apps(app, client, api, web):
     stored = db.one("SELECT params_json FROM jobs WHERE id = ?", (r.json()["job_id"],))["params_json"]
     assert json.loads(stored)["items"] == [{"title": "Up date", "message": "neu"}]
     assert api.post(f"/api/v1/hosts/{hid}/jobs", json={"type": "app_update", "params": {"all": True}}).status_code == 400
+    # Apples eigene Programme nie gegen gleichnamige Fremdprogramme im Katalog („Batteries“ 1.0 ≠ Cask 3.1.5)
+    db.execute("INSERT INTO cask_catalog(app, token, version) VALUES('batteries', 'batteries', '3.1.5')")
+    db.execute("INSERT INTO cask_catalog(app, token, version) VALUES('safari', 'safari-x', '99.0')")
+    db.execute("INSERT INTO packages(host_id, name, arch, version, source, path) VALUES(?, 'Batteries', '', '1.0', "
+               "NULL, '/System/Library/CoreServices/Batteries.app')", (hid,))
+    appupdates.compute_macos(db, hid)
+    assert {r["name"] for r in appupdates.outdated(db, hid)} == {"Google Chrome", "VLC"}
     # Katalog neu: VLC aktuell
     appupdates.sync_casks(db, fetch=lambda url: json.dumps(CASKS[:2]).encode())
     assert {r["name"] for r in appupdates.outdated(db, hid)} == {"Google Chrome"}

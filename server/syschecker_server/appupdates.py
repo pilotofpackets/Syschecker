@@ -246,14 +246,17 @@ def ingest_windows(db: Database, host_id: str, raw) -> int:
 
 
 def compute_macos(db: Database, host_id: str) -> int:
-    """Programme eines Macs mit dem Homebrew-Katalog vergleichen (Apple-eigene Programme kommen über
-    softwareupdate)."""
+    """Programme eines Macs mit dem Homebrew-Katalog vergleichen. Abgeglichen wird über den Namen – Apples eigene
+    Programme (Herkunft „apple“ oder unter /System/) bleiben deshalb draußen: die kommen über softwareupdate, und
+    ein gleichnamiges Fremdprogramm im Katalog („Batteries“) wäre sonst ein falsches „veraltet“. Selbst gebaute
+    Apps auch nicht."""
     if not config(db)["enabled"]:
         return 0
     rows = []
     for p in db.query("SELECT p.name, p.version, c.version AS latest, c.token FROM packages p JOIN cask_catalog c "
-                      "ON c.app = lower(p.name) WHERE p.host_id = ? AND COALESCE(p.source, '') != 'development'",
-                      (host_id,)):
+                      "ON c.app = lower(p.name) WHERE p.host_id = ? "
+                      "AND COALESCE(p.source, '') NOT IN ('development', 'apple') "
+                      "AND COALESCE(p.path, '') NOT LIKE '/System/%'", (host_id,)):
         if is_older(p["version"], p["latest"]):
             rows.append({"name": p["name"], "app_id": p["token"], "installed": p["version"],
                          "available": p["latest"], "source": "homebrew"})
