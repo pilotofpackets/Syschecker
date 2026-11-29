@@ -78,7 +78,7 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
     for r in tests:                    # direkt behebbar: Ziel fehlt auf den Nodes bzw. Agent fehlt auf dem Node
         tid = sources.get(r.get("policy_id"))
         if not r["ok"] and tid and "Kein Proxmox-Node mit syschecker-Agent" in str(r.get("message") or ""):
-            r["fix"] = {"target_id": tid, "setup": have_nodes}
+            r["fix"] = _restore_fix(db, tmap.get(tid), tid, have_nodes, r)
     t, tcfg, tin = ctarget or {}, backuptargets.masked(ctarget), {}
     if form is not None:
         t, tcfg, tin = backuptargets.form_state(ctarget, form)
@@ -90,6 +90,27 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
                   target_edit=target, t=t, tcfg=tcfg, tin=tin, running=running, running_once=running_once,
                   vm_opts=vm_opts, picked=picked,
                   storages=_storages(db) if target else [], **ctx)
+
+
+def _restore_fix(db: Database, t: dict | None, tid: int, have_nodes: bool, test: dict) -> dict:
+    """Was gegen „kein Node mit dem Ziel“ hilft – nach dem aktuellen Stand, nicht nach der alten Meldung:
+    eingerichtet (seit dem Test) → Test wiederholen; Einrichtung läuft → abwarten; fehlgeschlagen → Fehler zeigen."""
+    fix = {"target_id": tid, "setup": have_nodes, "state": "", "nodes": [], "jobs": [], "error": ""}
+    if not t or not have_nodes:
+        return fix
+    from . import pvenodes
+    st = pvenodes.status(db, t)
+    ok = [n["hostname"] for n in st if n["state"] == "ok"]
+    running = [n for n in st if n["state"] == "running"]
+    failed = [n for n in st if n["state"] == "failed"]
+    if ok:
+        fix.update(state="ready", nodes=ok)
+    elif running:
+        fix.update(state="running", nodes=[n["hostname"] for n in running], jobs=[n["job_id"] for n in running])
+    elif failed:
+        fix.update(state="failed", nodes=[n["hostname"] for n in failed], jobs=[n["job_id"] for n in failed],
+                   error=failed[0]["message"])
+    return fix
 
 
 @router.post("/vm-backup-targets")

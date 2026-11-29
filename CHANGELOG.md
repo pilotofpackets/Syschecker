@@ -8,6 +8,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Wiederherstellungstest: ausführliches Protokoll** je Schritt – Stand (Datum, Größe), Holen (Dauer, MB/s),
+  Zurückspielen als Test-VM mit eigener Nummer, Absicherung, Hardware, Prüfung und was das Gastsystem meldet
+  (Betriebssystem, eingehängte Dateisysteme), Aufräumen. Die Meldung nennt die Test-VM-Nummer und dass das Original
+  unberührt bleibt.
 - **Programmgröße:** Mac (Agent 0.2.6-mac: `du` je App, zwischengespeichert – neu gemessen wird nur, was sich
   geändert hat) und Windows (Agent 0.14.3-win: Größe laut Installer). Spalte *Größe*, auf dem Mac sortierbar.
 - **Browser-Erweiterungen** nach Browser gruppiert, der Browser als hervorgehobene Überschrift mit Anzahl.
@@ -172,6 +176,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- Wiederherstellungstest „alle VMs“: nur VMs mit Sicherung an der Quelle (übrige im Protokoll als übersprungen),
+  statt ungesicherte VMs jedes Mal als „fehlgeschlagen“ zu melden.
+- Wiederherstellungstest, Knopf „Beheben: auf allen Nodes einrichten“: zeigt danach den echten Stand (läuft / Fehler
+  mit Meldung / eingerichtet mit „Test jetzt wiederholen“) statt weiter denselben Knopf.
 - Veraltete Programme (Mac): Apples eigene Programme (Herkunft „apple“ oder unter `/System/`) werden nicht mehr
   gegen gleichnamige Fremdprogramme im Homebrew-Katalog verglichen – z. B. „Batteries 1.0 → 3.1.5“ war falsch.
 - macOS: Ist von einem Programm nur noch das Deinstallationsprogramm da (z. B. TeamViewer), bietet die Liste

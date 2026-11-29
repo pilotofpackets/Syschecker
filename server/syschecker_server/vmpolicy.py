@@ -161,11 +161,12 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     client_for = client_for or (lambda vm: _client_for(db, vm, timeout=60))
     if p["kind"] == "restore_test":
         tasks.log_line(db, tid, "Wiederherstellungstest beginnt")
-        ok, bad = restoretest.run(db, p, client_for)
-        for r in db.query("SELECT vmid, name, ok, message FROM vm_restore_tests WHERE ts >= ? ORDER BY id",
+        ok, bad = restoretest.run(db, p, client_for, log=lambda m: tasks.log_line(db, tid, m))
+        for r in db.query("SELECT vmid, name, ok, message, duration FROM vm_restore_tests WHERE ts >= ? ORDER BY id",
                           (int(db.one("SELECT started_at FROM tasks WHERE id = ?", (tid,))["started_at"]),)):
-            tasks.log_line(db, tid, f"VM {r['vmid']} {r['name'] or ''}: {'startet' if r['ok'] else 'FEHLER'} – "
-                                    f"{r['message'] or ''}")
+            tasks.log_line(db, tid, f"Ergebnis VM {r['vmid']} {r['name'] or ''}: "
+                                    f"{'Test bestanden' if r['ok'] else 'Test FEHLGESCHLAGEN'} – {r['message'] or ''}"
+                                    + (f" · Dauer {restoretest._dur(r['duration'])}" if r.get("duration") else ""))
         db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?",
                    (f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})",
                     p["id"]))

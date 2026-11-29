@@ -58,6 +58,8 @@ def test_restore_test_success_and_cleanup(app, pve, monkeypatch):
     assert not [c for c in pve.calls if c[1].startswith("/nodes/pve1/qemu/100/") and c[0] != "GET"]
     t = app.state.db.one("SELECT * FROM vm_restore_tests")
     assert t["ok"] == 1 and t["vmid"] == 100 and "Gastsystem antwortet" in t["message"]
+    # Meldung sagt klar, was lief: Kopie mit eigener Nummer ohne Netz, Original unberührt
+    assert t["message"].startswith("Test-VM 123 (Kopie ohne Netz, Original 100 unberührt, danach gelöscht): ")
     assert t["backup_time"] == 1759888800
     assert rec.sent == [("restore_test_ok", "Wiederherstellungstest ok: fremd01 (Standort A)", t["message"])]
     assert "1 ok" in app.state.db.one("SELECT last_result FROM vm_policies")["last_result"]
@@ -112,13 +114,22 @@ def test_no_backup_and_rotation(app, pve):
     pve.vms[101] = {"name": "ohne-backup", "template": 0, "status": "running", "config": {"agent": "1"}}
     pve.guest[123] = {}
     p = make_plan(app)
-    picked = [v["vmid"] for v in restoretest.pick(db, p)]
-    assert picked == [100]
+    skipped = []
+    assert [v["vmid"] for v in restoretest.pick(db, p, skipped)] == [100]
+    assert [v["vmid"] for v in skipped] == [101]                        # ohne Backup: gar nicht erst getestet
     vmpolicy.run(db, p)
-    assert [v["vmid"] for v in restoretest.pick(db, p)] == [101]       # rollierend: als Nächstes die andere
-    vmpolicy.run(db, p)
-    t = db.one("SELECT * FROM vm_restore_tests WHERE vmid = 101")
-    assert t["ok"] == 0 and t["message"] == "kein Backup gefunden"
+    assert [v["vmid"] for v in restoretest.pick(db, p)] == [100]        # 101 bleibt draußen, auch beim nächsten Mal
+    log = db.one("SELECT output FROM tasks ORDER BY id DESC LIMIT 1")["output"]
+    assert "1 VM(s) ohne Sicherung an der Quelle übersprungen: 101 ohne-backup" in log
+    assert db.one("SELECT COUNT(*) AS n FROM vm_restore_tests WHERE vmid = 101")["n"] == 0
+    # rollierend: bekommt 101 ein Backup, ist sie als Nächstes dran (am längsten nicht getestet)
+    pve.backups.append({"volid": "pbs:backup/vm/101/2026-10-08T03:00:00Z", "vmid": 101, "ctime": 1759892400,
+                        "size": 1024 ** 3})
+    vms.sync_all(db, details=True)
+    assert [v["vmid"] for v in restoretest.pick(db, p)] == [101]
+    # ohne Backup (direkt aufgerufen): klare Meldung
+    client = proxmox.ProxmoxClient(proxmox.list_clusters(db)[0], timeout=10)
+    assert restoretest.test_vm(client, {"node": "pve1", "vmid": 999}, p)["message"] == "kein Backup gefunden"
 
 
 def test_plan_validation_page_and_api(app, pve, web, api):

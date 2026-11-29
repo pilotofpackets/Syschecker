@@ -80,7 +80,20 @@ def test_external_restore_test_without_node_or_old_agent(app, web, client, pve, 
     assert "Kein Proxmox-Node" in db.one("SELECT message FROM vm_restore_tests ORDER BY id DESC")["message"]
     page = web.get("/vm-policies").text                                             # direkt behebbar
     assert f'action="/vm-backup-targets/{tid}/nodes"' in page and "Beheben: auf allen Nodes einrichten" in page
+    # „Beheben“ geklickt: zeigt den Stand der Einrichtung statt weiter denselben Knopf
+    from syschecker_server import pvenodes
+    jid = pvenodes.apply(db, backuptargets.get(db, tid), "admin", [hid])[0]
+    page = web.get("/vm-policies").text
+    assert "Einrichtung auf" in page and f"Job #{jid}" in page and "Beheben: auf allen Nodes einrichten" not in page
+    db.execute("UPDATE jobs SET status = 'failed', finished_at = 1, output = 'rclone: Anmeldung abgelehnt' "
+               "WHERE id = ?", (jid,))
+    page = web.get("/vm-policies").text
+    assert "Einrichtung fehlgeschlagen" in page and "rclone: Anmeldung abgelehnt" in page
+    assert "Beheben: auf allen Nodes einrichten" in page                            # erneut versuchen
     mark_set_up(db, tid, hid)
+    page = web.get("/vm-policies").text                                             # eingerichtet: Test wiederholen
+    assert "behoben" in page and f'action="/vm-policies/{p["id"]}/run"' in page and "Test jetzt wiederholen" in page
+    assert "Beheben: auf allen Nodes einrichten" not in page
     monkeypatch.setattr(restoretest, "_wait_job", lambda db_, jid, timeout=0: (a.get("/api/v1/agent/jobs"),
                                                                                 db_.get_job(jid))[1])
     assert vmpolicy.run(db, p) == (0, 1)                                            # Agent zu alt: Job scheitert
