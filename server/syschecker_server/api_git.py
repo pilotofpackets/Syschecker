@@ -146,13 +146,13 @@ def projects_bulk(body: dict[str, Any] = Body(...), user: str = Depends(api_role
     return {"started": started, "skipped": skipped}
 
 
-def _action(db: Database, pid: int, user: str, jtype: str, extra: dict | None = None) -> dict:
+def _action(db: Database, pid: int, user: str, jtype: str, extra: dict | None = None, force: bool = False) -> dict:
     p = _project(db, pid)
     require_host(db, user, p["host_id"])
     if gitprojects.busy(db, p):
         raise HTTPException(status_code=409, detail="Für dieses Projekt läuft schon ein Git-Job")
     try:
-        job_id = gitprojects.start(db, p, jtype, user, extra)
+        job_id = gitprojects.start(db, p, jtype, user, extra, force=force)
     except ValueError as e:
         _bad(e)
     return {"job_id": job_id}
@@ -169,9 +169,12 @@ def project_pull(pid: int, body: dict[str, Any] = Body({}), user: str = Depends(
                  db: Database = Depends(get_db)):
     """git pull --ff-only und – bei neuem Stand oder script_always – das Startskript. Bei lokalen Änderungen oder
     falschem Branch wird nichts verändert. {"target": "<commit>"} aktualisiert nur bis einschließlich dieses Commits
-    (Fast-Forward; er muss auf dem Server-Branch liegen – die neuen Commits stehen in status.incoming)."""
+    (Fast-Forward; er muss auf dem Server-Branch liegen – die neuen Commits stehen in status.incoming).
+    Ist das Projekt syschecker selbst und laufen gerade Sicherungen, Wiederherstellungen oder Umzüge: 400 – der
+    Neustart bräche sie ab; ``{"force": true}`` übergeht das."""
     target = str((body or {}).get("target") or "").strip()
-    return _action(db, pid, user, "git_pull", {"target": target} if target else None)
+    return _action(db, pid, user, "git_pull", {"target": target} if target else None,
+                   force=bool((body or {}).get("force")))
 
 
 @router.post("/git-projects/{pid}/run-script")

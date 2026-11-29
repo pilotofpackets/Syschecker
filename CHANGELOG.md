@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Kein Neustart mitten in einer Sicherung:** Ein angefordertes syschecker-Update wartet, bis laufende Sicherungen,
+  Wiederherstellungen und Umzüge fertig sind; „Aktualisieren“ beim Git-Projekt von syschecker selbst wird solange
+  abgelehnt (mit Hinweis, was läuft). API-Override `{"force": true}`.
 - **WLAN oder LAN:** Die Netzwerk-Kachel zeigt die Art der aktiven Verbindung (WLAN, LAN, VPN …) und beim WLAN den
   Netznamen (macOS-Agent 0.2.8-mac; Linux und Windows aus Name bzw. Adapterbeschreibung).
 - **Richtige Ein- und Mehrzahl** überall: „1 Tag“, „3 Tagen“, „1 Host“, „5 Hosts“ statt „Tag(en)“, „Host(s)“.

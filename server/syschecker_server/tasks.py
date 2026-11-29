@@ -42,6 +42,22 @@ MAX_OUTPUT = 60000
 # danach hört die Aufgabe auf, die übrigen VMs kommen nicht mehr dran.
 CANCELLABLE = {"vm_backup_plan", "vm_snapshot_plan", "vm_restore_test", "vm_backup"}
 _bound = threading.local()
+# Laufen diese, darf syschecker nicht neu starten (Update über „Holen“ oder den Updater) – sie brächen sonst ab
+GUARDED = CANCELLABLE | {"vm_restore", "vm_move"}
+
+
+def running_guarded(db: Database) -> list[dict]:
+    """Laufende Aufgaben, die ein Neustart von syschecker abbräche: [{id, title, kind_label}]."""
+    out = []
+    for t in db.query("SELECT id, kind, title FROM tasks WHERE status = 'running' ORDER BY id"):
+        if t["kind"] in GUARDED and alive(db, t["id"]):
+            out.append({"id": t["id"], "title": t["title"], "kind_label": KINDS.get(t["kind"], t["kind"])})
+    return out
+
+
+def guarded_text(items: list[dict]) -> str:
+    names = ", ".join(f"{i['kind_label']}: {i['title']}" for i in items[:3]) + (" …" if len(items) > 3 else "")
+    return names
 
 
 @contextmanager

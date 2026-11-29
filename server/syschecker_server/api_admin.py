@@ -988,10 +988,12 @@ def system_update_status(user: str = Depends(api_role("admin")), db: Database = 
 def system_update_request(body: dict = Body(...), user: str = Depends(api_role("admin")),
                           db: Database = Depends(get_db)):
     """Update auf ein neueres Release anfordern: {"version": "0.14.0"}. Der Updater holt es innerhalb einer Minute ab
-    (Datenbank sichern, Tag auschecken, neu starten, prüfen – bei einem Fehler zurück auf die vorige Version)."""
+    (Datenbank sichern, Tag auschecken, neu starten, prüfen – bei einem Fehler zurück auf die vorige Version).
+    Laufen gerade Sicherungen, Wiederherstellungen oder Umzüge, wartet es, bis sie fertig sind (``waiting_for``);
+    ``{"force": true}`` startet trotzdem sofort."""
     from . import selfupdate
     try:
-        selfupdate.request_update(db, str(body.get("version") or ""), user)
+        selfupdate.request_update(db, str(body.get("version") or ""), user, force=bool(body.get("force")))
     except ValueError as e:
         raise _bad(e)
     return selfupdate.status(db)

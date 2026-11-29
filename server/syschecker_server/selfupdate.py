@@ -73,13 +73,22 @@ def status(db: Database) -> dict:
         "state": state, "state_label": STATES.get(state, state),
         "target": req.get("version") if state in ("requested", "running") else st.get("target"),
         "requested_by": req.get("by") or "",
+        "waiting_for": _waiting(db, state, req),
         "log": st.get("log") or "",
         "message": st.get("message") or "",
         "finished_at": st.get("finished_at"),
     }
 
 
-def request_update(db: Database, version: str, user: str) -> None:
+def _waiting(db: Database, state: str, req: dict) -> str:
+    """Angefordertes Update, das noch auf laufende Sicherungen/Wiederherstellungen wartet: was läuft."""
+    if state != "requested" or req.get("force"):
+        return ""
+    from . import tasks
+    return tasks.guarded_text(tasks.running_guarded(db))
+
+
+def request_update(db: Database, version: str, user: str, force: bool = False) -> None:
     st = status(db)
     if not st["configured"]:
         raise ValueError("Der Updater ist noch nicht eingerichtet (Verwaltung → syschecker aktualisieren)")
@@ -90,7 +99,7 @@ def request_update(db: Database, version: str, user: str) -> None:
         raise ValueError("Ein Update ist schon angefordert oder läuft")
     if version not in {a["version"] for a in st["available"]}:
         raise ValueError(f"Version {version} ist nicht als neueres Release verfügbar")
-    db.set_setting("updater_request", json.dumps({"version": version, "by": user, "at": now()}))
+    db.set_setting("updater_request", json.dumps({"version": version, "by": user, "at": now(), "force": bool(force)}))
     db.audit(user, "system.update_request", f"{__version__} → {version}")
 
 
@@ -102,6 +111,11 @@ def poll(db: Database) -> dict:
     req = json.loads(db.get_setting("updater_request") or "{}")
     if req.get("version") and int(req.get("at") or 0) >= int(st.get("finished_at") or 0) \
             and st.get("state") != "running":
+        # laufen Sicherungen, Wiederherstellungen oder Umzüge, wartet das Update – der Neustart bräche sie ab
+        from . import tasks
+        busy = [] if req.get("force") else tasks.running_guarded(db)
+        if busy:
+            return {"update": None, "current": __version__, "waiting": tasks.guarded_text(busy)}
         return {"update": req["version"], "current": __version__}
     return {"update": None, "current": __version__}
 

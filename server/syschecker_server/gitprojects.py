@@ -300,8 +300,24 @@ def validate_params(jtype: str, params: dict) -> dict:
     return out
 
 
-def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = None) -> int:
-    """Job für ein Projekt anlegen (sofort, ohne Wartungsfenster)."""
+SELF_RE = re.compile(r"system-?checker|syschecker", re.I)
+
+
+def is_self(p: dict) -> bool:
+    """Ist das Projekt syschecker selbst? (Repository, Pfad oder Name) – dann startet „Holen“ den Server neu."""
+    return any(SELF_RE.search(str(p.get(k) or "")) for k in ("url", "path", "name", "remote_url"))
+
+
+def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = None, force: bool = False) -> int:
+    """Job für ein Projekt anlegen (sofort, ohne Wartungsfenster). Bei syschecker selbst nicht, solange Sicherungen,
+    Wiederherstellungen oder Umzüge laufen – der Neustart danach bräche sie ab (``force`` übergeht das)."""
+    if jtype in ("git_pull", "git_script") and is_self(p) and not force:
+        from . import tasks
+        busy_tasks = tasks.running_guarded(db)
+        if busy_tasks:
+            raise ValueError("Jetzt nicht – das startet syschecker neu und bräche ab, was gerade läuft: "
+                             + tasks.guarded_text(busy_tasks) + ". Nach dem Ende erneut „Aktualisieren“ – oder "
+                             "die Aufgabe unter Jobs abbrechen.")
     params = validate_params(jtype, job_params(p, jtype, extra))
     # Ältere Agents ignorieren unbekannte Felder (z. B. „target“) und täten dann etwas anderes – deshalb zuerst
     # ein signiertes Update, und der Server gibt den Job nur an einen Agent ab dieser Version heraus (min_agent,
@@ -484,7 +500,10 @@ def _after_check(db: Database, notifier, host: dict, p: dict) -> None:
                           "Stand wird wieder automatisch gezogen – oder „Aktualisieren“ von Hand.", host)
             db.execute("UPDATE git_projects SET notified_sha = ? WHERE id = ?", (remote, p["id"]))
     elif p["action"] == "pull" and not st.get("dirty") and not busy(db, p):
-        start(db, p, "git_pull", "automatisch")
+        try:
+            start(db, p, "git_pull", "automatisch")
+        except ValueError:
+            pass                       # syschecker selbst, gerade läuft eine Sicherung: beim nächsten Abgleich
     elif p["action"] == "notify" and p["notified_sha"] != remote and notifier:
         notifier.emit("git_update", f"{host['hostname']}: neuer Stand für {p['name']}",
                       f"{pl_count(st['behind'], 'Commit|Commits')} auf {st.get('upstream') or 'dem Server'}: "

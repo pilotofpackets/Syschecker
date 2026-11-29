@@ -19,6 +19,7 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
   <form method="post" action="/settings/update/token"><button type="submit">Updater einrichten</button></form>
   {% elif st.state in ('requested', 'running') %}
   {{ m.sec_head('Update auf ' ~ st.target ~ ' ' ~ st.state_label, 'Datenbank sichern → Release auschecken → neu bauen und starten → prüfen. syschecker ist dabei kurz nicht erreichbar; diese Seite lädt danach von selbst neu.') }}
+  {% if st.waiting_for %}<div class="flash warn">Wartet, bis das fertig ist, was gerade läuft – der Neustart bräche es sonst ab: {{ st.waiting_for }}. Das Update startet danach von selbst.</div>{% endif %}
   <pre class="mono" style="white-space:pre-wrap;max-height:360px;overflow:auto" data-live>{{ st.log or 'Warte auf den Updater …' }}</pre>
   {% elif st.latest %}
   {{ m.sec_head('Version ' ~ st.latest ~ ' ist verfügbar', 'Installiert ist ' ~ st.version ~ '. Was sich ändert:') }}
