@@ -54,7 +54,7 @@ def test_seclog_plain_hints(app, client, web):
                "strftime('%s','now'), strftime('%s','now'), 'admin_added', 'critical', 'eve', '', "
                "'eve zur Gruppe sudo hinzugefügt')", (hid,))
     page = web.get("/seclog").text
-    assert "⭐" in page and "1 wichtige" in page and "Admin-Rechte vergeben" in page
+    assert "ico-emoji" in page and "⭐" not in page and "1 wichtige" in page and "Admin-Rechte vergeben" in page
     page = web.get("/seclog?kind=admin_added").text
     assert "sollte immer bekannt und gewollt sein" in page
 

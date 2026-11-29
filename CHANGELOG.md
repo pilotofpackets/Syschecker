@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Einheitliche Symbole statt Emoji:** Alle Emoji auf den Seiten (🛡, 💾, ☁, ⏳, ✓ …) werden beim Ausliefern durch
+  Linien-Symbole im gleichen Stil ersetzt (lokal, `templates/_icons.html`) – auch in Meldungen aus der Datenbank. In
+  Auswahllisten, Tooltips und Seitentiteln bleibt nur der Text.
 - **Alles lokal im Browser:** Die API-Doku (`/api/docs`) lädt Swagger UI nicht mehr vom CDN, sondern aus
   `static/swagger/`. Eine Content-Security-Policy lässt den Browser nur noch Inhalte vom eigenen Server laden
   (keine Web-Schriften, kein CDN, keine fremden Bilder); ein Test hält das fest.

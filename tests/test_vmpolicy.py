@@ -170,7 +170,7 @@ def test_target_encryption_switch(app, web, pve):
     t = backuptargets.by_name(db, "Wasabi")
     assert t["cfg"]["encrypt_pass"] == "a" * 16
     page = web.get("/vm-policies").text
-    assert "🔒 verschlüsselt" in page and "Zwischenablage" in page
+    assert "verschlüsselt" in page and "ico-emoji" in page and "Zwischenablage" in page
     form = web.get(f"/vm-policies?target={t['id']}").text
     assert "Wo wird zwischengespeichert?" in form and 'name="encrypt" value="on" checked' in form
     web.post("/vm-backup-targets", data=dict(base, id=str(t["id"]), s3_secret_key="", encrypt="off"))
@@ -190,7 +190,7 @@ def test_borg_restic_rclone_targets(app, web, pve):
     sh = backuptargets.install_script(t)
     assert "install borgbackup" in sh and "borg init --encryption=repokey-blake2" in sh
     assert "ssh://borg@borg.lan:22/./backups/pve" in sh and "MODE=borg" in sh and "borg key export" in sh
-    assert "🔒 verschlüsselt" in web.get("/vm-policies").text
+    assert "verschlüsselt</" in web.get("/vm-policies").text
     # Restic: ohne Passwort abgelehnt, auch wenn „unverschlüsselt“ gewählt wird
     base = {"name": "Restic S3", "type": "restic", "via_storage": "stage-restic", "keep": "5",
             "restic_repo": "s3:https://s3.example.com/firma", "restic_env": "AWS_ACCESS_KEY_ID=AK\nAWS_SECRET_ACCESS_KEY=SK"}
@@ -595,7 +595,7 @@ def test_upload_window_and_bandwidth(app, web, api, pve, monkeypatch):
     assert not started and row["waiting_since"] and "wartet auf das Upload-Zeitfenster (22:00–06:00 Uhr)" in \
         row["last_result"]
     assert next(x for x in api.get("/api/v1/vm-policies").json() if x["id"] == p["id"])["waiting"] is True
-    assert "⏸ wartet auf das Upload-Zeitfenster" in web.get("/vm-policies").text
+    assert " wartet auf das Upload-Zeitfenster" in web.get("/vm-policies").text
     tick(at(20).timestamp())                                                         # nach CATCH_UP: wartet weiter
     assert not started
     tick(at(22, 1).timestamp())                                                      # Fenster offen -> Start

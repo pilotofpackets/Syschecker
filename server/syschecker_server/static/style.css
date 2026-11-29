@@ -819,6 +819,7 @@ html[lang="en"] details.explain:not([open]) > summary::after { content: "show"; 
 .dev-title { display: inline-flex; align-items: center; gap: 8px; }
 .dev-title .ico { color: var(--muted); }
 .ico { flex: none; vertical-align: -2px; }
+.ico-emoji { vertical-align: -0.14em; }
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--code-bg); color: var(--muted); white-space: nowrap; }
 .dev-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
 .dev-facts strong { color: var(--text); font-weight: 600; }

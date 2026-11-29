@@ -789,7 +789,7 @@ def test_broken_templates_are_monitored_and_marked(web, pve, app):
                "VALUES(?, ?, ?, 0, '')", (cluster["id"], _json.dumps(dict(data, templates=[broken])), _json.dumps(issues)))
     assert pvemon.template_problems(db) == {9000: broken["problem"]}
     page = web.get("/plans/new").text
-    assert "9000 – ubuntu-2404 – ⚠ kaputt" in page and 'id="tplwarn"' in page
+    assert "9000 – ubuntu-2404 – kaputt" in page and 'id="tplwarn"' in page
     choices = web.get(f"/proxmox/choices?cluster={cluster['id']}").json()
     assert "keine Systemplatte" in choices["templates"][0]["problem"]
 

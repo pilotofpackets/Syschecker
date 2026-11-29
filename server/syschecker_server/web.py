@@ -267,8 +267,19 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
         ctx.setdefault("ldap_on", acfg["ldap_enabled"])
     if lang == "en":
         webi18n.sync_filters(templates.env, templates_en.env)    # Module ergänzen Filter beim Import
-        return templates_en.TemplateResponse(request, template, ctx)
-    return templates.TemplateResponse(request, template, ctx)
+        return _icons(templates_en.TemplateResponse(request, template, ctx))
+    return _icons(templates.TemplateResponse(request, template, ctx))
+
+
+def _icons(resp: HTMLResponse) -> HTMLResponse:
+    """Emoji im sichtbaren Text gegen einheitliche Symbole tauschen (emojiicons.py)."""
+    from . import emojiicons
+    body = resp.body.decode("utf-8")
+    new = emojiicons.process(body, templates.env)
+    if new is not body and new != body:
+        resp.body = new.encode("utf-8")
+        resp.headers["content-length"] = str(len(resp.body))
+    return resp
 
 
 THEMES = {"": "System", "light": "Hell", "dark": "Dunkel"}

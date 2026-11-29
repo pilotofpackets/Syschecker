@@ -173,7 +173,7 @@ def test_kept_back_kernel_meta_is_calm(app, client, web, api):
     assert h["update_count"] == 0 and h["held_count"] == 2
     dash = web.get("/").text
     row = dash[dash.index(f'href="/hosts/{hid}"'):][:3000]
-    assert "aktuell" in row and "⏳ 2 zurückgestellt" in row and "2 Updates" not in row
+    assert "aktuell" in row and " 2 zurückgestellt" in row and "2 Updates" not in row
     page = web.get(f"/hosts/{hid}?tab=updates").text
     assert "Kernel-Metapakete" in page and 'class="badge warn" title="Braucht neue' not in page
     detail = api.get(f"/api/v1/hosts/{hid}").json()

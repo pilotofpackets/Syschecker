@@ -228,7 +228,7 @@ def test_vulns_without_available_update_are_separated(app, client, web):
     assert "<strong>keine</strong> jetzt behebbar" in page and "noch kein Update" in page
     assert '<span class="tab-n">2</span>' in page                                 # nicht rot
     over = web.get("/vulns").text
-    assert "noch kein Update" in over and "⏳" in over
+    assert "noch kein Update" in over and "ico-emoji" in over
     # openssl-Update verfügbar, Kernel-Metapaket noch nicht: eine behebbar
     ossl = {"name": "openssl", "current_version": "3.0.13-0ubuntu3.1", "new_version": "3.0.13-0ubuntu3.5",
             "arch": "amd64", "source": "noble-security", "security": True}
