@@ -89,6 +89,14 @@ def test_setup_api_flow(app, web, client, pve):
     assert win["domain"] and win["local_admins"] == ["FIRMA\\admin1", "FIRMA\\it-admins"]
     assert win["programs"] == ["winget:Mozilla.Firefox", "choco:7zip"] and row["plan"]["users"] == []
     token = row["enroll_token"]
+    # wie in Wirklichkeit: Windows meldet sich erst, wenn die VM fertig erstellt und gestartet ist – sonst
+    # überschreibt das noch laufende Erstellen („wird erstellt“) den Status nachträglich (wackelte auf PostgreSQL)
+    import time
+    from syschecker_server import proxmox
+    for _ in range(200):
+        if not proxmox.is_building(db, pid) and db.get_plan(pid)["status"] != "wird erstellt":
+            break
+        time.sleep(0.05)
     assert client.post("/api/v1/windows/setup", json={"token": "pl_falsch"}).status_code == 403
     r = client.post("/api/v1/windows/setup", json={"token": token, "hostname": "WIN-ABC"})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
