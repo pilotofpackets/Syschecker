@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agent"))
 import syschecker_agent as agent  # noqa: E402
 
 NAME = "vzdump-qemu-100-2026_11_10-01_30_00.vma"
+TNAME = "vzdump-qemu-100-1970_01_01-00_00_00.vma"          # Test-Name des Agents ab 0.11.29
 
 
 def setup(app, web, client, version="0.11.23"):
@@ -52,8 +53,10 @@ def test_external_restore_test_fetches_tests_and_cleans_up(app, web, client, pve
         got = a.get("/api/v1/agent/jobs").json()["jobs"]
         job = next(j for j in got if j["id"] == jid)
         seen.update(job)
+        assert db_.one("SELECT COUNT(*) AS n FROM cleanup_items WHERE kind = 'fetched_file'")["n"] == 1  # vorgemerkt
+        pve.volumes["box-up"] = [f"box-up:backup/{TNAME}"]
         a.post(f"/api/v1/agent/jobs/{jid}", json={"status": "success", "exit_code": 0,
-                                                    "output": f"syschecker-fetch: OK {NAME} 4096\n"})
+                                                    "output": f"syschecker-fetch: OK {TNAME} 4096 (vom Ziel geholt)\n"})
         return db_.get_job(jid)
     monkeypatch.setattr(restoretest, "_wait_job", agent_does_it)
     p = plan(db, tid)
@@ -63,9 +66,12 @@ def test_external_restore_test_fetches_tests_and_cleans_up(app, web, client, pve
     assert seen["type"] == "pve_restore_fetch" and seen["params"]["storage"] == "box-up"
     assert seen["params"]["item"]["id"] == "a1b2c3d4" and seen["params"]["min_agent"] == "0.11.23"   # neuester Stand
     assert "geheim" not in str(seen) and "passwort" not in str(seen)               # keine Zugangsdaten im Auftrag
-    volid = f"box-up:backup/{NAME}"
+    volid = f"box-up:backup/{TNAME}"
     assert pve.restores[-1]["archive"] == volid
-    assert pve.deleted_volumes == [volid]                                           # geholte Datei wieder weg
+    assert pve.deleted_volumes == [volid] and pve.volumes["box-up"] == []           # geholte Datei wieder weg …
+    assert db.one("SELECT COUNT(*) AS n FROM cleanup_items")["n"] == 0             # … nachgeprüft: keine Reste
+    out = db.one("SELECT output FROM tasks ORDER BY id DESC LIMIT 1")["output"]
+    assert "nachgeprüft – Test-VM" in out and "nachgeprüft, liegt nicht mehr auf box-up" in out
     t = db.one("SELECT * FROM vm_restore_tests")
     assert t["ok"] == 1 and "von „Box“ über pve1" in t["message"] and t["volid"] == volid
     page = web.get("/vm-policies").text
@@ -129,17 +135,24 @@ def test_agent_fetch_checks_space_and_writes_one_file(tmp_path, monkeypatch):
     item = {"id": "a1b2c3d4", "name": NAME, "path": "/var/lib/vz/box-up/dump/" + NAME, "size": 9}
     monkeypatch.setattr(agent, "PVE_FETCH_RESERVE", 0)
     monkeypatch.setattr(agent, "PVE_FETCH_RESERVE_PCT", 0)
+    dump.mkdir(exist_ok=True)
+    (dump / NAME).write_bytes(b"LOKALE-KOPIE")            # lokale Kopie desselben Stands liegt schon da
     rc, out, _ = agent.pve_restore_fetch({"storage": "box-up", "item": item})
-    assert rc == 0 and out.startswith(f"syschecker-fetch: OK {NAME} 9")
-    assert (dump / NAME).read_bytes() == b"VMA-DATEN" and not list(dump.glob(".syschecker-fetch*"))
+    assert rc == 0 and out.startswith(f"syschecker-fetch: OK {TNAME} 9 (vom Ziel geholt)")
+    assert (dump / TNAME).read_bytes() == b"VMA-DATEN" and not list(dump.glob(".syschecker-fetch*"))
+    assert (dump / NAME).read_bytes() == b"LOKALE-KOPIE"   # echte Sicherung unangetastet – trotzdem vom Ziel geholt
     assert (tmp_path / "args").read_text().strip() == f"dump a1b2c3d4 /var/lib/vz/box-up/dump/{NAME}"
+    # Rest eines abgebrochenen Tests (gleicher Test-Name): wird ersetzt, nicht benutzt
+    (dump / TNAME).write_bytes(b"ALT")
+    agent.pve_restore_fetch({"storage": "box-up", "item": item})
+    assert (dump / TNAME).read_bytes() == b"VMA-DATEN"
     # zu wenig Platz: nichts holen
-    (dump / NAME).unlink()
+    (dump / TNAME).unlink()
     monkeypatch.setattr(agent, "PVE_FETCH_RESERVE_PCT", 100)
     import pytest
     with pytest.raises(RuntimeError, match="zu wenig Platz"):
         agent.pve_restore_fetch({"storage": "box-up", "item": item})
-    assert not (dump / NAME).exists()
+    assert not (dump / TNAME).exists()
     # ungültige Namen und Stände werden abgelehnt
     for bad in ({"storage": "../etc", "item": item}, {"storage": "box-up", "item": dict(item, name="x; rm -rf /")},
                 {"storage": "box-up", "item": dict(item, id="--option")}):

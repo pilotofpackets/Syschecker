@@ -67,7 +67,8 @@ def pick(db: Database, p: dict, skipped: list | None = None) -> list[dict]:
     if skipped is not None:
         skipped.extend(without)
     vms.sort(key=lambda v: ((last.get((v["cluster_id"], v["vmid"])) or {}).get("ts") or 0, v["cluster_id"], v["vmid"]))
-    return vms[:max(1, int(p.get("restore_count") or 1))]
+    count = int(p["restore_count"]) if p.get("restore_count") is not None else 1
+    return vms if count <= 0 else vms[:count]          # 0 = alle in diesem Lauf, sonst reihum die ältesten
 
 
 def _gb(n) -> str:
@@ -152,7 +153,7 @@ def _cleanup(client, node: str, vmid: int) -> str:
     return ""
 
 
-def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog) -> dict:
+def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog, db: Database | None = None) -> dict:
     """Eine VM prüfen. -> {ok, message, volid, backup_time, duration, test_vmid}. ``backup`` ({volid, time}):
     genau dieses Backup statt des neuesten (z. B. eben vom externen Ziel geholt)."""
     started = time.time()
@@ -174,6 +175,9 @@ def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog) -
     data = {"vmid": newid, "archive": b["volid"], "unique": 1}
     if p.get("restore_storage"):
         data["storage"] = p["restore_storage"]
+    from . import recovery
+    item_id = recovery.remember(db, "test_vm", cluster_id=vm.get("cluster_id"), node=node, vmid=newid,
+                                source_vmid=vmid, source_name=str(vm.get("name") or ""))
     log(f"VM {vmid}: zurückspielen als neue Test-VM {newid} auf {node}"
         + (f", Storage {p['restore_storage']}" if p.get("restore_storage") else "")
         + " (eigene Nummer, neue MAC-Adressen – das Original bleibt unberührt)")
@@ -209,7 +213,15 @@ def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog) -
                else f"läuft sie {wait} s stabil? (kein QEMU-Guest-Agent – das Gastsystem selbst ist nicht prüfbar)"))
         deadline = time.time() + wait
         while True:
-            if _status(client, node, newid) != "running":
+            try:
+                state = _status(client, node, newid)
+            except proxmox.ProxmoxError as e:     # kurz nicht erreichbar: weiter warten, die Frist gilt trotzdem
+                if not str(e).startswith("Proxmox nicht erreichbar") or time.time() >= deadline:
+                    raise
+                log(f"VM {vmid}: Proxmox kurz nicht erreichbar – versuche es weiter ({e})")
+                _sleep(5)
+                continue
+            if state != "running":
                 out["message"] = "Test-VM läuft nicht mehr (beim Start abgestürzt?)"
                 break
             if agent and _agent_ping(client, node, newid):
@@ -234,6 +246,13 @@ def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog) -
         proxmox.release_vmids(owner)
         err = _cleanup(client, node, newid)
         log(f"VM {vmid}: " + (f"Aufräumen: {err}" if err else f"Test-VM {newid} gestoppt und gelöscht"))
+        gone = recovery.vm_gone(client, node, newid)
+        if gone:
+            recovery.forget(db, item_id)
+            log(f"VM {vmid}: nachgeprüft – Test-VM {newid} gibt es nicht mehr, keine Reste")
+        elif not err:
+            err = f"Test-VM {newid} ist nach dem Löschen noch da – syschecker versucht es später erneut"
+            log(f"VM {vmid}: WARNUNG – {err}")
         if err:
             out["ok"] = False
             out["message"] = (out["message"] + "; " if out["message"] else "") + err
@@ -310,10 +329,13 @@ def test_vm_external(db: Database, client, vm: dict, p: dict, t: dict, log=_nolo
         + (f", {_gb(item['size'])}" if item.get("size") else ""))
     log(f"VM {vmid}: hole den Stand auf den Node {node} (Storage {storage}) …")
     t0 = time.time()
+    from . import recovery
     jid = db.create_job(host["id"], "pve_restore_fetch",
                         {"target_id": t["id"], "storage": storage, "min_agent": FETCH_MIN_AGENT,
                          "item": {k: item.get(k) for k in ("id", "name", "path", "size", "kind", "vmid")}},
                         created_by=f"Wiederherstellungstest „{p.get('name') or ''}“", immediate=True, explicit=True)
+    file_id = recovery.remember(db, "fetched_file", cluster_id=vm.get("cluster_id"), node=node, storage=storage,
+                                job_id=jid, source_vmid=vmid)
     job = _wait_job(db, jid)
     lines = [x for x in (job.get("output") or "").splitlines() if x.strip()]
     got = next((x.split(FETCH_OK, 1)[1].split() for x in lines if FETCH_OK in x), None)
@@ -323,18 +345,32 @@ def test_vm_external(db: Database, client, vm: dict, p: dict, t: dict, log=_nolo
         out["duration"] = int(time.time() - started)
         return out
     volid = f"{storage}:backup/{got[0]}"
+    fetched_line = next(x for x in lines if FETCH_OK in x)
+    if "lag schon in der Zwischenablage" in fetched_line:
+        # Agent vor 0.11.29: hat die lokale Kopie genommen statt vom Ziel zu holen – nicht als Test des Ziels werten
+        # und die Datei NICHT löschen (sie ist die echte lokale Sicherung)
+        recovery.forget(db, file_id)
+        out["message"] = (f"nicht vom Ziel „{t['name']}“ geholt: auf {node} lag die Sicherung schon lokal "
+                          f"({volid}) und der Agent (vor 0.11.29) hat sie genommen – den Agent auf dem Node "
+                          "aktualisieren („Nur den Agent aktualisieren“), dann wird wirklich vom Ziel geholt. "
+                          "Die lokale Datei bleibt unangetastet.")
+        log(f"VM {vmid}: {out['message']}")
+        out["duration"] = int(time.time() - started)
+        return out
+    recovery.note_volid(db, file_id, volid)
     size = int(got[1]) if len(got) > 1 and got[1].isdigit() else item.get("size") or 0
     took = time.time() - t0
     log(f"VM {vmid}: geholt in {_dur(took)} (Job #{jid})"
         + (f" – {_gb(size)}, {float(size) / 1024 ** 2 / max(1.0, took):.0f} MB/s" if size else ""))
     res = test_vm(client, dict(vm, node=node), p, backup={"volid": volid, "time": item.get("ts"), "size": size},
-                  log=log)
-    try:                                   # geholte Datei wieder entfernen (sonst räumt Proxmox sie später weg)
-        client.request("DELETE", f"/nodes/{quote(node)}/storage/{quote(storage)}/content/{quote(volid, safe='')}")
-        log(f"VM {vmid}: geholte Datei {volid} wieder gelöscht")
-    except proxmox.ProxmoxError as e:
-        res["message"] += f" (geholte Datei {volid} nicht gelöscht: {e})"
-        log(f"VM {vmid}: geholte Datei {volid} nicht gelöscht: {e}")
+                  log=log, db=db)
+    err = recovery.delete_volume(client, node, storage, volid)
+    if err:
+        res["message"] += f" (geholte Datei {volid} nicht gelöscht: {err} – syschecker versucht es später erneut)"
+        log(f"VM {vmid}: WARNUNG – geholte Datei {volid} nicht gelöscht: {err}")
+    else:
+        recovery.forget(db, file_id)
+        log(f"VM {vmid}: geholte Datei {volid} gelöscht – nachgeprüft, liegt nicht mehr auf {storage}")
     res["message"] = f"von „{t['name']}“ über {node}: " + res["message"]
     res["duration"] = int(time.time() - started)
     return res
@@ -354,7 +390,10 @@ def run(db: Database, p: dict, client_for, log=_nolog) -> tuple[int, int]:
     if not chosen:
         log("Keine VM mit Sicherung an der Quelle – nichts zu testen")
     else:
-        log(f"Getestet werden {len(chosen)} VM(s), die am längsten nicht geprüft wurden: "
+        total = len(pick(db, dict(p, restore_count=0)))
+        log((f"Getestet werden alle {len(chosen)} gesicherten VM(s) der Auswahl: " if len(chosen) == total else
+             f"Getestet werden {len(chosen)} von {total} gesicherten VM(s) – reihum die, deren letzter Test am "
+             "längsten her ist (Einstellung „VMs je Lauf“): ")
             + ", ".join(f"{v['vmid']} {v.get('name') or ''}".strip() for v in chosen))
     from . import tasks
     for vm in chosen:
@@ -371,7 +410,7 @@ def run(db: Database, p: dict, client_for, log=_nolog) -> tuple[int, int]:
             log(f"VM {vm['vmid']} {vm['name'] or ''}: Test beginnt"
                 + (f" – Quelle: externes Ziel „{source['name']}“" if source else " – Quelle: Backups auf dem Proxmox"))
             res = test_vm_external(db, client, located, p, source, log=log) if source \
-                else test_vm(client, located, p, log=log)
+                else test_vm(client, located, p, log=log, db=db)
         except (proxmox.ProxmoxError, OSError, ValueError) as e:
             res = {"ok": False, "message": f"Zurückspielen fehlgeschlagen: {e}", "volid": "", "backup_time": None,
                    "duration": 0, "test_vmid": None}

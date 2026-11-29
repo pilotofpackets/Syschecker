@@ -8,6 +8,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Aufräumen nach Abbrüchen:** Test-VMs und vom externen Ziel geholte Dateien werden vor dem Anlegen vorgemerkt und
+  nach dem Löschen nachgeprüft. Wird syschecker mitten im Lauf neu gestartet, räumt es danach selbst auf (nur
+  eindeutig eigene VMs/Dateien, Fremdes wird gemeldet) und schreibt es ins Protokoll der Aufgabe.
+- Wiederherstellungstest: **„alle gesicherten VMs je Lauf“** wählbar; das Protokoll nennt „x von y“.
 - **Sicherung abbrechen:** laufende Sicherungspläne, „Jetzt sichern“, Snapshot-Pläne und Wiederherstellungstests
   haben einen Knopf **Abbrechen** (Jobs, Seite der Aufgabe, „Läuft gerade“; API `POST /api/v1/tasks/{id}/cancel`).
   Eine laufende Proxmox-Sicherung wird gestoppt, Snapshot/Zurückspielen laufen zu Ende, übrige VMs entfallen.
@@ -179,6 +183,12 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- Wiederherstellungstest vom externen Ziel: lag der Stand noch lokal in der Zwischenablage, nahm der Agent diese
+  Kopie statt vom Ziel zu holen – und syschecker löschte danach die lokale Sicherung. Agent **0.11.29** holt immer
+  vom Ziel unter eigenem Test-Namen; mit älteren Agents meldet der Test das und löscht nichts.
+- „abgebrochen (syschecker wurde neu gestartet)“ kam nach 8 Stunden Laufzeit, auch wenn die Aufgabe noch lief
+  (lange Uploads). Jetzt per Lebenszeichen erkannt.
+- Warten auf Proxmox: kurze Verbindungsabbrüche (bis 5 min) führen nicht mehr sofort zum Fehler.
 - Wiederherstellungstest „alle VMs“: nur VMs mit Sicherung an der Quelle (übrige im Protokoll als übersprungen),
   statt ungesicherte VMs jedes Mal als „fehlgeschlagen“ zu melden.
 - Wiederherstellungstest, Knopf „Beheben: auf allen Nodes einrichten“: zeigt danach den echten Stand (läuft / Fehler
@@ -226,6 +236,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.29**: Wiederherstellungstest holt immer wirklich vom externen Ziel (eigener Test-Dateiname,
+  lokale Sicherung bleibt unangetastet). Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.
 - macOS-Agent **0.2.6-mac**: Größe je Programm. **0.2.5-mac**: keine Xcode-Simulatoren als Laufwerke.
 - Windows-Agent **0.14.3-win**: Größe je Programm (`EstimatedSize`).
 - Linux-Agent **0.11.25**: Auftrag `cis_scan` – CIS-Abgleich mit OpenSCAP (installiert bei Bedarf `openscap-scanner`,

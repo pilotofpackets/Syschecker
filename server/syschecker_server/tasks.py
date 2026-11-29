@@ -16,7 +16,7 @@ import logging
 import threading
 from contextlib import contextmanager
 
-from . import usertz
+from . import runlock, usertz
 from .db import Database, now
 
 log = logging.getLogger("syschecker.tasks")
@@ -80,11 +80,40 @@ def request_cancel(db: Database, tid: int, by: str) -> bool:
 
 def start(db: Database, kind: str, title: str, by: str = "", target: str = "", target_url: str = "",
           params: dict | None = None) -> int:
-    return int(db.execute(
+    tid = int(db.execute(
         "INSERT INTO tasks(kind, title, target, target_url, status, created_by, started_at, params_json, output, "
         "message) VALUES(?, ?, ?, ?, 'running', ?, ?, ?, '', '')",
         (kind, title[:300], target[:300], target_url[:300], by or "syschecker", now(),
          json.dumps(params or {}))).lastrowid)
+    # Lebenszeichen: solange der Prozess läuft, verlängert runlock die Sperre; nach einem Neustart läuft sie ab –
+    # so erkennt recovery.py abgebrochene Aufgaben, auch wenn sie sehr lange laufen (Upload zur Storage Box)
+    runlock.acquire(db, alive_lock(tid))
+    return tid
+
+
+def alive_lock(tid: int) -> str:
+    return f"task:{tid}"
+
+
+def alive(db: Database, tid: int) -> bool:
+    return runlock.held(db, alive_lock(tid))
+
+
+def add_param(db: Database, tid: int | None, key: str, value) -> None:
+    """Eintrag an eine Liste in den Parametern hängen (z. B. gestartete Proxmox-Aufgaben) – für recovery.py."""
+    if not tid:
+        return
+    row = db.one("SELECT params_json FROM tasks WHERE id = ?", (tid,))
+    if not row:
+        return
+    params = json.loads(row["params_json"] or "{}")
+    params.setdefault(key, []).append(value)
+    db.execute("UPDATE tasks SET params_json = ? WHERE id = ?", (json.dumps(params), tid))
+
+
+def current_id() -> int | None:
+    cur = getattr(_bound, "cur", None)
+    return cur[1] if cur else None
 
 
 def log_line(db: Database, tid: int | None, text: str) -> None:
@@ -102,6 +131,7 @@ def finish(db: Database, tid: int | None, ok: bool, message: str = "", status: s
         status, message = "cancelled", "abgebrochen" + (f" – {message}" if message else "")
     db.execute("UPDATE tasks SET status = ?, message = ?, finished_at = ? WHERE id = ?",
                (status or ("success" if ok else "failed"), message[:1000], now(), tid))
+    runlock.release(db, alive_lock(tid))
 
 
 @contextmanager
@@ -130,9 +160,9 @@ def record(db: Database, kind: str, title: str, ok: bool, message: str = "", by:
     return tid
 
 
-def _decorate(t: dict) -> dict:
+def _decorate(db: Database, t: dict) -> dict:
     t["params"] = json.loads(t.pop("params_json", None) or "{}")
-    if t["status"] == "running" and t["started_at"] < now() - STALE:
+    if t["status"] == "running" and t["started_at"] < now() - STALE and not alive(db, t["id"]):
         t["status"], t["message"] = "cancelled", t["message"] or "abgebrochen (syschecker wurde neu gestartet)"
     t["kind_label"] = KINDS.get(t["kind"], t["kind"])
     t["cancellable"] = t["status"] == "running" and t["kind"] in CANCELLABLE and not t.get("cancel_requested")
@@ -142,11 +172,11 @@ def _decorate(t: dict) -> dict:
 
 def get(db: Database, tid: int) -> dict | None:
     t = db.one("SELECT * FROM tasks WHERE id = ?", (tid,))
-    return _decorate(t) if t else None
+    return _decorate(db, t) if t else None
 
 
 def recent(db: Database, limit: int = 300) -> list[dict]:
-    return [_decorate(t) for t in db.query("SELECT * FROM tasks ORDER BY id DESC LIMIT ?", (int(limit),))]
+    return [_decorate(db, t) for t in db.query("SELECT * FROM tasks ORDER BY id DESC LIMIT ?", (int(limit),))]
 
 
 def prune(db: Database, days: int = 180) -> int:

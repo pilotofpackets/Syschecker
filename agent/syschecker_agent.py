@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.28"
+AGENT_VERSION = "0.11.29"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -5890,15 +5890,18 @@ def pve_restore_fetch(params: dict) -> tuple:
     if not _PVE_DUMP_RE.match(name):
         raise ValueError("Name der Sicherung ungültig")
     final_name = name[:-4] if name.endswith(".enc") else name
+    # eigener Dateiname für den Test (Datum 1970-01-01): so wird immer wirklich vom Ziel geholt – auch wenn die
+    # lokale Kopie desselben Stands noch in der Zwischenablage liegt –, und das Löschen nach dem Test trifft nie
+    # eine echte Sicherung. Als „ältester Stand“ verdrängt die Datei auch beim Aufräumen von Proxmox nichts.
+    final_name = re.sub(r"-\d{4}_\d\d_\d\d-\d\d_\d\d_\d\d", "-1970_01_01-00_00_00", final_name, count=1)
     rc, so, se = run(["pvesm", "path", "%s:backup/%s" % (storage, final_name)], timeout=60)
     target = (so or "").strip().splitlines()[-1] if rc == 0 and (so or "").strip() else ""
     if not target.startswith("/") or os.path.basename(target) != final_name:
         raise RuntimeError("Pfad der Zwischenablage unbekannt: %s" % (se or so).strip()[-300:])
     folder = os.path.dirname(target)
     os.makedirs(folder, exist_ok=True)
-    if os.path.exists(target):
-        return 0, "syschecker-fetch: OK %s %d (lag schon in der Zwischenablage)\n" % (
-            final_name, os.path.getsize(target)), ""
+    if os.path.exists(target):                 # Rest eines abgebrochenen Tests (eigener Name): neu holen
+        os.remove(target)
     size = item.get("size") if isinstance(item.get("size"), int) and item.get("size") > 0 else None
     if mode == "restic":
         sid = str(item.get("id") or "")
@@ -5955,7 +5958,7 @@ def pve_restore_fetch(params: dict) -> tuple:
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    return 0, "syschecker-fetch: OK %s %d\n" % (final_name, got), ""
+    return 0, "syschecker-fetch: OK %s %d (vom Ziel geholt)\n" % (final_name, got), ""
 
 
 def self_update(cfg: dict, state: dict, params: dict, target: str = None, fetch=None) -> tuple:

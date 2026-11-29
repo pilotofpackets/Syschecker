@@ -127,6 +127,7 @@ def test_no_backup_and_rotation(app, pve):
                         "size": 1024 ** 3})
     vms.sync_all(db, details=True)
     assert [v["vmid"] for v in restoretest.pick(db, p)] == [101]
+    assert [v["vmid"] for v in restoretest.pick(db, dict(p, restore_count=0))] == [101, 100]   # „alle je Lauf“
     # ohne Backup (direkt aufgerufen): klare Meldung
     client = proxmox.ProxmoxClient(proxmox.list_clusters(db)[0], timeout=10)
     assert restoretest.test_vm(client, {"node": "pve1", "vmid": 999}, p)["message"] == "kein Backup gefunden"

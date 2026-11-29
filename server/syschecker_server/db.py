@@ -759,6 +759,22 @@ CREATE TABLE IF NOT EXISTS tasks (
     output      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS tasks_started ON tasks(started_at);
+-- Was eine laufende Server-Aufgabe angelegt hat und bei einem Abbruch (Neustart) aufgeräumt werden muss
+-- (recovery.py): Test-VMs des Wiederherstellungstests, vom externen Ziel geholte Dateien
+CREATE TABLE IF NOT EXISTS cleanup_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id     INTEGER,
+    kind        TEXT NOT NULL,                     -- test_vm | fetched_file
+    cluster_id  INTEGER,
+    node        TEXT NOT NULL DEFAULT '',
+    vmid        INTEGER,
+    source_vmid INTEGER,
+    source_name TEXT NOT NULL DEFAULT '',
+    storage     TEXT NOT NULL DEFAULT '',
+    volid       TEXT NOT NULL DEFAULT '',
+    job_id      INTEGER,
+    created_at  INTEGER NOT NULL
+);
 -- Einmalige Sicherung einer VM („Jetzt sichern“) – an ein beliebiges Ziel (vmpolicy.backup_once)
 CREATE TABLE IF NOT EXISTS vm_backup_now (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

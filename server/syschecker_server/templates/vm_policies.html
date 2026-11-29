@@ -84,7 +84,7 @@
         <div class="rl-sub">{{ KINDS[x.kind] }} · {{ x.target_text }} ({{ x.vm_count }} VM(s))</div></div>
       <div class="rl-main">{% if x.kind == 'backup' %}<div>{{ x.t1.name if x.t1 else '⚠ Ziel fehlt' }} <span class="muted">· letzte {{ x.keep }}</span></div>
           {% if x.t2 %}<div class="rl-sub">+ {{ x.t2.name }} · letzte {{ x.keep2 if x.t2.type == 'pve' else x.t2.cfg.keep }}{% if x.t2.type != 'pve' and (x.t2.cfg.encrypt_pass or x.t2.type == 'restic') %} · 🔒{% endif %}</div>{% endif %}
-        {% elif x.kind == 'restore_test' %}<div>{{ x.restore_count }} VM(s) je Lauf{% if x.restore_source %} · von {{ (targets|selectattr('id', 'equalto', x.restore_source)|map(attribute='name')|first) or 'Ziel ' ~ x.restore_source }}{% endif %}</div><div class="rl-sub">auf {{ x.restore_storage or 'Storage wie im Backup' }}, bis {{ x.restore_timeout }} s warten</div>
+        {% elif x.kind == 'restore_test' %}<div>{% if x.restore_count == 0 %}alle gesicherten VMs je Lauf{% else %}{{ x.restore_count }} VM(s) je Lauf, reihum{% endif %}{% if x.restore_source %} · von {{ (targets|selectattr('id', 'equalto', x.restore_source)|map(attribute='name')|first) or 'Ziel ' ~ x.restore_source }}{% endif %}</div><div class="rl-sub">auf {{ x.restore_storage or 'Storage wie im Backup' }}, bis {{ x.restore_timeout }} s warten</div>
         {% else %}<div>letzte {{ x.keep }} Snapshots</div>{% endif %}</div>
       <div class="rl-main"><div><span class="when">{{ x.time }}</span></div><div class="rl-sub">{% for d in x.days %}{{ DAY_NAMES[d] }} {% endfor %}</div></div>
       <div class="rl-main"><div class="ev-time">{{ x.last_run|ago if x.last_run else 'noch nie' }}</div>{% if x.waiting_since %}<div class="rl-sub warn-text" title="{{ x.last_result }}">⏸ {{ x.last_result }}</div>{% else %}<div class="rl-sub" title="{{ x.last_result }}">{{ (x.last_result or '')[:80] }}</div>{% endif %}
@@ -361,7 +361,10 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
         {% for t in targets if t.type != 'pve' %}<option value="{{ t.id }}" {{ 'selected' if p.restore_source == t.id }}>{{ t.name }} (extern)</option>{% endfor %}
       </select><span class="fhint">Externes Ziel: Ein Proxmox-Node mit syschecker-Agent (ab 0.11.23, Ziel dort eingerichtet) holt den neuesten Stand in die Zwischenablage – nur wenn danach noch genug Platz frei bleibt, mit niedriger Priorität, der Node läuft normal weiter. Nach dem Test wird die Datei wieder gelöscht.</span></label>
       <label class="field" title="Leer = die Storages aus dem Backup (meist die Produktiv-Storages)">Storage für die Test-VM<input name="restore_storage" value="{{ p.restore_storage or '' }}" placeholder="local-lvm"></label>
-      <label class="field">VMs je Lauf<input name="restore_count" type="number" min="1" max="20" value="{{ p.restore_count or 1 }}"></label>
+      {% set rc = p.restore_count if p.restore_count is not none else 1 %}
+      <label class="field" title="Reihum: je Lauf die VMs, deren letzter Test am längsten her ist – nach und nach kommt jede dran">VMs je Lauf<select name="restore_count">
+        {% for n in [1, 2, 3, 5, 10, 20] %}<option value="{{ n }}" {{ 'selected' if rc == n }}>{{ n }} (reihum)</option>{% endfor %}
+        <option value="0" {{ 'selected' if rc == 0 }}>alle gesicherten VMs je Lauf</option></select></label>
       <label class="field">Warten auf das Gastsystem (s)<input name="restore_timeout" type="number" min="60" max="3600" value="{{ p.restore_timeout or 300 }}"></label>
     </div>
   </div></div>

@@ -66,8 +66,8 @@ def clean(form, db: Database | None = None) -> dict:
         count, wait = int(form.get("restore_count") or 1), int(form.get("restore_timeout") or 300)
     except ValueError:
         raise ValueError("Wiederherstellungstest: Zahl erwartet") from None
-    if not (1 <= count <= 20 and 60 <= wait <= 3600):
-        raise ValueError("Wiederherstellungstest: 1–20 VMs je Lauf, Wartezeit 60–3600 s")
+    if not (0 <= count <= 20 and 60 <= wait <= 3600):      # 0 = alle gesicherten VMs der Auswahl in jedem Lauf
+        raise ValueError("Wiederherstellungstest: 1–20 VMs je Lauf oder alle (0), Wartezeit 60–3600 s")
     source = 0
     if kind == "restore_test" and str(form.get("restore_source") or "0") not in ("", "0"):
         src = backuptargets.get(db, form.get("restore_source")) if db else None
@@ -291,6 +291,8 @@ def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, prog
                                        "(Inhaltstyp „VZDump backup file“ oder PBS)")
         upid = client.vzdump(vm["node"], vm["vmid"], storage, f"syschecker-Plan {p['name']}",
                              pbs=st["type"] == "pbs", prune=prune, compress=compress)
+        tasks.add_param(db, tasks.current_id(), "upids", {"cluster_id": vm["cluster_id"], "node": vm["node"],
+                                                          "upid": upid, "what": f"Sicherung VM {vm['vmid']} → {storage}"})
         client.wait_task(vm["node"], upid, timeout=6 * 3600, on_progress=progress, stoppable=True)
         dumped[storage] = client.task_log(vm["node"], upid)
         return dumped[storage]

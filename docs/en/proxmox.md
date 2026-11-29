@@ -648,7 +648,9 @@ plan*, or `POST /api/v1/vm-policies` with `"kind": "restore_test"`) checks this 
 third-party VMs, because it is purely the Proxmox side:
 
 1. Each run checks the VMs from the selection whose last test is the longest ago ("VMs per run", default 1 – so every
-   VM gets its turn). Only VMs (qemu), no containers.
+   VM gets its turn; **"all backed-up VMs per run"** tests all of them every run). Only VMs (qemu), no containers, and
+   only VMs with a backup at the **source** ("Backups from": the backups on Proxmox incl. PBS, or one external target –
+   one source per plan; test both = two plans). Skipped VMs are listed in the log.
 2. The **newest backup** of the VM (all backup storages of the node, also PBS) is restored as a **new VM** with a free
    ID – on the "storage for the test VM" (empty = the storages from the backup, i.e. usually the production ones).
 3. Before starting: **all network cards disconnected** (`link_down=1`), new MAC addresses (`unique=1`) and a new
@@ -658,6 +660,15 @@ third-party VMs, because it is purely the Proxmox side:
    ping) – the system has really booted. Without agent it only checks that the VM keeps running for the wait time.
 5. Afterwards the test VM is stopped and deleted – only a VM with the test tag, otherwise it is left and the result says
    it must be cleaned up by hand.
+
+**Detailed log** per step (backup chosen with date and size, fetch duration and MB/s, test VM number, isolation,
+hardware, the check and what the guest reports – OS, kernel, mounted file systems –, cleanup). **No leftovers:** test
+VMs and fetched files are recorded before they are created and verified as gone after deletion; if syschecker is
+restarted mid-run, it cleans up afterwards (every 2 minutes, only clearly own VMs/files – anything else is reported).
+From an external target the agent (from **0.11.29**) always really downloads, under its own test file name, and never
+touches a local copy; older agents used a local copy – the test then reports it and deletes nothing. Short connection
+losses to Proxmox (up to 5 minutes) are tolerated; there is no endless wait. Running backups and restore tests can be
+**cancelled** (Jobs, task page, "Running now"; `POST /api/v1/tasks/{id}/cancel`).
 
 Result per VM: page *VM backup* ("Restore tests", last test per VM), on the VM page ("Restore") and via
 `GET /api/v1/vm-restore-tests`. Failures trigger the notification **"Restore test failed"**; successful tests can also

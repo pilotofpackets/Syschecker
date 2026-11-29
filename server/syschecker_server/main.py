@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, standby, i18n, usertz, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup,
+from . import (__version__, api, recovery, standby, i18n, usertz, api_admin, api_app, api_git, gitprojects, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup,
                vmmove, vmpolicy, pvemon, trends, oncall, api_oncall, web_setup,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
@@ -144,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(appupdates.scheduled_task(db))
     scheduler.tasks.append(vmbackup.scheduled_task(db))
     scheduler.tasks.append(vmpolicy.scheduled_task(db))
+    scheduler.tasks.append(recovery.scheduled_task(db))     # Reste abgebrochener Aufgaben aufräumen
     scheduler.tasks.append(pvemon.scheduled_task(db))
     scheduler.tasks.append(clients.scheduled_task(db))
     scheduler.tasks.append(discovery.scheduled_task(db))

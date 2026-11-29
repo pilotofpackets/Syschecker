@@ -326,7 +326,7 @@ class PolicyRequest(BaseModel):
     days: list[str] = ["1", "2", "3", "4", "5", "6", "7"]
     enabled: bool = True
     restore_storage: str = ""         # nur restore_test: Storage für die Test-VM (leer = wie im Backup)
-    restore_count: int = 1            # nur restore_test: VMs je Lauf (rollierend, 1–20)
+    restore_count: int = 1            # nur restore_test: VMs je Lauf (rollierend, 1–20; 0 = alle gesicherten)
     restore_timeout: int = 300        # nur restore_test: Wartezeit auf das Gastsystem in Sekunden (60–3600)
     restore_source: int = 0           # nur restore_test: 0 = Proxmox-Backups, sonst ID eines externen Ziels (Agent 0.11.23)
 

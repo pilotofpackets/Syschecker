@@ -26,6 +26,7 @@ class FakePve:
         self.restores = []      # Formulare der Wiederherstellungen (qmrestore)
         self.upload_hook = set()  # Storages, für die der syschecker-Upload-Hook „eingerichtet“ ist
         self.deleted_volumes = []  # DELETE /nodes/…/storage/…/content/<volid>
+        self.volumes = {}          # Storage -> [volid] weiterer Dateien (z. B. vom Agent geholt)
         self.target_listing = {}  # Storage -> Zeilen, die der Hook bei job-end ausgibt (Inhalt am Ziel)
         self.rolled_back = []
         self.vm_config = {}
@@ -138,8 +139,15 @@ class FakePve:
                                              "ctime": 1760000000, "size": 1 << 30})
                     return self._reply(upid)
                 if method == "DELETE" and path.startswith("/nodes/pve1/storage/") and "/content/" in path:
-                    fake.deleted_volumes.append(unquote(path.split("/content/", 1)[1]))
+                    vol = unquote(path.split("/content/", 1)[1])
+                    fake.deleted_volumes.append(vol)
+                    for lst in fake.volumes.values():
+                        if vol in lst:
+                            lst.remove(vol)
                     return self._reply("UPID:pve1:imgdel")
+                if method == "GET" and path.startswith("/nodes/pve1/storage/") and path.endswith("/content") \
+                        and path.split("/")[4] in fake.volumes:
+                    return self._reply([{"volid": v, "content": "backup"} for v in fake.volumes[path.split("/")[4]]])
                 if (method, path) == ("GET", "/storage/local"):
                     return self._reply({"storage": "local", "content": "iso,vztmpl,backup,import"})
                 if (method, path) == ("GET", "/version"):

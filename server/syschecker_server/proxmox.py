@@ -42,6 +42,9 @@ DEFAULT_CONFIG = {"url": "", "fallback_urls": "", "token_id": "", "token_secret"
 STAGES = {"prod": "Produktion", "test": "Test", "dev": "Entwicklung"}
 
 
+UNREACHABLE_GRACE = 300       # so lange darf Proxmox beim Warten auf eine Aufgabe kurz weg sein
+
+
 class ProxmoxError(Exception):
     pass
 
@@ -622,7 +625,7 @@ class ProxmoxClient:
         wird die Proxmox-Aufgabe gestoppt (nur für Sicherungen – vzdump räumt dabei selbst auf)."""
         from . import tasks
         deadline = time.time() + timeout
-        shown, last_poll, last_check = "", 0.0, 0.0
+        shown, last_poll, last_check, lost_since = "", 0.0, 0.0, 0.0
         while time.time() < deadline:
             if stoppable and time.time() - last_check >= 4:
                 last_check = time.time()
@@ -641,7 +644,20 @@ class ProxmoxClient:
                         on_progress(text)
                 except Exception:  # noqa: BLE001 – Fortschritt ist nur eine Anzeige
                     pass
-            st = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/status") or {}
+            try:
+                st = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/status") or {}
+                lost_since = 0.0
+            except ProxmoxError as e:
+                # kurz weg (Firewall-State gelöscht, Neustart des API-Dienstes …): die Aufgabe läuft auf dem Node
+                # weiter – bis UNREACHABLE_GRACE geduldig nachfragen, dann mit klarer Meldung aufgeben
+                if not str(e).startswith("Proxmox nicht erreichbar"):
+                    raise
+                lost_since = lost_since or time.time()
+                if time.time() - lost_since >= UNREACHABLE_GRACE:
+                    raise ProxmoxError(f"Proxmox seit {UNREACHABLE_GRACE // 60} min nicht erreichbar – die Aufgabe "
+                                       f"{upid} läuft dort womöglich weiter (Node → Task History): {e}") from e
+                time.sleep(5)
+                continue
             if st.get("status") == "stopped":
                 if st.get("exitstatus") != "OK":
                     tail = ""
