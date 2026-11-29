@@ -88,7 +88,7 @@
       <div class="dev-head" style="margin-top:16px"><span class="dev-title">{{ icon('bluetooth') }} Bluetooth</span>{% if dev.bt_on is not none %}<span class="badge {{ 'ok' if dev.bt_on else '' }}">{{ 'an' if dev.bt_on else 'aus' }}</span>{% endif %}</div>
       {% set con = dev.bt_devices|selectattr('connected')|list %}{% set pair = dev.bt_devices|rejectattr('connected')|list %}
       {% if con %}<div class="dev-sub">Verbunden</div><div class="devchips">{% for d in con %}<span class="devchip on">{{ icon(d.icon, 14) }}{{ d.name }}</span>{% endfor %}</div>{% endif %}
-      {% if pair %}<div class="dev-sub">Gekoppelt, gerade nicht verbunden</div><div class="devchips">{% for d in pair %}<span class="devchip">{{ icon(d.icon, 14) }}{{ d.name }}</span>{% endfor %}</div>{% endif %}
+      {% if pair %}<div class="dev-sub">Gekoppelt</div><div class="devchips">{% for d in pair %}<span class="devchip">{{ icon(d.icon, 14) }}{{ d.name }}</span>{% endfor %}</div>{% endif %}
       {% endif %}
       {% if dev.printers %}
       <div class="dev-head" style="margin-top:16px"><span class="dev-title">{{ icon('printer') }} Drucker</span></div>

@@ -13,7 +13,7 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - **Richtige Ein- und Mehrzahl** überall: „1 Tag“, „3 Tagen“, „1 Host“, „5 Hosts“ statt „Tag(en)“, „Host(s)“.
 - „/“ heißt in Meldungen **Systemplatte (/)**, Windows-Laufwerke „Laufwerk C:“.
 - Mac, Akku: aktuelle Ladung groß vorn, „Kapazität“ heißt jetzt **Akkuleistung**; Bluetooth getrennt nach
-  „Verbunden“ und „Gekoppelt“ statt Legende.
+  „Verbunden“ und „Gekoppelt“ getrennt statt Legende.
 - „Protokoll“ als Knopf neben „Abbrechen“ (laufende Sicherungen, VM-Seite).
 - **Snapshots aufräumen:** *Proxmox → Zustand* und die VM-Seite weisen auf verwaiste Snapshots (Plan gelöscht/
   geändert), liegen gebliebene automatische, hängen gebliebene `vzdump` und Snapshots älter als 30 Tage hin – mit

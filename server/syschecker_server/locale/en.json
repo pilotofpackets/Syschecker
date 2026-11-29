@@ -5953,6 +5953,7 @@
   "Geheimnis": "Secret",
   "Geheimnisse (Passwörter, Schlüssel) werden nie übertragen – dort sieht syschecker nur, [[0]]dass[[1]] sich etwas geändert hat.": "Secrets (passwords, keys) are never transferred – there syschecker only sees [[0]]that[[1]] something changed.",
   "Gehört zum Access-Key, wird nur einmal beim Anlegen angezeigt.": "Belongs to the access key, only shown once when it is created.",
+  "Gekoppelt": "Paired",
   "Gekoppelt, gerade nicht verbunden": "Paired, not connected right now",
   "Gelesen": "Read",
   "Gelesen aus [[0]]{0}[[1]] (Cellar/Caskroom) – [[2]]brew[[3]] selbst führt der Agent nicht aus. „Dienst“: per [[4]]brew services[[5]] eingerichtet und startet automatisch.": "Read from [[0]]{0}[[1]] (Cellar/Caskroom) – the agent does not run [[2]]brew[[3]] itself. “Service”: set up via [[4]]brew services[[5]] and starts automatically.",

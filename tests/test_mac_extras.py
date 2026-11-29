@@ -345,8 +345,8 @@ def test_software_page_uninstall_commands_and_order(app, client, web):
     auto = web.get(f"/hosts/{hid}?tab=autostart").text
     assert auto.index(">Docker<") < auto.index(">Zoom<") < auto.index(">Alt<")    # aktiv, aus, nicht erlaubt
     ov = web.get(f"/hosts/{hid}").text
-    assert ">Verbunden</div>" in ov and ">Gekoppelt, gerade nicht verbunden</div>" in ov
-    assert ov.index("MX Master 3S") < ov.index("Gekoppelt, gerade nicht verbunden") < ov.index("AirPods Pro")
+    assert ">Verbunden</div>" in ov and ">Gekoppelt</div>" in ov
+    assert ov.index("MX Master 3S") < ov.index(">Gekoppelt</div>") < ov.index("AirPods Pro")
     assert "HP OfficeJet Pro 7740 series" in ov and ">Netzwerk <span class=\"mono\">10.10.10.5</span>" in ov \
         and 'class="ico"' in ov and "🖱" not in ov
 
