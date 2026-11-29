@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Plattenwarnung nach freiem Platz:** Warnung/kritisch erst, wenn die Prozent-Schwelle erreicht *und* weniger als
+  30 GB bzw. 10 GB frei sind (einstellbar unter *Einstellungen → Zustand*, 0 = nur Prozent). Eine 4-TB-Platte bei 90 %
+  meldet so nichts mehr, eine kleine Systemplatte wie bisher.
 - **Einheitliche Symbole statt Emoji:** Alle Emoji auf den Seiten (🛡, 💾, ☁, ⏳, ✓ …) werden beim Ausliefern durch
   Linien-Symbole im gleichen Stil ersetzt (lokal, `templates/_icons.html`) – auch in Meldungen aus der Datenbank. In
   Auswahllisten, Tooltips und Seitentiteln bleibt nur der Text.

@@ -4,7 +4,7 @@ Jeder Agent meldet alle 5 Minuten Datenträger (inkl. Inodes), fehlgeschlagene s
 
 | Prüfung | Standard | Schwere |
 |---|---|---|
-| Festplatte belegt (wie `df`) | ab 85 % Warnung, ab 95 % kritisch | |
+| Festplatte belegt (wie `df`) | ab 85 % Warnung, ab 95 % kritisch – jeweils nur, wenn auch weniger als 30 GB bzw. 10 GB frei sind | GB-Grenze 0 = nur Prozent. So meldet eine 4-TB-Platte bei 90 % (400 GB frei) nichts, eine 40-GB-Systemplatte schon |
 | Inodes belegt | ab 85 % / 95 % | |
 | Fehlgeschlagene systemd-Unit (`systemctl --failed`) | an, auf allen Hosts | kritisch |
 | TLS-Zertifikat läuft ab | 21 Tage vorher Warnung, 7 Tage vorher kritisch, abgelaufen kritisch | |

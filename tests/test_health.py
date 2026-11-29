@@ -222,3 +222,22 @@ def test_evaluate_edge_cases():
     out = health.evaluate(facts, cfg)
     assert [(i["key"], i["severity"]) for i in out] == [("cert:x", "critical")]
     assert "seit 3 Tagen abgelaufen" in out[0]["message"] or "seit 4 Tagen abgelaufen" in out[0]["message"]
+
+
+def test_disk_needs_percent_and_free_gb():
+    gb = 1024 ** 3
+    cfg = dict(health.DEFAULTS)
+
+    def sev(total_gb, pct, **kw):
+        c = dict(cfg, **kw)
+        used = int(total_gb * gb * pct / 100)
+        facts = {"disks": [{"mount": "/srv", "used_pct": pct, "used": used, "free": total_gb * gb - used,
+                            "total": total_gb * gb}]}
+        return [i["severity"] for i in health.evaluate(facts, c) if i["key"] == "disk:/srv"]
+
+    assert sev(2000, 93) == []                        # 140 GB frei: kein Grund zur Sorge
+    assert sev(2000, 99.6) == ["critical"]            # 8 GB frei
+    assert sev(2000, 99) == ["warning"]               # 20 GB frei: unter 30, über 10
+    assert sev(40, 88) == ["warning"]                 # kleine Platte: wie bisher
+    assert sev(40, 96) == ["critical"]
+    assert sev(2000, 93, disk_warn_free_gb=0, disk_crit_free_gb=0) == ["warning"]   # 0 = nur Prozent

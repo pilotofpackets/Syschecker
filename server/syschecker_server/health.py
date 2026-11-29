@@ -15,7 +15,7 @@ import time
 from .db import Database, now
 from .plural import count as pl_count
 
-DEFAULTS = {"disk_warn": 85, "disk_crit": 95, "inode_warn": 85, "inode_crit": 95, "cert_warn": 21, "cert_crit": 7,
+DEFAULTS = {"disk_warn": 85, "disk_crit": 95, "disk_warn_free_gb": 30, "disk_crit_free_gb": 10, "inode_warn": 85, "inode_crit": 95, "cert_warn": 21, "cert_crit": 7,
             "mem_warn": 90, "load_warn": 0.0, "sustain": 15, "units": True,
             "ignore_units": "", "ignore_mounts": "/snap/*, /boot/efi", "patch_days": 7, "eol_days": 180,
             "forecast_warn": 14, "forecast_crit": 3, "vm_backup_days": 2, "vm_backup_crit": 7,
@@ -53,6 +53,8 @@ def save_config(db: Database, form: dict) -> dict:
            "cert_warn": num("cert_warn", 0, 365), "cert_crit": num("cert_crit", 0, 365),
            "mem_warn": num("mem_warn", 0, 100), "load_warn": num("load_warn", 0, 100, float),
            "sustain": num("sustain", 0, 1440), "units": bool(form.get("units")),
+           "disk_warn_free_gb": num("disk_warn_free_gb", 0, 100000),
+           "disk_crit_free_gb": num("disk_crit_free_gb", 0, 100000),
            "patch_days": num("patch_days", 0, 365), "eol_days": num("eol_days", 0, 1095),
            "forecast_warn": num("forecast_warn", 0, 365), "forecast_crit": num("forecast_crit", 0, 365),
            "vm_backup_days": num("vm_backup_days", 0, 365), "vm_backup_crit": num("vm_backup_crit", 0, 365),
@@ -110,7 +112,15 @@ def evaluate(facts: dict, cfg: dict, at: float | None = None) -> list[dict]:
         used, free = d.get("used") or 0, d.get("free") or 0
         if used + free > 0:
             pct = 100 * used / (used + free)          # wie df: reservierte Blöcke zählen nicht als frei
-            sev = "critical" if pct >= cfg["disk_crit"] else "warning" if pct >= cfg["disk_warn"] else None
+            # Prozent allein täuscht bei großen Platten (93 % von 2 TB = 140 GB frei): zählt nur, wenn auch wirklich
+            # wenig frei ist (… GB frei, 0 = nur Prozent)
+            gb = 1024 ** 3
+
+            def tight(key):
+                limit = cfg.get(key, DEFAULTS[key]) or 0
+                return not limit or free < limit * gb
+            sev = "critical" if pct >= cfg["disk_crit"] and tight("disk_crit_free_gb") else \
+                "warning" if pct >= cfg["disk_warn"] and tight("disk_warn_free_gb") else None
             if sev:
                 msg = f"{mount_label(d['mount'])} zu {pct:.0f} % voll (noch {_gib(free)} frei)"
                 if d.get("purgeable"):

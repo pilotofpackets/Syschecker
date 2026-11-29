@@ -16,6 +16,10 @@
       <span class="lbl">Belegt</span><div class="ctl inline-fields">
         <label class="field">Warnung ab %<input type="number" name="disk_warn" min="1" max="100" value="{{ cfg.disk_warn }}"></label>
         <label class="field">kritisch ab %<input type="number" name="disk_crit" min="1" max="100" value="{{ cfg.disk_crit }}"></label></div>
+      <span class="lbl">… und weniger frei als<small>GB, 0 = nur Prozent</small></span><div class="ctl inline-fields">
+        <label class="field">Warnung unter GB<input type="number" name="disk_warn_free_gb" min="0" max="100000" value="{{ cfg.disk_warn_free_gb }}"></label>
+        <label class="field">kritisch unter GB<input type="number" name="disk_crit_free_gb" min="0" max="100000" value="{{ cfg.disk_crit_free_gb }}"></label>
+        <span class="help" style="flex-basis:100%">Prozent allein täuscht bei großen Platten: 93 % von 2 TB sind noch 140 GB frei. Gewarnt wird nur, wenn beides zutrifft – Prozent erreicht <em>und</em> weniger frei als hier eingestellt.</span></div>
       <span class="lbl">Inodes</span><div class="ctl inline-fields">
         <label class="field">Warnung ab %<input type="number" name="inode_warn" min="1" max="100" value="{{ cfg.inode_warn }}"></label>
         <label class="field">kritisch ab %<input type="number" name="inode_crit" min="1" max="100" value="{{ cfg.inode_crit }}"></label></div>
