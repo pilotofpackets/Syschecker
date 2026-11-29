@@ -59,6 +59,9 @@ def test_track_records_errors_and_stale_runs(app):
     assert t["status"] == "failed" and t["message"] == "geht nicht" and "zweite Zeile" in t["output"]
     tid = tasks.start(db, "server_backup", "alt")
     db.execute("UPDATE tasks SET started_at = 1 WHERE id = ?", (tid,))
+    assert tasks.get(db, tid)["status"] == "running"          # sehr lang, aber mit Lebenszeichen: läuft noch
+    from syschecker_server import runlock
+    runlock.release(db, tasks.alive_lock(tid))                 # Prozess weg (Neustart): abgebrochen
     assert tasks.get(db, tid)["status"] == "cancelled"
 
 
