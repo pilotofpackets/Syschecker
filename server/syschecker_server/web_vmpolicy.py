@@ -60,7 +60,7 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
     runs = sorted(runs + [{"policy": f"Jetzt sichern ({o['by_user']})", "vm": o["vm"], "ok": o["state"] == "ok",
                            "running": o["state"] == "running" and o["started_at"] > now() - vmpolicy.RUN_STALE,
                            "message": o["message"] or ("läuft …" if o["state"] == "running" else ""),
-                           "ts": o["finished_at"] or o["started_at"]} for o in once],
+                           "ts": o["finished_at"] or o["started_at"], "task_id": o.get("task_id")} for o in once],
                   key=lambda r: -r["ts"])[:100]
     from .proxmox import fix_mojibake               # ältere Ergebnisse: Umlaute aus dem Proxmox-Protokoll
     for r in runs:

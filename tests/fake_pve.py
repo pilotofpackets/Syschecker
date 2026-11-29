@@ -18,6 +18,9 @@ class FakePve:
         self.start_busy = 0      # so oft antwortet „start“ wie ein gerade gesperrter VM-Start (HTTP 500)
         self.config_upid = False  # POST config liefert eine Aufgabe (UPID) wie neuere Proxmox-Versionen
         self.tasks = {}          # UPID -> exitstatus
+        self.hold = set()        # z. B. {"vzdump"}: Aufgabe läuft, bis sie gestoppt wird (DELETE …/tasks/UPID)
+        self.running = set()     # UPIDs, die gerade „laufen“
+        self.stopped = []        # per API gestoppte UPIDs
         self.task_logs = {}      # UPID -> Zeilen
         self.guest = {}          # vmid -> {Befehl: Ergebnis} des QEMU-Guest-Agents
         self.restores = []      # Formulare der Wiederherstellungen (qmrestore)
@@ -106,8 +109,16 @@ class FakePve:
                 if path.startswith("/nodes/pve1/tasks/") and path.endswith("/log"):
                     upid = unquote(parts[3])
                     return self._reply([{"n": i + 1, "t": t} for i, t in enumerate(fake.task_logs.get(upid, []))])
+                if method == "DELETE" and path.startswith("/nodes/pve1/tasks/"):
+                    upid = unquote(parts[3])
+                    fake.running.discard(upid)
+                    fake.tasks[upid] = "interrupted by signal"
+                    fake.stopped.append(upid)
+                    return self._reply(None)
                 if path.startswith("/nodes/pve1/tasks/"):
                     upid = unquote(parts[3])
+                    if upid in fake.running:
+                        return self._reply({"status": "running"})
                     return self._reply({"status": "stopped", "exitstatus": fake.tasks.get(upid, "OK")})
                 if (method, path) == ("POST", "/nodes/pve1/vzdump"):
                     vmid = int(form["vmid"])
@@ -116,6 +127,8 @@ class FakePve:
                     if form["storage"] in fake.upload_hook:
                         fake.task_logs[upid].append("syschecker-upload: OK vzdump-qemu-100-x.vma.zst -> syschecker1:b")
                         fake.task_logs[upid] += fake.target_listing.get(form["storage"], [])
+                    if "vzdump" in fake.hold:
+                        fake.running.add(upid)
                     if "vzdump" in fake.fail:
                         fake.tasks[upid] = "job errors"
                         fake.task_logs[upid].append(f"ERROR: Backup of VM {vmid} failed - no space left on device")

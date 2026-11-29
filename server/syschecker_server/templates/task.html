@@ -8,7 +8,9 @@
 <div class="panel">
   <dl class="facts">
     <dt>Art</dt><dd>{{ t.kind_label }} <span class="muted" style="font-size:12px">– syschecker führt sie selbst aus (kein Agent)</span></dd>
-    <dt>Status</dt><dd>{{ m.jobstatus(t.status) }}{% if t.status == 'running' %} <span class="muted" style="font-size:12px">die Seite aktualisiert sich selbst</span>{% endif %}</dd>
+    <dt>Status</dt><dd>{{ m.jobstatus(t.status) }}{% if t.status == 'running' %} <span class="muted" style="font-size:12px">die Seite aktualisiert sich selbst</span>{% endif %}
+      {% if t.cancellable and can('operator') %} <form class="inline" method="post" action="/tasks/{{ t.id }}/cancel" data-confirm="Aufgabe abbrechen? Eine laufende Proxmox-Sicherung wird gestoppt (die halbe Datei räumt Proxmox weg); Snapshot oder Zurückspielen laufen zu Ende, danach hört die Aufgabe auf. Die übrigen VMs kommen nicht mehr dran."><button class="small danger" type="submit">Abbrechen</button></form>
+      {% elif t.status == 'running' and t.cancel_requested %} <span class="badge warn">Abbruch angefordert</span>{% endif %}</dd>
     {% if t.target %}<dt>Betrifft</dt><dd>{% if t.target_url %}<a href="{{ t.target_url }}">{{ t.target }}</a>{% else %}{{ t.target }}{% endif %}</dd>{% endif %}
     <dt>Ausgelöst von</dt><dd>{{ t.created_by or '–' }}</dd>
     <dt>Begonnen</dt><dd>{{ t.started_at|dt }}</dd>

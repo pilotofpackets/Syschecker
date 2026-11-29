@@ -616,12 +616,22 @@ class ProxmoxClient:
         rows = self.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/log?limit={int(limit)}") or []
         return [fix_mojibake(str(r.get("t", ""))) for r in rows]
 
-    def wait_task(self, node: str, upid: str, timeout: int = 600, on_progress=None) -> None:
+    def wait_task(self, node: str, upid: str, timeout: int = 600, on_progress=None, stoppable: bool = False) -> None:
         """Auf eine Proxmox-Aufgabe warten. on_progress(text): Fortschritt aus dem Protokoll (Sicherung 45 %,
-        Upload 15 % …), höchstens alle 8 s."""
+        Upload 15 % …), höchstens alle 8 s. ``stoppable``: klickt jemand bei der syschecker-Aufgabe „Abbrechen“,
+        wird die Proxmox-Aufgabe gestoppt (nur für Sicherungen – vzdump räumt dabei selbst auf)."""
+        from . import tasks
         deadline = time.time() + timeout
-        shown, last_poll = "", 0.0
+        shown, last_poll, last_check = "", 0.0, 0.0
         while time.time() < deadline:
+            if stoppable and time.time() - last_check >= 4:
+                last_check = time.time()
+                if tasks.stop_requested():
+                    try:
+                        self.request("DELETE", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}")
+                    except ProxmoxError as e:
+                        raise ProxmoxError(f"Abbrechen: Proxmox-Aufgabe ließ sich nicht stoppen ({e})") from e
+                    raise ProxmoxError("abgebrochen – Proxmox-Sicherung gestoppt")
             if on_progress and time.time() - last_poll >= 8:
                 last_poll = time.time()
                 try:

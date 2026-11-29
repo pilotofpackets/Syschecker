@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Sicherung abbrechen:** laufende Sicherungspläne, „Jetzt sichern“, Snapshot-Pläne und Wiederherstellungstests
+  haben einen Knopf **Abbrechen** (Jobs, Seite der Aufgabe, „Läuft gerade“; API `POST /api/v1/tasks/{id}/cancel`).
+  Eine laufende Proxmox-Sicherung wird gestoppt, Snapshot/Zurückspielen laufen zu Ende, übrige VMs entfallen.
 - **Wiederherstellungstest: ausführliches Protokoll** je Schritt – Stand (Datum, Größe), Holen (Dauer, MB/s),
   Zurückspielen als Test-VM mit eigener Nummer, Absicherung, Hardware, Prüfung und was das Gastsystem meldet
   (Betriebssystem, eingehängte Dateisysteme), Aufräumen. Die Meldung nennt die Test-VM-Nummer und dass das Original

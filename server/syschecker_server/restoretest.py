@@ -279,10 +279,14 @@ def _fetch_host(db: Database, client, vm: dict, t: dict) -> tuple[dict, str]:
 
 def _wait_job(db: Database, jid: int, timeout: float = FETCH_WAIT) -> dict:
     deadline = time.time() + timeout
+    from . import tasks
     while True:
         job = db.get_job(jid) or {}
         if job.get("status") in ("success", "failed", "cancelled"):
             return job
+        if tasks.stop_requested():             # „Abbrechen“: auch den Auftrag an den Node beenden
+            db.cancel_job(jid, running=True, by="Abbruch des Wiederherstellungstests")
+            return dict(db.get_job(jid) or job, status="cancelled")
         if time.time() >= deadline:
             return dict(job, status="failed", output=(job.get("output") or "") + "\nZeitüberschreitung")
         _sleep(10)
@@ -352,7 +356,11 @@ def run(db: Database, p: dict, client_for, log=_nolog) -> tuple[int, int]:
     else:
         log(f"Getestet werden {len(chosen)} VM(s), die am längsten nicht geprüft wurden: "
             + ", ".join(f"{v['vmid']} {v.get('name') or ''}".strip() for v in chosen))
+    from . import tasks
     for vm in chosen:
+        if tasks.stop_requested():
+            log("Abgebrochen – weitere VMs werden nicht getestet")
+            break
         label = f"{vm['name'] or vm['vmid']} ({vm['cluster']})"
         try:
             client = client_for(vm)

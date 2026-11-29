@@ -147,7 +147,8 @@ def run(db: Database, p: dict, client_for=None, by: str = "") -> tuple[int, int]
                       describe_target(db, p["target"]), "/vm-policies#plaene", {"policy_id": p["id"]})
     db.execute("UPDATE vm_policies SET last_task_id = ? WHERE id = ?", (tid, p["id"]))
     try:
-        ok, bad = _run(db, p, client_for, tid)
+        with tasks.bound(db, tid):
+            ok, bad = _run(db, p, client_for, tid)
     except Exception as e:
         tasks.log_line(db, tid, f"Abgebrochen: {e}")
         tasks.finish(db, tid, False, f"Abgebrochen: {e}")
@@ -184,6 +185,10 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
                                 "geschätzt")
     loop_start, done_w = time.time(), 0
     for i, vm in enumerate(todo, 1):
+        if tasks.cancel_requested(db, tid):
+            tasks.log_line(db, tid, f"Abgebrochen – {len(todo) - i + 1} VM(s) nicht mehr bearbeitet: "
+                                    + ", ".join(str(v["vmid"]) for v in todo[i - 1:]))
+            break
         eta = eta_text(time.time() - loop_start, done_w, sum(weights)) if p["kind"] == "backup" else ""
         base = (f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip()
                 + (f" (noch ca. {eta})" if eta else ""))
@@ -286,7 +291,7 @@ def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, prog
                                        "(Inhaltstyp „VZDump backup file“ oder PBS)")
         upid = client.vzdump(vm["node"], vm["vmid"], storage, f"syschecker-Plan {p['name']}",
                              pbs=st["type"] == "pbs", prune=prune, compress=compress)
-        client.wait_task(vm["node"], upid, timeout=6 * 3600, on_progress=progress)
+        client.wait_task(vm["node"], upid, timeout=6 * 3600, on_progress=progress, stoppable=True)
         dumped[storage] = client.task_log(vm["node"], upid)
         return dumped[storage]
 
@@ -350,6 +355,10 @@ def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None,
     tasks.log_line(db, tid, f"Ziel: {t1['name']}" + (f", zweiter Ort: {t2['name']}" if t2 else ""))
 
     def go():
+        with tasks.bound(db, tid):
+            _go()
+
+    def _go():
         from .vms import _client_for, refresh_backups
         try:
             client = (client_for or (lambda v: _client_for(db, v, timeout=60)))(vm)

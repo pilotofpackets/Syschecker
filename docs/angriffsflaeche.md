@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**752 Routen**, davon 429 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 397 API · 298 Weboberfläche.
+**754 Routen**, davon 431 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 398 API · 299 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -425,6 +425,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/system/updater-token` | web | admin |
 | GET | `/api/v1/tasks` | web | viewer |
 | GET | `/api/v1/tasks/{task_id}` | web | viewer |
+| POST | `/api/v1/tasks/{task_id}/cancel` | web | operator |
 | GET | `/api/v1/teams` | web | viewer |
 | POST | `/api/v1/teams` | web | admin |
 | DELETE | `/api/v1/teams/{tid}` | web | admin |
@@ -728,6 +729,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/software/categories` | web | admin |
 | POST | `/software/categories/delete` | web | admin |
 | GET | `/tasks/{task_id}` | web | viewer |
+| POST | `/tasks/{task_id}/cancel` | web | operator |
 | GET | `/teams` | web | viewer |
 | POST | `/teams` | web | admin |
 | POST | `/teams/{tid}/delete` | web | admin |

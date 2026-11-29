@@ -38,7 +38,7 @@
     <div class="rl-main">{% if j.hostname %}{% if j.target_url %}<a class="hchip" href="{{ j.target_url }}">{{ j.hostname }}</a>{% else %}<span class="hchip">{{ j.hostname }}</span>{% endif %}{% endif %}</div>
     <div class="rl-main"><div class="ev-time" title="begonnen {{ j.created_at|dt }} ({{ j.created_at|ago }}){{ ' · beendet ' ~ (j.finished_at|clock) if j.finished_at }}">{{ j.created_at|clock }}{{ took(j) }}</div>
       <div class="rl-sub">{% if j.created_by %}{{ j.created_by }} · {% endif %}S{{ j.id }}</div></div>
-    <div class="rl-actions"><a class="btn small secondary" href="/tasks/{{ j.id }}">Protokoll</a></div>
+    <div class="rl-actions">{% if j.cancellable and can('operator') %}<form class="inline" method="post" action="/tasks/{{ j.id }}/cancel" data-confirm="„{{ j.title }}“ abbrechen? Eine laufende Proxmox-Sicherung wird gestoppt; Snapshot oder Zurückspielen laufen zu Ende, danach hört die Aufgabe auf."><button class="small danger" type="submit">Abbrechen</button></form> {% endif %}<a class="btn small secondary" href="/tasks/{{ j.id }}">Protokoll</a></div>
   </div>
   {% else %}
   {% set tone = 'ok' if j.status == 'success' else '' if j.resolved_by else 'crit' if j.status == 'failed' else 'warn' if j.status in ('pending', 'running') else '' %}

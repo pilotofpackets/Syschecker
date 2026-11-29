@@ -1629,7 +1629,8 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
             rows.append({"task": True, "id": t["id"], "type": t["kind"], "title": t["title"], "status": t["status"],
                          "created_at": t["started_at"], "finished_at": t["finished_at"], "created_by": t["created_by"],
                          "hostname": t["target"], "target_url": t["target_url"], "message": t["message"],
-                         "kind_label": t["kind_label"], "params": {}, "resolved_by": None, "exit_code": None})
+                         "kind_label": t["kind_label"], "params": {}, "resolved_by": None, "exit_code": None,
+                         "cancellable": t["cancellable"]})
         rows.sort(key=lambda j: -(j["created_at"] or 0))
     # „retry“ = kurzer Fehlschlag eines automatischen Abrufs, der neue Versuch ist ein eigener Job – also erledigt
     groups = {"open": ("pending", "running", "draft"), "failed": ("failed",), "success": ("success",),
@@ -1683,6 +1684,17 @@ def task_detail(request: Request, task_id: int, user: str = Depends(require_web_
     if not t:
         raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
     return render(request, "task.html", t=t)
+
+
+@router.post("/tasks/{task_id}/cancel")
+def task_cancel(task_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Laufende Sicherung bzw. Wiederherstellungstest abbrechen (hält am nächsten sicheren Punkt an)."""
+    from . import tasks as tasks_mod
+    if tasks_mod.request_cancel(db, task_id, user):
+        db.audit(user, "task.cancel", f"S{task_id}")
+        return redirect(f"/tasks/{task_id}", msg="Abbruch angefordert – eine laufende Proxmox-Sicherung wird "
+                                                 "gestoppt, sonst endet die Aufgabe nach dem aktuellen Schritt")
+    return redirect(f"/tasks/{task_id}", err="Aufgabe läuft nicht mehr oder lässt sich nicht abbrechen")
 
 
 @router.get("/jobs/{job_id}/live")

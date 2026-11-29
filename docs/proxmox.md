@@ -264,6 +264,13 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 - **Wo sehe ich das Ergebnis?** Nach *▶ Jetzt* steht oben auf der Seite **⏳ Läuft gerade** mit Fortschritt („VM 2 von
   5: 104 db02“); die Seite holt den Stand alle 10 Sekunden selbst. Das Ergebnis je VM (✓/✕ mit Meldung) steht im
   Reiter **Letzte Läufe**, das Gesamtergebnis in der Spalte des Plans (*Pläne*) mit Link **Protokoll des Laufs**.
+- **Abbrechen:** Ein laufender Sicherungsplan, „Jetzt sichern“, Snapshot-Plan oder Wiederherstellungstest lässt sich
+  mit **Abbrechen** stoppen – unter *Jobs* (Server-Aufgaben), auf der Seite der Aufgabe und oben bei **⏳ Läuft
+  gerade**. Eine gerade laufende Proxmox-Sicherung (vzdump) wird sofort gestoppt, die halbe Datei räumt Proxmox selbst
+  weg; ein Snapshot oder das Zurückspielen einer Test-VM läuft zu Ende (sonst bliebe die VM gesperrt bzw. eine halbe
+  Test-VM stehen), danach hört die Aufgabe auf. Die übrigen VMs kommen nicht mehr dran (steht im Protokoll), die
+  Aufgabe steht auf „abgebrochen“. Holt ein Wiederherstellungstest gerade einen Stand vom externen Ziel, wird auch
+  dieser Auftrag an den Node beendet. API: `POST /api/v1/tasks/{id}/cancel` (ab Rolle *operator*).
 - **Alles auch unter Jobs:** Jeder Lauf eines Plans, „Jetzt sichern“, Wiederherstellen, Umzüge, VM-Aktionen und
   Snapshots sind **Server-Aufgaben** unter *Updates & Jobs → Jobs* (Filter *Server-Aufgaben*), mit Status, wer sie
   ausgelöst hat, und vollständigem Protokoll. Schlägt etwas in Proxmox fehl, steht der Grund aus dem

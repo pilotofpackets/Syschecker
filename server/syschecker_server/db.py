@@ -1535,6 +1535,7 @@ class Database:
         ("packages", "path", "TEXT"),                  # macOS: Ort der App (system_profiler)
         ("packages", "bundle_id", "TEXT"),             # macOS: CFBundleIdentifier (für den Befehl zum Entfernen)
         ("packages", "size", "BIGINT"),                # Größe in Byte (macOS: du der App, Windows: EstimatedSize)
+        ("tasks", "cancel_requested", "INTEGER NOT NULL DEFAULT 0"),   # „Abbrechen“ geklickt (Server-Aufgaben)
         ("hosts", "online_since", "INTEGER"),          # Beginn der aktuellen Verbindung (nach > 5 min Pause neu)
         ("metric_samples", "cpu_max", "REAL"),          # Minutenwerte vom Agent (alle 10–30 s gemessen): Spitze
         ("metric_samples", "mem_max", "REAL"),

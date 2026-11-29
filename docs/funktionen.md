@@ -85,6 +85,7 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
 - **Alle Aktivitäten unter Jobs:** Agent-Aufträge **und** Server-Aufgaben (VM-Sicherung, Snapshots,
   Wiederherstellung, Umzug, Backup, Update, CIS-Inhalt laden) mit Status, Auslöser und Protokoll; abbrechen,
   Zeitüberschreitung erkennen, „erneut ausführen“; ein Fehlschlag gilt als erledigt, wenn die Wiederholung klappt.
+  Laufende Sicherungen und Wiederherstellungstests lassen sich **abbrechen** (laufende Proxmox-Sicherung wird gestoppt).
 - **VM gesperrt (Backup läuft):** Update-Jobs warten, bis das Backup fertig ist, statt zu scheitern; früher so
   gescheiterte Jobs werden einmal automatisch wiederholt. [proxmox.md](proxmox.md#7-sicherheitsnetz-snapshot-vor-updates-backup-vor-dem-neu-aufsetzen)
 

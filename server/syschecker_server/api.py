@@ -992,6 +992,18 @@ def get_task(task_id: int, db: Database = Depends(get_db)):
     return t
 
 
+@router.post("/tasks/{task_id}/cancel", tags=["admin"])
+def cancel_task(task_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Laufende Server-Aufgabe abbrechen – Sicherungspläne, „Jetzt sichern“, Snapshot-Pläne,
+    Wiederherstellungstests. Eine laufende Proxmox-Sicherung (vzdump) wird gestoppt; Snapshot und Zurückspielen
+    laufen zu Ende, danach hört die Aufgabe auf. 409, wenn sie nicht (mehr) läuft oder nicht abbrechbar ist."""
+    from . import tasks
+    if not tasks.request_cancel(db, task_id, user):
+        raise HTTPException(status_code=409, detail="Aufgabe läuft nicht oder lässt sich nicht abbrechen")
+    db.audit(user, "task.cancel", f"S{task_id}")
+    return {"ok": True, "task_id": task_id}
+
+
 @router.get("/hosts/{host_id}/trends", tags=["admin"], dependencies=admin)
 def get_host_trends(host_id: str, range_: str = Query("1d", alias="range",
                                                        description="6h | 1d | 7d | 30d | 90d | 1y"),

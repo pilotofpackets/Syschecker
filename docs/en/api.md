@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**429 endpoints.**
+**430 endpoints.**
 
 ## Agents and setup
 
@@ -519,6 +519,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/system/updater-token` | admin | New token for the updater (replaces an old one) – shown in plain text only once; for tools/install-updater.sh. |
 | GET | `/api/v1/tasks` | viewer | Server tasks: what syschecker runs itself (VM backup plans, “back up now”, restores, moves, VM actions, snapshots, backup of syschecker, updates) – without log; ``status`` = running / success / failed / cancelled. Shown  |
 | GET | `/api/v1/tasks/{task_id}` | viewer | One server task with its log (``output``). |
+| POST | `/api/v1/tasks/{task_id}/cancel` | operator | Laufende Server-Aufgabe abbrechen – Sicherungspläne, „Jetzt sichern“, Snapshot-Pläne, Wiederherstellungstests. Eine laufende Proxmox-Sicherung (vzdump) wird gestoppt; Snapshot und Zurückspielen laufen zu Ende, danach hör |
 | GET | `/api/v1/update-guards` | viewer | Checked Docker/Git updates (newest first): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, plus snapshot, checks, job IDs (update, check, check after rollback), message an |
 | POST | `/api/v1/updater/backup` | signed in | For the updater: back up the database before the update (like Administration → Backup). |
 | GET | `/api/v1/updater/poll` | signed in | For the updater: has an update been requested? -> {"update": "0.14.0" / null, "current": "0.13.0"} |

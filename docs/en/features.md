@@ -86,7 +86,8 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 - **Changes** (NTP, DNS, users) for many hosts at once.
 - **All activities under Jobs:** agent jobs **and** server tasks (VM backup, snapshots, restore, move, backup,
   update, loading CIS content) with status, trigger and log; cancel, detect timeouts, "run again"; a failure counts
-  as resolved once the retry succeeds.
+  as resolved once the retry succeeds. Running backups and restore tests can be **cancelled** (a running Proxmox
+  backup is stopped).
 - **VM locked (backup running):** update jobs wait until the backup has finished instead of failing; jobs that
   failed this way earlier are retried once automatically. [proxmox.md](proxmox.md#7-safety-net-snapshot-before-updates-backup-before-rebuilding)
 
