@@ -29,7 +29,7 @@
 {% for s in subnets %}
 <div class="panel">
   <div class="toolbar"><h2 style="margin:0" class="mono">{{ s.network }}</h2>
-    <span class="muted">{{ s.used }} Adresse(n) belegt{% if s.size %} von {{ s.size }}{% endif %}</span></div>
+    <span class="muted">{{ (s.used)|count('Adresse|Adressen') }} belegt{% if s.size %} von {{ s.size }}{% endif %}</span></div>
   <table>
     <tr><th>Adresse</th><th>Host</th><th>Schnittstelle</th><th>MAC</th><th></th></tr>
     {% for a in s.members %}

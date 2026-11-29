@@ -43,7 +43,7 @@
   <form method="get" action="/package-catalog" class="form-row"><input type="search" name="q" value="{{ q }}" placeholder="auf den Hosts installierte Pakete suchen"><button class="secondary" type="submit">Suchen</button></form>
   {% if suggestions %}
   <form method="post" action="/package-catalog/import" style="margin-top:8px">
-    <div style="max-height:260px;overflow:auto">{% for s in suggestions %}<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="names" value="{{ s.name }}"> <span class="mono">{{ s.name }}</span> <span class="muted">auf {{ s.hosts }} Host(s)</span></label>{% endfor %}</div>
+    <div style="max-height:260px;overflow:auto">{% for s in suggestions %}<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="names" value="{{ s.name }}"> <span class="mono">{{ s.name }}</span> <span class="muted">auf {{ (s.hosts)|count('Host|Hosts') }}</span></label>{% endfor %}</div>
     <div class="form-row" style="margin-top:8px"><label>Kategorie<input name="category" list="pkgcats" placeholder="Allgemein"></label><button type="submit">Ausgewählte übernehmen</button></div>
   </form>
   {% elif q %}<p class="muted">Nichts gefunden.</p>{% endif %}

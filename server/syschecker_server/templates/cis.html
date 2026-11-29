@@ -48,7 +48,7 @@
       <div class="mono" style="font-size:13px">{{ r.cis|join(', ') or '–' }}</div>
       <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ r.title or r.id }}</div><div class="rl-sub mono">{{ r.id }}</div></div>
       <div><span class="badge {{ 'crit' if r.severity == 'high' else 'warn' if r.severity == 'medium' else '' }}">{{ r.severity_label }}</span></div>
-      <div style="font-size:13px">auf {{ r.hosts }} Maschine(n)</div>
+      <div style="font-size:13px">auf {{ (r.hosts)|count('Maschine|Maschinen') }}</div>
     </div>
     {% else %}<div class="rl-empty">{% if scanned %}Keine offenen Regeln.{% else %}Noch keine Maschine geprüft.{% endif %}</div>{% endfor %}
   </div>

@@ -18,6 +18,7 @@ from . import groups, maintenance, rollouts, scheduling, teams, usertz
 from .db import Database, has_role
 from .deps import api_role, api_user, get_db, get_settings
 from .permissions import require_host
+from .plural import count as pl_count
 
 router = APIRouter(prefix="/api/v1")
 viewer = Depends(api_role("viewer"))
@@ -136,7 +137,7 @@ def os_autoupdate_set(req: AutoupdateRequest, user: str = Depends(api_role("oper
                       db: Database = Depends(get_db)):
     """Automatische OS-Updates auf allen (erlaubten) apt/dnf-Hosts ein-/ausschalten (legt Jobs an)."""
     hosts = scheduling.set_os_autoupdate(db, user, req.enabled)
-    db.audit(user, "updates.os_autoupdate", f"{'an' if req.enabled else 'aus'} auf {len(hosts)} Host(s)")
+    db.audit(user, "updates.os_autoupdate", f"{'an' if req.enabled else 'aus'} auf {pl_count(len(hosts), 'Host|Hosts')}")
     return {"enabled": req.enabled, "hosts": _host_refs(hosts)}
 
 
@@ -384,7 +385,7 @@ def rollout_create(req: RolloutRequest, user: str = Depends(api_role("operator")
         rid, info = rollouts.create(db, settings, user, {**req.form(), "name": req.name})
     except ValueError as e:
         _bad(e)
-    db.audit(user, "rollout.start", f"#{rid} {info['name']}: {info['hosts']} Host(s), {info['waves']} Welle(n)")
+    db.audit(user, "rollout.start", f"#{rid} {info['name']}: {pl_count(info['hosts'], 'Host|Hosts')}, {pl_count(info['waves'], 'Welle|Wellen')}")
     return _rollout_out(_rollout_or_404(db, rid))
 
 
@@ -508,7 +509,7 @@ def group_maintenance_start(gid: str, req: GroupMaintenanceRequest, user: str = 
         hosts = maintenance.group_action(db, g, user, "start", req.duration, req.reason)
     except ValueError as e:
         _bad(e)
-    db.audit(user, "group.maintenance", f"{g['name']}: {len(hosts)} Host(s) {req.reason.strip()[:200]}")
+    db.audit(user, "group.maintenance", f"{g['name']}: {pl_count(len(hosts), 'Host|Hosts')} {req.reason.strip()[:200]}")
     return {"hosts": _host_refs(hosts)}
 
 
@@ -516,7 +517,7 @@ def group_maintenance_start(gid: str, req: GroupMaintenanceRequest, user: str = 
 def group_maintenance_stop(gid: str, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     g = _group_or_404(db, gid)
     hosts = maintenance.group_action(db, g, user, "stop")
-    db.audit(user, "group.maintenance_stop", f"{g['name']}: {len(hosts)} Host(s)")
+    db.audit(user, "group.maintenance_stop", f"{g['name']}: {pl_count(len(hosts), 'Host|Hosts')}")
     return {"hosts": _host_refs(hosts)}
 
 

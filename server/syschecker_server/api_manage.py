@@ -16,6 +16,7 @@ from .api import redact, select_hosts
 from .db import Database
 from .deps import api_role, api_user, get_db
 from .permissions import allowed_hosts
+from .plural import count as pl_count
 
 router = APIRouter(prefix="/api/v1")
 viewer = Depends(api_role("viewer"))
@@ -436,7 +437,7 @@ def change_create(req: ChangeRequest, user: str = Depends(api_role("operator")),
     title = req.title.strip()[:120] or ", ".join(
         changes.ACTIONS[k] for k in ("time", "dns", "users") if k in actions) + " ändern"
     cid = changes.start(db, title, req.note.strip()[:2000], actions, hosts, user)
-    db.audit(user, "change.start", f"#{cid} {title}: {len(hosts)} Host(s) (API)")
+    db.audit(user, "change.start", f"#{cid} {title}: {pl_count(len(hosts), 'Host|Hosts')} (API)")
     return {"change_id": cid, "hosts": [h["hostname"] for h in hosts]}
 
 

@@ -175,10 +175,10 @@ function showProfile() {
     var k = box.dataset.kind, html = '';
     if (p && k === 'users' && p.users.length) {
       html = '<div class="lbl-sm">Aus dem Profil</div>' + chips(p.users.map(function (u) {
-        return u.name + (u.sudo ? ' · Admin' : '') + (u.password ? ' · Passwort' : '') + (u.keys ? ' · ' + u.keys + ' Key(s)' : ''); })) + tag;
+        return u.name + (u.sudo ? ' · Admin' : '') + (u.password ? ' · Passwort' : '') + (u.keys ? ' · ' + u.keys + (u.keys === 1 ? ' Key' : ' Keys') : ''); })) + tag;
     } else if (p && k === 'root') {
       html = '<div class="lbl-sm">root (aus dem Profil)</div>' + chips(['SSH: ' + p.root.ssh, p.root.password ? 'Passwort gesetzt' : 'Passwort gesperrt']
-        .concat(p.root.keys ? [p.root.keys + ' SSH-Key(s)'] : [])) + tag;
+        .concat(p.root.keys ? [p.root.keys + (p.root.keys === 1 ? ' SSH-Key' : ' SSH-Keys')] : [])) + tag;
     } else if (p && k === 'packages' && (p.packages.length || p.forbidden_packages.length)) {
       html = (p.packages.length ? '<div class="lbl-sm">Aus dem Profil</div>' + chips(p.packages) : '')
         + (p.forbidden_packages.length ? '<div class="lbl-sm" style="margin-top:6px">Im Profil verboten</div>' + p.forbidden_packages.map(function (t) { return '<span class="lchip bad">⛔ ' + esc(t) + '</span>'; }).join(' ') : '') + tag;

@@ -17,6 +17,7 @@ from .hostactions import ActionError
 from .provisioning import base_url, prov_url
 
 from .web import _visible_token, redirect, render, templates
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -640,7 +641,7 @@ def apply_desired(db: Database, host: dict, what: str, user: str) -> dict:
         except ValueError as e:
             raise ActionError(str(e))
         job_ids.append(db.create_job(host_id, "install", {"packages": missing}, created_by=user))
-        msg = f"Installiere {len(missing)} Paket(e)"
+        msg = f"Installiere {pl_count(len(missing), 'Paket|Pakete')}"
     elif what == "users":
         todo = [u["user"] for u in cmp["users"] if not u["ok"]]
         for u in todo:

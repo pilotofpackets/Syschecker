@@ -25,6 +25,7 @@ import time
 
 from . import backuptargets, health, pbs, restoretest, vmbackup, vmpolicy
 from .db import Database
+from .plural import count as pl_count
 
 DAY = 86400
 TEST_DAYS = 90               # Wiederherstellungstest gilt so lange als aktuell
@@ -179,7 +180,7 @@ def _rate(row: dict, at: float, warn: float, crit: float) -> dict:
     good_offsite = [o for o in row["offsite"] if o["last"] and _days(o["last"], at) <= warn + OFFSITE_SLACK]
     places = len(set(row["storages"])) + (1 if good_offsite else 0)
     add("places", "ok" if places >= 2 else "warn",
-        f"{places} Ort(e): " + ", ".join(row["storages"] + [o["target"] for o in good_offsite]) if places
+        f"{pl_count(places, 'Ort|Orte')}: " + ", ".join(row["storages"] + [o["target"] for o in good_offsite]) if places
         else "keine Sicherung vorhanden")
     bad_check = next((o for o in row["offsite"] if o["check"] and not o["check"]["ok"]), None)
     if bad_check:

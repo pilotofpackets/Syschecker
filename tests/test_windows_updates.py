@@ -50,7 +50,7 @@ def test_schedule_and_rollout_skip_unfitting_os(app, client):
                "VALUES('Aufräumen', 'autoremove', '{}', 'all', '02:00', '0,1,2,3,4,5,6', 1, 0)")
     sched = db.one("SELECT * FROM schedules WHERE name = 'Aufräumen'")
     assert scheduling.run_schedule(db, sched, app.state.settings, force=True) == 1
-    assert "1 Host(s) mit anderem Betriebssystem ausgelassen" in \
+    assert "1 Host mit anderem Betriebssystem ausgelassen" in \
         db.one("SELECT last_result FROM schedules WHERE id = ?", (sched["id"],))["last_result"]
     assert [j["host_id"] for j in db.query("SELECT host_id FROM jobs WHERE type = 'autoremove'")] == [lin]
     db.execute("UPDATE schedules SET job_type = 'upgrade' WHERE id = ?", (sched["id"],))

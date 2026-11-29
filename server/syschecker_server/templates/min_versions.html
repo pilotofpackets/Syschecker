@@ -27,11 +27,11 @@
         <span class="badge {{ 'crit' if r.severity == 'critical' else 'warn' }}">{{ 'kritisch' if r.severity == 'critical' else 'Warnung' }}</span></div>
       <div class="rl-sub">gilt für {{ r.os_filter or 'alle Systeme' }} · angelegt {{ r.created_at|dt }} von {{ r.created_by or '?' }}</div>
       {% if r.reason %}<div class="rl-sub">{% if r.reason.startswith('http') %}<a href="{{ r.reason }}" target="_blank" rel="noopener">{{ r.reason }}</a>{% else %}{{ r.reason }}{% endif %}</div>{% endif %}</div>
-    <div>{% if r.affected %}<div class="crit-text" style="font-size:13px;margin-bottom:4px">{{ r.affected|length }} Maschine(n) darunter:</div>
+    <div>{% if r.affected %}<div class="crit-text" style="font-size:13px;margin-bottom:4px">{{ (r.affected|length)|count('Maschine|Maschinen') }} darunter:</div>
       <div class="hchips">{% for v in r.affected %}<a class="hchip crit" href="/hosts/{{ v.host_id }}" title="{{ v.os_id }} {{ v.os_version }}">{{ v.hostname }} <span class="v">{{ v.installed }}</span></a>{% endfor %}</div>
       {% else %}<span class="ok-text" style="font-size:13px">✓ überall erfüllt</span>{% endif %}</div>
     <div class="rl-actions">
-      {% if r.affected and can('operator') %}<form class="inline" method="post" action="/min-versions/{{ r.id }}/upgrade" data-confirm="{{ r.package }} auf {{ r.affected|length }} Maschine(n) aktualisieren?"><button type="submit" class="small">Betroffene aktualisieren</button></form>{% endif %}
+      {% if r.affected and can('operator') %}<form class="inline" method="post" action="/min-versions/{{ r.id }}/upgrade" data-confirm="{{ r.package }} auf {{ (r.affected|length)|count('Maschine|Maschinen') }} aktualisieren?"><button type="submit" class="small">Betroffene aktualisieren</button></form>{% endif %}
       {% if can('admin') %}<form class="inline" method="post" action="/min-versions/{{ r.id }}/delete" data-confirm="Vorgabe „{{ r.package }} ≥ {{ r.min_version }}“ löschen?"><button class="small danger" type="submit" title="Vorgabe löschen">Löschen</button></form>{% endif %}
     </div>
   </div>

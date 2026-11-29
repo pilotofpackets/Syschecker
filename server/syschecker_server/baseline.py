@@ -14,6 +14,7 @@ import json
 import re
 
 from .db import Database, now
+from .plural import count as pl_count
 
 PASS, PARTIAL, FAIL, NA = "pass", "partial", "fail", "na"
 STATUS_TEXT = {PASS: "erfüllt", PARTIAL: "teilweise", FAIL: "nicht erfüllt", NA: "nicht anwendbar"}
@@ -106,7 +107,7 @@ def c_patches(ctx):
     if ctx["host"].get("security_count") and "patch" in ctx["health"]:
         return FAIL, "Sicherheitsupdates überfällig"
     if ctx["host"].get("security_count"):
-        return PARTIAL, f"{ctx['host']['security_count']} Sicherheitsupdate(s) offen (noch nicht überfällig)"
+        return PARTIAL, f"{pl_count(ctx['host']['security_count'], 'Sicherheitsupdate|Sicherheitsupdates')} offen (noch nicht überfällig)"
     return PASS, "keine offenen Sicherheitsupdates"
 
 
@@ -126,7 +127,7 @@ def c_eol(ctx):
 
 def c_vulns(ctx):
     n = ctx["host"].get("vuln_count") or 0
-    return (FAIL, f"{n} bekannte Sicherheitslücke(n)") if n else (PASS, "keine bekannten Lücken")
+    return (FAIL, ("1 bekannte Sicherheitslücke" if n == 1 else f"{n} bekannte Sicherheitslücken")) if n else (PASS, "keine bekannten Lücken")
 
 
 def c_insecure_services(ctx):

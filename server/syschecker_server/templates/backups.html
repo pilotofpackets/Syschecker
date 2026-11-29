@@ -17,7 +17,7 @@
 <section class="score-hero">
   <div class="ring {{ 'ok' if pct is not none and pct >= 90 else 'warn' if pct is not none and pct >= 60 else 'crit' if pct is not none else '' }}" style="--p: {{ pct or 0 }}" role="img" aria-label="{{ pct if pct is not none else '–' }} % vollständig gesichert"><span>{{ pct if pct is not none else '–' }}{% if pct is not none %}<small style="font-size:16px">%</small>{% endif %}</span><small>vollständig</small></div>
   <div style="flex:1;min-width:0">
-    <h2 style="margin:0 0 4px">{% if not c.rated %}Noch keine Aussage möglich{% elif c.crit %}{{ c.crit }} VM(s) ungesichert oder kritisch{% elif c.warn %}{{ c.warn }} VM(s) mit Lücken{% else %}Alle VMs vollständig gesichert{% endif %}</h2>
+    <h2 style="margin:0 0 4px">{% if not c.rated %}Noch keine Aussage möglich{% elif c.crit %}{{ (c.crit)|count('VM|VMs') }} ungesichert oder kritisch{% elif c.warn %}{{ (c.warn)|count('VM|VMs') }} mit Lücken{% else %}Alle VMs vollständig gesichert{% endif %}</h2>
     <p class="muted" style="margin:0 0 10px">Bewertet nach der 3-2-1-Regel: <strong>3</strong> Kopien (Original und zwei Sicherungen) auf <strong>2</strong> verschiedenen Speichern, <strong>1</strong> davon außer Haus. Grenzwerte für das Alter: Warnung ab {{ data.warn_days }}, kritisch ab {{ data.crit_days }} Tagen (<a href="/health">Zustand → Grenzwerte</a>).</p>
     <div class="cover-bars">
       {% for key, label in [('offsite', 'mit Kopie außer Haus'), ('verified', 'auf dem PBS geprüft'), ('restored', 'Wiederherstellung getestet')] %}
@@ -52,7 +52,7 @@
 <div class="filterbar">
   <form method="get" role="search">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
     <div class="searchbox"><input type="search" name="q" value="{{ q }}" placeholder="VM, VMID oder Umgebung" aria-label="VMs durchsuchen"></div></form>
-  <span class="spacer"></span><span class="result-note">{{ rows|length }} VM(s)</span>
+  <span class="spacer"></span><span class="result-note">{{ (rows|length)|count('VM|VMs') }}</span>
 </div>
 <div class="rowlist" style="--rl-cols: auto minmax(0, 1.1fr) minmax(0, 2.2fr) minmax(0, 0.9fr) auto">
   {% for r in rows %}

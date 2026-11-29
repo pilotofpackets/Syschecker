@@ -34,7 +34,7 @@ def test_flags_on_vm_page_and_overview(app, web, pve):  # noqa: F811
     db.execute("UPDATE vm_policies SET target = 'all' WHERE id = ?", (pid,))
     # VM-Seite: Hinweis und Plakette je Snapshot
     page = web.get(f"/vms/{vm['cluster_id']}/100").text
-    assert "4 Snapshot(s) aufräumen?" in page and "verwaist" in page and "Plan gibt es nicht mehr" in page
+    assert "4 Snapshots aufräumen?" in page and "verwaist" in page and "Plan gibt es nicht mehr" in page
     assert "Sicherung hängen geblieben" in page and "45 Tage alt" in page
     # Proxmox-Übersicht: Liste mit Link zur VM
     page = web.get("/proxmox-health").text

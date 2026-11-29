@@ -33,7 +33,7 @@
 {% for p in git_projects %}{% set st = p.status %}{% set label = GIT_STATES[p.state] %}
 <div class="panel git-card" id="git-{{ p.id }}">
   <div class="toolbar" style="margin:0 0 8px">
-    <h2 style="margin:0">{{ p.name }} <span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ st.behind }} Commit(s){% endif %}</span></h2>
+    <h2 style="margin:0">{{ p.name }} <span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span></h2>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       {% if can('operator') %}
       <form class="inline" method="post" action="/git/{{ p.id }}/check"><button class="small secondary" type="submit">Jetzt abgleichen</button></form>
@@ -57,7 +57,7 @@
     <dt>Branch</dt><dd>{{ st.branch or '–' }}{% if st.upstream %} <span class="muted">→ {{ st.upstream }}</span>{% endif %}{% if p.branch %} <span class="muted">(erwartet: {{ p.branch }})</span>{% endif %}</dd>
     <dt>Stand auf dem Server</dt><dd>{% if st.head %}<span class="mono">{{ st.head.sha[:10] }}</span> {{ st.head.subject }} <span class="muted">– {{ st.head.author }}, {{ st.head.time|dt }}</span>{% else %}–{% endif %}</dd>
     {% if p.state == 'behind' and st.remote_head %}<dt>Neuer Stand</dt><dd><span class="mono">{{ st.remote_head.sha[:10] }}</span> {{ st.remote_head.subject }} <span class="muted">– {{ st.remote_head.author }}, {{ st.remote_head.time|dt }}</span></dd>{% endif %}
-    {% if st.dirty %}<dt>Lokale Änderungen</dt><dd>{{ st.dirty }} Datei(en) – ein Pull wird verweigert, bis sie eingecheckt oder verworfen sind</dd>{% endif %}
+    {% if st.dirty %}<dt>Lokale Änderungen</dt><dd>{{ (st.dirty)|count('Datei|Dateien') }} – ein Pull wird verweigert, bis sie eingecheckt oder verworfen sind</dd>{% endif %}
     {% if st.fetch_error %}<dt>Fehler</dt><dd style="color:var(--crit)">{{ st.fetch_error }}
       {% if 'Username' in st.fetch_error or 'askpass' in st.fetch_error %}<div class="help" style="color:var(--text)">Das Repository ist privat und hängt an einer https-Adresse – dafür bräuchte Git Benutzername und Passwort. Private Repositories gehen nur per SSH. Unten unter <em>Zugang zu GitHub</em> den Deploy-Key mit Haken <strong>„https-Adresse auf SSH umstellen“</strong> anlegen und bei GitHub eintragen, dann abgleichen.</div>{% endif %}</dd>{% endif %}
     {% if p.last_error %}<dt>Letzter Auftrag</dt><dd><span class="badge crit">{{ JOB_TYPES.get(p.last_job_type, p.last_job_type) }} fehlgeschlagen</span> <span class="mono" style="font-size:12px">{{ p.last_error }}</span> · <a href="/jobs/{{ p.last_job_id }}">Details</a></dd>{% endif %}
@@ -79,11 +79,11 @@
       <tr>
         <td class="mono">{% if p.commit_url %}<a href="{{ p.commit_url }}{{ c.sha }}" target="_blank" rel="noopener">{{ c.sha[:8] }}</a>{% else %}{{ c.sha[:8] }}{% endif %}</td>
         <td>{{ c.subject }}
-          {% if c.files %}<details class="commit-files"><summary class="muted">{{ c.files_total }} Datei(en)</summary>
+          {% if c.files %}<details class="commit-files"><summary class="muted">{{ (c.files_total)|count('Datei|Dateien') }}</summary>
             <ul>{% for f in c.files %}<li><span class="file-st st-{{ f.status }}">{{ f.status }}</span> <span class="mono">{{ f.path }}</span></li>{% endfor %}
             {% if c.files_total > c.files|length %}<li class="muted">… und {{ c.files_total - c.files|length }} weitere</li>{% endif %}</ul></details>{% endif %}</td>
         <td>{{ c.author }}</td><td style="white-space:nowrap">{{ c.time|dt }}</td>
-        {% if can('operator') %}<td style="white-space:nowrap"><form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} bis {{ c.sha[:8] }} aktualisieren ({{ loop.revindex }} von {{ st.behind }} Commit(s)){{ ' und ' ~ p.script ~ ' ausführen' if p.script }}?"><input type="hidden" name="target" value="{{ c.sha }}"><button class="small {{ '' if loop.first else 'secondary' }}" type="submit">{{ 'alle holen' if loop.first else 'bis hierher' }}</button></form></td>{% endif %}
+        {% if can('operator') %}<td style="white-space:nowrap"><form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} bis {{ c.sha[:8] }} aktualisieren ({{ loop.revindex }} von {{ (st.behind)|count('Commit|Commits') }}){{ ' und ' ~ p.script ~ ' ausführen' if p.script }}?"><input type="hidden" name="target" value="{{ c.sha }}"><button class="small {{ '' if loop.first else 'secondary' }}" type="submit">{{ 'alle holen' if loop.first else 'bis hierher' }}</button></form></td>{% endif %}
       </tr>
       {% endfor %}
     </table>

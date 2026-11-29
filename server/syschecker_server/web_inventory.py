@@ -13,6 +13,7 @@ from . import minversions
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import current_user, redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -334,7 +335,7 @@ def min_version_add(request: Request, package: str = Form(...), min_version: str
         return redirect("/min-versions", err=str(e.detail))
     minversions.notify_new(request.app.state.notifier, minversions.refresh_hits(db))
     n = len(minversions.violations(db, rule_id=rule_id))
-    return redirect("/min-versions", msg=f"Mindestversion angelegt – {n} Host(s) betroffen")
+    return redirect("/min-versions", msg=f"Mindestversion angelegt – {pl_count(n, 'Host|Hosts')} betroffen")
 
 
 @router.post("/min-versions/{rule_id}/delete")
@@ -348,7 +349,7 @@ def min_version_delete(rule_id: int, user: str = Depends(web_role("admin")), db:
 def min_version_upgrade(rule_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     from . import hostactions
     hits = hostactions.min_version_upgrade(db, rule_id, user)
-    return redirect("/jobs", msg=f"{len(hits)} Update-Job(s) angelegt")
+    return redirect("/jobs", msg=f"{pl_count(len(hits), 'Update-Job|Update-Jobs')} angelegt")
 
 
 @router.get("/services/{name}", response_class=HTMLResponse)

@@ -8,6 +8,7 @@ Fortschritt. Ein Admin kann den Hinweis auf dem Dashboard ausblenden; die Seite 
 from __future__ import annotations
 
 from .db import Database
+from .plural import count as pl_count
 
 
 def _hosts(db: Database) -> int:
@@ -70,7 +71,7 @@ def steps(db: Database, settings, username: str = "") -> list[dict]:
                  "neue VMs gleich mit syschecker bauen lassen.",
          "done": hosts > 0, "optional": False,
          "href": "/provisioning", "action": "Maschinen aufnehmen",
-         "detail": f"{hosts} Maschine(n) angebunden" if hosts else "Noch keine Maschine"},
+         "detail": f"{pl_count(hosts, 'Maschine|Maschinen')} angebunden" if hosts else "Noch keine Maschine"},
         {"key": "backup", "title": "syschecker selbst sichern",
          "text": "Tägliche Sicherung der Datenbank – und eine Kopie an einem zweiten Ort (SFTP, SMB, S3 …), damit ein "
                  "defekter syschecker-Server nicht alles mitnimmt.",
@@ -89,18 +90,18 @@ def steps(db: Database, settings, username: str = "") -> list[dict]:
                  "installieren lassen.",
          "done": bool(clusters), "optional": True,
          "href": "/settings/proxmox", "action": "Proxmox-Umgebungen",
-         "detail": f"{len(clusters)} Umgebung(en)" if clusters else "Keine Proxmox-Umgebung"},
+         "detail": f"{pl_count(len(clusters), 'Umgebung|Umgebungen')}" if clusters else "Keine Proxmox-Umgebung"},
         {"key": "oncall", "title": "Bereitschaft festlegen",
          "text": "Kritische Meldungen werden zu Alarmen, die jemand bestätigen muss – sonst ruft syschecker die "
                  "Vertretung und die Admins.",
          "done": bool(on.get("enabled")) and bool(on.get("members")), "optional": True,
          "href": "/oncall", "action": "Bereitschaft",
-         "detail": f"{len(on.get('members') or [])} Person(en) im Plan" if on.get("enabled") else "aus"},
+         "detail": f"{pl_count(len(on.get('members') or []), 'Person|Personen')} im Plan" if on.get("enabled") else "aus"},
         {"key": "app", "title": "App aufs iPhone holen",
          "text": "Alles Wichtige unterwegs, mit Push-Mitteilungen. Gekoppelt wird per QR-Code unter Mein Konto.",
          "done": devices > 0, "optional": True,
          "href": "/settings/devices", "action": "App-Geräte",
-         "detail": [f"{devices} Gerät(e)"] + ([] if push else ["Apple Push noch nicht eingerichtet"]) if devices
+         "detail": [f"{pl_count(devices, 'Gerät|Geräte')}"] + ([] if push else ["Apple Push noch nicht eingerichtet"]) if devices
          else "Noch kein Gerät gekoppelt"},
     ]
 

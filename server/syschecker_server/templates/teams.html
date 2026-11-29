@@ -61,7 +61,7 @@
   <article class="vt-card team-card">
     <div class="vt-head"><span class="avatar" aria-hidden="true">{{ t.name[:1]|upper }}</span>
       <div style="min-width:0;flex:1"><h2 class="vt-name">{{ t.name }}</h2>{% if t.description %}<div class="vt-sub">{{ t.description }}</div>{% endif %}</div>
-      <span class="badge">{{ t.members|length }} Maschine(n)</span></div>
+      <span class="badge">{{ (t.members|length)|count('Maschine|Maschinen') }}</span></div>
     <dl class="sched-facts">
       <dt>Meldungen an</dt><dd>{{ t.recipients|join(', ') or '–' }}{% if t.user_list %}<div class="muted" style="font-size:12.5px">Mitglieder: {{ t.user_list|join(', ') }}</div>{% endif %}</dd>
       {% if t.webhooks %}<dt>Kanäle</dt><dd>{% for h in t.webhooks %}<span class="badge">{{ WEBHOOK_TYPES[h.type] }}</span> {% endfor %}</dd>{% endif %}

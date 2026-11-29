@@ -32,7 +32,7 @@
   <div class="pve-head">
     <div><h2>{{ c.name }}</h2>
       <div class="muted" style="font-size:13px">{% if d.quorum %}Cluster {{ d.quorum.name }} · {{ d.quorum.nodes }} Nodes · {% if d.quorum.quorate %}<span class="ok-text">Quorum ok</span>{% else %}<span class="crit-text">kein Quorum</span>{% endif %} · {% endif %}{% if c.checked_at %}geprüft {{ c.checked_at|ago }}{% elif c.configured %}noch nicht geprüft{% else %}nicht eingerichtet{% endif %}</div></div>
-    {% if not c.checked_at %}<span class="badge">ausstehend</span>{% elif crit %}<span class="badge crit">{{ crit|length }} kritisch</span>{% elif c.issues %}<span class="badge warn">{{ c.issues|length }} Hinweis(e)</span>{% else %}<span class="badge ok">alles in Ordnung</span>{% endif %}
+    {% if not c.checked_at %}<span class="badge">ausstehend</span>{% elif crit %}<span class="badge crit">{{ crit|length }} kritisch</span>{% elif c.issues %}<span class="badge warn">{{ (c.issues|length)|count('Hinweis|Hinweise') }}</span>{% else %}<span class="badge ok">alles in Ordnung</span>{% endif %}
   </div>
   {% if c.checked_at %}
   <div class="kv-strip">
@@ -69,7 +69,7 @@
       </dl>
       {% if n.update_list %}
       <details class="pve-upd">
-        <summary>{{ n.updates }} Update(s) ansehen{% if n.update_kernel %} <span class="badge warn">neuer Kernel</span>{% endif %}{% if n.update_qemu %} <span class="badge">QEMU</span>{% endif %}</summary>
+        <summary>{{ (n.updates)|count('Update|Updates') }} ansehen{% if n.update_kernel %} <span class="badge warn">neuer Kernel</span>{% endif %}{% if n.update_qemu %} <span class="badge">QEMU</span>{% endif %}</summary>
         <ul class="pve-upd-list">
           {% for u in n.update_list %}<li><span class="mono">{{ u.package }}</span> <span class="muted mono">{{ u.old or '–' }} → {{ u.new }}</span>{% if u.kind == 'kernel' %} <span class="badge warn">Kernel</span>{% elif u.kind == 'qemu' %} <span class="badge">QEMU</span>{% elif u.kind == 'pve' %} <span class="badge">Proxmox</span>{% endif %}</li>{% endfor %}
         </ul>
@@ -135,7 +135,7 @@
     <div><h2>🗄️ {{ b.name }} <span class="muted" style="font-size:13px;font-weight:400">Proxmox Backup Server</span></h2>
       <div class="muted" style="font-size:13px"><span class="mono">{{ b.url }}</span>{% if d.version %} · Version {{ d.version }}{% if d.release %}.{{ d.release }}{% endif %}{% endif %} · {% if b.checked_at %}geprüft {{ b.checked_at|ago }}{% else %}noch nicht geprüft{% endif %}</div></div>
     <div style="display:flex;gap:8px;align-items:center">
-      {% if not b.checked_at %}<span class="badge">ausstehend</span>{% elif crit %}<span class="badge crit">{{ crit|length }} kritisch</span>{% elif b.issues|rejectattr('severity', 'equalto', 'info')|list %}<span class="badge warn">{{ b.issues|rejectattr('severity', 'equalto', 'info')|list|length }} Warnung(en)</span>{% else %}<span class="badge ok">alles in Ordnung</span>{% endif %}
+      {% if not b.checked_at %}<span class="badge">ausstehend</span>{% elif crit %}<span class="badge crit">{{ crit|length }} kritisch</span>{% elif b.issues|rejectattr('severity', 'equalto', 'info')|list %}<span class="badge warn">{{ (b.issues|rejectattr('severity', 'equalto', 'info')|list|length)|count('Warnung|Warnungen') }}</span>{% else %}<span class="badge ok">alles in Ordnung</span>{% endif %}
       {% if can('admin') %}<a class="btn small secondary" href="/proxmox-health?pbs={{ b.id }}">Bearbeiten</a>{% endif %}</div>
   </div>
   {% if b.checked_at and not b.error %}
@@ -157,7 +157,7 @@
   <div class="rowlist" style="--rl-cols: minmax(0, 0.8fr) minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(0, 1fr)">
     {% for st in stores %}
     <div class="rl-row">
-      <div class="rl-main"><div class="rl-title">{{ st.store }}</div><div class="rl-sub">{{ st.snapshots }} Sicherung(en) · {{ st.groups|length }} Gruppe(n)</div></div>
+      <div class="rl-main"><div class="rl-title">{{ st.store }}</div><div class="rl-sub">{{ (st.snapshots)|count('Sicherung|Sicherungen') }} · {{ (st.groups|length)|count('Gruppe|Gruppen') }}</div></div>
       <div>{% if st.error %}<span class="badge crit">{{ st.error }}</span>{% elif st.pct is not none %}
         <div class="meter {{ 'crit' if st.pct >= cfg.storage_crit else 'warn' if st.pct >= cfg.storage_warn else 'ok' }}"><i style="width:{{ st.pct }}%"></i></div>
         <div class="meter-l">{{ st.pct|round|int }} % · {{ st.used|bytes }} von {{ st.total|bytes }}{% if st.full_days is not none %} · voll in ~{{ st.full_days }} Tagen{% endif %}</div>{% endif %}</div>
@@ -183,10 +183,10 @@
   {% endif %}
   {% set groups = [] %}{% for st in stores %}{% for g in st.groups %}{% set _ = groups.append(dict(g, store=st.store)) %}{% endfor %}{% endfor %}
   {% if groups %}
-  <details class="fold" style="margin:0"><summary>Sicherungen je VM <span class="muted">{{ groups|length }} Gruppe(n) – letzte Sicherung und Prüf-Status</span></summary><div class="fold-body">
+  <details class="fold" style="margin:0"><summary>Sicherungen je VM <span class="muted">{{ (groups|length)|count('Gruppe|Gruppen') }} – letzte Sicherung und Prüf-Status</span></summary><div class="fold-body">
     <div class="rowlist" style="--rl-cols: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1fr) auto">
       {% for g in groups|sort(attribute='last') %}
-      <div class="rl-row compact"><div class="rl-main"><div class="rl-title" style="font-weight:500">{{ g.group }}{% if g.name %} <span class="muted" style="font-weight:400">{{ g.name }}</span>{% endif %}</div><div class="rl-sub">Datastore {{ g.store }} · {{ g.count }} Sicherung(en)</div></div>
+      <div class="rl-row compact"><div class="rl-main"><div class="rl-title" style="font-weight:500">{{ g.group }}{% if g.name %} <span class="muted" style="font-weight:400">{{ g.name }}</span>{% endif %}</div><div class="rl-sub">Datastore {{ g.store }} · {{ (g.count)|count('Sicherung|Sicherungen') }}</div></div>
         <div class="rl-sub">{{ g.size|bytes }}</div>
         <div class="ev-time" title="{{ g.last|dt }}">{{ g.last|ago }}</div>
         <div>{% if g.last_state == 'ok' %}<span class="badge ok">geprüft</span>{% elif g.last_state == 'failed' %}<span class="badge crit">Prüfung fehlgeschlagen</span>{% else %}<span class="badge">ungeprüft</span>{% endif %}</div></div>

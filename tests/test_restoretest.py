@@ -120,7 +120,7 @@ def test_no_backup_and_rotation(app, pve):
     vmpolicy.run(db, p)
     assert [v["vmid"] for v in restoretest.pick(db, p)] == [100]        # 101 bleibt draußen, auch beim nächsten Mal
     log = db.one("SELECT output FROM tasks ORDER BY id DESC LIMIT 1")["output"]
-    assert "1 VM(s) ohne Sicherung an der Quelle übersprungen: 101 ohne-backup" in log
+    assert "1 VM ohne Sicherung an der Quelle übersprungen: 101 ohne-backup" in log
     assert db.one("SELECT COUNT(*) AS n FROM vm_restore_tests WHERE vmid = 101")["n"] == 0
     # rollierend: bekommt 101 ein Backup, ist sie als Nächstes dran (am längsten nicht getestet)
     pve.backups.append({"volid": "pbs:backup/vm/101/2026-10-08T03:00:00Z", "vmid": 101, "ctime": 1759892400,
@@ -151,5 +151,5 @@ def test_plan_validation_page_and_api(app, pve, web, api):
     tests = api.get("/api/v1/vm-restore-tests?vmid=100").json()
     assert tests and tests[0]["ok"] == 1
     page = web.get("/vm-policies").text
-    assert "Wiederherstellungstest" in page and "2 VM(s) je Lauf" in page and "fremd01" in page
+    assert "Wiederherstellungstest" in page and "2 VMs je Lauf" in page and "fremd01" in page
     assert "Wiederherstellung" in web.get(f"/vms/{proxmox.list_clusters(db)[0]['id']}/100").text

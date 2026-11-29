@@ -10,6 +10,7 @@ import json
 
 from . import hostplan
 from .db import JOB_TYPES, Database, now
+from .plural import count as pl_count
 
 ACTIONS = {"time": "Zeit/NTP", "dns": "DNS", "users": "Benutzer"}
 KEY_MODES = {"add": "hinzufügen", "replace": "von syschecker verwaltete Keys ersetzen",
@@ -213,9 +214,9 @@ def describe(actions: dict) -> list[str]:
         elif u.get("password") == "lock":
             extras.append("Passwort gesperrt")
         if u.get("keys") or u.get("keys_mode", "add") != "add":
-            extras.append(f"{u.get('keys', 0)} SSH-Key(s) – {KEY_MODES[u.get('keys_mode', 'add')]}")
+            extras.append(f"{pl_count(u.get('keys', 0), 'SSH-Key|SSH-Keys')} – {KEY_MODES[u.get('keys_mode', 'add')]}")
         if u.get("keys_remove"):
-            extras.append(f"{len(u['keys_remove'])} Key(s) entfernen")
+            extras.append(f"{pl_count(len(u['keys_remove']), 'Key|Keys')} entfernen")
         if u.get("groups") or u.get("groups_mode") == "exact":
             extras.append(f"Gruppen {GROUP_MODES[u.get('groups_mode', 'add')]}: {', '.join(u.get('groups') or []) or '–'}")
         if u.get("sudo") is not None:

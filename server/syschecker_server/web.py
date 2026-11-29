@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, adminops, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, usertz, webi18n
+from . import __version__, adminops, plural, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, usertz, webi18n
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
@@ -25,6 +25,7 @@ from .vms import ACTIONS as VM_ACTIONS
 from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
 from .provisioning import base_url, default_profile_name
 from .security import sign_session, verify_password, verify_session
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("syschecker.web")
@@ -94,6 +95,7 @@ def _took(seconds) -> str:
 
 
 templates.env.filters.update(took=_took)
+templates.env.filters["count"] = plural.count             # „3 Tagen“ statt „3 Tag(en)“ – siehe plural.py
 templates.env.filters.update(ago=_ago, dt=_dt, clock=_clock, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""),
                              logtime=usertz.log_text)         # Protokolle: Uhrzeiten in der Zeitzone des Benutzers
 templates.env.globals.update(harmless_unit=drift.harmless_failed_unit)
@@ -661,14 +663,14 @@ def bulk_preview(request: Request, target: str = "security", type: str = "upgrad
     names = sorted(h["hostname"] for h in hosts)
     if names:
         shown = ", ".join(names[:8]) + (f" … (+{len(names) - 8})" if len(names) > 8 else "")
-        text = i18n.t(f"Betrifft {len(names)} Maschine(n): {shown}")
+        text = i18n.t(f"Betrifft {pl_count(len(names), 'Maschine|Maschinen')}: {shown}")
     else:
         text = i18n.t("Keine passende Maschine – es würde kein Job angelegt.")
     notes = ([i18n.t(f"{len(locked)} mit Update-Sperre ausgelassen")] if locked else []) + \
         ([i18n.t(f"{len(other_os)} ohne passendes System ausgelassen (anderes Betriebssystem bzw. ohne Docker)")]
          if other_os else [])
     return {"count": len(names), "text": text, "notes": notes,
-            "button": i18n.t(f"{len(names)} Job(s) anlegen") if names else i18n.t("Jobs anlegen")}
+            "button": i18n.t(f"{pl_count(len(names), 'Job|Jobs')} anlegen") if names else i18n.t("Jobs anlegen")}
 
 
 @router.post("/bulk")
@@ -695,11 +697,11 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
         return redirect(back, err="Keine passende Maschine – es wurde kein Job angelegt.")
     for h in hosts:
         db.create_job(h["id"], type, params, created_by=user, immediate=bool(immediate))
-    db.audit(user, "job.bulk", f"{type} auf {len(hosts)} Host(s), Auswahl {target}")
+    db.audit(user, "job.bulk", f"{type} auf {pl_count(len(hosts), 'Host|Hosts')}, Auswahl {target}")
     label = "Alte Kernel entfernen" if params.get("old_kernels") else JOB_TYPES[type]
-    return redirect("/jobs", msg=f"{len(hosts)} Job(s) angelegt: {label}"
-                    + (f" – {len(locked)} gesperrte(r) Host(s) ausgelassen" if locked else "")
-                    + (f" – {len(other_os)} Host(s) ohne passendes System ausgelassen" if other_os else ""))
+    return redirect("/jobs", msg=f"{pl_count(len(hosts), 'Job|Jobs')} angelegt: {label}"
+                    + ((" – 1 gesperrter Host ausgelassen" if len(locked) == 1 else f" – {len(locked)} gesperrte Hosts ausgelassen") if locked else "")
+                    + (f" – {pl_count(len(other_os), 'Host|Hosts')} ohne passendes System ausgelassen" if other_os else ""))
 
 
 @router.get("/jobs/package-update", response_class=HTMLResponse)
@@ -730,9 +732,9 @@ def package_update_run(packages: str = Form(...), role: str = Form(""), security
     except ValueError as e:
         return redirect("/jobs/package-update", err=str(e))
     res = pkgupdate.create_jobs(db, user, items, bool(immediate))
-    db.audit(user, "job.package_update", f"{packages.strip()[:200]}: {len(res['hosts'])} Host(s)")
-    return redirect("/jobs", msg=f"{len(res['job_ids'])} Update-Job(s) für {packages.strip()[:80]} angelegt"
-                    + (f" – {len(res['skipped_locked'])} gesperrte(r) Host(s) ausgelassen" if res["skipped_locked"] else ""))
+    db.audit(user, "job.package_update", f"{packages.strip()[:200]}: {pl_count(len(res['hosts']), 'Host|Hosts')}")
+    return redirect("/jobs", msg=f"{pl_count(len(res['job_ids']), 'Update-Job|Update-Jobs')} für {packages.strip()[:80]} angelegt"
+                    + ((" – 1 gesperrter Host ausgelassen" if len(res['skipped_locked']) == 1 else f" – {len(res['skipped_locked'])} gesperrte Hosts ausgelassen") if res["skipped_locked"] else ""))
 
 
 # --------------------------------------------------------------------------
@@ -1888,7 +1890,7 @@ def profile_apply_time(name: str, user: str = Depends(web_role("admin")), db: Da
     if not profile:
         raise HTTPException(status_code=404)
     n = hostactions.profile_apply_time(db, profile, user)
-    return redirect(f"/profiles/{name}", msg=f"Zeit/NTP wird auf {n} Host(s) gesetzt" if n else
+    return redirect(f"/profiles/{name}", msg=f"Zeit/NTP wird auf {pl_count(n, 'Host|Hosts')} gesetzt" if n else
                     "Keine Hosts mit diesem Profil (oder keine NTP-Server/Zeitzone eingetragen)")
 
 

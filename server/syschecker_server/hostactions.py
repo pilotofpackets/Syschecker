@@ -11,6 +11,7 @@ from . import hostplan
 from .api import validate_job
 from .cryptutil import sha512_crypt
 from .db import Database, normalize_mac, now
+from .plural import count as pl_count
 
 
 class ActionError(ValueError):
@@ -212,7 +213,7 @@ def profile_apply_time(db: Database, profile: dict, user: str) -> int:
         if t["servers"] or t["timezone"]:
             db.create_job(h["id"], "time_set", {k: v for k, v in t.items() if v}, created_by=user, immediate=True)
             n += 1
-    db.audit(user, "profile.apply_time", f"{name}: {n} Host(s)")
+    db.audit(user, "profile.apply_time", f"{name}: {pl_count(n, 'Host|Hosts')}")
     return n
 
 
@@ -245,7 +246,7 @@ def min_version_upgrade(db: Database, rule_id: int, user: str) -> list[dict]:
     for v in hits:
         job_id = db.create_job(v["host_id"], "upgrade", {"packages": [v["package"]]}, created_by=user)
         out.append({"job_id": job_id, "host_id": v["host_id"], "package": v["package"]})
-    db.audit(user, "min_version.upgrade", f"Regel {rule_id}: {len(hits)} Host(s)")
+    db.audit(user, "min_version.upgrade", f"Regel {rule_id}: {pl_count(len(hits), 'Host|Hosts')}")
     return out
 
 

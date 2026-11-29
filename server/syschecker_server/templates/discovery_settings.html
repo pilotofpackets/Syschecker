@@ -12,7 +12,7 @@ Alle Quellen lassen sich gleichzeitig nutzen; Geräte werden über MAC-Adresse b
     <span class="action-icon {{ 'win' if key in ('ad', 'windows-dhcp') else 'find' }}">{{ info[0] }}</span>
     <span class="service-text"><strong>{{ info[1] }}</strong><small>{{ info[2] }}</small>
       <span class="service-state">{% if not st.enabled %}<span class="muted">aus</span>{% elif st.errors %}<span class="badge crit">Fehler</span> <span class="muted">{{ st.errors[0].error }}</span>{% elif st.last_run %}<span class="badge ok">an</span> <span class="muted">{{ st.entries }} Einträge · {{ st.last_run|ago }}</span>{% else %}<span class="badge ok">an</span> <span class="muted">noch nicht abgeglichen</span>{% endif %}
-        {%- if st.count and key in ('kea', 'opnsense') %} <span class="muted">· {{ st.count }} Instanz(en)</span>{% elif st.count and key == 'windows-dhcp' %} <span class="muted">· {{ st.count }} Server</span>{% endif %}</span></span>
+        {%- if st.count and key in ('kea', 'opnsense') %} <span class="muted">· {{ (st.count)|count('Instanz|Instanzen') }}</span>{% elif st.count and key == 'windows-dhcp' %} <span class="muted">· {{ st.count }} Server</span>{% endif %}</span></span>
     <span class="action-arrow">›</span>
   </a>
   {% endfor %}

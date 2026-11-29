@@ -123,10 +123,10 @@ def test_desktop_notify(monkeypatch):
         return 0, outputs.get(key, ""), ""
     monkeypatch.setattr(syschecker_agent, "run", fake_run)
     monkeypatch.setattr(syschecker_agent.shutil, "which", lambda name: "/usr/bin/" + name)
-    assert syschecker_agent.desktop_notify("Neustart in 10 Minute(n)", "Bitte speichern") == 1
+    assert syschecker_agent.desktop_notify("Neustart in 10 Minuten", "Bitte speichern") == 1
     send = [c for c in calls if c[0] == "runuser"]
     assert send == [["runuser", "-u", "anna", "--", "env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
-                     "notify-send", "-u", "critical", "-a", "syschecker", "Neustart in 10 Minute(n)", "Bitte speichern"]]
+                     "notify-send", "-u", "critical", "-a", "syschecker", "Neustart in 10 Minuten", "Bitte speichern"]]
     monkeypatch.setattr(syschecker_agent.shutil, "which", lambda name: None)
     assert syschecker_agent.desktop_notify("x", "y") == 0
 
@@ -136,11 +136,11 @@ def test_bulk_preview_and_guided_actions(app, client, web):
     db = app.state.db
     enroll(client, "web01")
     p = web.get("/bulk/preview", params={"target": "all", "type": "refresh", "role": ""}).json()
-    assert p["count"] == 1 and "web01" in p["text"] and p["button"] == "1 Job(s) anlegen"
+    assert p["count"] == 1 and "web01" in p["text"] and p["button"] == "1 Job anlegen"
     assert web.get("/bulk/preview", params={"target": "profile", "type": "refresh"}).json()["text"] == \
         "Bitte ein Profil wählen"
     en = web.get("/bulk/preview", params={"target": "all", "type": "refresh", "lang": "en"}).json()
-    assert en["text"].startswith("Affects 1 machine(s)") and en["button"] == "Create 1 job(s)"
+    assert en["text"].startswith("Affects 1 machine") and en["button"] == "Create 1 job"
     web.post("/bulk", data={"target": "all", "type": "sec_upgrade", "role": ""})
     job = db.one("SELECT type, params_json FROM jobs")
     assert job["type"] == "upgrade" and '"security_only": true' in job["params_json"]

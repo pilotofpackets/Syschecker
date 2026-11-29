@@ -9,6 +9,7 @@ from . import pkgcatalog, windows
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -49,7 +50,7 @@ async def catalog_import(request: Request, user: str = Depends(web_role("admin")
     db.audit(user, "pkgcatalog.import", ", ".join(added)[:500])
     back = str(form.get("back") or "")
     target = back if back.startswith("/hosts/") and "//" not in back else "/package-catalog"
-    return redirect(target, msg=f"{len(added)} Paket(e) in den Katalog aufgenommen")
+    return redirect(target, msg=f"{pl_count(len(added), 'Paket|Pakete')} in den Katalog aufgenommen")
 
 
 @router.post("/package-catalog/{name}/delete")

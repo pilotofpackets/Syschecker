@@ -17,6 +17,7 @@ import json
 import re
 
 from .db import Database, now
+from .plural import count as pl_count
 
 KINDS = {  # Art: (Bezeichnung, Schwere)
     "login_failed": ("Anmeldung fehlgeschlagen", "warning"),
@@ -134,7 +135,7 @@ def _notify(notifier, cfg: dict, host: dict, rows: list[dict]) -> None:
         lines.append(f"{len(failed)} fehlgeschlagene Anmeldungen seit dem letzten Bericht – von {top}")
     if lines:
         notifier.emit("host_security", f"{host.get('hostname')}: Sicherheitsprotokoll – "
-                                       f"{len(serious) + (1 if len(lines) > len(serious) else 0)} Auffälligkeit(en)",
+                                       f"{pl_count(len(serious) + (1 if len(lines) > len(serious) else 0), 'Auffälligkeit|Auffälligkeiten')}",
                       "\n    ".join(lines), {"id": host["id"], "hostname": host.get("hostname")})
 
 

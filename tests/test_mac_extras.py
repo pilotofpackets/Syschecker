@@ -144,6 +144,9 @@ def test_mac_pages_show_extras(app, client, web, tmp_path):
     ov = web.get(f"/hosts/{hid}").text
     assert "Dateifreigabe" in ov and "Wartung empfohlen" in ov and "reduzierte Sicherheit" in ov and "AirPods Pro" in ov
     assert "HP_LaserJet" in ov and "Ladezyklen" in ov
+    # Ladestand groß vorn, „Akkuleistung“ statt „Kapazität“; Bluetooth nach verbunden/gekoppelt getrennt
+    assert '<span class="bat-pct">50 %</span>' in ov and "71 %</strong> Akkuleistung" in ov and "Kapazität</span>" not in ov
+    assert "sonst gekoppelt" not in ov
     auto = web.get(f"/hosts/{hid}?tab=autostart").text
     assert "com.evil.helper" in auto and "nicht signiert" in auto and "Docker Inc" in auto
     priv = web.get(f"/hosts/{hid}?tab=privacy").text
@@ -178,7 +181,7 @@ def test_uninstaller_only_hidden_when_program_exists(app, client, web):
     page = web.get(f"/hosts/{creds['host_id']}?tab=software").text
     user_part = page.split("Apple-Systemprogramme", 1)[0]
     assert "JDownloader2" in user_part and "<td>Uninstall JDownloader" not in user_part
-    assert "1 Deinstallationsprogramm(e) ausgeblendet" in page
+    assert "1 Deinstallationsprogramm ausgeblendet" in page
     # TeamViewer selbst fehlt: unter seinem Namen, mit Hinweis
     assert ">TeamViewer <span" in user_part and "nur Deinstallationsprogramm gefunden" in user_part
     # … und dann wird das Deinstallationsprogramm gestartet, nicht gelöscht (es räumt Dienste und Plugins mit ab)
@@ -342,6 +345,8 @@ def test_software_page_uninstall_commands_and_order(app, client, web):
     auto = web.get(f"/hosts/{hid}?tab=autostart").text
     assert auto.index(">Docker<") < auto.index(">Zoom<") < auto.index(">Alt<")    # aktiv, aus, nicht erlaubt
     ov = web.get(f"/hosts/{hid}").text
+    assert ">Verbunden</div>" in ov and ">Gekoppelt, gerade nicht verbunden</div>" in ov
+    assert ov.index("MX Master 3S") < ov.index("Gekoppelt, gerade nicht verbunden") < ov.index("AirPods Pro")
     assert "HP OfficeJet Pro 7740 series" in ov and ">Netzwerk <span class=\"mono\">10.10.10.5</span>" in ov \
         and 'class="ico"' in ov and "🖱" not in ov
 

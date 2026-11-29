@@ -41,7 +41,7 @@ def test_update_report(app, client):
     enable_slack(db)
     scheduling.run_schedule(db, s, app.state.settings, notifier=app.state.notifier)
     note = db.one("SELECT * FROM notifications WHERE kind = 'update_report'")
-    assert "1 von 2 Host(s) mit Updates" in note["title"] and "web01: 1 Update(s), davon 1 Sicherheit (openssl)" in note["body"]
+    assert "1 von 2 Hosts mit Updates" in note["title"] and "web01: 1 Update, davon 1 Sicherheit (openssl)" in note["body"]
     # nichts zu berichten
     db.execute("DELETE FROM updates")
     db.execute("UPDATE hosts SET update_count = 0, security_count = 0")
@@ -49,7 +49,7 @@ def test_update_report(app, client):
     assert "nichts zu berichten" in db.one("SELECT last_result FROM schedules")["last_result"]
     s2 = schedule(db, "update_report", {"always": True})
     scheduling.run_schedule(db, s2, app.state.settings, notifier=app.state.notifier)
-    assert db.one("SELECT COUNT(*) AS n FROM notifications WHERE title LIKE '%alle 2 Host(s) aktuell%'")["n"] == 1
+    assert db.one("SELECT COUNT(*) AS n FROM notifications WHERE title LIKE '%alle 2 Hosts aktuell%'")["n"] == 1
 
 
 def test_global_lock_skips_scheduled_updates(app, client, web):
@@ -87,7 +87,7 @@ def test_host_lock_blocks_everything(app, client, web, api):
     assert "Host gesperrt" in web.get(f"/hosts/{hid}?tab=jobs").text
     s = schedule(db, "upgrade")
     scheduling.run_schedule(db, s, app.state.settings)
-    assert "1 gesperrte(r) Host(s) übersprungen" in db.one("SELECT last_result FROM schedules")["last_result"]
+    assert "1 gesperrter Host übersprungen" in db.one("SELECT last_result FROM schedules")["last_result"]
     web.post(f"/hosts/{hid}/update-lock", data={})
     assert [j["type"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == ["upgrade"]   # der von vorher
 

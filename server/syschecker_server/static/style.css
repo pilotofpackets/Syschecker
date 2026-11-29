@@ -813,6 +813,9 @@ html[lang="en"] details.explain:not([open]) > summary::after { content: "show"; 
 .meter { height: 8px; border-radius: 999px; background: var(--code-bg); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .dev-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.bat-charge { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 2px; }
+.bat-pct { font-size: 26px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.dev-sub { font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
 .dev-title { display: inline-flex; align-items: center; gap: 8px; }
 .dev-title .ico { color: var(--muted); }
 .ico { flex: none; vertical-align: -2px; }

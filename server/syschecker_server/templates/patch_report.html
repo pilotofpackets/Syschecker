@@ -16,7 +16,7 @@
   <div class="tile {{ 'ok' if s.compliance >= 95 else 'warn' if s.compliance >= 80 else 'crit' }}"><div class="num">{{ s.compliance }} %</div><div class="label">ohne überfällige Sicherheitsupdates</div></div>
   <div class="tile"><div class="num">{{ s.hosts }}</div><div class="label">Hosts im Bericht</div></div>
   <div class="tile {{ 'crit' if s.overdue else 'ok' }}"><div class="num">{{ s.overdue }}</div><div class="label">überfällig</div></div>
-  <div class="tile"><div class="num">{{ s.applied }}</div><div class="label">Pakete aktualisiert auf {{ s.patched_hosts }} Host(s)</div></div>
+  <div class="tile"><div class="num">{{ s.applied }}</div><div class="label">Pakete aktualisiert auf {{ (s.patched_hosts)|count('Host|Hosts') }}</div></div>
   <div class="tile {{ 'crit' if s.jobs_failed }}"><div class="num">{{ s.jobs_ok }} / {{ s.jobs_failed }}</div><div class="label">Update-Jobs ok / fehlgeschlagen</div></div>
   <div class="tile {{ 'warn' if s.reboot }}"><div class="num">{{ s.reboot }}</div><div class="label">warten auf Neustart</div></div>
   <div class="tile {{ 'crit' if s.vuln_hosts }}"><div class="num">{{ s.vuln_hosts }}</div><div class="label">mit bekannten Lücken</div></div>

@@ -153,7 +153,7 @@ def test_page_dashboard_and_settings(app, web, pve):
     assert "Proxmox-Probleme" not in web.get("/").text   # Kachel erst nach der ersten Prüfung
     pve.zfs[0]["health"] = "FAULTED"
     r = web.post("/proxmox-health/check")
-    assert "Geprüft – 1 Problem(e)" in r.text and "ZFS-Pool rpool auf pve1: FAULTED" in r.text
+    assert "Geprüft – 1 Problem" in r.text and "ZFS-Pool rpool auf pve1: FAULTED" in r.text
     assert "pve-manager/8.2.4" in r.text and "local-lvm" in r.text
     assert "Proxmox-Probleme</span>" in web.get("/").text
     r = web.post("/proxmox-health/settings", data={"enabled": "1", "storage_warn": "90", "storage_crit": "80"})

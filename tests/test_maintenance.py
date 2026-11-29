@@ -84,7 +84,7 @@ def test_maintenance_expires_api_and_group(app, client, web, api):
     web.post("/groups", data={"name": "Proxys", "hostnames": "rp-*"})
     gid = db.one("SELECT id FROM host_groups WHERE name = 'Proxys'")["id"]
     r = web.post(f"/groups/{gid}/maintenance", data={"action": "start", "duration": "4h", "reason": "Umzug"})
-    assert "2 Host(s)" in r.text and maintenance.active_id(db, h1) and maintenance.active_id(db, h2)
+    assert "2 Hosts" in r.text and maintenance.active_id(db, h1) and maintenance.active_id(db, h2)
     web.post(f"/groups/{gid}/maintenance", data={"action": "stop"})
     assert not maintenance.active_id(db, h2)
     assert maintenance.parse_duration("1,5h") == 90 and maintenance.parse_duration("2d") == 2880
@@ -119,7 +119,7 @@ def test_vm_backup_ages(app, client, web, sent):
                                        "cert_warn": 21, "cert_crit": 7})
     issues = {i["vmid"]: i for i in vmbackup.update(db)}
     assert set(issues) == {101, 102, 107}
-    assert issues[101]["severity"] == "warning" and "vor 3 Tag(en)" in issues[101]["message"]
+    assert issues[101]["severity"] == "warning" and "vor 3 Tagen" in issues[101]["message"]
     assert issues[102]["severity"] == "critical" and "noch nie" in issues[102]["message"]
     assert issues[107]["severity"] == "critical"
     assert len(sent("vm_backup")) == 3
@@ -127,8 +127,8 @@ def test_vm_backup_ages(app, client, web, sent):
     assert len(sent("vm_backup")) == 3
     # verschlimmert sich -> erneut; Backup da -> „wieder aktuell“
     vmbackup.update(db, at=now + 5 * DAY)                    # 101 jetzt 8 Tage -> kritisch, „fresh“ jetzt zu alt
-    assert sent("vm_backup")[3:] == ["old (RZ1): letztes Backup vor 8 Tag(en)",
-                                     "fresh (RZ1): letztes Backup vor 6 Tag(en)"]
+    assert sent("vm_backup")[3:] == ["old (RZ1): letztes Backup vor 8 Tagen",
+                                     "fresh (RZ1): letztes Backup vor 6 Tagen"]
     db.execute("UPDATE proxmox_vms SET backups_json = ? WHERE vmid = 101", (json.dumps([{"time": now}]),))
     vmbackup.update(db)
     assert any("Backup wieder aktuell: old" in t for t in sent("health_recovered"))

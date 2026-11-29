@@ -9,6 +9,7 @@ from . import pvenodes, backupcover, backuptargets, groups, offsite, proxmox, re
 from .db import Database, now
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -170,7 +171,7 @@ def target_nodes(tid: int, host_id: str = Form(""), user: str = Depends(web_role
         ids = pvenodes.apply(db, t, user, [host_id] if host_id else None)
     except ValueError as e:
         return redirect(f"/vm-backup-targets/{tid}/setup", err=str(e))
-    return redirect(f"/vm-backup-targets/{tid}/setup", msg=f"Einrichtung auf {len(ids)} Node(s) gestartet – "
+    return redirect(f"/vm-backup-targets/{tid}/setup", msg=f"Einrichtung auf {pl_count(len(ids), 'Node|Nodes')} gestartet – "
                     "Ergebnis erscheint hier und unter Jobs")
 
 

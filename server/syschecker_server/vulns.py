@@ -30,6 +30,7 @@ from urllib.parse import quote
 
 from . import runlock, tlsctx, versions
 from .db import Database, now, recount_updates
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.vulns")
 
@@ -221,7 +222,7 @@ def sync(db: Database, settings=None, buckets: list[str] | None = None, fetch=No
                 stored += 1
         # Stand fortschreiben; Fehlgeschlagene werden beim nächsten Abgleich erneut geladen
         _record(db, bucket, newest or None, stored,
-                f"{len(failed)} Meldung(en) nicht ladbar – werden beim nächsten Abgleich erneut versucht"
+                f"{pl_count(len(failed), 'Meldung|Meldungen')} nicht ladbar – werden beim nächsten Abgleich erneut versucht"
                 if failed else "", failed)
         result[bucket] = stored
     db.set_setting("vuln_last_sync", str(now()))
@@ -392,7 +393,7 @@ def notify_new(notifier, db: Database, new: list[dict]) -> None:
                         tuple(ids))
         lines = [f"{r['id']} {('(' + r['cves'].replace(',', ', ') + ')') if r['cves'] else ''} {r['summary'][:80]}"
                  for r in rows[:15]]
-        notifier.emit("vulnerability", f"{hostname}: {len(ids)} neue bekannte Sicherheitslücke(n)",
+        notifier.emit("vulnerability", (f"{hostname}: 1 neue bekannte Sicherheitslücke" if len(ids) == 1 else f"{hostname}: {len(ids)} neue bekannte Sicherheitslücken"),
                       "\n    ".join(lines) + ("\n    …" if len(rows) > 15 else ""),
                       {"id": host_id, "hostname": hostname})
 

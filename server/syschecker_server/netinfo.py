@@ -8,6 +8,26 @@ SKIP = ("lo", "lo0", "veth", "docker", "br-", "cni", "flannel", "virbr", "utun",
         "bridge", "ap1", "Loopback")
 
 
+KINDS = {"wifi": "WLAN", "ethernet": "LAN (Kabel)", "vpn": "VPN", "bridge": "Bridge", "tether": "iPhone/Bluetooth"}
+
+
+def link_kind(nic: dict) -> str:
+    """WLAN oder LAN: vom Agent gemeldet (macOS: Dienstname) oder aus Name/Beschreibung abgeleitet (Linux: wl*,
+    Windows: „Wi-Fi“/„Wireless“ in der Adapterbeschreibung)."""
+    if nic.get("kind") in KINDS:
+        return nic["kind"]
+    name, desc = str(nic.get("name") or ""), str(nic.get("description") or "")
+    if name.startswith(("wl", "wlan", "ath", "wifi")) or any(w in desc.lower() for w in ("wi-fi", "wifi", "wireless",
+                                                                                        "wlan", "802.11")):
+        return "wifi"
+    if name.startswith(("wg", "tun", "tap", "ppp", "utun", "ipsec")) or "vpn" in desc.lower() or "wireguard" in desc.lower():
+        return "vpn"
+    if name.startswith(("eth", "en", "eno", "ens", "enp", "em")) or any(w in desc.lower() for w in (
+            "ethernet", "gbe", "gigabit", "lan", "realtek", "intel(r) ethernet", "virtio", "vmxnet")):
+        return "ethernet"
+    return ""
+
+
 def _skip(name: str) -> bool:
     return not name or name.startswith(SKIP)
 
@@ -44,7 +64,9 @@ def summary(facts: dict | None) -> dict | None:
     dns = net.get("dns") if isinstance(net.get("dns"), dict) else {}
     others = [i.get("name") for i in ifaces if i.get("name") != primary and not _skip(i.get("name") or "")
               and has_global(i) and (i.get("state") or "up") in ("up", "unknown", "")]
+    kind = link_kind(nic)
     return {"iface": primary, "description": nic.get("description") or "", "mac": nic.get("mac") or "",
+            "kind": kind, "kind_label": KINDS.get(kind, ""), "ssid": str(nic.get("ssid") or "")[:64],
             "state": nic.get("state") or "", "speed": nic.get("speed") or "", "v4": v4, "v6": v6,
             "gateway4": gw4, "gateway6": gw6,
             "dns": [s for s in dns.get("servers") or [] if isinstance(s, str)][:8],

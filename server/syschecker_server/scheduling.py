@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import standby
 from .db import JOB_TYPES, PVE_REASON, UPDATE_JOB_TYPES, Database, pve_job_allowed
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.scheduler")
 
@@ -262,7 +263,7 @@ def update_report(db: Database, hosts: list[dict], always: bool = False) -> tupl
             continue
         sec = [r["name"] for r in db.query("SELECT name FROM updates WHERE host_id = ? AND security = 1 ORDER BY name",
                                            (h["id"],))]
-        line = f"{h['hostname']}: {h['update_count']} Update(s), davon {len(sec)} Sicherheit"
+        line = f"{h['hostname']}: {pl_count(h['update_count'], 'Update|Updates')}, davon {len(sec)} Sicherheit"
         if sec:
             line += " (" + ", ".join(sec[:8]) + (" …" if len(sec) > 8 else "") + ")"
         if h.get("update_lock"):
@@ -271,8 +272,8 @@ def update_report(db: Database, hosts: list[dict], always: bool = False) -> tupl
     if not rows and not always:
         return None
     sec_hosts = sum(1 for h in hosts if h.get("security_count"))
-    title = (f"Update-Bericht: {len(rows)} von {len(hosts)} Host(s) mit Updates, {sec_hosts} mit Sicherheitsupdates"
-             if rows else f"Update-Bericht: alle {len(hosts)} Host(s) aktuell")
+    title = (f"Update-Bericht: {len(rows)} von {pl_count(len(hosts), 'Host|Hosts')} mit Updates, {sec_hosts} mit Sicherheitsupdates"
+             if rows else f"Update-Bericht: alle {pl_count(len(hosts), 'Host|Hosts')} aktuell")
     return title, "\n    ".join(rows[:100]) + ("\n    …" if len(rows) > 100 else "")
 
 
@@ -322,7 +323,7 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
         rid = rollouts.start(db, f"{sched['name']} {datetime.fromtimestamp(now, timezone(db)):%d.%m.}", jtype, params,
                              hosts, waves, f"Zeitplan: {sched['name']}", sched["id"],
                              checks=json.loads(sched.get("checks_json") or "null"))
-        result = f"Rollout #{rid} gestartet ({len(hosts)} Host(s), {len(waves)} Welle(n))"
+        result = f"Rollout #{rid} gestartet ({pl_count(len(hosts), 'Host|Hosts')}, {pl_count(len(waves), 'Welle|Wellen')})"
         db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
         db.audit("zeitplan", "schedule.run", f"{sched['name']}: {result}")
         return 0
@@ -332,8 +333,8 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
     hosts = [h for h in hosts if not update_lock_reason(h, jtype) and job_fits_host(h, jtype)]
     for h in hosts:
         db.create_job(h["id"], jtype, params, created_by=f"Zeitplan: {sched['name']}")
-    result = f"{len(hosts)} Job(s) angelegt" + (f", {len(skipped)} gesperrte(r) Host(s) übersprungen" if skipped else "") \
-        + (f", {len(other_os)} Host(s) mit anderem Betriebssystem ausgelassen" if other_os else "")
+    result = f"{pl_count(len(hosts), 'Job|Jobs')} angelegt" + ((", 1 gesperrter Host übersprungen" if len(skipped) == 1 else f", {len(skipped)} gesperrte Hosts übersprungen") if skipped else "") \
+        + (f", {pl_count(len(other_os), 'Host|Hosts')} mit anderem Betriebssystem ausgelassen" if other_os else "")
     db.execute("UPDATE schedules SET last_run = ?, last_result = ? WHERE id = ?", (int(now), result, sched["id"]))
     db.audit("zeitplan", "schedule.run", f"{sched['name']}: {result}")
     return len(hosts)

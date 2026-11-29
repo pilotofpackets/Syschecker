@@ -25,8 +25,8 @@ def test_pick_language():
 
 def test_catalog_strings_and_patterns():
     assert i18n.t("Benutzer nicht gefunden", "en") == "User not found"
-    assert i18n.t("Zertifikat web.lan läuft in 12 Tag(en) ab (2026-11-07)", "en") == \
-        "Certificate web.lan expires in 12 day(s) (2026-11-07)"
+    assert i18n.t("Zertifikat web.lan läuft in 12 Tagen ab (2026-11-07)", "en") == \
+        "Certificate web.lan expires in 12 days (2026-11-07)"
     # eingesetzte Werte, die selbst feste Texte sind, werden mit übersetzt
     assert i18n.t("Rollout ist bereits angehalten (Fehler)", "en") == "Rollout is already stopped (error)"
     # mehrere Gründe, mit „; “ verbunden
@@ -90,7 +90,7 @@ def test_feed_and_stream_in_english(app, monkeypatch):
     feed = bearer(app, d["feed_token"])
     feed.headers.update(EN)
     start = feed.get("/api/v1/app/feed").json()["last_id"]
-    app.state.notifier.emit("offline", "Host meldet sich nicht mehr", "Zertifikat web.lan läuft in 3 Tag(en) ab (x)",
+    app.state.notifier.emit("offline", "Host meldet sich nicht mehr", "Zertifikat web.lan läuft in 3 Tagen ab (x)",
                             {"id": "h1", "hostname": "web01"})
     events = feed.get(f"/api/v1/app/feed?after={start}").json()["events"]
     assert events[-1]["title"] == "Host stopped reporting" and events[-1]["kind"] == "offline"
@@ -98,7 +98,7 @@ def test_feed_and_stream_in_english(app, monkeypatch):
         text = "".join(r.iter_text())
     data = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
     assert data and data[-1]["title"] == "Host stopped reporting"
-    assert data[-1]["body"] == "Certificate web.lan expires in 3 day(s) (x)" and data[-1]["hostname"] == "web01"
+    assert data[-1]["body"] == "Certificate web.lan expires in 3 days (x)" and data[-1]["hostname"] == "web01"
 
 
 def test_agent_paths_stay_german(client):
@@ -133,7 +133,7 @@ def test_composed_and_short_texts():
     assert t("web02: Dienst nginx.service ist fehlgeschlagen") == "web02: Service nginx.service failed"
     assert t("Zum Einschalten fehlt: Team-ID, Schlüssel") == "Missing to turn on: Team ID, Key"
     assert t("nur von 10.0.0.0/8, 192.168.1.0/24") == "only from 10.0.0.0/8, 192.168.1.0/24"
-    assert t("2 Job(s) angelegt, 1 gesperrte(r) Host(s) übersprungen") == "2 job(s) created, 1 locked host(s) skipped"
+    assert t("2 Jobs angelegt, 1 gesperrter Host übersprungen") == "2 jobs created, 1 locked host skipped"
     assert t("web01") == "web01" and t("Ubuntu 24.04 LTS") == "Ubuntu 24.04 LTS"
 
 

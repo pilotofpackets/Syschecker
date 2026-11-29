@@ -6,6 +6,7 @@ bei Bedarf mit einem passenden Folge-Job als Knopf."""
 from __future__ import annotations
 
 import re
+from .plural import count as pl_count
 
 PKG_JOBS = ("upgrade", "full_upgrade", "install", "remove", "autoremove", "update_cache")
 _SUMMARY = re.compile(r"(\d+) upgraded, (\d+) newly installed, (\d+) to remove and (\d+) not upgraded")
@@ -46,12 +47,12 @@ def explain(job: dict) -> list[dict]:
     if nothing:
         add("Es wurde nichts geändert – kein Paket installiert, aktualisiert oder entfernt.", "warn")
     if phased:
-        add(f"{len(phased)} Update(s) hält Ubuntu noch zurück (gestaffelte Verteilung, „Phasing“): {_short(phased)}. "
+        add(f"{pl_count(len(phased), 'Update|Updates')} hält Ubuntu noch zurück (gestaffelte Verteilung, „Phasing“): {_short(phased)}. "
             "Ubuntu gibt manche Updates erst nach und nach für alle Rechner frei, um Fehler früh zu erkennen. "
             "Sie kommen in den nächsten Tagen von selbst – oder jetzt sofort mit dem Knopf.", "info",
             {"type": "upgrade", "params": {"include_phased": True}, "label": "Zurückgehaltene trotzdem installieren"})
     if kept:
-        add(f"{len(kept)} Update(s) zurückgehalten, weil sie neue Pakete brauchen oder alte entfernen: {_short(kept)}. "
+        add(f"{pl_count(len(kept), 'Update|Updates')} zurückgehalten, weil sie neue Pakete brauchen oder alte entfernen: {_short(kept)}. "
             "„Updates installieren“ (apt upgrade) macht das nie – dafür gibt es das vollständige Upgrade.", "info",
             {"type": "full_upgrade", "params": {}, "label": "Vollständiges Upgrade (dist-upgrade)"})
     if job.get("type") == "autoremove" and m and m.group(3) == "0":

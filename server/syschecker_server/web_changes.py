@@ -13,6 +13,7 @@ from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .permissions import allowed_hosts
 from .web import render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 TARGETS = {"hosts": "ausgewählte Hosts", "group": "Hosts einer Gruppe", "profile": "Hosts mit Profil",
@@ -91,7 +92,7 @@ async def change_create(request: Request, user: str = Depends(web_role("operator
     title = str(form.get("title") or "").strip()[:120] or ", ".join(
         changes.ACTIONS[k] for k in ("time", "dns", "users") if k in actions) + " ändern"
     cid = changes.start(db, title, str(form.get("note") or "").strip()[:2000], actions, hosts, user)
-    db.audit(user, "change.start", f"#{cid} {title}: {len(hosts)} Host(s)")
+    db.audit(user, "change.start", f"#{cid} {title}: {pl_count(len(hosts), 'Host|Hosts')}")
     return RedirectResponse(f"/changes/{cid}", status_code=303)
 
 

@@ -12,6 +12,7 @@ from . import groups, i18n, scheduling
 from .db import JOB_TYPES, Database
 from .deps import get_db, get_settings, require_web_user, web_role
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -289,5 +290,5 @@ def os_autoupdate_all(enabled: str = Form(""), user: str = Depends(web_role("ope
                       db: Database = Depends(get_db)):
     want = 1 if enabled else 0
     hosts = scheduling.set_os_autoupdate(db, user, bool(want))
-    db.audit(user, "updates.os_autoupdate", f"{'an' if want else 'aus'} auf {len(hosts)} Host(s)")
-    return redirect("/jobs", msg=f"Automatische OS-Updates werden auf {len(hosts)} Host(s) {'ein' if want else 'aus'}geschaltet")
+    db.audit(user, "updates.os_autoupdate", f"{'an' if want else 'aus'} auf {pl_count(len(hosts), 'Host|Hosts')}")
+    return redirect("/jobs", msg=f"Automatische OS-Updates werden auf {pl_count(len(hosts), 'Host|Hosts')} {'ein' if want else 'aus'}geschaltet")

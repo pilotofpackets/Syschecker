@@ -27,6 +27,7 @@ import time
 
 from . import proxmox, runlock, usertz, verify
 from .db import JOB_TYPES, Database, now
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.updateguard")
 
@@ -174,7 +175,7 @@ def gate(db: Database, host: dict, job: dict) -> bool:
              "snapshot" if vm else "update", json.dumps(checks), json.dumps({"own_server": own} if own else {}),
              now())).lastrowid)
         n = sum(len(checks.get(k) or []) for k in ("services", "ports", "urls", "containers"))
-        _log(db, gid, f"Funktionsprüfung festgelegt: {n} Prüfung(en)" + (
+        _log(db, gid, f"Funktionsprüfung festgelegt: {pl_count(n, 'Prüfung|Prüfungen')}" + (
             f" (Container: {', '.join(checks['containers'])})" if checks.get("containers") else ""))
         if not vm:
             _log(db, gid, "Server von syschecker selbst: kein Snapshot und kein Zurückspielen (syschecker würde sich "

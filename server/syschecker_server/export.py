@@ -14,6 +14,7 @@ from datetime import datetime
 
 from . import eol, groups, i18n
 from .db import UPDATE_JOB_TYPES, Database
+from .plural import count as pl_count
 
 KINDS = {
     "hosts": "Hosts (Übersicht)",
@@ -432,7 +433,7 @@ def patch_pdf(rep: dict, tz=None) -> bytes:
         (str(s["hosts"]), "Hosts im Bericht", "text"),
         (str(s["current"]), "ohne offene Sicherheitsupdates", "ok"),
         (str(s["overdue"]), "mit überfälligen Sicherheitsupdates", "crit" if s["overdue"] else "ok"),
-        (str(s["applied"]), f"Pakete aktualisiert auf {s['patched_hosts']} Host(s)", "accent"),
+        (str(s["applied"]), f"Pakete aktualisiert auf {pl_count(s['patched_hosts'], 'Host|Hosts')}", "accent"),
         (f"{s['jobs_ok']} / {s['jobs_failed']}", "Update-Jobs erfolgreich / fehlgeschlagen",
          "crit" if s["jobs_failed"] else "text"),
         (str(s["security_open"]), "offene Sicherheitsupdates gesamt", "warn" if s["security_open"] else "ok"),

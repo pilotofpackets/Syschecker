@@ -12,6 +12,7 @@ from . import appdevices, apppush
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -62,5 +63,5 @@ def app_push_save(team_id: str = Form(""), key_id: str = Form(""), bundle_id: st
             return redirect("/settings/notifications/app-push", err=str(e))
         if res["errors"]:
             return redirect("/settings/notifications/app-push", err="Test fehlgeschlagen: " + "; ".join(res["errors"]))
-        return redirect("/settings/notifications/app-push", msg=f"Testmitteilung an {res['sent']} Gerät(e) gesendet")
+        return redirect("/settings/notifications/app-push", msg=f"Testmitteilung an {pl_count(res['sent'], 'Gerät|Geräte')} gesendet")
     return redirect("/settings/notifications/app-push", msg="Gespeichert")

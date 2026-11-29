@@ -23,7 +23,7 @@
       {% else %}<span class="badge warn">keine gefunden</span>{% endif %}</dd>
     {% for p in pbs_state(request, vm.vmid) %}<dt>{{ 'Backup Server' if loop.first }}</dt><dd>{{ p.server }} / {{ p.store }}{% if p.ns %} / {{ p.ns }}{% endif %}: letzte Sicherung {{ p.last|ago }}
       {% if p.last_state == 'ok' %}<span class="badge ok">geprüft</span>{% elif p.last_state == 'failed' %}<span class="badge crit">Prüfung fehlgeschlagen</span>{% else %}<span class="badge">ungeprüft</span>{% endif %}
-      <span class="muted" style="font-size:12px">{{ p.count }} Sicherung(en){% if p.failed %}, davon {{ p.failed }} mit fehlgeschlagener Prüfung{% endif %}</span></dd>{% endfor %}
+      <span class="muted" style="font-size:12px">{{ (p.count)|count('Sicherung|Sicherungen') }}{% if p.failed %}, davon {{ p.failed }} mit fehlgeschlagener Prüfung{% endif %}</span></dd>{% endfor %}
     {% if vm.restore_test %}{% set rt = vm.restore_test %}<dt>Wiederherstellung</dt><dd>{% if rt.ok %}<span class="badge ok">getestet</span>{% else %}<span class="badge crit">Test fehlgeschlagen</span>{% endif %} {{ rt.ts|dt }}
       <span class="muted" style="font-size:12px">{{ rt.message }}{% if rt.backup_time %} · Backup vom {{ rt.backup_time|dt }}{% endif %}</span></dd>{% endif %}
     {% if vm.macs %}<dt>MAC</dt><dd class="mono">{{ vm.macs }}</dd>{% endif %}

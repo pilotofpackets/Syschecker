@@ -20,7 +20,7 @@
       <td>{{ u.email or '–' }}</td>
       <td>{% if u.disabled %}<span class="badge">deaktiviert</span>{% elif (u.locked_until or 0) > now %}<span class="badge crit">gesperrt bis {{ u.locked_until|dt }}</span>
           <form class="inline" method="post" action="/users/{{ u.username }}/unlock"><button class="small secondary" type="submit">entsperren</button></form>
-        {% elif u.failed_logins %}<span class="muted" style="font-size:12px">{{ u.failed_logins }} Fehlversuch(e)</span>{% else %}<span class="badge ok">aktiv</span>{% endif %}</td>
+        {% elif u.failed_logins %}<span class="muted" style="font-size:12px">{{ (u.failed_logins)|count('Fehlversuch|Fehlversuche') }}</span>{% else %}<span class="badge ok">aktiv</span>{% endif %}</td>
       <td>{% if u.mfa_method %}<span class="badge ok">{{ 'TOTP' if u.mfa_method == 'totp' else 'E-Mail' }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
       <td>{{ u.last_login|dt }}</td>
       <td style="white-space:nowrap;text-align:right"><button type="button" class="small secondary" data-open="dlg-u-{{ loop.index }}">Bearbeiten</button></td>

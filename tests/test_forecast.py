@@ -81,7 +81,7 @@ def test_health_issue_and_page(app, client, web):
                         at=now - (9 - d) * DAY)
     issues = health.host_level_issues(db, hid, health.config(db), now)
     issue = next(i for i in issues if i["key"] == "forecast:/var")
-    assert issue["severity"] == "critical" and "in etwa 1 Tag(en) voll" in issue["message"]
+    assert issue["severity"] == "critical" and "in etwa 1 Tag voll" in issue["message"]
     a = TestClient(app)
     a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
     rep = make_report("fs01")

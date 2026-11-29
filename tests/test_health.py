@@ -145,12 +145,12 @@ def test_disk_units_certs_notify_once(app, client, web, sent):
     a.post("/api/v1/agent/report", json=rep)
     assert kinds(db, hid) == {"disk:/": "warning", "unit:nginx.service": "critical", "cert:ab": "warning"}
     msg = db.one("SELECT message FROM host_health WHERE key = 'cert:ab'")["message"]
-    assert "läuft in 9 Tag(en) ab" in msg and "Port 443 (nginx)" in msg   # Datei + Port = ein Problem
+    assert "läuft in 9 Tagen ab" in msg and "Port 443 (nginx)" in msg   # Datei + Port = ein Problem
     host = db.get_host(hid)
     assert (host["health_crit"], host["health_warn"]) == (1, 2)
     a.post("/api/v1/agent/report", json=rep)                              # unverändert: nichts Neues
     titles = notes(db, *EVENTS)
-    assert len(titles) == 3 and any("/ zu 90 % voll" in t for t in titles)
+    assert len(titles) == 3 and any("Systemplatte (/) zu 90 % voll" in t for t in titles)
     app.state.notifier.deliver_pending()
     assert "Dienst nginx.service ist fehlgeschlagen" in sent[-1]
     # schlimmer: Platte 97 % -> erneut, diesmal kritisch
@@ -163,11 +163,11 @@ def test_disk_units_certs_notify_once(app, client, web, sent):
     # Anzeige
     page = web.get(f"/hosts/{hid}?tab=health").text
     assert "97 %" in page and "web01.lan" in page and 'Zustand <span class="tab-n crit">2</span>' in page
-    assert "/ zu 97 % voll" in web.get("/health").text
+    assert "Systemplatte (/) zu 97 % voll" in web.get("/health").text
     assert "<b>9</b><small>Tage</small>" in web.get("/certs").text and "web01.lan" in web.get("/certs?q=web01").text
     dash = web.get("/").text
     assert "mit Warnungen" in dash and f'/hosts/{hid}?tab=health' in dash
-    assert "/ zu 97 % voll" in web.get(f"/hosts/{hid}").text                # auch in der Übersicht
+    assert "Systemplatte (/) zu 97 % voll" in web.get(f"/hosts/{hid}").text                # auch in der Übersicht
 
 
 def test_resources_need_to_persist(app, client, sent):
@@ -221,4 +221,4 @@ def test_evaluate_edge_cases():
              "resources": {"mem_total_kb": 0}}
     out = health.evaluate(facts, cfg)
     assert [(i["key"], i["severity"]) for i in out] == [("cert:x", "critical")]
-    assert "seit 3 Tag(en) abgelaufen" in out[0]["message"] or "seit 4 Tag(en) abgelaufen" in out[0]["message"]
+    assert "seit 3 Tagen abgelaufen" in out[0]["message"] or "seit 4 Tagen abgelaufen" in out[0]["message"]

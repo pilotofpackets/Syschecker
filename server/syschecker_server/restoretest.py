@@ -27,6 +27,7 @@ from urllib.parse import quote
 
 from . import backuptargets, proxmox
 from .db import Database, now
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.restoretest")
 MARK = "syschecker-restoretest"
@@ -94,7 +95,7 @@ def _hardware(cfg: dict) -> str:
              if re.match(r"^(scsi|virtio|sata|ide)\d+$", k) and "media=cdrom" not in str(v)
              for m in [re.search(r"size=(\d+[KMGT]?)", str(v))] if m]
     cores = int(cfg.get("cores") or 1) * int(cfg.get("sockets") or 1)
-    parts = [f"{cores} Kern(e)", f"{int(cfg.get('memory') or 0) / 1024:.0f} GB RAM" if cfg.get("memory") else ""]
+    parts = [f"{pl_count(cores, 'Kern|Kerne')}", f"{int(cfg.get('memory') or 0) / 1024:.0f} GB RAM" if cfg.get("memory") else ""]
     return ", ".join(x for x in parts + ([("Platten: " + ", ".join(disks))] if disks else []) if x)
 
 
@@ -384,16 +385,18 @@ def run(db: Database, p: dict, client_for, log=_nolog) -> tuple[int, int]:
     skipped: list = []
     chosen = pick(db, p, skipped)
     if skipped:
-        log(f"{len(skipped)} VM(s) ohne Sicherung an der Quelle übersprungen: "
+        log(f"{pl_count(len(skipped), 'VM|VMs')} ohne Sicherung an der Quelle übersprungen: "
             + ", ".join(f"{v['vmid']} {v.get('name') or ''}".strip() for v in skipped[:20])
             + (" …" if len(skipped) > 20 else ""))
     if not chosen:
         log("Keine VM mit Sicherung an der Quelle – nichts zu testen")
     else:
         total = len(pick(db, dict(p, restore_count=0)))
-        log((f"Getestet werden alle {len(chosen)} gesicherten VM(s) der Auswahl: " if len(chosen) == total else
-             f"Getestet werden {len(chosen)} von {total} gesicherten VM(s) – reihum die, deren letzter Test am "
-             "längsten her ist (Einstellung „VMs je Lauf“): ")
+        log((("Getestet wird die eine gesicherte VM der Auswahl: " if len(chosen) == 1 else f"Getestet werden alle {len(chosen)} gesicherten VMs der Auswahl: ") if len(chosen) == total else
+             (f"Getestet wird 1 von {total} gesicherten VMs – reihum die, deren letzter Test am längsten her ist "
+              "(Einstellung „VMs je Lauf“): " if len(chosen) == 1 else
+              f"Getestet werden {len(chosen)} von {total} gesicherten VMs – reihum die, deren letzter Test am "
+              "längsten her ist (Einstellung „VMs je Lauf“): "))
             + ", ".join(f"{v['vmid']} {v.get('name') or ''}".strip() for v in chosen))
     from . import tasks
     for vm in chosen:
@@ -428,7 +431,7 @@ def run(db: Database, p: dict, client_for, log=_nolog) -> tuple[int, int]:
             bad += 1
             failed.append(f"{label}: {res['message']}")
     if failed and notifier:
-        notifier.emit("restore_test_failed", f"Wiederherstellungstest fehlgeschlagen: {len(failed)} VM(s)",
+        notifier.emit("restore_test_failed", f"Wiederherstellungstest fehlgeschlagen: {pl_count(len(failed), 'VM|VMs')}",
                       "\n    ".join(failed) + "\n    Details: Proxmox → Sicherung")
     db.execute("DELETE FROM vm_restore_tests WHERE ts < ?", (now() - 400 * 86400,))
     return ok, bad

@@ -70,7 +70,7 @@ def test_os_autoupdate(app, client, api):
     assert r.status_code == 200 and r.json()["hosts"] == [{"id": hid, "hostname": "web01"}]
     jobs = db.list_jobs()
     assert [(j["type"], j["host_id"]) for j in jobs] == [("autoupdate_set", hid)]
-    assert audited(db, "updates.os_autoupdate") == ["an auf 1 Host(s)"]
+    assert audited(db, "updates.os_autoupdate") == ["an auf 1 Host"]
 
 
 def test_viewer_reads_but_cannot_write(app, client):
@@ -119,7 +119,7 @@ def test_schedule_crud_run_enable(app, client, api):
     assert api.post(f"{V1}/schedules/{sid}/enable").json()["enabled"] is True
 
     r = api.post(f"{V1}/schedules/{sid}/run")
-    assert r.status_code == 200 and r.json()["jobs"] == 1 and "1 Job(s) angelegt" in r.json()["result"]
+    assert r.status_code == 200 and r.json()["jobs"] == 1 and "1 Job angelegt" in r.json()["result"]
     assert [(j["type"], j["host_id"]) for j in db.list_jobs()] == [("upgrade", hid)]
 
     assert api.delete(f"{V1}/schedules/{sid}").status_code == 200
@@ -226,7 +226,7 @@ def test_rollout_create_pause_resume_cancel(app, client, api):
                                                                              p1: (1, "waiting")}
     assert "gestartet von api" in ro["log"]
     assert api.get(f"{V1}/rollouts").json()[0]["total"] == 2
-    assert audited(db, "rollout.start") == ["#%d Oktober: 2 Host(s), 2 Welle(n)" % rid]
+    assert audited(db, "rollout.start") == ["#%d Oktober: 2 Hosts, 2 Wellen" % rid]
 
     assert api.post(f"{V1}/rollouts/{rid}/resume").status_code == 409        # läuft, nicht angehalten
     finish(a1, "failed")

@@ -37,7 +37,7 @@
           {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="{{ host.hostname }} neu starten (in 1 Minute)?"><input type="hidden" name="type" value="reboot"><input type="hidden" name="delay_minutes" value="1"><input type="hidden" name="back" value="overview"><button class="small" type="submit">neu starten</button></form>{% endif %}{% else %}nein{% endif %}</dd>
         <dt>Letztes Update</dt><dd>{% if w.last_hotfix %}{{ w.last_hotfix.id }} am {{ w.last_hotfix.installed|dt }}{% else %}–{% endif %}</dd>
         <dt>Defender</dt><dd>{% if w.defender %}{% if w.defender.enabled and w.defender.realtime %}<span class="badge ok">aktiv</span>{% else %}<span class="badge crit">{{ 'Echtzeitschutz aus' if w.defender.enabled else 'aus' }}</span>{% endif %}
-          <span class="muted">Signaturen {{ w.defender.signature_age_days }} Tag(e) alt</span>{% else %}<span class="muted">nicht abfragbar (anderer Virenschutz?)</span>{% endif %}</dd>
+          <span class="muted">Signaturen {{ (w.defender.signature_age_days)|count('Tag|Tage') }} alt</span>{% else %}<span class="muted">nicht abfragbar (anderer Virenschutz?)</span>{% endif %}</dd>
         <dt>Firewall</dt><dd>{% set fw = (net.firewall or {}).profiles or {} %}{% for p, on in fw.items() %}<span class="badge {{ 'ok' if on else 'crit' }}">{{ p }} {{ 'an' if on else 'aus' }}</span> {% else %}–{% endfor %}</dd>
         <dt>Remotedesktop</dt><dd>{% if w.rdp %}<span class="badge ok">an</span>{% if w.rdp_nla %} <span class="muted">mit NLA</span>{% else %} <span class="badge warn">ohne NLA</span>{% endif %}{% else %}aus{% endif %}</dd>
         <dt>LAPS</dt><dd>{{ 'Richtlinie gesetzt' if w.laps else '–' }}</dd>

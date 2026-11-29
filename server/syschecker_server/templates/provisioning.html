@@ -206,12 +206,12 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   Signatur: {% if win_release.sig %}<span class="badge ok">gültig</span>{% else %}<span class="badge crit">fehlt</span> {{ win_release.error }}{% endif %}
   <span class="muted">(gleicher Schlüssel; mit Offline-Schlüssel auch <code>syschecker-agent.ps1</code> signieren)</span></p>
   <table>
-    <tr><td style="width:220px"><span class="badge ok">aktuell</span></td><td>{{ (agent_states.ok or [])|length }} Host(s)</td></tr>
-    <tr><td><span class="badge warn">per Knopfdruck aktualisierbar</span></td><td>{{ (agent_states.outdated or [])|length }} Host(s)
+    <tr><td style="width:220px"><span class="badge ok">aktuell</span></td><td>{{ ((agent_states.ok or [])|length)|count('Host|Hosts') }}</td></tr>
+    <tr><td><span class="badge warn">per Knopfdruck aktualisierbar</span></td><td>{{ ((agent_states.outdated or [])|length)|count('Host|Hosts') }}
       {% if agent_states.outdated %}<form class="inline" method="post" action="/bulk" data-confirm="Agent auf allen {{ agent_states.outdated|length }} Hosts aktualisieren?">
         <input type="hidden" name="target" value="agent_outdated"><input type="hidden" name="type" value="agent_update">
         <button class="small" type="submit">Alle aktualisieren</button></form> <a class="btn secondary small" href="/rollouts?new=agent_update">in Wellen …</a>{% endif %}</td></tr>
-    <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ (agent_states.reinstall or [])|length }} Host(s)
+    <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ ((agent_states.reinstall or [])|length)|count('Host|Hosts') }}
       {% for h in agent_states.reinstall or [] %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a> ({{ h.agent_version }}){{ ', ' if not loop.last }}{% endfor %}
       <div class="muted" style="font-size:12px">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler aus dem Reiter <a href="#existing">Bestehende Maschine</a> ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>
   </table>

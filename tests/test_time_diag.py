@@ -230,7 +230,7 @@ def test_change_dns_and_ntp_later(app, client, web):
     other = enroll(client, "web02")["host_id"]
     db.update_host_meta(other, profile="ubuntu-24.04", tags="")
     assert "auf alle Hosts anwenden" in web.get("/profiles/ubuntu-24.04").text
-    assert "auf 2 Host(s)" in web.post("/profiles/ubuntu-24.04/apply-time").text
+    assert "auf 2 Hosts" in web.post("/profiles/ubuntu-24.04/apply-time").text
     for h in (hid, other):
         job = db.query("SELECT * FROM jobs WHERE host_id = ? AND type = 'time_set'", (h,))[0]
         assert '"servers": ["10.1.1.1"]' in job["params_json"]

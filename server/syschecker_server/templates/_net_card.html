@@ -5,7 +5,8 @@
   <div class="toolbar" style="margin:0 0 8px"><h2 style="margin:0">Netzwerk</h2><a href="?tab=network" style="font-size:13px">alle Schnittstellen</a></div>
   {% if ns %}
   <dl class="facts">
-    <dt>Aktive Karte</dt><dd><strong>{{ ns.iface }}</strong>{% if ns.description and ns.description != ns.iface %} <span class="muted">{{ ns.description }}</span>{% endif %}{% if ns.speed %} <span class="muted">· {{ ns.speed }}</span>{% endif %}</dd>
+    <dt>Aktive Karte</dt><dd>{% if ns.kind_label %}<span class="badge info">{{ ns.kind_label }}</span> {% endif %}<strong>{{ ns.iface }}</strong>{% if ns.description and ns.description != ns.iface and ns.description != ns.kind_label %} <span class="muted">{{ ns.description }}</span>{% endif %}{% if ns.speed and ns.speed|lower != 'autoselect' %} <span class="muted">· {{ ns.speed }}</span>{% endif %}</dd>
+    {% if ns.ssid %}<dt>WLAN-Name</dt><dd>{{ ns.ssid }}</dd>{% endif %}
     {% for a in ns.v4 %}<dt>{{ 'IPv4' if loop.first }}</dt><dd><span class="mono">{{ a.address }}{{ '/' ~ a.prefix if a.prefix is not none }}</span> {{ src('dhcp' if a.dhcp else 'static') }} <button type="button" class="small secondary" data-copy="{{ a.address }}">kopieren</button></dd>{% endfor %}
     {% for a in ns.v6 %}<dt>{{ 'IPv6' if loop.first }}</dt><dd><span class="mono" style="word-break:break-all">{{ a.address }}{{ '/' ~ a.prefix if a.prefix is not none }}</span>{% if a.dhcp %} <span class="badge" title="automatisch (DHCPv6 oder SLAAC)">automatisch</span>{% endif %}</dd>{% endfor %}
     {% if ns.mac %}<dt>MAC</dt><dd class="mono">{{ ns.mac }}</dd>{% endif %}

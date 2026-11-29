@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.7-mac';
+const AGENT_VERSION = '0.2.8-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -306,6 +306,24 @@ function parseServiceOrder(text) {
         if (d && name) map[d[1]] = name;
     }
     return map;
+}
+
+// Art der Verbindung aus dem Dienstnamen der Netzwerkeinstellungen
+function linkKind(service, name) {
+    const s = String(service || '');
+    if (/wi-?fi|airport|wlan/i.test(s)) return 'wifi';
+    if (/thunderbolt bridge/i.test(s)) return 'bridge';
+    if (/ethernet|\blan\b|thunderbolt|usb.*lan|1000|2\.5g|10g/i.test(s)) return 'ethernet';
+    if (/iphone|ipad|bluetooth/i.test(s)) return 'tether';
+    if (/^utun|^ipsec|^ppp/.test(name || '') || /vpn/i.test(s)) return 'vpn';
+    return '';
+}
+
+// „ipconfig getsummary en0“: Netzname des WLANs (ohne Ortungsdienste-Freigabe meldet macOS „<redacted>“ – dann leer)
+function parseSsid(text) {
+    const m = /^\s*SSID\s*:\s*(.+)$/m.exec(String(text || ''));
+    const v = m ? m[1].trim() : '';
+    return v && !/redacted/i.test(v) ? v.slice(0, 64) : '';
 }
 
 // „networksetup -getdnsservers <Dienst>“ / „-getsearchdomains“: fest eingetragene Werte; „There aren't any …“ = keine
@@ -714,7 +732,18 @@ function getNet() {
                              out(ALF + ' --getstealthmode'), out(ALF + ' --listapps'));
     const dns = parseScutilDns(out('/usr/sbin/scutil --dns'));
     // fest eingetragene DNS-Server/Suchdomänen der aktiven Verbindung (Systemeinstellungen → Netzwerk → DNS)
-    const service = r4 ? parseServiceOrder(out('/usr/sbin/networksetup -listnetworkserviceorder'))[r4.dev] : '';
+    const services = parseServiceOrder(out('/usr/sbin/networksetup -listnetworkserviceorder'));
+    const service = r4 ? services[r4.dev] : '';
+    // Art der Verbindung (WLAN, LAN, …) aus dem Dienstnamen; beim WLAN der Netzname, sofern macOS ihn herausgibt
+    for (const i of ifaces) {
+        i.description = services[i.name] || '';
+        i.kind = linkKind(i.description, i.name);
+        if (i.kind === 'wifi' && i.state === 'up') {
+            const ssid = parseSsid(out('/usr/sbin/ipconfig getsummary ' + q(i.name)));
+            if (ssid) i.ssid = ssid;
+        }
+        if (/^autoselect$/i.test(i.speed)) i.speed = '';       // „autoselect“ ist keine Geschwindigkeit
+    }
     const manualServers = service ? parseManualList(out('/usr/sbin/networksetup -getdnsservers ' + q(service))) : [];
     const manualSearch = service ? parseManualList(out('/usr/sbin/networksetup -getsearchdomains ' + q(service))) : [];
     dns.servers_source = sourceOf(dns.servers, manualServers, fromDhcp.servers);
@@ -1680,7 +1709,7 @@ function run(argv) {
 
 if (typeof module !== 'undefined') {                 // node (Tests)
     module.exports = { setSys: (s, c) => { sys = s; conf = c || conf; }, parseSysctlSec, parseLoadavg, parseVmStat,
-        parseSwap, parseDf, parseReadOnly, parseIfconfig, parseRoute, parseScutilDns, parsePs, parseLsof, parseFirewall,
+        parseSwap, parseDf, parseReadOnly, parseIfconfig, linkKind, parseSsid, parseRoute, parseScutilDns, parsePs, parseLsof, parseFirewall,
         parseSoftwareUpdate, parseDsclUsers, parseApps, addAppSizes, parseHardware, autoUpdateState, sha512, verifyEd25519,
         parseSecurityLog, logTime,
         b64decode, compareVersion, getReport, runJobFile, startJob, sendJobResults, mainLoop, q, AGENT_VERSION,

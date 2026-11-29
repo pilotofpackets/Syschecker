@@ -16,6 +16,7 @@ from datetime import datetime
 
 from . import backuptargets, proxmox, restoretest, runlock, targetspace, tasks
 from .db import Database, now
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.vmpolicy")
 KINDS = {"backup": "Backup (vzdump)", "snapshot": "Snapshot (rollierend)", "restore_test": "Wiederherstellungstest"}
@@ -176,7 +177,7 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     lines: list[str] = []                         # Ergebnis je VM (für die Meldung)
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     todo = vms_for(db, p["target"])
-    tasks.log_line(db, tid, f"{len(todo)} VM(s): " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
+    tasks.log_line(db, tid, f"{pl_count(len(todo), 'VM|VMs')}: " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
                                                              for v in todo) or "keine – Auswahl des Plans prüfen"))
     # Restzeit schätzen: Gewicht je VM = Plattengröße (ohne Angabe 1 GiB); nach der ersten VM aus der bisherigen Dauer
     weights = [max(int(v.get("maxdisk") or 0), 1 << 30) for v in todo]
@@ -186,7 +187,7 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     loop_start, done_w = time.time(), 0
     for i, vm in enumerate(todo, 1):
         if tasks.cancel_requested(db, tid):
-            tasks.log_line(db, tid, f"Abgebrochen – {len(todo) - i + 1} VM(s) nicht mehr bearbeitet: "
+            tasks.log_line(db, tid, f"Abgebrochen – {pl_count(len(todo) - i + 1, 'VM|VMs')} nicht mehr bearbeitet: "
                                     + ", ".join(str(v["vmid"]) for v in todo[i - 1:]))
             break
         eta = eta_text(time.time() - loop_start, done_w, sum(weights)) if p["kind"] == "backup" else ""
@@ -234,10 +235,10 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
         if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
-        notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {bad} VM(s) fehlgeschlagen",
+        notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {pl_count(bad, 'VM|VMs')} fehlgeschlagen",
                       "\n".join(lines) + f"\n\nDetails und Protokoll: Jobs → Server-Aufgabe #{tid}")
     elif ok and notifier and p["kind"] == "backup":
-        notifier.emit("backup_ok", f"VM-Sicherungsplan „{p['name']}“: {ok} VM(s) gesichert", "\n".join(lines))
+        notifier.emit("backup_ok", f"VM-Sicherungsplan „{p['name']}“: {pl_count(ok, 'VM|VMs')} gesichert", "\n".join(lines))
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
     db.execute("DELETE FROM vm_backup_now WHERE started_at < ?", (now() - 90 * 86400,))
     return ok, bad

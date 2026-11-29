@@ -9,6 +9,7 @@ from . import groups, rollouts, scheduling, verify
 from .db import JOB_TYPES, Database
 from .deps import get_db, get_settings, require_web_user, web_role
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 ROLLOUT_JOBS = rollouts.ROLLOUT_JOBS
@@ -42,7 +43,7 @@ async def rollout_create(request: Request, user: str = Depends(web_role("operato
         rid, info = rollouts.create(db, settings, user, data)
     except ValueError as e:
         return redirect(f"/rollouts?new={jtype}", err=str(e))
-    db.audit(user, "rollout.start", f"#{rid} {info['name']}: {info['hosts']} Host(s), {info['waves']} Welle(n)")
+    db.audit(user, "rollout.start", f"#{rid} {info['name']}: {pl_count(info['hosts'], 'Host|Hosts')}, {pl_count(info['waves'], 'Welle|Wellen')}")
     return redirect(f"/rollouts/{rid}", msg="Rollout gestartet")
 
 

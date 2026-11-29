@@ -113,7 +113,7 @@ def test_schedule_runs_once_and_catches_up(app, client):
     assert scheduling.tick(db, settings, ts(2026, 10, 13, 8, 0)) == 1
     assert scheduling.tick(db, settings, ts(2026, 10, 14, 10, 0)) == 0
     row = db.one("SELECT * FROM schedules")
-    assert row["last_result"] == "1 Job(s) angelegt"
+    assert row["last_result"] == "1 Job angelegt"
 
 
 def test_schedule_ui(app, client, web):

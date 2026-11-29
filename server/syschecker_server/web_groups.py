@@ -9,6 +9,7 @@ from . import groups, teams
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -117,6 +118,6 @@ def group_maintenance(gid: int, action: str = Form(...), duration: str = Form("2
     except ValueError as e:
         return redirect("/groups", err=str(e))
     db.audit(user, "group.maintenance" + ("_stop" if action == "stop" else ""),
-             f"{g['name']}: {len(hosts)} Host(s) {reason.strip()[:200]}")
+             f"{g['name']}: {pl_count(len(hosts), 'Host|Hosts')} {reason.strip()[:200]}")
     return redirect("/groups", msg=f"Wartungsmodus {'beendet' if action == 'stop' else 'gestartet'} für "
-                                   f"{len(hosts)} Host(s) in „{g['name']}“")
+                                   f"{pl_count(len(hosts), 'Host|Hosts')} in „{g['name']}“")

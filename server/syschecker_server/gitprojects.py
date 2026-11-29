@@ -12,6 +12,7 @@ import re
 import time
 
 from .db import Database, now
+from .plural import count as pl_count
 
 MARK = "SYSCHECKER_GIT_STATUS "
 JOBS = ("git_status", "git_pull", "git_script", "git_keygen", "git_clone")
@@ -486,7 +487,7 @@ def _after_check(db: Database, notifier, host: dict, p: dict) -> None:
         start(db, p, "git_pull", "automatisch")
     elif p["action"] == "notify" and p["notified_sha"] != remote and notifier:
         notifier.emit("git_update", f"{host['hostname']}: neuer Stand für {p['name']}",
-                      f"{st['behind']} Commit(s) auf {st.get('upstream') or 'dem Server'}: "
+                      f"{pl_count(st['behind'], 'Commit|Commits')} auf {st.get('upstream') or 'dem Server'}: "
                       f"{(st.get('remote_head') or {}).get('subject', '')}", host)
         db.execute("UPDATE git_projects SET notified_sha = ? WHERE id = ?", (remote, p["id"]))
 

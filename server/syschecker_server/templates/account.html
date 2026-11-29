@@ -49,7 +49,7 @@
   {% endif %}
 
   {% if mfa_method %}
-  <p><span class="badge ok">aktiv</span> {{ 'Authenticator-App (TOTP)' if mfa_method == 'totp' else 'Code per E-Mail' }} · {{ recovery_left }} Wiederherstellungscode(s) übrig</p>
+  <p><span class="badge ok">aktiv</span> {{ 'Authenticator-App (TOTP)' if mfa_method == 'totp' else 'Code per E-Mail' }} · {{ (recovery_left)|count('Wiederherstellungscode|Wiederherstellungscodes') }} übrig</p>
   <form method="post" action="/account/2fa/recovery" class="form-row">
     <label>Passwort<input name="password" type="password" required autocomplete="current-password"></label>
     <button class="secondary" type="submit">Neue Wiederherstellungscodes</button>

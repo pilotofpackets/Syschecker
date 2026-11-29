@@ -26,6 +26,7 @@ import ipaddress
 import re
 
 from .cryptutil import is_crypt_hash, sha512_crypt
+from .plural import count as pl_count
 
 HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 RESERVED_USERS = {"root", "daemon", "bin", "sys", "sync", "nobody", "www-data", "sshd", "systemd-network",
@@ -884,7 +885,7 @@ def compare(db, host: dict, profile: dict | None, plan: dict | None) -> dict:
             have = {k["fingerprint"] for k in json.loads(acc["ssh_keys"] or "[]")}
             missing_keys = [k for k in u["ssh_keys"] if ssh_fingerprint(k) not in have]
             if missing_keys:
-                problems.append(f"{len(missing_keys)} SSH-Key(s) fehlen")
+                problems.append(f"{pl_count(len(missing_keys), 'SSH-Key|SSH-Keys')} fehlen")
         users.append({"user": u, "ok": not problems, "problems": problems,
                       "source": "Bauplan" if any(x["name"] == u["name"] for x in (plan or {}).get("users") or [])
                       else "Profil"})

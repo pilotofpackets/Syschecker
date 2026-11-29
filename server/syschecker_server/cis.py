@@ -37,6 +37,7 @@ import zipfile
 
 from . import runlock, tlsctx, usertz
 from .db import Database, now
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.cis")
 
@@ -368,7 +369,7 @@ def download_and_import(db: Database, user: str = "", fetch=None) -> dict:
                     note("SHA-512 geprüft")
                     done = import_file(db, tmp.name, os.path.basename(url), cfg["version"], note)
                 db.audit(user or "syschecker", "cis.content", f"{cfg['version']}: {', '.join(d['product'] for d in done)}")
-                note(f"{len(done)} System(e) bereit")
+                note(f"{pl_count(len(done), 'System|Systeme')} bereit")
                 return {"version": cfg["version"], "products": done, "task_id": tid}
         finally:
             runlock.release(db, RUNLOCK)
@@ -476,7 +477,7 @@ def store_result(db: Database, host: dict, data: dict) -> dict:
     newly = [r for r in rules if r["r"] == "fail" and r["id"] in before and r["id"] not in excepted]
     if newly and notifier is not None:
         notifier.emit("cis_regression",
-                      f"{host.get('hostname')}: CIS-Abgleich – {len(newly)} Regel(n) nicht mehr erfüllt",
+                      f"{host.get('hostname')}: CIS-Abgleich – {pl_count(len(newly), 'Regel|Regeln')} nicht mehr erfüllt",
                       "\n    ".join(f"{', '.join(r['c']) or '–'} {r['t']}" for r in newly[:10]), host)
     return summary
 

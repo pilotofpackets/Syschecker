@@ -17,6 +17,7 @@ import re
 
 from .db import Database
 from .hostplan import HOSTNAME_RE, PlanError
+from .plural import count as pl_count
 
 PREFIX_RE = re.compile(r"^[a-z0-9]{0,10}$")
 NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$")
@@ -88,7 +89,7 @@ def next_numbers(db: Database, series: dict, count: int | None = None) -> list[i
     out, n = [], start
     while len(out) < count:
         if n >= 10 ** series["digits"]:
-            raise PlanError(f"Serie {series['prefix']}{series['name']}: mit {series['digits']} Stelle(n) sind keine "
+            raise PlanError(f"Serie {series['prefix']}{series['name']}: mit {pl_count(series['digits'], 'Stelle|Stellen')} sind keine "
                             f"Nummern mehr frei – mehr Stellen wählen")
         if hostname(series, n) not in taken:
             out.append(n)
@@ -127,7 +128,7 @@ def next_ips(db: Database, start: str, end: str, count: int) -> list[str]:
             free.append(str(ip))
         ip += 1
     if len(free) < count:
-        raise PlanError(f"Serie: IP-Bereich {a}–{b} reicht nicht – nur noch {len(free)} Adresse(n) frei, "
+        raise PlanError(f"Serie: IP-Bereich {a}–{b} reicht nicht – nur noch {pl_count(len(free), 'Adresse|Adressen')} frei, "
                         f"{count} gebraucht")
     return free
 

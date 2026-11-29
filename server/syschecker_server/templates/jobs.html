@@ -25,7 +25,7 @@
     <div class="searchbox"><input name="q" value="{{ q }}" placeholder="Maschine, VM, Aktion oder Nummer" aria-label="Jobs durchsuchen"></div></form>
   <nav class="seg" aria-label="Bereich">{% set sq = ('&status=' ~ status if status else '') ~ ('&q=' ~ (q|urlq) if q else '') %}
     <a href="/jobs?{{ sq[1:] }}" class="{{ 'on' if not area }}">alle</a><a href="/jobs?area=hosts{{ sq }}" class="{{ 'on' if area == 'hosts' }}">Maschinen</a><a href="/jobs?area=server{{ sq }}" class="{{ 'on' if area == 'server' }}">Server-Aufgaben</a></nav>
-  <span class="spacer"></span><span class="result-note">{{ jobs|length }} Eintrag/Einträge</span>{% if hide_git and hidden_git %}<span class="result-note">· {{ hidden_git }} Git-Abgleich(e) ausgeblendet</span>{% endif %}
+  <span class="spacer"></span><span class="result-note">{{ jobs|length }} Eintrag/Einträge</span>{% if hide_git and hidden_git %}<span class="result-note">· {{ (hidden_git)|count('Git-Abgleich|Git-Abgleiche') }} ausgeblendet</span>{% endif %}
   <form method="post" action="/jobs/hide-git" class="inline"><input type="hidden" name="hide" value="{{ '' if hide_git else '1' }}"><input type="hidden" name="back" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}"><button class="small secondary" type="submit" title="Nur die Anzeige – die Git-Abgleiche laufen weiter">{{ 'Git-Abgleiche anzeigen' if hide_git else 'Git-Abgleiche ausblenden' }}</button></form>
 </div>
 <div class="rowlist" style="--rl-cols: 140px minmax(0, 1.5fr) minmax(0, 1fr) 190px auto">

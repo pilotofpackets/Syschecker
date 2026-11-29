@@ -26,6 +26,7 @@ from urllib.parse import quote
 
 from . import forecast, proxmox
 from .db import Database
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.pvemon")
 CHECK_EVERY = 300
@@ -198,13 +199,13 @@ def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | N
         if n.get("load") is not None and n["maxcpu"] and n["load"] > n["maxcpu"] * cfg["load_factor"]:
             add(f"node:{name}:load", "warning", f"Node {name}: hohe Last {n['load']:.1f} bei {n['maxcpu']} CPUs")
         if n.get("updates"):
-            add(f"node:{name}:updates", "info", f"Node {name}: {n['updates']} Update(s) verfügbar"
+            add(f"node:{name}:updates", "info", f"Node {name}: {pl_count(n['updates'], 'Update|Updates')} verfügbar"
                 + (" – mit neuem Kernel, danach ist ein Neustart des Nodes nötig" if n.get("update_kernel") else ""))
         for c in n.get("certs") or []:
             days = (c["notafter"] - at) / 86400
             if days < cfg["cert_days"]:
                 sev = "critical" if days < 7 else "warning"
-                text = "abgelaufen" if days < 0 else f"läuft in {days:.0f} Tag(en) ab"
+                text = "abgelaufen" if days < 0 else f"läuft in {pl_count(format(days, '.0f'), 'Tag|Tagen')} ab"
                 add(f"node:{name}:cert:{c['filename']}", sev, f"Node {name}: Zertifikat {c['filename']} {text}")
     for s in data.get("storages") or []:
         label = s["storage"] if s["shared"] else f"{s['storage']} auf {s['node']}"
@@ -221,7 +222,7 @@ def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | N
             add(key + ":full", "warning", f"Storage {label} zu {pct:.0f} % belegt")
         f = (forecasts or {}).get(key[len("storage:"):])
         if f and f.get("days") is not None and cfg["forecast_days"] and f["days"] <= cfg["forecast_days"]:
-            add(key + ":forecast", "warning", f"Storage {label} ist voraussichtlich in {f['days']:.0f} Tag(en) voll")
+            add(key + ":forecast", "warning", f"Storage {label} ist voraussichtlich in {pl_count(format(f['days'], '.0f'), 'Tag|Tagen')} voll")
     for d in data.get("disks") or []:
         key = f"disk:{d['node']}/{d['serial'] or d['dev']}"
         label = f"Platte {d['dev']} ({d['model'] or d['type']}) auf {d['node']}"

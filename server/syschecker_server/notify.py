@@ -371,7 +371,7 @@ class Notifier:
             kind = e.get("kind")
             if kind == "security":
                 pkgs = e.get("packages") or []
-                self.emit("security", f"{name}: {len(pkgs)} neue Sicherheitsupdate(s)",
+                self.emit("security", (f"{name}: 1 neues Sicherheitsupdate" if len(pkgs) == 1 else f"{name}: {len(pkgs)} neue Sicherheitsupdates"),
                           ", ".join(pkgs[:30]) + (" …" if len(pkgs) > 30 else ""), host)
             elif kind == "reboot":
                 self.emit("reboot", f"{name}: Neustart erforderlich", "; ".join(e.get("reasons") or []), host)

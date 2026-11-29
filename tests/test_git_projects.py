@@ -381,7 +381,7 @@ def test_new_commits_shown_everywhere_and_bulk(web, api, app, git_repo):
     assert gitprojects.behind_count(db, hid) == 1
     dash = web.get("/").text
     assert "⇣ 1 Git" in dash and "Git-Projekte mit neuen Commits" in dash
-    assert "neue Commits in 1 Git-Projekt(en)" in web.get(f"/hosts/{hid}").text
+    assert "neue Commits in 1 Git-Projekt" in web.get(f"/hosts/{hid}").text
     page = web.get("/git?filter=behind").text
     assert f'name="pid" value="{pid}"' in page and 'action="/git/bulk"' in page
     # Massenaktion: nur Startskript (holt nichts), dann Aktualisieren

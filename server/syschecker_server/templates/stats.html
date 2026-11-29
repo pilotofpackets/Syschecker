@@ -12,7 +12,7 @@
 {% macro bars(d, unit) %}
   <div class="bars">
     {% for i in d['items'] %}
-    <a class="bar-row" {% if i.link %}href="{{ i.link }}"{% endif %} title="{{ i.label }}: {{ i.value }} {{ unit }}">
+    <a class="bar-row" {% if i.link %}href="{{ i.link }}"{% endif %} title="{{ i.label }}: {{ i.value|count(unit) }}">
       <span class="bar-label">{{ i.label }}{% if i.security %} <span class="badge crit">Sicherheit</span>{% endif %}</span>
       <span class="bar-track"><span class="bar-fill {{ 'crit' if i.security }}" style="width:{{ (100 * i.value / d.max)|round(1) }}%"></span></span>
       <span class="bar-value">{{ i.value }}</span>
@@ -70,7 +70,7 @@
   </div>
   <div class="panel">
     <div class="toolbar"><h2 style="margin:0">Häufigste ausstehende Updates</h2>{% if top_updates.distinct %}<a class="muted" href="/packages?only_updates=1">{{ top_updates.distinct }} Pakete ›</a>{% endif %}</div>
-    {% if top_updates['items'] %}{{ bars(top_updates, 'Host(s)') }}{% else %}<p class="muted">Keine ausstehenden Updates.</p>{% endif %}
+    {% if top_updates['items'] %}{{ bars(top_updates, 'Host|Hosts') }}{% else %}<p class="muted">Keine ausstehenden Updates.</p>{% endif %}
   </div>
 </div>
 
@@ -80,7 +80,7 @@
 {% for title, d in dists %}
   <div class="panel">
     <div class="toolbar"><h2 style="margin:0">{{ title }}</h2>{% if d.distinct > 1 %}<span class="muted">{{ d.distinct }} verschiedene</span>{% endif %}</div>
-    {{ bars(d, 'Container' if 'Container' in title else 'Host(s)') }}
+    {{ bars(d, 'Container|Container' if 'Container' in title else 'Host|Hosts') }}
   </div>
 {% endfor %}
 </div>

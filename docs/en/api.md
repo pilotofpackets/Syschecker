@@ -16,7 +16,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/agent/cis` | agent token | Result of a CIS check (agent 0.11.25 or later): ``product``, ``profile``, ``version``, ``rules`` [{id, t, r, s, c}], ``counts``, ``duration``, ``job_id``. |
 | GET | `/api/v1/agent/cis/content/{product}` | agent token | Datastream (gzip) for the check; the agent verifies the SHA-256 from the job. |
 | POST | `/api/v1/agent/enroll` | enrollment token | Agent Enroll |
-| GET | `/api/v1/agent/jobs` | agent token | Agent Jobs |
+| GET | `/api/v1/agent/jobs` | agent token | Agent jobs |
 | POST | `/api/v1/agent/jobs/{job_id}` | agent token | Agent Job Result |
 | GET | `/api/v1/agent/ping` | agent token | Connection test of the agent (e.g. after a network change); counts as a heartbeat. With ``job``: heartbeat for a running job – "cancel": true if it was cancelled (the agent then stops it). |
 | POST | `/api/v1/agent/report` | agent token | Agent Report |
@@ -68,9 +68,9 @@ Language: texts in responses (error messages, labels, events) come in English wi
 |---|---|---|---|
 | GET | `/api/v1/diagnose-topics` | viewer | Topics for POST /hosts/{id}/diagnose (identifier -> label); "unit" additionally needs a service name (systemd unit or Windows service name). Linux only: ssh, cloud-init; Windows only: defender, rdp. |
 | GET | `/api/v1/hosts` | viewer | All hosts with status; drift_count = deviations from the profile (like the row color in the web interface). |
-| DELETE | `/api/v1/hosts/{host_id}` | admin | Delete Host |
-| GET | `/api/v1/hosts/{host_id}` | viewer | Get Host |
-| PATCH | `/api/v1/hosts/{host_id}` | operator | Patch Host |
+| DELETE | `/api/v1/hosts/{host_id}` | admin | Delete host |
+| GET | `/api/v1/hosts/{host_id}` | viewer | Get host |
+| PATCH | `/api/v1/hosts/{host_id}` | operator | Patch host |
 | GET | `/api/v1/hosts/{host_id}/accounts` | viewer | User accounts with SSH keys and the last request for SSH password login. |
 | POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Apply the desired state: what = packages (install missing ones) / users / network. |
 | GET | `/api/v1/hosts/{host_id}/apps/outdated` | viewer | Outdated programs of a computer (installed, available, source winget/homebrew, risky yes/no). |
@@ -103,7 +103,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/hosts/{host_id}/issues` | viewer | Findings (profile drift, operating status …) and unmet baseline items, each with the fix key for POST /hosts/{id}/fix (null = no automatic fix). |
 | DELETE | `/api/v1/hosts/{host_id}/issues/ack` | operator | Withdraw the acknowledgement (?key=…) – the issue counts again. |
 | POST | `/api/v1/hosts/{host_id}/issues/ack` | operator | Acknowledge an issue: {"key": "<key from GET …/issues>", "note": "reason"}. It then no longer counts (row colour, figures, deviations) until the message changes (e.g. a new version). |
-| POST | `/api/v1/hosts/{host_id}/jobs` | operator | Create Job |
+| POST | `/api/v1/hosts/{host_id}/jobs` | operator | Create job |
 | DELETE | `/api/v1/hosts/{host_id}/maintenance` | operator | Stop Maintenance |
 | POST | `/api/v1/hosts/{host_id}/maintenance` | operator | Maintenance mode: no alerts for this host until the end (e.g. from a script before work). |
 | GET | `/api/v1/hosts/{host_id}/network` | viewer | Network adapters, IP addresses, open ports, SSH access and additional adapters according to the blueprint. |
@@ -126,9 +126,9 @@ Language: texts in responses (error messages, labels, events) come in English wi
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/jobs` | viewer | List Jobs |
-| POST | `/api/v1/jobs/bulk` | operator | Create Bulk Jobs |
-| GET | `/api/v1/jobs/{job_id}` | viewer | Get Job |
+| GET | `/api/v1/jobs` | viewer | List jobs |
+| POST | `/api/v1/jobs/bulk` | operator | Create Bulk jobs |
+| GET | `/api/v1/jobs/{job_id}` | viewer | Get job |
 | POST | `/api/v1/jobs/{job_id}/cancel` | operator | Cancel a pending or running job. The agent (0.11.19 or later) stops a running one at its next heartbeat; a later result is discarded. Checked update: the function check then decides. |
 | POST | `/api/v1/jobs/{job_id}/now` | operator | Deliver a waiting job right away – without waiting for the maintenance window (update locks still apply). |
 | POST | `/api/v1/jobs/{job_id}/retry` | operator | Run a failed or cancelled job again: a new job with the same parameters. |
@@ -150,7 +150,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/maintenance-windows` | operator | Window Create |
 | DELETE | `/api/v1/maintenance-windows/{wid}` | operator | Window Delete |
 | GET | `/api/v1/maintenance-windows/{wid}` | viewer | Window Get |
-| PUT | `/api/v1/maintenance-windows/{wid}` | operator | Window Update |
+| PUT | `/api/v1/maintenance-windows/{wid}` | operator | Window update |
 | POST | `/api/v1/maintenance-windows/{wid}/disable` | operator | Disable: held jobs run immediately. |
 | POST | `/api/v1/maintenance-windows/{wid}/enable` | operator | Window Enable |
 | GET | `/api/v1/schedules` | viewer | Schedules List |
@@ -159,7 +159,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | PUT | `/api/v1/schedules/timezone` | admin | Timezone Set |
 | DELETE | `/api/v1/schedules/{sid}` | operator | Schedule Delete |
 | GET | `/api/v1/schedules/{sid}` | viewer | Schedule Get |
-| PUT | `/api/v1/schedules/{sid}` | operator | Schedule Update |
+| PUT | `/api/v1/schedules/{sid}` | operator | Schedule update |
 | POST | `/api/v1/schedules/{sid}/disable` | operator | Schedule Disable |
 | POST | `/api/v1/schedules/{sid}/enable` | operator | Schedule Enable |
 | POST | `/api/v1/schedules/{sid}/run` | operator | Run a schedule now (create jobs/rollout or send a report). |
@@ -197,7 +197,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/teams` | admin | Create a team: members (syschecker users), additional email addresses and webhooks (Slack, Microsoft Teams, JSON). recipients in the response = actual email recipients. |
 | DELETE | `/api/v1/teams/{tid}` | admin | Delete a team; hosts and groups lose the assignment. |
 | GET | `/api/v1/teams/{tid}` | viewer | Team by ID or name. |
-| PUT | `/api/v1/teams/{tid}` | admin | Team Update |
+| PUT | `/api/v1/teams/{tid}` | admin | Team update |
 
 ## Profiles, minimum versions, catalogs
 
@@ -298,9 +298,9 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/proxmox/vm-moves` | viewer | Moves (node → node and environment → environment), newest first; status läuft (running) / Abgleich (syncing) / fertig (done) / fehlgeschlagen (failed). |
 | GET | `/api/v1/proxmox/vm-moves/{move_id}` | viewer | Get Move |
 | GET | `/api/v1/proxmox/vm-templates` | operator | All VM templates including configuration (also disabled ones). |
-| POST | `/api/v1/proxmox/vm-templates` | admin | Create Template |
-| DELETE | `/api/v1/proxmox/vm-templates/{tid}` | admin | Delete Template |
-| GET | `/api/v1/proxmox/vm-templates/{tid}` | operator | Get Template |
+| POST | `/api/v1/proxmox/vm-templates` | admin | Create template |
+| DELETE | `/api/v1/proxmox/vm-templates/{tid}` | admin | Delete template |
+| GET | `/api/v1/proxmox/vm-templates/{tid}` | operator | Get template |
 | PUT | `/api/v1/proxmox/vm-templates/{tid}` | admin | Only the fields passed are changed. |
 | GET | `/api/v1/proxmox/vms` | viewer | All VMs and templates of all environments (also foreign, not ordered VMs) from the inventory. |
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | admin | Delete a VM including disks and snapshots (if it is running, it is stopped first). confirm_name = name of the VM. |
@@ -318,7 +318,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}` | admin | Snapshot Delete |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}/rollback` | admin | Roll a VM back to a snapshot – everything changed afterwards is lost. |
 | GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/trends` | viewer | Trends of a VM. With agent: the host's values (like ``/hosts/{id}/trends``); foreign VM without agent: CPU and memory from Proxmox, for containers also the disk, plus the response time. |
-| GET | `/api/v1/vm-templates` | viewer | List Vm Templates |
+| GET | `/api/v1/vm-templates` | viewer | List Vm templates |
 | GET | `/api/v1/vms` | viewer | List Vm Orders |
 | POST | `/api/v1/vms` | operator | Order Vm |
 | DELETE | `/api/v1/vms/{plan_id}` | admin or requester (operator) | Delete Vm Order |
@@ -341,7 +341,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/vm-policies` | viewer | Policies List |
 | POST | `/api/v1/vm-policies` | admin | Policy Create |
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |
-| PUT | `/api/v1/vm-policies/{pid}` | admin | Policy Update |
+| PUT | `/api/v1/vm-policies/{pid}` | admin | Policy update |
 | POST | `/api/v1/vm-policies/{pid}/run` | operator | Run the plan now in the background; result under GET /vm-policies/{id}/runs. |
 | GET | `/api/v1/vm-policies/{pid}/runs` | viewer | Policy Runs |
 

@@ -33,7 +33,7 @@
       <select name="host" aria-label="Maschine" onchange="this.form.requestSubmit()"><option value="">alle Maschinen</option>{% for h in hosts if h.vuln_count or h.id == host_filter %}<option value="{{ h.id }}" {{ 'selected' if h.id == host_filter }}>{{ h.hostname }} ({{ h.vuln_count }})</option>{% endfor %}</select>
       <select name="severity" aria-label="Schwere" onchange="this.form.requestSubmit()"><option value="">jede Schwere</option>{% for s, l in [('moderate', 'ab mittel'), ('important', 'ab hoch'), ('critical', 'nur kritisch')] %}<option value="{{ s }}" {{ 'selected' if s == severity }}>{{ l }}</option>{% endfor %}</select>
     </form>
-    <span class="spacer"></span><span class="result-note">{{ advisories|length }} Meldung(en)</span>
+    <span class="spacer"></span><span class="result-note">{{ (advisories|length)|count('Meldung|Meldungen') }}</span>
   </div>
   <div class="vuln-list">
   {% for a in advisories %}

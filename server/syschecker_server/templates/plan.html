@@ -51,7 +51,7 @@
   <table>
     {% for u in users %}<tr><td><strong>{{ u.name }}</strong></td>
       <td>{% if u.sudo %}<span class="badge warn">Admin</span> {% endif %}{% if u.password_hash %}<span class="badge">Passwort</span>{% else %}<span class="badge ok">nur SSH-Key</span>{% endif %}
-        {% if u.ssh_keys %}<span class="muted">{{ u.ssh_keys|length }} Key(s)</span>{% endif %}{% if u.groups %} <span class="muted">{{ u.groups|join(', ') }}</span>{% endif %}</td></tr>
+        {% if u.ssh_keys %}<span class="muted">{{ (u.ssh_keys|length)|count('Key|Keys') }}</span>{% endif %}{% if u.groups %} <span class="muted">{{ u.groups|join(', ') }}</span>{% endif %}</td></tr>
     {% else %}<tr><td class="muted">keine zusätzlichen Benutzer</td></tr>{% endfor %}
   </table>
   <p><strong>Pakete:</strong> {% for p in packages %}<code>{{ p }}</code> {% else %}<span class="muted">keine</span>{% endfor %}</p>

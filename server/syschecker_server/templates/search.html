@@ -10,10 +10,10 @@
   {% for r in res[key] %}
     {% if key == 'hosts' %}<tr><td><a href="/hosts/{{ r.id }}">{{ r.hostname }}</a></td><td>{{ r.os_pretty or '' }}</td><td class="mono">{{ r.primary_ip or '' }}</td></tr>
     {% elif key == 'ips' %}<tr><td class="mono">{{ r.address }}/{{ r.prefix }}</td><td><a href="/hosts/{{ r.host_id }}?tab=network">{{ r.hostname }}</a></td><td>{{ r.iface }}</td><td class="mono">{{ r.mac }}</td></tr>
-    {% elif key == 'packages' %}<tr><td><a href="/packages/{{ r.name|urlq }}">{{ r.name }}</a></td><td>{{ r.hosts }} Host(s)</td></tr>
-    {% elif key == 'accounts' %}<tr><td><a href="/accounts?q={{ r.name|urlq }}&filter=all">{{ r.name }}</a></td><td>{{ r.hosts }} Host(s){% if r.admin %} <span class="badge crit">Admin</span>{% endif %}</td></tr>
+    {% elif key == 'packages' %}<tr><td><a href="/packages/{{ r.name|urlq }}">{{ r.name }}</a></td><td>{{ (r.hosts)|count('Host|Hosts') }}</td></tr>
+    {% elif key == 'accounts' %}<tr><td><a href="/accounts?q={{ r.name|urlq }}&filter=all">{{ r.name }}</a></td><td>{{ (r.hosts)|count('Host|Hosts') }}{% if r.admin %} <span class="badge crit">Admin</span>{% endif %}</td></tr>
     {% elif key == 'containers' %}<tr><td>{{ r.name }}</td><td class="mono">{{ r.image }}</td><td><a href="/hosts/{{ r.host_id }}?tab=containers">{{ r.hostname }}</a></td></tr>
-    {% elif key == 'services' %}<tr><td><a href="/services/{{ r.name|urlq }}">{{ r.name }}</a></td><td>{{ r.hosts }} Host(s)</td></tr>{% endif %}
+    {% elif key == 'services' %}<tr><td><a href="/services/{{ r.name|urlq }}">{{ r.name }}</a></td><td>{{ (r.hosts)|count('Host|Hosts') }}</td></tr>{% endif %}
   {% endfor %}
   </table>
 </div>

@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Einmal-Token erstellt</h1>
 <div class="panel">
-  <div class="flash">Das Token wird <strong>nur jetzt</strong> angezeigt. Gültig für {{ uses }} Registrierung(en), {{ hours }} Stunde(n){% if label %} – „{{ label }}“{% endif %}.</div>
+  <div class="flash">Das Token wird <strong>nur jetzt</strong> angezeigt. Gültig für {{ (uses)|count('Registrierung|Registrierungen') }}, {{ (hours)|count('Stunde|Stunden') }}{% if label %} – „{{ label }}“{% endif %}.</div>
   <p>Auf der neuen Maschine ausführen:</p>
   <pre>{{ command }}</pre>
   {% if ca %}<p class="muted">Interne CA: Falls die Maschine dem Server-Zertifikat noch nicht vertraut, zuerst die CA holen und prüfen

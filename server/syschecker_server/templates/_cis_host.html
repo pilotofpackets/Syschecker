@@ -15,7 +15,7 @@
   <div class="score-text">
     {% if c.scanned %}
     <h2>{{ c.passed }} von {{ c.passed + c.failed }} Regeln erfüllt</h2>
-    <p>CIS {{ c.product_name }} {{ c.profile_name }} · geprüft {{ c.scanned_at|dt }}{% if c.duration %} in {{ (c.duration / 60)|round(1) }} min{% endif %} · Inhalt {{ c.version or '?' }} (ComplianceAsCode){% if c.excepted %} · {{ c.excepted }} Ausnahme(n) zählen nicht{% endif %}</p>
+    <p>CIS {{ c.product_name }} {{ c.profile_name }} · geprüft {{ c.scanned_at|dt }}{% if c.duration %} in {{ (c.duration / 60)|round(1) }} min{% endif %} · Inhalt {{ c.version or '?' }} (ComplianceAsCode){% if c.excepted %} · {{ (c.excepted)|count('Ausnahme|Ausnahmen') }} zählen nicht{% endif %}</p>
     {% if c.target_profile and c.target_profile != c.profile %}<p class="warn-text" style="font-size:13px">Eingestellt ist inzwischen {{ c.target_profile_name }} – gilt ab dem nächsten Abgleich.</p>{% endif %}
     {% else %}
     <h2>Noch nicht geprüft</h2>

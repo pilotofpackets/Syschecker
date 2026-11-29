@@ -17,6 +17,7 @@ from .db import JOB_TYPES, Database, has_role
 from .deps import api_role, api_user, get_db, get_settings, require_admin, require_agent
 from .permissions import allowed_hosts, require_host
 from .security import hash_token, new_token
+from .plural import count as pl_count
 
 router = APIRouter(prefix="/api/v1")
 log = logging.getLogger("syschecker.api")
@@ -625,7 +626,7 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         n += 4
         db.plan_log(plan_id, "Alle Updates werden installiert, danach Neustart, Aufräumen (alte Kernel) und bei "
                              "Bedarf ein weiterer Neustart – sofort, ohne Wartungsfenster")
-    db.plan_log(plan_id, f"{n} Job(s) für Pakete, Benutzer, Zeit, Grundschutz, Firewall, Netzwerk und Updates angelegt")
+    db.plan_log(plan_id, f"{pl_count(n, 'Job|Jobs')} für Pakete, Benutzer, Zeit, Grundschutz, Firewall, Netzwerk und Updates angelegt")
     return n
 
 
@@ -1171,7 +1172,7 @@ def create_bulk_jobs(req: BulkJobRequest, request: Request, user: str = Depends(
                 or (req.type in DOCKER_TYPES and not has_docker(db, h))]      # Docker-Jobs nur mit Docker
     hosts = [h for h in hosts if not update_lock_reason(h, req.type) and h["hostname"] not in other_os]
     ids = [db.create_job(h["id"], req.type, params, created_by=user, immediate=req.immediate) for h in hosts]
-    db.audit(user, "job.bulk", f"{req.type} auf {len(hosts)} Host(s) (API)")
+    db.audit(user, "job.bulk", f"{req.type} auf {pl_count(len(hosts), 'Host|Hosts')} (API)")
     return {"job_ids": ids, "hosts": [h["hostname"] for h in hosts], "skipped_locked": skipped,
             "skipped_other_os": other_os}
 
@@ -1223,7 +1224,7 @@ def package_update(req: PackageUpdateRequest, user: str = Depends(api_role("oper
         return out
     res = pkgupdate.create_jobs(db, user, items, req.immediate)
     db.audit(user, "job.package_update", f"{', '.join(pkgupdate.parse_patterns(req.packages))}: "
-                                         f"{len(res['hosts'])} Host(s) (API)")
+                                         f"{pl_count(len(res['hosts']), 'Host|Hosts')} (API)")
     # "hosts" bleibt die Vorschau (wie bei dry_run); die Hostnamen mit Job stehen in "job_hosts"
     return {**out, "job_ids": res["job_ids"], "job_hosts": res["hosts"], "skipped_locked": res["skipped_locked"]}
 

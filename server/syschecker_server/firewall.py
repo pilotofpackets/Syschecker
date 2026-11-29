@@ -15,6 +15,7 @@ blockieren“, die Programmregeln und „signierte Software automatisch zulassen
 from __future__ import annotations
 
 import re
+from .plural import count as pl_count
 
 OPEN, LIMITED, BLOCKED, LOCAL, NO_FIREWALL, DOCKER = (
     "offen", "eingeschränkt", "blockiert", "nur lokal", "offen (keine Firewall)", "offen (Docker umgeht Firewall)")
@@ -282,10 +283,10 @@ def issues(fw: dict | None, exposure: list[dict], accepted: bool = False) -> lis
         pass
     elif external and (not fw or fw.get("type") == "none"):
         out.append({"kind": "firewall", "severity": "warning",
-                    "message": f"Keine Firewall installiert, {len(external)} Port(s) von außen erreichbar"})
+                    "message": f"Keine Firewall installiert, {pl_count(len(external), 'Port|Ports')} von außen erreichbar"})
     elif external and not fw.get("active"):
         out.append({"kind": "firewall", "severity": "warning",
-                    "message": f"Firewall ({fw.get('type')}) ist inaktiv, {len(external)} Port(s) erreichbar"})
+                    "message": f"Firewall ({fw.get('type')}) ist inaktiv, {pl_count(len(external), 'Port|Ports')} erreichbar"})
     elif fw and fw.get("active") and fw.get("default_incoming") == "allow":
         out.append({"kind": "firewall", "severity": "warning",
                     "message": "Firewall erlaubt eingehend standardmäßig alles (default allow)"})

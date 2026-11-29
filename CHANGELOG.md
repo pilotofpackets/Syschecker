@@ -8,6 +8,13 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **WLAN oder LAN:** Die Netzwerk-Kachel zeigt die Art der aktiven Verbindung (WLAN, LAN, VPN …) und beim WLAN den
+  Netznamen (macOS-Agent 0.2.8-mac; Linux und Windows aus Name bzw. Adapterbeschreibung).
+- **Richtige Ein- und Mehrzahl** überall: „1 Tag“, „3 Tagen“, „1 Host“, „5 Hosts“ statt „Tag(en)“, „Host(s)“.
+- „/“ heißt in Meldungen **Systemplatte (/)**, Windows-Laufwerke „Laufwerk C:“.
+- Mac, Akku: aktuelle Ladung groß vorn, „Kapazität“ heißt jetzt **Akkuleistung**; Bluetooth getrennt nach
+  „Verbunden“ und „Gekoppelt“ statt Legende.
+- „Protokoll“ als Knopf neben „Abbrechen“ (laufende Sicherungen, VM-Seite).
 - **Snapshots aufräumen:** *Proxmox → Zustand* und die VM-Seite weisen auf verwaiste Snapshots (Plan gelöscht/
   geändert), liegen gebliebene automatische, hängen gebliebene `vzdump` und Snapshots älter als 30 Tage hin – mit
   Grund je Snapshot. Nur Hinweis, gelöscht wird nichts automatisch (API `GET /api/v1/proxmox/snapshots/cleanup`).
@@ -244,6 +251,7 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- macOS-Agent **0.2.8-mac**: Art der Netzwerkverbindung (WLAN/LAN/VPN) und WLAN-Name.
 - macOS-Agent **0.2.7-mac**: schreibgeschützte Volumes (Systemabbilder, .dmg) werden nicht als Laufwerke gemeldet.
 - Linux-Agent **0.11.29**: Wiederherstellungstest holt immer wirklich vom externen Ziel (eigener Test-Dateiname,
   lokale Sicherung bleibt unangetastet). Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.

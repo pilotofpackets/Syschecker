@@ -54,7 +54,7 @@ def test_bulk_schedules_and_host_page(app, client, web):
     hid, _ = pve_node(client)
     enroll(client, "web01")
     r = web.post("/bulk", data={"type": "upgrade", "target": "all", "back": "/jobs"}, follow_redirects=True)
-    assert "gesperrte(r) Host(s) ausgelassen" in r.text
+    assert "1 gesperrter Host ausgelassen" in r.text
     assert not db.query("SELECT 1 FROM jobs WHERE host_id = ? AND type = 'upgrade'", (hid,))
     from syschecker_server.scheduling import update_lock_reason
     host = db.get_host(hid)
@@ -79,7 +79,7 @@ def test_node_setup_without_secrets_in_job(app, client, web, api, pve):
     page = web.get(f"/vm-backup-targets/{tid}/setup").text
     assert "Automatisch über den syschecker-Agent" in page and "pve1" in page and "noch nicht eingerichtet" in page
     r = web.post(f"/vm-backup-targets/{tid}/nodes", follow_redirects=True)
-    assert "Einrichtung auf 1 Node(s) gestartet" in r.text
+    assert "Einrichtung auf 1 Node gestartet" in r.text
     job = db.query("SELECT * FROM jobs WHERE host_id = ? AND type = 'pve_backup_setup'", (hid,))[0]
     assert "BoxPW-geheim" not in job["params_json"] and "r" * 16 not in job["params_json"]
     assert "BoxPW-geheim" not in json.dumps(api.get("/api/v1/jobs?limit=50").json())

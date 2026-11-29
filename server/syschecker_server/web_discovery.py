@@ -46,7 +46,7 @@ def discovery_run(user: str = Depends(web_role("operator")), db: Database = Depe
         return redirect("/discovery", err="; ".join(errors))
     if len(res) == 1:
         return redirect("/discovery", err="Keine Quelle eingeschaltet – Verwaltung → Erkennung (AD, DHCP)")
-    return redirect("/discovery", msg=f"Abgeglichen – {res['new']} neue(s) Gerät(e)")
+    return redirect("/discovery", msg=("Abgeglichen – 1 neues Gerät" if res['new'] == 1 else f"Abgeglichen – {res['new']} neue Geräte"))
 
 
 @router.post("/discovery/{device_id}/status")

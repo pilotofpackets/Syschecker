@@ -21,6 +21,7 @@ from urllib.parse import quote, urlsplit
 
 from . import proxmox
 from .db import Database
+from .plural import count as pl_count
 
 DEFAULT_CONFIG = {"url": "", "token_id": "", "token_secret": "", "tls_mode": "fingerprint", "fingerprint": "",
                   "ca_pem": "", "stale_days": 2}
@@ -246,12 +247,12 @@ def evaluate(data: dict, cfg: dict, stale_days: int, at: float | None = None) ->
             add(f"ds:{s}:forecast", "warning", f"Datastore {s} ist in etwa {d['full_days']} Tagen voll")
         if d["verify_failed"]:
             bad = [g["group"] + (f" ({g['name']})" if g["name"] else "") for g in d["groups"] if g["failed"]]
-            add(f"ds:{s}:verify", "critical", f"Datastore {s}: {d['verify_failed']} Sicherung(en) haben die Prüfung "
+            add(f"ds:{s}:verify", "critical", f"Datastore {s}: {pl_count(d['verify_failed'], 'Sicherung|Sicherungen')} haben die Prüfung "
                 f"nicht bestanden – {', '.join(bad[:5])}")
         if s not in verified_stores and d["snapshots"]:
             add(f"ds:{s}:noverify", "info", f"Datastore {s}: kein Prüfauftrag (Verify) – Sicherungen werden nie geprüft")
         elif d["oldest_unverified_days"] is not None and d["oldest_unverified_days"] > UNVERIFIED_DAYS:
-            add(f"ds:{s}:unverified", "info", f"Datastore {s}: {d['unverified']} Sicherung(en) noch nicht geprüft, "
+            add(f"ds:{s}:unverified", "info", f"Datastore {s}: {pl_count(d['unverified'], 'Sicherung|Sicherungen')} noch nicht geprüft, "
                 f"die älteste seit {d['oldest_unverified_days']} Tagen")
         if d["gc"]["state"] and d["gc"]["state"] != "ok":
             add(f"ds:{s}:gc", "warning", f"Datastore {s}: Aufräumen (Garbage Collection) mit Fehler – {d['gc']['state']}")

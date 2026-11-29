@@ -12,6 +12,7 @@ from .db import Database
 from .deps import api_role, get_db, require_web_user, web_role
 from .permissions import allowed_ids
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1", tags=["apps"])
@@ -61,7 +62,7 @@ def _jobs(db: Database, user: str, name: str, jtype: str) -> int:
 async def outdated_update(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     name = str((await request.form()).get("name") or "")
     n = _jobs(db, user, name, "app_update")
-    return redirect("/apps/outdated", msg=f"{name}: Aktualisierung auf {n} Windows-Rechner(n) angestoßen")
+    return redirect("/apps/outdated", msg=f"{name}: Aktualisierung auf {pl_count(n, 'Windows-Rechner|Windows-Rechnern')} angestoßen")
 
 
 @router.post("/apps/outdated/remind")

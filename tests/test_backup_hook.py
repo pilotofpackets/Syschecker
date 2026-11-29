@@ -94,7 +94,7 @@ def test_periodic_check_at_target(env):
     env["run"]("backup-end", RCLONE_CONF)
     rc, out = env["run"]("job-end", RCLONE_CONF)
     assert rc == 0 and "syschecker-check: OK 1 Sicherung(en) am Ziel vorhanden und lesbar" in out, out
-    assert backuptargets.check_result(out.splitlines()) == (True, "1 Sicherung(en) am Ziel vorhanden und lesbar")
+    assert backuptargets.check_result(out.splitlines()) == (True, "1 Sicherung am Ziel vorhanden und lesbar")
     rc, out = env["run"]("job-end", RCLONE_CONF)
     assert "syschecker-check" not in out                                           # erst nach CHECKDAYS wieder
     # Borg: Prüfung schlägt fehl -> Fehlertext im Protokoll, kein „geprüft“-Vermerk (nächster Lauf prüft erneut)
@@ -119,10 +119,10 @@ def test_check_recorded_and_shown(app, web):
     class N:
         def emit(self, kind, title, body="", host=None):
             events.append((kind, title))
-    backuptargets.record_check(db, t, True, "1 Sicherung(en) am Ziel vorhanden und lesbar", N())
+    backuptargets.record_check(db, t, True, "1 Sicherung am Ziel vorhanden und lesbar", N())
     backuptargets.record_check(db, t, False, "Ziel nicht lesbar: 403", N())
     backuptargets.record_check(db, t, False, "Ziel nicht lesbar: 403", N())             # nicht doppelt melden
-    backuptargets.record_check(db, t, True, "1 Sicherung(en) am Ziel vorhanden und lesbar", N())
+    backuptargets.record_check(db, t, True, "1 Sicherung am Ziel vorhanden und lesbar", N())
     assert [k for k, _ in events] == ["backup_failed", "backup_check_ok"]
     backuptargets.record_check(db, t, False, "Ziel nicht lesbar: 403")
     last = backuptargets.last_check(db, t["id"])

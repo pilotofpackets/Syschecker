@@ -11,6 +11,7 @@ from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .permissions import require_host
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -71,7 +72,7 @@ def host_cis_exception(request: Request, host_id: str, rule: str = Form(...), re
 @router.post("/cis/scan-all")
 def cis_scan_all_web(user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     n = scan_all(db, user)
-    return redirect("/cis", msg=f"CIS-Abgleich für {n} Maschine(n) gestartet" if n else None,
+    return redirect("/cis", msg=f"CIS-Abgleich für {pl_count(n, 'Maschine|Maschinen')} gestartet" if n else None,
                     err=None if n else "Keine Maschine, die jetzt geprüft werden kann")
 
 

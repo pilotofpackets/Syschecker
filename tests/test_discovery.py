@@ -268,7 +268,7 @@ def test_multiple_instances(app, api, web, dhcp):
     assert 'name="kea_rows" value="3"' in page and "pw-berlin" not in page
     assert 'formaction="/settings/discovery/test/kea:dhcp-hamburg"' in page and "dhcp-berlin testen" in page
     assert "Beliebig viele Instanzen" in page
-    assert "2 Instanz(en)" in web.get("/settings/discovery").text
+    assert "2 Instanzen" in web.get("/settings/discovery").text
     # Formular: neue OPNsense-Instanz in der leeren Zeile, Kea Hamburg entfernen, Passwort Berlin bleibt
     r = web.post("/settings/discovery", data={
         "interval_minutes": "30",

@@ -11,6 +11,7 @@ from . import pbs, proxmox, pvemon
 from .db import Database
 from .deps import api_role, get_db, require_web_user, web_role
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1", tags=["proxmox"])
@@ -81,7 +82,7 @@ def health_check(user: str = Depends(web_role("operator")), db: Database = Depen
     if not result:
         return redirect("/proxmox-health", err="Keine Proxmox-Umgebung und kein Backup Server eingerichtet")
     problems = sum(1 for r in result.values() for i in r["issues"] if i["severity"] != "info")
-    return redirect("/proxmox-health", msg=f"Geprüft – {problems} Problem(e)")
+    return redirect("/proxmox-health", msg=f"Geprüft – {pl_count(problems, 'Problem|Probleme')}")
 
 
 @router.post("/proxmox-health/settings")

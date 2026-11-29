@@ -20,6 +20,7 @@ import re
 import shlex
 
 from .db import Database, now
+from .plural import count as pl_count
 
 TYPES = {"pve": "Proxmox-Storage (PBS, NFS, SMB …)", "s3": "S3-kompatibel", "sftp": "SFTP", "ftp": "FTP / FTPS",
          "borg": "Borg-Repository", "restic": "Restic-Repository", "rclone": "Rclone (beliebiges Ziel)"}
@@ -880,7 +881,11 @@ def check_result(log_lines: list[str]) -> tuple[bool, str] | None:
     """Ergebnis einer Prüfung am Ziel aus dem Aufgabenprotokoll -> (ok, Text) oder None (keine Prüfung fällig)."""
     for line in log_lines:
         if CHECK_OK in line:
-            return True, line.split(CHECK_OK, 1)[1].strip()
+            # der Upload-Hook auf dem Node schreibt „N Sicherung(en)“ – nicht dort ändern (sonst gälten alle Nodes
+            # als veraltet), sondern hier: „1 Sicherung“ / „3 Sicherungen“
+            text = line.split(CHECK_OK, 1)[1].strip()
+            return True, re.sub(r"^(\d+) Sicherung\(en\)", lambda m: pl_count(m.group(1), "Sicherung|Sicherungen"),
+                                text)
         for mark in CHECK_FAIL:
             if mark in line:
                 return False, line.split(mark, 1)[1].strip() or "Prüfung fehlgeschlagen"

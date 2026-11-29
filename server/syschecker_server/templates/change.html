@@ -6,7 +6,7 @@
 <div class="panel">
   <dl class="facts">
     <dt>Status</dt><dd><span class="badge {{ 'ok' if c.state == 'erledigt' else 'crit' if c.state == 'mit Fehlern' else 'warn' }}">{{ c.state }}</span>
-      <span class="muted">{{ c.hosts }} Host(s) · {{ c.ok }} erledigt{% if c.open %} · {{ c.open }} offen{% endif %}{% if c.bad %} · {{ c.bad }} Fehler/übersprungen{% endif %}</span></dd>
+      <span class="muted">{{ (c.hosts)|count('Host|Hosts') }} · {{ c.ok }} erledigt{% if c.open %} · {{ c.open }} offen{% endif %}{% if c.bad %} · {{ c.bad }} Fehler/übersprungen{% endif %}</span></dd>
     <dt>Angelegt</dt><dd>{{ c.created_at|dt }} von {{ c.created_by or '?' }}</dd>
     {% if c.note %}<dt>Anlass</dt><dd style="white-space:pre-wrap">{{ c.note }}</dd>{% endif %}
     <dt>Änderungen</dt><dd>{% for line in describe(c.actions) %}<div>{{ line }}</div>{% endfor %}</dd>

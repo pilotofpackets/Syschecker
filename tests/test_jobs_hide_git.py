@@ -14,7 +14,7 @@ def test_hide_git_sync_jobs(app, client, web):
     assert "ausgeblendet" in resp.text
     page = web.get("/jobs?area=hosts").text
     assert f'href="/jobs/{g}"' not in page and f'href="/jobs/{r}"' in page
-    assert "1 Git-Abgleich(e) ausgeblendet" in page and "Git-Abgleiche anzeigen" in page
+    assert "1 Git-Abgleich ausgeblendet" in page and "Git-Abgleiche anzeigen" in page
     assert db.get_job(g)["status"] == "pending"                          # der Job selbst bleibt unberührt
     web.post("/jobs/hide-git", data={"hide": "", "back": "https://example.org/"})  # fremdes Ziel wird ignoriert
     assert f'href="/jobs/{g}"' in web.get("/jobs?area=hosts").text

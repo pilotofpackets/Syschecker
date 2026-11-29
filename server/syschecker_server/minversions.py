@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from . import versions
 from .db import Database, now
+from .plural import count as pl_count
 
 
 def os_matches(os_filter: str, host: dict) -> bool:
@@ -78,6 +79,6 @@ def notify_new(notifier, new: list[dict]) -> None:
     for hid, items in by_host.items():
         host = {"id": hid, "hostname": items[0]["hostname"]}
         notifier.emit("min_version",
-                      f"{host['hostname']}: {len(items)} Paket(e) unter Mindestversion",
+                      f"{host['hostname']}: {pl_count(len(items), 'Paket|Pakete')} unter Mindestversion",
                       "\n    ".join(f"{v['package']} {v['installed']} < {v['min_version']}"
                                     + (f" ({v['reason']})" if v["reason"] else "") for v in items), host)

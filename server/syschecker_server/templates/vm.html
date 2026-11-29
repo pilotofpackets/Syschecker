@@ -17,7 +17,7 @@
 {% if not vm.template %}
 <div class="panel" id="snapshots">
   <h2 style="margin-top:0">Snapshots</h2>
-  {% if snap_flags %}<div class="flash warn" style="margin:0 0 10px">{{ snap_flags|length }} Snapshot(s) aufräumen? Sie belegen Platz auf dem Storage und werden von keinem Plan mehr gelöscht – Grund steht je Snapshot. syschecker löscht sie nicht von selbst.</div>{% endif %}
+  {% if snap_flags %}<div class="flash warn" style="margin:0 0 10px">{{ (snap_flags|length)|count('Snapshot|Snapshots') }} aufräumen? Sie belegen Platz auf dem Storage und werden von keinem Plan mehr gelöscht – Grund steht je Snapshot. syschecker löscht sie nicht von selbst.</div>{% endif %}
   <table>
     <tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th><th></th></tr>
     {% for s in vm.snapshots|reverse %}
@@ -55,13 +55,14 @@
     {% if can('operator') and backup_targets %}<button type="button" data-open="dlg-backup"{{ ' disabled' if backup_once and backup_once.state == 'running' }}>💾 Jetzt sichern</button>{% endif %}</div>
   {% if backup_once %}
   {% if backup_once.state == 'running' %}<meta name="sc-refresh" content="10">{% endif %}
-  <div class="rowlist" style="--rl-cols: auto minmax(0, 1fr) auto; margin-top:10px">
+  <div class="rowlist" style="--rl-cols: auto minmax(0, 1fr) auto auto; margin-top:10px">
     <div class="rl-row compact">
       <span class="ev-icon {{ 'ok' if backup_once.state == 'ok' else 'crit' if backup_once.state == 'failed' else 'warn' }}" aria-hidden="true">{{ {'ok': '✓', 'failed': '✕'}.get(backup_once.state, '⏳') }}</span>
       <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ {'ok': 'Einmalige Sicherung fertig', 'failed': 'Einmalige Sicherung fehlgeschlagen'}.get(backup_once.state, 'Einmalige Sicherung läuft …') }}</div>
-        <div class="rl-sub">{{ backup_once.message }}{% if backup_once.task_id %} · <a href="/tasks/{{ backup_once.task_id }}">Protokoll</a>{% endif %}</div>
+        <div class="rl-sub">{{ backup_once.message }}</div>
         {% if backup_once.state == 'running' and backup_once.message|percent is not none %}<progress class="run-progress" max="100" value="{{ backup_once.message|percent }}" aria-label="Fortschritt">{{ backup_once.message|percent }} %</progress>{% endif %}</div>
       <div class="ev-time" title="{{ backup_once.started_at|dt }}">{{ (backup_once.finished_at or backup_once.started_at)|ago }}<div class="rl-sub">{{ backup_once.by_user }}</div></div>
+      <div class="rl-actions">{% if backup_once.task_id %}{% if backup_once.state == 'running' and can('operator') %}<form class="inline" method="post" action="/tasks/{{ backup_once.task_id }}/cancel" data-confirm="Sicherung abbrechen? Die laufende Proxmox-Sicherung wird gestoppt."><button class="small danger" type="submit">Abbrechen</button></form> {% endif %}<a class="btn small secondary" href="/tasks/{{ backup_once.task_id }}">Protokoll</a>{% endif %}</div>
     </div>
   </div>
   {% endif %}
@@ -87,7 +88,7 @@
     {% if can('operator') and vm.backups %}<button type="button" data-open="dlg-restore">↺ Aus Backup wiederherstellen</button>{% endif %}</div>
   {% if restores|selectattr('status', 'equalto', 'running')|list %}<meta name="sc-refresh" content="5">{% endif %}
   {% if not vm.backups %}<p class="muted" style="margin:8px 0 0">Keine Backups dieser VM in Proxmox gefunden. Sicherungen einrichten: <a href="/vm-policies">Proxmox → Sicherung</a>.</p>
-  {% elif not restores %}<p class="muted" style="margin:8px 0 0">{{ vm.backups|length }} Backup(s) vorhanden, zuletzt {{ vm.backups[-1].time|ago }}. Zurückspielen geht als neue VM (die bestehende bleibt unberührt) oder über die bestehende VM.</p>{% endif %}
+  {% elif not restores %}<p class="muted" style="margin:8px 0 0">{{ (vm.backups|length)|count('Backup|Backups') }} vorhanden, zuletzt {{ vm.backups[-1].time|ago }}. Zurückspielen geht als neue VM (die bestehende bleibt unberührt) oder über die bestehende VM.</p>{% endif %}
   {% if restores %}
   <div class="rowlist" style="--rl-cols: auto minmax(0, 1.3fr) minmax(0, 1.6fr) auto; margin-top:10px">
     {% for r in restores %}

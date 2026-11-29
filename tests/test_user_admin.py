@@ -127,7 +127,7 @@ def test_server_edit_lock_delete_via_changes(app, client, web):
     assert "bob" not in plan_users and plan_users["anna"]["groups"] == ["docker"]
     page = web.get(r.headers["location"]).text
     assert "Benutzer bob: löschen inkl. Home-Verzeichnis" in page
-    assert "Gruppen genau diese (andere entfernen): docker" in page and "1 Key(s) entfernen" in page
+    assert "Gruppen genau diese (andere entfernen): docker" in page and "1 Key entfernen" in page
 
     # Sperren; ungültige Angaben werden abgelehnt
     r = web.post("/changes", data={"target": "hosts", "host_ids": [hid], "do_users": "1", "e0_name": "anna",

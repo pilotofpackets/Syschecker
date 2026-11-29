@@ -126,3 +126,28 @@ def test_static_dns_wins_over_coincidence(tmp_path, monkeypatch):
     monkeypatch.setattr(_glob, "glob", lambda p, *a, **k: [] if p.startswith("/etc/") else real(p, *a, **k))
     out = agent.dns_with_source({"servers": ["10.10.20.1", "10.20.32.11"]}, NET["interfaces"], lease)
     assert out["servers_source"] == "dhcp"
+
+
+def test_link_kind_wifi_or_lan():
+    assert netinfo.link_kind({"name": "en0", "kind": "wifi"}) == "wifi"                    # vom Mac-Agent
+    assert netinfo.link_kind({"name": "wlp3s0"}) == "wifi"                                  # Linux
+    assert netinfo.link_kind({"name": "Ethernet", "description": "Intel(R) Wi-Fi 6 AX201"}) == "wifi"   # Windows
+    assert netinfo.link_kind({"name": "enp0s31f6"}) == "ethernet"
+    assert netinfo.link_kind({"name": "wg0"}) == "vpn"
+    nic = dict(NET["interfaces"][2], kind="wifi", ssid="Firma-WLAN", description="Wi-Fi")
+    s = netinfo.summary({"net": dict(NET, interfaces=[nic])})
+    assert s["kind_label"] == "WLAN" and s["ssid"] == "Firma-WLAN"
+
+
+@__import__("pytest").mark.skipif(not __import__("shutil").which("node"), reason="node nicht installiert")
+def test_mac_agent_link_kind(tmp_path):
+    import json
+    import subprocess
+    agent_js = os.path.join(os.path.dirname(__file__), "..", "agent", "syschecker-agent-macos.js")
+    (tmp_path / "k.js").write_text(
+        "const a = require(%s);\n" % json.dumps(os.path.abspath(agent_js)) +
+        "process.stdout.write(JSON.stringify([a.linkKind('Wi-Fi', 'en0'), a.linkKind('USB 10/100/1000 LAN', 'en7'),"
+        " a.linkKind('Thunderbolt Bridge', 'bridge0'), a.parseSsid('  SSID : Firma-WLAN\\n'),"
+        " a.parseSsid('SSID : <redacted>')]));")
+    r = subprocess.run(["node", str(tmp_path / "k.js")], capture_output=True, text=True, timeout=60)
+    assert json.loads(r.stdout) == ["wifi", "ethernet", "bridge", "Firma-WLAN", ""]

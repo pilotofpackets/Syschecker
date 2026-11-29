@@ -22,7 +22,7 @@
 </div>
 {% if pending %}
 <div class="panel" style="border-color:var(--warn)">
-  <h2 style="margin-top:0">{{ pending|length }} Host(s) warten auf Freigabe</h2>
+  <h2 style="margin-top:0">{{ (pending|length)|count('Host|Hosts') }} warten auf Freigabe</h2>
   <table>
     <tr><th>Hostname</th><th>IP / MAC</th><th>System</th><th>Registriert von</th><th>Zuletzt</th><th></th></tr>
     {% for p in pending %}

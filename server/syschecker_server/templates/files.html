@@ -23,7 +23,7 @@
 <section class="ptab" id="aenderungen">
   <div class="filterbar">
     <form method="get"><div class="searchbox"><input name="q" value="{{ q }}" placeholder="Maschine oder Datei" aria-label="Suche"></div></form>
-    <span class="spacer"></span><span class="result-note">{{ file_changes|length }} Änderung(en){{ ' (die letzten 300)' if file_changes|length >= 300 }}</span>
+    <span class="spacer"></span><span class="result-note">{{ (file_changes|length)|count('Änderung|Änderungen') }}{{ ' (die letzten 300)' if file_changes|length >= 300 }}</span>
   </div>
   <div class="rowlist" style="--rl-cols: 120px minmax(0, 1.6fr) minmax(0, 1fr)">
     {% for c in file_changes %}

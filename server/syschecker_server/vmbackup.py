@@ -14,6 +14,7 @@ import time
 
 from . import health
 from .db import Database, now
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.vmbackup")
 SKIP_TAGS = ("no-backup", "nobackup", "kein-backup", "syschecker-restoretest")   # letzteres: Test-VMs
@@ -55,7 +56,7 @@ def evaluate(db: Database, cfg: dict | None = None, at: float | None = None) -> 
         severity = "critical" if age is None or (crit and age >= crit) else "warning"
         name = vm["name"] or f"VM {vm['vmid']}"
         msg = (f"{name} ({vm['cluster']}): noch nie gesichert" if age is None else
-               f"{name} ({vm['cluster']}): letztes Backup vor {age:.0f} Tag(en)")
+               f"{name} ({vm['cluster']}): letztes Backup vor {pl_count(format(age, '.0f'), 'Tag|Tagen')}")
         out.append({"cluster_id": vm["cluster_id"], "vmid": vm["vmid"], "name": name, "cluster": vm["cluster"],
                     "node": vm["node"], "host_id": vm["host_id"], "status": vm["status"], "last": last or None,
                     "age_days": age, "severity": severity, "message": msg})

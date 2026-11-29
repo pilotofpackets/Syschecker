@@ -29,7 +29,7 @@
     <form method="get" role="search">{% if stage %}<input type="hidden" name="stage" value="{{ stage }}">{% endif %}
       <div class="searchbox"><input type="search" name="q" value="{{ q }}" placeholder="Name, VMID, Node oder Maschine" aria-label="VMs durchsuchen"></div></form>
     {% if stages|length > 1 or stage %}<nav class="seg" aria-label="Zweck">{% for k in [''] + stages %}<a href="/vms?stage={{ k }}{{ '&q=' ~ q|urlencode if q }}" class="{{ 'on' if stage == k }}">{{ STAGES[k] if k else 'alle' }}</a>{% endfor %}</nav>{% endif %}
-    <span class="spacer"></span><span class="result-note">{{ machines|length }} VM(s)</span>
+    <span class="spacer"></span><span class="result-note">{{ (machines|length)|count('VM|VMs') }}</span>
   </div>
   <div class="rowlist" style="--rl-cols: minmax(0, 1.4fr) minmax(0, 1fr) minmax(76px, max-content) minmax(84px, max-content) minmax(0, 1fr) minmax(0, 1fr) 100px auto">
     {% for v in machines %}
@@ -41,7 +41,7 @@
       <div>{% set vs = VM_STATUS.get(v.status, (v.status or 'unbekannt', 'warn')) %}<span class="badge {{ vs[1] }} vm-state">{{ vs[0] }}</span>
         {% if not v.host_id and v.status == 'running' and v.ping_checked_at %}<div>{% if v.ping_ms is not none %}<span class="muted mono" style="font-size:11px" title="Ping (VM ohne Agent)">{{ v.ping_ms }} ms</span>{% elif v.ping_alert %}<span class="badge crit" title="antwortet nicht mehr auf Ping">kein Ping</span>{% else %}<span class="muted" style="font-size:11px" title="hat noch nie auf Ping geantwortet (Firewall?)">kein Ping</span>{% endif %}</div>{% endif %}</div>
       <div class="rl-main"><div class="muted" style="font-size:12px">Laufzeit</div><div style="font-size:13px" {% if v.status == 'running' and v.uptime %}title="läuft seit {{ (now_ts - v.uptime)|dt }}"{% endif %}>{% if v.status == 'running' and v.uptime %}{{ v.uptime|duration }}{% else %}<span class="muted">–</span>{% endif %}</div></div>
-      <div>{% if v.status == 'running' %}<div class="meter {{ 'crit' if (v.cpu_pct or 0) >= 90 else 'warn' if (v.cpu_pct or 0) >= 75 else 'ok' }}"><i style="width:{{ v.cpu_pct }}%"></i></div>{% endif %}<div class="meter-l">CPU {% if v.status == 'running' %}{{ v.cpu_pct }} % · {% endif %}{{ v.maxcpu }} Kern(e)</div></div>
+      <div>{% if v.status == 'running' %}<div class="meter {{ 'crit' if (v.cpu_pct or 0) >= 90 else 'warn' if (v.cpu_pct or 0) >= 75 else 'ok' }}"><i style="width:{{ v.cpu_pct }}%"></i></div>{% endif %}<div class="meter-l">CPU {% if v.status == 'running' %}{{ v.cpu_pct }} % · {% endif %}{{ (v.maxcpu)|count('Kern|Kerne') }}</div></div>
       <div>{% if v.status == 'running' %}<div class="meter {{ 'crit' if (v.mem_pct or 0) >= 95 else 'warn' if (v.mem_pct or 0) >= 85 else 'ok' }}"><i style="width:{{ v.mem_pct }}%"></i></div>{% endif %}<div class="meter-l">RAM {% if v.status == 'running' %}{{ v.mem_pct }} % · {% endif %}{{ v.maxmem|bytes }}</div></div>
       <div class="rl-main"><div class="muted" style="font-size:12px">Backup</div><div style="font-size:13px">{% if v.backups %}{{ v.backups[-1].time|ago }}{% else %}<span class="muted">–</span>{% endif %}</div></div>
       <div class="rl-actions">{% if can('operator') %}{% for what in (['shutdown', 'reboot'] if v.status == 'running' else ['start']) %}
@@ -59,7 +59,7 @@
       <div class="rl-main"><div class="rl-title">📦 {{ t.name }} <span class="muted mono" style="font-weight:400;font-size:12px">{{ t.vmid }}</span></div>
         <div class="rl-sub">{{ m.os_badge(t.ostype, t.kind, t.os_name) }}</div></div>
       <div class="rl-main"><div>{{ t.cluster }}</div><div class="rl-sub">Node {{ t.node }}</div></div>
-      <div class="rl-main"><div>{{ t.maxcpu }} Kern(e) · {{ t.maxmem|bytes }}</div><div class="rl-sub">{% if t.backups %}Backup {{ t.backups[-1].time|ago }}{% else %}kein Backup{% endif %}</div></div>
+      <div class="rl-main"><div>{{ (t.maxcpu)|count('Kern|Kerne') }} · {{ t.maxmem|bytes }}</div><div class="rl-sub">{% if t.backups %}Backup {{ t.backups[-1].time|ago }}{% else %}kein Backup{% endif %}</div></div>
       <span class="rl-chev" aria-hidden="true">›</span>
     </a>
     {% else %}<div class="rl-empty">Keine Templates gefunden. Neue Templates (Cloud-Images) legt man unter <a href="/settings/proxmox">Proxmox → Einrichtung</a> an.</div>{% endfor %}

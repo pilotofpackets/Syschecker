@@ -13,7 +13,7 @@
     <span class="service-text"><strong>{{ c.name }} {{ m.stage_badge(c.stage, true) }}</strong>
       <small class="mono">{{ c.url or '–' }}{% if c.fallback_urls %} +{{ c.fallback_urls.split()|length }} weitere{% endif %}</small>
       <span class="service-state">{% if err %}<span class="badge crit">Fehler</span> <span class="muted">{{ err }}</span>{% elif last_sync %}<span class="badge ok">abgeglichen</span> <span class="muted">{{ last_sync|ago }}</span>{% else %}<span class="badge">noch nicht abgeglichen</span>{% endif %}
-        {% if c.node_stages %} <span class="muted" title="{{ c.node_stages }}">· {{ c.node_stages.splitlines()|length }} Node(s) abweichend</span>{% endif %}</span></span>
+        {% if c.node_stages %} <span class="muted" title="{{ c.node_stages }}">· {{ (c.node_stages.splitlines()|length)|count('Node|Nodes') }} abweichend</span>{% endif %}</span></span>
     <span class="action-arrow">›</span>
   </a>
   {% endfor %}

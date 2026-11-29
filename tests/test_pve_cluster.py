@@ -161,7 +161,7 @@ def test_stages(web, pve, app, api):
                  follow_redirects=False)
     assert "err=" in r.headers["location"]
     page = web.get("/settings/proxmox").text
-    assert "stage-test" in page and "2 Node(s) abweichend" in page
+    assert "stage-test" in page and "2 Nodes abweichend" in page
     # VM auf pve2 (Entwicklung) – Liste mit Kennzeichen und Filter
     pve.vms[100]["node"] = "pve2"
     vms.sync_all(app.state.db)

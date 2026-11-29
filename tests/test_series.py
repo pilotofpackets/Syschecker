@@ -83,7 +83,7 @@ def test_series_from_form_with_ip_range(app, web, pve):
     n = len(db.list_plans())
     r = web.post("/plans", data=plan_form(method="proxmox", px_node="pve1", px_template="9000", hostname="",
                                           s_count="9", **SERIES))
-    assert "IP-Bereich 10.0.10.20–10.0.10.29 reicht nicht – nur noch 4 Adresse(n) frei" in r.text and 'value="ws"' in r.text
+    assert "IP-Bereich 10.0.10.20–10.0.10.29 reicht nicht – nur noch 4 Adressen frei" in r.text and 'value="ws"' in r.text
     assert len(db.list_plans()) == n
     # Bearbeiten behält die Serie
     pid = rows[1]["id"]

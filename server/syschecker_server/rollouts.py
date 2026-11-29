@@ -19,6 +19,7 @@ import logging
 
 from . import usertz, verify
 from .db import JOB_TYPES, Database, now
+from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.rollouts")
 
@@ -108,8 +109,8 @@ def start(db: Database, name: str, jtype: str, params: dict, hosts: list[dict], 
         for pos, hid in enumerate(ids):
             db.execute("INSERT INTO rollout_hosts(rollout_id, wave, pos, host_id, status) VALUES(?, ?, ?, ?, 'waiting')",
                        (rid, wave, pos, hid))
-    left = f", {len(remaining)} Host(s) in keiner Welle (nicht berücksichtigt)" if remaining else ""
-    _log(db, rid, f"gestartet von {who}: {sum(len(p) for p in plan)} Host(s) in {len(plan)} Welle(n){left}")
+    left = f", {pl_count(len(remaining), 'Host|Hosts')} in keiner Welle (nicht berücksichtigt)" if remaining else ""
+    _log(db, rid, f"gestartet von {who}: {pl_count(sum(len(p) for p in plan), 'Host|Hosts')} in {pl_count(len(plan), 'Welle|Wellen')}{left}")
     if other_os:
         _log(db, rid, f"ausgelassen (Job passt nicht zum Betriebssystem): {', '.join(other_os[:20])}")
     return rid
@@ -246,7 +247,7 @@ def advance(db: Database, rid: int) -> None:
         db.execute("UPDATE rollouts SET current_wave = ?, state = 'waiting', wave_done_at = ? WHERE id = ?",
                    (wave + 1, now(), rid))
         done = sum(1 for h in hosts if h["status"] == "success")
-        _log(db, rid, f"Welle {wave + 1} fertig ({done} Host(s))" +
+        _log(db, rid, f"Welle {wave + 1} fertig ({pl_count(done, 'Host|Hosts')})" +
              (f" – nächste in {waves[wave + 1]['delay_hours']:g} h" if wave + 1 < len(waves) else ""))
         if wave + 1 >= len(waves):
             advance(db, rid)

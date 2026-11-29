@@ -10,6 +10,7 @@ from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .permissions import may_operate
 from .web import redirect, render
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 
@@ -56,7 +57,7 @@ async def git_bulk(request: Request, user: str = Depends(web_role("operator")), 
     except ValueError as e:
         return redirect(back, err=str(e))
     db.audit(user, "git.bulk", f"{form.get('action')}: {started} gestartet, {len(skipped)} übersprungen")
-    msg = f"{started} Projekt(e) gestartet"
+    msg = f"{pl_count(started, 'Projekt|Projekte')} gestartet"
     return redirect(back, msg=msg + (" – übersprungen: " + "; ".join(skipped[:5]) if skipped else ""))
 
 

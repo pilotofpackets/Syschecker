@@ -9,6 +9,7 @@ from collections import defaultdict
 
 from . import firewall, minversions, versions
 from .db import Database
+from .plural import count as pl_count
 
 # Abweichungen vom Profil (im Gegensatz zu Betriebszuständen wie Updates/Neustart)
 DRIFT_KINDS = ("missing", "forbidden", "version", "os", "kernel", "profile", "container", "user", "admin",
@@ -314,7 +315,7 @@ def _host_issues(db: Database, host: dict, offline_after: int, now: int) -> list
                            "message": f"Konto {u['name']} hat ein leeres Passwort"})
         if u["system"] and u["key_count"] and u["name"] != "root":
             issues.append({"kind": "account", "severity": "warning",
-                           "message": f"Systemkonto {u['name']} hat {u['key_count']} SSH-Key(s)"})
+                           "message": f"Systemkonto {u['name']} hat {pl_count(u['key_count'], 'SSH-Key|SSH-Keys')}"})
     for d in db.query(
             "SELECT a.address, GROUP_CONCAT(h.hostname, ', ') AS others FROM ip_addresses a "
             "JOIN ip_addresses b ON b.address = a.address AND b.host_id != a.host_id AND b.virtual = 0 "
@@ -331,13 +332,13 @@ def _host_issues(db: Database, host: dict, offline_after: int, now: int) -> list
                   if not harmless_failed_unit(host, r["name"], db)])
     if failed:
         issues.append({"kind": "service_failed", "severity": "warning",
-                       "message": f"{failed} fehlgeschlagene(r) Dienst(e)"})
+                       "message": ("1 fehlgeschlagener Dienst" if failed == 1 else f"{failed} fehlgeschlagene Dienste")})
     if host.get("container_problems"):
         issues.append({"kind": "container_problem", "severity": "critical",
                        "message": f"{host['container_problems']} Container mit Problemen"})
     if host.get("security_count"):
         issues.append({"kind": "security", "severity": "critical",
-                       "message": f"{host['security_count']} Sicherheitsupdate(s) ausstehend"})
+                       "message": f"{pl_count(host['security_count'], 'Sicherheitsupdate|Sicherheitsupdates')} ausstehend"})
     return issues
 
 

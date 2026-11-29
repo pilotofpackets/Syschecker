@@ -654,7 +654,7 @@ def _notify(db: Database, cfg: dict, new_ids: list[int], first_ever: bool) -> No
     if rows:
         lines = [f"{r['hostname'] or '?'}  {r['ip'] or ''}  {r['mac'] or ''}  {r['os'] or r['vendor'] or ''}".strip()
                  for r in rows[:20]]
-        notifier.emit("device_discovered", f"{len(rows)} neue(s) Gerät(e) im Netz ohne Agent",
+        notifier.emit("device_discovered", ("1 neues Gerät im Netz ohne Agent" if len(rows) == 1 else f"{len(rows)} neue Geräte im Netz ohne Agent"),
                       "\n    ".join(lines) + ("\n    …" if len(rows) > 20 else "")
                       + "\n    Details: Maschinen → Gefundene Geräte")
 

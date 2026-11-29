@@ -68,7 +68,7 @@
     var body = new FormData(f);
     fetch('/groups/preview', {method: 'POST', body: body, credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (d) {
       if (!d.count) { out.innerHTML = '<span class="muted">Trifft derzeit auf <strong>keinen</strong> Host zu.</span>'; return; }
-      out.innerHTML = 'Trifft derzeit auf <strong>' + d.count + ' Host(s)</strong> zu: ' + d.hosts.map(function (h) { return '<span class="badge">' + esc(h) + '</span>'; }).join(' ');
+      out.innerHTML = 'Trifft derzeit auf <strong>' + d.count + (d.count === 1 ? ' Host' : ' Hosts') + '</strong> zu: ' + d.hosts.map(function (h) { return '<span class="badge">' + esc(h) + '</span>'; }).join(' ');
     }).catch(function () {});
   }
   f.addEventListener('change', function () { clearTimeout(t); t = setTimeout(run, 250); });
@@ -83,7 +83,7 @@
   <article class="vt-card team-card">
     <div class="vt-head"><span class="avatar" aria-hidden="true">▦</span>
       <div style="min-width:0;flex:1"><h2 class="vt-name">{{ g.name }}</h2>{% if g.description %}<div class="vt-sub">{{ g.description }}</div>{% endif %}</div>
-      <span class="badge">{{ g.members|length }} Maschine(n)</span></div>
+      <span class="badge">{{ (g.members|length)|count('Maschine|Maschinen') }}</span></div>
     <dl class="sched-facts">
       <dt>Regeln</dt><dd>{% for k, v in g.rules_display.items() if v %}<div><span class="muted">{{ LABELS[k] }}:</span> {{ v|join(', ') }}</div>{% else %}–{% endfor %}</dd>
       <dt>Team</dt><dd>{% if can('admin') and all_teams %}<form method="post" action="/groups/{{ g.id }}/team" style="margin:0"><select name="team" aria-label="Verantwortliches Team" onchange="this.form.requestSubmit()"><option value="">– keins –</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if t.id == g.team_id }}>{{ t.name }}</option>{% endfor %}</select></form>{% else %}{{ (all_teams|selectattr('id', 'equalto', g.team_id)|first or {}).name or '–' }}{% endif %}</dd>

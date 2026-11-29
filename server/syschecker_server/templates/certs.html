@@ -26,7 +26,7 @@
     <a href="/certs?show=soon{{ '&q=' ~ (q|urlq) if q }}" class="{{ 'on' if show == 'soon' }}">bald fällig</a>
     <a href="/certs?show=expired{{ '&q=' ~ (q|urlq) if q }}" class="{{ 'on' if show == 'expired' }}">abgelaufen</a>
   </nav>
-  <span class="spacer"></span><span class="result-note">{{ certs|length }} Zertifikat(e)</span>
+  <span class="spacer"></span><span class="result-note">{{ (certs|length)|count('Zertifikat|Zertifikate') }}</span>
 </div>
 
 <div class="rowlist" style="--rl-cols: 96px minmax(0, 1.6fr) minmax(0, 1.2fr)">

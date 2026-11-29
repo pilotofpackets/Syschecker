@@ -13,6 +13,7 @@ import json
 import time
 
 from .db import Database, now
+from .plural import count as pl_count
 
 DEFAULTS = {"disk_warn": 85, "disk_crit": 95, "inode_warn": 85, "inode_crit": 95, "cert_warn": 21, "cert_crit": 7,
             "mem_warn": 90, "load_warn": 0.0, "sustain": 15, "units": True,
@@ -84,6 +85,16 @@ def _gib(n: float) -> str:
     return str(n)
 
 
+def mount_label(mount: str) -> str:
+    """Lesbarer Name eines Datenträgers für Meldungen: „/“ ist die Systemplatte, „C:“ das Laufwerk C:."""
+    m = str(mount or "")
+    if m == "/":
+        return "Systemplatte (/)"
+    if len(m) <= 3 and m[:1].isalpha() and m[1:2] == ":":
+        return f"Laufwerk {m[:2].upper()}"
+    return m
+
+
 def days_left(not_after: float, at: float | None = None) -> float:
     return (not_after - (at or time.time())) / 86400
 
@@ -101,7 +112,7 @@ def evaluate(facts: dict, cfg: dict, at: float | None = None) -> list[dict]:
             pct = 100 * used / (used + free)          # wie df: reservierte Blöcke zählen nicht als frei
             sev = "critical" if pct >= cfg["disk_crit"] else "warning" if pct >= cfg["disk_warn"] else None
             if sev:
-                msg = f"{d['mount']} zu {pct:.0f} % voll (noch {_gib(free)} frei)"
+                msg = f"{mount_label(d['mount'])} zu {pct:.0f} % voll (noch {_gib(free)} frei)"
                 if d.get("purgeable"):
                     msg += f" – dazu {_gib(d['purgeable'])} löschbar (iCloud, Caches, Snapshots; gibt macOS bei Bedarf frei)"
                 out.append({"key": f"disk:{d['mount']}", "kind": "disk", "severity": sev, "message": msg})
@@ -111,7 +122,7 @@ def evaluate(facts: dict, cfg: dict, at: float | None = None) -> list[dict]:
             sev = "critical" if pct >= cfg["inode_crit"] else "warning" if pct >= cfg["inode_warn"] else None
             if sev:
                 out.append({"key": f"inode:{d['mount']}", "kind": "disk", "severity": sev,
-                            "message": f"{d['mount']}: {pct:.0f} % der Inodes belegt (viele kleine Dateien)"})
+                            "message": f"{mount_label(d['mount'])}: {pct:.0f} % der Inodes belegt (viele kleine Dateien)"})
     if cfg["units"]:
         ignore = _patterns(cfg["ignore_units"])
         if ((facts.get("hardware") or {}).get("virtualization") or "none") != "none":
@@ -134,8 +145,8 @@ def evaluate(facts: dict, cfg: dict, at: float | None = None) -> list[dict]:
             continue
         name = c.get("subject") or ", ".join((c.get("names") or [])[:2]) or "?"
         when = time.strftime("%d.%m.%Y", time.localtime(c["not_after"]))
-        msg = (f"Zertifikat {name} ist seit {int(-left) + 1} Tag(en) abgelaufen" if left < 0 else
-               f"Zertifikat {name} läuft in {int(left)} Tag(en) ab ({when})")
+        msg = (f"Zertifikat {name} ist seit {pl_count(int(-left) + 1, 'Tag|Tagen')} abgelaufen" if left < 0 else
+               f"Zertifikat {name} läuft in {pl_count(int(left), 'Tag|Tagen')} ab ({when})")
         out.append({"key": f"cert:{ident}", "kind": "cert", "severity": sev,
                     "message": f"{msg} – {', '.join(str(g.get('source')) for g in group)}"})
     res = facts.get("resources") or {}
@@ -166,7 +177,7 @@ def host_level_issues(db: Database, host_id: str, cfg: dict, at: float | None = 
             if age >= cfg["patch_days"]:
                 out.append({"key": "patch", "kind": "patch",
                             "severity": "critical" if age >= 2 * cfg["patch_days"] else "warning",
-                            "message": f"{row['n']} Sicherheitsupdate(s) offen, ältestes seit {age} Tagen"})
+                            "message": f"{pl_count(row['n'], 'Sicherheitsupdate|Sicherheitsupdates')} offen, ältestes seit {age} Tagen"})
     if cfg.get("forecast_warn"):
         from . import forecast
         mounts = _patterns(cfg["ignore_mounts"])
@@ -177,10 +188,10 @@ def host_level_issues(db: Database, host_id: str, cfg: dict, at: float | None = 
             if days <= cfg["forecast_warn"]:
                 lo, hi = round(f.get("low") or 0), round(f.get("high") or 0)
                 span = f" (zwischen {lo} und {hi})" if f.get("low") and f.get("high") and lo != hi else ""
-                when = "in weniger als einem Tag" if days < 1 else f"in etwa {days:.0f} Tag(en)"
+                when = "in weniger als einem Tag" if days < 1 else f"in etwa {pl_count(format(days, '.0f'), 'Tag|Tagen')}"
                 out.append({"key": f"forecast:{mount}", "kind": "disk",
                             "severity": "critical" if days <= cfg["forecast_crit"] else "warning",
-                            "message": f"{mount} ist bei gleichem Wachstum {when} voll{span}"})
+                            "message": f"{mount_label(mount)} ist bei gleichem Wachstum {when} voll{span}"})
     if cfg.get("eol_days"):
         from . import eol
         h = db.one("SELECT os_id, os_version, os_pretty FROM hosts WHERE id = ?", (host_id,))

@@ -13,6 +13,7 @@ from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem
 from .web import redirect, render, templates
+from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 # Zustand einer VM (Proxmox bzw. Zwischenstand nach einer Aktion bis zum nächsten Abgleich) -> (Text, Farbe)
@@ -366,7 +367,7 @@ def vms_sync(back: str = Form(""), user: str = Depends(web_role("operator")), db
             parts.append(f"{c['name']}: {result[c['name']]}")
             continue
         vms_n, tpl_n = vms.cluster_counts(db, c["id"])
-        parts.append(f"{c['name']}: {vms_n} VM(s)" + (f" und {tpl_n} Template(s)" if tpl_n else ""))
+        parts.append(f"{c['name']}: {pl_count(vms_n, 'VM|VMs')}" + (f" und {pl_count(tpl_n, 'Template|Templates')}" if tpl_n else ""))
     return redirect("/vms", msg="Abgleich fertig – " + ", ".join(parts))
 
 
