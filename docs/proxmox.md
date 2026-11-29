@@ -113,6 +113,8 @@ Weitere Update-Jobs desselben Hosts innerhalb von 30 Minuten nutzen denselben Sn
 
 Aufbewahrung: je VM höchstens *n* automatische Snapshots (Standard 3) und höchstens *x* Tage (Standard 14, wird beim Abgleich alle 30 Minuten geprüft). Aufgeräumt werden **nur** Snapshots, deren Name mit `sc-auto-` beginnt.
 
+**Snapshots aufräumen (Hinweis, kein automatisches Löschen):** *Proxmox → Zustand* listet unter „Snapshots aufräumen“ und die VM-Seite je Snapshot, was niemand mehr wegräumt und Platz belegt: **verwaist** – Snapshot eines Snapshot-Plans (`auto<Plan>_…`), den es nicht mehr gibt, der keine Snapshots mehr macht oder diese VM nicht mehr auswählt (die Rotation des Plans erfasst ihn nie wieder); **liegen geblieben** – `sc-auto-`/`sc-guard-`-Snapshots über der Aufbewahrung (Löschen schlug fehl); **Sicherung hängen geblieben** – `vzdump` älter als ein Tag; **alt** – jeder andere Snapshot älter als 30 Tage. Löschen auf der VM-Seite (Snapshot → löschen). API: `GET /api/v1/proxmox/snapshots/cleanup`. Grundlage ist der letzte Abgleich mit Proxmox.
+
 **VM gesperrt (Backup läuft):** Ist die VM gerade gesperrt – meist weil ein Backup läuft (vzdump/PBS, auch die
 VM-Sicherung von syschecker), sonst Snapshot, Verschieben, Klonen –, schlägt der Job **nicht** fehl. syschecker fragt
 vor dem Snapshot die Sperre bei Proxmox ab, hält den Job zurück („wartet: VM gesperrt (Backup läuft) seit 02:45 –

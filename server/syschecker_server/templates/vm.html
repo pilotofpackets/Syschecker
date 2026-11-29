@@ -17,10 +17,11 @@
 {% if not vm.template %}
 <div class="panel" id="snapshots">
   <h2 style="margin-top:0">Snapshots</h2>
+  {% if snap_flags %}<div class="flash warn" style="margin:0 0 10px">{{ snap_flags|length }} Snapshot(s) aufräumen? Sie belegen Platz auf dem Storage und werden von keinem Plan mehr gelöscht – Grund steht je Snapshot. syschecker löscht sie nicht von selbst.</div>{% endif %}
   <table>
     <tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th><th></th></tr>
     {% for s in vm.snapshots|reverse %}
-    <tr><td class="mono">{{ s.name }}{% if s.name.startswith('sc-auto-') %} <span class="badge">automatisch</span>{% elif s.name.startswith('sc-guard-') %} <span class="badge" title="vor einem Docker-/Git-Update; wird nach bestandener Funktionsprüfung gelöscht">geprüftes Update</span>{% endif %}</td><td>{{ s.time|dt }}</td>
+    <tr><td class="mono">{{ s.name }}{% if s.name.startswith('sc-auto-') %} <span class="badge">automatisch</span>{% elif s.name.startswith('sc-guard-') %} <span class="badge" title="vor einem Docker-/Git-Update; wird nach bestandener Funktionsprüfung gelöscht">geprüftes Update</span>{% endif %}{% set fl = snap_flags.get(s.name) %}{% if fl %} <span class="badge warn" title="{{ fl.reason }}">{{ {'orphan': 'verwaist', 'stale': 'liegen geblieben', 'stuck': 'Sicherung hängen geblieben', 'old': fl.age_days ~ ' Tage alt'}[fl.kind] }}</span><div class="muted" style="font-size:12px;font-family:inherit">{{ fl.reason }}</div>{% endif %}</td><td>{{ s.time|dt }}</td>
       <td class="muted">{{ s.description }}</td>
       <td style="white-space:nowrap">{% if can('admin') %}
         <details style="display:inline-block"><summary class="btn small secondary" style="display:inline-block">zurücksetzen …</summary>

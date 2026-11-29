@@ -266,6 +266,15 @@ def _check_name(vm: dict, confirm_name: str, what: str) -> None:
         raise _bad(f"Zum {what} den Namen der VM exakt in confirm_name angeben")
 
 
+@router.get("/proxmox/snapshots/cleanup")
+def snapshot_cleanup(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Snapshots zum Aufräumen: je VM die auffälligen – ``orphan`` (Plan gelöscht/geändert, wird nie mehr rotiert),
+    ``stale`` (automatischer Update-Snapshot, der laut Aufbewahrung weg sein müsste), ``stuck`` (``vzdump`` einer
+    abgebrochenen Sicherung), ``old`` (älter als 30 Tage). Nur Anzeige – gelöscht wird nichts automatisch."""
+    from . import snapaudit
+    return snapaudit.fleet(db)
+
+
 @router.get("/proxmox/vms")
 def list_vms(q: str = "", cluster_id: int = 0, status: str = "", template: bool | None = None, host_id: str = "",
              user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):

@@ -20,7 +20,9 @@ api = APIRouter(prefix="/api/v1", tags=["proxmox"])
 def health_page(request: Request, pbs_edit: str = Query("", alias="pbs"), user: str = Depends(require_web_user),
                 db: Database = Depends(get_db)):
     edit = pbs.get_server(db, pbs_edit) if pbs_edit.isdigit() else ({} if pbs_edit == "new" else None)
+    from . import snapaudit
     return render(request, "proxmox_health.html", clusters=pvemon.overview(db), cfg=pvemon.config(db),
+                  snap_cleanup=snapaudit.fleet(db),
                   pbs_servers=pbs.overview(db), pbs_edit=pbs.masked(edit) if edit else edit,
                   pbs_suggest=pbs.suggestions(db) if pbs_edit == "new" else [])
 

@@ -226,7 +226,10 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
             node_error = str(e)
     others = [{"id": c["id"], "name": c["name"], "stage": proxmox.stage_of(c)}
               for c in proxmox.list_clusters(db) if c["id"] != cluster_id and proxmox.configured(c)]
+    from . import snapaudit
+    snap_flags = {f["name"]: f for f in snapaudit.check(db, vm)} if not vm["template"] else {}
     return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS, guest=guest,
+                  snap_flags=snap_flags,
                   safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX, move_nodes=nodes,
                   node_stages={n: proxmox.stage_of(cluster, n) for n in nodes}, node_error=node_error,
                   move_clusters=others, moves=vmmove.moves(db, cluster_id, vmid, limit=10),

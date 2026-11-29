@@ -105,6 +105,7 @@ pre { background: var(--code-bg); padding: 12px; border-radius: 6px; overflow-x:
 .muted { color: var(--muted); }
 .flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
 .flash.error { background: var(--crit-bg); color: var(--crit); border-color: var(--crit); }
+.flash.warn { background: var(--warn-bg); color: var(--text); border-color: var(--warn); }
 /* Formulare wie eine Anlage: Beschriftung links, Eingabe rechts, Abschnitte untereinander */
 .form-sheet { max-width: 980px; }
 .form-sec { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 22px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }

@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**430 Endpunkte.**
+**431 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -292,6 +292,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/proxmox/restores/{rid}` | viewer | Restore Status |
 | GET | `/api/v1/proxmox/safety` | admin | Get Safety |
 | PUT | `/api/v1/proxmox/safety` | admin | Set Safety |
+| GET | `/api/v1/proxmox/snapshots/cleanup` | viewer | Snapshots zum Aufräumen: je VM die auffälligen – ``orphan`` (Plan gelöscht/geändert, wird nie mehr rotiert), ``stale`` (automatischer Update-Snapshot, der laut Aufbewahrung weg sein müsste), ``stuck`` (``vzdump`` einer a |
 | GET | `/api/v1/proxmox/sync` | viewer | Zeitpunkt des letzten Abgleichs und Fehler je Umgebung. |
 | POST | `/api/v1/proxmox/sync` | operator | Alle Umgebungen jetzt abgleichen (inkl. Details: MACs, Snapshots, Backups, Guest-Agent). |
 | GET | `/api/v1/proxmox/vm-moves` | viewer | Umzüge (Node → Node und Umgebung → Umgebung), neueste zuerst; status läuft / Abgleich / fertig / fehlgeschlagen. |

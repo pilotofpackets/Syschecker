@@ -12,6 +12,17 @@
     'Hier überwacht syschecker Nodes, Storages, ZFS, Ceph, Quorum und Zertifikate deiner Proxmox-Umgebungen. Dafür eine Umgebung mit API-Token anlegen.',
     '/settings/proxmox', 'Proxmox einrichten') }}
 {% else %}
+{% if snap_cleanup %}
+<section class="panel" id="snapshots-aufraeumen">
+  <h2 style="margin-top:0">Snapshots aufräumen <span class="muted" style="font-weight:400">{{ snap_cleanup|sum(attribute='snaps', start=[])|length }}</span></h2>
+  <p class="muted" style="font-size:12.5px;margin-top:0">Verwaiste Snapshots (Plan gelöscht oder geändert), liegen gebliebene automatische, hängen gebliebene Sicherungs-Snapshots und solche älter als 30 Tage. Sie belegen Platz und werden von keinem Plan mehr gelöscht – syschecker löscht sie nicht von selbst; löschen auf der Seite der VM.</p>
+  <table><tr><th>VM</th><th>Snapshot</th><th>Grund</th><th>Erstellt</th></tr>
+  {% for v in snap_cleanup %}{% for it in v.snaps %}<tr><td>{% if loop.first %}<a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}#snapshots">{{ v.vmid }} {{ v.name }}</a> <span class="muted">{{ v.cluster }}</span>{% endif %}</td>
+    <td class="mono">{{ it.name }}</td><td><span class="badge warn">{{ {'orphan': 'verwaist', 'stale': 'liegen geblieben', 'stuck': 'Sicherung hängen geblieben', 'old': 'alt'}[it.kind] }}</span> <span class="muted" style="font-size:12.5px">{{ it.reason }}</span></td>
+    <td class="muted">{{ it.time|dt if it.time else '–' }}</td></tr>{% endfor %}{% endfor %}
+  </table>
+</section>
+{% endif %}
 {% if not cfg.enabled %}<div class="flash error">Die Überwachung ist ausgeschaltet.{% if can('admin') %} Unter „⚙ Grenzwerte“ wieder einschalten.{% endif %}</div>{% endif %}
 {% for c in clusters %}
 {% set d = c.data or {} %}

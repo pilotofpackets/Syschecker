@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Snapshots aufräumen:** *Proxmox → Zustand* und die VM-Seite weisen auf verwaiste Snapshots (Plan gelöscht/
+  geändert), liegen gebliebene automatische, hängen gebliebene `vzdump` und Snapshots älter als 30 Tage hin – mit
+  Grund je Snapshot. Nur Hinweis, gelöscht wird nichts automatisch (API `GET /api/v1/proxmox/snapshots/cleanup`).
 - **Aufräumen nach Abbrüchen:** Test-VMs und vom externen Ziel geholte Dateien werden vor dem Anlegen vorgemerkt und
   nach dem Löschen nachgeprüft. Wird syschecker mitten im Lauf neu gestartet, räumt es danach selbst auf (nur
   eindeutig eigene VMs/Dateien, Fremdes wird gemeldet) und schreibt es ins Protokoll der Aufgabe.

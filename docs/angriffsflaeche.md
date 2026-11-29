@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**754 Routen**, davon 431 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 398 API · 299 Weboberfläche.
+**755 Routen**, davon 431 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 399 API · 299 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -318,6 +318,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/api/v1/proxmox/restores/{rid}` | web | viewer |
 | GET | `/api/v1/proxmox/safety` | web | admin |
 | PUT | `/api/v1/proxmox/safety` | web | admin |
+| GET | `/api/v1/proxmox/snapshots/cleanup` | web | viewer |
 | GET | `/api/v1/proxmox/sync` | web | viewer |
 | POST | `/api/v1/proxmox/sync` | web | operator |
 | GET | `/api/v1/proxmox/vm-moves` | web | viewer |

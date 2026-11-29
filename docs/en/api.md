@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**430 endpoints.**
+**431 endpoints.**
 
 ## Agents and setup
 
@@ -292,6 +292,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/proxmox/restores/{rid}` | viewer | Restore Status |
 | GET | `/api/v1/proxmox/safety` | admin | Get Safety |
 | PUT | `/api/v1/proxmox/safety` | admin | Set Safety |
+| GET | `/api/v1/proxmox/snapshots/cleanup` | viewer | Snapshots to clean up: per VM the conspicuous ones – ``orphan`` (plan deleted/changed, will never be rotated), ``stale`` (automatic update snapshot that should be gone per retention), ``stuck`` (``vzdump`` of an aborted  |
 | GET | `/api/v1/proxmox/sync` | viewer | Time of the last sync and errors per environment. |
 | POST | `/api/v1/proxmox/sync` | operator | Sync all environments now (incl. details: MACs, snapshots, backups, guest agent). |
 | GET | `/api/v1/proxmox/vm-moves` | viewer | Moves (node → node and environment → environment), newest first; status läuft (running) / Abgleich (syncing) / fertig (done) / fehlgeschlagen (failed). |

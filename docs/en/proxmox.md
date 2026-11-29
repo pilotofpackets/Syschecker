@@ -194,6 +194,12 @@ as before – the snapshot is only created when the job is really allowed to run
 Retention: per VM at most *n* automatic snapshots (default 3) and at most *x* days (default 14, checked during the sync
 every 30 minutes). **Only** snapshots whose name starts with `sc-auto-` are cleaned up.
 
+**Clean up snapshots (hint, no automatic deletion):** *Proxmox → Health* ("Clean up snapshots") and the VM page flag
+snapshots nobody removes any more: **orphaned** – snapshot of a snapshot plan (`auto<plan>_…`) that no longer exists,
+no longer takes snapshots or no longer selects this VM; **left over** – `sc-auto-`/`sc-guard-` snapshots beyond
+retention; **backup left behind** – `vzdump` older than a day; **old** – any other snapshot older than 30 days. Delete
+on the VM page. API: `GET /api/v1/proxmox/snapshots/cleanup`.
+
 **VM locked (backup running):** if the VM is locked at that moment – usually because a backup is running (vzdump/PBS,
 also syschecker's VM backup), otherwise snapshot, move, clone –, the job does **not** fail. syschecker asks Proxmox for
 the lock before the snapshot, holds the job back ("waiting: VM locked (Backup running) since 02:45 – the update follows
