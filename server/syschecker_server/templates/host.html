@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% import "_macros.html" as m %}
 {% macro catalog_hint(pkgs, tab) -%}
 {% set out = pkg_unlisted(request, pkgs) %}
@@ -24,9 +25,11 @@
 </div>
 
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
-{% if pve_protected %}<div class="note pve-guard" role="note"><strong>🛡 Proxmox-Node – geschützt.</strong> Auf diesem Host laufen die VMs (womöglich auch syschecker selbst). syschecker führt hier deshalb <strong>nie</strong> Updates, Neustarts, Paket- oder Systemänderungen aus – auch nicht über Zeitpläne, Rollouts oder Massenaktionen. Es liest nur das Inventar. Sicherungsziele richtet ein Admin unter <a href="/vm-policies#ziele">VM-Sicherung → Ziele</a> ausdrücklich ein; Updates des Nodes selbst bitte direkt in Proxmox.
+{% if pve_protected %}<div class="note pve-guard" role="note"><strong>{{ icon('shield', 15) }} Proxmox-Node – geschützt.</strong> Auf diesem Host laufen die VMs (womöglich auch syschecker selbst). syschecker führt hier deshalb <strong>nie</strong> Updates, Neustarts, Paket- oder Systemänderungen aus – auch nicht über Zeitpläne, Rollouts oder Massenaktionen. Es liest nur das Inventar. Sicherungsziele richtet ein Admin unter <a href="/vm-policies#ziele">VM-Sicherung → Ziele</a> ausdrücklich ein; Updates des Nodes selbst bitte direkt in Proxmox.
   {% if may_refresh %}<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary small" type="submit">Inventar aktualisieren</button></form>
-  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Nur den syschecker-Agent auf diesem Node aktualisieren (signiert)? Das System selbst bleibt unverändert."><input type="hidden" name="type" value="agent_update"><button class="secondary small" type="submit">Nur den Agent aktualisieren</button></form></div>{% endif %}
+  {% if agent_state == 'ok' %}<span class="badge ok" style="align-self:center">{{ icon('check', 12) }} Agent aktuell ({{ host.agent_version }})</span>
+  {% elif agent_state == 'outdated' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Nur den syschecker-Agent auf diesem Node auf {{ agent_release.version }} aktualisieren (signiert)? Das System selbst bleibt unverändert."><input type="hidden" name="type" value="agent_update"><button class="small" type="submit">Nur den Agent aktualisieren ({{ host.agent_version }} → {{ agent_release.version }})</button></form>
+  {% elif agent_state == 'reinstall' %}<span class="badge warn" style="align-self:center" title="Der Agent kann sich nicht selbst aktualisieren (zu alt oder anderer Schlüssel) – einmal den Installationsbefehl in der Shell des Nodes ausführen">Agent {{ host.agent_version }} – neu installieren (Bereitstellen → Proxmox-Node)</span>{% endif %}</div>{% endif %}
 </div>{% endif %}
 {% set in_maint = (host.maintenance_until or 0) > now_ts %}
 {% if in_maint %}

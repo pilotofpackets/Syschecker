@@ -61,7 +61,21 @@ def test_bulk_schedules_and_host_page(app, client, web):
     assert update_lock_reason(host, "upgrade") and update_lock_reason(host, "agent_update")
     assert not update_lock_reason(host, "refresh") and not update_lock_reason(host, "agent_update", explicit=True)
     page = web.get(f"/hosts/{hid}").text
-    assert "Proxmox-Node – geschützt" in page and "Nur den Agent aktualisieren" in page
+    assert "Proxmox-Node – geschützt" in page
+    # Agent-Knopf nur, wenn er sich selbst aktualisieren kann und eine neuere Version da ist
+    from syschecker_server import signing
+    rel = signing.agent_release(app.state.settings)
+    assert "neu installieren" in page and "Nur den Agent aktualisieren" not in page      # ohne Update-Schlüssel
+    import json as _json
+    facts = _json.loads(db.one("SELECT facts_json FROM hosts WHERE id = ?", (hid,))["facts_json"])
+    facts["agent_update_key"] = signing.key_fingerprint(rel.get("pubkey", ""))
+    db.execute("UPDATE hosts SET facts_json = ? WHERE id = ?", (_json.dumps(facts), hid))
+    if rel.get("sig"):
+        page = web.get(f"/hosts/{hid}").text
+        assert f"Nur den Agent aktualisieren (0.11.24 → {rel['version']})" in page
+    db.execute("UPDATE hosts SET agent_version = ? WHERE id = ?", (rel["version"], hid))
+    page = web.get(f"/hosts/{hid}").text
+    assert f"Agent aktuell ({rel['version']})" in page and "Nur den Agent aktualisieren" not in page
     assert "Updates installieren</button>" not in page
     # Updates über die Host-Seite: abgelehnt, kein Job
     r = web.post(f"/hosts/{hid}/jobs", data={"type": "upgrade"}, follow_redirects=True)
