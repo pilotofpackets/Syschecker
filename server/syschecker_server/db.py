@@ -2609,8 +2609,10 @@ def _update_cves(u: dict) -> str:
     return ",".join(sorted({c for c in cves if isinstance(c, str) and _CVE_RE.match(c)}))[:4000]
 
 
-# macOS: Xcode-Simulatoren und ihre Laufzeit-Images (schreibgeschützt, immer randvoll) – kein echter Datenträger
-DEV_MOUNTS = ("/Library/Developer/",)
+# macOS: Xcode-Simulatoren, Laufzeit- und Cryptex-Abbilder (schreibgeschützt, immer randvoll) – kein Datenträger.
+# Der Agent ab 0.2.7-mac lässt alle schreibgeschützten Volumes weg; diese Liste gilt auch für ältere Agents.
+DEV_MOUNTS = ("/Library/Developer/", "/private/var/run/com.apple.security.cryptexd/",
+              "/var/run/com.apple.security.cryptexd/", "/System/Volumes/Preboot/Cryptexes/")
 
 
 def _size(v) -> int | None:

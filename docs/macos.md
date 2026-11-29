@@ -4,7 +4,7 @@ Macs (Notebooks, Arbeitsplätze) bindet syschecker **nur als Client** ein: keine
 statt offline, Jobs ohne Wartungsfenster, verwaist nach N Tagen – wie Windows- und Linux-Clients (siehe
 [clients.md](clients.md)). Eine Server-Rolle für Macs gibt es nicht.
 
-> **Stand:** macOS-Agent 0.2.6-mac. Läuft auf einem ersten echten Mac (macOS 15, Apple-Chip): Installation, Inventar,
+> **Stand:** macOS-Agent 0.2.7-mac. Läuft auf einem ersten echten Mac (macOS 15, Apple-Chip): Installation, Inventar,
 > Jobs, Mitteilungen. Auswertung der Befehlsausgaben, Signaturprüfung und Installationsskript sind zusätzlich mit
 > nachgebildeten macOS-Befehlen getestet. Neue Funktionen bitte erst auf einem Test-Mac ausprobieren.
 
@@ -88,7 +88,7 @@ Stündlich liest der Agent zusätzlich – nur lesend, nichts wird geändert:
 | **Mit dem Installer installiert** (`.pkg`, z. B. MySQL, Treiber, VPN-/Sicherheits-Agenten) mit Version, Datum, Ort – ohne Apples eigene | Reiter *Programme* | `pkgutil --pkgs`, `pkgutil --pkg-info` |
 | **Freigaben**: SSH, Bildschirmfreigabe, Entfernte Verwaltung, Datei-, Internet- und Druckerfreigabe | Übersicht → System | `launchctl print-disabled`, `cupsctl`, NAT-Einstellung |
 | **Löschbarer Speicher** (iCloud-Dateien, Caches, lokale Time-Machine-Snapshots): „dazu X löschbar“ bei Laufwerke und in der Meldung „Platte voll“ – die Warnung richtet sich weiter nach dem wirklich freien Platz | Übersicht → Laufwerke, Zustand | macOS-Volumenwerte (verfügbar für wichtige Daten minus verfügbar) |
-| **Ohne Xcode-Simulatoren:** Volumes unter `/Library/Developer/` (Simulator-Laufzeiten, schreibgeschützt und immer fast voll) zählen nicht als Laufwerke – keine Warnung, keine Prognose (ab 0.2.5-mac, der Server verwirft sie auch von älteren Agents) | – | `df -kP` |
+| **Ohne schreibgeschützte Volumes:** Systemabbilder (Xcode-Simulatoren unter `/Library/Developer/`, Cryptex-Abbilder unter `/private/var/run/com.apple.security.cryptexd/`) und eingehängte `.dmg`-Installer sind immer fast voll, laufen aber nie voll – sie zählen nicht als Laufwerke, keine Warnung, keine Prognose (ab 0.2.7-mac alle schreibgeschützten Volumes laut `mount`; der Server verwirft die Abbild-Pfade auch von älteren Agents) | – | `df -kP`, `mount` |
 | **Bluetooth** (an/aus, verbundene und gekoppelte Geräte) und **Drucker** (Standarddrucker, Adresse ohne Zugangsdaten) | Übersicht → Hardware | `system_profiler SPBluetoothDataType`, `lpstat` |
 
 ### Berechtigungen und Festplattenvollzugriff – abwägen

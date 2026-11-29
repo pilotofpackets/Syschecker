@@ -186,6 +186,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- macOS: schreibgeschützte Volumes (Cryptex-/Simulator-Abbilder, eingehängte .dmg) zählen nicht als Laufwerke
+  (Agent 0.2.7-mac per `mount`; der Server verwirft die Abbild-Pfade auch von älteren Agents).
+- Platten-Prognose: „in etwa 0 Tag(en) voll (zwischen 0 und 0)“ nach einem Sprung (macOS: anderes Volume als „/“,
+  Platte vergrößert) – solche Sprünge und Kapazitätswechsel starten die Prognose neu; nicht mehr gemeldete Volumes
+  bekommen keine Prognose; „in weniger als einem Tag“ statt „0 Tag(en)“.
 - Wiederherstellungstest vom externen Ziel: lag der Stand noch lokal in der Zwischenablage, nahm der Agent diese
   Kopie statt vom Ziel zu holen – und syschecker löschte danach die lokale Sicherung. Agent **0.11.29** holt immer
   vom Ziel unter eigenem Test-Namen; mit älteren Agents meldet der Test das und löscht nichts.
@@ -239,6 +244,7 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- macOS-Agent **0.2.7-mac**: schreibgeschützte Volumes (Systemabbilder, .dmg) werden nicht als Laufwerke gemeldet.
 - Linux-Agent **0.11.29**: Wiederherstellungstest holt immer wirklich vom externen Ziel (eigener Test-Dateiname,
   lokale Sicherung bleibt unangetastet). Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.
 - macOS-Agent **0.2.6-mac**: Größe je Programm. **0.2.5-mac**: keine Xcode-Simulatoren als Laufwerke.

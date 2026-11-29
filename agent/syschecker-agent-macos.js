@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.6-mac';
+const AGENT_VERSION = '0.2.7-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -196,7 +196,19 @@ function parseSwap(text) {
     return { total: num('total'), free: num('free') };
 }
 
-function parseDf(text) {
+// Schreibgeschützt eingehängte Volumes (Ausgabe von /sbin/mount): Systemabbilder (Cryptex, Simulatoren),
+// eingehängte .dmg-Installer – laufen nie voll und sind kein Datenträger, um den man sich kümmern muss
+function parseReadOnly(text) {
+    const ro = {};
+    for (const line of String(text || '').split('\n')) {
+        const m = /^\S+ on (.+) \(([^)]*)\)$/.exec(line.trim());
+        if (m && /(^|,\s*)read-only(,|$)/.test(m[2])) ro[m[1]] = true;
+    }
+    return ro;
+}
+
+function parseDf(text, readOnly) {
+    const ro = readOnly || {};
     const disks = [];
     const lines = String(text || '').split('\n').slice(1);
     const rows = lines.map(l => /^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s+(.+)$/.exec(l.trim())).filter(Boolean);
@@ -206,6 +218,7 @@ function parseDf(text) {
         if (!dev.startsWith('/dev/')) continue;
         if (mount.startsWith('/System/Volumes/') && mount !== '/System/Volumes/Data') continue;
         if (mount.startsWith('/Library/Developer/')) continue;     // Xcode-Simulatoren: schreibgeschützt, immer voll
+        if (ro[mount] && mount !== '/' && mount !== '/System/Volumes/Data') continue;   // Abbilder, .dmg
         if (mount === '/' && hasData) continue;              // versiegeltes System; belegt wird das Daten-Volume
         disks.push({ device: dev, mount: mount === '/System/Volumes/Data' ? '/' : mount, fstype: 'apfs',
                      total: parseInt(blocks, 10) * 1024, used: parseInt(used, 10) * 1024, free: parseInt(avail, 10) * 1024 });
@@ -1137,7 +1150,7 @@ function getReport(state) {
                     memory_kb: memKb, virtualization: /VirtualMac/i.test(hw.model) ? 'apple' : '', vendor: 'Apple',
                     uuid: hw.uuid, product: hw.model, serial: hw.serial },
         console_user: (consoleUser() || {}).name || '',
-        disks: addPurgeable(parseDf(out('/bin/df -kP')), sys.volumeCapacity ? (() => { try { return sys.volumeCapacity('/'); } catch (e) { return null; } })() : null), network: net.flat, net: net.net,
+        disks: addPurgeable(parseDf(out('/bin/df -kP'), parseReadOnly(out('/sbin/mount'))), sys.volumeCapacity ? (() => { try { return sys.volumeCapacity('/'); } catch (e) { return null; } })() : null), network: net.flat, net: net.net,
         services: [], failed_units: [],
         users: parseDsclUsers(out('/usr/bin/dscl . -readall /Users RecordName UniqueID UserShell'),
                               out('/usr/bin/dscl . -read /Groups/admin GroupMembership')),
@@ -1667,7 +1680,7 @@ function run(argv) {
 
 if (typeof module !== 'undefined') {                 // node (Tests)
     module.exports = { setSys: (s, c) => { sys = s; conf = c || conf; }, parseSysctlSec, parseLoadavg, parseVmStat,
-        parseSwap, parseDf, parseIfconfig, parseRoute, parseScutilDns, parsePs, parseLsof, parseFirewall,
+        parseSwap, parseDf, parseReadOnly, parseIfconfig, parseRoute, parseScutilDns, parsePs, parseLsof, parseFirewall,
         parseSoftwareUpdate, parseDsclUsers, parseApps, addAppSizes, parseHardware, autoUpdateState, sha512, verifyEd25519,
         parseSecurityLog, logTime,
         b64decode, compareVersion, getReport, runJobFile, startJob, sendJobResults, mainLoop, q, AGENT_VERSION,

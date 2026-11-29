@@ -175,10 +175,12 @@ def host_level_issues(db: Database, host_id: str, cfg: dict, at: float | None = 
                 continue
             days = f["days"]
             if days <= cfg["forecast_warn"]:
-                span = f" (zwischen {f['low']:.0f} und {f['high']:.0f})" if f.get("low") and f.get("high") else ""
+                lo, hi = round(f.get("low") or 0), round(f.get("high") or 0)
+                span = f" (zwischen {lo} und {hi})" if f.get("low") and f.get("high") and lo != hi else ""
+                when = "in weniger als einem Tag" if days < 1 else f"in etwa {days:.0f} Tag(en)"
                 out.append({"key": f"forecast:{mount}", "kind": "disk",
                             "severity": "critical" if days <= cfg["forecast_crit"] else "warning",
-                            "message": f"{mount} ist bei gleichem Wachstum in etwa {days:.0f} Tag(en) voll{span}"})
+                            "message": f"{mount} ist bei gleichem Wachstum {when} voll{span}"})
     if cfg.get("eol_days"):
         from . import eol
         h = db.one("SELECT os_id, os_version, os_pretty FROM hosts WHERE id = ?", (host_id,))

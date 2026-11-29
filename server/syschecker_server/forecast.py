@@ -3,7 +3,10 @@
 Verfahren (robust gegen Ausreißer und Aufräum-Zyklen, ohne Zusatzpakete):
 1. Belegung je Mount wird stündlich mitgeschrieben (``disk_samples``, 45 Tage).
 2. Pro Tag zählt das **Tagesmaximum** – so stören Logrotation, nächtliches Aufräumen oder temporäre Dateien nicht.
-3. Nach einem großen Einbruch (> 5 % der Kapazität an einem Tag, z. B. Daten gelöscht) zählt nur die Zeit danach.
+3. Nach einem großen Einbruch (> 5 % der Kapazität an einem Tag, z. B. Daten gelöscht) zählt nur die Zeit danach –
+   ebenso nach einem Sprung nach oben um mehr als 20 % an einem Tag oder einer geänderten Kapazität (anderes Volume
+   unter demselben Namen, z. B. macOS: Daten-Volume statt System-Volume als „/“, Platte vergrößert). Ein echtes
+   plötzliches Volllaufen meldet die Schwelle „Platte voll“, nicht die Prognose.
 4. Trend per **Theil-Sen-Schätzer** (Median aller paarweisen Steigungen) – ein robustes Verfahren aus der Statistik,
    das einzelne Ausreißer ignoriert. Die Spanne (25./75. Perzentil der Steigungen) ergibt „zwischen … und … Tagen“.
 5. Gerechnet wird erst ab 3 Tagen Daten; sinkt oder stagniert die Belegung, gibt es keine Prognose.
@@ -21,6 +24,8 @@ KEEP_DAYS = 45
 WINDOW_DAYS = 30
 MIN_DAYS = 3
 DROP = 0.05                   # Einbruch > 5 % der Kapazität = Neubeginn
+JUMP = 0.20                   # Sprung nach oben > 20 % der Kapazität an einem Tag = Neubeginn (Umbau, anderes Volume)
+CAP_CHANGE = 0.05             # Kapazität um > 5 % geändert = Neubeginn
 
 
 def record(db: Database, host_id: str, disks: list[dict], at: float | None = None) -> None:
@@ -71,7 +76,9 @@ def forecast(samples: list[tuple[int, int, int]]) -> dict | None:
         return None
     # nach einem großen Einbruch neu beginnen
     for i in range(len(pts) - 1, 0, -1):
-        if pts[i - 1][1] - pts[i][1] > DROP * pts[i][2]:
+        prev, cur = pts[i - 1], pts[i]
+        if prev[1] - cur[1] > DROP * cur[2] or cur[1] - prev[1] > JUMP * cur[2] \
+                or abs(cur[2] - prev[2]) > CAP_CHANGE * max(cur[2], prev[2], 1):
             pts = [(x - pts[i][0], u, c) for x, u, c in pts[i:]]
             break
     if len(pts) < MIN_DAYS or pts[-1][0] - pts[0][0] < MIN_DAYS - 1:
@@ -96,7 +103,10 @@ def for_host(db: Database, host_id: str, at: float | None = None) -> dict[str, d
                       (host_id, since)):
         by_mount.setdefault(r["mount"], []).append((r["ts"], r["used"], r["capacity"]))
     out = {}
+    recent = int((at or time.time()) - 2 * 86400)
     for mount, samples in by_mount.items():
+        if samples[-1][0] < recent:                # nicht mehr gemeldet (Volume weg oder ausgeblendet): keine Prognose
+            continue
         f = forecast(samples)
         if f:
             f["series"] = [u / c * 100 for _, u, c in daily_max(samples)][-WINDOW_DAYS:]

@@ -352,7 +352,8 @@ def test_simulator_volumes_are_not_disks():
     rep = {"disks": [{"mount": "/", "used": 400, "free": 100},
                      {"mount": "/Library/Developer/CoreSimulator/Volumes/iOS_23F77", "used": 97, "free": 3},
                      {"mount": "/Library/Developer/CoreSimulator/Cryptex/Images/bundle/SimRuntimeBundle-1", "used": 9,
-                      "free": 1}]}
+                      "free": 1},
+                     {"mount": "/private/var/run/com.apple.security.cryptexd/mnt/iOS_24A434", "used": 97, "free": 3}]}
     assert [d["mount"] for d in dbm.clean_health_facts(rep)["disks"]] == ["/"]
 
 

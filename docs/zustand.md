@@ -87,7 +87,7 @@ Drei weitere Prüfungen laufen pro Host mit (gleiche Seite, gleiche Benachrichti
 2. nach einem großen Einbruch (> 5 % der Kapazität, z. B. alte Backups gelöscht) zählt nur die Zeit danach;
 3. der Trend kommt aus dem **Theil-Sen-Schätzer** (Median aller paarweisen Steigungen) – ein robustes Statistikverfahren, das einzelne Ausreißer ignoriert. Aus dem 25./75. Perzentil der Steigungen ergibt sich die Spanne „zwischen … und … Tagen“.
 
-Eine Prognose gibt es ab 3 Tagen Daten; wächst die Belegung praktisch nicht (< 0,05 % pro Tag), steht dort „stabil“. Anzeige: Host → *Zustand*, Spalte „Prognose (30 Tage)“ mit Verlaufslinie.
+Ein Sprung nach oben um mehr als 20 % an einem Tag oder eine geänderte Kapazität (anderes Volume unter demselben Namen, Platte vergrößert) startet die Rechnung neu – echtes plötzliches Volllaufen meldet die Schwelle „Platte voll“. Volumes, die seit 2 Tagen nicht mehr gemeldet werden, bekommen keine Prognose. Eine Prognose gibt es ab 3 Tagen Daten; wächst die Belegung praktisch nicht (< 0,05 % pro Tag), steht dort „stabil“. Anzeige: Host → *Zustand*, Spalte „Prognose (30 Tage)“ mit Verlaufslinie.
 
 > **Warum kein Machine Learning?** Für „wann ist die Platte voll“ reicht ein robuster Trend – und er ist nachvollziehbar („+1,2 GB pro Tag seit 9 Tagen“). Lernende Modelle bräuchten Monate an Daten je Host, wären schwer zu erklären und würden bei den typischen Mustern (gleichmäßiges Wachstum, gelegentliches Aufräumen) nicht besser treffen. Wochenrhythmen (z. B. sonntags Vollbackup) ließen sich später ergänzen, falls nötig.
 

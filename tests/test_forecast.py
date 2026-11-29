@@ -42,6 +42,17 @@ def test_cleanup_restarts_trend():
     assert f["days"] is None and f["since_days"] == 5        # nur noch die Zeit nach dem Aufräumen zählt
 
 
+def test_jump_or_other_volume_restarts_trend():
+    # macOS: erst das kleine System-Volume als „/“, dann das Daten-Volume (gleicher Name, viel mehr belegt)
+    before = series(0.1, 6, start=10, cap=495)
+    after = [(ts + 6 * DAY, int(GiB * (460 + 0.01 * i)), 495 * GiB) for i, (ts, _, _) in enumerate(series(0, 5))]
+    f = forecast.forecast(before + after)
+    assert f["days"] is None and f["since_days"] == 5        # kein „in 0 Tagen voll“ durch den Sprung
+    # Kapazität geändert (Platte vergrößert): auch Neubeginn
+    grown = [(ts + 6 * DAY, int(GiB * (30 + 0.5 * i)), 200 * GiB) for i, (ts, _, _) in enumerate(series(0, 2))]
+    assert forecast.forecast(series(2, 6) + grown) is None   # danach erst 2 Tage: noch keine Prognose
+
+
 def test_too_little_data_and_shrinking():
     assert forecast.forecast(series(5, 2)) is None
     assert forecast.forecast([]) is None
