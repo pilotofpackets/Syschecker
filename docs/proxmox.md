@@ -307,7 +307,7 @@ Kommt beim Speichern ein Fehler, zeigt das Panel ihn oben an und behält alle Ei
 |---|---|---|
 | **Plan** | in einem aktiven Sicherungsplan | gelb, wenn es nur Proxmox-eigene Sicherungen gibt; rot ohne jede Sicherung |
 | **Aktuell** | letzte Sicherung jünger als die Warnschwelle (*Zustand → Grenzwerte → VM-Backups*) | gelb ab Warnschwelle, rot ab kritischer Schwelle oder nie gesichert |
-| **2 Orte** | Sicherungen auf mindestens zwei Speichern (bzw. Speicher und zweiter Ort) | gelb |
+| **2 Orte** | Sicherungen auf mindestens zwei Speichern (bzw. Speicher und zweiter Ort). Die **Zwischenablage** eines externen Ziels (z. B. `cloud-backup`, Dump vor dem Upload) zählt nicht als eigener Ort – Storage Box allein = 1 Ort | gelb |
 | **Außer Haus** | der zweite Ort eines Plans hatte einen erfolgreichen Lauf | gelb (kein zweiter Ort, oder noch nie / zu lange nicht erfolgreich) |
 | **Geprüft** | Sicherung auf einem angebundenen Proxmox Backup Server verifiziert | rot bei fehlgeschlagener Prüfung, sonst nur Hinweis |
 | **Getestet** | Wiederherstellung in den letzten 90 Tagen erfolgreich getestet | rot bei fehlgeschlagenem Test, sonst nur Hinweis |

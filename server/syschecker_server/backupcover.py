@@ -51,6 +51,9 @@ def overview(db: Database, at: float | None = None) -> dict:
     crit = cfg.get("vm_backup_crit") or max(warn * 3, 7)
     ignore = vmbackup._patterns(cfg.get("vm_backup_ignore", ""))
     targets = {t["id"]: t for t in backuptargets.targets(db)}
+    # Zwischenablagen externer Ziele (Dump vor dem Upload, z. B. „cloud-backup“): kein eigener Sicherungsort
+    staging = {str(t["cfg"].get("via_storage") or "") for t in targets.values()
+               if t["type"] in backuptargets.REMOTE and t["cfg"].get("via_storage")}
     plans = [p for p in vmpolicy.policies(db) if p["enabled"]]
     covered: dict[tuple, list] = {}
     tested_by: dict[tuple, list] = {}
@@ -132,7 +135,8 @@ def overview(db: Database, at: float | None = None) -> dict:
                "name": vm["name"] or f"VM {vm['vmid']}", "node": vm["node"], "status": vm["status"],
                "host_id": vm["host_id"], "plans": [p["name"] for p in my_plans],
                "last": (last or {}).get("time"), "last_storage": (last or {}).get("storage") or "",
-               "last_size": (last or {}).get("size"), "storages": storages, "count": len(backups),
+               "last_size": (last or {}).get("size"), "storages": [x for x in storages if x not in staging],
+               "staging": [x for x in storages if x in staging], "count": len(backups),
                "offsite": offsite, "pbs": pbs_state,
                "test": {"ts": test["ts"], "ok": bool(test["ok"]), "message": test["message"]} if test else None,
                "test_planned": bool(tested_by.get(key))}
@@ -178,10 +182,13 @@ def _rate(row: dict, at: float, warn: float, crit: float) -> dict:
     else:
         add("fresh", "crit" if age >= crit else "warn", f"letzte Sicherung vor {_ago(age)}")
     good_offsite = [o for o in row["offsite"] if o["last"] and _days(o["last"], at) <= warn + OFFSITE_SLACK]
+    # gezählt: eigene Backup-Storages (PBS, NAS …) und das externe Ziel – die Zwischenablage vor dem Upload nicht,
+    # sie ist nur eine Durchgangsstation auf dem Node
     places = len(set(row["storages"])) + (1 if good_offsite else 0)
+    note = f" (Zwischenablage {', '.join(row.get('staging') or [])} zählt nicht)" if row.get("staging") else ""
     add("places", "ok" if places >= 2 else "warn",
-        f"{pl_count(places, 'Ort|Orte')}: " + ", ".join(row["storages"] + [o["target"] for o in good_offsite]) if places
-        else "keine Sicherung vorhanden")
+        (f"{pl_count(places, 'Ort|Orte')}: " + ", ".join(row["storages"] + [o["target"] for o in good_offsite]) + note)
+        if places else "keine Sicherung vorhanden" + note)
     bad_check = next((o for o in row["offsite"] if o["check"] and not o["check"]["ok"]), None)
     if bad_check:
         add("offsite", "crit", f"{bad_check['target']}: Prüfung am Ziel fehlgeschlagen – {bad_check['check']['message'][:120]}")

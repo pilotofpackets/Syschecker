@@ -201,6 +201,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- Sicherungs-Übersicht „2 Orte“: Die Zwischenablage eines externen Ziels (z. B. `cloud-backup`, Dump vor dem Upload
+  zur Storage Box) zählte als eigener Ort. Jetzt nicht mehr – Storage Box allein = 1 Ort (mit Hinweis).
 - macOS: schreibgeschützte Volumes (Cryptex-/Simulator-Abbilder, eingehängte .dmg) zählen nicht als Laufwerke
   (Agent 0.2.7-mac per `mount`; der Server verwirft die Abbild-Pfade auch von älteren Agents).
 - Platten-Prognose: „in etwa 0 Tag(en) voll (zwischen 0 und 0)“ nach einem Sprung (macOS: anderes Volume als „/“,

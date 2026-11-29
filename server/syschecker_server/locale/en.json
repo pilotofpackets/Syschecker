@@ -1,6 +1,7 @@
 {
  "patterns": {
   "  Replikation → {0}: {1} ({2}, Verzögerung {3})": "  Replication → {0}: {1} ({2}, lag {3})",
+  " (Zwischenablage {0} zählt nicht)": " (staging {0} does not count)",
   " (anderes Betriebssystem: {0})": " (different operating system: {0})",
   " (erlaubt: {0})": " (allowed: {0})",
   " (geholte Datei {0} nicht gelöscht: {1} – syschecker versucht es später erneut)": " (fetched file {0} not deleted: {1} – syschecker will retry later)",

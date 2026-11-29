@@ -103,5 +103,11 @@ def test_external_target_only_counts(app, web, pve):
     states = {c["key"]: c["state"] for c in row["checks"]}
     assert states["fresh"] == "ok" and states["offsite"] == "ok", row["gaps"]
     assert row["last_storage"] == "Storage Box" and "noch nie gesichert" not in " ".join(row["gaps"])
+    # die lokale Kopie in der Zwischenablage (cloud-backup) ist kein zweiter Ort: Storage Box allein = 1 Ort
+    _set_backups(db, vm, ("cloud-backup", 0.5))
+    row = backupcover.overview(db)["vms"][0]
+    places = next(c for c in row["checks"] if c["key"] == "places")
+    assert places["state"] == "warn" and places["detail"].startswith("1 Ort: Storage Box")
+    assert "Zwischenablage cloud-backup zählt nicht" in places["detail"]
     assert not any(v["vmid"] == vm["vmid"] for v in vmbackup.evaluate(db, dict(vmbackup.health.config(db),
                                                                                vm_backup_days=2)))

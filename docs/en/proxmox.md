@@ -452,7 +452,7 @@ different storages, 1 of them off-site) and shows six points per VM:
 |---|---|---|
 | **Plan** | in an active backup plan | yellow if there are only Proxmox's own backups; red without any backup |
 | **Current** | last backup younger than the warning threshold (*State → Thresholds → VM backups*) | yellow from the warning threshold, red from the critical threshold or never backed up |
-| **2 places** | backups on at least two storages (or storage and second place) | yellow |
+| **2 places** | backups on at least two storages (or storage and second place). The **staging storage** of an external target (e.g. `cloud-backup`, the dump before upload) does not count as a separate place – Storage Box alone = 1 place | yellow |
 | **Off-site** | an external target (target 1 or second place of a plan, "Back up now") had a successful run | yellow (no external target, or never / not for too long successful) |
 | **Verified** | backup verified on a connected Proxmox Backup Server | red if verification failed, otherwise only a note |
 | **Tested** | restore successfully tested within the last 90 days | red if the test failed, otherwise only a note |
