@@ -519,7 +519,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/system/updater-token` | admin | New token for the updater (replaces an old one) – shown in plain text only once; for tools/install-updater.sh. |
 | GET | `/api/v1/tasks` | viewer | Server tasks: what syschecker runs itself (VM backup plans, “back up now”, restores, moves, VM actions, snapshots, backup of syschecker, updates) – without log; ``status`` = running / success / failed / cancelled. Shown  |
 | GET | `/api/v1/tasks/{task_id}` | viewer | One server task with its log (``output``). |
-| POST | `/api/v1/tasks/{task_id}/cancel` | operator | Laufende Server-Aufgabe abbrechen – Sicherungspläne, „Jetzt sichern“, Snapshot-Pläne, Wiederherstellungstests. Eine laufende Proxmox-Sicherung (vzdump) wird gestoppt; Snapshot und Zurückspielen laufen zu Ende, danach hör |
+| POST | `/api/v1/tasks/{task_id}/cancel` | operator | Cancel a running server task – backup plans, "Back up now", snapshot plans, restore tests. A running Proxmox backup (vzdump) is stopped; snapshots and restores finish, then the task stops. 409 if it is not (or no longer) |
 | GET | `/api/v1/update-guards` | viewer | Checked Docker/Git updates (newest first): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, plus snapshot, checks, job IDs (update, check, check after rollback), message an |
 | POST | `/api/v1/updater/backup` | signed in | For the updater: back up the database before the update (like Administration → Backup). |
 | GET | `/api/v1/updater/poll` | signed in | For the updater: has an update been requested? -> {"update": "0.14.0" / null, "current": "0.13.0"} |
