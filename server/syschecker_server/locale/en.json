@@ -1615,6 +1615,7 @@
   "AD: Server oder Basis-DN fehlt": "AD: server or base DN missing",
   "ALLE Konten inkl. System": "ALL accounts incl. system",
   "API-Adresse": "API address",
+  "API-Doku /api/docs – static/swagger/ (Lizenz: static/swagger/LICENSE)": "API docs /api/docs – static/swagger/ (license: static/swagger/LICENSE)",
   "API-Token ungültig, abgelaufen oder widerrufen": "API token invalid, expired or revoked",
   "API-Tokens aller Benutzer": "API tokens of all users",
   "APNs-Gerätetoken ungültig (Hex erwartet)": "APNs device token invalid (hex expected)",

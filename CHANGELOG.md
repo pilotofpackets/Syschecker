@@ -8,6 +8,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Alles lokal im Browser:** Die API-Doku (`/api/docs`) lädt Swagger UI nicht mehr vom CDN, sondern aus
+  `static/swagger/`. Eine Content-Security-Policy lässt den Browser nur noch Inhalte vom eigenen Server laden
+  (keine Web-Schriften, kein CDN, keine fremden Bilder); ein Test hält das fest.
+- Proxmox-Node: „Nur den Agent aktualisieren“ nur, wenn eine neuere Version da ist (mit alt → neu), sonst „Agent
+  aktuell“.
 - **Kein Neustart mitten in einer Sicherung:** Ein angefordertes syschecker-Update wartet, bis laufende Sicherungen,
   Wiederherstellungen und Umzüge fertig sind; „Aktualisieren“ beim Git-Projekt von syschecker selbst wird solange
   abgelehnt (mit Hinweis, was läuft). API-Override `{"force": true}`.

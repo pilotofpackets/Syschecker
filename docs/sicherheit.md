@@ -282,6 +282,7 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 - Sessions: signiertes Cookie, `HttpOnly`, `SameSite=Strict`, gebunden an eine Sitzungsgeneration. Passwortwechsel, Deaktivierung **und Abmelden** beenden alle Sitzungen sofort.
 - 2FA-Pflicht gilt auch für persönliche API-Tokens; den zweiten Faktor wechseln geht nur nach Deaktivieren mit Passwort.
 - CSRF: POST-Anfragen mit fremdem `Origin` werden abgelehnt.
+- **Nichts aus dem Internet im Browser:** Oberfläche und API-Doku (`/api/docs`, Swagger UI aus `static/swagger/`) laden Skripte, Stile, Schriften und Bilder nur vom eigenen Server – keine Web-Schriften, kein CDN. Eine **Content-Security-Policy** (`default-src 'self'`, Bilder nur eigene und `data:`, `frame-ancestors 'self'`) lässt den Browser alles andere verweigern; dazu `X-Content-Type-Options: nosniff` und `Referrer-Policy: same-origin`. (Der Server selbst holt nur Kataloge, die du einschaltest – Lücken, Programmversionen, Support-Ende –, siehe jeweilige Einstellung.)
 - Ausgaben werden HTML-escaped (Jinja-Autoescape). Daten von Agents oder Proxmox (Hostnamen, Cron-Benutzer, VM-Namen) landen nie in JavaScript – Sicherheitsabfragen stehen als `data-confirm`-Attribut.
 - Ein bekannter Host (gleiche Machine-ID) wird nur mit seinem bisherigen Token neu verschlüsselt; ohne landet die Anmeldung in der Freigabeliste.
 - Proxmox-VMs werden Hosts über Bauplan, dann SMBIOS-UUID und erst zuletzt über eine eindeutige MAC zugeordnet – ein Host kann sich keine fremde VM „holen“ (Snapshots, Neu-Aufsetzen).

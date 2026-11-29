@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**755 Routen**, davon 431 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 399 API · 299 Weboberfläche.
+**754 Routen**, davon 431 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 399 API · 299 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -28,7 +28,6 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/windows/setup/log` | ingest + web | Bauplan-Token (SMBIOS-Seriennummer der VM) |
 | GET | `/boot` | web | öffentlich (Boot-Dateien, nur Lesen; Installationsnetz) |
 | GET | `/ca.crt` | ingest + web | öffentlich: CA-Zertifikat (öffentlicher Teil) |
-| GET | `/docs/oauth2-redirect` | web | öffentlich (nur aus Admin-Netzen): Teil der API-Beschreibung |
 | GET | `/healthz` | ingest + web | öffentlich: Lebenszeichen ohne Inhalt |
 | GET | `/install.sh` | ingest + web | Registrierungs-Token als Parameter (Skript ohne Geheimnisse) |
 | GET | `/login` | web | Anmeldeseite: Passwort, 2FA, LDAP, SSO; Sperren nach Fehlversuchen |

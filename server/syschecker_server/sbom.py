@@ -109,8 +109,16 @@ def agent_components(agent_dir: str | None) -> list[dict]:
     return out
 
 
+# Mitgelieferte Fremd-Dateien (lokal statt vom CDN, siehe main.py /api/docs)
+VENDORED = [{"type": "library", "bom-ref": "pkg:npm/swagger-ui-dist@5.17.14", "name": "swagger-ui-dist",
+             "version": "5.17.14", "purl": "pkg:npm/swagger-ui-dist@5.17.14",
+             "licenses": [{"license": {"id": "Apache-2.0"}}],
+             "description": "API-Doku /api/docs – static/swagger/ (Lizenz: static/swagger/LICENSE)"}]
+
+
 def build(agent_dir: str | None = None, include_os: bool = True, runner=subprocess.run) -> dict:
-    components = python_components() + agent_components(agent_dir) + (os_components(runner) if include_os else [])
+    components = python_components() + VENDORED + agent_components(agent_dir) + \
+        (os_components(runner) if include_os else [])
     main = {"type": "application", "bom-ref": "syschecker-server", "name": "syschecker-server",
             "version": __version__, "purl": f"pkg:generic/syschecker-server@{__version__}",
             "externalReferences": [{"type": "vcs", "url": "https://github.com/pilotofpackets/System-Checker"}]}

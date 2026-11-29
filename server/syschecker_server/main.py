@@ -98,6 +98,11 @@ def bootstrap(db: Database, settings: Settings) -> None:
     categories.seed_defaults(db)
 
 
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
+       "base-uri 'self'; frame-ancestors 'self'")
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     tlsctx.configure(settings.ca_file)
@@ -180,7 +185,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if coordinator:
             coordinator.stop()
 
-    app = FastAPI(title="syschecker", version=__version__, docs_url="/api/docs", redoc_url=None, lifespan=lifespan)
+    # API-Doku (Swagger UI) aus static/swagger – nichts vom CDN (FastAPI lädt sie sonst von cdn.jsdelivr.net)
+    app = FastAPI(title="syschecker", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
+
+    @app.get("/api/docs", include_in_schema=False)
+    def api_docs():
+        from fastapi.openapi.docs import get_swagger_ui_html
+        return get_swagger_ui_html(openapi_url=app.openapi_url, title="syschecker – API",
+                                   swagger_js_url="/static/swagger/swagger-ui-bundle.js",
+                                   swagger_css_url="/static/swagger/swagger-ui.css",
+                                   swagger_favicon_url="/static/swagger/favicon-32x32.png")
     app.state.db = db
     from .scheduling import timezone as _server_tz
     usertz.set_server_zone(_server_tz(db))          # Zeiten außerhalb einer Anfrage (Protokolle, Meldungen)
@@ -223,6 +237,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response = await call_next(request)
         if request.url.scheme == "https":
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if response.headers.get("content-type", "").startswith("text/html"):
+            # alles nur vom eigenen Server – der Browser lädt nichts aus dem Internet (Schriften, Skripte, Bilder)
+            response.headers.setdefault("Content-Security-Policy", CSP)
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("Referrer-Policy", "same-origin")
         return response
 
     @app.middleware("http")
