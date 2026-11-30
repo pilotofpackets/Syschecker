@@ -168,3 +168,59 @@ def test_agent_allows_fetch_only_on_proxmox_node(monkeypatch):
     st, _, out, _ = agent.execute_job({"type": "pve_restore_fetch", "params": {}}, None, {}, {})
     assert st == "failed" and "kein Proxmox-Node" in out
     assert "pve_restore_fetch" in agent.PVE_ALLOWED_JOBS
+
+
+def test_agent_fetch_reassembles_raw_images(tmp_path, monkeypatch):
+    """Rohabbilder: restic restore in ein eigenes Verzeichnis, vma create setzt die .vma-Datei zusammen, das
+    Verzeichnis ist danach weg. Platz: Platten und .vma-Datei."""
+    import pytest
+    monkeypatch.setattr(agent, "PVE_CONF_DIR", str(tmp_path / "conf"))
+    (tmp_path / "conf").mkdir()
+    (tmp_path / "conf" / "box-up.conf").write_text("MODE=restic\nREPO='s3:https://s3.example/b'\nKEEP=7\n"
+                                                   "PASSFILE=/etc/x.pass\n")
+    dump = tmp_path / "dump"
+    dump.mkdir()
+    raw_name = NAME.replace(".vma", ".raw")
+    path = "/var/lib/vz/box-up/dump/" + raw_name
+    vma_calls = []
+
+    def run(cmd, timeout=600, env=None, check=False):
+        if cmd[:2] == ["pvesm", "path"]:
+            return 0, str(dump / cmd[2].split("/", 1)[1]) + "\n", ""
+        if cmd[-2:] == ["restore", "--help"]:
+            return 0, "  --sparse   restore files as sparse\n", ""
+        if "vma" in cmd and "create" in cmd:
+            vma_calls.append(cmd[cmd.index("vma"):])
+            open(cmd[cmd.index("create") + 1], "wb").write(b"NEUE-VMA")
+            return 0, "", ""
+        return 0, "", ""
+    monkeypatch.setattr(agent, "run", run)
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "restic").write_text(
+        "#!/bin/bash\necho \"$@\" > %s\nt=\"$4\"\nd=\"$t%s\"\nmkdir -p \"$d\"\n"
+        "echo conf > \"$d/qemu-server.conf\"\necho fw > \"$d/qemu-server.fw\"\n"
+        "head -c 100 /dev/zero > \"$d/disk-drive-scsi0.raw\"\nhead -c 100 /dev/zero > \"$d/disk-drive-efidisk0.raw\"\n"
+        % (tmp_path / "args", path))
+    (fake_bin / "vma").write_text("#!/bin/bash\nexit 0\n")
+    for b in fake_bin.iterdir():
+        b.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ['PATH']}")
+    monkeypatch.setattr(agent, "PVE_FETCH_RESERVE", 0)
+    monkeypatch.setattr(agent, "PVE_FETCH_RESERVE_PCT", 0)
+    item = {"id": "a1b2c3d4", "name": raw_name, "path": path, "size": 9, "raw": True}
+    rc, out, _ = agent.pve_restore_fetch({"storage": "box-up", "item": item})
+    assert rc == 0 and out.startswith(f"syschecker-fetch: OK {TNAME} 8 (vom Ziel geholt, aus Rohabbildern")
+    assert (dump / TNAME).read_bytes() == b"NEUE-VMA"
+    assert list(dump.iterdir()) == [dump / TNAME]                         # kein Arbeitsverzeichnis übrig
+    args = (tmp_path / "args").read_text().split()
+    assert args[:2] == ["restore", "a1b2c3d4"] and "--sparse" in args
+    v = vma_calls[0]
+    assert v[2] == str(dump / (".syschecker-fetch-%d" % os.getpid())) and v.count("-c") == 2
+    assert [a.split("=")[0] for a in v if "=" in a] == ["drive-efidisk0", "drive-scsi0"]
+    # vma fehlt: klarer Fehler, nichts bleibt liegen
+    (fake_bin / "vma").unlink()
+    (dump / TNAME).unlink()
+    with pytest.raises(RuntimeError, match="vma fehlt"):
+        agent.pve_restore_fetch({"storage": "box-up", "item": item})
+    assert list(dump.iterdir()) == []

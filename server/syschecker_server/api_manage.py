@@ -167,7 +167,8 @@ def target_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role
     """Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"},
     {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …} oder Restic auf einer
     Storage Box mit Passwort: {"type": "restic", "restic_repo": "sftp://u1@u1.your-storagebox.de:23//home/restic",
-    "restic_sftp_pass": …, "restic_known_host": "ssh-ed25519 …", "encrypt_pass": …} (statt Passwort: restic_key)."""
+    "restic_sftp_pass": …, "restic_known_host": "ssh-ed25519 …", "encrypt_pass": …} (statt Passwort: restic_key).
+    Borg/Restic: "raw": true sichert VM-Platten als Rohabbilder (bessere Deduplizierung, Agent ab 0.11.30)."""
     try:
         data = backuptargets.clean(db, body)
     except ValueError as e:
@@ -196,7 +197,8 @@ def target_update(tid: int, body: dict[str, Any] = Body(...), user: str = Depend
 def target_items(tid: int, vmid: int | None = None, user: str = Depends(api_role("admin")),
                  db: Database = Depends(get_db)):
     """Was am externen Ziel liegt (vom Proxmox-Node nach jedem Sicherungslauf gemeldet): {"ts": Stand, "items":
-    [{vmid, id, ts, name, size, restore_commands}]}, neueste zuerst; optional nur eine VM. restore_commands holt den
+    [{vmid, id, ts, name, size, raw, restore_commands}]}, neueste zuerst (raw: Rohabbilder – restore_commands setzt sie
+    wieder zu einer .vma-Datei zusammen); optional nur eine VM. restore_commands holt den
     Stand auf einem Node (als root) in die Zwischenablage – danach POST /proxmox/vms/{cluster}/{vmid}/restore.
     "ts": null, solange das Ziel noch nichts gemeldet hat."""
     t = backuptargets.get(db, tid)

@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.29"
+AGENT_VERSION = "0.11.30"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -5472,7 +5472,7 @@ phase="${1:-}"; vmid="${3:-}"
 case "$phase" in backup-end|job-end) ;; *) exit 0 ;; esac
 conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 [ -f "$conf" ] || exit 0
-REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0; RAW=0
 # shellcheck source=/dev/null
 . "$conf"
 case "$BWLIMIT" in ''|*[!0-9]*) BWLIMIT=0 ;; esac   # Bandbreite in KiB/s (0 = unbegrenzt)
@@ -5575,6 +5575,38 @@ if [ "$phase" = job-end ]; then
 fi
 file="${TARGET:-${TARFILE:-}}"
 if [ -z "$file" ] || [ ! -f "$file" ]; then echo "syschecker-upload: FEHLER Sicherungsdatei nicht gefunden"; exit 1; fi
+# Rohabbilder (RAW=1, nur Borg/Restic und unkomprimierte VM-Sicherungen .vma): die Platten als einzelne Dateien
+# entpacken und diese sichern – Blöcke stehen dann jedes Mal an derselben Stelle, unveränderte Teile erkennt das
+# Ziel sicher wieder. Braucht vorübergehend so viel Platz wie die Sicherung selbst; reicht er nicht, wird wie bisher
+# die .vma-Datei gesichert. Das entpackte Verzeichnis wird am Ende immer gelöscht.
+src="$file"; raw=""; vmasize=0
+trap '[ -n "$raw" ] && rm -rf "$raw"' EXIT
+if [ "$RAW" = 1 ] && { [ "$MODE" = borg ] || [ "$MODE" = restic ]; }; then
+  case "$file" in
+    *.vma)
+      dir="$(dirname "$file")"
+      find "$dir" -maxdepth 1 -type d -name "vzdump-qemu-$vmid-*.raw" -exec rm -rf {} + 2>/dev/null   # Reste
+      vmasize="$(stat -c %s "$file")"
+      avail="$(df -P -k "$dir" | awk 'NR == 2 { print $4 }')"; avail=$(( ${avail:-0} * 1024 ))
+      reserve=$(( 2 * 1024 * 1024 * 1024 ))
+      if ! command -v vma >/dev/null 2>&1; then
+        echo "syschecker-raw: vma fehlt auf Node $(hostname) – sichere die .vma-Datei"
+      elif [ "$avail" -lt $(( vmasize + reserve )) ]; then
+        echo "syschecker-raw: zu wenig Platz in der Zwischenablage für Rohabbilder (frei $(( avail >> 30 )) GiB," \
+          "nötig $(( (vmasize + reserve) >> 30 )) GiB) – sichere die .vma-Datei"
+      else
+        raw="${file%.vma}.raw"
+        echo "syschecker-progress: Platten werden als Rohabbilder entpackt (bessere Deduplizierung)"
+        nio=(nice -n 10); command -v ionice >/dev/null 2>&1 && nio+=(ionice -c2 -n7)
+        if out="$("${nio[@]}" vma extract "$file" "$raw" 2>&1)"; then src="$raw"
+        else
+          echo "syschecker-raw: Entpacken fehlgeschlagen ($(printf '%s' "$out" | tail -n 1)) – sichere die .vma-Datei"
+          rm -rf "$raw"; raw=""
+        fi
+      fi ;;
+    *.vma.*) echo "syschecker-raw: Sicherung ist komprimiert – Rohabbilder nur bei unkomprimierter Sicherung" ;;
+  esac
+fi
 if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, verschlüsselt mit repokey (falls Passphrase)
   export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
   [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
@@ -5585,7 +5617,11 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
     if borg create --help 2>/dev/null | grep -q -- --upload-ratelimit; then bl=(--upload-ratelimit "$BWLIMIT")
     else bl=(--remote-ratelimit "$BWLIMIT"); fi
   fi
-  borg create "${bl[@]}" --stats --compression auto,zstd,3 "::$arch" "$file" 2>&1 | awk '
+  if [ -n "$raw" ]; then                 # Rohabbilder: Archiv „….raw“, feste 4-MiB-Blöcke (Borg 1.2+) passen zu Platten
+    arch="$arch.raw"; bl+=(--comment "syschecker-raw vma-size=$vmasize")
+    borg create --help 2>/dev/null | grep -q 'fixed' && bl+=(--chunker-params fixed,4194304)
+  fi
+  borg create "${bl[@]}" --stats --compression auto,zstd,3 "::$arch" "$src" 2>&1 | awk '
     /^This archive:/ { print "syschecker-stats: neu übertragen " $(NF-1) " " $NF " von " $3 " " $4 " (nur Änderungen)"; fflush() }
     { print; fflush() }'
   if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
@@ -5593,7 +5629,7 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
   borg compact >/dev/null 2>&1 || true
   # unkomprimierte Datei in der Zwischenablage nicht aufheben (die Sicherung liegt dedupliziert im Repository)
   rm -f "$file"
-  echo "syschecker-upload: OK $arch -> $REPO (Borg, dedupliziert)"; exit 0
+  echo "syschecker-upload: OK $arch -> $REPO (Borg, ${raw:+Rohabbilder, }dedupliziert)"; exit 0
 fi
 if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die letzten KEEP Stände
   export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
@@ -5607,7 +5643,8 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   tags=(--tag syschecker --tag "vmid-$vmid")
   vmname="$(printf '%s' "${HOSTNAME:-}" | tr -cd 'A-Za-z0-9._-' | cut -c1-60)"   # VM-Name (setzt vzdump)
   [ -n "$vmname" ] && tags+=(--tag "name-$vmname")
-  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json "${tags[@]}" "$file" 2>&1 | awk '
+  [ -n "$raw" ] && tags+=(--tag raw --tag "vmasize-$vmasize")
+  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json "${tags[@]}" "$src" 2>&1 | awk '
     /"message_type":"status"/ { if (match($0, /"percent_done":[0-9.eE+-]+/)) { p = int(substr($0, RSTART + 15, RLENGTH - 15) * 100)
         if (p != last) { print "syschecker-progress: Restic " p " % geprüft (überträgt nur Änderungen)"; fflush(); last = p } } next }
     /"message_type":"summary"/ { a = t = -1
@@ -5624,9 +5661,9 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   # alle Stände dieser VM als eine Gruppe (der Name-Tag kann sich ändern, ältere Stände haben keinen)
   restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by '' --keep-last "$KEEP" --prune || true
   rm -f "$file"
-  echo "syschecker-upload: OK $(basename "$file") -> $REPO (Restic, dedupliziert)"; exit 0
+  echo "syschecker-upload: OK $(basename "$src") -> $REPO (Restic, ${raw:+Rohabbilder, }dedupliziert)"; exit 0
 fi
-name="$(basename "$file")"; src="$file"; tmp=""
+name="$(basename "$file")"; tmp=""
 trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
 if [ -n "$PASSFILE" ]; then
   tmp="$(mktemp "$(dirname "$file")/.syschecker-upload.XXXXXX")"
@@ -5784,6 +5821,8 @@ def pve_backup_setup(params: dict) -> tuple:
         settings.append("REMOTE=%s" % shlex.quote(_pve_line(params.get("remote"), "Ziel")))
     else:
         settings.append("REPO=%s" % shlex.quote(_pve_line(params.get("repo"), "Repository")))
+    if mode in ("restic", "borg") and params.get("raw") is True:
+        settings.append("RAW=1")              # VM-Platten als Rohabbilder sichern (bessere Deduplizierung)
     if files.get("pass"):
         settings.append("PASSFILE=%s.pass" % conf)
     if files.get("key"):
@@ -5828,6 +5867,8 @@ def pve_backup_setup(params: dict) -> tuple:
 
 _PVE_DUMP_RE = re.compile(r"^vzdump-(qemu|lxc)-\d{1,9}-\d{4}_\d\d_\d\d-\d\d_\d\d_\d\d"
                           r"\.(vma|tar)(\.(zst|lzo|gz))?(\.enc)?$")
+_PVE_RAW_RE = re.compile(r"^vzdump-qemu-\d{1,9}-\d{4}_\d\d_\d\d-\d\d_\d\d_\d\d\.raw$")   # Rohabbilder (Verzeichnis)
+_PVE_DISK_RE = re.compile(r"^disk-(drive-[a-z]+\d{1,3})\.raw$")
 _PVE_ID_RE = re.compile(r"^[0-9a-f]{8,64}$")
 PVE_FETCH_RESERVE = 5 * 1024 ** 3          # so viel bleibt mindestens frei …
 PVE_FETCH_RESERVE_PCT = 10                 # … bzw. so viel Prozent des Dateisystems
@@ -5873,9 +5914,10 @@ def pve_restore_fetch(params: dict) -> tuple:
                 k, _, v = line.strip().partition("=")
                 env[k] = v
     arch = ""
+    raw = mode == "restic" and bool(_PVE_RAW_RE.match(name))     # Rohabbilder: Verzeichnis statt einer Datei
     if mode == "borg":                 # Archivname ohne Endung – die Datei im Archiv verrät den echten Namen
         arch = name
-        if not re.match(r"^vzdump-(qemu|lxc)-\d{1,9}-\d{4}_\d\d_\d\d-\d\d_\d\d_\d\d$", arch):
+        if not re.match(r"^vzdump-(qemu|lxc)-\d{1,9}-\d{4}_\d\d_\d\d-\d\d_\d\d_\d\d(\.raw)?$", arch):
             raise ValueError("Borg-Archiv ungültig")
         env.update({"BORG_REPO": conf.get("REPO", ""), "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "yes"})
         if ssh:
@@ -5884,12 +5926,18 @@ def pve_restore_fetch(params: dict) -> tuple:
             env["BORG_PASSCOMMAND"] = "cat %s" % conf["PASSFILE"]
         rc, so, se = run(["borg", "list", "--short", "::" + arch], timeout=600, env=env)
         inner = [x for x in (so or "").splitlines() if x.strip()] if rc == 0 else []
-        if len(inner) != 1:
+        raw = arch.endswith(".raw")
+        if not inner or (len(inner) != 1 and not raw):
             raise RuntimeError("Borg-Archiv %s nicht lesbar: %s" % (arch, (se or so).strip()[-300:]))
-        name = os.path.basename(inner[0].strip())
-    if not _PVE_DUMP_RE.match(name):
+        name = arch if raw else os.path.basename(inner[0].strip())
+    if raw:
+        if not _PVE_RAW_RE.match(name):
+            raise ValueError("Name der Sicherung ungültig")
+        final_name = name[:-4] + ".vma"          # wird wieder zu einer .vma-Datei zusammengesetzt
+    elif not _PVE_DUMP_RE.match(name):
         raise ValueError("Name der Sicherung ungültig")
-    final_name = name[:-4] if name.endswith(".enc") else name
+    else:
+        final_name = name[:-4] if name.endswith(".enc") else name
     # eigener Dateiname für den Test (Datum 1970-01-01): so wird immer wirklich vom Ziel geholt – auch wenn die
     # lokale Kopie desselben Stands noch in der Zwischenablage liegt –, und das Löschen nach dem Test trifft nie
     # eine echte Sicherung. Als „ältester Stand“ verdrängt die Datei auch beim Aufräumen von Proxmox nichts.
@@ -5915,7 +5963,11 @@ def pve_restore_fetch(params: dict) -> tuple:
         if size is None:
             rc, so, _ = run(["borg", "info", "--json", "::" + arch], timeout=600, env=env)
             try:
-                size = int(json.loads(so)["archives"][0]["stats"]["original_size"]) if rc == 0 else None
+                info = json.loads(so)["archives"][0] if rc == 0 else {}
+                # Rohabbilder: der Hook schreibt die Größe der .vma-Datei in den Kommentar (die Platten sind dünn
+                # belegt, original_size zählt die volle Plattengröße)
+                m = re.search(r"vma-size=(\d+)", str(info.get("comment") or ""))
+                size = int(m.group(1)) if m and int(m.group(1)) > 0 else int(info["stats"]["original_size"])
             except (ValueError, KeyError, IndexError, TypeError):
                 size = None
         cmd = ["borg", "extract", "--stdout", "::" + arch]
@@ -5927,7 +5979,7 @@ def pve_restore_fetch(params: dict) -> tuple:
     st = os.statvfs(folder)
     free, total = st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
     reserve = max(PVE_FETCH_RESERVE, total * PVE_FETCH_RESERVE_PCT // 100)
-    need = size * (2 if name.endswith(".enc") else 1) + reserve
+    need = size * (2 if name.endswith(".enc") or raw else 1) + reserve   # Rohabbilder: Platten + .vma-Datei
     if free < need:
         raise RuntimeError("zu wenig Platz in der Zwischenablage %s: frei %.1f GiB, nötig %.1f GiB (Sicherung %.1f GiB "
                            "plus Reserve) – nichts geholt, der Node bleibt unberührt"
@@ -5935,6 +5987,15 @@ def pve_restore_fetch(params: dict) -> tuple:
     nice = ["nice", "-n", "10"] + (["ionice", "-c2", "-n7"] if shutil.which("ionice") else [])
     tmp = os.path.join(folder, ".syschecker-fetch-%d" % os.getpid())
     full_env = dict(os.environ, LC_ALL="C", **env)
+    if raw:
+        got = _pve_fetch_raw(cmd, mode, arch, name, folder, tmp, nice, full_env)
+        try:
+            os.replace(tmp, target)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        return 0, "syschecker-fetch: OK %s %d (vom Ziel geholt, aus Rohabbildern zusammengesetzt)\n" % (
+            final_name, got), ""
     try:
         with open(tmp, "wb") as fh:
             proc = subprocess.run(nice + cmd, stdout=fh, stderr=subprocess.PIPE, env=full_env, timeout=6 * 3600)
@@ -5959,6 +6020,46 @@ def pve_restore_fetch(params: dict) -> tuple:
         if os.path.exists(tmp):
             os.remove(tmp)
     return 0, "syschecker-fetch: OK %s %d (vom Ziel geholt)\n" % (final_name, got), ""
+
+
+def _pve_fetch_raw(cmd: list, mode: str, arch: str, name: str, folder: str, tmp: str, nice: list, env: dict) -> int:
+    """Rohabbilder vom Ziel in ein eigenes Verzeichnis der Zwischenablage holen und mit „vma create“ wieder zu einer
+    .vma-Datei (tmp) zusammensetzen. Das Verzeichnis wird in jedem Fall gelöscht. -> Größe der .vma-Datei"""
+    if not shutil.which("vma"):
+        raise RuntimeError("vma fehlt auf diesem Node – Rohabbilder lassen sich nicht zusammensetzen")
+    work = tmp + ".d"
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work, mode=0o700)
+    try:
+        if mode == "restic":            # restic restore <id> statt dump; dünn belegte Platten bleiben dünn (--sparse)
+            sid, rest = cmd[cmd.index("dump") + 1], cmd[:cmd.index("dump")]
+            _, help_text, _ = run(rest + ["restore", "--help"], timeout=60)
+            cmd = rest + ["restore", sid, "--target", work] + (["--sparse"] if "--sparse" in (help_text or "") else [])
+        else:
+            cmd = ["borg", "extract", "--sparse", "::" + arch]
+        proc = subprocess.run(nice + cmd, cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
+                              timeout=6 * 3600)
+        if proc.returncode != 0:
+            raise RuntimeError("Holen fehlgeschlagen: %s" % proc.stderr.decode("utf-8", "replace").strip()[-500:])
+        found = [os.path.join(r, d) for r, dirs, _ in os.walk(work) for d in dirs if d == name]
+        if len(found) != 1:
+            raise RuntimeError("Rohabbilder %s im geholten Stand nicht gefunden" % name)
+        src = found[0]
+        disks = sorted(f for f in os.listdir(src) if _PVE_DISK_RE.match(f))
+        if not disks or not os.path.isfile(os.path.join(src, "qemu-server.conf")):
+            raise RuntimeError("Rohabbilder unvollständig (Platten oder qemu-server.conf fehlen)")
+        args = ["vma", "create", tmp, "-c", os.path.join(src, "qemu-server.conf")]
+        if os.path.isfile(os.path.join(src, "qemu-server.fw")):
+            args += ["-c", os.path.join(src, "qemu-server.fw")]
+        args += ["%s=%s" % (_PVE_DISK_RE.match(f).group(1), os.path.join(src, f)) for f in disks]
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        rc, so, se = run(nice + args, timeout=6 * 3600)
+        if rc != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
+            raise RuntimeError("vma create fehlgeschlagen: %s" % (se or so).strip()[-300:])
+        return os.path.getsize(tmp)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def self_update(cfg: dict, state: dict, params: dict, target: str = None, fetch=None) -> tuple:

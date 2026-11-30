@@ -8,6 +8,12 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Borg/Restic: VM-Platten als Rohabbilder** (Schalter beim Ziel, für neue Ziele vorausgewählt): Der Upload-Hook
+  entpackt die unkomprimierte Sicherung (`vma extract`) und sichert jede Platte als eigene Datei – unveränderte Blöcke
+  werden so sicher wiedererkannt, je Lauf geht meist nur noch die echte Änderung über die Leitung (Borg mit festen
+  4-MiB-Blöcken). Reicht der Platz in der Zwischenablage nicht, wird wie bisher die `.vma`-Datei gesichert.
+  Zurückholen, Wiederherstellungstest und die Befehle zum Kopieren setzen die Platten mit `vma create` wieder zu einer
+  normalen Proxmox-Sicherung zusammen. API: `"raw": true`. Danach das Ziel auf den Nodes neu einrichten.
 - **Plattenwarnung nach freiem Platz:** Warnung/kritisch erst, wenn die Prozent-Schwelle erreicht *und* weniger als
   30 GB bzw. 10 GB frei sind (einstellbar unter *Einstellungen → Zustand*, 0 = nur Prozent). Eine 4-TB-Platte bei 90 %
   meldet so nichts mehr, eine kleine Systemplatte wie bisher.
@@ -267,6 +273,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.30**: Upload-Hook mit Rohabbildern (RAW=1), Wiederherstellungstest setzt Rohabbilder wieder zu
+  einer `.vma`-Datei zusammen (Platzprüfung für Platten und Datei, Arbeitsverzeichnis wird immer gelöscht). Die
+  automatische Einrichtung von Sicherungszielen verlangt jetzt 0.11.30.
 - macOS-Agent **0.2.8-mac**: Art der Netzwerkverbindung (WLAN/LAN/VPN) und WLAN-Name.
 - macOS-Agent **0.2.7-mac**: schreibgeschützte Volumes (Systemabbilder, .dmg) werden nicht als Laufwerke gemeldet.
 - Linux-Agent **0.11.29**: Wiederherstellungstest holt immer wirklich vom externen Ziel (eigener Test-Dateiname,

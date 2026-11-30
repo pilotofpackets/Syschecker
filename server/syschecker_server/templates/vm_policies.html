@@ -47,7 +47,7 @@
     <article class="vt-card target-card">
       <div class="vt-head"><span class="avatar" aria-hidden="true">{{ {'pve': '💾', 's3': '☁️', 'sftp': '🔐', 'ftp': '📡', 'borg': '🗄️', 'restic': '🧊', 'rclone': '🔁'}.get(t.type, '☁️') }}</span>
         <div style="min-width:0;flex:1"><h2 class="vt-name">{{ t.name }}</h2><div class="vt-sub">{{ TTYPES[t.type] }}</div></div>
-        {% if remote %}{% if t.cfg.encrypt_pass or t.type == 'restic' %}<span class="badge ok" title="Vor dem Upload mit AES-256 verschlüsselt">🔒 verschlüsselt</span>{% else %}<span class="badge warn" title="Liegt unverschlüsselt beim Anbieter">unverschlüsselt</span>{% endif %}{% endif %}</div>
+        {% if remote %}{% if t.cfg.encrypt_pass or t.type == 'restic' %}<span class="badge ok" title="Vor dem Upload mit AES-256 verschlüsselt">🔒 verschlüsselt</span>{% else %}<span class="badge warn" title="Liegt unverschlüsselt beim Anbieter">unverschlüsselt</span>{% endif %}{% endif %}{% if t.type in ('borg', 'restic') and t.cfg.raw %} <span class="badge" title="VM-Platten werden als Rohabbilder gesichert – bessere Deduplizierung">Rohabbilder</span>{% endif %}</div>
       <dl class="sched-facts">
         <dt>Ziel</dt><dd class="mono" style="font-size:12.5px;overflow-wrap:anywhere">{% if remote %}{{ t.text.split(' über ')[0] }}{% else %}{{ t.text }}{% endif %}</dd>
         {% if remote %}<dt>Zwischenablage</dt><dd>Proxmox-Storage <span class="mono">{{ t.cfg.via_storage }}</span></dd>
@@ -262,6 +262,8 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
       <label class="field">Upload-Zeitfenster für geplante Läufe<input name="window" value="{{ tcfg.window or '' }}" placeholder="jederzeit" pattern="\s*([01]?\d|2[0-3]):[0-5]\d\s*(-|–)\s*([01]?\d|2[0-3]):[0-5]\d\s*">
         <span class="fhint">z. B. <code>22:00-06:00</code>: Pläne mit diesem Ziel starten nur in diesem Zeitraum; liegt die Plan-Uhrzeit davor, wartet der Lauf bis 22:00. Von Hand gestartete Sicherungen („▶ Jetzt“, „Jetzt sichern“) laufen sofort, ein begonnener Lauf wird nicht abgebrochen. Leer = jederzeit.</span></label>
     </div>
+    <label class="check" data-tt="borg restic"><input type="checkbox" name="raw" value="1" {{ 'checked' if (tcfg.raw if tcfg.raw is defined else is_new) }}> VM-Platten als Rohabbilder sichern (empfohlen – noch weniger Daten je Lauf)</label>
+    <p class="help" data-tt="borg restic" style="margin:0">Statt der Sicherungsdatei (.vma) entpackt der Node jede Platte als eigene Datei und sichert diese. Unveränderte Blöcke stehen dann jedes Mal an derselben Stelle und werden sicher wiedererkannt – bei VMs mit wenig Änderungen gehen täglich oft nur noch wenige Prozent über die Leitung. Braucht während der Sicherung zusätzlich so viel Platz in der Zwischenablage wie die Sicherung selbst; reicht er nicht, wird wie bisher die .vma-Datei gesichert. Beim Zurückholen setzt syschecker die Platten wieder zu einer normalen Proxmox-Sicherung zusammen. Gilt für VMs (Container werden immer als Archiv gesichert). Die erste Sicherung danach überträgt einmal alles neu.</p>
     <p class="help" style="margin:0"><strong>Prüfung der Kopie:</strong> Nach jedem Upload vergleicht der Node die Größe der Datei am Ziel. Alle paar Tage prüft er gründlich – Borg mit <code>borg check</code>, Restic mit <code>restic check</code> (liest jedes Mal 5 % der Daten, über die Wochen alles), bei den übrigen Zielen, ob die Sicherungen vorhanden und lesbar sind. Fehler meldet syschecker („Backup oder Backup-Kopie fehlgeschlagen“).</p>
   </div></div>
 

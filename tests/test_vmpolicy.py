@@ -637,3 +637,31 @@ def test_upload_stats_sizes_always_readable():
     from syschecker_server import backuptargets
     log = ["syschecker-stats: neu übertragen 5.8 GiB von 10070919680.0 B"]
     assert backuptargets.upload_stats(log) == "neu übertragen 5.8 GiB von 9.4 GiB – 38 % lagen schon am Ziel"
+
+
+def test_raw_images_switch(app, web, pve):
+    """Borg/Restic: Schalter „Rohabbilder“ – bei neuen Zielen vorausgewählt, bei bestehenden wie gespeichert; landet
+    als RAW=1 im Einrichtungsbefehl und bei der Einrichtung per Agent."""
+    import re
+    from syschecker_server import backuptargets, pvenodes
+    db = app.state.db
+
+    def raw_box(html):
+        return re.search(r'<input type="checkbox" name="raw" value="1"\s*(checked)?', html)
+    assert raw_box(web.get("/vm-policies?target=new").text).group(1) == "checked"
+    tid = add_target(web, name="Box", type="restic", via_storage="box-up", keep="7", restic_repo="s3:https://s3.x/b",
+                     encrypt_pass="ein-langes-passwort", raw="1")
+    t = backuptargets.get(db, tid)
+    assert t["cfg"]["raw"] is True and "\nRAW=1\n" in backuptargets.install_script(t)
+    assert pvenodes.params(t)["raw"] is True and "Rohabbilder" in backuptargets.transfer_mode(t)
+    assert raw_box(web.get(f"/vm-policies?target={tid}").text).group(1) == "checked"
+    assert ">Rohabbilder</span>" in web.get("/vm-policies").text
+    # ausgeschaltet (Checkbox nicht mitgeschickt) – und ein älteres Ziel ohne den Schlüssel bleibt aus
+    web.post("/vm-backup-targets", data={"id": str(tid), "name": "Box", "type": "restic", "via_storage": "box-up", "keep": "7",
+                                                 "restic_repo": "s3:https://s3.x/b"})
+    t = backuptargets.get(db, tid)
+    assert t["cfg"]["raw"] is False and "\nRAW=1\n" not in backuptargets.install_script(t)
+    cfg = dict(t["cfg"])
+    cfg.pop("raw")
+    backuptargets.save(db, {"name": "Box", "type": "restic", "cfg": cfg}, tid)
+    assert raw_box(web.get(f"/vm-policies?target={tid}").text).group(1) is None

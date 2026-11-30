@@ -16,7 +16,7 @@ PVE_PKGS = [{"name": "pve-manager", "version": "8.2.4", "arch": "amd64"},
             {"name": "openssl", "version": "3.0.13", "arch": "amd64"}]
 
 
-def pve_node(client, name="pve1", version="0.11.24"):
+def pve_node(client, name="pve1", version="0.11.30"):
     creds = enroll(client, name)
     from fastapi.testclient import TestClient
     a = TestClient(client.app)
@@ -51,7 +51,7 @@ def test_detected_and_everything_but_reading_refused(app, client, web):
 
 def test_bulk_schedules_and_host_page(app, client, web):
     db = app.state.db
-    hid, _ = pve_node(client)
+    hid, _ = pve_node(client, version="0.11.24")
     enroll(client, "web01")
     r = web.post("/bulk", data={"type": "upgrade", "target": "all", "back": "/jobs"}, follow_redirects=True)
     assert "1 gesperrter Host ausgelassen" in r.text
@@ -178,6 +178,11 @@ def test_agent_sets_up_restic_with_password(fake_node):
     conf = (tmp / "etc" / "vzdump-upload.d" / "stage-sb.conf").read_text()
     assert "MODE=restic" in conf and "REPO=rclone:syschecker3:/home/restic" in conf and "KEEP=14" in conf
     assert "BWLIMIT=6104" in conf                                       # Bandbreite in KiB/s
+    assert "RAW=1" not in conf.splitlines()                             # Rohabbilder nur, wenn eingeschaltet
+    for raw, want in (("ja", False), (True, True)):                    # nur echtes true zählt
+        st, _, out, _ = agent.execute_job({"type": "pve_backup_setup", "params": dict(p, raw=raw)}, None, {}, {})
+        lines = (tmp / "etc" / "vzdump-upload.d" / "stage-sb.conf").read_text().splitlines()
+        assert st == "success" and ("RAW=1" in lines) is want, out
     assert oct((tmp / "etc" / "vzdump-upload.d" / "stage-sb.pass").stat().st_mode)[-3:] == "600"
     assert (tmp / "lib" / "vzdump-upload.sh").read_text() == agent.VZDUMP_HOOK
     assert "script: " + str(tmp / "lib" / "vzdump-upload.sh") in (tmp / "vzdump.conf").read_text()

@@ -74,7 +74,7 @@ phase="${1:-}"; vmid="${3:-}"
 case "$phase" in backup-end|job-end) ;; *) exit 0 ;; esac
 conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 [ -f "$conf" ] || exit 0
-REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0; RAW=0
 # shellcheck source=/dev/null
 . "$conf"
 case "$BWLIMIT" in ''|*[!0-9]*) BWLIMIT=0 ;; esac   # Bandbreite in KiB/s (0 = unbegrenzt)
@@ -177,6 +177,38 @@ if [ "$phase" = job-end ]; then
 fi
 file="${TARGET:-${TARFILE:-}}"
 if [ -z "$file" ] || [ ! -f "$file" ]; then echo "syschecker-upload: FEHLER Sicherungsdatei nicht gefunden"; exit 1; fi
+# Rohabbilder (RAW=1, nur Borg/Restic und unkomprimierte VM-Sicherungen .vma): die Platten als einzelne Dateien
+# entpacken und diese sichern – Blöcke stehen dann jedes Mal an derselben Stelle, unveränderte Teile erkennt das
+# Ziel sicher wieder. Braucht vorübergehend so viel Platz wie die Sicherung selbst; reicht er nicht, wird wie bisher
+# die .vma-Datei gesichert. Das entpackte Verzeichnis wird am Ende immer gelöscht.
+src="$file"; raw=""; vmasize=0
+trap '[ -n "$raw" ] && rm -rf "$raw"' EXIT
+if [ "$RAW" = 1 ] && { [ "$MODE" = borg ] || [ "$MODE" = restic ]; }; then
+  case "$file" in
+    *.vma)
+      dir="$(dirname "$file")"
+      find "$dir" -maxdepth 1 -type d -name "vzdump-qemu-$vmid-*.raw" -exec rm -rf {} + 2>/dev/null   # Reste
+      vmasize="$(stat -c %s "$file")"
+      avail="$(df -P -k "$dir" | awk 'NR == 2 { print $4 }')"; avail=$(( ${avail:-0} * 1024 ))
+      reserve=$(( 2 * 1024 * 1024 * 1024 ))
+      if ! command -v vma >/dev/null 2>&1; then
+        echo "syschecker-raw: vma fehlt auf Node $(hostname) – sichere die .vma-Datei"
+      elif [ "$avail" -lt $(( vmasize + reserve )) ]; then
+        echo "syschecker-raw: zu wenig Platz in der Zwischenablage für Rohabbilder (frei $(( avail >> 30 )) GiB," \
+          "nötig $(( (vmasize + reserve) >> 30 )) GiB) – sichere die .vma-Datei"
+      else
+        raw="${file%.vma}.raw"
+        echo "syschecker-progress: Platten werden als Rohabbilder entpackt (bessere Deduplizierung)"
+        nio=(nice -n 10); command -v ionice >/dev/null 2>&1 && nio+=(ionice -c2 -n7)
+        if out="$("${nio[@]}" vma extract "$file" "$raw" 2>&1)"; then src="$raw"
+        else
+          echo "syschecker-raw: Entpacken fehlgeschlagen ($(printf '%s' "$out" | tail -n 1)) – sichere die .vma-Datei"
+          rm -rf "$raw"; raw=""
+        fi
+      fi ;;
+    *.vma.*) echo "syschecker-raw: Sicherung ist komprimiert – Rohabbilder nur bei unkomprimierter Sicherung" ;;
+  esac
+fi
 if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, verschlüsselt mit repokey (falls Passphrase)
   export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
   [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
@@ -187,7 +219,11 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
     if borg create --help 2>/dev/null | grep -q -- --upload-ratelimit; then bl=(--upload-ratelimit "$BWLIMIT")
     else bl=(--remote-ratelimit "$BWLIMIT"); fi
   fi
-  borg create "${bl[@]}" --stats --compression auto,zstd,3 "::$arch" "$file" 2>&1 | awk '
+  if [ -n "$raw" ]; then                 # Rohabbilder: Archiv „….raw“, feste 4-MiB-Blöcke (Borg 1.2+) passen zu Platten
+    arch="$arch.raw"; bl+=(--comment "syschecker-raw vma-size=$vmasize")
+    borg create --help 2>/dev/null | grep -q 'fixed' && bl+=(--chunker-params fixed,4194304)
+  fi
+  borg create "${bl[@]}" --stats --compression auto,zstd,3 "::$arch" "$src" 2>&1 | awk '
     /^This archive:/ { print "syschecker-stats: neu übertragen " $(NF-1) " " $NF " von " $3 " " $4 " (nur Änderungen)"; fflush() }
     { print; fflush() }'
   if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
@@ -195,7 +231,7 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
   borg compact >/dev/null 2>&1 || true
   # unkomprimierte Datei in der Zwischenablage nicht aufheben (die Sicherung liegt dedupliziert im Repository)
   rm -f "$file"
-  echo "syschecker-upload: OK $arch -> $REPO (Borg, dedupliziert)"; exit 0
+  echo "syschecker-upload: OK $arch -> $REPO (Borg, ${raw:+Rohabbilder, }dedupliziert)"; exit 0
 fi
 if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die letzten KEEP Stände
   export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
@@ -209,7 +245,8 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   tags=(--tag syschecker --tag "vmid-$vmid")
   vmname="$(printf '%s' "${HOSTNAME:-}" | tr -cd 'A-Za-z0-9._-' | cut -c1-60)"   # VM-Name (setzt vzdump)
   [ -n "$vmname" ] && tags+=(--tag "name-$vmname")
-  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json "${tags[@]}" "$file" 2>&1 | awk '
+  [ -n "$raw" ] && tags+=(--tag raw --tag "vmasize-$vmasize")
+  RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json "${tags[@]}" "$src" 2>&1 | awk '
     /"message_type":"status"/ { if (match($0, /"percent_done":[0-9.eE+-]+/)) { p = int(substr($0, RSTART + 15, RLENGTH - 15) * 100)
         if (p != last) { print "syschecker-progress: Restic " p " % geprüft (überträgt nur Änderungen)"; fflush(); last = p } } next }
     /"message_type":"summary"/ { a = t = -1
@@ -226,9 +263,9 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   # alle Stände dieser VM als eine Gruppe (der Name-Tag kann sich ändern, ältere Stände haben keinen)
   restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by '' --keep-last "$KEEP" --prune || true
   rm -f "$file"
-  echo "syschecker-upload: OK $(basename "$file") -> $REPO (Restic, dedupliziert)"; exit 0
+  echo "syschecker-upload: OK $(basename "$src") -> $REPO (Restic, ${raw:+Rohabbilder, }dedupliziert)"; exit 0
 fi
-name="$(basename "$file")"; src="$file"; tmp=""
+name="$(basename "$file")"; tmp=""
 trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
 if [ -n "$PASSFILE" ]; then
   tmp="$(mktemp "$(dirname "$file")/.syschecker-upload.XXXXXX")"
@@ -462,6 +499,8 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
         if "PRIVATE KEY" not in cfg["sftp_key"]:
             raise ValueError("SFTP: privaten SSH-Schlüssel (ohne Passphrase) einfügen")
         _pin(cfg, "sftp_known_host")
+    if typ in NATIVE_CRYPT:              # Rohabbilder der VM-Platten statt der .vma-Datei (bessere Deduplizierung)
+        cfg["raw"] = str(form.get("raw") or "").strip().lower() in ("1", "true", "on", "yes")
     if typ == "ftp":
         cfg["ftp_tls"] = bool(form.get("ftp_tls"))
         if not cfg["ftp_pass"]:
@@ -589,6 +628,7 @@ def form_state(stored: dict | None, form) -> tuple[dict, dict, dict]:
         if key not in SECRETS and key in form:
             tcfg[key] = get(key)
     tcfg["ftp_tls"] = bool(form.get("ftp_tls"))
+    tcfg["raw"] = bool(form.get("raw"))
     tin = {k: get(k) for k in SECRETS + ("encrypt_pass2", "encrypt")}
     return t, tcfg, tin
 
@@ -749,7 +789,8 @@ def _install_repo(t: dict) -> str:
                           f"port={port} user={q(user)} pass={q(c['restic_sftp_pass'])} "
                           f"known_hosts_file={conf}.known_hosts --obscure >/dev/null\n")
     files, settings = rclone_setup, (f"MODE={t['type']}\nREPO={q(repo_url)}\nKEEP={int(c['keep'])}\n"
-                                     f"CHECKDAYS={int(c.get('check_days') or 7)}\nBWLIMIT={bw_kib(t)}\n")
+                                     f"CHECKDAYS={int(c.get('check_days') or 7)}\nBWLIMIT={bw_kib(t)}\n"
+                                     + ("RAW=1\n" if c.get("raw") else ""))
     key = c.get("borg_key" if borg else "restic_key") or ""
     if key:
         if borg:
@@ -823,8 +864,11 @@ def upload_stats(log_lines: list[str]) -> str:
     return ""
 
 
-_UNITS = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "TiB": 1024 ** 4}
-_NEW_RE = re.compile(r"^neu übertragen ([\d.]+) (B|KiB|MiB|GiB|TiB) von ([\d.]+) (B|KiB|MiB|GiB|TiB)")
+# Restic schreibt KiB/MiB …, Borg dezimal kB/MB/GB
+_UNITS = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "TiB": 1024 ** 4,
+          "kB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3, "TB": 1000 ** 4}
+_UNIT_RE = "|".join(_UNITS)
+_NEW_RE = re.compile(rf"^neu übertragen ([\d.]+) ({_UNIT_RE}) von ([\d.]+) ({_UNIT_RE})\b")
 
 
 def _human(n: float) -> str:
@@ -854,6 +898,9 @@ def _stats_text(text: str) -> str:
 def transfer_mode(t: dict) -> str:
     """Was bei jedem Lauf zum Ziel geht."""
     if t["type"] in NATIVE_CRYPT:
+        if (t.get("cfg") or {}).get("raw"):
+            return ("nur Änderungen (dedupliziert, VM-Platten als Rohabbilder) – nach der ersten Sicherung meist nur "
+                    "die tatsächlich geänderten Blöcke")
         return "nur Änderungen (dedupliziert) – nach der ersten Sicherung meist nur ein Bruchteil der VM"
     if t["type"] in REMOTE:
         return "jedes Mal die ganze Sicherung (komprimiert)"
@@ -948,16 +995,20 @@ def parse_inventory(log_lines: list[str]) -> list[dict] | None:
         for s in data if isinstance(data, list) else []:
             vmid = next((int(t[5:]) for t in s.get("tags") or [] if str(t).startswith("vmid-") and t[5:].isdigit()), None)
             path = (s.get("paths") or [""])[0]
+            tags = [str(t) for t in s.get("tags") or []]
+            # Rohabbilder: belegt ist so viel wie die .vma-Datei (Tag vmasize-…), nicht die volle Plattengröße
+            vmasize = next((int(t[8:]) for t in tags if t.startswith("vmasize-") and t[8:].isdigit()), None)
             items.append({"vmid": vmid, "id": s.get("id") or s.get("short_id") or "",
                           "ts": _iso_ts(s.get("time")) or _dump_info(path)[1],
                           "name": path.rsplit("/", 1)[-1], "path": path, "kind": _dump_info(path)[2],
-                          "size": ((s.get("summary") or {}).get("total_bytes_processed"))})
+                          "size": vmasize or ((s.get("summary") or {}).get("total_bytes_processed")),
+                          "raw": "raw" in tags or path.endswith(".raw")})
     elif mode == "borg":
         for a in (data.get("archives") if isinstance(data, dict) else None) or []:
             vmid, ts, kind = _dump_info(a.get("name") or a.get("archive") or "")
             items.append({"vmid": vmid, "id": a.get("name") or a.get("archive") or "", "kind": kind,
                           "ts": _iso_ts(a.get("start") or a.get("time")) or ts, "name": a.get("name") or "",
-                          "size": None})
+                          "size": None, "raw": str(a.get("name") or "").endswith(".raw")})
     else:
         for f in data if isinstance(data, list) else []:
             name = f.get("Name") or f.get("Path") or ""
@@ -989,10 +1040,21 @@ def inventory(db: Database, tid: int) -> dict | None:
     return {"ts": row["ts"], "items": items}
 
 
+# Rohabbilder (Verzeichnis „vzdump-qemu-…raw“ mit qemu-server.conf und disk-drive-*.raw) wieder zu einer
+# .vma-Datei daneben zusammensetzen – die kennt Proxmox als Sicherung. Danach wird das Verzeichnis gelöscht.
+RAW_TO_VMA = r"""set --; for f in "$D"/disk-*.raw; do n="$(basename "$f" .raw)"; set -- "$@" "${n#disk-}=$f"; done
+fw=(); [ -f "$D/qemu-server.fw" ] && fw=(-c "$D/qemu-server.fw")
+vma create "${D%.raw}.vma" -c "$D/qemu-server.conf" "${fw[@]}" "$@" && rm -rf "$D"
+ls -l "${D%.raw}.vma"
+"""
+
+
 def restore_commands(t: dict, item: dict) -> str:
     """Befehle für einen Proxmox-Node (root): diesen Stand vom Ziel in die Zwischenablage zurückholen. Danach kennt
-    Proxmox die Sicherung und sie lässt sich in syschecker auf der VM-Seite zurückspielen."""
+    Proxmox die Sicherung und sie lässt sich in syschecker auf der VM-Seite zurückspielen. Rohabbilder werden dabei
+    wieder zu einer .vma-Datei zusammengesetzt."""
     c, q = t["cfg"], shlex.quote
+    raw = bool(item.get("raw")) or str(item.get("name") or "").endswith(".raw")
     via = c["via_storage"]
     conf = f"{CONF_DIR}/{via}"
     head = f"# syschecker: Stand „{item.get('name') or item['id']}“ von „{t['name']}“ zurückholen – auf einem Proxmox-Node als root\n"
@@ -1004,8 +1066,12 @@ def restore_commands(t: dict, item: dict) -> str:
             lines.append(f"set -a; . {conf}.env; set +a")
         ssh = (f"-i {conf}.key -o UserKnownHostsFile={conf}.known_hosts -o StrictHostKeyChecking=yes "
                "-o BatchMode=yes") if c.get("restic_key") else ""
-        lines.append("restic" + (f" -o {q('sftp.args=' + ssh)}" if ssh else "") + f" restore {q(item['id'])} --target /")
-        if item.get("path"):
+        sparse = " $(restic restore --help 2>/dev/null | grep -q -- --sparse && echo --sparse)" if raw else ""
+        lines.append("restic" + (f" -o {q('sftp.args=' + ssh)}" if ssh else "")
+                     + f" restore {q(item['id'])} --target /{sparse}")
+        if raw and item.get("path"):
+            lines += [f"D={q(item['path'])}", RAW_TO_VMA.rstrip("\n")]
+        elif item.get("path"):
             lines.append(f"ls -l {q(item['path'])}")
         return head + "\n".join(lines) + "\n"
     if t["type"] == "borg":
@@ -1013,7 +1079,10 @@ def restore_commands(t: dict, item: dict) -> str:
         lines = [f"export BORG_REPO={q(repo(t))} BORG_RSH={q(ssh)} BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes"]
         if c.get("encrypt_pass"):
             lines.append(f"export BORG_PASSCOMMAND={q('cat ' + conf + '.pass')}")
-        lines.append(f"cd / && borg extract ::{q(item['id'])}")
+        lines.append(f"cd / && borg extract{' --sparse' if raw else ''} ::{q(item['id'])}")
+        if raw:
+            lines += [f"D=\"/$(borg list --short ::{q(item['id'])} | grep -E '/vzdump-qemu-[0-9]+-[0-9_-]+\\.raw$' "
+                      "| head -n 1)\"", RAW_TO_VMA.rstrip("\n")]
         return head + "\n".join(lines) + "\n"
     name = item["name"]
     plain = name[:-4] if name.endswith(".enc") else name

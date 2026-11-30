@@ -203,3 +203,105 @@ def test_restic_tags_vm_name_and_prunes_per_vm(env, tmp_path):
     backup = next(c for c in calls if c.startswith("backup"))
     assert "--tag syschecker --tag vmid-100 --tag name-lxws01rm-rf" in backup     # nur erlaubte Zeichen
     assert any(c.startswith("forget") and "--group-by  --keep-last 7" in c for c in calls), calls
+
+
+def _raw_env(tmp_path, avail_kb=50 * 1024 * 1024):
+    """Hook mit RAW=1 auf eine unkomprimierte .vma-Datei – vma, df, restic und borg nachgebaut (protokollieren)."""
+    bindir, etc, state = tmp_path / "rbin", tmp_path / "retc", tmp_path / "rstate"
+    for d in (bindir, etc / "vzdump-upload.d", state):
+        d.mkdir(parents=True)
+    log = tmp_path / "calls.log"
+    (bindir / "vma").write_text("#!/bin/bash\n[ \"$1\" = extract ] || exit 2\nmkdir \"$3\" || exit 3\n"
+                                "echo 'scsi0: local:vm-100-disk-0' > \"$3/qemu-server.conf\"\n"
+                                "head -c 8192 /dev/zero > \"$3/disk-drive-scsi0.raw\"\n")
+    (bindir / "df").write_text(f"#!/bin/bash\necho 'Filesystem 1024-blocks Used Available Capacity Mounted'\n"
+                               f"echo '/dev/x 1 1 {avail_kb} 1% /'\n")
+    for tool in ("restic", "borg"):
+        (bindir / tool).write_text(f"#!/bin/bash\necho \"{tool} $*\" >> {log}\n"
+                                   f"for a in \"$@\"; do [ -d \"$a\" ] && ls \"$a\" >> {log}; done\nexit 0\n")
+    for b in bindir.iterdir():
+        b.chmod(0o755)
+    hook = backuptargets.HOOK_SCRIPT.replace("/etc/syschecker", str(etc)).replace("/var/lib/syschecker", str(state))
+    (tmp_path / "rhook.sh").write_text(hook)
+    dump = tmp_path / "rdump"
+    dump.mkdir()
+    vma = dump / "vzdump-qemu-100-2026_11_11-01_00_00.vma"
+    vma.write_bytes(b"v" * 4096)
+    (dump / "vzdump-qemu-100-2026_11_01-01_00_00.raw").mkdir()          # Rest eines abgebrochenen Laufs
+
+    def run(conf, storage="stage"):
+        (etc / "vzdump-upload.d" / f"{storage}.conf").write_text(conf)
+        e = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", STOREID=storage, TARGET=str(vma))
+        r = subprocess.run(["bash", str(tmp_path / "rhook.sh"), "backup-end", "snapshot", "100"], env=e,
+                           capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout + r.stderr, (log.read_text() if log.exists() else "")
+    return run, dump
+
+
+def test_raw_images_restic(tmp_path):
+    """RAW=1: die Platten werden entpackt und als Rohabbilder gesichert (Tag raw, Größe der .vma), danach ist die
+    Zwischenablage leer – auch Reste früherer Läufe sind weg."""
+    run, dump = _raw_env(tmp_path)
+    rc, out, calls = run("MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\nRAW=1\n")
+    assert rc == 0, out
+    backup = next(c for c in calls.splitlines() if c.startswith("restic") and " backup " in c)
+    assert backup.endswith("/vzdump-qemu-100-2026_11_11-01_00_00.raw")
+    assert "--tag raw --tag vmasize-4096" in backup
+    assert "disk-drive-scsi0.raw" in calls and "qemu-server.conf" in calls
+    assert "syschecker-upload: OK vzdump-qemu-100-2026_11_11-01_00_00.raw" in out and "Rohabbilder" in out
+    assert list(dump.iterdir()) == []
+
+
+def test_raw_images_borg_archive_name_and_comment(tmp_path):
+    run, dump = _raw_env(tmp_path)
+    rc, out, calls = run("MODE=borg\nREPO=ssh://u@h/./r\nKEEP=7\nRAW=1\n")
+    assert rc == 0, out
+    create = next(c for c in calls.splitlines() if c.startswith("borg create") and "::" in c)
+    assert "::vzdump-qemu-100-2026_11_11-01_00_00.raw " in create
+    assert "--comment syschecker-raw vma-size=4096" in create
+    assert list(dump.iterdir()) == []
+
+
+def test_raw_images_fall_back_without_space(tmp_path):
+    """Zu wenig Platz in der Zwischenablage: wie bisher die .vma-Datei sichern, nichts entpacken."""
+    run, dump = _raw_env(tmp_path, avail_kb=1024)
+    rc, out, calls = run("MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\nRAW=1\n")
+    assert rc == 0, out
+    assert "zu wenig Platz in der Zwischenablage für Rohabbilder" in out
+    backup = next(c for c in calls.splitlines() if c.startswith("restic") and " backup " in c)
+    assert backup.endswith(".vma") and "--tag raw" not in backup
+    assert list(dump.iterdir()) == []
+
+
+def test_without_raw_vma_is_backed_up_as_before(tmp_path):
+    run, dump = _raw_env(tmp_path)
+    rc, out, calls = run("MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\n")
+    backup = next(c for c in calls.splitlines() if c.startswith("restic") and " backup " in c)
+    assert rc == 0 and backup.endswith(".vma") and "Rohabbilder" not in out
+
+
+def test_raw_inventory_and_restore_commands():
+    path = "/var/lib/vz/stage/dump/vzdump-qemu-100-2026_11_11-01_00_00.raw"
+    snaps = [{"id": "abcdef0123", "time": "2026-11-11T01:00:00Z", "paths": [path],
+              "tags": ["syschecker", "vmid-100", "raw", "vmasize-4096"], "summary": {"total_bytes_processed": 99999}}]
+    import json
+    lines = ["syschecker-list-begin restic", "syschecker-list: " + json.dumps(snaps), "syschecker-list-end"]
+    item = backuptargets.parse_inventory(lines)[0]
+    assert item["raw"] is True and item["size"] == 4096 and item["kind"] == "qemu" and item["vmid"] == 100
+    t = {"type": "restic", "name": "Box", "cfg": {"via_storage": "stage", "restic_repo": "s3:https://x/b"}}
+    cmds = backuptargets.restore_commands(t, item)
+    assert "--sparse" in cmds and 'vma create "${D%.raw}.vma"' in cmds and f"D={path}" in cmds
+    borg = backuptargets.parse_inventory(["syschecker-list-begin borg", "syschecker-list: " + json.dumps(
+        {"archives": [{"name": "vzdump-qemu-100-2026_11_11-01_00_00.raw", "start": "2026-11-11T01:00:00"}]}),
+        "syschecker-list-end"])[0]
+    assert borg["raw"] is True and borg["vmid"] == 100
+    t = {"type": "borg", "name": "B", "cfg": {"via_storage": "stage", "borg_host": "h", "borg_port": 22,
+                                             "borg_user": "u", "borg_path": "r"}}
+    cmds = backuptargets.restore_commands(t, borg)
+    assert "borg extract --sparse" in cmds and "vma create" in cmds
+
+
+def test_borg_stats_in_decimal_units():
+    """Borg meldet MB/GB (dezimal) – auch das wird verständlich umgerechnet."""
+    text = backuptargets.upload_stats(["syschecker-stats: neu übertragen 4.20 MB von 67.11 MB (nur Änderungen)"])
+    assert text == "neu übertragen 4.0 MiB von 64.0 MiB – 94 % lagen schon am Ziel"

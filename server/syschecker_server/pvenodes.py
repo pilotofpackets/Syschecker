@@ -18,7 +18,8 @@ from . import backuptargets
 from .backuptargets import HOOK_SCRIPT, RCLONE_CONF
 from .db import Database, now
 
-MIN_AGENT = "0.11.24"          # kennt pve_backup_setup (Bandbreite, Platz, VM-Name als Tag) und lehnt auf Proxmox-Nodes alles andere ab
+MIN_AGENT = "0.11.30"          # kennt pve_backup_setup (Bandbreite, Platz, VM-Name als Tag, Rohabbilder) und lehnt auf
+                               # Proxmox-Nodes alles andere ab
 HOOK_SHA = hashlib.sha256(HOOK_SCRIPT.encode()).hexdigest()[:12]
 
 
@@ -43,6 +44,7 @@ def params(t: dict, action: str = "install") -> dict:
         borg = typ == "borg"
         pw = not borg and backuptargets.restic_password_mode(c)
         p["mode"] = typ
+        p["raw"] = bool(c.get("raw"))          # VM-Platten als Rohabbilder sichern (RAW=1 im Hook)
         p["packages"] = ["borgbackup"] if borg else ["restic"] + (["rclone"] if pw else [])
         p["repo"] = backuptargets.repo(t)
         key = c.get("borg_key" if borg else "restic_key") or ""

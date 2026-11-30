@@ -265,6 +265,7 @@ def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog, d
 
 
 FETCH_MIN_AGENT = "0.11.23"            # kennt pve_restore_fetch
+FETCH_RAW_MIN_AGENT = "0.11.30"        # setzt Rohabbilder wieder zu einer .vma-Datei zusammen
 FETCH_WAIT = 6 * 3600 + 900            # so lange höchstens auf den Node warten
 FETCH_OK = "syschecker-fetch: OK "
 
@@ -323,7 +324,15 @@ def test_vm_external(db: Database, client, vm: dict, p: dict, t: dict, log=_nolo
         out["message"] = f"am Ziel „{t['name']}“ liegt keine Sicherung dieser VM (Liste nach dem nächsten Lauf)"
         return out
     item = max(items, key=lambda i: i.get("ts") or 0)
+    from . import signing
+    raw = bool(item.get("raw")) or str(item.get("name") or "").endswith(".raw")
     host, node = _fetch_host(db, client, vm, t)
+    if raw and signing.version_tuple(host.get("agent_version") or "0") < signing.version_tuple(FETCH_RAW_MIN_AGENT):
+        out["message"] = (f"der neueste Stand am Ziel „{t['name']}“ besteht aus Rohabbildern – der Agent auf "
+                          f"{host['hostname']} ({host.get('agent_version') or '?'}) kann sie erst ab "
+                          f"{FETCH_RAW_MIN_AGENT} zusammensetzen („Nur den Agent aktualisieren“)")
+        out["duration"] = int(time.time() - started)
+        return out
     storage = t["cfg"]["via_storage"]
     log(f"VM {vmid}: neuester Stand am Ziel „{t['name']}“: {item.get('name') or item.get('id')}"
         + (f" vom {time.strftime('%d.%m.%Y %H:%M', time.localtime(item['ts']))}" if item.get("ts") else "")
@@ -332,8 +341,9 @@ def test_vm_external(db: Database, client, vm: dict, p: dict, t: dict, log=_nolo
     t0 = time.time()
     from . import recovery
     jid = db.create_job(host["id"], "pve_restore_fetch",
-                        {"target_id": t["id"], "storage": storage, "min_agent": FETCH_MIN_AGENT,
-                         "item": {k: item.get(k) for k in ("id", "name", "path", "size", "kind", "vmid")}},
+                        {"target_id": t["id"], "storage": storage,
+                         "min_agent": FETCH_RAW_MIN_AGENT if raw else FETCH_MIN_AGENT,
+                         "item": {k: item.get(k) for k in ("id", "name", "path", "size", "kind", "vmid", "raw")}},
                         created_by=f"Wiederherstellungstest „{p.get('name') or ''}“", immediate=True, explicit=True)
     file_id = recovery.remember(db, "fetched_file", cluster_id=vm.get("cluster_id"), node=node, storage=storage,
                                 job_id=jid, source_vmid=vmid)
