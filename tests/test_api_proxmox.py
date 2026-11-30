@@ -320,3 +320,23 @@ def test_rebuild_happy_path(app, api, web, pve):
     assert 123 not in pve.vms and 124 in pve.vms, db.get_plan(pid)["log"]
     assert any(p == "/nodes/pve1/vzdump" for m, p, f in pve.calls)          # Sicherheitsnetz: vorher gesichert
     assert audits(db, "vm.rebuild") == ["Standort A/123 app01"]
+
+
+def test_backup_now_finished_between_read_and_lock_check(app, api, pve, monkeypatch):
+    """Wird die Sicherung genau zwischen dem Lesen des Stands und der Prüfung der Sperre fertig, bleibt ihr Ergebnis
+    stehen – nicht „abgebrochen, neu gestartet“."""
+    import json
+    from syschecker_server import api_proxmox, runlock
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    cid = cid_of(app)
+    setting = f"vm_backup_api:{cid}:100"
+    db.set_setting(setting, json.dumps({"state": "running", "started_at": 5, "by": "b"}))
+
+    def finished_meanwhile(db_, name):
+        db.set_setting(setting, json.dumps({"state": "ok", "started_at": 5, "by": "b", "storage": "pbs"}))
+        return False
+    monkeypatch.setattr(runlock, "held", finished_meanwhile)
+    job = api_proxmox._api_backup_job(db, cid, 100)
+    assert job["state"] == "ok" and job["storage"] == "pbs"
+    assert json.loads(db.get_setting(setting))["state"] == "ok"

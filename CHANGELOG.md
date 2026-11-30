@@ -216,6 +216,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Behoben
+- „Jetzt sichern“ (API ohne Ziel): Wurde die Sicherung genau während einer Statusabfrage fertig, konnte das echte
+  Ergebnis mit „abgebrochen – syschecker wurde neu gestartet“ überschrieben werden. Der Stand wird jetzt nach der
+  Prüfung der Sperre neu gelesen.
 - Sicherungs-Übersicht „2 Orte“: Die Zwischenablage eines externen Ziels (z. B. `cloud-backup`, Dump vor dem Upload
   zur Storage Box) zählte als eigener Ort. Jetzt nicht mehr – Storage Box allein = 1 Ort (mit Hinweis).
 - macOS: schreibgeschützte Volumes (Cryptex-/Simulator-Abbilder, eingehängte .dmg) zählen nicht als Laufwerke

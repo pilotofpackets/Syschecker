@@ -224,7 +224,16 @@ def _api_backup_job(db: Database, cluster_id: int, vmid: int) -> dict | None:
     if not isinstance(job, dict):
         return None
     if job.get("state") == "running" and not runlock.held(db, lock):
-        # der Prozess, der sie ausführte, gibt es nicht mehr (Neustart, Ausfall eines Servers)
+        # Sperre frei: Entweder ist die Sicherung gerade fertig geworden (sie schreibt ihr Ergebnis, bevor sie die
+        # Sperre freigibt) – oder der Prozess, der sie ausführte, gibt es nicht mehr. Deshalb nach der Prüfung neu
+        # lesen; nur ein weiterhin „laufender“ Stand derselben Sicherung gilt als abgebrochen.
+        try:
+            fresh = json.loads(db.get_setting(setting) or "null")
+        except ValueError:
+            fresh = None
+        if isinstance(fresh, dict) and not (fresh.get("state") == "running"
+                                            and fresh.get("started_at") == job.get("started_at")):
+            return fresh
         job.update(state="failed", error="abgebrochen – syschecker wurde währenddessen neu gestartet",
                    finished_at=job.get("finished_at") or int(time.time()))
         db.set_setting(setting, json.dumps(job))
