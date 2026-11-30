@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from contextlib import contextmanager
 
@@ -184,6 +185,23 @@ def _decorate(db: Database, t: dict) -> dict:
     t["cancellable"] = t["status"] == "running" and t["kind"] in CANCELLABLE and not t.get("cancel_requested")
     t["status_label"] = STATUS.get(t["status"], t["status"])
     return t
+
+
+_ERROR_RE = re.compile(r"\b(FEHLER|Fehler|ERROR|fehlgeschlagen|failed)\b")
+_WARN_RE = re.compile(r"\b(WARNUNG|ACHTUNG|WARNING|Abgebrochen|abgebrochen|übersprungen)\b")
+
+
+def lines(output: str | None) -> list[dict]:
+    """Protokoll zeilenweise -> [{ts, text, level}] (ts aus „@<Unix-Zeit> …“, sonst None)."""
+    out = []
+    for line in (output or "").splitlines():
+        if not line.strip():
+            continue
+        m = usertz.STAMP_RE.match(line)
+        ts, text = (int(m.group(1)), line[m.end():]) if m else (None, line)
+        level = "error" if _ERROR_RE.search(text) else "warning" if _WARN_RE.search(text) else "info"
+        out.append({"ts": ts, "text": text, "level": level})
+    return out
 
 
 def get(db: Database, tid: int) -> dict | None:

@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **API `GET /tasks/{id}`:** Protokoll mit Uhrzeiten in der Zeitzone des Kontos statt roher Zeitstempel, dazu `lines`
+  (je Zeile Zeit, Text, Stufe error/warning/info) und `cancellable` – die App zeigt das Protokoll Zeile für Zeile,
+  kann laufende Aufgaben abbrechen und auffällige Snapshots aufräumen.
 - **Borg/Restic: VM-Platten als Rohabbilder** (Schalter beim Ziel, für neue Ziele vorausgewählt): Der Upload-Hook
   entpackt die unkomprimierte Sicherung (`vma extract`) und sichert jede Platte als eigene Datei – unveränderte Blöcke
   werden so sicher wiedererkannt, je Lauf geht meist nur noch die echte Änderung über die Leitung (Borg mit festen

@@ -2236,6 +2236,7 @@
   "Ein offenes Sicherheitsupdate heißt: Die Lücke ist bekannt und noch offen.": "An open security update means: the hole is known and still open.",
   "Eine Anmeldung über das Netz (SSH oder Remotedesktop). Normal bei Wartung – ungewöhnlich zu seltsamen Zeiten oder von fremden Adressen.": "A login over the network (SSH or Remote Desktop). Normal during maintenance – unusual at odd times or from unknown addresses.",
   "Eine Server-Aufgabe mit Ablauf-Protokoll (``output``).": "One server task with its log (``output``).",
+  "Eine Server-Aufgabe mit Ablauf-Protokoll: ``output`` als Text (Uhrzeiten in der Zeitzone des Kontos) und ``lines`` je Zeile ``{ts, text, level}`` (ts = Unix-Zeit oder null, level = error | warning | info) – für eine eigene Darstellung. ``params.upids``: gestartete Proxmox-Aufgaben (Node, Beschreibung). ``cancellable``: läuft und lässt sich abbrechen (POST …/cancel).": "A server task with its log: ``output`` as text (times in the account's time zone) and ``lines`` per line ``{ts, text, level}`` (ts = Unix time or null, level = error | warning | info) – for a display of your own. ``params.upids``: Proxmox tasks started (node, description). ``cancellable``: running and can be cancelled (POST …/cancel).",
   "Eine VM ersetzen dürfen nur Admins": "Only admins may replace a VM",
   "Eine VM ersetzen dürfen nur Admins – „Als neue VM“ geht auch für Operatoren": "Only admins may replace a VM – “As a new VM” also works for operators",
   "Eine Vertretung dauert höchstens 90 Tage": "An override lasts at most 90 days",

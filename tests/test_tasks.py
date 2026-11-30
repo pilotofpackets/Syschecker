@@ -94,3 +94,20 @@ def test_jobs_show_exact_time_in_user_zone(app, web):
     today = datetime.fromtimestamp(_t.time(), ZoneInfo("Asia/Tokyo"))
     shown = want.strftime("%H:%M:%S") if want.date() == today.date() else want.strftime("%H:%M")
     assert shown in page and "gerade eben</div>" not in page
+
+
+def test_task_api_lines_and_local_times(app, api):
+    """GET /tasks/{id}: Protokoll mit Uhrzeiten (nicht „@<Unix-Zeit>“) und zeilenweise mit Stufe."""
+    from syschecker_server import tasks
+    db = app.state.db
+    tid = tasks.start(db, "vm_backup", "VM 100 sichern", "admin")
+    tasks.log_line(db, tid, "Ziel: Box")
+    tasks.log_line(db, tid, "VM 100: FEHLER – kein Platz")
+    tasks.log_line(db, tid, "WARNUNG – geholte Datei nicht gelöscht")
+    tasks.finish(db, tid, False, "kein Platz")
+    body = api.get(f"/api/v1/tasks/{tid}").json()
+    assert "@" not in body["output"] and "Ziel: Box" in body["output"]
+    assert [(x["text"], x["level"]) for x in body["lines"]] == [
+        ("Ziel: Box", "info"), ("VM 100: FEHLER – kein Platz", "error"),
+        ("WARNUNG – geholte Datei nicht gelöscht", "warning")]
+    assert all(isinstance(x["ts"], int) for x in body["lines"]) and body["cancellable"] is False

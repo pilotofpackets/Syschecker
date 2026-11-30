@@ -985,11 +985,17 @@ def list_tasks(limit: int = 100, status: str = "", db: Database = Depends(get_db
 
 @router.get("/tasks/{task_id}", tags=["admin"], dependencies=admin)
 def get_task(task_id: int, db: Database = Depends(get_db)):
-    """Eine Server-Aufgabe mit Ablauf-Protokoll (``output``)."""
-    from . import tasks
+    """Eine Server-Aufgabe mit Ablauf-Protokoll: ``output`` als Text (Uhrzeiten in der Zeitzone des Kontos) und
+    ``lines`` je Zeile ``{ts, text, level}`` (ts = Unix-Zeit oder null, level = error | warning | info) – für eine
+    eigene Darstellung. ``params.upids``: gestartete Proxmox-Aufgaben (Node, Beschreibung). ``cancellable``: läuft
+    und lässt sich abbrechen (POST …/cancel)."""
+    from . import tasks, usertz
     t = tasks.get(db, task_id)
     if not t:
         raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+    raw = t.get("output") or ""
+    t["lines"] = tasks.lines(raw)
+    t["output"] = usertz.log_text(raw, t.get("started_at"))
     return t
 
 
