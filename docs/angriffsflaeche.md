@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**754 Routen**, davon 431 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 399 API · 299 Weboberfläche.
+**764 Routen**, davon 441 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 404 API · 304 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -236,9 +236,12 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/inventory/import` | web | admin |
 | GET | `/api/v1/jobs` | web | viewer |
 | POST | `/api/v1/jobs/bulk` | web | operator |
+| POST | `/api/v1/jobs/resolve-failed` | web | operator |
+| DELETE | `/api/v1/jobs/{job_id}` | web | admin |
 | GET | `/api/v1/jobs/{job_id}` | web | viewer |
 | POST | `/api/v1/jobs/{job_id}/cancel` | web | operator |
 | POST | `/api/v1/jobs/{job_id}/now` | web | operator |
+| POST | `/api/v1/jobs/{job_id}/resolve` | web | operator |
 | POST | `/api/v1/jobs/{job_id}/retry` | web | operator |
 | POST | `/api/v1/jobs/{job_id}/run` | web | operator |
 | GET | `/api/v1/kernels` | web | viewer |
@@ -424,8 +427,10 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/system/update` | web | admin |
 | POST | `/api/v1/system/updater-token` | web | admin |
 | GET | `/api/v1/tasks` | web | viewer |
+| DELETE | `/api/v1/tasks/{task_id}` | web | admin |
 | GET | `/api/v1/tasks/{task_id}` | web | viewer |
 | POST | `/api/v1/tasks/{task_id}/cancel` | web | operator |
+| POST | `/api/v1/tasks/{task_id}/resolve` | web | operator |
 | GET | `/api/v1/teams` | web | viewer |
 | POST | `/api/v1/teams` | web | admin |
 | DELETE | `/api/v1/teams/{tid}` | web | admin |
@@ -591,10 +596,13 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/jobs/hide-git` | web | viewer |
 | GET | `/jobs/package-update` | web | viewer |
 | POST | `/jobs/package-update` | web | operator |
+| POST | `/jobs/resolve-failed` | web | operator |
 | GET | `/jobs/{job_id}` | web | viewer |
 | POST | `/jobs/{job_id}/cancel` | web | operator |
+| POST | `/jobs/{job_id}/delete` | web | admin |
 | GET | `/jobs/{job_id}/live` | web | viewer |
 | POST | `/jobs/{job_id}/now` | web | operator |
+| POST | `/jobs/{job_id}/resolve` | web | operator |
 | POST | `/jobs/{job_id}/retry` | web | operator |
 | POST | `/jobs/{job_id}/run` | web | operator |
 | GET | `/kernels` | web | viewer |
@@ -730,6 +738,8 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/software/categories/delete` | web | admin |
 | GET | `/tasks/{task_id}` | web | viewer |
 | POST | `/tasks/{task_id}/cancel` | web | operator |
+| POST | `/tasks/{task_id}/delete` | web | admin |
+| POST | `/tasks/{task_id}/resolve` | web | operator |
 | GET | `/teams` | web | viewer |
 | POST | `/teams` | web | admin |
 | POST | `/teams/{tid}/delete` | web | admin |

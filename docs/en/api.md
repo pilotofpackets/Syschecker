@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**431 endpoints.**
+**436 endpoints.**
 
 ## Agents and setup
 
@@ -128,9 +128,12 @@ Language: texts in responses (error messages, labels, events) come in English wi
 |---|---|---|---|
 | GET | `/api/v1/jobs` | viewer | List jobs |
 | POST | `/api/v1/jobs/bulk` | operator | Create Bulk jobs |
+| POST | `/api/v1/jobs/resolve-failed` | operator | Mark all open failures as done – jobs of your own hosts and server tasks. They stay in the lists (``resolved_by``/``resolved_note`` set) but no longer count as failures. |
+| DELETE | `/api/v1/jobs/{job_id}` | admin | Delete a failed or cancelled job (admin). 409 if it is running, succeeded, or belongs to a rollout, a change or a verified update (then mark it as done). |
 | GET | `/api/v1/jobs/{job_id}` | viewer | Get job |
 | POST | `/api/v1/jobs/{job_id}/cancel` | operator | Cancel a pending or running job. The agent (0.11.19 or later) stops a running one at its next heartbeat; a later result is discarded. Checked update: the function check then decides. |
 | POST | `/api/v1/jobs/{job_id}/now` | operator | Deliver a waiting job right away – without waiting for the maintenance window (update locks still apply). |
+| POST | `/api/v1/jobs/{job_id}/resolve` | operator | Mark a failed job as done (stays visible, no longer counts as a failure; ``resolved_by`` = its own number, ``resolved_note`` = who). 409 if it did not fail or is already done. |
 | POST | `/api/v1/jobs/{job_id}/retry` | operator | Run a failed or cancelled job again: a new job with the same parameters. |
 | POST | `/api/v1/jobs/{job_id}/run` | operator | Run a draft (e.g. created by a fix button or with draft=true) now. |
 
@@ -519,8 +522,10 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/system/update` | admin | Request an update to a newer release: {"version": "0.14.0"}. The updater picks it up within a minute (back up the database, check out the tag, restart, verify – on failure back to the previous version). While backups, re |
 | POST | `/api/v1/system/updater-token` | admin | New token for the updater (replaces an old one) – shown in plain text only once; for tools/install-updater.sh. |
 | GET | `/api/v1/tasks` | viewer | Server tasks: what syschecker runs itself (VM backup plans, “back up now”, restores, moves, VM actions, snapshots, backup of syschecker, updates) – without log; ``status`` = running / success / failed / cancelled. Shown  |
+| DELETE | `/api/v1/tasks/{task_id}` | admin | Delete a failed or cancelled server task with its log (admin). 409 while it is running, if it succeeded, or while something still has to be cleaned up for it (test VM, fetched file). |
 | GET | `/api/v1/tasks/{task_id}` | viewer | A server task with its log: ``output`` as text (times in the account's time zone) and ``lines`` per line ``{ts, text, level}`` (ts = Unix time or null, level = error / warning / info) – for a display of your own. ``param |
 | POST | `/api/v1/tasks/{task_id}/cancel` | operator | Cancel a running server task – backup plans, "Back up now", snapshot plans, restore tests. A running Proxmox backup (vzdump) is stopped; snapshots and restores finish, then the task stops. 409 if it is not (or no longer) |
+| POST | `/api/v1/tasks/{task_id}/resolve` | operator | Mark a failed server task as done (``resolved_by`` = who). 409 if not failed or already done. |
 | GET | `/api/v1/update-guards` | viewer | Checked Docker/Git updates (newest first): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, plus snapshot, checks, job IDs (update, check, check after rollback), message an |
 | POST | `/api/v1/updater/backup` | signed in | For the updater: back up the database before the update (like Administration → Backup). |
 | GET | `/api/v1/updater/poll` | signed in | For the updater: has an update been requested? -> {"update": "0.14.0" / null, "current": "0.13.0"} |

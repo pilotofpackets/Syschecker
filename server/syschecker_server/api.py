@@ -1011,6 +1011,34 @@ def cancel_task(task_id: int, user: str = Depends(api_role("operator")), db: Dat
     return {"ok": True, "task_id": task_id}
 
 
+@router.post("/tasks/{task_id}/resolve", tags=["admin"])
+def resolve_task(task_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Fehlgeschlagene Server-Aufgabe als erledigt markieren (``resolved_by`` = wer). 409, wenn nicht fehlgeschlagen oder
+    schon erledigt."""
+    from . import tasks
+    if not tasks.get(db, task_id):
+        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+    if not tasks.resolve(db, task_id, user):
+        raise HTTPException(status_code=409, detail="Nur offene Fehlschläge lassen sich als erledigt markieren")
+    db.audit(user, "task.resolve", f"S{task_id}")
+    return {"ok": True}
+
+
+@router.delete("/tasks/{task_id}", tags=["admin"])
+def delete_task(task_id: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Fehlgeschlagene oder abgebrochene Server-Aufgabe samt Protokoll löschen (admin). 409, solange sie läuft, erfolgreich
+    war oder zu ihr noch etwas aufzuräumen ist (Test-VM, geholte Datei)."""
+    from . import tasks
+    t = tasks.get(db, task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+    err = tasks.delete(db, task_id)
+    if err:
+        raise HTTPException(status_code=409, detail=err)
+    db.audit(user, "task.delete", f"S{task_id} {t['title']}")
+    return {"ok": True}
+
+
 @router.get("/hosts/{host_id}/trends", tags=["admin"], dependencies=admin)
 def get_host_trends(host_id: str, range_: str = Query("1d", alias="range",
                                                        description="6h | 1d | 7d | 30d | 90d | 1y"),
@@ -1280,6 +1308,48 @@ def cancel_job(job_id: int, user: str = Depends(api_role("operator")), db: Datab
     updateguard.on_job_result(db, job_id)
     db.audit(user, "job.cancel", f"#{job_id}")
     return {"ok": True, "was_running": (job or {}).get("status") == "running"}
+
+
+@router.post("/jobs/resolve-failed", tags=["admin"])
+def resolve_failed_jobs(user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Alle offenen Fehlschläge als erledigt markieren – Jobs der eigenen Hosts und Server-Aufgaben. Sie bleiben in den
+    Listen (``resolved_by``/``resolved_note`` gesetzt), zählen aber nicht mehr als Fehlschlag."""
+    from . import tasks
+    from .permissions import allowed_ids
+    ids = allowed_ids(db, user)
+    jobs_n = db.resolve_failed_jobs(user, sorted(ids) if ids is not None else None)
+    tasks_n = tasks.resolve_failed(db, user)
+    db.audit(user, "job.resolve_all", f"{jobs_n + tasks_n} Fehlschläge als erledigt markiert")
+    return {"ok": True, "jobs": jobs_n, "tasks": tasks_n}
+
+
+@router.post("/jobs/{job_id}/resolve", tags=["admin"])
+def resolve_job(job_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """Fehlgeschlagenen Job als erledigt markieren (bleibt sichtbar, zählt nicht mehr als Fehlschlag; ``resolved_by`` =
+    eigene Nummer, ``resolved_note`` = wer). 409, wenn er nicht fehlgeschlagen oder schon erledigt ist."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    require_host(db, user, job["host_id"])
+    if not db.resolve_job(job_id, user):
+        raise HTTPException(status_code=409, detail="Nur offene Fehlschläge lassen sich als erledigt markieren")
+    db.audit(user, "job.resolve", f"#{job_id} {job['type']} auf {job['hostname']}")
+    return {"ok": True}
+
+
+@router.delete("/jobs/{job_id}", tags=["admin"])
+def delete_job(job_id: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Fehlgeschlagenen oder abgebrochenen Job löschen (admin). 409, wenn er läuft, erfolgreich war oder zu einem
+    Rollout, einer Änderung oder einem geprüften Update gehört (dann als erledigt markieren)."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    require_host(db, user, job["host_id"])
+    err = db.delete_job(job_id)
+    if err:
+        raise HTTPException(status_code=409, detail=err)
+    db.audit(user, "job.delete", f"#{job_id} {job['type']} auf {job['hostname']} ({job['status']})")
+    return {"ok": True}
 
 
 @router.post("/jobs/{job_id}/now", tags=["admin"])

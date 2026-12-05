@@ -23,8 +23,8 @@
 </div>
 {%- endmacro %}
 
-{% macro jobstatus(s, resolved_by=None) -%}
-{% if s == 'failed' and resolved_by %}<span class="badge" title="Fehlgeschlagen – erfolgreich wiederholt mit Job #{{ resolved_by }}">fehlgeschlagen, erledigt</span> <a class="muted" style="font-size:12px" href="/jobs/{{ resolved_by }}">→ #{{ resolved_by }}</a>{% else %}<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}"{% if s == 'retry' %} title="Kurzer Fehlschlag – wird automatisch erneut versucht, erst der 3. Fehlschlag in Folge gilt als Fehler"{% endif %}>{{ {'draft': 'Entwurf', 'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen', 'retry': 'wiederholt'}.get(s, s) }}</span>{% endif %}
+{% macro jobstatus(s, resolved_by=None, note='') -%}
+{% if s == 'failed' and note %}<span class="badge" title="Fehlgeschlagen – von {{ note }} als erledigt markiert">fehlgeschlagen, erledigt</span> <span class="muted" style="font-size:12px">({{ note }})</span>{% elif s == 'failed' and resolved_by %}<span class="badge" title="Fehlgeschlagen – erfolgreich wiederholt mit Job #{{ resolved_by }}">fehlgeschlagen, erledigt</span> <a class="muted" style="font-size:12px" href="/jobs/{{ resolved_by }}">→ #{{ resolved_by }}</a>{% else %}<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}"{% if s == 'retry' %} title="Kurzer Fehlschlag – wird automatisch erneut versucht, erst der 3. Fehlschlag in Folge gilt als Fehler"{% endif %}>{{ {'draft': 'Entwurf', 'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen', 'retry': 'wiederholt'}.get(s, s) }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro params(p) -%}

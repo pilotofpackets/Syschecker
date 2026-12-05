@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**431 Endpunkte.**
+**436 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -128,9 +128,12 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 |---|---|---|---|
 | GET | `/api/v1/jobs` | viewer | List Jobs |
 | POST | `/api/v1/jobs/bulk` | operator | Create Bulk Jobs |
+| POST | `/api/v1/jobs/resolve-failed` | operator | Alle offenen Fehlschläge als erledigt markieren – Jobs der eigenen Hosts und Server-Aufgaben. Sie bleiben in den Listen (``resolved_by``/``resolved_note`` gesetzt), zählen aber nicht mehr als Fehlschlag. |
+| DELETE | `/api/v1/jobs/{job_id}` | admin | Fehlgeschlagenen oder abgebrochenen Job löschen (admin). 409, wenn er läuft, erfolgreich war oder zu einem Rollout, einer Änderung oder einem geprüften Update gehört (dann als erledigt markieren). |
 | GET | `/api/v1/jobs/{job_id}` | viewer | Get Job |
 | POST | `/api/v1/jobs/{job_id}/cancel` | operator | Wartenden oder laufenden Job abbrechen. Einen laufenden beendet der Agent (ab 0.11.19) beim nächsten Lebenszeichen; ein späteres Ergebnis wird verworfen. Geprüftes Update: danach entscheidet die Funktionsprüfung. |
 | POST | `/api/v1/jobs/{job_id}/now` | operator | Wartenden Job sofort ausliefern – ohne auf das Wartungsfenster zu warten (Update-Sperren gelten weiter). |
+| POST | `/api/v1/jobs/{job_id}/resolve` | operator | Fehlgeschlagenen Job als erledigt markieren (bleibt sichtbar, zählt nicht mehr als Fehlschlag; ``resolved_by`` = eigene Nummer, ``resolved_note`` = wer). 409, wenn er nicht fehlgeschlagen oder schon erledigt ist. |
 | POST | `/api/v1/jobs/{job_id}/retry` | operator | Fehlgeschlagenen oder abgebrochenen Job erneut ausführen: neuer Job mit denselben Parametern. |
 | POST | `/api/v1/jobs/{job_id}/run` | operator | Entwurf (z. B. von einem Fix-Knopf oder mit draft=true angelegt) jetzt ausführen. |
 
@@ -519,8 +522,10 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/system/update` | admin | Update auf ein neueres Release anfordern: {"version": "0.14.0"}. Der Updater holt es innerhalb einer Minute ab (Datenbank sichern, Tag auschecken, neu starten, prüfen – bei einem Fehler zurück auf die vorige Version). La |
 | POST | `/api/v1/system/updater-token` | admin | Neues Token für den Updater (ersetzt ein altes) – nur einmal im Klartext; für tools/install-updater.sh. |
 | GET | `/api/v1/tasks` | viewer | Server-Aufgaben: was syschecker selbst ausführt (VM-Sicherungspläne, „Jetzt sichern“, Wiederherstellen, Umzug, VM-Aktionen, Snapshots, Backup von syschecker, Updates) – ohne Protokoll; ``status`` = running / success / fa |
+| DELETE | `/api/v1/tasks/{task_id}` | admin | Fehlgeschlagene oder abgebrochene Server-Aufgabe samt Protokoll löschen (admin). 409, solange sie läuft, erfolgreich war oder zu ihr noch etwas aufzuräumen ist (Test-VM, geholte Datei). |
 | GET | `/api/v1/tasks/{task_id}` | viewer | Eine Server-Aufgabe mit Ablauf-Protokoll: ``output`` als Text (Uhrzeiten in der Zeitzone des Kontos) und ``lines`` je Zeile ``{ts, text, level}`` (ts = Unix-Zeit oder null, level = error / warning / info) – für eine eige |
 | POST | `/api/v1/tasks/{task_id}/cancel` | operator | Laufende Server-Aufgabe abbrechen – Sicherungspläne, „Jetzt sichern“, Snapshot-Pläne, Wiederherstellungstests. Eine laufende Proxmox-Sicherung (vzdump) wird gestoppt; Snapshot und Zurückspielen laufen zu Ende, danach hör |
+| POST | `/api/v1/tasks/{task_id}/resolve` | operator | Fehlgeschlagene Server-Aufgabe als erledigt markieren (``resolved_by`` = wer). 409, wenn nicht fehlgeschlagen oder schon erledigt. |
 | GET | `/api/v1/update-guards` | viewer | Geprüfte Docker-/Git-Updates (neueste zuerst): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, dazu Snapshot, Prüfungen, Job-IDs (Update, Prüfung, Prüfung nach dem Zurücks |
 | POST | `/api/v1/updater/backup` | angemeldet | Für den Updater: vor dem Update die Datenbank sichern (wie Verwaltung → Sicherung). |
 | GET | `/api/v1/updater/poll` | angemeldet | Für den Updater: ist ein Update angefordert? -> {"update": "0.14.0" / null, "current": "0.13.0"} |

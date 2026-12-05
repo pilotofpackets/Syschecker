@@ -6,7 +6,7 @@
 <div class="panel">
   <dl class="facts">
     <dt>Host</dt><dd><a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a></dd>
-    <dt>Status</dt><dd><span id="jobstatus">{{ m.jobstatus(job.status, job.resolved_by) }}</span> <span id="jobwait" class="muted" style="font-size:12px">{% if job.status == 'pending' %}wartet auf den Agent (meldet sich alle paar Sekunden){% elif job.status == 'running' %}Agent arbeitet …{% endif %}</span></dd>
+    <dt>Status</dt><dd><span id="jobstatus">{{ m.jobstatus(job.status, job.resolved_by, job.resolved_note) }}</span> <span id="jobwait" class="muted" style="font-size:12px">{% if job.status == 'pending' %}wartet auf den Agent (meldet sich alle paar Sekunden){% elif job.status == 'running' %}Agent arbeitet …{% endif %}</span></dd>
     <dt>Parameter</dt><dd>{{ m.params(job.params) or '–' }}</dd>
     <dt>Angelegt</dt><dd>{{ job.created_at|dt }} von {{ job.created_by or '?' }}</dd>
     <dt>Gestartet</dt><dd>{{ job.started_at|dt }}</dd>
@@ -25,11 +25,16 @@
     <form method="post" action="/jobs/{{ job.id }}/run" data-confirm="Job jetzt auf {{ job.hostname }} ausführen?"><button type="submit">Ausführen</button></form>
     <form method="post" action="/jobs/{{ job.id }}/cancel"><button class="secondary" type="submit">Verwerfen</button></form></div>{% endif %}
   {% elif job.note %}<p class="muted" style="margin-top:12px">{{ job.note }}</p>{% endif %}
-  {% if job.status == 'failed' and job.resolved_by %}
+  {% if job.status == 'failed' and job.resolved_note %}
+  <p class="muted" style="margin-top:12px">Erledigt: von {{ job.resolved_note }} als erledigt markiert{% if job.resolved_at %} ({{ job.resolved_at|dt }}){% endif %}.</p>
+  {% elif job.status == 'failed' and job.resolved_by %}
   <p class="muted" style="margin-top:12px">Erledigt: erfolgreich wiederholt mit <a href="/jobs/{{ job.resolved_by }}">Job #{{ job.resolved_by }}</a>.</p>
-  {% elif job.status in ('failed', 'cancelled') and can('operator') %}
-  <form method="post" action="/jobs/{{ job.id }}/retry" style="margin-top:12px" data-confirm="Job #{{ job.id }} ({{ JOB_TYPES.get(job.type, job.type) }}) auf {{ job.hostname }} erneut ausführen?"><button class="small" type="submit">↻ Erneut ausführen</button></form>
   {% endif %}
+  {% if job.status in ('failed', 'cancelled') %}<div class="form-row" style="margin-top:12px">
+    {% if not job.resolved_by and can('operator') %}<form method="post" action="/jobs/{{ job.id }}/retry" data-confirm="Job #{{ job.id }} ({{ JOB_TYPES.get(job.type, job.type) }}) auf {{ job.hostname }} erneut ausführen?"><button class="small" type="submit">↻ Erneut ausführen</button></form>{% endif %}
+    {% if job.status == 'failed' and not job.resolved_by and can('operator') %}<form method="post" action="/jobs/{{ job.id }}/resolve"><button class="small secondary" type="submit" title="Bleibt in der Liste, zählt aber nicht mehr als Fehlschlag">Als erledigt markieren</button></form>{% endif %}
+    {% if can('admin') %}<form method="post" action="/jobs/{{ job.id }}/delete" data-confirm="Job #{{ job.id }} ({{ JOB_TYPES.get(job.type, job.type) }}) mit Ausgabe löschen? Das lässt sich nicht rückgängig machen (im Prüfprotokoll bleibt vermerkt, wer ihn gelöscht hat)."><button class="small danger" type="submit">Löschen</button></form>{% endif %}
+  </div>{% endif %}
   {% if job.status == 'pending' and can('operator') %}
   <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin-top:12px"><button class="danger small" type="submit">Abbrechen</button></form>
   {% elif job.status == 'running' %}

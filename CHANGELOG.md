@@ -8,6 +8,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Fehlschläge abschließen:** Fehlgeschlagene Jobs und Server-Aufgaben lassen sich **als erledigt markieren** (bleiben
+  sichtbar, zählen nicht mehr als Fehlschlag – einzeln oder „Alle als erledigt markieren“ unter *Jobs →
+  fehlgeschlagen*) oder **löschen** (admin; nicht, wenn sie zu einem Rollout, einer Änderung oder einem geprüften
+  Update gehören bzw. noch etwas aufzuräumen ist). Audit-Log, API `…/resolve`, `DELETE /jobs/{id}`, `DELETE /tasks/{id}`.
 - **API `GET /tasks/{id}`:** Protokoll mit Uhrzeiten in der Zeitzone des Kontos statt roher Zeitstempel, dazu `lines`
   (je Zeile Zeit, Text, Stufe error/warning/info) und `cancellable` – die App zeigt das Protokoll Zeile für Zeile,
   kann laufende Aufgaben abbrechen und auffällige Snapshots aufräumen.

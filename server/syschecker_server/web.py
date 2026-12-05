@@ -1642,7 +1642,8 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
             rows.append({"task": True, "id": t["id"], "type": t["kind"], "title": t["title"], "status": t["status"],
                          "created_at": t["started_at"], "finished_at": t["finished_at"], "created_by": t["created_by"],
                          "hostname": t["target"], "target_url": t["target_url"], "message": t["message"],
-                         "kind_label": t["kind_label"], "params": {}, "resolved_by": None, "exit_code": None,
+                         "kind_label": t["kind_label"], "params": {}, "resolved_by": t.get("resolved_by"),
+                         "resolved_note": t.get("resolved_by") or "", "exit_code": None,
                          "cancellable": t["cancellable"]})
         rows.sort(key=lambda j: -(j["created_at"] or 0))
     # „retry“ = kurzer Fehlschlag eines automatischen Abrufs, der neue Versuch ist ein eigener Job – also erledigt
@@ -1732,6 +1733,79 @@ def job_cancel(job_id: int, user: str = Depends(web_role("operator")), db: Datab
         return redirect(f"/jobs/{job_id}", msg="Job abgebrochen" + (
             " – der Agent beendet ihn beim nächsten Lebenszeichen" if (job or {}).get("status") == "running" else ""))
     return redirect(f"/jobs/{job_id}", err="Job ist schon abgeschlossen")
+
+
+def _back_jobs(back: str, fallback: str) -> str:
+    back = str(back or "")
+    return back if back.startswith(("/jobs", "/tasks/", "/hosts/")) and "//" not in back else fallback
+
+
+@router.post("/jobs/resolve-failed")
+def jobs_resolve_failed(back: str = Form("/jobs?status=failed"), user: str = Depends(web_role("operator")),
+                        db: Database = Depends(get_db)):
+    """Alle offenen Fehlschläge (Jobs der eigenen Hosts und Server-Aufgaben) als erledigt markieren."""
+    from . import tasks as tasks_mod
+    from .permissions import allowed_ids
+    ids = allowed_ids(db, user)
+    n = db.resolve_failed_jobs(user, sorted(ids) if ids is not None else None) + tasks_mod.resolve_failed(db, user)
+    db.audit(user, "job.resolve_all", f"{n} Fehlschläge als erledigt markiert")
+    return redirect(_back_jobs(back, "/jobs?status=failed"),
+                    msg=f"{pl_count(n, 'Fehlschlag|Fehlschläge')} als erledigt markiert" if n
+                    else "Keine offenen Fehlschläge")
+
+
+@router.post("/jobs/{job_id}/resolve")
+def job_resolve(job_id: int, back: str = Form(""), user: str = Depends(web_role("operator")),
+                db: Database = Depends(get_db)):
+    """Fehlgeschlagenen Job als erledigt markieren: bleibt sichtbar, zählt aber nicht mehr als Fehlschlag."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404)
+    require_host(db, user, job["host_id"])
+    target = _back_jobs(back, f"/jobs/{job_id}")
+    if not db.resolve_job(job_id, user):
+        return redirect(target, err="Nur offene Fehlschläge lassen sich als erledigt markieren")
+    db.audit(user, "job.resolve", f"#{job_id} {job['type']} auf {job['hostname']}")
+    return redirect(target, msg=f"Job #{job_id} als erledigt markiert")
+
+
+@router.post("/jobs/{job_id}/delete")
+def job_delete(job_id: int, back: str = Form(""), user: str = Depends(web_role("admin")),
+               db: Database = Depends(get_db)):
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404)
+    require_host(db, user, job["host_id"])
+    err = db.delete_job(job_id)
+    if err:
+        return redirect(_back_jobs(back, f"/jobs/{job_id}"), err=err)
+    db.audit(user, "job.delete", f"#{job_id} {job['type']} auf {job['hostname']} ({job['status']})")
+    target = _back_jobs(back, "/jobs")
+    return redirect("/jobs" if target.startswith(f"/jobs/{job_id}") else target, msg=f"Job #{job_id} gelöscht")
+
+
+@router.post("/tasks/{task_id}/resolve")
+def task_resolve(task_id: int, back: str = Form(""), user: str = Depends(web_role("operator")),
+                 db: Database = Depends(get_db)):
+    from . import tasks as tasks_mod
+    target = _back_jobs(back, f"/tasks/{task_id}")
+    if not tasks_mod.resolve(db, task_id, user):
+        return redirect(target, err="Nur offene Fehlschläge lassen sich als erledigt markieren")
+    db.audit(user, "task.resolve", f"S{task_id}")
+    return redirect(target, msg=f"Aufgabe S{task_id} als erledigt markiert")
+
+
+@router.post("/tasks/{task_id}/delete")
+def task_delete(task_id: int, back: str = Form(""), user: str = Depends(web_role("admin")),
+                db: Database = Depends(get_db)):
+    from . import tasks as tasks_mod
+    t = tasks_mod.get(db, task_id)
+    err = tasks_mod.delete(db, task_id)
+    if err:
+        return redirect(_back_jobs(back, f"/tasks/{task_id}"), err=err)
+    db.audit(user, "task.delete", f"S{task_id} {(t or {}).get('title', '')}")
+    target = _back_jobs(back, "/jobs")
+    return redirect("/jobs" if target.startswith(f"/tasks/{task_id}") else target, msg=f"Aufgabe S{task_id} gelöscht")
 
 
 # --------------------------------------------------------------------------

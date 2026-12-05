@@ -1428,6 +1428,10 @@ class Database:
         ("users", "timezone", "TEXT NOT NULL DEFAULT ''"),              # '' = automatisch (Browser), sonst IANA-Name
         ("jobs", "heartbeat_at", "INTEGER"),                           # letztes Lebenszeichen des Agents zu diesem Job
         ("jobs", "resolved_by", "INTEGER"),                            # fehlgeschlagen, aber später erfolgreich wiederholt
+        ("jobs", "resolved_note", "TEXT NOT NULL DEFAULT ''"),          # von Hand erledigt: von wem (resolved_by = id)
+        ("jobs", "resolved_at", "INTEGER"),
+        ("tasks", "resolved_by", "TEXT"),                               # fehlgeschlagene Server-Aufgabe von Hand erledigt
+        ("tasks", "resolved_at", "INTEGER"),
         ("updates", "cves", "TEXT NOT NULL DEFAULT ''"),              # Windows Update: CVE-Nummern, Komma-getrennt
         ("updates", "severity", "TEXT NOT NULL DEFAULT ''"),          # Windows Update: MsrcSeverity
         ("schedules", "role", "TEXT NOT NULL DEFAULT ''"),               # nur server / client / leer = beide
@@ -2195,6 +2199,49 @@ class Database:
                             "AND status = 'failed' AND id < ? AND resolved_by IS NULL",
                             (job_id, job["host_id"], job["type"], job["params_json"], job_id)).rowcount
 
+    # Fehlgeschlagene Jobs von Hand abschließen: „erledigt“ (bleibt in der Liste, zählt nicht mehr als Fehlschlag –
+    # wie eine erfolgreiche Wiederholung, resolved_by zeigt dann auf den Job selbst) oder ganz löschen.
+    JOB_REFS = (("change_items", ("job_id",), "einer Änderung"),
+                ("update_guards", ("job_id", "verify_job_id", "recheck_job_id"), "einem geprüften Update"),
+                ("rollout_hosts", ("job_id",), "einem Rollout"))
+
+    def resolve_job(self, job_id: int, by: str) -> bool:
+        return self.execute("UPDATE jobs SET resolved_by = id, resolved_note = ?, resolved_at = ? WHERE id = ? "
+                            "AND status = 'failed' AND resolved_by IS NULL", (by, now(), job_id)).rowcount > 0
+
+    def resolve_failed_jobs(self, by: str, host_ids: list[str] | None = None) -> int:
+        """Alle noch offenen Fehlschläge als erledigt markieren (optional nur dieser Hosts)."""
+        sql = ("UPDATE jobs SET resolved_by = id, resolved_note = ?, resolved_at = ? WHERE status = 'failed' "
+               "AND resolved_by IS NULL")
+        args: tuple = (by, now())
+        if host_ids is not None:
+            if not host_ids:
+                return 0
+            sql += " AND host_id IN (%s)" % ",".join("?" * len(host_ids))
+            args += tuple(host_ids)
+        return self.execute(sql, args).rowcount
+
+    def job_reference(self, job_id: int) -> str:
+        """Gehört der Job zu einer Änderung, einem Rollout oder geprüften Update? -> „einem Rollout“, sonst ''."""
+        for table, cols, label in self.JOB_REFS:
+            where = " OR ".join(f"{c} = ?" for c in cols)
+            if self.one(f"SELECT 1 AS x FROM {table} WHERE {where} LIMIT 1", tuple(job_id for _ in cols)):
+                return label
+        return ""
+
+    def delete_job(self, job_id: int) -> str:
+        """Fehlgeschlagenen oder abgebrochenen Job löschen. -> '' bei Erfolg, sonst Grund."""
+        job = self.one("SELECT status FROM jobs WHERE id = ?", (job_id,))
+        if not job:
+            return "Job nicht gefunden"
+        if job["status"] not in ("failed", "cancelled"):
+            return "Nur fehlgeschlagene oder abgebrochene Jobs lassen sich löschen"
+        ref = self.job_reference(job_id)
+        if ref:
+            return f"Job #{job_id} gehört zu {ref} und bleibt für dessen Verlauf – stattdessen als erledigt markieren"
+        self.execute("DELETE FROM jobs WHERE id = ? AND status IN ('failed', 'cancelled')", (job_id,))
+        return ""
+
     def cancel_job(self, job_id: int, running: bool = False, by: str = "") -> bool:
         """Wartenden Job verwerfen; mit ``running`` auch einen laufenden abbrechen (der Agent ab 0.11.19 beendet ihn
         beim nächsten Lebenszeichen, ein späteres Ergebnis wird verworfen)."""
@@ -2231,7 +2278,7 @@ class Database:
     def list_jobs(self, host_id: str | None = None, limit: int = 200) -> list[dict]:
         sql = ("SELECT j.id, j.host_id, h.hostname, j.type, j.params_json, j.status, j.created_at, j.created_by, "
                "j.started_at, j.finished_at, j.exit_code, j.immediate, j.pre_snapshot, j.pre_snapshot_at, "
-               "j.lock_wait_since, j.resolved_by "
+               "j.lock_wait_since, j.resolved_by, j.resolved_note "
                "FROM jobs j JOIN hosts h ON h.id = j.host_id ")
         params: tuple = ()
         if host_id:

@@ -204,6 +204,30 @@ def lines(output: str | None) -> list[dict]:
     return out
 
 
+def resolve(db: Database, tid: int, by: str) -> bool:
+    """Fehlgeschlagene Aufgabe von Hand als erledigt markieren (bleibt in der Liste, zählt nicht mehr als Fehlschlag)."""
+    return db.execute("UPDATE tasks SET resolved_by = ?, resolved_at = ? WHERE id = ? AND status = 'failed' "
+                      "AND resolved_by IS NULL", (by, now(), tid)).rowcount > 0
+
+
+def resolve_failed(db: Database, by: str) -> int:
+    return db.execute("UPDATE tasks SET resolved_by = ?, resolved_at = ? WHERE status = 'failed' "
+                      "AND resolved_by IS NULL", (by, now())).rowcount
+
+
+def delete(db: Database, tid: int) -> str:
+    """Fehlgeschlagene oder abgebrochene Aufgabe löschen. -> '' bei Erfolg, sonst Grund."""
+    t = get(db, tid)
+    if not t:
+        return "Aufgabe nicht gefunden"
+    if t["status"] not in ("failed", "cancelled"):
+        return "Nur fehlgeschlagene oder abgebrochene Aufgaben lassen sich löschen"
+    if db.one("SELECT 1 AS x FROM cleanup_items WHERE task_id = ? LIMIT 1", (tid,)):
+        return "Zu dieser Aufgabe ist noch etwas aufzuräumen (Test-VM, geholte Datei) – erst danach löschen"
+    db.execute("DELETE FROM tasks WHERE id = ?", (tid,))      # Status oben geprüft (auch „abgebrochen“ durch Neustart)
+    return ""
+
+
 def get(db: Database, tid: int) -> dict | None:
     t = db.one("SELECT * FROM tasks WHERE id = ?", (tid,))
     return _decorate(db, t) if t else None
