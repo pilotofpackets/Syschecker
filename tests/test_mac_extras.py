@@ -340,7 +340,8 @@ def test_software_page_uninstall_commands_and_order(app, client, web):
     from syschecker_server.web import mac_uninstall
     cmd = mac_uninstall({"name": "JDownloader2", "bundle_id": "org.jdownloader.launcher",
                          "path": "/Users/n/Library/Application Support/JDownloader 2/JDownloader2.app"})
-    assert cmd.startswith("rm -rf '/Users/n/Library/Application Support/JDownloader 2'\n")
+    assert cmd.startswith("V=org.jdownloader\n")                  # erst Dienste des Herstellers abmelden …
+    assert "\nrm -rf '/Users/n/Library/Application Support/JDownloader 2'\n" in cmd      # … dann den Ordner löschen
     assert 'id="sw-q"' in sw and 'class="sw"' in sw
     auto = web.get(f"/hosts/{hid}?tab=autostart").text
     assert auto.index(">Docker<") < auto.index(">Zoom<") < auto.index(">Alt<")    # aktiv, aus, nicht erlaubt
@@ -418,3 +419,86 @@ def test_program_sizes_stored_shown_and_sorted(app, client, web):
     assert page.index("<td>Xcode") < page.index("<td>Klein") < page.index("<td>Ohne")       # größte zuerst, unbekannte am Ende
     page = web.get(f"/hosts/{creds['host_id']}?tab=software&sort=-size").text
     assert page.index("<td>Klein") < page.index("<td>Xcode")
+
+
+def test_uninstall_removes_vendor_services_but_not_others():
+    """„entfernen“ meldet Dienste, Helfer und Anmelde-Plugins des Herstellers ab und löscht sie – nie Apples, und sind
+    noch andere Programme des Herstellers installiert, nur die des Programms selbst."""
+    from syschecker_server.web import mac_service_prefix, mac_services, mac_uninstall, pkg_groups
+    tv = {"name": "TeamViewer", "bundle_id": "com.teamviewer.TeamViewer", "path": "/Applications/TeamViewer.app"}
+    cmd = mac_uninstall(tv, [tv])
+    assert cmd.startswith("V=com.teamviewer\n") and "launchctl bootout system" in cmd and "sudo rm -rf /Applications" in cmd
+    assert cmd.index("launchctl bootout") < cmd.index("sudo rm -rf /Applications")       # erst abmelden, dann löschen
+    assert "#" not in cmd.replace("$(", "")                         # zsh im Terminal: keine Kommentare
+    chrome = {"name": "Google Chrome", "bundle_id": "com.google.Chrome"}
+    drive = {"name": "Google Drive", "bundle_id": "com.google.drivefs"}
+    assert mac_service_prefix("com.google.Chrome", [chrome, drive]) == "com.google.chrome"   # Drive behält seine
+    assert mac_service_prefix("com.google.Chrome", [chrome]) == "com.google"
+    assert mac_services("com.apple.Safari") == "" and mac_services("x; rm -rf /") == "" and mac_services("") == ""
+    assert mac_uninstall({"name": "Evil", "bundle_id": "x; rm -rf /", "path": "/Applications/Evil.app"}).startswith("sudo rm")
+    group = pkg_groups([{"id": "com.teamviewer.teamviewer"}, {"id": "com.teamviewer.remoteaudiodriver"}])[0]
+    assert group["cmd"].startswith("V=com.teamviewer\n") and "pkgutil --forget" in group["cmd"]
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="bash fehlt")
+def test_vendor_services_command_runs(tmp_path):
+    """Den Befehl wirklich ausführen (bash, nachgebaute Mac-Umgebung): TeamViewer-Dienste, Helfer und Anmelde-Plugin
+    weg, Einträge in der Anmeldung entfernt, fremde bleiben; lässt sich die Anmeldung nicht ändern, bleibt das Plugin."""
+    import plistlib
+    import subprocess
+    import sys
+    from syschecker_server.web import mac_services
+
+    def setup(root):
+        def touch(rel, data=b"<plist/>"):
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+        for rel in ("Library/LaunchDaemons/com.teamviewer.teamviewer_service.plist", "Library/LaunchDaemons/com.other.foo.plist",
+                    "Library/LaunchAgents/com.teamviewer.teamviewer.plist", "home/Library/LaunchAgents/com.teamviewer.desktop.plist",
+                    "home/Library/LaunchAgents/com.other.agent.plist", "Library/PrivilegedHelperTools/com.teamviewer.Helper",
+                    "Library/PrivilegedHelperTools/com.other.Helper"):
+            touch(rel)
+        for name, bid in (("TeamViewerAuthPlugin", "com.teamviewer.TeamViewerAuthPlugin"), ("OtherPlugin", "com.other.x")):
+            touch(f"Library/Security/SecurityAgentPlugins/{name}.bundle/Contents/Info.plist",
+                  plistlib.dumps({"CFBundleIdentifier": bid}))
+        touch("authdb.plist", plistlib.dumps({"mechanisms": ["builtin:prelogin", "TeamViewerAuthPlugin:start",
+                                                             "loginwindow:login", "OtherPlugin:x"]}))
+
+    py = sys.executable
+    fakes = {
+        "sudo": '#!/bin/bash\nexec "$@"\n',
+        "launchctl": "#!/bin/bash\nexit 0\n",
+        "systemextensionsctl": "#!/bin/bash\nexit 0\n",
+        "defaults": f"#!{py}\nimport plistlib, sys\nprint(plistlib.load(open(sys.argv[2] + '.plist', 'rb'))[sys.argv[3]])\n",
+        "security": '#!/bin/bash\ncase "$2" in read) cat "$AUTHDB" ;; write) [ -n "$FAIL_WRITE" ] && exit 1; cat > "$AUTHDB" ;; esac\n',
+        "PlistBuddy": (f"#!{py}\nimport plistlib, sys\nverb, key = sys.argv[2].split(' ', 1)\npath = sys.argv[3]\n"
+                       "d = plistlib.load(open(path, 'rb'))\nparts = key.lstrip(':').split(':')\n"
+                       "if verb == 'Print':\n    v = d[parts[0]] if len(parts) == 1 else d[parts[0]][int(parts[1])]\n"
+                       "    print('Array {\\n' + ''.join(f'    {x}\\n' for x in v) + '}' if isinstance(v, list) else v)\n"
+                       "else:\n    del d[parts[0]][int(parts[1])]\n    plistlib.dump(d, open(path, 'wb'))\n")}
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for name, text in fakes.items():
+        (bindir / name).write_text(text)
+        (bindir / name).chmod(0o755)
+    for fail in ("", "1"):
+        root = tmp_path / f"mac{fail or 0}"
+        setup(root)
+        cmd = (mac_services("com.teamviewer").replace("/usr/libexec/PlistBuddy", str(bindir / "PlistBuddy"))
+               .replace('"$HOME/Library', '"$HOME/LIBX').replace("/Library/", f"{root}/Library/")
+               .replace('"$HOME/LIBX', '"$HOME/Library'))
+        (root / "cmd.sh").write_text(cmd)
+        env = dict(os.environ, HOME=str(root / "home"), AUTHDB=str(root / "authdb.plist"), FAIL_WRITE=fail,
+                   PATH=f"{bindir}:{os.environ['PATH']}")
+        out = subprocess.run(["bash", str(root / "cmd.sh")], env=env, capture_output=True, text=True, timeout=60).stdout
+        left = sorted(str(p.relative_to(root)) for p in root.rglob("*") if "teamviewer" in p.name.lower())
+        mech = plistlib.loads((root / "authdb.plist").read_bytes())["mechanisms"]
+        assert (root / "Library/LaunchDaemons/com.other.foo.plist").exists()
+        assert (root / "home/Library/LaunchAgents/com.other.agent.plist").exists()
+        assert (root / "Library/Security/SecurityAgentPlugins/OtherPlugin.bundle").exists()
+        if not fail:
+            assert left == [] and mech == ["builtin:prelogin", "loginwindow:login", "OtherPlugin:x"], (left, out)
+        else:
+            assert left == ["Library/Security/SecurityAgentPlugins/TeamViewerAuthPlugin.bundle"] and "ACHTUNG" in out
+            assert "TeamViewerAuthPlugin:start" in mech

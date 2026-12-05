@@ -755,10 +755,81 @@ def package_update_run(packages: str = Form(...), role: str = Form(""), security
 _SAFE_NAME = re.compile(r"^[\w .()+&,-]{1,80}$")
 
 
-def mac_uninstall(p: dict) -> str:
+_VENDOR_RE = re.compile(r"[a-z0-9-]{2,30}\.[a-z0-9-]{3,40}")
+_BUNDLE_RE = re.compile(r"[a-z0-9-]{2,30}\.[a-z0-9-]{3,40}(\.[a-z0-9_-]{1,60}){0,4}")
+
+# Hintergrunddienste (LaunchDaemons/-Agents), Helfer (PrivilegedHelperTools) und Anmelde-Plugins
+# (SecurityAgentPlugins) eines Herstellers: erst abmelden, dann löschen – sonst laufen sie bis zum Neustart weiter
+# bzw. bleiben als Reste liegen (TeamViewer). Ein Anmelde-Plugin wird nur gelöscht, wenn es danach nicht mehr in der
+# Anmeldung (authorizationdb system.login.console) eingetragen ist – ein fehlendes, aber eingetragenes Plugin
+# würde die Anmeldung am Mac stören. Systemerweiterungen nur melden (lassen sich nur in den Einstellungen entfernen).
+# Ohne #-Kommentare: zsh im Terminal kennt sie beim Einfügen nicht.
+MAC_SERVICES = r"""V=@PREFIX@
+echo "Dienste, Helfer und Anmelde-Plugins von $V …"
+for d in /Library/LaunchDaemons /Library/LaunchAgents "$HOME/Library/LaunchAgents"; do
+  find "$d" -maxdepth 1 -iname "$V.*.plist" 2>/dev/null | while IFS= read -r f; do
+    case "$d" in
+      /Library/LaunchDaemons) sudo launchctl bootout system "$f" 2>/dev/null; sudo rm -f "$f" ;;
+      /Library/LaunchAgents) launchctl bootout gui/$(id -u) "$f" 2>/dev/null; sudo rm -f "$f" ;;
+      *) launchctl bootout gui/$(id -u) "$f" 2>/dev/null; rm -f "$f" ;;
+    esac
+    echo "  Dienst entfernt: $(basename "$f" .plist)"
+  done
+done
+find /Library/PrivilegedHelperTools -maxdepth 1 -iname "$V.*" 2>/dev/null | while IFS= read -r f; do
+  sudo rm -f "$f"; echo "  Helfer entfernt: $(basename "$f")"
+done
+find /Library/Security/SecurityAgentPlugins -maxdepth 1 -name '*.bundle' 2>/dev/null | while IFS= read -r b; do
+  id=$(defaults read "$b/Contents/Info" CFBundleIdentifier 2>/dev/null | tr '[:upper:]' '[:lower:]')
+  case "$id" in "$V"|"$V".*) ;; *) continue ;; esac
+  n=$(basename "$b" .bundle); t=$(mktemp)
+  security authorizationdb read system.login.console > "$t" 2>/dev/null
+  if grep -q "<string>$n:" "$t"; then
+    i=$(( $(/usr/libexec/PlistBuddy -c 'Print :mechanisms' "$t" | grep -c '^    ') - 1 ))
+    while [ "$i" -ge 0 ]; do
+      case "$(/usr/libexec/PlistBuddy -c "Print :mechanisms:$i" "$t")" in "$n":*) /usr/libexec/PlistBuddy -c "Delete :mechanisms:$i" "$t" ;; esac
+      i=$((i - 1))
+    done
+    sudo security authorizationdb write system.login.console < "$t" >/dev/null 2>&1
+  fi
+  if security authorizationdb read system.login.console 2>/dev/null | grep -q "<string>$n:"; then
+    echo "  ACHTUNG: $n steht noch in der Anmeldung – Plugin bleibt (ohne würde die Anmeldung gestört)"
+  else
+    sudo rm -rf "$b"; echo "  Anmelde-Plugin entfernt: $n"
+  fi
+  rm -f "$t"
+done
+systemextensionsctl list 2>/dev/null | grep -i "$V" && echo "  Systemerweiterung(en) von $V: in den Systemeinstellungen entfernen (Allgemein → Anmeldeobjekte & Erweiterungen)"
+true"""
+
+
+def mac_services(prefix: str) -> str:
+    """Befehl: Dienste, Helfer und Anmelde-Plugins mit dieser Kennung (Hersteller „com.teamviewer“ oder ein Programm
+    „com.google.chrome“) abmelden und löschen. Nie Apples eigene; ungültige Kennung -> ''."""
+    prefix = str(prefix or "").lower()
+    if not _BUNDLE_RE.fullmatch(prefix) or prefix.startswith("com.apple"):
+        return ""
+    return MAC_SERVICES.replace("@PREFIX@", prefix)
+
+
+def mac_service_prefix(bundle_id: str, others: list | None = None) -> str:
+    """Hersteller-Kennung (zwei Teile) – oder die volle Bundle-ID, wenn noch andere Programme dieses Herstellers
+    installiert sind (deren Dienste bleiben dann)."""
+    bid = str(bundle_id or "").lower()
+    if not _BUNDLE_RE.fullmatch(bid) or bid.startswith("com.apple"):
+        return ""
+    vendor = ".".join(bid.split(".")[:2])
+    shared = any(str((o or {}).get("bundle_id") or "").lower().startswith(vendor + ".")
+                 and str((o or {}).get("bundle_id") or "").lower() != bid for o in others or [])
+    return bid if shared else vendor
+
+
+def mac_uninstall(p: dict, others: list | None = None) -> str:
     """Befehl zum Entfernen eines Mac-Programms samt typischer Reste unter ~/Library (als angemeldeter Benutzer im
     Terminal; sudo nur für die App selbst). Liegt die App in einem eigenen Ordner des Herstellers
-    (/Applications/JDownloader 2.0/…), wird der ganze Ordner entfernt – samt Deinstallationshelfer."""
+    (/Applications/JDownloader 2.0/…), wird der ganze Ordner entfernt – samt Deinstallationshelfer. Vorher werden
+    Hintergrunddienste, Helfer und Anmelde-Plugins des Herstellers abgemeldet und gelöscht (``mac_services``); sind
+    noch andere Programme dieses Herstellers installiert (``others``), nur die des Programms selbst."""
     import shlex
     path = str(p.get("path") or "")
     if not path.endswith(".app") or not path.startswith(("/Applications/", "/Users/", "/Library/Application Support/")) \
@@ -781,7 +852,8 @@ def mac_uninstall(p: dict) -> str:
         home += [f"Library/Application Support/{name}", f"Library/Logs/{name}"]
     if home:
         lines.append("rm -rf " + " ".join(f'"$HOME/{h}"' for h in home))
-    return "\n".join(lines)
+    services = mac_services(mac_service_prefix(bid, others))
+    return "\n".join(([services] if services else []) + lines)
 
 
 def open_cmd(path: str) -> str:
@@ -839,7 +911,7 @@ def pkg_groups(pkgs: list, apps: list[dict] | None = None) -> list[dict]:
         out.append({"key": key, "packages": items, "installed": max(times) if times else None,
                     "version": versions[0] if len(versions) == 1 else "", "uninstaller": unin,
                     "open_cmd": open_cmd(unin),
-                    "cmd": pkg_uninstall(items, key.split(".")[-1])})
+                    "cmd": "\n".join(x for x in (mac_services(key), pkg_uninstall(items, key.split(".")[-1])) if x)})
     return out
 
 
@@ -1029,7 +1101,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["packages"] = db.query("SELECT name, arch, version, source, path, bundle_id, size FROM packages WHERE host_id = ? "
                                    "AND name LIKE ? ORDER BY name COLLATE NOCASE", (host_id, f"%{q}%"))
         if host.get("os_id") == "macos":
-            ctx["mac_uninstall"], ctx["brew_uninstall"], ctx["open_cmd"] = mac_uninstall, brew_uninstall, open_cmd
+            ctx["mac_uninstall"] = lambda p, _all=ctx["packages"]: mac_uninstall(p, _all)
+            ctx["brew_uninstall"], ctx["open_cmd"] = brew_uninstall, open_cmd
             ctx["mac_pkg_groups"] = pkg_groups(((((host.get("facts") or {}).get("macos") or {}).get("extra") or {})
                                                 .get("installer_packages")), ctx["packages"])
             # Anmelde-/Hintergrundobjekte: aktiv zuerst, dann ausgeschaltet, dann nicht erlaubt – je Gruppe nach Name

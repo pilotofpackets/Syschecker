@@ -8,6 +8,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Mac „entfernen“ mit Hintergrunddiensten:** Der Befehl meldet zuerst LaunchDaemons/LaunchAgents des Herstellers ab
+  und löscht sie, dazu Helfer und Anmelde-Plugins (vorher sicher aus der Anmeldung ausgetragen, sonst bleibt das Plugin
+  mit Warnung) – die Reste, die z. B. bei TeamViewer blieben. Nie Apples Dienste; sind weitere Programme des Herstellers
+  installiert, nur die des Programms selbst. Auch beim Sammelbefehl für Installer-Pakete.
 - **Fehlschläge abschließen:** Fehlgeschlagene Jobs und Server-Aufgaben lassen sich **als erledigt markieren** (bleiben
   sichtbar, zählen nicht mehr als Fehlschlag – einzeln oder „Alle als erledigt markieren“ unter *Jobs →
   fehlgeschlagen*) oder **löschen** (admin; nicht, wenn sie zu einem Rollout, einer Änderung oder einem geprüften
