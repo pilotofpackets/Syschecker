@@ -2408,6 +2408,20 @@ CHANNEL_INFO = {
              "Thema in der ntfy-App abonnieren. Auf ntfy.sh ist jedes Thema öffentlich – langes, zufälliges Thema "
              "wählen oder eigenen Server mit Zugriffstoken nutzen. Die Priorität richtet sich nach dem schwersten "
              "Ereignis."),
+    "sms": ("📱", "SMS über ein beliebiges HTTP-SMS-Gateway (eigener Dienst, Router, Anbieter)",
+            "Je Empfänger eine Anfrage nach deiner Vorlage. Platzhalter: <code>{to}</code> (Nummer bzw. Gruppenname), "
+            "<code>{text}</code> (Meldung, kurz und ohne Emoji, höchstens 300 Zeichen), <code>{subject}</code>, "
+            "<code>{key}</code> (das geheime Feld – nie Schlüssel direkt in Adresse oder Inhalt schreiben). In der "
+            "Adresse und in Formular-Inhalten werden sie URL-kodiert, in JSON passend maskiert. Erfolg: HTTP 2xx und "
+            "keine Antwort, die mit <code>ERROR</code> beginnt.<br><br>"
+            "<strong>Beispiele</strong> – eigenes Gateway mit JSON (z. B. Intranet-API): Adresse "
+            "<code>https://intranet.example.de/api/v1/sms</code>, Header <code>Authorization: Bearer {key}</code>, "
+            "Inhalt <code>{\"to\": \"{to}\", \"text\": \"{text}\", \"truncate\": true}</code> (für "
+            "Empfängergruppen des Gateways <code>\"group\": \"{to}\"</code>). · Teltonika-Router: Methode GET, "
+            "Adresse <code>http://192.168.1.1/cgi-bin/sms_send?username=admin&amp;password={key}&amp;number={to}"
+            "&amp;text={text}</code>. · Formular-Gateway: Inhalt <code>to={to}&amp;message={text}&amp;apikey={key}</code>. "
+            "Ohne eigene Auswahl gehen nur <strong>kritische</strong> Ereignisse per SMS. Mit „Testnachricht senden“ "
+            "ausprobieren – Fehlertexte des Gateways stehen im Versandprotokoll."),
     "webhook": ("{ }", "JSON an eine eigene Adresse, optional signiert",
                 "POST mit JSON <code>{source, subject, text, severity, events: [{kind, severity, title, body, host_id, "
                 "hostname, ts}]}</code>. Mit Geheimnis: Header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 "

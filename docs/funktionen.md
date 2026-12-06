@@ -20,7 +20,7 @@ iPhones/iPads, baut neue Maschinen per Bauplan (Proxmox, PXE, USB), sichert Prox
 | [8. VM-Sicherung](#8-vm-sicherung) | Sicherungspläne, Ziele (PBS, S3, SFTP, Restic, Borg, Rclone), Wiederherstellen, Wiederherstellungstest |
 | [9. Git-Projekte](#9-git-projekte) | Anwendungen aus GitHub & Co.: Stand abgleichen, pull + Startskript, Deploy-Keys |
 | [10. Clients (Arbeitsplätze)](#10-clients-arbeitsplätze) | Rolle Client, Windows/macOS-Agent, veraltete Programme, gefundene Geräte (AD, DHCP) |
-| [11. Meldungen und Bereitschaft](#11-meldungen-und-bereitschaft) | E-Mail, Slack, Teams, Telegram, Matrix, ntfy, Webhook, App-Push, Bereitschaftsplan mit Eskalation |
+| [11. Meldungen und Bereitschaft](#11-meldungen-und-bereitschaft) | E-Mail, Slack, Teams, Telegram, Matrix, ntfy, SMS-Gateway, Webhook, App-Push, Bereitschaftsplan mit Eskalation |
 | [12. Berichte, Export und Schnittstellen](#12-berichte-export-und-schnittstellen) | CSV/JSON, PDF-Berichte, REST-API, Prometheus/Grafana, Syslog/Splunk/SIEM |
 | [13. Benutzer, Anmeldung und Rechte](#13-benutzer-anmeldung-und-rechte) | Rollen, Rechte je Hostgruppe, LDAP/AD, SSO, Zwei-Faktor, API-Tokens, Audit-Log |
 | [14. App für iPhone und iPad](#14-app-für-iphone-und-ipad) | Verwalten wie im Web, Push ohne Inhalte, Gerätemodus für Mitarbeiter-Geräte |
@@ -195,7 +195,7 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
 
 ## 11. Meldungen und Bereitschaft
 
-- **Kanäle:** E-Mail, Slack, Microsoft Teams, Telegram, Matrix, ntfy, Webhook, Apple Push an die App, Local Push im
+- **Kanäle:** E-Mail, Slack, Microsoft Teams, Telegram, Matrix, ntfy, SMS (beliebiges HTTP-SMS-Gateway), Webhook, Apple Push an die App, Local Push im
   WLAN. Gezielt an das **verantwortliche Team** des Hosts; Ereignisse einzeln wählbar (Sicherheitsupdates, offline,
   Job fehlgeschlagen, Container, Platte voll, Zertifikat, Grundschutz, CIS-Rückschritt, Backup, Proxmox …);
   Versandprotokoll.

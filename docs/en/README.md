@@ -49,7 +49,7 @@ installation. The web interface, API texts, e-mails and the app are available in
   notifications without content, local push in the company Wi-Fi – LAN/VPN only.
 - **Users & roles**: viewer, operator, admin with audit log, permissions per host group, teams as owners of hosts;
   sign-in via LDAP/Active Directory or SSO (OpenID Connect).
-- **Notifications**: e-mail, Slack, Microsoft Teams, Matrix, Telegram, ntfy, webhook – targeted at the responsible
+- **Notifications**: e-mail, Slack, Microsoft Teams, Matrix, Telegram, ntfy, SMS gateway, webhook – targeted at the responsible
   team; **log forwarding** to syslog, Splunk HEC and SIEM; **Prometheus metrics** and a Grafana dashboard.
 - **Releases and updates**: versioned releases with changelog; the updater on the syschecker host installs new
   versions at the push of a button with a backup and automatic rollback.

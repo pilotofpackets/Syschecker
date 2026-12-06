@@ -8,6 +8,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Neuer Benachrichtigungskanal „SMS-Gateway“** für jedes HTTP-SMS-Gateway (eigene API, Router wie Teltonika,
+  Anbieter): Adresse, Methode, Inhalt und Anmelde-Header als Vorlage mit `{to}`, `{text}`, `{key}`; Empfänger als
+  Nummern oder Gruppennamen des Gateways. Kurze Meldung ohne Emoji, ohne eigene Auswahl nur kritische Ereignisse,
+  Fehlertexte des Gateways im Versandprotokoll.
 - **Test-VMs der Wiederherstellungstests** bekommen die erste freie Nummer ab **900** (900–999) – weit weg von den
   echten VMs; ist der Bereich voll, die nächste freie (mit Hinweis im Protokoll).
 - **„Aktualisieren“ von syschecker selbst wird eingereiht** statt abgelehnt, wenn gerade Sicherungen,

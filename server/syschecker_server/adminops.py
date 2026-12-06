@@ -250,6 +250,17 @@ def _clean_extra(cfg: dict, ch: str, d: dict) -> None:
         raise ValueError("Microsoft Teams: Webhook-URL muss mit https:// beginnen")
     if ch == "matrix" and conf["room_id"] and not conf["room_id"].startswith("!"):
         raise ValueError("Matrix: Raum-ID beginnt mit ! (Raumeinstellungen → Erweitert)")
+    if ch == "sms":
+        if conf["recipients"]:
+            conf["recipients"] = ", ".join(notify.sms_recipients(conf["recipients"]))
+        conf["method"] = conf["method"].upper()
+        if conf["method"] not in ("", "GET", "POST"):
+            raise ValueError("SMS-Gateway: Methode GET oder POST")
+        if conf["header"] and ":" not in conf["header"]:
+            raise ValueError("SMS-Gateway: Anmelde-Header als „Name: Wert“, z. B. Authorization: Bearer {key}")
+        if re.search(r"[?&](api_?key|apikey|password|passwd|pass|pw|token|secret)=[^&{]", conf["url"], re.I):
+            raise ValueError("SMS-Gateway: Schlüssel/Passwort nicht in die Adresse schreiben – ins Feld „API-Schlüssel "
+                             "oder Passwort“ und in der Adresse {key} verwenden (die Adresse ist nicht geheim)")
     if ch == "ntfy" and conf["topic"] and not all(c.isalnum() or c in "-_" for c in conf["topic"]):
         raise ValueError("ntfy: Thema nur aus Buchstaben, Ziffern, - und _")
     conf["enabled"] = bool(d.get("enabled"))

@@ -187,3 +187,94 @@ def test_service_pages_save_one_service_only(app, web):
     # alte Adressen gibt es nicht mehr
     assert web.get("/settings").status_code == 404 and web.get("/settings/forward").status_code == 404
     assert web.get("/settings/notifications/gibtsnicht").status_code == 404
+
+
+@pytest.fixture
+def sms_gateway():
+    """Nachbau verschiedener SMS-Gateways: JSON-API (Fehler im Format {"error": {...}}), Router mit GET und
+    Text-Antwort („OK“/„ERROR: …“), Formular-Gateway."""
+    got = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _reply(self, status, data, ctype="application/json"):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            got.append({"method": "GET", "path": self.path, "headers": dict(self.headers), "body": b""})
+            self._reply(200, b"ERROR: no credit" if "number=%2B490000" in self.path else b"OK", "text/plain")
+
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            got.append({"method": "POST", "path": self.path, "headers": dict(self.headers), "body": raw})
+            if b"+490000" in raw:
+                self._reply(422, json.dumps({"error": {"code": "validation_failed", "message": "Eingabe ungültig.",
+                                                       "fields": {"to": "Vorwahl nicht freigegeben"}}}).encode())
+            else:
+                self._reply(202, b'{"data": [{"id": 1, "status": "queued"}]}')
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", got
+    srv.shutdown()
+
+
+def test_sms_gateway_any_http(sms_gateway, app, api, web):
+    url, got = sms_gateway
+    subj, body = "🔴 [syschecker] web01: offline", "kein Lebenszeichen seit 10 min\n\nhttps://x/hosts/h1"
+    # JSON-Gateway mit Anmelde-Header (z. B. eigene Intranet-API, auch mit Empfängergruppe)
+    conf = {"url": url + "/api/v1/sms", "header": "Authorization: Bearer {key}", "key": "tik_abc",
+            "body": '{"to": "{to}", "text": "{text}", "truncate": true}', "recipients": "+49 151 1234567, Bereitschaft"}
+    notify.send_sms(conf, subj, body, ITEMS)
+    first, second = got[-2], got[-1]
+    assert first["path"] == "/api/v1/sms" and first["headers"]["Authorization"] == "Bearer tik_abc"
+    sent = json.loads(first["body"])
+    assert sent["to"] == "+491511234567" and sent["truncate"] is True and json.loads(second["body"])["to"] == "Bereitschaft"
+    assert sent["text"].startswith("[syschecker] web01: offline\nkein Lebenszeichen") and "🔴" not in sent["text"]
+    key = first["headers"]["Idempotency-Key"]
+    notify.send_sms(conf, subj, body, ITEMS)
+    assert got[-2]["headers"]["Idempotency-Key"] == key and second["headers"]["Idempotency-Key"] != key
+    # ohne Inhalt-Vorlage: JSON {to, text}
+    notify.send_sms({"url": url + "/plain", "recipients": "+4915100"}, "S", "B", ITEMS)
+    assert json.loads(got[-1]["body"]) == {"to": "+4915100", "text": "S\nB"}
+    # Router mit GET (Teltonika): Platzhalter in der Adresse URL-kodiert, Text-Antwort „OK“
+    notify.send_sms({"url": url + "/cgi-bin/sms_send?username=admin&password={key}&number={to}&text={text}",
+                     "method": "GET", "key": "p&w", "recipients": "+49151"}, "Ä & B", "", ITEMS)
+    assert got[-1]["method"] == "GET" and "password=p%26w&number=%2B49151&text=%C3%84%20%26%20B" in got[-1]["path"]
+    with pytest.raises(RuntimeError, match="ERROR: no credit"):
+        notify.send_sms({"url": url + "/cgi-bin/sms_send?number={to}&text={text}", "method": "GET",
+                         "recipients": "+490000"}, "S", "B", ITEMS)
+    # Formular-Gateway
+    notify.send_sms({"url": url + "/form", "body": "to={to}&message={text}&apikey={key}", "key": "k1",
+                     "recipients": "+49151"}, "S", "B & C", ITEMS)
+    assert got[-1]["headers"]["Content-Type"] == "application/x-www-form-urlencoded"
+    assert got[-1]["body"] == b"to=%2B49151&message=S%0AB%20%26%20C&apikey=k1"
+    # Fehler des Gateways lesbar, die übrigen Empfänger bekommen die SMS trotzdem
+    n = len(got)
+    with pytest.raises(RuntimeError, match="\\+490000: HTTP 422: Eingabe ungültig. \\(to: Vorwahl nicht freigegeben\\)"):
+        notify.send_sms(dict(conf, recipients="+490000, +49151"), "S", "B", ITEMS)
+    assert len(got) == n + 2
+    assert len(notify.sms_text("x", "y" * 1000)) == notify.SMS_MAX
+    with pytest.raises(ValueError, match="weder Nummer noch Gruppenname"):
+        notify.sms_recipients("Bereitschaft; <script>")
+    # Einstellungen: nur Kritisches als Voreinstellung, Empfänger vereinheitlicht, Schlüssel nie zurückgegeben
+    ev = notify.channel_events(notify.load_config(app.state.db), "sms")
+    assert ev["offline"] is True and ev["online"] is False and ev["update_report"] is False
+    r = api.put("/api/v1/settings/notify", json={"sms": {"enabled": True, "url": url + "/api/v1/sms", "key": "tik_abc",
+                                                        "header": "Authorization: Bearer {key}",
+                                                        "recipients": "+49 151 1234567;Bereitschaft"}})
+    assert r.status_code == 200, r.text
+    cfg = api.get("/api/v1/settings/notify").json()
+    assert cfg["sms"]["active"] is True and cfg["sms"]["key_set"] is True and cfg["channels"]["sms"] == "SMS-Gateway"
+    assert cfg["sms"]["recipients"] == "+491511234567, Bereitschaft" and "tik_abc" not in json.dumps(cfg)
+    r = api.put("/api/v1/settings/notify", json={"sms": {"url": url + "/send?api_key=geheim123&to={to}",
+                                                        "recipients": "+49151"}})
+    assert r.status_code == 400 and "{key}" in r.json()["detail"]               # Schlüssel nicht in die Adresse
+    page = web.get("/settings/notifications/sms").text
+    assert "Teltonika" in page and 'name="recipients"' in page and "SMS-Gateway" in page

@@ -22,7 +22,7 @@ through a web interface, a REST API and an iPhone/iPad app.
 | [8. VM backup](#8-vm-backup) | Backup plans, targets (PBS, S3, SFTP, Restic, Borg, Rclone), restore, restore test |
 | [9. Git projects](#9-git-projects) | Applications from GitHub & co.: compare state, pull + start script, deploy keys |
 | [10. Clients (workstations)](#10-clients-workstations) | Client role, Windows/macOS agent, outdated programs, discovered devices (AD, DHCP) |
-| [11. Notifications and on call](#11-notifications-and-on-call) | E-mail, Slack, Teams, Telegram, Matrix, ntfy, webhook, app push, on-call rota with escalation |
+| [11. Notifications and on call](#11-notifications-and-on-call) | E-mail, Slack, Teams, Telegram, Matrix, ntfy, SMS gateway, webhook, app push, on-call rota with escalation |
 | [12. Reports, export and interfaces](#12-reports-export-and-interfaces) | CSV/JSON, PDF reports, REST API, Prometheus/Grafana, syslog/Splunk/SIEM |
 | [13. Users, sign-in and permissions](#13-users-sign-in-and-permissions) | Roles, permissions per host group, LDAP/AD, SSO, two-factor, API tokens, audit log |
 | [14. App for iPhone and iPad](#14-app-for-iphone-and-ipad) | Manage like on the web, push without content, device mode for staff devices |
@@ -196,7 +196,7 @@ Own area with explanations in plain language. [security.md](security.md)
 
 ## 11. Notifications and on call
 
-- **Channels:** e-mail, Slack, Microsoft Teams, Telegram, Matrix, ntfy, webhook, Apple push to the app, local push
+- **Channels:** e-mail, Slack, Microsoft Teams, Telegram, Matrix, ntfy, SMS (any HTTP SMS gateway), webhook, Apple push to the app, local push
   on the Wi-Fi. Targeted at the host's **responsible team**; events selectable individually (security updates,
   offline, job failed, container, disk full, certificate, baseline, CIS regression, backup, Proxmox …); delivery log.
 - **On call:** critical notifications become alerts that someone has to acknowledge; on-call rota with rotation and

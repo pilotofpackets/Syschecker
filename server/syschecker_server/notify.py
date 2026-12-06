@@ -12,9 +12,11 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import smtplib
 import threading
 import time
+import urllib.error
 import urllib.request
 from email.message import EmailMessage
 from urllib.parse import quote
@@ -116,7 +118,7 @@ MAX_ATTEMPTS = 5
 BATCH = 50
 
 CHANNELS = {"email": "E-Mail", "slack": "Slack", "teams": "Microsoft Teams", "matrix": "Matrix",
-            "telegram": "Telegram", "ntfy": "ntfy", "webhook": "Webhook (JSON)"}
+            "telegram": "Telegram", "ntfy": "ntfy", "sms": "SMS-Gateway", "webhook": "Webhook (JSON)"}
 # weitere Kanäle: (Feld, Bezeichnung, geheim, Pflicht, Beispiel)
 CHANNEL_FIELDS: dict[str, list[tuple[str, str, bool, bool, str]]] = {
     "teams": [("webhook_url", "Workflow-Webhook-URL", True, True, "https://…logic.azure.com/workflows/…")],
@@ -129,6 +131,15 @@ CHANNEL_FIELDS: dict[str, list[tuple[str, str, bool, bool, str]]] = {
     "ntfy": [("server", "Server", False, True, "https://ntfy.sh"),
              ("topic", "Thema (Topic)", False, True, "syschecker-a8f3…"),
              ("token", "Zugriffstoken (optional)", True, False, "tk_…")],
+    "sms": [("url", "Adresse – Platzhalter {to}, {text}, {key}", False, True,
+             "https://sms.example.org/api/v1/sms oder http://router/cgi-bin/sms_send?number={to}&text={text}"),
+            ("method", "Methode (GET oder POST, leer = POST)", False, False, "POST"),
+            ("body", "Inhalt bei POST – JSON oder Formular mit Platzhaltern (leer = JSON {\"to\", \"text\"})", False, False,
+             '{"to": "{to}", "text": "{text}"}'),
+            ("header", "Anmelde-Header (optional)", False, False, "Authorization: Bearer {key}"),
+            ("key", "API-Schlüssel oder Passwort – für {key}", True, False, ""),
+            ("recipients", "Empfänger – Nummern oder Gruppennamen des Gateways, mit Komma", False, True,
+             "+4915112345678, Bereitschaft")],
     "webhook": [("url", "URL", False, True, "https://alarm.example.org/syschecker"),
                 ("secret", "Signatur-Geheimnis (optional)", True, False, "")],
 }
@@ -164,6 +175,8 @@ def channel_events(cfg: dict, channel: str) -> dict:
     own = (cfg.get(channel) or {}).get("events")
     if isinstance(own, dict):
         return own
+    if channel == "sms":                 # SMS kosten und stören: ohne eigene Auswahl nur Kritisches
+        return {k: v[1] and SEVERITY.get(k) == "critical" for k, v in EVENTS.items()}
     return cfg["events"] if channel in ("email", "slack") else {k: v[1] for k, v in EVENTS.items()}
 
 
@@ -289,6 +302,113 @@ def send_ntfy(conf: dict, subject: str, body: str, items: list[dict]) -> None:
     _post(f"{conf['server'].rstrip('/')}/{quote(conf['topic'], safe='')}", body.encode("utf-8"), headers)
 
 
+SMS_NUMBER_RE = re.compile(r"^\+?[0-9][0-9 ()/.-]{4,24}$")
+SMS_GROUP_RE = re.compile(r"^[\w .&()-]{1,80}$")
+SMS_MAX = 300                     # Zeichen je Meldung (2 SMS); längere Texte werden gekürzt
+SMS_PLACEHOLDERS = ("to", "text", "subject", "key")
+
+
+def sms_recipients(value: str) -> list[str]:
+    """„+49 151 …, Bereitschaft“ -> ["+49151…", "Bereitschaft"]: Nummern (vereinheitlicht) oder Namen, die das Gateway
+    selbst auflöst (z. B. Empfängergruppen). Ungültiges -> ValueError."""
+    out = []
+    for part in re.split(r"[,;\n]", str(value or "")):
+        part = part.strip()
+        if not part:
+            continue
+        if SMS_NUMBER_RE.match(part):
+            out.append(re.sub(r"[ ()/.-]", "", part))
+        elif SMS_GROUP_RE.match(part):
+            out.append(part)
+        else:
+            raise ValueError(f"SMS: Empfänger „{part[:40]}“ ist weder Nummer noch Gruppenname")
+    return out
+
+
+def sms_text(subject: str, body: str) -> str:
+    """Kurz und ohne Emoji (die machen aus einer SMS mit 160 Zeichen eine mit 70): Betreff, dann die ersten Zeilen."""
+    def plain(t: str) -> str:
+        t = "".join(ch for ch in t if ord(ch) < 0x2190 or ch in "–—„“‚‘…€")
+        return re.sub(r"[ \t]+", " ", t).strip()
+    lines = [plain(x) for x in str(body or "").splitlines()]
+    text = plain(subject) + ("\n" + "\n".join(x for x in lines if x) if body else "")
+    return text if len(text) <= SMS_MAX else text[:SMS_MAX - 1].rstrip() + "…"
+
+
+def _fill(template: str, values: dict, how: str) -> str:
+    """Platzhalter {to}, {text}, {subject}, {key} einsetzen – passend maskiert: url (URL/Formular), json (in einem
+    JSON-String) oder raw (Header)."""
+    def enc(v: str) -> str:
+        if how == "url":
+            return quote(v, safe="")
+        if how == "json":
+            return json.dumps(v, ensure_ascii=False)[1:-1]
+        return v.replace("\r", " ").replace("\n", " ")
+    out = template
+    for name in SMS_PLACEHOLDERS:
+        out = out.replace("{" + name + "}", enc(str(values.get(name) or "")))
+    return out
+
+
+def send_sms(conf: dict, subject: str, body: str, items: list[dict]) -> None:
+    """SMS über ein beliebiges HTTP-SMS-Gateway: je Empfänger eine Anfrage nach der Vorlage (Adresse, Methode, Inhalt,
+    Anmelde-Header) mit den Platzhaltern {to}, {text}, {subject}, {key}. Ohne Inhalt-Vorlage geht bei POST JSON
+    {"to": …, "text": …}. Erfolg = HTTP 2xx und kein „ERROR“ im Text (Router wie Teltonika antworten so).
+    Ein Idempotency-Key je Meldung und Empfänger verhindert bei Gateways, die ihn kennen, doppelte SMS."""
+    recipients = sms_recipients(conf.get("recipients") or "")
+    if not recipients:
+        raise ValueError("SMS: keine Empfänger eingetragen")
+    method = (str(conf.get("method") or "").strip().upper() or "POST")
+    text = sms_text(subject, body)
+    key_src = json.dumps([subject, body, [[i.get(k) for k in ("kind", "host_id", "ts")] for i in items]], default=str)
+    errors = []
+    for to in recipients:
+        values = {"to": to, "text": text, "subject": sms_text(subject, ""), "key": conf.get("key") or ""}
+        url = _fill(str(conf["url"]).strip(), values, "url")
+        headers = {"User-Agent": "syschecker", "Accept": "application/json, text/plain, */*",
+                   "Idempotency-Key": "syschecker-" + hashlib.sha256((key_src + to).encode()).hexdigest()[:40]}
+        header = str(conf.get("header") or "").strip()
+        if header:
+            name, _, value = _fill(header, values, "raw").partition(":")
+            headers[name.strip()] = value.strip()
+        data = None
+        if method == "POST":
+            template = str(conf.get("body") or "").strip()
+            if not template:
+                data = json.dumps({"to": to, "text": text}, ensure_ascii=False).encode()
+                headers["Content-Type"] = "application/json; charset=utf-8"
+            elif template.startswith(("{", "[")):
+                data = _fill(template, values, "json").encode()
+                headers["Content-Type"] = "application/json; charset=utf-8"
+            else:
+                data = _fill(template, values, "url").encode()
+                headers["Content-Type"] = "application/x-www-form-urlencoded"
+        try:
+            if not url.startswith(("https://", "http://")):
+                raise ValueError("Ungültige URL")
+            req = urllib.request.Request(url, data=data, headers=headers, method=method)
+            with urllib.request.urlopen(req, timeout=30, context=tlsctx.context()) as resp:
+                answer = resp.read(2000).decode("utf-8", "replace").strip()
+            if answer.upper().startswith("ERROR"):
+                raise RuntimeError(answer[:200])
+        except urllib.error.HTTPError as e:         # Meldung des Gateways weitergeben (Vorwahl, Limit, Anmeldung …)
+            raw = e.read(4000).decode("utf-8", "replace").strip()
+            try:
+                err = json.loads(raw)
+                err = err.get("error") if isinstance(err.get("error"), dict) else err
+                detail = err.get("message") or err.get("error") or raw[:200]
+                fields = err.get("fields")
+                if isinstance(fields, dict) and fields:
+                    detail = f"{detail} (" + "; ".join(f"{k}: {v}" for k, v in list(fields.items())[:3]) + ")"
+            except (ValueError, AttributeError):
+                detail = raw[:200] or e.reason
+            errors.append(f"{to}: HTTP {e.code}: {detail}")
+        except (OSError, RuntimeError, ValueError) as e:
+            errors.append(f"{to}: {e}")
+    if errors:
+        raise RuntimeError("SMS-Gateway – " + "; ".join(errors)[:600])
+
+
 def send_webhook(conf: dict, subject: str, body: str, items: list[dict]) -> None:
     """Webhook: JSON an eine eigene URL; mit Geheimnis signiert (Header X-Syschecker-Signature: sha256=<HMAC>)."""
     payload = {"source": "syschecker", "subject": subject, "text": body, "severity": _worst(items) if items else "info",
@@ -303,7 +423,7 @@ def send_webhook(conf: dict, subject: str, body: str, items: list[dict]) -> None
 
 
 TRANSPORTS = {"teams": send_teams, "matrix": send_matrix, "telegram": send_telegram, "ntfy": send_ntfy,
-              "webhook": send_webhook}
+              "sms": send_sms, "webhook": send_webhook}
 
 
 # --------------------------------------------------------------------------
