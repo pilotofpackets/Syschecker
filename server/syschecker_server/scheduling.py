@@ -177,6 +177,21 @@ def after_reboot(db: Database, host: dict, job: dict) -> bool:
     return boot > (rj["finished_at"] or 0) or time.time() - (rj["finished_at"] or 0) > REBOOT_WAIT
 
 
+def waits_for_guarded(db: Database, job: dict) -> str:
+    """Eingereihter Job (wait_guarded), solange Sicherungen, Wiederherstellungen oder Umzüge laufen -> was läuft, sonst ''."""
+    params = job.get("params")
+    if not isinstance(params, dict):
+        try:
+            params = json.loads(job.get("params_json") or "{}")
+        except ValueError:
+            params = {}
+    if not params.get("wait_guarded"):
+        return ""
+    from . import tasks
+    busy = tasks.running_guarded(db)
+    return tasks.guarded_text(busy) if busy else ""
+
+
 def deliver_filter(db: Database, host: dict, now: float | None = None):
     """Für Database.claim_jobs: hält Jobs außerhalb ihres Wartungsfensters zurück und – bei Proxmox-VMs –
     Update-Jobs, bis der Snapshot davor fertig ist."""
@@ -186,6 +201,8 @@ def deliver_filter(db: Database, host: dict, now: float | None = None):
         # erlaubte Aufträge an Proxmox-Nodes wurden beim Anlegen schon geprüft (nur ausdrücklich vom Admin)
         if update_lock_reason(host, job["type"], explicit=True):
             return False                      # Sperre gilt auch für "sofort"
+        if waits_for_guarded(db, job):
+            return False                      # „Aktualisieren“ von syschecker selbst: erst nach Sicherungen/Tests
         if not after_reboot(db, host, job):
             return False                      # z. B. alte Kernel entfernen: erst nach dem Neustart
         # Clients: keine Wartungsfenster – Jobs gehen raus, sobald der Client sich meldet; war er offline, als der
@@ -211,6 +228,10 @@ def annotate_jobs(db: Database, jobs: list[dict]) -> list[dict]:
         reason = update_lock_reason(host, j["type"], explicit=True)
         if reason:
             j["held_until"] = f"– Host gesperrt: {reason}"
+            continue
+        busy = waits_for_guarded(db, j)
+        if busy:
+            j["held_until"] = f"bis fertig ist: {busy} – geplant, startet danach automatisch"
             continue
         if j.get("immediate"):
             continue

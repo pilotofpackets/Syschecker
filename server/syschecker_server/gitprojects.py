@@ -309,15 +309,13 @@ def is_self(p: dict) -> bool:
 
 
 def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = None, force: bool = False) -> int:
-    """Job für ein Projekt anlegen (sofort, ohne Wartungsfenster). Bei syschecker selbst nicht, solange Sicherungen,
-    Wiederherstellungen oder Umzüge laufen – der Neustart danach bräche sie ab (``force`` übergeht das)."""
+    """Job für ein Projekt anlegen (sofort, ohne Wartungsfenster). Bei syschecker selbst wird er eingereiht, solange
+    Sicherungen, Wiederherstellungen oder Umzüge laufen – der Neustart danach bräche sie ab: Er steht unter Jobs als
+    „geplant“ und geht erst an den Agent, wenn sie fertig sind (``wait_guarded``; ``force`` übergeht das)."""
+    wait = False
     if jtype in ("git_pull", "git_script") and is_self(p) and not force:
         from . import tasks
-        busy_tasks = tasks.running_guarded(db)
-        if busy_tasks:
-            raise ValueError("Jetzt nicht – das startet syschecker neu und bräche ab, was gerade läuft: "
-                             + tasks.guarded_text(busy_tasks) + ". Nach dem Ende erneut „Aktualisieren“ – oder "
-                             "die Aufgabe unter Jobs abbrechen.")
+        wait = bool(tasks.running_guarded(db))
     params = validate_params(jtype, job_params(p, jtype, extra))
     # Ältere Agents ignorieren unbekannte Felder (z. B. „target“) und täten dann etwas anderes – deshalb zuerst
     # ein signiertes Update, und der Server gibt den Job nur an einen Agent ab dieser Version heraus (min_agent,
@@ -332,11 +330,24 @@ def start(db: Database, p: dict, jtype: str, user: str, extra: dict | None = Non
     if need:
         ensure_agent(db, db.get_host(p["host_id"]) or {}, need, user)
         params["min_agent"] = need
+    if wait:
+        params["wait_guarded"] = True
     job_id = db.create_job(p["host_id"], jtype, params, created_by=user, immediate=True)
     db.execute("UPDATE git_projects SET last_job_id = ? WHERE id = ?", (job_id, p["id"]))
+    if wait:
+        db.audit(user, "git.queued", f"{p['hostname']}: {p['path']} – wartet auf laufende Sicherungen/Tests")
     if jtype != "git_status":
         db.audit(user, f"job.{jtype}", f"{p['hostname']}: {p['path']}")
     return job_id
+
+
+def waiting_for(db: Database, job_id: int) -> str:
+    """Eingereihter Job (syschecker selbst): worauf er noch wartet – „Wiederherstellungstest: Plan …“, sonst ''."""
+    job = db.get_job(job_id) or {}
+    if job.get("status") != "pending" or not (job.get("params") or {}).get("wait_guarded"):
+        return ""
+    from . import tasks
+    return tasks.guarded_text(tasks.running_guarded(db))
 
 
 def behind_count(db: Database, host_id: str | None = None) -> int | dict:

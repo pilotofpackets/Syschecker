@@ -146,11 +146,15 @@ def _run(db: Database, pid: int, user: str, jtype: str, extra: dict | None = Non
     if gitprojects.busy(db, p):
         return redirect(target, err="Für dieses Projekt läuft schon ein Git-Job")
     try:
-        gitprojects.start(db, p, jtype, user, extra)
+        job_id = gitprojects.start(db, p, jtype, user, extra)
     except ValueError as e:
         return redirect(target, err=str(e))
     labels = {"git_status": "Abgleich", "git_pull": "Aktualisieren", "git_script": "Startskript", "git_keygen": "Deploy-Key",
               "git_clone": "Klonen"}
+    busy = gitprojects.waiting_for(db, job_id)
+    if busy:          # syschecker selbst: ein Neustart bräche ab, was läuft – eingereiht, startet danach
+        return redirect(target, msg=f"{labels[jtype]} für {p['name']} eingereiht – startet automatisch, sobald fertig "
+                                    f"ist: {busy} (ein Neustart jetzt bräche das ab). Unter Jobs als „geplant“.")
     return redirect(target, msg=f"{labels[jtype]} für {p['name']} gestartet")
 
 

@@ -4,7 +4,7 @@ Ein Release ist ein Git-Tag `vX.Y.Z` mit Abschnitt in [CHANGELOG.md](../CHANGELO
 `tools/release.sh`. Installierte Server zeigen neue Releases unter *Verwaltung → syschecker aktualisieren* und spielen
 sie über den Updater ein ([INSTALL.md → B6](../INSTALL.md#b6-syschecker-aktualisieren)).
 
-**Kein Update mitten in einer Sicherung:** Ein Update startet syschecker neu – laufende Sicherungen, Wiederherstellungen und Umzüge brächen dabei ab. Ein angefordertes Update **wartet deshalb**, bis sie fertig sind (die Seite *syschecker aktualisieren* zeigt, worauf es wartet), und startet danach von selbst. Per API übergeht `{"version": "…", "force": true}` das. Dasselbe gilt für **„Aktualisieren“ beim Git-Projekt von syschecker selbst** (erkannt an Repository, Pfad oder Name „System-Checker“/„syschecker“): Es wird abgelehnt, solange etwas läuft, mit Hinweis was; API-Override `{"force": true}`.
+**Kein Update mitten in einer Sicherung:** Ein Update startet syschecker neu – laufende Sicherungen, Wiederherstellungen und Umzüge brächen dabei ab. Ein angefordertes Update **wartet deshalb**, bis sie fertig sind (die Seite *syschecker aktualisieren* zeigt, worauf es wartet), und startet danach von selbst. Per API übergeht `{"version": "…", "force": true}` das. Dasselbe gilt für **„Aktualisieren“ beim Git-Projekt von syschecker selbst** (erkannt an Repository, Pfad oder Name „System-Checker“/„syschecker“): Es wird eingereiht, solange etwas läuft (Hinweis, worauf es wartet; unter *Jobs* als „geplant“) und startet danach von selbst; API-Override `{"force": true}`.
 
 ## Was zu einem Release gehört
 

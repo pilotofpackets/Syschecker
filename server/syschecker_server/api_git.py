@@ -155,7 +155,8 @@ def _action(db: Database, pid: int, user: str, jtype: str, extra: dict | None = 
         job_id = gitprojects.start(db, p, jtype, user, extra, force=force)
     except ValueError as e:
         _bad(e)
-    return {"job_id": job_id}
+    busy = gitprojects.waiting_for(db, job_id)
+    return {"job_id": job_id, "queued": bool(busy), "waiting_for": busy}
 
 
 @router.post("/git-projects/{pid}/check")
@@ -170,8 +171,9 @@ def project_pull(pid: int, body: dict[str, Any] = Body({}), user: str = Depends(
     """git pull --ff-only und – bei neuem Stand oder script_always – das Startskript. Bei lokalen Änderungen oder
     falschem Branch wird nichts verändert. {"target": "<commit>"} aktualisiert nur bis einschließlich dieses Commits
     (Fast-Forward; er muss auf dem Server-Branch liegen – die neuen Commits stehen in status.incoming).
-    Ist das Projekt syschecker selbst und laufen gerade Sicherungen, Wiederherstellungen oder Umzüge: 400 – der
-    Neustart bräche sie ab; ``{"force": true}`` übergeht das."""
+    Ist das Projekt syschecker selbst und laufen gerade Sicherungen, Wiederherstellungen oder Umzüge, wird der Job
+    eingereiht (``queued: true``, ``waiting_for``: was läuft) und startet automatisch danach – ein Neustart jetzt bräche
+    sie ab; ``{"force": true}`` startet sofort."""
     target = str((body or {}).get("target") or "").strip()
     return _action(db, pid, user, "git_pull", {"target": target} if target else None,
                    force=bool((body or {}).get("force")))

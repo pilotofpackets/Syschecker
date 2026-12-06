@@ -1758,6 +1758,8 @@ def job_detail(request: Request, job_id: int, user: str = Depends(require_web_us
     from .safety import job_note
     from .updateguard import for_job
     from .cleanup import job_limit
+    from .scheduling import annotate_jobs
+    job = annotate_jobs(db, [job])[0]                 # held_until: Wartungsfenster, eingereiht hinter Sicherungen …
     return render(request, "job.html", job=job, snapshot_note=job_note(job), hints=explain(job),
                   job_deadline=(job["started_at"] + job_limit(job)) if job.get("started_at") else None,
                   guard=for_job(db, job_id))
@@ -1790,8 +1792,11 @@ def job_live(job_id: int, user: str = Depends(require_web_user), db: Database = 
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job nicht gefunden")
+    from .scheduling import annotate_jobs
+    job = annotate_jobs(db, [job])[0]
     return {"status": job["status"], "output": job.get("output") or "", "exit_code": job.get("exit_code"),
-            "started_at": job.get("started_at"), "finished_at": job.get("finished_at")}
+            "started_at": job.get("started_at"), "finished_at": job.get("finished_at"),
+            "held_until": job.get("held_until") or ""}
 
 
 @router.post("/jobs/{job_id}/cancel")

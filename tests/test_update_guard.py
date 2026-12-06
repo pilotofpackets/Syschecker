@@ -12,22 +12,35 @@ from test_selfupdate import newer
 
 def test_git_pull_of_syschecker_waits_for_running_backup(api, app, web):
     db = app.state.db
-    hid, _ = host(app)
+    hid, ag = host(app)
     own = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/home/administrator/System-Checker"}).json()["id"]
     other = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/srv/shop"}).json()["id"]
     assert gitprojects.is_self(gitprojects.get(db, own)) and not gitprojects.is_self(gitprojects.get(db, other))
     db.execute("DELETE FROM jobs")                     # erster Abgleich beim Anlegen – sonst „läuft schon ein Git-Job“
     tid = tasks.start(db, "vm_backup_plan", "Plan „Nachts“", "Zeitplan")
+    # eingereiht: Job steht unter Jobs als geplant, geht aber erst nach der Sicherung an den Agent
     r = api.post(f"/api/v1/git-projects/{own}/pull", json={})
-    assert r.status_code == 400 and "bräche ab" in r.text and "Plan „Nachts“" in r.text
+    assert r.status_code == 200 and r.json()["queued"] is True and "Plan „Nachts“" in r.json()["waiting_for"]
+    jid = r.json()["job_id"]
+    assert [j for j in ag.get("/api/v1/agent/jobs").json()["jobs"] if j["id"] == jid] == []      # noch nicht
+    assert db.get_job(jid)["status"] == "pending"
+    jobs = web.get("/jobs").text
+    assert "geplant, startet danach automatisch" in jobs and "Plan „Nachts“" in jobs
+    assert "geplant, startet danach automatisch" in web.get(f"/jobs/{jid}").text
+    assert "geplant" in api.get(f"/api/v1/jobs/{jid}").json()["held_until"]
+    db.execute("DELETE FROM jobs")
     page = web.post(f"/git/{own}/pull", data={}, follow_redirects=True).text
-    assert "bräche ab" in page
-    assert api.post(f"/api/v1/git-projects/{other}/pull", json={}).status_code == 200     # andere Projekte: normal
+    assert "eingereiht" in page and "Plan „Nachts“" in page
     db.execute("DELETE FROM jobs")
-    assert api.post(f"/api/v1/git-projects/{own}/pull", json={"force": True}).status_code == 200   # ausdrücklich
+    r = api.post(f"/api/v1/git-projects/{other}/pull", json={})                         # andere Projekte: normal
+    assert r.status_code == 200 and r.json()["queued"] is False
     db.execute("DELETE FROM jobs")
-    tasks.finish(db, tid, True, "fertig")
-    assert api.post(f"/api/v1/git-projects/{own}/pull", json={}).status_code == 200      # danach normal
+    r = api.post(f"/api/v1/git-projects/{own}/pull", json={"force": True})               # ausdrücklich: sofort
+    assert r.json()["queued"] is False
+    db.execute("DELETE FROM jobs")
+    jid = api.post(f"/api/v1/git-projects/{own}/pull", json={}).json()["job_id"]
+    tasks.finish(db, tid, True, "fertig")                                                # danach geht er raus
+    assert [j["id"] for j in ag.get("/api/v1/agent/jobs").json()["jobs"]] == [jid]
 
 
 def test_updater_waits_for_running_restore_test(app, web, api):

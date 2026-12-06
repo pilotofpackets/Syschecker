@@ -8,6 +8,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **„Aktualisieren“ von syschecker selbst wird eingereiht** statt abgelehnt, wenn gerade Sicherungen,
+  Wiederherstellungen oder Umzüge laufen: kurzer Hinweis mit dem Grund, unter *Jobs* als „geplant“, startet danach
+  automatisch (Web, API `queued`/`waiting_for`, App).
 - **Proxmox-Nodes bekommen Agent-Updates auch aus Zeitplänen** (*Agent aktualisieren*) und Massenaktionen – das
   Update tauscht nur die signierte Agent-Datei und startet den Agent-Dienst neu. Alles andere bleibt auf Nodes gesperrt.
 - **Mac „entfernen“ mit Hintergrunddiensten:** Der Befehl meldet zuerst LaunchDaemons/LaunchAgents des Herstellers ab
