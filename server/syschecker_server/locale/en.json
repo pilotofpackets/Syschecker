@@ -8303,6 +8303,8 @@
   "erreichbar": "reachable",
   "erzwungen": "enforced",
   "fehlgeschlagen": "failed",
+  "fehlgeschlagen · [[0]]wiederholt #{0}[[1]]": "failed · [[0]]retried #{0}[[1]]",
+  "fehlgeschlagen · von {0}": "failed · by {0}",
   "fehlt": "missing",
   "fest eingetragen": "set statically",
   "firma.local": "corp.local",

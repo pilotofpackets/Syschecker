@@ -158,7 +158,7 @@ def test_failed_job_resolved_by_successful_retry(app, client, web, api):
     assert db.get_job(jid)["resolved_by"] == new
     page = web.get("/jobs?status=failed").text
     assert f'href="/jobs/{jid}"' not in page                                  # nicht mehr unter „fehlgeschlagen“
-    assert "fehlgeschlagen, erledigt" in web.get(f"/hosts/{hid}?tab=jobs").text
+    assert "fehlgeschlagen · <a class=\"muted\" href=\"/jobs/" in web.get(f"/hosts/{hid}?tab=jobs").text
     assert f"Job #{new}" in web.get(f"/jobs/{jid}").text
     assert api.get(f"/api/v1/jobs/{jid}").json()["resolved_by"] == new
     from syschecker_server import export
