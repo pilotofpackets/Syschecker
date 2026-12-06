@@ -458,7 +458,7 @@ Ein Backup ist erst etwas wert, wenn es sich zurückspielen lässt. Plan-Art **�
 4. Start und Prüfung: Ist in der VM der **QEMU-Guest-Agent** eingeschaltet, wartet syschecker, bis das Gastsystem antwortet (Agent-Ping) – das heißt, das System ist wirklich hochgefahren. Ohne Agent wird nur geprüft, ob die VM die Wartezeit über läuft.
 5. Danach wird die Test-VM gestoppt und gelöscht – nur eine VM mit dem Test-Tag, sonst bleibt sie stehen und das Ergebnis sagt, dass von Hand aufgeräumt werden muss.
 
-**Vom externen Ziel wirklich holen:** Der Agent (ab **0.11.29**) holt den Stand immer vom Ziel – unter einem eigenen Test-Dateinamen (`vzdump-…-1970_01_01-00_00_00…`), auch wenn die lokale Kopie desselben Stands noch in der Zwischenablage liegt; die lokale Datei wird nie angefasst. Ältere Agents nahmen eine vorhandene lokale Kopie – dann meldet der Test das als Fehler („nicht vom Ziel geholt“), löscht nichts und rät zum Agent-Update (*Nur den Agent aktualisieren* – Proxmox-Nodes bekommen nichts automatisch).
+**Vom externen Ziel wirklich holen:** Der Agent (ab **0.11.29**) holt den Stand immer vom Ziel – unter einem eigenen Test-Dateinamen (`vzdump-…-1970_01_01-00_00_00…`), auch wenn die lokale Kopie desselben Stands noch in der Zwischenablage liegt; die lokale Datei wird nie angefasst. Ältere Agents nahmen eine vorhandene lokale Kopie – dann meldet der Test das als Fehler („nicht vom Ziel geholt“), löscht nichts und rät zum Agent-Update (*Nur den Agent aktualisieren* oder der Zeitplan *Agent aktualisieren*).
 
 **Keine Reste:** Test-VM und geholte Datei merkt sich syschecker vor dem Anlegen. Nach dem Löschen wird **nachgeprüft**, ob beides wirklich weg ist (steht im Protokoll); bleibt etwas übrig, versucht es syschecker später erneut. Wird syschecker mitten im Lauf neu gestartet, räumt es danach auf (alle 2 Minuten): Test-VMs mit dem Test-Tag – oder, falls das Zurückspielen vor dem Markieren abbrach, die eigens reservierte Nummer mit dem Namen der Original-VM; läuft das Zurückspielen auf Proxmox noch, wird gewartet. Geholte Dateien nur mit dem Test-Namen. Alles andere wird nicht angefasst, sondern im Protokoll gemeldet. Die Aufgabe steht danach auf „abgebrochen (syschecker wurde neu gestartet) – Reste siehe Protokoll“; bei Sicherungsplänen steht dort zusätzlich, ob die gestartete Proxmox-Sicherung auf dem Node weiterlief oder fertig ist.
 
@@ -492,11 +492,13 @@ selbst, ist er **hart geschützt**:
   Host-Seite noch per API (`PATCH /api/v1/hosts/{id}` → 400) noch über die Agent-Konfiguration setzen; ein früher
   zugeordnetes Profil entfernt syschecker beim Erkennen bzw. beim Update.
 - syschecker führt dort **nie** Updates, Neustarts, Paket- oder Systemänderungen aus: nicht über Zeitpläne, Rollouts,
-  Massenaktionen oder automatische Agent-Updates, nicht über die Host-Seite und nicht über die API.
-- Erlaubt sind nur lesende Aufträge (Inventar, Funktionsprüfung, Diagnose-Log). Dazu kommen zwei Aufträge, die ein Admin
-  **ausdrücklich für diesen Node** auslöst: *Sicherungsziel einrichten* (VM-Sicherung → Ziel → Nodes einrichten) und
-  *Nur den Agent aktualisieren* (Host-Seite). Ein Agent-Update tauscht nur den syschecker-Agent; das System bleibt
-  unverändert.
+  Massenaktionen, nicht über die Host-Seite und nicht über die API.
+- Erlaubt sind lesende Aufträge (Inventar, Funktionsprüfung, Diagnose-Log) und das **Update des syschecker-Agents**
+  selbst – auch über den Zeitplan *Agent aktualisieren* oder eine Massenaktion, wie bei allen Maschinen. Es tauscht
+  nur die (signiert geprüfte) Agent-Datei und startet den Agent-Dienst neu; System, Pakete und VMs bleiben
+  unverändert, eine laufende Sicherung läuft weiter (der Upload-Hook ist vom Agent unabhängig). Von Hand geht es mit
+  *Nur den Agent aktualisieren* (Host-Seite). Nur ausdrücklich durch einen Admin für diesen Node: *Sicherungsziel
+  einrichten* (VM-Sicherung → Ziel → Nodes einrichten).
 - Außerdem darf ein Wiederherstellungstest mit externer Quelle (den ein Admin als Plan angelegt hat) automatisch
   *eine Sicherung vom Ziel holen*: Der Agent schreibt genau eine Datei in die Zwischenablage – nur wenn danach noch
   mindestens 5 GiB bzw. 10 % des Dateisystems frei bleiben, mit niedriger Priorität. Nichts wird installiert,

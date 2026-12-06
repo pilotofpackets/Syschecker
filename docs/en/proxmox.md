@@ -724,10 +724,12 @@ as **🛡 Proxmox node**. Because the node runs the VMs, possibly syschecker its
   host page nor via the API (`PATCH /api/v1/hosts/{id}` → 400) nor via the agent configuration; a previously assigned
   profile is removed on detection or on upgrade.
 - syschecker **never** runs updates, reboots, package or system changes there: not via schedules, rollouts, bulk
-  actions or automatic agent updates, not from the host page and not via the API.
-- Only read-only jobs are allowed (inventory, function check, diagnostic log). In addition two jobs that an admin
-  triggers **explicitly for this node**: *Set up backup target* (VM backup → target → Set up nodes) and *Update the
-  agent only* (host page). An agent update only replaces the syschecker agent; the system stays unchanged.
+  actions, not from the host page and not via the API.
+- Allowed are read-only jobs (inventory, function check, diagnostic log) and the **update of the syschecker agent**
+  itself – also via the *Update agent* schedule or a bulk action, as on every machine. It only replaces the (signature
+  checked) agent file and restarts the agent service; system, packages and VMs stay unchanged, a running backup keeps
+  running (the upload hook does not depend on the agent). By hand: *Update the agent only* (host page). Only
+  explicitly by an admin for this node: *Set up backup target* (VM backup → target → Set up nodes).
 - In addition, a restore test with an external source (set up as a plan by an admin) may automatically *fetch one
   backup from the target*: the agent writes exactly one file into the staging storage – only if at least 5 GiB or 10 %
   of the file system stay free afterwards, at low priority. Nothing is installed, updated or restarted, the node keeps

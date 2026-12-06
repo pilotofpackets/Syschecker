@@ -8,6 +8,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Proxmox-Nodes bekommen Agent-Updates auch aus Zeitplänen** (*Agent aktualisieren*) und Massenaktionen – das
+  Update tauscht nur die signierte Agent-Datei und startet den Agent-Dienst neu. Alles andere bleibt auf Nodes gesperrt.
 - **Mac „entfernen“ mit Hintergrunddiensten:** Der Befehl meldet zuerst LaunchDaemons/LaunchAgents des Herstellers ab
   und löscht sie, dazu Helfer und Anmelde-Plugins (vorher sicher aus der Anmeldung ausgetragen, sonst bleibt das Plugin
   mit Warnung) – die Reste, die z. B. bei TeamViewer blieben. Nie Apples Dienste; sind weitere Programme des Herstellers

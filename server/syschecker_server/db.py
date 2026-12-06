@@ -1300,14 +1300,16 @@ def now() -> int:
 # Fehlgeschlagene Jobs, die später auf demselben Host mit derselben Aktion und denselben Parametern erfolgreich liefen
 # (z. B. „↻ erneut“), gelten als erledigt: nicht mehr als Fehlschlag zählen, nicht mehr rot zeigen.
 # Proxmox-Nodes (Host, auf dem die VMs laufen – auch die von syschecker selbst) sind geschützt: syschecker führt dort
-# nie Updates, Neustarts, Paket- oder Systemänderungen aus. Erlaubt sind nur lesende Aufträge; die Einrichtung von
-# Sicherungszielen und ein Agent-Update nur, wenn ein Admin sie für diesen Node ausdrücklich auslöst.
-PVE_SAFE_JOBS = ("refresh", "verify", "diagnose")
+# nie Updates, Neustarts, Paket- oder Systemänderungen aus. Erlaubt sind lesende Aufträge und das Update des
+# syschecker-Agents selbst (signiert geprüft; tauscht nur die Agent-Datei und startet den Agent-Dienst neu – System,
+# Pakete und VMs bleiben unberührt), auch aus Zeitplänen; die Einrichtung von Sicherungszielen nur, wenn ein Admin sie
+# für diesen Node ausdrücklich auslöst.
+PVE_SAFE_JOBS = ("refresh", "verify", "diagnose", "agent_update")
 # nur auf ausdrücklichen Auftrag eines Admins bzw. eines vom Admin angelegten Wiederherstellungstests; holt höchstens
 # eine Sicherung in die Zwischenablage (mit Platzprüfung) – nie Updates, Neustarts oder Systemänderungen
-PVE_EXPLICIT_JOBS = ("pve_backup_setup", "pve_restore_fetch", "agent_update")
+PVE_EXPLICIT_JOBS = ("pve_backup_setup", "pve_restore_fetch")
 PVE_REASON = ("Proxmox-Node – geschützt: syschecker führt hier keine Updates, Neustarts oder Änderungen aus "
-              "(nur Inventar und, von Hand ausgelöst, die Einrichtung von Sicherungszielen)")
+              "(nur Inventar, Agent-Updates und, von Hand ausgelöst, die Einrichtung von Sicherungszielen)")
 PVE_PACKAGES = ("pve-manager", "proxmox-ve")
 
 

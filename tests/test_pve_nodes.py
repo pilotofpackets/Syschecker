@@ -36,17 +36,18 @@ def test_detected_and_everything_but_reading_refused(app, client, web):
                "VALUES(?, 'upgrade', '{}', 1, 'alt', 0, 'pending')", (hid,))
     up = db.create_job(hid, "upgrade", {}, created_by="Zeitplan")
     rb = db.create_job(hid, "reboot", {}, created_by="admin", explicit=True)      # auch ausdrücklich: nein
-    au = db.create_job(hid, "agent_update", {}, created_by="automatisch")         # nicht ausdrücklich: nein
+    au = db.create_job(hid, "agent_update", {}, created_by="Zeitplan")            # Agent-Update auch automatisch
     ref = db.create_job(hid, "refresh", {}, created_by="admin")
-    for jid in (up, rb, au):
+    for jid in (up, rb):
         j = db.get_job(jid)
         assert j["status"] == "failed" and "Proxmox-Node – geschützt" in j["output"]
     delivered = a.get("/api/v1/agent/jobs").json()["jobs"]
-    assert [j["type"] for j in delivered] == ["refresh"] and delivered[0]["id"] == ref
+    assert [j["type"] for j in delivered] == ["agent_update"] and delivered[0]["id"] == au   # danach erst der Rest
+    assert db.get_job(ref)["status"] == "pending"
     old = db.query("SELECT status, output FROM jobs WHERE host_id = ? AND created_by = 'alt'", (hid,))[0]
     assert old["status"] == "failed" and "geschützt" in old["output"]
-    # ausdrücklich vom Admin: Agent-Update erlaubt
-    assert db.get_job(db.create_job(hid, "agent_update", {}, created_by="admin", explicit=True))["status"] == "pending"
+    # Sicherungsziel einrichten nur ausdrücklich vom Admin
+    assert db.get_job(db.create_job(hid, "pve_backup_setup", {}, created_by="Zeitplan"))["status"] == "failed"
 
 
 def test_bulk_schedules_and_host_page(app, client, web):
@@ -58,8 +59,9 @@ def test_bulk_schedules_and_host_page(app, client, web):
     assert not db.query("SELECT 1 FROM jobs WHERE host_id = ? AND type = 'upgrade'", (hid,))
     from syschecker_server.scheduling import update_lock_reason
     host = db.get_host(hid)
-    assert update_lock_reason(host, "upgrade") and update_lock_reason(host, "agent_update")
-    assert not update_lock_reason(host, "refresh") and not update_lock_reason(host, "agent_update", explicit=True)
+    assert update_lock_reason(host, "upgrade") and update_lock_reason(host, "pve_backup_setup")
+    assert not update_lock_reason(host, "refresh") and not update_lock_reason(host, "agent_update")
+    assert not update_lock_reason(host, "pve_backup_setup", explicit=True)
     page = web.get(f"/hosts/{hid}").text
     assert "Proxmox-Node – geschützt" in page
     # Agent-Knopf nur, wenn er sich selbst aktualisieren kann und eine neuere Version da ist
