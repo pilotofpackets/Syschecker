@@ -163,6 +163,7 @@ if [ "$phase" = job-end ]; then
     export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
     if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
     ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+    restic "${ro[@]}" unlock >/dev/null 2>&1 || true    # nur veraltete Sperren (abgebrochener Lauf), laufende bleiben
     if out="$(restic "${ro[@]}" check --read-data-subset=5% 2>&1)"; then
       echo "syschecker-check: OK Restic-Repository geprüft (Struktur und 5 % der Daten gelesen)"; touch "$state"
     else echo "syschecker-check: FEHLER Restic: $(printf '%s' "$out" | tail -n 1)"; fi
@@ -246,6 +247,7 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   vmname="$(printf '%s' "${HOSTNAME:-}" | tr -cd 'A-Za-z0-9._-' | cut -c1-60)"   # VM-Name (setzt vzdump)
   [ -n "$vmname" ] && tags+=(--tag "name-$vmname")
   [ -n "$raw" ] && tags+=(--tag raw --tag "vmasize-$vmasize")
+  restic "${ro[@]}" unlock >/dev/null 2>&1 || true    # veraltete Sperren eines abgebrochenen Laufs entfernen
   RESTIC_PROGRESS_FPS=0.1 restic "${ro[@]}" backup --json "${tags[@]}" "$src" 2>&1 | awk '
     /"message_type":"status"/ { if (match($0, /"percent_done":[0-9.eE+-]+/)) { p = int(substr($0, RSTART + 15, RLENGTH - 15) * 100)
         if (p != last) { print "syschecker-progress: Restic " p " % geprüft (überträgt nur Änderungen)"; fflush(); last = p } } next }
@@ -261,6 +263,7 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
     echo "syschecker-upload: FEHLER Restic-Sicherung nach $REPO"; exit 1
   fi
   # alle Stände dieser VM als eine Gruppe (der Name-Tag kann sich ändern, ältere Stände haben keinen)
+  restic "${ro[@]}" unlock >/dev/null 2>&1 || true
   restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by '' --keep-last "$KEEP" --prune || true
   rm -f "$file"
   echo "syschecker-upload: OK $(basename "$src") -> $REPO (Restic, ${raw:+Rohabbilder, }dedupliziert)"; exit 0

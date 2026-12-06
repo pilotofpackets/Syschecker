@@ -291,11 +291,11 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 
 **Platz sparen mit Borg oder Restic:** Beide verschlüsseln vor dem Upload und **deduplizieren** – nach der ersten Sicherung überträgt und belegt jeder weitere Lauf nur die geänderten Teile, nicht jedes Mal die volle VM. Damit das klappt, sichert vzdump für diese Ziele unkomprimiert (komprimierte Archive lassen sich kaum deduplizieren); Borg und Restic komprimieren selbst. Bei S3/SFTP/FTP/Rclone wird dagegen jede Sicherung vollständig übertragen und gespeichert.
 
-**Noch weniger je Lauf: VM-Platten als Rohabbilder** (Schalter beim Ziel, für neue Borg/Restic-Ziele vorausgewählt, Agent ab 0.11.30): Eine `.vma`-Datei mischt die Plattenblöcke mit Kopfdaten, die bei jeder Sicherung anders sind – deshalb erkennt das Ziel auch unveränderte Teile nicht immer wieder. Mit Rohabbildern entpackt der Hook die Sicherung (`vma extract`, niedrige Priorität) und sichert jede Platte als eigene Datei (`disk-drive-scsi0.raw` …, dazu `qemu-server.conf`): Unveränderte Blöcke stehen jedes Mal an derselben Stelle, je Lauf geht meist nur noch über die Leitung, was sich in der VM wirklich geändert hat. Borg nimmt dafür feste 4-MiB-Blöcke (ab Borg 1.2), Restic seine normale Aufteilung. Am Ziel heißt der Stand `vzdump-qemu-<VMID>-<Zeit>.raw`.
+**Noch weniger je Lauf: VM-Platten als Rohabbilder** (Schalter beim Ziel, für neue Borg/Restic-Ziele vorausgewählt, Agent ab 0.11.31): Eine `.vma`-Datei mischt die Plattenblöcke mit Kopfdaten, die bei jeder Sicherung anders sind – deshalb erkennt das Ziel auch unveränderte Teile nicht immer wieder. Mit Rohabbildern entpackt der Hook die Sicherung (`vma extract`, niedrige Priorität) und sichert jede Platte als eigene Datei (`disk-drive-scsi0.raw` …, dazu `qemu-server.conf`): Unveränderte Blöcke stehen jedes Mal an derselben Stelle, je Lauf geht meist nur noch über die Leitung, was sich in der VM wirklich geändert hat. Borg nimmt dafür feste 4-MiB-Blöcke (ab Borg 1.2), Restic seine normale Aufteilung. Am Ziel heißt der Stand `vzdump-qemu-<VMID>-<Zeit>.raw`.
 - **Platz:** Während der Sicherung liegen die `.vma`-Datei und die entpackten Platten nebeneinander in der Zwischenablage (dünn belegt, also etwa doppelte Größe der Sicherung). Reicht der Platz nicht (frei weniger als Sicherung + 2 GiB), sichert der Hook wie bisher die `.vma`-Datei und schreibt das ins Protokoll. Beides wird nach dem Upload gelöscht, Reste abgebrochener Läufe räumt der nächste Lauf der VM weg.
 - **Zurückholen und Wiederherstellungstest** setzen die Platten mit `vma create` wieder zu einer normalen Proxmox-Sicherung (`.vma`) zusammen – wiederhergestellt wird wie gewohnt. Der Agent prüft vorher den Platz (Platten + `.vma`-Datei + Reserve).
 - Container (LXC) werden immer als Archiv gesichert (Dateien deduplizieren dort ohnehin gut). Die **erste** Sicherung nach dem Umschalten überträgt einmal alles neu; ältere `.vma`-Stände bleiben bis zum Aufräumen (`keep`) erhalten und lassen sich weiter zurückholen.
-- Nach dem Umschalten das Ziel auf den Nodes neu einrichten (*Auf allen Nodes einrichten*) – vorher den Agent auf 0.11.30 bringen („Nur den Agent aktualisieren“).
+- Nach dem Umschalten das Ziel auf den Nodes neu einrichten (*Auf allen Nodes einrichten*) – vorher den Agent auf 0.11.31 bringen („Nur den Agent aktualisieren“).
 
 **Hetzner Storage Box:** In der Storage Box (Hetzner Robot bzw. Console) *SSH-Support* und *Externe Erreichbarkeit* einschalten.
 
@@ -334,7 +334,7 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
    **Borg** verschlüsselt selbst (`repokey-blake2`, Schlüssel im Repository, geschützt durch die Passphrase; die Einrichtung exportiert ihn zusätzlich nach `/etc/syschecker/borg-key-<Zwischenablage>.txt` – mit der Passphrase sicher aufheben). **Restic** verschlüsselt immer, das Passwort ist Pflicht; Zugangsdaten für S3/B2 usw. als Umgebungsvariablen (`AWS_ACCESS_KEY_ID=…`). **Rclone**: Ziel auf einem beliebigen Rechner mit `rclone config` einrichten, Abschnitt aus `rclone config show NAME` einfügen; verschlüsselt wird wie bei S3 mit openssl.
    Bei Borg und Restic wird die (unkomprimierte) Datei in der Zwischenablage nach dem erfolgreichen Upload gelöscht – dort reicht Platz für die größte VM (mit Rohabbildern etwa das Doppelte, sonst fällt der Hook auf die `.vma`-Datei zurück).
 3. Nach dem Speichern kommt die Seite **Nodes einrichten**. Zwei Wege:
-   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.30, siehe
+   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.31, siehe
      [Geschützte Proxmox-Nodes](#geschützte-proxmox-nodes)): **Auf allen Nodes einrichten** bzw. je Node
      **Einrichten**. Der Agent erledigt dasselbe wie die Befehle unten. Die Seite und die Ziel-Karte zeigen den Stand je
      Node: *eingerichtet*, *läuft*, *Fehler* (mit Protokoll unter Jobs) oder *veraltet*. Veraltet heißt: Das Ziel wurde
@@ -378,7 +378,7 @@ Je externem Ziel (Schritt 3 im Ziel-Formular, per API `bwlimit` und `window`):
 
 Die Ziel-Karte zeigt beides unter *Grenzen*. Die Bandbreite gilt erst, nachdem das Ziel auf den Nodes **erneut
 eingerichtet** wurde (die Karte zeigt die Nodes dann als *veraltet*). Für die automatische Einrichtung braucht der
-Node den Agent ab 0.11.30 – vorher auf der Host-Seite des Nodes *Nur den Agent aktualisieren*.
+Node den Agent ab 0.11.31 – vorher auf der Host-Seite des Nodes *Nur den Agent aktualisieren*.
 
 ### Platz am Ziel
 
@@ -404,7 +404,7 @@ ursprünglichen Größen – am Ziel liegt dank Deduplizierung weniger). Die Gre
 Damit eine kaputte Kopie nicht erst im Ernstfall auffällt, prüft das Hook-Skript auf dem Node die Kopie am Ziel:
 
 - **Nach jedem Upload** (S3, SFTP, FTP, Rclone): Die Datei am Ziel muss genau so groß sein wie die hochgeladene – sonst gilt der Upload als fehlgeschlagen („Datei am Ziel unvollständig“).
-- **Gründlich alle N Tage** (je Ziel einstellbar, Standard 7; beim nächsten Sicherungslauf danach): Borg mit `borg check --repository-only` und `borg check --archives-only --last 3`, Restic mit `restic check --read-data-subset=5%` (liest jedes Mal einen anderen Teil, über die Wochen alle Daten), bei S3/SFTP/FTP/Rclone, ob die Sicherungen am Ziel vorhanden und lesbar sind.
+- **Gründlich alle N Tage** (je Ziel einstellbar, Standard 7; beim nächsten Sicherungslauf danach): Borg mit `borg check --repository-only` und `borg check --archives-only --last 3`, Restic mit `restic check --read-data-subset=5%` (liest jedes Mal einen anderen Teil, über die Wochen alle Daten; vorher – wie auch vor jeder Sicherung und dem Aufräumen – entfernt `restic unlock` veraltete Sperren eines abgebrochenen Laufs, laufende Sicherungen anderer Nodes bleiben unberührt; ab Agent 0.11.31), bei S3/SFTP/FTP/Rclone, ob die Sicherungen am Ziel vorhanden und lesbar sind.
 
 Das Ergebnis steht im Aufgabenprotokoll von Proxmox (`syschecker-check: OK …` bzw. `FEHLER …`); syschecker übernimmt es, zeigt es auf der Ziel-Karte (*Am Ziel geprüft*) und in der Sicherungs-Übersicht (*Außer Haus* wird rot, wenn die Prüfung fehlschlägt). Fehler melden das Ereignis „Backup oder Backup-Kopie fehlgeschlagen“, die Behebung „Kopie außer Haus wieder in Ordnung“. Ältere Einrichtungen prüfen erst, nachdem die *Einrichtung auf den Nodes* einmal erneut ausgeführt wurde.
 

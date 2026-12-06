@@ -292,6 +292,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.31**: Upload-Hook entfernt bei Restic vor Sicherung, Aufräumen und Prüfung veraltete Sperren
+  (`restic unlock`) – ein abgebrochener Lauf blockiert die Prüfung am Ziel nicht mehr („the `unlock` command can be
+  used to remove stale locks“). Danach das Ziel auf den Nodes neu einrichten.
 - Linux-Agent **0.11.30**: Upload-Hook mit Rohabbildern (RAW=1), Wiederherstellungstest setzt Rohabbilder wieder zu
   einer `.vma`-Datei zusammen (Platzprüfung für Platten und Datei, Arbeitsverzeichnis wird immer gelöscht). Die
   automatische Einrichtung von Sicherungszielen verlangt jetzt 0.11.30.

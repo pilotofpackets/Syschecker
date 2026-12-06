@@ -427,7 +427,7 @@ S3/SFTP/FTP/Rclone each backup is transferred and stored completely. The target 
 32 GiB (nur Änderungen)" = newly transferred 1.2 GiB of 32 GiB, changes only).
 
 **Even less per run: VM disks as raw images** (switch on the target, preselected for new Borg/Restic targets, agent
-0.11.30 or later): a `.vma` file mixes the disk blocks with header data that differs on every backup – so the target
+0.11.31 or later): a `.vma` file mixes the disk blocks with header data that differs on every backup – so the target
 does not always recognise unchanged parts. With raw images the hook unpacks the backup (`vma extract`, low priority)
 and backs up every disk as a file of its own (`disk-drive-scsi0.raw` …, plus `qemu-server.conf`): unchanged blocks are
 at the same position every time, so each run usually transfers only what really changed inside the VM. Borg uses fixed
@@ -441,7 +441,7 @@ at the same position every time, so each run usually transfers only what really 
   restoring works as usual. The agent checks the space first (disks + `.vma` file + reserve).
 - Containers (LXC) are always backed up as an archive (files deduplicate well there anyway). The **first** backup after
   switching transfers everything once; older `.vma` snapshots stay until pruned (`keep`) and can still be fetched.
-- After switching, set the target up on the nodes again (*Set up on all nodes*) – update the agent to 0.11.30 first
+- After switching, set the target up on the nodes again (*Set up on all nodes*) – update the agent to 0.11.31 first
   (*Update the agent only* on the node's host page).
 
 **Hetzner Storage Box:** enable *SSH support* and *External reachability* for the Storage Box (Hetzner Robot or
@@ -516,7 +516,7 @@ the PDF as well. API: `GET /api/v1/reports/backup?month=YYYY-MM&format=json|pdf`
    With Borg and Restic the (uncompressed) file in the staging storage is deleted after a successful upload – space for
    the largest VM is enough there (with raw images about twice that, otherwise the hook falls back to the `.vma` file).
 3. After saving, the page **Set up nodes** opens. Two ways:
-   - **Automatic** (recommended) if the syschecker agent runs on the Proxmox nodes (0.11.30 and later, see
+   - **Automatic** (recommended) if the syschecker agent runs on the Proxmox nodes (0.11.31 and later, see
      [Protected Proxmox nodes](#protected-proxmox-nodes)): **Set up on all nodes** or **Set up** per node. The agent does
      the same as the commands below. The page and the target card show the state per node: *set up*, *running*,
      *error* (with log under Jobs) or *outdated*. Outdated means: the target was changed or syschecker has a new upload
@@ -565,7 +565,7 @@ Per external target (step 3 of the target form, via API `bwlimit` and `window`):
   are uploaded by the hook right away as always – with the bandwidth limit.
 
 The target card shows both under *Limits*. The bandwidth applies only after the target has been **set up again** on the
-nodes (the card then shows the nodes as *outdated*). Automatic setup needs agent 0.11.30 or later on the node – first
+nodes (the card then shows the nodes as *outdated*). Automatic setup needs agent 0.11.31 or later on the node – first
 use *Update the agent only* on the node's host page.
 
 ### Space at the target
@@ -595,7 +595,9 @@ So that a broken copy is not noticed only in an emergency, the hook script on th
   otherwise the upload counts as failed ("file at target incomplete").
 - **Thoroughly every N days** (per target, default 7; at the next backup run after that): Borg with
   `borg check --repository-only` and `borg check --archives-only --last 3`, Restic with
-  `restic check --read-data-subset=5%` (reads a different part each time, all data over the weeks), for
+  `restic check --read-data-subset=5%` (reads a different part each time, all data over the weeks; before that – as
+  before every backup and prune – `restic unlock` removes stale locks of an aborted run, running backups of other
+  nodes stay untouched; agent 0.11.31 or later), for
   S3/SFTP/FTP/Rclone whether the backups exist at the target and are readable.
 
 The result is written to the Proxmox task log (`syschecker-check: OK …` or `FEHLER …`); syschecker takes it over, shows

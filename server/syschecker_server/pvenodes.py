@@ -18,8 +18,8 @@ from . import backuptargets
 from .backuptargets import HOOK_SCRIPT, RCLONE_CONF
 from .db import Database, now
 
-MIN_AGENT = "0.11.30"          # kennt pve_backup_setup (Bandbreite, Platz, VM-Name als Tag, Rohabbilder) und lehnt auf
-                               # Proxmox-Nodes alles andere ab
+MIN_AGENT = "0.11.31"          # kennt pve_backup_setup (Bandbreite, Platz, VM-Name als Tag, Rohabbilder, restic unlock)
+                               # und lehnt auf Proxmox-Nodes alles andere ab
 HOOK_SHA = hashlib.sha256(HOOK_SCRIPT.encode()).hexdigest()[:12]
 
 

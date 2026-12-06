@@ -203,6 +203,10 @@ def test_restic_tags_vm_name_and_prunes_per_vm(env, tmp_path):
     backup = next(c for c in calls if c.startswith("backup"))
     assert "--tag syschecker --tag vmid-100 --tag name-lxws01rm-rf" in backup     # nur erlaubte Zeichen
     assert any(c.startswith("forget") and "--group-by  --keep-last 7" in c for c in calls), calls
+    # veraltete Sperren (abgebrochener Lauf) vor Sicherung und Aufräumen entfernen
+    i_backup = next(i for i, c in enumerate(calls) if c.startswith("backup"))
+    i_forget = next(i for i, c in enumerate(calls) if c.startswith("forget"))
+    assert calls[i_backup - 1] == "unlock" and calls[i_forget - 1] == "unlock", calls
 
 
 def _raw_env(tmp_path, avail_kb=50 * 1024 * 1024):
@@ -305,3 +309,18 @@ def test_borg_stats_in_decimal_units():
     """Borg meldet MB/GB (dezimal) – auch das wird verständlich umgerechnet."""
     text = backuptargets.upload_stats(["syschecker-stats: neu übertragen 4.20 MB von 67.11 MB (nur Änderungen)"])
     assert text == "neu übertragen 4.0 MiB von 64.0 MiB – 94 % lagen schon am Ziel"
+
+
+def test_restic_check_removes_stale_locks_first(env, tmp_path):
+    """Eine liegen gebliebene Sperre (abgebrochener Lauf) blockiert sonst die Prüfung am Ziel: erst `restic unlock`
+    (entfernt nur veraltete Sperren), dann `restic check`."""
+    log = tmp_path / "restic-check.log"
+    bindir = tmp_path / "bin"
+    (bindir / "restic").write_text(f"#!/bin/bash\necho \"$*\" >> {log}\nexit 0\n")
+    (bindir / "restic").chmod(0o755)
+    rc, out = env["run"]("job-end", "MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nCHECKDAYS=7\nPASSFILE=/dev/null\n",
+                         storage="stage-unlock")
+    calls = log.read_text().splitlines()
+    i_check = next(i for i, c in enumerate(calls) if c.startswith("check"))
+    assert calls[i_check - 1] == "unlock" and "syschecker-check: OK" in out, calls
+    assert not any("--remove-all" in c for c in calls)                    # nie fremde, laufende Sperren

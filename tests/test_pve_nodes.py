@@ -16,7 +16,7 @@ PVE_PKGS = [{"name": "pve-manager", "version": "8.2.4", "arch": "amd64"},
             {"name": "openssl", "version": "3.0.13", "arch": "amd64"}]
 
 
-def pve_node(client, name="pve1", version="0.11.30"):
+def pve_node(client, name="pve1", version="0.11.31"):
     creds = enroll(client, name)
     from fastapi.testclient import TestClient
     a = TestClient(client.app)
