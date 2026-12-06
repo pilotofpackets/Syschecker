@@ -453,7 +453,7 @@ Bei Restic mit Passwort-Anmeldung steht im `REPO=` der `.conf`-Datei `rclone:sys
 Ein Backup ist erst etwas wert, wenn es sich zurückspielen lässt. Plan-Art **„Wiederherstellungstest“** (*Proxmox → Sicherung → Neuer Plan*, oder `POST /api/v1/vm-policies` mit `"kind": "restore_test"`) prüft das regelmäßig und automatisch – auch für fremde VMs, denn es ist reiner Proxmox-Teil:
 
 1. Je Lauf werden die VMs aus der Auswahl geprüft, deren letzter Test am längsten her ist („VMs je Lauf“, Standard 1 – so kommt jede VM der Reihe nach dran; **„alle gesicherten VMs je Lauf“** prüft in jedem Lauf alle – dauert entsprechend länger). Das Protokoll sagt, wie viele von wie vielen dran waren. Nur VMs (qemu), keine Container, und nur VMs, von denen es an der **Quelle** eine Sicherung gibt – „alle VMs“ heißt also: alle gesicherten. Die übrigen stehen als „übersprungen“ im Protokoll (dass eine VM gar nicht gesichert wird, zeigt die Sicherungs-Übersicht). **Quelle** („Sicherungen von“): die Backups auf dem Proxmox (alle Backup-Storages des Nodes, auch PBS – meist Ziel 1) **oder** ein externes Ziel (Restic, Borg, S3 … – meist Ziel 2). Je Plan eine Quelle; beide prüfen = zwei Pläne, z. B. wöchentlich vom Proxmox und monatlich vom externen Ziel.
-2. Das **neueste Backup** der VM (alle Backup-Storages des Nodes, auch PBS) wird als **neue VM** mit freier ID zurückgespielt – auf den „Storage für die Test-VM“ (leer = die Storages aus dem Backup, also meist die produktiven).
+2. Das **neueste Backup** der VM (alle Backup-Storages des Nodes, auch PBS) wird als **neue VM** zurückgespielt – mit der ersten freien Nummer ab **900** (900–999, weit weg von den echten VMs; belegte werden übersprungen, ist alles belegt, die nächste freie) – auf den „Storage für die Test-VM“ (leer = die Storages aus dem Backup, also meist die produktiven).
 3. Vor dem Start: **alle Netzwerkkarten getrennt** (`link_down=1`), neue MAC-Adressen (`unique=1`) und neue Hardware-UUID, kein Autostart, Tag `syschecker-restoretest`. Die Test-VM sieht das Netz nie; das Original wird nicht angefasst.
 4. Start und Prüfung: Ist in der VM der **QEMU-Guest-Agent** eingeschaltet, wartet syschecker, bis das Gastsystem antwortet (Agent-Ping) – das heißt, das System ist wirklich hochgefahren. Ohne Agent wird nur geprüft, ob die VM die Wartezeit über läuft.
 5. Danach wird die Test-VM gestoppt und gelöscht – nur eine VM mit dem Test-Tag, sonst bleibt sie stehen und das Ergebnis sagt, dass von Hand aufgeräumt werden muss.
@@ -473,7 +473,7 @@ wählen (API: `restore_source` = ID des Ziels). Je VM holt ein Proxmox-Node mit 
 ist dort eingerichtet – bevorzugt der Node der VM) den **neuesten Stand** vom Ziel in die Zwischenablage (Auftrag
 *Sicherung vom externen Ziel holen*, unter Jobs zu sehen). Vorher prüft der Agent den Platz: Bleiben danach nicht
 mindestens 5 GiB bzw. 10 % des Dateisystems frei, holt er nichts und der Test schlägt mit Begründung fehl. Er arbeitet
-mit niedriger Priorität (`nice`/`ionice`), der Node läuft normal weiter. Aus der geholten Datei entsteht die Test-VM wie
+mit niedriger Priorität (`nice`/`ionice`), der Node läuft normal weiter. Restic-Stände holt er mit `restic restore` (mehrere Teile gleichzeitig, deutlich schneller als `restic dump`; ab Agent 0.11.31). Aus der geholten Datei entsteht die Test-VM wie
 oben, danach löscht syschecker die Datei wieder über die Proxmox-API. Die Zugangsdaten stehen nie im Auftrag – der Agent
 nimmt die Einrichtung auf dem Node. Welche Stände es gibt, kennt syschecker aus der Liste, die der Node nach jedem
 Sicherungslauf meldet.

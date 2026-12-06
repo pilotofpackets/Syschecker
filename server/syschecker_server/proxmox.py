@@ -1012,10 +1012,25 @@ def _owner(owner) -> str:
     return "vmid-owner:" + "/".join(str(x) for x in (owner if isinstance(owner, tuple) else (owner,)))
 
 
-def allocate_vmid(client: "ProxmoxClient", cluster_id, owner=None, db: Database | None = None) -> int:
+def allocate_vmid(client: "ProxmoxClient", cluster_id, owner=None, db: Database | None = None,
+                  prefer: tuple[int, int] | None = None) -> int:
     """Nächste freie VMID – auch wenn gerade mehrere VMs parallel entstehen: Proxmox' nextid kennt eine VMID erst,
     wenn ihr Klon angelegt ist; bis dahin bleibt sie reserviert (freigegeben mit release_vmids(owner), spätestens
-    nach VMID_RESERVE Sekunden). Mit ``db`` gilt die Reservierung für alle Prozesse und Server (runlock)."""
+    nach VMID_RESERVE Sekunden). Mit ``db`` gilt die Reservierung für alle Prozesse und Server (runlock).
+    ``prefer`` (von, bis): die erste freie Nummer in diesem Bereich (z. B. Test-VMs weit oben, abseits der echten
+    VMs); ist dort alles belegt, wie sonst die nächste freie."""
+    if prefer:
+        with _vmid_lock:
+            now_ = time.time()
+            reserved = {v for (c, v), (t, _) in _vmid_reserved.items() if c == cluster_id and now_ - t <= VMID_RESERVE}
+            used = {int(r["vmid"]) for r in client.resources() if r.get("vmid") is not None} | reserved
+            for vmid in range(int(prefer[0]), int(prefer[1]) + 1):
+                if vmid in used:
+                    continue
+                if db is not None and not runlock.acquire(db, f"vmid:{cluster_id}:{vmid}", VMID_RESERVE, _owner(owner)):
+                    continue                    # gerade von einem anderen Prozess reserviert
+                _vmid_reserved[(cluster_id, vmid)] = (now_, owner)
+                return vmid
     with _vmid_lock:
         vmid = client.next_vmid()
         if db is not None:

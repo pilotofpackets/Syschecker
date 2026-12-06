@@ -8,6 +8,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Test-VMs der Wiederherstellungstests** bekommen die erste freie Nummer ab **900** (900–999) – weit weg von den
+  echten VMs; ist der Bereich voll, die nächste freie (mit Hinweis im Protokoll).
 - **„Aktualisieren“ von syschecker selbst wird eingereiht** statt abgelehnt, wenn gerade Sicherungen,
   Wiederherstellungen oder Umzüge laufen: kurzer Hinweis mit dem Grund, unter *Jobs* als „geplant“, startet danach
   automatisch (Web, API `queued`/`waiting_for`, App).
@@ -294,7 +296,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ### Agent
 - Linux-Agent **0.11.31**: Upload-Hook entfernt bei Restic vor Sicherung, Aufräumen und Prüfung veraltete Sperren
   (`restic unlock`) – ein abgebrochener Lauf blockiert die Prüfung am Ziel nicht mehr („the `unlock` command can be
-  used to remove stale locks“). Danach das Ziel auf den Nodes neu einrichten.
+  used to remove stale locks“). Wiederherstellungstest von Restic: Holen mit `restic restore` statt `restic dump`
+  (mehrere Teile gleichzeitig, deutlich schneller). Danach das Ziel auf den Nodes neu einrichten.
 - Linux-Agent **0.11.30**: Upload-Hook mit Rohabbildern (RAW=1), Wiederherstellungstest setzt Rohabbilder wieder zu
   einer `.vma`-Datei zusammen (Platzprüfung für Platten und Datei, Arbeitsverzeichnis wird immer gelöscht). Die
   automatische Einrichtung von Sicherungszielen verlangt jetzt 0.11.30.

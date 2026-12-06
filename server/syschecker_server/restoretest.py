@@ -171,7 +171,10 @@ def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog, d
             f"{time.strftime('%d.%m.%Y %H:%M', time.localtime(b['time'])) if b.get('time') else '?'}"
             + (f", {_gb(b['size'])}" if b.get("size") else ""))
     owner = ("restoretest", vm.get("cluster_id"), vmid)
-    newid = proxmox.allocate_vmid(client, vm.get("cluster_id"), owner)   # parallel entstehende VMs: keine doppelte ID
+    # Test-VMs bekommen eine Nummer weit oben (900–999), abseits der echten VMs; belegte werden übersprungen
+    newid = proxmox.allocate_vmid(client, vm.get("cluster_id"), owner, prefer=TEST_VMIDS)
+    if not TEST_VMIDS[0] <= newid <= TEST_VMIDS[1]:
+        log(f"VM {vmid}: Nummern {TEST_VMIDS[0]}–{TEST_VMIDS[1]} alle belegt – Test-VM bekommt die nächste freie ({newid})")
     out["test_vmid"] = newid
     data = {"vmid": newid, "archive": b["volid"], "unique": 1}
     if p.get("restore_storage"):
@@ -264,6 +267,7 @@ def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog, d
     return out
 
 
+TEST_VMIDS = (900, 999)                # Nummernbereich der Test-VMs (erste freie), weit weg von den echten VMs
 FETCH_MIN_AGENT = "0.11.23"            # kennt pve_restore_fetch
 FETCH_RAW_MIN_AGENT = "0.11.30"        # setzt Rohabbilder wieder zu einer .vma-Datei zusammen
 FETCH_WAIT = 6 * 3600 + 900            # so lange höchstens auf den Node warten

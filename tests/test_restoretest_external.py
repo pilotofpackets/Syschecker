@@ -129,7 +129,10 @@ def test_agent_fetch_checks_space_and_writes_one_file(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "run", run)
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    (fake_bin / "restic").write_text("#!/bin/bash\necho \"$@\" > %s\nprintf 'VMA-DATEN'\n" % (tmp_path / "args"))
+    # restic restore <id> --target <dir>: legt die Datei unter ihrem Pfad im Ziel-Verzeichnis an
+    (fake_bin / "restic").write_text(
+        "#!/bin/bash\necho \"$@\" > %s\nd=\"$4/var/lib/vz/box-up/dump\"\nmkdir -p \"$d\"\n"
+        "printf 'VMA-DATEN' > \"$d/%s\"\n" % (tmp_path / "args", NAME))
     (fake_bin / "restic").chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ['PATH']}")
     item = {"id": "a1b2c3d4", "name": NAME, "path": "/var/lib/vz/box-up/dump/" + NAME, "size": 9}
@@ -141,7 +144,8 @@ def test_agent_fetch_checks_space_and_writes_one_file(tmp_path, monkeypatch):
     assert rc == 0 and out.startswith(f"syschecker-fetch: OK {TNAME} 9 (vom Ziel geholt)")
     assert (dump / TNAME).read_bytes() == b"VMA-DATEN" and not list(dump.glob(".syschecker-fetch*"))
     assert (dump / NAME).read_bytes() == b"LOKALE-KOPIE"   # echte Sicherung unangetastet – trotzdem vom Ziel geholt
-    assert (tmp_path / "args").read_text().strip() == f"dump a1b2c3d4 /var/lib/vz/box-up/dump/{NAME}"
+    args = (tmp_path / "args").read_text().split()
+    assert args[:3] == ["restore", "a1b2c3d4", "--target"] and args[3].startswith(str(dump))   # parallel, nicht dump
     # Rest eines abgebrochenen Tests (gleicher Test-Name): wird ersetzt, nicht benutzt
     (dump / TNAME).write_bytes(b"ALT")
     agent.pve_restore_fetch({"storage": "box-up", "item": item})

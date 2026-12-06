@@ -6000,10 +6000,13 @@ def pve_restore_fetch(params: dict) -> tuple:
         return 0, "syschecker-fetch: OK %s %d (vom Ziel geholt, aus Rohabbildern zusammengesetzt)\n" % (
             final_name, got), ""
     try:
-        with open(tmp, "wb") as fh:
-            proc = subprocess.run(nice + cmd, stdout=fh, stderr=subprocess.PIPE, env=full_env, timeout=6 * 3600)
-        if proc.returncode != 0:
-            raise RuntimeError("Holen fehlgeschlagen: %s" % proc.stderr.decode("utf-8", "replace").strip()[-500:])
+        if mode == "restic":         # restic restore lädt mehrere Teile gleichzeitig – deutlich schneller als dump
+            _pve_restic_restore(cmd, name, tmp, nice, full_env)
+        else:
+            with open(tmp, "wb") as fh:
+                proc = subprocess.run(nice + cmd, stdout=fh, stderr=subprocess.PIPE, env=full_env, timeout=6 * 3600)
+            if proc.returncode != 0:
+                raise RuntimeError("Holen fehlgeschlagen: %s" % proc.stderr.decode("utf-8", "replace").strip()[-500:])
         if name.endswith(".enc"):
             if not conf.get("PASSFILE"):
                 raise RuntimeError("verschlüsselte Sicherung, aber keine Passphrase auf dem Node")
@@ -6023,6 +6026,26 @@ def pve_restore_fetch(params: dict) -> tuple:
         if os.path.exists(tmp):
             os.remove(tmp)
     return 0, "syschecker-fetch: OK %s %d (vom Ziel geholt)\n" % (final_name, got), ""
+
+
+def _pve_restic_restore(cmd: list, name: str, tmp: str, nice: list, env: dict) -> None:
+    """Einen Restic-Stand (eine Sicherungsdatei) mit „restic restore“ in ein eigenes Verzeichnis neben tmp holen und die
+    Datei nach tmp verschieben. Das Verzeichnis wird in jedem Fall gelöscht."""
+    work = tmp + ".d"
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work, mode=0o700)
+    try:
+        sid, rest = cmd[cmd.index("dump") + 1], cmd[:cmd.index("dump")]
+        proc = subprocess.run(nice + rest + ["restore", sid, "--target", work], cwd=work, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, env=env, timeout=6 * 3600)
+        if proc.returncode != 0:
+            raise RuntimeError("Holen fehlgeschlagen: %s" % proc.stderr.decode("utf-8", "replace").strip()[-500:])
+        found = [os.path.join(r, f) for r, _, files in os.walk(work) for f in files if f == name]
+        if len(found) != 1:
+            raise RuntimeError("Sicherung %s im geholten Stand nicht gefunden" % name)
+        os.replace(found[0], tmp)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _pve_fetch_raw(cmd: list, mode: str, arch: str, name: str, folder: str, tmp: str, nice: list, env: dict) -> int:

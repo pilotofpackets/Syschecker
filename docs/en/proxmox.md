@@ -677,8 +677,9 @@ third-party VMs, because it is purely the Proxmox side:
    VM gets its turn; **"all backed-up VMs per run"** tests all of them every run). Only VMs (qemu), no containers, and
    only VMs with a backup at the **source** ("Backups from": the backups on Proxmox incl. PBS, or one external target –
    one source per plan; test both = two plans). Skipped VMs are listed in the log.
-2. The **newest backup** of the VM (all backup storages of the node, also PBS) is restored as a **new VM** with a free
-   ID – on the "storage for the test VM" (empty = the storages from the backup, i.e. usually the production ones).
+2. The **newest backup** of the VM (all backup storages of the node, also PBS) is restored as a **new VM** with the first
+   free number from **900** (900–999, far away from the real VMs; taken ones are skipped, if all are taken the next
+   free one) – on the "storage for the test VM" (empty = the storages from the backup, i.e. usually the production ones).
 3. Before starting: **all network cards disconnected** (`link_down=1`), new MAC addresses (`unique=1`) and a new
    hardware UUID, no autostart, tag `syschecker-restoretest`. The test VM never sees the network; the original is not
    touched.
@@ -705,7 +706,8 @@ be reported (event "… successful", off by default).
 later, target set up there – preferably the VM's node) fetches the **newest backup** from the target into the staging
 storage (job *Fetch backup from the external target*, visible under Jobs). The agent checks the space first: if at
 least 5 GiB or 10 % of the file system would not stay free afterwards, it fetches nothing and the test fails with the
-reason. It runs at low priority (`nice`/`ionice`), the node keeps running normally. The test VM is created from the
+reason. It runs at low priority (`nice`/`ionice`), the node keeps running normally. Restic snapshots are fetched with
+`restic restore` (several parts at once, much faster than `restic dump`; agent 0.11.31 or later). The test VM is created from the
 fetched file as above, afterwards syschecker deletes the file again via the Proxmox API. Credentials are never part of
 the job – the agent uses the setup on the node. syschecker knows the available backups from the list the node reports
 after every backup run.
