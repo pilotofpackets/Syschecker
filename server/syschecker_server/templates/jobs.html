@@ -56,7 +56,7 @@
     <div class="rl-main"><div class="rl-title"><a href="/jobs/{{ j.id }}">{{ JOB_TYPES.get(j.type, j.type) }}</a>
         {% if j.exit_code is not none and j.status == 'failed' %}<span class="muted" style="font-weight:400;font-size:12px">Exit {{ j.exit_code }}</span>{% endif %}</div>
       <div class="rl-sub">{% if j.params %}{{ m.params(j.params) }}{% endif %}
-        {% if j.held_until %}<span class="badge">wartet {{ j.held_until }}</span> {{ m.now_button(j, can('operator'), '/jobs') }}{% endif %}
+        {% if j.held_until %}<span class="badge wrap">wartet {{ j.held_until }}</span> {{ m.now_button(j, can('operator'), '/jobs') }}{% endif %}
         {% if j.snapshot_note %}<span class="badge {{ 'warn' if 'fehlgeschlagen' in j.snapshot_note }}">{{ j.snapshot_note }}</span>{% endif %}</div></div>
     <div class="rl-main"><a class="hchip" href="/hosts/{{ j.host_id }}?tab=jobs">{{ j.hostname }}</a></div>
     <div class="rl-main"><div class="ev-time" title="angelegt {{ j.created_at|dt }} ({{ j.created_at|ago }}){{ ' · beendet ' ~ (j.finished_at|clock) if j.finished_at }}">{{ j.created_at|clock }}{{ took(j) }}</div>
