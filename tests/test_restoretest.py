@@ -164,3 +164,6 @@ def test_test_vm_number_far_from_real_vms(app, pve):
     assert px.allocate_vmid(client, 1, ("t", 1), prefer=(900, 999)) == 901
     assert px.allocate_vmid(client, 1, ("t", 2), prefer=(900, 999)) == 902          # 901 ist reserviert
     assert px.allocate_vmid(client, 1, ("t", 3), prefer=(900, 900)) not in (900, 901, 902)   # Bereich voll
+    for n in (1, 2, 3):
+        px.release_vmids(("t", n))                     # sonst bleiben die Nummern für spätere Tests reserviert
+    assert not [k for k in px._vmid_reserved if k[0] == 1]

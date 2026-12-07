@@ -1029,7 +1029,8 @@ def allocate_vmid(client: "ProxmoxClient", cluster_id, owner=None, db: Database 
                     continue
                 if db is not None and not runlock.acquire(db, f"vmid:{cluster_id}:{vmid}", VMID_RESERVE, _owner(owner)):
                     continue                    # gerade von einem anderen Prozess reserviert
-                _vmid_reserved[(cluster_id, vmid)] = (now_, owner)
+                if db is None:
+                    _vmid_reserved[(cluster_id, vmid)] = (now_, owner)
                 return vmid
     with _vmid_lock:
         vmid = client.next_vmid()
