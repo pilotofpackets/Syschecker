@@ -75,7 +75,8 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
 - **Aufträge an die Agents (Jobs)** – nur fest definierte Typen: Updates (alle/nur Sicherheit), dist-upgrade,
   Pakete installieren/entfernen, alte Kernel entfernen, Neustart, Container und Compose-Projekte, Benutzer, SSH,
   Zeit/NTP, DNS, Netzwerk (mit automatischer Rückabwicklung), Dienste, Sprache/Tastatur, Cron, automatische Updates,
-  Grundschutz-Fixes, Diagnose, CIS-Abgleich, Agent-Update. Einzeln, als **Massenaktion** oder als **Fix-Entwurf**,
+  Grundschutz-Fixes, Diagnose, CIS-Abgleich, Agent-Update. Einzeln, als **Massenaktion** (auch „Zurückgestellte
+  Updates installieren“ für alle Maschinen mit gestaffelten/zurückgehaltenen Updates) oder als **Fix-Entwurf**,
   der erst nach Bestätigung läuft. [README → Jobs](../README.md#jobs)
 - **Pakete gezielt überall aktualisieren** (z. B. `nodejs` nach einer Lücke): Vorschau, dann je Host ein Job.
 - **Zeitpläne und Wartungsfenster** (je Host, Gruppe, Rolle), Update-Sperren, „sofort“ zum Übergehen des Fensters.

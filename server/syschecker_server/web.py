@@ -617,6 +617,8 @@ BULK_ACTIONS = {
     "install": ("📦", "Pakete installieren", "Aus dem Paketkatalog auswählen.", "all"),
     "remove": ("🗑️", "Pakete entfernen", "Paketnamen angeben.", "all"),
     "agent_update": ("🤖", "Agent aktualisieren", "Auf die neueste signierte Version.", "agent_outdated"),
+    "held_upgrade": ("⏳", "Zurückgestellte Updates installieren", "Von Ubuntu gestaffelte und zurückgehaltene Updates "
+                     "(vollständiges Upgrade, kann Pakete hinzufügen oder entfernen).", "held"),
 }
 # weitere Aktionen: Schlüssel -> (Job-Typ, Parameter, Beschriftung)
 BULK_MORE = {"refresh": ("refresh", {}, JOB_TYPES["refresh"]), "full_upgrade": ("full_upgrade", {}, JOB_TYPES["full_upgrade"]),
@@ -631,6 +633,8 @@ def _bulk_type(key: str) -> tuple[str, dict]:
     """Auswahl im Panel -> (Job-Typ, feste Parameter)."""
     if key == "sec_upgrade":
         return "upgrade", {"security_only": True}
+    if key == "held_upgrade":             # dist-upgrade nimmt zurückgehaltene mit, include_phased die gestaffelten
+        return "full_upgrade", {"include_phased": True}
     if key in BULK_MORE:
         return BULK_MORE[key][0], dict(BULK_MORE[key][1])
     return key, {}
@@ -640,7 +644,7 @@ def _has_docker(db: Database, host: dict) -> bool:
     from .api import has_docker
     return has_docker(db, host)
 BULK_TARGETS = {"security": "mit Sicherheitsupdates", "updates": "mit Updates", "reboot": "mit ausstehendem Neustart",
-                "agent_outdated": "mit veraltetem Agent", "profile": "mit Profil …", "all": "alle"}
+                "held": "mit zurückgestellten Updates", "agent_outdated": "mit veraltetem Agent", "profile": "mit Profil …", "all": "alle"}
 
 
 def _bulk_selection(request: Request, db: Database, user: str, target: str, type: str, profile: str, role: str):
@@ -709,7 +713,8 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
     for h in hosts:
         db.create_job(h["id"], type, params, created_by=user, immediate=bool(immediate))
     db.audit(user, "job.bulk", f"{type} auf {pl_count(len(hosts), 'Host|Hosts')}, Auswahl {target}")
-    label = "Alte Kernel entfernen" if params.get("old_kernels") else JOB_TYPES[type]
+    label = "Alte Kernel entfernen" if params.get("old_kernels") else \
+        "Zurückgestellte Updates installieren" if type == "full_upgrade" and params.get("include_phased") else JOB_TYPES[type]
     return redirect("/jobs", msg=f"{pl_count(len(hosts), 'Job|Jobs')} angelegt: {label}"
                     + ((" – 1 gesperrter Host ausgelassen" if len(locked) == 1 else f" – {len(locked)} gesperrte Hosts ausgelassen") if locked else "")
                     + (f" – {pl_count(len(other_os), 'Host|Hosts')} ohne passendes System ausgelassen" if other_os else ""))

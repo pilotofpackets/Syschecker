@@ -106,6 +106,14 @@ Beide zählen **nicht** als offene Updates: Die Übersicht zeigt den Host als *a
 Updates, die eine bekannte Lücke (CVE) schließen, zählen immer als offen. API: `held_count` je Host, `held_back`
 (`phased` | `kept_back`) je Update in `GET /api/v1/hosts/{id}`.
 
+**Alle auf einmal installieren:** *Jobs → Massenaktion → Zurückgestellte Updates installieren* (Auswahl
+*mit zurückgestellten Updates* ist dann vorgewählt). Jede betroffene Maschine bekommt ein *Vollständiges Upgrade*
+mit den gestaffelten Updates (`full_upgrade` mit `include_phased`) – das nimmt beide Arten mit und kann Pakete
+hinzufügen oder entfernen. Als Zeitplan: Aktion *Zurückgestellte Updates installieren*, Maschinen *mit
+zurückgestellten Updates*. Per API: `POST /api/v1/jobs/bulk` mit
+`{"type": "full_upgrade", "params": {"include_phased": true}, "target": "held"}`; in Zeitplänen nimmt die
+Auswahl `held` die gestaffelten Updates automatisch mit. Auch in der App unter *Massenaktion*.
+
 ## VMs ohne aktuelles Backup (Proxmox)
 
 Aus den Backup-Listen der Proxmox-Umgebungen (alle 30 Minuten gelesen) – funktioniert also auch für **fremde VMs ohne Agent**. Standard: Warnung, wenn das letzte Backup älter als 2 Tage ist, kritisch ab 7 Tagen oder wenn es noch nie eins gab (*Verwaltung → Grenzwerte*, 0 = aus). Ausgenommen sind Vorlagen, VMs mit dem Proxmox-Tag `no-backup` und Namen nach Muster (z. B. `test-*`); optional nur laufende VMs. Anzeige: *Maschinen → Betriebszustand → VM-Backups* und Kachel auf dem Dashboard; Ereignis „VM ohne aktuelles Backup“.

@@ -29,7 +29,8 @@ DEFAULT_TZ = "Europe/Berlin"
 GATEABLE = ("reboot", "upgrade", "full_upgrade", "install", "remove", "autoremove", "compose_update",
             "container_restart", "container_stop", "network_apply", "agent_update", "user_ensure")
 TARGETS = {"all": "alle Hosts", "security": "mit Sicherheitsupdates", "updates": "mit Updates",
-           "reboot": "mit ausstehendem Neustart", "profile": "mit Profil", "agent_outdated": "mit veraltetem Agent",
+           "reboot": "mit ausstehendem Neustart", "held": "mit zurückgestellten Updates", "profile": "mit Profil",
+           "agent_outdated": "mit veraltetem Agent",
            "group": "aus Gruppe"}
 CATCH_UP = 6 * 3600   # verpasste Termine (Server war aus) werden bis zu 6 h nachgeholt
 # Aktionen, die der Server selbst ausführt (kein Job auf den Hosts)
@@ -412,6 +413,8 @@ def clean_schedule(form: dict, db: Database | None = None) -> dict:
         params = validate_job(jtype, {"packages": (" ".join(picks) or form.get("packages") or ""
                                                    if jtype == "install" else form.get("packages") or ""),
                                       "security_only": bool(form.get("security_only")),
+                                      # zurückgestellte Updates: gestaffelte (Ubuntu) gleich mitnehmen
+                                      "include_phased": bool(form.get("include_phased")) or target == "held",
                                       "delay_minutes": form.get("delay_minutes") or 1,
                                       "enabled": form.get("enabled") or ""}, db)
     checks = None

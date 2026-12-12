@@ -201,3 +201,38 @@ def test_deferred_updates_stay_deferred_after_vuln_match_and_restart(app, client
     page = web.get(f"/hosts/{hid}?tab=updates").text
     assert "tab-warn" not in page.split('class="tabs"')[1].split("</div>")[0]           # Reiter nicht orange
     assert '<div class="note" style="margin:10px 0"><strong>2 Updates zurückgehalten' in page
+
+
+def test_bulk_install_held_updates(app, client, web, api):
+    """Massenaktion „Zurückgestellte Updates installieren“: nur Maschinen mit zurückgestellten Updates, als
+    vollständiges Upgrade mit gestaffelten Updates (Web, API, Zeitplan)."""
+    db = app.state.db
+    held = _host(app, client, name="lxheld", updates=[
+        {"name": "vim", "current_version": "1", "new_version": "2", "arch": "amd64", "source": "x", "security": False,
+         "held_back": "phased"}])
+    _host(app, client, name="lxplain", updates=[
+        {"name": "curl", "current_version": "1", "new_version": "2", "arch": "amd64", "source": "x", "security": False}])
+    assert [h["id"] for h in db.list_hosts() if h["held_count"]] == [held]
+    page = web.get("/jobs").text
+    assert "Zurückgestellte Updates installieren" in page and 'value="held"' in page
+    prev = web.get("/bulk/preview", params={"target": "held", "type": "held_upgrade", "role": "server"}).json()
+    assert prev["count"] == 1 and "lxheld" in prev["text"] and "lxplain" not in prev["text"]
+    r = web.post("/bulk", data={"target": "held", "type": "held_upgrade", "role": "server", "immediate": "1"},
+                 follow_redirects=False)
+    assert r.status_code == 303 and "Zur%C3%BCckgestellte" in r.headers["location"]
+    job = db.list_jobs(held, 5)[0]
+    assert job["type"] == "full_upgrade" and job["params"] == {"include_phased": True}
+    r = api.post("/api/v1/jobs/bulk", json={"type": "full_upgrade", "params": {"include_phased": True},
+                                            "target": "held"})
+    assert r.status_code == 200 and r.json()["hosts"] == ["lxheld"]
+    # Zeitplan: geführte Aktion nimmt die gestaffelten Updates mit
+    from syschecker_server import scheduling
+    s = scheduling.clean_schedule({"name": "z", "job_type": "full_upgrade", "target": "held", "days": [0],
+                                   "time": "03:00"}, db)
+    assert s["target"] == "held" and '"include_phased": true' in s["params_json"]
+    r = web.post("/schedules", data={"action": "held_updates", "target": "held", "time": "03:00", "days": ["0"]},
+                 follow_redirects=False)
+    assert r.status_code == 303
+    row = db.one("SELECT * FROM schedules WHERE target = 'held' ORDER BY id DESC LIMIT 1")
+    assert row and row["job_type"] == "full_upgrade" and '"include_phased": true' in row["params_json"]
+    assert "Maschinen mit zurückgestellten Updates" in web.get("/schedules").text

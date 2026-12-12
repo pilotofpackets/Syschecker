@@ -5026,7 +5026,13 @@
   "⚠ Ziel fehlt": "⚠ target missing",
   ": hart ausschalten": ": hard power off",
   ": herunterfahren": ": shut down",
-  "Kein Neustart nötig": "No reboot needed"
+  "Kein Neustart nötig": "No reboot needed",
+  "Empfohlen für „Zurückgestellte Updates installieren“.": "Recommended for “Install deferred updates”.",
+  "Maschinen mit zurückgestellten Updates": "Machines with deferred updates",
+  "Von Ubuntu gestaffelte und zurückgehaltene Updates (vollständiges Upgrade) – für Maschinen mit zurückgestellten Updates.": "Updates phased by Ubuntu and kept-back updates (full upgrade) – for machines with deferred updates.",
+  "Von Ubuntu gestaffelte und zurückgehaltene Updates (vollständiges Upgrade, kann Pakete hinzufügen oder entfernen).": "Updates phased by Ubuntu and kept-back updates (full upgrade, may add or remove packages).",
+  "Zurückgestellte Updates installieren": "Install deferred updates",
+  "mit zurückgestellten Updates": "with deferred updates"
  },
  "html": {
   " (dort: Template ": " (there: template ",

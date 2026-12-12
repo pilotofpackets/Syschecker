@@ -416,8 +416,8 @@ ROLE_FILTERS = {"": "Server und Clients", "server": "nur Server", "client": "nur
 
 def select_hosts(db: Database, target: str, profile: str | None = None, release: dict | None = None,
                  role: str = "") -> list[dict]:
-    """Hostauswahl für Massen-Jobs: all | updates | security | reboot | profile | agent_outdated
-    (= Agent veraltet und per Knopfdruck aktualisierbar). role: '' (alle), server oder client."""
+    """Hostauswahl für Massen-Jobs: all | updates | security | reboot | held (zurückgestellte Updates) | profile |
+    group | agent_outdated (= Agent veraltet und per Knopfdruck aktualisierbar). role: '' (alle), server oder client."""
     if role not in ROLE_FILTERS:
         raise ValueError("Rolle: server, client oder leer")
     hosts = _select_hosts(db, target, profile, release)
@@ -440,6 +440,8 @@ def _select_hosts(db: Database, target: str, profile: str | None, release: dict 
         return [h for h in hosts if h["security_count"]]
     if target == "reboot":
         return [h for h in hosts if h["reboot_required"]]
+    if target == "held":                 # zurückgestellte Updates: gestaffelt (Ubuntu) oder zurückgehalten (apt)
+        return [h for h in hosts if h.get("held_count")]
     if target == "profile":
         return [h for h in hosts if profile and h["profile"] == profile]
     if target == "group":
@@ -1181,7 +1183,7 @@ class BulkJobRequest(BaseModel):
     type: str
     params: dict[str, Any] = {}
     host_ids: list[str] | None = None
-    target: str | None = None  # all | updates | security | reboot | profile
+    target: str | None = None  # all | updates | security | reboot | held | profile | group | agent_outdated
     profile: str | None = None
     role: str = ""             # zusätzlich nur server oder client
     immediate: bool = False

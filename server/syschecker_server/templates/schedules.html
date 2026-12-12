@@ -162,7 +162,7 @@
     {{ day_pills(v.days) }}</div></div>
   <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Für welche Maschinen?</div>
     <div class="choices">
-      {% for k, l, t in [('security', 'mit offenen Sicherheitsupdates', 'Empfohlen für Updates: nur wo es etwas zu tun gibt.'), ('updates', 'mit offenen Updates', ''), ('reboot', 'die einen Neustart brauchen', 'Empfohlen für Neustarts.'), ('all', 'alle Maschinen', ''), ('group', 'aus einer Gruppe', ''), ('profile', 'mit einem Profil', ''), ('agent_outdated', 'mit veraltetem Agent', '')] %}
+      {% for k, l, t in [('security', 'mit offenen Sicherheitsupdates', 'Empfohlen für Updates: nur wo es etwas zu tun gibt.'), ('updates', 'mit offenen Updates', ''), ('reboot', 'die einen Neustart brauchen', 'Empfohlen für Neustarts.'), ('held', 'mit zurückgestellten Updates', 'Empfohlen für „Zurückgestellte Updates installieren“.'), ('all', 'alle Maschinen', ''), ('group', 'aus einer Gruppe', ''), ('profile', 'mit einem Profil', ''), ('agent_outdated', 'mit veraltetem Agent', '')] %}
       <label class="choice"><input type="radio" name="target" value="{{ k }}" {{ 'checked' if k == v.target }}><span><strong>{{ l }}</strong>{% if t %}<small>{{ t }}</small>{% endif %}</span></label>
       {% endfor %}
     </div>

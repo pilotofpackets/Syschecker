@@ -77,7 +77,8 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 - **Jobs for the agents** – fixed types only: updates (all/security only), dist-upgrade, install/remove packages,
   remove old kernels, reboot, containers and Compose projects, users, SSH, time/NTP, DNS, network (with automatic
   rollback), services, language/keyboard, cron, automatic updates, baseline fixes, diagnostics, CIS check, agent
-  update. Individually, as a **bulk action** or as a **fix draft** that only runs after confirmation.
+  update. Individually, as a **bulk action** (including “Install deferred updates” for all machines with phased/kept-back
+  updates) or as a **fix draft** that only runs after confirmation.
   [README → Jobs](../../README.md#jobs) *(German)*
 - **Update specific packages everywhere** (e.g. `nodejs` after a vulnerability): preview, then one job per host.
 - **Schedules and maintenance windows** (per host, group, role), update locks, "now" to skip the window.

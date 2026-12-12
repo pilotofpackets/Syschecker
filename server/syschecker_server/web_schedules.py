@@ -40,6 +40,9 @@ ACTIONS = {
     "backup_report": ("🗄️", "Monatlicher Sicherungsbericht", "PDF: Ist jede VM gesichert, geprüft, getestet?",
                       "backup_report", {}),
     "agent_update": ("⬆️", "Agent aktualisieren", "Hält den syschecker-Agent auf den Maschinen aktuell.", "agent_update", {}),
+    "held_updates": ("⏳", "Zurückgestellte Updates installieren", "Von Ubuntu gestaffelte und zurückgehaltene Updates "
+                     "(vollständiges Upgrade) – für Maschinen mit zurückgestellten Updates.", "full_upgrade",
+                     {"include_phased": "1"}),
 }
 ICONS = {a[3]: a[0] for a in ACTIONS.values()} | {"full_upgrade": "🔄", "install": "📦", "remove": "🗑️", "refresh": "📡"}
 DAY_NAMES = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
@@ -68,7 +71,7 @@ def target_plain(s: dict) -> str:
     t = s["target"]
     txt = {"all": "alle Maschinen", "security": "Maschinen mit offenen Sicherheitsupdates",
            "updates": "Maschinen mit offenen Updates", "reboot": "Maschinen, die einen Neustart brauchen",
-           "agent_outdated": "Maschinen mit veraltetem Agent"}.get(t)
+           "held": "Maschinen mit zurückgestellten Updates", "agent_outdated": "Maschinen mit veraltetem Agent"}.get(t)
     if t == "profile":
         txt = f"Maschinen mit Profil „{s.get('profile')}“"
     elif t == "group":
@@ -117,7 +120,8 @@ def schedule_values(row: dict) -> dict:
     from .rollouts import format_waves
     params = json.loads(row.get("params_json") or "{}")
     action = next((k for k, a in ACTIONS.items() if a[3] == row["job_type"]
-                   and bool(params.get("security_only")) == bool(a[4].get("security_only"))), "other")
+                   and bool(params.get("security_only")) == bool(a[4].get("security_only"))
+                   and bool(params.get("include_phased")) == bool(a[4].get("include_phased"))), "other")
     checks = json.loads(row.get("checks_json") or "null")
     waves = json.loads(row.get("waves_json") or "[]")
     pk = params.get("packages") or []
