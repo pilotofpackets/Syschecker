@@ -199,6 +199,13 @@ Own area with explanations in plain language. [security.md](security.md)
 - **Channels:** e-mail, Slack, Microsoft Teams, Telegram, Matrix, ntfy, SMS (any HTTP SMS gateway), webhook, Apple push to the app, local push
   on the Wi-Fi. Targeted at the host's **responsible team**; events selectable individually (security updates,
   offline, job failed, container, disk full, certificate, baseline, CIS regression, backup, Proxmox …); delivery log.
+  Several notifications at once are summarised (“3 notifications: offline: web01, db02, app03”); the SMS has no link
+  and no emoji – just what happened and where.
+- **No alert for what syschecker does itself:** scheduled or manual reboots, updates, agent updates and other jobs,
+  “restart/shut down VM”, snapshots, restores and moves report no outages (offline, ping, container restarted) as
+  long as the machine comes back within the expected window (reboot: scheduled time + 15 min, other jobs 10 min, VM
+  tasks 15 min). A **restart of syschecker itself** triggers nothing either: the time the server was gone does not
+  count, and agents get a good 5 minutes to report again. A task that fails is still reported.
 - **On call:** critical notifications become alerts that someone has to acknowledge; on-call rota with rotation and
   substitutes, escalation (on call → substitute → admins), all-clear closes alerts. [oncall.md](oncall.md)
 

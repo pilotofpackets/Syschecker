@@ -1439,7 +1439,13 @@
   "„{0}“ ist reserviert": "“{0}” is reserved",
   "„{0}“ → {1}, E-Mail {2}": "“{0}” → {1}, email {2}",
   "„{0}“: nicht gefunden oder Passwort falsch": "“{0}”: not found or wrong password",
-  "„{0}“: nur Pfade unter /etc/ (eigene andere Pfade in agent.conf: watch_files)": "“{0}”: only paths under /etc/ (other paths of your own in agent.conf: watch_files)"
+  "„{0}“: nur Pfade unter /etc/ (eigene andere Pfade in agent.conf: watch_files)": "“{0}”: only paths under /etc/ (other paths of your own in agent.conf: watch_files)",
+  "Aufgabe #{0} läuft: {1}": "Task #{0} running: {1}",
+  "Job #{0} ({1}) läuft": "Job #{0} ({1}) running",
+  "geplanter Vorgang: Aufgabe #{0} ({1})": "planned operation: task #{0} ({1})",
+  "geplanter Vorgang: Job #{0} ({1})": "planned operation: job #{0} ({1})",
+  "von syschecker ausgeschaltet ({0})": "switched off by syschecker ({0})",
+  "… und {0} weitere": "… and {0} more"
  },
  "strings": {
   "    Mit Domäne und LAPS ersetzt Windows LAPS es nach dem Beitritt durch ein eigenes je VM.": "    With a domain and LAPS, Windows LAPS replaces it after the join with its own password per VM.",
@@ -5017,7 +5023,10 @@
   "„sudo ohne Passwort“ von Cloud-Init entfernen (90-cloud-init-users)": "Remove cloud-init \"sudo without password\" (90-cloud-init-users)",
   "… (gekürzt)": "… (shortened)",
   "↻ Jetzt abgleichen": "↻ Sync now",
-  "⚠ Ziel fehlt": "⚠ target missing"
+  "⚠ Ziel fehlt": "⚠ target missing",
+  ": hart ausschalten": ": hard power off",
+  ": herunterfahren": ": shut down",
+  "Kein Neustart nötig": "No reboot needed"
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -8182,6 +8191,7 @@
   "alle": "all",
   "alle (Admin)": "all (admin)",
   "alle 15 s": "every 15 s",
+  "alle 5 s": "every 5 s",
   "alle 30 s": "every 30 s",
   "alle 5 min": "every 5 min",
   "alle Anforderungen erfüllt": "all requirements met",

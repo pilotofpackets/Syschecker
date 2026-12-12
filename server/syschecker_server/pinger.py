@@ -18,7 +18,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import standby
+from . import expected, standby
 from .db import Database
 
 log = logging.getLogger("syschecker.ping")
@@ -121,6 +121,7 @@ class Pinger:
         self._thread: threading.Thread | None = None
         self.pool = ThreadPoolExecutor(max_workers=32, thread_name_prefix="syschecker-ping")
         self.notifier = None                       # wird in main.py gesetzt
+        self.active_since = 0.0                    # seit wann dieser Server pingt (Start, Übernahme als Standby)
 
     def targets(self) -> list[dict]:
         return self.db.query("SELECT id, primary_ip FROM hosts WHERE primary_ip IS NOT NULL AND primary_ip != '' "
@@ -142,8 +143,10 @@ class Pinger:
             if rtt is None:
                 self.db.execute("UPDATE proxmox_vms SET ping_checked_at = ?, ping_ms = NULL WHERE cluster_id = ? "
                                 "AND vmid = ?", (now, *key))
-                # erst melden, wenn sie schon einmal geantwortet hat (Windows sperrt Ping von Haus aus)
-                if vm["ping_ok_at"] and now - vm["ping_ok_at"] > VM_DOWN_AFTER and not vm["ping_alert"]:
+                # erst melden, wenn sie schon einmal geantwortet hat (Windows sperrt Ping von Haus aus); die Zeit, in
+                # der syschecker selbst weg war (Neustart, Update), zählt nicht
+                if vm["ping_ok_at"] and now - max(vm["ping_ok_at"], self.active_since) > VM_DOWN_AFTER \
+                        and not vm["ping_alert"] and not expected.vm_reason(self.db, *key, now):
                     self.db.execute("UPDATE proxmox_vms SET ping_alert = 1 WHERE cluster_id = ? AND vmid = ?", key)
                     if self.notifier:
                         self.notifier.emit("vm_unreachable", f"VM {vm['name'] or vm['vmid']} ({vm['ip']}) antwortet "
@@ -179,12 +182,19 @@ class Pinger:
             if not self.method:
                 log.warning("Ping nicht möglich (kein ICMP-Socket und kein ping-Programm) – nur HTTPS-Lebenszeichen")
             return
+        self.active_since = time.time()
 
         def loop():
+            was_active = True
             while not self._stop.wait(self.interval):
                 try:
                     if standby.active():
+                        if not was_active:
+                            self.active_since = time.time()
+                        was_active = True
                         self.run_once()
+                    else:
+                        was_active = False
                 except Exception:  # noqa: BLE001 - Thread darf nicht sterben
                     log.exception("Fehler beim Ping")
 

@@ -452,21 +452,23 @@ def _select_hosts(db: Database, target: str, profile: str | None, release: dict 
     raise ValueError(f"Unbekannte Auswahl: {target}")
 
 
-def offline_reasons(host: dict, offline_after: int, now: float | None = None) -> list[str]:
+def offline_reasons(host: dict, offline_after: int, now: float | None = None, since: float = 0) -> list[str]:
     """Gründe, warum ein Host als offline gilt (leer = online).
 
     Offline, wenn seit `offline_after` Sekunden kein HTTPS-Lebenszeichen des Agents kam ODER der Host nicht
     mehr auf Ping antwortet. Hosts, die noch nie auf Ping geantwortet haben (ICMP gesperrt), werden nur
-    am Lebenszeichen gemessen. Clients sind nie „offline“ (nur „nicht verbunden“, siehe clients.py)."""
+    am Lebenszeichen gemessen. Clients sind nie „offline“ (nur „nicht verbunden“, siehe clients.py).
+    ``since`` (Benachrichtigungen): Zeitpunkt, ab dem der Server zuhört – die Zeit davor (Neustart, Update)
+    zählt nicht als Schweigen des Hosts."""
     if host.get("role") == "client":
         return []
     now = now or time.time()
     reasons = []
     silent = now - (host.get("last_seen") or 0)
-    if silent > offline_after:
+    if now - max(host.get("last_seen") or 0, since) > offline_after:
         reasons.append(f"kein Lebenszeichen per HTTPS seit {_human(silent)}")
     if host.get("ping_ok_at") and host.get("ping_checked_at") and \
-            host["ping_checked_at"] - host["ping_ok_at"] > offline_after:
+            host["ping_checked_at"] - max(host["ping_ok_at"], since) > offline_after:
         reasons.append(f"keine Ping-Antwort seit {_human(now - host['ping_ok_at'])}")
     return reasons
 

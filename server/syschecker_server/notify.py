@@ -22,7 +22,7 @@ from email.message import EmailMessage
 from urllib.parse import quote
 from typing import Any
 
-from . import i18n, tlsctx
+from . import expected, i18n, tlsctx
 from . import standby
 from .db import Database, now
 
@@ -109,6 +109,10 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "update_rolled_back": "critical", "update_check_failed": "critical",
             "system_update_available": "info", "system_update_ok": "ok", "system_update_failed": "critical"}
 # Während der Einrichtung einer neuen Maschine (Bauplan) erwartete Zwischenstände – nicht melden
+# Nach einem Neustart von syschecker: so lange bleibt ein Host, der sich seit dem Start noch nicht gemeldet hat,
+# unbewertet. Agents warten nach Verbindungsfehlern 10 s, 20 s, 40 s … bis 5 min bis zum nächsten Versuch.
+STARTUP_GRACE = 330
+
 SETUP_QUIET = {"offline", "online", "reboot", "firewall", "port_opened", "baseline", "security", "security_overdue",
                "unit_failed", "resources", "health_recovered", "min_version", "config_changed", "ssh_key",
                "user_change", "admin_added", "cron_added", "ip_changed", "vulnerability", "container_problem",
@@ -327,11 +331,59 @@ def sms_recipients(value: str) -> list[str]:
 
 def sms_text(subject: str, body: str) -> str:
     """Kurz und ohne Emoji (die machen aus einer SMS mit 160 Zeichen eine mit 70): Betreff, dann die ersten Zeilen."""
-    def plain(t: str) -> str:
-        t = "".join(ch for ch in t if ord(ch) < 0x2190 or ch in "–—„“‚‘…€")
-        return re.sub(r"[ \t]+", " ", t).strip()
-    lines = [plain(x) for x in str(body or "").splitlines()]
-    text = plain(subject) + ("\n" + "\n".join(x for x in lines if x) if body else "")
+    lines = [_plain(x) for x in str(body or "").splitlines()]
+    text = _plain(subject) + ("\n" + "\n".join(x for x in lines if x) if body else "")
+    return text if len(text) <= SMS_MAX else text[:SMS_MAX - 1].rstrip() + "…"
+
+
+def _plain(t: str) -> str:
+    """Ohne Emoji/Symbole (die machen aus einer SMS mit 160 Zeichen eine mit 70), Leerraum zusammengefasst."""
+    t = "".join(ch for ch in str(t or "") if ord(ch) < 0x2190 or ch in "–—„“‚‘…€")
+    return re.sub(r"[ \t]+", " ", t).strip()
+
+
+def summary_lines(items: list[dict], tr=lambda x: x) -> list[str]:
+    """Meldungen kurz zusammengefasst, das Wichtigste zuerst: gleiche Meldung auf mehreren Maschinen in einer Zeile
+    („offline: web01, db02“), sonst der Titel („web01: Container app – gestoppt“). Ohne Links."""
+    order = ["critical", "warning", "info", "ok"]
+    groups: dict[tuple, dict] = {}
+    for i in sorted(items, key=lambda i: order.index(i.get("severity")) if i.get("severity") in order else 9):
+        title = re.sub(r"^\[syschecker\]\s*", "", tr(i.get("title") or ""))
+        host = i.get("hostname") or ""
+        if host and title.startswith(host + ": "):
+            g = groups.setdefault((i.get("kind"), title[len(host) + 2:]), {"hosts": []})
+            if host not in g["hosts"]:
+                g["hosts"].append(host)
+        else:
+            groups.setdefault(("", title), {"hosts": []})
+    out = []
+    for (_, label), g in groups.items():
+        hosts = g["hosts"]
+        out.append(f"{hosts[0]}: {label}" if len(hosts) == 1 else f"{label}: {', '.join(hosts)}" if hosts else label)
+    return out
+
+
+def sms_compose(items: list[dict], tr=lambda x: x) -> str:
+    """SMS-Text aus den Meldungen: was passiert ist, auf welchen Maschinen – kein Link, kein doppelter Titel.
+    Eine Meldung: Titel und Details. Mehrere: Anzahl, dann je Zeile eine Meldung (gleiche zusammengefasst). Passt
+    nicht alles in SMS_MAX, steht am Ende, wie viele noch fehlen."""
+    if len(items) == 1:
+        i = items[0]
+        title = _plain(re.sub(r"^\[syschecker\]\s*", "", tr(i.get("title") or "")))
+        body = " ".join(_plain(x) for x in tr(i.get("body") or "").splitlines() if _plain(x))
+        return sms_text("[syschecker] " + title, body if body and body != title else "")
+    lines = [_plain(x) for x in summary_lines(items, tr)]
+    text = f"[syschecker] {_plain(tr(f'{len(items)} Meldungen'))}"
+    for n, line in enumerate(lines):
+        rest = len(lines) - n - 1
+        more = f"\n{_plain(tr(f'… und {rest} weitere'))}" if rest else ""
+        if len(text) + 1 + len(line) + len(more) > SMS_MAX:
+            if len(text) + 1 + len(line) <= SMS_MAX and not rest:
+                text += "\n" + line
+            else:
+                text += "\n" + _plain(tr(f"… und {len(lines) - n} weitere"))
+            break
+        text += "\n" + line
     return text if len(text) <= SMS_MAX else text[:SMS_MAX - 1].rstrip() + "…"
 
 
@@ -359,7 +411,7 @@ def send_sms(conf: dict, subject: str, body: str, items: list[dict]) -> None:
     if not recipients:
         raise ValueError("SMS: keine Empfänger eingetragen")
     method = (str(conf.get("method") or "").strip().upper() or "POST")
-    text = sms_text(subject, body)
+    text = sms_compose(items) if items else sms_text(subject, body)
     key_src = json.dumps([subject, body, [[i.get(k) for k in ("kind", "host_id", "ts")] for i in items]], default=str)
     errors = []
     for to in recipients:
@@ -434,6 +486,8 @@ class Notifier:
     def __init__(self, db: Database, offline_after: int = 1800):
         self.db = db
         self.offline_after = offline_after
+        self.active_since = 0.0     # seit wann dieser Server zuhört (Start, Übernahme als Standby); 0 = immer
+        self._deferred: dict[tuple, float] = {}   # (Host, Container): Problem während eines erwarteten Ausfalls
         self.lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -496,9 +550,14 @@ class Notifier:
             elif kind == "reboot":
                 self.emit("reboot", f"{name}: Neustart erforderlich", "; ".join(e.get("reasons") or []), host)
             elif kind == "container_problem":
+                if host.get("id") and expected.host_reason(self.db, host["id"]):
+                    self._deferred[(host["id"], e["container"])] = time.time()   # Neustart durch Update/Job: abwarten
+                    continue
                 self.emit("container_problem", f"{name}: Container {e['container']} – {e['problem']}",
                           f"Image: {e.get('image') or '?'}", host)
             elif kind == "container_recovered":
+                if self._deferred.pop((host.get("id"), e["container"]), None):
+                    continue                                 # Problem war nur der erwartete Neustart – nie gemeldet
                 self.emit("container_recovered", f"{name}: Container {e['container']} läuft wieder", "", host)
             elif kind == "admin_added":
                 self.emit("admin_added", f"{name}: Konto {e['user']} hat jetzt Admin-Rechte", "", host)
@@ -527,21 +586,46 @@ class Notifier:
                           f"Image: {e.get('image') or '?'}", host)
 
     def check_offline(self) -> None:
-        """Erkennt Hosts, die offline gegangen bzw. wieder online sind."""
+        """Erkennt Hosts, die offline gegangen bzw. wieder online sind.
+
+        Nach einem Neustart von syschecker (oder der Übernahme als Standby) zählt die Zeit, in der der Server weg
+        war, nicht als Schweigen: Agents versuchen es dann nur noch alle 10 s, 20 s, 40 s … bis 5 min. Wer sich
+        seit dem Start noch nicht gemeldet hat, bleibt bis STARTUP_GRACE unbewertet – weder „offline“ noch
+        „wieder erreichbar“."""
         from .api import offline_reasons
         from .maintenance import active
+        t = time.time()
+        since = self.active_since
         for h in self.db.query("SELECT id, hostname, last_seen, offline_notified, ping_ok_at, ping_checked_at, "
                                "maintenance_until, role FROM hosts WHERE last_report IS NOT NULL"):
             if active(h):
                 continue            # Wartung: weder melden noch merken – ist er danach noch offline, kommt die Meldung
-            reasons = offline_reasons(h, self.offline_after)
+            if since and (h["last_seen"] or 0) < since and t - since <= max(STARTUP_GRACE, self.offline_after):
+                continue            # seit dem Start noch nicht gemeldet – die Agents brauchen etwas, bis sie es merken
+            reasons = offline_reasons(h, self.offline_after, t, since)
             offline = bool(reasons)
+            if offline and not h["offline_notified"] and expected.host_reason(self.db, h["id"], t):
+                continue            # von syschecker ausgelöst (Neustart, Update …) – kein Alarm, solange im Zeitfenster
             if offline and not h["offline_notified"]:
                 self.db.execute("UPDATE hosts SET offline_notified = 1 WHERE id = ?", (h["id"],))
                 self.emit("offline", f"{h['hostname']}: offline", "; ".join(reasons), h)
             elif not offline and h["offline_notified"]:
                 self.db.execute("UPDATE hosts SET offline_notified = 0 WHERE id = ?", (h["id"],))
                 self.emit("online", f"{h['hostname']}: wieder erreichbar", "", h)
+
+    def check_deferred(self) -> None:
+        """Container-Probleme, die während eines Jobs (Update, Git …) auftraten: Ist das Zeitfenster vorbei und der
+        Container immer noch nicht in Ordnung, kommt die Meldung jetzt."""
+        for (host_id, name) in list(self._deferred):
+            if expected.host_reason(self.db, host_id):
+                continue
+            self._deferred.pop((host_id, name), None)
+            ct = self.db.one("SELECT c.problem, c.image, h.id, h.hostname FROM containers c JOIN hosts h ON "
+                             "h.id = c.host_id WHERE c.host_id = ? AND c.name = ? AND c.problem != ''",
+                             (host_id, name))
+            if ct:
+                self.emit("container_problem", f"{ct['hostname']}: Container {name} – {ct['problem']}",
+                          f"Image: {ct['image'] or '?'}", {"id": ct["id"], "hostname": ct["hostname"]})
 
     # -- Versand -------------------------------------------------------------
 
@@ -570,8 +654,9 @@ class Notifier:
         if len(items) == 1:
             subject = t(items[0]["title"])
         else:
-            worst = min(items, key=lambda i: ["critical", "warning", "info", "ok"].index(i["severity"]))
-            subject = t(f"{len(items)} Ereignisse – u. a. {worst['title']}")
+            subject = f"{t(f'{len(items)} Meldungen')}: " + "; ".join(summary_lines(items, t))
+            if len(subject) > 160:
+                subject = subject[:159].rstrip(" ,;") + "…"
         lines = []
         for i in items:
             lines.append(f"{ICON.get(i['severity'], '•')} {t(i['title'])}")
@@ -646,6 +731,10 @@ class Notifier:
                                                  *self.format(todo, cfg.get("public_url") or "", lang))
                     elif kind == "slack":
                         self.slack_transport(dest, f"*{subject}*\n{body}")
+                    elif kind == "sms":                      # SMS baut ihren Text aus den Meldungen (übersetzt)
+                        self.transports[kind](cfg[kind], subject, body,
+                                              [dict(i, title=i18n.t(i["title"], default),
+                                                    body=i18n.t(i.get("body") or "", default)) for i in todo])
                     else:                                    # Team-Webhook bringt seine Ziel-Angaben mit
                         self.transports[kind](dest if isinstance(dest, dict) else cfg[kind], subject, body, todo)
                     for i in todo:
@@ -698,6 +787,7 @@ class Notifier:
     def run_once(self) -> None:
         try:
             self.check_offline()
+            self.check_deferred()
             self.deliver_pending()
             from . import appdevices, apppush
             apppush.deliver(self.db)                         # Apple Push an die App (inhaltsleer)
@@ -711,11 +801,18 @@ class Notifier:
     def start(self, interval: int = 30) -> None:
         if self._thread:
             return
+        self.active_since = time.time()
 
         def loop():
+            was_active = True
             while not self._stop.wait(interval):
                 if standby.active():
+                    if not was_active:               # gerade als Standby übernommen: ab jetzt zählt das Schweigen
+                        self.active_since = time.time()
+                    was_active = True
                     self.run_once()
+                else:
+                    was_active = False
 
         self._thread = threading.Thread(target=loop, name="syschecker-notify", daemon=True)
         self._thread.start()

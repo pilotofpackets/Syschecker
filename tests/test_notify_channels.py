@@ -236,23 +236,23 @@ def test_sms_gateway_any_http(sms_gateway, app, api, web):
     assert first["path"] == "/api/v1/sms" and first["headers"]["Authorization"] == "Bearer tik_abc"
     sent = json.loads(first["body"])
     assert sent["to"] == "+491511234567" and sent["truncate"] is True and json.loads(second["body"])["to"] == "Bereitschaft"
-    assert sent["text"].startswith("[syschecker] web01: offline\nkein Lebenszeichen") and "🔴" not in sent["text"]
+    assert sent["text"] == "[syschecker] web01: offline\nkein Lebenszeichen"      # kein Link, Titel nur einmal
     key = first["headers"]["Idempotency-Key"]
     notify.send_sms(conf, subj, body, ITEMS)
     assert got[-2]["headers"]["Idempotency-Key"] == key and second["headers"]["Idempotency-Key"] != key
     # ohne Inhalt-Vorlage: JSON {to, text}
-    notify.send_sms({"url": url + "/plain", "recipients": "+4915100"}, "S", "B", ITEMS)
+    notify.send_sms({"url": url + "/plain", "recipients": "+4915100"}, "S", "B", [])
     assert json.loads(got[-1]["body"]) == {"to": "+4915100", "text": "S\nB"}
     # Router mit GET (Teltonika): Platzhalter in der Adresse URL-kodiert, Text-Antwort „OK“
     notify.send_sms({"url": url + "/cgi-bin/sms_send?username=admin&password={key}&number={to}&text={text}",
-                     "method": "GET", "key": "p&w", "recipients": "+49151"}, "Ä & B", "", ITEMS)
+                     "method": "GET", "key": "p&w", "recipients": "+49151"}, "Ä & B", "", [])
     assert got[-1]["method"] == "GET" and "password=p%26w&number=%2B49151&text=%C3%84%20%26%20B" in got[-1]["path"]
     with pytest.raises(RuntimeError, match="ERROR: no credit"):
         notify.send_sms({"url": url + "/cgi-bin/sms_send?number={to}&text={text}", "method": "GET",
                          "recipients": "+490000"}, "S", "B", ITEMS)
     # Formular-Gateway
     notify.send_sms({"url": url + "/form", "body": "to={to}&message={text}&apikey={key}", "key": "k1",
-                     "recipients": "+49151"}, "S", "B & C", ITEMS)
+                     "recipients": "+49151"}, "S", "B & C", [])
     assert got[-1]["headers"]["Content-Type"] == "application/x-www-form-urlencoded"
     assert got[-1]["body"] == b"to=%2B49151&message=S%0AB%20%26%20C&apikey=k1"
     # Fehler des Gateways lesbar, die übrigen Empfänger bekommen die SMS trotzdem
@@ -261,6 +261,7 @@ def test_sms_gateway_any_http(sms_gateway, app, api, web):
         notify.send_sms(dict(conf, recipients="+490000, +49151"), "S", "B", ITEMS)
     assert len(got) == n + 2
     assert len(notify.sms_text("x", "y" * 1000)) == notify.SMS_MAX
+
     with pytest.raises(ValueError, match="weder Nummer noch Gruppenname"):
         notify.sms_recipients("Bereitschaft; <script>")
     # Einstellungen: nur Kritisches als Voreinstellung, Empfänger vereinheitlicht, Schlüssel nie zurückgegeben
@@ -278,3 +279,21 @@ def test_sms_gateway_any_http(sms_gateway, app, api, web):
     assert r.status_code == 400 and "{key}" in r.json()["detail"]               # Schlüssel nicht in die Adresse
     page = web.get("/settings/notifications/sms").text
     assert "Teltonika" in page and 'name="recipients"' in page and "SMS-Gateway" in page
+
+
+def test_sms_says_what_happened():
+    """Mehrere Meldungen: kein „u. a.“, sondern was passiert ist und wo – gleiche Meldungen in einer Zeile."""
+    items = [{"kind": "offline", "severity": "critical", "hostname": h, "title": f"{h}: offline",
+              "body": "kein Lebenszeichen per HTTPS seit 31 s", "host_id": h} for h in ("lxrvp01", "lxapi", "lxws01")]
+    items.append({"kind": "container_problem", "severity": "critical", "hostname": "lxweb", "host_id": "w",
+                  "title": "lxweb: Container app – gestoppt (Exit 1)", "body": "Image: app"})
+    items.append({"kind": "online", "severity": "ok", "hostname": "lxold", "title": "lxold: wieder erreichbar"})
+    text = notify.sms_compose(items)
+    assert text == ("[syschecker] 5 Meldungen\noffline: lxrvp01, lxapi, lxws01\nlxweb: Container app – gestoppt "
+                    "(Exit 1)\nlxold: wieder erreichbar")
+    assert "u. a." not in text and "http" not in text
+    assert notify.Notifier.format(items, "https://x")[0].startswith("[syschecker] 5 Meldungen: offline: lxrvp01")
+    many = [dict(items[3], hostname=f"h{n}", title=f"h{n}: Container c{n} – gestoppt") for n in range(40)]
+    text = notify.sms_compose(many)
+    assert len(text) <= notify.SMS_MAX and text.splitlines()[-1].startswith("… und ") and "h0: Container c0" in text
+    assert notify.sms_compose(items, lambda x: notify.i18n.t(x, "en")).startswith("[syschecker] 5 notifications")

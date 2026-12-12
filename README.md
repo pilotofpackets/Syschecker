@@ -190,7 +190,7 @@ Die nächste Welle startet erst nach der Wartezeit und nur, wenn in der vorigen 
 
 Oben rechts **Design: System / Hell / Dunkel**. „System“ folgt der Einstellung des Betriebssystems bzw. Browsers. Die Wahl wird beim Benutzer gespeichert, gilt also auf allen Geräten; die Anmeldeseite merkt sie sich per Cookie. Per API: `PATCH /api/v1/account` mit `{"theme": "dark"}` (`"light"`, `"dark"` oder `""` für System).
 
-**Aktualisierung im Hintergrund:** Listen und Übersichten aktualisieren sich von selbst (Takt im Benutzermenü oben rechts unter *Anzeige → Automatisch aktualisieren*; ↻ aktualisiert sofort). Dabei werden nur die Bereiche ausgetauscht, die sich geändert haben – aufgeklappte Abschnitte, Scrollposition, Suchfelder und angefangene Eingaben bleiben erhalten; solange ein Dialog offen ist, wartet die Aktualisierung.
+**Aktualisierung im Hintergrund:** Listen und Übersichten aktualisieren sich von selbst (Standard alle 5 s; Takt je Seite im Benutzermenü oben rechts unter *Anzeige → Automatisch aktualisieren*; ↻ aktualisiert sofort). Dabei werden nur die Bereiche ausgetauscht, die sich geändert haben – aufgeklappte Abschnitte, Scrollposition, Suchfelder und angefangene Eingaben bleiben erhalten; solange ein Dialog offen ist, wartet die Aktualisierung.
 
 **Anlegen und Bearbeiten im Seitenpanel:** Neue Gruppen, Teams, Änderungen, VM-Vorlagen, Sicherungsziele und -pläne, Zeitpläne, Wartungsfenster, Massenaktionen und Inventardaten öffnen ein Panel von rechts – die Liste bleibt dahinter sichtbar, Schließen (✕, Esc, Klick daneben) führt zurück. Große Editoren mit eigener Gliederung (Bauplan, Profil) bleiben eigene Seiten.
 

@@ -99,7 +99,7 @@ def test_events_are_bundled_and_delivered(app, client, channels):
     assert len(smtp.mails) == 1 and len(slack.posts) == 1          # gebündelt
     mail = smtp.mails[0]
     assert mail["rcpt"] == ["ops@test"]
-    assert "3 Ereignisse" in mail["data"] and "openssl" in mail["data"]
+    assert "3 Meldungen" in mail["data"] and "u. a." not in mail["data"] and "openssl" in mail["data"]
     assert "http://checker.test/hosts/" in mail["data"]
     assert "Neustart erforderlich" in slack.posts[0]["text"]
     assert app.state.notifier.deliver_pending() == 0                # nichts doppelt

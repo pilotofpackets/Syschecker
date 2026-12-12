@@ -198,7 +198,14 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
 - **Kanäle:** E-Mail, Slack, Microsoft Teams, Telegram, Matrix, ntfy, SMS (beliebiges HTTP-SMS-Gateway), Webhook, Apple Push an die App, Local Push im
   WLAN. Gezielt an das **verantwortliche Team** des Hosts; Ereignisse einzeln wählbar (Sicherheitsupdates, offline,
   Job fehlgeschlagen, Container, Platte voll, Zertifikat, Grundschutz, CIS-Rückschritt, Backup, Proxmox …);
-  Versandprotokoll.
+  Versandprotokoll. Mehrere Meldungen auf einmal kommen zusammengefasst („3 Meldungen: offline: web01, db02, app03“),
+  die SMS ohne Link und ohne Emoji – nur, was passiert ist und wo.
+- **Kein Alarm für das, was syschecker selbst auslöst:** geplante oder von Hand gestartete Neustarts, Updates,
+  Agent-Updates und andere Jobs, „VM neu starten/herunterfahren“, Snapshots, Wiederherstellen und Umzüge melden keine
+  Ausfälle (offline, Ping, Container neu gestartet) – solange die Maschine im erwarteten Zeitfenster wiederkommt
+  (Neustart: geplante Zeit + 15 min, andere Jobs 10 min, VM-Aufgaben 15 min). Auch ein **Neustart von syschecker
+  selbst** löst nichts aus: Die Zeit, in der der Server weg war, zählt nicht, und die Agents bekommen gut 5 Minuten,
+  sich wieder zu melden. Schlägt eine Aufgabe fehl, wird das weiterhin gemeldet.
 - **Bereitschaft:** kritische Meldungen werden Alarme, die jemand bestätigen muss; Bereitschaftsplan mit Rotation
   und Vertretungen, Eskalation (Bereitschaft → Vertretung → Admins), Entwarnung schließt Alarme. [bereitschaft.md](bereitschaft.md)
 

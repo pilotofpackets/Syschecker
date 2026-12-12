@@ -94,7 +94,7 @@
         <div class="menu-group"><div class="menu-sec">Anzeige</div>
           <label class="menu-field">Automatisch aktualisieren
             <select id="refresh-auto" aria-label="Automatisch aktualisieren">
-              <option value="0">aus</option><option value="15">alle 15 s</option><option value="30">alle 30 s</option><option value="60">jede Minute</option><option value="300">alle 5 min</option>
+              <option value="0">aus</option><option value="5">alle 5 s</option><option value="15">alle 15 s</option><option value="30">alle 30 s</option><option value="60">jede Minute</option><option value="300">alle 5 min</option>
             </select></label>
           <form method="post" action="/account/theme" class="menu-field" title="Design">Design
             <select name="theme" aria-label="Design" onchange="if(this.value){document.documentElement.dataset.theme=this.value}else{delete document.documentElement.dataset.theme}this.form.submit()">
@@ -196,7 +196,7 @@ document.addEventListener("click", e => {
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), fallback);
   else fallback();
 });
-// Aktualisieren: Knopf und Auto-Aktualisierung. Standard für alle: alle 15 s. Pausiert während einer Eingabe, bei
+// Aktualisieren: Knopf und Auto-Aktualisierung. Standard für alle: alle 5 s. Pausiert während einer Eingabe, bei
 // offenem Menü, Dialog oder aufgeklapptem Formular; aus auf Seiten mit eigener Live-Anzeige. Eigene Wahl je Seite gemerkt.
 (function () {
   const sel = document.getElementById("refresh-auto");
@@ -224,7 +224,7 @@ document.addEventListener("click", e => {
         if (y !== null) { window.scrollTo(0, +y); sessionStorage.removeItem("scroll:" + location.pathname); } } catch (e) {}
   let stored = null;
   try { stored = localStorage.getItem(key); } catch (e) {}
-  sel.value = stored !== null ? stored : (ownLive ? "0" : "15");
+  sel.value = stored !== null ? stored : (ownLive ? "0" : "5");
   if (ownLive) { sel.disabled = true; sel.title = "Diese Seite aktualisiert sich selbst"; }
   const every = () => forced() || +sel.value;
   const arm = () => { until = every() ? Date.now() + every() * 1000 : 0; };
