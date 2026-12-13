@@ -149,8 +149,9 @@ def projects_bulk(body: dict[str, Any] = Body(...), user: str = Depends(api_role
 def _action(db: Database, pid: int, user: str, jtype: str, extra: dict | None = None, force: bool = False) -> dict:
     p = _project(db, pid)
     require_host(db, user, p["host_id"])
-    if gitprojects.busy(db, p):
-        raise HTTPException(status_code=409, detail="Für dieses Projekt läuft schon ein Git-Job")
+    blocked = gitprojects.make_room(db, p, user)
+    if blocked:
+        raise HTTPException(status_code=409, detail=blocked)
     try:
         job_id = gitprojects.start(db, p, jtype, user, extra, force=force)
     except ValueError as e:

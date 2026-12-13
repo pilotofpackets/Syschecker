@@ -1708,11 +1708,12 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
     """Alle Aktivitäten: Aufträge an die Agents und Server-Aufgaben (VM-Sicherung, Wiederherstellen, Umzug …)."""
     from . import tasks as tasks_mod
     from .scheduling import annotate_jobs
-    rows = annotate_jobs(db, db.list_jobs(limit=300)) if area != "server" else []
+    rows = annotate_jobs(db, db.list_jobs(limit=300, include_active=True)) if area != "server" else []
     hide_git = db.get_setting(f"jobs_hide_git:{user}") == "1"   # „Git-Projekt abgleichen“ ausblenden (je Benutzer)
-    if hide_git:
-        hidden_git = sum(1 for j in rows if j["type"] == "git_status")
-        rows = [j for j in rows if j["type"] != "git_status"]
+    if hide_git:                         # nur abgeschlossene – was wartet oder läuft, bleibt sichtbar
+        done_git = lambda j: j["type"] == "git_status" and j["status"] not in ("pending", "running", "retry")  # noqa: E731
+        hidden_git = sum(1 for j in rows if done_git(j))
+        rows = [j for j in rows if not done_git(j)]
     else:
         hidden_git = 0
     if area != "hosts":

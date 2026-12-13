@@ -143,8 +143,9 @@ def _run(db: Database, pid: int, user: str, jtype: str, extra: dict | None = Non
     if not may_operate(db, user, p["host_id"]):
         raise HTTPException(status_code=403, detail="Dieser Host gehört zu keiner deiner Gruppen")
     target = back if back == "/git" else _back(p)
-    if gitprojects.busy(db, p):
-        return redirect(target, err="Für dieses Projekt läuft schon ein Git-Job")
+    blocked = gitprojects.make_room(db, p, user)
+    if blocked:
+        return redirect(target, err=blocked)
     try:
         job_id = gitprojects.start(db, p, jtype, user, extra)
     except ValueError as e:

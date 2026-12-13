@@ -181,7 +181,9 @@ def test_web_pages(web, app, git_repo):
     overview = web.get("/git").text
     assert "Shop" in overview and "app01" in overview and "Git-Projekte (pull, Startskript)" in overview
     assert "msg=" in web.post(f"/git/{pid}/check", data={"back": "/git"}, follow_redirects=False).headers["location"]
-    assert "err=" in web.post(f"/git/{pid}/pull", follow_redirects=False).headers["location"]   # Abgleich läuft
+    # der wartende Abgleich weicht der Aktion von Hand; ein zweites „Aktualisieren“ wartet dann auf das erste
+    assert "msg=" in web.post(f"/git/{pid}/pull", follow_redirects=False).headers["location"]
+    assert "err=" in web.post(f"/git/{pid}/pull", follow_redirects=False).headers["location"]
     r = web.post(f"/hosts/{hid}/git/clone", data={"url": "git@github.com:firma/neu.git",
                                                   "path": git_repo["roots"] + "/neu"}, follow_redirects=False)
     assert "msg=" in r.headers["location"]
@@ -389,8 +391,14 @@ def test_new_commits_shown_everywhere_and_bulk(web, api, app, git_repo):
     assert "msg=" in r.headers["location"]
     assert agent_round(client, git_repo["cfg"]) == [("git_script", "success")]
     assert gitprojects.behind_count(db, hid) == 1 and os.path.isfile(os.path.join(path, "started.txt"))
+    # ein wartender Abgleich: ein zweiter wird übersprungen, Aktualisieren ersetzt ihn
+    assert api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "check"}).json()["started"] == 1
+    r = api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "check"})
+    assert r.json()["started"] == 0 and "läuft schon" in r.json()["skipped"][0]
     r = api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "pull"})
     assert r.json() == {"started": 1, "skipped": []}
+    assert db.one("SELECT status FROM jobs WHERE host_id = ? AND type = 'git_status' ORDER BY id DESC LIMIT 1",
+                  (hid,))["status"] == "cancelled"
     r = api.post("/api/v1/git-projects/bulk", json={"ids": [pid], "action": "pull"})      # läuft schon
     assert r.json()["started"] == 0 and "läuft schon" in r.json()["skipped"][0]
     assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
@@ -476,3 +484,25 @@ def test_automatic_check_retries_before_reporting(api, web, app):
     job = client.get("/api/v1/agent/jobs").json()["jobs"][0]
     client.post(f"/api/v1/agent/jobs/{job['id']}", json={"status": "failed", "exit_code": 128, "output": "fatal: x\n"})
     assert db.get_job(job["id"])["status"] == "failed" and events().count("git_failed") == 2
+
+
+def test_busy_project_names_the_blocking_job(web, api, app):
+    """Ein nur wartender Abgleich blockiert keine Aktion von Hand (wird ersetzt); sonst nennt die Meldung den Job."""
+    db = app.state.db
+    hid, client = host(app)
+    pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/srv/app", "interval_min": 15}).json()["id"]
+    first = db.one("SELECT id FROM jobs WHERE type = 'git_status' AND status = 'pending'")["id"]
+    r = api.post(f"/api/v1/git-projects/{pid}/check")
+    assert r.status_code == 200 and db.get_job(first)["status"] == "cancelled"
+    jid = r.json()["job_id"]
+    db.execute("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", (int(time.time()) - 300, jid))
+    r = api.post(f"/api/v1/git-projects/{pid}/pull")
+    assert r.status_code == 409 and f"#{jid}" in r.json()["detail"] and "seit 5 min" in r.json()["detail"]
+    resp = web.post(f"/git/{pid}/pull", follow_redirects=True)
+    assert f"#{jid}" in resp.text and "abbrechen" in resp.text
+    db.execute("UPDATE jobs SET status = 'success' WHERE id = ?", (jid,))
+    pull = api.post(f"/api/v1/git-projects/{pid}/pull").json()["job_id"]
+    db.execute("UPDATE hosts SET last_seen = ? WHERE id = ?", (int(time.time()) - 3600, hid))
+    r = api.post(f"/api/v1/git-projects/{pid}/check")
+    assert r.status_code == 409 and "wartet schon" in r.json()["detail"] and f"#{pull}" in r.json()["detail"]
+    assert "wartet darauf, dass app01 sich meldet" in r.json()["detail"]

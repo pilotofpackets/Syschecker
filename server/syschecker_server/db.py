@@ -2277,7 +2277,9 @@ class Database:
         row = self.one("SELECT status FROM jobs WHERE id = ? AND host_id = ?", (job_id, host_id))
         return row["status"] if row else None
 
-    def list_jobs(self, host_id: str | None = None, limit: int = 200) -> list[dict]:
+    def list_jobs(self, host_id: str | None = None, limit: int = 200, include_active: bool = False) -> list[dict]:
+        """Neueste Jobs; mit ``include_active`` zusätzlich alle wartenden und laufenden, auch wenn sie älter sind als
+        die neuesten ``limit`` (sonst verschwände ein hängender Job aus der Liste)."""
         sql = ("SELECT j.id, j.host_id, h.hostname, j.type, j.params_json, j.status, j.created_at, j.created_by, "
                "j.started_at, j.finished_at, j.exit_code, j.immediate, j.pre_snapshot, j.pre_snapshot_at, "
                "j.lock_wait_since, j.resolved_by, j.resolved_note "
@@ -2286,8 +2288,12 @@ class Database:
         if host_id:
             sql += "WHERE j.host_id = ? "
             params = (host_id,)
-        sql += "ORDER BY j.id DESC LIMIT ?"
-        rows = self.query(sql, params + (limit,))
+        rows = self.query(sql + "ORDER BY j.id DESC LIMIT ?", params + (limit,))
+        if include_active and len(rows) >= limit:
+            seen = {r["id"] for r in rows}
+            more = self.query(sql + ("AND " if host_id else "WHERE ") + "j.status IN ('pending', 'running', 'retry') "
+                              "AND j.id < ? ORDER BY j.id DESC LIMIT 500", params + (min(seen),))
+            rows += [r for r in more if r["id"] not in seen]
         for r in rows:
             r["params"] = json.loads(r.pop("params_json"))
         return rows

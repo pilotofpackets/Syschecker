@@ -1445,7 +1445,11 @@
   "geplanter Vorgang: Aufgabe #{0} ({1})": "planned operation: task #{0} ({1})",
   "geplanter Vorgang: Job #{0} ({1})": "planned operation: job #{0} ({1})",
   "von syschecker ausgeschaltet ({0})": "switched off by syschecker ({0})",
-  "… und {0} weitere": "… and {0} more"
+  "… und {0} weitere": "… and {0} more",
+  "Für dieses Projekt läuft schon ein Git-Job: #{0} {1}, seit {2}. Unter Jobs lässt er sich abbrechen, falls er hängt.": "A Git job is already running for this project: #{0} {1}, for {2}. You can cancel it under Jobs if it is stuck.",
+  "Für dieses Projekt wartet schon ein Git-Job: #{0} {1}, seit {2}; wartet {3}. Unter Jobs lässt er sich abbrechen, falls er nicht mehr gebraucht wird.": "A Git job is already waiting for this project: #{0} {1}, for {2}; waiting {3}. You can cancel it under Jobs if it is no longer needed.",
+  "Für dieses Projekt wartet schon ein Git-Job: #{0} {1}, seit {2}. Unter Jobs lässt er sich abbrechen, falls er nicht mehr gebraucht wird.": "A Git job is already waiting for this project: #{0} {1}, for {2}. You can cancel it under Jobs if it is no longer needed.",
+  "darauf, dass {0} sich meldet": "for {0} to report"
  },
  "strings": {
   "    Mit Domäne und LAPS ersetzt Windows LAPS es nach dem Beitritt durch ein eigenes je VM.": "    With a domain and LAPS, Windows LAPS replaces it after the join with its own password per VM.",
@@ -5032,7 +5036,8 @@
   "Von Ubuntu gestaffelte und zurückgehaltene Updates (vollständiges Upgrade) – für Maschinen mit zurückgestellten Updates.": "Updates phased by Ubuntu and kept-back updates (full upgrade) – for machines with deferred updates.",
   "Von Ubuntu gestaffelte und zurückgehaltene Updates (vollständiges Upgrade, kann Pakete hinzufügen oder entfernen).": "Updates phased by Ubuntu and kept-back updates (full upgrade, may add or remove packages).",
   "Zurückgestellte Updates installieren": "Install deferred updates",
-  "mit zurückgestellten Updates": "with deferred updates"
+  "mit zurückgestellten Updates": "with deferred updates",
+  "Für dieses Projekt warten zu viele Git-Jobs": "Too many Git jobs are waiting for this project"
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -9242,6 +9247,7 @@
   "🔒 Verschlüsselung": "🔒 Encryption",
   "🔒 verschlüsselt": "🔒 encrypted",
   "🕒 Zeit / NTP": "🕒 Time / NTP",
-  "🛡 Proxmox-Node": "🛡 Proxmox node"
+  "🛡 Proxmox-Node": "🛡 Proxmox node",
+  "Nur die Anzeige: blendet abgeschlossene Git-Abgleiche aus – wartende und laufende bleiben sichtbar": "Display only: hides finished Git checks – waiting and running ones stay visible"
  }
 }

@@ -379,7 +379,7 @@ def bulk_start(db: Database, pids: list[int], action: str, user: str, allowed=No
             continue
         if allowed and not allowed(p["host_id"]):
             skipped.append(f"{p['hostname']}: {p['name']} (keine Berechtigung)")
-        elif busy(db, p):
+        elif busy(db, p) if action == "check" else make_room(db, p, user):   # wartender Abgleich weicht pull/Skript
             skipped.append(f"{p['hostname']}: {p['name']} (läuft schon ein Git-Job)")
         elif action == "run-script" and not p.get("script"):
             skipped.append(f"{p['hostname']}: {p['name']} (kein Startskript)")
@@ -395,9 +395,54 @@ def bulk_start(db: Database, pids: list[int], action: str, user: str, allowed=No
     return started, skipped
 
 
+def active_job(db: Database, p: dict) -> dict | None:
+    """Der Git-Job, der für dieses Projekt gerade wartet oder läuft (der älteste), sonst None."""
+    return db.one("SELECT id, host_id, type, status, created_at, started_at, immediate, params_json FROM jobs "
+                  "WHERE host_id = ? AND type LIKE 'git_%' AND status IN ('pending', 'running') AND params_json LIKE ? "
+                  "ORDER BY id LIMIT 1", (p["host_id"], f'%"{p["path"]}"%'))
+
+
 def busy(db: Database, p: dict) -> bool:
-    return bool(db.one("SELECT 1 AS x FROM jobs WHERE host_id = ? AND type LIKE 'git_%' AND status IN "
-                       "('pending', 'running') AND params_json LIKE ?", (p["host_id"], f'%"{p["path"]}"%')))
+    return active_job(db, p) is not None
+
+
+def make_room(db: Database, p: dict, user: str) -> str:
+    """Vor einer Aktion von Hand (Abgleichen, Aktualisieren, Klonen …): Ein nur wartender Abgleich (git fetch) wird
+    durch die Aktion ersetzt – sie holt den Stand ohnehin. Liefert, was sonst noch blockiert ('' = frei), mit Nummer,
+    Zustand und Grund, damit der Job unter Jobs zu finden (und abzubrechen) ist."""
+    for _ in range(20):
+        job = active_job(db, p)
+        if not job:
+            return ""
+        if job["type"] == "git_status" and job["status"] == "pending":
+            db.cancel_job(job["id"], by=user)
+            continue
+        return blocked_text(db, job)
+    return "Für dieses Projekt warten zu viele Git-Jobs"
+
+
+def blocked_text(db: Database, job: dict) -> str:
+    """„Für dieses Projekt läuft schon ein Git-Job: #12 Git-Projekt aktualisieren, seit 3 min …“"""
+    from .api import _human
+    from .db import JOB_TYPES
+    label = JOB_TYPES.get(job["type"], job["type"])
+    if job["status"] == "running":
+        age = _human(max(0, now() - (job["started_at"] or job["created_at"])))
+        return (f"Für dieses Projekt läuft schon ein Git-Job: #{job['id']} {label}, seit {age}. Unter Jobs lässt er "
+                "sich abbrechen, falls er hängt.")
+    from .scheduling import annotate_jobs
+    j = dict(job, params=json.loads(job.get("params_json") or "{}"))
+    annotate_jobs(db, [j])
+    host = db.get_host(job["host_id"]) or {}
+    why = j.get("held_until") or ""
+    if not why and now() - (host.get("last_seen") or 0) > 300:
+        why = f"darauf, dass {host.get('hostname') or job['host_id']} sich meldet"
+    age = _human(max(0, now() - job["created_at"]))
+    if why:
+        return (f"Für dieses Projekt wartet schon ein Git-Job: #{job['id']} {label}, seit {age}; wartet {why}. "
+                "Unter Jobs lässt er sich abbrechen, falls er nicht mehr gebraucht wird.")
+    return (f"Für dieses Projekt wartet schon ein Git-Job: #{job['id']} {label}, seit {age}. Unter Jobs lässt er "
+            "sich abbrechen, falls er nicht mehr gebraucht wird.")
 
 
 def parse_status(output: str) -> dict | None:
