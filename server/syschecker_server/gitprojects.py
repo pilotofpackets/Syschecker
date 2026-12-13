@@ -406,6 +406,20 @@ def busy(db: Database, p: dict) -> bool:
     return active_job(db, p) is not None
 
 
+def already_checking(db: Database, p: dict) -> tuple[dict | None, str]:
+    """„Abgleichen“, während schon ein Abgleich läuft oder wartet: kein Fehler – derselbe Job liefert das Ergebnis."""
+    from .api import _human
+    job = active_job(db, p)
+    if not job or job["type"] != "git_status":
+        return None, ""
+    if job["status"] == "running":
+        age = _human(max(0, now() - (job["started_at"] or job["created_at"])))
+        return job, (f"Abgleich für {p['name']} läuft schon (#{job['id']}, seit {age}) – das Ergebnis erscheint, "
+                     f"sobald der Server fertig ist")
+    return job, (f"Abgleich für {p['name']} wartet schon (#{job['id']}) – er startet, sobald der Server den Auftrag "
+                 f"abholt")
+
+
 def make_room(db: Database, p: dict, user: str) -> str:
     """Vor einer Aktion von Hand (Abgleichen, Aktualisieren, Klonen …): Ein nur wartender Abgleich (git fetch) wird
     durch die Aktion ersetzt – sie holt den Stand ohnehin. Liefert, was sonst noch blockiert ('' = frei), mit Nummer,

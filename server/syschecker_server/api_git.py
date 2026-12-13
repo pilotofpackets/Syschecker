@@ -149,6 +149,10 @@ def projects_bulk(body: dict[str, Any] = Body(...), user: str = Depends(api_role
 def _action(db: Database, pid: int, user: str, jtype: str, extra: dict | None = None, force: bool = False) -> dict:
     p = _project(db, pid)
     require_host(db, user, p["host_id"])
+    if jtype == "git_status":                      # läuft/wartet schon ein Abgleich: derselbe Job, kein Fehler
+        same, note = gitprojects.already_checking(db, p)
+        if same:
+            return {"job_id": same["id"], "queued": False, "waiting_for": "", "already": True, "detail": note}
     blocked = gitprojects.make_room(db, p, user)
     if blocked:
         raise HTTPException(status_code=409, detail=blocked)
@@ -162,7 +166,8 @@ def _action(db: Database, pid: int, user: str, jtype: str, extra: dict | None = 
 
 @router.post("/git-projects/{pid}/check")
 def project_check(pid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
-    """Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen."""
+    """Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. Läuft oder
+    wartet schon ein Abgleich, kommt dessen ``job_id`` mit ``already: true`` zurück (kein neuer Job, kein Fehler)."""
     return _action(db, pid, user, "git_status")
 
 

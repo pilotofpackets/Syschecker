@@ -435,32 +435,35 @@ SC.init(function () {
       while (n++ < need[name]) box.appendChild(tpl.content.cloneNode(true));
     });
   });
-  var seen = {}, touched = [];
+  var seen = {}, touched = [], changed = 0;
   d.vals.forEach(function (v) {
     var els = Array.prototype.filter.call(form.querySelectorAll("[name='" + v[0].replace(/'/g, "\\'") + "']"), function (el) { return !el.closest("template"); });
     if (v[1] === "checkbox" || v[1] === "radio") {
-      els.forEach(function (el) { if (el.value === v[2] && el.type === v[1]) { el.checked = v[3]; touched.push(el); } });
+      els.forEach(function (el) { if (el.value === v[2] && el.type === v[1]) { if (el.checked !== v[3]) changed++; el.checked = v[3]; touched.push(el); } });
       return;
     }
     var i = seen[v[0]] = (seen[v[0]] || 0), el = els[i]; seen[v[0]]++;
     if (!el) return;
-    if (v[1] === "multi") Array.prototype.forEach.call(el.options, function (o) { o.selected = v[2].indexOf(o.value) >= 0; });
-    else el.value = v[2];
+    if (v[1] === "multi") Array.prototype.forEach.call(el.options, function (o) { var s = v[2].indexOf(o.value) >= 0; if (o.selected !== s) changed++; o.selected = s; });
+    else { if (el.value !== v[2]) changed++; el.value = v[2]; }
     touched.push(el);
   });
   touched.forEach(function (el) { el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
   SC.restored = true;                                  // Auto-Aktualisierung darf das nicht überschreiben
-  var note = document.createElement("div");
-  note.className = "flash"; note.setAttribute("data-msg", "");
-  var pwMissing = d.pw && Array.prototype.some.call(form.querySelectorAll("input[type=password]"), function (el) { return !el.value && !el.disabled; });
-  note.textContent = pwMissing ? "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen."
-                          : "Deine Eingaben sind wiederhergestellt – nur den Fehler korrigieren und erneut speichern.";
-  err.after(note);
+  var pwLost = d.pw && Array.prototype.some.call(form.querySelectorAll("input[type=password]"), function (el) { return !el.value && !el.disabled; });
+  var note = null;
+  if (changed || pwLost) {                             // nur ein Knopf oder nichts verändert: kein Hinweis
+    note = document.createElement("div");
+    note.className = "flash"; note.setAttribute("data-msg", "");
+    note.textContent = pwLost ? "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen."
+                              : "Deine Eingaben sind wiederhergestellt – nur den Fehler korrigieren und erneut speichern.";
+    err.after(note);
+  }
   var dlg = form.closest("dialog");
   if (dlg && dlg.showModal) {
     var body = dlg.querySelector(".drawer-body") || form;           // Fehler auch im Panel zeigen, nicht nur dahinter
     if (!body.querySelector(".flash.error")) body.insertBefore(err.cloneNode(true), body.firstChild);
-    body.insertBefore(note.cloneNode(true), body.firstChild.nextSibling);
+    if (note) body.insertBefore(note.cloneNode(true), body.firstChild.nextSibling);
     if (!dlg.open) dlg.showModal();
   }
   var tab = form.closest(".ptab");

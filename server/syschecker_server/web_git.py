@@ -143,6 +143,10 @@ def _run(db: Database, pid: int, user: str, jtype: str, extra: dict | None = Non
     if not may_operate(db, user, p["host_id"]):
         raise HTTPException(status_code=403, detail="Dieser Host gehört zu keiner deiner Gruppen")
     target = back if back == "/git" else _back(p)
+    if jtype == "git_status":
+        same, note = gitprojects.already_checking(db, p)
+        if same:
+            return redirect(target, msg=note)
     blocked = gitprojects.make_room(db, p, user)
     if blocked:
         return redirect(target, err=blocked)

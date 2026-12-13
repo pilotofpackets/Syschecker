@@ -53,7 +53,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Stop managing the project – everything on the host stays unchanged. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
 | PUT | `/api/v1/git-projects/{pid}` | admin | Change name, user, branch, start script (also script_root = as root), sync interval, action and checks (function check after the update) (not the path). |
-| POST | `/api/v1/git-projects/{pid}/check` | operator | Sync now (git fetch): branch, state, how many commits ahead/behind, local changes. |
+| POST | `/api/v1/git-projects/{pid}/check` | operator | Sync now (git fetch): branch, state, how many commits ahead/behind, local changes. If a sync is already running or waiting, its ``job_id`` is returned with ``already: true`` (no new job, no error). |
 | POST | `/api/v1/git-projects/{pid}/clone` | admin | Clone (after adding the deploy key on GitHub). {"url": "…"} adds or changes the repository address (e.g. project bound before the directory existed). The agent creates missing directories under git_roots. |
 | POST | `/api/v1/git-projects/{pid}/keygen` | admin | Create a deploy key on the host (or show the existing one) and store it in the repository; {"ssh_remote": true} switches an https address of GitHub/GitLab to SSH. Add the public key at GitHub under Settings → Deploy keys |
 | POST | `/api/v1/git-projects/{pid}/pull` | operator | git pull --ff-only and – on a new state or with script_always – the start script. With local changes or the wrong branch nothing is changed. {"target": "<commit>"} updates only up to and including this commit (fast-forwa |

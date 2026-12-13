@@ -2,6 +2,7 @@
 
 import os
 import time
+from urllib.parse import unquote
 
 import syschecker_agent as agent
 from conftest import make_report
@@ -492,10 +493,16 @@ def test_busy_project_names_the_blocking_job(web, api, app):
     hid, client = host(app)
     pid = api.post(f"/api/v1/hosts/{hid}/git-projects", json={"path": "/srv/app", "interval_min": 15}).json()["id"]
     first = db.one("SELECT id FROM jobs WHERE type = 'git_status' AND status = 'pending'")["id"]
+    # nochmal „Abgleichen“, während einer wartet/läuft: derselbe Job, kein Fehler, kein zweiter Job
     r = api.post(f"/api/v1/git-projects/{pid}/check")
-    assert r.status_code == 200 and db.get_job(first)["status"] == "cancelled"
-    jid = r.json()["job_id"]
+    assert r.status_code == 200 and r.json()["job_id"] == first and r.json()["already"] is True
+    assert "wartet schon" in r.json()["detail"] and db.get_job(first)["status"] == "pending"
+    jid = first
     db.execute("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", (int(time.time()) - 300, jid))
+    r = web.post(f"/git/{pid}/check", follow_redirects=False)
+    assert "msg=" in r.headers["location"] and "err=" not in r.headers["location"]
+    assert "läuft schon" in unquote(r.headers["location"]) and f"#{jid}" in unquote(r.headers["location"])
+    assert db.one("SELECT COUNT(*) AS n FROM jobs WHERE type = 'git_status' AND status IN ('pending', 'running')")["n"] == 1
     r = api.post(f"/api/v1/git-projects/{pid}/pull")
     assert r.status_code == 409 and f"#{jid}" in r.json()["detail"] and "seit 5 min" in r.json()["detail"]
     resp = web.post(f"/git/{pid}/pull", follow_redirects=True)

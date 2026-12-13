@@ -53,7 +53,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
 | PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall, Aktion und checks (Funktionsprüfung nach dem Update) ändern (Pfad nicht). |
-| POST | `/api/v1/git-projects/{pid}/check` | operator | Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. |
+| POST | `/api/v1/git-projects/{pid}/check` | operator | Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. Läuft oder wartet schon ein Abgleich, kommt dessen ``job_id`` mit ``already: true`` zurück (kein neuer Job, kein Fehler). |
 | POST | `/api/v1/git-projects/{pid}/clone` | admin | Klonen (nach dem Eintragen des Deploy-Keys bei GitHub). {"url": "…"} trägt die Repository-Adresse nach bzw. ändert sie (z. B. Projekt gebunden, bevor es das Verzeichnis gab). Fehlende Verzeichnisse unter git_roots legt d |
 | POST | `/api/v1/git-projects/{pid}/keygen` | admin | Deploy-Key auf dem Host anlegen (bzw. vorhandenen zeigen) und im Repository hinterlegen; {"ssh_remote": true} stellt eine https-Adresse von GitHub/GitLab auf SSH um. Den öffentlichen Schlüssel bei GitHub unter Settings → |
 | POST | `/api/v1/git-projects/{pid}/pull` | operator | git pull --ff-only und – bei neuem Stand oder script_always – das Startskript. Bei lokalen Änderungen oder falschem Branch wird nichts verändert. {"target": "<commit>"} aktualisiert nur bis einschließlich dieses Commits  |
