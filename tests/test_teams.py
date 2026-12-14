@@ -13,7 +13,7 @@ def setup_notify(app, mode="both", slack=True):
     notify.save_config(db, cfg)
     mails, slacks, fail = [], [], set()
 
-    def email(c, rcpts, subject, body):
+    def email(c, rcpts, subject, body, **kw):
         if "team" in fail and "netz@firma.lan" in rcpts:
             raise OSError("Team-Mailserver weg")
         mails.append((tuple(rcpts), subject))

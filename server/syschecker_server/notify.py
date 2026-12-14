@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html as htmllib
 import json
 import logging
 import re
@@ -207,7 +208,8 @@ def save_config(db: Database, cfg: dict) -> None:
 # --------------------------------------------------------------------------
 
 def send_email(cfg: dict, recipients: list[str], subject: str, body: str,
-               attachments: list[tuple[str, bytes, str]] | None = None) -> None:
+               attachments: list[tuple[str, bytes, str]] | None = None, html: str | None = None) -> None:
+    """body: Text; html (optional): dieselbe Nachricht gestaltet – das Mailprogramm zeigt, was es kann."""
     if not recipients:
         raise ValueError("Keine Empfänger konfiguriert")
     msg = EmailMessage()
@@ -215,6 +217,8 @@ def send_email(cfg: dict, recipients: list[str], subject: str, body: str,
     msg["From"] = cfg.get("sender") or cfg.get("username") or "syschecker@localhost"
     msg["To"] = ", ".join(recipients)
     msg.set_content(body)
+    if html:
+        msg.add_alternative(html, subtype="html")
     for name, data, mime in attachments or []:
         maintype, subtype = mime.split("/", 1)
         msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
@@ -405,6 +409,114 @@ def sms_compose(items: list[dict], tr=lambda x: x) -> str:
             break
         text += "\n" + line
     return text if len(text) <= SMS_MAX else text[:SMS_MAX - 1].rstrip() + "…"
+
+
+EMAIL_COLOR = {"critical": "#c62828", "warning": "#b25e00", "info": "#1565c0", "ok": "#2e7d32"}
+EMAIL_ORDER = ("critical", "warning", "info", "ok")
+
+
+def _split_host(item: dict, title: str) -> tuple[str, str]:
+    """„web01: offline“ -> ("web01", "offline"); ohne Maschine ("", Titel)."""
+    host = item.get("hostname") or ""
+    if host and title.startswith(host + ": "):
+        return host, title[len(host) + 2:]
+    return "", title
+
+
+def email_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> tuple[str, str, str]:
+    """E-Mail wie die SMS aufgebaut – Stufe und Maschine zuerst, darunter, was passiert ist, Details, Zeitpunkt und
+    Link zur Maschine; mehrere Meldungen nach Dringlichkeit gruppiert. -> (Betreff, Text, HTML). Das HTML kommt ohne
+    externe Inhalte aus (keine Schriften, Bilder oder Stylesheets aus dem Netz)."""
+    from . import usertz
+    tz = tz or usertz.current()
+    public_url = (public_url or "").rstrip("/")
+    level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
+    rows = []
+    for i in items:
+        title = re.sub(r"^\[syschecker\]\s*", "", tr(i.get("title") or ""))
+        host, what = _split_host(i, title)
+        body = tr(i.get("body") or "").strip()
+        rows.append({"sev": i.get("severity") if i.get("severity") in EMAIL_COLOR else "info", "host": host,
+                     "what": what, "body": "" if body == what else body,
+                     "when": usertz.fmt(i.get("ts"), "%d.%m.%Y %H:%M", tz, "") if i.get("ts") else "",
+                     "link": f"{public_url}/hosts/{i['host_id']}" if public_url and i.get("host_id") else ""})
+    rows.sort(key=lambda r: EMAIL_ORDER.index(r["sev"]))
+    if len(rows) == 1:
+        r = rows[0]
+        head = f"{level(r['sev'])}: {r['host']}" if r["host"] else level(r["sev"])
+        subject = f"[syschecker] {head} – {r['what']}" if r["host"] else f"[syschecker] {head}: {r['what']}"
+    else:
+        head = tr(f"{len(rows)} Meldungen")
+        subject = f"[syschecker] {head}: " + "; ".join(summary_lines(items, tr))
+    if len(subject) > 200:
+        subject = subject[:199].rstrip(" ,;") + "…"
+    groups = [(sev, [r for r in rows if r["sev"] == sev]) for sev in EMAIL_ORDER]
+    groups = [(sev, g) for sev, g in groups if g]
+    zone = usertz.label(tz)
+
+    # Text
+    lines = [head, ""]
+    for sev, g in groups:
+        if len(rows) > 1:
+            lines += [f"{level(sev).upper()} ({len(g)})", ""]
+        for r in g:
+            indent = "  " if len(rows) > 1 else ""
+            lines.append(indent + (f"{r['host']}: {r['what']}" if len(rows) > 1 and r["host"] else r["what"]))
+            lines += [indent + "  " + x if len(rows) > 1 else x for x in r["body"].splitlines() if x.strip()]
+            if len(rows) == 1 and (r["when"] or r["link"]):
+                lines.append("")
+            if r["when"]:
+                lines.append(f"{indent}{'  ' if len(rows) > 1 else ''}{tr('Zeitpunkt')}: {r['when']}")
+            if r["link"]:
+                lines.append(f"{indent}{'  ' if len(rows) > 1 else ''}{tr('Maschine')}: {r['link']}")
+            lines.append("")
+    lines.append(f"-- \nsyschecker{' · ' + public_url if public_url else ''} · {tr('Zeiten')}: {zone}")
+    text = "\n".join(lines)
+
+    # HTML (Tabellen und Stile im Element – so zeigen es auch Outlook und Webmailer)
+    e = htmllib.escape
+    font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+    cards = []
+    for sev, g in groups:
+        color = EMAIL_COLOR[sev]
+        if len(rows) > 1:
+            cards.append(f'<tr><td style="padding:18px 24px 6px;font-size:12px;font-weight:600;color:{color};'
+                         f'letter-spacing:.04em">{e(level(sev).upper())} ({len(g)})</td></tr>')
+        for r in g:
+            meta = []
+            if r["when"]:
+                meta.append(e(r["when"]))
+            if r["link"]:
+                meta.append(f'<a href="{e(r["link"], quote=True)}" style="color:#1565c0;text-decoration:none">'
+                            f'{e(tr("Maschine öffnen"))}</a>')
+            # Stufe steht in der Überschrift (eine Meldung) bzw. der Gruppe, die Maschine bei mehreren in der Karte
+            host_html = (f'<div style="font-size:13px;font-weight:600;color:#1f2328;margin-bottom:4px">{e(r["host"])}'
+                         f'</div>' if r["host"] and len(rows) > 1 else "")
+            cards.append(
+                f'<tr><td style="padding:6px 24px"><table role="presentation" width="100%" cellpadding="0" '
+                f'cellspacing="0" style="border-collapse:collapse;border-left:4px solid {color};background:#fafbfc">'
+                f'<tr><td style="padding:10px 14px">'
+                f'{host_html}<div style="font-size:15px;line-height:1.45;color:#1f2328">{e(r["what"])}</div>'
+                + (f'<div style="font-size:13px;line-height:1.45;color:#57606a;margin-top:4px;white-space:pre-line">'
+                   f'{e(r["body"])}</div>' if r["body"] else "")
+                + (f'<div style="font-size:12px;color:#8c959f;margin-top:6px">{" · ".join(meta)}</div>' if meta else "")
+                + '</td></tr></table></td></tr>')
+    top = EMAIL_COLOR[groups[0][0]] if groups else EMAIL_COLOR["info"]
+    footer = "syschecker" + (f' · <a href="{e(public_url, quote=True)}" style="color:#8c959f">{e(public_url)}</a>'
+                             if public_url else "") + f" · {e(tr('Zeiten'))}: {e(zone)}"
+    html = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            f'<meta name="color-scheme" content="light"><title>{e(subject)}</title></head>'
+            f'<body style="margin:0;padding:0;background:#f3f4f6">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6">'
+            f'<tr><td align="center" style="padding:24px 12px">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;'
+            f'background:#ffffff;border-radius:8px;border-top:4px solid {top};font-family:{font}">'
+            f'<tr><td style="padding:20px 24px 4px;font-size:12px;color:#8c959f">syschecker</td></tr>'
+            f'<tr><td style="padding:0 24px 8px;font-size:20px;font-weight:600;color:#1f2328">{e(head)}</td></tr>'
+            + "".join(cards)
+            + f'<tr><td style="padding:18px 24px 20px;font-size:12px;color:#8c959f">{footer}</td></tr>'
+            f'</table></td></tr></table></body></html>')
+    return subject, text, html
 
 
 def _fill(template: str, values: dict, how: str) -> str:
@@ -750,8 +862,9 @@ class Notifier:
                     if kind == "email":                         # E-Mails: je Empfänger in seiner Sprache
                         rcpts = dest if dest is not None else self._recipients(cfg)
                         for lang, group in (self._by_language(rcpts) or {default: rcpts}).items():
-                            self.email_transport(cfg["email"], group,
-                                                 *self.format(todo, cfg.get("public_url") or "", lang))
+                            subj, text, html = email_compose(todo, cfg.get("public_url") or "",
+                                                             lambda x, lang=lang: i18n.t(x, lang))
+                            self.email_transport(cfg["email"], group, subj, text, html=html)
                     elif kind == "slack":
                         self.slack_transport(dest, f"*{subject}*\n{body}")
                     elif kind == "sms":                      # SMS baut ihren Text aus den Meldungen (übersetzt)

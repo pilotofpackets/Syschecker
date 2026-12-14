@@ -70,14 +70,14 @@ def test_failed_channel_is_retried_alone(app):
     mails, slacks = [], []
     n = app.state.notifier
 
-    def bad_mail(*a):
+    def bad_mail(*a, **kw):
         raise OSError("Mailserver weg")
     n.email_transport = bad_mail
     n.slack_transport = lambda url, text: slacks.append(text)
     n.emit("job_failed", "Test", "x")
     n.deliver_pending()
     assert len(slacks) == 1 and db.one("SELECT status FROM notifications")["status"] == "pending"
-    n.email_transport = lambda *a: mails.append(a)
+    n.email_transport = lambda *a, **kw: mails.append(a)
     n.deliver_pending()
     assert len(mails) == 1 and len(slacks) == 1                     # Slack nicht doppelt
     assert db.one("SELECT status FROM notifications")["status"] == "sent"

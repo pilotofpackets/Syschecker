@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -311,3 +312,62 @@ def test_sms_level_first_and_plain_characters():
     assert text == '[syschecker] KRITISCH: mbp\nDienst "web" - gestoppt ...'
     en = notify.sms_compose([item], lambda x: notify.i18n.t(x, "en"))
     assert en.startswith("[syschecker] Warning: mbp\n") and "(estimated 11 to 25 days)" in en
+
+
+def test_email_level_first_text_and_html():
+    """E-Mail wie die SMS: Stufe und Maschine vorn, darunter die Meldung; mehrere nach Dringlichkeit gruppiert.
+    Text- und HTML-Fassung, das HTML ohne Inhalte aus dem Netz und mit maskierten Texten."""
+    disk = {"kind": "disk_full", "severity": "warning", "hostname": "mbp", "host_id": "h1", "ts": 1_700_000_000,
+            "title": "mbp: Systemplatte (/) ist bei gleichem Wachstum in etwa 13 Tagen voll (geschätzt 11 bis 25 Tage)",
+            "body": ""}
+    subject, text, html = notify.email_compose([disk], "https://sc.example/")
+    assert subject == ("[syschecker] Warnung: mbp – Systemplatte (/) ist bei gleichem Wachstum in etwa 13 Tagen voll "
+                       "(geschätzt 11 bis 25 Tage)")
+    assert text.startswith("Warnung: mbp\n\nSystemplatte (/) ist") and "Maschine: https://sc.example/hosts/h1" in text
+    assert "Warnung\n" not in text.split("\n\n", 1)[1]                      # Stufe nicht noch einmal als Anhängsel
+    assert "Warnung: mbp" in html and 'href="https://sc.example/hosts/h1"' in html
+    assert not re.search(r'(src|href)="(?!https://sc\.example)', html)    # nichts von fremden Adressen
+    off = [{"kind": "offline", "severity": "critical", "hostname": h, "host_id": h, "ts": 1_700_000_000,
+            "title": f"{h}: offline", "body": "kein <Lebenszeichen>"} for h in ("web01", "db02")]
+    ok = {"kind": "online", "severity": "ok", "hostname": "old", "title": "old: wieder erreichbar"}
+    subject, text, html = notify.email_compose([ok, disk] + off, "")
+    assert subject.startswith("[syschecker] 4 Meldungen: offline: web01, db02")
+    assert text.index("KRITISCH (2)") < text.index("WARNUNG (1)") < text.index("OK (1)")
+    assert "  web01: offline\n    kein <Lebenszeichen>" in text and "/hosts/" not in text   # ohne Adresse kein Link
+    assert "kein &lt;Lebenszeichen&gt;" in html and "<Lebenszeichen>" not in html
+    en = notify.email_compose([disk], "", lambda x: notify.i18n.t(x, "en"))
+    assert en[0].startswith("[syschecker] Warning: mbp – System disk (/) will be full")
+
+
+def test_email_is_sent_with_html_alternative(app):
+    """Die Zustellung schickt Text und HTML; send_email hängt das HTML als Alternative an."""
+    db = app.state.db
+    cfg = notify.load_config(db)
+    cfg["email"].update(enabled=True, host="smtp.invalid", recipients=["ops@example.org"])
+    cfg["events"]["offline"] = True
+    notify.save_config(db, cfg)
+    mails = []
+    app.state.notifier.email_transport = lambda conf, rcpts, subject, body, **kw: mails.append((subject, body, kw))
+    app.state.notifier.emit("offline", "web01: offline", "kein Lebenszeichen", {"id": "h1", "hostname": "web01"})
+    app.state.notifier.deliver_pending()
+    subject, body, kw = mails[-1]
+    assert subject == "[syschecker] KRITISCH: web01 – offline" and body.startswith("KRITISCH: web01\n\noffline")
+    assert "<!doctype html>" in kw["html"]
+    sent = {}
+
+    class FakeSMTP:
+        def __init__(self, *a, **k): pass
+        def starttls(self, **k): pass
+        def login(self, *a): pass
+        def send_message(self, msg): sent["msg"] = msg
+        def quit(self): pass
+    import smtplib
+    orig = smtplib.SMTP
+    smtplib.SMTP = FakeSMTP
+    try:
+        notify.send_email({"host": "x", "security": "none"}, ["a@example.org"], "S", "Text", html="<p>Hallo</p>")
+    finally:
+        smtplib.SMTP = orig
+    msg = sent["msg"]
+    assert msg.get_content_type() == "multipart/alternative"
+    assert [p.get_content_type() for p in msg.iter_parts()] == ["text/plain", "text/html"]

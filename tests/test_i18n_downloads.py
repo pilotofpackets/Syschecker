@@ -62,16 +62,17 @@ def test_notifications_per_recipient_language(app):
     notify.save_config(db, cfg)
     n = app.state.notifier
     mails, posts = [], []
-    n.email_transport = lambda conf, rcpts, subject, body, attachments=None: mails.append((sorted(rcpts), subject, body))
+    n.email_transport = lambda conf, rcpts, subject, body, attachments=None, html=None: mails.append(
+        (sorted(rcpts), subject, body))
     n.slack_transport = lambda url, text: posts.append(text)
     n.emit("offline", "Host meldet sich nicht mehr", "Zertifikat web.lan läuft in 3 Tagen ab (x)",
            {"id": "h1", "hostname": "web01"})
     n.deliver_pending()
     by_rcpt = {tuple(r): (s, b) for r, s, b in mails}
-    assert by_rcpt[("anna@test",)][0] == "[syschecker] Host stopped reporting"
+    assert by_rcpt[("anna@test",)][0] == "[syschecker] CRITICAL: Host stopped reporting"
     assert "Certificate web.lan expires in 3 days (x)" in by_rcpt[("anna@test",)][1]
     german = next(v for k, v in by_rcpt.items() if "anna@test" not in k)
-    assert german[0] == "[syschecker] Host meldet sich nicht mehr"
+    assert german[0] == "[syschecker] KRITISCH: Host meldet sich nicht mehr"
     assert "Host meldet sich nicht mehr" in posts[0]                # Kanäle: Standardsprache (de)
     db.set_setting("language", "en")
     n.send_test("slack")

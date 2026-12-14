@@ -72,7 +72,8 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 
 ## 3. Updates and jobs
 
-- **Updates:** pending updates per host, security updates separately, reboot required. **Phased or held-back
+- **Updates:** pending updates per host, security updates separately ("9 security"; "updates" counts only the
+  others, not both twice), reboot required. **Phased or held-back
   updates** (e.g. Ubuntu phasing) are shown calmly as "deferred", not as an error.
 - **Jobs for the agents** – fixed types only: updates (all/security only), dist-upgrade, install/remove packages,
   remove old kernels, reboot, containers and Compose projects, users, SSH, time/NTP, DNS, network (with automatic
@@ -203,8 +204,9 @@ Own area with explanations in plain language. [security.md](security.md)
   on the Wi-Fi. Targeted at the host's **responsible team**; events selectable individually (security updates,
   offline, job failed, container, disk full, certificate, baseline, CIS regression, backup, Proxmox …); delivery log.
   Several notifications at once are summarised (“3 notifications: offline: web01, db02, app03”); the SMS has no link
-  and no emoji – level and machine first, then what happened ("[syschecker] Warning: web01" / "System disk (/) will be
-  full in about 13 days …"), with several notifications one line each with level ("CRITICAL offline: web01, db02");
+  and no emoji. E-mail and SMS start with level and machine, then what happened (the e-mail also with details, time
+  and a link to the machine, several notifications grouped by urgency, as HTML and text). SMS example:
+  "[syschecker] Warning: web01" / "System disk (/) will be full in about 13 days …", with several notifications one line each with level ("CRITICAL offline: web01, db02");
   only characters of the standard SMS alphabet so 160 characters fit into one SMS. Every notification carries its real
   level: a disk that will only be full in days arrives as a warning (not critical) and does not raise an on-call alert
   (default "all critical").

@@ -69,7 +69,8 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
 
 ## 3. Updates und Jobs
 
-- **Updates:** offene Updates je Host, Sicherheitsupdates getrennt, Neustart nötig. **Gestaffelte bzw.
+- **Updates:** offene Updates je Host, Sicherheitsupdates getrennt („9 Sicherheit“; „Updates“ zählt nur die übrigen,
+  nicht beide doppelt), Neustart nötig. **Gestaffelte bzw.
   zurückgehaltene Updates** (z. B. Ubuntu-Phasing) werden ruhig als „zurückgestellt“ angezeigt, nicht als Fehler.
   [zustand.md](zustand.md#zurückgestellte-updates-gestaffelt-zurückgehalten)
 - **Aufträge an die Agents (Jobs)** – nur fest definierte Typen: Updates (alle/nur Sicherheit), dist-upgrade,
@@ -201,7 +202,9 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
   WLAN. Gezielt an das **verantwortliche Team** des Hosts; Ereignisse einzeln wählbar (Sicherheitsupdates, offline,
   Job fehlgeschlagen, Container, Platte voll, Zertifikat, Grundschutz, CIS-Rückschritt, Backup, Proxmox …);
   Versandprotokoll. Mehrere Meldungen auf einmal kommen zusammengefasst („3 Meldungen: offline: web01, db02, app03“),
-  die SMS ohne Link und ohne Emoji – zuerst Stufe und Maschine, darunter, was passiert ist
+  E-Mail und SMS zuerst mit Stufe und Maschine, darunter, was passiert ist (die E-Mail zusätzlich mit Details,
+  Zeitpunkt und Link zur Maschine, mehrere Meldungen nach Dringlichkeit gruppiert, als HTML und Text). Die SMS ohne
+  Link und ohne Emoji
   („[syschecker] Warnung: web01“ / „Systemplatte (/) ist … in etwa 13 Tagen voll“), bei mehreren je Zeile Stufe und
   Meldung („KRITISCH offline: web01, db02“); nur Zeichen des SMS-Standardalphabets, damit 160 Zeichen in eine SMS passen.
   Jede Meldung trägt ihre echte Stufe: Eine Platte, die erst in Tagen voll ist, kommt als Warnung (nicht als kritisch)

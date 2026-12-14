@@ -258,7 +258,7 @@ Unter *Verwaltung → Benachrichtigungen* (nur Admins) steht je Dienst eine Kart
 
 | Kanal | Einrichten | Was ankommt |
 |---|---|---|
-| E-Mail | SMTP-Server, Absender, Empfänger (optional alle Admins) | gebündelte Mail |
+| E-Mail | SMTP-Server, Absender, Empfänger (optional alle Admins) | gebündelte Mail, aufgebaut wie die SMS: Betreff „[syschecker] Warnung: web01 – …“, darunter je Meldung, was passiert ist, Details, Zeitpunkt und Link zur Maschine; mehrere nach Dringlichkeit gruppiert. Als gestaltete HTML-Mail (ohne Inhalte aus dem Netz) und als Text |
 | Slack | Incoming-Webhook-URL | Nachricht im Kanal |
 | Microsoft Teams | Workflow „Post to a channel when a webhook request is received“ am Kanal, URL eintragen | Adaptive Card im Kanal |
 | Matrix | Homeserver, Raum-ID (`!…:server`), Access-Token eines Bot-Kontos im Raum | Textnachricht im Raum |

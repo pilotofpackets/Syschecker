@@ -134,7 +134,7 @@ def test_offline_and_online_detection(app, client, channels):
     app.state.notifier.run_once()                        # nicht doppelt melden
     agent(app, creds["agent_token"]).get("/api/v1/agent/jobs")   # meldet sich wieder
     app.state.notifier.run_once()
-    texts = "".join(m["data"] for m in smtp.mails)
+    texts = "".join(m["data"].split("text/html")[0] for m in smtp.mails)     # nur die Textfassung (HTML kommt dazu)
     assert texts.count("kein Lebenszeichen per HTTPS") == 1 and "wieder erreichbar" in texts
 
 
