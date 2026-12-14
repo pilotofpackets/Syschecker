@@ -79,7 +79,7 @@ def test_min_version_notifications_only_for_new_violations(app, client, api):
     app.state.notifier.deliver_pending()
     rows = app.state.db.query("SELECT * FROM notifications WHERE kind = 'min_version'")
     assert len(rows) == 1
-    assert len(sent) == 1 and "3.0.13-0ubuntu3.1 < 3.0.13-0ubuntu3.4" in sent[0]
+    assert len(sent) == 1 and "3.0.13-0ubuntu3.1 &lt; 3.0.13-0ubuntu3.4" in sent[0]       # Slack: < maskiert
 
 
 def test_min_version_permissions_and_validation(app, api, web):
