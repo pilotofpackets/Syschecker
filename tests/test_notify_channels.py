@@ -46,7 +46,12 @@ def test_message_formats(receiver):
     notify.send_teams({"webhook_url": url + "/teams"}, "[syschecker] web01: offline", "Zeile 1\nZeile 2", ITEMS)
     card = json.loads(got[-1]["body"])
     assert card["attachments"][0]["contentType"] == "application/vnd.microsoft.card.adaptive"
-    assert card["attachments"][0]["content"]["body"][0]["text"] == "[syschecker] web01: offline"
+    content = card["attachments"][0]["content"]
+    texts = [b.get("text") for b in content["body"]]
+    assert texts[:2] == ["syschecker", "KRITISCH: web01"] and content["body"][1]["color"] == "Attention"
+    assert content["body"][2]["style"] == "attention" and content["body"][2]["items"][0]["text"] == "offline"
+    notify.send_teams({"webhook_url": url + "/teams"}, "Testnachricht", "Zeile 1", [])     # ohne Meldungen: Text
+    assert json.loads(got[-1]["body"])["attachments"][0]["content"]["body"][0]["text"] == "Testnachricht"
     notify.send_matrix({"homeserver": url, "room_id": "!abc:example.org", "access_token": "tok"}, "S", "B", ITEMS)
     m = got[-1]
     assert m["method"] == "PUT" and m["path"].startswith("/_matrix/client/v3/rooms/%21abc%3Aexample.org/send/"
@@ -371,3 +376,51 @@ def test_email_is_sent_with_html_alternative(app):
     msg = sent["msg"]
     assert msg.get_content_type() == "multipart/alternative"
     assert [p.get_content_type() for p in msg.iter_parts()] == ["text/plain", "text/html"]
+
+
+def test_slack_and_teams_like_the_email():
+    """Slack und Teams wie die E-Mail: Stufe und Maschine zuerst, mehrere nach Dringlichkeit gruppiert, Link zur
+    Maschine; Slack-Text maskiert, Teams-Karte mit Farbe der Stufe und Knopf."""
+    disk = {"kind": "disk_full", "severity": "warning", "hostname": "mbp", "host_id": "h1", "ts": 1_700_000_000,
+            "title": "mbp: Systemplatte (/) ist in etwa 13 Tagen voll", "body": ""}
+    off = [{"kind": "offline", "severity": "critical", "hostname": h, "host_id": h, "ts": 1_700_000_000,
+            "title": f"{h}: offline", "body": "kein <Lebenszeichen> & Co"} for h in ("web01", "db02")]
+    text = notify.slack_compose([disk], "https://sc.example")
+    assert text.splitlines()[:2] == ["🟠 *Warnung: mbp*", "Systemplatte (/) ist in etwa 13 Tagen voll"]
+    assert "<https://sc.example/hosts/h1|Maschine öffnen>" in text
+    text = notify.slack_compose([disk] + off, "https://sc.example")
+    assert text.startswith("🔴 *3 Meldungen*") and text.index("*KRITISCH (2)*") < text.index("*WARNUNG (1)*")
+    assert "🔴 *web01*: offline" in text and "_kein &lt;Lebenszeichen&gt; &amp; Co_" in text
+    card = notify.teams_card([disk], "https://sc.example")
+    assert card["body"][1]["text"] == "Warnung: mbp" and card["body"][1]["color"] == "Warning"
+    assert card["actions"] == [{"type": "Action.OpenUrl", "title": "Maschine öffnen", "url": "https://sc.example/hosts/h1"}]
+    card = notify.teams_card([disk] + off, "https://sc.example")
+    heads = [b["text"] for b in card["body"] if b["type"] == "TextBlock"]
+    assert heads[1:] == ["3 Meldungen", "KRITISCH (2)", "WARNUNG (1)"]
+    boxes = [b for b in card["body"] if b["type"] == "Container"]
+    assert [b["style"] for b in boxes] == ["attention", "attention", "warning"]
+    assert "[Maschine öffnen](https://sc.example/hosts/web01)" in boxes[0]["items"][-1]["text"]
+    assert card["actions"][0]["url"] == "https://sc.example"
+    en = notify.teams_card([disk], "", lambda x: notify.i18n.t(x, "en"))
+    assert en["body"][1]["text"] == "Warning: mbp" and "actions" not in en
+
+
+def test_delivery_slack_and_teams_use_the_new_layout(app):
+    db = app.state.db
+    cfg = notify.load_config(db)
+    cfg["public_url"] = "https://sc.example"
+    cfg["slack"].update(enabled=True, webhook_url="https://hooks.example/x")
+    cfg["teams"].update(enabled=True, webhook_url="https://teams.example/x")
+    cfg["events"]["offline"] = True
+    notify.save_config(db, cfg)
+    slacks, teams = [], []
+    n = app.state.notifier
+    n.slack_transport = lambda url, text: slacks.append(text)
+    n.transports["teams"] = lambda conf, subject, body, items: teams.append(notify.teams_card(
+        items, tr=lambda x: notify.i18n.t(x, items[0].get("lang"))))
+    n.emit("offline", "web01: offline", "kein Lebenszeichen", {"id": "h1", "hostname": "web01"})
+    n.deliver_pending()
+    assert slacks[-1].startswith("🔴 *KRITISCH: web01*\noffline\n_kein Lebenszeichen_")
+    assert "<https://sc.example/hosts/h1|Maschine öffnen>" in slacks[-1]
+    assert teams[-1]["body"][1]["text"] == "KRITISCH: web01"
+    assert teams[-1]["actions"][0]["url"] == "https://sc.example/hosts/h1"

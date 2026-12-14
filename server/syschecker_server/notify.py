@@ -268,9 +268,14 @@ def _worst(items: list[dict]) -> str:
 
 def send_teams(conf: dict, subject: str, body: str, items: list[dict]) -> None:
     """Microsoft Teams über einen Workflow „Post to a channel when a webhook request is received“ (Adaptive Card)."""
-    card = {"type": "AdaptiveCard", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "version": "1.4",
-            "body": [{"type": "TextBlock", "text": subject, "weight": "Bolder", "size": "Medium", "wrap": True},
-                     {"type": "TextBlock", "text": body.replace("\n", "\n\n"), "wrap": True}]}
+    if items:                                        # aus den Meldungen: Stufe, Maschine, was passiert ist, Link
+        lang = items[0].get("lang")
+        card = teams_card(items, tr=(lambda x: i18n.t(x, lang)) if lang else (lambda x: x))
+    else:
+        card = {"type": "AdaptiveCard", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "version": "1.4", "body": [{"type": "TextBlock", "text": subject, "weight": "Bolder", "size": "Medium",
+                                            "wrap": True},
+                                           {"type": "TextBlock", "text": body.replace("\n", "\n\n"), "wrap": True}]}
     payload = {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive",
                                                    "contentUrl": None, "content": card}]}
     _post(conf["webhook_url"], json.dumps(payload).encode(), {"Content-Type": "application/json"})
@@ -423,14 +428,12 @@ def _split_host(item: dict, title: str) -> tuple[str, str]:
     return "", title
 
 
-def email_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> tuple[str, str, str]:
-    """E-Mail wie die SMS aufgebaut – Stufe und Maschine zuerst, darunter, was passiert ist, Details, Zeitpunkt und
-    Link zur Maschine; mehrere Meldungen nach Dringlichkeit gruppiert. -> (Betreff, Text, HTML). Das HTML kommt ohne
-    externe Inhalte aus (keine Schriften, Bilder oder Stylesheets aus dem Netz)."""
+def message_parts(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> dict:
+    """Gemeinsame Aufbereitung für E-Mail, Slack und Teams: je Meldung Stufe, Maschine, was passiert ist, Details,
+    Zeitpunkt und Link; nach Dringlichkeit sortiert und gruppiert, dazu Überschrift und Betreff."""
     from . import usertz
     tz = tz or usertz.current()
     public_url = (public_url or "").rstrip("/")
-    level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
     rows = []
     for i in items:
         title = re.sub(r"^\[syschecker\]\s*", "", tr(i.get("title") or ""))
@@ -439,8 +442,10 @@ def email_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=No
         rows.append({"sev": i.get("severity") if i.get("severity") in EMAIL_COLOR else "info", "host": host,
                      "what": what, "body": "" if body == what else body,
                      "when": usertz.fmt(i.get("ts"), "%d.%m.%Y %H:%M", tz, "") if i.get("ts") else "",
-                     "link": f"{public_url}/hosts/{i['host_id']}" if public_url and i.get("host_id") else ""})
+                     "link": i.get("link") or (f"{public_url}/hosts/{i['host_id']}" if public_url and i.get("host_id")
+                                               else "")})
     rows.sort(key=lambda r: EMAIL_ORDER.index(r["sev"]))
+    level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
     if len(rows) == 1:
         r = rows[0]
         head = f"{level(r['sev'])}: {r['host']}" if r["host"] else level(r["sev"])
@@ -451,8 +456,18 @@ def email_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=No
     if len(subject) > 200:
         subject = subject[:199].rstrip(" ,;") + "…"
     groups = [(sev, [r for r in rows if r["sev"] == sev]) for sev in EMAIL_ORDER]
-    groups = [(sev, g) for sev, g in groups if g]
-    zone = usertz.label(tz)
+    return {"rows": rows, "groups": [(sev, g) for sev, g in groups if g], "head": head, "subject": subject,
+            "zone": usertz.label(tz), "public_url": public_url}
+
+
+def email_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> tuple[str, str, str]:
+    """E-Mail wie die SMS aufgebaut – Stufe und Maschine zuerst, darunter, was passiert ist, Details, Zeitpunkt und
+    Link zur Maschine; mehrere Meldungen nach Dringlichkeit gruppiert. -> (Betreff, Text, HTML). Das HTML kommt ohne
+    externe Inhalte aus (keine Schriften, Bilder oder Stylesheets aus dem Netz)."""
+    m = message_parts(items, public_url, tr, tz)
+    rows, groups, head, subject, zone, public_url = (m["rows"], m["groups"], m["head"], m["subject"], m["zone"],
+                                                     m["public_url"])
+    level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
 
     # Text
     lines = [head, ""]
@@ -517,6 +532,87 @@ def email_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=No
             + f'<tr><td style="padding:18px 24px 20px;font-size:12px;color:#8c959f">{footer}</td></tr>'
             f'</table></td></tr></table></body></html>')
     return subject, text, html
+
+
+TEAMS_COLOR = {"critical": "Attention", "warning": "Warning", "info": "Accent", "ok": "Good"}
+TEAMS_STYLE = {"critical": "attention", "warning": "warning", "info": "accent", "ok": "good"}
+SLACK_DOT = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
+
+
+def _slack_esc(t: str) -> str:
+    return str(t or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def slack_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> str:
+    """Slack-Nachricht wie die E-Mail: fett Stufe und Maschine bzw. Anzahl, darunter je Meldung (bei mehreren nach
+    Dringlichkeit gruppiert) was passiert ist, Details, Zeitpunkt und Link zur Maschine."""
+    m = message_parts(items, public_url, tr, tz)
+    level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
+    many = len(m["rows"]) > 1
+    first = m["groups"][0][0] if m["groups"] else "info"
+    out = [f"{SLACK_DOT[first]} *{_slack_esc(m['head'])}*"]
+    for sev, g in m["groups"]:
+        if many:
+            out += ["", f"*{_slack_esc(level(sev).upper())} ({len(g)})*"]
+        for r in g:
+            line = (f"{SLACK_DOT[sev]} *{_slack_esc(r['host'])}*: " if many and r["host"] else
+                    f"{SLACK_DOT[sev]} " if many else "") + _slack_esc(r["what"])
+            out.append(line)
+            out += [("    " if many else "") + f"_{_slack_esc(x)}_" for x in r["body"].splitlines() if x.strip()]
+            meta = [r["when"]] if r["when"] else []
+            if r["link"]:
+                meta.append(f"<{r['link']}|{_slack_esc(tr('Maschine öffnen'))}>")
+            if meta:
+                out.append(("    " if many else "") + " · ".join(meta))
+    text = "\n".join(out)
+    return text if len(text) <= 39000 else text[:38999] + "…"          # Slack: höchstens 40 000 Zeichen
+
+
+def teams_card(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> dict:
+    """Adaptive Card für Microsoft Teams wie die E-Mail: Überschrift in der Farbe der Stufe, je Meldung ein farbig
+    umrandeter Kasten (Maschine, was passiert ist, Details, Zeitpunkt) mit Knopf „Maschine öffnen“."""
+    m = message_parts(items, public_url, tr, tz)
+    level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
+    many = len(m["rows"]) > 1
+    first = m["groups"][0][0] if m["groups"] else "info"
+    body: list[dict] = [{"type": "TextBlock", "text": "syschecker", "isSubtle": True, "size": "Small", "spacing": "None"},
+                        {"type": "TextBlock", "text": m["head"], "weight": "Bolder", "size": "Large", "wrap": True,
+                         "color": TEAMS_COLOR[first], "spacing": "None"}]
+    for sev, g in m["groups"][:8]:
+        if many:
+            body.append({"type": "TextBlock", "text": f"{level(sev).upper()} ({len(g)})", "weight": "Bolder",
+                         "size": "Small", "color": TEAMS_COLOR[sev], "spacing": "Medium"})
+        for r in g[:20]:
+            box: list[dict] = []
+            if many and r["host"]:
+                box.append({"type": "TextBlock", "text": r["host"], "weight": "Bolder", "wrap": True})
+            box.append({"type": "TextBlock", "text": r["what"], "wrap": True, "spacing": "Small" if box else "None"})
+            if r["body"]:
+                box.append({"type": "TextBlock", "text": r["body"].replace("\n", "\n\n"), "wrap": True,
+                            "isSubtle": True, "size": "Small", "spacing": "Small"})
+            meta = [r["when"]] if r["when"] else []
+            if r["link"] and many:                   # bei einer Meldung steht der Knopf darunter
+                meta.append(f"[{tr('Maschine öffnen')}]({r['link']})")
+            if meta:
+                box.append({"type": "TextBlock", "text": " · ".join(meta), "isSubtle": True, "size": "Small",
+                            "spacing": "Small", "wrap": True})
+            item = {"type": "Container", "style": TEAMS_STYLE[sev], "bleed": False, "items": box, "spacing": "Small"}
+            if r["link"]:
+                item["selectAction"] = {"type": "Action.OpenUrl", "url": r["link"], "title": tr("Maschine öffnen")}
+            body.append(item)
+        if len(g) > 20:
+            body.append({"type": "TextBlock", "text": tr(f"… und {len(g) - 20} weitere"), "isSubtle": True})
+    actions = []
+    links = [r["link"] for r in m["rows"] if r["link"]]
+    if len(links) == 1:
+        actions.append({"type": "Action.OpenUrl", "title": tr("Maschine öffnen"), "url": links[0]})
+    elif m["public_url"]:
+        actions.append({"type": "Action.OpenUrl", "title": tr("syschecker öffnen"), "url": m["public_url"]})
+    card = {"type": "AdaptiveCard", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "version": "1.4",
+            "msteams": {"width": "Full"}, "body": body}
+    if actions:
+        card["actions"] = actions
+    return card
 
 
 def _fill(template: str, values: dict, how: str) -> str:
@@ -866,11 +962,19 @@ class Notifier:
                                                              lambda x, lang=lang: i18n.t(x, lang))
                             self.email_transport(cfg["email"], group, subj, text, html=html)
                     elif kind == "slack":
-                        self.slack_transport(dest, f"*{subject}*\n{body}")
+                        self.slack_transport(dest, slack_compose(todo, cfg.get("public_url") or "",
+                                                                 lambda x: i18n.t(x, default)))
                     elif kind == "sms":                      # SMS baut ihren Text aus den Meldungen (übersetzt)
                         self.transports[kind](cfg[kind], subject, body,
                                               [dict(i, title=i18n.t(i["title"], default),
                                                     body=i18n.t(i.get("body") or "", default)) for i in todo])
+                    elif kind == "teams":                    # Karte aus den Meldungen (übersetzt, mit Link)
+                        base = (cfg.get("public_url") or "").rstrip("/")
+                        self.transports[kind](dest if isinstance(dest, dict) else cfg[kind], subject, body,
+                                              [dict(i, title=i18n.t(i["title"], default),
+                                                    body=i18n.t(i.get("body") or "", default),
+                                                    link=f"{base}/hosts/{i['host_id']}" if base and i.get("host_id")
+                                                    else "", lang=default) for i in todo])
                     else:                                    # Team-Webhook bringt seine Ziel-Angaben mit
                         self.transports[kind](dest if isinstance(dest, dict) else cfg[kind], subject, body, todo)
                     for i in todo:

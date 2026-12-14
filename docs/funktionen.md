@@ -201,10 +201,10 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
 - **Kanäle:** E-Mail, Slack, Microsoft Teams, Telegram, Matrix, ntfy, SMS (beliebiges HTTP-SMS-Gateway), Webhook, Apple Push an die App, Local Push im
   WLAN. Gezielt an das **verantwortliche Team** des Hosts; Ereignisse einzeln wählbar (Sicherheitsupdates, offline,
   Job fehlgeschlagen, Container, Platte voll, Zertifikat, Grundschutz, CIS-Rückschritt, Backup, Proxmox …);
-  Versandprotokoll. Mehrere Meldungen auf einmal kommen zusammengefasst („3 Meldungen: offline: web01, db02, app03“),
-  E-Mail und SMS zuerst mit Stufe und Maschine, darunter, was passiert ist (die E-Mail zusätzlich mit Details,
-  Zeitpunkt und Link zur Maschine, mehrere Meldungen nach Dringlichkeit gruppiert, als HTML und Text). Die SMS ohne
-  Link und ohne Emoji
+  Versandprotokoll. Mehrere Meldungen auf einmal kommen zusammengefasst („3 Meldungen: offline: web01, db02, app03“).
+  E-Mail, Slack, Teams und SMS nennen zuerst Stufe und Maschine, darunter, was passiert ist. E-Mail, Slack und Teams
+  zeigen dazu Details, Zeitpunkt und einen Link zur Maschine und gruppieren mehrere Meldungen nach Dringlichkeit (die
+  E-Mail als HTML und Text, Teams als Karte in der Farbe der Stufe). Die SMS kommt ohne Link und ohne Emoji
   („[syschecker] Warnung: web01“ / „Systemplatte (/) ist … in etwa 13 Tagen voll“), bei mehreren je Zeile Stufe und
   Meldung („KRITISCH offline: web01, db02“); nur Zeichen des SMS-Standardalphabets, damit 160 Zeichen in eine SMS passen.
   Jede Meldung trägt ihre echte Stufe: Eine Platte, die erst in Tagen voll ist, kommt als Warnung (nicht als kritisch)

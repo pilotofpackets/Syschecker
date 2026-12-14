@@ -259,8 +259,8 @@ Unter *Verwaltung → Benachrichtigungen* (nur Admins) steht je Dienst eine Kart
 | Kanal | Einrichten | Was ankommt |
 |---|---|---|
 | E-Mail | SMTP-Server, Absender, Empfänger (optional alle Admins) | gebündelte Mail, aufgebaut wie die SMS: Betreff „[syschecker] Warnung: web01 – …“, darunter je Meldung, was passiert ist, Details, Zeitpunkt und Link zur Maschine; mehrere nach Dringlichkeit gruppiert. Als gestaltete HTML-Mail (ohne Inhalte aus dem Netz) und als Text |
-| Slack | Incoming-Webhook-URL | Nachricht im Kanal |
-| Microsoft Teams | Workflow „Post to a channel when a webhook request is received“ am Kanal, URL eintragen | Adaptive Card im Kanal |
+| Slack | Incoming-Webhook-URL | Nachricht im Kanal, aufgebaut wie die E-Mail: fett Stufe und Maschine, darunter was passiert ist, Details, Zeitpunkt und Link „Maschine öffnen“; mehrere nach Dringlichkeit gruppiert |
+| Microsoft Teams | Workflow „Post to a channel when a webhook request is received“ am Kanal, URL eintragen | Adaptive Card im Kanal wie die E-Mail: Überschrift in der Farbe der Stufe, je Meldung ein farbiger Kasten (Maschine, was passiert ist, Details, Zeitpunkt) mit Link bzw. Knopf „Maschine öffnen“ |
 | Matrix | Homeserver, Raum-ID (`!…:server`), Access-Token eines Bot-Kontos im Raum | Textnachricht im Raum |
 | Telegram | Bot über `@BotFather`, Bot-Token, Chat-ID der Gruppe | Nachricht des Bots |
 | ntfy | Server (ntfy.sh oder eigener), Thema, optional Zugriffstoken | Push aufs Handy, Priorität nach Schwere |
