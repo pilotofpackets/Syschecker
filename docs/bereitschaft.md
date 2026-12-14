@@ -17,7 +17,7 @@ Solange ein Alarm offen ist, steht oben rechts auf jeder Seite **🚨 1 Alarm**.
 | **Beginn der Rotation** | Ab dem Dienstwechsel an diesem Tag hat die erste Person Dienst, dann die nächste. Leer: fester Bezugstag. |
 | **Stufen** | Wartezeit ab Alarmbeginn → wen rufen. Ziele: *Bereitschaft* (wer gerade Dienst hat; niemand eingeteilt → alle Admins), *Vertretung* (nächste Person im Plan bzw. bei einer Vertretung die eigentlich eingeteilte Person), *Team des Hosts* (Mitglieder des Teams unter *Maschinen → Teams*), *alle im Bereitschaftsplan*, *alle Admins* oder eine bestimmte Person. Höchstens 5 Stufen. |
 | **Erinnerung** | Nach der letzten Stufe alle Gerufenen erneut rufen, bis jemand bestätigt (Minuten, 0 = aus). |
-| **Ereignisse** | Welche Meldungen ein Alarm werden – vorausgewählt sind alle kritischen. |
+| **Ereignisse** | Welche Meldungen ein Alarm werden – vorausgewählt sind alle kritischen. Dabei zählt die Stufe der einzelnen Meldung: „Platte voll“ als Warnung (z. B. erst in 13 Tagen voll) wird kein Alarm, erst die kritische Stufe. Wer Ereignisse selbst auswählt, bekommt jede Meldung dieser Ereignisse als Alarm. |
 
 Voreinstellung: sofort die Bereitschaft, nach 15 min die Vertretung, nach 30 min alle Admins, danach alle 30 min
 Erinnerung.

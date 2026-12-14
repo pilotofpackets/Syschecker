@@ -203,7 +203,11 @@ Own area with explanations in plain language. [security.md](security.md)
   on the Wi-Fi. Targeted at the host's **responsible team**; events selectable individually (security updates,
   offline, job failed, container, disk full, certificate, baseline, CIS regression, backup, Proxmox …); delivery log.
   Several notifications at once are summarised (“3 notifications: offline: web01, db02, app03”); the SMS has no link
-  and no emoji – just what happened and where.
+  and no emoji – level and machine first, then what happened ("[syschecker] Warning: web01" / "System disk (/) will be
+  full in about 13 days …"), with several notifications one line each with level ("CRITICAL offline: web01, db02");
+  only characters of the standard SMS alphabet so 160 characters fit into one SMS. Every notification carries its real
+  level: a disk that will only be full in days arrives as a warning (not critical) and does not raise an on-call alert
+  (default "all critical").
 - **No alert for what syschecker does itself:** scheduled or manual reboots, updates, agent updates and other jobs,
   “restart/shut down VM”, snapshots, restores and moves report no outages (offline, ping, container restarted) as
   long as the machine comes back within the expected window (reboot: scheduled time + 15 min, other jobs 10 min, VM

@@ -1451,7 +1451,9 @@
   "Für dieses Projekt wartet schon ein Git-Job: #{0} {1}, seit {2}. Unter Jobs lässt er sich abbrechen, falls er nicht mehr gebraucht wird.": "A Git job is already waiting for this project: #{0} {1}, for {2}. You can cancel it under Jobs if it is no longer needed.",
   "darauf, dass {0} sich meldet": "for {0} to report",
   "Abgleich für {0} läuft schon (#{1}, seit {2}) – das Ergebnis erscheint, sobald der Server fertig ist": "Sync for {0} is already running (#{1}, for {2}) – the result appears as soon as the server is done",
-  "Abgleich für {0} wartet schon (#{1}) – er startet, sobald der Server den Auftrag abholt": "Sync for {0} is already waiting (#{1}) – it starts as soon as the server picks up the job"
+  "Abgleich für {0} wartet schon (#{1}) – er startet, sobald der Server den Auftrag abholt": "Sync for {0} is already waiting (#{1}) – it starts as soon as the server picks up the job",
+  "(geschätzt {0} bis {1} Tage)": "(estimated {0} to {1} days)",
+  " (geschätzt {0} bis {1} Tage)": " (estimated {0} to {1} days)"
  },
  "strings": {
   "    Mit Domäne und LAPS ersetzt Windows LAPS es nach dem Beitritt durch ein eigenes je VM.": "    With a domain and LAPS, Windows LAPS replaces it after the join with its own password per VM.",
@@ -5039,7 +5041,8 @@
   "Zurückgestellte Updates installieren": "Install deferred updates",
   "mit zurückgestellten Updates": "with deferred updates",
   "Für dieses Projekt warten zu viele Git-Jobs": "Too many Git jobs are waiting for this project",
-  "Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. Läuft oder wartet schon ein Abgleich, kommt dessen ``job_id`` mit ``already: true`` zurück (kein neuer Job, kein Fehler).": "Sync now (git fetch): branch, state, how many commits ahead/behind, local changes. If a sync is already running or waiting, its ``job_id`` is returned with ``already: true`` (no new job, no error)."
+  "Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. Läuft oder wartet schon ein Abgleich, kommt dessen ``job_id`` mit ``already: true`` zurück (kein neuer Job, kein Fehler).": "Sync now (git fetch): branch, state, how many commits ahead/behind, local changes. If a sync is already running or waiting, its ``job_id`` is returned with ``already: true`` (no new job, no error).",
+  "KRITISCH": "CRITICAL"
  },
  "html": {
   " (dort: Template ": " (there: template ",

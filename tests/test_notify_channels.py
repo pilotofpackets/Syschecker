@@ -236,7 +236,7 @@ def test_sms_gateway_any_http(sms_gateway, app, api, web):
     assert first["path"] == "/api/v1/sms" and first["headers"]["Authorization"] == "Bearer tik_abc"
     sent = json.loads(first["body"])
     assert sent["to"] == "+491511234567" and sent["truncate"] is True and json.loads(second["body"])["to"] == "Bereitschaft"
-    assert sent["text"] == "[syschecker] web01: offline\nkein Lebenszeichen"      # kein Link, Titel nur einmal
+    assert sent["text"] == "[syschecker] KRITISCH: web01\noffline\nkein Lebenszeichen"   # Stufe, Maschine, was – kein Link
     key = first["headers"]["Idempotency-Key"]
     notify.send_sms(conf, subj, body, ITEMS)
     assert got[-2]["headers"]["Idempotency-Key"] == key and second["headers"]["Idempotency-Key"] != key
@@ -289,11 +289,25 @@ def test_sms_says_what_happened():
                   "title": "lxweb: Container app – gestoppt (Exit 1)", "body": "Image: app"})
     items.append({"kind": "online", "severity": "ok", "hostname": "lxold", "title": "lxold: wieder erreichbar"})
     text = notify.sms_compose(items)
-    assert text == ("[syschecker] 5 Meldungen\noffline: lxrvp01, lxapi, lxws01\nlxweb: Container app – gestoppt "
-                    "(Exit 1)\nlxold: wieder erreichbar")
+    assert text == ("[syschecker] 5 Meldungen\nKRITISCH offline: lxrvp01, lxapi, lxws01\nKRITISCH lxweb: Container app - "
+                    "gestoppt (Exit 1)\nOK lxold: wieder erreichbar")
     assert "u. a." not in text and "http" not in text
     assert notify.Notifier.format(items, "https://x")[0].startswith("[syschecker] 5 Meldungen: offline: lxrvp01")
     many = [dict(items[3], hostname=f"h{n}", title=f"h{n}: Container c{n} – gestoppt") for n in range(40)]
     text = notify.sms_compose(many)
-    assert len(text) <= notify.SMS_MAX and text.splitlines()[-1].startswith("… und ") and "h0: Container c0" in text
+    assert len(text) <= notify.SMS_MAX and text.splitlines()[-1].startswith("... und ") and "h0: Container c0" in text
     assert notify.sms_compose(items, lambda x: notify.i18n.t(x, "en")).startswith("[syschecker] 5 notifications")
+
+
+def test_sms_level_first_and_plain_characters():
+    """Eine Meldung: Stufe und Maschine vorn, darunter die Meldung – keine Stufe als Anhängsel, nur SMS-Standardzeichen
+    (sonst passen statt 160 nur 70 Zeichen in eine SMS)."""
+    item = {"kind": "disk_full", "severity": "warning", "hostname": "mbp", "host_id": "h",
+            "title": "mbp: Systemplatte (/) ist bei gleichem Wachstum in etwa 13 Tagen voll (geschätzt 11 bis 25 Tage)",
+            "body": ""}
+    assert notify.sms_compose([item]) == ("[syschecker] Warnung: mbp\nSystemplatte (/) ist bei gleichem Wachstum in etwa "
+                                          "13 Tagen voll (geschätzt 11 bis 25 Tage)")
+    text = notify.sms_compose([dict(item, title="mbp: Dienst „web“ – gestoppt …", severity="critical")])
+    assert text == '[syschecker] KRITISCH: mbp\nDienst "web" - gestoppt ...'
+    en = notify.sms_compose([item], lambda x: notify.i18n.t(x, "en"))
+    assert en.startswith("[syschecker] Warning: mbp\n") and "(estimated 11 to 25 days)" in en

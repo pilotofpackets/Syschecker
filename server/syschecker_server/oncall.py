@@ -296,6 +296,8 @@ def on_event(db: Database, kind: str, severity: str, title: str, body: str, host
         return None
     if kind not in alert_kinds(cfg):
         return None
+    if not cfg.get("kinds") and severity != "critical":   # Voreinstellung „alle kritischen“: eine Platten-Warnung
+        return None                                       # (Art sonst kritisch) weckt niemanden
     key = _key(kind, host, title)
     row = db.one("SELECT id FROM alerts WHERE dedup_key = ? AND status != 'resolved'", (key,))
     ts = now()

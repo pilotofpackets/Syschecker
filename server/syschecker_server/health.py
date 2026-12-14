@@ -197,7 +197,7 @@ def host_level_issues(db: Database, host_id: str, cfg: dict, at: float | None = 
             days = f["days"]
             if days <= cfg["forecast_warn"]:
                 lo, hi = round(f.get("low") or 0), round(f.get("high") or 0)
-                span = f" (zwischen {lo} und {hi})" if f.get("low") and f.get("high") and lo != hi else ""
+                span = f" (geschätzt {lo} bis {hi} Tage)" if f.get("low") and f.get("high") and lo != hi else ""
                 when = "in weniger als einem Tag" if days < 1 else f"in etwa {pl_count(format(days, '.0f'), 'Tag|Tagen')}"
                 out.append({"key": f"forecast:{mount}", "kind": "disk",
                             "severity": "critical" if days <= cfg["forecast_crit"] else "warning",
@@ -243,8 +243,7 @@ def update(db: Database, host: dict, facts: dict, notifier=None, at: float | Non
         due = issue["kind"] not in SUSTAINED or ts - since >= cfg["sustain"] * 60
         if key not in ignored and due and RANK[issue["severity"]] > notified and not quiet:
             if notifier:
-                notifier.emit(EVENT[issue["kind"]], f"{name}: {issue['message']}",
-                              "kritisch" if issue["severity"] == "critical" else "Warnung", host)
+                notifier.emit(EVENT[issue["kind"]], f"{name}: {issue['message']}", "", host, severity=issue["severity"])
             notified = RANK[issue["severity"]]
         # Wird es nur wieder etwas besser (kritisch -> Warnung), bleibt der Meldestand: eine Platte, die um 95 %
         # pendelt, meldet sich so nicht bei jedem Überschreiten neu. Erst wenn das Problem ganz weg war, zählt es neu.

@@ -336,43 +336,63 @@ def sms_text(subject: str, body: str) -> str:
     return text if len(text) <= SMS_MAX else text[:SMS_MAX - 1].rstrip() + "…"
 
 
+# Zeichen außerhalb des SMS-Standardalphabets (GSM 7 bit) machen aus einer SMS mit 160 Zeichen eine mit 70 –
+# typografische Zeichen deshalb durch die einfachen ersetzen, Emoji/Symbole weglassen.
+_GSM_SWAP = str.maketrans({"–": "-", "—": "-", "„": '"', "“": '"', "”": '"', "‚": "'", "‘": "'", "’": "'",
+                           "…": "...", "·": "-", "×": "x", "\u00a0": " ", "\u202f": " "})
+
+
 def _plain(t: str) -> str:
-    """Ohne Emoji/Symbole (die machen aus einer SMS mit 160 Zeichen eine mit 70), Leerraum zusammengefasst."""
-    t = "".join(ch for ch in str(t or "") if ord(ch) < 0x2190 or ch in "–—„“‚‘…€")
+    """Ohne Emoji/Symbole, typografische Zeichen vereinfacht (SMS bleibt bei 160 Zeichen), Leerraum zusammengefasst."""
+    t = "".join(ch for ch in str(t or "").translate(_GSM_SWAP) if ord(ch) < 0x2190 or ch == "€")
     return re.sub(r"[ \t]+", " ", t).strip()
 
 
-def summary_lines(items: list[dict], tr=lambda x: x) -> list[str]:
+# Stufe vorn in der SMS – so steht zuerst, wie dringend es ist
+SMS_LEVEL = {"critical": "KRITISCH", "warning": "Warnung", "info": "Info", "ok": "OK"}
+
+
+def summary_lines(items: list[dict], tr=lambda x: x, level: bool = False) -> list[str]:
     """Meldungen kurz zusammengefasst, das Wichtigste zuerst: gleiche Meldung auf mehreren Maschinen in einer Zeile
-    („offline: web01, db02“), sonst der Titel („web01: Container app – gestoppt“). Ohne Links."""
+    („offline: web01, db02“), sonst der Titel („web01: Container app – gestoppt“). Ohne Links. level: Stufe davor
+    („KRITISCH offline: web01, db02“)."""
     order = ["critical", "warning", "info", "ok"]
     groups: dict[tuple, dict] = {}
     for i in sorted(items, key=lambda i: order.index(i.get("severity")) if i.get("severity") in order else 9):
         title = re.sub(r"^\[syschecker\]\s*", "", tr(i.get("title") or ""))
         host = i.get("hostname") or ""
+        sev = i.get("severity") or ""
         if host and title.startswith(host + ": "):
-            g = groups.setdefault((i.get("kind"), title[len(host) + 2:]), {"hosts": []})
+            g = groups.setdefault((i.get("kind"), sev, title[len(host) + 2:]), {"hosts": []})
             if host not in g["hosts"]:
                 g["hosts"].append(host)
         else:
-            groups.setdefault(("", title), {"hosts": []})
+            groups.setdefault(("", sev, title), {"hosts": []})
     out = []
-    for (_, label), g in groups.items():
+    for (_, sev, label), g in groups.items():
         hosts = g["hosts"]
-        out.append(f"{hosts[0]}: {label}" if len(hosts) == 1 else f"{label}: {', '.join(hosts)}" if hosts else label)
+        line = f"{hosts[0]}: {label}" if len(hosts) == 1 else f"{label}: {', '.join(hosts)}" if hosts else label
+        out.append(f"{tr(SMS_LEVEL[sev])} {line}" if level and sev in SMS_LEVEL else line)
     return out
 
 
 def sms_compose(items: list[dict], tr=lambda x: x) -> str:
-    """SMS-Text aus den Meldungen: was passiert ist, auf welchen Maschinen – kein Link, kein doppelter Titel.
-    Eine Meldung: Titel und Details. Mehrere: Anzahl, dann je Zeile eine Meldung (gleiche zusammengefasst). Passt
-    nicht alles in SMS_MAX, steht am Ende, wie viele noch fehlen."""
+    """SMS-Text aus den Meldungen: wie dringend, wo, was passiert ist – kein Link, kein doppelter Titel.
+    Eine Meldung: „[syschecker] Warnung: web01“, darunter die Meldung und ihre Details. Mehrere: Anzahl, dann je Zeile
+    Stufe und Meldung (gleiche zusammengefasst). Passt nicht alles in SMS_MAX, steht am Ende, wie viele noch fehlen."""
     if len(items) == 1:
         i = items[0]
         title = _plain(re.sub(r"^\[syschecker\]\s*", "", tr(i.get("title") or "")))
         body = " ".join(_plain(x) for x in tr(i.get("body") or "").splitlines() if _plain(x))
-        return sms_text("[syschecker] " + title, body if body and body != title else "")
-    lines = [_plain(x) for x in summary_lines(items, tr)]
+        head = "[syschecker]"
+        if i.get("severity") in SMS_LEVEL:
+            head += " " + _plain(tr(SMS_LEVEL[i["severity"]]))
+        host = _plain(i.get("hostname") or "")
+        if host and title.startswith(host + ": "):
+            head += f": {host}"
+            title = title[len(host) + 2:]
+        return sms_text(head + "\n" + title, body if body and body != title else "")
+    lines = [_plain(x) for x in summary_lines(items, tr, level=True)]
     text = f"[syschecker] {_plain(tr(f'{len(items)} Meldungen'))}"
     for n, line in enumerate(lines):
         rest = len(lines) - n - 1
@@ -498,10 +518,13 @@ class Notifier:
 
     # -- Ereignisse erfassen -------------------------------------------------
 
-    def emit(self, kind: str, title: str, body: str = "", host: dict | None = None) -> bool:
+    def emit(self, kind: str, title: str, body: str = "", host: dict | None = None, severity: str = "") -> bool:
+        """severity: die Stufe dieser Meldung, falls sie von der üblichen der Art abweicht (Platte: Warnung oder
+        kritisch) – sonst die der Art (SEVERITY)."""
+        severity = severity if severity in ICON else SEVERITY.get(kind, "info")
         try:                                   # Syslog/SIEM bekommen jedes Ereignis (auch abgeschaltete, Wartung)
             from . import forward
-            forward.event(self.db, kind, SEVERITY.get(kind, "info"), title, body, host)
+            forward.event(self.db, kind, severity, title, body, host)
         except Exception:  # noqa: BLE001
             log.exception("Weiterleitung des Ereignisses")
         from .maintenance import active_id
@@ -513,13 +536,13 @@ class Notifier:
         if not in_maintenance:                               # Bereitschaft: Alarm öffnen oder per Entwarnung schließen
             try:
                 from . import oncall
-                oncall.on_event(self.db, kind, SEVERITY.get(kind, "info"), title, body, host)
+                oncall.on_event(self.db, kind, severity, title, body, host)
             except Exception:  # noqa: BLE001
                 log.exception("Alarm für die Bereitschaft")
         if not in_maintenance:                               # App: Feed, Push, Stream – unabhängig von den Kanälen
             try:
                 from . import appdevices
-                appdevices.record_event(self.db, kind, SEVERITY.get(kind, "info"), title, body, host)
+                appdevices.record_event(self.db, kind, severity, title, body, host)
             except Exception:  # noqa: BLE001
                 log.exception("Ereignis für die App")
         cfg = load_config(self.db)
@@ -534,7 +557,7 @@ class Notifier:
         self.db.execute(
             "INSERT INTO notifications(ts, kind, severity, host_id, hostname, title, body, status, attempts) "
             "VALUES(?, ?, ?, ?, ?, ?, ?, 'pending', 0)",
-            (now(), kind, SEVERITY.get(kind, "info"), (host or {}).get("id"), (host or {}).get("hostname"),
+            (now(), kind, severity, (host or {}).get("id"), (host or {}).get("hostname"),
              title, body))
         return True
 

@@ -19,7 +19,7 @@ While an alert is open, **🚨 1 alert** is shown at the top right of every page
 | **Rotation start** | From the handover on this day the first person is on duty, then the next. Empty: fixed reference day. |
 | **Steps** | delay from the start of the alert → whom to page. Targets: *on call* (whoever is on duty; nobody scheduled → all admins), *backup* (next person in the rotation, or during an override the person originally scheduled), *host's team* (members of the team under *Machines → Teams*), *everyone in the rotation*, *all admins* or a specific person. At most 5 steps. |
 | **Reminder** | after the last step, page everyone paged so far again until someone acknowledges (minutes, 0 = off). |
-| **Events** | which events become an alert – all critical ones are preselected. |
+| **Events** | which events become an alert – all critical ones are preselected. The level of the individual notification counts: "disk full" as a warning (e.g. full only in 13 days) does not become an alert, only the critical level does. If you select events yourself, every notification of those events becomes an alert. |
 
 Default: immediately whoever is on call, after 15 min the backup, after 30 min all admins, then a reminder every
 30 min.

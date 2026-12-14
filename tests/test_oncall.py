@@ -101,6 +101,12 @@ def test_alert_escalation_ack_and_announce(app, client, db, mails):
     assert db.one("SELECT count FROM alerts")["count"] == 2
     notifier.emit("new_host", "Neuer Host", "", host)                                  # nicht kritisch: kein Alarm
     assert db.one("SELECT COUNT(*) AS n FROM alerts")["n"] == 1
+    # Platte: nur die Warnung (in 13 Tagen voll) weckt niemanden, kritisch schon
+    notifier.emit("disk_full", "web01: Systemplatte (/) zu 90 % voll", "", host, severity="warning")
+    assert db.one("SELECT COUNT(*) AS n FROM alerts")["n"] == 1
+    notifier.emit("disk_full", "web01: Systemplatte (/) zu 97 % voll", "", host, severity="critical")
+    assert db.one("SELECT COUNT(*) AS n FROM alerts")["n"] == 2
+    db.execute("DELETE FROM alerts WHERE kind = 'disk_full'")
 
     t0 = a["opened_at"]
     on_duty = oncall.who(db, t0)["user"]

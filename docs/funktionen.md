@@ -201,7 +201,11 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
   WLAN. Gezielt an das **verantwortliche Team** des Hosts; Ereignisse einzeln wählbar (Sicherheitsupdates, offline,
   Job fehlgeschlagen, Container, Platte voll, Zertifikat, Grundschutz, CIS-Rückschritt, Backup, Proxmox …);
   Versandprotokoll. Mehrere Meldungen auf einmal kommen zusammengefasst („3 Meldungen: offline: web01, db02, app03“),
-  die SMS ohne Link und ohne Emoji – nur, was passiert ist und wo.
+  die SMS ohne Link und ohne Emoji – zuerst Stufe und Maschine, darunter, was passiert ist
+  („[syschecker] Warnung: web01“ / „Systemplatte (/) ist … in etwa 13 Tagen voll“), bei mehreren je Zeile Stufe und
+  Meldung („KRITISCH offline: web01, db02“); nur Zeichen des SMS-Standardalphabets, damit 160 Zeichen in eine SMS passen.
+  Jede Meldung trägt ihre echte Stufe: Eine Platte, die erst in Tagen voll ist, kommt als Warnung (nicht als kritisch)
+  und löst in der Bereitschaft (Voreinstellung „alle kritischen“) keinen Alarm aus.
 - **Kein Alarm für das, was syschecker selbst auslöst:** geplante oder von Hand gestartete Neustarts, Updates,
   Agent-Updates und andere Jobs, „VM neu starten/herunterfahren“, Snapshots, Wiederherstellen und Umzüge melden keine
   Ausfälle (offline, Ping, Container neu gestartet) – solange die Maschine im erwarteten Zeitfenster wiederkommt

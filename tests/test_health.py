@@ -151,12 +151,17 @@ def test_disk_units_certs_notify_once(app, client, web, sent):
     a.post("/api/v1/agent/report", json=rep)                              # unverändert: nichts Neues
     titles = notes(db, *EVENTS)
     assert len(titles) == 3 and any("Systemplatte (/) zu 90 % voll" in t for t in titles)
+    # die echte Stufe je Meldung (Platte 90 % = Warnung, obwohl „Platte voll“ sonst kritisch ist), kein „Warnung“-Text
+    disk = db.one("SELECT severity, body FROM notifications WHERE kind = 'disk_full' ORDER BY id DESC LIMIT 1")
+    assert disk == {"severity": "warning", "body": ""}
+    assert db.one("SELECT severity FROM app_events WHERE kind = 'disk_full' ORDER BY id DESC LIMIT 1")["severity"] == "warning"
     app.state.notifier.deliver_pending()
     assert "Dienst nginx.service ist fehlgeschlagen" in sent[-1]
     # schlimmer: Platte 97 % -> erneut, diesmal kritisch
     rep = report("web01", disk_used=97, failed=["nginx.service"], certs=[cert(10)])
     a.post("/api/v1/agent/report", json=rep)
     assert len(notes(db, *EVENTS)) == 4 and "97 %" in notes(db, *EVENTS)[-1]
+    assert db.one("SELECT severity FROM notifications WHERE kind = 'disk_full' ORDER BY id DESC LIMIT 1")["severity"] == "critical"
     # Dienst läuft wieder -> behoben
     a.post("/api/v1/agent/report", json=report("web01", disk_used=97, certs=[cert(10)]))
     assert "unit:nginx.service" not in kinds(db, hid) and "behoben" in notes(db, *EVENTS)[-1]
