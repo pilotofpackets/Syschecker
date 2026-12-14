@@ -266,11 +266,16 @@ def _worst(items: list[dict]) -> str:
     return min((i.get("severity") or "info" for i in items), key=lambda s: order.index(s) if s in order else 2)
 
 
+def _item_tr(items: list[dict]):
+    """Übersetzer für die festen Wörter (Stufe, „Maschine öffnen“) in der Sprache, die die Zustellung mitgibt."""
+    lang = items[0].get("lang") if items else None
+    return (lambda x: i18n.t(x, lang)) if lang else (lambda x: x)
+
+
 def send_teams(conf: dict, subject: str, body: str, items: list[dict]) -> None:
     """Microsoft Teams über einen Workflow „Post to a channel when a webhook request is received“ (Adaptive Card)."""
     if items:                                        # aus den Meldungen: Stufe, Maschine, was passiert ist, Link
-        lang = items[0].get("lang")
-        card = teams_card(items, tr=(lambda x: i18n.t(x, lang)) if lang else (lambda x: x))
+        card = teams_card(items, tr=_item_tr(items))
     else:
         card = {"type": "AdaptiveCard", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
                 "version": "1.4", "body": [{"type": "TextBlock", "text": subject, "weight": "Bolder", "size": "Medium",
@@ -294,10 +299,20 @@ def send_matrix(conf: dict, subject: str, body: str, items: list[dict]) -> None:
 def send_telegram(conf: dict, subject: str, body: str, items: list[dict]) -> None:
     """Telegram: Bot schreibt in einen Chat/eine Gruppe (Bot muss Mitglied sein)."""
     base = (conf.get("api_url") or "https://api.telegram.org").rstrip("/")
-    text = f"{subject}\n{body}"
-    payload = {"chat_id": conf["chat_id"], "text": text[:4000], "disable_web_page_preview": True}
-    _post(f"{base}/bot{conf['bot_token']}/sendMessage", json.dumps(payload).encode(),
-          {"Content-Type": "application/json"})
+    url, headers = f"{base}/bot{conf['bot_token']}/sendMessage", {"Content-Type": "application/json"}
+    if not items:                                    # Testnachricht: einfacher Text
+        payload = {"chat_id": conf["chat_id"], "text": f"{subject}\n{body}"[:4000], "disable_web_page_preview": True}
+        _post(url, json.dumps(payload).encode(), headers)
+        return
+    html, plain = telegram_compose(items, tr=_item_tr(items))
+    try:                                             # formatiert (fett, kursiv, Link zur Maschine)
+        _post(url, json.dumps({"chat_id": conf["chat_id"], "text": html, "parse_mode": "HTML",
+                               "disable_web_page_preview": True}).encode(), headers)
+    except urllib.error.HTTPError as e:              # Formatierung abgelehnt (z. B. Link): dieselbe Nachricht als Text
+        if e.code != 400:
+            raise
+        _post(url, json.dumps({"chat_id": conf["chat_id"], "text": plain,
+                               "disable_web_page_preview": True}).encode(), headers)
 
 
 NTFY_PRIORITY = {"critical": "5", "warning": "4", "info": "3", "ok": "2"}
@@ -307,6 +322,14 @@ NTFY_TAGS = {"critical": "rotating_light", "warning": "warning", "info": "inform
 def send_ntfy(conf: dict, subject: str, body: str, items: list[dict]) -> None:
     """ntfy (ntfy.sh oder eigener Server): Push aufs Handy, Priorität nach dem schwersten Ereignis."""
     sev = _worst(items) if items else "info"
+    if items:                                        # JSON: Titel, Text, Tippen öffnet die Maschine, Knopf
+        msg = ntfy_compose(items, tr=_item_tr(items))
+        msg.update(topic=conf["topic"], priority=int(NTFY_PRIORITY[sev]), tags=[NTFY_TAGS[sev]])
+        headers = {"Content-Type": "application/json"}
+        if conf.get("token"):
+            headers["Authorization"] = f"Bearer {conf['token']}"
+        _post(conf["server"].rstrip("/") + "/", json.dumps(msg, ensure_ascii=False).encode(), headers)
+        return
     # HTTP-Header sind latin-1: Titel mit Umlauten per RFC 2047 (ntfy versteht das)
     headers = {"Title": "=?UTF-8?B?" + base64.b64encode(subject.encode()).decode() + "?=",
                "Priority": NTFY_PRIORITY[sev], "Tags": NTFY_TAGS[sev], "Content-Type": "text/plain; charset=utf-8"}
@@ -613,6 +636,74 @@ def teams_card(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None)
     if actions:
         card["actions"] = actions
     return card
+
+
+def telegram_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> tuple[str, str]:
+    """Telegram wie Slack: fett Stufe und Maschine bzw. Anzahl, je Meldung was passiert ist, Details, Zeitpunkt und
+    Link zur Maschine, mehrere nach Dringlichkeit gruppiert. -> (HTML für parse_mode, dieselbe Nachricht als Text)."""
+    m = message_parts(items, public_url, tr, tz)
+    level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
+    e = lambda t: htmllib.escape(str(t or ""), quote=False)
+    many = len(m["rows"]) > 1
+    first = m["groups"][0][0] if m["groups"] else "info"
+    html, plain = [f"{SLACK_DOT[first]} <b>{e(m['head'])}</b>"], [f"{SLACK_DOT[first]} {m['head']}"]
+    for sev, g in m["groups"]:
+        if many:
+            html += ["", f"<b>{e(level(sev).upper())} ({len(g)})</b>"]
+            plain += ["", f"{level(sev).upper()} ({len(g)})"]
+        pad = "    " if many else ""
+        for r in g:
+            dot = f"{SLACK_DOT[sev]} " if many else ""
+            html.append(dot + (f"<b>{e(r['host'])}</b>: " if many and r["host"] else "") + e(r["what"]))
+            plain.append(dot + (f"{r['host']}: " if many and r["host"] else "") + r["what"])
+            for x in (x for x in r["body"].splitlines() if x.strip()):
+                html.append(f"{pad}<i>{e(x)}</i>")
+                plain.append(pad + x)
+            meta_h = [e(r["when"])] if r["when"] else []
+            meta_p = [r["when"]] if r["when"] else []
+            if r["link"]:
+                meta_h.append(f'<a href="{htmllib.escape(r["link"], quote=True)}">{e(tr("Maschine öffnen"))}</a>')
+                meta_p.append(r["link"])
+            if meta_h:
+                html.append(pad + " · ".join(meta_h))
+                plain.append(pad + " · ".join(meta_p))
+    h, p = "\n".join(html), "\n".join(plain)
+    if len(h) > 4000:                                 # Telegram: höchstens 4096 Zeichen – ohne Formatierung kürzen
+        h = htmllib.escape(p[:3990], quote=False) + "…"
+    return h, (p if len(p) <= 4000 else p[:3999] + "…")
+
+
+def ntfy_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> dict:
+    """ntfy-Nachricht: Titel = Stufe und Maschine bzw. Anzahl; Text = was passiert ist, Details, Zeitpunkt (mehrere nach
+    Dringlichkeit gruppiert); Tippen öffnet die Maschine (bzw. syschecker), Knopf „Maschine öffnen“."""
+    m = message_parts(items, public_url, tr, tz)
+    level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
+    many = len(m["rows"]) > 1
+    lines = []
+    for sev, g in m["groups"]:
+        if many:
+            if lines:
+                lines.append("")
+            lines.append(f"{level(sev).upper()} ({len(g)})")
+        for r in g:
+            if many:
+                detail = " – ".join(x.strip() for x in r["body"].splitlines() if x.strip())
+                lines.append(f"• {r['host'] + ': ' if r['host'] else ''}{r['what']}{' – ' + detail if detail else ''}")
+            else:
+                lines.append(r["what"])
+                lines += [x for x in r["body"].splitlines() if x.strip()]
+                if r["when"]:
+                    lines.append(r["when"])
+    msg: dict = {"title": m["head"], "message": "\n".join(lines)[:4000]}
+    links = [r["link"] for r in m["rows"] if r["link"]]
+    base = m["public_url"] or (links[0].rsplit("/hosts/", 1)[0] if links else "")
+    if len(links) == 1 and not many:
+        msg["click"] = links[0]
+        msg["actions"] = [{"action": "view", "label": tr("Maschine öffnen"), "url": links[0], "clear": True}]
+    elif base:
+        msg["click"] = base
+        msg["actions"] = [{"action": "view", "label": tr("syschecker öffnen"), "url": base, "clear": True}]
+    return msg
 
 
 def _fill(template: str, values: dict, how: str) -> str:
@@ -968,7 +1059,7 @@ class Notifier:
                         self.transports[kind](cfg[kind], subject, body,
                                               [dict(i, title=i18n.t(i["title"], default),
                                                     body=i18n.t(i.get("body") or "", default)) for i in todo])
-                    elif kind == "teams":                    # Karte aus den Meldungen (übersetzt, mit Link)
+                    elif kind in ("teams", "telegram", "ntfy"):   # aus den Meldungen gebaut (übersetzt, mit Link)
                         base = (cfg.get("public_url") or "").rstrip("/")
                         self.transports[kind](dest if isinstance(dest, dict) else cfg[kind], subject, body,
                                               [dict(i, title=i18n.t(i["title"], default),

@@ -59,11 +59,19 @@ def test_message_formats(receiver):
     assert m["headers"]["Authorization"] == "Bearer tok" and json.loads(m["body"])["body"] == "S\nB"
     notify.send_telegram({"bot_token": "123:ABC", "chat_id": "-100", "api_url": url}, "S", "B", ITEMS)
     assert got[-1]["path"] == "/bot123:ABC/sendMessage"
+    tg = json.loads(got[-1]["body"])
+    assert tg["parse_mode"] == "HTML" and tg["text"].startswith("🔴 <b>KRITISCH: web01</b>\noffline\n<i>kein Lebenszeichen</i>")
+    notify.send_telegram({"bot_token": "123:ABC", "chat_id": "-100", "api_url": url}, "S", "B", [])   # Testnachricht
     assert json.loads(got[-1]["body"]) == {"chat_id": "-100", "text": "S\nB", "disable_web_page_preview": True}
     notify.send_ntfy({"server": url, "topic": "syschecker-x1", "token": "tk_1"}, "Übersicht: offline", "B", ITEMS)
     n = got[-1]
-    assert n["path"] == "/syschecker-x1" and n["headers"]["Priority"] == "5" and n["body"] == b"B"
-    assert n["headers"]["Authorization"] == "Bearer tk_1"
+    msg = json.loads(n["body"])
+    assert n["path"] == "/" and n["headers"]["Authorization"] == "Bearer tk_1"
+    assert msg["topic"] == "syschecker-x1" and msg["priority"] == 5 and msg["tags"] == ["rotating_light"]
+    assert msg["title"] == "KRITISCH: web01" and msg["message"] == "offline\nkein Lebenszeichen\n" + msg["message"].split("\n")[-1]
+    notify.send_ntfy({"server": url, "topic": "syschecker-x1"}, "Übersicht: offline", "B", [])         # Testnachricht
+    n = got[-1]
+    assert n["path"] == "/syschecker-x1" and n["headers"]["Priority"] == "3" and n["body"] == b"B"
     assert base64.b64decode(n["headers"]["Title"][10:-2]).decode() == "Übersicht: offline"
     notify.send_webhook({"url": url + "/hook", "secret": "geheim"}, "S", "B", ITEMS)
     w = got[-1]
@@ -424,3 +432,50 @@ def test_delivery_slack_and_teams_use_the_new_layout(app):
     assert "<https://sc.example/hosts/h1|Maschine öffnen>" in slacks[-1]
     assert teams[-1]["body"][1]["text"] == "KRITISCH: web01"
     assert teams[-1]["actions"][0]["url"] == "https://sc.example/hosts/h1"
+
+
+def test_telegram_and_ntfy_like_the_email():
+    """Telegram (HTML) und ntfy (JSON) wie die E-Mail: Stufe und Maschine zuerst, gruppiert, Link zur Maschine.
+    Lehnt Telegram die Formatierung ab, geht dieselbe Nachricht als Text."""
+    disk = {"kind": "disk_full", "severity": "warning", "hostname": "mbp", "host_id": "h1", "ts": 1_700_000_000,
+            "title": "mbp: Systemplatte (/) ist in etwa 13 Tagen voll", "body": "", "link": "https://sc.example/hosts/h1"}
+    off = [{"kind": "offline", "severity": "critical", "hostname": h, "host_id": h, "ts": 1_700_000_000,
+            "title": f"{h}: offline", "body": "kein <Lebenszeichen>", "link": f"https://sc.example/hosts/{h}"}
+           for h in ("web01", "db02")]
+    html, plain = notify.telegram_compose([disk])
+    assert html.splitlines()[0] == "🟠 <b>Warnung: mbp</b>" and '<a href="https://sc.example/hosts/h1">Maschine öffnen</a>' in html
+    assert plain.splitlines()[0] == "🟠 Warnung: mbp" and "https://sc.example/hosts/h1" in plain
+    html, plain = notify.telegram_compose([disk] + off)
+    assert html.index("<b>KRITISCH (2)</b>") < html.index("<b>WARNUNG (1)</b>")
+    assert "<i>kein &lt;Lebenszeichen&gt;</i>" in html and "kein <Lebenszeichen>" in plain
+    msg = notify.ntfy_compose([disk])
+    assert msg["title"] == "Warnung: mbp" and msg["message"].startswith("Systemplatte (/) ist in etwa 13 Tagen voll")
+    assert msg["click"] == "https://sc.example/hosts/h1" and msg["actions"][0]["label"] == "Maschine öffnen"
+    msg = notify.ntfy_compose([disk] + off)
+    assert msg["title"] == "3 Meldungen" and msg["click"] == "https://sc.example"
+    assert msg["message"].startswith("KRITISCH (2)\n• web01: offline – kein <Lebenszeichen>")
+    assert notify.ntfy_compose([disk], tr=lambda x: notify.i18n.t(x, "en"))["title"] == "Warning: mbp"
+    # Telegram lehnt HTML ab (400) -> Text
+    got = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            got.append(body)
+            status = 400 if "parse_mode" in body else 200
+            self.send_response(status)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        notify.send_telegram({"bot_token": "1:A", "chat_id": "-1", "api_url": f"http://127.0.0.1:{srv.server_address[1]}"},
+                             "S", "B", [disk])
+    finally:
+        srv.shutdown()
+    assert len(got) == 2 and got[0]["parse_mode"] == "HTML" and "parse_mode" not in got[1]
+    assert got[1]["text"].startswith("🟠 Warnung: mbp\nSystemplatte")
