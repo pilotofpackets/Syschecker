@@ -204,9 +204,10 @@ Own area with explanations in plain language. [security.md](security.md)
   on the Wi-Fi. Targeted at the host's **responsible team**; events selectable individually (security updates,
   offline, job failed, container, disk full, certificate, baseline, CIS regression, backup, Proxmox …); delivery log.
   Several notifications at once are summarised (“3 notifications: offline: web01, db02, app03”); the SMS has no link
-  and no emoji. E-mail, Slack, Teams, Telegram, ntfy and SMS name level and machine first, then what happened.
-  E-mail, Slack, Teams, Telegram and ntfy also show details, time and a link to the machine and group several notifications by urgency (the e-mail as
-  HTML and text, Teams as a card in the colour of the level, ntfy with priority and an "Open machine" button). SMS example: "[syschecker] Warning: web01" / "System
+  and no emoji. E-mail, Slack, Teams, Matrix, Telegram, ntfy, webhook and SMS name level and machine first, then
+  what happened. E-mail, Slack, Teams, Matrix, Telegram, ntfy and webhook also show details, time and a link to the machine and group several notifications by urgency (the e-mail as
+  HTML and text, Teams as a card in the colour of the level, ntfy with priority and an "Open machine" button, the webhook also with
+  fields per event: level, machine, what, details, time in UTC, link). SMS example: "[syschecker] Warning: web01" / "System
   disk (/) will be full in about 13 days …", with several notifications one line each with level ("CRITICAL offline:
   web01, db02"); only characters of the standard SMS alphabet so 160 characters fit into one SMS. Every notification carries its real
   level: a disk that will only be full in days arrives as a warning (not critical) and does not raise an on-call alert

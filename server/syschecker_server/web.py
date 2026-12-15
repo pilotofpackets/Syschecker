@@ -2429,9 +2429,11 @@ CHANNEL_INFO = {
             "Ohne eigene Auswahl gehen nur <strong>kritische</strong> Ereignisse per SMS. Mit „Testnachricht senden“ "
             "ausprobieren – Fehlertexte des Gateways stehen im Versandprotokoll."),
     "webhook": ("{ }", "JSON an eine eigene Adresse, optional signiert",
-                "POST mit JSON <code>{source, subject, text, severity, events: [{kind, severity, title, body, host_id, "
-                "hostname, ts}]}</code>. Mit Geheimnis: Header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 "
-                "des Rumpfs&gt;</code>."),
+                "POST mit JSON <code>{source, subject, title, text, severity, events: [{kind, severity, level, title, "
+                "body, host_id, hostname, host, what, details, ts, time, link}]}</code> – <code>subject</code> und "
+                "<code>text</code> wie die E-Mail (Stufe und Maschine zuerst), <code>title</code> = Stufe und Maschine "
+                "bzw. Anzahl, <code>time</code> in UTC (ISO 8601). Mit Geheimnis: Header <code>X-Syschecker-Signature: "
+                "sha256=&lt;HMAC-SHA256 des Rumpfs&gt;</code>."),
 }
 
 

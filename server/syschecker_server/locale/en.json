@@ -3165,7 +3165,6 @@
   "Ordnen": "Arrange",
   "PDF für den Vormonat, einmal im Monat.": "PDF for the previous month, once a month.",
   "PDF: Ist jede VM gesichert, geprüft, getestet?": "PDF: is every VM backed up, verified, tested?",
-  "POST mit JSON <code>{source, subject, text, severity, events: [{kind, severity, title, body, host_id, hostname, ts}]}</code>. Mit Geheimnis: Header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 des Rumpfs&gt;</code>.": "POST with JSON <code>{source, subject, text, severity, events: [{kind, severity, title, body, host_id, hostname, ts}]}</code>. With a secret: header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 of the body&gt;</code>.",
   "PXE/USB-Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl). Proxmox-VMs: …/rebuild (löscht die alte VM und baut sie neu). Nicht für bestehende Hosts (Methode agent).": "Reuse a PXE/USB build plan: new one-time token (PXE: schedule reinstallation, ISO: new command). Proxmox VMs: …/rebuild (deletes the old VM and builds it again). Not for existing hosts (method agent).",
   "Paket": "Package",
   "Paket nicht erlaubt": "Package not allowed",
@@ -5048,7 +5047,8 @@
   "Zeiten": "Times",
   "Zeitpunkt": "Time",
   "Maschine": "Machine",
-  "syschecker öffnen": "Open syschecker"
+  "syschecker öffnen": "Open syschecker",
+  "POST mit JSON <code>{source, subject, title, text, severity, events: [{kind, severity, level, title, body, host_id, hostname, host, what, details, ts, time, link}]}</code> – <code>subject</code> und <code>text</code> wie die E-Mail (Stufe und Maschine zuerst), <code>title</code> = Stufe und Maschine bzw. Anzahl, <code>time</code> in UTC (ISO 8601). Mit Geheimnis: Header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 des Rumpfs&gt;</code>.": "POST with JSON <code>{source, subject, title, text, severity, events: [{kind, severity, level, title, body, host_id, hostname, host, what, details, ts, time, link}]}</code> – <code>subject</code> and <code>text</code> like the e-mail (level and machine first), <code>title</code> = level and machine or count, <code>time</code> in UTC (ISO 8601). With a secret: header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 of the body&gt;</code>."
  },
  "html": {
   " (dort: Template ": " (there: template ",

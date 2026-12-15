@@ -291,7 +291,8 @@ def send_matrix(conf: dict, subject: str, body: str, items: list[dict]) -> None:
     txn = f"syschecker-{time.time_ns()}"
     url = (f"{conf['homeserver'].rstrip('/')}/_matrix/client/v3/rooms/{quote(conf['room_id'], safe='')}"
            f"/send/m.room.message/{txn}")
-    payload = {"msgtype": "m.text", "body": f"{subject}\n{body}"}
+    payload = (matrix_compose(items, tr=_item_tr(items)) if items      # wie Telegram: Stufe und Maschine zuerst
+               else {"msgtype": "m.text", "body": f"{subject}\n{body}"})  # Testnachricht: einfacher Text
     _post(url, json.dumps(payload).encode(), {"Content-Type": "application/json",
                                               "Authorization": f"Bearer {conf['access_token']}"}, method="PUT")
 
@@ -452,8 +453,9 @@ def _split_host(item: dict, title: str) -> tuple[str, str]:
 
 
 def message_parts(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> dict:
-    """Gemeinsame Aufbereitung für E-Mail, Slack und Teams: je Meldung Stufe, Maschine, was passiert ist, Details,
-    Zeitpunkt und Link; nach Dringlichkeit sortiert und gruppiert, dazu Überschrift und Betreff."""
+    """Gemeinsame Aufbereitung für E-Mail, Slack, Teams, Matrix, Telegram, ntfy und Webhook: je Meldung Stufe,
+    Maschine, was passiert ist, Details, Zeitpunkt und Link; nach Dringlichkeit sortiert und gruppiert, dazu
+    Überschrift und Betreff."""
     from . import usertz
     tz = tz or usertz.current()
     public_url = (public_url or "").rstrip("/")
@@ -638,9 +640,11 @@ def teams_card(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None)
     return card
 
 
-def telegram_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> tuple[str, str]:
-    """Telegram wie Slack: fett Stufe und Maschine bzw. Anzahl, je Meldung was passiert ist, Details, Zeitpunkt und
-    Link zur Maschine, mehrere nach Dringlichkeit gruppiert. -> (HTML für parse_mode, dieselbe Nachricht als Text)."""
+def _chat_lines(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None,
+                pad_html: str = "    ") -> tuple[list[str], list[str]]:
+    """Zeilen für Chat-Nachrichten (Telegram, Matrix) wie Slack: fett Stufe und Maschine bzw. Anzahl, je Meldung was
+    passiert ist, Details kursiv, Zeitpunkt und Link zur Maschine, mehrere nach Dringlichkeit gruppiert.
+    -> (HTML-Zeilen, dieselben Zeilen als Text)."""
     m = message_parts(items, public_url, tr, tz)
     level = lambda sev: tr(SMS_LEVEL.get(sev, "Info"))
     e = lambda t: htmllib.escape(str(t or ""), quote=False)
@@ -651,13 +655,13 @@ def telegram_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz
         if many:
             html += ["", f"<b>{e(level(sev).upper())} ({len(g)})</b>"]
             plain += ["", f"{level(sev).upper()} ({len(g)})"]
-        pad = "    " if many else ""
+        pad, padh = ("    ", pad_html) if many else ("", "")
         for r in g:
             dot = f"{SLACK_DOT[sev]} " if many else ""
             html.append(dot + (f"<b>{e(r['host'])}</b>: " if many and r["host"] else "") + e(r["what"]))
             plain.append(dot + (f"{r['host']}: " if many and r["host"] else "") + r["what"])
             for x in (x for x in r["body"].splitlines() if x.strip()):
-                html.append(f"{pad}<i>{e(x)}</i>")
+                html.append(f"{padh}<i>{e(x)}</i>")
                 plain.append(pad + x)
             meta_h = [e(r["when"])] if r["when"] else []
             meta_p = [r["when"]] if r["when"] else []
@@ -665,12 +669,60 @@ def telegram_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz
                 meta_h.append(f'<a href="{htmllib.escape(r["link"], quote=True)}">{e(tr("Maschine öffnen"))}</a>')
                 meta_p.append(r["link"])
             if meta_h:
-                html.append(pad + " · ".join(meta_h))
+                html.append(padh + " · ".join(meta_h))
                 plain.append(pad + " · ".join(meta_p))
+    return html, plain
+
+
+def telegram_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> tuple[str, str]:
+    """Telegram wie Slack: fett Stufe und Maschine bzw. Anzahl, je Meldung was passiert ist, Details, Zeitpunkt und
+    Link zur Maschine, mehrere nach Dringlichkeit gruppiert. -> (HTML für parse_mode, dieselbe Nachricht als Text)."""
+    html, plain = _chat_lines(items, public_url, tr, tz)
     h, p = "\n".join(html), "\n".join(plain)
     if len(h) > 4000:                                 # Telegram: höchstens 4096 Zeichen – ohne Formatierung kürzen
         h = htmllib.escape(p[:3990], quote=False) + "…"
     return h, (p if len(p) <= 4000 else p[:3999] + "…")
+
+
+def matrix_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> dict:
+    """Matrix-Nachricht wie Telegram: formatiert (org.matrix.custom.html, Zeilen mit <br>) und als Text für Programme,
+    die kein HTML zeigen."""
+    html, plain = _chat_lines(items, public_url, tr, tz, pad_html="&nbsp;&nbsp;&nbsp;&nbsp;")
+    h, p = "<br>".join(html), "\n".join(plain)
+    if len(h) > 30000:                                # Matrix: Ereignis höchstens 64 KB – ohne Formatierung kürzen
+        h = htmllib.escape(p[:29990], quote=False).replace("\n", "<br>") + "…"
+    return {"msgtype": "m.text", "body": p if len(p) <= 30000 else p[:29999] + "…",
+            "format": "org.matrix.custom.html", "formatted_body": h}
+
+
+def _base_from(items: list[dict]) -> str:
+    """Adresse des Servers aus dem Link einer Meldung (…/hosts/<id>), wenn die Zustellung keine eigene mitgibt."""
+    link = next((i.get("link") for i in items if i.get("link")), "")
+    return link.rsplit("/hosts/", 1)[0] if "/hosts/" in link else ""
+
+
+def webhook_payload(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> dict:
+    """JSON für den Webhook, aufgebaut wie die E-Mail: subject und text wie dort, title = Stufe und Maschine bzw.
+    Anzahl; je Ereignis zusätzlich level, host, what, details, time (ISO 8601, UTC) und link."""
+    from datetime import datetime, timezone
+    subject, text, _ = email_compose(items, public_url, tr, tz)
+    m = message_parts(items, public_url, tr, tz)
+    events = []
+    for i in items:
+        title = re.sub(r"^\[syschecker\]\s*", "", tr(i.get("title") or ""))
+        host, what = _split_host(i, title)
+        body = tr(i.get("body") or "").strip()
+        sev = i.get("severity") if i.get("severity") in EMAIL_COLOR else "info"
+        ts = i.get("ts")
+        events.append({**{k: i.get(k) for k in ("kind", "severity", "title", "body", "host_id", "hostname", "ts")},
+                       "level": tr(SMS_LEVEL.get(sev, "Info")), "host": host, "what": what,
+                       "details": "" if body == what else body,
+                       "time": datetime.fromtimestamp(ts, timezone.utc).isoformat().replace("+00:00", "Z")
+                       if isinstance(ts, (int, float)) and ts else None,
+                       "link": i.get("link") or (f"{m['public_url']}/hosts/{i['host_id']}"
+                                                 if m["public_url"] and i.get("host_id") else "")})
+    return {"source": "syschecker", "subject": subject, "title": m["head"], "text": text,
+            "severity": _worst(items), "events": events}
 
 
 def ntfy_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=None) -> dict:
@@ -696,7 +748,7 @@ def ntfy_compose(items: list[dict], public_url: str = "", tr=lambda x: x, tz=Non
                     lines.append(r["when"])
     msg: dict = {"title": m["head"], "message": "\n".join(lines)[:4000]}
     links = [r["link"] for r in m["rows"] if r["link"]]
-    base = m["public_url"] or (links[0].rsplit("/hosts/", 1)[0] if links else "")
+    base = m["public_url"] or _base_from(items)
     if len(links) == 1 and not many:
         msg["click"] = links[0]
         msg["actions"] = [{"action": "view", "label": tr("Maschine öffnen"), "url": links[0], "clear": True}]
@@ -781,10 +833,11 @@ def send_sms(conf: dict, subject: str, body: str, items: list[dict]) -> None:
 
 
 def send_webhook(conf: dict, subject: str, body: str, items: list[dict]) -> None:
-    """Webhook: JSON an eine eigene URL; mit Geheimnis signiert (Header X-Syschecker-Signature: sha256=<HMAC>)."""
-    payload = {"source": "syschecker", "subject": subject, "text": body, "severity": _worst(items) if items else "info",
-               "events": [{k: i.get(k) for k in ("kind", "severity", "title", "body", "host_id", "hostname", "ts")}
-                          for i in items]}
+    """Webhook: JSON an eine eigene URL; mit Geheimnis signiert (Header X-Syschecker-Signature: sha256=<HMAC>).
+    Mit Meldungen aufgebaut wie die E-Mail (webhook_payload), sonst (Testnachricht) nur Betreff und Text."""
+    payload = (webhook_payload(items, _base_from(items), tr=_item_tr(items)) if items else
+               {"source": "syschecker", "subject": subject, "title": subject, "text": body, "severity": "info",
+                "events": []})
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = {"Content-Type": "application/json; charset=utf-8", "User-Agent": "syschecker"}
     if conf.get("secret"):
@@ -1059,7 +1112,7 @@ class Notifier:
                         self.transports[kind](cfg[kind], subject, body,
                                               [dict(i, title=i18n.t(i["title"], default),
                                                     body=i18n.t(i.get("body") or "", default)) for i in todo])
-                    elif kind in ("teams", "telegram", "ntfy"):   # aus den Meldungen gebaut (übersetzt, mit Link)
+                    elif kind in ("teams", "matrix", "telegram", "ntfy", "webhook"):   # aus den Meldungen, übersetzt
                         base = (cfg.get("public_url") or "").rstrip("/")
                         self.transports[kind](dest if isinstance(dest, dict) else cfg[kind], subject, body,
                                               [dict(i, title=i18n.t(i["title"], default),

@@ -56,7 +56,12 @@ def test_message_formats(receiver):
     m = got[-1]
     assert m["method"] == "PUT" and m["path"].startswith("/_matrix/client/v3/rooms/%21abc%3Aexample.org/send/"
                                                            "m.room.message/syschecker-")
-    assert m["headers"]["Authorization"] == "Bearer tok" and json.loads(m["body"])["body"] == "S\nB"
+    mx = json.loads(m["body"])
+    assert m["headers"]["Authorization"] == "Bearer tok" and mx["format"] == "org.matrix.custom.html"
+    assert mx["body"].startswith("🔴 KRITISCH: web01\noffline\nkein Lebenszeichen")
+    assert mx["formatted_body"].startswith("🔴 <b>KRITISCH: web01</b><br>offline<br><i>kein Lebenszeichen</i>")
+    notify.send_matrix({"homeserver": url, "room_id": "!abc:example.org", "access_token": "tok"}, "S", "B", [])
+    assert json.loads(got[-1]["body"]) == {"msgtype": "m.text", "body": "S\nB"}                    # Testnachricht
     notify.send_telegram({"bot_token": "123:ABC", "chat_id": "-100", "api_url": url}, "S", "B", ITEMS)
     assert got[-1]["path"] == "/bot123:ABC/sendMessage"
     tg = json.loads(got[-1]["body"])
@@ -79,6 +84,13 @@ def test_message_formats(receiver):
     assert w["headers"]["X-Syschecker-Signature"] == sig
     payload = json.loads(w["body"])
     assert payload["severity"] == "critical" and payload["events"][0]["hostname"] == "web01"
+    assert payload["title"] == "KRITISCH: web01" and payload["subject"] == "[syschecker] KRITISCH: web01 – offline"
+    assert payload["text"].startswith("KRITISCH: web01\n\noffline\nkein Lebenszeichen")
+    ev = payload["events"][0]
+    assert (ev["level"], ev["host"], ev["what"], ev["details"]) == ("KRITISCH", "web01", "offline", "kein Lebenszeichen")
+    assert ev["time"] == "1970-01-01T00:00:01Z" and ev["link"] == "" and ev["title"] == "web01: offline"
+    notify.send_webhook({"url": url + "/hook"}, "Testnachricht", "B", [])
+    assert json.loads(got[-1]["body"])["subject"] == "Testnachricht" and "X-Syschecker-Signature" not in got[-1]["headers"]
 
 
 def test_disabled_until_configured(app, api):
@@ -479,3 +491,48 @@ def test_telegram_and_ntfy_like_the_email():
         srv.shutdown()
     assert len(got) == 2 and got[0]["parse_mode"] == "HTML" and "parse_mode" not in got[1]
     assert got[1]["text"].startswith("🟠 Warnung: mbp\nSystemplatte")
+
+
+def test_matrix_and_webhook_like_the_email():
+    """Matrix wie Telegram (HTML mit <br> und Text), Webhook mit Betreff und Text wie die E-Mail plus Felder je
+    Ereignis; Sprache und Link kommen von der Zustellung mit."""
+    disk = {"kind": "disk_full", "severity": "warning", "hostname": "mbp", "host_id": "h1", "ts": 1_700_000_000,
+            "title": "mbp: Systemplatte (/) ist in etwa 13 Tagen voll", "body": "", "link": "https://sc.example/hosts/h1"}
+    off = [{"kind": "offline", "severity": "critical", "hostname": h, "host_id": h, "ts": 1_700_000_000,
+            "title": f"{h}: offline", "body": "kein <Lebenszeichen>", "link": f"https://sc.example/hosts/{h}"}
+           for h in ("web01", "db02")]
+    mx = notify.matrix_compose([disk])
+    assert mx["formatted_body"].startswith("🟠 <b>Warnung: mbp</b><br>Systemplatte")
+    assert '<a href="https://sc.example/hosts/h1">Maschine öffnen</a>' in mx["formatted_body"]
+    assert "\n" not in mx["formatted_body"] and mx["body"].endswith("https://sc.example/hosts/h1")
+    mx = notify.matrix_compose([disk] + off)
+    h = mx["formatted_body"]
+    assert h.index("<b>KRITISCH (2)</b>") < h.index("<b>WARNUNG (1)</b>")
+    assert "&nbsp;&nbsp;&nbsp;&nbsp;<i>kein &lt;Lebenszeichen&gt;</i>" in h and "kein <Lebenszeichen>" in mx["body"]
+    p = notify.webhook_payload([disk] + off, "https://sc.example")
+    assert p["title"] == "3 Meldungen" and p["severity"] == "critical" and p["subject"].startswith("[syschecker] 3 Meldungen")
+    assert p["text"].index("KRITISCH (2)") < p["text"].index("WARNUNG (1)") and "https://sc.example" in p["text"]
+    assert [e["host"] for e in p["events"]] == ["mbp", "web01", "db02"]
+    assert p["events"][0]["time"] == "2023-11-14T22:13:20Z" and p["events"][0]["level"] == "Warnung"
+    assert p["events"][1]["link"] == "https://sc.example/hosts/web01"
+    en = notify.webhook_payload([disk], tr=lambda x: notify.i18n.t(x, "en"))
+    assert en["title"] == "Warning: mbp" and en["events"][0]["level"] == "Warning"
+
+
+def test_delivery_matrix_and_webhook_use_the_new_layout(app, receiver):
+    url, got = receiver
+    db = app.state.db
+    cfg = notify.load_config(db)
+    cfg["public_url"] = "https://sc.example"
+    cfg["matrix"].update(enabled=True, homeserver=url, room_id="!r:example.org", access_token="tok")
+    cfg["webhook"].update(enabled=True, url=url + "/hook")
+    cfg["events"]["offline"] = True
+    notify.save_config(db, cfg)
+    app.state.notifier.emit("offline", "web01: offline", "kein Lebenszeichen", {"id": "h1", "hostname": "web01"})
+    app.state.notifier.deliver_pending()
+    mx = json.loads(next(g for g in got if g["path"].startswith("/_matrix/"))["body"])
+    assert mx["formatted_body"].startswith("🔴 <b>KRITISCH: web01</b><br>offline<br><i>kein Lebenszeichen</i>")
+    assert '<a href="https://sc.example/hosts/h1">Maschine öffnen</a>' in mx["formatted_body"]
+    hook = json.loads(next(g for g in got if g["path"] == "/hook")["body"])
+    assert hook["title"] == "KRITISCH: web01" and hook["events"][0]["link"] == "https://sc.example/hosts/h1"
+    assert "syschecker · https://sc.example" in hook["text"] and "lang" not in hook["events"][0]
