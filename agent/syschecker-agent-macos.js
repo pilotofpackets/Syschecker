@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.9-mac';
+const AGENT_VERSION = '0.2.10-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -436,10 +436,17 @@ function parseSoftwareUpdate(text) {
     return ups;
 }
 
+// Komplettes macOS-Update (auch Punkt-Updates wie 15.3) – Sicherheits-Antworten (RSR, „(a)“) und
+// Hintergrund-Sicherheitsverbesserungen gehören nicht dazu
+function isOsUpdate(label, title) {
+    return /^macos/i.test(label || '') && !/(rapid|background|security|sicherheit|\([a-z]\))/i.test(label + ' ' + (title || ''));
+}
+
 function update(label, title, version, recommended, restart) {
-    // Apple kennzeichnet Sicherheitsupdates nicht eigens: empfohlene Updates, Sicherheits-Antworten (RSR/BSI),
-    // XProtect/MRT und macOS-Updates zählen als Sicherheitsupdate
-    const security = recommended || /(security|sicherheit|rapid|background|xprotect|mrt|^macos)/i.test(label + ' ' + title);
+    // Apple kennzeichnet Sicherheitsupdates nicht eigens: empfohlene Updates, Sicherheits-Antworten (RSR/BSI) und
+    // XProtect/MRT zählen als Sicherheitsupdate – ein komplettes macOS-Update nicht (eigenes Systemupdate)
+    const security = !isOsUpdate(label, title) &&
+        (recommended || /(security|sicherheit|rapid|background|xprotect|mrt)/i.test(label + ' ' + title));
     return { name: title + (version ? ' ' + version : ''), arch: '', current_version: '', new_version: version || label,
              source: 'Softwareupdate', security: security, label: label, restart: restart };
 }
@@ -1378,37 +1385,45 @@ function compactProgress(text) {
         });
 }
 
-// Auf Macs mit Apple-Chip braucht ein macOS-Update die Bestätigung eines Benutzers (oder MDM) – unbeaufsichtigt
-// lädt softwareupdate es stundenlang herunter, fragt dann nach dem Passwort und bricht ab
-function needsConfirmation(u, arch) {
-    return arch === 'arm64' && /^macos/i.test(u.label || '');
-}
-
 function jobUpgrade(params) {
     const before = getUpdates(true);
-    const arch = out('/usr/bin/uname -m');
     const wanted = params.security_only ? before.filter(u => u.security) : before;
-    const skipped = wanted.filter(u => needsConfirmation(u, arch));
-    const labels = wanted.filter(u => !needsConfirmation(u, arch)).map(u => u.label);
-    const skipNote = skipped.length ? '\nÜbersprungen (braucht die Bestätigung eines Benutzers am Mac oder MDM): ' +
-        skipped.map(u => u.name).join(', ') + '\nAm Mac: Systemeinstellungen → Allgemein → Softwareupdate.' : '';
-    if (skipped.length && !labels.length) {
-        return { ok: true, output: 'Nichts unbeaufsichtigt installierbar.' + skipNote + '\nNoch offen: ' + before.length };
+    if (!wanted.length) {
+        return { ok: true, output: (params.security_only ? 'Keine Sicherheitsupdates offen.' : 'Keine Updates offen.') +
+                                   '\nNoch offen: ' + before.length };
     }
-    const what = skipped.length ? labels.map(q).join(' ') : (params.security_only ? '--recommended' : '--all');
-    const r = sh('/usr/sbin/softwareupdate --install ' + what + ' --agree-to-license', { stderr: true, timeout: 7200 });
-    const text = compactProgress(r.out).trim();
-    const after = getUpdates(true);
-    if (before.some(u => u.restart) && /restart|neustart/i.test(text)) {
-        writePrivate(REBOOT_FLAG, JSON.stringify({ boot_time: parseSysctlSec(out('/usr/sbin/sysctl -n kern.boottime')),
-                                                    reason: 'Softwareupdate' }));
+    // Apple-Chip: macOS-Updates nur herunterladen – installieren braucht die Bestätigung eines Benutzers (oder MDM);
+    // unbeaufsichtigt fragt softwareupdate sonst nach dem Passwort und bricht ab
+    const arch = out('/usr/bin/uname -m');
+    const osUps = arch === 'arm64' ? wanted.filter(u => isOsUpdate(u.label, u.name)) : [];
+    const rest = wanted.filter(u => osUps.indexOf(u) < 0);
+    const parts = [];
+    let ok = true;
+    if (rest.length) {
+        const what = params.security_only || osUps.length ? rest.map(u => q(u.label)).join(' ') : '--all';
+        const r = sh('/usr/sbin/softwareupdate --install ' + what + ' --agree-to-license', { stderr: true, timeout: 7200 });
+        const text = compactProgress(r.out).trim();
+        parts.push(text || 'Keine Ausgabe');
+        ok = r.code === 0;
+        if (before.some(u => u.restart) && /restart|neustart/i.test(text)) {
+            writePrivate(REBOOT_FLAG, JSON.stringify({ boot_time: parseSysctlSec(out('/usr/sbin/sysctl -n kern.boottime')),
+                                                        reason: 'Softwareupdate' }));
+        }
     }
-    let hint = '';
-    if (r.code !== 0 && after.some(u => /^macos/i.test(u.label))) {
-        hint = '\nHinweis: macOS-Updates brauchen auf Macs mit Apple-Chip die Bestätigung eines Benutzers (oder MDM). ' +
-               'Am Mac: Systemeinstellungen → Allgemein → Softwareupdate.';
+    if (osUps.length) {
+        const names = osUps.map(u => u.name).join(', ');
+        const r = sh('/usr/sbin/softwareupdate --download ' + osUps.map(u => q(u.label)).join(' '), { stderr: true, timeout: 14400 });
+        const text = compactProgress(r.out).trim();
+        if (text) parts.push(text);
+        if (r.code === 0) {
+            parts.push('Heruntergeladen, Installation braucht die Bestätigung eines Benutzers am Mac (oder MDM): ' + names +
+                       '\nAm Mac: Systemeinstellungen → Allgemein → Softwareupdate.');
+        } else {
+            parts.push('Herunterladen fehlgeschlagen: ' + names);
+            ok = false;
+        }
     }
-    return { ok: r.code === 0, output: (text || 'Keine Ausgabe') + skipNote + '\nNoch offen: ' + after.length + hint };
+    return { ok: ok, output: parts.join('\n') + '\nNoch offen: ' + getUpdates(true).length };
 }
 
 function jobReboot(job) {

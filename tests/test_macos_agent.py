@@ -197,7 +197,8 @@ def test_report_from_macos_commands(tmp_path):
     assert fw["rules"] == [{"action": "allow", "direction": "in", "program": "/Applications/zoom.us.app", "scope": "app"},
                            {"action": "block", "direction": "in", "program": "/opt/homebrew/bin/node", "scope": "app"}]
     ups = {u["label"]: u for u in rep["updates"]}
-    assert ups["macOS Sonoma 14.7.1-23H222"]["security"] and ups["macOS Sonoma 14.7.1-23H222"]["restart"]
+    # komplettes macOS-Update: eigenes Systemupdate, kein Sicherheitsupdate
+    assert not ups["macOS Sonoma 14.7.1-23H222"]["security"] and ups["macOS Sonoma 14.7.1-23H222"]["restart"]
     assert ups["Safari18.1SonomaAuto-18.1"]["name"] == "Safari 18.1" and ups["Safari18.1SonomaAuto-18.1"]["security"]
     assert not ups["Command Line Tools for Xcode-16.1"]["security"]
     assert rep["packages"] == [{"name": "Safari", "version": "17.6", "arch": "", "source": "apple",
@@ -218,6 +219,7 @@ def test_parsers_edge_cases(tmp_path):
 const a = require(process.argv[1]);
 const r = {
   old: a.parseSoftwareUpdate("Software Update found the following new or updated software:\n   * Security Update 2021-001-10.15.7\n\tSecurity Update 2021-001 (10.15.7), 1873214K [recommended] [restart]\n"),
+  rsr: a.parseSoftwareUpdate("* Label: macOS Ventura 13.4.1 (a)-22F770820d\n\tTitle: Rapid Security Response, Version: 13.4.1 (a), Size: 85000K, Recommended: YES, Action: restart,\n* Label: Background Security Improvement-26.1.1\n\tTitle: macOS Background Security Improvement, Version: 26.1.1, Size: 9000K, Recommended: YES,\n").map(u => u.security),
   none: a.parseSoftwareUpdate("Software Update Tool\n\nFinding available software\nNo new software available.\n"),
   blockall: a.parseFirewall("Firewall is enabled. (State = 2)", "", "", "Firewall stealth mode is on", ""),
   off: a.parseFirewall("Firewall is disabled. (State = 0)", "", "", "", ""),
@@ -231,6 +233,7 @@ process.stdout.write(JSON.stringify(r));
     assert out["old"] == [{"name": "Security Update 2021-001 10.15.7", "arch": "", "current_version": "",
                            "new_version": "10.15.7", "source": "Softwareupdate", "security": True,
                            "label": "Security Update 2021-001-10.15.7", "restart": True}]
+    assert out["rsr"] == [True, True]          # Sicherheits-Antworten bleiben Sicherheitsupdates
     assert out["none"] == []
     assert out["blockall"]["block_all"] and out["blockall"]["stealth"] and out["blockall"]["active"]
     assert not out["off"]["active"]
@@ -241,7 +244,7 @@ process.stdout.write(JSON.stringify(r));
 def test_signature_check_matches_server(app, client):
     """Der Agent prüft die Signatur des ausgelieferten Agents mit dem Server-Schlüssel – und lehnt Änderungen ab."""
     rel = signing.macos_release(app.state.settings)
-    assert rel["version"] == "0.2.9-mac" and rel["sig"]
+    assert rel["version"] == "0.2.10-mac" and rel["sig"]
     code = client.get("/macos/syschecker-agent.js").content
     sig = client.get("/macos/syschecker-agent.js.sig").text.strip()
     assert signing.verify(base64.b64decode(rel["pubkey"]), code, base64.b64decode(sig))
@@ -254,7 +257,7 @@ process.stdout.write(JSON.stringify([a.verifyEd25519(pub, msg, sig), a.verifyEd2
     r = subprocess.run([NODE, "-e", script, AGENT, rel["pubkey"], sig, base64.b64encode(code).decode()],
                        capture_output=True, text=True, timeout=60)
     assert json.loads(r.stdout) == [True, False], r.stderr
-    assert client.get("/macos/agent-version").json() == {"version": "0.2.9-mac"}
+    assert client.get("/macos/agent-version").json() == {"version": "0.2.10-mac"}
 
 
 @needs_node
@@ -289,24 +292,37 @@ def _upgrade(tmp_path, install_out, arch="arm64", listing=SOFTWAREUPDATE, securi
 
 
 @needs_node
-def test_upgrade_skips_macos_updates_on_apple_silicon(tmp_path):
-    """Apple-Chip: macOS-Updates brauchen die Bestätigung eines Benutzers – nicht nachts stundenlang laden, sondern
-    auslassen und nennen; die Fortschrittszeilen von softwareupdate schrumpfen auf den letzten Stand."""
+def test_upgrade_downloads_macos_updates_on_apple_silicon(tmp_path):
+    """„Nur Sicherheit“ lässt komplette macOS-Updates aus (kein Sicherheitsupdate). Alle Updates: auf Macs mit
+    Apple-Chip wird das macOS-Update nur heruntergeladen (installieren braucht die Bestätigung eines Benutzers), der
+    Rest installiert; die Fortschrittszeilen von softwareupdate schrumpfen auf den letzten Stand."""
     progress = "".join("Downloading: %.2f%%\n" % (i / 3) for i in range(1, 301))
     out = _upgrade(tmp_path, "Software Update Tool\n\nFinding available software\nDownloading Safari\n" + progress +
                    "Downloading: 100.00%\rDone with Safari\nDone.\n")
     res = out["result"]
-    installs = [c for c in out["calls"] if "--install" in c]
-    assert installs == ["/usr/sbin/softwareupdate --install 'Safari18.1SonomaAuto-18.1' --agree-to-license"]
-    assert res["status"] == "success"
+    assert [c for c in out["calls"] if "softwareupdate --" in c] == [
+        "/usr/sbin/softwareupdate --install 'Safari18.1SonomaAuto-18.1' --agree-to-license"]
+    assert res["status"] == "success" and "macOS" not in res["output"]
     assert res["output"].count("Downloading:") == 1 and "Downloading: 100.00%\nDone with Safari" in res["output"]
-    assert "Übersprungen (braucht die Bestätigung eines Benutzers am Mac oder MDM): macOS Sonoma 14.7.1 14.7.1" in res["output"]
-    # nur ein macOS-Update offen: gar nichts laden, Job erfolgreich mit Begründung
+    cmds = [("softwareupdate --download", "Downloading macOS Sonoma 14.7.1\n" + progress + "Downloaded macOS Sonoma 14.7.1\n"),
+            ("softwareupdate --install", "Done.")]
+    out = run_node(tmp_path, cmds=cmds + CMDS, job={"id": 21, "type": "upgrade", "params": {"security_only": False}})
+    calls = [c for c in out["calls"] if "softwareupdate --" in c]
+    assert calls == ["/usr/sbin/softwareupdate --install 'Safari18.1SonomaAuto-18.1' 'Command Line Tools for Xcode-16.1' "
+                     "--agree-to-license", "/usr/sbin/softwareupdate --download 'macOS Sonoma 14.7.1-23H222'"]
+    res = out["result"]
+    assert res["status"] == "success" and res["output"].count("Downloading:") == 1
+    assert ("Heruntergeladen, Installation braucht die Bestätigung eines Benutzers am Mac (oder MDM): "
+            "macOS Sonoma 14.7.1 14.7.1\nAm Mac: Systemeinstellungen") in res["output"]
+    # Herunterladen schlägt fehl → Job fehlgeschlagen
+    out = run_node(tmp_path, cmds=[("softwareupdate --download", None)] + cmds[1:] + CMDS,
+                   job={"id": 22, "type": "upgrade", "params": {"security_only": False}})
+    assert out["result"]["status"] == "failed" and "Herunterladen fehlgeschlagen: macOS Sonoma" in out["result"]["output"]
+    # nichts Passendes offen: kein Aufruf
     only_os = SOFTWAREUPDATE.split("* Label: Safari")[0]
     out = _upgrade(tmp_path, "darf nicht laufen", listing=only_os)
-    assert not any("--install" in c for c in out["calls"])
-    assert out["result"]["status"] == "success"
-    assert out["result"]["output"].startswith("Nichts unbeaufsichtigt installierbar.\nÜbersprungen")
+    assert not any("softwareupdate --" in c for c in out["calls"])
+    assert out["result"]["status"] == "success" and out["result"]["output"] == "Keine Sicherheitsupdates offen.\nNoch offen: 1"
 
 
 @needs_node
@@ -314,7 +330,7 @@ def test_upgrade_on_intel_and_long_output(tmp_path):
     """Intel-Macs installieren wie bisher alles Empfohlene; lange Ausgaben behalten das Ende (Ergebnis, Fehler)."""
     long = "".join("Zeile %d mit etwas Text, damit es lang wird\n" % i for i in range(3000)) + "Error: Ende mit Fehler\n"
     out = _upgrade(tmp_path, long, arch="x86_64")
-    assert any(c.endswith("softwareupdate --install --recommended --agree-to-license") for c in out["calls"])
+    assert any(c.endswith("softwareupdate --install 'Safari18.1SonomaAuto-18.1' --agree-to-license") for c in out["calls"])
     text = out["result"]["output"]
     assert len(text) <= 60100 and "[… gekürzt …]" in text and text.startswith("Zeile 0 ")
     assert "Error: Ende mit Fehler\nNoch offen: 3" in text
@@ -416,13 +432,13 @@ def test_server_side(app, client, api, web, tmp_path):
     assert r.status_code == 200, r.text
     hid = creds["host_id"]
     h = db.get_host(hid)
-    assert h["os_id"] == "macos" and h["role"] == "client" and h["update_count"] == 3 and h["security_count"] == 2
+    assert h["os_id"] == "macos" and h["role"] == "client" and h["update_count"] == 3 and h["security_count"] == 1
     assert h["autoupdate_enabled"] == 0 and h["facts"]["macos"]["filevault"] is True
     # nur Client: Server-Rolle wird abgelehnt
     assert api.post(f"/api/v1/hosts/{hid}/role", json={"role": "server"}).status_code == 400
     # Lücken = ausstehende Sicherheitsupdates
     vulns = db.query("SELECT package, fixed, source FROM vuln_hits WHERE host_id = ? ORDER BY package", (hid,))
-    assert [v["package"] for v in vulns] == ["Safari 18.1", "macOS Sonoma 14.7.1 14.7.1"]
+    assert [v["package"] for v in vulns] == ["Safari 18.1"]
     assert vulns[0]["source"] == "Apple Softwareupdate"
     # Firewall je Programm
     exp = {(p["proto"], p["port"]): p["exposure"] for p in db.query("SELECT proto, port, exposure FROM listening_ports "
@@ -461,9 +477,9 @@ def test_server_side(app, client, api, web, tmp_path):
     assert "macbook-anna" not in web.get("/clients?filter=linux").text
     # Über-Seite und Fußzeile
     about = api.get("/api/v1/about").json()
-    assert about["macos_agent"]["version"] == "0.2.9-mac" and about["macos_agent"]["signed"]
-    assert {"os": "macOS", "version": "0.2.9-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
-    assert "macOS-Agent 0.2.9-mac" in web.get("/").text
+    assert about["macos_agent"]["version"] == "0.2.10-mac" and about["macos_agent"]["signed"]
+    assert {"os": "macOS", "version": "0.2.10-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
+    assert "macOS-Agent 0.2.10-mac" in web.get("/").text
     # Metriken
     assert 'syschecker_hosts{role="client",os="macos",status="online"} 1' in api.get("/api/v1/metrics").text
     # Support-Ende: macOS 13 eingebaut abgelaufen

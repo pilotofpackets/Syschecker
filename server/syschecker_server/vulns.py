@@ -311,7 +311,7 @@ APPLE_SECURITY_URL = "https://support.apple.com/de-de/100100"
 
 
 def _macos_hits(db: Database, host: dict) -> dict:
-    """macOS: jedes ausstehende Sicherheitsupdate (empfohlen, Sicherheits-Antwort, XProtect, macOS) ist eine Lücke.
+    """macOS: jedes ausstehende Sicherheitsupdate (empfohlen, Sicherheits-Antwort, XProtect) ist eine Lücke.
     Apple liefert über softwareupdate keine CVEs – die stehen in den Apple-Sicherheitshinweisen."""
     hits: dict = {}
     for u in db.query("SELECT name, new_version, first_seen FROM updates WHERE host_id = ? AND security = 1",

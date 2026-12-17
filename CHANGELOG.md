@@ -303,10 +303,13 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   veraltete Sperren. Bleibt die Sperre, steht im Ergebnis ein klarer Satz (wer sperrt, seit wann) statt nur „the
   `unlock` command can be used to remove stale locks“ – auch bei älteren Agents übersetzt der Server die Meldung.
   Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.
-- macOS-Agent **0.2.9-mac**: „Updates installieren“ lässt auf Macs mit Apple-Chip macOS-Updates aus, die ohnehin die
-  Bestätigung eines Benutzers brauchen (vorher lud `softwareupdate` sie nachts stundenlang herunter, fragte nach dem
-  Passwort und brach ab), und nennt sie im Ergebnis. Die tausenden Fortschrittszeilen („Downloading: 12.34%“) sind
-  auf den letzten Stand zusammengefasst; lange Ausgaben behalten Anfang und Ende.
+- macOS-Agent **0.2.10-mac**: Ein komplettes macOS-Update (auch Punkt-Updates wie 15.3) zählt nicht mehr als
+  Sicherheitsupdate, sondern als normales Systemupdate – „nur Sicherheitsupdates“ installiert gezielt die
+  Sicherheitsupdates (Safari, XProtect, Sicherheits-Antworten) statt alles Empfohlene. Bei „alle Updates“ lädt der Job
+  das macOS-Update auf Macs mit Apple-Chip nur herunter (installieren braucht die Bestätigung eines Benutzers; vorher
+  lief `softwareupdate` stundenlang, fragte nach dem Passwort und brach ab) und nennt es im Ergebnis. Die tausenden
+  Fortschrittszeilen („Downloading: 12.34%“) sind auf den letzten Stand zusammengefasst; lange Ausgaben behalten
+  Anfang und Ende – auch der Server kürzt Job-Ausgaben jetzt so.
 - Linux-Agent **0.11.31**: Upload-Hook entfernt bei Restic vor Sicherung, Aufräumen und Prüfung veraltete Sperren
   (`restic unlock`) – ein abgebrochener Lauf blockiert die Prüfung am Ziel nicht mehr („the `unlock` command can be
   used to remove stale locks“). Wiederherstellungstest von Restic: Holen mit `restic restore` statt `restic dump`

@@ -1458,7 +1458,8 @@
   "das Restic-Repository am Ziel ist gesperrt (von PID {0} auf {1}, seit {2}, vor {3}) – meist läuft gerade das Aufräumen oder Prüfen der Sicherung; der nächste Test versucht es erneut. Ab Agent 0.11.32 wartet der Node bis zu 45 Minuten auf die Freigabe": "the restic repository at the target is locked (by PID {0} on {1}, since {2}, {3} ago) – usually the cleanup or check of the backup is running right now; the next test tries again. From agent 0.11.32 on, the node waits up to 45 minutes for the lock to be released",
   "das Restic-Repository am Ziel ist gesperrt (von PID {0} auf {1}, seit {2}, vor {3}) – meist läuft gerade das Aufräumen oder Prüfen der Sicherung; der nächste Test versucht es erneut. Bleibt die Sperre, auf dem Node „restic unlock“ ausführen": "the restic repository at the target is locked (by PID {0} on {1}, since {2}, {3} ago) – usually the cleanup or check of the backup is running right now; the next test tries again. If the lock stays, run “restic unlock” on the node",
   "Holen vom Ziel „{0}“ auf {1} fehlgeschlagen (Job #{2}):": "Fetching from target “{0}” on {1} failed (job #{2}):",
-  "Übersprungen (braucht die Bestätigung eines Benutzers am Mac oder MDM): {0}": "Skipped (needs the confirmation of a user at the Mac or MDM): {0}"
+  "Heruntergeladen, Installation braucht die Bestätigung eines Benutzers am Mac (oder MDM): {0}": "Downloaded, installation needs the confirmation of a user at the Mac (or MDM): {0}",
+  "Herunterladen fehlgeschlagen: {0}": "Download failed: {0}"
  },
  "strings": {
   "    Mit Domäne und LAPS ersetzt Windows LAPS es nach dem Beitritt durch ein eigenes je VM.": "    With a domain and LAPS, Windows LAPS replaces it after the join with its own password per VM.",
@@ -5055,11 +5056,13 @@
   "POST mit JSON <code>{source, subject, title, text, severity, events: [{kind, severity, level, title, body, host_id, hostname, host, what, details, ts, time, link}]}</code> – <code>subject</code> und <code>text</code> wie die E-Mail (Stufe und Maschine zuerst), <code>title</code> = Stufe und Maschine bzw. Anzahl, <code>time</code> in UTC (ISO 8601). Mit Geheimnis: Header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 des Rumpfs&gt;</code>.": "POST with JSON <code>{source, subject, title, text, severity, events: [{kind, severity, level, title, body, host_id, hostname, host, what, details, ts, time, link}]}</code> – <code>subject</code> and <code>text</code> like the e-mail (level and machine first), <code>title</code> = level and machine or count, <code>time</code> in UTC (ISO 8601). With a secret: header <code>X-Syschecker-Signature: sha256=&lt;HMAC-SHA256 of the body&gt;</code>.",
   "das Restic-Repository am Ziel ist gesperrt – meist läuft gerade das Aufräumen oder Prüfen der Sicherung; der nächste Test versucht es erneut. Ab Agent 0.11.32 wartet der Node bis zu 45 Minuten auf die Freigabe": "the restic repository at the target is locked – usually the cleanup or check of the backup is running right now; the next test tries again. From agent 0.11.32 on, the node waits up to 45 minutes for the lock to be released",
   "das Restic-Repository am Ziel ist gesperrt – meist läuft gerade das Aufräumen oder Prüfen der Sicherung; der nächste Test versucht es erneut. Bleibt die Sperre, auf dem Node „restic unlock“ ausführen": "the restic repository at the target is locked – usually the cleanup or check of the backup is running right now; the next test tries again. If the lock stays, run “restic unlock” on the node",
-  "Nichts unbeaufsichtigt installierbar.": "Nothing can be installed unattended.",
   "[… gekürzt …]": "[… shortened …]",
   "\\nAm Mac: Systemeinstellungen → Allgemein → Softwareupdate.": "\\nOn the Mac: System Settings → General → Software Update.",
   "\\n[… gekürzt …]\\n": "\\n[… shortened …]\\n",
-  "\\nÜbersprungen (braucht die Bestätigung eines Benutzers am Mac oder MDM): ": "\\nSkipped (needs the confirmation of a user at the Mac or MDM): "
+  "Herunterladen fehlgeschlagen: ": "Download failed: ",
+  "Keine Sicherheitsupdates offen.": "No security updates pending.",
+  "Keine Updates offen.": "No updates pending.",
+  "Heruntergeladen, Installation braucht die Bestätigung eines Benutzers am Mac (oder MDM): ": "Downloaded, installation needs the confirmation of a user at the Mac (or MDM): "
  },
  "html": {
   " (dort: Template ": " (there: template ",
