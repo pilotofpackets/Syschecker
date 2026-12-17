@@ -60,7 +60,7 @@ Was an Apple geht (Beispiel):
  "sc": {"after": 1234}}
 ```
 
-Die App zeigt daraus „syschecker – 3 neue Meldungen“. Ihre Erweiterung für Mitteilungen holt per VPN/LAN mit dem Feed-Token `GET /api/v1/app/feed?after=1234` und ersetzt den Text durch den echten Titel. Ist der Server gerade nicht erreichbar, bleibt der neutrale Text. Je Gerät und Durchlauf (alle paar Sekunden) gibt es höchstens eine Mitteilung; mehrere Ereignisse werden gebündelt. Meldet Apple ein Gerätetoken als ungültig (App gelöscht), löscht der Server es.
+Die App zeigt daraus „syschecker – 3 neue Meldungen“. Ihre Erweiterung für Mitteilungen holt per VPN/LAN mit dem Feed-Token `GET /api/v1/app/feed?after=1234` und ersetzt den Text – aufgebaut wie E-Mail und SMS: Bei einem Ereignis steht im Titel Stufe und Maschine („KRITISCH: web01“), darunter was passiert ist und die Details („offline“ / „kein Lebenszeichen seit 10 min“). Bei mehreren steht „3 neue Meldungen“ im Titel und darunter je Zeile Stufe und Meldung, schwerste zuerst; dieselbe Meldung an mehreren Maschinen in einer Zeile („KRITISCH offline: web01, db02“), höchstens sechs Zeilen. Betreffen alle dieselbe Maschine, öffnet Tippen sie. Local Push und Abruf im Hintergrund zeigen Ereignisse genauso. Ist der Server gerade nicht erreichbar, bleibt der neutrale Text. Je Gerät und Durchlauf (alle paar Sekunden) gibt es höchstens eine Mitteilung; mehrere Ereignisse werden gebündelt. Meldet Apple ein Gerätetoken als ungültig (App gelöscht), löscht der Server es.
 
 ### Local Push im Firmen-WLAN
 
