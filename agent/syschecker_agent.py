@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.31"
+AGENT_VERSION = "0.11.32"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -5875,6 +5875,9 @@ _PVE_DISK_RE = re.compile(r"^disk-(drive-[a-z]+\d{1,3})\.raw$")
 _PVE_ID_RE = re.compile(r"^[0-9a-f]{8,64}$")
 PVE_FETCH_RESERVE = 5 * 1024 ** 3          # so viel bleibt mindestens frei …
 PVE_FETCH_RESERVE_PCT = 10                 # … bzw. so viel Prozent des Dateisystems
+PVE_LOCK_WAIT = 45 * 60                    # so lange auf ein gesperrtes Repository warten (Aufräumen läuft)
+PVE_LOCK_POLL = 60
+_RESTIC_LOCKED = ("repository is already locked", "unable to create lock")
 
 
 def _pve_conf(storage: str) -> dict:
@@ -5927,7 +5930,8 @@ def pve_restore_fetch(params: dict) -> tuple:
             env["BORG_RSH"] = ssh
         if conf.get("PASSFILE"):
             env["BORG_PASSCOMMAND"] = "cat %s" % conf["PASSFILE"]
-        rc, so, se = run(["borg", "list", "--short", "::" + arch], timeout=600, env=env)
+        rc, so, se = run(["borg", "list", "--lock-wait", str(PVE_LOCK_WAIT), "--short", "::" + arch],
+                         timeout=PVE_LOCK_WAIT + 600, env=env)
         inner = [x for x in (so or "").splitlines() if x.strip()] if rc == 0 else []
         raw = arch.endswith(".raw")
         if not inner or (len(inner) != 1 and not raw):
@@ -5964,7 +5968,8 @@ def pve_restore_fetch(params: dict) -> tuple:
         cmd = ["restic"] + extra + ["dump", sid, path]
     elif mode == "borg":
         if size is None:
-            rc, so, _ = run(["borg", "info", "--json", "::" + arch], timeout=600, env=env)
+            rc, so, _ = run(["borg", "info", "--lock-wait", str(PVE_LOCK_WAIT), "--json", "::" + arch],
+                            timeout=PVE_LOCK_WAIT + 600, env=env)
             try:
                 info = json.loads(so)["archives"][0] if rc == 0 else {}
                 # Rohabbilder: der Hook schreibt die Größe der .vma-Datei in den Kommentar (die Platten sind dünn
@@ -5973,7 +5978,7 @@ def pve_restore_fetch(params: dict) -> tuple:
                 size = int(m.group(1)) if m and int(m.group(1)) > 0 else int(info["stats"]["original_size"])
             except (ValueError, KeyError, IndexError, TypeError):
                 size = None
-        cmd = ["borg", "extract", "--stdout", "::" + arch]
+        cmd = ["borg", "extract", "--lock-wait", str(PVE_LOCK_WAIT), "--stdout", "::" + arch]
     else:
         remote = conf.get("REMOTE", "")
         cmd = ["rclone", "--config", PVE_RCLONE_CONF, "cat", remote + ("" if remote.endswith(":") else "/") + name]
@@ -6028,6 +6033,39 @@ def pve_restore_fetch(params: dict) -> tuple:
     return 0, "syschecker-fetch: OK %s %d (vom Ziel geholt)\n" % (final_name, got), ""
 
 
+def _pve_restic_lock_text(err: str) -> str:
+    """Restic-Sperre verständlich: wer sperrt seit wann (statt nur „the unlock command can be used …“)."""
+    who = re.search(r"locked (exclusively )?by PID (\d+) on (\S+)", err)
+    since = re.search(r"lock was created at ([0-9-]+ [0-9:]+)[^(]*\(([^)]*?) ago\)", err)
+    if who and since:
+        pid, host, at, age = who.group(2), who.group(3), since.group(1), since.group(2)
+        return (f"das Restic-Repository am Ziel ist gesperrt (von PID {pid} auf {host}, seit {at}, vor {age}) – "
+                "meist läuft gerade das Aufräumen oder Prüfen der Sicherung; der nächste Test versucht es erneut. "
+                "Bleibt die Sperre, auf dem Node „restic unlock“ ausführen")
+    return ("das Restic-Repository am Ziel ist gesperrt – meist läuft gerade das Aufräumen oder Prüfen der Sicherung; "
+            "der nächste Test versucht es erneut. Bleibt die Sperre, auf dem Node „restic unlock“ ausführen")
+
+
+def _pve_restic_run(cmd: list, rest: list, cwd: str, nice: list, env: dict, sleep=time.sleep, clock=time.time):
+    """restic restore ausführen. Ist das Repository gesperrt (z. B. Aufräumen der Sicherung läuft gerade), veraltete
+    Sperren entfernen („restic unlock“ – laufende bleiben) und bis PVE_LOCK_WAIT warten statt sofort aufzugeben.
+    Fehler kommen als eine Zeile."""
+    deadline = clock() + PVE_LOCK_WAIT
+    while True:
+        proc = subprocess.run(nice + cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
+                              timeout=6 * 3600)
+        if proc.returncode == 0:
+            return
+        err = proc.stderr.decode("utf-8", "replace")
+        locked = any(x in err for x in _RESTIC_LOCKED)
+        if not locked or clock() >= deadline:
+            text = _pve_restic_lock_text(err) if locked else err.strip()[-500:]
+            raise RuntimeError("Holen fehlgeschlagen: %s" % " · ".join(x.strip() for x in text.splitlines()
+                                                                         if x.strip()))
+        run(rest + ["unlock"], timeout=300, env=env)      # nur veraltete Sperren (abgebrochener Lauf)
+        sleep(PVE_LOCK_POLL)
+
+
 def _pve_restic_restore(cmd: list, name: str, tmp: str, nice: list, env: dict) -> None:
     """Einen Restic-Stand (eine Sicherungsdatei) mit „restic restore“ in ein eigenes Verzeichnis neben tmp holen und die
     Datei nach tmp verschieben. Das Verzeichnis wird in jedem Fall gelöscht."""
@@ -6036,10 +6074,7 @@ def _pve_restic_restore(cmd: list, name: str, tmp: str, nice: list, env: dict) -
     os.makedirs(work, mode=0o700)
     try:
         sid, rest = cmd[cmd.index("dump") + 1], cmd[:cmd.index("dump")]
-        proc = subprocess.run(nice + rest + ["restore", sid, "--target", work], cwd=work, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.PIPE, env=env, timeout=6 * 3600)
-        if proc.returncode != 0:
-            raise RuntimeError("Holen fehlgeschlagen: %s" % proc.stderr.decode("utf-8", "replace").strip()[-500:])
+        _pve_restic_run(rest + ["restore", sid, "--target", work], rest, work, nice, env)
         found = [os.path.join(r, f) for r, _, files in os.walk(work) for f in files if f == name]
         if len(found) != 1:
             raise RuntimeError("Sicherung %s im geholten Stand nicht gefunden" % name)
@@ -6060,13 +6095,14 @@ def _pve_fetch_raw(cmd: list, mode: str, arch: str, name: str, folder: str, tmp:
         if mode == "restic":            # restic restore <id> statt dump; dünn belegte Platten bleiben dünn (--sparse)
             sid, rest = cmd[cmd.index("dump") + 1], cmd[:cmd.index("dump")]
             _, help_text, _ = run(rest + ["restore", "--help"], timeout=60)
-            cmd = rest + ["restore", sid, "--target", work] + (["--sparse"] if "--sparse" in (help_text or "") else [])
+            _pve_restic_run(rest + ["restore", sid, "--target", work]
+                            + (["--sparse"] if "--sparse" in (help_text or "") else []), rest, work, nice, env)
         else:
-            cmd = ["borg", "extract", "--sparse", "::" + arch]
-        proc = subprocess.run(nice + cmd, cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
-                              timeout=6 * 3600)
-        if proc.returncode != 0:
-            raise RuntimeError("Holen fehlgeschlagen: %s" % proc.stderr.decode("utf-8", "replace").strip()[-500:])
+            proc = subprocess.run(nice + ["borg", "extract", "--lock-wait", str(PVE_LOCK_WAIT), "--sparse", "::" + arch],
+                                  cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
+                                  timeout=6 * 3600)
+            if proc.returncode != 0:
+                raise RuntimeError("Holen fehlgeschlagen: %s" % proc.stderr.decode("utf-8", "replace").strip()[-500:])
         found = [os.path.join(r, d) for r, dirs, _ in os.walk(work) for d in dirs if d == name]
         if len(found) != 1:
             raise RuntimeError("Rohabbilder %s im geholten Stand nicht gefunden" % name)

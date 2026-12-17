@@ -11,7 +11,7 @@
 // Alle Zugriffe aufs System laufen über das Objekt „sys“ (Shell, Dateien, Pause). Die Auswertung der Ausgaben ist
 // reines JavaScript – damit lässt sie sich mit node testen (tests/test_macos_agent.py).
 
-const AGENT_VERSION = '0.2.8-mac';
+const AGENT_VERSION = '0.2.9-mac';
 const DIR = '/Library/Application Support/syschecker';
 const PROG = DIR + '/syschecker-agent.js';
 const CONF_FILE = DIR + '/agent.json';
@@ -1369,11 +1369,35 @@ function jobNotify(p) {
                                                    : shown.length + ' Mitteilungen angezeigt:\n' + shown.join('\n') };
 }
 
+// softwareupdate schreibt den Fortschritt als tausende Zeilen „Downloading: 12.34%“ – nur den letzten Stand behalten
+function compactProgress(text) {
+    return String(text || '').replace(/(?:(?:Downloading|Installing|Preparing|Verifying)[^:\r\n%]{0,40}:\s*[\d.,]+\s*%[ \t\r\n]*)+/g,
+        (run) => {
+            const all = run.match(/(Downloading|Installing|Preparing|Verifying)[^:\r\n%]{0,40}:\s*[\d.,]+\s*%/g);
+            return all[all.length - 1] + '\n';
+        });
+}
+
+// Auf Macs mit Apple-Chip braucht ein macOS-Update die Bestätigung eines Benutzers (oder MDM) – unbeaufsichtigt
+// lädt softwareupdate es stundenlang herunter, fragt dann nach dem Passwort und bricht ab
+function needsConfirmation(u, arch) {
+    return arch === 'arm64' && /^macos/i.test(u.label || '');
+}
+
 function jobUpgrade(params) {
     const before = getUpdates(true);
-    const flag = params.security_only ? '--recommended' : '--all';
-    const r = sh('/usr/sbin/softwareupdate --install ' + flag + ' --agree-to-license', { stderr: true, timeout: 7200 });
-    const text = r.out.trim();
+    const arch = out('/usr/bin/uname -m');
+    const wanted = params.security_only ? before.filter(u => u.security) : before;
+    const skipped = wanted.filter(u => needsConfirmation(u, arch));
+    const labels = wanted.filter(u => !needsConfirmation(u, arch)).map(u => u.label);
+    const skipNote = skipped.length ? '\nÜbersprungen (braucht die Bestätigung eines Benutzers am Mac oder MDM): ' +
+        skipped.map(u => u.name).join(', ') + '\nAm Mac: Systemeinstellungen → Allgemein → Softwareupdate.' : '';
+    if (skipped.length && !labels.length) {
+        return { ok: true, output: 'Nichts unbeaufsichtigt installierbar.' + skipNote + '\nNoch offen: ' + before.length };
+    }
+    const what = skipped.length ? labels.map(q).join(' ') : (params.security_only ? '--recommended' : '--all');
+    const r = sh('/usr/sbin/softwareupdate --install ' + what + ' --agree-to-license', { stderr: true, timeout: 7200 });
+    const text = compactProgress(r.out).trim();
     const after = getUpdates(true);
     if (before.some(u => u.restart) && /restart|neustart/i.test(text)) {
         writePrivate(REBOOT_FLAG, JSON.stringify({ boot_time: parseSysctlSec(out('/usr/sbin/sysctl -n kern.boottime')),
@@ -1384,7 +1408,7 @@ function jobUpgrade(params) {
         hint = '\nHinweis: macOS-Updates brauchen auf Macs mit Apple-Chip die Bestätigung eines Benutzers (oder MDM). ' +
                'Am Mac: Systemeinstellungen → Allgemein → Softwareupdate.';
     }
-    return { ok: r.code === 0, output: (text || 'Keine Ausgabe') + '\nNoch offen: ' + after.length + hint };
+    return { ok: r.code === 0, output: (text || 'Keine Ausgabe') + skipNote + '\nNoch offen: ' + after.length + hint };
 }
 
 function jobReboot(job) {
@@ -1506,6 +1530,11 @@ function jobHarden(params) {
     return { ok: r.code === 0, output: h[0] + (r.code === 0 ? ' – erledigt.' : ' – fehlgeschlagen.') + (r.out.trim() ? '\n' + r.out.trim() : '') };
 }
 
+// Lange Ausgaben: das Ende ist wichtiger (Ergebnis, Fehler) – Anfang und Ende behalten
+function clipOutput(text) {
+    return text.length > 60000 ? text.slice(0, 4000) + '\n[… gekürzt …]\n' + text.slice(-56000) : text;
+}
+
 function runJobFile(file) {
     const job = readJson(file, null);
     let res;
@@ -1524,7 +1553,7 @@ function runJobFile(file) {
         }
     } catch (e) { res = { ok: false, output: e.message }; }
     const result = { id: job.id, type: job.type, status: res.ok ? 'success' : 'failed', restart: !!res.restart,
-                     exit_code: res.ok ? 0 : 1, output: String(res.output || '') };
+                     exit_code: res.ok ? 0 : 1, output: clipOutput(String(res.output || '')) };
     writePrivate(file.replace(/\.json$/, '.result.json'), JSON.stringify(result));
 }
 

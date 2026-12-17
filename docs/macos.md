@@ -4,7 +4,7 @@ Macs (Notebooks, Arbeitsplätze) bindet syschecker **nur als Client** ein: keine
 statt offline, Jobs ohne Wartungsfenster, verwaist nach N Tagen – wie Windows- und Linux-Clients (siehe
 [clients.md](clients.md)). Eine Server-Rolle für Macs gibt es nicht.
 
-> **Stand:** macOS-Agent 0.2.8-mac. Läuft auf einem ersten echten Mac (macOS 15, Apple-Chip): Installation, Inventar,
+> **Stand:** macOS-Agent 0.2.9-mac. Läuft auf einem ersten echten Mac (macOS 15, Apple-Chip): Installation, Inventar,
 > Jobs, Mitteilungen. Auswertung der Befehlsausgaben, Signaturprüfung und Installationsskript sind zusätzlich mit
 > nachgebildeten macOS-Befehlen getestet. Neue Funktionen bitte erst auf einem Test-Mac ausprobieren.
 
@@ -119,7 +119,11 @@ wir ab.
 - **Updates installieren** (Job „Updates installieren“, auch per Zeitplan/Rollout): `softwareupdate --install`
   (`--recommended` bei „nur Sicherheitsupdates“). **Wichtig:** Auf Macs mit **Apple-Chip** brauchen macOS-Updates die
   Bestätigung eines Benutzers oder ein MDM – der Job installiert, was ohne geht (Safari, XProtect …), und meldet den
-  Rest. Für macOS-Updates auf Apple-Chip-Macs ist das MDM (Declarative Device Management) der richtige Weg.
+  Rest. Ab 0.2.9-mac lädt er solche macOS-Updates gar nicht erst herunter (sonst lief `softwareupdate` nachts
+  stundenlang, fragte nach dem Passwort und brach ab), sondern nennt sie unter „Übersprungen“; bleibt nur so ein
+  Update übrig, endet der Job erfolgreich mit „Nichts unbeaufsichtigt installierbar“. Fortschrittszeilen fasst er
+  auf den letzten Stand zusammen, lange Ausgaben behalten Anfang und Ende (Ergebnis und Fehler stehen am Schluss).
+  Für macOS-Updates auf Apple-Chip-Macs ist das MDM (Declarative Device Management) der richtige Weg.
 - **Neustart:** der angemeldete Benutzer bekommt vorher eine Mitteilung (Vorwarnzeit aus den Client-Einstellungen).
 - **Ohne MDM bleibt es analog:** macOS-Updates auf Apple-Chip-Macs und Programm-Updates installiert der Benutzer. Damit es nicht liegen bleibt: Knopf **„Benutzer erinnern“** (Reiter Updates, oder flottenweit unter *Veraltete Programme*) schickt ihm eine Mitteilung mit den ausstehenden Updates (Job `mac_notify`) – ab Agent 0.2.1-mac **je Programm eine
   kurze Mitteilung** („Update: Firefox – 128.0 → 131.0 · bitte aktualisieren“, macOS-Updates als eigene, höchstens 8,

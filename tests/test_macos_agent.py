@@ -241,7 +241,7 @@ process.stdout.write(JSON.stringify(r));
 def test_signature_check_matches_server(app, client):
     """Der Agent prüft die Signatur des ausgelieferten Agents mit dem Server-Schlüssel – und lehnt Änderungen ab."""
     rel = signing.macos_release(app.state.settings)
-    assert rel["version"] == "0.2.8-mac" and rel["sig"]
+    assert rel["version"] == "0.2.9-mac" and rel["sig"]
     code = client.get("/macos/syschecker-agent.js").content
     sig = client.get("/macos/syschecker-agent.js.sig").text.strip()
     assert signing.verify(base64.b64decode(rel["pubkey"]), code, base64.b64decode(sig))
@@ -254,7 +254,7 @@ process.stdout.write(JSON.stringify([a.verifyEd25519(pub, msg, sig), a.verifyEd2
     r = subprocess.run([NODE, "-e", script, AGENT, rel["pubkey"], sig, base64.b64encode(code).decode()],
                        capture_output=True, text=True, timeout=60)
     assert json.loads(r.stdout) == [True, False], r.stderr
-    assert client.get("/macos/agent-version").json() == {"version": "0.2.8-mac"}
+    assert client.get("/macos/agent-version").json() == {"version": "0.2.9-mac"}
 
 
 @needs_node
@@ -281,6 +281,54 @@ def test_jobs_in_agent(tmp_path):
     out = run_node(tmp_path, job={"id": 11, "type": "autoupdate_set", "params": {"enabled": True}})
     assert sum("defaults write" in c for c in out["calls"]) == 6
 
+
+
+def _upgrade(tmp_path, install_out, arch="arm64", listing=SOFTWAREUPDATE, security_only=True):
+    cmds = [("softwareupdate --install", install_out), ("uname -m", arch), ("softwareupdate -l", listing)] + CMDS
+    return run_node(tmp_path, cmds=cmds, job={"id": 20, "type": "upgrade", "params": {"security_only": security_only}})
+
+
+@needs_node
+def test_upgrade_skips_macos_updates_on_apple_silicon(tmp_path):
+    """Apple-Chip: macOS-Updates brauchen die Bestätigung eines Benutzers – nicht nachts stundenlang laden, sondern
+    auslassen und nennen; die Fortschrittszeilen von softwareupdate schrumpfen auf den letzten Stand."""
+    progress = "".join("Downloading: %.2f%%\n" % (i / 3) for i in range(1, 301))
+    out = _upgrade(tmp_path, "Software Update Tool\n\nFinding available software\nDownloading Safari\n" + progress +
+                   "Downloading: 100.00%\rDone with Safari\nDone.\n")
+    res = out["result"]
+    installs = [c for c in out["calls"] if "--install" in c]
+    assert installs == ["/usr/sbin/softwareupdate --install 'Safari18.1SonomaAuto-18.1' --agree-to-license"]
+    assert res["status"] == "success"
+    assert res["output"].count("Downloading:") == 1 and "Downloading: 100.00%\nDone with Safari" in res["output"]
+    assert "Übersprungen (braucht die Bestätigung eines Benutzers am Mac oder MDM): macOS Sonoma 14.7.1 14.7.1" in res["output"]
+    # nur ein macOS-Update offen: gar nichts laden, Job erfolgreich mit Begründung
+    only_os = SOFTWAREUPDATE.split("* Label: Safari")[0]
+    out = _upgrade(tmp_path, "darf nicht laufen", listing=only_os)
+    assert not any("--install" in c for c in out["calls"])
+    assert out["result"]["status"] == "success"
+    assert out["result"]["output"].startswith("Nichts unbeaufsichtigt installierbar.\nÜbersprungen")
+
+
+@needs_node
+def test_upgrade_on_intel_and_long_output(tmp_path):
+    """Intel-Macs installieren wie bisher alles Empfohlene; lange Ausgaben behalten das Ende (Ergebnis, Fehler)."""
+    long = "".join("Zeile %d mit etwas Text, damit es lang wird\n" % i for i in range(3000)) + "Error: Ende mit Fehler\n"
+    out = _upgrade(tmp_path, long, arch="x86_64")
+    assert any(c.endswith("softwareupdate --install --recommended --agree-to-license") for c in out["calls"])
+    text = out["result"]["output"]
+    assert len(text) <= 60100 and "[… gekürzt …]" in text and text.startswith("Zeile 0 ")
+    assert "Error: Ende mit Fehler\nNoch offen: 3" in text
+    out = _upgrade(tmp_path, "Done.", arch="x86_64", security_only=False)
+    assert any(c.endswith("softwareupdate --install --all --agree-to-license") for c in out["calls"])
+
+
+def test_server_keeps_the_end_of_long_job_output():
+    from syschecker_server.db import clip_output
+    assert clip_output(None) == "" and clip_output("kurz") == "kurz"
+    text = "A" * 150000 + "Fehler am Ende"
+    clipped = clip_output(text)
+    assert len(clipped) <= 100000 and clipped.startswith("A" * 1000) and clipped.endswith("Fehler am Ende")
+    assert "[… gekürzt …]" in clipped
 
 SPAWN_HARNESS = r"""
 // startJob/sendJobResults mit echter Shell: Pfade auf tmp umgebogen, osascript durch ein Skript ersetzt
@@ -413,9 +461,9 @@ def test_server_side(app, client, api, web, tmp_path):
     assert "macbook-anna" not in web.get("/clients?filter=linux").text
     # Über-Seite und Fußzeile
     about = api.get("/api/v1/about").json()
-    assert about["macos_agent"]["version"] == "0.2.8-mac" and about["macos_agent"]["signed"]
-    assert {"os": "macOS", "version": "0.2.8-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
-    assert "macOS-Agent 0.2.8-mac" in web.get("/").text
+    assert about["macos_agent"]["version"] == "0.2.9-mac" and about["macos_agent"]["signed"]
+    assert {"os": "macOS", "version": "0.2.9-mac", "hosts": 1, "state": "aktuell"} in about["agents_in_use"]
+    assert "macOS-Agent 0.2.9-mac" in web.get("/").text
     # Metriken
     assert 'syschecker_hosts{role="client",os="macos",status="online"} 1' in api.get("/api/v1/metrics").text
     # Support-Ende: macOS 13 eingebaut abgelaufen

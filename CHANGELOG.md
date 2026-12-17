@@ -298,6 +298,15 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.32**: Wiederherstellungstest wartet beim Holen vom externen Ziel bis zu 45 Minuten, wenn das
+  Restic-/Borg-Repository gerade gesperrt ist (Aufräumen oder Prüfung der nächtlichen Sicherung), und entfernt dabei
+  veraltete Sperren. Bleibt die Sperre, steht im Ergebnis ein klarer Satz (wer sperrt, seit wann) statt nur „the
+  `unlock` command can be used to remove stale locks“ – auch bei älteren Agents übersetzt der Server die Meldung.
+  Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.
+- macOS-Agent **0.2.9-mac**: „Updates installieren“ lässt auf Macs mit Apple-Chip macOS-Updates aus, die ohnehin die
+  Bestätigung eines Benutzers brauchen (vorher lud `softwareupdate` sie nachts stundenlang herunter, fragte nach dem
+  Passwort und brach ab), und nennt sie im Ergebnis. Die tausenden Fortschrittszeilen („Downloading: 12.34%“) sind
+  auf den letzten Stand zusammengefasst; lange Ausgaben behalten Anfang und Ende.
 - Linux-Agent **0.11.31**: Upload-Hook entfernt bei Restic vor Sicherung, Aufräumen und Prüfung veraltete Sperren
   (`restic unlock`) – ein abgebrochener Lauf blockiert die Prüfung am Ziel nicht mehr („the `unlock` command can be
   used to remove stale locks“). Wiederherstellungstest von Restic: Holen mit `restic restore` statt `restic dump`

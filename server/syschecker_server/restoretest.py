@@ -302,6 +302,24 @@ def _fetch_host(db: Database, client, vm: dict, t: dict) -> tuple[dict, str]:
     return h, cluster_nodes[_short(h["hostname"])]
 
 
+def _fetch_error(lines: list[str], status: str) -> str:
+    """Fehler des Holens als ein Satz. Restic-Sperre (Agent vor 0.11.32 liefert restics mehrzeilige Meldung, deren
+    letzte Zeile nur „the `unlock` command can be used …“ ist): wer sperrt seit wann und was zu tun ist."""
+    text = "\n".join(lines)
+    if "repository is already locked" in text or "unable to create lock" in text:
+        who = re.search(r"locked (exclusively )?by PID (\d+) on (\S+)", text)
+        since = re.search(r"lock was created at ([0-9-]+ [0-9:]+)[^(]*\(([^)]*?) ago\)", text)
+        if who and since:
+            pid, host, at, age = who.group(2), who.group(3), since.group(1), since.group(2)
+            return (f"das Restic-Repository am Ziel ist gesperrt (von PID {pid} auf {host}, seit {at}, vor {age}) – "
+                    "meist läuft gerade das Aufräumen oder Prüfen der Sicherung; der nächste Test versucht es erneut. "
+                    "Ab Agent 0.11.32 wartet der Node bis zu 45 Minuten auf die Freigabe")
+        return ("das Restic-Repository am Ziel ist gesperrt – meist läuft gerade das Aufräumen oder Prüfen der "
+                "Sicherung; der nächste Test versucht es erneut. Ab Agent 0.11.32 wartet der Node bis zu 45 Minuten "
+                "auf die Freigabe")
+    return lines[-1] if lines else status or "?"
+
+
 def _wait_job(db: Database, jid: int, timeout: float = FETCH_WAIT) -> dict:
     deadline = time.time() + timeout
     from . import tasks
@@ -356,7 +374,7 @@ def test_vm_external(db: Database, client, vm: dict, p: dict, t: dict, log=_nolo
     got = next((x.split(FETCH_OK, 1)[1].split() for x in lines if FETCH_OK in x), None)
     if job.get("status") != "success" or not got:
         out["message"] = (f"Holen vom Ziel „{t['name']}“ auf {node} fehlgeschlagen (Job #{jid}): "
-                          + (lines[-1] if lines else job.get("status") or "?"))[:480]
+                          + _fetch_error(lines, job.get("status") or ""))[:600]
         out["duration"] = int(time.time() - started)
         return out
     volid = f"{storage}:backup/{got[0]}"

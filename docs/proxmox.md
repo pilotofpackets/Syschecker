@@ -473,7 +473,7 @@ wählen (API: `restore_source` = ID des Ziels). Je VM holt ein Proxmox-Node mit 
 ist dort eingerichtet – bevorzugt der Node der VM) den **neuesten Stand** vom Ziel in die Zwischenablage (Auftrag
 *Sicherung vom externen Ziel holen*, unter Jobs zu sehen). Vorher prüft der Agent den Platz: Bleiben danach nicht
 mindestens 5 GiB bzw. 10 % des Dateisystems frei, holt er nichts und der Test schlägt mit Begründung fehl. Er arbeitet
-mit niedriger Priorität (`nice`/`ionice`), der Node läuft normal weiter. Restic-Stände holt er mit `restic restore` (mehrere Teile gleichzeitig, deutlich schneller als `restic dump`; ab Agent 0.11.31). Aus der geholten Datei entsteht die Test-VM wie
+mit niedriger Priorität (`nice`/`ionice`), der Node läuft normal weiter. Restic-Stände holt er mit `restic restore` (mehrere Teile gleichzeitig, deutlich schneller als `restic dump`; ab Agent 0.11.31). Ist das Repository am Ziel gerade gesperrt (Aufräumen oder Prüfung der nächtlichen Sicherung läuft), wartet er ab Agent 0.11.32 bis zu 45 Minuten auf die Freigabe und entfernt dabei veraltete Sperren (Borg: `--lock-wait`); bleibt die Sperre, nennt das Ergebnis, wer sperrt und seit wann. Aus der geholten Datei entsteht die Test-VM wie
 oben, danach löscht syschecker die Datei wieder über die Proxmox-API. Die Zugangsdaten stehen nie im Auftrag – der Agent
 nimmt die Einrichtung auf dem Node. Welche Stände es gibt, kennt syschecker aus der Liste, die der Node nach jedem
 Sicherungslauf meldet.

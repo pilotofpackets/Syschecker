@@ -239,12 +239,17 @@ class Catalog:
                 return (found[0], found[1]) if found else None
             return None
         best: tuple[int, str] | None = None
-        for i in range(len(text) - 1, 3, -1):                    # längster bekannter Anfang (endet mit Leerzeichen)
+        start: tuple[int, str, int] | None = None
+        for i in range(len(text) - 1, 3, -1):                    # bekannter Anfang (endet mit Leerzeichen) …
             if text[i - 1] == " ":
-                hit = known(text[:i], text[:i].endswith((": ", "– ")))
-                if hit and (best is None or hit[0] > best[0]):
-                    best = (hit[0], hit[1] + self.translate(text[i:]))
-                    break
+                plain = not text[:i].endswith((": ", "– "))
+                hit = known(text[:i], not plain)
+                if hit and (start is None or hit[0] > start[0]):  # … mit dem meisten festen Text (nicht „{0} auf {1}“)
+                    start = (hit[0], hit[1], i)
+                    if plain:                                     # feste Bezeichnung: der längste passt
+                        break
+        if start:
+            best = (start[0], start[1] + self.translate(text[start[2]:]))
         for i in range(1, len(text) - 3):                         # längstes bekanntes Ende
             if text[i] == " " or text[i:i + 2] == ", ":
                 hit = known(text[i:], text[i:i + 2] in (", ", " –", " ("))

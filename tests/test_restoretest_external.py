@@ -228,3 +228,72 @@ def test_agent_fetch_reassembles_raw_images(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="vma fehlt"):
         agent.pve_restore_fetch({"storage": "box-up", "item": item})
     assert list(dump.iterdir()) == []
+
+
+LOCKED = ("unable to create lock in backend: repository is already locked exclusively by PID 4711 on pve by root "
+          "(UID 0, GID 0)\nlock was created at 2026-12-17 03:05:12 (25m3.2s ago)\nstorage ID 1a2b3c4d\n"
+          "the `unlock` command can be used to remove stale locks\n")
+
+
+def _locked_restic(tmp_path, monkeypatch, fails):
+    """Restic, das die ersten `fails` Aufrufe mit „repository is already locked“ abbricht."""
+    monkeypatch.setattr(agent, "PVE_CONF_DIR", str(tmp_path / "conf"))
+    (tmp_path / "conf").mkdir()
+    (tmp_path / "conf" / "box-up.conf").write_text("MODE=restic\nREPO='s3:https://s3.example/b'\nKEEP=7\n"
+                                                   "PASSFILE=/etc/x.pass\n")
+    dump = tmp_path / "dump"
+    dump.mkdir()
+    calls = []
+
+    def run(cmd, timeout=600, env=None, check=False):
+        calls.append(list(cmd))
+        if cmd[:2] == ["pvesm", "path"]:
+            return 0, str(dump / cmd[2].split("/", 1)[1]) + "\n", ""
+        return 0, "", ""
+    monkeypatch.setattr(agent, "run", run)
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (tmp_path / "locked.txt").write_text(LOCKED)
+    (fake_bin / "restic").write_text(
+        "#!/bin/bash\nn=$(cat %(c)s 2>/dev/null || echo 0); echo $((n+1)) > %(c)s\n"
+        "if [ \"$n\" -lt %(f)d ]; then cat %(l)s >&2; exit 1; fi\n"
+        "d=\"$4/var/lib/vz/box-up/dump\"\nmkdir -p \"$d\"\nprintf 'VMA-DATEN' > \"$d/%(n)s\"\n"
+        % {"c": tmp_path / "count", "f": fails, "l": tmp_path / "locked.txt", "n": NAME})
+    (fake_bin / "restic").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ['PATH']}")
+    monkeypatch.setattr(agent, "PVE_FETCH_RESERVE", 0)
+    monkeypatch.setattr(agent, "PVE_FETCH_RESERVE_PCT", 0)
+    monkeypatch.setattr(agent, "PVE_LOCK_POLL", 0)
+    item = {"id": "a1b2c3d4", "name": NAME, "path": "/var/lib/vz/box-up/dump/" + NAME, "size": 9}
+    return dump, calls, item
+
+
+def test_agent_fetch_waits_while_restic_repository_is_locked(tmp_path, monkeypatch):
+    """Gesperrtes Repository (Aufräumen der Sicherung läuft): veraltete Sperren entfernen und warten statt sofort
+    aufzugeben."""
+    dump, calls, item = _locked_restic(tmp_path, monkeypatch, fails=2)
+    rc, out, _ = agent.pve_restore_fetch({"storage": "box-up", "item": item})
+    assert rc == 0 and out.startswith(f"syschecker-fetch: OK {TNAME} 9")
+    assert (dump / TNAME).read_bytes() == b"VMA-DATEN"
+    assert [c for c in calls if c[-1] == "unlock"] == [["restic", "unlock"]] * 2          # nur veraltete Sperren
+
+
+def test_agent_fetch_explains_a_lasting_restic_lock(tmp_path, monkeypatch):
+    import pytest
+    dump, calls, item = _locked_restic(tmp_path, monkeypatch, fails=99)
+    monkeypatch.setattr(agent, "PVE_LOCK_WAIT", 0)
+    with pytest.raises(RuntimeError) as err:
+        agent.pve_restore_fetch({"storage": "box-up", "item": item})
+    msg = str(err.value)
+    assert "\n" not in msg and "das Restic-Repository am Ziel ist gesperrt (von PID 4711 auf pve" in msg
+    assert "seit 2026-12-17 03:05:12, vor 25m3.2s" in msg and "restic unlock" in msg
+    assert not list(dump.iterdir())                                                       # nichts liegen geblieben
+
+
+def test_server_explains_restic_lock_of_older_agents():
+    lines = ["Fehler: Holen fehlgeschlagen: " + LOCKED.splitlines()[0]] + LOCKED.splitlines()[1:]
+    msg = restoretest._fetch_error(lines, "failed")
+    assert msg.startswith("das Restic-Repository am Ziel ist gesperrt (von PID 4711 auf pve, seit "
+                          "2026-12-17 03:05:12, vor 25m3.2s)") and "0.11.32" in msg
+    assert restoretest._fetch_error(["a", "Holen fehlgeschlagen: Netz weg"], "failed") == "Holen fehlgeschlagen: Netz weg"
+    assert restoretest._fetch_error([], "cancelled") == "cancelled"

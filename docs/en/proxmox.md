@@ -707,7 +707,7 @@ later, target set up there – preferably the VM's node) fetches the **newest ba
 storage (job *Fetch backup from the external target*, visible under Jobs). The agent checks the space first: if at
 least 5 GiB or 10 % of the file system would not stay free afterwards, it fetches nothing and the test fails with the
 reason. It runs at low priority (`nice`/`ionice`), the node keeps running normally. Restic snapshots are fetched with
-`restic restore` (several parts at once, much faster than `restic dump`; agent 0.11.31 or later). The test VM is created from the
+`restic restore` (several parts at once, much faster than `restic dump`; agent 0.11.31 or later). If the repository at the target is locked right now (the cleanup or check of the nightly backup is running), the agent waits up to 45 minutes for the lock to be released and removes stale locks meanwhile (Borg: `--lock-wait`; agent 0.11.32 or later); if the lock stays, the result says who holds it and since when. The test VM is created from the
 fetched file as above, afterwards syschecker deletes the file again via the Proxmox API. Credentials are never part of
 the job – the agent uses the setup on the node. syschecker knows the available backups from the list the node reports
 after every backup run.

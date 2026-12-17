@@ -1366,6 +1366,16 @@ def _one_per_name(packages: list) -> list:
     return out
 
 
+
+def clip_output(output, limit=100000):
+    """Job-Ausgabe begrenzen: Anfang und Ende behalten – am Ende stehen Ergebnis und Fehler."""
+    if not output:
+        return ""
+    if len(output) <= limit:
+        return output
+    head = limit // 5
+    return output[:head] + "\n[… gekürzt …]\n" + output[-(limit - head - 20):]
+
 class Database:
     """Datenhaltung: SQLite-Datei (Standard) oder PostgreSQL (``SYSCHECKER_DATABASE_URL``, siehe pgsql.py)."""
 
@@ -2187,7 +2197,7 @@ class Database:
             status = "failed"
         cur = self.execute("UPDATE jobs SET status = ?, exit_code = ?, output = ?, finished_at = ? "
                            "WHERE id = ? AND host_id = ? AND status = 'running'",
-                           (status, exit_code, output[:100000] if output else "", now(), job_id, host_id))
+                           (status, exit_code, clip_output(output), now(), job_id, host_id))
         if cur.rowcount and status == "success":
             self.resolve_failed_by(job_id)
         return cur.rowcount > 0
