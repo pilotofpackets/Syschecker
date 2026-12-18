@@ -17,3 +17,4 @@ deploy/tls/*
 # Test-Installation (tools/test-install.sh) – enthält das Admin-Passwort
 deploy/.env.test
 deploy/.env
+*.whl
