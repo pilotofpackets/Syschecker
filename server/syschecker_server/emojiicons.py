@@ -22,6 +22,7 @@ MAP = {
     "📄": "file", "📸": "camera", "🧪": "flask", "🔍": "search", "⌕": "search", "✎": "edit", "🩹": "check",
     "📏": "list", "▤": "list", "💡": "info", "⚡": "zap", "⛔": "ban", "🚫": "ban", "➕": "plus", "♥": "heart",
     "▦": "grid", "🤖": "bot", "✉": "mail", "📨": "mail", "📥": "inbox", "✈": "send", "🦠": "bug", "🧹": "broom",
+    "❓": "help", "📖": "book", "🧭": "compass",
     "🔴": "dot", "🟠": "dot", "🔵": "dot", "🟢": "dot",
 }
 COLORS = {"🔴": "var(--crit)", "🟠": "var(--warn)", "🔵": "var(--accent)", "🟢": "var(--ok)", "✓": "", "✕": ""}

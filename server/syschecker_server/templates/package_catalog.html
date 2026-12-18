@@ -2,12 +2,15 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Paketkatalog{% endblock %}
 {% block content %}
-{{ m.page_head('Paketkatalog', 'Pakete, die installiert werden dürfen. Profile, Baupläne, VM-Vorlagen und Installations-Aufträge wählen daraus aus – kein Freitext. Heißt ein Paket auf Rocky/Alma/SUSE anders, den RPM-Namen eintragen.') }}
+{% call m.page_head('Paketkatalog', 'Pakete, die installiert werden dürfen. Profile, Baupläne, VM-Vorlagen und Installations-Aufträge wählen daraus aus – kein Freitext. Heißt ein Paket auf Rocky/Alma/SUSE anders, den RPM-Namen eintragen.') %}
+  {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-pkg-import">Aus dem Bestand übernehmen</button>
+  <button type="button" data-open="dlg-pkg-new">➕ Paket anlegen</button>{% endif %}
+{% endcall %}
 
 <div class="panel">
   <form method="post" action="/package-catalog/settings" class="form-row">
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="only" value="1" {{ 'checked' if only }} {{ 'disabled' if not can('admin') }}>
-      Installationen nur aus dem Katalog erlauben {% if not count %}<span class="muted">(gilt, sobald der Katalog Einträge hat)</span>{% endif %}</label>
+      <span>Installationen nur aus dem Katalog erlauben {% if not count %}<span class="muted">(gilt, sobald der Katalog Einträge hat)</span>{% endif %}</span></label>
     {% if can('admin') %}<button type="submit" class="secondary small">Speichern</button>{% endif %}
   </form>
 </div>
@@ -19,40 +22,39 @@
     {% for cat, items in groups %}<tr><td colspan="5" class="muted" style="font-size:12px;text-transform:uppercase;padding-top:12px">{{ cat }}</td></tr>
       {% for e in items %}<tr><td class="mono">{{ e.name }}</td><td>{{ e.label }}</td><td class="mono">{{ e.rpm_name or '' }}</td><td class="muted">{{ e.description }}</td>
         {% if can('admin') %}<td><form class="inline" method="post" action="/package-catalog/{{ e.name|urlq }}/delete" data-confirm="{{ e.name }} aus dem Katalog entfernen? Bestehende Profile/Baupläne behalten es (als „nicht im Katalog“ markiert)."><button class="small secondary" type="submit">entfernen</button></form></td>{% endif %}</tr>{% endfor %}
-    {% else %}<tr><td colspan="5" class="muted">Noch leer – unten Pakete anlegen oder aus dem Bestand übernehmen.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="5" class="muted">Noch leer – oben „Paket anlegen“ oder „Aus dem Bestand übernehmen“.</td></tr>{% endfor %}
   </table>
 </div>
 
 {% if can('admin') %}
-<div class="cols">
-<div class="panel">
-  <h2 style="margin-top:0">Paket anlegen</h2>
-  <form method="post" action="/package-catalog">
-    <div class="fields">
-      <label class="field">Paketname (Debian/Ubuntu)<input name="name" required placeholder="htop"></label>
-      <label class="field">Anzeigename<input name="label" placeholder="Prozessmonitor"></label>
-      <label class="field">Kategorie<input name="category" list="pkgcats" placeholder="Allgemein"><datalist id="pkgcats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist></label>
-      <label class="field">RPM-Name (falls abweichend)<input name="rpm_name" placeholder="z. B. vim-enhanced"></label>
-    </div>
-    <label class="field" style="margin-top:6px">Beschreibung<input name="description"></label>
-    <button type="submit" style="margin-top:8px">Speichern</button>
-  </form>
-</div>
-<div class="panel">
-  <h2 style="margin-top:0">Aus dem Bestand übernehmen</h2>
-  <form method="get" action="/package-catalog" class="form-row"><input type="search" name="q" value="{{ q }}" placeholder="auf den Hosts installierte Pakete suchen"><button class="secondary" type="submit">Suchen</button></form>
-  {% if suggestions %}
-  <form method="post" action="/package-catalog/import" style="margin-top:8px">
-    <div style="max-height:260px;overflow:auto">{% for s in suggestions %}<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="names" value="{{ s.name }}"> <span class="mono">{{ s.name }}</span> <span class="muted">auf {{ (s.hosts)|count('Host|Hosts') }}</span></label>{% endfor %}</div>
-    <div class="form-row" style="margin-top:8px"><label>Kategorie<input name="category" list="pkgcats" placeholder="Allgemein"></label><button type="submit">Ausgewählte übernehmen</button></div>
-  </form>
-  {% elif q %}<p class="muted">Nichts gefunden.</p>{% endif %}
-</div>
-</div>
+{% call m.drawer('dlg-pkg-new', 'Paket anlegen', 'Darf danach in Profilen, Bauplänen und Aufträgen gewählt werden', '/package-catalog') %}
+  <label class="dfield"><span class="dlabel">Paketname (Debian/Ubuntu)</span><input name="name" required placeholder="htop"></label>
+  <label class="dfield"><span class="dlabel">Anzeigename</span><input name="label" placeholder="Prozessmonitor"></label>
+  <label class="dfield"><span class="dlabel">Kategorie</span><input name="category" list="pkgcats" placeholder="Allgemein"></label>
+  <label class="dfield"><span class="dlabel">RPM-Name (falls abweichend)</span><input name="rpm_name" placeholder="z. B. vim-enhanced"><span class="help">Nur nötig, wenn das Paket auf Rocky, Alma oder SUSE anders heißt.</span></label>
+  <label class="dfield"><span class="dlabel">Beschreibung</span><input name="description"></label>
+{% endcall %}
+<datalist id="pkgcats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+<dialog class="drawer" id="dlg-pkg-import" aria-labelledby="dlg-pkg-import-t">
+  <div class="drawer-head"><div><h2 id="dlg-pkg-import-t">Aus dem Bestand übernehmen</h2><div class="sub">Pakete, die auf deinen Hosts schon installiert sind</div></div>
+    <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+  <div class="drawer-body">
+    <form method="get" action="/package-catalog#dlg-pkg-import" class="form-row"><input type="search" name="q" value="{{ q }}" placeholder="auf den Hosts installierte Pakete suchen"><button class="secondary" type="submit">Suchen</button></form>
+    {% if suggestions %}
+    <form method="post" action="/package-catalog/import" id="pkg-import-form">
+      <div class="pkg-suggest">{% for s in suggestions %}<label><input type="checkbox" name="names" value="{{ s.name }}"> <span class="mono">{{ s.name }}</span> <span class="muted">auf {{ (s.hosts)|count('Host|Hosts') }}</span></label>{% endfor %}</div>
+      <label class="dfield" style="margin-top:12px"><span class="dlabel">Kategorie</span><input name="category" list="pkgcats" placeholder="Allgemein"></label>
+    </form>
+    {% elif q %}<p class="muted">Nichts gefunden.</p>{% else %}<p class="muted">Suchbegriff eingeben, z. B. „nginx“.</p>{% endif %}
+  </div>
+  <div class="drawer-foot"><button type="button" class="secondary" data-close>Abbrechen</button>
+    {% if suggestions %}<button type="submit" form="pkg-import-form">Ausgewählte übernehmen</button>{% endif %}</div>
+</dialog>
+{% if q %}<script>(function () { var d = document.getElementById("dlg-pkg-import"); if (d && d.showModal && !d.open) d.showModal(); })();</script>{% endif %}
 {% endif %}
 
 <div class="panel" id="windows">
-  <h2 style="margin-top:0">Windows-Programme ({{ win_programs|length }})</h2>
+  <div class="panel-head"><h2 style="margin:0">Windows-Programme ({{ win_programs|length }})</h2>{% if can('admin') %}<button type="button" class="secondary small" data-open="dlg-win-new">➕ Programm hinzufügen</button>{% endif %}</div>
   <p class="muted" style="margin-top:0">Für Windows-Baupläne: werden beim ersten Start der VM per <strong>winget</strong> (Windows 11) oder <strong>Chocolatey</strong> (Windows Server – winget gibt es dort nicht offiziell) installiert. Paket-IDs: <code>winget search NAME</code> bzw. <a href="https://community.chocolatey.org/packages" target="_blank" rel="noopener">community.chocolatey.org</a>.</p>
   <table>
     <tr><th>Programm</th><th>Quelle</th><th>Paket-ID</th><th>Kategorie</th><th></th></tr>
@@ -60,16 +62,13 @@
       <td>{% if can('admin') %}<form class="inline" method="post" action="/package-catalog/windows/delete"><input type="hidden" name="key" value="{{ p.manager }}:{{ p.package_id }}"><button class="small danger" type="submit">×</button></form>{% endif %}</td></tr>
     {% else %}<tr><td colspan="5" class="muted">Noch keine Windows-Programme.</td></tr>{% endfor %}
   </table>
-  {% if can('admin') %}
-  <form method="post" action="/package-catalog/windows" style="margin-top:10px">
-    <div class="fields">
-      <label class="field">Anzeigename<input name="label" placeholder="Mozilla Firefox"></label>
-      <label class="field">Quelle<select name="manager">{% for k, v in WIN_MANAGERS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
-      <label class="field">Paket-ID<input name="package_id" required placeholder="Mozilla.Firefox bzw. firefox"></label>
-      <label class="field">Kategorie<input name="category" placeholder="Allgemein"></label>
-    </div>
-    <button type="submit" style="margin-top:8px">Hinzufügen</button>
-  </form>
-  {% endif %}
 </div>
+{% if can('admin') %}
+{% call m.drawer('dlg-win-new', 'Windows-Programm hinzufügen', 'Wird von Windows-Bauplänen beim ersten Start installiert', '/package-catalog/windows', submit='Hinzufügen') %}
+  <label class="dfield"><span class="dlabel">Anzeigename</span><input name="label" placeholder="Mozilla Firefox"></label>
+  <label class="dfield"><span class="dlabel">Quelle</span><select name="manager">{% for k, v in WIN_MANAGERS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label class="dfield"><span class="dlabel">Paket-ID</span><input name="package_id" required placeholder="Mozilla.Firefox bzw. firefox"><span class="help">Finden mit <code>winget search NAME</code> bzw. auf community.chocolatey.org.</span></label>
+  <label class="dfield"><span class="dlabel">Kategorie</span><input name="category" placeholder="Allgemein"></label>
+{% endcall %}
+{% endif %}
 {% endblock %}

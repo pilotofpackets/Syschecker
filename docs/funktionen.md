@@ -254,6 +254,10 @@ Eigenes Repository; [app.md](app.md), [ios.md](ios.md)
 
 - **Installation** per Docker Compose oder ohne Docker; **Einrichtungsassistent** (*Verwaltung → Einrichtung*).
   [INSTALL.md](../INSTALL.md)
+- **Eingebaute Hilfe:** der Knopf **❓** oben rechts (oder die Taste <kbd>?</kbd>) erklärt die aktuelle Seite – worum
+  es geht, wie man vorgeht, die Begriffe darauf. Das **Hilfe-Center** (*Übersicht → Hilfe & erste Schritte*, `/help`)
+  bündelt erste Schritte, alle Bereiche, die Farben, ein Glossar und häufige Fragen, mit Suche; Deutsch und Englisch.
+- **Bedienung auf dem Handy:** unter 900 px Breite klappt das Hauptmenü über den Knopf *Menü* auf.
 - **Datenbank** SQLite oder PostgreSQL; **Standby-Server** und **mehrere Server hinter einem Load Balancer**;
   getrennte Prozess-Rollen (web, ingest, worker). [standby.md](standby.md), [architektur.md](architektur.md)
 - **Updates von syschecker per Knopf** – nur signierte Releases; signierte Agents (Ed25519), SBOM.

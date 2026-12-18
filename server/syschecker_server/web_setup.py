@@ -1,4 +1,4 @@
-"""Web und API: Einrichtung Schritt für Schritt (setupwizard.py)."""
+"""Web und API: Einrichtung Schritt für Schritt (setupwizard.py) und das Hilfe-Center (helpcontent.py)."""
 
 from __future__ import annotations
 
@@ -39,3 +39,16 @@ def api_setup(request: Request, user: str = Depends(api_role("admin")), db: Data
     ob der Hinweis auf dem Dashboard ausgeblendet ist."""
     items = setupwizard.steps(db, request.app.state.settings, user)
     return {"steps": items, "progress": setupwizard.progress(items), "dismissed": setupwizard.dismissed(db)}
+
+
+@router.get("/help", response_class=HTMLResponse)
+def help_page(request: Request, user: str = Depends(web_role("viewer")), db: Database = Depends(get_db)):
+    """Hilfe-Center: erste Schritte, alle Bereiche, Begriffe, häufige Fragen (Inhalt: helpcontent.py)."""
+    from . import helpcontent, i18n
+    from .deps import current_user
+    me = current_user(request) or {}
+    lang = i18n.remember(request, me)
+    setup = None
+    if me.get("role") == "admin":
+        setup = setupwizard.progress(setupwizard.steps(db, request.app.state.settings, user))
+    return render(request, "help.html", help=helpcontent.center(lang, me.get("role") or "viewer"), setup=setup)

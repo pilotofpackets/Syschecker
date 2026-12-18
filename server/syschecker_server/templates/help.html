@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Hilfe{% endblock %}
+{% block content %}
+{% call m.page_head('Hilfe', 'Alles für den Einstieg: was syschecker macht, wo du was findest und was die Begriffe bedeuten. Auf jeder Seite öffnet der Knopf ❓ oben rechts die passende Erklärung.') %}
+  <label class="help-search"><span class="sr-only">Hilfe durchsuchen</span>
+    <input type="search" id="help-q" placeholder="Hilfe durchsuchen, z. B. „Updates“ oder „Backup“" autocomplete="off" aria-controls="help-all"></label>
+{% endcall %}
+
+<nav class="help-jump" aria-label="Abschnitte">
+  <a href="#h-start">Erste Schritte</a><a href="#h-colors">Farben</a><a href="#h-areas">Bereiche</a><a href="#h-terms">Begriffe</a><a href="#h-faq">Häufige Fragen</a>
+</nav>
+
+<div id="help-all">
+<section class="help-sec" id="h-start" aria-labelledby="h-start-t">
+  <h2 id="h-start-t">Erste Schritte</h2>
+  <p class="muted">syschecker zeigt dir, wie es deinen Servern und Rechnern geht, und spielt auf Wunsch Updates ein. In fünf Schritten bist du startklar:</p>
+  <ol class="help-start">
+    {% for s in help.start %}
+    <li class="help-item"><a href="{{ s.href }}"><b>{{ s.title }}</b><span>{{ s.text }}</span></a></li>
+    {% endfor %}
+  </ol>
+  {% if setup %}
+  <div class="help-setup{{ ' done' if setup.complete }}">
+    <div><b>{% if setup.complete %}Die Einrichtung ist abgeschlossen.{% else %}Einrichtung: {{ setup.done }} von {{ setup.total }} Schritten erledigt{% endif %}</b>
+      <div class="setup-bar"><i style="width:{{ (100 * setup.done / (setup.total or 1))|round(1) }}%"></i></div></div>
+    <a class="btn{{ ' secondary' if setup.complete }}" href="/setup">Zur Einrichtung</a>
+  </div>
+  {% endif %}
+</section>
+
+<section class="help-sec" id="h-colors" aria-labelledby="h-colors-t">
+  <h2 id="h-colors-t">Was die Farben bedeuten</h2>
+  <div class="help-colors">
+    <div class="help-item help-color ok"><b>Grün</b><span>Alles in Ordnung – nichts zu tun.</span></div>
+    <div class="help-item help-color warn"><b>Gelb</b><span>Etwas ist offen, z. B. Updates oder ein Neustart. Bald erledigen.</span></div>
+    <div class="help-item help-color crit"><b>Rot</b><span>Offline, kritisch oder dringend. Zuerst ansehen.</span></div>
+    <div class="help-item help-color idle"><b>Grau</b><span>In Wartung oder nicht verbunden – bei Clients ganz normal.</span></div>
+  </div>
+</section>
+
+<section class="help-sec" id="h-areas" aria-labelledby="h-areas-t">
+  <h2 id="h-areas-t">Die Bereiche im Menü</h2>
+  {% for a in help.areas %}
+  <h3 class="help-area">{{ a.title }}</h3>
+  <div class="help-pages">
+    {% for p in a.pages %}
+    <details class="help-item help-page" id="hp{{ p.key|replace('/', '-') }}">
+      <summary><span class="help-page-t">{{ p.title }}</span><span class="help-page-w">{{ p.what }}</span></summary>
+      <div class="help-page-body">
+        {% if p.steps %}<ol>{% for s in p.steps %}<li>{{ s }}</li>{% endfor %}</ol>{% endif %}
+        {% if p.tips %}<ul class="help-tips-list">{% for t in p.tips %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}
+        {% if p.href %}<a class="btn small secondary" href="{{ p.href }}">Seite öffnen</a>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+
+<section class="help-sec" id="h-terms" aria-labelledby="h-terms-t">
+  <h2 id="h-terms-t">Begriffe von A bis Z</h2>
+  <dl class="help-glossary">
+    {% for g in help.glossary %}<div class="help-item" id="term-{{ g.key }}"><dt>{{ g.term }}</dt><dd>{{ g.text }}</dd></div>{% endfor %}
+  </dl>
+</section>
+
+<section class="help-sec" id="h-faq" aria-labelledby="h-faq-t">
+  <h2 id="h-faq-t">Häufige Fragen</h2>
+  <div class="help-faq">
+    {% for f in help.faq %}
+    <details class="help-item"><summary>{{ f.q }}</summary><p>{{ f.a }}</p>{% if f.href %}<a href="{{ f.href }}">Dorthin wechseln</a>{% endif %}</details>
+    {% endfor %}
+  </div>
+</section>
+</div>
+<p class="help-none muted" id="help-none" hidden>Nichts gefunden. Versuch ein anderes Wort – oder schau unter „Häufige Fragen“.</p>
+
+<p class="muted help-docs">Ausführliche Anleitungen (Installation, Agents, Proxmox, API) stehen in der Dokumentation: <a href="https://github.com/pilotofpackets/System-Checker/blob/HEAD/README.md" target="_blank" rel="noopener">README</a> · <a href="https://github.com/pilotofpackets/System-Checker/blob/HEAD/INSTALL.md" target="_blank" rel="noopener">INSTALL.md</a> · <a href="/api/docs">API</a></p>
+
+<script>
+(function () {
+  var q = document.getElementById("help-q");
+  if (!q) return;
+  var items = Array.prototype.slice.call(document.querySelectorAll("#help-all .help-item"));
+  function norm(s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+  function run() {
+    var words = norm(q.value.trim()).split(/\s+/).filter(Boolean), hits = 0;
+    items.forEach(function (el) {
+      var ok = !words.length || words.every(function (w) { return norm(el.textContent).indexOf(w) >= 0; });
+      el.hidden = !ok; if (ok) hits++;
+      if (ok && words.length && el.classList.contains("help-page")) el.open = true;
+    });
+    document.querySelectorAll("#help-all .help-sec").forEach(function (sec) {
+      sec.hidden = !!words.length && !sec.querySelector(".help-item:not([hidden])");
+    });
+    document.querySelectorAll("#help-all .help-area").forEach(function (h) {
+      var box = h.nextElementSibling;
+      h.hidden = box.hidden = !!words.length && !box.querySelector(".help-item:not([hidden])");
+    });
+    document.getElementById("help-none").hidden = hits > 0;
+  }
+  q.addEventListener("input", run);
+  if (location.hash.indexOf("#hp-") === 0 || location.hash.indexOf("#term-") === 0) {
+    var t = document.getElementById(location.hash.slice(1));
+    if (t) { if (t.tagName === "DETAILS") t.open = true; t.classList.add("help-hl"); t.scrollIntoView({block: "center"}); }
+  }
+})();
+</script>
+{% endblock %}

@@ -259,6 +259,9 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     lang = i18n.remember(request, ctx["user"])        # Konto → Cookie/Browser (Anmeldeseite) → Standard des Servers
     ctx["user_tz"] = usertz.remember(request, ctx["user"])   # Konto → Browser → Server
     ctx["lang"] = lang
+    if ctx["user"] and "page_help" not in ctx:          # Hilfe-Knopf „?“: Erklärung zur aktuellen Seite
+        from . import helpcontent
+        ctx["page_help"] = helpcontent.for_path(request.url.path, lang)
     ctx["LANG_NAMES"] = i18n.NAMES
     ctx.setdefault("default_language", i18n.default_language(request.app.state.db))
     if template == "login.html":

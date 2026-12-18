@@ -26,7 +26,8 @@
   {% set nav_groups = [
     ("Übersicht", "viewer", [("", [("Dashboard", "/dashboard", "viewer"), ("Berichte & Export", "/reports", "viewer"),
                                    ("Über syschecker", "/about", "viewer")]),
-                                   ("Betrieb", [("Bereitschaft & Alarme", "/oncall", "viewer")])], false),
+                                   ("Betrieb", [("Bereitschaft & Alarme", "/oncall", "viewer")]),
+                                   ("Hilfe", [("Hilfe & erste Schritte", "/help", "viewer")])], false),
     ("Maschinen", "viewer", [
         ("Alle Maschinen", [("Server", "/", "viewer"), ("Clients", "/clients", "viewer"), ("Inventar", "/inventory", "viewer")]),
         ("Ordnen", [("Gruppen", "/groups", "viewer"), ("Teams", "/teams", "viewer")]),
@@ -67,7 +68,8 @@
     {{- 'active' if (href == '/' and (path == '/' or path.startswith('/hosts'))) or (href == '/settings' and path == '/settings')
         or (href not in ('/', '/settings') and path.startswith(href)) -}}
   {%- endmacro %}
-  <nav aria-label="Hauptmenü">
+  <button type="button" class="iconbtn nav-toggle" id="nav-toggle" aria-controls="mainnav" aria-expanded="false" aria-label="Menü öffnen"><span class="burger" aria-hidden="true"></span>Menü</button>
+  <nav aria-label="Hauptmenü" id="mainnav">
     {% for title, role, sections, wide in nav_groups if can(role) %}
     <details class="menu">
       {% set nav_ns = namespace(active=false) %}
@@ -83,14 +85,16 @@
     {% endfor %}
   </nav>
   <div class="hdr-tools">
-    {% if open_alerts %}<a class="hdr-alarm" href="/oncall" title="Offene Alarme – bestätigen">🚨 {{ open_alerts }} {{ 'Alarm' if open_alerts == 1 else 'Alarme' }}</a>{% endif %}
+    {% if open_alerts %}<a class="hdr-alarm" href="/oncall" title="Offene Alarme – bestätigen">🚨 {{ open_alerts }} <span class="hdr-alarm-w">{{ 'Alarm' if open_alerts == 1 else 'Alarme' }}</span></a>{% endif %}
     <form method="get" action="/search" class="hdr-search"><input type="search" name="q" placeholder="Suchen …" title="Host, IP, MAC, Paket, Konto, Seriennummer …" aria-label="Suchen" value="{{ request.query_params.get('q', '') if path == '/search' else '' }}"></form>
+    <button type="button" class="iconbtn help-btn" data-open="dlg-help" title="Hilfe zu dieser Seite (Taste ?)" aria-label="Hilfe zu dieser Seite" aria-keyshortcuts="?">❓</button>
     <button type="button" class="iconbtn" id="refresh-now" title="Seite aktualisieren" aria-label="Seite aktualisieren">↻<span id="refresh-left"></span></button>
     <details class="menu usermenu">
       <summary title="{{ user.username }} · {{ ROLES[user.role] }}"><span class="avatar">{{ user.username[:1]|upper }}</span><span class="uname">{{ user.username }}</span></summary>
       <div class="menu-items right">
         <div class="menu-group"><div class="menu-sec">{{ user.username }} · {{ ROLES[user.role] }}</div>
-          <a href="/account">Mein Konto (Passwort, 2FA, API-Tokens)</a></div>
+          <a href="/account">Mein Konto (Passwort, 2FA, API-Tokens)</a>
+          <a href="/help">Hilfe & erste Schritte</a></div>
         <div class="menu-group"><div class="menu-sec">Anzeige</div>
           <label class="menu-field">Automatisch aktualisieren
             <select id="refresh-auto" aria-label="Automatisch aktualisieren">
@@ -110,6 +114,31 @@
     </details>
   </div>
 </header>
+<dialog class="drawer help-drawer" id="dlg-help" aria-labelledby="dlg-help-t">
+  <div class="drawer-head"><div><div class="sub">Hilfe{% if page_help %} · {{ page_help.area }}{% endif %}</div>
+    <h2 id="dlg-help-t">{{ page_help.title if page_help else 'Hilfe' }}</h2></div>
+    <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+  <div class="drawer-body help-body">
+    {% if page_help %}
+    <p class="help-what">{{ page_help.what }}</p>
+    {% if page_help.steps %}<section><h3>So gehst du vor</h3>
+      <ol class="help-steps">{% for s in page_help.steps %}<li>{{ s }}</li>{% endfor %}</ol></section>{% endif %}
+    {% if page_help.tips %}<section class="help-tips"><h3>💡 Gut zu wissen</h3>
+      <ul>{% for t in page_help.tips %}<li>{{ t }}</li>{% endfor %}</ul></section>{% endif %}
+    {% if page_help.terms %}<section><h3>Begriffe auf dieser Seite</h3>
+      <dl class="help-terms">{% for t in page_help.terms %}<dt>{{ t.term }}</dt><dd>{{ t.text }}</dd>{% endfor %}</dl></section>{% endif %}
+    {% if page_help.links %}<section><h3>Passt dazu</h3>
+      <p class="help-links">{% for l in page_help.links %}<a href="{{ l.href }}">{{ l.text }}</a>{% endfor %}</p></section>{% endif %}
+    {% else %}
+    <p class="help-what">Für diese Seite gibt es keine eigene Erklärung. Im Hilfe-Center findest du alle Bereiche, die wichtigsten Begriffe und Antworten auf häufige Fragen.</p>
+    {% endif %}
+    <div class="help-more">
+      <a class="help-card" href="/help"><span class="help-card-ico">📖</span><span><b>Hilfe-Center</b><small>Erste Schritte, alle Bereiche, Begriffe, häufige Fragen</small></span></a>
+      {% if can('admin') %}<a class="help-card" href="/setup"><span class="help-card-ico">🧭</span><span><b>Einrichtung</b><small>Was nach der Installation zu tun ist – Schritt für Schritt</small></span></a>{% endif %}
+    </div>
+    <p class="muted help-keys">Tipp: Die Taste <kbd>?</kbd> öffnet diese Hilfe auf jeder Seite.</p>
+  </div>
+</dialog>
 {% endif %}
 <main id="inhalt" tabindex="-1">
   {% if flash %}<div class="flash" data-msg>{{ flash }}</div>{% endif %}
@@ -283,6 +312,23 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-close]") || e.target.classList.contains("modal-backdrop")) closeModals();
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModals(); });
+// Kleine Bildschirme: Hauptmenü per Knopf „Menü“ auf- und zuklappen
+(function () {
+  const btn = document.getElementById("nav-toggle"), hdr = btn && btn.closest("header");
+  if (!btn) return;
+  function set(open) { hdr.classList.toggle("nav-open", open); btn.setAttribute("aria-expanded", open ? "true" : "false"); }
+  btn.addEventListener("click", () => set(!hdr.classList.contains("nav-open")));
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && hdr.classList.contains("nav-open")) { set(false); btn.focus(); } });
+  document.addEventListener("click", e => { if (hdr.classList.contains("nav-open") && !hdr.contains(e.target)) set(false); });
+})();
+// Taste „?“: Hilfe zu dieser Seite (nicht beim Tippen in Feldern)
+document.addEventListener("keydown", e => {
+  if (e.key !== "?" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const a = document.activeElement;
+  if (a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable)) return;
+  const d = document.getElementById("dlg-help");
+  if (d && d.showModal && !document.querySelector("dialog[open], .modal-backdrop.open")) { e.preventDefault(); d.showModal(); }
+});
 // Wiederholbare Zeilen (z. B. weitere E-Mail-Adressen): Knopf data-add="<template-id>" hängt eine Zeile an,
 // data-remove entfernt die eigene Zeile.
 document.addEventListener("click", e => {

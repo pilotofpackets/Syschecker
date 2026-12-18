@@ -5,7 +5,8 @@ installation. The web interface, API texts, e-mails and the app are available in
 (user menu → *Display → Language*, or *My account*; server default: `SYSCHECKER_LANGUAGE=en`).
 
 > **New here?** Follow [INSTALL.md](INSTALL.md). After installing, **Administration → Setup (step by step)** shows what
-> is left to do and detects by itself what is already done.
+> is left to do and detects by itself what is already done. On every page the **❓** button at the top right explains
+> what it is about; everything else is in the help centre (*Overview → Help & first steps*).
 > **Security:** what the agent may do, ports and communication paths: [security.md](security.md).
 > Changes per version: [../../CHANGELOG.md](../../CHANGELOG.md) (German).
 

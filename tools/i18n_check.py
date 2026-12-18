@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "server" / "syschecker_server"
 CATALOG = ROOT / "locale" / "en.json"
-SKIP_FILES = {"metrics.py", "baseinstall.py", "i18n.py", "webi18n.py"}
+SKIP_FILES = {"metrics.py", "baseinstall.py", "i18n.py", "webi18n.py", "helpcontent.py"}
 GER = re.compile(r"[äöüÄÖÜß„“–]|\b(der|die|das|und|oder|nicht|kein|keine|ist|sind|wird|werden|für|mit|von|bei|nach|noch|"
                  r"nur|schon|bitte|fehlt|ungültig|gesperrt|erforderlich|gefunden|Benutzer|Rolle|Passwort|Host|Hosts|"
                  r"Datei|Job|Fehler)\b")

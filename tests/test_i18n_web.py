@@ -3,7 +3,7 @@
 import re
 from fastapi.testclient import TestClient
 
-from syschecker_server import i18n, web as webmod, webi18n
+from syschecker_server import helpcontent, i18n, web as webmod, webi18n
 
 def _norm(t):
     t = re.sub(r"<html lang=\"\w+\"", "<html", t)
@@ -18,6 +18,7 @@ def test_identical_without_catalog(web, app, monkeypatch, request):
     (Platzhalter, `_keep`) ändert nichts an Logik und Formularwerten."""
     empty = i18n.Catalog({})
     monkeypatch.setattr(i18n, "catalog", lambda lang: empty if lang == "en" else None)
+    monkeypatch.setattr(helpcontent.T, "get", lambda self, lang: self.de)   # Hilfetexte stehen zweisprachig im Code
     monkeypatch.setattr(webmod.templates_en.env, "i18n_table", {})
     webmod.templates_en.env.cache.clear() if webmod.templates_en.env.cache else None
     # danach: ohne Katalog kompilierte Vorlagen verwerfen, sonst bleiben sie für spätere Tests deutsch

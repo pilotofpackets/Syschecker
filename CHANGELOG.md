@@ -24,6 +24,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   vorhandenen Abbild weiter.
 
 ### Neu
+- **Eingebaute Hilfe:** Knopf **❓** in der Kopfzeile (Taste <kbd>?</kbd>) öffnet zu jeder Seite eine Erklärung –
+  worum es geht, Schritt für Schritt, Tipps und die Begriffe der Seite. Neues **Hilfe-Center** `/help` (*Übersicht →
+  Hilfe & erste Schritte*, auch im Benutzermenü): erste Schritte mit Stand der Einrichtung, Bedeutung der Farben, alle
+  Bereiche des Menüs, Glossar von A bis Z, häufige Fragen; mit Suche, Deutsch und Englisch, je nach Rolle.
 - **Neuer Benachrichtigungskanal „SMS-Gateway“** für jedes HTTP-SMS-Gateway (eigene API, Router wie Teltonika,
   Anbieter): Adresse, Methode, Inhalt und Anmelde-Header als Vorlage mit `{to}`, `{text}`, `{key}`; Empfänger als
   Nummern oder Gruppennamen des Gateways. Kurze Meldung ohne Emoji, ohne eigene Auswahl nur kritische Ereignisse,
@@ -249,6 +253,14 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Job-Liste: **Git-Abgleiche ausblenden** (je Benutzer, nur die Anzeige).
 - Wiederherstellungstest: fehlt das Ziel auf den Nodes, steht beim Ergebnis ein Knopf **„Beheben“** (richtet es auf
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
+
+### Geändert
+- **Einheitlicheres Design:** auf dem Handy und schmalen Fenstern (unter 900 px) klappt das Hauptmenü über den Knopf
+  *Menü* auf, statt Bereiche abzuschneiden; Suche, Hilfe und Konto bleiben in der Kopfzeile. Die eingeklappten
+  Erläuterungen oben auf den Seiten sehen aus wie die Kästen „Kurz erklärt“; leere Listen und lange Hinweise
+  (z. B. „wartet: VM gesperrt …“) brechen sauber um.
+- **Paketkatalog:** Pakete und Windows-Programme werden – wie überall sonst – in einem Seitenpanel angelegt; „Aus
+  dem Bestand übernehmen“ ebenfalls.
 
 ### Behoben
 - „Jetzt sichern“ (API ohne Ziel): Wurde die Sicherung genau während einer Statusabfrage fertig, konnte das echte

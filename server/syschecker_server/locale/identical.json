@@ -806,5 +806,11 @@
  "🐧 Linux",
  "🐧 Linux (LXC)",
  "🔁 Sync: {0}",
- "🗄️ {0} [[0]]Proxmox Backup Server[[1]]"
+ "🗄️ {0} [[0]]Proxmox Backup Server[[1]]",
+ "#help-all .help-area",
+ "#help-all .help-item",
+ "#help-all .help-sec",
+ ".help-item:not([hidden])",
+ "center",
+ "dialog[open], .modal-backdrop.open"
 ]

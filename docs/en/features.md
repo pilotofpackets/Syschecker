@@ -256,6 +256,11 @@ Separate repository; [app.md](../app.md), [ios.md](../ios.md) *(German)*
 
 - **Installation** with Docker Compose or without Docker; **setup wizard** (*Administration → Setup*).
   [INSTALL.md](INSTALL.md)
+- **Built-in help:** the **❓** button at the top right (or the <kbd>?</kbd> key) explains the current page – what it
+  is about, how to proceed, the terms on it. The **help centre** (*Overview → Help & first steps*, `/help`) brings
+  together first steps, all areas, the colours, a glossary and frequently asked questions, with search; German and
+  English.
+- **On the phone:** below 900 px width the main menu opens with the *Menu* button.
 - **Database** SQLite or PostgreSQL; **standby server** and **several servers behind a load balancer**; separate
   process roles (web, ingest, worker). [standby.md](standby.md), [architecture.md](architecture.md)
 - **Updating syschecker at the push of a button** – signed releases only; signed agents (Ed25519), SBOM.
