@@ -259,6 +259,9 @@ def render(request: Request, template: str, **ctx) -> HTMLResponse:
     lang = i18n.remember(request, ctx["user"])        # Konto → Cookie/Browser (Anmeldeseite) → Standard des Servers
     ctx["user_tz"] = usertz.remember(request, ctx["user"])   # Konto → Browser → Server
     ctx["lang"] = lang
+    if "nav_area" not in ctx:                          # Bereichsfarbe und Symbol im Seitenkopf
+        from . import helpcontent
+        ctx["nav_area"], ctx["page_icon"] = helpcontent.page_meta(request.url.path)
     ctx["LANG_NAMES"] = i18n.NAMES
     ctx.setdefault("default_language", i18n.default_language(request.app.state.db))
     if template == "login.html":

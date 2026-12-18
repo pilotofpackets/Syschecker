@@ -176,7 +176,7 @@ def test_stats_dashboard(app, client, web):
         agent(app, creds["agent_token"]).post("/api/v1/agent/report", json=r)
     page = web.get("/dashboard").text
     assert "verschiedene Kernel" in page and "Ubuntu 24.04 LTS" in page and "6.8.0-48-generic" in page
-    assert ">3</div><div class=\"label\">Hosts" in page.replace("\n", "").replace("  ", "")
+    assert '<span class="kpi-n">3</span><span class="kpi-l">Hosts' in page
     assert "Software-Kategorien" in page and "Webserver / Proxy" in page
     # ausstehende Updates mit Sicherheitsmarke; leere Verteilungen (keine Container) entfallen
     assert 'href="/packages/openssl"' in page and 'badge crit">Sicherheit' in page

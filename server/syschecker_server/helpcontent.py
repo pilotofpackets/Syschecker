@@ -680,3 +680,32 @@ def center(lang: str = "de", role: str = "viewer") -> dict:
         "faq": [{"q": q.get(lang), "a": a.get(lang), "href": h} for q, a, h in FAQ],
         "start": [{"title": t.get(lang), "text": x.get(lang), "href": h} for t, x, h in START],
     }
+
+
+# Symbol je Bereich und je Seite (Seitenkopf, Menü) – Namen aus templates/_icons.html
+AREA_ICONS = {"start": "grid", "machines": "server", "software": "package", "security": "shield", "jobs": "refresh",
+              "proxmox": "cloud", "deploy": "zap", "admin": "settings"}
+ICONS = {
+    "/dashboard": "grid", "/reports": "file", "/about": "info", "/oncall": "bell", "/": "server", "/hosts/": "server",
+    "/clients": "laptop", "/inventory": "clipboard", "/groups": "folder", "/teams": "users", "/git": "terminal",
+    "/health": "chart", "/drift": "list", "/network": "network", "/discovery": "search", "/software": "package",
+    "/packages": "package", "/apps/outdated": "arrow-up", "/kernels": "terminal", "/containers": "box", "/cron": "clock",
+    "/baseline": "shield", "/cis": "clipboard", "/vulns": "bug", "/min-versions": "arrow-up", "/seclog": "list",
+    "/accounts": "user", "/certs": "lock", "/files": "file", "/jobs": "list", "/rollouts": "send", "/changes": "edit",
+    "/schedules": "clock", "/vms": "monitor", "/proxmox-health": "chart", "/backups": "hdd", "/vm-policies": "database",
+    "/vm-templates": "box", "/plans": "plus", "/profiles": "file", "/package-catalog": "package", "/provisioning": "plus",
+    "/users": "users", "/settings/auth": "key", "/settings/devices": "phone", "/settings/notifications": "bell",
+    "/notifications": "mail", "/settings/log-forwarding": "send", "/settings/clients": "laptop",
+    "/settings/health": "chart", "/settings/proxmox": "cloud", "/settings/windows": "monitor",
+    "/settings/discovery": "search", "/settings/server": "globe", "/settings/backup": "hdd",
+    "/settings/update": "refresh", "/setup": "settings", "/account": "user", "/search": "search", "/help": "help",
+}
+
+
+def page_meta(path: str) -> tuple[str, str]:
+    """(Bereich, Symbol) zur Seite – für Farbe und Symbol im Seitenkopf; unbekannte Seiten: Übersicht."""
+    key = key_for(path)
+    if not key:
+        return "start", ""
+    area = PAGES[key].area
+    return area, ICONS.get(key, AREA_ICONS[area])

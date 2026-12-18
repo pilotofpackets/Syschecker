@@ -4,17 +4,17 @@
 {% block title %}Jobs{% endblock %}
 {% block content %}
 {% macro took(j) %}{% set start = j.started_at or j.created_at %}{% if j.finished_at and start %} <span class="muted" title="Dauer">· {{ (j.finished_at - start)|took }}</span>{% elif j.status == 'running' and start %} <span class="muted" title="läuft seit">· läuft {{ (now_ts - start)|took }}</span>{% endif %}{% endmacro %}
-{% call m.page_head('Jobs', 'Alle Aktivitäten: Aufträge an die Maschinen (Updates, Neustarts, Pakete, Skripte) und was syschecker selbst erledigt – VM-Sicherung, Snapshots, Wiederherstellen, Umzüge, Backups. Jeder Eintrag hat ein Protokoll.') %}
-  {% if can('operator') %}<a class="btn secondary" href="/jobs/package-update">Pakete gezielt aktualisieren</a>
+{% call m.page_head('Jobs', 'Alle Aktivitäten an einem Ort: Aufträge an die Maschinen und was syschecker selbst erledigt (Sicherungen, Snapshots, Umzüge). Jeder Eintrag hat ein Protokoll.') %}
+  {% if can('operator') %}<a class="btn secondary" href="/jobs/package-update">📦 Pakete gezielt aktualisieren</a>
   <button type="button" data-open="dlg-bulk">▶ Massenaktion</button>{% endif %}
 {% endcall %}
 
 {% set qs = ('&q=' ~ (q|urlq) if q else '') ~ ('&area=' ~ area if area else '') %}
-<div class="kv-strip">
-  <a href="/jobs?{{ qs[1:] }}" class="{{ 'on' if not status }}"><div class="n">{{ counts.all }}</div><div class="l">Aktivitäten (die letzten 300 je Bereich)</div></a>
-  <a href="/jobs?status=open{{ qs }}" class="{{ 'on' if status == 'open' }} {{ 'warn' if counts.open else 'zero' }}"><div class="n">{{ counts.open }}</div><div class="l">wartend oder laufend</div></a>
-  <a href="/jobs?status=failed{{ qs }}" class="{{ 'on' if status == 'failed' }} {{ 'crit' if counts.failed else 'zero' }}"><div class="n">{{ counts.failed }}</div><div class="l">fehlgeschlagen</div></a>
-  <a href="/jobs?status=success{{ qs }}" class="{{ 'on' if status == 'success' }} {{ 'ok' if counts.success else 'zero' }}"><div class="n">{{ counts.success }}</div><div class="l">erfolgreich</div></a>
+<div class="kpis kpis-4">
+  {{ m.kpi(counts.all, 'Aktivitäten (die letzten 300 je Bereich)', '/jobs?' ~ qs[1:], icon='list', on=not status) }}
+  {{ m.kpi(counts.open, 'wartend oder laufend', '/jobs?status=open' ~ qs, 'warn', 'clock', on=status == 'open') }}
+  {{ m.kpi(counts.failed, 'fehlgeschlagen', '/jobs?status=failed' ~ qs, 'crit', 'x', on=status == 'failed') }}
+  {{ m.kpi(counts.success, 'erfolgreich', '/jobs?status=success' ~ qs, 'ok', 'check', on=status == 'success') }}
 </div>
 
 {% if can('operator') %}
@@ -35,8 +35,8 @@
 {% if j.status == 'failed' and not j.resolved_by and can('operator') %}<form class="inline" method="post" action="{{ base }}{{ j.id }}/resolve"><input type="hidden" name="back" value="{{ back }}"><button class="small secondary" type="submit" title="Als erledigt markieren – bleibt in der Liste, zählt aber nicht mehr als Fehlschlag">{{ icon('check', 13) }} erledigt</button></form> {% endif %}
 {%- if j.status in ('failed', 'cancelled') and can('admin') %}<form class="inline" method="post" action="{{ base }}{{ j.id }}/delete" data-confirm="{{ 'Aufgabe S' if j.task else 'Job #' }}{{ j.id }} löschen? Das lässt sich nicht rückgängig machen."><input type="hidden" name="back" value="{{ back }}"><button class="small secondary" type="submit" title="Löschen" aria-label="Löschen">{{ icon('trash', 13) }}</button></form> {% endif %}
 {%- endmacro %}
-{% if status == 'failed' and counts.failed and can('operator') %}<div class="flash" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">{{ (counts.failed)|count('offener Fehlschlag|offene Fehlschläge') }} – schon angesehen oder erledigt?
-  <form class="inline" method="post" action="/jobs/resolve-failed" data-confirm="Alle {{ counts.failed }} als erledigt markieren? Sie bleiben in der Liste (unter „alle“), zählen aber nicht mehr als Fehlschlag."><input type="hidden" name="back" value="{{ back }}"><button class="small" type="submit">Alle als erledigt markieren</button></form></div>{% endif %}
+{% if status == 'failed' and counts.failed and can('operator') %}{% call m.hint('', 'warn') %}<div class="hint-row"><span>{{ (counts.failed)|count('offener Fehlschlag|offene Fehlschläge') }} – Protokoll ansehen, Ursache beheben, dann „erneut“ oder als erledigt markieren.</span>
+  <form class="inline" method="post" action="/jobs/resolve-failed" data-confirm="Alle {{ counts.failed }} als erledigt markieren? Sie bleiben in der Liste (unter „alle“), zählen aber nicht mehr als Fehlschlag."><input type="hidden" name="back" value="{{ back }}"><button class="small secondary" type="submit">Alle als erledigt markieren</button></form></div>{% endcall %}{% endif %}
 <div class="rowlist" style="--rl-cols: 140px minmax(0, 1.5fr) minmax(0, 1fr) 190px auto">
   {% for j in jobs %}
   {% if j.task %}
@@ -64,6 +64,6 @@
     <div class="rl-actions">{{ m.retry_button(j, can('operator')) }}{{ fixbtns(j, '/jobs/', back) }}<a class="btn small secondary" href="/jobs/{{ j.id }}">Details</a></div>
   </div>
   {% endif %}
-  {% else %}<div class="rl-empty">{% if q or status %}Keine Jobs für diese Auswahl.{% else %}Noch keine Jobs.{% endif %}</div>{% endfor %}
+  {% else %}<div class="rl-empty">{% if q or status %}Keine Jobs für diese Auswahl. <a class="btn small secondary" href="/jobs">Filter zurücksetzen</a>{% else %}Noch keine Jobs. Sie entstehen, sobald du Updates, Neustarts oder Skripte startest – oder ein Zeitplan läuft.{% endif %}</div>{% endfor %}
 </div>
 {% endblock %}

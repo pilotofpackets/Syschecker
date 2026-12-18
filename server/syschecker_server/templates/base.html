@@ -16,11 +16,11 @@
       if (!window.__scBase) window.__pageIntervals.push({id: id, owner: window.__scOwner || document.currentScript}); return id; }; })();
   </script>
 </head>
-<body>
+<body data-area="{{ nav_area or 'start' }}">
 <a class="skip-link" href="#inhalt">Zum Inhalt springen</a>
 {% if user %}
 <header>
-  <a class="brand" href="/">syschecker</a>
+  <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg></span>syschecker</a>
   {% set path = request.url.path %}
   {# Menü: (Titel, Mindestrolle, [(Abschnitt oder "", [(Text, Pfad, Mindestrolle)])], zweispaltig) #}
   {% set nav_groups = [
@@ -70,8 +70,10 @@
   {%- endmacro %}
   <button type="button" class="iconbtn nav-toggle" id="nav-toggle" aria-controls="mainnav" aria-expanded="false" aria-label="Menü öffnen"><span class="burger" aria-hidden="true"></span>Menü</button>
   <nav aria-label="Hauptmenü" id="mainnav">
+    {% set nav_areas = {"Übersicht": "start", "Maschinen": "machines", "Software": "software", "Sicherheit": "security",
+                        "Updates & Jobs": "jobs", "Proxmox": "proxmox", "Bereitstellen": "deploy", "Verwaltung": "admin"} %}
     {% for title, role, sections, wide in nav_groups if can(role) %}
-    <details class="menu">
+    <details class="menu" data-area="{{ nav_areas.get(title, 'start') }}">
       {% set nav_ns = namespace(active=false) %}
       {% for sec, items in sections %}{% for text, href, r in items if can(r) and is_active(href) %}{% set nav_ns.active = true %}{% endfor %}{% endfor %}
       <summary class="{{ 'active' if nav_ns.active }}">{{ title }}</summary>
@@ -124,7 +126,10 @@
   {% if flash %}<div class="flash" data-msg>{{ flash }}</div>{% endif %}
   {% if error %}<div class="flash error" data-msg>{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
-  <p class="muted" style="margin-top:40px;font-size:12px">syschecker {{ version }}{% if agent_versions and user %} · Linux-Agent {{ agent_versions[0] }} · Windows-Agent {{ agent_versions[1] }}{% if agent_versions|length > 2 %} · macOS-Agent {{ agent_versions[2] }}{% endif %}{% endif %} · <a href="/about">Über</a> · <a href="/api/docs">API</a>{% if user and user_tz %} · <a href="/account" title="Zeitzone im Konto ändern">Zeiten: {{ tz_label(user_tz) }}</a>{% endif %}</p>
+  <footer class="site-foot">
+    <span class="foot-ver">syschecker {{ version }}{% if agent_versions and user %} · Linux-Agent {{ agent_versions[0] }} · Windows-Agent {{ agent_versions[1] }}{% if agent_versions|length > 2 %} · macOS-Agent {{ agent_versions[2] }}{% endif %}{% endif %}</span>
+    <nav class="foot-links" aria-label="Fußzeile">{% if user %}<a href="/help">Hilfe</a>{% endif %}<a href="/about">Über</a><a href="/api/docs">API</a>{% if user and user_tz %}<a href="/account" title="Zeitzone im Konto ändern">Zeiten: {{ tz_label(user_tz) }}</a>{% endif %}</nav>
+  </footer>
 </main>
 <script>
 window.__scBase = true;

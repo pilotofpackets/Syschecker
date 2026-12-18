@@ -5070,7 +5070,26 @@
   "Hinzufügen": "Add",
   "Paket anlegen": "Add package",
   "Windows-Programm hinzufügen": "Add Windows program",
-  "Wird von Windows-Bauplänen beim ersten Start installiert": "Installed by Windows build plans on first start"
+  "Wird von Windows-Bauplänen beim ersten Start installiert": "Installed by Windows build plans on first start",
+  "Aktivitäten (die letzten 300 je Bereich)": "Activities (the last 300 per area)",
+  "Alle Aktivitäten an einem Ort: Aufträge an die Maschinen und was syschecker selbst erledigt (Sicherungen, Snapshots, Umzüge). Jeder Eintrag hat ein Protokoll.": "All activities in one place: tasks sent to machines and what syschecker does itself (backups, snapshots, migrations). Every entry has a log.",
+  "Alle Server mit Zustand, Updates und Warnungen. Ein Klick auf den Namen zeigt alles zu einer Maschine.": "All servers with health, updates and warnings. Click a name to see everything about a machine.",
+  "Alles aktuell.": "Everything is up to date.",
+  "Alles im grünen Bereich.": "All good.",
+  "Auf keiner Maschine wartet ein Update.": "No machine is waiting for an update.",
+  "Berichte & weitere Exporte": "Reports & more exports",
+  "Erste Maschine aufnehmen": "Add your first machine",
+  "Installiere den Agent mit einem Befehl auf einer bestehenden Maschine – oder lass eine neue automatisch installieren (ISO/USB, PXE, cloud-init für Proxmox).": "Install the agent on an existing machine with one command – or have a new one installed automatically (ISO/USB, PXE, cloud-init for Proxmox).",
+  "Keine offenen Sicherheitsupdates, Neustarts oder Firewall-Lücken.": "No open security updates, reboots or firewall gaps.",
+  "Kennzahlen CSV": "Metrics CSV",
+  "Kennzahlen JSON": "Metrics JSON",
+  "Maschinen aufnehmen kann ein Operator oder Admin.": "An operator or admin can add machines.",
+  "Noch keine Server": "No servers yet",
+  "Patch-Bericht, Sicherungsbericht, Rohdaten": "Patch report, backup report, raw data",
+  "So geht es deinen Maschinen. Rot und Gelb zuerst ansehen – ein Klick zeigt, welche betroffen sind.": "How your machines are doing. Look at red and yellow first – one click shows which machines are affected.",
+  "für Excel und Tabellen": "for Excel and spreadsheets",
+  "für eigene Auswertungen": "for your own analysis",
+  "wartend oder laufend": "queued or running"
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -9324,6 +9343,17 @@
   "➕ Paket anlegen": "➕ Add package",
   "➕ Programm hinzufügen": "➕ Add program",
   "[[0]]Installationen nur aus dem Katalog erlauben": "[[0]]Allow installations only from the catalog",
-  "Lädt …": "Loading …"
+  "Lädt …": "Loading …",
+  "Exportieren ▾": "Export ▾",
+  "Farbe am linken Rand": "Color on the left edge",
+  "Fußzeile": "Footer",
+  "Keine Jobs für diese Auswahl. [[0]]Filter zurücksetzen[[1]]": "No jobs for this selection. [[0]]Reset filters[[1]]",
+  "Noch keine Jobs. Sie entstehen, sobald du Updates, Neustarts oder Skripte startest – oder ein Zeitplan läuft.": "No jobs yet. They appear as soon as you start updates, reboots or scripts – or a schedule runs.",
+  "Zeiten: {0}": "Times: {0}",
+  "[[0]]in Ordnung[[1]][[2]]etwas offen[[3]][[4]]offline oder kritisch[[5]][[6]]Wartung[[7]]": "[[0]]OK[[1]][[2]]something open[[3]][[4]]offline or critical[[5]][[6]]Maintenance[[7]]",
+  "[[0]]Über[[1]][[2]]API[[3]]": "[[0]]About[[1]][[2]]API[[3]]",
+  "alle {0} Pakete": "all {0} packages",
+  "{0} – Protokoll ansehen, Ursache beheben, dann „erneut“ oder als erledigt markieren.": "{0} – view the log, fix the cause, then “again” or mark as done.",
+  "📦 Pakete gezielt aktualisieren": "📦 Update specific packages"
  }
 }

@@ -813,5 +813,10 @@
  ".help-item:not([hidden])",
  "center",
  "dialog[open], .modal-backdrop.open",
- "/help/panel?path="
+ "/help/panel?path=",
+ "<{0} class=\"kpi {1}{2}{3}\"",
+ "[[0]]syschecker {0}",
+ "[[0]]syschecker[[1]]",
+ "data-area=\"{0}\"",
+ "href=\"{0}\""
 ]

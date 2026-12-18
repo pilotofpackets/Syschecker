@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon as svgicon %}
 {% macro status(h) -%}
 <span class="status-dot {{ h.status }}" title="{{ (h.offline_reasons or [])|join('; ') }}"></span>{{ {'online': 'online', 'offline': 'offline', 'new': 'neu', 'away': 'nicht verbunden'}[h.status] }}
 {%- endmacro %}
@@ -230,10 +231,26 @@ if (!window.runExport) {
 {%- endmacro %}
 
 
-{% macro page_head(title, sub='') -%}
-{# Seitenkopf: Titel, ein Satz Zweck, rechts die Aktionen (Inhalt von call). #}
-<div class="page-head"><div><h1>{{ title }}</h1>{% if sub %}<p class="page-sub">{{ sub }}</p>{% endif %}</div>
+{% macro page_head(title, sub='', icon='') -%}
+{# Seitenkopf: Symbol in der Bereichsfarbe, Titel, ein Satz Zweck, rechts die Aktionen (Inhalt von call). #}
+{%- set ic = icon or page_icon -%}
+<div class="page-head">{% if ic %}<span class="page-icon" aria-hidden="true">{{ svgicon(ic, 22) }}</span>{% endif %}
+  <div class="page-title"><h1>{{ title }}</h1>{% if sub %}<p class="page-sub">{{ sub }}</p>{% endif %}</div>
   {%- if caller is defined %}<div class="page-actions">{{ caller() }}</div>{% endif %}</div>
+{%- endmacro %}
+
+{% macro hint(text, kind='info', title='', icon='') -%}
+{# Kurzer Hinweis an Ort und Stelle: info (Akzent), tip (Bereichsfarbe), warn, ok. text darf Markup enthalten (caller). #}
+<div class="hint hint-{{ kind }}"><span class="hint-ico" aria-hidden="true">{{ svgicon(icon or {'warn': 'alert', 'ok': 'check', 'tip': 'star'}.get(kind, 'info'), 16) }}</span>
+  <div class="hint-body">{% if title %}<strong>{{ title }}</strong> {% endif %}{{ caller() if caller is defined else text }}</div></div>
+{%- endmacro %}
+
+{% macro kpi(value, label, link=None, tone='', icon='', area='', on=false) -%}
+{# Kennzahl-Kachel mit Symbol: tone ok/warn/crit färbt (nur wenn Wert > 0), area gibt dem Symbol eine Bereichsfarbe #}
+{%- set zero = (value|string) in ('0', '0 / 0') -%}
+<{{ 'a' if link else 'div' }} class="kpi {{ tone if tone and not zero }}{{ ' zero' if zero }}{{ ' on' if on }}"{% if link %} href="{{ link }}"{% endif %}{% if area %} data-area="{{ area }}"{% endif %}>
+  {%- if icon %}<span class="kpi-ico" aria-hidden="true">{{ svgicon(icon, 18) }}</span>{% endif %}
+  <span class="kpi-text"><span class="kpi-n">{{ value }}</span><span class="kpi-l">{{ label }}</span></span></{{ 'a' if link else 'div' }}>
 {%- endmacro %}
 
 {% macro settings_nav(items, note='') -%}

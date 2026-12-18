@@ -2,8 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Hosts{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Server</h1>
+{% call m.page_head('Server', 'Alle Server mit Zustand, Updates und Warnungen. Ein Klick auf den Namen zeigt alles zu einer Maschine.') %}
   <div class="head-actions">
     <details class="dropdown"><summary class="btn secondary">Verwalten ▾</summary>
       <div class="dropdown-menu">
@@ -19,10 +18,10 @@
         {{ m.action_link('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
       </div></details>
   </div>
-</div>
+{% endcall %}
 {% if pending %}
 <div class="panel" style="border-color:var(--warn)">
-  <h2 style="margin-top:0">{{ (pending|length)|count('Host|Hosts') }} warten auf Freigabe</h2>
+  <h2>{{ (pending|length)|count('Host|Hosts') }} warten auf Freigabe</h2>
   <table>
     <tr><th>Hostname</th><th>IP / MAC</th><th>System</th><th>Registriert von</th><th>Zuletzt</th><th></th></tr>
     {% for p in pending %}
@@ -80,15 +79,11 @@
 </div>
 
 {% if not hosts %}
-<div class="panel">
-  <h2 style="margin-top:0">Noch keine Hosts</h2>
-  <p>Unter <a href="/provisioning">Maschinen aufnehmen</a> findest du den Einzeiler zum Installieren des Agents
-  auf bestehenden Maschinen sowie die Zero-Touch-Varianten (ISO/USB, PXE, cloud-init für Proxmox).</p>
-</div>
+{{ m.empty_state('🖥', 'Noch keine Server', 'Installiere den Agent mit einem Befehl auf einer bestehenden Maschine – oder lass eine neue automatisch installieren (ISO/USB, PXE, cloud-init für Proxmox).', '/provisioning', 'Erste Maschine aufnehmen', 'operator', 'Maschinen aufnehmen kann ein Operator oder Admin.') }}
 {% else %}
 <div class="panel">
   <div class="toolbar">
-    <strong>Hosts</strong>
+    <div class="legend-chips" aria-label="Farbe am linken Rand"><span class="lc ok">in Ordnung</span><span class="lc warn">etwas offen</span><span class="lc crit">offline oder kritisch</span><span class="lc maint">Wartung</span></div>
     <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <input type="search" id="hostfilter" placeholder="Filtern …" oninput="filterRows(this.value)" style="max-width:260px">
       {{ m.export_dialog('server', 'Server', 'hostfilter') }}
