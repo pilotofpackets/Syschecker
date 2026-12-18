@@ -280,7 +280,8 @@ Andere Wege (Let's Encrypt, vorhandener Reverse-Proxy mit certbot, Caddys eigene
 ### B2. Starten
 
 ```bash
-sudo docker compose -f deploy/docker-compose.yml up -d --build --remove-orphans
+sudo docker compose -f deploy/docker-compose.yml build --pull
+sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans
 sudo docker compose -f deploy/docker-compose.yml ps                  # worker, web, ingest, caddy laufen
 sudo docker compose -f deploy/docker-compose.yml logs -f worker web ingest   # Kontrolle, Strg + C beendet
 ```
@@ -372,7 +373,9 @@ vorige Version zurück. Ablauf und Ergebnis stehen auf der Seite und als Meldung
 
 ```bash
 cd System-Checker && git fetch --tags && git checkout v0.14.0
-sudo docker compose -f deploy/docker-compose.yml up -d --build
+sudo docker compose -f deploy/docker-compose.yml pull --ignore-buildable
+sudo docker compose -f deploy/docker-compose.yml build --pull
+sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans
 ```
 
 Die Datenbank wird beim Start automatisch angepasst. Neue Agent-Versionen verteilst du danach unter **Bereitstellen → Maschinen aufnehmen → Agent-Updates → Alle aktualisieren** (oder in Wellen über **Änderungen → Rollouts**). Der Agent installiert eine neue Version nur mit gültiger Signatur. Agents älter als 0.6.0 brauchen einmalig den `install.sh`-Befehl.

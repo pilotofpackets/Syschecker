@@ -113,7 +113,10 @@ def test_updater_reports_releases_and_updates():
     assert [a["version"] for a in first["available"]] == ["0.14.0"]
     assert first["available"][0]["notes"] == "### Neu\n- Verläufe" and first["mode"] == "compose"
     assert ["git", "checkout", "-q", "v0.14.0"] in calls
-    assert ["docker", "compose", "-f", "deploy/docker-compose.yml", "up", "-d", "--build"] in calls
+    compose = ["docker", "compose", "-f", "deploy/docker-compose.yml"]
+    assert [c for c in calls if c[0] == "docker"] == [compose + ["pull", "--quiet", "--ignore-buildable"],
+                                                      compose + ["build", "--pull"],
+                                                      compose + ["up", "-d", "--remove-orphans"]]
     assert srv.reports[-1]["state"] == "ok" and "0.13.0 auf 0.14.0" in srv.reports[-1]["message"]
     assert "Datenbank gesichert" in "".join(r.get("log", "") for r in srv.reports)
 

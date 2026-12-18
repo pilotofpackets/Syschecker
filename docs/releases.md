@@ -76,6 +76,22 @@ wie bisher (keine Prüfung, Hinweis „nicht geprüft“).
 Zusätzlich gilt weiterhin: Agents installieren neue Agent-Versionen nur mit gültiger **Ed25519-Signatur** – optional
 mit einem Offline-Schlüssel ([sicherheit.md → Agent-Updates](sicherheit.md#agent-updates-agent_update)).
 
+## Abhängigkeiten auf Lücken prüfen
+
+Die Untergrenzen in `pyproject.toml` sind die erste Version ohne bekannte Sicherheitslücke – ein Update per
+`pip install .` hebt ältere Pakete dadurch an. Prüfen (neueste und niedrigste erlaubte Auflösung):
+
+```bash
+pip install pip-audit uv
+python3 -m venv /tmp/neu && /tmp/neu/bin/pip install . && /tmp/neu/bin/pip freeze | grep -v syschecker > /tmp/neu.txt
+pip-audit -r /tmp/neu.txt
+uv venv /tmp/alt && uv pip install -p /tmp/alt/bin/python --resolution lowest-direct .
+uv pip freeze -p /tmp/alt/bin/python | grep -v syschecker > /tmp/alt.txt && pip-audit -r /tmp/alt.txt --no-deps --disable-pip
+```
+
+Die API-Doku bringt Swagger UI mit (`static/swagger/`, Version in der SBOM); neue Versionen kommen aus dem
+npm-Paket `swagger-ui-dist` (`swagger-ui-bundle.js`, `swagger-ui.css`, `favicon-32x32.png`, `LICENSE`).
+
 ## SBOM
 
 Die Software-Stückliste gibt es nicht nur je Release, sondern für **jede Installation** – sie beschreibt, was dort

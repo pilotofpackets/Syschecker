@@ -162,7 +162,20 @@ class Updater:
                 out += out2
             return rc, out
         compose = ["docker", "compose", "-f", self.conf.get("COMPOSE_FILE") or "deploy/docker-compose.yml"]
-        return self.run(compose + ["up", "-d", "--build"], timeout=3600)
+        # Grundabbild (python:…-slim) und Caddy/PostgreSQL frisch holen, sonst bleiben deren Sicherheitsupdates
+        # liegen; ohne Netz zum Docker-Hub mit dem vorhandenen Abbild weiter
+        out = ""
+        rc, o = self.run(compose + ["pull", "--quiet", "--ignore-buildable"], timeout=1800)
+        out += o
+        rc, o = self.run(compose + ["build", "--pull"], timeout=3600)
+        out += o
+        if rc != 0:
+            rc, o = self.run(compose + ["build"], timeout=3600)
+            out += o
+            if rc != 0:
+                return rc, out
+        rc, o = self.run(compose + ["up", "-d", "--remove-orphans"], timeout=3600)
+        return rc, out + o
 
     def wait_for(self, version):
         deadline = time.time() + HEALTH_WAIT

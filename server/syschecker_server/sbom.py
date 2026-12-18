@@ -110,8 +110,8 @@ def agent_components(agent_dir: str | None) -> list[dict]:
 
 
 # Mitgelieferte Fremd-Dateien (lokal statt vom CDN, siehe main.py /api/docs)
-VENDORED = [{"type": "library", "bom-ref": "pkg:npm/swagger-ui-dist@5.17.14", "name": "swagger-ui-dist",
-             "version": "5.17.14", "purl": "pkg:npm/swagger-ui-dist@5.17.14",
+VENDORED = [{"type": "library", "bom-ref": "pkg:npm/swagger-ui-dist@5.36.0", "name": "swagger-ui-dist",
+             "version": "5.36.0", "purl": "pkg:npm/swagger-ui-dist@5.36.0",
              "licenses": [{"license": {"id": "Apache-2.0"}}],
              "description": "API-Doku /api/docs – static/swagger/ (Lizenz: static/swagger/LICENSE)"}]
 

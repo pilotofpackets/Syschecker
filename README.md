@@ -81,7 +81,7 @@ cd System-Checker
 sudo sh tools/install.sh                # fragt nur nach dem Namen, richtet Docker, HTTPS und Admin-Passwort ein
 ```
 
-Schritt für Schritt: [INSTALL.md](INSTALL.md) (Teil B0). Von Hand: `deploy/.env.example` nach `deploy/.env` kopieren, anpassen, `docker compose -f deploy/docker-compose.yml up -d --build`.
+Schritt für Schritt: [INSTALL.md](INSTALL.md) (Teil B0). Von Hand: `deploy/.env.example` nach `deploy/.env` kopieren, anpassen, `docker compose -f deploy/docker-compose.yml build --pull`, dann `… up -d`.
 
 Die Web-UI läuft dann unter `https://<SYSCHECKER_DOMAIN>`. Caddy kümmert sich um TLS, mit Zertifikat aus eurer internen CA, einer vom Installer angelegten eigenen CA, Let's Encrypt oder hinter einem vorhandenen Proxy ([docs/tls.md](docs/tls.md)). Erreichbar ist sie nur aus privaten Netzen bzw. `SYSCHECKER_ADMIN_NETS`. Der Server läuft als drei Container aus einem Image: `web` (Oberfläche und API), `ingest` (nur Agent- und Installer-Pfade, auch über `http://<server>:8000` für PXE) und `worker` (Hintergrundaufgaben). Details: [docs/architektur.md](docs/architektur.md). Mit PostgreSQL statt SQLite läuft auf Wunsch ein zweiter Server als Standby: [docs/standby.md](docs/standby.md).
 

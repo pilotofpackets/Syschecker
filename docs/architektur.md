@@ -50,7 +50,8 @@ Nicht dabei, weil eine Anmeldung nötig ist: `/windows/prepare-template.ps1`, `/
 ## Betrieb
 
 ```bash
-docker compose -f deploy/docker-compose.yml up -d --build --remove-orphans
+docker compose -f deploy/docker-compose.yml build --pull
+docker compose -f deploy/docker-compose.yml up -d --remove-orphans
 docker compose -f deploy/docker-compose.yml ps                 # worker, web, ingest, caddy – alle "healthy"/"running"
 docker compose -f deploy/docker-compose.yml logs -f worker web ingest
 docker compose -f deploy/docker-compose.yml exec web syschecker-server reset-password admin

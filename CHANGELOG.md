@@ -7,6 +7,22 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Sicherheit
+- **Abhängigkeiten ohne bekannte Lücken:** Untergrenzen in `pyproject.toml` auf die erste Version ohne bekannte
+  Sicherheitslücke angehoben (PyPI/OSV, Stand 2026-12-18) – u. a. Starlette ≥ 1.3.1 (16 Lücken, z. B.
+  CVE-2025-54121, CVE-2025-62727), python-multipart ≥ 0.0.31 (CVE-2024-53981, CVE-2026-24486 …), Jinja2 ≥ 3.1.6
+  (CVE-2025-27516, CVE-2024-56326 …), cryptography ≥ 50 (CVE-2026-26007, CVE-2024-12797 …), h11 ≥ 0.16
+  (CVE-2025-43859), h2 ≥ 4.4.1, anyio ≥ 4.14.2, idna ≥ 3.15, certifi ≥ 2026.10.18, pyasn1 ≥ 0.6.5. Wichtig, weil
+  `pip install .` bei einem Update bereits installierte Pakete nur anhebt, wenn sie die Untergrenze nicht erfüllen.
+  `pip-audit` meldet sowohl für die neueste als auch für die niedrigste erlaubte Auflösung keine Lücke.
+- **Swagger UI 5.36.0** (vorher 5.17.14) für die API-Doku `/api/docs`: die alte Version enthielt DOMPurify 3.1.4 mit
+  25 bekannten Lücken (XSS/mXSS). Die neue enthält DOMPurify 3.4.17; die beiden dort noch offenen Hinweise betreffen
+  nur die Einstellung `SAFE_FOR_TEMPLATES`, die Swagger UI nicht nutzt.
+- **Docker:** Grundabbild Python 3.13 (Debian 13), `apt-get upgrade` beim Bauen. Der Updater holt bei jedem Update
+  das Grundabbild sowie Caddy und PostgreSQL frisch (`build --pull`, `pull`) – vorher blieben deren
+  Sicherheitsupdates im zwischengespeicherten Abbild liegen. Ohne Verbindung zum Docker-Hub baut er mit dem
+  vorhandenen Abbild weiter.
+
 ### Neu
 - **Neuer Benachrichtigungskanal „SMS-Gateway“** für jedes HTTP-SMS-Gateway (eigene API, Router wie Teltonika,
   Anbieter): Adresse, Methode, Inhalt und Anmelde-Header als Vorlage mit `{to}`, `{text}`, `{key}`; Empfänger als

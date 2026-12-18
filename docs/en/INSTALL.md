@@ -350,7 +350,8 @@ Other ways (Let's Encrypt, existing reverse proxy with certbot, Caddy's own CA) 
 ### B2. Start
 
 ```bash
-sudo docker compose -f deploy/docker-compose.yml up -d --build --remove-orphans
+sudo docker compose -f deploy/docker-compose.yml build --pull
+sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans
 sudo docker compose -f deploy/docker-compose.yml ps                  # worker, web, ingest, caddy are running
 sudo docker compose -f deploy/docker-compose.yml logs -f worker web ingest   # check, Ctrl + C quits
 ```
@@ -454,7 +455,9 @@ pass `--mode compose|systemd`. Log: `journalctl -u syschecker-updater`.
 
 ```bash
 cd System-Checker && git fetch --tags && git checkout v0.14.0
-sudo docker compose -f deploy/docker-compose.yml up -d --build
+sudo docker compose -f deploy/docker-compose.yml pull --ignore-buildable
+sudo docker compose -f deploy/docker-compose.yml build --pull
+sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans
 ```
 
 The database is migrated automatically on start. Then roll out new agent versions under **Deploy → Add machines →
