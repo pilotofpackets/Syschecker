@@ -35,11 +35,12 @@ def datastream(extra_profile: bool = True) -> bytes:
     profiles += f'<Profile id="xccdf_org.ssgproject.content_profile_standard"><title>S</title>{sel}</Profile>'
     fix = ('<fix system="urn:xccdf:fix:script:sh">var_tmout=\'<sub idref="xccdf_org.ssgproject.content_value_var_tmout" '
            'use="legacy"/>\'\necho TMOUT=$var_tmout</fix>')
+    root_fix = '<fix system="urn:xccdf:fix:script:sh">sed -i x</fix>'      # ohne \" im f-String (Python 3.10)
     body = (f'<Benchmark xmlns="{NS}" id="xccdf_org.ssgproject.content_benchmark_UBUNTU_24-04"><title>Guide</title>'
             f'<version>0.1.82</version>{profiles}'
             f'<Value id="xccdf_org.ssgproject.content_value_var_tmout"><value selector="15_min">900</value>'
             f'<value>600</value></Value>'
-            f'<Group id="g1"><title>G</title>{rule("sshd_disable_root_login", "Disable SSH Root Login", "5.1.20", fix="<fix system=\"urn:xccdf:fix:script:sh\">sed -i x</fix>")}'
+            f'<Group id="g1"><title>G</title>{rule("sshd_disable_root_login", "Disable SSH Root Login", "5.1.20", fix=root_fix)}'
             f'{rule("package_aide_installed", "Install AIDE", "6.3.1")}'
             f'{rule("accounts_tmout", "Set Interactive Session Timeout", "5.4.3.2", "low", fix)}'
             f'{rule("not_in_cis", "Nicht im Profil", "9.9")}</Group></Benchmark>')
