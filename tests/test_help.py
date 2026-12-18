@@ -37,11 +37,15 @@ def test_key_for_prefixes():
 def test_drawer_on_every_page(web):
     page = web.get("/jobs").text
     assert 'id="dlg-help"' in page and 'data-open="dlg-help"' in page and 'aria-keyshortcuts="?"' in page
-    drawer = page.split('id="dlg-help"', 1)[1].split("</dialog>", 1)[0]
+    assert "So gehst du vor" not in page                       # Inhalt kommt erst beim Öffnen
+    drawer = web.get("/help/panel", params={"path": "/jobs"}).text
     assert ">Jobs</h2>" in drawer and "So gehst du vor" in drawer and "Wartungsfenster" in drawer
     assert 'href="/help"' in drawer and 'href="/setup"' in drawer           # Admin: auch die Einrichtung
-    en = web.get("/jobs?lang=en").text.split('id="dlg-help"', 1)[1].split("</dialog>", 1)[0]
+    assert "<html" not in drawer
+    en = web.get("/help/panel", params={"path": "/jobs/12", "lang": "en"}).text
     assert "How to do it" in en and "Maintenance window" in en and "So gehst du vor" not in en
+    none = web.get("/help/panel", params={"path": "/gibt-es-nicht"}).text
+    assert "keine eigene Erklärung" in none
 
 
 def test_help_center(web, app):
@@ -52,7 +56,7 @@ def test_help_center(web, app):
               "Häufige Fragen", "3-2-1-Regel", "Wie nehme ich die erste Maschine auf?", "Einrichtung:", "Verwaltung"):
         assert s in t, s
     en = web.get("/help?lang=en").text
-    for s in ("First steps", "What the colours mean", "Terms from A to Z", "How do I add the first machine?",
+    for s in ("First steps", "What the colors mean", "Terms from A to Z", "How do I add the first machine?",
               "3-2-1 rule", "Administration"):
         assert s in en, s
     assert "Häufige Fragen" not in en and "Wie nehme ich" not in en
@@ -63,7 +67,7 @@ def test_help_center(web, app):
                   follow_redirects=False).status_code == 303
     v = c.get("/help").text
     assert "Benutzer & Rollen" not in v and "Einrichtung:" not in v and "Grundschutz" in v
-    assert 'href="/setup"' not in v.split('id="dlg-help"', 1)[1].split("</dialog>", 1)[0]
+    assert 'href="/setup"' not in c.get("/help/panel", params={"path": "/"}).text
 
 
 def test_help_links_lead_somewhere(web):

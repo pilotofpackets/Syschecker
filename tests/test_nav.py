@@ -9,8 +9,8 @@ def test_menu_groups_and_links(web):
     groups = re.findall(r"<summary[^>]*>([^<]+)</summary>", nav)
     assert groups == ["Übersicht", "Maschinen", "Software", "Sicherheit", "Updates &amp; Jobs", "Proxmox", "Bereitstellen",
                       "Verwaltung"]
-    assert re.findall(r'<div class="menu-sec">([^<]+)</div>', nav)[:6] == ["Betrieb", "Alle Maschinen", "Ordnen", "Anwendungen",
-                                                                          "Zustand", "Ohne Agent"]
+    assert re.findall(r'<div class="menu-sec">([^<]+)</div>', nav)[:7] == ["Betrieb", "Hilfe", "Alle Maschinen", "Ordnen",
+                                                                          "Anwendungen", "Zustand", "Ohne Agent"]
     assert 'href="/oncall"' in nav
     links = sorted(set(re.findall(r'href="(/[^"]*)"', nav)))
     assert "/changes" in links and "/settings/proxmox" in links and "/vms" in links

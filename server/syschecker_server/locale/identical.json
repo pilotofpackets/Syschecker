@@ -812,5 +812,6 @@
  "#help-all .help-sec",
  ".help-item:not([hidden])",
  "center",
- "dialog[open], .modal-backdrop.open"
+ "dialog[open], .modal-backdrop.open",
+ "/help/panel?path="
 ]

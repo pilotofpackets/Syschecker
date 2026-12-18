@@ -102,7 +102,6 @@ header.nav-open .burger::after { top: 0; transform: rotate(-45deg); }
 @media (max-width: 480px) {
   .nav-toggle { padding: 6px 10px; font-size: 0; gap: 0; }
   #refresh-now { display: none; }
-  .hdr-alarm-w { display: none; }
 }
 /* Erläuterungen oben auf den Seiten: eingeklappt, gleiche Optik wie „Kurz erklärt“ (details.explain) */
 details.pagehelp { margin: -4px 0 16px; font-size: 13.5px; line-height: 1.55; border-radius: 10px;

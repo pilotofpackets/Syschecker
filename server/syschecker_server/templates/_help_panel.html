@@ -1,0 +1,24 @@
+{# Inhalt der Hilfe-Seitenleiste (Knopf ❓ / Taste ?), nachgeladen über /help/panel?path=… #}
+  <div class="drawer-head"><div><div class="sub">Hilfe{% if page_help %} · {{ page_help.area }}{% endif %}</div>
+    <h2 id="dlg-help-t">{{ page_help.title if page_help else 'Hilfe' }}</h2></div>
+    <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+  <div class="drawer-body help-body">
+    {% if page_help %}
+    <p class="help-what">{{ page_help.what }}</p>
+    {% if page_help.steps %}<section><h3>So gehst du vor</h3>
+      <ol class="help-steps">{% for s in page_help.steps %}<li>{{ s }}</li>{% endfor %}</ol></section>{% endif %}
+    {% if page_help.tips %}<section class="help-tips"><h3>💡 Gut zu wissen</h3>
+      <ul>{% for t in page_help.tips %}<li>{{ t }}</li>{% endfor %}</ul></section>{% endif %}
+    {% if page_help.terms %}<section><h3>Begriffe auf dieser Seite</h3>
+      <dl class="help-terms">{% for t in page_help.terms %}<dt>{{ t.term }}</dt><dd>{{ t.text }}</dd>{% endfor %}</dl></section>{% endif %}
+    {% if page_help.links %}<section><h3>Passt dazu</h3>
+      <p class="help-links">{% for l in page_help.links %}<a href="{{ l.href }}">{{ l.text }}</a>{% endfor %}</p></section>{% endif %}
+    {% else %}
+    <p class="help-what">Für diese Seite gibt es keine eigene Erklärung. Im Hilfe-Center findest du alle Bereiche, die wichtigsten Begriffe und Antworten auf häufige Fragen.</p>
+    {% endif %}
+    <div class="help-more">
+      <a class="help-card" href="/help"><span class="help-card-ico">📖</span><span><b>Hilfe-Center</b><small>Erste Schritte, alle Bereiche, Begriffe, häufige Fragen</small></span></a>
+      {% if can('admin') %}<a class="help-card" href="/setup"><span class="help-card-ico">🧭</span><span><b>Einrichtung</b><small>Was nach der Installation zu tun ist – Schritt für Schritt</small></span></a>{% endif %}
+    </div>
+    <p class="muted help-keys">Tipp: Die Taste <kbd>?</kbd> öffnet diese Hilfe auf jeder Seite.</p>
+  </div>

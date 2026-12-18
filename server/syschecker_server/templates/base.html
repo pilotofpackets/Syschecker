@@ -85,7 +85,7 @@
     {% endfor %}
   </nav>
   <div class="hdr-tools">
-    {% if open_alerts %}<a class="hdr-alarm" href="/oncall" title="Offene Alarme – bestätigen">🚨 {{ open_alerts }} <span class="hdr-alarm-w">{{ 'Alarm' if open_alerts == 1 else 'Alarme' }}</span></a>{% endif %}
+    {% if open_alerts %}<a class="hdr-alarm" href="/oncall" title="Offene Alarme – bestätigen">🚨 {{ open_alerts }} {{ 'Alarm' if open_alerts == 1 else 'Alarme' }}</a>{% endif %}
     <form method="get" action="/search" class="hdr-search"><input type="search" name="q" placeholder="Suchen …" title="Host, IP, MAC, Paket, Konto, Seriennummer …" aria-label="Suchen" value="{{ request.query_params.get('q', '') if path == '/search' else '' }}"></form>
     <button type="button" class="iconbtn help-btn" data-open="dlg-help" title="Hilfe zu dieser Seite (Taste ?)" aria-label="Hilfe zu dieser Seite" aria-keyshortcuts="?">❓</button>
     <button type="button" class="iconbtn" id="refresh-now" title="Seite aktualisieren" aria-label="Seite aktualisieren">↻<span id="refresh-left"></span></button>
@@ -115,29 +115,9 @@
   </div>
 </header>
 <dialog class="drawer help-drawer" id="dlg-help" aria-labelledby="dlg-help-t">
-  <div class="drawer-head"><div><div class="sub">Hilfe{% if page_help %} · {{ page_help.area }}{% endif %}</div>
-    <h2 id="dlg-help-t">{{ page_help.title if page_help else 'Hilfe' }}</h2></div>
+  <div class="drawer-head"><div><div class="sub">Hilfe</div><h2 id="dlg-help-t">Hilfe zu dieser Seite</h2></div>
     <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
-  <div class="drawer-body help-body">
-    {% if page_help %}
-    <p class="help-what">{{ page_help.what }}</p>
-    {% if page_help.steps %}<section><h3>So gehst du vor</h3>
-      <ol class="help-steps">{% for s in page_help.steps %}<li>{{ s }}</li>{% endfor %}</ol></section>{% endif %}
-    {% if page_help.tips %}<section class="help-tips"><h3>💡 Gut zu wissen</h3>
-      <ul>{% for t in page_help.tips %}<li>{{ t }}</li>{% endfor %}</ul></section>{% endif %}
-    {% if page_help.terms %}<section><h3>Begriffe auf dieser Seite</h3>
-      <dl class="help-terms">{% for t in page_help.terms %}<dt>{{ t.term }}</dt><dd>{{ t.text }}</dd>{% endfor %}</dl></section>{% endif %}
-    {% if page_help.links %}<section><h3>Passt dazu</h3>
-      <p class="help-links">{% for l in page_help.links %}<a href="{{ l.href }}">{{ l.text }}</a>{% endfor %}</p></section>{% endif %}
-    {% else %}
-    <p class="help-what">Für diese Seite gibt es keine eigene Erklärung. Im Hilfe-Center findest du alle Bereiche, die wichtigsten Begriffe und Antworten auf häufige Fragen.</p>
-    {% endif %}
-    <div class="help-more">
-      <a class="help-card" href="/help"><span class="help-card-ico">📖</span><span><b>Hilfe-Center</b><small>Erste Schritte, alle Bereiche, Begriffe, häufige Fragen</small></span></a>
-      {% if can('admin') %}<a class="help-card" href="/setup"><span class="help-card-ico">🧭</span><span><b>Einrichtung</b><small>Was nach der Installation zu tun ist – Schritt für Schritt</small></span></a>{% endif %}
-    </div>
-    <p class="muted help-keys">Tipp: Die Taste <kbd>?</kbd> öffnet diese Hilfe auf jeder Seite.</p>
-  </div>
+  <div class="drawer-body help-body"><p class="muted">Lädt …</p></div>
 </dialog>
 {% endif %}
 <main id="inhalt" tabindex="-1">
@@ -327,8 +307,20 @@ document.addEventListener("keydown", e => {
   const a = document.activeElement;
   if (a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable)) return;
   const d = document.getElementById("dlg-help");
-  if (d && d.showModal && !document.querySelector("dialog[open], .modal-backdrop.open")) { e.preventDefault(); d.showModal(); }
+  if (d && d.showModal && !document.querySelector("dialog[open], .modal-backdrop.open")) { e.preventDefault(); d.showModal(); SC.helpLoad(); }
 });
+// Inhalt der Hilfe erst beim Öffnen holen (je Seite einmal)
+SC.helpLoad = function () {
+  const d = document.getElementById("dlg-help");
+  if (!d || d.dataset.path === location.pathname) return;
+  d.dataset.path = location.pathname;
+  fetch("/help/panel?path=" + encodeURIComponent(location.pathname), {credentials: "same-origin"})
+    .then(r => r.ok ? r.text() : Promise.reject(r.status))
+    .then(html => { if (d.dataset.path !== location.pathname) return;
+      d.innerHTML = html; })
+    .catch(() => { delete d.dataset.path; });
+};
+document.addEventListener("click", e => { if (e.target.closest('[data-open="dlg-help"]')) SC.helpLoad(); });
 // Wiederholbare Zeilen (z. B. weitere E-Mail-Adressen): Knopf data-add="<template-id>" hängt eine Zeile an,
 // data-remove entfernt die eigene Zeile.
 document.addEventListener("click", e => {

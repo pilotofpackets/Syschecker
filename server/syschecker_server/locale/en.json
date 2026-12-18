@@ -9323,6 +9323,7 @@
   "Suchbegriff eingeben, z. B. „nginx“.": "Enter a search term, e.g. “nginx”.",
   "➕ Paket anlegen": "➕ Add package",
   "➕ Programm hinzufügen": "➕ Add program",
-  "[[0]]Installationen nur aus dem Katalog erlauben": "[[0]]Allow installations only from the catalog"
+  "[[0]]Installationen nur aus dem Katalog erlauben": "[[0]]Allow installations only from the catalog",
+  "Lädt …": "Loading …"
  }
 }
