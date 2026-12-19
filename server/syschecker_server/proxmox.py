@@ -1122,6 +1122,12 @@ def _build_vm(db: Database, plan_id: int, client: ProxmoxClient | None = None) -
         for nic in plan.get("extra_nics") or []:
             nic["mac"] = nic.get("mac") or random_mac()
         db.execute("UPDATE host_plans SET plan_json = ? WHERE id = ?", (json.dumps(plan), plan_id))
+        from . import ipam                    # IPAM: Konflikt → keine VM; „im IPAM eintragen“ → eintragen
+        try:
+            ipam.before_build(db, plan_id, plan, lambda msg: db.plan_log(plan_id, msg))
+        except ipam.IpamConflict as e:
+            db.plan_log(plan_id, f"Vorab-Prüfung: {e}")
+            raise ProxmoxError("Vorab-Prüfung fehlgeschlagen – es wurde keine VM angelegt (Details oben)") from None
         vmid = allocate_vmid(client, cfg["id"], ("plan", plan_id), db)
         db.plan_log(plan_id, f"Klone Template {template} auf {node} als VM {vmid} ({plan['hostname']})",
                     "wird erstellt")

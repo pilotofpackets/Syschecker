@@ -173,7 +173,12 @@ PAGES: dict[str, Page] = {
     "/network": P("machines", T("Netzwerk & IP-Adressen", "Network & IP addresses"),
         T("IP-Adressen nach Subnetz, Firewalls, DNS und offene Ports über alle Maschinen.",
           "IP addresses by subnet, firewalls, DNS and open ports across all machines."),
-        tips=(T("„Offene Ports“ zeigt, welche Dienste von außen erreichbar wären.", "“Open ports” shows which services could be reached from outside."),)),
+        tips=(T("„Offene Ports“ zeigt, welche Dienste von außen erreichbar wären.", "“Open ports” shows which services could be reached from outside."),
+              T("Mit angebundenem IPAM (Verwaltung → IPAM) steht zu jeder Adresse der Name von dort; „fehlt“ heißt: "
+                "die Adresse ist in Benutzung, im IPAM aber nicht eingetragen.",
+                "With an IPAM connected (Administration → IPAM) every address shows its name from there; “missing” means: "
+                "the address is in use but not registered in the IPAM.")),
+        links=((T("IPAM anbinden", "Connect IPAM"), "/settings/ipam"),)),
     "/discovery": P("machines", T("Gefundene Geräte", "Discovered devices"),
         T("Rechner ohne Agent – aus dem Active Directory und aus DHCP. So siehst du, welche Geräte noch nicht von "
           "syschecker betreut werden.",
@@ -409,6 +414,20 @@ PAGES: dict[str, Page] = {
     "/settings/discovery": P("admin", T("Erkennung (AD, DHCP)", "Discovery (AD, DHCP)"),
         T("Quellen für „Gefundene Geräte“. syschecker liest nur – an AD und DHCP wird nichts geändert.",
           "Sources for “Discovered devices”. syschecker only reads – nothing is changed in AD or DHCP."),
+        role="admin"),
+    "/settings/ipam": P("admin", T("IPAM (NetBox, Intranet-API)", "IPAM (NetBox, intranet API)"),
+        T("Netze und vergebene Adressen aus NetBox oder der eigenen Intranet-API. Die Netzwerk-Seite zeigt dann zu jeder "
+          "Adresse den Namen aus dem IPAM, im Bauplan wählst du das Netz statt die IP einzutippen.",
+          "Networks and assigned addresses from NetBox or your own intranet API. The network page then shows the name from "
+          "the IPAM for every address, and in the build plan you pick the network instead of typing the IP."),
+        steps=(T("System wählen, Adresse und Token eintragen, „Speichern & testen“.",
+                 "Choose the system, enter address and token, “Save & test”."),
+               T("Im Bauplan unter Netzwerk „Netz aus dem IPAM“ wählen – Maske, Gateway und freie IP kommen von dort.",
+                 "In the build plan under Network choose “Network from IPAM” – mask, gateway and a free IP come from there.")),
+        tips=(T("Mit „im IPAM eintragen“ trägt syschecker die Adresse beim Erstellen der VM ein. Steht sie dort schon "
+                "unter einem anderen Namen, entsteht keine VM.",
+                "With “register in IPAM” syschecker registers the address when the VM is created. If it is already "
+                "there under another name, no VM is created."),),
         role="admin"),
     "/settings/server": P("admin", T("Server-Adresse & Umzug", "Server address & move"),
         T("Unter welcher Adresse syschecker erreichbar ist. Agents, App und Links in Nachrichten nutzen sie. Bei einem "
@@ -697,7 +716,7 @@ ICONS = {
     "/users": "users", "/settings/auth": "key", "/settings/devices": "phone", "/settings/notifications": "bell",
     "/notifications": "mail", "/settings/log-forwarding": "send", "/settings/clients": "laptop",
     "/settings/health": "chart", "/settings/proxmox": "cloud", "/settings/windows": "monitor",
-    "/settings/discovery": "search", "/settings/server": "globe", "/settings/backup": "hdd",
+    "/settings/discovery": "search", "/settings/ipam": "network", "/settings/server": "globe", "/settings/backup": "hdd",
     "/settings/update": "refresh", "/setup": "settings", "/account": "user", "/search": "search", "/help": "help",
 }
 

@@ -43,6 +43,7 @@ Grundsatz: **Agents bauen die Verbindung immer selbst auf** (Pull). Auf den übe
 | Domain Controller | 636/tcp (LDAPS) bzw. 389/tcp (StartTLS) | AD-Abgleich für Gefundene Geräte (nur lesend) | nur wenn eingerichtet |
 | Kea Control Agent | wie eingetragen (meist 8000/tcp) | DHCP-Leases | nur wenn eingerichtet; je Instanz (Standort) |
 | OPNsense | 443/tcp | DHCP-Leases über die API | nur wenn eingerichtet; je Firewall (Standort) |
+| IPAM: NetBox oder Intranet-API | 443/tcp (bzw. Port der Adresse) | Netze und Adressen lesen (Standard alle 15 min), freie Adressen und Prüfung vor dem Erstellen einer VM, optional Adressen eintragen – siehe [ipam.md](ipam.md) | nur wenn unter *IPAM* eingeschaltet |
 | Linux-Clients | 22/tcp | SSH-Push des Agents (nur auf Knopfdruck) | nur beim Aufnehmen |
 | Teams-Workflow-URL (z. B. `*.logic.azure.com`, `*.environment.api.powerplatform.com`) | 443/tcp | Microsoft-Teams-Benachrichtigungen | nur wenn Teams eingerichtet |
 | `api.telegram.org` (oder eigener Bot-API-Server) | 443/tcp | Telegram-Benachrichtigungen | nur wenn Telegram eingerichtet |

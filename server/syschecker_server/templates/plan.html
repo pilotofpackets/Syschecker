@@ -41,6 +41,14 @@
     <tr><th>IPv4</th><td class="mono">{% if net.ipv4.mode == 'static' %}{{ net.ipv4.address }}{% if net.ipv4.gateway %} via {{ net.ipv4.gateway }}{% endif %}{% else %}DHCP{% endif %}</td></tr>
     <tr><th>IPv6</th><td class="mono">{{ {'off': 'deaktiviert', 'auto': 'automatisch (SLAAC)', 'dhcp': 'DHCPv6'}.get(net.ipv6.mode) or (net.ipv6.address ~ (' via ' ~ net.ipv6.gateway if net.ipv6.gateway else '')) }}</td></tr>
     <tr><th>DNS</th><td class="mono">{{ net.dns|join(', ') or 'vom DHCP' }}{% if net.search %} · Suche: {{ net.search|join(', ') }}{% endif %}</td></tr>
+    {% set ie = ipam_entry(request, net.ipv4.address) if net.ipv4.mode == 'static' else none %}
+    {% if ie %}<tr><th>IPAM</th><td>
+      {% if ie.found and ie.short(ie.name) == ie.short(plan.hostname) %}<span class="badge ok">eingetragen</span> {{ ie.network }}
+      {% elif ie.found %}<span class="badge crit" title="Beim Erstellen der VM bricht die Vorab-Prüfung ab">vergeben an {{ ie.name or '?' }}</span>
+      {% elif ie.network %}<span class="badge warn">fehlt</span> {{ ie.network }}{% if (net.ipam or {}).register %} <span class="muted">– wird beim Erstellen der VM eingetragen</span>{% endif %}
+      {% else %}<span class="muted">liegt in keinem Netz aus dem IPAM</span>{% endif %}
+      {% if can('operator') and ie.network and not ie.found %}<form class="inline" method="post" action="/plans/{{ row.id }}/ipam" data-confirm="{{ net.ipv4.address.split('/')[0] }} jetzt im IPAM als {{ plan.hostname }} eintragen?"><button class="small secondary" type="submit">Im IPAM eintragen</button></form>{% endif %}
+    </td></tr>{% endif %}
   </table>
   {% if plan.method in ('pxe', 'iso') and net.vlan %}
   <p class="muted">Installation läuft im ungetaggten Installationsnetz per DHCP. Danach stellt der Agent VLAN {{ net.vlan }} ein

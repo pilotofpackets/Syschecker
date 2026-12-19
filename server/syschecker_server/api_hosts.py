@@ -576,13 +576,16 @@ def accounts(filter: str = "login", q: str = "", db: Database = Depends(get_db))
 
 @router.get("/network", tags=["inventory"], dependencies=[viewer])
 def network(q: str = "", show_virtual: bool = False, db: Database = Depends(get_db)):
-    """IP-Adressen nach Subnetz (mit Doppelbelegungen), DNS-Server, Gateways, offene Ports, Firewalls."""
+    """IP-Adressen nach Subnetz (mit Doppelbelegungen), DNS-Server, Gateways, offene Ports, Firewalls. Mit
+    angebundenem IPAM je Adresse ``ipam_name`` und ``ipam_state`` (ok, name = anderer Name, missing = fehlt im IPAM),
+    je Subnetz ``ipam`` (Netz aus dem IPAM) und unter ``ipam`` die Netze mit Belegung und fehlenden Adressen."""
     from .web_inventory import network_data
     data = network_data(db, q, "1" if show_virtual else "")
     return {"subnets": data["subnets"], "duplicates": data["duplicates"],
             "dns": [{"dns": k, "hosts": _hosts_brief(hs)} for k, hs in data["dns_groups"]],
             "gateways": [{"gateway": k, "hosts": _hosts_brief(hs)} for k, hs in data["gateways"]],
-            "nic_types": dict(data["nic_types"]), "ports": data["ports"], "firewalls": data["firewalls"]}
+            "nic_types": dict(data["nic_types"]), "ports": data["ports"], "firewalls": data["firewalls"],
+            "ipam": data["ipam"]}
 
 
 @router.get("/services/{name}", tags=["inventory"], dependencies=[viewer])

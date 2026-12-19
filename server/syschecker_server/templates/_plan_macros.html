@@ -1,7 +1,7 @@
 {# Wiederverwendbare Formularteile: Netzwerk und Benutzer #}
 
-{% macro network_fields(net, range_end=none) -%}
-{% set v4 = net.ipv4 or {} %}{% set v6 = net.ipv6 or {} %}
+{% macro network_fields(net, range_end=none, ipam=none) -%}
+{% set v4 = net.ipv4 or {} %}{% set v6 = net.ipv6 or {} %}{% set ref = net.ipam or {} %}
 <div class="form-grid">
   <label class="lbl" for="nf_mode">Anbindung</label><div class="ctl">
     <select id="nf_mode" name="net_mode" onchange="document.querySelectorAll('.vlanbox').forEach(function(e){e.style.display = this.value == 'vlan' ? '' : 'none'}.bind(this))">
@@ -17,6 +17,62 @@
       <option value="dhcp" {{ 'selected' if v4.mode != 'static' }}>DHCP</option>
       <option value="static" {{ 'selected' if v4.mode == 'static' }}>statisch</option>
     </select></div>
+  {% if ipam and ipam.networks %}
+  <label class="lbl v4static" for="nf_ipam" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Netz aus dem IPAM</label><div class="ctl v4static" id="ipambox" style="{{ '' if v4.mode == 'static' else 'display:none' }}">
+    <div class="inline-fields">
+      <select id="nf_ipam" name="ipam_network" style="flex:3 1 260px">
+        <option value="">– von Hand eingeben –</option>
+        {% for n in ipam.networks %}<option value="{{ n.id }}" data-prefix="{{ n.prefix }}" data-gw="{{ n.gateway or '' }}" data-vlan="{{ n.vlan or '' }}" {{ 'selected' if ref.network_id == n.id }}>{{ n.label }}{{ ' (reserviert)' if n.reserved }}</option>{% endfor %}
+      </select>
+      <button type="button" class="small secondary" id="nf_ipam_free" {{ 'disabled' if not ref.network_id }}>Nächste freie IP</button>
+    </div>
+    <input type="hidden" name="ipam_label" id="nf_ipam_label" value="{{ ref.label or '' }}">
+    <label class="check"><input type="checkbox" name="ipam_register" value="1" {{ 'checked' if (ref.register if ref.network_id else ipam.register) }}> beim Erstellen der VM im IPAM eintragen (Hostname, MAC, Bauplan)</label>
+    <div class="help" id="nf_ipam_msg">Maske und Gateway kommen aus dem IPAM, die Adresse ist dort und in syschecker frei.</div>
+    <span hidden id="nf_ipam_t_wait">Frage das IPAM …</span><span hidden id="nf_ipam_t_full">In diesem Netz ist keine Adresse mehr frei.</span>
+    <span hidden id="nf_ipam_t_free">Frei im IPAM und in syschecker:</span><span hidden id="nf_ipam_t_err">IPAM nicht erreichbar:</span>
+  </div>
+  <script>
+  (function () {
+    var sel = document.getElementById('nf_ipam');
+    if (!sel) return;
+    var f = sel.form, btn = document.getElementById('nf_ipam_free'), msg = document.getElementById('nf_ipam_msg');
+    var lbl = document.getElementById('nf_ipam_label');
+    function t(k) { return document.getElementById('nf_ipam_t_' + k).textContent; }
+    function current() { return sel.value ? sel.options[sel.selectedIndex] : null; }
+    function fill(o) {
+      lbl.value = o ? o.textContent.trim() : '';
+      btn.disabled = !o;
+      if (!o) return;
+      f.ipv4_netmask.value = '/' + o.dataset.prefix.split('/')[1];
+      if (o.dataset.gw) f.ipv4_gateway.value = o.dataset.gw;
+      if (o.dataset.vlan && f.vlan) {
+        f.vlan.value = o.dataset.vlan;
+        if (f.net_mode && f.net_mode.value !== 'vlan') { f.net_mode.value = 'vlan'; f.net_mode.dispatchEvent(new Event('change')); }
+      }
+    }
+    function free() {
+      var o = current();
+      if (!o) return;
+      var mode = f.querySelector('[name=name_mode]:checked');
+      var cnt = mode && mode.value === 'series' && f.s_count ? Math.max(1, parseInt(f.s_count.value || '1', 10)) : 1;
+      msg.textContent = t('wait');
+      fetch('/ipam/free?network=' + encodeURIComponent(o.value) + '&count=' + cnt, {headers: {Accept: 'application/json'}})
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.detail || r.status); return d; }); })
+        .then(function (d) {
+          if (!d.ips.length) { msg.textContent = t('full'); return; }
+          f.ipv4_address.value = d.ips[0];
+          if (f.ipv4_range_end && cnt > 1) f.ipv4_range_end.value = d.ips[d.ips.length - 1];
+          msg.textContent = t('free') + ' ' + d.ips.slice(0, 6).join(', ') + (d.ips.length > 6 ? ' …' : '');
+          f.ipv4_address.dispatchEvent(new Event('input', {bubbles: true}));
+        })
+        .catch(function (e) { msg.textContent = t('err') + ' ' + e.message; });
+    }
+    sel.addEventListener('change', function () { var o = current(); fill(o); if (o) free(); });
+    btn.addEventListener('click', free);
+  })();
+  </script>
+  {% endif %}
   <span class="lbl v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Adresse</span><div class="ctl v4static inline-fields" style="{{ '' if v4.mode == 'static' else 'display:none' }}">
     <label class="field" style="flex:2 1 160px">IP-Adresse<input name="ipv4_address" value="{{ (v4.address or '').split('/')[0] }}" placeholder="10.0.10.25"></label>{% if range_end is not none %}
     <label class="field series-only" style="flex:2 1 160px">bis (IP-Bereich)<input name="ipv4_range_end" value="{{ range_end }}" placeholder="10.0.10.49"></label>{% endif %}

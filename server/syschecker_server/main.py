@@ -17,7 +17,7 @@ from . import (__version__, api, recovery, standby, i18n, usertz, api_admin, api
                vmmove, vmpolicy, pvemon, trends, oncall, api_oncall, web_setup,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
-               appupdates, macos, roles, web_about, web_app, web_git, web_apps, web_inventory_list, web_seclog, web_clients, web_discovery, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
+               appupdates, macos, roles, web_about, web_app, web_git, web_apps, web_inventory_list, web_seclog, web_clients, web_discovery, web_ipam, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
                web_vulns, web_oncall)
 from .config import Settings
 from .db import Database
@@ -153,6 +153,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(pvemon.scheduled_task(db))
     scheduler.tasks.append(clients.scheduled_task(db))
     scheduler.tasks.append(discovery.scheduled_task(db))
+    from . import ipam
+    scheduler.tasks.append(ipam.scheduled_task(db))
     scheduler.tasks.append(gitprojects.scheduled_task(db))
     scheduler.tasks.append(trends.scheduled_task(db))
     scheduler.tasks.append(oncall.scheduled_task(db, notifier))
@@ -311,6 +313,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_clients.api)
     app.include_router(web_discovery.router)
     app.include_router(web_discovery.api)
+    app.include_router(web_ipam.router)
+    app.include_router(web_ipam.api)
     app.include_router(macos.router)
     app.include_router(web_apps.router)
     app.include_router(web_inventory_list.router)

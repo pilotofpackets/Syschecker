@@ -71,6 +71,14 @@ Im Bauplan unter *Verantwortlich* lassen sich Team, Ansprechpartner, Standort un
 
 API: Feld `owner` beim Bauplan, z. B. `"owner": {"team": "Web", "contact": "Anna Muster", "location": "RZ1", "notes": "Shop"}` – Team als Name oder ID; ein unbekanntes Team wird abgelehnt.
 
+### Netz aus dem IPAM
+
+Mit angebundenem IPAM (NetBox oder Intranet-API, [ipam.md](ipam.md)) gibt es bei statischer IPv4 **„Netz aus dem
+IPAM“**: Maske, Gateway und VLAN kommen von dort, **„Nächste freie IP“** schlägt eine Adresse vor, die im IPAM und in
+syschecker frei ist (bei Serien auch das Ende des Bereichs). Mit **„beim Erstellen der VM im IPAM eintragen“** trägt
+syschecker die Adresse beim Erstellen der Proxmox-VM mit Hostname, MAC und Bauplan ein. Steht sie dort schon unter
+einem anderen Namen, bricht die Vorab-Prüfung ab und es entsteht keine VM.
+
 ### Serien: mehrere gleiche Hosts (lxws01, lxws02 …)
 
 Unter *Grunddaten → Benennung* „Serie – fortlaufend nummeriert“ wählen. Der Hostname setzt sich dann zusammen aus **Präfix + Name + Nummer**, z. B. `lx` + `ws` + `01` = `lxws01` (Linux-Webserver 01):

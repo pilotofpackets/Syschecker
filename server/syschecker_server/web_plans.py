@@ -77,6 +77,8 @@ def plan_from_form(form) -> dict:
             "ipv6": {"mode": form.get("ipv6_mode"), "address": form.get("ipv6_address"),
                      "gateway": form.get("ipv6_gateway")},
             "dns": form.get("dns"), "search": form.get("search"),
+            "ipam": {"network_id": form.get("ipam_network"), "label": form.get("ipam_label") or "",
+                     "register": form.get("ipam_register") == "1"} if form.get("ipam_network") else None,
         },
         "users": users_from_form(form),
         "extra_nics": nics_from_form(form),

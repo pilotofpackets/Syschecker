@@ -818,5 +818,8 @@
  "[[0]]syschecker {0}",
  "[[0]]syschecker[[1]]",
  "data-area=\"{0}\"",
- "href=\"{0}\""
+ "href=\"{0}\"",
+ "/ipam/free?network=",
+ "IPAM",
+ "https://netbox.firma.lan"
 ]

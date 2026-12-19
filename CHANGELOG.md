@@ -24,6 +24,16 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   vorhandenen Abbild weiter.
 
 ### Neu
+- **IPAM-Anbindung: NetBox oder die eigene Intranet-API.** Unter *Verwaltung → IPAM* angebunden, gleicht syschecker
+  Netze und Adressen regelmäßig ab (Standard alle 15 Minuten, „Jetzt abgleichen“ als Aufgabe unter Jobs). Die
+  Netzwerk-Seite zeigt zu jeder Adresse den Namen aus dem IPAM, markiert fehlende oder anders benannte Adressen und hat
+  einen Reiter mit allen Netzen (VLAN, Gateway, Belegung). Im Bauplan – auch in der App – wählt man bei statischer IPv4
+  das Netz aus dem IPAM: Maske, Gateway, VLAN und die nächste freie Adresse (frei im IPAM *und* in syschecker) kommen von
+  dort; Serien überspringen dort vergebene Adressen. Vor dem Erstellen einer Proxmox-VM prüft syschecker die Adresse:
+  steht sie im IPAM unter einem anderen Namen, entsteht keine VM; mit „im IPAM eintragen“ wird sie mit Hostname, MAC und
+  Bauplan eingetragen (Aufgabe unter Jobs, auch nachträglich aus dem Bauplan). Im IPAM wird nie etwas gelöscht oder
+  geändert. Neue API-Endpunkte `/api/v1/ipam…`, `/api/v1/plans/{id}/ipam` und `/api/v1/settings/ipam`. Siehe
+  [docs/ipam.md](docs/ipam.md).
 - **Proxmox-Zustand: Storages auf derselben Platte erkennen.** Verzeichnis-Storages wie `cloud-backup` unter
   `/var/lib/vz` zeigen bei Proxmox die Belegung des ganzen Dateisystems – dieselben Zahlen wie `local`. syschecker
   kennzeichnet sie jetzt mit „gleiche Platte wie local“, warnt nur einmal und zeigt bei Verzeichnis-Storages mit

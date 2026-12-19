@@ -201,7 +201,34 @@ def _fix_globals() -> None:
                                  fix_for=fixes.for_issue, CHECK_FIX=fixes.CHECK_FIX,
                                  pkg_groups=lambda request: pkgcatalog.grouped(request.app.state.db),
                                  pkg_unlisted=lambda request, pkgs: pkgcatalog.unlisted(request.app.state.db, pkgs),
-                                 pbs_state=lambda request, vmid: pbs.vm_backup_state(request.app.state.db, vmid))
+                                 pbs_state=lambda request, vmid: pbs.vm_backup_state(request.app.state.db, vmid),
+                                 ipam_form=_ipam_form, ipam_entry=_ipam_entry)
+
+
+def _ipam_entry(request, address: str) -> dict | None:
+    """Bauplan: steht die Adresse im IPAM? None = kein IPAM angebunden."""
+    from . import ipam
+    db = request.app.state.db
+    if not ipam.configured(ipam.config(db)):
+        return None
+    ip = str(address or "").split("/")[0]
+    hit = ipam.lookup(db).get(ip)
+    net = ipam.network_of(db, ip)
+    return {"found": bool(hit), "name": (hit or {}).get("name") or (hit or {}).get("description") or "",
+            "network": ipam.network_label(net) if net else "", "short": ipam.short}
+
+
+def _ipam_form(request) -> dict:
+    """Bauplan: Netze aus dem letzten IPAM-Abgleich für die Auswahl „Netz aus dem IPAM“."""
+    from . import ipam
+    db = request.app.state.db
+    cfg = ipam.config(db)
+    if not ipam.configured(cfg):
+        return {"networks": [], "register": False}
+    return {"register": cfg["register"],
+            "networks": [{"id": n["id"], "label": ipam.network_label(n), "prefix": n["prefix"],
+                          "gateway": n["gateway"], "vlan": n.get("vlan") or "", "reserved": n.get("reserved")}
+                         for n in ipam.networks(db)]}
 
 
 _fix_globals()

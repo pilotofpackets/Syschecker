@@ -318,7 +318,36 @@ def seed(app, tmp: Path) -> dict:  # noqa: C901 - Beispieldaten am Stück
         api.post("/api/v1/proxmox/sync")
         api.post("/api/v1/proxmox/health/check")
         seed_backup(app, web, db, pve)
+    seed_ipam(db)
     return {"host": hosts["web01"][0], "client": hosts["lxws01"][0], "pve": pve}
+
+
+def seed_ipam(db) -> None:
+    """Stand wie nach einem Abgleich mit NetBox – ohne echten Server, daher ohne automatischen Abgleich."""
+    from syschecker_server import ipam
+
+    db.set_setting("ipam_config", json.dumps(dict(ipam.DEFAULTS, enabled=True, provider="netbox",
+                                                  url="https://netbox.firma.lan", token="demo", interval_minutes=1440)))
+    ipam._last["run"] = time.time()
+
+    def a(ip, name, description=""):
+        return {"ip": ip, "name": name, "description": description, "mac": ""}
+    nets = [
+        {"id": "10", "prefix": "10.0.0.0/24", "name": "Server", "vlan": 10, "vlan_name": "srv", "gateway": "10.0.0.1",
+         "site": "Rechenzentrum Berlin", "reserved": False, "vrf": None,
+         "addresses": [a("10.0.0.1", "gw-srv", "Gateway"), a("10.0.0.2", "proxy01.firma.lan"),
+                       a("10.0.0.11", "web01.firma.lan"), a("10.0.0.12", "web02.firma.lan"),
+                       a("10.0.0.21", "db01.firma.lan"), a("10.0.0.25", "mx.firma.lan", "Mailserver"),
+                       a("10.0.0.40", "backup01.firma.lan"), a("10.0.0.53", "dns01.firma.lan")]},
+        {"id": "20", "prefix": "10.20.1.0/24", "name": "Arbeitsplätze", "vlan": 20, "vlan_name": "clients",
+         "gateway": "10.20.1.1", "site": "Rechenzentrum Berlin", "reserved": False, "vrf": None,
+         "addresses": [a("10.20.1.1", "gw-clients", "Gateway"), a("10.20.1.101", "lxws01"),
+                       a("10.20.1.102", "lxws02"), a("10.20.1.103", "lxws03")]},
+        {"id": "30", "prefix": "10.30.0.0/24", "name": "DMZ", "vlan": 30, "vlan_name": "dmz", "gateway": "10.30.0.1",
+         "site": "Rechenzentrum Berlin", "reserved": True, "vrf": None, "addresses": [a("10.30.0.1", "gw-dmz")]},
+    ]
+    db.set_setting("ipam_snapshot", json.dumps({"fetched_at": int(time.time()) - 300, "error": "",
+                                                "provider": "netbox", "networks": nets}))
 
 
 def seed_backup(app, web, db, pve) -> None:

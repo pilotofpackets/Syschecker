@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**436 endpoints.**
+**444 endpoints.**
 
 ## Agents and setup
 
@@ -246,7 +246,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | PUT | `/api/v1/files/patterns` | admin | Save your own pattern list (applies from the next agent report). |
 | GET | `/api/v1/kernels` | viewer | Kernel versions (hosts per kernel), pending kernel updates, hosts with pending reboot. |
 | GET | `/api/v1/metrics` | viewer | Prometheus metrics (text format): totals over all hosts, Proxmox, jobs, alerts, backups and – without ?hosts=0 – series per host and container. List of metrics: docs/monitoring.md. |
-| GET | `/api/v1/network` | viewer | IP addresses by subnet (with duplicates), DNS servers, gateways, open ports, firewalls. |
+| GET | `/api/v1/network` | viewer | IP addresses by subnet (with duplicates), DNS servers, gateways, open ports, firewalls. With an IPAM connected, per address ``ipam_name`` and ``ipam_state`` (ok, name = different name, missing = not in the IPAM), per sub |
 | GET | `/api/v1/packages` | viewer | Search Packages |
 | GET | `/api/v1/packages/{name}` | viewer | Package Detail |
 | GET | `/api/v1/search` | viewer | Search across hosts (name, FQDN, IP, machine ID), IP/MAC addresses, packages, accounts, containers and services. |
@@ -272,6 +272,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/plans/{plan_id}` | operator | Delete only the blueprint – VM/machine remain unchanged (delete VM: DELETE /vms/{id}). |
 | GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
 | PUT | `/api/v1/plans/{plan_id}` | operator | Change a blueprint like in the form “Edit blueprint” (structure as POST /plans or GET /plans/{id}). Nothing is reinstalled (use …/rebuild or …/reinstall for that). Passwords: without a new `password` the previous hash is |
+| POST | `/api/v1/plans/{plan_id}/ipam` | operator | Register the static IPv4 address of the build plan in the IPAM (hostname, MAC, build plan). 409 if it is already there under another name – then nothing is changed. Nothing is ever deleted in the IPAM. |
 | POST | `/api/v1/plans/{plan_id}/more` | operator | Create and start more hosts of the same series: {"count": 2} – same build plan, next numbers and IPs. |
 | POST | `/api/v1/plans/{plan_id}/rebuild` | operator | Completely rebuild a Proxmox machine from its build plan: delete the old VM (backed up first with "backup": true), remove the host, create and fully set up again – same name, same IP. For an existing machine "confirm_nam |
 | POST | `/api/v1/plans/{plan_id}/reinstall` | operator | Reuse a PXE/USB build plan: new one-time token (PXE: schedule reinstallation, ISO: new command). Proxmox VMs: …/rebuild (deletes the old VM and builds it again). Not for existing hosts (method agent). |
@@ -426,6 +427,9 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/settings/forward/test/{target}` | admin | Forward Test |
 | GET | `/api/v1/settings/health` | admin | Health Get |
 | PUT | `/api/v1/settings/health` | admin | Thresholds (partial change); afterwards all hosts are re-evaluated. |
+| GET | `/api/v1/settings/ipam` | admin | Settings of the IPAM connection, the token only as ``token_set``. |
+| PUT | `/api/v1/settings/ipam` | admin | Partial update, e.g. {"enabled": true, "provider": "netbox" / "intranet", "url": "https://netbox.example.lan", "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Empty token = unchanged, ``token_ |
+| POST | `/api/v1/settings/ipam/test` | admin | Check the connection and sync right away. |
 | GET | `/api/v1/settings/notify` | admin | Notify Get |
 | PUT | `/api/v1/settings/notify` | admin | Partial change, e.g. {"email": {"enabled": true, "host": "smtp.corp.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Further channels: teams (webhook |
 | POST | `/api/v1/settings/notify/test/{channel}` | admin | Notify Test |
@@ -505,6 +509,10 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/health` | viewer | Operating status of all hosts like the page Status → Operating status: alerts (without ignored ones), counters per kind (kinds: disk, unit, cert, resource, patch, eol) and VMs without a recent backup. |
 | GET | `/api/v1/inventory` | viewer | Inventory of all computers (filters role, os, search q). format=csv: table like the page (semicolon, Excel). |
 | POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventory number;Purchase;Warranty until;Location\npc-0815;INV-123;2024-03-01;2027-03-01;Room 2"} – matched by name or serial number. |
+| GET | `/api/v1/ipam` | viewer | Last sync with the IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` and ``networks`` (id, prefix, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]). |
+| GET | `/api/v1/ipam/lookup` | viewer | Reverse lookup from the last sync: name, description and network for an IPv4 address (``found: false`` if it is not in the IPAM; ``network`` = network from the IPAM it belongs to). |
+| GET | `/api/v1/ipam/networks/{network_id}/free` | operator | Next free addresses of a network (fresh from the IPAM, without those used in syschecker), plus prefix length, gateway and VLAN – for build plans: ``network.ipv4.address`` = ip/prefixlen, ``network.ipam.network_id`` = net |
+| POST | `/api/v1/ipam/sync` | operator | Sync networks and addresses now (otherwise at the configured interval) – shows up under Jobs. |
 | GET | `/api/v1/oncall` | viewer | Who is on duty (``now``: person, until when, backup), the next shifts, overrides, number of open alerts and the settings (ntfy topics for admins only). ``can_handle``: may the caller acknowledge. |
 | PUT | `/api/v1/oncall` | admin | Set up on call (only the given fields change). |
 | POST | `/api/v1/oncall/overrides` | viewer | Add an override (operators and members of the rotation). |

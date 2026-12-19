@@ -4,7 +4,7 @@
 {% block content %}
 {{ m.page_head('Netzwerk', 'IP-Adressen nach Subnetz, Firewalls, DNS und offene Ports über alle Hosts.') }}
 {% if duplicates %}<div class="flash error">Doppelt vergebene IP-Adressen: {{ duplicates|join(', ') }}</div>{% endif %}
-{{ m.ptabs([('adressen', 'IP-Adressen'), ('firewalls', 'Firewalls', firewalls|selectattr('fw_type', 'equalto', 'none')|list|length + firewalls|rejectattr('fw_active')|selectattr('fw_type')|rejectattr('fw_type', 'equalto', 'none')|list|length, 'warn'), ('dns', 'DNS & Gateways'), ('ports', 'Offene Ports', ports|length)], 'adressen') }}
+{{ m.ptabs([('adressen', 'IP-Adressen'), ('firewalls', 'Firewalls', firewalls|selectattr('fw_type', 'equalto', 'none')|list|length + firewalls|rejectattr('fw_active')|selectattr('fw_type')|rejectattr('fw_type', 'equalto', 'none')|list|length, 'warn'), ('dns', 'DNS & Gateways'), ('ports', 'Offene Ports', ports|length)] + ([('ipam', 'IPAM', ipam.missing, 'warn')] if ipam.configured or can('admin') else []), 'adressen') }}
 <section class="ptab" id="firewalls">
 <div class="panel">
   <table>
@@ -29,11 +29,13 @@
 {% for s in subnets %}
 <div class="panel">
   <div class="toolbar"><h2 style="margin:0" class="mono">{{ s.network }}</h2>
+    {% if s.ipam %}<span class="badge" title="Netz aus dem IPAM">{{ s.ipam.name }}{% if s.ipam.vlan %} · VLAN {{ s.ipam.vlan }}{% endif %}</span>{% endif %}
     <span class="muted">{{ (s.used)|count('Adresse|Adressen') }} belegt{% if s.size %} von {{ s.size }}{% endif %}</span></div>
   <table>
-    <tr><th>Adresse</th><th>Host</th><th>Schnittstelle</th><th>MAC</th><th></th></tr>
+    <tr><th>Adresse</th><th>Host</th>{% if ipam.configured %}<th>Im IPAM</th>{% endif %}<th>Schnittstelle</th><th>MAC</th><th></th></tr>
     {% for a in s.members %}
     <tr><td class="mono"><strong>{{ a.address }}</strong>/{{ a.prefix }}</td><td><a href="/hosts/{{ a.host_id }}?tab=network">{{ a.hostname }}</a></td>
+      {% if ipam.configured %}<td>{% if a.ipam_state == 'ok' %}{{ a.ipam_name or '–' }}{% elif a.ipam_state == 'name' %}<span class="badge warn" title="Im IPAM steht ein anderer Name">{{ a.ipam_name }}</span>{% elif a.ipam_state == 'missing' %}<span class="badge warn">fehlt</span>{% else %}<span class="muted">–</span>{% endif %}</td>{% endif %}
       <td>{{ a.iface }}</td><td class="mono">{{ a.mac }}</td>
       <td>{% if a.duplicate %}<span class="badge crit">doppelt</span>{% endif %}{% if a.dynamic %}<span class="badge">DHCP</span>{% endif %}{% if a.virtual %}<span class="badge">virtuell</span>{% endif %}</td></tr>
     {% endfor %}
@@ -53,6 +55,36 @@
   </div>
 </div>
 </section>
+{% if ipam.configured or can('admin') %}
+<section class="ptab" id="ipam">
+{% if not ipam.configured %}
+{{ m.empty_state('🗄', 'Kein IPAM angebunden', 'Mit NetBox oder der eigenen Intranet-API stehen hier alle Netze mit VLAN, Gateway und Belegung, und zu jeder Adresse der Name aus dem IPAM. Im Bauplan wählst du dann das Netz statt die IP einzutippen.', '/settings/ipam', 'IPAM anbinden') }}
+{% else %}
+<div class="toolbar">
+  <span class="muted">{{ ipam.provider }}{% if ipam.fetched_at %} · Stand {{ ipam.fetched_at|dt }}{% else %} · noch nicht abgeglichen{% endif %}</span>
+  <span class="push-end"></span>
+  {% if can('operator') %}<form class="inline" method="post" action="/ipam/sync"><button class="small secondary" type="submit">🔄 Jetzt abgleichen</button></form>{% endif %}
+  {% if can('admin') %}<a class="btn small ghost" href="/settings/ipam">Einstellungen</a>{% endif %}
+</div>
+{% if ipam.error %}<div class="flash error">Letzter Abgleich fehlgeschlagen: {{ ipam.error }}</div>{% endif %}
+{% if ipam.missing %}{{ m.hint('Diese Adressen melden die Agents, im IPAM stehen sie aber nicht. Eintragen im IPAM – oder beim nächsten Bauplan „im IPAM eintragen“ wählen.', 'warn', ((ipam.missing)|count('Adresse fehlt|Adressen fehlen')) ~ ' im IPAM') }}{% endif %}
+{% if ipam.networks %}
+<div class="rowlist" style="--rl-cols: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1.2fr)">
+  {% for n in ipam.networks %}
+  <div class="rl-row">
+    <div class="rl-main"><div class="rl-title">{{ n.name }}{% if n.reserved %} <span class="badge">reserviert</span>{% endif %}</div>
+      <div class="rl-sub mono">{{ n.prefix }}{% if n.vlan %} · VLAN {{ n.vlan }}{% if n.vlan_name %} ({{ n.vlan_name }}){% endif %}{% endif %}{% if n.site %} · {{ n.site }}{% endif %}</div></div>
+    <div><div class="rl-sub">Gateway</div><span class="mono">{{ n.gateway or '–' }}</span></div>
+    <div><div class="meter {{ 'crit' if n.pct >= 95 else 'warn' if n.pct >= 85 else 'ok' }}"><i style="width:{{ n.pct }}%"></i></div>
+      <div class="meter-l">{{ n.registered }} von {{ n.size }} im IPAM · {{ n.seen }} von Agents gemeldet</div></div>
+    <div>{% if n.missing %}<span class="rl-sub">fehlen im IPAM:</span> {% for a in n.missing[:6] %}<span class="badge warn mono">{{ a }}</span> {% endfor %}{% if n.missing|length > 6 %}<span class="muted">+{{ n.missing|length - 6 }}</span>{% endif %}{% else %}<span class="muted">alles eingetragen</span>{% endif %}</div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}<div class="panel muted">Im IPAM sind noch keine IPv4-Netze – oder es wurde noch nicht abgeglichen.</div>{% endif %}
+{% endif %}
+</section>
+{% endif %}
 <section class="ptab" id="ports">
 <div class="cols">
   <div class="panel">

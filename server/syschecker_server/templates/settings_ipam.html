@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}IPAM{% endblock %}
+{% block content %}
+{% set ttl %}IPAM {% if not cfg.enabled %}<span class="badge">aus</span>{% elif snap.error %}<span class="badge crit">Fehler</span>{% else %}<span class="badge ok">an</span>{% endif %}{% endset %}
+{{ m.page_head(ttl, 'Netze und vergebene Adressen aus NetBox oder der eigenen Intranet-API – für die Netzwerk-Seite und die Baupläne.') }}
+{% if snap.error %}<div class="flash error">Letzter Abgleich fehlgeschlagen: {{ snap.error }}</div>{% endif %}
+{% if configured and snap.fetched_at %}
+{{ m.hint('Abgleich alle ' ~ cfg.interval_minutes ~ ' Minuten. Netze und Adressen stehen unter Netzwerk → IPAM.', 'ok', ((snap.networks or [])|length)|count('Netz|Netze') ~ ' · Stand ' ~ (snap.fetched_at|dt)) }}
+{% endif %}
+
+<form method="post" action="/settings/ipam">
+<div class="panel">
+  <div class="form-sheet">
+    <div class="form-grid">
+      <span class="lbl">Anbindung</span>
+      <div class="ctl"><label><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> IPAM abfragen</label></div>
+      <label class="lbl" for="f_provider">System</label>
+      <div class="ctl"><select id="f_provider" name="provider" onchange="document.querySelectorAll('[data-prov]').forEach(function (e) { e.hidden = e.dataset.prov !== this.value; }, this)">
+        {% for k, v in PROVIDERS.items() %}<option value="{{ k }}" {{ 'selected' if cfg.provider == k }}>{{ v }}</option>{% endfor %}</select>
+        <div class="help" data-prov="netbox" {{ 'hidden' if cfg.provider != 'netbox' }}>Gelesen werden IPv4-Prefixe (ohne Container) und IP-Adressen. Gateway: Custom Field <code>gateway</code> am Prefix oder eine Adresse mit der Rolle VIP, Anycast, HSRP, VRRP, CARP, GLBP bzw. dem Tag <code>gateway</code>.</div>
+        <div class="help" data-prov="intranet" {{ 'hidden' if cfg.provider != 'intranet' }}>Gelesen werden <code>/api/v1/ip-networks</code> und <code>/api/v1/ip-entries</code>; VLAN und Gateway kommen aus dem Netz.</div></div>
+      <label class="lbl" for="f_url">Adresse</label>
+      <div class="ctl"><input id="f_url" name="url" value="{{ cfg.url }}" placeholder="https://netbox.firma.lan" autocomplete="off">
+        <div class="help">Ohne <code>/api</code> – den Pfad ergänzt syschecker.</div></div>
+      <label class="lbl" for="f_token">Token</label>
+      <div class="ctl"><input id="f_token" name="token" type="password" autocomplete="new-password" placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if cfg.token_set else '' }}">
+        {% if cfg.token_set %}<label><input type="checkbox" name="token_clear" value="1"> gespeichertes löschen</label>{% endif %}
+        <div class="help" data-prov="netbox" {{ 'hidden' if cfg.provider != 'netbox' }}>NetBox: <em>Admin → API-Token</em>. Lesen reicht; zum Eintragen von Adressen braucht das Token zusätzlich das Recht <code>ipam.add_ipaddress</code>. Klassische Token und <code>nbt_…</code> (ab NetBox 4.5) gehen beide.</div>
+        <div class="help" data-prov="intranet" {{ 'hidden' if cfg.provider != 'intranet' }}>API-Schlüssel <code>tik_…</code> eines Dienstkontos (Einstellungen → Benutzer → Dienstkonto → API-Schlüssel) mit dem Recht <code>network.view</code> (Network Management ansehen), zum Eintragen <code>network.edit</code>.</div></div>
+      <label class="lbl" for="f_fp">Zertifikat-Fingerprint</label>
+      <div class="ctl"><input id="f_fp" name="fingerprint" value="{{ cfg.fingerprint }}" placeholder="SHA-256, nur bei selbst signiertem Zertifikat" autocomplete="off"></div>
+    </div>
+    <div class="form-sec">Verhalten</div>
+    <div class="form-grid">
+      <span class="lbl">Baupläne</span>
+      <div class="ctl"><label><input type="checkbox" name="register" value="1" {{ 'checked' if cfg.register }}> „im IPAM eintragen“ bei neuen Bauplänen vorschlagen</label>
+        <div class="help">Beim Erstellen einer Proxmox-VM trägt syschecker die Adresse mit Hostname, MAC und Bauplan ein. Steht sie dort schon unter einem anderen Namen, entsteht keine VM. Gelöscht wird im IPAM nie etwas.</div></div>
+      <label class="lbl" for="f_int">Abgleich alle</label>
+      <div class="ctl"><input id="f_int" name="interval_minutes" type="number" min="5" max="1440" value="{{ cfg.interval_minutes }}" style="max-width:120px"> Minuten</div>
+    </div>
+  </div>
+</div>
+<div class="form-row">
+  <button type="submit" name="action" value="save">Speichern</button>
+  <button type="submit" class="secondary" name="action" value="test">Speichern &amp; testen</button>
+</div>
+</form>
+{% endblock %}

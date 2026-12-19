@@ -274,9 +274,15 @@ def network_data(db: Database, q: str = "", show_virtual: str = "") -> dict:
                          "FROM hosts ORDER BY (fw_active IS 1), hostname COLLATE NOCASE")
     for f in firewalls:
         f["excepted"] = f["id"] in fw_ok
+    from . import ipam
+    snap, ipam_cfg = ipam.snapshot(db), ipam.config(db)
+    ipam_nets = ipam.annotate(db, rows, subnet_list)       # Rückwärtsauflösung: Name aus dem IPAM je Adresse
     return {"subnets": subnet_list, "dns_groups": sorted(dns_groups.items(), key=lambda kv: -len(kv[1])),
             "gateways": sorted(gateways.items(), key=lambda kv: -len(kv[1])), "nic_types": nic_types,
-            "ports": ports, "duplicates": duplicates, "firewalls": firewalls}
+            "ports": ports, "duplicates": duplicates, "firewalls": firewalls,
+            "ipam": {"configured": ipam.configured(ipam_cfg), "provider": ipam.PROVIDERS[ipam_cfg["provider"]],
+                     "fetched_at": snap.get("fetched_at"), "error": snap.get("error") or "", "networks": ipam_nets,
+                     "missing": sum(len(n["missing"]) for n in ipam_nets)}}
 
 
 @router.get("/network", response_class=HTMLResponse)

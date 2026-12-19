@@ -4,7 +4,8 @@ Hostname = Präfix + Name + laufende Nummer, z. B. ``lx`` + ``ws`` + ``01`` = ``
 Das Präfix kommt aus dem Betriebssystem (Linux ``lx``, Windows ``win``) und ist änderbar. Die Nummer ist die nächste
 nach der höchsten schon vergebenen (Baupläne, Hosts, VMs in Proxmox) – Lücken werden nicht aufgefüllt, damit ein
 gelöschter Name nicht plötzlich eine andere Maschine bezeichnet. Bei fester IPv4 gibt der Bauplan einen Bereich vor
-(von … bis); jede Maschine bekommt die nächste freie Adresse daraus (frei = in keinem Bauplan und auf keinem Host).
+(von … bis); jede Maschine bekommt die nächste freie Adresse daraus (frei = in keinem Bauplan, auf keinem Host und – mit
+angebundenem IPAM – dort nicht vergeben).
 
 Jeder Bauplan der Serie ist ein ganz normaler Bauplan; die Serie steht zusätzlich in ``plan["series"]``.
 """
@@ -100,8 +101,12 @@ def next_numbers(db: Database, series: dict, count: int | None = None) -> list[i
     return out
 
 
-def taken_ips(db: Database) -> set[str]:
+def taken_ips(db: Database, with_ipam: bool = True) -> set[str]:
+    """Belegte IPv4-Adressen: auf Hosts, in Bauplänen und (mit ``with_ipam``) im IPAM vergebene."""
     ips = {r["address"] for r in db.query("SELECT address FROM ip_addresses WHERE address NOT LIKE '%:%'")}
+    if with_ipam:
+        from . import ipam
+        ips |= ipam.used_ips(db)
     for r in _plans(db):
         net = r["plan"].get("network") or {}
         for v4 in [net.get("ipv4") or {}] + [(n.get("ipv4") or {}) for n in r["plan"].get("extra_nics") or []]:

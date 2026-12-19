@@ -40,6 +40,10 @@ through a web interface, a REST API and an iPhone/iPad app.
   [pxe.md](../pxe.md) *(German)*, [proxmox.md](proxmox.md)
 - **Series:** `lxws01`, `lxws02` … from one blueprint (prefix + name + running number, IPs from a range), "more hosts
   of this series" with one click. A Proxmox template can be bound to a profile.
+- **IPAM (NetBox or your own intranet API):** pick the network from the IPAM in the blueprint – netmask, gateway, VLAN
+  and the next free address come from there; when the VM is created syschecker registers the address (with hostname
+  and MAC), and if it is already there under another name no VM is created. The network page shows the IPAM name of
+  every address and flags what is missing there. Nothing is ever deleted in the IPAM. [ipam.md](ipam.md)
 - **Rebuild completely** from the blueprint – with an automatic vzdump backup first.
 - **Existing machines** (*Add machines*): ready-made commands for Linux (one-liner), **Windows** (servers with a
   registration token, workstations via a GPO startup script), **Mac** (one-liner or MDM), **iPhone/iPad** (QR code).

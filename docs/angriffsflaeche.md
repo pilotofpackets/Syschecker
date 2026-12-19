@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**766 Routen**, davon 441 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 404 API · 306 Weboberfläche.
+**779 Routen**, davon 448 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 412 API · 311 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -234,6 +234,10 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/api/v1/hosts/{host_id}/vulns` | web | viewer |
 | GET | `/api/v1/inventory` | web | viewer |
 | POST | `/api/v1/inventory/import` | web | admin |
+| GET | `/api/v1/ipam` | web | viewer |
+| GET | `/api/v1/ipam/lookup` | web | viewer |
+| GET | `/api/v1/ipam/networks/{network_id}/free` | web | operator |
+| POST | `/api/v1/ipam/sync` | web | operator |
 | GET | `/api/v1/jobs` | web | viewer |
 | POST | `/api/v1/jobs/bulk` | web | operator |
 | POST | `/api/v1/jobs/resolve-failed` | web | operator |
@@ -286,6 +290,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | DELETE | `/api/v1/plans/{plan_id}` | web | operator |
 | GET | `/api/v1/plans/{plan_id}` | web | viewer |
 | PUT | `/api/v1/plans/{plan_id}` | web | operator |
+| POST | `/api/v1/plans/{plan_id}/ipam` | web | operator |
 | POST | `/api/v1/plans/{plan_id}/more` | web | operator |
 | POST | `/api/v1/plans/{plan_id}/rebuild` | web | operator |
 | POST | `/api/v1/plans/{plan_id}/reinstall` | web | operator |
@@ -397,6 +402,9 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/settings/forward/test/{target}` | web | admin |
 | GET | `/api/v1/settings/health` | web | admin |
 | PUT | `/api/v1/settings/health` | web | admin |
+| GET | `/api/v1/settings/ipam` | web | admin |
+| PUT | `/api/v1/settings/ipam` | web | admin |
+| POST | `/api/v1/settings/ipam/test` | web | admin |
 | GET | `/api/v1/settings/notify` | web | admin |
 | PUT | `/api/v1/settings/notify` | web | admin |
 | POST | `/api/v1/settings/notify/test/{channel}` | web | admin |
@@ -594,6 +602,8 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/inventory.csv` | web | viewer |
 | POST | `/inventory/import` | web | admin |
 | POST | `/inventory/{host_id}/asset` | web | operator |
+| GET | `/ipam/free` | web | operator |
+| POST | `/ipam/sync` | web | operator |
 | GET | `/jobs` | web | viewer |
 | POST | `/jobs/hide-git` | web | viewer |
 | GET | `/jobs/package-update` | web | viewer |
@@ -641,6 +651,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/plans/{plan_id}` | web | viewer |
 | POST | `/plans/{plan_id}/delete` | web | operator |
 | GET | `/plans/{plan_id}/edit` | web | operator |
+| POST | `/plans/{plan_id}/ipam` | web | operator |
 | GET | `/plans/{plan_id}/live` | web | viewer |
 | POST | `/plans/{plan_id}/more` | web | operator |
 | POST | `/plans/{plan_id}/rebuild` | web | operator |
@@ -702,6 +713,8 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/settings/eol` | web | admin |
 | GET | `/settings/health` | web | admin |
 | POST | `/settings/health` | web | admin |
+| GET | `/settings/ipam` | web | admin |
+| POST | `/settings/ipam` | web | admin |
 | GET | `/settings/log-forwarding` | web | admin |
 | POST | `/settings/log-forwarding` | web | admin |
 | GET | `/settings/log-forwarding/{target}` | web | admin |

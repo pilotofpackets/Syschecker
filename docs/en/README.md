@@ -81,6 +81,7 @@ In English:
 | [oncall.md](oncall.md) | on call: alerts, acknowledging, escalation, rotation, overrides |
 | [standby.md](standby.md) | PostgreSQL instead of SQLite, moving data, a second server as standby, database replication |
 | [proxmox.md](proxmox.md) | Proxmox environments, clusters, VM backup and backup targets, restore, PBS, node health |
+| [ipam.md](ipam.md) | connecting NetBox or your own intranet API: networks in blueprints, next free IP, registering, reverse lookup |
 | [api.md](api.md) | all REST endpoints with role and purpose (generated) |
 | [cis.md](cis.md) | CIS check for Linux with OpenSCAP and the ComplianceAsCode CIS profiles |
 | [../../SECURITY.md](../../SECURITY.md) | reporting a vulnerability (German/English) |

@@ -110,7 +110,7 @@
   <section class="panel" id="netz">
     {{ m.sec_head('Netzwerk', 'DNS-Server und Suchdomänen kommen aus dem Profil; eigene Einträge hier kommen dahinter dazu. Ohne Angaben: vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.') }}
     <div class="from-profile" data-kind="dns" hidden></div>
-    {{ pm.network_fields(plan.network or {}, range_end=((plan.series or {}).ip_end or '') if not plan_id and not host else none) }}
+    {{ pm.network_fields(plan.network or {}, range_end=((plan.series or {}).ip_end or '') if not plan_id and not host else none, ipam=ipam_form(request)) }}
     <p class="help m-pxe m-iso" style="margin-top:10px">PXE/USB mit VLAN: Die Maschine installiert im ungetaggten Installationsnetz (per DHCP); die VLAN-Konfiguration stellt danach der Agent ein – mit automatischer Rückabwicklung.</p>
   </section>
 

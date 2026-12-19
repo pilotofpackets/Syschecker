@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**436 Endpunkte.**
+**444 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -246,7 +246,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | PUT | `/api/v1/files/patterns` | admin | Eigene Musterliste speichern (gilt ab dem nächsten Bericht der Agents). |
 | GET | `/api/v1/kernels` | viewer | Kernel-Stände (Hosts je Kernel), ausstehende Kernel-Updates, Hosts mit ausstehendem Neustart. |
 | GET | `/api/v1/metrics` | viewer | Prometheus-Metriken (Text-Format): Summen über alle Hosts, Proxmox, Jobs, Meldungen, Backups und – ohne ?hosts=0 – Reihen je Host und Container. Liste der Metriken: docs/monitoring.md. |
-| GET | `/api/v1/network` | viewer | IP-Adressen nach Subnetz (mit Doppelbelegungen), DNS-Server, Gateways, offene Ports, Firewalls. |
+| GET | `/api/v1/network` | viewer | IP-Adressen nach Subnetz (mit Doppelbelegungen), DNS-Server, Gateways, offene Ports, Firewalls. Mit angebundenem IPAM je Adresse ``ipam_name`` und ``ipam_state`` (ok, name = anderer Name, missing = fehlt im IPAM), je Sub |
 | GET | `/api/v1/packages` | viewer | Search Packages |
 | GET | `/api/v1/packages/{name}` | viewer | Package Detail |
 | GET | `/api/v1/search` | viewer | Suche über Hosts (Name, FQDN, IP, Machine-ID), IP-/MAC-Adressen, Pakete, Konten, Container und Dienste. |
@@ -272,6 +272,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | DELETE | `/api/v1/plans/{plan_id}` | operator | Nur den Bauplan löschen – VM/Maschine bleiben unverändert (VM löschen: DELETE /vms/{id}). |
 | GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
 | PUT | `/api/v1/plans/{plan_id}` | operator | Bauplan ändern wie im Formular „Bauplan bearbeiten“ (Aufbau wie POST /plans bzw. GET /plans/{id}). Nichts wird neu installiert (dafür …/rebuild bzw. …/reinstall). Passwörter: ohne neues `password` bleibt der bisherige Ha |
+| POST | `/api/v1/plans/{plan_id}/ipam` | operator | Feste IPv4-Adresse des Bauplans im IPAM eintragen (Hostname, MAC, Bauplan). 409, wenn sie dort unter einem anderen Namen steht – dann wird nichts geändert. Gelöscht wird im IPAM nie etwas. |
 | POST | `/api/v1/plans/{plan_id}/more` | operator | Weitere Hosts derselben Serie anlegen und starten: {"count": 2} – gleicher Bauplan, nächste Nummern und IPs. |
 | POST | `/api/v1/plans/{plan_id}/rebuild` | operator | Proxmox-Maschine nach ihrem Bauplan komplett neu aufsetzen: alte VM (mit "backup": true vorher gesichert) löschen, Host entfernen, neu erstellen und komplett einrichten – gleicher Name, gleiche IP. Bei einer bestehenden  |
 | POST | `/api/v1/plans/{plan_id}/reinstall` | operator | PXE/USB-Bauplan erneut verwenden: neues Einmal-Token (PXE: Neuinstallation vormerken, ISO: neuer Befehl). Proxmox-VMs: …/rebuild (löscht die alte VM und baut sie neu). Nicht für bestehende Hosts (Methode agent). |
@@ -426,6 +427,9 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/settings/forward/test/{target}` | admin | Forward Test |
 | GET | `/api/v1/settings/health` | admin | Health Get |
 | PUT | `/api/v1/settings/health` | admin | Grenzwerte (Teiländerung); danach werden alle Hosts neu bewertet. |
+| GET | `/api/v1/settings/ipam` | admin | Einstellungen der IPAM-Anbindung, das Token nur als ``token_set``. |
+| PUT | `/api/v1/settings/ipam` | admin | Teiländerung, z. B. {"enabled": true, "provider": "netbox" / "intranet", "url": "https://netbox.firma.lan", "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Token leer = unverändert, ``token_cl |
+| POST | `/api/v1/settings/ipam/test` | admin | Verbindung prüfen und gleich abgleichen. |
 | GET | `/api/v1/settings/notify` | admin | Notify Get |
 | PUT | `/api/v1/settings/notify` | admin | Teiländerung, z. B. {"email": {"enabled": true, "host": "smtp.firma.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Weitere Kanäle: teams (webhook_u |
 | POST | `/api/v1/settings/notify/test/{channel}` | admin | Notify Test |
@@ -505,6 +509,10 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/health` | viewer | Betriebszustand aller Hosts wie die Seite Zustand → Betriebszustand: Meldungen (ohne ignorierte), Zähler je Art (kinds: disk, unit, cert, resource, patch, eol) und VMs ohne aktuelles Backup. |
 | GET | `/api/v1/inventory` | viewer | Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon, Excel). |
 | POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"} – zugeordnet über Name oder Seriennummer. |
+| GET | `/api/v1/ipam` | viewer | Letzter Abgleich mit dem IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` und ``networks`` (id, prefix, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]). |
+| GET | `/api/v1/ipam/lookup` | viewer | Rückwärtsauflösung aus dem letzten Abgleich: Name, Beschreibung und Netz zu einer IPv4-Adresse (``found: false``, wenn sie im IPAM nicht steht; ``network`` = Netz aus dem IPAM, in dem sie liegt). |
+| GET | `/api/v1/ipam/networks/{network_id}/free` | operator | Nächste freie Adressen eines Netzes (frisch aus dem IPAM, ohne die in syschecker belegten), dazu Präfixlänge, Gateway und VLAN – für Baupläne: ``network.ipv4.address`` = ip/prefixlen, ``network.ipam.network_id`` = Netz. |
+| POST | `/api/v1/ipam/sync` | operator | Netze und Adressen jetzt abgleichen (sonst im eingestellten Abstand) – erscheint unter Jobs. |
 | GET | `/api/v1/oncall` | viewer | Wer gerade Dienst hat (``now``: Person, bis wann, Vertretung), die nächsten Schichten, Vertretungen, Zahl der offenen Alarme und die Einstellungen (ntfy-Themen nur für Admins). ``can_handle``: darf der Aufrufer bestätige |
 | PUT | `/api/v1/oncall` | admin | Bereitschaft einrichten (nur angegebene Felder ändern sich). |
 | POST | `/api/v1/oncall/overrides` | viewer | Vertretung eintragen (Operatoren und Mitglieder des Plans). |
