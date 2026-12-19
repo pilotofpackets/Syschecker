@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Paketsuche{% endblock %}
+{% block content %}
+{% set ttl %}Suche „{{ job.params.query }}“{% endset %}
+{% set meta %}{{ m.jobstatus(job.status) }} <span class="muted">auf <a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a>{% if res.manager %} ({{ res.manager }}){% endif %} · <a href="/jobs/{{ job.id }}">Job #{{ job.id }}</a></span>{% endset %}
+{{ m.page_head(ttl, 'Paketquellen des Referenzhosts – nur gelesen, installiert wird nichts.', back=('/package-catalog', 'Paketkatalog'), meta=meta) }}
+
+{% if not done %}
+<div class="panel" id="pkgsearch-wait">
+  <p style="margin:0">⏳ {% if job.status == 'pending' %}Wartet auf den Agent von {{ job.hostname }} – er holt Aufträge bei der nächsten Meldung ab (meist in wenigen Sekunden).{% else %}Der Agent durchsucht die Paketquellen …{% endif %}</p>
+  <p class="muted" style="margin:8px 0 0;font-size:13px">Die Seite aktualisiert sich selbst.</p>
+</div>
+<script>setTimeout(function () { location.reload(); }, 3000);</script>
+{% elif job.status == 'cancelled' %}
+{{ m.empty_state('⏹', 'Suche abgebrochen', 'Der Suchauftrag wurde abgebrochen, bevor der Agent ein Ergebnis gemeldet hat.', '/package-catalog', 'Neue Suche', role='viewer', who='') }}
+{% elif job.status != 'success' %}
+{% call m.hint('', 'warn', 'Suche fehlgeschlagen') %}Der Agent konnte nicht suchen. Ausgabe unter <a href="/jobs/{{ job.id }}">Job #{{ job.id }}</a>.{% endcall %}
+<pre class="cmd" style="font-size:12px">{{ (job.output or '')[-1500:] }}</pre>
+{% elif not res['items'] %}
+{{ m.empty_state('🔍', 'Nichts gefunden', 'In den Paketquellen von ' ~ job.hostname ~ ' gibt es kein Paket mit „' ~ job.params.query ~ '“ im Namen. Anderen Begriff versuchen – oder erst „Paketquellen aktualisieren“ auf dem Host, falls die Listen alt sind.', '/package-catalog', 'Neue Suche', role='viewer', who='') }}
+{% else %}
+<form method="post" action="/package-catalog/search/{{ job.id }}/add" id="pkgsearch-add" data-confirm="Ausgewählte Pakete in den {{ 'Windows-Programmkatalog' if res.windows else 'Paketkatalog' }} aufnehmen?">
+<div class="panel">
+  <div class="panel-head"><h2 style="margin:0">{{ res['items']|length }} Treffer</h2>{% if res.note %}<span class="muted">{{ res.note }}</span>{% endif %}</div>
+  {% if res.windows %}<p class="muted" style="margin-top:0">Treffer aus winget. Aufgenommen wird die Paket-ID mit dem Programmnamen – für Windows-Baupläne.</p>
+  {% else %}<p class="muted" style="margin-top:0">Treffer aus {{ res.manager }} auf {{ job.hostname }}. Heißt ein Paket auf anderen Distributionen anders, den RPM-Namen danach im Katalog ergänzen.</p>{% endif %}
+  <table>
+    <tr>{% if can('admin') %}<th style="width:32px"><input type="checkbox" aria-label="alle auswählen" onclick="document.querySelectorAll('#pkgsearch-add input[name=names]:not(:disabled)').forEach(function (c) { c.checked = this.checked; }, this)"></th>{% endif %}
+      <th>{{ 'Paket-ID' if res.windows else 'Paket' }}</th><th>Version</th><th>{{ 'Programm' if res.windows else 'Beschreibung' }}</th><th></th></tr>
+    {% for it in res['items'] %}<tr>
+      {% if can('admin') %}<td><input type="checkbox" name="names" value="{{ it.name }}" aria-label="{{ it.name }}" {{ 'disabled' if it.in_catalog }}></td>{% endif %}
+      <td class="mono">{{ it.name }}</td><td class="mono muted">{{ it.version or '–' }}</td><td>{{ it.label if res.windows else it.summary }}</td>
+      <td>{% if it.in_catalog %}<span class="badge ok">im Katalog</span>{% endif %}</td></tr>{% endfor %}
+  </table>
+</div>
+{% if can('admin') %}
+<div class="panel form-row">
+  <label class="field" style="flex:1 1 240px">Kategorie<input name="category" list="pkgsearch-cats" placeholder="Allgemein"></label>
+  <datalist id="pkgsearch-cats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+  <button type="submit">Ausgewählte in den Katalog aufnehmen</button>
+</div>
+{% endif %}
+</form>
+{% endif %}
+{% endblock %}

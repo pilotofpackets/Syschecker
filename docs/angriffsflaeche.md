@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**779 Routen**, davon 448 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 412 API · 311 Weboberfläche.
+**786 Routen**, davon 452 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 416 API · 314 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -273,6 +273,10 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/package-catalog-import` | web | admin |
 | POST | `/api/v1/package-catalog-settings` | web | admin |
 | GET | `/api/v1/package-catalog-suggestions` | web | viewer |
+| POST | `/api/v1/package-catalog/search` | web | admin |
+| GET | `/api/v1/package-catalog/search/hosts` | web | viewer |
+| GET | `/api/v1/package-catalog/search/{job_id}` | web | viewer |
+| POST | `/api/v1/package-catalog/search/{job_id}/add` | web | admin |
 | DELETE | `/api/v1/package-catalog/{name}` | web | admin |
 | PUT | `/api/v1/package-catalog/{name}` | web | admin |
 | GET | `/api/v1/packages` | web | viewer |
@@ -635,6 +639,9 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/package-catalog` | web | viewer |
 | POST | `/package-catalog` | web | admin |
 | POST | `/package-catalog/import` | web | admin |
+| POST | `/package-catalog/search` | web | admin |
+| GET | `/package-catalog/search/{job_id}` | web | viewer |
+| POST | `/package-catalog/search/{job_id}/add` | web | admin |
 | POST | `/package-catalog/settings` | web | admin |
 | POST | `/package-catalog/windows` | web | admin |
 | POST | `/package-catalog/windows/delete` | web | admin |

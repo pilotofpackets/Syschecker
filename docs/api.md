@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**444 Endpunkte.**
+**448 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -214,6 +214,10 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/package-catalog-import` | admin | Mehrere Pakete auf einmal freigeben (z. B. aus den Vorschlägen); ungültige Namen werden übersprungen. |
 | POST | `/api/v1/package-catalog-settings` | admin | Catalog Settings |
 | GET | `/api/v1/package-catalog-suggestions` | viewer | Auf den Hosts installierte Pakete, die noch nicht im Katalog stehen (mit Anzahl Hosts). |
+| POST | `/api/v1/package-catalog/search` | admin | Paketquellen eines Referenzhosts durchsuchen (Auftrag ``pkg_search``, nur lesen, steht unter Jobs). Linux fragt apt/dnf/zypper/pacman, Windows winget. Ergebnis: ``GET /package-catalog/search/{job_id}``. |
+| GET | `/api/v1/package-catalog/search/hosts` | viewer | Hosts, auf denen die Paketsuche laufen darf: Linux (apt, dnf, zypper, pacman) und Windows (winget) – ohne Proxmox-Nodes und macOS; ``kind`` linux/windows, ``manager``, zuletzt benutzter zuerst. |
+| GET | `/api/v1/package-catalog/search/{job_id}` | viewer | Stand und Treffer einer Paketsuche: ``status`` (pending, running, success, failed), ``manager``, ``items`` (name, version, summary; bei winget name = Paket-ID, label = Programmname) mit ``in_catalog``. |
+| POST | `/api/v1/package-catalog/search/{job_id}/add` | admin | Treffer einer Paketsuche aufnehmen: Linux in den Paketkatalog (mit Beschreibung), winget in den Windows-Programmkatalog. Schon vorhandene und unbekannte Namen werden übersprungen. |
 | DELETE | `/api/v1/package-catalog/{name}` | admin | Catalog Delete |
 | PUT | `/api/v1/package-catalog/{name}` | admin | Catalog Put |
 | GET | `/api/v1/profiles` | angemeldet | List Profiles |

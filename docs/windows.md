@@ -97,6 +97,10 @@ Unter **Bereitstellen → Paketkatalog → Windows-Programme** legst du die Prog
 | **winget** | Windows 11 | `winget search firefox` | `Mozilla.Firefox` |
 | **Chocolatey** | Windows Server 2022 – winget gibt es dort nicht offiziell; Server 2025 hat winget | [community.chocolatey.org](https://community.chocolatey.org/packages) | `firefox` |
 
+Bequemer: **In Paketquellen suchen** im Paketkatalog, dann einen Windows-Host wählen. Der Agent (ab **0.14.4-win**) führt
+dafür nur lesend `winget search` aus (Job `pkg_search`, unter *Jobs* zu sehen); die gefundenen winget-IDs übernimmt man mit
+Anzeigename und Kategorie in den Programmkatalog. Für Chocolatey gibt es keine Suche – die ID von der Webseite eintragen.
+
 ## 2. Template vorbereiten (einmal je Edition)
 
 1. **Windows-VM in Proxmox installieren** (von der ISO):

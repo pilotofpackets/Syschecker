@@ -105,7 +105,9 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 - **Desired state per host:** profile + additions from the blueprint; network, users and packages are applied **only
   at the push of a button**.
 - **Minimum versions** (e.g. "OpenSSL ≥ 3.0.13") with notification.
-- **Package catalogue** (Linux) and **program catalogue** (Windows, winget) for blueprints and profiles.
+- **Package catalogue** (Linux) and **program catalogue** (Windows, winget) for blueprints and profiles – search the
+  package sources of a host directly (apt, dnf, zypper, pacman, winget; read-only job, never on Proxmox nodes) and add
+  packages together with their description.
 
 ## 5. Health and performance
 

@@ -1217,6 +1217,7 @@ JOB_TYPES = {
     "verify": "Funktionsprüfung (Dienste, Ports, URLs)",
     "ssh_password": "SSH-Anmeldung mit Passwort (an/aus)",
     "diagnose": "Diagnose-Log abrufen",
+    "pkg_search": "Paketquellen durchsuchen (nur lesen)",
     "time_set": "Zeit/NTP-Server einstellen",
     "win_install": "Windows-Programme installieren (winget/Chocolatey)",
     "mac_harden": "macOS härten (Grundschutz-Fix)",
@@ -1228,7 +1229,7 @@ JOB_TYPES = {
 
 # Jobs, die der Windows-Agent kennt (andere lehnt er mit Begründung ab)
 WINDOWS_JOB_TYPES = ("refresh", "upgrade", "reboot", "win_install", "agent_update", "verify", "autoupdate_set",
-                     "diagnose", "win_harden", "app_update")
+                     "diagnose", "win_harden", "app_update", "pkg_search")
 # Jobs, die der macOS-Agent kennt (nur Clients)
 MAC_JOB_TYPES = ("refresh", "upgrade", "reboot", "agent_update", "verify", "autoupdate_set", "diagnose", "mac_harden",
                  "mac_notify")

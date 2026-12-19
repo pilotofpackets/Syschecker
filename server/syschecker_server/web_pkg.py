@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Form, Request
+import json
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import pkgcatalog, windows
+from . import pkgcatalog, pkgsearch, windows
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -21,7 +23,52 @@ def catalog_page(request: Request, q: str = "", user: str = Depends(require_web_
                   suggestions=pkgcatalog.suggestions(db, q) if q or not pkgcatalog.names(db) else [],
                   only=(db.get_setting("pkg_catalog_only") or "1") == "1", count=len(pkgcatalog.names(db)),
                   categories=sorted({e["category"] for e in pkgcatalog.entries(db)} | {"Allgemein"}),
-                  win_programs=windows.programs(db), WIN_MANAGERS=windows.MANAGERS)
+                  win_programs=windows.programs(db), WIN_MANAGERS=windows.MANAGERS,
+                  search_hosts=pkgsearch.reference_hosts(db), searches=_recent_searches(db))
+
+
+def _recent_searches(db: Database) -> list[dict]:
+    rows = db.query("SELECT j.id, j.status, j.params_json, j.created_at, h.hostname FROM jobs j "
+                    "JOIN hosts h ON h.id = j.host_id WHERE j.type = 'pkg_search' ORDER BY j.id DESC LIMIT 5")
+    return [dict(r, query=(json.loads(r.pop("params_json") or "{}") or {}).get("query", "")) for r in rows]
+
+
+@router.post("/package-catalog/search")
+def catalog_search(host: str = Form(""), q: str = Form(""), user: str = Depends(web_role("admin")),
+                   db: Database = Depends(get_db)):
+    try:
+        jid = pkgsearch.start(db, host, q, user)
+    except ValueError as e:
+        return redirect("/package-catalog", err=str(e))
+    return redirect(f"/package-catalog/search/{jid}")
+
+
+@router.get("/package-catalog/search/{job_id}", response_class=HTMLResponse)
+def catalog_search_page(job_id: int, request: Request, user: str = Depends(require_web_user),
+                        db: Database = Depends(get_db)):
+    job = pkgsearch.job_for(db, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Suche nicht gefunden")
+    res = pkgsearch.results(db, job)
+    cats = ({p["category"] for p in windows.programs(db)} if res["windows"]
+            else {e["category"] for e in pkgcatalog.entries(db)}) | {pkgcatalog.CATEGORY_DEFAULT}
+    return render(request, "package_search.html", job=job, res=res, categories=sorted(cats),
+                  done=job["status"] in ("success", "failed", "cancelled"))
+
+
+@router.post("/package-catalog/search/{job_id}/add")
+async def catalog_search_add(job_id: int, request: Request, user: str = Depends(web_role("admin")),
+                             db: Database = Depends(get_db)):
+    job = pkgsearch.job_for(db, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Suche nicht gefunden")
+    form = await request.form()
+    added = pkgsearch.add(db, job, [str(n) for n in form.getlist("names")][:500], str(form.get("category") or ""),
+                          user)
+    target = "/package-catalog#windows" if pkgsearch.results(db, job)["windows"] else "/package-catalog"
+    if not added:
+        return redirect(f"/package-catalog/search/{job_id}", err="Nichts ausgewählt oder schon im Katalog")
+    return redirect(target, msg=f"{pl_count(len(added), 'Paket|Pakete')} in den Katalog aufgenommen")
 
 
 @router.post("/package-catalog")

@@ -319,7 +319,21 @@ def seed(app, tmp: Path) -> dict:  # noqa: C901 - Beispieldaten am Stück
         api.post("/api/v1/proxmox/health/check")
         seed_backup(app, web, db, pve)
     seed_ipam(db)
+    seed_pkgsearch(db, hosts["web01"][0])
     return {"host": hosts["web01"][0], "client": hosts["lxws01"][0], "pve": pve}
+
+
+def seed_pkgsearch(db, host_id: str) -> None:
+    """Eine erledigte Suche in den Paketquellen, damit die Trefferseite etwas zeigt."""
+    from syschecker_server import pkgsearch
+
+    jid = pkgsearch.start(db, host_id, "htop", ADMIN)
+    out = "\n".join([pkgsearch.HEAD + " manager=apt query=htop", "# 3 Pakete gefunden",
+                     "htop\t3.3.0-4build1\tinteractive processes viewer",
+                     "btop\t1.3.0-1\tModern and colorful command line resource monitor that shows usage and stats",
+                     "pftop\t0.7-23\tCurses-based utility for real-time display of active states"])
+    db.execute("UPDATE jobs SET status = 'running' WHERE id = ?", (jid,))
+    db.finish_job(host_id, jid, "success", 0, out)
 
 
 def seed_ipam(db) -> None:

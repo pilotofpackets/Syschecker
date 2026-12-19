@@ -3,7 +3,8 @@
 {% block title %}Paketkatalog{% endblock %}
 {% block content %}
 {% call m.page_head('Paketkatalog', 'Pakete, die installiert werden dürfen. Profile, Baupläne, VM-Vorlagen und Installations-Aufträge wählen daraus aus – kein Freitext. Heißt ein Paket auf Rocky/Alma/SUSE anders, den RPM-Namen eintragen.') %}
-  {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-pkg-import">Aus dem Bestand übernehmen</button>
+  {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-pkg-search">🔍 In Paketquellen suchen</button>
+  <button type="button" class="secondary" data-open="dlg-pkg-import">Aus dem Bestand übernehmen</button>
   <button type="button" data-open="dlg-pkg-new">➕ Paket anlegen</button>{% endif %}
 {% endcall %}
 
@@ -35,6 +36,17 @@
   <label class="dfield"><span class="dlabel">Beschreibung</span><input name="description"></label>
 {% endcall %}
 <datalist id="pkgcats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+{% call m.drawer('dlg-pkg-search', 'In Paketquellen suchen', 'Auch Pakete, die noch auf keinem Host installiert sind', '/package-catalog/search', submit='Suchen') %}
+  {% if search_hosts %}
+  <label class="dfield"><span class="dlabel">Suchbegriff</span><input name="q" required minlength="2" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9+._\-]{1,63}" placeholder="z. B. nginx, postgresql, Firefox"></label>
+  <label class="dfield"><span class="dlabel">Referenzhost</span><select name="host" required>
+    {% for kind, label in (('linux', 'Linux – Paketkatalog'), ('windows', 'Windows (winget) – Windows-Programme')) %}{% set hs = search_hosts|selectattr('kind', 'equalto', kind)|list %}{% if hs %}
+    <optgroup label="{{ label }}">{% for h in hs %}<option value="{{ h.id }}">{{ h.hostname }} · {{ h.manager }}{% if h.os %} · {{ h.os }}{% endif %}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}
+  </select><span class="help">Gesucht wird in den Paketquellen dieses Hosts (apt, dnf, zypper, pacman bzw. winget) – als Auftrag unter Jobs, nur lesend. Proxmox-Nodes und Macs stehen nicht zur Wahl.</span></label>
+  {% else %}<p class="muted">Kein passender Host: Die Suche braucht einen Linux-Host (apt, dnf, zypper, pacman) oder einen Windows-Host mit Agent. Proxmox-Nodes und Macs suchen nicht.</p>{% endif %}
+  {% if searches %}<div class="dfield"><span class="dlabel">Letzte Suchen</span>
+    {% for s in searches %}<div><a href="/package-catalog/search/{{ s.id }}">„{{ s.query }}“ auf {{ s.hostname }}</a> <span class="muted">{{ s.created_at|dt }}</span> {{ m.jobstatus(s.status) }}</div>{% endfor %}</div>{% endif %}
+{% endcall %}
 <dialog class="drawer" id="dlg-pkg-import" aria-labelledby="dlg-pkg-import-t">
   <div class="drawer-head"><div><h2 id="dlg-pkg-import-t">Aus dem Bestand übernehmen</h2><div class="sub">Pakete, die auf deinen Hosts schon installiert sind</div></div>
     <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>

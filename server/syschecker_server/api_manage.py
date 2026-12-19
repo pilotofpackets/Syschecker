@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import backuptargets, changes, hostplan, pkgcatalog, usertz, vmpolicy, windows
+from . import backuptargets, changes, hostplan, pkgcatalog, pkgsearch, usertz, vmpolicy, windows
 from .api import redact, select_hosts
 from .db import Database
 from .deps import api_role, api_user, get_db
@@ -96,6 +96,53 @@ def catalog_settings(req: CatalogSettings, user: str = Depends(api_role("admin")
     db.set_setting("pkg_catalog_only", "1" if req.only else "0")
     db.audit(user, "pkgcatalog.only", str(req.only))
     return {"ok": True, "only": req.only}
+
+
+class CatalogSearch(BaseModel):
+    host_id: str = Field(description="Referenzhost (GET /package-catalog/search/hosts)")
+    query: str = Field(description="Suchbegriff, 2–64 Zeichen: Buchstaben, Ziffern, + . _ -")
+
+
+@router.get("/package-catalog/search/hosts", tags=["catalog"], dependencies=[viewer])
+def catalog_search_hosts(db: Database = Depends(get_db)):
+    """Hosts, auf denen die Paketsuche laufen darf: Linux (apt, dnf, zypper, pacman) und Windows (winget) – ohne
+    Proxmox-Nodes und macOS; ``kind`` linux|windows, ``manager``, zuletzt benutzter zuerst."""
+    return pkgsearch.reference_hosts(db)
+
+
+@router.post("/package-catalog/search", tags=["catalog"])
+def catalog_search(req: CatalogSearch, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Paketquellen eines Referenzhosts durchsuchen (Auftrag ``pkg_search``, nur lesen, steht unter Jobs).
+    Linux fragt apt/dnf/zypper/pacman, Windows winget. Ergebnis: ``GET /package-catalog/search/{job_id}``."""
+    try:
+        return {"job_id": pkgsearch.start(db, req.host_id, req.query, user)}
+    except ValueError as e:
+        _bad(e)
+
+
+@router.get("/package-catalog/search/{job_id}", tags=["catalog"], dependencies=[viewer])
+def catalog_search_result(job_id: int, db: Database = Depends(get_db)):
+    """Stand und Treffer einer Paketsuche: ``status`` (pending, running, success, failed), ``manager``, ``items``
+    (name, version, summary; bei winget name = Paket-ID, label = Programmname) mit ``in_catalog``."""
+    job = pkgsearch.job_for(db, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Suche nicht gefunden")
+    res = pkgsearch.results(db, job)
+    return {"job_id": job_id, "status": job["status"], "host_id": job["host_id"], "hostname": job["hostname"],
+            "query": job["params"].get("query"), "manager": res["manager"], "note": res["note"],
+            "items": res["items"], "error": (job.get("output") or "")[-500:] if job["status"] == "failed" else ""}
+
+
+@router.post("/package-catalog/search/{job_id}/add", tags=["catalog"])
+def catalog_search_add(job_id: int, req: CatalogImport, user: str = Depends(api_role("admin")),
+                       db: Database = Depends(get_db)):
+    """Treffer einer Paketsuche aufnehmen: Linux in den Paketkatalog (mit Beschreibung), winget in den
+    Windows-Programmkatalog. Schon vorhandene und unbekannte Namen werden übersprungen."""
+    job = pkgsearch.job_for(db, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Suche nicht gefunden")
+    added = pkgsearch.add(db, job, req.names[:500], req.category, user)
+    return {"added": added, "skipped": [n for n in req.names if n not in added]}
 
 
 # --------------------------------------------------------------------------

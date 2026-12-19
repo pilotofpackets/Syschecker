@@ -383,6 +383,12 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
             if not re.match(r"^[A-Za-z0-9@._:-]{1,200}$", unit):
                 raise ValueError("Diagnose: ungültiger Dienstname")
             clean["unit"] = unit
+    if jtype == "pkg_search":                   # nur lesen – Vorschläge für den Paketkatalog (pkgsearch.py)
+        from .pkgsearch import QUERY_RE, MAX_RESULTS
+        query = str(params.get("query") or "").strip()
+        if not QUERY_RE.match(query):
+            raise ValueError("Suchbegriff: 2 bis 64 Zeichen, nur Buchstaben, Ziffern und + . _ -")
+        clean.update(query=query, limit=max(1, min(int(params.get("limit") or MAX_RESULTS), MAX_RESULTS)))
     if jtype == "time_set":
         from .hostplan import TZ_RE, PlanError, normalize_ntp
         try:

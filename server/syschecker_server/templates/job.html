@@ -8,7 +8,7 @@
   <dl class="facts">
     <dt>Host</dt><dd><a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a></dd>
     <dt>Status</dt><dd><span id="jobstatus">{{ m.jobstatus(job.status, job.resolved_by, job.resolved_note) }}</span> <span id="jobwait" class="muted" style="font-size:12px">{% if job.status == 'pending' and job.held_until %}wartet {{ job.held_until }}{% elif job.status == 'pending' %}wartet auf den Agent (meldet sich alle paar Sekunden){% elif job.status == 'running' %}Agent arbeitet …{% endif %}</span></dd>
-    <dt>Parameter</dt><dd>{{ m.params(job.params) or '–' }}</dd>
+    <dt>Parameter</dt><dd>{{ m.params(job.params) or '–' }}{% if job.type == 'pkg_search' %} · <a href="/package-catalog/search/{{ job.id }}">Treffer ansehen und in den Katalog aufnehmen</a>{% endif %}</dd>
     <dt>Angelegt</dt><dd>{{ job.created_at|dt }} von {{ job.created_by or '?' }}</dd>
     <dt>Gestartet</dt><dd>{{ job.started_at|dt }}</dd>
     <dt>Beendet</dt><dd>{{ job.finished_at|dt }}</dd>

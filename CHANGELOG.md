@@ -24,6 +24,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   vorhandenen Abbild weiter.
 
 ### Neu
+- **Paketkatalog: in den Paketquellen suchen.** *In Paketquellen suchen* durchsucht die Paketquellen eines gewählten
+  Hosts (Linux mit apt, dnf, zypper oder pacman; Windows mit winget) nach einem Namen – als nur lesender Job, unter
+  *Jobs* zu sehen. Die Treffer mit Version und Beschreibung wählt man an und nimmt sie mit einer Kategorie in den
+  Paket- bzw. Windows-Programmkatalog auf. Proxmox-Nodes und Macs stehen nicht zur Wahl. Auch per API
+  (`/api/v1/package-catalog/search…`). Braucht Linux-Agent 0.11.33 bzw. Windows-Agent 0.14.4-win.
 - **IPAM-Anbindung: NetBox oder die eigene Intranet-API.** Unter *Verwaltung → IPAM* angebunden, gleicht syschecker
   Netze und Adressen regelmäßig ab (Standard alle 15 Minuten, „Jetzt abgleichen“ als Aufgabe unter Jobs). Die
   Netzwerk-Seite zeigt zu jeder Adresse den Namen aus dem IPAM, markiert fehlende oder anders benannte Adressen und hat
@@ -348,6 +353,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.33** und Windows-Agent **0.14.4-win**: neuer, nur lesender Job `pkg_search` für die Suche im
+  Paketkatalog (`apt-cache search`, `dnf repoquery`, `zypper search`, `pacman -Ss`; Windows: `winget search`). Auf
+  Proxmox-Nodes lehnt der Agent ihn ab. Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.
 - Linux-Agent **0.11.32**: Wiederherstellungstest wartet beim Holen vom externen Ziel bis zu 45 Minuten, wenn das
   Restic-/Borg-Repository gerade gesperrt ist (Aufräumen oder Prüfung der nächtlichen Sicherung), und entfernt dabei
   veraltete Sperren. Bleibt die Sperre, steht im Ergebnis ein klarer Satz (wer sperrt, seit wann) statt nur „the

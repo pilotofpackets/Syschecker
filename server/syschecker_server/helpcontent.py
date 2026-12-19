@@ -341,7 +341,11 @@ PAGES: dict[str, Page] = {
     "/package-catalog": P("deploy", T("Paketkatalog", "Package catalog"),
         T("Pakete, die installiert werden dürfen. Profile, Baupläne und Aufträge wählen nur daraus aus.",
           "Packages that may be installed. Profiles, build plans and jobs only choose from this list."),
-        steps=(T("Pakete anlegen oder „Aus dem Bestand übernehmen“.", "Add packages or use “Take over from inventory”."),)),
+        steps=(T("Pakete anlegen oder „Aus dem Bestand übernehmen“.", "Add packages or use “Take over from inventory”."),
+               T("„In Paketquellen suchen“: Name eingeben, einen Host wählen, Treffer ankreuzen und aufnehmen.",
+                 "“Search package sources”: enter a name, choose a host, tick the results and add them.")),
+        tips=(T("Die Suche ist ein nur lesender Job auf dem gewählten Host und steht unter Jobs.",
+                "The search is a read-only job on the chosen host and is listed under Jobs."),)),
     "/provisioning": P("deploy", T("Maschinen aufnehmen", "Add machines"),
         T("So kommt eine Maschine in syschecker: den Agent auf einer bestehenden Maschine installieren oder eine neue "
           "Maschine automatisch installieren lassen.",

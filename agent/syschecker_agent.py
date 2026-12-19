@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.32"
+AGENT_VERSION = "0.11.33"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -2532,6 +2532,117 @@ def diagnose(params: dict) -> tuple:
     if len(text) > DIAG_MAX * 3:
         text = "[… gekürzt …]\n" + text[-DIAG_MAX * 3:]
     return 0, text + "\n", ""
+
+
+# --------------------------------------------------------------------------
+# Paketquellen durchsuchen (nur lesen) – Vorschläge für den Paketkatalog des Servers
+# --------------------------------------------------------------------------
+
+SEARCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._-]{1,63}$")
+SEARCH_MAX = 200
+SEARCH_HEAD = "#syschecker-pkg-search 1"
+
+
+def _search_regex(q: str) -> str:
+    """Suchbegriff als Regex für apt-cache/pacman: Punkt und Plus wörtlich (sonst findet „g++“ nichts)."""
+    return q.replace(".", "\\.").replace("+", "\\+")
+
+
+def _search_apt(q: str) -> list:
+    rc, out, err = run(["apt-cache", "search", "--names-only", _search_regex(q)], timeout=120)
+    if rc != 0:
+        raise RuntimeError("apt-cache search: %s" % (err or out).strip()[-300:])
+    found = {}
+    for line in out.splitlines():
+        name, sep, summary = line.partition(" - ")
+        if sep and PACKAGE_RE.match(name.strip()):
+            found[name.strip()] = ["", summary.strip()]
+    names = sorted(found, key=lambda n: _search_rank(n, q))[:SEARCH_MAX]
+    if names:                                   # Kandidat-Version, eine Abfrage für alle
+        rc, out, _ = run(["apt-cache", "policy"] + names, timeout=120)
+        cur = None
+        for line in out.splitlines():
+            if line and not line.startswith(" ") and line.endswith(":"):
+                cur = line[:-1].split(":")[0]
+            elif cur in found and line.strip().startswith("Candidate:"):
+                v = line.split(":", 1)[1].strip()
+                found[cur][0] = "" if v == "(none)" else v
+    return [(n, found[n][0], found[n][1]) for n in names]
+
+
+def _search_dnf(q: str) -> list:
+    exe = shutil.which("dnf") or shutil.which("dnf5")
+    if not exe:
+        raise RuntimeError("Suche braucht dnf (yum allein wird nicht unterstützt)")
+    rc, out, err = run([exe, "-q", "repoquery", "--latest-limit", "1",
+                        "--qf", "%{name}\t%{version}-%{release}\t%{summary}\n", "*%s*" % q], timeout=300)
+    if rc != 0:
+        raise RuntimeError("dnf repoquery: %s" % (err or out).strip()[-300:])
+    found = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and PACKAGE_RE.match(parts[0]) and parts[0] not in found:
+            found[parts[0]] = (parts[1], parts[2].strip())
+    return [(n,) + found[n] for n in found]
+
+
+def _search_zypper(q: str) -> list:
+    rc, out, err = run(["zypper", "--non-interactive", "--xmlout", "search", "--details", "--type", "package", q],
+                       timeout=300)
+    if rc not in (0, 104):                      # 104 = nichts gefunden
+        raise RuntimeError("zypper search: %s" % (err or out).strip()[-300:])
+    found = {}
+    try:
+        root = ElementTree.fromstring(out[out.find("<"):] if "<" in out else "<x/>")
+    except ElementTree.ParseError as e:
+        raise RuntimeError("zypper search: Ausgabe nicht lesbar (%s)" % e)
+    for sv in root.iter("solvable"):
+        name = sv.get("name") or ""
+        if PACKAGE_RE.match(name) and name not in found:
+            found[name] = (sv.get("edition") or "", (sv.get("summary") or "").strip())
+    return [(n,) + found[n] for n in found]
+
+
+def _search_pacman(q: str) -> list:
+    rc, out, err = run(["pacman", "-Ss", _search_regex(q)], timeout=120)
+    if rc not in (0, 1):                        # 1 = nichts gefunden
+        raise RuntimeError("pacman -Ss: %s" % (err or out).strip()[-300:])
+    found, cur = {}, None
+    for line in out.splitlines():
+        if line.startswith((" ", "\t")):
+            if cur:
+                found[cur][1] = line.strip()
+            continue
+        head = line.split()
+        name = head[0].split("/", 1)[-1] if head else ""
+        cur = name if q.lower() in name.lower() and PACKAGE_RE.match(name) else None
+        if cur and cur not in found:
+            found[cur] = [head[1] if len(head) > 1 else "", ""]
+    return [(n, v, d) for n, (v, d) in found.items()]
+
+
+def _search_rank(name: str, q: str) -> tuple:
+    n, ql = name.lower(), q.lower()
+    return (0 if n == ql else 1 if n.startswith(ql) else 2, len(n), n)
+
+
+def pkg_search(params: dict, backend: PackageBackend) -> tuple:
+    """Paketquellen des Hosts nach einem Namen durchsuchen – ändert nichts, installiert nichts.
+    Ausgabe: Kopfzeile, dann je Paket „Name<TAB>Version<TAB>Beschreibung“ (der Server liest das)."""
+    q = str(params.get("query") or "").strip()
+    if not SEARCH_RE.match(q):
+        raise ValueError("Suchbegriff: 2 bis 64 Zeichen, nur Buchstaben, Ziffern und + . _ -")
+    limit = max(1, min(int(params.get("limit") or SEARCH_MAX), SEARCH_MAX))
+    search = {"apt": _search_apt, "dnf": _search_dnf, "zypper": _search_zypper, "pacman": _search_pacman}.get(backend.name)
+    if not search:
+        raise RuntimeError("Kein unterstützter Paketmanager (apt, dnf, zypper, pacman)")
+    items = sorted(search(q), key=lambda it: _search_rank(it[0], q))
+    lines = ["%s manager=%s query=%s" % (SEARCH_HEAD, backend.name, q),
+             ("# %d Pakete gefunden – die ersten %d" % (len(items), limit) if len(items) > limit
+              else "# %d Pakete gefunden" % len(items))]
+    for name, version, summary in items[:limit]:
+        lines.append("\t".join((name, version.replace("\t", " "), summary.replace("\t", " ")[:300])))
+    return 0, "\n".join(lines) + "\n", ""
 
 
 # --------------------------------------------------------------------------
@@ -6737,6 +6848,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = ssh_password(params)
         elif jtype == "diagnose":
             rc, out, err = diagnose(params)
+        elif jtype == "pkg_search":
+            rc, out, err = pkg_search(params, backend)
         elif jtype == "time_set":
             rc, out, err = time_set(params)
             if rc == 0 and state is not None and params.get("servers"):

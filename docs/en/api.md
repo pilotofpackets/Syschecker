@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**444 endpoints.**
+**448 endpoints.**
 
 ## Agents and setup
 
@@ -214,6 +214,10 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/package-catalog-import` | admin | Approve several packages at once (e.g. from the suggestions); invalid names are skipped. |
 | POST | `/api/v1/package-catalog-settings` | admin | Catalog Settings |
 | GET | `/api/v1/package-catalog-suggestions` | viewer | Packages installed on the hosts that are not yet in the catalog (with number of hosts). |
+| POST | `/api/v1/package-catalog/search` | admin | Search the package sources of a reference host (job ``pkg_search``, read only, listed under Jobs). Linux asks apt/dnf/zypper/pacman, Windows asks winget. Result: ``GET /package-catalog/search/{job_id}``. |
+| GET | `/api/v1/package-catalog/search/hosts` | viewer | Hosts the package search may run on: Linux (apt, dnf, zypper, pacman) and Windows (winget) – without Proxmox nodes and macOS; ``kind`` linux/windows, ``manager``, most recently used first. |
+| GET | `/api/v1/package-catalog/search/{job_id}` | viewer | Status and results of a package search: ``status`` (pending, running, success, failed), ``manager``, ``items`` (name, version, summary; for winget name = package ID, label = program name) with ``in_catalog``. |
+| POST | `/api/v1/package-catalog/search/{job_id}/add` | admin | Add results of a package search: Linux to the package catalog (with description), winget to the Windows program catalog. Names already present or unknown are skipped. |
 | DELETE | `/api/v1/package-catalog/{name}` | admin | Catalog Delete |
 | PUT | `/api/v1/package-catalog/{name}` | admin | Catalog Put |
 | GET | `/api/v1/profiles` | signed in | List Profiles |

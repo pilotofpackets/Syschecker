@@ -821,5 +821,7 @@
  "href=\"{0}\"",
  "/ipam/free?network=",
  "IPAM",
- "https://netbox.firma.lan"
+ "https://netbox.firma.lan",
+ "#pkgsearch-add input[name=names]:not(:disabled)",
+ "Catalog Search Hosts"
 ]

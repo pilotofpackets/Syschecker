@@ -105,7 +105,9 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
 - **Soll-Zustand je Host:** Profil + Ergänzungen aus dem Bauplan; Netzwerk, Benutzer und Pakete werden **erst auf
   Knopfdruck** angewendet.
 - **Mindestversionen** (z. B. „OpenSSL ≥ 3.0.13“) mit Meldung.
-- **Paketkatalog** (Linux) und **Programmkatalog** (Windows, winget) für Baupläne und Profile.
+- **Paketkatalog** (Linux) und **Programmkatalog** (Windows, winget) für Baupläne und Profile – Pakete direkt in den
+  Paketquellen eines Hosts suchen (apt, dnf, zypper, pacman, winget; nur lesender Job, nie auf Proxmox-Nodes) und
+  mit Beschreibung übernehmen.
 
 ## 5. Zustand und Leistung
 

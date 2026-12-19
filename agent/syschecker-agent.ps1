@@ -12,7 +12,7 @@ param([switch]$Once, [string]$RunJob = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$AgentVersion = '0.14.3-win'
+$AgentVersion = '0.14.4-win'
 $Dir = Join-Path $env:ProgramData 'syschecker'
 $ConfFile = Join-Path $Dir 'agent.json'
 $JobDir = Join-Path $Dir 'jobs'
@@ -887,6 +887,51 @@ function Get-AppUpdates([switch]$Force) {
     }
 }
 
+function Search-Packages($Params) {
+    # Paketsuche für den Programmkatalog des Servers – nur lesen: „winget search“ in der Quelle winget.
+    # Ausgabe: Kopfzeile, dann je Treffer „ID<TAB>Version<TAB>Name“ (der Server liest das)
+    $q = [string]$Params.query
+    if ($q -notmatch '^[A-Za-z0-9][A-Za-z0-9+._-]{1,63}$') { throw 'Suchbegriff: 2 bis 64 Zeichen, nur Buchstaben, Ziffern und + . _ -' }
+    $limit = [Math]::Max(1, [Math]::Min(200, [int]$(if ($Params.limit) { $Params.limit } else { 200 })))
+    $exe = Get-WingetPath
+    if (-not $exe) { throw 'winget ist auf diesem System nicht vorhanden' }
+    try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+    $lines = @(& $exe search --query $q --source winget --count $limit --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { [string]$_ })
+    $rows = ConvertFrom-WingetSearch $lines
+    if ($null -eq $rows) {
+        if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335212) {   # 0x8A150014 = nichts gefunden
+            return @{ ok = $false; output = "winget search: Exitcode $LASTEXITCODE`n" + (($lines | Select-Object -Last 10) -join "`n") }
+        }
+        $rows = @()
+    }
+    $out = @("#syschecker-pkg-search 1 manager=winget query=$q", "# $($rows.Count) Pakete gefunden")
+    foreach ($r in $rows) { $out += "$($r.id)`t$($r.version)`t$($r.name)" }
+    return @{ ok = $true; output = ($out -join "`n") }
+}
+
+function ConvertFrom-WingetSearch([string[]]$Lines) {
+    # Tabelle von „winget search“ – sprachunabhängig über die Spaltenpositionen der Kopfzeile
+    # (Name, ID, Version, ggf. Übereinstimmung/Match, Quelle/Source); $null = keine Tabelle gefunden
+    $sep = -1
+    for ($i = 1; $i -lt $Lines.Count; $i++) { if ($Lines[$i] -match '^\s*-{10,}\s*$') { $sep = $i; break } }
+    if ($sep -lt 1) { return $null }
+    $head = ($Lines[$sep - 1] -split "`r")[-1]
+    $starts = @(0) + @([regex]::Matches($head, '(?<=\s)\S') | ForEach-Object { $_.Index })
+    $starts = @($starts | Where-Object { $_ -eq 0 -or $head[$_ - 1] -eq ' ' })
+    if ($starts.Count -lt 3) { return $null }
+    $out = New-Object System.Collections.Generic.List[object]
+    for ($i = $sep + 1; $i -lt $Lines.Count; $i++) {
+        $l = ($Lines[$i] -split "`r")[-1]
+        if ($l.Trim() -eq '' -or $l.Length -le $starts[2]) { break }
+        $cut = { param($a, $b) if ($a -ge $l.Length) { '' } elseif ($b -gt 0 -and $b -lt $l.Length) { $l.Substring($a, $b - $a).Trim() } else { $l.Substring($a).Trim() } }
+        $end3 = if ($starts.Count -gt 3) { $starts[3] } else { 0 }
+        $row = @{ name = (& $cut $starts[0] $starts[1]); id = (& $cut $starts[1] $starts[2]); version = (& $cut $starts[2] $end3) }
+        if ($row.id -match '^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$') { $out.Add($row) }   # gekürzte IDs („…“) weglassen
+        if ($out.Count -ge 200) { break }
+    }
+    return ,$out.ToArray()
+}
+
 function Invoke-AppUpdates($Params) {
     # Veraltete Programme per winget aktualisieren (einzelne IDs oder alle)
     $exe = Get-WingetPath
@@ -980,6 +1025,7 @@ function Invoke-JobFile([string]$File) {
             'diagnose' { $res = Invoke-Diagnose $job.params }
             'win_harden' { $res = Invoke-Harden $job.params }
             'app_update' { $res = Invoke-AppUpdates $job.params }
+            'pkg_search' { $res = Search-Packages $job.params }
             default { $res = @{ ok = $false; output = "Job-Typ $($job.type) gibt es für Windows nicht" } }
         }
     } catch { $res = @{ ok = $false; output = $_.Exception.Message } }
