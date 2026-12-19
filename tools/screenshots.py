@@ -304,6 +304,13 @@ def seed(app, tmp: Path) -> dict:  # noqa: C901 - Beispieldaten am Stück
         pve.vms[120] = {"name": "test-alt", "template": 0, "status": "stopped", "maxcpu": 2, "maxmem": 4 << 30,
                         "maxdisk": 32 << 30, "config": {"net0": "virtio=BC:24:11:AA:00:F0,bridge=vmbr0"}}
         pve.apt_updates = [{"Package": "pve-manager"}, {"Package": "proxmox-kernel-6.8"}, {"Package": "qemu-server"}]
+        root_fs = {"node": "pve1", "plugintype": "dir", "shared": 0, "status": "available",
+                   "disk": 13800 << 20, "maxdisk": 100855 << 20}   # cloud-backup liegt unter /var/lib/vz wie local
+        pve.storages += [dict(root_fs, storage="local", content="iso,vztmpl,backup"),
+                         dict(root_fs, storage="cloud-backup", content="backup")]
+        pve.storage_backups["cloud-backup"] = [
+            {"volid": f"cloud-backup:backup/vzdump-qemu-{v}-2026_12_18-02_00_00.vma.zst", "size": s << 20}
+            for v, s in ((101, 2310), (102, 1874))]
         web = TestClient(app)
         web.post("/login", data={"username": ADMIN, "password": PASSWORD, "next": "/"})
         configure_pve(web, pve, name="Rechenzentrum Berlin")
@@ -427,7 +434,12 @@ def main() -> None:
     base = f"http://127.0.0.1:{args.port}"
     if args.serve:
         print(f"syschecker {version} mit Beispieldaten: {base}  ({ADMIN} / {PASSWORD})", flush=True)
-        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+        try:
+            uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+        finally:                                               # Beenden (Strg+C, SIGTERM): nichts liegen lassen
+            if ids.get("pve"):
+                ids["pve"].close()
+            shutil.rmtree(tmp, ignore_errors=True)
         return
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
