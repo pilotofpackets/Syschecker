@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Job {{ job.id }}{% endblock %}
 {% block content %}
-<h1>Job #{{ job.id }} – {{ JOB_TYPES.get(job.type, job.type) }}</h1>
+{% set ttl %}Job #{{ job.id }} – {{ JOB_TYPES.get(job.type, job.type) }}{% endset %}
+{{ m.page_head(ttl, back=('/jobs', 'Jobs')) }}
 <div class="panel">
   <dl class="facts">
     <dt>Host</dt><dd><a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a></dd>

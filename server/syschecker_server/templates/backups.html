@@ -29,12 +29,12 @@
 </section>
 
 {% set qh = ('&q=' ~ q|urlq) if q else '' %}
-<div class="kv-strip">
-  <a href="/backups?{{ qh[1:] }}" class="{{ 'on' if not show }}"><div class="n">{{ c.all }}</div><div class="l">VMs</div></a>
-  <a href="/backups?show=ok{{ qh }}" class="{{ 'on' if show == 'ok' }} {{ 'ok' if c.ok else 'zero' }}"><div class="n">{{ c.ok }}</div><div class="l">vollständig</div></a>
-  <a href="/backups?show=warn{{ qh }}" class="{{ 'on' if show == 'warn' }} {{ 'warn' if c.warn else 'zero' }}"><div class="n">{{ c.warn }}</div><div class="l">mit Lücken</div></a>
-  <a href="/backups?show=crit{{ qh }}" class="{{ 'on' if show == 'crit' }} {{ 'crit' if c.crit else 'zero' }}"><div class="n">{{ c.crit }}</div><div class="l">ungesichert / kritisch</div></a>
-  <a href="/backups?show=exempt{{ qh }}" class="{{ 'on' if show == 'exempt' }} zero"><div class="n">{{ c.exempt }}</div><div class="l">ausgenommen</div></a>
+<div class="kpis kpis-4 kv-conv">
+  <a href="/backups?{{ qh[1:] }}" class="kpi {{ 'on' if not show }}"><div class="kpi-ico" aria-hidden="true">🖥</div><div class="kpi-text"><div class="kpi-n">{{ c.all }}</div><div class="kpi-l">VMs</div></div></a>
+  <a href="/backups?show=ok{{ qh }}" class="kpi {{ 'on' if show == 'ok' }} {{ 'ok' if c.ok else 'zero' }}"><div class="kpi-ico" aria-hidden="true">✓</div><div class="kpi-text"><div class="kpi-n">{{ c.ok }}</div><div class="kpi-l">vollständig</div></div></a>
+  <a href="/backups?show=warn{{ qh }}" class="kpi {{ 'on' if show == 'warn' }} {{ 'warn' if c.warn else 'zero' }}"><div class="kpi-ico" aria-hidden="true">⚠</div><div class="kpi-text"><div class="kpi-n">{{ c.warn }}</div><div class="kpi-l">mit Lücken</div></div></a>
+  <a href="/backups?show=crit{{ qh }}" class="kpi {{ 'on' if show == 'crit' }} {{ 'crit' if c.crit else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🚨</div><div class="kpi-text"><div class="kpi-n">{{ c.crit }}</div><div class="kpi-l">ungesichert / kritisch</div></div></a>
+  <a href="/backups?show=exempt{{ qh }}" class="kpi {{ 'on' if show == 'exempt' }} zero"><div class="kpi-ico" aria-hidden="true">⏸</div><div class="kpi-text"><div class="kpi-n">{{ c.exempt }}</div><div class="kpi-l">ausgenommen</div></div></a>
 </div>
 
 {% call sec.explain('So wird bewertet') %}

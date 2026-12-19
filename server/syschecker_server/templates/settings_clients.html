@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Clients – Einstellungen{% endblock %}
 {% block content %}
-<h1>Einstellungen für Clients</h1>
-<p class="muted">Gilt für Arbeitsplätze und Laptops (Rolle „Client“). Die Liste der Clients steht unter <a href="/clients">Maschinen → Clients</a>.</p>
+{% set sub %}Gilt für Arbeitsplätze und Laptops (Rolle „Client“). Die Liste der Clients steht unter <a href="/clients">Maschinen → Clients</a>.{% endset %}
+{{ m.page_head('Einstellungen für Clients', sub) }}
 <div class="panel">
   <form method="post" action="/settings/clients" class="form-sheet">
     <div class="form-sec">Was ist ein Client?</div>

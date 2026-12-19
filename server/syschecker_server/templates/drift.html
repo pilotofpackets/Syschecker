@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Abweichungen{% endblock %}
 {% block content %}
 {{ m.page_head('Abweichungen', 'Wo Hosts von ihrem Profil abweichen, wo dieselbe OS-Version unterschiedliche Paketstände hat und wo Dienste innerhalb einer Gruppe aus der Reihe tanzen.') }}

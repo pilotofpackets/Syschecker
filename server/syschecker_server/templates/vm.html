@@ -2,7 +2,8 @@
 {% import "_macros.html" as m with context %}
 {% block title %}VM {{ vm.vmid }}{% endblock %}
 {% block content %}
-<h1>VM {{ vm.vmid }} {{ vm.name }}</h1>
+{% set ttl %}VM {{ vm.vmid }} {{ vm.name }}{% endset %}
+{{ m.page_head(ttl, back=('/vms', 'Virtuelle Maschinen')) }}
 {% if plan_row and not plan_row.host_id and plan_row.plan.managed != false and plan_row.status == 'installiert' %}
 <div class="note" style="margin-bottom:14px"><strong>Bereitstellung läuft – der syschecker-Agent hat sich noch nicht angemeldet.</strong>
   Welche Schritte die VM schon gemeldet hat und was zu tun ist: <a href="/plans/{{ plan_row.id }}">Bauplan {{ plan_row.hostname }}</a>.</div>

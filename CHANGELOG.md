@@ -255,6 +255,14 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Geändert
+- **Neues, farbigeres Design auf allen Seiten:** jeder Menübereich hat eine eigene, ruhige Farbe (Punkt im Menü,
+  Symbol im Seitenkopf). Alle Seiten haben denselben Seitenkopf mit Symbol, einem Satz zum Zweck und den Aktionen
+  rechts; Unterseiten einen Zurück-Knopf, Maschinen- und Detailseiten eine Statuszeile. Kennzahlen stehen in Kacheln
+  mit Symbol – rot oder gelb getönt nur, wenn wirklich etwas offen ist, ein Klick zeigt die Betroffenen. Einheitliche
+  Knöpfe (Haupt-, Neben-, dezenter und Lösch-Knopf) statt Textlinks; leere Listen erklären, wozu die Seite da ist, und
+  haben einen Knopf zum Anlegen; kurze Hinweiskästen an Ort und Stelle. Dashboard neu geordnet (Zustand, Updates,
+  Bestand), *Über syschecker* mit Versionskarten, Agents im Einsatz, Server und Datenbank sowie den Neuerungen als
+  übersichtliche Liste; Export-Menü der Maschinenseiten aufgeräumt; Fußzeile mit Hilfe, Über, API und Zeitzone.
 - **Einheitlicheres Design:** auf dem Handy und schmalen Fenstern (unter 900 px) klappt das Hauptmenü über den Knopf
   *Menü* auf, statt Bereiche abzuschneiden; Suche, Hilfe und Konto bleiben in der Kopfzeile. Die eingeklappten
   Erläuterungen oben auf den Seiten sehen aus wie die Kästen „Kurz erklärt“; leere Listen und lange Hinweise

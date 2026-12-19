@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Mein Konto{% endblock %}
 {% block content %}
 {{ m.page_head('Mein Konto', user.username ~ ' · ' ~ ROLES[user.role]) }}

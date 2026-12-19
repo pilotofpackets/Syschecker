@@ -7,10 +7,10 @@
 {% if not cfg.enabled %}<div class="flash error">Ausgeschaltet – siehe Reiter „Einstellungen“.</div>{% endif %}
 {% set n_hosts = groups|map(attribute='hosts')|sum(start=[])|map(attribute='id')|unique|list|length %}
 {% set n_risky = groups|selectattr('risky')|list|length %}
-<div class="kv-strip">
-  <div class="{{ 'warn' if groups else 'zero' }}"><div class="n">{{ groups|length }}</div><div class="l">veraltete Programme</div></div>
-  <div class="{{ 'crit' if n_risky else 'zero' }}"><div class="n">{{ n_risky }}</div><div class="l">davon riskant</div></div>
-  <div class="{{ '' if n_hosts else 'zero' }}"><div class="n">{{ n_hosts }}</div><div class="l">betroffene Rechner</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <div class="kpi {{ 'warn' if groups else 'zero' }}"><div class="kpi-ico" aria-hidden="true">📦</div><div class="kpi-text"><div class="kpi-n">{{ groups|length }}</div><div class="kpi-l">veraltete Programme</div></div></div>
+  <div class="kpi {{ 'crit' if n_risky else 'zero' }}"><div class="kpi-ico" aria-hidden="true">⚠</div><div class="kpi-text"><div class="kpi-n">{{ n_risky }}</div><div class="kpi-l">davon riskant</div></div></div>
+  <div class="kpi {{ '' if n_hosts else 'zero' }}"><div class="kpi-ico" aria-hidden="true">💻</div><div class="kpi-text"><div class="kpi-n">{{ n_hosts }}</div><div class="kpi-l">betroffene Rechner</div></div></div>
 </div>
 
 {{ m.ptabs([('programme', 'Programme', groups|length), ('erfasst', 'Was wird erfasst?'), ('settings', 'Einstellungen')]) }}

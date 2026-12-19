@@ -1,23 +1,18 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
 {% set mac = host.facts.macos or {} %}{% set ex = mac.extra or {} %}{% set hw = host.facts.hardware or {} %}{% set net = host.facts.net or {} %}{% set fw = net.firewall or {} %}
-<div class="toolbar">
-  <h1 style="margin:0">{{ host.hostname }} <span class="badge os-mac">⌘ macOS</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}
-    <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
-  <div><details class="menu" style="display:inline-block;position:relative"><summary class="btn secondary" style="cursor:pointer">Export</summary>
-      <div class="panel" style="position:absolute;right:0;z-index:20;min-width:240px;margin:4px 0 0;padding:8px 10px">
-        <a href="/hosts/{{ host.id }}/export.json"><strong>Alles als JSON</strong></a>
-        {% for k, v in [('packages', 'Programme'), ('updates', 'Updates'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')] %}
-        <div style="display:flex;justify-content:space-between;gap:10px;margin-top:4px"><span>{{ v }}</span><span><a href="/hosts/{{ host.id }}/export/{{ k }}.csv">CSV</a> · <a href="/hosts/{{ host.id }}/export/{{ k }}.json">JSON</a></span></div>{% endfor %}
-      </div></details>
-    {% if can('operator') %}
-    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
-    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle ausstehenden Softwareupdates installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Softwareupdates installieren</button></form>
-  {% endif %}</div>
-</div>
+{% set ttl %}{{ host.hostname }} <span class="badge os-mac">⌘ macOS</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}{% endset %}
+{% set meta %}<span>{{ m.status(host) }}</span><span>Lebenszeichen {{ host.last_seen|ago }}</span>{% endset %}
+{% call m.page_head(ttl, icon='server', back=(('/clients', 'Clients') if host.role == 'client' else ('/', 'Server')), meta=meta) %}
+  {{ m.host_export(host, [('packages', 'Programme'), ('updates', 'Updates'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')]) }}
+  {% if can('operator') %}
+  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
+  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle ausstehenden Softwareupdates installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Softwareupdates installieren</button></form>
+  {% endif %}
+{% endcall %}
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 
 {{ m.tabs('/hosts/' ~ host.id, tab, [('overview', 'Übersicht', 0, ''), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else ''), 0, ''), ('updates', 'Updates', updates|length, 'warn'), ('software', 'Programme', host.package_count, ''), ('autostart', 'Autostart', (ex.autostart or [])|length + (ex.background_items or [])|length, ''), ('privacy', 'Berechtigungen', (ex.permissions or {}).get('items', [])|length, ''), ('network', 'Netzwerk', 0, ''), ('accounts', 'Konten', users|length, ''), ('perf', 'Leistung', 0, ''), ('changes', 'Änderungen', 0, ''), ('jobs', 'Jobs', 0, '')]) }}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import "_plan_macros.html" as pm %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ 'Bauplan bearbeiten' if plan_id else 'Neuer Host' }}{% endblock %}
 {% block content %}
 {% call m.page_head('Bauplan ' ~ plan.hostname if plan_id else ('Soll-Zustand für ' ~ host.hostname if host else 'Neuer Host'), 'Was die Maschine haben soll: Profil als Basis, dazu Netzwerk, Benutzer und Pakete. Bei neuen Maschinen richtet syschecker alles beim Aufbau ein.' if not host else 'Soll-Zustand einer bestehenden Maschine – angezeigt als Abweichung, angewendet erst auf Knopfdruck.') %}

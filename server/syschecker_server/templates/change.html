@@ -1,8 +1,11 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Änderung {{ c.id }}{% endblock %}
 {% block content %}
-<div class="toolbar"><h1 style="margin:0">Änderung #{{ c.id }}: {{ c.title }}</h1>
-  <a class="btn secondary" href="/changes/{{ c.id }}/protokoll.md">Protokoll herunterladen</a></div>
+{% set ttl %}Änderung #{{ c.id }}: {{ c.title }}{% endset %}
+{% call m.page_head(ttl, icon='edit', back=('/changes', 'Änderungen')) %}
+  <a class="btn secondary" href="/changes/{{ c.id }}/protokoll.md">Protokoll herunterladen</a>
+{% endcall %}
 <div class="panel">
   <dl class="facts">
     <dt>Status</dt><dd><span class="badge {{ 'ok' if c.state == 'erledigt' else 'crit' if c.state == 'mit Fehlern' else 'warn' }}">{{ c.state }}</span>

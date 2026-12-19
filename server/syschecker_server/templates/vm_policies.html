@@ -71,7 +71,7 @@
         {{ m.delete_action('/vm-backup-targets/' ~ t.id ~ '/delete', 'Ziel „' ~ t.name ~ '“ löschen? Vorhandene Sicherungen bleiben.', 'Ziel löschen') }}</div>{% endif %}
     </article>
   {% else %}
-    <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Ziele.{% if can('admin') %} Mit „＋ Neues Ziel“ zuerst festlegen, wohin gesichert wird – z. B. den Proxmox Backup Server.{% endif %}</div></div>
+    <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Ziele.{% if can('admin') %} Zuerst festlegen, wohin gesichert wird – z. B. den Proxmox Backup Server.<div class="rl-empty-act"><a class="btn small" href="/vm-policies?target=new">＋ Erstes Ziel anlegen</a></div>{% endif %}</div></div>
   {% endfor %}
   </div>
 </section>
@@ -93,7 +93,7 @@
         {% if can('admin') %}<a class="btn small secondary" href="/vm-policies?edit={{ x.id }}">Bearbeiten</a>
         <form class="inline" method="post" action="/vm-policies/{{ x.id }}/delete" data-confirm="Plan löschen? Vorhandene Backups und Snapshots bleiben."><button class="small secondary danger-text" type="submit" aria-label="Plan löschen">✕</button></form>{% endif %}</div>
     </div>
-  {% else %}<div class="rl-empty">Noch keine Pläne.{% if can('admin') %} {% if targets %}Mit „＋ Neuer Plan“ festlegen, welche VMs wann gesichert werden.{% else %}Zuerst ein Ziel anlegen, dann einen Plan.{% endif %}{% endif %}</div>{% endfor %}
+  {% else %}<div class="rl-empty">Noch keine Pläne.{% if can('admin') %} {% if targets %}Ein Plan legt fest, welche VMs wann gesichert werden.<div class="rl-empty-act"><a class="btn small" href="/vm-policies?edit=new">＋ Ersten Plan anlegen</a></div>{% else %}Zuerst ein Ziel anlegen, dann einen Plan.{% endif %}{% endif %}</div>{% endfor %}
   </div>
 </section>
 

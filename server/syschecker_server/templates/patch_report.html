@@ -1,15 +1,15 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Patch-Bericht {{ rep.label }}{% endblock %}
 {% block content %}
 {% set s = rep.summary %}
-<div class="toolbar">
-  <h1 style="margin:0">Patch-Bericht {{ rep.label }}{% if rep.group %} <span class="muted">· {{ rep.group }}</span>{% endif %}{% if rep.role %} <span class="muted">· nur {{ 'Server' if rep.role == 'server' else 'Clients' }}</span>{% endif %}</h1>
-  <div style="display:flex;gap:8px;align-items:center">
-    {% for k, v in ROLE_FILTERS.items() %}<a class="btn small {{ '' if rep.role == k else 'secondary' }}" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ k }}">{{ v }}</a>{% endfor %}
-    <a class="btn" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ rep.role }}&format=pdf">PDF</a>
-    <a class="btn secondary" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ rep.role }}&format=csv">CSV</a>
-  </div>
-</div>
+{% set ttl %}Patch-Bericht {{ rep.label }}{% endset %}
+{% set meta %}{% if rep.group %}<span>Gruppe {{ rep.group }}</span>{% endif %}{% if rep.role %}<span>nur {{ 'Server' if rep.role == 'server' else 'Clients' }}</span>{% endif %}{% endset %}
+{% call m.page_head(ttl, icon='file', back=('/reports', 'Berichte'), meta=meta) %}
+  <div class="seg">{% for k, v in ROLE_FILTERS.items() %}<a class="{{ 'on' if rep.role == k }}" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ k }}">{{ v }}</a>{% endfor %}</div>
+  <a class="btn" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ rep.role }}&format=pdf">PDF</a>
+  <a class="btn secondary" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ rep.role }}&format=csv">CSV</a>
+{% endcall %}
 <p class="muted">Aktualisierungen und Jobs: {{ rep.label }}{{ ' (Monat läuft noch)' if rep.partial }}. Offene Updates, Neustarts, Lücken und Support-Ende: Stand {{ rep.created }}.
 „Überfällig“ = Sicherheitsupdate seit mindestens {{ rep.patch_days }} Tagen offen (<a href="/settings/health">Grenzwerte</a>). <a href="/reports">Anderer Monat</a></p>
 <div class="grid">

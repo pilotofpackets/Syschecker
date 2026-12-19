@@ -15,11 +15,11 @@
 {% set machines = vms|rejectattr('template')|list %}
 {% set tpl = vms|selectattr('template')|list %}
 {% set running = machines|selectattr('status', 'equalto', 'running')|list %}
-<div class="kv-strip">
-  <div class="{{ 'ok' if running else 'zero' }}"><div class="n">{{ running|length }}</div><div class="l">laufen</div></div>
-  <div class="{{ 'warn' if machines|length - running|length else 'zero' }}"><div class="n">{{ machines|length - running|length }}</div><div class="l">aus</div></div>
-  <div class="{{ 'zero' if not tpl }}"><div class="n">{{ tpl|length }}</div><div class="l">Templates</div></div>
-  <div class="zero"><div class="n" style="font-size:16px">{{ last_sync|ago }}</div><div class="l">zuletzt abgeglichen</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <div class="kpi {{ 'ok' if running else 'zero' }}"><div class="kpi-ico" aria-hidden="true">▶</div><div class="kpi-text"><div class="kpi-n">{{ running|length }}</div><div class="kpi-l">laufen</div></div></div>
+  <div class="kpi {{ 'warn' if machines|length - running|length else 'zero' }}"><div class="kpi-ico" aria-hidden="true">⏸</div><div class="kpi-text"><div class="kpi-n">{{ machines|length - running|length }}</div><div class="kpi-l">aus</div></div></div>
+  <div class="kpi {{ 'zero' if not tpl }}"><div class="kpi-ico" aria-hidden="true">📄</div><div class="kpi-text"><div class="kpi-n">{{ tpl|length }}</div><div class="kpi-l">Templates</div></div></div>
+  <div class="kpi"><div class="kpi-ico" aria-hidden="true">🔄</div><div class="kpi-text"><div class="kpi-n kpi-n-sm">{{ last_sync|ago }}</div><div class="kpi-l">zuletzt abgeglichen</div></div></div>
 </div>
 
 {{ m.ptabs([('vms', 'VMs und Container', machines|length), ('templates', 'Templates', tpl|length)]) }}

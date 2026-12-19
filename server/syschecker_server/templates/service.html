@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Dienst {{ name }}{% endblock %}
 {% block content %}
-<h1>Dienst <code>{{ name }}</code></h1>
+{% set ttl %}Dienst <code>{{ name }}</code>{% endset %}
+{{ m.page_head(ttl) }}
 <div class="panel">
   <table>
     <tr><th>Host</th><th>Autostart</th><th>Status</th><th>Beschreibung</th></tr>

@@ -1,13 +1,14 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Rollout {{ r.id }}{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Rollout #{{ r.id }} – {{ r.name }}</h1>
-  {% if can('operator') %}<div>
-    {% if r.state == 'paused' %}<form class="inline" method="post" action="/rollouts/{{ r.id }}/resume" data-confirm="Fehlgeschlagene Hosts übergehen und fortsetzen?"><button type="submit">Fehler übergehen und fortsetzen</button></form>{% endif %}
-    {% if r.state in ('running', 'waiting', 'paused') %}<form class="inline" method="post" action="/rollouts/{{ r.id }}/cancel" data-confirm="Rollout abbrechen? Laufende Jobs werden – soweit noch nicht abgeholt – storniert."><button class="danger" type="submit">abbrechen</button></form>{% endif %}
-  </div>{% endif %}
-</div>
+{% set ttl %}Rollout #{{ r.id }} – {{ r.name }}{% endset %}
+{% call m.page_head(ttl, back=('/rollouts', 'Rollouts')) %}
+  {% if can('operator') %}
+  {% if r.state == 'paused' %}<form class="inline" method="post" action="/rollouts/{{ r.id }}/resume" data-confirm="Fehlgeschlagene Hosts übergehen und fortsetzen?"><button type="submit">Fehler übergehen und fortsetzen</button></form>{% endif %}
+  {% if r.state in ('running', 'waiting', 'paused') %}<form class="inline" method="post" action="/rollouts/{{ r.id }}/cancel" data-confirm="Rollout abbrechen? Laufende Jobs werden – soweit noch nicht abgeholt – storniert."><button class="danger" type="submit">Abbrechen</button></form>{% endif %}
+  {% endif %}
+{% endcall %}
 <p><span class="badge {{ 'crit' if r.state == 'paused' else 'ok' if r.state == 'done' else 'warn' }}">{{ STATES.get(r.state, r.state) }}</span>
   {{ JOB_TYPES.get(r.job_type, r.job_type) }} · gestartet {{ r.created_at|dt }} von {{ r.created_by }}</p>
 <p class="muted" style="font-size:13px">Prüfung nach jedem Host: {% if r.checks %}{{ 'vorher laufende Dienste' if r.checks.auto_services }}{{ ' + ' if r.checks.auto_services and checks_text }}{{ checks_text|replace('\n', ', ') }} (bis {{ r.checks.wait_seconds }} s){% else %}keine{% endif %}</p>

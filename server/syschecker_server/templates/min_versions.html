@@ -14,10 +14,10 @@
 {% endcall %}
 
 {% set broken = rules|selectattr('affected')|list %}
-<div class="kv-strip">
-  <div><div class="n">{{ rules|length }}</div><div class="l">Vorgaben</div></div>
-  <div class="{{ 'crit' if broken else 'zero' }}"><div class="n">{{ broken|length }}</div><div class="l">nicht überall erfüllt</div></div>
-  <div class="{{ 'crit' if broken else 'zero' }}"><div class="n">{{ broken|map(attribute='affected')|map('length')|sum }}</div><div class="l">Maschinen darunter</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <div class="kpi"><div class="kpi-ico" aria-hidden="true">📋</div><div class="kpi-text"><div class="kpi-n">{{ rules|length }}</div><div class="kpi-l">Vorgaben</div></div></div>
+  <div class="kpi {{ 'crit' if broken else 'zero' }}"><div class="kpi-ico" aria-hidden="true">⚠</div><div class="kpi-text"><div class="kpi-n">{{ broken|length }}</div><div class="kpi-l">nicht überall erfüllt</div></div></div>
+  <div class="kpi {{ 'crit' if broken else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🖥</div><div class="kpi-text"><div class="kpi-n">{{ broken|map(attribute='affected')|map('length')|sum }}</div><div class="kpi-l">Maschinen darunter</div></div></div>
 </div>
 
 <div class="rowlist" style="--rl-cols: minmax(0, 1.3fr) minmax(0, 1.7fr) auto">
@@ -35,7 +35,7 @@
       {% if can('admin') %}<form class="inline" method="post" action="/min-versions/{{ r.id }}/delete" data-confirm="Vorgabe „{{ r.package }} ≥ {{ r.min_version }}“ löschen?"><button class="small danger" type="submit" title="Vorgabe löschen">Löschen</button></form>{% endif %}
     </div>
   </div>
-  {% else %}<div class="rl-empty">Noch keine Vorgaben. {% if can('admin') %}Mit „＋ Neue Vorgabe“ legst du die erste an.{% endif %}</div>{% endfor %}
+  {% else %}<div class="rl-empty">Noch keine Vorgaben.{% if can('admin') %}<div class="rl-empty-act"><button type="button" class="small" data-open="dlg-min-new">＋ Erste Vorgabe anlegen</button></div>{% endif %}</div>{% endfor %}
 </div>
 
 {% if can('admin') %}

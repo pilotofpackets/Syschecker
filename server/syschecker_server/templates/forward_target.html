@@ -1,12 +1,11 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ info[1] }} – Log-Weiterleitung{% endblock %}
 {% block content %}
 {% set on = cfg[t ~ '_enabled'] %}
-<div class="toolbar">
-  <h1 style="margin:0"><span class="action-icon find title-icon">{{ info[0] }}</span>{{ info[1] }}
-    {% if not on %}<span class="badge" style="vertical-align:middle">aus</span>{% elif st.error %}<span class="badge crit" style="vertical-align:middle">Fehler</span>{% elif st.ok_at %}<span class="badge ok" style="vertical-align:middle">läuft</span>{% else %}<span class="badge" style="vertical-align:middle">noch nichts gesendet</span>{% endif %}</h1>
-  <a class="btn secondary" href="/settings/log-forwarding">← alle Ziele</a>
-</div>
+{% set mark %}<span class="action-icon find">{{ info[0] }}</span>{% endset %}
+{% set ttl %}{{ info[1] }} {% if not on %}<span class="badge">aus</span>{% elif st.error %}<span class="badge crit">Fehler</span>{% elif st.ok_at %}<span class="badge ok">läuft</span>{% else %}<span class="badge">noch nichts gesendet</span>{% endif %}{% endset %}
+{{ m.page_head(ttl, back=('/settings/log-forwarding', 'alle Ziele'), mark=mark) }}
 {% if on %}<p class="muted" style="margin-top:0">{% if st.error %}Letzter Fehler {{ st.error_at|dt }}: {{ st.error }} · {% endif %}{% if st.ok_at %}zuletzt angenommen {{ st.ok_at|dt }}, {{ st.sent or 0 }} gesendet · {% endif %}{{ waiting }} wartend</p>{% endif %}
 <div class="panel">
   <form method="post" action="/settings/log-forwarding/{{ t }}" class="form-sheet">

@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
 {% set mob = host.facts.mobile or {} %}
-<div class="toolbar">
-  <h1 style="margin:0">{{ host.hostname }} <span class="badge">{{ '▭ iPadOS' if host.os_id == 'ipados' else '▯ iOS' }}</span>
-    <span style="font-size:14px;font-weight:400">zuletzt gemeldet {{ host.last_report|ago if host.last_report else 'noch nie' }}</span></h1>
-  <div>{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/remind" data-confirm="Erinnerung an {{ host.hostname }} schicken? Das Gerät zeigt „Für dieses Gerät gibt es offene Punkte“ – was zu tun ist, steht in der App."><button type="submit" {{ 'disabled' if not has_push }} title="{{ '' if has_push else 'Das Gerät hat noch kein Push-Token gemeldet (App öffnen, Mitteilungen erlauben)' }}">Erinnerung senden</button></form>{% endif %}</div>
-</div>
+{% set ttl %}{{ host.hostname }} <span class="badge">{{ '▭ iPadOS' if host.os_id == 'ipados' else '▯ iOS' }}</span>{% endset %}
+{% set meta %}<span>zuletzt gemeldet {{ host.last_report|ago if host.last_report else 'noch nie' }}</span>{% endset %}
+{% call m.page_head(ttl, icon='phone', back=('/clients', 'Clients'), meta=meta) %}
+  {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/remind" data-confirm="Erinnerung an {{ host.hostname }} schicken? Das Gerät zeigt „Für dieses Gerät gibt es offene Punkte“ – was zu tun ist, steht in der App."><button type="submit" {{ 'disabled' if not has_push }} title="{{ '' if has_push else 'Das Gerät hat noch kein Push-Token gemeldet (App öffnen, Mitteilungen erlauben)' }}">Erinnerung senden</button></form>{% endif %}
+{% endcall %}
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 
 {% if health_issues %}<div class="panel"><table>{% for i in health_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td></tr>{% endfor %}</table></div>

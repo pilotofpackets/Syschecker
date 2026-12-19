@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ advisory_id }}{% endblock %}
 {% block content %}
-<h1>{{ advisory_id }}</h1>
+{% set ttl %}{{ advisory_id }}{% endset %}
+{{ m.page_head(ttl, back=('/vulns', 'Sicherheitslücken')) }}
 {% if adv %}
 <div class="panel">
   <p><strong>{{ adv.summary }}</strong></p>

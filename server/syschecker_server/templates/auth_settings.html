@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Anmeldung (LDAP/SSO){% endblock %}
 {% block content %}
 {{ m.page_head('Anmeldung über LDAP / SSO', 'Mitarbeiter melden sich mit ihrem Firmenkonto an; Rolle und Hostgruppen ergeben sich bei jeder Anmeldung aus den Gruppen im Verzeichnis. Lokale Konten bleiben als Notfallzugang.') }}

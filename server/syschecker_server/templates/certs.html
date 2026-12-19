@@ -12,11 +12,11 @@
   <p class="muted" style="margin:0">„Selbst signiert“ heißt: niemand Fremdes bestätigt die Echtheit – für interne Dienste oft in Ordnung, im Internet führt es zu Warnungen.</p>
 {% endcall %}
 
-<div class="kv-strip">
-  <a href="/certs?show=expired" class="{{ 'on' if show == 'expired' }} {{ 'crit' if counts.expired else 'zero' }}"><div class="n">{{ counts.expired }}</div><div class="l">abgelaufen</div></a>
-  <a href="/certs?show=soon" class="{{ 'on' if show == 'soon' }} {{ 'warn' if counts.soon else 'zero' }}"><div class="n">{{ counts.soon }}</div><div class="l">laufen bald ab ({{ cfg.cert_warn }} Tage)</div></a>
-  <a href="/certs" class="{{ 'on' if not show }} {{ 'ok' if counts.ok else 'zero' }}"><div class="n">{{ counts.ok }}</div><div class="l">noch lange gültig</div></a>
-  <div class="{{ 'zero' if not counts.self }}"><div class="n">{{ counts.self }}</div><div class="l">selbst signiert</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <a href="/certs?show=expired" class="kpi {{ 'on' if show == 'expired' }} {{ 'crit' if counts.expired else 'zero' }}"><div class="kpi-ico" aria-hidden="true">✕</div><div class="kpi-text"><div class="kpi-n">{{ counts.expired }}</div><div class="kpi-l">abgelaufen</div></div></a>
+  <a href="/certs?show=soon" class="kpi {{ 'on' if show == 'soon' }} {{ 'warn' if counts.soon else 'zero' }}"><div class="kpi-ico" aria-hidden="true">⏳</div><div class="kpi-text"><div class="kpi-n">{{ counts.soon }}</div><div class="kpi-l">laufen bald ab ({{ cfg.cert_warn }} Tage)</div></div></a>
+  <a href="/certs" class="kpi {{ 'on' if not show }} {{ 'ok' if counts.ok else 'zero' }}"><div class="kpi-ico" aria-hidden="true">✓</div><div class="kpi-text"><div class="kpi-n">{{ counts.ok }}</div><div class="kpi-l">noch lange gültig</div></div></a>
+  <div class="kpi {{ 'zero' if not counts.self }}"><div class="kpi-ico" aria-hidden="true">🔒</div><div class="kpi-text"><div class="kpi-n">{{ counts.self }}</div><div class="kpi-l">selbst signiert</div></div></div>
 </div>
 
 <div class="filterbar">

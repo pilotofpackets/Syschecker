@@ -2,11 +2,9 @@
 {% import "_macros.html" as m with context %}
 {% block title %}{{ label }} – Benachrichtigungen{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0"><span class="action-icon ch-{{ ch }} title-icon">{{ info[0] }}</span>{{ label }}
-    <span class="badge {{ 'ok' if status == 'aktiv' else '' }}" style="vertical-align:middle">{{ status }}</span></h1>
-  <a class="btn secondary" href="/settings/notifications">← alle Dienste</a>
-</div>
+{% set mark %}<span class="action-icon ch-{{ ch }}">{{ info[0] }}</span>{% endset %}
+{% set ttl %}{{ label }} <span class="badge {{ 'ok' if status == 'aktiv' else '' }}">{{ status }}</span>{% endset %}
+{{ m.page_head(ttl, back=('/settings/notifications', 'alle Dienste'), mark=mark) }}
 <div class="panel">
   <form method="post" action="/settings/notifications/{{ ch }}" class="form-sheet" id="chform">
     <div class="form-sec">Einrichten</div>

@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Server-Adresse{% endblock %}
 {% block content %}
-<h1>Server-Adresse &amp; Umzug</h1>
+{% set ttl %}Server-Adresse &amp; Umzug{% endset %}
+{{ m.page_head(ttl) }}
 <div class="panel">
   <dl class="facts">
     <dt>Aktuelle Adresse</dt><dd><code>{{ current or '– (nicht gesetzt: Adresse aus dem Browser-Aufruf)' }}</code>

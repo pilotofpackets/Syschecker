@@ -1,11 +1,9 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ cfg.name if cfg.id else 'Neue Umgebung' }} – Proxmox{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0"><span class="action-icon find title-icon">▦</span>{% if cfg.id %}{{ cfg.name }} {{ m.stage_badge(cfg.stage, true) }}{% else %}Neue Proxmox-Umgebung{% endif %}</h1>
-  {% if clusters %}<a class="btn secondary" href="/settings/proxmox">← alle Umgebungen</a>{% endif %}
-</div>
+{% set ttl %}{% if cfg.id %}{{ cfg.name }} {{ m.stage_badge(cfg.stage, true) }}{% else %}Neue Proxmox-Umgebung{% endif %}{% endset %}
+{{ m.page_head(ttl, icon='server', back=('/settings/proxmox', 'alle Umgebungen') if clusters else None) }}
 
 {% if info %}
 <div class="panel">
@@ -17,7 +15,7 @@
   <p class="muted" style="margin-bottom:0">Templates: {% for t in info.templates %}<code>{{ t.vmid }} {{ t.name }}</code>{% if t.problem %} <span class="badge warn" title="{{ t.problem }}">kein Cloud-Init</span>{% else %} <span class="badge ok">Cloud-Init</span>{% endif %} {% else %}<span class="badge warn">keine</span> – <a href="/settings/proxmox/setup#template">Template anlegen</a>{% endfor %}<br>
   Bridges: {{ info.bridges|join(', ') or '–' }} · Storages: {{ info.storages|join(', ') or '–' }}</p>
   {% for t in info.templates if t.problem %}<div class="flash error">{{ t.problem }}</div>{% endfor %}
-  {% for p in info.snippet_problems %}<div class="flash error">{{ p }} – <a href="/settings/proxmox/setup">Snippet einrichten</a></div>{% endfor %}
+  {% for p in info.snippet_problems %}<div class="flash error">{{ p }} <a class="btn small" href="/settings/proxmox/setup">Snippet einrichten</a></div>{% endfor %}
   {% if info.nodes and not info.snippet_problems %}<p class="muted" style="margin-bottom:0"><span class="badge ok">Firstboot-Snippet</span> liegt auf allen Nodes.</p>{% endif %}
   {% endif %}
 </div>

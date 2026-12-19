@@ -5,18 +5,17 @@
 {% set n_sec = rows|selectattr('security')|list|length %}
 {% set n_old = rows|selectattr('new_version')|list|length %}
 {% set n_ok = rows|length - n_old %}
-<p class="muted" style="margin:0 0 4px;font-size:13px"><a href="/packages">Pakete</a> ›</p>
 {% set n_inst = rows|map(attribute='host_id')|unique|list|length %}
 {% set sub %}Installiert auf {{ n_inst }} von {{ n_inst + missing|length }} Hosts.{% endset %}
-{% call m.page_head(name, sub) %}
+{% call m.page_head(name, sub, back=('/packages', 'Pakete')) %}
   {% if n_old and can('operator') %}<a class="btn" href="/jobs/package-update?packages={{ name|urlq }}">Auf {{ n_old }} Host{{ 's' if n_old != 1 }} aktualisieren …</a>{% endif %}
 {% endcall %}
 
-<div class="kv-strip">
-  <div class="{{ 'ok' if n_ok else 'zero' }}"><div class="n">{{ n_ok }}</div><div class="l">aktuell</div></div>
-  <div class="{{ 'warn' if n_old - n_sec else 'zero' }}"><div class="n">{{ n_old - n_sec }}</div><div class="l">Update verfügbar</div></div>
-  <div class="{{ 'crit' if n_sec else 'zero' }}"><div class="n">{{ n_sec }}</div><div class="l">Sicherheitsupdate offen</div></div>
-  <div class="{{ '' if missing else 'zero' }}"><div class="n">{{ missing|length }}</div><div class="l">nicht installiert</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <div class="kpi {{ 'ok' if n_ok else 'zero' }}"><div class="kpi-ico" aria-hidden="true">✓</div><div class="kpi-text"><div class="kpi-n">{{ n_ok }}</div><div class="kpi-l">aktuell</div></div></div>
+  <div class="kpi {{ 'warn' if n_old - n_sec else 'zero' }}"><div class="kpi-ico" aria-hidden="true">⬆</div><div class="kpi-text"><div class="kpi-n">{{ n_old - n_sec }}</div><div class="kpi-l">Update verfügbar</div></div></div>
+  <div class="kpi {{ 'crit' if n_sec else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🛡</div><div class="kpi-text"><div class="kpi-n">{{ n_sec }}</div><div class="kpi-l">Sicherheitsupdate offen</div></div></div>
+  <div class="kpi {{ '' if missing else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🚫</div><div class="kpi-text"><div class="kpi-n">{{ missing|length }}</div><div class="kpi-l">nicht installiert</div></div></div>
 </div>
 
 <section class="panel">

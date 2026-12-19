@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Erkennung (AD, DHCP){% endblock %}
 {% block content %}
-<h1>Erkennung (AD, DHCP)</h1>
-<p class="muted">Quellen für <a href="/discovery">Gefundene Geräte</a>. syschecker liest nur – an AD, DHCP-Servern und Geräten wird nichts geändert.
-Alle Quellen lassen sich gleichzeitig nutzen; Geräte werden über MAC-Adresse bzw. Rechnernamen zusammengeführt.</p>
+{% set sub %}Quellen für <a href="/discovery">Gefundene Geräte</a>. syschecker liest nur – an AD, DHCP-Servern und Geräten wird nichts geändert.
+Alle Quellen lassen sich gleichzeitig nutzen; Geräte werden über MAC-Adresse bzw. Rechnernamen zusammengeführt.{% endset %}
+{{ m.page_head('Erkennung (AD, DHCP)', sub) }}
 
 <h2 class="section-title">Quellen</h2>
 <div class="service-grid">

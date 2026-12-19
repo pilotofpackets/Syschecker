@@ -15,7 +15,7 @@
       <div class="rl-sub">{{ c.ok }} erledigt{% if c.open %}, {{ c.open }} offen{% endif %}{% if c.bad %}, {{ c.bad }} Fehler/übersprungen{% endif %}</div></div>
     <div class="rl-main"><div class="ev-time" title="{{ c.created_at|dt }}">{{ c.created_at|ago }}</div><div class="rl-sub">{{ c.created_by }} · #{{ c.id }}</div></div>
   </div>
-  {% else %}<div class="rl-empty">Noch keine Änderungen.</div>{% endfor %}
+  {% else %}<div class="rl-empty">Noch keine Änderungen. Damit stellst du z. B. NTP, DNS oder Benutzer auf vielen Maschinen auf einmal um – mit Protokoll.{% if can('operator') %}<div class="rl-empty-act"><a class="btn small" href="/changes/new">＋ Erste Änderung anlegen</a></div>{% endif %}</div>{% endfor %}
 </div>
 {% if new %}{% include "_change_form.html" %}{% endif %}
 {% endblock %}

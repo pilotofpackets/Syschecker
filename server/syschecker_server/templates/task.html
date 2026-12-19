@@ -3,8 +3,8 @@
 {% block title %}Aufgabe S{{ t.id }}{% endblock %}
 {% block content %}
 {% if t.status == 'running' %}<meta name="sc-refresh" content="5">{% endif %}
-<p class="muted" style="margin:0 0 6px"><a href="/jobs?area=server">← Jobs · Server-Aufgaben</a></p>
-<h1>{{ t.title }}</h1>
+{% set ttl %}{{ t.title }}{% endset %}
+{{ m.page_head(ttl, back=('/jobs?area=server', 'Jobs · Server-Aufgaben')) }}
 <div class="panel">
   <dl class="facts">
     <dt>Art</dt><dd>{{ t.kind_label }} <span class="muted" style="font-size:12px">– syschecker führt sie selbst aus (kein Agent)</span></dd>

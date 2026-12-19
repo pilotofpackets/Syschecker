@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Netzwerk{% endblock %}
 {% block content %}
 {{ m.page_head('Netzwerk', 'IP-Adressen nach Subnetz, Firewalls, DNS und offene Ports über alle Hosts.') }}

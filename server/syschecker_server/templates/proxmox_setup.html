@@ -2,10 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Einrichtung in Proxmox{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0"><span class="action-icon find title-icon">⚙</span>Einrichtung in Proxmox</h1>
-  <a class="btn secondary" href="/settings/proxmox">← Proxmox</a>
-</div>
+{{ m.page_head('Einrichtung in Proxmox', icon='settings', back=('/settings/proxmox', 'Proxmox')) }}
 <p class="muted" style="margin-top:0">Einmalig nötig, damit „Neuer Host → Proxmox-VM“ funktioniert. Der Verbindungstest einer Umgebung zeigt, ob beides passt.</p>
 
 <div class="panel" id="snippet">

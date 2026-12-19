@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Berichte & Export{% endblock %}
 {% block content %}
-<h1>Berichte &amp; Export</h1>
+{% set ttl %}Berichte &amp; Export{% endset %}
+{{ m.page_head(ttl) }}
 
 {# Patch-Bericht als „Dokument“: links eine angedeutete Seite, rechts Monat, Hosts und Ausgabe #}
 <section class="report-hero">

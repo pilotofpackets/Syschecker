@@ -3,8 +3,8 @@
                'autoupdate': 'updates', 'patches': 'updates', 'ntp': 'ntp', 'insecure_services': 'network',
                'win_defender': 'defender', 'win_rdp_nla': 'rdp'} %}
 <div class="panel">
-  <h2 style="margin-top:0">Sicherheits-Grundcheck {% if b.score is not none %}<span class="badge {{ 'ok' if b.score >= 90 else 'warn' if b.score >= 70 else 'crit' }}">{{ b.score }}/100</span>{% endif %}
-    <a href="/baseline" class="muted" style="font-size:12px;font-weight:400">alle Hosts</a></h2>
+  <div class="toolbar"><h2 style="margin:0">Sicherheits-Grundcheck {% if b.score is not none %}<span class="badge {{ 'ok' if b.score >= 90 else 'warn' if b.score >= 70 else 'crit' }}">{{ b.score }}/100</span>{% endif %}</h2>
+    <a class="btn small ghost" href="/baseline">alle Hosts</a></div>
   <p class="muted" style="font-size:13px;margin:0 0 8px">Jede Zeile ist eine Anforderung (<strong>Soll</strong>); darunter steht, was der Host tatsächlich hat (<strong>Ist</strong>). „Nicht erfüllt“ heißt: das Ist weicht vom Soll ab.</p>
   <table>
     <tr><th style="width:110px">Ergebnis</th><th>Soll · Ist</th><th></th></tr>

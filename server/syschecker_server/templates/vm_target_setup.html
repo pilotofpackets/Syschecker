@@ -2,8 +2,9 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Sicherungsziel einrichten{% endblock %}
 {% block content %}
-<h1>Sicherungsziel „{{ t.name }}“ einrichten</h1>
-<p class="muted">{{ text }}</p>
+{% set ttl %}Sicherungsziel „{{ t.name }}“ einrichten{% endset %}
+{% set sub %}{{ text }}{% endset %}
+{{ m.page_head(ttl, sub, back=('/vm-policies#ziele', 'VM-Sicherung')) }}
 {% if key_warning %}<div class="flash error">Für dieses Ziel ist nur <strong>ein</strong> Server-Schlüssel hinterlegt. rclone wählt oft einen anderen Schlüsseltyp und bricht dann mit „knownhosts: key mismatch“ ab. Bitte <a href="/vm-policies?target={{ t.id }}">Ziel bearbeiten</a> → „Server-Schlüssel abrufen“ (trägt alle Typen ein) → Speichern, danach die Befehle unten neu ausführen.</div>{% endif %}
 {% set states = {'ok': ('ok', '✓', 'eingerichtet'), 'running': ('warn', '⏳', 'läuft …'), 'failed': ('crit', '✕', 'Fehler'), 'outdated': ('warn', '↻', 'veraltet – erneut einrichten'), 'removed': ('', '–', 'entfernt'), 'never': ('', '–', 'noch nicht eingerichtet')} %}
 <div class="panel">
@@ -39,5 +40,4 @@
   <p><strong>Zurückholen:</strong> Was am Ziel liegt, meldet der Node nach jedem Sicherungslauf. Unter <a href="/vm-backup-targets/{{ t.id }}/restore">Zurückholen</a> siehst du alle Stände je VM und bekommst für jeden die fertigen Befehle, um ihn auf den Node zu holen{% if t.cfg.encrypt_pass and t.type not in ('borg', 'restic') %} (inklusive Entschlüsseln){% endif %}.</p>
   <p><strong>Ziel entfernen</strong> (auf jedem Node): <code>{{ uninstall|replace('\n', '; ') }}</code></p>
 </div>
-<a href="/vm-policies">← zurück zu VM-Sicherung</a>
 {% endblock %}

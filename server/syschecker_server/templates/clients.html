@@ -1,28 +1,28 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
+{% import "_security.html" as sec with context %}
 {% block title %}Clients{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Clients</h1>
-  <div class="head-actions">
-    <details class="dropdown"><summary class="btn secondary">Verwalten ▾</summary>
-      <div class="dropdown-menu">
-        {{ m.action_link('find', '▶', 'Massenaktion', 'Updates, Neustart, Agent aktualisieren', '/jobs?role=client#dlg-bulk', 'operator') }}
-        {{ m.action_link('find', '⚙', 'Einstellungen', 'Client-Netze, Fristen, Automatik', '/settings/clients', 'admin') }}
-      </div></details>
-    <details class="dropdown"><summary class="btn">＋ Clients aufnehmen ▾</summary>
-      <div class="dropdown-menu">
-        {{ m.action_link('win', '⊞', 'Windows', 'per GPO-Skript in der Domäne', '/clients/gpo', 'admin') }}
-        {{ m.action_link('mac', '⌘', 'macOS', 'Installationsbefehl fürs Terminal', '/clients/gpo#macos', 'admin') }}
-        {{ m.action_link('linux', '🐧', 'Linux', 'per SSH-Push vom Server aus', '/clients/push', 'operator') }}
-        {{ m.action_link('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
-      </div></details>
-  </div>
-</div>
-<p class="muted">Arbeitsplätze und Laptops – nicht immer an. Für Clients gibt es keine Offline-Meldung und keinen Ping:
+{% call m.page_head('Clients', 'Arbeitsplätze und Laptops mit Agent: Updates, Sicherheit und Fristen auf einen Blick.') %}
+  <details class="dropdown"><summary class="btn secondary">Verwalten ▾</summary>
+    <div class="dropdown-menu">
+      {{ m.action_link('find', '▶', 'Massenaktion', 'Updates, Neustart, Agent aktualisieren', '/jobs?role=client#dlg-bulk', 'operator') }}
+      {{ m.action_link('find', '⚙', 'Einstellungen', 'Client-Netze, Fristen, Automatik', '/settings/clients', 'admin') }}
+    </div></details>
+  <details class="dropdown"><summary class="btn">＋ Clients aufnehmen ▾</summary>
+    <div class="dropdown-menu">
+      {{ m.action_link('win', '⊞', 'Windows', 'per GPO-Skript in der Domäne', '/clients/gpo', 'admin') }}
+      {{ m.action_link('mac', '⌘', 'macOS', 'Installationsbefehl fürs Terminal', '/clients/gpo#macos', 'admin') }}
+      {{ m.action_link('linux', '🐧', 'Linux', 'per SSH-Push vom Server aus', '/clients/push', 'operator') }}
+      {{ m.action_link('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
+    </div></details>
+{% endcall %}
+{% call sec.explain('Kurz erklärt') %}
+<strong>Clients sind nicht immer an.</strong> Für Clients gibt es keine Offline-Meldung und keinen Ping:
 „nicht verbunden“ ist normal. Gemeldet wird erst, wenn sich ein Client {{ cfg.orphan_days }} Tage nicht gemeldet hat (verwaist).
 Jobs warten nicht auf Wartungsfenster, sondern gehen raus, sobald sich der Client meldet (nach {{ cfg.job_days }} Tagen ohne Abholung verfallen sie);
-Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts ändern: Host-Seite → „Rolle“.</p>
+Neustarts kommen mit {{ cfg.reboot_warn }} Minuten Vorwarnung. Rolle eines Hosts ändern: Host-Seite → „Rolle“.
+{% endcall %}
 
 <div class="stat-panel">
   <section class="stat-col">

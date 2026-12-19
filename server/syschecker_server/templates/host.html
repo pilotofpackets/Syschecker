@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% macro catalog_hint(pkgs, tab) -%}
 {% set out = pkg_unlisted(request, pkgs) %}
 {% if out %}<div class="flash error" style="margin-bottom:10px">Nicht im <a href="/package-catalog">Paketkatalog</a> freigegeben – „installieren“ wird deshalb abgelehnt: <span class="mono">{{ out|join(', ') }}</span>.
@@ -9,20 +9,16 @@
 {%- endmacro %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">{{ host.hostname }}{% if host.pve_node %} <span class="badge" title="Proxmox-Node – geschützt">🛡 Proxmox-Node</span>{% endif %}{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}{% if git_behind %} <a href="?tab=git"><span class="badge warn" style="font-size:12px;vertical-align:middle">⇣ neue Commits in {{ (git_behind)|count('Git-Projekt|Git-Projekten') }}</span></a>{% endif %} <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
-  {% for r in host.offline_reasons %}<div class="flash error" style="width:100%">{{ r }}</div>{% endfor %}
-  <div><details class="menu" style="display:inline-block;position:relative"><summary class="btn secondary" style="cursor:pointer">Export</summary>
-      <div class="panel" style="position:absolute;right:0;z-index:20;min-width:240px;margin:4px 0 0;padding:8px 10px">
-        <a href="/hosts/{{ host.id }}/export.json"><strong>Alles als JSON</strong></a>
-        {% for k, v in [('packages', 'Pakete'), ('updates', 'Updates'), ('services', 'Dienste'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('containers', 'Container'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')] %}
-        <div style="display:flex;justify-content:space-between;gap:10px;margin-top:4px"><span>{{ v }}</span><span><a href="/hosts/{{ host.id }}/export/{{ k }}.csv">CSV</a> · <a href="/hosts/{{ host.id }}/export/{{ k }}.json">JSON</a></span></div>{% endfor %}
-      </div></details>
-    {% if can('operator') %}
-    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
-    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle Updates auf diesem Host installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Updates installieren</button></form>
-  {% endif %}</div>
-</div>
+{% set ttl %}{{ host.hostname }}{% if host.pve_node %} <span class="badge" title="Proxmox-Node – geschützt">🛡 Proxmox-Node</span>{% endif %}{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}{% if git_behind %} <a href="?tab=git"><span class="badge warn">⇣ neue Commits in {{ (git_behind)|count('Git-Projekt|Git-Projekten') }}</span></a>{% endif %}{% endset %}
+{% set meta %}<span>{{ m.status(host) }}</span><span>Ping {{ m.ping(host) }}</span><span>Lebenszeichen {{ host.last_seen|ago }}</span>{% endset %}
+{% call m.page_head(ttl, icon='server', back=(('/clients', 'Clients') if host.role == 'client' else ('/', 'Server')), meta=meta) %}
+  {{ m.host_export(host, [('packages', 'Pakete'), ('updates', 'Updates'), ('services', 'Dienste'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('containers', 'Container'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')]) }}
+  {% if can('operator') %}
+  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
+  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle Updates auf diesem Host installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Updates installieren</button></form>
+  {% endif %}
+{% endcall %}
+{% for r in host.offline_reasons %}<div class="flash error">{{ r }}</div>{% endfor %}
 
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 {% if pve_protected %}<div class="note pve-guard" role="note"><strong>{{ icon('shield', 15) }} Proxmox-Node – geschützt.</strong> Auf diesem Host laufen die VMs (womöglich auch syschecker selbst). syschecker führt hier deshalb <strong>nie</strong> Updates, Neustarts, Paket- oder Systemänderungen aus – auch nicht über Zeitpläne, Rollouts oder Massenaktionen. Es liest nur das Inventar; aktualisiert wird hier nur der syschecker-Agent selbst (auch über den Zeitplan „Agent aktualisieren“). Sicherungsziele richtet ein Admin unter <a href="/vm-policies#ziele">VM-Sicherung → Ziele</a> ausdrücklich ein; Updates des Nodes selbst bitte direkt in Proxmox.

@@ -267,7 +267,8 @@ Separate repository; [app.md](../app.md), [ios.md](../ios.md) *(German)*
   [releases.md](../releases.md) *(German)*
 - **TLS** with an internal CA, an existing reverse proxy or Let's Encrypt. [tls.md](../tls.md) *(German)*
 - **Moving the server address** (agents take over the new address with fallback).
-- **Bilingual** (German/English – interface, API, e-mails, app), light/dark design, accessible.
+- **Bilingual** (German/English – interface, API, e-mails, app), light/dark design, accessible; each menu area has
+  its own colour, consistent page headers, buttons and metric tiles, also usable on a phone.
 - Network and firewall overview: [netzwerk.md](../netzwerk.md); attack surface: [angriffsflaeche.md](../angriffsflaeche.md);
   security test: [sicherheitstest.md](../sicherheitstest.md) *(German)*.
 

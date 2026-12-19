@@ -1,11 +1,10 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ info[1] }} – Erkennung{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0"><span class="action-icon {{ 'win' if page in ('ad', 'windows-dhcp') else 'find' }} title-icon">{{ info[0] }}</span>{{ info[1] }}
-    {% if not state.enabled %}<span class="badge" style="vertical-align:middle">aus</span>{% elif state.errors %}<span class="badge crit" style="vertical-align:middle">Fehler</span>{% else %}<span class="badge ok" style="vertical-align:middle">an</span>{% endif %}</h1>
-  <a class="btn secondary" href="/settings/discovery">← alle Quellen</a>
-</div>
+{% set mark %}<span class="action-icon {{ 'win' if page in ('ad', 'windows-dhcp') else 'find' }}">{{ info[0] }}</span>{% endset %}
+{% set ttl %}{{ info[1] }} {% if not state.enabled %}<span class="badge">aus</span>{% elif state.errors %}<span class="badge crit">Fehler</span>{% else %}<span class="badge ok">an</span>{% endif %}{% endset %}
+{{ m.page_head(ttl, back=('/settings/discovery', 'alle Quellen'), mark=mark) }}
 {% for e in state.errors %}<div class="flash error">{{ e.source }}: {{ e.error }} <span class="muted">({{ e.last_run|dt }})</span></div>{% endfor %}
 
 {% macro secret(name, label, is_set, clear_name) %}

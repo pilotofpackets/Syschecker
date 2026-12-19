@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Log-Weiterleitung{% endblock %}
 {% block content %}
-<h1>Log-Weiterleitung</h1>
-<p class="muted">Das Audit-Log (wer hat was getan), alle Ereignisse und – wenn eingeschaltet – die <a href="/seclog">Sicherheitsprotokolle der Maschinen</a> zusätzlich an ein zentrales System. Einträge warten, bis das Ziel sie angenommen hat (bis zu 7 Tage).</p>
+{% set sub %}Das Audit-Log (wer hat was getan), alle Ereignisse und – wenn eingeschaltet – die <a href="/seclog">Sicherheitsprotokolle der Maschinen</a> zusätzlich an ein zentrales System. Einträge warten, bis das Ziel sie angenommen hat (bis zu 7 Tage).{% endset %}
+{{ m.page_head('Log-Weiterleitung', sub) }}
 <div class="service-grid">
   {% for t, info in TARGET_INFO.items() %}{% set on = cfg[t ~ '_enabled'] %}{% set st = status.get(t) or {} %}
   <a class="service-card {{ 'on' if on and not st.error }}" href="/settings/log-forwarding/{{ t }}">

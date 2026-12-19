@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Grenzwerte{% endblock %}
 {% block content %}
 {{ m.page_head('Grenzwerte', 'Ab wann syschecker ein Zustandsproblem meldet. Gemeldet wird beim Auftreten und wenn es schlimmer wird; nach dem Speichern werden alle Hosts sofort neu bewertet.') }}

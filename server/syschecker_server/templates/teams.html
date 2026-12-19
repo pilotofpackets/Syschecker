@@ -71,7 +71,7 @@
       {{ m.delete_action('/teams/' ~ t.id ~ '/delete', 'Team ' ~ t.name ~ ' löschen? Die Zuordnungen werden entfernt.', 'Team löschen') }}</div>{% endif %}
   </article>
 {% else %}
-  <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Teams.{% if can('admin') %} Mit „＋ Neues Team“ legst du eins an, z. B. „Netzwerk“ oder „Webserver“.{% endif %}</div></div>
+  <div style="grid-column:1/-1">{{ m.empty_state('👥', 'Noch keine Teams', 'Ein Team bekommt die Meldungen „seiner“ Maschinen, z. B. „Netzwerk“ oder „Webserver“ – per E-Mail oder im eigenen Kanal.', '/teams?edit=new', '＋ Neues Team', 'admin', 'Teams anlegen kann ein Admin.') }}</div>
 {% endfor %}
 </div>
 {% endif %}

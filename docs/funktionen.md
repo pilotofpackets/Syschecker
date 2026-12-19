@@ -264,7 +264,8 @@ Eigenes Repository; [app.md](app.md), [ios.md](ios.md)
   [releases.md](releases.md)
 - **TLS** mit interner CA, vorhandenem Reverse-Proxy oder Let's Encrypt. [tls.md](tls.md)
 - **Server-Adresse umziehen** (Agents übernehmen die neue Adresse mit Rückfall).
-- **Zweisprachig** (Deutsch/Englisch – Oberfläche, API, E-Mails, App), helles/dunkles Design, barrierearm.
+- **Zweisprachig** (Deutsch/Englisch – Oberfläche, API, E-Mails, App), helles/dunkles Design, barrierearm; jeder
+  Menübereich mit eigener Farbe, einheitliche Seitenköpfe, Knöpfe und Kennzahl-Kacheln, auch am Handy bedienbar.
 - Netzwerk- und Firewall-Übersicht: [netzwerk.md](netzwerk.md); Angriffsfläche: [angriffsflaeche.md](angriffsflaeche.md);
   Sicherheitstest: [sicherheitstest.md](sicherheitstest.md).
 

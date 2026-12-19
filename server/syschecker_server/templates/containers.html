@@ -5,11 +5,11 @@
 {{ m.page_head('Container', 'Docker- und Podman-Container aller Hosts: was läuft, was hängt und wo ein neueres Image bereitliegt.') }}
 
 {% set qs = '&q=' ~ (q|urlq) if q else '' %}
-<div class="kv-strip">
-  <a href="/containers?{{ qs[1:] }}" class="{{ 'on' if not filter }}"><div class="n">{{ counts.total or 0 }}</div><div class="l">Container</div></a>
-  <a href="/containers?filter=problems{{ qs }}" class="{{ 'crit' if counts.problems else 'zero' }} {{ 'on' if filter == 'problems' }}"><div class="n">{{ counts.problems or 0 }}</div><div class="l">mit Problemen</div></a>
-  <a href="/containers?filter=updates{{ qs }}" class="{{ 'warn' if counts.updates else 'zero' }} {{ 'on' if filter == 'updates' }}"><div class="n">{{ counts.updates or 0 }}</div><div class="l">mit Update</div></a>
-  <a href="/containers?filter=stopped{{ qs }}" class="{{ '' if counts.stopped else 'zero' }} {{ 'on' if filter == 'stopped' }}"><div class="n">{{ counts.stopped or 0 }}</div><div class="l">nicht laufend</div></a>
+<div class="kpis kpis-4 kv-conv">
+  <a href="/containers?{{ qs[1:] }}" class="kpi {{ 'on' if not filter }}"><div class="kpi-ico" aria-hidden="true">🐳</div><div class="kpi-text"><div class="kpi-n">{{ counts.total or 0 }}</div><div class="kpi-l">Container</div></div></a>
+  <a href="/containers?filter=problems{{ qs }}" class="kpi {{ 'crit' if counts.problems else 'zero' }} {{ 'on' if filter == 'problems' }}"><div class="kpi-ico" aria-hidden="true">⚠</div><div class="kpi-text"><div class="kpi-n">{{ counts.problems or 0 }}</div><div class="kpi-l">mit Problemen</div></div></a>
+  <a href="/containers?filter=updates{{ qs }}" class="kpi {{ 'warn' if counts.updates else 'zero' }} {{ 'on' if filter == 'updates' }}"><div class="kpi-ico" aria-hidden="true">⬆</div><div class="kpi-text"><div class="kpi-n">{{ counts.updates or 0 }}</div><div class="kpi-l">mit Update</div></div></a>
+  <a href="/containers?filter=stopped{{ qs }}" class="kpi {{ '' if counts.stopped else 'zero' }} {{ 'on' if filter == 'stopped' }}"><div class="kpi-ico" aria-hidden="true">⏸</div><div class="kpi-text"><div class="kpi-n">{{ counts.stopped or 0 }}</div><div class="kpi-l">nicht laufend</div></div></a>
 </div>
 
 {{ m.ptabs([('liste', 'Container', rows|length), ('images', 'Images', images|length)]) }}

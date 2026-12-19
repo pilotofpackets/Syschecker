@@ -11,11 +11,11 @@
   <p class="muted" style="margin:0">Geheimnisse (Passwörter, Schlüssel) werden nie übertragen – dort sieht syschecker nur, <em>dass</em> sich etwas geändert hat.</p>
 {% endcall %}
 
-<div class="kv-strip">
-  <div class="{{ 'warn' if recent.day else 'zero' }}"><div class="n">{{ recent.day }}</div><div class="l">Änderungen in 24 Stunden</div></div>
-  <div class="{{ 'zero' if not recent.week }}"><div class="n">{{ recent.week }}</div><div class="l">in 7 Tagen</div></div>
-  <div><div class="n">{{ watched.files }}</div><div class="l">überwachte Dateien</div></div>
-  <div><div class="n">{{ watched.hosts }}</div><div class="l">Maschinen</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <div class="kpi {{ 'warn' if recent.day else 'zero' }}"><div class="kpi-ico" aria-hidden="true">✎</div><div class="kpi-text"><div class="kpi-n">{{ recent.day }}</div><div class="kpi-l">Änderungen in 24 Stunden</div></div></div>
+  <div class="kpi {{ 'zero' if not recent.week }}"><div class="kpi-ico" aria-hidden="true">🕒</div><div class="kpi-text"><div class="kpi-n">{{ recent.week }}</div><div class="kpi-l">in 7 Tagen</div></div></div>
+  <div class="kpi"><div class="kpi-ico" aria-hidden="true">📄</div><div class="kpi-text"><div class="kpi-n">{{ watched.files }}</div><div class="kpi-l">überwachte Dateien</div></div></div>
+  <div class="kpi"><div class="kpi-ico" aria-hidden="true">🖥</div><div class="kpi-text"><div class="kpi-n">{{ watched.hosts }}</div><div class="kpi-l">Maschinen</div></div></div>
 </div>
 
 {{ m.ptabs([('aenderungen', 'Änderungen', file_changes|length), ('liste', 'Überwachte Dateien')]) }}

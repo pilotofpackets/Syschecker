@@ -1,23 +1,18 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block content %}
 {% set w = host.facts.windows or {} %}{% set hw = host.facts.hardware or {} %}{% set net = host.facts.net or {} %}
-<div class="toolbar">
-  <h1 style="margin:0">{{ host.hostname }} <span class="badge os-win">⊞ Windows</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}
-    <span style="font-size:14px;font-weight:400">{{ m.status(host) }} · Ping {{ m.ping(host) }} · Lebenszeichen {{ host.last_seen|ago }}</span></h1>
-  {% for r in host.offline_reasons %}<div class="flash error" style="width:100%">{{ r }}</div>{% endfor %}
-  <div><details class="menu" style="display:inline-block;position:relative"><summary class="btn secondary" style="cursor:pointer">Export</summary>
-      <div class="panel" style="position:absolute;right:0;z-index:20;min-width:240px;margin:4px 0 0;padding:8px 10px">
-        <a href="/hosts/{{ host.id }}/export.json"><strong>Alles als JSON</strong></a>
-        {% for k, v in [('packages', 'Pakete'), ('updates', 'Updates'), ('services', 'Dienste'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('containers', 'Container'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')] %}
-        <div style="display:flex;justify-content:space-between;gap:10px;margin-top:4px"><span>{{ v }}</span><span><a href="/hosts/{{ host.id }}/export/{{ k }}.csv">CSV</a> · <a href="/hosts/{{ host.id }}/export/{{ k }}.json">JSON</a></span></div>{% endfor %}
-      </div></details>
-    {% if can('operator') %}
-    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
-    <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle ausstehenden Windows-Updates installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Windows-Updates installieren</button></form>
-  {% endif %}</div>
-</div>
+{% set ttl %}{{ host.hostname }} <span class="badge os-win">⊞ Windows</span>{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}{% endset %}
+{% set meta %}<span>{{ m.status(host) }}</span><span>Ping {{ m.ping(host) }}</span><span>Lebenszeichen {{ host.last_seen|ago }}</span>{% endset %}
+{% call m.page_head(ttl, icon='server', back=(('/clients', 'Clients') if host.role == 'client' else ('/', 'Server')), meta=meta) %}
+  {{ m.host_export(host, [('packages', 'Pakete'), ('updates', 'Updates'), ('services', 'Dienste'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('containers', 'Container'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')]) }}
+  {% if can('operator') %}
+  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
+  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle ausstehenden Windows-Updates installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Windows-Updates installieren</button></form>
+  {% endif %}
+{% endcall %}
+{% for r in host.offline_reasons %}<div class="flash error">{{ r }}</div>{% endfor %}
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 
 {{ m.tabs('/hosts/' ~ host.id, tab, [('overview', 'Übersicht', 0, ''), ('security', 'Sicherheit' ~ ((' (' ~ host.baseline_score ~ '/100)') if host.baseline_score is not none else ''), 0, ''), ('updates', 'Updates', updates|length, 'warn'), ('software', 'Software', host.package_count, ''), ('network', 'Netzwerk', 0, ''), ('services', 'Dienste', services|length, ''), ('accounts', 'Konten', users|length, ''), ('perf', 'Leistung', 0, ''), ('changes', 'Änderungen', 0, ''), ('jobs', 'Jobs', 0, '')]) }}

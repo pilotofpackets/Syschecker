@@ -2,8 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Alarm #{{ alert.id }}{% endblock %}
 {% block content %}
-<p class="muted" style="margin:0 0 6px"><a href="/oncall">← Bereitschaft</a></p>
-{% call m.page_head(alert.title, 'Alarm #' ~ alert.id ~ ' · seit ' ~ (alert.opened_at|dt) ~ ((' · ' ~ alert.count ~ '× gemeldet') if alert.count > 1 else '')) %}
+{% call m.page_head(alert.title, 'Alarm #' ~ alert.id ~ ' · seit ' ~ (alert.opened_at|dt) ~ ((' · ' ~ alert.count ~ '× gemeldet') if alert.count > 1 else ''), back=('/oncall', 'Bereitschaft')) %}
   {% if may_handle and alert.status == 'open' %}<form class="inline" method="post" action="/oncall/alerts/{{ alert.id }}/ack"><button type="submit">Bestätigen – ich kümmere mich</button></form>{% endif %}
 {% endcall %}
 

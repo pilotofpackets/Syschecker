@@ -690,7 +690,9 @@ details.sw-item > .hchips { padding: 0 0 10px; }
 .rl-sub code, .rl-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .rl-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .rl-empty { padding: 28px 16px; text-align: center; color: var(--muted); font-size: 14px; }
-.rl-empty::before { content: ""; display: block; width: 36px; height: 36px; margin: 0 auto 10px; border-radius: 50%; background: var(--code-bg); border: 1px dashed var(--border); }
+.rl-empty::before { content: ""; display: block; width: 26px; height: 26px; margin: 0 auto 10px; opacity: .55; background: var(--area, var(--accent));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-6l-2 3h-4l-2-3H2'/%3E%3Cpath d='M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-6l-2 3h-4l-2-3H2'/%3E%3Cpath d='M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'/%3E%3C/svg%3E") center / contain no-repeat; }
 .vto { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: nowrap; }
 .vto .old { color: var(--muted); } .vto .new { color: var(--ok); font-weight: 600; }
 .sdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
@@ -1446,3 +1448,47 @@ a.tile:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)
   .dash-stock .kpi { flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; }
   .dash-stock .kpi-ico { width: 32px; height: 32px; border-radius: 9px; }
 }
+.page-back { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 8px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 500;
+  color: var(--muted); background: color-mix(in srgb, var(--area, var(--accent)) 7%, var(--panel)); border: 1px solid var(--border); }
+.page-back:hover { color: var(--area, var(--accent)); border-color: color-mix(in srgb, var(--area, var(--accent)) 35%, var(--border)); text-decoration: none; }
+.page-head h1 .badge { vertical-align: middle; font-size: 12px; margin-left: 4px; }
+.page-head h1 code { font-size: .85em; }
+.page-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-size: 14px; color: var(--muted); }
+.page-meta .badge { font-size: 12px; }
+.page-head .flash { flex: 1 1 100%; margin: 0; }
+.export-menu { min-width: 250px; padding: 8px; }
+.export-menu > a { display: block; padding: 7px 10px; border-radius: var(--r-sm); }
+.export-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 4px 4px 10px; font-size: 14px; }
+.export-row a { display: inline-block; padding: 3px 9px; margin-left: 4px; border-radius: 6px; font-size: 12px; font-weight: 600;
+  background: color-mix(in srgb, var(--area, var(--accent)) 9%, transparent); color: var(--area, var(--accent)); }
+.export-row a:hover, .export-menu > a:hover { background: color-mix(in srgb, var(--area, var(--accent)) 16%, transparent); text-decoration: none; }
+.page-mark { flex: none; display: inline-flex; }
+.page-mark .action-icon { width: 46px; height: 46px; border-radius: 13px; font-size: 22px; margin: 0; }
+@media (max-width: 640px) { .page-mark .action-icon { width: 40px; height: 40px; border-radius: 11px; font-size: 19px; } }
+.kpi-n-sm { font-size: 16px; padding: 3px 0; }
+.rl-empty-act { margin-top: 12px; }
+/* Über syschecker */
+.panel-title { margin: 0 0 12px; font-size: 17px; }
+.about-versions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.about-card { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--r); box-shadow: var(--shadow-sm); min-width: 0; }
+.about-card-main { background: color-mix(in srgb, var(--area, var(--accent)) 7%, var(--panel)); border-color: color-mix(in srgb, var(--area, var(--accent)) 28%, var(--border)); }
+.about-card-head { display: flex; align-items: center; gap: 10px; }
+.about-ico { width: 34px; height: 34px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  color: var(--area, var(--accent)); background: color-mix(in srgb, var(--area, var(--accent)) 12%, var(--panel)); }
+.about-label { font-weight: 600; font-size: 14px; }
+.about-ver { font-size: 24px; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; margin-top: 2px; }
+.about-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; color: var(--muted); }
+.about-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: stretch; }
+.about-grid > .panel { margin-bottom: 0; }
+.about-key { font-size: 12px; overflow-wrap: anywhere; }
+.about-note { font-size: 13px; margin: 12px 0 0; }
+.about-changes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+.about-changes li { padding: 10px 0 10px 18px; border-top: 1px solid var(--border); position: relative; font-size: 14px; line-height: 1.5; }
+.about-changes li::before { content: ""; position: absolute; left: 2px; top: 18px; width: 7px; height: 7px; border-radius: 50%; background: var(--area, var(--accent)); opacity: .7; }
+.about-changes li strong { color: var(--text); }
+.about-docs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; }
+.chip-static { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: var(--code-bg); color: var(--muted); }
+@media (max-width: 1100px) { .about-versions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .about-grid, .about-changes { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .about-versions { gap: 10px; } .about-card { padding: 12px 14px; } .about-ver { font-size: 19px; } .about-meta .badge + span { display: none; } }

@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}SSH-Push{% endblock %}
 {% block content %}
-<h1>Linux-Client per SSH aufnehmen</h1>
-<p class="muted">syschecker meldet sich per SSH an, lädt <code>install.sh</code> mit einem Einmal-Token und installiert den Agent mit sudo.
+{% set sub %}syschecker meldet sich per SSH an, lädt <code>install.sh</code> mit einem Einmal-Token und installiert den Agent mit sudo.
 Der Host kommt als <strong>Client</strong> herein und ist sofort freigegeben. Der Server-Schlüssel des Ziels wird vorher angezeigt und muss bestätigt werden.
-Passwörter werden nur für diesen Vorgang benutzt und nicht gespeichert. Als „fremd“ markierte Geräte sind gesperrt.</p>
+Passwörter werden nur für diesen Vorgang benutzt und nicht gespeichert. Als „fremd“ markierte Geräte sind gesperrt.{% endset %}
+{{ m.page_head('Linux-Client per SSH aufnehmen', sub) }}
 
 <div class="panel">
   <h2 style="margin-top:0">1. Ziel</h2>

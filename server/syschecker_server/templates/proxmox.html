@@ -1,9 +1,8 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Proxmox{% endblock %}
 {% block content %}
-<h1>Proxmox</h1>
-<p class="muted">Umgebungen (Cluster, Standorte), aus denen syschecker VMs nach Bauplan erstellt und deren VMs, Backups und Zustand es liest.</p>
+{{ m.page_head('Proxmox', 'Umgebungen (Cluster, Standorte), aus denen syschecker VMs nach Bauplan erstellt und deren VMs, Backups und Zustand es liest.') }}
 
 <h2 class="section-title">Umgebungen</h2>
 <div class="service-grid">

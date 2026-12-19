@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import "_plan_macros.html" as pm %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Profil {{ profile.name or 'neu' }}{% endblock %}
 {% block content %}
 {% set inst = profile.install %}
@@ -87,7 +87,7 @@
       {% endfor %}
     </div>
     <p class="help" style="margin:10px 0 0">Je Proxmox-Umgebung ein Template, z. B. das Cloud-Image „Ubuntu {{ profile.os_version or '26.04' }}“. Ein Bauplan ohne eigenes Template (auch per API) nimmt dieses.</p>
-    {% else %}<p class="muted" style="margin:0">Keine Proxmox-Umgebung eingerichtet. {% if can('admin') %}<a href="/settings/proxmox">Proxmox einrichten</a>{% endif %}</p>{% endif %}
+    {% else %}<p class="muted" style="margin:0">Keine Proxmox-Umgebung eingerichtet. {% if can('admin') %}<a class="btn small" href="/settings/proxmox">Proxmox einrichten</a>{% endif %}</p>{% endif %}
   </section>
 
   <section class="panel" id="zugang">

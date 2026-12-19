@@ -18,11 +18,11 @@
 {% endcall %}
 
 {% set qh = ('&host=' ~ host_filter) if host_filter else '' %}
-<div class="kv-strip">
-  <a href="/vulns?{{ qh[1:] }}" class="{{ 'on' if not show }} {{ 'crit' if counts.all else 'zero' }}"><div class="n">{{ counts.all }}</div><div class="l">Sicherheitsmeldungen</div></a>
-  <a href="/vulns?show=fixable{{ qh }}" class="{{ 'on' if show == 'fixable' }} {{ 'crit' if counts.fixable else 'zero' }}"><div class="n">{{ counts.fixable }}</div><div class="l">jetzt behebbar</div></a>
-  <a href="/vulns?show=waiting{{ qh }}" class="{{ 'on' if show == 'waiting' }} {{ 'zero' if not counts.waiting }}"><div class="n">{{ counts.waiting }}</div><div class="l">warten auf den Hersteller</div></a>
-  <div class="{{ 'warn' if counts.hosts else 'zero' }}"><div class="n">{{ counts.hosts }}</div><div class="l">betroffene Maschinen</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <a href="/vulns?{{ qh[1:] }}" class="kpi {{ 'on' if not show }} {{ 'crit' if counts.all else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🛡</div><div class="kpi-text"><div class="kpi-n">{{ counts.all }}</div><div class="kpi-l">Sicherheitsmeldungen</div></div></a>
+  <a href="/vulns?show=fixable{{ qh }}" class="kpi {{ 'on' if show == 'fixable' }} {{ 'crit' if counts.fixable else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🩹</div><div class="kpi-text"><div class="kpi-n">{{ counts.fixable }}</div><div class="kpi-l">jetzt behebbar</div></div></a>
+  <a href="/vulns?show=waiting{{ qh }}" class="kpi {{ 'on' if show == 'waiting' }} {{ 'zero' if not counts.waiting }}"><div class="kpi-ico" aria-hidden="true">⏳</div><div class="kpi-text"><div class="kpi-n">{{ counts.waiting }}</div><div class="kpi-l">warten auf den Hersteller</div></div></a>
+  <div class="kpi {{ 'warn' if counts.hosts else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🖥</div><div class="kpi-text"><div class="kpi-n">{{ counts.hosts }}</div><div class="kpi-l">betroffene Maschinen</div></div></div>
 </div>
 
 {{ m.ptabs([('meldungen', 'Meldungen', advisories|length), ('quelle', 'Datenquelle')]) }}

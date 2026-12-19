@@ -9,12 +9,12 @@
   {% if can('admin') %}<button type="button" class="small secondary" data-open="dlg-import">CSV-Import</button>{% endif %}
 {% endcall %}
 
-<div class="kv-strip">
-  <div class="{{ '' if s.total else 'zero' }}"><div class="n">{{ s.total }}</div><div class="l">Rechner</div></div>
-  {% for k, n in s.by_kind %}<div><div class="n">{{ n }}</div><div class="l">{{ k }}</div></div>{% endfor %}
-  <div class="{{ 'warn' if s.warranty_soon else 'zero' }}"><div class="n">{{ s.warranty_soon|length }}</div><div class="l">Garantie endet ≤ 90 Tage</div></div>
-  <div class="{{ 'crit' if s.eol_soon else 'zero' }}"><div class="n">{{ s.eol_soon|length }}</div><div class="l">Support-Ende ≤ 180 Tage</div></div>
-  <div class="{{ 'warn' if s.no_inventory_no else 'zero' }}"><div class="n">{{ s.no_inventory_no }}</div><div class="l">ohne Inventarnummer</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <div class="kpi {{ '' if s.total else 'zero' }}"><div class="kpi-ico" aria-hidden="true">💻</div><div class="kpi-text"><div class="kpi-n">{{ s.total }}</div><div class="kpi-l">Rechner</div></div></div>
+  {% for k, n in s.by_kind %}<div class="kpi"><div class="kpi-ico" aria-hidden="true">🖥</div><div class="kpi-text"><div class="kpi-n">{{ n }}</div><div class="kpi-l">{{ k }}</div></div></div>{% endfor %}
+  <div class="kpi {{ 'warn' if s.warranty_soon else 'zero' }}"><div class="kpi-ico" aria-hidden="true">📋</div><div class="kpi-text"><div class="kpi-n">{{ s.warranty_soon|length }}</div><div class="kpi-l">Garantie endet ≤ 90 Tage</div></div></div>
+  <div class="kpi {{ 'crit' if s.eol_soon else 'zero' }}"><div class="kpi-ico" aria-hidden="true">⏳</div><div class="kpi-text"><div class="kpi-n">{{ s.eol_soon|length }}</div><div class="kpi-l">Support-Ende ≤ 180 Tage</div></div></div>
+  <div class="kpi {{ 'warn' if s.no_inventory_no else 'zero' }}"><div class="kpi-ico" aria-hidden="true">📋</div><div class="kpi-text"><div class="kpi-n">{{ s.no_inventory_no }}</div><div class="kpi-l">ohne Inventarnummer</div></div></div>
 </div>
 
 <div class="filterbar">

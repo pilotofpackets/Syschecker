@@ -1,10 +1,8 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Ereignisse je Dienst{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Ereignisse je Dienst</h1>
-  <a class="btn secondary" href="/settings/notifications">← alle Dienste</a>
-</div>
+{{ m.page_head('Ereignisse je Dienst', 'Welche Ereignisse über welchen Dienst gemeldet werden.', back=('/settings/notifications', 'alle Dienste')) }}
 <p class="muted">Welche Ereignisse über welchen Dienst gemeldet werden – alles auf einen Blick. Dienste, die nicht eingerichtet sind, sind ausgegraut. Teams bekommen Meldungen über denselben Weg (Team-E-Mail wie E-Mail, Team-Webhooks wie der jeweilige Dienst). Syslog/SIEM erhält immer alle Ereignisse.</p>
 <form method="post" action="/settings/notification-events">
 <div class="panel">

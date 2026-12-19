@@ -19,7 +19,7 @@ MAP = {
     "💾": "hdd", "👤": "user", "👥": "users", "🗄": "database", "🔁": "refresh", "🔄": "refresh", "📦": "package",
     "☁": "cloud", "🖥": "monitor", "💻": "laptop", "📱": "phone", "📋": "clipboard", "🐳": "box", "🧊": "box",
     "📡": "network", "⬆": "arrow-up", "🎉": "star", "⭐": "star", "🌐": "globe", "🗑": "trash", "🔔": "bell",
-    "📄": "file", "📸": "camera", "🧪": "flask", "🔍": "search", "⌕": "search", "✎": "edit", "🩹": "check",
+    "📄": "file", "📁": "folder", "📸": "camera", "🧪": "flask", "🔍": "search", "⌕": "search", "✎": "edit", "🩹": "check",
     "📏": "list", "▤": "list", "💡": "info", "⚡": "zap", "⛔": "ban", "🚫": "ban", "➕": "plus", "♥": "heart",
     "▦": "grid", "🤖": "bot", "✉": "mail", "📨": "mail", "📥": "inbox", "✈": "send", "🦠": "bug", "🧹": "broom",
     "❓": "help", "📖": "book", "🧭": "compass", "📊": "chart",

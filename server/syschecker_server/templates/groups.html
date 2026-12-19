@@ -103,7 +103,7 @@
       {{ m.delete_action('/groups/' ~ g.id ~ '/delete', 'Gruppe ' ~ g.name ~ ' löschen?', 'Gruppe löschen') }}</div>{% endif %}
   </article>
 {% else %}
-  <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Gruppen.{% if can('admin') %} Mit „＋ Neue Gruppe“ fasst du Maschinen nach Regeln zusammen, z. B. alle mit dem Paket nginx.{% endif %}</div></div>
+  <div style="grid-column:1/-1">{{ m.empty_state('📁', 'Noch keine Gruppen', 'Eine Gruppe fasst Maschinen nach Regeln zusammen, z. B. alle mit dem Paket nginx. So spielst du Updates in Wellen ein oder vergibst Rechte pro Gruppe.', '/groups?edit=new', '＋ Neue Gruppe', 'admin', 'Gruppen anlegen kann ein Admin.') }}</div>
 {% endfor %}
 </div>
 {% endblock %}

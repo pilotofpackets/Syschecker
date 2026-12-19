@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m %}
+{% import "_macros.html" as m with context %}
 {% block title %}Benutzer{% endblock %}
 {% block content %}
 {% call m.page_head('Benutzer & Rollen', 'Wer syschecker benutzen darf und was. Konten aus LDAP oder SSO entstehen beim ersten Anmelden von selbst – lokale Konten sind der Notfallzugang.') %}

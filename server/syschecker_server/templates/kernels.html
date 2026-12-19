@@ -9,10 +9,10 @@
 {% endcall %}
 
 {% set n_pending = pending|map(attribute='id')|unique|list|length %}
-<div class="kv-strip">
-  <div class="{{ 'warn' if by_kernel|length > 1 else 'ok' }}"><div class="n">{{ by_kernel|length }}</div><div class="l">verschiedene Kernel</div></div>
-  <div class="{{ 'warn' if n_pending else 'zero' }}"><div class="n">{{ n_pending }}</div><div class="l">Hosts mit Kernel-Update</div></div>
-  <div class="{{ 'crit' if reboot_hosts else 'zero' }}"><div class="n">{{ reboot_hosts|length }}</div><div class="l">Neustart erforderlich</div></div>
+<div class="kpis kpis-4 kv-conv">
+  <div class="kpi {{ 'warn' if by_kernel|length > 1 else 'ok' }}"><div class="kpi-ico" aria-hidden="true">🐧</div><div class="kpi-text"><div class="kpi-n">{{ by_kernel|length }}</div><div class="kpi-l">verschiedene Kernel</div></div></div>
+  <div class="kpi {{ 'warn' if n_pending else 'zero' }}"><div class="kpi-ico" aria-hidden="true">⬆</div><div class="kpi-text"><div class="kpi-n">{{ n_pending }}</div><div class="kpi-l">Hosts mit Kernel-Update</div></div></div>
+  <div class="kpi {{ 'crit' if reboot_hosts else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🔄</div><div class="kpi-text"><div class="kpi-n">{{ reboot_hosts|length }}</div><div class="kpi-l">Neustart erforderlich</div></div></div>
 </div>
 
 <section class="panel">

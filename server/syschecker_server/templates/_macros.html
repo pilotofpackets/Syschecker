@@ -231,12 +231,25 @@ if (!window.runExport) {
 {%- endmacro %}
 
 
-{% macro page_head(title, sub='', icon='') -%}
-{# Seitenkopf: Symbol in der Bereichsfarbe, Titel, ein Satz Zweck, rechts die Aktionen (Inhalt von call). #}
+{% macro page_head(title, sub='', icon='', back=None, meta='', mark='') -%}
+{# Seitenkopf: Symbol in der Bereichsfarbe, Titel, ein Satz Zweck, rechts die Aktionen (Inhalt von call).
+   back=(href, label) setzt einen Zurück-Knopf darüber; meta ist eine Statuszeile unter dem Titel (darf Markup aus {% set %} sein);
+   mark ersetzt das Symbol durch eigenes Markup (z. B. das farbige Dienst-Symbol). #}
 {%- set ic = icon or page_icon -%}
-<div class="page-head">{% if ic %}<span class="page-icon" aria-hidden="true">{{ svgicon(ic, 22) }}</span>{% endif %}
-  <div class="page-title"><h1>{{ title }}</h1>{% if sub %}<p class="page-sub">{{ sub }}</p>{% endif %}</div>
+{%- if back %}<a class="page-back" href="{{ back[0] }}">← {{ back[1] }}</a>{% endif %}
+<div class="page-head">{% if mark %}<span class="page-mark" aria-hidden="true">{{ mark }}</span>{% elif ic %}<span class="page-icon" aria-hidden="true">{{ svgicon(ic, 22) }}</span>{% endif %}
+  <div class="page-title"><h1>{{ title }}</h1>{% if meta %}<div class="page-meta">{{ meta }}</div>{% endif %}{% if sub %}<p class="page-sub">{{ sub }}</p>{% endif %}</div>
   {%- if caller is defined %}<div class="page-actions">{{ caller() }}</div>{% endif %}</div>
+{%- endmacro %}
+
+{% macro host_export(host, items) -%}
+{# Export-Menü im Kopf einer Maschinenseite: alles als JSON, je Bereich CSV/JSON #}
+<details class="dropdown"><summary class="btn secondary">Export ▾</summary>
+  <div class="dropdown-menu export-menu">
+    <a href="/hosts/{{ host.id }}/export.json"><strong>Alles als JSON</strong></a>
+    {% for k, v in items %}
+    <div class="export-row"><span>{{ v }}</span><span><a href="/hosts/{{ host.id }}/export/{{ k }}.csv">CSV</a><a href="/hosts/{{ host.id }}/export/{{ k }}.json">JSON</a></span></div>{% endfor %}
+  </div></details>
 {%- endmacro %}
 
 {% macro hint(text, kind='info', title='', icon='') -%}

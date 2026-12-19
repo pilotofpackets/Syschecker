@@ -1,10 +1,10 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Pakete gezielt aktualisieren{% endblock %}
 {% block content %}
-<h1><a href="/jobs" class="muted">Jobs</a> › Pakete gezielt aktualisieren</h1>
-<p class="muted">Zum Beispiel nach einer Sicherheitslücke in Node.js oder PHP: Paketnamen oder Muster angeben. syschecker sucht alle Hosts, auf denen dafür ein Update bereitliegt,
+{{ m.page_head('Pakete gezielt aktualisieren', 'Zum Beispiel nach einer Sicherheitslücke in Node.js oder PHP: Paketnamen oder Muster angeben. syschecker sucht alle Hosts, auf denen dafür ein Update bereitliegt,
 und legt je Host einen Update-Job mit genau diesen Paketen an. Installiert wird nichts Neues; auf Arch-Hosts wird wie immer das ganze System aktualisiert.
-Gesperrte Hosts werden ausgelassen, Server warten ohne „sofort“ auf ihr Wartungsfenster. Windows und macOS sind ausgenommen (Windows Update, winget, Homebrew).</p>
+Gesperrte Hosts werden ausgelassen, Server warten ohne „sofort“ auf ihr Wartungsfenster. Windows und macOS sind ausgenommen (Windows Update, winget, Homebrew).', icon='package', back=('/jobs', 'Jobs')) }}
 
 <div class="panel">
   <form method="get" action="/jobs/package-update" class="form-sheet">

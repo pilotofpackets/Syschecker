@@ -1,14 +1,11 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Benachrichtigungen{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Benachrichtigungen</h1>
-  <div style="display:flex;gap:6px">
-    <a class="btn secondary" href="/settings/notification-events">Ereignisse je Dienst</a>
-    <a class="btn secondary" href="/notifications">Versandprotokoll{% if log_counts.failed %} <span class="badge crit">{{ log_counts.failed }} fehlgeschlagen</span>{% endif %}</a>
-  </div>
-</div>
-<p class="muted">Über welche Dienste syschecker meldet, wenn etwas passiert (Sicherheitsupdates, offline, volle Platte …). Dienst anklicken, einrichten, Test senden, einschalten.</p>
+{% call m.page_head('Benachrichtigungen', 'Über welche Dienste syschecker meldet, wenn etwas passiert (Sicherheitsupdates, offline, volle Platte …). Dienst anklicken, einrichten, Test senden, einschalten.') %}
+  <a class="btn secondary" href="/settings/notification-events">Ereignisse je Dienst</a>
+  <a class="btn secondary" href="/notifications">Versandprotokoll{% if log_counts.failed %} <span class="badge crit">{{ log_counts.failed }} fehlgeschlagen</span>{% endif %}</a>
+{% endcall %}
 
 <div class="service-grid">
   {% for ch, label in CHANNELS.items() %}{% set st = status[ch] %}

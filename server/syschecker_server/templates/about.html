@@ -1,42 +1,62 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% from "_icons.html" import icon as svgicon %}
 {% block title %}Über syschecker{% endblock %}
 {% block content %}
-<h1>Über syschecker</h1>
-<div class="cols">
-  <div class="panel">
-    <h2 style="margin-top:0">Versionen</h2>
-    <dl class="facts">
-      <dt>Server</dt><dd><strong>{{ a.server.version }}</strong></dd>
-      <dt>Linux-Agent</dt><dd><strong>{{ a.linux_agent.version or '–' }}</strong>
-        {% if a.linux_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.linux_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.linux_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
-      <dt>Windows-Agent</dt><dd><strong>{{ a.windows_agent.version or '–' }}</strong>
-        {% if a.windows_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.windows_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.windows_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
-      <dt>macOS-Agent</dt><dd><strong>{{ a.macos_agent.version or '–' }}</strong> <span class="muted" style="font-size:12px">nur Clients</span>
-        {% if a.macos_agent.signed %}<span class="badge ok">signiert</span> <span class="muted" style="font-size:12px">{{ a.macos_agent.mode }}</span>{% else %}<span class="badge warn">{{ a.macos_agent.error or 'nicht signiert' }}</span>{% endif %}</dd>
-      <dt>Update-Schlüssel</dt><dd class="mono">{{ a.update_key or '–' }}</dd>
-      <dt>Python</dt><dd>{{ a.server.python }} <span class="muted">· {{ a.server.system }}</span></dd>
-      <dt>Datenbank</dt><dd>{{ a.server.database }}</dd>
-    </dl>
-    {% if can('admin') %}<p style="margin:10px 0 6px"><a class="btn small secondary" href="/about/sbom.json" download>SBOM herunterladen (CycloneDX)</a> <span class="muted" style="font-size:12px">alle Pakete und Agents dieser Installation – für Grype, Trivy oder Dependency-Track</span></p>{% endif %}
-    <p class="muted" style="font-size:12px">Agents im Einsatz aktualisieren: Hosts per Knopf auf der Host-Seite, alle unter <em>Bereitstellen → Maschinen aufnehmen → Agent-Updates</em>; Clients aktualisieren sich selbst.</p>
+{% call m.page_head('Über syschecker', 'Versionen, Signaturen der Agents und was in dieser Version neu ist.') %}
+  {% if can('admin') %}<a class="btn secondary" href="/about/sbom.json" download title="alle Pakete und Agents dieser Installation – für Grype, Trivy oder Dependency-Track">SBOM herunterladen (CycloneDX)</a>{% endif %}
+  <a class="btn secondary" href="/api/docs">API-Dokumentation</a>
+{% endcall %}
+
+{% macro release_card(ic, label, rel, note='') -%}
+<div class="about-card">
+  <div class="about-card-head"><span class="about-ico" aria-hidden="true">{{ svgicon(ic, 18) }}</span><span class="about-label">{{ label }}</span></div>
+  <div class="about-ver">{{ rel.version or '–' }}</div>
+  <div class="about-meta">{% if rel.signed %}<span class="badge ok">signiert</span> <span>{{ rel.mode }}</span>{% else %}<span class="badge warn">{{ rel.error or 'nicht signiert' }}</span>{% endif %}{% if note %} <span>{{ note }}</span>{% endif %}</div>
+</div>
+{%- endmacro %}
+
+<div class="about-versions">
+  <div class="about-card about-card-main">
+    <div class="about-card-head"><span class="about-ico" aria-hidden="true">{{ svgicon('server', 18) }}</span><span class="about-label">Server</span></div>
+    <div class="about-ver">{{ a.server.version }}</div>
+    <div class="about-meta"><span>{{ a.server.database }}</span></div>
   </div>
+  {{ release_card('terminal', 'Linux-Agent', a.linux_agent) }}
+  {{ release_card('monitor', 'Windows-Agent', a.windows_agent) }}
+  {{ release_card('laptop', 'macOS-Agent', a.macos_agent, 'nur Clients') }}
+</div>
+
+{% set c = a.cluster %}
+<div class="about-grid">
   <div class="panel">
-    <h2 style="margin-top:0">Agents im Einsatz</h2>
+    <h2 class="panel-title">Agents im Einsatz</h2>
     <table><tr><th>System</th><th>Version</th><th class="num">Hosts</th><th></th></tr>
       {% for r in a.agents_in_use %}<tr><td>{{ r.os }}</td><td class="mono">{{ r.version }}</td><td class="num">{{ r.hosts }}</td>
         <td>{% if r.state == 'aktuell' %}<span class="badge ok">aktuell</span>{% elif r.state == 'veraltet' %}<span class="badge warn">veraltet</span>{% else %}<span class="badge">{{ r.state }}</span>{% endif %}</td></tr>
       {% else %}<tr><td colspan="4" class="muted">Noch keine Hosts.</td></tr>{% endfor %}</table>
+    {{ m.hint('Hosts per Knopf auf der Host-Seite, alle auf einmal unter Bereitstellen → Maschinen aufnehmen → Agent-Updates. Clients aktualisieren sich selbst.', 'tip', 'Agents aktualisieren:') }}
+  </div>
+  <div class="panel" id="server">
+    <h2 class="panel-title">Server und Datenbank</h2>
+    <dl class="facts">
+      <dt>Datenbank</dt><dd>{{ a.server.database }}{% if c.standby and c.in_recovery %} <span class="badge warn">nur lesend (Standby-Datenbank)</span>{% endif %}</dd>
+      <dt>System</dt><dd>{{ a.server.system }}</dd>
+      <dt>Python</dt><dd>{{ a.server.python }}</dd>
+      <dt>Update-Schlüssel</dt><dd class="mono about-key">{{ a.update_key or '–' }}</dd>
+      {% if c.standby %}<dt>Aktiver Server</dt><dd>{% if c.active_node %}<strong>{{ c.active_node }}</strong>{% else %}<span class="badge crit">keiner</span>{% endif %}</dd>{% endif %}
+    </dl>
+    {% if not c.standby %}
+    {{ m.hint('Für einen zweiten Server als Standby wird PostgreSQL gebraucht – Anleitung in docs/standby.md.', 'info', 'Ein Server.') }}
+    {% else %}
+    <p class="muted about-note">Der aktive Server führt Zeitpläne, Sicherungen, Benachrichtigungen und Ping aus; die anderen übernehmen, wenn er ausfällt.</p>
+    {% endif %}
   </div>
 </div>
-{% set c = a.cluster %}
-<div class="panel" id="server">
-  <h2 style="margin-top:0">Server und Datenbank</h2>
-  {% if not c.standby %}
-  <p class="muted" style="margin:0">{{ a.server.database }} – ein Server. Für einen zweiten Server als Standby wird PostgreSQL gebraucht: <code>docs/standby.md</code>.</p>
-  {% else %}
-  <p style="margin:0 0 8px">{{ a.server.database }}{% if c.in_recovery %} <span class="badge warn">nur lesend (Standby-Datenbank)</span>{% endif %} ·
-    aktiver Server: {% if c.active_node %}<strong>{{ c.active_node }}</strong>{% else %}<span class="badge crit">keiner</span>{% endif %}
-    <span class="muted" style="font-size:12px">– führt Zeitpläne, Sicherungen, Benachrichtigungen und Ping aus; die anderen übernehmen, wenn er ausfällt.</span></p>
+
+{% if c.standby %}
+<div class="panel">
+  <h2 class="panel-title">Server im Verbund</h2>
   <table><tr><th>Server</th><th>Rolle</th><th>Version</th><th>Zustand</th><th>Lebenszeichen</th></tr>
     {% for n in c.nodes %}<tr><td>{{ n.node }}</td><td>{{ n.role }}</td><td class="mono">{{ n.version }}</td>
       <td>{% if n.active %}<span class="badge ok">aktiv</span>{% elif n.online %}<span class="badge">bereit</span>{% else %}<span class="badge warn">nicht erreichbar</span>{% endif %}</td>
@@ -48,11 +68,19 @@
     {% for r in c.replication %}<tr><td>{{ r.name or r.address }}</td><td>{{ r.state }}</td><td>{{ r.sync_state }}</td>
       <td class="num">{% if r.lag_seconds is not none %}{{ '%.1f'|format(r.lag_seconds) }} s{% else %}–{% endif %}</td></tr>{% endfor %}</table>
   {% else %}<p class="muted" style="margin:0">{{ c.replication_error or 'Keine Standby-Datenbank verbunden – die Daten liegen nur auf einem Datenbank-Server.' }}</p>{% endif %}
-  {% endif %}
 </div>
+{% endif %}
+
 <div class="panel">
-  <h2 style="margin-top:0">Neu in {{ a.server.version }}</h2>
-  <ul>{% for c in a.changes %}<li>{{ c }}</li>{% endfor %}</ul>
-  <p class="muted" style="font-size:12px">Dokumentation: <code>README.md</code> und <code>docs/</code> im Repository · API: <a href="/api/docs">/api/docs</a>, Liste aller Endpunkte in <code>docs/api.md</code> · per API: <code>GET /api/v1/about</code></p>
+  <h2 class="panel-title">Neu in {{ a.server.version }}</h2>
+  <ul class="about-changes">{% for ch in a.changes %}{% set lead, rest = (ch.split(': ', 1) + [''])[:2] %}
+    <li>{% if rest %}<strong>{{ lead }}</strong> {{ rest }}{% else %}{{ ch }}{% endif %}</li>{% endfor %}</ul>
+  <div class="about-docs">
+    <span class="muted">Mehr dazu:</span>
+    <span class="chip-static"><code>README.md</code> und <code>docs/</code> im Repository</span>
+    <a class="btn small ghost" href="/api/docs">API-Dokumentation</a>
+    <span class="chip-static">alle Endpunkte: <code>docs/api.md</code></span>
+    <span class="chip-static">per API: <code>GET /api/v1/about</code></span>
+  </div>
 </div>
 {% endblock %}

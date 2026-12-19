@@ -1,10 +1,8 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Sicherheitsnetz – Proxmox{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0"><span class="action-icon find title-icon">⛑</span>Sicherheitsnetz</h1>
-  <a class="btn secondary" href="/settings/proxmox">← Proxmox</a>
-</div>
+{{ m.page_head('Sicherheitsnetz', icon='shield', back=('/settings/proxmox', 'Proxmox')) }}
 <p class="muted" style="margin-top:0">Gilt für alle Proxmox-Umgebungen.</p>
 <form method="post" action="/settings/proxmox/safety">
 <div class="panel">

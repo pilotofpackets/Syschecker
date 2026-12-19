@@ -5,9 +5,9 @@
 {% call m.page_head('Git-Projekte', 'Anwendungen, die auf Servern als Git-Repository liegen: Stand abgleichen, mit git pull aktualisieren und danach ein Startskript ausführen – von Hand oder automatisch. Hinzufügen am Server im Reiter „Git“.') %}
 <button type="button" class="btn secondary" data-open="dlg-git-help">? So geht's</button>
 {% endcall %}
-<div class="kv-strip">
+<div class="kpis kpis-4 kv-conv">
   {% for key, label, cls in [('current', 'aktuell', 'ok'), ('behind', 'neuer Stand verfügbar', 'warn'), ('dirty', 'lokale Änderungen', 'warn'), ('error', 'Fehler', 'crit'), ('unknown', 'noch nicht geprüft', '')] %}
-  <a class="{{ cls if counts[key] else 'zero' }}{{ ' on' if flt == key }}" href="/git{{ '' if flt == key else '?filter=' ~ key }}" title="{{ 'Filter aufheben' if flt == key else 'nur diese anzeigen' }}"><div class="n">{{ counts[key] }}</div><div class="l">{{ label }}</div></a>
+  <a class="kpi {{ cls if counts[key] else 'zero' }}{{ ' on' if flt == key }}" href="/git{{ '' if flt == key else '?filter=' ~ key }}" title="{{ 'Filter aufheben' if flt == key else 'nur diese anzeigen' }}"><div class="kpi-ico" aria-hidden="true">📋</div><div class="kpi-text"><div class="kpi-n">{{ counts[key] }}</div><div class="kpi-l">{{ label }}</div></div></a>
   {% endfor %}
 </div>
 <div class="panel">
@@ -38,7 +38,7 @@
         <form class="inline" method="post" action="/git/{{ p.id }}/check"><input type="hidden" name="back" value="/git"><button class="small secondary" type="submit">Abgleichen</button></form>
         {% if p.state == 'behind' %}<form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ p.hostname }} aktualisieren?"><input type="hidden" name="back" value="/git"><button class="small" type="submit">Aktualisieren</button></form>{% endif %}
       {% endif %}</td></tr>
-    {% else %}<tr><td colspan="8" class="muted">{% if flt %}Keine Projekte in diesem Zustand. <a href="/git">Alle zeigen</a>{% else %}Noch keine Git-Projekte. Am Server im Reiter „Git“ ein Verzeichnis freigeben (empfohlen: <code>/srv</code>) und ein Projekt klonen oder binden – <a href="#" data-open="dlg-git-help">Anleitung</a>.{% endif %}</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="muted">{% if flt %}Keine Projekte in diesem Zustand. <a class="btn small secondary" href="/git">Filter zurücksetzen</a>{% else %}Noch keine Git-Projekte. Am Server im Reiter „Git“ ein Verzeichnis freigeben (empfohlen: <code>/srv</code>) und ein Projekt klonen oder binden – <a href="#" data-open="dlg-git-help">Anleitung</a>.{% endif %}</td></tr>{% endfor %}
   </table>
 </div>
 {% include "_git_help.html" %}

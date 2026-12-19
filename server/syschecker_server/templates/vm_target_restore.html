@@ -2,7 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Zurückholen{% endblock %}
 {% block content %}
-{{ m.page_head('Zurückholen von „' ~ t.name ~ '“', text) }}
+{{ m.page_head('Zurückholen von „' ~ t.name ~ '“', text, back=('/vm-policies#ziele', 'VM-Sicherung')) }}
 <div class="panel">
   {% if inv is none %}
   <p><strong>Noch keine Liste.</strong> Was am Ziel liegt, meldet der Proxmox-Node nach jedem Sicherungslauf mit diesem Ziel. Nach dem nächsten Lauf stehen hier alle Stände. Voraussetzung: Die <a href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a> ist auf dem aktuellen Stand (Befehle nach einem syschecker-Update erneut ausführen).</p>
@@ -66,5 +66,4 @@
   </table>
   {% endif %}
 </section>
-<a href="/vm-policies#ziele">← zurück zu VM-Sicherung</a>
 {% endblock %}

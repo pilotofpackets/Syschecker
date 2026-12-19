@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Suche{% endblock %}
 {% block content %}
-<h1>Suche{% if q %}: <code>{{ q }}</code>{% endif %}</h1>
+{% set ttl %}Suche{% if q %}: <code>{{ q }}</code>{% endif %}{% endset %}
+{{ m.page_head(ttl) }}
 {% if q|length < 2 %}<p class="muted">Mindestens 2 Zeichen eingeben (Hostname, IP, MAC, Paket, Konto, Container, Dienst).</p>{% endif %}
 {% for key, label in [('hosts', 'Hosts'), ('ips', 'IP-/MAC-Adressen'), ('packages', 'Pakete'), ('accounts', 'Konten'), ('containers', 'Container'), ('services', 'Dienste')] if res.get(key) %}
 <div class="panel">

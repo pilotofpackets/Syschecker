@@ -12,11 +12,11 @@
 {% endcall %}
 
 {% set c = counts %}
-<div class="kv-strip">
-  <a href="/accounts?filter=human" class="{{ 'on' if filter == 'human' }}"><div class="n">{{ c.human or 0 }}</div><div class="l">Personen-Konten</div></a>
-  <a href="/accounts?filter=admin" class="{{ 'on' if filter == 'admin' }} {{ 'warn' if c.admin else 'zero' }}"><div class="n">{{ c.admin or 0 }}</div><div class="l">mit Admin-Rechten</div></a>
-  <a href="/accounts?filter=risky" class="{{ 'on' if filter == 'risky' }} {{ 'crit' if c.risky else 'ok' }}"><div class="n">{{ c.risky or 0 }}</div><div class="l">auffällig</div></a>
-  <a href="/accounts?filter=keys" class="{{ 'on' if filter == 'keys' }}"><div class="n">{{ keys|length }}</div><div class="l">verschiedene SSH-Schlüssel</div></a>
+<div class="kpis kpis-4 kv-conv">
+  <a href="/accounts?filter=human" class="kpi {{ 'on' if filter == 'human' }}"><div class="kpi-ico" aria-hidden="true">👥</div><div class="kpi-text"><div class="kpi-n">{{ c.human or 0 }}</div><div class="kpi-l">Personen-Konten</div></div></a>
+  <a href="/accounts?filter=admin" class="kpi {{ 'on' if filter == 'admin' }} {{ 'warn' if c.admin else 'zero' }}"><div class="kpi-ico" aria-hidden="true">🔑</div><div class="kpi-text"><div class="kpi-n">{{ c.admin or 0 }}</div><div class="kpi-l">mit Admin-Rechten</div></div></a>
+  <a href="/accounts?filter=risky" class="kpi {{ 'on' if filter == 'risky' }} {{ 'crit' if c.risky else 'ok' }}"><div class="kpi-ico" aria-hidden="true">⚠</div><div class="kpi-text"><div class="kpi-n">{{ c.risky or 0 }}</div><div class="kpi-l">auffällig</div></div></a>
+  <a href="/accounts?filter=keys" class="kpi {{ 'on' if filter == 'keys' }}"><div class="kpi-ico" aria-hidden="true">🔐</div><div class="kpi-text"><div class="kpi-n">{{ keys|length }}</div><div class="kpi-l">verschiedene SSH-Schlüssel</div></div></a>
 </div>
 
 {{ m.ptabs([('konten', 'Konten', by_name|length), ('schluessel', 'SSH-Schlüssel', keys|length)]) }}

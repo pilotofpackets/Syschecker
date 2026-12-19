@@ -103,7 +103,7 @@
       </div>{% endif %}
     </div>
     {% else %}
-    <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Keine Wartungsfenster – alle Aufträge laufen sofort.{% if can('operator') %} Mit „＋ Wartungsfenster“ legst du z. B. fest, dass Neustarts nur sonntags früh passieren.{% endif %}</div></div>
+    <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Keine Wartungsfenster – alle Aufträge laufen sofort.{% if can('operator') %} Ein Wartungsfenster legt z. B. fest, dass Neustarts nur sonntags früh passieren.<div class="rl-empty-act"><button type="button" class="small secondary" data-open="dlg-win">＋ Wartungsfenster anlegen</button></div>{% endif %}</div></div>
     {% endfor %}
   </div>
 </section>

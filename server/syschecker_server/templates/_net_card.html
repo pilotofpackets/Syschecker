@@ -2,7 +2,7 @@
    je Wert „automatisch (DHCP)“ oder „statisch“, soweit der Agent es meldet. Erwartet ns = netinfo.summary(...) #}
 {% from "_net_src.html" import src %}
 <div class="panel" id="netzwerk">
-  <div class="toolbar" style="margin:0 0 8px"><h2 style="margin:0">Netzwerk</h2><a href="?tab=network" style="font-size:13px">alle Schnittstellen</a></div>
+  <div class="toolbar" style="margin:0 0 8px"><h2 style="margin:0">Netzwerk</h2><a class="btn small ghost" href="?tab=network">alle Schnittstellen</a></div>
   {% if ns %}
   <dl class="facts">
     <dt>Aktive Karte</dt><dd>{% if ns.kind_label %}<span class="badge info">{{ ns.kind_label }}</span> {% endif %}<strong>{{ ns.iface }}</strong>{% if ns.description and ns.description != ns.iface and ns.description != ns.kind_label %} <span class="muted">{{ ns.description }}</span>{% endif %}{% if ns.speed and ns.speed|lower != 'autoselect' %} <span class="muted">· {{ ns.speed }}</span>{% endif %}</dd>
