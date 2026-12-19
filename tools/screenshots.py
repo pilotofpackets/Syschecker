@@ -19,6 +19,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -434,6 +435,8 @@ def main() -> None:
     base = f"http://127.0.0.1:{args.port}"
     if args.serve:
         print(f"syschecker {version} mit Beispieldaten: {base}  ({ADMIN} / {PASSWORD})", flush=True)
+        # uvicorn löst SIGTERM nach dem Herunterfahren erneut aus – als SystemExit, damit finally aufräumt
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         try:
             uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
         finally:                                               # Beenden (Strg+C, SIGTERM): nichts liegen lassen
