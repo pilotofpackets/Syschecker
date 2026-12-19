@@ -1,6 +1,7 @@
 """Bereich Sicherheit und Zeitpläne: Unternavigation, Erklärungen in Alltagssprache, Filter, geführtes Anlegen."""
 
 import json
+import re
 
 from fastapi.testclient import TestClient
 
@@ -44,7 +45,8 @@ def test_security_pages_render_with_navigation(app, client, web):
     acc = web.get("/accounts?filter=admin").text
     assert '<div class="rl-title">ops' in acc and 'href="/accounts?filter=risky"' in acc
     vul = web.get("/vulns?show=waiting").text
-    assert 'class="on' in vul.split('href="/vulns?show=waiting"')[0].rsplit("<a", 1)[-1] + vul.split('href="/vulns?show=waiting"')[1][:40]
+    tag = vul.split('href="/vulns?show=waiting"')[1].split(">", 1)[0]          # gewählter Filter ist markiert
+    assert re.search(r'class="[^"]*\bon\b', tag)
 
 
 def test_seclog_plain_hints(app, client, web):
