@@ -171,7 +171,11 @@ Ablauf und Ergebnis stehen am Job (*Geprüftes Update* mit Links zu Update, Prü
 | Quorum | `/cluster/status` | Cluster ohne Quorum (kritisch) |
 | API | – | Proxmox-API nicht erreichbar (kritisch) |
 
-Die **Prognose** rechnet wie bei den Host-Festplatten (siehe [zustand.md](zustand.md)): Die Belegung wird stündlich gespeichert, nach einigen Tagen gibt es „voll in ~N Tagen“. Alle Grenzwerte stellen Admins unten auf der Seite ein (oder per `PUT /api/v1/proxmox/health/settings`); dort lässt sich die Überwachung auch abschalten.
+Die **Prognose** rechnet wie bei den Host-Festplatten (siehe [zustand.md](zustand.md)): Die Belegung wird stündlich gespeichert, nach einigen Tagen gibt es „voll in ~N Tagen“.
+
+**Verzeichnis-Storages auf derselben Platte:** Proxmox meldet bei Verzeichnis-Storages (Typ `dir`) die Belegung des ganzen Dateisystems, nicht die des Ordners. Ein Storage wie `cloud-backup` unter `/var/lib/vz/cloud-backup` (siehe [Externe Ziele einrichten](#externe-ziele-s3-sftp-ftp-borg-restic-rclone-einrichten)) zeigt deshalb genau dieselben Zahlen wie `local`. syschecker erkennt das (gleicher Node, gleiche Größe und Belegung), schreibt „gleiche Platte wie local“ dazu, übernimmt die Prognose von `local` und warnt nur einmal. Bei Verzeichnis-Storages mit Inhaltstyp „Backup“ steht zusätzlich, was wirklich darin liegt: „Inhalt: N Sicherungen · Größe“ (gelesen über `GET /nodes/{node}/storage/{storage}/content?content=backup`).
+
+Alle Grenzwerte stellen Admins unten auf der Seite ein (oder per `PUT /api/v1/proxmox/health/settings`); dort lässt sich die Überwachung auch abschalten.
 
 **Meldungen:** neue Probleme und Verschlechterungen (Warnung → kritisch) lösen das Ereignis „Proxmox: Problem“ aus, behobene „Proxmox: Problem behoben“ – beide unter *Benachrichtigungen* wählbar. Beim allerersten Lauf nach dem Einrichten wird nichts gemeldet (der Ist-Zustand steht auf der Seite). Hinweise (Updates verfügbar) werden nur angezeigt. Das Dashboard zeigt die Zahl offener Proxmox-Probleme als Kachel.
 

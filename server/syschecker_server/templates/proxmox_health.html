@@ -86,10 +86,11 @@
   <div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr)">
     {% for s in d.storages %}
     <div class="rl-row">
-      <div class="rl-main"><div class="rl-title">{{ s.storage }}{% if s.shared %} <span class="badge">gemeinsam</span>{% endif %}</div><div class="rl-sub">{{ s.type }}{% if not s.shared %} · {{ s.node }}{% endif %}</div></div>
+      <div class="rl-main"><div class="rl-title">{{ s.storage }}{% if s.shared %} <span class="badge">gemeinsam</span>{% endif %}</div><div class="rl-sub">{{ s.type }}{% if not s.shared %} · {{ s.node }}{% endif %}</div>{% if s.same_fs %}<div class="rl-sub" title="Proxmox zeigt bei Verzeichnis-Storages die Belegung des ganzen Dateisystems – die Zahlen gelten für beide zusammen.">gleiche Platte wie {{ s.same_fs }}</div>{% endif %}</div>
       <div>{% if not s.active %}<span class="badge crit">nicht verfügbar</span>{% elif s.pct is not none %}
         <div class="meter {{ 'crit' if s.pct >= cfg.storage_crit else 'warn' if s.pct >= cfg.storage_warn else 'ok' }}"><i style="width:{{ s.pct }}%"></i></div>
-        <div class="meter-l">{{ s.pct|round|int }} % · {{ s.used|bytes }} von {{ s.total|bytes }}</div>{% else %}–{% endif %}</div>
+        <div class="meter-l">{{ s.pct|round|int }} % · {{ s.used|bytes }} von {{ s.total|bytes }}</div>{% else %}–{% endif %}
+        {% if s.backup_count is defined %}<div class="meter-l">Inhalt: {{ (s.backup_count)|count('Sicherung|Sicherungen') }}{% if s.backup_count %} · {{ s.backup_bytes|bytes }}{% endif %}</div>{% endif %}</div>
       <div>{% if s.forecast_days is not none %}<span class="{{ 'badge warn' if s.forecast_days <= cfg.forecast_days else 'muted' }}">voll in ~{{ s.forecast_days|round|int }} Tagen</span>{% else %}<span class="muted" style="font-size:13px">stabil / zu wenig Daten</span>{% endif %}</div>
     </div>
     {% endfor %}

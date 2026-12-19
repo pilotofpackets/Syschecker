@@ -4233,7 +4233,6 @@
   "Zustand (Nodes, Storage)": "Status (nodes, storage)",
   "Zustand Warnung": "Health warning",
   "Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme.": "Status of all Proxmox environments: nodes, storages (with forecast), ZFS, Ceph, quorum, certificates, problems.",
-  "Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme. Je Node ausstehende Updates nur zur Anzeige: ``updates`` (Anzahl), ``update_list`` (package, old, new, origin, kind = kernel | qemu | pve | other), ``update_kernel`` (danach Neustart nötig), ``update_qemu``.": "State of all Proxmox environments: nodes, storages (with forecast), ZFS, Ceph, quorum, certificates, problems. Per node pending updates for display only: ``updates`` (count), ``update_list`` (package, old, new, origin, kind = kernel | qemu | pve | other), ``update_kernel`` (reboot needed afterwards), ``update_qemu``.",
   "Zustand kritisch": "Health critical",
   "Zustandsproblem behoben": "Health problem resolved",
   "Zustandsprobleme": "Health problems",
@@ -5125,7 +5124,8 @@
   "Hosts per Knopf auf der Host-Seite, alle auf einmal unter Bereitstellen → Maschinen aufnehmen → Agent-Updates. Clients aktualisieren sich selbst.": "Hosts via the button on the host page, all at once under Deploy → Add machines → Agent updates. Clients update themselves.",
   "Linux-Agent": "Linux agent",
   "Windows-Agent": "Windows agent",
-  "Versionen, Signaturen der Agents und was in dieser Version neu ist.": "Versions, agent signatures and what is new in this version."
+  "Versionen, Signaturen der Agents und was in dieser Version neu ist.": "Versions, agent signatures and what is new in this version.",
+  "Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme. Je Node ausstehende Updates nur zur Anzeige: ``updates`` (Anzahl), ``update_list`` (package, old, new, origin, kind = kernel | qemu | pve | other), ``update_kernel`` (danach Neustart nötig), ``update_qemu``. Je Storage ``same_fs`` (liegt auf derselben Platte wie dieser Storage, Belegung gilt für beide) und bei Verzeichnis-Storages mit Sicherungen ``backup_count``/``backup_bytes`` (was wirklich darin liegt).": "State of all Proxmox environments: nodes, storages (with forecast), ZFS, Ceph, quorum, certificates, problems. Per node pending updates for display only: ``updates`` (count), ``update_list`` (package, old, new, origin, kind = kernel | qemu | pve | other), ``update_kernel`` (reboot needed afterwards), ``update_qemu``. Per storage ``same_fs`` (on the same disk as this storage, usage applies to both) and for directory storages with backups ``backup_count``/``backup_bytes`` (what is actually in it)."
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -9419,6 +9419,9 @@
   "Server im Verbund": "Servers in the cluster",
   "[[0]]Mehr dazu:[[1]] [[2]][[3]]README.md[[4]] und [[5]]docs/[[6]] im Repository[[7]] [[8]]API-Dokumentation[[9]] [[10]]alle Endpunkte: [[11]]docs/api.md[[12]][[13]] [[14]]per API: [[15]]GET /api/v1/about[[16]][[17]]": "[[0]]More:[[1]] [[2]][[3]]README.md[[4]] and [[5]]docs/[[6]] in the repository[[7]] [[8]]API documentation[[9]] [[10]]all endpoints: [[11]]docs/api.md[[12]][[13]] [[14]]via API: [[15]]GET /api/v1/about[[16]][[17]]",
   "[[0]]{0}[[1]][[2]]Server[[3]]": "[[0]]{0}[[1]][[2]]Server[[3]]",
-  "alle Pakete und Agents dieser Installation – für Grype, Trivy oder Dependency-Track": "all packages and agents of this installation – for Grype, Trivy or Dependency-Track"
+  "alle Pakete und Agents dieser Installation – für Grype, Trivy oder Dependency-Track": "all packages and agents of this installation – for Grype, Trivy or Dependency-Track",
+  "Inhalt: {0}": "Contents: {0}",
+  "Proxmox zeigt bei Verzeichnis-Storages die Belegung des ganzen Dateisystems – die Zahlen gelten für beide zusammen.": "For directory storages Proxmox reports the usage of the whole file system – the numbers apply to both together.",
+  "gleiche Platte wie {0}": "same disk as {0}"
  }
 }

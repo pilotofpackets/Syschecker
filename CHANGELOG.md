@@ -24,6 +24,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   vorhandenen Abbild weiter.
 
 ### Neu
+- **Proxmox-Zustand: Storages auf derselben Platte erkennen.** Verzeichnis-Storages wie `cloud-backup` unter
+  `/var/lib/vz` zeigen bei Proxmox die Belegung des ganzen Dateisystems – dieselben Zahlen wie `local`. syschecker
+  kennzeichnet sie jetzt mit „gleiche Platte wie local“, warnt nur einmal und zeigt bei Verzeichnis-Storages mit
+  Sicherungen den echten Inhalt („Inhalt: 2 Sicherungen · 6,1 GB“). API: `same_fs`, `backup_count`, `backup_bytes`.
 - **Eingebaute Hilfe:** Knopf **❓** in der Kopfzeile (Taste <kbd>?</kbd>) öffnet zu jeder Seite eine Erklärung –
   worum es geht, Schritt für Schritt, Tipps und die Begriffe der Seite. Neues **Hilfe-Center** `/help` (*Übersicht →
   Hilfe & erste Schritte*, auch im Benutzermenü): erste Schritte mit Stand der Einrichtung, Bedeutung der Farben, alle

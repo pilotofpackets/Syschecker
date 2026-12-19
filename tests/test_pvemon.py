@@ -64,6 +64,32 @@ def test_shared_storage_counted_once(app, pve):
     assert [s["storage"] for s in data["storages"]].count("pbs") == 1
 
 
+def test_dir_storages_on_same_disk(app, web, pve):
+    """cloud-backup unter /var/lib/vz liegt auf derselben Platte wie local: Proxmox meldet für beide die Belegung des
+    ganzen Dateisystems. syschecker kennzeichnet das, warnt nur einmal und zeigt den echten Inhalt (Sicherungen)."""
+    fs = {"plugintype": "dir", "shared": 0, "status": "available", "node": "pve1", "disk": 95 << 30, "maxdisk": 100 << 30}
+    pve.storages += [dict(fs, storage="local", content="iso,vztmpl,backup"),
+                     dict(fs, storage="cloud-backup", content="backup"),
+                     dict(fs, storage="andere-platte", content="images", disk=10 << 30)]   # gleich groß, aber andere Belegung
+    pve.storage_backups["cloud-backup"] = [{"volid": "cloud-backup:backup/vzdump-qemu-101.vma.zst", "size": 3 << 30}]
+    data = pvemon.collect(proxmox.ProxmoxClient(cluster(app), timeout=10))
+    by = {s["storage"]: s for s in data["storages"]}
+    assert by["cloud-backup"]["same_fs"] == "local" and "same_fs" not in by["local"]
+    assert "same_fs" not in by["andere-platte"] and "same_fs" not in by["local-lvm"]
+    assert by["cloud-backup"]["backup_count"] == 1 and by["cloud-backup"]["backup_bytes"] == 3 << 30
+    assert "backup_count" not in by["local"]                     # Abfrage scheitert: einfach keine Angabe
+    assert "backup_count" not in by["andere-platte"]             # ohne Inhaltstyp „backup“ keine Abfrage
+    assert {m for m, _, _ in pve.calls} == {"GET"}
+    issues = {i["key"] for i in pvemon.evaluate(data, dict(pvemon.DEFAULTS))}
+    assert "storage:pve1/local:full" in issues and not any("cloud-backup" in k for k in issues)
+
+    pvemon.check_cluster(app.state.db, cluster(app))
+    s = {x["storage"]: x for x in pvemon.overview(app.state.db)[0]["data"]["storages"]}
+    assert s["cloud-backup"]["same_fs"] == "local"
+    page = web.get("/proxmox-health").text
+    assert "gleiche Platte wie local" in page and "Inhalt: 1 Sicherung" in page
+
+
 def test_evaluate_thresholds():
     cfg = dict(pvemon.DEFAULTS)
     now = 1_800_000_000

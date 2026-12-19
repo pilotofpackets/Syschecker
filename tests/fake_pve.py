@@ -27,6 +27,7 @@ class FakePve:
         self.upload_hook = set()  # Storages, für die der syschecker-Upload-Hook „eingerichtet“ ist
         self.deleted_volumes = []  # DELETE /nodes/…/storage/…/content/<volid>
         self.volumes = {}          # Storage -> [volid] weiterer Dateien (z. B. vom Agent geholt)
+        self.storage_backups = {}  # Storage -> [{volid, size}] für content?content=backup der Zustandsüberwachung
         self.target_listing = {}  # Storage -> Zeilen, die der Hook bei job-end ausgibt (Inhalt am Ziel)
         self.rolled_back = []
         self.vm_config = {}
@@ -145,6 +146,9 @@ class FakePve:
                         if vol in lst:
                             lst.remove(vol)
                     return self._reply("UPID:pve1:imgdel")
+                if method == "GET" and path.startswith("/nodes/pve1/storage/") and path.endswith("/content") \
+                        and path.split("/")[4] in fake.storage_backups and query.get("content") == "backup":
+                    return self._reply([dict(b, content="backup") for b in fake.storage_backups[path.split("/")[4]]])
                 if method == "GET" and path.startswith("/nodes/pve1/storage/") and path.endswith("/content") \
                         and path.split("/")[4] in fake.volumes:
                     return self._reply([{"volid": v, "content": "backup"} for v in fake.volumes[path.split("/")[4]]])

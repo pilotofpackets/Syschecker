@@ -287,8 +287,15 @@ read-only (no agent needed on the nodes):
 | Quorum | `/cluster/status` | cluster without quorum (critical) |
 | API | – | Proxmox API not reachable (critical) |
 
-The **forecast** works like for host disks: usage is stored hourly, after a few days you get "full in ~N days". Admins
-set all thresholds at the bottom of the page (or via `PUT /api/v1/proxmox/health/settings`); monitoring can also be
+The **forecast** works like for host disks: usage is stored hourly, after a few days you get "full in ~N days".
+
+**Directory storages on the same disk:** for directory storages (type `dir`) Proxmox reports the usage of the whole
+file system, not of the folder. A storage such as `cloud-backup` under `/var/lib/vz/cloud-backup` therefore shows exactly
+the same numbers as `local`. syschecker recognises this (same node, same size and usage), adds "same disk as local",
+takes over the forecast of `local` and warns only once. Directory storages with content type "Backup" also show what is
+actually in them: "Contents: N backups · size" (read via `GET /nodes/{node}/storage/{storage}/content?content=backup`).
+
+Admins set all thresholds at the bottom of the page (or via `PUT /api/v1/proxmox/health/settings`); monitoring can also be
 switched off there.
 
 **Notifications:** new problems and deteriorations (warning → critical) trigger the event "Proxmox: problem", resolved

@@ -155,10 +155,20 @@ def collect(client) -> dict:
         if key in seen:                         # gemeinsamer Storage erscheint je Node einmal
             continue
         seen.add(key)
-        data["storages"].append({"storage": str(s.get("storage") or ""), "node": str(s.get("node") or ""),
-                                 "type": str(s.get("plugintype") or ""), "shared": bool(s.get("shared")),
-                                 "active": s.get("status") == "available", "used": int(s.get("disk") or 0),
-                                 "total": int(s.get("maxdisk") or 0)})
+        st = {"storage": str(s.get("storage") or ""), "node": str(s.get("node") or ""),
+              "type": str(s.get("plugintype") or ""), "shared": bool(s.get("shared")),
+              "active": s.get("status") == "available", "used": int(s.get("disk") or 0),
+              "total": int(s.get("maxdisk") or 0), "content": str(s.get("content") or "")}
+        if st["active"] and st["type"] in _FILE_TYPES and "backup" in st["content"].split(","):
+            # Verzeichnis-Storages melden die Belegung des ganzen Dateisystems – darum zusätzlich, was an
+            # Sicherungen wirklich darin liegt (nur lesend)
+            items = _try(lambda: client.request(
+                "GET", f"/nodes/{quote(st['node'])}/storage/{quote(st['storage'])}/content?content=backup"))
+            if isinstance(items, list):
+                st["backup_count"] = len(items)
+                st["backup_bytes"] = sum(int(i.get("size") or 0) for i in items if isinstance(i, dict))
+        data["storages"].append(st)
+    mark_same_fs(data["storages"])
     # Templates: kaputte (ohne Systemplatte bzw. Cloud-Init-Laufwerk) früh melden, nicht erst beim Klonen
     data["templates"] = []
     for r in _try(lambda: client.request("GET", "/cluster/resources?type=vm"), []) or []:
@@ -180,6 +190,32 @@ def collect(client) -> dict:
         data["quorum"] = {"name": str(cluster.get("name") or ""), "quorate": bool(cluster.get("quorate")),
                           "nodes": int(cluster.get("nodes") or 0)}
     return data
+
+
+_FILE_TYPES = {"dir", "btrfs", "nfs", "cifs", "cephfs", "glusterfs"}
+_LOCAL_FS_TYPES = {"dir", "btrfs"}
+
+
+def mark_same_fs(storages: list[dict]) -> None:
+    """Lokale Verzeichnis-Storages eines Nodes, die auf demselben Dateisystem liegen (z. B. ``cloud-backup`` unter
+    ``/var/lib/vz`` neben ``local``), zeigen bei Proxmox dieselbe Belegung – die des ganzen Dateisystems. Erkennbar an
+    gleicher Größe und gleicher Belegung. Der Hauptspeicher (``local``, sonst der alphabetisch erste) bleibt, die
+    anderen bekommen ``same_fs`` = sein Name: keine doppelten Warnungen, in der Anzeige ein Hinweis."""
+    groups: dict[tuple, list[dict]] = {}
+    for s in storages:
+        s.pop("same_fs", None)
+        if s.get("shared") or s.get("type") not in _LOCAL_FS_TYPES or not s.get("active") or not s.get("total"):
+            continue
+        groups.setdefault((s["node"], s["total"]), []).append(s)
+    for members in groups.values():
+        names = sorted(m["storage"] for m in members)
+        if len(names) < 2:
+            continue
+        primary = next(m for m in members if m["storage"] == ("local" if "local" in names else names[0]))
+        for m in members:
+            # gleiche Größe allein kann Zufall sein (zwei gleiche Platten) – die Belegung muss auch passen
+            if m is not primary and abs(m["used"] - primary["used"]) <= m["total"] * 0.005:
+                m["same_fs"] = primary["storage"]
 
 
 def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | None = None) -> list[dict]:
@@ -213,7 +249,7 @@ def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | N
         if not s["active"]:
             add(key + ":down", "critical", f"Storage {label} ist nicht verfügbar")
             continue
-        if not s["total"]:
+        if not s["total"] or s.get("same_fs"):     # gleiche Platte wie ein anderer Storage: dort gemeldet
             continue
         pct = s["used"] / s["total"] * 100
         if pct >= cfg["storage_crit"]:
@@ -335,6 +371,11 @@ def overview(db: Database) -> list[dict]:
                 key = s["storage"] if s["shared"] else f"{s['node']}/{s['storage']}"
                 s["pct"] = round(s["used"] / s["total"] * 100, 1) if s["total"] else None
                 s["forecast_days"] = (fc.get(key) or {}).get("days")
+            mark_same_fs(data["storages"])      # auch für Stände, die vor dieser Erkennung gespeichert wurden
+            primary = {(s["node"], s["storage"]): s for s in data["storages"]}
+            for s in data["storages"]:
+                if s.get("same_fs") and (s["node"], s["same_fs"]) in primary:
+                    s["forecast_days"] = primary[(s["node"], s["same_fs"])]["forecast_days"]
             # nicht verfügbare zuerst, dann die vollsten
             data["storages"].sort(key=lambda s: (s["active"], -(s["pct"] or 0)))
         # Zweck (Produktion/Test/Entwicklung) auch für Betrachter – /proxmox/clusters ist nur für Admins

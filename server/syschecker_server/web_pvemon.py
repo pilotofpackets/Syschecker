@@ -101,7 +101,9 @@ async def health_settings(request: Request, user: str = Depends(web_role("admin"
 def api_health(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
     """Zustand aller Proxmox-Umgebungen: Nodes, Storages (mit Prognose), ZFS, Ceph, Quorum, Zertifikate, Probleme.
     Je Node ausstehende Updates nur zur Anzeige: ``updates`` (Anzahl), ``update_list`` (package, old, new, origin,
-    kind = kernel | qemu | pve | other), ``update_kernel`` (danach Neustart nötig), ``update_qemu``."""
+    kind = kernel | qemu | pve | other), ``update_kernel`` (danach Neustart nötig), ``update_qemu``. Je Storage
+    ``same_fs`` (liegt auf derselben Platte wie dieser Storage, Belegung gilt für beide) und bei Verzeichnis-Storages
+    mit Sicherungen ``backup_count``/``backup_bytes`` (was wirklich darin liegt)."""
     return pvemon.overview(db)
 
 
