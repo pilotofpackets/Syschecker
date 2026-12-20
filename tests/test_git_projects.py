@@ -36,7 +36,7 @@ def agent_round(client, cfg):
     return done
 
 
-def test_bind_check_notify_and_pull(api, client, app, git_repo):
+def test_bind_check_notify_and_pull(api, client, app, git_repo, web):
     inv = agent.get_git_repos(git_repo["cfg"])
     hid, client = host(app, inv)
     found = api.get(f"/api/v1/hosts/{hid}/git-projects").json()["found"]
@@ -65,6 +65,16 @@ def test_bind_check_notify_and_pull(api, client, app, git_repo):
     # Pull per Knopf: Startskript läuft
     assert api.post(f"/api/v1/git-projects/{pid}/pull").status_code == 200
     assert api.post(f"/api/v1/git-projects/{pid}/pull").status_code == 409          # läuft schon
+    # während der Job wartet/läuft: Karte zeigt das statt „neuer Stand“, Knöpfe ausgegraut
+    busy = next(p for p in gitprojects.list_projects(app.state.db) if p["id"] == pid)["busy"]
+    assert busy["label"] == "Aktualisieren wartet …" and busy["type"] == "git_pull"
+    hid = busy and next(p for p in gitprojects.list_projects(app.state.db) if p["id"] == pid)["host_id"]
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "Aktualisieren wartet …" in page and f'disabled title="Läuft gerade: Job #{busy["job_id"]}"' in page
+    app.state.db.execute("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", (int(time.time()), busy["job_id"]))
+    assert "wird aktualisiert …" in web.get(f"/hosts/{hid}?tab=git").text
+    assert "wird aktualisiert …" in web.get("/git").text
+    app.state.db.execute("UPDATE jobs SET status = 'pending', started_at = NULL WHERE id = ?", (busy["job_id"],))
     assert agent_round(client, git_repo["cfg"]) == [("git_pull", "success")]
     p = api.get(f"/api/v1/git-projects/{pid}").json()
     assert p["state"] == "current" and p["last_pull_ok"] == 1 and p["status"]["script_rc"] == 0
@@ -548,7 +558,7 @@ def test_agent_retries_git_on_connection_errors(git_repo, monkeypatch):
             return answers.pop(0)
         return real(cmd, user, cwd=cwd, timeout=timeout, env=env)
     monkeypatch.setattr(agent, "_git_run", fake)
-    monkeypatch.setattr(agent.time, "sleep", waits.append)
+    monkeypatch.setattr(agent, "_git_net_wait", waits.append)
     timeout = (255, "", "ssh: connect to host github.com port 22: Connection timed out\nfatal: Could not read")
     answers[:] = [timeout, (0, "", "")]
     assert agent.git_state(path, user)["fetch_error"] == ""

@@ -288,7 +288,16 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Knöpfen. Esc oder ein Tipp daneben bricht ab.
 - **Server- und Client-Liste auf dem Handy als Karten:** Name, Zustand und Status oben, darunter IP, Profil und System,
   dann nur Kennzahlen mit Inhalt (Updates, Warnungen, Abweichungen …) – statt einer abgeschnittenen Tabelle mit
-  sehr hohen Zeilen. Auf Tablets entfallen die Spalte „Pakete“ und die Kernel-Zeile, damit alle Spalten passen.
+  sehr hohen Zeilen. Auf Tablets entfallen die Spalte „Pakete“ und die Kernel-Zeile; passt die Liste dann immer noch
+  nicht, erscheint sie auch dort als Karten.
+- **Nie mehr seitlich scrollen:** Tabellen, die nicht in die Breite passen, werden auf jeder Seite automatisch zu
+  Karten mit Beschriftung je Wert. Unter-Menüs und die Monatsleiste brechen um statt seitlich zu laufen. Lange
+  Befehle, Code und Knöpfe brechen um, Formulare werden auf dem Handy einspaltig. Aufklappmenüs öffnen zur Seite, auf
+  der Platz ist. Geprüft wurden alle Seiten bei 360, 390, 820, 1024 und 1280 Pixel Breite.
+- **Git: laufende Jobs sind sichtbar:** solange ein Abgleich, ein Update oder das Startskript läuft oder wartet, zeigt
+  die Projektkarte „wird aktualisiert …“, „Startskript läuft …“ usw. (mit Link zum Protokoll) statt „neuer Stand
+  verfügbar“. „Jetzt abgleichen“, „Aktualisieren“, „Startskript ausführen“ und die Commit-Knöpfe sind bis zum Ende
+  ausgegraut.
 - **Neues, farbigeres Design auf allen Seiten:** jeder Menübereich hat eine eigene, ruhige Farbe (Punkt im Menü,
   Symbol im Seitenkopf). Alle Seiten haben denselben Seitenkopf mit Symbol, einem Satz zum Zweck und den Aktionen
   rechts; Unterseiten einen Zurück-Knopf, Maschinen- und Detailseiten eine Statuszeile. Kennzahlen stehen in Kacheln

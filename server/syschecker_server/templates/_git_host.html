@@ -33,12 +33,12 @@
 {% for p in git_projects %}{% set st = p.status %}{% set label = GIT_STATES[p.state] %}
 <div class="panel git-card" id="git-{{ p.id }}">
   <div class="toolbar" style="margin:0 0 8px">
-    <h2 style="margin:0">{{ p.name }} <span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span></h2>
+    <h2 style="margin:0">{{ p.name }} {% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy" title="Job #{{ p.busy.job_id }} – Protokoll ansehen">{{ p.busy.label }}</a>{% else %}<span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span>{% endif %}</h2>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       {% if can('operator') %}
-      <form class="inline" method="post" action="/git/{{ p.id }}/check"><button class="small secondary" type="submit">Jetzt abgleichen</button></form>
-      <form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ host.hostname }} aktualisieren (git pull{{ ' und ' ~ p.script if p.script }})?"><button class="small" type="submit">Aktualisieren{% if p.script %} + Startskript{% endif %}</button></form>
-      {% if p.script %}<form class="inline" method="post" action="/git/{{ p.id }}/run-script" data-confirm="{{ p.script }} auf {{ host.hostname }} jetzt auf dem aktuellen Stand ausführen{{ ' (als root)' if p.script_root }}? Neue Commits werden dabei nicht geholt."><button class="small secondary" type="submit">Startskript ausführen</button></form>{% endif %}
+      <form class="inline" method="post" action="/git/{{ p.id }}/check"><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Jetzt abgleichen</button></form>
+      <form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ host.hostname }} aktualisieren (git pull{{ ' und ' ~ p.script if p.script }})?"><button class="small" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Aktualisieren{% if p.script %} + Startskript{% endif %}</button></form>
+      {% if p.script %}<form class="inline" method="post" action="/git/{{ p.id }}/run-script" data-confirm="{{ p.script }} auf {{ host.hostname }} jetzt auf dem aktuellen Stand ausführen{{ ' (als root)' if p.script_root }}? Neue Commits werden dabei nicht geholt."><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Startskript ausführen</button></form>{% endif %}
       {% endif %}
     </div>
   </div>
@@ -83,7 +83,7 @@
             <ul>{% for f in c.files %}<li><span class="file-st st-{{ f.status }}">{{ f.status }}</span> <span class="mono">{{ f.path }}</span></li>{% endfor %}
             {% if c.files_total > c.files|length %}<li class="muted">… und {{ c.files_total - c.files|length }} weitere</li>{% endif %}</ul></details>{% endif %}</td>
         <td>{{ c.author }}</td><td style="white-space:nowrap">{{ c.time|dt }}</td>
-        {% if can('operator') %}<td style="white-space:nowrap"><form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} bis {{ c.sha[:8] }} aktualisieren ({{ loop.revindex }} von {{ (st.behind)|count('Commit|Commits') }}){{ ' und ' ~ p.script ~ ' ausführen' if p.script }}?"><input type="hidden" name="target" value="{{ c.sha }}"><button class="small {{ '' if loop.first else 'secondary' }}" type="submit">{{ 'alle holen' if loop.first else 'bis hierher' }}</button></form></td>{% endif %}
+        {% if can('operator') %}<td style="white-space:nowrap"><form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} bis {{ c.sha[:8] }} aktualisieren ({{ loop.revindex }} von {{ (st.behind)|count('Commit|Commits') }}){{ ' und ' ~ p.script ~ ' ausführen' if p.script }}?"><input type="hidden" name="target" value="{{ c.sha }}"><button class="small {{ '' if loop.first else 'secondary' }}" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>{{ 'alle holen' if loop.first else 'bis hierher' }}</button></form></td>{% endif %}
       </tr>
       {% endfor %}
     </table>

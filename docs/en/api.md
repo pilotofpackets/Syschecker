@@ -48,7 +48,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/git-projects` | viewer | All Git projects of all hosts with state (state: current, behind, ahead, dirty, error, unknown) and counters. |
+| GET | `/api/v1/git-projects` | viewer | All Git projects on all hosts with status (state: current, behind, ahead, dirty, error, unknown), running job (busy: job_id, type, status, label; otherwise null) and counters. |
 | POST | `/api/v1/git-projects/bulk` | operator | Bulk action: {"ids": [1, 2], "action": "pull" / "run-script" / "check"}. pull = git pull and start script as configured; run-script = start script only on the current commit (fetches nothing). Projects with a running Git |
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Stop managing the project – everything on the host stays unchanged. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |

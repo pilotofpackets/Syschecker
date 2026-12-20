@@ -240,7 +240,7 @@ h2.section-title { font-size: 13px; font-weight: 600; text-transform: uppercase;
 h2.section-title:first-of-type { margin-top: 8px; }
 .help { font-size: 12px; color: var(--muted); }
 p.help { margin: 6px 0 0; }
-.help code { white-space: nowrap; }
+.help code { white-space: normal; overflow-wrap: anywhere; }
 .panel ol.steps { padding-left: 20px; margin: 0 0 8px; }
 .panel ol.steps li { margin: 4px 0; }
 .form-grid > .ctl label { display: inline-flex; gap: 6px; align-items: center; padding-top: 7px; }
@@ -557,7 +557,7 @@ a.host-chip:hover { background: color-mix(in srgb, var(--accent) 12%, var(--code
 .form-grid > .ctl textarea { min-height: 76px; }
 .form-grid > .lbl small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .form-grid > .ctl .check { display: inline-flex; gap: 8px; align-items: center; padding-top: 7px; }
-.form-grid .help code { white-space: nowrap; }
+.form-grid .help code { white-space: normal; overflow-wrap: anywhere; }
 .sub-sep { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: 6px 0 2px; }
 
 /* Feste Speichern-Leiste am unteren Rand langer Formulare */
@@ -1526,7 +1526,7 @@ dialog.ask .ask-buttons { display: flex; justify-content: flex-end; gap: 8px; fl
   table.cards-sm thead { display: none; }
   table.cards-sm tbody tr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; padding: 12px 14px 12px 18px;
     border-bottom: 1px solid var(--border); position: relative; }
-  table.cards-sm tbody tr > td { display: block; padding: 0; border: 0; background: none; box-shadow: none; min-width: 0; }
+  table.cards-sm tbody tr > td { display: block; padding: 0; border: 0; background: none; box-shadow: none; min-width: 0; max-width: 100%; }
   table.cards-sm tbody tr > td:first-child { flex: 1 1 0; box-shadow: none; }
   table.cards-sm .hostname-cell { min-width: 0; }
   table.cards-sm .hostname-cell .line2 { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
@@ -1545,6 +1545,29 @@ dialog.ask .ask-buttons { display: flex; justify-content: flex-end; gap: 8px; fl
   table.cards-sm tbody tr.st-maint { background: var(--code-bg); box-shadow: inset 4px 0 0 var(--muted); }
   table.cards-sm tbody tr.st-idle, table.cards-sm tbody tr.st-new { box-shadow: inset 4px 0 0 var(--border); }
 }
+/* Dieselben Karten auch bei mittlerer Breite, wenn die Liste nicht passt (gesetzt von SC.fitTables) */
+table.cards-sm.cards-on, table.cards-sm.cards-on tbody { display: block; width: 100%; }
+table.cards-sm.cards-on thead { display: none; }
+table.cards-sm.cards-on tbody tr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid var(--border); position: relative; }
+table.cards-sm.cards-on tbody tr > td { display: block; padding: 0; border: 0; background: none; box-shadow: none; min-width: 0; max-width: 100%; }
+table.cards-sm.cards-on tbody tr > td:first-child { flex: 1 1 0; box-shadow: none; }
+table.cards-sm.cards-on .hostname-cell { min-width: 0; }
+table.cards-sm.cards-on .hostname-cell .line2 { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+table.cards-sm.cards-on td.card-side { flex: 0 0 auto; max-width: 45%; text-align: right; white-space: normal; }
+table.cards-sm.cards-on td.card-side .sub { font-size: 11.5px; }
+table.cards-sm.cards-on td.card-full { flex: 1 1 100%; font-size: 13px; color: var(--muted); }
+table.cards-sm.cards-on td.card-full .sub { display: none; }
+table.cards-sm.cards-on td[data-label] { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+table.cards-sm.cards-on td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 12px; }
+table.cards-sm.cards-on td.num { text-align: left; }
+table.cards-sm.cards-on td.m-empty { display: none; }
+table.cards-sm.cards-on tbody tr > td[colspan] { flex: 1 1 100%; }
+table.cards-sm.cards-on tbody tr.st-ok { background: color-mix(in srgb, var(--ok-bg) 55%, transparent); box-shadow: inset 4px 0 0 var(--ok); }
+table.cards-sm.cards-on tbody tr.st-warn { background: color-mix(in srgb, var(--warn-bg) 70%, transparent); box-shadow: inset 4px 0 0 var(--warn); }
+table.cards-sm.cards-on tbody tr.st-down { background: color-mix(in srgb, var(--crit-bg) 75%, transparent); box-shadow: inset 4px 0 0 var(--crit); }
+table.cards-sm.cards-on tbody tr.st-maint { background: var(--code-bg); box-shadow: inset 4px 0 0 var(--muted); }
+table.cards-sm.cards-on tbody tr.st-idle, table.cards-sm.cards-on tbody tr.st-new { box-shadow: inset 4px 0 0 var(--border); }
 /* Mittlere Breiten (Tablet): Host-Liste ohne Spalte „Pakete“ und Kernel-Zeile, Update-Hinweise dürfen umbrechen */
 @media (min-width: 761px) and (max-width: 1180px) {
   .hosts-table th:nth-child(4), .hosts-table td:nth-child(4) { display: none; }
@@ -1553,3 +1576,50 @@ dialog.ask .ask-buttons { display: flex; justify-content: flex-end; gap: 8px; fl
   .hosts-table td .sub.mono { display: none; }
   .hosts-table th, .hosts-table td { padding-left: 8px; padding-right: 8px; }
 }
+/* Nie seitlich scrollen (1): Tabellen, die nicht passen, als Karten – gesetzt von SC.fitTables (table.stack) */
+table.stack, table.stack > tbody { display: block; width: 100%; }
+table.stack > thead, table.stack tr.stack-head { display: none; }
+table.stack > tbody > tr { display: block; padding: 10px 12px 10px 14px; border-bottom: 1px solid var(--border); }
+table.stack > tbody > tr:last-child { border-bottom: 0; }
+table.stack > tbody > tr > td, table.stack > tbody > tr > th { display: flex; gap: 12px; align-items: baseline; padding: 3px 0;
+  border: 0; text-align: left; white-space: normal; min-width: 0; overflow-wrap: anywhere; background: none; box-shadow: none; }
+table.stack > tbody > tr > td[data-label]::before, table.stack > tbody > tr > th[data-label]::before { content: attr(data-label);
+  flex: 0 0 36%; max-width: 160px; color: var(--muted); font-size: 12px; font-weight: 400; overflow-wrap: break-word; }
+table.stack > tbody > tr > td > *, table.stack > tbody > tr > th > * { min-width: 0; }
+table.stack > tbody > tr > td.stack-empty { display: none; }
+table.stack > tbody > tr > td.stack-full { display: block; }
+table.stack > tbody > tr > td:first-child { font-weight: 600; box-shadow: none; }
+table.stack > tbody > tr > td:first-child:has(> input[type=checkbox]:only-child) { font-weight: 400; }
+table.stack td.num { text-align: left; }
+table.stack .hostname-cell { min-width: 0; }
+table.stack > tbody > tr.st-ok { background: color-mix(in srgb, var(--ok-bg) 55%, transparent); box-shadow: inset 4px 0 0 var(--ok); }
+table.stack > tbody > tr.st-warn { background: color-mix(in srgb, var(--warn-bg) 70%, transparent); box-shadow: inset 4px 0 0 var(--warn); }
+table.stack > tbody > tr.st-down { background: color-mix(in srgb, var(--crit-bg) 75%, transparent); box-shadow: inset 4px 0 0 var(--crit); }
+table.stack > tbody > tr.st-maint { background: var(--code-bg); box-shadow: inset 4px 0 0 var(--muted); }
+table.stack td form.inline, table.stack td .btn, table.stack td button { max-width: 100%; }
+/* Nie seitlich scrollen (2): Unter-Menüs, Monatsleiste und lange Codezeilen brechen um */
+.secnav, .month-strip { flex-wrap: wrap; overflow-x: visible; }
+@media (max-width: 900px) {
+  .settings-nav { flex-wrap: wrap; overflow-x: visible; }
+  code, .mono { overflow-wrap: anywhere; }
+  pre { overflow-x: hidden; }
+}
+/* Nie seitlich scrollen (3): Formulare, Faktenlisten und Button-Leisten auf schmalen Bildschirmen */
+@media (max-width: 760px) {
+  .form-grid, .settings-main .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .size-grid { grid-template-columns: 90px minmax(0, 1fr) minmax(0, 1fr); }
+  dl.facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  dl.facts dt { margin-top: 8px; } dl.facts dt:first-child { margin-top: 0; }
+  dl.facts dd form.inline { display: flex; flex-wrap: wrap; gap: 6px; }
+  dl.facts dd input { max-width: 100%; }
+  .form-actions, .step, .seg { flex-wrap: wrap; }
+  .form-actions > .btn, .form-actions > button { white-space: normal; }
+  .seg { max-width: 100%; }
+  .help code, .form-grid .help code, .lchip, code { white-space: normal; overflow-wrap: anywhere; }
+  .lchip { max-width: 100%; }
+  table.cards-sm td.nowrap { flex-wrap: wrap; white-space: normal; }
+  .form-row > label, .form-row > .field { max-width: 100%; min-width: 0; }
+  main .btn, main button { max-width: 100%; white-space: normal; }
+}
+select { max-width: 100%; }
+

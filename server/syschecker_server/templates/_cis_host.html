@@ -42,7 +42,7 @@
   {% endfor %}
 </nav>
 {% if cis_show == 'manual' %}<p class="muted" style="margin:0 0 10px;font-size:13px">Diese Regeln kann OpenSCAP nicht automatisch prüfen (z. B. organisatorische Vorgaben) oder die Prüfung ist mit einem Fehler abgebrochen – bitte von Hand ansehen.</p>{% endif %}
-<div class="rowlist" style="--rl-cols: 90px minmax(0, 1fr) 90px 150px">
+<div class="rowlist" style="--rl-cols: minmax(90px, auto) minmax(0, 1fr) 90px minmax(150px, auto)">
   {% set ns = namespace(chapter='') %}
   {% for r in shown %}
   {% set chap = (r.cis[0].split('.')[0]) if r.cis else '–' %}
@@ -62,7 +62,7 @@
 {% if c.history|length > 1 %}
 <div class="panel" style="margin-top:16px">
   <h2 style="margin-top:0;font-size:15px">Verlauf</h2>
-  <div class="rowlist" style="--rl-cols: 160px minmax(0, 1fr) 120px">
+  <div class="rowlist" style="--rl-cols: minmax(160px, auto) minmax(0, 1fr) minmax(120px, auto)">
     {% for h in c.history|reverse %}{% if loop.index <= 12 %}
     <div class="rl-row"><div>{{ h.scanned_at|dt }}</div>
       <div>{% if h.score is not none %}<div class="meter {{ 'ok' if h.score >= 90 else 'warn' if h.score >= 70 else 'crit' }}" style="max-width:260px"><i style="width:{{ h.score }}%"></i></div>{% endif %}</div>

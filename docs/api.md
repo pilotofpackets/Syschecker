@@ -48,7 +48,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
-| GET | `/api/v1/git-projects` | viewer | Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown) und Zählern. |
+| GET | `/api/v1/git-projects` | viewer | Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown), laufendem Job (busy: job_id, type, status, label; sonst null) und Zählern. |
 | POST | `/api/v1/git-projects/bulk` | operator | Massenaktion: {"ids": [1, 2], "action": "pull" / "run-script" / "check"}. pull = git pull und Startskript wie eingestellt; run-script = nur Startskript auf dem aktuellen Stand (holt nichts). Projekte mit laufendem Git-Jo |
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |

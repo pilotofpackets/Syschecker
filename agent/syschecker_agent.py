@@ -6478,6 +6478,10 @@ GIT_NET_ERROR_RE = re.compile(r"Connection timed out|Connection refused|Connecti
                               r"Failed to connect to|Could not connect to server", re.I)
 
 
+def _git_net_wait(seconds: int) -> None:
+    time.sleep(seconds)
+
+
 def _git_net(path: str, user, *args, timeout: int = 300):
     """Git-Kommando mit Netzzugriff (fetch, pull) – mit Verbindungs-Timeout und Wiederholung bei Netzfehlern."""
     env = {}
@@ -6494,7 +6498,7 @@ def _git_net(path: str, user, *args, timeout: int = 300):
         rc, out, err = _git_run(["git", "-C", path] + list(args), user, timeout=timeout, env=env)
         if rc == 0 or wait is None or not GIT_NET_ERROR_RE.search(err or ""):
             break
-        time.sleep(wait)
+        _git_net_wait(wait)
     if rc != 0 and attempts > 1:
         err = (err or "").rstrip() + "\n(%d Versuche)" % attempts
     return rc, out, err

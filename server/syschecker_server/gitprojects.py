@@ -73,8 +73,28 @@ def list_projects(db: Database, host_id: str | None = None) -> list[dict]:
         # Verzeichnis ist (noch) kein Repository: Karte bietet Adresse + „Jetzt klonen“ an
         p["missing"] = not p["status"].get("head") and bool(p.get("clone_url") or "ist kein Git-Repository" in
                                                              p["last_error"] or "fehlt" in p["last_error"])
+        p["busy"] = busy_info(db, p)
         out.append(p)
     return out
+
+
+def busy_info(db: Database, p: dict) -> dict | None:
+    """Läuft oder wartet gerade ein Git-Job für das Projekt? Dann zeigt die Karte das statt „neuer Stand“ und graut die
+    Knöpfe aus. Ein nur wartender automatischer Abgleich zählt nicht – eine Aktion von Hand ersetzt ihn (make_room)."""
+    job = active_job(db, p)
+    if not job or (job["type"] == "git_status" and job["status"] == "pending"):
+        return None
+    running = job["status"] == "running"
+    labels = {"git_pull": ("wird aktualisiert …", "Aktualisieren wartet …"),
+              "git_script": ("Startskript läuft …", "Startskript wartet …"),
+              "git_status": ("wird abgeglichen …", "Abgleich wartet …"),
+              "git_clone": ("wird geklont …", "Klonen wartet …"),
+              "git_keygen": ("Deploy-Key wird angelegt …", "Deploy-Key wartet …")}
+    label = labels.get(job["type"], ("Git-Job läuft …", "Git-Job wartet …"))[0 if running else 1]
+    params = json.loads(job.get("params_json") or "{}")
+    if job["type"] == "git_pull" and params.get("script_only"):
+        label = "Startskript läuft …" if running else "Startskript wartet …"
+    return {"job_id": job["id"], "type": job["type"], "status": job["status"], "label": label}
 
 
 def get(db: Database, pid: int) -> dict | None:

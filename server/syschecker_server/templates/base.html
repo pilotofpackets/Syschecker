@@ -417,6 +417,76 @@ document.addEventListener("click", e => {
   const d = location.hash.startsWith("#dlg-") && document.getElementById(location.hash.slice(1));
   if (d && d.showModal) d.showModal();
 })();
+// Nie seitlich scrollen: Tabellen, die nicht in ihren Kasten passen, werden zu Karten („Spalte: Wert“ je Zeile).
+// Die Beschriftung kommt aus der Kopfzeile (data-label je Zelle). Ausnahmen: table.cards-sm (eigene Karten) und
+// table.keep-table. Neu geprüft beim Laden, bei anderer Fensterbreite und wenn Reiter oder Abschnitte aufgehen.
+(function () {
+  function labels(t) {
+    var head = t.tHead ? t.tHead.rows[t.tHead.rows.length - 1] : null;
+    if (!head) {
+      for (var i = 0; i < t.rows.length; i++) {
+        var r = t.rows[i];
+        if (r.cells.length && Array.prototype.every.call(r.cells, function (c) { return c.tagName === "TH"; })) { head = r; break; }
+      }
+    }
+    if (!head) return;
+    head.classList.add("stack-head");
+    var names = [];
+    Array.prototype.forEach.call(head.cells, function (c) {
+      for (var k = 0; k < (c.colSpan || 1); k++) names.push(c.textContent.replace(/\s+/g, " ").trim());
+    });
+    Array.prototype.forEach.call(t.rows, function (r) {
+      if (r === head) return;
+      var col = 0;
+      Array.prototype.forEach.call(r.cells, function (c) {
+        if (c.colSpan > 1 && r.cells.length === 1) { c.classList.add("stack-full"); return; }
+        if (!c.hasAttribute("data-label") && names[col]) c.setAttribute("data-label", names[col]);
+        var txt = c.textContent.replace(/\s+/g, "");
+        if ((txt === "" || txt === "–" || txt === "-") && !c.querySelector("input, button, select, a, img, svg")) c.classList.add("stack-empty");
+        col += c.colSpan || 1;
+      });
+    });
+  }
+  function fit() {
+    document.querySelectorAll("main table:not(.keep-table)").forEach(function (t) {
+      if (t.parentElement && t.parentElement.closest("table.stack")) return;      // verschachtelte Tabellen
+      var cards = t.classList.contains("cards-sm") ? "cards-on" : "stack";   // Listen mit eigenem Kartenlayout behalten es
+      var was = t.classList.contains(cards);
+      if (was) t.classList.remove(cards);
+      var box = t.parentElement, avail = box ? box.clientWidth : 0;
+      if (!avail || !t.offsetWidth) { if (was) t.classList.add(cards); return; }   // gerade unsichtbar
+      var lim = t.parentElement;                         // nächster Kasten, der nicht mitwächst (Panel mit Scrollbalken, main)
+      while (lim && lim.tagName !== "MAIN" && getComputedStyle(lim).overflowX === "visible") lim = lim.parentElement;
+      var right = window.innerWidth;
+      if (lim) { var r = lim.getBoundingClientRect(), cs = getComputedStyle(lim);
+        right = Math.min(right, r.left + lim.clientLeft + lim.clientWidth - parseFloat(cs.paddingRight || 0)); }
+      if (t.offsetWidth > avail + 1 || t.getBoundingClientRect().right > right + 1) {
+        if (cards === "stack" && !t.dataset.stackReady) { labels(t); t.dataset.stackReady = "1"; }
+        t.classList.add(cards);
+      }
+    });
+  }
+  var timer = 0;
+  function later() { clearTimeout(timer); timer = setTimeout(fit, 60); }
+  SC.fitTables = fit;
+  SC.init(fit);
+  window.addEventListener("resize", later);
+  document.addEventListener("toggle", later, true);
+  // Aufklappmenüs, die rechts oder links aus dem Bild ragen würden, zur anderen Seite öffnen
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d.open || !d.classList || !d.classList.contains("dropdown")) return;
+    var m = d.querySelector(":scope > .dropdown-menu");
+    if (!m) return;
+    m.style.left = m.style.right = "";
+    var r = m.getBoundingClientRect();
+    if (r.right > window.innerWidth - 8) { m.style.left = "auto"; m.style.right = "0"; }
+    else if (r.left < 8) { m.style.right = "auto"; m.style.left = "0"; }
+    r = m.getBoundingClientRect();
+    if (r.left < 8) m.style.right = (r.left - 8) + "px";
+  }, true);
+  document.addEventListener("click", function () { setTimeout(fit, 30); }, true);
+})();
 // Seiten-Reiter: <nav class="tabs" data-ptabs> mit Links auf #id, Abschnitte <section class="ptab" id="…">.
 // Ohne JavaScript bleiben alle Abschnitte sichtbar.
 SC.init(function () {

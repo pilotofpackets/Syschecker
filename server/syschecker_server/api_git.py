@@ -36,7 +36,7 @@ def _bad(e: Exception):
 
 @router.get("/git-projects")
 def projects_all(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
-    """Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown) und Zählern."""
+    """Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown), laufendem Job (busy: job_id, type, status, label; sonst null) und Zählern."""
     return gitprojects.overview(db)
 
 

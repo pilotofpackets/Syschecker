@@ -42,7 +42,7 @@
 
 <section class="ptab" id="regeln">
   <p class="muted" style="margin:0 0 12px">Regeln, die auf den meisten Maschinen nicht erfüllt sind – meist lohnt es sich, die im Profil bzw. in der Vorlage zu beheben. Details und Behebungs-Skript am Reiter „CIS“ einer Maschine.</p>
-  <div class="rowlist" style="--rl-cols: 90px minmax(0, 1fr) 90px 120px">
+  <div class="rowlist" style="--rl-cols: minmax(90px, auto) minmax(0, 1fr) 90px minmax(120px, auto)">
     {% for r in top %}
     <div class="rl-row">
       <div class="mono" style="font-size:13px">{{ r.cis|join(', ') or '–' }}</div>

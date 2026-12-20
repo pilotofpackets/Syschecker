@@ -826,5 +826,9 @@
  "Catalog Search Hosts",
  "Could not resolve host",
  "Could not resolve hostname",
- "Host key verification failed"
+ "Host key verification failed",
+ "input, button, select, a, img, svg",
+ "main table:not(.keep-table)",
+ "stack",
+ "table.stack"
 ]

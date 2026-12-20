@@ -1780,7 +1780,6 @@
   "Alle Aktivitäten: Aufträge an die Maschinen (Updates, Neustarts, Pakete, Skripte) und was syschecker selbst erledigt – VM-Sicherung, Snapshots, Wiederherstellen, Umzüge, Backups. Jeder Eintrag hat ein Protokoll.": "All activities: jobs for the machines (updates, reboots, packages, scripts) and what syschecker does itself – VM backup, snapshots, restores, moves, backups. Every entry has a log.",
   "Alle App-Geräte aller Benutzer.": "All app devices of all users.",
   "Alle Daten eines Hosts in einem Dokument (Pakete, Updates, Dienste, Konten, Netzwerk, Container, Cron, Lücken, Zustand, Jobs, Bauplan, Proxmox-VM). Geheimnisse nur für Admins.": "All data of a host in one document (packages, updates, services, accounts, network, containers, cron, vulnerabilities, status, jobs, blueprint, Proxmox VM). Secrets only for admins.",
-  "Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown) und Zählern.": "All Git projects of all hosts with state (state: current, behind, ahead, dirty, error, unknown) and counters.",
   "Alle Hosts mit Zustand; drift_count = Abweichungen vom Profil (wie die Zeilenfarbe in der Weboberfläche).": "All hosts with status; drift_count = deviations from the profile (like the row color in the web interface).",
   "Alle Linux-Hosts prüfen, die gehen und erreichbar sind (nicht doppelt; nie Proxmox-Nodes).": "Check all Linux hosts that are supported and reachable (no duplicates; never Proxmox nodes).",
   "Alle Maschinen": "All machines",
@@ -5222,7 +5221,20 @@
   "Letzter Abgleich mit dem IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` und ``networks`` (id, prefix, family 4|6, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]).": "Last sync with the IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` and ``networks`` (id, prefix, family 4|6, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]).",
   "Nächste freie Adressen eines IPv4- oder IPv6-Netzes (frisch aus dem IPAM, ohne die in syschecker belegten), dazu ``family``, Präfixlänge, Gateway und VLAN – für Baupläne: ``network.ipv4.address`` bzw. ``network.ipv6.address`` = ip/prefixlen, ``network.ipam`` bzw. ``network.ipam6`` = {network_id, register}.": "Next free addresses of an IPv4 or IPv6 network (fresh from the IPAM, excluding those used in syschecker), plus ``family``, prefix length, gateway and VLAN – for build plans: ``network.ipv4.address`` or ``network.ipv6.address`` = ip/prefixlen, ``network.ipam`` or ``network.ipam6`` = {network_id, register}.",
   "Rückwärtsauflösung aus dem letzten Abgleich: Name, Beschreibung und Netz zu einer IPv4- oder IPv6-Adresse (``found: false``, wenn sie im IPAM nicht steht; ``network`` = Netz aus dem IPAM, in dem sie liegt).": "Reverse lookup from the last sync: name, description and network of an IPv4 or IPv6 address (``found: false`` if it is not in the IPAM; ``network`` = IPAM network it belongs to).",
-  "Der Host erreicht github.com über SSH (Port 22) nicht – meist sperrt eine Firewall ausgehende Verbindungen auf Port 22. Abhilfe: Port 22 zu GitHub freigeben; GitHub nutzt viele Adressen, am einfachsten das ganze Netz von GitHub (AS36459).": "The host cannot reach github.com via SSH (port 22) – usually a firewall blocks outgoing connections on port 22. Fix: allow port 22 to GitHub; GitHub uses many addresses, the simplest is GitHub's whole network (AS36459)."
+  "Der Host erreicht github.com über SSH (Port 22) nicht – meist sperrt eine Firewall ausgehende Verbindungen auf Port 22. Abhilfe: Port 22 zu GitHub freigeben; GitHub nutzt viele Adressen, am einfachsten das ganze Netz von GitHub (AS36459).": "The host cannot reach github.com via SSH (port 22) – usually a firewall blocks outgoing connections on port 22. Fix: allow port 22 to GitHub; GitHub uses many addresses, the simplest is GitHub's whole network (AS36459).",
+  "Aktualisieren wartet …": "Update waiting …",
+  "Abgleich wartet …": "Check waiting …",
+  "Deploy-Key wartet …": "Deploy key waiting …",
+  "Deploy-Key wird angelegt …": "Creating deploy key …",
+  "Git-Job läuft …": "Git job running …",
+  "Git-Job wartet …": "Git job waiting …",
+  "Klonen wartet …": "Clone waiting …",
+  "Startskript läuft …": "Start script running …",
+  "Startskript wartet …": "Start script waiting …",
+  "wird abgeglichen …": "checking …",
+  "wird aktualisiert …": "updating …",
+  "wird geklont …": "cloning …",
+  "Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown), laufendem Job (busy: job_id, type, status, label; sonst null) und Zählern.": "All Git projects on all hosts with status (state: current, behind, ahead, dirty, error, unknown), running job (busy: job_id, type, status, label; otherwise null) and counters."
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -9584,6 +9596,8 @@
   "{0} im IPAM · {1} von Agents gemeldet": "{0} in IPAM · {1} reported by agents",
   "Der Server mit dem Projekt braucht ausgehend Zugang zum Git-Server: GitHub per SSH [[0]]github.com:22[[1]], per HTTPS [[2]]github.com:443[[3]]. GitHub nutzt viele Adressen – am einfachsten das ganze Netz von GitHub freigeben (AS36459). Der syschecker-Server selbst spricht nicht mit GitHub.": "The server with the project needs outbound access to the Git server: GitHub via SSH [[0]]github.com:22[[1]], via HTTPS [[2]]github.com:443[[3]]. GitHub uses many addresses – the simplest is to allow GitHub's whole network (AS36459). The syschecker server itself does not talk to GitHub.",
   "Hakt die Firewall beim ersten Verbindungsaufbau, versucht es der Agent nach 10 und 30 Sekunden noch einmal, der Server bei automatischen Abgleichen zusätzlich nach 1 und 3 Minuten. Gemeldet wird erst, wenn alles scheitert.": "If the firewall stumbles on the first connection attempt, the agent tries again after 10 and 30 seconds, and for automatic checks the server also retries after 1 and 3 minutes. You are only notified when all of that fails.",
-  "Weiter": "Continue"
+  "Weiter": "Continue",
+  "Job #{0} – Protokoll ansehen": "Job #{0} – view log",
+  "Läuft gerade: Job #{0}": "Running now: job #{0}"
  }
 }
