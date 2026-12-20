@@ -55,8 +55,11 @@ def test_reboot_waits_for_window(app, client, web):
     got = db.claim_jobs(hid, scheduling.deliver_filter(db, host, now=wednesday))
     assert [j["type"] for j in got] == ["refresh"]
     assert scheduling.hold(db, host, "reboot", wednesday) == datetime(2026, 10, 18, 4, 0, tzinfo=BERLIN)
-    # Anzeige: wartet auf Wartungsfenster
+    # Anzeige: wartet auf Wartungsfenster – die Seite rechnet mit der echten Uhrzeit, also ein Fenster in drei
+    # Tagen (sonst wäre das Fenster offen, wenn der Test zufällig sonntags zwischen 4 und 6 Uhr läuft)
+    db.execute("UPDATE maintenance_windows SET days = :d", {"d": str((datetime.now(BERLIN).weekday() + 3) % 7)})
     assert "wartet auf Wartungsfenster" in web.get(f"/hosts/{hid}?tab=jobs").text
+    db.execute("UPDATE maintenance_windows SET days = '6'")
     # „sofort“ ignoriert das Fenster
     db.create_job(hid, "reboot", {"delay_minutes": 1}, created_by="t", immediate=True)
     got = db.claim_jobs(hid, scheduling.deliver_filter(db, host, now=wednesday))

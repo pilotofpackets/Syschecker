@@ -118,3 +118,13 @@ def _no_gateway_ping(monkeypatch):
     """Bauten in Tests pingen keine echten Gateways (test_firstboot_wait.py prüft die Warnung gezielt)."""
     from syschecker_server import proxmox
     monkeypatch.setattr(proxmox, "gateway_answers", lambda address: True)
+
+
+@pytest.fixture(autouse=True)
+def _no_eol_download(monkeypatch):
+    """Kein Abruf von endoflife.date: Tests, die alle Hintergrund-Aufgaben laufen lassen, gingen sonst ins Netz."""
+    from syschecker_server import eol
+
+    def offline(url):
+        raise OSError("kein Netz im Test")
+    monkeypatch.setattr(eol, "_http_get", offline)
