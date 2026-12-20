@@ -282,6 +282,13 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   allen Nodes ein bzw. führt zur Agent-Installation); die Meldung nennt den richtigen Menüweg.
 
 ### Geändert
+- **Eigene Rückfragen statt Browser-Fenstern:** Sicherheitsabfragen („… wirklich?“), Eingaben (z. B. Grund) und
+  Hinweise erscheinen als Dialog im syschecker-Design statt als „10.20.1.124:8000 says“. Der Knopf heißt wie die
+  Aktion („Updates installieren“, „Löschen“ in Rot); auf dem Handy kommt der Dialog als Blatt von unten mit großen
+  Knöpfen. Esc oder ein Tipp daneben bricht ab.
+- **Server- und Client-Liste auf dem Handy als Karten:** Name, Zustand und Status oben, darunter IP, Profil und System,
+  dann nur Kennzahlen mit Inhalt (Updates, Warnungen, Abweichungen …) – statt einer abgeschnittenen Tabelle mit
+  sehr hohen Zeilen. Auf Tablets entfallen die Spalte „Pakete“ und die Kernel-Zeile, damit alle Spalten passen.
 - **Neues, farbigeres Design auf allen Seiten:** jeder Menübereich hat eine eigene, ruhige Farbe (Punkt im Menü,
   Symbol im Seitenkopf). Alle Seiten haben denselben Seitenkopf mit Symbol, einem Satz zum Zweck und den Aktionen
   rechts; Unterseiten einen Zurück-Knopf, Maschinen- und Detailseiten eine Statuszeile. Kennzahlen stehen in Kacheln

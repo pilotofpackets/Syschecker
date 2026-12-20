@@ -89,7 +89,7 @@
       {{ m.export_dialog('server', 'Server', 'hostfilter') }}
     </span>
   </div>
-  <table id="hosts" class="hosts-table">
+  <table id="hosts" class="hosts-table cards-sm">
     <thead><tr>
       <th>Host</th><th>Status</th><th>System</th><th class="num">Pakete</th><th>Updates</th>
       <th>Container</th><th title="Platte voll, Dienst ausgefallen, Zertifikat läuft ab, Last …">Warnungen</th><th>Abweichungen</th>
@@ -102,20 +102,20 @@
           <span class="badge st-{{ st[0] }}" title="{{ st[2] }}{% if st[0] == 'maint' %} – bis {{ h.maintenance_until|dt }}{% endif %}">{{ st[1] }}</span>
           {% for t in (h.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span>{% endfor %}</div>
           <div class="line2"><span class="mono">{{ h.primary_ip or '' }}</span>{% if h.pve_node %} · Proxmox-Node{% elif h.profile %} · Profil <a href="/profiles/{{ h.profile }}">{{ h.profile }}</a>{% endif %}{% if h.location %} · {{ h.location }}{% endif %}</div></td>
-        <td class="nowrap">{{ m.status(h) }}
+        <td class="nowrap card-side">{{ m.status(h) }}
           <div class="sub">{% if h.ping_ms is not none or h.ping_ok_at %}{{ m.ping(h) }} · {% endif %}<span title="{{ h.last_seen|dt }}">{{ h.last_seen|ago }}</span></div>
           {% for r in h.offline_reasons %}<div class="sub">{{ r }}</div>{% endfor %}</td>
-        <td>{{ h.os_pretty or '–' }}<div class="sub mono">{{ h.kernel or '' }}</div></td>
-        <td class="num">{{ h.package_count }}</td>
-        <td class="nowrap">{% if h.security_count %}<span class="badge crit" title="Sicherheitsupdates">{{ h.security_count }} Sicherheit</span> {% endif %}
+        <td class="card-full">{{ h.os_pretty or '–' }}<div class="sub mono">{{ h.kernel or '' }}</div></td>
+        <td class="num" data-label="Pakete">{{ h.package_count }}</td>
+        <td class="nowrap" data-label="Updates">{% if h.security_count %}<span class="badge crit" title="Sicherheitsupdates">{{ h.security_count }} Sicherheit</span> {% endif %}
           {% set other = (h.update_count or 0) - (h.security_count or 0) %}{% if other > 0 %}<span class="badge warn" title="Weitere Updates – ohne die Sicherheitsupdates">{{ other }} {{ 'Update' if other == 1 else 'Updates' }}</span>{% elif not h.update_count %}<span class="badge ok">aktuell</span>{% endif %}{% if h.held_count %} <span class="badge" title="Zurückgestellt: Ubuntu verteilt diese Updates gestaffelt oder sie kommen erst mit dem nächsten vollständigen Upgrade (z. B. neuer Kernel). Kein offenes Sicherheitsupdate.">⏳ {{ h.held_count }} zurückgestellt</span>{% endif %}
           {% if h.reboot_required %}<span class="badge warn">Neustart</span>{% endif %}{% if h.git_behind %} <a href="/hosts/{{ h.id }}?tab=git" title="Git-Projekte mit neuen Commits auf dem Server"><span class="badge warn">⇣ {{ h.git_behind }} Git</span></a>{% endif %}</td>
-        <td>{% if h.container_count %}<a href="/hosts/{{ h.id }}?tab=containers">{{ h.container_count }}</a>
+        <td data-label="Container"{% if not h.container_count %} class="m-empty"{% endif %}>{% if h.container_count %}<a href="/hosts/{{ h.id }}?tab=containers">{{ h.container_count }}</a>
           {% if h.container_problems %}<span class="badge crit">{{ h.container_problems }}</span>{% endif %}
           {% if h.container_updates %}<span class="badge warn">{{ h.container_updates }} ↑</span>{% endif %}
           {% else %}<span class="muted">–</span>{% endif %}</td>
-        <td>{% if h.health_crit or h.health_warn %}<a href="/hosts/{{ h.id }}?tab=health">{% if h.health_crit %}<span class="badge crit">{{ h.health_crit }}</span>{% endif %}{% if h.health_warn %} <span class="badge warn">{{ h.health_warn }}</span>{% endif %}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
-        <td>{% if h.drift_count %}<a href="/hosts/{{ h.id }}?tab=drift"><span class="badge crit">{{ h.drift_count }}</span></a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td data-label="Warnungen"{% if not (h.health_crit or h.health_warn) %} class="m-empty"{% endif %}>{% if h.health_crit or h.health_warn %}<a href="/hosts/{{ h.id }}?tab=health">{% if h.health_crit %}<span class="badge crit">{{ h.health_crit }}</span>{% endif %}{% if h.health_warn %} <span class="badge warn">{{ h.health_warn }}</span>{% endif %}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td data-label="Abweichungen"{% if not h.drift_count %} class="m-empty"{% endif %}>{% if h.drift_count %}<a href="/hosts/{{ h.id }}?tab=drift"><span class="badge crit">{{ h.drift_count }}</span></a>{% else %}<span class="muted">–</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

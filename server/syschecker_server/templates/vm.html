@@ -232,7 +232,7 @@
       put('mv_node', d.nodes, d.default_node, function (n) { var st = (d.node_stages || {})[n]; return n + (st && st !== d.stage ? ' (' + names[st] + ')' : ''); });
       put('mv_storage', d.storages, d.default_storage);
       put('mv_bridge', d.bridges, d.default_bridge);
-      if (d.error) { alert('Proxmox: ' + d.error); }
+      if (d.error) { SC.alert('Proxmox: ' + d.error); }
     });
   }
   document.getElementById('move').addEventListener('toggle', function () { if (this.open && !document.getElementById('mv_node').options.length) mvLoad(document.getElementById('mv_cluster').value); });

@@ -306,7 +306,7 @@ document.addEventListener('DOMContentLoaded', function () { profileTemplate(true
 document.addEventListener('DOMContentLoaded', tplWarn);
 function loadPx(id) {
   fetch('/proxmox/choices?cluster=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (d) {
-    if (d.error) { alert('Proxmox: ' + d.error); }
+    if (d.error) { SC.alert('Proxmox: ' + d.error); }
     fill('px_node', d.nodes, d.default_node, function (n) { var st = (d.node_stages || {})[n]; return n + (st && st !== d.stage ? ' (' + ({prod: 'Produktion', test: 'Test', dev: 'Entwicklung'})[st] + ')' : ''); });
     fill('px_template', d.templates, '', function (t) { return t.vmid + ' – ' + t.name + (t.node && d.nodes.length > 1 ? ' (' + t.node + ')' : '') + (t.problem ? ' – ⚠ kaputt' : ''); });
     var sel = document.querySelector('[name=px_template]');

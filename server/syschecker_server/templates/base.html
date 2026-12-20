@@ -180,18 +180,70 @@ SC.tag = function (root) {
     return !pressed && !sel && Date.now() - act >= ms && Date.now() - move >= Math.min(ms, 1500);
   };
 })();
-// Sicherheitsabfragen: Text steht als Attribut (wird nie als JavaScript ausgewertet)
+// Eigene Rückfragen statt Browser-Fenstern (confirm/prompt/alert): SC.ask({text, ok, danger, input, cancel})
+// liefert ein Promise – false bei Abbrechen, sonst true bzw. den eingegebenen Text. Auf dem Handy als Blatt von unten.
+SC.ask = function (o) {
+  return new Promise(function (done) {
+    const d = document.createElement("dialog");
+    d.className = "ask" + (o.danger ? " ask-danger" : "");
+    d.setAttribute("aria-labelledby", "ask-t");
+    const box = document.createElement("form");
+    box.method = "dialog";
+    const t = document.createElement("p"); t.className = "ask-text"; t.id = "ask-t"; t.textContent = o.text || "";
+    box.appendChild(t);
+    let inp = null;
+    if (o.input) {
+      inp = document.createElement("input"); inp.type = "text"; inp.className = "ask-input"; inp.autocomplete = "off";
+      inp.setAttribute("aria-labelledby", "ask-t");
+      box.appendChild(inp);
+    }
+    const row = document.createElement("div"); row.className = "ask-buttons";
+    const ok = document.createElement("button"); ok.type = "submit"; ok.value = "ok";
+    if (o.danger) ok.className = "danger";
+    ok.textContent = o.ok || 'Bestätigen';
+    if (o.cancel !== false) {
+      const no = document.createElement("button"); no.type = "button"; no.className = "secondary";
+      no.textContent = 'Abbrechen'; no.addEventListener("click", function () { d.close(""); });
+      row.appendChild(no);
+    }
+    row.appendChild(ok);
+    box.appendChild(row);
+    d.appendChild(box);
+    d.addEventListener("click", function (e) { if (e.target === d && o.cancel !== false) d.close(""); });   // Hintergrund
+    d.addEventListener("close", function () {
+      const yes = d.returnValue === "ok";
+      d.remove();
+      done(yes ? (inp ? inp.value : true) : (o.cancel === false ? true : false));
+    });
+    document.body.appendChild(d);
+    d.showModal();
+    (inp || ok).focus();
+  });
+};
+SC.alert = function (text) { return SC.ask({text: text, ok: 'OK', cancel: false}); };
+// Sicherheitsabfragen: Text steht als Attribut (wird nie als JavaScript ausgewertet). Erst nach „Bestätigen“ wird
+// das Formular erneut abgeschickt – mit demselben Knopf, damit dessen Name/Wert mitgeht.
 document.addEventListener("submit", e => {
   const f = e.target, b = e.submitter;
+  if (f._scAsked) { f._scAsked = false; return; }
   const msg = (b && b.dataset.confirm) || f.dataset.confirm;
-  if (msg && !confirm(msg)) { e.preventDefault(); return; }
-  // data-prompt: vor dem Absenden nach einem Text fragen (z. B. Grund), landet im Feld data-prompt-field
-  if (f.dataset.prompt) {
-    const v = prompt(f.dataset.prompt, "");
-    if (v === null) { e.preventDefault(); return; }
-    const fld = f.querySelector("[name='" + (f.dataset.promptField || "note") + "']");
-    if (fld) fld.value = v;
-  }
+  if (!msg && !f.dataset.prompt) return;
+  e.preventDefault();
+  const label = b && b.textContent.trim();
+  const danger = !!(b && (b.classList.contains("danger") || b.classList.contains("danger-text")));
+  (async function () {
+    if (msg && !(await SC.ask({text: msg, ok: label && label.length <= 40 ? label : 'Bestätigen', danger: danger}))) return;
+    // data-prompt: vor dem Absenden nach einem Text fragen (z. B. Grund), landet im Feld data-prompt-field
+    if (f.dataset.prompt) {
+      const v = await SC.ask({text: f.dataset.prompt, input: true, ok: 'Weiter'});
+      if (v === false) return;
+      const fld = f.querySelector("[name='" + (f.dataset.promptField || "note") + "']");
+      if (fld) fld.value = v;
+    }
+    f._scAsked = true;
+    if (f.requestSubmit) { b && b.form === f ? f.requestSubmit(b) : f.requestSubmit(); }
+    else { f._scAsked = false; f.submit(); }
+  })();
 });
 // Kopieren-Knöpfe: data-copy="Text" oder data-copy-from="id". Über http:// gibt es keine Zwischenablage-API,
 // dann per verstecktem Textfeld.

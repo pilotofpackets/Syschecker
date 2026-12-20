@@ -1495,3 +1495,61 @@ a.tile:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)
 @media (max-width: 1100px) { .about-versions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .about-grid, .about-changes { grid-template-columns: 1fr; } }
 @media (max-width: 480px) { .about-versions { gap: 10px; } .about-card { padding: 12px 14px; } .about-ver { font-size: 19px; } .about-meta .badge + span { display: none; } }
+/* Rückfragen (SC.ask) statt Browser-Fenstern: mittig als Karte, auf dem Handy als Blatt von unten */
+dialog.ask { padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text);
+  width: min(440px, calc(100vw - 32px)); box-shadow: 0 24px 64px var(--shadow); }
+dialog.ask[open] { animation: ask-in .16s ease-out; }
+dialog.ask::backdrop { background: rgba(15, 20, 30, .45); backdrop-filter: blur(2px); }
+dialog.ask form { margin: 0; padding: 20px 20px 16px; display: flex; flex-direction: column; gap: 14px; }
+dialog.ask .ask-text { margin: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+dialog.ask.ask-danger { border-top: 4px solid var(--crit); }
+dialog.ask .ask-input { width: 100%; box-sizing: border-box; }
+dialog.ask .ask-buttons { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+@keyframes ask-in { from { transform: translateY(8px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes ask-up { from { transform: translateY(100%); } to { transform: none; } }
+@media (max-width: 600px) {
+  dialog.ask { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 18px 18px 0 0; border-width: 1px 0 0;
+    padding-bottom: env(safe-area-inset-bottom); }
+  dialog.ask.ask-danger { border-top-width: 4px; }
+  dialog.ask[open] { animation: ask-up .22s ease-out; }
+  dialog.ask form { padding: 22px 18px 18px; gap: 16px; }
+  dialog.ask .ask-text { font-size: 16px; }
+  dialog.ask .ask-buttons { flex-direction: column-reverse; gap: 10px; }
+  dialog.ask .ask-buttons button { width: 100%; min-height: 48px; font-size: 16px; justify-content: center; border-radius: 12px; }
+  dialog.ask .ask-input { min-height: 44px; font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { dialog.ask[open] { animation: none; } }
+/* Listen als Karten auf schmalen Bildschirmen (table.cards-sm): Name und Status oben, dann das System, darunter nur
+   Kennzahlen mit Inhalt (td.m-empty entfällt), jeweils mit Beschriftung aus data-label */
+@media (max-width: 760px) {
+  table.cards-sm, table.cards-sm tbody { display: block; width: 100%; }
+  table.cards-sm thead { display: none; }
+  table.cards-sm tbody tr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; padding: 12px 14px 12px 18px;
+    border-bottom: 1px solid var(--border); position: relative; }
+  table.cards-sm tbody tr > td { display: block; padding: 0; border: 0; background: none; box-shadow: none; min-width: 0; }
+  table.cards-sm tbody tr > td:first-child { flex: 1 1 0; box-shadow: none; }
+  table.cards-sm .hostname-cell { min-width: 0; }
+  table.cards-sm .hostname-cell .line2 { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+  table.cards-sm td.card-side { flex: 0 0 auto; max-width: 45%; text-align: right; white-space: normal; }
+  table.cards-sm td.card-side .sub { font-size: 11.5px; }
+  table.cards-sm td.card-full { flex: 1 1 100%; font-size: 13px; color: var(--muted); }
+  table.cards-sm td.card-full .sub { display: none; }
+  table.cards-sm td[data-label] { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+  table.cards-sm td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 12px; }
+  table.cards-sm td.num { text-align: left; }
+  table.cards-sm td.m-empty { display: none; }
+  table.cards-sm tbody tr > td[colspan] { flex: 1 1 100%; }
+  table.cards-sm tbody tr.st-ok { background: color-mix(in srgb, var(--ok-bg) 55%, transparent); box-shadow: inset 4px 0 0 var(--ok); }
+  table.cards-sm tbody tr.st-warn { background: color-mix(in srgb, var(--warn-bg) 70%, transparent); box-shadow: inset 4px 0 0 var(--warn); }
+  table.cards-sm tbody tr.st-down { background: color-mix(in srgb, var(--crit-bg) 75%, transparent); box-shadow: inset 4px 0 0 var(--crit); }
+  table.cards-sm tbody tr.st-maint { background: var(--code-bg); box-shadow: inset 4px 0 0 var(--muted); }
+  table.cards-sm tbody tr.st-idle, table.cards-sm tbody tr.st-new { box-shadow: inset 4px 0 0 var(--border); }
+}
+/* Mittlere Breiten (Tablet): Host-Liste ohne Spalte „Pakete“ und Kernel-Zeile, Update-Hinweise dürfen umbrechen */
+@media (min-width: 761px) and (max-width: 1180px) {
+  .hosts-table th:nth-child(4), .hosts-table td:nth-child(4) { display: none; }
+  .hosts-table td:nth-child(5) { white-space: normal; }
+  .hosts-table .hostname-cell { min-width: 170px; }
+  .hosts-table td .sub.mono { display: none; }
+  .hosts-table th, .hosts-table td { padding-left: 8px; padding-right: 8px; }
+}

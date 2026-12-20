@@ -307,7 +307,8 @@ def test_about_page_and_footer(app, api, web, client):
     from syschecker_server import __version__, signing
     a = api.get("/api/v1/about").json()
     assert a["server"]["version"] == __version__
-    assert any("syschecker aktualisieren" in c for c in a["changes"])           # aus CHANGELOG.md
+    from syschecker_server.web_about import release_notes
+    assert a["changes"] and a["changes"] == release_notes(__version__)          # aus CHANGELOG.md, Abschnitt der Version
     assert a["linux_agent"]["version"] == signing.agent_release(app.state.settings)["version"]
     assert a["windows_agent"]["version"].endswith("-win") and a["windows_agent"]["signed"] is True
     creds = enroll(client, "web01")
