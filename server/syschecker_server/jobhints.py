@@ -32,6 +32,10 @@ def _short(names: list[str], n: int = 6) -> str:
 
 def explain(job: dict) -> list[dict]:
     """-> [{"text": …, "level": info|warn|crit, "action": {"type", "params", "label"} | None}]"""
+    if str(job.get("type") or "").startswith("git_") and job.get("status") == "failed":
+        from .gitprojects import explain_error
+        why = explain_error(job.get("output") or "")
+        return [{"text": why, "level": "crit", "action": None}] if why else []
     if job.get("type") not in PKG_JOBS or job.get("status") not in ("success", "failed"):
         return []
     out = job.get("output") or ""

@@ -546,10 +546,40 @@ def on_result(db: Database, notifier, host: dict, job: dict, status: str, output
     if status != "success" and notifier:
         tail = "\n    ".join((output or "").strip().splitlines()[-6:-1] or ["(keine Ausgabe)"])
         label = _job_label(job["type"]) + (f" ({RETRY_ATTEMPTS} Versuche)" if automatic else "")
-        notifier.emit("git_failed", f"{title}: {label} fehlgeschlagen", tail, host)
+        why = explain_error(output or "")
+        notifier.emit("git_failed", f"{title}: {label} fehlgeschlagen", (why + "\n\n" if why else "") + tail, host)
     if job["type"] == "git_status" and st and status == "success":
         _after_check(db, notifier, host, get(db, p["id"]))
     return True
+
+
+_SSH_PORT = re.compile(r"ssh: connect to host (\S+) port (\d+): (Connection timed out|Connection refused|No route to host|"
+                       r"Network is unreachable)")
+
+
+def explain_error(output: str) -> str:
+    """Häufige Git-/SSH-Fehler in einem Satz erklären – steht in der Meldung und auf der Job-Seite vor der Ausgabe."""
+    out = output or ""
+    m = _SSH_PORT.search(out)
+    if m:
+        host, port = m.group(1), m.group(2)
+        if host == "github.com" and port == "22":
+            return ("Der Host erreicht github.com über SSH (Port 22) nicht – meist sperrt eine Firewall ausgehende "
+                    "Verbindungen auf Port 22. Abhilfe: Port 22 nach außen freigeben oder SSH über Port 443 nutzen – "
+                    "in ~/.ssh/config des Benutzers: Host github.com, Hostname ssh.github.com, Port 443.")
+        return (f"Der Host erreicht {host} über SSH (Port {port}) nicht – meist sperrt eine Firewall ausgehende "
+                f"Verbindungen auf Port {port}, oder das Netz war gestört.")
+    if "Could not resolve hostname" in out or "Could not resolve host" in out:
+        return "Der Name des Git-Servers lässt sich nicht auflösen – DNS des Hosts prüfen."
+    if "Permission denied (publickey)" in out:
+        return ("Der Git-Server lehnt den Schlüssel ab – den Deploy-Key des Projekts beim Repository hinterlegen "
+                "(Lesezugriff genügt).")
+    if "Host key verification failed" in out:
+        return ("Der Host-Schlüssel des Git-Servers ist unbekannt oder hat sich geändert – erst prüfen, dann in "
+                "known_hosts eintragen.")
+    if re.search(r"Repository not found|does not appear to be a git repository", out):
+        return "Das Repository gibt es unter dieser Adresse nicht, oder der Deploy-Key hat keinen Zugriff darauf."
+    return ""
 
 
 def _job_label(jtype: str) -> str:

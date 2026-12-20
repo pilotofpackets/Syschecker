@@ -513,3 +513,19 @@ def test_busy_project_names_the_blocking_job(web, api, app):
     r = api.post(f"/api/v1/git-projects/{pid}/check")
     assert r.status_code == 409 and "wartet schon" in r.json()["detail"] and f"#{pull}" in r.json()["detail"]
     assert "wartet darauf, dass app01 sich meldet" in r.json()["detail"]
+
+
+def test_git_errors_explained():
+    # Häufige SSH-/Git-Fehler bekommen einen verständlichen Satz (Meldung und Job-Seite)
+    from syschecker_server import gitprojects, jobhints
+    out = ("ssh: connect to host github.com port 22: Connection timed out\n"
+           "fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights")
+    why = gitprojects.explain_error(out)
+    assert "Port 22" in why and "ssh.github.com" in why
+    assert "Port 2222" in gitprojects.explain_error("ssh: connect to host git.firma.lan port 2222: Connection refused")
+    assert "Deploy-Key" in gitprojects.explain_error("git@github.com: Permission denied (publickey).")
+    assert "DNS" in gitprojects.explain_error("ssh: Could not resolve hostname github.com: Name or service not known")
+    assert gitprojects.explain_error("alles gut") == ""
+    hints = jobhints.explain({"type": "git_status", "status": "failed", "output": out})
+    assert hints and hints[0]["level"] == "crit" and "ssh.github.com" in hints[0]["text"]
+    assert jobhints.explain({"type": "git_status", "status": "success", "output": out}) == []

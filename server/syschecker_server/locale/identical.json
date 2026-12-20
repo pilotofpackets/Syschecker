@@ -823,5 +823,8 @@
  "IPAM",
  "https://netbox.firma.lan",
  "#pkgsearch-add input[name=names]:not(:disabled)",
- "Catalog Search Hosts"
+ "Catalog Search Hosts",
+ "Could not resolve host",
+ "Could not resolve hostname",
+ "Host key verification failed"
 ]

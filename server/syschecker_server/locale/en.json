@@ -1480,7 +1480,9 @@
   "# {0} Pakete gefunden – die ersten {1}": "# {0} packages found – the first {1}",
   "In den Paketquellen von {0} gibt es kein Paket mit „{1}“ im Namen. Anderen Begriff versuchen – oder erst „Paketquellen aktualisieren“ auf dem Host, falls die Listen alt sind.": "The package sources of {0} have no package with “{1}” in its name. Try another term – or first run “Refresh package sources” on the host if the lists are old.",
   "zypper search: Ausgabe nicht lesbar ({0})": "zypper search: output not readable ({0})",
-  "„{0}“ auf {1} ({2}) – Job #{3}": "“{0}” on {1} ({2}) – job #{3}"
+  "„{0}“ auf {1} ({2}) – Job #{3}": "“{0}” on {1} ({2}) – job #{3}",
+  "Ohne Fehler: {0}": "Without errors: {0}",
+  "Der Host erreicht {0} über SSH (Port {1}) nicht – meist sperrt eine Firewall ausgehende Verbindungen auf Port {2}, oder das Netz war gestört.": "The host cannot reach {0} via SSH (port {1}) – usually a firewall blocks outgoing connections on port {2}, or the network was disrupted."
  },
  "strings": {
   "    Mit Domäne und LAPS ersetzt Windows LAPS es nach dem Beitritt durch ein eigenes je VM.": "    With a domain and LAPS, Windows LAPS replaces it after the join with its own password per VM.",
@@ -5206,7 +5208,12 @@
   "Windows-Programmkatalog": "Windows program catalog",
   "Referenzhost (GET /package-catalog/search/hosts)": "Reference host (GET /package-catalog/search/hosts)",
   "Suche abgebrochen": "Search cancelled",
-  "Der Suchauftrag wurde abgebrochen, bevor der Agent ein Ergebnis gemeldet hat.": "The search job was cancelled before the agent reported a result."
+  "Der Suchauftrag wurde abgebrochen, bevor der Agent ein Ergebnis gemeldet hat.": "The search job was cancelled before the agent reported a result.",
+  "Der Host erreicht github.com über SSH (Port 22) nicht – meist sperrt eine Firewall ausgehende Verbindungen auf Port 22. Abhilfe: Port 22 nach außen freigeben oder SSH über Port 443 nutzen – in ~/.ssh/config des Benutzers: Host github.com, Hostname ssh.github.com, Port 443.": "The host cannot reach github.com via SSH (port 22) – usually a firewall blocks outgoing connections on port 22. Fix: allow port 22 outbound or use SSH over port 443 – in the user's ~/.ssh/config: Host github.com, Hostname ssh.github.com, Port 443.",
+  "Das Repository gibt es unter dieser Adresse nicht, oder der Deploy-Key hat keinen Zugriff darauf.": "There is no repository at this address, or the deploy key has no access to it.",
+  "Der Git-Server lehnt den Schlüssel ab – den Deploy-Key des Projekts beim Repository hinterlegen (Lesezugriff genügt).": "The Git server rejects the key – add the project's deploy key to the repository (read access is enough).",
+  "Der Host-Schlüssel des Git-Servers ist unbekannt oder hat sich geändert – erst prüfen, dann in known_hosts eintragen.": "The Git server's host key is unknown or has changed – check it first, then add it to known_hosts.",
+  "Der Name des Git-Servers lässt sich nicht auflösen – DNS des Hosts prüfen.": "The Git server's name cannot be resolved – check the host's DNS."
  },
  "html": {
   " (dort: Template ": " (there: template ",

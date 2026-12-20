@@ -290,6 +290,12 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   dem Bestand übernehmen“ ebenfalls.
 
 ### Behoben
+- **Meldung „VM-Sicherungsplan …: 1 VM fehlgeschlagen“** nannte zuerst alle erfolgreichen VMs – in einer SMS
+  wurde die fehlgeschlagene dann abgeschnitten. Jetzt steht der Fehler (VM und Grund) direkt unter dem Titel, die
+  erfolgreichen VMs folgen nur als Nummern („Ohne Fehler: 100, 101 …“).
+- **Git-Projekte:** Fehlgeschlagene Abgleiche erklären häufige Ursachen in einem Satz – vorn in der Meldung und auf der
+  Job-Seite: SSH-Port gesperrt (bei github.com mit dem Ausweg über `ssh.github.com`, Port 443), Name nicht auflösbar,
+  Deploy-Key nicht hinterlegt, unbekannter Host-Schlüssel, Repository nicht gefunden.
 - „Jetzt sichern“ (API ohne Ziel): Wurde die Sicherung genau während einer Statusabfrage fertig, konnte das echte
   Ergebnis mit „abgebrochen – syschecker wurde neu gestartet“ überschrieben werden. Der Stand wird jetzt nach der
   Prüfung der Sperre neu gelesen.

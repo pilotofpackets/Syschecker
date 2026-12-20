@@ -665,3 +665,35 @@ def test_raw_images_switch(app, web, pve):
     cfg.pop("raw")
     backuptargets.save(db, {"name": "Box", "type": "restic", "cfg": cfg}, tid)
     assert raw_box(web.get(f"/vm-policies?target={tid}").text).group(1) is None
+
+
+def test_failed_vm_comes_first_in_message(app, web, pve, monkeypatch):
+    # Mehrere VMs, eine scheitert: die Meldung nennt den Fehler zuerst und die übrigen nur als Nummern –
+    # eine SMS schnitt sonst genau den Fehler ab
+    db = app.state.db
+    for vmid in (101, 102):
+        pve.vms[vmid] = dict(pve.vms[100], name=f"lxws0{vmid - 100}", snapshots=[],
+                             config={"net0": f"virtio=BC:24:11:AA:00:{vmid:02X},bridge=vmbr0"})
+    vms.sync_all(db, details=True)
+    web.post("/vm-policies", data={"name": "daily snapshot", "kind": "snapshot", "target": "all", "keep": "2",
+                                   "time": "02:00", "days": ["1"], "enabled": "1"})
+    p = db.one("SELECT * FROM vm_policies")
+    from syschecker_server.vms import _client_for
+    failing = max(v["vmid"] for v in vmpolicy.vms_for(db, p["target"]))
+
+    def client_for(vm):
+        c = _client_for(db, vm, timeout=60)
+        if vm["vmid"] == failing:
+            def broken(*a, **k):
+                raise vmpolicy.proxmox.ProxmoxError("snapshot feature is not available")
+            c.snapshot_create = broken
+        return c
+    sent = []
+    monkeypatch.setattr(vmpolicy, "notifier", type("N", (), {"emit": lambda self, *a, **k: sent.append(a)})())
+    ok, bad = vmpolicy.run(db, p, client_for=client_for)
+    assert bad == 1 and ok >= 1
+    kind, title, body = sent[0][:3]
+    assert kind == "backup_failed" and "1 VM fehlgeschlagen" in title
+    first = body.splitlines()[0]
+    assert first.startswith(f"✕ {failing}") and "snapshot feature is not available" in first
+    assert "Ohne Fehler: " in body and "Snapshot auto" not in body

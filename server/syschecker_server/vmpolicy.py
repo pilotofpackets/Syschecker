@@ -175,6 +175,8 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
         return ok, bad
     ok = bad = 0
     lines: list[str] = []                         # Ergebnis je VM (für die Meldung)
+    failed: list[str] = []                        # nur die Fehlschläge – stehen in der Meldung zuerst
+    ok_ids: list[str] = []
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     todo = vms_for(db, p["target"])
     tasks.log_line(db, tid, f"{pl_count(len(todo), 'VM|VMs')}: " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
@@ -224,19 +226,25 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
             _record(db, p["id"], vm, True, msg)
             tasks.log_line(db, tid, f"VM {vm['vmid']}: OK – {msg}")
             lines.append(f"✓ {vm['vmid']} {vm.get('name') or ''}: {msg}")
+            ok_ids.append(str(vm["vmid"]))
             ok += 1
         except (proxmox.ProxmoxError, OSError, ValueError) as e:
             _record(db, p["id"], vm, False, str(e))
             tasks.log_line(db, tid, f"VM {vm['vmid']}: FEHLER – {e}")
             lines.append(f"✕ {vm['vmid']} {vm.get('name') or ''}: {str(e).splitlines()[0][:300]}")
+            failed.append(lines[-1])
             bad += 1
         done_w += weights[i - 1]
     result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})" \
         if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
+        # Fehlschläge zuerst und die erfolgreichen nur als Nummern – sonst schneidet eine SMS genau den Fehler ab
+        body = "\n".join(failed)
+        if ok_ids:
+            body += f"\nOhne Fehler: {', '.join(ok_ids)}"
         notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {pl_count(bad, 'VM|VMs')} fehlgeschlagen",
-                      "\n".join(lines) + f"\n\nDetails und Protokoll: Jobs → Server-Aufgabe #{tid}")
+                      body + f"\n\nDetails und Protokoll: Jobs → Server-Aufgabe #{tid}")
     elif ok and notifier and p["kind"] == "backup":
         notifier.emit("backup_ok", f"VM-Sicherungsplan „{p['name']}“: {pl_count(ok, 'VM|VMs')} gesichert", "\n".join(lines))
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
