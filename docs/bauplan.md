@@ -77,7 +77,8 @@ Mit angebundenem IPAM (NetBox oder Intranet-API, [ipam.md](ipam.md)) gibt es bei
 IPAM“**: Maske, Gateway und VLAN kommen von dort, **„Nächste freie IP“** schlägt eine Adresse vor, die im IPAM und in
 syschecker frei ist (bei Serien auch das Ende des Bereichs). Mit **„beim Erstellen der VM im IPAM eintragen“** trägt
 syschecker die Adresse beim Erstellen der Proxmox-VM mit Hostname, MAC und Bauplan ein. Steht sie dort schon unter
-einem anderen Namen, bricht die Vorab-Prüfung ab und es entsteht keine VM.
+einem anderen Namen, bricht die Vorab-Prüfung ab und es entsteht keine VM. Bei statischer IPv6 gibt es dieselbe
+Auswahl als **„IPv6-Netz aus dem IPAM“** mit **„Nächste freie IPv6“** ([ipam.md](ipam.md#ipv6)).
 
 ### Serien: mehrere gleiche Hosts (lxws01, lxws02 …)
 

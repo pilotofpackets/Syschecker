@@ -94,7 +94,7 @@ def plan_register(plan_id: int, user: str = Depends(web_role("operator")), db: D
 @api.get("/ipam")
 def api_state(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
     """Letzter Abgleich mit dem IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` und ``networks``
-    (id, prefix, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac])."""
+    (id, prefix, family 4|6, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac])."""
     cfg = ipam.config(db)
     snap = ipam.snapshot(db)
     return {"configured": ipam.configured(cfg), "provider": cfg["provider"] if ipam.configured(cfg) else None,
@@ -104,9 +104,9 @@ def api_state(user: str = Depends(api_role("viewer")), db: Database = Depends(ge
 
 @api.get("/ipam/lookup")
 def api_lookup(ip: str, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
-    """Rückwärtsauflösung aus dem letzten Abgleich: Name, Beschreibung und Netz zu einer IPv4-Adresse
+    """Rückwärtsauflösung aus dem letzten Abgleich: Name, Beschreibung und Netz zu einer IPv4- oder IPv6-Adresse
     (``found: false``, wenn sie im IPAM nicht steht; ``network`` = Netz aus dem IPAM, in dem sie liegt)."""
-    hit = ipam.lookup(db).get(ip.strip())
+    hit = ipam.lookup(db).get(ipam.norm(ip))
     net = ipam.network_of(db, ip)
     return {"ip": ip.strip(), "found": bool(hit), **(hit or {}),
             "network": {k: v for k, v in net.items() if k != "addresses"} if net else None}
@@ -115,8 +115,9 @@ def api_lookup(ip: str, user: str = Depends(api_role("viewer")), db: Database = 
 @api.get("/ipam/networks/{network_id}/free")
 def api_free(network_id: str, count: int = 1, user: str = Depends(api_role("operator")),
              db: Database = Depends(get_db)):
-    """Nächste freie Adressen eines Netzes (frisch aus dem IPAM, ohne die in syschecker belegten), dazu Präfixlänge,
-    Gateway und VLAN – für Baupläne: ``network.ipv4.address`` = ip/prefixlen, ``network.ipam.network_id`` = Netz."""
+    """Nächste freie Adressen eines IPv4- oder IPv6-Netzes (frisch aus dem IPAM, ohne die in syschecker belegten),
+    dazu ``family``, Präfixlänge, Gateway und VLAN – für Baupläne: ``network.ipv4.address`` bzw.
+    ``network.ipv6.address`` = ip/prefixlen, ``network.ipam`` bzw. ``network.ipam6`` = {network_id, register}."""
     try:
         return ipam.free_ips(db, network_id, count)
     except ipam.IpamError as e:

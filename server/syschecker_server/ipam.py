@@ -18,6 +18,10 @@ Anbindungen:
 - **Intranet-API** (``/api/v1/ip-networks``, ``/api/v1/ip-entries``) mit dem API-Schlüssel eines Dienstkontos
   (``X-API-Key: tik_…``). Gateway und VLAN kommen aus dem Netz.
 
+IPv4 und IPv6: Netze beider Familien werden abgeglichen; im Bauplan gibt es die Auswahl für die statische IPv4- und
+die statische IPv6-Adresse getrennt (``network.ipam`` bzw. ``network.ipam6``). Die Intranet-API liefert IPv6-Netze,
+sobald sie ``subnet_ip`` als IPv6-Adresse und ``subnet_mask`` als Präfixlänge (z. B. 64) meldet.
+
 Netze und Adressen werden regelmäßig (Standard alle 15 Minuten) und auf Knopfdruck abgeglichen und als Stand
 gespeichert – die Seiten laden so ohne Wartezeit. Freie Adressen und die Prüfung vor dem Erstellen fragen das IPAM
 jedes Mal frisch.
@@ -139,10 +143,29 @@ def _request(cfg: dict, url: str, method: str = "GET", body: dict | None = None,
 
 
 def _net(prefix: str):
+    """IPv4- oder IPv6-Netz – None bei Unsinn."""
     try:
-        return ipaddress.IPv4Network(prefix, strict=False)
+        return ipaddress.ip_network(str(prefix).strip(), strict=False)
     except ValueError:
         return None
+
+
+def _addr(ip: str):
+    try:
+        return ipaddress.ip_address(str(ip).split("/")[0].strip())
+    except ValueError:
+        return None
+
+
+def _no_gw(gw: str) -> str:
+    """Leere Platzhalter (0.0.0.0, ::) sind kein Gateway."""
+    gw = str(gw or "").split("/")[0].strip()
+    return "" if gw in ("", "0.0.0.0", "::") or not _addr(gw) else str(_addr(gw))
+
+
+def _sort_key(n: dict):
+    net = _net(n["prefix"])
+    return (net.version, int(net.network_address), net.prefixlen)
 
 
 class NetBox:
@@ -175,21 +198,22 @@ class NetBox:
 
     def snapshot(self) -> list[dict]:
         nets = []
-        for p in self._all("/ipam/prefixes/?family=4"):
+        for p in self._all("/ipam/prefixes/"):
             status = ((p.get("status") or {}).get("value") or "") if isinstance(p.get("status"), dict) else ""
             if status == "container" or not _net(p.get("prefix") or ""):
                 continue
             vlan = p.get("vlan") or {}
             scope = p.get("scope") or p.get("site") or {}
             cf = p.get("custom_fields") or {}
-            gw = next((str(cf[k]).split("/")[0] for k in ("gateway", "default_gateway", "gw") if cf.get(k)), "")
-            nets.append({"id": str(p["id"]), "prefix": str(_net(p["prefix"])), "name": p.get("description") or
-                         str(_net(p["prefix"])), "vlan": vlan.get("vid"), "vlan_name": vlan.get("name") or "",
+            gw = next((_no_gw(cf[k]) for k in ("gateway", "default_gateway", "gw") if cf.get(k)), "")
+            net = _net(p["prefix"])
+            nets.append({"id": str(p["id"]), "prefix": str(net), "family": net.version, "name": p.get("description") or
+                         str(net), "vlan": vlan.get("vid"), "vlan_name": vlan.get("name") or "",
                          "gateway": gw, "site": (scope or {}).get("name") or "" if isinstance(scope, dict) else "",
                          "reserved": status == "reserved", "vrf": (p.get("vrf") or {}).get("id"), "addresses": []})
-        for a in self._all("/ipam/ip-addresses/?family=4"):
+        for a in self._all("/ipam/ip-addresses/"):
             try:
-                iface = ipaddress.IPv4Interface(a.get("address") or "")
+                iface = ipaddress.ip_interface(a.get("address") or "")
             except ValueError:
                 continue
             obj = a.get("assigned_object") or {}
@@ -217,7 +241,7 @@ class NetBox:
                 break
         return out
 
-    def find(self, ip: str) -> list[dict]:
+    def find(self, ip: str, net: dict | None = None) -> list[dict]:
         page = self._get(f"/ipam/ip-addresses/?address={urllib.parse.quote(ip)}") or {}
         out = []
         for a in page.get("results") or []:
@@ -258,16 +282,16 @@ class Intranet:
         net = _net(f"{n.get('subnet_ip')}/{n.get('subnet_mask')}")
         if not net:
             return None
-        gw = str(n.get("gateway_address") or "")
-        return {"id": str(n.get("id") or n.get("ip_networks_id")), "prefix": str(net),
+        return {"id": str(n.get("id") or n.get("ip_networks_id")), "prefix": str(net), "family": net.version,
                 "name": n.get("network_name") or str(net), "vlan": n.get("vlan_number"),
-                "vlan_name": n.get("vlan_name") or "", "gateway": "" if gw in ("", "0.0.0.0") else gw,
+                "vlan_name": n.get("vlan_name") or "", "gateway": _no_gw(n.get("gateway_address")),
                 "site": " · ".join(x for x in (n.get("building_name"), n.get("area_name")) if x),
                 "reserved": bool(n.get("reserved")), "addresses": []}
 
     @staticmethod
     def _entry(e: dict) -> dict:
-        return {"ip": str(e.get("ip_address") or ""), "name": e.get("device_name") or "",
+        ip = _addr(e.get("ip_address") or "")             # IPv6 in einheitlicher Schreibweise (2001:db8::5)
+        return {"ip": str(ip) if ip else str(e.get("ip_address") or ""), "name": e.get("device_name") or "",
                 "description": e.get("description") or "", "mac": e.get("mac_address") or ""}
 
     def snapshot(self) -> list[dict]:
@@ -280,20 +304,26 @@ class Intranet:
         return nets
 
     def free(self, net: dict, count: int, exclude: set[str]) -> list[str]:
-        used = {str(e.get("ip_address")) for e in
+        used = {self._entry(e)["ip"] for e in
                 self._get(f"/ip-entries?filter[network]={urllib.parse.quote(net['id'])}")}
         out = []
-        for ip in _net(net["prefix"]).hosts():
+        for n, ip in enumerate(_net(net["prefix"]).hosts()):  # IPv6: von vorn (::1, ::2 …), ohne Subnet-Router
             s = str(ip)
             if s not in used and s not in exclude and s != net.get("gateway"):
                 out.append(s)
                 if len(out) >= count:
                     break
+            if n > MAX_ADDRESSES + count:                    # riesiges IPv6-Netz, vorn alles belegt: nicht ewig suchen
+                break
         return out
 
-    def find(self, ip: str) -> list[dict]:
-        return [self._entry(e) for e in self._get(f"/ip-entries?q={urllib.parse.quote(ip)}")
-                if str(e.get("ip_address")) == ip]
+    def find(self, ip: str, net: dict | None = None) -> list[dict]:
+        # Mit bekanntem Netz alle Einträge des Netzes vergleichen – findet IPv6 auch in anderer Schreibweise
+        # (2001:DB8:0::5 statt 2001:db8::5), die eine Textsuche verfehlen würde
+        want = _addr(ip)
+        path = (f"/ip-entries?filter[network]={urllib.parse.quote(net['id'])}" if net
+                else f"/ip-entries?q={urllib.parse.quote(ip)}")
+        return [x for x in (self._entry(e) for e in self._get(path)) if want and _addr(x["ip"]) == want]
 
     def create(self, net: dict, ip: str, name: str, description: str, mac: str) -> None:
         body = {"ip_address": ip, "fk_ip_networks_id": int(net["id"]), "device_name": name,
@@ -313,7 +343,7 @@ def _most_specific(nets: list[dict], ip) -> dict | None:
     best = None
     for n in nets:
         net = _net(n["prefix"])
-        if net and ip in net and (best is None or net.prefixlen > _net(best["prefix"]).prefixlen):
+        if net and net.version == ip.version and ip in net and (best is None or net.prefixlen > _net(best["prefix"]).prefixlen):
             best = n
     return best
 
@@ -347,7 +377,9 @@ def sync(db: Database, by: str = "", manual: bool = False) -> dict:
         tasks.log_line(db, tid, f"Fehler: {e}")
         tasks.finish(db, tid, False, str(e)[:300])
         raise
-    nets.sort(key=lambda n: (int(_net(n["prefix"]).network_address), _net(n["prefix"]).prefixlen))
+    for n in nets:
+        n.setdefault("family", _net(n["prefix"]).version)
+    nets.sort(key=_sort_key)
     snap = {"fetched_at": int(time.time()), "error": "", "provider": cfg["provider"], "networks": nets}
     db.set_setting("ipam_snapshot", json.dumps(snap))
     count = sum(len(n["addresses"]) for n in nets)
@@ -379,8 +411,13 @@ def scheduled_task(db: Database):
     return tick
 
 
-def networks(db: Database) -> list[dict]:
-    return snapshot(db).get("networks") or []
+def networks(db: Database, family: int | None = None) -> list[dict]:
+    """Netze aus dem letzten Abgleich – mit ``family`` (4 oder 6) nur diese Familie."""
+    nets = snapshot(db).get("networks") or []
+    for n in nets:                                   # Stände aus älteren Versionen hatten noch kein „family“
+        if "family" not in n:
+            n["family"] = (_net(n["prefix"]) or ipaddress.IPv4Network("0.0.0.0/0")).version
+    return [n for n in nets if family is None or n["family"] == family]
 
 
 def network(db: Database, network_id: str) -> dict | None:
@@ -395,25 +432,23 @@ def network_label(n: dict) -> str:
 
 
 def used_ips(db: Database) -> set[str]:
-    return {a["ip"] for n in networks(db) for a in n["addresses"]}
+    return {norm(a["ip"]) for n in networks(db) for a in n["addresses"]}
 
 
 def lookup(db: Database) -> dict[str, dict]:
-    """IP -> {"name", "description", "network", "network_id"} aus dem letzten Abgleich (Rückwärtsauflösung)."""
+    """IP -> {"name", "description", "network", "network_id"} aus dem letzten Abgleich (Rückwärtsauflösung).
+    IPv6-Adressen in einheitlicher Schreibweise (``ipaddress``), damit 2001:DB8:0::5 und 2001:db8::5 gleich sind."""
     out = {}
     for n in networks(db):
         for a in n["addresses"]:
-            out[a["ip"]] = {"name": a["name"], "description": a["description"], "network": n["name"],
+            out[norm(a["ip"])] = {"name": a["name"], "description": a["description"], "network": n["name"],
                             "network_id": n["id"]}
     return out
 
 
 def network_of(db: Database, ip: str) -> dict | None:
-    try:
-        addr = ipaddress.IPv4Address(str(ip).split("/")[0])
-    except ValueError:
-        return None
-    return _most_specific(networks(db), addr)
+    addr = _addr(ip)
+    return _most_specific(networks(db), addr) if addr else None
 
 
 def short(name: str) -> str:
@@ -424,58 +459,87 @@ def short(name: str) -> str:
 # Freie Adressen, Prüfen und Eintragen
 # --------------------------------------------------------------------------
 
+def norm(ip: str) -> str:
+    """Einheitliche Schreibweise einer Adresse (IPv6 klein und gekürzt) – unverändert, wenn keine Adresse."""
+    a = _addr(ip)
+    return str(a) if a else str(ip or "").split("/")[0].strip()
+
+
 def free_ips(db: Database, network_id: str, count: int = 1) -> dict:
-    """Nächste freie Adressen eines Netzes – frisch aus dem IPAM, ohne die in syschecker belegten (Hosts, Baupläne)."""
+    """Nächste freie Adressen eines Netzes – frisch aus dem IPAM, ohne die in syschecker belegten (Hosts, Baupläne).
+    Für IPv4- und IPv6-Netze; ``family`` sagt, welches."""
     from .series import taken_ips
     cfg = config(db)
     net = network(db, network_id)
     if not net:
         raise IpamError("Netz nicht im IPAM-Stand – erst abgleichen")
     count = max(1, min(int(count or 1), 256))
-    ips = provider(cfg).free(net, count, taken_ips(db, with_ipam=False))
+    taken = {norm(ip) for ip in taken_ips(db, with_ipam=False, family=None)}
+    ips = [norm(ip) for ip in provider(cfg).free(net, count, taken)]
     return {"network": net["id"], "prefix": net["prefix"], "prefixlen": _net(net["prefix"]).prefixlen,
-            "gateway": net["gateway"], "vlan": net.get("vlan"), "ips": ips}
+            "family": net["family"], "gateway": net["gateway"], "vlan": net.get("vlan"), "ips": ips}
 
 
-def _plan_ip(plan: dict) -> str:
-    v4 = (plan.get("network") or {}).get("ipv4") or {}
-    return str(v4.get("address") or "").split("/")[0] if v4.get("mode") == "static" else ""
+def _plan_addrs(plan: dict) -> list[tuple[str, dict]]:
+    """Statische Adressen eines Bauplans mit dem jeweiligen IPAM-Bezug: [(ip, ref)] – IPv4 (``network.ipam``) und
+    IPv6 (``network.ipam6``)."""
+    netcfg = plan.get("network") or {}
+    out = []
+    for fam, ref_key in (("ipv4", "ipam"), ("ipv6", "ipam6")):
+        cfg = netcfg.get(fam) or {}
+        if cfg.get("mode") == "static" and cfg.get("address"):
+            out.append((norm(cfg["address"]), netcfg.get(ref_key) or {}))
+    return out
 
 
-def register(db: Database, plan: dict, plan_id: int | None = None, by: str = "", note=None) -> str:
-    """Adresse eines Bauplans im IPAM prüfen und eintragen. Steht sie dort unter einem anderen Namen: IpamError
-    (nichts wird geändert). Gleicher Name: schon eingetragen. Als Aufgabe unter Jobs."""
+def _conflict(ip: str, found: list[dict], host: str) -> None:
+    other = [f for f in found if short(f["name"]) != short(host)]
+    if other:
+        raise IpamConflict(f"{ip} ist im IPAM schon vergeben an „{other[0]['name'] or other[0]['description'] or '?'}“")
+
+
+def register(db: Database, plan: dict, plan_id: int | None = None, by: str = "", note=None,
+             only_flagged: bool = False) -> str:
+    """Adressen eines Bauplans (IPv4 und IPv6) im IPAM prüfen und eintragen. Steht eine dort unter einem anderen
+    Namen: IpamConflict (nichts wird geändert). Gleicher Name: schon eingetragen. Als Aufgabe unter Jobs.
+    ``only_flagged``: nur die Adressen, bei denen „im IPAM eintragen“ gewählt ist."""
     cfg = config(db)
-    ip, host = _plan_ip(plan), plan.get("hostname") or ""
-    if not ip:
-        raise IpamError("Bauplan ohne feste IPv4-Adresse – nichts einzutragen")
+    host = plan.get("hostname") or ""
+    addrs = [(ip, ref) for ip, ref in _plan_addrs(plan) if not only_flagged or ref.get("register")]
+    if not addrs:
+        raise IpamError("Bauplan ohne feste IPv4- oder IPv6-Adresse – nichts einzutragen")
     prov = provider(cfg)
-    ref = (plan.get("network") or {}).get("ipam") or {}
-    net = network(db, ref.get("network_id")) if ref.get("network_id") else None
-    net = net or network_of(db, ip)
-    if not net:
-        raise IpamError(f"{ip} liegt in keinem Netz aus dem IPAM")
-    tid = tasks.start(db, "ipam_register", f"IPAM: {ip} für {host} eintragen", by, target=host,
+    todo = []
+    for ip, ref in addrs:
+        net = (network(db, ref.get("network_id")) if ref.get("network_id") else None) or network_of(db, ip)
+        if not net:
+            raise IpamError(f"{ip} liegt in keinem Netz aus dem IPAM")
+        todo.append((ip, net))
+    label = " und ".join(ip for ip, _ in todo)
+    tid = tasks.start(db, "ipam_register", f"IPAM: {label} für {host} eintragen", by, target=host,
                       target_url=f"/plans/{plan_id}" if plan_id else "/network#ipam")
+    msgs = []
     try:
-        found = prov.find(ip)
-        other = [f for f in found if short(f["name"]) != short(host)]
-        if other:
-            raise IpamConflict(f"{ip} ist im IPAM schon vergeben an „{other[0]['name'] or other[0]['description'] or '?'}“")
-        if found:
-            msg = f"{ip} steht im IPAM schon als {host} ({net['name']})"
-        else:
-            desc = f"syschecker: Bauplan #{plan_id}" if plan_id else "syschecker"
-            prov.create(net, ip, host, desc, plan.get("mac") or "")
-            msg = f"{ip} im IPAM als {host} eingetragen ({net['name']})"
-        tasks.log_line(db, tid, msg)
-        tasks.finish(db, tid, True, msg)
+        found = {ip: prov.find(ip, net) for ip, net in todo}
+        for ip, _ in todo:                            # erst alles prüfen, dann eintragen – kein halber Stand
+            _conflict(ip, found[ip], host)
+        for ip, net in todo:
+            if found[ip]:
+                msgs.append(f"{ip} steht im IPAM schon als {host} ({net['name']})")
+            else:
+                desc = f"syschecker: Bauplan #{plan_id}" if plan_id else "syschecker"
+                prov.create(net, ip, host, desc, plan.get("mac") or "")
+                msgs.append(f"{ip} im IPAM als {host} eingetragen ({net['name']})")
+            tasks.log_line(db, tid, msgs[-1])
+        msg = "; ".join(msgs)
+        tasks.finish(db, tid, True, msg[:300])
     except IpamError as e:
         tasks.log_line(db, tid, f"Fehler: {e}")
         tasks.finish(db, tid, False, str(e)[:300])
         raise
     if note:
-        note(msg)
+        for m in msgs:
+            note(m)
     try:
         sync(db)                                       # neuer Eintrag gleich auf der Netzwerk-Seite
     except IpamError:
@@ -487,25 +551,29 @@ def before_build(db: Database, plan_id: int, plan: dict, note) -> None:
     """Vor dem Klonen einer VM: Konflikt im IPAM → IpamError (keine VM). Mit „im IPAM eintragen“ wird eingetragen.
     Ist das IPAM nicht erreichbar, nur ein Hinweis – Bereitstellungen hängen nicht am IPAM."""
     cfg = config(db)
-    ip = _plan_ip(plan)
-    if not configured(cfg) or not ip:
+    addrs = _plan_addrs(plan)
+    if not configured(cfg) or not addrs:
         return
-    ref = (plan.get("network") or {}).get("ipam") or {}
+    host = plan.get("hostname") or ""
     try:
-        if ref.get("register"):
-            register(db, plan, plan_id, "syschecker", note)
-            return
-        found = provider(cfg).find(ip)
-    except IpamConflict:
-        raise
+        prov = provider(cfg)
+        found = {ip: prov.find(ip, (network(db, ref.get("network_id")) if ref.get("network_id") else None)
+                               or network_of(db, ip)) for ip, ref in addrs}
     except IpamError as e:
-        note(f"Hinweis: IPAM nicht erreichbar oder ohne Netz für {ip} ({e}) – VM wird trotzdem erstellt")
+        note(f"Hinweis: IPAM nicht erreichbar ({e}) – VM wird trotzdem erstellt")
         return
-    other = [f for f in found if short(f["name"]) != short(plan.get("hostname"))]
-    if other:
-        raise IpamConflict(f"{ip} ist im IPAM schon vergeben an „{other[0]['name'] or other[0]['description'] or '?'}“")
-    if not found:
-        note(f"Hinweis: {ip} ist im IPAM noch nicht eingetragen")
+    for ip, _ in addrs:
+        _conflict(ip, found[ip], host)
+    if any(ref.get("register") for _, ref in addrs):
+        try:
+            register(db, plan, plan_id, "syschecker", note, only_flagged=True)
+        except IpamConflict:
+            raise
+        except IpamError as e:
+            note(f"Hinweis: im IPAM nicht eingetragen ({e}) – VM wird trotzdem erstellt")
+    for ip, ref in addrs:
+        if not found[ip] and not ref.get("register"):
+            note(f"Hinweis: {ip} ist im IPAM noch nicht eingetragen")
 
 
 # --------------------------------------------------------------------------
@@ -513,21 +581,25 @@ def before_build(db: Database, plan_id: int, plan: dict, note) -> None:
 # --------------------------------------------------------------------------
 
 def annotate(db: Database, rows: list[dict], subnets: list[dict]) -> list[dict]:
-    """Adressen der Agents mit dem IPAM abgleichen (in place) und die IPAM-Netze mit Belegung liefern."""
+    """Adressen der Agents mit dem IPAM abgleichen (in place) und die IPAM-Netze mit Belegung liefern.
+    IPv6: Name und Netz wie bei IPv4, aber „fehlt im IPAM“ nur bei IPv4 – automatische IPv6-Adressen (SLAAC,
+    Privacy Extensions) wechseln und gehören nicht ins IPAM; Link-local (fe80::) wird übergangen."""
     nets = networks(db)
     if not nets:
         return []
     names = lookup(db)
     seen: dict[str, list] = {n["id"]: [] for n in nets}
     for r in rows:
-        if ":" in str(r.get("address") or ""):
+        addr = _addr(r.get("address") or "")
+        if not addr or addr.is_link_local or addr.is_loopback:
             continue
-        hit = names.get(r["address"])
-        net = network_of(db, r["address"]) if not hit else network(db, hit["network_id"])
+        key = str(addr)
+        hit = names.get(key)
+        net = network_of(db, key) if not hit else network(db, hit["network_id"])
         if hit:
             r["ipam_name"] = hit["name"] or hit["description"]
             r["ipam_state"] = "ok" if not hit["name"] or short(hit["name"]) == short(r["hostname"]) else "name"
-        elif net and not r.get("virtual"):
+        elif net and not r.get("virtual") and addr.version == 4:
             r["ipam_state"] = "missing"
         if net:
             seen[net["id"]].append(r)
@@ -537,10 +609,13 @@ def annotate(db: Database, rows: list[dict], subnets: list[dict]) -> list[dict]:
     out = []
     for n in nets:
         net = _net(n["prefix"])
-        size = net.num_addresses - (2 if net.prefixlen < 31 else 0)
-        missing = sorted({r["address"] for r in seen[n["id"]] if r.get("ipam_state") == "missing"},
-                         key=lambda a: int(ipaddress.IPv4Address(a)))
+        if net.version == 4:
+            size = net.num_addresses - (2 if net.prefixlen < 31 else 0)
+        else:
+            size = net.num_addresses if net.prefixlen >= 112 else 0   # /64 & Co.: Belegung in Prozent sinnlos
+        missing = sorted({norm(r["address"]) for r in seen[n["id"]] if r.get("ipam_state") == "missing"},
+                         key=lambda a: int(ipaddress.ip_address(a)))
         out.append({**{k: v for k, v in n.items() if k != "addresses"}, "label": network_label(n), "size": size,
-                    "registered": len(n["addresses"]), "seen": len({r["address"] for r in seen[n["id"]]}),
+                    "registered": len(n["addresses"]), "seen": len({norm(r["address"]) for r in seen[n["id"]]}),
                     "missing": missing, "pct": round(len(n["addresses"]) / size * 100, 1) if size else 0})
     return out

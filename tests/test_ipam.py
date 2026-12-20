@@ -80,6 +80,10 @@ def netbox():
         if path == "/api/ipam/ip-addresses/" and method == "POST":
             st["ips"].append(body)
             return 201, dict(body, id=99)
+        if path == "/api/ipam/prefixes/5/available-ips/":
+            used = {i["address"].split("/")[0] for i in st["ips"]}
+            free = [f"2001:db8:10::{n:x}/64" for n in range(2, 400) if f"2001:db8:10::{n:x}" not in used]
+            return 200, [{"address": a, "family": 6} for a in free[:int(q.get("limit", 50))]]
         if path == "/api/ipam/prefixes/1/available-ips/":
             used = {i["address"].split("/")[0] for i in st["ips"]}
             free = [f"10.0.10.{n}/24" for n in range(2, 255) if f"10.0.10.{n}" not in used]
@@ -308,3 +312,95 @@ def test_api(api, app, intranet):
     pid = api.post("/api/v1/plans", json=plan).json()["plan_id"]
     assert api.post(f"/api/v1/plans/{pid}/ipam").status_code == 409
     assert api.post("/api/v1/plans/999999/ipam").status_code == 404
+
+
+def report_ips(client, hostname, addrs):
+    """Agent-Bericht mit mehreren Adressen [(ip, prefix, family)] auf ens18."""
+    from conftest import enroll, make_report
+    token = enroll(client, hostname)["agent_token"]
+    rep = make_report(hostname)
+    rep["net"] = {"interfaces": [{"name": "ens18", "kind": "ether", "mac": "bc:24:11:00:00:02",
+                                  "addresses": [{"address": ip, "prefix": pl, "family": fam, "scope": "global"}
+                                                for ip, pl, fam in addrs]}]}
+    r = client.post("/api/v1/agent/report", json=rep, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200, r.text
+
+
+V6_PREFIX = {"id": 5, "prefix": "2001:db8:10::/64", "description": "Server v6", "status": {"value": "active"},
+             "vlan": {"vid": 10, "name": "Server"}, "custom_fields": {"gateway": "2001:db8:10::1"}}
+
+
+def test_ipv6_netbox_plan_and_network_page(web, client, app, netbox):
+    netbox.state["prefixes"].append(V6_PREFIX)
+    netbox.state["ips"] += [{"address": "2001:db8:10::20/64", "dns_name": "nas-01.firma.lan"},
+                            {"address": "2001:db8:10::21/64", "assigned_object": {"virtual_machine": {"name": "web01"}}}]
+    connect(web, "netbox", netbox.url, "nb-token")
+    db = app.state.db
+    v6 = ipam.networks(db, family=6)
+    assert [n["prefix"] for n in v6] == ["2001:db8:10::/64"] and v6[0]["gateway"] == "2001:db8:10::1"
+    assert v6[0]["family"] == 6 and all(n["family"] == 4 for n in ipam.networks(db, family=4))
+    assert ipam.lookup(db)["2001:db8:10::20"]["name"] == "nas-01.firma.lan"
+    assert ipam.network_of(db, "2001:DB8:10:0::99")["id"] == "5"        # Schreibweise egal
+    # Netzwerk-Seite: Name aus dem IPAM auch für IPv6; automatische IPv6-Adressen gelten nicht als „fehlt“
+    report_ips(client, "web01", [("10.0.10.21", 24, "inet"), ("2001:db8:10::21", 64, "inet6"),
+                                 ("2001:db8:10:0:be24:11ff:fe00:2", 64, "inet6"), ("fe80::be24:11ff:fe00:2", 64, "inet6")])
+    from fastapi.testclient import TestClient
+    api = TestClient(app, headers={"Authorization": "Bearer api-456"})
+    net = api.get("/api/v1/network").json()
+    rows = {a["address"]: a for s in net["subnets"] for a in s["members"]}
+    assert rows["2001:db8:10::21"]["ipam_state"] == "ok" and rows["2001:db8:10::21"]["ipam_name"] == "web01"
+    assert "ipam_state" not in rows.get("2001:db8:10:0:be24:11ff:fe00:2", {})
+    assert net["ipam"]["missing"] == 0
+    nets = {n["prefix"]: n for n in net["ipam"]["networks"]}
+    assert nets["2001:db8:10::/64"]["size"] == 0 and nets["2001:db8:10::/64"]["seen"] == 2
+    page = web.get("/network").text
+    assert "Server v6" in page and "2 im IPAM · 2 von Agents gemeldet" in page
+    # Bauplan: eigene Auswahl für IPv6, nur IPv6-Netze darin
+    form = web.get("/plans/new").text
+    assert "IPv6-Netz aus dem IPAM" in form and 'name="ipam6_network"' in form
+    v4sel = form.split('name="ipam_network"')[1].split("</select>")[0]
+    v6sel = form.split('name="ipam6_network"')[1].split("</select>")[0]
+    assert "2001:db8:10::/64" in v6sel and "2001:db8:10::/64" not in v4sel and "10.0.10.0/24" not in v6sel
+    free = web.get("/ipam/free", params={"network": "5", "count": "2"}).json()
+    assert free == {"network": "5", "prefix": "2001:db8:10::/64", "prefixlen": 64, "family": 6,
+                    "gateway": "2001:db8:10::1", "vlan": 10, "ips": ["2001:db8:10::2", "2001:db8:10::3"]}
+    pid = create_plan(web, ipv6_mode="static", ipv6_address="2001:db8:10::30/64", ipv6_gateway="2001:db8:10::1",
+                      ipam6_network="5", ipam6_label="Server v6 · 2001:db8:10::/64 · VLAN 10", ipam6_register="1")
+    plan = db.get_plan(pid)["plan"]
+    assert plan["network"]["ipam6"] == {"network_id": "5", "label": "Server v6 · 2001:db8:10::/64 · VLAN 10",
+                                        "register": True}
+    page = web.get(f"/plans/{pid}").text
+    assert "IPAM (IPv6)" in page and "wird beim Erstellen der VM eingetragen" in page
+    edit = web.get(f"/plans/{pid}/edit").text
+    assert '<option value="5" data-prefix="2001:db8:10::/64" data-gw="2001:db8:10::1" data-vlan="10" selected>' in edit
+    r = web.post(f"/plans/{pid}/ipam", follow_redirects=False)
+    assert "msg=" in r.headers["location"], r.headers["location"]
+    post = [b for m, p, q, b, h in netbox.calls if m == "POST"]
+    assert post[-1]["address"] == "2001:db8:10::30/64" and post[-1]["dns_name"] == "web01"
+    # IPv6 belegt in syschecker → nicht mehr frei
+    assert "2001:db8:10::30" in series.taken_ips(db, with_ipam=False, family=6)
+    assert "2001:db8:10::30" not in series.taken_ips(db, with_ipam=False)          # Serien: nur IPv4
+
+
+def test_ipv6_intranet_and_conflict_before_build(app, web, intranet):
+    intranet.state["networks"].append({"id": 3, "ip_networks_id": 3, "subnet_ip": "2001:db8:30::", "subnet_mask": 64,
+                                       "network_name": "DMZ v6", "gateway_address": "::", "reserved": False})
+    intranet.state["entries"].append({"id": 9, "ip_address": "2001:DB8:30::5", "device_name": "mail01",
+                                      "fk_ip_networks_id": 3})
+    connect(web, "intranet", intranet.url, "tik_geheim")
+    db = app.state.db
+    net = ipam.network(db, "3")
+    assert net["family"] == 6 and net["prefix"] == "2001:db8:30::/64" and net["gateway"] == ""
+    assert ipam.lookup(db)["2001:db8:30::5"]["name"] == "mail01"
+    assert ipam.free_ips(db, "3", 2)["ips"] == ["2001:db8:30::1", "2001:db8:30::2"]
+    notes = []
+    plan = {"hostname": "app30", "network": {"ipv4": {"mode": "dhcp"},
+                                             "ipv6": {"mode": "static", "address": "2001:db8:30::5/64"}}}
+    with pytest.raises(ipam.IpamConflict, match="mail01"):
+        ipam.before_build(db, 1, plan, notes.append)
+    plan["network"]["ipv6"]["address"] = "2001:db8:30::6/64"
+    plan["network"]["ipam6"] = {"network_id": "3", "register": True}
+    ipam.before_build(db, 1, plan, notes.append)
+    entry = intranet.state["entries"][-1]
+    assert entry["ip_address"] == "2001:db8:30::6" and entry["fk_ip_networks_id"] == 3
+    assert any("2001:db8:30::6 im IPAM als app30 eingetragen" in n for n in notes)

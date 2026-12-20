@@ -1482,7 +1482,9 @@
   "zypper search: Ausgabe nicht lesbar ({0})": "zypper search: output not readable ({0})",
   "„{0}“ auf {1} ({2}) – Job #{3}": "“{0}” on {1} ({2}) – job #{3}",
   "Ohne Fehler: {0}": "Without errors: {0}",
-  "Der Host erreicht {0} über SSH (Port {1}) nicht – meist sperrt eine Firewall ausgehende Verbindungen auf Port {2}, oder das Netz war gestört.": "The host cannot reach {0} via SSH (port {1}) – usually a firewall blocks outgoing connections on port {2}, or the network was disrupted."
+  "Der Host erreicht {0} über SSH (Port {1}) nicht – meist sperrt eine Firewall ausgehende Verbindungen auf Port {2}, oder das Netz war gestört.": "The host cannot reach {0} via SSH (port {1}) – usually a firewall blocks outgoing connections on port {2}, or the network was disrupted.",
+  "Hinweis: IPAM nicht erreichbar ({0}) – VM wird trotzdem erstellt": "Note: IPAM not reachable ({0}) – the VM is created anyway",
+  "Hinweis: im IPAM nicht eingetragen ({0}) – VM wird trotzdem erstellt": "Note: not registered in the IPAM ({0}) – the VM is created anyway"
  },
  "strings": {
   "    Mit Domäne und LAPS ersetzt Windows LAPS es nach dem Beitritt durch ein eigenes je VM.": "    With a domain and LAPS, Windows LAPS replaces it after the join with its own password per VM.",
@@ -5171,15 +5173,12 @@
   "Intranet-API": "Intranet API",
   "Intranet-API: unerwartete Antwort (data fehlt) – Adresse prüfen": "Intranet API: unexpected response (data missing) – check the address",
   "Kein IPAM angebunden": "No IPAM connected",
-  "Letzter Abgleich mit dem IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` und ``networks`` (id, prefix, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]).": "Last sync with the IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` and ``networks`` (id, prefix, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]).",
   "Mit NetBox oder der eigenen Intranet-API stehen hier alle Netze mit VLAN, Gateway und Belegung, und zu jeder Adresse der Name aus dem IPAM. Im Bauplan wählst du dann das Netz statt die IP einzutippen.": "With NetBox or your own intranet API, all networks with VLAN, gateway and usage appear here, and every address shows its name from the IPAM. In the build plan you then pick the network instead of typing the IP.",
   "NetBox: unerwartete Antwort (results fehlt) – Adresse prüfen": "NetBox: unexpected response (results missing) – check the address",
   "Netz nicht im IPAM-Stand – erst abgleichen": "Network not in the IPAM data – sync first",
   "Netze und Adressen jetzt abgleichen (sonst im eingestellten Abstand) – erscheint unter Jobs.": "Sync networks and addresses now (otherwise at the configured interval) – shows up under Jobs.",
   "Netze und vergebene Adressen aus NetBox oder der eigenen Intranet-API – für die Netzwerk-Seite und die Baupläne.": "Networks and assigned addresses from NetBox or your own intranet API – for the network page and the build plans.",
   "Netz|Netze": "network|networks",
-  "Nächste freie Adressen eines Netzes (frisch aus dem IPAM, ohne die in syschecker belegten), dazu Präfixlänge, Gateway und VLAN – für Baupläne: ``network.ipv4.address`` = ip/prefixlen, ``network.ipam.network_id`` = Netz.": "Next free addresses of a network (fresh from the IPAM, without those used in syschecker), plus prefix length, gateway and VLAN – for build plans: ``network.ipv4.address`` = ip/prefixlen, ``network.ipam.network_id`` = network.",
-  "Rückwärtsauflösung aus dem letzten Abgleich: Name, Beschreibung und Netz zu einer IPv4-Adresse (``found: false``, wenn sie im IPAM nicht steht; ``network`` = Netz aus dem IPAM, in dem sie liegt).": "Reverse lookup from the last sync: name, description and network for an IPv4 address (``found: false`` if it is not in the IPAM; ``network`` = network from the IPAM it belongs to).",
   "Teiländerung, z. B. {\"enabled\": true, \"provider\": \"netbox\" | \"intranet\", \"url\": \"https://netbox.firma.lan\", \"token\": \"…\", \"fingerprint\": \"\", \"register\": true, \"interval_minutes\": 15}. Token leer = unverändert, ``token_clear`` löscht es.": "Partial update, e.g. {\"enabled\": true, \"provider\": \"netbox\" | \"intranet\", \"url\": \"https://netbox.example.lan\", \"token\": \"…\", \"fingerprint\": \"\", \"register\": true, \"interval_minutes\": 15}. Empty token = unchanged, ``token_clear`` deletes it.",
   "Verbindung prüfen und gleich abgleichen.": "Check the connection and sync right away.",
   "Auch Pakete, die noch auf keinem Host installiert sind": "Including packages not yet installed on any host",
@@ -5213,7 +5212,17 @@
   "Das Repository gibt es unter dieser Adresse nicht, oder der Deploy-Key hat keinen Zugriff darauf.": "There is no repository at this address, or the deploy key has no access to it.",
   "Der Git-Server lehnt den Schlüssel ab – den Deploy-Key des Projekts beim Repository hinterlegen (Lesezugriff genügt).": "The Git server rejects the key – add the project's deploy key to the repository (read access is enough).",
   "Der Host-Schlüssel des Git-Servers ist unbekannt oder hat sich geändert – erst prüfen, dann in known_hosts eintragen.": "The Git server's host key is unknown or has changed – check it first, then add it to known_hosts.",
-  "Der Name des Git-Servers lässt sich nicht auflösen – DNS des Hosts prüfen.": "The Git server's name cannot be resolved – check the host's DNS."
+  "Der Name des Git-Servers lässt sich nicht auflösen – DNS des Hosts prüfen.": "The Git server's name cannot be resolved – check the host's DNS.",
+  "Bauplan ohne feste IPv4- oder IPv6-Adresse – nichts einzutragen": "Build plan without a static IPv4 or IPv6 address – nothing to register",
+  "IPv6-Netz aus dem IPAM": "IPv6 network from IPAM",
+  "Maske und Gateway kommen aus dem IPAM, die Adresse ist dort und in syschecker frei.": "Mask and gateway come from the IPAM; the address is free there and in syschecker.",
+  "Netz aus dem IPAM": "Network from IPAM",
+  "Nächste freie IP": "Next free IP",
+  "Nächste freie IPv6": "Next free IPv6",
+  "Präfix und Gateway kommen aus dem IPAM, die Adresse ist dort und in syschecker frei.": "Prefix and gateway come from the IPAM; the address is free there and in syschecker.",
+  "Letzter Abgleich mit dem IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` und ``networks`` (id, prefix, family 4|6, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]).": "Last sync with the IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` and ``networks`` (id, prefix, family 4|6, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]).",
+  "Nächste freie Adressen eines IPv4- oder IPv6-Netzes (frisch aus dem IPAM, ohne die in syschecker belegten), dazu ``family``, Präfixlänge, Gateway und VLAN – für Baupläne: ``network.ipv4.address`` bzw. ``network.ipv6.address`` = ip/prefixlen, ``network.ipam`` bzw. ``network.ipam6`` = {network_id, register}.": "Next free addresses of an IPv4 or IPv6 network (fresh from the IPAM, excluding those used in syschecker), plus ``family``, prefix length, gateway and VLAN – for build plans: ``network.ipv4.address`` or ``network.ipv6.address`` = ip/prefixlen, ``network.ipam`` or ``network.ipam6`` = {network_id, register}.",
+  "Rückwärtsauflösung aus dem letzten Abgleich: Name, Beschreibung und Netz zu einer IPv4- oder IPv6-Adresse (``found: false``, wenn sie im IPAM nicht steht; ``network`` = Netz aus dem IPAM, in dem sie liegt).": "Reverse lookup from the last sync: name, description and network of an IPv4 or IPv6 address (``found: false`` if it is not in the IPAM; ``network`` = IPAM network it belongs to)."
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -9518,7 +9527,6 @@
   "IPAM abfragen": "Query IPAM",
   "Im IPAM": "In IPAM",
   "Im IPAM eintragen": "Register in IPAM",
-  "Im IPAM sind noch keine IPv4-Netze – oder es wurde noch nicht abgeglichen.": "There are no IPv4 networks in the IPAM yet – or it has not been synced yet.",
   "Im IPAM steht ein anderer Name": "The IPAM has a different name",
   "Letzter Abgleich fehlgeschlagen: {0}": "Last sync failed: {0}",
   "Maske und Gateway kommen aus dem IPAM, die Adresse ist dort und in syschecker frei.": "Mask and gateway come from the IPAM; the address is free there and in syschecker.",
@@ -9529,7 +9537,6 @@
   "SHA-256, nur bei selbst signiertem Zertifikat": "SHA-256, only for a self-signed certificate",
   "Verhalten": "Behavior",
   "Zertifikat-Fingerprint": "Certificate fingerprint",
-  "[[0]]Frage das IPAM …[[1]][[2]]In diesem Netz ist keine Adresse mehr frei.[[3]] [[4]]Frei im IPAM und in syschecker:[[5]][[6]]IPAM nicht erreichbar:[[7]]": "[[0]]Asking the IPAM …[[1]][[2]]No address is free in this network any more.[[3]] [[4]]Free in the IPAM and in syschecker:[[5]][[6]]IPAM not reachable:[[7]]",
   "[[0]]eingetragen[[1]] {0}": "[[0]]registered[[1]] {0}",
   "alles eingetragen": "all registered",
   "beim Erstellen der VM im IPAM eintragen (Hostname, MAC, Bauplan)": "register in the IPAM when the VM is created (hostname, MAC, build plan)",
@@ -9568,6 +9575,13 @@
   "{0} [[0]]auf [[1]]{1}[[2]]": "{0} [[0]]on [[1]]{1}[[2]]",
   "· [[0]]Job #{0}[[1]][[2]]": "· [[0]]job #{0}[[1]][[2]]",
   "· [[0]]Treffer ansehen und in den Katalog aufnehmen[[1]]": "· [[0]]View results and add them to the catalog[[1]]",
-  "🔍 In Paketquellen suchen": "🔍 Search package sources"
+  "🔍 In Paketquellen suchen": "🔍 Search package sources",
+  "Frage das IPAM …": "Asking the IPAM …",
+  "Frei im IPAM und in syschecker:": "Free in the IPAM and in syschecker:",
+  "IPAM ({0})": "IPAM ({0})",
+  "IPAM nicht erreichbar:": "IPAM not reachable:",
+  "In diesem Netz ist keine Adresse mehr frei.": "No address is free in this network any more.",
+  "Im IPAM sind noch keine Netze – oder es wurde noch nicht abgeglichen.": "There are no networks in the IPAM yet – or it has not been synced.",
+  "{0} im IPAM · {1} von Agents gemeldet": "{0} in IPAM · {1} reported by agents"
  }
 }

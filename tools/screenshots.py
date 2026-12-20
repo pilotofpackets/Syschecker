@@ -359,7 +359,12 @@ def seed_ipam(db) -> None:
                        a("10.20.1.102", "lxws02"), a("10.20.1.103", "lxws03")]},
         {"id": "30", "prefix": "10.30.0.0/24", "name": "DMZ", "vlan": 30, "vlan_name": "dmz", "gateway": "10.30.0.1",
          "site": "Rechenzentrum Berlin", "reserved": True, "vrf": None, "addresses": [a("10.30.0.1", "gw-dmz")]},
+        {"id": "11", "prefix": "2001:db8:10::/64", "name": "Server (IPv6)", "vlan": 10, "vlan_name": "srv",
+         "gateway": "2001:db8:10::1", "site": "Rechenzentrum Berlin", "reserved": False, "vrf": None,
+         "addresses": [a("2001:db8:10::1", "gw-srv", "Gateway"), a("2001:db8:10::11", "web01.firma.lan")]},
     ]
+    for n in nets:
+        n["family"] = 6 if ":" in n["prefix"] else 4
     db.set_setting("ipam_snapshot", json.dumps({"fetched_at": int(time.time()) - 300, "error": "",
                                                 "provider": "netbox", "networks": nets}))
 

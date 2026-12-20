@@ -5,14 +5,16 @@ syschecker reads networks and assigned addresses from an IPAM and uses them in t
 - **Network page** (*Network & IP addresses*, `/network`): every address reported by the agents shows its name from
   the IPAM (reverse lookup). Addresses inside an IPAM network that are **missing** there or recorded under a
   **different name** are flagged. The **IPAM** tab lists all networks with VLAN, gateway, site and utilisation.
-- **Build plan** (*New host*, *Edit build plan*, app): with static IPv4 you choose **“Network from IPAM”** instead of
-  typing IP, netmask and gateway. syschecker fills in netmask, gateway and VLAN; **“Next free IP”** suggests an address
+- **Build plan** (*New host*, *Edit build plan*, app): with static IPv4 or IPv6 you choose **“Network from IPAM”**
+  instead of typing IP, netmask and gateway. syschecker fills in netmask, gateway and VLAN; **“Next free IP”** suggests an address
   that is free in the IPAM *and* in syschecker. Series skip addresses that are already taken in the IPAM.
 - **Before a Proxmox VM is created:** if the address is already in the IPAM under a different name, the **pre-check**
   stops – **no VM is created**. With “register in IPAM” selected, syschecker records the address there with hostname,
   MAC and build plan.
 
 **syschecker never deletes or changes anything in the IPAM.** It reads, and at most creates new addresses.
+
+**IPv4 and IPv6:** both families are synced and offered separately in the build plan – see [IPv6](#ipv6).
 
 ## Setting up
 
@@ -34,8 +36,8 @@ syschecker reads networks and assigned addresses from an IPAM and uses them in t
 - Create a token under *Admin → API tokens*. **Read** access is enough for the network page and build plans; to
   **register** addresses the token also needs `ipam.add_ipaddress`. Classic tokens (`Authorization: Token …`) and the
   new `nbt_…` tokens from NetBox 4.5 (`Authorization: Bearer …`) both work.
-- syschecker reads IPv4 **prefixes** (`/api/ipam/prefixes/?family=4`, without status *Container*) and **IP addresses**
-  (`/api/ipam/ip-addresses/?family=4`). Network name = prefix description; VLAN and site (scope/site) come from the
+- syschecker reads **prefixes** (`/api/ipam/prefixes/`, IPv4 and IPv6, without status *Container*) and **IP
+  addresses** (`/api/ipam/ip-addresses/`). Network name = prefix description; VLAN and site (scope/site) come from the
   prefix; *reserved* = status *Reserved*.
 - **Gateway:** custom field `gateway` (or `default_gateway`, `gw`) on the prefix – otherwise an address in the prefix
   with the role VIP, Anycast, HSRP, VRRP, CARP or GLBP or the tag `gateway`.
@@ -50,8 +52,8 @@ syschecker reads networks and assigned addresses from an IPAM and uses them in t
   (`tik_…`, shown only once). The account's role needs the permission **`network.view`** (view Network Management);
   to register addresses also **`network.edit`**. syschecker sends it as `X-API-Key`.
 - syschecker reads `GET /api/v1/ip-networks` (one network per VLAN: subnet, mask, gateway, VLAN, building and area as
-  site, *reserved*) and `GET /api/v1/ip-entries` (address, device name, description, MAC). A gateway of `0.0.0.0`
-  counts as “no gateway”.
+  site, *reserved*) and `GET /api/v1/ip-entries` (address, device name, description, MAC). A gateway of `0.0.0.0` or
+  `::` counts as “no gateway”. For IPv6 networks see [IPv6](#ipv6).
 - **Free addresses** are computed by syschecker: all hosts of the network minus the entries from
   `GET /api/v1/ip-entries?filter[network]=…`, the gateway and the addresses already used in syschecker.
 - **Registering:** `POST /api/v1/ip-entries` with `ip_address`, `fk_ip_networks_id`, `device_name` = hostname,
@@ -78,7 +80,7 @@ off (*Query IPAM* unticked) the stored snapshot is removed so no stale names are
 
 ## Build plan
 
-With **static IPv4** (Proxmox, PXE, USB/ISO):
+With **static IPv4** (Proxmox, PXE, USB/ISO) – static IPv6 has the same choice below it, see [IPv6](#ipv6):
 
 1. Choose **Network from IPAM** – netmask, gateway and (if the network has one) VLAN are filled in; the connection
    then switches to “VLAN (tagged)” (switch it back if the bridge already delivers the VLAN untagged).
@@ -93,9 +95,41 @@ On the **build plan page** the network table shows whether the address is **regi
 **assigned to** or whether it is **missing**. **“Register in IPAM”** does this afterwards (operator, with confirmation)
 – also for build plans without Proxmox.
 
+## IPv6
+
+IPv6 networks from the IPAM behave like IPv4 networks, with these differences:
+
+- **Build plan:** under *IPv6 → active – static* there is a separate **“IPv6 network from IPAM”** choice (IPv6
+  networks only; the IPv4 choice lists only IPv4 networks). It fills in gateway and VLAN; **“Next free IPv6”** sets the
+  address with prefix (e.g. `2001:db8:10::2/64`). The build plan stores the network as `network.ipam6` (`network_id`,
+  `label`, `register`) – separate from `network.ipam` for IPv4. “Register in IPAM” and the pre-check cover both
+  addresses; both are checked first and then registered, so no half-done state is left behind.
+- **Free addresses:** NetBox provides them itself (`available-ips`). With the intranet API syschecker counts up from
+  the start (`…::1`, `…::2` …) and skips taken addresses, the gateway and addresses used in syschecker.
+- **Notation does not matter:** `2001:DB8:0::5` and `2001:db8::5` are the same address – syschecker always compares
+  the short form.
+- **Network page:** name from the IPAM and “different name” as for IPv4. **There is no “missing in IPAM” for IPv6** –
+  automatic addresses (SLAAC, privacy extensions) change and do not belong in the IPAM; link-local (`fe80::`) is
+  ignored. Utilisation in per cent is left out for large networks such as `/64`; the number of addresses is shown.
+- **Series** only assign IPv4 ranges.
+
+**Intranet API and IPv6:** syschecker reads IPv6 networks from the same `GET /api/v1/ip-networks` as soon as the API
+returns them – no change to syschecker needed. Expected per network:
+
+| Field | IPv4 (today) | IPv6 |
+|---|---|---|
+| `subnet_ip` | `10.0.10.0` | `2001:db8:10::` |
+| `subnet_mask` | `24` or `255.255.255.0` | prefix length, e.g. `64` |
+| `gateway_address` | `10.0.10.1` or `0.0.0.0` (none) | `2001:db8:10::1`, `fe80::1` or `::` (none) |
+| `ip_address` in `ip-entries` | `10.0.10.20` | `2001:db8:10::20` (any notation) |
+
+`POST /api/v1/ip-entries` sends the IPv6 address in short form (`2001:db8:10::30`); as for IPv4, the API should check
+that it fits the network.
+
 ## Before a Proxmox VM is created
 
-After choosing the MAC and before reserving the VMID, syschecker asks the IPAM about the address:
+After choosing the MAC and before reserving the VMID, syschecker asks the IPAM about the address (with static IPv4
+and IPv6 about both):
 
 | In the IPAM | “register” on | “register” off |
 |---|---|---|
@@ -121,9 +155,9 @@ All endpoints under `/api/v1` (details in [api.md](api.md)):
 
 | Method and path | Role | Effect |
 |---|---|---|
-| `GET /ipam` | Viewer | last snapshot: `configured`, `provider`, `fetched_at`, `error`, `networks` (with addresses) |
-| `GET /ipam/lookup?ip=10.0.20.7` | Viewer | reverse lookup: name, description and network of an address (`found: false` if missing) |
-| `GET /ipam/networks/{id}/free?count=1` | Operator | next free addresses (live) plus `prefixlen`, `gateway`, `vlan` – `502` on IPAM errors |
+| `GET /ipam` | Viewer | last snapshot: `configured`, `provider`, `fetched_at`, `error`, `networks` (with `family` 4/6 and addresses) |
+| `GET /ipam/lookup?ip=10.0.20.7` | Viewer | reverse lookup: name, description and network of an IPv4 or IPv6 address (`found: false` if missing) |
+| `GET /ipam/networks/{id}/free?count=1` | Operator | next free addresses (live) plus `family`, `prefixlen`, `gateway`, `vlan` – `502` on IPAM errors |
 | `POST /ipam/sync` | Operator | sync now (task under Jobs) |
 | `POST /plans/{id}/ipam` | Operator | register a build plan's address – `409` for a different name, `404` without build plan |
 | `GET /settings/ipam` | Admin | settings (token only as `token_set`) |
@@ -137,6 +171,13 @@ Build plan with a network from the IPAM via the API:
  "network": {"vlan": 20,
              "ipv4": {"mode": "static", "address": "10.0.20.7/24", "gateway": "10.0.20.1"},
              "ipam": {"network_id": "12", "label": "Server · 10.0.20.0/24 · VLAN 20", "register": true}}}
+```
+
+With IPv6 from the IPAM, additionally:
+
+```json
+"ipv6": {"mode": "static", "address": "2001:db8:20::7/64", "gateway": "2001:db8:20::1"},
+"ipam6": {"network_id": "13", "register": true}
 ```
 
 ## Network access

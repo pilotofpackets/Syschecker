@@ -75,13 +75,14 @@
     <div class="rl-main"><div class="rl-title">{{ n.name }}{% if n.reserved %} <span class="badge">reserviert</span>{% endif %}</div>
       <div class="rl-sub mono">{{ n.prefix }}{% if n.vlan %} · VLAN {{ n.vlan }}{% if n.vlan_name %} ({{ n.vlan_name }}){% endif %}{% endif %}{% if n.site %} · {{ n.site }}{% endif %}</div></div>
     <div><div class="rl-sub">Gateway</div><span class="mono">{{ n.gateway or '–' }}</span></div>
-    <div><div class="meter {{ 'crit' if n.pct >= 95 else 'warn' if n.pct >= 85 else 'ok' }}"><i style="width:{{ n.pct }}%"></i></div>
-      <div class="meter-l">{{ n.registered }} von {{ n.size }} im IPAM · {{ n.seen }} von Agents gemeldet</div></div>
+    <div>{% if n.size %}<div class="meter {{ 'crit' if n.pct >= 95 else 'warn' if n.pct >= 85 else 'ok' }}"><i style="width:{{ n.pct }}%"></i></div>
+      <div class="meter-l">{{ n.registered }} von {{ n.size }} im IPAM · {{ n.seen }} von Agents gemeldet</div>
+      {% else %}<div class="meter-l">{{ n.registered }} im IPAM · {{ n.seen }} von Agents gemeldet</div>{% endif %}</div>
     <div>{% if n.missing %}<span class="rl-sub">fehlen im IPAM:</span> {% for a in n.missing[:6] %}<span class="badge warn mono">{{ a }}</span> {% endfor %}{% if n.missing|length > 6 %}<span class="muted">+{{ n.missing|length - 6 }}</span>{% endif %}{% else %}<span class="muted">alles eingetragen</span>{% endif %}</div>
   </div>
   {% endfor %}
 </div>
-{% else %}<div class="panel muted">Im IPAM sind noch keine IPv4-Netze – oder es wurde noch nicht abgeglichen.</div>{% endif %}
+{% else %}<div class="panel muted">Im IPAM sind noch keine Netze – oder es wurde noch nicht abgeglichen.</div>{% endif %}
 {% endif %}
 </section>
 {% endif %}

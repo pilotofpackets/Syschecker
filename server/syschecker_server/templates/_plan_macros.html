@@ -1,5 +1,68 @@
 {# Wiederverwendbare Formularteile: Netzwerk und Benutzer #}
 
+{# Auswahl „Netz aus dem IPAM“ für die statische IPv4- (fam 4) oder IPv6-Adresse (fam 6) #}
+{% macro ipam_picker(fam, ref, ipam, visible) -%}
+{% set nets = (ipam.networks if ipam else [])|selectattr('family', 'equalto', fam)|list %}
+{% if nets %}
+{% set sfx = '' if fam == 4 else '6' %}{% set cls = 'v4static' if fam == 4 else 'v6static' %}
+<label class="lbl {{ cls }}" for="nf_ipam{{ sfx }}" style="{{ '' if visible else 'display:none' }}">{{ 'Netz aus dem IPAM' if fam == 4 else 'IPv6-Netz aus dem IPAM' }}</label><div class="ctl {{ cls }}" id="ipambox{{ sfx }}" style="{{ '' if visible else 'display:none' }}">
+  <div class="inline-fields">
+    <select id="nf_ipam{{ sfx }}" name="ipam{{ sfx }}_network" style="flex:3 1 260px">
+      <option value="">– von Hand eingeben –</option>
+      {% for n in nets %}<option value="{{ n.id }}" data-prefix="{{ n.prefix }}" data-gw="{{ n.gateway or '' }}" data-vlan="{{ n.vlan or '' }}" {{ 'selected' if ref.network_id == n.id }}>{{ n.label }}{{ ' (reserviert)' if n.reserved }}</option>{% endfor %}
+    </select>
+    <button type="button" class="small secondary" id="nf_ipam{{ sfx }}_free" {{ 'disabled' if not ref.network_id }}>{{ 'Nächste freie IP' if fam == 4 else 'Nächste freie IPv6' }}</button>
+  </div>
+  <input type="hidden" name="ipam{{ sfx }}_label" id="nf_ipam{{ sfx }}_label" value="{{ ref.label or '' }}">
+  <label class="check"><input type="checkbox" name="ipam{{ sfx }}_register" value="1" {{ 'checked' if (ref.register if ref.network_id else ipam.register) }}> beim Erstellen der VM im IPAM eintragen (Hostname, MAC, Bauplan)</label>
+  <div class="help" id="nf_ipam{{ sfx }}_msg">{{ 'Maske und Gateway kommen aus dem IPAM, die Adresse ist dort und in syschecker frei.' if fam == 4 else 'Präfix und Gateway kommen aus dem IPAM, die Adresse ist dort und in syschecker frei.' }}</div>
+</div>
+<script>
+(function () {
+  var sel = document.getElementById('nf_ipam{{ sfx }}');
+  if (!sel) return;
+  var fam = {{ fam }}, f = sel.form, btn = document.getElementById('nf_ipam{{ sfx }}_free');
+  var msg = document.getElementById('nf_ipam{{ sfx }}_msg'), lbl = document.getElementById('nf_ipam{{ sfx }}_label');
+  var T = {wait: 'Frage das IPAM …', full: 'In diesem Netz ist keine Adresse mehr frei.',
+           free: 'Frei im IPAM und in syschecker:', err: 'IPAM nicht erreichbar:'};
+  function current() { return sel.value ? sel.options[sel.selectedIndex] : null; }
+  function plen(o) { return o.dataset.prefix.split('/')[1]; }
+  function fill(o) {
+    lbl.value = o ? o.textContent.trim() : '';
+    btn.disabled = !o;
+    if (!o) return;
+    if (fam === 4) { f.ipv4_netmask.value = '/' + plen(o); if (o.dataset.gw) f.ipv4_gateway.value = o.dataset.gw; }
+    else if (o.dataset.gw) f.ipv6_gateway.value = o.dataset.gw;
+    if (o.dataset.vlan && f.vlan) {
+      f.vlan.value = o.dataset.vlan;
+      if (f.net_mode && f.net_mode.value !== 'vlan') { f.net_mode.value = 'vlan'; f.net_mode.dispatchEvent(new Event('change')); }
+    }
+  }
+  function free() {
+    var o = current();
+    if (!o) return;
+    var mode = f.querySelector('[name=name_mode]:checked');
+    var cnt = fam === 4 && mode && mode.value === 'series' && f.s_count ? Math.max(1, parseInt(f.s_count.value || '1', 10)) : 1;
+    msg.textContent = T.wait;
+    fetch('/ipam/free?network=' + encodeURIComponent(o.value) + '&count=' + cnt, {headers: {Accept: 'application/json'}})
+      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.detail || r.status); return d; }); })
+      .then(function (d) {
+        if (!d.ips.length) { msg.textContent = T.full; return; }
+        var field = fam === 4 ? f.ipv4_address : f.ipv6_address;
+        field.value = fam === 4 ? d.ips[0] : d.ips[0] + '/' + d.prefixlen;
+        if (fam === 4 && f.ipv4_range_end && cnt > 1) f.ipv4_range_end.value = d.ips[d.ips.length - 1];
+        msg.textContent = T.free + ' ' + d.ips.slice(0, 6).join(', ') + (d.ips.length > 6 ? ' …' : '');
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+      })
+      .catch(function (e) { msg.textContent = T.err + ' ' + e.message; });
+  }
+  sel.addEventListener('change', function () { var o = current(); fill(o); if (o) free(); });
+  btn.addEventListener('click', free);
+})();
+</script>
+{% endif %}
+{%- endmacro %}
+
 {% macro network_fields(net, range_end=none, ipam=none) -%}
 {% set v4 = net.ipv4 or {} %}{% set v6 = net.ipv6 or {} %}{% set ref = net.ipam or {} %}
 <div class="form-grid">
@@ -17,62 +80,7 @@
       <option value="dhcp" {{ 'selected' if v4.mode != 'static' }}>DHCP</option>
       <option value="static" {{ 'selected' if v4.mode == 'static' }}>statisch</option>
     </select></div>
-  {% if ipam and ipam.networks %}
-  <label class="lbl v4static" for="nf_ipam" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Netz aus dem IPAM</label><div class="ctl v4static" id="ipambox" style="{{ '' if v4.mode == 'static' else 'display:none' }}">
-    <div class="inline-fields">
-      <select id="nf_ipam" name="ipam_network" style="flex:3 1 260px">
-        <option value="">– von Hand eingeben –</option>
-        {% for n in ipam.networks %}<option value="{{ n.id }}" data-prefix="{{ n.prefix }}" data-gw="{{ n.gateway or '' }}" data-vlan="{{ n.vlan or '' }}" {{ 'selected' if ref.network_id == n.id }}>{{ n.label }}{{ ' (reserviert)' if n.reserved }}</option>{% endfor %}
-      </select>
-      <button type="button" class="small secondary" id="nf_ipam_free" {{ 'disabled' if not ref.network_id }}>Nächste freie IP</button>
-    </div>
-    <input type="hidden" name="ipam_label" id="nf_ipam_label" value="{{ ref.label or '' }}">
-    <label class="check"><input type="checkbox" name="ipam_register" value="1" {{ 'checked' if (ref.register if ref.network_id else ipam.register) }}> beim Erstellen der VM im IPAM eintragen (Hostname, MAC, Bauplan)</label>
-    <div class="help" id="nf_ipam_msg">Maske und Gateway kommen aus dem IPAM, die Adresse ist dort und in syschecker frei.</div>
-    <span hidden id="nf_ipam_t_wait">Frage das IPAM …</span><span hidden id="nf_ipam_t_full">In diesem Netz ist keine Adresse mehr frei.</span>
-    <span hidden id="nf_ipam_t_free">Frei im IPAM und in syschecker:</span><span hidden id="nf_ipam_t_err">IPAM nicht erreichbar:</span>
-  </div>
-  <script>
-  (function () {
-    var sel = document.getElementById('nf_ipam');
-    if (!sel) return;
-    var f = sel.form, btn = document.getElementById('nf_ipam_free'), msg = document.getElementById('nf_ipam_msg');
-    var lbl = document.getElementById('nf_ipam_label');
-    function t(k) { return document.getElementById('nf_ipam_t_' + k).textContent; }
-    function current() { return sel.value ? sel.options[sel.selectedIndex] : null; }
-    function fill(o) {
-      lbl.value = o ? o.textContent.trim() : '';
-      btn.disabled = !o;
-      if (!o) return;
-      f.ipv4_netmask.value = '/' + o.dataset.prefix.split('/')[1];
-      if (o.dataset.gw) f.ipv4_gateway.value = o.dataset.gw;
-      if (o.dataset.vlan && f.vlan) {
-        f.vlan.value = o.dataset.vlan;
-        if (f.net_mode && f.net_mode.value !== 'vlan') { f.net_mode.value = 'vlan'; f.net_mode.dispatchEvent(new Event('change')); }
-      }
-    }
-    function free() {
-      var o = current();
-      if (!o) return;
-      var mode = f.querySelector('[name=name_mode]:checked');
-      var cnt = mode && mode.value === 'series' && f.s_count ? Math.max(1, parseInt(f.s_count.value || '1', 10)) : 1;
-      msg.textContent = t('wait');
-      fetch('/ipam/free?network=' + encodeURIComponent(o.value) + '&count=' + cnt, {headers: {Accept: 'application/json'}})
-        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.detail || r.status); return d; }); })
-        .then(function (d) {
-          if (!d.ips.length) { msg.textContent = t('full'); return; }
-          f.ipv4_address.value = d.ips[0];
-          if (f.ipv4_range_end && cnt > 1) f.ipv4_range_end.value = d.ips[d.ips.length - 1];
-          msg.textContent = t('free') + ' ' + d.ips.slice(0, 6).join(', ') + (d.ips.length > 6 ? ' …' : '');
-          f.ipv4_address.dispatchEvent(new Event('input', {bubbles: true}));
-        })
-        .catch(function (e) { msg.textContent = t('err') + ' ' + e.message; });
-    }
-    sel.addEventListener('change', function () { var o = current(); fill(o); if (o) free(); });
-    btn.addEventListener('click', free);
-  })();
-  </script>
-  {% endif %}
+  {% if ipam %}{{ ipam_picker(4, ref, ipam, v4.mode == 'static') }}{% endif %}
   <span class="lbl v4static" style="{{ '' if v4.mode == 'static' else 'display:none' }}">Adresse</span><div class="ctl v4static inline-fields" style="{{ '' if v4.mode == 'static' else 'display:none' }}">
     <label class="field" style="flex:2 1 160px">IP-Adresse<input name="ipv4_address" value="{{ (v4.address or '').split('/')[0] }}" placeholder="10.0.10.25"></label>{% if range_end is not none %}
     <label class="field series-only" style="flex:2 1 160px">bis (IP-Bereich)<input name="ipv4_range_end" value="{{ range_end }}" placeholder="10.0.10.49"></label>{% endif %}
@@ -83,6 +91,7 @@
       {% for v, l in [('auto', 'aktiv – automatisch (SLAAC)'), ('dhcp', 'aktiv – DHCPv6'), ('static', 'aktiv – statisch'), ('off', 'deaktiviert')] %}
       <option value="{{ v }}" {{ 'selected' if (v6.mode or 'auto') == v }}>{{ l }}</option>{% endfor %}
     </select><div class="help">Nur aktiv lassen, wenn das Netz IPv6 hat – sonst wartet die VM beim Start bis zu 2 Minuten auf eine IPv6-Adresse („wait-online“).</div></div>
+  {% if ipam %}{{ ipam_picker(6, net.ipam6 or {}, ipam, v6.mode == 'static') }}{% endif %}
   <span class="lbl v6static" style="{{ '' if v6.mode == 'static' else 'display:none' }}">IPv6-Adresse</span><div class="ctl v6static inline-fields" style="{{ '' if v6.mode == 'static' else 'display:none' }}">
     <label class="field" style="flex:3 1 200px">Adresse mit Präfix<input name="ipv6_address" value="{{ v6.address or '' }}" placeholder="2001:db8:10::25/64"></label>
     <label class="field" style="flex:2 1 160px">Gateway<input name="ipv6_gateway" value="{{ v6.gateway or '' }}" placeholder="fe80::1"></label></div>

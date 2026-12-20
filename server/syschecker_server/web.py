@@ -211,7 +211,7 @@ def _ipam_entry(request, address: str) -> dict | None:
     db = request.app.state.db
     if not ipam.configured(ipam.config(db)):
         return None
-    ip = str(address or "").split("/")[0]
+    ip = ipam.norm(address)
     hit = ipam.lookup(db).get(ip)
     net = ipam.network_of(db, ip)
     return {"found": bool(hit), "name": (hit or {}).get("name") or (hit or {}).get("description") or "",
@@ -226,7 +226,7 @@ def _ipam_form(request) -> dict:
     if not ipam.configured(cfg):
         return {"networks": [], "register": False}
     return {"register": cfg["register"],
-            "networks": [{"id": n["id"], "label": ipam.network_label(n), "prefix": n["prefix"],
+            "networks": [{"id": n["id"], "label": ipam.network_label(n), "prefix": n["prefix"], "family": n["family"],
                           "gateway": n["gateway"], "vlan": n.get("vlan") or "", "reserved": n.get("reserved")}
                          for n in ipam.networks(db)]}
 

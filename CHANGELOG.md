@@ -29,6 +29,12 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   *Jobs* zu sehen. Die Treffer mit Version und Beschreibung wählt man an und nimmt sie mit einer Kategorie in den
   Paket- bzw. Windows-Programmkatalog auf. Proxmox-Nodes und Macs stehen nicht zur Wahl. Auch per API
   (`/api/v1/package-catalog/search…`). Braucht Linux-Agent 0.11.33 bzw. Windows-Agent 0.14.4-win.
+- **IPAM auch für IPv6.** NetBox-Prefixe und -Adressen werden in beiden Familien abgeglichen; die Intranet-API
+  liefert IPv6-Netze, sobald sie `subnet_ip` als IPv6-Adresse und `subnet_mask` als Präfixlänge meldet (Felder in
+  [ipam.md](docs/ipam.md#ipv6)). Im Bauplan gibt es bei statischer IPv6 eine eigene Auswahl „IPv6-Netz aus dem IPAM“
+  mit „Nächste freie IPv6“ (`network.ipam6`); Eintragen und Vorab-Prüfung gelten für beide Adressen. Die
+  Netzwerk-Seite zeigt Namen aus dem IPAM auch für IPv6-Adressen, markiert automatische IPv6-Adressen aber nicht als
+  „fehlt“. IPv6 wird überall in kurzer Schreibweise verglichen.
 - **IPAM-Anbindung: NetBox oder die eigene Intranet-API.** Unter *Verwaltung → IPAM* angebunden, gleicht syschecker
   Netze und Adressen regelmäßig ab (Standard alle 15 Minuten, „Jetzt abgleichen“ als Aufgabe unter Jobs). Die
   Netzwerk-Seite zeigt zu jeder Adresse den Namen aus dem IPAM, markiert fehlende oder anders benannte Adressen und hat

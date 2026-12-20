@@ -101,18 +101,23 @@ def next_numbers(db: Database, series: dict, count: int | None = None) -> list[i
     return out
 
 
-def taken_ips(db: Database, with_ipam: bool = True) -> set[str]:
-    """Belegte IPv4-Adressen: auf Hosts, in Bauplänen und (mit ``with_ipam``) im IPAM vergebene."""
-    ips = {r["address"] for r in db.query("SELECT address FROM ip_addresses WHERE address NOT LIKE '%:%'")}
+def taken_ips(db: Database, with_ipam: bool = True, family: int | None = 4) -> set[str]:
+    """Belegte Adressen: auf Hosts, in Bauplänen und (mit ``with_ipam``) im IPAM vergebene. ``family`` 4 (Standard,
+    für Serien), 6 oder None für beide; IPv6 in einheitlicher Schreibweise."""
+    from .ipam import norm
+    ips = {norm(r["address"]) for r in db.query("SELECT address FROM ip_addresses")}
     if with_ipam:
         from . import ipam
         ips |= ipam.used_ips(db)
     for r in _plans(db):
         net = r["plan"].get("network") or {}
-        for v4 in [net.get("ipv4") or {}] + [(n.get("ipv4") or {}) for n in r["plan"].get("extra_nics") or []]:
-            if v4.get("mode") == "static" and v4.get("address"):
-                ips.add(str(v4["address"]).split("/")[0])
-    return ips
+        nics = [net] + list(r["plan"].get("extra_nics") or [])
+        for cfg in [n.get(fam) or {} for n in nics for fam in ("ipv4", "ipv6")]:
+            if cfg.get("mode") == "static" and cfg.get("address"):
+                ips.add(norm(cfg["address"]))
+    if family is None:
+        return ips
+    return {ip for ip in ips if (":" in ip) == (family == 6)}
 
 
 def next_ips(db: Database, start: str, end: str, count: int) -> list[str]:

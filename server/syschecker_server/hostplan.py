@@ -133,14 +133,16 @@ def normalize_network(net: dict | None, require_dns: bool = True) -> dict:
                 raise PlanError(f"Ungültiges IPv6-Gateway: {gw6}")
             out["ipv6"]["gateway"] = gw6
 
-    ref = net.get("ipam")
-    if isinstance(ref, dict) and str(ref.get("network_id") or "").strip() and mode4 == "static":
-        # Netz aus dem IPAM (Verwaltung → IPAM): Herkunft merken, „eintragen“ beim Erstellen der VM
-        nid = str(ref["network_id"]).strip()
-        if not re.match(r"^[A-Za-z0-9_.:-]{1,64}$", nid):
-            raise PlanError("IPAM: ungültige Netz-Kennung")
-        out["ipam"] = {"network_id": nid, "label": str(ref.get("label") or "")[:200],
-                       "register": ref.get("register") not in (False, None, "", "0", "false", "no")}
+    for key, mode in (("ipam", mode4), ("ipam6", mode6)):
+        ref = net.get(key)
+        if isinstance(ref, dict) and str(ref.get("network_id") or "").strip() and mode == "static":
+            # Netz aus dem IPAM (Verwaltung → IPAM): Herkunft merken, „eintragen“ beim Erstellen der VM –
+            # ``ipam`` für die IPv4-, ``ipam6`` für die IPv6-Adresse
+            nid = str(ref["network_id"]).strip()
+            if not re.match(r"^[A-Za-z0-9_.:-]{1,64}$", nid):
+                raise PlanError("IPAM: ungültige Netz-Kennung")
+            out[key] = {"network_id": nid, "label": str(ref.get("label") or "")[:200],
+                        "register": ref.get("register") not in (False, None, "", "0", "false", "no")}
     for d in _lines(net.get("dns")):
         try:
             out["dns"].append(str(ipaddress.ip_address(d)))

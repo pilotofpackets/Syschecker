@@ -84,8 +84,8 @@ header .menu-logout:hover { background: var(--code-bg); }
 header.nav-open .burger { background: transparent; }
 header.nav-open .burger::before { top: 0; transform: rotate(45deg); }
 header.nav-open .burger::after { top: 0; transform: rotate(-45deg); }
-/* Bis 900 px: Hauptmenü als aufklappbare Liste unter der Kopfzeile statt abgeschnittener Reiter */
-@media (max-width: 900px) {
+/* Bis 1240 px: Hauptmenü als aufklappbare Liste unter der Kopfzeile statt Reiter, die unter das Suchfeld rutschen */
+@media (max-width: 1240px) {
   header { flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; }
   header .brand { padding: 4px 0; }
   .nav-toggle { display: inline-flex; }
@@ -1433,9 +1433,12 @@ a.tile:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)
 .hint-row { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin-top: -4px; }
 .rl-empty .btn { margin-left: 8px; }
 .usermenu .avatar { color: var(--accent-text); }
-@media (min-width: 901px) { header nav { gap: 0; flex-wrap: nowrap; } header nav summary { padding-left: 8px; padding-right: 8px; } }
-@media (max-width: 1500px) and (min-width: 901px) { header nav summary { padding-left: 6px; padding-right: 6px; font-size: 13.5px; } .hdr-search input { width: 160px; } }
-@media (max-width: 1280px) and (min-width: 901px) { header nav summary::before { display: none; } }
+@media (min-width: 1241px) { header nav { gap: 0; flex-wrap: nowrap; } header nav summary { padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 1500px) and (min-width: 1241px) { header nav summary { padding-left: 6px; padding-right: 6px; font-size: 13.5px; } .hdr-search input { width: 160px; } }
+/* Bereichspunkte erst ab 1441 px – darunter reicht der Platz sonst nicht (Menü rutschte unter das Suchfeld,
+   besonders mit „pausiert“ am Aktualisieren-Knopf) */
+@media (max-width: 1440px) and (min-width: 1241px) { header nav details.menu > summary::before { display: none; } }
+@media (max-width: 1300px) and (min-width: 1241px) { .hdr-search input { width: 130px; } header { gap: 12px; } }
 .dash-stock { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .kpis-4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .kpis-attn { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin: 16px 0 0; gap: 10px; }
