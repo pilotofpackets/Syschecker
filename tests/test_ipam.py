@@ -348,6 +348,13 @@ def test_ipv6_netbox_plan_and_network_page(web, client, app, netbox):
     api = TestClient(app, headers={"Authorization": "Bearer api-456"})
     net = api.get("/api/v1/network").json()
     rows = {a["address"]: a for s in net["subnets"] for a in s["members"]}
+    # GET /api/v1/ipam nennt die Familie auch für Stände älterer Versionen (ohne „family“ gespeichert)
+    snap = json.loads(db.get_setting("ipam_snapshot"))
+    for n in snap["networks"]:
+        n.pop("family", None)
+    db.set_setting("ipam_snapshot", json.dumps(snap))
+    fam = {n["prefix"]: n["family"] for n in api.get("/api/v1/ipam").json()["networks"]}
+    assert fam["2001:db8:10::/64"] == 6 and fam["10.0.10.0/24"] == 4
     assert rows["2001:db8:10::21"]["ipam_state"] == "ok" and rows["2001:db8:10::21"]["ipam_name"] == "web01"
     assert "ipam_state" not in rows.get("2001:db8:10:0:be24:11ff:fe00:2", {})
     assert net["ipam"]["missing"] == 0

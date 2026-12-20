@@ -99,7 +99,7 @@ def api_state(user: str = Depends(api_role("viewer")), db: Database = Depends(ge
     snap = ipam.snapshot(db)
     return {"configured": ipam.configured(cfg), "provider": cfg["provider"] if ipam.configured(cfg) else None,
             "fetched_at": snap.get("fetched_at"), "error": snap.get("error") or "",
-            "networks": snap.get("networks") or []}
+            "networks": ipam.networks(db)}
 
 
 @api.get("/ipam/lookup")

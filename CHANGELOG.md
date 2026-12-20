@@ -288,7 +288,7 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   haben einen Knopf zum Anlegen; kurze Hinweiskästen an Ort und Stelle. Dashboard neu geordnet (Zustand, Updates,
   Bestand), *Über syschecker* mit Versionskarten, Agents im Einsatz, Server und Datenbank sowie den Neuerungen als
   übersichtliche Liste; Export-Menü der Maschinenseiten aufgeräumt; Fußzeile mit Hilfe, Über, API und Zeitzone.
-- **Einheitlicheres Design:** auf dem Handy und schmalen Fenstern (unter 900 px) klappt das Hauptmenü über den Knopf
+- **Einheitlicheres Design:** auf dem Handy und in Fenstern bis 1240 px Breite klappt das Hauptmenü über den Knopf
   *Menü* auf, statt Bereiche abzuschneiden; Suche, Hilfe und Konto bleiben in der Kopfzeile. Die eingeklappten
   Erläuterungen oben auf den Seiten sehen aus wie die Kästen „Kurz erklärt“; leere Listen und lange Hinweise
   (z. B. „wartet: VM gesperrt …“) brechen sauber um.
