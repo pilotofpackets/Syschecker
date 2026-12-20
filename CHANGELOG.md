@@ -7,9 +7,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.14.0] – 2026-12-20
+
 ### Sicherheit
 - **Abhängigkeiten ohne bekannte Lücken:** Untergrenzen in `pyproject.toml` auf die erste Version ohne bekannte
-  Sicherheitslücke angehoben (PyPI/OSV, Stand 2026-12-18) – u. a. Starlette ≥ 1.3.1 (16 Lücken, z. B.
+  Sicherheitslücke angehoben (PyPI/OSV, Stand 2026-12-18, am 2026-12-20 erneut geprüft) – u. a. Starlette ≥ 1.3.1 (16 Lücken, z. B.
   CVE-2025-54121, CVE-2025-62727), python-multipart ≥ 0.0.31 (CVE-2024-53981, CVE-2026-24486 …), Jinja2 ≥ 3.1.6
   (CVE-2025-27516, CVE-2024-56326 …), cryptography ≥ 50 (CVE-2026-26007, CVE-2024-12797 …), h11 ≥ 0.16
   (CVE-2025-43859), h2 ≥ 4.4.1, anyio ≥ 4.14.2, idna ≥ 3.15, certifi ≥ 2026.10.18, pyasn1 ≥ 0.6.5. Wichtig, weil
