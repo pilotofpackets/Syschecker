@@ -300,7 +300,7 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   wurde die fehlgeschlagene dann abgeschnitten. Jetzt steht der Fehler (VM und Grund) direkt unter dem Titel, die
   erfolgreichen VMs folgen nur als Nummern („Ohne Fehler: 100, 101 …“).
 - **Git-Projekte:** Fehlgeschlagene Abgleiche erklären häufige Ursachen in einem Satz – vorn in der Meldung und auf der
-  Job-Seite: SSH-Port gesperrt (bei github.com mit dem Ausweg über `ssh.github.com`, Port 443), Name nicht auflösbar,
+  Job-Seite: SSH-Port gesperrt (bei github.com mit dem Hinweis, das Netz von GitHub freizugeben, AS36459), Name nicht auflösbar,
   Deploy-Key nicht hinterlegt, unbekannter Host-Schlüssel, Repository nicht gefunden.
 - „Jetzt sichern“ (API ohne Ziel): Wurde die Sicherung genau während einer Statusabfrage fertig, konnte das echte
   Ergebnis mit „abgebrochen – syschecker wurde neu gestartet“ überschrieben werden. Der Stand wird jetzt nach der
@@ -365,6 +365,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Umlaute aus dem Proxmox-Protokoll („geprÃ¼ft“) werden repariert; „vor vor 2 d“ auf der Ziel-Karte.
 
 ### Agent
+- Linux-Agent **0.11.34**: Git-Projekte überstehen eine Firewall, die den ersten Verbindungsaufbau verwirft (z. B.
+  während sie eine Freigabe nach AS auflöst): Abgleich und Pull geben einen Verbindungsaufbau nach 20 Sekunden auf und
+  versuchen es bei Verbindungsfehlern nach 10 und 30 Sekunden mit einer neuen Verbindung noch einmal – nicht bei
+  abgelehntem Schlüssel oder fehlendem Repository. Vorher hing ein verworfener Aufbau bis zu zwei Minuten.
 - Linux-Agent **0.11.33** und Windows-Agent **0.14.4-win**: neuer, nur lesender Job `pkg_search` für die Suche im
   Paketkatalog (`apt-cache search`, `dnf repoquery`, `zypper search`, `pacman -Ss`; Windows: `winget search`). Auf
   Proxmox-Nodes lehnt der Agent ihn ab. Auf Proxmox-Nodes über *Nur den Agent aktualisieren* einspielen.

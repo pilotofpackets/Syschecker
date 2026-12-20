@@ -45,7 +45,8 @@
     <p>Liegt das Repository schon unter einer Freigabe, steht es im Reiter <em>Git</em> unter <em>Gefundene Repositories</em> → <em>Binden</em>.</p>
 
     <h3>Netzwerk</h3>
-    <p>Der Server mit dem Projekt braucht ausgehend Zugang zum Git-Server: GitHub per SSH <code>github.com:22</code> (oder <code>ssh.github.com:443</code>), per HTTPS <code>github.com:443</code>. Der syschecker-Server selbst spricht nicht mit GitHub.</p>
+    <p>Der Server mit dem Projekt braucht ausgehend Zugang zum Git-Server: GitHub per SSH <code>github.com:22</code>, per HTTPS <code>github.com:443</code>. GitHub nutzt viele Adressen – am einfachsten das ganze Netz von GitHub freigeben (AS36459). Der syschecker-Server selbst spricht nicht mit GitHub.</p>
+    <p>Hakt die Firewall beim ersten Verbindungsaufbau, versucht es der Agent nach 10 und 30 Sekunden noch einmal, der Server bei automatischen Abgleichen zusätzlich nach 1 und 3 Minuten. Gemeldet wird erst, wenn alles scheitert.</p>
     <p>Ausführlich: <a href="https://github.com/pilotofpackets/System-Checker/blob/main/docs/git.md" target="_blank" rel="noopener">docs/git.md</a></p>
   </div>
   <div class="drawer-foot"><button type="button" class="secondary" data-close>Schließen</button></div>

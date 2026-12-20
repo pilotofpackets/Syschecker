@@ -127,4 +127,6 @@ curl -H "Authorization: Bearer $TOKEN" -X POST https://syschecker.firma.lan/api/
 
 ## Netzwerk
 
-Der **Server mit dem Projekt** braucht ausgehend Zugang zum Git-Server: GitHub per SSH `github.com:22` (oder `ssh.github.com:443`, wenn Port 22 gesperrt ist; dann in `~/.ssh/config` `Hostname ssh.github.com` und `Port 443`), per HTTPS `github.com:443`. Der syschecker-Server selbst spricht nicht mit GitHub.
+Der **Server mit dem Projekt** braucht ausgehend Zugang zum Git-Server: GitHub per SSH `github.com:22`, per HTTPS `github.com:443`. GitHub nutzt viele wechselnde Adressen – in der Firewall am einfachsten das ganze Netz von GitHub freigeben (AS36459; die Adressen stehen auch unter `https://api.github.com/meta`, Schlüssel `git`). Nur wenn Port 22 gesperrt, 443 aber offen ist: SSH geht auch über `ssh.github.com:443` (in `~/.ssh/config` `Hostname ssh.github.com` und `Port 443`). Der syschecker-Server selbst spricht nicht mit GitHub.
+
+**Wenn die Firewall beim ersten Verbindungsaufbau hakt** (z. B. weil sie eine Freigabe nach AS oder Adressliste erst auflöst): Der Agent gibt einen Verbindungsaufbau nach 20 Sekunden auf und versucht es bei Verbindungsfehlern nach 10 und 30 Sekunden mit einer neuen Verbindung noch einmal – nicht bei abgelehntem Schlüssel oder fehlendem Repository (ab Linux-Agent 0.11.34). Scheitert ein automatischer Abgleich trotzdem, wiederholt der Server ihn nach 1 und nach 3 Minuten; gemeldet wird erst, wenn auch das nicht klappt.

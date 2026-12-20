@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.33"
+AGENT_VERSION = "0.11.34"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -6463,13 +6463,47 @@ def _git_key_file(user, path: str) -> str:
 
 
 def _ssh_command(key: str) -> str:
-    return "ssh -i %s -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new" % key
+    return "ssh -i %s -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=%d" % (
+        key, GIT_CONNECT_TIMEOUT)
+
+
+# Manche Firewalls verwerfen den ersten Verbindungsaufbau zu einem Ziel, z. B. solange sie eine Freigabe nach
+# AS/Netzliste erst auflösen. Deshalb nach höchstens 20 s aufgeben und nach 10 bzw. 30 s mit einer neuen Verbindung
+# noch einmal versuchen – nur bei Verbindungsfehlern, nie bei abgelehntem Schlüssel oder fehlendem Repository.
+GIT_CONNECT_TIMEOUT = 20
+GIT_NET_RETRY = (10, 30)
+GIT_NET_ERROR_RE = re.compile(r"Connection timed out|Connection refused|Connection reset|No route to host|"
+                              r"Network is unreachable|Could not resolve host|Temporary failure in name resolution|"
+                              r"kex_exchange_identification|Connection closed by|Operation timed out|"
+                              r"Failed to connect to|Could not connect to server", re.I)
+
+
+def _git_net(path: str, user, *args, timeout: int = 300):
+    """Git-Kommando mit Netzzugriff (fetch, pull) – mit Verbindungs-Timeout und Wiederholung bei Netzfehlern."""
+    env = {}
+    rc, cmd, _ = _git(path, user, "config", "--get", "core.sshCommand")
+    key = _git_key_file(user, path)
+    if rc != 0 or not cmd.strip():
+        # ohne eigenen Befehl: normales ssh (inkl. ~/.ssh/config), nur nicht minutenlang auf eine Antwort warten
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=%d" % GIT_CONNECT_TIMEOUT
+    elif key in cmd and cmd.strip() != _ssh_command(key):
+        _git(path, user, "config", "core.sshCommand", _ssh_command(key))     # von älteren Agents angelegt
+    attempts = 0
+    for wait in GIT_NET_RETRY + (None,):
+        attempts += 1
+        rc, out, err = _git_run(["git", "-C", path] + list(args), user, timeout=timeout, env=env)
+        if rc == 0 or wait is None or not GIT_NET_ERROR_RE.search(err or ""):
+            break
+        time.sleep(wait)
+    if rc != 0 and attempts > 1:
+        err = (err or "").rstrip() + "\n(%d Versuche)" % attempts
+    return rc, out, err
 
 
 def git_state(path: str, user, fetch: bool = True) -> dict:
     st = {"path": path, "run_as": user.pw_name, "checked_at": int(time.time()), "fetch_error": ""}
     if fetch:
-        rc, _, err = _git(path, user, "fetch", "--prune", "--quiet", timeout=300)
+        rc, _, err = _git_net(path, user, "fetch", "--prune", "--quiet", timeout=300)
         if rc != 0:
             st["fetch_error"] = (err or "git fetch fehlgeschlagen").strip()[-500:]
     rc, out, _ = _git(path, user, "rev-parse", "--abbrev-ref", "HEAD")
@@ -6595,7 +6629,7 @@ def git_pull_job(params: dict, config: dict) -> tuple:
         # nur bis zu diesem Commit (Fast-Forward): er muss auf dem Server-Branch liegen und neuer als der Stand sein
         if not re.match(r"^[0-9a-f]{7,40}$", target):
             raise ValueError("Ungültiger Commit")
-        rc, _, err = _git(path, user, "fetch", "--quiet", timeout=300)
+        rc, _, err = _git_net(path, user, "fetch", "--quiet", timeout=300)
         if rc != 0:
             return _git_result("git fetch fehlgeschlagen: %s" % (err or "").strip()[-500:], before, rc)
         if _git(path, user, "merge-base", "--is-ancestor", target, "@{u}")[0] != 0:
@@ -6607,7 +6641,7 @@ def git_pull_job(params: dict, config: dict) -> tuple:
         rc, out, err = _git(path, user, "merge", "--ff-only", target, timeout=900)
         text = "$ git merge --ff-only %s\n" % target[:12] + (out or "") + (err or "")
     else:
-        rc, out, err = _git(path, user, "pull", "--ff-only", "--no-rebase", timeout=900)
+        rc, out, err = _git_net(path, user, "pull", "--ff-only", "--no-rebase", timeout=900)
         text = "$ git pull --ff-only\n" + (out or "") + (err or "")
     st = git_state(path, user, fetch=False)
     new = (st.get("head") or {}).get("sha", "")

@@ -565,8 +565,8 @@ def explain_error(output: str) -> str:
         host, port = m.group(1), m.group(2)
         if host == "github.com" and port == "22":
             return ("Der Host erreicht github.com über SSH (Port 22) nicht – meist sperrt eine Firewall ausgehende "
-                    "Verbindungen auf Port 22. Abhilfe: Port 22 nach außen freigeben oder SSH über Port 443 nutzen – "
-                    "in ~/.ssh/config des Benutzers: Host github.com, Hostname ssh.github.com, Port 443.")
+                    "Verbindungen auf Port 22. Abhilfe: Port 22 zu GitHub freigeben; GitHub nutzt viele Adressen, am "
+                    "einfachsten das ganze Netz von GitHub (AS36459).")
         return (f"Der Host erreicht {host} über SSH (Port {port}) nicht – meist sperrt eine Firewall ausgehende "
                 f"Verbindungen auf Port {port}, oder das Netz war gestört.")
     if "Could not resolve hostname" in out or "Could not resolve host" in out:

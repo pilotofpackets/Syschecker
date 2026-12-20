@@ -1,6 +1,7 @@
 """Git-Projekte: binden, abgleichen, automatisch melden/aktualisieren, Deploy-Key, klonen – Server mit echtem Agent."""
 
 import os
+import subprocess
 import time
 from urllib.parse import unquote
 
@@ -521,11 +522,51 @@ def test_git_errors_explained():
     out = ("ssh: connect to host github.com port 22: Connection timed out\n"
            "fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights")
     why = gitprojects.explain_error(out)
-    assert "Port 22" in why and "ssh.github.com" in why
+    assert "Port 22" in why and "AS36459" in why and "443" not in why
     assert "Port 2222" in gitprojects.explain_error("ssh: connect to host git.firma.lan port 2222: Connection refused")
     assert "Deploy-Key" in gitprojects.explain_error("git@github.com: Permission denied (publickey).")
     assert "DNS" in gitprojects.explain_error("ssh: Could not resolve hostname github.com: Name or service not known")
     assert gitprojects.explain_error("alles gut") == ""
     hints = jobhints.explain({"type": "git_status", "status": "failed", "output": out})
-    assert hints and hints[0]["level"] == "crit" and "ssh.github.com" in hints[0]["text"]
+    assert hints and hints[0]["level"] == "crit" and "AS36459" in hints[0]["text"]
     assert jobhints.explain({"type": "git_status", "status": "success", "output": out}) == []
+
+
+def test_agent_retries_git_on_connection_errors(git_repo, monkeypatch):
+    # Firewall verwirft den ersten Verbindungsaufbau: der Agent versucht es mit neuer Verbindung noch einmal –
+    # bei abgelehntem Schlüssel aber nicht
+    import pwd
+    user = pwd.getpwuid(os.getuid())
+    path = git_repo["app"]
+    calls, waits = [], []
+    answers = []
+    real = agent._git_run
+
+    def fake(cmd, user, cwd=None, timeout=300, env=None):
+        if "fetch" in cmd or "pull" in cmd:
+            calls.append(env)
+            return answers.pop(0)
+        return real(cmd, user, cwd=cwd, timeout=timeout, env=env)
+    monkeypatch.setattr(agent, "_git_run", fake)
+    monkeypatch.setattr(agent.time, "sleep", waits.append)
+    timeout = (255, "", "ssh: connect to host github.com port 22: Connection timed out\nfatal: Could not read")
+    answers[:] = [timeout, (0, "", "")]
+    assert agent.git_state(path, user)["fetch_error"] == ""
+    assert waits == [10] and len(calls) == 2
+    assert "ConnectTimeout=20" in calls[0]["GIT_SSH_COMMAND"]        # ohne core.sshCommand: normales ssh mit Timeout
+    answers[:] = [timeout, timeout, timeout]
+    waits.clear()
+    err = agent.git_state(path, user)["fetch_error"]
+    assert waits == [10, 30] and "Connection timed out" in err and "(3 Versuche)" in err
+    answers[:] = [(128, "", "git@github.com: Permission denied (publickey).")]
+    waits.clear()
+    assert "publickey" in agent.git_state(path, user)["fetch_error"] and waits == []
+    # von einem älteren Agent hinterlegter Deploy-Key-Befehl bekommt den Timeout dazu
+    key = agent._git_key_file(user, path)
+    old = "ssh -i %s -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new" % key
+    sh("git", "-C", path, "config", "core.sshCommand", old)
+    answers[:] = [(0, "", "")]
+    agent.git_state(path, user)
+    assert calls[-1] == {}
+    got = subprocess.run(["git", "-C", path, "config", "--get", "core.sshCommand"], capture_output=True, text=True)
+    assert got.stdout.strip() == agent._ssh_command(key)
