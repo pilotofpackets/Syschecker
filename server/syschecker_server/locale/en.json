@@ -5265,7 +5265,22 @@
   "df auf der Storage Box (SSH, Port 23)": "df on the Storage Box (SSH, port 23)",
   "die SFTP-Abfrage (statvfs) kennt die gebuchte Größe nicht und wird hier nie genommen (lieber keine Zahl)": "the SFTP query (statvfs) does not know the booked size and is never used here (better no number)",
   "letzte Abfrage zu alt": "last query too old",
-  "Storage Box abfragen": "Query Storage Box"
+  "Storage Box abfragen": "Query Storage Box",
+  "Abrufen": "Fetch",
+  "Der Agent führt dafür nur fest vorgegebene, lesende Befehle aus (z. B. timedatectl, journalctl -u …) und schickt die Ausgabe zurück. Das Ergebnis öffnet sich danach.": "The agent only runs fixed, read-only commands for this (e.g. timedatectl, journalctl -u …) and sends back the output. The result opens afterwards.",
+  "Dienstname": "Service name",
+  "Inventar und Pakete": "Inventory and packages",
+  "Inventar und Updates": "Inventory and updates",
+  "Inventar wird aktualisiert …": "Updating inventory …",
+  "Job auf diesem Host ausführen?": "Run job on this host?",
+  "Job auf diesem Mac ausführen?": "Run job on this Mac?",
+  "Log abrufen": "Fetch log",
+  "Neuer Job": "New job",
+  "Neustart und Hinweise": "Restart and notices",
+  "Neustart und Prüfung": "Restart and check",
+  "Nur lesend: Ereignisanzeige (Fehler der letzten 24 h), Windows Update, Netzwerk und Verbindung zum Server, DNS, Firewall, Zeit (w32tm), Agent-Log, Laufwerke, einzelner Dienst, Defender, Remotedesktop. Das Ergebnis öffnet sich danach.": "Read-only: event log (errors of the last 24 h), Windows Update, network and connection to the server, DNS, firewall, time (w32tm), agent log, drives, single service, Defender, Remote Desktop. The result opens afterwards.",
+  "Nur lesend: Systemprotokoll (Fehler der letzten 24 h), Softwareupdate, Netzwerk, DNS, Firewall, Zeit, Agent-Log, Laufwerke/FileVault, einzelner launchd-Dienst. Das Ergebnis öffnet sich danach.": "Read-only: system log (errors of the last 24 h), software update, network, DNS, firewall, time, agent log, drives/FileVault, single launchd service. The result opens afterwards.",
+  "Wartet auf den Agent …": "Waiting for the agent …"
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -9660,6 +9675,20 @@
   "{0} [[0]](alles auf der Box, auch außerhalb des Repositorys)[[1]]": "{0} [[0]](everything on the box, including outside the repository)[[1]]",
   "{0} [[0]]– belegt, aber nicht in den Sicherungen enthalten (Differenz): z. B. Snapshots der Storage Box, Dateien außerhalb des Repositorys, Verwaltungsdaten. Genau aufgeschlüsselt mit Hetzner-API-Token.[[1]]": "{0} [[0]]– used but not part of the backups (difference): e.g. Storage Box snapshots, files outside the repository, metadata. Exact breakdown with a Hetzner API token.[[1]]",
   "{0} [[0]]– {1} Snapshot{2}": "{0} [[0]]– {1} snapshot{2}",
-  "· Hetzner-API zuletzt {0}": "· Hetzner API last {0}"
+  "· Hetzner-API zuletzt {0}": "· Hetzner API last {0}",
+  "Aktualisiert alle veralteten Programme (winget). Einzelne Programme: Reiter „Software“.": "Updates all outdated programs (winget). Single programs: tab \"Software\".",
+  "Aus dem Paketkatalog wählen": "Choose from the package catalog",
+  "Härtungen: Reiter „Sicherheit“ („Fix vorbereiten“). Der macOS-Agent führt nur diese Job-Arten aus.": "Hardening: tab \"Security\" (\"Prepare fix\"). The macOS agent only runs these job types.",
+  "Je Zeile [[0]]service NAME[[1]], [[2]]port NUMMER[[3]] oder [[4]]url ADRESSE[[5]] – leer = alle laufenden Dienste.": "One per line: [[0]]service NAME[[1]], [[2]]port NUMBER[[3]] or [[4]]url ADDRESS[[5]] – empty = all running services.",
+  "Jobs auf {0}": "Jobs on {0}",
+  "Leer = Erinnerung an die offenen Updates, je Programm eine Mitteilung": "Empty = reminder of the pending updates, one notification per program",
+  "Log abrufen …": "Fetch log …",
+  "Mitteilung (optional)": "Message (optional)",
+  "Neustart-Verzögerung (Minuten)": "Restart delay (minutes)",
+  "Vorher bekommt der angemeldete Benutzer eine Mitteilung.": "The signed-in user gets a notification beforehand.",
+  "[[0]]Leer = alle Updates; sonst nur diese Pakete.[[1]][[2]]Oder unten aus dem Paketkatalog wählen.[[3]]": "[[0]]Empty = all updates; otherwise only these packages.[[1]][[2]]Or choose from the package catalog below.[[3]]",
+  "✓ Inventar aktualisiert {0}": "✓ Inventory updated {0}",
+  "✕ Aktualisieren {0} – Protokoll": "✕ Update {0} – log",
+  "＋ Neuer Job ▾": "＋ New job ▾"
  }
 }

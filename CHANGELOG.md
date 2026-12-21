@@ -7,6 +7,17 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Geändert
+- **Host-Seite, „Inventar aktualisieren“ bleibt auf der Seite:** statt in den Reiter „Jobs“ zu springen, zeigt der
+  Knopf „Wartet auf den Agent …“ bzw. „Inventar wird aktualisiert …“ (die Seite lädt dabei alle 5 s nach) und danach
+  das Ergebnis („✓ Inventar aktualisiert vor …“ bzw. „✕ fehlgeschlagen“ mit Link aufs Protokoll, 10 Minuten lang).
+  Ein zweiter Klick, solange es läuft, legt keinen zweiten Job an. Der Job steht wie immer unter *Jobs*.
+- **Reiter „Jobs“ eines Hosts zeigt nur noch die Ergebnisse:** neue Jobs und „Log abrufen“ über das Menü
+  **„＋ Neuer Job“**; die Auswahl öffnet ein Fenster mit genau den Feldern, die zur Aktion gehören (Linux, macOS,
+  Windows). Die Liste bietet nur Aktionen an, die ohne weitere Angaben aus anderen Reitern funktionieren; Container-
+  Jobs nur bei Hosts mit Containern.
+- Git-Karte: mehr Abstand zwischen Projektname und Zustand.
+
 ### Behoben
 - **Snapshot- und Backup-Pläne nahmen die Test-VM des Wiederherstellungstests mit:** Der Inventar-Abgleich (jede
   Minute) übernahm die gerade zurückgespielte Test-VM (Nummer 900–999, in dem Moment noch ohne Namen und Tag) als

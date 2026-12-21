@@ -830,5 +830,8 @@
  "input, button, select, a, img, svg",
  "main table:not(.keep-table)",
  "stack",
- "table.stack"
+ "table.stack",
+ "dialog, form",
+ "Spooler",
+ "service nginx&#10;port 443&#10;url https://localhost/"
 ]

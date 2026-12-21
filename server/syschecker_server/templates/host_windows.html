@@ -8,7 +8,7 @@
 {% call m.page_head(ttl, icon='server', back=(('/clients', 'Clients') if host.role == 'client' else ('/', 'Server')), meta=meta) %}
   {{ m.host_export(host, [('packages', 'Pakete'), ('updates', 'Updates'), ('services', 'Dienste'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('containers', 'Container'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')]) }}
   {% if can('operator') %}
-  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
+  {{ m.refresh_inventory(host, refresh_job, tab) }}
   <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle ausstehenden Windows-Updates installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Windows-Updates installieren</button></form>
   {% endif %}
 {% endcall %}
@@ -201,33 +201,26 @@
 {% elif tab == 'perf' %}
   {% set trends_url = '/hosts/' ~ host.id ~ '/trends.json' %}{% include "_trends.html" %}
 {% elif tab == 'jobs' %}
-  {% if can('operator') %}
-  <div class="panel">
-    <h2 style="margin-top:0">Neuer Job</h2>
-    <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Host ausführen?" class="form-row">
-      <label>Aktion<select name="type">{% for k in WIN_JOBS if k not in ('win_install', 'verify', 'autoupdate_set', 'diagnose', 'win_harden') %}<option value="{{ k }}">{{ JOB_TYPES[k] }}</option>{% endfor %}</select></label>
-      <label>Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440" style="width:90px"></label>
-      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
-      <label style="flex-direction:row;align-items:center;gap:6px" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
-      <button type="submit">Anlegen</button>
-    </form>
-    <p class="muted" style="font-size:12px;margin-bottom:0">Programme installieren: Reiter „Software“; Härtungen: Reiter „Sicherheit“ („Fix vorbereiten“). Der Windows-Agent führt nur diese Job-Arten aus.</p>
-  </div>
-  <div class="panel">
-    <h2 style="margin-top:0">Diagnose</h2>
-    <form method="post" action="/hosts/{{ host.id }}/diagnose" class="form-row">
-      <label>Thema<select name="topic">{% for k, v in diag_topics_for(host).items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
-      <label>Dienstname (nur bei „Dienst“)<input name="unit" placeholder="z. B. Spooler" style="width:160px"></label>
-      <button type="submit" class="secondary">Log/Status holen</button>
-    </form>
-    <p class="muted" style="font-size:12px;margin-bottom:0">Nur lesend: Ereignisanzeige (Fehler der letzten 24 h), Windows Update (Verlauf, Ereignisse), Netzwerk und Verbindung zum Server, DNS, Firewall-Profile und -Regeln, Zeit (w32tm), Agent-Log, Laufwerke, einzelner Dienst, Defender, Remotedesktop.</p>
-  </div>
-  {% endif %}
+  {% set job_groups = [('Inventar und Updates', ['refresh', 'upgrade', 'app_update']), ('Neustart', ['reboot']), ('Agent', ['agent_update'])] %}
+  <div class="jobs-head"><h2>Jobs auf {{ host.hostname }}</h2>{{ m.job_menu(host, job_groups) }}</div>
   <div class="panel">
     <table><tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
       {% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
         <td>{{ m.jobstatus(j.status, j.resolved_by, j.resolved_note) }} {{ m.retry_button(j, can('operator')) }}{% if j.held_until %} <span class="badge wrap">wartet {{ j.held_until }}</span> {{ m.now_button(j, can('operator'), '/hosts/' ~ host.id ~ '?tab=jobs') }}{% endif %}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
       {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}</table>
   </div>
+  {% if can('operator') %}
+  {% call m.drawer('dlg-job', 'Neuer Job', host.hostname, '/hosts/' ~ host.id ~ '/jobs', 'Job auf diesem Host ausführen?', 'Anlegen') %}
+    <input type="hidden" name="back" value="jobs">
+    <label class="dfield"><span class="dlabel">Aktion</span><select name="type" data-fields>{% for g in job_groups %}<optgroup label="{{ g[0] }}">{% for k in g[1] if k != 'refresh' %}<option value="{{ k }}">{{ JOB_TYPES[k] }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+    <input type="hidden" name="app_all" value="1" data-for="app_update">
+    <label class="dfield" data-for="reboot"><span class="dlabel">Neustart-Verzögerung (Minuten)</span><input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
+    <p class="help" data-for="app_update" style="margin:0">Aktualisiert alle veralteten Programme (winget). Einzelne Programme: Reiter „Software“.</p>
+    <label class="dcheck" data-for="upgrade"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
+    <label class="dcheck" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
+    <p class="help" style="margin:0">Programme installieren: Reiter „Software“; Härtungen: Reiter „Sicherheit“ („Fix vorbereiten“). Der Windows-Agent führt nur diese Job-Arten aus.</p>
+  {% endcall %}
+  {{ m.diag_dialog(host, 'Dienstname', 'Spooler', 'Nur lesend: Ereignisanzeige (Fehler der letzten 24 h), Windows Update, Netzwerk und Verbindung zum Server, DNS, Firewall, Zeit (w32tm), Agent-Log, Laufwerke, einzelner Dienst, Defender, Remotedesktop. Das Ergebnis öffnet sich danach.') }}
+  {% endif %}
 {% endif %}
 {% endblock %}

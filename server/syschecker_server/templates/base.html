@@ -412,6 +412,25 @@ document.addEventListener("click", e => {
     e.target.close();                       // Klick auf den abgedunkelten Hintergrund
   }
 });
+// Fenster mit Auswahl (z. B. „Neuer Job“): select[data-fields] zeigt nur die Felder, deren data-for den Wert nennt;
+// ausgeblendete Felder werden nicht mitgeschickt. Ein Menüpunkt mit data-pick="wert" wählt beim Öffnen vor.
+SC.fields = function (sel) {
+  const box = sel.closest("dialog, form") || document;
+  box.querySelectorAll("[data-for]").forEach(el => {
+    const on = el.dataset.for.split(" ").includes(sel.value);
+    el.hidden = !on;
+    [el, ...el.querySelectorAll("input, select, textarea")].forEach(i => { if (i.matches("input, select, textarea")) i.disabled = !on; });
+  });
+};
+SC.init(() => document.querySelectorAll("select[data-fields]").forEach(SC.fields));
+document.addEventListener("change", e => { if (e.target.matches("select[data-fields]")) SC.fields(e.target); });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-pick][data-open]");
+  if (!b) return;
+  const d = document.getElementById(b.dataset.open), s = d && d.querySelector("select[data-fields]");
+  if (s) { s.value = b.dataset.pick; SC.fields(s); }
+  const menu = b.closest("details"); if (menu) menu.open = false;
+}, true);
 // Fehler beim Speichern: Seite kommt mit #dlg-… zurück – Panel wieder öffnen
 (function () {
   const d = location.hash.startsWith("#dlg-") && document.getElementById(location.hash.slice(1));

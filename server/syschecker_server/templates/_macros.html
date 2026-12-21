@@ -242,6 +242,37 @@ if (!window.runExport) {
   {%- if caller is defined %}<div class="page-actions">{{ caller() }}</div>{% endif %}</div>
 {%- endmacro %}
 
+{% macro job_menu(host, groups) -%}
+{# Reiter „Jobs“ eines Hosts: oben nur die Ergebnisse, neue Jobs über dieses Menü. groups = [(Überschrift, [Job-Typen])].
+   „Inventar aktualisieren“ startet direkt, alles andere öffnet das Fenster „Neuer Job“ (dlg-job) mit der Aktion vorgewählt. #}
+{% if can('operator') %}<details class="dropdown job-menu"><summary class="btn">＋ Neuer Job ▾</summary>
+  <div class="dropdown-menu">
+  {%- for title, types in groups if types %}<div class="menu-group">{{ title }}</div>
+    {%- for k in types %}{% if k == 'refresh' %}<form method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><input type="hidden" name="back" value="jobs"><button type="submit" class="menu-item">Inventar aktualisieren</button></form>
+    {%- else %}<button type="button" class="menu-item" data-open="dlg-job" data-pick="{{ k }}">{{ JOB_TYPES[k] }} …</button>{% endif %}{% endfor %}
+  {%- endfor %}<div class="menu-group">Diagnose</div><button type="button" class="menu-item" data-open="dlg-diag">Log abrufen …</button>
+  </div></details>{% endif %}
+{%- endmacro %}
+
+{% macro diag_dialog(host, unit_label, unit_placeholder, note) -%}
+{# Fenster „Log abrufen“: Thema wählen, beim Thema „Dienst“ den Namen – nur lesende, fest vorgegebene Befehle. #}
+{% call drawer('dlg-diag', 'Log abrufen', host.hostname, '/hosts/' ~ host.id ~ '/diagnose', '', 'Abrufen') %}
+  <label class="dfield"><span class="dlabel">Thema</span><select name="topic" data-fields>{% for k, v in diag_topics_for(host).items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label class="dfield" data-for="unit"><span class="dlabel">{{ unit_label }}</span><input name="unit" placeholder="{{ unit_placeholder }}" required></label>
+  <p class="help" style="margin:0">{{ note }}</p>
+{% endcall %}
+{%- endmacro %}
+
+{% macro refresh_inventory(host, rj, tab, small=false) -%}
+{# „Inventar aktualisieren“: bleibt auf der Seite. Während der Job läuft, zeigt der Knopf den Stand (Seite lädt alle 5 s
+   nach), danach steht das Ergebnis daneben – der Job selbst steht wie alle unter Jobs (Link). #}
+<span class="inv-refresh">
+{%- if rj and rj.busy %}<button class="secondary{{ ' small' if small }} is-busy" type="button" disabled aria-live="polite"><span class="spin-dot" aria-hidden="true"></span>{{ 'Inventar wird aktualisiert …' if rj.status == 'running' else 'Wartet auf den Agent …' }}</button><a class="inv-refresh-log" href="/jobs/{{ rj.id }}" title="Job #{{ rj.id }}">Protokoll</a><meta name="sc-refresh" content="5">
+{%- else %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><input type="hidden" name="back" value="{{ tab or 'overview' }}"><button class="secondary{{ ' small' if small }}" type="submit">Inventar aktualisieren</button></form>
+{%- if rj %}{% if rj.status == 'success' %}<a class="badge ok" href="/jobs/{{ rj.id }}" title="Job #{{ rj.id }} – Protokoll ansehen" role="status">✓ Inventar aktualisiert {{ rj.finished_at|ago }}</a>{% else %}<a class="badge crit" href="/jobs/{{ rj.id }}" title="Job #{{ rj.id }} – Protokoll ansehen" role="status">✕ Aktualisieren {{ 'abgebrochen' if rj.status == 'cancelled' else 'fehlgeschlagen' }} – Protokoll</a>{% endif %}{% endif %}
+{%- endif %}</span>
+{%- endmacro %}
+
 {% macro host_export(host, items) -%}
 {# Export-Menü im Kopf einer Maschinenseite: alles als JSON, je Bereich CSV/JSON #}
 <details class="dropdown"><summary class="btn secondary">Export ▾</summary>

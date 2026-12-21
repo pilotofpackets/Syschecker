@@ -1081,6 +1081,23 @@ def _host(db: Database, host_id: str) -> dict:
     return host
 
 
+REFRESH_SHOWN = 600          # so lange steht das Ergebnis von „Inventar aktualisieren“ neben dem Knopf
+
+
+def _refresh_job(db: Database, host_id: str) -> dict | None:
+    """Letztes „Inventar aktualisieren“ des Hosts für die Anzeige am Knopf: läuft noch (``busy``) oder ist vor
+    höchstens REFRESH_SHOWN Sekunden fertig geworden – sonst None."""
+    j = db.one("SELECT id, status, created_at, finished_at FROM jobs WHERE host_id = ? AND type = 'refresh' "
+               "AND status <> 'draft' AND created_at >= ? ORDER BY id DESC LIMIT 1",
+               (host_id, int(time.time()) - 86400))
+    if not j:
+        return None
+    j = dict(j, busy=j["status"] in ("pending", "running", "retry"))
+    if not j["busy"] and (j["finished_at"] or 0) < time.time() - REFRESH_SHOWN:
+        return None
+    return j
+
+
 @router.get("/hosts/{host_id}", response_class=HTMLResponse)
 def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = "",
                 user: str = Depends(require_web_user), db: Database = Depends(get_db),
@@ -1112,6 +1129,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                               or host_id in (g["rules"].get("hosts") or [])) for g in list_groups(db)] \
         if tab == "overview" else []
     ctx["agent_release"] = signing.agent_release(settings)
+    ctx["refresh_job"] = _refresh_job(db, host_id)
     from .vms import vm_for_host
     ctx["vm"] = vm_for_host(db, host_id)
     ctx["agent_state"] = signing.update_state(host, ctx["agent_release"])
@@ -1311,6 +1329,7 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
     require_host(db, user, host_id)
     tab = back if back in ("jobs", "containers", "drift", "updates", "overview", "vulns", "cron", "software",
                            "security") else "jobs"
+    back_tab = back if re.match(r"^[a-z_-]{1,24}$", back or "") else "overview"     # Reiter, auf dem geklickt wurde
     if type == "install" and pkg_pick:
         packages = " ".join(pkg_pick)
     try:
@@ -1341,8 +1360,13 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
     reason = update_lock_reason(db.get_host(host_id), type, explicit=True)
     if reason:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=f"Paketänderungen gesperrt: {reason}")
+    if type == "refresh" and (_refresh_job(db, host_id) or {}).get("busy"):
+        return redirect(f"/hosts/{host_id}?tab={back_tab}")              # läuft schon – nicht doppelt anlegen
     job_id = db.create_job(host_id, type, params, created_by=user, immediate=bool(immediate), explicit=True)
     db.audit(user, "job.create", f"#{job_id} {type} auf {host_id}{' (sofort)' if immediate else ''}")
+    if type == "refresh":
+        # auf der Seite bleiben: Der Knopf zeigt „wird aktualisiert …“ und danach das Ergebnis (Job steht unter Jobs)
+        return redirect(f"/hosts/{host_id}?tab={back_tab}")
     return redirect(f"/hosts/{host_id}?tab={tab}", msg=f"Job angelegt: {JOB_TYPES[type]}")
 
 

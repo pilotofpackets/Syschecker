@@ -14,7 +14,7 @@
 {% call m.page_head(ttl, icon='server', back=(('/clients', 'Clients') if host.role == 'client' else ('/', 'Server')), meta=meta) %}
   {{ m.host_export(host, [('packages', 'Pakete'), ('updates', 'Updates'), ('services', 'Dienste'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('containers', 'Container'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')]) }}
   {% if can('operator') %}
-  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary" type="submit">Inventar aktualisieren</button></form>
+  {{ m.refresh_inventory(host, refresh_job, tab) }}
   <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle Updates auf diesem Host installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Updates installieren</button></form>
   {% endif %}
 {% endcall %}
@@ -22,7 +22,7 @@
 
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 {% if pve_protected %}<div class="note pve-guard" role="note"><strong>{{ icon('shield', 15) }} Proxmox-Node – geschützt.</strong> Auf diesem Host laufen die VMs (womöglich auch syschecker selbst). syschecker führt hier deshalb <strong>nie</strong> Updates, Neustarts, Paket- oder Systemänderungen aus – auch nicht über Zeitpläne, Rollouts oder Massenaktionen. Es liest nur das Inventar; aktualisiert wird hier nur der syschecker-Agent selbst (auch über den Zeitplan „Agent aktualisieren“). Sicherungsziele richtet ein Admin unter <a href="/vm-policies#ziele">VM-Sicherung → Ziele</a> ausdrücklich ein; Updates des Nodes selbst bitte direkt in Proxmox.
-  {% if may_refresh %}<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><button class="secondary small" type="submit">Inventar aktualisieren</button></form>
+  {% if may_refresh %}<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">{{ m.refresh_inventory(host, refresh_job, tab, small=true) }}
   {% if agent_state == 'ok' %}<span class="badge ok" style="align-self:center">{{ icon('check', 12) }} Agent aktuell ({{ host.agent_version }})</span>
   {% elif agent_state == 'outdated' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Nur den syschecker-Agent auf diesem Node auf {{ agent_release.version }} aktualisieren (signiert)? Das System selbst bleibt unverändert."><input type="hidden" name="type" value="agent_update"><button class="small" type="submit">Nur den Agent aktualisieren ({{ host.agent_version }} → {{ agent_release.version }})</button></form>
   {% elif agent_state == 'reinstall' %}<span class="badge warn" style="align-self:center" title="Der Agent kann sich nicht selbst aktualisieren (zu alt oder anderer Schlüssel) – einmal den Installationsbefehl in der Shell des Nodes ausführen">Agent {{ host.agent_version }} – neu installieren (Bereitstellen → Proxmox-Node)</span>{% endif %}</div>{% endif %}
@@ -576,34 +576,11 @@
   </div>
 
 {% elif tab == 'jobs' %}
-  {% if can('operator') %}
-  <div class="panel">
-    <h2 style="margin-top:0">Neuer Job</h2>
-    <form method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Job auf diesem Host ausführen?">
-      <div class="form-row">
-        <label>Aktion<select name="type">{% for k, v in JOB_TYPES.items() if k not in ('ssh_password', 'diagnose', 'time_set', 'user_edit', 'user_remove', 'root_set', 'firewall_enable', 'nic_apply', 'nic_remove') %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
-        <label>Container / Compose-Projekt<input name="container" placeholder="frigate" style="width:140px"></label>
-        <label>Pakete (für Entfernen/Upgrade einzelner Pakete)<input name="packages" placeholder="nginx curl"></label>
-        <label title="Für die Funktionsprüfung: je Zeile service NAME, port NUMMER, url ADRESSE – leer = alle laufenden Dienste">Prüfungen (Funktionsprüfung)<textarea name="checks" rows="1" placeholder="service nginx" style="width:170px"></textarea></label>
-        <label>Reboot-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440" style="width:90px"></label>
-        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
-        <label style="flex-direction:row;align-items:center;gap:6px" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
-        <button type="submit">Anlegen</button>
-      </div>
-      <details style="margin-top:8px"><summary>Zu installierende Pakete (aus dem Paketkatalog, bei Aktion „Pakete installieren“)</summary>
-        {{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</details>
-    </form>
-  </div>
-  <div class="panel">
-    <h2 style="margin-top:0">Log abrufen</h2>
-    <form method="post" action="/hosts/{{ host.id }}/diagnose" class="form-row">
-      <label>Thema<select name="topic">{% for k, v in diag_topics_for(host).items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
-      <label title="nur beim Thema „Dienst“">Dienst<input name="unit" placeholder="nginx.service" style="width:160px"></label>
-      <button type="submit">Anzeigen</button>
-    </form>
-    <p class="muted" style="font-size:12px;margin-bottom:0">Der Agent führt dafür nur fest vorgegebene, lesende Befehle aus (z. B. <code>timedatectl</code>, <code>journalctl -u …</code>) und schickt die Ausgabe zurück.</p>
-  </div>
-  {% endif %}
+  {% set job_groups = [('Inventar und Pakete', ['refresh', 'update_cache', 'upgrade', 'full_upgrade', 'install', 'remove', 'autoremove']),
+                       ('Neustart und Prüfung', ['reboot', 'verify']),
+                       ('Container', ['container_start', 'container_stop', 'container_restart', 'compose_update', 'image_prune'] if host.container_count else []),
+                       ('Agent', ['agent_update'])] %}
+  <div class="jobs-head"><h2>Jobs auf {{ host.hostname }}</h2>{{ m.job_menu(host, job_groups) }}</div>
   <div class="panel">
     <table>
       <tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
@@ -613,5 +590,21 @@
       {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}
     </table>
   </div>
+  {% if can('operator') %}
+  {% call m.drawer('dlg-job', 'Neuer Job', host.hostname, '/hosts/' ~ host.id ~ '/jobs', 'Job auf diesem Host ausführen?', 'Anlegen') %}
+    <input type="hidden" name="back" value="jobs">
+    <label class="dfield"><span class="dlabel">Aktion</span><select name="type" data-fields>{% for g in job_groups if g[1] %}<optgroup label="{{ g[0] }}">{% for k in g[1] if k != 'refresh' %}<option value="{{ k }}">{{ JOB_TYPES[k] }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+    {% if host.container_count %}<label class="dfield" data-for="container_start container_stop container_restart compose_update"><span class="dlabel">Container / Compose-Projekt</span><input name="container" placeholder="frigate" required></label>{% endif %}
+    <label class="dfield" data-for="install remove upgrade"><span class="dlabel">Pakete</span><input name="packages" placeholder="nginx curl">
+      <span class="help" data-for="upgrade">Leer = alle Updates; sonst nur diese Pakete.</span><span class="help" data-for="install">Oder unten aus dem Paketkatalog wählen.</span></label>
+    <details class="dfield" data-for="install"><summary>Aus dem Paketkatalog wählen</summary>{{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</details>
+    <label class="dfield" data-for="verify"><span class="dlabel">Prüfungen</span><textarea name="checks" rows="3" placeholder="service nginx&#10;port 443&#10;url https://localhost/"></textarea>
+      <span class="help">Je Zeile <code>service NAME</code>, <code>port NUMMER</code> oder <code>url ADRESSE</code> – leer = alle laufenden Dienste.</span></label>
+    <label class="dfield" data-for="reboot"><span class="dlabel">Neustart-Verzögerung (Minuten)</span><input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
+    <label class="dcheck" data-for="upgrade"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
+    <label class="dcheck" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>
+  {% endcall %}
+  {{ m.diag_dialog(host, 'Dienst', 'nginx.service', 'Der Agent führt dafür nur fest vorgegebene, lesende Befehle aus (z. B. timedatectl, journalctl -u …) und schickt die Ausgabe zurück. Das Ergebnis öffnet sich danach.') }}
+  {% endif %}
 {% endif %}
 {% endblock %}
