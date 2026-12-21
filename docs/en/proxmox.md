@@ -585,7 +585,7 @@ later):
 - **Storage at the target** (total, free, percent) – only if the target reports it (`rclone about`: SFTP, many
   cloud storages; for Borg/Restic over SFTP with a key the node asks the server directly). S3 does not report free
   space – then only the usage is shown. The **source** of the numbers is shown below the bar.
-- **Other** – used, but not by these backups (difference): e.g. files outside the repository or metadata. Only shown
+- **Also used** – used, but not by these backups (difference): e.g. files outside the repository or metadata. Only shown
   if it is more than 1 GB and more than 2 % of the size.
 
 #### Hetzner Storage Box

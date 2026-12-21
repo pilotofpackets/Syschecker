@@ -394,7 +394,7 @@ Am Ende jedes Sicherungslaufs meldet der Node, wie viel Platz am Ziel belegt ist
 - **Speicher am Ziel** (gesamt, frei, Prozent) – nur wenn das Ziel es verrät (`rclone about`: SFTP, viele
   Cloud-Speicher; bei Borg/Restic über SFTP mit Schlüssel fragt der Node den Server direkt). S3 meldet keinen freien
   Platz – dann steht nur die Belegung da. Unter dem Balken steht die **Quelle** der Zahlen.
-- **Rest** – belegt, aber nicht von diesen Sicherungen (Differenz): z. B. Dateien außerhalb des Repositorys oder
+- **Sonst noch belegt** – belegt, aber nicht von diesen Sicherungen (Differenz): z. B. Dateien außerhalb des Repositorys oder
   Verwaltungsdaten. Erscheint nur, wenn es mehr als 1 GB und mehr als 2 % der Größe sind.
 
 #### Hetzner Storage Box

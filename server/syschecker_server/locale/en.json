@@ -5280,7 +5280,9 @@
   "Neustart und Prüfung": "Restart and check",
   "Nur lesend: Ereignisanzeige (Fehler der letzten 24 h), Windows Update, Netzwerk und Verbindung zum Server, DNS, Firewall, Zeit (w32tm), Agent-Log, Laufwerke, einzelner Dienst, Defender, Remotedesktop. Das Ergebnis öffnet sich danach.": "Read-only: event log (errors of the last 24 h), Windows Update, network and connection to the server, DNS, firewall, time (w32tm), agent log, drives, single service, Defender, Remote Desktop. The result opens afterwards.",
   "Nur lesend: Systemprotokoll (Fehler der letzten 24 h), Softwareupdate, Netzwerk, DNS, Firewall, Zeit, Agent-Log, Laufwerke/FileVault, einzelner launchd-Dienst. Das Ergebnis öffnet sich danach.": "Read-only: system log (errors of the last 24 h), software update, network, DNS, firewall, time, agent log, drives/FileVault, single launchd service. The result opens afterwards.",
-  "Wartet auf den Agent …": "Waiting for the agent …"
+  "Wartet auf den Agent …": "Waiting for the agent …",
+  "· Summe der Dateien": "· sum of the files",
+  "· dedupliziert und komprimiert": "· deduplicated and compressed"
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -9689,6 +9691,17 @@
   "[[0]]Leer = alle Updates; sonst nur diese Pakete.[[1]][[2]]Oder unten aus dem Paketkatalog wählen.[[3]]": "[[0]]Empty = all updates; otherwise only these packages.[[1]][[2]]Or choose from the package catalog below.[[3]]",
   "✓ Inventar aktualisiert {0}": "✓ Inventory updated {0}",
   "✕ Aktualisieren {0} – Protokoll": "✕ Update {0} – log",
-  "＋ Neuer Job ▾": "＋ New job ▾"
+  "＋ Neuer Job ▾": "＋ New job ▾",
+  "(oder in der Hetzner Console die SSH-Unterstützung der Box einschalten).[[0]]": "(or enable the box's SSH support in the Hetzner Console).[[0]]",
+  "Ein Admin kann ein Hetzner-API-Token eintragen": "An admin can add a Hetzner API token",
+  "Größe der Storage Box noch unbekannt –": "Size of the Storage Box not known yet –",
+  "Größe und freien Platz meldet dieses Ziel nicht": "This target does not report size and free space",
+  "Hetzner-API-Token eintragen": "Add Hetzner API token",
+  "Sicherungen: [[0]]{0}[[1]] [[2]]{1}[[3]]": "Backups: [[0]]{0}[[1]] [[2]]{1}[[3]]",
+  "Sonst noch belegt": "Also used",
+  "Sonst noch belegt: {0} · nicht von diesen Sicherungen": "Also used: {0} · not by these backups",
+  "[[0]]noch unbekannt – über SFTP meldet die Storage Box ihre gebuchte Größe nicht.": "[[0]]not known yet – over SFTP the Storage Box does not report its booked size.",
+  "ein Admin kann ein Hetzner-API-Token eintragen": "an admin can add a Hetzner API token",
+  "{0} [[0]]– nicht von diesen Sicherungen (Differenz): z. B. Snapshots der Storage Box, Dateien außerhalb des Repositorys, Verwaltungsdaten.[[1]]": "{0} [[0]]– not by these backups (difference): e.g. Storage Box snapshots, files outside the repository, metadata.[[1]]"
  }
 }

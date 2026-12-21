@@ -31,7 +31,7 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   oder per `df -m` über SSH (Port 23, so dokumentiert es Hetzner). Die SFTP-Abfrage wird für Storage Boxen nie mehr
   genommen, auch alte gespeicherte Stände daraus werden nicht angezeigt – dann steht dort „nicht bekannt“ mit dem
   Hinweis, wie man genaue Werte bekommt. Unter dem Balken steht jetzt die **Quelle** der Zahlen. Neu ist außerdem
-  **„Rest“**: was belegt ist, aber nicht von den Sicherungen.
+  **„Sonst noch belegt“**: was belegt ist, aber nicht von den Sicherungen.
 
 ### Neu
 - **Hetzner Storage Box über die Hetzner-API:** Beim Sicherungsziel optional ein *Hetzner-API-Token* (Leserecht

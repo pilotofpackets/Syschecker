@@ -222,8 +222,8 @@ def test_sftp_size_of_box_never_shown(app, web, pve):  # noqa: F811
     assert db.one("SELECT total, source FROM backup_target_space WHERE target_id = ? ORDER BY ts DESC LIMIT 1",
                   (tid,)) == {"total": None, "source": ""}
     page = web.get(f"/vm-backup-targets/{tid}/restore").text
-    assert "381" not in page and "liefert nicht die gebuchte Größe" in page
-    assert "Hetzner-API-Token hinterlegen" in web.get("/vm-policies").text
+    assert "381" not in page and "meldet die Storage Box ihre gebuchte Größe nicht" in page
+    assert "Größe der Storage Box noch unbekannt" in web.get("/vm-policies").text and "Hetzner-API-Token eintragen" in page
     # df über SSH auf der Box ist genau – wird angezeigt
     st = targetspace.record(db, t, {"used": 301 * GB, "total": 1024 * GB, "free": 600 * GB, "source": "df"})
     assert st["total"] == 1024 * GB and st["source"] == "df" and st["other"] == 123 * GB
