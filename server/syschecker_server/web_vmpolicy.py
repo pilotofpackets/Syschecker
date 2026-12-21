@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import threading
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import pvenodes, backupcover, backuptargets, groups, offsite, proxmox, restoretest, targetspace, vmpolicy
+from . import pvenodes, backupcover, backuptargets, groups, offsite, proxmox, restoretest, storagebox, targetspace, vmpolicy
 from .db import Database, now
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -139,6 +141,12 @@ async def target_save(request: Request, user: str = Depends(web_role("admin")), 
         return _page(request, db, target=back, form=form, error=str(e))
     tid = backuptargets.save(db, data, tid)
     db.audit(user, "vm_backup_target.save", f"#{tid} {data['name']} ({data['type']})")
+    saved = backuptargets.get(db, tid)
+    if saved and storagebox.is_box(saved) and saved["cfg"].get("hetzner_token"):    # gleich abfragen (im Hintergrund)
+        threading.Thread(target=storagebox.refresh, args=(db, saved), kwargs={"by": user},
+                         name=f"storagebox-{tid}", daemon=True).start()
+    elif saved:
+        storagebox.refresh(db, saved)                # ohne Token: alten Stand der Hetzner-API verwerfen
     if data["type"] in backuptargets.REMOTE:
         return redirect(f"/vm-backup-targets/{tid}/setup", msg=f"Ziel „{data['name']}“ gespeichert – jetzt auf den "
                         "Proxmox-Nodes einrichten")
@@ -198,6 +206,19 @@ def target_restore(request: Request, tid: int, vmid: str = "", user: str = Depen
                   vmid=vmid.strip(), commands=lambda it: backuptargets.restore_commands(t, it),
                   space=targetspace.state(db, tid), space_hist=list(reversed(targetspace.history(db, tid, 90))),
                   per_vm=targetspace.per_vm(db, tid))
+
+
+@router.post("/vm-backup-targets/{tid}/storagebox")
+def target_storagebox(tid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Storage Box jetzt bei der Hetzner-API abfragen (sonst alle 30 Minuten)."""
+    t = backuptargets.get(db, tid)
+    if not t or not storagebox.is_box(t) or not t["cfg"].get("hetzner_token"):
+        raise HTTPException(status_code=404)
+    db.audit(user, "vm_backup_target.storagebox", t["name"])
+    st = storagebox.refresh(db, t, by=user) or {}
+    if st.get("error"):
+        return redirect(f"/vm-backup-targets/{tid}/restore#platz", err=st["error"])
+    return redirect(f"/vm-backup-targets/{tid}/restore#platz", msg="Storage Box abgefragt")
 
 
 @router.post("/vm-backup-targets/{tid}/delete")

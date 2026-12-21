@@ -391,16 +391,38 @@ Am Ende jedes Sicherungslaufs meldet der Node, wie viel Platz am Ziel belegt ist
 
 - **Sicherungen belegen** – bei Borg der deduplizierte, komprimierte Platz (`borg info`), bei Restic
   `restic stats --mode raw-data`, sonst die Summe der Dateien am Ziel (`rclone size`).
-- **Speicher am Ziel** (gesamt, frei, Prozent) – nur wenn das Ziel es verrät (`rclone about`: SFTP, Hetzner Storage
-  Box, viele Cloud-Speicher; bei Borg/Restic über SFTP mit Schlüssel fragt der Node den Server direkt). S3 meldet
-  keinen freien Platz – dann steht nur die Belegung da.
-  **Hetzner Storage Box:** Die SFTP-Abfrage kennt die gebuchte Größe nicht (sie meldet nur „belegt + frei“ des
-  Dateisystems). Ab Linux-Agent 0.11.35 fragt der Node deshalb so, wie Hetzner es dokumentiert: `df -m` über SSH auf
-  Port 23 (in der Hetzner Console muss „SSH-Unterstützung“ eingeschaltet sein, sonst wie bisher). Nach dem
-  Agent-Update die Einrichtung auf den Nodes erneuern (Knopf „Beheben“ bzw. *Auf den Nodes einrichten*).
-- **Anderes am Ziel** – belegt, aber nicht von diesen Sicherungen: z. B. **Snapshots der Storage Box** (Hetzner
-  Console → Storage Box → Snapshots; sie halten auch gelöschte Restic-/Borg-Daten fest) oder Dateien außerhalb des
-  Repositorys. Erscheint nur, wenn es mehr als 1 GB und mehr als 2 % der Größe sind.
+- **Speicher am Ziel** (gesamt, frei, Prozent) – nur wenn das Ziel es verrät (`rclone about`: SFTP, viele
+  Cloud-Speicher; bei Borg/Restic über SFTP mit Schlüssel fragt der Node den Server direkt). S3 meldet keinen freien
+  Platz – dann steht nur die Belegung da. Unter dem Balken steht die **Quelle** der Zahlen.
+- **Rest** – belegt, aber nicht von diesen Sicherungen (Differenz): z. B. Dateien außerhalb des Repositorys oder
+  Verwaltungsdaten. Erscheint nur, wenn es mehr als 1 GB und mehr als 2 % der Größe sind.
+
+#### Hetzner Storage Box
+
+Für Storage Boxen zeigt syschecker **nur genaue Werte** – lieber keine Zahl als eine falsche:
+
+- Die **SFTP-Abfrage** (`rclone about`, statvfs) kennt die gebuchte Größe nicht (sie meldet nur „belegt + frei“ des
+  Dateisystems). Für Storage Boxen wird sie nie genommen; auch ältere gespeicherte Stände ohne bekannte Quelle werden
+  nicht angezeigt.
+- **Hetzner-API (empfohlen):** Beim Ziel das Feld *Hetzner-API-Token* ausfüllen. Token anlegen in der
+  [Hetzner Console](https://console.hetzner.com) im Projekt der Storage Box unter *Sicherheit → API-Tokens*,
+  Berechtigung **Lesen** genügt. syschecker fragt dann `GET /v1/storage_boxes` und
+  `GET /v1/storage_boxes/{id}/snapshots` ab (`https://api.hetzner.com`): **gebuchte Größe**, **belegt** gesamt,
+  **davon Dateien** und **davon Snapshots** – genau so, wie Hetzner es abrechnet – sowie die **Liste der Snapshots**
+  (Name, angelegt, automatisch oder von Hand, Platz, den nur dieser Snapshot belegt). Snapshots halten auch Daten
+  fest, die Restic/Borg schon gelöscht hat; löschen kann man sie nur in der Hetzner Console – syschecker ändert an
+  der Box nichts.
+  Abgefragt wird gleich nach dem Speichern, danach alle 30 Minuten und mit *Storage Box jetzt abfragen*
+  (*Zurückholen → Platz am Ziel*). Von Hand (und nach dem Speichern) steht die Abfrage als Aufgabe
+  **„Storage Box abfragen“** unter *Jobs*. Ist die letzte erfolgreiche Abfrage älter als 3 Stunden, zeigt syschecker
+  keine Größe mehr, sondern den Fehler (z. B. „Token ungültig oder abgelaufen“).
+  Das Token bleibt auf dem syschecker-Server: Es steht weder in der API noch im Formular und wird nicht auf die
+  Proxmox-Nodes kopiert (die Einrichtung dort wird durch das Token nicht „veraltet“). Unterkonten (`u123456-sub1`)
+  gehören zur Box des Hauptkontos. *Hetzner-API-Token entfernen* löscht Token und gespeicherten Stand.
+- **Ohne Token:** `df -m` über SSH auf Port 23 – so dokumentiert es Hetzner. Dafür muss in der Hetzner Console
+  „SSH-Unterstützung“ eingeschaltet sein und auf dem Node der Linux-Agent ab 0.11.35 laufen (danach die Einrichtung
+  auf den Nodes erneuern: Knopf „Beheben“ bzw. *Auf den Nodes einrichten*). Ohne beides steht bei Größe und frei
+  „nicht bekannt“.
 
 Die Ziel-Karte zeigt den Stand mit Balken und **Prognose** („voll in ~40 Tagen“, gleiches Verfahren wie bei
 Festplatten, ab 3 Tagen Daten). *Zurückholen → Platz am Ziel* zeigt den **Verlauf** (je Tag der letzte Stand, 400

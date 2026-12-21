@@ -1,7 +1,7 @@
 """Server-Aufgaben: alles, was syschecker selbst ausführt (nicht ein Agent) – mit Status und Ablauf-Protokoll.
 
 Dazu gehören VM-Sicherungspläne (Backup, Snapshot, Wiederherstellungstest), „Jetzt sichern“, Wiederherstellen,
-VM verschieben, VM-Aktionen und Snapshots in Proxmox, das Backup von syschecker selbst und Updates. Sie stehen unter
+VM verschieben, VM-Aktionen und Snapshots in Proxmox, das Backup von syschecker selbst, Updates und die Abfrage einer Hetzner Storage Box von Hand. Sie stehen unter
 **Jobs** zusammen mit den Aufträgen an die Agents (Bereich „Server“), mit eigener Detailseite ``/tasks/<id>``.
 
 Ablauf: ``start`` legt die Aufgabe an (Status „läuft“), ``log`` hängt Zeilen mit Zeitstempel an, ``finish`` setzt
@@ -36,6 +36,7 @@ KINDS = {
     "cis_content": "CIS-Prüfinhalt laden",
     "ipam_sync": "IPAM abgleichen",
     "ipam_register": "IPAM: Adresse eintragen",
+    "storagebox": "Storage Box abfragen",
 }
 STATUS = {"running": "läuft", "success": "erfolgreich", "failed": "fehlgeschlagen", "cancelled": "abgebrochen"}
 STALE = 8 * 3600

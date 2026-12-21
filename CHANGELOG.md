@@ -16,13 +16,25 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   es sie nicht mehr, ist sie eine Vorlage oder eine Test-VM, wird sie übersprungen statt als Fehler gemeldet.
 - **Hetzner Storage Box: falsche Größe unter „Platz am Ziel“:** Die Größe kam aus der SFTP-Abfrage (statvfs), die die
   gebuchte Größe der Box nicht kennt – angezeigt wurde „belegt + frei“ des Dateisystems (z. B. 381 GB statt der
-  gebuchten Größe). Der Node fragt jetzt so, wie Hetzner es dokumentiert (`df -m` über SSH, Port 23); ohne
-  SSH-Unterstützung wie bisher. Neu ist außerdem **„Anderes am Ziel“**: was belegt ist, aber nicht von den
-  Sicherungen – meist Snapshots der Storage Box.
+  gebuchten Größe). Für Storage Boxen zeigt syschecker jetzt **nur genaue Werte**: aus der Hetzner-API (siehe unten)
+  oder per `df -m` über SSH (Port 23, so dokumentiert es Hetzner). Die SFTP-Abfrage wird für Storage Boxen nie mehr
+  genommen, auch alte gespeicherte Stände daraus werden nicht angezeigt – dann steht dort „nicht bekannt“ mit dem
+  Hinweis, wie man genaue Werte bekommt. Unter dem Balken steht jetzt die **Quelle** der Zahlen. Neu ist außerdem
+  **„Rest“**: was belegt ist, aber nicht von den Sicherungen.
+
+### Neu
+- **Hetzner Storage Box über die Hetzner-API:** Beim Sicherungsziel optional ein *Hetzner-API-Token* (Leserecht
+  genügt) hinterlegen. syschecker zeigt dann gebuchte Größe, belegt, frei, **davon Dateien** und **davon Snapshots** –
+  genau so, wie Hetzner abrechnet – und unter *Zurückholen → Platz am Ziel* die **Snapshots der Box** (Name, angelegt,
+  automatisch oder von Hand, Platz je Snapshot). Abfrage nach dem Speichern, alle 30 Minuten und mit *Storage Box
+  jetzt abfragen*; von Hand als Aufgabe „Storage Box abfragen“ unter *Jobs*. Ist die letzte erfolgreiche Abfrage
+  älter als 3 Stunden, wird keine Größe mehr angezeigt, sondern der Fehler. Das Token bleibt auf dem Server (nicht in
+  der API, nicht auf den Proxmox-Nodes).
 
 ### Agent
-- Linux-Agent **0.11.35**: Upload-Hook fragt Größe und freien Platz einer Hetzner Storage Box per `df` über SSH ab.
-  Danach die Einrichtung des Ziels auf den Nodes erneuern.
+- Linux-Agent **0.11.35**: Upload-Hook fragt Größe und freien Platz einer Hetzner Storage Box per `df` über SSH ab
+  (nie mehr per SFTP-Abfrage) und meldet die Quelle der Zahlen mit (`src=df|about`). Danach die Einrichtung des Ziels
+  auf den Nodes erneuern.
 
 ## [0.14.0] – 2026-12-20
 

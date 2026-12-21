@@ -201,6 +201,7 @@ Vollständige Liste aller Verbindungen (Server, Agent, Proxmox, VMs ohne Agent, 
 | `osv-vulnerabilities.storage.googleapis.com` | 443 | Sicherheitsmeldungen (täglich, nur Download; abschaltbar oder interner Spiegel) |
 | `github.com`, `objects.githubusercontent.com` | 443 | **nur** beim Laden des CIS-Prüfinhalts (ComplianceAsCode-Release, ~175 MB, SHA-512 geprüft; Knopf eines Admins). Ohne Internet: Archiv hochladen oder eigenen Spiegel eintragen ([cis.md](cis.md)) |
 | `formulae.brew.sh` | 443 | Homebrew-Katalog für veraltete Programme auf Macs (standardmäßig alle 2 h, nur Download, nur wenn es Macs gibt; abschaltbar) |
+| `api.hetzner.com` | 443 | **nur** mit Hetzner-API-Token bei einem Sicherungsziel auf einer Storage Box: Größe, Belegung und Snapshots lesen (alle 30 Minuten, nur `GET`), siehe [proxmox.md](proxmox.md#hetzner-storage-box) |
 
 ### Auf jedem überwachten Host
 

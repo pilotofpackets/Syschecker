@@ -582,16 +582,35 @@ later):
 
 - **Backups take** – for Borg the deduplicated, compressed space (`borg info`), for Restic
   `restic stats --mode raw-data`, otherwise the sum of the files at the target (`rclone size`).
-- **Storage at the target** (total, free, percent) – only if the target reports it (`rclone about`: SFTP, Hetzner
-  Storage Box, many cloud storages; for Borg/Restic over SFTP with a key the node asks the server directly). S3 does
-  not report free space – then only the usage is shown.
-  **Hetzner Storage Box:** the SFTP query does not know the booked size (it only reports "used + free" of the file
-  system). From Linux agent 0.11.35 the node therefore asks the way Hetzner documents it: `df -m` over SSH on port 23
-  ("SSH support" must be enabled in the Hetzner Console, otherwise as before). After the agent update, renew the
-  setup on the nodes ("Fix" button or *Set up on the nodes*).
-- **Other data at the target** – used, but not by these backups: e.g. **snapshots of the Storage Box** (Hetzner
-  Console → Storage Box → Snapshots; they also keep deleted Restic/Borg data) or files outside the repository. Only
-  shown if it is more than 1 GB and more than 2 % of the size.
+- **Storage at the target** (total, free, percent) – only if the target reports it (`rclone about`: SFTP, many
+  cloud storages; for Borg/Restic over SFTP with a key the node asks the server directly). S3 does not report free
+  space – then only the usage is shown. The **source** of the numbers is shown below the bar.
+- **Other** – used, but not by these backups (difference): e.g. files outside the repository or metadata. Only shown
+  if it is more than 1 GB and more than 2 % of the size.
+
+#### Hetzner Storage Box
+
+For Storage Boxes syschecker shows **only exact values** – rather no number than a wrong one:
+
+- The **SFTP query** (`rclone about`, statvfs) does not know the booked size (it only reports "used + free" of the
+  file system). It is never used for Storage Boxes; older stored values without a known source are not shown either.
+- **Hetzner API (recommended):** fill in the *Hetzner API token* field of the target. Create the token in the
+  [Hetzner Console](https://console.hetzner.com) in the Storage Box's project under *Security → API tokens*;
+  permission **Read** is enough. syschecker then queries `GET /v1/storage_boxes` and
+  `GET /v1/storage_boxes/{id}/snapshots` (`https://api.hetzner.com`): **booked size**, total **used**, **of which
+  files** and **of which snapshots** – exactly as Hetzner bills it – plus the **list of snapshots** (name, created,
+  automatic or manual, space used only by this snapshot). Snapshots also retain data that Restic/Borg has already
+  deleted; they can only be deleted in the Hetzner Console – syschecker changes nothing at the box.
+  The query runs right after saving, then every 30 minutes and with *Query Storage Box now* (*Fetch back → Space at
+  the target*). Manual queries (and the one after saving) appear as the task **"Query Storage Box"** under *Jobs*. If
+  the last successful query is older than 3 hours, syschecker shows no size any more, but the error (e.g. "token
+  invalid or expired").
+  The token stays on the syschecker server: it is neither in the API nor in the form and is not copied to the Proxmox
+  nodes (the setup there does not become "outdated" because of the token). Sub-accounts (`u123456-sub1`) belong to
+  the main account's box. *Remove Hetzner API token* deletes the token and the stored state.
+- **Without a token:** `df -m` over SSH on port 23 – as documented by Hetzner. This needs "SSH support" enabled in
+  the Hetzner Console and Linux agent 0.11.35 or later on the node (afterwards renew the setup on the nodes: "Fix"
+  button or *Set up on the nodes*). Without either, size and free show "unknown".
 
 The target card shows the state with a bar and a **forecast** ("full in ~40 days", same method as for disks, from 3
 days of data). *Fetch back → Space at the target* shows the **history** (latest value per day, kept for 400 days) and

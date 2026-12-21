@@ -5,7 +5,12 @@ Der Upload-Hook auf dem Proxmox-Node meldet am Ende jedes Laufs (``job-end``) ei
 
 - **used** – was die Sicherungen am Ziel belegen: Borg ``unique_csize`` (dedupliziert, komprimiert), Restic
   ``stats --mode raw-data``, sonst ``rclone size`` des Ziel-Ordners.
-- **total/free** – nur wenn das Ziel es verrät (``rclone about``: SFTP/Storage Box, viele Cloud-Speicher; S3 nicht).
+- **total/free** – nur wenn das Ziel es verrät (``rclone about``: SFTP, viele Cloud-Speicher; S3 nicht).
+- **src** – Herkunft von total/free: ``df`` (Hetzner Storage Box, ``df`` über SSH), ``about`` (rclone about).
+
+Hetzner Storage Box: Größe und frei gelten nur aus der Hetzner-API (storagebox.py, mit Snapshots) oder aus ``df`` über
+SSH. Die SFTP-Abfrage (``rclone about`` bzw. ältere Stände ohne Herkunft) kennt die gebuchte Größe nicht – solche
+Werte werden für Storage Boxen nicht angezeigt (lieber keine Zahl als eine falsche).
 
 syschecker speichert je Ziel und Tag den letzten Stand (400 Tage), rechnet mit derselben robusten Prognose wie bei
 Festplatten (forecast.py) und warnt mit den Grenzwerten der Proxmox-Überwachung (Belegung in %, Tage bis voll).
@@ -33,10 +38,35 @@ def parse(log_lines: list[str]) -> dict | None:
         k, _, v = part.partition("=")
         if k in ("used", "total", "free"):
             vals[k] = int(v) if v.isdigit() else None
+        elif k == "src" and v in ("df", "about"):
+            vals["source"] = v
     out = {k: vals.get(k) for k in ("used", "total", "free")}
     if out["total"] is not None and out["free"] is not None and out["free"] > out["total"]:
         out["total"] = out["free"] = None                  # unplausibel
-    return out if any(v is not None for v in out.values()) else None
+    if not any(v is not None for v in out.values()):
+        return None
+    out["source"] = vals.get("source", "") if out["total"] is not None else ""
+    return out
+
+
+def _target(db: Database, tid: int) -> dict | None:
+    from . import backuptargets
+    return backuptargets.get(db, tid)
+
+
+def _trusted(t: dict | None, source: str) -> bool:
+    """Darf ein gespeichertes total/free dieser Herkunft angezeigt werden?"""
+    from . import storagebox
+    if t and storagebox.is_box(t):
+        return source in ("api", "df")
+    return True
+
+
+def _clean(t: dict | None, rows: list[dict]) -> list[dict]:
+    for r in rows:
+        if r.get("total") is not None and not _trusted(t, r.get("source") or ""):
+            r["total"] = r["free"] = None
+    return rows
 
 
 def _limits(db: Database) -> dict:
@@ -47,27 +77,39 @@ def _limits(db: Database) -> dict:
 
 
 def history(db: Database, tid: int, days: int = 90) -> list[dict]:
-    return db.query("SELECT ts, used, total, free FROM backup_target_space WHERE target_id = ? AND ts >= ? "
-                    "ORDER BY ts", (tid, now() - days * 86400))
+    return _clean(_target(db, tid), db.query("SELECT ts, used, total, free, source FROM backup_target_space "
+                                             "WHERE target_id = ? AND ts >= ? ORDER BY ts",
+                                             (tid, now() - days * 86400)))
 
 
 def state(db: Database, tid: int) -> dict | None:
     """Letzter Stand mit Prozent, Prognose und Bewertung (ok | warn | crit) – oder None (noch nichts gemeldet)."""
     rows = history(db, tid, 45)
     if not rows:
-        last = db.one("SELECT ts, used, total, free FROM backup_target_space WHERE target_id = ? ORDER BY ts DESC "
-                      "LIMIT 1", (tid,))
+        last = db.one("SELECT ts, used, total, free, source FROM backup_target_space WHERE target_id = ? "
+                      "ORDER BY ts DESC LIMIT 1", (tid,))
         if not last:
             return None
-        rows = [last]
+        rows = _clean(_target(db, tid), [last])
     cur = dict(rows[-1])
+    t = _target(db, tid)
+    from . import storagebox
+    cur["box"] = storagebox.state(db, tid) if t and storagebox.is_box(t) and t["cfg"].get("hetzner_token") else None
+    cur["is_box"] = bool(t and storagebox.is_box(t))
+    if cur["box"] is not None:
+        # Hetzner-API ist die genaue Quelle; ohne frischen Stand lieber keine Größe als eine veraltete
+        if cur["box"]["fresh"]:
+            cur["total"], cur["free"], cur["source"] = cur["box"]["total"], cur["box"]["free"], "api"
+        elif cur["source"] == "api":                   # alter API-Stand – „df“ vom letzten Lauf bleibt gültig
+            cur["total"] = cur["free"] = None
+            cur["source"] = ""
     lim = _limits(db)
     cur["pct"] = round((cur["total"] - cur["free"]) / cur["total"] * 100, 1) \
         if cur["total"] and cur["free"] is not None else None
     # was am Ziel sonst noch Platz belegt (Snapshots der Storage Box, Dateien außerhalb des Repositorys …) –
     # erklärt, warum „belegt“ deutlich über dem liegt, was die Sicherungen brauchen
     cur["other"] = None
-    if cur["total"] and cur["free"] is not None and cur["used"] is not None:
+    if cur["source"] != "api" and cur["total"] and cur["free"] is not None and cur["used"] is not None:
         rest = cur["total"] - cur["free"] - cur["used"]
         if rest > max(1 << 30, cur["total"] * 0.02):
             cur["other"] = rest
@@ -87,10 +129,26 @@ def state(db: Database, tid: int) -> dict | None:
 def record(db: Database, t: dict, values: dict, notifier=None, at: float | None = None) -> dict | None:
     """Stand speichern (je Ziel und Tag der letzte), alte Werte entfernen, bei Verschlechterung melden."""
     ts = int(at or now())
-    db.execute("INSERT INTO backup_target_space(target_id, day, ts, used, total, free) VALUES(?, ?, ?, ?, ?, ?) "
+    values = dict(values)
+    source = values.get("source") or ""
+    if source != "api":
+        from . import storagebox
+        box = storagebox.state(db, t["id"]) if t["cfg"].get("hetzner_token") and storagebox.is_box(t) else None
+        if box and box["fresh"]:                       # genaue Werte der Hetzner-API statt der vom Node
+            values.update(total=box["total"], free=box["free"])
+            source = "api"
+        elif not _trusted(t, source):
+            values.update(total=None, free=None)
+            source = ""
+    if values.get("used") is None:                     # Abfrage der API: belegt von den Sicherungen behalten
+        prev = db.one("SELECT used FROM backup_target_space WHERE target_id = ? AND day = ?", (t["id"], ts // 86400))
+        if prev:
+            values["used"] = prev["used"]
+    db.execute("INSERT INTO backup_target_space(target_id, day, ts, used, total, free, source) "
+               "VALUES(?, ?, ?, ?, ?, ?, ?) "
                "ON CONFLICT(target_id, day) DO UPDATE SET ts = excluded.ts, used = excluded.used, "
-               "total = excluded.total, free = excluded.free",
-               (t["id"], ts // 86400, ts, values.get("used"), values.get("total"), values.get("free")))
+               "total = excluded.total, free = excluded.free, source = excluded.source",
+               (t["id"], ts // 86400, ts, values.get("used"), values.get("total"), values.get("free"), source))
     db.execute("DELETE FROM backup_target_space WHERE target_id = ? AND ts < ?", (t["id"], ts - KEEP_DAYS * 86400))
     st = state(db, t["id"])
     key = f"target_space_level:{t['id']}"
@@ -128,6 +186,7 @@ def per_vm(db: Database, tid: int) -> list[dict]:
 def delete(db: Database, tid: int) -> None:
     db.execute("DELETE FROM backup_target_space WHERE target_id = ?", (tid,))
     db.execute("DELETE FROM settings WHERE key = ?", (f"target_space_level:{tid}",))
+    db.execute("DELETE FROM settings WHERE key = ?", (f"storagebox:{tid}",))
 
 
 def _h(b) -> str:

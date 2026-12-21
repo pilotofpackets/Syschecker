@@ -44,11 +44,27 @@
   {% else %}
   <dl class="sched-facts">
     <dt>Sicherungen belegen</dt><dd>{{ space.used|bytes if space.used is not none else '–' }}{% if t.type in ('borg', 'restic') %} <span class="muted">(dedupliziert und komprimiert)</span>{% endif %}</dd>
-    <dt>Speicher am Ziel</dt><dd>{% if space.total %}{{ space.pct|round|int }} % belegt · frei {{ space.free|bytes }} von {{ space.total|bytes }}{% else %}<span class="muted">Gesamtgröße und freien Platz meldet dieses Ziel nicht (z. B. S3)</span>{% endif %}</dd>
-    {% if space.other %}<dt>Anderes am Ziel</dt><dd>{{ space.other|bytes }} <span class="muted">– belegt, aber nicht von diesen Sicherungen: z. B. Snapshots der Storage Box (Hetzner Console → Storage Box → Snapshots) oder Dateien außerhalb des Repositorys</span></dd>{% endif %}
+    <dt>Speicher am Ziel</dt><dd>{% if space.total %}{{ space.pct|round|int }} % belegt · frei {{ space.free|bytes }} von {{ space.total|bytes }}
+      <div class="muted" style="font-size:12.5px">Quelle: {{ {'api': 'Hetzner-API (gebuchte Größe, wie Hetzner abrechnet)', 'df': 'df auf der Storage Box (SSH, Port 23)', 'about': 'Abfrage beim Ziel (rclone about)'}.get(space.source, 'Abfrage beim Ziel') }}</div>
+      {% elif space.box %}<span class="warn-text">nicht bekannt – Hetzner-API: {{ space.box.error }}</span>
+      {% elif space.is_box %}<span class="muted">nicht bekannt – die SFTP-Abfrage der Storage Box liefert nicht die gebuchte Größe und wird deshalb nicht angezeigt. Genaue Werte: Hetzner-API-Token beim Ziel hinterlegen (oder SSH-Unterstützung der Box einschalten, dann per <code>df</code>).</span>
+      {% else %}<span class="muted">Gesamtgröße und freien Platz meldet dieses Ziel nicht (z. B. S3)</span>{% endif %}</dd>
+    {% if space.box and space.box.fresh %}
+    <dt>davon Dateien</dt><dd>{{ space.box.size_data|bytes }} <span class="muted">(alles auf der Box, auch außerhalb des Repositorys)</span></dd>
+    <dt>davon Snapshots</dt><dd>{{ space.box.size_snapshots|bytes }} <span class="muted">– {{ space.box.snapshots|length }} Snapshot{{ '' if space.box.snapshots|length == 1 else 's' }}{% if space.box.plan_max %}, automatisch höchstens {{ space.box.plan_max }}{% endif %}. Snapshots halten auch Daten fest, die Restic/Borg schon gelöscht hat.</span></dd>
+    {% elif space.other %}<dt>Rest</dt><dd>{{ space.other|bytes }} <span class="muted">– belegt, aber nicht in den Sicherungen enthalten (Differenz): z. B. Snapshots der Storage Box, Dateien außerhalb des Repositorys, Verwaltungsdaten. Genau aufgeschlüsselt mit Hetzner-API-Token.</span></dd>{% endif %}
     <dt>Prognose</dt><dd>{% if space.forecast_days is not none %}<span class="{{ 'warn-text' if space.level != 'ok' else '' }}">voll in ~{{ space.forecast_days|round|int }} Tagen</span>{% elif space.total %}<span class="muted">stabil oder noch zu wenig Daten (ab 3 Tagen)</span>{% else %}–{% endif %}</dd>
-    <dt>Stand</dt><dd>{{ space.ts|dt }}</dd>
+    <dt>Stand</dt><dd>{{ space.ts|dt }}{% if space.box and space.box.ok_ts %} <span class="muted">· Hetzner-API zuletzt {{ space.box.ok_ts|ago }}</span>{% endif %}</dd>
   </dl>
+  {% if space.box %}<form method="post" action="/vm-backup-targets/{{ t.id }}/storagebox" class="inline"><button class="secondary small">Storage Box jetzt abfragen</button></form>{% endif %}
+  {% if space.box and space.box.fresh and space.box.snapshots %}
+  <h3 class="sub-title">Snapshots der Storage Box</h3>
+  <table>
+    <thead><tr><th scope="col">Snapshot</th><th scope="col">angelegt</th><th scope="col">Art</th><th scope="col" class="num">belegt nur durch diesen</th></tr></thead>
+    <tbody>{% for sn in space.box.snapshots|reverse %}<tr><td>{{ sn.name }}{% if sn.description %} <span class="muted">· {{ sn.description }}</span>{% endif %}</td><td>{{ sn.created|dt if sn.created else '–' }}</td><td>{{ 'automatisch' if sn.automatic else 'von Hand' }}</td><td class="num">{{ sn.size|bytes if sn.size is not none else '–' }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="muted" style="font-size:12.5px">Löschen oder weniger automatische Snapshots: Hetzner Console → Storage Box → Snapshots. syschecker ändert an der Box nichts.</p>
+  {% endif %}
   {% if space.level != 'ok' %}<p class="note warn-text" role="status">⚠ {{ space.reason }} – ältere Stände aufräumen (Aufbewahrung im Ziel senken) oder den Speicher vergrößern.</p>{% endif %}
   {% if space_hist|length > 1 %}
   <h3 class="sub-title">Verlauf (90 Tage, je Tag der letzte Stand)</h3>

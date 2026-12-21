@@ -5653,23 +5653,25 @@ if [ "$phase" = job-end ]; then
       about=":sftp,host=$sh_host,user=$sh_user,port=$sh_port,key_file=$SSHKEY,known_hosts_file=$KNOWN:${BASH_REMATCH[6]}"
     fi
   fi
-  total=""; free=""
+  total=""; free=""; src=""
   # Hetzner Storage Box: Größe und freien Platz so abfragen, wie Hetzner es dokumentiert (df über SSH, Port 23) –
-  # die SFTP-Abfrage (statvfs) kennt die gebuchte Größe nicht; scheitert es (SSH-Unterstützung aus), wie bisher
+  # die SFTP-Abfrage (statvfs) kennt die gebuchte Größe nicht und wird hier nie genommen (lieber keine Zahl)
   case "$sh_host" in
     *.your-storagebox.de)
+      about=""
       d="$(timeout 60 ssh $ssh_opts -p 23 "$sh_user@$sh_host" df -m 2>/dev/null | awk 'NR == 2 { print $2, $4 }')"
       sb_total=""; sb_free=""; read -r sb_total sb_free <<< "$d"
       if [[ "$sb_total" =~ ^[0-9]+$ && "$sb_free" =~ ^[0-9]+$ ]] && [ "$sb_total" -gt 0 ]; then
-        total=$(( sb_total * 1048576 )); free=$(( sb_free * 1048576 )); about=""
+        total=$(( sb_total * 1048576 )); free=$(( sb_free * 1048576 )); src=df
       fi ;;
   esac
   if [ -n "$about" ] && command -v rclone >/dev/null 2>&1; then
     a="$(timeout 120 $rc about --json "$about" 2>/dev/null | tr -d '\n')"
     total="$(printf '%s' "$a" | grep -o '"total": *[0-9]*' | sed "$num")"
     free="$(printf '%s' "$a" | grep -o '"free": *[0-9]*' | sed "$num")"
+    [ -n "$total" ] && src=about
   fi
-  echo "syschecker-space: used=${used:--} total=${total:--} free=${free:--}"
+  echo "syschecker-space: used=${used:--} total=${total:--} free=${free:--} src=${src:--}"
   # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
   state="/var/lib/syschecker/check-${STOREID}"
   mkdir -p /var/lib/syschecker

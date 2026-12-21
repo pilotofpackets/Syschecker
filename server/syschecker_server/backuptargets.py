@@ -19,6 +19,7 @@ import json
 import re
 import shlex
 
+from . import storagebox
 from .db import Database, now
 from .plural import count as pl_count
 
@@ -28,7 +29,7 @@ REMOTE = ("s3", "sftp", "ftp", "borg", "restic", "rclone")
 # Eigene Verschlüsselung des Werkzeugs (Borg: repokey, Restic: immer); sonst openssl vor dem Upload
 NATIVE_CRYPT = ("borg", "restic")
 SECRETS = ("s3_secret_key", "sftp_key", "ftp_pass", "encrypt_pass", "borg_key", "restic_key", "restic_env",
-           "rclone_config", "restic_sftp_pass")
+           "rclone_config", "restic_sftp_pass", "hetzner_token")
 FIELDS = {
     "pve": ("storage",),
     "s3": ("s3_endpoint", "s3_region", "s3_bucket", "s3_prefix", "s3_access_key", "s3_secret_key"),
@@ -144,23 +145,25 @@ if [ "$phase" = job-end ]; then
       about=":sftp,host=$sh_host,user=$sh_user,port=$sh_port,key_file=$SSHKEY,known_hosts_file=$KNOWN:${BASH_REMATCH[6]}"
     fi
   fi
-  total=""; free=""
+  total=""; free=""; src=""
   # Hetzner Storage Box: Größe und freien Platz so abfragen, wie Hetzner es dokumentiert (df über SSH, Port 23) –
-  # die SFTP-Abfrage (statvfs) kennt die gebuchte Größe nicht; scheitert es (SSH-Unterstützung aus), wie bisher
+  # die SFTP-Abfrage (statvfs) kennt die gebuchte Größe nicht und wird hier nie genommen (lieber keine Zahl)
   case "$sh_host" in
     *.your-storagebox.de)
+      about=""
       d="$(timeout 60 ssh $ssh_opts -p 23 "$sh_user@$sh_host" df -m 2>/dev/null | awk 'NR == 2 { print $2, $4 }')"
       sb_total=""; sb_free=""; read -r sb_total sb_free <<< "$d"
       if [[ "$sb_total" =~ ^[0-9]+$ && "$sb_free" =~ ^[0-9]+$ ]] && [ "$sb_total" -gt 0 ]; then
-        total=$(( sb_total * 1048576 )); free=$(( sb_free * 1048576 )); about=""
+        total=$(( sb_total * 1048576 )); free=$(( sb_free * 1048576 )); src=df
       fi ;;
   esac
   if [ -n "$about" ] && command -v rclone >/dev/null 2>&1; then
     a="$(timeout 120 $rc about --json "$about" 2>/dev/null | tr -d '\n')"
     total="$(printf '%s' "$a" | grep -o '"total": *[0-9]*' | sed "$num")"
     free="$(printf '%s' "$a" | grep -o '"free": *[0-9]*' | sed "$num")"
+    [ -n "$total" ] && src=about
   fi
-  echo "syschecker-space: used=${used:--} total=${total:--} free=${free:--}"
+  echo "syschecker-space: used=${used:--} total=${total:--} free=${free:--} src=${src:--}"
   # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
   state="/var/lib/syschecker/check-${STOREID}"
   mkdir -p /var/lib/syschecker
@@ -436,8 +439,8 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
         raise ValueError("Der Typ eines Ziels lässt sich nicht ändern – neues Ziel anlegen")
     prev = old["cfg"] if old else {}
     cfg: dict = {}
-    for key in FIELDS[typ] + (("via_storage", "keep", "encrypt_pass", "check_days", "bwlimit", "window")
-                              if typ in REMOTE else ()):
+    for key in FIELDS[typ] + (("via_storage", "keep", "encrypt_pass", "check_days", "bwlimit", "window",
+                               "hetzner_token") if typ in REMOTE else ()):
         val = str(form.get(key) or "").strip()
         if key in SECRETS and not val:
             val = prev.get(key, "")
@@ -472,6 +475,12 @@ def clean(db: Database, form, tid: int | None = None) -> dict:
         if not 0 <= cfg["bwlimit"] <= 100000:
             raise ValueError("Bandbreite: 1–100000 Mbit/s (leer = unbegrenzt)")
         cfg["window"] = normalize_window(cfg.get("window") or "")
+        if form.get("hetzner_token_clear"):
+            cfg["hetzner_token"] = ""
+        if cfg.get("hetzner_token") and not storagebox.TOKEN_RE.match(cfg["hetzner_token"]):
+            raise ValueError("Hetzner-API-Token: so einfügen, wie die Hetzner Console es anzeigt (ohne Leerzeichen)")
+        if cfg.get("hetzner_token") and not storagebox.is_box({"type": typ, "cfg": cfg}):
+            raise ValueError("Hetzner-API-Token: nur für Ziele auf einer Hetzner Storage Box (…your-storagebox.de)")
         if "encrypt" in form:                # Formular mit Schalter „Verschlüsseln / Unverschlüsselt“
             if form.get("encrypt") == "off":
                 cfg["encrypt_pass"] = ""

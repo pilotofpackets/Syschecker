@@ -1572,6 +1572,7 @@ class Database:
         ("hosts", "online_since", "INTEGER"),          # Beginn der aktuellen Verbindung (nach > 5 min Pause neu)
         ("metric_samples", "cpu_max", "REAL"),          # Minutenwerte vom Agent (alle 10–30 s gemessen): Spitze
         ("metric_samples", "mem_max", "REAL"),
+        ("backup_target_space", "source", "TEXT NOT NULL DEFAULT ''"),   # api | df | about | '' (alt/unbekannt)
     ]
 
     def _migrate(self) -> None:

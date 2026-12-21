@@ -241,6 +241,7 @@ Complete list of all connections (server, agent, Proxmox, VMs without agent, PXE
 | Proxmox API (each environment) | 8006 | create VMs, inventory every minute, actions – only with Proxmox |
 | `osv-vulnerabilities.storage.googleapis.com` | 443 | security advisories (daily, download only; can be switched off or mirrored internally) |
 | `formulae.brew.sh` | 443 | Homebrew catalog for outdated programs on Macs (every 2 h by default, download only, only if there are Macs; can be switched off) |
+| `api.hetzner.com` | 443 | **only** with a Hetzner API token on a backup target on a Storage Box: read size, usage and snapshots (every 30 minutes, `GET` only), see [proxmox.md](proxmox.md#hetzner-storage-box) |
 
 ### On every monitored host
 
