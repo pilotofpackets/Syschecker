@@ -56,8 +56,14 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
                 log.info("Backups auf %s/%s nicht lesbar: %s", cluster["name"], node, e)
     seen = set()
     extra: dict = {}
+    from . import recovery
+    test_ids = recovery.test_vm_ids(db, cluster["id"])
     for r in resources:
         vmid = int(r["vmid"])
+        # Test-VMs des Wiederherstellungstests gehören nicht ins Inventar: sonst nähmen Pläne („alle VMs“), Abdeckung,
+        # Erreichbarkeit usw. sie wie echte VMs mit – ein vorhandener Eintrag fällt unten als „weg“ heraus
+        if recovery.is_test_vm(r, test_ids):
+            continue
         seen.add(vmid)
         kind = r.get("type") or "qemu"
         old = known.get(vmid) or {}

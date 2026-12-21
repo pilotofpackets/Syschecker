@@ -697,3 +697,43 @@ def test_failed_vm_comes_first_in_message(app, web, pve, monkeypatch):
     first = body.splitlines()[0]
     assert first.startswith(f"✕ {failing}") and "snapshot feature is not available" in first
     assert "Ohne Fehler: " in body and "Snapshot auto" not in body
+
+
+def test_restore_test_vms_never_in_plans(app, web, pve, monkeypatch):
+    """Test-VMs des Wiederherstellungstests (900–999) sind keine echten VMs: nicht im Inventar, nicht in Plänen –
+    auch nicht, während Proxmox noch zurückspielt (noch ohne Namen und Tag). Eine VM, die es zwischen Abgleich und
+    Plan nicht mehr gibt, wird übersprungen statt als Fehler gemeldet."""
+    from syschecker_server import recovery, restoretest
+    assert recovery.TEST_VM_TAG == restoretest.MARK
+    db = app.state.db
+    cid = db.one("SELECT id FROM proxmox_clusters")["id"]
+    pve.vms[900] = dict(pve.vms[100], name="", snapshots=[], config={})              # wird gerade zurückgespielt
+    pve.vms[901] = dict(pve.vms[100], name="restoretest-100", tags="syschecker-restoretest", snapshots=[], config={})
+    pve.vms[102] = dict(pve.vms[100], name="lxws02", snapshots=[], config={})
+    vms.sync_all(db, details=True)
+    assert db.one("SELECT 1 FROM proxmox_vms WHERE vmid = 900")                   # ohne Merker: (noch) im Inventar
+    item = recovery.remember(db, "test_vm", cluster_id=cid, node="pve1", vmid=900, source_vmid=100,
+                             source_name="fremd01")
+    vms.sync_all(db)
+    have = {r["vmid"] for r in db.query("SELECT vmid FROM proxmox_vms")}
+    assert 900 not in have and 901 not in have and {100, 102} <= have
+    assert not {900, 901} & {v["vmid"] for v in vmpolicy.vms_for(db, "all")}
+
+    # Inventar veraltet: VM 102 ist inzwischen gelöscht, VM 900 wurde (vor dem Merker) als VM erfasst
+    db.execute("INSERT INTO proxmox_vms(cluster_id, vmid, kind, node, name, status, template, updated_at) "
+               "VALUES(?, 900, 'qemu', 'pve1', '', 'stopped', 0, 0)", (cid,))
+    del pve.vms[102]
+    web.post("/vm-policies", data={"name": "Snaps", "kind": "snapshot", "target": "all", "keep": "2",
+                                   "time": "02:00", "days": ["1"], "enabled": "1"})
+    p = db.one("SELECT * FROM vm_policies")
+    sent = []
+    monkeypatch.setattr(vmpolicy, "notifier", type("N", (), {"emit": lambda self, *a, **k: sent.append(a)})())
+    ok, bad = vmpolicy.run(db, p)
+    assert (ok, bad) == (1, 0), db.one("SELECT last_result FROM vm_policies")["last_result"]
+    assert not pve.vms[900]["snapshots"]                                          # Test-VM nie angefasst
+    log = db.one("SELECT output FROM tasks ORDER BY id DESC LIMIT 1")["output"]
+    assert "VM 900: übersprungen – ist eine Test-VM des Wiederherstellungstests" in log
+    assert "VM 102: übersprungen – gibt es in Proxmox nicht mehr" in log
+    assert "2 übersprungen" in db.one("SELECT last_result FROM vm_policies")["last_result"]
+    assert not sent                                                               # kein Fehler gemeldet
+    recovery.forget(db, item)

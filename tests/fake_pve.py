@@ -204,6 +204,7 @@ class FakePve:
                 if (method, path) == ("GET", "/cluster/resources"):
                     return self._reply([{"vmid": i, "type": "qemu", "node": v.get("node", "pve1"), "name": v["name"],
                                          "status": v["status"], "template": v.get("template", 0),
+                                         **({"tags": v["tags"]} if v.get("tags") else {}),
                                          "cpu": v.get("cpu", 0) if v["status"] == "running" else 0,
                                          "maxcpu": v.get("maxcpu", 1), "mem": v.get("mem", 0) if v["status"] == "running"
                                          else 0, "maxmem": v.get("maxmem", 1 << 30), "disk": 0,

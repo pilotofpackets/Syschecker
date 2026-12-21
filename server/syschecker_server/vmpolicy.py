@@ -133,6 +133,27 @@ def due(db: Database, p: dict, at: float) -> bool:
     return slot <= at and p["last_run"] < slot and at - slot <= CATCH_UP
 
 
+class Skip(Exception):
+    """VM wird übersprungen (kein Fehler): gibt es nicht mehr, ist eine Vorlage oder eine Test-VM."""
+
+
+def live_check(db: Database, client, vm: dict) -> None:
+    """Direkt vor der Aktion bei Proxmox nachsehen, ob die VM noch eine echte VM ist – das Inventar ist bis zu einer
+    Minute alt. Ist Proxmox nicht erreichbar, entscheidet die Aktion selbst (und meldet den Fehler)."""
+    from . import recovery
+    try:
+        res = client.resources()
+    except proxmox.ProxmoxError:
+        return
+    r = next((r for r in res if r.get("vmid") is not None and int(r["vmid"]) == int(vm["vmid"])), None)
+    if r is None:
+        raise Skip("gibt es in Proxmox nicht mehr")
+    if r.get("template"):
+        raise Skip("ist eine Vorlage (Template)")
+    if recovery.is_test_vm(r, recovery.test_vm_ids(db, vm.get("cluster_id"))):
+        raise Skip("ist eine Test-VM des Wiederherstellungstests")
+
+
 def _record(db: Database, pid: int, vm: dict, ok: bool, message: str) -> None:
     db.execute("INSERT INTO vm_policy_runs(policy_id, ts, vm, ok, message) VALUES(?, ?, ?, ?, ?)",
                (pid, now(), f"{vm['cluster']}/{vm['vmid']} {vm['name'] or ''}".strip(), 1 if ok else 0, message[:500]))
@@ -177,6 +198,7 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     lines: list[str] = []                         # Ergebnis je VM (für die Meldung)
     failed: list[str] = []                        # nur die Fehlschläge – stehen in der Meldung zuerst
     ok_ids: list[str] = []
+    skipped: list[str] = []                       # gab es nicht mehr / Test-VM – weder ok noch Fehler
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     todo = vms_for(db, p["target"])
     tasks.log_line(db, tid, f"{pl_count(len(todo), 'VM|VMs')}: " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
@@ -202,6 +224,7 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
         tasks.log_line(db, tid, f"VM {vm['vmid']} {vm.get('name') or ''} ({i}/{len(todo)}) beginnt")
         try:
             client = client_for(vm)
+            live_check(db, client, vm)
             proxmox.locate(db, vm, client)
             if p["kind"] == "backup":
                 msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, progress=progress))
@@ -228,6 +251,10 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
             lines.append(f"✓ {vm['vmid']} {vm.get('name') or ''}: {msg}")
             ok_ids.append(str(vm["vmid"]))
             ok += 1
+        except Skip as e:
+            tasks.log_line(db, tid, f"VM {vm['vmid']}: übersprungen – {e}")
+            lines.append(f"– {vm['vmid']} {vm.get('name') or ''}: übersprungen ({e})")
+            skipped.append(str(vm["vmid"]))
         except (proxmox.ProxmoxError, OSError, ValueError) as e:
             _record(db, p["id"], vm, False, str(e))
             tasks.log_line(db, tid, f"VM {vm['vmid']}: FEHLER – {e}")
@@ -235,7 +262,8 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
             failed.append(lines[-1])
             bad += 1
         done_w += weights[i - 1]
-    result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})" \
+    result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") \
+        + (f", {len(skipped)} übersprungen" if skipped else "") + f" ({datetime.now():%d.%m. %H:%M})" \
         if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
@@ -243,6 +271,8 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
         body = "\n".join(failed)
         if ok_ids:
             body += f"\nOhne Fehler: {', '.join(ok_ids)}"
+        if skipped:
+            body += f"\nÜbersprungen (gibt es nicht mehr, Vorlage oder Test-VM): {', '.join(skipped)}"
         notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {pl_count(bad, 'VM|VMs')} fehlgeschlagen",
                       body + f"\n\nDetails und Protokoll: Jobs → Server-Aufgabe #{tid}")
     elif ok and notifier and p["kind"] == "backup":

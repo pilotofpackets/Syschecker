@@ -687,6 +687,10 @@ third-party VMs, because it is purely the Proxmox side:
 2. The **newest backup** of the VM (all backup storages of the node, also PBS) is restored as a **new VM** with the first
    free number from **900** (900–999, far away from the real VMs; taken ones are skipped, if all are taken the next
    free one) – on the "storage for the test VM" (empty = the storages from the backup, i.e. usually the production ones).
+   Test VMs are **not real VMs**: they do not appear under *VMs* and no plan picks them up (backup, snapshot, "all
+   VMs"), not even during the seconds in which Proxmox is still restoring and the VM has neither name nor tag. In
+   addition every plan asks Proxmox right before each VM: if it no longer exists, is a template or a test VM, it is
+   skipped ("skipped" in the log, not an error).
 3. Before starting: **all network cards disconnected** (`link_down=1`), new MAC addresses (`unique=1`) and a new
    hardware UUID, no autostart, tag `syschecker-restoretest`. The test VM never sees the network; the original is not
    touched.

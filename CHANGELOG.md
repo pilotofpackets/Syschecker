@@ -7,6 +7,14 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Behoben
+- **Snapshot- und Backup-Pläne nahmen die Test-VM des Wiederherstellungstests mit:** Der Inventar-Abgleich (jede
+  Minute) übernahm die gerade zurückgespielte Test-VM (Nummer 900–999, in dem Moment noch ohne Namen und Tag) als
+  normale VM; ein Plan „alle VMs“ versuchte dann, sie zu sichern („VM 900: FEHLER – Configuration file … does not
+  exist“). Test-VMs kommen jetzt nicht mehr ins Inventar – erkannt am Tag `syschecker-restoretest` und an der Nummer,
+  die der Test vor dem Zurückspielen reserviert. Außerdem fragt jeder Plan direkt vor jeder VM bei Proxmox nach: Gibt
+  es sie nicht mehr, ist sie eine Vorlage oder eine Test-VM, wird sie übersprungen statt als Fehler gemeldet.
+
 ## [0.14.0] – 2026-12-20
 
 ### Sicherheit

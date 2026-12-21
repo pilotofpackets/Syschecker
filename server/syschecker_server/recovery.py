@@ -34,6 +34,22 @@ ORPHAN_AGE = 86400              # Einträge ohne Aufgabe: nach einem Tag aufräu
 TEST_MARK = "1970_01_01-00_00_00"
 
 
+TEST_VM_TAG = "syschecker-restoretest"           # = restoretest.MARK
+
+
+def test_vm_ids(db: Database, cluster_id) -> set[int]:
+    """VMIDs, die gerade Test-VMs eines Wiederherstellungstests sind – vom Reservieren der Nummer bis zum
+    nachgeprüften Löschen (auch während Proxmox noch zurückspielt und die VM weder Namen noch Tag hat)."""
+    return {int(r["vmid"]) for r in db.query("SELECT vmid FROM cleanup_items WHERE kind = 'test_vm' AND cluster_id = ? "
+                                             "AND vmid IS NOT NULL", (cluster_id,))}
+
+
+def is_test_vm(resource: dict, ids: set[int]) -> bool:
+    """Gehört die VM (Eintrag aus /cluster/resources oder dem Inventar) zu einem Wiederherstellungstest?"""
+    tags = {t.strip().lower() for t in str(resource.get("tags") or "").replace(",", ";").split(";")}
+    return int(resource["vmid"]) in ids or TEST_VM_TAG in tags
+
+
 def remember(db: Database | None, kind: str, **fields) -> int | None:
     if db is None:
         return None
