@@ -439,6 +439,9 @@ a.stat-row:hover { background: var(--code-bg); text-decoration: none; }
 .file-actions button { flex: 1; }
 @media (max-width: 760px) { .report-hero { grid-template-columns: 1fr; padding: 20px; } .paper { display: none; } .export-filter input { width: 100%; } }
 
+/* Git-Karte: Projektname und Zustand (bzw. laufender Job) mit Abstand, bricht auf schmalen Bildschirmen um */
+.git-title { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; overflow-wrap: anywhere; }
+
 /* Git: neue Commits eines Projekts */
 .commit-list td { vertical-align: top; }
 .commit-files summary { cursor: pointer; font-size: 12px; }

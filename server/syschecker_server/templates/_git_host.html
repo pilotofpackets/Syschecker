@@ -33,7 +33,7 @@
 {% for p in git_projects %}{% set st = p.status %}{% set label = GIT_STATES[p.state] %}
 <div class="panel git-card" id="git-{{ p.id }}">
   <div class="toolbar" style="margin:0 0 8px">
-    <h2 style="margin:0">{{ p.name }} {% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy" title="Job #{{ p.busy.job_id }} – Protokoll ansehen">{{ p.busy.label }}</a>{% else %}<span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span>{% endif %}</h2>
+    <h2 class="git-title">{{ p.name }} {% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy" title="Job #{{ p.busy.job_id }} – Protokoll ansehen">{{ p.busy.label }}</a>{% else %}<span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span>{% endif %}</h2>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       {% if can('operator') %}
       <form class="inline" method="post" action="/git/{{ p.id }}/check"><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Jetzt abgleichen</button></form>
