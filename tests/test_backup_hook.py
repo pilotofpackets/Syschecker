@@ -54,6 +54,7 @@ def env(tmp_path):
     (bindir / "rclone").write_text(FAKE_RCLONE.replace("PYTHON", sys.executable))
     (bindir / "borg").write_text("#!/bin/bash\necho \"Archive consistency check failed: segment 7 corrupt\" >&2\nexit 1\n")
     (bindir / "restic").write_text("#!/bin/bash\nexit 0\n")
+    (bindir / "ssh").write_text("#!/bin/bash\nexit 255\n")         # nie ins Netz; einzelne Tests ersetzen es
     for b in bindir.iterdir():
         b.chmod(0o755)
     etc, state, remote = tmp_path / "etc", tmp_path / "state", tmp_path / "remote"
@@ -185,6 +186,21 @@ def test_space_reported_at_job_end(env, tmp_path):
                          "PASSFILE=/dev/null\nSSHKEY=/k\nKNOWN=/kh\n", storage="stage-restic")
     assert "syschecker-space: used=77 total=10 free=4" in out, out
     assert log.read_text() == ":sftp,host=u1.your-storagebox.de,user=u1,port=23,key_file=/k,known_hosts_file=/kh:/home/restic"
+    # Hetzner Storage Box mit SSH-Unterstützung: gebuchte Größe und frei per „df -m“ über SSH (Port 23), nicht statvfs
+    log.unlink()
+    (bindir / "ssh").write_text(f'#!/bin/bash\necho "$@" > {str(tmp_path / "ssh.log")!r}\n'
+                                'echo "Filesystem     1M-blocks    Used Available Use% Mounted on"\n'
+                                'echo "u1                 976563  312000    664563  32% /home"\n')
+    rc, out = env["run"]("job-end", "MODE=restic\nREPO=sftp://u1@u1.your-storagebox.de:23//home/restic\nKEEP=7\n"
+                         "PASSFILE=/dev/null\nSSHKEY=/k\nKNOWN=/kh\n", storage="stage-restic")
+    assert f"syschecker-space: used=77 total={976563 * 1048576} free={664563 * 1048576}" in out, out
+    assert not log.exists()                                                       # rclone about nicht nötig
+    ssh_args = (tmp_path / "ssh.log").read_text().split()
+    assert ssh_args[-3:] == ["u1@u1.your-storagebox.de", "df", "-m"] and "-p" in ssh_args and "BatchMode=yes" in ssh_args
+    (bindir / "ssh").write_text("#!/bin/bash\necho 'Command not found' >&2; exit 1\n")          # SSH-Unterstützung aus
+    rc, out = env["run"]("job-end", "MODE=restic\nREPO=sftp://u1@u1.your-storagebox.de:23//home/restic\nKEEP=7\n"
+                         "PASSFILE=/dev/null\nSSHKEY=/k\nKNOWN=/kh\n", storage="stage-restic")
+    assert "syschecker-space: used=77 total=10 free=4" in out, out                # wie bisher per rclone about
     rc, out = env["run"]("job-end", "MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\n", storage="stage-s3")
     assert "syschecker-space: used=77 total=- free=-" in out                     # S3: kein freier Platz
     assert targetspace.parse(out.splitlines()) == {"used": 77, "total": None, "free": None}

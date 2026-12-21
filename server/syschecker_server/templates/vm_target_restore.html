@@ -45,6 +45,7 @@
   <dl class="sched-facts">
     <dt>Sicherungen belegen</dt><dd>{{ space.used|bytes if space.used is not none else '–' }}{% if t.type in ('borg', 'restic') %} <span class="muted">(dedupliziert und komprimiert)</span>{% endif %}</dd>
     <dt>Speicher am Ziel</dt><dd>{% if space.total %}{{ space.pct|round|int }} % belegt · frei {{ space.free|bytes }} von {{ space.total|bytes }}{% else %}<span class="muted">Gesamtgröße und freien Platz meldet dieses Ziel nicht (z. B. S3)</span>{% endif %}</dd>
+    {% if space.other %}<dt>Anderes am Ziel</dt><dd>{{ space.other|bytes }} <span class="muted">– belegt, aber nicht von diesen Sicherungen: z. B. Snapshots der Storage Box (Hetzner Console → Storage Box → Snapshots) oder Dateien außerhalb des Repositorys</span></dd>{% endif %}
     <dt>Prognose</dt><dd>{% if space.forecast_days is not none %}<span class="{{ 'warn-text' if space.level != 'ok' else '' }}">voll in ~{{ space.forecast_days|round|int }} Tagen</span>{% elif space.total %}<span class="muted">stabil oder noch zu wenig Daten (ab 3 Tagen)</span>{% else %}–{% endif %}</dd>
     <dt>Stand</dt><dd>{{ space.ts|dt }}</dd>
   </dl>

@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.34"
+AGENT_VERSION = "0.11.35"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -5640,17 +5640,30 @@ if [ "$phase" = job-end ]; then
     about="$REMOTE"
   fi
   case "$REPO" in rclone:*) about="${REPO#rclone:}" ;; esac
+  sh_user=""; sh_host=""; sh_port=""
   if [ -z "$about" ] && [ -n "$SSHKEY" ]; then        # SFTP mit Schlüssel: Server direkt fragen (nur gültige Teile)
     re_borg='^ssh://([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+)(:([0-9]+))?/(\./)?([A-Za-z0-9._/~-]*)$'
     re_restic='^sftp:(//)?([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):(([0-9]+)/)?([A-Za-z0-9._/~-]*)$'
     if [[ "$REPO" =~ $re_borg ]]; then
       p="${BASH_REMATCH[6]}"; [ -z "${BASH_REMATCH[5]}" ] && p="/$p"          # ssh://u@h/abs, ssh://u@h/./rel
-      about=":sftp,host=${BASH_REMATCH[2]},user=${BASH_REMATCH[1]},port=${BASH_REMATCH[4]:-22},key_file=$SSHKEY,known_hosts_file=$KNOWN:$p"
+      sh_user="${BASH_REMATCH[1]}"; sh_host="${BASH_REMATCH[2]}"; sh_port="${BASH_REMATCH[4]:-22}"
+      about=":sftp,host=$sh_host,user=$sh_user,port=$sh_port,key_file=$SSHKEY,known_hosts_file=$KNOWN:$p"
     elif [[ "$REPO" =~ $re_restic ]]; then
-      about=":sftp,host=${BASH_REMATCH[3]},user=${BASH_REMATCH[2]},port=${BASH_REMATCH[5]:-22},key_file=$SSHKEY,known_hosts_file=$KNOWN:${BASH_REMATCH[6]}"
+      sh_user="${BASH_REMATCH[2]}"; sh_host="${BASH_REMATCH[3]}"; sh_port="${BASH_REMATCH[5]:-22}"
+      about=":sftp,host=$sh_host,user=$sh_user,port=$sh_port,key_file=$SSHKEY,known_hosts_file=$KNOWN:${BASH_REMATCH[6]}"
     fi
   fi
   total=""; free=""
+  # Hetzner Storage Box: Größe und freien Platz so abfragen, wie Hetzner es dokumentiert (df über SSH, Port 23) –
+  # die SFTP-Abfrage (statvfs) kennt die gebuchte Größe nicht; scheitert es (SSH-Unterstützung aus), wie bisher
+  case "$sh_host" in
+    *.your-storagebox.de)
+      d="$(timeout 60 ssh $ssh_opts -p 23 "$sh_user@$sh_host" df -m 2>/dev/null | awk 'NR == 2 { print $2, $4 }')"
+      sb_total=""; sb_free=""; read -r sb_total sb_free <<< "$d"
+      if [[ "$sb_total" =~ ^[0-9]+$ && "$sb_free" =~ ^[0-9]+$ ]] && [ "$sb_total" -gt 0 ]; then
+        total=$(( sb_total * 1048576 )); free=$(( sb_free * 1048576 )); about=""
+      fi ;;
+  esac
   if [ -n "$about" ] && command -v rclone >/dev/null 2>&1; then
     a="$(timeout 120 $rc about --json "$about" 2>/dev/null | tr -d '\n')"
     total="$(printf '%s' "$a" | grep -o '"total": *[0-9]*' | sed "$num")"

@@ -55,6 +55,9 @@ def test_space_history_forecast_and_warning(app, web, api, pve):  # noqa: F811
     assert "Platz am Ziel" in page and "96 % belegt" in page
     restore = web.get(f"/vm-backup-targets/{tid}/restore").text
     assert 'id="platz"' in restore and "Bedarf je VM" in restore and "dedupliziert" in restore
+    # belegt, aber nicht von den Sicherungen (z. B. Snapshots der Storage Box): eigens ausgewiesen
+    assert targetspace.state(db, tid)["other"] == 960 * 1024 ** 3 - 5
+    assert "anderes am Ziel" in page and "Anderes am Ziel" in restore and "Snapshots der Storage Box" in restore
     data = api.get(f"/api/v1/vm-backup-targets/{tid}/space?days=400").json()
     assert data["state"]["level"] == "crit" and len(data["history"]) == 12 and data["per_vm"][0]["vmid"] == 100
     assert next(x for x in api.get("/api/v1/vm-backup-targets").json() if x["id"] == tid)["space"]["level"] == "crit"

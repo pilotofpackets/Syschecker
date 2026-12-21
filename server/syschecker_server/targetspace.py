@@ -64,6 +64,13 @@ def state(db: Database, tid: int) -> dict | None:
     lim = _limits(db)
     cur["pct"] = round((cur["total"] - cur["free"]) / cur["total"] * 100, 1) \
         if cur["total"] and cur["free"] is not None else None
+    # was am Ziel sonst noch Platz belegt (Snapshots der Storage Box, Dateien außerhalb des Repositorys …) –
+    # erklärt, warum „belegt“ deutlich über dem liegt, was die Sicherungen brauchen
+    cur["other"] = None
+    if cur["total"] and cur["free"] is not None and cur["used"] is not None:
+        rest = cur["total"] - cur["free"] - cur["used"]
+        if rest > max(1 << 30, cur["total"] * 0.02):
+            cur["other"] = rest
     fc = forecast.forecast([(r["ts"], r["total"] - r["free"], r["total"]) for r in rows
                             if r["total"] and r["free"] is not None])
     cur["forecast_days"] = round(fc["days"], 1) if fc and fc.get("days") is not None else None

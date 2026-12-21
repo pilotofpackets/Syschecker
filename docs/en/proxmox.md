@@ -585,6 +585,13 @@ later):
 - **Storage at the target** (total, free, percent) – only if the target reports it (`rclone about`: SFTP, Hetzner
   Storage Box, many cloud storages; for Borg/Restic over SFTP with a key the node asks the server directly). S3 does
   not report free space – then only the usage is shown.
+  **Hetzner Storage Box:** the SFTP query does not know the booked size (it only reports "used + free" of the file
+  system). From Linux agent 0.11.35 the node therefore asks the way Hetzner documents it: `df -m` over SSH on port 23
+  ("SSH support" must be enabled in the Hetzner Console, otherwise as before). After the agent update, renew the
+  setup on the nodes ("Fix" button or *Set up on the nodes*).
+- **Other data at the target** – used, but not by these backups: e.g. **snapshots of the Storage Box** (Hetzner
+  Console → Storage Box → Snapshots; they also keep deleted Restic/Borg data) or files outside the repository. Only
+  shown if it is more than 1 GB and more than 2 % of the size.
 
 The target card shows the state with a bar and a **forecast** ("full in ~40 days", same method as for disks, from 3
 days of data). *Fetch back → Space at the target* shows the **history** (latest value per day, kept for 400 days) and

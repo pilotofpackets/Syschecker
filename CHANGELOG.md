@@ -14,6 +14,15 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   exist“). Test-VMs kommen jetzt nicht mehr ins Inventar – erkannt am Tag `syschecker-restoretest` und an der Nummer,
   die der Test vor dem Zurückspielen reserviert. Außerdem fragt jeder Plan direkt vor jeder VM bei Proxmox nach: Gibt
   es sie nicht mehr, ist sie eine Vorlage oder eine Test-VM, wird sie übersprungen statt als Fehler gemeldet.
+- **Hetzner Storage Box: falsche Größe unter „Platz am Ziel“:** Die Größe kam aus der SFTP-Abfrage (statvfs), die die
+  gebuchte Größe der Box nicht kennt – angezeigt wurde „belegt + frei“ des Dateisystems (z. B. 381 GB statt der
+  gebuchten Größe). Der Node fragt jetzt so, wie Hetzner es dokumentiert (`df -m` über SSH, Port 23); ohne
+  SSH-Unterstützung wie bisher. Neu ist außerdem **„Anderes am Ziel“**: was belegt ist, aber nicht von den
+  Sicherungen – meist Snapshots der Storage Box.
+
+### Agent
+- Linux-Agent **0.11.35**: Upload-Hook fragt Größe und freien Platz einer Hetzner Storage Box per `df` über SSH ab.
+  Danach die Einrichtung des Ziels auf den Nodes erneuern.
 
 ## [0.14.0] – 2026-12-20
 

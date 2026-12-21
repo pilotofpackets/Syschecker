@@ -5241,7 +5241,9 @@
   "Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown), laufendem Job (busy: job_id, type, status, label; sonst null) und Zählern.": "All Git projects on all hosts with status (state: current, behind, ahead, dirty, error, unknown), running job (busy: job_id, type, status, label; otherwise null) and counters.",
   "gibt es in Proxmox nicht mehr": "no longer exists in Proxmox",
   "ist eine Test-VM des Wiederherstellungstests": "is a test VM of the restore test",
-  "ist eine Vorlage (Template)": "is a template"
+  "ist eine Vorlage (Template)": "is a template",
+  "Hetzner Storage Box: Größe und freien Platz so abfragen, wie Hetzner es dokumentiert (df über SSH, Port 23) –": "Hetzner Storage Box: query size and free space the way Hetzner documents it (df over SSH, port 23) –",
+  "die SFTP-Abfrage (statvfs) kennt die gebuchte Größe nicht; scheitert es (SSH-Unterstützung aus), wie bisher": "the SFTP query (statvfs) does not know the booked size; if it fails (SSH support off), as before"
  },
  "html": {
   " (dort: Template ": " (there: template ",
@@ -9605,6 +9607,10 @@
   "Hakt die Firewall beim ersten Verbindungsaufbau, versucht es der Agent nach 10 und 30 Sekunden noch einmal, der Server bei automatischen Abgleichen zusätzlich nach 1 und 3 Minuten. Gemeldet wird erst, wenn alles scheitert.": "If the firewall stumbles on the first connection attempt, the agent tries again after 10 and 30 seconds, and for automatic checks the server also retries after 1 and 3 minutes. You are only notified when all of that fails.",
   "Weiter": "Continue",
   "Job #{0} – Protokoll ansehen": "Job #{0} – view log",
-  "Läuft gerade: Job #{0}": "Running now: job #{0}"
+  "Läuft gerade: Job #{0}": "Running now: job #{0}",
+  ", anderes am Ziel {0} [[0]](?)[[1]]": ", other data at the target {0} [[0]](?)[[1]]",
+  "Anderes am Ziel": "Other data at the target",
+  "z. B. Snapshots der Storage Box oder Dateien außerhalb des Repositorys": "e.g. snapshots of the Storage Box or files outside the repository",
+  "{0} [[0]]– belegt, aber nicht von diesen Sicherungen: z. B. Snapshots der Storage Box (Hetzner Console → Storage Box → Snapshots) oder Dateien außerhalb des Repositorys[[1]]": "{0} [[0]]– used, but not by these backups: e.g. snapshots of the Storage Box (Hetzner Console → Storage Box → Snapshots) or files outside the repository[[1]]"
  }
 }

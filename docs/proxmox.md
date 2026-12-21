@@ -394,6 +394,13 @@ Am Ende jedes Sicherungslaufs meldet der Node, wie viel Platz am Ziel belegt ist
 - **Speicher am Ziel** (gesamt, frei, Prozent) – nur wenn das Ziel es verrät (`rclone about`: SFTP, Hetzner Storage
   Box, viele Cloud-Speicher; bei Borg/Restic über SFTP mit Schlüssel fragt der Node den Server direkt). S3 meldet
   keinen freien Platz – dann steht nur die Belegung da.
+  **Hetzner Storage Box:** Die SFTP-Abfrage kennt die gebuchte Größe nicht (sie meldet nur „belegt + frei“ des
+  Dateisystems). Ab Linux-Agent 0.11.35 fragt der Node deshalb so, wie Hetzner es dokumentiert: `df -m` über SSH auf
+  Port 23 (in der Hetzner Console muss „SSH-Unterstützung“ eingeschaltet sein, sonst wie bisher). Nach dem
+  Agent-Update die Einrichtung auf den Nodes erneuern (Knopf „Beheben“ bzw. *Auf den Nodes einrichten*).
+- **Anderes am Ziel** – belegt, aber nicht von diesen Sicherungen: z. B. **Snapshots der Storage Box** (Hetzner
+  Console → Storage Box → Snapshots; sie halten auch gelöschte Restic-/Borg-Daten fest) oder Dateien außerhalb des
+  Repositorys. Erscheint nur, wenn es mehr als 1 GB und mehr als 2 % der Größe sind.
 
 Die Ziel-Karte zeigt den Stand mit Balken und **Prognose** („voll in ~40 Tagen“, gleiches Verfahren wie bei
 Festplatten, ab 3 Tagen Daten). *Zurückholen → Platz am Ziel* zeigt den **Verlauf** (je Tag der letzte Stand, 400
