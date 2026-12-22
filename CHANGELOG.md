@@ -7,6 +7,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.14.1] – 2026-12-22
+
 ### Sicherheit
 Prüfung vom 2026-12-22 (eigener Code, Abhängigkeiten, Container, Git-Verlauf):
 - **CSRF-Schutz lückenlos:** Schreibende Anfragen mit `Origin: null` (abgeschotteter Rahmen einer fremden Seite) und
@@ -32,6 +34,8 @@ Prüfung vom 2026-12-22 (eigener Code, Abhängigkeiten, Container, Git-Verlauf):
 - **Abhängigkeiten** auf dem Stand vom 2026-12-22, u. a. cryptography ≥ 51.0.1, FastAPI ≥ 0.162.5, Starlette ≥ 1.7,
   certifi ≥ 2026.11.20, anyio ≥ 4.16, idna ≥ 3.22, psycopg ≥ 3.3.10. `pip-audit` meldet keine bekannte Lücke, weder für
   die neueste noch für die niedrigste erlaubte Auflösung noch für Python 3.10.
+- **Fedora 45** statt 42 als Vorgabe für Neuinstallationen ohne Versionsangabe (Kickstart, `prepare-netboot.sh`):
+  Fedora 42 bekommt seit Mai 2026 keine Sicherheitsupdates mehr, 43 seit Dezember 2026.
 - **CIS-Prüfinhalt** (ComplianceAsCode) **0.1.83** statt 0.1.82 als Voreinstellung; eine selbst eingetragene Version
   bleibt.
 

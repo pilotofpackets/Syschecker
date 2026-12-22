@@ -432,7 +432,7 @@ data (`syschecker-server migrate-db`), virtual IP and failure test: [standby.md]
 
 ### B6. Update syschecker
 
-syschecker is published as **releases** (Git tags `v0.13.0`, `v0.14.0` …, changes in
+syschecker is published as **releases** (Git tags `v0.14.0`, `v0.14.1` …, changes in
 [../../CHANGELOG.md](../../CHANGELOG.md)).
 
 **With the update button (recommended):** set up the updater once – *Administration → Update syschecker → Set up
@@ -445,7 +445,7 @@ sudo sh tools/install-updater.sh --url https://syschecker.example.lan --token up
 
 It then runs as a systemd timer every minute (`systemctl status syschecker-updater.timer`), fetches the tags from the
 repository (with the Git access of the installation) and reports new releases with their changelog. On the page then
-**Update to 0.14.0**: the updater backs up the database, checks out the release, rebuilds and restarts and waits until
+**Update to 0.14.1**: the updater backs up the database, checks out the release, rebuilds and restarts and waits until
 syschecker reports the new version. If that does not work within 5 minutes, it automatically goes back to the
 previous version. Progress and result are shown on the page and as an event ("syschecker updated" or "update
 failed"). It detects by itself whether syschecker runs with Docker Compose or as a systemd service (B5); otherwise
@@ -454,7 +454,7 @@ pass `--mode compose|systemd`. Log: `journalctl -u syschecker-updater`.
 **By hand:**
 
 ```bash
-cd System-Checker && git fetch --tags && git checkout v0.14.0
+cd System-Checker && git fetch --tags && git checkout v0.14.1
 sudo docker compose -f deploy/docker-compose.yml pull --ignore-buildable
 sudo docker compose -f deploy/docker-compose.yml build --pull
 sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans

@@ -78,7 +78,7 @@ mit einem Offline-Schlüssel ([sicherheit.md → Agent-Updates](sicherheit.md#ag
 
 ## Abhängigkeiten auf Lücken prüfen
 
-Die Untergrenzen in `pyproject.toml` sind die erste Version ohne bekannte Sicherheitslücke – ein Update per
+Die Untergrenzen in `pyproject.toml` sind aktuelle Versionen ohne bekannte Sicherheitslücke – ein Update per
 `pip install .` hebt ältere Pakete dadurch an. Prüfen (neueste und niedrigste erlaubte Auflösung):
 
 ```bash
