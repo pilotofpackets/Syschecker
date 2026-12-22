@@ -66,3 +66,29 @@ def test_jobs_tab_shows_results_and_menu(app, client, web):
                  follow_redirects=False)
     assert r.headers["location"].startswith(f"/hosts/{hid}?tab=jobs&msg=")
     assert app.state.db.query("SELECT params_json FROM jobs WHERE host_id = ? AND type = 'reboot'", (hid,))
+
+
+def test_upgrade_button_shows_wait_reason_and_stays(app, client, web):
+    """„Updates installieren“ im Seitenkopf: bleibt auf dem Reiter, zeigt, worauf der Job wartet (hier ein
+    Wartungsfenster), legt beim zweiten Klick keinen zweiten Job an; Wartungsmodus und Export im Menü „Mehr“."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    db = app.state.db
+    hid, a = agent(app, client)
+    day = str((datetime.now(ZoneInfo("Europe/Berlin")).weekday() + 3) % 7)
+    db.execute("INSERT INTO maintenance_windows(name, profile, days, start, duration, job_types, created_at) "
+               "VALUES('Nachts', '', ?, '04:00', 120, 'upgrade', 0)", (day,))
+    page = web.get(f"/hosts/{hid}?tab=software").text
+    assert 'name="stay" value="1"' in page and "Updates installieren</button>" in page
+    assert "Wartungsmodus einschalten …" in page and 'id="dlg-maint"' in page and "Alles als JSON" in page
+    r = web.post(f"/hosts/{hid}/jobs", data={"type": "upgrade", "back": "software", "stay": "1"},
+                 follow_redirects=False)
+    assert r.headers["location"] == f"/hosts/{hid}?tab=software"                  # kein Sprung, keine Meldung
+    page = web.get(f"/hosts/{hid}?tab=software").text
+    assert "wartet auf Wartungsfenster" in page and 'name="sc-refresh" content="30"' in page
+    assert "Updates installieren</button>" not in page
+    web.post(f"/hosts/{hid}/jobs", data={"type": "upgrade", "back": "software", "stay": "1"})
+    assert len(db.query("SELECT id FROM jobs WHERE host_id = ? AND type = 'upgrade'", (hid,))) == 1
+    # ohne „stay“ (Fenster „Neuer Job“ im Reiter Jobs) wie bisher: Job anlegen und Meldung
+    r = web.post(f"/hosts/{hid}/jobs", data={"type": "upgrade", "back": "jobs"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]

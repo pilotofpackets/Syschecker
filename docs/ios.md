@@ -17,7 +17,7 @@ prüft daraus, ob das Gerät in Ordnung ist, und kann den Besitzer erinnern.
 ## Aufnehmen
 
 1. In syschecker *Bereitstellen → Maschinen aufnehmen → Bestehende Maschine → iPhone und iPad*:
-   **QR-Code für ein Gerät erzeugen** (optional mit Name, z. B. „iPhone Max Muster“ – so heißt das Gerät dann in syschecker; ohne Name „iPhone-XXXX“). Der Code gilt für **ein** Gerät,
+   **＋ QR-Code für ein Gerät** (optional mit Name, z. B. „iPhone Max Muster“ – so heißt das Gerät dann in syschecker; ohne Name „iPhone-XXXX“). Der Code gilt für **ein** Gerät,
    7 Tage; so aufgenommene Geräte gelten als freigegeben. Geht auch in der App fürs Verwalten unter *Bereitstellen →
    iPhone oder iPad aufnehmen*. API: `POST /api/v1/provisioning/mobile-enroll`.
 2. Auf dem Gerät die syschecker-App öffnen, **QR-Code scannen**. Die App erkennt am Code, dass sie dieses Gerät melden

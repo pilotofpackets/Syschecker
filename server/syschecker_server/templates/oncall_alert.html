@@ -8,7 +8,7 @@
 
 <div class="cols">
 <section class="panel">
-  <h2 style="margin-top:0">Stand</h2>
+  <h2 class="mt-0">Stand</h2>
   <dl class="facts">
     <dt>Status</dt><dd>{% if alert.status == 'open' %}<span class="badge crit">offen</span>{% elif alert.status == 'acked' %}<span class="badge warn">bestätigt</span> von {{ alert.acked_by }} · {{ alert.acked_at|dt }}{% else %}<span class="badge ok">erledigt</span> von {{ alert.resolved_by }} · {{ alert.resolved_at|dt }}{% endif %}</dd>
     {% if alert.hostname %}<dt>Host</dt><dd><a href="/hosts/{{ alert.host_id }}">{{ alert.hostname }}</a></dd>{% endif %}
@@ -22,16 +22,16 @@
   <form method="post" action="/oncall/alerts/{{ alert.id }}/resolve" style="margin-top:14px">
     <label class="lbl" for="res_note">Erledigt – was war los? (optional)</label>
     <textarea id="res_note" name="note" rows="3" maxlength="1000" placeholder="z. B. Dienst neu gestartet, Platte aufgeräumt"></textarea>
-    <div style="margin-top:8px"><button class="secondary" type="submit">Als erledigt schließen</button></div>
+    <div class="mt-8"><button class="secondary" type="submit">Als erledigt schließen</button></div>
   </form>
   {% elif not may_handle %}<p class="muted">Bestätigen und Erledigen dürfen Operatoren und wer im Bereitschaftsplan steht.</p>{% endif %}
 </section>
 <section class="panel">
-  <h2 style="margin-top:0">Ablauf</h2>
+  <h2 class="mt-0">Ablauf</h2>
   <table>
     {% for l in alert.log %}
-    <tr><td class="muted" style="white-space:nowrap">{{ l.ts|dt }}</td>
-      <td>{{ {'opened': 'Alarm ausgelöst', 'paged': 'Gerufen', 'acked': 'Bestätigt', 'resolved': 'Erledigt'}.get(l.action, l.action) }}{% if l.username %} · {{ l.username }}{% endif %}{% if l.detail %}<div class="muted" style="font-size:12.5px">{{ l.detail }}</div>{% endif %}</td></tr>
+    <tr><td class="muted nowrap">{{ l.ts|dt }}</td>
+      <td>{{ {'opened': 'Alarm ausgelöst', 'paged': 'Gerufen', 'acked': 'Bestätigt', 'resolved': 'Erledigt'}.get(l.action, l.action) }}{% if l.username %} · {{ l.username }}{% endif %}{% if l.detail %}<div class="muted fs-sm">{{ l.detail }}</div>{% endif %}</td></tr>
     {% endfor %}
   </table>
 </section>

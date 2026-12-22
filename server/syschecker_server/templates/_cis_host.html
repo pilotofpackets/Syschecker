@@ -3,9 +3,9 @@
 {% set base = '/hosts/' ~ host.id ~ '?tab=cis' %}
 {% if not c.scanned and not c.eligible %}
   <div class="panel">
-    <h2 style="margin-top:0">CIS-Abgleich</h2>
+    <h2 class="mt-0">CIS-Abgleich</h2>
     <p style="margin:0 0 8px">{{ c.reason }}.</p>
-    {% if 'noch nicht geladen' in c.reason %}{% if can('admin') %}<p style="margin:0"><a class="btn" href="/cis#einstellungen">Prüfinhalt laden</a></p>{% else %}<p class="muted" style="margin:0">Den Prüfinhalt lädt ein Admin unter Sicherheit → CIS-Abgleich.</p>{% endif %}{% endif %}
+    {% if 'noch nicht geladen' in c.reason %}{% if can('admin') %}<p class="m-0"><a class="btn" href="/cis#einstellungen">Prüfinhalt laden</a></p>{% else %}<p class="muted m-0">Den Prüfinhalt lädt ein Admin unter Sicherheit → CIS-Abgleich.</p>{% endif %}{% endif %}
   </div>
 {% else %}
 {% set s = c.score %}
@@ -16,15 +16,15 @@
     {% if c.scanned %}
     <h2>{{ c.passed }} von {{ c.passed + c.failed }} Regeln erfüllt</h2>
     <p>CIS {{ c.product_name }} {{ c.profile_name }} · geprüft {{ c.scanned_at|dt }}{% if c.duration %} in {{ (c.duration / 60)|round(1) }} min{% endif %} · Inhalt {{ c.version or '?' }} (ComplianceAsCode){% if c.excepted %} · {{ (c.excepted)|count('Ausnahme|Ausnahmen') }} zählen nicht{% endif %}</p>
-    {% if c.target_profile and c.target_profile != c.profile %}<p class="warn-text" style="font-size:13px">Eingestellt ist inzwischen {{ c.target_profile_name }} – gilt ab dem nächsten Abgleich.</p>{% endif %}
+    {% if c.target_profile and c.target_profile != c.profile %}<p class="warn-text fs-13">Eingestellt ist inzwischen {{ c.target_profile_name }} – gilt ab dem nächsten Abgleich.</p>{% endif %}
     {% else %}
     <h2>Noch nicht geprüft</h2>
     <p>Geprüft wird nach CIS {{ c.target_profile_name }}. Der Abgleich installiert bei Bedarf <code>openscap-scanner</code>, ändert sonst nichts und dauert einige Minuten.</p>
     {% endif %}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <div class="mt-8" style="display:flex;gap:8px;flex-wrap:wrap">
       {% if c.job %}<a class="btn small secondary" href="/jobs/{{ c.job.id }}">Abgleich {{ 'läuft' if c.job.status == 'running' else 'wartet' }} (Job #{{ c.job.id }})</a>
       {% elif c.eligible and can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/cis/scan" data-confirm="CIS-Abgleich starten? Der Agent installiert bei Bedarf openscap-scanner und prüft mit niedriger Priorität – geändert wird sonst nichts."><button class="small" type="submit">Jetzt prüfen</button></form>
-      {% elif not c.eligible %}<span class="muted" style="font-size:13px">{{ c.reason }}</span>{% endif %}
+      {% elif not c.eligible %}<span class="muted fs-13">{{ c.reason }}</span>{% endif %}
       {% if c.scanned %}<a class="btn small secondary" href="/api/v1/hosts/{{ host.id }}/cis.csv">Als CSV (Excel)</a>{% endif %}
     </div>
   </div>
@@ -41,14 +41,14 @@
   <a class="btn small {{ '' if cis_show == key else 'secondary' }}" href="{{ base }}&show={{ key }}"{% if cis_show == key %} aria-current="page"{% endif %}>{{ label }} ({{ n }})</a>
   {% endfor %}
 </nav>
-{% if cis_show == 'manual' %}<p class="muted" style="margin:0 0 10px;font-size:13px">Diese Regeln kann OpenSCAP nicht automatisch prüfen (z. B. organisatorische Vorgaben) oder die Prüfung ist mit einem Fehler abgebrochen – bitte von Hand ansehen.</p>{% endif %}
+{% if cis_show == 'manual' %}<p class="muted fs-13" style="margin:0 0 10px">Diese Regeln kann OpenSCAP nicht automatisch prüfen (z. B. organisatorische Vorgaben) oder die Prüfung ist mit einem Fehler abgebrochen – bitte von Hand ansehen.</p>{% endif %}
 <div class="rowlist" style="--rl-cols: minmax(90px, auto) minmax(0, 1fr) 90px minmax(150px, auto)">
   {% set ns = namespace(chapter='') %}
   {% for r in shown %}
   {% set chap = (r.cis[0].split('.')[0]) if r.cis else '–' %}
   {% if chap != ns.chapter %}{% set ns.chapter = chap %}<div class="rl-head"><h2 style="font-size:14px">{% if chap == '–' %}ohne CIS-Nummer{% else %}Abschnitt {{ chap }}{% endif %}</h2></div>{% endif %}
   <div class="rl-row">
-    <div class="mono" style="font-size:13px">{{ r.cis|join(', ') or '–' }}</div>
+    <div class="mono fs-13">{{ r.cis|join(', ') or '–' }}</div>
     <div class="rl-main"><div class="rl-title"><a href="{{ base }}&show={{ cis_show }}&rule={{ r.id|urlencode }}">{{ r.title or r.id }}</a></div>
       {% if r.excepted %}<div class="rl-sub">{% if r.exception.scope == 'all' %}Ausnahme für alle Hosts: „{{ r.exception.reason }}“{% else %}Ausnahme: „{{ r.exception.reason }}“{% endif %}</div>{% endif %}</div>
     <div><span class="badge {{ 'crit' if r.severity == 'high' else 'warn' if r.severity == 'medium' else '' }}" title="Schwere laut ComplianceAsCode">{{ r.severity_label }}</span></div>
@@ -61,12 +61,12 @@
 
 {% if c.history|length > 1 %}
 <div class="panel" style="margin-top:16px">
-  <h2 style="margin-top:0;font-size:15px">Verlauf</h2>
+  <h2 class="mt-0" style="font-size:15px">Verlauf</h2>
   <div class="rowlist" style="--rl-cols: minmax(160px, auto) minmax(0, 1fr) minmax(120px, auto)">
     {% for h in c.history|reverse %}{% if loop.index <= 12 %}
     <div class="rl-row"><div>{{ h.scanned_at|dt }}</div>
       <div>{% if h.score is not none %}<div class="meter {{ 'ok' if h.score >= 90 else 'warn' if h.score >= 70 else 'crit' }}" style="max-width:260px"><i style="width:{{ h.score }}%"></i></div>{% endif %}</div>
-      <div style="font-size:13px">{{ h.score|round|int if h.score is not none else '–' }} % · {{ h.failed }} offen</div></div>
+      <div class="fs-13">{{ h.score|round|int if h.score is not none else '–' }} % · {{ h.failed }} offen</div></div>
     {% endif %}{% endfor %}
   </div>
 </div>
@@ -81,17 +81,17 @@
   {% if r.description %}<h3 style="font-size:14px;margin:12px 0 4px">Was wird geprüft</h3><div style="white-space:pre-wrap;font-size:14px">{{ r.description }}</div>{% endif %}
   {% if r.rationale %}<h3 style="font-size:14px;margin:12px 0 4px">Warum</h3><div style="white-space:pre-wrap;font-size:14px">{{ r.rationale }}</div>{% endif %}
   {% if r.fix %}<h3 style="font-size:14px;margin:12px 0 4px">So beheben</h3>
-    <p class="muted" style="font-size:13px;margin:0 0 6px">Skript aus ComplianceAsCode – syschecker führt es nicht aus. Erst lesen und auf einer Testmaschine ausprobieren: manche Härtungen (Mount-Optionen, Dienste, Firewall) können Anwendungen stören.</p>
-    <pre style="max-height:320px;overflow:auto;font-size:12px;word-break:normal">{{ r.fix }}</pre>{% endif %}
+    <p class="muted fs-13" style="margin:0 0 6px">Skript aus ComplianceAsCode – syschecker führt es nicht aus. Erst lesen und auf einer Testmaschine ausprobieren: manche Härtungen (Mount-Optionen, Dienste, Firewall) können Anwendungen stören.</p>
+    <pre class="fs-sm" style="max-height:320px;overflow:auto;word-break:normal">{{ r.fix }}</pre>{% endif %}
   {% if not r.description and not r.fix %}<p class="muted">Details stehen im Prüfinhalt nicht (mehr) – Inhalt unter Sicherheit → CIS-Abgleich neu laden.</p>{% endif %}
-  <p class="muted mono" style="font-size:12px">Kennung: {{ r.id }}</p>
+  <p class="muted mono fs-sm">Kennung: {{ r.id }}</p>
   {% if can('operator') and r.mine %}
   <h3 style="font-size:14px;margin:16px 0 4px">Ausnahme</h3>
   {% if r.mine.excepted and r.mine.exception.scope == 'host' %}
     <form method="post" action="/hosts/{{ host.id }}/cis/exception"><input type="hidden" name="rule" value="{{ r.id }}"><input type="hidden" name="show" value="{{ cis_show }}"><input type="hidden" name="remove" value="1">
       <button class="secondary" type="submit">Ausnahme für {{ host.hostname }} aufheben</button></form>
   {% elif r.mine.excepted %}
-    <p class="muted" style="font-size:13px">Gilt für alle Hosts – aufheben unter Sicherheit → CIS-Abgleich → Ausnahmen.</p>
+    <p class="muted fs-13">Gilt für alle Hosts – aufheben unter Sicherheit → CIS-Abgleich → Ausnahmen.</p>
   {% else %}
     <form method="post" action="/hosts/{{ host.id }}/cis/exception" style="display:flex;flex-direction:column;gap:10px">
       <input type="hidden" name="rule" value="{{ r.id }}"><input type="hidden" name="show" value="{{ cis_show }}">

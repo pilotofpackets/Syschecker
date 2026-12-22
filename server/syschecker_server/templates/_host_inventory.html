@@ -1,7 +1,7 @@
 {% import "_macros.html" as m with context %}
 {% if tab == 'software' %}
   <div class="panel">
-    <h2 style="margin-top:0">Software nach Kategorie</h2>
+    <h2 class="mt-0">Software nach Kategorie</h2>
     {% if software %}
     <table>
       <tr><th>Kategorie</th><th>Software</th><th>Version</th><th>Quelle</th></tr>
@@ -13,7 +13,7 @@
     {% else %}<p class="muted">Keine Software aus den <a href="/software?view=edit">Kategorien</a> gefunden.</p>{% endif %}
   </div>
   <div class="panel">
-    <h2 style="margin-top:0">Zusätzlich installiert ({{ added|length }})</h2>
+    <h2 class="mt-0">Zusätzlich installiert ({{ added|length }})</h2>
     <p class="muted">Pakete, die nach der Grundinstallation dazugekommen sind (Installer-Protokoll, apt-Historie bzw. RPM-Installationszeit).</p>
     <table>
       <tr><th>Paket</th><th>Version</th><th>Arch</th></tr>
@@ -26,7 +26,7 @@
   {% set cmp = service_cmp %}
   {% if cmp.peers >= 2 and (cmp.only_here or cmp.missing_here) %}
   <div class="panel">
-    <h2 style="margin-top:0">Abgleich mit {{ cmp.peers }} vergleichbaren Hosts</h2>
+    <h2 class="mt-0">Abgleich mit {{ cmp.peers }} vergleichbaren Hosts</h2>
     {% if cmp.only_here %}<p><strong>Nur hier aktiviert:</strong> {% for n in cmp.only_here %}<a href="/services/{{ n|urlq }}"><code>{{ n }}</code></a> {% endfor %}</p>{% endif %}
     {% if cmp.missing_here %}<p><strong>Auf den meisten anderen aktiviert, hier nicht:</strong> {% for n in cmp.missing_here %}<a href="/services/{{ n|urlq }}"><code>{{ n }}</code></a> {% endfor %}</p>{% endif %}
   </div>
@@ -50,15 +50,15 @@
   {% set login_users = accounts|rejectattr('system')|selectattr('login')|list %}
   {% if can('operator') %}
   <div class="panel">
-    <div class="toolbar" style="margin:0"><h2 style="margin:0">Benutzer anlegen, bearbeiten, löschen</h2>
+    <div class="toolbar m-0"><h2 class="m-0">Benutzer anlegen, bearbeiten, löschen</h2>
       <a class="btn" href="/changes/new?host_id={{ host.id }}">Neue Änderung …</a></div>
     <p class="muted" style="margin-bottom:0">Neuen Benutzer anlegen über „Neue Änderung …“; vorhandene Benutzer unten in der Liste bearbeiten (Passwort, SSH-Keys, Gruppen, sudo, Shell), sperren oder löschen. Läuft als Änderung mit Protokoll – auf Wunsch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.</p>
   </div>
   {% set rootu = (accounts|selectattr('name', 'equalto', 'root')|list or [{}])[0] %}
   {% set prl = ((host.facts.hardening or {}).sshd or {}).permitrootlogin if host.facts else none %}
   <div class="panel" id="root">
-    <h2 style="margin-top:0">root-Konto</h2>
-    <p style="margin-top:0">Passwort: <span class="badge {{ 'ok' if rootu.password == 'locked' else 'warn' if rootu.password == 'set' else 'crit' if rootu.password == 'empty' else '' }}">{{ {'set': 'gesetzt', 'locked': 'gesperrt', 'empty': 'LEER'}.get(rootu.password, '?') }}</span>
+    <h2 class="mt-0">root-Konto</h2>
+    <p class="mt-0">Passwort: <span class="badge {{ 'ok' if rootu.password == 'locked' else 'warn' if rootu.password == 'set' else 'crit' if rootu.password == 'empty' else '' }}">{{ {'set': 'gesetzt', 'locked': 'gesperrt', 'empty': 'LEER'}.get(rootu.password, '?') }}</span>
       · SSH-Anmeldung als root: <span class="badge {{ 'ok' if prl == 'no' else 'warn' if prl in ('prohibit-password', 'without-password') else 'crit' if prl == 'yes' else '' }}">{{ {'no': 'aus', 'prohibit-password': 'nur Schlüssel', 'without-password': 'nur Schlüssel', 'yes': 'auch Passwort'}.get(prl, prl or '?') }}</span></p>
     <form method="post" action="/hosts/{{ host.id }}/root" data-confirm="root-Konto auf {{ host.hostname }} ändern?">
       <div class="fields">
@@ -67,14 +67,14 @@
       </div>
       <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="lock" value="1" {{ 'checked' if rootu.password != 'set' }}> root-Passwort sperren (empfohlen – Admin-Arbeiten per sudo)</label>
       <label class="field" style="margin-top:6px">SSH-Schlüssel für root (nur bei „nur mit SSH-Schlüssel“)<textarea name="keys" style="min-height:40px"></textarea></label>
-      <button type="submit" style="margin-top:8px">Übernehmen</button>
+      <button class="mt-8" type="submit">Übernehmen</button>
     </form>
   </div>
   <div class="panel">
-    <h2 style="margin-top:0">SSH-Anmeldung mit Passwort</h2>
-    <p class="muted" style="margin-top:0">Cloud-Images (Ubuntu, Debian …) erlauben per SSH nur Schlüssel. Hier lässt sich die Anmeldung mit Passwort freigeben – am sichersten nur für einzelne Benutzer.
+    <h2 class="mt-0">SSH-Anmeldung mit Passwort</h2>
+    <p class="muted mt-0">Cloud-Images (Ubuntu, Debian …) erlauben per SSH nur Schlüssel. Hier lässt sich die Anmeldung mit Passwort freigeben – am sichersten nur für einzelne Benutzer.
     Der Agent prüft die neue SSH-Konfiguration vor dem Übernehmen; ist sie fehlerhaft, bleibt die alte aktiv.</p>
-    {% if ssh_pw_job %}{% set p = ssh_pw_job.params %}<p style="font-size:13px">Zuletzt ({{ ssh_pw_job.created_at|dt }}, <a href="/jobs/{{ ssh_pw_job.id }}">Job #{{ ssh_pw_job.id }}</a>, <span class="badge {{ 'ok' if ssh_pw_job.status == 'success' else 'crit' if ssh_pw_job.status == 'failed' else 'warn' }}">{{ ssh_pw_job.status }}</span>):
+    {% if ssh_pw_job %}{% set p = ssh_pw_job.params %}<p class="fs-13">Zuletzt ({{ ssh_pw_job.created_at|dt }}, <a href="/jobs/{{ ssh_pw_job.id }}">Job #{{ ssh_pw_job.id }}</a>, <span class="badge {{ 'ok' if ssh_pw_job.status == 'success' else 'crit' if ssh_pw_job.status == 'failed' else 'warn' }}">{{ ssh_pw_job.status }}</span>):
       {{ {'off': 'nur Schlüssel', 'all': 'Passwort für alle Benutzer', 'users': 'Passwort für ' ~ (p.users or [])|join(', ')}.get(p.mode, p.mode) }}</p>{% endif %}
     <form method="post" action="/hosts/{{ host.id }}/ssh-password">
       <div style="display:flex;flex-direction:column;gap:6px">
@@ -84,13 +84,13 @@
         <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mode" value="all"> für alle Benutzer erlauben</label>
         <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mode" value="off"> wieder ausschalten (nur Schlüssel, wie vom System vorgegeben)</label>
       </div>
-      <button type="submit" style="margin-top:10px">Übernehmen</button>
+      <button class="mt-10" type="submit">Übernehmen</button>
     </form>
   </div>
   {% endif %}
   <div class="panel">
     <div class="toolbar"><strong>Alle Benutzerkonten ({{ accounts|length }})</strong>
-      <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" onchange="document.querySelectorAll('#acc tr.sys').forEach(function(r){r.style.display=this.checked?'':'none'}.bind(this))"> Systemkonten anzeigen</label></div>
+      <label class="fs-13" style="display:flex;gap:6px;align-items:center"><input type="checkbox" onchange="document.querySelectorAll('#acc tr.sys').forEach(function(r){r.style.display=this.checked?'':'none'}.bind(this))"> Systemkonten anzeigen</label></div>
     <table id="acc">
       <tr><th>Konto</th><th class="num">UID</th><th>Gruppen</th><th>Shell</th><th>Passwort</th><th>Admin</th><th>SSH-Keys</th>{% if can('operator') %}<th></th>{% endif %}</tr>
       {% for u in accounts %}
@@ -103,7 +103,7 @@
         <td><span class="badge {{ 'crit' if u.password == 'empty' else 'ok' if u.password == 'locked' else '' }}">{{ {'set': 'gesetzt', 'locked': 'gesperrt', 'empty': 'LEER', 'unknown': '?'}.get(u.password, u.password) }}</span></td>
         <td>{% if u.admin %}<span class="badge crit">Admin</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{% for k in u['keys'] %}<div class="mono" title="{{ k.fingerprint }}">{{ k.type }} {{ k.fingerprint[7:23] }}… <span class="muted">{{ k.comment }}</span></div>{% else %}<span class="muted">–</span>{% endfor %}</td>
-        {% if can('operator') %}<td style="white-space:nowrap">{% if not u.system and u.name != 'root' %}
+        {% if can('operator') %}<td class="nowrap">{% if not u.system and u.name != 'root' %}
           <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=edit">bearbeiten</a>
           <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=lock">sperren</a>
           <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=delete">löschen</a>{% endif %}</td>{% endif %}
@@ -115,7 +115,7 @@
 {% elif tab == 'network' %}
   {% set net = host.facts.net or {} %}
   <div class="panel">
-    <h2 style="margin-top:0">Netzwerkkarten</h2>
+    <h2 class="mt-0">Netzwerkkarten</h2>
     <table>
       <tr><th>Name</th><th>Typ</th><th>Status</th><th>MAC</th><th>Adressen</th><th>Speed</th><th class="num">MTU</th><th>Treiber</th></tr>
       {% set ifs = net.interfaces or [] %}
@@ -132,14 +132,14 @@
   </div>
   <div class="cols">
     <div class="panel">
-      <h2 style="margin-top:0">Routing</h2>
+      <h2 class="mt-0">Routing</h2>
       <table>
         <tr><th>Ziel</th><th>Gateway</th><th>Schnittstelle</th><th class="num">Metrik</th></tr>
         {% for r in net.routes or [] %}<tr><td class="mono">{{ r.dst }}</td><td class="mono">{{ r.gateway or '–' }}</td><td>{{ r.dev }}</td><td class="num">{{ r.metric }}</td></tr>{% endfor %}
       </table>
     </div>
     <div class="panel">
-      <h2 style="margin-top:0">DNS</h2>
+      <h2 class="mt-0">DNS</h2>
       {% set dns = net.dns or {} %}
       <dl class="facts">
         <dt>Server</dt><dd class="mono">{{ (dns.servers or [])|join(', ') or '–' }}</dd>
@@ -151,7 +151,7 @@
   </div>
   {% set fw = net.firewall %}
   <div class="panel">
-    <h2 style="margin-top:0">Firewall</h2>
+    <h2 class="mt-0">Firewall</h2>
     {% if not fw %}<p class="muted">Keine Firewall-Daten (Agent ab 0.3.1).</p>
     {% elif fw.type == 'none' %}<p><span class="badge warn">keine</span> Weder ufw noch firewalld installiert.</p>
     {% else %}
@@ -162,7 +162,7 @@
       {% if fw.type == 'ufw' %}<dt>Weitergeleitet</dt><dd>{{ fw.default_routed or '–' }}</dd><dt>Logging</dt><dd>{{ fw.logging or '–' }}</dd>{% endif %}
       {% if fw.zones %}<dt>Zonen</dt><dd>{% for z in fw.zones %}<div><strong>{{ z.name }}</strong> <span class="muted">target {{ z.target }} · {{ z.interfaces or 'keine Schnittstelle' }}{% if z.sources %} · Quellen {{ z.sources }}{% endif %}</span></div>{% endfor %}</dd>{% endif %}
     </dl>
-    <table style="margin-top:12px">
+    <table class="mt-12">
       <tr><th>#</th><th>Aktion</th><th>Richtung</th><th>Ziel / Port</th><th>Quelle</th><th>Schnittstelle</th><th>Kommentar</th></tr>
       {% for r in fw.rules %}
       <tr><td class="muted">{{ loop.index }}</td>
@@ -175,7 +175,7 @@
     {% endif %}
   </div>
   <div class="panel">
-    <h2 style="margin-top:0">Offene Ports und Erreichbarkeit</h2>
+    <h2 class="mt-0">Offene Ports und Erreichbarkeit</h2>
     <table>
       <tr><th class="num">Port</th><th>Protokoll</th><th>Adresse</th><th>Prozess</th><th>Von außen</th></tr>
       {% for p in ports %}<tr style="{{ 'opacity:.6' if p.loopback }}"><td class="num"><strong>{{ p.port }}</strong></td><td>{{ p.proto }}</td>

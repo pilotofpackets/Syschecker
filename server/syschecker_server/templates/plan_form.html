@@ -45,7 +45,7 @@
           {% if plan_id %}<label class="field" style="flex:0 1 90px">Nummer<input name="s_number" id="s_number" type="number" min="1" max="9999" value="{{ ser.number or '' }}" placeholder="auto"></label>
           {% else %}<label class="field" style="flex:0 1 90px">Anzahl<input name="s_count" type="number" min="1" max="50" value="{{ ser.count or 1 }}"></label>{% endif %}
         </div>
-        {% if plan_id %}<div class="inline-fields" style="margin-top:8px">
+        {% if plan_id %}<div class="inline-fields mt-8">
           <label class="field" style="flex:1 1 150px">IP-Bereich der Serie von<input name="s_ip_start" value="{{ ser.ip_start or '' }}" placeholder="10.0.10.20"></label>
           <label class="field" style="flex:1 1 150px">bis<input name="s_ip_end" value="{{ ser.ip_end or '' }}" placeholder="10.0.10.49"></label>
         </div>{% endif %}
@@ -76,7 +76,7 @@
       <label class="lbl" for="f_tpl">Template</label><div class="ctl"><select id="f_tpl" name="px_template">{% for t in px.templates %}<option value="{{ t.vmid }}" {{ 'selected' if pp.template == t.vmid }} data-problem="{{ t.problem or '' }}">{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node and px.nodes|length > 1 }}{% if t.problem %} – ⚠ kaputt{% endif %}</option>{% else %}<option value="{{ pp.template or '' }}">{{ pp.template or 'keine Templates gefunden' }}</option>{% endfor %}</select><div class="help">Cloud-Image-Template – daraus kommt das Betriebssystem (z. B. Ubuntu 26.04). <a href="/settings/proxmox/setup#template">Neues Template anlegen</a></div>
           {% if pp.vmid %}<div class="help" style="color:var(--warn)">Die VM {{ pp.vmid }} existiert schon{% if pp.built_template %} (erstellt aus Template {{ pp.built_template }}){% endif %}. Ein anderes Template gilt erst, wenn die VM neu aufgesetzt wird.</div>{% endif %}
           <div class="help tpl-prof" id="tplprof" hidden></div>
-          <div class="flash error" id="tplwarn" hidden style="margin-top:8px"></div></div>
+          <div class="flash error mt-8" id="tplwarn" hidden></div></div>
       <span class="lbl">Größe</span><div class="ctl inline-fields">
         <label class="field" style="flex:1 1 110px">CPU-Kerne<input name="px_cores" type="number" min="1" max="128" value="{{ pp.cores or 2 }}"></label>
         <label class="field" style="flex:1 1 130px">RAM (MB)<input name="px_memory" type="number" min="256" step="256" value="{{ pp.memory or 2048 }}"></label>
@@ -111,7 +111,7 @@
     {{ m.sec_head('Netzwerk', 'DNS-Server und Suchdomänen kommen aus dem Profil; eigene Einträge hier kommen dahinter dazu. Ohne Angaben: vom DHCP. Bestehende Maschinen übernehmen sie nur bei statischer IPv4.') }}
     <div class="from-profile" data-kind="dns" hidden></div>
     {{ pm.network_fields(plan.network or {}, range_end=((plan.series or {}).ip_end or '') if not plan_id and not host else none, ipam=ipam_form(request)) }}
-    <p class="help m-pxe m-iso" style="margin-top:10px">PXE/USB mit VLAN: Die Maschine installiert im ungetaggten Installationsnetz (per DHCP); die VLAN-Konfiguration stellt danach der Agent ein – mit automatischer Rückabwicklung.</p>
+    <p class="help m-pxe m-iso mt-10">PXE/USB mit VLAN: Die Maschine installiert im ungetaggten Installationsnetz (per DHCP); die VLAN-Konfiguration stellt danach der Agent ein – mit automatischer Rückabwicklung.</p>
   </section>
 
   <section class="panel" id="karten">

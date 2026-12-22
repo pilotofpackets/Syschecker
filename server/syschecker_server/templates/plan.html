@@ -35,7 +35,7 @@
 
 <div class="cols">
 <div class="panel">
-  <h2 style="margin-top:0">Netzwerk</h2>
+  <h2 class="mt-0">Netzwerk</h2>
   <table>
     <tr><th>Anbindung</th><td>{{ ('VLAN ' ~ net.vlan) if net.vlan else 'direkt' }}{% if net.interface %} · {{ net.interface }}{% endif %}{% if net.mtu %} · MTU {{ net.mtu }}{% endif %}</td></tr>
     <tr><th>IPv4</th><td class="mono">{% if net.ipv4.mode == 'static' %}{{ net.ipv4.address }}{% if net.ipv4.gateway %} via {{ net.ipv4.gateway }}{% endif %}{% else %}DHCP{% endif %}</td></tr>
@@ -58,7 +58,7 @@
   (mit automatischer Rückabwicklung nach 90 s, falls der Server darüber nicht erreichbar ist).</p>{% endif %}
 </div>
 <div class="panel">
-  <h2 style="margin-top:0">Benutzer &amp; Pakete</h2>
+  <h2 class="mt-0">Benutzer &amp; Pakete</h2>
   <table>
     {% for u in users %}<tr><td><strong>{{ u.name }}</strong></td>
       <td>{% if u.sudo %}<span class="badge warn">Admin</span> {% endif %}{% if u.password_hash %}<span class="badge">Passwort</span>{% else %}<span class="badge ok">nur SSH-Key</span>{% endif %}
@@ -80,20 +80,20 @@
 
 {% if plan.method == 'proxmox' %}
 <div class="panel">
-  <h2 style="margin-top:0">Proxmox</h2>
+  <h2 class="mt-0">Proxmox</h2>
   <p>Node <strong>{{ px.node or '–' }}</strong> · Template {{ px.template }} · {{ px.cores }} Kerne · {{ px.memory }} MB RAM · {{ px.disk }}
   · Bridge {{ px.bridge or 'Standard' }}{% if px.vmid %} · <strong>VM {{ px.vmid }}</strong>{% endif %}{% if plan.mac %} · MAC <code>{{ plan.mac }}</code>{% endif %}</p>
 </div>
 {% elif plan.method == 'pxe' %}
 <div class="panel">
-  <h2 style="margin-top:0">PXE</h2>
+  <h2 class="mt-0">PXE</h2>
   <p>Maschine mit MAC <code>{{ plan.mac }}</code> ist vorgemerkt. Per Netzwerk booten – iPXE lädt Installer, Hostname und Netzwerk aus diesem Bauplan.
   Bootadresse (DHCP/iPXE, für alle Maschinen gleich): <code>{{ prov }}/provision/{{ global_token }}/ipxe</code>.
   Die Maschine bekommt automatisch das Einmal-Token dieses Bauplans.</p>
 </div>
 {% elif plan.method == 'iso' %}
 <div class="panel">
-  <h2 style="margin-top:0">USB-Stick / ISO</h2>
+  <h2 class="mt-0">USB-Stick / ISO</h2>
   <p>ISO für genau diesen Host erstellen (Hostname, Netzwerk, Benutzer und Pakete aus dem Bauplan). Die Maschine installiert ohne Rückfrage und schaltet sich danach aus.</p>
   <pre>./tools/build-autoinstall-iso.sh --iso &lt;original.iso&gt; \
     --server {{ prov }} --token {{ token }} --profile {{ plan.profile }} --seed plan-{{ row.id }} --out {{ plan.hostname }}.iso
@@ -113,16 +113,16 @@ sudo dd if={{ plan.hostname }}.iso of=/dev/sdX bs=4M status=progress oflag=sync<
   </ol>
   {% if not phase.connected and row.status == 'installiert' %}
   {% if phase.failed %}
-  <div class="flash error" style="margin-top:12px">Die Installation in der VM ist gescheitert. Die Ausgabe hat die VM selbst geschickt – sie steht unten im <a href="#planlog">Protokoll</a> („FEHLER in der VM“).</div>
+  <div class="flash error mt-12">Die Installation in der VM ist gescheitert. Die Ausgabe hat die VM selbst geschickt – sie steht unten im <a href="#planlog">Protokoll</a> („FEHLER in der VM“).</div>
   {% elif waited > 300 and phase.fetched %}
-  <div class="note" style="margin-top:12px"><strong>Die VM erreicht syschecker</strong> und hat das Installationsskript geladen, der Agent hat sich aber nicht angemeldet. In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden:
+  <div class="note mt-12"><strong>Die VM erreicht syschecker</strong> und hat das Installationsskript geladen, der Agent hat sich aber nicht angemeldet. In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden:
   <pre style="margin:8px 0 0">sudo tail -n 40 /var/log/syschecker-firstboot.log      # Ausgabe der Installation – hier steht der Fehler
 sudo systemctl status syschecker-agent --no-pager      # läuft der Agent?
 sudo journalctl -u syschecker-agent -n 30 --no-pager   # was meldet der Agent?</pre></div>
   {% elif waited > 300 and phase.firstboot %}
-  <div class="note" style="margin-top:12px">Die VM hat sich beim ersten Start gemeldet, das Installationsskript aber nicht geladen. Meist ist das Einmal-Token ungültig geworden (Bauplan geändert oder neu erstellt) – „Komplett neu aufsetzen“ baut die VM mit neuem Token neu. Details: <code>sudo tail -n 40 /var/log/syschecker-firstboot.log</code></div>
+  <div class="note mt-12">Die VM hat sich beim ersten Start gemeldet, das Installationsskript aber nicht geladen. Meist ist das Einmal-Token ungültig geworden (Bauplan geändert oder neu erstellt) – „Komplett neu aufsetzen“ baut die VM mit neuem Token neu. Details: <code>sudo tail -n 40 /var/log/syschecker-firstboot.log</code></div>
   {% elif waited > 300 %}
-  <div class="note" style="margin-top:12px">
+  <div class="note mt-12">
     <strong>Seit {{ row.updated_at|ago }} keine Meldung aus der VM.</strong> Das Firstboot-Skript meldet sich, sobald die VM <code>{{ base }}</code> erreicht – bis dahin wartet es (auch über Neustarts hinweg) und macht dann von selbst weiter.
     {% if phase.gateway_warn %}<p style="margin:8px 0 0"><strong>Beim Bau hat das Gateway nicht geantwortet</strong> (siehe Protokoll): Ist das VLAN auf Switch und Router eingerichtet? Sobald das Netz steht, meldet sich die VM innerhalb einer Minute.</p>{% endif %}
     <ol style="margin:8px 0 0 18px;padding:0">
@@ -131,21 +131,21 @@ sudo journalctl -u syschecker-agent -n 30 --no-pager   # was meldet der Agent?</
       <li><strong>Template:</strong> muss aus einem Cloud-Image mit Cloud-Init-Laufwerk entstehen (<a href="/settings/proxmox/setup#template">Befehle erzeugen</a>).</li>
     </ol>
     <p style="margin:8px 0 4px">In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden und prüfen:</p>
-    <pre style="margin:0">ip -br addr; ip route                                  # Adresse und Gateway?
+    <pre class="m-0">ip -br addr; ip route                                  # Adresse und Gateway?
 curl -sS {{ base }}/healthz; echo                      # muss {"ok":true} liefern
 sudo cloud-init status --long                          # „running“ = läuft noch, „error“ = Fehler
 sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt getan hat</pre>
   </div>
   {% else %}
-  <p class="muted" style="margin:10px 0 0;font-size:13px">Der erste Start dauert meist 1–3 Minuten. Diese Seite aktualisiert sich selbst.</p>
+  <p class="muted fs-13" style="margin:10px 0 0">Der erste Start dauert meist 1–3 Minuten. Diese Seite aktualisiert sich selbst.</p>
   {% endif %}
   {% endif %}
 </div>
 {% endif %}
 {% if can('admin') and plan.method == 'proxmox' and row.status in ('installiert', 'verbunden') %}
 <div class="panel" id="neu-erstellen" style="border-color:var(--crit)">
-  <h2 style="margin-top:0">Komplett neu aufsetzen</h2>
-  <p class="muted" style="margin-top:0">Die Maschine wird nach diesem Bauplan frisch gebaut – gleicher Name, gleiche IP, neue VM: alte VM{% if plan.proxmox.vmid %} {{ plan.proxmox.vmid }}{% endif %} {{ 'sichern, ' if safety.backup_rebuild }}löschen{% if row.host_id %}, Host aus syschecker entfernen (die neue Maschine meldet sich neu an){% endif %}, neu erstellen und komplett einrichten (Pakete, Benutzer, alle Updates, Neustart).</p>
+  <h2 class="mt-0">Komplett neu aufsetzen</h2>
+  <p class="muted mt-0">Die Maschine wird nach diesem Bauplan frisch gebaut – gleicher Name, gleiche IP, neue VM: alte VM{% if plan.proxmox.vmid %} {{ plan.proxmox.vmid }}{% endif %} {{ 'sichern, ' if safety.backup_rebuild }}löschen{% if row.host_id %}, Host aus syschecker entfernen (die neue Maschine meldet sich neu an){% endif %}, neu erstellen und komplett einrichten (Pakete, Benutzer, alle Updates, Neustart).</p>
   <div class="flash error"><strong>Achtung:</strong> Die bisherige VM{% if plan.proxmox.vmid %} {{ plan.proxmox.vmid }}{% endif %} wird in Proxmox <strong>samt Festplatte und Snapshots gelöscht</strong>. Alles, was du auf dieser VM gespeichert oder eingerichtet hast, ist danach weg – außer du machst vorher ein Backup.</div>
   <form method="post" action="/plans/{{ row.id }}/rebuild" class="form-row" data-confirm="VM {{ plan.hostname }} wirklich löschen und neu erstellen?&#10;&#10;Alle Daten auf der bisherigen VM gehen verloren{{ ' (außer im Backup)' if safety.backup_rebuild }}.">
     <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ plan.hostname }}" autocomplete="off" required></label>
@@ -155,7 +155,7 @@ sudo tail -n 40 /var/log/cloud-init-output.log         # was cloud-init zuletzt 
 </div>
 {% endif %}
 <div class="panel">
-  <h2 style="margin-top:0">Protokoll</h2>
+  <h2 class="mt-0">Protokoll</h2>
   <pre id="planlog" data-live style="max-height:320px;overflow:auto">{{ row.log|logtime(row.created_at) or 'noch keine Einträge' }}</pre>
   <p class="muted">Angelegt {{ row.created_at|dt }} von {{ row.created_by }} · geändert {{ row.updated_at|ago }} · <span id="planlive">Protokoll wird live aktualisiert</span></p>
 </div>

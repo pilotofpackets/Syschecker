@@ -1,12 +1,12 @@
 {# Sicherheitsprotokoll eines Hosts – erwartet seclog (Liste) und SECLOG_KINDS #}
 <div class="panel">
-  <div class="toolbar" style="margin:0"><h2 style="margin:0">Sicherheitsprotokoll <span class="muted" style="font-size:13px;font-weight:400">letzte Einträge</span></h2>
+  <div class="toolbar m-0"><h2 class="m-0">Sicherheitsprotokoll <span class="muted fs-13" style="font-weight:400">letzte Einträge</span></h2>
     <a class="btn small secondary" href="/seclog?host_id={{ host.id }}">alle</a></div>
-  <table style="font-size:13px"><tr><th>Zeit</th><th>Art</th><th>Konto</th><th>Quelle</th><th>Eintrag</th></tr>
-    {% for e in seclog %}<tr><td style="white-space:nowrap">{{ e.ts|dt }}</td>
+  <table class="fs-13"><tr><th>Zeit</th><th>Art</th><th>Konto</th><th>Quelle</th><th>Eintrag</th></tr>
+    {% for e in seclog %}<tr><td class="nowrap">{{ e.ts|dt }}</td>
       <td><span class="badge {{ 'crit' if e.severity == 'critical' else 'warn' if e.severity == 'warning' else '' }}">{{ SECLOG_KINDS[e.kind][0] if e.kind in SECLOG_KINDS else e.kind }}</span></td>
-      <td class="mono" style="font-size:12px">{{ e.user }}</td><td class="mono" style="font-size:12px">{{ e.source }}</td>
-      <td class="muted" style="font-size:12px">{{ e.message[:160] }}</td></tr>
+      <td class="mono fs-sm">{{ e.user }}</td><td class="mono fs-sm">{{ e.source }}</td>
+      <td class="muted fs-sm">{{ e.message[:160] }}</td></tr>
     {% else %}<tr><td colspan="5" class="muted">Keine Einträge (Linux-Agent ab 0.11.0, Windows-Agent ab 0.13.0-win, macOS-Agent ab 0.2.0-mac).</td></tr>{% endfor %}
   </table>
 </div>

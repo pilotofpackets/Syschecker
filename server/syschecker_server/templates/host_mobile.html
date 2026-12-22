@@ -15,9 +15,9 @@
 
 <div class="cols">
   <div class="panel">
-    <h2 style="margin-top:0">Gerät</h2>
+    <h2 class="mt-0">Gerät</h2>
     <dl class="facts">
-      <dt>Modell</dt><dd>{{ mob.model_name or mob.model or '–' }}{% if mob.model and mob.model_name %} <span class="muted mono" style="font-size:12px">{{ mob.model }}</span>{% endif %}</dd>
+      <dt>Modell</dt><dd>{{ mob.model_name or mob.model or '–' }}{% if mob.model and mob.model_name %} <span class="muted mono fs-sm">{{ mob.model }}</span>{% endif %}</dd>
       <dt>Name auf dem Gerät</dt><dd>{{ mob.device_name or '–' }}</dd>
       <dt>{{ 'iPadOS' if host.os_id == 'ipados' else 'iOS' }}</dt><dd>{{ host.os_version or '–' }}
         {% if os_state.state == 'current' %} <span class="badge ok">aktuell</span>{% elif os_state.state == 'outdated' %} <span class="badge warn">veraltet – {{ os_state.target }} verfügbar</span>{% elif os_state.state == 'unsupported' %} <span class="badge crit">keine Sicherheitsupdates mehr</span>{% endif %}</dd>
@@ -29,9 +29,9 @@
     </dl>
   </div>
   <div class="panel">
-    <h2 style="margin-top:0">So funktioniert es</h2>
-    <p style="margin-top:0">Auf iPhone und iPad gibt es keinen Agent wie auf Rechnern: Die syschecker-App meldet beim Öffnen, im Hintergrund (wenn iOS es zulässt) und per Kurzbefehl ein paar Eckdaten. syschecker kann deshalb nichts installieren – <strong>„Erinnerung senden“</strong> bittet den Besitzer per Mitteilung, die offenen Punkte zu erledigen.</p>
-    <p class="muted" style="font-size:13px;margin-bottom:0">Gemeldet werden nur Modell, iOS-Version, Code-Sperre ja/nein, Face ID/Touch ID und Akku – kein Standort, keine Apps, keine Inhalte. Zuverlässig täglich: in der App unter „Täglich melden“ die Kurzbefehl-Automation einrichten.</p>
+    <h2 class="mt-0">So funktioniert es</h2>
+    <p class="mt-0">Auf iPhone und iPad gibt es keinen Agent wie auf Rechnern: Die syschecker-App meldet beim Öffnen, im Hintergrund (wenn iOS es zulässt) und per Kurzbefehl ein paar Eckdaten. syschecker kann deshalb nichts installieren – <strong>„Erinnerung senden“</strong> bittet den Besitzer per Mitteilung, die offenen Punkte zu erledigen.</p>
+    <p class="muted fs-13" style="margin-bottom:0">Gemeldet werden nur Modell, iOS-Version, Code-Sperre ja/nein, Face ID/Touch ID und Akku – kein Standort, keine Apps, keine Inhalte. Zuverlässig täglich: in der App unter „Täglich melden“ die Kurzbefehl-Automation einrichten.</p>
   </div>
 </div>
 {% if can('admin') %}<div class="panel">

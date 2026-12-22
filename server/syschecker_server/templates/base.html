@@ -431,6 +431,24 @@ document.addEventListener("click", e => {
   if (s) { s.value = b.dataset.pick; SC.fields(s); }
   const menu = b.closest("details"); if (menu) menu.open = false;
 }, true);
+// Bearbeiten in einem Fenster: data-fill (JSON) am Knopf setzt beim Öffnen die Felder gleichen Namens und
+// Texte mit data-fill-text; ohne data-fill (z. B. „＋ Neu“) bleiben die Vorgaben des Fensters.
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-open]");
+  const d = b && document.getElementById(b.dataset.open);
+  if (!d) return;
+  const f = d.querySelector("form");
+  if (!b.dataset.fill) { if (f && d.hasAttribute("data-fillable") && !d.open) f.reset(); return; }
+  let v; try { v = JSON.parse(b.dataset.fill); } catch (err) { return; }
+  if (f && !d.open) f.reset();
+  Object.keys(v).forEach(k => {
+    d.querySelectorAll("[name='" + k.replace(/'/g, "") + "']").forEach(el => {
+      if (el.type === "checkbox" || el.type === "radio") el.checked = el.type === "checkbox" ? !!v[k] : el.value === String(v[k]);
+      else el.value = v[k] == null ? "" : v[k];
+    });
+    d.querySelectorAll("[data-fill-text='" + k.replace(/'/g, "") + "']").forEach(el => { el.textContent = v[k]; });
+  });
+}, true);
 // Fehler beim Speichern: Seite kommt mit #dlg-… zurück – Panel wieder öffnen
 (function () {
   const d = location.hash.startsWith("#dlg-") && document.getElementById(location.hash.slice(1));
@@ -460,6 +478,13 @@ document.addEventListener("click", e => {
       Array.prototype.forEach.call(r.cells, function (c) {
         if (c.colSpan > 1 && r.cells.length === 1) { c.classList.add("stack-full"); return; }
         if (!c.hasAttribute("data-label") && names[col]) c.setAttribute("data-label", names[col]);
+        // mehrere Teile (Name, Badge, Hinweis …) als ein Block neben der Beschriftung – sonst quetscht die Zeile sie
+        var parts = Array.prototype.filter.call(c.childNodes, function (n) { return n.nodeType === 1 || n.textContent.trim(); });
+        if (parts.length > 1 && !c.querySelector(":scope > .stack-val")) {
+          var v = document.createElement("div"); v.className = "stack-val";
+          while (c.firstChild) v.appendChild(c.firstChild);
+          c.appendChild(v);
+        }
         var txt = c.textContent.replace(/\s+/g, "");
         if ((txt === "" || txt === "–" || txt === "-") && !c.querySelector("input, button, select, a, img, svg")) c.classList.add("stack-empty");
         col += c.colSpan || 1;
@@ -480,7 +505,7 @@ document.addEventListener("click", e => {
       if (lim) { var r = lim.getBoundingClientRect(), cs = getComputedStyle(lim);
         right = Math.min(right, r.left + lim.clientLeft + lim.clientWidth - parseFloat(cs.paddingRight || 0)); }
       if (t.offsetWidth > avail + 1 || t.getBoundingClientRect().right > right + 1) {
-        if (cards === "stack" && !t.dataset.stackReady) { labels(t); t.dataset.stackReady = "1"; }
+        if (cards === "stack") labels(t);                // jedes Mal: Zeilen können nachgeladen sein (z. B. Verlauf)
         t.classList.add(cards);
       }
     });
@@ -518,7 +543,9 @@ SC.init(function () {
         if (!s) return;
         var on = s.id === id; hit = hit || on;
         s.hidden = !on; links[i].classList.toggle("active", on);
+        if (on) { const cur = nav.querySelector("[data-ptab-cur]"); if (cur) cur.textContent = links[i].firstChild.textContent.trim(); }
       });
+      const dd = nav.querySelector("details.tabs-mobile"); if (dd) dd.open = false;
       if (!hit && secs[0]) { secs[0].hidden = false; links[0].classList.add("active"); }
       if (push && history.replaceState) history.replaceState(null, "", "#" + id);
     }
@@ -703,6 +730,7 @@ SC.init(function () {
     if (!error) { setTimeout(() => t.classList.add("gone"), 7000); setTimeout(() => t.remove(), 7600); }
   }
   function toasts() {
+    if (main.querySelector(".login")) return;        // Anmeldung: Meldung bleibt über dem Formular, verdeckt keine Felder
     main.querySelectorAll(":scope > .flash[data-msg]").forEach(f => { toast(f.innerHTML, f.classList.contains("error")); f.remove(); });
   }
   SC.toast = toast;
@@ -898,6 +926,7 @@ SC.init(function () {
     let fd;
     try { fd = new FormData(f, sub); } catch (err) { fd = new FormData(f); if (sub && sub.name) fd.append(sub.name, sub.value); }
     if (sub) sub.disabled = true;
+    box.querySelectorAll(".toast").forEach(t => t.remove());   // alte Meldungen gehören zum vorigen Absenden
     document.body.classList.add("is-loading");
     let r;
     try {
@@ -930,6 +959,30 @@ SC.init(function () {
     }
   });
   toasts();
+})();
+// Touch-Geräte kennen kein Überfahren mit der Maus: Antippen eines Elements mit Hinweis (title) zeigt den Text
+// als kleine Blase. Links, Knöpfe und Felder behalten ihre Funktion; erneutes Tippen, Scrollen oder Esc schließt.
+(function () {
+  if (!window.matchMedia || !matchMedia("(hover: none)").matches) return;
+  let tip = null, owner = null;
+  function hide() { if (tip) { tip.remove(); tip = null; owner = null; } }
+  document.addEventListener("click", e => {
+    const el = e.target.closest("[title], [data-tip]");
+    if (!el || el.closest("a, button, input, select, textarea, summary, label, [data-open]")) { hide(); return; }
+    if (el === owner) { hide(); return; }
+    const text = el.getAttribute("data-tip") || el.getAttribute("title");
+    if (!text) return;
+    if (!el.hasAttribute("data-tip")) { el.setAttribute("data-tip", text); el.removeAttribute("title"); }   // keine doppelte Anzeige
+    hide();
+    tip = document.createElement("div"); tip.className = "touch-tip"; tip.setAttribute("role", "tooltip"); tip.textContent = text;
+    document.body.appendChild(tip); owner = el;
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const top = r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8;
+    tip.style.left = left + "px"; tip.style.top = (top + window.scrollY) + "px";
+  });
+  window.addEventListener("scroll", hide, { passive: true });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
 })();
 // Immer nur ein Menü offen; Klick daneben oder Esc schließt es.
 document.addEventListener("click", e => document.querySelectorAll("details.menu[open], details.dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));

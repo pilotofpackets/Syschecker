@@ -3,10 +3,10 @@
 {% block title %}Einrichtung in Proxmox{% endblock %}
 {% block content %}
 {{ m.page_head('Einrichtung in Proxmox', icon='settings', back=('/settings/proxmox', 'Proxmox')) }}
-<p class="muted" style="margin-top:0">Einmalig nötig, damit „Neuer Host → Proxmox-VM“ funktioniert. Der Verbindungstest einer Umgebung zeigt, ob beides passt.</p>
+<p class="muted mt-0">Einmalig nötig, damit „Neuer Host → Proxmox-VM“ funktioniert. Der Verbindungstest einer Umgebung zeigt, ob beides passt.</p>
 
 <div class="panel" id="snippet">
-  <h2 style="margin-top:0">1 · Firstboot-Snippet auf jedem Node</h2>
+  <h2 class="mt-0">1 · Firstboot-Snippet auf jedem Node</h2>
   <ol class="steps">
     <li>In Proxmox <em>Datacenter → Storage → {{ cfg.snippet_storage or 'local' }} → Edit</em> bei <em>Content</em> zusätzlich <strong>Snippets</strong> auswählen.</li>
     <li>Auf <strong>jedem Node</strong> als root in der Shell ausführen:</li>
@@ -29,25 +29,25 @@ cat &gt; /var/lib/vz/snippets/{{ cfg.snippet_name or 'syschecker-firstboot.yaml'
       <div class="help">Immer der neueste Stand der Version (bei Ubuntu z. B. 26.04.1).</div></div>
     {% if gen.image == 'custom' %}<label class="lbl" for="g_url">Image-URL</label><div class="ctl"><input id="g_url" name="url" value="{{ gen.url }}" onchange="this.form.requestSubmit()" placeholder="https://…/image.qcow2" required></div>{% endif %}
     <label class="lbl" for="g_vmid">VMID</label><div class="ctl inline-fields"><input id="g_vmid" name="vmid" type="number" min="100" value="{{ gen.vmid }}" style="max-width:130px" onchange="this.form.requestSubmit()">
-      {% if gen.live %}<span class="muted" style="font-size:13px">frei im Cluster{% if not gen.taken %} ✓{% endif %}</span>{% endif %}</div>
-    {% if gen.taken %}<span class="lbl"></span><div class="ctl"><div class="note" style="margin:0">VMID {{ gen.taken.vmid }} ist schon belegt{% if gen.taken.name %} ({{ gen.taken.name }}){% endif %} – stattdessen <strong>{{ gen.vmid }}</strong>.</div></div>{% endif %}
+      {% if gen.live %}<span class="muted fs-13">frei im Cluster{% if not gen.taken %} ✓{% endif %}</span>{% endif %}</div>
+    {% if gen.taken %}<span class="lbl"></span><div class="ctl"><div class="note m-0">VMID {{ gen.taken.vmid }} ist schon belegt{% if gen.taken.name %} ({{ gen.taken.name }}){% endif %} – stattdessen <strong>{{ gen.vmid }}</strong>.</div></div>{% endif %}
     <label class="lbl" for="g_name">Name</label><div class="ctl"><input id="g_name" name="name" value="{{ gen.name }}" onchange="this.form.requestSubmit()" placeholder="{{ IMAGES[gen.image][2] if gen.image in IMAGES else 'template-' ~ gen.vmid }}"></div>
     <label class="lbl" for="g_st">Storage</label><div class="ctl">{% if gen.storages %}<select id="g_st" name="storage" onchange="this.form.requestSubmit()">{% for st in gen.storages %}<option {{ 'selected' if st == gen.storage }}>{{ st }}</option>{% endfor %}</select>{% else %}<input id="g_st" name="storage" value="{{ gen.storage }}">{% endif %}</div>
     <label class="lbl" for="g_br">Bridge</label><div class="ctl">{% if gen.bridges %}<select id="g_br" name="bridge" onchange="this.form.requestSubmit()">{% for br in gen.bridges %}<option {{ 'selected' if br == gen.bridge }}>{{ br }}</option>{% endfor %}</select>{% else %}<input id="g_br" name="bridge" value="{{ gen.bridge }}">{% endif %}</div>
     <span class="lbl"></span><div class="ctl"><button type="submit" class="secondary small">Befehle aktualisieren</button></div>
   </form>
-  {% if gen.error %}<div class="flash error" style="margin-top:12px">{{ gen.error }}</div>{% endif %}
+  {% if gen.error %}<div class="flash error mt-12">{{ gen.error }}</div>{% endif %}
   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0 6px">
     <strong style="font-size:14px">Auf {{ gen.node or 'dem Node' }} als root ausführen</strong>
     <button type="button" class="small secondary" data-copy-from="tplcmd">Kopieren</button></div>
   <pre id="tplcmd">{{ gen.commands|join('\n') }}</pre>
   <p class="help">Lädt das offizielle Cloud-Abbild nach <code>/var/tmp</code>, legt die VM mit Cloud-init-Laufwerk an und macht sie zum Template (Proxmox ab 7.2). Danach erscheint es im Bauplan unter „Template“. Windows: <a href="/settings/windows/template">Windows → Template vorbereiten</a>.</p>
   {% set bad = gen.templates|selectattr('problem')|list %}
-  {% if bad %}<div class="flash error" style="margin-top:12px"><strong>{% if bad|length == 1 %}1 kaputtes Template{% else %}{{ bad|length }} kaputte Templates{% endif %} im Cluster</strong> – VMs daraus booten nicht bzw. bekommen keinen Agent:
+  {% if bad %}<div class="flash error mt-12"><strong>{% if bad|length == 1 %}1 kaputtes Template{% else %}{{ bad|length }} kaputte Templates{% endif %} im Cluster</strong> – VMs daraus booten nicht bzw. bekommen keinen Agent:
     <ul style="margin:6px 0 6px 18px;padding:0">{% for t in bad %}<li><strong>{{ t.vmid }} {{ t.name }}</strong> auf {{ t.node }}: {{ t.problem.split(' – ')[0] }}</li>{% endfor %}</ul>
     Auf dem jeweiligen Node löschen und oben neu anlegen:
     <pre style="margin:6px 0 0">{% for t in bad %}qm destroy {{ t.vmid }}{{ '\n' if not loop.last }}{% endfor %}</pre></div>{% endif %}
-  {% if gen.templates %}<details class="fold" style="margin-top:10px" {{ 'open' if bad }}><summary>Vorhandene Templates im Cluster ({{ gen.templates|length }})</summary><div class="fold-body"><div class="hchips">
+  {% if gen.templates %}<details class="fold mt-10" {{ 'open' if bad }}><summary>Vorhandene Templates im Cluster ({{ gen.templates|length }})</summary><div class="fold-body"><div class="hchips">
     {% for t in gen.templates %}<span class="hchip{{ ' crit' if t.problem }}" title="{{ t.problem or '' }}">{{ t.vmid }}<span class="v">{{ t.name }}{{ ' · ' ~ t.node if gen.nodes|length > 1 }}{{ ' · kaputt' if t.problem }}</span></span>{% endfor %}</div></div></details>{% endif %}
 </div>
 {% endblock %}

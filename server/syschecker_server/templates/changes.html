@@ -10,7 +10,7 @@
   <div class="rl-row">
     <div class="rl-main"><div class="rl-title"><a href="/changes/{{ c.id }}">{{ c.title }}</a></div>
       <div class="rl-sub">{{ describe(c.actions)|join(' · ') }}</div></div>
-    <div class="muted" style="font-size:13px">{% if c.hosts == 1 %}1 Maschine{% else %}{{ c.hosts }} Maschinen{% endif %}</div>
+    <div class="muted fs-13">{% if c.hosts == 1 %}1 Maschine{% else %}{{ c.hosts }} Maschinen{% endif %}</div>
     <div class="rl-main"><span class="badge {{ 'ok' if c.state == 'erledigt' else 'crit' if c.state == 'mit Fehlern' else 'warn' }}">{{ c.state }}</span>
       <div class="rl-sub">{{ c.ok }} erledigt{% if c.open %}, {{ c.open }} offen{% endif %}{% if c.bad %}, {{ c.bad }} Fehler/übersprungen{% endif %}</div></div>
     <div class="rl-main"><div class="ev-time" title="{{ c.created_at|dt }}">{{ c.created_at|ago }}</div><div class="rl-sub">{{ c.created_by }} · #{{ c.id }}</div></div>

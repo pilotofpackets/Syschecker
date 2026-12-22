@@ -7,46 +7,46 @@
 <div class="panel">
   <dl class="facts">
     <dt>Host</dt><dd><a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a></dd>
-    <dt>Status</dt><dd><span id="jobstatus">{{ m.jobstatus(job.status, job.resolved_by, job.resolved_note) }}</span> <span id="jobwait" class="muted" style="font-size:12px">{% if job.status == 'pending' and job.held_until %}wartet {{ job.held_until }}{% elif job.status == 'pending' %}wartet auf den Agent (meldet sich alle paar Sekunden){% elif job.status == 'running' %}Agent arbeitet …{% endif %}</span></dd>
+    <dt>Status</dt><dd><span id="jobstatus">{{ m.jobstatus(job.status, job.resolved_by, job.resolved_note) }}</span> <span id="jobwait" class="muted fs-sm">{% if job.status == 'pending' and job.held_until %}wartet {{ job.held_until }}{% elif job.status == 'pending' %}wartet auf den Agent (meldet sich alle paar Sekunden){% elif job.status == 'running' %}Agent arbeitet …{% endif %}</span></dd>
     <dt>Parameter</dt><dd>{{ m.params(job.params) or '–' }}{% if job.type == 'pkg_search' %} · <a href="/package-catalog/search/{{ job.id }}">Treffer ansehen und in den Katalog aufnehmen</a>{% endif %}</dd>
     <dt>Angelegt</dt><dd>{{ job.created_at|dt }} von {{ job.created_by or '?' }}</dd>
     <dt>Gestartet</dt><dd>{{ job.started_at|dt }}</dd>
     <dt>Beendet</dt><dd>{{ job.finished_at|dt }}</dd>
     {% if snapshot_note %}<dt>Proxmox-Snapshot</dt><dd>{{ snapshot_note }}</dd>{% endif %}
     {% if job.status == 'failed' and job.auto_retry_id %}<dt>Wiederholt</dt><dd>automatisch mit <a href="/jobs/{{ job.auto_retry_id }}">Job #{{ job.auto_retry_id }}</a> (VM war gesperrt – der neue Job wartet, bis das Backup fertig ist)</dd>{% endif %}
-    {% if guard %}<dt>Geprüftes Update</dt><dd><span class="badge {{ guard.color }}">{{ guard.state_label }}</span> {{ guard.label }}{% if guard.message %}<div style="font-size:13px;margin-top:4px">{{ guard.message }}</div>{% endif %}
-      <div style="font-size:12.5px;margin-top:4px">{% if guard.job_id != job.id %}<a href="/jobs/{{ guard.job_id }}">Update</a> · {% endif %}{% if guard.verify_job_id and guard.verify_job_id != job.id %}<a href="/jobs/{{ guard.verify_job_id }}">Prüfung</a> · {% endif %}{% if guard.recheck_job_id and guard.recheck_job_id != job.id %}<a href="/jobs/{{ guard.recheck_job_id }}">Prüfung nach dem Zurückspielen</a> · {% endif %}<a href="/settings/proxmox/safety#gepruefte-updates">alle geprüften Updates</a></div>
-      {% if guard.log %}<details class="fold"><summary>Ablauf</summary><pre class="cmd" style="font-size:12px">{{ guard.log }}</pre></details>{% endif %}</dd>{% endif %}
+    {% if guard %}<dt>Geprüftes Update</dt><dd><span class="badge {{ guard.color }}">{{ guard.state_label }}</span> {{ guard.label }}{% if guard.message %}<div class="fs-13" style="margin-top:4px">{{ guard.message }}</div>{% endif %}
+      <div class="fs-sm" style="margin-top:4px">{% if guard.job_id != job.id %}<a href="/jobs/{{ guard.job_id }}">Update</a> · {% endif %}{% if guard.verify_job_id and guard.verify_job_id != job.id %}<a href="/jobs/{{ guard.verify_job_id }}">Prüfung</a> · {% endif %}{% if guard.recheck_job_id and guard.recheck_job_id != job.id %}<a href="/jobs/{{ guard.recheck_job_id }}">Prüfung nach dem Zurückspielen</a> · {% endif %}<a href="/settings/proxmox/safety#gepruefte-updates">alle geprüften Updates</a></div>
+      {% if guard.log %}<details class="fold"><summary>Ablauf</summary><pre class="cmd fs-sm">{{ guard.log }}</pre></details>{% endif %}</dd>{% endif %}
     <dt>Exit-Code</dt><dd id="jobexit">{{ job.exit_code if job.exit_code is not none else '–' }}</dd>
   </dl>
   {% if job.status == 'draft' %}
-  <div class="flash" style="margin-top:12px"><strong>Entwurf – noch nicht ausgeführt.</strong> {{ job.note or '' }}
+  <div class="flash mt-12"><strong>Entwurf – noch nicht ausgeführt.</strong> {{ job.note or '' }}
     Der Agent bekommt den Job erst, wenn du auf „Ausführen“ drückst.</div>
-  {% if can('operator') %}<div class="form-row" style="margin-top:8px">
+  {% if can('operator') %}<div class="form-row mt-8">
     <form method="post" action="/jobs/{{ job.id }}/run" data-confirm="Job jetzt auf {{ job.hostname }} ausführen?"><button type="submit">Ausführen</button></form>
     <form method="post" action="/jobs/{{ job.id }}/cancel"><button class="secondary" type="submit">Verwerfen</button></form></div>{% endif %}
-  {% elif job.note %}<p class="muted" style="margin-top:12px">{{ job.note }}</p>{% endif %}
+  {% elif job.note %}<p class="muted mt-12">{{ job.note }}</p>{% endif %}
   {% if job.status == 'failed' and job.resolved_note %}
-  <p class="muted" style="margin-top:12px">Erledigt: von {{ job.resolved_note }} als erledigt markiert{% if job.resolved_at %} ({{ job.resolved_at|dt }}){% endif %}.</p>
+  <p class="muted mt-12">Erledigt: von {{ job.resolved_note }} als erledigt markiert{% if job.resolved_at %} ({{ job.resolved_at|dt }}){% endif %}.</p>
   {% elif job.status == 'failed' and job.resolved_by %}
-  <p class="muted" style="margin-top:12px">Erledigt: erfolgreich wiederholt mit <a href="/jobs/{{ job.resolved_by }}">Job #{{ job.resolved_by }}</a>.</p>
+  <p class="muted mt-12">Erledigt: erfolgreich wiederholt mit <a href="/jobs/{{ job.resolved_by }}">Job #{{ job.resolved_by }}</a>.</p>
   {% endif %}
-  {% if job.status in ('failed', 'cancelled') %}<div class="form-row" style="margin-top:12px">
+  {% if job.status in ('failed', 'cancelled') %}<div class="form-row mt-12">
     {% if not job.resolved_by and can('operator') %}<form method="post" action="/jobs/{{ job.id }}/retry" data-confirm="Job #{{ job.id }} ({{ JOB_TYPES.get(job.type, job.type) }}) auf {{ job.hostname }} erneut ausführen?"><button class="small" type="submit">↻ Erneut ausführen</button></form>{% endif %}
     {% if job.status == 'failed' and not job.resolved_by and can('operator') %}<form method="post" action="/jobs/{{ job.id }}/resolve"><button class="small secondary" type="submit" title="Bleibt in der Liste, zählt aber nicht mehr als Fehlschlag">Als erledigt markieren</button></form>{% endif %}
     {% if can('admin') %}<form method="post" action="/jobs/{{ job.id }}/delete" data-confirm="Job #{{ job.id }} ({{ JOB_TYPES.get(job.type, job.type) }}) mit Ausgabe löschen? Das lässt sich nicht rückgängig machen (im Prüfprotokoll bleibt vermerkt, wer ihn gelöscht hat)."><button class="small danger" type="submit">Löschen</button></form>{% endif %}
   </div>{% endif %}
   {% if job.status == 'pending' and can('operator') %}
-  <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin-top:12px"><button class="danger small" type="submit">Abbrechen</button></form>
+  <form class="mt-12" method="post" action="/jobs/{{ job.id }}/cancel"><button class="danger small" type="submit">Abbrechen</button></form>
   {% elif job.status == 'running' %}
-  <div class="form-row" style="margin-top:12px;align-items:center">
+  <div class="form-row mt-12" style="align-items:center">
     {% if can('operator') %}<form method="post" action="/jobs/{{ job.id }}/cancel" data-confirm="Laufenden Job #{{ job.id }} auf {{ job.hostname }} abbrechen?&#10;&#10;Der Agent beendet ihn beim nächsten Lebenszeichen (ab Agent 0.11.19), ein späteres Ergebnis wird verworfen.{{ ' Beim geprüften Update entscheidet danach die Funktionsprüfung, ob der Snapshot zurückgespielt wird.' if guard }}"><button class="danger small" type="submit">Abbrechen</button></form>{% endif %}
-    {% if job_deadline %}<span class="muted" style="font-size:13px">Zeitlimit: endet spätestens {{ job_deadline|dt }}{% if job.heartbeat_at %} · letztes Lebenszeichen {{ job.heartbeat_at|ago }}{% endif %} – danach gilt der Job als fehlgeschlagen.</span>{% endif %}
+    {% if job_deadline %}<span class="muted fs-13">Zeitlimit: endet spätestens {{ job_deadline|dt }}{% if job.heartbeat_at %} · letztes Lebenszeichen {{ job.heartbeat_at|ago }}{% endif %} – danach gilt der Job als fehlgeschlagen.</span>{% endif %}
   </div>
   {% endif %}
 </div>
 {% if hints %}<div class="panel">
-  <h2 style="margin-top:0">Was ist passiert?</h2>
+  <h2 class="mt-0">Was ist passiert?</h2>
   {% for h in hints %}<div class="flash{{ ' error' if h.level == 'crit' else '' }}" style="margin:0 0 8px">{{ h.text }}
     {% if h.action and can('operator') %}<form class="inline" method="post" action="/hosts/{{ job.host_id }}/jobs" style="margin-left:6px">
       <input type="hidden" name="type" value="{{ h.action.type }}"><input type="hidden" name="back" value="updates">
@@ -54,7 +54,7 @@
       <button class="small" type="submit">{{ h.action.label }}</button></form>{% endif %}</div>{% endfor %}
 </div>{% endif %}
 <div class="panel" id="jobout" style="{{ '' if job.output or job.status in ('pending', 'running') else 'display:none' }}">
-  <div class="toolbar" style="margin:0"><h2 style="margin:0">Ausgabe</h2><button type="button" class="small secondary" data-copy-from="joboutput">kopieren</button></div>
+  <div class="toolbar m-0"><h2 class="m-0">Ausgabe</h2><button type="button" class="small secondary" data-copy-from="joboutput">kopieren</button></div>
   <pre id="joboutput" data-live style="max-height:70vh;overflow:auto">{{ job.output or 'noch keine Ausgabe' }}</pre>
 </div>
 {% if job.status in ('pending', 'running') %}

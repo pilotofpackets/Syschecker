@@ -1179,7 +1179,7 @@ CREATE TABLE IF NOT EXISTS cis_exceptions (
 """
 
 JOB_TYPES = {
-    "refresh": "Inventar neu melden",
+    "refresh": "Inventar aktualisieren",
     "update_cache": "Paketquellen aktualisieren",
     "upgrade": "Updates installieren",
     "full_upgrade": "Vollständiges Upgrade (dist-upgrade)",
@@ -1216,7 +1216,7 @@ JOB_TYPES = {
     "win_harden": "Windows härten (Grundschutz-Fix)",
     "verify": "Funktionsprüfung (Dienste, Ports, URLs)",
     "ssh_password": "SSH-Anmeldung mit Passwort (an/aus)",
-    "diagnose": "Diagnose-Log abrufen",
+    "diagnose": "Log abrufen (Diagnose)",
     "pkg_search": "Paketquellen durchsuchen (nur lesen)",
     "time_set": "Zeit/NTP-Server einstellen",
     "win_install": "Windows-Programme installieren (winget/Chocolatey)",

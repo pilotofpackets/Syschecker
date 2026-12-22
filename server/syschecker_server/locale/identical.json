@@ -833,5 +833,9 @@
  "table.stack",
  "dialog, form",
  "Spooler",
- "service nginx&#10;port 443&#10;url https://localhost/"
+ "service nginx&#10;port 443&#10;url https://localhost/",
+ "^(veth|docker|br-|virbr|cni|flannel|cali|vxlan|tun|tap|wg|lxcbr|kube)",
+ "details.tabs-mobile",
+ "(hover: none)",
+ "a, button, input, select, textarea, summary, label, [data-open]"
 ]

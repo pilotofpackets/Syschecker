@@ -4,7 +4,7 @@
 <section class="panel trends" data-trends="{{ trends_url }}" data-tz="{{ user_tz }}" data-mem-warn="{{ lim.mem or '' }}" data-disk-warn="{{ lim.disk or '' }}" data-disk-crit="{{ lim.disk_crit or '' }}" aria-labelledby="trends-h">
   <div class="trends-head">
     <div>
-      <h2 id="trends-h" style="margin:0">Leistung</h2>
+      <h2 class="m-0" id="trends-h">Leistung</h2>
       <p class="help" style="margin:4px 0 0">{{ trends_note or 'Der Agent misst alle 10–30 s, syschecker alle 5 Minuten. Linie = Mittelwert je Abschnitt, gestrichelt die Spitze.' }}</p>
     </div>
     <div class="seg" role="group" aria-label="Zeitraum">
@@ -215,6 +215,7 @@
         });
         tb.appendChild(tr);
       });
+      if (window.SC && SC.fitTables) SC.fitTables();      // neue Zeilen: auf dem Handy als Karten mit Beschriftung
     }
     async function load() {
       box.querySelectorAll(".seg-b").forEach(b => b.setAttribute("aria-pressed", b.dataset.range === range ? "true" : "false"));

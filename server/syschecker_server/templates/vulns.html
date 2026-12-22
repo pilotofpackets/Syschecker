@@ -41,7 +41,7 @@
       <div class="vuln-head">
         {% if a.sev_plain[0] %}<span class="badge {{ '' if a.fix == 'none' else a.sev_plain[1] }}" title="Schwere laut Hersteller: {{ a.severity }}">{{ a.sev_plain[0] }}</span>{% endif %}
         <span class="vuln-sum" title="{{ a.summary }}" style="font-weight:600;color:var(--text)">{{ a.summary or a.id }}</span>
-        <a class="vuln-id muted" href="/vulns/{{ a.id }}" style="font-size:12px">{{ a.id }}</a>
+        <a class="vuln-id muted fs-sm" href="/vulns/{{ a.id }}">{{ a.id }}</a>
         <span class="muted vuln-date" title="hier bekannt seit {{ a.first_seen|dt }}">{{ (a.published or '')[:10] }}</span>
       </div>
       <div class="vuln-body" style="margin-top:6px">
@@ -55,7 +55,7 @@
       <div class="vuln-pkgs" style="margin-top:6px">
         <span class="vuln-ver muted">Betroffene Software:</span>
         {% for p in a.packages[:8] %}<span class="pkg-chip mono">{{ p }}</span>{% endfor %}
-        {% if a.packages|length > 8 %}<a class="muted" style="font-size:12px" href="/vulns/{{ a.id }}">… und {{ a.packages|length - 8 }} weitere</a>{% endif %}
+        {% if a.packages|length > 8 %}<a class="muted fs-sm" href="/vulns/{{ a.id }}">… und {{ a.packages|length - 8 }} weitere</a>{% endif %}
         {% if a.same_versions %}<span class="vuln-ver"><span class="mono">{{ a.same_versions[0] }}</span> → <span class="mono ok-text">{{ a.same_versions[1] or 'Update' }}</span></span>
         {% elif a.fixed_versions %}<span class="vuln-ver">behoben in <span class="mono ok-text">{{ a.fixed_versions|join(', ') }}</span></span>{% endif %}
       </div>
@@ -78,11 +78,11 @@
     </div>
     {% else %}<div class="rl-empty">Noch kein Abgleich. Benötigt: {{ needed|join(', ') or 'keine (noch keine passenden Maschinen)' }}</div>{% endfor %}
   </div>
-  {% if uncovered %}<p class="muted" style="margin-top:12px">Für diese Maschinen gibt es keine Meldungen (Fedora, Arch, RHEL u. a.): {% for h in uncovered %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} – dort helfen <a href="/min-versions">Mindestversionen</a> und die Update-Anzeige.</p>{% endif %}
+  {% if uncovered %}<p class="muted mt-12">Für diese Maschinen gibt es keine Meldungen (Fedora, Arch, RHEL u. a.): {% for h in uncovered %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} – dort helfen <a href="/min-versions">Mindestversionen</a> und die Update-Anzeige.</p>{% endif %}
   {% if can('admin') %}
   <form method="post" action="/vulns/settings" class="panel" style="margin-top:14px">
-    <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="enabled" value="1" {{ 'checked' if cfg.enabled == '1' }}> <span><strong>Täglich abgleichen</strong><br><span class="muted" style="font-size:13px">Der Server lädt dafür die Meldungen von <code>osv-vulnerabilities.storage.googleapis.com</code> (oder einem Spiegel). Erster Abgleich: einige tausend kleine Dateien, danach nur Änderungen.</span></span></label>
-    <div class="form-row" style="margin-top:12px">
+    <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="enabled" value="1" {{ 'checked' if cfg.enabled == '1' }}> <span><strong>Täglich abgleichen</strong><br><span class="muted fs-13">Der Server lädt dafür die Meldungen von <code>osv-vulnerabilities.storage.googleapis.com</code> (oder einem Spiegel). Erster Abgleich: einige tausend kleine Dateien, danach nur Änderungen.</span></span></label>
+    <div class="form-row mt-12">
       <label style="flex:1">Eigene Quelle (optional – interner Spiegel: https://… oder file:///…)<input name="url" value="{{ cfg.url if cfg.url != 'https://osv-vulnerabilities.storage.googleapis.com' else '' }}" placeholder="https://osv-vulnerabilities.storage.googleapis.com"></label>
       <button type="submit">Speichern</button>
     </div>

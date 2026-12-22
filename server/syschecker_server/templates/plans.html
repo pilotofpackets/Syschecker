@@ -12,7 +12,7 @@
       <div class="rl-sub">{{ METHODS.get(r.method, r.method) }}{% if r.plan.profile %} · Profil {{ r.plan.profile }}{% endif %}</div></div>
     <div class="rl-sub rl-mono">{{ summary(r.plan) }}</div>
     <div>{{ plan_status(r.status) }}</div>
-    <div>{% if r.host_id %}<a class="hchip" href="/hosts/{{ r.host_id }}?tab=desired">{{ r.linked_hostname or r.host_id }}</a>{% else %}<span class="muted" style="font-size:13px">noch nicht verbunden</span>{% endif %}</div>
+    <div>{% if r.host_id %}<a class="hchip" href="/hosts/{{ r.host_id }}?tab=desired">{{ r.linked_hostname or r.host_id }}</a>{% else %}<span class="muted fs-13">noch nicht verbunden</span>{% endif %}</div>
     <div class="ev-time" title="geändert">{{ r.updated_at|ago }}</div>
   </div>
   {% else %}<div class="rl-empty">Noch keine Baupläne. Ein Bauplan beschreibt eine neue Maschine – syschecker baut sie dann in Proxmox, per PXE oder vom USB-Stick.{% if can('operator') %}<div class="rl-empty-act"><a class="btn small" href="/plans/new">＋ Ersten Host anlegen</a></div>{% endif %}</div>{% endfor %}

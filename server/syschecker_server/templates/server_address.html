@@ -11,22 +11,22 @@
     {% if overridden and env_url %}<dt>SYSCHECKER_PUBLIC_URL</dt><dd><code>{{ env_url }}</code></dd>{% endif %}
     <dt>Agents</dt><dd>{{ hosts_total - pending|length }} von {{ hosts_total }} melden sich über diese Adresse</dd>
   </dl>
-  {% if ip_based %}<div class="flash error" style="margin-top:10px">Die Adresse ist eine feste IP. Besser einen DNS-Namen verwenden (z. B. <code>syschecker.firma.lan</code>):
+  {% if ip_based %}<div class="flash error mt-10">Die Adresse ist eine feste IP. Besser einen DNS-Namen verwenden (z. B. <code>syschecker.firma.lan</code>):
     ändert sich die IP, muss dann nur der DNS-Eintrag angepasst werden. Fällt DNS einmal aus, nutzen die Agents automatisch die zuletzt bekannte IP.</div>{% endif %}
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">Neue Adresse / Server umziehen</h2>
+  <h2 class="mt-0">Neue Adresse / Server umziehen</h2>
   <form method="post" action="/settings/server">
     <label class="field">Neue Adresse (ohne Pfad)<input name="url" placeholder="https://syschecker.firma.lan" style="max-width:420px"></label>
-    <div class="form-row" style="margin-top:10px">
+    <div class="form-row mt-10">
       <button type="submit" name="action" value="test" class="secondary">Erreichbarkeit testen</button>
       <button type="submit" name="action" value="save" data-confirm="Neue Server-Adresse übernehmen? Installationen und Links nutzen sie sofort, Agents stellen nach einem Test beim nächsten Bericht um.">Übernehmen &amp; Agents umstellen</button>
       <button type="submit" name="action" value="force" class="secondary" data-confirm="Der Server erreicht sich unter dieser Adresse selbst nicht (z. B. Split-DNS). Trotzdem übernehmen? Agents stellen nur um, wenn SIE die neue Adresse erreichen.">trotzdem übernehmen</button>
     </div>
   </form>
   <h3 style="font-size:14px">So läuft der Umzug</h3>
-  <ol class="muted" style="font-size:13px">
+  <ol class="muted fs-13">
     <li>DNS-Eintrag für den neuen Namen anlegen; das TLS-Zertifikat muss den Namen enthalten (eigene CA: neues Zertifikat ausstellen).</li>
     <li>Hier die neue Adresse übernehmen. install.sh, USB/PXE, cloud-init und Links in Meldungen nutzen sie sofort.</li>
     <li>Jeder Agent bekommt die Adresse mit der Antwort auf seinen nächsten Bericht, testet sie (<code>/healthz</code> mit Zertifikatsprüfung) und stellt erst dann um.
@@ -38,7 +38,7 @@
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">Noch nicht umgestellt ({{ pending|length }})</h2>
+  <h2 class="mt-0">Noch nicht umgestellt ({{ pending|length }})</h2>
   <table>
     <tr><th>Host</th><th>meldet sich über</th><th>zuletzt gesehen</th></tr>
     {% for h in pending %}<tr><td><a href="/hosts/{{ h.id }}">{{ h.hostname }}</a></td><td class="mono">{{ h.agent_server_url or '– (Agent vor 0.9.0 oder noch kein Bericht)' }}</td><td>{{ h.last_seen|ago }}</td></tr>

@@ -1,11 +1,11 @@
 <table>
   <tr><th>wann</th>{% if show_host %}<th>Host</th>{% endif %}<th>Datei</th><th>Art</th><th>Details</th></tr>
   {% for c in file_changes %}
-  <tr><td style="white-space:nowrap">{{ c.ts|dt }}</td>{% if show_host %}<td><a href="/hosts/{{ c.host_id }}?tab=files">{{ c.hostname }}</a></td>{% endif %}
+  <tr><td class="nowrap">{{ c.ts|dt }}</td>{% if show_host %}<td><a href="/hosts/{{ c.host_id }}?tab=files">{{ c.hostname }}</a></td>{% endif %}
     <td class="mono">{{ c.path }}</td>
     <td><span class="badge {{ 'warn' if c.kind in ('changed', 'permissions') else 'crit' if c.kind == 'removed' else '' }}">{{ {'changed': 'geändert', 'added': 'neu', 'removed': 'entfernt', 'permissions': 'Rechte/Besitzer'}.get(c.kind, c.kind) }}</span></td>
-    <td>{% if c.cause %}<div class="muted" style="font-size:12px">{{ c.cause }}</div>{% endif %}
-      {% if c.diff %}<details><summary class="muted" style="font-size:12px">Unterschiede</summary><pre class="diff" style="max-height:400px;overflow:auto">{% for ln in c.diff.splitlines() %}<span style="{{ 'color:var(--ok)' if ln.startswith('+') and not ln.startswith('+++') else 'color:var(--crit)' if ln.startswith('-') and not ln.startswith('---') else '' }}">{{ ln }}</span>
+    <td>{% if c.cause %}<div class="muted fs-sm">{{ c.cause }}</div>{% endif %}
+      {% if c.diff %}<details><summary class="muted fs-sm">Unterschiede</summary><pre class="diff" style="max-height:400px;overflow:auto">{% for ln in c.diff.splitlines() %}<span style="{{ 'color:var(--ok)' if ln.startswith('+') and not ln.startswith('+++') else 'color:var(--crit)' if ln.startswith('-') and not ln.startswith('---') else '' }}">{{ ln }}</span>
 {% endfor %}</pre></details>{% endif %}</td></tr>
   {% else %}<tr><td colspan="{{ 5 if show_host else 4 }}" class="muted">Keine Änderungen.</td></tr>{% endfor %}
 </table>

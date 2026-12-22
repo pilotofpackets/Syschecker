@@ -10,7 +10,7 @@
 
 {% call sec.explain('Kurz erklärt') %}
   <p>Mit einer Mindestversion legst du fest, welche Version eines Programms mindestens installiert sein muss. syschecker zeigt dann jede Maschine, die darunter liegt, und meldet sie – installiert wird nichts von selbst. Mit „Betroffene aktualisieren“ wird das Programm auf genau diesen Maschinen aktualisiert.</p>
-  <p class="muted" style="margin:0">Tipp: Versionsnummern sehen je Linux-Variante anders aus (z. B. <code>3.0.13-0ubuntu3.4</code> bei Ubuntu). Deshalb kann eine Vorgabe auf ein System beschränkt werden.</p>
+  <p class="muted m-0">Tipp: Versionsnummern sehen je Linux-Variante anders aus (z. B. <code>3.0.13-0ubuntu3.4</code> bei Ubuntu). Deshalb kann eine Vorgabe auf ein System beschränkt werden.</p>
 {% endcall %}
 
 {% set broken = rules|selectattr('affected')|list %}
@@ -27,9 +27,9 @@
         <span class="badge {{ 'crit' if r.severity == 'critical' else 'warn' }}">{{ 'kritisch' if r.severity == 'critical' else 'Warnung' }}</span></div>
       <div class="rl-sub">gilt für {{ r.os_filter or 'alle Systeme' }} · angelegt {{ r.created_at|dt }} von {{ r.created_by or '?' }}</div>
       {% if r.reason %}<div class="rl-sub">{% if r.reason.startswith('http') %}<a href="{{ r.reason }}" target="_blank" rel="noopener">{{ r.reason }}</a>{% else %}{{ r.reason }}{% endif %}</div>{% endif %}</div>
-    <div>{% if r.affected %}<div class="crit-text" style="font-size:13px;margin-bottom:4px">{{ (r.affected|length)|count('Maschine|Maschinen') }} darunter:</div>
+    <div>{% if r.affected %}<div class="crit-text fs-13" style="margin-bottom:4px">{{ (r.affected|length)|count('Maschine|Maschinen') }} darunter:</div>
       <div class="hchips">{% for v in r.affected %}<a class="hchip crit" href="/hosts/{{ v.host_id }}" title="{{ v.os_id }} {{ v.os_version }}">{{ v.hostname }} <span class="v">{{ v.installed }}</span></a>{% endfor %}</div>
-      {% else %}<span class="ok-text" style="font-size:13px">✓ überall erfüllt</span>{% endif %}</div>
+      {% else %}<span class="ok-text fs-13">✓ überall erfüllt</span>{% endif %}</div>
     <div class="rl-actions">
       {% if r.affected and can('operator') %}<form class="inline" method="post" action="/min-versions/{{ r.id }}/upgrade" data-confirm="{{ r.package }} auf {{ (r.affected|length)|count('Maschine|Maschinen') }} aktualisieren?"><button type="submit" class="small">Betroffene aktualisieren</button></form>{% endif %}
       {% if can('admin') %}<form class="inline" method="post" action="/min-versions/{{ r.id }}/delete" data-confirm="Vorgabe „{{ r.package }} ≥ {{ r.min_version }}“ löschen?"><button class="small danger" type="submit" title="Vorgabe löschen">Löschen</button></form>{% endif %}

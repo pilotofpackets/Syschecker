@@ -20,8 +20,8 @@
 <section class="ptab" id="streuung">
 <div class="panel">
   <div class="toolbar">
-    <h2 style="margin:0">Versions-Streuung in der Flotte</h2>
-    <form method="get" class="form-row" style="margin:0">
+    <h2 class="m-0">Versions-Streuung in der Flotte</h2>
+    <form method="get" class="form-row m-0">
       <select name="os" onchange="this.form.requestSubmit()"><option value="">alle OS-Versionen</option>
         {% for o in os_list %}<option {{ 'selected' if o == os }}>{{ o }}</option>{% endfor %}</select>
     </form>

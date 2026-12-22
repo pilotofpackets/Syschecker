@@ -9,15 +9,15 @@ auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht
 <div class="flash error" style="margin-bottom:12px"><strong>Wichtig:</strong> Das GPO-Skript in eine Freigabe legen, die nur Domänencomputer lesen dürfen. Es enthält das Client-Token, deshalb nicht in SYSVOL ablegen.</div>
 
 <div class="panel">
-  <h2 style="margin-top:0">1. Skript herunterladen</h2>
+  <h2 class="mt-0">1. Skript herunterladen</h2>
   <p><a class="btn" href="/clients/gpo/syschecker-gpo.ps1">syschecker-gpo.ps1 herunterladen</a>
     <span class="muted">enthält Server-Adresse <code>{{ server }}</code>, das Client-Token und ggf. die interne CA</span></p>
-  <p class="muted" style="font-size:12px">Was es tut: nicht installiert → installieren und registrieren · Datei oder geplante Aufgabe fehlt → reparieren · Aufgabe aus → einschalten · ältere Version als am Server → neu laden.
+  <p class="muted fs-sm">Was es tut: nicht installiert → installieren und registrieren · Datei oder geplante Aufgabe fehlt → reparieren · Aufgabe aus → einschalten · ältere Version als am Server → neu laden.
     Protokoll auf dem Client: <code>C:\ProgramData\syschecker\gpo.log</code>. Danach aktualisiert sich der Agent auf Clients selbst (signiert).</p>
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">2. Ablage nur für Computer lesbar</h2>
+  <h2 class="mt-0">2. Ablage nur für Computer lesbar</h2>
   <ol>
     <li>Auf einem Dateiserver einen Ordner anlegen, z. B. <code>D:\syschecker</code>, und als versteckte Freigabe <code>syschecker$</code> freigeben.</li>
     <li>Rechte (Freigabe und NTFS): <strong>Domänencomputer: Lesen</strong>, Domänen-Admins: Vollzugriff. „Jeder“ und „Authentifizierte Benutzer“ entfernen –
@@ -27,20 +27,20 @@ auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">3. Gruppenrichtlinie</h2>
+  <h2 class="mt-0">3. Gruppenrichtlinie</h2>
   <ol>
     <li><code>gpmc.msc</code> → neue GPO „syschecker-Agent“ mit der OU der Arbeitsplätze verknüpfen (zum Testen erst mit einer Test-OU).</li>
     <li><em>Computerkonfiguration → Richtlinien → Windows-Einstellungen → Skripts (Start/Herunterfahren) → Starten</em> → Reiter <strong>„Skripts“</strong> → Hinzufügen:
       <div style="margin:6px 0">Skriptname: <code>%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe</code></div>
       <div>Skriptparameter: <code>-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\dateiserver\syschecker$\syschecker-gpo.ps1</code></div>
-      <div class="muted" style="font-size:12px">(Über diesen Reiter statt „PowerShell-Skripts“, damit die Ausführungsrichtlinie der Clients keine Rolle spielt.)</div></li>
+      <div class="muted fs-sm">(Über diesen Reiter statt „PowerShell-Skripts“, damit die Ausführungsrichtlinie der Clients keine Rolle spielt.)</div></li>
     <li><em>Computerkonfiguration → Richtlinien → Administrative Vorlagen → System → Anmelden</em> → „Beim Neustart des Computers und bei der Anmeldung immer auf das Netzwerk warten“ → <strong>Aktiviert</strong>.</li>
     <li>Interne CA? Am besten zusätzlich per GPO verteilen (<em>Windows-Einstellungen → Sicherheitseinstellungen → Richtlinien für öffentliche Schlüssel → Vertrauenswürdige Stammzertifizierungsstellen</em>); das Skript trägt sie sonst selbst ein.</li>
   </ol>
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">4. Freigabe</h2>
+  <h2 class="mt-0">4. Freigabe</h2>
   <p>{% if cfg.ad_auto_approve %}<span class="badge ok">automatisch</span> Ein Client wird sofort aufgenommen, wenn sein Computerkonto <strong>aktiviert im AD</strong> steht
     ({% if can('admin') %}<a href="/settings/discovery">AD-Abgleich</a>{% else %}AD-Abgleich{% endif %} muss eingerichtet sein) und er sich aus einem <strong>Client-Netz</strong> meldet
     (<a href="/clients">Clients → Einstellungen</a>; VPN-Adressbereich dort mit eintragen).
@@ -48,15 +48,15 @@ auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">5. Testen</h2>
+  <h2 class="mt-0">5. Testen</h2>
   <p>Auf einem Test-Client <code>gpupdate /force</code> und neu starten. Nach dem Start steht der Rechner unter <a href="/clients">Clients</a> (oder wartet auf Freigabe);
     das Protokoll steht in <code>C:\ProgramData\syschecker\gpo.log</code>. Rechner ohne Agent zeigt <a href="/discovery?filter=ad">Gefundene Geräte → im AD, ohne Agent</a>.</p>
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">Client-Token</h2>
+  <h2 class="mt-0">Client-Token</h2>
   <p class="mono" style="word-break:break-all">{{ token }}</p>
-  <p class="muted" style="font-size:12px">Registriert Hosts als Client. Neu erzeugen, wenn es in falsche Hände geraten ist – danach das Skript neu herunterladen und austauschen. Bereits registrierte Clients sind nicht betroffen.</p>
+  <p class="muted fs-sm">Registriert Hosts als Client. Neu erzeugen, wenn es in falsche Hände geraten ist – danach das Skript neu herunterladen und austauschen. Bereits registrierte Clients sind nicht betroffen.</p>
   <form class="inline" method="post" action="/clients/token/rotate" data-confirm="Neues Client-Token erzeugen? Das bisherige GPO-Skript funktioniert danach nicht mehr für neue Clients."><button class="secondary" type="submit">Token neu erzeugen</button></form>
   <h3>Linux-Clients</h3>
   <p>Am einfachsten per <strong>SSH-Push</strong> aus <a href="/discovery">Gefundene Geräte</a>. Von Hand oder per Verteilung (Ansible, Image):</p>
@@ -64,7 +64,7 @@ auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht
   <h3 id="macos">macOS-Clients</h3>
   <p>Auf dem Mac im Terminal (fragt nach dem Admin-Passwort) – oder in eurem <strong>MDM</strong> (Jamf, Intune, Mosyle, Kandji …) als Skript mit dem Parameter <code>--token …</code> verteilen:</p>
   <pre>{{ mac_oneliner }}</pre>
-  <p class="muted" style="font-size:12px">macOS wird immer als Client geführt. Ab macOS 12, keine Zusatzsoftware nötig. Steht der Mac aktiviert im AD und meldet sich aus einem Client-Netz, wird er wie Windows automatisch freigegeben. Anleitung: docs/macos.md.</p>
-  <p class="muted" style="font-size:12px">Linux-Clients stehen meist nicht im AD und warten deshalb auf eine Freigabe – außer sie kommen per SSH-Push (dann hat ein Operator sie bewusst aufgenommen).</p>
+  <p class="muted fs-sm">macOS wird immer als Client geführt. Ab macOS 12, keine Zusatzsoftware nötig. Steht der Mac aktiviert im AD und meldet sich aus einem Client-Netz, wird er wie Windows automatisch freigegeben. Anleitung: docs/macos.md.</p>
+  <p class="muted fs-sm">Linux-Clients stehen meist nicht im AD und warten deshalb auf eine Freigabe – außer sie kommen per SSH-Push (dann hat ein Operator sie bewusst aufgenommen).</p>
 </div>
 {% endblock %}

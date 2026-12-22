@@ -11,7 +11,7 @@
 {% call sec.explain('Kurz erklärt') %}
   <p><strong>Zeitplan</strong> = „Mach das regelmäßig“, z. B. jede Nacht Sicherheitsupdates installieren oder jeden Morgen einen Bericht schicken.<br>
   <strong>Wartungsfenster</strong> = „Das nur zu dieser Zeit“, z. B. Neustarts nur sonntags zwischen 4 und 6 Uhr. Alles, was in dieser Zeit erlaubt ist, wartet sonst – auch von Hand gestartete Aufträge, außer man wählt „sofort“.</p>
-  <p class="muted" style="margin:0">Uhrzeiten gelten in der Zeitzone <strong>{{ tz }}</strong> – es ist jetzt {{ now_local }} Uhr. Verpasste Termine (Server war aus) werden bis zu 6 Stunden nachgeholt.</p>
+  <p class="muted m-0">Uhrzeiten gelten in der Zeitzone <strong>{{ tz }}</strong> – es ist jetzt {{ now_local }} Uhr. Verpasste Termine (Server war aus) werden bis zu 6 Stunden nachgeholt.</p>
 {% endcall %}
 
 {% if locked %}<div class="flash error"><strong>Automatische Paketänderungen sind gesperrt.</strong> Zeitpläne, die Updates installieren oder Pakete ändern, werden übersprungen. {% if can('admin') %}Aufheben unter „Update-Steuerung“.{% endif %}</div>{% endif %}
@@ -66,7 +66,7 @@
       ('Paketquellen nachts aktualisieren', 'update_cache', 'all', '02:00', [0,1,2,3,4,5,6], 'Damit die Update-Anzeige morgens aktuell ist – installiert nichts.')] %}
   {% set missing = presets|rejectattr('0', 'in', existing)|list %}
   {% if missing %}
-  <h3 class="sub-title">{{ 'Vorschläge zum Start' if not schedules else 'Weitere Vorschläge' }} <span class="muted" style="font-weight:400;font-size:13px">– mit einem Klick anlegen, später jederzeit änderbar</span></h3>
+  <h3 class="sub-title">{{ 'Vorschläge zum Start' if not schedules else 'Weitere Vorschläge' }} <span class="muted fs-13" style="font-weight:400">– mit einem Klick anlegen, später jederzeit änderbar</span></h3>
   <div class="preset-grid">
     {% for name, act, target, t, days, text in missing %}
     <form method="post" action="/schedules" class="preset">
@@ -103,7 +103,7 @@
       </div>{% endif %}
     </div>
     {% else %}
-    <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Keine Wartungsfenster – alle Aufträge laufen sofort.{% if can('operator') %} Ein Wartungsfenster legt z. B. fest, dass Neustarts nur sonntags früh passieren.<div class="rl-empty-act"><button type="button" class="small secondary" data-open="dlg-win">＋ Wartungsfenster anlegen</button></div>{% endif %}</div></div>
+    <div class="rowlist span-all"><div class="rl-empty">Keine Wartungsfenster – alle Aufträge laufen sofort.{% if can('operator') %} Ein Wartungsfenster legt z. B. fest, dass Neustarts nur sonntags früh passieren.<div class="rl-empty-act"><button type="button" class="small secondary" data-open="dlg-win">＋ Wartungsfenster anlegen</button></div>{% endif %}</div></div>
     {% endfor %}
   </div>
 </section>
@@ -118,12 +118,12 @@
     <div class="vt-card">
       <div class="vt-head"><h2>Gesperrte Maschinen</h2><span class="badge {{ 'warn' if host_locks }}">{{ host_locks|length }}</span></div>
       <p class="vt-desc">Auf diesen Maschinen ändert syschecker gar keine Pakete – auch nicht von Hand. Sperren und entsperren am Host im Reiter „Updates“.</p>
-      <div class="hchips">{% for h in host_locks %}<a class="hchip warn" href="/hosts/{{ h.id }}?tab=updates" title="{{ h.update_lock_reason or '' }}">{{ h.hostname }}</a>{% else %}<span class="muted" style="font-size:13px">keine</span>{% endfor %}</div>
+      <div class="hchips">{% for h in host_locks %}<a class="hchip warn" href="/hosts/{{ h.id }}?tab=updates" title="{{ h.update_lock_reason or '' }}">{{ h.hostname }}</a>{% else %}<span class="muted fs-13">keine</span>{% endfor %}</div>
     </div>
     <div class="vt-card">
       <div class="vt-head"><h2>Updates direkt vom Betriebssystem</h2></div>
       <p class="vt-desc">Linux kann Sicherheitsupdates auch selbst installieren (unattended-upgrades bzw. dnf-automatic) – unabhängig von syschecker. Entweder das oder ein syschecker-Zeitplan, beides gleichzeitig ist meist unnötig.</p>
-      <div class="kv-strip" style="margin:0">
+      <div class="kv-strip m-0">
         <div class="{{ 'zero' if not auto.on }}"><div class="n">{{ auto.on|length }}</div><div class="l">an</div></div>
         <div class="{{ 'zero' if not auto.off }}"><div class="n">{{ auto.off|length }}</div><div class="l">aus</div></div>
         <div class="zero"><div class="n">{{ auto.unknown|length }}</div><div class="l">unbekannt</div></div>
@@ -198,7 +198,7 @@
     <div class="pillpick">{% for t in gateable %}<label><input type="checkbox" name="job_types" value="{{ t }}" {{ 'checked' if t in v.job_types }}><span>{{ JOB_TYPES[t] }}</span></label>{% endfor %}</div></div></div>
   <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Für welche Maschinen?</div>
     <select name="profile" aria-label="Maschinen"><option value="">alle Maschinen</option>{% for p in profiles %}<option value="{{ p.name }}" {{ 'selected' if p.name == v.profile }}>Maschinen mit Profil „{{ p.name }}“</option>{% endfor %}</select>
-    <label class="field" style="margin-top:10px">Name (leer = automatisch)<input name="name" value="{{ v.name }}" placeholder="z. B. Sonntag früh"></label></div></div>
+    <label class="field mt-10">Name (leer = automatisch)<input name="name" value="{{ v.name }}" placeholder="z. B. Sonntag früh"></label></div></div>
 {% endcall %}
 {% endmacro %}
 

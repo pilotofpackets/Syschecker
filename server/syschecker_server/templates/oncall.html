@@ -30,15 +30,15 @@
 {% if users_no_email %}<div class="note" style="margin-bottom:14px">Ohne E-Mail-Adresse im Konto: {{ users_no_email|join(', ') }} – sie erreicht syschecker nur über die App oder ein ntfy-Thema.</div>{% endif %}
 
 <section class="panel" aria-labelledby="oc-alerts">
-  <div class="toolbar" style="margin:0 0 10px"><h2 id="oc-alerts" style="margin:0">Alarme</h2>
+  <div class="toolbar" style="margin:0 0 10px"><h2 class="m-0" id="oc-alerts">Alarme</h2>
     <nav class="seg" aria-label="Alarme filtern"><a href="/oncall" class="{{ 'on' if show != 'resolved' }}">offen & bestätigt</a><a href="/oncall?show=resolved" class="{{ 'on' if show == 'resolved' }}">erledigt</a></nav></div>
   <div class="rowlist" style="--rl-cols: minmax(0, 2.4fr) minmax(0, 1.2fr) auto">
     {% for a in alerts %}
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title"><a href="/oncall/alerts/{{ a.id }}">{{ a.title }}</a>{% if a.count > 1 %} <span class="badge" title="so oft gemeldet">×{{ a.count }}</span>{% endif %}</div>
         <div class="rl-sub">{% if a.hostname %}<a href="/hosts/{{ a.host_id }}">{{ a.hostname }}</a> · {% endif %}seit {{ a.opened_at|ago }}{% if a.paged %} · gerufen: {{ a.paged|join(', ') }}{% endif %}</div></div>
-      <div>{% if a.status == 'open' %}<span class="badge crit">offen</span>{% elif a.status == 'acked' %}<span class="badge warn">bestätigt</span> <span class="muted" style="font-size:13px">{{ a.acked_by }}, {{ a.acked_at|ago }}</span>{% else %}<span class="badge ok">erledigt</span> <span class="muted" style="font-size:13px">{{ a.resolved_by }}, {{ a.resolved_at|ago }}</span>{% endif %}</div>
-      <div style="white-space:nowrap">{% if may_handle and a.status != 'resolved' %}
+      <div>{% if a.status == 'open' %}<span class="badge crit">offen</span>{% elif a.status == 'acked' %}<span class="badge warn">bestätigt</span> <span class="muted fs-13">{{ a.acked_by }}, {{ a.acked_at|ago }}</span>{% else %}<span class="badge ok">erledigt</span> <span class="muted fs-13">{{ a.resolved_by }}, {{ a.resolved_at|ago }}</span>{% endif %}</div>
+      <div class="nowrap">{% if may_handle and a.status != 'resolved' %}
         {% if a.status == 'open' %}<form class="inline" method="post" action="/oncall/alerts/{{ a.id }}/ack"><input type="hidden" name="back" value="/oncall"><button class="small" type="submit">Alarm bestätigen</button></form>{% endif %}
         <form class="inline" method="post" action="/oncall/alerts/{{ a.id }}/resolve" data-confirm="Alarm als erledigt schließen?"><input type="hidden" name="back" value="/oncall"><button class="small secondary" type="submit">Erledigen</button></form>{% endif %}</div>
     </div>
@@ -55,16 +55,16 @@
     <tr><th>Zeitraum</th><th>Bereitschaft</th></tr>
     {% for s in shifts %}
     <tr{% if loop.first %} class="oc-current"{% endif %}><td>{{ s.starts_at|dt }} –<wbr> {{ s.ends_at|dt }}</td>
-      <td><strong>{{ s.user }}</strong>{% for o in s.overrides %}<div class="muted" style="font-size:12.5px">Vertretung {{ o.username }}: {{ o.starts_at|dt }} – {{ o.ends_at|dt }}</div>{% endfor %}</td></tr>
+      <td><strong>{{ s.user }}</strong>{% for o in s.overrides %}<div class="muted fs-sm">Vertretung {{ o.username }}: {{ o.starts_at|dt }} – {{ o.ends_at|dt }}</div>{% endfor %}</td></tr>
     {% endfor %}
   </table></div>
   {% endif %}
 </section>
 <section class="panel" aria-labelledby="oc-ov">
-  <h2 id="oc-ov" style="margin-top:0">Vertretungen</h2>
+  <h2 class="mt-0" id="oc-ov">Vertretungen</h2>
   <div style="overflow-x:auto"><table>
     {% for o in overrides %}
-    <tr><td><strong>{{ o.username }}</strong>{% if o.note %}<div class="muted" style="font-size:12.5px">{{ o.note }}</div>{% endif %}</td>
+    <tr><td><strong>{{ o.username }}</strong>{% if o.note %}<div class="muted fs-sm">{{ o.note }}</div>{% endif %}</td>
       <td>{{ o.starts_at|dt }} –<wbr> {{ o.ends_at|dt }}</td>
       <td style="width:1%">{% if can('admin') or o.created_by == me or o.username == me %}<form class="inline" method="post" action="/oncall/overrides/{{ o.id }}/delete" data-confirm="Vertretung löschen?"><button class="small secondary" type="submit">löschen</button></form>{% endif %}</td></tr>
     {% else %}<tr><td class="muted">Keine – es gilt der Plan.</td></tr>{% endfor %}

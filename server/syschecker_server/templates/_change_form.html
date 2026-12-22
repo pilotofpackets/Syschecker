@@ -11,17 +11,17 @@
     <label class="field">SSH-Anmeldung mit Passwort<select name="e{{ i }}_sshpw">{% for v, l in [('', 'unverändert'), ('on', 'erlauben'), ('off', 'nicht erlauben')] %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
   </div>
   <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="e{{ i }}_lockpw" value="1"> Passwort sperren (Anmeldung nur noch per SSH-Key)</label>
-  <div class="fields" style="margin-top:8px">
+  <div class="fields mt-8">
     <label class="field">Gruppen (kommagetrennt)<input name="e{{ i }}_groups" value="{{ (u.groups or [])|join(', ') }}" placeholder="docker, adm"></label>
     <label class="field">Gruppen-Modus<select name="e{{ i }}_groups_mode">{% for k, v in GROUP_MODES.items() %}<option value="{{ k }}" {{ 'selected' if k == (u.groups_mode or 'add') }}>{{ v }}</option>{% endfor %}</select></label>
   </div>
-  <div class="fields" style="margin-top:8px">
+  <div class="fields mt-8">
     <label class="field">SSH Public Keys (einer pro Zeile)<textarea name="e{{ i }}_keys" style="min-height:60px">{{ u.ssh_keys or '' }}</textarea></label>
     <label class="field">Key-Modus<select name="e{{ i }}_keys_mode">{% for k, v in KEY_MODES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   </div>
-  {% if u.existing_keys %}<div style="margin-top:8px"><span class="muted" style="font-size:12px">Vorhandene Keys auf dem Host – anhaken zum Entfernen:</span>
-    {% for k in u.existing_keys %}<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="e{{ i }}_keys_remove" value="{{ k.fingerprint }}"> <span class="mono">{{ k.type }} {{ k.fingerprint[7:23] }}…</span> <span class="muted">{{ k.comment }}</span></label>{% endfor %}</div>
-  {% else %}<label class="field" style="margin-top:8px">Keys entfernen (Fingerprint SHA256:… oder kompletter Key, einer pro Zeile)<textarea name="e{{ i }}_keys_remove" style="min-height:40px"></textarea></label>{% endif %}
+  {% if u.existing_keys %}<div class="mt-8"><span class="muted fs-sm">Vorhandene Keys auf dem Host – anhaken zum Entfernen:</span>
+    {% for k in u.existing_keys %}<label class="fs-13" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="e{{ i }}_keys_remove" value="{{ k.fingerprint }}"> <span class="mono">{{ k.type }} {{ k.fingerprint[7:23] }}…</span> <span class="muted">{{ k.comment }}</span></label>{% endfor %}</div>
+  {% else %}<label class="field mt-8">Keys entfernen (Fingerprint SHA256:… oder kompletter Key, einer pro Zeile)<textarea name="e{{ i }}_keys_remove" style="min-height:40px"></textarea></label>{% endif %}
   <div style="text-align:right;margin-top:6px"><button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">entfernen</button></div>
 </fieldset>
 {%- endmacro %}
@@ -47,19 +47,19 @@
   </div></div>
 
   <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Neue Einstellungen</div>
-    <p class="muted change-none" style="margin:0">Oben auswählen, was sich ändern soll.</p>
+    <p class="muted change-none m-0">Oben auswählen, was sich ändern soll.</p>
     <div class="change-sec" data-do="time"><h3 class="sub-title">🕒 Zeit / NTP</h3>
       <div class="fields">
         <label class="field">NTP-Server (einer pro Zeile)<textarea name="ntp_servers" rows="2" placeholder="10.0.0.1&#10;ntp.intern">{{ form.get('ntp_servers', '') }}</textarea></label>
         <label class="field">Zeitzone (leer = unverändert)<input name="timezone" value="{{ form.get('timezone', '') }}" placeholder="Europe/Berlin"></label>
       </div>
-      <p class="help" style="margin:0">Es gelten danach ausschließlich diese Server – ohne Ausweich-Server des Betriebssystems.</p></div>
+      <p class="help m-0">Es gelten danach ausschließlich diese Server – ohne Ausweich-Server des Betriebssystems.</p></div>
     <div class="change-sec" data-do="dns"><h3 class="sub-title">🌐 DNS</h3>
       <div class="fields">
         <label class="field">DNS-Server (einer pro Zeile; leer = vom DHCP)<textarea name="dns" rows="2" placeholder="10.0.0.53">{{ form.get('dns', '') }}</textarea></label>
         <label class="field">Suchdomänen<textarea name="search" rows="2" placeholder="intern.example">{{ form.get('search', '') }}</textarea></label>
       </div>
-      <p class="help" style="margin:0">Wird im Soll-Zustand der Maschine gespeichert; der Agent schreibt das Netzwerk neu und stellt es nach 90 s automatisch wieder her, wenn der Server nicht mehr erreichbar ist. Maschinen ohne Soll-Zustand mit Netzwerk oder mit abweichender IP/Gateway/VLAN werden übersprungen (steht im Protokoll).</p></div>
+      <p class="help m-0">Wird im Soll-Zustand der Maschine gespeichert; der Agent schreibt das Netzwerk neu und stellt es nach 90 s automatisch wieder her, wenn der Server nicht mehr erreichbar ist. Maschinen ohne Soll-Zustand mit Netzwerk oder mit abweichender IP/Gateway/VLAN werden übersprungen (steht im Protokoll).</p></div>
     <div class="change-sec" data-do="users"><h3 class="sub-title">👤 Benutzer</h3>
       <p class="help" style="margin:0 0 8px">Gleicher Name = vorhandenen Benutzer anpassen (Gruppen, Shell, Passwort, SSH-Keys, sudo) – geändert wird nur, was du angibst. root und Systemkonten werden nie angefasst, den letzten Admin einer Maschine sperrt oder löscht der Agent nicht.</p>
       <div id="userops">{% for u in user_ops %}{{ user_op(loop.index0, u) }}{% endfor %}</div>
@@ -67,7 +67,7 @@
       <button type="button" class="secondary small" id="add-userop">＋ Weiterer Benutzer</button></div>
   </div></div>
 
-  <div class="step"><div class="step-n">4</div><div class="step-body"><div class="step-t">Wofür? <span class="muted" style="font-weight:400;font-size:13px">(steht im Protokoll)</span></div>
+  <div class="step"><div class="step-n">4</div><div class="step-body"><div class="step-t">Wofür? <span class="muted fs-13" style="font-weight:400">(steht im Protokoll)</span></div>
     <div class="fields">
       <label class="field">Titel (leer = automatisch)<input name="title" value="{{ form.get('title', '') }}" placeholder="z. B. interner Zeitserver / neuer Admin-Benutzer"></label>
       <label class="field">Anlass / Ticket<input name="note" value="{{ form.get('note', '') }}" placeholder="z. B. CHG-1234: öffentliches NTP wird gesperrt"></label>

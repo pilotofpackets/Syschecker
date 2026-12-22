@@ -5,14 +5,14 @@
 {% include "_windows_tabs.html" %}
 <p class="muted">VMs aus einem Bauplan „mit Agent“ bekommen ihn automatisch. Bestehende Rechner (Windows 10/11, Server 2016–2025) nimmt man so auf:</p>
 <div class="panel" id="agent">
-  <h2 style="margin-top:0">syschecker-Windows-Agent</h2>
-  <p style="margin-top:0">In einer Administrator-PowerShell ausführen. <code>TOKEN</code>: Einmal-Token unter <a href="/provisioning">Bereitstellen → Maschinen aufnehmen</a> oder das globale Token.</p>
+  <h2 class="mt-0">syschecker-Windows-Agent</h2>
+  <p class="mt-0">In einer Administrator-PowerShell ausführen. <code>TOKEN</code>: Einmal-Token unter <a href="/provisioning">Bereitstellen → Maschinen aufnehmen</a> oder das globale Token.</p>
   <pre class="mono" style="white-space:pre-wrap">Invoke-WebRequest {{ server }}/windows/install-agent.ps1 -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
 powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token TOKEN</pre>
   <p class="help">Aktualisieren: das Skript ohne <code>-Token</code> erneut ausführen. Entfernen: <code>-Uninstall</code>. Für viele Arbeitsplätze: <a href="/clients/gpo">Clients → GPO-Skript</a>.</p>
 </div>
 <details class="fold"><summary>Was der Agent tut</summary><div class="fold-body">
-  <p style="margin-top:0">PowerShell-Skript als geplante Aufgabe „syschecker-agent“ unter SYSTEM (beim Start, Wächter alle 5 Minuten) – kein Dienst, kein offener Port.</p>
+  <p class="mt-0">PowerShell-Skript als geplante Aufgabe „syschecker-agent“ unter SYSTEM (beim Start, Wächter alle 5 Minuten) – kein Dienst, kein offener Port.</p>
   <p><strong>Meldet:</strong> Programme, Windows-Updates, Netzwerkkarten, Dienste, Konten, Laufwerke, Defender, Firewall, Domäne.</p>
   <p style="margin-bottom:0"><strong>Führt aus:</strong> Inventar melden, Windows-Updates (alle oder nur Sicherheit), Neustart, Programme aus dem Windows-Katalog. Fremde Maschinen bekommen keinen Agent.</p>
 </div></details>

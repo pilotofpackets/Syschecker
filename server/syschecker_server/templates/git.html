@@ -14,7 +14,7 @@
   {% if can('operator') and projects %}
   <form method="post" action="/git/bulk" id="gitbulk" class="toolbar" style="margin:0 0 10px">
     <input type="hidden" name="filter" value="{{ flt }}">
-    <span class="muted" style="font-size:13px">{% if flt %}Filter: <strong>{{ {'current': 'aktuell', 'behind': 'neuer Stand verfügbar', 'dirty': 'lokale Änderungen', 'error': 'Fehler', 'unknown': 'noch nicht geprüft', 'uncloned': 'nicht geklont'}[flt] }}</strong> · <a href="/git">alle zeigen</a> · {% endif %}<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" onchange="document.querySelectorAll('input[form=gitbulk][name=pid]').forEach(function(c){c.checked=this.checked}.bind(this))"> alle auswählen</label></span>
+    <span class="muted fs-13">{% if flt %}Filter: <strong>{{ {'current': 'aktuell', 'behind': 'neuer Stand verfügbar', 'dirty': 'lokale Änderungen', 'error': 'Fehler', 'unknown': 'noch nicht geprüft', 'uncloned': 'nicht geklont'}[flt] }}</strong> · <a href="/git">alle zeigen</a> · {% endif %}<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" onchange="document.querySelectorAll('input[form=gitbulk][name=pid]').forEach(function(c){c.checked=this.checked}.bind(this))"> alle auswählen</label></span>
     <span style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="small secondary" type="submit" name="action" value="check">Abgleichen</button>
       <button class="small secondary" type="submit" name="action" value="run-script" data-confirm="Startskript der ausgewählten Projekte auf dem aktuellen Stand ausführen? Neue Commits werden dabei nicht geholt.">Startskript ausführen</button>

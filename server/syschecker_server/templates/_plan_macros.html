@@ -111,7 +111,7 @@
     <label class="field">Shell<select name="u{{ i }}_shell">{% for sh in ['/bin/bash', '/bin/sh', '/bin/zsh', '/usr/bin/fish', '/usr/sbin/nologin'] %}<option {{ 'selected' if (u.shell or '/bin/bash') == sh }}>{{ sh }}</option>{% endfor %}</select></label>
   </div>
   {% if u.password_hash %}<input type="hidden" name="keep_pw_{{ u.name }}" value="1">{% endif %}
-  <label class="field" style="margin-top:8px">SSH Public Keys (einer pro Zeile)<textarea name="u{{ i }}_keys" style="min-height:60px">{{ (u.ssh_keys or [])|join('\n') }}</textarea></label>
+  <label class="field mt-8">SSH Public Keys (einer pro Zeile)<textarea name="u{{ i }}_keys" style="min-height:60px">{{ (u.ssh_keys or [])|join('\n') }}</textarea></label>
   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
     <span style="display:flex;gap:16px;flex-wrap:wrap">
     <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="u{{ i }}_sudo" value="1" {{ 'checked' if u.sudo }}> Admin-Rechte (sudo{{ ', ohne Passwort' if not u.password_hash }})</label>
@@ -170,7 +170,7 @@ function addUser() {
     <label class="field">IPv6<select name="n{{ i }}_ipv6_mode">{% for v, l in [('off', 'aus'), ('auto', 'automatisch (SLAAC)'), ('dhcp', 'DHCPv6'), ('static', 'statisch')] %}<option value="{{ v }}" {{ 'selected' if (v6.mode or 'off') == v }}>{{ l }}</option>{% endfor %}</select></label>
     <label class="field">IPv6-Adresse/Präfix<input name="n{{ i }}_ipv6_address" value="{{ v6.address or '' }}" placeholder="2001:db8:20::5/64"></label>
   </div>
-  <div style="text-align:right;margin-top:6px">{% if n.mac %}<span class="muted mono" style="font-size:12px">MAC {{ n.mac }}</span> {% endif %}<button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">Karte entfernen</button></div>
+  <div style="text-align:right;margin-top:6px">{% if n.mac %}<span class="muted mono fs-sm">MAC {{ n.mac }}</span> {% endif %}<button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">Karte entfernen</button></div>
 </fieldset>
 {%- endmacro %}
 

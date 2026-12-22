@@ -35,8 +35,8 @@
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ r.id }}?tab=baseline">{{ r.hostname }}</a></div><div class="rl-sub">{{ r.os_pretty or '' }}</div></div>
       <div>{% if s is not none %}<div class="meter {{ 'ok' if s >= 90 else 'warn' if s >= 70 else 'crit' }}"><i style="width:{{ s }}%"></i></div><div class="meter-l">{{ s }} Punkte</div>{% else %}<span class="muted">noch keine Bewertung</span>{% endif %}</div>
-      <div class="hchips">{% for o in r.open[:5] %}<span class="hchip {{ 'crit' if o.status == 'fail' else 'warn' }}" title="{{ 'nicht erfüllt' if o.status == 'fail' else 'teilweise erfüllt' }}">{{ o.title }}</span>{% else %}{% if s is not none %}<span class="ok-text" style="font-size:13px">✓ alles erfüllt</span>{% endif %}{% endfor %}
-        {% if r.open|length > 5 %}<span class="muted" style="font-size:12px">+{{ r.open|length - 5 }} weitere</span>{% endif %}</div>
+      <div class="hchips">{% for o in r.open[:5] %}<span class="hchip {{ 'crit' if o.status == 'fail' else 'warn' }}" title="{{ 'nicht erfüllt' if o.status == 'fail' else 'teilweise erfüllt' }}">{{ o.title }}</span>{% else %}{% if s is not none %}<span class="ok-text fs-13">✓ alles erfüllt</span>{% endif %}{% endfor %}
+        {% if r.open|length > 5 %}<span class="muted fs-sm">+{{ r.open|length - 5 }} weitere</span>{% endif %}</div>
       <div class="rl-actions"><a class="btn small secondary" href="/hosts/{{ r.id }}?tab=baseline">Details</a></div>
     </div>
     {% else %}<div class="rl-empty">Noch keine Maschinen bewertet – kommt mit dem nächsten Bericht.</div>{% endfor %}
@@ -54,7 +54,7 @@
         <div class="rl-main"><div class="rl-title" style="font-weight:600">{{ c.title }}</div>
           <div class="rl-sub">{{ c.why }}</div>
           <div class="rl-sub" style="margin-top:4px">{% for sname in c.systems %}<span class="os-tag">{{ sname }}</span>{% endfor %}{% if c.off %}<span class="os-tag off">abgeschaltet</span>{% endif %}</div></div>
-        <div style="text-align:right;font-size:13px;white-space:nowrap">{% if c.off %}<span class="muted">wird nicht geprüft</span>
+        <div class="fs-13 nowrap" style="text-align:right">{% if c.off %}<span class="muted">wird nicht geprüft</span>
           {% elif c.fail or c.partial %}{% if c.fail %}<div class="crit-text">{{ c.fail }} nicht erfüllt</div>{% endif %}{% if c.partial %}<div class="warn-text">{{ c.partial }} teilweise</div>{% endif %}
           {% else %}<span class="ok-text">✓ überall erfüllt</span>{% endif %}</div>
       </div>
@@ -89,7 +89,7 @@
       <label class="rl-row toggle-row" style="--rl-cols: auto minmax(0, 1fr) auto">
         <input type="checkbox" class="switch" name="enabled" value="{{ c.id }}" {{ 'checked' if not c.off }}>
         <span class="rl-main"><span class="rl-title" style="font-weight:500">{{ c.title }}</span><span class="rl-sub" style="display:block">{{ c.systems|join(' · ') }}</span></span>
-        <span class="muted" style="font-size:12px" title="Gewicht">{{ '●' * c.weight }}{{ '○' * (3 - c.weight) }}</span>
+        <span class="muted fs-sm" title="Gewicht">{{ '●' * c.weight }}{{ '○' * (3 - c.weight) }}</span>
       </label>
       {% endfor %}
     </div>

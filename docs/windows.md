@@ -206,7 +206,7 @@ Der Agent ist **kein Dienst**, sondern ein PowerShell-Skript (`C:\Program Files\
   | Automatische OS-Updates ein/aus | Windows-Update-Richtlinie „automatisch installieren“ bzw. „nur melden“ |
   | Agent aktualisieren | signiertes Selbstupdate (siehe oben) |
   | Windows-Programme installieren | aus dem Windows-Programmkatalog (winget/Chocolatey) |
-  | Diagnose-Log abrufen | nur lesend, fest vorgegebene Befehle (siehe „Sicherheit und Diagnose“) |
+  | Log abrufen (Diagnose) | nur lesend, fest vorgegebene Befehle (siehe „Sicherheit und Diagnose“) |
   | Windows härten | genau eine der Härtungen aus dem Grundschutz (siehe unten), nur als Fix-Entwurf mit „Ausführen“ |
 
   Jeder Job läuft in einem eigenen PowerShell-Prozess, damit das Lebenszeichen weiterläuft. Wartungsfenster und Update-Sperren gelten wie bei Linux.

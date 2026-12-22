@@ -544,6 +544,26 @@ class ProxmoxClient:
         info["timezone"] = str(tz.get("zone") or "")[:80]
         return info
 
+    def lxc_interfaces(self, node: str, vmid: int) -> dict:
+        """Nur lesend: Netzwerkkarten und Adressen eines laufenden Containers (Proxmox liest sie aus dem
+        Container, kein Agent nötig). Gleiche Form wie guest_info, Fehler in „error“."""
+        try:
+            nics = self.request("GET", f"/nodes/{quote(node)}/lxc/{int(vmid)}/interfaces") or []
+        except ProxmoxError as e:
+            return {"error": str(e)[:200], "at": int(time.time())}
+        info: dict = {"at": int(time.time()), "interfaces": []}
+        for iface in nics if isinstance(nics, list) else []:
+            if not isinstance(iface, dict) or iface.get("name") == "lo":
+                continue
+            ips = [str(iface.get(k)) for k in ("inet", "inet6") if iface.get(k)]
+            if isinstance(iface.get("ip-addresses"), list):
+                ips = [f"{a.get('ip-address')}/{a.get('prefix')}" for a in iface["ip-addresses"]
+                       if isinstance(a, dict) and a.get("ip-address")]
+            info["interfaces"].append({"name": str(iface.get("name") or "")[:80],
+                                       "mac": str(iface.get("hwaddr") or iface.get("hardware-address") or "")[:20],
+                                       "ips": ips[:16]})
+        return info
+
     @staticmethod
     def first_ipv4(info: dict) -> str:
         for iface in (info or {}).get("interfaces") or []:

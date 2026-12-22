@@ -8,33 +8,44 @@
 <section class="ptab" id="konto">
 <div class="panel" style="max-width:760px">
   {% set src = user.source or 'local' %}
-  <dl class="facts"><dt>Benutzer</dt><dd>{{ user.username }}</dd><dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd>
-    <dt>Anmeldung</dt><dd>{{ 'lokales Konto' if src == 'local' else 'Firmenkonto (LDAP) – Rolle und Hostgruppen aus dem Verzeichnis' if src == 'ldap' else 'SSO – Passwort und zweiter Faktor beim Identity Provider' }}</dd></dl>
-  <form method="post" action="/account/language" class="form-row" style="margin-top:16px">
-    <label>Sprache (Oberfläche, E-Mails, Downloads)
-      <select name="language">
-        <option value="" {{ 'selected' if not user.language }}>Standard des Servers ({{ LANG_NAMES[default_language] }})</option>
-        {% for code, name in LANG_NAMES.items() %}<option value="{{ code }}" {{ 'selected' if user.language == code }}>{{ name }}</option>{% endfor %}
-      </select></label>
-    <button type="submit" class="secondary">Übernehmen</button>
-  </form>
-  <form method="post" action="/account/timezone" class="form-row" style="margin-top:12px">
-    <label>Zeitzone (alle Zeiten auf den Seiten und in Downloads)
-      <input name="timezone" list="tz-names" value="{{ user.timezone or '' }}" placeholder="automatisch (Browser) – z. B. Europe/Berlin" autocomplete="off" style="min-width:300px"></label>
-    <datalist id="tz-names">{% for n in TZ_NAMES() %}<option value="{{ n }}">{% endfor %}</datalist>
-    <button type="submit" class="secondary">Übernehmen</button>
-  </form>
-  <p class="help" style="margin:4px 0 0">{% if user.timezone %}Eingestellt: <strong>{{ tz_label(user_tz) }}</strong>.{% else %}Automatisch aus dem Browser: <strong>{{ tz_label(user_tz) }}</strong>.{% endif %}</p>
-  <p class="help" style="margin:2px 0 0">Leer = automatisch. MEZ/MESZ (CET/CEST): <code>Europe/Berlin</code>. Wann Zeitpläne und Wartungsfenster laufen, richtet sich weiter nach der Zeitzone des Servers.</p>
-  {% if src != 'oidc' %}
-  <form method="post" action="/account" style="margin-top:16px">
-    <p><label class="field">E-Mail (für Benachrichtigungen und 2FA-Codes)<input name="email" type="email" value="{{ user.email }}"></label></p>
-    {% if src == 'local' %}<p><label class="field">Neues Passwort (leer = unverändert, min. 10 Zeichen)<input name="new_password" type="password" minlength="10" autocomplete="new-password"></label></p>{% endif %}
-    <p><label class="field">{{ 'Aktuelles Passwort' if src == 'local' else 'Passwort deines Firmenkontos' }} (zur Bestätigung)<input name="current_password" type="password" required autocomplete="current-password"></label></p>
-    <button type="submit">Speichern</button>
-  </form>
-  {% endif %}
+  <dl class="facts settings-facts">
+    <dt>Benutzer</dt><dd>{{ user.username }}</dd>
+    <dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd>
+    <dt>Anmeldung</dt><dd>{{ 'lokales Konto' if src == 'local' else 'Firmenkonto (LDAP) – Rolle und Hostgruppen aus dem Verzeichnis' if src == 'ldap' else 'SSO – Passwort und zweiter Faktor beim Identity Provider' }}</dd>
+    <dt>Sprache</dt><dd class="fact-edit"><span class="lang-cur">{{ LANG_NAMES[user.language] if user.language else 'Standard des Servers (' ~ LANG_NAMES[default_language] ~ ')' }}</span>
+      <button type="button" class="small secondary" data-open="dlg-lang">Ändern …</button></dd>
+    <dt>Zeitzone</dt><dd class="fact-edit"><span>{{ tz_label(user_tz) }}{% if not user.timezone %} <span class="muted fs-sm">automatisch aus dem Browser</span>{% endif %}</span>
+      <button type="button" class="small secondary" data-open="dlg-tz">Ändern …</button></dd>
+    {% if src != 'oidc' %}
+    <dt>E-Mail</dt><dd class="fact-edit"><span>{{ user.email or '–' }}</span>
+      <button type="button" class="small secondary" data-open="dlg-account">{{ 'E-Mail oder Passwort ändern …' if src == 'local' else 'Ändern …' }}</button></dd>
+    {% endif %}
+  </dl>
 </div>
+{% call m.drawer('dlg-lang', 'Sprache', 'Oberfläche, E-Mails, Downloads', action='/account/language', submit='Übernehmen') %}
+  <div class="fields">
+    <label class="field">Sprache<select name="language">
+      <option value="" {{ 'selected' if not user.language }}>Standard des Servers ({{ LANG_NAMES[default_language] }})</option>
+      {% for code, name in LANG_NAMES.items() %}<option value="{{ code }}" {{ 'selected' if user.language == code }}>{{ name }}</option>{% endfor %}
+    </select></label>
+  </div>
+{% endcall %}
+{% call m.drawer('dlg-tz', 'Zeitzone', 'alle Zeiten auf den Seiten und in Downloads', action='/account/timezone', submit='Übernehmen') %}
+  <div class="fields">
+    <label class="field">Zeitzone<input name="timezone" list="tz-names" value="{{ user.timezone or '' }}" placeholder="automatisch (Browser) – z. B. Europe/Berlin" autocomplete="off">
+      <span class="fhint">Leer = automatisch. MEZ/MESZ (CET/CEST): <code>Europe/Berlin</code>. Wann Zeitpläne und Wartungsfenster laufen, richtet sich weiter nach der Zeitzone des Servers.</span></label>
+  </div>
+  <datalist id="tz-names">{% for n in TZ_NAMES() %}<option value="{{ n }}">{% endfor %}</datalist>
+{% endcall %}
+{% if src != 'oidc' %}
+{% call m.drawer('dlg-account', 'E-Mail und Passwort' if src == 'local' else 'E-Mail', user.username, action='/account') %}
+  <div class="fields">
+    <label class="field">E-Mail (für Benachrichtigungen und 2FA-Codes)<input name="email" type="email" value="{{ user.email }}"></label>
+    {% if src == 'local' %}<label class="field">Neues Passwort (leer = unverändert, min. 10 Zeichen)<input name="new_password" type="password" minlength="10" autocomplete="new-password"></label>{% endif %}
+    <label class="field">{{ 'Aktuelles Passwort' if src == 'local' else 'Passwort deines Firmenkontos' }} (zur Bestätigung)<input name="current_password" type="password" required autocomplete="current-password"></label>
+  </div>
+{% endcall %}
+{% endif %}
 </section>
 
 {% if (user.source or 'local') != 'oidc' %}
@@ -50,17 +61,19 @@
 
   {% if mfa_method %}
   <p><span class="badge ok">aktiv</span> {{ 'Authenticator-App (TOTP)' if mfa_method == 'totp' else 'Code per E-Mail' }} · {{ (recovery_left)|count('Wiederherstellungscode|Wiederherstellungscodes') }} übrig</p>
-  <form method="post" action="/account/2fa/recovery" class="form-row">
-    <label>Passwort<input name="password" type="password" required autocomplete="current-password"></label>
-    <button class="secondary" type="submit">Neue Wiederherstellungscodes</button>
-  </form>
+  <div class="btn-row">
+    <button type="button" class="secondary" data-open="dlg-recovery">Neue Wiederherstellungscodes …</button>
+    {% if not mfa_required %}<button type="button" class="danger" data-open="dlg-2fa-off">Deaktivieren …</button>{% endif %}
+  </div>
+  {% call m.drawer('dlg-recovery', 'Neue Wiederherstellungscodes', 'Die bisherigen Codes werden ungültig', action='/account/2fa/recovery', submit='Neue Codes erzeugen') %}
+    <div class="fields"><label class="field">Passwort<input name="password" type="password" required autocomplete="current-password"></label></div>
+  {% endcall %}
   {% if not mfa_required %}
-  <form method="post" action="/account/2fa/disable" class="form-row" data-confirm="Zwei-Faktor-Anmeldung deaktivieren?">
-    <label>Passwort<input name="password" type="password" required autocomplete="current-password"></label>
-    <button class="danger" type="submit">Deaktivieren</button>
-  </form>
+  {% call m.drawer('dlg-2fa-off', 'Zwei-Faktor-Anmeldung deaktivieren', 'Danach reicht das Passwort zum Anmelden', action='/account/2fa/disable', submit='Deaktivieren', danger=true) %}
+    <div class="fields"><label class="field">Passwort<input name="password" type="password" required autocomplete="current-password"></label></div>
+  {% endcall %}
   {% endif %}
-  <details style="margin-top:12px"><summary>Methode wechseln</summary><div style="margin-top:8px">{% set show_setup = true %}{% endif %}
+  <details class="mt-12"><summary>Methode wechseln</summary><div class="mt-8">{% set show_setup = true %}{% endif %}
 
   {% if not mfa_method or show_setup %}
   {% if totp_pending %}
@@ -120,7 +133,7 @@
 
 <section class="ptab" id="tokens">
 <div class="panel">
-  {{ m.sec_head('API-Tokens') }}
+  <div class="toolbar" style="margin:0 0 6px"><h2 class="m-0">API-Tokens</h2><button type="button" data-open="dlg-token">＋ Token erzeugen</button></div>
   <p class="muted">Persönliche Tokens für Skripte und Automatisierung (<code>Authorization: Bearer sc_…</code>). Ein Token hat höchstens deine Rolle,
   läuft ab und gilt nur, solange dein Konto aktiv ist. Ändert sich deine Rolle nach unten, gilt die niedrigere.</p>
   {% if created_token %}<div class="flash">Neues Token – <strong>wird nur jetzt angezeigt</strong>:<pre style="margin:8px 0 0">{{ created_token }}</pre></div>{% endif %}
@@ -133,12 +146,14 @@
       <td><form class="inline" method="post" action="/account/tokens/{{ t.id }}/revoke" data-confirm="Token widerrufen?"><button class="small danger" type="submit">widerrufen</button></form></td></tr>
     {% else %}<tr><td colspan="6" class="muted">Keine Tokens.</td></tr>{% endfor %}
   </table>
-  <form method="post" action="/account/tokens" class="form-row" style="margin-top:12px">
-    <label>Bezeichnung<input name="name" required placeholder="z. B. Ansible, Monitoring"></label>
-    <label>Rolle<select name="role">{% for k, v in ROLES.items() %}{% if can(k) %}<option value="{{ k }}">{{ v }}</option>{% endif %}{% endfor %}</select></label>
-    <label>gültig (Tage)<input name="days" type="number" min="1" max="365" value="90" style="width:90px"></label>
-    <button type="submit">Token erzeugen</button>
-  </form>
+{% call m.drawer('dlg-token', 'API-Token erzeugen', 'wird nur einmal angezeigt', action='/account/tokens', submit='Token erzeugen') %}
+  <div class="fields">
+    <label class="field">Bezeichnung<input name="name" required placeholder="z. B. Ansible, Monitoring"></label>
+    <label class="field">Rolle<select name="role">{% for k, v in ROLES.items() %}{% if can(k) %}<option value="{{ k }}">{{ v }}</option>{% endif %}{% endfor %}</select>
+      <span class="fhint">höchstens deine eigene</span></label>
+    <label class="field">Gültig (Tage)<input name="days" type="number" min="1" max="365" value="90"></label>
+  </div>
+{% endcall %}
 </div>
 </section>
 {% endblock %}

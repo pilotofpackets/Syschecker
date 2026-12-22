@@ -59,7 +59,7 @@
   {% set tone = {'ok': 'ok', 'warn': 'warn', 'crit': 'crit'}.get(r.state, '') %}
   <div class="rl-row">
     <span class="ev-icon {{ tone }}" aria-hidden="true">{{ {'ok': '✓', 'warn': '!', 'crit': '✕', 'exempt': '–', 'unknown': '?'}[r.state] }}</span>
-    <div class="rl-main"><div class="rl-title"><a href="/vms/{{ r.cluster_id }}/{{ r.vmid }}">{{ r.name }}</a> <span class="muted mono" style="font-weight:400;font-size:12px">{{ r.vmid }}</span></div>
+    <div class="rl-main"><div class="rl-title"><a href="/vms/{{ r.cluster_id }}/{{ r.vmid }}">{{ r.name }}</a> <span class="muted mono fs-sm" style="font-weight:400">{{ r.vmid }}</span></div>
       <div class="rl-sub">{{ r.cluster }} / {{ r.node }} · <span class="{{ 'ok-text' if r.state == 'ok' else 'crit-text' if r.state == 'crit' else '' }}">{{ STATUS[r.state] }}</span></div></div>
     <div class="rl-main">
       {% if r.checks %}<div class="cpills">{% for ch in r.checks %}<span class="cpill {{ ch.state or 'none' }}" title="{{ ch.label }}: {{ ch.detail }}">{{ {'ok': '✓', 'warn': '!', 'crit': '✕'}.get(ch.state, '·') }} {{ 'Getestet' if ch.key == 'restored' else ch.label }}</span>{% endfor %}</div>{% endif %}

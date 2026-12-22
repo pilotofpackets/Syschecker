@@ -44,9 +44,9 @@
 
 <details class="fold"><summary>Verteilung <span class="muted">Betriebssysteme, häufigste Modelle</span></summary><div class="fold-body">
   <div class="cols">
-    <div><h2 class="section-title" style="margin-top:0">Betriebssysteme</h2>
+    <div><h2 class="section-title mt-0">Betriebssysteme</h2>
       <table>{% for k, n in s.by_os %}<tr><td>{{ k }}</td><td class="num">{{ n }}</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table></div>
-    <div><h2 class="section-title" style="margin-top:0">Modelle (häufigste)</h2>
+    <div><h2 class="section-title mt-0">Modelle (häufigste)</h2>
       <table>{% for k, n in s.by_model %}<tr><td>{{ k }}</td><td class="num">{{ n }}</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table></div>
   </div>
 </div></details>
@@ -56,13 +56,13 @@
   <div class="drawer-head"><div><h2 id="dlg-import-t">CSV-Import</h2><div class="sub">Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner aus einer Tabelle übernehmen</div></div>
     <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
   <div class="drawer-body">
-  <p class="muted" style="font-size:12px;margin-top:0">Der CSV-Export oben lässt sich auch in Snipe-IT oder GLPI importieren (Spalten zuordnen).</p>
-  <p class="muted" style="font-size:12px">Kopfzeile mit „Name“ oder „Seriennummer“ und beliebigen dieser Spalten: Inventarnummer, Anschaffung, Garantie bis, Standort, Ansprechpartner. Datum als JJJJ-MM-TT oder TT.MM.JJJJ. Leere Zellen ändern nichts.</p>
+  <p class="muted fs-sm mt-0">Der CSV-Export oben lässt sich auch in Snipe-IT oder GLPI importieren (Spalten zuordnen).</p>
+  <p class="muted fs-sm">Kopfzeile mit „Name“ oder „Seriennummer“ und beliebigen dieser Spalten: Inventarnummer, Anschaffung, Garantie bis, Standort, Ansprechpartner. Datum als JJJJ-MM-TT oder TT.MM.JJJJ. Leere Zellen ändern nichts.</p>
   <form method="post" action="/inventory/import" enctype="multipart/form-data" class="form-row" style="flex-direction:row">
     <input type="file" name="file" accept=".csv,text/csv">
     <button type="submit">Importieren</button>
   </form>
-  <pre style="font-size:12px">Name;Inventarnummer;Anschaffung;Garantie bis;Standort
+  <pre class="fs-sm">Name;Inventarnummer;Anschaffung;Garantie bis;Standort
 pc-0815;INV-2024-017;01.03.2024;01.03.2027;Berlin, Raum 2.14</pre>
   </div>
 </dialog>

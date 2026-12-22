@@ -87,6 +87,9 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
                                                                                  str(vmcfg.get("agent") or "")):
                     guest = client.guest_info(row["node"], vmid)
                     ip = client.first_ipv4(guest)
+                elif kind == "lxc" and row["status"] == "running":
+                    guest = client.lxc_interfaces(row["node"], vmid)
+                    ip = client.first_ipv4(guest)
                 m = re.search(r"(?:^|,)ip=(\d+\.\d+\.\d+\.\d+)/", str(vmcfg.get("ipconfig0") or ""))
                 extra[vmid] = {"ostype": str(vmcfg.get("ostype") or ""),
                                "cputype": str(vmcfg.get("cpu") or "").split(",")[0].replace("cputype=", ""),
@@ -236,7 +239,45 @@ def _decorate(vm: dict) -> dict:
     except (TypeError, ValueError):
         guest_os = {}
     vm["os_name"] = vm.get("host_os") or guest_os.get("pretty-name") or guest_os.get("name") or ""
+    vm["ips"], vm["ips_at"] = vm_ips(vm)
     return vm
+
+
+# Netzwerkkarten, deren Adressen nur innerhalb der VM gelten (Docker, Bridges für Container …)
+_INNER_NICS = re.compile(r"^(veth|docker|br-|virbr|cni|flannel|cali|vxlan|tun|tap|wg|lxcbr|kube)")
+
+
+def vm_ips(vm: dict) -> tuple[list[dict], int]:
+    """Adressen einer VM für die Anzeige: fest eingetragen, vom QEMU-Guest-Agent bzw. aus dem Container,
+    sonst die zuletzt bekannte (z. B. Cloud-Init). Ohne Loopback, Link-local und interne Brücken.
+    Liefert ([{ip, nic, src}], Zeitpunkt der Guest-Daten oder 0)."""
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    def add(ip: str, nic: str, src: str) -> None:
+        addr = ip.split("/")[0].strip()
+        if not addr or addr in seen or addr.startswith(("127.", "169.254.", "fe80:")) or addr == "::1":
+            return
+        seen.add(addr)
+        out.append({"ip": addr, "nic": nic, "src": src})
+
+    if vm.get("ip_manual"):
+        add(vm["ip_manual"], "", "manual")
+    at = 0
+    try:
+        guest = json.loads(vm.get("guest_json") or "null") or {}
+    except (TypeError, ValueError):
+        guest = {}
+    if isinstance(guest, dict) and not guest.get("error"):
+        at = int(guest.get("at") or 0)
+        for iface in guest.get("interfaces") or []:
+            if _INNER_NICS.match(str(iface.get("name") or "")):
+                continue
+            for ip in iface.get("ips") or []:
+                add(str(ip), str(iface.get("name") or ""), "guest")
+    if vm.get("ip_guest") and vm["ip_guest"] not in seen:
+        add(vm["ip_guest"], "", "known")
+    return out, at
 
 
 def list_vms(db: Database) -> list[dict]:

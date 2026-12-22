@@ -13,7 +13,7 @@
 
 {% call sec.explain('Kurz erklärt') %}
   <p>Die Maschinen melden alle 5 Minuten ausgewählte Einträge aus ihren Protokollen. <strong>Rot</strong> markierte Ereignisse (z. B. „Admin-Rechte vergeben“, „Protokoll gelöscht“, „Schadsoftware gefunden“) sollte man sich immer ansehen. <strong>Gelbe</strong> wie einzelne fehlgeschlagene Anmeldungen sind meist harmlos – erst viele in kurzer Zeit deuten auf einen Angriff hin.</p>
-  <p class="muted" style="margin:0">{% if cfg.forward %}Alles geht zusätzlich an die <a href="/settings/log-forwarding">Log-Weiterleitung</a> (Syslog, Splunk, SIEM).{% else %}Die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %} Kein Ersatz für eine vollständige Protokollsammlung.</p>
+  <p class="muted m-0">{% if cfg.forward %}Alles geht zusätzlich an die <a href="/settings/log-forwarding">Log-Weiterleitung</a> (Syslog, Splunk, SIEM).{% else %}Die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %} Kein Ersatz für eine vollständige Protokollsammlung.</p>
 {% endcall %}
 
 {% set base = '/seclog?days=' ~ days ~ ('&host_id=' ~ host.id if host else '') %}
@@ -49,7 +49,7 @@
   <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="forward" value="1" {{ 'checked' if cfg.forward }}> an die Log-Weiterleitung geben (Syslog, Splunk, SIEM)</label>
   <label class="field">Aufbewahren (Tage)<input name="keep_days" type="number" min="1" max="365" value="{{ cfg.keep_days }}"></label>
   <label class="field">Melden ab so vielen fehlgeschlagenen Anmeldungen je Bericht<input name="failed_threshold" type="number" min="1" max="1000" value="{{ cfg.failed_threshold }}"></label>
-  <p class="muted" style="font-size:12.5px;margin:0">Eine Benachrichtigung („Sicherheitsprotokoll“, einstellbar unter Benachrichtigungen) gibt es bei: Admin-Rechte vergeben, Protokoll gelöscht, Schadsoftware, Virenschutz aus, Konto gesperrt – und wenn eine Maschine seit dem letzten Bericht mindestens so viele fehlgeschlagene Anmeldungen hat wie eingestellt.</p>
+  <p class="muted fs-sm m-0">Eine Benachrichtigung („Sicherheitsprotokoll“, einstellbar unter Benachrichtigungen) gibt es bei: Admin-Rechte vergeben, Protokoll gelöscht, Schadsoftware, Virenschutz aus, Konto gesperrt – und wenn eine Maschine seit dem letzten Bericht mindestens so viele fehlgeschlagene Anmeldungen hat wie eingestellt.</p>
 {% endcall %}
 {% endif %}
 {% endblock %}

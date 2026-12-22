@@ -7,7 +7,7 @@
   {% if can('admin') %}<a class="btn" href="/teams?edit=new">＋ Neues Team</a>{% endif %}
 {% endcall %}
 {% call sec.explain('So ordnest du Maschinen zu') %}
-  <p style="margin:0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich) oder für alle Maschinen einer Gruppe (<a href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings/notifications">Benachrichtigungen</a> ein.</p>
+  <p class="m-0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich) oder für alle Maschinen einer Gruppe (<a href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings/notifications">Benachrichtigungen</a> ein.</p>
 {% endcall %}
 
 {% if editing and can('admin') %}
@@ -63,15 +63,15 @@
       <div style="min-width:0;flex:1"><h2 class="vt-name">{{ t.name }}</h2>{% if t.description %}<div class="vt-sub">{{ t.description }}</div>{% endif %}</div>
       <span class="badge">{{ (t.members|length)|count('Maschine|Maschinen') }}</span></div>
     <dl class="sched-facts">
-      <dt>Meldungen an</dt><dd>{{ t.recipients|join(', ') or '–' }}{% if t.user_list %}<div class="muted" style="font-size:12.5px">Mitglieder: {{ t.user_list|join(', ') }}</div>{% endif %}</dd>
+      <dt>Meldungen an</dt><dd>{{ t.recipients|join(', ') or '–' }}{% if t.user_list %}<div class="muted fs-sm">Mitglieder: {{ t.user_list|join(', ') }}</div>{% endif %}</dd>
       {% if t.webhooks %}<dt>Kanäle</dt><dd>{% for h in t.webhooks %}<span class="badge">{{ WEBHOOK_TYPES[h.type] }}</span> {% endfor %}</dd>{% endif %}
     </dl>
-    <div class="chip-wrap">{% for h in t.members %}<a class="hchip" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a>{% else %}<span class="muted" style="font-size:13px">Noch keine Maschinen zugeordnet.</span>{% endfor %}</div>
+    <div class="chip-wrap">{% for h in t.members %}<a class="hchip" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a>{% else %}<span class="muted fs-13">Noch keine Maschinen zugeordnet.</span>{% endfor %}</div>
     {% if can('admin') %}<div class="vt-foot"><a class="act quiet" href="/teams?edit={{ t.id }}">{{ m.icon('edit') }}Bearbeiten</a>
       {{ m.delete_action('/teams/' ~ t.id ~ '/delete', 'Team ' ~ t.name ~ ' löschen? Die Zuordnungen werden entfernt.', 'Team löschen') }}</div>{% endif %}
   </article>
 {% else %}
-  <div style="grid-column:1/-1">{{ m.empty_state('👥', 'Noch keine Teams', 'Ein Team bekommt die Meldungen „seiner“ Maschinen, z. B. „Netzwerk“ oder „Webserver“ – per E-Mail oder im eigenen Kanal.', '/teams?edit=new', '＋ Neues Team', 'admin', 'Teams anlegen kann ein Admin.') }}</div>
+  <div class="span-all">{{ m.empty_state('👥', 'Noch keine Teams', 'Ein Team bekommt die Meldungen „seiner“ Maschinen, z. B. „Netzwerk“ oder „Webserver“ – per E-Mail oder im eigenen Kanal.', '/teams?edit=new', '＋ Neues Team', 'admin', 'Teams anlegen kann ein Admin.') }}</div>
 {% endfor %}
 </div>
 {% endif %}

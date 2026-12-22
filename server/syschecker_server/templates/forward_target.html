@@ -6,7 +6,7 @@
 {% set mark %}<span class="action-icon find">{{ info[0] }}</span>{% endset %}
 {% set ttl %}{{ info[1] }} {% if not on %}<span class="badge">aus</span>{% elif st.error %}<span class="badge crit">Fehler</span>{% elif st.ok_at %}<span class="badge ok">läuft</span>{% else %}<span class="badge">noch nichts gesendet</span>{% endif %}{% endset %}
 {{ m.page_head(ttl, back=('/settings/log-forwarding', 'alle Ziele'), mark=mark) }}
-{% if on %}<p class="muted" style="margin-top:0">{% if st.error %}Letzter Fehler {{ st.error_at|dt }}: {{ st.error }} · {% endif %}{% if st.ok_at %}zuletzt angenommen {{ st.ok_at|dt }}, {{ st.sent or 0 }} gesendet · {% endif %}{{ waiting }} wartend</p>{% endif %}
+{% if on %}<p class="muted mt-0">{% if st.error %}Letzter Fehler {{ st.error_at|dt }}: {{ st.error }} · {% endif %}{% if st.ok_at %}zuletzt angenommen {{ st.ok_at|dt }}, {{ st.sent or 0 }} gesendet · {% endif %}{{ waiting }} wartend</p>{% endif %}
 <div class="panel">
   <form method="post" action="/settings/log-forwarding/{{ t }}" class="form-sheet">
     <div class="form-sec">Ziel</div>
@@ -79,7 +79,7 @@
   <pre>{"time": "2026-10-10T07:12:03Z", "app": "syschecker", "server": "{{ server }}", "type": "audit",
  "action": "login.failed", "severity": "warning", "user": "anna", "host": null, "host_id": null,
  "message": "anna: login.failed", "detail": "10.0.0.15"}</pre>
-  <p class="muted" style="font-size:13px">type = <code>audit</code> (wer hat was getan), <code>event</code> (Ereignis an einem Host, action = Ereignisart wie <code>security</code>, <code>offline</code>, <code>config_changed</code>) oder <code>hostlog</code> (Sicherheitsprotokoll eines Rechners); severity = info, notice, warning, critical, ok.{% if t == 'http' %} Mehrere Einträge kommen gesammelt als JSON-Array.{% endif %}</p>
+  <p class="muted fs-13">type = <code>audit</code> (wer hat was getan), <code>event</code> (Ereignis an einem Host, action = Ereignisart wie <code>security</code>, <code>offline</code>, <code>config_changed</code>) oder <code>hostlog</code> (Sicherheitsprotokoll eines Rechners); severity = info, notice, warning, critical, ok.{% if t == 'http' %} Mehrere Einträge kommen gesammelt als JSON-Array.{% endif %}</p>
   </div>
 </details>
 {% endif %}

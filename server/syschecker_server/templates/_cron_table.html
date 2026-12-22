@@ -3,17 +3,17 @@
   <tr><th></th><th>Wann</th><th>Benutzer</th><th>Befehl</th><th>Quelle</th><th></th></tr>
   {% for c in crons %}
   <tr style="{{ '' if c.enabled else 'opacity:.55' }}">
-    <td style="white-space:nowrap">{% if c.enabled %}<span class="badge ok">aktiv</span>{% else %}<span class="badge">aus</span>{% endif %}
-      <div class="muted" style="font-size:11px">{{ {'crontab': 'cron', 'script': 'Skript', 'timer': 'systemd-Timer'}[c.kind] }}</div></td>
-    <td style="white-space:nowrap">{% if c.kind == 'timer' %}{% if c.next_run %}nächster {{ c.next_run|dt }}{% else %}–{% endif %}{% if c.last_run %}<div class="muted" style="font-size:11px">zuletzt {{ c.last_run|dt }}</div>{% endif %}
-      {% else %}{{ c.schedule|cron }}{% if c.schedule|cron != c.schedule %}<div class="mono muted" style="font-size:11px">{{ c.schedule }}</div>{% endif %}{% endif %}</td>
+    <td class="nowrap">{% if c.enabled %}<span class="badge ok">aktiv</span>{% else %}<span class="badge">aus</span>{% endif %}
+      <div class="muted fs-xs">{{ {'crontab': 'cron', 'script': 'Skript', 'timer': 'systemd-Timer'}[c.kind] }}</div></td>
+    <td class="nowrap">{% if c.kind == 'timer' %}{% if c.next_run %}nächster {{ c.next_run|dt }}{% else %}–{% endif %}{% if c.last_run %}<div class="muted fs-xs">zuletzt {{ c.last_run|dt }}</div>{% endif %}
+      {% else %}{{ c.schedule|cron }}{% if c.schedule|cron != c.schedule %}<div class="mono muted fs-xs">{{ c.schedule }}</div>{% endif %}{% endif %}</td>
     <td>{{ c.user }}</td>
-    <td class="mono" style="font-size:12px;word-break:break-all">{{ c.command }}</td>
-    <td class="mono muted" style="font-size:12px">{{ c.source }}{% if c.line %}:{{ c.line }}{% endif %}</td>
-    <td style="white-space:nowrap">{% if can('operator') %}
+    <td class="mono fs-sm" style="word-break:break-all">{{ c.command }}</td>
+    <td class="mono muted fs-sm">{{ c.source }}{% if c.line %}:{{ c.line }}{% endif %}</td>
+    <td class="nowrap">{% if can('operator') %}
       <form class="inline" method="post" action="/hosts/{{ host.id }}/cron/{{ c.id }}" data-confirm="{{ 'Deaktivieren' if c.enabled else 'Aktivieren' }}?">
         <input type="hidden" name="action" value="{{ 'disable' if c.enabled else 'enable' }}"><button class="small secondary" type="submit">{{ 'deaktivieren' if c.enabled else 'aktivieren' }}</button></form>
-      {% if c.kind == 'crontab' %}<details style="display:inline-block"><summary class="small" style="cursor:pointer;font-size:12px">bearbeiten</summary>
+      {% if c.kind == 'crontab' %}<details style="display:inline-block"><summary class="small fs-sm" style="cursor:pointer">bearbeiten</summary>
         <form method="post" action="/hosts/{{ host.id }}/cron/{{ c.id }}" class="form-row" style="margin-top:6px">
           <input type="hidden" name="action" value="schedule">
           <label>Zeitplan<input name="schedule" value="{{ c.schedule }}" class="mono" style="width:150px" placeholder="0 3 * * *"></label>
@@ -22,7 +22,7 @@
           <input type="hidden" name="action" value="command">
           <label>Befehl<input name="command" value="{{ c.command }}" class="mono" style="width:420px"></label>
           <button class="small" type="submit">Befehl speichern</button></form>
-        {% else %}<p class="muted" style="font-size:11px;max-width:420px">Befehl ändern ist auf diesem Host gesperrt – das entspräche beliebigem Code als {{ c.user or 'root' }}. Freigabe: <code>allow_cron_command_edit = true</code> in agent.conf.</p>{% endif %}
+        {% else %}<p class="muted fs-xs" style="max-width:420px">Befehl ändern ist auf diesem Host gesperrt – das entspräche beliebigem Code als {{ c.user or 'root' }}. Freigabe: <code>allow_cron_command_edit = true</code> in agent.conf.</p>{% endif %}
       </details>{% endif %}{% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="6" class="muted">Keine Cronjobs gemeldet (ab Agent 0.7.0).</td></tr>{% endfor %}

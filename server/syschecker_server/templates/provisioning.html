@@ -12,7 +12,7 @@
 {% endif %}
 
 <div class="panel" style="padding:12px 16px">
-  <dl class="facts" style="grid-template-columns:max-content 1fr max-content 1fr;gap:6px 14px">
+  <dl class="facts facts-2col">
     <dt>Server-URL</dt><dd><code>{{ base }}</code></dd>
     <dt>Registrierungs-Token</dt><dd><code>{{ enroll_token }}</code></dd>
   </dl>
@@ -21,10 +21,10 @@
 <section class="ptab" id="existing">
 <div class="panel">
   {{ m.sec_head('Bestehende Linux-Maschine', 'Auf der Maschine als root ausführen – der Agent installiert sich, meldet sich an und erscheint unter Server bzw. Clients. Auch für Proxmox-Nodes (Shell des Nodes): syschecker erkennt sie und schützt sie – nie Updates oder Neustarts.') }}
-  <div class="help" style="margin-top:8px"><strong>Ohne Profil</strong> (nur Abgleich und Inventar, kein Soll-Zustand)</div>
+  <div class="help mt-8"><strong>Ohne Profil</strong> (nur Abgleich und Inventar, kein Soll-Zustand)</div>
   <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}' | sudo sh</pre>
   {% for p in profiles %}
-  <div class="help" style="margin-top:8px">Profil <strong>{{ p.name }}</strong></div>
+  <div class="help mt-8">Profil <strong>{{ p.name }}</strong></div>
   <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}&amp;profile={{ p.name }}' | sudo sh</pre>
   {% endfor %}
 </div>
@@ -32,7 +32,7 @@
 <div class="panel" id="proxmox-node">
   {{ m.sec_head('🛡 Proxmox-Node', 'In der Shell des Nodes (Weboberfläche → Node → Shell, oder per SSH als root) ausführen – je Node einmal. Ohne Profil: syschecker erkennt den Node selbst, ordnet ihn der festen Kategorie „Proxmox-Node“ zu und gleicht nur ab.') }}
   <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}' | sh</pre>
-  <ul class="muted" style="font-size:13px;margin:8px 0 0;padding-left:18px">
+  <ul class="muted fs-13" style="margin:8px 0 0;padding-left:18px">
     <li><strong>Hart geschützt:</strong> nie Updates, Neustarts, Paket- oder Systemänderungen – weder per Zeitplan, Rollout, Massenaktion noch automatischem Agent-Update. Erlaubt sind nur lesende Aufträge (Inventar, Funktionsprüfung, Diagnose) und, ausdrücklich für diesen Node, „Sicherungsziel einrichten“ und „nur den Agent aktualisieren“.</li>
     <li>Sichtbar unter <em>Maschinen → Server</em> mit <span class="badge">🛡 Proxmox-Node</span>; Updates des Nodes zeigt <a href="/proxmox-health">Proxmox → Zustand</a> nur an.</li>
     <li>Die Freigabe funktioniert wie bei jedem Server: steht sie auf Bestätigen, erscheint der Node erst unter <em>Maschinen → Server → Freigabe</em>.</li>
@@ -41,36 +41,45 @@
 
 <div class="panel">
   {{ m.sec_head('Bestehender Windows-Rechner oder -Server', 'Windows 10/11 und Server 2016–2025: in einer PowerShell „Als Administrator ausführen“. Der Agent läuft als geplante Aufgabe, kein offener Port.') }}
-  <div class="help" style="margin-top:8px"><strong>Server</strong> (erscheint unter Server, Registrierungs-Token)</div>
+  <div class="help mt-8"><strong>Server</strong> (erscheint unter Server, Registrierungs-Token)</div>
   <pre>Invoke-WebRequest '{{ base }}/windows/install-agent.ps1' -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
 powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token '{{ enroll_token }}'</pre>
-  <div class="help" style="margin-top:8px"><strong>Arbeitsplatz-Rechner</strong> (erscheint unter Clients, Client-Token)</div>
+  <div class="help mt-8"><strong>Arbeitsplatz-Rechner</strong> (erscheint unter Clients, Client-Token)</div>
   <pre>Invoke-WebRequest '{{ base }}/windows/install-agent.ps1' -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
 powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token '{{ client_token }}'</pre>
-  <p class="muted" style="font-size:13px;margin-bottom:0">Viele Rechner auf einmal: <a href="/clients/gpo">Clients → per GPO-Skript</a> (Computer-Startskript in der Domäne). Nutzt syschecker eine interne CA, muss sie vorher auf dem Rechner vertrauenswürdig sein (GPO oder <code>certutil -addstore Root ca.crt</code>, CA unter <a href="{{ base }}/ca.crt">/ca.crt</a>). Mehr: <code>docs/windows.md</code>.</p>
+  <p class="muted fs-13" style="margin-bottom:0">Viele Rechner auf einmal: <a href="/clients/gpo">Clients → per GPO-Skript</a> (Computer-Startskript in der Domäne). Nutzt syschecker eine interne CA, muss sie vorher auf dem Rechner vertrauenswürdig sein (GPO oder <code>certutil -addstore Root ca.crt</code>, CA unter <a href="{{ base }}/ca.crt">/ca.crt</a>). Mehr: <code>docs/windows.md</code>.</p>
 </div>
 
 <div class="panel">
   {{ m.sec_head('Bestehender Mac', 'macOS 12 oder neuer: im Terminal ausführen (fragt nach dem Admin-Passwort). Macs erscheinen unter Clients.') }}
   <pre>curl -fsSL '{{ base }}/macos/install.sh' | sudo sh -s -- --token '{{ client_token }}'</pre>
-  <p class="muted" style="font-size:13px;margin-bottom:0">Per MDM (Jamf Pro, Intune, Mosyle, Kandji …): <code>{{ base }}/macos/install.sh</code> als Skript hinterlegen, Parameter <code>--token</code> wie oben, als root ausführen. Mehr: <code>docs/macos.md</code>.</p>
+  <p class="muted fs-13" style="margin-bottom:0">Per MDM (Jamf Pro, Intune, Mosyle, Kandji …): <code>{{ base }}/macos/install.sh</code> als Skript hinterlegen, Parameter <code>--token</code> wie oben, als root ausführen. Mehr: <code>docs/macos.md</code>.</p>
 </div>
 
 <div class="panel">
   {{ m.sec_head('iPhone und iPad', 'Gerätemodus der syschecker-App: meldet iOS-Version, Code-Sperre und Akku. Erscheint unter Clients.') }}
-  <p style="margin-top:0">Einen richtigen Agent lässt Apple auf iPhone und iPad nicht zu (installieren oder Apps sehen ginge nur über ein MDM). Die <strong>syschecker-App</strong> prüft das Gerät stattdessen im Gerätemodus: Sie meldet beim Öffnen, im Hintergrund und per Kurzbefehl; syschecker warnt bei veraltetem iOS, fehlender Code-Sperre oder wenn sich das Gerät nicht mehr meldet, und kann den Besitzer per Mitteilung erinnern.</p>
-  {% if can('operator') %}<form method="post" action="/provisioning/mobile-qr" class="form-row">
-    <label>Für wen / welches Gerät (optional)<input name="label" maxlength="60" placeholder="z. B. iPhone Max Muster"></label>
-    <button type="submit">QR-Code für ein Gerät erzeugen</button></form>{% endif %}
-  <p class="muted" style="font-size:13px">Der QR-Code gilt für ein Gerät, 7 Tage. So aufgenommene Geräte gelten als freigegeben. Die App fürs Verwalten (für dich als Admin) verbindest du dagegen unter <a href="/account#geraete">Mein Konto → App verbinden</a>.</p>
-  {% if can('admin') %}<details><summary>Einstellungen: iOS-Versionen, „meldet sich nicht“</summary>
-    <form method="post" action="/provisioning/mobile-settings" class="form-row" style="margin-top:8px">
-      <label>Feed mit aktuellen iOS-Versionen<input name="feed_url" value="{{ mobile_cfg.feed_url }}" style="min-width:340px"></label>
-      <label>„Meldet sich nicht“ nach … Tagen<input name="stale_days" type="number" min="1" max="365" value="{{ mobile_cfg.stale_days }}"></label>
-      <button class="secondary" type="submit">Speichern und Feed laden</button></form>
-    <p class="muted" style="font-size:12.5px;margin:4px 0 0">{% if mobile_feed.fetched_at %}Feed geladen {{ mobile_feed.fetched_at|ago }}: aktuell {{ mobile_feed.newest }}{% for k, v in mobile_feed.latest|dictsort(reverse=true) %}{{ ' · ' if loop.first else ', ' }}iOS {{ k }} → {{ v }}{% endfor %}{% else %}Feed noch nicht geladen{% endif %}{% if mobile_feed.error %} · <span class="warn-text">letzter Versuch: {{ mobile_feed.error }}</span>{% endif %}. Ohne Feed vergleicht syschecker mit der neuesten Version, die eure Geräte melden. Standard ist der öffentliche SOFA-Feed von Mac Admins; ein eigener Spiegel mit gleichem Aufbau geht auch.</p>
-  </details>{% endif %}
+  <p class="mt-0">Einen richtigen Agent lässt Apple auf iPhone und iPad nicht zu (installieren oder Apps sehen ginge nur über ein MDM). Die <strong>syschecker-App</strong> prüft das Gerät stattdessen im Gerätemodus: Sie meldet beim Öffnen, im Hintergrund und per Kurzbefehl; syschecker warnt bei veraltetem iOS, fehlender Code-Sperre oder wenn sich das Gerät nicht mehr meldet, und kann den Besitzer per Mitteilung erinnern.</p>
+  {% if can('operator') or can('admin') %}<div class="btn-row">
+    {% if can('operator') %}<button type="button" data-open="dlg-mobile-qr">＋ QR-Code für ein Gerät</button>{% endif %}
+    {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-mobile-cfg">Einstellungen …</button>{% endif %}
+  </div>{% endif %}
+  <p class="muted fs-13">Der QR-Code gilt für ein Gerät, 7 Tage. So aufgenommene Geräte gelten als freigegeben. Die App fürs Verwalten (für dich als Admin) verbindest du dagegen unter <a href="/account#geraete">Mein Konto → App verbinden</a>.</p>
+  <p class="help" style="margin:8px 0 0">iOS-Versionen: {% if mobile_feed.fetched_at %}Feed geladen {{ mobile_feed.fetched_at|ago }}: aktuell {{ mobile_feed.newest }}{% for k, v in mobile_feed.latest|dictsort(reverse=true) %}{{ ' · ' if loop.first else ', ' }}iOS {{ k }} → {{ v }}{% endfor %}{% else %}Feed noch nicht geladen{% endif %}{% if mobile_feed.error %} · <span class="warn-text">letzter Versuch: {{ mobile_feed.error }}</span>{% endif %}. Ohne Feed vergleicht syschecker mit der neuesten Version, die eure Geräte melden. Standard ist der öffentliche SOFA-Feed von Mac Admins; ein eigener Spiegel mit gleichem Aufbau geht auch.</p>
 </div>
+{% if can('operator') %}
+{% call m.drawer('dlg-mobile-qr', 'QR-Code für ein Gerät', 'gilt für ein Gerät, 7 Tage', action='/provisioning/mobile-qr', submit='QR-Code erzeugen') %}
+  <div class="fields"><label class="field">Für wen / welches Gerät (optional)<input name="label" maxlength="60" placeholder="z. B. iPhone Max Muster"></label></div>
+{% endcall %}
+{% endif %}
+{% if can('admin') %}
+{% call m.drawer('dlg-mobile-cfg', 'iPhone und iPad: Einstellungen', 'iOS-Versionen, „meldet sich nicht“', action='/provisioning/mobile-settings', submit='Speichern und Feed laden') %}
+  <div class="fields">
+    <label class="field">Feed mit aktuellen iOS-Versionen<input name="feed_url" value="{{ mobile_cfg.feed_url }}">
+      <span class="fhint">Standard ist der öffentliche SOFA-Feed von Mac Admins; ein eigener Spiegel mit gleichem Aufbau geht auch.</span></label>
+    <label class="field">„Meldet sich nicht“ nach … Tagen<input name="stale_days" type="number" min="1" max="365" value="{{ mobile_cfg.stale_days }}"></label>
+  </div>
+{% endcall %}
+{% endif %}
 
 </section>
 <section class="ptab" id="proxmox">
@@ -108,39 +117,49 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   <p>DHCP so konfigurieren, dass iPXE-Clients diese URL als Bootdatei laden – oder ein iPXE mit eingebettetem Skript bauen
   (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Beispiele: <code>deploy/pxe/dnsmasq.conf</code>, <code>docs/pxe.md</code>.</p>
   <pre>{{ base }}/provision/{{ enroll_token }}/ipxe</pre>
-  {% if can('admin') %}<form method="post" action="/provisioning/settings" class="form-row">
-    <label>Standard-Profil<select name="default_profile">{% for p in profiles %}<option {{ 'selected' if p.name == default_profile }}>{{ p.name }}</option>{% endfor %}</select></label>
-    <label>Unbekannte MAC-Adressen
-      <select name="pxe_unknown_action">
-        <option value="menu" {{ 'selected' if pxe_unknown_action != 'install' }}>Menü zeigen (Standard: lokal booten)</option>
-        <option value="install" {{ 'selected' if pxe_unknown_action == 'install' }}>sofort mit Standard-Profil installieren ⚠</option>
-      </select></label>
-    <button type="submit">Speichern</button>
-  </form>{% endif %}
+  <dl class="facts settings-facts">
+    <dt>Standard-Profil</dt><dd class="fact-edit"><span>{{ default_profile or '–' }}</span>{% if can('admin') %}<button type="button" class="small secondary" data-open="dlg-pxe">Ändern …</button>{% endif %}</dd>
+    <dt>Unbekannte MAC-Adressen</dt><dd>{% if pxe_unknown_action == 'install' %}<span class="badge warn">sofort mit Standard-Profil installieren</span>{% else %}Menü zeigen (Standard: lokal booten){% endif %}</dd>
+  </dl>
+  {% if can('admin') %}
+  {% call m.drawer('dlg-pxe', 'PXE: Einstellungen', '', action='/provisioning/settings') %}
+    <div class="fields">
+      <label class="field">Standard-Profil<select name="default_profile">{% for p in profiles %}<option {{ 'selected' if p.name == default_profile }}>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Unbekannte MAC-Adressen<select name="pxe_unknown_action">
+          <option value="menu" {{ 'selected' if pxe_unknown_action != 'install' }}>Menü zeigen (Standard: lokal booten)</option>
+          <option value="install" {{ 'selected' if pxe_unknown_action == 'install' }}>sofort mit Standard-Profil installieren ⚠</option>
+        </select>
+        <span class="fhint">„sofort installieren“ löscht die Platte jeder unbekannten Maschine, die per PXE bootet.</span></label>
+    </div>
+  {% endcall %}
+  {% endif %}
   <p class="muted">Bereits installierte Maschinen booten per PXE automatisch von der lokalen Platte – keine Installationsschleife.
   Neuinstallation über „Neu installieren“ in der Liste der Maschinen anstoßen.</p>
 </div>
 
 <div class="panel">
-  {{ m.sec_head('Maschinen (MAC → Hostname/Profil)', 'Feste Zuordnung für PXE: welche Maschine welchen Namen und welches Profil bekommt.') }}
-  <form method="post" action="/provisioning/machines" class="form-row">
-    <label>MAC<input name="mac" required placeholder="52:54:00:12:34:56"></label>
-    <label>Hostname<input name="hostname" required placeholder="web01"></label>
-    <label>Profil<select name="profile"><option value="">Standard</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
-    <label>Notiz<input name="notes"></label>
-    <button type="submit">Hinzufügen / Ändern</button>
-  </form>
+  <div class="toolbar m-0"><div class="sec-head m-0"><h2>Maschinen (MAC → Hostname/Profil)</h2><p>Feste Zuordnung für PXE: welche Maschine welchen Namen und welches Profil bekommt.</p></div>
+    <button type="button" data-open="dlg-machine">＋ Maschine</button></div>
+  {% call m.drawer('dlg-machine', 'Maschine für PXE', 'gleiche MAC ändert den bestehenden Eintrag', action='/provisioning/machines', fillable=true) %}
+    <div class="fields">
+      <label class="field">MAC<input name="mac" required placeholder="52:54:00:12:34:56" autocomplete="off"></label>
+      <label class="field">Hostname<input name="hostname" required placeholder="web01" autocomplete="off"></label>
+      <label class="field">Profil<select name="profile"><option value="">Standard</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Notiz<input name="notes"></label>
+    </div>
+  {% endcall %}
   <table>
     <tr><th>MAC</th><th>Hostname</th><th>Profil</th><th>Notiz</th><th>Letzter PXE-Boot</th><th>Installiert</th><th></th></tr>
     {% for mch in machines %}
     <tr><td class="mono">{{ mch.mac }}</td><td>{{ mch.hostname }}</td><td>{{ mch.profile or 'Standard' }}</td><td>{{ mch.notes }}</td>
       <td>{{ mch.last_boot|dt }}</td>
       <td>{% if mch.reinstall %}<span class="badge warn">Neuinstallation vorgemerkt</span>{% elif mch.installed_at %}{{ mch.installed_at|dt }}{% else %}<span class="muted">nein</span>{% endif %}</td>
-      <td style="white-space:nowrap">
+      <td class="snap-actions">
+        <button type="button" class="small secondary" data-open="dlg-machine" data-fill="{{ {'mac': mch.mac, 'hostname': mch.hostname, 'profile': mch.profile or '', 'notes': mch.notes or ''}|tojson|forceescape }}">Bearbeiten</button>
         <form class="inline" method="post" action="/provisioning/machines/{{ mch.mac }}/reinstall"{% if not mch.reinstall %} data-confirm="Beim nächsten PXE-Boot wird die Festplatte gelöscht und neu installiert. Fortfahren?"{% endif %}>
           <input type="hidden" name="enable" value="{{ '0' if mch.reinstall else '1' }}">
           <button class="small secondary" type="submit">{{ 'Vormerkung aufheben' if mch.reinstall else 'Neu installieren' }}</button></form>
-        <form class="inline" method="post" action="/provisioning/machines/{{ mch.mac }}/delete"><button class="small danger" type="submit">×</button></form>
+        <form class="inline" method="post" action="/provisioning/machines/{{ mch.mac }}/delete" data-confirm="Maschine {{ mch.hostname }} ({{ mch.mac }}) aus der PXE-Liste entfernen?"><button class="small danger" type="submit" aria-label="entfernen">Entfernen</button></form>
       </td></tr>
     {% else %}<tr><td colspan="7" class="muted">Noch keine Maschinen. Installierte Maschinen tauchen hier automatisch auf.</td></tr>{% endfor %}
   </table>
@@ -154,27 +173,31 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   <dl class="facts">
     <dt>HTTPS</dt><dd>{% if require_https %}<span class="badge ok">erzwungen</span>{% else %}<span class="badge crit">nicht erzwungen</span> <span class="muted">(SYSCHECKER_REQUIRE_HTTPS)</span>{% endif %}</dd>
     <dt>Provisionierungs-URL</dt><dd>{% if provisioning_url %}<code>{{ provisioning_url }}</code> <span class="muted">nur Boot-Dateien und Installer-Konfiguration; Agent immer über {{ base }}</span>{% else %}<span class="muted">wie Server-URL</span>{% endif %}</dd>
-    <dt>Interne CA</dt><dd>{% if ca_fingerprint %}<span class="badge ok">wird mitgegeben</span> <a href="/ca.crt">ca.crt</a><br><span class="mono" style="font-size:11px">SHA256 {{ ca_fingerprint }}</span>{% else %}<span class="muted">keine (öffentliches Zertifikat oder SYSCHECKER_CA_FILE setzen)</span>{% endif %}</dd>
+    <dt>Interne CA</dt><dd>{% if ca_fingerprint %}<span class="badge ok">wird mitgegeben</span> <a href="/ca.crt">ca.crt</a><br><span class="mono fs-xs">SHA256 {{ ca_fingerprint }}</span>{% else %}<span class="muted">keine (öffentliches Zertifikat oder SYSCHECKER_CA_FILE setzen)</span>{% endif %}</dd>
     <dt>Globales Token</dt><dd>{% if token_from_env %}<span class="badge">per Umgebungsvariable</span>{% else %}<span class="badge">rotierbar</span>{% endif %}
       {% if global_enroll %}<span class="badge ok">für Agent-Registrierung erlaubt</span>{% else %}<span class="badge warn">nur noch Einmal-Tokens</span>{% endif %}</dd>
     <dt>Freigabe neuer Hosts</dt><dd>{% if host_approval %}<span class="badge ok">aktiv</span> <span class="muted">per globalem Token registrierte Hosts erscheinen erst nach Freigabe durch einen Admin (Bauplan- und Einmal-Tokens gelten als freigegeben)</span>{% else %}<span class="badge">aus</span> <span class="muted">jeder Host mit gültigem Token wird sofort aufgenommen</span>{% endif %}</dd>
   </dl>
   {% if can('admin') %}
-  <div class="form-row" style="margin-top:12px">
+  <div class="form-row mt-12">
     {% if not token_from_env %}<form method="post" action="/provisioning/tokens/rotate" data-confirm="Neues Registrierungs-Token erzeugen? Bestehende Hosts laufen weiter, aber ISOs, Proxmox-Snippets und PXE-Konfiguration mit dem alten Token funktionieren nicht mehr."><button class="secondary" type="submit">Globales Token neu erzeugen</button></form>{% endif %}
     <form method="post" action="/provisioning/approval">{% if host_approval %}<button class="secondary" type="submit">Freigabe neuer Hosts ausschalten</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Freigabe neuer Hosts einschalten</button>{% endif %}</form>
     <form method="post" action="/provisioning/tokens/global">{% if global_enroll %}<button class="secondary" type="submit">Globales Token für Agent-Registrierung sperren</button>{% else %}<input type="hidden" name="enabled" value="1"><button class="secondary" type="submit">Globales Token wieder erlauben</button>{% endif %}</form>
   </div>
+  {% endif %}
 </div>
 <div class="panel">
-  {{ m.sec_head('Einmal-Tokens', 'Für einzelne Maschinen: gilt nur für die angegebene Anzahl Registrierungen und läuft ab.') }}
-  <form method="post" action="/provisioning/tokens" class="form-row">
-    <label>Bezeichnung<input name="label" placeholder="z. B. db02 einrichten"></label>
-    <label>Profil<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
-    <label>Anzahl Registrierungen<input name="uses" type="number" value="1" min="1" max="1000" style="width:90px"></label>
-    <label>gültig (Stunden)<input name="hours" type="number" value="24" min="1" max="2160" style="width:90px"></label>
-    <button type="submit">Token erzeugen</button>
-  </form>
+  <div class="toolbar m-0"><div class="sec-head m-0"><h2>Einmal-Tokens</h2><p>Für einzelne Maschinen: gilt nur für die angegebene Anzahl Registrierungen und läuft ab.</p></div>
+    {% if can('admin') %}<button type="button" data-open="dlg-onetime">＋ Einmal-Token</button>{% endif %}</div>
+  {% if can('admin') %}
+  {% call m.drawer('dlg-onetime', 'Einmal-Token erzeugen', 'wird nur einmal angezeigt', action='/provisioning/tokens', submit='Token erzeugen') %}
+    <div class="fields">
+      <label class="field">Bezeichnung<input name="label" placeholder="z. B. db02 einrichten"></label>
+      <label class="field">Profil<select name="profile"><option value="">–</option>{% for p in profiles %}<option>{{ p.name }}</option>{% endfor %}</select></label>
+      <label class="field">Anzahl Registrierungen<input name="uses" type="number" value="1" min="1" max="1000"></label>
+      <label class="field">Gültig (Stunden)<input name="hours" type="number" value="24" min="1" max="2160"></label>
+    </div>
+  {% endcall %}
   {% endif %}
   <table>
     <tr><th>Bezeichnung</th><th>Profil</th><th class="num">übrig</th><th>gültig bis</th><th>benutzt von</th><th></th></tr>
@@ -213,7 +236,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
         <button class="small" type="submit">Alle aktualisieren</button></form> <a class="btn secondary small" href="/rollouts?new=agent_update">in Wellen …</a>{% endif %}</td></tr>
     <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ ((agent_states.reinstall or [])|length)|count('Host|Hosts') }}
       {% for h in agent_states.reinstall or [] %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a> ({{ h.agent_version }}){{ ', ' if not loop.last }}{% endfor %}
-      <div class="muted" style="font-size:12px">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler aus dem Reiter <a href="#existing">Bestehende Maschine</a> ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>
+      <div class="muted fs-sm">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler aus dem Reiter <a href="#existing">Bestehende Maschine</a> ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>
   </table>
   <p class="muted">Der Agent installiert eine neue Version nur, wenn die Ed25519-Signatur zum Schlüssel passt, den er bei der Installation erhalten hat,
   und nie eine ältere Version. Mehr Sicherheit: Offline-Schlüssel, siehe <code>docs/sicherheit.md</code>.</p>

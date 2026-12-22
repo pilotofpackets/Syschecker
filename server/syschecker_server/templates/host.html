@@ -12,19 +12,19 @@
 {% set ttl %}{{ host.hostname }}{% if host.pve_node %} <span class="badge" title="Proxmox-Node – geschützt">🛡 Proxmox-Node</span>{% endif %}{% if host.update_lock %} <span class="badge crit" title="{{ host.update_lock_reason or '' }}">Updates gesperrt</span>{% endif %}{% if git_behind %} <a href="?tab=git"><span class="badge warn">⇣ neue Commits in {{ (git_behind)|count('Git-Projekt|Git-Projekten') }}</span></a>{% endif %}{% endset %}
 {% set meta %}<span>{{ m.status(host) }}</span><span>Ping {{ m.ping(host) }}</span><span>Lebenszeichen {{ host.last_seen|ago }}</span>{% endset %}
 {% call m.page_head(ttl, icon='server', back=(('/clients', 'Clients') if host.role == 'client' else ('/', 'Server')), meta=meta) %}
-  {{ m.host_export(host, [('packages', 'Pakete'), ('updates', 'Updates'), ('services', 'Dienste'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('containers', 'Container'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')]) }}
   {% if can('operator') %}
   {{ m.refresh_inventory(host, refresh_job, tab) }}
-  <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Alle Updates auf diesem Host installieren?"><input type="hidden" name="type" value="upgrade"><button type="submit">Updates installieren</button></form>
+  {{ m.upgrade_button(host, upgrade_job, tab) }}
   {% endif %}
+  {{ m.host_export(host, [('packages', 'Pakete'), ('updates', 'Updates'), ('services', 'Dienste'), ('accounts', 'Konten'), ('network', 'Netzwerk'), ('containers', 'Container'), ('vulns', 'Sicherheitslücken'), ('health', 'Zustand')], maint=true, in_maint=(host.maintenance_until or 0) > now_ts) }}
 {% endcall %}
 {% for r in host.offline_reasons %}<div class="flash error">{{ r }}</div>{% endfor %}
 
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
 {% if pve_protected %}<div class="note pve-guard" role="note"><strong>{{ icon('shield', 15) }} Proxmox-Node – geschützt.</strong> Auf diesem Host laufen die VMs (womöglich auch syschecker selbst). syschecker führt hier deshalb <strong>nie</strong> Updates, Neustarts, Paket- oder Systemänderungen aus – auch nicht über Zeitpläne, Rollouts oder Massenaktionen. Es liest nur das Inventar; aktualisiert wird hier nur der syschecker-Agent selbst (auch über den Zeitplan „Agent aktualisieren“). Sicherungsziele richtet ein Admin unter <a href="/vm-policies#ziele">VM-Sicherung → Ziele</a> ausdrücklich ein; Updates des Nodes selbst bitte direkt in Proxmox.
-  {% if may_refresh %}<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">{{ m.refresh_inventory(host, refresh_job, tab, small=true) }}
+  {% if may_refresh %}<div class="mt-8" style="display:flex;gap:8px;flex-wrap:wrap">{{ m.refresh_inventory(host, refresh_job, tab, small=true) }}
   {% if agent_state == 'ok' %}<span class="badge ok" style="align-self:center">{{ icon('check', 12) }} Agent aktuell ({{ host.agent_version }})</span>
-  {% elif agent_state == 'outdated' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Nur den syschecker-Agent auf diesem Node auf {{ agent_release.version }} aktualisieren (signiert)? Das System selbst bleibt unverändert."><input type="hidden" name="type" value="agent_update"><button class="small" type="submit">Nur den Agent aktualisieren ({{ host.agent_version }} → {{ agent_release.version }})</button></form>
+  {% elif agent_state == 'outdated' %}{{ m.job_button(host, agent_job, 'agent_update', 'Nur den Agent aktualisieren (' ~ host.agent_version ~ ' → ' ~ agent_release.version ~ ')', tab, 'Agent wird aktualisiert …', 'Agent aktualisiert', 'Agent-Update', small=true, primary=true, confirm='Nur den syschecker-Agent auf diesem Node auf ' ~ agent_release.version ~ ' aktualisieren (signiert)? Das System selbst bleibt unverändert.') }}
   {% elif agent_state == 'reinstall' %}<span class="badge warn" style="align-self:center" title="Der Agent kann sich nicht selbst aktualisieren (zu alt oder anderer Schlüssel) – einmal den Installationsbefehl in der Shell des Nodes ausführen">Agent {{ host.agent_version }} – neu installieren (Bereitstellen → Proxmox-Node)</span>{% endif %}</div>{% endif %}
 </div>{% endif %}
 {% set in_maint = (host.maintenance_until or 0) > now_ts %}
@@ -33,15 +33,16 @@
   <span><strong>Wartungsmodus</strong> bis {{ host.maintenance_until|dt }}{% if host.maintenance_reason %} – {{ host.maintenance_reason }}{% endif %} <span class="muted">({{ host.maintenance_by }})</span>. Keine Meldungen für diesen Host; was danach noch besteht, wird gemeldet.</span>
   {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/maintenance"><input type="hidden" name="action" value="stop"><button class="small secondary" type="submit">beenden</button></form>{% endif %}
 </div>
-{% elif can('operator') %}
-<details style="margin:-4px 0 10px"><summary class="muted" style="font-size:13px">Wartungsmodus einschalten (keine Meldungen während geplanter Arbeiten)</summary>
-  <form method="post" action="/hosts/{{ host.id }}/maintenance" class="form-row" style="margin-top:8px">
-    <input type="hidden" name="action" value="start">
-    <label>Dauer<select name="duration">{% for v, l in [('30', '30 min'), ('60', '1 h'), ('2h', '2 h'), ('4h', '4 h'), ('8h', '8 h'), ('1d', '1 Tag'), ('3d', '3 Tage'), ('7d', '7 Tage')] %}<option value="{{ v }}" {{ 'selected' if v == '2h' }}>{{ l }}</option>{% endfor %}</select></label>
-    <label>Grund<input name="reason" placeholder="Hardware-Tausch, Ticket 4711" style="width:240px"></label>
-    <button type="submit">Wartung starten</button>
-  </form>
-</details>
+{% endif %}
+{% if can('operator') and not in_maint %}
+{% call m.drawer('dlg-maint', 'Wartungsmodus einschalten', 'keine Meldungen während geplanter Arbeiten', action='/hosts/' ~ host.id ~ '/maintenance', submit='Wartung starten') %}
+  <input type="hidden" name="action" value="start">
+  <div class="fields">
+    <label class="field">Dauer<select name="duration">{% for v, l in [('30', '30 min'), ('60', '1 h'), ('2h', '2 h'), ('4h', '4 h'), ('8h', '8 h'), ('1d', '1 Tag'), ('3d', '3 Tage'), ('7d', '7 Tage')] %}<option value="{{ v }}" {{ 'selected' if v == '2h' }}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="field">Grund<input name="reason" placeholder="Hardware-Tausch, Ticket 4711"></label>
+  </div>
+  <p class="help" style="margin:10px 0 0">Während der Wartung meldet syschecker für diesen Host nichts; was danach noch besteht, wird gemeldet.</p>
+{% endcall %}
 {% endif %}
 {% set drift_issues = issues|selectattr('kind', 'in', ['missing', 'forbidden', 'version', 'os', 'kernel', 'profile', 'container', 'user', 'admin', 'service', 'dns', 'firewall_profile', 'min_version'])|list %}
 {% set drift_open = drift_issues|rejectattr('severity', 'equalto', 'info')|list %}
@@ -72,12 +73,12 @@
   {% if issues %}
   <div class="panel">
     <table>{% for i in issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td>
-      <td style="width:1%;white-space:nowrap">{% if can('operator') and fix_for(i) %}{{ m.fix_button(host.id, fix_for(i)) }}{% endif %}</td></tr>{% endfor %}</table>
+      <td class="nowrap" style="width:1%">{% if can('operator') and fix_for(i) %}{{ m.fix_button(host.id, fix_for(i)) }}{% endif %}</td></tr>{% endfor %}</table>
   </div>
   {% endif %}
   <div class="cols">
     <div class="panel">
-      <h2 style="margin-top:0">System</h2>
+      <h2 class="mt-0">System</h2>
       <dl class="facts">
         <dt>Betriebssystem</dt><dd>{{ host.os_pretty or '–' }}</dd>
         {{ m.role(host, can('operator')) }}
@@ -93,7 +94,7 @@
         <dt>Agent</dt><dd>{{ host.agent_version or '–' }}
           {% if agent_state == 'ok' %}<span class="badge ok">aktuell</span>
           {% elif agent_state == 'outdated' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span>
-            {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Agent auf {{ agent_release.version }} aktualisieren? Die Datei wird nur mit gültiger Signatur installiert."><input type="hidden" name="type" value="agent_update"><input type="hidden" name="back" value="overview"><button class="small" type="submit">Agent aktualisieren</button></form>{% endif %}
+            {% if can('operator') %}{{ m.job_button(host, agent_job, 'agent_update', 'Agent aktualisieren', 'overview', 'Agent wird aktualisiert …', 'Agent aktualisiert', 'Agent-Update', small=true, primary=true, confirm='Agent auf ' ~ agent_release.version ~ ' aktualisieren? Die Datei wird nur mit gültiger Signatur installiert.') }}{% endif %}
           {% elif agent_state == 'reinstall' %}<span class="badge warn">{{ agent_release.version }} verfügbar</span> <span class="muted">– einmal per install.sh neu installieren (Agent kennt noch keinen Update-Schlüssel)</span>{% endif %}</dd>
         <dt>Erstmals gesehen</dt><dd>{{ host.first_seen|dt }}</dd>
         <dt>Letzte Meldung</dt><dd>{{ host.last_report|dt }} ({{ host.last_seen|ago }})</dd>
@@ -101,7 +102,7 @@
       </dl>
     </div>
     <div class="panel">
-      <h2 style="margin-top:0">Hardware &amp; Netzwerk</h2>
+      <h2 class="mt-0">Hardware &amp; Netzwerk</h2>
       {% set hw = host.facts.hardware or {} %}
       <dl class="facts">
         <dt>Hersteller / Modell</dt><dd>{{ hw.vendor or '–' }} {{ hw.product or '' }}</dd>
@@ -132,17 +133,17 @@
       <h2>Netzwerk</h2>
       {% for n in nics %}
       <div class="nic">
-        <div class="muted" style="font-size:13px;margin-bottom:2px"><strong>{{ n.name }}</strong></div>
+        <div class="muted fs-13" style="margin-bottom:2px"><strong>{{ n.name }}</strong></div>
         {% for a in n.v4 %}<div class="copyrow"><span class="lbl">IPv4</span><code class="mono">{{ a }}</code><button type="button" class="small secondary" data-copy="{{ a.split('/')[0] }}">kopieren</button></div>{% endfor %}
         {% for a in n.v6 %}<div class="copyrow"><span class="lbl">IPv6</span><code class="mono">{{ a }}</code><button type="button" class="small secondary" data-copy="{{ a }}">kopieren</button></div>{% endfor %}
         {% if n.mac %}<div class="copyrow"><span class="lbl">MAC</span><code class="mono">{{ n.mac }}</code><button type="button" class="small secondary" data-copy="{{ n.mac }}">kopieren</button></div>{% endif %}
-        {% if n.v6_link and not n.v6 %}<div class="muted" style="font-size:12px">IPv6 nur lokal (link-local): {{ n.v6_link|join(', ') }}</div>{% endif %}
+        {% if n.v6_link and not n.v6 %}<div class="muted fs-sm">IPv6 nur lokal (link-local): {{ n.v6_link|join(', ') }}</div>{% endif %}
       </div>
       {% endfor %}
       {% if net_summary %}{% from "_net_src.html" import src %}{% set ns = net_summary %}
-      <dl class="facts" style="margin-top:8px">
+      <dl class="facts mt-8">
         <dt>Gateway</dt><dd class="mono">{{ ns.gateway4 or '–' }}{% if ns.gateway6 %}<br>{{ ns.gateway6 }}{% endif %} <span class="muted" style="font-family:inherit">({{ ns.iface }})</span></dd>
-        <dt>DNS-Server</dt><dd>{% if ns.dns and ns.dns_source == 'mixed' %}{% for d in ns.dns %}<div><span class="mono">{{ d }}</span> {{ src('dhcp' if d in ns.dns_dhcp else 'static') }}</div>{% endfor %}{% if ns.dns_dhcp %}<div class="muted" style="font-size:12px">vom DHCP-Server gemeldet: <span class="mono">{{ ns.dns_dhcp|join(', ') }}</span></div>{% endif %}{% elif ns.dns %}<span class="mono">{{ ns.dns|join(', ') }}</span> {{ src(ns.dns_source) }}{% else %}–{% endif %}</dd>
+        <dt>DNS-Server</dt><dd>{% if ns.dns and ns.dns_source == 'mixed' %}{% for d in ns.dns %}<div><span class="mono">{{ d }}</span> {{ src('dhcp' if d in ns.dns_dhcp else 'static') }}</div>{% endfor %}{% if ns.dns_dhcp %}<div class="muted fs-sm">vom DHCP-Server gemeldet: <span class="mono">{{ ns.dns_dhcp|join(', ') }}</span></div>{% endif %}{% elif ns.dns %}<span class="mono">{{ ns.dns|join(', ') }}</span> {{ src(ns.dns_source) }}{% else %}–{% endif %}</dd>
         <dt>Suchdomänen</dt><dd>{% if ns.search %}<span class="mono">{{ ns.search|join(', ') }}</span> {{ src(ns.search_source) }}{% else %}–{% endif %}</dd>
         {% if ns.v4 %}<dt>Adresse</dt><dd>{{ src('dhcp' if ns.v4[0].dhcp else 'static') }}</dd>{% endif %}
       </dl>
@@ -189,7 +190,7 @@
           <dt>DNS-Server</dt><dd class="mono">{{ (dnsf.servers or [])|join(', ') or '–' }}</dd>
           <dt>Suchdomänen</dt><dd class="mono">{{ (dnsf.search or [])|join(', ') or '–' }}</dd>
         </dl>
-        <div style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap;font-size:13px">{{ m.diag_button(host.id, 'ntp', label='NTP-Log') }} {{ m.diag_button(host.id, 'dns', label='DNS-Log') }}
+        <div class="fs-13" style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap">{{ m.diag_button(host.id, 'ntp', label='NTP-Log') }} {{ m.diag_button(host.id, 'dns', label='DNS-Log') }}
           {% if can('operator') %}<a href="/changes/new?host_id={{ host.id }}" title="NTP, DNS oder Benutzer als Änderung mit Protokoll – auch für mehrere Hosts">Änderung mit Protokoll …</a>{% endif %}</div>
       </div>
     </div>
@@ -234,9 +235,9 @@
       <span class="help">Vorbelegt mit dem aktuellen Stand. Alle entfernen = vom DHCP.</span></div>
     <div class="dfield"><span class="dlabel">Suchdomänen</span>
       {{ m.replist('dn-search', 'search', dnsf.search or dns_plan.search or [], 'intern.example', '+ Domäne hinzufügen') }}</div>
-    <p class="help" style="margin:0">Schreibt das Netzwerk laut <a href="?tab=desired">Soll-Zustand</a> neu: IPv4 {{ v4p.address if v4p.mode == 'static' else 'per DHCP' }}{% if dns_plan.vlan %}, VLAN {{ dns_plan.vlan }}{% endif %}, IPv6 {{ (dns_plan.ipv6 or {}).mode or 'auto' }} – mit automatischer Rückabwicklung.</p>
+    <p class="help m-0">Schreibt das Netzwerk laut <a href="?tab=desired">Soll-Zustand</a> neu: IPv4 {{ v4p.address if v4p.mode == 'static' else 'per DHCP' }}{% if dns_plan.vlan %}, VLAN {{ dns_plan.vlan }}{% endif %}, IPv6 {{ (dns_plan.ipv6 or {}).mode or 'auto' }} – mit automatischer Rückabwicklung.</p>
     {% else %}
-    <p style="margin:0">Für DNS-Änderungen braucht der Host einen Soll-Zustand mit Netzwerk (IP per DHCP oder statisch), damit der Agent die Konfiguration vollständig und mit Rückabwicklung schreiben kann.</p>
+    <p class="m-0">Für DNS-Änderungen braucht der Host einen Soll-Zustand mit Netzwerk (IP per DHCP oder statisch), damit der Agent die Konfiguration vollständig und mit Rückabwicklung schreiben kann.</p>
     <a class="btn secondary" href="/plans/new?host_id={{ host.id }}" style="align-self:flex-start">Netzwerk festlegen</a>
     {% endif %}
   {% endcall %}
@@ -258,12 +259,12 @@
       <span><strong>Nur aus syschecker entfernen</strong><br><span class="muted">Die Proxmox-VM {{ vm.vmid }} ({{ vm.name }}) läuft weiter.</span></span></label>
     <label class="choice danger"><input type="radio" name="delete_vm" value="1" onchange="document.getElementById('vmdel').hidden=false">
       <span><strong>Auch die Proxmox-VM {{ vm.vmid }} löschen</strong><br><span class="muted">Samt Festplatten und Snapshots.</span></span></label>
-    <div id="vmdel" hidden class="flash error" style="margin:0">Alle Daten auf der Maschine sind danach weg.
+    <div id="vmdel" hidden class="flash error m-0">Alle Daten auf der Maschine sind danach weg.
       {% if vm.backups %}Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
     {% else %}
-    <p style="margin:0">Entfernt Inventar und Verlauf aus syschecker. Die Maschine selbst bleibt unverändert.</p>
+    <p class="m-0">Entfernt Inventar und Verlauf aus syschecker. Die Maschine selbst bleibt unverändert.</p>
     {% endif %}
-    <label class="dfield"><span class="dlabel">Zur Bestätigung eingeben: <span class="mono" id="del-name" style="text-transform:none;font-size:13px;color:var(--text)">{{ host.hostname }}</span></span>
+    <label class="dfield"><span class="dlabel">Zur Bestätigung eingeben: <span class="mono fs-13" id="del-name" style="text-transform:none;color:var(--text)">{{ host.hostname }}</span></span>
       <input name="confirm_name" autocomplete="off" required></label>
     {% if vm and not vm.template %}<script>
     (function () {
@@ -272,7 +273,7 @@
         n.textContent = r.value ? {{ (vm.name or vm.vmid|string)|tojson }} : {{ host.hostname|tojson }}; }); });
     })();
     </script>{% endif %}
-    <p class="help" style="margin:0">Läuft der Agent weiter, meldet sich die Maschine beim nächsten Bericht neu an (mit Freigabe, falls eingeschaltet). Dauerhaft weg: Agent auf der Maschine deinstallieren oder die VM löschen.</p>
+    <p class="help m-0">Läuft der Agent weiter, meldet sich die Maschine beim nächsten Bericht neu an (mit Freigabe, falls eingeschaltet). Dauerhaft weg: Agent auf der Maschine deinstallieren oder die VM löschen.</p>
   {% endcall %}
   {% endif %}
 {% elif tab == 'health' %}
@@ -281,7 +282,7 @@
   {% set trends_url = '/hosts/' ~ host.id ~ '/trends.json' %}{% include "_trends.html" %}
 {% elif tab == 'updates' %}
   <div class="panel">
-    <h2 style="margin-top:0">Update-Steuerung</h2>
+    <h2 class="mt-0">Update-Steuerung</h2>
     <dl class="facts">
       <dt>syschecker-Sperre</dt><dd>{% if host.update_lock %}<span class="badge crit">gesperrt</span> {{ host.update_lock_reason or '' }} – keine Paketänderungen, auch nicht manuell oder per Zeitplan
         {% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/update-lock"><button class="small secondary" type="submit">entsperren</button></form>{% endif %}
@@ -326,7 +327,7 @@
   {% include "_cis_host.html" %}
 
 {% elif tab == 'baseline' %}
-  {% if baseline_result %}{% include "_baseline_panel.html" %}{% else %}<div class="panel"><p class="muted" style="margin:0">Noch kein Bericht vom Agent.</p></div>{% endif %}
+  {% if baseline_result %}{% include "_baseline_panel.html" %}{% else %}<div class="panel"><p class="muted m-0">Noch kein Bericht vom Agent.</p></div>{% endif %}
 
 {% elif tab == 'drift' %}
   <div class="panel">
@@ -335,16 +336,16 @@
     {% elif drift_issues %}
     {{ catalog_hint(drift_issues|selectattr('kind', 'equalto', 'missing')|map(attribute='package')|list, '?tab=drift') }}
     <table>{% for i in drift_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td>
-      <td style="width:1%;white-space:nowrap">{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/issues/ack" data-prompt="Bestätigen – zählt dann nicht mehr als Abweichung, bis sich die Meldung ändert. Grund (optional):" data-prompt-field="note"><input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="note" value=""><button class="small secondary" type="submit" title="Bewusst so gewollt – nicht mehr als Abweichung zählen">bestätigen</button></form>{% endif %}
+      <td class="nowrap" style="width:1%">{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/issues/ack" data-prompt="Bestätigen – zählt dann nicht mehr als Abweichung, bis sich die Meldung ändert. Grund (optional):" data-prompt-field="note"><input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="note" value=""><button class="small secondary" type="submit" title="Bewusst so gewollt – nicht mehr als Abweichung zählen">bestätigen</button></form>{% endif %}
       {% if not can('operator') %}{% elif i.kind == 'missing' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="install"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small" type="submit">installieren</button></form>
       {% elif i.kind == 'forbidden' %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Paket entfernen?"><input type="hidden" name="type" value="remove"><input type="hidden" name="packages" value="{{ i.package }}"><button class="small danger" type="submit">entfernen</button></form>{% endif %}</td></tr>{% endfor %}</table>
     {% else %}<p>Entspricht dem Profil <a href="/profiles/{{ host.profile }}">{{ host.profile }}</a>.</p>{% endif %}
   </div>
   {% if acked_issues %}
   <div class="panel">
-    <h2 style="margin-top:0">Bestätigt <span class="muted" style="font-size:14px;font-weight:400">– bewusst so gewollt, zählt nicht als Abweichung</span></h2>
+    <h2 class="mt-0">Bestätigt <span class="muted" style="font-size:14px;font-weight:400">– bewusst so gewollt, zählt nicht als Abweichung</span></h2>
     <table>{% for i in acked_issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}{% if i.ack.note %} <span class="muted">– {{ i.ack.note }}</span>{% endif %}</td>
-      <td class="muted" style="white-space:nowrap;font-size:12px">{{ i.ack.by }}, {{ i.ack.at|dt }}</td>
+      <td class="muted nowrap fs-sm">{{ i.ack.by }}, {{ i.ack.at|dt }}</td>
       <td style="width:1%">{% if can('operator') %}<form class="inline" method="post" action="/hosts/{{ host.id }}/issues/ack"><input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="undo" value="1"><button class="small secondary" type="submit">wieder öffnen</button></form>{% endif %}</td></tr>{% endfor %}</table>
   </div>
   {% endif %}
@@ -374,7 +375,7 @@
         <td>{% if c.recreate_needed %}<span class="badge warn">neues Image lokal – neu erstellen</span>
             {% elif c.update_available %}<span class="badge warn">Update verfügbar</span>
             {% else %}<span class="muted">aktuell</span>{% endif %}</td>
-        <td style="white-space:nowrap">{% if can('operator') %}
+        <td class="nowrap">{% if can('operator') %}
           {% for act, label in [('container_restart', 'Neustart'), ('container_stop', 'Stopp'), ('container_start', 'Start')] %}
           {% if (act == 'container_start') == (c.state != 'running') %}
           <form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="{{ act }}"><input type="hidden" name="container" value="{{ c.name }}"><input type="hidden" name="back" value="containers"><button class="small secondary" type="submit">{{ label }}</button></form>
@@ -395,18 +396,18 @@
   {% if can('operator') %}
   {% import "_plan_macros.html" as pm %}
   <div class="panel" id="nics">
-    <h2 style="margin-top:0">Weitere Netzwerkkarten</h2>
+    <h2 class="mt-0">Weitere Netzwerkkarten</h2>
     {% if extra_nics %}<table>
       <tr><th>Karte</th><th>VLAN</th><th>IPv4</th><th>IPv6</th><th></th></tr>
       {% for n in extra_nics %}<tr><td class="mono">{{ n.interface or '' }} {{ n.mac or '' }}</td><td>{{ n.vlan or '–' }}</td>
         <td class="mono">{{ n.net.ipv4.address if n.net.ipv4.mode == 'static' else 'DHCP' }}</td><td>{{ n.net.ipv6.mode }}</td>
         <td><form class="inline" method="post" action="/hosts/{{ host.id }}/nics/remove" data-confirm="Netzwerkkarte {{ n.mac or n.interface }} entfernen?{{ '&#10;&#10;Sie wird auch von der Proxmox-VM abgezogen.' if vm }}">
           <input type="hidden" name="mac" value="{{ n.mac or '' }}"><input type="hidden" name="interface" value="{{ n.interface or '' }}"><button class="small secondary" type="submit">entfernen</button></form></td></tr>{% endfor %}
-    </table>{% else %}<p class="muted" style="margin-top:0">Keine zusätzlichen Karten über syschecker eingerichtet.</p>{% endif %}
-    <details style="margin-top:8px" id="nic-add"><summary>Netzwerkkarte hinzufügen</summary>
-      <form method="post" action="/hosts/{{ host.id }}/nics" style="margin-top:8px" data-confirm="Netzwerkkarte hinzufügen?{{ '&#10;&#10;Sie wird an die laufende Proxmox-VM gehängt (Hotplug) und' if vm }} der Agent richtet sie im System ein – ohne Verbindung zum Server wird das automatisch zurückgenommen.">
+    </table>{% else %}<p class="muted mt-0">Keine zusätzlichen Karten über syschecker eingerichtet.</p>{% endif %}
+    <details class="mt-8" id="nic-add"><summary>Netzwerkkarte hinzufügen</summary>
+      <form class="mt-8" method="post" action="/hosts/{{ host.id }}/nics" data-confirm="Netzwerkkarte hinzufügen?{{ '&#10;&#10;Sie wird an die laufende Proxmox-VM gehängt (Hotplug) und' if vm }} der Agent richtet sie im System ein – ohne Verbindung zum Server wird das automatisch zurückgenommen.">
         {{ pm.nic_fieldset(0, {}, vm_bridges or []) }}
-        <p class="muted" style="font-size:12px">{% if vm %}Proxmox-VM {{ vm.vmid }}: die Karte wird als nächste freie net1–net7 angelegt.{% else %}Kein Proxmox: die Karte muss schon vorhanden sein – Namen im System angeben (Netzwerk-Tab zeigt alle Karten).{% endif %}</p>
+        <p class="muted fs-sm">{% if vm %}Proxmox-VM {{ vm.vmid }}: die Karte wird als nächste freie net1–net7 angelegt.{% else %}Kein Proxmox: die Karte muss schon vorhanden sein – Namen im System angeben (Netzwerk-Tab zeigt alle Karten).{% endif %}</p>
         <button type="submit">Hinzufügen</button>
       </form></details>
   </div>
@@ -436,7 +437,7 @@
     {% else %}<p class="muted">Noch keine Paketänderungen seit der ersten Meldung.</p>{% endif %}
   </div>
   <div class="panel">
-    <h2 style="margin-top:0">Konten, Dienste, Netzwerk</h2>
+    <h2 class="mt-0">Konten, Dienste, Netzwerk</h2>
     {% if inv_events %}
     <table>
       <tr><th>Zeit</th><th>Bereich</th><th>Aktion</th><th>Name</th><th>Alt</th><th>Neu</th></tr>
@@ -460,17 +461,17 @@
 
 {% elif tab == 'files' %}
   <div class="panel">
-    <h2 style="margin-top:0">Änderungen an überwachten Dateien</h2>
+    <h2 class="mt-0">Änderungen an überwachten Dateien</h2>
     {% include "_file_changes.html" %}
   </div>
   <div class="panel">
-    <h2 style="margin-top:0">Überwachte Dateien ({{ files|length }})</h2>
-    <p class="muted" style="margin-top:0">Liste: <a href="/files">Sicherheit → Dateiänderungen</a>. Bei Geheimnissen (z. B. <code>/etc/shadow</code>, Schlüssel) wird nur die Prüfsumme übertragen, nie der Inhalt.</p>
+    <h2 class="mt-0">Überwachte Dateien ({{ files|length }})</h2>
+    <p class="muted mt-0">Liste: <a href="/files">Sicherheit → Dateiänderungen</a>. Bei Geheimnissen (z. B. <code>/etc/shadow</code>, Schlüssel) wird nur die Prüfsumme übertragen, nie der Inhalt.</p>
     <table>
       <tr><th>Datei</th><th>Rechte</th><th>Besitzer</th><th class="num">Größe</th><th>geändert (mtime)</th><th></th></tr>
       {% for f in files %}
       <tr><td class="mono">{{ f.path }}</td><td class="mono">{{ f.mode }}</td><td>{{ f.owner }}</td><td class="num">{{ f.size|bytes }}</td>
-        <td>{{ f.mtime|dt }}</td><td>{% if f.hash_only %}<span class="badge" title="Inhalt wird nicht übertragen">nur Prüfsumme</span>{% elif f.content is not none %}<details><summary class="muted" style="font-size:12px">Inhalt</summary><pre style="max-height:400px;overflow:auto">{{ f.content }}</pre></details>{% endif %}</td></tr>
+        <td>{{ f.mtime|dt }}</td><td>{% if f.hash_only %}<span class="badge" title="Inhalt wird nicht übertragen">nur Prüfsumme</span>{% elif f.content is not none %}<details><summary class="muted fs-sm">Inhalt</summary><pre style="max-height:400px;overflow:auto">{{ f.content }}</pre></details>{% endif %}</td></tr>
       {% else %}<tr><td colspan="6" class="muted">Noch keine Daten – kommt mit dem nächsten Bericht des Agents (ab Agent-Version mit Dateiüberwachung).</td></tr>{% endfor %}
     </table>
   </div>
@@ -478,14 +479,14 @@
   {% include "_git_host.html" %}
 {% elif tab == 'cron' %}
   <div class="panel">{% include "_cron_table.html" %}
-  <p class="muted" style="margin-top:10px">Deaktivieren kommentiert die Zeile mit <code>#syschecker-off#</code> aus (bzw. nimmt Skripten das Ausführungsrecht, deaktiviert Timer per systemctl) – jederzeit wieder aktivierbar.</p></div>
+  <p class="muted mt-10">Deaktivieren kommentiert die Zeile mit <code>#syschecker-off#</code> aus (bzw. nimmt Skripten das Ausführungsrecht, deaktiviert Timer per systemctl) – jederzeit wieder aktivierbar.</p></div>
 
 {% elif tab == 'vulns' %}
   <div class="panel">
     {% if vuln_hits %}
     {% set act = vuln_groups|rejectattr('fix', 'equalto', 'none')|list %}{% set wait = vuln_groups|selectattr('fix', 'equalto', 'none')|list %}
     {% set fixes = act|map(attribute='fix')|unique|list %}
-    <div class="toolbar" style="margin:0 0 12px"><p style="margin:0"><strong>{{ (vuln_groups|length)|count('Sicherheitsmeldung|Sicherheitsmeldungen') }}</strong>, davon
+    <div class="toolbar" style="margin:0 0 12px"><p class="m-0"><strong>{{ (vuln_groups|length)|count('Sicherheitsmeldung|Sicherheitsmeldungen') }}</strong>, davon
       {% if act %}<strong>{{ act|length }} jetzt behebbar</strong>{% else %}<strong>keine</strong> jetzt behebbar{% endif %}{% if wait %} · {{ wait|length }} ohne verfügbares Update{% endif %}.</p>
       {% if can('operator') %}<div class="page-actions">
         {% if 'update' in fixes %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Sicherheitsupdates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="vulns"><button type="submit">Sicherheitsupdates installieren</button></form>{% endif %}
@@ -519,7 +520,7 @@
     <details class="fold vuln-waiting" {{ 'open' if not act }} style="margin-top:{{ '14px' if act else '0' }}">
       <summary>Ohne verfügbares Update ({{ wait|length }}) – nur beobachten</summary>
       <div class="fold-body">
-        <p class="help" style="margin-top:0">Für diese Meldungen gibt es in den Paketquellen dieser Maschine noch keine Version mit der Korrektur – Updates installieren hilft hier nicht. Typisch: die Korrektur ist noch nicht veröffentlicht oder nur mit Ubuntu Pro (ESM) erhältlich. syschecker gleicht täglich ab; sobald ein Update bereitsteht, rückt die Meldung nach oben.</p>
+        <p class="help mt-0">Für diese Meldungen gibt es in den Paketquellen dieser Maschine noch keine Version mit der Korrektur – Updates installieren hilft hier nicht. Typisch: die Korrektur ist noch nicht veröffentlicht oder nur mit Ubuntu Pro (ESM) erhältlich. syschecker gleicht täglich ab; sobald ein Update bereitsteht, rückt die Meldung nach oben.</p>
         <div class="vuln-list">{% for g in wait %}{{ vuln_card(g) }}{% endfor %}</div>
       </div>
     </details>{% endif %}
@@ -531,7 +532,7 @@
 {% elif tab == 'desired' %}
   {% set c = desired.cmp %}{% set pr = desired.plan_row %}
   <div class="panel">
-    <div class="toolbar" style="margin:0">
+    <div class="toolbar m-0">
       <div>{% if pr %}Bauplan <a href="/plans/{{ pr.id }}">#{{ pr.id }}</a> + Profil <strong>{{ host.profile or pr.plan.profile or '–' }}</strong>
         {% else %}Soll-Zustand aus Profil <strong>{{ host.profile or '–' }}</strong> – noch kein Bauplan für diesen Host{% endif %}
         · {% if c.ok %}<span class="badge ok">entspricht dem Soll</span>{% else %}<span class="badge warn">Abweichungen</span>{% endif %}</div>
@@ -541,7 +542,7 @@
   </div>
 
   <div class="panel">
-    <div class="toolbar" style="margin:0"><h2 style="margin:0">Netzwerk</h2>
+    <div class="toolbar m-0"><h2 class="m-0">Netzwerk</h2>
       {% if can('operator') and pr and c.network and not (c.network|selectattr('ok')|list|length == c.network|length) %}
       <form class="inline" method="post" action="/hosts/{{ host.id }}/apply/network" data-confirm="Netzwerk-Konfiguration aus dem Bauplan anwenden?&#10;&#10;Der Agent schreibt die neue Konfiguration und prüft danach, ob der Server erreichbar ist. Ist er das nach 90 Sekunden nicht, wird die alte Konfiguration automatisch wiederhergestellt.&#10;&#10;Bei geänderter IP ist der Host danach unter der neuen Adresse erreichbar."><button type="submit">Netzwerk anwenden</button></form>{% endif %}
     </div>
@@ -552,7 +553,7 @@
   </div>
 
   <div class="panel">
-    <div class="toolbar" style="margin:0"><h2 style="margin:0">Benutzer</h2>
+    <div class="toolbar m-0"><h2 class="m-0">Benutzer</h2>
       {% if can('operator') and c.users|rejectattr('ok')|list %}
       <form class="inline" method="post" action="/hosts/{{ host.id }}/apply/users" data-confirm="Fehlende/abweichende Benutzer anlegen bzw. anpassen?"><button type="submit">Benutzer anwenden</button></form>{% endif %}
     </div>
@@ -567,7 +568,7 @@
   </div>
 
   <div class="panel">
-    <div class="toolbar" style="margin:0"><h2 style="margin:0">Pakete</h2>
+    <div class="toolbar m-0"><h2 class="m-0">Pakete</h2>
       {% if can('operator') and c.packages|rejectattr('ok')|list %}
       <form class="inline" method="post" action="/hosts/{{ host.id }}/apply/packages" data-confirm="Fehlende Pakete installieren?"><button type="submit">Fehlende installieren</button></form>{% endif %}
     </div>

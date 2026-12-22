@@ -48,7 +48,7 @@ Rückmeldung in `jobs/job-<Nr>.log`. Endet ein Job-Prozess ohne Ergebnis, meldet
 dieser Ausgabe als fehlgeschlagen.
 
 **Agent 0.2.0-mac aktualisieren:** Dort starteten Jobs unter launchd nicht (sie blieben auf „läuft“, auch
-„Inventar neu melden“ und Mitteilungen). Weil auch das automatische Agent-Update ein Job ist, einmal von Hand
+„Inventar aktualisieren“ und Mitteilungen). Weil auch das automatische Agent-Update ein Job ist, einmal von Hand
 aktualisieren – derselbe Befehl wie bei der Installation, **ohne** `--token` (die Registrierung bleibt):
 `curl -fsSL https://<server>/macos/install.sh | sudo sh`. Hängende Jobs danach unter *Jobs* abbrechen.
 

@@ -45,7 +45,7 @@
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ h.id }}?tab=software">{{ h.hostname }}</a></div>
         {% if h.pve_node %}<div class="rl-sub">Proxmox-Node</div>{% elif h.profile %}<div class="rl-sub">{{ h.profile }}</div>{% endif %}</div>
-      <div class="hchips">{% for s in sw %}<span class="hchip" title="{{ s.category }}{{ ' · Container' if s.source != 'package' }}">{{ s.name }}<span class="v">{{ (s.version or '')[:18] }}</span></span>{% else %}<span class="muted" style="font-size:13px">keine bekannte Server-Software</span>{% endfor %}</div>
+      <div class="hchips">{% for s in sw %}<span class="hchip" title="{{ s.category }}{{ ' · Container' if s.source != 'package' }}">{{ s.name }}<span class="v">{{ (s.version or '')[:18] }}</span></span>{% else %}<span class="muted fs-13">keine bekannte Server-Software</span>{% endfor %}</div>
     </div>
     {% endfor %}
   </div>
@@ -58,7 +58,7 @@
     {% for p in added %}
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title"><a href="/packages/{{ p.name|urlq }}">{{ p.name }}</a></div></div>
-      <div>{% if p.versions > 1 %}<span class="badge warn">{{ p.versions }} Versionen</span>{% else %}<span class="muted" style="font-size:13px">eine Version</span>{% endif %}</div>
+      <div>{% if p.versions > 1 %}<span class="badge warn">{{ p.versions }} Versionen</span>{% else %}<span class="muted fs-13">eine Version</span>{% endif %}</div>
       <div class="hchips">{% for n in p.hostnames.split(',') %}<span class="hchip">{{ n }}</span>{% endfor %}</div>
     </div>
     {% else %}<div class="rl-empty">Keine zusätzlich installierte Software gemeldet.</div>{% endfor %}
@@ -71,8 +71,8 @@
     {% for c in categories %}{% set pats = c.patterns.split('\n')|map('trim')|select|list %}
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title">{{ c.name }}</div><div class="rl-sub">Reihenfolge {{ c.sort_order }}</div></div>
-      <div class="hchips">{% for p in pats[:6] %}<span class="hchip"><span class="v" style="color:var(--text)">{{ p }}</span></span>{% endfor %}{% if pats|length > 6 %}<span class="muted" style="font-size:12px">+{{ pats|length - 6 }}</span>{% endif %}</div>
-      <div class="muted" style="font-size:13px">{{ cat_hits[c.name] or 'kein' }} Treffer</div>
+      <div class="hchips">{% for p in pats[:6] %}<span class="hchip"><span class="v" style="color:var(--text)">{{ p }}</span></span>{% endfor %}{% if pats|length > 6 %}<span class="muted fs-sm">+{{ pats|length - 6 }}</span>{% endif %}</div>
+      <div class="muted fs-13">{{ cat_hits[c.name] or 'kein' }} Treffer</div>
       <div class="rl-actions"><button type="button" class="small secondary" data-open="dlg-cat-{{ loop.index }}">{{ 'Bearbeiten' if can('admin') else 'Ansehen' }}</button></div>
     </div>
     {% endfor %}

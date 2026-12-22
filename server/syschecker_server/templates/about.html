@@ -67,7 +67,7 @@
   <table><tr><th>Standby-Datenbank</th><th>Zustand</th><th>Art</th><th class="num">Verzögerung</th></tr>
     {% for r in c.replication %}<tr><td>{{ r.name or r.address }}</td><td>{{ r.state }}</td><td>{{ r.sync_state }}</td>
       <td class="num">{% if r.lag_seconds is not none %}{{ '%.1f'|format(r.lag_seconds) }} s{% else %}–{% endif %}</td></tr>{% endfor %}</table>
-  {% else %}<p class="muted" style="margin:0">{{ c.replication_error or 'Keine Standby-Datenbank verbunden – die Daten liegen nur auf einem Datenbank-Server.' }}</p>{% endif %}
+  {% else %}<p class="muted m-0">{{ c.replication_error or 'Keine Standby-Datenbank verbunden – die Daten liegen nur auf einem Datenbank-Server.' }}</p>{% endif %}
 </div>
 {% endif %}
 

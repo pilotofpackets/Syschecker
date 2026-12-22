@@ -17,6 +17,29 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Windows). Die Liste bietet nur Aktionen an, die ohne weitere Angaben aus anderen Reitern funktionieren; Container-
   Jobs nur bei Hosts mit Containern.
 - Git-Karte: mehr Abstand zwischen Projektname und Zustand.
+- **„Updates installieren“ und „Agent aktualisieren“ bleiben auf der Seite** und zeigen am Knopf den Stand wie
+  „Inventar aktualisieren“: „Geplant“ mit Grund (z. B. „wartet auf Wartungsfenster Fr 25.12. 04:00“, Sperre, laufendes
+  geprüftes Update), „Wartet auf den Agent …“, „… werden installiert …“ und danach das Ergebnis mit Link aufs Protokoll.
+  Ein zweiter Klick, solange der Job wartet, legt keinen zweiten an.
+- **Host-Seite:** Wartungsmodus und Export im Menü **„Mehr“** im Seitenkopf (Wartungsmodus als Fenster); auf dem Handy
+  passt der Seitenkopf in eine Zeile („⋯“), die Reiter sind dort eine Auswahl („Reiter ▾“) statt mehrerer umbrochener
+  Reihen – auch auf Seiten mit Abschnitts-Reitern (Bereitstellen, Mein Konto …).
+- **Ergebnisse oben, Aktionen in Fenstern:** VM-Seite (Snapshot erstellen, auf Snapshot zurücksetzen mit
+  Namensbestätigung, IP für Ping, VM löschen, neu aufsetzen), Mein Konto (Sprache, Zeitzone, E-Mail/Passwort,
+  Wiederherstellungscodes, 2FA ausschalten, API-Token), Bereitstellen (PXE-Einstellungen, Maschinen mit „Bearbeiten“,
+  Einmal-Tokens, iPhone-QR-Code und -Einstellungen). Gefährliches steht abgesetzt und fragt immer nach.
+- **VM-Seite: IP-Adressen** im Kasten „Proxmox-VM“ – auch für fremde VMs ohne syschecker-Agent: fest eingetragene
+  IP, Adressen vom QEMU-Guest-Agent bzw. bei Containern direkt aus dem Container; ohne Loopback, Link-local und
+  Docker-Brücken. Ohne Guest-Agent steht „unbekannt“ statt einer geratenen Adresse.
+- **Hinweise auf dem Handy:** Antippen eines Elements mit Hinweis (z. B. Status-Punkt, Badge) zeigt den Text als Blase;
+  gepunktete Unterstreichung zeigt, wo es einen gibt.
+- **Anmeldung:** kein Hinweis „Eingaben wiederhergestellt“ mehr, Fehlermeldungen stehen über dem Formular statt als
+  gestapelte Einblendungen, Feld heißt „Benutzername“. Allgemein: beim erneuten Absenden verschwinden alte Einblendungen.
+- **Handy-Ansicht von Tabellen:** Zellen mit mehreren Teilen (Name, Badge, Hinweis) werden nicht mehr zeichenweise
+  umbrochen; Badges zerteilen keine Wörter mehr; nachgeladene Tabellen (Verlauf „Als Tabelle“) bekommen ihre
+  Spaltenbeschriftung.
+- Einheitliche Begriffe: Job-Art „Inventar aktualisieren“ (statt „Inventar neu melden“), „Log abrufen (Diagnose)“.
+- Oberfläche intern: häufige Inline-Stile als CSS-Hilfsklassen, Hinweistexte einheitlich 12,5 px.
 
 ### Behoben
 - **Snapshot- und Backup-Pläne nahmen die Test-VM des Wiederherstellungstests mit:** Der Inventar-Abgleich (jede

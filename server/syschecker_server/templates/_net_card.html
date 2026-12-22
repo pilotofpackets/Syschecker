@@ -2,7 +2,7 @@
    je Wert „automatisch (DHCP)“ oder „statisch“, soweit der Agent es meldet. Erwartet ns = netinfo.summary(...) #}
 {% from "_net_src.html" import src %}
 <div class="panel" id="netzwerk">
-  <div class="toolbar" style="margin:0 0 8px"><h2 style="margin:0">Netzwerk</h2><a class="btn small ghost" href="?tab=network">alle Schnittstellen</a></div>
+  <div class="toolbar" style="margin:0 0 8px"><h2 class="m-0">Netzwerk</h2><a class="btn small ghost" href="?tab=network">alle Schnittstellen</a></div>
   {% if ns %}
   <dl class="facts">
     <dt>Aktive Karte</dt><dd>{% if ns.kind_label %}<span class="badge info">{{ ns.kind_label }}</span> {% endif %}<strong>{{ ns.iface }}</strong>{% if ns.description and ns.description != ns.iface and ns.description != ns.kind_label %} <span class="muted">{{ ns.description }}</span>{% endif %}{% if ns.speed and ns.speed|lower != 'autoselect' %} <span class="muted">· {{ ns.speed }}</span>{% endif %}</dd>
@@ -11,12 +11,12 @@
     {% for a in ns.v6 %}<dt>{{ 'IPv6' if loop.first }}</dt><dd><span class="mono" style="word-break:break-all">{{ a.address }}{{ '/' ~ a.prefix if a.prefix is not none }}</span>{% if a.dhcp %} <span class="badge" title="automatisch (DHCPv6 oder SLAAC)">automatisch</span>{% endif %}</dd>{% endfor %}
     {% if ns.mac %}<dt>MAC</dt><dd class="mono">{{ ns.mac }}</dd>{% endif %}
     <dt>Gateway</dt><dd class="mono">{{ ns.gateway4 or '–' }}{% if ns.gateway6 %}<br>{{ ns.gateway6 }}{% endif %}</dd>
-    <dt>DNS-Server</dt><dd>{% if ns.dns and ns.dns_source == 'mixed' %}{% for d in ns.dns %}<div><span class="mono">{{ d }}</span> {{ src('dhcp' if d in ns.dns_dhcp else 'static') }}</div>{% endfor %}{% if ns.dns_dhcp %}<div class="muted" style="font-size:12px">vom DHCP-Server gemeldet: <span class="mono">{{ ns.dns_dhcp|join(', ') }}</span></div>{% endif %}{% elif ns.dns %}<span class="mono">{{ ns.dns|join(', ') }}</span> {{ src(ns.dns_source) }}{% else %}–{% endif %}</dd>
+    <dt>DNS-Server</dt><dd>{% if ns.dns and ns.dns_source == 'mixed' %}{% for d in ns.dns %}<div><span class="mono">{{ d }}</span> {{ src('dhcp' if d in ns.dns_dhcp else 'static') }}</div>{% endfor %}{% if ns.dns_dhcp %}<div class="muted fs-sm">vom DHCP-Server gemeldet: <span class="mono">{{ ns.dns_dhcp|join(', ') }}</span></div>{% endif %}{% elif ns.dns %}<span class="mono">{{ ns.dns|join(', ') }}</span> {{ src(ns.dns_source) }}{% else %}–{% endif %}</dd>
     <dt>Suchdomänen</dt><dd>{% if ns.search %}<span class="mono">{{ ns.search|join(', ') }}</span> {{ src(ns.search_source) }}{% else %}–{% endif %}</dd>
     {% if ns.others %}<dt>Weitere aktiv</dt><dd class="muted">{{ ns.others|join(', ') }}</dd>{% endif %}
   </dl>
-  {% if ns.dns and not ns.dns_source %}<p class="muted" style="font-size:12px;margin:6px 0 0">Ob DNS per DHCP kommt oder fest eingetragen ist, meldet der Agent ab Linux 0.11.27, Windows 0.14.1-win bzw. macOS 0.2.3-mac.</p>{% endif %}
+  {% if ns.dns and not ns.dns_source %}<p class="muted fs-sm" style="margin:6px 0 0">Ob DNS per DHCP kommt oder fest eingetragen ist, meldet der Agent ab Linux 0.11.27, Windows 0.14.1-win bzw. macOS 0.2.3-mac.</p>{% endif %}
   {% else %}
-  <p class="muted" style="margin:0">Noch keine Netzwerkdaten vom Agent.</p>
+  <p class="muted m-0">Noch keine Netzwerkdaten vom Agent.</p>
   {% endif %}
 </div>

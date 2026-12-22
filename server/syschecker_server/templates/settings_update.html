@@ -39,14 +39,14 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
 
   {% if st.configured %}
   <dl class="facts" style="margin-top:16px">
-    <dt>Signaturen</dt><dd>{% if st.signatures %}<span class="badge ok">nur signierte Releases</span>{% else %}<span class="badge warn">nicht geprüft</span> <span class="muted" style="font-size:13px">– Updater mit <code>--signers</code> einrichten, siehe <code>docs/releases.md</code></span>{% endif %}</dd>
-    {% if st.notice %}<dt>Hinweis</dt><dd class="muted" style="font-size:13px">{{ st.notice }}</dd>{% endif %}
+    <dt>Signaturen</dt><dd>{% if st.signatures %}<span class="badge ok">nur signierte Releases</span>{% else %}<span class="badge warn">nicht geprüft</span> <span class="muted fs-13">– Updater mit <code>--signers</code> einrichten, siehe <code>docs/releases.md</code></span>{% endif %}</dd>
+    {% if st.notice %}<dt>Hinweis</dt><dd class="muted fs-13">{{ st.notice }}</dd>{% endif %}
     <dt>Updater</dt><dd>{% if st.connected %}<span class="badge ok">verbunden</span> zuletzt {{ st.seen_at|ago }}{% if st.mode %} · {{ {'compose': 'Docker Compose', 'systemd': 'systemd-Dienst'}.get(st.mode, st.mode) }}{% endif %}{% elif st.seen_at %}<span class="badge crit">meldet sich nicht</span> zuletzt {{ st.seen_at|ago }} – <code>systemctl status syschecker-updater.timer</code> auf dem Host prüfen{% else %}<span class="badge warn">noch nicht gemeldet</span> – Befehl zum Einrichten ausgeführt?{% endif %}</dd>
-    {% if st.finished_at and st.state in ('ok', 'failed', 'rolled_back') %}<dt>Letztes Update</dt><dd><span class="badge {{ 'ok' if st.state == 'ok' else 'crit' }}">{{ st.state_label }}</span> {{ st.target }} · {{ st.finished_at|dt }}{% if st.message %}<div class="muted" style="font-size:13px;margin-top:4px">{{ st.message }}</div>{% endif %}</dd>{% endif %}
+    {% if st.finished_at and st.state in ('ok', 'failed', 'rolled_back') %}<dt>Letztes Update</dt><dd><span class="badge {{ 'ok' if st.state == 'ok' else 'crit' }}">{{ st.state_label }}</span> {{ st.target }} · {{ st.finished_at|dt }}{% if st.message %}<div class="muted fs-13" style="margin-top:4px">{{ st.message }}</div>{% endif %}</dd>{% endif %}
   </dl>
   {% if st.log and st.state in ('failed', 'rolled_back') %}<details class="fold"><summary>Ablauf des letzten Updates</summary><div class="fold-body"><pre class="mono" style="white-space:pre-wrap;max-height:360px;overflow:auto">{{ st.log }}</pre></div></details>{% endif %}
   <details class="fold"><summary>Updater neu einrichten</summary><div class="fold-body">
-    <p class="help" style="margin-top:0">Erzeugt ein neues Token; das alte gilt dann nicht mehr. Danach den angezeigten Befehl auf dem Host erneut ausführen.</p>
+    <p class="help mt-0">Erzeugt ein neues Token; das alte gilt dann nicht mehr. Danach den angezeigten Befehl auf dem Host erneut ausführen.</p>
     <form method="post" action="/settings/update/token" data-confirm="Neues Updater-Token erzeugen? Das alte gilt dann nicht mehr."><button class="secondary small" type="submit">Neues Token</button></form>
   </div></details>
   {% endif %}

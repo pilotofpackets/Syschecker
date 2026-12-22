@@ -3,22 +3,22 @@
                'autoupdate': 'updates', 'patches': 'updates', 'ntp': 'ntp', 'insecure_services': 'network',
                'win_defender': 'defender', 'win_rdp_nla': 'rdp'} %}
 <div class="panel">
-  <div class="toolbar"><h2 style="margin:0">Sicherheits-Grundcheck {% if b.score is not none %}<span class="badge {{ 'ok' if b.score >= 90 else 'warn' if b.score >= 70 else 'crit' }}">{{ b.score }}/100</span>{% endif %}</h2>
+  <div class="toolbar"><h2 class="m-0">Sicherheits-Grundcheck {% if b.score is not none %}<span class="badge {{ 'ok' if b.score >= 90 else 'warn' if b.score >= 70 else 'crit' }}">{{ b.score }}/100</span>{% endif %}</h2>
     <a class="btn small ghost" href="/baseline">alle Hosts</a></div>
-  <p class="muted" style="font-size:13px;margin:0 0 8px">Jede Zeile ist eine Anforderung (<strong>Soll</strong>); darunter steht, was der Host tatsächlich hat (<strong>Ist</strong>). „Nicht erfüllt“ heißt: das Ist weicht vom Soll ab.</p>
+  <p class="muted fs-13" style="margin:0 0 8px">Jede Zeile ist eine Anforderung (<strong>Soll</strong>); darunter steht, was der Host tatsächlich hat (<strong>Ist</strong>). „Nicht erfüllt“ heißt: das Ist weicht vom Soll ab.</p>
   <table>
     <tr><th style="width:110px">Ergebnis</th><th>Soll · Ist</th><th></th></tr>
     {% for c in b.checks %}
     <tr style="{{ 'opacity:.55' if c.excepted }}">
       <td style="width:110px"><span class="badge {{ 'ok' if c.status == 'pass' else 'warn' if c.status == 'partial' else 'crit' if c.status == 'fail' else '' }}">{{ {'pass': 'erfüllt', 'partial': 'teilweise', 'fail': 'nicht erfüllt', 'na': '–'}[c.status] }}</span></td>
-      <td>{{ c.title }}<div class="muted" style="font-size:12px">Ist: {{ c.detail }}{% if c.excepted %} · <strong>Ausnahme:</strong> {{ c.excepted }}{% endif %}</div></td>
-      <td style="white-space:nowrap">{% if c.id == 'vulns' and c.status == 'fail' %}<a class="btn small secondary" href="/hosts/{{ host.id }}?tab=vulns">Lücken ansehen</a>{% endif %}
+      <td>{{ c.title }}<div class="muted fs-sm">Ist: {{ c.detail }}{% if c.excepted %} · <strong>Ausnahme:</strong> {{ c.excepted }}{% endif %}</div></td>
+      <td class="nowrap">{% if c.id == 'vulns' and c.status == 'fail' %}<a class="btn small secondary" href="/hosts/{{ host.id }}?tab=vulns">Lücken ansehen</a>{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') and diag.get(c.id) %}{{ mm.diag_button(host.id, diag[c.id]) }}{% endif %}
-        {% if can('operator') and c.fix %}{{ mm.fix_button(host.id, c.fix) }}{% elif c.id == 'vulns' and c.status == 'fail' %}<span class="muted" style="font-size:12px" title="Für diese Lücken gibt es in den Paketquellen noch kein Update">noch kein Update verfügbar</span>{% endif %}
+        {% if can('operator') and c.fix %}{{ mm.fix_button(host.id, c.fix) }}{% elif c.id == 'vulns' and c.status == 'fail' %}<span class="muted fs-sm" title="Für diese Lücken gibt es in den Paketquellen noch kein Update">noch kein Update verfügbar</span>{% endif %}
         {% if can('operator') and c.id == 'ntp' and c.status in ('fail', 'partial') %}<a class="btn small secondary" href="/hosts/{{ host.id }}#dlg-time">NTP-Server setzen</a>{% endif %}
         {% if can('operator') and c.status in ('fail', 'partial') or c.excepted %}
         {% if c.excepted %}<form class="inline" method="post" action="/hosts/{{ host.id }}/baseline/exception"><input type="hidden" name="check_id" value="{{ c.id }}"><input type="hidden" name="remove" value="1"><button class="small secondary" type="submit">Ausnahme aufheben</button></form>
-        {% elif can('operator') %}<details><summary class="muted" style="font-size:12px">Ausnahme</summary><form method="post" action="/hosts/{{ host.id }}/baseline/exception" class="form-row"><input type="hidden" name="check_id" value="{{ c.id }}"><input name="reason" placeholder="Begründung" required style="width:180px"><button class="small" type="submit">eintragen</button></form></details>{% endif %}
+        {% elif can('operator') %}<details><summary class="muted fs-sm">Ausnahme</summary><form method="post" action="/hosts/{{ host.id }}/baseline/exception" class="form-row"><input type="hidden" name="check_id" value="{{ c.id }}"><input name="reason" placeholder="Begründung" required style="width:180px"><button class="small" type="submit">eintragen</button></form></details>{% endif %}
       {% endif %}</td></tr>
     {% endfor %}
   </table>

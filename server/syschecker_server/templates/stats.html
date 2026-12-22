@@ -37,7 +37,7 @@
 <div class="dash-top">
   <div class="dash-left">
     <div class="panel">
-      <div class="toolbar"><h2 style="margin:0">Zustand</h2><a class="btn small ghost" href="/">{{ kpi.hosts|count('Host|Hosts') }} ansehen</a></div>
+      <div class="toolbar"><h2 class="m-0">Zustand</h2><a class="btn small ghost" href="/">{{ kpi.hosts|count('Host|Hosts') }} ansehen</a></div>
       <div class="statusbar" role="img" aria-label="{{ kpi.online }} online, {{ kpi.offline }} offline, {{ kpi.new }} neu">
         {% for key, n, label in [('ok', kpi.online, 'online'), ('crit', kpi.offline, 'offline'), ('warn', kpi.new, 'neu')] if n %}
         <div class="seg {{ key }}" style="flex:{{ n }}" title="{{ n }} {{ label }}"></div>
@@ -60,7 +60,7 @@
     </div>
   </div>
   <div class="panel">
-    <div class="toolbar"><h2 style="margin:0">Häufigste ausstehende Updates</h2>{% if top_updates.distinct %}<a class="btn small ghost" href="/packages?only_updates=1">alle {{ top_updates.distinct }} Pakete</a>{% endif %}</div>
+    <div class="toolbar"><h2 class="m-0">Häufigste ausstehende Updates</h2>{% if top_updates.distinct %}<a class="btn small ghost" href="/packages?only_updates=1">alle {{ top_updates.distinct }} Pakete</a>{% endif %}</div>
     {% if top_updates['items'] %}{{ bars(top_updates, 'Host|Hosts') }}{% else %}{{ m.hint('Auf keiner Maschine wartet ein Update.', 'ok', 'Alles aktuell.') }}{% endif %}
   </div>
 </div>
@@ -84,7 +84,7 @@
 <div class="dist-row" style="--cols: {{ 3 if n in (3, 5, 6, 9) else 2 if n in (2, 4) else 4 }}">
 {% for title, d in dists %}
   <div class="panel">
-    <div class="toolbar"><h2 style="margin:0">{{ title }}</h2>{% if d.distinct > 1 %}<span class="muted">{{ d.distinct }} verschiedene</span>{% endif %}</div>
+    <div class="toolbar"><h2 class="m-0">{{ title }}</h2>{% if d.distinct > 1 %}<span class="muted">{{ d.distinct }} verschiedene</span>{% endif %}</div>
     {{ bars(d, 'Container|Container' if 'Container' in title else 'Host|Hosts') }}
   </div>
 {% endfor %}

@@ -82,7 +82,7 @@
     {% if eol_error %}<span class="badge warn">Abgleich: {{ eol_error }}</span>{% endif %}</p>
   <table>
     <tr><th>System im Bestand</th><th class="num">Hosts</th><th>Sicherheitsupdates bis</th><th>Quelle</th></tr>
-    {% for e in eol_rows %}<tr><td>{{ e.name }} <span class="muted mono" style="font-size:11px">{{ e.key }}</span></td><td class="num">{{ e.hosts }}</td>
+    {% for e in eol_rows %}<tr><td>{{ e.name }} <span class="muted mono fs-xs">{{ e.key }}</span></td><td class="num">{{ e.hosts }}</td>
       <td>{% if e.eol %}{{ e.eol_de }} <span class="badge {{ 'crit' if e.left < 0 else 'warn' if e.left <= cfg.eol_days else 'ok' }}">{{ 'abgelaufen' if e.left < 0 else 'noch ' ~ e.left ~ ' Tage' }}</span>{% else %}<span class="muted">unbekannt</span>{% endif %}</td>
       <td class="muted">{{ e.source or '–' }}</td></tr>{% else %}<tr><td colspan="4" class="muted">Noch keine Hosts.</td></tr>{% endfor %}
   </table>

@@ -1,8 +1,8 @@
 {% import "_macros.html" as m with context %}
 {# Proxmox-Sicht auf eine VM; erwartet: vm, back #}
 <div class="panel">
-  <div class="toolbar" style="margin:0">
-    <h2 style="margin:0">Proxmox-VM <a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}">{{ vm.vmid }} {{ vm.name }}</a></h2>
+  <div class="toolbar m-0">
+    <h2 class="m-0">Proxmox-VM <a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}">{{ vm.vmid }} {{ vm.name }}</a></h2>
     {% if can('operator') and not vm.template %}<div>
       {% for what in (['shutdown', 'reboot', 'stop'] if vm.status == 'running' else ['start']) %}
       <form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/action" data-confirm="VM {{ vm.name }}: {{ ACTIONS[what] }}?">
@@ -10,22 +10,27 @@
         <button class="small {{ 'danger' if what == 'stop' else 'secondary' }}" type="submit">{{ ACTIONS[what] }}</button></form>
       {% endfor %}</div>{% endif %}
   </div>
-  <dl class="facts" style="margin-top:10px">
+  <dl class="facts mt-10">
     <dt>Status</dt><dd>{% if vm.status == 'running' %}<span class="badge ok">läuft</span> seit {{ vm.uptime|duration }}{% else %}{% set vs = VM_STATUS.get(vm.status, (vm.status or 'unbekannt', 'warn')) %}<span class="badge {{ vs[1] }}">{{ vs[0] }}</span>{% endif %}
-      <span class="muted" style="font-size:12px">Stand {{ vm.updated_at|ago }} – direkt von Proxmox, unabhängig vom Agent</span></dd>
+      <span class="muted fs-sm">Stand {{ vm.updated_at|ago }} – direkt von Proxmox, unabhängig vom Agent</span></dd>
+    <dt>IP-Adressen</dt><dd>{% if vm.ips %}<ul class="ip-list">{% for a in vm.ips %}<li><span class="mono">{{ a.ip }}</span>{% if a.nic %} <span class="muted fs-sm">{{ a.nic }}</span>{% endif %}{% if a.src == 'manual' %} <span class="muted fs-sm">fest eingetragen</span>{% elif a.src == 'known' %} <span class="muted fs-sm">zuletzt bekannt</span>{% endif %}</li>{% endfor %}</ul>
+      {% if vm.ips_at %}<span class="muted fs-sm">{{ 'vom QEMU-Guest-Agent' if vm.kind == 'qemu' else 'aus dem Container' }}, gelesen {{ vm.ips_at|ago }}{% if vm.status != 'running' %} – VM ist aus, Stand von damals{% endif %}</span>{% endif %}
+      {% elif vm.kind == 'qemu' %}<span class="muted">unbekannt – Proxmox kennt die Adressen nur über den QEMU-Guest-Agent in der VM{{ ' (läuft gerade nicht)' if vm.status != 'running' }}</span>
+      {% else %}<span class="muted">unbekannt{{ ' – Container läuft nicht' if vm.status != 'running' }}</span>{% endif %}</dd>
     <dt>Umgebung / Node</dt><dd>{{ vm.cluster }} / {{ vm.node }} {{ m.stage_badge(vm.stage) }}{% if vm.kind == 'lxc' %} <span class="badge">Container (LXC)</span>{% endif %}</dd>
     <dt>CPU</dt><dd>{% if vm.status == 'running' %}{{ vm.cpu_pct }} % von {% endif %}{{ vm.maxcpu }} vCPU</dd>
     <dt>RAM</dt><dd>{% if vm.status == 'running' %}{{ vm.mem|bytes }} von {% endif %}{{ vm.maxmem|bytes }}{% if vm.mem_pct is not none and vm.status == 'running' %} <span class="badge {{ 'crit' if vm.mem_pct >= 90 else 'warn' if vm.mem_pct >= 80 else 'ok' }}">{{ vm.mem_pct }} %</span>{% endif %}</dd>
     <dt>Festplatte</dt><dd>{{ vm.maxdisk|bytes }}{% if vm.disk %} <span class="muted">({{ vm.disk|bytes }} belegt)</span>{% endif %}</dd>
-    <dt>Snapshots</dt><dd>{% for s in vm.snapshots|reverse %}{% if loop.index <= 5 %}<span class="badge" title="{{ s.description }}">{{ s.name }}</span>{% if s.name.startswith('sc-auto-') %} <span class="muted" style="font-size:12px">(automatisch vor Update)</span>{% elif s.name.startswith('sc-guard-') %} <span class="muted" style="font-size:12px">(geprüftes Update)</span>{% endif %} <span class="muted" style="font-size:12px">{{ s.time|dt }}</span>{{ ' · ' if not loop.last }}{% endif %}{% else %}<span class="muted">keine</span>{% endfor %}{% if vm.snapshots|length > 5 %} <span class="muted">(+{{ vm.snapshots|length - 5 }})</span>{% endif %}</dd>
+    <dt>Snapshots</dt><dd>{% if vm.snapshots %}{% set ls = vm.snapshots|last %}{{ vm.snapshots|length }} – neuester <span class="mono">{{ ls.name }}</span> <span class="muted fs-sm">{{ ls.time|dt }}</span>
+      · <a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}#snapshots">alle ansehen</a>{% else %}<span class="muted">keine</span>{% endif %}</dd>
     <dt>Backups</dt><dd>{% if vm.backups %}{{ vm.backups|length }} – letztes {{ vm.backups[-1].time|dt }} <span class="muted">({{ vm.backups[-1].storage }}, {{ vm.backups[-1].size|bytes }})</span>
       {% if (vm.backups[-1].time or 0) < now_ts - 8 * 86400 %}<span class="badge warn">älter als 8 Tage</span>{% endif %}
       {% else %}<span class="badge warn">keine gefunden</span>{% endif %}</dd>
     {% for p in pbs_state(request, vm.vmid) %}<dt>{{ 'Backup Server' if loop.first }}</dt><dd>{{ p.server }} / {{ p.store }}{% if p.ns %} / {{ p.ns }}{% endif %}: letzte Sicherung {{ p.last|ago }}
       {% if p.last_state == 'ok' %}<span class="badge ok">geprüft</span>{% elif p.last_state == 'failed' %}<span class="badge crit">Prüfung fehlgeschlagen</span>{% else %}<span class="badge">ungeprüft</span>{% endif %}
-      <span class="muted" style="font-size:12px">{{ (p.count)|count('Sicherung|Sicherungen') }}{% if p.failed %}, davon {{ p.failed }} mit fehlgeschlagener Prüfung{% endif %}</span></dd>{% endfor %}
+      <span class="muted fs-sm">{{ (p.count)|count('Sicherung|Sicherungen') }}{% if p.failed %}, davon {{ p.failed }} mit fehlgeschlagener Prüfung{% endif %}</span></dd>{% endfor %}
     {% if vm.restore_test %}{% set rt = vm.restore_test %}<dt>Wiederherstellung</dt><dd>{% if rt.ok %}<span class="badge ok">getestet</span>{% else %}<span class="badge crit">Test fehlgeschlagen</span>{% endif %} {{ rt.ts|dt }}
-      <span class="muted" style="font-size:12px">{{ rt.message }}{% if rt.backup_time %} · Backup vom {{ rt.backup_time|dt }}{% endif %}</span></dd>{% endif %}
+      <span class="muted fs-sm">{{ rt.message }}{% if rt.backup_time %} · Backup vom {{ rt.backup_time|dt }}{% endif %}</span></dd>{% endif %}
     {% if vm.macs %}<dt>MAC</dt><dd class="mono">{{ vm.macs }}</dd>{% endif %}
   </dl>
 </div>

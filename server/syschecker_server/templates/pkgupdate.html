@@ -23,7 +23,7 @@ Gesperrte Hosts werden ausgelassen, Server warten ohne „sofort“ auf ihr Wart
 
 {% if preview is not none %}
 <div class="panel">
-  <h2 style="margin-top:0">{{ (preview.host_count)|count('Host|Hosts') }}, {{ (preview.package_count)|count('Update|Updates') }}</h2>
+  <h2 class="mt-0">{{ (preview.host_count)|count('Host|Hosts') }}, {{ (preview.package_count)|count('Update|Updates') }}</h2>
   {% if preview.hosts %}
   <table>
     <tr><th>Host</th><th>Paket</th><th>installiert</th><th>neu</th></tr>
@@ -34,7 +34,7 @@ Gesperrte Hosts werden ausgelassen, Server warten ohne „sofort“ auf ihr Wart
     {% endfor %}{% endfor %}
   </table>
   {% if can('operator') %}
-  <form method="post" action="/jobs/package-update" class="form-row" style="margin-top:12px"
+  <form method="post" action="/jobs/package-update" class="form-row mt-12"
         data-confirm="Update-Jobs für {{ (preview.host_count)|count('Host|Hosts') }} anlegen?">
     <input type="hidden" name="packages" value="{{ packages }}"><input type="hidden" name="role" value="{{ role }}">
     <input type="hidden" name="security_only" value="{{ '1' if security_only }}">

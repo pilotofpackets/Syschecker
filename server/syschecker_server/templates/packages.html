@@ -26,13 +26,13 @@
       {% if r.security %}<span class="badge crit">Sicherheit</span>{% endif %}</div>
       {% if show and r.new_version %}<div class="rl-sub">neu: <code>{{ r.new_version }}</code></div>{% endif %}</div>
     {% if show %}
-    <div style="font-size:13px"><strong>{{ r.hosts }}</strong> <span class="muted">Host{{ 's' if r.hosts != 1 }} mit Update</span></div>
-    <div style="font-size:13px">{% if r.versions > 1 %}<span class="badge warn">{{ r.versions }} Zielversionen</span>{% else %}<span class="muted">eine Zielversion</span>{% endif %}</div>
+    <div class="fs-13"><strong>{{ r.hosts }}</strong> <span class="muted">Host{{ 's' if r.hosts != 1 }} mit Update</span></div>
+    <div class="fs-13">{% if r.versions > 1 %}<span class="badge warn">{{ r.versions }} Zielversionen</span>{% else %}<span class="muted">eine Zielversion</span>{% endif %}</div>
     <div class="rl-actions">{% if can('operator') %}<a class="btn small secondary" href="/jobs/package-update?packages={{ r.name|urlq }}{{ '&security_only=1' if show == 'security' }}">Aktualisieren …</a>{% endif %}</div>
     {% else %}
     <div class="cover"><span class="spread one"><i style="flex:{{ r.hosts }}"></i><span style="flex:{{ [counts.hosts - r.hosts, 0]|max }}"></span></span>
       <span><strong>{{ r.hosts }}</strong> <span class="muted">von {{ counts.hosts }}</span></span></div>
-    <div style="font-size:13px">{% if r.versions > 1 %}<span class="badge warn">{{ r.versions }} Versionen</span>{% else %}<span class="muted">eine Version</span>{% endif %}</div>
+    <div class="fs-13">{% if r.versions > 1 %}<span class="badge warn">{{ r.versions }} Versionen</span>{% else %}<span class="muted">eine Version</span>{% endif %}</div>
     <div class="rl-actions">{% if r.outdated %}<span class="badge {{ 'crit' if r.security else 'warn' }}">veraltet auf {{ r.outdated }}</span>{% else %}<span class="badge ok">aktuell</span>{% endif %}</div>
     {% endif %}
   </div>

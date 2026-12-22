@@ -173,6 +173,12 @@ zone. syschecker only uses read-only commands (`network-get-interfaces`, `get-os
 `get-users`, `get-timezone`) – **no** `exec`, no file access. That is why this also applies to **third-party VMs**: it
 is part of the Proxmox side. Right: `VM.Monitor` (PVE 8) or `VM.GuestAgent.Audit` (PVE 9), both in `PVEVMAdmin`.
 
+**IP addresses:** the "Proxmox VM" box lists the VM's addresses – also for third-party VMs without the syschecker
+agent: a manually set IP for ping first, then the addresses from the QEMU guest agent (for containers Proxmox reads them
+directly from the container, no agent needed). Loopback, link-local (`fe80::`) and internal bridges (Docker, `veth…`,
+`br-…`) are left out on purpose. If the VM is off, the last known state is shown with its time; without a guest agent it
+says "unknown" instead of a guessed address.
+
 Additional token rights: `VM.Audit` (status), `VM.Snapshot` for snapshots, `VM.Snapshot.Rollback` only for rolling
 back (section 7); for backups `Datastore.Audit` on the backup storages; for deleting `VM.Allocate`.
 

@@ -27,7 +27,7 @@
     <div class="form-grid">
       <div class="lbl">Tags</div>
       <div class="ctl">{{ m.chips('tags', tags, sel.tags, 'Noch keine Tags an Hosts vergeben') }}
-        <input name="tags_extra" placeholder="weiterer Tag (noch an keinem Host)" style="margin-top:8px;max-width:280px"></div>
+        <input class="mt-8" name="tags_extra" placeholder="weiterer Tag (noch an keinem Host)" style="max-width:280px"></div>
       <div class="lbl">Betriebssystem</div>
       <div class="ctl">{{ m.chips('os', os_opts, sel.os, 'Noch keine Hosts gemeldet') }}</div>
       <div class="lbl">Profile</div>
@@ -86,12 +86,12 @@
       <span class="badge">{{ (g.members|length)|count('Maschine|Maschinen') }}</span></div>
     <dl class="sched-facts">
       <dt>Regeln</dt><dd>{% for k, v in g.rules_display.items() if v %}<div><span class="muted">{{ LABELS[k] }}:</span> {{ v|join(', ') }}</div>{% else %}–{% endfor %}</dd>
-      <dt>Team</dt><dd>{% if can('admin') and all_teams %}<form method="post" action="/groups/{{ g.id }}/team" style="margin:0"><select name="team" aria-label="Verantwortliches Team" onchange="this.form.requestSubmit()"><option value="">– keins –</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if t.id == g.team_id }}>{{ t.name }}</option>{% endfor %}</select></form>{% else %}{{ (all_teams|selectattr('id', 'equalto', g.team_id)|first or {}).name or '–' }}{% endif %}</dd>
+      <dt>Team</dt><dd>{% if can('admin') and all_teams %}<form class="m-0" method="post" action="/groups/{{ g.id }}/team"><select name="team" aria-label="Verantwortliches Team" onchange="this.form.requestSubmit()"><option value="">– keins –</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if t.id == g.team_id }}>{{ t.name }}</option>{% endfor %}</select></form>{% else %}{{ (all_teams|selectattr('id', 'equalto', g.team_id)|first or {}).name or '–' }}{% endif %}</dd>
     </dl>
-    <div class="chip-wrap">{% for h in g.members %}<a class="hchip{{ ' warn' if (h.maintenance_until or 0) > now_ts }}" href="/hosts/{{ h.id }}" title="{{ 'im Wartungsmodus' if (h.maintenance_until or 0) > now_ts }}">{{ h.hostname }}</a>{% else %}<span class="muted" style="font-size:13px">Trifft derzeit auf keine Maschine zu.</span>{% endfor %}</div>
+    <div class="chip-wrap">{% for h in g.members %}<a class="hchip{{ ' warn' if (h.maintenance_until or 0) > now_ts }}" href="/hosts/{{ h.id }}" title="{{ 'im Wartungsmodus' if (h.maintenance_until or 0) > now_ts }}">{{ h.hostname }}</a>{% else %}<span class="muted fs-13">Trifft derzeit auf keine Maschine zu.</span>{% endfor %}</div>
     {% if can('operator') and g.members %}
-  <details class="fold" style="margin:0"><summary>Wartungsmodus für alle Hosts der Gruppe</summary>
-    <form method="post" action="/groups/{{ g.id }}/maintenance" class="form-row" style="margin-top:8px">
+  <details class="fold m-0"><summary>Wartungsmodus für alle Hosts der Gruppe</summary>
+    <form method="post" action="/groups/{{ g.id }}/maintenance" class="form-row mt-8">
       <label>Dauer<select name="duration">{% for v, l in [('60', '1 h'), ('2h', '2 h'), ('4h', '4 h'), ('8h', '8 h'), ('1d', '1 Tag')] %}<option value="{{ v }}" {{ 'selected' if v == '2h' }}>{{ l }}</option>{% endfor %}</select></label>
       <label>Grund<input name="reason" style="width:220px"></label>
       <button type="submit" name="action" value="start">starten</button>
@@ -103,7 +103,7 @@
       {{ m.delete_action('/groups/' ~ g.id ~ '/delete', 'Gruppe ' ~ g.name ~ ' löschen?', 'Gruppe löschen') }}</div>{% endif %}
   </article>
 {% else %}
-  <div style="grid-column:1/-1">{{ m.empty_state('📁', 'Noch keine Gruppen', 'Eine Gruppe fasst Maschinen nach Regeln zusammen, z. B. alle mit dem Paket nginx. So spielst du Updates in Wellen ein oder vergibst Rechte pro Gruppe.', '/groups?edit=new', '＋ Neue Gruppe', 'admin', 'Gruppen anlegen kann ein Admin.') }}</div>
+  <div class="span-all">{{ m.empty_state('📁', 'Noch keine Gruppen', 'Eine Gruppe fasst Maschinen nach Regeln zusammen, z. B. alle mit dem Paket nginx. So spielst du Updates in Wellen ein oder vergibst Rechte pro Gruppe.', '/groups?edit=new', '＋ Neue Gruppe', 'admin', 'Gruppen anlegen kann ein Admin.') }}</div>
 {% endfor %}
 </div>
 {% endblock %}

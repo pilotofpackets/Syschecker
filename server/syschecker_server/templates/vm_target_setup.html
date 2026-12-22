@@ -8,26 +8,26 @@
 {% if key_warning %}<div class="flash error">Für dieses Ziel ist nur <strong>ein</strong> Server-Schlüssel hinterlegt. rclone wählt oft einen anderen Schlüsseltyp und bricht dann mit „knownhosts: key mismatch“ ab. Bitte <a href="/vm-policies?target={{ t.id }}">Ziel bearbeiten</a> → „Server-Schlüssel abrufen“ (trägt alle Typen ein) → Speichern, danach die Befehle unten neu ausführen.</div>{% endif %}
 {% set states = {'ok': ('ok', '✓', 'eingerichtet'), 'running': ('warn', '⏳', 'läuft …'), 'failed': ('crit', '✕', 'Fehler'), 'outdated': ('warn', '↻', 'veraltet – erneut einrichten'), 'removed': ('', '–', 'entfernt'), 'never': ('', '–', 'noch nicht eingerichtet')} %}
 <div class="panel">
-  <h2 style="margin-top:0">Automatisch über den syschecker-Agent</h2>
+  <h2 class="mt-0">Automatisch über den syschecker-Agent</h2>
   {% if nodes_running %}<meta name="sc-refresh" content="5">{% endif %}
-  <p style="margin-top:0">Läuft auf einem Proxmox-Node der syschecker-Agent (ab 0.11.24), richtet syschecker das Ziel dort selbst ein – mit einem Klick, ohne Kopieren. Der Node bleibt dabei <strong>geschützt</strong>: Es werden höchstens die nötigen Programme installiert, nie Updates oder Neustarts. Ausgelöst wird es nur von dir.</p>
+  <p class="mt-0">Läuft auf einem Proxmox-Node der syschecker-Agent (ab 0.11.24), richtet syschecker das Ziel dort selbst ein – mit einem Klick, ohne Kopieren. Der Node bleibt dabei <strong>geschützt</strong>: Es werden höchstens die nötigen Programme installiert, nie Updates oder Neustarts. Ausgelöst wird es nur von dir.</p>
   {% if nodes %}
   <div class="rowlist">
     {% for n in nodes %}{% set st = states.get(n.state) %}
     <div class="rl-row compact">
       <span class="ev-icon {{ st[0] }}" aria-hidden="true">{{ st[1] }}</span>
-      <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ n.host_id }}">{{ n.hostname }}</a> <span class="muted" style="font-size:12px">Agent {{ n.agent_version or '?' }}</span></div>
+      <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ n.host_id }}">{{ n.hostname }}</a> <span class="muted fs-sm">Agent {{ n.agent_version or '?' }}</span></div>
         <div class="rl-sub">{{ st[2] }}{% if n.message %} – {{ n.message }}{% endif %}{% if n.job_id %} · <a href="/jobs/{{ n.job_id }}">Protokoll</a>{% endif %}</div></div>
       <div class="rl-actions"><form class="inline" method="post" action="/vm-backup-targets/{{ t.id }}/nodes"><input type="hidden" name="host_id" value="{{ n.host_id }}"><button class="act quiet" type="submit">{{ m.icon('setup') }}{{ 'Erneut einrichten' if n.state in ('ok', 'failed', 'outdated') else 'Einrichten' }}</button></form></div>
     </div>{% endfor %}
   </div>
-  <form method="post" action="/vm-backup-targets/{{ t.id }}/nodes" style="margin-top:12px"><button type="submit" class="act">{{ m.icon('setup') }}Auf allen Nodes einrichten</button></form>
+  <form class="mt-12" method="post" action="/vm-backup-targets/{{ t.id }}/nodes"><button type="submit" class="act">{{ m.icon('setup') }}Auf allen Nodes einrichten</button></form>
   {% else %}
-  <p class="muted" style="margin:0">Noch kein Proxmox-Node mit syschecker-Agent. Den Agent installierst du auf einem Node wie auf jedem Debian-Server (<a href="/provisioning">Bereitstellen → Maschinen aufnehmen</a>); syschecker erkennt ihn als Proxmox-Node und schützt ihn. Bis dahin: Befehl unten von Hand ausführen.</p>
+  <p class="muted m-0">Noch kein Proxmox-Node mit syschecker-Agent. Den Agent installierst du auf einem Node wie auf jedem Debian-Server (<a href="/provisioning">Bereitstellen → Maschinen aufnehmen</a>); syschecker erkennt ihn als Proxmox-Node und schützt ihn. Bis dahin: Befehl unten von Hand ausführen.</p>
   {% endif %}
 </div>
 <div class="panel">
-  <h2 style="margin-top:0">1. Von Hand: auf jedem Proxmox-Node einrichten</h2>
+  <h2 class="mt-0">1. Von Hand: auf jedem Proxmox-Node einrichten</h2>
   {% if t.type == 'restic' %}{% set tools = 'restic' ~ (' und rclone (Anmeldung mit Passwort)' if t.cfg.restic_sftp_pass else '') %}{% elif t.type == 'borg' %}{% set tools = 'borgbackup' %}{% else %}{% set tools = 'rclone' %}{% endif %}
   <p>Proxmox kann nicht direkt an ein externes Ziel sichern. Die folgenden Befehle installieren auf einem Node <code>{{ tools }}</code> und ein Hook-Skript für vzdump. Das Skript lädt jede Sicherung, die auf dem Storage <strong>{{ t.cfg.via_storage }}</strong> fertig wird, an das Ziel hoch{% if t.type in ('restic', 'borg') %} (im Repository verschlüsselt){% elif t.cfg.encrypt_pass %} (vorher mit openssl verschlüsselt){% endif %} und behält dort je VM die letzten {{ t.cfg.keep }}. Fehlt später ein Programm, installiert der Node es beim nächsten Lauf selbst nach.</p>
   <p><strong>Auf jedem Node</strong>, der VMs aus Sicherungsplänen hat, als root in der Shell ausführen (Proxmox-Oberfläche → Node → Shell): oben rechts im Kasten auf <strong>Kopieren</strong>, in der Shell einfügen, Enter. Die Befehle enthalten Zugangsdaten – nicht weitergeben.</p>
@@ -35,7 +35,7 @@
   <p class="muted">Gibt es den Proxmox-Storage <strong>{{ t.cfg.via_storage }}</strong> (Zwischenablage) noch nicht, legen die Befehle ihn an (Verzeichnis <code>/var/lib/vz/{{ t.cfg.via_storage }}</code>); ein vorhandener Storage, z. B. ein NFS-Share, bleibt unverändert. Die letzte Zeile prüft die Verbindung vom Node zum Ziel. Erneut ausführen, wenn du das Ziel änderst (Zugangsdaten, Aufbewahrung, Passphrase).</p>
 </div>
 <div class="panel">
-  <h2 style="margin-top:0">2. Prüfung und Zurückholen</h2>
+  <h2 class="mt-0">2. Prüfung und Zurückholen</h2>
   <p>Nach jedem Lauf prüft syschecker das Aufgabenprotokoll von Proxmox: fehlt die Zeile „syschecker-upload: OK“, ist der Lauf fehlgeschlagen (z. B. Hook auf einem Node nicht eingerichtet). Ergebnis unter Proxmox → Sicherung → Letzte Läufe.</p>
   <p><strong>Zurückholen:</strong> Was am Ziel liegt, meldet der Node nach jedem Sicherungslauf. Unter <a href="/vm-backup-targets/{{ t.id }}/restore">Zurückholen</a> siehst du alle Stände je VM und bekommst für jeden die fertigen Befehle, um ihn auf den Node zu holen{% if t.cfg.encrypt_pass and t.type not in ('borg', 'restic') %} (inklusive Entschlüsseln){% endif %}.</p>
   <p><strong>Ziel entfernen</strong> (auf jedem Node): <code>{{ uninstall|replace('\n', '; ') }}</code></p>

@@ -8,7 +8,7 @@
 
 {% call sec.explain('Kurz erklärt') %}
   <p><strong>Admin</strong> heißt: darf auf der Maschine alles. Je weniger Admin-Konten, desto besser. <strong>Auffällig</strong> sind Konten ohne Passwort und technische Systemkonten, bei denen jemand einen Anmelde-Schlüssel hinterlegt hat – beides sollte es normalerweise nicht geben.</p>
-  <p class="muted" style="margin:0">Ein <strong>SSH-Schlüssel</strong> ist ein digitaler Schlüssel zum Anmelden ohne Passwort. Unter „SSH-Schlüssel“ siehst du, welcher Schlüssel auf welchen Maschinen hinterlegt ist – praktisch, wenn ein Mitarbeiter geht.</p>
+  <p class="muted m-0">Ein <strong>SSH-Schlüssel</strong> ist ein digitaler Schlüssel zum Anmelden ohne Passwort. Unter „SSH-Schlüssel“ siehst du, welcher Schlüssel auf welchen Maschinen hinterlegt ist – praktisch, wenn ein Mitarbeiter geht.</p>
 {% endcall %}
 
 {% set c = counts %}
@@ -37,7 +37,7 @@
       <div class="rl-main"><div class="rl-title">{{ name }}
         {% if admins %}<span class="badge crit" title="darf auf der Maschine alles">Admin</span>{% endif %}
         {% if uids|length > 1 %}<span class="badge warn" title="Gleicher Name, aber auf den Maschinen unterschiedliche Kennnummern (UID)">UIDs {{ uids|join('/') }}</span>{% endif %}</div></div>
-      <div class="muted" style="font-size:13px">auf {{ (rows|length)|count('Maschine|Maschinen') }}</div>
+      <div class="muted fs-13">auf {{ (rows|length)|count('Maschine|Maschinen') }}</div>
       <div class="hchips">{% for r in rows %}
         {% set bad = r.password == 'empty' and r.login %}
         <a class="hchip {{ 'crit' if bad else 'warn' if r.admin else '' }}" href="/hosts/{{ r.host_id }}?tab=accounts"
@@ -45,14 +45,14 @@
     </div>
     {% else %}<div class="rl-empty">Keine Konten gefunden{{ ' für „' ~ q ~ '“' if q }}.</div>{% endfor %}
   </div>
-  <p class="muted" style="font-size:12.5px;margin-top:8px">Farben: <span class="hchip warn">Admin</span> <span class="hchip crit">kein Passwort</span> · 🔑 = Anzahl hinterlegter SSH-Schlüssel. Ändern geht je Maschine im Reiter „Konten“.</p>
+  <p class="muted fs-sm mt-8">Farben: <span class="hchip warn">Admin</span> <span class="hchip crit">kein Passwort</span> · 🔑 = Anzahl hinterlegter SSH-Schlüssel. Ändern geht je Maschine im Reiter „Konten“.</p>
 </section>
 
 <section class="ptab" id="schluessel">
   <div class="rowlist" style="--rl-cols: minmax(0, 1.2fr) minmax(0, 2fr)">
     {% for k in keys %}
     <div class="rl-row">
-      <div class="rl-main"><div class="rl-title">🔑 {{ (k.comments|list|first) or 'ohne Namen' }}{% if k.comments|length > 1 %} <span class="muted" style="font-weight:400;font-size:12px">+{{ k.comments|length - 1 }} weitere Namen</span>{% endif %}</div>
+      <div class="rl-main"><div class="rl-title">🔑 {{ (k.comments|list|first) or 'ohne Namen' }}{% if k.comments|length > 1 %} <span class="muted fs-sm" style="font-weight:400">+{{ k.comments|length - 1 }} weitere Namen</span>{% endif %}</div>
         <div class="rl-sub"><span class="rl-mono">{{ k.type }}</span> · <span class="rl-mono" title="Fingerabdruck">{{ k.fingerprint }}</span></div></div>
       <div class="hchips">{% for w in k.where %}<a class="hchip" href="/hosts/{{ w.host_id }}?tab=accounts">{{ w.user }}<span class="v">@{{ w.hostname }}</span></a>{% endfor %}</div>
     </div>

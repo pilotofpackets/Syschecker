@@ -10,7 +10,7 @@
     <div class="form-sec">Einrichten</div>
     <div class="form-grid">
       <div class="lbl">Anleitung</div>
-      <div class="ctl"><div class="note" style="margin:0">{{ info[2]|safe }}</div></div>
+      <div class="ctl"><div class="note m-0">{{ info[2]|safe }}</div></div>
       {% if ch == 'email' %}
       <label class="lbl" for="f_host">SMTP-Server</label>
       <div class="ctl"><input id="f_host" name="smtp_host" value="{{ conf.host }}" placeholder="smtp.example.com"></div>
@@ -22,7 +22,7 @@
       <div class="ctl"><input id="f_user" name="smtp_username" value="{{ conf.username }}" autocomplete="off" placeholder="optional"></div>
       <label class="lbl" for="f_pw">Passwort {% if conf.password %}<span class="badge ok">gesetzt</span>{% endif %}</label>
       <div class="ctl"><input id="f_pw" name="smtp_password" type="password" placeholder="{{ 'leer = unverändert' if conf.password else 'optional' }}" autocomplete="new-password">
-        {% if conf.password %}<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" name="smtp_password_clear" value="1"> gespeichertes Passwort löschen</label>{% endif %}</div>
+        {% if conf.password %}<label class="fs-13" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="smtp_password_clear" value="1"> gespeichertes Passwort löschen</label>{% endif %}</div>
       <label class="lbl" for="f_sender">Absender</label>
       <div class="ctl"><input id="f_sender" name="smtp_sender" value="{{ conf.sender }}" placeholder="syschecker@example.com"></div>
       <div class="lbl">Empfänger</div>
@@ -31,7 +31,7 @@
           <div class="rep-row"><input type="email" name="recipients" value="{{ r }}" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
         </div>
         <button type="button" class="secondary small add-btn" data-add="tpl_rcpt" data-into="f_rcpts">+ Empfänger hinzufügen</button>
-        <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:8px"><input type="checkbox" name="to_admins" value="1" {{ 'checked' if conf.to_admins }}> zusätzlich an alle Admins mit hinterlegter E-Mail-Adresse</label>
+        <label class="fs-13 mt-8" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="to_admins" value="1" {{ 'checked' if conf.to_admins }}> zusätzlich an alle Admins mit hinterlegter E-Mail-Adresse</label>
         <div class="help">Meldungen zu Hosts mit Team gehen außerdem an das Team (siehe Übersicht).</div></div>
       {% elif ch == 'slack' %}
       <label class="lbl" for="f_hook">Incoming-Webhook-URL {% if conf.webhook_url %}<span class="badge ok">gesetzt</span>{% endif %}</label>
@@ -41,7 +41,7 @@
       {% for key, flabel, secret, required, example in fields %}
       <label class="lbl" for="f_{{ key }}">{{ flabel }}{% if required %} <span class="req">*</span>{% endif %}{% if secret and conf.get(key) %} <span class="badge ok">gesetzt</span>{% endif %}</label>
       <div class="ctl"><input id="f_{{ key }}" name="{{ key }}" {% if secret %}type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if conf.get(key) else example }}"{% else %}value="{{ conf.get(key) or '' }}" placeholder="{{ example }}"{% endif %}>
-        {% if secret and conf.get(key) and not required %}<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" name="{{ key }}_clear" value="1"> löschen</label>{% endif %}</div>
+        {% if secret and conf.get(key) and not required %}<label class="fs-13" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="{{ key }}_clear" value="1"> löschen</label>{% endif %}</div>
       {% endfor %}
       {% endif %}
     </div>
@@ -50,9 +50,9 @@
     <div class="form-grid">
       <div class="lbl">Ereignisse</div>
       <div class="ctl">
-        <details class="fold" style="margin:0"><summary>{{ chosen.values()|select|list|length }} von {{ events|length }} Ereignissen ausgewählt – ändern</summary>
+        <details class="fold m-0"><summary>{{ chosen.values()|select|list|length }} von {{ events|length }} Ereignissen ausgewählt – ändern</summary>
         <div class="fold-body"><div class="chips">{% for key, (elabel, default) in events.items() %}<label class="chip"><input type="checkbox" name="ev_{{ key }}" value="1" {{ 'checked' if chosen.get(key) }}><span>{{ elabel }}</span></label>{% endfor %}</div>
-        <div style="margin-top:8px;display:flex;gap:6px">
+        <div class="mt-8" style="display:flex;gap:6px">
           <button type="button" class="small secondary" onclick="document.querySelectorAll('#chform input[name^=ev_]').forEach(function(c){c.checked=true})">alle</button>
           <button type="button" class="small secondary" onclick="document.querySelectorAll('#chform input[name^=ev_]').forEach(function(c){c.checked=false})">keine</button></div></div></details></div>
     </div>

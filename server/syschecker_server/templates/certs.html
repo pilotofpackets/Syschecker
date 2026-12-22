@@ -9,7 +9,7 @@
 {% call sec.explain('Kurz erklärt') %}
   <p>Die Maschinen suchen Zertifikate in den üblichen Ordnern (Let's Encrypt, Webserver, Mailserver …) und an ihren verschlüsselten Diensten. Zuerst stehen die, die am frühesten ablaufen.
   <span class="badge warn">gelb</span> = läuft in höchstens {{ cfg.cert_warn }} Tagen ab, <span class="badge crit">rot</span> = in höchstens {{ cfg.cert_crit }} Tagen oder schon abgelaufen.</p>
-  <p class="muted" style="margin:0">„Selbst signiert“ heißt: niemand Fremdes bestätigt die Echtheit – für interne Dienste oft in Ordnung, im Internet führt es zu Warnungen.</p>
+  <p class="muted m-0">„Selbst signiert“ heißt: niemand Fremdes bestätigt die Echtheit – für interne Dienste oft in Ordnung, im Internet führt es zu Warnungen.</p>
 {% endcall %}
 
 <div class="kpis kpis-4 kv-conv">

@@ -166,7 +166,7 @@ def test_host_buttons_and_routes(app, client, web):
 
     r = web.post(f"/hosts/{hid}/diagnose", data={"topic": "ntp"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/jobs/")
-    assert "Diagnose-Log abrufen" in web.get(r.headers["location"]).text
+    assert "Log abrufen (Diagnose)" in web.get(r.headers["location"]).text
     assert "unbekanntes Thema" in web.post(f"/hosts/{hid}/diagnose", data={"topic": "shell"}).text
     assert "ungültiger Dienstname" in web.post(f"/hosts/{hid}/diagnose", data={"topic": "unit",
                                                                               "unit": "a b"}).text

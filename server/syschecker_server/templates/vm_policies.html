@@ -29,7 +29,7 @@
 <div class="note running-note" role="status" style="margin-bottom:14px"><strong>⏳ Läuft gerade:</strong>
   {% for x in running %}<div>Plan „{{ x.name }}“ – {{ x.last_result }} <span class="muted">(gestartet {{ x.last_run|ago }})</span>{% if x.last_result|percent is not none %}<progress class="run-progress" max="100" value="{{ x.last_result|percent }}" aria-label="Fortschritt">{{ x.last_result|percent }} %</progress>{% endif %}{% if x.last_task_id %} <a class="btn small secondary" href="/tasks/{{ x.last_task_id }}">Protokoll</a>{% if can('operator') %} <form class="inline" method="post" action="/tasks/{{ x.last_task_id }}/cancel" data-confirm="Plan „{{ x.name }}“ abbrechen? Eine laufende Proxmox-Sicherung wird gestoppt; Snapshot oder Zurückspielen laufen zu Ende, danach hört der Plan auf."><button class="small danger" type="submit">Abbrechen</button></form>{% endif %}{% endif %}</div>{% endfor %}
   {% for r in running_once %}<div>{{ r.policy }}: VM {{ r.vm }}{% if r.message and r.message != 'läuft …' %} – {{ r.message }}{% endif %} <span class="muted">(gestartet {{ r.ts|ago }})</span>{% if r.message|percent is not none %}<progress class="run-progress" max="100" value="{{ r.message|percent }}" aria-label="Fortschritt">{{ r.message|percent }} %</progress>{% endif %}{% if r.task_id %} <a class="btn small secondary" href="/tasks/{{ r.task_id }}">Protokoll</a>{% if can('operator') %} <form class="inline" method="post" action="/tasks/{{ r.task_id }}/cancel" data-confirm="Sicherung von VM {{ r.vm }} abbrechen? Die laufende Proxmox-Sicherung wird gestoppt."><button class="small danger" type="submit">Abbrechen</button></form>{% endif %}{% endif %}</div>{% endfor %}
-  <div class="muted" style="font-size:12.5px;margin-top:4px">Die Seite aktualisiert sich selbst. Ergebnis je VM unter „Letzte Läufe“.</div>
+  <div class="muted fs-sm" style="margin-top:4px">Die Seite aktualisiert sich selbst. Ergebnis je VM unter „Letzte Läufe“.</div>
 </div>
 <script>
 (function () {                                       // solange etwas läuft: alle 10 s den Stand holen
@@ -49,22 +49,22 @@
         <div style="min-width:0;flex:1"><h2 class="vt-name">{{ t.name }}</h2><div class="vt-sub">{{ TTYPES[t.type] }}</div></div>
         {% if remote %}{% if t.cfg.encrypt_pass or t.type == 'restic' %}<span class="badge ok" title="Vor dem Upload mit AES-256 verschlüsselt">🔒 verschlüsselt</span>{% else %}<span class="badge warn" title="Liegt unverschlüsselt beim Anbieter">unverschlüsselt</span>{% endif %}{% endif %}{% if t.type in ('borg', 'restic') and t.cfg.raw %} <span class="badge" title="VM-Platten werden als Rohabbilder gesichert – bessere Deduplizierung">Rohabbilder</span>{% endif %}</div>
       <dl class="sched-facts">
-        <dt>Ziel</dt><dd class="mono" style="font-size:12.5px;overflow-wrap:anywhere">{% if remote %}{{ t.text.split(' über ')[0] }}{% else %}{{ t.text }}{% endif %}</dd>
+        <dt>Ziel</dt><dd class="mono fs-sm" style="overflow-wrap:anywhere">{% if remote %}{{ t.text.split(' über ')[0] }}{% else %}{{ t.text }}{% endif %}</dd>
         {% if remote %}<dt>Zwischenablage</dt><dd>Proxmox-Storage <span class="mono">{{ t.cfg.via_storage }}</span></dd>
         <dt>Aufbewahren</dt><dd>die letzten {{ t.cfg.keep }} je VM</dd>
         <dt>Überträgt</dt><dd>{{ transfer_mode(t) }}</dd>
         {% if t.cfg.bwlimit or t.cfg.window %}<dt>Grenzen</dt><dd>{% if t.cfg.bwlimit %}<div>höchstens {{ t.cfg.bwlimit }} Mbit/s</div>{% endif %}{% if t.cfg.window %}<div>geplante Uploads {{ t.cfg.window|replace('-', '–') }} Uhr</div>{% endif %}</dd>{% endif %}
         <dt>Platz am Ziel</dt><dd>{% set sp = t.space %}{% if not sp %}<span class="muted">noch nicht gemeldet – nach dem nächsten Sicherungslauf</span>{% else %}
           {% if sp.pct is not none %}<div class="meter {{ 'crit' if sp.level == 'crit' else 'warn' if sp.level == 'warn' else 'ok' }}" title="{{ sp.pct }} %"><i style="width:{{ sp.pct }}%"></i></div>
-          <div class="{{ 'crit-text' if sp.level == 'crit' else 'warn-text' if sp.level == 'warn' else '' }}" style="font-size:13px">{{ sp.pct|round|int }} % belegt · frei {{ sp.free|bytes }} von {{ sp.total|bytes }}</div>{% endif %}
-          {% if sp.used is not none %}<div style="font-size:13px">Sicherungen: <strong>{{ sp.used|bytes }}</strong> <span class="muted">{{ '· dedupliziert und komprimiert' if t.type in ('borg', 'restic') else '· Summe der Dateien' }}</span></div>{% endif %}
-          {% if sp.box and sp.box.fresh %}<div class="muted" style="font-size:12.5px">Storage Box: Dateien {{ sp.box.size_data|bytes }} · Snapshots {{ sp.box.size_snapshots|bytes }} ({{ sp.box.snapshots|length }})</div>
-          {% elif sp.other %}<div class="muted" style="font-size:12.5px">Sonst noch belegt: {{ sp.other|bytes }} · nicht von diesen Sicherungen</div>{% endif %}
-          {% if sp.box and not sp.box.fresh %}<div class="warn-text" style="font-size:12.5px">Hetzner-API: {{ sp.box.error }}</div>{% endif %}
-          {% if sp.forecast_days is not none %}<div class="{{ 'warn-text' if sp.level != 'ok' else 'muted' }}" style="font-size:12.5px">voll in ~{{ sp.forecast_days|round|int }} Tagen</div>{% elif sp.total is none and sp.is_box and not sp.box %}<div class="muted" style="font-size:12.5px">Größe der Storage Box noch unbekannt – {% if can('admin') %}<a href="/vm-policies?target={{ t.id }}">Hetzner-API-Token eintragen</a>{% else %}ein Admin kann ein Hetzner-API-Token eintragen{% endif %}</div>{% elif sp.total is none and not sp.box %}<div class="muted" style="font-size:12.5px">Größe und freien Platz meldet dieses Ziel nicht</div>{% endif %}
-          {% if sp.total %}<div class="muted" style="font-size:12px">Quelle: {{ {'api': 'Hetzner-API', 'df': 'df auf der Storage Box', 'about': 'Abfrage beim Ziel (rclone about)'}.get(sp.source, 'Abfrage beim Ziel') }}</div>{% endif %}
-          <a class="muted" style="font-size:12.5px" href="/vm-backup-targets/{{ t.id }}/restore#platz">Verlauf und Bedarf je VM</a>{% endif %}</dd>
-        <dt>Am Ziel geprüft</dt><dd>{% if not t.check %}<span class="muted">noch nicht – beim nächsten Sicherungslauf (Einrichtung auf den Nodes aktuell?)</span>{% elif t.check.ok %}<span class="ok-text" title="{{ t.check.ts|dt }}">✓ {{ t.check.ts|ago }}</span><div class="muted" style="font-size:12px">{{ t.check.message }}</div>{% else %}<span class="crit-text">✕ Fehler, {{ t.check.ts|ago }}</span><div class="muted" style="font-size:12px">{{ t.check.message }}</div>{% endif %}</dd>{% endif %}
+          <div class="{{ 'crit-text' if sp.level == 'crit' else 'warn-text' if sp.level == 'warn' else '' }} fs-13">{{ sp.pct|round|int }} % belegt · frei {{ sp.free|bytes }} von {{ sp.total|bytes }}</div>{% endif %}
+          {% if sp.used is not none %}<div class="fs-13">Sicherungen: <strong>{{ sp.used|bytes }}</strong> <span class="muted">{{ '· dedupliziert und komprimiert' if t.type in ('borg', 'restic') else '· Summe der Dateien' }}</span></div>{% endif %}
+          {% if sp.box and sp.box.fresh %}<div class="muted fs-sm">Storage Box: Dateien {{ sp.box.size_data|bytes }} · Snapshots {{ sp.box.size_snapshots|bytes }} ({{ sp.box.snapshots|length }})</div>
+          {% elif sp.other %}<div class="muted fs-sm">Sonst noch belegt: {{ sp.other|bytes }} · nicht von diesen Sicherungen</div>{% endif %}
+          {% if sp.box and not sp.box.fresh %}<div class="warn-text fs-sm">Hetzner-API: {{ sp.box.error }}</div>{% endif %}
+          {% if sp.forecast_days is not none %}<div class="{{ 'warn-text' if sp.level != 'ok' else 'muted' }} fs-sm">voll in ~{{ sp.forecast_days|round|int }} Tagen</div>{% elif sp.total is none and sp.is_box and not sp.box %}<div class="muted fs-sm">Größe der Storage Box noch unbekannt – {% if can('admin') %}<a href="/vm-policies?target={{ t.id }}">Hetzner-API-Token eintragen</a>{% else %}ein Admin kann ein Hetzner-API-Token eintragen{% endif %}</div>{% elif sp.total is none and not sp.box %}<div class="muted fs-sm">Größe und freien Platz meldet dieses Ziel nicht</div>{% endif %}
+          {% if sp.total %}<div class="muted fs-sm">Quelle: {{ {'api': 'Hetzner-API', 'df': 'df auf der Storage Box', 'about': 'Abfrage beim Ziel (rclone about)'}.get(sp.source, 'Abfrage beim Ziel') }}</div>{% endif %}
+          <a class="muted fs-sm" href="/vm-backup-targets/{{ t.id }}/restore#platz">Verlauf und Bedarf je VM</a>{% endif %}</dd>
+        <dt>Am Ziel geprüft</dt><dd>{% if not t.check %}<span class="muted">noch nicht – beim nächsten Sicherungslauf (Einrichtung auf den Nodes aktuell?)</span>{% elif t.check.ok %}<span class="ok-text" title="{{ t.check.ts|dt }}">✓ {{ t.check.ts|ago }}</span><div class="muted fs-sm">{{ t.check.message }}</div>{% else %}<span class="crit-text">✕ Fehler, {{ t.check.ts|ago }}</span><div class="muted fs-sm">{{ t.check.message }}</div>{% endif %}</dd>{% endif %}
         {% if remote and t.nodes %}{% set done = t.nodes|selectattr('state', 'equalto', 'ok')|list|length %}<dt>Auf den Nodes</dt><dd>{% if done == t.nodes|length %}<span class="ok-text">✓ {{ done }}/{{ t.nodes|length }} eingerichtet</span>{% elif t.nodes|selectattr('state', 'equalto', 'failed')|list %}<span class="crit-text">✕ {{ done }}/{{ t.nodes|length }} eingerichtet – Fehler</span>{% elif t.nodes|selectattr('state', 'equalto', 'running')|list %}⏳ läuft …{% else %}<span class="warn-text">{{ done }}/{{ t.nodes|length }} eingerichtet</span>{% endif %}</dd>{% endif %}
         <dt>Verwendet in</dt><dd>{{ t.users|join(', ') or '– noch in keinem Plan' }}</dd>
       </dl>
@@ -75,7 +75,7 @@
         {{ m.delete_action('/vm-backup-targets/' ~ t.id ~ '/delete', 'Ziel „' ~ t.name ~ '“ löschen? Vorhandene Sicherungen bleiben.', 'Ziel löschen') }}</div>{% endif %}
     </article>
   {% else %}
-    <div class="rowlist" style="grid-column:1/-1"><div class="rl-empty">Noch keine Ziele.{% if can('admin') %} Zuerst festlegen, wohin gesichert wird – z. B. den Proxmox Backup Server.<div class="rl-empty-act"><a class="btn small" href="/vm-policies?target=new">＋ Erstes Ziel anlegen</a></div>{% endif %}</div></div>
+    <div class="rowlist span-all"><div class="rl-empty">Noch keine Ziele.{% if can('admin') %} Zuerst festlegen, wohin gesichert wird – z. B. den Proxmox Backup Server.<div class="rl-empty-act"><a class="btn small" href="/vm-policies?target=new">＋ Erstes Ziel anlegen</a></div>{% endif %}</div></div>
   {% endfor %}
   </div>
 </section>
@@ -112,7 +112,7 @@
         {% elif r.fix and r.fix.state == 'running' %}<div class="fixstate"><span class="badge info">läuft</span> Einrichtung auf {{ r.fix.nodes|join(', ') }}{% for j in r.fix.jobs %} · <a href="/jobs/{{ j }}">Job #{{ j }}</a>{% endfor %} – danach erscheint hier „Test jetzt wiederholen“.</div>
         {% elif r.fix and r.fix.state == 'failed' %}<div class="fixstate"><span class="badge crit">Einrichtung fehlgeschlagen</span> {{ r.fix.nodes|join(', ') }}: <span class="mono">{{ r.fix.error }}</span>{% for j in r.fix.jobs %} · <a href="/jobs/{{ j }}">Job #{{ j }}</a>{% endfor %}</div>{% endif %}
         {% if r.fix and r.fix.state != 'ready' and r.fix.state != 'running' and can('admin') %}{% if r.fix.setup %}<form class="inline" method="post" action="/vm-backup-targets/{{ r.fix.target_id }}/nodes" data-confirm="Sicherungsziel jetzt auf allen Proxmox-Nodes mit syschecker-Agent einrichten? Es werden höchstens rclone/restic/borg installiert – keine Updates, kein Neustart."><button class="small" type="submit">Beheben: auf allen Nodes einrichten</button></form>
-        {% else %}<a class="btn small" href="/provisioning">Beheben: Agent auf dem Proxmox-Node installieren</a> <span class="muted" style="font-size:12px">Befehl in der Shell des Nodes ausführen, danach hier „auf allen Nodes einrichten“.</span>{% endif %}{% endif %}</div>
+        {% else %}<a class="btn small" href="/provisioning">Beheben: Agent auf dem Proxmox-Node installieren</a> <span class="muted fs-sm">Befehl in der Shell des Nodes ausführen, danach hier „auf allen Nodes einrichten“.</span>{% endif %}{% endif %}</div>
       <div class="rl-main"><div>Backup vom {{ r.backup_time|dt if r.backup_time else '–' }}</div><div class="rl-sub rl-mono" title="{{ r.volid }}">{{ r.volid[-48:] }}</div></div>
       <div class="rl-main" style="text-align:right"><div class="ev-time" title="{{ r.ts|dt }}">{{ r.ts|ago }}</div><div class="rl-sub">{{ r.duration|duration }}</div></div>
     </div>
@@ -146,7 +146,7 @@
       <label class="choice"><input type="radio" name="type" value="{{ k }}" {{ 'checked' if tt == k }} {{ 'disabled' if t.id and t.type != k }}><span><strong>{{ icon }} {{ label }}</strong><small>{{ text }}</small></span></label>
       {% endfor %}
     </div>
-    {% if t.id %}<input type="hidden" name="type" value="{{ t.type }}"><p class="muted" style="margin:0;font-size:12.5px">Der Typ eines bestehenden Ziels lässt sich nicht ändern.</p>{% endif %}
+    {% if t.id %}<input type="hidden" name="type" value="{{ t.type }}"><p class="muted m-0 fs-sm">Der Typ eines bestehenden Ziels lässt sich nicht ändern.</p>{% endif %}
   </div></div>
 
   <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Verbindung</div>
@@ -154,7 +154,7 @@
     <div data-tt="pve" class="fields">
       <label class="field">Proxmox-Storage<input name="storage" value="{{ tcfg.storage or '' }}" list="vmstorages" placeholder="pbs">
         <span class="fhint">Name des Storages, wie er in Proxmox unter <em>Rechenzentrum → Storage</em> steht, z. B. <code>pbs</code> oder <code>nas-backup</code>.</span></label>
-      <p class="help" style="margin:0">Storage mit Inhaltstyp „VZDump backup file“ oder ein Proxmox Backup Server – auch an einem anderen Standort. <strong>Verschlüsselung</strong> beim Proxmox Backup Server stellst du in Proxmox am Storage ein (Encryption Key).</p>
+      <p class="help m-0">Storage mit Inhaltstyp „VZDump backup file“ oder ein Proxmox Backup Server – auch an einem anderen Standort. <strong>Verschlüsselung</strong> beim Proxmox Backup Server stellst du in Proxmox am Storage ein (Encryption Key).</p>
     </div>
     <div data-tt="s3" class="fields">
       <label class="field">Endpunkt (leer = AWS)<input name="s3_endpoint" value="{{ tcfg.s3_endpoint or '' }}" placeholder="https://s3.eu-central-1.wasabisys.com">
@@ -179,9 +179,9 @@
         <span class="fhint">SSH-Benutzer, z. B. <code>backup</code>, Storage Box <code>u123456</code>.</span></label>
       <label class="field">Pfad<input name="sftp_path" value="{{ tcfg.sftp_path or '' }}" placeholder="proxmox">
         <span class="fhint">Ordner auf dem Server, relativ zum Heimatverzeichnis (<code>proxmox</code>) oder absolut (<code>/srv/backup/proxmox</code>).</span></label>
-      <label class="field" style="grid-column:1/-1">Privater SSH-Schlüssel (ohne Passphrase){% if tcfg.sftp_key %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="sftp_key" rows="3" placeholder="{{ 'unverändert lassen' if tcfg.sftp_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}">{{ tin.sftp_key or '' }}</textarea>
+      <label class="field span-all">Privater SSH-Schlüssel (ohne Passphrase){% if tcfg.sftp_key %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="sftp_key" rows="3" placeholder="{{ 'unverändert lassen' if tcfg.sftp_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}">{{ tin.sftp_key or '' }}</textarea>
         <span class="fhint">Eigenes Schlüsselpaar nur für die Sicherung: <code>ssh-keygen -t ed25519 -N "" -f proxmox-backup</code>. Hier den Inhalt von <code>proxmox-backup</code> einfügen, <code>proxmox-backup.pub</code> auf dem Server in <code>~/.ssh/authorized_keys</code> eintragen.</span></label>
-      <label class="field" style="grid-column:1/-1">Server-Schlüssel – alle Typen, je Zeile einer (wird beim Verbinden geprüft)<textarea name="sftp_known_host" rows="3" placeholder="ssh-ed25519 AAAA…&#10;ecdsa-sha2-nistp256 AAAA…&#10;ssh-rsa AAAA…">{{ tcfg.sftp_known_host or '' }}</textarea>
+      <label class="field span-all">Server-Schlüssel – alle Typen, je Zeile einer (wird beim Verbinden geprüft)<textarea name="sftp_known_host" rows="3" placeholder="ssh-ed25519 AAAA…&#10;ecdsa-sha2-nistp256 AAAA…&#10;ssh-rsa AAAA…">{{ tcfg.sftp_known_host or '' }}</textarea>
         <span class="fhint">Schützt davor, dass sich jemand als dein Server ausgibt. „Server-Schlüssel abrufen“ trägt alle Schlüssel des Servers ein (ed25519, ECDSA, RSA – rclone braucht alle) und zeigt ihre Fingerabdrücke; vergleiche sie mit dem Server (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>).</span></label>
       <div><button class="secondary small" type="submit" name="action" value="hostkey" formnovalidate>Server-Schlüssel abrufen</button></div>
     </div>
@@ -196,7 +196,7 @@
         <span class="fhint">Passwort des FTP-Benutzers.</span></label>
       <label class="field">Pfad<input name="ftp_path" value="{{ tcfg.ftp_path or '' }}" placeholder="proxmox">
         <span class="fhint">Ordner auf dem FTP-Server, z. B. <code>proxmox</code>.</span></label>
-      <label class="check" style="grid-column:1/-1"><input type="checkbox" name="ftp_tls" value="1" {{ 'checked' if tcfg.ftp_tls is not defined or tcfg.ftp_tls }}> Verbindung verschlüsseln (FTPS, explizites TLS) – empfohlen</label>
+      <label class="check span-all"><input type="checkbox" name="ftp_tls" value="1" {{ 'checked' if tcfg.ftp_tls is not defined or tcfg.ftp_tls }}> Verbindung verschlüsseln (FTPS, explizites TLS) – empfohlen</label>
     </div>
     <div data-tt="borg" class="fields">
       <label class="field">Server<input name="borg_host" value="{{ tcfg.borg_host or '' }}" placeholder="u123456.your-storagebox.de">
@@ -207,40 +207,40 @@
         <span class="fhint">SSH-Benutzer, z. B. <code>borg</code> oder <code>u123456</code>.</span></label>
       <label class="field">Repository-Pfad<input name="borg_path" value="{{ tcfg.borg_path or '' }}" placeholder="backups/proxmox">
         <span class="fhint">Ordner des Repositorys, z. B. <code>backups/proxmox</code> – wird bei der Einrichtung angelegt.</span></label>
-      <label class="field" style="grid-column:1/-1">Privater SSH-Schlüssel (ohne Passphrase){% if tcfg.borg_key %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="borg_key" rows="3" placeholder="{{ 'unverändert lassen' if tcfg.borg_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}">{{ tin.borg_key or '' }}</textarea>
+      <label class="field span-all">Privater SSH-Schlüssel (ohne Passphrase){% if tcfg.borg_key %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="borg_key" rows="3" placeholder="{{ 'unverändert lassen' if tcfg.borg_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}">{{ tin.borg_key or '' }}</textarea>
         <span class="fhint">Borg braucht einen SSH-Schlüssel (kein Passwort): <code>ssh-keygen -t ed25519 -N "" -f proxmox-borg</code>, Inhalt von <code>proxmox-borg</code> hier einfügen, <code>proxmox-borg.pub</code> beim Server hinterlegen – Storage Box: <code>cat proxmox-borg.pub | ssh -p 23 u123456@u123456.your-storagebox.de install-ssh-key</code>.</span></label>
-      <label class="field" style="grid-column:1/-1">Server-Schlüssel – alle Typen, je Zeile einer (wird beim Verbinden geprüft)<textarea name="borg_known_host" rows="3" placeholder="ssh-ed25519 AAAA…&#10;ecdsa-sha2-nistp256 AAAA…&#10;ssh-rsa AAAA…">{{ tcfg.borg_known_host or '' }}</textarea>
+      <label class="field span-all">Server-Schlüssel – alle Typen, je Zeile einer (wird beim Verbinden geprüft)<textarea name="borg_known_host" rows="3" placeholder="ssh-ed25519 AAAA…&#10;ecdsa-sha2-nistp256 AAAA…&#10;ssh-rsa AAAA…">{{ tcfg.borg_known_host or '' }}</textarea>
         <span class="fhint">„Server-Schlüssel abrufen“ trägt alle Schlüssel des Servers ein und zeigt ihre Fingerabdrücke; mit dem Anbieter vergleichen.</span></label>
       <div><button class="secondary small" type="submit" name="action" value="hostkey" formnovalidate>Server-Schlüssel abrufen</button></div>
-      <p class="help" style="grid-column:1/-1;margin:0">Auf dem Server muss <code>borg</code> verfügbar sein (eigener Server, BorgBase, Hetzner Storage Box …). Das Repository legt die Einrichtung auf den Nodes an, falls es noch fehlt.</p>
+      <p class="help span-all m-0">Auf dem Server muss <code>borg</code> verfügbar sein (eigener Server, BorgBase, Hetzner Storage Box …). Das Repository legt die Einrichtung auf den Nodes an, falls es noch fehlt.</p>
     </div>
     <div data-tt="restic" class="fields">
-      <label class="field" style="grid-column:1/-1">Repository<input name="restic_repo" value="{{ tcfg.restic_repo or '' }}" placeholder="sftp://u123456@u123456.your-storagebox.de:23//home/restic">
+      <label class="field span-all">Repository<input name="restic_repo" value="{{ tcfg.restic_repo or '' }}" placeholder="sftp://u123456@u123456.your-storagebox.de:23//home/restic">
         <span class="fhint">Wo das Restic-Repository liegt – Beispiele:<br>
           Hetzner Storage Box: <code>sftp://u123456@u123456.your-storagebox.de:23//home/restic</code><br>
           eigener SSH-Server: <code>sftp:restic@backup.lan:/srv/restic</code><br>
           S3 (Wasabi, Hetzner, MinIO …): <code>s3:https://s3.eu-central-1.wasabisys.com/firma-backup/restic</code><br>
           REST-Server: <code>rest:https://backup.firma.lan:8000/proxmox</code> · Backblaze: <code>b2:bucket:restic</code></span></label>
-      <p class="help" style="grid-column:1/-1;margin:0"><strong>Anmeldung bei sftp:</strong> entweder SSH-Schlüssel <em>oder</em> Passwort – eins von beiden ausfüllen. Mit Passwort spricht Restic über rclone mit dem Server (die Einrichtung installiert rclone mit).</p>
+      <p class="help span-all m-0"><strong>Anmeldung bei sftp:</strong> entweder SSH-Schlüssel <em>oder</em> Passwort – eins von beiden ausfüllen. Mit Passwort spricht Restic über rclone mit dem Server (die Einrichtung installiert rclone mit).</p>
       <label class="field">Passwort für den SSH-Zugang (nur sftp:){% if tcfg.restic_sftp_pass %} <span class="badge ok">gesetzt</span>{% endif %}<input name="restic_sftp_pass" type="password" autocomplete="new-password" value="{{ tin.restic_sftp_pass or '' }}" placeholder="{{ 'unverändert lassen' if tcfg.restic_sftp_pass else 'Passwort der Storage Box' }}">
         <span class="fhint">Passwort des Benutzers aus der Adresse, z. B. das der Storage Box (Hetzner Robot → Storage Box → Passwort). <strong>Nicht</strong> das Repository-Passwort aus Schritt 4.</span></label>
-      <label class="field" style="grid-column:1/-1">… oder privater SSH-Schlüssel (nur sftp:){% if tcfg.restic_key %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="restic_key" rows="3" placeholder="{{ 'unverändert lassen' if tcfg.restic_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}">{{ tin.restic_key or '' }}</textarea>
+      <label class="field span-all">… oder privater SSH-Schlüssel (nur sftp:){% if tcfg.restic_key %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="restic_key" rows="3" placeholder="{{ 'unverändert lassen' if tcfg.restic_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}">{{ tin.restic_key or '' }}</textarea>
         <span class="fhint">Sicherer als ein Passwort: <code>ssh-keygen -t ed25519 -N "" -f proxmox-restic</code>, Inhalt von <code>proxmox-restic</code> hier einfügen, den <code>.pub</code>-Teil beim Server hinterlegen (Storage Box: <code>cat proxmox-restic.pub | ssh -p 23 u123456@u123456.your-storagebox.de install-ssh-key</code>).</span></label>
-      <label class="field" style="grid-column:1/-1">Server-Schlüssel – alle Typen, je Zeile einer (nur sftp:)<textarea name="restic_known_host" rows="3" placeholder="ssh-ed25519 AAAA…&#10;ecdsa-sha2-nistp256 AAAA…&#10;ssh-rsa AAAA…">{{ tcfg.restic_known_host or '' }}</textarea>
+      <label class="field span-all">Server-Schlüssel – alle Typen, je Zeile einer (nur sftp:)<textarea name="restic_known_host" rows="3" placeholder="ssh-ed25519 AAAA…&#10;ecdsa-sha2-nistp256 AAAA…&#10;ssh-rsa AAAA…">{{ tcfg.restic_known_host or '' }}</textarea>
         <span class="fhint">„Server-Schlüssel abrufen“ trägt alle Schlüssel des Servers ein (ed25519, ECDSA, RSA – rclone braucht alle) und zeigt ihre Fingerabdrücke; mit dem Anbieter vergleichen (Hetzner veröffentlicht die Fingerabdrücke der Storage Boxen).</span></label>
       <div><button class="secondary small" type="submit" name="action" value="hostkey" formnovalidate>Server-Schlüssel abrufen</button></div>
-      <label class="field" style="grid-column:1/-1">Zugangsdaten als Umgebungsvariablen (nur S3, B2 …; je Zeile NAME=Wert){% if tcfg.restic_env %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="restic_env" rows="2" placeholder="{{ 'unverändert lassen' if tcfg.restic_env else 'AWS_ACCESS_KEY_ID=AKIA…
+      <label class="field span-all">Zugangsdaten als Umgebungsvariablen (nur S3, B2 …; je Zeile NAME=Wert){% if tcfg.restic_env %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="restic_env" rows="2" placeholder="{{ 'unverändert lassen' if tcfg.restic_env else 'AWS_ACCESS_KEY_ID=AKIA…
 AWS_SECRET_ACCESS_KEY=…' }}">{{ tin.restic_env or '' }}</textarea>
         <span class="fhint">S3: <code>AWS_ACCESS_KEY_ID=…</code> und <code>AWS_SECRET_ACCESS_KEY=…</code> · Backblaze: <code>B2_ACCOUNT_ID=…</code> und <code>B2_ACCOUNT_KEY=…</code> · REST-Server mit Anmeldung: Benutzer und Passwort in die Adresse (<code>rest:https://user:pass@…</code>). Bei sftp: leer lassen.</span></label>
     </div>
     <div data-tt="rclone" class="fields">
-      <label class="field" style="grid-column:1/-1">Rclone-Konfiguration (Abschnitt aus <code>rclone config show</code>){% if tcfg.rclone_config %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="rclone_config" rows="5" placeholder="{{ 'unverändert lassen' if tcfg.rclone_config else 'type = b2
+      <label class="field span-all">Rclone-Konfiguration (Abschnitt aus <code>rclone config show</code>){% if tcfg.rclone_config %} <span class="badge ok">gesetzt</span>{% endif %}<textarea name="rclone_config" rows="5" placeholder="{{ 'unverändert lassen' if tcfg.rclone_config else 'type = b2
 account = …
 key = …' }}">{{ tin.rclone_config or '' }}</textarea>
         <span class="fhint">Beispiel WebDAV: <code>type = webdav</code>, <code>url = https://cloud.firma.de/remote.php/dav/files/backup</code>, <code>vendor = nextcloud</code>, <code>user = backup</code>, <code>pass = …</code> (verschleiert mit <code>rclone obscure</code>).</span></label>
       <label class="field">Pfad / Bucket<input name="rclone_path" value="{{ tcfg.rclone_path or '' }}" placeholder="mein-bucket/proxmox">
         <span class="fhint">Ordner bzw. Bucket am Ziel, z. B. <code>mein-bucket/proxmox</code> oder <code>Backups/proxmox</code>.</span></label>
-      <p class="help" style="grid-column:1/-1;margin:0">Auf einem Rechner mit rclone das Ziel einrichten (<code>rclone config</code>), dann mit <code>rclone config show NAME</code> anzeigen und hier einfügen – den Namen in eckigen Klammern vergibt syschecker selbst.</p>
+      <p class="help span-all m-0">Auf einem Rechner mit rclone das Ziel einrichten (<code>rclone config</code>), dann mit <code>rclone config show NAME</code> anzeigen und hier einfügen – den Namen in eckigen Klammern vergibt syschecker selbst.</p>
     </div>
   </div></div>
 
@@ -265,19 +265,19 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
         <span class="fhint">Höchstens so schnell lädt der Node hoch – z. B. <code>50</code>, damit die Leitung tagsüber frei bleibt. Leer = unbegrenzt.</span></label>
       <label class="field">Upload-Zeitfenster für geplante Läufe<input name="window" value="{{ tcfg.window or '' }}" placeholder="jederzeit" pattern="\s*([01]?\d|2[0-3]):[0-5]\d\s*(-|–)\s*([01]?\d|2[0-3]):[0-5]\d\s*">
         <span class="fhint">z. B. <code>22:00-06:00</code>: Pläne mit diesem Ziel starten nur in diesem Zeitraum; liegt die Plan-Uhrzeit davor, wartet der Lauf bis 22:00. Von Hand gestartete Sicherungen („▶ Jetzt“, „Jetzt sichern“) laufen sofort, ein begonnener Lauf wird nicht abgebrochen. Leer = jederzeit.</span></label>
-      <label class="field" data-tt="borg restic sftp" style="grid-column:1/-1">Hetzner-API-Token (nur Hetzner Storage Box, optional){% if tcfg.hetzner_token %} <span class="badge ok">gesetzt</span>{% endif %}<input name="hetzner_token" type="password" autocomplete="off" value="{{ tin.hetzner_token or '' }}" placeholder="{{ 'unverändert lassen' if tcfg.hetzner_token else 'Token aus der Hetzner Console' }}">
+      <label class="field span-all" data-tt="borg restic sftp">Hetzner-API-Token (nur Hetzner Storage Box, optional){% if tcfg.hetzner_token %} <span class="badge ok">gesetzt</span>{% endif %}<input name="hetzner_token" type="password" autocomplete="off" value="{{ tin.hetzner_token or '' }}" placeholder="{{ 'unverändert lassen' if tcfg.hetzner_token else 'Token aus der Hetzner Console' }}">
         <span class="fhint">Damit zeigt syschecker die gebuchte Größe, den freien Platz und was die Snapshots der Box belegen – genau so, wie Hetzner es abrechnet. Anlegen in der Hetzner Console im Projekt der Storage Box unter <em>Sicherheit → API-Tokens</em>, Berechtigung <em>Lesen</em> genügt. Das Token bleibt auf dem syschecker-Server.</span></label>
-      {% if tcfg.hetzner_token %}<label class="check" data-tt="borg restic sftp" style="grid-column:1/-1"><input type="checkbox" name="hetzner_token_clear" value="1"> Hetzner-API-Token entfernen</label>{% endif %}
+      {% if tcfg.hetzner_token %}<label class="check span-all" data-tt="borg restic sftp"><input type="checkbox" name="hetzner_token_clear" value="1"> Hetzner-API-Token entfernen</label>{% endif %}
     </div>
     <label class="check" data-tt="borg restic"><input type="checkbox" name="raw" value="1" {{ 'checked' if (tcfg.raw if tcfg.raw is defined else is_new) }}> VM-Platten als Rohabbilder sichern (empfohlen – noch weniger Daten je Lauf)</label>
-    <p class="help" data-tt="borg restic" style="margin:0">Statt der Sicherungsdatei (.vma) entpackt der Node jede Platte als eigene Datei und sichert diese. Unveränderte Blöcke stehen dann jedes Mal an derselben Stelle und werden sicher wiedererkannt – bei VMs mit wenig Änderungen gehen täglich oft nur noch wenige Prozent über die Leitung. Braucht während der Sicherung zusätzlich so viel Platz in der Zwischenablage wie die Sicherung selbst; reicht er nicht, wird wie bisher die .vma-Datei gesichert. Beim Zurückholen setzt syschecker die Platten wieder zu einer normalen Proxmox-Sicherung zusammen. Gilt für VMs (Container werden immer als Archiv gesichert). Die erste Sicherung danach überträgt einmal alles neu.</p>
-    <p class="help" style="margin:0"><strong>Prüfung der Kopie:</strong> Nach jedem Upload vergleicht der Node die Größe der Datei am Ziel. Alle paar Tage prüft er gründlich – Borg mit <code>borg check</code>, Restic mit <code>restic check</code> (liest jedes Mal 5 % der Daten, über die Wochen alles), bei den übrigen Zielen, ob die Sicherungen vorhanden und lesbar sind. Fehler meldet syschecker („Backup oder Backup-Kopie fehlgeschlagen“).</p>
+    <p class="help m-0" data-tt="borg restic">Statt der Sicherungsdatei (.vma) entpackt der Node jede Platte als eigene Datei und sichert diese. Unveränderte Blöcke stehen dann jedes Mal an derselben Stelle und werden sicher wiedererkannt – bei VMs mit wenig Änderungen gehen täglich oft nur noch wenige Prozent über die Leitung. Braucht während der Sicherung zusätzlich so viel Platz in der Zwischenablage wie die Sicherung selbst; reicht er nicht, wird wie bisher die .vma-Datei gesichert. Beim Zurückholen setzt syschecker die Platten wieder zu einer normalen Proxmox-Sicherung zusammen. Gilt für VMs (Container werden immer als Archiv gesichert). Die erste Sicherung danach überträgt einmal alles neu.</p>
+    <p class="help m-0"><strong>Prüfung der Kopie:</strong> Nach jedem Upload vergleicht der Node die Größe der Datei am Ziel. Alle paar Tage prüft er gründlich – Borg mit <code>borg check</code>, Restic mit <code>restic check</code> (liest jedes Mal 5 % der Daten, über die Wochen alles), bei den übrigen Zielen, ob die Sicherungen vorhanden und lesbar sind. Fehler meldet syschecker („Backup oder Backup-Kopie fehlgeschlagen“).</p>
   </div></div>
 
   <div class="step" data-tt="s3 sftp ftp borg restic rclone"><div class="step-n">4</div><div class="step-body"><div class="step-t">🔒 Verschlüsselung</div>
-    <p class="help enc-how" data-tt="s3 sftp ftp rclone" style="margin:0">Verschlüsselt wird auf dem Node vor dem Upload (AES-256 mit openssl) – der Anbieter sieht nur <code>.enc</code>-Dateien.</p>
-    <p class="help enc-how" data-tt="borg" style="margin:0">Borg verschlüsselt selbst (<code>repokey-blake2</code>): Der Schlüssel liegt im Repository, geschützt durch die Passphrase. Die Einrichtung exportiert ihn zusätzlich nach <code>/etc/syschecker/</code> – beides sicher aufheben.</p>
-    <p class="help enc-how" data-tt="restic" style="margin:0">Restic verschlüsselt <strong>immer</strong> (AES-256) – das Passwort des Repositorys ist Pflicht.</p>
+    <p class="help enc-how m-0" data-tt="s3 sftp ftp rclone">Verschlüsselt wird auf dem Node vor dem Upload (AES-256 mit openssl) – der Anbieter sieht nur <code>.enc</code>-Dateien.</p>
+    <p class="help enc-how m-0" data-tt="borg">Borg verschlüsselt selbst (<code>repokey-blake2</code>): Der Schlüssel liegt im Repository, geschützt durch die Passphrase. Die Einrichtung exportiert ihn zusätzlich nach <code>/etc/syschecker/</code> – beides sicher aufheben.</p>
+    <p class="help enc-how m-0" data-tt="restic">Restic verschlüsselt <strong>immer</strong> (AES-256) – das Passwort des Repositorys ist Pflicht.</p>
     <div class="choices enc-choice">
       <label class="choice"><input type="radio" name="encrypt" value="on" {{ 'checked' if ((tin.encrypt or 'on') == 'on' if tin else (tcfg.encrypt_pass or is_new)) }}><span><strong>🔒 Verschlüsseln (empfohlen)</strong><small>Vor dem Upload auf dem Node – der Anbieter sieht nur verschlüsselte Dateien (.enc).</small></span></label>
       <label class="choice enc-off"><input type="radio" name="encrypt" value="off" {{ 'checked' if (tin.encrypt == 'off' if tin else (not tcfg.encrypt_pass and not is_new and t.type != 'restic')) }}><span><strong>Unverschlüsselt</strong><small>Nur sinnvoll, wenn das Ziel in deinem eigenen, geschützten Netz liegt.</small></span></label>
@@ -285,8 +285,8 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
     <div class="enc-fields fields">
       <label class="field"><span class="enc-label">Passphrase</span>{% if tcfg.encrypt_pass %} <span class="badge ok">gesetzt</span>{% endif %}<input name="encrypt_pass" type="password" autocomplete="new-password" minlength="12" value="{{ tin.encrypt_pass or '' }}" placeholder="{{ 'unverändert lassen' if tcfg.encrypt_pass else 'mindestens 12 Zeichen' }}"></label>
       <label class="field">Passphrase wiederholen<input name="encrypt_pass2" type="password" autocomplete="new-password" value="{{ tin.encrypt_pass2 or '' }}" placeholder="{{ 'nur bei neuer Passphrase' if tcfg.encrypt_pass else '' }}"></label>
-      <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="secondary small" id="gen-pass">Sichere Passphrase erzeugen</button><code id="gen-out" class="mono" style="display:none"></code><button type="button" class="secondary small" id="gen-copy" data-copy-from="gen-out" style="display:none">Kopieren</button></div>
-      <p class="help" style="grid-column:1/-1;margin:0"><strong>Gut aufheben</strong> (z. B. im Passwort-Manager) – ohne Passphrase lässt sich keine Sicherung wiederherstellen, auch nicht von uns. Verfahren: AES-256 (<code>openssl enc -aes-256-cbc -pbkdf2 -iter 200000</code>). Entschlüsseln: <code>openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in DATEI.enc -out DATEI</code>. Nach einer Änderung „Einrichtung auf den Nodes“ erneut ausführen.</p>
+      <div class="span-all" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="secondary small" id="gen-pass">Sichere Passphrase erzeugen</button><code id="gen-out" class="mono" style="display:none"></code><button type="button" class="secondary small" id="gen-copy" data-copy-from="gen-out" style="display:none">Kopieren</button></div>
+      <p class="help span-all m-0"><strong>Gut aufheben</strong> (z. B. im Passwort-Manager) – ohne Passphrase lässt sich keine Sicherung wiederherstellen, auch nicht von uns. Verfahren: AES-256 (<code>openssl enc -aes-256-cbc -pbkdf2 -iter 200000</code>). Entschlüsseln: <code>openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in DATEI.enc -out DATEI</code>. Nach einer Änderung „Einrichtung auf den Nodes“ erneut ausführen.</p>
     </div>
   </div></div>
   <datalist id="vmstorages">{% for s in storages %}<option value="{{ s }}">{% endfor %}</datalist>
@@ -350,7 +350,7 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
     </div></details>
   </div></div>
   <div class="step" data-k="backup"><div class="step-n">3</div><div class="step-body"><div class="step-t">Wohin?</div>
-    {% if not targets %}<p class="muted" style="margin:0">Noch keine Sicherungsziele – <a href="/vm-policies?target=new">zuerst ein Ziel anlegen</a>.</p>{% endif %}
+    {% if not targets %}<p class="muted m-0">Noch keine Sicherungsziele – <a href="/vm-policies?target=new">zuerst ein Ziel anlegen</a>.</p>{% endif %}
     <div class="fields">
       <label class="field">Backup-Ziel<select name="target1_id"><option value="">– wählen –</option>{% for t in targets %}<option value="{{ t.id }}" {{ 'selected' if p.target1_id == t.id }}>{{ t.name }} ({{ TTYPES[t.type] }}{{ ', verschlüsselt' if t.type != 'pve' and (t.cfg.encrypt_pass or t.type == 'restic') }})</option>{% endfor %}</select>
         <span class="fhint">Jedes Ziel geht – auch direkt extern (z. B. Restic auf der Hetzner Storage Box): Proxmox sichert dann auf die Zwischenablage des Ziels, der Node lädt hoch.</span></label>
@@ -363,7 +363,7 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
     <label class="field">Snapshots je VM<input name="keep" type="number" min="1" max="365" value="{{ p.keep or 7 }}"></label>
   </div></div>
   <div class="step" data-k="restore_test"><div class="step-n">3</div><div class="step-body"><div class="step-t">Wie testen?</div>
-    <p class="help" style="margin:0">Je Lauf werden die VMs geprüft, deren letzter Test am längsten her ist: neuestes Backup als neue VM zurückspielen (Netzwerkkarten getrennt, neue MAC und Hardware-UUID), starten, warten bis das Gastsystem über den QEMU-Guest-Agent antwortet (ohne Agent: nur ob sie läuft), dann stoppen und löschen.</p>
+    <p class="help m-0">Je Lauf werden die VMs geprüft, deren letzter Test am längsten her ist: neuestes Backup als neue VM zurückspielen (Netzwerkkarten getrennt, neue MAC und Hardware-UUID), starten, warten bis das Gastsystem über den QEMU-Guest-Agent antwortet (ohne Agent: nur ob sie läuft), dann stoppen und löschen.</p>
     <div class="fields">
       <label class="field">Sicherungen von<select name="restore_source">
         <option value="0">Proxmox (Backup-Storages und PBS)</option>

@@ -8,7 +8,7 @@
 
 {% call sec.explain('Kurz erklärt') %}
   <p>Dateien wie die Einstellungen der Fernanmeldung, die Liste der Admins oder die Paketquellen ändern sich selten. Eine unerwartete Änderung kann ein Hinweis auf einen Einbruch oder eine vergessene Umstellung sein. Zu jeder Änderung gibt es die genauen Unterschiede (<span class="ok-text">grün</span> = hinzugefügt, <span class="crit-text">rot</span> = entfernt). Kam sie vermutlich von einem syschecker-Job, steht das dabei.</p>
-  <p class="muted" style="margin:0">Geheimnisse (Passwörter, Schlüssel) werden nie übertragen – dort sieht syschecker nur, <em>dass</em> sich etwas geändert hat.</p>
+  <p class="muted m-0">Geheimnisse (Passwörter, Schlüssel) werden nie übertragen – dort sieht syschecker nur, <em>dass</em> sich etwas geändert hat.</p>
 {% endcall %}
 
 <div class="kpis kpis-4 kv-conv">
@@ -33,7 +33,7 @@
           <span class="badge {{ 'warn' if c.kind in ('changed', 'permissions') else 'crit' if c.kind == 'removed' else 'ok' }}">{{ {'changed': 'geändert', 'added': 'neu', 'removed': 'gelöscht', 'permissions': 'Rechte/Besitzer'}.get(c.kind, c.kind) }}</span></div>
         <div class="rl-sub rl-mono">{{ c.path }}</div>
         {% if c.cause %}<div class="rl-sub">{{ c.cause }}</div>{% endif %}
-        {% if c.diff %}<details style="margin-top:4px"><summary class="muted" style="font-size:12.5px;cursor:pointer">Unterschiede ansehen</summary><pre class="diff" style="max-height:400px;overflow:auto">{% for ln in c.diff.splitlines() %}<span style="{{ 'color:var(--ok)' if ln.startswith('+') and not ln.startswith('+++') else 'color:var(--crit)' if ln.startswith('-') and not ln.startswith('---') else '' }}">{{ ln }}</span>
+        {% if c.diff %}<details style="margin-top:4px"><summary class="muted fs-sm" style="cursor:pointer">Unterschiede ansehen</summary><pre class="diff" style="max-height:400px;overflow:auto">{% for ln in c.diff.splitlines() %}<span style="{{ 'color:var(--ok)' if ln.startswith('+') and not ln.startswith('+++') else 'color:var(--crit)' if ln.startswith('-') and not ln.startswith('---') else '' }}">{{ ln }}</span>
 {% endfor %}</pre></details>{% endif %}</div>
       <div><a class="hchip" href="/hosts/{{ c.host_id }}?tab=files">{{ c.hostname }}</a></div>
     </div>
@@ -44,15 +44,15 @@
 <section class="ptab" id="liste">
   {% if can('admin') %}
   <form method="post" action="/files/patterns" class="panel">
-    <h2 style="margin-top:0">Welche Dateien beobachtet werden</h2>
-    <p class="muted" style="margin-top:0">Ein Muster pro Zeile, nur unter <code>/etc/</code>; <code>*</code> steht für beliebige Namen. Gerade gilt die {{ 'eigene Liste' if custom else 'Standardliste' }}.</p>
+    <h2 class="mt-0">Welche Dateien beobachtet werden</h2>
+    <p class="muted mt-0">Ein Muster pro Zeile, nur unter <code>/etc/</code>; <code>*</code> steht für beliebige Namen. Gerade gilt die {{ 'eigene Liste' if custom else 'Standardliste' }}.</p>
     <textarea name="patterns" rows="14" class="mono" aria-label="Muster">{{ patterns }}</textarea>
-    <p class="muted" style="font-size:12px">Dateien außerhalb von /etc nur direkt an der Maschine in <code>agent.conf</code> (<code>watch_files = /opt/app/config.yml</code>). Für Geheimnisse (<code>shadow</code>, <code>*.key</code>, <code>*.pem</code>, <code>*/private/*</code>, Namen mit „secret“, „password“, „token“) nur die Prüfsumme.</p>
+    <p class="muted fs-sm">Dateien außerhalb von /etc nur direkt an der Maschine in <code>agent.conf</code> (<code>watch_files = /opt/app/config.yml</code>). Für Geheimnisse (<code>shadow</code>, <code>*.key</code>, <code>*.pem</code>, <code>*/private/*</code>, Namen mit „secret“, „password“, „token“) nur die Prüfsumme.</p>
     <div class="form-row"><button type="submit">Speichern</button>
       {% if custom %}<button type="submit" name="reset" value="1" class="secondary">Standardliste wiederherstellen</button>{% endif %}</div>
   </form>
   {% else %}
-  <div class="panel"><h2 style="margin-top:0">Welche Dateien beobachtet werden</h2><pre>{{ patterns }}</pre></div>
+  <div class="panel"><h2 class="mt-0">Welche Dateien beobachtet werden</h2><pre>{{ patterns }}</pre></div>
   {% endif %}
 </section>
 {% endblock %}

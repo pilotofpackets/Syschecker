@@ -15,7 +15,7 @@ Sie werden nur aufgelistet – nie angefasst. Aufnehmen: Windows per GPO-Skript 
 „Fremd“ markierte Geräte bekommen nie einen Agent. Quellen einrichten: {% if can('admin') %}<a href="/settings/discovery">Verwaltung → Erkennung (AD, DHCP)</a>{% else %}Verwaltung → Erkennung (Admins){% endif %}.</p>
 {% if not configured %}<div class="note">Keine Quelle eingeschaltet – die Liste wird nicht mehr abgeglichen.{% if can('admin') %} <a class="btn small" href="/settings/discovery">Quellen einrichten</a>{% endif %}</div>{% endif %}
 
-{% if sources %}<p style="font-size:13px">{% for s in sources %}<span class="badge {{ 'ok' if s.ok else 'crit' }}" title="{{ s.error }}">{{ s.source }}</span> {{ s.count }} · {{ s.last_run|ago }}{% if not s.ok %} <span class="muted">{{ s.error[:120] }}</span>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% if sources %}<p class="fs-13">{% for s in sources %}<span class="badge {{ 'ok' if s.ok else 'crit' }}" title="{{ s.error }}">{{ s.source }}</span> {{ s.count }} · {{ s.last_run|ago }}{% if not s.ok %} <span class="muted">{{ s.error[:120] }}</span>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
 
 <div class="panel">
   <div style="margin-bottom:8px">{% for k, v in FILTERS.items() %}<a class="btn small {{ '' if flt == k else 'secondary' }}" href="/discovery?filter={{ k }}">{{ v }} ({{ counts[k] }})</a> {% endfor %}</div>
@@ -23,18 +23,18 @@ Sie werden nur aufgelistet – nie angefasst. Aufnehmen: Windows per GPO-Skript 
     <tr><th>Name</th><th>IP / MAC</th><th>System / Hersteller</th><th>Quelle</th><th>Zuletzt</th><th>Agent</th><th></th></tr>
     {% for d in rows %}
     <tr style="{{ 'opacity:.6' if d.status != 'new' }}">
-      <td><strong>{{ d.hostname or '–' }}</strong>{% if d.fqdn %}<div class="muted mono" style="font-size:11px">{{ d.fqdn }}</div>{% endif %}
+      <td><strong>{{ d.hostname or '–' }}</strong>{% if d.fqdn %}<div class="muted mono fs-xs">{{ d.fqdn }}</div>{% endif %}
         {% if d.status != 'new' %} <span class="badge {{ 'crit' if d.status == 'foreign' else '' }}">{{ STATUSES[d.status] }}</span>{% endif %}
-        {% if d.note %}<div class="muted" style="font-size:11px">{{ d.note }}</div>{% endif %}</td>
-      <td class="mono" style="font-size:12px">{{ d.ip or '–' }}<div class="muted">{{ d.mac }}</div></td>
-      <td style="font-size:13px">{{ d.os or '–' }}{% if d.vendor %}<div class="muted" style="font-size:11px">{{ d.vendor }}</div>{% endif %}
-        {% if d.ad_dn %}<div class="muted" style="font-size:11px" title="{{ d.ad_dn }}">AD{% if not d.ad_enabled %} (deaktiviert){% endif %}{% if d.ad_last_logon %} · letzte Anmeldung {{ d.ad_last_logon|dt }}{% endif %}</div>{% endif %}</td>
-      <td style="font-size:12px">{{ d.sources.replace(',', ', ') }}</td>
+        {% if d.note %}<div class="muted fs-xs">{{ d.note }}</div>{% endif %}</td>
+      <td class="mono fs-sm">{{ d.ip or '–' }}<div class="muted">{{ d.mac }}</div></td>
+      <td class="fs-13">{{ d.os or '–' }}{% if d.vendor %}<div class="muted fs-xs">{{ d.vendor }}</div>{% endif %}
+        {% if d.ad_dn %}<div class="muted fs-xs" title="{{ d.ad_dn }}">AD{% if not d.ad_enabled %} (deaktiviert){% endif %}{% if d.ad_last_logon %} · letzte Anmeldung {{ d.ad_last_logon|dt }}{% endif %}</div>{% endif %}</td>
+      <td class="fs-sm">{{ d.sources.replace(',', ', ') }}</td>
       <td>{{ d.last_seen|ago }}</td>
-      <td>{% if d.host_id %}<a href="/hosts/{{ d.host_id }}">{{ d.host_name or 'Host' }}</a> <span class="muted" style="font-size:11px">{{ 'Client' if d.host_role == 'client' else 'Server' }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-      <td style="white-space:nowrap">{% if can('operator') and not d.host_id %}
+      <td>{% if d.host_id %}<a href="/hosts/{{ d.host_id }}">{{ d.host_name or 'Host' }}</a> <span class="muted fs-xs">{{ 'Client' if d.host_role == 'client' else 'Server' }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td class="nowrap">{% if can('operator') and not d.host_id %}
         {% if d.status == 'new' and 'windows' not in (d.os or '').lower() and d.ip %}<a class="btn small" href="/clients/push?device={{ d.id }}">per SSH aufnehmen</a>{% endif %}
-        <details style="display:inline-block"><summary class="muted" style="font-size:12px;cursor:pointer">Status</summary>
+        <details style="display:inline-block"><summary class="muted fs-sm" style="cursor:pointer">Status</summary>
           <form method="post" action="/discovery/{{ d.id }}/status" class="form-row"><input type="hidden" name="back" value="{{ flt }}">
             <select name="status">{% for k, v in STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if d.status == k }}>{{ v }}</option>{% endfor %}</select>
             <input name="note" value="{{ d.note }}" placeholder="Notiz (z. B. Drucker, Gast-WLAN)" style="width:180px"><button class="small" type="submit">ok</button></form></details>{% endif %}</td></tr>

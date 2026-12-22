@@ -69,8 +69,8 @@
 <form method="get" id="csvform">
   <div class="export-head">
     <div>
-      <h2 class="section-title" style="margin:0">Daten-Export</h2>
-      <div class="muted" style="font-size:13px">CSV öffnet direkt in Excel oder LibreOffice · JSON für Skripte · per API: <code>GET /api/v1/exports/{art}</code></div>
+      <h2 class="section-title m-0">Daten-Export</h2>
+      <div class="muted fs-13">CSV öffnet direkt in Excel oder LibreOffice · JSON für Skripte · per API: <code>GET /api/v1/exports/{art}</code></div>
     </div>
     <div class="export-filter">
       <select name="group" aria-label="Hosts"><option value="">alle Hosts</option>{% for g in host_groups %}<option>{{ g.name }}</option>{% endfor %}</select>

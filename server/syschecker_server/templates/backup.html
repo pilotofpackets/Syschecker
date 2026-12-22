@@ -30,7 +30,7 @@
     <label class="lbl" for="b_pp2">Wiederholen</label><div class="ctl"><input id="b_pp2" name="passphrase2" type="password" autocomplete="new-password"></div>
     {% endif %}
   </div>
-  <p class="help" style="margin-top:12px">Wiederherstellen: <code>SYSCHECKER_BACKUP_PASSPHRASE=… syschecker-server restore datei.tar.gz.enc</code> · nur entschlüsseln: <code>syschecker-server decrypt-backup datei.enc ziel.tar.gz</code></p>
+  <p class="help mt-12">Wiederherstellen: <code>SYSCHECKER_BACKUP_PASSPHRASE=… syschecker-server restore datei.tar.gz.enc</code> · nur entschlüsseln: <code>syschecker-server decrypt-backup datei.enc ziel.tar.gz</code></p>
   <div class="form-actions"><button type="submit">Speichern</button></div>
 </form>
 </section>
@@ -72,7 +72,7 @@
       <span class="lbl">Secret Key {% if off.s3_secret_key %}<span class="badge ok">gespeichert</span>{% endif %}</span><div class="ctl"><input name="s3_secret_key" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if off.s3_secret_key else '' }}"></div>
       <span class="lbl"></span><div class="ctl"><label class="check"><input type="checkbox" name="s3_sse" value="1" {{ 'checked' if off.s3_sse }}> serverseitig verschlüsseln (SSE AES256)</label></div>
     </div>
-  <p class="help" style="margin-top:12px">SFTP nutzt OpenSSH (<code>sftp</code>), SMB nutzt <code>smbclient</code> – im Docker-Image enthalten; ohne Docker ggf. <code>openssh-client</code> bzw. <code>smbclient</code> installieren. Im SFTP-Ziel nur Schreibrechte für diesen einen Ordner vergeben.</p>
+  <p class="help mt-12">SFTP nutzt OpenSSH (<code>sftp</code>), SMB nutzt <code>smbclient</code> – im Docker-Image enthalten; ohne Docker ggf. <code>openssh-client</code> bzw. <code>smbclient</code> installieren. Im SFTP-Ziel nur Schreibrechte für diesen einen Ordner vergeben.</p>
   <div class="form-actions" style="flex-wrap:wrap">
     <button type="submit">Speichern</button>
     <button type="submit" class="secondary" name="action" value="test">Speichern und testen</button>

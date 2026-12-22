@@ -23,12 +23,12 @@
 <div class="filterbar">
   <form method="get">
     <div class="searchbox"><input name="q" value="{{ q }}" placeholder="IP, MAC, Maschine oder Subnetz" aria-label="Adressen durchsuchen"></div>
-    <label class="check" style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="show_virtual" value="1" {{ 'checked' if show_virtual }} onchange="this.form.requestSubmit()"> auch Docker-/VM-Bridges und Link-Local</label>
+    <label class="check fs-13" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="show_virtual" value="1" {{ 'checked' if show_virtual }} onchange="this.form.requestSubmit()"> auch Docker-/VM-Bridges und Link-Local</label>
   </form>
 </div>
 {% for s in subnets %}
 <div class="panel">
-  <div class="toolbar"><h2 style="margin:0" class="mono">{{ s.network }}</h2>
+  <div class="toolbar"><h2 class="mono m-0">{{ s.network }}</h2>
     {% if s.ipam %}<span class="badge" title="Netz aus dem IPAM">{{ s.ipam.name }}{% if s.ipam.vlan %} · VLAN {{ s.ipam.vlan }}{% endif %}</span>{% endif %}
     <span class="muted">{{ (s.used)|count('Adresse|Adressen') }} belegt{% if s.size %} von {{ s.size }}{% endif %}</span></div>
   <table>
@@ -46,7 +46,7 @@
 <section class="ptab" id="dns">
 <div class="cols">
   <div class="panel">
-    <h2 style="margin-top:0">DNS-Konfiguration</h2>
+    <h2 class="mt-0">DNS-Konfiguration</h2>
     <table>{% for key, hosts in dns_groups %}<tr><td class="mono">{{ key }}</td><td>{% for h in hosts %}<a href="/hosts/{{ h.id }}?tab=network">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endfor %}</table>
     <h2>Default-Gateways</h2>
     <table>{% for key, hosts in gateways %}<tr><td class="mono">{{ key }}</td><td>{% for h in hosts %}<a href="/hosts/{{ h.id }}?tab=network">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endfor %}</table>
@@ -89,7 +89,7 @@
 <section class="ptab" id="ports">
 <div class="cols">
   <div class="panel">
-    <h2 style="margin-top:0">Offene Ports (ohne nur-lokal)</h2>
+    <h2 class="mt-0">Offene Ports (ohne nur-lokal)</h2>
     <table>
       <tr><th class="num">Port</th><th>Protokoll</th><th class="num">Hosts</th><th>Prozesse</th></tr>
       {% for p in ports %}<tr><td class="num"><strong>{{ p.port }}</strong></td><td>{{ p.proto }}</td><td class="num">{{ p.hosts }}</td><td class="muted">{{ (p.processes or '').replace(',', ', ') }}</td></tr>{% endfor %}

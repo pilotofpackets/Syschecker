@@ -22,7 +22,7 @@
 </div>
 {% elif can('admin') %}
 <details class="fold"><summary>Freigegebene Verzeichnisse <span class="muted mono">{{ git_found.roots|join(' ') }}</span></summary><div class="fold-body">
-  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="roots-form" style="margin:0" data-confirm="Freigegebene Verzeichnisse auf {{ host.hostname }} ändern?">
+  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="roots-form m-0" data-confirm="Freigegebene Verzeichnisse auf {{ host.hostname }} ändern?">
     {{ m.replist('git-roots', 'roots', git_found.roots, '/var/www', '+ weiteres Verzeichnis') }}
     <p class="help" style="margin:2px 0 0">Bis zu 10 Verzeichnisse. Sie müssen noch nicht existieren. Alle entfernen = Git-Projekte auf diesem Server sperren.</p>
     <div><button type="submit" class="secondary">Übernehmen</button></div>
@@ -60,11 +60,11 @@
     {% if st.dirty %}<dt>Lokale Änderungen</dt><dd>{{ (st.dirty)|count('Datei|Dateien') }} – ein Pull wird verweigert, bis sie eingecheckt oder verworfen sind</dd>{% endif %}
     {% if st.fetch_error %}<dt>Fehler</dt><dd style="color:var(--crit)">{{ st.fetch_error }}
       {% if 'Username' in st.fetch_error or 'askpass' in st.fetch_error %}<div class="help" style="color:var(--text)">Das Repository ist privat und hängt an einer https-Adresse – dafür bräuchte Git Benutzername und Passwort. Private Repositories gehen nur per SSH. Unten unter <em>Zugang zu GitHub</em> den Deploy-Key mit Haken <strong>„https-Adresse auf SSH umstellen“</strong> anlegen und bei GitHub eintragen, dann abgleichen.</div>{% endif %}</dd>{% endif %}
-    {% if p.last_error %}<dt>Letzter Auftrag</dt><dd><span class="badge crit">{{ JOB_TYPES.get(p.last_job_type, p.last_job_type) }} fehlgeschlagen</span> <span class="mono" style="font-size:12px">{{ p.last_error }}</span> · <a href="/jobs/{{ p.last_job_id }}">Details</a></dd>{% endif %}
+    {% if p.last_error %}<dt>Letzter Auftrag</dt><dd><span class="badge crit">{{ JOB_TYPES.get(p.last_job_type, p.last_job_type) }} fehlgeschlagen</span> <span class="mono fs-sm">{{ p.last_error }}</span> · <a href="/jobs/{{ p.last_job_id }}">Details</a></dd>{% endif %}
     <dt>Repository</dt><dd class="mono">{{ st.remote or p.clone_url or '–' }}</dd>
     <dt>Läuft als</dt><dd>{{ p.run_as or st.run_as or 'Besitzer des Verzeichnisses' }}</dd>
     <dt>Startskript</dt><dd>{% if p.script %}<span class="mono">{{ p.script }}</span>{% if p.script_root %} <span class="badge warn">als root</span>{% endif %} <span class="muted">({{ 'nach jedem Pull' if p.script_always else 'nur bei neuem Stand' }}, max. {{ p.script_timeout }} s)</span>{% else %}<span class="muted">keins</span>{% endif %}</dd>
-    <dt>Prüfung danach</dt><dd>{% if p.checks %}<span class="mono" style="font-size:12px">{{ p.checks|replace('\n', ' · ') }}</span>{% else %}<span class="muted">laufende Dienste</span>{% endif %}{% if p.guard_block_sha %} <span class="badge warn" title="nach fehlgeschlagener Funktionsprüfung zurückgespielt">Stand {{ p.guard_block_sha[:8] }} gesperrt</span>{% endif %}</dd>
+    <dt>Prüfung danach</dt><dd>{% if p.checks %}<span class="mono fs-sm">{{ p.checks|replace('\n', ' · ') }}</span>{% else %}<span class="muted">laufende Dienste</span>{% endif %}{% if p.guard_block_sha %} <span class="badge warn" title="nach fehlgeschlagener Funktionsprüfung zurückgespielt">Stand {{ p.guard_block_sha[:8] }} gesperrt</span>{% endif %}</dd>
     <dt>Automatisch</dt><dd>{{ GIT_INTERVALS[p.interval_min] }}{% if p.interval_min %} abgleichen, dann {{ GIT_ACTIONS[p.action] }}{% endif %}</dd>
     <dt>Zuletzt</dt><dd>{% if p.checked_at %}abgeglichen {{ p.checked_at|dt }}{% else %}noch nicht abgeglichen{% endif %}{% if p.last_pull_at %} · aktualisiert {{ p.last_pull_at|dt }} {% if p.last_pull_ok %}<span class="badge ok">ok</span>{% else %}<span class="badge crit">fehlgeschlagen</span>{% endif %}{% endif %}
       {% if p.last_job_id %} · <a href="/jobs/{{ p.last_job_id }}">letzter Job</a>{% endif %}</dd>
@@ -82,20 +82,20 @@
           {% if c.files %}<details class="commit-files"><summary class="muted">{{ (c.files_total)|count('Datei|Dateien') }}</summary>
             <ul>{% for f in c.files %}<li><span class="file-st st-{{ f.status }}">{{ f.status }}</span> <span class="mono">{{ f.path }}</span></li>{% endfor %}
             {% if c.files_total > c.files|length %}<li class="muted">… und {{ c.files_total - c.files|length }} weitere</li>{% endif %}</ul></details>{% endif %}</td>
-        <td>{{ c.author }}</td><td style="white-space:nowrap">{{ c.time|dt }}</td>
-        {% if can('operator') %}<td style="white-space:nowrap"><form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} bis {{ c.sha[:8] }} aktualisieren ({{ loop.revindex }} von {{ (st.behind)|count('Commit|Commits') }}){{ ' und ' ~ p.script ~ ' ausführen' if p.script }}?"><input type="hidden" name="target" value="{{ c.sha }}"><button class="small {{ '' if loop.first else 'secondary' }}" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>{{ 'alle holen' if loop.first else 'bis hierher' }}</button></form></td>{% endif %}
+        <td>{{ c.author }}</td><td class="nowrap">{{ c.time|dt }}</td>
+        {% if can('operator') %}<td class="nowrap"><form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} bis {{ c.sha[:8] }} aktualisieren ({{ loop.revindex }} von {{ (st.behind)|count('Commit|Commits') }}){{ ' und ' ~ p.script ~ ' ausführen' if p.script }}?"><input type="hidden" name="target" value="{{ c.sha }}"><button class="small {{ '' if loop.first else 'secondary' }}" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>{{ 'alle holen' if loop.first else 'bis hierher' }}</button></form></td>{% endif %}
       </tr>
       {% endfor %}
     </table>
     <p class="help" style="margin-bottom:0">Commits bauen aufeinander auf: „bis hierher“ holt diesen Commit und alle älteren darunter, die neueren bleiben vorerst draußen. Danach läuft das Startskript wie beim Aktualisieren.{% if st.behind > st.incoming|length %} Angezeigt werden die neuesten {{ st.incoming|length }}.{% endif %}</p>
     {% else %}
-    <p class="muted" style="margin:0">Die Liste der neuen Commits meldet der Agent ab Version 0.11.9 – Agent aktualisieren, dann „Jetzt abgleichen“.</p>
+    <p class="muted m-0">Die Liste der neuen Commits meldet der Agent ab Version 0.11.9 – Agent aktualisieren, dann „Jetzt abgleichen“.</p>
     {% endif %}
   </div></details>
   {% endif %}
 
   <details class="fold" {{ 'open' if st.fetch_error and ('Username' in st.fetch_error or 'askpass' in st.fetch_error) }}><summary>Zugang zu GitHub (Deploy-Key)</summary><div class="fold-body">
-    <p class="help" style="margin-top:0"><strong>Öffentliches Repository:</strong> https-Adresse reicht, kein Schlüssel nötig. <strong>Privates Repository:</strong> nur per SSH mit Deploy-Key – Benutzername, Passwort oder Token nimmt syschecker nicht an.</p>
+    <p class="help mt-0"><strong>Öffentliches Repository:</strong> https-Adresse reicht, kein Schlüssel nötig. <strong>Privates Repository:</strong> nur per SSH mit Deploy-Key – Benutzername, Passwort oder Token nimmt syschecker nicht an.</p>
     {% if st.deploy_key %}
     <p>Diesen öffentlichen Schlüssel einmal bei GitHub als <strong>Deploy key</strong> eintragen (nur lesen reicht){% if p.deploy_keys_url %}: <a href="{{ p.deploy_keys_url }}" target="_blank" rel="noopener">Deploy key hinzufügen</a>{% endif %}. Er ist im Repository hinterlegt – auch ein normales <code>git pull</code> auf dem Server nutzt ihn.</p>
     <pre style="white-space:pre-wrap;word-break:break-all">{{ st.deploy_key }}</pre>
@@ -123,7 +123,7 @@
 {% set unbound = git_found.repos|rejectattr('bound')|list %}
 {% if unbound %}
 <div class="panel">
-  <h2 style="margin-top:0">Gefundene Repositories <span class="muted" style="font-size:14px">unter {{ git_found.roots|join(', ') }}</span></h2>
+  <h2 class="mt-0">Gefundene Repositories <span class="muted" style="font-size:14px">unter {{ git_found.roots|join(', ') }}</span></h2>
   <table>
     <tr><th>Verzeichnis</th><th>Branch</th><th>Repository</th><th>Besitzer</th><th></th></tr>
     {% for r in unbound %}

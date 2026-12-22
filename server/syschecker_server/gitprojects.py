@@ -277,7 +277,7 @@ def ensure_agent(db: Database, host: dict, minimum: str, user: str, settings=Non
 
 
 def set_roots(db: Database, host: dict, roots: list[str], user: str, settings=None) -> int:
-    """Job git_roots_set (Agent schreibt git_roots in seine agent.conf), danach Inventar neu melden. Ist der Agent
+    """Job git_roots_set (Agent schreibt git_roots in seine agent.conf), danach Inventar aktualisieren. Ist der Agent
     älter als 0.11.1, kennt er den Job nicht – dann zuerst ein signiertes Agent-Update."""
     ensure_agent(db, host, VAR_ROOT_MIN_AGENT if "/var" in roots else ROOTS_MIN_AGENT, user, settings,
                  " oder git_roots von Hand in agent.conf eintragen")

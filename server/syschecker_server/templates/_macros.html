@@ -15,8 +15,12 @@
 {# Reiter: items = (Schlüssel, Beschriftung, Anzahl, Ton[, 'more']). Ton warn/crit hebt Reiter mit offenen Punkten
    hervor, ohne Ton ist die Anzahl nur eine graue Zahl. 'more' = selten gebraucht: steht im Menü „Mehr“, außer er ist
    geöffnet oder hat offene Punkte. #}
-{% set ns = namespace(more=[]) %}
-<div class="tabs">{% for it in items %}{% set key, label, n, tone = it[0], it[1], it[2], it[3] %}
+{% set ns = namespace(more=[], cur=items[0], open=0) %}
+{%- for it in items %}{% if it[0] == active %}{% set ns.cur = it %}{% elif it[3] and it[2] %}{% set ns.open = ns.open + 1 %}{% endif %}{% endfor %}
+<details class="dropdown tabs-mobile"><summary><span class="tabs-mobile-l">{{ ns.cur[1] }}{% if ns.cur[2] %} <span class="tab-n{{ ' ' ~ ns.cur[3] if ns.cur[3] }}">{{ ns.cur[2] }}</span>{% endif %}</span>
+  <span class="tabs-mobile-r">{% if ns.open %}<span class="tabs-mobile-dot" aria-hidden="true"></span>{% endif %}Reiter ▾</span></summary>
+  <div class="dropdown-menu">{% for it in items %}<a href="{{ base }}?tab={{ it[0] }}" class="{{ 'active' if active == it[0] }}"{% if active == it[0] %} aria-current="page"{% endif %}>{{ it[1] }}{% if it[2] %} <span class="tab-n{{ ' ' ~ it[3] if it[3] }}">{{ it[2] }}</span>{% endif %}</a>{% endfor %}</div></details>
+<div class="tabs tabs-desk">{% for it in items %}{% set key, label, n, tone = it[0], it[1], it[2], it[3] %}
   {%- if it|length > 4 and it[4] == 'more' and active != key and not (tone and n) %}{% set ns.more = ns.more + [it] %}
   {%- else %}<a href="{{ base }}?tab={{ key }}" class="{{ 'active' if active == key }}{{ ' tab-' ~ tone if tone and n }}">{{ label }}{% if n %} <span class="tab-n{{ ' ' ~ tone if tone }}">{{ n }}</span>{% endif %}</a>{% endif %}{% endfor %}
   {%- if ns.more %}<details class="dropdown tabs-more"><summary>Mehr ▾</summary><div class="dropdown-menu">{% for it in ns.more %}
@@ -25,7 +29,7 @@
 {%- endmacro %}
 
 {% macro jobstatus(s, resolved_by=None, note='') -%}
-{% if s == 'failed' and note %}<span class="badge" title="Fehlgeschlagen – von {{ note }} als erledigt markiert">erledigt</span><div class="muted" style="font-size:12px;margin-top:3px;overflow-wrap:anywhere">fehlgeschlagen · von {{ note }}</div>{% elif s == 'failed' and resolved_by %}<span class="badge" title="Fehlgeschlagen – erfolgreich wiederholt mit Job #{{ resolved_by }}">erledigt</span><div class="muted" style="font-size:12px;margin-top:3px">fehlgeschlagen · <a class="muted" href="/jobs/{{ resolved_by }}">wiederholt #{{ resolved_by }}</a></div>{% else %}<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}"{% if s == 'retry' %} title="Kurzer Fehlschlag – wird automatisch erneut versucht, erst der 3. Fehlschlag in Folge gilt als Fehler"{% endif %}>{{ {'draft': 'Entwurf', 'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen', 'retry': 'wiederholt'}.get(s, s) }}</span>{% endif %}
+{% if s == 'failed' and note %}<span class="badge" title="Fehlgeschlagen – von {{ note }} als erledigt markiert">erledigt</span><div class="muted fs-sm" style="margin-top:3px;overflow-wrap:anywhere">fehlgeschlagen · von {{ note }}</div>{% elif s == 'failed' and resolved_by %}<span class="badge" title="Fehlgeschlagen – erfolgreich wiederholt mit Job #{{ resolved_by }}">erledigt</span><div class="muted fs-sm" style="margin-top:3px">fehlgeschlagen · <a class="muted" href="/jobs/{{ resolved_by }}">wiederholt #{{ resolved_by }}</a></div>{% else %}<span class="badge {{ 'ok' if s == 'success' else 'crit' if s == 'failed' else 'warn' if s in ('pending', 'running') else '' }}"{% if s == 'retry' %} title="Kurzer Fehlschlag – wird automatisch erneut versucht, erst der 3. Fehlschlag in Folge gilt als Fehler"{% endif %}>{{ {'draft': 'Entwurf', 'pending': 'wartend', 'running': 'läuft', 'success': 'erfolgreich', 'failed': 'fehlgeschlagen', 'cancelled': 'abgebrochen', 'retry': 'wiederholt'}.get(s, s) }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro params(p) -%}
@@ -53,13 +57,13 @@
 {% set sel = selected or [] %}{% set known = [] %}
 <div class="pkgpicker" style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;max-height:260px;overflow:auto">
   <input type="search" placeholder="Pakete filtern …" style="width:100%;margin-bottom:6px" oninput="var q=this.value.toLowerCase();this.parentNode.querySelectorAll('label[data-pkg]').forEach(function(l){l.style.display=l.dataset.pkg.indexOf(q)>=0?'':'none'})">
-  {% for cat, items in groups %}<div class="muted" style="font-size:11px;margin-top:6px;text-transform:uppercase">{{ cat }}</div>
-    {% for e in items %}{% set _ = known.append(e.name) %}<label data-pkg="{{ (e.name ~ ' ' ~ e.label ~ ' ' ~ e.description)|lower }}" style="display:flex;gap:6px;align-items:center;font-size:13px" title="{{ e.description }}">
+  {% for cat, items in groups %}<div class="muted fs-xs" style="margin-top:6px;text-transform:uppercase">{{ cat }}</div>
+    {% for e in items %}{% set _ = known.append(e.name) %}<label class="fs-13" data-pkg="{{ (e.name ~ ' ' ~ e.label ~ ' ' ~ e.description)|lower }}" style="display:flex;gap:6px;align-items:center" title="{{ e.description }}">
       <input type="checkbox" name="{{ name }}" value="{{ e.name }}" {{ 'checked' if e.name in sel }}> <span class="mono">{{ e.name }}</span>{% if e.label %} <span class="muted">– {{ e.label }}</span>{% endif %}</label>{% endfor %}
-  {% else %}<p class="muted" style="margin:0;font-size:13px">Der Paketkatalog ist leer – Pakete zuerst unter <a href="/package-catalog">Bereitstellen → Paketkatalog</a> anlegen.</p>{% endfor %}
-  {% for p in sel if p not in known %}<label data-pkg="{{ p|lower }}" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="{{ name }}" value="{{ p }}" checked> <span class="mono">{{ p }}</span> <span class="badge warn">nicht im Katalog</span></label>{% endfor %}
+  {% else %}<p class="muted m-0 fs-13">Der Paketkatalog ist leer – Pakete zuerst unter <a href="/package-catalog">Bereitstellen → Paketkatalog</a> anlegen.</p>{% endfor %}
+  {% for p in sel if p not in known %}<label class="fs-13" data-pkg="{{ p|lower }}" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="{{ name }}" value="{{ p }}" checked> <span class="mono">{{ p }}</span> <span class="badge warn">nicht im Katalog</span></label>{% endfor %}
 </div>
-{% if hint %}<p class="muted" style="font-size:12px;margin-top:4px">{{ hint }}</p>{% endif %}
+{% if hint %}<p class="muted fs-sm" style="margin-top:4px">{{ hint }}</p>{% endif %}
 {%- endmacro %}
 
 
@@ -77,12 +81,12 @@
 {%- elif name %}<span class="badge os-linux" title="Proxmox-Typ: {{ t or 'nicht gesetzt' }}">🐧 {{ name }}</span>
 {%- elif t.startswith('l2') or t.startswith('l26') %}<span class="badge os-linux">🐧 Linux</span>
 {%- elif t %}<span class="badge">{{ t }}</span>
-{%- else %}<span class="muted" style="font-size:12px">unbekannt</span>{% endif %}
+{%- else %}<span class="muted fs-sm">unbekannt</span>{% endif %}
 {%- endmacro %}
 
 {% macro role(host, operate=false) -%}
 <dt>Rolle</dt><dd>{% if host.role == 'client' %}<span class="badge">Client</span>{% else %}<span class="badge">Server</span>{% endif %}
-  <span class="muted" style="font-size:12px">{{ 'von Hand' if host.role_manual else 'automatisch' }}</span>
+  <span class="muted fs-sm">{{ 'von Hand' if host.role_manual else 'automatisch' }}</span>
   {% if operate %}<form class="inline" method="post" action="/hosts/{{ host.id }}/role" title="Clients: keine Offline-Meldung, kein Ping, Jobs ohne Wartungsfenster, verwaist nach N Tagen">
     <select name="role" onchange="this.form.requestSubmit()" aria-label="Rolle ändern"><option value="">ändern …</option><option value="server">Server</option><option value="client">Client</option><option value="auto">automatisch</option></select></form>{% endif %}</dd>
 {%- endmacro %}
@@ -187,9 +191,9 @@ if (!window.runExport) {
 {%- endmacro %}
 
 
-{% macro drawer(id, title, sub='', action='', confirm='', submit='Speichern', danger=false) -%}
+{% macro drawer(id, title, sub='', action='', confirm='', submit='Speichern', danger=false, fillable=false) -%}
 {# Seitenpanel mit einheitlichem Formular: Kopf, Felder (caller), Fuß mit Abbrechen/Speichern. #}
-<dialog class="drawer" id="{{ id }}" aria-labelledby="{{ id }}-t">
+<dialog class="drawer" id="{{ id }}" aria-labelledby="{{ id }}-t"{% if fillable %} data-fillable{% endif %}>
   <form method="post" action="{{ action }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
     <div class="drawer-head"><div><h2 id="{{ id }}-t">{{ title }}</h2>{% if sub %}<div class="sub">{{ sub }}</div>{% endif %}</div>
       <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
@@ -259,24 +263,39 @@ if (!window.runExport) {
 {% call drawer('dlg-diag', 'Log abrufen', host.hostname, '/hosts/' ~ host.id ~ '/diagnose', '', 'Abrufen') %}
   <label class="dfield"><span class="dlabel">Thema</span><select name="topic" data-fields>{% for k, v in diag_topics_for(host).items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   <label class="dfield" data-for="unit"><span class="dlabel">{{ unit_label }}</span><input name="unit" placeholder="{{ unit_placeholder }}" required></label>
-  <p class="help" style="margin:0">{{ note }}</p>
+  <p class="help m-0">{{ note }}</p>
 {% endcall %}
 {%- endmacro %}
 
-{% macro refresh_inventory(host, rj, tab, small=false) -%}
-{# „Inventar aktualisieren“: bleibt auf der Seite. Während der Job läuft, zeigt der Knopf den Stand (Seite lädt alle 5 s
-   nach), danach steht das Ergebnis daneben – der Job selbst steht wie alle unter Jobs (Link). #}
+{% macro job_button(host, j, type, label, tab, busy_label, done_label, fail_label, small=false, primary=false, confirm='') -%}
+{# Knopf, der einen Job anlegt und auf der Seite bleibt (Inventar aktualisieren, Updates installieren, Agent aktualisieren):
+   solange der Job wartet oder läuft, zeigt der Knopf den Stand – auch, worauf er wartet (Wartungsfenster, Sperre …) –,
+   danach steht das Ergebnis daneben (Link aufs Protokoll; der Job steht wie alle unter Jobs). #}
+{%- set cls = ('' if primary else 'secondary') ~ (' small' if small else '') -%}
 <span class="inv-refresh">
-{%- if rj and rj.busy %}<button class="secondary{{ ' small' if small }} is-busy" type="button" disabled aria-live="polite"><span class="spin-dot" aria-hidden="true"></span>{{ 'Inventar wird aktualisiert …' if rj.status == 'running' else 'Wartet auf den Agent …' }}</button><a class="inv-refresh-log" href="/jobs/{{ rj.id }}" title="Job #{{ rj.id }}">Protokoll</a><meta name="sc-refresh" content="5">
-{%- else %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><input type="hidden" name="back" value="{{ tab or 'overview' }}"><button class="secondary{{ ' small' if small }}" type="submit">Inventar aktualisieren</button></form>
-{%- if rj %}{% if rj.status == 'success' %}<a class="badge ok" href="/jobs/{{ rj.id }}" title="Job #{{ rj.id }} – Protokoll ansehen" role="status">✓ Inventar aktualisiert {{ rj.finished_at|ago }}</a>{% else %}<a class="badge crit" href="/jobs/{{ rj.id }}" title="Job #{{ rj.id }} – Protokoll ansehen" role="status">✕ Aktualisieren {{ 'abgebrochen' if rj.status == 'cancelled' else 'fehlgeschlagen' }} – Protokoll</a>{% endif %}{% endif %}
+{%- if j and j.busy %}<button class="{{ cls }} is-busy" type="button" disabled aria-live="polite"><span class="spin-dot" aria-hidden="true"></span>{{ busy_label if j.status == 'running' else ('Geplant' if j.held_until else 'Wartet auf den Agent …') }}</button>
+  {%- if j.held_until and j.status != 'running' %}<span class="inv-refresh-why">wartet {{ j.held_until }} · <a href="/jobs/{{ j.id }}" title="Job #{{ j.id }}">Protokoll</a></span>{% else %}<a class="inv-refresh-log" href="/jobs/{{ j.id }}" title="Job #{{ j.id }}">Protokoll</a>{% endif %}<meta name="sc-refresh" content="{{ 30 if j.held_until and j.status != 'running' else 5 }}">
+{%- else %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}><input type="hidden" name="type" value="{{ type }}"><input type="hidden" name="back" value="{{ tab or 'overview' }}"><input type="hidden" name="stay" value="1"><button class="{{ cls }}" type="submit">{{ label }}</button></form>
+{%- if j %}{% if j.status == 'success' %}<a class="badge ok" href="/jobs/{{ j.id }}" title="Job #{{ j.id }} – Protokoll ansehen" role="status">✓ {{ done_label }} {{ j.finished_at|ago }}</a>{% else %}<a class="badge crit" href="/jobs/{{ j.id }}" title="Job #{{ j.id }} – Protokoll ansehen" role="status">✕ {{ fail_label }} {{ 'abgebrochen' if j.status == 'cancelled' else 'fehlgeschlagen' }} – Protokoll</a>{% endif %}{% endif %}
 {%- endif %}</span>
 {%- endmacro %}
 
-{% macro host_export(host, items) -%}
-{# Export-Menü im Kopf einer Maschinenseite: alles als JSON, je Bereich CSV/JSON #}
-<details class="dropdown"><summary class="btn secondary">Export ▾</summary>
+{% macro refresh_inventory(host, rj, tab, small=false) -%}
+{{ job_button(host, rj, 'refresh', 'Inventar aktualisieren', tab, 'Inventar wird aktualisiert …', 'Inventar aktualisiert', 'Aktualisieren', small=small) }}
+{%- endmacro %}
+
+{% macro upgrade_button(host, j, tab, label='Updates installieren', confirm='Alle Updates auf diesem Host installieren?') -%}
+{{ job_button(host, j, 'upgrade', label, tab, 'Updates werden installiert …', 'Updates installiert', 'Updates', primary=true, confirm=confirm) }}
+{%- endmacro %}
+
+{% macro host_export(host, items, maint=false, in_maint=false) -%}
+{# Menü „Mehr“ im Kopf einer Maschinenseite: Wartungsmodus (Linux-Server) und Export – alles als JSON, je Bereich CSV/JSON #}
+<details class="dropdown host-more"><summary class="btn secondary" aria-label="Mehr"><span class="more-txt">Mehr ▾</span><span class="more-dots" aria-hidden="true">⋯</span></summary>
   <div class="dropdown-menu export-menu">
+    {%- if maint and can('operator') %}<div class="menu-group">Wartung</div>
+    {%- if in_maint %}<form method="post" action="/hosts/{{ host.id }}/maintenance"><input type="hidden" name="action" value="stop"><button type="submit" class="menu-item">Wartungsmodus beenden</button></form>
+    {%- else %}<button type="button" class="menu-item" data-open="dlg-maint">Wartungsmodus einschalten …</button>{% endif %}
+    <div class="menu-group">Export</div>{% endif %}
     <a href="/hosts/{{ host.id }}/export.json"><strong>Alles als JSON</strong></a>
     {% for k, v in items %}
     <div class="export-row"><span>{{ v }}</span><span><a href="/hosts/{{ host.id }}/export/{{ k }}.csv">CSV</a><a href="/hosts/{{ host.id }}/export/{{ k }}.json">JSON</a></span></div>{% endfor %}
@@ -309,7 +328,10 @@ if (!window.runExport) {
 
 {% macro ptabs(items, default='') -%}
 {# Seiten-Reiter: items = (Anker, Beschriftung[, Anzahl[, Ton warn/crit]]). Abschnitte: <section class="ptab" id="Anker">. #}
-<nav class="tabs" data-ptabs{% if default %} data-default="{{ default }}"{% endif %}>{% for it in items %}<a href="#{{ it[0] }}">{{ it[1] }}{% if it|length > 2 and it[2] %} <span class="tab-n{{ ' ' ~ it[3] if it|length > 3 and it[3] }}">{{ it[2] }}</span>{% endif %}</a>{% endfor %}</nav>
+<nav class="tabs" data-ptabs{% if default %} data-default="{{ default }}"{% endif %}>
+{%- if items|length > 3 %}<details class="dropdown tabs-mobile"><summary><span class="tabs-mobile-l" data-ptab-cur>{{ items[0][1] }}</span><span class="tabs-mobile-r">Reiter ▾</span></summary>
+  <div class="dropdown-menu">{% for it in items %}<a href="#{{ it[0] }}">{{ it[1] }}{% if it|length > 2 and it[2] %} <span class="tab-n{{ ' ' ~ it[3] if it|length > 3 and it[3] }}">{{ it[2] }}</span>{% endif %}</a>{% endfor %}</div></details>{% endif %}
+{%- for it in items %}<a href="#{{ it[0] }}">{{ it[1] }}{% if it|length > 2 and it[2] %} <span class="tab-n{{ ' ' ~ it[3] if it|length > 3 and it[3] }}">{{ it[2] }}</span>{% endif %}</a>{% endfor %}</nav>
 {%- endmacro %}
 
 {% macro icon(name) -%}

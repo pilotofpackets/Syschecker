@@ -9,6 +9,7 @@ def _norm(t):
     t = re.sub(r"<html lang=\"\w+\"", "<html", t)
     t = re.sub(r"<option value=\"(de|en)\" ?(selected)?>", "", t)
     t = re.sub(r'name="csrf[^"]*" value="[^"]*"', '', t)
+    t = re.sub(r'<span class="lang-cur">(Deutsch|English)</span>', "", t)     # gewählte Sprache im Konto
     t = re.sub(r"\b(nie|never|gerade eben|just now)\b", "", t)
     t = re.sub(r"\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}", "", t)
     return re.sub(r"\d{2}:\d{2}(:\d{2})?|\d+ s\b|vor \d+ \w+|\d+ \w+ ago", "", t)

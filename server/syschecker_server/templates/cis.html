@@ -19,7 +19,7 @@
   <div class="score-text">
     <h2>{% if average is none %}Noch keine Maschine geprüft{% elif average >= 90 %}Weitgehend nach CIS gehärtet{% elif average >= 70 %}Auf gutem Weg{% else %}Deutlich vom CIS-Benchmark entfernt{% endif %}</h2>
     <p>{% if average is none %}Starte den ersten Abgleich mit „Alle jetzt prüfen“ oder am Reiter „CIS“ einer Maschine.{% else %}{% if scanned|length == 1 %}Die geprüfte Maschine erfüllt{% else %}Im Schnitt erfüllen die {{ scanned|length }} geprüften Maschinen{% endif %} <strong>{{ average }} %</strong> der Regeln ihres Profils (Level {{ cfg.level }}). Frisch installierte Systeme liegen oft bei 50–70 % – CIS verlangt deutlich mehr als die Standardinstallation.{% endif %}</p>
-    <p class="muted" style="font-size:13px">{% if cfg.auto %}Automatisch alle {{ cfg.interval_days }} Tage gegen {{ cfg.hour }}:00 Uhr.{% else %}Kein automatischer Abgleich.{% endif %} Proxmox-Nodes sind ausgenommen.</p>
+    <p class="muted fs-13">{% if cfg.auto %}Automatisch alle {{ cfg.interval_days }} Tage gegen {{ cfg.hour }}:00 Uhr.{% else %}Kein automatischer Abgleich.{% endif %} Proxmox-Nodes sind ausgenommen.</p>
   </div>
 </section>
 {% endif %}
@@ -32,8 +32,8 @@
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ h.host_id }}?tab=cis">{{ h.hostname }}</a></div><div class="rl-sub">{{ h.os_pretty }}{% if h.role == 'client' %} · Client{% endif %}</div></div>
       <div>{% if h.scanned %}<div class="meter {{ 'ok' if h.score >= 90 else 'warn' if h.score >= 70 else 'crit' }}"><i style="width:{{ h.score or 0 }}%"></i></div><div class="meter-l">{{ h.score|round|int if h.score is not none else '–' }} % · {{ h.failed }} offen</div>{% else %}<span class="muted">nicht geprüft</span>{% endif %}</div>
-      <div style="font-size:13px">{% if h.scanned %}{{ h.profile_name }}<div class="muted">{{ h.scanned_at|dt }}</div>{% elif h.eligible %}{{ h.target_profile_name }}{% endif %}</div>
-      <div style="font-size:13px">{% if h.job %}<a href="/jobs/{{ h.job.id }}">Abgleich {{ 'läuft' if h.job.status == 'running' else 'wartet' }}</a>{% elif not h.eligible %}<span class="muted">{{ h.reason }}</span>{% endif %}</div>
+      <div class="fs-13">{% if h.scanned %}{{ h.profile_name }}<div class="muted">{{ h.scanned_at|dt }}</div>{% elif h.eligible %}{{ h.target_profile_name }}{% endif %}</div>
+      <div class="fs-13">{% if h.job %}<a href="/jobs/{{ h.job.id }}">Abgleich {{ 'läuft' if h.job.status == 'running' else 'wartet' }}</a>{% elif not h.eligible %}<span class="muted">{{ h.reason }}</span>{% endif %}</div>
       <div class="rl-actions"><a class="btn small secondary" href="/hosts/{{ h.host_id }}?tab=cis">Details</a></div>
     </div>
     {% else %}<div class="rl-empty">Keine Linux-Maschinen.</div>{% endfor %}
@@ -45,10 +45,10 @@
   <div class="rowlist" style="--rl-cols: minmax(90px, auto) minmax(0, 1fr) 90px minmax(120px, auto)">
     {% for r in top %}
     <div class="rl-row">
-      <div class="mono" style="font-size:13px">{{ r.cis|join(', ') or '–' }}</div>
+      <div class="mono fs-13">{{ r.cis|join(', ') or '–' }}</div>
       <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ r.title or r.id }}</div><div class="rl-sub mono">{{ r.id }}</div></div>
       <div><span class="badge {{ 'crit' if r.severity == 'high' else 'warn' if r.severity == 'medium' else '' }}">{{ r.severity_label }}</span></div>
-      <div style="font-size:13px">auf {{ (r.hosts)|count('Maschine|Maschinen') }}</div>
+      <div class="fs-13">auf {{ (r.hosts)|count('Maschine|Maschinen') }}</div>
     </div>
     {% else %}<div class="rl-empty">{% if scanned %}Keine offenen Regeln.{% else %}Noch keine Maschine geprüft.{% endif %}</div>{% endfor %}
   </div>
@@ -60,7 +60,7 @@
     {% for e in exceptions %}
     <div class="rl-row">
       <div class="rl-main"><div class="rl-title">{% if e.host_id %}<a href="/hosts/{{ e.host_id }}?tab=cis&show=exceptions">{{ e.hostname or e.host_id }}</a>{% else %}<strong>alle Maschinen</strong>{% endif %}</div></div>
-      <div class="mono" style="font-size:13px">{{ e.rule }}</div>
+      <div class="mono fs-13">{{ e.rule }}</div>
       <div class="rl-main"><div>„{{ e.reason }}“</div><div class="rl-sub">{{ e.created_by }}, {{ e.created_at|dt }}</div></div>
       <div class="rl-actions">{% if (e.host_id and can('operator')) or can('admin') %}<form method="post" action="/cis/exception/remove" class="inline" data-confirm="Ausnahme aufheben? Die Regel zählt dann wieder."><input type="hidden" name="host_id" value="{{ e.host_id }}"><input type="hidden" name="rule" value="{{ e.rule }}"><button class="small secondary" type="submit">aufheben</button></form>{% endif %}</div>
     </div>
@@ -76,22 +76,22 @@
       {% for c in content %}
       <div class="rl-row">
         <div class="rl-main"><div class="rl-title">{{ c.name }}</div><div class="rl-sub mono">{{ c.product }}</div></div>
-        <div style="font-size:13px">Inhalt {{ c.version }}</div>
-        <div style="font-size:13px">{% for p in c.profiles %}<span class="os-tag">{{ PROFILE_NAMES.get(p, p) }}</span>{% endfor %}</div>
-        <div class="muted" style="font-size:13px">{{ c.imported_at|dt }}</div>
+        <div class="fs-13">Inhalt {{ c.version }}</div>
+        <div class="fs-13">{% for p in c.profiles %}<span class="os-tag">{{ PROFILE_NAMES.get(p, p) }}</span>{% endfor %}</div>
+        <div class="muted fs-13">{{ c.imported_at|dt }}</div>
         <div class="rl-actions"><form method="post" action="/cis/content/remove" class="inline" data-confirm="Prüfinhalt für {{ c.name }} entfernen? Maschinen mit diesem System werden dann nicht mehr geprüft (Ergebnisse bleiben)."><input type="hidden" name="product" value="{{ c.product }}"><button class="small secondary" type="submit">entfernen</button></form></div>
       </div>
       {% else %}<div class="rl-empty">Noch kein Prüfinhalt.</div>{% endfor %}
     </div>
-    {% if last_task %}<p style="font-size:13px;margin:0 0 12px">Zuletzt: <a href="/tasks/{{ last_task.id }}">{{ {'running': 'lädt gerade', 'success': 'geladen', 'failed': 'fehlgeschlagen'}.get(last_task.status, last_task.status) }}</a>{% if last_task.message and last_task.status == 'failed' %} – {{ last_task.message }}{% endif %}</p>{% endif %}
+    {% if last_task %}<p class="fs-13" style="margin:0 0 12px">Zuletzt: <a href="/tasks/{{ last_task.id }}">{{ {'running': 'lädt gerade', 'success': 'geladen', 'failed': 'fehlgeschlagen'}.get(last_task.status, last_task.status) }}</a>{% if last_task.message and last_task.status == 'failed' %} – {{ last_task.message }}{% endif %}</p>{% endif %}
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
       <form method="post" action="/cis/content/download" class="inline" data-confirm="Prüfinhalt {{ cfg.version }} von ComplianceAsCode laden (~175 MB, braucht Internet)?"><button type="submit" {{ 'disabled' if loading }}>{% if loading %}Wird geladen …{% elif content %}Prüfinhalt {{ cfg.version }} neu laden{% else %}Prüfinhalt {{ cfg.version }} laden{% endif %}</button></form>
-      <form method="post" action="/cis/content/upload" enctype="multipart/form-data" class="form-row" style="margin:0">
+      <form method="post" action="/cis/content/upload" enctype="multipart/form-data" class="form-row m-0">
         <label class="field">Ohne Internet: Archiv oder Datastream hochladen<input type="file" name="file" accept=".zip,.xml,.gz" required></label>
         <button type="submit" class="secondary">Hochladen</button>
       </form>
     </div>
-    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Unterstützt: Ubuntu 22.04/24.04, Debian 12/13, RHEL 8/9, AlmaLinux 9 (je nach Inhalt auch Ubuntu 20.04). Datei: <code>scap-security-guide-&lt;version&gt;.zip</code> von github.com/ComplianceAsCode/content/releases oder einzelne <code>ssg-&lt;system&gt;-ds.xml</code>.</p>
+    <p class="muted fs-sm" style="margin:10px 0 0">Unterstützt: Ubuntu 22.04/24.04, Debian 12/13, RHEL 8/9, AlmaLinux 9 (je nach Inhalt auch Ubuntu 20.04). Datei: <code>scap-security-guide-&lt;version&gt;.zip</code> von github.com/ComplianceAsCode/content/releases oder einzelne <code>ssg-&lt;system&gt;-ds.xml</code>.</p>
   </div>
 
   <form method="post" action="/cis/settings" class="panel" style="margin-top:16px">

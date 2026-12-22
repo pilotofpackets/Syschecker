@@ -64,7 +64,7 @@
     <div class="ctl"><label><input type="checkbox" name="windows_dhcp_enabled" value="1" {{ 'checked' if wd.enabled }}> Leases von Windows-DHCP-Servern übernehmen</label>
       <div class="help">Keine Zugangsdaten nötig: Der syschecker-Windows-Agent auf dem DHCP-Server liefert die Leases mit seinem Bericht (alle 5 Minuten).</div></div>
     <span class="lbl">DHCP-Server</span>
-    <div class="ctl">{% for h in win_servers %}<label style="margin-right:14px"><input type="checkbox" name="windows_dhcp_hosts" value="{{ h.id }}" {{ 'checked' if h.id in wd.host_ids }}> {{ h.hostname }} <span class="muted" style="font-size:11px">{{ h.os_pretty }}</span></label>{% else %}<span class="muted">Noch kein Windows-Server mit Agent.</span>{% endfor %}</div>
+    <div class="ctl">{% for h in win_servers %}<label style="margin-right:14px"><input type="checkbox" name="windows_dhcp_hosts" value="{{ h.id }}" {{ 'checked' if h.id in wd.host_ids }}> {{ h.hostname }} <span class="muted fs-xs">{{ h.os_pretty }}</span></label>{% else %}<span class="muted">Noch kein Windows-Server mit Agent.</span>{% endfor %}</div>
   </div>
 </div>
 <div class="form-row"><button type="submit">Speichern</button></div>
@@ -76,7 +76,7 @@
    if page == 'kea' else
    [('url', 'Adresse', 'text', 'https://fw.firma.lan'), ('api_key', 'API-Key', 'text', ''), ('api_secret', 'API-Secret', 'secret', ''),
     ('fingerprint', 'Zertifikat-Fingerprint', 'text', 'SHA-256, bei selbst signiertem Zertifikat')] %}
-<p class="muted" style="margin-top:0">{% if page == 'kea' %}Je Kea-Server (bzw. Standort) eine Instanz. Der DHCPv4-Server braucht den Hook <code>libdhcp_lease_cmds.so</code>.
+<p class="muted mt-0">{% if page == 'kea' %}Je Kea-Server (bzw. Standort) eine Instanz. Der DHCPv4-Server braucht den Hook <code>libdhcp_lease_cmds.so</code>.
 {% else %}Je Firewall (bzw. Standort) eine Instanz. API-Benutzer unter <em>System → Zugang → Benutzer</em> nur mit „Status: DHCP leases“ bzw. „Services: Kea DHCP“ / „Dnsmasq“.{% endif %}
 Beliebig viele Instanzen; in „Gefundene Geräte“ steht als Quelle <code>{{ src }}:&lt;Name&gt;</code>.</p>
 <form method="post" action="/settings/discovery">

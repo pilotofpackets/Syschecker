@@ -97,6 +97,8 @@ Aktionen: starten, herunterfahren, neu starten, hart ausschalten (Operator); lö
 
 **Gastsystem (QEMU-Guest-Agent, nur lesend):** Läuft in einer VM der QEMU-Guest-Agent (Linux: `qemu-guest-agent`, Windows: `virtio-win-guest-tools`; in Proxmox unter Optionen eingeschaltet), zeigt die VM-Seite alle 30 Minuten bzw. auf „jetzt lesen“ Betriebssystem, Rechnername, Netzwerkkarten mit MAC und Adressen, Laufwerke mit Belegung, angemeldete Benutzer und Zeitzone. syschecker ruft dafür nur lesende Befehle auf (`network-get-interfaces`, `get-osinfo`, `get-host-name`, `get-fsinfo`, `get-users`, `get-timezone`) – **kein** `exec`, keine Dateizugriffe. Deshalb gilt das auch für **fremde VMs**: es gehört zum Proxmox-Teil. Recht: `VM.Monitor` (PVE 8) bzw. `VM.GuestAgent.Audit` (PVE 9), beide in `PVEVMAdmin`.
 
+**IP-Adressen:** Im Kasten „Proxmox-VM“ stehen die Adressen der VM – auch bei fremden VMs ohne syschecker-Agent: eine fest eingetragene IP für Ping zuerst, dann die Adressen vom QEMU-Guest-Agent (bei Containern liest Proxmox sie direkt aus dem Container, kein Agent nötig). Loopback, Link-local (`fe80::`) und interne Brücken (Docker, `veth…`, `br-…`) fehlen bewusst. Ist die VM aus, steht der letzte bekannte Stand mit Zeitpunkt da; ohne Guest-Agent steht „unbekannt“ statt einer geratenen Adresse.
+
 Zusätzlich nötige Rechte für das Token: `VM.Audit` (Status), `VM.Snapshot` für Snapshots, `VM.Snapshot.Rollback` nur zum Zurücksetzen (Abschnitt 7); für Backups `Datastore.Audit` auf den Backup-Storages; zum Löschen `VM.Allocate`.
 
 ### 7. Sicherheitsnetz: Snapshot vor Updates, Backup vor dem Neu-Aufsetzen

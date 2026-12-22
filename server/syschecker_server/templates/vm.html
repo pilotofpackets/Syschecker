@@ -17,46 +17,56 @@
 {% endif %}
 {% if not vm.template %}
 <div class="panel" id="snapshots">
-  <h2 style="margin-top:0">Snapshots</h2>
-  {% if snap_flags %}<div class="flash warn" style="margin:0 0 10px">{{ (snap_flags|length)|count('Snapshot|Snapshots') }} aufräumen? Sie belegen Platz auf dem Storage und werden von keinem Plan mehr gelöscht – Grund steht je Snapshot. syschecker löscht sie nicht von selbst.</div>{% endif %}
-  <table>
-    <tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th><th></th></tr>
-    {% for s in vm.snapshots|reverse %}
-    <tr><td class="mono">{{ s.name }}{% if s.name.startswith('sc-auto-') %} <span class="badge">automatisch</span>{% elif s.name.startswith('sc-guard-') %} <span class="badge" title="vor einem Docker-/Git-Update; wird nach bestandener Funktionsprüfung gelöscht">geprüftes Update</span>{% endif %}{% set fl = snap_flags.get(s.name) %}{% if fl %} <span class="badge warn" title="{{ fl.reason }}">{{ {'orphan': 'verwaist', 'stale': 'liegen geblieben', 'stuck': 'Sicherung hängen geblieben', 'old': fl.age_days ~ ' Tage alt'}[fl.kind] }}</span><div class="muted" style="font-size:12px;font-family:inherit">{{ fl.reason }}</div>{% endif %}</td><td>{{ s.time|dt }}</td>
-      <td class="muted">{{ s.description }}</td>
-      <td style="white-space:nowrap">{% if can('admin') %}
-        <details style="display:inline-block"><summary class="btn small secondary" style="display:inline-block">zurücksetzen …</summary>
-          <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/snapshot" class="form-row" style="margin-top:6px"
-                data-confirm="VM {{ vm.name }} auf Snapshot {{ s.name }} zurücksetzen? Alles, was danach auf der VM geändert wurde, geht verloren.">
-            <input type="hidden" name="action" value="rollback"><input type="hidden" name="name" value="{{ s.name }}">
-            <label>Name der VM zur Bestätigung<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
-            <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="start" value="1" checked> danach starten</label>
-            <button class="danger small" type="submit">jetzt zurücksetzen</button></form></details>
+  <div class="toolbar m-0"><h2 class="m-0">Snapshots</h2>
+    {% if can('operator') %}<button type="button" data-open="dlg-snap">＋ Snapshot erstellen</button>{% endif %}</div>
+  {% if snap_flags %}<div class="flash warn" style="margin:10px 0 0">{{ (snap_flags|length)|count('Snapshot|Snapshots') }} aufräumen? Sie belegen Platz auf dem Storage und werden von keinem Plan mehr gelöscht – Grund steht je Snapshot. syschecker löscht sie nicht von selbst.</div>{% endif %}
+  {% if vm.snapshots %}
+  <table class="snap-table mt-10">
+    <tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th>{% if can('admin') %}<th><span class="sr-only">Aktionen</span></th>{% endif %}</tr>
+    {% for s in vm.snapshots|reverse %}{% set fl = snap_flags.get(s.name) %}
+    <tr><td><div class="snap-name"><span class="mono">{{ s.name }}</span>{% if s.name.startswith('sc-auto-') %} <span class="badge">automatisch vor Update</span>{% elif s.name.startswith('sc-guard-') %} <span class="badge">geprüftes Update</span>{% endif %}{% if fl %} <span class="badge warn">{{ {'orphan': 'verwaist', 'stale': 'liegen geblieben', 'stuck': 'Sicherung hängen geblieben', 'old': fl.age_days ~ ' Tage alt'}[fl.kind] }}</span>{% endif %}</div>
+        {% if fl %}<div class="help snap-why">{{ fl.reason }}</div>{% endif %}</td>
+      <td>{{ s.time|dt }}</td>
+      <td class="muted">{{ s.description or '–' }}</td>
+      {% if can('admin') %}<td class="snap-actions">
+        <button type="button" class="small secondary" data-open="dlg-rollback" data-fill="{{ {'name': s.name}|tojson|forceescape }}">Zurücksetzen …</button>
         <form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/snapshot" data-confirm="Snapshot {{ s.name }} löschen?">
-          <input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ s.name }}"><button class="small danger" type="submit">löschen</button></form>
-      {% endif %}</td></tr>
-    {% else %}<tr><td colspan="4" class="muted">keine Snapshots</td></tr>{% endfor %}
+          <input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ s.name }}"><button class="small danger" type="submit">Löschen</button></form>
+      </td>{% endif %}</tr>
+    {% endfor %}
   </table>
-  {% if can('operator') %}
-  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/snapshot" class="form-row" style="margin-top:12px">
-    <input type="hidden" name="action" value="create">
-    <label>Neuer Snapshot<input name="name" required pattern="[A-Za-z][A-Za-z0-9_\-]{1,39}" placeholder="vor-umbau"></label>
-    <label>Beschreibung<input name="description" placeholder="optional"></label>
-    {% if vm.kind == 'qemu' %}<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="vmstate" value="1"> mit Arbeitsspeicher</label>{% endif %}
-    <button type="submit" class="secondary">Snapshot erstellen</button>
-  </form>
-  {% endif %}
-  <p class="muted" style="font-size:12px">Zurücksetzen stellt die Festplatten (und ggf. den Arbeitsspeicher) auf den Stand des Snapshots – Admin, mit Namensbestätigung.
-    Snapshots mit <code>sc-auto-</code> legt das Sicherheitsnetz vor Updates an, <code>sc-guard-</code> vor Docker-/Git-Updates (geprüftes Update). Nötiges Recht im Proxmox-Token: <code>VM.Snapshot</code> bzw. <code>VM.Snapshot.Rollback</code>.</p>
+  {% else %}<p class="muted" style="margin:10px 0 0">Keine Snapshots.</p>{% endif %}
+  <p class="help" style="margin:10px 0 0"><code>sc-auto-</code> legt das Sicherheitsnetz vor Updates an, <code>sc-guard-</code> vor Docker-/Git-Updates. Zurücksetzen und Löschen dürfen Admins.</p>
 </div>
+{% if can('operator') %}
+{% call m.drawer('dlg-snap', 'Snapshot erstellen', vm.name ~ ' (' ~ vm.vmid ~ ')', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/snapshot', submit='Snapshot erstellen') %}
+  <input type="hidden" name="action" value="create">
+  <div class="fields">
+    <label class="field">Name<input name="name" required pattern="[A-Za-z][A-Za-z0-9_\-]{1,39}" placeholder="vor-umbau" autocomplete="off">
+      <span class="fhint">Buchstabe am Anfang, danach Buchstaben, Ziffern, - und _ (2–40 Zeichen)</span></label>
+    <label class="field">Beschreibung<input name="description" placeholder="optional"></label>
+  </div>
+  {% if vm.kind == 'qemu' %}<label class="toggle-row mt-10" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="vmstate" value="1"> mit Arbeitsspeicher (laufende Programme bleiben erhalten, braucht mehr Platz)</label>{% endif %}
+{% endcall %}
+{% endif %}
+{% if can('admin') and vm.snapshots %}
+{% call m.drawer('dlg-rollback', 'Auf Snapshot zurücksetzen', vm.name ~ ' (' ~ vm.vmid ~ ')', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/snapshot', submit='Jetzt zurücksetzen', danger=true) %}
+  <input type="hidden" name="action" value="rollback"><input type="hidden" name="name" value="">
+  <div class="flash error" style="margin:0 0 12px">Festplatten{{ ' (und ggf. Arbeitsspeicher)' if vm.kind == 'qemu' }} gehen auf den Stand von <strong class="mono" data-fill-text="name"></strong>. Alles, was danach auf der VM geändert wurde, geht verloren.</div>
+  <div class="fields">
+    <label class="field">Zum Bestätigen den Namen der VM eintragen: <strong>{{ vm.name or vm.vmid }}</strong><input name="confirm_name" required autocomplete="off"></label>
+  </div>
+  <label class="toggle-row mt-10" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="start" value="1" checked> danach starten</label>
+{% endcall %}
+{% endif %}
 {% endif %}
 {% if not vm.template %}
 <div class="panel" id="sichern">
-  <div class="toolbar" style="margin:0"><h2 style="margin:0">Sichern</h2>
+  <div class="toolbar m-0"><h2 class="m-0">Sichern</h2>
     {% if can('operator') and backup_targets %}<button type="button" data-open="dlg-backup"{{ ' disabled' if backup_once and backup_once.state == 'running' }}>💾 Jetzt sichern</button>{% endif %}</div>
   {% if backup_once %}
   {% if backup_once.state == 'running' %}<meta name="sc-refresh" content="10">{% endif %}
-  <div class="rowlist" style="--rl-cols: auto minmax(0, 1fr) auto auto; margin-top:10px">
+  <div class="rowlist mt-10" style="--rl-cols: auto minmax(0, 1fr) auto auto">
     <div class="rl-row compact">
       <span class="ev-icon {{ 'ok' if backup_once.state == 'ok' else 'crit' if backup_once.state == 'failed' else 'warn' }}" aria-hidden="true">{{ {'ok': '✓', 'failed': '✕'}.get(backup_once.state, '⏳') }}</span>
       <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ {'ok': 'Einmalige Sicherung fertig', 'failed': 'Einmalige Sicherung fehlgeschlagen'}.get(backup_once.state, 'Einmalige Sicherung läuft …') }}</div>
@@ -68,11 +78,11 @@
   </div>
   {% endif %}
   {% if backup_plans %}
-  <p class="muted" style="margin:10px 0 0;font-size:13px">Automatisch gesichert durch {% for x in backup_plans %}<a href="/vm-policies#plaene">„{{ x.name }}“</a> ({{ x.time }}{{ ', aus' if not x.enabled }}) → {{ x.t1.name if x.t1 else '?' }}{% if x.t2 %} + {{ x.t2.name }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}.</p>
+  <p class="muted fs-13" style="margin:10px 0 0">Automatisch gesichert durch {% for x in backup_plans %}<a href="/vm-policies#plaene">„{{ x.name }}“</a> ({{ x.time }}{{ ', aus' if not x.enabled }}) → {{ x.t1.name if x.t1 else '?' }}{% if x.t2 %} + {{ x.t2.name }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}.</p>
   {% else %}
-  <p class="muted" style="margin:10px 0 0;font-size:13px">Kein Sicherungsplan enthält diese VM. {% if can('admin') %}<a href="/vm-policies?edit=new">Plan anlegen</a> – auch nur für diese eine VM („einzelne VMs auswählen“).{% endif %}</p>
+  <p class="muted fs-13" style="margin:10px 0 0">Kein Sicherungsplan enthält diese VM. {% if can('admin') %}<a href="/vm-policies?edit=new">Plan anlegen</a> – auch nur für diese eine VM („einzelne VMs auswählen“).{% endif %}</p>
   {% endif %}
-  {% if not backup_targets %}<p class="muted" style="margin:6px 0 0;font-size:13px">Noch keine Sicherungsziele – {% if can('admin') %}<a href="/vm-policies?target=new">Ziel anlegen</a>{% else %}ein Admin legt sie unter Proxmox → Sicherung an{% endif %}.</p>{% endif %}
+  {% if not backup_targets %}<p class="muted fs-13" style="margin:6px 0 0">Noch keine Sicherungsziele – {% if can('admin') %}<a href="/vm-policies?target=new">Ziel anlegen</a>{% else %}ein Admin legt sie unter Proxmox → Sicherung an{% endif %}.</p>{% endif %}
 </div>
 {% if can('operator') and backup_targets %}
 {% call m.drawer('dlg-backup', 'VM ' ~ vm.vmid ~ ' jetzt sichern', 'Einmalig, zusätzlich zu den Plänen – nichts Vorhandenes wird aufgeräumt', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/backup', submit='Jetzt sichern') %}
@@ -85,20 +95,20 @@
 {% endcall %}
 {% endif %}
 <div class="panel" id="wiederherstellen">
-  <div class="toolbar" style="margin:0"><h2 style="margin:0">Wiederherstellen</h2>
+  <div class="toolbar m-0"><h2 class="m-0">Wiederherstellen</h2>
     {% if can('operator') and vm.backups %}<button type="button" data-open="dlg-restore">↺ Aus Backup wiederherstellen</button>{% endif %}</div>
   {% if restores|selectattr('status', 'equalto', 'running')|list %}<meta name="sc-refresh" content="5">{% endif %}
   {% if not vm.backups %}<p class="muted" style="margin:8px 0 0">Keine Backups dieser VM in Proxmox gefunden. Sicherungen einrichten: <a href="/vm-policies">Proxmox → Sicherung</a>.</p>
   {% elif not restores %}<p class="muted" style="margin:8px 0 0">{{ (vm.backups|length)|count('Backup|Backups') }} vorhanden, zuletzt {{ vm.backups[-1].time|ago }}. Zurückspielen geht als neue VM (die bestehende bleibt unberührt) oder über die bestehende VM.</p>{% endif %}
   {% if restores %}
-  <div class="rowlist" style="--rl-cols: auto minmax(0, 1.3fr) minmax(0, 1.6fr) auto; margin-top:10px">
+  <div class="rowlist mt-10" style="--rl-cols: auto minmax(0, 1.3fr) minmax(0, 1.6fr) auto">
     {% for r in restores %}
     <div class="rl-row compact">
       <span class="ev-icon {{ 'ok' if r.status == 'ok' else 'crit' if r.status == 'failed' else 'warn' }}" aria-hidden="true">{{ {'ok': '✓', 'failed': '✕'}.get(r.status, '…') }}</span>
       <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ RESTORE_MODES[r.mode] }}{% if r.new_vmid and r.new_vmid != vm.vmid %} → <a href="/vms/{{ r.cluster_id }}/{{ r.new_vmid }}">VM {{ r.new_vmid }}</a>{% endif %}</div>
         <div class="rl-sub mono" title="{{ r.volid }}">{{ r.volid[-60:] }}</div></div>
       <div class="rl-main"><div class="rl-sub">{{ r.message or ('läuft …' if r.status == 'running' else '') }}</div>
-        {% if r.log %}<details style="margin-top:2px"><summary class="muted" style="font-size:12px">Schritte</summary><pre style="font-size:11.5px;margin:4px 0 0">{{ r.log|logtime(r.created_at or r.started_at) }}</pre></details>{% endif %}</div>
+        {% if r.log %}<details style="margin-top:2px"><summary class="muted fs-sm">Schritte</summary><pre class="fs-xs" style="margin:4px 0 0">{{ r.log|logtime(r.created_at or r.started_at) }}</pre></details>{% endif %}</div>
       <div class="ev-time" title="{{ r.started_at|dt }}">{{ r.started_at|ago }}<div class="rl-sub">{{ r.created_by }}</div></div>
     </div>
     {% endfor %}
@@ -125,7 +135,7 @@
       <label class="field">Name der neuen VM<input name="name" placeholder="{{ vm.name or vm.vmid }}-restore"></label>
       <label class="field">Ziel-Storage (leer = wie im Backup)<input name="storage" placeholder="z. B. local-lvm"></label>
     </div>
-    <label class="r-new toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="network" value="1"> Netzwerk verbunden lassen <span class="muted" style="font-size:12.5px">(Vorsicht: gleiche IP wie die Original-VM)</span></label>
+    <label class="r-new toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="network" value="1"> Netzwerk verbunden lassen <span class="muted fs-sm">(Vorsicht: gleiche IP wie die Original-VM)</span></label>
     <label class="r-new toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="start" value="1"> Danach starten</label>
     <label class="r-replace toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="backup_first" value="1" checked> Vorher den aktuellen Stand sichern (empfohlen – so lässt sich das Zurückspielen rückgängig machen)</label>
     <label class="r-replace field">Zum Bestätigen den Namen der VM eintragen: <strong>{{ vm.name or vm.vmid }}</strong><input name="confirm_name" autocomplete="off"></label>
@@ -149,47 +159,54 @@
 {% endif %}
 
 <div class="panel">
-  <h2 style="margin-top:0">Zuordnung</h2>
+  <h2 class="mt-0">Zuordnung</h2>
   <dl class="facts">
     <dt>Host (Agent)</dt><dd>{% if host %}<a href="/hosts/{{ host.id }}">{{ host.hostname }}</a> – Agent zuletzt {{ host.last_seen|ago }}{% else %}<span class="muted">kein Agent zugeordnet</span>{% endif %}</dd>
     {% if not host %}<dt>Überwachung</dt><dd>
       {% set ip = vm.ip_manual or vm.ip_guest %}
       {% if ip %}Ping an <span class="mono">{{ ip }}</span>{% if vm.ip_manual %} <span class="muted">(fest eingetragen)</span>{% endif %}:
-        {% if vm.ping_ms is not none %}<span class="badge ok">{{ vm.ping_ms }} ms</span>{% elif vm.ping_alert %}<span class="badge crit">antwortet nicht mehr</span>{% elif vm.ping_checked_at %}<span class="badge warn">keine Antwort</span> <span class="muted" style="font-size:12px">– Windows sperrt Ping von Haus aus: in Windows als Administrator <code>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any</code> ausführen – oder das Template mit dem <a href="/settings/windows/template">syschecker-Vorbereitungsskript</a> vorbereiten</span>{% else %}<span class="muted">noch nicht geprüft</span>{% endif %}
-        {% if vm.ping_ok_at %}<span class="muted" style="font-size:12px">· zuletzt erreichbar {{ vm.ping_ok_at|ago }}</span>{% endif %}
+        {% if vm.ping_ms is not none %}<span class="badge ok">{{ vm.ping_ms }} ms</span>{% elif vm.ping_alert %}<span class="badge crit">antwortet nicht mehr</span>{% elif vm.ping_checked_at %}<span class="badge warn">keine Antwort</span> <span class="muted fs-sm">– Windows sperrt Ping von Haus aus: in Windows als Administrator <code>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any</code> ausführen – oder das Template mit dem <a href="/settings/windows/template">syschecker-Vorbereitungsskript</a> vorbereiten</span>{% else %}<span class="muted">noch nicht geprüft</span>{% endif %}
+        {% if vm.ping_ok_at %}<span class="muted fs-sm">· zuletzt erreichbar {{ vm.ping_ok_at|ago }}</span>{% endif %}
       {% else %}<span class="muted">keine IP bekannt – QEMU-Guest-Agent in der VM installieren oder IP unten eintragen</span>{% endif %}
-      {% if can('operator') %}<form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/ip" class="form-row" style="margin-top:6px">
-        <input name="ip" value="{{ vm.ip_manual or '' }}" placeholder="IPv4 für Ping (leer = automatisch)" style="width:200px"><button class="small secondary" type="submit">Speichern</button></form>{% endif %}</dd>{% endif %}
+      {% if can('operator') %}<div style="margin-top:6px"><button type="button" class="small secondary" data-open="dlg-ip">{{ 'IP für Ping ändern …' if vm.ip_manual else 'IP für Ping eintragen …' }}</button></div>{% endif %}</dd>{% endif %}
     {% if vm.details_at %}<dt>CPU-Typ</dt><dd class="mono">{{ vm.cputype or 'Standard (Proxmox)' }}
-      {% if vm.cputype == 'host' %}<div class="muted" style="font-size:12px;margin-top:4px;font-family:inherit">„host“: schnellste Variante, aber <strong>keine Live-Migration</strong> auf Nodes mit anderer CPU.</div>{% endif %}
+      {% if vm.cputype == 'host' %}<div class="muted fs-sm" style="margin-top:4px;font-family:inherit">„host“: schnellste Variante, aber <strong>keine Live-Migration</strong> auf Nodes mit anderer CPU.</div>{% endif %}
       {% if vm.cputype in ('kvm64', 'qemu64', 'kvm32', 'qemu32') %}<div class="flash" style="margin-top:6px;font-family:inherit">Langsam für Verschlüsselung (SSH, TLS): {{ vm.cputype }} hat keine AES-Befehle.
         In Proxmox umstellen: VM → Hardware → Prozessoren → Typ <code>x86-64-v2-AES</code> (bleibt migrierbar) oder <code>host</code> (am schnellsten, keine Live-Migration auf Nodes mit anderer CPU), dann VM neu starten.</div>{% endif %}</dd>{% endif %}
-    <dt>System</dt><dd>{{ m.os_badge(vm.ostype, vm.kind, vm.os_name) }} <span class="muted" style="font-size:12px">Proxmox-Typ: <span class="mono">{{ vm.ostype or 'nicht gesetzt' }}</span></span></dd>
+    <dt>System</dt><dd>{{ m.os_badge(vm.ostype, vm.kind, vm.os_name) }} <span class="muted fs-sm">Proxmox-Typ: <span class="mono">{{ vm.ostype or 'nicht gesetzt' }}</span></span></dd>
     <dt>Bauplan</dt><dd>{% if plan_row %}<a href="/plans/{{ plan_row.id }}">#{{ plan_row.id }} {{ plan_row.hostname }}</a>{% if plan_row.plan.managed == false %} <span class="badge">ohne Agent</span>{% endif %}{% else %}<span class="muted">nicht von syschecker erstellt</span>{% endif %}</dd>
   </dl>
 </div>
+{% if not host and can('operator') %}
+{% call m.drawer('dlg-ip', 'IP für Ping', vm.name ~ ' (' ~ vm.vmid ~ ')', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/ip') %}
+  <div class="fields">
+    <label class="field">IPv4-Adresse<input name="ip" value="{{ vm.ip_manual or '' }}" placeholder="leer = automatisch" autocomplete="off">
+      <span class="fhint">Leer lassen: syschecker nimmt die Adresse vom QEMU-Guest-Agent bzw. aus dem Container.</span></label>
+  </div>
+{% endcall %}
+{% endif %}
 {% if vm.kind == 'qemu' and not vm.template %}
 <div class="panel">
-  <div class="toolbar" style="margin:0"><h2 style="margin:0">Gastsystem <span class="muted" style="font-size:14px;font-weight:normal">(QEMU-Guest-Agent, nur lesend)</span></h2>
+  <div class="toolbar m-0"><h2 class="m-0">Gastsystem <span class="muted" style="font-size:14px;font-weight:normal">(QEMU-Guest-Agent, nur lesend)</span></h2>
     {% if can('operator') %}<form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/guest"><button class="small secondary" type="submit">jetzt lesen</button></form>{% endif %}</div>
   {% if not guest %}<p class="muted">Noch nicht gelesen. Voraussetzung: QEMU-Guest-Agent in der VM (Linux: Paket <code>qemu-guest-agent</code>, Windows: <code>virtio-win-guest-tools</code>) und in Proxmox unter Optionen eingeschaltet. Wird alle 30 Minuten gelesen, solange die VM läuft.</p>
   {% elif guest.error %}<p class="muted">Der QEMU-Guest-Agent läuft in der VM (noch) nicht – zuletzt geprüft {{ guest.at|ago }}.
     {% if plan_row %}syschecker installiert ihn beim ersten Start nach dem eigenen Agent aus den Paketquellen; ohne Paketquelle (Internet bzw. Spiegel) bleibt er aus. Stand der Bereitstellung: <a href="/plans/{{ plan_row.id }}">Bauplan</a>.
     {% else %}In der VM das Paket <code>qemu-guest-agent</code> (Windows: <code>virtio-win-guest-tools</code>) installieren und in Proxmox unter Optionen einschalten.{% endif %}
-    <span style="font-size:12px">Technisch: {{ guest.error }}</span></p>
-  {% else %}
+    <span class="fs-sm">Technisch: {{ guest.error }}</span></p>
+  {% else %}{% set gos = guest.os or {} %}
   <dl class="facts">
-    <dt>Betriebssystem</dt><dd>{{ guest.os['pretty-name'] or guest.os.name or '–' }} {% if guest.os['kernel-release'] %}<span class="muted mono" style="font-size:12px">{{ guest.os['kernel-release'] }}</span>{% endif %}</dd>
+    <dt>Betriebssystem</dt><dd>{{ gos['pretty-name'] or gos.name or '–' }} {% if gos['kernel-release'] %}<span class="muted mono fs-sm">{{ gos['kernel-release'] }}</span>{% endif %}</dd>
     <dt>Rechnername</dt><dd class="mono">{{ guest.hostname or '–' }}</dd>
     {% if guest.timezone %}<dt>Zeitzone</dt><dd>{{ guest.timezone }}</dd>{% endif %}
-    <dt>Angemeldet</dt><dd>{% for u in guest.users %}{{ (u.domain ~ '\\' if u.domain) ~ u.user }} <span class="muted" style="font-size:12px">seit {{ u.since|dt }}</span>{% if not loop.last %}, {% endif %}{% else %}<span class="muted">niemand</span>{% endfor %}</dd>
+    <dt>Angemeldet</dt><dd>{% for u in guest.users %}{{ (u.domain ~ '\\' if u.domain) ~ u.user }} <span class="muted fs-sm">seit {{ u.since|dt }}</span>{% if not loop.last %}, {% endif %}{% else %}<span class="muted">niemand</span>{% endfor %}</dd>
     <dt>Gelesen</dt><dd>{{ guest.at|ago }}</dd>
   </dl>
-  <table style="margin-top:8px">
+  <table class="mt-8">
     <tr><th>Netzwerkkarte</th><th>MAC</th><th>Adressen</th></tr>
-    {% for i in guest.interfaces %}<tr><td>{{ i.name }}</td><td class="mono">{{ i.mac }}</td><td class="mono" style="font-size:12px">{{ i.ips|join(', ') or '–' }}</td></tr>{% endfor %}
+    {% for i in guest.interfaces %}<tr><td>{{ i.name }}</td><td class="mono">{{ i.mac }}</td><td class="mono fs-sm">{{ i.ips|join(', ') or '–' }}</td></tr>{% endfor %}
   </table>
-  {% if guest.disks %}<table style="margin-top:8px">
+  {% if guest.disks %}<table class="mt-8">
     <tr><th>Laufwerk</th><th>Typ</th><th>Belegt</th></tr>
     {% for d in guest.disks %}<tr><td class="mono">{{ d.mount }}</td><td>{{ d.type }}</td><td>{{ d.used|bytes }} von {{ d.total|bytes }} ({{ (100 * d.used / d.total)|round|int }} %)</td></tr>{% endfor %}
   </table>{% endif %}
@@ -200,13 +217,13 @@
 <details class="fold" id="move" {{ 'open' if move_running }}><summary>Verschieben – anderer Node oder andere Umgebung{% if move_running %} <span class="badge warn">läuft</span>{% endif %}</summary>
   <div class="fold-body">
   {% if can('operator') %}
-  <h3 style="margin-top:0">Auf anderen Node (gleiche Umgebung „{{ vm.cluster }}“)</h3>
+  <h3 class="mt-0">Auf anderen Node (gleiche Umgebung „{{ vm.cluster }}“)</h3>
   {% if move_nodes %}
   <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/migrate" class="form-row" data-confirm="VM {{ vm.name }} auf den gewählten Node verschieben?{{ ' Sie läuft dabei weiter (Live-Migration).' if vm.status == 'running' and vm.kind != 'lxc' }}">
     <label>Ziel-Node<select name="node">{% for n in move_nodes %}<option value="{{ n }}">{{ n }}{{ ' (' ~ STAGES[node_stages[n]] ~ ')' if node_stages[n] != vm.stage }}</option>{% endfor %}</select></label>
     <button type="submit">Verschieben</button>
   </form>
-  <p class="muted" style="font-size:12px">Laufende VMs werden live verschoben, lokale Platten dabei mitkopiert (dauert je nach Größe); Container werden kurz neu gestartet. Mit CPU-Typ „host“ klappt Live-Migration nur zwischen gleichen CPUs.</p>
+  <p class="muted fs-sm">Laufende VMs werden live verschoben, lokale Platten dabei mitkopiert (dauert je nach Größe); Container werden kurz neu gestartet. Mit CPU-Typ „host“ klappt Live-Migration nur zwischen gleichen CPUs.</p>
   {% else %}<p class="muted">{{ node_error or 'Keine weiteren Nodes in dieser Umgebung.' }}</p>{% endif %}
   {% endif %}
   {% if can('admin') %}
@@ -223,7 +240,7 @@
     <div class="form-row"><label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
       <button type="submit">In andere Umgebung verschieben</button></div>
   </form>
-  <p class="muted" style="font-size:12px">Nutzt die Remote-Migration von Proxmox (dort als experimentell gekennzeichnet, ab Proxmox VE 7.3). Der Quell-Cluster verbindet sich dazu selbst mit dem Ziel-Node (Port 8006) und bekommt für diesen Auftrag Token und Fingerprint der Ziel-Umgebung. Die VM landet auf dem Node, dessen Adresse in der Ziel-Umgebung hinterlegt ist. MAC-Adressen und Hardware-UUID bleiben – die IP-Adresse passt das System nicht selbst an. Bauplan und Sicherungspläne zieht syschecker nach.</p>
+  <p class="muted fs-sm">Nutzt die Remote-Migration von Proxmox (dort als experimentell gekennzeichnet, ab Proxmox VE 7.3). Der Quell-Cluster verbindet sich dazu selbst mit dem Ziel-Node (Port 8006) und bekommt für diesen Auftrag Token und Fingerprint der Ziel-Umgebung. Die VM landet auf dem Node, dessen Adresse in der Ziel-Umgebung hinterlegt ist. MAC-Adressen und Hardware-UUID bleiben – die IP-Adresse passt das System nicht selbst an. Bauplan und Sicherungspläne zieht syschecker nach.</p>
   <script>
   function mvLoad(id) {
     fetch('/proxmox/choices?cluster=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (d) {
@@ -242,33 +259,41 @@
   {% if moves %}
   <h3>Bisherige Umzüge</h3>
   <table><tr><th>Start</th><th>Von</th><th>Nach</th><th>Status</th><th>Hinweis</th></tr>
-    {% for mv in moves %}<tr><td>{{ mv.created_at|dt }}<div class="muted" style="font-size:11px">{{ mv.created_by }}</div></td>
+    {% for mv in moves %}<tr><td>{{ mv.created_at|dt }}<div class="muted fs-xs">{{ mv.created_by }}</div></td>
       <td>{{ mv.src_cluster or '–' }} / {{ mv.src_node }} · VM {{ mv.src_vmid }}</td>
       <td>{% if mv.kind == 'cluster' %}<a href="/vms/{{ mv.dst_cluster_id }}/{{ mv.dst_vmid }}">{{ mv.dst_cluster or '–' }} / {{ mv.dst_node }} · VM {{ mv.dst_vmid }}</a>{% else %}{{ mv.dst_node }}{% endif %}</td>
       <td><span class="badge {{ 'ok' if mv.status == 'fertig' else 'crit' if mv.status == 'fehlgeschlagen' else 'warn' }}">{{ mv.status }}</span></td>
-      <td style="font-size:12px">{{ mv.message }}</td></tr>{% endfor %}
+      <td class="fs-sm">{{ mv.message }}</td></tr>{% endfor %}
   </table>
   {% endif %}
   </div>
 </details>
 {% endif %}
 {% if can('admin') and not vm.template %}
-<div class="panel" style="border-color:var(--crit)">
-  <h2 style="margin-top:0">Gefährlicher Bereich</h2>
-  <div class="flash error"><strong>Löschen und Neu-Aufsetzen entfernen alle Daten auf dieser VM</strong> (Festplatte und Snapshots). Wer die Daten noch braucht, macht vorher ein Backup – beim Neu-Aufsetzen geht das per Haken.{% if vm.backups %} Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %} Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
-  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/delete" class="form-row" data-confirm="VM {{ vm.vmid }} ({{ vm.name }}) samt Festplatten und Snapshots unwiderruflich löschen?&#10;&#10;Alle Daten auf dieser VM sind danach weg. Vorhandene Backups im Backup-Speicher bleiben erhalten.">
-    <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
-    {% if host %}<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="delete_host" value="1" checked> Host auch aus syschecker entfernen</label>{% endif %}
-    <button class="danger" type="submit">VM löschen</button>
-  </form>
-  {% if plan_row %}
-  <form method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/rebuild" class="form-row" data-confirm="VM löschen und nach Bauplan #{{ plan_row.id }} komplett neu aufsetzen?&#10;&#10;Alle Daten auf der VM gehen verloren – außer im Backup, wenn der Haken gesetzt ist.">
-    <label>Zum Bestätigen den Namen eingeben<input name="confirm_name" placeholder="{{ vm.name or vm.vmid }}" autocomplete="off"></label>
-    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="backup" value="1" {{ 'checked' if safety.backup_rebuild }}> vorher Backup (vzdump)</label>
-    <button class="danger" type="submit">Komplett neu aufsetzen</button>
-  </form>
-  <p class="muted">Neu aufsetzen: VM wird {{ 'gesichert, ' if safety.backup_rebuild }}gestoppt und gelöscht, dann nach dem Bauplan neu erstellt (neue MAC, neues Einmal-Token). Daten auf der VM gehen verloren{{ ' – bis auf das Backup' if safety.backup_rebuild }}. Snapshots werden mit der VM gelöscht.</p>
-  {% endif %}
+<div class="panel danger-zone">
+  <h2 class="mt-0">Gefährlicher Bereich</h2>
+  <p class="muted" style="margin:0 0 12px">Löschen und Neu-Aufsetzen entfernen alle Daten auf dieser VM (Festplatte und Snapshots).
+    {% if vm.backups %}Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</p>
+  <div class="btn-row">
+    {% if plan_row %}<button type="button" class="danger secondary" data-open="dlg-rebuild">Komplett neu aufsetzen …</button>{% endif %}
+    <button type="button" class="danger" data-open="dlg-delete">VM löschen …</button>
+  </div>
 </div>
+{% call m.drawer('dlg-delete', 'VM ' ~ vm.vmid ~ ' löschen', vm.name, action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/delete', confirm='VM ' ~ vm.vmid ~ ' (' ~ vm.name ~ ') samt Festplatten und Snapshots unwiderruflich löschen?', submit='VM löschen', danger=true) %}
+  <div class="flash error" style="margin:0 0 12px"><strong>Alle Daten auf dieser VM sind danach weg</strong> (Festplatte und Snapshots). Vorhandene Backups im Backup-Speicher bleiben erhalten.{% if not vm.backups %} Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
+  <div class="fields">
+    <label class="field">Zum Bestätigen den Namen der VM eintragen: <strong>{{ vm.name or vm.vmid }}</strong><input name="confirm_name" required autocomplete="off"></label>
+  </div>
+  {% if host %}<label class="toggle-row mt-10" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="delete_host" value="1" checked> Host {{ host.hostname }} auch aus syschecker entfernen</label>{% endif %}
+{% endcall %}
+{% if plan_row %}
+{% call m.drawer('dlg-rebuild', 'VM ' ~ vm.vmid ~ ' neu aufsetzen', 'nach Bauplan #' ~ plan_row.id ~ ' ' ~ plan_row.hostname, action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/rebuild', confirm='VM löschen und nach Bauplan #' ~ plan_row.id ~ ' komplett neu aufsetzen?', submit='Komplett neu aufsetzen', danger=true) %}
+  <div class="flash error" style="margin:0 0 12px">Die VM wird gestoppt und gelöscht, dann nach dem Bauplan neu erstellt (neue MAC, neues Einmal-Token). <strong>Daten auf der VM gehen verloren</strong> – bis auf das Backup, wenn der Haken gesetzt ist. Snapshots werden mit der VM gelöscht.</div>
+  <div class="fields">
+    <label class="field">Zum Bestätigen den Namen der VM eintragen: <strong>{{ vm.name or vm.vmid }}</strong><input name="confirm_name" required autocomplete="off"></label>
+  </div>
+  <label class="toggle-row mt-10" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="backup" value="1" {{ 'checked' if safety.backup_rebuild }}> vorher Backup (vzdump)</label>
+{% endcall %}
+{% endif %}
 {% endif %}
 {% endblock %}

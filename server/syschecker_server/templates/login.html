@@ -4,17 +4,17 @@
 <div class="login panel">
   <h1>syschecker</h1>
   {% if mfa_step %}
-  <form method="post" action="/login/2fa">
+  <form method="post" action="/login/2fa" data-nodraft>
     <input type="hidden" name="next" value="{{ next }}">
     <p>{% if mfa_method == 'email' %}Wir haben dir einen 6-stelligen Code per E-Mail geschickt.{% else %}Code aus deiner Authenticator-App eingeben.{% endif %}</p>
     <p><label class="field">Code<input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus required></label></p>
-    <p class="muted" style="font-size:12px">Kein Zugriff? Einen Wiederherstellungscode (xxxx-xxxx-xxxx) eingeben.</p>
+    <p class="muted fs-sm">Kein Zugriff? Einen Wiederherstellungscode (xxxx-xxxx-xxxx) eingeben.</p>
     <button type="submit">Bestätigen</button>
   </form>
   {% else %}
-  <form method="post" action="/login">
+  <form method="post" action="/login" data-nodraft>
     <input type="hidden" name="next" value="{{ next }}">
-    <p><label class="field">{{ 'Benutzer (Firmenkonto)' if ldap_on else 'Benutzer' }}<input name="username" autocomplete="username" {{ 'autofocus' if not sso_label }} required></label></p>
+    <p><label class="field">{{ 'Benutzername (Firmenkonto)' if ldap_on else 'Benutzername' }}<input name="username" autocomplete="username" {{ 'autofocus' if not sso_label }} required></label></p>
     <p><label class="field">Passwort<input name="password" type="password" autocomplete="current-password" required></label></p>
     <button type="submit">Anmelden</button>
   </form>
@@ -24,7 +24,7 @@
   </div>
   {% endif %}
   {% endif %}
-  <form method="post" action="/account/language" class="lang-switch">
+  <form method="post" action="/account/language" class="lang-switch" data-nodraft>
     {% for code, name in LANG_NAMES.items() %}<button type="submit" name="language" value="{{ code }}" class="link{{ ' active' if lang == code }}" lang="{{ code }}">{{ name }}</button>{% endfor %}
   </form>
 </div>

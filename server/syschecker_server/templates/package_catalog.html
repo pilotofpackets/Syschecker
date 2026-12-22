@@ -17,10 +17,10 @@
 </div>
 
 <div class="panel">
-  <h2 style="margin-top:0">Im Katalog ({{ count }})</h2>
+  <h2 class="mt-0">Im Katalog ({{ count }})</h2>
   <table>
     <tr><th>Paket</th><th>Anzeigename</th><th>RPM-Name</th><th>Beschreibung</th>{% if can('admin') %}<th></th>{% endif %}</tr>
-    {% for cat, items in groups %}<tr><td colspan="5" class="muted" style="font-size:12px;text-transform:uppercase;padding-top:12px">{{ cat }}</td></tr>
+    {% for cat, items in groups %}<tr><td colspan="5" class="muted fs-sm" style="text-transform:uppercase;padding-top:12px">{{ cat }}</td></tr>
       {% for e in items %}<tr><td class="mono">{{ e.name }}</td><td>{{ e.label }}</td><td class="mono">{{ e.rpm_name or '' }}</td><td class="muted">{{ e.description }}</td>
         {% if can('admin') %}<td><form class="inline" method="post" action="/package-catalog/{{ e.name|urlq }}/delete" data-confirm="{{ e.name }} aus dem Katalog entfernen? Bestehende Profile/Baupläne behalten es (als „nicht im Katalog“ markiert)."><button class="small secondary" type="submit">entfernen</button></form></td>{% endif %}</tr>{% endfor %}
     {% else %}<tr><td colspan="5" class="muted">Noch leer – oben „Paket anlegen“ oder „Aus dem Bestand übernehmen“.</td></tr>{% endfor %}
@@ -55,7 +55,7 @@
     {% if suggestions %}
     <form method="post" action="/package-catalog/import" id="pkg-import-form">
       <div class="pkg-suggest">{% for s in suggestions %}<label><input type="checkbox" name="names" value="{{ s.name }}"> <span class="mono">{{ s.name }}</span> <span class="muted">auf {{ (s.hosts)|count('Host|Hosts') }}</span></label>{% endfor %}</div>
-      <label class="dfield" style="margin-top:12px"><span class="dlabel">Kategorie</span><input name="category" list="pkgcats" placeholder="Allgemein"></label>
+      <label class="dfield mt-12"><span class="dlabel">Kategorie</span><input name="category" list="pkgcats" placeholder="Allgemein"></label>
     </form>
     {% elif q %}<p class="muted">Nichts gefunden.</p>{% else %}<p class="muted">Suchbegriff eingeben, z. B. „nginx“.</p>{% endif %}
   </div>
@@ -66,8 +66,8 @@
 {% endif %}
 
 <div class="panel" id="windows">
-  <div class="panel-head"><h2 style="margin:0">Windows-Programme ({{ win_programs|length }})</h2>{% if can('admin') %}<button type="button" class="secondary small" data-open="dlg-win-new">➕ Programm hinzufügen</button>{% endif %}</div>
-  <p class="muted" style="margin-top:0">Für Windows-Baupläne: werden beim ersten Start der VM per <strong>winget</strong> (Windows 11) oder <strong>Chocolatey</strong> (Windows Server – winget gibt es dort nicht offiziell) installiert. Paket-IDs: <code>winget search NAME</code> bzw. <a href="https://community.chocolatey.org/packages" target="_blank" rel="noopener">community.chocolatey.org</a>.</p>
+  <div class="panel-head"><h2 class="m-0">Windows-Programme ({{ win_programs|length }})</h2>{% if can('admin') %}<button type="button" class="secondary small" data-open="dlg-win-new">➕ Programm hinzufügen</button>{% endif %}</div>
+  <p class="muted mt-0">Für Windows-Baupläne: werden beim ersten Start der VM per <strong>winget</strong> (Windows 11) oder <strong>Chocolatey</strong> (Windows Server – winget gibt es dort nicht offiziell) installiert. Paket-IDs: <code>winget search NAME</code> bzw. <a href="https://community.chocolatey.org/packages" target="_blank" rel="noopener">community.chocolatey.org</a>.</p>
   <table>
     <tr><th>Programm</th><th>Quelle</th><th>Paket-ID</th><th>Kategorie</th><th></th></tr>
     {% for p in win_programs %}<tr><td>{{ p.label }}</td><td>{{ WIN_MANAGERS[p.manager] }}</td><td class="mono">{{ p.package_id }}</td><td>{{ p.category }}</td>

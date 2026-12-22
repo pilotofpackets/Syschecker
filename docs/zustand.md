@@ -120,7 +120,7 @@ Aus den Backup-Listen der Proxmox-Umgebungen (alle 30 Minuten gelesen) – funkt
 
 ## Wartungsmodus
 
-Während geplanter Arbeiten (Host-Seite → „Wartungsmodus einschalten“, für eine ganze Gruppe unter *Maschinen → Gruppen*, oder per API `POST /api/v1/hosts/{id}/maintenance` mit `{"duration": "2h", "reason": "…"}`, Ende mit `DELETE`) gibt es für den Host **keine Meldungen** – weder offline noch Zustand, Jobs oder Sicherheitsupdates. Der Modus endet automatisch (höchstens 14 Tage). Zustandsprobleme, die während der Wartung entstanden sind und danach noch bestehen, werden beim nächsten Bericht gemeldet; ein Host, der dann noch offline ist, ebenfalls. Einmalige Ereignisse (z. B. „neue Sicherheitsupdates“) aus der Wartungszeit werden nicht nachgeholt.
+Während geplanter Arbeiten (Host-Seite → Menü „Mehr“ → „Wartungsmodus einschalten …“, für eine ganze Gruppe unter *Maschinen → Gruppen*, oder per API `POST /api/v1/hosts/{id}/maintenance` mit `{"duration": "2h", "reason": "…"}`, Ende mit `DELETE`) gibt es für den Host **keine Meldungen** – weder offline noch Zustand, Jobs oder Sicherheitsupdates. Der Modus endet automatisch (höchstens 14 Tage). Zustandsprobleme, die während der Wartung entstanden sind und danach noch bestehen, werden beim nächsten Bericht gemeldet; ein Host, der dann noch offline ist, ebenfalls. Einmalige Ereignisse (z. B. „neue Sicherheitsupdates“) aus der Wartungszeit werden nicht nachgeholt.
 
 ## Sicherheits-Grundcheck (Punktzahl)
 

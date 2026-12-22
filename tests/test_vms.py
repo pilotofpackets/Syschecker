@@ -136,3 +136,45 @@ def test_remove_host_optionally_deletes_vm(app, client, web, pve):
     r = web.post(f"/hosts/{hid}/delete", data={"delete_vm": "1", "confirm_name": "fremd01"})
     assert "VM 100 (fremd01) in Proxmox gelöscht" in r.text
     assert db.get_host(hid) is None and 100 not in pve.vms
+
+
+def test_vm_ips_shown_for_foreign_vm(app, web, pve):
+    """Fremde VM ohne syschecker-Agent: Adressen aus dem QEMU-Guest-Agent anzeigen – ohne Loopback,
+    Link-local und Docker-Brücken; fest eingetragene IP zuerst."""
+    import json
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    cid = vms.proxmox.list_clusters(db)[0]["id"]
+    guest = {"at": int(time.time()), "interfaces": [
+        {"name": "ens18", "mac": "bc:24:11:aa:00:64", "ips": ["10.20.1.50/24", "fe80::1/64", "2001:db8::50/64"]},
+        {"name": "docker0", "mac": "02:42:00:00:00:01", "ips": ["172.17.0.1/16"]}]}
+    db.execute("UPDATE proxmox_vms SET guest_json = ?, ip_manual = '10.9.9.9' WHERE cluster_id = ? AND vmid = 100",
+               (json.dumps(guest), cid))
+    vm = vms.get_vm(db, cid, 100)
+    assert [a["ip"] for a in vm["ips"]] == ["10.9.9.9", "10.20.1.50", "2001:db8::50"]
+    assert vm["ips"][0]["src"] == "manual" and vm["ips"][1]["nic"] == "ens18"
+    page = web.get(f"/vms/{cid}/100").text
+    assert "IP-Adressen" in page and "10.20.1.50" in page and "2001:db8::50" in page and "fest eingetragen" in page
+    assert '<span class="mono">172.17.0.1</span>' not in page
+    # ohne Guest-Agent: ehrlich „unbekannt“ statt einer falschen Adresse
+    db.execute("UPDATE proxmox_vms SET guest_json = NULL, ip_manual = '', ip_guest = '' WHERE cluster_id = ? AND vmid = 100",
+               (cid,))
+    assert vms.get_vm(db, cid, 100)["ips"] == []
+    assert "unbekannt – Proxmox kennt die Adressen nur über den QEMU-Guest-Agent" in web.get(f"/vms/{cid}/100").text
+
+
+def test_lxc_interfaces_parsed():
+    from syschecker_server import proxmox
+
+    class C(proxmox.ProxmoxClient):
+        def __init__(self):
+            pass
+
+        def request(self, method, path, **kw):
+            assert path == "/nodes/pve1/lxc/105/interfaces"
+            return [{"name": "lo", "inet": "127.0.0.1/8"},
+                    {"name": "eth0", "hwaddr": "bc:24:11:00:00:05", "inet": "10.20.1.105/24", "inet6": "fe80::5/64"}]
+
+    info = C().lxc_interfaces("pve1", 105)
+    assert info["interfaces"] == [{"name": "eth0", "mac": "bc:24:11:00:00:05", "ips": ["10.20.1.105/24", "fe80::5/64"]}]
+    assert proxmox.ProxmoxClient.first_ipv4(info) == "10.20.1.105"

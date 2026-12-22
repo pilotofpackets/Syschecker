@@ -7,8 +7,8 @@
 {{ m.page_head(ttl, back=('/jobs?area=server', 'Jobs · Server-Aufgaben')) }}
 <div class="panel">
   <dl class="facts">
-    <dt>Art</dt><dd>{{ t.kind_label }} <span class="muted" style="font-size:12px">– syschecker führt sie selbst aus (kein Agent)</span></dd>
-    <dt>Status</dt><dd>{{ m.jobstatus(t.status, t.resolved_by, t.resolved_by or '') }}{% if t.status == 'running' %} <span class="muted" style="font-size:12px">die Seite aktualisiert sich selbst</span>{% endif %}
+    <dt>Art</dt><dd>{{ t.kind_label }} <span class="muted fs-sm">– syschecker führt sie selbst aus (kein Agent)</span></dd>
+    <dt>Status</dt><dd>{{ m.jobstatus(t.status, t.resolved_by, t.resolved_by or '') }}{% if t.status == 'running' %} <span class="muted fs-sm">die Seite aktualisiert sich selbst</span>{% endif %}
       {% if t.cancellable and can('operator') %} <form class="inline" method="post" action="/tasks/{{ t.id }}/cancel" data-confirm="Aufgabe abbrechen? Eine laufende Proxmox-Sicherung wird gestoppt (die halbe Datei räumt Proxmox weg); Snapshot oder Zurückspielen laufen zu Ende, danach hört die Aufgabe auf. Die übrigen VMs kommen nicht mehr dran."><button class="small danger" type="submit">Abbrechen</button></form>
       {% elif t.status == 'running' and t.cancel_requested %} <span class="badge warn">Abbruch angefordert</span>{% endif %}</dd>
     {% if t.target %}<dt>Betrifft</dt><dd>{% if t.target_url %}<a href="{{ t.target_url }}">{{ t.target }}</a>{% else %}{{ t.target }}{% endif %}</dd>{% endif %}
@@ -18,14 +18,14 @@
     {% if t.message %}<dt>Ergebnis</dt><dd>{% if t.status == 'failed' and not t.resolved_by %}<span class="crit-text">{{ t.message }}</span>{% else %}{{ t.message }}{% endif %}</dd>{% endif %}
     {% if t.resolved_by %}<dt>Erledigt</dt><dd>von {{ t.resolved_by }} als erledigt markiert{% if t.resolved_at %} · {{ t.resolved_at|dt }}{% endif %}</dd>{% endif %}
   </dl>
-  {% if t.status in ('failed', 'cancelled') %}<div class="form-row" style="margin-top:12px">
+  {% if t.status in ('failed', 'cancelled') %}<div class="form-row mt-12">
     {% if t.status == 'failed' and not t.resolved_by and can('operator') %}<form method="post" action="/tasks/{{ t.id }}/resolve"><button class="small" type="submit" title="Bleibt in der Liste, zählt aber nicht mehr als Fehlschlag">Als erledigt markieren</button></form>{% endif %}
     {% if can('admin') %}<form method="post" action="/tasks/{{ t.id }}/delete" data-confirm="Aufgabe S{{ t.id }} „{{ t.title }}“ mit Protokoll löschen? Das lässt sich nicht rückgängig machen (im Prüfprotokoll bleibt vermerkt, wer sie gelöscht hat)."><button class="small danger" type="submit">Löschen</button></form>{% endif %}
   </div>{% endif %}
 </div>
 <div class="panel">
-  <div class="toolbar" style="margin:0"><h2 style="margin:0">Protokoll</h2><button type="button" class="small secondary" data-copy-from="taskoutput">kopieren</button></div>
+  <div class="toolbar m-0"><h2 class="m-0">Protokoll</h2><button type="button" class="small secondary" data-copy-from="taskoutput">kopieren</button></div>
   <pre id="taskoutput" style="max-height:70vh;overflow:auto;white-space:pre-wrap">{{ (t.output|logtime(t.started_at)) if t.output else 'noch keine Einträge' }}</pre>
-  {% if t.status == 'failed' %}<p class="muted" style="font-size:13px;margin:8px 0 0">Bei Proxmox-Fehlern stehen die letzten Zeilen des Proxmox-Protokolls direkt in der Meldung. Das vollständige Protokoll findest du in Proxmox unter <em>Node → Task History</em>.</p>{% endif %}
+  {% if t.status == 'failed' %}<p class="muted fs-13" style="margin:8px 0 0">Bei Proxmox-Fehlern stehen die letzten Zeilen des Proxmox-Protokolls direkt in der Meldung. Das vollständige Protokoll findest du in Proxmox unter <em>Node → Task History</em>.</p>{% endif %}
 </div>
 {% endblock %}

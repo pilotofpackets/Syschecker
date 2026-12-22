@@ -11,11 +11,11 @@
 {% endcall %}
 <p><span class="badge {{ 'crit' if r.state == 'paused' else 'ok' if r.state == 'done' else 'warn' }}">{{ STATES.get(r.state, r.state) }}</span>
   {{ JOB_TYPES.get(r.job_type, r.job_type) }} · gestartet {{ r.created_at|dt }} von {{ r.created_by }}</p>
-<p class="muted" style="font-size:13px">Prüfung nach jedem Host: {% if r.checks %}{{ 'vorher laufende Dienste' if r.checks.auto_services }}{{ ' + ' if r.checks.auto_services and checks_text }}{{ checks_text|replace('\n', ', ') }} (bis {{ r.checks.wait_seconds }} s){% else %}keine{% endif %}</p>
+<p class="muted fs-13">Prüfung nach jedem Host: {% if r.checks %}{{ 'vorher laufende Dienste' if r.checks.auto_services }}{{ ' + ' if r.checks.auto_services and checks_text }}{{ checks_text|replace('\n', ', ') }} (bis {{ r.checks.wait_seconds }} s){% else %}keine{% endif %}</p>
 {% for w in r.waves %}{% set wi = loop.index0 %}
 <div class="panel">
-  <h2 style="margin-top:0">Welle {{ loop.index }}: {{ 'alle übrigen' if w.group == '*' else w.group }}
-    <span class="muted" style="font-size:13px;font-weight:400">{{ 'sofort' if loop.first else '+' ~ ('%g'|format(w.delay_hours)) ~ ' h nach der vorherigen' }}, {{ (w.batch ~ ' gleichzeitig') if w.batch else 'alle gleichzeitig' }}</span>
+  <h2 class="mt-0">Welle {{ loop.index }}: {{ 'alle übrigen' if w.group == '*' else w.group }}
+    <span class="muted fs-13" style="font-weight:400">{{ 'sofort' if loop.first else '+' ~ ('%g'|format(w.delay_hours)) ~ ' h nach der vorherigen' }}, {{ (w.batch ~ ' gleichzeitig') if w.batch else 'alle gleichzeitig' }}</span>
     {% if wi == r.current_wave and r.state in ('running', 'paused') %}<span class="badge warn">aktuell</span>{% endif %}</h2>
   <table>
     {% for h in r.hosts if h.wave == wi %}
@@ -26,6 +26,6 @@
   </table>
 </div>
 {% endfor %}
-<div class="panel"><h2 style="margin-top:0">Protokoll</h2><pre>{{ r.log|logtime(r.created_at) }}</pre></div>
+<div class="panel"><h2 class="mt-0">Protokoll</h2><pre>{{ r.log|logtime(r.created_at) }}</pre></div>
 {% if r.state in ('running', 'waiting') %}<meta name="sc-refresh" content="20">{% endif %}
 {% endblock %}

@@ -1081,21 +1081,32 @@ def _host(db: Database, host_id: str) -> dict:
     return host
 
 
-REFRESH_SHOWN = 600          # so lange steht das Ergebnis von „Inventar aktualisieren“ neben dem Knopf
+REFRESH_SHOWN = 600          # so lange steht das Ergebnis eines Jobs neben seinem Knopf (Inventar, Updates, Agent)
+BUTTON_JOBS = {"refresh": ("refresh",), "upgrade": ("upgrade", "full_upgrade"), "agent_update": ("agent_update",)}
 
 
-def _refresh_job(db: Database, host_id: str) -> dict | None:
-    """Letztes „Inventar aktualisieren“ des Hosts für die Anzeige am Knopf: läuft noch (``busy``) oder ist vor
+def _button_job(db: Database, host_id: str, kind: str = "refresh") -> dict | None:
+    """Letzter Job einer Knopf-Aktion (Inventar aktualisieren, Updates installieren, Agent aktualisieren) für die
+    Anzeige am Knopf: läuft noch bzw. wartet (``busy``, mit ``held_until`` wie in der Jobliste) oder ist vor
     höchstens REFRESH_SHOWN Sekunden fertig geworden – sonst None."""
-    j = db.one("SELECT id, status, created_at, finished_at FROM jobs WHERE host_id = ? AND type = 'refresh' "
-               "AND status <> 'draft' AND created_at >= ? ORDER BY id DESC LIMIT 1",
-               (host_id, int(time.time()) - 86400))
+    types = BUTTON_JOBS[kind]
+    j = db.one(f"SELECT id, host_id, type, status, immediate, params_json, created_at, finished_at FROM jobs "
+               f"WHERE host_id = ? AND type IN ({', '.join('?' * len(types))}) "
+               f"AND status <> 'draft' AND created_at >= ? ORDER BY id DESC LIMIT 1",
+               (host_id, *types, int(time.time()) - 86400))
     if not j:
         return None
     j = dict(j, busy=j["status"] in ("pending", "running", "retry"))
     if not j["busy"] and (j["finished_at"] or 0) < time.time() - REFRESH_SHOWN:
         return None
+    if j["status"] == "pending":
+        from .scheduling import annotate_jobs
+        annotate_jobs(db, [j])
     return j
+
+
+def _refresh_job(db: Database, host_id: str) -> dict | None:
+    return _button_job(db, host_id, "refresh")
 
 
 @router.get("/hosts/{host_id}", response_class=HTMLResponse)
@@ -1130,6 +1141,8 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         if tab == "overview" else []
     ctx["agent_release"] = signing.agent_release(settings)
     ctx["refresh_job"] = _refresh_job(db, host_id)
+    ctx["upgrade_job"] = _button_job(db, host_id, "upgrade")
+    ctx["agent_job"] = _button_job(db, host_id, "agent_update")
     from .vms import vm_for_host
     ctx["vm"] = vm_for_host(db, host_id)
     ctx["agent_state"] = signing.update_state(host, ctx["agent_release"])
@@ -1323,7 +1336,7 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
                     security_only: str = Form(""), include_phased: str = Form(""),
                     delay_minutes: int = Form(1), container: str = Form(""), project: str = Form(""),
                     back: str = Form("jobs"), immediate: str = Form(""), enabled: str = Form(""),
-                    checks: str = Form(""), user: str = Depends(web_role("operator")),
+                    checks: str = Form(""), stay: str = Form(""), user: str = Depends(web_role("operator")),
                     db: Database = Depends(get_db)):
     host = _host(db, host_id)
     require_host(db, user, host_id)
@@ -1360,12 +1373,15 @@ def host_create_job(host_id: str, type: str = Form(...), packages: str = Form(""
     reason = update_lock_reason(db.get_host(host_id), type, explicit=True)
     if reason:
         return redirect(f"/hosts/{host_id}?tab={tab}", err=f"Paketänderungen gesperrt: {reason}")
-    if type == "refresh" and (_refresh_job(db, host_id) or {}).get("busy"):
+    # Knopf mit Stand (Inventar aktualisieren, „Updates installieren“ bzw. „Agent aktualisieren“ im Seitenkopf):
+    # auf der Seite bleiben, der Knopf zeigt „wartet …“/„läuft …“ und danach das Ergebnis (Job steht unter Jobs)
+    button = "upgrade" if type in ("upgrade", "full_upgrade") else type
+    stays = type == "refresh" or (stay and button in BUTTON_JOBS)
+    if stays and (_button_job(db, host_id, button) or {}).get("busy"):
         return redirect(f"/hosts/{host_id}?tab={back_tab}")              # läuft schon – nicht doppelt anlegen
     job_id = db.create_job(host_id, type, params, created_by=user, immediate=bool(immediate), explicit=True)
     db.audit(user, "job.create", f"#{job_id} {type} auf {host_id}{' (sofort)' if immediate else ''}")
-    if type == "refresh":
-        # auf der Seite bleiben: Der Knopf zeigt „wird aktualisiert …“ und danach das Ergebnis (Job steht unter Jobs)
+    if stays:
         return redirect(f"/hosts/{host_id}?tab={back_tab}")
     return redirect(f"/hosts/{host_id}?tab={tab}", msg=f"Job angelegt: {JOB_TYPES[type]}")
 
