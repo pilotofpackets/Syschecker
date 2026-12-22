@@ -20,7 +20,7 @@ angebundenen Maschinen Pakete installieren, Container steuern und neu starten** 
 
 | Komponente | Technik | Wo |
 |---|---|---|
-| Server (`web`, `ingest`, `worker`) | Python 3.12, FastAPI, Jinja2, SQLite (WAL) oder PostgreSQL | Docker hinter Caddy (TLS) |
+| Server (`web`, `ingest`, `worker`) | Python 3.14, FastAPI, Jinja2, SQLite (WAL) oder PostgreSQL | Docker hinter Caddy (TLS) |
 | Linux-Agent | eine Python-Datei, läuft als root, nur ausgehend | `agent/syschecker_agent.py` |
 | Windows-Agent | PowerShell, geplante Aufgabe als SYSTEM | `agent/syschecker-agent.ps1` |
 | macOS-Agent | JavaScript for Automation, LaunchDaemon als root | `agent/syschecker-agent-macos.js` |
@@ -74,7 +74,7 @@ angebundenen Maschinen Pakete installieren, Container steuern und neu starten** 
 | Bereitstellung | Bauplan-Token: nur der eigene Bauplan? Nach Registrierung verbraucht? Installer-Konfiguration anderer Profile abrufbar? | `provisioning.py`; Passwort-Hashes in Installer-Dateien sind gewollt |
 | Injection | Paketnamen, Containernamen, Cron-Zeilen, Git-URLs, Dateipfade, Netzwerkwerte (Bauplan) | Prüfmuster auf Server **und** Agent; Agent ruft nie eine Shell |
 | XSS | Daten von Agents/Proxmox (Hostnamen, VM-Namen, Cron-Befehle, Zertifikatsnamen, Ereignistexte) | Jinja-Autoescape; Bestätigungsdialoge über `data-confirm` |
-| CSRF | schreibende Web-Anfragen von fremden Seiten | POST mit fremdem `Origin` wird abgelehnt; Cookie `SameSite=Strict` |
+| CSRF | schreibende Web-Anfragen von fremden Seiten | POST mit fremdem `Origin` (auch `null`, auch ohne Cookie) wird abgelehnt; Cookie `SameSite=Strict` |
 | Sitzungen und 2FA | Sitzung nach Passwortwechsel/Abmelden, 2FA-Pflicht auch für API-Tokens, Umgehung des zweiten Faktors | `session_gen` beendet alle Sitzungen |
 | Geheimnisse | Taucht ein Passwort, Token oder Schlüssel in UI, API, Exporten, Logs oder der Log-Weiterleitung auf? | API liefert nur `…_set: true/false` |
 | SSRF | Felder mit Adressen: Proxmox-URL, Webhooks, ntfy, S3-Endpunkt, LDAP/SSO, Git-URL | nur Admins dürfen sie setzen; Ziel-Adressen sind gewollt frei |

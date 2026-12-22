@@ -7,6 +7,31 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Sicherheit
+Prüfung vom 2026-12-22 (eigener Code, Abhängigkeiten, Container, Git-Verlauf):
+- **CSRF-Schutz lückenlos:** Schreibende Anfragen mit `Origin: null` (abgeschotteter Rahmen einer fremden Seite) und
+  fremde Anfragen ohne Cookie (unbemerktes Anmelden mit einem fremden Konto) werden jetzt ebenfalls abgelehnt.
+- **Rücksprung nach der SSO-Anmeldung** führte mit einer präparierten Adresse (`next=/\…`) auf eine fremde Seite.
+  Alle Rücksprung-Adressen prüft jetzt dieselbe Funktion.
+- **LDAP:** Verweise (Referrals) des Verzeichnisses auf andere Server werden nicht mehr verfolgt – das Passwort des
+  Dienstkontos ging sonst auch an diese Server. Wer mehrere Domänen nutzt, trägt den zuständigen Server
+  (bei Active Directory: den globalen Katalog, Port 3269) direkt ein.
+- **Passwörter** werden mit 600 000 statt 200 000 PBKDF2-Runden gespeichert; vorhandene Hashes erneuert syschecker
+  beim nächsten Anmelden, Sitzungen bleiben gültig. Nach einem Zurückgehen auf eine ältere Version solche Konten mit
+  `syschecker-server reset-password <benutzer>` neu setzen.
+- **Anmeldung:** Unbekannte Benutzer brauchen gleich lange wie bekannte – die Antwortzeit verrät nicht mehr, welche
+  lokalen Konten es gibt.
+- **Antwort-Header:** `X-Content-Type-Options: nosniff` für alle Antworten (vorher nur HTML), `Cache-Control: no-store`
+  für die API, `form-action 'self'` in der Content-Security-Policy.
+- **Docker:** Python **3.14** statt 3.13 (3.13 bekommt nur noch Sicherheitskorrekturen); die syschecker-Container laufen
+  ohne Linux-Capabilities und mit `no-new-privileges`; die Debian-Sicherheitsupdates werden bei jedem Release neu
+  geholt, auch wenn sich das Grundabbild nicht geändert hat.
+- **Abhängigkeiten** auf dem Stand vom 2026-12-22, u. a. cryptography ≥ 51.0.1, FastAPI ≥ 0.162.5, Starlette ≥ 1.7,
+  certifi ≥ 2026.11.20, anyio ≥ 4.16, idna ≥ 3.22, psycopg ≥ 3.3.10. `pip-audit` meldet keine bekannte Lücke, weder für
+  die neueste noch für die niedrigste erlaubte Auflösung noch für Python 3.10.
+- **CIS-Prüfinhalt** (ComplianceAsCode) **0.1.83** statt 0.1.82 als Voreinstellung; eine selbst eingetragene Version
+  bleibt.
+
 ### Geändert
 - **Host-Seite, „Inventar aktualisieren“ bleibt auf der Seite:** statt in den Reiter „Jobs“ zu springen, zeigt der
   Knopf „Wartet auf den Agent …“ bzw. „Inventar wird aktualisiert …“ (die Seite lädt dabei alle 5 s nach) und danach

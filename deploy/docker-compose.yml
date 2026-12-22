@@ -11,6 +11,10 @@ x-syschecker: &syschecker
   image: syschecker:local
   restart: unless-stopped
   env_file: .env
+  # Der Server läuft als Benutzer ohne Rechte (Dockerfile) und braucht keine: auch über fehlerhafte Programme
+  # im Container lassen sich keine erlangen
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   volumes:
     - syschecker-data:/data
     - ./tls:/tls:ro            # interne CA (ca.crt) für SYSCHECKER_CA_FILE

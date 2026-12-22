@@ -37,7 +37,7 @@ def datastream(extra_profile: bool = True) -> bytes:
            'use="legacy"/>\'\necho TMOUT=$var_tmout</fix>')
     root_fix = '<fix system="urn:xccdf:fix:script:sh">sed -i x</fix>'      # ohne \" im f-String (Python 3.10)
     body = (f'<Benchmark xmlns="{NS}" id="xccdf_org.ssgproject.content_benchmark_UBUNTU_24-04"><title>Guide</title>'
-            f'<version>0.1.82</version>{profiles}'
+            f'<version>0.1.83</version>{profiles}'
             f'<Value id="xccdf_org.ssgproject.content_value_var_tmout"><value selector="15_min">900</value>'
             f'<value>600</value></Value>'
             f'<Group id="g1"><title>G</title>{rule("sshd_disable_root_login", "Disable SSH Root Login", "5.1.20", fix=root_fix)}'
@@ -52,10 +52,10 @@ def datastream(extra_profile: bool = True) -> bytes:
 def release_zip() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("scap-security-guide-0.1.82/ssg-ubuntu2404-ds.xml", datastream())
-        zf.writestr("scap-security-guide-0.1.82/ssg-debian12-ds.xml", datastream(extra_profile=False))
-        zf.writestr("scap-security-guide-0.1.82/ssg-fedora-ds.xml", datastream())      # nicht unterstützt
-        zf.writestr("scap-security-guide-0.1.82/README.md", "x")
+        zf.writestr("scap-security-guide-0.1.83/ssg-ubuntu2404-ds.xml", datastream())
+        zf.writestr("scap-security-guide-0.1.83/ssg-debian12-ds.xml", datastream(extra_profile=False))
+        zf.writestr("scap-security-guide-0.1.83/ssg-fedora-ds.xml", datastream())      # nicht unterstützt
+        zf.writestr("scap-security-guide-0.1.83/README.md", "x")
     return buf.getvalue()
 
 
@@ -63,10 +63,10 @@ def fake_fetch(archive: bytes, bad_sum: bool = False):
     def fetch(url, dest):
         if url.endswith(".sha512"):
             digest = "0" * 128 if bad_sum else hashlib.sha512(archive).hexdigest()
-            dest.write(f"{digest}  scap-security-guide-0.1.82.zip\n".encode())
+            dest.write(f"{digest}  scap-security-guide-0.1.83.zip\n".encode())
         else:
-            assert url == "https://github.com/ComplianceAsCode/content/releases/download/v0.1.82/" \
-                          "scap-security-guide-0.1.82.zip"
+            assert url == "https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/" \
+                          "scap-security-guide-0.1.83.zip"
             dest.write(archive)
     return fetch
 
@@ -94,7 +94,7 @@ def result(fails=("package_aide_installed",), job_id=None):
     for r in rules:
         if r["id"] in fails:
             r["r"] = "fail"
-    return {"product": "ubuntu2404", "profile": "cis_level1_server", "version": "0.1.82", "rules": rules,
+    return {"product": "ubuntu2404", "profile": "cis_level1_server", "version": "0.1.83", "rules": rules,
             "counts": {}, "duration": 150, "job_id": job_id}
 
 
@@ -102,7 +102,7 @@ def test_index_datastream_reads_profiles_rules_and_fix(tmp_path):
     p = tmp_path / "ds.xml"
     p.write_bytes(datastream())
     idx = cis.index_datastream(str(p))
-    assert idx["version"] == "0.1.82"
+    assert idx["version"] == "0.1.83"
     assert idx["profiles"] == ["cis_level1_server", "cis_level1_workstation"]       # „standard“ ist kein CIS-Profil
     assert set(idx["rules"]) == {"sshd_disable_root_login", "package_aide_installed", "accounts_tmout"}
     r = idx["rules"]["accounts_tmout"]
@@ -263,7 +263,7 @@ def test_web_pages_settings_upload_and_exception(app, web, tmp_path):
     page = web.get("/cis")
     assert page.status_code == 200 and "web03" in page.text and "Wazuh" in page.text
     r = web.post("/cis/settings", data={"level": "2", "workstation_for_clients": "1", "auto": "1",
-                                        "interval_days": "14", "hour": "3", "version": "0.1.83",
+                                        "interval_days": "14", "hour": "3", "version": "0.1.84",
                                         "url": cis.RELEASE_URL}, follow_redirects=False)
     assert "msg=" in r.headers["location"] and cis.config(db)["level"] == 2
     r = web.post("/cis/settings", data={"level": "1", "interval_days": "0", "hour": "3", "version": "x",
@@ -273,7 +273,7 @@ def test_web_pages_settings_upload_and_exception(app, web, tmp_path):
 
 
 def test_agent_parses_results_and_runs_scan(tmp_path, monkeypatch):
-    results = (f'<Benchmark xmlns="{NS}"><version>0.1.82</version>'
+    results = (f'<Benchmark xmlns="{NS}"><version>0.1.83</version>'
                f'<Group id="g"><Rule id="{PRE}a" severity="high"><title>Regel A</title>'
                f'<reference href="https://www.cisecurity.org/benchmark/ubuntu_linux/">1.2.3</reference></Rule>'
                f'<Rule id="{PRE}b" severity="low"><title>Regel B</title></Rule>'
@@ -286,7 +286,7 @@ def test_agent_parses_results_and_runs_scan(tmp_path, monkeypatch):
     p = tmp_path / "results.xml"
     p.write_text(results)
     d = agent.cis_parse(str(p))
-    assert d["profile"] == "cis_level1_server" and d["version"] == "0.1.82" and d["score"] == 50.0
+    assert d["profile"] == "cis_level1_server" and d["version"] == "0.1.83" and d["score"] == 50.0
     assert d["counts"] == {"fail": 1, "pass": 1}
     assert d["rules"][0] == {"id": "a", "t": "Regel A", "r": "fail", "s": "high", "c": ["1.2.3"]}
 

@@ -100,7 +100,7 @@ def bootstrap(db: Database, settings: Settings) -> None:
 
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
-       "base-uri 'self'; frame-ancestors 'self'")
+       "base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -243,16 +243,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if response.headers.get("content-type", "").startswith("text/html"):
             # alles nur vom eigenen Server – der Browser lädt nichts aus dem Internet (Schriften, Skripte, Bilder)
             response.headers.setdefault("Content-Security-Policy", CSP)
-            response.headers.setdefault("X-Content-Type-Options", "nosniff")
             response.headers.setdefault("Referrer-Policy", "same-origin")
+        elif path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")     # Antworten können Geheimnisse enthalten
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
         return response
 
     @app.middleware("http")
     async def origin_check(request: Request, call_next):
-        # CSRF-Schutz für Formulare: Cross-Origin-POSTs mit Session-Cookie ablehnen.
-        if request.method not in ("GET", "HEAD", "OPTIONS") and request.cookies:
+        # CSRF-Schutz für Formulare: schreibende Anfragen fremder Seiten ablehnen – auch ohne Cookie (sonst ließe
+        # sich jemand unbemerkt mit einem fremden Konto anmelden). "null" schicken abgeschottete Rahmen (sandbox);
+        # auf einem Nachbar-Namen derselben Domain hält SameSite=Strict sie nicht auf. Agents, App und Skripte
+        # schicken kein Origin; Anfragen mit Token kann eine fremde Seite nicht auslösen.
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
             origin = request.headers.get("origin")
-            if origin and origin != "null" and urlsplit(origin).netloc != request.headers.get("host"):
+            if origin and not (request.headers.get("authorization") and not request.cookies) \
+                    and urlsplit(origin).netloc != request.headers.get("host"):
                 return JSONResponse({"detail": "Cross-Origin-Anfrage abgelehnt"}, status_code=403)
         return await call_next(request)
 

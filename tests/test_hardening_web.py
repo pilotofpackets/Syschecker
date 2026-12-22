@@ -80,3 +80,69 @@ def test_logout_invalidates_cookie_and_reserved_names(app, web):
     r = web.post("/users", data={"username": "api", "password": "langes-passwort-1", "role": "operator"},
                  follow_redirects=False)
     assert "reserviert" in r.headers["location"] or "err=" in r.headers["location"]
+
+
+def test_foreign_and_null_origin_are_rejected(app, web):
+    """Schreibende Anfragen fremder Seiten: auch „Origin: null“ (sandbox-Rahmen) und auch ohne Cookie (Login-CSRF)."""
+    form = {"theme": "dark"}
+    for origin in ("null", "https://evil.test", "http://checker.testserver"):
+        assert web.post("/account/theme", data=form, headers={"Origin": origin}).status_code == 403, origin
+    assert web.post("/account/theme", data=form, headers={"Origin": "http://testserver"},
+                    follow_redirects=False).status_code == 303
+    fresh = TestClient(app)
+    data = {"username": "admin", "password": "secret"}
+    assert fresh.post("/login", data=data, headers={"Origin": "https://evil.test"}).status_code == 403
+    assert not fresh.cookies
+    assert fresh.post("/login", data=data, follow_redirects=False).status_code == 303     # ohne Origin wie bisher
+    # mit Token und ohne Cookie: kann eine fremde Seite nicht auslösen
+    r = TestClient(app).post("/api/v1/backups", headers={"Origin": "null", "Authorization": "Bearer falsch"})
+    assert r.status_code == 401
+
+
+def test_return_address_stays_on_server(app):
+    from syschecker_server.security import local_path
+    assert local_path("/hosts/1?tab=jobs#x") == "/hosts/1?tab=jobs#x"
+    for bad in ("//evil.test", "/\\evil.test", "/\t/evil.test", "\\\\evil.test", "https://evil.test", "", None,
+                "javascript:alert(1)", "/a\nb"):
+        assert local_path(bad, "/x") == "/x", bad
+    r = TestClient(app).post("/login", data={"username": "admin", "password": "secret", "next": "/\\evil.test"},
+                             follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+
+
+def test_old_password_hash_is_renewed_on_login(app):
+    import hashlib
+    from syschecker_server import security
+    db = app.state.db
+    old = "pbkdf2$salz$" + hashlib.pbkdf2_hmac("sha256", b"secret", b"salz", 200_000).hex()       # Format bis 0.14.0
+    db.execute("UPDATE users SET password_hash = ? WHERE username = 'admin'", (old,))
+    before = db.get_user("admin")["session_gen"]
+    c = TestClient(app)
+    assert c.post("/login", data={"username": "admin", "password": "falsch"}).status_code == 200
+    assert db.get_user("admin")["password_hash"] == old                       # falsches Passwort ändert nichts
+    assert c.post("/login", data={"username": "admin", "password": "secret"}, follow_redirects=False).status_code == 303
+    row = db.get_user("admin")
+    assert row["password_hash"].startswith("pbkdf2$600000$") and row["session_gen"] == before
+    assert security.verify_password("secret", row["password_hash"]) and not security.needs_rehash(row["password_hash"])
+    for broken in ("", "x", "pbkdf2$a", "pbkdf2$x$a$b", "pbkdf2$0$a$b", "md5$a$b"):
+        assert not security.verify_password("secret", broken)
+
+
+def test_unknown_user_takes_as_long_as_known(app, monkeypatch):
+    from syschecker_server import web as webmod
+    burned = []
+    monkeypatch.setattr(webmod, "burn_password_time", burned.append)
+    c = TestClient(app)
+    c.post("/login", data={"username": "gibtsnicht", "password": "x"})
+    assert burned == ["x"]
+    c.post("/login", data={"username": "admin", "password": "y"})
+    assert burned == ["x"]
+
+
+def test_security_headers(app, web):
+    page = web.get("/")
+    assert "form-action 'self'" in page.headers["content-security-policy"]
+    assert page.headers["x-content-type-options"] == "nosniff"
+    r = web.get("/api/v1/hosts")
+    assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
+    assert web.get("/static/style.css").headers["x-content-type-options"] == "nosniff"

@@ -21,7 +21,7 @@ nothing there and starts no jobs). Windows and macOS use the built-in baseline.
 ## Setup
 
 1. **Load the content** (admin, once and for new versions): *Security → CIS check → Settings & content → "Load
-   content 0.1.82"*. syschecker downloads `scap-security-guide-<version>.zip` (~175 MB) from GitHub, verifies the
+   content 0.1.83"*. syschecker downloads `scap-security-guide-<version>.zip` (~175 MB) from GitHub, verifies the
    **SHA-512** against the release checksum, keeps only the datastreams of the supported systems and stores them in
    the database (so all syschecker servers share them). Progress under *Jobs → Server*. Without internet: upload the
    same archive (or a single `ssg-<system>-ds.xml`); or set your own mirror (`{v}` = version, `….zip.sha512` next to it).

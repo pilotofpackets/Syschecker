@@ -12,6 +12,7 @@ from . import catalog, proxmox, restore, safety, vmmove, vms
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem
+from .security import local_path
 from .web import redirect, render, templates
 from .plural import count as pl_count
 
@@ -169,7 +170,7 @@ def _require_vm(db: Database, user: str, cluster_id: int, vmid: int) -> None:
 
 
 def _back(back: str, cluster_id: int, vmid: int) -> str:
-    return back if back.startswith("/") and not back.startswith("//") else f"/vms/{cluster_id}/{vmid}"
+    return local_path(back, f"/vms/{cluster_id}/{vmid}")
 
 
 @router.get("/vms", response_class=HTMLResponse)

@@ -8,30 +8,32 @@ version = "0.14.0"
 description = "Zentrales Inventar, Update-Monitoring, Drift-Erkennung und Zero-Touch-Provisionierung für Linux-Maschinen"
 requires-python = ">=3.10"
 dependencies = [
-    # Untergrenzen = erste Version ohne bekannte Sicherheitslücke (PyPI/OSV, Stand 2026-12-18): ein Update per
-    # pip hebt bereits installierte Pakete nur an, wenn die alte Version die Untergrenze nicht mehr erfüllt
-    "fastapi>=0.140",
-    "starlette>=1.3.1",
-    "uvicorn[standard]>=0.27",
+    # Untergrenzen = aktuelle Versionen ohne bekannte Sicherheitslücke (PyPI/pip-audit, Stand 2026-12-22): ein Update
+    # per pip hebt bereits installierte Pakete nur an, wenn die alte Version die Untergrenze nicht mehr erfüllt.
+    # fastapi, starlette, uvicorn, python-multipart: neueste Version, die es noch für Python 3.10 gibt – das
+    # Docker-Abbild holt beim Bauen ohnehin die jeweils neueste
+    "fastapi>=0.162.5",
+    "starlette>=1.7",
+    "uvicorn[standard]>=0.54",
     "h11>=0.16",
     "jinja2>=3.1.6",
-    "python-multipart>=0.0.31",
-    "pyyaml>=6.0",
-    "segno>=1.5",
-    "tzdata>=2024.1",
-    "ldap3>=2.9,<3",
+    "python-multipart>=0.0.32",
+    "pyyaml>=6.0.5",
+    "segno>=1.6.6",
+    "tzdata>=2026.6",
+    "ldap3>=2.9.1,<3",
     "pyasn1>=0.6.5",
-    "cryptography>=50",
-    "httpx[http2]>=0.27",         # Apple Push (APNs) braucht HTTP/2
+    "cryptography>=51.0.1",
+    "httpx[http2]>=0.29",         # Apple Push (APNs) braucht HTTP/2
     "h2>=4.4.1",
-    "anyio>=4.14.2",
-    "idna>=3.15",
-    "certifi>=2026.10.18",
-    "psycopg[binary]>=3.1",       # PostgreSQL statt SQLite (SYSCHECKER_DATABASE_URL, docs/standby.md)
+    "anyio>=4.16",
+    "idna>=3.22",
+    "certifi>=2026.11.20",
+    "psycopg[binary]>=3.3.10",       # PostgreSQL statt SQLite (SYSCHECKER_DATABASE_URL, docs/standby.md)
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.0.3", "httpx>=0.27", "pykickstart>=3.48"]
+dev = ["pytest>=9.2", "httpx>=0.29", "pykickstart>=3.78"]
 
 [project.scripts]
 syschecker-server = "syschecker_server.main:run"

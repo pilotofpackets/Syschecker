@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     SYSCHECKER_DB=/data/syschecker.db \
@@ -6,7 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     SYSCHECKER_AGENT_DIR=/app/agent
 
 # sftp/ssh-keyscan und smbclient für die Backup-Kopie an einen zweiten Ort
-# apt-get upgrade: Sicherheitsupdates des Grundabbilds, auch wenn das Abbild auf dem Docker-Hub älter ist
+# apt-get upgrade: Sicherheitsupdates des Grundabbilds, auch wenn das Abbild auf dem Docker-Hub älter ist.
+# CHANGELOG.md davor: ändert sich mit jedem Release, sonst nähme Docker diese Schicht unverändert aus dem Zwischenspeicher
+COPY CHANGELOG.md /app/
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends openssh-client smbclient \
     && rm -rf /var/lib/apt/lists/*
 
@@ -14,7 +16,6 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY server ./server
 COPY agent ./agent
-COPY CHANGELOG.md ./
 RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir . && useradd -r -u 10001 syschecker && mkdir -p /data && chown syschecker /data
 
 USER syschecker

@@ -24,7 +24,8 @@ from .seclog import KINDS as SECLOG_KINDS
 from .vms import ACTIONS as VM_ACTIONS
 from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
 from .provisioning import base_url, default_profile_name
-from .security import sign_session, verify_password, verify_session
+from .security import (burn_password_time, hash_password, local_path, needs_rehash, sign_session, verify_password,
+                       verify_session)
 from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
@@ -351,8 +352,7 @@ def _back(request: Request) -> str:
     """Zurück zur aufrufenden Seite – nur Pfad und Query, nie auf fremde Seiten."""
     from urllib.parse import urlsplit
     ref = urlsplit(request.headers.get("referer") or "/")
-    return (ref.path if ref.path.startswith("/") and not ref.path.startswith("//") else "/") + \
-        (f"?{ref.query}" if ref.query else "")
+    return local_path(ref.path) + (f"?{ref.query}" if ref.query else "")
 
 
 @router.post("/account/theme")
@@ -466,7 +466,14 @@ def check_credentials(request: Request, db: Database, settings, username: str, p
         db.audit(row["username"], "login.locked", where)
         return None, _locked_message(row["locked_until"]), 423, {"locked_until": row["locked_until"]}
     source = (row or {}).get("source") or "local"
-    ok = bool(row) and source == "local" and verify_password(password, row["password_hash"])
+    if row and source == "local":
+        ok = verify_password(password, row["password_hash"])
+        if ok and needs_rehash(row["password_hash"]):       # gleiches Passwort, mehr Runden: Sitzungen bleiben gültig
+            db.execute("UPDATE users SET password_hash = ? WHERE username = ? AND password_hash = ?",
+                       (hash_password(password), row["username"], row["password_hash"]))
+    else:
+        ok = False
+        burn_password_time(password)
     acfg = auth_ext.config(db)
     if not ok and acfg["ldap_enabled"] and (not row or source == "ldap"):
         # Verzeichniskonto: lokale Konten gleichen Namens haben Vorrang (Notfallzugang)
@@ -500,7 +507,7 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     row, error, _, _ = check_credentials(request, db, settings, username, password)
     if not row:
         return render(request, "login.html", next=next, user=None, error=error)
-    target = next if next.startswith("/") and not next.startswith("//") else "/"
+    target = local_path(next)
     if not row["mfa_method"]:
         return _start_session(request, row, target, settings)
     # Passwort korrekt, zweiter Faktor fehlt noch: kurzlebiges, signiertes Zwischen-Cookie
@@ -556,7 +563,7 @@ def login_2fa(request: Request, code: str = Form(...), next: str = Form("/"), db
     row = db.get_user(parts[0]) if len(parts) == 3 and parts[2] == "mfa" else None
     if not row or row["disabled"] or str(row["session_gen"]) != parts[1]:
         return render(request, "login.html", next="/", user=None, error="Anmeldung abgelaufen, bitte erneut anmelden")
-    target = next if next.startswith("/") and not next.startswith("//") else "/"
+    target = local_path(next)
     ip = request.client.host if request.client else ""
     if db.ip_locked_until(ip):
         return render(request, "login.html", next="/", user=None, error=_ip_locked_message(db.ip_locked_until(ip)))
@@ -1392,7 +1399,7 @@ def host_maintenance(host_id: str, action: str = Form(...), duration: str = Form
     from . import maintenance
     host = _host(db, host_id)
     require_host(db, user, host_id)
-    target = back if back.startswith("/") and not back.startswith("//") else f"/hosts/{host_id}"
+    target = local_path(back, f"/hosts/{host_id}")
     if action == "stop":
         maintenance.stop(db, host_id)
         db.audit(user, "host.maintenance_stop", host["hostname"])
@@ -1537,7 +1544,7 @@ def job_now(job_id: int, back: str = Form(""), user: str = Depends(web_role("ope
     if db.execute("UPDATE jobs SET immediate = 1 WHERE id = ? AND status = 'pending'", (job_id,)).rowcount != 1:
         return redirect(f"/jobs/{job_id}", err="Job wartet nicht mehr")
     db.audit(user, "job.now", f"#{job_id} {job['type']} (ohne Wartungsfenster)")
-    target = back if back.startswith("/") and not back.startswith("//") else f"/jobs/{job_id}"
+    target = local_path(back, f"/jobs/{job_id}")
     return redirect(target, msg=f"Job #{job_id} wird sofort ausgeführt")
 
 

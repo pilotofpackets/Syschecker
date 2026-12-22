@@ -12,7 +12,7 @@ from . import adminops, auth_ext
 from .db import ROLES, Database
 from .deps import get_db, get_settings, web_role
 from .groups import list_groups
-from .security import sign_session, verify_session
+from .security import local_path, sign_session, verify_session
 from .web import _ip_locked_message, _start_session, redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -39,7 +39,7 @@ def sso_start(request: Request, next: str = "/", db: Database = Depends(get_db),
     except auth_ext.AuthError as e:
         log.warning("SSO-Start: %s", e)
         return _fail(request, f"SSO gerade nicht möglich: {e}")
-    flow["next"] = next if next.startswith("/") and not next.startswith("//") else "/"
+    flow["next"] = local_path(next)
     resp = RedirectResponse(url, status_code=303)
     # SameSite=Lax: das Cookie muss beim Rücksprung vom Identity Provider (fremde Seite) mitkommen
     resp.set_cookie(FLOW_COOKIE, sign_session(auth_ext.encode_flow(flow), request.app.state.session_secret, ttl=600),
@@ -78,7 +78,7 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
     if row["disabled"]:
         db.audit(row["username"], "login.failed", f"{ip}: Konto deaktiviert")
         return _fail(request, "Dein Konto ist in syschecker deaktiviert")
-    resp = _start_session(request, row, flow.get("next") or "/", settings, via_page=True)
+    resp = _start_session(request, row, local_path(flow.get("next")), settings, via_page=True)
     resp.delete_cookie(FLOW_COOKIE, path="/login/sso")
     return resp
 

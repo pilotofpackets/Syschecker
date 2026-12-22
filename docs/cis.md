@@ -29,7 +29,7 @@ Windows und macOS haben den eigenen [Grundschutz](sicherheit.md).
 ## Einrichten
 
 1. **Prüfinhalt laden** (Admin, einmal und bei neuen Versionen): *Sicherheit → CIS-Abgleich → Einstellungen & Inhalt →
-   „Prüfinhalt 0.1.82 laden“*. syschecker lädt das Release `scap-security-guide-<version>.zip` (~175 MB) von GitHub,
+   „Prüfinhalt 0.1.83 laden“*. syschecker lädt das Release `scap-security-guide-<version>.zip` (~175 MB) von GitHub,
    prüft die **SHA-512** gegen die Prüfsumme des Releases, nimmt daraus nur die Datastreams der unterstützten Systeme
    und speichert sie in der Datenbank (gilt damit für alle syschecker-Server). Fortschritt unter *Jobs → Server*.
    - **Ohne Internet:** dasselbe Archiv (oder einzelne `ssg-<system>-ds.xml`) unter *Ohne Internet: hochladen*.

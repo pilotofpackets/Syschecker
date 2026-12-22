@@ -260,7 +260,7 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 | API-Token, global (Admin-Rechte) | Server-DB, nur Admins sehen ihn | als Admin-Passwort behandeln; besser deaktivieren (Benutzer → API-Tokens) |
 | Persönliche API-Tokens (`sc_…`) | Server-DB nur als **SHA-256-Hash**, einmalig angezeigt | Rolle höchstens die des Benutzers, Ablaufdatum (max. 365 Tage), ungültig bei deaktiviertem Konto, widerrufbar; Audit zeigt den Benutzer |
 | Updater-Token (`upd_…`) | Server-DB nur als **SHA-256-Hash**; auf dem syschecker-Host in `/etc/syschecker-updater.conf` | darf nur Releases melden und angeforderte Updates abholen |
-| Web-Passwörter | Server-DB, PBKDF2-SHA256 (200 000 Runden) | mind. 10 Zeichen |
+| Web-Passwörter | Server-DB, PBKDF2-SHA256 (600 000 Runden; ältere Hashes werden beim nächsten Anmelden erneuert) | mind. 10 Zeichen |
 | Passwort-Hash im Profil | Server-DB, ausgeliefert in Autoinstall/Kickstart/Preseed/cloud-init | SHA-512-crypt; besser leer lassen und SSH-Keys verwenden |
 | Client-Token (GPO-Skript, Einzeiler) | Server-DB; im GPO-Skript | Skript nur für Domänencomputer lesbar ablegen; Token rotierbar. Registriert nur als Client; freigegeben automatisch nur bei aktiviertem AD-Konto + Client-Netz |
 | AD-Lesekonto, Kea-Passwort, OPNsense-API-Secret | Server-DB im Klartext, in UI und API nie angezeigt | nur Leserechte vergeben (AD: normales Domänenkonto; OPNsense: eigener API-Benutzer nur für DHCP-Leases) |
@@ -283,8 +283,10 @@ Die Zugangsdaten liegen in der syschecker-Datenbank und – nach der Einrichtung
 - Rollen: Betrachter, Operator, Admin, serverseitig für Web und API geprüft. Tokens und Passwort-Hashes sehen nur Admins – auch in Job-Parametern und Profil-Benutzern werden sie für andere geschwärzt.
 - Sessions: signiertes Cookie, `HttpOnly`, `SameSite=Strict`, gebunden an eine Sitzungsgeneration. Passwortwechsel, Deaktivierung **und Abmelden** beenden alle Sitzungen sofort.
 - 2FA-Pflicht gilt auch für persönliche API-Tokens; den zweiten Faktor wechseln geht nur nach Deaktivieren mit Passwort.
-- CSRF: POST-Anfragen mit fremdem `Origin` werden abgelehnt.
-- **Nichts aus dem Internet im Browser:** Oberfläche und API-Doku (`/api/docs`, Swagger UI aus `static/swagger/`) laden Skripte, Stile, Schriften und Bilder nur vom eigenen Server – keine Web-Schriften, kein CDN. Eine **Content-Security-Policy** (`default-src 'self'`, Bilder nur eigene und `data:`, `frame-ancestors 'self'`) lässt den Browser alles andere verweigern; dazu `X-Content-Type-Options: nosniff` und `Referrer-Policy: same-origin`. (Der Server selbst holt nur Kataloge, die du einschaltest – Lücken, Programmversionen, Support-Ende –, siehe jeweilige Einstellung.)
+- CSRF: schreibende Anfragen mit fremdem `Origin` werden abgelehnt, auch `null` (abgeschottete Rahmen) und auch ohne Cookie. Rücksprung-Adressen (`next`, `back`) führen nur auf den eigenen Server.
+- Container: der Server läuft als Benutzer ohne Rechte, ohne Linux-Capabilities und mit `no-new-privileges`.
+- LDAP: Verweise (Referrals) auf andere Server werden nicht verfolgt, damit das Dienstkonto-Passwort nur an die eingetragenen Server geht.
+- **Nichts aus dem Internet im Browser:** Oberfläche und API-Doku (`/api/docs`, Swagger UI aus `static/swagger/`) laden Skripte, Stile, Schriften und Bilder nur vom eigenen Server – keine Web-Schriften, kein CDN. Eine **Content-Security-Policy** (`default-src 'self'`, Bilder nur eigene und `data:`, `frame-ancestors 'self'`) lässt den Browser alles andere verweigern; dazu `form-action 'self'`, `X-Content-Type-Options: nosniff` (alle Antworten), `Cache-Control: no-store` (API) und `Referrer-Policy: same-origin`. (Der Server selbst holt nur Kataloge, die du einschaltest – Lücken, Programmversionen, Support-Ende –, siehe jeweilige Einstellung.)
 - Ausgaben werden HTML-escaped (Jinja-Autoescape). Daten von Agents oder Proxmox (Hostnamen, Cron-Benutzer, VM-Namen) landen nie in JavaScript – Sicherheitsabfragen stehen als `data-confirm`-Attribut.
 - Ein bekannter Host (gleiche Machine-ID) wird nur mit seinem bisherigen Token neu verschlüsselt; ohne landet die Anmeldung in der Freigabeliste.
 - Proxmox-VMs werden Hosts über Bauplan, dann SMBIOS-UUID und erst zuletzt über eine eindeutige MAC zugeordnet – ein Host kann sich keine fremde VM „holen“ (Snapshots, Neu-Aufsetzen).

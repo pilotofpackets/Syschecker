@@ -5,6 +5,8 @@ services:
     build: ..
     restart: unless-stopped
     env_file: .env.test
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       SYSCHECKER_REQUIRE_HTTPS: "false"
       SYSCHECKER_SECURE_COOKIES: "false"

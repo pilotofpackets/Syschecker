@@ -264,7 +264,10 @@ def _connect(cfg: dict, user: str | None, password: str | None):
     errors = []
     for server in _servers(cfg):
         conn = ldap3.Connection(server, user=user, password=password, auto_bind=ldap3.AUTO_BIND_NONE,
-                                receive_timeout=10, read_only=True, raise_exceptions=False)
+                                receive_timeout=10, read_only=True, raise_exceptions=False,
+                                # Verweise (Referrals) nicht verfolgen: ldap3 würde sich sonst mit denselben
+                                # Zugangsdaten an jedem Server anmelden, den das Verzeichnis nennt
+                                auto_referrals=False)
         try:
             conn.open()
             if cfg.get("ldap_starttls") and not server.ssl and not conn.start_tls():

@@ -17,18 +17,58 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def hash_password(password: str, salt: str | None = None) -> str:
-    salt = salt or secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 200_000)
-    return f"pbkdf2${salt}${dk.hex()}"
+PBKDF2_ROUNDS = 600_000          # OWASP-Empfehlung für PBKDF2-HMAC-SHA256
+OLD_ROUNDS = 200_000             # Hashes ohne Rundenzahl (bis 0.14.0): "pbkdf2$<salt>$<hash>"
+
+
+def _pbkdf2(password: str, salt: str, rounds: int) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), rounds).hex()
+
+
+def hash_password(password: str) -> str:
+    """"pbkdf2$<runden>$<salt>$<hash>" – die Rundenzahl steht dabei, damit sie später steigen kann."""
+    salt = secrets.token_hex(16)
+    return f"pbkdf2${PBKDF2_ROUNDS}${salt}${_pbkdf2(password, salt, PBKDF2_ROUNDS)}"
+
+
+def _parts(stored: str) -> tuple[int, str, str] | None:
+    parts = (stored or "").split("$")
+    if parts[0] != "pbkdf2":
+        return None
+    if len(parts) == 3:
+        return OLD_ROUNDS, parts[1], parts[2]
+    if len(parts) == 4 and parts[1].isdigit() and int(parts[1]) > 0:
+        return int(parts[1]), parts[2], parts[3]
+    return None
 
 
 def verify_password(password: str, stored: str) -> bool:
-    try:
-        _, salt, _ = stored.split("$", 2)
-    except ValueError:
+    parts = _parts(stored)
+    if not parts:
         return False
-    return hmac.compare_digest(hash_password(password, salt), stored)
+    rounds, salt, digest = parts
+    return hmac.compare_digest(_pbkdf2(password, salt, rounds), digest)
+
+
+def needs_rehash(stored: str) -> bool:
+    """Mit weniger Runden gespeichert als heute üblich – beim nächsten Anmelden neu speichern."""
+    parts = _parts(stored)
+    return bool(parts) and parts[0] < PBKDF2_ROUNDS
+
+
+def burn_password_time(password: str) -> None:
+    """Gleich lange rechnen wie bei einem echten Konto: sonst verrät die Antwortzeit, welche Benutzer es gibt."""
+    _pbkdf2(password, "0" * 32, PBKDF2_ROUNDS)
+
+
+def local_path(target: str | None, fallback: str = "/") -> str:
+    """Rücksprung-Adresse aus einer Anfrage: nur Pfade auf diesem Server. Browser lesen "/\\" wie "//" und
+    überspringen Tabulator und Zeilenumbruch – beides würde auf eine fremde Seite führen."""
+    target = target or ""
+    if not target.startswith("/") or target.startswith("//") or "\\" in target \
+            or any(ord(c) < 32 or ord(c) == 127 for c in target):
+        return fallback
+    return target
 
 
 def sign_session(user: str, secret: str, ttl: int = 12 * 3600) -> str:

@@ -278,3 +278,34 @@ def test_sso_disabled_user_and_off(app, idp, web):
 def test_sso_test_button(app, idp, web):
     r = web.post("/settings/auth/test", data={"what": "oidc"})
     assert f"{ISSUER}/token" in r.text and "/login/sso/callback" in r.text
+
+
+def test_ldap_does_not_follow_referrals(monkeypatch):
+    """Verweise des Verzeichnisses auf andere Server: ldap3 schickte sonst das Dienstkonto-Passwort dorthin."""
+    import ldap3
+    from syschecker_server import auth_ext
+    seen = {}
+
+    class FakeConnection:
+        def __init__(self, server, **kw):
+            seen.update(kw)
+
+        def open(self):
+            pass
+
+        def bind(self):
+            return True
+
+    monkeypatch.setattr(ldap3, "Connection", FakeConnection)
+    auth_ext._connect({"ldap_urls": "ldaps://dc1.firma.lan"}, "cn=dienst", "geheim")
+    assert seen["auto_referrals"] is False
+
+
+def test_sso_return_address_stays_on_server(app, idp):
+    c = TestClient(app)
+    r = c.get("/login/sso", params={"next": "/\\evil.test"}, follow_redirects=False)
+    assert r.status_code == 303
+    from syschecker_server import auth_ext as ax
+    from syschecker_server.security import verify_session
+    flow = ax.decode_flow(verify_session(c.cookies["syschecker_sso"], app.state.session_secret))
+    assert flow["next"] == "/"

@@ -41,7 +41,7 @@ from .plural import count as pl_count
 
 log = logging.getLogger("syschecker.cis")
 
-VERSION = "0.1.82"
+VERSION = "0.1.83"
 RELEASE_URL = "https://github.com/ComplianceAsCode/content/releases/download/v{v}/scap-security-guide-{v}.zip"
 RULE_PREFIX = "xccdf_org.ssgproject.content_rule_"
 PROFILE_PREFIX = "xccdf_org.ssgproject.content_profile_"

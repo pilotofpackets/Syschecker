@@ -331,7 +331,7 @@ passphrase the backups are encrypted before upload.
 | API token, global (admin rights) | server DB, only admins see it | treat like an admin password; better deactivate it (users → API tokens) |
 | personal API tokens (`sc_…`) | server DB only as a **SHA-256 hash**, shown once | role at most the user's, expiry date (max. 365 days), invalid when the account is disabled, revocable; the audit log shows the user |
 | updater token (`upd_…`) | server DB only as a **SHA-256 hash**; on the syschecker host in `/etc/syschecker-updater.conf` | may only report releases and fetch requested updates |
-| web passwords | server DB, PBKDF2-SHA256 (200,000 rounds) | at least 10 characters |
+| web passwords | server DB, PBKDF2-SHA256 (600,000 rounds; older hashes are renewed at the next login) | at least 10 characters |
 | password hash in a profile | server DB, delivered in autoinstall/kickstart/preseed/cloud-init | SHA-512-crypt; better leave empty and use SSH keys |
 | client token (GPO script, one-liner) | server DB; in the GPO script | store the script readable only by domain computers; token can be rotated. Enrolls only as a client; approved automatically only with an enabled AD account + client network |
 | AD read account, Kea password, OPNsense API secret | server DB in plain text, never shown in UI and API | grant read rights only (AD: normal domain account; OPNsense: dedicated API user only for DHCP leases) |
@@ -362,7 +362,11 @@ syschecker servers (`pg_hba.conf`), connection with TLS (`sslmode=verify-full`);
   disabling **and signing out** end all sessions immediately.
 - Mandatory 2FA applies to personal API tokens as well; changing the second factor is only possible after disabling it
   with the password.
-- CSRF: POST requests with a foreign `Origin` are rejected.
+- CSRF: writing requests with a foreign `Origin` are rejected, including `null` (sandboxed frames) and requests
+  without a cookie. Return addresses (`next`, `back`) only lead to pages on the server itself.
+- Containers: the server runs as an unprivileged user, without Linux capabilities and with `no-new-privileges`.
+- LDAP: referrals to other servers are not followed, so the service account password only goes to the configured
+  servers.
 - Output is HTML-escaped (Jinja autoescape). Data from agents or Proxmox (hostnames, cron users, VM names) never ends
   up in JavaScript – confirmation prompts are `data-confirm` attributes.
 - A known host (same machine ID) is only re-keyed with its previous token; without it the enrollment lands in the
