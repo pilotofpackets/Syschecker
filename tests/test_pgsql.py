@@ -254,7 +254,10 @@ def test_only_one_server_is_active(pg_url, monkeypatch):
         assert s["active_node"] == "a" and {n["node"] for n in s["nodes"]} == {"a", "b"}
         a._drop()                                   # Server A fällt aus: Verbindung der Sperre weg
         a.leader = False
-        b.step()
+        until = time.time() + 5                     # PostgreSQL gibt die Sperre erst kurz nach dem Trennen frei
+        while not b.leader and time.time() < until:
+            b.step()
+            time.sleep(0.02)
         assert b.leader
         a.step()
         assert not a.leader                         # A kommt zurück und wartet
