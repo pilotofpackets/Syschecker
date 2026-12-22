@@ -16,6 +16,9 @@ Prüfung vom 2026-12-22 (eigener Code, Abhängigkeiten, Container, Git-Verlauf):
 - **LDAP:** Verweise (Referrals) des Verzeichnisses auf andere Server werden nicht mehr verfolgt – das Passwort des
   Dienstkontos ging sonst auch an diese Server. Wer mehrere Domänen nutzt, trägt den zuständigen Server
   (bei Active Directory: den globalen Katalog, Port 3269) direkt ein.
+- **Datenbankdatei nur für den Server lesbar:** SQLite legte `syschecker.db` für alle Benutzer des Systems lesbar an
+  (0644) – bei einer Installation ohne Docker konnte so jeder lokale Benutzer Zugangsdaten lesen. Jetzt 0600, beim
+  Start auch für vorhandene Dateien. Die systemd-Vorlage schränkt den Dienst zusätzlich ein.
 - **Passwörter** werden mit 600 000 statt 200 000 PBKDF2-Runden gespeichert; vorhandene Hashes erneuert syschecker
   beim nächsten Anmelden, Sitzungen bleiben gültig. Nach einem Zurückgehen auf eine ältere Version solche Konten mit
   `syschecker-server reset-password <benutzer>` neu setzen.

@@ -81,3 +81,19 @@ def test_failed_channel_is_retried_alone(app):
     n.deliver_pending()
     assert len(mails) == 1 and len(slacks) == 1                     # Slack nicht doppelt
     assert db.one("SELECT status FROM notifications")["status"] == "sent"
+
+
+def test_database_file_is_private(tmp_path):
+    import os
+    from syschecker_server.db import Database
+    path = tmp_path / "x.db"
+    path.touch(mode=0o644)
+    os.chmod(path, 0o644)                                 # Stand älterer Versionen
+    db = Database(str(path))
+    db.set_setting("a", "b")
+    for p in tmp_path.iterdir():
+        assert p.stat().st_mode & 0o077 == 0, p.name
+    db.conn.close()
+    fresh = Database(str(tmp_path / "neu.db"))
+    assert (tmp_path / "neu.db").stat().st_mode & 0o777 == 0o600
+    fresh.conn.close()

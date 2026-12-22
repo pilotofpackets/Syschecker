@@ -7,6 +7,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import sqlite3
@@ -1377,6 +1378,18 @@ def clip_output(output, limit=100000):
     head = limit // 5
     return output[:head] + "\n[… gekürzt …]\n" + output[-(limit - head - 20):]
 
+def _private(path: str) -> None:
+    """Datenbankdatei (Zugangsdaten!) nur für den Benutzer des Servers lesbar; SQLite legt sie sonst mit 0644 an.
+    -wal und -shm übernehmen die Rechte der Hauptdatei, vorhandene werden nachgezogen."""
+    try:
+        os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+        for p in (path, f"{path}-wal", f"{path}-shm"):
+            if os.path.exists(p) and os.stat(p).st_mode & 0o077:
+                os.chmod(p, 0o600)
+    except OSError as e:                       # gehört einem anderen Benutzer: weiter wie bisher
+        logging.getLogger("syschecker").warning("Rechte von %s nicht änderbar: %s", path, e)
+
+
 class Database:
     """Datenhaltung: SQLite-Datei (Standard) oder PostgreSQL (``SYSCHECKER_DATABASE_URL``, siehe pgsql.py)."""
 
@@ -1403,6 +1416,7 @@ class Database:
             return
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
+            _private(path)
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
         self.conn.row_factory = sqlite3.Row
         with self.lock:
