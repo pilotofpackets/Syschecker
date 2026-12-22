@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -97,3 +98,18 @@ def test_profile_pages_render_for_all_distros(profiles, web):
     web.post("/profiles/rocky-9", data={"os_id": "almalinux", "os_version": "9", "mirror": "http://mirror.lan/alma/9/BaseOS/x86_64/os"})
     prof = profiles.get("/api/v1/profiles/rocky-9").json()
     assert prof["os_id"] == "almalinux" and prof["install"]["mirror"].startswith("http://mirror.lan")
+
+
+def test_fedora_default_is_current_and_valid(tmp_path):
+    from syschecker_server import eol, installers
+    profile = {"name": "fed", "os_id": "fedora", "install": {}}
+    assert installers.rhel_repo(profile).endswith(f"/releases/{installers.FEDORA}/Everything/x86_64/os/")
+    assert installers.rhel_repo({**profile, "os_version": "44"}).endswith("/releases/44/Everything/x86_64/os/")
+    assert f"fedora {installers.FEDORA}" not in eol.BUILTIN                # nicht als auslaufend bekannt
+    script = Path(__file__).parent.parent / "tools" / "prepare-netboot.sh"
+    assert f'fedora) RELEASE="${{RELEASE:-{installers.FEDORA}}}"' in script.read_text()
+    if shutil.which("ksvalidator"):
+        f = tmp_path / "ks.cfg"
+        f.write_text(installers.render_kickstart(profile, "http://s", "t", "fed1", "", {}))
+        r = subprocess.run(["ksvalidator", "-v", f"F{installers.FEDORA}", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr

@@ -6,7 +6,7 @@
 #   ./prepare-netboot.sh --distro debian    --release 13    --dir /var/lib/syschecker/boot
 #   ./prepare-netboot.sh --distro rocky     --release 9     --dir /var/lib/syschecker/boot
 #   ./prepare-netboot.sh --distro almalinux --release 9     --dir /var/lib/syschecker/boot
-#   ./prepare-netboot.sh --distro fedora    --release 42    --dir /var/lib/syschecker/boot
+#   ./prepare-netboot.sh --distro fedora    --release 45    --dir /var/lib/syschecker/boot
 #
 # Optionen: --name <verzeichnis> (Standard: <distro>-<release>), --mirror <url>, --iso <lokal.iso> (Ubuntu)
 # Benötigt: curl, sha256sum; für Ubuntu zusätzlich xorriso oder bsdtar
@@ -31,7 +31,7 @@ case "$DISTRO" in
     ubuntu) RELEASE="${RELEASE:-24.04}" ;;
     debian) RELEASE="${RELEASE:-13}" ;;
     rocky|almalinux) RELEASE="${RELEASE:-9}" ;;
-    fedora) RELEASE="${RELEASE:-42}" ;;
+    fedora) RELEASE="${RELEASE:-45}" ;;
     *) echo "Nicht unterstützte Distribution: $DISTRO" >&2; exit 1 ;;
 esac
 NAME="${NAME:-$DISTRO-$RELEASE}"

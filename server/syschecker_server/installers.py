@@ -18,6 +18,7 @@ import shlex
 from . import hostplan
 
 RHEL_IDS = ("rocky", "almalinux", "rhel", "centos", "ol", "fedora")
+FEDORA = "45"        # Vorgabe ohne Versionsangabe: die neueste Ausgabe (jede bekommt nur rund 13 Monate Updates)
 SUSE_IDS = ("opensuse-leap", "opensuse-tumbleweed", "sles")
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 
@@ -90,7 +91,7 @@ def rhel_repo(profile: dict) -> str:
     if inst.get("mirror"):
         return inst["mirror"].rstrip("/") + "/"
     os_id = (profile.get("os_id") or "rocky").lower()
-    version = (profile.get("os_version") or "9").split(".")[0] if os_id != "fedora" else (profile.get("os_version") or "42")
+    version = (profile.get("os_version") or "9").split(".")[0] if os_id != "fedora" else (profile.get("os_version") or FEDORA)
     if os_id == "almalinux":
         return f"https://repo.almalinux.org/almalinux/{version}/BaseOS/x86_64/os/"
     if os_id == "fedora":
