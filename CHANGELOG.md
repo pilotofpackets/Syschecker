@@ -74,6 +74,8 @@ Prüfung vom 2026-12-22 (eigener Code, Abhängigkeiten, Container, Git-Verlauf):
 - Oberfläche intern: häufige Inline-Stile als CSS-Hilfsklassen, Hinweistexte einheitlich 12,5 px.
 
 ### Behoben
+- **VM-Seite, Kasten „Zuordnung“:** klare Zeilen mit Wert, kurzer Erklärung darunter und Knopf rechts, auch auf dem
+  Handy. Steht in Proxmox der Typ „Other“, zeigt syschecker das System als **unbekannt** an statt „other“ doppelt.
 - **Snapshot- und Backup-Pläne nahmen die Test-VM des Wiederherstellungstests mit:** Der Inventar-Abgleich (jede
   Minute) übernahm die gerade zurückgespielte Test-VM (Nummer 900–999, in dem Moment noch ohne Namen und Tag) als
   normale VM; ein Plan „alle VMs“ versuchte dann, sie zu sichern („VM 900: FEHLER – Configuration file … does not

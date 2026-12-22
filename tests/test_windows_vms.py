@@ -93,6 +93,25 @@ def test_cpu_type_hint(app, web, pve):
     assert "keine Live-Migration" in web.get(f"/vms/{cid}/100").text
 
 
+def test_assignment_box_rows(app, web, pve):
+    """Kasten „Zuordnung“: Typ „other“ heißt unbekannt (nicht doppelt „other“), Knopf neben der Überwachung."""
+    db = app.state.db
+    pve.vms[100]["config"].update(ostype="other", cpu="host")
+    vms.sync_all(db, details=True)
+    cid = vms.proxmox.list_clusters(db)[0]["id"]
+    page = web.get(f"/vms/{cid}/100").text
+    box = page.split('<dl class="info-rows">')[1].split("</dl>")[0]
+    assert "In Proxmox ist kein Betriebssystem ausgewählt." in box and "unbekannt" in box and "other" not in box
+    assert "kein Agent zugeordnet" in box and "kein Ping – keine IP bekannt" in box and 'data-open="dlg-ip"' in box
+    assert "Schnellste Variante, aber keine Live-Migration" in box and "nicht von syschecker erstellt" in box
+    web.post(f"/vms/{cid}/100/ip", data={"ip": "10.0.0.50"})
+    box = web.get(f"/vms/{cid}/100").text.split('<dl class="info-rows">')[1].split("</dl>")[0]
+    assert "10.0.0.50" in box and "IP fest eingetragen" in box and "IP ändern …" in box and "keine IP bekannt" not in box
+    # Vorlagen laufen nicht: keine Überwachung, kein IP-Dialog
+    tpl = web.get(f"/vms/{cid}/9000").text
+    assert "kein Ping" not in tpl and "dlg-ip" not in tpl
+
+
 def test_linux_and_windows_highlighted(app, web, pve):
     db = app.state.db
     pve.vms[100]["config"]["ostype"] = "win11"

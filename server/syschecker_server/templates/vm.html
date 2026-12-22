@@ -160,24 +160,30 @@
 
 <div class="panel">
   <h2 class="mt-0">Zuordnung</h2>
-  <dl class="facts">
-    <dt>Host (Agent)</dt><dd>{% if host %}<a href="/hosts/{{ host.id }}">{{ host.hostname }}</a> – Agent zuletzt {{ host.last_seen|ago }}{% else %}<span class="muted">kein Agent zugeordnet</span>{% endif %}</dd>
-    {% if not host %}<dt>Überwachung</dt><dd>
-      {% set ip = vm.ip_manual or vm.ip_guest %}
-      {% if ip %}Ping an <span class="mono">{{ ip }}</span>{% if vm.ip_manual %} <span class="muted">(fest eingetragen)</span>{% endif %}:
-        {% if vm.ping_ms is not none %}<span class="badge ok">{{ vm.ping_ms }} ms</span>{% elif vm.ping_alert %}<span class="badge crit">antwortet nicht mehr</span>{% elif vm.ping_checked_at %}<span class="badge warn">keine Antwort</span> <span class="muted fs-sm">– Windows sperrt Ping von Haus aus: in Windows als Administrator <code>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any</code> ausführen – oder das Template mit dem <a href="/settings/windows/template">syschecker-Vorbereitungsskript</a> vorbereiten</span>{% else %}<span class="muted">noch nicht geprüft</span>{% endif %}
-        {% if vm.ping_ok_at %}<span class="muted fs-sm">· zuletzt erreichbar {{ vm.ping_ok_at|ago }}</span>{% endif %}
-      {% else %}<span class="muted">keine IP bekannt – QEMU-Guest-Agent in der VM installieren oder IP unten eintragen</span>{% endif %}
-      {% if can('operator') %}<div style="margin-top:6px"><button type="button" class="small secondary" data-open="dlg-ip">{{ 'IP für Ping ändern …' if vm.ip_manual else 'IP für Ping eintragen …' }}</button></div>{% endif %}</dd>{% endif %}
-    {% if vm.details_at %}<dt>CPU-Typ</dt><dd class="mono">{{ vm.cputype or 'Standard (Proxmox)' }}
-      {% if vm.cputype == 'host' %}<div class="muted fs-sm" style="margin-top:4px;font-family:inherit">„host“: schnellste Variante, aber <strong>keine Live-Migration</strong> auf Nodes mit anderer CPU.</div>{% endif %}
-      {% if vm.cputype in ('kvm64', 'qemu64', 'kvm32', 'qemu32') %}<div class="flash" style="margin-top:6px;font-family:inherit">Langsam für Verschlüsselung (SSH, TLS): {{ vm.cputype }} hat keine AES-Befehle.
-        In Proxmox umstellen: VM → Hardware → Prozessoren → Typ <code>x86-64-v2-AES</code> (bleibt migrierbar) oder <code>host</code> (am schnellsten, keine Live-Migration auf Nodes mit anderer CPU), dann VM neu starten.</div>{% endif %}</dd>{% endif %}
-    <dt>System</dt><dd>{{ m.os_badge(vm.ostype, vm.kind, vm.os_name) }} <span class="muted fs-sm">Proxmox-Typ: <span class="mono">{{ vm.ostype or 'nicht gesetzt' }}</span></span></dd>
-    <dt>Bauplan</dt><dd>{% if plan_row %}<a href="/plans/{{ plan_row.id }}">#{{ plan_row.id }} {{ plan_row.hostname }}</a>{% if plan_row.plan.managed == false %} <span class="badge">ohne Agent</span>{% endif %}{% else %}<span class="muted">nicht von syschecker erstellt</span>{% endif %}</dd>
+  <dl class="info-rows">
+    <div class="info-row"><dt>Host (Agent)</dt><dd>
+      {% if host %}<div class="info-val"><a href="/hosts/{{ host.id }}">{{ host.hostname }}</a></div><div class="info-hint">Agent zuletzt {{ host.last_seen|ago }}</div>
+      {% else %}<div class="info-val muted">kein Agent zugeordnet</div>{% endif %}</dd></div>
+    {% if not host and not vm.template %}{% set ip = vm.ip_manual or vm.ip_guest %}
+    <div class="info-row"><dt>Überwachung</dt><dd>
+      {% if ip %}<div class="info-val">Ping an <span class="mono">{{ ip }}</span>
+        {% if vm.ping_ms is not none %}<span class="badge ok">{{ vm.ping_ms }} ms</span>{% elif vm.ping_alert %}<span class="badge crit">antwortet nicht mehr</span>{% elif vm.ping_checked_at %}<span class="badge warn">keine Antwort</span>{% else %}<span class="badge">noch nicht geprüft</span>{% endif %}</div>
+      {% if vm.ip_manual %}<div class="info-hint">IP fest eingetragen</div>{% endif %}
+      {% if vm.ping_ok_at %}<div class="info-hint">zuletzt erreichbar {{ vm.ping_ok_at|ago }}</div>{% endif %}
+      {% if vm.ping_checked_at and vm.ping_ms is none and not vm.ping_alert %}<div class="info-hint">Windows sperrt Ping von Haus aus: in Windows als Administrator <code>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any</code> ausführen – oder das Template mit dem <a href="/settings/windows/template">syschecker-Vorbereitungsskript</a> vorbereiten</div>{% endif %}
+      {% else %}<div class="info-val muted">kein Ping – keine IP bekannt</div>
+      <div class="info-hint">{% if vm.kind == 'qemu' %}QEMU-Guest-Agent in der VM installieren oder die IP eintragen.{% else %}Die IP kommt aus dem laufenden Container oder wird eingetragen.{% endif %}</div>{% endif %}</dd>
+      {% if can('operator') %}<div class="info-act"><button type="button" class="small secondary" data-open="dlg-ip">{{ 'IP ändern …' if vm.ip_manual else 'IP eintragen …' }}</button></div>{% endif %}</div>{% endif %}
+    <div class="info-row"><dt>Betriebssystem</dt><dd><div class="info-val">{{ m.os_badge(vm.ostype, vm.kind, vm.os_name) }}</div>
+      {% if vm.kind == 'qemu' and not vm.os_name %}<div class="info-hint">{% if vm.ostype in (none, '', 'other') %}In Proxmox ist kein Betriebssystem ausgewählt.{% else %}laut Einstellung in Proxmox (<span class="mono">{{ vm.ostype }}</span>){% endif %}</div>{% endif %}</dd></div>
+    {% if vm.details_at %}<div class="info-row"><dt>CPU-Typ</dt><dd><div class="info-val"><span class="mono">{{ vm.cputype or 'Standard (Proxmox)' }}</span></div>
+      {% if vm.cputype == 'host' %}<div class="info-hint">Schnellste Variante, aber keine Live-Migration auf Nodes mit anderer CPU.</div>{% endif %}
+      {% if vm.cputype in ('kvm64', 'qemu64', 'kvm32', 'qemu32') %}<div class="flash warn info-flash">Langsam für Verschlüsselung (SSH, TLS): {{ vm.cputype }} hat keine AES-Befehle.
+        In Proxmox umstellen: VM → Hardware → Prozessoren → Typ <code>x86-64-v2-AES</code> (bleibt migrierbar) oder <code>host</code> (am schnellsten, keine Live-Migration auf Nodes mit anderer CPU), dann VM neu starten.</div>{% endif %}</dd></div>{% endif %}
+    <div class="info-row"><dt>Bauplan</dt><dd><div class="info-val{{ ' muted' if not plan_row }}">{% if plan_row %}<a href="/plans/{{ plan_row.id }}">#{{ plan_row.id }} {{ plan_row.hostname }}</a>{% if plan_row.plan.managed == false %} <span class="badge">ohne Agent</span>{% endif %}{% else %}nicht von syschecker erstellt{% endif %}</div></dd></div>
   </dl>
 </div>
-{% if not host and can('operator') %}
+{% if not host and not vm.template and can('operator') %}
 {% call m.drawer('dlg-ip', 'IP für Ping', vm.name ~ ' (' ~ vm.vmid ~ ')', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/ip') %}
   <div class="fields">
     <label class="field">IPv4-Adresse<input name="ip" value="{{ vm.ip_manual or '' }}" placeholder="leer = automatisch" autocomplete="off">

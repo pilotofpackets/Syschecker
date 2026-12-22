@@ -1504,6 +1504,8 @@
   "Nur den syschecker-Agent auf diesem Node auf {0} aktualisieren (signiert)? Das System selbst bleibt unverändert.": "Update only the syschecker agent on this node to {0} (signed)? The system itself stays unchanged."
  },
  "strings": {
+  "IP ändern …": "Change IP …",
+  "IP eintragen …": "Enter IP …",
   "    Mit Domäne und LAPS ersetzt Windows LAPS es nach dem Beitritt durch ein eigenes je VM.": "    With a domain and LAPS, Windows LAPS replaces it after the join with its own password per VM.",
   "    wiederholen": "    repeat",
   "  ACHTUNG: $n steht noch in der Anmeldung – Plugin bleibt (ohne würde die Anmeldung gestört)": "  WARNING: $n is still registered for login – plugin stays (without it login would break)",
@@ -5350,6 +5352,16 @@
   "keine Meldungen während geplanter Arbeiten": "no alerts during planned work"
  },
  "html": {
+  "zuletzt erreichbar {0}": "last reachable {0}",
+  "laut Einstellung in Proxmox ([[0]]{0}[[1]])": "according to the Proxmox setting ([[0]]{0}[[1]])",
+  "kein Ping – keine IP bekannt": "no ping – no IP known",
+  "Windows sperrt Ping von Haus aus: in Windows als Administrator [[0]]netsh advfirewall firewall add rule name=\"syschecker: Ping (ICMPv4)\" protocol=icmpv4:8,any dir=in action=allow profile=any[[1]] ausführen – oder das Template mit dem [[2]]syschecker-Vorbereitungsskript[[3]] vorbereiten": "Windows blocks ping by default: run [[0]]netsh advfirewall firewall add rule name=\"syschecker: Ping (ICMPv4)\" protocol=icmpv4:8,any dir=in action=allow profile=any[[1]] in Windows as administrator – or prepare the template with the [[2]]syschecker preparation script[[3]]",
+  "Schnellste Variante, aber keine Live-Migration auf Nodes mit anderer CPU.": "Fastest option, but no live migration to nodes with a different CPU.",
+  "QEMU-Guest-Agent in der VM installieren oder die IP eintragen.": "Install the QEMU guest agent in the VM or enter the IP.",
+  "In Proxmox ist kein Betriebssystem ausgewählt.": "No operating system is selected in Proxmox.",
+  "IP fest eingetragen": "IP entered by hand",
+  "Die IP kommt aus dem laufenden Container oder wird eingetragen.": "The IP comes from the running container or is entered by hand.",
+  "Agent zuletzt {0}": "Agent last seen {0}",
   " (dort: Template ": " (there: template ",
   " – aus dem Profil (in Proxmox nicht gefunden)": " – from the profile (not found in Proxmox)",
   " – ⚠ kaputt": " – ⚠ broken",

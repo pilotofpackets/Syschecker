@@ -80,7 +80,7 @@
 {%- elif win or (not name and t.startswith('win')) %}<span class="badge os-win" title="{{ name }}">⊞ {{ name or 'Windows' }}</span>
 {%- elif name %}<span class="badge os-linux" title="Proxmox-Typ: {{ t or 'nicht gesetzt' }}">🐧 {{ name }}</span>
 {%- elif t.startswith('l2') or t.startswith('l26') %}<span class="badge os-linux">🐧 Linux</span>
-{%- elif t %}<span class="badge">{{ t }}</span>
+{%- elif t and t != 'other' %}<span class="badge">{{ t }}</span>
 {%- else %}<span class="muted fs-sm">unbekannt</span>{% endif %}
 {%- endmacro %}
 

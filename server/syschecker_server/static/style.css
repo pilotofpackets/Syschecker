@@ -1675,6 +1675,21 @@ table.stack td.snap-actions .stack-val { display: flex; flex-wrap: wrap; gap: 8p
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .fact-edit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 .fact-edit > span { min-width: 0; overflow-wrap: anywhere; }
+/* Faktenliste als Zeilen: Bezeichnung | Wert mit Erklärung darunter | Knopf */
+.info-rows { margin: 0; }
+.info-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; padding: 11px 0; border-top: 1px solid var(--border); }
+.info-row:first-child { border-top: 0; padding-top: 2px; } .info-row:last-child { padding-bottom: 0; }
+.info-row dt { color: var(--muted); }
+.info-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.info-hint { margin-top: 3px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.info-flash { margin: 6px 0 0; }
+.info-val .muted.fs-sm { font-size: inherit !important; }
+@media (max-width: 720px) {
+  .info-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .info-row dt { font-size: 12.5px; }
+  .info-row dd { grid-column: 1 / -1; grid-row: 2; }
+  .info-act { grid-column: 2; grid-row: 1; }
+}
 .inv-refresh-why { font-size: 12.5px; color: var(--muted); max-width: 32ch; }
 /* Reiter auf dem Handy: eine Zeile mit Auswahl statt mehrerer umbrochener Reihen */
 .tabs-mobile { display: none; }
