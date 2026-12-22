@@ -129,10 +129,13 @@ details.pagehelp p:last-child { margin-bottom: 12px; }
 details.fold { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 16px; }
 details.fold > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 15px; list-style: none; user-select: none; }
 details.fold > summary::-webkit-details-marker { display: none; }
-details.fold > summary::before { content: "▸"; display: inline-block; width: 16px; color: var(--muted); transition: transform .15s; }
+details.fold > summary::before { content: "▸"; display: inline-block; width: 16px; margin-right: 4px; text-align: center; color: var(--muted); transition: transform .15s; }
 details.fold[open] > summary::before { transform: rotate(90deg); }
 details.fold > summary .muted { font-weight: 400; font-size: 13px; margin-left: 6px; }
 details.fold > .fold-body { padding: 0 16px 16px; }
+/* In einem Kasten: nach oben derselbe Abstand wie nach unten; am Ende reicht der Innenabstand des Kastens */
+.help + pre, .help + .cmd { margin-top: 10px; }
+.panel > * + details.fold, .panel > details.fold + * { margin-top: 16px; } .panel > details.fold:last-child { margin-bottom: 0; }
 header form { margin: 0; }
 main { max-width: 1600px; margin: 0 auto; padding: 20px 16px 48px; }
 h1 { font-size: 22px; margin: 0 0 16px; }
@@ -1781,7 +1784,7 @@ table.stack > tbody > tr > td[style*="width"], table.stack > tbody > tr > th[sty
 #dlg-git-add .drawer-body { gap: 20px; } #dlg-git-add .step-body { gap: 14px; } #dlg-git-add .step + .step { margin-top: 6px; }
 .fsec code, .fsec-more code { white-space: nowrap; }
 .git-bar { margin: 0 0 16px; }
-.git-card { overflow: visible; } .git-card-h { margin: 0 0 14px; }
+.git-card { overflow: visible; } .git-card-h { margin: 0 0 14px; } .git-card > .git-card-f { margin: 16px 0 0; }
 .git-next { margin: 0 0 16px; display: flex; flex-direction: column; gap: 10px; } .git-next .help { margin: 0; } .git-next pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
 .git-clone-now { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; } .git-clone-now .field { width: 100%; max-width: 620px; }
 .empty-git { text-align: center; padding: 32px 20px; }

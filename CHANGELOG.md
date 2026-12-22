@@ -7,6 +7,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Abstände in Kästen: Aufklappbereiche wie *Deploy-Key* oder *Neue Commits* klebten an der Zeile darüber, Schlüssel am
+  Hilfetext. Jetzt überall gleich; der Pfeil sitzt auch aufgeklappt auf Zeilenhöhe.
+
 ## [0.15.0] – 2026-12-22
 
 ### Neu
