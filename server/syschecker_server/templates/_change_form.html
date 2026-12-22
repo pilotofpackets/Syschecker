@@ -16,12 +16,12 @@
     <label class="field">Gruppen-Modus<select name="e{{ i }}_groups_mode">{% for k, v in GROUP_MODES.items() %}<option value="{{ k }}" {{ 'selected' if k == (u.groups_mode or 'add') }}>{{ v }}</option>{% endfor %}</select></label>
   </div>
   <div class="fields mt-8">
-    <label class="field">SSH Public Keys (einer pro Zeile)<textarea name="e{{ i }}_keys" style="min-height:60px">{{ u.ssh_keys or '' }}</textarea></label>
+    <div class="field">Öffentliche SSH-Schlüssel<textarea data-list data-label="+ Schlüssel hinzufügen" name="e{{ i }}_keys">{{ u.ssh_keys or '' }}</textarea></div>
     <label class="field">Key-Modus<select name="e{{ i }}_keys_mode">{% for k, v in KEY_MODES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   </div>
   {% if u.existing_keys %}<div class="mt-8"><span class="muted fs-sm">Vorhandene Keys auf dem Host – anhaken zum Entfernen:</span>
     {% for k in u.existing_keys %}<label class="fs-13" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="e{{ i }}_keys_remove" value="{{ k.fingerprint }}"> <span class="mono">{{ k.type }} {{ k.fingerprint[7:23] }}…</span> <span class="muted">{{ k.comment }}</span></label>{% endfor %}</div>
-  {% else %}<label class="field mt-8">Keys entfernen (Fingerprint SHA256:… oder kompletter Key, einer pro Zeile)<textarea name="e{{ i }}_keys_remove" style="min-height:40px"></textarea></label>{% endif %}
+  {% else %}<div class="field mt-8">Schlüssel entfernen (Fingerprint SHA256:… oder kompletter Schlüssel)<textarea data-list data-label="+ Schlüssel hinzufügen" name="e{{ i }}_keys_remove"></textarea></div>{% endif %}
   <div style="text-align:right;margin-top:6px"><button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">entfernen</button></div>
 </fieldset>
 {%- endmacro %}
@@ -50,14 +50,14 @@
     <p class="muted change-none m-0">Oben auswählen, was sich ändern soll.</p>
     <div class="change-sec" data-do="time"><h3 class="sub-title">🕒 Zeit / NTP</h3>
       <div class="fields">
-        <label class="field">NTP-Server (einer pro Zeile)<textarea name="ntp_servers" rows="2" placeholder="10.0.0.1&#10;ntp.intern">{{ form.get('ntp_servers', '') }}</textarea></label>
+        <div class="field">NTP-Server<textarea data-list data-label="+ Server hinzufügen" name="ntp_servers" placeholder="10.0.0.1&#10;ntp.intern">{{ form.get('ntp_servers', '') }}</textarea></div>
         <label class="field">Zeitzone (leer = unverändert)<input name="timezone" value="{{ form.get('timezone', '') }}" placeholder="Europe/Berlin"></label>
       </div>
       <p class="help m-0">Es gelten danach ausschließlich diese Server – ohne Ausweich-Server des Betriebssystems.</p></div>
     <div class="change-sec" data-do="dns"><h3 class="sub-title">🌐 DNS</h3>
       <div class="fields">
-        <label class="field">DNS-Server (einer pro Zeile; leer = vom DHCP)<textarea name="dns" rows="2" placeholder="10.0.0.53">{{ form.get('dns', '') }}</textarea></label>
-        <label class="field">Suchdomänen<textarea name="search" rows="2" placeholder="intern.example">{{ form.get('search', '') }}</textarea></label>
+        <div class="field">DNS-Server (leer = vom DHCP)<textarea data-list data-label="+ Server hinzufügen" name="dns" placeholder="10.0.0.53">{{ form.get('dns', '') }}</textarea></div>
+        <div class="field">Suchdomänen<textarea data-list data-label="+ Domäne hinzufügen" name="search" placeholder="intern.example">{{ form.get('search', '') }}</textarea></div>
       </div>
       <p class="help m-0">Wird im Soll-Zustand der Maschine gespeichert; der Agent schreibt das Netzwerk neu und stellt es nach 90 s automatisch wieder her, wenn der Server nicht mehr erreichbar ist. Maschinen ohne Soll-Zustand mit Netzwerk oder mit abweichender IP/Gateway/VLAN werden übersprungen (steht im Protokoll).</p></div>
     <div class="change-sec" data-do="users"><h3 class="sub-title">👤 Benutzer</h3>

@@ -29,7 +29,7 @@
       <td>{{ s.time|dt }}</td>
       <td class="muted">{{ s.description or '–' }}</td>
       {% if can('admin') %}<td class="snap-actions">
-        <button type="button" class="small secondary" data-open="dlg-rollback" data-fill="{{ {'name': s.name}|tojson|forceescape }}">Zurücksetzen …</button>
+        <button type="button" class="small secondary" data-open="dlg-rollback" data-fill="{{ {'name': s.name}|tojson|forceescape }}">Zurücksetzen</button>
         <form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/snapshot" data-confirm="Snapshot {{ s.name }} löschen?">
           <input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ s.name }}"><button class="small danger" type="submit">Löschen</button></form>
       </td>{% endif %}</tr>
@@ -173,7 +173,7 @@
       {% if vm.ping_checked_at and vm.ping_ms is none and not vm.ping_alert %}<div class="info-hint">Windows sperrt Ping von Haus aus: in Windows als Administrator <code>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any</code> ausführen – oder das Template mit dem <a href="/settings/windows/template">syschecker-Vorbereitungsskript</a> vorbereiten</div>{% endif %}
       {% else %}<div class="info-val muted">kein Ping – keine IP bekannt</div>
       <div class="info-hint">{% if vm.kind == 'qemu' %}QEMU-Guest-Agent in der VM installieren oder die IP eintragen.{% else %}Die IP kommt aus dem laufenden Container oder wird eingetragen.{% endif %}</div>{% endif %}</dd>
-      {% if can('operator') %}<div class="info-act"><button type="button" class="small secondary" data-open="dlg-ip">{{ 'IP ändern …' if vm.ip_manual else 'IP eintragen …' }}</button></div>{% endif %}</div>{% endif %}
+      {% if can('operator') %}<div class="info-act"><button type="button" class="small secondary" data-open="dlg-ip">{{ 'IP ändern' if vm.ip_manual else 'IP eintragen' }}</button></div>{% endif %}</div>{% endif %}
     <div class="info-row"><dt>Betriebssystem</dt><dd><div class="info-val">{{ m.os_badge(vm.ostype, vm.kind, vm.os_name) }}</div>
       {% if vm.kind == 'qemu' and not vm.os_name %}<div class="info-hint">{% if vm.ostype in (none, '', 'other') %}In Proxmox ist kein Betriebssystem ausgewählt.{% else %}laut Einstellung in Proxmox (<span class="mono">{{ vm.ostype }}</span>){% endif %}</div>{% endif %}</dd></div>
     {% if vm.details_at %}<div class="info-row"><dt>CPU-Typ</dt><dd><div class="info-val"><span class="mono">{{ vm.cputype or 'Standard (Proxmox)' }}</span></div>
@@ -281,8 +281,8 @@
   <p class="muted" style="margin:0 0 12px">Löschen und Neu-Aufsetzen entfernen alle Daten auf dieser VM (Festplatte und Snapshots).
     {% if vm.backups %}Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</p>
   <div class="btn-row">
-    {% if plan_row %}<button type="button" class="danger secondary" data-open="dlg-rebuild">Komplett neu aufsetzen …</button>{% endif %}
-    <button type="button" class="danger" data-open="dlg-delete">VM löschen …</button>
+    {% if plan_row %}<button type="button" class="danger secondary" data-open="dlg-rebuild">Komplett neu aufsetzen</button>{% endif %}
+    <button type="button" class="danger" data-open="dlg-delete">VM löschen</button>
   </div>
 </div>
 {% call m.drawer('dlg-delete', 'VM ' ~ vm.vmid ~ ' löschen', vm.name, action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/delete', confirm='VM ' ~ vm.vmid ~ ' (' ~ vm.name ~ ') samt Festplatten und Snapshots unwiderruflich löschen?', submit='VM löschen', danger=true) %}

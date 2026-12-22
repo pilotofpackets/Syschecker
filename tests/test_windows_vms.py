@@ -106,7 +106,7 @@ def test_assignment_box_rows(app, web, pve):
     assert "Schnellste Variante, aber keine Live-Migration" in box and "nicht von syschecker erstellt" in box
     web.post(f"/vms/{cid}/100/ip", data={"ip": "10.0.0.50"})
     box = web.get(f"/vms/{cid}/100").text.split('<dl class="info-rows">')[1].split("</dl>")[0]
-    assert "10.0.0.50" in box and "IP fest eingetragen" in box and "IP ändern …" in box and "keine IP bekannt" not in box
+    assert "10.0.0.50" in box and "IP fest eingetragen" in box and "IP ändern" in box and "keine IP bekannt" not in box
     # Vorlagen laufen nicht: keine Überwachung, kein IP-Dialog
     tpl = web.get(f"/vms/{cid}/9000").text
     assert "kein Ping" not in tpl and "dlg-ip" not in tpl

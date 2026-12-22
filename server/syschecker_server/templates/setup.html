@@ -1,33 +1,33 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
 {% block title %}Einrichtung{% endblock %}
+{% macro copy(id, cmd, label='') -%}
+<div class="wz-cmd">{% if label %}<div class="field-t">{{ label }}</div>{% endif %}<pre class="cmd" id="{{ id }}">{{ cmd }}</pre>
+  <button type="button" class="small secondary" data-copy-from="{{ id }}">Kopieren</button></div>
+{%- endmacro %}
 {% block content %}
-{% call m.page_head('Einrichtung', 'Was nach der Installation zu tun ist. syschecker erkennt selbst, was schon erledigt ist – abhaken musst du nichts.') %}
+{% call m.page_head('Einrichtung', 'Schritt für Schritt bis alles läuft. Alles lässt sich später ändern.') %}
+  {% if intro %}<form class="inline" method="post" action="/setup/later"><button class="secondary" type="submit">Später weitermachen</button></form>{% endif %}
   {% if dismissed %}<form class="inline" method="post" action="/setup/show"><button class="secondary" type="submit">Hinweis auf dem Dashboard wieder zeigen</button></form>{% endif %}
 {% endcall %}
-
-<div class="setup-progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ progress.total }}" aria-valuenow="{{ progress.done }}" aria-label="Einrichtung">
-  <div class="setup-bar"><i style="width:{{ (100 * progress.done / progress.total)|round(1) }}%"></i></div>
-  <div class="setup-count">{% if progress.complete %}<strong>Alles Wichtige ist eingerichtet.</strong>{% else %}<strong>{{ progress.done }} von {{ progress.total }}</strong> Schritten erledigt{% endif %}</div>
-</div>
-
-{% for group, optional in [('Wichtig', false), ('Optional', true)] %}
-<section aria-labelledby="sg-{{ loop.index }}">
-  <h2 id="sg-{{ loop.index }}" class="setup-group">{{ group }}</h2>
-  <ol class="setup-steps">
-    {% for s in steps if s.optional == optional %}
-    <li class="setup-step{{ ' done' if s.done }}{{ ' next' if s.key == progress.next }}" id="step-{{ s.key }}">
-      <span class="setup-mark" aria-hidden="true">{{ '✓' if s.done else loop.index }}</span>
-      <div class="setup-body">
-        <h3>{{ s.title }}{% if s.done %} <span class="badge ok">erledigt</span>{% endif %}</h3>
-        <p>{{ s.text }}</p>
-        <p class="muted setup-detail">{% for d in ([s.detail] if s.detail is string else s.detail) %}{{ d }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
-      </div>
-      <a class="btn{{ ' secondary' if s.done or s.key != progress.next }}" href="{{ s.href }}">{{ s.action }}</a>
-    </li>
-    {% endfor %}
+<div class="wz">
+<nav class="wz-nav" aria-label="Schritte">
+  <div class="wz-pos">Schritt {{ pos }} von {{ pages|length }}</div>
+  <ol>
+    {% for p in pages %}<li><a href="/setup?step={{ p.key }}" class="{{ 'done' if p.done }}{{ ' on' if p.current }}"{% if p.current %} aria-current="step"{% endif %} title="{{ p.title }}">
+      <span class="setup-mark" aria-hidden="true">{{ '✓' if p.done else loop.index }}</span><span class="wz-t">{{ p.title }}{% if p.optional %}<small>optional</small>{% endif %}</span></a></li>{% endfor %}
   </ol>
+</nav>
+<div class="wz-main">
+<section class="panel wz-panel" aria-labelledby="wz-h">
+  <div class="wz-head"><h2 id="wz-h">{{ head.title }}{% if head.done %} <span class="badge ok">erledigt</span>{% endif %}</h2><p>{{ head.text }}</p></div>
+  {% include "_setup_" ~ step ~ ".html" %}
 </section>
-{% endfor %}
-<p class="muted fs-13"><a href="/help/handbuch/installation" target="_blank" rel="noopener">Ausführliche Anleitung zur Installation</a> · <a href="/help#h-manuals">alle Anleitungen</a></p>
+<div class="wz-foot">
+  {% if prev %}<a class="btn secondary" href="/setup?step={{ prev }}">Zurück</a>{% endif %}
+  {% if step == 'done' %}<form class="inline" method="post" action="/setup/finish"><button type="submit">{{ 'Einrichtung abschließen' if progress.complete else 'Zum Dashboard' }}</button></form>
+  {% elif step != 'welcome' %}<a class="btn{{ ' secondary' if not (head.done or step == 'more') }}" href="/setup?step={{ next }}">{{ 'Weiter' if head.done or step == 'more' else 'Überspringen' }}</a>{% endif %}
+</div>
+</div>
+</div>
 {% endblock %}

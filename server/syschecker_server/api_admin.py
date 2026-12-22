@@ -346,11 +346,11 @@ def account_mfa_totp_confirm(body: dict = Body(...), ident: dict = Depends(api_u
 @router.post("/account/2fa/email/start")
 def account_mfa_email_start(request: Request, ident: dict = Depends(api_user), db: Database = Depends(get_db)):
     """Code per E-Mail einrichten, Schritt 1: Code an die hinterlegte Adresse schicken."""
-    from .web import _send_mfa_mail
+    from .web import send_mfa_mail
     row = _mfa_user(db, ident)
     if row["mfa_method"]:
         raise HTTPException(status_code=409, detail="Zwei-Faktor-Anmeldung ist schon aktiv")
-    problem = _send_mfa_mail(request, row)
+    problem = send_mfa_mail(request, row)
     if problem:
         raise HTTPException(status_code=400, detail=problem)
     return {"ok": True}

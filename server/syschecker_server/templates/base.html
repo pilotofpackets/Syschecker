@@ -299,7 +299,7 @@ document.addEventListener("click", e => {
   setInterval(() => {
     if (!until && forced()) arm();
     if (!until || ownLive) { left.textContent = ""; return; }
-    const busy = dirty || SC.restored || document.querySelector("dialog[open], .modal-backdrop.open, header details[open]") ||
+    const busy = dirty || SC.restored || document.querySelector("main [data-once], dialog[open], .modal-backdrop.open, header details[open]") ||
       (document.activeElement && main.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     const rest = Math.max(0, Math.round((until - Date.now()) / 1000));
     left.textContent = busy ? "pausiert" : rest + " s";
@@ -393,6 +393,108 @@ document.addEventListener("click", e => {
     rm.closest(".rep-row").remove();
   }
 });
+// Listen: textarea[data-list] (eine Zeile je Eintrag) wird als ein Feld je Eintrag gezeigt. Der Knopf (Text in
+// data-label) hängt ein Feld an, ✕ entfernt es, Enter springt ins nächste, mehrere eingefügte Zeilen verteilen sich.
+// data-row="<template-id>" + data-sep: Zeile mit mehreren Spalten (z. B. Art und Wert). data-none: darf ganz leer sein.
+// Das Textfeld bleibt (unsichtbar) die Quelle: Absenden, Entwurf und data-fill arbeiten weiter damit.
+(function () {
+  const raw = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  const ctl = row => Array.prototype.slice.call(row.querySelectorAll("input,select"));
+  function build(ta) {
+    if (ta._list) return;
+    ta._list = true;
+    const tpl = ta.dataset.row && document.getElementById(ta.dataset.row), sep = ta.dataset.sep || " ", cut = sep.trim() || " ";
+    const hints = (ta.placeholder || "").split("\n"), none = ta.hasAttribute("data-none"), required = ta.required;
+    const lbl = ta.id && document.querySelector('label[for="' + ta.id + '"]'), field = (ta.closest(".field") || ta.closest(".dfield"));
+    const name = ((lbl || (field && (field.querySelector(".dlabel") || field.firstChild)) || {}).textContent || "").replace(/\s+/g, " ").trim();
+    const box = document.createElement("div"), add = document.createElement("button");
+    ta.required = false; ta.hidden = true;
+    box.className = "rep-rows" + (ta.hasAttribute("data-grid") ? " rep-grid" : "") + (ta.classList.contains("mono") ? " mono" : "");
+    add.type = "button"; add.className = "add-btn"; add.classList.add("secondary", "small"); add.textContent = ta.dataset.label || "+";
+    ta.after(box, add);
+    function parts(line, n) {
+      const out = [];
+      while (out.length < n - 1) { const i = line.indexOf(cut); if (i < 0) break; out.push(line.slice(0, i).trim()); line = line.slice(i + cut.length).trim(); }
+      out.push(line.trim());
+      return out;
+    }
+    function hint(row) {                                   // Platzhalter passend zur gewählten Art
+      const s = row.querySelector("select"), o = s && s.selectedOptions[0], i = row.querySelector("input");
+      if (o && i && o.dataset.hint) i.placeholder = o.dataset.hint;
+    }
+    function fill(row, line) {
+      const c = ctl(row), v = parts(line, c.length);
+      c.forEach((el, i) => {
+        if (v[i] === undefined) { el.value = ""; return; }
+        if (el.tagName === "SELECT" && !Array.prototype.some.call(el.options, o => o.value === v[i])) el.add(new Option(v[i], v[i]));
+        el.value = v[i];
+      });
+      hint(row);
+    }
+    function make(line, after) {
+      const row = document.createElement("div"), x = document.createElement("button");
+      row.className = "rep-row";
+      if (tpl) row.appendChild(tpl.content.cloneNode(true));
+      else {
+        const i = document.createElement("input");
+        i.autocomplete = "off"; i.spellcheck = false; i.placeholder = hints[box.children.length % hints.length] || "";
+        row.appendChild(i);
+      }
+      x.type = "button"; x.className = "secondary x"; x.title = "entfernen"; x.setAttribute("aria-label", "entfernen"); x.textContent = "✕";
+      row.appendChild(x);
+      ctl(row).forEach(el => { el.disabled = ta.disabled; if (!el.closest("label") && !el.getAttribute("aria-label")) el.setAttribute("aria-label", name); });
+      if (after) after.after(row); else box.appendChild(row);
+      if (line !== undefined) fill(row, line); else hint(row);
+      if (required && row === box.firstElementChild) ctl(row).forEach(el => { if (!el.hasAttribute("data-opt")) el.required = true; });
+      return row;
+    }
+    function show() {
+      box.textContent = "";
+      raw.get.call(ta).split("\n").map(l => l.trim()).filter(Boolean).forEach(l => make(l));
+      if (!box.children.length && !none) make();
+    }
+    function sync(tell) {
+      const lines = [];
+      Array.prototype.forEach.call(box.children, row => {
+        const c = ctl(row), v = c.map(el => el.value.trim());
+        if (c.some((el, i) => el.tagName === "INPUT" && v[i])) lines.push(v.join(sep));
+      });
+      raw.set.call(ta, lines.join("\n"));
+      if (tell) ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const focus = row => { const c = row && (row.querySelector("input") || row.querySelector("select")); if (c) c.focus(); };
+    Object.defineProperty(ta, "value", { configurable: true, get() { return raw.get.call(ta); }, set(v) { raw.set.call(ta, v); show(); } });
+    box.addEventListener("input", () => sync());
+    box.addEventListener("change", e => { const r = e.target.closest(".rep-row"); if (r) hint(r); sync(); });
+    box.addEventListener("click", e => {
+      const x = e.target.closest(".x");
+      if (!x || ta.disabled) return;
+      x.closest(".rep-row").remove();
+      if (!box.children.length && !none) make();
+      sync(true);
+    });
+    box.addEventListener("keydown", e => {
+      if (e.key !== "Enter" || e.target.tagName !== "INPUT" || e.isComposing) return;
+      e.preventDefault();
+      const row = e.target.closest(".rep-row");
+      if (e.target.value.trim()) focus(row.nextElementSibling && !ctl(row.nextElementSibling).some(el => el.tagName === "INPUT" && el.value) ? row.nextElementSibling : make(undefined, row));
+    });
+    box.addEventListener("paste", e => {
+      const lines = ((e.clipboardData && e.clipboardData.getData("text")) || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length < 2) return;
+      e.preventDefault();
+      let row = e.target.closest(".rep-row");
+      if (ctl(row).some(el => el.tagName === "INPUT" && el.value.trim() && el.value !== el.defaultValue)) row = make(lines[0], row); else fill(row, lines[0]);
+      lines.slice(1).forEach(l => { row = make(l, row); });
+      sync(true); focus(row);
+    });
+    add.addEventListener("click", () => { if (!ta.disabled) { focus(make()); sync(true); } });
+    if (lbl) lbl.addEventListener("click", () => focus(box.firstElementChild));
+    if (ta.form) ta.form.addEventListener("reset", () => setTimeout(show));
+    show();
+  }
+  SC.init(() => document.querySelectorAll("textarea[data-list]").forEach(build));
+})();
 // Eingeklappter Bereich (details.fold) öffnet sich, wenn der Link per Anker auf ihn zeigt.
 function openFold() {
   const d = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
@@ -647,7 +749,7 @@ SC.init(function () {
       while (n++ < need[name]) box.appendChild(tpl.content.cloneNode(true));
     });
   });
-  var seen = {}, touched = [], changed = 0;
+  var seen = {}, touched = [], set = [], changed = 0;
   d.vals.forEach(function (v) {
     var els = Array.prototype.filter.call(form.querySelectorAll("[name='" + v[0].replace(/'/g, "\\'") + "']"), function (el) { return !el.closest("template"); });
     if (v[1] === "checkbox" || v[1] === "radio") {
@@ -657,10 +759,11 @@ SC.init(function () {
     var i = seen[v[0]] = (seen[v[0]] || 0), el = els[i]; seen[v[0]]++;
     if (!el) return;
     if (v[1] === "multi") Array.prototype.forEach.call(el.options, function (o) { var s = v[2].indexOf(o.value) >= 0; if (o.selected !== s) changed++; o.selected = s; });
-    else { if (el.value !== v[2]) changed++; el.value = v[2]; }
+    else { if (el.value !== v[2]) changed++; el.value = v[2]; set.push([el, v[2]]); }
     touched.push(el);
   });
   touched.forEach(function (el) { el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+  set.forEach(function (s) { if (s[0].value !== s[1]) s[0].value = s[1]; });   // eine Auswahl darf beim Wiederherstellen nichts überschreiben (Port)
   SC.restored = true;                                  // Auto-Aktualisierung darf das nicht überschreiben
   var pwLost = d.pw && Array.prototype.some.call(form.querySelectorAll("input[type=password]"), function (el) { return !el.value && !el.disabled; });
   var note = null;
@@ -833,9 +936,10 @@ SC.init(function () {
   let follow = 0, followTimer = null;
   function busyUser() {
     const a = document.activeElement;
-    return document.querySelector("dialog[open], .modal-backdrop.open, header details[open]") ||
+    return document.querySelector("main [data-once], dialog[open], .modal-backdrop.open, header details[open]") ||
       (a && main.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName));
   }
+  // [data-once]: nur einmal Angezeigtes (Token, Wiederherstellungscodes) – solange es da steht, wird nicht nachgeladen.
   // auto=true (Auto-Aktualisierung): nur Geändertes austauschen, nie die Seite neu laden; passt der Aufbau nicht mehr,
   // den ganzen Inhalt erst tauschen, wenn der Benutzer eine Weile nichts getan hat. auto="soft" (Live-Anzeige meldet
   // „fertig“): sofort nachladen, aber ebenfalls nie die ganze Seite neu laden.

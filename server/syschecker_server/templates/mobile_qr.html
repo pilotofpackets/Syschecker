@@ -3,7 +3,7 @@
 {% block title %}iPhone/iPad aufnehmen{% endblock %}
 {% block content %}
 {{ m.page_head('iPhone oder iPad aufnehmen', 'QR-Code mit der syschecker-App auf dem Gerät scannen') }}
-<div class="cols">
+<div class="cols" data-once>
   <div class="panel" style="text-align:center">
     <div style="max-width:280px;margin:0 auto" aria-label="QR-Code zum Aufnehmen">{{ qr_svg|safe }}</div>
     <p class="muted fs-13">Gilt für <strong>ein</strong> Gerät bis {{ qr.expires_at|dt }}{% if label %} · {{ label }}{% endif %}</p>

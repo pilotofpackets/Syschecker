@@ -17,6 +17,7 @@ import time
 from contextvars import ContextVar
 from datetime import datetime, tzinfo
 from functools import lru_cache
+from urllib.parse import unquote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 COOKIE = "syschecker_tz"
@@ -64,8 +65,12 @@ def resolve(request, user: dict | None = None) -> tzinfo:
     own = zone((user or {}).get("timezone"))
     if own:
         return own
-    browser = zone(request.cookies.get(COOKIE, "")) if hasattr(request, "cookies") else None
-    return browser or server_zone(db)
+    return browser_zone(request) or server_zone(db)
+
+
+def browser_zone(request) -> ZoneInfo | None:
+    """Zeitzone des Browsers aus dem Cookie; das Skript in base.html schreibt den Namen kodiert (Europe%2FBerlin)."""
+    return zone(unquote(request.cookies.get(COOKIE, ""))) if hasattr(request, "cookies") else None
 
 
 def remember(request, user: dict | None) -> tzinfo:

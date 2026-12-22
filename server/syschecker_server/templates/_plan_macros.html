@@ -96,8 +96,8 @@
     <label class="field" style="flex:3 1 200px">Adresse mit Präfix<input name="ipv6_address" value="{{ v6.address or '' }}" placeholder="2001:db8:10::25/64"></label>
     <label class="field" style="flex:2 1 160px">Gateway<input name="ipv6_gateway" value="{{ v6.gateway or '' }}" placeholder="fe80::1"></label></div>
   <div class="sub-sep"></div>
-  <label class="lbl" for="nf_dns">DNS-Server</label><div class="ctl"><textarea id="nf_dns" name="dns" placeholder="leer = aus dem Profil">{{ (net.dns or [])|join('\n') }}</textarea><div class="help">Einer pro Zeile.</div></div>
-  <label class="lbl" for="nf_srch">Suchdomänen</label><div class="ctl"><textarea id="nf_srch" name="search" placeholder="intern.example">{{ (net.search or [])|join('\n') }}</textarea></div>
+  <label class="lbl" for="nf_dns">DNS-Server</label><div class="ctl"><textarea data-list data-label="+ Server hinzufügen" id="nf_dns" name="dns" placeholder="leer = aus dem Profil">{{ (net.dns or [])|join('\n') }}</textarea></div>
+  <label class="lbl" for="nf_srch">Suchdomänen</label><div class="ctl"><textarea data-list data-label="+ Domäne hinzufügen" id="nf_srch" name="search" placeholder="intern.example">{{ (net.search or [])|join('\n') }}</textarea></div>
 </div>
 {%- endmacro %}
 
@@ -111,7 +111,7 @@
     <label class="field">Shell<select name="u{{ i }}_shell">{% for sh in ['/bin/bash', '/bin/sh', '/bin/zsh', '/usr/bin/fish', '/usr/sbin/nologin'] %}<option {{ 'selected' if (u.shell or '/bin/bash') == sh }}>{{ sh }}</option>{% endfor %}</select></label>
   </div>
   {% if u.password_hash %}<input type="hidden" name="keep_pw_{{ u.name }}" value="1">{% endif %}
-  <label class="field mt-8">SSH Public Keys (einer pro Zeile)<textarea name="u{{ i }}_keys" style="min-height:60px">{{ (u.ssh_keys or [])|join('\n') }}</textarea></label>
+  <div class="field mt-8">Öffentliche SSH-Schlüssel<textarea data-list data-label="+ Schlüssel hinzufügen" name="u{{ i }}_keys">{{ (u.ssh_keys or [])|join('\n') }}</textarea></div>
   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
     <span style="display:flex;gap:16px;flex-wrap:wrap">
     <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="u{{ i }}_sudo" value="1" {{ 'checked' if u.sudo }}> Admin-Rechte (sudo{{ ', ohne Passwort' if not u.password_hash }})</label>
@@ -150,7 +150,7 @@ function addUser() {
   <label class="lbl" for="rf_pw">root-Passwort <small>{% if r.password_hash %}<span class="badge ok">gesetzt</span>{% else %}<span class="badge">gesperrt</span>{% endif %}</small></label>
   <div class="ctl"><input id="rf_pw" name="root_password" type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if r.password_hash else 'leer = gesperrt (empfohlen)' }}">
     {% if r.password_hash %}<label class="check"><input type="checkbox" name="root_password_clear" value="1"> root-Passwort wieder sperren</label>{% endif %}</div>
-  <label class="lbl" for="rf_keys">SSH-Schlüssel für root</label><div class="ctl"><textarea id="rf_keys" name="root_keys">{{ (r.ssh_keys or [])|join('\n') }}</textarea><div class="help">Nur bei „nur mit SSH-Schlüssel“.</div></div>
+  <label class="lbl" for="rf_keys">SSH-Schlüssel für root</label><div class="ctl"><textarea data-list data-label="+ Schlüssel hinzufügen" id="rf_keys" name="root_keys">{{ (r.ssh_keys or [])|join('\n') }}</textarea><div class="help">Nur bei „nur mit SSH-Schlüssel“.</div></div>
 </div>
 {%- endmacro %}
 

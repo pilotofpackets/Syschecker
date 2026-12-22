@@ -1,0 +1,13 @@
+{# Release-Schlüssel anlegen und hinterlegen (Einstellungen und Einrichtung). Erwartet: optional sign_input #}
+  <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Schlüssel auf deinem Rechner anlegen</div>
+    <p class="help m-0">Im Terminal auf deinem Mac oder Linux-Rechner, nicht auf dem syschecker-Server. Vergib eine Passphrase und bewahre sie im Passwort-Manager auf.</p>
+    <pre class="cmd" id="cmd-keygen">ssh-keygen -t ed25519 -C syschecker-release -f ~/.ssh/syschecker-release && cat ~/.ssh/syschecker-release.pub</pre>
+    <div><button type="button" class="small secondary" data-copy-from="cmd-keygen">Kopieren</button></div>
+  </div></div>
+  <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Öffentlichen Schlüssel hier einfügen</div>
+    <div class="field">Das gibt der Befehl am Ende aus<textarea data-list data-label="+ Schlüssel hinzufügen" name="keys" required class="mono" placeholder="ssh-ed25519 AAAA… syschecker-release" autocomplete="off" spellcheck="false">{{ sign_input or '' }}</textarea>
+      <span class="fhint">Nur der öffentliche Teil. Dürfen mehrere Personen Releases freigeben: je Person ein Schlüssel.</span></div>
+  </div></div>
+  <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Danach geht es von selbst</div>
+    <p class="help m-0">Der Updater übernimmt den Schlüssel innerhalb einer Minute und merkt ihn sich fest auf dem Host. Ab dann bietet syschecker nur noch signierte Versionen an. Wie du ein Release signierst, steht dann hier unter „Release signieren“.</p>
+  </div></div>

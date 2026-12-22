@@ -79,6 +79,7 @@
 </div>
 
 {% if not hosts %}
+{% include "_setup_banner.html" %}
 {{ m.empty_state('🖥', 'Noch keine Server', 'Installiere den Agent mit einem Befehl auf einer bestehenden Maschine – oder lass eine neue automatisch installieren (ISO/USB, PXE, cloud-init für Proxmox).', '/provisioning', 'Erste Maschine aufnehmen', 'operator', 'Maschinen aufnehmen kann ein Operator oder Admin.') }}
 {% else %}
 <div class="panel">

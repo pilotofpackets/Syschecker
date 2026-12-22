@@ -1,0 +1,22 @@
+{# Einrichtung: tägliche Sicherung und zweiter Ort #}
+<div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Täglich sichern {% if cfg.enabled == '1' %}<span class="badge ok">an, {{ cfg.time }}</span>{% endif %}</div>
+  <form method="post" action="/setup/backup" class="fields">
+    <input type="hidden" name="keep_days" value="{{ cfg.keep_days }}">
+    <label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled == '1' }}> jeden Tag sichern</label>
+    <label class="field">Uhrzeit<input name="time" type="time" value="{{ cfg.time }}" required></label>
+    <label class="field">Verschlüsselung<select name="encrypt" data-fields>{% for k, v in ENCRYPT_MODES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.encrypt == k }}>{{ v }}</option>{% endfor %}</select></label>
+    {% if not phrase_env %}<div class="wz-form" data-for="offsite all"><div class="fsec-g">
+      <label class="field">Passphrase{% if phrase_set %} (gesetzt){% endif %}<input name="passphrase" type="password" minlength="12" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if phrase_set else 'mind. 12 Zeichen' }}"></label>
+      <label class="field">Wiederholen<input name="passphrase2" type="password" autocomplete="new-password"></label></div>
+    <p class="help m-0">Im Passwort-Manager aufbewahren: Ohne die Passphrase ist die Sicherung wertlos.</p></div>{% endif %}
+    <div><button type="submit" name="action" value="settings" class="{{ 'secondary' if cfg.enabled == '1' }}">Speichern</button></div>
+  </form>
+</div></div>
+<div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Kopie an einem zweiten Ort {% if off.enabled %}<span class="badge ok">an</span>{% endif %}</div>
+  <p class="help m-0">Fällt dieser Server aus, liegt die Sicherung noch woanders. Sie enthält alle Zugangsdaten, also nur einen geschützten Ort verwenden.</p>
+  <form method="post" action="/setup/backup" class="wz-form">
+    <div>{% include "_offsite_fields.html" %}</div>
+    <div class="btn-row"><button type="submit" name="action" value="test">Speichern und testen</button>
+      <button type="submit" class="secondary off" data-t="sftp" style="{{ '' if off.type == 'sftp' else 'display:none' }}" name="action" value="keyscan" data-confirm="Server-Schlüssel abrufen und übernehmen? Danach mit dem Fingerprint auf dem Server vergleichen.">Server-Schlüssel holen</button></div>
+  </form>
+</div></div>

@@ -13,7 +13,10 @@ def test_resolution_order(web, app):
     page = web.get("/account").text
     assert 'action="/account/timezone"' in page and "Europe/Berlin" in page        # Server-Standard
     web.cookies.set("syschecker_tz", "America/New_York")
-    assert "America/New_York" in web.get("/account").text                        # automatisch: Browser
+    assert "Zeiten: America/New_York (" in web.get("/account").text              # automatisch: Browser
+    web.cookies.set("syschecker_tz", "Asia%2FTokyo")                             # so kodiert schreibt ihn base.html
+    assert "Zeiten: Asia/Tokyo (" in web.get("/account").text
+    web.cookies.set("syschecker_tz", "America%2FNew_York")
     r = web.post("/account/timezone", data={"timezone": "Europe/Berlin"}, follow_redirects=False)
     assert r.status_code == 303
     user = db.one("SELECT username, timezone FROM users WHERE timezone != ''")

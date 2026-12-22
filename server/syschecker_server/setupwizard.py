@@ -1,14 +1,26 @@
 """Einrichtung Schritt für Schritt: was nach der Installation zu tun ist und was davon schon erledigt ist.
 
 Der Stand jedes Schritts wird aus der echten Konfiguration gelesen – nichts muss abgehakt werden. Ein Schritt ist
-erledigt, sobald die Einstellung dort gemacht ist, wohin er verlinkt. Optionale Schritte zählen nicht zum
-Fortschritt. Ein Admin kann den Hinweis auf dem Dashboard ausblenden; die Seite bleibt unter Verwaltung erreichbar.
+erledigt, sobald die Einstellung gemacht ist – im Assistenten (``/setup``) oder auf der Seite, zu der er verlinkt.
+Optionale Schritte zählen nicht zum Fortschritt. Ein Admin kann den Hinweis auf dem Dashboard ausblenden; die Seite
+bleibt unter Verwaltung erreichbar.
+
+Der Assistent führt durch ``WIZARD``. Nach einer frischen Installation öffnet ihn die Anmeldung eines Admins von selbst
+(``first_run``), bis er abgeschlossen, auf später verschoben oder die erste Maschine angebunden ist. Wo jemand
+aufgehört hat, steht in ``setup_at``.
 """
 
 from __future__ import annotations
 
 from .db import Database
 from .plural import count as pl_count
+
+
+# Seiten des Assistenten: (Schlüssel, Titel in der Schrittliste)
+WIZARD = (("welcome", "Sprache und Zeit"), ("mfa", "Konto schützen"), ("server", "Adresse"),
+          ("notify", "Benachrichtigungen"), ("hosts", "Erste Maschine"), ("proxmox", "Proxmox"),
+          ("backup", "Sicherung"), ("updater", "Updates"), ("more", "Weiteres"), ("done", "Übersicht"))
+WIZARD_KEYS = tuple(k for k, _ in WIZARD)
 
 
 def _hosts(db: Database) -> int:
@@ -135,3 +147,39 @@ def banner(db: Database, settings, username: str) -> dict | None:
         return None
     p["next_step"] = next(s for s in items if s["key"] == p["next"])
     return p
+
+
+# --------------------------------------------------------------------------
+# Assistent
+# --------------------------------------------------------------------------
+
+def first_run(db: Database) -> bool:
+    """Frisch installiert: noch keine Maschine, keine Proxmox-Umgebung und die Einrichtung weder abgeschlossen noch
+    verschoben. Bestehende Installationen landen dadurch nie ungefragt im Assistenten."""
+    from . import proxmox
+    return not (db.get_setting("setup_intro") or dismissed(db) or _hosts(db)
+                or db.one("SELECT 1 AS x FROM pending_hosts LIMIT 1") or proxmox.list_clusters(db))
+
+
+def end_intro(db: Database) -> None:
+    """Abgeschlossen oder auf später verschoben: die Anmeldung öffnet den Assistenten nicht mehr von selbst."""
+    db.set_setting("setup_intro", "1")
+
+
+def position(db: Database) -> str:
+    """Seite, mit der es weitergeht: die zuletzt offene, sonst der Anfang (frisch installiert) bzw. die Übersicht."""
+    at = db.get_setting("setup_at") or ""
+    return at if at in WIZARD_KEYS else ("welcome" if first_run(db) else "done")
+
+
+def remember(db: Database, step: str) -> None:
+    if (db.get_setting("setup_at") or "") != step:
+        db.set_setting("setup_at", step)
+
+
+def pages(db: Database, items: list[dict], current: str) -> list[dict]:
+    """Schrittliste: [{key, title, done, optional, current}]"""
+    known = {s["key"]: s for s in items}
+    known["welcome"] = {"done": bool(db.get_setting("timezone")), "optional": False}
+    return [{"key": k, "title": t, "done": bool(known.get(k, {}).get("done")), "current": k == current,
+             "optional": known.get(k, {"optional": True})["optional"] and k != "done"} for k, t in WIZARD]

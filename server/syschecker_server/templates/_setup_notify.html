@@ -1,0 +1,11 @@
+{# Einrichtung: einen Weg für Benachrichtigungen einrichten und testen #}
+<div class="choices wz-choices">{% for key, label in CHANNELS.items() %}<a class="choice{{ ' on' if key == ch }}" href="/setup?step=notify&amp;ch={{ key }}"{% if key == ch %} aria-current="true"{% endif %}><span><strong>{{ label }}{% if active[key] %} <span class="badge ok">aktiv</span>{% endif %}</strong></span></a>{% endfor %}</div>
+{% if ch %}
+<form method="post" action="/setup/notify" class="wz-form">
+  <input type="hidden" name="channel" value="{{ ch }}">
+  <div class="note m-0">{{ info[2]|safe }}</div>
+  <div class="form-grid">{% include "_channel_fields.html" %}</div>
+  <div class="btn-row"><button type="submit">{{ 'Speichern und testen' if active[ch] else 'Einschalten und testen' }}</button></div>
+  <p class="help m-0">syschecker schickt sofort eine Testnachricht. Eingeschaltet wird nur, was ankommt. Welche Ereignisse gemeldet werden, stellst du unter <a href="/settings/notification-events">Benachrichtigungen</a> ein.</p>
+</form>
+{% else %}<p class="help m-0">Wähle, wie du benachrichtigt werden willst. Weitere Wege kannst du danach ebenso einrichten.</p>{% endif %}

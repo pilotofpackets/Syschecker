@@ -62,19 +62,19 @@
 <details class="fold" {{ 'open' if cfg.fallback_urls or cfg.node_stages }}><summary>Cluster mit mehreren Nodes <span class="muted">weitere Adressen, Nodes mit anderem Zweck</span></summary><div class="fold-body">
   <div class="form-grid">
     <label class="lbl" for="px_fallback">Weitere Node-Adressen</label>
-    <div class="ctl"><textarea id="px_fallback" name="fallback_urls" rows="3" class="mono" placeholder="https://pve2.lan:8006&#10;https://pve3.lan:8006">{{ cfg.fallback_urls }}</textarea>
-      <div class="help">Eine je Zeile. Ist ein Node aus, nimmt syschecker den nächsten.</div></div>
+    <div class="ctl"><textarea data-list data-label="+ Adresse hinzufügen" id="px_fallback" name="fallback_urls" class="mono" placeholder="https://pve2.lan:8006&#10;https://pve3.lan:8006">{{ cfg.fallback_urls }}</textarea>
+      <div class="help">Ist ein Node aus, nimmt syschecker den nächsten.</div></div>
     <label class="lbl" for="px_stages">Nodes mit anderem Zweck</label>
-    <div class="ctl"><textarea id="px_stages" name="node_stages" rows="2" class="mono" placeholder="pve-test = test">{{ cfg.node_stages }}</textarea>
-      <div class="help">Je Zeile „Node = test“ oder „Node = dev“.</div></div>
+    <div class="ctl"><template id="row-stage"><input placeholder="pve-test" autocomplete="off" spellcheck="false" aria-label="Node"><select aria-label="Zweck">{% for k, v in STAGES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></template><textarea data-list data-label="+ Node hinzufügen" data-row="row-stage" data-sep=" = " id="px_stages" name="node_stages" class="mono" placeholder="pve-test = test">{{ cfg.node_stages }}</textarea>
+      <div class="help">Name des Nodes und wofür er gedacht ist. Alle anderen haben den Zweck der Umgebung.</div></div>
   </div>
 </div></details>
 
 <details class="fold" {{ 'open' if cfg.tls_mode == 'ca' and not cfg.ca_pem }}><summary>Zertifikat <span class="muted">{% if cfg.tls_mode == 'fingerprint' %}{{ 'Fingerprint gespeichert' if cfg.fingerprint else 'noch kein Fingerprint' }}{% elif cfg.tls_mode == 'ca' %}Prüfung gegen CA{% else %}keine Prüfung{% endif %}</span></summary><div class="fold-body">
   <div class="form-grid">
     <label class="lbl" for="px_fp">SHA-256-Fingerprint</label>
-    <div class="ctl"><textarea id="px_fp" name="fingerprint" rows="3" class="mono fs-sm" placeholder="AB:CD:…">{{ cfg.fingerprint }}</textarea>
-      <div class="help">Bei mehreren Nodes einer je Zeile. Vergleichen mit Proxmox: Node → System → Certificates.</div>
+    <div class="ctl"><textarea data-list data-label="+ Fingerprint hinzufügen" id="px_fp" name="fingerprint" class="mono fs-sm" placeholder="AB:CD:…">{{ cfg.fingerprint }}</textarea>
+      <div class="help">Bei mehreren Nodes je Node einer. Vergleichen mit Proxmox: Node → System → Certificates.</div>
       <button type="submit" class="secondary small" style="margin-top:6px" name="fetch_fingerprint" value="1" data-confirm="Fingerprint von allen Node-Adressen abrufen und übernehmen? Nur bestätigen, wenn du ihn mit der Proxmox-Oberfläche (Node → System → Certificates) verglichen hast oder dem Netz vertraust.">Fingerprint übernehmen</button></div>
     <label class="lbl" for="px_ca">CA-Zertifikat (PEM)</label>
     <div class="ctl"><textarea id="px_ca" name="ca_pem" style="min-height:70px">{{ cfg.ca_pem }}</textarea>

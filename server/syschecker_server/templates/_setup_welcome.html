@@ -1,0 +1,10 @@
+{# Einrichtung: Sprache und Zeitzone des Servers #}
+<form method="post" action="/setup/welcome" class="fields" data-noboost>
+  <fieldset class="field wz-set"><legend>Sprache</legend>
+    <div class="choices">{% for code, name in LANG_NAMES.items() %}<label class="choice"><input type="radio" name="language" value="{{ code }}" {{ 'checked' if code == language }}><span><strong>{{ name }}</strong></span></label>{% endfor %}</div>
+    <span class="fhint">Gilt für neue Konten, E-Mails und die Anmeldeseite. Jeder kann für sich eine andere wählen.</span></fieldset>
+  <label class="field">Zeitzone des Servers<input name="timezone" list="tz-names" value="{{ timezone }}" required autocomplete="off" spellcheck="false">
+    <span class="fhint">Danach richten sich Zeitpläne, Wartungsfenster und die Bereitschaft.</span></label>
+  <datalist id="tz-names">{% for n in TZ_NAMES() %}<option value="{{ n }}">{% endfor %}</datalist>
+  <div><button type="submit">Speichern und weiter</button></div>
+</form>

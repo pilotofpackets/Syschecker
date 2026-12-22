@@ -5,7 +5,7 @@
 {{ m.page_head('syschecker aktualisieren', 'Installiert ist Version ' ~ st.version ~ '. Neue Releases installiert der Updater auf dem syschecker-Host – mit Sicherung vorher und automatischem Zurückgehen, wenn etwas nicht klappt.') }}
 
 {% if token %}
-<div class="panel">
+<div class="panel" data-once>
   {{ m.sec_head('Updater einrichten', 'Einmal auf dem syschecker-Host als root ausführen, im Ordner der Installation.') }}
   <pre class="mono" style="white-space:pre-wrap">cd syschecker
 sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
@@ -53,7 +53,7 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
       <div class="info-hint">{{ st.signature_problem }}</div>
       {% else %}<div class="info-val"><span class="badge warn">nicht geprüft</span></div>
       <div class="info-hint">Mit einem Release-Schlüssel installiert syschecker nur Versionen, die du selbst freigegeben hast – auch wenn jemand fremden Zugriff auf das Repository bekommt.</div>{% endif %}</dd>
-      <div class="info-act">{% if st.signature_state in ('active', 'mismatch') %}<button type="button" class="small secondary" data-open="dlg-sign-release">Release signieren …</button>{% else %}<button type="button" class="small{{ ' secondary' if st.signature_state != 'missing' }}" data-open="dlg-signers">{{ 'Einrichten …' if st.signature_state == 'missing' else 'Schlüssel ändern …' }}</button>{% endif %}</div></div>
+      <div class="info-act">{% if st.signature_state in ('active', 'mismatch') %}<button type="button" class="small secondary" data-open="dlg-sign-release">Release signieren</button>{% else %}<button type="button" class="small{{ ' secondary' if st.signature_state != 'missing' }}" data-open="dlg-signers">{{ 'Einrichten' if st.signature_state == 'missing' else 'Schlüssel ändern' }}</button>{% endif %}</div></div>
     {% if st.notice and not st.unsigned %}<div class="info-row"><dt>Hinweis</dt><dd class="muted fs-13">{{ st.notice }}</dd></div>{% endif %}
     <div class="info-row"><dt>Updater</dt><dd><div class="info-val">{% if st.connected %}<span class="badge ok">verbunden</span>{% elif st.seen_at %}<span class="badge crit">meldet sich nicht</span>{% else %}<span class="badge warn">noch nicht gemeldet</span>{% endif %}</div>
       <div class="info-hint">{% if st.connected %}zuletzt {{ st.seen_at|ago }}{% if st.mode %} · {{ {'compose': 'Docker Compose', 'systemd': 'systemd-Dienst'}.get(st.mode, st.mode) }}{% endif %}{% elif st.seen_at %}zuletzt {{ st.seen_at|ago }} – auf dem Host prüfen: <code>systemctl status syschecker-updater.timer</code>{% else %}Befehl zum Einrichten auf dem Host ausgeführt?{% endif %}</div></dd></div>
@@ -69,18 +69,7 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
 {% if st.configured %}
 {% call m.drawer('dlg-signers', 'Signaturprüfung einrichten', 'Einmalig, dauert etwa zwei Minuten', action='/settings/update/signers', submit='Schlüssel speichern') %}
   {% if sign_error %}<div class="flash error" role="alert">{{ sign_error }}</div>{% endif %}
-  <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Schlüssel auf deinem Rechner anlegen</div>
-    <p class="help m-0">Im Terminal auf deinem Mac oder Linux-Rechner, nicht auf dem syschecker-Server. Vergib eine Passphrase und bewahre sie im Passwort-Manager auf.</p>
-    <pre class="cmd" id="cmd-keygen">ssh-keygen -t ed25519 -C syschecker-release -f ~/.ssh/syschecker-release && cat ~/.ssh/syschecker-release.pub</pre>
-    <div><button type="button" class="small secondary" data-copy-from="cmd-keygen">Kopieren</button></div>
-  </div></div>
-  <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Öffentlichen Schlüssel hier einfügen</div>
-    <label class="field">Das ist die Zeile, die der Befehl am Ende ausgibt<textarea name="keys" rows="4" required class="mono" placeholder="ssh-ed25519 AAAA… syschecker-release" autocomplete="off" spellcheck="false">{{ sign_input or '' }}</textarea>
-      <span class="fhint">Nur der öffentliche Teil. Dürfen mehrere Personen Releases freigeben: je Person eine Zeile.</span></label>
-  </div></div>
-  <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Danach geht es von selbst</div>
-    <p class="help m-0">Der Updater übernimmt den Schlüssel innerhalb einer Minute und merkt ihn sich fest auf dem Host. Ab dann bietet syschecker nur noch signierte Versionen an. Wie du ein Release signierst, steht dann hier unter „Release signieren …“.</p>
-  </div></div>
+  {% include "_signers_fields.html" %}
 {% endcall %}
 {% call m.drawer('dlg-sign-release', 'Release signieren', 'Auf dem Rechner mit deinem Release-Schlüssel', submit='') %}
   <p class="m-0">Dieser Befehl legt den Tag für die Version auf <code>main</code> an, signiert ihn und veröffentlicht ihn. Vorher zeigt er Version und Commit und fragt nach. Ein Release über die GitHub-Seite brauchst du nicht mehr.</p>

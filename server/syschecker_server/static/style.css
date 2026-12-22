@@ -759,12 +759,12 @@ details.sw-item > .hchips { padding: 0 0 10px; }
 .jobs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; margin: 0 0 12px; }
 .jobs-head h2 { margin: 0; }
 .job-menu .dropdown-menu { width: 300px; gap: 0; padding: 6px; max-height: min(70vh, 520px); overflow-y: auto; }
-.job-menu .menu-group { font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 8px 10px 4px; }
-.job-menu .menu-group:first-child { padding-top: 4px; }
-.job-menu .menu-item { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text);
+:is(.job-menu, .host-more) .menu-group { font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 8px 10px 4px; }
+:is(.job-menu, .host-more) .menu-group:first-child { padding-top: 4px; }
+:is(.job-menu, .host-more) .menu-item { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text);
   padding: 7px 10px; border-radius: 6px; font: inherit; font-size: 14px; cursor: pointer; height: auto; box-shadow: none; }
-.job-menu .menu-item:hover, .job-menu .menu-item:focus-visible { background: var(--code-bg); }
-.job-menu form { margin: 0; }
+:is(.job-menu, .host-more) .menu-item:hover, :is(.job-menu, .host-more) .menu-item:focus-visible { background: var(--code-bg); }
+:is(.job-menu, .host-more) form { margin: 0; }
 .dcheck { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .dcheck input { width: auto; height: auto; }
 /* „Inventar aktualisieren“: Stand am Knopf statt Sprung zu den Jobs */
@@ -1212,10 +1212,54 @@ tr.oc-current td { background: var(--ok-bg); }
 .setup-mark { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: var(--code-bg); color: var(--muted); }
 .setup-step.done .setup-mark { background: var(--ok); color: #fff; }
 .setup-step.next .setup-mark { background: var(--accent); color: var(--accent-text); }
-.setup-body h3 { margin: 4px 0 4px; font-size: 15px; }
+.setup-body h4 { margin: 4px 0 4px; font-size: 15px; }
 .setup-body p { margin: 0 0 4px; font-size: 14px; }
 .setup-detail { font-size: 13px !important; }
 @media (max-width: 640px) { .setup-step { grid-template-columns: 30px minmax(0, 1fr); } .setup-step > .btn { grid-column: 2; justify-self: start; } }
+
+/* Einrichtungsassistent: Schrittliste links, ein Schritt rechts */
+.wz { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; align-items: start; max-width: 1080px; }
+.wz-nav { position: sticky; top: 76px; }
+.wz-nav ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.wz-nav a { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; color: var(--text); font-size: 14px; }
+.wz-nav a:hover { background: var(--code-bg); text-decoration: none; }
+.wz-nav a.on { background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.wz-nav .setup-mark { flex: none; width: 26px; height: 26px; font-size: 13px; }
+.wz-nav a.done .setup-mark { background: var(--ok); color: #fff; }
+.wz-nav a.on:not(.done) .setup-mark { background: var(--accent); color: var(--accent-text); }
+.wz-t small { display: block; font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.wz-pos { font-size: 13px; color: var(--muted); margin: 0 0 8px 10px; }
+.wz-panel { display: flex; flex-direction: column; gap: 20px; margin: 0; padding: 22px 24px; }
+.wz-panel > * { margin-top: 0; margin-bottom: 0; }
+.wz-head h2 { margin: 0 0 6px; font-size: 21px; } .wz-head p { margin: 0; color: var(--muted); max-width: 68ch; }
+.wz-form { display: flex; flex-direction: column; gap: 16px; margin: 0; }
+.wz-panel form.fields { display: flex; flex-direction: column; gap: 16px; max-width: 560px; margin: 0; }
+.wz-panel .fsec-g { gap: 12px; }
+.wz-set { border: 0; padding: 0; margin: 0; min-width: 0; } .wz-set legend { padding: 0; margin-bottom: 6px; }
+.wz-choices { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+a.choice { color: var(--text); } a.choice:hover { text-decoration: none; }
+a.choice.on span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--code-bg); }
+a.choice .badge { display: inline-block; padding: 1px 7px; border: 0; box-shadow: none; height: auto; }
+.wz-cmd { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; } .wz-cmd pre { width: 100%; box-sizing: border-box; }
+.wz-qr { background: #fff; padding: 8px; border-radius: 8px; width: max-content; max-width: 100%; box-sizing: border-box; } .wz-qr svg { display: block; max-width: 100%; height: auto; }
+.wz-inline { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; } .wz-inline input { width: 150px; }
+.wz-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; }
+.wz-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; } .wz-item + .wz-item { border-top: 1px solid var(--border); }
+.wz-item > span:first-child { min-width: 0; overflow-wrap: anywhere; } .wz-item small { display: block; font-size: 13px; color: var(--muted); } .wz-item form { margin: 0; }
+.wz-item .btn, .wz-item button { flex: none; }
+.wz-wait { display: flex; gap: 10px; align-items: baseline; color: var(--muted); font-size: 14px; }
+.wz-wait::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: wz-pulse 1.6s ease-in-out infinite; }
+@keyframes wz-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .wz-wait::before { animation: none; } }
+.wz-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 16px; } .wz-foot > :only-child { margin-left: auto; }
+@media (max-width: 860px) {
+  .wz { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .wz-nav { position: static; } .wz-pos { margin: 0 0 8px; }
+  .wz-nav ol { flex-direction: row; justify-content: space-between; gap: 2px; }
+  .wz-nav a, .wz-nav a.on { padding: 0; background: none; } .wz-t { display: none; }
+  .wz-nav .setup-mark { width: 28px; height: 28px; } .wz-nav a.on .setup-mark { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+  .wz-panel { padding: 16px; }
+}
 
 /* Aktions-Knöpfe auf Karten: ruhig, mit Symbol, ohne Zeilenumbruch */
 .act { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 6px 11px; border-radius: 8px;
@@ -1788,3 +1832,19 @@ table.stack > tbody > tr > td[style*="width"], table.stack > tbody > tr > th[sty
 .git-next { margin: 0 0 16px; display: flex; flex-direction: column; gap: 10px; } .git-next .help { margin: 0; } .git-next pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
 .git-clone-now { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; } .git-clone-now .field { width: 100%; max-width: 620px; }
 .empty-git { text-align: center; padding: 32px 20px; }
+/* Listen mit einem Feld je Eintrag (textarea[data-list]) */
+textarea[data-list] + .rep-rows { width: 100%; }
+.rep-rows.mono input { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+.rep-rows.rep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px 12px; max-width: none; }
+.rep-row input, .rep-row select { box-sizing: border-box; }
+.rep-row > select { flex: 0 0 min(150px, 38%); min-width: 0; }
+.rep-row:has(> .rep-col) { align-items: flex-end; }
+.rep-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.rep-row .rep-col select, .rep-row .rep-col input { flex: 0 0 auto; width: 100%; font-size: 13.5px; }
+.rep-row .x { align-self: stretch; }
+.rep-row:has(> .rep-col) .x { align-self: flex-end; height: 34px; }
+.rep-rows:empty { display: none; }
+.add-btn { align-self: flex-start; }
+textarea[data-list]:disabled ~ .add-btn, textarea[data-list]:disabled ~ .rep-rows .x { display: none; }
+.dd-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.job-menu .menu-item.danger-text { color: var(--crit); }

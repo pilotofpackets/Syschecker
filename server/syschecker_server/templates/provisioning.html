@@ -61,7 +61,7 @@ powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token 
   <p class="mt-0">Einen richtigen Agent lässt Apple auf iPhone und iPad nicht zu (installieren oder Apps sehen ginge nur über ein MDM). Die <strong>syschecker-App</strong> prüft das Gerät stattdessen im Gerätemodus: Sie meldet beim Öffnen, im Hintergrund und per Kurzbefehl; syschecker warnt bei veraltetem iOS, fehlender Code-Sperre oder wenn sich das Gerät nicht mehr meldet, und kann den Besitzer per Mitteilung erinnern.</p>
   {% if can('operator') or can('admin') %}<div class="btn-row">
     {% if can('operator') %}<button type="button" data-open="dlg-mobile-qr">＋ QR-Code für ein Gerät</button>{% endif %}
-    {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-mobile-cfg">Einstellungen …</button>{% endif %}
+    {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-mobile-cfg">Einstellungen</button>{% endif %}
   </div>{% endif %}
   <p class="muted fs-13">Der QR-Code gilt für ein Gerät, 7 Tage. So aufgenommene Geräte gelten als freigegeben. Die App fürs Verwalten (für dich als Admin) verbindest du dagegen unter <a href="/account#geraete">Mein Konto → App verbinden</a>.</p>
   <p class="help" style="margin:8px 0 0">iOS-Versionen: {% if mobile_feed.fetched_at %}Feed geladen {{ mobile_feed.fetched_at|ago }}: aktuell {{ mobile_feed.newest }}{% for k, v in mobile_feed.latest|dictsort(reverse=true) %}{{ ' · ' if loop.first else ', ' }}iOS {{ k }} → {{ v }}{% endfor %}{% else %}Feed noch nicht geladen{% endif %}{% if mobile_feed.error %} · <span class="warn-text">letzter Versuch: {{ mobile_feed.error }}</span>{% endif %}. Ohne Feed vergleicht syschecker mit der neuesten Version, die eure Geräte melden. Standard ist der öffentliche SOFA-Feed von Mac Admins; ein eigener Spiegel mit gleichem Aufbau geht auch.</p>
@@ -118,7 +118,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Mit Beispielen: <a href="/help/handbuch/pxe" target="_blank" rel="noopener">Anleitung PXE</a></p>
   <pre>{{ base }}/provision/{{ enroll_token }}/ipxe</pre>
   <dl class="facts settings-facts">
-    <dt>Standard-Profil</dt><dd class="fact-edit"><span>{{ default_profile or '–' }}</span>{% if can('admin') %}<button type="button" class="small secondary" data-open="dlg-pxe">Ändern …</button>{% endif %}</dd>
+    <dt>Standard-Profil</dt><dd class="fact-edit"><span>{{ default_profile or '–' }}</span>{% if can('admin') %}<button type="button" class="small secondary" data-open="dlg-pxe">Ändern</button>{% endif %}</dd>
     <dt>Unbekannte MAC-Adressen</dt><dd>{% if pxe_unknown_action == 'install' %}<span class="badge warn">sofort mit Standard-Profil installieren</span>{% else %}Menü zeigen (Standard: lokal booten){% endif %}</dd>
   </dl>
   {% if can('admin') %}
@@ -233,7 +233,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
     <tr><td><span class="badge warn">per Knopfdruck aktualisierbar</span></td><td>{{ ((agent_states.outdated or [])|length)|count('Host|Hosts') }}
       {% if agent_states.outdated %}<form class="inline" method="post" action="/bulk" data-confirm="Agent auf allen {{ agent_states.outdated|length }} Hosts aktualisieren?">
         <input type="hidden" name="target" value="agent_outdated"><input type="hidden" name="type" value="agent_update">
-        <button class="small" type="submit">Alle aktualisieren</button></form> <a class="btn secondary small" href="/rollouts?new=agent_update">in Wellen …</a>{% endif %}</td></tr>
+        <button class="small" type="submit">Alle aktualisieren</button></form> <a class="btn secondary small" href="/rollouts?new=agent_update">in Wellen</a>{% endif %}</td></tr>
     <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ ((agent_states.reinstall or [])|length)|count('Host|Hosts') }}
       {% for h in agent_states.reinstall or [] %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a> ({{ h.agent_version }}){{ ', ' if not loop.last }}{% endfor %}
       <div class="muted fs-sm">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler aus dem Reiter <a href="#existing">Bestehende Maschine</a> ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>

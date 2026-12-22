@@ -101,7 +101,7 @@
         beitreten{% if wc.domain %}: <strong>{{ wc.domain }}</strong> (Konto {{ wc.join_user or '–' }}{% if not wc.join_password %}, <span class="badge warn">Passwort fehlt</span>{% endif %}){% else %} – <a href="/settings/windows">erst Domäne und Beitrittskonto hinterlegen</a>{% endif %}</label></div>
       <label class="lbl" for="f_wou">OU</label><div class="ctl"><input id="f_wou" name="win_ou" value="{{ wp.ou or '' }}" placeholder="{{ wc.default_ou or 'OU=Server,DC=firma,DC=local' }}"><div class="help">Leer = Standard-OU.</div></div>
       <span class="lbl">Remotedesktop</span><div class="ctl"><label class="check"><input type="checkbox" name="win_rdp" value="1" {{ 'checked' if (wp.rdp if wp.rdp is defined else wc.rdp) }}> aktivieren (mit NLA)</label></div>
-      <label class="lbl" for="f_wadm">Lokale Administratoren</label><div class="ctl"><textarea id="f_wadm" name="win_admins" rows="2" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ (wp.local_admins if wp.local_admins is defined else wc.local_admins)|join('\n') }}</textarea><div class="help">Domänenkonten oder -gruppen, eins pro Zeile.</div></div>
+      <label class="lbl" for="f_wadm">Lokale Administratoren</label><div class="ctl"><textarea data-list data-label="+ Konto hinzufügen" id="f_wadm" name="win_admins" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ (wp.local_admins if wp.local_admins is defined else wc.local_admins)|join('\n') }}</textarea><div class="help">Domänenkonten oder -gruppen.</div></div>
       <span class="lbl">Programme</span><div class="ctl">{{ m.pkg_picker('win_programs', wp.programs or [], win_groups(request), 'Windows 11: winget. Windows Server 2022: Chocolatey (winget gibt es dort nicht offiziell).') }}</div>
     </div>
     {% if wc.laps and wc.domain %}<p class="help">Windows LAPS: Nach dem Domänenbeitritt verwaltet LAPS das Passwort des lokalen Administrator-Kontos (in AD gesichert).</p>{% endif %}
@@ -123,8 +123,8 @@
     {{ m.sec_head('Zeit (NTP)', 'Nötig, wenn öffentliche Zeitserver gesperrt sind. Gesetzt wird beim Installieren und danach noch einmal per Agent – nur diese Server werden gefragt.') }}
     <div class="form-grid">
       <span class="lbl">Aus dem Profil</span><div class="ctl"><div class="from-profile" data-kind="ntp"></div></div>
-      <label class="lbl" for="f_ntp">Weitere NTP-Server</label><div class="ctl"><textarea id="f_ntp" name="ntp_servers" placeholder="optional – zusätzlich zu denen aus dem Profil">{{ (plan.ntp_servers or [])|join('\n') }}</textarea>
-        <div class="help">Einer pro Zeile, Hostname oder IP. Verwendet werden <strong>ausschließlich</strong> diese und die aus dem Profil – die öffentlichen Standardserver der Distribution (z. B. ntp.ubuntu.com) werden abgeschaltet, schon beim ersten Start.</div></div>
+      <label class="lbl" for="f_ntp">Weitere NTP-Server</label><div class="ctl"><textarea data-list data-label="+ Server hinzufügen" id="f_ntp" name="ntp_servers" placeholder="optional – zusätzlich zu denen aus dem Profil">{{ (plan.ntp_servers or [])|join('\n') }}</textarea>
+        <div class="help">Hostname oder IP. Verwendet werden <strong>ausschließlich</strong> diese und die aus dem Profil – die öffentlichen Standardserver der Distribution (z. B. ntp.ubuntu.com) werden abgeschaltet, schon beim ersten Start.</div></div>
     </div>
   </section>
 

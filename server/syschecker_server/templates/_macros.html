@@ -113,7 +113,7 @@
 
 {% macro export_dialog(role, label, filter_input='', flt='') -%}
 {# Export-Knopf mit eigenem Dialog: Inhalt, Umfang und Format wählen. role: server | client #}
-<button type="button" class="btn small secondary" data-modal="export-{{ role }}">⤓ Exportieren …</button>
+<button type="button" class="btn small secondary" data-modal="export-{{ role }}">⤓ Exportieren</button>
 <div class="modal-backdrop" id="export-{{ role }}">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="export-{{ role }}-t">
     <div class="modal-head"><h3 id="export-{{ role }}-t">{{ label }} exportieren</h3><button type="button" class="modal-close" data-close aria-label="schließen">✕</button></div>
@@ -204,6 +204,11 @@ if (!window.runExport) {
 </dialog>
 {%- endmacro %}
 
+{% macro joblink(id, text='Protokoll') -%}
+{# Weg zum Job immer als kleiner Knopf, nie als Textlink #}
+<a class="btn small secondary" href="/jobs/{{ id }}" title="Job #{{ id }}">{{ text }}</a>
+{%- endmacro %}
+
 {% macro open_panel(id, title, sub='', close_to='', wide=true) -%}
 {# Seitenpanel um ein vorhandenes Formular (Anlegen/Bearbeiten): öffnet sofort; beim Schließen zurück zur Liste
    (Adresse ohne ?edit=…). Das Formular im Inhalt bringt seine Knöpfe selbst mit (bleiben unten sichtbar). #}
@@ -235,6 +240,21 @@ if (!window.runExport) {
 {%- endmacro %}
 
 
+{% macro check_rows(id='row-check') -%}
+{# Zeile „Art + Wert“ für Funktionsprüfungen (textarea data-list data-row="row-check") #}
+<template id="{{ id }}"><select aria-label="Art der Prüfung"><option value="url" data-hint="https://localhost/health">Webseite</option><option value="service" data-hint="z. B. nginx">Dienst</option><option value="port" data-hint="z. B. 443">Port</option><option value="container" data-hint="z. B. app-1">Container</option></select><input autocomplete="off" spellcheck="false" aria-label="Wert"></template>
+{%- endmacro %}
+
+{% macro wave_rows(groups, id='row-wave') -%}
+{# Zeile einer Rollout-Welle: Gruppe, Wartezeit, gleichzeitig (textarea data-list data-row="row-wave" data-sep=" | ") #}
+<template id="{{ id }}"><label class="rep-col">Gruppe<select><option value="*">alle übrigen</option>{% for g in groups %}<option value="{{ g.name }}">{{ g.name }}</option>{% endfor %}</select></label><label class="rep-col">Start nach Stunden<input value="0" inputmode="decimal" autocomplete="off"></label><label class="rep-col">Gleichzeitig<input placeholder="alle" autocomplete="off" data-opt></label></template>
+{%- endmacro %}
+
+{% macro pair_rows(id, a, b, hint_a='', hint_b='') -%}
+{# Zeile mit zwei Feldern, z. B. „Name = Wert“ #}
+<template id="{{ id }}"><input placeholder="{{ hint_a }}" autocomplete="off" spellcheck="false" aria-label="{{ a }}"><input placeholder="{{ hint_b }}" autocomplete="off" spellcheck="false" aria-label="{{ b }}"></template>
+{%- endmacro %}
+
 {% macro page_head(title, sub='', icon='', back=None, meta='', mark='') -%}
 {# Seitenkopf: Symbol in der Bereichsfarbe, Titel, ein Satz Zweck, rechts die Aktionen (Inhalt von call).
    back=(href, label) setzt einen Zurück-Knopf darüber; meta ist eine Statuszeile unter dem Titel (darf Markup aus {% set %} sein);
@@ -253,8 +273,8 @@ if (!window.runExport) {
   <div class="dropdown-menu">
   {%- for title, types in groups if types %}<div class="menu-group">{{ title }}</div>
     {%- for k in types %}{% if k == 'refresh' %}<form method="post" action="/hosts/{{ host.id }}/jobs"><input type="hidden" name="type" value="refresh"><input type="hidden" name="back" value="jobs"><button type="submit" class="menu-item">Inventar aktualisieren</button></form>
-    {%- else %}<button type="button" class="menu-item" data-open="dlg-job" data-pick="{{ k }}">{{ JOB_TYPES[k] }} …</button>{% endif %}{% endfor %}
-  {%- endfor %}<div class="menu-group">Diagnose</div><button type="button" class="menu-item" data-open="dlg-diag">Log abrufen …</button>
+    {%- else %}<button type="button" class="menu-item" data-open="dlg-job" data-pick="{{ k }}">{{ JOB_TYPES[k] }}</button>{% endif %}{% endfor %}
+  {%- endfor %}<div class="menu-group">Diagnose</div><button type="button" class="menu-item" data-open="dlg-diag">Log abrufen</button>
   </div></details>{% endif %}
 {%- endmacro %}
 
@@ -274,7 +294,7 @@ if (!window.runExport) {
 {%- set cls = ('' if primary else 'secondary') ~ (' small' if small else '') -%}
 <span class="inv-refresh">
 {%- if j and j.busy %}<button class="{{ cls }} is-busy" type="button" disabled aria-live="polite"><span class="spin-dot" aria-hidden="true"></span>{{ busy_label if j.status == 'running' else ('Geplant' if j.held_until else 'Wartet auf den Agent …') }}</button>
-  {%- if j.held_until and j.status != 'running' %}<span class="inv-refresh-why">wartet {{ j.held_until }} · <a href="/jobs/{{ j.id }}" title="Job #{{ j.id }}">Protokoll</a></span>{% else %}<a class="inv-refresh-log" href="/jobs/{{ j.id }}" title="Job #{{ j.id }}">Protokoll</a>{% endif %}<meta name="sc-refresh" content="{{ 30 if j.held_until and j.status != 'running' else 5 }}">
+  {%- if j.held_until and j.status != 'running' %}<span class="inv-refresh-why">wartet {{ j.held_until }}</span>{{ joblink(j.id) }}{% else %}{{ joblink(j.id) }}{% endif %}<meta name="sc-refresh" content="{{ 30 if j.held_until and j.status != 'running' else 5 }}">
 {%- else %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}><input type="hidden" name="type" value="{{ type }}"><input type="hidden" name="back" value="{{ tab or 'overview' }}"><input type="hidden" name="stay" value="1"><button class="{{ cls }}" type="submit">{{ label }}</button></form>
 {%- if j %}{% if j.status == 'success' %}<a class="badge ok" href="/jobs/{{ j.id }}" title="Job #{{ j.id }} – Protokoll ansehen" role="status">✓ {{ done_label }} {{ j.finished_at|ago }}</a>{% else %}<a class="badge crit" href="/jobs/{{ j.id }}" title="Job #{{ j.id }} – Protokoll ansehen" role="status">✕ {{ fail_label }} {{ 'abgebrochen' if j.status == 'cancelled' else 'fehlgeschlagen' }} – Protokoll</a>{% endif %}{% endif %}
 {%- endif %}</span>
@@ -294,7 +314,7 @@ if (!window.runExport) {
   <div class="dropdown-menu export-menu">
     {%- if maint and can('operator') %}<div class="menu-group">Wartung</div>
     {%- if in_maint %}<form method="post" action="/hosts/{{ host.id }}/maintenance"><input type="hidden" name="action" value="stop"><button type="submit" class="menu-item">Wartungsmodus beenden</button></form>
-    {%- else %}<button type="button" class="menu-item" data-open="dlg-maint">Wartungsmodus einschalten …</button>{% endif %}
+    {%- else %}<button type="button" class="menu-item" data-open="dlg-maint">Wartungsmodus einschalten</button>{% endif %}
     <div class="menu-group">Export</div>{% endif %}
     <a href="/hosts/{{ host.id }}/export.json"><strong>Alles als JSON</strong></a>
     {% for k, v in items %}

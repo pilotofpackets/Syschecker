@@ -53,15 +53,15 @@
   </section>
 
   <section class="panel" id="a-rechte">
-    {{ m.sec_head('Gruppen → Rechte', 'Je Zeile eine Gruppe – als Name (passt auf den CN) oder als vollständiger DN; bei SSO die Werte aus dem Gruppen-Anspruch. Es gilt die höchste passende Rolle.') }}
+    {{ m.sec_head('Gruppen → Rechte', 'Gruppen als Name (passt auf den CN) oder als vollständiger DN; bei SSO die Werte aus dem Gruppen-Anspruch. Es gilt die höchste passende Rolle.') }}
     <div class="form-grid">
-      <label class="lbl" for="a_ga">{{ ROLES.admin }}</label><div class="ctl"><textarea id="a_ga" name="admin_groups" rows="3" placeholder="linux-admins">{{ cfg.admin_groups }}</textarea></div>
-      <label class="lbl" for="a_go">{{ ROLES.operator }}</label><div class="ctl"><textarea id="a_go" name="operator_groups" rows="3">{{ cfg.operator_groups }}</textarea></div>
-      <label class="lbl" for="a_gv">{{ ROLES.viewer }}</label><div class="ctl"><textarea id="a_gv" name="viewer_groups" rows="3">{{ cfg.viewer_groups }}</textarea></div>
+      <label class="lbl" for="a_ga">{{ ROLES.admin }}</label><div class="ctl"><textarea data-list data-label="+ Gruppe hinzufügen" id="a_ga" name="admin_groups" placeholder="linux-admins">{{ cfg.admin_groups }}</textarea></div>
+      <label class="lbl" for="a_go">{{ ROLES.operator }}</label><div class="ctl"><textarea data-list data-label="+ Gruppe hinzufügen" id="a_go" name="operator_groups">{{ cfg.operator_groups }}</textarea></div>
+      <label class="lbl" for="a_gv">{{ ROLES.viewer }}</label><div class="ctl"><textarea data-list data-label="+ Gruppe hinzufügen" id="a_gv" name="viewer_groups">{{ cfg.viewer_groups }}</textarea></div>
       <label class="lbl" for="a_dr">Ohne passende Gruppe</label><div class="ctl"><select id="a_dr" name="default_role"><option value="">kein Zugang</option>{% for k, v in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.default_role == k }}>{{ v }}</option>{% endfor %}</select></div>
       <div class="sub-sep"></div>
-      <label class="lbl" for="a_map">Hostgruppen<small>für Operatoren und Betrachter</small></label><div class="ctl"><textarea id="a_map" name="group_map" rows="4" class="mono" placeholder="team-web | Webserver&#10;team-proxy | Reverse-Proxys&#10;linux-ops | *">{{ cfg.group_map }}</textarea>
-        <div class="help">Je Zeile „Verzeichnisgruppe | Hostgruppe“, <code>*</code> = alle Hosts. Leer = alle dürfen alle Hosts steuern. Sobald Zeilen eingetragen sind, steuert ein Konto nur die Hostgruppen seiner Verzeichnisgruppen. Admins sind nie eingeschränkt.
+      <label class="lbl" for="a_map">Hostgruppen<small>für Operatoren und Betrachter</small></label><div class="ctl">{{ m.pair_rows('row-gmap', 'Gruppe im Verzeichnis', 'Hostgruppe', 'team-web', 'Webserver oder * für alle') }}<textarea data-list data-label="+ Zuordnung hinzufügen" data-row="row-gmap" data-sep=" | " id="a_map" name="group_map" class="mono" placeholder="team-web | Webserver&#10;team-proxy | Reverse-Proxys&#10;linux-ops | *">{{ cfg.group_map }}</textarea>
+        <div class="help">Links die Gruppe im Verzeichnis, rechts die Hostgruppe; <code>*</code> = alle Hosts. Leer = alle dürfen alle Hosts steuern. Sobald etwas eingetragen ist, steuert ein Konto nur die Hostgruppen seiner Verzeichnisgruppen. Admins sind nie eingeschränkt.
           Vorhandene Hostgruppen: {% for g in host_groups %}<code>{{ g.name }}</code>{{ ', ' if not loop.last }}{% else %}keine (<a href="/groups">anlegen</a>){% endfor %}.</div></div>
     </div>
   </section>

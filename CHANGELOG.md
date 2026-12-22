@@ -7,7 +7,26 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Geführte Einrichtung:** Nach der ersten Anmeldung an einem frischen Server führt syschecker durch alles: Sprache und
+  Zeitzone, Zwei-Faktor-Anmeldung, Adresse, Benachrichtigungen, erste Maschine, Proxmox, Sicherung und Updater. Jeder
+  Schritt wird direkt auf der Seite erledigt und gleich geprüft, etwa mit einer Testnachricht; eine neue Maschine
+  erscheint von selbst. Schritte lassen sich überspringen, *Später weitermachen* geht immer (*Verwaltung →
+  Einrichtung*). Bestehende Installationen landen dort nicht ungefragt.
+
+### Geändert
+- **Listen:** überall ein Feld je Eintrag mit Plus-Knopf statt „eins pro Zeile“, z. B. bei *Prüfung nach dem
+  Aktualisieren*, Paketen, Rollout-Wellen oder Node-Adressen. Mehrere Zeilen einfügen verteilt sie auf eigene Felder.
+- Links zu Jobs sind überall Knöpfe (*Protokoll*).
+- **Git-Projekte:** Das Menü *Mehr* ist nach Ausführen, Zugang und Projekt gruppiert. *? So geht's* heißt jetzt
+  *Anleitung*.
+- Knöpfe und Menüpunkte enden nicht mehr mit „…“.
+
 ### Behoben
+- Zeiten in der Zeitzone des Browsers: Die Automatik griff nie, angezeigt wurde immer die Zeitzone des Servers.
+- Nur einmal gezeigte Tokens und Wiederherstellungscodes verschwinden nicht mehr durch die automatische Aktualisierung.
+- Testnachricht per E-Mail ohne SMTP-Server oder Empfänger meldet jetzt, was fehlt.
+- Nach einem Fehler beim Speichern bleibt ein eigener SMTP-Port erhalten.
 - Abstände in Kästen: Aufklappbereiche wie *Deploy-Key* oder *Neue Commits* klebten an der Zeile darüber, Schlüssel am
   Hilfetext. Jetzt überall gleich; der Pfeil sitzt auch aufgeklappt auf Zeilenhöhe.
 

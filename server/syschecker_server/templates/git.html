@@ -4,7 +4,7 @@
 {% block content %}
 {% call m.page_head('Git-Projekte', 'Anwendungen, die auf Servern als Git-Repository liegen: Stand abgleichen, mit git pull aktualisieren und danach ein Startskript ausführen – von Hand oder automatisch. Für eine einzelne Maschine: dort im Reiter „Git“ hinzufügen.') %}
 {% if can('admin') %}<a class="btn" href="/git?new=1">＋ Projekt auf mehreren Maschinen</a>{% endif %}
-<button type="button" class="btn secondary" data-open="dlg-git-help">? So geht's</button>
+<button type="button" class="btn secondary" data-open="dlg-git-help">Anleitung</button>
 {% endcall %}
 {% if new_set and can('admin') %}
 {% call m.open_panel('dlg-git-set', 'Projekt auf mehreren Maschinen', 'Einmal einrichten – syschecker klont es auf allen gewählten Maschinen gleich', '/git') %}

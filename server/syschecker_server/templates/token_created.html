@@ -3,7 +3,7 @@
 {% block title %}Einmal-Token{% endblock %}
 {% block content %}
 {{ m.page_head('Einmal-Token erstellt') }}
-<div class="panel">
+<div class="panel" data-once>
   <div class="flash">Das Token wird <strong>nur jetzt</strong> angezeigt. Gültig für {{ (uses)|count('Registrierung|Registrierungen') }}, {{ (hours)|count('Stunde|Stunden') }}{% if label %} – „{{ label }}“{% endif %}.</div>
   <p>Auf der neuen Maschine ausführen:</p>
   <pre>{{ command }}</pre>

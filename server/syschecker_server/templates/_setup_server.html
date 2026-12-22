@@ -1,0 +1,10 @@
+{# Einrichtung: Adresse des Servers #}
+<form method="post" action="/setup/server" class="fields">
+  <label class="field">Adresse von syschecker<input name="url" type="url" value="{{ url }}" required placeholder="https://syschecker.firma.lan" autocomplete="off" spellcheck="false">
+    <span class="fhint">Mit https:// und ohne Pfad. Am besten ein DNS-Name: Ändert sich die IP, passt du nur den DNS-Eintrag an.</span></label>
+  {% if current %}<p class="help m-0">Gerade gilt <code>{{ current }}</code>.</p>{% endif %}
+  {% if ip_based %}{{ m.hint('Die Adresse ist eine feste IP. Ein DNS-Name erspart dir später das Umstellen aller Maschinen.', 'warn') }}{% endif %}
+  {% if unreachable %}{{ m.hint('Der Server erreicht sich unter dieser Adresse selbst nicht. Bei getrenntem DNS (Split-DNS) kann das richtig sein, sonst zuerst DNS-Eintrag und Zertifikat prüfen.', 'warn') }}{% endif %}
+  <div class="btn-row"><button type="submit" name="action" value="save">Prüfen und speichern</button>
+    {% if unreachable %}<button type="submit" name="action" value="force" class="secondary">Trotzdem speichern</button>{% endif %}</div>
+</form>

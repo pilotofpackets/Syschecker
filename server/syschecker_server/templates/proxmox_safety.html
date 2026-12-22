@@ -55,7 +55,7 @@
       <div><strong>{{ g.hostname or g.host_id }}</strong> · {{ g.label }}<div class="muted fs-sm">{{ g.created_at|dt }}{% if g.snapshot %} · Snapshot <span class="mono">{{ g.snapshot }}</span>{% else %} · ohne Snapshot{% endif %}</div>
         {% if g.message %}<div class="fs-13" style="margin-top:2px">{{ g.message }}</div>{% endif %}</div>
       <div style="text-align:right"><span class="badge {{ g.color }}">{{ g.state_label }}</span>
-        <div class="fs-sm" style="margin-top:4px"><a href="/jobs/{{ g.job_id }}">Update</a>{% if g.verify_job_id %} · <a href="/jobs/{{ g.verify_job_id }}">Prüfung</a>{% endif %}{% if g.recheck_job_id %} · <a href="/jobs/{{ g.recheck_job_id }}">Prüfung danach</a>{% endif %}</div></div>
+        <div class="btn-row mt-8">{{ m.joblink(g.job_id, 'Update') }}{% if g.verify_job_id %}{{ m.joblink(g.verify_job_id, 'Prüfung') }}{% endif %}{% if g.recheck_job_id %}{{ m.joblink(g.recheck_job_id, 'Prüfung danach') }}{% endif %}</div></div>
     </div>
     {% endfor %}
   </div>

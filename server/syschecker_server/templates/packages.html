@@ -28,7 +28,7 @@
     {% if show %}
     <div class="fs-13"><strong>{{ r.hosts }}</strong> <span class="muted">Host{{ 's' if r.hosts != 1 }} mit Update</span></div>
     <div class="fs-13">{% if r.versions > 1 %}<span class="badge warn">{{ r.versions }} Zielversionen</span>{% else %}<span class="muted">eine Zielversion</span>{% endif %}</div>
-    <div class="rl-actions">{% if can('operator') %}<a class="btn small secondary" href="/jobs/package-update?packages={{ r.name|urlq }}{{ '&security_only=1' if show == 'security' }}">Aktualisieren …</a>{% endif %}</div>
+    <div class="rl-actions">{% if can('operator') %}<a class="btn small secondary" href="/jobs/package-update?packages={{ r.name|urlq }}{{ '&security_only=1' if show == 'security' }}">Aktualisieren</a>{% endif %}</div>
     {% else %}
     <div class="cover"><span class="spread one"><i style="flex:{{ r.hosts }}"></i><span style="flex:{{ [counts.hosts - r.hosts, 0]|max }}"></span></span>
       <span><strong>{{ r.hosts }}</strong> <span class="muted">von {{ counts.hosts }}</span></span></div>

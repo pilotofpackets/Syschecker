@@ -56,8 +56,8 @@
       <label class="lbl" for="ap_wh">Windows: winget abfragen</label><div class="ctl inline-fields"><input id="ap_wh" name="winget_hours" type="number" min="1" max="24" value="{{ cfg.winget_hours }}" style="max-width:90px"><span class="muted">Stunden</span></div>
       <label class="lbl" for="ap_ch">macOS: Katalog laden</label><div class="ctl inline-fields"><input id="ap_ch" name="cask_hours" type="number" min="1" max="24" value="{{ cfg.cask_hours }}" style="max-width:90px"><span class="muted">Stunden</span></div>
       <label class="lbl" for="ap_sc">Als Sicherheitslücke zählen</label><div class="ctl"><select id="ap_sc" name="scope">{% for k, v in SCOPES.items() %}<option value="{{ k }}" {{ 'selected' if cfg.scope == k }}>{{ v }}</option>{% endfor %}</select></div>
-      <label class="lbl" for="ap_rp">Riskante Programme</label><div class="ctl"><textarea id="ap_rp" name="risky_patterns" rows="10" class="mono">{{ t(cfg.risky_patterns) }}</textarea>
-        <div class="help">Ein Muster je Zeile: ganzes Wort bzw. Wortfolge im Namen.</div></div>
+      <label class="lbl" for="ap_rp">Riskante Programme</label><div class="ctl"><textarea data-list data-label="+ Programm hinzufügen" data-grid id="ap_rp" name="risky_patterns" class="mono">{{ t(cfg.risky_patterns) }}</textarea>
+        <div class="help">Ein Muster ist ein ganzes Wort bzw. Wortfolge im Namen.</div></div>
       <span class="lbl"></span><div class="ctl"><button type="submit">Speichern</button></div>
     </div>
   </form>

@@ -80,7 +80,7 @@ def test_upgrade_button_shows_wait_reason_and_stays(app, client, web):
                "VALUES('Nachts', '', ?, '04:00', 120, 'upgrade', 0)", (day,))
     page = web.get(f"/hosts/{hid}?tab=software").text
     assert 'name="stay" value="1"' in page and "Updates installieren</button>" in page
-    assert "Wartungsmodus einschalten …" in page and 'id="dlg-maint"' in page and "Alles als JSON" in page
+    assert "Wartungsmodus einschalten" in page and 'id="dlg-maint"' in page and "Alles als JSON" in page
     r = web.post(f"/hosts/{hid}/jobs", data={"type": "upgrade", "back": "software", "stay": "1"},
                  follow_redirects=False)
     assert r.headers["location"] == f"/hosts/{hid}?tab=software"                  # kein Sprung, keine Meldung

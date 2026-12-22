@@ -260,7 +260,7 @@ Separate repository; [app.md](../app.md), [ios.md](../ios.md) *(German)*
 
 ## 15. Running syschecker
 
-- **Installation** with Docker Compose or without Docker; **setup wizard** (*Administration → Setup*).
+- **Installation** with Docker Compose or without Docker; **setup wizard** that guides you through everything after the first login (*Administration → Setup*).
   [INSTALL.md](INSTALL.md)
 - **Built-in help:** the **❓** button at the top right (or the <kbd>?</kbd> key) explains the current page – what it
   is about, how to proceed, the terms on it. The **help centre** (*Overview → Help & first steps*, `/help`) brings

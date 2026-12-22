@@ -107,7 +107,7 @@ Das dauert beim ersten Mal **3 bis 10 Minuten** (es wird einiges heruntergeladen
 
 Am **PC** im Browser die Adresse aus dem Kasten öffnen, z. B. `http://192.168.1.50:8000` (genau so, mit `http://` und `:8000` am Ende).
 
-Anmelden mit Benutzer **admin** und dem Passwort. Fertig – du siehst das Dashboard, noch ohne Hosts.
+Anmelden mit Benutzer **admin** und dem Passwort. Beim ersten Mal öffnet sich die **Einrichtung** und führt dich durch alles, auch durch das Anbinden der ersten Maschine. Für den Test reichen die Schritte *Sprache und Zeit* und *Erste Maschine*; den Rest kannst du überspringen oder mit **Später weitermachen** verschieben.
 
 > **Seite lädt nicht?** Prüfen, ob du die richtige Adresse und `:8000` verwendest. Läuft auf der VM eine Firewall (`sudo ufw status` zeigt „active“), Port freigeben: `sudo ufw allow 8000/tcp`.
 
@@ -278,7 +278,7 @@ sudo docker compose -f deploy/docker-compose.yml exec web syschecker-server rese
 
 ### B3. Einrichten
 
-**Verwaltung → Einrichtung (Schritt für Schritt)** führt durch den Rest und zeigt, was schon erledigt ist (syschecker erkennt es selbst). Kurz:
+Nach der ersten Anmeldung öffnet sich die **Einrichtung**: Sprache und Zeitzone, Zwei-Faktor-Anmeldung, Adresse, Benachrichtigungen mit Testnachricht, erste Maschine, Proxmox, Sicherung und Updater – alles direkt auf der Seite. Schritte lassen sich überspringen; weiter geht es jederzeit unter **Verwaltung → Einrichtung (Schritt für Schritt)**. Was es sonst noch gibt:
 
 1. **Profile** → Profil `ubuntu-24.04` öffnen, SSH-Key eintragen, Sprache/Zeitzone prüfen, speichern. Weitere Profile (Debian, Rocky …) über **Neues Profil**.
 2. **Verwaltung → Benutzer & Rollen** → Kolleg:innen anlegen (Betrachter / Operator / Admin) – oder Anmeldung über LDAP/SSO einrichten ([docs/anmeldung.md](docs/anmeldung.md)).

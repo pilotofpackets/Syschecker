@@ -10,8 +10,8 @@ This guide has two parts:
 - **[Part B – Production](#part-b--production-with-https)**: with an encrypted connection (HTTPS) and your company's
   certificate.
 
-After installing, **Administration → Setup (step by step)** shows what is still to do (two-factor sign-in, server
-address, notifications, first machine, backup, updater …) and detects by itself what is already done.
+After the first sign-in, syschecker opens its **setup** and guides you through everything (language, two-factor sign-in,
+address, notifications, first machine, Proxmox, backup, updater). It detects by itself what is already done.
 
 ---
 
@@ -121,7 +121,9 @@ The first time this takes **3 to 10 minutes** (a lot is downloaded). At the end 
 On your **PC**, open the address from the box in the browser, e.g. `http://192.168.1.50:8000` (exactly like this,
 with `http://` and `:8000` at the end).
 
-Sign in with user **admin** and the password. Done – you see the dashboard, still without hosts. Switch the language to
+Sign in with user **admin** and the password. The first time, the **setup** opens and guides you
+through everything, including connecting the first machine. For the test, *Language and time* and *First machine* are
+enough; skip the rest or choose **Continue later**. Switch the language to
 English in the user menu (top right) → *Display → Language*.
 
 > **Page does not load?** Check that you use the right address and `:8000`. If a firewall runs on the VM
@@ -347,7 +349,9 @@ sudo docker compose -f deploy/docker-compose.yml exec web syschecker-server rese
 
 ### B3. Set up
 
-**Administration → Setup (step by step)** guides you through the rest and shows what is done. In short:
+After the first sign-in the **setup** opens: language and time zone, two-factor sign-in, address, notifications with a
+test message, first machine, Proxmox, backup and updater – all done right on the page. You can skip steps and continue
+any time under **Administration → Setup (step by step)**. What else there is:
 
 1. **Deploy → Profiles** → open the profile `ubuntu-24.04`, enter an SSH key, check language/time zone, save. More
    profiles (Debian, Rocky …) via **New profile**.

@@ -409,6 +409,10 @@ def _confirm_password(db: Database, row: dict, password: str) -> bool:
 
 
 def _start_session(request: Request, row: dict, target: str, settings, via_page: bool = False):
+    if target == "/" and row["role"] == "admin":
+        from . import setupwizard
+        if setupwizard.first_run(request.app.state.db):          # frisch installiert: durch die Einrichtung führen
+            target = "/setup"
     request.app.state.db.touch_login(row["username"])
     request.app.state.db.ip_login_ok(row["username"], request.client.host if request.client else "")
     request.app.state.db.audit(row["username"], "login", request.client.host if request.client else "")
@@ -427,7 +431,7 @@ def _start_session(request: Request, row: dict, target: str, settings, via_page:
     return resp
 
 
-def _send_mfa_mail(request: Request, row: dict) -> str | None:
+def send_mfa_mail(request: Request, row: dict) -> str | None:
     """Schickt einen Anmeldecode per E-Mail. Liefert eine Fehlermeldung oder None."""
     cfg = notify.load_config(request.app.state.db)
     if not cfg["email"]["enabled"] or not cfg["email"]["host"]:
@@ -512,7 +516,7 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         return _start_session(request, row, target, settings)
     # Passwort korrekt, zweiter Faktor fehlt noch: kurzlebiges, signiertes Zwischen-Cookie
     if row["mfa_method"] == "email":
-        problem = _send_mfa_mail(request, row)
+        problem = send_mfa_mail(request, row)
         if problem:
             return render(request, "login.html", next=next, user=None,
                           error=f"{problem}. Nutze einen Wiederherstellungscode oder wende dich an einen Admin.",
@@ -641,7 +645,11 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "git_projects": db.one("SELECT COUNT(*) AS n FROM git_projects")["n"],
     }
     from . import clients
-    return render(request, "dashboard.html", hosts=hosts, stats=stats,
+    setup = None
+    if not hosts and (current_user(request) or {}).get("role") == "admin":
+        from . import setupwizard
+        setup = setupwizard.banner(db, settings, user)
+    return render(request, "dashboard.html", hosts=hosts, stats=stats, setup=setup,
                   client_stats=clients.stats(db, settings.offline_after),
                   pending=db.list_pending())
 
@@ -2334,10 +2342,21 @@ def account_totp_start(user: str = Depends(require_web_user), db: Database = Dep
 @router.post("/account/2fa/totp/confirm", response_class=HTMLResponse)
 def account_totp_confirm(request: Request, code: str = Form(...), user: str = Depends(require_web_user),
                          db: Database = Depends(get_db)):
+    codes = confirm_totp(request, db, user, code)
+    if codes is None:
+        return redirect("/account", err=TOTP_WRONG)
+    return _mfa_done_page(request, "totp", codes)
+
+
+TOTP_WRONG = "Code passt nicht – Uhrzeit von Server und Handy prüfen"
+
+
+def confirm_totp(request: Request, db: Database, user: str, code: str) -> list[str] | None:
+    """Code der Authenticator-App prüfen und 2FA einschalten; liefert die Wiederherstellungscodes (None = falsch)."""
     row = db.get_user(user)
     counter = mfa.verify_totp(row["totp_pending"] or "", code) if row["totp_pending"] else None
     if counter is None:
-        return redirect("/account", err="Code passt nicht – Uhrzeit von Server und Handy prüfen")
+        return None
     db.execute("UPDATE users SET mfa_method = 'totp', totp_secret = totp_pending, totp_pending = NULL, "
                "totp_last_counter = ?, mfa_attempts = 0 WHERE username = ?", (counter, user))
     return _finish_mfa_setup(request, db, user, "totp")
@@ -2348,7 +2367,7 @@ def account_email_start(request: Request, user: str = Depends(require_web_user),
     if db.get_user(user)["mfa_method"]:
         return redirect("/account", err="Zwei-Faktor-Anmeldung ist schon aktiv – zum Wechseln erst mit Passwort "
                                         "deaktivieren (bzw. von einem Admin zurücksetzen lassen)")
-    problem = _send_mfa_mail(request, db.get_user(user))
+    problem = send_mfa_mail(request, db.get_user(user))
     if problem:
         return redirect("/account", err=problem)
     return redirect("/account?email_sent=1", msg="Code wurde per E-Mail verschickt")
@@ -2357,18 +2376,30 @@ def account_email_start(request: Request, user: str = Depends(require_web_user),
 @router.post("/account/2fa/email/confirm", response_class=HTMLResponse)
 def account_email_confirm(request: Request, code: str = Form(...), user: str = Depends(require_web_user),
                           db: Database = Depends(get_db)):
-    if not mfa.verify_email_code(db, user, code):
+    codes = confirm_email(request, db, user, code)
+    if codes is None:
         return redirect("/account?email_sent=1", err="Code ungültig oder abgelaufen")
+    return _mfa_done_page(request, "email", codes)
+
+
+def confirm_email(request: Request, db: Database, user: str, code: str) -> list[str] | None:
+    """Wie confirm_totp, mit dem Code aus der E-Mail."""
+    if not mfa.verify_email_code(db, user, code):
+        return None
     db.execute("UPDATE users SET mfa_method = 'email', totp_secret = NULL, mfa_attempts = 0 WHERE username = ?",
                (user,))
     return _finish_mfa_setup(request, db, user, "email")
 
 
-def _finish_mfa_setup(request: Request, db: Database, user: str, method: str) -> HTMLResponse:
+def _finish_mfa_setup(request: Request, db: Database, user: str, method: str) -> list[str]:
     codes = mfa.new_recovery_codes()
     mfa.store_recovery_codes(db, user, codes)
     db.audit(user, "mfa.enable", method)
     request.state.__dict__.pop("user", None)
+    return codes
+
+
+def _mfa_done_page(request: Request, method: str, codes: list[str]) -> HTMLResponse:
     return render(request, "account.html", mfa_method=method, recovery_codes=codes,
                   recovery_left=len(codes), mfa_required=False, email_ready=True,
                   flash="Zwei-Faktor-Anmeldung aktiviert – Wiederherstellungscodes jetzt sicher aufbewahren!")
@@ -2573,6 +2604,29 @@ def notify_channel_page(request: Request, channel: str, user: str = Depends(web_
                   chosen=notify.channel_events(cfg, channel))
 
 
+def save_channel(db: Database, user: str, channel: str, form, enabled: bool, events: dict | None, base: str) -> None:
+    """Felder eines Dienstes aus dem Formular speichern (ValueError bei ungültigen Angaben). ``events`` None = Auswahl
+    der Ereignisse bleibt, wie sie ist."""
+    cfg = notify.load_config(db)
+    data = _notify_data(cfg)
+    events = notify.channel_events(cfg, channel) if events is None else events
+    if channel == "email":
+        data["email"] = {"enabled": enabled, "host": form.get("smtp_host", ""),
+                         "port": form.get("smtp_port"), "security": form.get("smtp_security"),
+                         "username": form.get("smtp_username", ""), "password": form.get("smtp_password"),
+                         "password_clear": form.get("smtp_password_clear") == "1",
+                         "sender": form.get("smtp_sender", ""), "recipients": form.getlist("recipients"),
+                         "to_admins": form.get("to_admins") == "1", "events": events}
+    elif channel == "slack":
+        data["slack"] = {"enabled": enabled, "webhook_url": form.get("slack_webhook", ""), "events": events}
+    else:
+        data[channel] = {"enabled": enabled, "events": events}
+        for key, *_ in notify.CHANNEL_FIELDS[channel]:
+            data[channel][key] = str(form.get(key) or "")
+            data[channel][key + "_clear"] = form.get(key + "_clear") == "1"
+    adminops.save_notify(db, user, data, base)
+
+
 @router.post("/settings/notifications/{channel}")
 async def notify_channel_save(request: Request, channel: str, user: str = Depends(web_role("admin")),
                               db: Database = Depends(get_db)):
@@ -2580,25 +2634,9 @@ async def notify_channel_save(request: Request, channel: str, user: str = Depend
     if channel not in notify.CHANNELS:
         raise HTTPException(status_code=404)
     form = await request.form()
-    data = _notify_data(notify.load_config(db))
-    events = {k: form.get(f"ev_{k}") == "1" for k in notify.EVENTS}
-    if channel == "email":
-        data["email"] = {"enabled": form.get("enabled") == "1", "host": form.get("smtp_host", ""),
-                         "port": form.get("smtp_port"), "security": form.get("smtp_security"),
-                         "username": form.get("smtp_username", ""), "password": form.get("smtp_password"),
-                         "password_clear": form.get("smtp_password_clear") == "1",
-                         "sender": form.get("smtp_sender", ""), "recipients": form.getlist("recipients"),
-                         "to_admins": form.get("to_admins") == "1", "events": events}
-    elif channel == "slack":
-        data["slack"] = {"enabled": form.get("enabled") == "1", "webhook_url": form.get("slack_webhook", ""),
-                         "events": events}
-    else:
-        data[channel] = {"enabled": form.get("enabled") == "1", "events": events}
-        for key, *_ in notify.CHANNEL_FIELDS[channel]:
-            data[channel][key] = str(form.get(key) or "")
-            data[channel][key + "_clear"] = form.get(key + "_clear") == "1"
     try:
-        adminops.save_notify(db, user, data, base_url(request))
+        save_channel(db, user, channel, form, form.get("enabled") == "1",
+                     {k: form.get(f"ev_{k}") == "1" for k in notify.EVENTS}, base_url(request))
     except ValueError as e:
         return redirect(f"/settings/notifications/{channel}", err=str(e))
     return redirect(f"/settings/notifications/{channel}", msg="Gespeichert")

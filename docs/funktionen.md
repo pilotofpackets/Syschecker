@@ -258,7 +258,7 @@ Eigenes Repository; [app.md](app.md), [ios.md](ios.md)
 
 ## 15. Betrieb von syschecker
 
-- **Installation** per Docker Compose oder ohne Docker; **Einrichtungsassistent** (*Verwaltung → Einrichtung*).
+- **Installation** per Docker Compose oder ohne Docker; **Einrichtungsassistent**, der nach der ersten Anmeldung durch alles führt (*Verwaltung → Einrichtung*).
   [INSTALL.md](../INSTALL.md)
 - **Eingebaute Hilfe:** der Knopf **❓** oben rechts (oder die Taste <kbd>?</kbd>) erklärt die aktuelle Seite – worum
   es geht, wie man vorgeht, die Begriffe darauf. Das **Hilfe-Center** (*Übersicht → Hilfe & erste Schritte*, `/help`)

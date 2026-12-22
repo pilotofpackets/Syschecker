@@ -1,0 +1,24 @@
+{# Einrichtung: Übersicht mit erkanntem Stand #}
+<div class="setup-progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ progress.total }}" aria-valuenow="{{ progress.done }}" aria-label="Einrichtung">
+  <div class="setup-bar"><i style="width:{{ (100 * progress.done / progress.total)|round(1) }}%"></i></div>
+  <div class="setup-count">{% if progress.complete %}<strong>Alles Wichtige ist eingerichtet.</strong>{% else %}<strong>{{ progress.done }} von {{ progress.total }}</strong> Schritten erledigt{% endif %}</div>
+</div>
+{% for group, optional in [('Wichtig', false), ('Optional', true)] %}
+<section aria-labelledby="sg-{{ loop.index }}">
+  <h3 id="sg-{{ loop.index }}" class="setup-group">{{ group }}</h3>
+  <ol class="setup-steps">
+    {% for s in steps if s.optional == optional %}
+    <li class="setup-step{{ ' done' if s.done }}{{ ' next' if s.key == progress.next }}" id="step-{{ s.key }}">
+      <span class="setup-mark" aria-hidden="true">{{ '✓' if s.done else loop.index }}</span>
+      <div class="setup-body">
+        <h4>{{ s.title }}{% if s.done %} <span class="badge ok">erledigt</span>{% endif %}</h4>
+        <p>{{ s.text }}</p>
+        <p class="muted setup-detail">{% for d in ([s.detail] if s.detail is string else s.detail) %}{{ d }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+      </div>
+      <a class="btn{{ ' secondary' if s.done or s.key != progress.next }}" href="{{ '/setup?step=' ~ s.key if s.key in wizard_keys else s.href }}">{{ 'Ansehen' if s.done else 'Einrichten' }}</a>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endfor %}
+<p class="muted fs-13"><a href="/help/handbuch/installation" target="_blank" rel="noopener">Ausführliche Anleitung zur Installation</a> · <a href="/help#h-manuals">alle Anleitungen</a></p>

@@ -91,9 +91,9 @@
   {{ m.sec_head('Quelle und eigene Einträge') }}
   <div class="form-grid">
     <span class="lbl">Abgleich</span><div class="ctl"><label class="check"><input type="checkbox" name="eol_sync" value="1" {{ 'checked' if eol_sync }}> täglich mit endoflife.date abgleichen</label><div class="help">Braucht HTTPS-Zugriff auf endoflife.date.</div></div>
-    <label class="lbl" for="h_ov">Eigene Einträge</label><div class="ctl"><textarea id="h_ov" name="overrides" rows="3" placeholder="ubuntu 20.04 = 2030-04-30">{% for k, v in eol_overrides.items() %}{{ k }} = {{ v }}
+    <label class="lbl" for="h_ov">Eigene Einträge</label><div class="ctl">{{ m.pair_rows('row-eol', 'System', 'Ende der Unterstützung', 'ubuntu 20.04', '2030-04-30') }}<textarea data-list data-label="+ Eintrag hinzufügen" data-row="row-eol" data-sep=" = " id="h_ov" name="overrides" placeholder="ubuntu 20.04 = 2030-04-30">{% for k, v in eol_overrides.items() %}{{ k }} = {{ v }}
 {% endfor %}</textarea>
-      <div class="help">Je Zeile <code>os version = JJJJ-MM-TT</code>, z. B. <code>ubuntu 20.04 = 2030-04-30</code> mit Ubuntu Pro oder <code>windows-10 22h2 = 2026-10-13</code> mit ESU. Der Schlüssel steht grau neben dem Namen in der Tabelle.</div></div>
+      <div class="help">Links System und Version, rechts das Datum: z. B. <code>ubuntu 20.04</code> und <code>2030-04-30</code> mit Ubuntu Pro oder <code>windows-10 22h2</code> und <code>2026-10-13</code> mit ESU. Der Schlüssel steht grau neben dem Namen in der Tabelle.</div></div>
   </div>
   <div class="form-actions"><button type="submit">Speichern</button>
     <button type="submit" class="secondary" name="sync_now" value="1">Speichern und jetzt abgleichen</button></div>

@@ -51,7 +51,7 @@
   {% if can('operator') %}
   <div class="panel">
     <div class="toolbar m-0"><h2 class="m-0">Benutzer anlegen, bearbeiten, löschen</h2>
-      <a class="btn" href="/changes/new?host_id={{ host.id }}">Neue Änderung …</a></div>
+      <a class="btn" href="/changes/new?host_id={{ host.id }}">Neue Änderung</a></div>
     <p class="muted" style="margin-bottom:0">Neuen Benutzer anlegen über „Neue Änderung …“; vorhandene Benutzer unten in der Liste bearbeiten (Passwort, SSH-Keys, Gruppen, sudo, Shell), sperren oder löschen. Läuft als Änderung mit Protokoll – auf Wunsch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.</p>
   </div>
   {% set rootu = (accounts|selectattr('name', 'equalto', 'root')|list or [{}])[0] %}
@@ -66,7 +66,7 @@
         <label class="field">Neues root-Passwort (leer = unverändert)<input name="password" type="password" autocomplete="new-password"></label>
       </div>
       <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="lock" value="1" {{ 'checked' if rootu.password != 'set' }}> root-Passwort sperren (empfohlen – Admin-Arbeiten per sudo)</label>
-      <label class="field" style="margin-top:6px">SSH-Schlüssel für root (nur bei „nur mit SSH-Schlüssel“)<textarea name="keys" style="min-height:40px"></textarea></label>
+      <div class="field" style="margin-top:6px">SSH-Schlüssel für root (nur bei „nur mit SSH-Schlüssel“)<textarea data-list data-label="+ Schlüssel hinzufügen" name="keys"></textarea></div>
       <button class="mt-8" type="submit">Übernehmen</button>
     </form>
   </div>

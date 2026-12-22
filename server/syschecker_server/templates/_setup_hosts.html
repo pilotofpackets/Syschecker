@@ -1,0 +1,27 @@
+{# Einrichtung: erste Maschine anbinden, mit Live-Anzeige #}
+{% if not hosts %}<meta name="sc-refresh" content="5">{% endif %}
+{% if not url_https %}{{ m.hint('Agents brauchen eine https-Adresse. Lege zuerst die Adresse des Servers fest.', 'warn') }}
+<div><a class="btn small secondary" href="/setup?step=server">Adresse festlegen</a></div>{% endif %}
+<div class="choices wz-choices">{% for key, label in [('linux', 'Linux'), ('windows', 'Windows'), ('mac', 'Mac'), ('node', 'Proxmox-Node')] %}<a class="choice{{ ' on' if key == os }}" href="/setup?step=hosts&amp;os={{ key }}"{% if key == os %} aria-current="true"{% endif %}><span><strong>{{ label }}</strong></span></a>{% endfor %}</div>
+<div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Befehl auf der Maschine ausführen</div>
+  {% if os == 'linux' %}<p class="help m-0">In einem Terminal auf dem Linux-Server, als Benutzer mit sudo-Rechten.</p>
+  {{ copy('cmd-host', "curl -fsSL '" ~ base ~ "/install.sh?token=" ~ enroll_token ~ "' | sudo sh") }}
+  {% elif os == 'windows' %}<p class="help m-0">In einer PowerShell, geöffnet mit „Als Administrator ausführen“.</p>
+  {{ copy('cmd-host', win_cmd(enroll_token), 'Server') }}
+  {{ copy('cmd-client', win_cmd(client_token), 'Arbeitsplatz-Rechner') }}
+  {% elif os == 'mac' %}<p class="help m-0">Im Terminal auf dem Mac. Er fragt nach dem Admin-Passwort.</p>
+  {{ copy('cmd-host', "curl -fsSL '" ~ base ~ "/macos/install.sh' | sudo sh -s -- --token '" ~ client_token ~ "'") }}
+  {% else %}<p class="help m-0">In Proxmox links den Node anklicken, dann „Shell“. syschecker erkennt den Node und schützt ihn: nie Updates, Neustarts oder automatische Aufgaben.</p>
+  {{ copy('cmd-host', "curl -fsSL '" ~ base ~ "/install.sh?token=" ~ enroll_token ~ "' | sh") }}{% endif %}
+</div></div>
+<div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Auf die Maschine warten</div>
+  {% if pending %}
+  <div class="wz-list">{% for p in pending %}<div class="wz-item"><span><strong>{{ p.hostname }}</strong><small>{{ p.info.os or '' }}{% if p.remote_addr %} · {{ p.remote_addr }}{% endif %}</small></span>
+    <form method="post" action="/setup/pending/{{ p.id }}/approve"><button class="small" type="submit">Freigeben</button></form></div>{% endfor %}</div>
+  {% endif %}
+  {% if hosts %}
+  <div class="wz-list">{% for h in hosts %}<div class="wz-item"><span><strong>{{ h.hostname }}</strong><small>{{ h.os_pretty or 'Inventar folgt gleich' }}</small></span><span class="badge ok">angebunden</span></div>{% endfor %}</div>
+  {% if host_count > hosts|length %}<p class="help m-0">und {{ (host_count - hosts|length)|count('weitere Maschine|weitere Maschinen') }}</p>{% endif %}
+  {% elif not pending %}<p class="wz-wait m-0" role="status">Noch hat sich keine Maschine gemeldet. Sie erscheint hier von selbst, meist nach wenigen Sekunden.</p>{% endif %}
+</div></div>
+<p class="help m-0">Neue Maschinen kann syschecker auch selbst installieren (Proxmox, USB-Stick, PXE): <a href="/provisioning">Maschinen aufnehmen</a></p>

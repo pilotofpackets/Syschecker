@@ -1,0 +1,12 @@
+{# Einrichtung: was danach noch lohnt #}
+<div class="wz-list">
+  {% for title, text, href, action in [
+    ('Benutzer', 'Kolleg:innen anlegen: Betrachter, Operator oder Admin.', '/users', 'Benutzer anlegen'),
+    ('Firmenkonto', 'Anmeldung über LDAP, Active Directory oder SSO.', '/settings/auth', 'Anmeldung einrichten'),
+    ('Bereitschaft', 'Kritische Meldungen rufen eine Person, bis sie bestätigt.', '/oncall', 'Plan festlegen'),
+    ('App', 'Alles Wichtige auf iPhone und iPad, mit Push-Mitteilungen.', '/account#geraete', 'App verbinden'),
+    ('Zeitpläne', 'Updates und Prüfungen automatisch, mit Wartungsfenstern.', '/schedules', 'Zeitplan anlegen'),
+    ('Profile', 'Soll-Zustand je Maschinenart: Pakete, Benutzer, Dienste.', '/profiles', 'Profile ansehen')] %}
+  <div class="wz-item"><span><strong>{{ title }}</strong><small>{{ text }}</small></span><a class="btn small secondary" href="{{ href }}">{{ action }}</a></div>
+  {% endfor %}
+</div>

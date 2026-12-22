@@ -1,0 +1,22 @@
+{# Einrichtung: Proxmox-Umgebung verbinden #}
+{% if clusters %}
+<div class="wz-list">{% for c in clusters %}<div class="wz-item"><span><strong>{{ c.name }}</strong><small>{{ c.url }}</small></span><a class="btn small secondary" href="/settings/proxmox?cluster={{ c.id }}&amp;test=1">Ansehen</a></div>{% endfor %}</div>
+{% if test %}{% if test.error %}<div class="flash error m-0">Keine Verbindung: {{ test.error }}</div>
+{% else %}<div class="flash m-0">Verbunden mit Proxmox VE {{ test_version }}. Nodes: {{ test.nodes|join(', ') or '–' }}</div>{% endif %}{% endif %}
+<div><a class="btn small secondary" href="/settings/proxmox/setup">Vorlage für neue VMs anlegen</a></div>
+{% else %}
+{{ m.hint('syschecker liest den Zustand der Nodes und steuert VMs. Die Nodes selbst bekommen nie Updates, Neustarts oder automatische Aufgaben.') }}
+<div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Zugang in Proxmox anlegen</div>
+  <p class="help m-0">In der Shell eines Nodes ausführen. Proxmox zeigt danach einmal das Secret (value) an.</p>
+  {{ copy('cmd-pve', "pveum user token add root@pam syschecker --privsep 1\npveum acl modify / --tokens 'root@pam!syschecker' --roles PVEVMAdmin,PVEDatastoreUser,PVEAuditor") }}
+</div></div>
+<div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Hier verbinden</div>
+  <form method="post" action="/setup/proxmox" class="fields" data-confirm="Mit Proxmox verbinden?&#10;&#10;syschecker merkt sich dabei den Fingerprint des Zertifikats. Vergleiche ihn danach mit Proxmox (Node → System → Certificates), wenn du dem Netz nicht vertraust.">
+    <label class="field">Name<input name="name" value="Proxmox" required maxlength="60"></label>
+    <label class="field">Adresse<input name="url" type="url" required placeholder="https://pve1.lan:8006" autocomplete="off" spellcheck="false"></label>
+    <label class="field">Token-ID<input name="token_id" value="root@pam!syschecker" required autocomplete="off" spellcheck="false"></label>
+    <label class="field">Secret<input name="token_secret" type="password" required autocomplete="off" placeholder="xxxxxxxx-xxxx-…"></label>
+    <div><button type="submit">Verbinden</button></div>
+  </form>
+</div></div>
+{% endif %}

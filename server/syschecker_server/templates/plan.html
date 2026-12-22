@@ -11,7 +11,7 @@
   {% if plan.method == 'proxmox' and row.status in ('fehlgeschlagen', 'geplant') %}
   <form class="inline" method="post" action="/plans/{{ row.id }}/rebuild" data-confirm="VM in Proxmox (erneut) erstellen?{{ '&#10;&#10;Eine beim letzten Versuch halb angelegte VM ' ~ plan.proxmox.vmid ~ ' wird dabei gelöscht.' if row.status == 'fehlgeschlagen' and plan.proxmox and plan.proxmox.vmid }}"><button type="submit">VM erstellen</button></form>
   {% elif plan.method == 'proxmox' and row.status in ('installiert', 'verbunden') %}
-  {% if can('admin') %}<a class="btn secondary" href="#neu-erstellen">Komplett neu aufsetzen …</a>{% endif %}
+  {% if can('admin') %}<a class="btn secondary" href="#neu-erstellen">Komplett neu aufsetzen</a>{% endif %}
   {% elif plan.method in ('pxe', 'iso') and (row.host_id or not row.enroll_token) %}
   <form class="inline" method="post" action="/plans/{{ row.id }}/reinstall" data-confirm="Neues Einmal-Token erzeugen und die Maschine neu installieren?"><button class="secondary" type="submit">Neu installieren</button></form>{% endif %}
   <form class="inline" method="post" action="/plans/{{ row.id }}/delete" data-confirm="Bauplan löschen? Die Maschine selbst bleibt unverändert."><button class="danger" type="submit">Löschen</button></form>

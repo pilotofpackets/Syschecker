@@ -107,7 +107,7 @@ def test_return_address_stays_on_server(app):
         assert local_path(bad, "/x") == "/x", bad
     r = TestClient(app).post("/login", data={"username": "admin", "password": "secret", "next": "/\\evil.test"},
                              follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert r.status_code == 303 and r.headers["location"] in ("/", "/setup")   # frisch: Einrichtung
 
 
 def test_old_password_hash_is_renewed_on_login(app):

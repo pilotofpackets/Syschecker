@@ -8,7 +8,7 @@
 {% set n_inst = rows|map(attribute='host_id')|unique|list|length %}
 {% set sub %}Installiert auf {{ n_inst }} von {{ n_inst + missing|length }} Hosts.{% endset %}
 {% call m.page_head(name, sub, back=('/packages', 'Pakete')) %}
-  {% if n_old and can('operator') %}<a class="btn" href="/jobs/package-update?packages={{ name|urlq }}">Auf {{ n_old }} Host{{ 's' if n_old != 1 }} aktualisieren …</a>{% endif %}
+  {% if n_old and can('operator') %}<a class="btn" href="/jobs/package-update?packages={{ name|urlq }}">Auf {{ n_old }} Host{{ 's' if n_old != 1 }} aktualisieren</a>{% endif %}
 {% endcall %}
 
 <div class="kpis kpis-4 kv-conv">

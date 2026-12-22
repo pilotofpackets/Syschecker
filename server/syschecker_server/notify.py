@@ -1154,7 +1154,11 @@ class Notifier:
         subject, body = test(i18n.default_language(self.db))
         if channel == "email":
             rcpts = self._recipients(cfg)
-            for lang, group in (self._by_language(rcpts) or {i18n.default_language(self.db): rcpts}).items():
+            if not cfg["email"].get("host"):
+                raise ValueError("SMTP-Server fehlt")
+            if not rcpts:
+                raise ValueError("Kein Empfänger eingetragen")
+            for lang, group in self._by_language(rcpts).items():
                 self.email_transport(cfg["email"], group, *test(lang))
         elif channel == "slack":
             self.slack_transport(cfg["slack"]["webhook_url"], f"*{subject}*\n{body}")

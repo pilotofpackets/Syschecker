@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**809 Routen**, davon 470 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 426 API · 327 Weboberfläche.
+**819 Routen**, davon 480 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 426 API · 337 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -775,8 +775,18 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/settings/windows/agent` | web | admin |
 | GET | `/settings/windows/template` | web | admin |
 | GET | `/setup` | web | admin |
+| POST | `/setup/backup` | web | admin |
 | POST | `/setup/dismiss` | web | admin |
+| POST | `/setup/finish` | web | admin |
+| POST | `/setup/later` | web | admin |
+| POST | `/setup/mfa` | web | admin |
+| POST | `/setup/notify` | web | admin |
+| POST | `/setup/pending/{pid}/approve` | web | admin |
+| POST | `/setup/proxmox` | web | admin |
+| POST | `/setup/server` | web | admin |
 | POST | `/setup/show` | web | admin |
+| POST | `/setup/updater` | web | admin |
+| POST | `/setup/welcome` | web | admin |
 | GET | `/software` | web | viewer |
 | POST | `/software/categories` | web | admin |
 | POST | `/software/categories/delete` | web | admin |

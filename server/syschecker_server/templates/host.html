@@ -191,10 +191,10 @@
           <dt>Suchdomänen</dt><dd class="mono">{{ (dnsf.search or [])|join(', ') or '–' }}</dd>
         </dl>
         <div class="fs-13" style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap">{{ m.diag_button(host.id, 'ntp', label='NTP-Log') }} {{ m.diag_button(host.id, 'dns', label='DNS-Log') }}
-          {% if can('operator') %}<a href="/changes/new?host_id={{ host.id }}" title="NTP, DNS oder Benutzer als Änderung mit Protokoll – auch für mehrere Hosts">Änderung mit Protokoll …</a>{% endif %}</div>
+          {% if can('operator') %}<a href="/changes/new?host_id={{ host.id }}" title="NTP, DNS oder Benutzer als Änderung mit Protokoll – auch für mehrere Hosts">Änderung mit Protokoll</a>{% endif %}</div>
       </div>
     </div>
-    {% if can('admin') %}<div style="text-align:right;margin-top:4px"><button type="button" class="link-btn danger" data-open="dlg-delete">Host entfernen …</button></div>{% endif %}
+    {% if can('admin') %}<div style="text-align:right;margin-top:4px"><button type="button" class="link-btn danger" data-open="dlg-delete">Host entfernen</button></div>{% endif %}
   </div>
 
   {% if can('operator') %}
@@ -222,7 +222,7 @@
   {% call m.drawer('dlg-time', 'NTP & Zeitzone', 'Setzt die Zeitserver auf ' ~ host.hostname ~ ' (nur diese werden gefragt)', '/hosts/' ~ host.id ~ '/time', 'NTP-Server/Zeitzone auf diesem Host setzen?', 'Zeit setzen') %}
     <div class="dfield"><span class="dlabel">NTP-Server</span>
       {{ m.replist('tm-servers', 'servers', time_wanted.servers if time_wanted else [], 'ntp.intern oder 10.0.0.1', '+ Server hinzufügen') }}
-      <span class="help">Ein Server je Zeile. Alle entfernen = Standard der Distribution.</span></div>
+      <span class="help">Alle entfernen = Standard der Distribution.</span></div>
     <label class="dfield"><span class="dlabel">Zeitzone</span><input name="timezone" value="{{ time_wanted.timezone if time_wanted else '' }}" placeholder="Europe/Berlin">
       <span class="help">Leer = unverändert.</span></label>
   {% endcall %}
@@ -599,8 +599,9 @@
     <label class="dfield" data-for="install remove upgrade"><span class="dlabel">Pakete</span><input name="packages" placeholder="nginx curl">
       <span class="help" data-for="upgrade">Leer = alle Updates; sonst nur diese Pakete.</span><span class="help" data-for="install">Oder unten aus dem Paketkatalog wählen.</span></label>
     <details class="dfield" data-for="install"><summary>Aus dem Paketkatalog wählen</summary>{{ m.pkg_picker('pkg_pick', [], pkg_groups(request)) }}</details>
-    <label class="dfield" data-for="verify"><span class="dlabel">Prüfungen</span><textarea name="checks" rows="3" placeholder="service nginx&#10;port 443&#10;url https://localhost/"></textarea>
-      <span class="help">Je Zeile <code>service NAME</code>, <code>port NUMMER</code> oder <code>url ADRESSE</code> – leer = alle laufenden Dienste.</span></label>
+    {{ m.check_rows() }}
+    <div class="dfield" data-for="verify"><span class="dlabel">Prüfungen</span><textarea data-list data-label="+ Prüfung hinzufügen" data-row="row-check" data-sep=" " name="checks" placeholder="service nginx&#10;port 443&#10;url https://localhost/"></textarea>
+      <span class="help">Leer = alle laufenden Dienste.</span></div>
     <label class="dfield" data-for="reboot"><span class="dlabel">Neustart-Verzögerung (Minuten)</span><input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
     <label class="dcheck" data-for="upgrade"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
     <label class="dcheck" title="Sonst wartet z. B. ein Neustart auf das nächste Wartungsfenster"><input type="checkbox" name="immediate" value="1"> sofort (Wartungsfenster ignorieren)</label>

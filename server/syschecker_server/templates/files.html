@@ -45,8 +45,8 @@
   {% if can('admin') %}
   <form method="post" action="/files/patterns" class="panel">
     <h2 class="mt-0">Welche Dateien beobachtet werden</h2>
-    <p class="muted mt-0">Ein Muster pro Zeile, nur unter <code>/etc/</code>; <code>*</code> steht für beliebige Namen. Gerade gilt die {{ 'eigene Liste' if custom else 'Standardliste' }}.</p>
-    <textarea name="patterns" rows="14" class="mono" aria-label="Muster">{{ patterns }}</textarea>
+    <p class="muted mt-0">Nur unter <code>/etc/</code>; <code>*</code> steht für beliebige Namen. Gerade gilt die {{ 'eigene Liste' if custom else 'Standardliste' }}.</p>
+    <textarea data-list data-label="+ Pfad hinzufügen" data-grid name="patterns" class="mono" aria-label="Muster">{{ patterns }}</textarea>
     <p class="muted fs-sm">Dateien außerhalb von /etc nur direkt an der Maschine in <code>agent.conf</code> (<code>watch_files = /opt/app/config.yml</code>). Für Geheimnisse (<code>shadow</code>, <code>*.key</code>, <code>*.pem</code>, <code>*/private/*</code>, Namen mit „secret“, „password“, „token“) nur die Prüfsumme.</p>
     <div class="form-row"><button type="submit">Speichern</button>
       {% if custom %}<button type="submit" name="reset" value="1" class="secondary">Standardliste wiederherstellen</button>{% endif %}</div>

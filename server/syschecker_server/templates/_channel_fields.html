@@ -1,0 +1,35 @@
+{# Felder eines Benachrichtigungs-Dienstes (Einstellungen und Einrichtung). Erwartet: ch, conf, fields #}
+      {% if ch == 'email' %}
+      <label class="lbl" for="f_host">SMTP-Server</label>
+      <div class="ctl"><input id="f_host" name="smtp_host" value="{{ conf.host }}" placeholder="smtp.example.com"></div>
+      <label class="lbl" for="f_sec">Verschlüsselung</label>
+      <div class="ctl"><select id="f_sec" name="smtp_security" onchange="var p=document.getElementById('f_port');p.value={starttls:587,ssl:465,none:25}[this.value]">{% for v, l in [('starttls', 'STARTTLS (Port 587)'), ('ssl', 'SSL/TLS (Port 465)'), ('none', 'keine (Port 25, nur im eigenen Netz)')] %}<option value="{{ v }}" {{ 'selected' if conf.security == v }}>{{ l }}</option>{% endfor %}</select></div>
+      <label class="lbl" for="f_port">Port</label>
+      <div class="ctl"><input id="f_port" name="smtp_port" type="number" min="1" max="65535" value="{{ conf.port }}" style="max-width:140px"></div>
+      <label class="lbl" for="f_user">Benutzer</label>
+      <div class="ctl"><input id="f_user" name="smtp_username" value="{{ conf.username }}" autocomplete="off" placeholder="optional"></div>
+      <label class="lbl" for="f_pw">Passwort {% if conf.password %}<span class="badge ok">gesetzt</span>{% endif %}</label>
+      <div class="ctl"><input id="f_pw" name="smtp_password" type="password" placeholder="{{ 'leer = unverändert' if conf.password else 'optional' }}" autocomplete="new-password">
+        {% if conf.password %}<label class="fs-13" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="smtp_password_clear" value="1"> gespeichertes Passwort löschen</label>{% endif %}</div>
+      <label class="lbl" for="f_sender">Absender</label>
+      <div class="ctl"><input id="f_sender" name="smtp_sender" value="{{ conf.sender }}" placeholder="syschecker@example.com"></div>
+      <div class="lbl">Empfänger</div>
+      <div class="ctl">
+        <div class="rep-rows" id="f_rcpts">{% for r in conf.recipients or [''] %}
+          <div class="rep-row"><input type="email" name="recipients" value="{{ r }}" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
+        </div>
+        <button type="button" class="secondary small add-btn" data-add="tpl_rcpt" data-into="f_rcpts">+ Empfänger hinzufügen</button>
+        <label class="fs-13 mt-8" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="to_admins" value="1" {{ 'checked' if conf.to_admins }}> zusätzlich an alle Admins mit hinterlegter E-Mail-Adresse</label>
+        <div class="help">Meldungen zu Hosts mit Team gehen außerdem an das Team (siehe Übersicht).</div></div>
+      <template id="tpl_rcpt"><div class="rep-row"><input type="email" name="recipients" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
+      {% elif ch == 'slack' %}
+      <label class="lbl" for="f_hook">Incoming-Webhook-URL {% if conf.webhook_url %}<span class="badge ok">gesetzt</span>{% endif %}</label>
+      <div class="ctl"><input id="f_hook" name="slack_webhook" placeholder="{{ 'leer = unverändert' if conf.webhook_url else 'https://hooks.slack.com/services/…' }}" autocomplete="off">
+        <div class="help">Die Adresse wird nach dem Speichern nicht mehr angezeigt.</div></div>
+      {% else %}
+      {% for key, flabel, secret, required, example in fields %}
+      <label class="lbl" for="f_{{ key }}">{{ flabel }}{% if required %} <span class="req">*</span>{% endif %}{% if secret and conf.get(key) %} <span class="badge ok">gesetzt</span>{% endif %}</label>
+      <div class="ctl"><input id="f_{{ key }}" name="{{ key }}" {% if secret %}type="password" autocomplete="new-password" placeholder="{{ 'leer = unverändert' if conf.get(key) else example }}"{% else %}value="{{ conf.get(key) or '' }}" placeholder="{{ example }}"{% endif %}>
+        {% if secret and conf.get(key) and not required %}<label class="fs-13" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="{{ key }}_clear" value="1"> löschen</label>{% endif %}</div>
+      {% endfor %}
+      {% endif %}

@@ -83,7 +83,7 @@ def auth_login(req: LoginRequest, request: Request, db: Database = Depends(get_d
     """Anmeldung der App wie im Web (lokal oder LDAP, zweiter Faktor, Konto- und Adresssperre, Audit-Log).
     Ohne `otp` und mit 2FA: 401 mit `mfa_required` (bei E-Mail wird der Code jetzt verschickt). Liefert ein
     Geräte-Token (Rechte wie im Web) und ein Feed-Token (nur Meldungen), beide 90 Tage, gleitend verlängert."""
-    from .web import _count_failure, _send_mfa_mail, check_credentials
+    from .web import _count_failure, send_mfa_mail, check_credentials
     row, error, status, extra = check_credentials(request, db, settings, req.username, req.password, via="App")
     if not row:
         return _fail(status, error, **extra)
@@ -97,7 +97,7 @@ def auth_login(req: LoginRequest, request: Request, db: Database = Depends(get_d
         code = (req.otp or "").strip()
         if not code:
             if row["mfa_method"] == "email":
-                problem = _send_mfa_mail(request, row)
+                problem = send_mfa_mail(request, row)
                 if problem:
                     return _fail(502, f"{problem}. Nutze einen Wiederherstellungscode oder wende dich an einen Admin.",
                                  mfa_required="email")

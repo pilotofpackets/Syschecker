@@ -27,8 +27,8 @@
     <div class="form-sec">Neue Windows-VMs</div>
     <div class="form-grid">
       <label class="lbl" for="w_admins">Lokale Administratoren</label>
-      <div class="ctl"><textarea id="w_admins" name="local_admins" rows="3" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ cfg.local_admins|join('\n') }}</textarea>
-        <div class="help">Domänenkonten oder -gruppen, eins je Zeile. Im Bauplan änderbar.</div></div>
+      <div class="ctl"><textarea data-list data-label="+ Konto hinzufügen" id="w_admins" name="local_admins" placeholder="FIRMA\admin1&#10;FIRMA\admin2">{{ cfg.local_admins|join('\n') }}</textarea>
+        <div class="help">Domänenkonten oder -gruppen. Im Bauplan änderbar.</div></div>
       <span class="lbl">Remotedesktop</span>
       <div class="ctl"><label><input type="checkbox" name="rdp" value="1" {{ 'checked' if cfg.rdp }}> aktivieren (mit NLA)</label></div>
       <span class="lbl">Windows LAPS</span>

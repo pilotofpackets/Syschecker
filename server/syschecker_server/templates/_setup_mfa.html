@@ -1,0 +1,34 @@
+{# Einrichtung: Zwei-Faktor-Anmeldung für das eigene Konto #}
+{% if recovery_codes %}
+<div data-once>
+  <div class="flash">Zwei-Faktor-Anmeldung ist an. Diese Wiederherstellungscodes helfen, wenn dein Handy weg ist. <strong>Jetzt im Passwort-Manager speichern</strong>, sie werden nur einmal angezeigt.</div>
+  {{ copy('cmd-codes', recovery_codes|join('\n')) }}
+</div>
+{% elif me.mfa_method %}
+<p class="m-0"><span class="badge ok">aktiv</span> {{ 'Authenticator-App (TOTP)' if me.mfa_method == 'totp' else 'Code per E-Mail' }} für dein Konto {{ me.username }}</p>
+{% if others %}{{ m.hint('Diese Admins haben noch keinen zweiten Faktor: ' ~ others|join(', ') ~ '. Sie richten ihn unter „Mein Konto“ selbst ein.', 'warn') }}{% endif %}
+{% elif me.source == 'oidc' %}
+<p class="m-0">Du meldest dich per SSO an. Den zweiten Faktor verwaltet dein Identity Provider.</p>
+{% elif totp_qr %}
+<div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">QR-Code scannen</div>
+  <p class="help m-0">Mit einer Authenticator-App, z. B. Apple Passwörter, 1Password, Google oder Microsoft Authenticator.</p>
+  <div class="wz-qr">{{ totp_qr|safe }}</div>
+  <details class="fold m-0"><summary>Schlüssel von Hand eintippen</summary><div class="fold-body"><code>{{ me.totp_pending }}</code></div></details>
+</div></div>
+<div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Angezeigten Code eingeben</div>
+  <form method="post" action="/setup/mfa" class="wz-inline">
+    <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required placeholder="123456" aria-label="Code">
+    <button type="submit" name="action" value="totp_confirm">Einschalten</button>
+  </form>
+</div></div>
+{% elif email_sent %}
+<form method="post" action="/setup/mfa" class="fields">
+  <label class="field">Code aus der E-Mail<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required placeholder="123456"></label>
+  <div><button type="submit" name="action" value="email_confirm">Einschalten</button></div>
+</form>
+{% else %}
+<form method="post" action="/setup/mfa" class="btn-row">
+  <button type="submit" name="action" value="totp_start">Authenticator-App einrichten</button>
+  {% if email_ready and me.email %}<button type="submit" name="action" value="email_start" class="secondary">Code per E-Mail</button>{% endif %}
+</form>
+{% endif %}

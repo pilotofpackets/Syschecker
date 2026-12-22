@@ -30,12 +30,14 @@
       <label class="field">Neustart-Verzögerung (min)<input name="delay_minutes" type="number" value="1" min="0" max="1440"></label>
     </div>
     <label class="mt-10" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="security_only" value="1"> nur Sicherheitsupdates</label>
-    <label class="field mt-10">Wellen – je Zeile <code>Gruppe | Wartezeit in h | gleichzeitig</code>, <code>*</code> = alle übrigen
-      <textarea name="waves" rows="4" required>{{ '* | 0 | 1' if not host_groups else (host_groups[0].name ~ ' | 0 | alle\n* | 24 | 5') }}</textarea></label>
+    {{ m.wave_rows(host_groups) }}
+    <div class="field mt-10">Wellen
+      <textarea data-list data-label="+ Welle hinzufügen" data-row="row-wave" data-sep=" | " name="waves" required>{{ '* | 0 | 1' if not host_groups else (host_groups[0].name ~ ' | 0 | alle\n* | 24 | 5') }}</textarea></div>
     <div class="mt-10" style="padding:10px 12px;border:1px solid var(--border);border-radius:6px">
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="verify_auto" value="1" checked> Nach jedem Host prüfen: Dienste, die vorher liefen, laufen wieder</label>
       <div class="fields mt-8">
-        <label class="field">Zusätzliche Prüfungen – je Zeile „service NAME“, „port NUMMER“ oder „url ADRESSE“<textarea name="checks" rows="3" placeholder="service haproxy&#10;port 443&#10;url https://localhost/health"></textarea></label>
+        {{ m.check_rows() }}
+    <div class="field">Zusätzliche Prüfungen<textarea data-list data-label="+ Prüfung hinzufügen" data-row="row-check" data-sep=" " name="checks" placeholder="service haproxy&#10;port 443&#10;url https://localhost/health"></textarea></div>
         <label class="field">Prüfung bis zu … Sekunden wiederholen (Dienste brauchen nach dem Boot)<input name="verify_wait" type="number" value="180" min="0" max="900"></label>
       </div>
       <p class="muted fs-sm" style="margin:4px 0 0">Schlägt die Prüfung fehl, hält der Rollout an – die nächsten Hosts bleiben unberührt.</p>

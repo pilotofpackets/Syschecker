@@ -476,8 +476,18 @@ PAGES: dict[str, Page] = {
                 "Once the host trusts a key, only root on the host can change it.")),
         role="admin"),
     "/setup": P("admin", T("Einrichtung", "Setup"),
-        T("Was nach der Installation zu tun ist – Schritt für Schritt. syschecker erkennt selbst, was erledigt ist.",
-          "What to do after installation – step by step. syschecker recognizes by itself what is done."),
+        T("Führt nach der Installation durch alles Wichtige: Sprache, zweiter Faktor, Adresse, Benachrichtigungen, erste "
+          "Maschine, Proxmox, Sicherung und Updates.",
+          "Guides you through everything important after installation: language, second factor, address, notifications, "
+          "first machine, Proxmox, backup and updates."),
+        steps=(T("Jeder Schritt wird direkt auf der Seite erledigt und sofort geprüft, z. B. mit einer Testnachricht.",
+                 "Each step is done right on the page and checked immediately, e.g. with a test message."),
+               T("Was du gerade nicht brauchst, überspringst du. Beim nächsten Öffnen geht es an derselben Stelle weiter.",
+                 "Skip what you do not need right now. Next time you open the page, you continue in the same place."),
+               T("„Übersicht“ zeigt zum Schluss, was erledigt ist und was noch fehlt.",
+                 "“Overview” shows at the end what is done and what is still missing.")),
+        tips=(T("syschecker erkennt selbst, was eingerichtet ist – auch wenn du es an anderer Stelle eingestellt hast.",
+                "syschecker recognizes by itself what is set up – even if you configured it elsewhere."),),
         role="admin"),
     # --- ohne Menüeintrag ------------------------------------------------------------------------------------
     "/account": P("start", T("Mein Konto", "My account"),

@@ -12,7 +12,7 @@ Der Agent arbeitet nur in **freigegebenen Verzeichnissen** (`git_roots` in `/etc
 
 **In syschecker (Admins):** *Server → Reiter Git → Verzeichnisse freigeben*, z. B. `/srv` oder mehrere – bis zu 10, je Verzeichnis ein Feld (*+ weiteres Verzeichnis*), z. B. `/srv`, `/var/www`, `/opt/apps`. Der Agent (ab Linux-Agent 0.11.1) trägt sie selbst als `git_roots` in seine agent.conf ein und meldet gleich danach die gefundenen Repositories. Ändern oder sperren (leer lassen) unter *Freigegebene Verzeichnisse*. Auch `/var` selbst lässt sich freigeben (ab Linux-Agent 0.11.18, ältere Agents aktualisiert syschecker vorher); beim Suchen nach Repositories überspringt der Agent dort Systemdaten wie `/var/lib/docker`, `/var/cache` und `/var/log`. Systemverzeichnisse wie `/`, `/etc`, `/usr`, `/root` lassen sich nicht freigeben. Jede Änderung steht im Audit-Log. Per API: `PUT /api/v1/hosts/{id}/git-roots` mit `{"roots": ["/srv", "/var/www"]}`; die Empfehlung steht in `GET /api/v1/hosts/{id}/git-projects` unter `found.recommended_root`.
 
-Eine Kurzanleitung gibt es auch direkt in syschecker: Knopf **? So geht's** auf der Seite *Git-Projekte* und im Reiter *Git* jedes Servers.
+Eine Kurzanleitung gibt es auch direkt in syschecker: Knopf **Anleitung** auf der Seite *Git-Projekte* und im Reiter *Git* jedes Servers.
 
 **Von Hand auf dem Server** – z. B. wenn die Freigabe nur lokal möglich sein soll:
 

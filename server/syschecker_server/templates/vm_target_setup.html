@@ -17,7 +17,7 @@
     <div class="rl-row compact">
       <span class="ev-icon {{ st[0] }}" aria-hidden="true">{{ st[1] }}</span>
       <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ n.host_id }}">{{ n.hostname }}</a> <span class="muted fs-sm">Agent {{ n.agent_version or '?' }}</span></div>
-        <div class="rl-sub">{{ st[2] }}{% if n.message %} – {{ n.message }}{% endif %}{% if n.job_id %} · <a href="/jobs/{{ n.job_id }}">Protokoll</a>{% endif %}</div></div>
+        <div class="rl-sub">{{ st[2] }}{% if n.message %} – {{ n.message }}{% endif %}</div>{% if n.job_id %}<div class="mt-8">{{ m.joblink(n.job_id, 'Protokoll') }}</div>{% endif %}</div>
       <div class="rl-actions"><form class="inline" method="post" action="/vm-backup-targets/{{ t.id }}/nodes"><input type="hidden" name="host_id" value="{{ n.host_id }}"><button class="act quiet" type="submit">{{ m.icon('setup') }}{{ 'Erneut einrichten' if n.state in ('ok', 'failed', 'outdated') else 'Einrichten' }}</button></form></div>
     </div>{% endfor %}
   </div>

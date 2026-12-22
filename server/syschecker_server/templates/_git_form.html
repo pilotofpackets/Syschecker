@@ -28,6 +28,7 @@
   </div>
   <label class="field">Benutzer<input name="run_as" value="{{ g.run_as or '' }}" placeholder="leer = Besitzer des Verzeichnisses" autocomplete="off" spellcheck="false">
     <span class="fhint">Git und das Startskript laufen als dieser Benutzer. Er muss auf der Maschine schon existieren.</span></label>
-  <label class="field">Prüfung nach dem Aktualisieren<textarea name="checks" rows="3" placeholder="url https://localhost/health&#10;service nginx&#10;port 443">{{ g.checks or '' }}</textarea>
-    <span class="fhint">Eine Prüfung pro Zeile: <code>url …</code>, <code>service …</code>, <code>port …</code>, <code>container …</code>. Dienste, die vorher liefen, prüft syschecker immer. Auf einer Proxmox-VM entsteht vorher ein Snapshot, der bei einem Fehler zurückgespielt wird.</span></label>
+  {{ m.check_rows() }}
+    <div class="field">Prüfung nach dem Aktualisieren<textarea data-list data-label="+ Prüfung hinzufügen" data-row="row-check" data-sep=" " name="checks" placeholder="url https://localhost/health&#10;service nginx&#10;port 443">{{ g.checks or '' }}</textarea>
+    <span class="fhint">Dienste, die vorher liefen, prüft syschecker immer. Auf einer Proxmox-VM entsteht vorher ein Snapshot, der bei einem Fehler zurückgespielt wird.</span></div>
 </div></details>

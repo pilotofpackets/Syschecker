@@ -178,10 +178,12 @@
     <div class="field">Zu installierende Pakete (für „Pakete installieren“){{ m.pkg_picker('pkg_pick', v.pkg_pick, pkg_groups(request)) }}</div>
     <label class="field">Neustart nach … Minuten (gibt angemeldeten Benutzern Zeit)<input name="delay_minutes" type="number" value="{{ v.delay_minutes }}" min="0" max="1440"></label>
     <label class="check"><input type="checkbox" name="always" value="1" {{ 'checked' if v.always }}> Bericht auch senden, wenn alles aktuell ist</label>
-    <label class="field">In Wellen ausrollen – je Zeile: <code>Gruppe | Wartezeit in Stunden | gleichzeitig</code> (<code>*</code> = alle übrigen)
-      <textarea name="waves" rows="3" placeholder="Testgruppe | 0 | alle&#10;* | 24 | 5">{{ v.waves }}</textarea></label>
+    {{ m.wave_rows(host_groups) }}
+    <div class="field">In Wellen ausrollen
+      <textarea data-list data-label="+ Welle hinzufügen" data-row="row-wave" data-sep=" | " data-none name="waves" placeholder="Testgruppe | 0 | alle&#10;* | 24 | 5">{{ v.waves }}</textarea></div>
     <label class="check"><input type="checkbox" name="verify_auto" value="1" {{ 'checked' if v.verify_auto }}> Bei Wellen nach jeder Maschine prüfen, ob die Dienste wieder laufen</label>
-    <label class="field">Zusätzliche Prüfungen – je Zeile „service NAME“, „port NUMMER“ oder „url ADRESSE“<textarea name="checks" rows="2" placeholder="service nginx&#10;url https://localhost/health">{{ v.checks }}</textarea></label>
+    {{ m.check_rows() }}
+    <div class="field">Zusätzliche Prüfungen<textarea data-list data-label="+ Prüfung hinzufügen" data-row="row-check" data-sep=" " name="checks" placeholder="service nginx&#10;url https://localhost/health">{{ v.checks }}</textarea></div>
     <label class="field">Prüfung bis zu … Sekunden wiederholen<input name="verify_wait" type="number" value="{{ v.verify_wait }}" min="0" max="900"></label>
   </div></details>
 {% endcall %}

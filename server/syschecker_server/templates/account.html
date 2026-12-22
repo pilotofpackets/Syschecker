@@ -13,12 +13,12 @@
     <dt>Rolle</dt><dd>{{ ROLES[user.role] }}</dd>
     <dt>Anmeldung</dt><dd>{{ 'lokales Konto' if src == 'local' else 'Firmenkonto (LDAP) – Rolle und Hostgruppen aus dem Verzeichnis' if src == 'ldap' else 'SSO – Passwort und zweiter Faktor beim Identity Provider' }}</dd>
     <dt>Sprache</dt><dd class="fact-edit"><span class="lang-cur">{{ LANG_NAMES[user.language] if user.language else 'Standard des Servers (' ~ LANG_NAMES[default_language] ~ ')' }}</span>
-      <button type="button" class="small secondary" data-open="dlg-lang">Ändern …</button></dd>
+      <button type="button" class="small secondary" data-open="dlg-lang">Ändern</button></dd>
     <dt>Zeitzone</dt><dd class="fact-edit"><span>{{ tz_label(user_tz) }}{% if not user.timezone %} <span class="muted fs-sm">automatisch aus dem Browser</span>{% endif %}</span>
-      <button type="button" class="small secondary" data-open="dlg-tz">Ändern …</button></dd>
+      <button type="button" class="small secondary" data-open="dlg-tz">Ändern</button></dd>
     {% if src != 'oidc' %}
     <dt>E-Mail</dt><dd class="fact-edit"><span>{{ user.email or '–' }}</span>
-      <button type="button" class="small secondary" data-open="dlg-account">{{ 'E-Mail oder Passwort ändern …' if src == 'local' else 'Ändern …' }}</button></dd>
+      <button type="button" class="small secondary" data-open="dlg-account">{{ 'E-Mail oder Passwort ändern' if src == 'local' else 'Ändern' }}</button></dd>
     {% endif %}
   </dl>
 </div>
@@ -56,14 +56,14 @@
 
   {% if recovery_codes %}
   <div class="flash">Wiederherstellungscodes – <strong>jetzt notieren oder ausdrucken</strong>, sie werden nur einmal angezeigt. Jeder Code funktioniert genau einmal.</div>
-  <pre>{{ recovery_codes|join('\n') }}</pre>
+  <pre data-once>{{ recovery_codes|join('\n') }}</pre>
   {% endif %}
 
   {% if mfa_method %}
   <p><span class="badge ok">aktiv</span> {{ 'Authenticator-App (TOTP)' if mfa_method == 'totp' else 'Code per E-Mail' }} · {{ (recovery_left)|count('Wiederherstellungscode|Wiederherstellungscodes') }} übrig</p>
   <div class="btn-row">
-    <button type="button" class="secondary" data-open="dlg-recovery">Neue Wiederherstellungscodes …</button>
-    {% if not mfa_required %}<button type="button" class="danger" data-open="dlg-2fa-off">Deaktivieren …</button>{% endif %}
+    <button type="button" class="secondary" data-open="dlg-recovery">Neue Wiederherstellungscodes</button>
+    {% if not mfa_required %}<button type="button" class="danger" data-open="dlg-2fa-off">Deaktivieren</button>{% endif %}
   </div>
   {% call m.drawer('dlg-recovery', 'Neue Wiederherstellungscodes', 'Die bisherigen Codes werden ungültig', action='/account/2fa/recovery', submit='Neue Codes erzeugen') %}
     <div class="fields"><label class="field">Passwort<input name="password" type="password" required autocomplete="current-password"></label></div>
@@ -136,7 +136,7 @@
   <div class="toolbar" style="margin:0 0 6px"><h2 class="m-0">API-Tokens</h2><button type="button" data-open="dlg-token">＋ Token erzeugen</button></div>
   <p class="muted">Persönliche Tokens für Skripte und Automatisierung (<code>Authorization: Bearer sc_…</code>). Ein Token hat höchstens deine Rolle,
   läuft ab und gilt nur, solange dein Konto aktiv ist. Ändert sich deine Rolle nach unten, gilt die niedrigere.</p>
-  {% if created_token %}<div class="flash">Neues Token – <strong>wird nur jetzt angezeigt</strong>:<pre style="margin:8px 0 0">{{ created_token }}</pre></div>{% endif %}
+  {% if created_token %}<div class="flash">Neues Token – <strong>wird nur jetzt angezeigt</strong>:<pre data-once style="margin:8px 0 0">{{ created_token }}</pre></div>{% endif %}
   <table>
     <tr><th>Bezeichnung</th><th>Token</th><th>Rolle</th><th>Läuft ab</th><th>Zuletzt benutzt</th><th></th></tr>
     {% for t in api_tokens %}
