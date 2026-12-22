@@ -451,6 +451,10 @@ previous version. Progress and result are shown on the page and as an event ("sy
 failed"). It detects by itself whether syschecker runs with Docker Compose or as a systemd service (B5); otherwise
 pass `--mode compose|systemd`. Log: `journalctl -u syschecker-updater`.
 
+**Install signed releases only (recommended):** on the same page under *Signatures → Set up …*. syschecker shows the
+command that creates the key; paste the public part, done. From then on the updater only installs tags with a valid
+signature.
+
 **By hand:**
 
 ```bash

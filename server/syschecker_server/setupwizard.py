@@ -83,7 +83,8 @@ def steps(db: Database, settings, username: str = "") -> list[dict]:
                  "ein – mit Sicherung vorher und automatischem Zurückgehen bei Problemen.",
          "done": bool(upd["configured"]) and bool(upd["connected"]), "optional": False,
          "href": "/settings/update", "action": "syschecker aktualisieren",
-         "detail": "Updater verbunden" if upd["connected"] else ("Updater meldet sich nicht" if upd["configured"]
+         "detail": ["Updater verbunden", "Nur signierte Releases" if upd["signatures"]
+                    else "Signaturprüfung noch nicht eingerichtet"] if upd["connected"] else ("Updater meldet sich nicht" if upd["configured"]
                                                                  else "Updater noch nicht eingerichtet")},
         {"key": "proxmox", "title": "Proxmox anbinden",
          "text": "VMs, Snapshots, Sicherungen und den Zustand der Nodes sehen; neue VMs per Bauplan fertig "

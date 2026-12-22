@@ -30,6 +30,6 @@
     <li>schreibt die Antwortdatei, bereinigt den Komponentenspeicher, startet sysprep</li>
   </ul>
   <p class="help">Nur die Antwortdatei: {% for k, v in EDITIONS.items() %}<a href="/windows/unattend.xml?edition={{ k }}" download>unattend-{{ k }}.xml</a>{{ ' · ' if not loop.last }}{% endfor %}.
-    Standardprogramme (Browser, PDF …) setzt man per GPO „Standardzuordnungs-Konfigurationsdatei“ – siehe <code>docs/windows.md</code>.</p>
+    Standardprogramme (Browser, PDF …) setzt man per GPO „Standardzuordnungs-Konfigurationsdatei“ – <a href="/help/handbuch/windows" target="_blank" rel="noopener">Anleitung Windows</a>.</p>
 </div></details>
 {% endblock %}

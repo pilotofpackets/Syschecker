@@ -17,6 +17,25 @@ sie über den Updater ein ([INSTALL.md → B6](../INSTALL.md#b6-syschecker-aktua
 | `dist/SHA256SUMS.sig` | SSH-Signatur der Prüfsummen (Namensraum `syschecker-release`) |
 | Docker-Image `syschecker:X.Y.Z` | nur wenn Docker läuft; mit `--image`/`--push` in eine Registry |
 
+## Kurzfassung: alles über die Oberfläche
+
+*Verwaltung → syschecker aktualisieren → Signaturen → Einrichten …* führt durch die Einrichtung: Schlüssel mit einem
+Befehl anlegen, den öffentlichen Teil einfügen, speichern. Der Updater übernimmt ihn innerhalb einer Minute nach
+`/etc/syschecker-release-signers` und bietet ab dann nur noch signierte Releases an. **Release signieren …** auf
+derselben Seite zeigt den fertigen Befehl (`tools/sign-release.sh`): Er legt den Tag für die Version auf `main` an oder
+signiert einen Tag nach, den es ohne Signatur schon gibt, und lädt ihn hoch.
+
+Übernommen wird der Schlüssel nur **einmal**. Hat der Host einen, ändert ihn nur noch root auf dem Host – ein
+übernommener syschecker-Server kann ihn also nicht austauschen:
+
+```bash
+sudo sh tools/install-updater.sh --signer "ssh-ed25519 AAAA…"
+```
+
+Per API: `PUT /api/v1/system/update/signers` mit `{"keys": "ssh-ed25519 AAAA…"}`; den Stand zeigt `signature_state` in
+`GET /api/v1/system/update` (`missing`, `pending`, `active`, `mismatch`, `problem`). Der Host braucht Git ab 2.34 und
+`ssh-keygen`; fehlt etwas, steht es auf der Seite.
+
 ## Release-Schlüssel einrichten (einmalig)
 
 Signiert wird mit einem **SSH-Schlüssel** (Ed25519) – kein GPG nötig, OpenSSH ab 8.2 und Git ab 2.34 reichen.
@@ -57,6 +76,8 @@ git -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile=syschecker-relea
 
 ## Updater: nur signierte Releases installieren
 
+Von Hand geht es auch, z. B. für mehrere Schlüssel oder automatisierte Installationen:
+
 ```bash
 cd System-Checker
 sudo sh tools/install-updater.sh --url https://syschecker.firma.lan --token upd_… --signers syschecker-release-signers
@@ -65,13 +86,14 @@ sudo sh tools/install-updater.sh --url https://syschecker.firma.lan --token upd_
 Die Datei landet in `/etc/syschecker-release-signers` (nicht im Repository – wer das Repository verändert, kann sie
 nicht austauschen). Der Updater
 
-- prüft jeden Tag mit `git verify-tag` gegen diese Datei,
+- prüft jeden Tag mit `git verify-tag` gegen diese Datei und ob der signierte Name zum Tag passt (ein altes Release
+  lässt sich so nicht unter neuer Nummer anbieten),
 - **meldet nur gültig signierte Releases** (die anderen stehen als Hinweis auf *Verwaltung → syschecker aktualisieren*),
 - prüft vor dem Installieren erneut und checkt **genau den geprüften Commit** aus; ist die Signatur ungültig, bricht
   er ab („Update abgelehnt“), ohne etwas zu verändern.
 
-Die Seite zeigt *Signaturen: nur signierte Releases* und an jedem Release *signiert*. Ohne `--signers` bleibt alles
-wie bisher (keine Prüfung, Hinweis „nicht geprüft“).
+Die Seite zeigt *Signaturen: nur signierte Releases* und an jedem Release *signiert*. Solange kein Schlüssel
+hinterlegt ist, wird nichts geprüft (Hinweis „nicht geprüft“). Erneutes Einrichten des Updaters behält den Schlüssel.
 
 Zusätzlich gilt weiterhin: Agents installieren neue Agent-Versionen nur mit gültiger **Ed25519-Signatur** – optional
 mit einem Offline-Schlüssel ([sicherheit.md → Agent-Updates](sicherheit.md#agent-updates-agent_update)).

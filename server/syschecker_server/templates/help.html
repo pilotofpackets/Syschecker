@@ -8,7 +8,7 @@
 {% endcall %}
 
 <nav class="help-jump" aria-label="Abschnitte">
-  <a href="#h-start">Erste Schritte</a><a href="#h-colors">Farben</a><a href="#h-areas">Bereiche</a><a href="#h-terms">Begriffe</a><a href="#h-faq">Häufige Fragen</a>
+  <a href="#h-start">Erste Schritte</a><a href="#h-colors">Farben</a><a href="#h-areas">Bereiche</a><a href="#h-manuals">Anleitungen</a><a href="#h-terms">Begriffe</a><a href="#h-faq">Häufige Fragen</a>
 </nav>
 
 <div id="help-all">
@@ -58,6 +58,17 @@
   {% endfor %}
 </section>
 
+<section class="help-sec" id="h-manuals" aria-labelledby="h-manuals-t">
+  <h2 id="h-manuals-t">Anleitungen</h2>
+  <p class="muted">Schritt für Schritt und ausführlich – direkt hier, ohne Internet.</p>
+  {% for g in manuals %}
+  <h3 class="help-area">{{ g.title }}</h3>
+  <div class="help-pages">
+    {% for d in g['items'] %}<a class="help-item help-manual" href="{{ d.href }}"><b>{{ d.title }}</b><span>{{ d.text }}</span></a>{% endfor %}
+  </div>
+  {% endfor %}
+</section>
+
 <section class="help-sec" id="h-terms" aria-labelledby="h-terms-t">
   <h2 id="h-terms-t">Begriffe von A bis Z</h2>
   <dl class="help-glossary">
@@ -76,7 +87,7 @@
 </div>
 <p class="help-none muted" id="help-none" hidden>Nichts gefunden. Versuch ein anderes Wort – oder schau unter „Häufige Fragen“.</p>
 
-<p class="muted help-docs">Ausführliche Anleitungen (Installation, Agents, Proxmox, API) stehen in der Dokumentation: <a href="https://github.com/pilotofpackets/System-Checker/blob/HEAD/README.md" target="_blank" rel="noopener">README</a> · <a href="https://github.com/pilotofpackets/System-Checker/blob/HEAD/INSTALL.md" target="_blank" rel="noopener">INSTALL.md</a> · <a href="/api/docs">API</a></p>
+<p class="muted help-docs">Für eigene Skripte: <a href="/api/docs">API-Dokumentation</a></p>
 
 <script>
 (function () {

@@ -6,8 +6,12 @@
 #
 # Optional: --mode compose|systemd (sonst erkannt), --compose-file deploy/docker-compose.yml, --venv /opt/…/venv,
 #           --service syschecker-server, --ca deploy/tls/ca.crt,
-#           --signers datei  nur signierte Releases installieren (allowed_signers mit den Release-Schlüsseln, siehe
-#                            docs/releases.md) – die Datei wird nach /etc/syschecker-release-signers kopiert
+#
+# Signierte Releases: Den Release-Schlüssel hinterlegst du in syschecker auf derselben Seite, der Updater übernimmt ihn
+# von selbst. Später ändern geht nur hier auf dem Host (Adresse und Token bleiben, wie sie sind):
+#   sudo sh tools/install-updater.sh --signer "ssh-ed25519 AAAA…"     diesem Schlüssel vertrauen (ersetzt die alten)
+#   sudo sh tools/install-updater.sh --signers datei                  mehrere, Format allowed_signers
+#
 # Entfernen: systemctl disable --now syschecker-updater.timer; rm /etc/systemd/system/syschecker-updater.*
 #            /etc/syschecker-updater.conf
 set -eu
@@ -18,7 +22,9 @@ cd "$(dirname "$0")/.."
 REPO_DIR=$(pwd)
 [ -d .git ] || fail "Kein Git-Repository – der Updater braucht eine Installation aus dem Repository (git clone)"
 
-URL=""; TOKEN=""; MODE=""; COMPOSE_FILE=""; VENV=""; SERVICE="syschecker-server"; CA=""; SIGNERS=""
+URL=""; TOKEN=""; MODE=""; COMPOSE_FILE=""; VENV=""; SERVICE=""; CA=""; SIGNERS=""; SIGNER=""
+CONF=/etc/syschecker-updater.conf
+old() { [ -f "$CONF" ] && sed -n "s/^$1=//p" "$CONF" | tail -n1; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --url) URL=$2; shift 2 ;;
@@ -29,9 +35,19 @@ while [ $# -gt 0 ]; do
         --service) SERVICE=$2; shift 2 ;;
         --ca) CA=$2; shift 2 ;;
         --signers) SIGNERS=$2; shift 2 ;;
+        --signer) SIGNER=$2; shift 2 ;;
         *) fail "Unbekannte Option: $1" ;;
     esac
 done
+# schon eingerichtet: was nicht angegeben ist, bleibt
+if [ -f "$CONF" ]; then
+    [ -n "$URL" ] || URL=$(old URL)
+    [ -n "$TOKEN" ] || TOKEN=$(old TOKEN)
+    [ -n "$MODE" ] || { MODE=$(old MODE); COMPOSE_FILE=${COMPOSE_FILE:-$(old COMPOSE_FILE)}; VENV=${VENV:-$(old VENV)}; }
+    [ -n "$CA" ] || CA=$(old CA_FILE)
+    [ -n "$SERVICE" ] || SERVICE=$(old SERVICE)
+fi
+SERVICE=${SERVICE:-syschecker-server}
 [ -n "$URL" ] && [ -n "$TOKEN" ] || fail "--url und --token angeben (Verwaltung → syschecker aktualisieren)"
 case "$TOKEN" in upd_*) ;; *) fail "Das Token beginnt mit upd_ – unter Verwaltung → syschecker aktualisieren erzeugen" ;; esac
 
@@ -59,10 +75,16 @@ if [ "$MODE" = systemd ] && [ -z "$VENV" ]; then
 fi
 [ -z "$CA" ] && [ -f deploy/tls/ca.crt ] && CA="$REPO_DIR/deploy/tls/ca.crt"
 
-ALLOWED_SIGNERS=""
-if [ -n "$SIGNERS" ]; then
+ALLOWED_SIGNERS=$(old ALLOWED_SIGNERS || true)          # erneutes Einrichten schaltet die Prüfung nie ab
+if [ -n "$SIGNER" ]; then
+    printf '%s\n' "$SIGNER" | grep -Eq '^(sk-)?(ssh|ecdsa)-[a-z0-9@.-]+ AAAA[A-Za-z0-9+/=]+( .*)?$' \
+        || fail "--signer erwartet einen öffentlichen SSH-Schlüssel (ssh-ed25519 AAAA…)"
+    printf 'release@syschecker namespaces="git,syschecker-release" %s\n' "$SIGNER" > /etc/syschecker-release-signers
+    chmod 644 /etc/syschecker-release-signers
+    ALLOWED_SIGNERS=/etc/syschecker-release-signers
+elif [ -n "$SIGNERS" ]; then
     [ -f "$SIGNERS" ] || fail "Datei $SIGNERS nicht gefunden"
-    grep -q 'ssh-' "$SIGNERS" || fail "$SIGNERS enthält keinen SSH-Schlüssel (Format: allowed_signers, siehe docs/releases.md)"
+    grep -q 'ssh-' "$SIGNERS" || fail "$SIGNERS enthält keinen SSH-Schlüssel (je Zeile: release@syschecker ssh-ed25519 AAAA…)"
     install -m 644 "$SIGNERS" /etc/syschecker-release-signers
     ALLOWED_SIGNERS=/etc/syschecker-release-signers
 fi

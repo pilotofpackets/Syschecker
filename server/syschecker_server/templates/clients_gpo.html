@@ -64,7 +64,7 @@ auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht
   <h3 id="macos">macOS-Clients</h3>
   <p>Auf dem Mac im Terminal (fragt nach dem Admin-Passwort) – oder in eurem <strong>MDM</strong> (Jamf, Intune, Mosyle, Kandji …) als Skript mit dem Parameter <code>--token …</code> verteilen:</p>
   <pre>{{ mac_oneliner }}</pre>
-  <p class="muted fs-sm">macOS wird immer als Client geführt. Ab macOS 12, keine Zusatzsoftware nötig. Steht der Mac aktiviert im AD und meldet sich aus einem Client-Netz, wird er wie Windows automatisch freigegeben. Anleitung: docs/macos.md.</p>
+  <p class="muted fs-sm">macOS wird immer als Client geführt. Ab macOS 12, keine Zusatzsoftware nötig. Steht der Mac aktiviert im AD und meldet sich aus einem Client-Netz, wird er wie Windows automatisch freigegeben. <a href="/help/handbuch/macos" target="_blank" rel="noopener">Anleitung macOS</a></p>
   <p class="muted fs-sm">Linux-Clients stehen meist nicht im AD und warten deshalb auf eine Freigabe – außer sie kommen per SSH-Push (dann hat ein Operator sie bewusst aufgenommen).</p>
 </div>
 {% endblock %}

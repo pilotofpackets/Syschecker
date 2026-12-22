@@ -10,7 +10,7 @@ set -eu
 DIR=${1:-dist}; SIGNERS=${2:-}
 fail() { printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
 [ -f "$DIR/SHA256SUMS" ] || fail "$DIR/SHA256SUMS fehlt"
-[ -n "$SIGNERS" ] && [ -f "$SIGNERS" ] || fail "allowed_signers-Datei angeben (siehe docs/releases.md)"
+[ -n "$SIGNERS" ] && [ -f "$SIGNERS" ] || fail "allowed_signers-Datei angeben (je Zeile: release@syschecker ssh-ed25519 AAAA…)"
 [ -f "$DIR/SHA256SUMS.sig" ] || fail "$DIR/SHA256SUMS.sig fehlt – das Release ist nicht signiert"
 ssh-keygen -Y verify -f "$SIGNERS" -I release@syschecker -n syschecker-release -s "$DIR/SHA256SUMS.sig" \
     < "$DIR/SHA256SUMS" || fail "Signatur ungültig"

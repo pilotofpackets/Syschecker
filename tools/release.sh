@@ -62,7 +62,7 @@ if [ -n "$SIGN_KEY" ]; then
     say "Tag $TAG angelegt und signiert"
 else
     printf 'syschecker %s\n\n%s\n' "$VERSION" "$NOTES" | git tag -a "$TAG" -F -
-    say "Tag $TAG angelegt (nicht signiert – mit --sign-key signieren, siehe docs/releases.md)"
+    say "Tag $TAG angelegt (nicht signiert – signieren und hochladen: sh tools/sign-release.sh $VERSION)"
 fi
 
 mkdir -p dist

@@ -9,14 +9,17 @@ Eingerichtet mit ``sudo sh tools/install-updater.sh --url https://… --token up
    Datenbank sichern → Tag auschecken → neu bauen/starten → warten, bis syschecker die neue Version meldet.
    Klappt das nicht innerhalb von 5 Minuten: zurück auf den vorigen Stand, neu starten, Fehler melden.
 
-Signierte Releases: Steht ``ALLOWED_SIGNERS=/etc/syschecker-release-signers`` in der Konfiguration (install-updater.sh
---signers), meldet und installiert der Updater nur Tags mit gültiger SSH-Signatur eines der dort eingetragenen
-Schlüssel (``git verify-tag``) und checkt genau den geprüften Commit aus. Die Datei liegt auf dem Host, nicht im
-Repository – wer das Repository verändert, kann sie nicht austauschen.
+Signierte Releases: Sobald unter Verwaltung → syschecker aktualisieren ein Release-Schlüssel hinterlegt ist, übernimmt
+der Updater ihn nach ``/etc/syschecker-release-signers`` und meldet und installiert nur noch Tags mit gültiger
+SSH-Signatur eines dieser Schlüssel (``git verify-tag``); ausgecheckt wird genau der geprüfte Commit. Übernommen wird
+nur einmal: Hat der Host Schlüssel, ändert sie nur noch root auf dem Host (install-updater.sh --signer). Wer das
+Repository oder den syschecker-Server verändert, kann sie also nicht austauschen.
 
 Nur Python-Standardbibliothek. Konfiguration: /etc/syschecker-updater.conf (KEY=Wert).
 """
 
+import base64
+import hashlib
 import json
 import os
 import pwd
@@ -31,6 +34,8 @@ import urllib.request
 CONF = os.environ.get("SYSCHECKER_UPDATER_CONF", "/etc/syschecker-updater.conf")
 TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 HEALTH_WAIT = 300
+SIGNERS_FILE = os.environ.get("SYSCHECKER_SIGNERS_FILE", "/etc/syschecker-release-signers")
+KEY_RE = re.compile(r"^(sk-)?(ssh|ecdsa)-[a-z0-9@.-]+ [A-Za-z0-9+/]+={0,3}$")
 
 
 def load_conf(path=CONF):
@@ -111,8 +116,68 @@ class Updater:
                          "-c", "gpg.ssh.allowedSignersFile=" + self.signers, "verify-tag", tag)
         if rc != 0:
             return False, None
+        # Name im signierten Tag: sonst ließe sich ein altes, gültig signiertes Release unter neuer Nummer anbieten
+        rc, name = self.git("for-each-ref", "--format=%(tag)", "refs/tags/" + tag)
+        if rc != 0 or name.strip() != tag:
+            return False, None
         rc, sha = self.git("rev-parse", tag + "^{commit}")
         return (True, sha.strip()) if rc == 0 else (False, None)
+
+    def can_verify(self):
+        """'' oder warum dieser Host keine SSH-Signaturen prüfen kann (Git ab 2.34 und ssh-keygen)."""
+        rc, out = self.git("--version")
+        m = re.search(r"(\d+)\.(\d+)", out)
+        if rc != 0 or not m or (int(m.group(1)), int(m.group(2))) < (2, 34):
+            return "Git auf dem syschecker-Host ist zu alt (%s) – nötig ist 2.34 oder neuer" % (
+                m.group(0) if m else "unbekannt")
+        try:
+            self.run(["ssh-keygen", "-?"])
+        except OSError:
+            return "Auf dem syschecker-Host fehlt ssh-keygen (Paket openssh-client)"
+        return ""
+
+    def adopt_signers(self, keys):
+        """Release-Schlüssel aus syschecker einmalig übernehmen. Gibt '' oder den Hinderungsgrund zurück."""
+        if self.signers or not isinstance(keys, list):
+            return ""
+        keys = [k for k in keys if isinstance(k, str) and KEY_RE.match(k)]
+        if not keys:
+            return ""
+        problem = self.can_verify()
+        if problem:
+            return problem
+        try:
+            write_file(SIGNERS_FILE, "".join(signer_line(k) for k in keys), 0o644)
+            save_conf("ALLOWED_SIGNERS", SIGNERS_FILE)
+        except OSError as e:
+            return "Schlüssel ließ sich nicht speichern: %s" % e
+        self.conf["ALLOWED_SIGNERS"] = SIGNERS_FILE
+        print("Release-Schlüssel übernommen (%s) – ab jetzt nur noch signierte Releases" % SIGNERS_FILE, flush=True)
+        return ""
+
+    def fingerprints(self):
+        """Fingerabdrücke der Schlüssel, denen dieser Host vertraut."""
+        out = []
+        try:
+            with open(self.signers) as fh:
+                for line in fh:
+                    m = re.search(r"(?:ssh|ecdsa)-\S+\s+(AAAA[A-Za-z0-9+/=]+)", line)
+                    if m and not line.startswith("#"):
+                        digest = hashlib.sha256(base64.b64decode(m.group(1))).digest()
+                        out.append("SHA256:" + base64.b64encode(digest).decode().rstrip("="))
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def repo_url(self):
+        """Adresse des Repositories als https (ohne Zugangsdaten) – für den Befehl zum Signieren."""
+        rc, out = self.git("remote", "get-url", "origin")
+        url = out.strip() if rc == 0 else ""
+        m = re.match(r"^(?:ssh://)?git@([^:/]+)(?::\d+/|[:/])(.+)$", url)
+        if m:
+            host = "github.com" if m.group(1) == "ssh.github.com" else m.group(1)
+            return "https://%s/%s" % (host, m.group(2))
+        return re.sub(r"^https://[^/@]*@", "https://", url) if url.startswith("https://") else ""
 
     # -- Releases --------------------------------------------------------
     def releases(self, current):
@@ -143,7 +208,10 @@ class Updater:
         poll = self.api("GET", "/api/v1/updater/poll")
         current = poll.get("current") or ""
         self.unsigned = []
-        body = {"available": self.releases(current), "signatures": bool(self.signers)}
+        problem = self.adopt_signers(poll.get("signers"))
+        body = {"available": self.releases(current), "signatures": bool(self.signers), "unsigned": self.unsigned,
+                "signer_fps": self.fingerprints() if self.signers else [], "signature_problem": problem,
+                "repo": self.repo_url()}
         if rc != 0:
             body["message"] = "git fetch fehlgeschlagen: " + out.strip()[-300:]
         elif self.unsigned:
@@ -247,6 +315,28 @@ class Updater:
             if self.report(state="rolled_back" if back else "failed", target=version, message=msg):
                 break
             self.sleep(10)
+
+
+def signer_line(key):
+    return 'release@syschecker namespaces="git,syschecker-release" %s\n' % key
+
+
+def write_file(path, text, mode):
+    """Datei in einem Zug ersetzen – nie halb geschrieben."""
+    tmp = path + ".neu"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def save_conf(key, value, path=None):
+    """Eine Einstellung in der Konfiguration setzen, der Rest bleibt."""
+    path = path or CONF
+    with open(path) as fh:
+        lines = [ln for ln in fh.read().splitlines() if ln.split("=", 1)[0].strip() != key]
+    write_file(path, "\n".join(lines + ["%s=%s" % (key, value)]) + "\n", 0o600)
 
 
 def section(changelog, version):

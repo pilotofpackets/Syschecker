@@ -29,6 +29,7 @@ dependencies = [
     "anyio>=4.16",
     "idna>=3.22",
     "certifi>=2026.11.20",
+    "markdown-it-py>=4.4",         # Handbuch im Produkt (manuals.py)
     "psycopg[binary]>=3.3.10",       # PostgreSQL statt SQLite (SYSCHECKER_DATABASE_URL, docs/standby.md)
 ]
 
@@ -43,6 +44,12 @@ where = ["server"]
 
 [tool.setuptools.package-data]
 syschecker_server = ["templates/*.html", "static/*", "locale/*.json"]
+
+# Handbuch im Produkt (manuals.py): liegt nach der Installation unter <venv>/share/syschecker
+[tool.setuptools.data-files]
+"share/syschecker" = ["INSTALL.md", "CHANGELOG.md"]
+"share/syschecker/docs" = ["docs/*.md"]
+"share/syschecker/docs/en" = ["docs/en/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

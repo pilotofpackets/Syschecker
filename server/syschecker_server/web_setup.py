@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import helpcontent, i18n, setupwizard
+from . import helpcontent, i18n, manuals, setupwizard
 from .db import Database
 from .deps import api_role, current_user, get_db, web_role
 from .web import redirect, render
@@ -49,11 +49,28 @@ def help_page(request: Request, user: str = Depends(web_role("viewer")), db: Dat
     setup = None
     if me.get("role") == "admin":
         setup = setupwizard.progress(setupwizard.steps(db, request.app.state.settings, user))
-    return render(request, "help.html", help=helpcontent.center(lang, me.get("role") or "viewer"), setup=setup)
+    role = me.get("role") or "viewer"
+    return render(request, "help.html", help=helpcontent.center(lang, role), setup=setup,
+                  manuals=manuals.index(lang, role))
 
 
 @router.get("/help/panel", response_class=HTMLResponse)
 def help_panel(request: Request, path: str = "/", user: str = Depends(web_role("viewer"))):
     """Inhalt der Hilfe-Seitenleiste zur Seite ``path`` (wird beim Öffnen nachgeladen)."""
-    lang = i18n.remember(request, current_user(request))
-    return render(request, "_help_panel.html", page_help=helpcontent.for_path(path[:300], lang))
+    me = current_user(request) or {}
+    lang = i18n.remember(request, me)
+    return render(request, "_help_panel.html", page_help=helpcontent.for_path(path[:300], lang),
+                  manual=manuals.link_for_page(helpcontent.key_for(path[:300]), lang, me.get("role") or "viewer"))
+
+
+@router.get("/help/handbuch/{slug}", response_class=HTMLResponse)
+def manual_page(request: Request, slug: str, user: str = Depends(web_role("viewer"))):
+    """Handbuch: eine Anleitung aus docs/ (manuals.py) – ohne Internet und ohne Zugriff auf das Repository."""
+    me = current_user(request) or {}
+    lang = i18n.remember(request, me)
+    role = me.get("role") or "viewer"
+    if slug not in manuals.MANUALS:
+        raise HTTPException(status_code=404, detail="Diese Anleitung gibt es nicht")
+    if not manuals.allowed(slug, role):
+        raise HTTPException(status_code=403, detail="Diese Anleitung ist nur für Admins")
+    return render(request, "manual.html", doc=manuals.page(slug, lang), manuals=manuals.index(lang, role))

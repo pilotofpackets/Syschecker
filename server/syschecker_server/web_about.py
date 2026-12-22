@@ -20,9 +20,10 @@ api = APIRouter(prefix="/api/v1", tags=["reports"])
 # Neu in dieser Version (kurz, für die Seite „Über“)
 def _changelog_text() -> str:
     """CHANGELOG.md der Installation: Repository (git-Installation) bzw. /app im Docker-Image."""
+    import sys
     from pathlib import Path
     for p in (Path(__file__).resolve().parents[2] / "CHANGELOG.md", Path.cwd() / "CHANGELOG.md",
-              Path("/app/CHANGELOG.md")):
+              Path("/app/CHANGELOG.md"), Path(sys.prefix) / "share" / "syschecker" / "CHANGELOG.md"):
         try:
             return p.read_text(encoding="utf-8")
         except OSError:

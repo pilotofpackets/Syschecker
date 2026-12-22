@@ -999,6 +999,21 @@ def system_update_request(body: dict = Body(...), user: str = Depends(api_role("
     return selfupdate.status(db)
 
 
+@router.put("/system/update/signers")
+def system_update_signers(body: dict = Body(...), user: str = Depends(api_role("admin")),
+                          db: Database = Depends(get_db)):
+    """Release-Schlüssel hinterlegen: {"keys": "ssh-ed25519 AAAA…"} (öffentliche SSH-Schlüssel, je Zeile einer). Der
+    Updater übernimmt sie beim nächsten Lauf und installiert danach nur noch damit signierte Releases. Hat der Host
+    schon Schlüssel, ändert sie nur ``tools/install-updater.sh --signer`` auf dem Host (``signature_state``:
+    ``mismatch``)."""
+    from . import selfupdate
+    try:
+        selfupdate.set_signers(db, str(body.get("keys") or ""), user)
+    except ValueError as e:
+        raise _bad(e)
+    return selfupdate.status(db)
+
+
 @router.post("/system/updater-token")
 def system_updater_token(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
     """Neues Token für den Updater (ersetzt ein altes) – nur einmal im Klartext; für tools/install-updater.sh."""
@@ -1018,7 +1033,8 @@ def _updater(request: Request, db: Database = Depends(get_db)) -> bool:
 
 @router.get("/updater/poll", tags=["updater"])
 def updater_poll(ok: bool = Depends(_updater), db: Database = Depends(get_db)):
-    """Für den Updater: ist ein Update angefordert? -> {"update": "0.14.0" | null, "current": "0.13.0"}"""
+    """Für den Updater: ist ein Update angefordert? -> {"update": "0.14.0" | null, "current": "0.13.0"}
+    (mit ``signers``, wenn Release-Schlüssel hinterlegt sind)"""
     from . import selfupdate
     return selfupdate.poll(db)
 

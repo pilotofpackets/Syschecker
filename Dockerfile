@@ -13,7 +13,8 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY pyproject.toml ./
+COPY pyproject.toml CHANGELOG.md INSTALL.md ./
+COPY docs ./docs
 COPY server ./server
 COPY agent ./agent
 RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir . && useradd -r -u 10001 syschecker && mkdir -p /data && chown syschecker /data

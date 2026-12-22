@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**448 endpoints.**
+**449 endpoints.**
 
 ## Agents and setup
 
@@ -532,6 +532,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/system/sbom` | admin | Software bill of materials (SBOM, CycloneDX 1.5 JSON) of this installation: Python packages of the runtime, operating system packages (Debian in the Docker image) and the shipped agents with SHA-256 – for Grype, Trivy, D |
 | GET | `/api/v1/system/update` | admin | Installed version, newer releases with changelog, whether the updater is running, state of an update. |
 | POST | `/api/v1/system/update` | admin | Request an update to a newer release: {"version": "0.14.0"}. The updater picks it up within a minute (back up the database, check out the tag, restart, verify – on failure back to the previous version). While backups, re |
+| PUT | `/api/v1/system/update/signers` | admin | Store release keys: {"keys": "ssh-ed25519 AAAA…"} (public SSH keys, one per line). The updater adopts them on its next run and from then on only installs releases signed with them. If the host already has keys, only ``to |
 | POST | `/api/v1/system/updater-token` | admin | New token for the updater (replaces an old one) – shown in plain text only once; for tools/install-updater.sh. |
 | GET | `/api/v1/tasks` | viewer | Server tasks: what syschecker runs itself (VM backup plans, “back up now”, restores, moves, VM actions, snapshots, backup of syschecker, updates) – without log; ``status`` = running / success / failed / cancelled. Shown  |
 | DELETE | `/api/v1/tasks/{task_id}` | admin | Delete a failed or cancelled server task with its log (admin). 409 while it is running, if it succeeded, or while something still has to be cleaned up for it (test VM, fetched file). |
@@ -540,7 +541,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/tasks/{task_id}/resolve` | operator | Mark a failed server task as done (``resolved_by`` = who). 409 if not failed or already done. |
 | GET | `/api/v1/update-guards` | viewer | Checked Docker/Git updates (newest first): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, plus snapshot, checks, job IDs (update, check, check after rollback), message an |
 | POST | `/api/v1/updater/backup` | signed in | For the updater: back up the database before the update (like Administration → Backup). |
-| GET | `/api/v1/updater/poll` | signed in | For the updater: has an update been requested? -> {"update": "0.14.0" / null, "current": "0.13.0"} |
+| GET | `/api/v1/updater/poll` | signed in | For the updater: has an update been requested? -> {"update": "0.14.0" / null, "current": "0.13.0"} (with ``signers`` if release keys are stored) |
 | POST | `/api/v1/updater/status` | signed in | For the updater: mode, available releases with changelog and progress of an update ({"state": "running" / "ok" / "failed" / "rolled_back", "target", "message", "log"}). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Restore tests (newest first), optionally for one VM: ok, backup (volid, time), duration, result. |
 | GET | `/api/v1/windows/prepare-template.ps1` | viewer | Script that prepares a Windows VM as a template (edition: win11 or server) – like the download under Administration → Windows → Prepare template. |

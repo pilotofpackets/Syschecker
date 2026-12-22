@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**787 Routen**, davon 453 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 416 API · 315 Weboberfläche.
+**790 Routen**, davon 455 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 417 API · 317 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -437,6 +437,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/api/v1/system/sbom` | web | admin |
 | GET | `/api/v1/system/update` | web | admin |
 | POST | `/api/v1/system/update` | web | admin |
+| PUT | `/api/v1/system/update/signers` | web | admin |
 | POST | `/api/v1/system/updater-token` | web | admin |
 | GET | `/api/v1/tasks` | web | viewer |
 | DELETE | `/api/v1/tasks/{task_id}` | web | admin |
@@ -570,6 +571,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/groups/{gid}/team` | web | admin |
 | GET | `/health` | web | viewer |
 | GET | `/help` | web | viewer |
+| GET | `/help/handbuch/{slug}` | web | viewer |
 | GET | `/help/panel` | web | viewer |
 | GET | `/hosts/{host_id}` | web | viewer |
 | POST | `/hosts/{host_id}/apply/{what}` | web | operator |
@@ -747,6 +749,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/settings/server` | web | admin |
 | GET | `/settings/update` | web | admin |
 | POST | `/settings/update` | web | admin |
+| POST | `/settings/update/signers` | web | admin |
 | POST | `/settings/update/token` | web | admin |
 | GET | `/settings/windows` | web | admin |
 | POST | `/settings/windows` | web | admin |

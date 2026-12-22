@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ doc.title }}{% endblock %}
+{% block content %}
+{{ m.page_head(doc.title, doc.text, back=('/help#h-manuals', 'Anleitungen')) }}
+{% if doc.only_german %}{{ m.hint('Diese Anleitung gibt es bisher nur auf Deutsch.', 'info') }}{% endif %}
+<div class="manual-layout">
+  {% if doc.toc|length > 1 %}
+  <details class="manual-toc" open><summary>Inhalt</summary>
+    <ol>{% for t in doc.toc %}<li><a href="#{{ t.id }}">{{ t.text }}</a></li>{% endfor %}</ol></details>
+  {% endif %}
+  <article class="panel manual" lang="{{ doc.lang }}">{{ doc.html }}</article>
+</div>
+<script>
+(function () {
+  var toc = document.querySelector('.manual-toc');
+  if (toc && window.matchMedia('(max-width: 900px)').matches) toc.open = false;       // Handy: Inhalt zugeklappt
+})();
+</script>
+{% endblock %}

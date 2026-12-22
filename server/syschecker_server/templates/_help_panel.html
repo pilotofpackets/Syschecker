@@ -17,6 +17,7 @@
     <p class="help-what">Für diese Seite gibt es keine eigene Erklärung. Im Hilfe-Center findest du alle Bereiche, die wichtigsten Begriffe und Antworten auf häufige Fragen.</p>
     {% endif %}
     <div class="help-more">
+      {% if manual %}<a class="help-card" href="{{ manual.href }}" target="_blank" rel="noopener"><span class="help-card-ico">📘</span><span><b>Anleitung: {{ manual.title }}</b><small>{{ manual.text }}</small></span></a>{% endif %}
       <a class="help-card" href="/help"><span class="help-card-ico">📖</span><span><b>Hilfe-Center</b><small>Erste Schritte, alle Bereiche, Begriffe, häufige Fragen</small></span></a>
       {% if can('admin') %}<a class="help-card" href="/setup"><span class="help-card-ico">🧭</span><span><b>Einrichtung</b><small>Was nach der Installation zu tun ist – Schritt für Schritt</small></span></a>{% endif %}
     </div>

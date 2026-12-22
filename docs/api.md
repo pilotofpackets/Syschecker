@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**448 Endpunkte.**
+**449 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -532,6 +532,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/system/sbom` | admin | Software-Stückliste (SBOM, CycloneDX 1.5 JSON) dieser Installation: Python-Pakete der Laufzeitumgebung, Betriebssystem-Pakete (Debian im Docker-Image) und die ausgelieferten Agents mit SHA-256 – für Grype, Trivy, Depende |
 | GET | `/api/v1/system/update` | admin | Installierte Version, neuere Releases mit Changelog, ob der Updater läuft, Zustand eines Updates. |
 | POST | `/api/v1/system/update` | admin | Update auf ein neueres Release anfordern: {"version": "0.14.0"}. Der Updater holt es innerhalb einer Minute ab (Datenbank sichern, Tag auschecken, neu starten, prüfen – bei einem Fehler zurück auf die vorige Version). La |
+| PUT | `/api/v1/system/update/signers` | admin | Release-Schlüssel hinterlegen: {"keys": "ssh-ed25519 AAAA…"} (öffentliche SSH-Schlüssel, je Zeile einer). Der Updater übernimmt sie beim nächsten Lauf und installiert danach nur noch damit signierte Releases. Hat der Hos |
 | POST | `/api/v1/system/updater-token` | admin | Neues Token für den Updater (ersetzt ein altes) – nur einmal im Klartext; für tools/install-updater.sh. |
 | GET | `/api/v1/tasks` | viewer | Server-Aufgaben: was syschecker selbst ausführt (VM-Sicherungspläne, „Jetzt sichern“, Wiederherstellen, Umzug, VM-Aktionen, Snapshots, Backup von syschecker, Updates) – ohne Protokoll; ``status`` = running / success / fa |
 | DELETE | `/api/v1/tasks/{task_id}` | admin | Fehlgeschlagene oder abgebrochene Server-Aufgabe samt Protokoll löschen (admin). 409, solange sie läuft, erfolgreich war oder zu ihr noch etwas aufzuräumen ist (Test-VM, geholte Datei). |
@@ -540,7 +541,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/tasks/{task_id}/resolve` | operator | Fehlgeschlagene Server-Aufgabe als erledigt markieren (``resolved_by`` = wer). 409, wenn nicht fehlgeschlagen oder schon erledigt. |
 | GET | `/api/v1/update-guards` | viewer | Geprüfte Docker-/Git-Updates (neueste zuerst): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, dazu Snapshot, Prüfungen, Job-IDs (Update, Prüfung, Prüfung nach dem Zurücks |
 | POST | `/api/v1/updater/backup` | angemeldet | Für den Updater: vor dem Update die Datenbank sichern (wie Verwaltung → Sicherung). |
-| GET | `/api/v1/updater/poll` | angemeldet | Für den Updater: ist ein Update angefordert? -> {"update": "0.14.0" / null, "current": "0.13.0"} |
+| GET | `/api/v1/updater/poll` | angemeldet | Für den Updater: ist ein Update angefordert? -> {"update": "0.14.0" / null, "current": "0.13.0"} (mit ``signers``, wenn Release-Schlüssel hinterlegt sind) |
 | POST | `/api/v1/updater/status` | angemeldet | Für den Updater: Modus, verfügbare Releases mit Changelog und Fortschritt eines Updates ({"state": "running" / "ok" / "failed" / "rolled_back", "target", "message", "log"}). |
 | GET | `/api/v1/vm-restore-tests` | viewer | Wiederherstellungstests (neueste zuerst), optional für eine VM: ok, Backup (volid, Zeit), Dauer, Ergebnis. |
 | GET | `/api/v1/windows/prepare-template.ps1` | viewer | Skript, das eine Windows-VM als Vorlage vorbereitet (edition: win11 oder server) – wie der Download unter Verwaltung → Windows → Template vorbereiten. |

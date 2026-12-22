@@ -7,6 +7,20 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Signaturprüfung für Updates direkt einrichten:** *Verwaltung → syschecker aktualisieren → Signaturen → Einrichten …*
+  führt durch alles: Schlüssel anlegen, öffentlichen Teil einfügen, fertig. Der Updater übernimmt den Schlüssel von
+  selbst und merkt ihn sich fest auf dem Host; danach installiert syschecker nur noch signierte Releases. *Release
+  signieren …* zeigt den fertigen Befehl (`tools/sign-release.sh`). Fehlt einem Release die Signatur, steht es dort mit
+  der Lösung. API: `PUT /api/v1/system/update/signers`.
+- **Handbuch im Produkt:** Alle Anleitungen stehen jetzt unter *Hilfe → Anleitungen* und lassen sich ohne Internet und
+  ohne Zugriff auf das Repository lesen. Die Hilfe jeder Seite (❓) verlinkt die passende. Verweise auf Dateien wie
+  `docs/git.md` gibt es in der Oberfläche nicht mehr.
+
+### Sicherheit
+- Der Updater prüft bei signierten Releases auch, ob der signierte Name zum Tag passt: Ein altes, gültig signiertes
+  Release lässt sich nicht mehr unter neuer Nummer unterschieben.
+
 ## [0.14.1] – 2026-12-22
 
 ### Sicherheit

@@ -121,6 +121,21 @@ def update_page(request: Request, user: str = Depends(web_role("admin")), db: Da
     return render(request, "settings_update.html", st=selfupdate.status(db), token=None, url=base_url(request))
 
 
+@router.post("/settings/update/signers", response_class=HTMLResponse)
+def update_signers(request: Request, keys: str = Form(""), user: str = Depends(web_role("admin")),
+                   db: Database = Depends(get_db)):
+    from . import selfupdate
+    from .provisioning import base_url
+    try:
+        selfupdate.set_signers(db, keys, user)
+    except ValueError as e:                        # Eingabe behalten, Dialog wieder öffnen
+        return render(request, "settings_update.html", st=selfupdate.status(db), token=None, url=base_url(request),
+                      sign_error=str(e),
+                      sign_input="" if "PRIVATE KEY" in keys else keys[:4000])
+    return redirect("/settings/update", msg="Schlüssel gespeichert – der Updater prüft ab dem nächsten Lauf "
+                                            "(innerhalb einer Minute) jede Signatur")
+
+
 @router.post("/settings/update")
 def update_request(version: str = Form(...), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     from . import selfupdate

@@ -47,13 +47,13 @@ powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token 
   <div class="help mt-8"><strong>Arbeitsplatz-Rechner</strong> (erscheint unter Clients, Client-Token)</div>
   <pre>Invoke-WebRequest '{{ base }}/windows/install-agent.ps1' -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
 powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token '{{ client_token }}'</pre>
-  <p class="muted fs-13" style="margin-bottom:0">Viele Rechner auf einmal: <a href="/clients/gpo">Clients → per GPO-Skript</a> (Computer-Startskript in der Domäne). Nutzt syschecker eine interne CA, muss sie vorher auf dem Rechner vertrauenswürdig sein (GPO oder <code>certutil -addstore Root ca.crt</code>, CA unter <a href="{{ base }}/ca.crt">/ca.crt</a>). Mehr: <code>docs/windows.md</code>.</p>
+  <p class="muted fs-13" style="margin-bottom:0">Viele Rechner auf einmal: <a href="/clients/gpo">Clients → per GPO-Skript</a> (Computer-Startskript in der Domäne). Nutzt syschecker eine interne CA, muss sie vorher auf dem Rechner vertrauenswürdig sein (GPO oder <code>certutil -addstore Root ca.crt</code>, CA unter <a href="{{ base }}/ca.crt">/ca.crt</a>). <a href="/help/handbuch/windows" target="_blank" rel="noopener">Anleitung Windows</a></p>
 </div>
 
 <div class="panel">
   {{ m.sec_head('Bestehender Mac', 'macOS 12 oder neuer: im Terminal ausführen (fragt nach dem Admin-Passwort). Macs erscheinen unter Clients.') }}
   <pre>curl -fsSL '{{ base }}/macos/install.sh' | sudo sh -s -- --token '{{ client_token }}'</pre>
-  <p class="muted fs-13" style="margin-bottom:0">Per MDM (Jamf Pro, Intune, Mosyle, Kandji …): <code>{{ base }}/macos/install.sh</code> als Skript hinterlegen, Parameter <code>--token</code> wie oben, als root ausführen. Mehr: <code>docs/macos.md</code>.</p>
+  <p class="muted fs-13" style="margin-bottom:0">Per MDM (Jamf Pro, Intune, Mosyle, Kandji …): <code>{{ base }}/macos/install.sh</code> als Skript hinterlegen, Parameter <code>--token</code> wie oben, als root ausführen. <a href="/help/handbuch/macos" target="_blank" rel="noopener">Anleitung macOS</a></p>
 </div>
 
 <div class="panel">
@@ -115,7 +115,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   {{ m.sec_head('PXE (iPXE)', 'Installation über das Netzwerk – ideal für viele physische Maschinen.') }}
   <p>Netboot-Dateien: {% if boot_trees %}{% for b in boot_trees %}<code>/boot/{{ b }}</code> {% endfor %}{% else %}<span class="badge warn">noch keine</span> – <code>./tools/prepare-netboot.sh</code> ausführen{% endif %}</p>
   <p>DHCP so konfigurieren, dass iPXE-Clients diese URL als Bootdatei laden – oder ein iPXE mit eingebettetem Skript bauen
-  (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Beispiele: <code>deploy/pxe/dnsmasq.conf</code>, <code>docs/pxe.md</code>.</p>
+  (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Mit Beispielen: <a href="/help/handbuch/pxe" target="_blank" rel="noopener">Anleitung PXE</a></p>
   <pre>{{ base }}/provision/{{ enroll_token }}/ipxe</pre>
   <dl class="facts settings-facts">
     <dt>Standard-Profil</dt><dd class="fact-edit"><span>{{ default_profile or '–' }}</span>{% if can('admin') %}<button type="button" class="small secondary" data-open="dlg-pxe">Ändern …</button>{% endif %}</dd>
@@ -239,7 +239,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
       <div class="muted fs-sm">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler aus dem Reiter <a href="#existing">Bestehende Maschine</a> ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>
   </table>
   <p class="muted">Der Agent installiert eine neue Version nur, wenn die Ed25519-Signatur zum Schlüssel passt, den er bei der Installation erhalten hat,
-  und nie eine ältere Version. Mehr Sicherheit: Offline-Schlüssel, siehe <code>docs/sicherheit.md</code>.</p>
+  und nie eine ältere Version. Mehr Sicherheit: Offline-Schlüssel{% if can('admin') %} – <a href="/help/handbuch/sicherheit#agent-updates-agent_update" target="_blank" rel="noopener">Anleitung</a>{% endif %}.</p>
 </div>
 
 </section>

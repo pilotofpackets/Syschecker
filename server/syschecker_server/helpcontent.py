@@ -455,7 +455,17 @@ PAGES: dict[str, Page] = {
           "The updater installs new versions at the push of a button – with a backup beforehand and automatic rollback "
           "if something fails."),
         steps=(T("Einmal „Updater einrichten“ und den angezeigten Befehl auf dem syschecker-Server ausführen.",
-                 "Click “Set up updater” once and run the command shown on the syschecker server."),),
+                 "Click “Set up updater” once and run the command shown on the syschecker server."),
+               T("Unter „Signaturen“ auf „Einrichten …“ klicken: Schlüssel anlegen, den öffentlichen Teil einfügen, fertig.",
+                 "Under “Signatures” click “Set up …”: create a key, paste the public part, done."),
+               T("Ein neues Release gibst du mit „Release signieren …“ frei; der fertige Befehl steht dort.",
+                 "Approve a new release with “Sign release …”; the finished command is shown there.")),
+        tips=(T("Die Signatur stellt sicher, dass nur Versionen installiert werden, die mit deinem Schlüssel freigegeben "
+                "sind – selbst wenn jemand das Repository verändert.",
+                "The signature makes sure that only versions approved with your key are installed – even if someone "
+                "tampers with the repository."),
+              T("Den Schlüssel, dem der Host einmal vertraut, kann nur noch root auf dem Host ändern.",
+                "Once the host trusts a key, only root on the host can change it.")),
         role="admin"),
     "/setup": P("admin", T("Einrichtung", "Setup"),
         T("Was nach der Installation zu tun ist – Schritt für Schritt. syschecker erkennt selbst, was erledigt ist.",
