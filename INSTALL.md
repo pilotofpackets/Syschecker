@@ -331,7 +331,7 @@ Standardmäßig liegt alles in einer SQLite-Datei – das reicht für einen Serv
 
 ### B6. syschecker aktualisieren
 
-syschecker erscheint in **Releases** (Git-Tags `v0.15.0`, `v0.16.0` …, Änderungen in [CHANGELOG.md](CHANGELOG.md)).
+syschecker erscheint in **Releases** (Git-Tags `v0.16.0`, `v0.16.1` …, Änderungen in [CHANGELOG.md](CHANGELOG.md)).
 
 **Mit dem Update-Knopf (empfohlen):** Einmal den Updater einrichten – *Verwaltung → syschecker aktualisieren →
 Updater einrichten* zeigt den Befehl mit Adresse und Token:
@@ -343,7 +343,7 @@ sudo sh tools/install-updater.sh --url https://syschecker.firma.lan --token upd_
 
 Er läuft danach als systemd-Timer jede Minute (`systemctl status syschecker-updater.timer`), holt die Tags aus dem
 Repository und meldet neue Releases samt Changelog. Auf der Seite dann
-**Auf 0.16.0 aktualisieren**: Der Updater sichert die Datenbank, checkt das Release aus, baut und startet neu und
+**Auf 0.16.1 aktualisieren**: Der Updater sichert die Datenbank, checkt das Release aus, baut und startet neu und
 wartet, bis syschecker die neue Version meldet. Klappt das nicht innerhalb von 5 Minuten, geht er automatisch auf die
 vorige Version zurück. Ablauf und Ergebnis stehen auf der Seite und als Meldung („syschecker aktualisiert“ bzw.
 „Update fehlgeschlagen“). Er erkennt selbst, ob syschecker mit Docker Compose oder als systemd-Dienst läuft
@@ -354,7 +354,7 @@ vorige Version zurück. Ablauf und Ergebnis stehen auf der Seite und als Meldung
 **Von Hand:**
 
 ```bash
-cd syschecker && git fetch --tags && git checkout v0.16.0
+cd syschecker && git fetch --tags && git checkout v0.16.1
 sudo docker compose -f deploy/docker-compose.yml pull --ignore-buildable
 sudo docker compose -f deploy/docker-compose.yml build --pull
 sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans

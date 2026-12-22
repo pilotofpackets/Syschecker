@@ -7,6 +7,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.16.1] – 2026-12-22
+
 ### Behoben
 - **Git-Projekt aktualisieren** scheiterte gelegentlich mit „Cannot fast-forward to multiple branches“, obwohl nichts
   auseinandergelaufen war: Zur gleichen Zeit hatte ein anderer Vorgang im selben Verzeichnis geholt, bei syschecker
