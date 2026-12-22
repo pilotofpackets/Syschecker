@@ -1793,14 +1793,8 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
     """Alle Aktivitäten: Aufträge an die Agents und Server-Aufgaben (VM-Sicherung, Wiederherstellen, Umzug …)."""
     from . import tasks as tasks_mod
     from .scheduling import annotate_jobs
-    rows = annotate_jobs(db, db.list_jobs(limit=300, include_active=True)) if area != "server" else []
     hide_git = db.get_setting(f"jobs_hide_git:{user}") == "1"   # „Git-Projekt abgleichen“ ausblenden (je Benutzer)
-    if hide_git:                         # nur abgeschlossene – was wartet oder läuft, bleibt sichtbar
-        done_git = lambda j: j["type"] == "git_status" and j["status"] not in ("pending", "running", "retry")  # noqa: E731
-        hidden_git = sum(1 for j in rows if done_git(j))
-        rows = [j for j in rows if not done_git(j)]
-    else:
-        hidden_git = 0
+    rows = annotate_jobs(db, db.list_jobs(limit=300, include_active=True, hide_git=hide_git)) if area != "server" else []
     if area != "hosts":
         for t in tasks_mod.recent(db, 300):
             rows.append({"task": True, "id": t["id"], "type": t["kind"], "title": t["title"], "status": t["status"],
@@ -1825,7 +1819,7 @@ def jobs(request: Request, role: str = "server", status: str = "", q: str = "", 
                 or ql in JOB_TYPES.get(j["type"], "").lower() or ql == str(j["id"])
                 or ql in (j.get("title") or "").lower() or ql in (j.get("kind_label") or "").lower()]
     return render(request, "jobs.html", jobs=rows, counts=counts, status=status, q=q, area=area,
-                  profiles=db.list_profiles(), hide_git=hide_git, hidden_git=hidden_git,
+                  profiles=db.list_profiles(), hide_git=hide_git,
                   bulk_role=role if role in ROLE_FILTERS else "server", BULK_ACTIONS=BULK_ACTIONS,
                   BULK_MORE=BULK_MORE, BULK_TARGETS=BULK_TARGETS)
 

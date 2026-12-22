@@ -10,7 +10,7 @@ RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # "12345678901234567890"
 
 def recovery_codes(html: str) -> list[str]:
     """Wiederherstellungscodes nur aus dem angezeigten Codes-Block (nicht aus Skripten der Seite)."""
-    block = html.split("Wiederherstellungscodes", 1)[-1].split("<pre>", 1)[-1].split("</pre>", 1)[0]
+    block = html.split("Wiederherstellungscodes", 1)[-1].split("<pre data-once>", 1)[-1].split("</pre>", 1)[0]
     return re.findall(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", block)
 
 

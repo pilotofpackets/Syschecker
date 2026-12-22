@@ -23,6 +23,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - Knöpfe und Menüpunkte enden nicht mehr mit „…“.
 
 ### Behoben
+- Jobs → *Git-Abgleiche ausblenden*: blendet auch laufende und wiederholte automatische Abgleiche aus. Sie verdrängen
+  auch keine anderen Jobs mehr aus der Liste (bisher zählten sie beim Limit von 300 mit).
 - Zeiten in der Zeitzone des Browsers: Die Automatik griff nie, angezeigt wurde immer die Zeitzone des Servers.
 - Nur einmal gezeigte Tokens und Wiederherstellungscodes verschwinden nicht mehr durch die automatische Aktualisierung.
 - Testnachricht per E-Mail ohne SMTP-Server oder Empfänger meldet jetzt, was fehlt.

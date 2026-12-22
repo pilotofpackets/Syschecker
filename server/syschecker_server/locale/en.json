@@ -5526,6 +5526,8 @@
   "keine Meldungen während geplanter Arbeiten": "no alerts during planned work"
  },
  "html": {
+  "Nur die Anzeige – die Abgleiche laufen weiter. Ein Abgleich, der hängt, erscheint trotzdem.": "Display only – the syncs keep running. A sync that is stuck is shown anyway.",
+  "· Git-Abgleiche ausgeblendet": "· Git syncs hidden",
   "(gesetzt)": "(set)",
   "Adresse festlegen": "Set address",
   "Adresse von syschecker": "Address of syschecker",

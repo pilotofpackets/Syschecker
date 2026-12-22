@@ -93,7 +93,8 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
   Zeitüberschreitung erkennen, „erneut ausführen“; ein Fehlschlag gilt als erledigt, wenn die Wiederholung klappt –
   oder von Hand **als erledigt markiert** (einzeln oder alle auf einmal); **löschen** für Admins. [README → Jobs](../README.md#jobs)
   Laufende Sicherungen und Wiederherstellungstests lassen sich **abbrechen** (laufende Proxmox-Sicherung wird gestoppt).
-  „Git-Abgleiche ausblenden“ blendet nur abgeschlossene Abgleiche aus; wartende und laufende Jobs bleiben immer sichtbar.
+  „Git-Abgleiche ausblenden“ blendet die Abgleiche aus, auch laufende und wiederholte. Sichtbar bleibt nur, was du selbst
+  gestartet hast und noch läuft, und ein Abgleich, der länger als 15 Minuten hängt.
 - **VM gesperrt (Backup läuft):** Update-Jobs warten, bis das Backup fertig ist, statt zu scheitern; früher so
   gescheiterte Jobs werden einmal automatisch wiederholt. [proxmox.md](proxmox.md#7-sicherheitsnetz-snapshot-vor-updates-backup-vor-dem-neu-aufsetzen)
 

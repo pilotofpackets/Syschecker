@@ -140,7 +140,7 @@ def test_rollout_verifies_each_host_and_stops(app, client, web):
     assert db.one("SELECT state FROM rollouts WHERE id = ?", (rid,))["state"] == "paused"
     assert states(db, rid)[p3] == "waiting"                                      # rp-03 bleibt unberührt
     page = web.get(f"/rollouts/{rid}").text
-    assert "Funktionsprüfung fehlgeschlagen" in page and "nginx.service: failed" in page and "Prüfung #" in page
+    assert "Funktionsprüfung fehlgeschlagen" in page and "nginx.service: failed" in page and ">Prüfung</a>" in page
     assert "vorher laufende Dienste" in page
 
 

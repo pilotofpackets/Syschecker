@@ -93,7 +93,8 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 - **All activities under Jobs:** agent jobs **and** server tasks (VM backup, snapshots, restore, move, backup,
   update, loading CIS content) with status, trigger and log; cancel, detect timeouts, "run again"; a failure counts
   as resolved once the retry succeeds. Running backups and restore tests can be **cancelled** (a running Proxmox
-  backup is stopped). "Hide Git syncs" only hides finished syncs; waiting and running jobs always stay visible.
+  backup is stopped). "Hide Git syncs" hides the syncs, including running and repeated ones. Only those you
+  started yourself and that are still running stay visible, and a sync that has been stuck for more than 15 minutes.
 - **VM locked (backup running):** update jobs wait until the backup has finished instead of failing; jobs that
   failed this way earlier are retried once automatically. [proxmox.md](proxmox.md#7-safety-net-snapshot-before-updates-backup-before-rebuilding)
 
