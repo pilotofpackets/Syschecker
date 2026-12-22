@@ -11,9 +11,9 @@
   <form method="post" action="/git/sets" class="form-sheet" id="gitsetform">
     {% if form_error %}<div class="flash error" role="alert">{{ form_error }}</div>{% endif %}
     <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Welches Repository?</div>
-      <label class="field">Adresse<input name="url" id="gs_url" required autofocus value="{{ g.url }}" placeholder="https://github.com/firma/webseite.git" autocomplete="off" spellcheck="false">
-        <span class="fhint" id="gs_pub">Öffentlich: https-Adresse, wird sofort geklont. Privat: SSH-Adresse (<code>git@github.com:firma/webseite.git</code>), dann legt jede Maschine ihren eigenen Deploy-Key an.</span></label>
-      <label class="field">Verzeichnis auf den Maschinen<input name="path" id="gs_path" value="{{ g.path }}" placeholder="/srv/webseite" autocomplete="off" spellcheck="false">
+      <label class="field">Adresse<input name="url" data-git-url required autofocus value="{{ g.url }}" placeholder="https://github.com/firma/webseite.git" autocomplete="off" spellcheck="false">
+        <span class="fhint">Öffentlich: https-Adresse, wird sofort geklont. Privat: SSH-Adresse (<code>git@github.com:firma/webseite.git</code>), dann legt jede Maschine ihren eigenen Deploy-Key an.</span></label>
+      <label class="field">Verzeichnis auf den Maschinen<input name="path" data-git-path="/srv" value="{{ g.path }}" placeholder="/srv/webseite" autocomplete="off" spellcheck="false">
         <span class="fhint">Leer = <code>/srv/</code> und der Name des Repositorys. Fehlt die Freigabe für das Verzeichnis, richtet syschecker sie mit ein.</span></label>
     </div></div>
     <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Auf welchen Maschinen?</div>
@@ -21,24 +21,12 @@
     </div></div>
     <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Wie soll aktualisiert werden?</div>
       {% include "_git_rolling.html" %}
-      <details class="fold" {{ 'open' if details }}><summary>Benutzer, Branch, Startskript, Automatik, Funktionsprüfung</summary><div class="fold-body">
-        {% include "_git_form.html" %}
-      </div></details>
+      {% set with_clone = true %}{% include "_git_form.html" %}
     </div></div>
-    <div class="form-actions"><button type="submit">Auf allen einrichten</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+    <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Auf allen einrichten</button></div>
   </form>
 {% endcall %}
-<script>
-(function () {   // Verzeichnis aus der Adresse vorschlagen
-  var url = document.getElementById('gs_url'), path = document.getElementById('gs_path');
-  if (!url || !path) return;
-  function upd() {
-    var t = url.value.trim().replace(/\/+$/, '').split(/[\/:]/).pop().replace(/\.git$/, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '');
-    path.placeholder = '/srv/' + (t || 'webseite');
-  }
-  url.addEventListener('input', upd); upd();
-})();
-</script>
+{% include "_git_path_js.html" %}
 {% endif %}
 <div class="kpis kpis-4 kv-conv">
   {% for key, label, cls in [('current', 'aktuell', 'ok'), ('behind', 'neuer Stand verfügbar', 'warn'), ('dirty', 'lokale Änderungen', 'warn'), ('error', 'Fehler', 'crit'), ('unknown', 'noch nicht geprüft', '')] %}

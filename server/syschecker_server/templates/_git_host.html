@@ -1,7 +1,12 @@
 {# Reiter „Git“ eines Hosts. Erwartet: host, git_projects, git_found, GIT_ACTIONS, GIT_INTERVALS #}
 {% import "_macros.html" as m with context %}
 {% set GIT_STATES = {"uncloned": ("noch nicht geklont", "warn"), "current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"), "ahead": ("lokal voraus", "warn"), "dirty": ("lokale Änderungen", "warn"), "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")} %}
-<div class="toolbar" style="margin:0 0 10px;justify-content:flex-end"><button type="button" class="small secondary" data-open="dlg-git-help">? So geht's: Git-Projekt auf diesen Server bringen</button></div>
+{% set unbound = git_found.repos|rejectattr('bound')|list %}
+<div class="btn-row git-bar">
+  {% if can('admin') and git_found.enabled %}<button type="button" data-open="dlg-git-add">＋ Projekt hinzufügen</button>
+  <button type="button" class="secondary" data-open="dlg-git-roots">Freigegebene Verzeichnisse …</button>{% endif %}
+  <button type="button" class="secondary" data-open="dlg-git-help">? So geht's</button>
+</div>
 {% include "_git_help.html" %}
 {% if not git_found.enabled %}
 <div class="panel note">
@@ -21,35 +26,52 @@
   {% endif %}
 </div>
 {% elif can('admin') %}
-<details class="fold"><summary>Freigegebene Verzeichnisse <span class="muted mono">{{ git_found.roots|join(' ') }}</span></summary><div class="fold-body">
-  <form method="post" action="/hosts/{{ host.id }}/git/roots" class="roots-form m-0" data-confirm="Freigegebene Verzeichnisse auf {{ host.hostname }} ändern?">
-    {{ m.replist('git-roots', 'roots', git_found.roots, '/var/www', '+ weiteres Verzeichnis') }}
-    <p class="help" style="margin:2px 0 0">Bis zu 10 Verzeichnisse. Sie müssen noch nicht existieren. Alle entfernen = Git-Projekte auf diesem Server sperren.</p>
-    <div><button type="submit" class="secondary">Übernehmen</button></div>
-  </form>
-</div></details>
+{% include "_git_add.html" %}
+{% call m.drawer('dlg-git-roots', 'Freigegebene Verzeichnisse', host.hostname, action='/hosts/' ~ host.id ~ '/git/roots', confirm='Freigegebene Verzeichnisse auf ' ~ host.hostname ~ ' ändern?', submit='Übernehmen') %}
+  <p class="help m-0">Der Agent arbeitet nur in diesen Verzeichnissen und darunter. Bis zu 10, sie müssen noch nicht existieren. Alle entfernen = Git-Projekte auf diesem Server sperren.</p>
+  {{ m.replist('git-roots', 'roots', git_found.roots, '/var/www', '+ weiteres Verzeichnis') }}
+{% endcall %}
 {% endif %}
 
 {% for p in git_projects %}{% set st = p.status %}{% set label = GIT_STATES[p.state] %}
+{% set https = (st.remote or p.clone_url or '').startswith('https://') %}
 <div class="panel git-card" id="git-{{ p.id }}">
-  <div class="toolbar" style="margin:0 0 8px">
+  <div class="toolbar git-card-h">
     <h2 class="git-title">{{ p.name }} {% if p.set_id %}<a href="/git/sets/{{ p.set_id }}" class="badge" title="Gemeinsames Projekt {{ p.set_name }}: auf mehreren Maschinen gleich eingerichtet">gemeinsam</a> {% endif %}{% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy" title="Job #{{ p.busy.job_id }} – Protokoll ansehen">{{ p.busy.label }}</a>{% else %}<span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span>{% endif %}</h2>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">
-      {% if can('operator') %}
-      <form class="inline" method="post" action="/git/{{ p.id }}/check"><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Jetzt abgleichen</button></form>
-      <form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ host.hostname }} aktualisieren (git pull{{ ' und ' ~ p.script if p.script }})?"><button class="small" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Aktualisieren{% if p.script %} + Startskript{% endif %}</button></form>
-      {% if p.script %}<form class="inline" method="post" action="/git/{{ p.id }}/run-script" data-confirm="{{ p.script }} auf {{ host.hostname }} jetzt auf dem aktuellen Stand ausführen{{ ' (als root)' if p.script_root }}? Neue Commits werden dabei nicht geholt."><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Startskript ausführen</button></form>{% endif %}
-      {% endif %}
-    </div>
+    {% if can('operator') %}<div class="btn-row">
+      {% if p.state != 'uncloned' %}<form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ host.hostname }} aktualisieren (git pull{{ ' und ' ~ p.script if p.script }})?"><button type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Jetzt aktualisieren</button></form>{% endif %}
+      <details class="dropdown job-menu"><summary class="btn secondary">Mehr ▾</summary><div class="dropdown-menu">
+        <form method="post" action="/git/{{ p.id }}/check"><button type="submit" class="menu-item"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Abgleichen</button></form>
+        {% if p.script %}<form method="post" action="/git/{{ p.id }}/run-script" data-confirm="{{ p.script }} auf {{ host.hostname }} jetzt auf dem aktuellen Stand ausführen{{ ' (als root)' if p.script_root }}? Neue Commits werden dabei nicht geholt."><button type="submit" class="menu-item"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Startskript ausführen …</button></form>{% endif %}
+        {% if can('admin') %}
+        {% if https and not p.set_id %}<form method="post" action="/git/{{ p.id }}/keygen" data-confirm="Nur für private Repositories: {{ p.name }} auf SSH umstellen und einen Deploy-Key anlegen? Der Schlüssel muss danach bei GitHub eingetragen werden."><button type="submit" class="menu-item"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Repository ist privat: auf SSH umstellen …</button></form>
+        {% elif not https and p.state != 'uncloned' %}<form method="post" action="/git/{{ p.id }}/keygen"><button type="submit" class="menu-item"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>{{ 'Deploy-Key neu hinterlegen' if st.deploy_key else 'Deploy-Key anlegen' }}</button></form>{% endif %}
+        {% if p.set_id %}<a class="menu-item" href="/git/sets/{{ p.set_id }}">Gemeinsames Projekt öffnen</a>
+        {% else %}<button type="button" class="menu-item" data-open="dlg-git-{{ p.id }}">Einstellungen …</button>
+        {% if st.remote or p.clone_url %}<a class="menu-item" href="/git?new=1&amp;copy={{ p.id }}">Auf weitere Maschinen …</a>{% endif %}
+        <form method="post" action="/git/{{ p.id }}/delete" data-confirm="{{ p.name }} nicht mehr verwalten? Auf dem Host bleibt alles unverändert."><button type="submit" class="menu-item">Nicht mehr verwalten …</button></form>{% endif %}
+        {% endif %}
+      </div></details>
+    </div>{% endif %}
   </div>
-  {% if p.missing and can('admin') and not p.set_id %}
-  <div class="note" style="margin:0 0 10px">
-    <strong>Auf dem Host gibt es {{ p.path }} noch nicht als Repository.</strong> Adresse eintragen und klonen – fehlende Verzeichnisse unter {{ git_found.roots|join(', ') or 'git_roots' }} legt der Agent selbst an.
-    <form method="post" action="/git/{{ p.id }}/clone" class="form-row" style="margin:8px 0 0">
-      <label>Repository<input name="url" required value="{{ p.clone_url or '' }}" placeholder="git@github.com:firma/app.git" style="min-width:340px"></label>
+  {% if p.state == 'uncloned' and st.deploy_key and not p.busy %}
+  <div class="note git-next">
+    <strong>Noch ein Schritt: Schlüssel bei GitHub eintragen</strong>
+    <p class="help">Trage diesen öffentlichen Schlüssel im Repository als Deploy-Key ein (nur lesen reicht) und klone dann. Der private Teil verlässt die Maschine nie.</p>
+    <pre class="cmd" id="key-{{ p.id }}">{{ st.deploy_key }}</pre>
+    <div class="btn-row"><button type="button" class="secondary" data-copy-from="key-{{ p.id }}">Kopieren</button>
+      {% if p.deploy_keys_url %}<a class="btn secondary" href="{{ p.deploy_keys_url }}" target="_blank" rel="noopener">Bei GitHub eintragen</a>{% endif %}
+      {% if can('admin') and p.clone_url %}<form class="inline" method="post" action="/git/{{ p.id }}/clone"><button type="submit">Eingetragen – jetzt klonen</button></form>{% endif %}</div>
+  </div>
+  {% elif p.missing and can('admin') and not p.set_id and not p.busy %}
+  <div class="note git-next">
+    <strong>Auf dem Host gibt es {{ p.path }} noch nicht als Repository.</strong>
+    <form method="post" action="/git/{{ p.id }}/clone" class="git-clone-now">
+      <label class="field">Adresse<input name="url" required value="{{ p.clone_url or '' }}" placeholder="https://github.com/firma/webseite.git" autocomplete="off" spellcheck="false">
+        <span class="fhint">Öffentlich: https-Adresse. Privat: SSH-Adresse, vorher unter „Mehr“ den Deploy-Key anlegen und bei GitHub eintragen.</span></label>
       <button type="submit">Jetzt klonen</button>
     </form>
-    <div class="help">Öffentlich: https-Adresse genügt. Privat: SSH-Adresse und zuerst unter <em>Zugang zu GitHub</em> den Deploy-Key anlegen und bei GitHub eintragen.</div>
+    {% if not https %}<form method="post" action="/git/{{ p.id }}/keygen" class="mt-10"><button type="submit" class="secondary">Deploy-Key anlegen</button></form>{% endif %}
   </div>
   {% endif %}
   <dl class="facts">
@@ -59,7 +81,7 @@
     {% if p.state == 'behind' and st.remote_head %}<dt>Neuer Stand</dt><dd><span class="mono">{{ st.remote_head.sha[:10] }}</span> {{ st.remote_head.subject }} <span class="muted">– {{ st.remote_head.author }}, {{ st.remote_head.time|dt }}</span></dd>{% endif %}
     {% if st.dirty %}<dt>Lokale Änderungen</dt><dd>{{ (st.dirty)|count('Datei|Dateien') }} – ein Pull wird verweigert, bis sie eingecheckt oder verworfen sind</dd>{% endif %}
     {% if st.fetch_error %}<dt>Fehler</dt><dd style="color:var(--crit)">{{ st.fetch_error }}
-      {% if 'Username' in st.fetch_error or 'askpass' in st.fetch_error %}<div class="help" style="color:var(--text)">Das Repository ist privat und hängt an einer https-Adresse – dafür bräuchte Git Benutzername und Passwort. Private Repositories gehen nur per SSH. Unten unter <em>Zugang zu GitHub</em> den Deploy-Key mit Haken <strong>„https-Adresse auf SSH umstellen“</strong> anlegen und bei GitHub eintragen, dann abgleichen.</div>{% endif %}</dd>{% endif %}
+      {% if 'Username' in st.fetch_error or 'askpass' in st.fetch_error %}<div class="help" style="color:var(--text)">Das Repository ist privat und hängt an einer https-Adresse – dafür bräuchte Git Benutzername und Passwort. Private Repositories gehen nur per SSH.{% if can('admin') and not p.set_id %}<form method="post" action="/git/{{ p.id }}/keygen" class="mt-10"><button type="submit" class="small"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Auf SSH umstellen und Deploy-Key anlegen</button></form>{% endif %}</div>{% endif %}</dd>{% endif %}
     {% if p.last_error %}<dt>Letzter Auftrag</dt><dd><span class="badge crit">{{ JOB_TYPES.get(p.last_job_type, p.last_job_type) }} fehlgeschlagen</span> <span class="mono fs-sm">{{ p.last_error }}</span> · <a href="/jobs/{{ p.last_job_id }}">Details</a></dd>{% endif %}
     <dt>Repository</dt><dd class="mono">{{ st.remote or p.clone_url or '–' }}</dd>
     <dt>Läuft als</dt><dd>{{ p.run_as or st.run_as or 'Besitzer des Verzeichnisses' }}</dd>
@@ -89,41 +111,31 @@
     </table>
     <p class="help" style="margin-bottom:0">Commits bauen aufeinander auf: „bis hierher“ holt diesen Commit und alle älteren darunter, die neueren bleiben vorerst draußen. Danach läuft das Startskript wie beim Aktualisieren.{% if st.behind > st.incoming|length %} Angezeigt werden die neuesten {{ st.incoming|length }}.{% endif %}</p>
     {% else %}
-    <p class="muted m-0">Die Liste der neuen Commits meldet der Agent ab Version 0.11.9 – Agent aktualisieren, dann „Jetzt abgleichen“.</p>
+    <p class="muted m-0">Die Liste der neuen Commits meldet der Agent ab Version 0.11.9 – Agent aktualisieren, dann „Abgleichen“.</p>
     {% endif %}
   </div></details>
   {% endif %}
 
-  <details class="fold" {{ 'open' if st.fetch_error and ('Username' in st.fetch_error or 'askpass' in st.fetch_error) }}><summary>Zugang zu GitHub (Deploy-Key)</summary><div class="fold-body">
-    <p class="help mt-0"><strong>Öffentliches Repository:</strong> https-Adresse reicht, kein Schlüssel nötig. <strong>Privates Repository:</strong> nur per SSH mit Deploy-Key – Benutzername, Passwort oder Token nimmt syschecker nicht an.</p>
-    {% if st.deploy_key %}
-    <p>Diesen öffentlichen Schlüssel einmal bei GitHub als <strong>Deploy key</strong> eintragen (nur lesen reicht){% if p.deploy_keys_url %}: <a href="{{ p.deploy_keys_url }}" target="_blank" rel="noopener">Deploy key hinzufügen</a>{% endif %}. Er ist im Repository hinterlegt – auch ein normales <code>git pull</code> auf dem Server nutzt ihn.</p>
-    <pre style="white-space:pre-wrap;word-break:break-all">{{ st.deploy_key }}</pre>
-    {% else %}<p class="muted">Noch kein Deploy-Key. Der Agent legt ihn auf dem Host an (der private Schlüssel bleibt dort) und trägt ihn im Repository ein.</p>{% endif %}
-    {% if can('admin') %}
-    <form method="post" action="/git/{{ p.id }}/keygen" class="form-row">
-      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="ssh_remote" value="1" {{ 'checked' if (st.remote or p.clone_url or '').startswith('https://') }}> https-Adresse auf SSH umstellen</label>
-      <button class="small secondary" type="submit">{{ 'Schlüssel erneut anzeigen' if st.deploy_key else 'Deploy-Key anlegen' }}</button>
-    </form>
-    {% endif %}
+  {% if st.deploy_key and p.state != 'uncloned' and not https %}
+  <details class="fold" {{ 'open' if st.fetch_error }}><summary>Deploy-Key</summary><div class="fold-body">
+    <p class="help mt-0">Dieser öffentliche Schlüssel muss im Repository als Deploy-Key eingetragen sein (nur lesen reicht). Auch ein normales <code>git pull</code> auf dem Server nutzt ihn.</p>
+    <pre class="cmd" id="key-{{ p.id }}">{{ st.deploy_key }}</pre>
+    <div class="btn-row mt-10"><button type="button" class="small secondary" data-copy-from="key-{{ p.id }}">Kopieren</button>
+      {% if p.deploy_keys_url %}<a class="btn small secondary" href="{{ p.deploy_keys_url }}" target="_blank" rel="noopener">Bei GitHub eintragen</a>{% endif %}</div>
   </div></details>
+  {% endif %}
 
   {% if p.set_id %}
   <p class="help m-0">Die Einstellungen gelten für alle Maschinen dieses Projekts: <a href="/git/sets/{{ p.set_id }}">{{ p.set_name }} öffnen</a>.</p>
-  {% elif can('admin') %}
-  <details class="fold"><summary>Einstellungen</summary><div class="fold-body">
-    <form method="post" action="/git/{{ p.id }}" class="form-sheet">
-      {% set g = p %}{% include "_git_form.html" %}
-      <div class="form-actions"><button type="submit">Speichern</button>
-        <button type="submit" class="danger secondary" formaction="/git/{{ p.id }}/delete" data-confirm="{{ p.name }} nicht mehr verwalten? Auf dem Host bleibt alles unverändert.">Entfernen</button>
-        {% if st.remote or p.clone_url %}<a class="btn secondary" href="/git?new=1&amp;copy={{ p.id }}">Auf weitere Maschinen …</a>{% endif %}</div>
-    </form>
-  </div></details>
   {% endif %}
 </div>
+{% if can('admin') and not p.set_id %}
+{% call m.drawer('dlg-git-' ~ p.id, 'Einstellungen', p.name ~ ' auf ' ~ host.hostname, action='/git/' ~ p.id) %}
+  {% set g = p %}{% set with_clone = p.state == 'uncloned' %}{% set details = true %}{% include "_git_form.html" %}
+{% endcall %}
+{% endif %}
 {% endfor %}
 
-{% set unbound = git_found.repos|rejectattr('bound')|list %}
 {% if unbound %}
 <div class="panel">
   <h2 class="mt-0">Gefundene Repositories <span class="muted" style="font-size:14px">unter {{ git_found.roots|join(', ') }}</span></h2>
@@ -137,45 +149,6 @@
 </div>
 {% endif %}
 
-{% if can('admin') and git_found.enabled %}
-<details class="fold" {{ 'open' if not git_projects and not unbound }}><summary>Projekt hinzufügen</summary><div class="fold-body">
-  <form method="post" action="/hosts/{{ host.id }}/git" class="form-sheet">
-    <div class="form-sec">Vorhandenes Repository binden</div>
-    {% set g = {'path': '', 'name': '', 'run_as': '', 'branch': '', 'script': '', 'script_always': 0, 'script_timeout': 600, 'interval_min': 15, 'action': 'notify'} %}
-    {% set new = true %}{% include "_git_form.html" %}
-    <div class="form-actions"><button type="submit">Binden und abgleichen</button></div>
-  </form>
-  <form method="post" action="/hosts/{{ host.id }}/git/clone" class="form-sheet" style="margin-top:18px">
-    <div class="form-sec">Neu beziehen (klonen)</div>
-    <div class="form-grid">
-      <label class="lbl" for="g_url">Repository</label>
-      <div class="ctl"><input id="g_url" name="url" required placeholder="git@github.com:firma/app.git">
-        <div class="help">Öffentlich: https-Adresse (<code>https://github.com/firma/app.git</code>), danach direkt „Jetzt klonen“. Privat: SSH-Adresse (<code>git@github.com:firma/app.git</code>) – zuerst wird der Deploy-Key angelegt, diesen bei GitHub eintragen, dann „Jetzt klonen“.</div></div>
-      <label class="lbl" for="g_cpath">Ziel</label>
-      <div class="ctl"><input id="g_cpath" name="path" data-root="{{ (git_found.roots[0] if git_found.roots else git_found.recommended_root or '/srv')|trim('/') }}" placeholder="{{ (git_found.roots[0] if git_found.roots else git_found.recommended_root or '/srv') }}/app">
-        <div class="help">Leer lassen = erste Freigabe plus Name des Repositorys (Vorschlag steht im Feld). Das Verzeichnis darf es noch nicht geben – fehlende Verzeichnisse unter {{ git_found.roots|join(', ') }} legt der Agent an.</div></div>
-      <label class="lbl" for="g_cuser">Benutzer</label>
-      <div class="ctl"><input id="g_cuser" name="run_as" placeholder="z. B. deploy (leer = Besitzer des übergeordneten Verzeichnisses)">
-        <div class="help">Am besten ein eigener Benutzer für die Anwendung. Leer = Besitzer des übergeordneten Verzeichnisses – bei /srv ist das root.</div></div>
-      <label class="lbl" for="g_cbranch">Branch</label>
-      <div class="ctl"><input id="g_cbranch" name="branch" placeholder="leer = Standard-Branch"></div>
-    </div>
-    <div class="form-actions"><button type="submit" id="g_cgo">Deploy-Key anlegen</button></div>
-  </form>
-  <script>
-  (function () {   // Ziel aus der Adresse vorschlagen; https = öffentlich, gleich klonen
-    var url = document.getElementById("g_url"), path = document.getElementById("g_cpath"), go = document.getElementById("g_cgo");
-    if (!url || !path) return;
-    function name(u) {
-      var t = u.trim().replace(/\/+$/, "").split(/[\/:]/).pop().replace(/\.git$/, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "");
-      return t || "app";
-    }
-    function upd() {
-      path.placeholder = "/" + path.dataset.root + "/" + name(url.value);
-      if (go) go.textContent = /^https:\/\//.test(url.value.trim()) ? "Jetzt klonen" : "Deploy-Key anlegen";
-    }
-    url.addEventListener("input", upd); upd();
-  })();
-  </script>
-</div></details>
+{% if git_found.enabled and not git_projects and not unbound %}
+<div class="panel empty-git"><strong>Noch kein Git-Projekt auf dieser Maschine.</strong><p class="help m-0">{% if can('admin') %}Mit „Projekt hinzufügen“ klonst du ein Repository oder übernimmst ein vorhandenes.{% else %}Ein Admin kann hier eines hinzufügen.{% endif %}</p></div>
 {% endif %}

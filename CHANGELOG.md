@@ -15,6 +15,13 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - **Aktualisieren, eine Maschine nach der anderen:** Alle bekommen denselben Commit. Scheitert Pull, Startskript oder
   Funktionsprüfung auf einer Maschine, bleiben die übrigen auf dem alten Stand. Geht auch automatisch.
 - Ein vorhandenes Projekt lässt sich mit *Auf weitere Maschinen …* übertragen. API: `/api/v1/git-sets`.
+- **Startskript gleich nach dem ersten Klonen:** Mit dem Haken *gleich nach dem ersten Klonen ausführen* ist eine neue
+  Maschine nach dem Einrichten fertig, auch bei Projekten auf nur einer Maschine. API: `script_clone`.
+- **Git-Projekt hinzufügen, übersichtlicher:** ein Fenster mit Umschalter *Neu klonen* / *Schon vorhanden*, das nur die
+  passenden Felder zeigt, jetzt gleich mit Startskript und Automatik. Die Einstellungen öffnen sich im selben Aufbau,
+  Aktionen stehen im Menü *Mehr*. Der Haken *https-Adresse auf SSH umstellen* entfällt: Nur wo es nötig ist, gibt es
+  dafür einen Knopf.
+- **Lizenz:** syschecker steht jetzt unter der GNU AGPL 3.0. Text und Link zum Quellcode stehen unter *Über syschecker*.
 
 ## [0.14.2] – 2026-12-22
 

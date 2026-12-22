@@ -28,11 +28,12 @@ def _project(db: Database, pid: int) -> dict:
 
 async def _form(request: Request) -> dict:
     form = await request.form()
-    return {k: form.get(k) for k in ("path", "name", "run_as", "branch", "script", "script_always", "script_timeout",
-                                     "script_root", "interval_min", "action", "checks", "url", "ssh_remote")}
+    return {k: form.get(k) for k in ("path", "name", "run_as", "branch", "script", "script_always", "script_clone", "script_timeout",
+                                     "script_root", "interval_min", "action", "checks", "url")}
 
 
 NEW_SET = {"url": "", "path": "", "name": "", "run_as": "", "branch": "", "script": "", "script_always": 0,
+           "script_clone": 0,
            "script_root": 0, "script_timeout": 600, "interval_min": 15, "action": "notify", "checks": "", "rolling": 1}
 
 
@@ -58,7 +59,7 @@ def _pick(db: Database, taken: set[str] = frozenset()) -> dict:
 async def _set_form(request: Request) -> tuple[dict, list[str]]:
     form = await request.form()
     data = await _form(request)
-    for k in ("script_always", "script_root"):
+    for k in ("script_always", "script_clone", "script_root"):
         data[k] = data.get(k) or ""
     data["rolling"] = form.get("rolling") != "0"
     return data, [str(x) for x in form.getlist("host_ids")]
@@ -222,18 +223,35 @@ async def git_bulk(request: Request, user: str = Depends(web_role("operator")), 
     return redirect(back, msg=msg + (" – übersprungen: " + "; ".join(skipped[:5]) if skipped else ""))
 
 
+def _bind(db: Database, host: dict, data: dict, user: str):
+    try:
+        p = gitprojects.create(db, host, data, user)
+    except ValueError as e:
+        return redirect(f"/hosts/{host['id']}?tab=git", err=str(e))
+    gitprojects.start(db, p, "git_status", user)
+    return redirect(_back(p), msg=f"{p['name']} gebunden – Abgleich läuft")
+
+
 @router.post("/hosts/{host_id}/git")
 async def git_bind(request: Request, host_id: str, user: str = Depends(web_role("admin")),
                    db: Database = Depends(get_db)):
     host = db.get_host(host_id)
     if not host:
         raise HTTPException(status_code=404)
-    try:
-        p = gitprojects.create(db, host, await _form(request), user)
-    except ValueError as e:
-        return redirect(f"/hosts/{host_id}?tab=git", err=str(e))
-    gitprojects.start(db, p, "git_status", user)
-    return redirect(_back(p), msg=f"{p['name']} gebunden – Abgleich läuft")
+    return _bind(db, host, await _form(request), user)
+
+
+@router.post("/hosts/{host_id}/git/add")
+async def git_add(request: Request, host_id: str, user: str = Depends(web_role("admin")),
+                  db: Database = Depends(get_db)):
+    """Fenster „Projekt hinzufügen“: mode=clone (neu klonen) oder bind (liegt schon auf der Maschine)."""
+    host = db.get_host(host_id)
+    if not host:
+        raise HTTPException(status_code=404)
+    data = await _form(request)
+    if (await request.form()).get("mode") == "bind":
+        return _bind(db, host, data, user)
+    return _clone(db, host, data, user)
 
 
 @router.post("/hosts/{host_id}/git/roots")
@@ -260,8 +278,12 @@ async def git_clone(request: Request, host_id: str, user: str = Depends(web_role
     host = db.get_host(host_id)
     if not host:
         raise HTTPException(status_code=404)
-    data = await _form(request)
-    data.update(interval_min=15, action="notify")
+    return _clone(db, host, await _form(request), user)
+
+
+def _clone(db: Database, host: dict, data: dict, user: str):
+    host_id = host["id"]
+    data.update(interval_min=data.get("interval_min") or 15, action=data.get("action") or "notify")
     if not str(data.get("path") or "").strip() and data.get("url"):
         data["path"] = gitprojects.default_target(gitprojects.found(db, host_id)["roots"], data["url"])
     try:
@@ -275,8 +297,7 @@ async def git_clone(request: Request, host_id: str, user: str = Depends(web_role
         gitprojects.start(db, p, "git_clone", user, {"url": url, "branch": p["branch"]})
         return redirect(_back(p), msg=f"{p['path']} wird geklont")
     gitprojects.start(db, p, "git_keygen", user)
-    return redirect(_back(p), msg="Deploy-Key wird angelegt – gleich unter „Zugang zu GitHub“ eintragen, dann "
-                                  "„Jetzt klonen“")
+    return redirect(_back(p), msg="Deploy-Key wird angelegt – er steht gleich hier auf der Karte")
 
 
 @router.post("/git/{pid}")
@@ -285,8 +306,10 @@ async def git_edit(request: Request, pid: int, user: str = Depends(web_role("adm
     data = await _form(request)
     data["script_always"] = data.get("script_always") or ""
     data["script_root"] = data.get("script_root") or ""
+    if p["state"] != "uncloned":                      # danach steht der Haken nicht mehr im Formular
+        data.pop("script_clone")
     try:
-        gitprojects.update(db, p, {k: v for k, v in data.items() if k not in ("path", "url", "ssh_remote")}, user)
+        gitprojects.update(db, p, {k: v for k, v in data.items() if k not in ("path", "url")}, user)
     except ValueError as e:
         return redirect(_back(p), err=str(e))
     return redirect(_back(p), msg="Gespeichert")
@@ -349,9 +372,15 @@ async def git_run_script(request: Request, pid: int, user: str = Depends(web_rol
 
 
 @router.post("/git/{pid}/keygen")
-async def git_keygen(request: Request, pid: int, user: str = Depends(web_role("admin")),
-                     db: Database = Depends(get_db)):
-    return _run(db, pid, user, "git_keygen", {"ssh_remote": bool((await request.form()).get("ssh_remote"))})
+def git_keygen(pid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Deploy-Key anlegen. Ein Schlüssel wirkt nur über SSH: Eine https-Adresse wird deshalb gleich mit umgestellt."""
+    p = _project(db, pid)
+    if p["state"] == "uncloned" and not p.get("set_id"):
+        ssh = gitprojects.ssh_url(p.get("clone_url") or "")
+        if ssh:
+            db.execute("UPDATE git_projects SET clone_url = ? WHERE id = ?", (ssh, pid))
+            db.audit(user, "git.clone_url", f"{p['hostname']}: {p['path']} ← {ssh}")
+    return _run(db, pid, user, "git_keygen", {"ssh_remote": True})
 
 
 @router.post("/git/{pid}/clone")

@@ -1095,6 +1095,7 @@ CREATE TABLE IF NOT EXISTS git_sets (               -- dasselbe Git-Projekt auf 
     branch        TEXT NOT NULL DEFAULT '',
     script        TEXT NOT NULL DEFAULT '',
     script_always INTEGER NOT NULL DEFAULT 0,
+    script_clone  INTEGER NOT NULL DEFAULT 0,      -- Startskript auch gleich nach dem ersten Klonen
     script_timeout INTEGER NOT NULL DEFAULT 600,
     script_root   INTEGER NOT NULL DEFAULT 0,
     interval_min  INTEGER NOT NULL DEFAULT 15,
@@ -1115,6 +1116,7 @@ CREATE TABLE IF NOT EXISTS git_projects (
     branch        TEXT NOT NULL DEFAULT '',
     script        TEXT NOT NULL DEFAULT '',
     script_always INTEGER NOT NULL DEFAULT 0,
+    script_clone  INTEGER NOT NULL DEFAULT 0,      -- Startskript auch gleich nach dem ersten Klonen
     script_timeout INTEGER NOT NULL DEFAULT 600,
     script_root   INTEGER NOT NULL DEFAULT 0,
     interval_min  INTEGER NOT NULL DEFAULT 15,
@@ -1580,6 +1582,8 @@ class Database:
         ("rollouts", "checks_json", "TEXT NOT NULL DEFAULT ''"),  # Funktionsprüfung nach jedem Host
         ("git_projects", "checks", "TEXT NOT NULL DEFAULT ''"),    # Funktionsprüfung nach dem Update (Zeilen)
         ("git_projects", "set_id", "INTEGER"),                       # gehört zu git_sets (gleiche Einstellungen)
+        ("git_projects", "script_clone", "INTEGER NOT NULL DEFAULT 0"),   # Startskript gleich nach dem Klonen
+        ("git_sets", "script_clone", "INTEGER NOT NULL DEFAULT 0"),
         ("git_projects", "wait_job_id", "INTEGER"),                  # Einrichten wartet auf diesen Job (Git installieren)
         ("git_projects", "guard_block_sha", "TEXT NOT NULL DEFAULT ''"),  # zurückgespielter Stand: nicht automatisch erneut
         ("rollout_hosts", "verify_job_id", "INTEGER"),

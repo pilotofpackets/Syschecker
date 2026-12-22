@@ -7,7 +7,7 @@ import sqlite3
 import sys
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from . import __version__, i18n, signing, standby
 from .db import Database
@@ -48,7 +48,7 @@ def release_notes(version: str, text: str | None = None) -> list[str]:
             items.append(line[2:].strip())
         elif line.startswith("  ") and items and line.strip():
             items[-1] += " " + line.strip()
-    return [re.sub(r"\*\*|`", "", i) for i in items]
+    return [re.sub(r"\*(\S[^*]*)\*", r"„\1“", re.sub(r"\*\*|`", "", i)) for i in items]
 
 
 CHANGES = [
@@ -127,6 +127,13 @@ def api_nodes(user: str = Depends(api_role("viewer")), db: Database = Depends(ge
     welcher davon aktiv ist (führt Zeitpläne und Sicherungen aus) und – bei PostgreSQL – die Replikation zur
     Standby-Datenbank."""
     return standby.status(db)
+
+
+@router.get("/about/license", response_class=PlainTextResponse)
+def about_license(user: str = Depends(require_web_user)):
+    """Lizenztext (AGPL-3.0), wie er dieser Installation beiliegt."""
+    from .manuals import _read
+    return PlainTextResponse(_read("LICENSE") or "https://www.gnu.org/licenses/agpl-3.0.txt")
 
 
 @router.get("/about/sbom.json")

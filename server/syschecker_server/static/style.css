@@ -1757,9 +1757,6 @@ table.stack > tbody > tr > td[style*="width"], table.stack > tbody > tr > th[sty
 .git-pick .picklist { max-width: none; }
 .git-keys .help { margin-bottom: 12px; }
 .git-key-h { align-items: center; }
-dialog.drawer:not(.wide) .form-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-dialog.drawer:not(.wide) .form-grid .ctl { margin-bottom: 10px; }
-.form-grid .ctl input[type=checkbox] { flex: none; }
 .git-key { padding: 10px 0; border-top: 1px solid var(--border); }
 .git-key-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; margin-bottom: 6px; }
 .git-key pre { white-space: pre-wrap; word-break: break-all; margin: 0; }
@@ -1767,3 +1764,24 @@ dialog.drawer:not(.wide) .form-grid .ctl { margin-bottom: 10px; }
 .git-machines { overflow: visible; }
 .git-row-act { position: relative; text-align: right; } .git-row-act details.dropdown { position: static; display: inline-block; }
 .git-row-act .menu-item { white-space: normal; }
+/* Formulare in Abschnitten (Git-Projekte): Überschrift, Felder im Raster, Schalter mit Erklärung */
+.fsec { display: flex; flex-direction: column; gap: 12px; }
+.fsec + .fsec, .fsec + .fsec-more { margin-top: 10px; }
+.fsec-t { font-size: 13px; font-weight: 600; color: var(--text); }
+.fsec-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 14px 16px; align-items: start; }
+.fsec .field > input, .fsec .field > select, .fsec-more .field > input, .fsec-more .field > textarea { width: 100%; max-width: none; box-sizing: border-box; }
+.fsec-more .fold-body { display: flex; flex-direction: column; gap: 16px; }
+.fsec:has(input[name=script]:placeholder-shown) .script-opt { display: none; }     /* ohne Skript nichts einzustellen */
+.opts { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; font-size: 14px; color: var(--text); cursor: pointer; }
+.opt + .opt { border-top: 1px solid var(--border); }
+.opt input { flex: none; margin: 3px 0 0; }
+.opt span { min-width: 0; } .opt small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.drawer .choice:has(> input + span):has(input:checked) { background: none; } .drawer .choice > input + span { width: 100%; }
+#dlg-git-add .drawer-body { gap: 20px; } #dlg-git-add .step-body { gap: 14px; } #dlg-git-add .step + .step { margin-top: 6px; }
+.fsec code, .fsec-more code { white-space: nowrap; }
+.git-bar { margin: 0 0 16px; }
+.git-card { overflow: visible; } .git-card-h { margin: 0 0 14px; }
+.git-next { margin: 0 0 16px; display: flex; flex-direction: column; gap: 10px; } .git-next .help { margin: 0; } .git-next pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
+.git-clone-now { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; } .git-clone-now .field { width: 100%; max-width: 620px; }
+.empty-git { text-align: center; padding: 32px 20px; }

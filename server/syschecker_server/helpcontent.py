@@ -73,7 +73,11 @@ PAGES: dict[str, Page] = {
           "Versions of the server and agents, which agent versions are in use, the database and what is new in the "
           "installed version."),
         tips=(T("Die SBOM (Liste aller Bestandteile) hilft bei Sicherheitsprüfungen.",
-                "The SBOM (list of all components) helps with security reviews."),),
+                "The SBOM (list of all components) helps with security reviews."),
+              T("syschecker ist freie Software unter der AGPL-3.0: benutzen und ändern darf es jeder. Wer eine geänderte "
+                "Fassung weitergibt oder als Dienst anbietet, muss deren Quellcode mitgeben.",
+                "syschecker is free software under the AGPL-3.0: everybody may use and change it. Whoever passes on a "
+                "changed version or offers it as a service must provide its source code.")),
         terms=("agent",)),
     "/oncall": P("start", T("Bereitschaft & Alarme", "On-call & alerts"),
         T("Aus kritischen Meldungen werden Alarme, die jemand bestätigen muss. Bestätigt niemand, ruft syschecker nach "

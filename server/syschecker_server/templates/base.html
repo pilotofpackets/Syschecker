@@ -416,14 +416,15 @@ document.addEventListener("click", e => {
 // ausgeblendete Felder werden nicht mitgeschickt. Ein Menüpunkt mit data-pick="wert" wählt beim Öffnen vor.
 SC.fields = function (sel) {
   const box = sel.closest("dialog, form") || document;
+  if (sel.type === "radio") sel = box.querySelector("input[type=radio][name='" + sel.name + "']:checked") || sel;   // Auswahlkarten
   box.querySelectorAll("[data-for]").forEach(el => {
     const on = el.dataset.for.split(" ").includes(sel.value);
     el.hidden = !on;
     [el, ...el.querySelectorAll("input, select, textarea")].forEach(i => { if (i.matches("input, select, textarea")) i.disabled = !on; });
   });
 };
-SC.init(() => document.querySelectorAll("select[data-fields]").forEach(SC.fields));
-document.addEventListener("change", e => { if (e.target.matches("select[data-fields]")) SC.fields(e.target); });
+SC.init(() => document.querySelectorAll("select[data-fields], input[type=radio][data-fields]:checked").forEach(SC.fields));
+document.addEventListener("change", e => { if (e.target.matches("select[data-fields], input[type=radio][data-fields]")) SC.fields(e.target); });
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-pick][data-open]");
   if (!b) return;

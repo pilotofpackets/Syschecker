@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**807 Routen**, davon 469 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 426 API · 325 Weboberfläche.
+**809 Routen**, davon 470 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 426 API · 327 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -509,6 +509,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 |---|---|---|---|
 | GET | `/` | web | viewer |
 | GET | `/about` | web | viewer |
+| GET | `/about/license` | web | viewer |
 | GET | `/about/sbom.json` | web | admin |
 | GET | `/account` | web | viewer |
 | POST | `/account` | web | viewer |
@@ -603,6 +604,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/hosts/{host_id}/export/{kind}.{fmt}` | web | viewer |
 | POST | `/hosts/{host_id}/fix` | web | operator |
 | POST | `/hosts/{host_id}/git` | web | admin |
+| POST | `/hosts/{host_id}/git/add` | web | admin |
 | POST | `/hosts/{host_id}/git/clone` | web | admin |
 | POST | `/hosts/{host_id}/git/roots` | web | admin |
 | POST | `/hosts/{host_id}/groups` | web | admin |

@@ -44,6 +44,7 @@
       <dt>System</dt><dd>{{ a.server.system }}</dd>
       <dt>Python</dt><dd>{{ a.server.python }}</dd>
       <dt>Update-Schlüssel</dt><dd class="mono about-key">{{ a.update_key or '–' }}</dd>
+      <dt>Lizenz</dt><dd><a href="/about/license">AGPL-3.0</a> · <a href="https://github.com/pilotofpackets/Syschecker" target="_blank" rel="noopener">Quellcode</a></dd>
       {% if c.standby %}<dt>Aktiver Server</dt><dd>{% if c.active_node %}<strong>{{ c.active_node }}</strong>{% else %}<span class="badge crit">keiner</span>{% endif %}</dd>{% endif %}
     </dl>
     {% if not c.standby %}

@@ -11,10 +11,10 @@
     <p class="muted">Systemverzeichnisse wie <code>/</code>, <code>/etc</code>, <code>/usr</code> und <code>/root</code> lassen sich nicht freigeben. Freigeben braucht Linux-Agent ab 0.11.1.</p>
 
     <h3>2. Projekt neu beziehen (klonen)</h3>
-    <p>Reiter <em>Git</em> → <em>Projekt hinzufügen</em> → <em>Neu beziehen</em>:</p>
+    <p>Reiter <em>Git</em> → <em>Projekt hinzufügen</em> → <em>Neu klonen</em>:</p>
     <ul>
       <li><strong>Repository</strong> – die Adresse (siehe Schritt 3).</li>
-      <li><strong>Ziel</strong> – leer lassen: syschecker nimmt die erste Freigabe plus den Namen des Repositorys, z. B. <code>/srv/shop</code>. Das Verzeichnis darf es noch nicht geben (oder es ist leer).</li>
+      <li><strong>Verzeichnis</strong> – leer lassen: syschecker nimmt die erste Freigabe plus den Namen des Repositorys, z. B. <code>/srv/shop</code>. Das Verzeichnis darf es noch nicht geben (oder es ist leer).</li>
       <li><strong>Benutzer</strong> – am besten ein eigener Benutzer für die Anwendung, z. B. <code>deploy</code>. Leer = Besitzer des übergeordneten Verzeichnisses; bei <code>/srv</code> ist das root.</li>
       <li><strong>Branch</strong> – leer = Standard-Branch des Repositorys.</li>
     </ul>
@@ -28,8 +28,8 @@
     <p><strong>Privat mit Deploy-Key:</strong></p>
     <ol>
       <li>Nach dem Anlegen erzeugt der Agent auf dem Server einen eigenen SSH-Schlüssel für das Projekt. Der private Schlüssel verlässt den Server nie.</li>
-      <li>Den öffentlichen Schlüssel von der Projektkarte (<em>Zugang zu GitHub</em>) bei GitHub eintragen: <em>Repository → Settings → Deploy keys → Add deploy key</em>, <strong>ohne</strong> „Allow write access“.</li>
-      <li>Auf der Projektkarte <em>Jetzt klonen</em>.</li>
+      <li>Den öffentlichen Schlüssel von der Projektkarte bei GitHub eintragen: <em>Repository → Settings → Deploy keys → Add deploy key</em>, <strong>ohne</strong> „Allow write access“.</li>
+      <li>Auf der Projektkarte <em>Eingetragen – jetzt klonen</em>.</li>
     </ol>
     <p class="muted">Benutzername, Passwort oder Token nimmt syschecker nicht an – auch nicht in der Adresse (<code>https://user:token@…</code>). GitLab, Gitea und Bitbucket funktionieren genauso.</p>
 

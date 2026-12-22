@@ -181,7 +181,7 @@ def test_web_pages(web, app, git_repo):
     assert "msg=" in r.headers["location"]
     agent_round(client, git_repo["cfg"])
     page = web.get(f"/hosts/{hid}?tab=git").text
-    assert "aktuell" in page and "deploy.sh" in page and "Jetzt abgleichen" in page and 'Git <span class="tab-n">1</span>' in page
+    assert "aktuell" in page and "deploy.sh" in page and ">Abgleichen</button>" in page and 'Git <span class="tab-n">1</span>' in page
     pid = app.state.db.one("SELECT id FROM git_projects")["id"]
     r = web.post(f"/git/{pid}", data={"name": "Shop", "run_as": "", "branch": "main", "script": "deploy.sh",
                                       "script_timeout": "120", "interval_min": "60", "action": "pull"},
@@ -258,7 +258,7 @@ def test_old_agent_is_updated_before_git_roots(web, app):
 
 
 def test_https_remote_hint(web, app, git_repo):
-    # „could not read Username“: Hinweis auf Deploy-Key mit SSH-Umstellung, Haken vorausgewählt
+    # „could not read Username“: Knopf stellt auf SSH um und legt den Deploy-Key an (kein Haken mehr nötig)
     hid, client = host(app, agent.get_git_repos(git_repo["cfg"]))
     web.post(f"/hosts/{hid}/git", data={"path": os.path.realpath(git_repo["app"]), "interval_min": "0", "action": "off"})
     db = app.state.db
@@ -266,8 +266,45 @@ def test_https_remote_hint(web, app, git_repo):
         '{"remote": "https://github.com/firma/app.git", "fetch_error": "fatal: could not read Username for '
         "'https://github.com': terminal prompts disabled\"}",))
     page = web.get(f"/hosts/{hid}?tab=git").text
-    assert "https-Adresse auf SSH umstellen“</strong>" in page and "Private Repositories gehen nur per SSH" in page
-    assert 'name="ssh_remote" value="1" checked' in page
+    assert "Auf SSH umstellen und Deploy-Key anlegen" in page and "Private Repositories gehen nur per SSH" in page
+    assert 'name="ssh_remote"' not in page
+    db.execute("UPDATE jobs SET status = 'success'")
+    web.post(f"/git/{db.one('SELECT id FROM git_projects')['id']}/keygen")
+    assert [j["params"]["ssh_remote"] for j in db.list_jobs(hid, 10) if j["type"] == "git_keygen"] == [True]
+
+
+def test_ssh_address_shows_no_switch(web, app, git_repo):
+    """Bei einer SSH-Adresse gibt es nichts umzustellen."""
+    hid, client = host(app, agent.get_git_repos(git_repo["cfg"]))
+    web.post(f"/hosts/{hid}/git", data={"path": os.path.realpath(git_repo["app"]), "interval_min": "0", "action": "off"})
+    app.state.db.execute("UPDATE git_projects SET status_json = ?", (
+        '{"remote": "git@github.com:firma/app.git", "head": {"sha": "abc"}, "deploy_key": "ssh-ed25519 AAAA x"}',))
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "umstellen" not in page and "ssh-ed25519 AAAA x" in page
+
+
+def test_add_dialog_clone_or_bind(web, app, git_repo):
+    """Ein Fenster für beides: neu klonen (mit allen Einstellungen) oder ein vorhandenes Verzeichnis übernehmen."""
+    hid, client = host(app, agent.get_git_repos(git_repo["cfg"]))
+    db = app.state.db
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert 'id="dlg-git-add"' in page and 'name="mode" value="bind"' in page and "data-git-pick=" in page
+    r = web.post(f"/hosts/{hid}/git/add", data={"mode": "bind", "path": os.path.realpath(git_repo["app"]), "script": "deploy.sh",
+                                                "interval_min": "60", "action": "pull"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    r = web.post(f"/hosts/{hid}/git/add", data={"mode": "clone", "url": "https://github.com/firma/neu.git", "script": "x.sh",
+                                                "path": git_repo["roots"] + "/neu", "script_clone": "1", "interval_min": "5",
+                                                "action": "pull"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    a, b = db.query("SELECT * FROM git_projects ORDER BY id")
+    assert (a["script"], a["interval_min"], a["action"], a["clone_url"]) == ("deploy.sh", 60, "pull", "")
+    assert (b["script"], b["script_clone"], b["interval_min"], b["action"]) == ("x.sh", 1, 5, "pull")
+    r = web.post(f"/hosts/{hid}/git/add", data={"mode": "clone", "url": "ftp://x/y"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    # doch privat: Adresse des noch nicht geklonten Projekts wird gleich mit umgestellt
+    db.execute("UPDATE jobs SET status = 'failed'")
+    web.post(f"/git/{b['id']}/keygen")
+    assert db.one("SELECT clone_url FROM git_projects WHERE id = ?", (b["id"],))["clone_url"] == "git@github.com:firma/neu.git"
 
 
 def test_script_as_root_option(web, app, git_repo):

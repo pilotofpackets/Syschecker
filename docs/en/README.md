@@ -110,3 +110,7 @@ In German (the interface itself is fully available in English):
 | [../releases.md](../releases.md) | signed releases (SSH), verifying, SBOM (CycloneDX) |
 | [../sicherheitstest.md](../sicherheitstest.md) | documents for a penetration test: trust boundaries, test setup, focus areas |
 | [../angriffsflaeche.md](../angriffsflaeche.md) | every HTTP route with container, authentication and role (generated) |
+
+## License
+
+syschecker is licensed under the [GNU Affero General Public License 3.0](../../LICENSE) (`AGPL-3.0-only`), © 2026 pilotofpackets. Everybody may use, study, change and share it. Whoever passes on a **changed** version, or offers it to others over a network, must give them its source code under the same license. There is no warranty. Swagger UI is included under Apache-2.0.

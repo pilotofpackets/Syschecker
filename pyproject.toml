@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "syschecker-server"
 version = "0.14.2"
 description = "Zentrales Inventar, Update-Monitoring, Drift-Erkennung und Zero-Touch-Provisionierung für Linux-Maschinen"
 requires-python = ">=3.10"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 dependencies = [
     # Untergrenzen = aktuelle Versionen ohne bekannte Sicherheitslücke (PyPI/pip-audit, Stand 2026-12-22): ein Update
     # per pip hebt bereits installierte Pakete nur an, wenn die alte Version die Untergrenze nicht mehr erfüllt.
@@ -47,7 +49,7 @@ syschecker_server = ["templates/*.html", "static/*", "locale/*.json"]
 
 # Handbuch im Produkt (manuals.py): liegt nach der Installation unter <venv>/share/syschecker
 [tool.setuptools.data-files]
-"share/syschecker" = ["INSTALL.md", "CHANGELOG.md"]
+"share/syschecker" = ["INSTALL.md", "CHANGELOG.md", "LICENSE"]
 "share/syschecker/docs" = ["docs/*.md"]
 "share/syschecker/docs/en" = ["docs/en/*.md"]
 

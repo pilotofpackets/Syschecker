@@ -143,6 +143,8 @@ def clean(body: dict, partial: bool = False) -> dict:
         out["script"] = script
     if has("script_always"):
         out["script_always"] = 1 if body.get("script_always") else 0
+    if has("script_clone"):
+        out["script_clone"] = 1 if body.get("script_clone") else 0        # auch gleich nach dem ersten Klonen
     if has("script_root"):
         # Startskript als root (z. B. Installationsskript mit Docker) – Git selbst bleibt beim Besitzer des Repos
         out["script_root"] = 1 if body.get("script_root") else 0
@@ -175,11 +177,11 @@ def create(db: Database, host: dict, body: dict, user: str) -> dict:
     data = clean(body)
     if db.one("SELECT 1 AS x FROM git_projects WHERE host_id = ? AND path = ?", (host["id"], data["path"])):
         raise ValueError("Dieses Verzeichnis ist auf dem Host schon als Projekt eingetragen")
-    cur = db.execute("INSERT INTO git_projects(host_id, name, path, run_as, branch, script, script_always, "
+    cur = db.execute("INSERT INTO git_projects(host_id, name, path, run_as, branch, script, script_always, script_clone, "
                      "script_timeout, script_root, interval_min, action, checks, created_at, created_by) "
-                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (host["id"], data["name"], data["path"], data["run_as"], data["branch"], data["script"],
-                      data["script_always"], data["script_timeout"], data["script_root"], data["interval_min"],
+                      data["script_always"], data["script_clone"], data["script_timeout"], data["script_root"], data["interval_min"],
                       data["action"], data["checks"], now(), user))
     db.audit(user, "git.project_add", f"{host['hostname']}: {data['path']}"
                                       + (" (Startskript als root)" if data["script_root"] else ""))
@@ -230,6 +232,12 @@ def repo_name(url: str) -> str:
     tail = tail[:-4] if tail.endswith(".git") else tail
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", tail).strip(".-")
     return name or "app"
+
+
+def ssh_url(url: str) -> str:
+    """https://github.com/firma/shop(.git) -> git@github.com:firma/shop.git; '' wenn es keine solche Adresse ist."""
+    m = re.match(r"^https://([A-Za-z0-9.-]+)/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(\.git)?/?$", str(url or "").strip())
+    return f"git@{m.group(1)}:{m.group(2)}/{m.group(3)}.git" if m else ""
 
 
 def default_target(roots: list[str] | None, url: str) -> str:
@@ -582,6 +590,8 @@ def on_result(db: Database, notifier, host: dict, job: dict, status: str, output
         notifier.emit("git_failed", f"{title}: {label} fehlgeschlagen", (why + "\n\n" if why else "") + tail, host)
     if job["type"] == "git_status" and st and status == "success":
         _after_check(db, notifier, host, get(db, p["id"]))
+    if job["type"] == "git_clone" and status == "success" and p["script"] and p["script_clone"]:
+        start(db, get(db, p["id"]), "git_script", job.get("created_by") or "syschecker")     # erster Start
     if p.get("set_id"):
         from . import gitsets
         gitsets.advance(db, p["set_id"], notifier)      # „eine nach der anderen“: gleich weiter zur nächsten Maschine

@@ -1,0 +1,39 @@
+{# Fenster „Projekt hinzufügen“ einer Maschine: neu klonen oder ein vorhandenes Verzeichnis übernehmen.
+   Erwartet: host, git_found, unbound #}
+{% set root = git_found.roots[0] if git_found.roots else git_found.recommended_root or '/srv' %}
+<dialog class="drawer wide" id="dlg-git-add" aria-labelledby="dlg-git-add-t">
+  <form method="post" action="/hosts/{{ host.id }}/git/add">
+    <div class="drawer-head"><div><h2 id="dlg-git-add-t">Projekt hinzufügen</h2><div class="sub">{{ host.hostname }}</div></div>
+      <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+    <div class="drawer-body">
+      <div class="choices">
+        <label class="choice"><input type="radio" name="mode" value="clone" data-fields checked><span><strong>Neu klonen</strong><small>syschecker holt das Repository auf diese Maschine.</small></span></label>
+        <label class="choice"><input type="radio" name="mode" value="bind" data-fields><span><strong>Schon vorhanden</strong><small>Das Repository liegt bereits auf dieser Maschine.</small></span></label>
+      </div>
+      <div class="step"><div class="step-n">1</div><div class="step-body">
+        <div class="step-t">Welches Repository?</div>
+        <label class="field" data-for="clone">Adresse<input name="url" data-git-url required placeholder="https://github.com/firma/webseite.git" autocomplete="off" spellcheck="false">
+          <span class="fhint">Öffentlich: https-Adresse, wird sofort geklont. Privat: SSH-Adresse (<code>git@github.com:firma/webseite.git</code>). Dann entsteht zuerst ein Schlüssel, den du bei GitHub einträgst.</span></label>
+        <label class="field" data-for="clone">Verzeichnis<input name="path" data-git-path="{{ root }}" placeholder="{{ root }}/webseite" autocomplete="off" spellcheck="false">
+          <span class="fhint">Leer = Vorschlag im Feld. Freigegeben: <span class="mono">{{ git_found.roots|join(', ') }}</span></span></label>
+        <label class="field" data-for="bind">Verzeichnis<input name="path" id="ga_bind" required disabled placeholder="{{ root }}/webseite" autocomplete="off" spellcheck="false">
+          <span class="fhint">Freigegeben: <span class="mono">{{ git_found.roots|join(', ') }}</span></span></label>
+        {% if unbound %}<div class="btn-row" data-for="bind"><span class="muted fs-13">Gefunden:</span>{% for r in unbound[:8] %}<button type="button" class="small secondary mono" data-git-pick="{{ r.path }}">{{ r.path }}</button>{% endfor %}</div>{% endif %}
+      </div></div>
+      <div class="step"><div class="step-n">2</div><div class="step-body">
+        <div class="step-t">Was soll danach passieren?</div>
+        {% set g = {'interval_min': 15, 'action': 'notify', 'script_timeout': 600} %}{% set with_clone = true %}{% set details = false %}
+        {% include "_git_form.html" %}
+      </div></div>
+    </div>
+    <div class="drawer-foot"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Projekt hinzufügen</button></div>
+  </form>
+</dialog>
+{% include "_git_path_js.html" %}
+<script>
+(function () {
+  document.querySelectorAll('[data-git-pick]').forEach(function (b) {
+    b.addEventListener('click', function () { document.getElementById('ga_bind').value = b.dataset.gitPick; });
+  });
+})();
+</script>

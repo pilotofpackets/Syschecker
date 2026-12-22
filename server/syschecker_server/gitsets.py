@@ -25,7 +25,7 @@ from . import gitprojects, runlock
 from .db import Database, now
 from .plural import count as pl_count
 
-FIELDS = ("name", "run_as", "branch", "script", "script_always", "script_timeout", "script_root", "interval_min",
+FIELDS = ("name", "run_as", "branch", "script", "script_always", "script_clone", "script_timeout", "script_root", "interval_min",
           "action", "checks")
 OFFLINE = 300                   # meldet sich eine Maschine so lange nicht, wird sie beim Aktualisieren übersprungen
 PENDING_LIMIT = 900             # so lange darf ein Auftrag bei einer nicht erreichbaren Maschine liegen

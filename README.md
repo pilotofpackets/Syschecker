@@ -495,6 +495,16 @@ deploy/                     Docker Compose, Caddy, systemd, dnsmasq
 docs/                       Zero-Touch, PXE, Proxmox
 ```
 
+## Lizenz
+
+syschecker steht unter der [GNU Affero General Public License 3.0](LICENSE) (`AGPL-3.0-only`), © 2026 pilotofpackets.
+
+- Benutzen, ansehen, ändern und weitergeben darf es jeder, auch in Firmen.
+- Wer eine **geänderte** Fassung weitergibt oder anderen über das Netz anbietet, muss ihnen deren Quellcode unter derselben Lizenz geben.
+- Es gibt keine Gewährleistung.
+
+Mitgeliefert wird Swagger UI (Apache-2.0, `server/syschecker_server/static/swagger/LICENSE`). Die Lizenzen aller Python-Pakete stehen in der SBOM (*Über syschecker → SBOM herunterladen*).
+
 ## Roadmap-Ideen
 
 - Weitere Benachrichtigungskanäle (Matrix, Teams, Telegram)

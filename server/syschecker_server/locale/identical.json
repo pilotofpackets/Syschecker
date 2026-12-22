@@ -1,4 +1,7 @@
 [
+ "„\\1“",
+ "{0}/webseite",
+ "url https://localhost/health&#10;service nginx&#10;port 443",
  "/srv/webseite",
  "Set Hosts Add",
  "https://github.com/firma/webseite.git",

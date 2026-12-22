@@ -13,7 +13,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY pyproject.toml CHANGELOG.md INSTALL.md ./
+COPY pyproject.toml CHANGELOG.md INSTALL.md LICENSE ./
 COPY docs ./docs
 COPY server ./server
 COPY agent ./agent

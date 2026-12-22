@@ -78,7 +78,7 @@
     <div class="info-row"><dt>Branch</dt><dd>{{ s.branch or 'Standard-Branch' }}</dd></div>
     <div class="info-row"><dt>Läuft als</dt><dd>{{ s.run_as or 'Besitzer des Verzeichnisses' }}</dd></div>
     <div class="info-row"><dt>Reihenfolge</dt><dd>{{ 'Eine nach der anderen' if s.rolling else 'Alle gleichzeitig' }}</dd></div>
-    <div class="info-row"><dt>Startskript</dt><dd>{% if s.script %}<span class="mono">{{ s.script }}</span>{% if s.script_root %} <span class="badge warn">als root</span>{% endif %}{% else %}<span class="muted">keins</span>{% endif %}</dd></div>
+    <div class="info-row"><dt>Startskript</dt><dd>{% if s.script %}<span class="mono">{{ s.script }}</span>{% if s.script_root %} <span class="badge warn">als root</span>{% endif %}{% if s.script_clone %} <span class="muted">auch gleich nach dem Klonen</span>{% endif %}{% else %}<span class="muted">keins</span>{% endif %}</dd></div>
     <div class="info-row"><dt>Automatisch</dt><dd>{{ GIT_INTERVALS[s.interval_min] }}{% if s.interval_min %} abgleichen, dann {{ GIT_ACTIONS[s.action] }}{% endif %}</dd></div>
     <div class="info-row"><dt>Prüfung danach</dt><dd>{% if s.checks %}<span class="mono fs-sm">{{ s.checks|replace('\n', ' · ') }}</span>{% else %}laufende Dienste{% endif %}</dd></div>
   </dl>
@@ -92,7 +92,7 @@
 {% call m.drawer('dlg-set-edit', 'Einstellungen', s.name ~ ' – gilt für alle Maschinen', action='/git/sets/' ~ s.id ~ '/settings') %}
   {% if form_error %}<div class="flash error" role="alert">{{ form_error }}</div>{% endif %}
   <div><div class="choice-label">Reihenfolge beim Aktualisieren</div>{% include "_git_rolling.html" %}</div>
-  {% include "_git_form.html" %}
+  {% set with_clone = true %}{% set details = true %}{% include "_git_form.html" %}
   <p class="help m-0">Repository und Verzeichnis lassen sich nicht ändern – dafür ein neues Projekt anlegen. Ein anderer Branch muss auf den Maschinen von Hand ausgecheckt werden.</p>
 {% endcall %}
 {% call m.drawer('dlg-set-del', 'Gemeinsames Projekt auflösen', s.name, action='/git/sets/' ~ s.id ~ '/delete', submit='Auflösen', danger=true) %}

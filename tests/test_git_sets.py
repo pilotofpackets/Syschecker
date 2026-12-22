@@ -395,3 +395,67 @@ def test_repo_key_ignores_spelling():
     assert gitsets._root_for("/srv/a/b") == "/srv" and gitsets._root_for("/var/www/shop") == "/var/www"
     assert gitsets._root_for("/shop") == "/shop"
     assert gitprojects.SET_LOCKED
+
+
+def test_start_script_right_after_clone(app, api, farm):
+    """Haken „gleich nach dem ersten Klonen ausführen“: eigener Job je Maschine, danach nicht noch einmal."""
+    farm[0].push("deploy.sh", "#!/bin/sh\necho x >> gestartet\n", 0o755)
+    s = create(api, farm[:2], script="deploy.sh", script_clone=True)
+    assert s["script_clone"] == 1
+    for m in farm[:2]:
+        assert [t for t in m.round() if t[0] in ("git_clone", "git_script")] == [("git_clone", "success"),
+                                                                                ("git_script", "success")]
+        assert m.file("gestartet") == "x\n" and m.round() == []
+    api.post(f"/api/v1/git-sets/{s['id']}/check")                    # Abgleich startet es nicht erneut
+    assert farm[0].round() == [("git_status", "success")] and farm[0].file("gestartet") == "x\n"
+    # Eine Maschine, die später dazukommt, ist genauso gleich fertig
+    api.post(f"/api/v1/git-sets/{s['id']}/hosts", json={"host_ids": [farm[2].id]})
+    assert ("git_script", "success") in farm[2].round() and farm[2].file("gestartet") == "x\n"
+
+
+def test_start_script_after_clone_private_and_failing(app, api, farm):
+    """Privat: erst Schlüssel, dann Klon, dann Skript. Scheitert das Skript, ist die Maschine als Fehler zu sehen."""
+    farm[0].push("deploy.sh", "#!/bin/sh\nexit 3\n", 0o755)
+    s = create(api, farm[:1], url=SSH, script="deploy.sh", script_clone=True)
+    assert "git_script" not in [t for t, _ in farm[0].round()]       # nur der Schlüssel
+    api.post(f"/api/v1/git-sets/{s['id']}/clone")
+    assert farm[0].round()[-2:] == [("git_clone", "success"), ("git_script", "failed")]
+    p = api.get(f"/api/v1/git-sets/{s['id']}").json()
+    assert p["summary"]["state"] == "error" and p["projects"][0]["state"] != "uncloned"
+
+
+def test_start_script_after_clone_only_when_wanted(app, api, web, farm):
+    """Ohne Haken kein erster Lauf; auf einer einzelnen Maschine gibt es den Haken im Formular „Klonen“ auch."""
+    farm[0].push("deploy.sh", "#!/bin/sh\ntouch gestartet\n", 0o755)
+    create(api, farm[:1], script="deploy.sh")
+    assert "git_script" not in [t for t, _ in farm[0].round()]
+    farm[1].roots = ["/srv"]
+    farm[1].cfg["git_roots"] = str(farm[1].dir) + "/srv"
+    farm[1].report()
+    page = web.get(f"/hosts/{farm[1].id}?tab=git").text
+    assert 'name="script_clone"' in page
+    web.post(f"/hosts/{farm[1].id}/git/clone", data={"url": URL, "path": "/srv/shop", "script": "deploy.sh",
+                                                      "script_clone": "1"})
+    assert farm[1].round() == [("git_clone", "success"), ("git_script", "success")] and farm[1].file("gestartet") == ""
+    pid = api.get(f"/api/v1/hosts/{farm[1].id}/git-projects").json()
+    pid = (pid["projects"] if isinstance(pid, dict) else pid)[0]["id"]
+    web.post(f"/git/{pid}", data={"name": "Shop", "script": "deploy.sh", "interval_min": "15", "action": "notify"})
+    assert api.get(f"/api/v1/git-projects/{pid}").json()["script_clone"] == 1        # Speichern löscht den Haken nicht
+    assert 'name="script_clone"' in web.get("/git?new=1").text
+    r = web.post("/git/sets", data={"url": URL, "path": "falsch", "script": "deploy.sh", "script_clone": "1",
+                                    "host_ids": [farm[2].id]})
+    assert re.search(r'name="script_clone" value="1" checked', r.text)               # Eingabe bleibt bei Fehlern
+
+
+def test_license_in_product(web):
+    r = web.get("/about/license")
+    assert r.status_code == 200 and "GNU AFFERO GENERAL PUBLIC LICENSE" in r.text and "Version 3" in r.text
+    assert 'href="/about/license"' in web.get("/about").text
+    main = web.get("/about/sbom.json").json()["metadata"]["component"]
+    assert main["licenses"] == [{"license": {"id": "AGPL-3.0-only"}}]
+
+
+def test_release_notes_without_markdown():
+    from syschecker_server.web_about import release_notes
+    text = "## [1.0.0]\n- **Neu:** unter *Hilfe → Anleitungen*,\n  auch `x.y`.\n"
+    assert release_notes("1.0.0", text) == ["Neu: unter „Hilfe → Anleitungen“, auch x.y."]

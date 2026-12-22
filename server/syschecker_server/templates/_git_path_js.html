@@ -1,0 +1,14 @@
+<script>
+(function () {   // Verzeichnis aus der Adresse des Repositorys vorschlagen (Platzhalter)
+  document.querySelectorAll('input[data-git-url]').forEach(function (url) {
+    var path = url.form.querySelector('input[data-git-path]');
+    if (!path || url.dataset.ready) return;
+    url.dataset.ready = '1';
+    function upd() {
+      var t = url.value.trim().replace(/\/+$/, '').split(/[\/:]/).pop().replace(/\.git$/, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '');
+      path.placeholder = path.dataset.gitPath + '/' + (t || 'webseite');
+    }
+    url.addEventListener('input', upd); upd();
+  });
+})();
+</script>

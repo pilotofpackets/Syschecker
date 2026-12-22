@@ -121,6 +121,7 @@ def build(agent_dir: str | None = None, include_os: bool = True, runner=subproce
         (os_components(runner) if include_os else [])
     main = {"type": "application", "bom-ref": "syschecker-server", "name": "syschecker-server",
             "version": __version__, "purl": f"pkg:generic/syschecker-server@{__version__}",
+            "licenses": [{"license": {"id": "AGPL-3.0-only"}}],
             "externalReferences": [{"type": "vcs", "url": "https://github.com/pilotofpackets/syschecker"}]}
     return {
         "bomFormat": "CycloneDX", "specVersion": "1.5", "serialNumber": f"urn:uuid:{uuid.uuid4()}", "version": 1,

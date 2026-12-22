@@ -26,9 +26,9 @@ Soll der syschecker-Server die Freigabe **nicht** ändern können, auf dem Host 
 
 ## Projekt binden oder beziehen
 
-**Vorhandenes Repository:** *Server → Reiter Git → Gefundene Repositories → Binden*, oder unter *Projekt hinzufügen* das Verzeichnis eintragen. syschecker gleicht sofort ab und zeigt Branch, aktuellen Stand, ob es neue Commits gibt (`3 neu`) und ob lokal Dateien geändert wurden.
+**Vorhandenes Repository:** *Server → Reiter Git → Gefundene Repositories → Binden*, oder *Projekt hinzufügen → Schon vorhanden* und das Verzeichnis eintragen. syschecker gleicht sofort ab und zeigt Branch, aktuellen Stand, ob es neue Commits gibt (`3 neu`) und ob lokal Dateien geändert wurden.
 
-**Neu beziehen (klonen):** *Projekt hinzufügen → Neu beziehen*: Repository-Adresse, Zielverzeichnis unter `git_roots` und Benutzer. **Ziel leer lassen** = erste Freigabe plus Name des Repositorys (`git@github.com:firma/shop.git` → `/srv/shop`); das Formular zeigt den Vorschlag im Feld, die API macht es genauso, wenn `path` fehlt. Als **Benutzer** am besten einen eigenen für die Anwendung (z. B. `deploy`); leer = Besitzer des übergeordneten Verzeichnisses, bei `/srv` also root. Öffentlich: `https://github.com/firma/app.git` – **Jetzt klonen** klont sofort, ohne Schlüssel. Privat: `git@github.com:firma/app.git` – zuerst legt der Agent den Deploy-Key an, diesen bei GitHub eintragen (siehe unten), dann auf der Projektkarte **Jetzt klonen**.
+**Neu klonen:** *Projekt hinzufügen → Neu klonen*: Repository-Adresse, Verzeichnis unter `git_roots`, Startskript und Automatik; Name, Branch, Benutzer und Funktionsprüfung stehen unter *Weitere Einstellungen*. **Verzeichnis leer lassen** = erste Freigabe plus Name des Repositorys (`git@github.com:firma/shop.git` → `/srv/shop`); das Formular zeigt den Vorschlag im Feld, die API macht es genauso, wenn `path` fehlt. Als **Benutzer** am besten einen eigenen für die Anwendung (z. B. `deploy`); leer = Besitzer des übergeordneten Verzeichnisses, bei `/srv` also root. Öffentlich: `https://github.com/firma/app.git` – wird sofort geklont, ohne Schlüssel. Privat: `git@github.com:firma/app.git` – zuerst legt der Agent den Deploy-Key an, diesen bei GitHub eintragen (siehe unten), dann auf der Projektkarte **Eingetragen – jetzt klonen**.
 
 Fehlende Verzeichnisse legt der Agent beim Klonen selbst an, aber nur innerhalb von `git_roots` (die freigegebene Wurzel eingeschlossen, z. B. `/var/www`). Zwischenverzeichnisse gehören root, das Zielverzeichnis dem Benutzer, als der Git läuft. Ein leeres, schon vorhandenes Zielverzeichnis ist erlaubt. Ist ein Projekt gebunden, das Verzeichnis aber noch kein Repository, zeigt die Karte „noch nicht geklont“ mit Feld für die Adresse und **Jetzt klonen**. Bis zum Klon wird es nicht automatisch abgeglichen, und fehlgeschlagene Abgleiche werden erst nach dem eingestellten Intervall wiederholt.
 
@@ -40,7 +40,7 @@ Beispiel: Drei Webserver sollen dieselbe Webseite aus einem GitHub-Repository be
 
 1. **Repository:** die Adresse, `https://…` für öffentliche, `git@…` für private. Das Verzeichnis kann leer bleiben, dann ist es `/srv/<Name des Repositorys>`.
 2. **Maschinen:** einzeln anhaken oder eine Hostgruppe mit einem Klick. Zur Auswahl stehen Linux-Maschinen mit Agent. Geschützte Proxmox-Nodes fehlen in der Liste, sie bekommen nie ein Projekt.
-3. **Aktualisieren:** *eine nach der anderen* (Vorgabe) oder *alle gleichzeitig*. Benutzer, Branch, Startskript, Automatik und Funktionsprüfung stehen aufklappbar darunter und gelten für alle.
+3. **Aktualisieren:** *eine nach der anderen* (Vorgabe) oder *alle gleichzeitig*. Darunter stehen Startskript und Automatik, unter *Weitere Einstellungen* Name, Branch, Benutzer und Funktionsprüfung. Alles gilt für alle Maschinen.
 
 syschecker richtet auf jeder Maschine ein, was dort noch fehlt:
 
@@ -48,7 +48,9 @@ syschecker richtet auf jeder Maschine ein, was dort noch fehlt:
 - **Verzeichnis freigeben** (`git_roots`), zusätzlich zu den vorhandenen Freigaben: `/srv` bei Zielen unter `/srv`, sonst das übergeordnete Verzeichnis.
 - **Klonen.** Öffentliche Repositories sofort. Bei privaten legt jede Maschine zuerst ihren eigenen Deploy-Key an; die Projektseite zeigt alle Schlüssel untereinander mit Knopf zum Kopieren und Link zu GitHub. Alle eintragen, dann **Alle eingetragen – jetzt klonen**.
 
-Liegt das Repository auf einer Maschine schon im selben Verzeichnis, wird es übernommen und nicht neu geklont. Liegt dort etwas anderes, wird die Maschine übersprungen. Hast du das Projekt bisher nur auf einer Maschine, geht es von dort aus schneller: *Reiter Git → Einstellungen des Projekts → Auf weitere Maschinen …* übernimmt alle Einstellungen.
+**Startskript gleich nach dem Klonen:** Ohne weiteren Haken läuft das Startskript erst beim nächsten neuen Stand. Mit *gleich nach dem ersten Klonen ausführen* startet es auf jeder Maschine, sobald das Klonen dort fertig ist – auch auf Maschinen, die später dazukommen. Dieser erste Lauf ist ein eigener Job (`git_script`); `$SYSCHECKER_OLD_HEAD` und `$SYSCHECKER_NEW_HEAD` sind dabei gleich, und die Funktionsprüfung läuft erst ab dem ersten Aktualisieren. Scheitert das Skript, steht die Maschine auf *fehlgeschlagen* und es gibt eine Meldung; der Klon bleibt.
+
+Liegt das Repository auf einer Maschine schon im selben Verzeichnis, wird es übernommen und nicht neu geklont. Liegt dort etwas anderes, wird die Maschine übersprungen. Hast du das Projekt bisher nur auf einer Maschine, geht es von dort aus schneller: *Reiter Git → Mehr → Auf weitere Maschinen …* übernimmt alle Einstellungen.
 
 **Projektseite:** Sie zeigt je Maschine Zustand und Commit, oben den Gesamtzustand: *überall gleich*, *neuer Stand verfügbar*, *unterschiedliche Stände*, *wird eingerichtet* oder *Fehler*. Hat eine Maschine schon einen neueren Commit als eine andere, steht dort *älterer Stand*. Unter *Mehr*: abgleichen, die jeweils andere Art zu aktualisieren, Startskript ausführen, Maschinen hinzufügen, Einstellungen, auflösen.
 
@@ -66,7 +68,7 @@ Per API:
 # auf allen Maschinen der Gruppe „Webserver“ klonen, automatisch und nacheinander aktualisieren
 curl -H "Authorization: Bearer $TOKEN" -X POST https://syschecker.firma.lan/api/v1/git-sets \
      -H 'content-type: application/json' \
-     -d '{"url": "https://github.com/firma/webseite.git", "groups": ["Webserver"], "script": "deploy.sh", "action": "pull"}'
+     -d '{"url": "https://github.com/firma/webseite.git", "groups": ["Webserver"], "script": "deploy.sh", "script_clone": true, "action": "pull"}'
 # jetzt aktualisieren
 curl -H "Authorization: Bearer $TOKEN" -X POST https://syschecker.firma.lan/api/v1/git-sets/3/pull
 ```
@@ -82,9 +84,9 @@ Benutzername, Passwort oder Token nimmt syschecker **nicht** an – weder im For
 
 **Deploy-Key einrichten (private Repositories):** Der Agent legt je Projekt einen eigenen SSH-Schlüssel an (`~benutzer/.ssh/syschecker_git_<projekt>`). **Der private Schlüssel verlässt den Server nie.**
 
-1. *Reiter Git → Zugang zu GitHub → Deploy-Key anlegen*. Hängt das Repository an einer `https://github.com/…`-Adresse, den Haken **„https-Adresse auf SSH umstellen“** setzen (bei https vorausgewählt).
+1. Beim Klonen mit SSH-Adresse entsteht der Schlüssel von selbst. Bei einem vorhandenen Projekt: auf der Projektkarte *Mehr → Deploy-Key anlegen*. Hängt es noch an einer `https://…`-Adresse, heißt der Punkt *Repository ist privat: auf SSH umstellen …* – syschecker stellt die Adresse dann gleich mit um.
 2. Den angezeigten öffentlichen Schlüssel bei GitHub eintragen: *Repository → Settings → Deploy keys → Add deploy key* (der Link steht direkt daneben), **ohne** „Allow write access“.
-3. *Jetzt abgleichen*. Der Schlüssel ist im Repository hinterlegt (`git config core.sshCommand`) – auch ein normales `git pull` auf dem Server nutzt ihn.
+3. *Mehr → Abgleichen*. Der Schlüssel ist im Repository hinterlegt (`git config core.sshCommand`) – auch ein normales `git pull` auf dem Server nutzt ihn.
 
 Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt es ebenfalls „Deploy key“).
 
@@ -97,7 +99,7 @@ Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt
 - die Stände auseinandergelaufen sind (kein Fast-Forward möglich);
 - es das Projekt **syschecker selbst** ist und gerade Sicherungen, Wiederherstellungen oder Umzüge laufen – das Startskript startet syschecker neu und bräche sie ab. Dann wird „Aktualisieren“ **eingereiht**: Ein kurzer Hinweis nennt, was läuft; der Job steht unter *Jobs* als „wartet bis fertig ist: … – geplant, startet danach automatisch“ und geht an den Agent, sobald nichts mehr läuft. Abbrechen lässt er sich dort wie jeder wartende Job (API: `queued`/`waiting_for` in der Antwort; `{"force": true}` startet sofort).
 
-Danach läuft das **Startskript**, standardmäßig nur bei neuem Stand, auf Wunsch immer. Unabhängig davon startet der Knopf **Startskript ausführen** auf der Projektkarte (API: `POST /api/v1/git-projects/{id}/run-script`, Rolle Operator) das Skript sofort auf dem aktuellen Stand, auch ohne neuen Stand – z. B. direkt nach dem Klonen oder zum erneuten Ausrollen. Dabei wird **nichts geholt**: eigener Job-Typ `git_script` (ab Agent 0.11.10). Ältere Agents aktualisiert syschecker vorher. Gelingt das nicht, schlägt der Auftrag mit Hinweis fehl – ein alter Agent bekommt ihn nie und kann deshalb nicht versehentlich einen Pull machen. Lokale Änderungen oder ein anderer Branch blockieren das Startskript nicht.
+Danach läuft das **Startskript**, standardmäßig nur bei neuem Stand, auf Wunsch immer und auf Wunsch auch gleich nach dem ersten Klonen (Haken beim Anlegen, API: `script_clone`). Unabhängig davon startet der Knopf **Startskript ausführen** auf der Projektkarte (API: `POST /api/v1/git-projects/{id}/run-script`, Rolle Operator) das Skript sofort auf dem aktuellen Stand, auch ohne neuen Stand – z. B. direkt nach dem Klonen oder zum erneuten Ausrollen. Dabei wird **nichts geholt**: eigener Job-Typ `git_script` (ab Agent 0.11.10). Ältere Agents aktualisiert syschecker vorher. Gelingt das nicht, schlägt der Auftrag mit Hinweis fehl – ein alter Agent bekommt ihn nie und kann deshalb nicht versehentlich einen Pull machen. Lokale Änderungen oder ein anderer Branch blockieren das Startskript nicht.
 
 **Neue Commits ansehen und nur bis zu einem Commit aktualisieren:** Hat der Server neue Commits, listet die Projektkarte sie auf (neueste zuerst, bis zu 50): Stand mit Link zu GitHub/GitLab/Gitea, Betreff, Autor, Zeit und geänderte Dateien (A = neu, M = geändert, D = gelöscht). **bis hierher** holt diesen Commit und alle älteren darunter (`git merge --ff-only <commit>`), die neueren bleiben draußen. Ein einzelner Commit aus der Mitte lässt sich nicht allein holen, weil Commits aufeinander aufbauen. Danach läuft das Startskript wie beim Aktualisieren. Per API: `POST /api/v1/git-projects/{id}/pull` mit `{"target": "<commit>"}`, die Liste steht in `status.incoming`. Beides braucht Agent 0.11.9 – ältere Agents aktualisiert syschecker vorher automatisch.
 

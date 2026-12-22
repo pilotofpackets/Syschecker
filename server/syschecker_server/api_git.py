@@ -87,7 +87,7 @@ def project_clone(host_id: str, body: dict[str, Any] = Body(...), user: str = De
                   db: Database = Depends(get_db)):
     """Neues Projekt beziehen: wie „binden“ plus {"url": "git@github.com:firma/app.git"}; das Verzeichnis darf noch
     nicht existieren (fehlende Verzeichnisse unter git_roots legt der Agent an). Ohne "path" = erste Freigabe + Name
-    des Repositorys (z. B. /srv/app). Mit {"keygen": true} legt der Agent zuerst den Deploy-Key an – dann den
+    des Repositorys (z. B. /srv/app). "script_clone": true startet das Startskript gleich nach dem Klonen. Mit {"keygen": true} legt der Agent zuerst den Deploy-Key an – dann den
     Schlüssel bei GitHub eintragen und POST /git-projects/{id}/clone aufrufen."""
     h = _host(db, host_id)
     if not str(body.get("path") or "").strip() and body.get("url"):
@@ -265,8 +265,8 @@ def set_add(request: Request, body: dict[str, Any] = Body(...), user: str = Depe
     """Repository auf mehreren Maschinen gleich einrichten: {"url": "https://github.com/firma/shop.git", "host_ids":
     ["…"] (IDs oder Hostnamen) und/oder "groups": ["Webserver"], "path" (leer = /srv/<Name des Repositorys>), "rolling"
     (true = eine Maschine nach der anderen aktualisieren)} plus die Einstellungen eines Git-Projekts (name, run_as, branch,
-    script, script_always, script_timeout, script_root, interval_min, action, checks). Je Maschine richtet syschecker
-    ein, was fehlt: Git installieren, Verzeichnis freigeben, klonen. Bei einer SSH-Adresse entsteht zuerst je Maschine ein
+    script, script_always, script_clone (Startskript gleich nach dem Klonen), script_timeout, script_root,
+    interval_min, action, checks). Je Maschine richtet syschecker ein, was fehlt: Git installieren, Verzeichnis freigeben, klonen. Bei einer SSH-Adresse entsteht zuerst je Maschine ein
     Deploy-Key (projects[].status.deploy_key) – alle eintragen, dann POST /git-sets/{id}/clone. Liegt das Repository dort
     schon, wird es übernommen. skipped nennt Maschinen, auf denen es nicht geht, mit Grund."""
     try:

@@ -1,28 +1,33 @@
-{# Felder eines Git-Projekts. Erwartet: g (Projekt), optional new=true (dann mit Pfad) #}
-<div class="form-grid">
-  {% if new %}<label class="lbl" for="g_path">Verzeichnis</label>
-  <div class="ctl"><input id="g_path" name="path" value="{{ g.path }}" required placeholder="/srv/app"></div>{% endif %}
-  <label class="lbl" for="g_name{{ g.id }}">Name</label>
-  <div class="ctl"><input id="g_name{{ g.id }}" name="name" value="{{ g.name }}" placeholder="leer = Verzeichnisname"></div>
-  <label class="lbl" for="g_user{{ g.id }}">Benutzer</label>
-  <div class="ctl"><input id="g_user{{ g.id }}" name="run_as" value="{{ g.run_as }}" placeholder="leer = Besitzer des Verzeichnisses">
-    <div class="help">Git läuft als dieser Benutzer, das Startskript auch – außer es ist unten „als root“ angehakt.</div></div>
-  <label class="lbl" for="g_branch{{ g.id }}">Branch</label>
-  <div class="ctl"><input id="g_branch{{ g.id }}" name="branch" value="{{ g.branch }}" placeholder="leer = der ausgecheckte">
-    <div class="help">Ist ein anderer Branch ausgecheckt, wird nicht aktualisiert.</div></div>
-  <label class="lbl" for="g_script{{ g.id }}">Startskript</label>
-  <div class="ctl"><input id="g_script{{ g.id }}" name="script" value="{{ g.script }}" placeholder="z. B. deploy.sh oder scripts/restart.sh">
-    <div class="help">Datei im Repository, eingecheckt und ausführbar (<code>chmod +x</code>). Läuft im Repository-Verzeichnis; <code>$SYSCHECKER_OLD_HEAD</code> und <code>$SYSCHECKER_NEW_HEAD</code> enthalten die Stände.</div>
-    <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="script_always" value="1" {{ 'checked' if g.script_always }}> auch ohne neuen Stand ausführen</label>
-    <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="script_root" value="1" {{ 'checked' if g.script_root }}> als root ausführen (z. B. Installationsskript mit Docker oder systemctl)</label>
-    <div class="help">Achtung: Wer in das Repository pushen darf, kann damit Befehle als root auf diesem Server ausführen. Nur für eigene Repositories.</div>
-    <label style="display:flex;gap:6px;align-items:center;margin-top:6px">Zeitlimit <input type="number" name="script_timeout" min="10" max="3600" value="{{ g.script_timeout }}" style="width:90px"> s</label></div>
-  <label class="lbl" for="g_iv{{ g.id }}">Abgleichen</label>
-  <div class="ctl"><select id="g_iv{{ g.id }}" name="interval_min">{% for k, v in GIT_INTERVALS.items() %}<option value="{{ k }}" {{ 'selected' if k == g.interval_min }}>{{ v }}</option>{% endfor %}</select></div>
-  <label class="lbl" for="g_act{{ g.id }}">Bei neuem Stand</label>
-  <div class="ctl"><select id="g_act{{ g.id }}" name="action">{% for k, v in GIT_ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if k == g.action }}>{{ v }}</option>{% endfor %}</select>
-    <div class="help">„Automatisch aktualisieren“ macht <code>git pull --ff-only</code> und startet danach das Skript – nur, wenn es keine lokalen Änderungen gibt.</div></div>
-  <label class="lbl" for="g_chk{{ g.id }}">Funktionsprüfung</label>
-  <div class="ctl"><textarea id="g_chk{{ g.id }}" name="checks" rows="3" placeholder="url https://localhost/health&#10;service nginx&#10;port 443&#10;container app-1">{{ g.checks or '' }}</textarea>
-    <div class="help">Was nach jedem Aktualisieren funktionieren muss – zusätzlich zu allen Diensten, die vorher liefen. Eine Prüfung pro Zeile: <code>url …</code>, <code>service …</code>, <code>port …</code>, <code>container …</code>. Ist der Server eine Proxmox-VM, legt syschecker vorher einen Snapshot an: bestanden → Snapshot weg, nicht bestanden → Snapshot zurückgespielt und gemeldet.</div></div>
+{# Einstellungen eines Git-Projekts, überall gleich (anlegen, bearbeiten, mehrere Maschinen).
+   Erwartet: g (Projekt), GIT_INTERVALS, GIT_ACTIONS; optional with_clone=true (Projekt wird erst noch geklont),
+   details=true (Weitere Einstellungen aufgeklappt) #}
+<div class="fsec">
+  <div class="fsec-t">Startskript</div>
+  <div class="fsec-g">
+    <label class="field">Datei im Repository<input name="script" value="{{ g.script or '' }}" placeholder="z. B. deploy.sh – leer = keins" autocomplete="off" spellcheck="false"></label>
+    <label class="field script-opt">Zeitlimit in Sekunden<input type="number" name="script_timeout" min="10" max="3600" value="{{ g.script_timeout or 600 }}"></label>
+  </div>
+  <div class="opts script-opt">
+    {% if with_clone %}<label class="opt"><input type="checkbox" name="script_clone" value="1" {{ 'checked' if g.script_clone }}><span>Gleich nach dem ersten Klonen ausführen<small>Sonst läuft es erst, wenn beim Aktualisieren ein neuer Stand kommt.</small></span></label>{% endif %}
+    <label class="opt"><input type="checkbox" name="script_always" value="1" {{ 'checked' if g.script_always }}><span>Beim Aktualisieren auch ohne neuen Stand ausführen</span></label>
+    <label class="opt"><input type="checkbox" name="script_root" value="1" {{ 'checked' if g.script_root }}><span>Als root ausführen<small>Für Docker oder systemctl. Nur bei eigenen Repositories: Wer pushen darf, führt damit Befehle als root aus.</small></span></label>
+  </div>
+  <div class="help script-opt">Die Datei muss eingecheckt und ausführbar sein (<code>chmod +x</code>). Sie läuft im Verzeichnis des Repositorys.</div>
 </div>
+<div class="fsec">
+  <div class="fsec-t">Automatisch</div>
+  <div class="fsec-g">
+    <label class="field">Abgleichen<select name="interval_min">{% for k, v in GIT_INTERVALS.items() %}<option value="{{ k }}" {{ 'selected' if k == g.interval_min }}>{{ v }}</option>{% endfor %}</select></label>
+    <label class="field">Bei neuem Stand<select name="action">{% for k, v in GIT_ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if k == g.action }}>{{ v }}</option>{% endfor %}</select></label>
+  </div>
+</div>
+<details class="fold fsec-more" {{ 'open' if details or g.run_as or g.branch or g.checks }}><summary>Weitere Einstellungen</summary><div class="fold-body">
+  <div class="fsec-g">
+    <label class="field">Name<input name="name" value="{{ g.name or '' }}" placeholder="leer = Verzeichnisname"></label>
+    <label class="field">Branch<input name="branch" value="{{ g.branch or '' }}" placeholder="leer = Standard-Branch" autocomplete="off" spellcheck="false"></label>
+  </div>
+  <label class="field">Benutzer<input name="run_as" value="{{ g.run_as or '' }}" placeholder="leer = Besitzer des Verzeichnisses" autocomplete="off" spellcheck="false">
+    <span class="fhint">Git und das Startskript laufen als dieser Benutzer. Er muss auf der Maschine schon existieren.</span></label>
+  <label class="field">Prüfung nach dem Aktualisieren<textarea name="checks" rows="3" placeholder="url https://localhost/health&#10;service nginx&#10;port 443">{{ g.checks or '' }}</textarea>
+    <span class="fhint">Eine Prüfung pro Zeile: <code>url …</code>, <code>service …</code>, <code>port …</code>, <code>container …</code>. Dienste, die vorher liefen, prüft syschecker immer. Auf einer Proxmox-VM entsteht vorher ein Snapshot, der bei einem Fehler zurückgespielt wird.</span></label>
+</div></details>
