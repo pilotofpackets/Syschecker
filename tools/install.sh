@@ -1,7 +1,7 @@
 #!/bin/sh
 # syschecker für den echten Betrieb installieren (mit HTTPS) – ein Befehl.
 #
-#   cd System-Checker && sudo sh tools/install.sh
+#   cd syschecker && sudo sh tools/install.sh
 #
 # Was passiert:
 #   1. Docker wird installiert, falls es fehlt (offizielles Installationsskript von get.docker.com)
@@ -37,7 +37,7 @@ setenv() {      # Zeile KEY=wert in deploy/.env setzen (auskommentierte Vorlage 
 }
 
 [ "$(id -u)" = 0 ] || fail "Bitte mit sudo starten:  sudo sh tools/install.sh"
-[ -f deploy/docker-compose.yml ] || fail "Bitte im Ordner System-Checker starten."
+[ -f deploy/docker-compose.yml ] || fail "Bitte im Ordner der Installation starten (syschecker bzw. System-Checker)."
 
 # -- 1. Docker ---------------------------------------------------------------------------------------------------
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then

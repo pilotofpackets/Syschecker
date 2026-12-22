@@ -2,7 +2,7 @@
 # syschecker-Updater auf dem syschecker-Host einrichten (systemd-Timer, jede Minute) – als root im Ordner der
 # Installation. Den Befehl mit Adresse und Token zeigt syschecker unter Verwaltung → syschecker aktualisieren:
 #
-#   cd System-Checker && sudo sh tools/install-updater.sh --url https://syschecker.firma.lan --token upd_…
+#   cd syschecker && sudo sh tools/install-updater.sh --url https://syschecker.firma.lan --token upd_…
 #
 # Optional: --mode compose|systemd (sonst erkannt), --compose-file deploy/docker-compose.yml, --venv /opt/…/venv,
 #           --service syschecker-server, --ca deploy/tls/ca.crt,

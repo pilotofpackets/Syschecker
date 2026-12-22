@@ -21,7 +21,7 @@ einer eigenen Test-VM, die es am Ende wieder löscht.
 Auf einem beliebigen Rechner mit Python 3, der syschecker erreicht (z. B. dem Mac):
 
 ```bash
-git clone git@github.com:pilotofpackets/System-Checker.git && cd System-Checker
+git clone https://github.com/pilotofpackets/syschecker.git && cd syschecker
 export SYSCHECKER_TOKEN=sc_…        # Mein Konto → API-Tokens, Rolle admin
 python3 tools/abnahme.py --url http://10.0.0.10:8000 --cluster 1 --profile ubuntu-26.04.01 \
     --ip 10.20.38.60/24 --gateway 10.20.38.254 --vlan 38

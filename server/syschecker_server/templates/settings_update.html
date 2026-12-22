@@ -7,8 +7,9 @@
 {% if token %}
 <div class="panel">
   {{ m.sec_head('Updater einrichten', 'Einmal auf dem syschecker-Host als root ausführen, im Ordner der Installation.') }}
-  <pre class="mono" style="white-space:pre-wrap">cd System-Checker
+  <pre class="mono" style="white-space:pre-wrap">cd syschecker
 sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
+  <p class="help" style="margin:6px 0 0">Bei älteren Installationen heißt der Ordner <code>System-Checker</code>.</p>
   <p class="help" style="margin:6px 0 0">Das Token steht nur jetzt im Klartext da. Es darf nur Releases melden und angeforderte Updates abholen. Der Updater läuft als systemd-Timer jede Minute (<code>systemctl status syschecker-updater.timer</code>) und erkennt selbst, ob syschecker mit Docker Compose oder als Dienst läuft.</p>
 </div>
 {% endif %}

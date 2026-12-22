@@ -1,6 +1,6 @@
 # App für iPhone und iPad – Server-Seite
 
-Die syschecker-App (SwiftUI, eigenes Repository [System-Checker-APP](https://github.com/pilotofpackets/System-Checker-APP)) kann dasselbe wie die Weboberfläche, mit denselben Rechten. Diese Seite beschreibt, was der Server dafür bereitstellt und wie man ihn einrichtet. Eine Android-App folgt später als eigene native App und nutzt dieselbe API.
+Die syschecker-App (SwiftUI, eigenes, nicht öffentliches Repository) kann dasselbe wie die Weboberfläche, mit denselben Rechten. Diese Seite beschreibt, was der Server dafür bereitstellt und wie man ihn einrichtet. Eine Android-App folgt später als eigene native App und nutzt dieselbe API.
 
 > **Stand:** Die Server-Seite ist gebaut und getestet (`tests/test_app_api.py`, Stream auch durch Caddy). Die App selbst ist noch nicht auf einem Gerät gelaufen. Den Versand über Apple Push konnte ich nicht gegen Apples Server testen, nur mit simuliertem Gegenüber.
 

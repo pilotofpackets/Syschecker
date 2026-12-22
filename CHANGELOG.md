@@ -7,6 +7,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.14.2] – 2026-12-22
+
 ### Neu
 - **Signaturprüfung für Updates direkt einrichten:** *Verwaltung → syschecker aktualisieren → Signaturen → Einrichten …*
   führt durch alles: Schlüssel anlegen, öffentlichen Teil einfügen, fertig. Der Updater übernimmt den Schlüssel von
@@ -16,6 +18,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - **Handbuch im Produkt:** Alle Anleitungen stehen jetzt unter *Hilfe → Anleitungen* und lassen sich ohne Internet und
   ohne Zugriff auf das Repository lesen. Die Hilfe jeder Seite (❓) verlinkt die passende. Verweise auf Dateien wie
   `docs/git.md` gibt es in der Oberfläche nicht mehr.
+- **syschecker ist öffentlich:** Das Repository heißt jetzt `pilotofpackets/syschecker` und lässt sich ohne GitHub-Konto
+  und Zugangsschlüssel herunterladen; Installationsanleitung vereinfacht. Bestehende Installationen im Ordner
+  `System-Checker` brauchen nichts zu ändern, GitHub leitet die alte Adresse weiter.
 
 ### Sicherheit
 - Der Updater prüft bei signierten Releases auch, ob der signierte Name zum Tag passt: Ein altes, gültig signiertes

@@ -78,7 +78,8 @@ Der Agent baut die Verbindung immer selbst auf (Pull). Maschinen hinter NAT oder
 ### Server mit Docker
 
 ```bash
-cd System-Checker
+git clone https://github.com/pilotofpackets/syschecker.git
+cd syschecker
 sudo sh tools/install.sh                # fragt nur nach dem Namen, richtet Docker, HTTPS und Admin-Passwort ein
 ```
 

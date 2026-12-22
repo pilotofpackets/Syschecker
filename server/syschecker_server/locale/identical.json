@@ -572,7 +572,7 @@
  "benutzer",
  "borg",
  "cat &gt; /var/lib/vz/snippets/{0} &lt;&lt;'SYSCHECKER'",
- "cd System-Checker",
+ "cd syschecker",
  "cloud-init (Proxmox/VM)",
  "cloud-init (VM)",
  "console=ttyS0",

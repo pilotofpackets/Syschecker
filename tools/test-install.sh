@@ -1,7 +1,7 @@
 #!/bin/sh
 # syschecker zum Ausprobieren auf einer Test-VM installieren – ein Befehl, keine Vorkenntnisse nötig.
 #
-#   cd System-Checker && sudo sh tools/test-install.sh
+#   cd syschecker && sudo sh tools/test-install.sh
 #
 # Was passiert:
 #   1. Docker wird installiert, falls es fehlt (offizielles Installationsskript von get.docker.com)
@@ -19,7 +19,7 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31mFEHLER: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || fail "Bitte mit sudo starten:  sudo sh tools/test-install.sh"
-[ -f deploy/docker-compose.test.yml ] || fail "Bitte im Ordner System-Checker starten."
+[ -f deploy/docker-compose.test.yml ] || fail "Bitte im Ordner der Installation starten (syschecker bzw. System-Checker)."
 
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
     say "Docker wird installiert (dauert ein bis zwei Minuten) …"

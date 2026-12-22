@@ -32,7 +32,6 @@ Diese Anleitung hat zwei Teile:
   - Internetzugang (zum Herunterladen)
   - ein Benutzer, der `sudo` darf (bei der Ubuntu-Installation automatisch der erste Benutzer)
 - Deinen **PC** mit Browser im selben Netz
-- Ein **GitHub-Konto** mit Zugriff auf das Projekt (das Projekt ist privat, siehe A3)
 
 > **Wichtig:** Teil A läuft **ohne Verschlüsselung** (http statt https). Das ist nur für ein Testnetz gedacht, nicht für den echten Betrieb.
 
@@ -57,47 +56,30 @@ Diese Anleitung hat zwei Teile:
 
    Klappt SSH nicht (Fehlermeldung *Connection refused*), fehlt der SSH-Dienst auf der VM. In der Proxmox-Konsole installieren mit `sudo apt install -y openssh-server` und es nochmal versuchen.
 
-### A3. Zugangsschlüssel bei GitHub erstellen
+### A3. Git installieren
 
-Das Projekt liegt **privat** auf GitHub. Damit die VM es herunterladen darf, braucht sie einen Schlüssel (ein „Token“) – so etwas wie ein Passwort, das nur lesen darf.
-
-1. Am PC im Browser auf **github.com** anmelden.
-2. Oben rechts auf dein **Profilbild** → **Settings**.
-3. Ganz unten links: **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
-4. Ausfüllen:
-   - **Token name:** `syschecker-test`
-   - **Expiration:** z. B. 30 Tage
-   - **Repository access:** *Only select repositories* → **System-Checker** auswählen
-   - **Permissions** → **Repository permissions** → **Contents** → **Read-only**
-5. Unten **Generate token** klicken.
-6. Den angezeigten Schlüssel (beginnt mit `github_pat_…`) **kopieren** und kurz in einem Editor zwischenspeichern – GitHub zeigt ihn nur dieses eine Mal.
-
-### A4. syschecker herunterladen
-
-Auf der VM (im Terminal bzw. per SSH) nacheinander:
+Git ist das Programm, mit dem die VM syschecker herunterlädt. Auf der VM (im Terminal bzw. per SSH) nacheinander:
 
 ```bash
 sudo apt update
 sudo apt install -y git curl
 ```
 
+### A4. syschecker herunterladen
+
 ```bash
-git clone https://github.com/pilotofpackets/System-Checker.git
+git clone https://github.com/pilotofpackets/syschecker.git
 ```
 
-Jetzt fragt git zweimal nach:
+Das Projekt ist öffentlich – ein GitHub-Konto oder einen Schlüssel brauchst du nicht. Danach gibt es einen Ordner `syschecker`.
 
-- `Username:` → deinen **GitHub-Benutzernamen** eintippen, Enter
-- `Password:` → **nicht** dein GitHub-Passwort, sondern den **Schlüssel aus A3** einfügen (Rechtsklick bzw. Strg + Umschalt + V), Enter. Du siehst beim Einfügen nichts – das ist normal.
-
-Danach gibt es einen Ordner `System-Checker`.
-
-> **Fehler `Authentication failed`?** Meist wurde der Schlüssel nicht richtig eingefügt oder bei „Repository access“ das Projekt nicht ausgewählt. Einfach den `git clone`-Befehl nochmal ausführen.
+> **Fragt Git nach `Username`?** Dann stimmt die Adresse nicht (Tippfehler): mit Strg + C abbrechen und den Befehl noch einmal kopieren.
+> **Älterer Ordner?** Das Projekt hieß früher *System-Checker*. Wer es damals heruntergeladen hat, arbeitet einfach im Ordner `System-Checker` weiter – Updates kommen weiterhin an.
 
 ### A5. syschecker installieren und starten – ein einziger Befehl
 
 ```bash
-cd System-Checker
+cd syschecker
 sudo sh tools/test-install.sh
 ```
 
@@ -196,7 +178,7 @@ Meldet sich eine VM nach 10 Minuten nicht, zeigt die Seite des Bauplans eine Hil
 
 ### A10. Nützliche Befehle für die Test-Installation
 
-Alle im Ordner `System-Checker` auf der Test-VM ausführen (vorher `cd System-Checker`):
+Alle im Ordner `syschecker` auf der Test-VM ausführen (vorher `cd syschecker`):
 
 | Was | Befehl |
 |---|---|
@@ -204,7 +186,7 @@ Alle im Ordner `System-Checker` auf der Test-VM ausführen (vorher `cd System-Ch
 | syschecker stoppen | `sudo docker compose -f deploy/docker-compose.test.yml down` |
 | wieder starten | `sudo sh tools/test-install.sh` |
 | Admin-Passwort vergessen | `sudo docker compose -f deploy/docker-compose.test.yml exec syschecker syschecker-server reset-password admin` |
-| auf neueste Version aktualisieren | `git pull` (fragt wieder nach Benutzer und Schlüssel), dann `sudo sh tools/test-install.sh` |
+| auf neueste Version aktualisieren | `git pull`, dann `sudo sh tools/test-install.sh` |
 | alles löschen (**alle Daten weg**) | `sudo docker compose -f deploy/docker-compose.test.yml down -v` |
 
 **Automatisch aktualisieren mit syschecker selbst** (Reiter *Git* der Test-VM, siehe [docs/git.md](docs/git.md)): Das Repository als Git-Projekt binden, Startskript `tools/test-install.sh`, Haken **„als root ausführen“**, Zeitlimit 1200 s (der Neubau dauert einige Minuten). Danach baut „Aktualisieren“ (oder der automatische Pull) syschecker neu und startet es.
@@ -224,10 +206,10 @@ Für den Betrieb läuft syschecker verschlüsselt (HTTPS) hinter **Caddy**, eine
 
 ### B0. Der einfache Weg: ein Befehl
 
-Herunterladen wie in [A3](#a3-zugangsschlüssel-bei-github-erstellen) und [A4](#a4-syschecker-herunterladen) beschrieben, dann:
+Herunterladen wie in [A3](#a3-git-installieren) und [A4](#a4-syschecker-herunterladen) beschrieben, dann:
 
 ```bash
-cd System-Checker
+cd syschecker
 sudo sh tools/install.sh
 ```
 
@@ -249,8 +231,8 @@ Die folgenden Schritte B1 und B2 beschreiben dasselbe **von Hand** – nur nöti
 ### B1. Von Hand: herunterladen und einstellen
 
 ```bash
-git clone https://github.com/pilotofpackets/System-Checker.git    # Benutzer + Schlüssel wie in A3/A4
-cd System-Checker
+git clone https://github.com/pilotofpackets/syschecker.git
+cd syschecker
 cp deploy/.env.example deploy/.env
 nano deploy/.env
 ```
@@ -329,7 +311,7 @@ Stick einstecken und booten. **Die Festplatte wird ohne Rückfrage gelöscht.** 
 
 ```bash
 sudo apt install -y python3-venv git
-sudo git clone https://github.com/pilotofpackets/System-Checker.git /opt/syschecker-src
+sudo git clone https://github.com/pilotofpackets/syschecker.git /opt/syschecker-src
 sudo python3 -m venv /opt/syschecker
 sudo /opt/syschecker/bin/pip install /opt/syschecker-src
 sudo cp -r /opt/syschecker-src/agent /opt/syschecker/agent
@@ -349,19 +331,19 @@ Standardmäßig liegt alles in einer SQLite-Datei – das reicht für einen Serv
 
 ### B6. syschecker aktualisieren
 
-syschecker erscheint in **Releases** (Git-Tags `v0.14.0`, `v0.14.1` …, Änderungen in [CHANGELOG.md](CHANGELOG.md)).
+syschecker erscheint in **Releases** (Git-Tags `v0.14.1`, `v0.14.2` …, Änderungen in [CHANGELOG.md](CHANGELOG.md)).
 
 **Mit dem Update-Knopf (empfohlen):** Einmal den Updater einrichten – *Verwaltung → syschecker aktualisieren →
 Updater einrichten* zeigt den Befehl mit Adresse und Token:
 
 ```bash
-cd System-Checker
+cd syschecker
 sudo sh tools/install-updater.sh --url https://syschecker.firma.lan --token upd_…
 ```
 
 Er läuft danach als systemd-Timer jede Minute (`systemctl status syschecker-updater.timer`), holt die Tags aus dem
-Repository (mit dem Git-Zugang der Installation) und meldet neue Releases samt Changelog. Auf der Seite dann
-**Auf 0.14.1 aktualisieren**: Der Updater sichert die Datenbank, checkt das Release aus, baut und startet neu und
+Repository und meldet neue Releases samt Changelog. Auf der Seite dann
+**Auf 0.14.2 aktualisieren**: Der Updater sichert die Datenbank, checkt das Release aus, baut und startet neu und
 wartet, bis syschecker die neue Version meldet. Klappt das nicht innerhalb von 5 Minuten, geht er automatisch auf die
 vorige Version zurück. Ablauf und Ergebnis stehen auf der Seite und als Meldung („syschecker aktualisiert“ bzw.
 „Update fehlgeschlagen“). Er erkennt selbst, ob syschecker mit Docker Compose oder als systemd-Dienst läuft
@@ -372,7 +354,7 @@ vorige Version zurück. Ablauf und Ergebnis stehen auf der Seite und als Meldung
 **Von Hand:**
 
 ```bash
-cd System-Checker && git fetch --tags && git checkout v0.14.1
+cd syschecker && git fetch --tags && git checkout v0.14.2
 sudo docker compose -f deploy/docker-compose.yml pull --ignore-buildable
 sudo docker compose -f deploy/docker-compose.yml build --pull
 sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans

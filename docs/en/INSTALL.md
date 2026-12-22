@@ -39,7 +39,6 @@ address, notifications, first machine, backup, updater …) and detects by itsel
   - internet access (for downloads)
   - a user allowed to use `sudo` (the first user created during the Ubuntu installation)
 - Your **PC** with a browser in the same network
-- A **GitHub account** with access to the project (the project is private, see A3)
 
 > **Important:** Part A runs **without encryption** (http instead of https). This is meant for a test network only,
 > not for production.
@@ -68,52 +67,31 @@ address, notifications, first machine, backup, updater …) and detects by itsel
    If SSH does not work (error *Connection refused*), the SSH service is missing on the VM. Install it in the Proxmox
    console with `sudo apt install -y openssh-server` and try again.
 
-### A3. Create an access token on GitHub
+### A3. Install Git
 
-The project is **private** on GitHub. To download it, the VM needs a key (a "token") – like a password that may only
-read.
-
-1. On your PC, sign in at **github.com**.
-2. Top right: your **profile picture** → **Settings**.
-3. At the bottom left: **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new
-   token**.
-4. Fill in:
-   - **Token name:** `syschecker-test`
-   - **Expiration:** e.g. 30 days
-   - **Repository access:** *Only select repositories* → select **System-Checker**
-   - **Permissions** → **Repository permissions** → **Contents** → **Read-only**
-5. Click **Generate token** at the bottom.
-6. **Copy** the token shown (starts with `github_pat_…`) and keep it in an editor for a moment – GitHub shows it only
-   this once.
-
-### A4. Download syschecker
-
-On the VM (in the terminal or via SSH), one after the other:
+Git is the program the VM uses to download syschecker. On the VM (in the terminal or via SSH), one after the other:
 
 ```bash
 sudo apt update
 sudo apt install -y git curl
 ```
 
+### A4. Download syschecker
+
 ```bash
-git clone https://github.com/pilotofpackets/System-Checker.git
+git clone https://github.com/pilotofpackets/syschecker.git
 ```
 
-git now asks twice:
+The project is public – you need neither a GitHub account nor a token. Afterwards there is a folder `syschecker`.
 
-- `Username:` → type your **GitHub user name**, Enter
-- `Password:` → **not** your GitHub password, but paste the **token from A3** (right click or Ctrl + Shift + V),
-  Enter. You see nothing while pasting – that is normal.
-
-Afterwards there is a folder `System-Checker`.
-
-> **Error `Authentication failed`?** Usually the token was not pasted correctly or the project was not selected under
-> "Repository access". Simply run the `git clone` command again.
+> **Git asks for a `Username`?** Then the address is wrong (typo): cancel with Ctrl + C and copy the command again.
+> **Older folder?** The project used to be called *System-Checker*. If you downloaded it back then, simply keep working
+> in the folder `System-Checker` – updates still arrive.
 
 ### A5. Install and start syschecker – a single command
 
 ```bash
-cd System-Checker
+cd syschecker
 sudo sh tools/test-install.sh
 ```
 
@@ -252,7 +230,7 @@ If a VM does not report after 10 minutes, the blueprint page shows help with tro
 
 ### A10. Useful commands for the test installation
 
-Run all of them in the folder `System-Checker` on the test VM (`cd System-Checker` first):
+Run all of them in the folder `syschecker` on the test VM (`cd syschecker` first):
 
 | What | Command |
 |---|---|
@@ -284,10 +262,10 @@ In production syschecker runs encrypted (HTTPS) behind **Caddy**, a small web se
 
 ### B0. The easy way: one command
 
-Download as described in [A3](#a3-create-an-access-token-on-github) and [A4](#a4-download-syschecker), then:
+Download as described in [A3](#a3-install-git) and [A4](#a4-download-syschecker), then:
 
 ```bash
-cd System-Checker
+cd syschecker
 sudo sh tools/install.sh
 ```
 
@@ -317,8 +295,8 @@ Steps B1 and B2 describe the same **by hand** – only needed if you want to con
 ### B1. By hand: download and configure
 
 ```bash
-git clone https://github.com/pilotofpackets/System-Checker.git    # user + token as in A3/A4
-cd System-Checker
+git clone https://github.com/pilotofpackets/syschecker.git
+cd syschecker
 cp deploy/.env.example deploy/.env
 nano deploy/.env
 ```
@@ -409,7 +387,7 @@ Debian profile, for Rocky the *DVD* or *boot* ISO with a Rocky profile; the scri
 
 ```bash
 sudo apt install -y python3-venv git
-sudo git clone https://github.com/pilotofpackets/System-Checker.git /opt/syschecker-src
+sudo git clone https://github.com/pilotofpackets/syschecker.git /opt/syschecker-src
 sudo python3 -m venv /opt/syschecker
 sudo /opt/syschecker/bin/pip install /opt/syschecker-src
 sudo cp -r /opt/syschecker-src/agent /opt/syschecker/agent
@@ -432,20 +410,20 @@ data (`syschecker-server migrate-db`), virtual IP and failure test: [standby.md]
 
 ### B6. Update syschecker
 
-syschecker is published as **releases** (Git tags `v0.14.0`, `v0.14.1` …, changes in
+syschecker is published as **releases** (Git tags `v0.14.1`, `v0.14.2` …, changes in
 [../../CHANGELOG.md](../../CHANGELOG.md)).
 
 **With the update button (recommended):** set up the updater once – *Administration → Update syschecker → Set up
 updater* shows the command with address and token:
 
 ```bash
-cd System-Checker
+cd syschecker
 sudo sh tools/install-updater.sh --url https://syschecker.example.lan --token upd_…
 ```
 
 It then runs as a systemd timer every minute (`systemctl status syschecker-updater.timer`), fetches the tags from the
-repository (with the Git access of the installation) and reports new releases with their changelog. On the page then
-**Update to 0.14.1**: the updater backs up the database, checks out the release, rebuilds and restarts and waits until
+repository and reports new releases with their changelog. On the page then
+**Update to 0.14.2**: the updater backs up the database, checks out the release, rebuilds and restarts and waits until
 syschecker reports the new version. If that does not work within 5 minutes, it automatically goes back to the
 previous version. Progress and result are shown on the page and as an event ("syschecker updated" or "update
 failed"). It detects by itself whether syschecker runs with Docker Compose or as a systemd service (B5); otherwise
@@ -458,7 +436,7 @@ signature.
 **By hand:**
 
 ```bash
-cd System-Checker && git fetch --tags && git checkout v0.14.1
+cd syschecker && git fetch --tags && git checkout v0.14.2
 sudo docker compose -f deploy/docker-compose.yml pull --ignore-buildable
 sudo docker compose -f deploy/docker-compose.yml build --pull
 sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans
