@@ -153,7 +153,11 @@ PAGES: dict[str, Page] = {
           "danach ein Startskript ausführen – von Hand oder automatisch.",
           "Applications that live on servers as a Git repository: compare the state, update with “git pull” and then run "
           "a start script – manually or automatically."),
-        steps=(T("Am Server im Reiter „Git“ ein Verzeichnis hinzufügen.", "Add a directory in the “Git” tab of the server."),
+        steps=(T("Dasselbe Projekt auf mehreren Maschinen: oben „Projekt auf mehreren Maschinen“ – einmal ausfüllen, "
+                 "syschecker richtet es überall gleich ein.",
+                 "The same project on several machines: “Project on several machines” at the top – fill it in once, "
+                 "syschecker sets it up identically everywhere."),
+               T("Für eine einzelne Maschine: dort im Reiter „Git“ hinzufügen.", "For a single machine: add it there in the “Git” tab."),
                T("Hier siehst du dann für alle Projekte, ob sie aktuell sind.", "Here you then see for all projects whether they are up to date.")),
         terms=("job",)),
     "/health": P("machines", T("Betriebszustand", "Health"),

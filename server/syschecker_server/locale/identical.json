@@ -1,4 +1,7 @@
 [
+ "/srv/webseite",
+ "Set Hosts Add",
+ "https://github.com/firma/webseite.git",
  "  echo \"FEHLER: VMID $ID ist im Cluster schon vergeben – in syschecker eine andere VMID wählen\"; exit 1; fi",
  "  printf '%s\\n' '# von syschecker gesetzt' '[Time]' {0} 'FallbackNTP=' > /etc/systemd/timesyncd.conf.d/50-syschecker.conf",
  " % geprüft (überträgt nur Änderungen)",

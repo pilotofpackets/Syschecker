@@ -914,6 +914,9 @@ def agent_job_result(job_id: int, result: JobResult, request: Request, host: dic
     job = db.get_job(job_id) or {}
     from . import updateguard
     updateguard.on_job_result(db, job_id)              # geprüftes Update: Prüfung starten bzw. auswerten
+    if job.get("type") in ("verify", "install"):         # gemeinsames Git-Projekt wartet auf Prüfung bzw. Git
+        from . import gitsets
+        gitsets.proceed(db, request.app.state.notifier, host["id"])
     if (job.get("type") or "").startswith("git_"):
         from . import gitprojects
         if gitprojects.on_result(db, request.app.state.notifier, host, job, result.status, result.output or ""):

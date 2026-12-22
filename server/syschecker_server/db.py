@@ -1086,6 +1086,26 @@ CREATE TABLE IF NOT EXISTS app_events (
 CREATE INDEX IF NOT EXISTS idx_app_events_ts ON app_events(ts);
 
 -- Git-Projekte auf Servern (gitprojects.py) und vom Agent gefundene Repositories unter git_roots
+CREATE TABLE IF NOT EXISTS git_sets (               -- dasselbe Git-Projekt auf mehreren Maschinen (gitsets.py)
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    url           TEXT NOT NULL,
+    path          TEXT NOT NULL,
+    run_as        TEXT NOT NULL DEFAULT '',
+    branch        TEXT NOT NULL DEFAULT '',
+    script        TEXT NOT NULL DEFAULT '',
+    script_always INTEGER NOT NULL DEFAULT 0,
+    script_timeout INTEGER NOT NULL DEFAULT 600,
+    script_root   INTEGER NOT NULL DEFAULT 0,
+    interval_min  INTEGER NOT NULL DEFAULT 15,
+    action        TEXT NOT NULL DEFAULT 'notify',
+    checks        TEXT NOT NULL DEFAULT '',
+    rolling       INTEGER NOT NULL DEFAULT 1,      -- 1 = eine Maschine nach der anderen aktualisieren
+    roll_json     TEXT NOT NULL DEFAULT '{}',      -- laufender bzw. letzter Durchgang
+    notified_sha  TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    created_by    TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS git_projects (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     host_id       TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
@@ -1559,6 +1579,8 @@ class Database:
         ("users", "source", "TEXT NOT NULL DEFAULT 'local'"),     # local | ldap | oidc
         ("rollouts", "checks_json", "TEXT NOT NULL DEFAULT ''"),  # Funktionsprüfung nach jedem Host
         ("git_projects", "checks", "TEXT NOT NULL DEFAULT ''"),    # Funktionsprüfung nach dem Update (Zeilen)
+        ("git_projects", "set_id", "INTEGER"),                       # gehört zu git_sets (gleiche Einstellungen)
+        ("git_projects", "wait_job_id", "INTEGER"),                  # Einrichten wartet auf diesen Job (Git installieren)
         ("git_projects", "guard_block_sha", "TEXT NOT NULL DEFAULT ''"),  # zurückgespielter Stand: nicht automatisch erneut
         ("rollout_hosts", "verify_job_id", "INTEGER"),
         ("rollout_hosts", "verify_params", "TEXT NOT NULL DEFAULT ''"),

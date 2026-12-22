@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**449 Endpunkte.**
+**458 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -50,11 +50,12 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 |---|---|---|---|
 | GET | `/api/v1/git-projects` | viewer | Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown), laufendem Job (busy: job_id, type, status, label; sonst null) und Zählern. |
 | POST | `/api/v1/git-projects/bulk` | operator | Massenaktion: {"ids": [1, 2], "action": "pull" / "run-script" / "check"}. pull = git pull und Startskript wie eingestellt; run-script = nur Startskript auf dem aktuellen Stand (holt nichts). Projekte mit laufendem Git-Jo |
-| DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. |
+| DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. Gehört es zu einem gemeinsamen Projekt, fällt nur diese Maschine heraus. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
-| PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall, Aktion und checks (Funktionsprüfung nach dem Update) ändern (Pfad nicht). |
+| PUT | `/api/v1/git-projects/{pid}` | admin | Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall, Aktion und checks (Funktionsprüfung nach dem Update) ändern (Pfad nicht). 400, wenn es zu einem gemeinsamen Projekt gehört (set_id) – |
 | POST | `/api/v1/git-projects/{pid}/check` | operator | Jetzt abgleichen (git fetch): Branch, Stand, wie viele Commits voraus/zurück, lokale Änderungen. Läuft oder wartet schon ein Abgleich, kommt dessen ``job_id`` mit ``already: true`` zurück (kein neuer Job, kein Fehler). |
 | POST | `/api/v1/git-projects/{pid}/clone` | admin | Klonen (nach dem Eintragen des Deploy-Keys bei GitHub). {"url": "…"} trägt die Repository-Adresse nach bzw. ändert sie (z. B. Projekt gebunden, bevor es das Verzeichnis gab). Fehlende Verzeichnisse unter git_roots legt d |
+| POST | `/api/v1/git-projects/{pid}/detach` | admin | Projekt aus dem gemeinsamen Projekt lösen: Es bleibt auf dieser Maschine einzeln bestehen, mit denselben Einstellungen. |
 | POST | `/api/v1/git-projects/{pid}/keygen` | admin | Deploy-Key auf dem Host anlegen (bzw. vorhandenen zeigen) und im Repository hinterlegen; {"ssh_remote": true} stellt eine https-Adresse von GitHub/GitLab auf SSH um. Den öffentlichen Schlüssel bei GitHub unter Settings → |
 | POST | `/api/v1/git-projects/{pid}/pull` | operator | git pull --ff-only und – bei neuem Stand oder script_always – das Startskript. Bei lokalen Änderungen oder falschem Branch wird nichts verändert. {"target": "<commit>"} aktualisiert nur bis einschließlich dieses Commits  |
 | POST | `/api/v1/git-projects/{pid}/run-script` | operator | Startskript jetzt auf dem aktuellen Stand ausführen – holt nichts (neue Commits bleiben draußen). 400, wenn kein Startskript eingestellt ist. |
@@ -510,6 +511,14 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | PATCH | `/api/v1/discovery/devices/{device_id}` | operator | Gerät ignorieren, als fremd markieren (wird nie angefasst, kein SSH-Push) oder zurück auf „neu“. |
 | POST | `/api/v1/discovery/run` | operator | Alle eingeschalteten Quellen jetzt abgleichen (sonst im eingestellten Abstand). |
 | GET | `/api/v1/discovery/sources` | viewer | Letzter Abgleich je Quelle (ok, Anzahl, Fehler). |
+| GET | `/api/v1/git-sets` | viewer | Gemeinsame Projekte (dasselbe Repository auf mehreren Maschinen): Einstellungen, summary (state: current, mixed, behind, dirty, setup, error, unknown, empty; Zahl der Maschinen), roll (Aktualisieren nacheinander: state r |
+| POST | `/api/v1/git-sets` | admin | Repository auf mehreren Maschinen gleich einrichten: {"url": "https://github.com/firma/shop.git", "host_ids": ["…"] (IDs oder Hostnamen) und/oder "groups": ["Webserver"], "path" (leer = /srv/<Name des Repositorys>), "rol |
+| DELETE | `/api/v1/git-sets/{sid}` | admin | Gemeinsames Projekt auflösen: Die Projekte bleiben einzeln bestehen, mit ?projects=true werden auch sie nicht mehr verwaltet. Auf den Maschinen bleibt alles unverändert. |
+| GET | `/api/v1/git-sets/{sid}` | viewer | Set Get |
+| PUT | `/api/v1/git-sets/{sid}` | admin | Einstellungen für alle Maschinen auf einmal ändern (nicht url und path). |
+| POST | `/api/v1/git-sets/{sid}/clone` | admin | Auf allen Maschinen klonen, auf denen das Projekt noch fehlt – nach dem Eintragen der Deploy-Keys oder nach einem Fehler. |
+| POST | `/api/v1/git-sets/{sid}/hosts` | admin | Weitere Maschinen dazunehmen: {"host_ids": […], "groups": […]} – sie werden genauso eingerichtet. |
+| POST | `/api/v1/git-sets/{sid}/{action}` | operator | action: check (abgleichen), pull (aktualisieren), run-script (nur Startskript) oder stop (Aktualisieren anhalten). pull geht nach der Einstellung rolling: nacheinander – die erste Maschine holt den neuesten Stand, alle w |
 | GET | `/api/v1/health` | viewer | Betriebszustand aller Hosts wie die Seite Zustand → Betriebszustand: Meldungen (ohne ignorierte), Zähler je Art (kinds: disk, unit, cert, resource, patch, eol) und VMs ohne aktuelles Backup. |
 | GET | `/api/v1/inventory` | viewer | Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon, Excel). |
 | POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"} – zugeordnet über Name oder Seriennummer. |

@@ -2,14 +2,62 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Git-Projekte{% endblock %}
 {% block content %}
-{% call m.page_head('Git-Projekte', 'Anwendungen, die auf Servern als Git-Repository liegen: Stand abgleichen, mit git pull aktualisieren und danach ein Startskript ausführen – von Hand oder automatisch. Hinzufügen am Server im Reiter „Git“.') %}
+{% call m.page_head('Git-Projekte', 'Anwendungen, die auf Servern als Git-Repository liegen: Stand abgleichen, mit git pull aktualisieren und danach ein Startskript ausführen – von Hand oder automatisch. Für eine einzelne Maschine: dort im Reiter „Git“ hinzufügen.') %}
+{% if can('admin') %}<a class="btn" href="/git?new=1">＋ Projekt auf mehreren Maschinen</a>{% endif %}
 <button type="button" class="btn secondary" data-open="dlg-git-help">? So geht's</button>
 {% endcall %}
+{% if new_set and can('admin') %}
+{% call m.open_panel('dlg-git-set', 'Projekt auf mehreren Maschinen', 'Einmal einrichten – syschecker klont es auf allen gewählten Maschinen gleich', '/git') %}
+  <form method="post" action="/git/sets" class="form-sheet" id="gitsetform">
+    {% if form_error %}<div class="flash error" role="alert">{{ form_error }}</div>{% endif %}
+    <div class="step"><div class="step-n">1</div><div class="step-body"><div class="step-t">Welches Repository?</div>
+      <label class="field">Adresse<input name="url" id="gs_url" required autofocus value="{{ g.url }}" placeholder="https://github.com/firma/webseite.git" autocomplete="off" spellcheck="false">
+        <span class="fhint" id="gs_pub">Öffentlich: https-Adresse, wird sofort geklont. Privat: SSH-Adresse (<code>git@github.com:firma/webseite.git</code>), dann legt jede Maschine ihren eigenen Deploy-Key an.</span></label>
+      <label class="field">Verzeichnis auf den Maschinen<input name="path" id="gs_path" value="{{ g.path }}" placeholder="/srv/webseite" autocomplete="off" spellcheck="false">
+        <span class="fhint">Leer = <code>/srv/</code> und der Name des Repositorys. Fehlt die Freigabe für das Verzeichnis, richtet syschecker sie mit ein.</span></label>
+    </div></div>
+    <div class="step"><div class="step-n">2</div><div class="step-body"><div class="step-t">Auf welchen Maschinen?</div>
+      {% include "_git_hosts_pick.html" %}
+    </div></div>
+    <div class="step"><div class="step-n">3</div><div class="step-body"><div class="step-t">Wie soll aktualisiert werden?</div>
+      {% include "_git_rolling.html" %}
+      <details class="fold" {{ 'open' if details }}><summary>Benutzer, Branch, Startskript, Automatik, Funktionsprüfung</summary><div class="fold-body">
+        {% include "_git_form.html" %}
+      </div></details>
+    </div></div>
+    <div class="form-actions"><button type="submit">Auf allen einrichten</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+  </form>
+{% endcall %}
+<script>
+(function () {   // Verzeichnis aus der Adresse vorschlagen
+  var url = document.getElementById('gs_url'), path = document.getElementById('gs_path');
+  if (!url || !path) return;
+  function upd() {
+    var t = url.value.trim().replace(/\/+$/, '').split(/[\/:]/).pop().replace(/\.git$/, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '');
+    path.placeholder = '/srv/' + (t || 'webseite');
+  }
+  url.addEventListener('input', upd); upd();
+})();
+</script>
+{% endif %}
 <div class="kpis kpis-4 kv-conv">
   {% for key, label, cls in [('current', 'aktuell', 'ok'), ('behind', 'neuer Stand verfügbar', 'warn'), ('dirty', 'lokale Änderungen', 'warn'), ('error', 'Fehler', 'crit'), ('unknown', 'noch nicht geprüft', '')] %}
   <a class="kpi {{ cls if counts[key] else 'zero' }}{{ ' on' if flt == key }}" href="/git{{ '' if flt == key else '?filter=' ~ key }}" title="{{ 'Filter aufheben' if flt == key else 'nur diese anzeigen' }}"><div class="kpi-ico" aria-hidden="true">📋</div><div class="kpi-text"><div class="kpi-n">{{ counts[key] }}</div><div class="kpi-l">{{ label }}</div></div></a>
   {% endfor %}
 </div>
+{% if sets and not flt %}
+{{ m.sec_head('Auf mehreren Maschinen', 'Ein Repository, überall gleich eingerichtet') }}
+<div class="vt-grid git-sets">
+  {% for s in sets %}{% set sm = s.summary %}
+  <a class="vt-card" href="/git/sets/{{ s.id }}">
+    <div class="vt-head"><div class="git-set-t"><h3 class="vt-name">{{ s.name }}</h3><div class="vt-sub mono">{{ s.path }}</div></div>
+      {% if s.roll.state == 'running' %}<span class="badge info">wird aktualisiert</span>{% elif sm.busy %}<span class="badge info">läuft …</span>{% else %}<span class="badge {{ sm.cls }}">{{ sm.label }}</span>{% endif %}</div>
+    <div class="git-set-hosts">{% for p in s.projects[:8] %}<span class="git-dot {{ 'crit' if p.last_error or p.state == 'error' else 'ok' if p.state == 'current' and not p.outdated else 'warn' }}">{{ p.hostname }}</span>{% endfor %}{% if s.projects|length > 8 %}<span class="muted">+ {{ s.projects|length - 8 }}</span>{% endif %}</div>
+  </a>
+  {% endfor %}
+</div>
+{{ m.sec_head('Alle Projekte je Maschine') }}
+{% endif %}
 <div class="panel">
   {% if can('operator') and projects %}
   <form method="post" action="/git/bulk" id="gitbulk" class="toolbar" style="margin:0 0 10px">
@@ -27,7 +75,7 @@
     {% for p in projects %}{% set st = p.status %}
     <tr class="{{ {'current': 'st-ok', 'behind': 'st-warn', 'dirty': 'st-warn', 'ahead': 'st-warn', 'error': 'st-down'}.get(p.state, '') }}">
       {% if can('operator') %}<td><input type="checkbox" form="gitbulk" name="pid" value="{{ p.id }}" aria-label="{{ p.name }} auswählen" {{ 'checked' if flt == 'behind' }}></td>{% endif %}
-      <td><a href="/hosts/{{ p.host_id }}?tab=git#git-{{ p.id }}">{{ p.name }}</a><div class="sub mono">{{ p.path }}</div></td>
+      <td><a href="/hosts/{{ p.host_id }}?tab=git#git-{{ p.id }}">{{ p.name }}</a>{% if p.set_id %} <a class="badge" href="/git/sets/{{ p.set_id }}" title="Gemeinsames Projekt {{ p.set_name }}">gemeinsam</a>{% endif %}<div class="sub mono">{{ p.path }}</div></td>
       <td><a href="/hosts/{{ p.host_id }}">{{ p.hostname }}</a></td>
       <td>{{ st.branch or '–' }}</td>
       <td>{% if st.head %}<span class="mono">{{ st.head.sha[:8] }}</span> {{ st.head.subject[:60] }}<div class="sub">{{ st.head.time|dt }}</div>{% else %}–{% endif %}</td>
@@ -38,7 +86,7 @@
         <form class="inline" method="post" action="/git/{{ p.id }}/check"><input type="hidden" name="back" value="/git"><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Abgleichen</button></form>
         {% if p.state == 'behind' and not p.busy %}<form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ p.hostname }} aktualisieren?"><input type="hidden" name="back" value="/git"><button class="small" type="submit">Aktualisieren</button></form>{% endif %}
       {% endif %}</td></tr>
-    {% else %}<tr><td colspan="8" class="muted">{% if flt %}Keine Projekte in diesem Zustand. <a class="btn small secondary" href="/git">Filter zurücksetzen</a>{% else %}Noch keine Git-Projekte. Am Server im Reiter „Git“ ein Verzeichnis freigeben (empfohlen: <code>/srv</code>) und ein Projekt klonen oder binden – <a href="#" data-open="dlg-git-help">Anleitung</a>.{% endif %}</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="muted">{% if flt %}Keine Projekte in diesem Zustand. <a class="btn small secondary" href="/git">Filter zurücksetzen</a>{% else %}Noch keine Git-Projekte. Oben „Projekt auf mehreren Maschinen“ wählen, oder für eine einzelne Maschine dort im Reiter „Git“ ein Projekt klonen oder binden – <a href="#" data-open="dlg-git-help">Anleitung</a>.{% endif %}</td></tr>{% endfor %}
   </table>
 </div>
 {% include "_git_help.html" %}

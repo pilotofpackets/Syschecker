@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from . import gitprojects, i18n
+from . import gitprojects, gitsets, i18n
 from .db import Database
 from .deps import api_role, get_db
 from .permissions import require_host
@@ -115,7 +115,8 @@ def project_get(pid: int, user: str = Depends(api_role("viewer")), db: Database 
 def project_update(pid: int, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                    db: Database = Depends(get_db)):
     """Name, Benutzer, Branch, Startskript (auch script_root = als root), Abgleich-Intervall, Aktion und checks
-    (Funktionsprüfung nach dem Update) ändern (Pfad nicht)."""
+    (Funktionsprüfung nach dem Update) ändern (Pfad nicht). 400, wenn es zu einem gemeinsamen Projekt gehört
+    (set_id) – dann PUT /git-sets/{id} oder zuerst POST /git-projects/{id}/detach."""
     try:
         return gitprojects.update(db, _project(db, pid), body, user)
     except ValueError as e:
@@ -124,7 +125,8 @@ def project_update(pid: int, body: dict[str, Any] = Body(...), user: str = Depen
 
 @router.delete("/git-projects/{pid}")
 def project_delete(pid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
-    """Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert."""
+    """Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. Gehört es zu einem gemeinsamen Projekt,
+    fällt nur diese Maschine heraus."""
     gitprojects.delete(db, _project(db, pid), user)
     return {"ok": True}
 
@@ -222,3 +224,134 @@ def project_clone_now(pid: int, body: dict[str, Any] = Body({}), user: str = Dep
     if not p.get("clone_url"):
         raise HTTPException(status_code=400, detail="Für dieses Projekt ist keine Repository-Adresse hinterlegt")
     return _action(db, pid, user, "git_clone", {"url": p["clone_url"], "branch": p["branch"]})
+
+
+# --------------------------------------------------------------------------
+# Gemeinsame Projekte: dasselbe Repository auf mehreren Maschinen (gitsets.py)
+# --------------------------------------------------------------------------
+
+def _set(db: Database, sid: int) -> dict:
+    s = gitsets.get(db, sid)
+    if not s:
+        raise HTTPException(status_code=404, detail="Gemeinsames Projekt nicht gefunden")
+    return s
+
+
+def _host_ids(db: Database, body: dict) -> list[str]:
+    """host_ids (IDs oder Hostnamen) und groups (Namen von Hostgruppen)."""
+    from . import groups
+    ids = body.get("host_ids") if isinstance(body.get("host_ids"), list) else []
+    by_name = {h["hostname"]: h["id"] for h in db.list_hosts()}
+    out = [by_name.get(str(i), str(i)) for i in ids]
+    names = [str(g) for g in body.get("groups")] if isinstance(body.get("groups"), list) else []
+    for n in names:
+        if not groups.get_group(db, n):
+            raise HTTPException(status_code=400, detail=f"Gruppe „{n}“ gibt es nicht")
+    return out + sorted(groups.member_ids(db, names) if names else [])
+
+
+@router.get("/git-sets")
+def sets_all(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Gemeinsame Projekte (dasselbe Repository auf mehreren Maschinen): Einstellungen, summary (state: current, mixed,
+    behind, dirty, setup, error, unknown, empty; Zahl der Maschinen), roll (Aktualisieren nacheinander: state running,
+    done, halted, cancelled; current_host, queue_hosts, done, skipped, error) und projects (ein Git-Projekt je
+    Maschine; outdated = eine andere Maschine hat schon einen neueren Commit)."""
+    return gitsets.list_sets(db)
+
+
+@router.post("/git-sets", status_code=201)
+def set_add(request: Request, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+            db: Database = Depends(get_db)):
+    """Repository auf mehreren Maschinen gleich einrichten: {"url": "https://github.com/firma/shop.git", "host_ids":
+    ["…"] (IDs oder Hostnamen) und/oder "groups": ["Webserver"], "path" (leer = /srv/<Name des Repositorys>), "rolling"
+    (true = eine Maschine nach der anderen aktualisieren)} plus die Einstellungen eines Git-Projekts (name, run_as, branch,
+    script, script_always, script_timeout, script_root, interval_min, action, checks). Je Maschine richtet syschecker
+    ein, was fehlt: Git installieren, Verzeichnis freigeben, klonen. Bei einer SSH-Adresse entsteht zuerst je Maschine ein
+    Deploy-Key (projects[].status.deploy_key) – alle eintragen, dann POST /git-sets/{id}/clone. Liegt das Repository dort
+    schon, wird es übernommen. skipped nennt Maschinen, auf denen es nicht geht, mit Grund."""
+    try:
+        s, skipped = gitsets.create(db, body, _host_ids(db, body), user, request.app.state.settings)
+    except ValueError as e:
+        _bad(e)
+    return dict(gitsets.full(db, s), skipped=skipped)
+
+
+@router.get("/git-sets/{sid}")
+def set_get(sid: int, user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    return gitsets.full(db, _set(db, sid))
+
+
+@router.put("/git-sets/{sid}")
+def set_update(sid: int, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+               db: Database = Depends(get_db)):
+    """Einstellungen für alle Maschinen auf einmal ändern (nicht url und path)."""
+    try:
+        return gitsets.full(db, gitsets.update(db, _set(db, sid), body, user))
+    except ValueError as e:
+        _bad(e)
+
+
+@router.delete("/git-sets/{sid}")
+def set_delete(sid: int, projects: bool = False, user: str = Depends(api_role("admin")),
+               db: Database = Depends(get_db)):
+    """Gemeinsames Projekt auflösen: Die Projekte bleiben einzeln bestehen, mit ?projects=true werden auch sie nicht mehr
+    verwaltet. Auf den Maschinen bleibt alles unverändert."""
+    gitsets.delete(db, _set(db, sid), user, projects=projects)
+    return {"ok": True}
+
+
+@router.post("/git-sets/{sid}/hosts")
+def set_hosts_add(sid: int, request: Request, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+                  db: Database = Depends(get_db)):
+    """Weitere Maschinen dazunehmen: {"host_ids": […], "groups": […]} – sie werden genauso eingerichtet."""
+    s = _set(db, sid)
+    added, skipped = gitsets.add_hosts(db, s, _host_ids(db, body), user, request.app.state.settings)
+    if added:
+        db.audit(user, "git.set_hosts", f"{s['name']}: {', '.join(added)}")
+    return {"added": added, "skipped": skipped}
+
+
+@router.post("/git-sets/{sid}/clone")
+def set_clone(sid: int, request: Request, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Auf allen Maschinen klonen, auf denen das Projekt noch fehlt – nach dem Eintragen der Deploy-Keys oder nach einem
+    Fehler."""
+    started, skipped = gitsets.clone_missing(db, _set(db, sid), user, request.app.state.settings)
+    return {"started": started, "skipped": skipped}
+
+
+@router.post("/git-sets/{sid}/{action}")
+def set_run(sid: int, action: str, request: Request, body: dict[str, Any] = Body({}),
+            user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
+    """action: check (abgleichen), pull (aktualisieren), run-script (nur Startskript) oder stop (Aktualisieren anhalten).
+    pull geht nach der Einstellung rolling: nacheinander – die erste Maschine holt den neuesten Stand, alle weiteren
+    genau diesen Commit; beim ersten Fehler bleiben die übrigen auf dem alten Stand – oder auf allen gleichzeitig.
+    {"rolling": true | false} entscheidet nur für diesen Aufruf."""
+    from .permissions import may_operate
+    s = _set(db, sid)
+    allowed = lambda hid: may_operate(db, user, hid)  # noqa: E731
+    try:
+        if action == "stop":
+            if not all(allowed(p["host_id"]) for p in gitsets.members(db, sid)):
+                raise HTTPException(status_code=403, detail="Dieser Host gehört zu keiner deiner Gruppen")
+            gitsets.stop(db, s, user)
+            return gitsets.full(db, _set(db, sid))
+        if action == "pull" and bool((body or {}).get("rolling", s["rolling"])):
+            gitsets.start_roll(db, s, user, request.app.state.notifier, allowed)
+            return gitsets.full(db, _set(db, sid))
+        if action not in gitprojects.BULK_ACTIONS:
+            raise HTTPException(status_code=404, detail="Aktion: check, pull, run-script, stop oder clone")
+        started, skipped = gitsets.run(db, s, action, user, allowed)
+    except ValueError as e:
+        _bad(e)
+    return {"started": started, "skipped": skipped}
+
+
+@router.post("/git-projects/{pid}/detach")
+def project_detach(pid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Projekt aus dem gemeinsamen Projekt lösen: Es bleibt auf dieser Maschine einzeln bestehen, mit denselben
+    Einstellungen."""
+    p = _project(db, pid)
+    if not p.get("set_id"):
+        raise HTTPException(status_code=400, detail="Das Projekt gehört zu keinem gemeinsamen Projekt")
+    gitsets.detach(db, p, user)
+    return gitprojects.get(db, pid)

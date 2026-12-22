@@ -1,0 +1,5 @@
+{# Gemeinsames Git-Projekt: wie aktualisiert wird. Erwartet: g #}
+<div class="choices">
+  <label class="choice"><input type="radio" name="rolling" value="1" {{ 'checked' if g.rolling }}><span><strong>Eine nach der anderen</strong><small>Alle bekommen denselben Commit. Scheitert eine Maschine, bleiben die übrigen auf dem alten Stand.</small></span></label>
+  <label class="choice"><input type="radio" name="rolling" value="0" {{ 'checked' if not g.rolling }}><span><strong>Alle gleichzeitig</strong><small>Schneller, aber ein Fehler trifft alle auf einmal.</small></span></label>
+</div>

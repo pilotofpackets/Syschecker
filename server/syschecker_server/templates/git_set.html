@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ s.name }}{% endblock %}
+{% block content %}
+{% set sm = s.summary %}{% set roll = s.roll %}{% set rolling_now = roll.state == 'running' %}
+{% set meta %}{% if rolling_now %}<span class="badge info">wird aktualisiert</span>{% elif sm.busy %}<span class="badge info">läuft …</span>{% else %}<span class="badge {{ sm.cls }}">{{ sm.label }}</span>{% endif %} <span class="muted">{{ sm.machines|count('Maschine|Maschinen') }}</span>{% endset %}
+{% call m.page_head(s.name, back=('/git', 'Git-Projekte'), meta=meta) %}
+  {% if can('operator') and sm.cloned %}
+  {% if rolling_now %}<form class="inline" method="post" action="/git/sets/{{ s.id }}/run/stop" data-confirm="Aktualisieren anhalten? Die übrigen Maschinen bleiben auf ihrem Stand."><button type="submit" class="secondary">Anhalten</button></form>
+  {% else %}<form class="inline" method="post" action="/git/sets/{{ s.id }}/run/{{ 'roll' if s.rolling else 'pull' }}" data-confirm="{% if s.rolling %}{{ s.name }} auf {{ sm.cloned|count('Maschine|Maschinen') }} aktualisieren, eine nach der anderen?{% else %}{{ s.name }} auf {{ sm.cloned|count('Maschine|Maschinen') }} gleichzeitig aktualisieren?{% endif %}"><button type="submit">Jetzt aktualisieren</button></form>{% endif %}
+  {% endif %}
+  {% if can('operator') %}
+  <details class="dropdown job-menu"><summary class="btn secondary">Mehr ▾</summary>
+    <div class="dropdown-menu">
+      {% if sm.cloned %}<div class="menu-group">Auf allen Maschinen</div>
+      <form method="post" action="/git/sets/{{ s.id }}/run/check"><button type="submit" class="menu-item">Abgleichen</button></form>
+      {% if not rolling_now %}
+      <form method="post" action="/git/sets/{{ s.id }}/run/{{ 'pull' if s.rolling else 'roll' }}" data-confirm="{% if s.rolling %}{{ s.name }} auf {{ sm.cloned|count('Maschine|Maschinen') }} gleichzeitig aktualisieren?{% else %}{{ s.name }} auf {{ sm.cloned|count('Maschine|Maschinen') }} aktualisieren, eine nach der anderen?{% endif %}"><button type="submit" class="menu-item">{{ 'Alle gleichzeitig aktualisieren …' if s.rolling else 'Nacheinander aktualisieren …' }}</button></form>
+      {% if s.script %}<form method="post" action="/git/sets/{{ s.id }}/run/run-script" data-confirm="{{ s.script }} auf allen Maschinen gleichzeitig ausführen? Neue Commits werden dabei nicht geholt."><button type="submit" class="menu-item">Startskript ausführen …</button></form>{% endif %}
+      {% endif %}{% endif %}
+      {% if can('admin') %}<div class="menu-group">Projekt</div>
+      <button type="button" class="menu-item" data-open="dlg-set-hosts">Maschinen hinzufügen …</button>
+      <button type="button" class="menu-item" data-open="dlg-set-edit">Einstellungen …</button>
+      <button type="button" class="menu-item" data-open="dlg-set-del">Auflösen …</button>{% endif %}
+    </div></details>
+  {% endif %}
+{% endcall %}
+
+{% if rolling_now %}
+{% call m.hint('', kind='info', title='Eine nach der anderen:') %}{% if roll.current_host %}{{ roll.current_host }} wird gerade aktualisiert{% else %}gleich geht es weiter{% endif %}.{% if roll.done %} Fertig: {{ roll.done|join(', ') }}.{% endif %}{% if roll.queue_hosts %} Danach: {{ roll.queue_hosts|join(', ') }}.{% endif %}{% endcall %}
+{% elif roll.state == 'halted' %}
+{% call m.hint('', kind='warn', title='Angehalten, weil ' ~ roll.failed ~ ' gescheitert ist.') %}{{ roll.error }}{% if roll.rest %}<br>Auf dem alten Stand geblieben: {{ roll.rest|join(', ') }}. Nach der Korrektur im Repository wieder „Jetzt aktualisieren“ – {{ roll.failed }} kommt dann zuerst dran.{% endif %}{% endcall %}
+{% elif roll.state == 'cancelled' %}
+{% call m.hint('', kind='info', title='Zuletzt angehalten.') %}{{ roll.error }}, {{ roll.finished|dt }}.{% if roll.done %} Aktualisiert: {{ roll.done|join(', ') }}.{% endif %}{% endcall %}
+{% elif roll.state == 'done' and roll.skipped %}
+{% call m.hint('', kind='warn', title='Beim letzten Aktualisieren übersprungen:') %}{% for x in roll.skipped %}{{ x.host }} ({{ x.why }}){{ ', ' if not loop.last }}{% endfor %}.{% endcall %}
+{% endif %}
+
+{% if sm.uncloned and not s.public %}
+<div class="panel git-keys">
+  <h2 class="mt-0">Noch ein Schritt: Schlüssel bei GitHub eintragen</h2>
+  <p class="help mt-0">Das Repository ist privat, deshalb hat jede Maschine ihren eigenen Deploy-Key. Trage sie alle im Repository ein (nur lesen reicht) und klone dann. Der private Teil verlässt die Maschine nie.</p>
+  {% for p in s.projects if p.state == 'uncloned' %}
+  <div class="git-key"><div class="git-key-h"><strong>{{ p.hostname }}</strong>{% if p.status.deploy_key %}<span class="btn-row"><button type="button" class="small secondary" data-copy-from="key-{{ p.id }}">Kopieren</button>{% if s.deploy_keys_url %}<a class="btn small secondary" href="{{ s.deploy_keys_url }}" target="_blank" rel="noopener">Bei GitHub eintragen</a>{% endif %}</span>{% endif %}</div>
+    {% if p.status.deploy_key %}<pre class="cmd" id="key-{{ p.id }}">{{ p.status.deploy_key }}</pre>{% elif p.last_error %}<p class="m-0 crit-text">{{ p.last_error }}</p>{% else %}<p class="muted m-0">{{ p.busy.label if p.busy else 'Schlüssel fehlt noch' }}</p>{% endif %}</div>
+  {% endfor %}
+  {% if can('admin') %}<form method="post" action="/git/sets/{{ s.id }}/clone" class="mt-10"><button type="submit" {{ 'disabled' if not sm.keys_open }}>Alle eingetragen – jetzt klonen</button></form>{% endif %}
+</div>
+{% endif %}
+
+<div class="panel git-machines">
+  <table>
+    <tr><th>Maschine</th><th>Zustand</th><th>Commit</th><th>Aktualisiert</th>{% if can('operator') %}<th><span class="sr-only">Aktionen</span></th>{% endif %}</tr>
+    {% for p in s.projects %}{% set st = p.status %}
+    <tr class="{{ 'st-down' if p.last_error or p.state == 'error' else 'st-ok' if p.state == 'current' and not p.outdated else 'st-warn' }}">
+      <td><a href="/hosts/{{ p.host_id }}?tab=git#git-{{ p.id }}">{{ p.hostname }}</a></td>
+      <td>{% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy">{{ p.busy.label }}</a>{% elif p.last_error %}<span class="badge crit">fehlgeschlagen</span><div class="sub">{{ p.last_error }} · <a href="/jobs/{{ p.last_job_id }}">Protokoll</a></div>{% elif p.state == 'uncloned' %}<span class="badge warn">{% if st.deploy_key and not s.public %}Schlüssel eintragen{% else %}noch nicht geklont{% endif %}</span>{% elif p.outdated %}<span class="badge warn">älterer Stand</span>{% elif p.state == 'current' %}<span class="badge ok">aktuell</span>{% elif p.state == 'behind' %}<span class="badge warn">{{ st.behind|count('neuer Commit|neue Commits') }}</span>{% elif p.state == 'dirty' %}<span class="badge warn">lokal geändert</span>{% elif p.state == 'ahead' %}<span class="badge warn">lokal voraus</span>{% elif p.state == 'error' %}<span class="badge crit">Abgleich fehlgeschlagen</span><div class="sub">{{ st.fetch_error }}</div>{% else %}<span class="muted">noch nicht geprüft</span>{% endif %}</td>
+      <td>{% if st.head %}{% if p.commit_url %}<a class="mono" href="{{ p.commit_url }}{{ st.head.sha }}" target="_blank" rel="noopener">{{ st.head.sha[:8] }}</a>{% else %}<span class="mono">{{ st.head.sha[:8] }}</span>{% endif %} {{ st.head.subject[:70] }}{% else %}–{% endif %}</td>
+      <td>{% if p.last_pull_at %}{{ p.last_pull_at|dt }}{% else %}–{% endif %}</td>
+      {% if can('operator') %}<td class="nowrap git-row-act"><details class="dropdown job-menu"><summary class="btn small secondary" aria-label="Aktionen für {{ p.hostname }}">⋯</summary><div class="dropdown-menu">
+        {% if p.state != 'uncloned' %}<form method="post" action="/git/{{ p.id }}/check"><button type="submit" class="menu-item" {{ 'disabled' if p.busy }}>Abgleichen</button></form>
+        <form method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ s.name }} nur auf {{ p.hostname }} aktualisieren?"><button type="submit" class="menu-item" {{ 'disabled' if p.busy or rolling_now }}>Nur hier aktualisieren …</button></form>
+        {% elif can('admin') %}<form method="post" action="/git/sets/{{ s.id }}/clone"><input type="hidden" name="pid" value="{{ p.id }}"><button type="submit" class="menu-item" {{ 'disabled' if p.busy }}>Jetzt klonen</button></form>{% endif %}
+        {% if can('admin') %}<form method="post" action="/git/{{ p.id }}/detach" data-confirm="{{ p.hostname }} aus dem gemeinsamen Projekt lösen? Das Projekt bleibt dort einzeln bestehen."><button type="submit" class="menu-item">Aus dem Projekt lösen …</button></form>
+        <form method="post" action="/git/{{ p.id }}/delete" data-confirm="{{ s.name }} auf {{ p.hostname }} nicht mehr verwalten? Auf der Maschine bleibt alles unverändert."><button type="submit" class="menu-item">Nicht mehr verwalten …</button></form>{% endif %}
+      </div></details></td>{% endif %}
+    </tr>
+    {% else %}<tr><td colspan="5" class="muted">Keine Maschine gehört mehr dazu.{% if can('admin') %} <a href="#" data-open="dlg-set-hosts">Maschinen hinzufügen</a>{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% if can('admin') and sm.uncloned and s.public and not sm.busy %}<form method="post" action="/git/sets/{{ s.id }}/clone" class="mt-10"><button type="submit" class="small">Auf {{ sm.uncloned|count('Maschine|Maschinen') }} klonen</button></form>{% endif %}
+</div>
+
+<div class="panel">
+  <h2 class="mt-0">Einstellungen <span class="muted fs-13">für alle Maschinen gleich</span></h2>
+  <dl class="info-rows">
+    <div class="info-row"><dt>Repository</dt><dd class="mono">{{ s.url }}</dd></div>
+    <div class="info-row"><dt>Verzeichnis</dt><dd class="mono">{{ s.path }}</dd></div>
+    <div class="info-row"><dt>Branch</dt><dd>{{ s.branch or 'Standard-Branch' }}</dd></div>
+    <div class="info-row"><dt>Läuft als</dt><dd>{{ s.run_as or 'Besitzer des Verzeichnisses' }}</dd></div>
+    <div class="info-row"><dt>Reihenfolge</dt><dd>{{ 'Eine nach der anderen' if s.rolling else 'Alle gleichzeitig' }}</dd></div>
+    <div class="info-row"><dt>Startskript</dt><dd>{% if s.script %}<span class="mono">{{ s.script }}</span>{% if s.script_root %} <span class="badge warn">als root</span>{% endif %}{% else %}<span class="muted">keins</span>{% endif %}</dd></div>
+    <div class="info-row"><dt>Automatisch</dt><dd>{{ GIT_INTERVALS[s.interval_min] }}{% if s.interval_min %} abgleichen, dann {{ GIT_ACTIONS[s.action] }}{% endif %}</dd></div>
+    <div class="info-row"><dt>Prüfung danach</dt><dd>{% if s.checks %}<span class="mono fs-sm">{{ s.checks|replace('\n', ' · ') }}</span>{% else %}laufende Dienste{% endif %}</dd></div>
+  </dl>
+</div>
+
+{% if can('admin') %}
+{% call m.drawer('dlg-set-hosts', 'Maschinen hinzufügen', s.name, action='/git/sets/' ~ s.id ~ '/hosts', submit='Hinzufügen und einrichten') %}
+  <p class="help m-0">Sie werden genauso eingerichtet wie die übrigen. Liegt das Repository dort schon in {{ s.path }}, wird es übernommen.</p>
+  {% include "_git_hosts_pick.html" %}
+{% endcall %}
+{% call m.drawer('dlg-set-edit', 'Einstellungen', s.name ~ ' – gilt für alle Maschinen', action='/git/sets/' ~ s.id ~ '/settings') %}
+  {% if form_error %}<div class="flash error" role="alert">{{ form_error }}</div>{% endif %}
+  <div><div class="choice-label">Reihenfolge beim Aktualisieren</div>{% include "_git_rolling.html" %}</div>
+  {% include "_git_form.html" %}
+  <p class="help m-0">Repository und Verzeichnis lassen sich nicht ändern – dafür ein neues Projekt anlegen. Ein anderer Branch muss auf den Maschinen von Hand ausgecheckt werden.</p>
+{% endcall %}
+{% call m.drawer('dlg-set-del', 'Gemeinsames Projekt auflösen', s.name, action='/git/sets/' ~ s.id ~ '/delete', submit='Auflösen', danger=true) %}
+  <p class="m-0">Auf den Maschinen bleibt alles, wie es ist: Dateien, Repository und Schlüssel.</p>
+  <div class="choices">
+    <label class="choice"><input type="radio" name="projects" value="" checked><span><strong>Einzeln behalten</strong><small>Jede Maschine behält ihr Projekt mit den jetzigen Einstellungen.</small></span></label>
+    <label class="choice"><input type="radio" name="projects" value="1"><span><strong>Nicht mehr verwalten</strong><small>Auch die einzelnen Projekte verschwinden aus syschecker.</small></span></label>
+  </div>
+{% endcall %}
+{% if form_error %}<script>(function () { var d = document.getElementById('dlg-set-edit'); if (d && d.showModal && !d.open) d.showModal(); })();</script>{% endif %}
+{% endif %}
+{% endblock %}

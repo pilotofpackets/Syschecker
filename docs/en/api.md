@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**449 endpoints.**
+**458 endpoints.**
 
 ## Agents and setup
 
@@ -50,11 +50,12 @@ Language: texts in responses (error messages, labels, events) come in English wi
 |---|---|---|---|
 | GET | `/api/v1/git-projects` | viewer | All Git projects on all hosts with status (state: current, behind, ahead, dirty, error, unknown), running job (busy: job_id, type, status, label; otherwise null) and counters. |
 | POST | `/api/v1/git-projects/bulk` | operator | Bulk action: {"ids": [1, 2], "action": "pull" / "run-script" / "check"}. pull = git pull and start script as configured; run-script = start script only on the current commit (fetches nothing). Projects with a running Git |
-| DELETE | `/api/v1/git-projects/{pid}` | admin | Stop managing the project – everything on the host stays unchanged. |
+| DELETE | `/api/v1/git-projects/{pid}` | admin | Stop managing the project – nothing changes on the host. If it belongs to a shared project, only this machine drops out. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
-| PUT | `/api/v1/git-projects/{pid}` | admin | Change name, user, branch, start script (also script_root = as root), sync interval, action and checks (function check after the update) (not the path). |
+| PUT | `/api/v1/git-projects/{pid}` | admin | Change name, user, branch, start script (also script_root = as root), check interval, action and checks (function check after the update); not the path. 400 if it belongs to a shared project (set_id) – then PUT /git-sets |
 | POST | `/api/v1/git-projects/{pid}/check` | operator | Sync now (git fetch): branch, state, how many commits ahead/behind, local changes. If a sync is already running or waiting, its ``job_id`` is returned with ``already: true`` (no new job, no error). |
 | POST | `/api/v1/git-projects/{pid}/clone` | admin | Clone (after adding the deploy key on GitHub). {"url": "…"} adds or changes the repository address (e.g. project bound before the directory existed). The agent creates missing directories under git_roots. |
+| POST | `/api/v1/git-projects/{pid}/detach` | admin | Detach the project from the shared project: it remains on this machine as an individual project with the same settings. |
 | POST | `/api/v1/git-projects/{pid}/keygen` | admin | Create a deploy key on the host (or show the existing one) and store it in the repository; {"ssh_remote": true} switches an https address of GitHub/GitLab to SSH. Add the public key at GitHub under Settings → Deploy keys |
 | POST | `/api/v1/git-projects/{pid}/pull` | operator | git pull --ff-only and – on a new state or with script_always – the start script. With local changes or the wrong branch nothing is changed. {"target": "<commit>"} updates only up to and including this commit (fast-forwa |
 | POST | `/api/v1/git-projects/{pid}/run-script` | operator | Run the start script now on the current commit – fetches nothing (new commits stay out). 400 if no start script is set. |
@@ -510,6 +511,14 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | PATCH | `/api/v1/discovery/devices/{device_id}` | operator | Ignore a device, mark it as foreign (never touched, no SSH push) or back to “new”. |
 | POST | `/api/v1/discovery/run` | operator | Sync all enabled sources now (otherwise at the configured interval). |
 | GET | `/api/v1/discovery/sources` | viewer | Last sync per source (ok, count, errors). |
+| GET | `/api/v1/git-sets` | viewer | Shared projects (the same repository on several machines): settings, summary (state: current, mixed, behind, dirty, setup, error, unknown, empty; number of machines), roll (one-after-another update: state running, done,  |
+| POST | `/api/v1/git-sets` | admin | Set up a repository identically on several machines: {"url": "https://github.com/firma/shop.git", "host_ids": ["…"] (IDs or host names) and/or "groups": ["Webserver"], "path" (empty = /srv/<name of the repository>), "rol |
+| DELETE | `/api/v1/git-sets/{sid}` | admin | Dissolve the shared project: the projects remain as individual ones; with ?projects=true they are no longer managed either. Nothing changes on the machines. |
+| GET | `/api/v1/git-sets/{sid}` | viewer | Set Get |
+| PUT | `/api/v1/git-sets/{sid}` | admin | Change the settings for all machines at once (not url and path). |
+| POST | `/api/v1/git-sets/{sid}/clone` | admin | Clone on all machines where the project is still missing – after adding the deploy keys or after an error. |
+| POST | `/api/v1/git-sets/{sid}/hosts` | admin | Add further machines: {"host_ids": […], "groups": […]} – they are set up in the same way. |
+| POST | `/api/v1/git-sets/{sid}/{action}` | operator | action: check, pull (update), run-script (start script only) or stop (stop the update). pull follows the rolling setting: one after another – the first machine fetches the newest version, all others exactly that commit;  |
 | GET | `/api/v1/health` | viewer | Operating status of all hosts like the page Status → Operating status: alerts (without ignored ones), counters per kind (kinds: disk, unit, cert, resource, patch, eol) and VMs without a recent backup. |
 | GET | `/api/v1/inventory` | viewer | Inventory of all computers (filters role, os, search q). format=csv: table like the page (semicolon, Excel). |
 | POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventory number;Purchase;Warranty until;Location\npc-0815;INV-123;2024-03-01;2027-03-01;Room 2"} – matched by name or serial number. |

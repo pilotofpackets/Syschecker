@@ -1,0 +1,24 @@
+{# Maschinen für ein gemeinsames Git-Projekt wählen: Gruppen haken ihre Mitglieder an, darunter die Liste.
+   Erwartet: host_opts, group_opts, no_git, picked #}
+<div class="git-pick">
+  {% if group_opts %}<div class="btn-row git-pick-groups"><span class="muted fs-13">Gruppe anhaken:</span>
+    {% for grp in group_opts %}<button type="button" class="small secondary" data-pick-ids="{{ grp.ids|join(' ') }}">{{ grp.name }} <span class="muted">{{ grp.ids|length }}</span></button>{% endfor %}</div>{% endif %}
+  {{ m.picklist('host_ids', host_opts, picked, 'Maschine suchen …') }}
+  <div class="help">Nur Linux-Maschinen mit syschecker-Agent; geschützte Proxmox-Nodes fehlen hier.{% if no_git %} Git fehlt noch auf {{ no_git[:6]|join(', ') }}{{ ' …' if no_git|length > 6 }}. Wählst du sie aus, installiert syschecker es dort.{% endif %}</div>
+</div>
+<script>
+(function () {
+  document.querySelectorAll('.git-pick').forEach(function (box) {
+    if (box.dataset.ready) return;
+    box.dataset.ready = '1';
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pick-ids]'); if (!b) return;
+      var ids = b.dataset.pickIds.split(' '), all = Array.prototype.slice.call(box.querySelectorAll('input[name=host_ids]'));
+      var mine = all.filter(function (i) { return ids.indexOf(i.value) >= 0; });
+      var on = !mine.every(function (i) { return i.checked; });      // zweiter Klick nimmt sie wieder heraus
+      mine.forEach(function (i) { i.checked = on; });
+      box.querySelector('.n').textContent = all.filter(function (i) { return i.checked; }).length;
+    });
+  });
+})();
+</script>

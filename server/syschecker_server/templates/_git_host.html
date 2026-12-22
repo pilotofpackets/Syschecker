@@ -33,7 +33,7 @@
 {% for p in git_projects %}{% set st = p.status %}{% set label = GIT_STATES[p.state] %}
 <div class="panel git-card" id="git-{{ p.id }}">
   <div class="toolbar" style="margin:0 0 8px">
-    <h2 class="git-title">{{ p.name }} {% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy" title="Job #{{ p.busy.job_id }} – Protokoll ansehen">{{ p.busy.label }}</a>{% else %}<span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span>{% endif %}</h2>
+    <h2 class="git-title">{{ p.name }} {% if p.set_id %}<a href="/git/sets/{{ p.set_id }}" class="badge" title="Gemeinsames Projekt {{ p.set_name }}: auf mehreren Maschinen gleich eingerichtet">gemeinsam</a> {% endif %}{% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy" title="Job #{{ p.busy.job_id }} – Protokoll ansehen">{{ p.busy.label }}</a>{% else %}<span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span>{% endif %}</h2>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       {% if can('operator') %}
       <form class="inline" method="post" action="/git/{{ p.id }}/check"><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Jetzt abgleichen</button></form>
@@ -42,7 +42,7 @@
       {% endif %}
     </div>
   </div>
-  {% if p.missing and can('admin') %}
+  {% if p.missing and can('admin') and not p.set_id %}
   <div class="note" style="margin:0 0 10px">
     <strong>Auf dem Host gibt es {{ p.path }} noch nicht als Repository.</strong> Adresse eintragen und klonen – fehlende Verzeichnisse unter {{ git_found.roots|join(', ') or 'git_roots' }} legt der Agent selbst an.
     <form method="post" action="/git/{{ p.id }}/clone" class="form-row" style="margin:8px 0 0">
@@ -108,12 +108,15 @@
     {% endif %}
   </div></details>
 
-  {% if can('admin') %}
+  {% if p.set_id %}
+  <p class="help m-0">Die Einstellungen gelten für alle Maschinen dieses Projekts: <a href="/git/sets/{{ p.set_id }}">{{ p.set_name }} öffnen</a>.</p>
+  {% elif can('admin') %}
   <details class="fold"><summary>Einstellungen</summary><div class="fold-body">
     <form method="post" action="/git/{{ p.id }}" class="form-sheet">
       {% set g = p %}{% include "_git_form.html" %}
       <div class="form-actions"><button type="submit">Speichern</button>
-        <button type="submit" class="danger secondary" formaction="/git/{{ p.id }}/delete" data-confirm="{{ p.name }} nicht mehr verwalten? Auf dem Host bleibt alles unverändert.">Entfernen</button></div>
+        <button type="submit" class="danger secondary" formaction="/git/{{ p.id }}/delete" data-confirm="{{ p.name }} nicht mehr verwalten? Auf dem Host bleibt alles unverändert.">Entfernen</button>
+        {% if st.remote or p.clone_url %}<a class="btn secondary" href="/git?new=1&amp;copy={{ p.id }}">Auf weitere Maschinen …</a>{% endif %}</div>
     </form>
   </div></details>
   {% endif %}

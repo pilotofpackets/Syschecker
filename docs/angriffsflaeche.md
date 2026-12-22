@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**790 Routen**, davon 455 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 417 API · 317 Weboberfläche.
+**807 Routen**, davon 469 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 426 API · 325 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -162,9 +162,18 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | PUT | `/api/v1/git-projects/{pid}` | web | admin |
 | POST | `/api/v1/git-projects/{pid}/check` | web | operator |
 | POST | `/api/v1/git-projects/{pid}/clone` | web | admin |
+| POST | `/api/v1/git-projects/{pid}/detach` | web | admin |
 | POST | `/api/v1/git-projects/{pid}/keygen` | web | admin |
 | POST | `/api/v1/git-projects/{pid}/pull` | web | operator |
 | POST | `/api/v1/git-projects/{pid}/run-script` | web | operator |
+| GET | `/api/v1/git-sets` | web | viewer |
+| POST | `/api/v1/git-sets` | web | admin |
+| DELETE | `/api/v1/git-sets/{sid}` | web | admin |
+| GET | `/api/v1/git-sets/{sid}` | web | viewer |
+| PUT | `/api/v1/git-sets/{sid}` | web | admin |
+| POST | `/api/v1/git-sets/{sid}/clone` | web | admin |
+| POST | `/api/v1/git-sets/{sid}/hosts` | web | admin |
+| POST | `/api/v1/git-sets/{sid}/{action}` | web | operator |
 | GET | `/api/v1/groups` | web | viewer |
 | POST | `/api/v1/groups` | web | admin |
 | POST | `/api/v1/groups/preview` | web | admin |
@@ -556,10 +565,18 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/files/patterns` | web | admin |
 | GET | `/git` | web | viewer |
 | POST | `/git/bulk` | web | operator |
+| POST | `/git/sets` | web | admin |
+| GET | `/git/sets/{sid}` | web | viewer |
+| POST | `/git/sets/{sid}/clone` | web | admin |
+| POST | `/git/sets/{sid}/delete` | web | admin |
+| POST | `/git/sets/{sid}/hosts` | web | admin |
+| POST | `/git/sets/{sid}/run/{action}` | web | operator |
+| POST | `/git/sets/{sid}/settings` | web | admin |
 | POST | `/git/{pid}` | web | admin |
 | POST | `/git/{pid}/check` | web | operator |
 | POST | `/git/{pid}/clone` | web | admin |
 | POST | `/git/{pid}/delete` | web | admin |
+| POST | `/git/{pid}/detach` | web | admin |
 | POST | `/git/{pid}/keygen` | web | admin |
 | POST | `/git/{pid}/pull` | web | operator |
 | POST | `/git/{pid}/run-script` | web | operator |

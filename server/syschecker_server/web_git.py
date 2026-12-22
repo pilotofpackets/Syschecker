@@ -5,9 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import gitprojects
-from .db import Database
-from .deps import get_db, require_web_user, web_role
+from . import gitprojects, gitsets
+from .db import Database, has_role
+from .deps import current_user, get_db, require_web_user, web_role
 from .permissions import may_operate
 from .web import redirect, render
 from .plural import count as pl_count
@@ -32,12 +32,173 @@ async def _form(request: Request) -> dict:
                                      "script_root", "interval_min", "action", "checks", "url", "ssh_remote")}
 
 
+NEW_SET = {"url": "", "path": "", "name": "", "run_as": "", "branch": "", "script": "", "script_always": 0,
+           "script_root": 0, "script_timeout": 600, "interval_min": 15, "action": "notify", "checks": "", "rolling": 1}
+
+
+def _overview(request: Request, db: Database, flt: str = "", new: dict | None = None, picked: list[str] | None = None,
+              form_error: str = "", details: bool = False) -> HTMLResponse:
+    """Seite „Git-Projekte“; mit ``new`` das Fenster „Projekt auf mehreren Maschinen“ (Eingaben bleiben bei Fehlern)."""
+    data = gitprojects.overview(db, flt if flt in ("current", "behind", "dirty", "error", "unknown", "uncloned") else "")
+    ctx: dict = {}
+    if new is not None:
+        ctx = dict(_pick(db), g=new, picked=picked or [], form_error=form_error, details=details)
+    return render(request, "git.html", **data, sets=gitsets.list_sets(db, None if flt else data["projects"]),
+                  new_set=new is not None, GIT_ACTIONS=gitprojects.ACTIONS, GIT_INTERVALS=gitprojects.INTERVALS, **ctx)
+
+
+def _pick(db: Database, taken: set[str] = frozenset()) -> dict:
+    """Auswahl der Maschinen: Liste und Gruppen (ein Klick hakt alle Mitglieder an)."""
+    hosts = gitsets.candidates(db, taken)
+    return {"host_opts": [(h["id"], f"{h['hostname']} · {h['os']}".rstrip(" ·")) for h in hosts],
+            "group_opts": gitsets.group_choices(db, {h["id"] for h in hosts}),
+            "no_git": [h["hostname"] for h in hosts if h["git_missing"]]}
+
+
+async def _set_form(request: Request) -> tuple[dict, list[str]]:
+    form = await request.form()
+    data = await _form(request)
+    for k in ("script_always", "script_root"):
+        data[k] = data.get(k) or ""
+    data["rolling"] = form.get("rolling") != "0"
+    return data, [str(x) for x in form.getlist("host_ids")]
+
+
+def _shown(base: dict, data: dict) -> dict:
+    """Eingaben wieder ins Formular (nach einem Fehler)."""
+    out = dict(base, **{k: v for k, v in data.items() if v is not None})
+    out["interval_min"] = int(out["interval_min"]) if str(out["interval_min"]).isdigit() else 15
+    out["rolling"] = 1 if data.get("rolling") else 0
+    return out
+
+
 @router.get("/git", response_class=HTMLResponse)
-def git_overview(request: Request, filter: str = "", user: str = Depends(require_web_user),
+def git_overview(request: Request, filter: str = "", new: str = "", copy: int = 0, user: str = Depends(require_web_user),
                  db: Database = Depends(get_db)):
-    data = gitprojects.overview(db, filter if filter in ("current", "behind", "dirty", "error", "unknown",
-                                                         "uncloned") else "")
-    return render(request, "git.html", **data, GIT_ACTIONS=gitprojects.ACTIONS, GIT_INTERVALS=gitprojects.INTERVALS)
+    if not new or not has_role((current_user(request) or {}).get("role"), "admin"):
+        return _overview(request, db, filter)
+    p = gitprojects.get(db, copy) if copy else None        # „Auf weitere Maschinen …“: Einstellungen übernehmen
+    if not p:
+        return _overview(request, db, new=dict(NEW_SET))
+    g = {k: p[k] for k in NEW_SET if k in p}
+    g.update(url=p["status"].get("remote") or p.get("clone_url") or "", rolling=1)
+    return _overview(request, db, new=g, picked=[p["host_id"]], details=True)
+
+
+def _skipped(msg: str, skipped: list[str]) -> str:
+    return msg + (" – übersprungen: " + "; ".join(skipped[:5]) + (" …" if len(skipped) > 5 else "") if skipped else "")
+
+
+def _set(db: Database, sid: int) -> dict:
+    s = gitsets.get(db, sid)
+    if not s:
+        raise HTTPException(status_code=404)
+    return s
+
+
+def _set_page(request: Request, db: Database, s: dict, g: dict | None = None, form_error: str = "") -> HTMLResponse:
+    full = gitsets.full(db, s)
+    return render(request, "git_set.html", s=full, g=g or s, form_error=form_error, picked=[],
+                  **_pick(db, {p["host_id"] for p in full["projects"]}), GIT_ACTIONS=gitprojects.ACTIONS,
+                  GIT_INTERVALS=gitprojects.INTERVALS)
+
+
+@router.post("/git/sets")
+async def git_set_add(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    data, host_ids = await _set_form(request)
+    try:
+        s, skipped = gitsets.create(db, data, host_ids, user, request.app.state.settings)
+    except ValueError as e:
+        return _overview(request, db, new=_shown(NEW_SET, data), picked=host_ids, form_error=str(e), details=True)
+    n = len(gitsets.members(db, s["id"]))
+    return redirect(f"/git/sets/{s['id']}", msg=_skipped(
+        f"{s['name']} wird auf {pl_count(n, 'Maschine|Maschinen')} eingerichtet", skipped))
+
+
+@router.get("/git/sets/{sid}", response_class=HTMLResponse)
+def git_set_page(request: Request, sid: int, user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+    return _set_page(request, db, _set(db, sid))
+
+
+@router.post("/git/sets/{sid}/settings")
+async def git_set_edit(request: Request, sid: int, user: str = Depends(web_role("admin")),
+                       db: Database = Depends(get_db)):
+    s = _set(db, sid)
+    data, _ = await _set_form(request)
+    try:
+        gitsets.update(db, s, {k: v for k, v in data.items() if v is not None}, user)
+    except ValueError as e:
+        return _set_page(request, db, s, _shown(s, data), str(e))
+    return redirect(f"/git/sets/{sid}", msg="Gespeichert – gilt für alle Maschinen")
+
+
+@router.post("/git/sets/{sid}/hosts")
+async def git_set_hosts(request: Request, sid: int, user: str = Depends(web_role("admin")),
+                        db: Database = Depends(get_db)):
+    s = _set(db, sid)
+    host_ids = [str(x) for x in (await request.form()).getlist("host_ids")]
+    if not host_ids:
+        return redirect(f"/git/sets/{sid}", err="Keine Maschine ausgewählt")
+    added, skipped = gitsets.add_hosts(db, s, host_ids, user, request.app.state.settings)
+    if not added:
+        return redirect(f"/git/sets/{sid}", err="Nicht möglich – " + "; ".join(skipped[:5]))
+    db.audit(user, "git.set_hosts", f"{s['name']}: {', '.join(added)}")
+    return redirect(f"/git/sets/{sid}", msg=_skipped(f"{', '.join(added)} wird eingerichtet" if len(added) == 1 else
+                                                     f"{', '.join(added)} werden eingerichtet", skipped))
+
+
+@router.post("/git/sets/{sid}/clone")
+async def git_set_clone(request: Request, sid: int, user: str = Depends(web_role("admin")),
+                        db: Database = Depends(get_db)):
+    only = str((await request.form()).get("pid") or "")
+    started, skipped = gitsets.clone_missing(db, _set(db, sid), user, request.app.state.settings,
+                                             int(only) if only.isdigit() else None)
+    if not started:
+        return redirect(f"/git/sets/{sid}", err=_skipped("Nichts zu tun", skipped))
+    return redirect(f"/git/sets/{sid}", msg=_skipped(f"{pl_count(started, 'Maschine|Maschinen')} gestartet", skipped))
+
+
+@router.post("/git/sets/{sid}/delete")
+async def git_set_delete(request: Request, sid: int, user: str = Depends(web_role("admin")),
+                         db: Database = Depends(get_db)):
+    s = _set(db, sid)
+    gitsets.delete(db, s, user, projects=(await request.form()).get("projects") == "1")
+    return redirect("/git", msg=f"{s['name']} aufgelöst – auf den Maschinen bleibt alles, wie es ist")
+
+
+@router.post("/git/sets/{sid}/run/{action}")
+def git_set_run(request: Request, sid: int, action: str, user: str = Depends(web_role("operator")),
+                db: Database = Depends(get_db)):
+    """check, pull (alle gleichzeitig), roll (nacheinander), run-script, stop"""
+    s, back = _set(db, sid), f"/git/sets/{sid}"
+    allowed = lambda hid: may_operate(db, user, hid)  # noqa: E731
+    try:
+        if action == "roll":
+            gitsets.start_roll(db, s, user, request.app.state.notifier, allowed)
+            return redirect(back, msg=f"{s['name']} wird nacheinander aktualisiert")
+        if action == "stop":
+            if not all(allowed(p["host_id"]) for p in gitsets.members(db, sid)):
+                raise HTTPException(status_code=403, detail="Dieser Host gehört zu keiner deiner Gruppen")
+            gitsets.stop(db, s, user)
+            return redirect(back, msg="Angehalten – die übrigen Maschinen bleiben auf ihrem Stand")
+        if action not in gitprojects.BULK_ACTIONS:
+            raise HTTPException(status_code=404)
+        started, skipped = gitsets.run(db, s, action, user, allowed)
+    except ValueError as e:
+        return redirect(back, err=str(e))
+    return redirect(back, msg=_skipped(f"{gitprojects.BULK_ACTIONS[action]}: {pl_count(started, 'Maschine|Maschinen')} "
+                                       "gestartet", skipped))
+
+
+@router.post("/git/{pid}/detach")
+def git_detach(pid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Aus dem gemeinsamen Projekt lösen – bleibt auf dieser Maschine einzeln bestehen."""
+    p = _project(db, pid)
+    sid = p.get("set_id")
+    if sid:
+        gitsets.detach(db, p, user)
+    return redirect(f"/git/sets/{sid}" if sid else _back(p),
+                    msg=f"{p['hostname']} gehört nicht mehr dazu – das Projekt bleibt dort einzeln bestehen")
 
 
 @router.post("/git/bulk")
@@ -135,7 +296,7 @@ async def git_edit(request: Request, pid: int, user: str = Depends(web_role("adm
 def git_delete(pid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     p = _project(db, pid)
     gitprojects.delete(db, p, user)
-    return redirect(f"/hosts/{p['host_id']}?tab=git", msg=f"{p['name']} wird nicht mehr verwaltet")
+    return redirect(f"/git/sets/{p['set_id']}" if p.get("set_id") else f"/hosts/{p['host_id']}?tab=git", msg=f"{p['name']} wird nicht mehr verwaltet")
 
 
 def _run(db: Database, pid: int, user: str, jtype: str, extra: dict | None = None, back: str = ""):

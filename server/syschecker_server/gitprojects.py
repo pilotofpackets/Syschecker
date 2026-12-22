@@ -62,8 +62,9 @@ def _job_error(output: str | None) -> str:
 
 def list_projects(db: Database, host_id: str | None = None) -> list[dict]:
     """Projekte mit Stand; ist der letzte Job fehlgeschlagen, steht sein Fehler in last_error (für die Karte)."""
-    sql = ("SELECT g.*, h.hostname, j.status AS last_job_status, j.type AS last_job_type, j.output AS last_job_output "
-           "FROM git_projects g JOIN hosts h ON h.id = g.host_id LEFT JOIN jobs j ON j.id = g.last_job_id "
+    sql = ("SELECT g.*, h.hostname, s.name AS set_name, j.status AS last_job_status, j.type AS last_job_type, "
+           "j.output AS last_job_output FROM git_projects g JOIN hosts h ON h.id = g.host_id "
+           "LEFT JOIN git_sets s ON s.id = g.set_id LEFT JOIN jobs j ON j.id = g.last_job_id "
            + ("WHERE g.host_id = ? " if host_id else "") + "ORDER BY h.hostname, g.name")
     out = []
     for p in db.query(sql, (host_id,) if host_id else ()):
@@ -81,6 +82,11 @@ def list_projects(db: Database, host_id: str | None = None) -> list[dict]:
 def busy_info(db: Database, p: dict) -> dict | None:
     """Läuft oder wartet gerade ein Git-Job für das Projekt? Dann zeigt die Karte das statt „neuer Stand“ und graut die
     Knöpfe aus. Ein nur wartender automatischer Abgleich zählt nicht – eine Aktion von Hand ersetzt ihn (make_room)."""
+    if p.get("wait_job_id"):
+        w = db.one("SELECT id, type, status FROM jobs WHERE id = ? AND status IN ('pending', 'running')",
+                   (p["wait_job_id"],))
+        if w:                                     # gemeinsames Projekt: Git fehlte auf der Maschine (gitsets.py)
+            return {"job_id": w["id"], "type": w["type"], "status": w["status"], "label": "Git wird installiert …"}
     job = active_job(db, p)
     if not job or (job["type"] == "git_status" and job["status"] == "pending"):
         return None
@@ -180,7 +186,13 @@ def create(db: Database, host: dict, body: dict, user: str) -> dict:
     return get(db, cur.lastrowid)
 
 
-def update(db: Database, p: dict, body: dict, user: str) -> dict:
+SET_LOCKED = ("Dieses Projekt gehört zu einem gemeinsamen Projekt auf mehreren Maschinen – die Einstellungen dort ändern "
+              "oder das Projekt zuerst daraus lösen")
+
+
+def update(db: Database, p: dict, body: dict, user: str, from_set: bool = False) -> dict:
+    if p.get("set_id") and not from_set:
+        raise ValueError(SET_LOCKED)
     data = clean(body, partial=True)
     data.pop("path", None)                               # anderes Verzeichnis = anderes Projekt
     if data:
@@ -570,6 +582,9 @@ def on_result(db: Database, notifier, host: dict, job: dict, status: str, output
         notifier.emit("git_failed", f"{title}: {label} fehlgeschlagen", (why + "\n\n" if why else "") + tail, host)
     if job["type"] == "git_status" and st and status == "success":
         _after_check(db, notifier, host, get(db, p["id"]))
+    if p.get("set_id"):
+        from . import gitsets
+        gitsets.advance(db, p["set_id"], notifier)      # „eine nach der anderen“: gleich weiter zur nächsten Maschine
     return True
 
 
@@ -612,6 +627,10 @@ def _after_check(db: Database, notifier, host: dict, p: dict) -> None:
     remote = (st.get("remote_head") or {}).get("sha", "")
     if not st.get("behind") or not remote or p["action"] == "off":
         return
+    if p.get("set_id"):
+        from . import gitsets
+        if gitsets.after_check(db, notifier, host, p, remote):
+            return                     # gemeinsames Projekt: eine Meldung für alle bzw. eine Maschine nach der anderen
     if p["action"] == "pull" and p.get("guard_block_sha") and p["guard_block_sha"] == remote:
         # dieser Stand wurde nach fehlgeschlagener Funktionsprüfung zurückgespielt – nicht erneut automatisch ziehen
         if p["notified_sha"] != remote and notifier:

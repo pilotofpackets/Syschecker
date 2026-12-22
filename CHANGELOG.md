@@ -7,6 +7,15 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Ein Git-Projekt auf mehreren Maschinen:** *Maschinen → Git-Projekte → Projekt auf mehreren Maschinen* klont ein
+  Repository auf allen gewählten Maschinen gleich, z. B. die Webseite auf drei Webserver. Maschinen einzeln oder als
+  Gruppe anhaken; syschecker installiert Git, wo es fehlt, gibt das Verzeichnis frei und klont. Bei privaten
+  Repositories stehen die Deploy-Keys aller Maschinen auf einer Seite. Einstellungen gibt es nur noch einmal für alle.
+- **Aktualisieren, eine Maschine nach der anderen:** Alle bekommen denselben Commit. Scheitert Pull, Startskript oder
+  Funktionsprüfung auf einer Maschine, bleiben die übrigen auf dem alten Stand. Geht auch automatisch.
+- Ein vorhandenes Projekt lässt sich mit *Auf weitere Maschinen …* übertragen. API: `/api/v1/git-sets`.
+
 ## [0.14.2] – 2026-12-22
 
 ### Neu

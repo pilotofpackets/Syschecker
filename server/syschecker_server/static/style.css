@@ -1746,3 +1746,24 @@ table.stack > tbody > tr > td[style*="width"], table.stack > tbody > tr > th[sty
   .manual-toc { position: static; max-height: none; border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; background: var(--panel); }
   .manual { padding: 16px; }
 }
+/* Gemeinsame Git-Projekte */
+.git-sets { margin-bottom: 18px; }
+.git-set-t { min-width: 0; flex: 1; } .git-set-t .vt-sub { overflow-wrap: anywhere; }
+.git-sets .badge { flex: none; }
+.git-set-hosts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+.git-dot::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+.git-dot.ok::before { background: var(--ok); } .git-dot.warn::before { background: var(--warn); } .git-dot.crit::before { background: var(--crit); }
+.git-pick { display: flex; flex-direction: column; gap: 8px; }
+.git-pick .picklist { max-width: none; }
+.git-keys .help { margin-bottom: 12px; }
+.git-key-h { align-items: center; }
+dialog.drawer:not(.wide) .form-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+dialog.drawer:not(.wide) .form-grid .ctl { margin-bottom: 10px; }
+.form-grid .ctl input[type=checkbox] { flex: none; }
+.git-key { padding: 10px 0; border-top: 1px solid var(--border); }
+.git-key-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; margin-bottom: 6px; }
+.git-key pre { white-space: pre-wrap; word-break: break-all; margin: 0; }
+/* Zeilenmenü: ragt über den Kasten hinaus; richtet sich nach der Zelle (auf dem Handy so breit wie die Karte) */
+.git-machines { overflow: visible; }
+.git-row-act { position: relative; text-align: right; } .git-row-act details.dropdown { position: static; display: inline-block; }
+.git-row-act .menu-item { white-space: normal; }

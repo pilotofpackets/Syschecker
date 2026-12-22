@@ -2,7 +2,7 @@
 
 Für Anwendungen, die auf einem Server als Git-Repository liegen (z. B. von GitHub): syschecker gleicht den Stand ab, zeigt an, ob es etwas Neues gibt, aktualisiert mit `git pull` und startet danach ein Skript (Dienst neu starten, Abhängigkeiten installieren …), auf Knopfdruck oder automatisch.
 
-> Getestet mit echtem Git gegen ein lokales Repository (`tests/test_agent_git.py`, `tests/test_git_projects.py`). Nicht getestet gegen GitHub selbst, weil die Entwicklungsumgebung keinen Zugang dorthin hat.
+> Getestet mit echtem Git gegen ein lokales Repository (`tests/test_agent_git.py`, `tests/test_git_projects.py`, `tests/test_git_sets.py`). Nicht getestet gegen GitHub selbst, weil die Entwicklungsumgebung keinen Zugang dorthin hat.
 
 ## Einmal auf dem Server freigeben
 
@@ -33,6 +33,43 @@ Soll der syschecker-Server die Freigabe **nicht** ändern können, auf dem Host 
 Fehlende Verzeichnisse legt der Agent beim Klonen selbst an, aber nur innerhalb von `git_roots` (die freigegebene Wurzel eingeschlossen, z. B. `/var/www`). Zwischenverzeichnisse gehören root, das Zielverzeichnis dem Benutzer, als der Git läuft. Ein leeres, schon vorhandenes Zielverzeichnis ist erlaubt. Ist ein Projekt gebunden, das Verzeichnis aber noch kein Repository, zeigt die Karte „noch nicht geklont“ mit Feld für die Adresse und **Jetzt klonen**. Bis zum Klon wird es nicht automatisch abgeglichen, und fehlgeschlagene Abgleiche werden erst nach dem eingestellten Intervall wiederholt.
 
 Lange Jobs (Klonen, Startskript, Updates) sendet der Agent ab Version 0.11.8 währenddessen Lebenszeichen, damit der Host nicht als offline gilt.
+
+## Dasselbe Projekt auf mehreren Maschinen
+
+Beispiel: Drei Webserver sollen dieselbe Webseite aus einem GitHub-Repository bekommen. Statt sie einzeln einzurichten, füllst du **ein** Formular aus: *Maschinen → Git-Projekte → Projekt auf mehreren Maschinen*.
+
+1. **Repository:** die Adresse, `https://…` für öffentliche, `git@…` für private. Das Verzeichnis kann leer bleiben, dann ist es `/srv/<Name des Repositorys>`.
+2. **Maschinen:** einzeln anhaken oder eine Hostgruppe mit einem Klick. Zur Auswahl stehen Linux-Maschinen mit Agent. Geschützte Proxmox-Nodes fehlen in der Liste, sie bekommen nie ein Projekt.
+3. **Aktualisieren:** *eine nach der anderen* (Vorgabe) oder *alle gleichzeitig*. Benutzer, Branch, Startskript, Automatik und Funktionsprüfung stehen aufklappbar darunter und gelten für alle.
+
+syschecker richtet auf jeder Maschine ein, was dort noch fehlt:
+
+- **Git installieren**, wenn es laut Paketliste fehlt. Sind Paketänderungen auf der Maschine gesperrt, wird sie übersprungen und mit Grund genannt.
+- **Verzeichnis freigeben** (`git_roots`), zusätzlich zu den vorhandenen Freigaben: `/srv` bei Zielen unter `/srv`, sonst das übergeordnete Verzeichnis.
+- **Klonen.** Öffentliche Repositories sofort. Bei privaten legt jede Maschine zuerst ihren eigenen Deploy-Key an; die Projektseite zeigt alle Schlüssel untereinander mit Knopf zum Kopieren und Link zu GitHub. Alle eintragen, dann **Alle eingetragen – jetzt klonen**.
+
+Liegt das Repository auf einer Maschine schon im selben Verzeichnis, wird es übernommen und nicht neu geklont. Liegt dort etwas anderes, wird die Maschine übersprungen. Hast du das Projekt bisher nur auf einer Maschine, geht es von dort aus schneller: *Reiter Git → Einstellungen des Projekts → Auf weitere Maschinen …* übernimmt alle Einstellungen.
+
+**Projektseite:** Sie zeigt je Maschine Zustand und Commit, oben den Gesamtzustand: *überall gleich*, *neuer Stand verfügbar*, *unterschiedliche Stände*, *wird eingerichtet* oder *Fehler*. Hat eine Maschine schon einen neueren Commit als eine andere, steht dort *älterer Stand*. Unter *Mehr*: abgleichen, die jeweils andere Art zu aktualisieren, Startskript ausführen, Maschinen hinzufügen, Einstellungen, auflösen.
+
+**Eine nach der anderen:** Die erste Maschine holt den neuesten Stand, führt das Startskript aus und durchläuft die Funktionsprüfung. Erst wenn alles in Ordnung ist, kommt die nächste, und zwar auf **genau denselben Commit**, auch wenn inzwischen neuere dazugekommen sind. Scheitert eine Maschine, hält syschecker an: Die übrigen bleiben auf dem alten Stand und laufen weiter. Nach der Korrektur im Repository wieder **Jetzt aktualisieren** – die gescheiterte Maschine kommt zuerst dran, ihr Startskript läuft auch ohne neuen Commit noch einmal. Nicht erreichbare Maschinen und solche mit lokalen Änderungen werden übersprungen und genannt.
+
+**Automatisch:** Mit *automatisch aktualisieren* startet derselbe Ablauf von selbst, sobald ein Abgleich einen neuen Stand findet. Ein gescheiterter Commit wird nicht noch einmal automatisch versucht, erst ein neuerer. Mit *melden* gibt es **eine** Meldung für alle Maschinen statt einer je Maschine.
+
+**Einstellungen** gibt es nur einmal: Änderungen gelten sofort für alle. Im Reiter *Git* der einzelnen Maschine steht statt der Einstellungen ein Verweis auf das gemeinsame Projekt. Soll eine Maschine abweichen, im Zeilenmenü (⋯) **Aus dem Projekt lösen**; das Projekt bleibt dort einzeln bestehen. **Auflösen** entfernt nur die Klammer oder auf Wunsch auch die einzelnen Projekte aus syschecker. Auf den Maschinen bleibt dabei immer alles, wie es ist.
+
+**Grenzen:** Ein eigener Benutzer (z. B. `deploy`) muss auf allen Maschinen schon existieren. Repository und Verzeichnis lassen sich nachträglich nicht ändern. Kommt eine Maschine später in die Hostgruppe, bekommt sie das Projekt nicht von selbst, dafür gibt es *Maschinen hinzufügen*.
+
+Per API:
+
+```bash
+# auf allen Maschinen der Gruppe „Webserver“ klonen, automatisch und nacheinander aktualisieren
+curl -H "Authorization: Bearer $TOKEN" -X POST https://syschecker.firma.lan/api/v1/git-sets \
+     -H 'content-type: application/json' \
+     -d '{"url": "https://github.com/firma/webseite.git", "groups": ["Webserver"], "script": "deploy.sh", "action": "pull"}'
+# jetzt aktualisieren
+curl -H "Authorization: Bearer $TOKEN" -X POST https://syschecker.firma.lan/api/v1/git-sets/3/pull
+```
 
 ## Zugang zu GitHub: https für öffentliche, SSH für private Repositories
 
@@ -109,8 +146,8 @@ Neue Commits fallen auch ohne diese Seite auf: In der Server- und Client-Liste s
 | Rolle | darf |
 |---|---|
 | Betrachter | Projekte und Stand ansehen |
-| Operator | abgleichen und aktualisieren (nur Server seiner Hostgruppen) |
-| Admin | Projekte binden, klonen, Deploy-Key, Startskript und Automatik einstellen, entfernen |
+| Operator | abgleichen und aktualisieren, auch gemeinsame Projekte (nur Server seiner Hostgruppen) |
+| Admin | Projekte binden, klonen, auf mehreren Maschinen einrichten, Deploy-Key, Startskript und Automatik einstellen, entfernen |
 
 „Entfernen“ beendet nur die Verwaltung in syschecker. Auf dem Server bleibt alles unverändert (Repository, Schlüssel, `core.sshCommand`).
 
