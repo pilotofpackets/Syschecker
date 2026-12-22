@@ -51,9 +51,14 @@ def app(tmp_path, request):
     if TEST_PG:
         def close():
             db = application.state.db
-            for conn in (db.conn, db._ro):
+            # nur mit Sperre schließen: Ein Hintergrund-Thread, der die Verbindung gerade benutzt, liest sonst an der
+            # Verbindung des nächsten Tests mit (gleiche Dateinummer, „got no result from the query“)
+            for conn, lock in ((db.conn, db.lock), (db._ro, db._ro_lock)):
                 if conn is not None:
+                    got = lock.acquire(timeout=10)
                     conn.close()
+                    if got:
+                        lock.release()
         request.addfinalizer(close)
     return application
 
