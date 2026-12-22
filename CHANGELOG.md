@@ -7,6 +7,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.15.0] – 2026-12-22
+
 ### Neu
 - **Ein Git-Projekt auf mehreren Maschinen:** *Maschinen → Git-Projekte → Projekt auf mehreren Maschinen* klont ein
   Repository auf allen gewählten Maschinen gleich, z. B. die Webseite auf drei Webserver. Maschinen einzeln oder als
@@ -22,6 +24,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   Aktionen stehen im Menü *Mehr*. Der Haken *https-Adresse auf SSH umstellen* entfällt: Nur wo es nötig ist, gibt es
   dafür einen Knopf.
 - **Lizenz:** syschecker steht jetzt unter der GNU AGPL 3.0. Text und Link zum Quellcode stehen unter *Über syschecker*.
+
+### Behoben
+- *Über syschecker* zeigte Betonungen aus dem Changelog mit Sternchen statt als Text.
 
 ## [0.14.2] – 2026-12-22
 
