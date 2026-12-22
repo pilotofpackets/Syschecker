@@ -68,7 +68,7 @@ def test_english(app, web):
     for slug in ("installation", "git"):
         page = web.get(f"/help/handbuch/{slug}").text
         doc = manuals.page(slug, "en")
-        assert ">Manuals<" in page and doc["html"] in page and all(t["text"] in page for t in doc["toc"])
+        assert "← Manuals<" in page and "<summary>Content<" in page and doc["html"] in page and all(t["text"] in page for t in doc["toc"])
     assert "only available in German" in page
     en = manuals.page("proxmox", "en")
     assert en["lang"] == "en" and not en["only_german"]
