@@ -380,7 +380,7 @@ Prüfung vom 2026-12-22 (eigener Code, Abhängigkeiten, Container, Git-Verlauf):
 
 ### Geändert
 - **Eigene Rückfragen statt Browser-Fenstern:** Sicherheitsabfragen („… wirklich?“), Eingaben (z. B. Grund) und
-  Hinweise erscheinen als Dialog im syschecker-Design statt als „10.20.1.124:8000 says“. Der Knopf heißt wie die
+  Hinweise erscheinen als Dialog im syschecker-Design statt als „10.0.0.10:8000 says“. Der Knopf heißt wie die
   Aktion („Updates installieren“, „Löschen“ in Rot); auf dem Handy kommt der Dialog als Blatt von unten mit großen
   Knöpfen. Esc oder ein Tipp daneben bricht ab.
 - **Server- und Client-Liste auf dem Handy als Karten:** Name, Zustand und Status oben, darunter IP, Profil und System,

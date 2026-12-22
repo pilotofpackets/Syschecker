@@ -43,8 +43,8 @@ def test_accounts_ssh_password_root_and_network(app, client, api, web):
     rep["users"] = [{"name": "anna", "uid": 1000, "shell": "/bin/bash", "password": "set", "login": True},
                     {"name": "root", "uid": 0, "shell": "/bin/bash", "password": "locked", "login": True,
                      "system": True}]
-    rep["net"] = {"interfaces": [{"name": "eth0", "mac": "02:8f:48:19:1e:27", "physical": True, "addresses": [
-        {"family": "inet", "address": "10.10.10.118", "prefix": 24, "scope": "global"}]}],
+    rep["net"] = {"interfaces": [{"name": "eth0", "mac": "02:00:00:00:00:27", "physical": True, "addresses": [
+        {"family": "inet", "address": "10.10.10.50", "prefix": 24, "scope": "global"}]}],
         "routes": [{"dst": "default", "gateway": "10.10.10.1", "family": "inet"}],
         "listening": [{"proto": "tcp", "address": "0.0.0.0", "port": 22, "process": "sshd"}],
         "dns": {"servers": ["10.10.10.53"], "search": []}}
@@ -71,10 +71,10 @@ def test_accounts_ssh_password_root_and_network(app, client, api, web):
     assert any(e["action"] == "host.root" for e in db.query("SELECT action FROM audit_log"))
 
     net = api.get(f"/api/v1/hosts/{hid}/network").json()
-    assert net["nics"][0]["v4"] == ["10.10.10.118/24"] and net["ssh"]["port"] == 2222
+    assert net["nics"][0]["v4"] == ["10.10.10.50/24"] and net["ssh"]["port"] == 2222
     assert any(p["port"] == 22 for p in net["ports"]) and net["addresses"]
     fleet = api.get("/api/v1/network").json()
-    assert fleet["subnets"][0]["members"][0]["address"] == "10.10.10.118"
+    assert fleet["subnets"][0]["members"][0]["address"] == "10.10.10.50"
     assert fleet["dns"][0]["hosts"] == [{"id": hid, "hostname": "web01"}] and fleet["gateways"]
     accs = api.get("/api/v1/accounts?filter=human").json()
     assert [x["name"] for x in accs["accounts"]] == ["anna"]

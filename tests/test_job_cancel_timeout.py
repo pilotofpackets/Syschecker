@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from syschecker_server import cleanup
 
 
-def _agent(app, client, hostname="lxintranet-api"):
+def _agent(app, client, hostname="lxapp01"):
     creds = enroll(client, hostname)
     a = TestClient(app)
     a.headers["Authorization"] = f"Bearer {creds['agent_token']}"

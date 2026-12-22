@@ -14,7 +14,7 @@ from test_vmpolicy import add_target, pve  # noqa: F401 – Fixture
 GB = 1024 ** 3
 TOKEN = "hzTokenAbcdefghijklmnopqrstuvwxyz0123456789"
 KH = "ssh-ed25519 AAAAC3box"
-BOX = {"id": 42, "username": "u715495", "name": "pve-backup",
+BOX = {"id": 42, "username": "u123456", "name": "pve-backup",
        "storage_box_type": {"name": "bx21", "size": 5 * 1024 * GB},
        "stats": {"size": 1500 * GB, "size_data": 1100 * GB, "size_snapshots": 400 * GB},
        "snapshot_plan": {"max_snapshots": 10, "minute": 0, "hour": 3}}
@@ -47,7 +47,7 @@ def hetzner(monkeypatch):
 
 def box_target(web, **extra):
     data = dict(name="Storage Box", type="restic", via_storage="stage-sb", keep="7",
-                restic_repo="sftp://u715495-sub1@u715495.your-storagebox.de:23//home/restic", restic_known_host=KH,
+                restic_repo="sftp://u123456-sub1@u123456.your-storagebox.de:23//home/restic", restic_known_host=KH,
                 restic_sftp_pass="BoxPW-geheim", encrypt_pass="ein-langes-passwort")
     data.update(extra)
     return add_target(web, **data)
@@ -74,8 +74,8 @@ def test_login_and_user():
 
 
 def test_fetch_values_and_pagination(hetzner):
-    st = storagebox.fetch(TOKEN, "u715495-sub1")
-    assert st["box_id"] == 42 and st["username"] == "u715495" and st["type"] == "bx21"
+    st = storagebox.fetch(TOKEN, "u123456-sub1")
+    assert st["box_id"] == 42 and st["username"] == "u123456" and st["type"] == "bx21"
     assert st["total"] == 5120 * GB and st["size"] == 1500 * GB and st["free"] == 3620 * GB
     assert st["size_data"] == 1100 * GB and st["size_snapshots"] == 400 * GB and st["plan_max"] == 10
     assert [s["name"] for s in st["snapshots"]] == ["vor-umbau", "2026-12-20T03-00-00"]          # nach Datum
@@ -88,7 +88,7 @@ def test_fetch_values_and_pagination(hetzner):
         storagebox.fetch(TOKEN, "u1")
     hetzner["state"]["boxes"] = [dict(BOX, stats={})]
     with pytest.raises(ValueError, match="fehlt in der Antwort"):
-        storagebox.fetch(TOKEN, "u715495")
+        storagebox.fetch(TOKEN, "u123456")
 
 
 def test_http_errors_are_readable(monkeypatch):
@@ -122,7 +122,7 @@ def test_token_field_validation_and_secret(app, web, api, hetzner, pve):  # noqa
                                                  encrypt_pass="ein-langes-passwort", hetzner_token=TOKEN))
     assert "nur für Ziele auf einer Hetzner Storage Box" in r.text and not backuptargets.by_name(db, "NAS")
     r = web.post("/vm-backup-targets", data=dict(name="Storage Box", type="restic", via_storage="stage-sb", keep="7",
-                                                 restic_repo="sftp://u715495@u715495.your-storagebox.de:23//home/r",
+                                                 restic_repo="sftp://u123456@u123456.your-storagebox.de:23//home/r",
                                                  restic_sftp_pass="pw", restic_known_host=KH, encrypt_pass="ein-langes-passwort",
                                                  hetzner_token="kurz $(id)"))
     assert "so einfügen, wie die Hetzner Console es anzeigt" in r.text and not backuptargets.by_name(db, "Storage Box")
@@ -139,14 +139,14 @@ def test_token_field_validation_and_secret(app, web, api, hetzner, pve):  # noqa
     # gleich nach dem Speichern abgefragt – als Aufgabe unter Jobs
     wait_box(db, tid)
     task = db.one("SELECT * FROM tasks WHERE kind = 'storagebox' ORDER BY id DESC LIMIT 1")
-    assert task["status"] == "success" and "u715495" in task["title"] and "Snapshots 400.0 GB" in task["message"]
+    assert task["status"] == "success" and "u123456" in task["title"] and "Snapshots 400.0 GB" in task["message"]
     assert "Storage Box abfragen" in web.get("/jobs").text
     # leer lassen = unverändert, „entfernen“ löscht Token und Stand
     web.post("/vm-backup-targets", data=dict(id=tid, name="Storage Box", type="restic", via_storage="stage-sb", keep="7",
-                                             restic_repo="sftp://u715495-sub1@u715495.your-storagebox.de:23//home/restic", restic_known_host=KH))
+                                             restic_repo="sftp://u123456-sub1@u123456.your-storagebox.de:23//home/restic", restic_known_host=KH))
     assert backuptargets.get(db, tid)["cfg"]["hetzner_token"] == TOKEN
     web.post("/vm-backup-targets", data=dict(id=tid, name="Storage Box", type="restic", via_storage="stage-sb", keep="7",
-                                             restic_repo="sftp://u715495-sub1@u715495.your-storagebox.de:23//home/restic", restic_known_host=KH,
+                                             restic_repo="sftp://u123456-sub1@u123456.your-storagebox.de:23//home/restic", restic_known_host=KH,
                                              hetzner_token_clear="1"))
     assert backuptargets.get(db, tid)["cfg"]["hetzner_token"] == ""
     for _ in range(100):

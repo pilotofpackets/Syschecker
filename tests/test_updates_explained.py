@@ -190,7 +190,7 @@ def test_deferred_updates_stay_deferred_after_vuln_match_and_restart(app, client
     db = app.state.db
     kept = {"name": "linux-virtual", "current_version": "7.0.0-43.43", "new_version": "7.0.0-44.44",
             "arch": "amd64", "source": "resolute-updates", "security": False, "held_back": "kept_back"}
-    hid = _host(app, client, name="lxrvp01", updates=[kept, dict(kept, name="linux-image-virtual")])
+    hid = _host(app, client, name="lxproxy01", updates=[kept, dict(kept, name="linux-image-virtual")])
     vulns.match_host(db, db.get_host(hid))
     h = db.get_host(hid)
     assert (h["update_count"], h["held_count"]) == (0, 2)

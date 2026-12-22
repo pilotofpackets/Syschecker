@@ -310,15 +310,15 @@ def test_sms_gateway_any_http(sms_gateway, app, api, web):
 def test_sms_says_what_happened():
     """Mehrere Meldungen: kein „u. a.“, sondern was passiert ist und wo – gleiche Meldungen in einer Zeile."""
     items = [{"kind": "offline", "severity": "critical", "hostname": h, "title": f"{h}: offline",
-              "body": "kein Lebenszeichen per HTTPS seit 31 s", "host_id": h} for h in ("lxrvp01", "lxapi", "lxws01")]
+              "body": "kein Lebenszeichen per HTTPS seit 31 s", "host_id": h} for h in ("lxproxy01", "lxapi", "lxws01")]
     items.append({"kind": "container_problem", "severity": "critical", "hostname": "lxweb", "host_id": "w",
                   "title": "lxweb: Container app – gestoppt (Exit 1)", "body": "Image: app"})
     items.append({"kind": "online", "severity": "ok", "hostname": "lxold", "title": "lxold: wieder erreichbar"})
     text = notify.sms_compose(items)
-    assert text == ("[syschecker] 5 Meldungen\nKRITISCH offline: lxrvp01, lxapi, lxws01\nKRITISCH lxweb: Container app - "
+    assert text == ("[syschecker] 5 Meldungen\nKRITISCH offline: lxproxy01, lxapi, lxws01\nKRITISCH lxweb: Container app - "
                     "gestoppt (Exit 1)\nOK lxold: wieder erreichbar")
     assert "u. a." not in text and "http" not in text
-    assert notify.Notifier.format(items, "https://x")[0].startswith("[syschecker] 5 Meldungen: offline: lxrvp01")
+    assert notify.Notifier.format(items, "https://x")[0].startswith("[syschecker] 5 Meldungen: offline: lxproxy01")
     many = [dict(items[3], hostname=f"h{n}", title=f"h{n}: Container c{n} – gestoppt") for n in range(40)]
     text = notify.sms_compose(many)
     assert len(text) <= notify.SMS_MAX and text.splitlines()[-1].startswith("... und ") and "h0: Container c0" in text

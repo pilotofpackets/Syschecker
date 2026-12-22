@@ -988,7 +988,7 @@ def mac_devices(extra: dict) -> dict:
             via, addr = "Netzwerk", u.hostname or ""
         else:
             via = scheme or "?"
-        # „HP_OfficeJet_Pro_7740_series__B3D0F6__20260208185652“ -> „HP OfficeJet Pro 7740 series“
+        # „HP_OfficeJet_Pro_7740_series__A1B2C3__20260101120000“ -> „HP OfficeJet Pro 7740 series“
         name = re.sub(r"(__[0-9A-Fa-f]{6}_*)(_\d{8,})?$", "", str(p.get("name") or "")).replace("_", " ").strip()
         if scheme == "dnssd" and u.netloc:
             name = unquote(u.netloc).split("._", 1)[0] or name

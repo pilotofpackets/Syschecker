@@ -289,11 +289,11 @@ def test_chrony_only_given_servers_and_reapplied_after_install(tmp_path, monkeyp
     conf.parent.mkdir(parents=True)
     conf.write_text(POOL + "sourcedir /run/chrony-dhcp\nsourcedir /etc/chrony/sources.d\n")
     calls = fake_run(monkeypatch, active=("chrony",))
-    state = {"ntp_servers": ["10.20.32.11", "ntp.die-temps.com"]}
+    state = {"ntp_servers": ["10.20.30.11", "ntp.firma.lan"]}
     assert agent.ntp_config_missing(str(tmp_path))
     out = agent.reapply_ntp(state, str(tmp_path))
     text = conf.read_text()
-    assert "erneut angewendet" in out and "server 10.20.32.11 iburst" in text and "server ntp.die-temps.com iburst" in text
+    assert "erneut angewendet" in out and "server 10.20.30.11 iburst" in text and "server ntp.firma.lan iburst" in text
     assert "#syschecker-off# sourcedir /run/chrony-dhcp" in text and "#syschecker-off# pool ntp.ubuntu.com" in text
     assert not agent.ntp_config_missing(str(tmp_path)) and agent.reapply_ntp(state, str(tmp_path)) == ""
     assert ["systemctl", "restart", "chrony"] in calls

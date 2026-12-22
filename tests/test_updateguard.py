@@ -209,9 +209,9 @@ def test_own_server_is_never_rolled_back(app, client, pve, monkeypatch):
     """syschecker aktualisiert sich selbst (Git-Projekt auf seiner eigenen VM): kein Snapshot, kein Zurückspielen."""
     db = app.state.db
     hid, a = vm_host(app, client)
-    db.execute("INSERT INTO ip_addresses(host_id, iface, family, address) VALUES(?, 'ens18', 'inet', '10.20.1.124')",
+    db.execute("INSERT INTO ip_addresses(host_id, iface, family, address) VALUES(?, 'ens18', 'inet', '10.0.0.10')",
                (hid,))
-    monkeypatch.setattr(updateguard, "server_url", "http://10.20.1.124:8000")
+    monkeypatch.setattr(updateguard, "server_url", "http://10.0.0.10:8000")
     jid = db.create_job(hid, "compose_update", {"project": "shop"}, "admin")
     assert [j["id"] for j in a.get("/api/v1/agent/jobs").json()["jobs"]] == [jid]     # sofort, ohne Snapshot
     g = updateguard.for_job(db, jid)

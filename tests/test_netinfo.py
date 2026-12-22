@@ -99,7 +99,7 @@ def test_static_dns_wins_over_coincidence(tmp_path, monkeypatch):
     """Fest eingetragene DNS-Server, von denen einer zufällig auch in der DHCP-Vorgabe steht: statisch, nicht gemischt."""
     plan = tmp_path / "50-cloud-init.yaml"
     plan.write_text("network:\n  ethernets:\n    eth0:\n      dhcp4: true\n      nameservers:\n"
-                    "        addresses: [10.20.32.11, \"10.20.32.12\"]\n        search: [firma.lan]\n")
+                    "        addresses: [10.20.30.11, \"10.20.30.12\"]\n        search: [firma.lan]\n")
     nm = tmp_path / "Firma.nmconnection"
     nm.write_text("[ipv4]\nmethod=auto\ndns=10.1.1.1;10.1.1.2;\ndns-search=corp.lan;\nignore-auto-dns=true\n")
     import glob as _glob
@@ -115,16 +115,16 @@ def test_static_dns_wins_over_coincidence(tmp_path, monkeypatch):
         return real(pattern, *a, **k)
     monkeypatch.setattr(_glob, "glob", fake)
     manual = agent.static_dns()
-    assert manual["servers"] == ["10.20.32.11", "10.20.32.12", "10.1.1.1", "10.1.1.2"]
+    assert manual["servers"] == ["10.20.30.11", "10.20.30.12", "10.1.1.1", "10.1.1.2"]
     assert manual["search"] == ["firma.lan", "corp.lan"]
-    lease = {"servers": ["10.10.20.1", "10.20.32.11"], "search": ["dynamic.firma.de"], "found": True}
-    out = agent.dns_with_source({"servers": ["10.20.32.11", "10.20.32.12"], "search": ["firma.lan"]},
+    lease = {"servers": ["10.10.20.1", "10.20.30.11"], "search": ["dynamic.firma.de"], "found": True}
+    out = agent.dns_with_source({"servers": ["10.20.30.11", "10.20.30.12"], "search": ["firma.lan"]},
                                 NET["interfaces"], lease)
     assert out["servers_source"] == "static" and out["search_source"] == "static"
-    assert out["servers_dhcp"] == ["10.10.20.1", "10.20.32.11"]
+    assert out["servers_dhcp"] == ["10.10.20.1", "10.20.30.11"]
     # nur DHCP: dhcp
     monkeypatch.setattr(_glob, "glob", lambda p, *a, **k: [] if p.startswith("/etc/") else real(p, *a, **k))
-    out = agent.dns_with_source({"servers": ["10.10.20.1", "10.20.32.11"]}, NET["interfaces"], lease)
+    out = agent.dns_with_source({"servers": ["10.10.20.1", "10.20.30.11"]}, NET["interfaces"], lease)
     assert out["servers_source"] == "dhcp"
 
 

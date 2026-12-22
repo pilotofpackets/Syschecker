@@ -65,8 +65,8 @@ def test_server_job_plan_and_page(app, client, web):
                     {"name": "root", "uid": 0, "shell": "/bin/bash", "password": "locked", "login": True,
                      "system": True}]
     rep["net"] = {"interfaces": [
-        {"name": "eth0", "mac": "02:8f:48:19:1e:27", "physical": True, "addresses": [
-            {"family": "inet", "address": "10.10.10.118", "prefix": 24, "scope": "global"},
+        {"name": "eth0", "mac": "02:00:00:00:00:27", "physical": True, "addresses": [
+            {"family": "inet", "address": "10.10.10.50", "prefix": 24, "scope": "global"},
             {"family": "inet6", "address": "2001:db8::118", "prefix": 64, "scope": "global"},
             {"family": "inet6", "address": "fe80::1", "prefix": 64, "scope": "link"}]},
         {"name": "lo", "mac": "", "addresses": [{"family": "inet", "address": "127.0.0.1", "prefix": 8}]},
@@ -75,8 +75,8 @@ def test_server_job_plan_and_page(app, client, web):
     rep["hardening"] = {"sshd": {"port": "2222"}}
     a.post("/api/v1/agent/report", json=rep)
     page = web.get(f"/hosts/{hid}").text
-    assert 'data-copy="10.10.10.118"' in page and 'data-copy="2001:db8::118"' in page
-    assert 'data-copy="02:8f:48:19:1e:27"' in page and "172.17.0.1" not in page and "127.0.0.1" not in page
+    assert 'data-copy="10.10.10.50"' in page and 'data-copy="2001:db8::118"' in page
+    assert 'data-copy="02:00:00:00:00:27"' in page and "172.17.0.1" not in page and "127.0.0.1" not in page
     assert "ssh -p 2222 anna@" in page and "ssh://anna@" in page and ":2222" in page
     # Konten-Tab: nur für bestimmte Benutzer erlauben
     assert "SSH-Anmeldung mit Passwort" in web.get(f"/hosts/{hid}?tab=accounts").text

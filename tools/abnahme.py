@@ -16,7 +16,7 @@ Spielt die wichtigsten Abläufe einmal komplett durch – so, wie sie im Betrieb
 Nur Python-Standardbibliothek. Braucht ein persönliches API-Token mit Rolle admin (Mein Konto → API-Tokens):
 
   export SYSCHECKER_TOKEN=sc_…
-  python3 tools/abnahme.py --url http://10.20.1.124:8000 --cluster 1 --profile ubuntu-26.04.01 \\
+  python3 tools/abnahme.py --url http://10.0.0.10:8000 --cluster 1 --profile ubuntu-26.04.01 \\
       --ip 10.20.38.60/24 --gateway 10.20.38.254 --vlan 38
 
 Die Ausgabe steht zusätzlich in abnahme-<Zeitpunkt>.log – diese Datei an den Entwickler schicken.
@@ -297,7 +297,7 @@ class Abnahme:
 def main(argv=None):
     p = argparse.ArgumentParser(description="Abnahmetest gegen eine echte syschecker-Installation mit "
                                             "Test-Proxmox (legt eine Test-VM an und löscht sie danach).")
-    p.add_argument("--url", required=True, help="Adresse von syschecker, z. B. http://10.20.1.124:8000")
+    p.add_argument("--url", required=True, help="Adresse von syschecker, z. B. http://10.0.0.10:8000")
     p.add_argument("--token", default=os.environ.get("SYSCHECKER_TOKEN", ""),
                    help="API-Token (Rolle admin); besser über die Umgebungsvariable SYSCHECKER_TOKEN")
     p.add_argument("--cluster", type=int, required=True, help="ID der Test-Proxmox-Umgebung in syschecker")

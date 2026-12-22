@@ -131,7 +131,7 @@ The first time this takes **3 to 10 minutes** (a lot is downloaded). At the end 
 
      Im Browser öffnen:  http://192.168.1.50:8000
      Benutzer:           admin
-     Passwort:           pcYtoBCeKWwk3K3d
+     Passwort:           (shown here)
   └──────────────────────────────────────────────────────────────┘
 ```
 

@@ -33,9 +33,9 @@ def test_legacy_lines_shifted(monkeypatch):
 def test_plan_log_shown_in_account_zone(app, web, api):
     db = app.state.db
     db.execute("INSERT INTO host_plans(hostname, method, plan_json, status, created_by, created_at, updated_at, log) "
-               "VALUES('lxfrs01', 'proxmox', '{\"hostname\": \"lxfrs01\"}', 'geplant', 'admin', ?, ?, ?)",
-               (TS, TS, f"@{TS} Klone Template 9001 auf pve als VM 105 (lxfrs01)\n"))
-    pid = db.one("SELECT id FROM host_plans WHERE hostname = 'lxfrs01'")["id"]
+               "VALUES('lxapp01', 'proxmox', '{\"hostname\": \"lxapp01\"}', 'geplant', 'admin', ?, ?, ?)",
+               (TS, TS, f"@{TS} Klone Template 9001 auf pve als VM 105 (lxapp01)\n"))
+    pid = db.one("SELECT id FROM host_plans WHERE hostname = 'lxapp01'")["id"]
     web.post("/account/timezone", data={"timezone": "Europe/Berlin"})
     assert web.get(f"/plans/{pid}/live").json()["log"].startswith("21:16:42 Klone Template 9001")
     web.post("/account/timezone", data={"timezone": "UTC"})

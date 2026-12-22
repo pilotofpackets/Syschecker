@@ -115,7 +115,7 @@ Das dauert beim ersten Mal **3 bis 10 Minuten** (es wird einiges heruntergeladen
 
      Im Browser öffnen:  http://192.168.1.50:8000
      Benutzer:           admin
-     Passwort:           pcYtoBCeKWwk3K3d
+     Passwort:           (wird hier angezeigt)
   └──────────────────────────────────────────────────────────────┘
 ```
 

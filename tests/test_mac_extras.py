@@ -239,16 +239,16 @@ def test_dev_builds_listed_separately(app, client, web):
 
 @pytest.mark.skipif(not NODE, reason="node nicht installiert")
 def test_mac_manual_dns_wins(tmp_path):
-    """DHCP gibt 10.10.20.1, 10.20.32.11 vor, fest eingetragen sind 10.20.32.11, 10.20.32.12: statisch, nicht gemischt."""
+    """DHCP gibt 10.10.20.1, 10.20.30.11 vor, fest eingetragen sind 10.20.30.11, 10.20.30.12: statisch, nicht gemischt."""
     script = """
 const a = require(%s);
 const order = '(1) Wi-Fi\\n(Hardware Port: Wi-Fi, Device: en0)\\n(2) USB LAN\\n(Hardware Port: USB LAN, Device: en7)\\n';
 const svc = a.parseServiceOrder(order);
-const manual = a.parseManualList('10.20.32.11\\n10.20.32.12\\n');
+const manual = a.parseManualList('10.20.30.11\\n10.20.30.12\\n');
 const none = a.parseManualList("There aren't any DNS Servers set on Wi-Fi.");
-const dhcp = ['10.10.20.1', '10.20.32.11'];
-process.stdout.write(JSON.stringify([svc.en0, svc.en7, a.sourceOf(['10.20.32.11', '10.20.32.12'], manual, dhcp),
-  a.sourceOf(['10.10.20.1', '10.20.32.11'], none, dhcp), none]));
+const dhcp = ['10.10.20.1', '10.20.30.11'];
+process.stdout.write(JSON.stringify([svc.en0, svc.en7, a.sourceOf(['10.20.30.11', '10.20.30.12'], manual, dhcp),
+  a.sourceOf(['10.10.20.1', '10.20.30.11'], none, dhcp), none]));
 """ % json.dumps(os.path.abspath(AGENT))
     (tmp_path / "n.js").write_text(script)
     r = subprocess.run([NODE, str(tmp_path / "n.js")], capture_output=True, text=True, timeout=60)
@@ -319,8 +319,8 @@ def test_software_page_uninstall_commands_and_order(app, client, web):
         "background_items": [{"name": "Zoom", "type": "app", "enabled": False, "allowed": True},
                              {"name": "Alt", "type": "agent", "enabled": True, "allowed": False},
                              {"name": "Docker", "type": "app", "enabled": True, "allowed": True}],
-        "printers": [{"name": "HP_OfficeJet_Pro_7740_series__B3D0F6__20260208185652", "uri": "ipp://10.10.10.5/ipp/print"}],
-        "bluetooth": {"on": True, "connected": ["MX Master 3S"], "paired": ["Niklas’s AirPods Pro"]}}}
+        "printers": [{"name": "HP_OfficeJet_Pro_7740_series__A1B2C3__20260101120000", "uri": "ipp://10.10.10.5/ipp/print"}],
+        "bluetooth": {"on": True, "connected": ["MX Master 3S"], "paired": ["Anna’s AirPods Pro"]}}}
     assert a.post("/api/v1/agent/report", json=rep).status_code == 200
     hid = creds["host_id"]
     sw = web.get(f"/hosts/{hid}?tab=software").text

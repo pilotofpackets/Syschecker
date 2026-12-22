@@ -33,12 +33,12 @@ def test_gateway_warning(monkeypatch):
 def test_firstboot_report_wait_and_old_snippet(app, client):
     db = app.state.db
     db.execute("INSERT INTO host_plans(hostname, method, plan_json, status, created_by, created_at, updated_at, log, "
-               "enroll_token) VALUES('lxfrs01', 'proxmox', '{\"hostname\": \"lxfrs01\"}', 'installiert', 'admin', 1, 1, "
+               "enroll_token) VALUES('lxapp01', 'proxmox', '{\"hostname\": \"lxapp01\"}', 'installiert', 'admin', 1, 1, "
                "'', 'pl_test123')")
     body = "syschecker-firstboot v2\nsyschecker-wait 47\neth0 UP 10.20.38.1/24\ndefault via 10.20.38.254 dev eth0\n"
     assert client.post("/provision/firstboot?token=pl_test123&step=start", content=body).status_code == 200
-    log = db.one("SELECT log FROM host_plans WHERE hostname = 'lxfrs01'")["log"]
+    log = db.one("SELECT log FROM host_plans WHERE hostname = 'lxapp01'")["log"]
     assert "hat 47 min auf das Netz gewartet" in log and "veraltet" not in log
     client.post("/provision/firstboot?token=pl_test123&step=start", content="eth0 UP 10.20.38.1/24\n")
     assert "Firstboot-Snippet auf dem Proxmox-Node ist veraltet" in \
-        db.one("SELECT log FROM host_plans WHERE hostname = 'lxfrs01'")["log"]
+        db.one("SELECT log FROM host_plans WHERE hostname = 'lxapp01'")["log"]
