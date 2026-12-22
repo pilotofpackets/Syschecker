@@ -253,3 +253,41 @@ def test_incoming_commits_and_pull_up_to_one(git_repo):
     with pytest.raises(ValueError):
         agent.git_pull_job({"path": app, "target": "HEAD~1; rm -rf /"}, cfg)
     assert status_of(agent.git_status_job({"path": app}, cfg)[1])["head"]["subject"] == "Änderung 2"
+
+
+def test_pull_survives_parallel_fetch(git_repo, monkeypatch):
+    """Holt gleichzeitig ein anderer Vorgang, stehen in FETCH_HEAD zwei Einträge – „git pull“ scheitert daran."""
+    app, cfg, real = git_repo["app"], git_repo["cfg"], agent._git_run
+    commit(git_repo["work"], "neu.txt", "x", msg="neu")
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
+
+    def run(cmd, *a, **kw):
+        assert "pull" not in cmd, "git pull liest FETCH_HEAD"
+        res = real(cmd, *a, **kw)
+        if "fetch" in cmd:
+            head = os.path.join(app, ".git", "FETCH_HEAD")
+            with open(head) as f:
+                text = f.read()
+            with open(head, "a") as f:
+                f.write(text)
+        return res
+    monkeypatch.setattr(agent, "_git_run", run)
+    rc, out, _ = agent.git_pull_job({"path": app}, cfg)
+    st = status_of(out)
+    assert rc == 0 and st["pulled"] and st["behind"] == 0, out
+
+
+def test_pull_names_the_real_reason(git_repo):
+    app, cfg = git_repo["app"], git_repo["cfg"]
+    commit(git_repo["work"], "neu.txt", "x", msg="neu")
+    sh("git", "push", "-q", "origin", "main", cwd=git_repo["work"])
+    commit(app, "lokal.txt", "y", msg="eigener Stand")
+    rc, out, _ = agent.git_pull_job({"path": app}, cfg)
+    assert rc != 0 and "eigene Commits (1)" in out and not status_of(out).get("pulled")
+    sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=app)
+    sh("git", "branch", "--unset-upstream", cwd=app)
+    rc, out, _ = agent.git_pull_job({"path": app}, cfg)
+    assert rc == 1 and "mit keinem Branch auf dem Server verknüpft" in out
+    sh("git", "checkout", "-q", "--detach", cwd=app)
+    rc, out, _ = agent.git_pull_job({"path": app}, cfg)
+    assert rc == 1 and "kein Branch ausgecheckt" in out

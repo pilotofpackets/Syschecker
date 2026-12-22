@@ -573,6 +573,7 @@ def test_git_errors_explained():
     assert "Port 2222" in gitprojects.explain_error("ssh: connect to host git.firma.lan port 2222: Connection refused")
     assert "Deploy-Key" in gitprojects.explain_error("git@github.com: Permission denied (publickey).")
     assert "DNS" in gitprojects.explain_error("ssh: Could not resolve hostname github.com: Name or service not known")
+    assert "noch einmal aktualisieren" in gitprojects.explain_error("fatal: Cannot fast-forward to multiple branches.")
     assert gitprojects.explain_error("alles gut") == ""
     hints = jobhints.explain({"type": "git_status", "status": "failed", "output": out})
     assert hints and hints[0]["level"] == "crit" and "AS36459" in hints[0]["text"]

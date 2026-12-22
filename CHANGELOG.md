@@ -7,6 +7,16 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Behoben
+- **Git-Projekt aktualisieren** scheiterte gelegentlich mit „Cannot fast-forward to multiple branches“, obwohl nichts
+  auseinandergelaufen war: Zur gleichen Zeit hatte ein anderer Vorgang im selben Verzeichnis geholt, bei syschecker
+  selbst etwa der Updater. Die Job-Seite erklärt den Fehler jetzt auch bei älteren Agents.
+- Scheitert ein Aktualisieren, nennt das Protokoll den wirklichen Grund (eigene Commits, kein Branch ausgecheckt, Branch
+  nicht verknüpft) statt immer auf auseinandergelaufene Stände zu verweisen.
+
+### Agent
+- Linux-Agent **0.11.36**: holt und spult Git-Projekte in zwei getrennten Schritten vor.
+
 ## [0.16.0] – 2026-12-22
 
 ### Neu

@@ -92,10 +92,10 @@ Private Repositories bei GitLab, Gitea oder Bitbucket gehen genauso (dort heißt
 
 ## Aktualisieren und Startskript
 
-**Aktualisieren** macht `git pull --ff-only`. syschecker verweigert den Pull (und ändert nichts), wenn
+**Aktualisieren** holt den neuen Stand und spult vor (`git fetch`, dann `git merge --ff-only`) – wie `git pull --ff-only`, stört sich aber nicht daran, wenn gleichzeitig ein anderer Vorgang im selben Verzeichnis holt (ab Linux-Agent 0.11.36). syschecker verweigert das (und ändert nichts), wenn
 
 - Dateien lokal geändert wurden. Dann zuerst einchecken oder verwerfen (`git status`);
-- ein anderer Branch ausgecheckt ist als eingetragen;
+- ein anderer Branch ausgecheckt ist als eingetragen oder gar keiner (einzelner Commit, Tag);
 - die Stände auseinandergelaufen sind (kein Fast-Forward möglich);
 - es das Projekt **syschecker selbst** ist und gerade Sicherungen, Wiederherstellungen oder Umzüge laufen – das Startskript startet syschecker neu und bräche sie ab. Dann wird „Aktualisieren“ **eingereiht**: Ein kurzer Hinweis nennt, was läuft; der Job steht unter *Jobs* als „wartet bis fertig ist: … – geplant, startet danach automatisch“ und geht an den Agent, sobald nichts mehr läuft. Abbrechen lässt er sich dort wie jeder wartende Job (API: `queued`/`waiting_for` in der Antwort; `{"force": true}` startet sofort).
 

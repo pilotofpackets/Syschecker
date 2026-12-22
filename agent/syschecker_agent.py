@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.35"
+AGENT_VERSION = "0.11.36"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -6490,7 +6490,8 @@ GIT_NET_RETRY = (10, 30)
 GIT_NET_ERROR_RE = re.compile(r"Connection timed out|Connection refused|Connection reset|No route to host|"
                               r"Network is unreachable|Could not resolve host|Temporary failure in name resolution|"
                               r"kex_exchange_identification|Connection closed by|Operation timed out|"
-                              r"Failed to connect to|Could not connect to server", re.I)
+                              r"Failed to connect to|Could not connect to server|"
+                              r"cannot lock ref|unable to update local ref", re.I)   # zweites fetch zur selben Zeit
 
 
 def _git_net_wait(seconds: int) -> None:
@@ -6660,15 +6661,28 @@ def git_pull_job(params: dict, config: dict) -> tuple:
         rc, out, err = _git(path, user, "merge", "--ff-only", target, timeout=900)
         text = "$ git merge --ff-only %s\n" % target[:12] + (out or "") + (err or "")
     else:
-        rc, out, err = _git_net(path, user, "pull", "--ff-only", "--no-rebase", timeout=900)
-        text = "$ git pull --ff-only\n" + (out or "") + (err or "")
+        # Kein „git pull“: Es liest .git/FETCH_HEAD, und holt gleichzeitig jemand anderes (z. B. der Updater von
+        # syschecker im selben Verzeichnis), scheitert es mit „Cannot fast-forward to multiple branches“.
+        if before["branch"] == "HEAD":
+            return _git_result("In %s ist kein Branch ausgecheckt (einzelner Commit oder Tag) – nichts geändert. "
+                               "Erst den Branch auschecken, z. B.: git checkout main" % path, before, 1)
+        if not before["upstream"]:
+            return _git_result("Branch %s in %s ist mit keinem Branch auf dem Server verknüpft – nichts geändert. "
+                               "Verknüpfen: git branch --set-upstream-to=origin/%s" % (
+                                   before["branch"], path, before["branch"]), before, 1)
+        rc, _, err = _git_net(path, user, "fetch", "--quiet", timeout=300)
+        if rc != 0:
+            return _git_result("git fetch fehlgeschlagen: %s" % (err or "").strip()[-500:], before, rc)
+        rc, out, err = _git(path, user, "merge", "--ff-only", "@{u}", timeout=900)
+        text = "$ git fetch\n$ git merge --ff-only %s\n" % before["upstream"] + (out or "") + (err or "")
     st = git_state(path, user, fetch=False)
     new = (st.get("head") or {}).get("sha", "")
     if rc != 0 and target:
         return _git_result(text + "\nAktualisieren bis %s fehlgeschlagen." % target[:10], st, rc)
     if rc != 0:
-        return _git_result(text + "\nPull fehlgeschlagen (z. B. auseinandergelaufene Stände – nur Fast-Forward).",
-                           st, rc)
+        why = ("Auf dem Host liegen eigene Commits (%d), die der Server-Branch nicht hat – auseinandergelaufene Stände "
+               "führt syschecker nicht zusammen." % st["ahead"]) if st["ahead"] else "Der alte Stand bleibt."
+        return _git_result(text + "\nAktualisieren fehlgeschlagen. " + why, st, rc)
     st["pulled"] = old != new
     if params.get("script") and (st["pulled"] or params.get("script_always")):
         src, sout, serr = _git_script(path, user, params, old, new)

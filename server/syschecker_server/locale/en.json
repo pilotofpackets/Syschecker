@@ -1,5 +1,8 @@
 {
  "patterns": {
+  "Auf dem Host liegen eigene Commits ({0}), die der Server-Branch nicht hat – auseinandergelaufene Stände führt syschecker nicht zusammen.": "The host has its own commits ({0}) that the server branch does not have – syschecker does not merge diverged states.",
+  "Branch {0} in {1} ist mit keinem Branch auf dem Server verknüpft – nichts geändert. Verknüpfen: git branch --set-upstream-to=origin/{2}": "Branch {0} in {1} is not linked to a branch on the server – nothing changed. Link it: git branch --set-upstream-to=origin/{2}",
+  "In {0} ist kein Branch ausgecheckt (einzelner Commit oder Tag) – nichts geändert. Erst den Branch auschecken, z. B.: git checkout main": "No branch is checked out in {0} (single commit or tag) – nothing changed. Check out the branch first, e.g.: git checkout main",
   "Diese Admins haben noch keinen zweiten Faktor: {0}. Sie richten ihn unter „Mein Konto“ selbst ein.": "These admins have no second factor yet: {0}. They set it up themselves under “My account”.",
   "Freigegebene Verzeichnisse auf {0} ändern?": "Change the allowed directories on {0}?",
   "winget search: Exitcode {0}`n": "winget search: exit code {0}`n",
@@ -1533,6 +1536,8 @@
   "Nur den syschecker-Agent auf diesem Node auf {0} aktualisieren (signiert)? Das System selbst bleibt unverändert.": "Update only the syschecker agent on this node to {0} (signed)? The system itself stays unchanged."
  },
  "strings": {
+  "Der alte Stand bleibt.": "The old state stays in place.",
+  "Im selben Verzeichnis hat zur gleichen Zeit ein anderer Vorgang geholt, z. B. der Updater von syschecker. Am Projekt ist nichts kaputt: einfach noch einmal aktualisieren. Ab Linux-Agent 0.11.36 kommt das nicht mehr vor.": "Another process was fetching in the same directory at the same time, e.g. the syschecker updater. Nothing is broken in the project: just update again. From Linux agent 0.11.36 this no longer happens.",
   "Adresse gespeichert": "Address saved",
   "Agents brauchen eine https-Adresse. Lege zuerst die Adresse des Servers fest.": "Agents need an https address. Set the address of the server first.",
   "Alles Wichtige auf iPhone und iPad, mit Push-Mitteilungen.": "Everything important on iPhone and iPad, with push notifications.",

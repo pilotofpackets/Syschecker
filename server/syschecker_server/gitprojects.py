@@ -624,6 +624,10 @@ def explain_error(output: str) -> str:
                 "known_hosts eintragen.")
     if re.search(r"Repository not found|does not appear to be a git repository", out):
         return "Das Repository gibt es unter dieser Adresse nicht, oder der Deploy-Key hat keinen Zugriff darauf."
+    if "Cannot fast-forward to multiple branches" in out or "but no such ref was fetched" in out:
+        return ("Im selben Verzeichnis hat zur gleichen Zeit ein anderer Vorgang geholt, z. B. der Updater von syschecker. "
+                "Am Projekt ist nichts kaputt: einfach noch einmal aktualisieren. Ab Linux-Agent 0.11.36 kommt das nicht "
+                "mehr vor.")
     return ""
 
 
