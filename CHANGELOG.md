@@ -7,6 +7,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.16.0] – 2026-12-22
+
 ### Neu
 - **Geführte Einrichtung:** Nach der ersten Anmeldung an einem frischen Server führt syschecker durch alles: Sprache und
   Zeitzone, Zwei-Faktor-Anmeldung, Adresse, Benachrichtigungen, erste Maschine, Proxmox, Sicherung und Updater. Jeder
