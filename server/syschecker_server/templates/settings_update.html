@@ -73,6 +73,12 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
 {% endcall %}
 {% call m.drawer('dlg-sign-release', 'Release signieren', 'Auf dem Rechner mit deinem Release-Schlüssel', submit='') %}
   <p class="m-0">Dieser Befehl legt den Tag für die Version auf <code>main</code> an, signiert ihn und veröffentlicht ihn. Vorher zeigt er Version und Commit und fragt nach. Ein Release über die GitHub-Seite brauchst du nicht mehr.</p>
+  {% if st.repo and st.repo.startswith('https://github.com/') %}
+  <h3 class="sub-title">Angemeldet per SSH-Schlüssel</h3>
+  <pre class="cmd" id="cmd-sign-ssh">d=$(mktemp -d) && git clone -q {{ st.repo|replace('https://github.com/', 'git@github.com:') }} "$d" && sh "$d/tools/sign-release.sh"{{ ' ' ~ st.unsigned[0] if st.unsigned }}; rm -rf "${d:?}"</pre>
+  <div><button type="button" class="small secondary" data-copy-from="cmd-sign-ssh">Kopieren</button></div>
+  <h3 class="sub-title">Angemeldet per HTTPS (Token)</h3>
+  {% endif %}
   <pre class="cmd" id="cmd-sign">d=$(mktemp -d) && git clone -q {{ st.repo or 'https://github.com/…' }} "$d" && sh "$d/tools/sign-release.sh"{{ ' ' ~ st.unsigned[0] if st.unsigned }}; rm -rf "${d:?}"</pre>
   <div><button type="button" class="small secondary" data-copy-from="cmd-sign">Kopieren</button></div>
   <p class="help">Der Rechner braucht Git ab 2.34 und Schreibzugriff auf das Repository. Kurz danach erscheint das Update auf dieser Seite.</p>

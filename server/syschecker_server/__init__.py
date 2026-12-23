@@ -1,3 +1,3 @@
 """syschecker – zentraler Server für Inventar, Update-Monitoring und Provisionierung."""
 
-__version__ = "0.17.1"
+__version__ = "0.17.2"

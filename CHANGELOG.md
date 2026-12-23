@@ -7,6 +7,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.17.2] – 2026-12-23
+
 Linux-Agent 0.11.37. **Nach dem Update:** auf den Proxmox-Nodes *Nur den Agent aktualisieren*, danach das externe
 Sicherungsziel einmal *Auf allen Nodes einrichten* – erst dann gilt das neue Upload-Skript.
 
@@ -33,6 +35,7 @@ Sicherungsziel einmal *Auf allen Nodes einrichten* – erst dann gilt das neue U
 
 ### Geändert
 - Aktionen und Links zu Jobs sind überall Knöpfe.
+- *Release signieren* zeigt den Befehl auch für Rechner, die per SSH bei GitHub angemeldet sind.
 - API: `staging` bei Sicherungszielen, `POST …/staging/clear`, `PUT …/hetzner-token`, `last_backup` bei VMs, `waiting`
   in `/backups/coverage`.
 

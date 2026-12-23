@@ -71,6 +71,7 @@ def test_setup_in_ui(app, web, api, tmp_path):
     assert st()["signature_state"] == "active" and st()["unsigned"] == [v]
     page = web.get("/settings/update").text
     assert fp in page and f"{v}: veröffentlicht, aber nicht mit deinem Release-Schlüssel signiert" in page
+    assert "git clone -q git@github.com:firma/syschecker.git" in page              # beide Wege: SSH-Schlüssel und Token
     assert "git clone -q https://github.com/firma/syschecker.git" in page and f'sign-release.sh&#34; {v}' in page.replace(
         'sign-release.sh" ', "sign-release.sh&#34; ")
     # anderer Schlüssel im Server: der Host bleibt bei seinem, die Seite sagt es

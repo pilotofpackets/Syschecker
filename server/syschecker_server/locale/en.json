@@ -5619,6 +5619,8 @@
   "keine Meldungen während geplanter Arbeiten": "no alerts during planned work"
  },
  "html": {
+  "Angemeldet per HTTPS (Token)": "Signed in via HTTPS (token)",
+  "Angemeldet per SSH-Schlüssel": "Signed in with an SSH key",
   ", längstens {0}": ", at most {0}",
   "API-Token hinterlegen": "Store API token",
   "Alle Sicherungen in der Zwischenablage „{0}“ löschen, auch von Hand zurückgeholte? Was am Ziel „{1}“ liegt, bleibt.": "Delete all backups in the staging storage \"{0}\", including those fetched back by hand? Everything at the target \"{1}\" stays.",
