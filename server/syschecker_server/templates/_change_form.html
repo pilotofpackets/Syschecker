@@ -63,7 +63,7 @@
     <div class="change-sec" data-do="users"><h3 class="sub-title">👤 Benutzer</h3>
       <p class="help" style="margin:0 0 8px">Gleicher Name = vorhandenen Benutzer anpassen (Gruppen, Shell, Passwort, SSH-Keys, sudo) – geändert wird nur, was du angibst. root und Systemkonten werden nie angefasst, den letzten Admin einer Maschine sperrt oder löscht der Agent nicht.</p>
       <div id="userops">{% for u in user_ops %}{{ user_op(loop.index0, u) }}{% endfor %}</div>
-      <template id="userop-template">{{ user_op('__I__', {}) }}</template>
+      <template id="userop-template" data-into="userops" data-counter="nextUserop">{{ user_op('__I__', {}) }}</template>
       <button type="button" class="secondary small" id="add-userop">＋ Weiterer Benutzer</button></div>
   </div></div>
 
@@ -79,7 +79,7 @@
 <script>
 (function () {
   var f = document.getElementById('changeform'); if (!f) return;
-  var next = {{ user_ops|length }};
+  window.nextUserop = {{ user_ops|length }};
   function sync() {
     var any = false;
     ['time', 'dns', 'users'].forEach(function (k) {
@@ -92,7 +92,7 @@
   }
   f.addEventListener('change', sync); sync();
   document.getElementById('add-userop').addEventListener('click', function () {
-    var h = document.getElementById('userop-template').innerHTML.replace(/__I__/g, String(next++));
+    var h = document.getElementById('userop-template').innerHTML.replace(/__I__/g, String(nextUserop++));
     document.getElementById('userops').insertAdjacentHTML('beforeend', h);
   });
 })();

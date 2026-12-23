@@ -5569,6 +5569,8 @@
   "keine Meldungen während geplanter Arbeiten": "no alerts during planned work"
  },
  "html": {
+  "Deine Eingaben von vor dem Neuladen sind wieder da – nur Passwörter und Schlüssel bitte noch einmal eintragen.": "Your input from before the reload is back – please only re-enter passwords and keys.",
+  "Deine Eingaben von vor dem Neuladen sind wieder da.": "Your input from before the reload is back.",
   "(vom Team)": "(from the team)",
   "Leer = Ansprechpartner des Teams.": "Empty = contact of the team.",
   "Standard für alle Maschinen des Teams, bei denen kein eigener Ansprechpartner eingetragen ist. Ein Wechsel hier gilt sofort überall.": "Default for all machines of the team that have no contact of their own. A change here applies everywhere immediately.",

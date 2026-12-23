@@ -82,7 +82,24 @@ def test_form_drafts_survive_errors(web):
     page += script_of(web, page)
     assert "syschecker-draft" in page and "main > .flash.error" in page
     assert '<template id="user-template" data-into="users" data-counter="nextUser">' in page
-    assert "password" in page.split("var KEY =", 1)[1].split(";", 1)[0]          # Passwörter werden nie gespeichert
+    assert "password" in page.split("var SKIP =", 1)[1].split(";", 1)[0]          # Passwörter werden nie gespeichert
     r = web.post("/profiles/_new", data={"new_name": "web", "u0_name": "deploy"}, follow_redirects=False)
     assert r.status_code in (302, 303) and "err=" in r.headers["location"]       # Fehler -> zurück aufs Formular
     assert "/profiles/_new" in r.headers["location"]
+
+
+def test_forms_survive_reload(web):
+    """Neuladen: Der Browser setzt nichts selbst ein (autocomplete="off" an jedem Formular, sonst landen Werte nach Position
+    im falschen Feld); das übernimmt SC.forms in _app_js.html. Die Anmeldung bleibt für Passwortmanager offen."""
+    import re
+    for path in ("/plans/new", "/profiles/_new", "/users", "/schedules", "/settings/health", "/changes"):
+        page = web.get(path).text
+        tags = re.findall(r"<form[^>]*>", page)
+        assert tags and all('autocomplete="' in t for t in tags), path
+    js = script_of(web, page)
+    assert 'nav !== "reload"' in js and 'addEventListener("pagehide", save)' in js and "SC.forms.grab" in js
+    secret = js.split("SECRET =", 1)[1].split(";", 1)[0]
+    assert all(x in secret for x in ("private", "secret", "passphrase", "token", "confirm_name"))
+    web.cookies.clear()
+    login = re.findall(r'<form[^>]*action="/login"[^>]*>', web.get("/login").text)
+    assert login and "autocomplete" not in login[0]

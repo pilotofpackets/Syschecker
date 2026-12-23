@@ -1,4 +1,10 @@
 [
+ "[data-fill-text], .drawer-head h2, .drawer-head .sub",
+ "flash draft-note",
+ "header .uname",
+ "header,dialog.ask",
+ "input, select",
+ "secondary small",
  "/static/app-{lang}.js",
  "Accept-Encoding",
  "Content-Encoding",

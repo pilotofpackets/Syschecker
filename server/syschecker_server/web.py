@@ -13,6 +13,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from jinja2 import FileSystemLoader
 
 from . import __version__, adminops, assets, plural, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, userexpiry, usertz, webi18n
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
@@ -30,7 +31,19 @@ from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("syschecker.web")
+FORM_RE = re.compile(r"<form(?=[\s>])(?![^>]*(?:autocomplete=|data-nodraft))")
+
+
+class _Loader(FileSystemLoader):
+    """Jedes Formular bekommt autocomplete="off": Sonst setzt der Browser nach dem Neuladen selbst Werte ein – nach
+    Position, bei nachträglich ergänzten Zeilen und Listen also ins falsche Feld. Das macht SC.forms (_app_js.html)."""
+    def get_source(self, environment, template):
+        source, name, uptodate = super().get_source(environment, template)
+        return FORM_RE.sub('<form autocomplete="off"', source), name, uptodate
+
+
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+templates.env.loader = _Loader(str(Path(__file__).parent / "templates"))
 
 
 # --------------------------------------------------------------------------

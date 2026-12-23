@@ -56,7 +56,11 @@
       })
       .catch(function (e) { msg.textContent = T.err + ' ' + e.message; });
   }
-  sel.addEventListener('change', function () { var o = current(); fill(o); if (o) free(); });
+  sel.addEventListener('change', function () {
+    var o = current();
+    if (window.SC && SC.restoring) { btn.disabled = !o; return; }      // wieder eingesetzt: keine neue Adresse holen
+    fill(o); if (o) free();
+  });
   btn.addEventListener('click', free);
 })();
 </script>

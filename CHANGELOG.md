@@ -7,6 +7,20 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Eingaben überstehen das Neuladen – auf allen Seiten:** Was in einem Formular steht, aber noch nicht gespeichert ist,
+  ist nach dem Neuladen (F5), nach „Zurück“, nach ↻ und nach einer abgelaufenen Anmeldung wieder da: Auswahllisten,
+  Häkchen, ergänzte Zeilen (Benutzer, Netzwerkkarten, Listen) und das offene Fenster. Ein Hinweis sagt es, *Verwerfen*
+  beginnt von vorn. Gemerkt wird nur im Browser-Tab, bis zum Speichern oder Abmelden, höchstens 12 Stunden; Passwörter,
+  Schlüssel, Dateien und Lösch-Bestätigungen nie.
+
+### Behoben
+- **Neuer Host: Werte landeten nach dem Neuladen in falschen Feldern**, Auswahllisten und Pakete gingen verloren. Der
+  Browser hatte die Werte nach Position eingesetzt; das ist jetzt abgeschaltet, syschecker ordnet nach Feldnamen zu und
+  wartet auf nachgeladene Listen (Nodes, Templates, Bridges, Storages).
+- Das Aktualisieren im Hintergrund und ↻ setzten in manchen Formularen Teile zurück, die ein Profil gesperrt oder
+  ausgeblendet hatte.
+
 ## [0.17.0] – 2026-12-23
 
 ### Neu

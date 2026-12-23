@@ -35,7 +35,7 @@ SC.tag = function (root) {
     });
   })(root, "", 0);
 };
-(function () { var m = document.querySelector("main"); if (m) { SC.srv = m.innerHTML; SC.tag(m); } })();
+(function () { var m = document.querySelector("main"); if (m) { SC.srv = m.innerHTML; SC.live = true; SC.tag(m); } })();   // live: Seitenskripte haben schon etwas verändert
 // Wer gerade klickt, tippt, scrollt, die Maus bewegt oder Text markiert, wird nie von einer Aktualisierung gestört:
 // SC.idle(ms) = so lange keine Aktivität (Maustaste gedrückt zählt immer als aktiv).
 (function () {
@@ -548,114 +548,286 @@ SC.init(function () {
     links[0].classList.add("active");
   });
 });
-// Eingaben gehen bei Fehlern nie verloren: beim Absenden eines Formulars merkt sich der Browser die Felder
-// (sessionStorage, ohne Passwörter). Kommt die Seite mit einer Fehlermeldung zurück, werden sie wieder eingesetzt –
-// auch dynamisch hinzugefügte Zeilen (Benutzer, Netzwerkkarten, Listen). Ohne Fehler wird der Entwurf verworfen.
-(function () {
-  var KEY = "syschecker-draft", SKIP = ["hidden", "file", "password", "submit", "button", "reset", "image"];
-  var SECRET = /private|secret|passphrase|token|sftp_key|_pem$/i;   // vertrauliche Textfelder nie im Browser ablegen
-  function fields(form) {
-    return Array.prototype.filter.call(form.elements, function (el) {
-      return el.name && el.tagName !== "BUTTON" && SKIP.indexOf(el.type) < 0 && !el.closest("template")
-        && !SECRET.test(el.name) && !el.hasAttribute("data-secret");
+// Eingaben gehen nie verloren. Was in Formularen geändert, aber noch nicht gespeichert ist, merkt sich der Browser laufend
+// in diesem Tab (sessionStorage; ohne Passwörter, Schlüssel und Lösch-Bestätigungen) und setzt es wieder ein:
+// - nach dem Neuladen der Seite (auch nach „Zurück“ und nach einer abgelaufenen Anmeldung),
+// - nach einem Fehler beim Speichern,
+// - wenn der Inhalt ohne Neuladen ausgetauscht wird (Aktualisieren, Speichern eines anderen Formulars).
+// Zugeordnet wird über Formular und Feldname, nie über die Position. Der Browser selbst setzt nichts ein (dafür sorgt
+// autocomplete="off" an jedem Formular, siehe web.py). data-nodraft: Formular ausnehmen.
+SC.forms = (function () {
+  var KEY = "syschecker-draft", PAGE = "syschecker-form:", LOGIN = "syschecker-login", MAX = 12 * 3600 * 1000;
+  var SKIP = ["hidden", "file", "password", "submit", "button", "reset", "image"];
+  var SECRET = /private|secret|passphrase|token|sftp_key|_pem$|^confirm_name$/i;   // nie im Browser ablegen
+  var base = new WeakMap(), touched = new WeakSet(), chosen = new WeakSet(), started = false, timer = 0;
+  var main = document.querySelector("main"), onLogin = !!(main && main.querySelector(".login"));
+  function arr(x) { return Array.prototype.slice.call(x); }
+  function store(k, v) { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function load(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } }
+  function here() { var u = new URL(location.href); u.searchParams.delete("msg"); u.searchParams.delete("err"); return u.pathname + u.search; }
+  function who() { var u = document.querySelector("header .uname"); return u ? u.textContent : ""; }
+  function fire(el) { ["input", "change"].forEach(function (t) { el.dispatchEvent(new Event(t, { bubbles: true })); }); }
+  // --- Formular lesen -------------------------------------------------------------------------------------------
+  // getAttribute statt form.id/form.action: ein Feld namens „id“ oder „method“ verdeckt sonst die Eigenschaft
+  function attr(f, n) { return f.getAttribute(n) || ""; }
+  function forms() { return arr(document.querySelectorAll("form")).filter(function (f) { return !f.hasAttribute("data-nodraft") && !f.closest("header,dialog.ask"); }); }
+  function instant(f) { return !!f.querySelector("[onchange*='ubmit']"); }        // schickt sich bei jeder Auswahl selbst ab
+  function fields(f) {
+    return arr(f.elements).filter(function (el) {
+      return el.name && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && SKIP.indexOf(el.type) < 0 && !SECRET.test(el.name) && !el.hasAttribute("data-secret");
     });
   }
-  function sameAction(form) {
-    var a = form.getAttribute("action") || "";
-    return Array.prototype.filter.call(document.querySelectorAll("form"), function (f) {
-      return (f.getAttribute("action") || "") === a && (f.getAttribute("method") || "").toLowerCase() === "post";
+  function hidden(f) { return arr(f.elements).filter(function (el) { return el.type === "hidden" && el.name && !SECRET.test(el.name); }); }
+  function texts(f) { var d = f.closest("dialog"); return d ? arr(d.querySelectorAll("[data-fill-text], .drawer-head h2, .drawer-head .sub")) : []; }
+  function values(f) {
+    return fields(f).map(function (el) {
+      if (el.type === "checkbox" || el.type === "radio") return [el.name, el.type, el.value, el.checked];
+      if (el.multiple) return [el.name, "multi", arr(el.selectedOptions).map(function (o) { return o.value; })];
+      return [el.name, "value", el.value];
     });
   }
-  document.addEventListener("submit", function (e) {
-    var form = e.target;
-    // getAttribute: ein Feld namens „method“ (Bauplan) verdeckt sonst form.method
-    if (e.defaultPrevented || (form.getAttribute("method") || "").toLowerCase() !== "post" || form.hasAttribute("data-nodraft")) return;
-    var vals = [], pw = false;
-    fields(form).forEach(function (el) {
-      if (el.type === "checkbox" || el.type === "radio") vals.push([el.name, el.type, el.value, el.checked]);
-      else if (el.multiple) vals.push([el.name, "multi", Array.prototype.filter.call(el.options, function (o) { return o.selected; }).map(function (o) { return o.value; })]);
-      else vals.push([el.name, "value", el.value]);
-    });
-    Array.prototype.forEach.call(form.querySelectorAll("input[type=password]"), function (el) { if (el.value) pw = true; });
-    try {
-      sessionStorage.setItem(KEY, JSON.stringify({ action: form.getAttribute("action") || "", idx: sameAction(form).indexOf(form),
-                                                   path: location.pathname, t: Date.now(), vals: vals, pw: pw }));
-    } catch (err) {}
-  });
-  SC.init(function () {
-  var raw = null;
-  try { raw = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (err) {}
-  var err = document.querySelector("main > .flash.error");
-  if (!raw || !err) return;
-  var d; try { d = JSON.parse(raw); } catch (x) { return; }
-  if (!d || Date.now() - d.t > 30 * 60 * 1000) return;
-  var forms = Array.prototype.filter.call(document.querySelectorAll("form"), function (f) {
-    return (f.getAttribute("action") || "") === d.action && (f.getAttribute("method") || "").toLowerCase() === "post";
-  });
-  var form = forms[d.idx] || forms[0];
-  if (!form && d.path === location.pathname) {                 // Formular ohne action-Attribut auf derselben Seite
-    form = Array.prototype.filter.call(document.querySelectorAll("form"), function (f) { return (f.getAttribute("method") || "").toLowerCase() === "post"; })[d.idx] || null;
+  function closed(f) {
+    var d = f.closest("dialog"), m = f.closest(".modal-backdrop");
+    return !!(d && !d.open || m && !m.classList.contains("open"));
   }
-  if (!form) return;
-  // fehlende dynamische Zeilen anlegen: <template data-into="…" data-counter="…"> mit __I__ bzw. data-add-Knöpfe
-  var need = {};
-  d.vals.forEach(function (v) { if (v[1] !== "checkbox" && v[1] !== "radio") need[v[0]] = (need[v[0]] || 0) + 1; });
-  Object.keys(need).forEach(function (name) {
-    var have = form.querySelectorAll("[name='" + name.replace(/'/g, "\\'") + "']:not(template *)").length;
-    if (have >= need[name]) return;
-    Array.prototype.forEach.call(form.querySelectorAll("template[data-into]"), function (tpl) {
-      var html = tpl.innerHTML;
-      Array.prototype.forEach.call(tpl.content.querySelectorAll("[name*='__I__']"), function (el) {
-        var re = new RegExp("^" + el.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("__I__", "(\\d+)") + "$"), m = re.exec(name);
-        if (!m || form.querySelector("[name='" + name + "']")) return;
-        document.getElementById(tpl.dataset.into).insertAdjacentHTML("beforeend", html.replace(/__I__/g, m[1]));
-        if (tpl.dataset.counter) window[tpl.dataset.counter] = Math.max(window[tpl.dataset.counter] || 0, +m[1] + 1);
+  // Ausgangslage je Formular: so kam es vom Server
+  function track(again) {
+    forms().forEach(function (f) {
+      if (base.has(f) && !(again && !touched.has(f))) return;
+      var d = f.closest("dialog"), b = { act: attr(f, "action"), snap: JSON.stringify(values(f)), txt: texts(f).map(function (t) { return t.textContent; }) };
+      b.hid = hidden(f).map(function (h) { return [h.name, h.value]; });
+      b.key = [b.act, attr(f, "id"), d ? d.id : ""].join("|");
+      base.set(f, b);
+    });
+  }
+  function collect(f) {
+    var b = base.get(f); if (!b) { track(); b = base.get(f); }
+    if (!b) return null;
+    var out = { key: b.key, was: b.act, idx: forms().filter(function (x) { return (base.get(x) || {}).key === b.key; }).indexOf(f), sig: JSON.stringify(b.hid), vals: values(f) };
+    if (attr(f, "action") !== b.act) out.act = attr(f, "action");
+    var hid = hidden(f).map(function (h) { return [h.name, h.value]; });
+    if (JSON.stringify(hid) !== out.sig) out.hid = hid;
+    var txt = texts(f).map(function (t) { return t.textContent; });
+    if (JSON.stringify(txt) !== JSON.stringify(b.txt)) out.txt = txt;
+    out.pw = arr(f.elements).some(function (el) { return el.name && el.value && (el.type === "password" || el.type === "file" || (SECRET.test(el.name) && el.type !== "hidden" && el.name !== "confirm_name")); });
+    return out;
+  }
+  function unsaved() {
+    return forms().filter(function (f) {
+      var b = base.get(f);
+      if (!b || !touched.has(f) || instant(f) || closed(f)) return false;
+      return b.force || JSON.stringify(values(f)) !== b.snap || JSON.stringify(hidden(f).map(function (h) { return [h.name, h.value]; })) !== JSON.stringify(b.hid);
+    });
+  }
+  // Felder ohne Formular (Filter über Tabellen)
+  function loose() {
+    var n = {};
+    return main ? arr(main.querySelectorAll("input, select")).filter(function (el) { return !el.form && SKIP.indexOf(el.type) < 0 && !el.closest(".rep-row"); }).map(function (el) {
+      var k = el.id || el.name || el.getAttribute("aria-label") || el.placeholder || ""; n[k] = (n[k] || 0) + 1;
+      return { el: el, key: k + "|" + n[k], val: el.type === "checkbox" || el.type === "radio" ? el.checked : el.value };
+    }).filter(function (x) { return x.key[0] !== "|"; }) : [];
+  }
+  // --- Formular füllen ------------------------------------------------------------------------------------------
+  // Dynamische Zeilen wie beim Speichern: fehlende anlegen, überzählige entfernen. <template data-into data-counter> mit
+  // __I__ im Namen (Benutzer, Netzwerkkarten) bzw. Knopf data-add (einfache Listen).
+  function rows(f, d) {
+    var need = {};
+    d.vals.forEach(function (v) { need[v[0]] = (need[v[0]] || 0) + 1; });
+    arr(f.querySelectorAll("template[data-into]")).forEach(function (tpl) {
+      var into = document.getElementById(tpl.dataset.into), html = tpl.innerHTML; if (!into) return;
+      arr(into.children).forEach(function (c) {
+        var names = arr(c.querySelectorAll("[name]")).filter(function (el) { return SKIP.indexOf(el.type) < 0; });
+        if (names.length && !names.some(function (el) { return need[el.name]; })) c.remove();
+      });
+      arr(tpl.content.querySelectorAll("[name*='__I__']")).forEach(function (el) {
+        var re = new RegExp("^" + el.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("__I__", "(\\d+)") + "$");
+        Object.keys(need).forEach(function (name) {
+          var m = re.exec(name);
+          if (!m) return;
+          if (tpl.dataset.counter) window[tpl.dataset.counter] = Math.max(window[tpl.dataset.counter] || 0, +m[1] + 1);
+          if (!fields(f).some(function (x) { return x.name === name; })) into.insertAdjacentHTML("beforeend", html.replace(/__I__/g, m[1]));
+        });
       });
     });
-    Array.prototype.forEach.call(form.querySelectorAll("[data-add]"), function (btn) {
+    arr(f.querySelectorAll("[data-add]")).forEach(function (btn) {
       var tpl = document.getElementById(btn.dataset.add), box = document.getElementById(btn.dataset.into);
-      if (!tpl || !box || !tpl.content.querySelector("[name='" + name + "']")) return;
-      var n = form.querySelectorAll("[name='" + name + "']").length;
-      while (n++ < need[name]) box.appendChild(tpl.content.cloneNode(true));
+      var el = tpl && box && tpl.content.querySelector("[name]"); if (!el) return;
+      var want = need[el.name] || 0;
+      while (box.children.length < want) box.appendChild(tpl.content.cloneNode(true));
+      while (box.children.length > want) box.lastElementChild.remove();
     });
-  });
-  var seen = {}, touched = [], set = [], changed = 0;
-  d.vals.forEach(function (v) {
-    var els = Array.prototype.filter.call(form.querySelectorAll("[name='" + v[0].replace(/'/g, "\\'") + "']"), function (el) { return !el.closest("template"); });
-    if (v[1] === "checkbox" || v[1] === "radio") {
-      els.forEach(function (el) { if (el.value === v[2] && el.type === v[1]) { if (el.checked !== v[3]) changed++; el.checked = v[3]; touched.push(el); } });
-      return;
+  }
+  // Während des Einsetzens darf keine Auswahl das Formular abschicken; SC.restoring sagt Seitenskripten Bescheid
+  function quietly(fn) {
+    var P = HTMLFormElement.prototype, s = P.submit, r = P.requestSubmit;
+    P.submit = P.requestSubmit = function () {}; SC.restoring = true;
+    try { return fn(); } finally { P.submit = s; P.requestSubmit = r; SC.restoring = false; }
+  }
+  function setAll(f, d, only) {                          // -> geänderte Felder; Auswahl ohne passenden Eintrag bleibt
+    var by = {}, seen = {}, hit = [];
+    fields(f).forEach(function (el) { (by[el.name] = by[el.name] || []).push(el); });
+    d.vals.forEach(function (v) {
+      var els = by[v[0]] || [];
+      if (v[1] === "checkbox" || v[1] === "radio") {
+        els.forEach(function (el) { if (!only && el.type === v[1] && el.value === v[2] && el.checked !== v[3]) { el.checked = v[3]; if (v[3] || el.type === "checkbox") hit.push(el); } });
+        return;
+      }
+      var i = seen[v[0]] = seen[v[0]] || 0, el = els[i]; seen[v[0]]++;
+      if (!el || (only && (el.tagName !== "SELECT" || chosen.has(el)))) return;
+      if (v[1] === "multi") {
+        var ch = false;
+        arr(el.options).forEach(function (o) { var s = v[2].indexOf(o.value) >= 0; if (o.selected !== s) { o.selected = s; ch = true; } });
+        if (ch) hit.push(el);
+      } else if (el.value !== v[2]) {
+        if (el.tagName === "SELECT" && !arr(el.options).some(function (o) { return o.value === v[2]; })) return;
+        el.value = v[2]; hit.push(el);
+      }
+    });
+    return hit;
+  }
+  function put(f, d) {
+    var changed = quietly(function () {
+      if (d.act !== undefined) f.setAttribute("action", d.act);
+      if (d.txt) texts(f).forEach(function (t, i) { if (d.txt[i] !== undefined && t.textContent !== d.txt[i]) t.textContent = d.txt[i]; });
+      rows(f, d);
+      if (d.hid) { var hs = hidden(f); d.hid.forEach(function (h, i) { if (hs[i] && hs[i].name === h[0]) hs[i].value = h[1]; }); }
+      // Mehrere Runden: Eine Auswahl kann andere Felder umstellen, sperren oder nachfüllen (Profil -> Pakete, Port …)
+      var all = [], hit;
+      for (var n = 0; n < 4 && (hit = setAll(f, d)).length; n++) { hit.forEach(fire); all = all.concat(hit); }
+      setAll(f, d);
+      all.forEach(function (el) { var x = el.closest("details.fold"); if (x) x.open = true; });
+      return all.length;
+    });
+    // Auswahllisten, die erst nachgeladen werden (Proxmox-Nodes, Templates …): gemerkten Wert wählen, sobald es ihn gibt
+    if (window.MutationObserver) {
+      var ob = new MutationObserver(function () { quietly(function () { setAll(f, d, true).forEach(fire); }); });
+      ob.observe(f, { childList: true, subtree: true });
+      setTimeout(function () { ob.disconnect(); }, 15000);
     }
-    var i = seen[v[0]] = (seen[v[0]] || 0), el = els[i]; seen[v[0]]++;
-    if (!el) return;
-    if (v[1] === "multi") Array.prototype.forEach.call(el.options, function (o) { var s = v[2].indexOf(o.value) >= 0; if (o.selected !== s) changed++; o.selected = s; });
-    else { if (el.value !== v[2]) changed++; el.value = v[2]; set.push([el, v[2]]); }
-    touched.push(el);
-  });
-  touched.forEach(function (el) { el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
-  set.forEach(function (s) { if (s[0].value !== s[1]) s[0].value = s[1]; });   // eine Auswahl darf beim Wiederherstellen nichts überschreiben (Port)
-  SC.restored = true;                                  // Auto-Aktualisierung darf das nicht überschreiben
-  var pwLost = d.pw && Array.prototype.some.call(form.querySelectorAll("input[type=password]"), function (el) { return !el.value && !el.disabled; });
-  var note = null;
-  if (changed || pwLost) {                             // nur ein Knopf oder nichts verändert: kein Hinweis
-    note = document.createElement("div");
-    note.className = "flash"; note.setAttribute("data-msg", "");
-    note.textContent = pwLost ? "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen."
-                              : "Deine Eingaben sind wiederhergestellt – nur den Fehler korrigieren und erneut speichern.";
-    err.after(note);
+    touched.add(f); SC.restored = true;                  // Auto-Aktualisierung darf das nicht überschreiben
+    return changed;
   }
-  var dlg = form.closest("dialog");
-  if (dlg && dlg.showModal) {
-    var body = dlg.querySelector(".drawer-body") || form;           // Fehler auch im Panel zeigen, nicht nur dahinter
-    if (!body.querySelector(".flash.error")) body.insertBefore(err.cloneNode(true), body.firstChild);
-    if (note) body.insertBefore(note.cloneNode(true), body.firstChild.nextSibling);
-    if (!dlg.open) dlg.showModal();
+  function find(d) {
+    var same = forms().filter(function (f) { return (base.get(f) || {}).key === d.key; }), f = same[d.idx];
+    return f && JSON.stringify(base.get(f).hid) === d.sig ? f : null;   // gleiche feste Angaben (z. B. ID des Eintrags)
   }
-  var tab = form.closest(".ptab");
-  if (tab && tab.hidden && tab.id) location.hash = tab.id;
-  var det = form.closest("details");
-  if (det) det.open = true;
+  function show(f) {
+    var d = f.closest("dialog"), m = f.closest(".modal-backdrop");
+    if (d && d.showModal && !d.open) d.showModal();
+    if (m && m.id) openModal(m.id);
+  }
+  function lost(f, d) { return d.pw && arr(f.elements).some(function (el) { return (el.type === "password" || el.type === "file" || SECRET.test(el.name)) && el.type !== "hidden" && !el.value && !el.disabled; }); }
+  function hint(f, text, discard) {
+    var n = document.createElement("div"), d = f.closest("dialog"), box = d && (d.querySelector(".drawer-body") || f);
+    n.className = "flash draft-note"; n.textContent = text;
+    if (discard) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "secondary small"; b.textContent = "Verwerfen";
+      b.addEventListener("click", function () { touched = new WeakSet(); save(); location.reload(); });
+      n.append(" ", b);
+    }
+    return { box: box, note: n };
+  }
+  // --- Merken und Wiederherstellen ------------------------------------------------------------------------------
+  function save() {
+    clearTimeout(timer);
+    if (!started || onLogin) return;
+    var list = unsaved().map(collect).filter(Boolean);
+    var free = loose().filter(function (x) { return touched.has(x.el) && x.val !== base.get(x.el); }).map(function (x) { return [x.key, x.val]; });
+    store(PAGE + here(), list.length || free.length ? { t: Date.now(), who: who(), forms: list, loose: free } : null);
+  }
+  function mark(e) {
+    if (SC.restoring || !e.target.closest) return;
+    var t = e.target, f = t.form !== undefined && t.form || t.closest("form");
+    if (e.type === "click" && !t.closest("button[type=button], [data-remove]")) return;
+    if (e.isTrusted && t.tagName === "SELECT") chosen.add(t);
+    if (f) touched.add(f); else if (e.type !== "click" && main && main.contains(t)) touched.add(t); else return;
+    clearTimeout(timer); timer = setTimeout(save, 300);
+  }
+  function done(f) { touched.delete(f); save(); }        // gespeichert: nichts mehr zu merken
+  document.addEventListener("input", mark, true);
+  document.addEventListener("change", mark, true);
+  document.addEventListener("click", mark, true);
+  window.addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", function () { if (document.hidden) save(); });
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (e.defaultPrevented || f.hasAttribute("data-nodraft")) return;
+    if (attr(f, "action") === "/logout") { touched = new WeakSet(); try { sessionStorage.clear(); } catch (x) {} return; }
+    if (attr(f, "method").toLowerCase() === "post" && !f.closest("header")) {
+      var d = collect(f);
+      if (d) { d.path = location.pathname; d.t = Date.now(); store(KEY, d); }
+    }
+    setTimeout(function () { if (!e.defaultPrevented) done(f); });              // normal abgeschickt (nicht im Hintergrund)
   });
+  // Fehler beim Speichern: Seite kommt mit einer Meldung zurück. Ohne Fehler wird der Entwurf verworfen.
+  function afterError() {
+    if (onLogin) return;
+    var d = load(KEY), err = document.querySelector("main > .flash.error");
+    store(KEY, null);
+    if (!d || !err || !d.vals || Date.now() - d.t > 30 * 60 * 1000) return;
+    var all = forms(), post = all.filter(function (f) { return attr(f, "method").toLowerCase() === "post"; });
+    var f = all.filter(function (x) { return base.get(x).key === d.key; })[d.idx]
+      || post.filter(function (x) { return [d.was, d.act].indexOf(attr(x, "action")) >= 0; })[0];
+    if (!f) return;
+    base.get(f).force = true;                            // auch wenn der Server sie schon eingesetzt hat: noch nicht gespeichert
+    var changed = put(f, d), pw = lost(f, d), h = null;
+    if (changed || pw) {                                  // nur ein Knopf oder nichts verändert: kein Hinweis
+      h = hint(f, pw ? "Deine Eingaben sind wiederhergestellt – nur Passwörter bitte noch einmal eintragen."
+                     : "Deine Eingaben sind wiederhergestellt – nur den Fehler korrigieren und erneut speichern.");
+      h.note.setAttribute("data-msg", ""); err.after(h.note);
+    }
+    var dlg = f.closest("dialog");
+    if (dlg) {
+      var body = dlg.querySelector(".drawer-body") || f;  // Fehler auch im Panel zeigen, nicht nur dahinter
+      if (!body.querySelector(".flash.error")) body.insertBefore(err.cloneNode(true), body.firstChild);
+      if (h) body.insertBefore(h.note.cloneNode(true), body.firstChild.nextSibling);
+    }
+    show(f);
+    var tab = f.closest(".ptab"), det = f.closest("details");
+    if (tab && tab.hidden && tab.id) location.hash = tab.id;
+    if (det) det.open = true;
+  }
+  function start() {
+    track(true);
+    loose().forEach(function (x) { base.set(x.el, x.val); });
+    started = true;
+    if (onLogin) { store(LOGIN, Date.now()); return; }
+    var k = PAGE + here(), d = load(k), nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0] || {}).type;
+    if (!d) return;
+    // Nur beim Neuladen und „Zurück“ (oder wenn dazwischen eine neue Anmeldung nötig war); wer die Seite neu aufruft, fängt frisch an
+    if (Date.now() - d.t > MAX || d.who !== who() || (nav !== "reload" && nav !== "back_forward" && !(d.t < (load(LOGIN) || 0)))) { store(k, null); return; }
+    var shown = false;
+    d.forms.forEach(function (x) {
+      var f = find(x);
+      if (!f || touched.has(f)) return;
+      var changed = put(f, x), pw = lost(f, x);
+      show(f);
+      if (shown || !(changed || pw)) return;
+      var h = hint(f, pw ? "Deine Eingaben von vor dem Neuladen sind wieder da – nur Passwörter und Schlüssel bitte noch einmal eintragen."
+                         : "Deine Eingaben von vor dem Neuladen sind wieder da.", true);
+      if (h.box) h.box.insertBefore(h.note, h.box.firstChild);
+      else { var head = main.querySelector(":scope > .page-head"); if (head) head.after(h.note); else main.insertBefore(h.note, main.firstChild); }
+      shown = true;
+    });
+    var free = loose();
+    (d.loose || []).forEach(function (v) {
+      free.forEach(function (x) {
+        if (x.key !== v[0]) return;
+        if (typeof v[1] === "boolean") x.el.checked = v[1]; else x.el.value = v[1];
+        touched.add(x.el); quietly(function () { fire(x.el); });
+      });
+    });
+    save();
+  }
+  SC.init(function () { track(); afterError(); if (started) { loose().forEach(function (x) { if (!base.has(x.el)) base.set(x.el, x.val); }); setTimeout(save); } });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+  return {
+    done: done,
+    // Vor einem Austausch des Inhalts sichern, danach in die neuen Formulare einsetzen
+    grab: function (except) { return unsaved().filter(function (f) { return f !== except; }).map(function (f) { return { el: f, d: collect(f) }; }); },
+    back: function (list) { list.forEach(function (x) { if (x.el.isConnected) return; var f = find(x.d); if (f) { put(f, x.d); show(f); } }); },
+  };
 })();
 // Meldungen zu einem offenen Seitenpanel gehören ins Panel – hinter dem abgedunkelten Hintergrund sieht sie keiner.
 SC.init(function () {
@@ -711,13 +883,14 @@ SC.init(function () {
   }
   SC.toast = toast;
   function cleanUrl(u) { const x = new URL(u, location.href); x.searchParams.delete("msg"); x.searchParams.delete("err"); return x; }
-  function swap(html) {
+  // keep: nicht gespeicherte Eingaben (SC.forms.grab), die danach wieder in die neuen Formulare gehören
+  function swap(html, keep) {
     const doc = new DOMParser().parseFromString(html, "text/html"), nm = doc.querySelector("main");
     if (!nm) return false;
     (window.__pageIntervals || []).forEach(x => clearInterval(x.id)); window.__pageIntervals = [];
     document.querySelectorAll("dialog[open]").forEach(d => { try { d.close(); } catch (e) {} });
     if (doc.title) document.title = doc.title;
-    SC.srv = nm.innerHTML;
+    SC.srv = nm.innerHTML; SC.live = false;
     main.innerHTML = nm.innerHTML;
     SC.tag(main);
     runScripts(main.querySelectorAll("script"));
@@ -727,15 +900,21 @@ SC.init(function () {
     try { openFold(); } catch (e) {}
     SC.lastError = hadError;
     toasts();
+    if (keep) SC.forms.back(keep);
     (SC.swapped || []).forEach(fn => { try { fn(); } catch (e) {} });
     return true;
   }
   function runScripts(list) {                      // Seitenskripte des (neuen) Inhalts ausführen
     window.__scBase = false;
+    // „DOMContentLoaded“ kommt nach dem Laden nicht mehr: was darauf wartet, gleich danach ausführen
+    const ready = [], listen = document.addEventListener;
+    document.addEventListener = function (type, fn, opt) { if (type === "DOMContentLoaded") ready.push(fn); else listen.call(document, type, fn, opt); };
     Array.prototype.forEach.call(list, old => {
       const sc = document.createElement("script"); sc.textContent = old.textContent;
       window.__scOwner = sc; old.replaceWith(sc); window.__scOwner = null;
     });
+    delete document.addEventListener;
+    ready.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
     window.__scBase = true;
   }
   function startTag(el) {
@@ -775,17 +954,23 @@ SC.init(function () {
     if (f && old.contains(f) && f.id) requestAnimationFrame(() => { const n = document.getElementById(f.id); if (n) n.focus({preventScroll: true}); });
   }
   // Nur geänderte Bereiche austauschen; sonst (anderer Aufbau) false -> ganzer Inhalt
-  function patch(html) {
+  function patch(html, auto) {
     const doc = new DOMParser().parseFromString(html, "text/html"), nm = doc.querySelector("main");
     if (!nm || SC.srv === undefined) return false;
     if (nm.innerHTML === SC.srv) return true;                  // nichts geändert
     const od = new DOMParser().parseFromString("<main>" + SC.srv + "</main>", "text/html").querySelector("main");
     SC.tag(od); SC.tag(nm);
-    const changed = [];
+    let changed = [];
     if (!diff(od, nm, 0, changed)) return false;
-    const targets = changed.map(b => main.querySelector('[data-sk="' + b.getAttribute("data-sk") + '"]'));
-    if (targets.some(t => !t)) return false;
-    const scripts = [];
+    const find = b => main.querySelector('[data-sk="' + b.getAttribute("data-sk") + '"]');
+    if (changed.some(b => !find(b))) return false;
+    // In Formularen stellen Seitenskripte Felder um (sperren, ausblenden, nachfüllen). Beim ersten Vergleich sehen diese
+    // Stellen wie eine Änderung vom Server aus – sie bleiben. Später bei ↻: ganzer Inhalt, damit die Skripte neu laufen.
+    const inForm = b => find(b).closest("form");
+    if (SC.live) changed = changed.filter(b => !inForm(b));
+    else if (!auto && changed.some(inForm)) return false;
+    const targets = changed.map(find);
+    const scripts = [], keep = SC.forms.grab();
     changed.forEach((b, i) => {
       const fresh = document.importNode(b, true);
       keepState(targets[i], fresh);
@@ -797,11 +982,12 @@ SC.init(function () {
       fresh.querySelectorAll("script").forEach(x => scripts.push(x));
       if (fresh.tagName === "SCRIPT") scripts.push(fresh);
     });
-    SC.srv = new DOMParser().parseFromString(html, "text/html").querySelector("main").innerHTML;
+    SC.srv = new DOMParser().parseFromString(html, "text/html").querySelector("main").innerHTML; SC.live = false;
     if (doc.title) document.title = doc.title;
     runScripts(scripts);
     SC.inits.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
     toasts();
+    SC.forms.back(keep);
     (SC.patched || []).forEach(fn => { try { fn(); } catch (e) {} });   // Eingaben bleiben „ungespeichert“ markiert
     return true;
   }
@@ -821,9 +1007,9 @@ SC.init(function () {
       if (r.ok && (r.headers.get("content-type") || "").includes("text/html") && new URL(r.url).pathname === location.pathname) {
         const html = await r.text();
         if (auto === true && (!SC.idle(1500) || busyUser())) return;   // während des Ladens geklickt: auslassen
-        if (patch(html)) return;
+        if (patch(html, auto)) return;
         if (auto === true && !SC.idle(8000)) return;
-        if (swap(html)) return;
+        if (swap(html, SC.forms.grab())) return;
       }
     } catch (e) {}
     if (!auto) location.reload();
@@ -916,6 +1102,7 @@ SC.init(function () {
     if (sub) sub.disabled = false;
     const ct = r.headers.get("content-type") || "";
     if (!ct.includes("text/html")) {
+      if (r.ok) SC.forms.done(f);
       if (r.ok && (/attachment/i.test(r.headers.get("content-disposition") || "") || !ct.includes("json"))) { download(r); return; }
       let msg = "Fehler " + r.status;
       try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : (j.message || msg); } catch (err) {}
@@ -924,14 +1111,16 @@ SC.init(function () {
     const html = await r.text(), final = new URL(r.url);
     const page = r.redirected ? final : action;
     if (page.pathname === location.pathname) {
-      if (!swap(html)) { location.assign(r.url); return; }
+      if (!swap(html, SC.forms.grab(f))) { location.assign(r.url); return; }
       const keep = cleanUrl(page.toString());
       history.replaceState(history.state, "", keep.pathname + keep.search + (location.hash || keep.hash));
       shown = location.pathname + location.search;
       if (!SC.lastError) followUp();               // nach Fehlern nicht nachladen – Eingaben bleiben stehen
     } else if (r.redirected) {
+      if (page.pathname !== "/login") SC.forms.done(f);     // Anmeldung abgelaufen: Eingaben für danach behalten
       location.assign(r.url);                      // andere Seite: normal öffnen
     } else {
+      SC.forms.done(f);
       document.open(); document.write(html); document.close();   // Ergebnisseite ohne eigene Adresse (z. B. neues Token)
     }
   });

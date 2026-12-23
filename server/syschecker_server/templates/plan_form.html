@@ -242,7 +242,7 @@ function seriesUpdate() {
   }, 250);
 }
 document.addEventListener('input', function (e) {
-  if (e.target.id === 's_prefix') e.target.dataset.auto = '';
+  if (e.target.id === 's_prefix' && !(SC.restoring && /^(lx|win)$/.test(e.target.value))) e.target.dataset.auto = '';
   if (/^(s_|ipv4_)/.test(e.target.name || '')) seriesUpdate();
 });
 document.addEventListener('change', function (e) {
