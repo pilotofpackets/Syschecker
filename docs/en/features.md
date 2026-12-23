@@ -1,7 +1,7 @@
 # Feature overview
 
 Everything syschecker can do – grouped by area, each briefly summarised, with a link to the detailed guide. As of
-syschecker 0.16, Linux agent 0.11.36. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
+syschecker 0.17, Linux agent 0.11.36. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
 Links marked *(German)* lead to guides that only exist in German so far. German version of this page:
 [../funktionen.md](../funktionen.md). **Screenshots** of the main pages (German interface):
 [../screenshots/aktuell](../screenshots/aktuell/README.md), regenerated with `python3 tools/screenshots.py`.
