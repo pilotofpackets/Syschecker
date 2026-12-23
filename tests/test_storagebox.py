@@ -253,6 +253,9 @@ def test_token_has_its_own_button_and_dialog(app, web, api, hetzner, pve):  # no
     db = app.state.db
     vms.sync_all(db, details=True)
     tid = box_target(web)
+    for url in ("/vm-policies", f"/vm-backup-targets/{tid}/restore"):        # auch bevor der erste Lauf Platz meldet
+        page = web.get(url).text
+        assert page.count(f'data-open="dlg-hetzner-{tid}">Hetzner-API-Token hinterlegen</button>') == 1
     targetspace.record(db, backuptargets.get(db, tid), {"used": 300 * GB, "total": None, "free": None, "source": ""})
     for url in ("/vm-policies", f"/vm-backup-targets/{tid}/restore"):
         page = web.get(url).text

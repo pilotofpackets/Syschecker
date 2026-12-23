@@ -237,7 +237,7 @@ def _ago(days: float | None) -> str:
     if days is None:
         return "–"
     if days < 1:
-        h = max(1, round(days * 24))
+        h = max(1, int(days * 24))
         return f"{h} Std." if h != 1 else "1 Std."
-    d = round(days)
+    d = int(days)          # abgerundet wie „vor … d“ auf den Seiten
     return f"{d} Tag" if d == 1 else f"{d} Tagen"

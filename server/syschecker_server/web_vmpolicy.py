@@ -51,6 +51,7 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
         t["check"] = backuptargets.last_check(db, t["id"]) if t["type"] != "pve" else None
         t["nodes"] = pvenodes.status(db, t) if t["type"] in backuptargets.REMOTE else []
         t["staging"] = staging.state(db, t["id"]) if staging.usable(t) else None
+        t["is_box"] = storagebox.is_box(t)
         t["space"] = targetspace.state(db, t["id"]) if t["type"] in backuptargets.REMOTE else None
     for p in items:
         p["target_text"] = vmpolicy.describe_target(db, p["target"])
@@ -203,6 +204,7 @@ def target_restore(request: Request, tid: int, vmid: str = "", user: str = Depen
     vms = {}
     for r in db.query("SELECT cluster_id, vmid, name FROM proxmox_vms"):
         vms.setdefault(r["vmid"], r)                       # gleiche VMID in mehreren Umgebungen: erste
+    t["is_box"] = storagebox.is_box(t)
     return render(request, "vm_target_restore.html", t=t, text=backuptargets.describe(t), inv=inv,
                   groups=sorted(groups.items(), key=lambda g: (g[0] is None, g[0] or 0)), vms=vms,
                   vmid=vmid.strip(), commands=lambda it: backuptargets.restore_commands(t, it),

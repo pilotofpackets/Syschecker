@@ -37,10 +37,12 @@
   {% endfor %}
   {% endif %}
 </div>
+{% if t.is_box %}{% with next = '/vm-backup-targets/' ~ t.id ~ '/restore#platz' %}{% include "_hetzner_token.html" %}{% endwith %}{% endif %}
 <section class="panel" id="platz" aria-labelledby="platz-h">
   <h2 class="mt-0" id="platz-h">Platz am Ziel</h2>
   {% if not space %}
   <p class="muted">Noch nicht gemeldet. Der Proxmox-Node meldet den Platz am Ende jedes Sicherungslaufs mit diesem Ziel – Voraussetzung ist die Einrichtung auf den Nodes auf dem aktuellen Stand (Agent ab 0.11.37).</p>
+  {% if t.is_box %}<p><button type="button" class="small" data-open="dlg-hetzner-{{ t.id }}">{% if t.cfg.hetzner_token %}Hetzner-API-Token ändern{% else %}Hetzner-API-Token hinterlegen{% endif %}</button></p>{% endif %}
   <p class="m-0"><a class="btn small" href="/vm-backup-targets/{{ t.id }}/setup">Nodes einrichten</a></p>
   {% else %}
   <dl class="sched-facts">
@@ -58,7 +60,6 @@
     <dt>Stand</dt><dd>{{ space.ts|dt }}{% if space.box and space.box.ok_ts %} <span class="muted">· Hetzner-API zuletzt {{ space.box.ok_ts|ago }}</span>{% endif %}</dd>
   </dl>
   {% if space.box %}<form method="post" action="/vm-backup-targets/{{ t.id }}/storagebox" class="inline"><button class="secondary small">Storage Box jetzt abfragen</button></form> <button type="button" class="small secondary" data-open="dlg-hetzner-{{ t.id }}">Hetzner-API-Token ändern</button>{% endif %}
-  {% if space.is_box %}{% with next = '/vm-backup-targets/' ~ t.id ~ '/restore#platz' %}{% include "_hetzner_token.html" %}{% endwith %}{% endif %}
   {% if space.box and space.box.fresh and space.box.snapshots %}
   <h3 class="sub-title">Snapshots der Storage Box</h3>
   <table>
