@@ -21,10 +21,10 @@ def internal_ca_server(tmp_path):
     def ossl(*args):
         subprocess.run(["openssl", *args], check=True, capture_output=True, cwd=tmp_path)
     # interne CA wie in vielen Firmen: Root-CA, Serverzertifikat für den Namen/die IP
-    ossl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=Firmen-Root-CA",
+    ossl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "30", "-subj", "/CN=Firmen-Root-CA",
          "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign",
          "-keyout", "ca.key", "-out", "ca.crt")
-    ossl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=intern.lan", "-keyout", "srv.key", "-out", "srv.csr")
+    ossl("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-subj", "/CN=intern.lan", "-keyout", "srv.key", "-out", "srv.csr")
     (tmp_path / "ext.cnf").write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\n")
     ossl("x509", "-req", "-in", "srv.csr", "-CA", "ca.crt", "-CAkey", "ca.key", "-CAcreateserial", "-days", "10",
          "-extfile", "ext.cnf", "-out", "srv.crt")

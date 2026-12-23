@@ -1473,7 +1473,10 @@ class Database:
         ("api_tokens", "kind", "TEXT NOT NULL DEFAULT ''"),          # '' persönlich, device (App), feed (nur Meldungen)
         ("teams", "member_users", "TEXT NOT NULL DEFAULT ''"),        # syschecker-Benutzer (Komma), E-Mail folgt
         ("teams", "webhooks_json", "TEXT NOT NULL DEFAULT '[]'"),     # [{type: slack|teams|webhook, url}]
+        ("teams", "contact", "TEXT NOT NULL DEFAULT ''"),             # gilt für Hosts ohne eigenen Ansprechpartner
         ("users", "theme", "TEXT NOT NULL DEFAULT ''"),
+        ("users", "expires_at", "INTEGER"),                             # Ablauf des Kontos (leer = nie), siehe userexpiry.py
+        ("users", "expires_action", "TEXT NOT NULL DEFAULT ''"),        # disable | delete
         ("users", "language", "TEXT NOT NULL DEFAULT ''"),              # '' = Standardsprache des Servers, de, en
         ("users", "timezone", "TEXT NOT NULL DEFAULT ''"),              # '' = automatisch (Browser), sonst IANA-Name
         ("jobs", "heartbeat_at", "INTEGER"),                           # letztes Lebenszeichen des Agents zu diesem Job
@@ -1617,6 +1620,12 @@ class Database:
     ]
 
     def _migrate(self) -> None:
+        if self.pg:
+            return self._add_columns()
+        with self.tx():                     # in einem Rutsch: sonst schreibt SQLite je Spalte einzeln auf die Platte
+            self._add_columns()
+
+    def _add_columns(self) -> None:
         known: dict[str, set[str]] = {}
         for table, column, decl in self.MIGRATIONS:
             cols = known.setdefault(table, self.columns(table))
@@ -2395,7 +2404,8 @@ class Database:
 
     def list_users(self) -> list[dict]:
         return self.query("SELECT username, role, email, disabled, created_at, last_login, mfa_method, failed_logins, "
-                          "locked_until, host_groups, source FROM users ORDER BY username")
+                          "locked_until, host_groups, source, language, expires_at, expires_action "
+                          "FROM users ORDER BY username")
 
     def get_user(self, username: str) -> dict | None:
         return self.one("SELECT * FROM users WHERE username = ?", (username,))
@@ -2430,8 +2440,19 @@ class Database:
     def delete_user(self, username: str) -> None:
         self.execute("DELETE FROM users WHERE username = ?", (username,))
 
-    def active_admin_count(self) -> int:
-        return self.one("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0")["n"]
+    def other_admins(self, username: str, permanent: bool = False) -> int:
+        """Aktive, nicht abgelaufene Admins außer ``username``; permanent: nur Konten ohne Ablaufdatum."""
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0 AND username != ? AND "
+                        "(expires_at IS NULL OR (expires_at > ? AND ? = 0))", (username, now(), int(permanent)))["n"]
+
+    def user_active(self, row: dict) -> bool:
+        """Darf das Konto benutzt werden? Gilt sekundengenau, auch bevor der Hintergrund-Dienst es deaktiviert oder
+        löscht (userexpiry.py). Der letzte Admin läuft nie ab – sonst käme niemand mehr hinein."""
+        if row["disabled"]:
+            return False
+        if not row.get("expires_at") or row["expires_at"] > now():
+            return True
+        return row["role"] == "admin" and not self.other_admins(row["username"])
 
     # -- Persönliche API-Tokens --------------------------------------------
 
@@ -2445,9 +2466,9 @@ class Database:
     def api_token_identity(self, token: str, ip: str = "") -> dict | None:
         """Benutzer und wirksame Rolle zu einem persönlichen Token (None = ungültig/abgelaufen/gesperrt)."""
         row = self.one("SELECT t.id, t.role AS token_role, t.kind, t.expires_at, t.last_used, u.username, u.role, "
-                       "u.disabled FROM api_tokens t JOIN users u ON u.username = t.username WHERE t.token_hash = ?",
+                       "u.disabled, u.expires_at AS user_expires_at FROM api_tokens t JOIN users u ON u.username = t.username WHERE t.token_hash = ?",
                        (hashlib.sha256(token.encode()).hexdigest(),))
-        if not row or row["disabled"] or row["expires_at"] < now():
+        if not row or row["expires_at"] < now() or not self.user_active({**row, "expires_at": row["user_expires_at"]}):
             return None
         if not row["last_used"] or now() - row["last_used"] > 60:
             self.execute("UPDATE api_tokens SET last_used = ?, last_ip = ? WHERE id = ?", (now(), ip, row["id"]))

@@ -2,11 +2,13 @@
 
 from pathlib import Path
 
+from conftest import script_of
+
 CSS = (Path(__file__).resolve().parents[1] / "server" / "syschecker_server" / "static" / "style.css").read_text(encoding="utf-8")
 
 
 def test_pages_carry_table_fitting(web):
-    page = web.get("/").text
+    page = script_of(web, web.get("/").text)
     assert "SC.fitTables = fit" in page                 # Tabellen, die nicht passen, bekommen .stack bzw. .cards-on
     assert '"dropdown"' in page                          # Aufklappmenüs öffnen zur freien Seite
 

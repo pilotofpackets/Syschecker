@@ -574,12 +574,14 @@ def _series_out(db: Database, created: list, user: str) -> dict:
 
 
 @router.get("/plans/series/preview", tags=["plans"], dependencies=[viewer])
-def plan_series_preview(prefix: str = "lx", name: str = "", digits: int = 2, count: int = 1, ip_start: str = "",
-                        ip_end: str = "", method: str = "proxmox", os: str = "linux", db: Database = Depends(get_db)):
-    """Welche Hostnamen und IPs eine Serie bekäme (nächste freie Nummern und Adressen) – legt nichts an."""
+def plan_series_preview(prefix: str = "lx", name: str = "", digits: int = 2, count: int = 1, start: int = 0,
+                        ip_start: str = "", ip_end: str = "", method: str = "proxmox", os: str = "linux", db: Database = Depends(get_db)):
+    """Welche Hostnamen und IPs eine Serie bekäme (nächste freie Nummern, wahlweise ab `start`, und
+    Adressen) – legt nichts an."""
     from . import series
     try:
-        ser = series.normalize({"prefix": prefix, "name": name, "digits": digits, "count": count, "ip_end": ip_end},
+        ser = series.normalize({"prefix": prefix, "name": name, "digits": digits, "count": count, "start": start,
+                                "ip_end": ip_end},
                                method, os)
         if not ser:
             raise hostplan.PlanError("Serie: Name angeben")

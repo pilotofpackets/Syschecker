@@ -410,7 +410,7 @@ class ProxmoxClient:
         if mode == "ca":
             # CA der Umgebung, sonst interne CA (SYSCHECKER_CA_FILE) bzw. System-CAs
             return tlsctx.context(self.cfg.get("ca_pem") or "")
-        ctx = ssl.create_default_context()
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)     # ohne CAs: die lädt create_default_context je Anfrage neu
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE   # Fingerprint wird nach dem Handshake selbst geprüft
         return ctx

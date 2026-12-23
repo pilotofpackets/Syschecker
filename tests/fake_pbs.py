@@ -42,7 +42,7 @@ class FakePbs:
                       "schedule": "hourly", "last-run-state": "TASK ERROR: connection refused",
                       "last-run-endtime": now - 600}]
         cert, key = tmp_path / "pbs.crt", tmp_path / "pbs.key"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=pbs",
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2", "-subj", "/CN=pbs",
                         "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
         fake = self
 

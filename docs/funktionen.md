@@ -2,7 +2,7 @@
 
 Alles, was syschecker kann – nach Bereichen geordnet, je kurz zusammengefasst, mit Verweis auf die ausführliche
 Anleitung. English: [en/features.md](en/features.md). **Screenshots** der wichtigsten Seiten:
-[screenshots/v0.13.0](screenshots/v0.13.0/README.md) (neu erzeugen mit `python3 tools/screenshots.py`). Stand: syschecker 0.13, Linux-Agent 0.11.27. Was wann dazukam, steht im [CHANGELOG](../CHANGELOG.md).
+[screenshots/aktuell](screenshots/aktuell/README.md) (neu erzeugen mit `python3 tools/screenshots.py`). Stand: syschecker 0.16, Linux-Agent 0.11.36. Was wann dazukam, steht im [CHANGELOG](../CHANGELOG.md).
 
 **In einem Satz:** syschecker inventarisiert, überwacht und steuert Linux-, Windows- und macOS-Maschinen sowie
 iPhones/iPads, baut neue Maschinen per Bauplan (Proxmox, PXE, USB), sichert Proxmox-VMs und prüft die Sicherheit –
@@ -67,7 +67,7 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
   Standort – CSV/JSON-Export und CSV-Import. [inventar.md](inventar.md)
 - **Globale Suche** nach Host, IP, MAC, Paket, Konto, Container, Dienst.
 - **Hostgruppen** nach Diensten, Paketen, Tags, Profilen, Kategorien, Namensmustern oder fest; **Teams** mit
-  Verantwortlichen, Ansprechpartner und Standort je Host.
+  Verantwortlichen, Ansprechpartner und Standort je Host; der Ansprechpartner des Teams gilt für alle Hosts ohne eigenen.
 - **Gefundene Geräte ohne Agent** aus Active Directory, Windows-DHCP, Kea und OPNsense (mehrere Instanzen).
   [clients.md](clients.md#gefundene-geräte-ad-dhcp)
 
@@ -241,6 +241,7 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
 [anmeldung.md](anmeldung.md)
 
 - **Rollen** Betrachter, Operator, Admin; **Rechte je Hostgruppe**.
+- Konten **aus- und einschalten**; **Ablaufdatum** mit Uhrzeit, zu dem ein Konto deaktiviert oder gelöscht wird.
 - Anmeldung lokal, über **LDAP/Active Directory** oder **SSO (OpenID Connect)**, Gruppen → Rollen.
 - **Zwei-Faktor** (Authenticator-App oder E-Mail-Code, Wiederherstellungscodes), Pflicht-2FA je Rolle,
   Sperre nach Fehlversuchen.

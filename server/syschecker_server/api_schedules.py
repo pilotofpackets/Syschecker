@@ -587,6 +587,7 @@ def _team_out(t: dict, admin: bool) -> dict:
     hooks = teams.webhooks(t)
     slack = next((h["url"] for h in hooks if h["type"] == "slack"), "")
     out = {"id": t["id"], "name": t["name"], "description": t["description"],
+           "contact": t.get("contact") or "",
            "emails": [e for e in (t["emails"] or "").split(",") if e],
            "member_users": [u for u in (t.get("member_users") or "").split(",") if u],
            "recipients": t.get("recipients", []),
@@ -636,6 +637,7 @@ class TeamWebhook(BaseModel):
 class TeamRequest(BaseModel):
     name: str
     description: str = ""
+    contact: str | None = Field(None, description="Ansprechpartner für Hosts ohne eigenen; weglassen = unverändert")
     member_users: list[str] = Field([], description="syschecker-Benutzer; ihre E-Mail wird beim Versand nachgeschlagen")
     emails: list[str] | str = Field([], description="weitere Adressen ohne Konto (Verteiler, Gruppenpostfach)")
     webhooks: list[TeamWebhook] = []
@@ -686,13 +688,14 @@ def _owner_out(db: Database, host_id: str) -> dict:
     h = db.one("SELECT team_id, contact, location, notes FROM hosts WHERE id = ?", (host_id,))
     eff = teams.team_for_host(db, host_id)
     return {"team_id": h["team_id"], "contact": h["contact"] or "", "location": h["location"] or "",
-            "notes": h["notes"] or "",
+            "notes": h["notes"] or "", "effective_contact": teams.contact_of(h["contact"], eff)[0],
             "effective_team": {"id": eff["id"], "name": eff["name"], "via": eff["via"]} if eff else None}
 
 
 @router.get("/hosts/{host_id}/owner", tags=["teams"], dependencies=[viewer])
 def host_owner_get(host_id: str, db: Database = Depends(get_db)):
-    """Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen."""
+    """Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen.
+    `effective_contact` = eigener Ansprechpartner, sonst der des Teams."""
     _host_or_404(db, host_id)
     return _owner_out(db, host_id)
 

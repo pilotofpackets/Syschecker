@@ -3,9 +3,9 @@
 
 Startet den Server aus diesem Checkout mit frischer Datenbank, legt Beispieldaten an (Server und Clients mit
 Agent-Berichten, Sicherheitsmeldungen, CIS-Ergebnisse, eine nachgebaute Proxmox-Umgebung, Jobs, Verläufe) und
-fotografiert die wichtigsten Seiten mit Playwright (Node) in ``docs/screenshots/v<version>/``.
+fotografiert die wichtigsten Seiten mit Playwright (Node) in ``docs/screenshots/aktuell/``.
 
-    python3 tools/screenshots.py                 # -> docs/screenshots/v0.13.0/*.png
+    python3 tools/screenshots.py                 # -> docs/screenshots/aktuell/*.png
     python3 tools/screenshots.py --serve         # nur Server mit Beispieldaten (http://127.0.0.1:8777, admin/demo-1234)
 
 Voraussetzung: Python-Abhängigkeiten des Servers, openssl (für die nachgebaute Proxmox-API) und Node mit Playwright
@@ -55,6 +55,9 @@ PAGES = [
     ("18-bauplan", "/plans/new", "Neuer Host per Bauplan"),
     ("19-aufnehmen", "/provisioning", "Maschinen aufnehmen (Linux, Windows, Mac, iPhone/iPad)"),
     ("20-berichte", "/reports", "Berichte & Export"),
+    ("21-git", "/git", "Git-Projekte: Stand auf allen Maschinen"),
+    ("22-einrichtung", "/setup", "Geführte Einrichtung nach der ersten Anmeldung"),
+    ("23-benutzer", "/users", "Benutzer & Rollen, auch mit Ablaufdatum"),
 ]
 
 
@@ -320,7 +323,35 @@ def seed(app, tmp: Path) -> dict:  # noqa: C901 - Beispieldaten am Stück
         seed_backup(app, web, db, pve)
     seed_ipam(db)
     seed_pkgsearch(db, hosts["web01"][0])
+    seed_git(db, {n: hosts[n][0] for n in ("web01", "web02", "git01")})
+    seed_users(db)
     return {"host": hosts["web01"][0], "client": hosts["lxws01"][0], "pve": pve}
+
+
+def seed_git(db, hosts: dict[str, str]) -> None:
+    """Git-Projekte mit Stand: aktuell, neue Commits."""
+    from syschecker_server import gitprojects
+    now = int(time.time())
+    for host, name, path, behind in (("web01", "shop", "/srv/shop", 0), ("web02", "shop", "/srv/shop", 2),
+                                     ("git01", "doku", "/srv/doku", 0)):
+        head = {"sha": "c" * 40, "subject": "Kasse: neue Zahlungsart", "time": now - 90000, "author": "Eva Muster"}
+        new = [{"sha": c * 40, "subject": t, "time": now - 7200 * i, "author": "Eva Muster"}
+               for i, (c, t) in enumerate((("a", "Warenkorb: Rundungsfehler behoben"), ("b", "Bilder kleiner")), 1)]
+        status = gitprojects._clean_status({"branch": "main", "upstream": "origin/main", "behind": behind, "head": head,
+                                            "remote": f"https://github.com/beispiel/{name}.git",
+                                            "remote_head": new[0] if behind else head, "incoming": new[:behind]})
+        db.execute("INSERT INTO git_projects(host_id, name, path, script, status_json, checked_at, last_pull_at, "
+                   "last_pull_ok, created_at, created_by) VALUES(?, ?, ?, 'deploy.sh', ?, ?, ?, 1, ?, 'admin')",
+                   (hosts[host], name, path, json.dumps(status), now - 240, now - 86400, now - 9 * 86400))
+
+
+def seed_users(db) -> None:
+    from syschecker_server import adminops
+    far = int(time.time()) + 98 * 86400
+    adminops.create_user(db, "admin", "eva", "beispiel-passwort", "operator", "eva@firma.lan")
+    adminops.create_user(db, "admin", "praktikum", "beispiel-passwort", "viewer", "", (far - far % 86400 + 61200, "delete"))
+    adminops.create_user(db, "admin", "dienstleister", "beispiel-passwort", "operator")
+    adminops.set_user_enabled(db, "admin", "dienstleister", False)
 
 
 def seed_pkgsearch(db, host_id: str) -> None:
@@ -469,7 +500,7 @@ def main() -> None:
     import syschecker_server
     version = getattr(syschecker_server, "__version__", "dev")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--out", default=str(REPO / "docs" / "screenshots" / f"v{version}"))
+    ap.add_argument("--out", default=str(REPO / "docs" / "screenshots" / "aktuell"))
     ap.add_argument("--port", type=int, default=8777)
     ap.add_argument("--serve", action="store_true", help="nur Server mit Beispieldaten starten")
     ap.add_argument("--theme", choices=("both", "light", "dark"), default="both",

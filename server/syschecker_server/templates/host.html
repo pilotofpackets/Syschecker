@@ -177,7 +177,7 @@
         <h3>Verantwortlich {% if can('operator') %}<button type="button" class="link-btn" data-open="dlg-owner">Bearbeiten</button>{% endif %}</h3>
         <dl>
           <dt>Team</dt><dd>{{ owner_team.name ~ (' (über ' ~ owner_team.via ~ ')' if owner_team.via != 'direkt' else '') if owner_team else '–' }}</dd>
-          <dt>Ansprechpartner</dt><dd>{{ host.contact or '–' }}</dd>
+          <dt>Ansprechpartner</dt><dd>{{ owner_contact or '–' }}{% if contact_from_team %} <span class="muted">(vom Team)</span>{% endif %}</dd>
           <dt>Standort</dt><dd>{{ host.location or '–' }}</dd>
           <dt>Notiz</dt><dd>{{ host.notes or '–' }}</dd>
         </dl>
@@ -212,9 +212,9 @@
 
   {% call m.drawer('dlg-owner', 'Verantwortlich', host.hostname, '/hosts/' ~ host.id ~ '/owner') %}
     <label class="dfield"><span class="dlabel">Team</span>
-      <select name="team"><option value="">{{ '– (über Gruppe: ' ~ owner_team.name ~ ')' if owner_team and owner_team.via != 'direkt' else '–' }}</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if host.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+      <select name="team" data-contact-into="ow_contact"><option value="" data-contact="{{ owner_team.contact if owner_team and owner_team.via != 'direkt' else '' }}">{{ '– (über Gruppe: ' ~ owner_team.name ~ ')' if owner_team and owner_team.via != 'direkt' else '–' }}</option>{% for t in all_teams %}<option value="{{ t.id }}" data-contact="{{ t.contact }}" {{ 'selected' if host.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
       {% if not all_teams %}<span class="help">Teams anlegen: <a href="/teams">Maschinen → Teams</a></span>{% endif %}</label>
-    <label class="dfield"><span class="dlabel">Ansprechpartner</span><input name="contact" value="{{ host.contact or '' }}" placeholder="Max Muster, Tel. 123"></label>
+    <label class="dfield"><span class="dlabel">Ansprechpartner</span><input id="ow_contact" name="contact" value="{{ host.contact or '' }}" placeholder="Max Muster, Tel. 123"><span class="help">Leer = Ansprechpartner des Teams.</span></label>
     <label class="dfield"><span class="dlabel">Standort</span><input name="location" value="{{ host.location or '' }}" placeholder="RZ1, Rack 4, HE 12"></label>
     <label class="dfield"><span class="dlabel">Notiz</span><textarea name="notes" rows="3">{{ host.notes or '' }}</textarea></label>
   {% endcall %}

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from . import __version__, appdevices, apppush, auth_ext, i18n, mfa
 from .db import Database
 from .deps import api_role, api_user, get_db, get_settings
+from .security import slow_down
 
 router = APIRouter(prefix="/api/v1", tags=["app"])
 ADMIN = api_role("admin")
@@ -103,7 +104,7 @@ def auth_login(req: LoginRequest, request: Request, db: Database = Depends(get_d
                                  mfa_required="email")
             return _fail(401, "Code des zweiten Faktors erforderlich", mfa_required=row["mfa_method"])
         if not mfa.verify_second_factor(db, row["username"], code):
-            time.sleep(1)
+            slow_down()
             db.audit(row["username"], "login.mfa_failed", f"{ip} (App)")
             _count_failure(request, db, row, settings, ip)
             return _fail(401, "Code ungültig", mfa_required=row["mfa_method"])
@@ -211,9 +212,9 @@ async def app_stream(request: Request, after: int | None = None, ident: dict = D
         cursor = (await run_in_threadpool(db.one, "SELECT MAX(id) AS m FROM app_events"))["m"] or 0
 
     def poll(last: int, device_id: int) -> tuple[dict | None, list[dict]]:
-        device = db.one("SELECT d.*, u.role, u.disabled FROM devices d JOIN users u ON u.username = d.username "
+        device = db.one("SELECT d.*, u.role, u.disabled, u.expires_at FROM devices d JOIN users u ON u.username = d.username "
                         "WHERE d.id = ?", (device_id,))
-        if not device or device["disabled"]:
+        if not device or not db.user_active(device):
             return None, []
         db.execute("UPDATE devices SET stream_seen = ? WHERE id = ?", (int(time.time()), device_id))
         rows = db.query("SELECT * FROM app_events WHERE id > ? ORDER BY id LIMIT 200", (last,))

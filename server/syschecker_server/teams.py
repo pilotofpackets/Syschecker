@@ -8,6 +8,9 @@ Empfänger eines Teams:
   zieht mit, deaktivierte Benutzer und Benutzer ohne Adresse bekommen nichts),
 - **weitere E-Mail-Adressen** ohne Konto (Verteiler, Gruppenpostfach, Rufbereitschaft),
 - **Webhooks** in eigene Kanäle: Slack, Microsoft Teams oder JSON-Webhook.
+
+Der **Ansprechpartner** eines Teams gilt für alle seine Hosts, bei denen kein eigener eingetragen ist. Er wird beim
+Anzeigen ermittelt (``contact_of``) und nicht in den Host kopiert – ein Wechsel am Team gilt damit sofort überall.
 """
 
 from __future__ import annotations
@@ -35,7 +38,7 @@ def _items(value) -> list[str]:
 
 
 def clean(form: dict, known_users: set | None = None) -> dict:
-    """Eingaben prüfen. form: name, description, emails (Liste oder Text), member_users (Liste),
+    """Eingaben prüfen. form: name, description, contact (None = unverändert), emails (Liste oder Text), member_users (Liste),
     webhook_type/webhook_url (Listen, paarweise) oder webhooks [{type, url}]; slack_webhook (alt) wird übernommen."""
     name = str(form.get("name") or "").strip()
     if not 1 <= len(name) <= 60:
@@ -67,7 +70,9 @@ def clean(form: dict, known_users: set | None = None) -> dict:
             raise ValueError(f"{WEBHOOK_TYPES[kind]}-Webhook muss mit https:// beginnen")
         if {"type": kind, "url": url} not in out_hooks:
             out_hooks.append({"type": kind, "url": url})
+    contact = form.get("contact")
     return {"name": name, "emails": ",".join(emails), "member_users": ",".join(members), "webhooks": out_hooks,
+            "contact": None if contact is None else str(contact).strip()[:200],
             "description": str(form.get("description") or "").strip()[:300]}
 
 
@@ -119,14 +124,17 @@ def save(db: Database, data: dict, tid: int | None = None) -> int:
     if clash:
         raise ValueError(f"Team „{data['name']}“ gibt es schon")
     hooks = json.dumps(data["webhooks"])
+    contact = data.get("contact")
     if tid:
+        if contact is not None:
+            db.execute("UPDATE teams SET contact = ? WHERE id = ?", (contact, tid))
         db.execute("UPDATE teams SET name = ?, emails = ?, member_users = ?, webhooks_json = ?, slack_webhook = '', "
                    "description = ? WHERE id = ?",
                    (data["name"], data["emails"], data["member_users"], hooks, data["description"], tid))
         return tid
-    return int(db.execute("INSERT INTO teams(name, emails, member_users, webhooks_json, description, created_at) "
-                          "VALUES(?, ?, ?, ?, ?, ?)", (data["name"], data["emails"], data["member_users"], hooks,
-                                                       data["description"], now())).lastrowid)
+    return int(db.execute("INSERT INTO teams(name, emails, member_users, webhooks_json, description, contact, "
+                          "created_at) VALUES(?, ?, ?, ?, ?, ?, ?)", (data["name"], data["emails"], data["member_users"], hooks,
+                                                       data["description"], contact or "", now())).lastrowid)
 
 
 def delete(db: Database, tid: int) -> None:
@@ -153,6 +161,12 @@ def team_map(db: Database) -> dict[str, dict]:
         if r["team_id"] in teams:
             out[r["id"]] = dict(teams[r["team_id"]], via="direkt")
     return out
+
+
+def contact_of(own: str | None, team: dict | None) -> tuple[str, bool]:
+    """Wirksamer Ansprechpartner: der eigene, sonst der des Teams. -> (Text, kommt vom Team)"""
+    own, default = (own or "").strip(), ((team or {}).get("contact") or "").strip()
+    return (own, False) if own else (default, bool(default))
 
 
 def overview(db: Database) -> tuple[list[dict], list[dict]]:

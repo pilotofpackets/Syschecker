@@ -8,6 +8,7 @@ from syschecker_server import helpcontent, i18n, web as webmod, webi18n
 def _norm(t):
     t = re.sub(r"<html lang=\"\w+\"", "<html", t)
     t = re.sub(r"<option value=\"(de|en)\" ?(selected)?>", "", t)
+    t = re.sub(r'/static/app-(de|en)\.js\?v=\w+', "", t)                           # Skript je Sprache
     t = re.sub(r'name="csrf[^"]*" value="[^"]*"', '', t)
     t = re.sub(r'<span class="lang-cur">(Deutsch|English)</span>', "", t)     # gewählte Sprache im Konto
     t = re.sub(r"\b(nie|never|gerade eben|just now)\b", "", t)

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, adminops, plural, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, usertz, webi18n
+from . import __version__, adminops, assets, plural, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, userexpiry, usertz, webi18n
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
@@ -24,8 +24,8 @@ from .seclog import KINDS as SECLOG_KINDS
 from .vms import ACTIONS as VM_ACTIONS
 from .deps import MFA_COOKIE, SESSION_COOKIE, current_user, get_db, get_settings, require_web_user, web_role
 from .provisioning import base_url, default_profile_name
-from .security import (burn_password_time, hash_password, local_path, needs_rehash, sign_session, verify_password,
-                       verify_session)
+from .security import (burn_password_time, hash_password, local_path, needs_rehash, sign_session, slow_down,
+                       verify_password, verify_session)
 from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
@@ -96,6 +96,7 @@ def _took(seconds) -> str:
 
 
 templates.env.filters.update(took=_took)
+templates.env.filters["dtlocal"] = lambda ts: usertz.fmt(ts, "%Y-%m-%dT%H:%M", empty="")   # <input type="datetime-local">
 templates.env.filters["count"] = plural.count             # „3 Tagen“ statt „3 Tag(en)“ – siehe plural.py
 templates.env.filters.update(ago=_ago, dt=_dt, clock=_clock, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""),
                              logtime=usertz.log_text)         # Protokolle: Uhrzeiten in der Zeitzone des Benutzers
@@ -131,15 +132,7 @@ templates_en = Jinja2Templates(env=webi18n.english_environment(templates.env))
 templates.env.globals["t"] = i18n.t
 
 
-def _asset_version() -> str:
-    """Kennung der Stil-Datei: ändert sich mit ihrem Inhalt – nach einem Update lädt der Browser sicher die neue."""
-    try:
-        return hashlib.sha256((Path(__file__).parent / "static" / "style.css").read_bytes()).hexdigest()[:10]
-    except OSError:
-        return __version__
-
-
-templates.env.globals["ASSET_V"] = _asset_version()
+templates.env.globals.update(ASSET_V=assets.css_version(), app_js=assets.app_js_url)
 
 
 def _percent(text) -> int | None:
@@ -460,13 +453,13 @@ def check_credentials(request: Request, db: Database, settings, username: str, p
     where = f"{ip} ({via})" if via else ip
     ip_until = db.ip_locked_until(ip)
     if ip_until:
-        time.sleep(1)
+        slow_down()
         db.audit(username.strip()[:64], "login.ip_locked", where)
         return None, _ip_locked_message(ip_until), 429, {"locked_until": ip_until}
     # Kontosperre gilt nicht für Adressen, von denen sich der Benutzer schon erfolgreich angemeldet hat – sonst
     # könnte jeder, der den Namen kennt, ein Admin-Konto mit gelegentlichen Fehlversuchen dauerhaft aussperren
     if row and (row.get("locked_until") or 0) > time.time() and not db.ip_known(row["username"], ip):
-        time.sleep(1)
+        slow_down()
         db.audit(row["username"], "login.locked", where)
         return None, _locked_message(row["locked_until"]), 423, {"locked_until": row["locked_until"]}
     source = (row or {}).get("source") or "local"
@@ -494,8 +487,8 @@ def check_credentials(request: Request, db: Database, settings, username: str, p
         except auth_ext.AuthError as e:
             log.warning("LDAP-Anmeldung %s: %s", username.strip()[:64], e)
             return None, f"Anmeldung über das Verzeichnis gerade nicht möglich: {e}", 502, {}
-    if not ok or row["disabled"]:
-        time.sleep(1)
+    if not ok or not db.user_active(row):
+        slow_down()
         db.audit(username.strip()[:64], "login.failed", where)
         if row:
             _count_failure(request, db, row, settings, ip)
@@ -565,7 +558,7 @@ def login_2fa(request: Request, code: str = Form(...), next: str = Form("/"), db
     payload = verify_session(request.cookies.get(MFA_COOKIE, ""), request.app.state.session_secret)
     parts = (payload or "").rsplit(":", 2)
     row = db.get_user(parts[0]) if len(parts) == 3 and parts[2] == "mfa" else None
-    if not row or row["disabled"] or str(row["session_gen"]) != parts[1]:
+    if not row or not db.user_active(row) or str(row["session_gen"]) != parts[1]:
         return render(request, "login.html", next="/", user=None, error="Anmeldung abgelaufen, bitte erneut anmelden")
     target = local_path(next)
     ip = request.client.host if request.client else ""
@@ -574,7 +567,7 @@ def login_2fa(request: Request, code: str = Form(...), next: str = Form("/"), db
     if (row.get("locked_until") or 0) > time.time() and not db.ip_known(row["username"], ip):
         return render(request, "login.html", next="/", user=None, error=_locked_message(row["locked_until"]))
     if not mfa.verify_second_factor(db, row["username"], code):
-        time.sleep(1)
+        slow_down()
         ip = request.client.host if request.client else ""
         db.audit(row["username"], "login.mfa_failed", ip)
         _count_failure(request, db, row, settings, ip)
@@ -1273,6 +1266,7 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         from . import teams
         ctx["all_teams"] = teams.list_teams(db)
         ctx["owner_team"] = teams.team_for_host(db, host_id)
+        ctx["owner_contact"], ctx["contact_from_team"] = teams.contact_of(host.get("contact"), ctx["owner_team"])
     if tab in ("overview", "baseline") and host.get("last_report"):
         from . import baseline, fixes
         ctx["baseline_result"] = fixes.annotate(db, host, baseline.evaluate(db, host))
@@ -2228,36 +2222,54 @@ def machine_delete(mac: str, user: str = Depends(web_role("operator")), db: Data
 def users(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     return render(request, "users.html", users=db.list_users(), audit=db.list_audit(300),
                   mfa_required_role=db.get_setting("mfa_required_role") or "", now=int(time.time()),
-                  api_tokens=db.list_api_tokens(), locked_ips=db.list_locked_ips(),
+                  EXPIRY_ACTIONS=userexpiry.LABELS, api_tokens=db.list_api_tokens(), locked_ips=db.list_locked_ips(),
                   host_groups=list_groups(db),
                   global_api_token=db.get_setting("global_api_token_disabled") != "1")
 
 
 @router.post("/users")
-def user_create(username: str = Form(...), password: str = Form(...), role: str = Form("viewer"),
-                email: str = Form(""), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+def user_create(request: Request, username: str = Form(...), password: str = Form(...), role: str = Form("viewer"),
+                email: str = Form(""), expires_action: str = Form(""), expires: str = Form(""),
+                user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     try:
-        username = adminops.create_user(db, user, username, password, role, email)
+        username = adminops.create_user(db, user, username, password, role, email,
+                                        userexpiry.from_form(expires_action, expires, usertz.of(request)))
     except ValueError as e:
         return redirect("/users", err=str(e))
     return redirect("/users", msg=f"Benutzer {username} angelegt")
 
 
 @router.post("/users/{username}")
-def user_update(username: str, role: str = Form(...), email: str = Form(""), disabled: str = Form(""),
+def user_update(request: Request, username: str, role: str = Form(...), email: str = Form(""),
+                disabled: str = Form(""), expires_action: str = Form(""), expires: str = Form(""),
+                expires_set: str = Form(""),
                 password: str = Form(""), host_groups: list[str] = Form([]), groups_set: str = Form(""),
-                language: str | None = Form(None),
+                language: str = Form(""), language_set: str = Form(""),
                 user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     try:
         adminops.update_user(db, user, username, role, email, bool(disabled), password,
-                             host_groups if groups_set else None)   # Formular enthält die Gruppenauswahl
-        if language is not None:
+                             host_groups if groups_set else None,   # Formular enthält die Gruppenauswahl
+                             userexpiry.KEEP if not expires_set else
+                             userexpiry.from_form(expires_action, expires, usertz.of(request)))
+        if language_set:                 # leer = Standardsprache, von „nicht mitgeschickt“ zu unterscheiden
             adminops.set_user_language(db, user, username, language)
     except LookupError:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
     except ValueError as e:
         return redirect("/users", err=str(e))
     return redirect("/users", msg=f"Benutzer {username} gespeichert")
+
+
+@router.post("/users/{username}/enabled")
+def user_enabled(username: str, enabled: str = Form(""), user: str = Depends(web_role("admin")),
+                 db: Database = Depends(get_db)):
+    """Aus- und wieder einschalten, direkt aus der Liste."""
+    try:
+        return redirect("/users", msg=adminops.set_user_enabled(db, user, username, enabled == "1"))
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
+    except ValueError as e:
+        return redirect("/users", err=str(e))
 
 
 @router.post("/users/{username}/delete")

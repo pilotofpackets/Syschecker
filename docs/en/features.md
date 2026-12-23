@@ -1,10 +1,10 @@
 # Feature overview
 
 Everything syschecker can do – grouped by area, each briefly summarised, with a link to the detailed guide. As of
-syschecker 0.13, Linux agent 0.11.27. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
+syschecker 0.16, Linux agent 0.11.36. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
 Links marked *(German)* lead to guides that only exist in German so far. German version of this page:
 [../funktionen.md](../funktionen.md). **Screenshots** of the main pages (German interface):
-[../screenshots/v0.13.0](../screenshots/v0.13.0/README.md), regenerated with `python3 tools/screenshots.py`.
+[../screenshots/aktuell](../screenshots/aktuell/README.md), regenerated with `python3 tools/screenshots.py`.
 
 **In one sentence:** syschecker inventories, monitors and controls Linux, Windows and macOS machines as well as
 iPhones/iPads, builds new machines from a blueprint (Proxmox, PXE, USB), backs up Proxmox VMs and checks security –
@@ -70,7 +70,7 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
   warranty, location – CSV/JSON export and CSV import. [inventar.md](../inventar.md) *(German)*
 - **Global search** by host, IP, MAC, package, account, container, service.
 - **Host groups** by services, packages, tags, profiles, categories, name patterns or fixed; **teams** with owners,
-  contact person and location per host.
+  contact person and location per host; the contact of a team applies to all its hosts without their own.
 - **Discovered devices without an agent** from Active Directory, Windows DHCP, Kea and OPNsense (several instances).
   [clients.md](../clients.md#gefundene-geräte-ad-dhcp) *(German)*
 
@@ -243,6 +243,7 @@ Own area with explanations in plain language. [security.md](security.md)
 [anmeldung.md](../anmeldung.md) *(German)*
 
 - **Roles** viewer, operator, admin; **permissions per host group**.
+- Switch accounts **off and on**; **expiry date** with time at which an account is disabled or deleted.
 - Sign-in locally, via **LDAP/Active Directory** or **SSO (OpenID Connect)**, groups → roles.
 - **Two-factor** (authenticator app or e-mail code, recovery codes), mandatory 2FA per role, lockout after failed
   attempts.

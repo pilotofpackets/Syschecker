@@ -110,7 +110,7 @@ def test_return_address_stays_on_server(app):
     assert r.status_code == 303 and r.headers["location"] in ("/", "/setup")   # frisch: Einrichtung
 
 
-def test_old_password_hash_is_renewed_on_login(app):
+def test_old_password_hash_is_renewed_on_login(real_login_cost, app):
     import hashlib
     from syschecker_server import security
     db = app.state.db
@@ -128,7 +128,7 @@ def test_old_password_hash_is_renewed_on_login(app):
         assert not security.verify_password("secret", broken)
 
 
-def test_unknown_user_takes_as_long_as_known(app, monkeypatch):
+def test_unknown_user_takes_as_long_as_known(real_login_cost, app, monkeypatch):
     from syschecker_server import web as webmod
     burned = []
     monkeypatch.setattr(webmod, "burn_password_time", burned.append)
@@ -146,3 +146,12 @@ def test_security_headers(app, web):
     r = web.get("/api/v1/hosts")
     assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
     assert web.get("/static/style.css").headers["x-content-type-options"] == "nosniff"
+
+
+def test_failed_logins_are_slowed_down(real_login_cost, app, monkeypatch):
+    from syschecker_server import security
+    waited = []
+    monkeypatch.setattr(security.time, "sleep", waited.append)
+    TestClient(app).post("/login", data={"username": "admin", "password": "falsch"})
+    TestClient(app).post("/api/v1/auth/login", json={"username": "admin", "password": "falsch", "device_name": "x"})
+    assert waited == [1.0, 1.0]

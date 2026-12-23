@@ -36,7 +36,7 @@
       <td>{{ r.location or '–' }}{% if r.contact or r.team %}<div class="sub">{{ r.contact }}{% if r.contact and r.team %} · {% endif %}{% if r.team %}Team {{ r.team }}{% endif %}</div>{% endif %}</td>
       <td><span class="mono">{{ r.inventory_no or '–' }}</span><div class="sub">{% if r.warranty_until %}Garantie <span class="badge {{ 'crit' if r.warranty_days is not none and r.warranty_days < 0 else 'warn' if r.warranty_days is not none and r.warranty_days <= 90 else '' }}">{{ r.warranty_until }}</span>{% else %}keine Garantie hinterlegt{% endif %}</div></td>
       <td class="nowrap">{{ r.last_seen[:10] }}<div class="sub">{{ r.status }}</div></td>
-      <td>{% if can('operator') %}<button type="button" class="iconbtn small" data-asset="{{ {'id': r.id, 'hostname': r.hostname, 'inventory_no': r.inventory_no, 'purchase_date': r.purchase_date, 'warranty_until': r.warranty_until, 'location': r.location, 'contact': r.contact}|tojson|forceescape }}" title="Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner bearbeiten" aria-label="{{ r.hostname }} bearbeiten">✎</button>{% endif %}</td>
+      <td>{% if can('operator') %}<button type="button" class="iconbtn small" data-asset="{{ {'id': r.id, 'hostname': r.hostname, 'inventory_no': r.inventory_no, 'purchase_date': r.purchase_date, 'warranty_until': r.warranty_until, 'location': r.location, 'contact': r.own_contact, 'team_contact': '' if r.own_contact else r.contact}|tojson|forceescape }}" title="Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner bearbeiten" aria-label="{{ r.hostname }} bearbeiten">✎</button>{% endif %}</td>
     </tr>{% else %}<tr><td colspan="8" class="muted">Keine Rechner.</td></tr>{% endfor %}
   </table>
   </div>
@@ -75,7 +75,7 @@ pc-0815;INV-2024-017;01.03.2024;01.03.2027;Berlin, Raum 2.14</pre>
     <label class="field">Garantie bis<input name="warranty_until" type="date"></label>
   </div>
   <label class="field">Standort<input name="location" placeholder="z. B. Berlin, Raum 2.14"></label>
-  <label class="field">Ansprechpartner<input name="contact" placeholder="z. B. Anna Muster"></label>
+  <label class="field">Ansprechpartner<input name="contact" placeholder="z. B. Anna Muster"><span class="help">Leer = Ansprechpartner des Teams.</span></label>
 {% endcall %}
 <script>
 document.addEventListener('click', function (e) {     // ✎ in der Tabelle: Panel mit den Werten dieser Zeile öffnen
@@ -84,6 +84,7 @@ document.addEventListener('click', function (e) {     // ✎ in der Tabelle: Pan
   f.action = '/inventory/' + d.id + '/asset';
   dlg.querySelector('.drawer-head .sub').textContent = d.hostname;
   ['inventory_no', 'purchase_date', 'warranty_until', 'location', 'contact'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
+  f.elements.contact.placeholder = d.team_contact || 'z. B. Anna Muster';
   dlg.showModal(); f.elements.inventory_no.focus();
 });
 </script>

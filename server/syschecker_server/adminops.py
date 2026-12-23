@@ -12,7 +12,7 @@ import sqlite3
 import time
 import urllib.parse
 
-from . import auth_ext, backup, baseline, eol, forward, mfa, notify, offsite, vulns
+from . import auth_ext, backup, baseline, eol, forward, mfa, notify, offsite, userexpiry, vulns
 from .db import ROLES, Database, has_role
 from .scheduling import parse_time
 from .security import hash_password
@@ -38,13 +38,18 @@ def check_password(password: str) -> str | None:
 
 def guard_last_admin(db: Database, target: str, new_role: str | None = None, disabling: bool = False) -> str | None:
     row = db.get_user(target)
-    if row and row["role"] == "admin" and not row["disabled"] and db.active_admin_count() <= 1:
-        if disabling or (new_role is not None and new_role != "admin"):
+    if row and row["role"] == "admin" and not row["disabled"] \
+            and (disabling or (new_role is not None and new_role != "admin")):
+        if not db.other_admins(target):
             return "Der letzte aktive Admin kann nicht herabgestuft, deaktiviert oder gelöscht werden"
+        if not row.get("expires_at") and not db.other_admins(target, permanent=True):
+            return userexpiry.LAST_ADMIN
     return None
 
 
-def create_user(db: Database, actor: str, username: str, password: str, role: str, email: str = "") -> str:
+def create_user(db: Database, actor: str, username: str, password: str, role: str, email: str = "",
+                expiry: tuple[int | None, str] = (None, "")) -> str:
+    """expiry: (Zeitpunkt, disable|delete), siehe userexpiry.py."""
     username = username.strip().lower()
     if not USERNAME_RE.match(username):
         raise ValueError("Ungültiger Benutzername (a-z, 0-9, . _ -, 2–32 Zeichen)")
@@ -57,14 +62,16 @@ def create_user(db: Database, actor: str, username: str, password: str, role: st
     problem = check_password(password)
     if problem:
         raise ValueError(problem)
+    expiry = userexpiry.check(expiry)
     db.create_user(username, hash_password(password), role, email.strip())
-    db.audit(actor, "user.create", f"{username} ({role})")
+    userexpiry.store(db, username, expiry)
+    db.audit(actor, "user.create", f"{username} ({role}){userexpiry.describe(db, expiry)}")
     return username
 
 
 def update_user(db: Database, actor: str, username: str, role: str, email: str, disabled: bool,
-                password: str = "", host_groups: list[str] | None = None) -> None:
-    """host_groups=None lässt die Hostgruppen unverändert."""
+                password: str = "", host_groups: list[str] | None = None, expiry=None) -> None:
+    """host_groups=None lässt die Hostgruppen unverändert, expiry=None (userexpiry.KEEP) das Ablaufdatum."""
     target = db.get_user(username)
     if not target:
         raise LookupError("Benutzer nicht gefunden")
@@ -85,6 +92,7 @@ def update_user(db: Database, actor: str, username: str, role: str, email: str, 
         problem = check_password(password)
         if problem:
             raise ValueError(problem)
+    old_expiry, expiry = userexpiry.of(target), userexpiry.for_update(db, actor, target, role, bool(disabled), expiry)
     db.update_user(username, role=role, email=email.strip(), disabled=bool(disabled),
                    password_hash=hash_password(password) if password else None)
     host_groups = host_groups or []
@@ -93,9 +101,34 @@ def update_user(db: Database, actor: str, username: str, role: str, email: str, 
         known = {g["name"] for g in list_groups(db)}
         db.execute("UPDATE users SET host_groups = ? WHERE username = ?",
                    (",".join(g for g in host_groups if g in known), username))
+    userexpiry.store(db, username, expiry)
     db.audit(actor, "user.update", f"{username}: Rolle {role}{', deaktiviert' if disabled else ''}"
+                                   f"{userexpiry.describe(db, expiry, True) if expiry != old_expiry else ''}"
                                    f"{', Passwort gesetzt' if password else ''}"
                                    f"{', Gruppen ' + ','.join(host_groups) if groups_set else ''}")
+
+
+def set_user_enabled(db: Database, actor: str, username: str, enabled: bool) -> str:
+    """Konto aus- und wieder einschalten; alles andere (Rolle, Gruppen, 2FA, Tokens, Geräte) bleibt erhalten.
+    Einschalten entfernt ein überschrittenes Ablaufdatum – sonst wäre das Konto sofort wieder gesperrt."""
+    row = db.get_user(username)
+    if not row:
+        raise LookupError("Benutzer nicht gefunden")
+    if not enabled:
+        if username == actor:
+            raise Conflict("Dein eigenes Konto kannst du nicht deaktivieren – das muss ein anderer Admin machen")
+        problem = guard_last_admin(db, username, disabling=True)
+        if problem:
+            raise Conflict(problem)
+    expired = enabled and bool(row["expires_at"]) and row["expires_at"] <= time.time()
+    if expired:
+        userexpiry.clear_past(db, username)
+    if bool(row["disabled"]) == enabled:
+        db.update_user(username, disabled=not enabled)
+        db.audit(actor, "user.enable" if enabled else "user.disable", username)
+    if not enabled:
+        return f"{username} ist deaktiviert – Anmeldung, Tokens und App sind gesperrt"
+    return f"{username} ist wieder aktiv" + (" – das abgelaufene Datum ist entfernt" if expired else "")
 
 
 def delete_user(db: Database, actor: str, username: str) -> None:

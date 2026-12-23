@@ -3,7 +3,7 @@
 Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Installation.
 
 > **English:** [docs/en/README.md](docs/en/README.md) (overview, installation, security, architecture, on call, Proxmox and VM backup, API).
-> **Alle Funktionen auf einen Blick**, nach Bereichen geordnet: [docs/funktionen.md](docs/funktionen.md) (English: [docs/en/features.md](docs/en/features.md)); so sieht es aus: [Screenshots](docs/screenshots/v0.13.0/README.md) (hell und dunkel).
+> **Alle Funktionen auf einen Blick**, nach Bereichen geordnet: [docs/funktionen.md](docs/funktionen.md) (English: [docs/en/features.md](docs/en/features.md)); so sieht es aus: [Screenshots](docs/screenshots/aktuell/README.md) (hell und dunkel).
 > **Neu hier?** Die Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Nach der ersten Anmeldung führt syschecker selbst durch die ganze Einrichtung. Auf jeder Seite erklärt der Knopf **❓** oben rechts, worum es geht; alles Weitere steht im Hilfe-Center (*Übersicht → Hilfe & erste Schritte*). Änderungen je Version: [CHANGELOG.md](CHANGELOG.md); Releases erstellt `tools/release.sh`, installierte Server aktualisieren sich per Knopf (*Verwaltung → syschecker aktualisieren*, [INSTALL.md → B6](INSTALL.md#b6-syschecker-aktualisieren)).
 > **Abnahmetest** gegen ein echtes Test-Proxmox: [docs/abnahme.md](docs/abnahme.md). Was als Nächstes kommt: [ROADMAP.md](ROADMAP.md).
 > **Sicherheit:** Rechte des Agents, Firewall-Ports und Kommunikationswege stehen in [docs/sicherheit.md](docs/sicherheit.md), alle Netzwerkzugriffe kompakt in [docs/netzwerk.md](docs/netzwerk.md). Sicherheitstest: [docs/sicherheitstest.md](docs/sicherheitstest.md), Schwachstellen melden: [SECURITY.md](SECURITY.md). Signierte Releases und SBOM: [docs/releases.md](docs/releases.md). PostgreSQL und Standby-Server: [docs/standby.md](docs/standby.md).
@@ -238,6 +238,8 @@ Wiederherstellen bei gestopptem Server: `syschecker-server restore <backup.tar.g
 | Admin | zusätzlich Profile, Benutzer, Benachrichtigungen, Tokens, Hosts löschen |
 
 Benutzer verwaltest du unter **Benutzer**, die Anmeldung über LDAP/Active Directory oder SSO unter **Anmeldung (LDAP/SSO)** ([docs/anmeldung.md](docs/anmeldung.md)); lokale Konten bleiben als Notfallzugang. Operatoren lassen sich auf Hostgruppen beschränken (siehe oben). Dort steht auch das Audit-Log (Logins, Jobs, Profil- und Benutzeränderungen). Rollenwechsel, Deaktivierung und Passwortänderungen wirken sofort, auch auf bereits angemeldete Sitzungen. Der letzte aktive Admin lässt sich nicht herabstufen oder löschen.
+
+Ein Konto lässt sich in der Liste jederzeit **deaktivieren** und später wieder **aktivieren** (Rolle, Hostgruppen, 2FA und Tokens bleiben) oder mit einem **Ablaufdatum** versehen: Unter *Läuft ab* wählst du beim Anlegen oder Bearbeiten, ob das Konto zu Tag und Uhrzeit deaktiviert oder gelöscht wird. Der Ablauf steht danach unter *Jobs*.
 
 Passwort vergessen:
 

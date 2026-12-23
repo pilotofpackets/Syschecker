@@ -3,7 +3,8 @@
 Hostname = Präfix + Name + laufende Nummer, z. B. ``lx`` + ``ws`` + ``01`` = ``lxws01`` (Linux-Webserver 01).
 Das Präfix kommt aus dem Betriebssystem (Linux ``lx``, Windows ``win``) und ist änderbar. Die Nummer ist die nächste
 nach der höchsten schon vergebenen (Baupläne, Hosts, VMs in Proxmox) – Lücken werden nicht aufgefüllt, damit ein
-gelöschter Name nicht plötzlich eine andere Maschine bezeichnet. Bei fester IPv4 gibt der Bauplan einen Bereich vor
+gelöschter Name nicht plötzlich eine andere Maschine bezeichnet. Mit ``start`` beginnt die Suche bei einer selbst
+gewählten Nummer. Bei fester IPv4 gibt der Bauplan einen Bereich vor
 (von … bis); jede Maschine bekommt die nächste freie Adresse daraus (frei = in keinem Bauplan, auf keinem Host und – mit
 angebundenem IPAM – dort nicht vergeben).
 
@@ -32,7 +33,7 @@ def default_prefix(os_name: str) -> str:
 
 
 def normalize(raw: dict | None, method: str = "proxmox", os_name: str = "linux") -> dict | None:
-    """Angaben zur Serie prüfen -> {"prefix", "name", "digits", "count", "ip_end"} oder None (keine Serie)."""
+    """Angaben zur Serie prüfen -> {"prefix", "name", "digits", "count", "start", "ip_end"} oder None (keine Serie)."""
     if not raw or not raw.get("name"):
         return None
     if method not in METHODS:
@@ -46,12 +47,15 @@ def normalize(raw: dict | None, method: str = "proxmox", os_name: str = "linux")
     try:
         digits = int(raw.get("digits") or 2)
         count = int(raw.get("count") or 1)
+        start = int(raw.get("start") or 0)                   # 0 = nach der höchsten vorhandenen
     except (TypeError, ValueError):
-        raise PlanError("Serie: Stellen und Anzahl als Zahl angeben") from None
+        raise PlanError("Serie: Stellen, Anzahl und „Ab Nummer“ als Zahl angeben") from None
     if not 1 <= digits <= 4:
         raise PlanError("Serie: 1 bis 4 Stellen für die Nummer")
     if not 1 <= count <= MAX_COUNT:
         raise PlanError(f"Serie: 1 bis {MAX_COUNT} Maschinen auf einmal")
+    if not 0 <= start < 10 ** digits:
+        raise PlanError(f"Serie: „Ab Nummer“ von 1 bis {10 ** digits - 1} – für höhere Nummern mehr Stellen wählen")
     ip_end = str(raw.get("ip_end") or "").strip()
     if ip_end:
         try:
@@ -59,7 +63,7 @@ def normalize(raw: dict | None, method: str = "proxmox", os_name: str = "linux")
         except ValueError:
             raise PlanError(f"Serie: „{ip_end}“ ist keine IPv4-Adresse (Ende des IP-Bereichs)") from None
         ip_end = ip_end.split("/")[0]
-    return {"prefix": prefix, "name": name, "digits": digits, "count": count, "ip_end": ip_end}
+    return {"prefix": prefix, "name": name, "digits": digits, "count": count, "start": start, "ip_end": ip_end}
 
 
 def hostname(series: dict, number: int) -> str:
@@ -81,12 +85,13 @@ def taken_names(db: Database) -> set[str]:
 
 
 def next_numbers(db: Database, series: dict, count: int | None = None) -> list[int]:
-    """Die nächsten freien Nummern: nach der höchsten schon vergebenen der Serie (ohne Lücken aufzufüllen)."""
+    """Die nächsten freien Nummern: ab ``start``, sonst nach der höchsten schon vergebenen der Serie (ohne Lücken
+    aufzufüllen). Vergebene Nummern werden übersprungen."""
     count = count or series["count"]
     pat = re.compile(rf"^{re.escape(series['prefix'] + series['name'])}(\d+)$")
     taken = taken_names(db)
     used = [int(m.group(1)) for n in taken if (m := pat.match(n))]
-    start = (max(used) if used else 0) + 1
+    start = series.get("start") or (max(used) if used else 0) + 1
     out, n = [], start
     while len(out) < count:
         if n >= 10 ** series["digits"]:

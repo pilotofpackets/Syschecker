@@ -43,14 +43,15 @@
           <label class="field" style="flex:2 1 140px">Name<input name="s_name" id="s_name" value="{{ ser.name or '' }}" placeholder="ws" pattern="[a-z0-9]([a-z0-9\-]{0,38}[a-z0-9])?"></label>
           <label class="field" style="flex:0 1 90px">Stellen<select name="s_digits">{% for d in [1, 2, 3, 4] %}<option {{ 'selected' if (ser.digits or 2)|int == d }}>{{ d }}</option>{% endfor %}</select></label>
           {% if plan_id %}<label class="field" style="flex:0 1 90px">Nummer<input name="s_number" id="s_number" type="number" min="1" max="9999" value="{{ ser.number or '' }}" placeholder="auto"></label>
-          {% else %}<label class="field" style="flex:0 1 90px">Anzahl<input name="s_count" type="number" min="1" max="50" value="{{ ser.count or 1 }}"></label>{% endif %}
+          {% else %}<label class="field" style="flex:0 1 90px">Ab Nummer<input name="s_start" type="number" min="1" max="9999" value="{{ ser.start or '' }}" placeholder="auto"></label>
+          <label class="field" style="flex:0 1 90px">Anzahl<input name="s_count" type="number" min="1" max="50" value="{{ ser.count or 1 }}"></label>{% endif %}
         </div>
         {% if plan_id %}<div class="inline-fields mt-8">
           <label class="field" style="flex:1 1 150px">IP-Bereich der Serie von<input name="s_ip_start" value="{{ ser.ip_start or '' }}" placeholder="10.0.10.20"></label>
           <label class="field" style="flex:1 1 150px">bis<input name="s_ip_end" value="{{ ser.ip_end or '' }}" placeholder="10.0.10.49"></label>
         </div>{% endif %}
         {% if plan_id %}<div class="help">Hostname = Präfix + Name + Nummer. Leere Nummer = die nächste freie. Der IP-Bereich gilt für „Weitere Hosts dieser Serie“; die IP dieses Hosts steht unten unter Netzwerk. Ein anderer Hostname gilt für eine bestehende VM erst beim Neu aufsetzen.</div>
-        {% else %}<div class="help">Hostname = Präfix + Name + Nummer, z. B. <code>lx</code> + <code>ws</code> + <code>01</code> = <code>lxws01</code>. Das Präfix kommt aus dem Betriebssystem (Linux <code>lx</code>, Windows <code>win</code>) und ist änderbar; die Nummer vergibt syschecker – die nächste nach der höchsten vorhandenen. Bei fester IPv4 unten den IP-Bereich angeben.</div>{% endif %}
+        {% else %}<div class="help">Hostname = Präfix + Name + Nummer, z. B. <code>lx</code> + <code>ws</code> + <code>01</code> = <code>lxws01</code>. Das Präfix kommt aus dem Betriebssystem (Linux <code>lx</code>, Windows <code>win</code>) und ist änderbar; die Nummer vergibt syschecker – die nächste nach der höchsten vorhandenen, oder ab der Nummer, die du angibst (vergebene werden übersprungen). Bei fester IPv4 unten den IP-Bereich angeben.</div>{% endif %}
         <div class="series-preview" id="s_prev" aria-live="polite"></div></div>{% endif %}
       <label class="lbl" for="f_prof">Profil</label><div class="ctl"><select id="f_prof" name="profile">{% for p in profiles %}<option {{ 'selected' if plan.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select><div class="help">Basis für Pakete, Benutzer und Soll-Zustand. <a href="/profiles">Profile verwalten</a></div></div>
       {% if not host %}<label class="lbl m-pxe" for="f_mac">MAC-Adresse</label><div class="ctl m-pxe"><input id="f_mac" name="mac" value="{{ plan.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff"><div class="help">Der Netzwerkkarte, von der die Maschine bootet.</div></div>{% endif %}
@@ -146,9 +147,9 @@
     {% set ow = plan.owner or {} %}
     {{ m.sec_head('Verantwortlich', 'Wird bei jeder Maschine dieses Bauplans eingetragen (bei einer Serie bei allen), sobald sie sich meldet – wie unter Host → Verantwortlich. Leere Felder lassen den Host, wie er ist.') }}
     <div class="form-grid">
-      <label class="lbl" for="ow_team">Team</label><div class="ctl"><select id="ow_team" name="owner_team"><option value="">–</option>{% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if ow.team|string == t.id|string }}>{{ t.name }}</option>{% endfor %}</select>
+      <label class="lbl" for="ow_team">Team</label><div class="ctl"><select id="ow_team" name="owner_team" data-contact-into="ow_contact"><option value="">–</option>{% for t in all_teams %}<option value="{{ t.id }}" data-contact="{{ t.contact }}" {{ 'selected' if ow.team|string == t.id|string }}>{{ t.name }}</option>{% endfor %}</select>
         {% if not all_teams %}<div class="help">Noch keine Teams – <a href="/teams">Maschinen → Teams</a></div>{% endif %}</div>
-      <label class="lbl" for="ow_contact">Ansprechpartner</label><div class="ctl"><input id="ow_contact" name="owner_contact" value="{{ ow.contact or '' }}" placeholder="Max Muster, Tel. 123"></div>
+      <label class="lbl" for="ow_contact">Ansprechpartner</label><div class="ctl"><input id="ow_contact" name="owner_contact" value="{{ ow.contact or '' }}" placeholder="Max Muster, Tel. 123"><div class="help">Leer = Ansprechpartner des Teams.</div></div>
       <label class="lbl" for="ow_loc">Standort</label><div class="ctl"><input id="ow_loc" name="owner_location" value="{{ ow.location or '' }}" placeholder="RZ1, Rack 4"></div>
       <label class="lbl" for="ow_notes">Notiz</label><div class="ctl"><textarea id="ow_notes" name="owner_notes" rows="2">{{ ow.notes or '' }}</textarea></div>
     </div>
@@ -235,7 +236,7 @@ function seriesUpdate() {
     var m = f.querySelector('input[name=method]:checked'), os = f.querySelector('[name=os]');
     var v4 = f.querySelector('[name=ipv4_mode]');
     var st = v4 && v4.value === 'static';
-    SC.seriesPreview({prefix: f.s_prefix.value, name: f.s_name.value, digits: f.s_digits.value, count: f.s_count.value,
+    SC.seriesPreview({prefix: f.s_prefix.value, name: f.s_name.value, digits: f.s_digits.value, count: f.s_count.value, start: f.s_start.value,
       ip_start: st ? f.ipv4_address.value : '', ip_end: st ? f.ipv4_range_end.value : '',
       method: m ? m.value : 'proxmox', os: os ? os.value : 'linux'}, box);
   }, 250);

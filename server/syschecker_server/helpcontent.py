@@ -149,7 +149,8 @@ PAGES: dict[str, Page] = {
           "eigene Kanäle.",
           "Who looks after which machines? A team receives the notifications of “its” machines – by e-mail or in its "
           "own channels."),
-        steps=(T("„Neues Team“ anlegen, Mitglieder und Kanäle eintragen.", "Create a “New team”, add members and channels."),
+        steps=(T("„Neues Team“ anlegen, Mitglieder, Kanäle und Ansprechpartner eintragen.",
+                 "Create a “New team”, add members, channels and a contact."),
                T("An der Maschine oder per Gruppe das Team zuordnen.", "Assign the team on the machine or via a group.")),
         terms=("team",)),
     "/git": P("machines", T("Git-Projekte", "Git projects"),
@@ -370,6 +371,14 @@ PAGES: dict[str, Page] = {
           "dürfen alles.",
           "Who may use syschecker and what for: viewers only look, operators may start jobs, admins may do everything."),
         steps=(T("„Neuer Benutzer“: Name, Rolle und Passwort festlegen.", "“New user”: set name, role and password."),
+               T("Konto nur ausschalten: „Deaktivieren“ in der Liste, später „Aktivieren“ – Rolle, Hostgruppen und Tokens "
+                 "bleiben erhalten.",
+                 "Only switch an account off: “Disable” in the list, “Enable” later – role, host groups and tokens "
+                 "are kept."),
+               T("Zugang auf Zeit: beim Anlegen oder Bearbeiten unter „Läuft ab“ Tag und Uhrzeit setzen – das Konto wird dann "
+                 "deaktiviert oder gelöscht.",
+                 "Temporary access: when creating or editing, set a date and time under “Expires” – the account is then "
+                 "disabled or deleted."),
                T("Für Skripte persönliche API-Tokens mit Ablaufdatum nutzen.", "For scripts use personal API tokens with an expiry date.")),
         terms=("role", "token", "mfa"), role="admin"),
     "/settings/auth": P("admin", T("Anmeldung (LDAP, SSO)", "Login (LDAP, SSO)"),
@@ -656,9 +665,11 @@ FAQ: tuple = (
        "Proxmox nodes never get updates or automatic jobs."), ""),
     (T("Wie gebe ich Kollegen Zugriff?", "How do I give colleagues access?"),
      T("Verwaltung → Benutzer & Rollen → „Neuer Benutzer“. Rolle „Betrachter“ darf nur ansehen, „Operator“ darf "
-       "Aufträge starten, „Admin“ darf alles. Mit LDAP/SSO melden sich Kollegen mit dem Firmenkonto an.",
+       "Aufträge starten, „Admin“ darf alles. Mit LDAP/SSO melden sich Kollegen mit dem Firmenkonto an. Für Zugang "
+       "auf Zeit gibt es „Läuft ab“: Das Konto wird zu Tag und Uhrzeit deaktiviert oder gelöscht.",
        "Administration → Users & roles → “New user”. Role “viewer” may only look, “operator” may start jobs, “admin” "
-       "may do everything. With LDAP/SSO colleagues log in with their company account."), "/users"),
+       "may do everything. With LDAP/SSO colleagues log in with their company account. For temporary "
+       "access use “Expires”: the account is disabled or deleted on the given date and time."), "/users"),
     (T("Wie sichere ich syschecker selbst?", "How do I back up syschecker itself?"),
      T("Verwaltung → Backup: tägliche Sicherung einschalten und einen zweiten Ort eintragen (SFTP, SMB, S3 …).",
        "Administration → Backup: turn on the daily backup and add a second location (SFTP, SMB, S3 …)."),

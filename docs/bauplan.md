@@ -67,7 +67,7 @@ Nur Admins dürfen eine laufende Maschine neu aufsetzen (alle Daten darauf gehen
 
 ### Verantwortlich: Team, Ansprechpartner, Standort, Notiz
 
-Im Bauplan unter *Verantwortlich* lassen sich Team, Ansprechpartner, Standort und Notiz vorgeben. Sobald sich eine Maschine des Bauplans meldet, trägt syschecker die Werte beim Host ein – genau wie unter *Host → Verantwortlich*; bei einer Serie bei jeder Maschine. Ist der Host schon verbunden (bestehende Maschine oder späteres Bearbeiten), gilt eine Änderung sofort. Leere Felder lassen den Host, wie er ist; was am Host von Hand geändert wurde, bleibt, bis der Bauplan es wieder setzt. Das Protokoll des Bauplans nennt, was übernommen wurde.
+Im Bauplan unter *Verantwortlich* lassen sich Team, Ansprechpartner, Standort und Notiz vorgeben. Sobald sich eine Maschine des Bauplans meldet, trägt syschecker die Werte beim Host ein – genau wie unter *Host → Verantwortlich*; bei einer Serie bei jeder Maschine. Ist der Host schon verbunden (bestehende Maschine oder späteres Bearbeiten), gilt eine Änderung sofort. Leere Felder lassen den Host, wie er ist; ohne Ansprechpartner gilt der des Teams (*Maschinen → Teams*). Was am Host von Hand geändert wurde, bleibt, bis der Bauplan es wieder setzt. Das Protokoll des Bauplans nennt, was übernommen wurde.
 
 API: Feld `owner` beim Bauplan, z. B. `"owner": {"team": "Web", "contact": "Anna Muster", "location": "RZ1", "notes": "Shop"}` – Team als Name oder ID; ein unbekanntes Team wird abgelehnt.
 
@@ -87,9 +87,10 @@ Unter *Grunddaten → Benennung* „Serie – fortlaufend nummeriert“ wählen.
 - **Präfix** – kommt aus dem Betriebssystem des Bauplans (Linux `lx`, Windows `win`), änderbar (auch leer). Das Betriebssystem selbst kommt aus Profil und Template.
 - **Name** – frei, z. B. `ws`, `db`, `app`.
 - **Stellen** – wie viele Ziffern die Nummer hat (2 = `01` … `99`).
+- **Ab Nummer** – freiwillig: bei welcher Nummer die Serie beginnt, z. B. `11` für `lxws11`, `lxws12` … Leer = automatisch.
 - **Anzahl** – wie viele Hosts jetzt entstehen (bis 50).
 
-Die **Nummer** vergibt syschecker: die nächste nach der höchsten schon vergebenen der Serie – gezählt werden Baupläne, Hosts und VMs in Proxmox. Lücken werden nicht aufgefüllt, damit ein gelöschter Name nicht plötzlich eine andere Maschine bezeichnet. Bei **fester IPv4** ist die IP-Adresse der Anfang des Bereichs, dazu kommt „bis (IP-Bereich)“; jeder Host bekommt die nächste freie Adresse daraus (frei = in keinem Bauplan und auf keinem Host gemeldet). Unter den Feldern steht live, welche Hosts mit welchen IPs entstehen. Reicht der Bereich nicht oder passt etwas anderes nicht, wird **keiner** angelegt und die Eingaben bleiben stehen.
+Die **Nummer** vergibt syschecker: die nächste nach der höchsten schon vergebenen der Serie – gezählt werden Baupläne, Hosts und VMs in Proxmox. Lücken werden nicht aufgefüllt, damit ein gelöschter Name nicht plötzlich eine andere Maschine bezeichnet. Mit *Ab Nummer* bestimmst du den Anfang selbst, auch unterhalb der höchsten; schon vergebene Nummern überspringt syschecker. Bei **fester IPv4** ist die IP-Adresse der Anfang des Bereichs, dazu kommt „bis (IP-Bereich)“; jeder Host bekommt die nächste freie Adresse daraus (frei = in keinem Bauplan und auf keinem Host gemeldet). Unter den Feldern steht live, welche Hosts mit welchen IPs entstehen. Reicht der Bereich nicht oder passt etwas anderes nicht, wird **keiner** angelegt und die Eingaben bleiben stehen.
 
 Jeder Host der Serie bekommt einen eigenen, ganz normalen Bauplan (eigenes Einmal-Token, eigene VM). Proxmox-VMs entstehen parallel; syschecker hält dabei die VMIDs auseinander. Auf der Bauplan-Seite steht die Serie, und **„Weitere Hosts dieser Serie“** öffnet ein Panel: Anzahl wählen, Vorschau ansehen, erstellen – gleicher Bauplan, nächste Nummer(n), nächste freie IP(s). Serien gibt es für Proxmox-VMs und USB/ISO; bei PXE braucht jede Maschine ihre eigene MAC-Adresse.
 
@@ -100,7 +101,7 @@ Per API: `POST /api/v1/plans` mit `series` statt `hostname`; die Antwort enthäl
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"method": "proxmox", "profile": "ubuntu-26.04", "proxmox": {"node": "pve1"},
-       "series": {"prefix": "lx", "name": "ws", "digits": 2, "count": 3, "ip_end": "10.0.10.49"},
+       "series": {"prefix": "lx", "name": "ws", "digits": 2, "count": 3, "start": 11, "ip_end": "10.0.10.49"},
        "network": {"ipv4": {"mode": "static", "address": "10.0.10.20/24", "gateway": "10.0.10.1"}}}' \
   https://syschecker.lan/api/v1/plans
 ```

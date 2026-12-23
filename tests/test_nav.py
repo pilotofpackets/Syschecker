@@ -2,6 +2,8 @@
 
 import re
 
+from conftest import script_of
+
 
 def test_menu_groups_and_links(web):
     page = web.get("/dashboard").text
@@ -51,4 +53,5 @@ def test_no_full_page_reloads(web):
     tpl = Path(__file__).resolve().parents[1] / "server" / "syschecker_server" / "templates"
     assert not [p.name for p in tpl.glob("*.html") if 'http-equiv="refresh"' in p.read_text(encoding="utf-8")]
     page = web.get("/jobs").text
+    page += script_of(web, page)
     assert "SC.idle = function" in page and "keepState(targets[i], fresh)" in page and "if (!auto) location.reload()" in page

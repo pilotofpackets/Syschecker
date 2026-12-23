@@ -71,7 +71,8 @@
   <h2 style="margin:14px 0 6px;font-size:15px">Verantwortlich</h2>
   <table>
     {% if ow.team %}<tr><th>Team</th><td>{{ owner_team.name if owner_team else ow.team }}</td></tr>{% endif %}
-    {% if ow.contact %}<tr><th>Ansprechpartner</th><td>{{ ow.contact }}</td></tr>{% endif %}
+    {% if ow.contact %}<tr><th>Ansprechpartner</th><td>{{ ow.contact }}</td></tr>
+    {% elif owner_team and owner_team.contact %}<tr><th>Ansprechpartner</th><td>{{ owner_team.contact }} <span class="muted">(vom Team)</span></td></tr>{% endif %}
     {% if ow.location %}<tr><th>Standort</th><td>{{ ow.location }}</td></tr>{% endif %}
     {% if ow.notes %}<tr><th>Notiz</th><td>{{ ow.notes }}</td></tr>{% endif %}
   </table>{% endif %}

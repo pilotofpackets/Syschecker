@@ -110,7 +110,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/hosts/{host_id}/network` | viewer | Network adapters, IP addresses, open ports, SSH access and additional adapters according to the blueprint. |
 | POST | `/api/v1/hosts/{host_id}/nics` | operator | Add a network adapter afterwards: for Proxmox VMs attach it to the VM via hotplug, then set it up in the system via the agent and record it in the blueprint. |
 | POST | `/api/v1/hosts/{host_id}/nics/remove` | operator | Remove an additional adapter (MAC or name in the system); for Proxmox VMs also from the VM. Never the main adapter. |
-| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Ownership: directly assigned team, effective team (possibly via group), contact, location, notes. |
+| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Ownership: directly assigned team, effective team (possibly via a group), contact, location, notes. `effective_contact` = own contact, otherwise that of the team. |
 | PUT | `/api/v1/hosts/{host_id}/owner` | operator | Set team, contact, location and notes of the host (replaces all four fields). |
 | GET | `/api/v1/hosts/{host_id}/packages` | viewer | Get Host Packages |
 | POST | `/api/v1/hosts/{host_id}/remind` | operator | iPhone/iPad (device mode of the app): reminder via Apple Push to the device – without content (“There are open items for this device”); the app shows what to do. 409 if the device has not reported a push token or Apple P |
@@ -273,7 +273,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 |---|---|---|---|
 | GET | `/api/v1/plans` | viewer | Plans List |
 | POST | `/api/v1/plans` | operator | Create and start a build plan – same structure as the form (docs/bauplan.md), e.g. {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}}, "proxmox": {"template": 9000 |
-| GET | `/api/v1/plans/series/preview` | viewer | Which hostnames and IPs a series would get (next free numbers and addresses) – creates nothing. |
+| GET | `/api/v1/plans/series/preview` | viewer | Which hostnames and IPs a series would get (next free numbers, optionally from `start`, and addresses) – creates nothing. |
 | DELETE | `/api/v1/plans/{plan_id}` | operator | Delete only the blueprint – VM/machine remain unchanged (delete VM: DELETE /vms/{id}). |
 | GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
 | PUT | `/api/v1/plans/{plan_id}` | operator | Change a blueprint like in the form “Edit blueprint” (structure as POST /plans or GET /plans/{id}). Nothing is reinstalled (use …/rebuild or …/reinstall for that). Passwords: without a new `password` the previous hash is |
@@ -392,10 +392,10 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/tokens` | admin | All personal API tokens (without token value). |
 | DELETE | `/api/v1/tokens/{token_id}` | admin | Tokens Revoke Any |
 | GET | `/api/v1/users` | admin | Users List |
-| POST | `/api/v1/users` | admin | Users Create |
+| POST | `/api/v1/users` | admin | username, password, role, email; optional expiry: expires_at (Unix seconds) and expires_action (disable, the default, or delete). |
 | DELETE | `/api/v1/users/{username}` | admin | Users Delete |
 | GET | `/api/v1/users/{username}` | admin | Users Get |
-| PATCH | `/api/v1/users/{username}` | admin | Role, email, locked (disabled), new password, host groups, language (de, en or empty = server default) – fields not given stay unchanged. |
+| PATCH | `/api/v1/users/{username}` | admin | Role, e-mail, disabled, new password, host groups, language (de, en or empty = server default), expiry (expires_at in Unix seconds, null = never; expires_action: disable or delete) – fields not given stay unchanged. |
 | POST | `/api/v1/users/{username}/reset-2fa` | admin | Users Reset Mfa |
 | POST | `/api/v1/users/{username}/unlock` | admin | Users Unlock |
 

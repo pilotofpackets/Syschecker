@@ -21,6 +21,9 @@
       <div class="ctl"><input id="t_name" name="name" value="{{ team.name if team else '' }}" required maxlength="60" placeholder="z. B. Netzwerk"></div>
       <label class="lbl" for="t_desc">Beschreibung</label>
       <div class="ctl"><input id="t_desc" name="description" value="{{ team.description if team else '' }}" maxlength="300" placeholder="optional, z. B. Firewall, Proxys, DNS"></div>
+      <label class="lbl" for="t_contact">Ansprechpartner</label>
+      <div class="ctl"><input id="t_contact" name="contact" value="{{ team.contact if team else '' }}" maxlength="200" placeholder="Max Muster, Tel. 123">
+        <div class="help">Standard für alle Maschinen des Teams, bei denen kein eigener Ansprechpartner eingetragen ist. Ein Wechsel hier gilt sofort überall.</div></div>
     </div>
 
     <div class="form-sec">E-Mail</div>
@@ -63,6 +66,7 @@
       <div style="min-width:0;flex:1"><h2 class="vt-name">{{ t.name }}</h2>{% if t.description %}<div class="vt-sub">{{ t.description }}</div>{% endif %}</div>
       <span class="badge">{{ (t.members|length)|count('Maschine|Maschinen') }}</span></div>
     <dl class="sched-facts">
+      {% if t.contact %}<dt>Ansprechpartner</dt><dd>{{ t.contact }}</dd>{% endif %}
       <dt>Meldungen an</dt><dd>{{ t.recipients|join(', ') or '–' }}{% if t.user_list %}<div class="muted fs-sm">Mitglieder: {{ t.user_list|join(', ') }}</div>{% endif %}</dd>
       {% if t.webhooks %}<dt>Kanäle</dt><dd>{% for h in t.webhooks %}<span class="badge">{{ WEBHOOK_TYPES[h.type] }}</span> {% endfor %}</dd>{% endif %}
     </dl>

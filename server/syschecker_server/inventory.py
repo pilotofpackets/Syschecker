@@ -13,7 +13,7 @@ import json
 import re
 from datetime import date
 
-from . import eol
+from . import eol, teams
 from .api import host_status
 from .db import Database
 
@@ -39,8 +39,7 @@ def _date(ts) -> str:
 
 
 def rows(db: Database, settings, role: str = "", os_family: str = "", q: str = "") -> list[dict]:
-    from .teams import team_map
-    tmap = team_map(db)
+    tmap = teams.team_map(db)
     vms = {r["host_id"] for r in db.query("SELECT DISTINCT host_id FROM proxmox_vms WHERE host_id IS NOT NULL")}
     macs = {}
     for r in db.query("SELECT host_id, address, mac FROM ip_addresses WHERE mac IS NOT NULL AND mac != ''"):
@@ -79,7 +78,8 @@ def rows(db: Database, settings, role: str = "", os_family: str = "", q: str = "
             or next(iter((macs.get(h["id"]) or {}).values()), ""),
             "domain": win.get("domain") if win.get("part_of_domain") else "",
             "console_user": facts.get("console_user") or "",
-            "location": h.get("location") or "", "contact": h.get("contact") or "",
+            "location": h.get("location") or "", "contact": teams.contact_of(h.get("contact"), tmap.get(h["id"]))[0],
+            "own_contact": h.get("contact") or "",
             "team": (tmap.get(h["id"]) or {}).get("name") or "",
             "inventory_no": h.get("inventory_no") or "", "purchase_date": h.get("purchase_date") or "",
             "warranty_until": warranty,
@@ -181,6 +181,7 @@ def import_csv(db: Database, text: str, user: str) -> dict:
         s = ((f.get("hardware") or {}).get("serial") or (f.get("macos") or {}).get("serial") or "").strip().lower()
         if s:
             by_serial[s] = h["id"]
+    default_contact = {hid: (t.get("contact") or "").strip() for hid, t in teams.team_map(db).items()}
     done, missing, errors = 0, [], []
     for n, row in enumerate(reader, start=2):
         rec = {head[i]: v.strip() for i, v in enumerate(row) if i < len(head) and head[i] and v.strip()}
@@ -191,6 +192,8 @@ def import_csv(db: Database, text: str, user: str) -> dict:
             missing.append(rec.get("hostname") or rec.get("serial") or f"Zeile {n}")
             continue
         try:
+            if rec.get("contact") and rec["contact"] == default_contact.get(hid):
+                del rec["contact"]            # aus dem Export: Vorgabe des Teams, nicht als eigenen Wert festschreiben
             set_asset(db, hid, {k: v for k, v in rec.items() if k not in ("hostname", "serial")}, user)
             done += 1
         except ValueError as e:

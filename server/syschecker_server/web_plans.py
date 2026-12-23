@@ -98,6 +98,7 @@ def plan_from_form(form) -> dict:
                     "programs": form.getlist("win_programs") if hasattr(form, "getlist") else []},
         "series": {"prefix": form.get("s_prefix") or "", "name": form.get("s_name") or "",
                    "digits": form.get("s_digits") or 2, "count": form.get("s_count") or 1,
+                   "start": form.get("s_start") or 0,
                    "number": form.get("s_number") or "", "ip_start": form.get("s_ip_start") or "",
                    "ip_end": form.get("s_ip_end") or form.get("ipv4_range_end") or ""}
         if form.get("name_mode") == "series" else ({} if form.get("name_mode") == "single" else None),
@@ -430,13 +431,14 @@ def plan_live(plan_id: int, user: str = Depends(require_web_user), db: Database 
 
 
 @router.get("/plans/series-preview")
-def plan_series_preview(prefix: str = "", name: str = "", digits: int = 2, count: int = 1, ip_start: str = "",
-                        ip_end: str = "", method: str = "proxmox", os: str = "linux",
+def plan_series_preview(prefix: str = "", name: str = "", digits: int = 2, count: int = 1, start: str = "",
+                        ip_start: str = "", ip_end: str = "", method: str = "proxmox", os: str = "linux",
                         user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     """Vorschau im Formular: welche Namen und IPs die Serie bekäme (legt nichts an)."""
     from . import series
     try:
-        ser = series.normalize({"prefix": prefix, "name": name, "digits": digits, "count": count, "ip_end": ip_end},
+        ser = series.normalize({"prefix": prefix, "name": name, "digits": digits, "count": count, "start": start,
+                                "ip_end": ip_end},
                                method, os)
         if not ser:
             return {"items": [], "error": ""}

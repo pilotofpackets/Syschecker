@@ -110,7 +110,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/network` | viewer | Netzwerkkarten, IP-Adressen, offene Ports, SSH-Zugang und Zusatzkarten laut Bauplan. |
 | POST | `/api/v1/hosts/{host_id}/nics` | operator | Netzwerkkarte nachträglich: bei Proxmox-VMs per Hotplug an die VM hängen, dann im System per Agent einrichten und im Bauplan vermerken. |
 | POST | `/api/v1/hosts/{host_id}/nics/remove` | operator | Zusatzkarte entfernen (MAC oder Name im System); bei Proxmox-VMs auch von der VM. Nie die Hauptkarte. |
-| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen. |
+| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen. `effective_contact` = eigener Ansprechpartner, sonst der des Teams. |
 | PUT | `/api/v1/hosts/{host_id}/owner` | operator | Team, Ansprechpartner, Standort und Notizen des Hosts setzen (ersetzt alle vier Felder). |
 | GET | `/api/v1/hosts/{host_id}/packages` | viewer | Get Host Packages |
 | POST | `/api/v1/hosts/{host_id}/remind` | operator | iPhone/iPad (Gerätemodus der App): Erinnerung per Apple Push an das Gerät – ohne Inhalt („Für dieses Gerät gibt es offene Punkte“); was zu tun ist, zeigt die App. 409, wenn das Gerät kein Push-Token gemeldet hat oder App |
@@ -273,7 +273,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 |---|---|---|---|
 | GET | `/api/v1/plans` | viewer | Plans List |
 | POST | `/api/v1/plans` | operator | Bauplan anlegen und starten – Aufbau wie im Formular (docs/bauplan.md), z. B. {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}},  "proxmox": {"template": 9000, "n |
-| GET | `/api/v1/plans/series/preview` | viewer | Welche Hostnamen und IPs eine Serie bekäme (nächste freie Nummern und Adressen) – legt nichts an. |
+| GET | `/api/v1/plans/series/preview` | viewer | Welche Hostnamen und IPs eine Serie bekäme (nächste freie Nummern, wahlweise ab `start`, und Adressen) – legt nichts an. |
 | DELETE | `/api/v1/plans/{plan_id}` | operator | Nur den Bauplan löschen – VM/Maschine bleiben unverändert (VM löschen: DELETE /vms/{id}). |
 | GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
 | PUT | `/api/v1/plans/{plan_id}` | operator | Bauplan ändern wie im Formular „Bauplan bearbeiten“ (Aufbau wie POST /plans bzw. GET /plans/{id}). Nichts wird neu installiert (dafür …/rebuild bzw. …/reinstall). Passwörter: ohne neues `password` bleibt der bisherige Ha |
@@ -392,10 +392,10 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/tokens` | admin | Alle persönlichen API-Tokens (ohne Token-Wert). |
 | DELETE | `/api/v1/tokens/{token_id}` | admin | Tokens Revoke Any |
 | GET | `/api/v1/users` | admin | Users List |
-| POST | `/api/v1/users` | admin | Users Create |
+| POST | `/api/v1/users` | admin | username, password, role, email; optional Ablauf: expires_at (Unix-Sekunden) und expires_action (disable = deaktivieren, Vorgabe, oder delete = löschen). |
 | DELETE | `/api/v1/users/{username}` | admin | Users Delete |
 | GET | `/api/v1/users/{username}` | admin | Users Get |
-| PATCH | `/api/v1/users/{username}` | admin | Rolle, E-Mail, gesperrt (disabled), neues Passwort, Hostgruppen, Sprache (de, en oder leer = Standard des Servers) – nicht genannte Felder bleiben. |
+| PATCH | `/api/v1/users/{username}` | admin | Rolle, E-Mail, gesperrt (disabled), neues Passwort, Hostgruppen, Sprache (de, en oder leer = Standard des Servers), Ablauf (expires_at in Unix-Sekunden, null = nie; expires_action: disable oder delete) – nicht genannte F |
 | POST | `/api/v1/users/{username}/reset-2fa` | admin | Users Reset Mfa |
 | POST | `/api/v1/users/{username}/unlock` | admin | Users Unlock |
 

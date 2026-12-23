@@ -34,11 +34,12 @@ def _wait(db, ids):
 
 
 def test_normalize():
-    assert series.normalize({"name": "WS"}) == {"prefix": "lx", "name": "ws", "digits": 2, "count": 1, "ip_end": ""}
+    assert series.normalize({"name": "WS"}) == {"prefix": "lx", "name": "ws", "digits": 2, "count": 1, "start": 0, "ip_end": ""}
     assert series.normalize({"name": "dc"}, os_name="windows")["prefix"] == "win"
     assert series.normalize({"name": ""}) is None
     for bad, msg in (({"name": "ws", "prefix": "L X"}, "Präfix"), ({"name": "-ws"}, "Name"),
                      ({"name": "ws", "digits": 9}, "Stellen"), ({"name": "ws", "count": 99}, "50"),
+                     ({"name": "ws", "start": 100}, "1 bis 99"), ({"name": "ws", "start": -1}, "1 bis 99"),
                      ({"name": "ws", "ip_end": "kaputt"}, "IPv4")):
         with pytest.raises(hostplan.PlanError, match=msg):
             series.normalize(bad)
@@ -177,3 +178,29 @@ def test_repair_plan_converted_by_old_edit(app, web):
         (9001, 101, "pve", cid, 4, 4096, "40G")
     assert "Repariert" in fixed["log"]
     assert series.from_plan(fixed["plan"])["name"] == "ws"                  # „Weitere Hosts“ geht wieder
+
+
+def test_start_number(app, web, api, client):
+    """„Ab Nummer“: eigener Anfang, vergebene Nummern werden übersprungen; leer = nach der höchsten."""
+    db = app.state.db
+    enroll(client, "lxws12")
+    enroll(client, "lxws30")
+
+    def names(start, count=3):
+        r = web.get(f"/plans/series-preview?prefix=lx&name=ws&count={count}&start={start}").json()
+        return [i["hostname"] for i in r["items"]] or r["error"]
+    assert names("") == ["lxws31", "lxws32", "lxws33"]
+    assert names("11") == ["lxws11", "lxws13", "lxws14"]
+    assert "1 bis 99" in names("100") and "Zahl" in names("abc")
+    assert "keine" in names("98")                                            # 98, 99 – die dritte passt nicht mehr
+    assert 'name="s_start"' in web.get("/plans/new").text
+    form = dict(SERIES, ipv4_range_end="10.0.10.49")
+    r = web.post("/plans", data=plan_form(method="iso", hostname="", s_count="2", s_start="11", **form),
+                 follow_redirects=False)
+    assert r.status_code == 303
+    assert {p["hostname"] for p in db.query("SELECT hostname FROM host_plans")} == {"lxws11", "lxws13"}
+    # Fehler: Eingabe bleibt stehen
+    page = web.post("/plans", data=plan_form(method="iso", hostname="", s_count="2", s_start="500", **form)).text
+    assert "Ab Nummer“ von 1 bis 99" in page and 'name="s_start" type="number" min="1" max="9999" value="500"' in page
+    r = api.get("/api/v1/plans/series/preview?name=ws&start=5&count=1")
+    assert [i["hostname"] for i in r.json()] == ["lxws05"]

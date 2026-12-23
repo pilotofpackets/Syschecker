@@ -7,6 +7,34 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Benutzer mit Ablaufdatum:** Beim Anlegen und Bearbeiten lässt sich Tag und Uhrzeit setzen, zu der ein Konto
+  deaktiviert oder gelöscht wird (*Verwaltung → Benutzer & Rollen → Läuft ab*). Ab dann sind Anmeldung, laufende
+  Sitzungen, API-Tokens und App sofort gesperrt; der Ablauf steht unter *Jobs* und im Audit-Log, samt Hinweis auf
+  Einträge im Bereitschaftsplan und in Teams. Mindestens ein Admin bleibt immer ohne Ablaufdatum. Konten aus LDAP oder
+  SSO lassen sich nur deaktivieren. API: `expires_at`, `expires_action`.
+- **Benutzer aus- und einschalten** geht direkt in der Liste (*Deaktivieren*, *Aktivieren*); Rolle, Hostgruppen, 2FA,
+  Tokens und gekoppelte Geräte bleiben erhalten.
+
+- **Standard-Ansprechpartner je Team** (*Maschinen → Teams*): gilt für alle Maschinen des Teams ohne eigenen
+  Ansprechpartner – auf der Host-Seite („vom Team“), im Bauplan, im Inventar und in den Exporten. Ein Wechsel am Team
+  gilt sofort überall. API: `contact` am Team, `effective_contact` beim Host.
+- **Neuer Host als Serie:** *Ab Nummer* legt fest, bei welcher Nummer die Serie beginnt (leer = wie bisher die nächste
+  nach der höchsten). Vergebene Nummern werden übersprungen, die Vorschau zeigt das sofort. API: `series.start`.
+
+### Geändert
+- **Schnellere Seiten:** Das gemeinsame Skript steckt nicht mehr in jeder Seite; Skript und Stil lädt der Browser nur
+  noch einmal je Version. Dazu komprimiert syschecker seine Antworten selbst, auch ohne vorgeschalteten Caddy. Eine
+  Seite überträgt damit 6 bis 9 KB statt etwa 250 KB (unkomprimiert, mit Stil). Seiten, die eine fremde Website
+  auslöst, bleiben unkomprimiert (Schutz vor BREACH); `encode gzip` ist deshalb aus dem Caddyfile entfallen.
+- Proxmox-Abfragen mit hinterlegtem Fingerprint lesen nicht mehr bei jeder Anfrage alle Zertifizierungsstellen ein; der
+  erste Start mit SQLite legt die Tabellen in einem Schritt an.
+- Die Testsuite baut Datenbank und Routen je Testprozess nur noch einmal auf und läuft deutlich kürzer.
+
+### Behoben
+- Benutzer bearbeiten: Das Fenster zeigte bei der Sprache immer „Standard“, und die Rückkehr zu „Standard“ wurde nicht
+  gespeichert.
+
 ## [0.16.1] – 2026-12-22
 
 ### Behoben

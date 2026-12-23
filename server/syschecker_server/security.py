@@ -17,6 +17,7 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+FAIL_DELAY = 1.0                 # Sekunden Pause nach einer fehlgeschlagenen Anmeldung: bremst Raten
 PBKDF2_ROUNDS = 600_000          # OWASP-Empfehlung für PBKDF2-HMAC-SHA256
 OLD_ROUNDS = 200_000             # Hashes ohne Rundenzahl (bis 0.14.0): "pbkdf2$<salt>$<hash>"
 
@@ -54,6 +55,10 @@ def needs_rehash(stored: str) -> bool:
     """Mit weniger Runden gespeichert als heute üblich – beim nächsten Anmelden neu speichern."""
     parts = _parts(stored)
     return bool(parts) and parts[0] < PBKDF2_ROUNDS
+
+
+def slow_down() -> None:
+    time.sleep(FAIL_DELAY)
 
 
 def burn_password_time(password: str) -> None:

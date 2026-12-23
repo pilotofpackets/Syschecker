@@ -67,7 +67,7 @@ class FakePve:
         self.backups = [{"volid": "pbs:backup/vm/100/2026-10-08T02:00:00Z", "vmid": 100, "ctime": 1759888800,
                          "size": 5 << 30}]
         cert, key = tmp_path / "pve.crt", tmp_path / "pve.key"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=pve",
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2", "-subj", "/CN=pve",
                         "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
         fake = self
 

@@ -37,6 +37,7 @@ KINDS = {
     "ipam_sync": "IPAM abgleichen",
     "ipam_register": "IPAM: Adresse eintragen",
     "storagebox": "Storage Box abfragen",
+    "user_expiry": "Benutzer abgelaufen",
 }
 STATUS = {"running": "läuft", "success": "erfolgreich", "failed": "fehlgeschlagen", "cancelled": "abgebrochen"}
 STALE = 8 * 3600

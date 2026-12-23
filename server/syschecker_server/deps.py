@@ -48,7 +48,7 @@ def current_user(request: Request) -> dict | None:
     if payload and ":" in payload:
         username, _, gen = payload.rpartition(":")
         row = request.app.state.db.get_user(username)
-        if row and not row["disabled"] and str(row["session_gen"]) == gen:
+        if row and request.app.state.db.user_active(row) and str(row["session_gen"]) == gen:
             user = {"username": row["username"], "role": row["role"], "email": row["email"],
                     "mfa_method": row["mfa_method"], "theme": row.get("theme") or "",
                     "language": row.get("language") or "", "timezone": row.get("timezone") or ""}

@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, api, recovery, standby, i18n, usertz, api_admin, api_app, api_git, gitprojects, gitsets, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup,
+from . import (__version__, api, assets, recovery, standby, i18n, userexpiry, usertz, api_admin, api_app, api_git, gitprojects, gitsets, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup,
                vmmove, vmpolicy, pvemon, storagebox, trends, oncall, api_oncall, web_setup,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
                web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
@@ -143,6 +143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     scheduler.tasks.append(vulns.scheduled_task(db, settings, notifier))
     scheduler.tasks.append(vms.scheduled_task(db))
     scheduler.tasks.append(cleanup.scheduled_task(db))
+    scheduler.tasks.append(userexpiry.scheduled_task(db))
     scheduler.tasks.append(rollouts.scheduled_task(db))
     scheduler.tasks.append(updateguard.scheduled_task(db))
     scheduler.tasks.append(eol.scheduled_task(db))
@@ -273,6 +274,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # zuletzt registriert = außen: übersetzt auch die Antworten der Middlewares oben (Accept-Language: en)
     app.middleware("http")(i18n.middleware)
+    app.add_middleware(assets.Compress)             # ganz außen: packt die fertige Antwort
 
     @app.exception_handler(MfaSetupRequired)
     async def mfa_setup_redirect(request: Request, exc: MfaSetupRequired):
@@ -344,7 +346,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api_oncall.router)
     app.include_router(web_setup.router)
     app.include_router(web_setup.api_router)
-    app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+    app.include_router(assets.router)              # vor dem Verzeichnis: /static/app-<sprache>.js
+    app.mount("/static", assets.Static(directory=str(assets.STATIC)), name="static")
 
     boot_dir = Path(settings.boot_dir)
     boot_dir.mkdir(parents=True, exist_ok=True)
@@ -398,6 +401,7 @@ def cli(argv: list[str]) -> int:
                 print(f"Benutzer {username} existiert nicht")
                 return 1
             db.update_user(username, password_hash=hash_password(password), disabled=False)
+            userexpiry.clear_past(db, username)
             db.unlock_user(username)
         else:
             if db.get_user(username):

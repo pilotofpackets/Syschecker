@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**819 Routen**, davon 480 schreibend · 6 für Agents · 50 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 426 API · 337 Weboberfläche.
+**821 Routen**, davon 481 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 426 API · 338 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -56,6 +56,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/provision/{token}/nocloud/{profile}/{mac}/vendor-data` | ingest + web | Bereitstellungs-/Bauplan-Token im Pfad |
 | GET | `/provision/{token}/preseed/{profile}/{mac}` | ingest + web | Bereitstellungs-/Bauplan-Token im Pfad |
 | GET | `/static` | web | statische Dateien |
+| GET | `/static/app-{lang}.js` | web | statische Dateien |
 | GET | `/windows/agent-version` | ingest + web | öffentlich: Installer/Agent/Signatur ohne Geheimnisse (Token nur im Aufruf des Admins) |
 | GET | `/windows/install-agent.ps1` | ingest + web | öffentlich: Installer/Agent/Signatur ohne Geheimnisse (Token nur im Aufruf des Admins) |
 | GET | `/windows/syschecker-agent.ps1` | ingest + web | öffentlich: Installer/Agent/Signatur ohne Geheimnisse (Token nur im Aufruf des Admins) |
@@ -807,6 +808,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/users/tokens/{token_id}/revoke` | web | admin |
 | POST | `/users/{username}` | web | admin |
 | POST | `/users/{username}/delete` | web | admin |
+| POST | `/users/{username}/enabled` | web | admin |
 | POST | `/users/{username}/reset-2fa` | web | admin |
 | POST | `/users/{username}/unlock` | web | admin |
 | POST | `/vm-backup-targets` | web | admin |

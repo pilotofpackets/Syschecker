@@ -485,6 +485,8 @@ async def middleware(request, call_next):
     finally:
         _lang.reset(token)
         usertz.reset(tz_token)
+    if path.startswith("/static/"):
+        return response                                     # für alle gleich – der Browser soll sie behalten
     lang = getattr(request.state, "lang", lang)             # nach der Anmeldung: Sprache des Kontos
     response.headers["Content-Language"] = lang
     vary = response.headers.get("vary")

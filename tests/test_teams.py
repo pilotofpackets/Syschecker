@@ -148,3 +148,40 @@ def test_team_members_extra_addresses_and_webhooks(app, client, web, api):
         {"type": "webhook", "url": "https://hook.example/x"}]})
     assert r.status_code in (200, 201), r.text
     assert api.post("/api/v1/teams", json={"name": "Y", "member_users": ["nein"]}).status_code == 400
+
+
+def test_default_contact(app, client, web, api):
+    """Ansprechpartner des Teams gilt für Hosts ohne eigenen – auch über Gruppen, ohne in den Host kopiert zu werden."""
+    db = app.state.db
+    a, b, c = (enroll(client, n)["host_id"] for n in ("web01", "rp-01", "db01"))
+    web.post("/teams", data={"name": "Web", "contact": "Anna Muster, Tel. 42"})
+    t = teams.get_team(db, "Web")
+    assert t["contact"] == "Anna Muster, Tel. 42" and "Anna Muster" in web.get("/teams").text
+    api.put(f"/api/v1/hosts/{a}/owner", json={"team": "Web"})
+    gid = api.post("/api/v1/groups", json={"name": "Proxys", "rules": {"hostnames": ["rp-*"]}}).json()["id"]
+    api.put(f"/api/v1/groups/{gid}/team", json={"team": "Web"})
+    for hid in (a, b):
+        o = api.get(f"/api/v1/hosts/{hid}/owner").json()
+        assert (o["contact"], o["effective_contact"]) == ("", "Anna Muster, Tel. 42")
+        page = web.get(f"/hosts/{hid}").text
+        assert "Anna Muster, Tel. 42 <span" in page and "(vom Team)" in page
+    assert api.get(f"/api/v1/hosts/{c}/owner").json()["effective_contact"] == ""
+    # eigener gewinnt
+    api.put(f"/api/v1/hosts/{b}/owner", json={"contact": "Ben Beispiel"})
+    assert api.get(f"/api/v1/hosts/{b}/owner").json()["effective_contact"] == "Ben Beispiel"
+    assert "(vom Team)" not in web.get(f"/hosts/{b}").text
+    # Inventar: wirksamer Wert in Liste und CSV; der wieder eingelesene Export schreibt die Vorgabe nicht fest
+    db.execute("UPDATE hosts SET last_report = last_seen")
+    listing = web.get("/inventory.csv").content.decode("utf-8-sig")
+    assert "Anna Muster, Tel. 42" in listing and "Ben Beispiel" in listing
+    from syschecker_server import export, inventory
+    inventory.import_csv(db, listing, "admin")
+    assert db.get_host(a)["contact"] == "" and db.get_host(b)["contact"] == "Ben Beispiel"
+    header, rows = export.dataset(db, "hosts")
+    assert {r[0]: r[header.index("Ansprechpartner")] for r in rows}["web01"] == "Anna Muster, Tel. 42"
+    # Wechsel gilt sofort; PUT ohne contact (ältere App) lässt ihn stehen, leer entfernt ihn
+    assert api.put(f"/api/v1/teams/{t['id']}", json={"name": "Web", "contact": "Cem Neu"}).json()["contact"] == "Cem Neu"
+    assert api.get(f"/api/v1/hosts/{a}/owner").json()["effective_contact"] == "Cem Neu"
+    assert api.put(f"/api/v1/teams/{t['id']}", json={"name": "Web"}).json()["contact"] == "Cem Neu"
+    web.post("/teams", data={"id": str(t["id"]), "name": "Web", "contact": ""})
+    assert api.get(f"/api/v1/hosts/{a}/owner").json()["effective_contact"] == ""

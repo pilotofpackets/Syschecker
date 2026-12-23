@@ -12,7 +12,7 @@ Nachschlagen, für die Hardware-Planung und als Export für Excel oder eine Inve
 | CPU, Kerne, RAM, Speicher und Belegung | Agent |
 | Betriebssystem, Version, **Support-Ende** | Agent, Support-Ende wie unter Grundschutz (eingebaut + endoflife.date) |
 | IP, MAC, Domäne, angemeldeter Benutzer | Agent |
-| Standort, Ansprechpartner, Team | von Hand (bei Linux-Hosts auch auf der Host-Seite unter „Verantwortung“), Team auch über Gruppen |
+| Standort, Ansprechpartner, Team | von Hand (bei Linux-Hosts auch auf der Host-Seite unter „Verantwortung“), Team auch über Gruppen; ohne eigenen Ansprechpartner gilt der des Teams |
 | **Inventarnummer, Anschaffung, Garantie bis** | von Hand oder per CSV-Import |
 | Agent-Version, Status, erstmals/zuletzt gesehen, Grundschutz, Lücken, veraltete Programme | syschecker |
 

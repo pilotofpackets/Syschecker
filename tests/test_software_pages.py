@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from conftest import enroll, make_report
+from conftest import enroll, make_report, script_of
 
 
 def report(app, client, name, nginx, kernel="6.8.0-45-generic", updates=None, docker=None):
@@ -76,9 +76,10 @@ def test_software_pages(app, client, web):
 
 
 def test_form_drafts_survive_errors(web):
-    """Formulare verlieren bei einem Fehler nie die Eingaben: base.html sichert sie beim Absenden und setzt sie
+    """Formulare verlieren bei einem Fehler nie die Eingaben: _app_js.html sichert sie beim Absenden und setzt sie
     nach einer Fehlermeldung wieder ein; dynamische Zeilen (Benutzer, Netzwerkkarten) werden dafür neu angelegt."""
     page = web.get("/profiles/_new").text
+    page += script_of(web, page)
     assert "syschecker-draft" in page and "main > .flash.error" in page
     assert '<template id="user-template" data-into="users" data-counter="nextUser">' in page
     assert "password" in page.split("var KEY =", 1)[1].split(";", 1)[0]          # Passwörter werden nie gespeichert

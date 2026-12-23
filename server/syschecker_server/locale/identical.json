@@ -1,4 +1,8 @@
 [
+ "/static/app-{lang}.js",
+ "Accept-Encoding",
+ "Content-Encoding",
+ "Content-Length",
  "Cannot fast-forward to multiple branches",
  "Secret",
  "main [data-once], dialog[open], .modal-backdrop.open, header details[open]",

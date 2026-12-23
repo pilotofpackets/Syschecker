@@ -92,7 +92,7 @@ def _dataset(db: Database, kind: str, group: str | None, tz, host_ids, role: str
                   "Support-Ende", "Updates gesperrt", "Grundschutz (Punkte)", "Team", "Ansprechpartner", "Standort",
                   "Zuletzt gesehen", "Rolle"]
         rows = []
-        from .teams import team_map
+        from .teams import contact_of, team_map
         tmap = team_map(db)
         for h in hosts:
             found = eol.eol_for(db, h["os_id"], h["os_version"], h.get("os_pretty") or "") if h.get("os_id") else None
@@ -102,7 +102,8 @@ def _dataset(db: Database, kind: str, group: str | None, tz, host_ids, role: str
                          h["vuln_count"] or 0, h["health_crit"] or 0, h["health_warn"] or 0,
                          found[0] if found else "", "ja" if h["update_lock"] else "nein",
                          "" if h.get("baseline_score") is None else h["baseline_score"],
-                         (tmap.get(h["id"]) or {}).get("name", ""), h.get("contact") or "", h.get("location") or "",
+                         (tmap.get(h["id"]) or {}).get("name", ""), contact_of(h.get("contact"), tmap.get(h["id"]))[0],
+                         h.get("location") or "",
                          _dt(h["last_seen"], tz), "Client" if h.get("role") == "client" else "Server"])
         return header, rows
     if kind == "updates":

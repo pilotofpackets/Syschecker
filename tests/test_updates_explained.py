@@ -199,7 +199,7 @@ def test_deferred_updates_stay_deferred_after_vuln_match_and_restart(app, client
     h = db.get_host(hid)
     assert (h["update_count"], h["held_count"]) == (0, 2)
     page = web.get(f"/hosts/{hid}?tab=updates").text
-    assert "tab-warn" not in page.split('class="tabs"')[1].split("</div>")[0]           # Reiter nicht orange
+    assert f'<a href="/hosts/{hid}?tab=updates" class="active">Updates' in page               # Reiter nicht orange
     assert '<div class="note" style="margin:10px 0"><strong>2 Updates zurückgehalten' in page
 
 

@@ -3,6 +3,7 @@ Zwischenablage (Auftrag pve_restore_fetch), daraus entsteht die Test-VM, danach 
 
 import os
 import sys
+import time
 
 from syschecker_server import backuptargets, restoretest, vmpolicy, vms
 from test_pve_nodes import pve_node
@@ -45,7 +46,10 @@ def plan(db, tid):
 def test_external_restore_test_fetches_tests_and_cleans_up(app, web, client, pve, monkeypatch):  # noqa: F811
     db, tid, hid, a = setup(app, web, client)
     mark_set_up(db, tid, hid)
-    monkeypatch.setattr(restoretest, "_sleep", lambda s: None)
+    late = [0.0]                                    # Uhr vorstellen statt die Frist von 60 s abzuwarten
+    clock = time.time
+    monkeypatch.setattr(restoretest.time, "time", lambda: clock() + late[0])
+    monkeypatch.setattr(restoretest, "_sleep", lambda s: late.__setitem__(0, late[0] + s))
     seen = {}
 
     def agent_does_it(db_, jid, timeout=0):

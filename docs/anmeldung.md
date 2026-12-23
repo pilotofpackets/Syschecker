@@ -46,6 +46,6 @@ Sicherheit: PKCE (S256), `state` und `nonce`; das ID-Token kommt direkt vom Toke
 
   Ist die Liste leer, dürfen Operatoren alle Hosts steuern. Sobald Zeilen eingetragen sind, steuert ein Konto **nur** die Hostgruppen seiner Verzeichnisgruppen – ohne Treffer keine (ansehen darf es weiterhin alles). Admins sind nie eingeschränkt.
 
-Rolle, Hostgruppen und Passwort von Verzeichniskonten lassen sich unter *Benutzer* nicht von Hand ändern (sie würden beim nächsten Login überschrieben); deaktivieren und löschen geht. Ein lokales Konto in ein Verzeichniskonto umwandeln: lokales Konto löschen, dann mit dem Firmenkonto anmelden.
+Rolle, Hostgruppen und Passwort von Verzeichniskonten lassen sich unter *Benutzer* nicht von Hand ändern (sie würden beim nächsten Login überschrieben); deaktivieren (auch zu einem Ablaufdatum) und löschen geht. Ein gelöschtes Verzeichniskonto entsteht beim nächsten Anmelden neu – zum Sperren also deaktivieren. Ein lokales Konto in ein Verzeichniskonto umwandeln: lokales Konto löschen, dann mit dem Firmenkonto anmelden.
 
 Benötigte Verbindungen: syschecker-Server → LDAP-Server 636/tcp (bzw. 389 mit StartTLS), → Identity Provider 443/tcp. Die Browser der Benutzer müssen den Identity Provider erreichen.

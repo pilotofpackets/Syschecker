@@ -35,6 +35,7 @@ async def team_save(request: Request, user: str = Depends(web_role("admin")), db
     tid = int(form.get("id")) if str(form.get("id") or "").isdigit() else None
     try:
         data = teams.clean({"name": form.get("name"), "description": form.get("description"),
+                            "contact": form.get("contact"),
                             "emails": form.getlist("emails"), "member_users": form.getlist("member_users"),
                             "webhook_type": form.getlist("webhook_type"), "webhook_url": form.getlist("webhook_url"),
                             "slack_webhook": form.get("slack_webhook")},

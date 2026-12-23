@@ -14,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from . import (adminops, auth_ext, backup, baseline, enrollment, eol, forward, health, i18n, mfa, notify, offsite, vulns,
-               usertz, web_server, windows)
+               userexpiry, usertz, web_server, windows)
 from .db import ROLES, Database
 from .deps import api_role, api_user, get_db, get_settings
 from .provisioning import base_url, default_profile_name
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/v1", tags=["admin"])
 ADMIN = api_role("admin")
 
 USER_FIELDS = ("username", "role", "email", "disabled", "created_at", "last_login", "mfa_method", "failed_logins",
-               "locked_until", "host_groups", "source", "language")
+               "locked_until", "host_groups", "source", "language", "expires_at", "expires_action")
 
 
 # --------------------------------------------------------------------------
@@ -116,9 +116,11 @@ def users_list(user: str = Depends(ADMIN), db: Database = Depends(get_db)):
 
 @router.post("/users", status_code=201)
 def users_create(body: dict = Body(...), user: str = Depends(ADMIN), db: Database = Depends(get_db)):
+    """username, password, role, email; optional Ablauf: expires_at (Unix-Sekunden) und expires_action (disable =
+    deaktivieren, Vorgabe, oder delete = löschen)."""
     try:
         name = adminops.create_user(db, user, _str(body, "username"), _str(body, "password"), _str(body, "role", "viewer"),
-                                    _str(body, "email"))
+                                    _str(body, "email"), userexpiry.from_api(body))
     except ValueError as e:
         raise _bad(e)
     return _user_out(db.get_user(name))
@@ -132,7 +134,8 @@ def users_get(username: str, user: str = Depends(ADMIN), db: Database = Depends(
 @router.patch("/users/{username}")
 def users_update(username: str, body: dict = Body(...), user: str = Depends(ADMIN), db: Database = Depends(get_db)):
     """Rolle, E-Mail, gesperrt (disabled), neues Passwort, Hostgruppen, Sprache (de, en oder leer = Standard des
-    Servers) – nicht genannte Felder bleiben."""
+    Servers), Ablauf (expires_at in Unix-Sekunden, null = nie; expires_action: disable oder delete) – nicht genannte
+    Felder bleiben."""
     row = _user_or_404(db, username)
     groups = body.get("host_groups")
     if groups is not None and (not isinstance(groups, list) or not all(isinstance(g, str) for g in groups)):
@@ -141,7 +144,7 @@ def users_update(username: str, body: dict = Body(...), user: str = Depends(ADMI
     disabled = _bool(body, "disabled", bool(row["disabled"]))
     try:
         adminops.update_user(db, user, username, role, _str(body, "email", row["email"] or ""), disabled,
-                             _str(body, "password"), groups)
+                             _str(body, "password"), groups, userexpiry.from_api(body, row))
         if "language" in body:
             adminops.set_user_language(db, user, username, _str(body, "language"))
     except ValueError as e:

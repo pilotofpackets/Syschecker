@@ -2,6 +2,16 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Benutzer{% endblock %}
 {% block content %}
+{# Ablaufdatum: Aktion wählen, dann Tag und Uhrzeit (userexpiry.py) #}
+{% macro expiry_fields(u, ext=False) %}
+  <input type="hidden" name="expires_set" value="1">
+  <label class="dfield"><span class="dlabel">Läuft ab</span><select name="expires_action" data-fields>
+    <option value="">nie</option>
+    {% for k, v in EXPIRY_ACTIONS.items() if not (ext and k == 'delete') %}<option value="{{ k }}" {{ 'selected' if u and u.expires_at and u.expires_action == k }}>{{ v }}</option>{% endfor %}</select>
+    {% if ext %}<span class="help">Löschen geht hier nicht: Das Konto entstünde beim nächsten Anmelden aus dem Verzeichnis neu.</span>{% endif %}</label>
+  <label class="dfield" data-for="disable delete"><span class="dlabel">Tag und Uhrzeit</span><input type="datetime-local" name="expires" value="{{ u.expires_at|dtlocal if u and u.expires_at }}" required>
+    <span class="help">Ab diesem Zeitpunkt sind Anmeldung, Sitzungen, API-Tokens und App sofort gesperrt.</span></label>
+{% endmacro %}
 {% call m.page_head('Benutzer & Rollen', 'Wer syschecker benutzen darf und was. Konten aus LDAP oder SSO entstehen beim ersten Anmelden von selbst – lokale Konten sind der Notfallzugang.') %}
   <button type="button" data-open="dlg-newuser">＋ Neuer Benutzer</button>
 {% endcall %}
@@ -20,10 +30,13 @@
       <td>{{ u.email or '–' }}</td>
       <td>{% if u.disabled %}<span class="badge">deaktiviert</span>{% elif (u.locked_until or 0) > now %}<span class="badge crit">gesperrt bis {{ u.locked_until|dt }}</span>
           <form class="inline" method="post" action="/users/{{ u.username }}/unlock"><button class="small secondary" type="submit">entsperren</button></form>
-        {% elif u.failed_logins %}<span class="muted fs-sm">{{ (u.failed_logins)|count('Fehlversuch|Fehlversuche') }}</span>{% else %}<span class="badge ok">aktiv</span>{% endif %}</td>
+        {% elif u.failed_logins %}<span class="muted fs-sm">{{ (u.failed_logins)|count('Fehlversuch|Fehlversuche') }}</span>{% else %}<span class="badge ok">aktiv</span>{% endif %}
+        {% if u.expires_at %}<div class="muted fs-sm">{% if u.expires_at > now %}{{ 'wird gelöscht am' if u.expires_action == 'delete' else 'läuft ab am' }}{% else %}abgelaufen am{% endif %} {{ u.expires_at|dt }}</div>{% endif %}</td>
       <td>{% if u.mfa_method %}<span class="badge ok">{{ 'TOTP' if u.mfa_method == 'totp' else 'E-Mail' }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
       <td>{{ u.last_login|dt }}</td>
-      <td class="nowrap" style="text-align:right"><button type="button" class="small secondary" data-open="dlg-u-{{ loop.index }}">Bearbeiten</button></td>
+      <td class="nowrap" style="text-align:right">
+        {% if not me %}<form class="inline" method="post" action="/users/{{ u.username }}/enabled">{% if u.disabled %}<input type="hidden" name="enabled" value="1"><button class="small" type="submit">Aktivieren</button>{% else %}<button class="small secondary" type="submit" title="Konto ausschalten – alle Einstellungen bleiben für später erhalten">Deaktivieren</button>{% endif %}</form>{% endif %}
+        <button type="button" class="small secondary" data-open="dlg-u-{{ loop.index }}">Bearbeiten</button></td>
     </tr>
     {% endfor %}
   </table>
@@ -40,12 +53,14 @@
       {{ m.chips('host_groups', host_groups|map(attribute='name')|list, mine, 'keine Gruppen angelegt') }}
       <span class="help">Keine Gruppe gewählt = alle Hosts. Ansehen dürfen alle Benutzer alles.</span>{% endif %}</div>
   <label class="dfield"><span class="dlabel">E-Mail</span><input name="email" type="email" value="{{ u.email }}"><span class="help">Für Benachrichtigungen und den 2FA-Code per E-Mail.</span></label>
-  <label class="dfield"><span class="dlabel">Sprache</span><select name="language">
+  <label class="dfield"><span class="dlabel">Sprache</span><input type="hidden" name="language_set" value="1"><select name="language">
     <option value="" {{ 'selected' if not u.language }}>Standard ({{ LANG_NAMES[default_language] }})</option>
     {% for code, name in LANG_NAMES.items() %}<option value="{{ code }}" {{ 'selected' if u.language == code }}>{{ name }}</option>{% endfor %}</select></label>
   {% if not ext %}<label class="dfield"><span class="dlabel">Neues Passwort</span><input name="password" type="password" minlength="10" placeholder="leer = unverändert" autocomplete="new-password"></label>
   {% else %}<div class="dfield"><span class="dlabel">Passwort</span><span class="help">wird im Verzeichnis verwaltet</span></div>{% endif %}
-  {% if not me %}<label class="choice"><input type="checkbox" name="disabled" value="1" {{ 'checked' if u.disabled }}><span><strong>Konto deaktivieren</strong><small>Keine Anmeldung mehr, Tokens gelten nicht mehr.</small></span></label>{% endif %}
+  {% if not me %}{{ expiry_fields(u, ext) }}
+  {% elif u.expires_at %}<div class="dfield"><span class="dlabel">Läuft ab</span><span>{{ u.expires_at|dt }} <span class="help">(eigenes Konto) – ändert ein anderer Admin</span></span></div>{% endif %}
+  {% if not me %}<label class="choice"><input type="checkbox" name="disabled" value="1" {{ 'checked' if u.disabled }}><span><strong>Konto deaktivieren</strong><small>Anmeldung, Tokens und App sind gesperrt, bis du es wieder aktivierst. Einstellungen bleiben erhalten.</small></span></label>{% endif %}
   {% if u.mfa_method or not me %}<div class="dfield"><span class="dlabel">Weitere Aktionen</span><div style="display:flex;gap:8px;flex-wrap:wrap">
     {% if u.mfa_method %}<button class="small secondary" type="submit" formaction="/users/{{ u.username }}/reset-2fa" formnovalidate data-confirm="2FA von {{ u.username }} zurücksetzen? Der Benutzer muss sie neu einrichten.">2FA zurücksetzen</button>{% endif %}
     {% if not me %}<button class="small danger" type="submit" formaction="/users/{{ u.username }}/delete" formnovalidate data-confirm="Benutzer {{ u.username }} löschen?">Benutzer löschen</button>{% endif %}
@@ -130,5 +145,6 @@
   <label class="dfield"><span class="dlabel">Passwort</span><input name="password" type="password" required minlength="10" autocomplete="new-password"><span class="help">Mindestens 10 Zeichen.</span></label>
   <label class="dfield"><span class="dlabel">Rolle</span><select name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   <label class="dfield"><span class="dlabel">E-Mail</span><input name="email" type="email"><span class="help">Für Benachrichtigungen (optional).</span></label>
+  {{ expiry_fields(none) }}
 {% endcall %}
 {% endblock %}

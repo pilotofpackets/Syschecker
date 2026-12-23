@@ -75,9 +75,10 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
         log.warning("SSO-Anmeldung: %s", e)
         db.audit(None, "login.sso_failed", f"{ip}: {e}"[:300])
         return _fail(request, f"SSO-Anmeldung fehlgeschlagen: {e}")
-    if row["disabled"]:
-        db.audit(row["username"], "login.failed", f"{ip}: Konto deaktiviert")
-        return _fail(request, "Dein Konto ist in syschecker deaktiviert")
+    if not db.user_active(row):
+        db.audit(row["username"], "login.failed", f"{ip}: Konto {'deaktiviert' if row['disabled'] else 'abgelaufen'}")
+        return _fail(request, "Dein Konto ist in syschecker deaktiviert" if row["disabled"] else
+                     "Dein Konto in syschecker ist abgelaufen – wende dich an einen Admin")
     resp = _start_session(request, row, local_path(flow.get("next")), settings, via_page=True)
     resp.delete_cookie(FLOW_COOKIE, path="/login/sso")
     return resp
