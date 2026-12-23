@@ -109,6 +109,12 @@ def ping(address: str, method: str, timeout: float = 1.0) -> float | None:
     return None
 
 
+def reach(address: str, method: str) -> float | None:
+    """Wie ``ping``, fragt aber ein zweites Mal nach: ein einzelnes verlorenes Paket heißt nicht „keine Antwort“."""
+    rtt = ping(address, method)
+    return ping(address, method) if rtt is None else rtt
+
+
 VM_DOWN_AFTER = 60       # Sekunden ohne Ping-Antwort, bis eine VM ohne Agent als nicht erreichbar gemeldet wird
 
 
@@ -137,7 +143,7 @@ class Pinger:
     def run_vms(self, now: int | None = None) -> int:
         now = now or int(time.time())
         vms = self.vm_targets()
-        results = list(self.pool.map(lambda v: (v, ping(v["ip"], self.method)), vms))
+        results = list(self.pool.map(lambda v: (v, reach(v["ip"], self.method)), vms))
         for vm, rtt in results:
             key = (vm["cluster_id"], vm["vmid"])
             if rtt is None:
@@ -167,7 +173,7 @@ class Pinger:
             log.exception("Fehler beim Ping der VMs")
         hosts = self.targets()
         now = int(time.time())
-        results = list(self.pool.map(lambda h: (h["id"], ping(h["primary_ip"], self.method)), hosts))
+        results = list(self.pool.map(lambda h: (h["id"], reach(h["primary_ip"], self.method)), hosts))
         with self.db.tx() as c:
             for host_id, rtt in results:
                 if rtt is None:

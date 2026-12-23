@@ -47,8 +47,18 @@ def test_pinger_updates_hosts(app, client):
         return   # keine ICMP-Möglichkeit in dieser Umgebung
     assert p.run_once() == 1
     row = app.state.db.one("SELECT ping_ms, ping_ok_at FROM hosts")
-    assert row["ping_ok_at"] and row["ping_ms"] is not None and row["ping_ms"] < 100
+    assert row["ping_ok_at"] and row["ping_ms"] is not None and row["ping_ms"] < 1000      # Obergrenze = Wartezeit
     app.state.db.execute("UPDATE hosts SET primary_ip = '10.255.255.1'")
     p.run_once()
     row = app.state.db.one("SELECT ping_ms, ping_checked_at FROM hosts")
     assert row["ping_ms"] is None and row["ping_checked_at"]
+
+
+def test_single_lost_packet_is_not_unreachable(monkeypatch):
+    answers = [None, 0.4]
+    monkeypatch.setattr(pinger, "ping", lambda *a, **k: answers.pop(0))
+    assert pinger.reach("10.0.0.5", "ping") == 0.4 and not answers
+    answers[:] = [0.0, 5]                                          # 0,0 ms ist eine Antwort
+    assert pinger.reach("10.0.0.5", "ping") == 0.0 and answers == [5]
+    answers[:] = [None, None]
+    assert pinger.reach("10.0.0.5", "ping") is None

@@ -65,7 +65,7 @@ def test_ping_for_vms_without_agent(app, web, pve, monkeypatch):
             events.append(kind)
     p = pinger.Pinger(db)
     p.method, p.notifier = "socket", N()
-    answers = iter([1.5, None, None, 2.0])
+    answers = iter([1.5, None, None, None, None, 2.0])     # ohne Antwort wird je Runde zweimal gefragt
     monkeypatch.setattr(pinger, "ping", lambda ip, method, timeout=1.0: next(answers))
     p.run_vms(now=1000)
     assert vms.get_vm(db, cid, 100)["ping_ms"] == 1.5
