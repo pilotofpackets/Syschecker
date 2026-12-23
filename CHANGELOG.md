@@ -36,6 +36,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ### Behoben
 - Benutzer bearbeiten: Das Fenster zeigte bei der Sprache immer „Standard“, und die Rückkehr zu „Standard“ wurde nicht
   gespeichert.
+- **Ping:** Hatte der Server mehr als 1024 Dateien und Verbindungen offen (viele Agents, viele Browser), galt jede
+  Maschine als „keine Antwort“, ohne Fehler im Protokoll. Die Grenze gibt es nicht mehr.
 - Ping: Ein einzelnes verlorenes Paket gilt nicht mehr als „keine Antwort“ – syschecker fragt sofort ein zweites Mal nach.
 
 ## [0.16.1] – 2026-12-22

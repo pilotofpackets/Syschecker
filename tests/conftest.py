@@ -102,18 +102,18 @@ def app(tmp_path, request, empty_db):
         secure_cookies=False,
     )
     application = create_app(settings)
-    if TEST_PG:
-        def close():
-            db = application.state.db
-            # nur mit Sperre schließen: Ein Hintergrund-Thread, der die Verbindung gerade benutzt, liest sonst an der
-            # Verbindung des nächsten Tests mit (gleiche Dateinummer, „got no result from the query“)
-            for conn, lock in ((db.conn, db.lock), (db._ro, db._ro_lock)):
-                if conn is not None:
-                    got = lock.acquire(timeout=10)
-                    conn.close()
-                    if got:
-                        lock.release()
-        request.addfinalizer(close)
+
+    def close():
+        db = application.state.db
+        # nur mit Sperre schließen: Ein Hintergrund-Thread, der die Verbindung gerade benutzt, liest sonst an der
+        # Verbindung des nächsten Tests mit (gleiche Dateinummer, „got no result from the query“)
+        for conn, lock in ((db.conn, db.lock), (getattr(db, "_ro", None), getattr(db, "_ro_lock", None))):
+            if conn is not None:
+                got = lock.acquire(timeout=10)
+                conn.close()
+                if got:
+                    lock.release()
+    request.addfinalizer(close)
     return application
 
 

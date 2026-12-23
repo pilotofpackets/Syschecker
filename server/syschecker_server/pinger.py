@@ -52,6 +52,8 @@ def _packet(ident: int, seq: int) -> bytes:
 def _ping_socket(address: str, timeout: float, kind: int) -> float | None:
     sock = socket.socket(socket.AF_INET, kind, socket.IPPROTO_ICMP)
     try:
+        waiter = select.poll()                  # nicht select(): das scheitert, sobald 1024 Dateien/Verbindungen offen sind
+        waiter.register(sock, select.POLLIN)
         ident, seq = os.getpid() & 0xFFFF, _next_seq()
         start = time.monotonic()
         sock.sendto(_packet(ident, seq), (address, 0))
@@ -60,8 +62,7 @@ def _ping_socket(address: str, timeout: float, kind: int) -> float | None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
-            ready, _, _ = select.select([sock], [], [], remaining)
-            if not ready:
+            if not waiter.poll(max(1, remaining * 1000)):
                 return None
             data, src = sock.recvfrom(1024)
             if kind == socket.SOCK_RAW:

@@ -62,3 +62,17 @@ def test_single_lost_packet_is_not_unreachable(monkeypatch):
     assert pinger.reach("10.0.0.5", "ping") == 0.0 and answers == [5]
     answers[:] = [None, None]
     assert pinger.reach("10.0.0.5", "ping") is None
+
+
+def test_ping_with_many_open_files():
+    """Mehr als 1024 offene Dateien/Verbindungen (viele Agents): früher bekam dann keine Maschine mehr eine Antwort."""
+    import resource
+    method = pinger.detect_method()
+    if not method or resource.getrlimit(resource.RLIMIT_NOFILE)[0] < 1500:
+        return
+    keep = [open("/dev/null") for _ in range(1100)]
+    try:
+        assert pinger.reach("127.0.0.1", method) is not None
+    finally:
+        for f in keep:
+            f.close()
