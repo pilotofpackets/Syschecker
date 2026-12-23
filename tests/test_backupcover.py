@@ -104,10 +104,31 @@ def test_external_target_only_counts(app, web, pve):
     assert states["fresh"] == "ok" and states["offsite"] == "ok", row["gaps"]
     assert row["last_storage"] == "Storage Box" and "noch nie gesichert" not in " ".join(row["gaps"])
     # die lokale Kopie in der Zwischenablage (cloud-backup) ist kein zweiter Ort: Storage Box allein = 1 Ort
-    _set_backups(db, vm, ("cloud-backup", 0.5))
+    _set_backups(db, vm, ("cloud-backup", 0.25))
     row = backupcover.overview(db)["vms"][0]
     places = next(c for c in row["checks"] if c["key"] == "places")
-    assert places["state"] == "warn" and places["detail"].startswith("1 Ort: Storage Box")
-    assert "Zwischenablage cloud-backup zählt nicht" in places["detail"]
+    assert places["state"] == "warn" and places["detail"] == "bisher nur an einem (Storage Box)"
+    # … und nie „letzte Sicherung“: neuer als am Ziel heißt, der Upload ist gescheitert (oder läuft noch)
+    assert row["last_storage"] == "Storage Box" and row["waiting"]["storage"] == "cloud-backup"
+    fresh = next(c for c in row["checks"] if c["key"] == "fresh")
+    assert fresh["state"] == "warn" and "nicht am Ziel angekommen" in fresh["detail"]
+    assert "cloud-backup ·" not in web.get("/backups").text
+    v = vms.get_vm(db, vm["cluster_id"], vm["vmid"])
+    assert v["last_backup"]["external"] and v["last_backup"]["storage"] == "externes Ziel" and len(v["backups"]) == 1
+    # nur in der Zwischenablage, nie am Ziel angekommen: nicht gesichert – mit Alarm
+    db.execute("DELETE FROM vm_policy_runs")
+    row = backupcover.overview(db)["vms"][0]
+    fresh = next(c for c in row["checks"] if c["key"] == "fresh")
+    assert fresh["state"] == "crit" and "am Ziel ist nichts angekommen" in fresh["detail"] and row["last"] is None
+    cfg = dict(vmbackup.health.config(db), vm_backup_days=2)
+    assert any(v["vmid"] == vm["vmid"] for v in vmbackup.evaluate(db, cfg))
+    assert "noch nie gesichert" in web.get("/backups").text
+    # ist der Storage zugleich selbst ein Ziel, zählt er als Ort
+    web.post("/vm-backup-targets", data={"name": "Lokal", "type": "pve", "storage": "cloud-backup"})
+    row = backupcover.overview(db)["vms"][0]
+    assert row["last_storage"] == "cloud-backup" and row["storages"] == ["cloud-backup"]
+    db.execute("DELETE FROM vm_backup_targets WHERE name = 'Lokal'")
+    db.execute("INSERT INTO vm_policy_runs(policy_id, ts, vm, ok, message) VALUES(?, ?, ?, 1, 'ok')",
+               (pid, int(time.time()) - 18 * 3600, f"Standort A/{vm['vmid']} {vm['name']}"))
     assert not any(v["vmid"] == vm["vmid"] for v in vmbackup.evaluate(db, dict(vmbackup.health.config(db),
                                                                                vm_backup_days=2)))

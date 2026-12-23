@@ -341,3 +341,139 @@ def test_restic_check_removes_stale_locks_first(env, tmp_path):
     i_check = next(i for i, c in enumerate(calls) if c.startswith("check"))
     assert calls[i_check - 1] == "unlock" and "syschecker-check: OK" in out, calls
     assert not any("--remove-all" in c for c in calls)                    # nie fremde, laufende Sperren
+
+
+# -- Zwischenablage leeren und Platz vorher prüfen ----------------------------
+
+def _files(tmp_path):
+    return sorted(p.name for p in (tmp_path / "dump").iterdir())
+
+
+NAME = "vzdump-qemu-100-2026_11_11-01_00_00"
+
+
+def _side_files(tmp_path, notes="syschecker-Plan Nachts"):
+    dump = tmp_path / "dump"
+    (dump / f"{NAME}.log").write_text("log")
+    (dump / f"{NAME}.vma.zst.notes").write_text(notes)
+    other = dump / "vzdump-qemu-1001-2026_11_11-01_00_00.vma.zst"             # andere VM, ähnlicher Name
+    other.write_bytes(b"y")
+    return other.name
+
+
+def test_staging_emptied_after_upload(env, tmp_path):
+    other = _side_files(tmp_path)
+    rc, out = env["run"]("backup-end", RCLONE_CONF)
+    assert rc == 0 and _files(tmp_path) == [other], out
+
+
+def test_staging_emptied_when_upload_fails(env, tmp_path):
+    other = _side_files(tmp_path)
+    rc, out = env["run"]("backup-end", RCLONE_CONF, FAKE_TRUNC="1")
+    assert rc != 0 and "FEHLER" in out and _files(tmp_path) == [other], out
+
+
+@pytest.mark.parametrize("mode", ["MODE=borg\nREPO=ssh://u@h/./r\nKEEP=7\n",
+                                  "MODE=restic\nREPO=s3:https://x/b\nKEEP=7\nPASSFILE=/dev/null\n"])
+def test_staging_emptied_when_borg_or_restic_fail(env, tmp_path, mode):
+    other = _side_files(tmp_path)
+    (tmp_path / "bin" / "restic").write_text("#!/bin/bash\necho 'Fatal: no space left' >&2\nexit 1\n")
+    rc, out = env["run"]("backup-end", mode)
+    assert rc != 0 and _files(tmp_path) == [other], out
+
+
+def test_foreign_backup_and_local_target_stay(env, tmp_path):
+    """Gescheiterter Upload einer fremden Sicherung: bleibt. KEEPLOCAL=1 (selbst ein Ziel): bleibt immer."""
+    _side_files(tmp_path, notes="von Hand")
+    before = _files(tmp_path)
+    env["run"]("backup-end", RCLONE_CONF, FAKE_TRUNC="1")
+    assert _files(tmp_path) == before
+    rc, out = env["run"]("backup-end", RCLONE_CONF + "KEEPLOCAL=1\n")
+    assert rc == 0 and _files(tmp_path) == before, out
+    env["run"]("job-end", RCLONE_CONF + "KEEPLOCAL=1\n", DUMPDIR=str(tmp_path / "dump"))
+    assert _files(tmp_path) == before
+
+
+def test_safety_backup_is_removed_when_upload_fails(env, tmp_path):
+    """„vor Neu-Aufsetzen“: scheitert der Upload, bricht der Vorgang ab – auch dann bleibt nichts liegen."""
+    other = _side_files(tmp_path, notes="syschecker: vor Neu-Aufsetzen von x")
+    env["run"]("backup-end", RCLONE_CONF, FAKE_TRUNC="1")
+    assert _files(tmp_path) == [other]
+
+
+def test_log_end_removes_log_of_deleted_backup(env, tmp_path):
+    dump = tmp_path / "dump"
+    other = _side_files(tmp_path)
+    env["run"]("log-end", RCLONE_CONF)
+    assert f"{NAME}.log" in _files(tmp_path)                                   # Sicherung noch da: Protokoll bleibt
+    (dump / f"{NAME}.vma.zst").unlink()
+    env["run"]("log-end", RCLONE_CONF)
+    assert _files(tmp_path) == [other]
+
+
+def test_job_end_sweeps_only_old_own_leftovers(env, tmp_path):
+    dump = tmp_path / "dump"
+    (dump / f"{NAME}.vma.zst").unlink()
+    old = "vzdump-qemu-101-2026_10_01-01_00_00"
+    for name, notes in ((old, "syschecker-Plan Nachts"), ("vzdump-qemu-102-2026_10_01-01_00_00", "geholt"),
+                        ("vzdump-qemu-103-2026_10_01-01_00_00", "syschecker: vor Neu-Aufsetzen von x")):
+        (dump / f"{name}.vma").write_text("x")
+        (dump / f"{name}.vma.notes").write_text(notes)
+    (dump / "vzdump-qemu-104-2026_10_01-01_00_00.vma.dat").write_text("halb")
+    (dump / ".syschecker-fetch-99999.d").mkdir()
+    (dump / ".syschecker-upload.abc").write_text("x")
+    (dump / "vzdump-qemu-105-1970_01_01-00_00_00.vma").write_text("Test")
+    n = len(_files(tmp_path))
+    env["run"]("job-end", RCLONE_CONF, DUMPDIR=str(dump))
+    assert len(_files(tmp_path)) == n                                          # alles jünger als ein Tag
+    # ctime lässt sich nicht zurückdatieren: für den Test die Altersgrenze im Skript auf „sofort“ stellen
+    hook = tmp_path / "hook.sh"
+    text = hook.read_text()
+    assert text.count("-cmin +1440") == 2
+    hook.write_text(text.replace("-cmin +1440", "-cmin -1440"))
+    env["run"]("job-end", RCLONE_CONF, DUMPDIR=str(dump))
+    assert _files(tmp_path) == ["vzdump-qemu-102-2026_10_01-01_00_00.vma", "vzdump-qemu-102-2026_10_01-01_00_00.vma.notes",
+                                "vzdump-qemu-103-2026_10_01-01_00_00.vma", "vzdump-qemu-103-2026_10_01-01_00_00.vma.notes",
+                                "vzdump-qemu-105-1970_01_01-00_00_00.vma"]
+
+
+SPACE_RESTIC = r'''#!/bin/bash
+echo "$*" >> LOG
+case "$*" in
+  *prune*) echo 900000000000 > FREE ;;
+  *snapshots*) echo '[{"summary":{"data_added_packed": 5000000000}}]' ;;
+esac
+'''
+SPACE_CONF = "MODE=restic\nREPO=rclone:box:pve\nKEEP=7\nPASSFILE=/dev/null\n"
+
+
+def _space(tmp_path, free, prune_helps=False):
+    log, val = tmp_path / "r.log", tmp_path / "free"
+    val.write_text(str(free))
+    text = SPACE_RESTIC.replace("LOG", str(log)).replace("FREE", str(val) if prune_helps else "/dev/null")
+    (tmp_path / "bin" / "restic").write_text(text)
+    (tmp_path / "bin" / "rclone").write_text(
+        f"#!/bin/bash\necho \"{{\\\"total\\\": 1000000000000, \\\"free\\\": $(cat {val})}}\"\n")
+    return lambda: log.read_text() if log.exists() else ""
+
+
+def test_backup_start_refuses_when_target_is_full(env, tmp_path):
+    calls = _space(tmp_path, 9830400)
+    rc, out = env["run"]("backup-start", SPACE_CONF)
+    assert rc == 1 and "FEHLER Ziel voll: frei 9 MiB, gebraucht werden etwa 5.7 GiB – nicht gesichert" in out
+    assert "prune" in calls()                                                 # erst aufräumen …
+    n = calls().count("prune")
+    env["run"]("backup-start", SPACE_CONF)
+    assert calls().count("prune") == n                                        # … aber nicht bei jeder VM
+    assert env["run"]("backup-start", SPACE_CONF + "KEEPLOCAL=1\n")[0] == 0   # bleibt ohnehin lokal: sichern
+
+
+def test_backup_start_goes_on_after_cleanup_or_with_room(env, tmp_path):
+    _space(tmp_path, 9830400, prune_helps=True)
+    assert env["run"]("backup-start", SPACE_CONF)[0] == 0
+    calls = _space(tmp_path, 700000000000)
+    (tmp_path / "r.log").unlink()
+    rc, out = env["run"]("backup-start", SPACE_CONF)
+    assert rc == 0 and "FEHLER" not in out and "prune" not in calls()
+    (tmp_path / "bin" / "rclone").write_text("#!/bin/bash\nexit 1\n")         # Ziel verrät nichts: sichern
+    assert env["run"]("backup-start", SPACE_CONF)[0] == 0

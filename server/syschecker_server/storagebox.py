@@ -142,6 +142,15 @@ def _key(tid: int) -> str:
     return f"storagebox:{int(tid)}"
 
 
+def set_token(db: Database, t: dict, token: str) -> None:
+    """Token am Ziel speichern (die übrigen Einstellungen bleiben). ValueError bei falschem Format."""
+    token = (token or "").strip()
+    if not TOKEN_RE.match(token):
+        raise ValueError("Hetzner-API-Token: so einfügen, wie die Hetzner Console es anzeigt (ohne Leerzeichen)")
+    cfg = dict(t["cfg"], hetzner_token=token)
+    db.execute("UPDATE vm_backup_targets SET config = ? WHERE id = ?", (json.dumps(cfg), t["id"]))
+
+
 def refresh(db: Database, t: dict, notifier=None, by: str = "") -> dict | None:
     """Für ein Ziel mit Token abfragen und speichern. -> gespeicherter Stand (mit ``error`` bei Fehler) oder None.
     Von Hand (``by`` gesetzt) als Aufgabe unter Jobs – die Abfrage alle 30 Minuten nicht (wie beim IPAM-Abgleich)."""

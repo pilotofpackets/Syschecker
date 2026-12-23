@@ -187,6 +187,7 @@ def delete(db: Database, tid: int) -> None:
     db.execute("DELETE FROM backup_target_space WHERE target_id = ?", (tid,))
     db.execute("DELETE FROM settings WHERE key = ?", (f"target_space_level:{tid}",))
     db.execute("DELETE FROM settings WHERE key = ?", (f"storagebox:{tid}",))
+    db.execute("DELETE FROM settings WHERE key = ?", (f"staging:{tid}",))
 
 
 def _h(b) -> str:

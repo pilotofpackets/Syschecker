@@ -3,7 +3,7 @@
 {% block title %}Paketsuche{% endblock %}
 {% block content %}
 {% set ttl %}Suche „{{ job.params.query }}“{% endset %}
-{% set meta %}{{ m.jobstatus(job.status) }} <span class="muted">auf <a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a>{% if res.manager %} ({{ res.manager }}){% endif %} · <a href="/jobs/{{ job.id }}">Job #{{ job.id }}</a></span>{% endset %}
+{% set meta %}{{ m.jobstatus(job.status) }} <span class="muted">auf <a href="/hosts/{{ job.host_id }}">{{ job.hostname }}</a>{% if res.manager %} ({{ res.manager }}){% endif %}</span> {{ m.joblink(job.id) }}{% endset %}
 {{ m.page_head(ttl, 'Paketquellen des Referenzhosts – nur gelesen, installiert wird nichts.', back=('/package-catalog', 'Paketkatalog'), meta=meta) }}
 
 {% if not done %}
@@ -15,7 +15,7 @@
 {% elif job.status == 'cancelled' %}
 {{ m.empty_state('⏹', 'Suche abgebrochen', 'Der Suchauftrag wurde abgebrochen, bevor der Agent ein Ergebnis gemeldet hat.', '/package-catalog', 'Neue Suche', role='viewer', who='') }}
 {% elif job.status != 'success' %}
-{% call m.hint('', 'warn', 'Suche fehlgeschlagen') %}Der Agent konnte nicht suchen. Ausgabe unter <a href="/jobs/{{ job.id }}">Job #{{ job.id }}</a>.{% endcall %}
+{% call m.hint('', 'warn', 'Suche fehlgeschlagen') %}Der Agent konnte nicht suchen. {{ m.joblink(job.id) }}{% endcall %}
 <pre class="cmd fs-sm">{{ (job.output or '')[-1500:] }}</pre>
 {% elif not res['items'] %}
 {{ m.empty_state('🔍', 'Nichts gefunden', 'In den Paketquellen von ' ~ job.hostname ~ ' gibt es kein Paket mit „' ~ job.params.query ~ '“ im Namen. Anderen Begriff versuchen – oder erst „Paketquellen aktualisieren“ auf dem Host, falls die Listen alt sind.', '/package-catalog', 'Neue Suche', role='viewer', who='') }}

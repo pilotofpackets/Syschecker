@@ -27,7 +27,7 @@
         <p>Auf einem Proxmox-Node als root ausführen (Proxmox → Node → Shell). Die Sicherung landet in der Zwischenablage <strong>{{ t.cfg.via_storage }}</strong>:</p>
         <pre class="mono">{{ commands(it) }}</pre>
         <form method="post" action="/vms/sync" class="inline"><input type="hidden" name="back" value="{{ ('/vms/' ~ vms[vm_id].cluster_id ~ '/' ~ vm_id ~ '#dlg-restore') if vms.get(vm_id) else '/vms' }}"><button class="small" type="submit">Backups in Proxmox neu einlesen{{ ' und Wiederherstellen öffnen' if vms.get(vm_id) }}</button></form>
-        <p class="muted">Danach{% if vms.get(vm_id) %} auf der <a href="/vms/{{ vms[vm_id].cluster_id }}/{{ vm_id }}#dlg-restore">Seite der VM</a>{% else %} auf der Seite der VM{% endif %} unter <strong>Wiederherstellen → Aus Backup wiederherstellen</strong> diesen Stand wählen – als neue VM oder anstelle der bestehenden. Am besten vor dem nächsten Sicherungslauf: Proxmox behält in der Zwischenablage je VM nur die letzte Sicherung.</p>
+        <p class="muted">Danach{% if vms.get(vm_id) %} auf der <a href="/vms/{{ vms[vm_id].cluster_id }}/{{ vm_id }}#dlg-restore">Seite der VM</a>{% else %} auf der Seite der VM{% endif %} unter <strong>Wiederherstellen → Aus Backup wiederherstellen</strong> diesen Stand wählen – als neue VM oder anstelle der bestehenden. Danach die Datei wieder löschen: bei <em>VM-Sicherung → Ziele</em> mit <strong>Zwischenablage leeren</strong> – sie belegt sonst Platz auf dem Node.</p>
       </div>
     </details>
     {% endfor %}
@@ -40,14 +40,15 @@
 <section class="panel" id="platz" aria-labelledby="platz-h">
   <h2 class="mt-0" id="platz-h">Platz am Ziel</h2>
   {% if not space %}
-  <p class="muted">Noch nicht gemeldet. Der Proxmox-Node meldet den Platz am Ende jedes Sicherungslaufs mit diesem Ziel – Voraussetzung ist die <a href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a> auf dem aktuellen Stand (Agent ab 0.11.24).</p>
+  <p class="muted">Noch nicht gemeldet. Der Proxmox-Node meldet den Platz am Ende jedes Sicherungslaufs mit diesem Ziel – Voraussetzung ist die Einrichtung auf den Nodes auf dem aktuellen Stand (Agent ab 0.11.37).</p>
+  <p class="m-0"><a class="btn small" href="/vm-backup-targets/{{ t.id }}/setup">Nodes einrichten</a></p>
   {% else %}
   <dl class="sched-facts">
     <dt>Sicherungen belegen</dt><dd>{{ space.used|bytes if space.used is not none else '–' }}{% if t.type in ('borg', 'restic') %} <span class="muted">(dedupliziert und komprimiert)</span>{% endif %}</dd>
     <dt>Speicher am Ziel</dt><dd>{% if space.total %}{{ space.pct|round|int }} % belegt · frei {{ space.free|bytes }} von {{ space.total|bytes }}
       <div class="muted fs-sm">Quelle: {{ {'api': 'Hetzner-API (gebuchte Größe, wie Hetzner abrechnet)', 'df': 'df auf der Storage Box (SSH, Port 23)', 'about': 'Abfrage beim Ziel (rclone about)'}.get(space.source, 'Abfrage beim Ziel') }}</div>
       {% elif space.box %}<span class="warn-text">nicht bekannt – Hetzner-API: {{ space.box.error }}</span>
-      {% elif space.is_box %}<span class="muted">noch unbekannt – über SFTP meldet die Storage Box ihre gebuchte Größe nicht. {% if can('admin') %}<a href="/vm-policies?target={{ t.id }}">Hetzner-API-Token eintragen</a>{% else %}Ein Admin kann ein Hetzner-API-Token eintragen{% endif %} (oder in der Hetzner Console die SSH-Unterstützung der Box einschalten).</span>
+      {% elif space.is_box %}<span class="muted">noch unbekannt – über SFTP meldet die Storage Box ihre gebuchte Größe nicht. Dafür ein Hetzner-API-Token hinterlegen (oder in der Hetzner Console die SSH-Unterstützung der Box einschalten).</span><div class="mt-8"><button type="button" class="small" data-open="dlg-hetzner-{{ t.id }}">Hetzner-API-Token hinterlegen</button></div>
       {% else %}<span class="muted">Gesamtgröße und freien Platz meldet dieses Ziel nicht (z. B. S3)</span>{% endif %}</dd>
     {% if space.box and space.box.fresh %}
     <dt>davon Dateien</dt><dd>{{ space.box.size_data|bytes }} <span class="muted">(alles auf der Box, auch außerhalb des Repositorys)</span></dd>
@@ -56,7 +57,8 @@
     <dt>Prognose</dt><dd>{% if space.forecast_days is not none %}<span class="{{ 'warn-text' if space.level != 'ok' else '' }}">voll in ~{{ space.forecast_days|round|int }} Tagen</span>{% elif space.total %}<span class="muted">stabil oder noch zu wenig Daten (ab 3 Tagen)</span>{% else %}–{% endif %}</dd>
     <dt>Stand</dt><dd>{{ space.ts|dt }}{% if space.box and space.box.ok_ts %} <span class="muted">· Hetzner-API zuletzt {{ space.box.ok_ts|ago }}</span>{% endif %}</dd>
   </dl>
-  {% if space.box %}<form method="post" action="/vm-backup-targets/{{ t.id }}/storagebox" class="inline"><button class="secondary small">Storage Box jetzt abfragen</button></form>{% endif %}
+  {% if space.box %}<form method="post" action="/vm-backup-targets/{{ t.id }}/storagebox" class="inline"><button class="secondary small">Storage Box jetzt abfragen</button></form> <button type="button" class="small secondary" data-open="dlg-hetzner-{{ t.id }}">Hetzner-API-Token ändern</button>{% endif %}
+  {% if space.is_box %}{% with next = '/vm-backup-targets/' ~ t.id ~ '/restore#platz' %}{% include "_hetzner_token.html" %}{% endwith %}{% endif %}
   {% if space.box and space.box.fresh and space.box.snapshots %}
   <h3 class="sub-title">Snapshots der Storage Box</h3>
   <table>

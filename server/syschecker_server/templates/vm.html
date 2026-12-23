@@ -24,7 +24,7 @@
   <table class="snap-table mt-10">
     <tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th>{% if can('admin') %}<th><span class="sr-only">Aktionen</span></th>{% endif %}</tr>
     {% for s in vm.snapshots|reverse %}{% set fl = snap_flags.get(s.name) %}
-    <tr><td><div class="snap-name"><span class="mono">{{ s.name }}</span>{% if s.name.startswith('sc-auto-') %} <span class="badge">automatisch vor Update</span>{% elif s.name.startswith('sc-guard-') %} <span class="badge">geprüftes Update</span>{% endif %}{% if fl %} <span class="badge warn">{{ {'orphan': 'verwaist', 'stale': 'liegen geblieben', 'stuck': 'Sicherung hängen geblieben', 'old': fl.age_days ~ ' Tage alt'}[fl.kind] }}</span>{% endif %}</div>
+    <tr><td><div class="snap-name"><span class="mono">{{ s.name }}</span>{% if s.name.startswith("sc-auto-") %} <span class="badge">automatisch vor Update</span>{% elif s.name.startswith('sc-guard-') %} <span class="badge">geprüftes Update</span>{% endif %}{% if fl %} <span class="badge warn">{{ {'orphan': 'verwaist', 'stale': 'liegen geblieben', 'stuck': 'Sicherung hängen geblieben', 'old': fl.age_days ~ ' Tage alt'}[fl.kind] }}</span>{% endif %}</div>
         {% if fl %}<div class="help snap-why">{{ fl.reason }}</div>{% endif %}</td>
       <td>{{ s.time|dt }}</td>
       <td class="muted">{{ s.description or '–' }}</td>
@@ -36,6 +36,9 @@
     {% endfor %}
   </table>
   {% else %}<p class="muted" style="margin:10px 0 0">Keine Snapshots.</p>{% endif %}
+  {% if snap_rules %}<dl class="sched-facts mt-12">
+    {% for r in snap_rules %}<dt>{{ r.label }}</dt><dd>{{ r.count }} von höchstens {{ r.keep }}{% if r.max_days %}, längstens {{ (r.max_days)|count('Tag|Tage') }}{% endif %} <span class="muted">– {% if not r.enabled %}Plan ist aus, es wird nichts gelöscht{% elif r.count >= r.keep %}der nächste ersetzt den ältesten{% else %}danach ersetzt der nächste den ältesten{% endif %}</span></dd>{% endfor %}
+  </dl>{% endif %}
   <p class="help" style="margin:10px 0 0"><code>sc-auto-</code> legt das Sicherheitsnetz vor Updates an, <code>sc-guard-</code> vor Docker-/Git-Updates. Zurücksetzen und Löschen dürfen Admins.</p>
 </div>
 {% if can('operator') %}
@@ -80,9 +83,9 @@
   {% if backup_plans %}
   <p class="muted fs-13" style="margin:10px 0 0">Automatisch gesichert durch {% for x in backup_plans %}<a href="/vm-policies#plaene">„{{ x.name }}“</a> ({{ x.time }}{{ ', aus' if not x.enabled }}) → {{ x.t1.name if x.t1 else '?' }}{% if x.t2 %} + {{ x.t2.name }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}.</p>
   {% else %}
-  <p class="muted fs-13" style="margin:10px 0 0">Kein Sicherungsplan enthält diese VM. {% if can('admin') %}<a href="/vm-policies?edit=new">Plan anlegen</a> – auch nur für diese eine VM („einzelne VMs auswählen“).{% endif %}</p>
+  <p class="muted fs-13" style="margin:10px 0 0">Kein Sicherungsplan enthält diese VM. {% if can('admin') %}Ein Plan geht auch nur für diese eine VM („einzelne VMs auswählen“). <a class="btn small" href="/vm-policies?edit=new">Plan anlegen</a>{% endif %}</p>
   {% endif %}
-  {% if not backup_targets %}<p class="muted fs-13" style="margin:6px 0 0">Noch keine Sicherungsziele – {% if can('admin') %}<a href="/vm-policies?target=new">Ziel anlegen</a>{% else %}ein Admin legt sie unter Proxmox → Sicherung an{% endif %}.</p>{% endif %}
+  {% if not backup_targets %}<p class="muted fs-13" style="margin:6px 0 0">{% if can('admin') %}Noch keine Sicherungsziele. <a class="btn small" href="/vm-policies?target=new">Ziel anlegen</a>{% else %}Noch keine Sicherungsziele – ein Admin legt sie unter Proxmox → Sicherung an.{% endif %}</p>{% endif %}
 </div>
 {% if can('operator') and backup_targets %}
 {% call m.drawer('dlg-backup', 'VM ' ~ vm.vmid ~ ' jetzt sichern', 'Einmalig, zusätzlich zu den Plänen – nichts Vorhandenes wird aufgeräumt', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/backup', submit='Jetzt sichern') %}
@@ -98,7 +101,8 @@
   <div class="toolbar m-0"><h2 class="m-0">Wiederherstellen</h2>
     {% if can('operator') and vm.backups %}<button type="button" data-open="dlg-restore">↺ Aus Backup wiederherstellen</button>{% endif %}</div>
   {% if restores|selectattr('status', 'equalto', 'running')|list %}<meta name="sc-refresh" content="5">{% endif %}
-  {% if not vm.backups %}<p class="muted" style="margin:8px 0 0">Keine Backups dieser VM in Proxmox gefunden. Sicherungen einrichten: <a href="/vm-policies">Proxmox → Sicherung</a>.</p>
+  {% if not vm.backups and vm.last_backup and vm.last_backup.external %}<p class="muted" style="margin:8px 0 0">Die letzte Sicherung ({{ vm.last_backup.time|ago }}) liegt am externen Ziel {{ vm.last_backup.storage }}. Zum Zurückspielen zuerst dort den Stand holen.{% if can('admin') %} <a class="btn small secondary" href="/vm-policies#ziele">Sicherungsziele</a>{% endif %}</p>
+  {% elif not vm.backups %}<p class="muted" style="margin:8px 0 0">Keine Backups dieser VM in Proxmox gefunden. <a class="btn small secondary" href="/vm-policies">Sicherung einrichten</a></p>
   {% elif not restores %}<p class="muted" style="margin:8px 0 0">{{ (vm.backups|length)|count('Backup|Backups') }} vorhanden, zuletzt {{ vm.backups[-1].time|ago }}. Zurückspielen geht als neue VM (die bestehende bleibt unberührt) oder über die bestehende VM.</p>{% endif %}
   {% if restores %}
   <div class="rowlist mt-10" style="--rl-cols: auto minmax(0, 1.3fr) minmax(0, 1.6fr) auto">
@@ -279,14 +283,14 @@
 <div class="panel danger-zone">
   <h2 class="mt-0">Gefährlicher Bereich</h2>
   <p class="muted" style="margin:0 0 12px">Löschen und Neu-Aufsetzen entfernen alle Daten auf dieser VM (Festplatte und Snapshots).
-    {% if vm.backups %}Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</p>
+    {% if vm.last_backup %}Letztes Backup: {{ vm.last_backup.time|dt }} ({{ vm.last_backup.storage }}).{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</p>
   <div class="btn-row">
     {% if plan_row %}<button type="button" class="danger secondary" data-open="dlg-rebuild">Komplett neu aufsetzen</button>{% endif %}
     <button type="button" class="danger" data-open="dlg-delete">VM löschen</button>
   </div>
 </div>
 {% call m.drawer('dlg-delete', 'VM ' ~ vm.vmid ~ ' löschen', vm.name, action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/delete', confirm='VM ' ~ vm.vmid ~ ' (' ~ vm.name ~ ') samt Festplatten und Snapshots unwiderruflich löschen?', submit='VM löschen', danger=true) %}
-  <div class="flash error" style="margin:0 0 12px"><strong>Alle Daten auf dieser VM sind danach weg</strong> (Festplatte und Snapshots). Vorhandene Backups im Backup-Speicher bleiben erhalten.{% if not vm.backups %} Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
+  <div class="flash error" style="margin:0 0 12px"><strong>Alle Daten auf dieser VM sind danach weg</strong> (Festplatte und Snapshots). Vorhandene Backups im Backup-Speicher bleiben erhalten.{% if not vm.last_backup %} Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
   <div class="fields">
     <label class="field">Zum Bestätigen den Namen der VM eintragen: <strong>{{ vm.name or vm.vmid }}</strong><input name="confirm_name" required autocomplete="off"></label>
   </div>

@@ -179,6 +179,12 @@ def prune(settings, keep_days: int) -> list[str]:
     backups = list_backups(settings)
     cutoff = time.time() - keep_days * 86400
     removed = []
+    for p in backup_dir(settings).glob("tmp*"):       # Kopie eines abgebrochenen Backups (Absturz, Stromausfall)
+        if p.is_dir() and p.stat().st_mtime < time.time() - 86400:
+            shutil.rmtree(p, ignore_errors=True)
+    for p in backup_dir(settings).glob("*.partial"):
+        if p.stat().st_mtime < time.time() - 86400:
+            p.unlink(missing_ok=True)
     for b in backups[KEEP_MIN:]:
         if b["mtime"] < cutoff:
             (backup_dir(settings) / b["name"]).unlink(missing_ok=True)

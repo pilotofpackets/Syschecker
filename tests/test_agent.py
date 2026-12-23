@@ -594,3 +594,78 @@ def test_heartbeat_while_long_job_runs(monkeypatch):
     assert n >= 2 and set(pings) == {"/api/v1/agent/ping"}
     _t.sleep(0.15)
     assert len(pings) == n and not hb.thread.is_alive()          # nach dem Job: Schluss
+
+
+# -- Bauplan: Paketlisten, needrestart, Reste -----------------------------------
+
+def test_apt_refresh_waits_for_the_lists_lock(monkeypatch):
+    """„apt update“ wartet nicht selbst auf die Sperre der Listen (frische VM: cloud-init holt sie gerade)."""
+    lock = (100, "", "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 7 (apt-get)")
+    answers, slept = [lock, lock, (0, "ok", "")], []
+    monkeypatch.setattr(agent, "run", lambda *a, **k: answers.pop(0))
+    assert agent.AptBackend().refresh(sleep=slept.append)[0] == 0 and slept == [5, 5]
+    clock = iter(range(0, 10000, 400))
+    monkeypatch.setattr(agent, "run", lambda *a, **k: lock)
+    assert agent.AptBackend().refresh(sleep=slept.append, clock=lambda: next(clock))[0] == 100      # irgendwann Schluss
+
+
+def test_install_retries_when_lists_were_not_loaded(monkeypatch):
+    monkeypatch.setattr(agent, "protect_from_needrestart", lambda: None)
+    offline = (0, "", "W: Failed to fetch http://archive/InRelease  Could not resolve 'archive'\n"
+                      "W: Some index files failed to download. They have been ignored, or old ones used instead.")
+
+    class B(agent.PackageBackend):
+        name = "apt"
+
+        def __init__(self, bad):
+            self.bad, self.installs = bad, 0
+
+        def refresh(self):
+            self.bad -= 1
+            return offline if self.bad >= 0 else (0, "", "")
+
+        def install(self, packages):
+            self.installs += 1
+            return (0, "ok", "") if self.bad < 0 else (100, "", "E: Unable to locate package qemu-guest-agent")
+    b, slept = B(2), []
+    assert agent.install_packages(b, ["qemu-guest-agent"], sleep=slept.append)[0] == 0
+    assert b.installs == 3 and slept == [20, 20]
+    b = B(99)                                                                   # bleibt offline: Grund steht dabei
+    rc, _, err = agent.install_packages(b, ["qemu-guest-agent"], sleep=slept.append)
+    assert rc == 100 and b.installs == 4 and "Paketlisten nicht vollständig aktualisiert" in err and "Failed to fetch" in err
+    b = B(0)                                                                    # Listen gut, Name falsch: kein Warten
+    b.install = lambda p: (100, "", "E: Unable to locate package gibtsnicht")
+    slept.clear()
+    rc, _, err = agent.install_packages(b, ["gibtsnicht"], sleep=slept.append)
+    assert rc == 100 and slept == [] and "Paketlisten" not in err
+
+
+def test_needrestart_leaves_the_agent_alone(tmp_path):
+    path = tmp_path / "conf.d" / "syschecker-agent.conf"
+    agent.protect_from_needrestart(str(path))
+    assert not path.exists()                                                    # kein needrestart: nichts anlegen
+    path.parent.mkdir()
+    agent.protect_from_needrestart(str(path))
+    assert "override_rc" in path.read_text() and "syschecker-agent" in path.read_text()
+
+
+def test_apt_leaves_no_package_files():
+    assert "APT::Keep-Downloaded-Packages=false" in agent.AptBackend.APT_OPTS
+
+
+def test_compose_update_removes_replaced_images():
+    deleted = []
+
+    class C:
+        def get(self, url):
+            if url.startswith("/containers"):
+                return [{"ImageID": "sha256:new"}, {"ImageID": "sha256:shared"}]
+            return [{"Id": "sha256:old", "RepoTags": None, "Size": 5 << 20}, {"Id": "sha256:shared", "RepoTags": []},
+                    {"Id": "sha256:tagged", "RepoTags": ["app:1"]}, {"Id": "sha256:foreign", "RepoTags": []},
+                    {"Id": "sha256:new", "RepoTags": ["app:latest"]}]
+
+        def request(self, method, url, timeout=None):
+            deleted.append((method, url))
+            return 200, []
+    out = agent.drop_old_images(C(), {"sha256:old", "sha256:shared", "sha256:tagged"})
+    assert deleted == [("DELETE", "/images/sha256:old")] and "5 MB" in out

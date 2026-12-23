@@ -17,7 +17,7 @@
   </table>
   <p class="muted fs-sm" style="margin-bottom:0">Grenzwerte: Platte ab {{ c.disk_warn }} %{% if c.disk_warn_free_gb %} und unter {{ c.disk_warn_free_gb }} GB frei{% endif %} Warnung, ab {{ c.disk_crit }} %{% if c.disk_crit_free_gb %} und unter {{ c.disk_crit_free_gb }} GB frei{% endif %} kritisch · Zertifikate {{ c.cert_warn }}/{{ c.cert_crit }} Tage vorher
     {% if c.mem_warn %}· RAM ab {{ c.mem_warn }} %{% endif %}{% if c.load_warn %} · Last ab {{ c.load_warn }} je Kern{% endif %}
-    {% if can('admin') %}· <a href="/settings/health">ändern</a>{% endif %}</p>
+    {% if can('admin') %}<a class="btn small secondary" href="/settings/health">Ändern</a>{% endif %}</p>
 </div>
 
 <div class="cols">

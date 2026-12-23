@@ -43,7 +43,7 @@
       <div class="rl-main"><div class="muted fs-sm">Laufzeit</div><div class="fs-13" {% if v.status == 'running' and v.uptime %}title="läuft seit {{ (now_ts - v.uptime)|dt }}"{% endif %}>{% if v.status == 'running' and v.uptime %}{{ v.uptime|duration }}{% else %}<span class="muted">–</span>{% endif %}</div></div>
       <div>{% if v.status == 'running' %}<div class="meter {{ 'crit' if (v.cpu_pct or 0) >= 90 else 'warn' if (v.cpu_pct or 0) >= 75 else 'ok' }}"><i style="width:{{ v.cpu_pct }}%"></i></div>{% endif %}<div class="meter-l">CPU {% if v.status == 'running' %}{{ v.cpu_pct }} % · {% endif %}{{ (v.maxcpu)|count('Kern|Kerne') }}</div></div>
       <div>{% if v.status == 'running' %}<div class="meter {{ 'crit' if (v.mem_pct or 0) >= 95 else 'warn' if (v.mem_pct or 0) >= 85 else 'ok' }}"><i style="width:{{ v.mem_pct }}%"></i></div>{% endif %}<div class="meter-l">RAM {% if v.status == 'running' %}{{ v.mem_pct }} % · {% endif %}{{ v.maxmem|bytes }}</div></div>
-      <div class="rl-main"><div class="muted fs-sm">Backup</div><div class="fs-13">{% if v.backups %}{{ v.backups[-1].time|ago }}{% else %}<span class="muted">–</span>{% endif %}</div></div>
+      <div class="rl-main"><div class="muted fs-sm">Backup</div><div class="fs-13">{% if v.last_backup %}<span title="{{ v.last_backup.storage }}">{{ v.last_backup.time|ago }}</span>{% else %}<span class="muted">–</span>{% endif %}</div></div>
       <div class="rl-actions">{% if can('operator') %}{% for what in (['shutdown', 'reboot'] if v.status == 'running' else ['start']) %}
         <form class="inline" method="post" action="/vms/{{ v.cluster_id }}/{{ v.vmid }}/action" data-confirm="{{ v.name }}: {{ ACTIONS[what] }}?"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="back" value="/vms"><button class="small secondary" type="submit">{{ ACTIONS[what] }}</button></form>{% endfor %}{% endif %}</div>
     </div>
@@ -59,7 +59,7 @@
       <div class="rl-main"><div class="rl-title">📦 {{ t.name }} <span class="muted mono fs-sm" style="font-weight:400">{{ t.vmid }}</span></div>
         <div class="rl-sub">{{ m.os_badge(t.ostype, t.kind, t.os_name) }}</div></div>
       <div class="rl-main"><div>{{ t.cluster }}</div><div class="rl-sub">Node {{ t.node }}</div></div>
-      <div class="rl-main"><div>{{ (t.maxcpu)|count('Kern|Kerne') }} · {{ t.maxmem|bytes }}</div><div class="rl-sub">{% if t.backups %}Backup {{ t.backups[-1].time|ago }}{% else %}kein Backup{% endif %}</div></div>
+      <div class="rl-main"><div>{{ (t.maxcpu)|count('Kern|Kerne') }} · {{ t.maxmem|bytes }}</div><div class="rl-sub">{% if t.last_backup %}Backup {{ t.last_backup.time|ago }}{% else %}kein Backup{% endif %}</div></div>
       <span class="rl-chev" aria-hidden="true">›</span>
     </a>
     {% else %}<div class="rl-empty">Keine Templates gefunden. Neue Templates (Cloud-Images) legt man unter <a href="/settings/proxmox">Proxmox → Einrichtung</a> an.</div>{% endfor %}

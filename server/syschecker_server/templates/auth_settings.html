@@ -62,7 +62,7 @@
       <div class="sub-sep"></div>
       <label class="lbl" for="a_map">Hostgruppen<small>für Operatoren und Betrachter</small></label><div class="ctl">{{ m.pair_rows('row-gmap', 'Gruppe im Verzeichnis', 'Hostgruppe', 'team-web', 'Webserver oder * für alle') }}<textarea data-list data-label="+ Zuordnung hinzufügen" data-row="row-gmap" data-sep=" | " id="a_map" name="group_map" class="mono" placeholder="team-web | Webserver&#10;team-proxy | Reverse-Proxys&#10;linux-ops | *">{{ cfg.group_map }}</textarea>
         <div class="help">Links die Gruppe im Verzeichnis, rechts die Hostgruppe; <code>*</code> = alle Hosts. Leer = alle dürfen alle Hosts steuern. Sobald etwas eingetragen ist, steuert ein Konto nur die Hostgruppen seiner Verzeichnisgruppen. Admins sind nie eingeschränkt.
-          Vorhandene Hostgruppen: {% for g in host_groups %}<code>{{ g.name }}</code>{{ ', ' if not loop.last }}{% else %}keine (<a href="/groups">anlegen</a>){% endfor %}.</div></div>
+          Vorhandene Hostgruppen: {% for g in host_groups %}<code>{{ g.name }}</code>{{ ', ' if not loop.last }}{% else %}keine <a class="btn small secondary" href="/groups">Hostgruppe anlegen</a>{% endfor %}.</div></div>
     </div>
   </section>
   <div class="savebar"><span class="muted">Gilt ab der nächsten Anmeldung.</span><button type="submit">Speichern</button></div>

@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**458 Endpunkte.**
+**460 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -343,10 +343,12 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/vm-backup-targets` | admin | Felder wie im Formular, z. B. {"name": "PBS", "type": "pve", "storage": "pbs"}, {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …} oder Restic auf einer Storage Box mit Passwort: {"typ |
 | DELETE | `/api/v1/vm-backup-targets/{tid}` | admin | Target Delete |
 | PUT | `/api/v1/vm-backup-targets/{tid}` | admin | Leere Geheimnisse behalten ihren bisherigen Wert. |
+| PUT | `/api/v1/vm-backup-targets/{tid}/hetzner-token` | admin | Hetzner-API-Token für ein Ziel auf einer Storage Box hinterlegen und die Box gleich abfragen. -> {"ok", "error"} (ok=false: gespeichert, aber die Abfrage scheitert). |
 | GET | `/api/v1/vm-backup-targets/{tid}/items` | admin | Was am externen Ziel liegt (vom Proxmox-Node nach jedem Sicherungslauf gemeldet): {"ts": Stand, "items": [{vmid, id, ts, name, size, raw, restore_commands}]}, neueste zuerst (raw: Rohabbilder – restore_commands setzt sie |
 | POST | `/api/v1/vm-backup-targets/{tid}/nodes` | admin | Ziel per syschecker-Agent auf den Proxmox-Nodes einrichten – statt den Befehl zu kopieren. Je Node ein Job „Sicherungsziel auf dem Proxmox-Node einrichten“ (installiert höchstens rclone/restic/borgbackup, nie Updates). S |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Befehle zum Einrichten des Upload-Hooks auf den Proxmox-Nodes (enthalten Zugangsdaten). |
 | GET | `/api/v1/vm-backup-targets/{tid}/space` | admin | Platz am externen Ziel (vom Proxmox-Node nach jedem Sicherungslauf gemeldet, Agent ab 0.11.24): ``state`` mit used (von den Sicherungen belegt), total/free (null, wenn das Ziel es nicht meldet, z. B. S3), pct, forecast_d |
+| POST | `/api/v1/vm-backup-targets/{tid}/staging/clear` | admin | Zwischenablage eines externen Ziels leeren: löscht alle Sicherungen dort auf allen Nodes, auch von Hand zurückgeholte; am Ziel bleibt alles. 409, solange auf Proxmox eine Sicherung oder Wiederherstellung läuft. -> {ok, m |
 | GET | `/api/v1/vm-policies` | viewer | Policies List |
 | POST | `/api/v1/vm-policies` | admin | Policy Create |
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |

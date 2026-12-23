@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.36"
+AGENT_VERSION = "0.11.37"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -325,6 +325,7 @@ class AptBackend(PackageBackend):
         "-o", "Dpkg::Options::=--force-confdef",
         "-o", "Dpkg::Options::=--force-confold",
         "-o", "Dpkg::Use-Pty=0",
+        "-o", "APT::Keep-Downloaded-Packages=false",    # .deb-Dateien nach der Installation nicht liegen lassen
     ]
 
     def installed(self):
@@ -364,8 +365,17 @@ class AptBackend(PackageBackend):
         rc, out, _ = run(["apt-mark", "showhold"])
         return [line.strip() for line in out.splitlines() if line.strip()] if rc == 0 else []
 
-    def refresh(self):
-        return run(["apt-get", "-q"] + self.LOCK_WAIT + ["update"], timeout=1500, env=self.ENV)
+    LISTS_WAIT = 600                 # so lange warten, wenn gerade jemand anderes die Paketlisten holt
+
+    def refresh(self, sleep=time.sleep, clock=time.time):
+        """Paketlisten holen. DPkg::Lock::Timeout gilt nicht für die Sperre der Listen: läuft gerade ein anderes
+        „apt update“ (frisch gestartete VM, tägliche Updates), bricht apt sofort ab – also selbst warten."""
+        deadline = clock() + self.LISTS_WAIT
+        while True:
+            rc, out, err = run(["apt-get", "-q"] + self.LOCK_WAIT + ["update"], timeout=1500, env=self.ENV)
+            if rc == 0 or "Could not get lock" not in err or clock() >= deadline:
+                return rc, out, err
+            sleep(5)
 
     def upgrade(self, security_only=False, packages=None, include_phased=False):
         opts = self.APT_OPTS + (self.PHASED if include_phased else [])
@@ -393,7 +403,9 @@ class AptBackend(PackageBackend):
         return run(["apt-get"] + self.APT_OPTS + ["remove"] + packages, timeout=3600, env=self.ENV)
 
     def autoremove(self):
-        return run(["apt-get"] + self.APT_OPTS + ["autoremove", "--purge"], timeout=3600, env=self.ENV)
+        rc, out, err = run(["apt-get"] + self.APT_OPTS + ["autoremove", "--purge"], timeout=3600, env=self.ENV)
+        run(["apt-get", "-q"] + self.LOCK_WAIT + ["clean"], timeout=900, env=self.ENV)   # alte Installationsdateien
+        return rc, out, err
 
     def remove_old_kernels(self):
         """Nach Update + Neustart: Pakete aller Kernel, die älter als der laufende sind, entfernen (apt autoremove
@@ -4735,6 +4747,23 @@ def compose_command():
     return None
 
 
+def drop_old_images(client, before: set) -> str:
+    """Nach einem Compose-Update die abgelösten Images dieses Projekts löschen – sonst wächst die Platte mit jedem
+    Update. Nur solche ohne Namen, die kein Container mehr nutzt (sonst lehnt Docker das Löschen ab)."""
+    out = ""
+    try:
+        used = {c.get("ImageID") for c in client.get("/containers/json?all=1") or []}
+        for img in client.get("/images/json") or []:
+            tags = [t for t in img.get("RepoTags") or [] if t != "<none>:<none>"]
+            if img.get("Id") in before and img.get("Id") not in used and not tags:
+                status, _ = client.request("DELETE", "/images/" + img["Id"], timeout=300)
+                if status == 200:
+                    out += "Altes Image %s entfernt (%d MB)\n" % (img["Id"][7:19], (img.get("Size") or 0) // 1048576)
+    except (OSError, RuntimeError, http.client.HTTPException) as e:
+        log("Alte Images nicht entfernt: %s" % e)
+    return out
+
+
 def docker_job(jtype: str, params: dict, config: dict) -> tuple:
     path = find_docker_socket(config)
     if not path and jtype == "image_prune":
@@ -4781,6 +4810,8 @@ def docker_job(jtype: str, params: dict, config: dict) -> tuple:
         if rc1 != 0:
             return rc1, out1, err1
         rc2, out2, err2 = run(base + ["up", "-d", "--remove-orphans"], timeout=3600)
+        if rc2 == 0:
+            out2 += drop_old_images(client, {c.get("ImageID") for c in containers})
         return rc2, out1 + out2, err1 + err2
     raise ValueError("Unbekannter Docker-Job: %s" % jtype)
 
@@ -5578,17 +5609,54 @@ VZDUMP_HOOK = r"""#!/bin/bash
 # syschecker: vzdump-Hook (von syschecker erzeugt – nicht von Hand ändern).
 # Lädt Sicherungen der Storages, für die es /etc/syschecker/vzdump-upload.d/<Storage>.conf gibt, per rclone an ein
 # externes Ziel (S3, SFTP, FTP, Rclone, Borg, Restic) – optional verschlüsselt –, behält dort je VM die letzten KEEP
-# und prüft die Kopien am Ziel (nach jedem Upload die Größe, alle CHECKDAYS Tage gründlich).
+# und prüft die Kopien am Ziel (nach jedem Upload die Größe, alle CHECKDAYS Tage gründlich). Vor jeder Sicherung prüft
+# er den freien Platz am Ziel; danach löscht er die Datei aus der Zwischenablage – auch wenn der Upload scheitert.
 phase="${1:-}"; vmid="${3:-}"
-case "$phase" in backup-end|job-end) ;; *) exit 0 ;; esac
+case "$phase" in backup-start|backup-end|log-end|job-end) ;; *) exit 0 ;; esac
 conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 [ -f "$conf" ] || exit 0
-REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0; RAW=0
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0; RAW=0; KEEPLOCAL=0
 # shellcheck source=/dev/null
 . "$conf"
 case "$BWLIMIT" in ''|*[!0-9]*) BWLIMIT=0 ;; esac   # Bandbreite in KiB/s (0 = unbegrenzt)
 lim=""; [ "$BWLIMIT" -gt 0 ] && lim=" – höchstens $((BWLIMIT * 8192 / 1000000)) Mbit/s"
 export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # fehlende Systempfade hinten anhängen
+# Zwischenablage leeren. KEEPLOCAL=1: der Storage ist zugleich selbst ein Sicherungsziel – dann bleibt alles liegen.
+# Fremde Sicherungen (nicht von syschecker gestartet, erkennbar an der Notiz) bleiben, wenn ihr Upload scheitert.
+file="${TARGET:-${TARFILE:-}}"; raw=""; tmp=""; uploaded=""
+own() { grep -qs '^syschecker-Plan' "$1.notes"; }
+base_of() { local n="${1##*/}"; printf '%s/%s' "$(dirname "$1")" "${n%%.*}"; }
+clean() {
+  [ -n "$raw" ] && rm -rf "$raw"
+  [ -n "$tmp" ] && rm -f "$tmp"
+  [ "$KEEPLOCAL" = 1 ] && return 0
+  case "${file##*/}" in *1970_01_01-00_00_00*) return 0 ;; vzdump-*) ;; *) return 0 ;; esac
+  if [ -n "$uploaded" ] || own "$file" || grep -qs '^syschecker: vor ' "$file.notes"; then rm -rf "$(base_of "$file")".*; fi
+  return 0
+}
+if [ "$phase" = log-end ]; then          # Protokoll und Notiz zu einer schon gelöschten Sicherung
+  case "${file##*/}" in vzdump-*) ;; *) exit 0 ;; esac
+  if [ "$KEEPLOCAL" != 1 ] && [ ! -e "$file" ]; then b="$(base_of "$file")"; rm -f "$b.log" "$b"*.notes; fi
+  exit 0
+fi
+[ "$phase" = backup-end ] && trap clean EXIT
+if [ "$phase" = job-end ] && [ "$KEEPLOCAL" != 1 ]; then
+  # Reste abgebrochener Läufe (Stromausfall, Neustart), älter als ein Tag: nur eigene Sicherungen, halbe Dateien,
+  # Rohabbilder und Protokolle ohne Sicherung – nie Dateien, die jemand zurückgeholt hat
+  dd="${DUMPDIR:-}"
+  [ -n "$dd" ] || dd="$(dirname "$(pvesm path "$STOREID:backup/vzdump-qemu-1-2000_01_01-00_00_00.vma" 2>/dev/null)")"
+  if [ "${dd#/}" != "$dd" ] && [ -d "$dd" ]; then
+    find "$dd" -maxdepth 1 -name 'vzdump-*' ! -name '*1970_01_01-00_00_00*' -cmin +1440 2>/dev/null | while IFS= read -r f; do
+      case "$f" in
+        *.notes) own "${f%.notes}" && rm -rf "$(base_of "$f")".* ;;
+        *.raw|*.dat|*.tmp) rm -rf "$f" ;;
+        *.log) ls "${f%.log}".vma* "${f%.log}".tar* >/dev/null 2>&1 || rm -f "$f" ;;
+      esac
+    done
+    find "$dd" -maxdepth 1 \( -name '.syschecker-upload.*' -o -name '.syschecker-fetch-*' \) -cmin +1440 \
+      -exec rm -rf {} + 2>/dev/null
+  fi
+fi
 need=""
 case "$MODE" in borg) need="borg" ;; restic) need="restic"; case "$REPO" in rclone:*) need="restic rclone" ;; esac ;;
   *) need="rclone" ;; esac
@@ -5608,37 +5676,9 @@ done
 rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
 [ "$BWLIMIT" -gt 0 ] && rc="$rc --bwlimit=${BWLIMIT}K"
 ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
-if [ "$phase" = job-end ]; then
-  # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
-  echo "syschecker-list-begin $MODE"
-  if [ "$MODE" = borg ]; then
-    ( export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
-      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
-      borg list --json 2>/dev/null )
-  elif [ "$MODE" = restic ]; then
-    ( export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
-      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
-      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
-      restic "${ro[@]}" snapshots --tag syschecker --json 2>/dev/null )
-  else
-    $rc lsjson --files-only "$REMOTE" 2>/dev/null
-  fi | tr -d '\n' | fold -w 2000 | sed 's/^/syschecker-list: /'
-  echo; echo "syschecker-list-end"
-  # Platz am Ziel: belegt von den Sicherungen, dazu gesamt und frei, wenn das Ziel es verrät (rclone about)
-  used=""; about=""; num='s/.*:[[:space:]]*//'
-  if [ "$MODE" = borg ]; then
-    used="$( (export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
-      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
-      borg info --json 2>/dev/null) | grep -o '"unique_csize": *[0-9]*' | head -n 1 | sed "$num")"
-  elif [ "$MODE" = restic ]; then
-    used="$( (export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
-      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
-      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
-      restic "${ro[@]}" stats --mode raw-data --json 2>/dev/null) | grep -o '"total_size": *[0-9]*' | head -n 1 | sed "$num")"
-  else
-    used="$($rc size --json "$REMOTE" 2>/dev/null | grep -o '"bytes": *[0-9]*' | head -n 1 | sed "$num")"
-    about="$REMOTE"
-  fi
+num='s/.*:[[:space:]]*//'
+target_space() {                         # -> total, free, src (leer = das Ziel verrät es nicht, z. B. S3)
+  about=""; case "$MODE" in borg|restic) ;; *) about="$REMOTE" ;; esac
   case "$REPO" in rclone:*) about="${REPO#rclone:}" ;; esac
   sh_user=""; sh_host=""; sh_port=""
   if [ -z "$about" ] && [ -n "$SSHKEY" ]; then        # SFTP mit Schlüssel: Server direkt fragen (nur gültige Teile)
@@ -5671,6 +5711,85 @@ if [ "$phase" = job-end ]; then
     free="$(printf '%s' "$a" | grep -o '"free": *[0-9]*' | sed "$num")"
     [ -n "$total" ] && src=about
   fi
+}
+use_repo() {                             # Zugang zu Borg/Restic für die folgenden Befehle
+  if [ "$MODE" = borg ]; then
+    export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+    [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+  elif [ "$MODE" = restic ]; then
+    export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+    if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+    ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+  fi
+  return 0
+}
+gib() { awk -v b="${1:-0}" 'BEGIN { if (b < 1073741824) printf "%.0f MiB", b / 1048576; else printf "%.1f GiB", b / 1073741824 }'; }
+if [ "$phase" = backup-start ]; then
+  # Reicht der Platz am Ziel? Gebraucht wird etwa so viel wie beim letzten Mal für diese VM, dazu 1 GiB Reserve.
+  # Reicht er nicht, wird gar nicht erst gesichert (exit 1 bricht nur diese VM ab). Bleibt die Sicherung ohnehin lokal
+  # liegen (KEEPLOCAL=1), entsteht sie trotzdem – dann scheitert höchstens der Upload.
+  [ "$KEEPLOCAL" = 1 ] && exit 0
+  target_space
+  [[ "$free" =~ ^[0-9]+$ ]] || exit 0
+  use_repo; last=""
+  if [ "$MODE" = restic ]; then
+    last="$(restic "${ro[@]}" snapshots --tag "vmid-$vmid" --json 2>/dev/null | grep -o '"data_added_packed": *[0-9]*' | tail -n 1 | sed "$num")"
+  elif [ "$MODE" = borg ]; then
+    last="$(borg info --last 1 --glob-archives "vzdump-*-$vmid-*" --json 2>/dev/null | grep -o '"deduplicated_size": *[0-9]*' | head -n 1 | sed "$num")"
+  else
+    last="$($rc lsjson --files-only --include "vzdump-{qemu,lxc}-$vmid-*" "$REMOTE" 2>/dev/null | grep -o '"Size": *[0-9]*' | tail -n 1 | sed "$num")"
+  fi
+  want=$(( ${last:-0} + 1073741824 ))
+  if [ "$free" -lt "$want" ]; then       # erst Reste abgebrochener Uploads am Ziel entfernen (höchstens alle 6 h)
+    stamp="/var/lib/syschecker/prune-${STOREID}"; mkdir -p /var/lib/syschecker
+    if [ "$MODE" = restic ] || [ "$MODE" = borg ]; then
+      if [ ! -f "$stamp" ] || [ -n "$(find "$stamp" -mmin +360 2>/dev/null)" ]; then
+        touch "$stamp"
+        echo "syschecker-progress: Ziel fast voll (frei $(gib "$free")) – nicht mehr benötigte Daten werden dort entfernt"
+        if [ "$MODE" = restic ]; then
+          restic "${ro[@]}" unlock >/dev/null 2>&1; restic "${ro[@]}" prune --quiet --max-repack-size 0 2>&1 | tail -n 3
+        else borg compact 2>&1 | tail -n 3; fi
+        target_space
+      fi
+    fi
+    if [[ "$free" =~ ^[0-9]+$ ]] && [ "$free" -lt "$want" ]; then
+      echo "syschecker-upload: FEHLER Ziel voll: frei $(gib "$free"), gebraucht werden etwa $(gib "$want") – nicht gesichert"
+      exit 1
+    fi
+  fi
+  exit 0
+fi
+if [ "$phase" = job-end ]; then
+  # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
+  echo "syschecker-list-begin $MODE"
+  if [ "$MODE" = borg ]; then
+    ( export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+      borg list --json 2>/dev/null )
+  elif [ "$MODE" = restic ]; then
+    ( export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+      restic "${ro[@]}" snapshots --tag syschecker --json 2>/dev/null )
+  else
+    $rc lsjson --files-only "$REMOTE" 2>/dev/null
+  fi | tr -d '\n' | fold -w 2000 | sed 's/^/syschecker-list: /'
+  echo; echo "syschecker-list-end"
+  # Platz am Ziel: belegt von den Sicherungen, dazu gesamt und frei, wenn das Ziel es verrät (rclone about)
+  used=""
+  if [ "$MODE" = borg ]; then
+    used="$( (export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+      borg info --json 2>/dev/null) | grep -o '"unique_csize": *[0-9]*' | head -n 1 | sed "$num")"
+  elif [ "$MODE" = restic ]; then
+    used="$( (export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+      restic "${ro[@]}" stats --mode raw-data --json 2>/dev/null) | grep -o '"total_size": *[0-9]*' | head -n 1 | sed "$num")"
+  else
+    used="$($rc size --json "$REMOTE" 2>/dev/null | grep -o '"bytes": *[0-9]*' | head -n 1 | sed "$num")"
+  fi
+  target_space
   echo "syschecker-space: used=${used:--} total=${total:--} free=${free:--} src=${src:--}"
   # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
   state="/var/lib/syschecker/check-${STOREID}"
@@ -5700,14 +5819,12 @@ if [ "$phase" = job-end ]; then
   fi
   exit 0
 fi
-file="${TARGET:-${TARFILE:-}}"
 if [ -z "$file" ] || [ ! -f "$file" ]; then echo "syschecker-upload: FEHLER Sicherungsdatei nicht gefunden"; exit 1; fi
 # Rohabbilder (RAW=1, nur Borg/Restic und unkomprimierte VM-Sicherungen .vma): die Platten als einzelne Dateien
 # entpacken und diese sichern – Blöcke stehen dann jedes Mal an derselben Stelle, unveränderte Teile erkennt das
 # Ziel sicher wieder. Braucht vorübergehend so viel Platz wie die Sicherung selbst; reicht er nicht, wird wie bisher
-# die .vma-Datei gesichert. Das entpackte Verzeichnis wird am Ende immer gelöscht.
-src="$file"; raw=""; vmasize=0
-trap '[ -n "$raw" ] && rm -rf "$raw"' EXIT
+# die .vma-Datei gesichert. Das entpackte Verzeichnis löscht clean am Ende.
+src="$file"; vmasize=0
 if [ "$RAW" = 1 ] && { [ "$MODE" = borg ] || [ "$MODE" = restic ]; }; then
   case "$file" in
     *.vma)
@@ -5754,8 +5871,7 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
   if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
   borg prune --keep-last "$KEEP" --glob-archives "vzdump-*-$vmid-*" || true
   borg compact >/dev/null 2>&1 || true
-  # unkomprimierte Datei in der Zwischenablage nicht aufheben (die Sicherung liegt dedupliziert im Repository)
-  rm -f "$file"
+  uploaded=1
   echo "syschecker-upload: OK $arch -> $REPO (Borg, ${raw:+Rohabbilder, }dedupliziert)"; exit 0
 fi
 if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die letzten KEEP Stände
@@ -5789,11 +5905,10 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   # alle Stände dieser VM als eine Gruppe (der Name-Tag kann sich ändern, ältere Stände haben keinen)
   restic "${ro[@]}" unlock >/dev/null 2>&1 || true
   restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by '' --keep-last "$KEEP" --prune || true
-  rm -f "$file"
+  uploaded=1
   echo "syschecker-upload: OK $(basename "$src") -> $REPO (Restic, ${raw:+Rohabbilder, }dedupliziert)"; exit 0
 fi
-name="$(basename "$file")"; tmp=""
-trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
+name="$(basename "$file")"
 if [ -n "$PASSFILE" ]; then
   tmp="$(mktemp "$(dirname "$file")/.syschecker-upload.XXXXXX")"
   if ! openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$PASSFILE" -in "$file" -out "$tmp"; then
@@ -5952,6 +6067,8 @@ def pve_backup_setup(params: dict) -> tuple:
         settings.append("REPO=%s" % shlex.quote(_pve_line(params.get("repo"), "Repository")))
     if mode in ("restic", "borg") and params.get("raw") is True:
         settings.append("RAW=1")              # VM-Platten als Rohabbilder sichern (bessere Deduplizierung)
+    if params.get("keep_local") is True:
+        settings.append("KEEPLOCAL=1")        # Zwischenablage ist selbst ein Sicherungsziel: dort nichts löschen
     if files.get("pass"):
         settings.append("PASSFILE=%s.pass" % conf)
     if files.get("key"):
@@ -6119,6 +6236,14 @@ def pve_restore_fetch(params: dict) -> tuple:
                            "plus Reserve) – nichts geholt, der Node bleibt unberührt"
                            % (storage, free / 1024 ** 3, need / 1024 ** 3, size / 1024 ** 3))
     nice = ["nice", "-n", "10"] + (["ionice", "-c2", "-n7"] if shutil.which("ionice") else [])
+    for old in listdir(folder):                # Reste eines abgebrochenen Holens (Agent neu gestartet, Stromausfall)
+        m = re.match(r"^\.syschecker-fetch-(\d+)(\.\w+)?$", old)
+        if m and (int(m.group(1)) == os.getpid() or not os.path.exists("/proc/" + m.group(1))):
+            path = os.path.join(folder, old)
+            if os.path.isdir(path):
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                os.remove(path)
     tmp = os.path.join(folder, ".syschecker-fetch-%d" % os.getpid())
     full_env = dict(os.environ, LC_ALL="C", **env)
     if raw:
@@ -6832,6 +6957,47 @@ RUNNING_AS_DAEMON = False
 DOCKER_JOBS = ("container_start", "container_stop", "container_restart", "compose_update", "image_prune")
 
 
+NEEDRESTART_CONF = "/etc/needrestart/conf.d/syschecker-agent.conf"
+
+
+def protect_from_needrestart(path: str = NEEDRESTART_CONF) -> None:
+    """needrestart (Ubuntu ab 22.04) startet nach Updates alle Dienste mit alten Bibliotheken neu – auch den Agent, der
+    das Update gerade ausführt. Der Job bricht dann mitten im Lauf ab. Darum den Agent dort ausnehmen."""
+    text = ("# Von syschecker: den Agent nicht neu starten, während er selbst Pakete installiert\n"
+            "$nrconf{override_rc}->{qr(^syschecker-agent)} = 0;\n")
+    try:
+        if os.path.isdir(os.path.dirname(path)) and read_file(path) != text:
+            with open(path, "w") as fh:
+                fh.write(text)
+            os.chmod(path, 0o644)
+    except OSError as e:
+        log("needrestart: Ausnahme für den Agent nicht geschrieben (%s)" % e)
+
+
+def refresh_lists(backend) -> str:
+    """Paketlisten vor einer Installation auffrischen. -> '' oder der Grund, warum das nicht (ganz) gelang."""
+    protect_from_needrestart()
+    rc, _, err = backend.refresh()
+    lines = [x.strip() for x in (err or "").splitlines()
+             if x.startswith("E:") or "Failed to fetch" in x or "Some index files failed" in x]
+    if rc == 0 and not lines:
+        return ""
+    return "\nPaketlisten nicht vollständig aktualisiert:\n%s\n" % (
+        "\n".join(lines[:8]) or (err or "Fehler %s" % rc).strip()[-500:])
+
+
+def install_packages(backend, packages: list, sleep=time.sleep) -> tuple:
+    """Listen auffrischen und installieren. Findet apt ein Paket nicht, obwohl die Listen gerade nicht zu holen waren
+    (Netz oder DNS einer neuen VM noch nicht so weit), kurz warten und noch einmal versuchen."""
+    for attempt in range(4):
+        note = refresh_lists(backend)
+        rc, out, err = backend.install(packages)
+        if rc == 0 or not note or "Unable to locate package" not in (err or "") or attempt == 3:
+            break
+        sleep(20)
+    return rc, out, (err or "") + (note if rc != 0 else "")
+
+
 def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: dict = None) -> tuple:
     """Führt einen Job aus. Liefert (status, exit_code, output, after_action)."""
     jtype = job.get("type")
@@ -6853,17 +7019,18 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
         elif jtype == "update_cache":
             rc, out, err = backend.refresh()
         elif jtype == "upgrade":
-            backend.refresh()
             pkgs = validate_packages(params["packages"]) if params.get("packages") else None
+            note = refresh_lists(backend)
             kw = {"include_phased": True} if params.get("include_phased") and backend.name == "apt" else {}
             rc, out, err = backend.upgrade(security_only=bool(params.get("security_only")), packages=pkgs, **kw)
+            err = (err or "") + note
         elif jtype == "full_upgrade":
-            backend.refresh()
+            note = refresh_lists(backend)
             rc, out, err = backend.full_upgrade(**({"include_phased": True} if params.get("include_phased")
                                                     and backend.name == "apt" else {}))
+            err = (err or "") + note
         elif jtype == "install":
-            backend.refresh()
-            rc, out, err = backend.install(validate_packages(params.get("packages")))
+            rc, out, err = install_packages(backend, validate_packages(params.get("packages")))
         elif jtype == "remove" and running_kernel_packages(validate_packages(params.get("packages"))):
             return "failed", 2, ("Pakete des laufenden Kernels (%s) werden nie entfernt: %s" % (
                 platform.release(), ", ".join(running_kernel_packages(params.get("packages"))))), None

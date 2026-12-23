@@ -18,8 +18,8 @@ from . import backuptargets
 from .backuptargets import HOOK_SCRIPT, RCLONE_CONF
 from .db import Database, now
 
-MIN_AGENT = "0.11.31"          # kennt pve_backup_setup (Bandbreite, Platz, VM-Name als Tag, Rohabbilder, restic unlock)
-                               # und lehnt auf Proxmox-Nodes alles andere ab
+MIN_AGENT = "0.11.37"          # bringt den Upload-Hook mit, der die Zwischenablage nach jeder Sicherung leert und vorher
+                               # den Platz am Ziel prüft; ältere schreiben einen alten Hook
 HOOK_SHA = hashlib.sha256(HOOK_SCRIPT.encode()).hexdigest()[:12]
 
 
@@ -35,7 +35,7 @@ def params(t: dict, action: str = "install") -> dict:
     storage = c["via_storage"]
     p: dict = {"action": action, "name": t["name"], "storage": storage, "keep": int(c.get("keep") or 7),
                "check_days": int(c.get("check_days") or 7), "bwlimit": backuptargets.bw_kib(t), "files": {},
-               "hook_sha": HOOK_SHA}
+               "hook_sha": HOOK_SHA, "keep_local": bool(t.get("keep_local"))}
     rn = backuptargets.remote_name(t)
     if action == "remove":
         p["rclone"] = {"name": rn}
@@ -114,7 +114,7 @@ def apply(db: Database, t: dict, user: str, host_ids: list[str] | None = None, a
         jid = db.create_job(n["id"], "pve_backup_setup", {"target_id": t["id"], "action": action,
                                                          "storage": t["cfg"].get("via_storage", ""),
                                                          "rclone_name": backuptargets.remote_name(t),
-                                                         "min_agent": MIN_AGENT},
+                                                         "min_agent": MIN_AGENT if action == "install" else "0.11.31"},
                             created_by=user, immediate=True, explicit=True)
         db.execute("INSERT INTO pve_target_nodes(target_id, host_id, job_id, fingerprint, action, created_at) "
                    "VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT(target_id, host_id) DO UPDATE SET job_id = excluded.job_id, "

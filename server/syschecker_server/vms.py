@@ -15,7 +15,7 @@ import threading
 import time
 from urllib.parse import quote
 
-from . import proxmox
+from . import backuptargets, proxmox
 from .db import Database, now
 
 log = logging.getLogger("syschecker.vms")
@@ -227,9 +227,11 @@ def scheduled_task(db: Database):
 # Abfragen für die Oberfläche
 # --------------------------------------------------------------------------
 
-def _decorate(vm: dict) -> dict:
+def _decorate(vm: dict, last_backup=None) -> dict:
     vm["snapshots"] = json.loads(vm.pop("snapshots_json", None) or "[]")
     vm["backups"] = json.loads(vm.pop("backups_json", None) or "[]")
+    if last_backup:                      # zählt auch, was nur am externen Ziel liegt; Zwischenablagen nicht
+        vm["last_backup"] = last_backup(vm["cluster_id"], vm["vmid"], vm["backups"])
     vm["cpu_pct"] = round(vm["cpu"] * 100, 1) if vm.get("cpu") is not None else None
     vm["mem_pct"] = round(100 * vm["mem"] / vm["maxmem"]) if vm.get("maxmem") else None
     # Tatsächliches System: vom Agent, sonst vom QEMU-Guest-Agent – der Proxmox-„OS-Typ“ ist bei
@@ -291,12 +293,13 @@ def list_vms(db: Database) -> list[dict]:
         "SELECT m.src_cluster_id, m.src_vmid, m.dst_cluster_id, m.dst_vmid, c.name AS dst_cluster FROM vm_moves m "
         "LEFT JOIN proxmox_clusters c ON c.id = m.dst_cluster_id WHERE m.kind = 'cluster' AND m.status = 'fertig' "
         "ORDER BY m.id")}
+    last_backup = backuptargets.last_backups(db)
     for r in rows:
         r["moved_to"] = moved.get((r["cluster_id"], r["vmid"]))
         r["managed"] = json.loads(r.pop("plan_json"))["managed"] if r.get("plan_json") and \
             "managed" in json.loads(r["plan_json"]) else None
         r["stage"] = proxmox.stage_of(clusters.get(r["cluster_id"]) or {}, r.get("node") or "")
-        _decorate(r)
+        _decorate(r, last_backup)
     return rows
 
 
@@ -331,7 +334,7 @@ def vm_for_host(db: Database, host_id: str) -> dict | None:
                  "WHERE v.host_id = ? ORDER BY v.updated_at DESC LIMIT 1", (host_id,))
     if not row:
         return None
-    row = _decorate(row)
+    row = _decorate(row, backuptargets.last_backups(db))
     row["stage"] = proxmox.stage_of(proxmox.get_cluster(db, row["cluster_id"]) or {}, row.get("node") or "")
     return row
 
@@ -342,7 +345,7 @@ def get_vm(db: Database, cluster_id: int, vmid: int) -> dict | None:
                  "WHERE v.cluster_id = ? AND v.vmid = ?", (cluster_id, vmid))
     if not row:
         return None
-    row = _decorate(row)
+    row = _decorate(row, backuptargets.last_backups(db))
     row["stage"] = proxmox.stage_of(proxmox.get_cluster(db, cluster_id) or {}, row.get("node") or "")
     row["restore_test"] = db.one("SELECT ts, ok, volid, backup_time, duration, message FROM vm_restore_tests "
                                  "WHERE cluster_id = ? AND vmid = ? ORDER BY id DESC LIMIT 1", (cluster_id, vmid))

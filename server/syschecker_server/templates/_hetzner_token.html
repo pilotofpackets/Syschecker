@@ -1,0 +1,13 @@
+{# Hetzner-API-Token für ein Ziel auf einer Storage Box (Fenster; geöffnet per data-open="dlg-hetzner-<id>") #}
+{% import "_macros.html" as m %}
+{% call m.drawer('dlg-hetzner-' ~ t.id, 'Hetzner-API-Token', 'Ziel „' ~ t.name ~ '“', '/vm-backup-targets/' ~ t.id ~ '/hetzner-token') %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <p class="m-0">Damit zeigt syschecker die gebuchte Größe der Storage Box, den freien Platz und was ihre Snapshots belegen.</p>
+  <ol class="m-0">
+    <li>In der Hetzner Console das Projekt der Storage Box öffnen.</li>
+    <li><em>Sicherheit → API-Tokens → API-Token hinzufügen</em>, Berechtigung <em>Lesen</em> genügt.</li>
+    <li>Das Token kopieren und hier einfügen.</li>
+  </ol>
+  <label class="field">API-Token<input name="hetzner_token" type="password" autocomplete="off" required placeholder="{{ 'neues Token einfügen' if t.cfg.hetzner_token else 'Token einfügen' }}">
+    <span class="fhint">Bleibt auf dem syschecker-Server und wird nie angezeigt. syschecker liest damit nur und ändert an der Box nichts.</span></label>
+{% endcall %}

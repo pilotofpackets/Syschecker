@@ -223,7 +223,7 @@ def test_sftp_size_of_box_never_shown(app, web, pve):  # noqa: F811
                   (tid,)) == {"total": None, "source": ""}
     page = web.get(f"/vm-backup-targets/{tid}/restore").text
     assert "381" not in page and "meldet die Storage Box ihre gebuchte Größe nicht" in page
-    assert "Größe der Storage Box noch unbekannt" in web.get("/vm-policies").text and "Hetzner-API-Token eintragen" in page
+    assert "Größe der Storage Box noch unbekannt" in web.get("/vm-policies").text and "Hetzner-API-Token hinterlegen" in page
     # df über SSH auf der Box ist genau – wird angezeigt
     st = targetspace.record(db, t, {"used": 301 * GB, "total": 1024 * GB, "free": 600 * GB, "source": "df"})
     assert st["total"] == 1024 * GB and st["source"] == "df" and st["other"] == 123 * GB
@@ -246,3 +246,29 @@ def test_scheduled_refresh_without_task(app, web, hetzner, pve, monkeypatch):  #
     storagebox.refresh_all(db)
     assert storagebox.state(db, tid)["fresh"]
     assert db.one("SELECT COUNT(*) AS n FROM tasks")["n"] == n                  # alle 30 Minuten: keine Aufgabe
+
+
+def test_token_has_its_own_button_and_dialog(app, web, api, hetzner, pve):  # noqa: F811
+    """Token hinterlegen: Knopf mit eigenem Fenster auf der Zielkarte und der Seite „Zurückholen“."""
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    tid = box_target(web)
+    targetspace.record(db, backuptargets.get(db, tid), {"used": 300 * GB, "total": None, "free": None, "source": ""})
+    for url in ("/vm-policies", f"/vm-backup-targets/{tid}/restore"):
+        page = web.get(url).text
+        assert f'data-open="dlg-hetzner-{tid}">Hetzner-API-Token hinterlegen</button>' in page
+        assert f'action="/vm-backup-targets/{tid}/hetzner-token"' in page
+    assert "ohne Leerzeichen" in web.post(f"/vm-backup-targets/{tid}/hetzner-token", data={"hetzner_token": "zu kurz"}).text
+    before = backuptargets.get(db, tid)["cfg"]
+    r = web.post(f"/vm-backup-targets/{tid}/hetzner-token", data={"hetzner_token": TOKEN, "next": "/restore"})
+    assert "Token gespeichert, Storage Box abgefragt" in r.text and TOKEN not in r.text
+    assert "Hetzner-API-Token ändern" in r.text and r.url.path.endswith("/restore")
+    after = backuptargets.get(db, tid)["cfg"]
+    assert after == dict(before, hetzner_token=TOKEN)                         # sonst nichts verändert
+    hetzner["state"]["error"] = "Hetzner-API: Token ungültig"
+    r = api.put(f"/api/v1/vm-backup-targets/{tid}/hetzner-token", json={"token": TOKEN}).json()
+    assert r == {"ok": False, "error": "Hetzner-API: Token ungültig"}
+    assert api.put(f"/api/v1/vm-backup-targets/{tid}/hetzner-token", json={"token": "x"}).status_code == 400
+    t2 = add_target(web, name="S3", type="s3", via_storage="s3-up", keep="7", s3_bucket="firma-backup",
+                    s3_access_key="a", s3_secret_key="s", encrypt="off")
+    assert web.post(f"/vm-backup-targets/{t2}/hetzner-token", data={"hetzner_token": TOKEN}).status_code == 404

@@ -27,6 +27,8 @@ class FakePve:
         self.upload_hook = set()  # Storages, für die der syschecker-Upload-Hook „eingerichtet“ ist
         self.deleted_volumes = []  # DELETE /nodes/…/storage/…/content/<volid>
         self.volumes = {}          # Storage -> [volid] weiterer Dateien (z. B. vom Agent geholt)
+        self.staging_space = {}    # avail/total von nas-b (leer: Proxmox nennt keine Zahl)
+        self.active_tasks = []     # laufende Aufgaben des Nodes ([{type}])
         self.storage_backups = {}  # Storage -> [{volid, size}] für content?content=backup der Zustandsüberwachung
         self.target_listing = {}  # Storage -> Zeilen, die der Hook bei job-end ausgibt (Inhalt am Ziel)
         self.rolled_back = []
@@ -117,6 +119,8 @@ class FakePve:
                     fake.tasks[upid] = "interrupted by signal"
                     fake.stopped.append(upid)
                     return self._reply(None)
+                if (method, path) == ("GET", "/nodes/pve1/tasks"):
+                    return self._reply(fake.active_tasks)
                 if path.startswith("/nodes/pve1/tasks/"):
                     upid = unquote(parts[3])
                     if upid in fake.running:
@@ -134,14 +138,21 @@ class FakePve:
                     if "vzdump" in fake.fail:
                         fake.tasks[upid] = "job errors"
                         fake.task_logs[upid].append(f"ERROR: Backup of VM {vmid} failed - no space left on device")
+                    elif "upload" in fake.fail:                    # Sicherung da, Upload gescheitert, Datei bleibt liegen
+                        fake.tasks[upid] = "job errors"
+                        fake.task_logs[upid] = [x for x in fake.task_logs[upid] if "upload: OK" not in x]
+                        fake.task_logs[upid].append("syschecker-upload: FEHLER Restic-Sicherung nach rclone:x")
+                        fake.backups.append({"volid": f"{form['storage']}:backup/vm/{vmid}/new", "vmid": vmid,
+                                             "ctime": 1760000000, "size": 1 << 30, "notes": form.get("notes-template", "")})
                     else:
                         fake.tasks[upid] = "OK"
                         fake.backups.append({"volid": f"{form['storage']}:backup/vm/{vmid}/new", "vmid": vmid,
-                                             "ctime": 1760000000, "size": 1 << 30})
+                                             "ctime": 1760000000, "size": 1 << 30, "notes": form.get("notes-template", "")})
                     return self._reply(upid)
                 if method == "DELETE" and path.startswith("/nodes/pve1/storage/") and "/content/" in path:
                     vol = unquote(path.split("/content/", 1)[1])
                     fake.deleted_volumes.append(vol)
+                    fake.backups = [b for b in fake.backups if b["volid"] != vol]
                     for lst in fake.volumes.values():
                         if vol in lst:
                             lst.remove(vol)
@@ -186,7 +197,8 @@ class FakePve:
                     if query.get("content") == "snippets":          # nur Storages mit Inhaltstyp „Snippets“
                         return self._reply([] if fake.snippets is None else [{"storage": "local"}])
                     if query.get("content") == "backup":
-                        return self._reply([{"storage": "pbs", "type": "pbs"}, {"storage": "nas-b", "type": "dir"}])
+                        return self._reply([{"storage": "pbs", "type": "pbs"},
+                                            dict({"storage": "nas-b", "type": "dir"}, **fake.staging_space)])
                     return self._reply([{"storage": "local-lvm"}])
                 if (method, path) == ("GET", "/nodes/pve1/storage/local/content") and query.get("content") == "snippets":
                     if fake.snippets is None:

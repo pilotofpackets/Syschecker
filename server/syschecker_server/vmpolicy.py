@@ -2,7 +2,8 @@
 
 Backups gehen an vorher definierte Sicherungsziele (backuptargets.py): Ziel 1 ist ein Proxmox-Storage (z. B. PBS),
 der optionale zweite Ort ein weiterer Proxmox-Storage oder ein externes Ziel (S3, SFTP, FTP – Upload per Hook auf
-den Nodes). Aufbewahrung: Proxmox-Storages per prune-backups keep-last=N, externe Ziele behalten die letzten N je VM.
+den Nodes). Vor jeder Sicherung wird der Platz geprüft, danach die Zwischenablage geleert (staging.py).
+Aufbewahrung: Proxmox-Storages per prune-backups keep-last=N, externe Ziele behalten die letzten N je VM.
 Snapshots heißen auto<Plan>_<Zeit>, ältere über N werden gelöscht. Wiederherstellungstests: restoretest.py.
 """
 
@@ -14,7 +15,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import backuptargets, proxmox, restoretest, runlock, targetspace, tasks
+from . import backuptargets, proxmox, restoretest, runlock, staging, storagebox, targetspace, tasks
 from .db import Database, now
 from .plural import count as pl_count
 
@@ -209,6 +210,7 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
         tasks.log_line(db, tid, f"Platten zusammen {_gib(sum(weights))} – die Restzeit wird nach der ersten VM "
                                 "geschätzt")
     loop_start, done_w = time.time(), 0
+    free: dict = {}                               # in diesem Lauf gemessener freier Platz je Ziel
     for i, vm in enumerate(todo, 1):
         if tasks.cancel_requested(db, tid):
             tasks.log_line(db, tid, f"Abgebrochen – {pl_count(len(todo) - i + 1, 'VM|VMs')} nicht mehr bearbeitet: "
@@ -227,7 +229,7 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
             live_check(db, client, vm)
             proxmox.locate(db, vm, client)
             if p["kind"] == "backup":
-                msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, progress=progress))
+                msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, progress=progress, free=free))
             else:
                 prefix = f"auto{p['id']}_"
                 existing = {s["name"] for s in client.snapshots(vm["node"], vm["vmid"], vm.get("kind") or "qemu")}
@@ -307,34 +309,84 @@ def is_running(p: dict) -> bool:
 
 
 def _staging_prune(db: Database, via: str) -> str:
-    """Aufbewahrung auf der Zwischenablage: nur die neueste Sicherung je VM – außer der Storage ist selbst ein
-    Sicherungsziel (dann bleiben dessen Sicherungen unangetastet)."""
-    own = {t["cfg"].get("storage") for t in backuptargets.targets(db) if t["type"] == "pve"}
-    return "keep-all=1" if via in own else "keep-last=1"
+    """Aufbewahrung auf der Zwischenablage: nur die neueste Sicherung je VM (als Netz – gelöscht wird sie nach dem
+    Upload) – außer der Storage ist selbst ein Sicherungsziel (dann bleiben dessen Sicherungen unangetastet)."""
+    return "keep-all=1" if backuptargets.keep_local(db, via) else "keep-last=1"
 
 
-def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, progress=None) -> list[str]:
+class DumpFailed(proxmox.ProxmoxError):
+    """Proxmox-Sicherung fehlgeschlagen – ``log`` ist das vollständige Protokoll (Platz und Stände am Ziel stehen
+    auch dann darin)."""
+
+    def __init__(self, message: str, log: list[str]):
+        super().__init__(message)
+        self.log = log
+
+
+def _task_done(client, node: str, upid: str) -> bool:
+    """Ist die Proxmox-Aufgabe beendet? Unbekannt zählt als „läuft noch“ (dann räumt später staging.sweep auf)."""
+    from urllib.parse import quote
+    for _ in range(15):                                 # nach „Abbrechen“ räumt vzdump noch kurz selbst auf
+        try:
+            st = client.request("GET", f"/nodes/{quote(node)}/tasks/{quote(upid, safe='')}/status") or {}
+        except proxmox.ProxmoxError:
+            return False
+        if st.get("status") == "stopped":
+            return True
+        time.sleep(1)
+    return False
+
+
+def _box_hint(t: dict) -> str:
+    return " (bei einer Storage Box zählen auch deren Snapshots mit)" if storagebox.is_box(t) else ""
+
+
+def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, progress=None,
+            free: dict | None = None) -> list[str]:
     """Eine VM an Ziel 1 und optional den zweiten Ort sichern. Jedes Ziel kann ein Proxmox-Storage oder ein externes
     Ziel sein (S3, SFTP, FTP, Borg, Restic, Rclone – über die Zwischenablage). one_off: einmalige Sicherung, auf
-    Proxmox-Storages wird dabei nichts aufgeräumt."""
+    Proxmox-Storages wird dabei nichts aufgeräumt. ``free``: in diesem Lauf gemessener freier Platz je Ziel – ist
+    eins voll, werden die übrigen VMs dafür gar nicht erst gesichert. Vor jeder Sicherung wird der Platz geprüft,
+    danach die Zwischenablage geleert (staging.py)."""
+    free = free if free is not None else {}
     t1, t2 = backuptargets.get(db, p.get("target1_id")), backuptargets.get(db, p.get("target2_id"))
     if not t1:
         raise ValueError("Plan hat kein Backup-Ziel (Sicherungsziel gelöscht?)")
     storages = {s["storage"]: s for s in client.backup_storages(vm["node"])}
     dumped: dict[str, list[str]] = {}
 
-    def dump(storage: str, prune: str, compress: str = "zstd") -> list[str]:
+    def dump(storage: str, prune: str, compress: str = "zstd", t: dict | None = None) -> list[str]:
+        """``t``: externes Ziel, für das der Storage nur Zwischenablage ist (danach wird er geleert)."""
         st = storages.get(storage)
         if not st:
             raise proxmox.ProxmoxError(f"Storage {storage} auf Node {vm['node']} nicht gefunden "
                                        "(Inhaltstyp „VZDump backup file“ oder PBS)")
+        tid, wipe = tasks.current_id(), bool(t) and not t.get("keep_local")
+        items = staging.contents(client, vm["node"], storage) if st["type"] != "pbs" else []
+        if wipe:                       # Rest eines früheren Laufs zuerst weg – er zählt sonst beim Platz mit
+            old = staging.clean_after(client, vm["node"], storage, vm["vmid"])
+            for line in old:
+                tasks.log_line(db, tid, f"VM {vm['vmid']}: {line}")
+            if old:
+                st = next((s for s in client.backup_storages(vm["node"]) if s["storage"] == storage), st)
+        staging.check_room(st, staging.expected_size(db, t, int(vm["vmid"]), items), bool(t), vm["node"])
         upid = client.vzdump(vm["node"], vm["vmid"], storage, f"syschecker-Plan {p['name']}",
                              pbs=st["type"] == "pbs", prune=prune, compress=compress)
         tasks.add_param(db, tasks.current_id(), "upids", {"cluster_id": vm["cluster_id"], "node": vm["node"],
                                                           "upid": upid, "what": f"Sicherung VM {vm['vmid']} → {storage}"})
-        client.wait_task(vm["node"], upid, timeout=6 * 3600, on_progress=progress, stoppable=True)
-        dumped[storage] = client.task_log(vm["node"], upid)
-        return dumped[storage]
+        try:
+            client.wait_task(vm["node"], upid, timeout=6 * 3600, on_progress=progress, stoppable=True)
+            dumped[storage] = client.task_log(vm["node"], upid)
+            return dumped[storage]
+        except proxmox.ProxmoxError as e:
+            try:
+                raise DumpFailed(str(e), client.task_log(vm["node"], upid)) from e
+            except proxmox.ProxmoxError as e2:
+                raise (e2 if isinstance(e2, DumpFailed) else e) from None
+        finally:
+            if wipe and _task_done(client, vm["node"], upid):
+                for line in staging.clean_after(client, vm["node"], storage, vm["vmid"]):
+                    tasks.log_line(db, tid, f"VM {vm['vmid']}: {line}")
 
     def send(t: dict, keep: int) -> str:
         if t["type"] == "pve":
@@ -347,9 +399,16 @@ def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, prog
         # Liegt die Sicherung schon auf der Zwischenablage (Ziel 1), hat der Hook dabei hochgeladen.
         # Borg/Restic deduplizieren nur unkomprimierte Sicherungen gut: dann belegt jeder Lauf nur die Änderungen
         dedup = t["type"] in backuptargets.NATIVE_CRYPT
-        log = dumped.get(via) or dump(via, _staging_prune(db, via), "0" if dedup else "zstd")
+        log, failed = dumped.get(via), None
+        if not log:
+            if free.get(t["id"]) is not None and free[t["id"]] < staging.GIB and not t.get("keep_local"):
+                raise ValueError(f"{t['name']}: Ziel voll – frei {staging.human(free[t['id']])}, nicht gesichert{_box_hint(t)}")
+            try:
+                log = dump(via, _staging_prune(db, via), "0" if dedup else "zstd", t)
+            except DumpFailed as e:                     # Platz und Stände trotzdem auswerten – dort steht oft der Grund
+                log, failed = e.log, e
         items = backuptargets.parse_inventory(log)      # was am Ziel liegt (Seite „Zurückholen“)
-        if items is not None:
+        if items or (items is not None and not failed):
             backuptargets.save_inventory(db, t["id"], items)
         checked = backuptargets.check_result(log)       # gründliche Prüfung am Ziel (alle paar Tage im Hook)
         if checked:
@@ -357,9 +416,16 @@ def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, prog
         space = targetspace.parse(log)                   # Platz am Ziel (belegt, gesamt, frei)
         if space:
             targetspace.record(db, t, space, notifier=notifier)
+            free[t["id"]] = space.get("free")
+        reported = any(m in line for line in log for m in backuptargets.FAIL_MARKS)
+        if failed and not reported:                     # schon die Sicherung selbst scheiterte, nicht der Upload
+            raise failed
         err = backuptargets.check_upload(log)
-        if err:
-            raise ValueError(f"{t['name']}: {err}")
+        if failed or err:
+            full = "Ziel voll" not in err and free.get(t["id"]) is not None and free[t["id"]] < staging.GIB
+            raise ValueError(f"{t['name']}: {err or 'Upload fehlgeschlagen'}"
+                             + (f" – Ziel voll (frei {staging.human(free[t['id']])})" if full else "")
+                             + (_box_hint(t) if full or "Ziel voll" in err else "") + (f"\n\n{failed}" if failed else ""))
         stats = backuptargets.upload_stats(log)       # nur Änderungen bzw. ganze Sicherung, mit Menge
         return f"{t['name']} (letzte {t['cfg']['keep']}" + (f"; {stats}" if stats else "") + ")"
 

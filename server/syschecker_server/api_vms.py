@@ -78,7 +78,7 @@ def describe(db: Database, row: dict, settings) -> dict:
                           "cpu_percent": (vm or {}).get("cpu_pct"), "mem": (vm or {}).get("mem"),
                           "maxmem": (vm or {}).get("maxmem"), "maxdisk": (vm or {}).get("maxdisk"),
                           "uptime": (vm or {}).get("uptime"), "snapshots": len((vm or {}).get("snapshots") or []),
-                          "last_backup": ((vm or {}).get("backups") or [{}])[-1].get("time"),
+                          "last_backup": ((vm or {}).get("last_backup") or {}).get("time"),
                           "synced_at": (vm or {}).get("updated_at")}
     if row.get("host_id"):
         host = db.get_host(row["host_id"])

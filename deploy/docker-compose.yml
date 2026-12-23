@@ -6,7 +6,13 @@
 #   ingest – nur Agent- und Installer-Pfade (Melden, Jobs, Installer, Boot-Dateien)
 # Caddy verteilt nach Pfad: Agent-Pfade -> ingest, alles andere -> web (nur aus SYSCHECKER_ADMIN_NETS).
 
+# Container-Protokolle begrenzen (Docker lässt sie sonst unbegrenzt wachsen)
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
 x-syschecker: &syschecker
+  logging: *logging
   build: ..
   image: syschecker:local
   restart: unless-stopped
@@ -69,6 +75,7 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     ports:
       - "443:443"
       - "80:80"              # nur Weiterleitung auf HTTPS bzw. Let's-Encrypt-Prüfung (TLS_MODE=auto)

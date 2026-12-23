@@ -47,7 +47,7 @@ VMID is checked against all VMs and templates in the cluster; if the desired one
 free one from 9000. The commands are one block in parentheses that stops at the first error without closing the shell:
 it first checks that the VMID is free in the cluster (`/etc/pve/nodes/*/…`), downloads the image to `/var/tmp` (if the
 download fails, e.g. because of DNS, no VM is created at all), imports it via `import-from` (Proxmox 7.2 and later,
-independent of the storage type) and removes the half-created VM again on a later error.
+independent of the storage type), deletes the image again at the end and removes the half-created VM on a later error.
 
 Broken templates – **without a system disk** (e.g. from an earlier, half-failed attempt) or without a cloud-init
 drive – are detected in several places: Proxmox monitoring checks all templates on every run and reports them under
@@ -454,7 +454,7 @@ at the same position every time, so each run usually transfers only what really 
   restoring works as usual. The agent checks the space first (disks + `.vma` file + reserve).
 - Containers (LXC) are always backed up as an archive (files deduplicate well there anyway). The **first** backup after
   switching transfers everything once; older `.vma` snapshots stay until pruned (`keep`) and can still be fetched.
-- After switching, set the target up on the nodes again (*Set up on all nodes*) – update the agent to 0.11.31 first
+- After switching, set the target up on the nodes again (*Set up on all nodes*) – update the agent to 0.11.37 first
   (*Update the agent only* on the node's host page).
 
 **Hetzner Storage Box:** enable *SSH support* and *External reachability* for the Storage Box (Hetzner Robot or
@@ -483,7 +483,7 @@ different storages, 1 of them off-site) and shows six points per VM:
 |---|---|---|
 | **Plan** | in an active backup plan | yellow if there are only Proxmox's own backups; red without any backup |
 | **Current** | last backup younger than the warning threshold (*State → Thresholds → VM backups*) | yellow from the warning threshold, red from the critical threshold or never backed up |
-| **2 places** | backups on at least two storages (or storage and second place). The **staging storage** of an external target (e.g. `cloud-backup`, the dump before upload) does not count as a separate place – Storage Box alone = 1 place | yellow |
+| **2 places** | backups on at least two storages (or storage and second place). The **staging storage** of an external target (e.g. `cloud-backup`, the dump before upload) does not count: neither as a place nor as the last backup. If it holds a newer backup than the target, *Current* says it did not arrive at the target. Storage Box alone = 1 place | yellow |
 | **Off-site** | an external target (target 1 or second place of a plan, "Back up now") had a successful run | yellow (no external target, or never / not for too long successful) |
 | **Verified** | backup verified on a connected Proxmox Backup Server | red if verification failed, otherwise only a note |
 | **Tested** | restore successfully tested within the last 90 days | red if the test failed, otherwise only a note |
@@ -509,16 +509,16 @@ the PDF as well. API: `GET /api/v1/reports/backup?month=YYYY-MM&format=json|pdf`
    last backup per VM (`pvesm add dir … --prune-backups keep-last=1`); the storage list applies to the whole cluster.
    If it should live on another disk or an NFS/SMB share, create it yourself beforehand (Datacenter → Storage → Add,
    content "VZDump backup file") – an existing storage is left unchanged. Not a Proxmox Backup Server – the hook needs a
-   file. Space for the largest backup (only the last one per VM stays there).
+   file. Space for the largest backup is enough: the file there is deleted again after every backup.
 2. In syschecker **New target** → type, credentials, staging storage, retention, and in step **🔒 Encryption** *Encrypt
    (recommended)* with a passphrase (at least 12 characters, enter twice or *Generate a secure passphrase*) – the node
    encrypts before uploading with `openssl enc -aes-256-cbc -pbkdf2 -iter 200000`, files end in `.enc`, the provider
    only sees encrypted data. *Unencrypted* only for targets in your own protected network. The target cards show
    *🔒 encrypted* or *unencrypted*. Via API: `encrypt_pass` (empty = unencrypted).
 
-   **Staging storage:** only the last backup per VM stays there (unencrypted, in your network), Proxmox deletes older
-   ones. With encryption an encrypted copy exists next to it during the upload and is deleted afterwards – space needed
-   is about twice the largest VM backup plus one backup per VM.
+   **Staging storage:** it is empty again after every backup – even if the upload fails (see
+   [Staging storage](#staging-storage-checking-space-and-emptying)). With encryption an encrypted copy exists next to it
+   during the upload – space needed is about twice the largest VM backup.
    SFTP, Borg and Restic via SFTP: paste a private key without passphrase (Restic via SFTP alternatively user and
    password, see Storage Box above), *Fetch server key* and compare the fingerprint with the server.
    **Borg** encrypts itself (`repokey-blake2`, key in the repository, protected by the passphrase; setup also exports
@@ -526,10 +526,10 @@ the PDF as well. API: `GET /api/v1/reports/backup?month=YYYY-MM&format=json|pdf`
    encrypts, the password is mandatory; credentials for S3/B2 etc. as environment variables (`AWS_ACCESS_KEY_ID=…`).
    **Rclone**: set up the remote on any machine with `rclone config`, paste the section from `rclone config show NAME`;
    encryption with openssl as for S3.
-   With Borg and Restic the (uncompressed) file in the staging storage is deleted after a successful upload – space for
+   With Borg and Restic the file in the staging storage is uncompressed – space for
    the largest VM is enough there (with raw images about twice that, otherwise the hook falls back to the `.vma` file).
 3. After saving, the page **Set up nodes** opens. Two ways:
-   - **Automatic** (recommended) if the syschecker agent runs on the Proxmox nodes (0.11.31 and later, see
+   - **Automatic** (recommended) if the syschecker agent runs on the Proxmox nodes (0.11.37 and later, see
      [Protected Proxmox nodes](#protected-proxmox-nodes)): **Set up on all nodes** or **Set up** per node. The agent does
      the same as the commands below. The page and the target card show the state per node: *set up*, *running*,
      *error* (with log under Jobs) or *outdated*. Outdated means: the target was changed or syschecker has a new upload
@@ -547,8 +547,8 @@ the PDF as well. API: `GET /api/v1/reports/backup?month=YYYY-MM&format=json|pdf`
      - finally test the connection from the node to the target.
 4. Choose the target in the plan as **target 1** (alone) or as **second place**. If the staging storage is the same
    storage as target 1, the hook uploads during the first run (no second vzdump). If the staging storage is itself a
-   backup target, syschecker removes nothing there (`keep-all`), otherwise only the last backup per VM stays
-   (`keep-last=1`).
+   backup target, syschecker removes nothing there (`keep-all`), otherwise it is emptied after every
+   backup.
 
 **Important:**
 - The hook uploads **every** backup that finishes on the staging storage – also those from Proxmox's own backup jobs.
@@ -578,8 +578,31 @@ Per external target (step 3 of the target form, via API `bwlimit` and `window`):
   are uploaded by the hook right away as always – with the bandwidth limit.
 
 The target card shows both under *Limits*. The bandwidth applies only after the target has been **set up again** on the
-nodes (the card then shows the nodes as *outdated*). Automatic setup needs agent 0.11.31 or later on the node – first
+nodes (the card then shows the nodes as *outdated*). Automatic setup needs agent 0.11.37 or later on the node – first
 use *Update the agent only* on the node's host page.
+
+### Staging storage: checking space and emptying
+
+For external targets vzdump first writes every backup to the staging storage, from there it goes to the target. So that
+the node's disk never fills up (agent 0.11.37 or later, then set the target up on the nodes once more):
+
+- **Before every backup** syschecker checks the free space on the staging storage (size of this VM's last backup plus a
+  reserve), the hook also checks the target. If either is too small, the VM is **not backed up** and the run is reported
+  as an error ("too little space" or "Target full"). If the target is full, the hook first removes data no longer needed
+  there (at most every 6 hours). If a target does not reveal its space (e.g. S3), the backup runs.
+- **After every backup** the file is gone, including log, note and unpacked disks – also after a failed upload.
+  syschecker checks once more after every run.
+- **Leftovers of aborted runs** (power failure, restart) are deleted by the hook at the end of the next run once they are
+  older than a day; syschecker also looks for them regularly (server task *Empty staging storage* under *Jobs*).
+- **Never deleted automatically:** whatever syschecker did not create – backups fetched back by hand and your own backup
+  jobs whose upload failed. The target card shows what is there; **Empty staging storage** deletes everything.
+- If the staging storage is **also a backup target itself**, everything stays there – the plan's retention applies.
+
+Via API: `staging` in `GET /api/v1/vm-backup-targets`, empty it with
+`POST /api/v1/vm-backup-targets/{id}/staging/clear`.
+
+The safety net *before rebuild/restore* uses, if no backup storage is configured, the one with the most free space
+(staging storages last) and aborts before the disk fills up.
 
 ### Space at the target
 
@@ -636,7 +659,7 @@ So that a broken copy is not noticed only in an emergency, the hook script on th
   `borg check --repository-only` and `borg check --archives-only --last 3`, Restic with
   `restic check --read-data-subset=5%` (reads a different part each time, all data over the weeks; before that – as
   before every backup and prune – `restic unlock` removes stale locks of an aborted run, running backups of other
-  nodes stay untouched; agent 0.11.31 or later), for
+  nodes stay untouched; agent 0.11.37 or later), for
   S3/SFTP/FTP/Rclone whether the backups exist at the target and are readable.
 
 The result is written to the Proxmox task log (`syschecker-check: OK …` or `FEHLER …`); syschecker takes it over, shows
@@ -680,8 +703,8 @@ A backup is restored in two steps:
    target – repository or bucket, key, password file, for Restic with password the rclone configuration, for encrypted
    S3/SFTP/FTP/Rclone targets the decryption with openssl. The file lands in the staging storage (`…/dump/`).
 2. **Re-read backups in Proxmox** – opens *Restore from backup* on the VM page. Choose the backup there: as a new VM or
-   in place of the existing one (see above). Best restore before the next backup run: Proxmox keeps only the last backup
-   per VM in the staging storage.
+   in place of the existing one (see above). Then delete the fetched file: *Proxmox → Backup → Targets → Empty staging
+   storage*. syschecker never deletes what was fetched by hand on its own.
 
 Without syschecker (e.g. if the syschecker server itself is gone), on a node with the target set up – the values are in
 `/etc/syschecker/vzdump-upload.d/<staging>.conf`:

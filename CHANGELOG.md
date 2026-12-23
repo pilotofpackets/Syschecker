@@ -7,6 +7,35 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+Linux-Agent 0.11.37. **Nach dem Update:** auf den Proxmox-Nodes *Nur den Agent aktualisieren*, danach das externe
+Sicherungsziel einmal *Auf allen Nodes einrichten* – erst dann gilt das neue Upload-Skript.
+
+### Behoben
+- **Zwischenablage externer Sicherungsziele lief voll:** Nach einem gescheiterten Upload (z. B. Storage Box voll) und bei
+  S3/SFTP/FTP/Rclone blieben Sicherungen auf der Platte des Nodes liegen. Jetzt ist die Zwischenablage nach **jeder**
+  Sicherung leer, auch nach Fehlern; Reste abgebrochener Läufe werden regelmäßig gesucht und gelöscht.
+- **Platz wird vorher geprüft:** Passt eine Sicherung nicht auf die Zwischenablage oder das Ziel, startet sie gar nicht
+  erst; der Lauf meldet „zu wenig Platz“ bzw. „Ziel voll“.
+- **Übersicht zeigte Dateien der Zwischenablage als letzte Sicherung** und verdeckte so gescheiterte Uploads. Sie zählt
+  nur noch, was am Ziel liegt, und sagt, wenn eine Sicherung dort nicht angekommen ist.
+- **Frische Maschinen: „Unable to locate package“**, wenn beim Installieren noch ein anderes `apt` lief. Der Agent wartet
+  auf die Paketlisten und versucht es erneut; ließen sie sich nicht laden, steht der Grund im Job.
+- **„Ergebnis nicht angekommen“ nach großen Updates unter Ubuntu:** `needrestart` darf den Agent nicht mehr neu starten.
+
+### Neu
+- **Kein Datenmüll mehr:** Cloud-Abbilder nach dem Anlegen eines Templates, Paketdateien von `apt`, abgelöste
+  Docker-Abbilder nach Compose-Updates und nach Updates von syschecker selbst, halb geholte Sicherungen und Kopien
+  abgebrochener Datenbank-Sicherungen werden gelöscht. Container-Protokolle sind auf 3 × 10 MB begrenzt, alte Verläufe
+  in der Datenbank laufen nach 6 bis 24 Monaten ab.
+- **Zwischenablage leeren** als Knopf auf der Ziel-Karte, mit Anzeige, was dort liegt.
+- **Hetzner-API-Token hinterlegen** als Knopf mit eigenem Fenster und Anleitung.
+- Snapshots einer VM: Die Seite zeigt, wie viele je Regel bleiben und wann der nächste den ältesten ersetzt.
+
+### Geändert
+- Aktionen und Links zu Jobs sind überall Knöpfe.
+- API: `staging` bei Sicherungszielen, `POST …/staging/clear`, `PUT …/hetzner-token`, `last_backup` bei VMs, `waiting`
+  in `/backups/coverage`.
+
 ## [0.17.1] – 2026-12-23
 
 ### Neu

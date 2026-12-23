@@ -205,7 +205,7 @@
   <div class="jobs-head"><h2>Jobs auf {{ host.hostname }}</h2>{{ m.job_menu(host, job_groups) }}</div>
   <div class="panel">
     <table><tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
-      {% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
+      {% for j in jobs %}<tr><td>{{ m.joblink(j.id, '#' ~ j.id) }}</td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
         <td>{{ m.jobstatus(j.status, j.resolved_by, j.resolved_note) }} {{ m.retry_button(j, can('operator')) }}{% if j.held_until %} <span class="badge wrap">wartet {{ j.held_until }}</span> {{ m.now_button(j, can('operator'), '/hosts/' ~ host.id ~ '?tab=jobs') }}{% endif %}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
       {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}</table>
   </div>

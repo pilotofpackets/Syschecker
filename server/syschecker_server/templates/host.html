@@ -260,7 +260,7 @@
     <label class="choice danger"><input type="radio" name="delete_vm" value="1" onchange="document.getElementById('vmdel').hidden=false">
       <span><strong>Auch die Proxmox-VM {{ vm.vmid }} löschen</strong><br><span class="muted">Samt Festplatten und Snapshots.</span></span></label>
     <div id="vmdel" hidden class="flash error m-0">Alle Daten auf der Maschine sind danach weg.
-      {% if vm.backups %}Letztes Backup: {{ (vm.backups|last).time|dt }}.{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
+      {% if vm.last_backup %}Letztes Backup: {{ vm.last_backup.time|dt }} ({{ vm.last_backup.storage }}).{% else %}Für diese VM gibt es <strong>noch kein Backup</strong>.{% endif %}</div>
     {% else %}
     <p class="m-0">Entfernt Inventar und Verlauf aus syschecker. Die Maschine selbst bleibt unverändert.</p>
     {% endif %}
@@ -586,7 +586,7 @@
     <table>
       <tr><th>#</th><th>Aktion</th><th>Parameter</th><th>Status</th><th>Angelegt</th><th>Beendet</th></tr>
       {% for j in jobs %}
-      <tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
+      <tr><td>{{ m.joblink(j.id, '#' ~ j.id) }}</td><td>{{ JOB_TYPES.get(j.type, j.type) }}</td><td>{{ m.params(j.params) }}</td>
         <td>{{ m.jobstatus(j.status, j.resolved_by, j.resolved_note) }} {{ m.retry_button(j, can('operator')) }}{% if j.held_until %} <span class="badge wrap">wartet {{ j.held_until }}</span> {{ m.now_button(j, can('operator'), '/hosts/' ~ host.id ~ '?tab=jobs') }}{% endif %}{% if j.snapshot_note %} <span class="badge {{ 'warn' if 'fehlgeschlagen' in j.snapshot_note }}">{{ j.snapshot_note }}</span>{% endif %}</td><td>{{ j.created_at|dt }} <span class="muted">{{ j.created_by }}</span></td><td>{{ j.finished_at|dt }}</td></tr>
       {% else %}<tr><td colspan="6" class="muted">Noch keine Jobs.</td></tr>{% endfor %}
     </table>

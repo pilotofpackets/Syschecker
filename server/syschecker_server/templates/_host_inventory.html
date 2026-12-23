@@ -74,7 +74,7 @@
     <h2 class="mt-0">SSH-Anmeldung mit Passwort</h2>
     <p class="muted mt-0">Cloud-Images (Ubuntu, Debian …) erlauben per SSH nur Schlüssel. Hier lässt sich die Anmeldung mit Passwort freigeben – am sichersten nur für einzelne Benutzer.
     Der Agent prüft die neue SSH-Konfiguration vor dem Übernehmen; ist sie fehlerhaft, bleibt die alte aktiv.</p>
-    {% if ssh_pw_job %}{% set p = ssh_pw_job.params %}<p class="fs-13">Zuletzt ({{ ssh_pw_job.created_at|dt }}, <a href="/jobs/{{ ssh_pw_job.id }}">Job #{{ ssh_pw_job.id }}</a>, <span class="badge {{ 'ok' if ssh_pw_job.status == 'success' else 'crit' if ssh_pw_job.status == 'failed' else 'warn' }}">{{ ssh_pw_job.status }}</span>):
+    {% if ssh_pw_job %}{% set p = ssh_pw_job.params %}<p class="fs-13">Zuletzt ({{ ssh_pw_job.created_at|dt }}, <span class="badge {{ 'ok' if ssh_pw_job.status == 'success' else 'crit' if ssh_pw_job.status == 'failed' else 'warn' }}">{{ ssh_pw_job.status }}</span>) {{ m.joblink(ssh_pw_job.id) }}
       {{ {'off': 'nur Schlüssel', 'all': 'Passwort für alle Benutzer', 'users': 'Passwort für ' ~ (p.users or [])|join(', ')}.get(p.mode, p.mode) }}</p>{% endif %}
     <form method="post" action="/hosts/{{ host.id }}/ssh-password">
       <div style="display:flex;flex-direction:column;gap:6px">

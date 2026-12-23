@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**458 endpoints.**
+**460 endpoints.**
 
 ## Agents and setup
 
@@ -339,14 +339,16 @@ Language: texts in responses (error messages, labels, events) come in English wi
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/vm-backup-targets` | admin | Backup targets (credentials only as set/not set), with “transfer” (what each run transfers), “limits” (bandwidth, upload window) and for external targets the state on the Proxmox nodes with agent (nodes_total, nodes_ok,  |
+| GET | `/api/v1/vm-backup-targets` | admin | Backup targets (credentials only as set/not set), with "transfer" (what is transferred per run), "limits" (bandwidth, upload window) and, for external targets, the state on the Proxmox nodes with agent (nodes_total, node |
 | POST | `/api/v1/vm-backup-targets` | admin | Fields as in the form, e.g. {"name": "PBS", "type": "pve", "storage": "pbs"}, {"name": "Wasabi", "type": "s3", "via_storage": "offsite", "keep": 14, "s3_bucket": …} or Restic on a Storage Box with password: {"type": "res |
 | DELETE | `/api/v1/vm-backup-targets/{tid}` | admin | Target Delete |
 | PUT | `/api/v1/vm-backup-targets/{tid}` | admin | Empty secrets keep their previous value. |
+| PUT | `/api/v1/vm-backup-targets/{tid}/hetzner-token` | admin | Store the Hetzner API token for a target on a Storage Box and query the box right away. -> {"ok", "error"} (ok=false: saved, but the query fails). |
 | GET | `/api/v1/vm-backup-targets/{tid}/items` | admin | What is at the external target (reported by the Proxmox node after every backup run): {"ts": as of, "items": [{vmid, id, ts, name, size, raw, restore_commands}]}, newest first (raw: raw images – restore_commands reassemb |
 | POST | `/api/v1/vm-backup-targets/{tid}/nodes` | admin | Set up the target on the Proxmox nodes via the syschecker agent – instead of copying the command. One job per node “Set up backup target on the Proxmox node” (installs at most rclone/restic/borgbackup, never updates). St |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | admin | Commands for setting up the upload hook on the Proxmox nodes (contain credentials). |
 | GET | `/api/v1/vm-backup-targets/{tid}/space` | admin | Space at the external target (reported by the Proxmox node after every backup run, agent 0.11.24 or later): ``state`` with used (taken by the backups), total/free (null if the target does not report it, e.g. S3), pct, fo |
+| POST | `/api/v1/vm-backup-targets/{tid}/staging/clear` | admin | Empty the staging storage of an external target: deletes all backups there on all nodes, including those fetched back by hand; everything at the target stays. 409 while a backup or restore is running on Proxmox. -> {ok,  |
 | GET | `/api/v1/vm-policies` | viewer | Policies List |
 | POST | `/api/v1/vm-policies` | admin | Policy Create |
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |

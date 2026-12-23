@@ -33,7 +33,7 @@
       <div class="rl-main"><div class="rl-title"><a href="/hosts/{{ h.host_id }}?tab=cis">{{ h.hostname }}</a></div><div class="rl-sub">{{ h.os_pretty }}{% if h.role == 'client' %} · Client{% endif %}</div></div>
       <div>{% if h.scanned %}<div class="meter {{ 'ok' if h.score >= 90 else 'warn' if h.score >= 70 else 'crit' }}"><i style="width:{{ h.score or 0 }}%"></i></div><div class="meter-l">{{ h.score|round|int if h.score is not none else '–' }} % · {{ h.failed }} offen</div>{% else %}<span class="muted">nicht geprüft</span>{% endif %}</div>
       <div class="fs-13">{% if h.scanned %}{{ h.profile_name }}<div class="muted">{{ h.scanned_at|dt }}</div>{% elif h.eligible %}{{ h.target_profile_name }}{% endif %}</div>
-      <div class="fs-13">{% if h.job %}<a href="/jobs/{{ h.job.id }}">Abgleich {{ 'läuft' if h.job.status == 'running' else 'wartet' }}</a>{% elif not h.eligible %}<span class="muted">{{ h.reason }}</span>{% endif %}</div>
+      <div class="fs-13">{% if h.job %}<a class="btn small secondary" href="/jobs/{{ h.job.id }}">Abgleich {{ 'läuft' if h.job.status == 'running' else 'wartet' }}</a>{% elif not h.eligible %}<span class="muted">{{ h.reason }}</span>{% endif %}</div>
       <div class="rl-actions"><a class="btn small secondary" href="/hosts/{{ h.host_id }}?tab=cis">Details</a></div>
     </div>
     {% else %}<div class="rl-empty">Keine Linux-Maschinen.</div>{% endfor %}
@@ -83,7 +83,7 @@
       </div>
       {% else %}<div class="rl-empty">Noch kein Prüfinhalt.</div>{% endfor %}
     </div>
-    {% if last_task %}<p class="fs-13" style="margin:0 0 12px">Zuletzt: <a href="/tasks/{{ last_task.id }}">{{ {'running': 'lädt gerade', 'success': 'geladen', 'failed': 'fehlgeschlagen'}.get(last_task.status, last_task.status) }}</a>{% if last_task.message and last_task.status == 'failed' %} – {{ last_task.message }}{% endif %}</p>{% endif %}
+    {% if last_task %}<p class="fs-13" style="margin:0 0 12px">Zuletzt: <a class="btn small secondary" href="/tasks/{{ last_task.id }}">{{ {'running': 'lädt gerade', 'success': 'geladen', 'failed': 'fehlgeschlagen'}.get(last_task.status, last_task.status) }}</a>{% if last_task.message and last_task.status == 'failed' %} – {{ last_task.message }}{% endif %}</p>{% endif %}
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
       <form method="post" action="/cis/content/download" class="inline" data-confirm="Prüfinhalt {{ cfg.version }} von ComplianceAsCode laden (~175 MB, braucht Internet)?"><button type="submit" {{ 'disabled' if loading }}>{% if loading %}Wird geladen …{% elif content %}Prüfinhalt {{ cfg.version }} neu laden{% else %}Prüfinhalt {{ cfg.version }} laden{% endif %}</button></form>
       <form method="post" action="/cis/content/upload" enctype="multipart/form-data" class="form-row m-0">

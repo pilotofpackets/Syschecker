@@ -21,7 +21,7 @@ import re
 import threading
 import time
 
-from . import proxmox, runlock, usertz
+from . import backuptargets, proxmox, runlock, staging, usertz
 from .db import JOB_TYPES, UPDATE_JOB_TYPES, Database, now
 
 log = logging.getLogger("syschecker.safety")
@@ -361,11 +361,20 @@ def backup_vm(db: Database, vm: dict, notes: str, client=None) -> str:
     proxmox.locate(db, vm, client)
     storages = client.backup_storages(vm["node"])
     want = (cluster.get("backup_storage") or "").strip()
-    st = next((s for s in storages if s["storage"] == want), None) if want else (storages[0] if storages else None)
+    if want:
+        st = next((s for s in storages if s["storage"] == want), None)
+    else:                                  # echte Sicherungs-Storages vor Zwischenablagen, dann der mit dem meisten Platz
+        skip = backuptargets.staging_only(db)
+        st = max(storages, key=lambda s: (s["storage"] not in skip, s.get("avail") or 0), default=None)
     if not st:
         raise proxmox.ProxmoxError(
             f"Backup-Storage „{want}“ auf Node {vm['node']} nicht gefunden" if want else
             f"Kein Backup-Storage auf Node {vm['node']} (Inhaltstyp „VZDump backup file“ oder PBS)")
+    try:
+        items = staging.contents(client, vm["node"], st["storage"]) if st["type"] != "pbs" else []
+        staging.check_room(st, staging.expected_size(db, None, int(vm["vmid"]), items), True, vm["node"])
+    except ValueError as e:                # Platte würde volllaufen: gar nicht erst anfangen
+        raise proxmox.ProxmoxError(str(e)) from None
     upid = client.vzdump(vm["node"], vm["vmid"], st["storage"], notes, pbs=st["type"] == "pbs")
     client.wait_task(vm["node"], upid, timeout=BACKUP_TIMEOUT)
     return st["storage"]

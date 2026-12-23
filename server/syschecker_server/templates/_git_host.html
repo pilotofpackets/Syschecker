@@ -130,7 +130,7 @@
   {% endif %}
 
   {% if p.set_id %}
-  <p class="help git-card-f">Die Einstellungen gelten für alle Maschinen dieses Projekts: <a href="/git/sets/{{ p.set_id }}">{{ p.set_name }} öffnen</a>.</p>
+  <p class="help git-card-f">Die Einstellungen gelten für alle Maschinen dieses Projekts: <a class="btn small secondary" href="/git/sets/{{ p.set_id }}">{{ p.set_name }} öffnen</a></p>
   {% endif %}
 </div>
 {% if can('admin') and not p.set_id %}

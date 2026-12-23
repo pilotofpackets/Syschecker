@@ -63,7 +63,7 @@ powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token 
     {% if can('operator') %}<button type="button" data-open="dlg-mobile-qr">＋ QR-Code für ein Gerät</button>{% endif %}
     {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-mobile-cfg">Einstellungen</button>{% endif %}
   </div>{% endif %}
-  <p class="muted fs-13">Der QR-Code gilt für ein Gerät, 7 Tage. So aufgenommene Geräte gelten als freigegeben. Die App fürs Verwalten (für dich als Admin) verbindest du dagegen unter <a href="/account#geraete">Mein Konto → App verbinden</a>.</p>
+  <p class="muted fs-13">Der QR-Code gilt für ein Gerät, 7 Tage. So aufgenommene Geräte gelten als freigegeben. Die App fürs Verwalten (für dich als Admin) verbindest du dagegen unter <a href="/account#geraete">Mein Konto</a>.</p>
   <p class="help" style="margin:8px 0 0">iOS-Versionen: {% if mobile_feed.fetched_at %}Feed geladen {{ mobile_feed.fetched_at|ago }}: aktuell {{ mobile_feed.newest }}{% for k, v in mobile_feed.latest|dictsort(reverse=true) %}{{ ' · ' if loop.first else ', ' }}iOS {{ k }} → {{ v }}{% endfor %}{% else %}Feed noch nicht geladen{% endif %}{% if mobile_feed.error %} · <span class="warn-text">letzter Versuch: {{ mobile_feed.error }}</span>{% endif %}. Ohne Feed vergleicht syschecker mit der neuesten Version, die eure Geräte melden. Standard ist der öffentliche SOFA-Feed von Mac Admins; ein eigener Spiegel mit gleichem Aufbau geht auch.</p>
 </div>
 {% if can('operator') %}

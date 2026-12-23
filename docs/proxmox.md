@@ -23,7 +23,7 @@ Benötigt werden: VM.Allocate, VM.Clone, VM.Config.*, VM.PowerMgmt, VM.Audit, VM
 
 Menü **Verwaltung → Proxmox-Umgebungen** (nur Admins). Die Seite zeigt eine Karte je Umgebung, dazu „Umgebung hinzufügen“ und die Karten *Sicherheitsnetz* und *Einrichtung in Proxmox* (Firstboot-Snippet, Cloud-Image-Template). Ein Klick auf eine Umgebung öffnet ihr Formular: oben Verbindung und Voreinstellungen für neue VMs, aufklappbar *Cluster mit mehreren Nodes*, *Zertifikat* und *Weitere Einstellungen* (Backup-Storage, Snippet). Mehrere **Umgebungen** sind möglich (z. B. „Standort A“, „Standort B“ oder getrennte Cluster) – jede mit eigenem Token, Fingerprint und Standard-Node/-Bridge/-Storage. Im Bauplan wird die Umgebung ausgewählt; Nodes, Templates, Bridges und Storages laden dann aus genau dieser Umgebung. Pro Umgebung: URL (`https://pve.lan:8006`, im Cluster zusätzlich die Adressen der anderen Nodes – siehe unten), Token-ID (`root@pam!syschecker`), Secret und der Zweck (Produktion, Test, Entwicklung). Proxmox nutzt meist ein selbst signiertes Zertifikat, deshalb wird der **SHA-256-Fingerprint gepinnt**: „Fingerprint übernehmen“ liest ihn vom Server – vergleiche ihn mit *Node → System → Certificates*. Alternativ eine CA hinterlegen. „Speichern & testen“ zeigt Version, Nodes, Templates, Bridges und Storages.
 
-**Cloud-Image-Template anlegen:** *Einrichtung in Proxmox → 2 · Cloud-Image-Template* erzeugt die Befehle passend zur Umgebung: Node, Storage und Bridge kommen aus Proxmox, als System stehen Ubuntu 26.04/24.04/22.04 LTS, Debian 13/12, Rocky Linux 10/9 und AlmaLinux 10/9 bereit (jeweils der neueste Stand der Version) oder eine eigene Image-URL. Die VMID wird gegen alle VMs und Templates im Cluster geprüft; ist die gewünschte belegt, schlägt syschecker die nächste freie ab 9000 vor. Die Befehle sind ein Block in Klammern, der beim ersten Fehler abbricht, ohne die Shell zu schließen: Er prüft zuerst, ob die VMID im Cluster frei ist (`/etc/pve/nodes/*/…`), lädt das Abbild nach `/var/tmp` (scheitert der Download, etwa wegen DNS, wird gar keine VM angelegt), bindet es per `import-from` ein (Proxmox ab 7.2, unabhängig vom Storage-Typ) und entfernt bei einem Fehler danach die halb angelegte VM wieder. Kaputte Templates – **ohne Systemplatte** (z. B. aus einem früheren, halb gescheiterten Versuch) oder ohne Cloud-Init-Laufwerk – erkennt syschecker gleich mehrfach: die Proxmox-Überwachung prüft alle Templates bei jedem Durchlauf und meldet sie unter *Proxmox → Zustand* (mit Benachrichtigung), die Template-Auswahl im Bauplan markiert sie mit „⚠ kaputt“ samt Erklärung, die Karten unter *VM-Vorlagen* warnen, *Einrichtung in Proxmox* listet sie mit dem passenden `qm destroy`-Befehl, und vor dem Klonen bricht die Vorab-Prüfung ab – eine VM daraus würde nie booten. Darunter stehen die vorhandenen Templates des Clusters.
+**Cloud-Image-Template anlegen:** *Einrichtung in Proxmox → 2 · Cloud-Image-Template* erzeugt die Befehle passend zur Umgebung: Node, Storage und Bridge kommen aus Proxmox, als System stehen Ubuntu 26.04/24.04/22.04 LTS, Debian 13/12, Rocky Linux 10/9 und AlmaLinux 10/9 bereit (jeweils der neueste Stand der Version) oder eine eigene Image-URL. Die VMID wird gegen alle VMs und Templates im Cluster geprüft; ist die gewünschte belegt, schlägt syschecker die nächste freie ab 9000 vor. Die Befehle sind ein Block in Klammern, der beim ersten Fehler abbricht, ohne die Shell zu schließen: Er prüft zuerst, ob die VMID im Cluster frei ist (`/etc/pve/nodes/*/…`), lädt das Abbild nach `/var/tmp` (scheitert der Download, etwa wegen DNS, wird gar keine VM angelegt), bindet es per `import-from` ein (Proxmox ab 7.2, unabhängig vom Storage-Typ), löscht das Abbild am Ende wieder und entfernt bei einem Fehler danach die halb angelegte VM wieder. Kaputte Templates – **ohne Systemplatte** (z. B. aus einem früheren, halb gescheiterten Versuch) oder ohne Cloud-Init-Laufwerk – erkennt syschecker gleich mehrfach: die Proxmox-Überwachung prüft alle Templates bei jedem Durchlauf und meldet sie unter *Proxmox → Zustand* (mit Benachrichtigung), die Template-Auswahl im Bauplan markiert sie mit „⚠ kaputt“ samt Erklärung, die Karten unter *VM-Vorlagen* warnen, *Einrichtung in Proxmox* listet sie mit dem passenden `qm destroy`-Befehl, und vor dem Klonen bricht die Vorab-Prüfung ab – eine VM daraus würde nie booten. Darunter stehen die vorhandenen Templates des Clusters.
 
 Das Secret wird nie wieder angezeigt; leer lassen = unverändert.
 
@@ -301,7 +301,7 @@ Gilt auch für fremde VMs ohne Agent (reiner Proxmox-Teil).
 - **Platz:** Während der Sicherung liegen die `.vma`-Datei und die entpackten Platten nebeneinander in der Zwischenablage (dünn belegt, also etwa doppelte Größe der Sicherung). Reicht der Platz nicht (frei weniger als Sicherung + 2 GiB), sichert der Hook wie bisher die `.vma`-Datei und schreibt das ins Protokoll. Beides wird nach dem Upload gelöscht, Reste abgebrochener Läufe räumt der nächste Lauf der VM weg.
 - **Zurückholen und Wiederherstellungstest** setzen die Platten mit `vma create` wieder zu einer normalen Proxmox-Sicherung (`.vma`) zusammen – wiederhergestellt wird wie gewohnt. Der Agent prüft vorher den Platz (Platten + `.vma`-Datei + Reserve).
 - Container (LXC) werden immer als Archiv gesichert (Dateien deduplizieren dort ohnehin gut). Die **erste** Sicherung nach dem Umschalten überträgt einmal alles neu; ältere `.vma`-Stände bleiben bis zum Aufräumen (`keep`) erhalten und lassen sich weiter zurückholen.
-- Nach dem Umschalten das Ziel auf den Nodes neu einrichten (*Auf allen Nodes einrichten*) – vorher den Agent auf 0.11.31 bringen („Nur den Agent aktualisieren“).
+- Nach dem Umschalten das Ziel auf den Nodes neu einrichten (*Auf allen Nodes einrichten*) – vorher den Agent auf 0.11.37 bringen („Nur den Agent aktualisieren“).
 
 **Hetzner Storage Box:** In der Storage Box (Hetzner Robot bzw. Console) *SSH-Support* und *Externe Erreichbarkeit* einschalten.
 
@@ -319,7 +319,7 @@ Kommt beim Speichern ein Fehler, zeigt das Panel ihn oben an und behält alle Ei
 |---|---|---|
 | **Plan** | in einem aktiven Sicherungsplan | gelb, wenn es nur Proxmox-eigene Sicherungen gibt; rot ohne jede Sicherung |
 | **Aktuell** | letzte Sicherung jünger als die Warnschwelle (*Zustand → Grenzwerte → VM-Backups*) | gelb ab Warnschwelle, rot ab kritischer Schwelle oder nie gesichert |
-| **2 Orte** | Sicherungen auf mindestens zwei Speichern (bzw. Speicher und zweiter Ort). Die **Zwischenablage** eines externen Ziels (z. B. `cloud-backup`, Dump vor dem Upload) zählt nicht als eigener Ort – Storage Box allein = 1 Ort | gelb |
+| **2 Orte** | Sicherungen auf mindestens zwei Speichern (bzw. Speicher und zweiter Ort). Die **Zwischenablage** eines externen Ziels (z. B. `cloud-backup`, Dump vor dem Upload) zählt nicht: weder als Ort noch als letzte Sicherung. Liegt dort eine neuere Sicherung als am Ziel, steht bei *Aktuell* „nicht am Ziel angekommen“. Storage Box allein = 1 Ort | gelb |
 | **Außer Haus** | der zweite Ort eines Plans hatte einen erfolgreichen Lauf | gelb (kein zweiter Ort, oder noch nie / zu lange nicht erfolgreich) |
 | **Geprüft** | Sicherung auf einem angebundenen Proxmox Backup Server verifiziert | rot bei fehlgeschlagener Prüfung, sonst nur Hinweis |
 | **Getestet** | Wiederherstellung in den letzten 90 Tagen erfolgreich getestet | rot bei fehlgeschlagenem Test, sonst nur Hinweis |
@@ -332,15 +332,15 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
 
 ### Externe Ziele (S3, SFTP, FTP, Borg, Restic, Rclone) einrichten
 
-1. **Zwischenablage** wählen: ein Proxmox-Storage nur für dieses Ziel, z. B. `offsite-upload`. **Die Einrichtung (Schritt 3) legt ihn selbst an**, falls es ihn noch nicht gibt – als Verzeichnis `/var/lib/vz/<Name>`, Inhalt „VZDump backup file“, je VM nur die letzte Sicherung (`pvesm add dir … --prune-backups keep-last=1`); die Storage-Liste gilt im ganzen Cluster. Soll er auf einer anderen Platte oder einem NFS/SMB-Share liegen, ihn vorher selbst anlegen (Rechenzentrum → Storage → Hinzufügen, Inhalt „VZDump backup file“) – ein vorhandener Storage bleibt unverändert. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung (je VM bleibt dort nur die letzte).
+1. **Zwischenablage** wählen: ein Proxmox-Storage nur für dieses Ziel, z. B. `offsite-upload`. **Die Einrichtung (Schritt 3) legt ihn selbst an**, falls es ihn noch nicht gibt – als Verzeichnis `/var/lib/vz/<Name>`, Inhalt „VZDump backup file“, je VM nur die letzte Sicherung (`pvesm add dir … --prune-backups keep-last=1`); die Storage-Liste gilt im ganzen Cluster. Soll er auf einer anderen Platte oder einem NFS/SMB-Share liegen, ihn vorher selbst anlegen (Rechenzentrum → Storage → Hinzufügen, Inhalt „VZDump backup file“) – ein vorhandener Storage bleibt unverändert. Kein Proxmox Backup Server – der Hook braucht eine Datei. Platz für die größte Sicherung genügt: Nach jeder Sicherung wird die Datei dort wieder gelöscht.
 2. In syschecker **Neues Ziel** → Typ S3/SFTP/FTP, Zugangsdaten, Zwischenablage, Aufbewahrung, und im Schritt **🔒 Verschlüsselung** *Verschlüsseln (empfohlen)* mit Passphrase (mindestens 12 Zeichen, zweimal eingeben oder *Sichere Passphrase erzeugen*) – verschlüsselt wird auf dem Node vor dem Upload mit `openssl enc -aes-256-cbc -pbkdf2 -iter 200000`, die Dateien enden auf `.enc`, der Anbieter sieht nur verschlüsselte Daten. *Unverschlüsselt* nur für Ziele im eigenen, geschützten Netz. Die Ziel-Karten zeigen *🔒 verschlüsselt* bzw. *unverschlüsselt*. Per API: `encrypt_pass` (leer = unverschlüsselt).
 
-   **Zwischenablage:** Dort bleibt je VM nur die letzte Sicherung liegen (unverschlüsselt, in deinem Netz), ältere löscht Proxmox. Mit Verschlüsselung entsteht während des Uploads kurz eine verschlüsselte Kopie daneben, die danach gelöscht wird – Platzbedarf etwa doppelte Größe der größten VM-Sicherung plus je VM eine Sicherung.
+   **Zwischenablage:** Sie ist nach jeder Sicherung wieder leer – auch wenn der Upload scheitert (siehe [Zwischenablage](#zwischenablage-platz-prüfen-und-leeren)). Mit Verschlüsselung entsteht während des Uploads kurz eine verschlüsselte Kopie daneben – Platzbedarf etwa doppelte Größe der größten VM-Sicherung.
    SFTP, Borg und Restic per SFTP: privaten Schlüssel ohne Passphrase einfügen (Restic per SFTP alternativ Benutzer im Repository und Passwort, siehe Storage Box oben), „Server-Schlüssel abrufen“ und den Fingerabdruck mit dem Server vergleichen.
    **Borg** verschlüsselt selbst (`repokey-blake2`, Schlüssel im Repository, geschützt durch die Passphrase; die Einrichtung exportiert ihn zusätzlich nach `/etc/syschecker/borg-key-<Zwischenablage>.txt` – mit der Passphrase sicher aufheben). **Restic** verschlüsselt immer, das Passwort ist Pflicht; Zugangsdaten für S3/B2 usw. als Umgebungsvariablen (`AWS_ACCESS_KEY_ID=…`). **Rclone**: Ziel auf einem beliebigen Rechner mit `rclone config` einrichten, Abschnitt aus `rclone config show NAME` einfügen; verschlüsselt wird wie bei S3 mit openssl.
-   Bei Borg und Restic wird die (unkomprimierte) Datei in der Zwischenablage nach dem erfolgreichen Upload gelöscht – dort reicht Platz für die größte VM (mit Rohabbildern etwa das Doppelte, sonst fällt der Hook auf die `.vma`-Datei zurück).
+   Bei Borg und Restic ist die Datei in der Zwischenablage unkomprimiert – dort reicht Platz für die größte VM (mit Rohabbildern etwa das Doppelte, sonst fällt der Hook auf die `.vma`-Datei zurück).
 3. Nach dem Speichern kommt die Seite **Nodes einrichten**. Zwei Wege:
-   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.31, siehe
+   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.37, siehe
      [Geschützte Proxmox-Nodes](#geschützte-proxmox-nodes)): **Auf allen Nodes einrichten** bzw. je Node
      **Einrichten**. Der Agent erledigt dasselbe wie die Befehle unten. Die Seite und die Ziel-Karte zeigen den Stand je
      Node: *eingerichtet*, *läuft*, *Fehler* (mit Protokoll unter Jobs) oder *veraltet*. Veraltet heißt: Das Ziel wurde
@@ -354,7 +354,7 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
    - tragen `script: /usr/local/lib/syschecker/vzdump-upload.sh` in `/etc/vzdump.conf` ein (gibt es dort schon ein anderes Hook-Skript, meldet der Befehl das – dann von Hand zusammenführen),
    - legen bei Borg/Restic das Repository an, falls es noch fehlt,
    - testen am Ende die Verbindung vom Node zum Ziel.
-4. Im Plan das Ziel als **Ziel 1** (allein) oder als **zweiten Ort** wählen. Ist die Zwischenablage derselbe Storage wie Ziel 1, lädt der Hook schon beim ersten Lauf hoch (kein zweiter vzdump). Ist die Zwischenablage selbst ein Sicherungsziel, räumt syschecker dort nichts auf (`keep-all`), sonst bleibt je VM nur die letzte Sicherung (`keep-last=1`).
+4. Im Plan das Ziel als **Ziel 1** (allein) oder als **zweiten Ort** wählen. Ist die Zwischenablage derselbe Storage wie Ziel 1, lädt der Hook schon beim ersten Lauf hoch (kein zweiter vzdump). Ist die Zwischenablage selbst ein Sicherungsziel, räumt syschecker dort nichts auf (`keep-all`), sonst wird sie nach jeder Sicherung geleert.
 
 **Wichtig:**
 - Der Hook lädt **jede** Sicherung hoch, die auf der Zwischenablage fertig wird – auch die aus Proxmox-eigenen Backup-Jobs.
@@ -384,7 +384,29 @@ Je externem Ziel (Schritt 3 im Ziel-Formular, per API `bwlimit` und `window`):
 
 Die Ziel-Karte zeigt beides unter *Grenzen*. Die Bandbreite gilt erst, nachdem das Ziel auf den Nodes **erneut
 eingerichtet** wurde (die Karte zeigt die Nodes dann als *veraltet*). Für die automatische Einrichtung braucht der
-Node den Agent ab 0.11.31 – vorher auf der Host-Seite des Nodes *Nur den Agent aktualisieren*.
+Node den Agent ab 0.11.37 – vorher auf der Host-Seite des Nodes *Nur den Agent aktualisieren*.
+
+### Zwischenablage: Platz prüfen und leeren
+
+Bei externen Zielen schreibt vzdump jede Sicherung erst auf die Zwischenablage, von dort geht sie zum Ziel. Damit die
+Platte des Nodes nie vollläuft (Agent ab 0.11.37, Ziel danach einmal auf den Nodes neu einrichten):
+
+- **Vor jeder Sicherung** prüft syschecker den freien Platz auf der Zwischenablage (Größe der letzten Sicherung dieser VM
+  plus Reserve), der Hook zusätzlich den am Ziel. Reicht einer davon nicht, wird die VM **nicht gesichert** und der Lauf
+  als Fehler gemeldet („zu wenig Platz“ bzw. „Ziel voll“). Ist das Ziel voll, entfernt der Hook vorher noch nicht mehr
+  benötigte Daten dort (höchstens alle 6 Stunden). Verrät ein Ziel seinen Platz nicht (z. B. S3), wird gesichert.
+- **Nach jeder Sicherung** ist die Datei weg, samt Protokoll, Notiz und entpackten Platten – auch nach einem
+  gescheiterten Upload. syschecker schaut nach jedem Lauf noch einmal nach.
+- **Reste abgebrochener Läufe** (Stromausfall, Neustart) löscht der Hook am Ende des nächsten Laufs, sobald sie älter als
+  ein Tag sind; syschecker sucht zusätzlich regelmäßig danach (Server-Aufgabe *Zwischenablage leeren* unter *Jobs*).
+- **Nie von selbst gelöscht** wird, was syschecker nicht angelegt hat: von Hand zurückgeholte Stände und eigene
+  Backup-Jobs, deren Upload gescheitert ist. Die Ziel-Karte zeigt, was dort liegt; **Zwischenablage leeren** löscht alles.
+- Ist die Zwischenablage **zugleich selbst ein Sicherungsziel**, bleibt dort alles liegen – es gilt die Aufbewahrung im Plan.
+
+Per API: `staging` in `GET /api/v1/vm-backup-targets`, leeren mit `POST /api/v1/vm-backup-targets/{id}/staging/clear`.
+
+Das Sicherheitsnetz *vor Neu-Aufsetzen/Wiederherstellen* nimmt ohne eingestellten Backup-Storage den mit dem meisten
+freien Platz (Zwischenablagen zuletzt) und bricht ab, bevor die Platte vollläuft.
 
 ### Platz am Ziel
 
@@ -461,7 +483,7 @@ Sicherungen, die nur außer Haus liegen (S3, Borg, Restic …), erst auf einen P
 Ein Stand wird in zwei Schritten zurückgespielt:
 
 1. **Zurückholen** beim gewünschten Stand aufklappen und die angezeigten Befehle auf einem Proxmox-Node als root ausführen (*Node → Shell*). syschecker kann das nicht selbst tun: Die Proxmox-API führt keine Befehle aus. Die Befehle sind für genau dieses Ziel fertig – Repository bzw. Bucket, Schlüssel, Passwortdatei, bei Restic mit Passwort die rclone-Konfiguration, bei verschlüsselten S3/SFTP/FTP/Rclone-Zielen das Entschlüsseln mit openssl. Die Datei landet in der Zwischenablage (`…/dump/`).
-2. **Backups in Proxmox neu einlesen** – öffnet direkt *Aus Backup wiederherstellen* auf der Seite der VM. Dort den Stand wählen: als neue VM oder anstelle der bestehenden (siehe oben). Am besten vor dem nächsten Sicherungslauf zurückspielen: Proxmox behält in der Zwischenablage je VM nur die letzte Sicherung.
+2. **Backups in Proxmox neu einlesen** – öffnet direkt *Aus Backup wiederherstellen* auf der Seite der VM. Dort den Stand wählen: als neue VM oder anstelle der bestehenden (siehe oben). Danach die geholte Datei löschen: *Proxmox → Sicherung → Ziele → Zwischenablage leeren*. syschecker löscht von Hand Geholtes nie von selbst.
 
 Ohne syschecker (z. B. wenn der syschecker-Server selbst fehlt) auf einem Node mit eingerichtetem Ziel – die Werte stehen in `/etc/syschecker/vzdump-upload.d/<Zwischenablage>.conf`:
 ```

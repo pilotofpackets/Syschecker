@@ -86,3 +86,21 @@ def fleet(db: Database, at: float | None = None) -> list[dict]:
             out.append({"cluster_id": r["cluster_id"], "vmid": r["vmid"], "name": r["name"] or "",
                         "cluster": r["cluster"], "snaps": items})
     return out
+
+
+def rules(db: Database, vm: dict) -> list[dict]:
+    """Aufbewahrung der automatischen Snapshots dieser VM zur Anzeige: [{label, count, keep, max_days}] – was wie
+    lange bleibt (Pläne und Sicherheitsnetz vor Updates)."""
+    from . import safety
+    names = [str(s.get("name") or "") for s in vm.get("snapshots") or []]
+    out = []
+    for p in db.query("SELECT id, name, keep, enabled FROM vm_policies WHERE kind = 'snapshot' ORDER BY name"):
+        n = sum(1 for x in names if x.startswith(f"auto{p['id']}_"))
+        if n:
+            out.append({"label": f"Plan „{p['name']}“", "count": n, "keep": p["keep"], "max_days": 0,
+                        "enabled": bool(p["enabled"])})
+    cfg = safety.config(db)
+    n = sum(1 for x in names if x.startswith(safety.SNAP_PREFIX))
+    if n:
+        out.append({"label": "Vor Updates", "count": n, "keep": cfg["keep"], "max_days": cfg["max_days"], "enabled": True})
+    return out

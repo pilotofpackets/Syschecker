@@ -22,7 +22,7 @@
     {% for h in c.hosts_detail %}{% for i in h['items'] %}
     <tr><td>{% if loop.first %}<a href="/hosts/{{ h.host_id }}">{{ h.hostname }}</a>{% endif %}</td>
       <td>{{ ACTIONS.get(i.action, 'Hinweis') }}{% if i.note %}<div class="muted fs-sm">{{ i.note }}</div>{% endif %}</td>
-      <td>{% if i.job_id %}<a href="/jobs/{{ i.job_id }}">#{{ i.job_id }}</a> <span class="muted fs-sm">{{ JOB_TYPES.get(i.job_type, i.job_type) }}</span>{% else %}–{% endif %}</td>
+      <td>{% if i.job_id %}{{ m.joblink(i.job_id, '#' ~ i.job_id) }} <span class="muted fs-sm">{{ JOB_TYPES.get(i.job_type, i.job_type) }}</span>{% else %}–{% endif %}</td>
       <td>{% if i.skipped %}<span class="badge crit">übersprungen</span>
         {% elif i.job_id %}<span class="badge {{ 'ok' if i.job_status == 'success' else 'crit' if i.job_status in ('failed', 'cancelled') else 'warn' }}">{{ JOB_STATES.get(i.job_status, i.job_status) }}</span>
           {% if i.job_output and i.job_status in ('success', 'failed') %}<div class="mono muted fs-xs" style="white-space:pre-wrap">{{ (i.job_output.strip().splitlines()[-3:])|join('\n') }}</div>{% endif %}

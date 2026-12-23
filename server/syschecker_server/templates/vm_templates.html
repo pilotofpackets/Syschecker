@@ -25,7 +25,7 @@
       <div class="form-grid">
         <label class="lbl" for="v_cl">Proxmox-Umgebung</label><div class="ctl"><select id="v_cl" name="cluster">{% for c in clusters %}<option value="{{ c.id }}" {{ 'selected' if t.cluster == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
         <label class="lbl" for="v_tpl">Template</label><div class="ctl"><select id="v_tpl" name="template">{% for x in (px.templates if px else []) %}<option value="{{ x.vmid }}" {{ 'selected' if t.template == x.vmid }}>{{ x.vmid }} – {{ x.name }}{{ ' (' ~ x.node ~ ')' if x.node }}</option>{% else %}<option value="{{ t.template or '' }}">{{ t.template or 'keine Templates gefunden' }}</option>{% endfor %}</select>
-          <div class="help"><a href="/settings/proxmox/setup#template">Neues Template anlegen</a></div></div>
+          <div class="help"><a class="btn small secondary" href="/settings/proxmox/setup#template">Neues Template anlegen</a></div></div>
         <label class="lbl" for="v_node">Node</label><div class="ctl"><input id="v_node" name="node" value="{{ t.node }}" list="v_nodes" placeholder="Standard der Umgebung"><datalist id="v_nodes">{% for n in (px.nodes if px else []) %}<option>{{ n }}</option>{% endfor %}</datalist></div>
         <label class="lbl" for="v_st">Storage</label><div class="ctl"><input id="v_st" name="storage" value="{{ t.storage }}" list="v_storages" placeholder="wie das Template"><datalist id="v_storages">{% for s in (px.storages if px else []) %}<option>{{ s }}</option>{% endfor %}</datalist></div>
         <label class="lbl" for="v_br">Bridge</label><div class="ctl"><input id="v_br" name="bridge" value="{{ t.bridge }}" list="v_bridges" placeholder="Standard der Umgebung"><datalist id="v_bridges">{% for b in (px.bridges if px else []) %}<option>{{ b }}</option>{% endfor %}</datalist></div>
@@ -97,7 +97,7 @@ document.getElementById("v_cl").addEventListener("change", function () {
     </div>
     {% if t.description %}<p class="vt-desc">{{ t.description }}</p>{% endif %}
     {% set tp = (broken.get(t.cluster) or {}).get(t.template) %}
-    {% if tp %}<div class="flash error m-0 fs-13">Proxmox-Template {{ t.template }} ist kaputt: {{ tp.split(' – ')[0] }}. Bestellungen mit dieser Vorlage scheitern – <a href="/settings/proxmox/setup#template">Template neu anlegen</a> und hier auswählen.</div>{% endif %}
+    {% if tp %}<div class="flash error m-0 fs-13">Proxmox-Template {{ t.template }} ist kaputt: {{ tp.split(' – ')[0] }}. Bestellungen mit dieser Vorlage scheitern. Template neu anlegen und hier auswählen. <a class="btn small" href="/settings/proxmox/setup#template">Template neu anlegen</a></div>{% endif %}
     <div class="vt-specs">
       <div><span class="n">{{ t.cores }}</span><span class="l">vCPU</span><span class="max">bis {{ t.max_cores }}</span></div>
       <div><span class="n">{{ (t.memory / 1024)|round(1)|string|replace('.0', '') }}</span><span class="l">GB RAM</span><span class="max">bis {{ (t.max_memory / 1024)|round(1)|string|replace('.0', '') }} GB</span></div>

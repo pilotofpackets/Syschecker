@@ -13,7 +13,7 @@
     <dt>Gestartet</dt><dd>{{ job.started_at|dt }}</dd>
     <dt>Beendet</dt><dd>{{ job.finished_at|dt }}</dd>
     {% if snapshot_note %}<dt>Proxmox-Snapshot</dt><dd>{{ snapshot_note }}</dd>{% endif %}
-    {% if job.status == 'failed' and job.auto_retry_id %}<dt>Wiederholt</dt><dd>automatisch mit <a href="/jobs/{{ job.auto_retry_id }}">Job #{{ job.auto_retry_id }}</a> (VM war gesperrt – der neue Job wartet, bis das Backup fertig ist)</dd>{% endif %}
+    {% if job.status == 'failed' and job.auto_retry_id %}<dt>Wiederholt</dt><dd>automatisch mit {{ m.joblink(job.auto_retry_id, 'Job #' ~ job.auto_retry_id) }} (VM war gesperrt – der neue Job wartet, bis das Backup fertig ist)</dd>{% endif %}
     {% if guard %}<dt>Geprüftes Update</dt><dd><span class="badge {{ guard.color }}">{{ guard.state_label }}</span> {{ guard.label }}{% if guard.message %}<div class="fs-13" style="margin-top:4px">{{ guard.message }}</div>{% endif %}
       <div class="btn-row mt-8">{% if guard.job_id != job.id %}{{ m.joblink(guard.job_id, 'Update') }}{% endif %}{% if guard.verify_job_id and guard.verify_job_id != job.id %}{{ m.joblink(guard.verify_job_id, 'Prüfung') }}{% endif %}{% if guard.recheck_job_id and guard.recheck_job_id != job.id %}{{ m.joblink(guard.recheck_job_id, 'Prüfung nach dem Zurückspielen') }}{% endif %}<a class="btn small secondary" href="/settings/proxmox/safety#gepruefte-updates">Alle geprüften Updates</a></div>
       {% if guard.log %}<details class="fold"><summary>Ablauf</summary><pre class="cmd fs-sm">{{ guard.log }}</pre></details>{% endif %}</dd>{% endif %}
@@ -29,7 +29,7 @@
   {% if job.status == 'failed' and job.resolved_note %}
   <p class="muted mt-12">Erledigt: von {{ job.resolved_note }} als erledigt markiert{% if job.resolved_at %} ({{ job.resolved_at|dt }}){% endif %}.</p>
   {% elif job.status == 'failed' and job.resolved_by %}
-  <p class="muted mt-12">Erledigt: erfolgreich wiederholt mit <a href="/jobs/{{ job.resolved_by }}">Job #{{ job.resolved_by }}</a>.</p>
+  <p class="muted mt-12">Erledigt: erfolgreich wiederholt mit {{ m.joblink(job.resolved_by, 'Job #' ~ job.resolved_by) }}</p>
   {% endif %}
   {% if job.status in ('failed', 'cancelled') %}<div class="form-row mt-12">
     {% if not job.resolved_by and can('operator') %}<form method="post" action="/jobs/{{ job.id }}/retry" data-confirm="Job #{{ job.id }} ({{ JOB_TYPES.get(job.type, job.type) }}) auf {{ job.hostname }} erneut ausführen?"><button class="small" type="submit">↻ Erneut ausführen</button></form>{% endif %}

@@ -87,7 +87,10 @@ def delete_volume(client, node: str, storage: str, volid: str) -> str:
     """Datei löschen und nachprüfen. -> Fehlertext oder '' (weg)."""
     try:
         if volume_present(client, node, storage, volid):
-            client.request("DELETE", f"/nodes/{quote(node)}/storage/{quote(storage)}/content/{quote(volid, safe='')}")
+            upid = client.request("DELETE", f"/nodes/{quote(node)}/storage/{quote(storage)}/content/"
+                                            f"{quote(volid, safe='')}")
+            if str(upid or "").startswith("UPID:"):       # Proxmox löscht im Hintergrund: abwarten, dann nachprüfen
+                client.wait_task(node, upid, timeout=600)
         if volume_present(client, node, storage, volid):
             return "liegt nach dem Löschen noch da"
     except proxmox.ProxmoxError as e:

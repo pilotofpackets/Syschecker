@@ -76,7 +76,11 @@ def explain(job: dict) -> list[dict]:
     if missing:
         add(f"Nicht installiert (nichts zu tun): {_short(missing)}.")
     unknown = re.findall(r"Unable to locate package (\S+)", out)
-    if unknown:
+    lists_failed = "Paketlisten nicht vollständig aktualisiert" in out
+    if unknown and lists_failed:
+        add(f"Paket nicht gefunden: {_short(unknown)} – die Paketlisten ließen sich vorher nicht laden. "
+            "Der Name kann also richtig sein: Ursache unten beheben, dann erneut ausführen.", "crit")
+    elif unknown:
         add(f"Paket in den Paketquellen nicht gefunden: {_short(unknown)} – Name prüfen oder Paketquelle fehlt.",
             "crit")
     if re.search(r"Could not get lock|is held by process|Waiting for cache lock", out):
@@ -91,6 +95,10 @@ def explain(job: dict) -> list[dict]:
         add("Eine frühere Installation wurde unterbrochen – auf dem Host „dpkg --configure -a“ ausführen.", "crit")
     if re.search(r"No space left on device", out):
         add("Kein Speicherplatz mehr frei – Platte aufräumen (z. B. alte Kernel, Logs) und erneut ausführen.", "crit")
+    if "Ergebnis nicht angekommen" in out and job.get("type") in ("install", "upgrade", "full_upgrade"):
+        add("Wahrscheinlich hat das Update den Agent selbst neu gestartet (needrestart unter Ubuntu) – die Pakete können "
+            "trotzdem installiert sein. Agents ab 0.11.37 passiert das nicht mehr. Einfach erneut ausführen: Schon "
+            "Installiertes wird übersprungen.", "warn")
     if "Pakete des laufenden Kernels" in out:
         add("Pakete des gerade laufenden Kernels werden nie entfernt – erst neu starten, dann erneut ausführen.",
             "warn")

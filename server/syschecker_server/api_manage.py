@@ -197,6 +197,8 @@ def _target_out(t: dict, db: Database | None = None) -> dict:
         out["nodes_failed"] = sum(1 for n in nodes if n["state"] == "failed")
         from . import targetspace                  # Platz am Ziel (Zusammenfassung), Einzelheiten unter …/space
         out["space"] = targetspace.state(db, t["id"])
+        from . import staging                      # was in der Zwischenablage noch liegt (null = noch nicht geprüft)
+        out["staging"] = staging.state(db, t["id"]) if staging.usable(t) else None
     return out
 
 
@@ -204,7 +206,8 @@ def _target_out(t: dict, db: Database | None = None) -> dict:
 def targets_list(user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
     """Sicherungsziele (Zugangsdaten nur als gesetzt/nicht gesetzt), mit „transfer“ (was je Lauf übertragen wird),
     „limits“ (Bandbreite, Upload-Zeitfenster) und bei externen Zielen dem Stand auf den Proxmox-Nodes mit Agent
-    (nodes_total, nodes_ok, nodes_failed). In ``config``: bwlimit (Mbit/s, 0 = unbegrenzt), window ("22:00-06:00")."""
+    (nodes_total, nodes_ok, nodes_failed). „staging“: was in der Zwischenablage noch liegt (ts, count, bytes, items),
+    null = noch nicht geprüft oder zugleich Sicherungsziel. In ``config``: bwlimit (Mbit/s, 0 = unbegrenzt), window ("22:00-06:00")."""
     return [_target_out(dict(t, used_by=backuptargets.used_by(db, t["id"])), db) for t in backuptargets.targets(db)]
 
 
@@ -280,6 +283,45 @@ def target_setup(tid: int, user: str = Depends(api_role("admin")), db: Database 
     from . import pvenodes
     return {"install": backuptargets.install_script(t), "uninstall": backuptargets.uninstall_script(t),
             "nodes": pvenodes.status(db, t)}
+
+
+@router.post("/vm-backup-targets/{tid}/staging/clear", tags=["vm-backup"])
+def target_staging_clear(tid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Zwischenablage eines externen Ziels leeren: löscht alle Sicherungen dort auf allen Nodes, auch von Hand
+    zurückgeholte; am Ziel bleibt alles. 409, solange auf Proxmox eine Sicherung oder Wiederherstellung läuft.
+    -> {ok, message, staging}. Protokoll als Server-Aufgabe „Zwischenablage leeren“ unter /tasks."""
+    from . import staging
+    t = backuptargets.get(db, tid)
+    if not t or t["type"] not in backuptargets.REMOTE:
+        raise HTTPException(status_code=404, detail="Externes Ziel nicht gefunden")
+    try:
+        ok, msg = staging.empty(db, t, user)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    db.audit(user, "vm_backup_target.staging_clear", f"{t['name']}: {msg}")
+    return {"ok": ok, "message": msg, "staging": staging.state(db, tid)}
+
+
+class HetznerTokenIn(BaseModel):
+    token: str = Field(..., description="API-Token aus der Hetzner Console (Leserecht genügt)")
+
+
+@router.put("/vm-backup-targets/{tid}/hetzner-token", tags=["vm-backup"])
+def target_hetzner_token(tid: int, body: HetznerTokenIn, user: str = Depends(api_role("admin")),
+                         db: Database = Depends(get_db)):
+    """Hetzner-API-Token für ein Ziel auf einer Storage Box hinterlegen und die Box gleich abfragen.
+    -> {"ok", "error"} (ok=false: gespeichert, aber die Abfrage scheitert)."""
+    from . import storagebox
+    t = backuptargets.get(db, tid)
+    if not t or not storagebox.is_box(t):
+        raise HTTPException(status_code=404, detail="Kein Ziel auf einer Hetzner Storage Box")
+    try:
+        storagebox.set_token(db, t, body.token)
+    except ValueError as e:
+        _bad(e)
+    db.audit(user, "vm_backup_target.hetzner_token", t["name"])
+    st = storagebox.refresh(db, backuptargets.get(db, tid), by=user) or {}
+    return {"ok": not st.get("error"), "error": st.get("error") or ""}
 
 
 class NodeSetupIn(BaseModel):

@@ -338,14 +338,17 @@ def explain_failure(log_text: str, node: str = "") -> str:
                  r"AccessDenied|SignatureDoesNotMatch|InvalidAccessKeyId", t, re.I):
         return ("Das externe Ziel lehnt die Anmeldung ab – Benutzer, Passwort bzw. Schlüssel im Ziel prüfen, "
                 "dann die Einrichtung auf den Nodes erneut ausführen.")
+    if "syschecker-upload: FEHLER Ziel voll" in t:
+        return ("Das Sicherungsziel ist voll – dort Platz schaffen oder weniger Stände aufheben. "
+                "Bei einer Storage Box zählen auch deren Snapshots mit.")
     if re.search(r"No space left on device|disk quota exceeded|QuotaExceeded|insufficient space", t, re.I):
         return "Kein Platz mehr – am Ziel oder auf dem Proxmox-Storage der Zwischenablage aufräumen bzw. erweitern."
     if re.search(r"host key|knownhosts|REMOTE HOST IDENTIFICATION HAS CHANGED", t, re.I):
         return ("Der Server-Schlüssel des Ziels passt nicht zum hinterlegten – im Ziel „Server-Schlüssel abrufen“ "
                 "und die Einrichtung auf den Nodes erneut ausführen.")
     if "syschecker-upload: FEHLER" in t:
-        return ("Die Sicherung ist entstanden, aber das Hochladen zum externen Ziel ist fehlgeschlagen "
-                "(Einzelheiten unten im Protokoll).")
+        return ("Das Hochladen zum externen Ziel ist fehlgeschlagen (Einzelheiten unten im Protokoll). Die Datei in der "
+                "Zwischenablage wird gelöscht, damit die Platte des Nodes nicht vollläuft.")
     return ""
 
 
@@ -594,7 +597,8 @@ class ProxmoxClient:
         return out
 
     def backup_storages(self, node: str) -> list[dict]:
-        return [{"storage": st["storage"], "type": st.get("type", "")}
+        return [{"storage": st["storage"], "type": st.get("type", ""), "avail": st.get("avail"),
+                 "total": st.get("total"), "shared": bool(st.get("shared"))}
                 for st in self.request("GET", f"/nodes/{quote(node)}/storage?content=backup&enabled=1") or []]
 
     def snapshot_create(self, node: str, vmid: int, name: str, description: str = "", kind: str = "qemu",
@@ -682,7 +686,8 @@ class ProxmoxClient:
                 if st.get("exitstatus") != "OK":
                     tail = ""
                     try:                     # letzte Zeilen des Proxmox-Protokolls: dort steht der eigentliche Grund
-                        lines = [x for x in self.task_log(node, upid, limit=500) if x.strip()]
+                        # die Liste der Stände am Ziel (lange JSON-Zeilen des Hooks) gehört nicht in die Meldung
+                        lines = [x for x in self.task_log(node, upid) if x.strip() and "syschecker-list" not in x]
                         tail = "\n" + "\n".join(lines[-15:]) if lines else ""
                     except ProxmoxError:
                         pass

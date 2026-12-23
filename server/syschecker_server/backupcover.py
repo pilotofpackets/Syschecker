@@ -25,7 +25,6 @@ import time
 
 from . import backuptargets, health, pbs, restoretest, vmbackup, vmpolicy
 from .db import Database
-from .plural import count as pl_count
 
 DAY = 86400
 TEST_DAYS = 90               # Wiederherstellungstest gilt so lange als aktuell
@@ -52,8 +51,7 @@ def overview(db: Database, at: float | None = None) -> dict:
     ignore = vmbackup._patterns(cfg.get("vm_backup_ignore", ""))
     targets = {t["id"]: t for t in backuptargets.targets(db)}
     # Zwischenablagen externer Ziele (Dump vor dem Upload, z. B. „cloud-backup“): kein eigener Sicherungsort
-    staging = {str(t["cfg"].get("via_storage") or "") for t in targets.values()
-               if t["type"] in backuptargets.REMOTE and t["cfg"].get("via_storage")}
+    staging = backuptargets.staging_only(db)
     plans = [p for p in vmpolicy.policies(db) if p["enabled"]]
     covered: dict[tuple, list] = {}
     tested_by: dict[tuple, list] = {}
@@ -75,12 +73,14 @@ def overview(db: Database, at: float | None = None) -> dict:
     # Externe Ziele: was dort je VM liegt (meldet der Node nach jedem Lauf) – bei Restic/Borg wird die Datei in der
     # Zwischenablage nach dem Upload gelöscht, Proxmox kennt die Sicherung dann nicht mehr
     stored: dict[tuple, int] = {}               # (Ziel, VMID) -> neuester Stand am Ziel
+    sizes: dict[tuple, int] = {}
     for tid, t in targets.items():
         if t["type"] in backuptargets.REMOTE:
             for it in (backuptargets.inventory(db, tid) or {}).get("items") or []:
                 if it.get("vmid") is not None and it.get("ts"):
                     k = (tid, int(it["vmid"]))
-                    stored[k] = max(stored.get(k, 0), int(it["ts"]))
+                    if int(it["ts"]) > stored.get(k, 0):
+                        stored[k], sizes[k] = int(it["ts"]), it.get("size")
     once: dict[tuple, list] = {}                # „Jetzt sichern“ (einmalig) an ein Ziel
     for o in db.query("SELECT cluster_id, vmid, target1_id, target2_id, MAX(finished_at) AS ts FROM vm_backup_now "
                       "WHERE state = 'ok' GROUP BY cluster_id, vmid, target1_id, target2_id"):
@@ -92,7 +92,10 @@ def overview(db: Database, at: float | None = None) -> dict:
     for vm in rows:
         key = (vm["cluster_id"], vm["vmid"])
         backups = sorted(json.loads(vm["backups_json"] or "[]"), key=lambda b: b.get("time") or 0)
-        last = backups[-1] if backups else None
+        final = [b for b in backups if b.get("storage") not in staging]
+        last = final[-1] if final else None
+        # neuer als alles am Ziel: Upload läuft noch oder ist gescheitert
+        waiting = max((b for b in backups if b.get("storage") in staging), key=lambda b: b.get("time") or 0, default=None)
         storages = sorted({b.get("storage") for b in backups if b.get("storage")})
         my_plans = covered.get(key, [])
         # Kopien außer Haus: jedes externe Ziel (Ziel 1 oder zweiter Ort) eines Plans bzw. von „Jetzt sichern“
@@ -108,7 +111,7 @@ def overview(db: Database, at: float | None = None) -> dict:
                 cur["last"] = max(cur["last"] or 0, ts or 0) or None
                 return
             chk = checks.get(t["id"])
-            found[t["id"]] = {"plan": plan_name, "target": t["name"], "type": t["type"], "last": ts,
+            found[t["id"]] = {"id": t["id"], "plan": plan_name, "target": t["name"], "type": t["type"], "last": ts,
                               "encrypted": t["type"] != "pve" and backuptargets.encrypted(t),
                               "check": {"ts": chk["ts"], "ok": bool(chk["ok"]), "message": chk["message"]}
                               if chk else None}
@@ -129,14 +132,18 @@ def overview(db: Database, at: float | None = None) -> dict:
         if newest_pbs and newest_pbs["last"] and newest_pbs["last"] > ((last or {}).get("time") or 0):
             last = {"time": newest_pbs["last"], "storage": f"{newest_pbs['server']} / {newest_pbs['store']}"}
         if newest_ext and newest_ext["last"] and newest_ext["last"] > ((last or {}).get("time") or 0):
-            last = {"time": newest_ext["last"], "storage": newest_ext["target"]}
+            last = {"time": newest_ext["last"], "storage": newest_ext["target"],
+                    "size": sizes.get((newest_ext["id"], vm["vmid"]))}
+        if waiting and (waiting.get("time") or 0) <= ((last or {}).get("time") or 0) + 6 * 3600:
+            waiting = None
         test = tests.get(key)
         row = {"cluster_id": vm["cluster_id"], "cluster": vm["cluster"], "vmid": vm["vmid"], "kind": vm["kind"],
                "name": vm["name"] or f"VM {vm['vmid']}", "node": vm["node"], "status": vm["status"],
                "host_id": vm["host_id"], "plans": [p["name"] for p in my_plans],
                "last": (last or {}).get("time"), "last_storage": (last or {}).get("storage") or "",
                "last_size": (last or {}).get("size"), "storages": [x for x in storages if x not in staging],
-               "staging": [x for x in storages if x in staging], "count": len(backups),
+               "staging": [x for x in storages if x in staging], "count": len(final),
+               "waiting": {"time": waiting["time"], "storage": waiting["storage"]} if waiting else None,
                "offsite": offsite, "pbs": pbs_state,
                "test": {"ts": test["ts"], "ok": bool(test["ok"]), "message": test["message"]} if test else None,
                "test_planned": bool(tested_by.get(key))}
@@ -176,7 +183,11 @@ def _rate(row: dict, at: float, warn: float, crit: float) -> dict:
     else:
         add("plan", "crit", "in keinem Sicherungsplan")
     if age is None:
-        add("fresh", "crit", "noch nie gesichert")
+        add("fresh", "crit", "noch nie gesichert" + (" – die Sicherung liegt nur in der Zwischenablage "
+            f"{row['waiting']['storage']}, am Ziel ist nichts angekommen" if row["waiting"] else ""))
+    elif age <= warn and row["waiting"]:
+        add("fresh", "warn", f"die Sicherung von vor {_ago(_days(row['waiting']['time'], at))} ist nicht am Ziel angekommen "
+            f"(liegt nur in der Zwischenablage {row['waiting']['storage']}); letzte gültige vor {_ago(age)}")
     elif age <= warn:
         add("fresh", "ok", f"vor {_ago(age)}")
     else:
@@ -185,10 +196,9 @@ def _rate(row: dict, at: float, warn: float, crit: float) -> dict:
     # gezählt: eigene Backup-Storages (PBS, NAS …) und das externe Ziel – die Zwischenablage vor dem Upload nicht,
     # sie ist nur eine Durchgangsstation auf dem Node
     places = len(set(row["storages"])) + (1 if good_offsite else 0)
-    note = f" (Zwischenablage {', '.join(row.get('staging') or [])} zählt nicht)" if row.get("staging") else ""
-    add("places", "ok" if places >= 2 else "warn",
-        (f"{pl_count(places, 'Ort|Orte')}: " + ", ".join(row["storages"] + [o["target"] for o in good_offsite]) + note)
-        if places else "keine Sicherung vorhanden" + note)
+    names = ", ".join(dict.fromkeys(row["storages"] + [o["target"] for o in good_offsite]))
+    add("places", "ok" if places >= 2 else "warn", "keine aktuelle Sicherung" if not places else
+        f"bisher nur an einem ({names})" if places == 1 else names)
     bad_check = next((o for o in row["offsite"] if o["check"] and not o["check"]["ok"]), None)
     if bad_check:
         add("offsite", "crit", f"{bad_check['target']}: Prüfung am Ziel fehlgeschlagen – {bad_check['check']['message'][:120]}")

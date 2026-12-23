@@ -58,6 +58,7 @@ fi
 
 IMG="/var/lib/vz/template/cache/$(basename "$IMAGE")"
 mkdir -p "$(dirname "$IMG")"
+trap 'rm -f "$IMG.part"' EXIT
 if [ ! -f "$IMG" ]; then
     echo ">> Lade Cloud-Image $IMAGE"
     curl -fL --progress-bar -o "$IMG.part" "$IMAGE" && mv "$IMG.part" "$IMG"
@@ -73,6 +74,7 @@ qm set "$VMID" --ipconfig0 ip=dhcp
 qm set "$VMID" --cicustom "user=$SNIPPETS:snippets/$SNIPPET"
 qm disk resize "$VMID" scsi0 "$DISK"
 qm template "$VMID"
+rm -f "$IMG"          # steckt jetzt im Template, belegt sonst nur Platz auf der Systemplatte
 
 echo ">> Template $VMID fertig."
 echo "   Neue VM:  qm clone $VMID <neue-vmid> --name <hostname> --full && qm start <neue-vmid>"

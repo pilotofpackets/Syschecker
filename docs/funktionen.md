@@ -2,7 +2,7 @@
 
 Alles, was syschecker kann – nach Bereichen geordnet, je kurz zusammengefasst, mit Verweis auf die ausführliche
 Anleitung. English: [en/features.md](en/features.md). **Screenshots** der wichtigsten Seiten:
-[screenshots/aktuell](screenshots/aktuell/README.md) (neu erzeugen mit `python3 tools/screenshots.py`). Stand: syschecker 0.17, Linux-Agent 0.11.36. Was wann dazukam, steht im [CHANGELOG](../CHANGELOG.md).
+[screenshots/aktuell](screenshots/aktuell/README.md) (neu erzeugen mit `python3 tools/screenshots.py`). Stand: syschecker 0.17, Linux-Agent 0.11.37. Was wann dazukam, steht im [CHANGELOG](../CHANGELOG.md).
 
 **In einem Satz:** syschecker inventarisiert, überwacht und steuert Linux-, Windows- und macOS-Maschinen sowie
 iPhones/iPads, baut neue Maschinen per Bauplan (Proxmox, PXE, USB), sichert Proxmox-VMs und prüft die Sicherheit –

@@ -50,7 +50,9 @@
         {% if remote %}{% if t.cfg.encrypt_pass or t.type == 'restic' %}<span class="badge ok" title="Vor dem Upload mit AES-256 verschlüsselt">🔒 verschlüsselt</span>{% else %}<span class="badge warn" title="Liegt unverschlüsselt beim Anbieter">unverschlüsselt</span>{% endif %}{% endif %}{% if t.type in ('borg', 'restic') and t.cfg.raw %} <span class="badge" title="VM-Platten werden als Rohabbilder gesichert – bessere Deduplizierung">Rohabbilder</span>{% endif %}</div>
       <dl class="sched-facts">
         <dt>Ziel</dt><dd class="mono fs-sm" style="overflow-wrap:anywhere">{% if remote %}{{ t.text.split(' über ')[0] }}{% else %}{{ t.text }}{% endif %}</dd>
-        {% if remote %}<dt>Zwischenablage</dt><dd>Proxmox-Storage <span class="mono">{{ t.cfg.via_storage }}</span></dd>
+        {% if remote %}<dt>Zwischenablage</dt><dd>Proxmox-Storage <span class="mono">{{ t.cfg.via_storage }}</span>{% if t.keep_local %}<div class="muted fs-sm">zugleich selbst ein Sicherungsziel – dort bleibt alles liegen</div>
+          {% elif t.staging and t.staging.count %}<div class="warn-text fs-sm">darin {{ (t.staging.count)|count('Sicherung|Sicherungen') }}, {{ t.staging.bytes|bytes }} <span class="muted">· Stand {{ t.staging.ts|ago }}</span></div>{% if can('admin') %}<form class="mt-8" method="post" action="/vm-backup-targets/{{ t.id }}/staging/clear" data-confirm="Alle Sicherungen in der Zwischenablage „{{ t.cfg.via_storage }}“ löschen, auch von Hand zurückgeholte? Was am Ziel „{{ t.name }}“ liegt, bleibt."><button class="small secondary" type="submit">Zwischenablage leeren</button></form>{% endif %}
+          {% elif t.staging %}<div class="ok-text fs-sm">✓ leer <span class="muted">· Stand {{ t.staging.ts|ago }}</span></div>{% endif %}</dd>
         <dt>Aufbewahren</dt><dd>die letzten {{ t.cfg.keep }} je VM</dd>
         <dt>Überträgt</dt><dd>{{ transfer_mode(t) }}</dd>
         {% if t.cfg.bwlimit or t.cfg.window %}<dt>Grenzen</dt><dd>{% if t.cfg.bwlimit %}<div>höchstens {{ t.cfg.bwlimit }} Mbit/s</div>{% endif %}{% if t.cfg.window %}<div>geplante Uploads {{ t.cfg.window|replace('-', '–') }} Uhr</div>{% endif %}</dd>{% endif %}
@@ -60,8 +62,8 @@
           {% if sp.used is not none %}<div class="fs-13">Sicherungen: <strong>{{ sp.used|bytes }}</strong> <span class="muted">{{ '· dedupliziert und komprimiert' if t.type in ('borg', 'restic') else '· Summe der Dateien' }}</span></div>{% endif %}
           {% if sp.box and sp.box.fresh %}<div class="muted fs-sm">Storage Box: Dateien {{ sp.box.size_data|bytes }} · Snapshots {{ sp.box.size_snapshots|bytes }} ({{ sp.box.snapshots|length }})</div>
           {% elif sp.other %}<div class="muted fs-sm">Sonst noch belegt: {{ sp.other|bytes }} · nicht von diesen Sicherungen</div>{% endif %}
-          {% if sp.box and not sp.box.fresh %}<div class="warn-text fs-sm">Hetzner-API: {{ sp.box.error }}</div>{% endif %}
-          {% if sp.forecast_days is not none %}<div class="{{ 'warn-text' if sp.level != 'ok' else 'muted' }} fs-sm">voll in ~{{ sp.forecast_days|round|int }} Tagen</div>{% elif sp.total is none and sp.is_box and not sp.box %}<div class="muted fs-sm">Größe der Storage Box noch unbekannt – {% if can('admin') %}<a href="/vm-policies?target={{ t.id }}">Hetzner-API-Token eintragen</a>{% else %}ein Admin kann ein Hetzner-API-Token eintragen{% endif %}</div>{% elif sp.total is none and not sp.box %}<div class="muted fs-sm">Größe und freien Platz meldet dieses Ziel nicht</div>{% endif %}
+          {% if sp.box and not sp.box.fresh %}<div class="warn-text fs-sm">Hetzner-API: {{ sp.box.error }}</div>{% if can('admin') %}<div class="mt-8"><button type="button" class="small secondary" data-open="dlg-hetzner-{{ t.id }}">Hetzner-API-Token ändern</button></div>{% endif %}{% endif %}
+          {% if sp.forecast_days is not none %}<div class="{{ 'warn-text' if sp.level != 'ok' else 'muted' }} fs-sm">voll in ~{{ sp.forecast_days|round|int }} Tagen</div>{% elif sp.total is none and sp.is_box and not sp.box %}<div class="muted fs-sm">Größe der Storage Box noch unbekannt{% if not can('admin') %} – ein Admin kann ein Hetzner-API-Token hinterlegen{% endif %}</div>{% if can('admin') %}<div class="mt-8"><button type="button" class="small secondary" data-open="dlg-hetzner-{{ t.id }}">Hetzner-API-Token hinterlegen</button></div>{% endif %}{% elif sp.total is none and not sp.box %}<div class="muted fs-sm">Größe und freien Platz meldet dieses Ziel nicht</div>{% endif %}
           {% if sp.total %}<div class="muted fs-sm">Quelle: {{ {'api': 'Hetzner-API', 'df': 'df auf der Storage Box', 'about': 'Abfrage beim Ziel (rclone about)'}.get(sp.source, 'Abfrage beim Ziel') }}</div>{% endif %}
           <a class="muted fs-sm" href="/vm-backup-targets/{{ t.id }}/restore#platz">Verlauf und Bedarf je VM</a>{% endif %}</dd>
         <dt>Am Ziel geprüft</dt><dd>{% if not t.check %}<span class="muted">noch nicht – beim nächsten Sicherungslauf (Einrichtung auf den Nodes aktuell?)</span>{% elif t.check.ok %}<span class="ok-text" title="{{ t.check.ts|dt }}">✓ {{ t.check.ts|ago }}</span><div class="muted fs-sm">{{ t.check.message }}</div>{% else %}<span class="crit-text">✕ Fehler, {{ t.check.ts|ago }}</span><div class="muted fs-sm">{{ t.check.message }}</div>{% endif %}</dd>{% endif %}
@@ -78,6 +80,7 @@
     <div class="rowlist span-all"><div class="rl-empty">Noch keine Ziele.{% if can('admin') %} Zuerst festlegen, wohin gesichert wird – z. B. den Proxmox Backup Server.<div class="rl-empty-act"><a class="btn small" href="/vm-policies?target=new">＋ Erstes Ziel anlegen</a></div>{% endif %}</div></div>
   {% endfor %}
   </div>
+  {% if can('admin') %}{% for t in targets if t.space and t.space.is_box %}{% with next = '/vm-policies#ziele' %}{% include "_hetzner_token.html" %}{% endwith %}{% endfor %}{% endif %}
 </section>
 
 <section class="ptab" id="plaene">
@@ -92,7 +95,7 @@
         {% else %}<div>letzte {{ x.keep }} Snapshots</div>{% endif %}</div>
       <div class="rl-main"><div><span class="when">{{ x.time }}</span></div><div class="rl-sub">{% for d in x.days %}{{ DAY_NAMES[d] }} {% endfor %}</div></div>
       <div class="rl-main"><div class="ev-time">{{ x.last_run|ago if x.last_run else 'noch nie' }}</div>{% if x.waiting_since %}<div class="rl-sub warn-text" title="{{ x.last_result }}">⏸ {{ x.last_result }}</div>{% else %}<div class="rl-sub" title="{{ x.last_result }}">{{ (x.last_result or '')[:80] }}</div>{% endif %}
-        {% if x.last_task_id %}<a class="rl-sub" href="/tasks/{{ x.last_task_id }}">Protokoll des Laufs</a>{% endif %}</div>
+        {% if x.last_task_id %}<a class="btn small secondary" href="/tasks/{{ x.last_task_id }}">Protokoll</a>{% endif %}</div>
       <div class="rl-actions">{% if can('operator') %}<form class="inline" method="post" action="/vm-policies/{{ x.id }}/run" data-confirm="Plan „{{ x.name }}“ jetzt für {{ (x.vm_count)|count('VM|VMs') }} ausführen?"><button class="small" type="submit">▶ Jetzt</button></form>{% endif %}
         {% if can('admin') %}<a class="btn small secondary" href="/vm-policies?edit={{ x.id }}">Bearbeiten</a>
         <form class="inline" method="post" action="/vm-policies/{{ x.id }}/delete" data-confirm="Plan löschen? Vorhandene Backups und Snapshots bleiben."><button class="small secondary danger-text" type="submit" aria-label="Plan löschen">✕</button></form>{% endif %}</div>
@@ -109,8 +112,8 @@
       <div class="rl-main"><div class="rl-title"><a href="/vms/{{ r.cluster_id }}/{{ r.vmid }}">{{ r.vmid }} {{ r.name }}</a></div><div class="rl-sub">{% if r.ok %}<span class="ok-text">Kopie startet</span>{% else %}<span class="crit-text">fehlgeschlagen</span>{% endif %}</div></div>
       <div class="rl-main"><div class="rl-sub" title="{{ r.message }}">{{ r.message }}</div>
         {% if r.fix and r.fix.state == 'ready' %}<div class="fixstate ok"><span class="badge ok">behoben</span> Ziel ist jetzt auf {{ r.fix.nodes|join(', ') }} eingerichtet – der nächste Test nutzt es.{% if r.policy_id and can('operator') %} <form class="inline" method="post" action="/vm-policies/{{ r.policy_id }}/run"><button class="small" type="submit">Test jetzt wiederholen</button></form>{% endif %}</div>
-        {% elif r.fix and r.fix.state == 'running' %}<div class="fixstate"><span class="badge info">läuft</span> Einrichtung auf {{ r.fix.nodes|join(', ') }}{% for j in r.fix.jobs %} · <a href="/jobs/{{ j }}">Job #{{ j }}</a>{% endfor %} – danach erscheint hier „Test jetzt wiederholen“.</div>
-        {% elif r.fix and r.fix.state == 'failed' %}<div class="fixstate"><span class="badge crit">Einrichtung fehlgeschlagen</span> {{ r.fix.nodes|join(', ') }}: <span class="mono">{{ r.fix.error }}</span>{% for j in r.fix.jobs %} · <a href="/jobs/{{ j }}">Job #{{ j }}</a>{% endfor %}</div>{% endif %}
+        {% elif r.fix and r.fix.state == 'running' %}<div class="fixstate"><span class="badge info">läuft</span> Einrichtung auf {{ r.fix.nodes|join(', ') }}{% for j in r.fix.jobs %} {{ m.joblink(j) }}{% endfor %} – danach erscheint hier „Test jetzt wiederholen“.</div>
+        {% elif r.fix and r.fix.state == 'failed' %}<div class="fixstate"><span class="badge crit">Einrichtung fehlgeschlagen</span> {{ r.fix.nodes|join(', ') }}: <span class="mono">{{ r.fix.error }}</span>{% for j in r.fix.jobs %} {{ m.joblink(j) }}{% endfor %}</div>{% endif %}
         {% if r.fix and r.fix.state != 'ready' and r.fix.state != 'running' and can('admin') %}{% if r.fix.setup %}<form class="inline" method="post" action="/vm-backup-targets/{{ r.fix.target_id }}/nodes" data-confirm="Sicherungsziel jetzt auf allen Proxmox-Nodes mit syschecker-Agent einrichten? Es werden höchstens rclone/restic/borg installiert – keine Updates, kein Neustart."><button class="small" type="submit">Beheben: auf allen Nodes einrichten</button></form>
         {% else %}<a class="btn small" href="/provisioning">Beheben: Agent auf dem Proxmox-Node installieren</a> <span class="muted fs-sm">Befehl in der Shell des Nodes ausführen, danach hier „auf allen Nodes einrichten“.</span>{% endif %}{% endif %}</div>
       <div class="rl-main"><div>Backup vom {{ r.backup_time|dt if r.backup_time else '–' }}</div><div class="rl-sub rl-mono" title="{{ r.volid }}">{{ r.volid[-48:] }}</div></div>
@@ -351,7 +354,7 @@ key = …' }}">{{ tin.rclone_config or '' }}</textarea>
     </div></details>
   </div></div>
   <div class="step" data-k="backup"><div class="step-n">3</div><div class="step-body"><div class="step-t">Wohin?</div>
-    {% if not targets %}<p class="muted m-0">Noch keine Sicherungsziele – <a href="/vm-policies?target=new">zuerst ein Ziel anlegen</a>.</p>{% endif %}
+    {% if not targets %}<p class="muted m-0">Noch keine Sicherungsziele. <a class="btn small" href="/vm-policies?target=new">Ziel anlegen</a></p>{% endif %}
     <div class="fields">
       <label class="field">Backup-Ziel<select name="target1_id"><option value="">– wählen –</option>{% for t in targets %}<option value="{{ t.id }}" {{ 'selected' if p.target1_id == t.id }}>{{ t.name }} ({{ TTYPES[t.type] }}{{ ', verschlüsselt' if t.type != 'pve' and (t.cfg.encrypt_pass or t.type == 'restic') }})</option>{% endfor %}</select>
         <span class="fhint">Jedes Ziel geht – auch direkt extern (z. B. Restic auf der Hetzner Storage Box): Proxmox sichert dann auf die Zwischenablage des Ziels, der Node lädt hoch.</span></label>

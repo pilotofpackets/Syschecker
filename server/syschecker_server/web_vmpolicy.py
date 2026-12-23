@@ -7,7 +7,8 @@ import threading
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import pvenodes, backupcover, backuptargets, groups, offsite, proxmox, restoretest, storagebox, targetspace, vmpolicy
+from . import (backupcover, backuptargets, groups, offsite, proxmox, pvenodes, restoretest, staging, storagebox, targetspace,
+               vmpolicy)
 from .db import Database, now
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
@@ -49,6 +50,7 @@ def _page(request: Request, db: Database, edit: str = "", target: str = "", form
         t["users"] = backuptargets.used_by(db, t["id"])
         t["check"] = backuptargets.last_check(db, t["id"]) if t["type"] != "pve" else None
         t["nodes"] = pvenodes.status(db, t) if t["type"] in backuptargets.REMOTE else []
+        t["staging"] = staging.state(db, t["id"]) if staging.usable(t) else None
         t["space"] = targetspace.state(db, t["id"]) if t["type"] in backuptargets.REMOTE else None
     for p in items:
         p["target_text"] = vmpolicy.describe_target(db, p["target"])
@@ -219,6 +221,39 @@ def target_storagebox(tid: int, user: str = Depends(web_role("admin")), db: Data
     if st.get("error"):
         return redirect(f"/vm-backup-targets/{tid}/restore#platz", err=st["error"])
     return redirect(f"/vm-backup-targets/{tid}/restore#platz", msg="Storage Box abgefragt")
+
+
+@router.post("/vm-backup-targets/{tid}/hetzner-token")
+def target_hetzner_token(tid: int, hetzner_token: str = Form(""), next: str = Form(""),
+                         user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Hetzner-API-Token hinterlegen (eigenes Fenster) und die Storage Box gleich damit abfragen."""
+    t = backuptargets.get(db, tid)
+    if not t or not storagebox.is_box(t):
+        raise HTTPException(status_code=404)
+    back = f"/vm-backup-targets/{tid}/restore#platz" if "/restore" in next else "/vm-policies#ziele"
+    try:
+        storagebox.set_token(db, t, hetzner_token)
+    except ValueError as e:
+        return redirect(back, err=str(e))
+    db.audit(user, "vm_backup_target.hetzner_token", t["name"])
+    st = storagebox.refresh(db, backuptargets.get(db, tid), by=user) or {}
+    if st.get("error"):
+        return redirect(back, err=f"Token gespeichert, aber die Abfrage scheitert – {st['error']}")
+    return redirect(back, msg="Token gespeichert, Storage Box abgefragt")
+
+
+@router.post("/vm-backup-targets/{tid}/staging/clear")
+def target_staging_clear(tid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """„Zwischenablage leeren“: was dort noch liegt, auf allen Nodes löschen (Protokoll unter Jobs)."""
+    t = backuptargets.get(db, tid)
+    if not t or not staging.usable(t):
+        raise HTTPException(status_code=404)
+    try:
+        ok, msg = staging.empty(db, t, user)
+    except ValueError as e:
+        return redirect("/vm-policies#ziele", err=str(e))
+    db.audit(user, "vm_backup_target.staging_clear", f"{t['name']}: {msg}")
+    return redirect("/vm-policies#ziele", **{"msg" if ok else "err": f"Zwischenablage {t['cfg']['via_storage']}: {msg}"})
 
 
 @router.post("/vm-backup-targets/{tid}/delete")

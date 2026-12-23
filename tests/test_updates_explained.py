@@ -236,3 +236,14 @@ def test_bulk_install_held_updates(app, client, web, api):
     row = db.one("SELECT * FROM schedules WHERE target = 'held' ORDER BY id DESC LIMIT 1")
     assert row and row["job_type"] == "full_upgrade" and '"include_phased": true' in row["params_json"]
     assert "Maschinen mit zurückgestellten Updates" in web.get("/schedules").text
+
+
+def test_missing_package_with_failed_lists_is_explained():
+    out = "E: Unable to locate package qemu-guest-agent\n\nPaketlisten nicht vollständig aktualisiert:\nW: Failed to fetch x"
+    hints = " ".join(h["text"] for h in jobhints.explain({"type": "install", "status": "failed", "output": out}))
+    assert "die Paketlisten ließen sich vorher nicht laden" in hints and "Name prüfen" not in hints
+    out = "E: Unable to locate package gibtsnicht"
+    assert "Name prüfen" in " ".join(h["text"] for h in jobhints.explain({"type": "install", "status": "failed", "output": out}))
+    out = "Ergebnis nicht angekommen"
+    hints = " ".join(h["text"] for h in jobhints.explain({"type": "full_upgrade", "status": "failed", "output": out}))
+    assert "needrestart" in hints and "erneut ausführen" in hints

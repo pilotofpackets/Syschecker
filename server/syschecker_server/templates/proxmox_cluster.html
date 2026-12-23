@@ -12,7 +12,7 @@
   {% if info.error %}<div class="flash error">{{ info.error }}</div>
   {% else %}
   <p class="mt-0"><span class="badge ok">verbunden</span> Proxmox VE {{ pve_version }} · Nodes: {{ info.nodes|join(', ') or '–' }}</p>
-  <p class="muted" style="margin-bottom:0">Templates: {% for t in info.templates %}<code>{{ t.vmid }} {{ t.name }}</code>{% if t.problem %} <span class="badge warn" title="{{ t.problem }}">kein Cloud-Init</span>{% else %} <span class="badge ok">Cloud-Init</span>{% endif %} {% else %}<span class="badge warn">keine</span> – <a href="/settings/proxmox/setup#template">Template anlegen</a>{% endfor %}<br>
+  <p class="muted" style="margin-bottom:0">Templates: {% for t in info.templates %}<code>{{ t.vmid }} {{ t.name }}</code>{% if t.problem %} <span class="badge warn" title="{{ t.problem }}">kein Cloud-Init</span>{% else %} <span class="badge ok">Cloud-Init</span>{% endif %} {% else %}<span class="badge warn">keine</span> <a class="btn small secondary" href="/settings/proxmox/setup#template">Template anlegen</a>{% endfor %}<br>
   Bridges: {{ info.bridges|join(', ') or '–' }} · Storages: {{ info.storages|join(', ') or '–' }}</p>
   {% for t in info.templates if t.problem %}<div class="flash error">{{ t.problem }}</div>{% endfor %}
   {% for p in info.snippet_problems %}<div class="flash error">{{ p }} <a class="btn small" href="/settings/proxmox/setup">Snippet einrichten</a></div>{% endfor %}

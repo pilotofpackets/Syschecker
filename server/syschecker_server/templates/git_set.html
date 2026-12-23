@@ -65,7 +65,7 @@
         <form method="post" action="/git/{{ p.id }}/delete" data-confirm="{{ s.name }} auf {{ p.hostname }} nicht mehr verwalten? Auf der Maschine bleibt alles unverändert."><button type="submit" class="menu-item danger-text">Nicht mehr verwalten</button></form>{% endif %}
       </div></details></td>{% endif %}
     </tr>
-    {% else %}<tr><td colspan="5" class="muted">Keine Maschine gehört mehr dazu.{% if can('admin') %} <a href="#" data-open="dlg-set-hosts">Maschinen hinzufügen</a>{% endif %}</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="5" class="muted">Keine Maschine gehört mehr dazu.{% if can('admin') %} <button type="button" class="small secondary" data-open="dlg-set-hosts">Maschinen hinzufügen</button>{% endif %}</td></tr>{% endfor %}
   </table>
   {% if can('admin') and sm.uncloned and s.public and not sm.busy %}<form method="post" action="/git/sets/{{ s.id }}/clone" class="mt-10"><button type="submit" class="small">Auf {{ sm.uncloned|count('Maschine|Maschinen') }} klonen</button></form>{% endif %}
 </div>

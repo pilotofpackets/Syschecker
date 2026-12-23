@@ -20,6 +20,13 @@ RETENTION = {
     "pending_hosts": ("last_seen", 30, ""),
     "login_ip_failures": ("first_at", 2, "COALESCE(locked_until, 0) < strftime('%s', 'now')"),
     "login_known_ips": ("last_ok", 180, ""),
+    "update_guards": ("created_at", 365, "state IN ('ok', 'rolled_back', 'failed', 'cancelled')"),
+    "rollouts": ("created_at", 365, "state IN ('done', 'cancelled')"),
+    "vm_restores": ("started_at", 365, "status <> 'running'"),
+    "client_pushes": ("created_at", 180, "status <> 'running'"),
+    "backup_target_checks": ("ts", 365, ""),
+    "backup_target_space": ("ts", 730, ""),
+    "cis_history": ("scanned_at", 730, ""),
 }
 JOB_OUTPUT_DAYS = 30            # danach nur noch das Ende der Ausgabe behalten
 STUCK_HOURS = 6                 # Obergrenze für Job-Arten ohne eigenes Zeitlimit

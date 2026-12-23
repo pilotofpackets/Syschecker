@@ -60,6 +60,7 @@ class Updater:
         self.sleep = sleep
         self.log_buf = []
         self.unsigned = []
+        self.old_images = set()
         ctx = None
         if conf.get("CA_FILE") and os.path.exists(conf["CA_FILE"]):
             ctx = ssl.create_default_context(cafile=conf["CA_FILE"])
@@ -242,8 +243,27 @@ class Updater:
             out += o
             if rc != 0:
                 return rc, out
+        before = self.images(compose)
         rc, o = self.run(compose + ["up", "-d", "--remove-orphans"], timeout=3600)
+        self.old_images = before - self.images(compose) if rc == 0 else set()
         return rc, out + o
+
+    def images(self, compose):
+        rc, out = self.run(compose + ["images", "-q"], timeout=120)
+        return set(re.findall(r"^[0-9a-f]{12,64}$", out, re.M)) if rc == 0 else set()
+
+    def tidy(self):
+        """Nach gelungenem Update: abgelöste Abbilder und alten Bau-Zwischenspeicher löschen – sonst wächst die Platte
+        mit jedem Update um einige hundert MB. Was noch benutzt wird oder einen Namen hat, lässt Docker stehen."""
+        for i in sorted(self.old_images):
+            rc, out = self.run(["docker", "image", "inspect", "-f", "{{len .RepoTags}}", i], timeout=60)
+            if rc == 0 and out.strip() == "0":
+                rc, _ = self.run(["docker", "image", "rm", i], timeout=300)
+                if rc == 0:
+                    self.say("Altes Abbild %s entfernt" % i[:12])
+        self.old_images = set()
+        if self.mode != "systemd":
+            self.run(["docker", "builder", "prune", "-f", "--filter", "until=168h"], timeout=600)
 
     def wait_for(self, version):
         deadline = time.time() + HEALTH_WAIT
@@ -296,6 +316,7 @@ class Updater:
         self.say(out.strip()[-4000:] or "(keine Ausgabe)")
         if rc == 0 and self.wait_for(version):
             self.say("syschecker %s läuft" % version)
+            self.tidy()
             for _ in range(10):
                 if self.report(state="ok", target=version, message="Von %s auf %s aktualisiert" % (current, version)):
                     break
@@ -308,6 +329,8 @@ class Updater:
         rc2, out2 = self.deploy()
         self.say(out2.strip()[-2000:] or "(keine Ausgabe)")
         back = rc2 == 0 and self.wait_for(current)
+        if back:
+            self.tidy()
         msg = why + (". Zurück auf %s – läuft wieder." % current if back else
                      ". Zurückgehen ist ebenfalls fehlgeschlagen – bitte auf dem Host prüfen "
                      "(Sicherung: Verwaltung → Backup)")

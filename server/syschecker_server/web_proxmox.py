@@ -232,7 +232,8 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
     snap_flags = {f["name"]: f for f in snapaudit.check(db, vm)} if not vm["template"] else {}
     return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS, guest=guest,
                   snap_flags=snap_flags,
-                  safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX, move_nodes=nodes,
+                  safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX,
+                  snap_rules=snapaudit.rules(db, vm), move_nodes=nodes,
                   node_stages={n: proxmox.stage_of(cluster, n) for n in nodes}, node_error=node_error,
                   move_clusters=others, moves=vmmove.moves(db, cluster_id, vmid, limit=10),
                   move_running=vmmove.running(db, cluster_id, vmid),

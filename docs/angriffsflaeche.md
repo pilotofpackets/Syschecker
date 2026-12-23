@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**821 Routen**, davon 481 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 426 API · 338 Weboberfläche.
+**825 Routen**, davon 485 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 428 API · 340 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -479,10 +479,12 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/vm-backup-targets` | web | admin |
 | DELETE | `/api/v1/vm-backup-targets/{tid}` | web | admin |
 | PUT | `/api/v1/vm-backup-targets/{tid}` | web | admin |
+| PUT | `/api/v1/vm-backup-targets/{tid}/hetzner-token` | web | admin |
 | GET | `/api/v1/vm-backup-targets/{tid}/items` | web | admin |
 | POST | `/api/v1/vm-backup-targets/{tid}/nodes` | web | admin |
 | GET | `/api/v1/vm-backup-targets/{tid}/setup` | web | admin |
 | GET | `/api/v1/vm-backup-targets/{tid}/space` | web | admin |
+| POST | `/api/v1/vm-backup-targets/{tid}/staging/clear` | web | admin |
 | GET | `/api/v1/vm-policies` | web | viewer |
 | POST | `/api/v1/vm-policies` | web | admin |
 | DELETE | `/api/v1/vm-policies/{pid}` | web | admin |
@@ -813,9 +815,11 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/users/{username}/unlock` | web | admin |
 | POST | `/vm-backup-targets` | web | admin |
 | POST | `/vm-backup-targets/{tid}/delete` | web | admin |
+| POST | `/vm-backup-targets/{tid}/hetzner-token` | web | admin |
 | POST | `/vm-backup-targets/{tid}/nodes` | web | admin |
 | GET | `/vm-backup-targets/{tid}/restore` | web | admin |
 | GET | `/vm-backup-targets/{tid}/setup` | web | admin |
+| POST | `/vm-backup-targets/{tid}/staging/clear` | web | admin |
 | POST | `/vm-backup-targets/{tid}/storagebox` | web | admin |
 | GET | `/vm-policies` | web | viewer |
 | POST | `/vm-policies` | web | admin |

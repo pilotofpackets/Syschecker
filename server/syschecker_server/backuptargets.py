@@ -65,22 +65,60 @@ OK_MARK = "syschecker-upload: OK"
 CHECK_OK = "syschecker-check: OK"
 CHECK_FAIL = ("syschecker-check: FEHLER", "syschecker-check: ERROR")
 FAIL_MARK = "syschecker-upload: FEHLER"
+FAIL_MARKS = (FAIL_MARK, "syschecker-upload: ERROR")        # auch englisch eingerichtete Nodes
 
 HOOK_SCRIPT = r"""#!/bin/bash
 # syschecker: vzdump-Hook (von syschecker erzeugt – nicht von Hand ändern).
 # Lädt Sicherungen der Storages, für die es /etc/syschecker/vzdump-upload.d/<Storage>.conf gibt, per rclone an ein
 # externes Ziel (S3, SFTP, FTP, Rclone, Borg, Restic) – optional verschlüsselt –, behält dort je VM die letzten KEEP
-# und prüft die Kopien am Ziel (nach jedem Upload die Größe, alle CHECKDAYS Tage gründlich).
+# und prüft die Kopien am Ziel (nach jedem Upload die Größe, alle CHECKDAYS Tage gründlich). Vor jeder Sicherung prüft
+# er den freien Platz am Ziel; danach löscht er die Datei aus der Zwischenablage – auch wenn der Upload scheitert.
 phase="${1:-}"; vmid="${3:-}"
-case "$phase" in backup-end|job-end) ;; *) exit 0 ;; esac
+case "$phase" in backup-start|backup-end|log-end|job-end) ;; *) exit 0 ;; esac
 conf="/etc/syschecker/vzdump-upload.d/${STOREID:-none}.conf"
 [ -f "$conf" ] || exit 0
-REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0; RAW=0
+REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFILE=""; CHECKDAYS=7; BWLIMIT=0; RAW=0; KEEPLOCAL=0
 # shellcheck source=/dev/null
 . "$conf"
 case "$BWLIMIT" in ''|*[!0-9]*) BWLIMIT=0 ;; esac   # Bandbreite in KiB/s (0 = unbegrenzt)
 lim=""; [ "$BWLIMIT" -gt 0 ] && lim=" – höchstens $((BWLIMIT * 8192 / 1000000)) Mbit/s"
 export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # fehlende Systempfade hinten anhängen
+# Zwischenablage leeren. KEEPLOCAL=1: der Storage ist zugleich selbst ein Sicherungsziel – dann bleibt alles liegen.
+# Fremde Sicherungen (nicht von syschecker gestartet, erkennbar an der Notiz) bleiben, wenn ihr Upload scheitert.
+file="${TARGET:-${TARFILE:-}}"; raw=""; tmp=""; uploaded=""
+own() { grep -qs '^syschecker-Plan' "$1.notes"; }
+base_of() { local n="${1##*/}"; printf '%s/%s' "$(dirname "$1")" "${n%%.*}"; }
+clean() {
+  [ -n "$raw" ] && rm -rf "$raw"
+  [ -n "$tmp" ] && rm -f "$tmp"
+  [ "$KEEPLOCAL" = 1 ] && return 0
+  case "${file##*/}" in *1970_01_01-00_00_00*) return 0 ;; vzdump-*) ;; *) return 0 ;; esac
+  if [ -n "$uploaded" ] || own "$file" || grep -qs '^syschecker: vor ' "$file.notes"; then rm -rf "$(base_of "$file")".*; fi
+  return 0
+}
+if [ "$phase" = log-end ]; then          # Protokoll und Notiz zu einer schon gelöschten Sicherung
+  case "${file##*/}" in vzdump-*) ;; *) exit 0 ;; esac
+  if [ "$KEEPLOCAL" != 1 ] && [ ! -e "$file" ]; then b="$(base_of "$file")"; rm -f "$b.log" "$b"*.notes; fi
+  exit 0
+fi
+[ "$phase" = backup-end ] && trap clean EXIT
+if [ "$phase" = job-end ] && [ "$KEEPLOCAL" != 1 ]; then
+  # Reste abgebrochener Läufe (Stromausfall, Neustart), älter als ein Tag: nur eigene Sicherungen, halbe Dateien,
+  # Rohabbilder und Protokolle ohne Sicherung – nie Dateien, die jemand zurückgeholt hat
+  dd="${DUMPDIR:-}"
+  [ -n "$dd" ] || dd="$(dirname "$(pvesm path "$STOREID:backup/vzdump-qemu-1-2000_01_01-00_00_00.vma" 2>/dev/null)")"
+  if [ "${dd#/}" != "$dd" ] && [ -d "$dd" ]; then
+    find "$dd" -maxdepth 1 -name 'vzdump-*' ! -name '*1970_01_01-00_00_00*' -cmin +1440 2>/dev/null | while IFS= read -r f; do
+      case "$f" in
+        *.notes) own "${f%.notes}" && rm -rf "$(base_of "$f")".* ;;
+        *.raw|*.dat|*.tmp) rm -rf "$f" ;;
+        *.log) ls "${f%.log}".vma* "${f%.log}".tar* >/dev/null 2>&1 || rm -f "$f" ;;
+      esac
+    done
+    find "$dd" -maxdepth 1 \( -name '.syschecker-upload.*' -o -name '.syschecker-fetch-*' \) -cmin +1440 \
+      -exec rm -rf {} + 2>/dev/null
+  fi
+fi
 need=""
 case "$MODE" in borg) need="borg" ;; restic) need="restic"; case "$REPO" in rclone:*) need="restic rclone" ;; esac ;;
   *) need="rclone" ;; esac
@@ -100,37 +138,9 @@ done
 rc="rclone --config /etc/syschecker/rclone.conf --retries 3 --low-level-retries 10"
 [ "$BWLIMIT" -gt 0 ] && rc="$rc --bwlimit=${BWLIMIT}K"
 ssh_opts="-i $SSHKEY -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes"
-if [ "$phase" = job-end ]; then
-  # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
-  echo "syschecker-list-begin $MODE"
-  if [ "$MODE" = borg ]; then
-    ( export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
-      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
-      borg list --json 2>/dev/null )
-  elif [ "$MODE" = restic ]; then
-    ( export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
-      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
-      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
-      restic "${ro[@]}" snapshots --tag syschecker --json 2>/dev/null )
-  else
-    $rc lsjson --files-only "$REMOTE" 2>/dev/null
-  fi | tr -d '\n' | fold -w 2000 | sed 's/^/syschecker-list: /'
-  echo; echo "syschecker-list-end"
-  # Platz am Ziel: belegt von den Sicherungen, dazu gesamt und frei, wenn das Ziel es verrät (rclone about)
-  used=""; about=""; num='s/.*:[[:space:]]*//'
-  if [ "$MODE" = borg ]; then
-    used="$( (export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
-      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
-      borg info --json 2>/dev/null) | grep -o '"unique_csize": *[0-9]*' | head -n 1 | sed "$num")"
-  elif [ "$MODE" = restic ]; then
-    used="$( (export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
-      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
-      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
-      restic "${ro[@]}" stats --mode raw-data --json 2>/dev/null) | grep -o '"total_size": *[0-9]*' | head -n 1 | sed "$num")"
-  else
-    used="$($rc size --json "$REMOTE" 2>/dev/null | grep -o '"bytes": *[0-9]*' | head -n 1 | sed "$num")"
-    about="$REMOTE"
-  fi
+num='s/.*:[[:space:]]*//'
+target_space() {                         # -> total, free, src (leer = das Ziel verrät es nicht, z. B. S3)
+  about=""; case "$MODE" in borg|restic) ;; *) about="$REMOTE" ;; esac
   case "$REPO" in rclone:*) about="${REPO#rclone:}" ;; esac
   sh_user=""; sh_host=""; sh_port=""
   if [ -z "$about" ] && [ -n "$SSHKEY" ]; then        # SFTP mit Schlüssel: Server direkt fragen (nur gültige Teile)
@@ -163,6 +173,85 @@ if [ "$phase" = job-end ]; then
     free="$(printf '%s' "$a" | grep -o '"free": *[0-9]*' | sed "$num")"
     [ -n "$total" ] && src=about
   fi
+}
+use_repo() {                             # Zugang zu Borg/Restic für die folgenden Befehle
+  if [ "$MODE" = borg ]; then
+    export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+    [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+  elif [ "$MODE" = restic ]; then
+    export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+    if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+    ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+  fi
+  return 0
+}
+gib() { awk -v b="${1:-0}" 'BEGIN { if (b < 1073741824) printf "%.0f MiB", b / 1048576; else printf "%.1f GiB", b / 1073741824 }'; }
+if [ "$phase" = backup-start ]; then
+  # Reicht der Platz am Ziel? Gebraucht wird etwa so viel wie beim letzten Mal für diese VM, dazu 1 GiB Reserve.
+  # Reicht er nicht, wird gar nicht erst gesichert (exit 1 bricht nur diese VM ab). Bleibt die Sicherung ohnehin lokal
+  # liegen (KEEPLOCAL=1), entsteht sie trotzdem – dann scheitert höchstens der Upload.
+  [ "$KEEPLOCAL" = 1 ] && exit 0
+  target_space
+  [[ "$free" =~ ^[0-9]+$ ]] || exit 0
+  use_repo; last=""
+  if [ "$MODE" = restic ]; then
+    last="$(restic "${ro[@]}" snapshots --tag "vmid-$vmid" --json 2>/dev/null | grep -o '"data_added_packed": *[0-9]*' | tail -n 1 | sed "$num")"
+  elif [ "$MODE" = borg ]; then
+    last="$(borg info --last 1 --glob-archives "vzdump-*-$vmid-*" --json 2>/dev/null | grep -o '"deduplicated_size": *[0-9]*' | head -n 1 | sed "$num")"
+  else
+    last="$($rc lsjson --files-only --include "vzdump-{qemu,lxc}-$vmid-*" "$REMOTE" 2>/dev/null | grep -o '"Size": *[0-9]*' | tail -n 1 | sed "$num")"
+  fi
+  want=$(( ${last:-0} + 1073741824 ))
+  if [ "$free" -lt "$want" ]; then       # erst Reste abgebrochener Uploads am Ziel entfernen (höchstens alle 6 h)
+    stamp="/var/lib/syschecker/prune-${STOREID}"; mkdir -p /var/lib/syschecker
+    if [ "$MODE" = restic ] || [ "$MODE" = borg ]; then
+      if [ ! -f "$stamp" ] || [ -n "$(find "$stamp" -mmin +360 2>/dev/null)" ]; then
+        touch "$stamp"
+        echo "syschecker-progress: Ziel fast voll (frei $(gib "$free")) – nicht mehr benötigte Daten werden dort entfernt"
+        if [ "$MODE" = restic ]; then
+          restic "${ro[@]}" unlock >/dev/null 2>&1; restic "${ro[@]}" prune --quiet --max-repack-size 0 2>&1 | tail -n 3
+        else borg compact 2>&1 | tail -n 3; fi
+        target_space
+      fi
+    fi
+    if [[ "$free" =~ ^[0-9]+$ ]] && [ "$free" -lt "$want" ]; then
+      echo "syschecker-upload: FEHLER Ziel voll: frei $(gib "$free"), gebraucht werden etwa $(gib "$want") – nicht gesichert"
+      exit 1
+    fi
+  fi
+  exit 0
+fi
+if [ "$phase" = job-end ]; then
+  # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
+  echo "syschecker-list-begin $MODE"
+  if [ "$MODE" = borg ]; then
+    ( export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+      borg list --json 2>/dev/null )
+  elif [ "$MODE" = restic ]; then
+    ( export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+      restic "${ro[@]}" snapshots --tag syschecker --json 2>/dev/null )
+  else
+    $rc lsjson --files-only "$REMOTE" 2>/dev/null
+  fi | tr -d '\n' | fold -w 2000 | sed 's/^/syschecker-list: /'
+  echo; echo "syschecker-list-end"
+  # Platz am Ziel: belegt von den Sicherungen, dazu gesamt und frei, wenn das Ziel es verrät (rclone about)
+  used=""
+  if [ "$MODE" = borg ]; then
+    used="$( (export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+      [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
+      borg info --json 2>/dev/null) | grep -o '"unique_csize": *[0-9]*' | head -n 1 | sed "$num")"
+  elif [ "$MODE" = restic ]; then
+    used="$( (export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
+      if [ -n "$ENVFILE" ]; then set -a; . "$ENVFILE"; set +a; fi
+      ro=(); [ -n "$SSHKEY" ] && ro=(-o "sftp.args=$ssh_opts")
+      restic "${ro[@]}" stats --mode raw-data --json 2>/dev/null) | grep -o '"total_size": *[0-9]*' | head -n 1 | sed "$num")"
+  else
+    used="$($rc size --json "$REMOTE" 2>/dev/null | grep -o '"bytes": *[0-9]*' | head -n 1 | sed "$num")"
+  fi
+  target_space
   echo "syschecker-space: used=${used:--} total=${total:--} free=${free:--} src=${src:--}"
   # gründliche Prüfung am Ziel – höchstens alle CHECKDAYS Tage, nie ein Abbruch
   state="/var/lib/syschecker/check-${STOREID}"
@@ -192,14 +281,12 @@ if [ "$phase" = job-end ]; then
   fi
   exit 0
 fi
-file="${TARGET:-${TARFILE:-}}"
 if [ -z "$file" ] || [ ! -f "$file" ]; then echo "syschecker-upload: FEHLER Sicherungsdatei nicht gefunden"; exit 1; fi
 # Rohabbilder (RAW=1, nur Borg/Restic und unkomprimierte VM-Sicherungen .vma): die Platten als einzelne Dateien
 # entpacken und diese sichern – Blöcke stehen dann jedes Mal an derselben Stelle, unveränderte Teile erkennt das
 # Ziel sicher wieder. Braucht vorübergehend so viel Platz wie die Sicherung selbst; reicht er nicht, wird wie bisher
-# die .vma-Datei gesichert. Das entpackte Verzeichnis wird am Ende immer gelöscht.
-src="$file"; raw=""; vmasize=0
-trap '[ -n "$raw" ] && rm -rf "$raw"' EXIT
+# die .vma-Datei gesichert. Das entpackte Verzeichnis löscht clean am Ende.
+src="$file"; vmasize=0
 if [ "$RAW" = 1 ] && { [ "$MODE" = borg ] || [ "$MODE" = restic ]; }; then
   case "$file" in
     *.vma)
@@ -246,8 +333,7 @@ if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, vers
   if [ "${PIPESTATUS[0]}" != 0 ]; then echo "syschecker-upload: FEHLER Borg-Sicherung nach $REPO"; exit 1; fi
   borg prune --keep-last "$KEEP" --glob-archives "vzdump-*-$vmid-*" || true
   borg compact >/dev/null 2>&1 || true
-  # unkomprimierte Datei in der Zwischenablage nicht aufheben (die Sicherung liegt dedupliziert im Repository)
-  rm -f "$file"
+  uploaded=1
   echo "syschecker-upload: OK $arch -> $REPO (Borg, ${raw:+Rohabbilder, }dedupliziert)"; exit 0
 fi
 if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die letzten KEEP Stände
@@ -281,11 +367,10 @@ if [ "$MODE" = restic ]; then          # Restic: verschlüsselt immer, je VM die
   # alle Stände dieser VM als eine Gruppe (der Name-Tag kann sich ändern, ältere Stände haben keinen)
   restic "${ro[@]}" unlock >/dev/null 2>&1 || true
   restic "${ro[@]}" forget --quiet --tag "vmid-$vmid" --group-by '' --keep-last "$KEEP" --prune || true
-  rm -f "$file"
+  uploaded=1
   echo "syschecker-upload: OK $(basename "$src") -> $REPO (Restic, ${raw:+Rohabbilder, }dedupliziert)"; exit 0
 fi
-name="$(basename "$file")"; tmp=""
-trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
+name="$(basename "$file")"
 if [ -n "$PASSFILE" ]; then
   tmp="$(mktemp "$(dirname "$file")/.syschecker-upload.XXXXXX")"
   if ! openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$PASSFILE" -in "$file" -out "$tmp"; then
@@ -314,6 +399,9 @@ def targets(db: Database) -> list[dict]:
     rows = db.query("SELECT * FROM vm_backup_targets ORDER BY name")
     for r in rows:
         r["cfg"] = json.loads(r["config"] or "{}")
+    own = {r["cfg"].get("storage") for r in rows if r["type"] == "pve"}
+    for r in rows:
+        r["keep_local"] = r["type"] in REMOTE and r["cfg"].get("via_storage") in own
     return rows
 
 
@@ -323,7 +411,14 @@ def get(db: Database, tid) -> dict | None:
     r = db.one("SELECT * FROM vm_backup_targets WHERE id = ?", (int(tid),))
     if r:
         r["cfg"] = json.loads(r["config"] or "{}")
+        r["keep_local"] = r["type"] in REMOTE and keep_local(db, r["cfg"].get("via_storage") or "")
     return r
+
+
+def keep_local(db: Database, storage: str) -> bool:
+    """Ist die Zwischenablage zugleich selbst ein Sicherungsziel? Dann bleiben die Sicherungen dort liegen."""
+    return any(json.loads(r["config"] or "{}").get("storage") == storage
+               for r in db.query("SELECT config FROM vm_backup_targets WHERE type = 'pve'"))
 
 
 def by_name(db: Database, name: str) -> dict | None:
@@ -756,6 +851,7 @@ def install_script(t: dict) -> str:
         files += _heredoc(f"{conf}.pass", c["encrypt_pass"], "600")
     settings = (f"REMOTE={q(remote_path(t))}\nKEEP={int(c['keep'])}\nCHECKDAYS={int(c.get('check_days') or 7)}\n"
                 f"BWLIMIT={bw_kib(t)}\n"
+                + ("KEEPLOCAL=1\n" if t.get("keep_local") else "")
                 + (f"PASSFILE={conf}.pass\n" if c.get("encrypt_pass") else ""))
     return (
         f"# syschecker: Upload-Hook für Ziel „{t['name']}“ – auf JEDEM Proxmox-Node als root ausführen\n"
@@ -780,7 +876,7 @@ def install_script(t: dict) -> str:
 
 def storage_setup(c: dict) -> str:
     """Zwischenablage anlegen, falls es den Proxmox-Storage noch nicht gibt: Verzeichnis-Storage unter
-    /var/lib/vz/<Name>, Inhalt „VZDump backup file“, je VM nur die letzte Sicherung. Ein vorhandener Storage (z. B.
+    /var/lib/vz/<Name>, Inhalt „VZDump backup file“ (keep-last=1 nur als Netz – der Hook löscht nach dem Upload). Ein vorhandener Storage (z. B.
     NFS/SMB) bleibt unverändert. Die Storage-Liste gilt im ganzen Cluster – auf weiteren Nodes ist er dann schon da."""
     name = c["via_storage"]
     return (f"if ! pvesm status --storage {name} >/dev/null 2>&1; then\n"
@@ -815,7 +911,8 @@ def _install_repo(t: dict) -> str:
                           f"known_hosts_file={conf}.known_hosts --obscure >/dev/null\n")
     files, settings = rclone_setup, (f"MODE={t['type']}\nREPO={q(repo_url)}\nKEEP={int(c['keep'])}\n"
                                      f"CHECKDAYS={int(c.get('check_days') or 7)}\nBWLIMIT={bw_kib(t)}\n"
-                                     + ("RAW=1\n" if c.get("raw") else ""))
+                                     + ("RAW=1\n" if c.get("raw") else "")
+                                     + ("KEEPLOCAL=1\n" if t.get("keep_local") else ""))
     key = c.get("borg_key" if borg else "restic_key") or ""
     if key:
         if borg:
@@ -938,7 +1035,7 @@ def check_upload(log_lines: list[str]) -> str:
     if OK_MARK in text:
         return ""
     for line in log_lines:
-        for mark in (FAIL_MARK, "syschecker-upload: ERROR"):        # auch englisch eingerichtete Nodes
+        for mark in FAIL_MARKS:
             if mark in line:
                 return line.split(mark, 1)[1].strip() or "Upload fehlgeschlagen"
     return ("kein Upload – Hook-Skript auf diesem Proxmox-Node nicht eingerichtet? "
@@ -1158,6 +1255,38 @@ def external_times(db: Database) -> tuple[dict, dict]:
             if it.get("vmid") is not None and it.get("ts"):
                 stored[int(it["vmid"])] = max(stored.get(int(it["vmid"]), 0), int(it["ts"]))
     return by_vm, stored
+
+
+def staging_only(db: Database) -> set[str]:
+    """Storages, die nur Zwischenablage vor dem Upload sind (z. B. „cloud-backup“): Was dort liegt, ist kein
+    Sicherungsort – es ist entweder schon am Ziel oder der Upload ist gescheitert."""
+    names = {str(t["cfg"].get("via_storage") or "") for t in targets(db) if t["type"] in REMOTE and not t.get("keep_local")}
+    return names - {""}
+
+
+def last_backups(db: Database):
+    """Funktion (cluster_id, vmid, backups) -> letzte gültige Sicherung {"time", "storage", "size", "external"} oder
+    None: aus Proxmox ohne Zwischenablagen, dazu was am externen Ziel liegt."""
+    skip, (by_vm, _) = staging_only(db), external_times(db)
+    ext: dict[int, dict] = {}
+    for t in targets(db):
+        if t["type"] in REMOTE:
+            for i in (inventory(db, t["id"]) or {}).get("items") or []:
+                if i.get("vmid") is not None and (i.get("ts") or 0) > ext.get(int(i["vmid"]), {}).get("time", 0):
+                    ext[int(i["vmid"])] = {"time": int(i["ts"]), "storage": t["name"], "size": i.get("size"),
+                                           "external": True}
+
+    def find(cluster_id: int, vmid: int, backups: list[dict]) -> dict | None:
+        got = [{"time": b["time"], "storage": b.get("storage") or "", "size": b.get("size"), "external": False}
+               for b in backups if b.get("time") and b.get("storage") not in skip]
+        there = ext.get(int(vmid))
+        run = by_vm.get((cluster_id, vmid)) or 0
+        if there:
+            got.append(there)
+        if run > (there or {}).get("time", 0) + 86400:       # Liste vom Ziel älter als der letzte gelungene Lauf
+            got.append({"time": run, "storage": "externes Ziel", "size": None, "external": True})
+        return max(got, key=lambda b: b["time"], default=None)
+    return find
 
 
 def last_check(db: Database, tid: int) -> dict | None:

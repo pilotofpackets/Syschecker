@@ -116,7 +116,10 @@ def test_updater_reports_releases_and_updates():
     compose = ["docker", "compose", "-f", "deploy/docker-compose.yml"]
     assert [c for c in calls if c[0] == "docker"] == [compose + ["pull", "--quiet", "--ignore-buildable"],
                                                       compose + ["build", "--pull"],
-                                                      compose + ["up", "-d", "--remove-orphans"]]
+                                                      compose + ["images", "-q"],
+                                                      compose + ["up", "-d", "--remove-orphans"],
+                                                      compose + ["images", "-q"],
+                                                      ["docker", "builder", "prune", "-f", "--filter", "until=168h"]]
     assert srv.reports[-1]["state"] == "ok" and "0.13.0 auf 0.14.0" in srv.reports[-1]["message"]
     assert "Datenbank gesichert" in "".join(r.get("log", "") for r in srv.reports)
 
@@ -130,6 +133,28 @@ def test_updater_rolls_back_when_new_version_fails(monkeypatch):
     assert ["git", "checkout", "-q", "main"] in calls                   # zurück auf den Branch von vorher
     assert srv.reports[-1]["state"] in ("rolled_back", "failed")
     assert "Neustart fehlgeschlagen" in srv.reports[-1]["message"]
+
+
+def test_updater_removes_replaced_images():
+    """Nach gelungenem Update: das abgelöste Abbild weg – benannte (z. B. caddy:2, noch genutzt) bleiben."""
+    srv = FakeServer("0.13.0", update="0.14.0")
+    srv.old = "0.13.0"
+    up, calls = make(srv)
+    plain, state = up.run, {"up": False}
+    old, new, caddy = "a" * 64, "b" * 64, "c" * 64
+
+    def runner(cmd, as_owner=False, timeout=1800):
+        rc, out = plain(cmd, as_owner, timeout)
+        if cmd[-2:] == ["images", "-q"]:
+            return 0, "\n".join([new] if state["up"] else [old, caddy]) + "\n"
+        if cmd[-1] == "--remove-orphans":
+            state["up"] = True
+        if cmd[:3] == ["docker", "image", "inspect"]:
+            return 0, "0\n" if cmd[-1] == old else "1\n"
+        return rc, out
+    up.run = runner
+    up.tick()
+    assert [c for c in calls if c[:3] == ["docker", "image", "rm"]] == [["docker", "image", "rm", old]]
 
 
 def test_changelog_section():

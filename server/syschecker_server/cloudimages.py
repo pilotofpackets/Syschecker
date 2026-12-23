@@ -82,6 +82,7 @@ def commands(image: str, vmid: int, storage: str, bridge: str, name: str = "", u
         f"ID={vmid}; IMG={q(path)}",
         'if ls /etc/pve/nodes/*/qemu-server/$ID.conf /etc/pve/nodes/*/lxc/$ID.conf 2>/dev/null | grep -q .; then',
         '  echo "FEHLER: VMID $ID ist im Cluster schon vergeben – in syschecker eine andere VMID wählen"; exit 1; fi',
+        "trap 'rm -f \"$IMG\"' EXIT",             # das Abbild (oft über 600 MB) nicht auf der Systemplatte lassen
         f'wget -N -P /var/tmp {q(url)} || {{ echo "FEHLER: Download gescheitert – Internetzugang des Nodes prüfen"; exit 1; }}',
         'test -s "$IMG" || { echo "FEHLER: $IMG fehlt – Download prüfen"; exit 1; }',
         f"qm create $ID --name {q(name)} --ostype l26 --memory 2048 --cores 2 "

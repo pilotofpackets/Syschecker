@@ -5,7 +5,7 @@
 {% set ttl %}Sicherungsziel „{{ t.name }}“ einrichten{% endset %}
 {% set sub %}{{ text }}{% endset %}
 {{ m.page_head(ttl, sub, back=('/vm-policies#ziele', 'VM-Sicherung')) }}
-{% if key_warning %}<div class="flash error">Für dieses Ziel ist nur <strong>ein</strong> Server-Schlüssel hinterlegt. rclone wählt oft einen anderen Schlüsseltyp und bricht dann mit „knownhosts: key mismatch“ ab. Bitte <a href="/vm-policies?target={{ t.id }}">Ziel bearbeiten</a> → „Server-Schlüssel abrufen“ (trägt alle Typen ein) → Speichern, danach die Befehle unten neu ausführen.</div>{% endif %}
+{% if key_warning %}<div class="flash error">Für dieses Ziel ist nur <strong>ein</strong> Server-Schlüssel hinterlegt. rclone wählt oft einen anderen Schlüsseltyp und bricht dann mit „knownhosts: key mismatch“ ab. Bitte im Ziel „Server-Schlüssel abrufen“ (trägt alle Typen ein) und speichern, danach die Befehle unten neu ausführen. <a class="btn small" href="/vm-policies?target={{ t.id }}">Ziel bearbeiten</a></div>{% endif %}
 {% set states = {'ok': ('ok', '✓', 'eingerichtet'), 'running': ('warn', '⏳', 'läuft …'), 'failed': ('crit', '✕', 'Fehler'), 'outdated': ('warn', '↻', 'veraltet – erneut einrichten'), 'removed': ('', '–', 'entfernt'), 'never': ('', '–', 'noch nicht eingerichtet')} %}
 <div class="panel">
   <h2 class="mt-0">Automatisch über den syschecker-Agent</h2>

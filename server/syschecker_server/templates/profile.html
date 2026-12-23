@@ -82,7 +82,7 @@
         {% for t in c.templates %}<option value="{{ t.vmid }}" {{ 'selected' if c.current == t.vmid }}>{{ t.vmid }} – {{ t.name }}{{ ' (' ~ t.node ~ ')' if t.node }}{{ ' – passt zum Profil' if t.fits }}{{ ' ⚠' if t.missing }}</option>{% endfor %}
       </select>
         {% if c.templates|selectattr('missing')|list %}<div class="help" style="color:var(--warn)">Das hinterlegte Template {{ c.current }} ist in dieser Umgebung nicht (mehr) vorhanden – neues wählen oder unter VMs → Jetzt abgleichen aktualisieren.</div>
-        {% elif not c.templates %}<div class="help">Noch keine Templates bekannt – die Liste füllt sich beim VM-Abgleich (VMs → Jetzt abgleichen). <a href="/settings/proxmox/setup#template">Template anlegen</a></div>{% endif %}
+        {% elif not c.templates %}<div class="help">Noch keine Templates bekannt – die Liste füllt sich beim VM-Abgleich (VMs → Jetzt abgleichen). <a class="btn small secondary" href="/settings/proxmox/setup#template">Template anlegen</a></div>{% endif %}
       </div>
       {% endfor %}
     </div>
