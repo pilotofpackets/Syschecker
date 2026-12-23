@@ -1,4 +1,4 @@
-# Screenshots – syschecker 0.17.0
+# Screenshots – syschecker 0.17.1
 
 Erzeugt mit `python3 tools/screenshots.py` am 23.12.2026 (1440 × 900, Retina; helles Design, dunkles im Unterordner [dunkel/](dunkel/01-dashboard.png)). Alle Daten sind erfunden (Beispieldaten, nachgebaute Proxmox-API). Funktionen im Überblick: [../../funktionen.md](../../funktionen.md).
 

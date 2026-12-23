@@ -7,6 +7,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.17.1] – 2026-12-23
+
 ### Neu
 - **Eingaben überstehen das Neuladen – auf allen Seiten:** Was in einem Formular steht, aber noch nicht gespeichert ist,
   ist nach dem Neuladen (F5), nach „Zurück“, nach ↻ und nach einer abgelaufenen Anmeldung wieder da: Auswahllisten,
