@@ -6,6 +6,6 @@
   <div class="note m-0">{{ info[2]|safe }}</div>
   <div class="form-grid">{% include "_channel_fields.html" %}</div>
   <div class="btn-row"><button type="submit">{{ 'Speichern und testen' if active[ch] else 'Einschalten und testen' }}</button></div>
-  <p class="help m-0">syschecker schickt sofort eine Testnachricht. Eingeschaltet wird nur, was ankommt. Welche Ereignisse gemeldet werden, stellst du unter <a href="/settings/notification-events">Benachrichtigungen</a> ein.</p>
+  <p class="help m-0">syschecker schickt sofort eine Testnachricht. Eingeschaltet wird nur, was ankommt. Welche Ereignisse gemeldet werden, stellst du unter <a class="ref" href="/settings/notification-events">Benachrichtigungen</a> ein.</p>
 </form>
 {% else %}<p class="help m-0">Wähle, wie du benachrichtigt werden willst. Weitere Wege kannst du danach ebenso einrichten.</p>{% endif %}

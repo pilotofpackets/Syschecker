@@ -25,7 +25,7 @@
 {% endif %}
 {% if vm_rows and (not kind or kind == 'vmbackup') or kind == 'vmbackup' %}
 <div class="rowlist" style="--rl-cols: 110px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)">
-  <div class="rl-head"><h2>VMs ohne aktuelles Backup</h2><span class="muted">aus Proxmox, auch ohne Agent · Ausnahme: Tag <code>no-backup</code> oder Muster unter <a href="/settings/health">Grenzwerte</a></span></div>
+  <div class="rl-head"><h2>VMs ohne aktuelles Backup</h2><span class="muted">aus Proxmox, auch ohne Agent · Ausnahme: Tag <code>no-backup</code> oder Muster unter <a class="ref" href="/settings/health">Grenzwerte</a></span></div>
   {% for v in vm_rows %}
   <div class="rl-row">
     <div>{{ m.severity(v.severity) }}</div>

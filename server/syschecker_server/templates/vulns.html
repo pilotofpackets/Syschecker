@@ -55,7 +55,7 @@
       <div class="vuln-pkgs" style="margin-top:6px">
         <span class="vuln-ver muted">Betroffene Software:</span>
         {% for p in a.packages[:8] %}<span class="pkg-chip mono">{{ p }}</span>{% endfor %}
-        {% if a.packages|length > 8 %}<a class="muted fs-sm" href="/vulns/{{ a.id }}">… und {{ a.packages|length - 8 }} weitere</a>{% endif %}
+        {% if a.packages|length > 8 %}<a class="ref" href="/vulns/{{ a.id }}">… und {{ a.packages|length - 8 }} weitere</a>{% endif %}
         {% if a.same_versions %}<span class="vuln-ver"><span class="mono">{{ a.same_versions[0] }}</span> → <span class="mono ok-text">{{ a.same_versions[1] or 'Update' }}</span></span>
         {% elif a.fixed_versions %}<span class="vuln-ver">behoben in <span class="mono ok-text">{{ a.fixed_versions|join(', ') }}</span></span>{% endif %}
       </div>
@@ -67,7 +67,7 @@
 </section>
 
 <section class="ptab" id="quelle">
-  <p class="muted" style="margin:0 0 12px">Woher die Meldungen kommen: die Sicherheitsmeldungen der Linux-Distributionen (Ubuntu, Debian, Rocky, Alma, SUSE) über <a href="https://osv.dev" target="_blank" rel="noopener">OSV</a>. Bei Windows zählt jedes fehlende Sicherheitsupdate als Lücke, bei Windows und macOS außerdem riskante veraltete Programme (Browser, PDF-Reader …).</p>
+  <p class="muted" style="margin:0 0 12px">Woher die Meldungen kommen: die Sicherheitsmeldungen der Linux-Distributionen (Ubuntu, Debian, Rocky, Alma, SUSE) über <a class="ref" href="https://osv.dev" target="_blank" rel="noopener">OSV</a>. Bei Windows zählt jedes fehlende Sicherheitsupdate als Lücke, bei Windows und macOS außerdem riskante veraltete Programme (Browser, PDF-Reader …).</p>
   <div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1fr) auto">
     <div class="rl-head"><h2>Abgleich je Distribution</h2></div>
     {% for s in sync %}
@@ -78,7 +78,7 @@
     </div>
     {% else %}<div class="rl-empty">Noch kein Abgleich. Benötigt: {{ needed|join(', ') or 'keine (noch keine passenden Maschinen)' }}</div>{% endfor %}
   </div>
-  {% if uncovered %}<p class="muted mt-12">Für diese Maschinen gibt es keine Meldungen (Fedora, Arch, RHEL u. a.): {% for h in uncovered %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} – dort helfen <a href="/min-versions">Mindestversionen</a> und die Update-Anzeige.</p>{% endif %}
+  {% if uncovered %}<p class="muted mt-12">Für diese Maschinen gibt es keine Meldungen (Fedora, Arch, RHEL u. a.): {% for h in uncovered %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{{ ', ' if not loop.last }}{% endfor %} – dort helfen <a class="ref" href="/min-versions">Mindestversionen</a> und die Update-Anzeige.</p>{% endif %}
   {% if can('admin') %}
   <form method="post" action="/vulns/settings" class="panel" style="margin-top:14px">
     <label class="toggle-row" style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="switch" name="enabled" value="1" {{ 'checked' if cfg.enabled == '1' }}> <span><strong>Täglich abgleichen</strong><br><span class="muted fs-13">Der Server lädt dafür die Meldungen von <code>osv-vulnerabilities.storage.googleapis.com</code> (oder einem Spiegel). Erster Abgleich: einige tausend kleine Dateien, danach nur Änderungen.</span></span></label>

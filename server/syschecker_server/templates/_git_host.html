@@ -19,10 +19,10 @@
     <p class="help" style="margin:2px 0 0">Empfohlen: <code>{{ git_found.recommended_root or '/srv' }}</code> – laut Linux-Standard der Ort für die Daten der Dienste, die der Server anbietet. Bis zu 10 Verzeichnisse, z. B. zusätzlich <code>/var/www</code> oder <code>/opt/apps</code>. Sie müssen noch nicht existieren: Fehlende Verzeichnisse legt der Agent beim Klonen selbst an.</p>
     <div><button type="submit">Freigeben</button></div>
   </form>
-  <p class="help" style="margin-bottom:0">Der Agent trägt sie selbst in seine agent.conf ein (ab Linux-Agent 0.11.1). Wer das auf einem Host nicht möchte, lässt <code>git_roots_set</code> in <code>allowed_jobs</code> weg und trägt <code>git_roots</code> von Hand ein. <a href="/help/handbuch/git" target="_blank" rel="noopener">Anleitung Git-Projekte</a></p>
+  <p class="help" style="margin-bottom:0">Der Agent trägt sie selbst in seine agent.conf ein (ab Linux-Agent 0.11.1). Wer das auf einem Host nicht möchte, lässt <code>git_roots_set</code> in <code>allowed_jobs</code> weg und trägt <code>git_roots</code> von Hand ein. <a class="btn small secondary" href="/help/handbuch/git" target="_blank" rel="noopener">Anleitung Git-Projekte</a></p>
   {% else %}
   <pre>git_roots = /srv /opt/apps</pre>
-  danach <code>systemctl restart syschecker-agent</code> – oder ein Admin gibt sie hier frei. <a href="/help/handbuch/git" target="_blank" rel="noopener">Anleitung Git-Projekte</a>
+  danach <code>systemctl restart syschecker-agent</code> – oder ein Admin gibt sie hier frei. <a class="btn small secondary" href="/help/handbuch/git" target="_blank" rel="noopener">Anleitung Git-Projekte</a>
   {% endif %}
 </div>
 {% elif can('admin') %}

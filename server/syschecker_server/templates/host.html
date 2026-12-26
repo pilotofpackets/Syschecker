@@ -3,7 +3,7 @@
 {% import "_macros.html" as m with context %}
 {% macro catalog_hint(pkgs, tab) -%}
 {% set out = pkg_unlisted(request, pkgs) %}
-{% if out %}<div class="flash error" style="margin-bottom:10px">Nicht im <a href="/package-catalog">Paketkatalog</a> freigegeben – „installieren“ wird deshalb abgelehnt: <span class="mono">{{ out|join(', ') }}</span>.
+{% if out %}<div class="flash error" style="margin-bottom:10px">Nicht im <a class="ref" href="/package-catalog">Paketkatalog</a> freigegeben – „installieren“ wird deshalb abgelehnt: <span class="mono">{{ out|join(', ') }}</span>.
   {% if can('admin') %}<form class="inline" method="post" action="/package-catalog/import" style="margin-left:6px">{% for p in out %}<input type="hidden" name="names" value="{{ p }}">{% endfor %}<input type="hidden" name="back" value="/hosts/{{ host.id }}{{ tab }}"><button class="small" type="submit">In den Katalog aufnehmen</button></form>
   {% else %}Ein Admin kann sie in den Katalog aufnehmen.{% endif %}</div>{% endif %}
 {%- endmacro %}
@@ -21,7 +21,7 @@
 {% for r in host.offline_reasons %}<div class="flash error">{{ r }}</div>{% endfor %}
 
 {% if readonly_note %}<div class="flash">{{ readonly_note }}</div>{% endif %}
-{% if pve_protected %}<div class="note pve-guard" role="note"><strong>{{ icon('shield', 15) }} Proxmox-Node – geschützt.</strong> Auf diesem Host laufen die VMs (womöglich auch syschecker selbst). syschecker führt hier deshalb <strong>nie</strong> Updates, Neustarts, Paket- oder Systemänderungen aus – auch nicht über Zeitpläne, Rollouts oder Massenaktionen. Es liest nur das Inventar; aktualisiert wird hier nur der syschecker-Agent selbst (auch über den Zeitplan „Agent aktualisieren“). Sicherungsziele richtet ein Admin unter <a href="/vm-policies#ziele">VM-Sicherung → Ziele</a> ausdrücklich ein; Updates des Nodes selbst bitte direkt in Proxmox.
+{% if pve_protected %}<div class="note pve-guard" role="note"><strong>{{ icon('shield', 15) }} Proxmox-Node – geschützt.</strong> Auf diesem Host laufen die VMs (womöglich auch syschecker selbst). syschecker führt hier deshalb <strong>nie</strong> Updates, Neustarts, Paket- oder Systemänderungen aus – auch nicht über Zeitpläne, Rollouts oder Massenaktionen. Es liest nur das Inventar; aktualisiert wird hier nur der syschecker-Agent selbst (auch über den Zeitplan „Agent aktualisieren“). Sicherungsziele richtet ein Admin unter <a class="ref" href="/vm-policies#ziele">VM-Sicherung → Ziele</a> ausdrücklich ein; Updates des Nodes selbst bitte direkt in Proxmox.
   {% if may_refresh %}<div class="mt-8" style="display:flex;gap:8px;flex-wrap:wrap">{{ m.refresh_inventory(host, refresh_job, tab, small=true) }}
   {% if agent_state == 'ok' %}<span class="badge ok" style="align-self:center">{{ icon('check', 12) }} Agent aktuell ({{ host.agent_version }})</span>
   {% elif agent_state == 'outdated' %}{{ m.job_button(host, agent_job, 'agent_update', 'Nur den Agent aktualisieren (' ~ host.agent_version ~ ' → ' ~ agent_release.version ~ ')', tab, 'Agent wird aktualisiert …', 'Agent aktualisiert', 'Agent-Update', small=true, primary=true, confirm='Nur den syschecker-Agent auf diesem Node auf ' ~ agent_release.version ~ ' aktualisieren (signiert)? Das System selbst bleibt unverändert.') }}
@@ -69,7 +69,7 @@
   ('jobs', 'Jobs', 0, '')] + ([('git', 'Git', git_behind or git_count, 'warn' if git_behind else '')] if host.os_id not in ('windows', 'macos') else [])) }}
 
 {% if tab == 'overview' %}
-  {% if setup %}<div class="flash" role="status"><strong>Wird eingerichtet</strong> – die neue Maschine wird gerade nach ihrem Bauplan fertig gebaut{% if setup.open %} ({{ (setup.open)|count('Job|Jobs') }} offen: Pakete, Benutzer, Firewall, Updates, Neustart){% else %} (Neustart und erste Meldung danach){% endif %}. Hinweise wie „Firewall inaktiv“ oder „Neustart erforderlich“ sind bis dahin normale Zwischenstände – Prüfungen und Meldungen starten {% if setup.until %}gegen {{ setup.until|dt }}{% else %}danach{% endif %}. <a href="?tab=jobs">Jobs ansehen</a></div>{% endif %}
+  {% if setup %}<div class="flash" role="status"><strong>Wird eingerichtet</strong> – die neue Maschine wird gerade nach ihrem Bauplan fertig gebaut{% if setup.open %} ({{ (setup.open)|count('Job|Jobs') }} offen: Pakete, Benutzer, Firewall, Updates, Neustart){% else %} (Neustart und erste Meldung danach){% endif %}. Hinweise wie „Firewall inaktiv“ oder „Neustart erforderlich“ sind bis dahin normale Zwischenstände – Prüfungen und Meldungen starten {% if setup.until %}gegen {{ setup.until|dt }}{% else %}danach{% endif %}. <a class="btn small secondary" href="?tab=jobs">Jobs ansehen</a></div>{% endif %}
   {% if issues %}
   <div class="panel">
     <table>{% for i in issues %}<tr><td style="width:110px">{{ m.severity(i.severity) }}</td><td>{{ i.message }}</td>
@@ -191,7 +191,7 @@
           <dt>Suchdomänen</dt><dd class="mono">{{ (dnsf.search or [])|join(', ') or '–' }}</dd>
         </dl>
         <div class="fs-13" style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap">{{ m.diag_button(host.id, 'ntp', label='NTP-Log') }} {{ m.diag_button(host.id, 'dns', label='DNS-Log') }}
-          {% if can('operator') %}<a href="/changes/new?host_id={{ host.id }}" title="NTP, DNS oder Benutzer als Änderung mit Protokoll – auch für mehrere Hosts">Änderung mit Protokoll</a>{% endif %}</div>
+          {% if can('operator') %}<a class="btn small secondary" href="/changes/new?host_id={{ host.id }}" title="NTP, DNS oder Benutzer als Änderung mit Protokoll – auch für mehrere Hosts">Änderung mit Protokoll</a>{% endif %}</div>
       </div>
     </div>
     {% if can('admin') %}<div style="text-align:right;margin-top:4px"><button type="button" class="link-btn danger" data-open="dlg-delete">Host entfernen</button></div>{% endif %}
@@ -206,14 +206,14 @@
     {% if can('admin') and all_groups %}
     <div class="dfield"><span class="dlabel">Feste Gruppen</span><input type="hidden" name="groups_sent" value="1">
       {{ m.chips('groups', all_groups|map(attribute='name')|list, all_groups|selectattr('fixed')|map(attribute='name')|list) }}
-      <span class="help">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben davon unberührt. <a href="/groups?edit=new">Neue Gruppe</a></span></div>
+      <span class="help">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben davon unberührt. <a class="btn small secondary" href="/groups?edit=new">Neue Gruppe</a></span></div>
     {% endif %}
   {% endcall %}
 
   {% call m.drawer('dlg-owner', 'Verantwortlich', host.hostname, '/hosts/' ~ host.id ~ '/owner') %}
     <label class="dfield"><span class="dlabel">Team</span>
       <select name="team" data-contact-into="ow_contact"><option value="" data-contact="{{ owner_team.contact if owner_team and owner_team.via != 'direkt' else '' }}">{{ '– (über Gruppe: ' ~ owner_team.name ~ ')' if owner_team and owner_team.via != 'direkt' else '–' }}</option>{% for t in all_teams %}<option value="{{ t.id }}" data-contact="{{ t.contact }}" {{ 'selected' if host.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
-      {% if not all_teams %}<span class="help">Teams anlegen: <a href="/teams">Maschinen → Teams</a></span>{% endif %}</label>
+      {% if not all_teams %}<span class="help">Teams anlegen: <a class="ref" href="/teams">Maschinen → Teams</a></span>{% endif %}</label>
     <label class="dfield"><span class="dlabel">Ansprechpartner</span><input id="ow_contact" name="contact" value="{{ host.contact or '' }}" placeholder="Max Muster, Tel. 123"><span class="help">Leer = Ansprechpartner des Teams.</span></label>
     <label class="dfield"><span class="dlabel">Standort</span><input name="location" value="{{ host.location or '' }}" placeholder="RZ1, Rack 4, HE 12"></label>
     <label class="dfield"><span class="dlabel">Notiz</span><textarea name="notes" rows="3">{{ host.notes or '' }}</textarea></label>
@@ -235,7 +235,7 @@
       <span class="help">Vorbelegt mit dem aktuellen Stand. Alle entfernen = vom DHCP.</span></div>
     <div class="dfield"><span class="dlabel">Suchdomänen</span>
       {{ m.replist('dn-search', 'search', dnsf.search or dns_plan.search or [], 'intern.example', '+ Domäne hinzufügen') }}</div>
-    <p class="help m-0">Schreibt das Netzwerk laut <a href="?tab=desired">Soll-Zustand</a> neu: IPv4 {{ v4p.address if v4p.mode == 'static' else 'per DHCP' }}{% if dns_plan.vlan %}, VLAN {{ dns_plan.vlan }}{% endif %}, IPv6 {{ (dns_plan.ipv6 or {}).mode or 'auto' }} – mit automatischer Rückabwicklung.</p>
+    <p class="help m-0">Schreibt das Netzwerk laut <a class="ref" href="?tab=desired">Soll-Zustand</a> neu: IPv4 {{ v4p.address if v4p.mode == 'static' else 'per DHCP' }}{% if dns_plan.vlan %}, VLAN {{ dns_plan.vlan }}{% endif %}, IPv6 {{ (dns_plan.ipv6 or {}).mode or 'auto' }} – mit automatischer Rückabwicklung.</p>
     {% else %}
     <p class="m-0">Für DNS-Änderungen braucht der Host einen Soll-Zustand mit Netzwerk (IP per DHCP oder statisch), damit der Agent die Konfiguration vollständig und mit Rückabwicklung schreiben kann.</p>
     <a class="btn secondary" href="/plans/new?host_id={{ host.id }}" style="align-self:flex-start">Netzwerk festlegen</a>
@@ -331,7 +331,7 @@
 
 {% elif tab == 'drift' %}
   <div class="panel">
-    {% if host.pve_node %}<p class="muted">Proxmox-Node: feste Kategorie ohne Soll-Profil – syschecker gleicht hier nur ab und ändert nichts. Was auffällt, steht unter <a href="?tab=health">Zustand</a>, die Node-Updates unter <a href="/proxmox-health">Proxmox → Zustand</a>.</p>
+    {% if host.pve_node %}<p class="muted">Proxmox-Node: feste Kategorie ohne Soll-Profil – syschecker gleicht hier nur ab und ändert nichts. Was auffällt, steht unter <a class="ref" href="?tab=health">Zustand</a>, die Node-Updates unter <a class="ref" href="/proxmox-health">Proxmox → Zustand</a>.</p>
     {% elif not host.profile %}<p class="muted">Diesem Host ist kein Profil zugeordnet – ohne Soll-Zustand gibt es keine Abweichungsprüfung.</p>
     {% elif drift_issues %}
     {{ catalog_hint(drift_issues|selectattr('kind', 'equalto', 'missing')|map(attribute='package')|list, '?tab=drift') }}
@@ -466,7 +466,7 @@
   </div>
   <div class="panel">
     <h2 class="mt-0">Überwachte Dateien ({{ files|length }})</h2>
-    <p class="muted mt-0">Liste: <a href="/files">Sicherheit → Dateiänderungen</a>. Bei Geheimnissen (z. B. <code>/etc/shadow</code>, Schlüssel) wird nur die Prüfsumme übertragen, nie der Inhalt.</p>
+    <p class="muted mt-0">Liste: <a class="ref" href="/files">Sicherheit → Dateiänderungen</a>. Bei Geheimnissen (z. B. <code>/etc/shadow</code>, Schlüssel) wird nur die Prüfsumme übertragen, nie der Inhalt.</p>
     <table>
       <tr><th>Datei</th><th>Rechte</th><th>Besitzer</th><th class="num">Größe</th><th>geändert (mtime)</th><th></th></tr>
       {% for f in files %}

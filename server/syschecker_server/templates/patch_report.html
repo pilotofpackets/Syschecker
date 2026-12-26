@@ -11,7 +11,7 @@
   <a class="btn secondary" href="/reports/patch?month={{ rep.month }}&group={{ rep.group|urlencode }}&role={{ rep.role }}&format=csv">CSV</a>
 {% endcall %}
 <p class="muted">Aktualisierungen und Jobs: {{ rep.label }}{{ ' (Monat läuft noch)' if rep.partial }}. Offene Updates, Neustarts, Lücken und Support-Ende: Stand {{ rep.created }}.
-„Überfällig“ = Sicherheitsupdate seit mindestens {{ rep.patch_days }} Tagen offen (<a href="/settings/health">Grenzwerte</a>). <a href="/reports">Anderer Monat</a></p>
+„Überfällig“ = Sicherheitsupdate seit mindestens {{ rep.patch_days }} Tagen offen (<a class="ref" href="/settings/health">Grenzwerte</a>). <a class="btn small secondary" href="/reports">Anderer Monat</a></p>
 <div class="grid">
   <div class="tile {{ 'ok' if s.compliance >= 95 else 'warn' if s.compliance >= 80 else 'crit' }}"><div class="num">{{ s.compliance }} %</div><div class="label">ohne überfällige Sicherheitsupdates</div></div>
   <div class="tile"><div class="num">{{ s.hosts }}</div><div class="label">Hosts im Bericht</div></div>

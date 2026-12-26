@@ -44,11 +44,11 @@
       <dt>System</dt><dd>{{ a.server.system }}</dd>
       <dt>Python</dt><dd>{{ a.server.python }}</dd>
       <dt>Update-Schlüssel</dt><dd class="mono about-key">{{ a.update_key or '–' }}</dd>
-      <dt>Lizenz</dt><dd><a href="/about/license">AGPL-3.0</a> · <a href="https://github.com/pilotofpackets/Syschecker" target="_blank" rel="noopener">Quellcode</a></dd>
+      <dt>Lizenz</dt><dd><a class="btn small secondary" href="/about/license">AGPL-3.0</a> <a class="btn small secondary" href="https://github.com/pilotofpackets/Syschecker" target="_blank" rel="noopener">Quellcode</a></dd>
       {% if c.standby %}<dt>Aktiver Server</dt><dd>{% if c.active_node %}<strong>{{ c.active_node }}</strong>{% else %}<span class="badge crit">keiner</span>{% endif %}</dd>{% endif %}
     </dl>
     {% if not c.standby %}
-    {% call m.hint('', 'info', 'Ein Server.') %}Für einen zweiten Server als Standby wird PostgreSQL gebraucht.{% if can('admin') %} <a href="/help/handbuch/standby" target="_blank" rel="noopener">Anleitung Standby-Server</a>{% endif %}{% endcall %}
+    {% call m.hint('', 'info', 'Ein Server.') %}Für einen zweiten Server als Standby wird PostgreSQL gebraucht.{% if can('admin') %} <a class="btn small secondary" href="/help/handbuch/standby" target="_blank" rel="noopener">Anleitung Standby-Server</a>{% endif %}{% endcall %}
     {% else %}
     <p class="muted about-note">Der aktive Server führt Zeitpläne, Sicherungen, Benachrichtigungen und Ping aus; die anderen übernehmen, wenn er ausfällt.</p>
     {% endif %}

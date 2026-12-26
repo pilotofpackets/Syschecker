@@ -2,7 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Clients – Einstellungen{% endblock %}
 {% block content %}
-{% set sub %}Gilt für Arbeitsplätze und Laptops (Rolle „Client“). Die Liste der Clients steht unter <a href="/clients">Maschinen → Clients</a>.{% endset %}
+{% set sub %}Gilt für Arbeitsplätze und Laptops (Rolle „Client“). Die Liste der Clients steht unter <a class="ref" href="/clients">Maschinen → Clients</a>.{% endset %}
 {{ m.page_head('Einstellungen für Clients', sub) }}
 <div class="panel">
   <form method="post" action="/settings/clients" class="form-sheet">

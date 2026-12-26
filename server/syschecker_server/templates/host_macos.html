@@ -102,7 +102,7 @@
       {% if can('operator') and vuln_hits %}<form class="inline" method="post" action="/hosts/{{ host.id }}/jobs" data-confirm="Empfohlene Updates installieren?"><input type="hidden" name="type" value="upgrade"><input type="hidden" name="security_only" value="1"><input type="hidden" name="back" value="security"><button type="submit">Sicherheitsupdates installieren</button></form>{% endif %}</div>
     <p class="muted">Apple veröffentlicht Sicherheitskorrekturen als Softwareupdates (macOS, Safari, Sicherheits-Antworten, XProtect). Jedes ausstehende empfohlene Update zählt als offene Lücke; die CVEs stehen in den Apple-Sicherheitshinweisen. Sie verschwindet, sobald das Update installiert ist.</p>
     <table><tr><th>Update</th><th>Version</th><th></th></tr>
-      {% for v in vuln_hits or [] %}<tr><td>{{ v.package }}</td><td class="mono">{{ v.fixed }}</td><td>{% if v.url %}<a href="{{ v.url }}" target="_blank" rel="noopener">Apple-Sicherheitshinweise</a>{% endif %}</td></tr>
+      {% for v in vuln_hits or [] %}<tr><td>{{ v.package }}</td><td class="mono">{{ v.fixed }}</td><td>{% if v.url %}<a class="btn small secondary" href="{{ v.url }}" target="_blank" rel="noopener">Apple-Sicherheitshinweise</a>{% endif %}</td></tr>
       {% else %}<tr><td colspan="3" class="muted">Keine fehlenden Sicherheitsupdates.</td></tr>{% endfor %}</table>
   </div>
   <div class="panel">
@@ -186,7 +186,7 @@
   </div>
   <div class="panel">
     <h2 class="mt-0">Mit Installer installiert (.pkg) <span class="muted" style="font-weight:400">{{ (ex.installer_packages or [])|length }}</span></h2>
-    <p class="muted fs-sm">Pakete, die über den macOS-Installer kamen (z. B. MySQL, Treiber, VPN- oder Sicherheits-Agenten) – laut Quittung (<code>pkgutil</code>), ohne Apples eigene, je Hersteller zusammengefasst. Läuft etwas davon als Dienst, steht es auch unter <a href="?tab=autostart">Autostart</a>. Bringt der Hersteller ein eigenes Deinstallationsprogramm mit, ist das der bessere Weg – es beendet auch Dienste und Erweiterungen.</p>
+    <p class="muted fs-sm">Pakete, die über den macOS-Installer kamen (z. B. MySQL, Treiber, VPN- oder Sicherheits-Agenten) – laut Quittung (<code>pkgutil</code>), ohne Apples eigene, je Hersteller zusammengefasst. Läuft etwas davon als Dienst, steht es auch unter <a class="ref" href="?tab=autostart">Autostart</a>. Bringt der Hersteller ein eigenes Deinstallationsprogramm mit, ist das der bessere Weg – es beendet auch Dienste und Erweiterungen.</p>
     {% if mac_pkg_groups %}<table class="sw"><tr><th>Hersteller / Paket</th><th>Version</th><th>Installiert</th><th></th></tr>
       {% for g in mac_pkg_groups %}<tr><td>{% if g.packages|length == 1 %}<span class="mono" style="word-break:break-all">{{ g.packages[0].id }}</span> <span class="mono muted fs-sm" style="word-break:break-all">/{{ g.packages[0].location|trim('/') }}</span>{% else %}<details class="pkgs"><summary><span class="mono">{{ g.key }}</span> <span class="muted">· {{ g.packages|length }} Pakete</span></summary>
         <ul class="pkglist">{% for p in g.packages %}<li><span class="mono">{{ p.id }}</span> <span class="mono muted">{{ p.version }}</span> <span class="mono muted" style="word-break:break-all">/{{ p.location|trim('/') }}</span></li>{% endfor %}</ul></details>{% endif %}
@@ -311,7 +311,7 @@
     {% if not perm['items'] %}<p class="muted">Keine freigegebenen Berechtigungen.</p>{% endif %}
     {% elif ex %}
     <p><span class="badge warn">nicht lesbar</span> macOS schützt die Berechtigungsdatenbank (TCC) auch vor root. Lesen kann der Agent sie nur mit <strong>Festplattenvollzugriff</strong>.</p>
-    <p class="muted fs-13">Abwägen: Der Agent ist ein Skript, das über <code>/usr/bin/osascript</code> läuft – macOS vergibt den Zugriff an <code>osascript</code>, nicht an das Skript. Damit hätte <strong>jedes</strong> osascript auf diesem Mac Festplattenvollzugriff, auch eines, das ein Schadprogramm startet. Empfehlung: nur auf verwalteten Macs per MDM (Profil „Privacy Preferences Policy Control“ für <code>/usr/bin/osascript</code>, Dienst <code>SystemPolicyAllFiles</code>) und nur, wenn ihr die Berechtigungen wirklich zentral sehen müsst. <a href="/help/handbuch/macos#berechtigungen-und-festplattenvollzugriff--abwägen" target="_blank" rel="noopener">Anleitung macOS</a></p>
+    <p class="muted fs-13">Abwägen: Der Agent ist ein Skript, das über <code>/usr/bin/osascript</code> läuft – macOS vergibt den Zugriff an <code>osascript</code>, nicht an das Skript. Damit hätte <strong>jedes</strong> osascript auf diesem Mac Festplattenvollzugriff, auch eines, das ein Schadprogramm startet. Empfehlung: nur auf verwalteten Macs per MDM (Profil „Privacy Preferences Policy Control“ für <code>/usr/bin/osascript</code>, Dienst <code>SystemPolicyAllFiles</code>) und nur, wenn ihr die Berechtigungen wirklich zentral sehen müsst. <a class="btn small secondary" href="/help/handbuch/macos#berechtigungen-und-festplattenvollzugriff--abwägen" target="_blank" rel="noopener">Anleitung macOS</a></p>
     {% if perm.error %}<p class="muted mono fs-sm">{{ perm.error }}</p>{% endif %}
     {% else %}
     <p class="muted">Meldet der Agent ab 0.2.4-mac.</p>

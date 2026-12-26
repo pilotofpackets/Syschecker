@@ -8,7 +8,7 @@
 <div class="panel">
   <p><strong>{{ adv.summary }}</strong></p>
   <p>{% if adv.severity %}<span class="badge {{ 'crit' if adv.severity in ('critical', 'high', 'important') else 'warn' }}">{{ adv.severity }}</span> {% endif %}
-  veröffentlicht {{ adv.published[:10] or '–' }} · <a href="{{ adv.url }}" target="_blank" rel="noopener">Meldung</a> · <a href="https://osv.dev/vulnerability/{{ adv.id }}" target="_blank" rel="noopener">osv.dev</a></p>
+  veröffentlicht {{ adv.published[:10] or '–' }} <a class="btn small secondary" href="{{ adv.url }}" target="_blank" rel="noopener">Meldung</a> <a class="btn small secondary" href="https://osv.dev/vulnerability/{{ adv.id }}" target="_blank" rel="noopener">osv.dev</a></p>
   {% if adv.cves %}<p>{% for c in adv.cves.split(',') %}<a href="https://www.cve.org/CVERecord?id={{ c }}" target="_blank" rel="noopener">{{ c }}</a> {% endfor %}</p>{% endif %}
 </div>
 {% endif %}

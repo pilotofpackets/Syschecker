@@ -6,7 +6,7 @@
 <p class="muted">Aus einer installierten Windows-VM ein Proxmox-Template für Baupläne machen.</p>
 <div class="panel">
   <h2 class="mt-0">1 · Vorher in der VM installieren</h2>
-  <p style="margin-bottom:0">Windows-Updates, <code>virtio-win-guest-tools</code> (Treiber und QEMU-Guest-Agent) und <a href="https://cloudbase.it/cloudbase-init/" target="_blank" rel="noopener">cloudbase-init</a>.</p>
+  <p style="margin-bottom:0">Windows-Updates, <code>virtio-win-guest-tools</code> (Treiber und QEMU-Guest-Agent) und <a class="ref" href="https://cloudbase.it/cloudbase-init/" target="_blank" rel="noopener">cloudbase-init</a>.</p>
 </div>
 <div class="panel">
   <h2 class="mt-0">2 · Skript herunterladen und als Administrator ausführen</h2>
@@ -29,7 +29,7 @@
     <li>richtet cloudbase-init und das syschecker-Bootstrap ein (Server <code>{{ server }}</code>)</li>
     <li>schreibt die Antwortdatei, bereinigt den Komponentenspeicher, startet sysprep</li>
   </ul>
-  <p class="help">Nur die Antwortdatei: {% for k, v in EDITIONS.items() %}<a href="/windows/unattend.xml?edition={{ k }}" download>unattend-{{ k }}.xml</a>{{ ' · ' if not loop.last }}{% endfor %}.
-    Standardprogramme (Browser, PDF …) setzt man per GPO „Standardzuordnungs-Konfigurationsdatei“ – <a href="/help/handbuch/windows" target="_blank" rel="noopener">Anleitung Windows</a>.</p>
+  <p class="help">Nur die Antwortdatei: {% for k, v in EDITIONS.items() %}<a class="btn small secondary" href="/windows/unattend.xml?edition={{ k }}" download>unattend-{{ k }}.xml</a>{{ ' ' if not loop.last }}{% endfor %}<br>
+    Standardprogramme (Browser, PDF …) setzt man per GPO „Standardzuordnungs-Konfigurationsdatei“. <a class="btn small secondary" href="/help/handbuch/windows" target="_blank" rel="noopener">Anleitung Windows</a></p>
 </div></details>
 {% endblock %}

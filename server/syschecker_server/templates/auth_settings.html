@@ -3,7 +3,7 @@
 {% block title %}Anmeldung (LDAP/SSO){% endblock %}
 {% block content %}
 {{ m.page_head('Anmeldung über LDAP / SSO', 'Mitarbeiter melden sich mit ihrem Firmenkonto an; Rolle und Hostgruppen ergeben sich bei jeder Anmeldung aus den Gruppen im Verzeichnis. Lokale Konten bleiben als Notfallzugang.') }}
-<p class="help" style="margin:-8px 0 14px">Konten: {{ counts.get('local', 0) }} lokal, {{ counts.get('ldap', 0) }} LDAP, {{ counts.get('oidc', 0) }} SSO (<a href="/users">Benutzer</a>). Gibt es ein lokales Konto mit demselben Namen, gilt dessen Passwort.</p>
+<p class="help" style="margin:-8px 0 14px">Konten: {{ counts.get('local', 0) }} lokal, {{ counts.get('ldap', 0) }} LDAP, {{ counts.get('oidc', 0) }} SSO (<a class="ref" href="/users">Benutzer</a>). Gibt es ein lokales Konto mit demselben Namen, gilt dessen Passwort.</p>
 
 {% if test %}
 <div class="panel" style="border-color:var(--{{ 'ok' if test.ok else 'crit' }})">

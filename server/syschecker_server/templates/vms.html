@@ -37,7 +37,7 @@
       <div class="rl-main"><div class="rl-title"><a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}">{{ v.name }}</a> <span class="muted mono fs-sm" style="font-weight:400">{{ v.vmid }}</span></div>
         <div class="rl-sub">{{ m.os_badge(v.ostype, v.kind, v.os_name) }}</div></div>
       <div class="rl-main"><div>{{ v.cluster }} / {{ v.node }} {{ m.stage_badge(v.stage) }}</div>
-        <div class="rl-sub">{% if v.moved_to %}<a class="badge" href="/vms/{{ v.moved_to.dst_cluster_id }}/{{ v.moved_to.dst_vmid }}" title="alte Kopie – die VM läuft jetzt dort">umgezogen nach {{ v.moved_to.dst_cluster }}</a>{% elif v.hostname %}<a href="/hosts/{{ v.host_id }}">{{ v.hostname }}</a>{% elif v.managed == false %}<span class="badge">ohne Agent (fremd)</span>{% elif v.plan_id %}<a href="/plans/{{ v.plan_id }}">Bauplan {{ v.plan_name }}</a>{% else %}ohne Agent{% endif %}</div></div>
+        <div class="rl-sub">{% if v.moved_to %}<a class="badge" href="/vms/{{ v.moved_to.dst_cluster_id }}/{{ v.moved_to.dst_vmid }}" title="alte Kopie – die VM läuft jetzt dort">umgezogen nach {{ v.moved_to.dst_cluster }}</a>{% elif v.hostname %}<a href="/hosts/{{ v.host_id }}">{{ v.hostname }}</a>{% elif v.managed == false %}<span class="badge">ohne Agent (fremd)</span>{% elif v.plan_id %}<a class="ref" href="/plans/{{ v.plan_id }}">Bauplan {{ v.plan_name }}</a>{% else %}ohne Agent{% endif %}</div></div>
       <div>{% set vs = VM_STATUS.get(v.status, (v.status or 'unbekannt', 'warn')) %}<span class="badge {{ vs[1] }} vm-state">{{ vs[0] }}</span>
         {% if not v.host_id and v.status == 'running' and v.ping_checked_at %}<div>{% if v.ping_ms is not none %}<span class="muted mono fs-xs" title="Ping (VM ohne Agent)">{{ v.ping_ms }} ms</span>{% elif v.ping_alert %}<span class="badge crit" title="antwortet nicht mehr auf Ping">kein Ping</span>{% else %}<span class="muted fs-xs" title="hat noch nie auf Ping geantwortet (Firewall?)">kein Ping</span>{% endif %}</div>{% endif %}</div>
       <div class="rl-main"><div class="muted fs-sm">Laufzeit</div><div class="fs-13" {% if v.status == 'running' and v.uptime %}title="läuft seit {{ (now_ts - v.uptime)|dt }}"{% endif %}>{% if v.status == 'running' and v.uptime %}{{ v.uptime|duration }}{% else %}<span class="muted">–</span>{% endif %}</div></div>
@@ -52,7 +52,7 @@
 </section>
 
 <section class="ptab" id="templates">
-  <p class="muted" style="margin:0 0 12px">Proxmox-Templates, aus denen neue VMs geklont werden. Im Bestellkatalog erscheinen sie erst über eine <a href="/vm-templates">VM-Vorlage</a> (Größe, Netz, Software).</p>
+  <p class="muted" style="margin:0 0 12px">Proxmox-Templates, aus denen neue VMs geklont werden. Im Bestellkatalog erscheinen sie erst über eine <a class="ref" href="/vm-templates">VM-Vorlage</a> (Größe, Netz, Software).</p>
   <div class="rowlist" style="--rl-cols: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto">
     {% for t in tpl %}
     <a class="rl-row rl-link" href="/vms/{{ t.cluster_id }}/{{ t.vmid }}">
@@ -62,7 +62,7 @@
       <div class="rl-main"><div>{{ (t.maxcpu)|count('Kern|Kerne') }} · {{ t.maxmem|bytes }}</div><div class="rl-sub">{% if t.last_backup %}Backup {{ t.last_backup.time|ago }}{% else %}kein Backup{% endif %}</div></div>
       <span class="rl-chev" aria-hidden="true">›</span>
     </a>
-    {% else %}<div class="rl-empty">Keine Templates gefunden. Neue Templates (Cloud-Images) legt man unter <a href="/settings/proxmox">Proxmox → Einrichtung</a> an.</div>{% endfor %}
+    {% else %}<div class="rl-empty">Keine Templates gefunden. Neue Templates (Cloud-Images) legt man unter <a class="ref" href="/settings/proxmox">Proxmox → Einrichtung</a> an.</div>{% endfor %}
   </div>
 </section>
 {% endif %}

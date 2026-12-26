@@ -1,6 +1,7 @@
 """Abmachungen für die Oberfläche, die in jeder Vorlage gelten."""
 
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -47,3 +48,68 @@ def test_actions_and_job_links_are_buttons(path):
             continue
         assert not re.search(r'href="/(jobs|tasks)/\{\{', attrs), f"Job-Link als Text: {m[0][:120]}"
         assert not ACTION.search(text) or ">" in text, f"Aktion als Textlink: {m[0][:160]}"
+
+
+# Keine Textlinks: Was man anklickt, sieht nach Knopf (btn, act), Verweis-Knopf im Satz (ref) oder Karte/Reiter aus.
+# Ausgenommen sind Navigationen, Zeilentitel, reine Datennamen ({{ host.hostname }}) und Spaltenköpfe zum Sortieren.
+BUTTON_LIKE = re.compile(r"\b(btn|ref|act|menu-item|badge|hchip|host-chip|tile|stat-row|bar-row|summary-card|help-card|vt-card|"
+                         r"pick-card|choice|action-btn|service-card|kpi|rl-row|skip-link|brand)\b")
+NAVS = {"tabs", "tabs-more", "secnav", "seg", "settings-nav", "wz-nav", "help-links", "dropdown-menu", "menu-items", "kv-strip"}
+VOID = {"input", "br", "img", "meta", "link", "hr", "col", "source", "wbr", "path", "circle", "rect", "line"}
+
+
+class _Links(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.stack, self.cur, self.bad = [], None, []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        cls = a.get("class") or ""
+        if tag == "a":
+            free = any(t in ("nav", "header", "footer") or NAVS & set(c.split()) or "rl-title" in c for t, c in self.stack)
+            self.cur = [self.getpos()[0], a.get("href") or "", "", bool(free or BUTTON_LIKE.search(cls))]
+        elif self.cur and BUTTON_LIKE.search(cls):
+            self.cur[3] = True
+        if tag not in VOID:
+            self.stack.append((tag, cls))
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+        if tag == "a" and self.cur:
+            line, href, text, ok = self.cur
+            if not ok and "sort=" not in href and re.search(r"[^\W\d_]{2,}", text):
+                self.bad.append(f"Zeile {line}: {text.strip()} ({href})")
+            self.cur = None
+
+    def handle_data(self, data):
+        if self.cur:
+            self.cur[2] += data
+
+
+def text_links(src: str) -> list[str]:
+    def blank(repl=""):
+        return lambda m: repl + "\n" * m[0].count("\n")
+    for rx, repl in ((r"\{#.*?#\}", ""), (r"<script\b.*?</script>", ""), (r"\{\{.*?\}\}", "§"), (r"\{%.*?%\}", "")):
+        src = re.sub(rx, blank(repl), src, flags=re.S)
+    p = _Links()
+    p.feed(src)
+    return p.bad
+
+
+def test_text_link_check_finds_and_spares_the_right_ones():
+    assert text_links('<p>siehe <a href="/help/handbuch/git">Anleitung</a></p>')
+    assert text_links('<p><a class="muted" href="/x">alle ansehen</a></p>')
+    assert not text_links('<a class="ref" href="/teams">Teams</a><nav><a href="/">Start</a></nav><a href="/h">{{ h.name }}</a>')
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
+def test_no_plain_text_links(path):
+    src = path.read_text(encoding="utf-8")
+    assert not text_links(src), "\n".join(text_links(src))
+    for script in re.findall(r"<script\b.*?</script>", src, re.S):
+        for tag in re.findall(r"<a\b[^>]*>", script):
+            assert BUTTON_LIKE.search(tag), tag

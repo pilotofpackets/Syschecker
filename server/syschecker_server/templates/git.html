@@ -50,7 +50,7 @@
   {% if can('operator') and projects %}
   <form method="post" action="/git/bulk" id="gitbulk" class="toolbar" style="margin:0 0 10px">
     <input type="hidden" name="filter" value="{{ flt }}">
-    <span class="muted fs-13">{% if flt %}Filter: <strong>{{ {'current': 'aktuell', 'behind': 'neuer Stand verfügbar', 'dirty': 'lokale Änderungen', 'error': 'Fehler', 'unknown': 'noch nicht geprüft', 'uncloned': 'nicht geklont'}[flt] }}</strong> · <a href="/git">alle zeigen</a> · {% endif %}<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" onchange="document.querySelectorAll('input[form=gitbulk][name=pid]').forEach(function(c){c.checked=this.checked}.bind(this))"> alle auswählen</label></span>
+    <span class="muted fs-13">{% if flt %}Filter: <strong>{{ {'current': 'aktuell', 'behind': 'neuer Stand verfügbar', 'dirty': 'lokale Änderungen', 'error': 'Fehler', 'unknown': 'noch nicht geprüft', 'uncloned': 'nicht geklont'}[flt] }}</strong> <a class="btn small secondary" href="/git">alle zeigen</a> {% endif %}<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" onchange="document.querySelectorAll('input[form=gitbulk][name=pid]').forEach(function(c){c.checked=this.checked}.bind(this))"> alle auswählen</label></span>
     <span style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="small secondary" type="submit" name="action" value="check">Abgleichen</button>
       <button class="small secondary" type="submit" name="action" value="run-script" data-confirm="Startskript der ausgewählten Projekte auf dem aktuellen Stand ausführen? Neue Commits werden dabei nicht geholt.">Startskript ausführen</button>
@@ -74,7 +74,7 @@
         <form class="inline" method="post" action="/git/{{ p.id }}/check"><input type="hidden" name="back" value="/git"><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Abgleichen</button></form>
         {% if p.state == 'behind' and not p.busy %}<form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ p.hostname }} aktualisieren?"><input type="hidden" name="back" value="/git"><button class="small" type="submit">Aktualisieren</button></form>{% endif %}
       {% endif %}</td></tr>
-    {% else %}<tr><td colspan="8" class="muted">{% if flt %}Keine Projekte in diesem Zustand. <a class="btn small secondary" href="/git">Filter zurücksetzen</a>{% else %}Noch keine Git-Projekte. Oben „Projekt auf mehreren Maschinen“ wählen, oder für eine einzelne Maschine dort im Reiter „Git“ ein Projekt klonen oder binden – <a href="#" data-open="dlg-git-help">Anleitung</a>.{% endif %}</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="muted">{% if flt %}Keine Projekte in diesem Zustand. <a class="btn small secondary" href="/git">Filter zurücksetzen</a>{% else %}Noch keine Git-Projekte. Oben „Projekt auf mehreren Maschinen“ wählen, oder für eine einzelne Maschine dort im Reiter „Git“ ein Projekt klonen oder binden. <a class="btn small secondary" href="#" data-open="dlg-git-help">Anleitung</a>{% endif %}</td></tr>{% endfor %}
   </table>
 </div>
 {% include "_git_help.html" %}

@@ -7,7 +7,7 @@
   {% if can('admin') %}<a class="btn" href="/teams?edit=new">＋ Neues Team</a>{% endif %}
 {% endcall %}
 {% call sec.explain('So ordnest du Maschinen zu') %}
-  <p class="m-0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich) oder für alle Maschinen einer Gruppe (<a href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a href="/settings/notifications">Benachrichtigungen</a> ein.</p>
+  <p class="m-0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich) oder für alle Maschinen einer Gruppe (<a class="ref" href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a class="ref" href="/settings/notifications">Benachrichtigungen</a> ein.</p>
 {% endcall %}
 
 {% if editing and can('admin') %}
@@ -30,7 +30,7 @@
     <div class="form-grid">
       <div class="lbl">Mitglieder</div>
       <div class="ctl">{{ m.chips('member_users', user_opts, team_users, 'Noch keine Benutzer angelegt') }}
-        <div class="help">Benutzer von syschecker. Ihre E-Mail-Adresse wird beim Versand nachgeschlagen – ändert sie sich, zieht das Team mit; deaktivierte Benutzer bekommen nichts.{% if users_without_email %} Ohne hinterlegte Adresse: {{ users_without_email|join(', ') }} (unter <a href="/users">Benutzer &amp; Rollen</a> ergänzen).{% endif %}</div></div>
+        <div class="help">Benutzer von syschecker. Ihre E-Mail-Adresse wird beim Versand nachgeschlagen – ändert sie sich, zieht das Team mit; deaktivierte Benutzer bekommen nichts.{% if users_without_email %} Ohne hinterlegte Adresse: {{ users_without_email|join(', ') }} (unter <a class="ref" href="/users">Benutzer &amp; Rollen</a> ergänzen).{% endif %}</div></div>
       <div class="lbl">Weitere Adressen</div>
       <div class="ctl">
         <div class="rep-rows" id="t_emails">{% for e in team_emails or [''] %}
@@ -48,7 +48,7 @@
           <div class="rep-row"><select name="webhook_type">{% for k, v in WEBHOOK_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if h.type == k }}>{{ v }}</option>{% endfor %}</select><input name="webhook_url" value="{{ h.url }}" placeholder="https://…"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div>{% endfor %}
         </div>
         <button type="button" class="secondary small add-btn" data-add="tpl_hook" data-into="t_hooks">+ Webhook hinzufügen</button>
-        <div class="help">Eigener Kanal des Teams: Slack (Incoming Webhook), Microsoft Teams (Workflow „Post to a channel when a webhook request is received“) oder eigener JSON-Webhook. Welche Ereignisse wohin gehen, steht unter <a href="/settings/notifications">Benachrichtigungen</a>.</div></div>
+        <div class="help">Eigener Kanal des Teams: Slack (Incoming Webhook), Microsoft Teams (Workflow „Post to a channel when a webhook request is received“) oder eigener JSON-Webhook. Welche Ereignisse wohin gehen, steht unter <a class="ref" href="/settings/notifications">Benachrichtigungen</a>.</div></div>
     </div>
 
     <div class="form-actions"><button type="submit">Speichern</button><button type="button" class="secondary" data-close>Abbrechen</button></div>

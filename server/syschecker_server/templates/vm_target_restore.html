@@ -5,12 +5,12 @@
 {{ m.page_head('Zurückholen von „' ~ t.name ~ '“', text, back=('/vm-policies#ziele', 'VM-Sicherung')) }}
 <div class="panel">
   {% if inv is none %}
-  <p><strong>Noch keine Liste.</strong> Was am Ziel liegt, meldet der Proxmox-Node nach jedem Sicherungslauf mit diesem Ziel. Nach dem nächsten Lauf stehen hier alle Stände. Voraussetzung: Die <a href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a> ist auf dem aktuellen Stand (Befehle nach einem syschecker-Update erneut ausführen).</p>
+  <p><strong>Noch keine Liste.</strong> Was am Ziel liegt, meldet der Proxmox-Node nach jedem Sicherungslauf mit diesem Ziel. Nach dem nächsten Lauf stehen hier alle Stände. Voraussetzung: Die <a class="ref" href="/vm-backup-targets/{{ t.id }}/setup">Einrichtung auf den Nodes</a> ist auf dem aktuellen Stand (Befehle nach einem syschecker-Update erneut ausführen).</p>
   {% else %}
   <div class="toolbar" style="margin:0 0 10px">
     <span class="muted fs-13">{{ inv['items']|length }} {{ 'Stand' if inv['items']|length == 1 else 'Stände' }} am Ziel · gemeldet {{ inv.ts|ago }} (nach jedem Sicherungslauf aktualisiert)</span>
     {% if t.type in ('borg', 'restic') %}<span class="muted fs-13" style="flex-basis:100%">Größe = ursprüngliche Sicherung (die belegten Blöcke der VM-Platten, wächst mit den Daten in der VM). Am Ziel liegt je Stand nur, was sich geändert hat – siehe „Platz am Ziel“ unten.</span>{% endif %}
-    <form method="get" class="inline"><label style="display:inline-flex;gap:6px;align-items:center">VM<input name="vmid" value="{{ vmid or '' }}" inputmode="numeric" placeholder="alle" style="width:90px"></label> <button class="small secondary" type="submit">Filtern</button>{% if vmid %} <a href="?">alle</a>{% endif %}</form>
+    <form method="get" class="inline"><label style="display:inline-flex;gap:6px;align-items:center">VM<input name="vmid" value="{{ vmid or '' }}" inputmode="numeric" placeholder="alle" style="width:90px"></label> <button class="small secondary" type="submit">Filtern</button>{% if vmid %} <a class="btn small secondary" href="?">alle zeigen</a>{% endif %}</form>
   </div>
   {% for vm_id, rows in groups %}
   <h2 class="restore-vm">VM {{ vm_id if vm_id is not none else '?' }}{% if vms.get(vm_id) %} · {{ vms[vm_id].name }}{% endif %} <span class="muted">{{ rows|length }} {{ 'Stand' if rows|length == 1 else 'Stände' }}</span></h2>
@@ -27,7 +27,7 @@
         <p>Auf einem Proxmox-Node als root ausführen (Proxmox → Node → Shell). Die Sicherung landet in der Zwischenablage <strong>{{ t.cfg.via_storage }}</strong>:</p>
         <pre class="mono">{{ commands(it) }}</pre>
         <form method="post" action="/vms/sync" class="inline"><input type="hidden" name="back" value="{{ ('/vms/' ~ vms[vm_id].cluster_id ~ '/' ~ vm_id ~ '#dlg-restore') if vms.get(vm_id) else '/vms' }}"><button class="small" type="submit">Backups in Proxmox neu einlesen{{ ' und Wiederherstellen öffnen' if vms.get(vm_id) }}</button></form>
-        <p class="muted">Danach{% if vms.get(vm_id) %} auf der <a href="/vms/{{ vms[vm_id].cluster_id }}/{{ vm_id }}#dlg-restore">Seite der VM</a>{% else %} auf der Seite der VM{% endif %} unter <strong>Wiederherstellen → Aus Backup wiederherstellen</strong> diesen Stand wählen – als neue VM oder anstelle der bestehenden. Danach die Datei wieder löschen: bei <em>VM-Sicherung → Ziele</em> mit <strong>Zwischenablage leeren</strong> – sie belegt sonst Platz auf dem Node.</p>
+        <p class="muted">Danach{% if vms.get(vm_id) %} auf der <a class="ref" href="/vms/{{ vms[vm_id].cluster_id }}/{{ vm_id }}#dlg-restore">Seite der VM</a>{% else %} auf der Seite der VM{% endif %} unter <strong>Wiederherstellen → Aus Backup wiederherstellen</strong> diesen Stand wählen – als neue VM oder anstelle der bestehenden. Danach die Datei wieder löschen: bei <em>VM-Sicherung → Ziele</em> mit <strong>Zwischenablage leeren</strong> – sie belegt sonst Platz auf dem Node.</p>
       </div>
     </details>
     {% endfor %}

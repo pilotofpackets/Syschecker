@@ -133,9 +133,9 @@
       {% elif installer == 'autoinstall' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/nocloud/' ~ profile.name ~ '/usb/user-data' %}
       {% elif installer == 'preseed' %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/preseed/' ~ profile.name ~ '/usb' %}
       {% else %}{% set seed = base ~ '/provision/' ~ enroll_token ~ '/kickstart/' ~ profile.name ~ '/usb' %}{% endif %}
-      <dt>Installer-Konfiguration</dt><dd><code>{{ seed }}</code> <a href="{{ seed }}" target="_blank" rel="noopener">ansehen</a></dd>
+      <dt>Installer-Konfiguration</dt><dd><code>{{ seed }}</code> <a class="btn small secondary" href="{{ seed }}" target="_blank" rel="noopener">ansehen</a></dd>
       {% if installer != 'cloud-init' %}<dt>iPXE</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/ipxe/{{ profile.name }}</code></dd>{% endif %}
-      <dt>cloud-init (VM)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}</code> <a href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank" rel="noopener">ansehen</a></dd>
+      <dt>cloud-init (VM)</dt><dd><code>{{ base }}/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}</code> <a class="btn small secondary" href="/provision/{{ enroll_token }}/cloud-init/{{ profile.name }}" target="_blank" rel="noopener">ansehen</a></dd>
     </dl>
     {% if can('admin') %}<div class="form-actions">
       {% if inst.ntp_servers or inst.timezone %}<form class="inline" method="post" action="/profiles/{{ profile.name }}/apply-time" data-confirm="NTP-Server und Zeitzone jetzt auf alle Hosts mit dem Profil {{ profile.name }} anwenden?&#10;&#10;Hosts mit eigenen NTP-Servern im Bauplan behalten diese."><button class="secondary small" type="submit" title="Für spätere Änderungen: setzt NTP/Zeitzone auf allen bestehenden Hosts mit diesem Profil">NTP/Zeitzone auf alle Hosts anwenden</button></form>{% endif %}

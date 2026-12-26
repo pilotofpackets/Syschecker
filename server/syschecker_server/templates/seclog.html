@@ -13,7 +13,7 @@
 
 {% call sec.explain('Kurz erklärt') %}
   <p>Die Maschinen melden alle 5 Minuten ausgewählte Einträge aus ihren Protokollen. <strong>Rot</strong> markierte Ereignisse (z. B. „Admin-Rechte vergeben“, „Protokoll gelöscht“, „Schadsoftware gefunden“) sollte man sich immer ansehen. <strong>Gelbe</strong> wie einzelne fehlgeschlagene Anmeldungen sind meist harmlos – erst viele in kurzer Zeit deuten auf einen Angriff hin.</p>
-  <p class="muted m-0">{% if cfg.forward %}Alles geht zusätzlich an die <a href="/settings/log-forwarding">Log-Weiterleitung</a> (Syslog, Splunk, SIEM).{% else %}Die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %} Kein Ersatz für eine vollständige Protokollsammlung.</p>
+  <p class="muted m-0">{% if cfg.forward %}Alles geht zusätzlich an die <a class="ref" href="/settings/log-forwarding">Log-Weiterleitung</a> (Syslog, Splunk, SIEM).{% else %}Die Weiterleitung an Syslog/Splunk/SIEM ist aus.{% endif %} Kein Ersatz für eine vollständige Protokollsammlung.</p>
 {% endcall %}
 
 {% set base = '/seclog?days=' ~ days ~ ('&host_id=' ~ host.id if host else '') %}

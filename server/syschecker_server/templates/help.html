@@ -80,14 +80,14 @@
   <h2 id="h-faq-t">Häufige Fragen</h2>
   <div class="help-faq">
     {% for f in help.faq %}
-    <details class="help-item"><summary>{{ f.q }}</summary><p>{{ f.a }}</p>{% if f.href %}<a href="{{ f.href }}">Dorthin wechseln</a>{% endif %}</details>
+    <details class="help-item"><summary>{{ f.q }}</summary><p>{{ f.a }}</p>{% if f.href %}<a class="btn small secondary" href="{{ f.href }}">Dorthin wechseln</a>{% endif %}</details>
     {% endfor %}
   </div>
 </section>
 </div>
 <p class="help-none muted" id="help-none" hidden>Nichts gefunden. Versuch ein anderes Wort – oder schau unter „Häufige Fragen“.</p>
 
-<p class="muted help-docs">Für eigene Skripte: <a href="/api/docs">API-Dokumentation</a></p>
+<p class="muted help-docs">Für eigene Skripte: <a class="btn small secondary" href="/api/docs">API-Dokumentation</a></p>
 
 <script>
 (function () {

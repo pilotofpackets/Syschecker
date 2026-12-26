@@ -41,7 +41,7 @@ cat &gt; /var/lib/vz/snippets/{{ cfg.snippet_name or 'syschecker-firstboot.yaml'
     <strong style="font-size:14px">Auf {{ gen.node or 'dem Node' }} als root ausführen</strong>
     <button type="button" class="small secondary" data-copy-from="tplcmd">Kopieren</button></div>
   <pre id="tplcmd">{{ gen.commands|join('\n') }}</pre>
-  <p class="help">Lädt das offizielle Cloud-Abbild nach <code>/var/tmp</code>, legt die VM mit Cloud-init-Laufwerk an und macht sie zum Template (Proxmox ab 7.2). Danach erscheint es im Bauplan unter „Template“. Windows: <a href="/settings/windows/template">Windows → Template vorbereiten</a>.</p>
+  <p class="help">Lädt das offizielle Cloud-Abbild nach <code>/var/tmp</code>, legt die VM mit Cloud-init-Laufwerk an und macht sie zum Template (Proxmox ab 7.2). Danach erscheint es im Bauplan unter „Template“. Windows: <a class="ref" href="/settings/windows/template">Windows → Template vorbereiten</a>.</p>
   {% set bad = gen.templates|selectattr('problem')|list %}
   {% if bad %}<div class="flash error mt-12"><strong>{% if bad|length == 1 %}1 kaputtes Template{% else %}{{ bad|length }} kaputte Templates{% endif %} im Cluster</strong> – VMs daraus booten nicht bzw. bekommen keinen Agent:
     <ul style="margin:6px 0 6px 18px;padding:0">{% for t in bad %}<li><strong>{{ t.vmid }} {{ t.name }}</strong> auf {{ t.node }}: {{ t.problem.split(' – ')[0] }}</li>{% endfor %}</ul>

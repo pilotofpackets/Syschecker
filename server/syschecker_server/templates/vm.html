@@ -6,7 +6,7 @@
 {{ m.page_head(ttl, back=('/vms', 'Virtuelle Maschinen')) }}
 {% if plan_row and not plan_row.host_id and plan_row.plan.managed != false and plan_row.status == 'installiert' %}
 <div class="note" style="margin-bottom:14px"><strong>Bereitstellung läuft – der syschecker-Agent hat sich noch nicht angemeldet.</strong>
-  Welche Schritte die VM schon gemeldet hat und was zu tun ist: <a href="/plans/{{ plan_row.id }}">Bauplan {{ plan_row.hostname }}</a>.</div>
+  Welche Schritte die VM schon gemeldet hat und was zu tun ist: <a class="ref" href="/plans/{{ plan_row.id }}">Bauplan {{ plan_row.hostname }}</a>.</div>
 {% endif %}
 {% set back = '/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid %}
 {% include "_vm_panel.html" %}
@@ -174,7 +174,7 @@
         {% if vm.ping_ms is not none %}<span class="badge ok">{{ vm.ping_ms }} ms</span>{% elif vm.ping_alert %}<span class="badge crit">antwortet nicht mehr</span>{% elif vm.ping_checked_at %}<span class="badge warn">keine Antwort</span>{% else %}<span class="badge">noch nicht geprüft</span>{% endif %}</div>
       {% if vm.ip_manual %}<div class="info-hint">IP fest eingetragen</div>{% endif %}
       {% if vm.ping_ok_at %}<div class="info-hint">zuletzt erreichbar {{ vm.ping_ok_at|ago }}</div>{% endif %}
-      {% if vm.ping_checked_at and vm.ping_ms is none and not vm.ping_alert %}<div class="info-hint">Windows sperrt Ping von Haus aus: in Windows als Administrator <code>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any</code> ausführen – oder das Template mit dem <a href="/settings/windows/template">syschecker-Vorbereitungsskript</a> vorbereiten</div>{% endif %}
+      {% if vm.ping_checked_at and vm.ping_ms is none and not vm.ping_alert %}<div class="info-hint">Windows sperrt Ping von Haus aus: in Windows als Administrator <code>netsh advfirewall firewall add rule name="syschecker: Ping (ICMPv4)" protocol=icmpv4:8,any dir=in action=allow profile=any</code> ausführen – oder das Template mit dem <a class="ref" href="/settings/windows/template">syschecker-Vorbereitungsskript</a> vorbereiten</div>{% endif %}
       {% else %}<div class="info-val muted">kein Ping – keine IP bekannt</div>
       <div class="info-hint">{% if vm.kind == 'qemu' %}QEMU-Guest-Agent in der VM installieren oder die IP eintragen.{% else %}Die IP kommt aus dem laufenden Container oder wird eingetragen.{% endif %}</div>{% endif %}</dd>
       {% if can('operator') %}<div class="info-act"><button type="button" class="small secondary" data-open="dlg-ip">{{ 'IP ändern' if vm.ip_manual else 'IP eintragen' }}</button></div>{% endif %}</div>{% endif %}
@@ -201,7 +201,7 @@
     {% if can('operator') %}<form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/guest"><button class="small secondary" type="submit">jetzt lesen</button></form>{% endif %}</div>
   {% if not guest %}<p class="muted">Noch nicht gelesen. Voraussetzung: QEMU-Guest-Agent in der VM (Linux: Paket <code>qemu-guest-agent</code>, Windows: <code>virtio-win-guest-tools</code>) und in Proxmox unter Optionen eingeschaltet. Wird alle 30 Minuten gelesen, solange die VM läuft.</p>
   {% elif guest.error %}<p class="muted">Der QEMU-Guest-Agent läuft in der VM (noch) nicht – zuletzt geprüft {{ guest.at|ago }}.
-    {% if plan_row %}syschecker installiert ihn beim ersten Start nach dem eigenen Agent aus den Paketquellen; ohne Paketquelle (Internet bzw. Spiegel) bleibt er aus. Stand der Bereitstellung: <a href="/plans/{{ plan_row.id }}">Bauplan</a>.
+    {% if plan_row %}syschecker installiert ihn beim ersten Start nach dem eigenen Agent aus den Paketquellen; ohne Paketquelle (Internet bzw. Spiegel) bleibt er aus. Stand der Bereitstellung: <a class="ref" href="/plans/{{ plan_row.id }}">Bauplan</a>.
     {% else %}In der VM das Paket <code>qemu-guest-agent</code> (Windows: <code>virtio-win-guest-tools</code>) installieren und in Proxmox unter Optionen einschalten.{% endif %}
     <span class="fs-sm">Technisch: {{ guest.error }}</span></p>
   {% else %}{% set gos = guest.os or {} %}
@@ -271,7 +271,7 @@
   <table><tr><th>Start</th><th>Von</th><th>Nach</th><th>Status</th><th>Hinweis</th></tr>
     {% for mv in moves %}<tr><td>{{ mv.created_at|dt }}<div class="muted fs-xs">{{ mv.created_by }}</div></td>
       <td>{{ mv.src_cluster or '–' }} / {{ mv.src_node }} · VM {{ mv.src_vmid }}</td>
-      <td>{% if mv.kind == 'cluster' %}<a href="/vms/{{ mv.dst_cluster_id }}/{{ mv.dst_vmid }}">{{ mv.dst_cluster or '–' }} / {{ mv.dst_node }} · VM {{ mv.dst_vmid }}</a>{% else %}{{ mv.dst_node }}{% endif %}</td>
+      <td>{% if mv.kind == 'cluster' %}<a class="ref" href="/vms/{{ mv.dst_cluster_id }}/{{ mv.dst_vmid }}">{{ mv.dst_cluster or '–' }} / {{ mv.dst_node }} · VM {{ mv.dst_vmid }}</a>{% else %}{{ mv.dst_node }}{% endif %}</td>
       <td><span class="badge {{ 'ok' if mv.status == 'fertig' else 'crit' if mv.status == 'fehlgeschlagen' else 'warn' }}">{{ mv.status }}</span></td>
       <td class="fs-sm">{{ mv.message }}</td></tr>{% endfor %}
   </table>

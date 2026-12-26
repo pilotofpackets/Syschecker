@@ -42,15 +42,15 @@ auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht
 <div class="panel">
   <h2 class="mt-0">4. Freigabe</h2>
   <p>{% if cfg.ad_auto_approve %}<span class="badge ok">automatisch</span> Ein Client wird sofort aufgenommen, wenn sein Computerkonto <strong>aktiviert im AD</strong> steht
-    ({% if can('admin') %}<a href="/settings/discovery">AD-Abgleich</a>{% else %}AD-Abgleich{% endif %} muss eingerichtet sein) und er sich aus einem <strong>Client-Netz</strong> meldet
-    (<a href="/clients">Clients → Einstellungen</a>; VPN-Adressbereich dort mit eintragen).
-    Alle anderen warten unter <a href="/">Übersicht</a> auf eine Freigabe.{% else %}<span class="badge">aus</span> Jede Registrierung über das Client-Token wartet auf eine Freigabe durch einen Admin. Einschalten unter <a href="/clients">Clients → Einstellungen</a>.{% endif %}</p>
+    ({% if can('admin') %}<a class="ref" href="/settings/discovery">AD-Abgleich</a>{% else %}AD-Abgleich{% endif %} muss eingerichtet sein) und er sich aus einem <strong>Client-Netz</strong> meldet
+    (<a class="ref" href="/clients">Clients → Einstellungen</a>; VPN-Adressbereich dort mit eintragen).
+    Alle anderen warten unter <a class="ref" href="/">Übersicht</a> auf eine Freigabe.{% else %}<span class="badge">aus</span> Jede Registrierung über das Client-Token wartet auf eine Freigabe durch einen Admin. Einschalten unter <a class="ref" href="/clients">Clients → Einstellungen</a>.{% endif %}</p>
 </div>
 
 <div class="panel">
   <h2 class="mt-0">5. Testen</h2>
-  <p>Auf einem Test-Client <code>gpupdate /force</code> und neu starten. Nach dem Start steht der Rechner unter <a href="/clients">Clients</a> (oder wartet auf Freigabe);
-    das Protokoll steht in <code>C:\ProgramData\syschecker\gpo.log</code>. Rechner ohne Agent zeigt <a href="/discovery?filter=ad">Gefundene Geräte → im AD, ohne Agent</a>.</p>
+  <p>Auf einem Test-Client <code>gpupdate /force</code> und neu starten. Nach dem Start steht der Rechner unter <a class="ref" href="/clients">Clients</a> (oder wartet auf Freigabe);
+    das Protokoll steht in <code>C:\ProgramData\syschecker\gpo.log</code>. Rechner ohne Agent zeigt <a class="ref" href="/discovery?filter=ad">Gefundene Geräte → im AD, ohne Agent</a>.</p>
 </div>
 
 <div class="panel">
@@ -59,12 +59,12 @@ auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht
   <p class="muted fs-sm">Registriert Hosts als Client. Neu erzeugen, wenn es in falsche Hände geraten ist – danach das Skript neu herunterladen und austauschen. Bereits registrierte Clients sind nicht betroffen.</p>
   <form class="inline" method="post" action="/clients/token/rotate" data-confirm="Neues Client-Token erzeugen? Das bisherige GPO-Skript funktioniert danach nicht mehr für neue Clients."><button class="secondary" type="submit">Token neu erzeugen</button></form>
   <h3>Linux-Clients</h3>
-  <p>Am einfachsten per <strong>SSH-Push</strong> aus <a href="/discovery">Gefundene Geräte</a>. Von Hand oder per Verteilung (Ansible, Image):</p>
+  <p>Am einfachsten per <strong>SSH-Push</strong> aus <a class="ref" href="/discovery">Gefundene Geräte</a>. Von Hand oder per Verteilung (Ansible, Image):</p>
   <pre>{{ oneliner }}</pre>
   <h3 id="macos">macOS-Clients</h3>
   <p>Auf dem Mac im Terminal (fragt nach dem Admin-Passwort) – oder in eurem <strong>MDM</strong> (Jamf, Intune, Mosyle, Kandji …) als Skript mit dem Parameter <code>--token …</code> verteilen:</p>
   <pre>{{ mac_oneliner }}</pre>
-  <p class="muted fs-sm">macOS wird immer als Client geführt. Ab macOS 12, keine Zusatzsoftware nötig. Steht der Mac aktiviert im AD und meldet sich aus einem Client-Netz, wird er wie Windows automatisch freigegeben. <a href="/help/handbuch/macos" target="_blank" rel="noopener">Anleitung macOS</a></p>
+  <p class="muted fs-sm">macOS wird immer als Client geführt. Ab macOS 12, keine Zusatzsoftware nötig. Steht der Mac aktiviert im AD und meldet sich aus einem Client-Netz, wird er wie Windows automatisch freigegeben. <a class="btn small secondary" href="/help/handbuch/macos" target="_blank" rel="noopener">Anleitung macOS</a></p>
   <p class="muted fs-sm">Linux-Clients stehen meist nicht im AD und warten deshalb auf eine Freigabe – außer sie kommen per SSH-Push (dann hat ein Operator sie bewusst aufgenommen).</p>
 </div>
 {% endblock %}

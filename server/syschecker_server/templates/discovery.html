@@ -11,8 +11,8 @@
     '/settings/discovery', 'Quellen einrichten') }}
 {% else %}
 <p class="muted">Geräte aus dem Active Directory (nur lesend) und den DHCP-Leases ({% if cfg.only_client_networks %}nur aus den Client-Netzen{% else %}alle Netze{% endif %}).
-Sie werden nur aufgelistet – nie angefasst. Aufnehmen: Windows per GPO-Skript (<a href="/clients/gpo">Anleitung</a>), Linux per SSH-Push.
-„Fremd“ markierte Geräte bekommen nie einen Agent. Quellen einrichten: {% if can('admin') %}<a href="/settings/discovery">Verwaltung → Erkennung (AD, DHCP)</a>{% else %}Verwaltung → Erkennung (Admins){% endif %}.</p>
+Sie werden nur aufgelistet – nie angefasst. Aufnehmen: Windows per <a class="ref" href="/clients/gpo">GPO-Skript</a>, Linux per SSH-Push.
+„Fremd“ markierte Geräte bekommen nie einen Agent. Quellen einrichten: {% if can('admin') %}<a class="ref" href="/settings/discovery">Verwaltung → Erkennung (AD, DHCP)</a>{% else %}Verwaltung → Erkennung (Admins){% endif %}.</p>
 {% if not configured %}<div class="note">Keine Quelle eingeschaltet – die Liste wird nicht mehr abgeglichen.{% if can('admin') %} <a class="btn small" href="/settings/discovery">Quellen einrichten</a>{% endif %}</div>{% endif %}
 
 {% if sources %}<p class="fs-13">{% for s in sources %}<span class="badge {{ 'ok' if s.ok else 'crit' }}" title="{{ s.error }}">{{ s.source }}</span> {{ s.count }} · {{ s.last_run|ago }}{% if not s.ok %} <span class="muted">{{ s.error[:120] }}</span>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}

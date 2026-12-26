@@ -114,7 +114,7 @@ sudo dd if={{ plan.hostname }}.iso of=/dev/sdX bs=4M status=progress oflag=sync<
   </ol>
   {% if not phase.connected and row.status == 'installiert' %}
   {% if phase.failed %}
-  <div class="flash error mt-12">Die Installation in der VM ist gescheitert. Die Ausgabe hat die VM selbst geschickt – sie steht unten im <a href="#planlog">Protokoll</a> („FEHLER in der VM“).</div>
+  <div class="flash error mt-12">Die Installation in der VM ist gescheitert. Die Ausgabe hat die VM selbst geschickt – sie steht unten im <a class="ref" href="#planlog">Protokoll</a> („FEHLER in der VM“).</div>
   {% elif waited > 300 and phase.fetched %}
   <div class="note mt-12"><strong>Die VM erreicht syschecker</strong> und hat das Installationsskript geladen, der Agent hat sich aber nicht angemeldet. In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden:
   <pre style="margin:8px 0 0">sudo tail -n 40 /var/log/syschecker-firstboot.log      # Ausgabe der Installation – hier steht der Fehler
@@ -128,8 +128,8 @@ sudo journalctl -u syschecker-agent -n 30 --no-pager   # was meldet der Agent?</
     {% if phase.gateway_warn %}<p style="margin:8px 0 0"><strong>Beim Bau hat das Gateway nicht geantwortet</strong> (siehe Protokoll): Ist das VLAN auf Switch und Router eingerichtet? Sobald das Netz steht, meldet sich die VM innerhalb einer Minute.</p>{% endif %}
     <ol style="margin:8px 0 0 18px;padding:0">
       <li><strong>Netzwerk der VM:</strong> bekommt sie eine Adresse (DHCP bzw. statische IP, Bridge, VLAN im Bauplan)? Ist das VLAN auf Switch/Router angelegt und das Gateway erreichbar? Trennt eine Firewall sie von <code>{{ base }}</code>? Lässt sich der Name in der Adresse in der VM auflösen?</li>
-      <li><strong>Firstboot-Snippet aktualisieren:</strong> Snippets aus früheren syschecker-Versionen geben nach etwa 3 Minuten ohne Netz auf – dann geht es auch nach der Reparatur des Netzes nicht weiter. Den Befehl unter <a href="/settings/proxmox/setup#snippet">Einrichtung in Proxmox</a> auf <strong>jedem Node</strong> erneut ausführen, dann „Komplett neu aufsetzen“.</li>
-      <li><strong>Template:</strong> muss aus einem Cloud-Image mit Cloud-Init-Laufwerk entstehen (<a href="/settings/proxmox/setup#template">Befehle erzeugen</a>).</li>
+      <li><strong>Firstboot-Snippet aktualisieren:</strong> Snippets aus früheren syschecker-Versionen geben nach etwa 3 Minuten ohne Netz auf – dann geht es auch nach der Reparatur des Netzes nicht weiter. Den Befehl unter <a class="ref" href="/settings/proxmox/setup#snippet">Einrichtung in Proxmox</a> auf <strong>jedem Node</strong> erneut ausführen, dann „Komplett neu aufsetzen“.</li>
+      <li><strong>Template:</strong> muss aus einem Cloud-Image mit Cloud-Init-Laufwerk entstehen (<a class="ref" href="/settings/proxmox/setup#template">Befehle erzeugen</a>).</li>
     </ol>
     <p style="margin:8px 0 4px">In der Proxmox-Konsole der VM als <code>{{ (plan.users[0].name if plan.users else 'root') }}</code> anmelden und prüfen:</p>
     <pre class="m-0">ip -br addr; ip route                                  # Adresse und Gateway?

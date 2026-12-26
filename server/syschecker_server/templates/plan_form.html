@@ -53,7 +53,7 @@
         {% if plan_id %}<div class="help">Hostname = Präfix + Name + Nummer. Leere Nummer = die nächste freie. Der IP-Bereich gilt für „Weitere Hosts dieser Serie“; die IP dieses Hosts steht unten unter Netzwerk. Ein anderer Hostname gilt für eine bestehende VM erst beim Neu aufsetzen.</div>
         {% else %}<div class="help">Hostname = Präfix + Name + Nummer, z. B. <code>lx</code> + <code>ws</code> + <code>01</code> = <code>lxws01</code>. Das Präfix kommt aus dem Betriebssystem (Linux <code>lx</code>, Windows <code>win</code>) und ist änderbar; die Nummer vergibt syschecker – die nächste nach der höchsten vorhandenen, oder ab der Nummer, die du angibst (vergebene werden übersprungen). Bei fester IPv4 unten den IP-Bereich angeben.</div>{% endif %}
         <div class="series-preview" id="s_prev" aria-live="polite"></div></div>{% endif %}
-      <label class="lbl" for="f_prof">Profil</label><div class="ctl"><select id="f_prof" name="profile">{% for p in profiles %}<option {{ 'selected' if plan.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select><div class="help">Basis für Pakete, Benutzer und Soll-Zustand. <a href="/profiles">Profile verwalten</a></div></div>
+      <label class="lbl" for="f_prof">Profil</label><div class="ctl"><select id="f_prof" name="profile">{% for p in profiles %}<option {{ 'selected' if plan.profile == p.name }}>{{ p.name }}</option>{% endfor %}</select><div class="help">Basis für Pakete, Benutzer und Soll-Zustand. <a class="btn small secondary" href="/profiles">Profile verwalten</a></div></div>
       {% if not host %}<label class="lbl m-pxe" for="f_mac">MAC-Adresse</label><div class="ctl m-pxe"><input id="f_mac" name="mac" value="{{ plan.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff"><div class="help">Der Netzwerkkarte, von der die Maschine bootet.</div></div>{% endif %}
     </div>
   </section>
@@ -89,7 +89,7 @@
         <div id="cpuhost" class="flash error" style="margin:8px 0 0;{{ '' if pp.cpu == 'host' else 'display:none' }}"><strong>Achtung bei „host“:</strong> Diese VM lässt sich dann nicht mehr live auf einen Proxmox-Node mit anderer CPU migrieren (nur ausgeschaltet verschieben).</div></div>
     </div>
     <p class="help os-windows" style="margin-top:12px;{{ '' if plan.os == 'windows' else 'display:none' }}">Windows: Template mit cloudbase-init, vorbereitet mit dem syschecker-Skript
-      (<a href="/windows/prepare-template.ps1?edition=win11" download>Windows 11 Pro</a> · <a href="/windows/prepare-template.ps1?edition=server" download>Windows Server</a>). cloudbase-init übernimmt Name, IP und DNS aus diesem Bauplan.</p>
+      (<a class="btn small secondary" href="/windows/prepare-template.ps1?edition=win11" download>Windows 11 Pro</a> <a class="btn small secondary" href="/windows/prepare-template.ps1?edition=server" download>Windows Server</a>). cloudbase-init übernimmt Name, IP und DNS aus diesem Bauplan.</p>
   </section>
   {% endif %}
 
@@ -148,7 +148,7 @@
     {{ m.sec_head('Verantwortlich', 'Wird bei jeder Maschine dieses Bauplans eingetragen (bei einer Serie bei allen), sobald sie sich meldet – wie unter Host → Verantwortlich. Leere Felder lassen den Host, wie er ist.') }}
     <div class="form-grid">
       <label class="lbl" for="ow_team">Team</label><div class="ctl"><select id="ow_team" name="owner_team" data-contact-into="ow_contact"><option value="">–</option>{% for t in all_teams %}<option value="{{ t.id }}" data-contact="{{ t.contact }}" {{ 'selected' if ow.team|string == t.id|string }}>{{ t.name }}</option>{% endfor %}</select>
-        {% if not all_teams %}<div class="help">Noch keine Teams – <a href="/teams">Maschinen → Teams</a></div>{% endif %}</div>
+        {% if not all_teams %}<div class="help">Noch keine Teams – <a class="ref" href="/teams">Maschinen → Teams</a></div>{% endif %}</div>
       <label class="lbl" for="ow_contact">Ansprechpartner</label><div class="ctl"><input id="ow_contact" name="owner_contact" value="{{ ow.contact or '' }}" placeholder="Max Muster, Tel. 123"><div class="help">Leer = Ansprechpartner des Teams.</div></div>
       <label class="lbl" for="ow_loc">Standort</label><div class="ctl"><input id="ow_loc" name="owner_location" value="{{ ow.location or '' }}" placeholder="RZ1, Rack 4"></div>
       <label class="lbl" for="ow_notes">Notiz</label><div class="ctl"><textarea id="ow_notes" name="owner_notes" rows="2">{{ ow.notes or '' }}</textarea></div>
@@ -171,7 +171,7 @@ function chips(items) {
 }
 function showProfile() {
   var sel = document.getElementById('f_prof'), name = sel ? sel.value : '', p = PROFILES[name] || null;
-  var tag = ' <a class="muted" href="/profiles/' + encodeURIComponent(name) + '">Profil ' + esc(name) + ' bearbeiten</a>';
+  var tag = ' <a class="ref" href="/profiles/' + encodeURIComponent(name) + '">Profil ' + esc(name) + ' bearbeiten</a>';
   document.querySelectorAll('.from-profile').forEach(function (box) {
     var k = box.dataset.kind, html = '';
     if (p && k === 'users' && p.users.length) {
@@ -295,7 +295,7 @@ function profileTemplate(apply) {
   }
   var same = String(sel.value) === String(want);
   box.innerHTML = same ? '✓ Vorausgewählt aus dem Profil ' + esc(name) + ' (Template ' + want + ')'
-    : 'Abweichend vom Profil ' + esc(name) + ' (dort: Template ' + want + ') – <a href="#" onclick="tplTouched=false;profileTemplate(true);return false">Profil-Template nehmen</a>';
+    : 'Abweichend vom Profil ' + esc(name) + ' (dort: Template ' + want + ') – <a class="btn small secondary" href="#" onclick="tplTouched=false;profileTemplate(true);return false">Profil-Template nehmen</a>';
   box.classList.toggle('ok', same);
   box.hidden = false;
 }

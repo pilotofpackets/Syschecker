@@ -23,7 +23,7 @@
   </div>
   <form class="mt-12" method="post" action="/vm-backup-targets/{{ t.id }}/nodes"><button type="submit" class="act">{{ m.icon('setup') }}Auf allen Nodes einrichten</button></form>
   {% else %}
-  <p class="muted m-0">Noch kein Proxmox-Node mit syschecker-Agent. Den Agent installierst du auf einem Node wie auf jedem Debian-Server (<a href="/provisioning">Bereitstellen → Maschinen aufnehmen</a>); syschecker erkennt ihn als Proxmox-Node und schützt ihn. Bis dahin: Befehl unten von Hand ausführen.</p>
+  <p class="muted m-0">Noch kein Proxmox-Node mit syschecker-Agent. Den Agent installierst du auf einem Node wie auf jedem Debian-Server (<a class="ref" href="/provisioning">Bereitstellen → Maschinen aufnehmen</a>); syschecker erkennt ihn als Proxmox-Node und schützt ihn. Bis dahin: Befehl unten von Hand ausführen.</p>
   {% endif %}
 </div>
 <div class="panel">
@@ -37,7 +37,7 @@
 <div class="panel">
   <h2 class="mt-0">2. Prüfung und Zurückholen</h2>
   <p>Nach jedem Lauf prüft syschecker das Aufgabenprotokoll von Proxmox: fehlt die Zeile „syschecker-upload: OK“, ist der Lauf fehlgeschlagen (z. B. Hook auf einem Node nicht eingerichtet). Ergebnis unter Proxmox → Sicherung → Letzte Läufe.</p>
-  <p><strong>Zurückholen:</strong> Was am Ziel liegt, meldet der Node nach jedem Sicherungslauf. Unter <a href="/vm-backup-targets/{{ t.id }}/restore">Zurückholen</a> siehst du alle Stände je VM und bekommst für jeden die fertigen Befehle, um ihn auf den Node zu holen{% if t.cfg.encrypt_pass and t.type not in ('borg', 'restic') %} (inklusive Entschlüsseln){% endif %}.</p>
+  <p><strong>Zurückholen:</strong> Was am Ziel liegt, meldet der Node nach jedem Sicherungslauf. Unter <a class="ref" href="/vm-backup-targets/{{ t.id }}/restore">Zurückholen</a> siehst du alle Stände je VM und bekommst für jeden die fertigen Befehle, um ihn auf den Node zu holen{% if t.cfg.encrypt_pass and t.type not in ('borg', 'restic') %} (inklusive Entschlüsseln){% endif %}.</p>
   <p><strong>Ziel entfernen</strong> (auf jedem Node): <code>{{ uninstall|replace('\n', '; ') }}</code></p>
 </div>
 {% endblock %}

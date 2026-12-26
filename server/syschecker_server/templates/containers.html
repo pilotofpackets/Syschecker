@@ -17,7 +17,7 @@
 <section class="ptab" id="liste">
   <div class="filterbar"><form method="get">{% if filter %}<input type="hidden" name="filter" value="{{ filter }}">{% endif %}
     <div class="searchbox"><input name="q" value="{{ q }}" placeholder="Name oder Image, z. B. frigate" aria-label="Suche"></div></form>
-    {% if filter or q %}<a class="result-note" href="/containers">Filter zurücksetzen</a>{% endif %}</div>
+    {% if filter or q %}<a class="btn small secondary" href="/containers">Filter zurücksetzen</a>{% endif %}</div>
 
   {% for hostname, cs in rows|groupby('hostname') %}
   <div class="rowlist" style="--rl-cols: minmax(0, 1fr) minmax(0, 1.3fr) 170px 150px">

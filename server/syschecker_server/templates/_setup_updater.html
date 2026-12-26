@@ -5,7 +5,7 @@
   <div data-once class="wz-form"><p class="help m-0">Auf dem Host, auf dem syschecker läuft, im Ordner der Installation. Das Token steht nur jetzt da.</p>
   {{ copy('cmd-upd', "cd syschecker\nsudo sh tools/install-updater.sh --url " ~ base ~ " --token " ~ token) }}
   <div><a class="btn secondary" href="/setup?step=updater" data-noboost>Befehl ausgeführt, Verbindung prüfen</a></div></div>
-  {% elif st.connected %}<p class="m-0"><span class="badge ok">verbunden</span> Neue Versionen erscheinen unter <a href="/settings/update">syschecker aktualisieren</a>.</p>
+  {% elif st.connected %}<p class="m-0"><span class="badge ok">verbunden</span> Neue Versionen erscheinen unter <a class="ref" href="/settings/update">syschecker aktualisieren</a>.</p>
   {% else %}
   {% if st.configured %}<p class="wz-wait m-0" role="status">Warte auf den Updater. Er meldet sich innerhalb einer Minute, nachdem der Befehl gelaufen ist.</p>
   {% else %}<p class="help m-0">Ein kleines Programm auf dem Host, das neue Versionen holt und auf Knopfdruck einspielt. syschecker kann sich nicht selbst neu bauen.</p>{% endif %}

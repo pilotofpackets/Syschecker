@@ -1277,6 +1277,14 @@ a.choice .badge { display: inline-block; padding: 1px 7px; border: 0; box-shadow
 .act.del:hover { background: var(--crit-bg); color: var(--crit); }
 @media (prefers-reduced-motion: reduce) { .act { transition: none; } }
 
+/* Verweis im Satz: kleiner Knopf in Zeilenhöhe – nie ein unterstrichener Textlink */
+.ref { padding: 0 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); font-weight: 550;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: anywhere; }
+.ref:hover { background: color-mix(in srgb, var(--accent) 17%, transparent); text-decoration: none; }
+.btn:hover { text-decoration: none; }
+p > .btn.small, .help > .btn.small, .muted > .btn.small, dd > .btn.small, td > .btn.small { vertical-align: middle; margin-block: 3px; }
+
 /* Fortschritt laufender Sicherungen (Sicherung 45 %, Upload 15 %) */
 progress.run-progress { display: block; width: 100%; max-width: 420px; height: 6px; margin: 6px 0 2px; border: 0; border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 14%, transparent); overflow: hidden; appearance: none; -webkit-appearance: none; }

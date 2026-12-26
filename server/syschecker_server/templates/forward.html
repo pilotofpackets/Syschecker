@@ -2,7 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Log-Weiterleitung{% endblock %}
 {% block content %}
-{% set sub %}Das Audit-Log (wer hat was getan), alle Ereignisse und – wenn eingeschaltet – die <a href="/seclog">Sicherheitsprotokolle der Maschinen</a> zusätzlich an ein zentrales System. Einträge warten, bis das Ziel sie angenommen hat (bis zu 7 Tage).{% endset %}
+{% set sub %}Das Audit-Log (wer hat was getan), alle Ereignisse und – wenn eingeschaltet – die <a class="ref" href="/seclog">Sicherheitsprotokolle der Maschinen</a> zusätzlich an ein zentrales System. Einträge warten, bis das Ziel sie angenommen hat (bis zu 7 Tage).{% endset %}
 {{ m.page_head('Log-Weiterleitung', sub) }}
 <div class="service-grid">
   {% for t, info in TARGET_INFO.items() %}{% set on = cfg[t ~ '_enabled'] %}{% set st = status.get(t) or {} %}

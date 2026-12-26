@@ -34,7 +34,7 @@
   <pre>curl -fsSL '{{ base }}/install.sh?token={{ enroll_token }}' | sh</pre>
   <ul class="muted fs-13" style="margin:8px 0 0;padding-left:18px">
     <li><strong>Hart geschützt:</strong> nie Updates, Neustarts, Paket- oder Systemänderungen – weder per Zeitplan, Rollout, Massenaktion noch automatischem Agent-Update. Erlaubt sind nur lesende Aufträge (Inventar, Funktionsprüfung, Diagnose) und, ausdrücklich für diesen Node, „Sicherungsziel einrichten“ und „nur den Agent aktualisieren“.</li>
-    <li>Sichtbar unter <em>Maschinen → Server</em> mit <span class="badge">🛡 Proxmox-Node</span>; Updates des Nodes zeigt <a href="/proxmox-health">Proxmox → Zustand</a> nur an.</li>
+    <li>Sichtbar unter <em>Maschinen → Server</em> mit <span class="badge">🛡 Proxmox-Node</span>; Updates des Nodes zeigt <a class="ref" href="/proxmox-health">Proxmox → Zustand</a> nur an.</li>
     <li>Die Freigabe funktioniert wie bei jedem Server: steht sie auf Bestätigen, erscheint der Node erst unter <em>Maschinen → Server → Freigabe</em>.</li>
   </ul>
 </div>
@@ -47,13 +47,13 @@ powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token 
   <div class="help mt-8"><strong>Arbeitsplatz-Rechner</strong> (erscheint unter Clients, Client-Token)</div>
   <pre>Invoke-WebRequest '{{ base }}/windows/install-agent.ps1' -OutFile $env:TEMP\install-agent.ps1 -UseBasicParsing
 powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token '{{ client_token }}'</pre>
-  <p class="muted fs-13" style="margin-bottom:0">Viele Rechner auf einmal: <a href="/clients/gpo">Clients → per GPO-Skript</a> (Computer-Startskript in der Domäne). Nutzt syschecker eine interne CA, muss sie vorher auf dem Rechner vertrauenswürdig sein (GPO oder <code>certutil -addstore Root ca.crt</code>, CA unter <a href="{{ base }}/ca.crt">/ca.crt</a>). <a href="/help/handbuch/windows" target="_blank" rel="noopener">Anleitung Windows</a></p>
+  <p class="muted fs-13" style="margin-bottom:0">Viele Rechner auf einmal: <a class="ref" href="/clients/gpo">Clients → per GPO-Skript</a> (Computer-Startskript in der Domäne). Nutzt syschecker eine interne CA, muss sie vorher auf dem Rechner vertrauenswürdig sein (GPO oder <code>certutil -addstore Root ca.crt</code>, CA unter <a class="ref" href="{{ base }}/ca.crt">/ca.crt</a>). <a class="btn small secondary" href="/help/handbuch/windows" target="_blank" rel="noopener">Anleitung Windows</a></p>
 </div>
 
 <div class="panel">
   {{ m.sec_head('Bestehender Mac', 'macOS 12 oder neuer: im Terminal ausführen (fragt nach dem Admin-Passwort). Macs erscheinen unter Clients.') }}
   <pre>curl -fsSL '{{ base }}/macos/install.sh' | sudo sh -s -- --token '{{ client_token }}'</pre>
-  <p class="muted fs-13" style="margin-bottom:0">Per MDM (Jamf Pro, Intune, Mosyle, Kandji …): <code>{{ base }}/macos/install.sh</code> als Skript hinterlegen, Parameter <code>--token</code> wie oben, als root ausführen. <a href="/help/handbuch/macos" target="_blank" rel="noopener">Anleitung macOS</a></p>
+  <p class="muted fs-13" style="margin-bottom:0">Per MDM (Jamf Pro, Intune, Mosyle, Kandji …): <code>{{ base }}/macos/install.sh</code> als Skript hinterlegen, Parameter <code>--token</code> wie oben, als root ausführen. <a class="btn small secondary" href="/help/handbuch/macos" target="_blank" rel="noopener">Anleitung macOS</a></p>
 </div>
 
 <div class="panel">
@@ -63,7 +63,7 @@ powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token 
     {% if can('operator') %}<button type="button" data-open="dlg-mobile-qr">＋ QR-Code für ein Gerät</button>{% endif %}
     {% if can('admin') %}<button type="button" class="secondary" data-open="dlg-mobile-cfg">Einstellungen</button>{% endif %}
   </div>{% endif %}
-  <p class="muted fs-13">Der QR-Code gilt für ein Gerät, 7 Tage. So aufgenommene Geräte gelten als freigegeben. Die App fürs Verwalten (für dich als Admin) verbindest du dagegen unter <a href="/account#geraete">Mein Konto</a>.</p>
+  <p class="muted fs-13">Der QR-Code gilt für ein Gerät, 7 Tage. So aufgenommene Geräte gelten als freigegeben. Die App fürs Verwalten (für dich als Admin) verbindest du dagegen unter <a class="ref" href="/account#geraete">Mein Konto</a>.</p>
   <p class="help" style="margin:8px 0 0">iOS-Versionen: {% if mobile_feed.fetched_at %}Feed geladen {{ mobile_feed.fetched_at|ago }}: aktuell {{ mobile_feed.newest }}{% for k, v in mobile_feed.latest|dictsort(reverse=true) %}{{ ' · ' if loop.first else ', ' }}iOS {{ k }} → {{ v }}{% endfor %}{% else %}Feed noch nicht geladen{% endif %}{% if mobile_feed.error %} · <span class="warn-text">letzter Versuch: {{ mobile_feed.error }}</span>{% endif %}. Ohne Feed vergleicht syschecker mit der neuesten Version, die eure Geräte melden. Standard ist der öffentliche SOFA-Feed von Mac Admins; ein eigener Spiegel mit gleichem Aufbau geht auch.</p>
 </div>
 {% if can('operator') %}
@@ -85,8 +85,8 @@ powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token 
 <section class="ptab" id="proxmox">
 <div class="panel">
   {{ m.sec_head('Proxmox-VM', 'Schnellster Weg: Cloud-Image als Template, die VM ist nach rund einer Minute fertig und registriert.') }}
-  <p><strong>Empfohlen:</strong> <a href="/plans/new">Neuer Host → Proxmox-VM</a> erstellt die VM direkt über die Proxmox-API
-  inkl. IP/VLAN, Benutzern und Paketen{% if can('admin') %} (API-Token unter <a href="/settings/proxmox">Proxmox</a> hinterlegen){% endif %}.
+  <p><strong>Empfohlen:</strong> <a class="ref" href="/plans/new">Neuer Host → Proxmox-VM</a> erstellt die VM direkt über die Proxmox-API
+  inkl. IP/VLAN, Benutzern und Paketen{% if can('admin') %} (API-Token unter <a class="ref" href="/settings/proxmox">Proxmox</a> hinterlegen){% endif %}.
   Alternativ manuell:</p>
   <p>Cloud-Image als Template, Klone bekommen per <code>cicustom</code> unsere user-data – keine Installation, VM ist nach ~1 Minute fertig und registriert.</p>
   <pre># einmalig auf dem Proxmox-Host: Template erstellen
@@ -94,7 +94,7 @@ powershell.exe -ExecutionPolicy Bypass -File $env:TEMP\install-agent.ps1 -Token 
 
 # neue VM klonen und starten
 qm clone 9000 123 --name web01 --full &amp;&amp; qm start 123</pre>
-  {% for p in profiles %}<a href="/provision/{{ enroll_token }}/cloud-init/{{ p.name }}" target="_blank">cloud-init {{ p.name }}</a>{{ ' · ' if not loop.last }}{% endfor %}
+  {% for p in profiles %}<a class="btn small secondary" href="/provision/{{ enroll_token }}/cloud-init/{{ p.name }}" target="_blank">cloud-init {{ p.name }}</a>{{ ' ' if not loop.last }}{% endfor %}
 </div>
 
 </section>
@@ -115,7 +115,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   {{ m.sec_head('PXE (iPXE)', 'Installation über das Netzwerk – ideal für viele physische Maschinen.') }}
   <p>Netboot-Dateien: {% if boot_trees %}{% for b in boot_trees %}<code>/boot/{{ b }}</code> {% endfor %}{% else %}<span class="badge warn">noch keine</span> – <code>./tools/prepare-netboot.sh</code> ausführen{% endif %}</p>
   <p>DHCP so konfigurieren, dass iPXE-Clients diese URL als Bootdatei laden – oder ein iPXE mit eingebettetem Skript bauen
-  (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Mit Beispielen: <a href="/help/handbuch/pxe" target="_blank" rel="noopener">Anleitung PXE</a></p>
+  (<code>./tools/build-ipxe.sh</code>, ideal für Proxy-DHCP neben einem bestehenden DHCP-Server). Mit Beispielen: <a class="btn small secondary" href="/help/handbuch/pxe" target="_blank" rel="noopener">Anleitung PXE</a></p>
   <pre>{{ base }}/provision/{{ enroll_token }}/ipxe</pre>
   <dl class="facts settings-facts">
     <dt>Standard-Profil</dt><dd class="fact-edit"><span>{{ default_profile or '–' }}</span>{% if can('admin') %}<button type="button" class="small secondary" data-open="dlg-pxe">Ändern</button>{% endif %}</dd>
@@ -173,7 +173,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   <dl class="facts">
     <dt>HTTPS</dt><dd>{% if require_https %}<span class="badge ok">erzwungen</span>{% else %}<span class="badge crit">nicht erzwungen</span> <span class="muted">(SYSCHECKER_REQUIRE_HTTPS)</span>{% endif %}</dd>
     <dt>Provisionierungs-URL</dt><dd>{% if provisioning_url %}<code>{{ provisioning_url }}</code> <span class="muted">nur Boot-Dateien und Installer-Konfiguration; Agent immer über {{ base }}</span>{% else %}<span class="muted">wie Server-URL</span>{% endif %}</dd>
-    <dt>Interne CA</dt><dd>{% if ca_fingerprint %}<span class="badge ok">wird mitgegeben</span> <a href="/ca.crt">ca.crt</a><br><span class="mono fs-xs">SHA256 {{ ca_fingerprint }}</span>{% else %}<span class="muted">keine (öffentliches Zertifikat oder SYSCHECKER_CA_FILE setzen)</span>{% endif %}</dd>
+    <dt>Interne CA</dt><dd>{% if ca_fingerprint %}<span class="badge ok">wird mitgegeben</span> <a class="ref" href="/ca.crt">ca.crt</a><br><span class="mono fs-xs">SHA256 {{ ca_fingerprint }}</span>{% else %}<span class="muted">keine (öffentliches Zertifikat oder SYSCHECKER_CA_FILE setzen)</span>{% endif %}</dd>
     <dt>Globales Token</dt><dd>{% if token_from_env %}<span class="badge">per Umgebungsvariable</span>{% else %}<span class="badge">rotierbar</span>{% endif %}
       {% if global_enroll %}<span class="badge ok">für Agent-Registrierung erlaubt</span>{% else %}<span class="badge warn">nur noch Einmal-Tokens</span>{% endif %}</dd>
     <dt>Freigabe neuer Hosts</dt><dd>{% if host_approval %}<span class="badge ok">aktiv</span> <span class="muted">per globalem Token registrierte Hosts erscheinen erst nach Freigabe durch einen Admin (Bauplan- und Einmal-Tokens gelten als freigegeben)</span>{% else %}<span class="badge">aus</span> <span class="muted">jeder Host mit gültigem Token wird sofort aufgenommen</span>{% endif %}</dd>
@@ -214,7 +214,7 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
   {{ m.sec_head('API-Token') }}
   <dl class="facts">
     <dt>Globales API-Token</dt><dd><details><summary>anzeigen</summary><code>{{ api_token }}</code></details>
-      <span class="muted">für <code>Authorization: Bearer …</code> auf <a href="/api/docs">/api/v1</a> und Prometheus <code>/api/v1/metrics</code>. Besser: persönliche Tokens unter <a href="/account">Mein Konto</a>.</span></dd>
+      <span class="muted">für <code>Authorization: Bearer …</code> auf <a class="ref" href="/api/docs">/api/v1</a> und Prometheus <code>/api/v1/metrics</code>. Besser: persönliche Tokens unter <a class="ref" href="/account">Mein Konto</a>.</span></dd>
   </dl>
 </div>
 </section>
@@ -236,10 +236,10 @@ sudo dd if=syschecker-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sy
         <button class="small" type="submit">Alle aktualisieren</button></form> <a class="btn secondary small" href="/rollouts?new=agent_update">in Wellen</a>{% endif %}</td></tr>
     <tr><td><span class="badge warn">einmal neu installieren</span></td><td>{{ ((agent_states.reinstall or [])|length)|count('Host|Hosts') }}
       {% for h in agent_states.reinstall or [] %}<a href="/hosts/{{ h.id }}">{{ h.hostname }}</a> ({{ h.agent_version }}){{ ', ' if not loop.last }}{% endfor %}
-      <div class="muted fs-sm">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler aus dem Reiter <a href="#existing">Bestehende Maschine</a> ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>
+      <div class="muted fs-sm">Ältere Agents kennen den Update-Schlüssel noch nicht: einmal den Einzeiler aus dem Reiter <a class="ref" href="#existing">Bestehende Maschine</a> ausführen (Windows: <code>install-agent.ps1</code> ohne Token), danach geht es per Knopf.</div></td></tr>
   </table>
   <p class="muted">Der Agent installiert eine neue Version nur, wenn die Ed25519-Signatur zum Schlüssel passt, den er bei der Installation erhalten hat,
-  und nie eine ältere Version. Mehr Sicherheit: Offline-Schlüssel{% if can('admin') %} – <a href="/help/handbuch/sicherheit#agent-updates-agent_update" target="_blank" rel="noopener">Anleitung</a>{% endif %}.</p>
+  und nie eine ältere Version. Mehr Sicherheit: Offline-Schlüssel.{% if can('admin') %} <a class="btn small secondary" href="/help/handbuch/sicherheit#agent-updates-agent_update" target="_blank" rel="noopener">Anleitung</a>{% endif %}</p>
 </div>
 
 </section>

@@ -24,4 +24,4 @@
   {% if host_count > hosts|length %}<p class="help m-0">und {{ (host_count - hosts|length)|count('weitere Maschine|weitere Maschinen') }}</p>{% endif %}
   {% elif not pending %}<p class="wz-wait m-0" role="status">Noch hat sich keine Maschine gemeldet. Sie erscheint hier von selbst, meist nach wenigen Sekunden.</p>{% endif %}
 </div></div>
-<p class="help m-0">Neue Maschinen kann syschecker auch selbst installieren (Proxmox, USB-Stick, PXE): <a href="/provisioning">Maschinen aufnehmen</a></p>
+<p class="help m-0">Neue Maschinen kann syschecker auch selbst installieren (Proxmox, USB-Stick, PXE): <a class="btn small secondary" href="/provisioning">Maschinen aufnehmen</a></p>

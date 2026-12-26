@@ -45,7 +45,7 @@
   </select><span class="help">Gesucht wird in den Paketquellen dieses Hosts (apt, dnf, zypper, pacman bzw. winget) – als Auftrag unter Jobs, nur lesend. Proxmox-Nodes und Macs stehen nicht zur Wahl.</span></label>
   {% else %}<p class="muted">Kein passender Host: Die Suche braucht einen Linux-Host (apt, dnf, zypper, pacman) oder einen Windows-Host mit Agent. Proxmox-Nodes und Macs suchen nicht.</p>{% endif %}
   {% if searches %}<div class="dfield"><span class="dlabel">Letzte Suchen</span>
-    {% for s in searches %}<div><a href="/package-catalog/search/{{ s.id }}">„{{ s.query }}“ auf {{ s.hostname }}</a> <span class="muted">{{ s.created_at|dt }}</span> {{ m.jobstatus(s.status) }}</div>{% endfor %}</div>{% endif %}
+    {% for s in searches %}<div><a class="ref" href="/package-catalog/search/{{ s.id }}">„{{ s.query }}“ auf {{ s.hostname }}</a> <span class="muted">{{ s.created_at|dt }}</span> {{ m.jobstatus(s.status) }}</div>{% endfor %}</div>{% endif %}
 {% endcall %}
 <dialog class="drawer" id="dlg-pkg-import" aria-labelledby="dlg-pkg-import-t">
   <div class="drawer-head"><div><h2 id="dlg-pkg-import-t">Aus dem Bestand übernehmen</h2><div class="sub">Pakete, die auf deinen Hosts schon installiert sind</div></div>
@@ -67,7 +67,7 @@
 
 <div class="panel" id="windows">
   <div class="panel-head"><h2 class="m-0">Windows-Programme ({{ win_programs|length }})</h2>{% if can('admin') %}<button type="button" class="secondary small" data-open="dlg-win-new">➕ Programm hinzufügen</button>{% endif %}</div>
-  <p class="muted mt-0">Für Windows-Baupläne: werden beim ersten Start der VM per <strong>winget</strong> (Windows 11) oder <strong>Chocolatey</strong> (Windows Server – winget gibt es dort nicht offiziell) installiert. Paket-IDs: <code>winget search NAME</code> bzw. <a href="https://community.chocolatey.org/packages" target="_blank" rel="noopener">community.chocolatey.org</a>.</p>
+  <p class="muted mt-0">Für Windows-Baupläne: werden beim ersten Start der VM per <strong>winget</strong> (Windows 11) oder <strong>Chocolatey</strong> (Windows Server – winget gibt es dort nicht offiziell) installiert. Paket-IDs: <code>winget search NAME</code> bzw. <a class="ref" href="https://community.chocolatey.org/packages" target="_blank" rel="noopener">community.chocolatey.org</a>.</p>
   <table>
     <tr><th>Programm</th><th>Quelle</th><th>Paket-ID</th><th>Kategorie</th><th></th></tr>
     {% for p in win_programs %}<tr><td>{{ p.label }}</td><td>{{ WIN_MANAGERS[p.manager] }}</td><td class="mono">{{ p.package_id }}</td><td>{{ p.category }}</td>

@@ -23,7 +23,7 @@
       <div class="ctl"><label><input type="checkbox" name="ad_enabled" value="1" {{ 'checked' if ad.enabled }}> Computerkonten aus dem AD lesen</label>
         <div class="help">Gelesen werden Name, DNS-Name, Betriebssystem, OU, letzte Anmeldung und ob das Konto aktiviert ist.</div></div>
       <span class="lbl">Verbindung</span>
-      <div class="ctl"><label><input type="checkbox" name="ad_use_login_ldap" value="1" {{ 'checked' if ad.use_login_ldap }} {{ '' if login_ldap else 'disabled' }}> <span>wie die Web-Anmeldung (<a href="/settings/auth">Verwaltung → Anmeldung</a>)</span></label>
+      <div class="ctl"><label><input type="checkbox" name="ad_use_login_ldap" value="1" {{ 'checked' if ad.use_login_ldap }} {{ '' if login_ldap else 'disabled' }}> <span>wie die Web-Anmeldung (<a class="ref" href="/settings/auth">Verwaltung → Anmeldung</a>)</span></label>
         {% if not login_ldap %}<div class="help">Dort ist kein LDAP eingerichtet – Verbindung unten angeben.</div>{% endif %}</div>
     </div>
     <div class="form-sec">Eigene Verbindung</div>

@@ -32,8 +32,8 @@
       <button type="submit" name="format" value="csv" class="secondary">⤓ CSV</button>
     </div>
     <div class="hero-foot">
-      {% if schedules %}<span class="badge ok">per E-Mail</span> monatlich über {% for s in schedules %}<strong>{{ s.name }}</strong>{% if s.last_result %} <span class="muted">({{ s.last_result }})</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %} · <a href="/schedules">Zeitpläne</a>
-      {% else %}<span class="badge">nicht automatisch</span> Monatlich als PDF per E-Mail: unter <a href="/schedules">Zeitpläne</a> die Aktion „Patch-Bericht des Vormonats“ anlegen.{% endif %}
+      {% if schedules %}<span class="badge ok">per E-Mail</span> monatlich über {% for s in schedules %}<strong>{{ s.name }}</strong>{% if s.last_result %} <span class="muted">({{ s.last_result }})</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %} · <a class="ref" href="/schedules">Zeitpläne</a>
+      {% else %}<span class="badge">nicht automatisch</span> Monatlich als PDF per E-Mail: unter <a class="ref" href="/schedules">Zeitpläne</a> die Aktion „Patch-Bericht des Vormonats“ anlegen.{% endif %}
     </div>
   </form>
 </section>
@@ -49,7 +49,7 @@
   <form class="hero-body" method="get" action="/reports/backup">
     <div class="eyebrow">Monatsbericht</div>
     <h2>Sicherungsbericht</h2>
-    <p class="muted">Ist jede VM gesichert, außer Haus kopiert, geprüft und testweise wiederhergestellt? Dazu die Sicherungsläufe, Prüfungen und Tests des Monats – als Nachweis für Audits (z. B. ISO 27001, NIS2). Den aktuellen Stand zeigt die <a href="/backups">Sicherungs-Übersicht</a>.</p>
+    <p class="muted">Ist jede VM gesichert, außer Haus kopiert, geprüft und testweise wiederhergestellt? Dazu die Sicherungsläufe, Prüfungen und Tests des Monats – als Nachweis für Audits (z. B. ISO 27001, NIS2). Den aktuellen Stand zeigt die <a class="ref" href="/backups">Sicherungs-Übersicht</a>.</p>
     <div class="hero-label">Monat</div>
     <div class="month-strip">
       {% for m in months %}<label class="month-chip"><input type="radio" name="month" value="{{ m }}" {{ 'checked' if m == default_month }}><span>{{ m }}{% if loop.first %} <small>läuft</small>{% endif %}</span></label>{% endfor %}
@@ -60,7 +60,7 @@
     </div>
     <div class="hero-foot">
       {% if backup_schedules %}<span class="badge ok">per E-Mail</span> monatlich über {% for s in backup_schedules %}<strong>{{ s.name }}</strong>{% if s.last_result %} <span class="muted">({{ s.last_result }})</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %}
-      {% else %}<span class="badge">nicht automatisch</span> Monatlich als PDF per E-Mail: unter <a href="/schedules">Zeitpläne</a> die Aktion „Monatlicher Sicherungsbericht“ anlegen.{% endif %}
+      {% else %}<span class="badge">nicht automatisch</span> Monatlich als PDF per E-Mail: unter <a class="ref" href="/schedules">Zeitpläne</a> die Aktion „Monatlicher Sicherungsbericht“ anlegen.{% endif %}
     </div>
   </form>
 </section>

@@ -31,7 +31,7 @@
     <li>Hier die neue Adresse übernehmen. install.sh, USB/PXE, cloud-init und Links in Meldungen nutzen sie sofort.</li>
     <li>Jeder Agent bekommt die Adresse mit der Antwort auf seinen nächsten Bericht, testet sie (<code>/healthz</code> mit Zertifikatsprüfung) und stellt erst dann um.
       Die alte Adresse bleibt als Rückfall gespeichert – die alte Adresse also erreichbar lassen, bis unten keine Hosts mehr stehen.</li>
-    <li>Proxmox: das Snippet <code>syschecker-firstboot.yaml</code> enthält die Adresse – unter <a href="/settings/proxmox">Proxmox-Umgebungen</a> den neuen Inhalt kopieren und auf dem Proxmox-Host ersetzen.</li>
+    <li>Proxmox: das Snippet <code>syschecker-firstboot.yaml</code> enthält die Adresse – unter <a class="ref" href="/settings/proxmox">Proxmox-Umgebungen</a> den neuen Inhalt kopieren und auf dem Proxmox-Host ersetzen.</li>
     <li>Dauerhaft: <code>SYSCHECKER_PUBLIC_URL</code> in <code>deploy/.env</code> anpassen (die Einstellung hier gilt bis dahin vorrangig).</li>
   </ol>
   {% if overridden %}<form method="post" action="/settings/server"><button type="submit" name="action" value="reset" class="small secondary">Zurück auf SYSCHECKER_PUBLIC_URL</button></form>{% endif %}

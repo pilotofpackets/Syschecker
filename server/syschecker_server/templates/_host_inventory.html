@@ -10,7 +10,7 @@
         <td class="mono">{{ s.version }}</td><td>{% if s.source == 'package' %}<span class="badge">Paket</span>{% else %}<span class="badge">🐳 {{ s.source[10:] }}</span>{% endif %}</td></tr>
       {% endfor %}
     </table>
-    {% else %}<p class="muted">Keine Software aus den <a href="/software?view=edit">Kategorien</a> gefunden.</p>{% endif %}
+    {% else %}<p class="muted">Keine Software aus den <a class="ref" href="/software?view=edit">Kategorien</a> gefunden.</p>{% endif %}
   </div>
   <div class="panel">
     <h2 class="mt-0">Zusätzlich installiert ({{ added|length }})</h2>

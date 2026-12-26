@@ -29,7 +29,7 @@
     <div class="form-grid">
       <label class="lbl" for="route">Meldungen zu Hosts mit Team</label>
       <div class="ctl"><select id="route" name="route_mode" onchange="this.form.requestSubmit()">{% for k, v in route_modes.items() %}<option value="{{ k }}" {{ 'selected' if cfg.route_mode == k }}>{{ v }}</option>{% endfor %}</select>
-        <div class="help">Teams mit Mitgliedern, weiteren Adressen und eigenen Webhooks unter <a href="/teams">Maschinen → Teams</a>; zugeordnet direkt am Host oder über eine Gruppe.</div>
+        <div class="help">Teams mit Mitgliedern, weiteren Adressen und eigenen Webhooks unter <a class="ref" href="/teams">Maschinen → Teams</a>; zugeordnet direkt am Host oder über eine Gruppe.</div>
         <noscript><button type="submit" class="small">Speichern</button></noscript></div>
     </div>
   </form>

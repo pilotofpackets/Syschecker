@@ -7,6 +7,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Geändert
+- **Keine Textlinks mehr in der Oberfläche:** Anleitungen und Aktionen sind Knöpfe, Verweise mitten im Satz
+  („Maschinen → Teams“) kleine Knöpfe in Zeilenhöhe. Ein Test prüft das jetzt für jede Vorlage.
+
 ## [0.17.2] – 2026-12-23
 
 Linux-Agent 0.11.37. **Nach dem Update:** auf den Proxmox-Nodes *Nur den Agent aktualisieren*, danach das externe

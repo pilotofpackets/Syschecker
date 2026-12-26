@@ -2,7 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Erkennung (AD, DHCP){% endblock %}
 {% block content %}
-{% set sub %}Quellen für <a href="/discovery">Gefundene Geräte</a>. syschecker liest nur – an AD, DHCP-Servern und Geräten wird nichts geändert.
+{% set sub %}Quellen für <a class="ref" href="/discovery">Gefundene Geräte</a>. syschecker liest nur – an AD, DHCP-Servern und Geräten wird nichts geändert.
 Alle Quellen lassen sich gleichzeitig nutzen; Geräte werden über MAC-Adresse bzw. Rechnernamen zusammengeführt.{% endset %}
 {{ m.page_head('Erkennung (AD, DHCP)', sub) }}
 
@@ -28,7 +28,7 @@ Alle Quellen lassen sich gleichzeitig nutzen; Geräte werden über MAC-Adresse b
     <div class="ctl"><input id="d_int" name="interval_minutes" type="number" min="5" max="1440" value="{{ cfg.interval_minutes }}" style="max-width:120px"> Minuten</div>
     <span class="lbl">DHCP-Leases</span>
     <div class="ctl"><label><input type="checkbox" name="only_client_networks" value="1" {{ 'checked' if cfg.only_client_networks }}> nur aus den Client-Netzen übernehmen</label>
-      <div class="help">Client-Netze unter <a href="/settings/clients">Clients → Einstellungen</a>; ohne Netze: alle.</div></div>
+      <div class="help">Client-Netze unter <a class="ref" href="/settings/clients">Clients → Einstellungen</a>; ohne Netze: alle.</div></div>
     <span class="lbl">Meldung</span>
     <div class="ctl"><label><input type="checkbox" name="notify_new" value="1" {{ 'checked' if cfg.notify_new }}> neue Geräte ohne Agent melden</label>
       <div class="help">Ereignis „Neues Gerät im Netz“, nicht beim ersten Abgleich.</div></div>

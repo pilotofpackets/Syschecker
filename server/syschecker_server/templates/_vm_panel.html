@@ -22,7 +22,7 @@
     <dt>RAM</dt><dd>{% if vm.status == 'running' %}{{ vm.mem|bytes }} von {% endif %}{{ vm.maxmem|bytes }}{% if vm.mem_pct is not none and vm.status == 'running' %} <span class="badge {{ 'crit' if vm.mem_pct >= 90 else 'warn' if vm.mem_pct >= 80 else 'ok' }}">{{ vm.mem_pct }} %</span>{% endif %}</dd>
     <dt>Festplatte</dt><dd>{{ vm.maxdisk|bytes }}{% if vm.disk %} <span class="muted">({{ vm.disk|bytes }} belegt)</span>{% endif %}</dd>
     <dt>Snapshots</dt><dd>{% if vm.snapshots %}{% set ls = vm.snapshots|last %}{{ vm.snapshots|length }} – neuester <span class="mono">{{ ls.name }}</span> <span class="muted fs-sm">{{ ls.time|dt }}</span>
-      · <a href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}#snapshots">alle ansehen</a>{% else %}<span class="muted">keine</span>{% endif %}</dd>
+      <a class="btn small secondary" href="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}#snapshots">alle ansehen</a>{% else %}<span class="muted">keine</span>{% endif %}</dd>
     <dt>Letztes Backup</dt><dd>{% if vm.last_backup %}{{ vm.last_backup.time|dt }} <span class="muted">({{ vm.last_backup.storage }}{% if vm.last_backup.size %}, {{ vm.last_backup.size|bytes }}{% endif %})</span>
       {% if vm.last_backup.time < now_ts - 8 * 86400 %}<span class="badge warn">älter als 8 Tage</span>{% endif %}
       {% else %}<span class="badge warn">keine gefunden</span>{% endif %}</dd>
