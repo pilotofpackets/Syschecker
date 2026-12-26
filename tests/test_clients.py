@@ -76,7 +76,9 @@ def test_client_rules(app, client, api, web):
     noon = time.mktime(time.strptime("2026-10-14 12:00", "%Y-%m-%d %H:%M"))
     assert scheduling.deliver_filter(db, host, noon)(job) is True
     assert scheduling.deliver_filter(db, db.get_host(srv), noon)(job) is False
-    # Neustart mit Vorwarnung
+    # Neustart mit Vorwarnung – der Client ist wieder da, bevor der Auftrag entsteht (sonst gilt die Wartezeit nach dem
+    # Wiederkommen, sobald zwischen Anlegen und Abholen die Sekunde umspringt)
+    assert b.get("/api/v1/agent/jobs").json()["jobs"] == []
     api.post(f"/api/v1/hosts/{pc}/jobs", json={"type": "reboot", "params": {"delay_minutes": 1}})
     jobs = b.get("/api/v1/agent/jobs").json()["jobs"]
     assert jobs[0]["type"] == "reboot" and jobs[0]["params"]["delay_minutes"] == 10
